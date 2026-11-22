@@ -1,23 +1,144 @@
-/* Feature additions for tasks C2/C3, loaded after app.css.
-   Only new selectors for the spine read strip and the "Recently read" shelf;
-   prototype.css stays untouched. */
+/* Feature additions loaded after app.css: printed-manga spines and covers, the
+   "Recently read" shelf and the cover tools. prototype.css stays untouched. */
 
-/* ---------- Shelf: thin read-progress strip above the volume band ---------- */
-.spine-foot {
-  margin-block-start: auto;
-  width: 100%;
-  display: grid;
-  gap: 3px;
+/* ---------- Shelf: spines with real tankobon proportions ----------
+   Every volume shares one height and is about a tenth as wide, packed tightly on the plank. */
+:root {
+  --spine-height: 300px;
+  --spine-width: 31px;
+  --spine-art: 76px;          /* the character-art strip at the foot of a printed spine */
+  --spine-paper: #f5f2ec;
+  --spine-paper-ink: #17120f;
+  --spine-crease: #0000004d;  /* the rounded edge where the spine meets the boards */
+  --spine-crease-soft: #0000001f;
+  --spine-gloss: #ffffff24;
+  --page-edge: #efe8dc;
+  --page-line: #c9bdab;
+  --back-board: #8c7f70;
 }
-/* The band no longer needs its own auto margin: .spine-foot pins it to the bottom. */
-.spine-foot .spine-band { margin-block-start: 0; }
+.shelf-books { gap: 2px; padding-inline: 28px; }
+.spine {
+  flex: 0 0 var(--spine-width);
+  width: var(--spine-width);
+  height: var(--spine-height);
+  border: 1px solid var(--ink);
+  border-block-start-color: var(--dim);
+  border-radius: 2px 2px 1px 1px;
+  gap: 7px;
+  padding-block: 9px 0;
+  padding-inline: 0;
+  background: linear-gradient(90deg, var(--spine-crease), var(--clear) 16%, var(--spine-gloss) 34%, var(--clear) 52%, var(--clear) 80%, var(--spine-crease)),
+    repeating-linear-gradient(17deg, var(--clear) 0 3px, var(--wash) 4px 5px), var(--binding);
+  box-shadow: 1px 0 2px var(--shadow);
+}
+.spine:hover, .spine:focus-visible { box-shadow: 6px 12px 12px var(--shadow); }
+.spine-number { font: 800 18px/1 var(--display); letter-spacing: .01em; }
+.spine-title {
+  max-block-size: var(--spine-width);
+  max-inline-size: calc(var(--spine-height) - 64px);
+  font-size: 19px;
+  line-height: 1;
+}
 
+/* Reading state: a hairline along the very foot of the spine, plus a small check when finished. */
+.spine-status {
+  position: absolute;
+  z-index: 1;
+  inset-inline: 0;
+  inset-block-end: 0;
+  height: 3px;
+  background: var(--deep-ash);
+}
+.spine-status.is-finished { background: var(--leaf); }
 .spine-read {
   display: block;
   width: 100%;
-  height: 3px;
-  border-radius: 2px;
-  background: linear-gradient(90deg, var(--red) 0 var(--read, 0%), var(--dim) var(--read, 0%) 100%);
+  height: 100%;
+  background: linear-gradient(90deg, var(--red) 0 var(--read, 0%), var(--clear) var(--read, 0%) 100%);
+}
+.spine-check {
+  position: absolute;
+  inset-inline-start: 50%;
+  inset-block-end: 7px;
+  width: 15px;
+  height: 15px;
+  translate: -50% 0;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  border: 1px solid var(--leaf);
+  background: var(--deep-ash);
+  color: var(--leaf);
+  font: 700 9px/1 var(--font);
+}
+.ribbon { width: 9px; height: 21px; top: -12px; right: 4px; }
+/* Plain spines get the printed double rule near the foot, so the binding does not look blank. */
+.spine:not(.has-art)::before {
+  content: '';
+  position: absolute;
+  inset-inline: 5px;
+  inset-block-end: 34px;
+  height: 5px;
+  border-block: 1px solid currentColor;
+  opacity: .35;
+}
+
+/* Spines with an official cover look like the printed books: white paper, the title in heavy
+   condensed capitals running down, the number upright in a thin circle and a strip of the
+   cover art filling the foot of the spine edge to edge. */
+.spine.has-art {
+  --binding: var(--spine-paper);
+  color: var(--spine-paper-ink);
+  border-color: var(--spine-crease);
+  padding-block-start: 10px;
+  background: linear-gradient(90deg, var(--spine-crease), var(--clear) 14%, var(--spine-gloss) 32%, var(--clear) 50%, var(--clear) 82%, var(--spine-crease)), var(--binding);
+}
+.spine.has-art .spine-title {
+  max-inline-size: calc(var(--spine-height) - var(--spine-art) - 52px);
+  font: 800 23px/1 var(--display);
+  letter-spacing: .015em;
+}
+/* The number and art sit at fixed heights so every volume of the series lines up. */
+.spine.has-art .spine-number {
+  position: absolute;
+  inset-inline-start: 50%;
+  inset-block-end: calc(var(--spine-art) + 9px);
+  translate: -50% 0;
+  display: grid;
+  place-items: center;
+  width: 21px;
+  height: 21px;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  font: 600 12px/1 var(--display);
+  letter-spacing: 0;
+  font-variant-numeric: tabular-nums;
+}
+.spine.has-art .spine-art {
+  position: absolute;
+  inset-inline: 0;
+  inset-block-end: 0;
+  height: var(--spine-art);
+  overflow: hidden;
+  background: var(--deep-ash);
+}
+/* Crop in on the cover, where the character's face usually is (upper middle). */
+.spine.has-art .spine-art img {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  height: 205%;
+  width: auto;
+  max-width: none;
+  translate: -50% -42%;
+  user-select: none;
+}
+/* The paper's rounded edge carries on over the art. */
+.spine.has-art .spine-art::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, var(--spine-crease), var(--clear) 18%, var(--clear) 78%, var(--spine-crease));
 }
 
 /* ---------- Library: recently read ---------- */
@@ -94,46 +215,35 @@
   .recent-item { gap: 7px; padding: 6px; }
 }
 
-/* Spines with a custom (official) cover look like the printed books: white, title
-   running down, the number in a circle, and a strip of the cover art at the bottom. */
-.spine.has-art {
-  --binding: var(--paper-light);
-  color: var(--ink);
-  gap: 7px;
-}
-.spine.has-art .spine-number {
-  order: 3;
-  display: grid;
-  place-items: center;
-  width: 26px;
-  height: 26px;
-  border: 1.5px solid currentColor;
-  border-radius: 50%;
-  font: 700 15px/1 var(--display);
-}
-.spine.has-art .spine-title { order: 2; margin-block-start: 2px; flex: none; max-inline-size: 132px; font-size: 15px; }
-.spine.has-art .spine-art {
-  order: 4;
-  position: relative;
-  display: block;
-  width: calc(100% + 2px);
-  margin-inline: -1px;
-  flex: 1 1 auto;
-  min-height: 34px;
-  max-height: 28%;
-  overflow: hidden;
-}
-.spine.has-art .spine-art img {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  object-position: 58% 45%;
-}
-.spine.has-art .spine-foot { order: 5; margin-block-start: 0; }
+/* On printed spines the finished check sits in the white paper above the number, off the art. */
+.spine.has-art .spine-check { inset-block-end: calc(var(--spine-art) + 37px); }
 
 /* Detail view: custom cover tools and drop target. */
 .cover-tools { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-block-start: 14px; }
 .book-display.is-dropping .detail-cover { outline: 2px dashed var(--red); outline-offset: 6px; }
 .book-display .dialog-error { text-align: center; margin-block-start: 8px; }
+
+/* ---------- Detail view: an official cover shown as the physical book ----------
+   Real tankobon proportions, the cover bare (it already prints title and number), the
+   rounded spine edge on the left and the page block showing along the fore-edge. */
+.detail-cover.is-official {
+  aspect-ratio: .7;
+  border: 0;
+  border-radius: 2px 4px 4px 2px;
+  box-shadow:
+    -4px 2px 0 -1px var(--back-board),
+    1px 1px 0 0 var(--page-edge),
+    2px 1px 0 0 var(--page-line),
+    3px 2px 0 0 var(--page-edge),
+    4px 2px 0 0 var(--page-line),
+    5px 3px 0 0 var(--page-edge),
+    6px 3px 0 0 var(--page-line),
+    7px 4px 0 0 var(--page-edge),
+    8px 5px 0 0 var(--back-board),
+    12px 16px 28px var(--shadow);
+}
+.detail-cover.is-official::after {
+  background:
+    linear-gradient(90deg, var(--spine-crease) 0, var(--spine-gloss) 1.6%, var(--spine-crease-soft) 3.4%, var(--clear) 6.5%, var(--clear) 93%, var(--spine-crease-soft) 100%),
+    linear-gradient(115deg, var(--clear) 30%, var(--spine-gloss) 46%, var(--clear) 60%);
+}

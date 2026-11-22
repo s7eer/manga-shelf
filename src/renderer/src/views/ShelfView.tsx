@@ -29,7 +29,6 @@ function Spine({ series, volume, light, finished, inProgress, readCount }: { ser
       ref={ref}
       type="button"
       className={classes.join(' ')}
-      style={cssVars({ '--height': `${222 + ((number * 11) % 20)}px` })}
       aria-label={`Volume ${number}${finished ? ', finished' : inProgress ? ', in progress' : ''}${showRead ? `, ${readCount} of ${total} chapters read` : ''}`}
       data-focus-key={`spine-${number}`}
       onClick={(event) => navigate(
@@ -37,13 +36,26 @@ function Spine({ series, volume, light, finished, inProgress, readCount }: { ser
         { source: event.currentTarget.getBoundingClientRect(), focusKey: `spine-${number}` }
       )}
     >
-      <span className="spine-number">{hasArt ? number : pad(number)}</span>
-      <span className="spine-title" aria-hidden="true">{series.title}</span>
-      {hasArt && <span className="spine-art" aria-hidden="true"><img src={coverUrl!} alt="" draggable={false} /></span>}
-      <span className="spine-foot" aria-hidden="true">
-        {showRead && <span className="spine-read" style={cssVars({ '--read': `${percent}%` })} />}
-        <span className="spine-band">{finished ? '✓' : '—'}</span>
-      </span>
+      {hasArt ? (
+        <>
+          <span className="spine-title" aria-hidden="true"><SeriesTitle title={series.title} /></span>
+          <span className="spine-number" aria-hidden="true">{number}</span>
+          <span className="spine-art" aria-hidden="true"><img src={coverUrl!} alt="" draggable={false} /></span>
+        </>
+      ) : (
+        <>
+          <span className="spine-number" aria-hidden="true">{pad(number)}</span>
+          <span className="spine-title" aria-hidden="true">{series.title}</span>
+        </>
+      )}
+      {/* Reading state, kept discreet: a hairline at the foot of the spine and a small check. */}
+      {(finished || showRead) && (
+        <span className={`spine-status${finished ? ' is-finished' : ''}`} aria-hidden="true">
+          {finished
+            ? <span className="spine-check">&#10003;</span>
+            : <span className="spine-read" style={cssVars({ '--read': `${percent}%` })} />}
+        </span>
+      )}
       {inProgress && <span className="ribbon" />}
     </button>
   )

@@ -38,15 +38,18 @@ export const Cover = forwardRef<HTMLElement, CoverProps>(function Cover({ series
     if (typeof outer === 'function') outer(element)
     else if (outer) outer.current = element
   }
+  // An official cover already prints the title and number, so the detail view shows it bare,
+  // like the physical book.
+  const official = kind === 'detail' && !!url && !!series.customCovers?.[String(volume.number)]
   const content: ReactNode = (
     <>
       {url && <img className="cover-art" src={url} alt="" draggable={false} />}
-      <span className="cover-index">Vol. {pad(volume.number)}</span>
-      <span className="cover-name"><SeriesTitle title={series.title} /></span>
+      {!official && <span className="cover-index">Vol. {pad(volume.number)}</span>}
+      {!official && <span className="cover-name"><SeriesTitle title={series.title} /></span>}
     </>
   )
   if (kind === 'detail') {
-    return <figure ref={setRef} className="cover detail-cover">{content}</figure>
+    return <figure ref={setRef} className={`cover detail-cover${official ? ' is-official' : ''}`}>{content}</figure>
   }
   return <span ref={setRef} className="cover" aria-hidden="true">{content}</span>
 })
