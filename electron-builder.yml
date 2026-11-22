@@ -6,6 +6,10 @@ directories:
 files:
   - out/**/*
   - package.json
+extraResources:
+  # Real-ESRGAN ncnn Vulkan build fetched by `npm run fetch-tools` (never committed).
+  - from: vendor/realesrgan
+    to: realesrgan
 asar: true
 win:
   target:

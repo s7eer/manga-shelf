@@ -9,6 +9,7 @@ import { ReaderView } from './views/ReaderView'
 import { AddDialog, AppSettingsDialog } from './components/Dialogs'
 import { BooksIcon } from './components/common'
 import { Notices } from './components/Notices'
+import { UpscaleIndicator, UpscaleJobsPanel } from './components/UpscaleJobs'
 
 export function App() {
   const { ready } = useLibrary()
@@ -83,6 +84,7 @@ export function App() {
         <button type="button" className="brand" id="home" onClick={() => stack.length > 1 && home()}>
           <span className="brand-mark" aria-hidden="true" />Manga Shelf
         </button>
+        <UpscaleIndicator />
         <button type="button" className="reader-control small topbar-settings" onClick={() => setSettingsOpen(true)}>Settings</button>
         <span className="topbar-label">Personal library</span>
       </header>
@@ -111,6 +113,7 @@ export function App() {
       </footer>
       <AddDialog open={adding} onClose={() => setAdding(false)} />
       <AppSettingsDialog open={settingsOpen} onClose={() => setSettingsOpen(false)} />
+      <UpscaleJobsPanel />
       <Notices />
     </div>
   )

@@ -6,7 +6,9 @@ import './styles/app.css'
 import './styles/features-b.css'
 import './styles/features-c.css'
 import './styles/smart-add.css'
+import './styles/upscale.css'
 import { LibraryProvider } from './state/library'
+import { UpscalingProvider } from './state/upscaling'
 import { NavProvider } from './state/nav'
 import { App } from './App'
 import { ErrorBoundary } from './components/ErrorBoundary'
@@ -23,9 +25,11 @@ createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <ErrorBoundary variant="page">
       <LibraryProvider>
-        <NavProvider>
-          <App />
-        </NavProvider>
+        <UpscalingProvider>
+          <NavProvider>
+            <App />
+          </NavProvider>
+        </UpscalingProvider>
       </LibraryProvider>
     </ErrorBoundary>
   </StrictMode>

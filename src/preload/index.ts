@@ -1,5 +1,21 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
-import type { AppSettings, CoverCandidate, Library, LoadResult, MangaShelfApi, PageList, ScanResult } from '../shared/types'
+import type {
+  AppSettings,
+  CoverCandidate,
+  Library,
+  LoadResult,
+  MangaShelfApi,
+  PageList,
+  ScanResult,
+  UpscaleJob,
+  UpscaleJobResult,
+  UpscaleJobState,
+  UpscalePdfPageRequest,
+  UpscaleProgress,
+  UpscaleSettings,
+  UpscalerModelChoice,
+  UpscalerStatus
+} from '../shared/types'
 import type { ComicVineStatus, CoverDownloadProgress, CoverDownloadResult, LookupResult, OnlineSearch } from '../shared/online'
 
 const api: MangaShelfApi = {
@@ -54,7 +70,38 @@ const api: MangaShelfApi = {
     const handler = (_event: unknown, progress: CoverDownloadProgress) => listener(progress)
     ipcRenderer.on('lookup:progress', handler)
     return () => ipcRenderer.removeListener('lookup:progress', handler)
-  }
+  },
+  getUpscalerStatus: () => ipcRenderer.invoke('upscaler:status') as Promise<UpscalerStatus>,
+  startUpscale: (job: UpscaleJob) => ipcRenderer.invoke('upscale:start', job) as Promise<UpscaleJobResult>,
+  cancelUpscale: (id: string) => ipcRenderer.invoke('upscale:cancel', id) as Promise<boolean>,
+  onUpscaleProgress: (listener) => {
+    const handler = (_event: unknown, progress: UpscaleProgress) => listener(progress)
+    ipcRenderer.on('upscale:progress', handler)
+    return () => ipcRenderer.removeListener('upscale:progress', handler)
+  },
+  getUpscaleJobs: () => ipcRenderer.invoke('upscale:jobs:list') as Promise<UpscaleJobState[]>,
+  startChapterUpscale: (seriesId, chapterKey) =>
+    ipcRenderer.invoke('upscale:jobs:start', seriesId, chapterKey) as Promise<UpscaleJobState>,
+  retryUpscale: (id) => ipcRenderer.invoke('upscale:jobs:retry', id) as Promise<UpscaleJobState>,
+  onUpscaleJobs: (listener) => {
+    const handler = (_event: unknown, jobs: UpscaleJobState[]) => listener(jobs)
+    ipcRenderer.on('upscale:jobs', handler)
+    return () => ipcRenderer.removeListener('upscale:jobs', handler)
+  },
+  getUpscaleSettings: () => ipcRenderer.invoke('upscaler:settings') as Promise<UpscaleSettings>,
+  pickUpscaleOutputFolder: () => ipcRenderer.invoke('upscaler:pick-output') as Promise<UpscaleSettings | null>,
+  setUpscaleModel: (model: UpscalerModelChoice) =>
+    ipcRenderer.invoke('upscaler:set-model', model) as Promise<UpscaleSettings>,
+  upscaleReady: () => ipcRenderer.send('upscale:ready'),
+  onUpscalePageRequest: (listener) => {
+    const handler = (_event: unknown, request: UpscalePdfPageRequest) => listener(request)
+    ipcRenderer.on('upscale:pdf-page-request', handler)
+    return () => ipcRenderer.removeListener('upscale:pdf-page-request', handler)
+  },
+  provideUpscalePage: (requestId, pageCount, png) =>
+    ipcRenderer.invoke('upscale:pdf-page', requestId, pageCount, png) as Promise<boolean>,
+  failUpscalePage: (requestId, message) => ipcRenderer.send('upscale:pdf-page-error', requestId, message),
+  setUpscaleReading: (active: boolean) => ipcRenderer.send('upscale:reading', active)
 }
 
 contextBridge.exposeInMainWorld('mangaShelf', api)

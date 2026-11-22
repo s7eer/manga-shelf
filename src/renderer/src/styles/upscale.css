@@ -1,0 +1,92 @@
+/* Chapter upscaling: detail/reader actions, top-bar progress and the jobs panel. */
+
+/* Detail page: Read + Upscale volume, and a small action on every chapter row. */
+.detail-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.chapter-upscale {
+  flex: none;
+  align-self: center;
+  margin-inline-start: 6px;
+  padding: 2px 6px;
+  border: 1px dashed var(--dim);
+  border-radius: 3px;
+  background: none;
+  color: var(--muted);
+  font: 600 10px/1.4 var(--mono);
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.chapter-upscale:hover:not(:disabled) { color: var(--text); border-color: var(--rose); }
+.chapter-upscale:disabled { opacity: .55; cursor: default; }
+
+/* Top bar: "Upscaling 3/11 · 42%". */
+.upscale-indicator {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border: 1px solid var(--edge);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+  font: 600 11px/1 var(--mono);
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.upscale-indicator:hover { border-color: var(--rose); }
+.upscale-indicator.has-failed { border-color: var(--rose); color: var(--red); }
+.upscale-indicator.has-failed .upscale-indicator-dot { background: var(--red); animation: none; }
+.upscale-indicator-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--red);
+  animation: upscale-pulse 1.4s infinite ease-in-out;
+}
+.upscale-indicator-extra { color: var(--muted); }
+.topbar .upscale-indicator { margin-inline-start: auto; }
+.upscale-indicator ~ .topbar-settings,
+.upscale-indicator ~ .topbar-label { margin-inline-start: 0; }
+@keyframes upscale-pulse { 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { .upscale-indicator-dot { animation: none; } }
+
+/* Jobs panel. */
+.app-dialog#upscale-jobs-dialog { width: min(calc(100% - 32px), 560px); }
+.upscale-jobs {
+  list-style: none;
+  margin: 14px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+  max-height: min(52vh, 480px);
+  overflow: auto;
+}
+.upscale-job {
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.upscale-job-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+}
+.upscale-job-title { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.upscale-job-title strong { font-size: 14px; }
+.upscale-job-status { color: var(--muted); font: 500 11px/1.4 var(--mono); text-align: end; }
+.upscale-bar { height: 5px; border-radius: 3px; background: var(--line); overflow: hidden; }
+.upscale-bar > span { display: block; height: 100%; background: var(--red); transition: width .25s ease; }
+.upscale-job.status-done .upscale-bar > span { background: var(--leaf); }
+.upscale-job.status-failed .upscale-bar > span { background: var(--rose); }
+.upscale-job-error { margin: 0; font-size: 12px; }
+.upscale-job-actions { display: flex; gap: 8px; }
+@media (prefers-reduced-motion: reduce) { .upscale-bar > span { transition: none; } }

@@ -15,6 +15,11 @@ export interface Variant {
   pageCount?: number
   /** 1-based page numbers that are wider than tall (pre-joined spreads). */
   widePages?: number[]
+  /**
+   * Absolute folder or file for editions stored outside the series root (the
+   * "upscaled" edition). Absent = `file` is relative to the series rootPath.
+   */
+  absolutePath?: string
 }
 
 export interface Chapter {
@@ -128,6 +133,10 @@ export interface AppSettings {
   autoImportFolder?: string
   /** Lower-cased names of subfolders of autoImportFolder that were already imported. */
   autoImportKnown?: string[]
+  /** Where upscaled editions are written. Absent = "Manga Shelf Upscaled" next to Pictures. */
+  upscaleOutputFolder?: string
+  /** Which Real-ESRGAN model chapter upscaling uses. Absent = anime video v3 at 2×. */
+  upscaleModel?: UpscalerModelChoice
 }
 
 /** One page of a CBZ/ZIP or image-folder chapter, as listed by the main process. */
@@ -141,6 +150,126 @@ export interface ImagePage {
 
 export interface PageList {
   pages: ImagePage[]
+}
+
+export type UpscalerModel = 'realesr-animevideov3' | 'realesrgan-x4plus-anime'
+/** realesr-animevideov3 supports 2/3/4; realesrgan-x4plus-anime is x4 only. */
+export type UpscalerScale = 2 | 3 | 4
+/** The two choices offered in Settings: x2 anime video or x4 anime plus. */
+export type UpscalerModelChoice = 'animevideov3' | 'x4plus-anime'
+/** Output format for a job. Defaults to the input's own format. */
+export type UpscaleOutputFormat = 'png' | 'jpg' | 'webp'
+
+export interface UpscalerStatus {
+  available: boolean
+  gpuName?: string
+  /** Friendly explanation when `available` is false. */
+  reason?: string
+}
+
+export interface UpscaleSettings {
+  outputFolder: string
+  model: UpscalerModelChoice
+  status: UpscalerStatus
+}
+
+export interface UpscaleJob {
+  /** Caller-chosen id used to cancel the job and match progress events. */
+  id: string
+  /** Absolute paths of the page images, in reading order. */
+  inputs: string[]
+  /** Absolute output folder. Created if missing; never the pages' own folder. */
+  outputDir: string
+  /** Defaults to realesr-animevideov3 (fast, made for anime line art). */
+  model?: UpscalerModel
+  /** Defaults to 2. realesrgan-x4plus-anime only supports 4. */
+  scale?: UpscalerScale
+  /** Write every page in this format instead of keeping each input's format. */
+  format?: UpscaleOutputFormat
+}
+
+export interface UpscaleFileResult {
+  input: string
+  output: string | null
+  ok: boolean
+  error?: string
+}
+
+export interface UpscaleJobResult {
+  id: string
+  cancelled: boolean
+  files: UpscaleFileResult[]
+  /** Set when the job as a whole failed (every page failed). */
+  error?: string
+}
+
+export type UpscalePhase = 'running' | 'file-done' | 'file-error' | 'done' | 'cancelled' | 'failed'
+
+export interface UpscaleProgress {
+  id: string
+  phase: UpscalePhase
+  /** 0-based index of the page being processed. */
+  fileIndex: number
+  fileCount: number
+  /** Absolute path of the current page, null for job-level events. */
+  file: string | null
+  /** 0–100 for the current page. */
+  fileProgress: number
+  /** 0–100 for the whole job. */
+  progress: number
+  output?: string
+  error?: string
+  /** 1 = the page is being tried a second time after a tool crash. */
+  attempt?: number
+}
+
+/* ---------- chapter upscaling feature ---------- */
+
+export type UpscaleJobStatus = 'queued' | 'running' | 'paused' | 'done' | 'failed'
+export type UpscaleJobStage = 'extracting' | 'upscaling' | 'saving'
+
+/** One chapter upscale job, as shown in the top-bar jobs panel. */
+export interface UpscaleJobState {
+  id: string
+  seriesId: string
+  seriesTitle: string
+  chapterKey: string
+  chapterLabel: string
+  sourceKind: ChapterKind
+  /** Final folder of the upscaled image edition. */
+  outputDir: string
+  /** Page count of the source chapter, once known. */
+  pageCount: number | null
+  /** 0-based page currently being extracted or upscaled. */
+  fileIndex: number
+  /** Pages known so far (the full count once extraction has finished). */
+  fileCount: number
+  /** 0–100 for the chapter. */
+  progress: number
+  status: UpscaleJobStatus
+  stage?: UpscaleJobStage
+  error?: string
+  /** 1-based source pages the tool could not upscale. */
+  failedPages?: number[]
+  /** True while the engine is paused because the reader is rendering pages. */
+  paused?: boolean
+  createdAt: number
+  updatedAt: number
+}
+
+/** Sent to the renderer by the main process when a PDF page must be rendered. */
+export interface UpscalePdfPageRequest {
+  requestId: string
+  jobId: string
+  /** manga://file/… URL of the PDF. */
+  sourceUrl: string
+  /** 1-based page. */
+  page: number
+}
+
+export interface UpscalePdfPageResult {
+  pageCount: number
+  png: Uint8Array
 }
 
 export interface MangaShelfApi {
@@ -193,6 +322,30 @@ export interface MangaShelfApi {
   downloadCovers(jobId: string, volumeId: number, seriesPrefix: string, volumes: number[]): Promise<LookupResult<CoverDownloadResult>>
   cancelDownload(jobId: string): void
   onDownloadProgress(listener: (progress: CoverDownloadProgress) => void): () => void
+
+  getUpscalerStatus(): Promise<UpscalerStatus>
+  /** Resolves when the whole job finishes (or is cancelled). Progress arrives via onUpscaleProgress. */
+  startUpscale(job: UpscaleJob): Promise<UpscaleJobResult>
+  cancelUpscale(id: string): Promise<boolean>
+  onUpscaleProgress(listener: (progress: UpscaleProgress) => void): () => void
+
+  /* Chapter upscaling: queue, persistence, per-chapter progress. */
+  getUpscaleJobs(): Promise<UpscaleJobState[]>
+  /** Queue a chapter's main file (PDF, CBZ/ZIP or image folder) for upscaling. */
+  startChapterUpscale(seriesId: string, chapterKey: string): Promise<UpscaleJobState>
+  retryUpscale(id: string): Promise<UpscaleJobState>
+  onUpscaleJobs(listener: (jobs: UpscaleJobState[]) => void): () => void
+  getUpscaleSettings(): Promise<UpscaleSettings>
+  /** Ask for an output folder; resolves to the saved settings, or null when cancelled. */
+  pickUpscaleOutputFolder(): Promise<UpscaleSettings | null>
+  setUpscaleModel(model: UpscalerModelChoice): Promise<UpscaleSettings>
+  /** The renderer is ready to render PDF pages for queued jobs. */
+  upscaleReady(): void
+  onUpscalePageRequest(listener: (request: UpscalePdfPageRequest) => void): () => void
+  provideUpscalePage(requestId: string, pageCount: number, png: Uint8Array): Promise<boolean>
+  failUpscalePage(requestId: string, message: string): void
+  /** The reader is rendering pages: pause the engine between pages to keep reading smooth. */
+  setUpscaleReading(active: boolean): void
 }
 
 export const emptyLibrary = (): Library => ({

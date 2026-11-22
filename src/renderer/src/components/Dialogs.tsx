@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
-import type { ScanResult, Series } from '../../../shared/types'
+import type { ScanResult, Series, UpscaleSettings, UpscalerModelChoice } from '../../../shared/types'
 import { knownVolumeMap } from '../../../shared/known-series'
 import { parseVolumeMap } from '../../../shared/volumes'
 import type { ComicVineStatus } from '../../../shared/online'
@@ -8,7 +8,7 @@ import { plural } from './common'
 import { ErrorBoundary } from './ErrorBoundary'
 import { OnlineReview, type OnlineApply } from './OnlineReview'
 
-function Modal({ open, onClose, labelledBy, id, children }: { open: boolean; onClose: () => void; labelledBy: string; id: string; children: ReactNode }) {
+export function Modal({ open, onClose, labelledBy, id, children }: { open: boolean; onClose: () => void; labelledBy: string; id: string; children: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null)
   useEffect(() => {
     const dialog = ref.current
@@ -24,7 +24,7 @@ function Modal({ open, onClose, labelledBy, id, children }: { open: boolean; onC
   )
 }
 
-function DialogHead({ id, title, onClose }: { id: string; title: string; onClose: () => void }) {
+export function DialogHead({ id, title, onClose }: { id: string; title: string; onClose: () => void }) {
   return (
     <div className="dialog-head">
       <h2 id={id}>{title}</h2>
@@ -149,6 +149,7 @@ export function AddDialog({ open, onClose }: { open: boolean; onClose: () => voi
 export function AppSettingsDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const [gpuAcceleration, setGpuAcceleration] = useState(false)
   const [autoImportFolder, setAutoImportFolder] = useState<string | null>(null)
+  const [upscale, setUpscale] = useState<UpscaleSettings | null>(null)
   const [loading, setLoading] = useState(false)
   const [saving, setSaving] = useState(false)
   const [restartRequired, setRestartRequired] = useState(false)
@@ -204,6 +205,53 @@ export function AppSettingsDialog({ open, onClose }: { open: boolean; onClose: (
     }
   }
 
+  useEffect(() => {
+    if (!open || !hasBackend()) return
+    let cancelled = false
+    setUpscale(null)
+    void window.mangaShelf.getUpscaleSettings().then((settings) => {
+      if (!cancelled) setUpscale(settings)
+    }).catch((cause) => {
+      if (!cancelled) setError(cause instanceof Error ? cause.message : String(cause))
+    })
+    return () => { cancelled = true }
+  }, [open])
+
+  const changeUpscaleFolder = async () => {
+    if (!hasBackend()) return
+    setSaving(true)
+    setError('')
+    try {
+      const saved = await window.mangaShelf.pickUpscaleOutputFolder()
+      if (saved) setUpscale(saved)
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause))
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const changeUpscaleModel = async (model: UpscalerModelChoice) => {
+    if (!hasBackend()) return
+    const previous = upscale
+    setSaving(true)
+    setError('')
+    try {
+      setUpscale(await window.mangaShelf.setUpscaleModel(model))
+    } catch (cause) {
+      setUpscale(previous)
+      setError(cause instanceof Error ? cause.message : String(cause))
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const upscaleStatus = upscale
+    ? upscale.status.available
+      ? `Ready${upscale.status.gpuName ? ` · ${upscale.status.gpuName}` : ''}`
+      : upscale.status.reason ?? 'The upscaler is not available.'
+    : 'Checking the upscaler…'
+
   return (
     <Modal open={open} onClose={onClose} labelledBy="app-settings-title" id="app-settings-dialog">
       <DialogHead id="app-settings-title" title="Settings" onClose={onClose} />
@@ -224,6 +272,33 @@ export function AppSettingsDialog({ open, onClose }: { open: boolean; onClose: (
         </div>
         <span className="micro">New series folders that appear here are added to your library. Nothing in the folder is changed.</span>
       </div>
+      <section className="settings-section" aria-labelledby="upscale-title">
+        <h3 id="upscale-title" className="review-head">Upscaling</h3>
+        <p className="dialog-note">Upscaled chapters become an "Upscaled" edition in the reader. They are saved outside your manga folders.</p>
+        <div className="add-label" data-testid="upscale-output-folder">
+          <span>Output folder</span>
+          <div className="folder-row">
+            <button type="button" className="reader-control" disabled={loading || saving || !hasBackend()}
+              onClick={() => void changeUpscaleFolder()} data-testid="choose-upscale-folder">Choose&#8230;</button>
+            <span className="folder-path" title={upscale?.outputFolder ?? undefined} data-testid="upscale-output-path">
+              {upscale?.outputFolder ?? 'Default'}
+            </span>
+          </div>
+        </div>
+        <div className="settings-row" role="group" aria-label="Upscaler model">
+          <button type="button" className="reader-control small" data-testid="upscale-model-video"
+            aria-pressed={(upscale?.model ?? 'animevideov3') === 'animevideov3'} disabled={saving || !hasBackend()}
+            onClick={() => void changeUpscaleModel('animevideov3')}>
+            Anime video v3 &#183; 2&#215; (default)
+          </button>
+          <button type="button" className="reader-control small" data-testid="upscale-model-x4"
+            aria-pressed={upscale?.model === 'x4plus-anime'} disabled={saving || !hasBackend()}
+            onClick={() => void changeUpscaleModel('x4plus-anime')}>
+            Anime x4plus &#183; 4&#215;
+          </button>
+        </div>
+        <p className="micro" data-testid="upscaler-status" role="status">{upscaleStatus}</p>
+      </section>
       {error && <p className="dialog-error" role="alert">{error}</p>}
       {hasBackend() && <ComicVineKeySection open={open} />}
       {restartRequired && (

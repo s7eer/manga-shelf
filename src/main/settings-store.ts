@@ -26,6 +26,12 @@ function normalizeSettings(raw: unknown): AppSettings {
   if (Array.isArray(value.autoImportKnown)) {
     settings.autoImportKnown = value.autoImportKnown.filter((name): name is string => typeof name === 'string').slice(0, 10_000)
   }
+  if (typeof value.upscaleOutputFolder === 'string' && value.upscaleOutputFolder) {
+    settings.upscaleOutputFolder = value.upscaleOutputFolder
+  }
+  if (value.upscaleModel === 'animevideov3' || value.upscaleModel === 'x4plus-anime') {
+    settings.upscaleModel = value.upscaleModel
+  }
   const window = value.window
   if (window && typeof window === 'object' && !Array.isArray(window)) {
     const bounds = window as Record<string, unknown>
@@ -87,6 +93,18 @@ export class SettingsStore {
 
   setGpuAcceleration(on: boolean): AppSettings {
     return this.save({ ...this.settings, gpuAcceleration: on })
+  }
+
+  /** Where upscaled editions go; empty/null restores the default next to Pictures. */
+  setUpscaleOutputFolder(folder: string | null): AppSettings {
+    const next: AppSettings = { ...this.settings }
+    delete next.upscaleOutputFolder
+    if (folder) next.upscaleOutputFolder = folder
+    return this.save(next)
+  }
+
+  setUpscaleModel(model: AppSettings['upscaleModel']): AppSettings {
+    return this.save({ ...this.settings, upscaleModel: model })
   }
 
   /** Point auto-import at a folder, or turn it off with null (forgets imported names). */

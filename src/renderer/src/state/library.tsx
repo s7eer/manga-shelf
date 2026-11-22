@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import type { Bookmark, Chapter, Library, Progress, ReaderPrefs, ScanResult, Series, Variant } from '../../../shared/types'
 import { emptyLibrary } from '../../../shared/types'
 import { knownVolumeMap } from '../../../shared/known-series'
+import { mergeVariantLists, withUpscaledVariant } from '../../../shared/variants'
 import { showNotice } from '../components/Notices'
 import { buildVolumes, type Volume } from '../../../shared/volumes'
 import { setKnownThumbnails, setPageCountListener } from '../pdf/thumbnails'
@@ -21,6 +22,8 @@ export interface LibraryActions {
   setProgress(seriesId: string, progress: Omit<Progress, 'updatedAt'>): void
   markRead(seriesId: string, chapterKey: string): void
   setChapterMeta(seriesId: string, chapterKey: string, variant: string | null, meta: ChapterMeta): void
+  /** Add or replace the "Upscaled" edition of a chapter (a finished job). */
+  applyUpscaledEdition(seriesId: string, chapterKey: string, outputDir: string, pageCount?: number, widePages?: number[]): void
   toggleBookmark(seriesId: string, chapterKey: string, page: number, variant: string | null): void
   removeBookmark(seriesId: string, id: string): void
   /** Set (or clear with null) a volume's custom cover; the old file is deleted. */
@@ -51,14 +54,17 @@ function mergeChapters(old: Chapter[], scan: ScanResult): Chapter[] {
   }
   return scan.chapters.map((chapter) => {
     const cached = byFile.get(chapter.file)
+    const variants = chapter.variants.map((variant): Variant => {
+      const v = byFile.get(variant.file)
+      return { ...variant, pageCount: v?.pageCount, widePages: v?.widePages }
+    })
+    // Editions outside the series root (upscaled chapters) are not visible to a folder scan.
+    const kept = mergeVariantLists(variants, old.find((item) => item.file === chapter.file)?.variants)
     return {
       ...chapter,
       pageCount: cached?.pageCount,
       widePages: cached?.widePages,
-      variants: chapter.variants.map((variant): Variant => {
-        const v = byFile.get(variant.file)
-        return { ...variant, pageCount: v?.pageCount, widePages: v?.widePages }
-      })
+      variants: kept
     }
   })
 }
@@ -198,6 +204,30 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         return {
           ...lib,
           series: lib.series.map((s) => (s.id !== seriesId ? s : { ...s, chapters: s.chapters.map((c) => (c.key === chapterKey ? nextChapter : c)) }))
+        }
+      })
+    },
+    applyUpscaledEdition(seriesId, chapterKey, outputDir, pageCount, widePages) {
+      update((lib) => {
+        const series = lib.series.find((item) => item.id === seriesId)
+        const chapter = series?.chapters.find((item) => item.key === chapterKey)
+        if (!series || !chapter) return lib
+        const existing = chapter.variants.find((variant) => variant.name === 'upscaled')
+        if (
+          existing?.absolutePath === outputDir
+          && existing.pageCount === (pageCount ?? chapter.pageCount)
+          && JSON.stringify(existing.widePages) === JSON.stringify(widePages ?? chapter.widePages)
+        ) {
+          return lib
+        }
+        const nextChapter = withUpscaledVariant(chapter, outputDir, pageCount, widePages)
+        return {
+          ...lib,
+          series: lib.series.map((item) =>
+            item.id !== seriesId
+              ? item
+              : { ...item, chapters: item.chapters.map((c) => (c.key === chapterKey ? nextChapter : c)) }
+          )
         }
       })
     },

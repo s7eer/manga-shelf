@@ -1,0 +1,49 @@
+import type { Chapter, Variant } from './types'
+
+/**
+ * Editions outside the series root (upscaled chapters) carry an absolutePath;
+ * every other variant keeps the historical `rootPath + file` layout.
+ */
+
+export const UPSCALED_VARIANT_NAME = 'upscaled'
+
+/** The absolute path a chapter or variant is read from. */
+export function variantSourcePath(rootPath: string, file: string, absolutePath?: string): string {
+  if (absolutePath) return absolutePath
+  const root = rootPath.replace(/[\\/]+$/, '')
+  return `${root}\\${file}`
+}
+
+/** Last path segment, for display and for Variant.file. */
+export function folderNameOf(path: string): string {
+  return path.split(/[\\/]+/).filter(Boolean).pop() ?? UPSCALED_VARIANT_NAME
+}
+
+/** A variant that points at an upscaled image folder. */
+export function upscaledVariant(outputDir: string, pageCount?: number, widePages?: number[]): Variant {
+  return {
+    name: UPSCALED_VARIANT_NAME,
+    file: folderNameOf(outputDir),
+    kind: 'images',
+    absolutePath: outputDir,
+    ...(typeof pageCount === 'number' && pageCount > 0 ? { pageCount } : {}),
+    ...(widePages && widePages.length ? { widePages: [...widePages] } : {})
+  }
+}
+
+/** Add (or replace) the "Upscaled" edition of a chapter. */
+export function withUpscaledVariant(chapter: Chapter, outputDir: string, pageCount?: number, widePages?: number[]): Chapter {
+  const variant = upscaledVariant(outputDir, pageCount ?? chapter.pageCount, widePages ?? chapter.widePages)
+  return { ...chapter, variants: [...chapter.variants.filter((item) => item.name !== UPSCALED_VARIANT_NAME), variant] }
+}
+
+/**
+ * Merge a fresh folder scan with old variants: the scan wins, but editions kept
+ * outside the series root (upscaled chapters) survive because a scan cannot see them.
+ */
+export function mergeVariantLists(scanned: Variant[], old: Variant[] | undefined): Variant[] {
+  const external = (old ?? []).filter(
+    (variant) => !!variant.absolutePath && !scanned.some((item) => item.name === variant.name)
+  )
+  return [...scanned, ...external.map((variant) => ({ ...variant }))]
+}
