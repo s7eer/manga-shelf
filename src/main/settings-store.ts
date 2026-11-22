@@ -39,10 +39,21 @@ function normalizeSettings(raw: unknown): AppSettings {
   return settings
 }
 
-/** settings.json in userData; loaded before ready and saved with a temp file + rename. */
+/** Encrypted ComicVine key as stored in settings.json (base64 of safeStorage output). */
+const keyBlob = (raw: unknown): string | undefined => {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined
+  const value = (raw as Record<string, unknown>).comicVineKey
+  return typeof value === 'string' && /^[A-Za-z0-9+/=]{8,4096}$/.test(value) ? value : undefined
+}
+
+/**
+ * settings.json in userData; loaded before ready and saved with a temp file + rename.
+ * The ComicVine key is kept only in encrypted form and never returned by get().
+ */
 export class SettingsStore {
   readonly file: string
   private settings = defaults()
+  private comicVineKey: string | undefined
 
   constructor(directory: string) {
     this.file = join(directory, 'settings.json')
@@ -51,7 +62,9 @@ export class SettingsStore {
   load(): AppSettings {
     if (existsSync(this.file)) {
       try {
-        this.settings = normalizeSettings(JSON.parse(readFileSync(this.file, 'utf8')))
+        const raw: unknown = JSON.parse(readFileSync(this.file, 'utf8'))
+        this.settings = normalizeSettings(raw)
+        this.comicVineKey = keyBlob(raw)
       } catch (error) {
         console.error('settings.json could not be read', error)
         this.settings = defaults()
@@ -72,17 +85,32 @@ export class SettingsStore {
     this.save({ ...this.settings, window })
   }
 
-  private save(next: AppSettings): AppSettings {
+  hasComicVineKey(): boolean {
+    return !!this.comicVineKey
+  }
+
+  /** The encrypted key (base64), for the main process to decrypt. */
+  comicVineKeyBlob(): string | undefined {
+    return this.comicVineKey
+  }
+
+  setComicVineKeyBlob(blob: string | null): void {
+    if (blob !== null && !keyBlob({ comicVineKey: blob })) throw new Error('Invalid key data')
+    this.save(this.settings, blob)
+  }
+
+  private save(next: AppSettings, comicVineKey: string | null = this.comicVineKey ?? null): AppSettings {
     mkdirSync(dirname(this.file), { recursive: true })
     const temp = `${this.file}.${process.pid}.tmp`
     try {
-      writeFileSync(temp, JSON.stringify(next, null, 1), 'utf8')
+      writeFileSync(temp, JSON.stringify(comicVineKey ? { ...next, comicVineKey } : next, null, 1), 'utf8')
       renameSync(temp, this.file)
     } catch (error) {
       try { unlinkSync(temp) } catch { /* ignore */ }
       throw error
     }
     this.settings = next
+    this.comicVineKey = comicVineKey ?? undefined
     return this.get()
   }
 }

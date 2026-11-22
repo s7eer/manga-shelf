@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, screen, session, shell } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, Menu, net, safeStorage, screen, session, shell } from 'electron'
 import { watch, type FSWatcher } from 'node:fs'
 import { join, resolve, sep } from 'node:path'
 import { installProtocol, registerScheme } from './protocol'
@@ -7,6 +7,9 @@ import { mostlyVisible, SettingsStore } from './settings-store'
 import { scanFolder } from './scanner'
 import { ThumbnailStore } from './thumbnails'
 import { CoverStore } from './covers'
+import { OnlineLookup } from './lookup'
+import { fixtureFetcher } from './lookup-fixtures'
+import { lookupFailure, plausibleComicVineKey, type ComicVineStatus, type LookupResult, type OnlineSearch } from '../shared/online'
 import type { Library } from '../shared/types'
 
 // Test/dev hook: isolate user data (library.json, settings.json, thumbnails).
@@ -49,6 +52,8 @@ const CSP = [
 let store: LibraryStore
 let thumbnails: ThumbnailStore
 let covers: CoverStore
+let lookup: OnlineLookup
+const downloads = new Map<string, AbortController>()
 let mainWindow: BrowserWindow | null = null
 const allowedRoots = new Set<string>()
 const rootWatchers = new Map<string, { watcher: FSWatcher; rootPath: string; timer?: NodeJS.Timeout }>()
@@ -249,6 +254,8 @@ function registerIpc(): void {
   })
   ipcMain.handle('cover:remove', (_event, name: unknown) => (typeof name === 'string' ? covers.remove(name) : undefined))
 
+  registerLookupIpc()
+
   ipcMain.handle('thumb:save', (_event, name: unknown, bytes: unknown) => {
     if (typeof name !== 'string' || !(bytes instanceof Uint8Array)) throw new Error('Bad thumbnail')
     return thumbnails.save(name, bytes)
@@ -262,12 +269,102 @@ function registerIpc(): void {
   })
 }
 
+/** The saved ComicVine key, decrypted, or null. */
+function savedComicVineKey(): string | null {
+  const blob = settings.comicVineKeyBlob()
+  if (!blob || !safeStorage.isEncryptionAvailable()) return null
+  try {
+    return safeStorage.decryptString(Buffer.from(blob, 'base64'))
+  } catch (error) {
+    console.error('The saved ComicVine key could not be decrypted', error)
+    return null
+  }
+}
+
+const comicVineStatus = (): ComicVineStatus => ({
+  keySet: settings.hasComicVineKey(),
+  secureStorage: safeStorage.isEncryptionAvailable()
+})
+
+/** Online lookup: every handler answers with a result, never an exception. */
+function registerLookupIpc(): void {
+  const guard = <T>(work: () => Promise<LookupResult<T>>) => work().catch((error): LookupResult<T> => {
+    console.error('Online lookup failed', error)
+    return lookupFailure('server')
+  })
+
+  ipcMain.handle('lookup:key-status', () => comicVineStatus())
+  ipcMain.handle('lookup:key-save', (_event, key: unknown) => guard(async () => {
+    const trimmed = typeof key === 'string' ? key.trim() : ''
+    if (!plausibleComicVineKey(trimmed)) return lookupFailure('invalid-key-format')
+    if (!safeStorage.isEncryptionAvailable()) return lookupFailure('no-secure-storage')
+    settings.setComicVineKeyBlob(safeStorage.encryptString(trimmed).toString('base64'))
+    return { ok: true, value: comicVineStatus() }
+  }))
+  ipcMain.handle('lookup:key-remove', () => {
+    settings.setComicVineKeyBlob(null)
+    return comicVineStatus()
+  })
+  ipcMain.handle('lookup:key-test', (_event, key: unknown) => guard(async () => {
+    const value = typeof key === 'string' && key.trim() ? key.trim() : savedComicVineKey()
+    if (!value) return lookupFailure('no-key')
+    if (!plausibleComicVineKey(value)) return lookupFailure('invalid-key-format')
+    return lookup.testKey(value)
+  }))
+  ipcMain.on('lookup:open-signup', () => { void shell.openExternal('https://comicvine.gamespot.com/api/') })
+
+  ipcMain.handle('lookup:search', async (_event, title: unknown): Promise<OnlineSearch> => {
+    const text = typeof title === 'string' ? title.trim().slice(0, 120) : ''
+    if (!text) return { hasKey: false, candidates: null, split: lookupFailure('not-found') }
+    const key = savedComicVineKey()
+    const [candidates, split] = await Promise.all([
+      key ? guard(() => lookup.searchComicVine(key, text)) : Promise.resolve(null),
+      guard(() => lookup.findVolumeSplit(text))
+    ])
+    return { hasKey: !!key, candidates, split }
+  })
+  ipcMain.handle('lookup:volumes', (_event, volumeId: unknown) => guard(async (): Promise<LookupResult<number[]>> => {
+    const key = savedComicVineKey()
+    if (!key) return lookupFailure('no-key')
+    const result = await lookup.issueCovers(key, Number(volumeId))
+    return result.ok ? { ok: true, value: result.value.map((issue) => issue.volume) } : result
+  }))
+  ipcMain.handle('lookup:download', (event, jobId: unknown, volumeId: unknown, prefix: unknown, volumes: unknown) => guard(async () => {
+    if (typeof jobId !== 'string' || !/^[A-Za-z0-9-]{1,64}$/.test(jobId) || typeof prefix !== 'string'
+      || !Array.isArray(volumes) || volumes.length > 2000 || !volumes.every((v) => Number.isInteger(v))) {
+      return lookupFailure('server')
+    }
+    const controller = new AbortController()
+    downloads.get(jobId)?.abort()
+    downloads.set(jobId, controller)
+    try {
+      return await lookup.downloadCovers(Number(volumeId), prefix, volumes as number[], (done, total) => {
+        if (!event.sender.isDestroyed()) event.sender.send('lookup:progress', { jobId, done, total })
+      }, controller.signal)
+    } finally {
+      if (downloads.get(jobId) === controller) downloads.delete(jobId)
+    }
+  }))
+  ipcMain.on('lookup:cancel', (_event, jobId: unknown) => {
+    if (typeof jobId === 'string') downloads.get(jobId)?.abort()
+  })
+}
+
 app.whenReady().then(() => {
   Menu.setApplicationMenu(null)
   const userData = app.getPath('userData')
   store = new LibraryStore(userData)
   thumbnails = new ThumbnailStore(join(userData, 'thumbnails'))
   covers = new CoverStore(join(userData, 'covers'))
+  // Test hook: answer online lookups from recorded files instead of the network.
+  const fixtures = process.env.MANGA_SHELF_LOOKUP_FIXTURES
+  lookup = new OnlineLookup(fixtures
+    ? {
+        fetch: fixtureFetcher(fixtures, { fail: process.env.MANGA_SHELF_LOOKUP_FAIL, delayMs: Number(process.env.MANGA_SHELF_LOOKUP_DELAY_MS) || 0 }),
+        apiDelayMs: 0,
+        imageDelayMs: 0
+      }
+    : { fetch: (url, init) => net.fetch(url, { ...init, cache: 'no-store' }) }, covers)
   trackRoots(store.load())
 
   installProtocol({
