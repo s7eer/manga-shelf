@@ -33,6 +33,8 @@ export interface Series {
   readingDirection: ReadingDirection
   chapters: Chapter[]
   addedAt: number
+  /** chapterKey → variant name the reader last chose for that chapter (absent = main file). */
+  preferredVariants?: Record<string, string>
 }
 
 export interface Progress {
@@ -41,6 +43,16 @@ export interface Progress {
   /** null = the main file, otherwise a Variant name. */
   variant: string | null
   updatedAt: number
+}
+
+export interface Bookmark {
+  id: string
+  /** Chapter.key the bookmark points at. */
+  chapterKey: string
+  page: number
+  /** null = the main file, otherwise a Variant name. */
+  variant: string | null
+  createdAt: number
 }
 
 export interface ReaderPrefs {
@@ -55,6 +67,8 @@ export interface Library {
   progress: Record<string, Progress>
   /** seriesId → chapter keys that were read to the last page. */
   read: Record<string, string[]>
+  /** seriesId → bookmarks in that series. One bookmark per chapter page. */
+  bookmarks: Record<string, Bookmark[]>
   readerPrefs: ReaderPrefs
 }
 
@@ -98,5 +112,6 @@ export const emptyLibrary = (): Library => ({
   series: [],
   progress: {},
   read: {},
+  bookmarks: {},
   readerPrefs: { mode: 'spread', fit: 'height', zoom: 1 }
 })

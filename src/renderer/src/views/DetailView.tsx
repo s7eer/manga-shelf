@@ -38,7 +38,7 @@ function animateBook(source: DOMRect, target: HTMLElement, panel: HTMLElement | 
 }
 
 export function DetailView({ seriesId, volumeNumber }: { seriesId: string; volumeNumber: number }) {
-  const { library } = useLibrary()
+  const { library, removeBookmark } = useLibrary()
   const { navigate, transition } = useNav()
   const coverRef = useRef<HTMLElement>(null)
   const panelRef = useRef<HTMLDivElement>(null)
@@ -58,6 +58,11 @@ export function DetailView({ seriesId, volumeNumber }: { seriesId: string; volum
   const progress = library.progress[series.id]
   const bookmark = progress && volume.chapters.some((c) => c.key === progress.chapterKey) ? progress : null
   const readCount = volume.chapters.filter((c) => read.has(c.key)).length
+
+  const chapterOrder = new Map(volume.chapters.map((chapter, index) => [chapter.key, index]))
+  const volumeBookmarks = [...(library.bookmarks[series.id] ?? [])]
+    .filter((entry) => chapterOrder.has(entry.chapterKey))
+    .sort((a, b) => ((chapterOrder.get(a.chapterKey) ?? 0) - (chapterOrder.get(b.chapterKey) ?? 0)) || a.page - b.page)
 
   const openChapter = (chapterKey: string, page: number, variant: string | null, focusKey: string) =>
     navigate({ name: 'reader', seriesId: series.id, chapterKey, page, variant }, { focusKey })
@@ -99,7 +104,7 @@ export function DetailView({ seriesId, volumeNumber }: { seriesId: string; volum
                   data-chapter={chapter.key}
                   data-focus-key={focusKey}
                   aria-label={`${chapter.label}${chapter.pageCount ? `, ${chapter.pageCount} pages` : ''}${isRead ? ', read' : ''}${active ? ', resume here' : ''}`}
-                  onClick={() => openChapter(chapter.key, active ? bookmark!.page : 1, active ? bookmark!.variant : null, focusKey)}
+                  onClick={() => openChapter(chapter.key, active ? bookmark!.page : 1, active ? bookmark!.variant : (series.preferredVariants?.[chapter.key] ?? null), focusKey)}
                 >
                   <span className="chapter-label">
                     {chapter.label}
@@ -126,6 +131,48 @@ export function DetailView({ seriesId, volumeNumber }: { seriesId: string; volum
             )
           })}
         </ol>
+        {volumeBookmarks.length > 0 && (
+          <section aria-labelledby="bookmarks-heading">
+            <div className="chapter-head">
+              <h2 id="bookmarks-heading">Bookmarks</h2>
+              <span className="micro">{plural(volumeBookmarks.length, 'bookmark')}</span>
+            </div>
+            <ol className="chapters bookmarks" id="bookmarks">
+              {volumeBookmarks.map((entry) => {
+                const index = chapterOrder.get(entry.chapterKey)
+                if (index === undefined) return null
+                const chapter = volume.chapters[index]
+                const variantName = entry.variant ? variantLabel(entry.variant) : null
+                const focusKey = `bookmark-${entry.id}`
+                return (
+                  <li key={entry.id} className="chapter-row">
+                    <button
+                      type="button"
+                      className="chapter-button"
+                      data-focus-key={focusKey}
+                      aria-label={`${chapter.label}, page ${entry.page}${variantName ? `, ${variantName} edition` : ''}`}
+                      onClick={() => openChapter(entry.chapterKey, entry.page, entry.variant, focusKey)}
+                    >
+                      <span className="chapter-label">
+                        {chapter.label} &#183; Page {entry.page}{variantName ? ` · ${variantName}` : ''}
+                      </span>
+                      <span className="chapter-end" aria-hidden="true"><span className="chapter-go">&#8594;</span></span>
+                    </button>
+                    <button
+                      type="button"
+                      className="bookmark-remove"
+                      aria-label={`Remove bookmark for ${chapter.label}, page ${entry.page}`}
+                      data-focus-key={`bookmark-remove-${entry.id}`}
+                      onClick={() => removeBookmark(series.id, entry.id)}
+                    >
+                      &#215;
+                    </button>
+                  </li>
+                )
+              })}
+            </ol>
+          </section>
+        )}
       </div>
     </div>
   )

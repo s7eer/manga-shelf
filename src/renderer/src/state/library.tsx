@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import type { Chapter, Library, Progress, ReaderPrefs, ScanResult, Series, Variant } from '../../../shared/types'
+import type { Bookmark, Chapter, Library, Progress, ReaderPrefs, ScanResult, Series, Variant } from '../../../shared/types'
 import { emptyLibrary } from '../../../shared/types'
 import { buildVolumes, type Volume } from '../../../shared/volumes'
 import { setKnownThumbnails, setPageCountListener } from '../pdf/thumbnails'
@@ -18,6 +18,8 @@ export interface LibraryActions {
   setProgress(seriesId: string, progress: Omit<Progress, 'updatedAt'>): void
   markRead(seriesId: string, chapterKey: string): void
   setChapterMeta(seriesId: string, chapterKey: string, variant: string | null, meta: ChapterMeta): void
+  toggleBookmark(seriesId: string, chapterKey: string, page: number, variant: string | null): void
+  removeBookmark(seriesId: string, id: string): void
   setReaderPrefs(patch: Partial<ReaderPrefs>): void
 }
 
@@ -149,9 +151,11 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       update((lib) => {
         const progress = { ...lib.progress }
         const read = { ...lib.read }
+        const bookmarks = { ...lib.bookmarks }
         delete progress[id]
         delete read[id]
-        return { ...lib, series: lib.series.filter((s) => s.id !== id), progress, read }
+        delete bookmarks[id]
+        return { ...lib, series: lib.series.filter((s) => s.id !== id), progress, read, bookmarks }
       })
     },
     setProgress(seriesId, progress) {
@@ -189,6 +193,30 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
           ...lib,
           series: lib.series.map((s) => (s.id !== seriesId ? s : { ...s, chapters: s.chapters.map((c) => (c.key === chapterKey ? nextChapter : c)) }))
         }
+      })
+    },
+    toggleBookmark(seriesId, chapterKey, page, variant) {
+      if (!Number.isFinite(page) || page < 1) return
+      update((lib) => {
+        const current: Bookmark[] = lib.bookmarks[seriesId] ?? []
+        // One bookmark per chapter page; the variant is not part of the match.
+        const existing = current.find((b) => b.chapterKey === chapterKey && b.page === Math.round(page))
+        const next = existing
+          ? current.filter((b) => b.id !== existing.id)
+          : [...current, { id: crypto.randomUUID(), chapterKey, page: Math.round(page), variant, createdAt: Date.now() }]
+        return { ...lib, bookmarks: { ...lib.bookmarks, [seriesId]: next } }
+      })
+    },
+    removeBookmark(seriesId, id) {
+      update((lib) => {
+        const current = lib.bookmarks[seriesId]
+        if (!current) return lib
+        const next = current.filter((b) => b.id !== id)
+        if (next.length === current.length) return lib
+        const bookmarks = { ...lib.bookmarks }
+        if (next.length) bookmarks[seriesId] = next
+        else delete bookmarks[seriesId]
+        return { ...lib, bookmarks }
       })
     },
     setReaderPrefs(patch) {

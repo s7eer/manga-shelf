@@ -1,6 +1,6 @@
 import { existsSync, promises as fsp, readFileSync, renameSync, writeFileSync, unlinkSync } from 'node:fs'
 import { join } from 'node:path'
-import { emptyLibrary, type Chapter, type Library, type Series, type Variant } from '../shared/types'
+import { emptyLibrary, type Bookmark, type Chapter, type Library, type Series, type Variant } from '../shared/types'
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -38,7 +38,26 @@ function normalizeSeries(raw: unknown): Series | null {
     spreadOffset: raw.spreadOffset === true,
     readingDirection: raw.readingDirection === 'ltr' ? 'ltr' : 'rtl',
     chapters: Array.isArray(raw.chapters) ? raw.chapters.map(normalizeChapter).filter((c): c is Chapter => !!c) : [],
-    addedAt: num(raw.addedAt) ?? Date.now()
+    addedAt: num(raw.addedAt) ?? Date.now(),
+    preferredVariants: isObject(raw.preferredVariants)
+      ? Object.fromEntries(Object.entries(raw.preferredVariants).filter((e): e is [string, string] => typeof e[1] === 'string'))
+      : undefined
+  }
+}
+
+/** Drop malformed bookmarks; a missing createdAt becomes 0 so old entries sort first. */
+function normalizeBookmark(raw: unknown): Bookmark | null {
+  if (!isObject(raw)) return null
+  if (typeof raw.id !== 'string' || raw.id === '') return null
+  if (typeof raw.chapterKey !== 'string' || raw.chapterKey === '') return null
+  const page = num(raw.page)
+  if (page === undefined || page < 1) return null
+  return {
+    id: raw.id,
+    chapterKey: raw.chapterKey,
+    page: Math.round(page),
+    variant: typeof raw.variant === 'string' && raw.variant !== '' ? raw.variant : null,
+    createdAt: num(raw.createdAt) ?? 0
   }
 }
 
@@ -61,6 +80,13 @@ export function normalizeLibrary(raw: unknown): Library {
   if (isObject(raw.read)) {
     for (const [id, keys] of Object.entries(raw.read)) {
       if (Array.isArray(keys)) library.read[id] = keys.filter((k): k is string => typeof k === 'string')
+    }
+  }
+  if (isObject(raw.bookmarks)) {
+    for (const [id, list] of Object.entries(raw.bookmarks)) {
+      if (!Array.isArray(list)) continue
+      const bookmarks = list.map(normalizeBookmark).filter((b): b is Bookmark => !!b)
+      if (bookmarks.length) library.bookmarks[id] = bookmarks
     }
   }
   if (isObject(raw.readerPrefs)) {
