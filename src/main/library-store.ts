@@ -1,6 +1,6 @@
 import { existsSync, promises as fsp, readFileSync, renameSync, writeFileSync, unlinkSync } from 'node:fs'
 import { join } from 'node:path'
-import { emptyLibrary, type Bookmark, type Chapter, type Library, type Series, type Variant } from '../shared/types'
+import { emptyLibrary, type Bookmark, type Chapter, type ChapterKind, type Library, type Series, type Variant } from '../shared/types'
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -10,9 +10,13 @@ const num = (value: unknown): number | undefined =>
 const numList = (value: unknown): number[] | undefined =>
   Array.isArray(value) ? value.filter((n): n is number => typeof n === 'number' && Number.isFinite(n)) : undefined
 
+/** Only non-PDF kinds are stored; a missing kind means 'pdf' (older libraries). */
+const kindField = (value: unknown): { kind?: ChapterKind } =>
+  value === 'zip' || value === 'images' ? { kind: value } : {}
+
 function normalizeVariant(raw: unknown): Variant | null {
   if (!isObject(raw) || typeof raw.name !== 'string' || typeof raw.file !== 'string') return null
-  return { name: raw.name, file: raw.file, pageCount: num(raw.pageCount), widePages: numList(raw.widePages) }
+  return { name: raw.name, file: raw.file, ...kindField(raw.kind), pageCount: num(raw.pageCount), widePages: numList(raw.widePages) }
 }
 
 function normalizeChapter(raw: unknown): Chapter | null {
@@ -22,6 +26,7 @@ function normalizeChapter(raw: unknown): Chapter | null {
     number: num(raw.number) ?? Number.NaN,
     label: str(raw.label, raw.key),
     file: raw.file,
+    ...kindField(raw.kind),
     variants: Array.isArray(raw.variants) ? raw.variants.map(normalizeVariant).filter((v): v is Variant => !!v) : [],
     pageCount: num(raw.pageCount),
     widePages: numList(raw.widePages)

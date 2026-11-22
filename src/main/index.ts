@@ -1,5 +1,5 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, screen, session, shell } from 'electron'
-import { watch, type FSWatcher } from 'node:fs'
+import { app, BrowserWindow, dialog, ipcMain, Menu, net, safeStorage, screen, session, shell } from 'electron'
+import { promises as fsp, watch, type FSWatcher } from 'node:fs'
 import { join, resolve, sep } from 'node:path'
 import { installProtocol, registerScheme } from './protocol'
 import { LibraryStore, normalizeLibrary } from './library-store'
@@ -7,6 +7,11 @@ import { mostlyVisible, SettingsStore } from './settings-store'
 import { scanFolder } from './scanner'
 import { ThumbnailStore } from './thumbnails'
 import { CoverStore } from './covers'
+import { listPages } from './pages'
+import { AutoImporter } from './auto-import'
+import { OnlineLookup } from './lookup'
+import { fixtureFetcher } from './lookup-fixtures'
+import { lookupFailure, plausibleComicVineKey, type ComicVineStatus, type LookupResult, type OnlineSearch } from '../shared/online'
 import type { Library } from '../shared/types'
 
 // Test/dev hook: isolate user data (library.json, settings.json, thumbnails).
@@ -49,8 +54,12 @@ const CSP = [
 let store: LibraryStore
 let thumbnails: ThumbnailStore
 let covers: CoverStore
+let lookup: OnlineLookup
+const downloads = new Map<string, AbortController>()
 let mainWindow: BrowserWindow | null = null
 const allowedRoots = new Set<string>()
+/** Root folders of the series in the library (allowedRoots also holds folders scanned but not added). */
+const libraryRoots = new Set<string>()
 const rootWatchers = new Map<string, { watcher: FSWatcher; rootPath: string; timer?: NodeJS.Timeout }>()
 
 const rootKey = (path: string) => {
@@ -60,9 +69,11 @@ const rootKey = (path: string) => {
 const trackRoots = (library: Library) => {
   const roots = new Map<string, string>()
   allowedRoots.clear()
+  libraryRoots.clear()
   for (const series of library.series) {
     const key = rootKey(series.rootPath)
     allowedRoots.add(key)
+    libraryRoots.add(key)
     roots.set(key, series.rootPath)
   }
   for (const [key, tracked] of rootWatchers) {
@@ -104,6 +115,33 @@ const isAllowedFile = (path: string) => {
   const full = resolve(path).toLowerCase()
   for (const root of allowedRoots) if (full.startsWith(root)) return true
   return false
+}
+
+const autoImporter = new AutoImporter({
+  isInLibrary: (path) => libraryRoots.has(rootKey(path)),
+  scan: scanFolder,
+  known: () => settings.get().autoImportKnown ?? [],
+  saveKnown: (names) => {
+    try { settings.setAutoImportKnown(names) } catch (error) { console.error('Saving auto-import state failed', error) }
+  },
+  onImport: (scan) => {
+    allowedRoots.add(rootKey(scan.rootPath))
+    libraryRoots.add(rootKey(scan.rootPath))
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('library:auto-import', scan)
+  },
+  debounceMs: process.env.MANGA_SHELF_AUTO_IMPORT_DEBOUNCE ? Number(process.env.MANGA_SHELF_AUTO_IMPORT_DEBOUNCE) : undefined
+})
+
+async function setAutoImportFolder(folder: string | null) {
+  if (folder) {
+    const full = resolve(folder)
+    const stat = await fsp.stat(full).catch(() => null)
+    if (!stat?.isDirectory()) throw new Error('That folder could not be found.')
+    folder = full
+  }
+  const saved = settings.setAutoImportFolder(folder)
+  autoImporter.start(saved.autoImportFolder ?? null)
+  return saved
 }
 
 function persistWindowBounds(win: BrowserWindow): void {
@@ -199,6 +237,31 @@ function registerIpc(): void {
     return result
   })
 
+  ipcMain.handle('pages:list', async (_event, kind: unknown, path: unknown) => {
+    if ((kind !== 'zip' && kind !== 'images') || typeof path !== 'string' || !path) throw new Error('Bad page request')
+    const full = resolve(path)
+    if (!isAllowedFile(full)) throw new Error('This chapter is not in your library.')
+    return listPages(kind, full)
+  })
+
+  ipcMain.handle('settings:pick-auto-import', async () => {
+    let folder: string | null = process.env.MANGA_SHELF_PICK_AUTO_IMPORT || null
+    if (!folder) {
+      const options: Electron.OpenDialogOptions = { title: 'Choose an auto-import folder', properties: ['openDirectory'] }
+      const result = mainWindow ? await dialog.showOpenDialog(mainWindow, options) : await dialog.showOpenDialog(options)
+      folder = result.canceled || !result.filePaths[0] ? null : result.filePaths[0]
+    }
+    return folder ? setAutoImportFolder(folder) : null
+  })
+  ipcMain.handle('settings:set-auto-import', (_event, folder: unknown) => {
+    if (folder !== null && (typeof folder !== 'string' || !folder)) throw new Error('Bad auto-import folder')
+    return setAutoImportFolder(folder)
+  })
+  // The renderer has its library loaded: start (or restart after a reload) the auto-import watch.
+  ipcMain.on('auto-import:ready', () => {
+    autoImporter.start(settings.get().autoImportFolder ?? null)
+  })
+
   ipcMain.handle('library:load', () => {
     const library = store.load()
     trackRoots(library)
@@ -249,6 +312,8 @@ function registerIpc(): void {
   })
   ipcMain.handle('cover:remove', (_event, name: unknown) => (typeof name === 'string' ? covers.remove(name) : undefined))
 
+  registerLookupIpc()
+
   ipcMain.handle('thumb:save', (_event, name: unknown, bytes: unknown) => {
     if (typeof name !== 'string' || !(bytes instanceof Uint8Array)) throw new Error('Bad thumbnail')
     return thumbnails.save(name, bytes)
@@ -262,12 +327,102 @@ function registerIpc(): void {
   })
 }
 
+/** The saved ComicVine key, decrypted, or null. */
+function savedComicVineKey(): string | null {
+  const blob = settings.comicVineKeyBlob()
+  if (!blob || !safeStorage.isEncryptionAvailable()) return null
+  try {
+    return safeStorage.decryptString(Buffer.from(blob, 'base64'))
+  } catch (error) {
+    console.error('The saved ComicVine key could not be decrypted', error)
+    return null
+  }
+}
+
+const comicVineStatus = (): ComicVineStatus => ({
+  keySet: settings.hasComicVineKey(),
+  secureStorage: safeStorage.isEncryptionAvailable()
+})
+
+/** Online lookup: every handler answers with a result, never an exception. */
+function registerLookupIpc(): void {
+  const guard = <T>(work: () => Promise<LookupResult<T>>) => work().catch((error): LookupResult<T> => {
+    console.error('Online lookup failed', error)
+    return lookupFailure('server')
+  })
+
+  ipcMain.handle('lookup:key-status', () => comicVineStatus())
+  ipcMain.handle('lookup:key-save', (_event, key: unknown) => guard(async () => {
+    const trimmed = typeof key === 'string' ? key.trim() : ''
+    if (!plausibleComicVineKey(trimmed)) return lookupFailure('invalid-key-format')
+    if (!safeStorage.isEncryptionAvailable()) return lookupFailure('no-secure-storage')
+    settings.setComicVineKeyBlob(safeStorage.encryptString(trimmed).toString('base64'))
+    return { ok: true, value: comicVineStatus() }
+  }))
+  ipcMain.handle('lookup:key-remove', () => {
+    settings.setComicVineKeyBlob(null)
+    return comicVineStatus()
+  })
+  ipcMain.handle('lookup:key-test', (_event, key: unknown) => guard(async () => {
+    const value = typeof key === 'string' && key.trim() ? key.trim() : savedComicVineKey()
+    if (!value) return lookupFailure('no-key')
+    if (!plausibleComicVineKey(value)) return lookupFailure('invalid-key-format')
+    return lookup.testKey(value)
+  }))
+  ipcMain.on('lookup:open-signup', () => { void shell.openExternal('https://comicvine.gamespot.com/api/') })
+
+  ipcMain.handle('lookup:search', async (_event, title: unknown): Promise<OnlineSearch> => {
+    const text = typeof title === 'string' ? title.trim().slice(0, 120) : ''
+    if (!text) return { hasKey: false, candidates: null, split: lookupFailure('not-found') }
+    const key = savedComicVineKey()
+    const [candidates, split] = await Promise.all([
+      key ? guard(() => lookup.searchComicVine(key, text)) : Promise.resolve(null),
+      guard(() => lookup.findVolumeSplit(text))
+    ])
+    return { hasKey: !!key, candidates, split }
+  })
+  ipcMain.handle('lookup:volumes', (_event, volumeId: unknown) => guard(async (): Promise<LookupResult<number[]>> => {
+    const key = savedComicVineKey()
+    if (!key) return lookupFailure('no-key')
+    const result = await lookup.issueCovers(key, Number(volumeId))
+    return result.ok ? { ok: true, value: result.value.map((issue) => issue.volume) } : result
+  }))
+  ipcMain.handle('lookup:download', (event, jobId: unknown, volumeId: unknown, prefix: unknown, volumes: unknown) => guard(async () => {
+    if (typeof jobId !== 'string' || !/^[A-Za-z0-9-]{1,64}$/.test(jobId) || typeof prefix !== 'string'
+      || !Array.isArray(volumes) || volumes.length > 2000 || !volumes.every((v) => Number.isInteger(v))) {
+      return lookupFailure('server')
+    }
+    const controller = new AbortController()
+    downloads.get(jobId)?.abort()
+    downloads.set(jobId, controller)
+    try {
+      return await lookup.downloadCovers(Number(volumeId), prefix, volumes as number[], (done, total) => {
+        if (!event.sender.isDestroyed()) event.sender.send('lookup:progress', { jobId, done, total })
+      }, controller.signal)
+    } finally {
+      if (downloads.get(jobId) === controller) downloads.delete(jobId)
+    }
+  }))
+  ipcMain.on('lookup:cancel', (_event, jobId: unknown) => {
+    if (typeof jobId === 'string') downloads.get(jobId)?.abort()
+  })
+}
+
 app.whenReady().then(() => {
   Menu.setApplicationMenu(null)
   const userData = app.getPath('userData')
   store = new LibraryStore(userData)
   thumbnails = new ThumbnailStore(join(userData, 'thumbnails'))
   covers = new CoverStore(join(userData, 'covers'))
+  // Test hook: answer online lookups from recorded files instead of the network.
+  const fixtures = process.env.MANGA_SHELF_LOOKUP_FIXTURES
+  lookup = new OnlineLookup(fixtures
+    ? {
+        fetch: fixtureFetcher(fixtures, { fail: process.env.MANGA_SHELF_LOOKUP_FAIL, delayMs: Number(process.env.MANGA_SHELF_LOOKUP_DELAY_MS) || 0 }),
+        apiDelayMs: 0,
+        imageDelayMs: 0
+      }
+    : { fetch: (url, init) => net.fetch(url, { ...init, cache: 'no-store' }) }, covers)
   trackRoots(store.load())
 
   installProtocol({

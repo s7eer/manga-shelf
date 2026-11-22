@@ -1,0 +1,10 @@
+'''Example Novel''' is a light novel series.
+==Light novels==
+{{Graphic novel list/header|Language=Japanese|WithTitle=yes}}
+{{Graphic novel list
+| VolumeNumber    = 1
+| OriginalTitle   = Example
+| ChapterListCol1 =
+| Summary         = No chapter list.
+}}
+{{Graphic novel list/footer}}

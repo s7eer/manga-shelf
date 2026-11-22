@@ -12,6 +12,7 @@ const ok = (cond, label) => { console.log(`${cond ? 'PASS' : 'FAIL'}  ${label}`)
 ok(summary === '180 chapters found · 1 extra version', 'scan finds 180 chapters + 1 variant')
 await page.fill('input[name=title]', 'Tokyo Ghoul:re')
 await shot(page, 'app-add-dialog')
+await page.uncheck('[data-testid=find-online]') // offline add; tests/e2e/smart-add.mjs covers the online step
 await page.click('#add-dialog button[type=submit]')
 await page.waitForTimeout(500)
 ok(await page.textContent('.card-meta') === '16 volumes · 180 chapters', `card: ${await page.textContent('.card-meta')}`)

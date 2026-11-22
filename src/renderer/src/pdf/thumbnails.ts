@@ -1,7 +1,8 @@
 import { useEffect, useState, useSyncExternalStore, type RefObject } from 'react'
 import type { Chapter, Series } from '../../../shared/types'
 import type { Volume } from '../../../shared/volumes'
-import { chapterFileUrl, documentPool, openDocument, type OpenedDocument } from './documents'
+import { documentPool, openDocument, type OpenedDocument } from './documents'
+import { chapterSourceUrl, imagePages, isImageSource, renderImagePage } from './sources'
 
 /** Width of a normal cover thumbnail (used by shelf cards and the hero's base layer). */
 export const THUMB_WIDTH = 480
@@ -69,7 +70,21 @@ export function ensureThumbnail(series: Series, chapter: Chapter, size: Thumbnai
   const existing = pending.get(name)
   if (existing) return existing
   const job = chain.then(async () => {
-    const url = chapterFileUrl(series.rootPath, chapter.file)
+    const url = chapterSourceUrl(series.rootPath, chapter.file, chapter.kind)
+    const save = async (canvas: HTMLCanvasElement): Promise<string> => {
+      const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/webp', 0.86))
+      canvas.width = 0
+      if (!blob) throw new Error('WebP encoding failed')
+      await window.mangaShelf.saveThumbnail(name, new Uint8Array(await blob.arrayBuffer()))
+      known.add(name)
+      notify()
+      return thumbUrl(name)
+    }
+    if (isImageSource(url)) {
+      // CBZ/ZIP and image folders: page 1 decoded straight to the thumbnail width.
+      onPageCount?.(series.id, chapter.key, (await imagePages(url)).length)
+      return save(await renderImagePage(url, 1, THUMB_WIDTHS[size], { maxEdge: 4096, placeholderOnError: false }))
+    }
     const render = async (doc: OpenedDocument['doc']): Promise<string> => {
       onPageCount?.(series.id, chapter.key, doc.numPages)
       const page = await doc.getPage(1)
@@ -81,13 +96,7 @@ export function ensureThumbnail(series: Series, chapter: Chapter, size: Thumbnai
       const canvasContext = canvas.getContext('2d', { alpha: false, willReadFrequently: true })!
       await page.render({ canvas, canvasContext, viewport, background: '#ffffff' }).promise
       page.cleanup()
-      const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/webp', 0.86))
-      canvas.width = 0
-      if (!blob) throw new Error('WebP encoding failed')
-      await window.mangaShelf.saveThumbnail(name, new Uint8Array(await blob.arrayBuffer()))
-      known.add(name)
-      notify()
-      return thumbUrl(name)
+      return save(canvas)
     }
     // If the reader already has this file open, lease its document so a memory recycle
     // cannot destroy it while the canvas is being painted.

@@ -44,3 +44,23 @@ test('saved bounds need half their area on one display', () => {
   expect(mostlyVisible({ x: 650, y: 500, width: 800, height: 600 }, workAreas)).toBe(false)
   expect(mostlyVisible({ x: 3000, y: 100, width: 800, height: 600 }, workAreas)).toBe(false)
 })
+
+test('the encrypted ComicVine key is stored but never returned with the settings', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'manga-settings-'))
+  try {
+    const store = new SettingsStore(directory)
+    store.load()
+    expect(store.hasComicVineKey()).toBe(false)
+    store.setComicVineKeyBlob('ZW5jcnlwdGVkLWJ5dGVz')
+    store.setGpuAcceleration(true)
+    const reloaded = new SettingsStore(directory)
+    expect(reloaded.load()).toEqual({ gpuAcceleration: true, window: undefined })
+    expect(reloaded.hasComicVineKey()).toBe(true)
+    expect(reloaded.comicVineKeyBlob()).toBe('ZW5jcnlwdGVkLWJ5dGVz')
+    reloaded.setComicVineKeyBlob(null)
+    expect(JSON.parse(readFileSync(store.file, 'utf8'))).toEqual({ gpuAcceleration: true })
+    expect(() => reloaded.setComicVineKeyBlob('not base64!')).toThrow()
+  } finally {
+    rmSync(directory, { recursive: true, force: true })
+  }
+})

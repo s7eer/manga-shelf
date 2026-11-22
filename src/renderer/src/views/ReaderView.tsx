@@ -5,7 +5,7 @@ import type { ReaderMode, FitMode, Series } from '../../../shared/types'
 import { useLibrary, volumesOf, type ChapterMeta } from '../state/library'
 import { useNav, type Route } from '../state/nav'
 import { prefersReducedMotion } from '../state/motion'
-import { documentPool } from '../pdf/documents'
+import { closeAllSources, openSource } from '../pdf/sources'
 import { getPageSize, pageRenderer, peekPageSize } from '../pdf/renderer'
 import { queueMetadataScan } from '../pdf/metadataScanner'
 import { computeLayout, composeHalf, type Layout } from '../reader/layout'
@@ -199,7 +199,7 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
       if (series && nextChapter && stepIndex >= steps.length - 2 && !cancelled) {
         const source = chapterSource(series, nextChapter, preferredVariant(series, nextChapter.key))
         try {
-          await documentPool.get(source.url)
+          await openSource(source.url)
           const first = await getPageSize(source.url, 1)
           if (cancelled) return
           const s: Step = { pages: [1], end: false }
@@ -359,11 +359,11 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
     return () => document.removeEventListener('keydown', listener)
   }, [])
 
-  // Leaving the reader ends fullscreen and releases rendered pages and open PDFs.
+  // Leaving the reader ends fullscreen and releases rendered pages, open PDFs and page lists.
   useEffect(() => () => setFullscreen(false), [setFullscreen])
   useEffect(() => () => {
     pageRenderer.clear()
-    void documentPool.destroyAll()
+    void closeAllSources()
   }, [])
 
   if (!series || !chapter) {

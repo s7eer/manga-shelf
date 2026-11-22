@@ -1,0 +1,163 @@
+{
+ "error": "OK",
+ "limit": 10,
+ "offset": 0,
+ "number_of_page_results": 6,
+ "number_of_total_results": 6,
+ "status_code": 1,
+ "results": [
+  {
+   "count_of_issues": 16,
+   "id": 103466,
+   "image": {
+    "icon_url": "https://comicvine.gamespot.com/a/uploads/square_avatar/fixture/cv-thumb-1.png",
+    "medium_url": "https://comicvine.gamespot.com/a/uploads/scale_medium/fixture/cv-thumb-1.png",
+    "screen_url": "https://comicvine.gamespot.com/a/uploads/screen_medium/fixture/cv-thumb-1.png",
+    "screen_large_url": "https://comicvine.gamespot.com/a/uploads/screen_kubrick/fixture/cv-thumb-1.png",
+    "small_url": "https://comicvine.gamespot.com/a/uploads/scale_small/fixture/cv-thumb-1.png",
+    "super_url": "https://comicvine.gamespot.com/a/uploads/scale_large/fixture/cv-thumb-1.png",
+    "thumb_url": "https://comicvine.gamespot.com/a/uploads/scale_avatar/fixture/cv-thumb-1.png",
+    "tiny_url": "https://comicvine.gamespot.com/a/uploads/square_mini/fixture/cv-thumb-1.png",
+    "original_url": "https://comicvine.gamespot.com/a/uploads/original/fixture/cv-thumb-1.png",
+    "image_tags": "All Images"
+   },
+   "name": "Tokyo Ghoul:re",
+   "publisher": {
+    "api_detail_url": "https://comicvine.gamespot.com/api/publisher/4010-1868/",
+    "id": 1868,
+    "name": "Viz"
+   },
+   "start_year": "2017",
+   "api_detail_url": "https://comicvine.gamespot.com/api/volume/4050-103466/",
+   "site_detail_url": "https://comicvine.gamespot.com/volume/4050-103466/",
+   "resource_type": "volume"
+  },
+  {
+   "count_of_issues": 16,
+   "id": 89123,
+   "image": {
+    "icon_url": "https://comicvine.gamespot.com/a/uploads/square_avatar/fixture/cv-thumb-2.png",
+    "medium_url": "https://comicvine.gamespot.com/a/uploads/scale_medium/fixture/cv-thumb-2.png",
+    "screen_url": "https://comicvine.gamespot.com/a/uploads/screen_medium/fixture/cv-thumb-2.png",
+    "screen_large_url": "https://comicvine.gamespot.com/a/uploads/screen_kubrick/fixture/cv-thumb-2.png",
+    "small_url": "https://comicvine.gamespot.com/a/uploads/scale_small/fixture/cv-thumb-2.png",
+    "super_url": "https://comicvine.gamespot.com/a/uploads/scale_large/fixture/cv-thumb-2.png",
+    "thumb_url": "https://comicvine.gamespot.com/a/uploads/scale_avatar/fixture/cv-thumb-2.png",
+    "tiny_url": "https://comicvine.gamespot.com/a/uploads/square_mini/fixture/cv-thumb-2.png",
+    "original_url": "https://comicvine.gamespot.com/a/uploads/original/fixture/cv-thumb-2.png",
+    "image_tags": "All Images"
+   },
+   "name": "Tokyo Ghoul:re",
+   "publisher": {
+    "api_detail_url": "https://comicvine.gamespot.com/api/publisher/4010-4040/",
+    "id": 4040,
+    "name": "Shueisha"
+   },
+   "start_year": "2015",
+   "api_detail_url": "https://comicvine.gamespot.com/api/volume/4050-89123/",
+   "site_detail_url": "https://comicvine.gamespot.com/volume/4050-89123/",
+   "resource_type": "volume"
+  },
+  {
+   "count_of_issues": 14,
+   "id": 84021,
+   "image": {
+    "icon_url": "https://comicvine.gamespot.com/a/uploads/square_avatar/fixture/cv-thumb-3.png",
+    "medium_url": "https://comicvine.gamespot.com/a/uploads/scale_medium/fixture/cv-thumb-3.png",
+    "screen_url": "https://comicvine.gamespot.com/a/uploads/screen_medium/fixture/cv-thumb-3.png",
+    "screen_large_url": "https://comicvine.gamespot.com/a/uploads/screen_kubrick/fixture/cv-thumb-3.png",
+    "small_url": "https://comicvine.gamespot.com/a/uploads/scale_small/fixture/cv-thumb-3.png",
+    "super_url": "https://comicvine.gamespot.com/a/uploads/scale_large/fixture/cv-thumb-3.png",
+    "thumb_url": "https://comicvine.gamespot.com/a/uploads/scale_avatar/fixture/cv-thumb-3.png",
+    "tiny_url": "https://comicvine.gamespot.com/a/uploads/square_mini/fixture/cv-thumb-3.png",
+    "original_url": "https://comicvine.gamespot.com/a/uploads/original/fixture/cv-thumb-3.png",
+    "image_tags": "All Images"
+   },
+   "name": "Tokyo Ghoul",
+   "publisher": {
+    "api_detail_url": "https://comicvine.gamespot.com/api/publisher/4010-1868/",
+    "id": 1868,
+    "name": "Viz"
+   },
+   "start_year": "2015",
+   "api_detail_url": "https://comicvine.gamespot.com/api/volume/4050-84021/",
+   "site_detail_url": "https://comicvine.gamespot.com/volume/4050-84021/",
+   "resource_type": "volume"
+  },
+  {
+   "count_of_issues": 16,
+   "id": 97310,
+   "image": {
+    "icon_url": "https://comicvine.gamespot.com/a/uploads/square_avatar/fixture/blank.png",
+    "medium_url": "https://comicvine.gamespot.com/a/uploads/scale_medium/11122/111222211/6373148-blank.png",
+    "screen_url": "https://comicvine.gamespot.com/a/uploads/screen_medium/fixture/blank.png",
+    "screen_large_url": "https://comicvine.gamespot.com/a/uploads/screen_kubrick/fixture/blank.png",
+    "small_url": "https://comicvine.gamespot.com/a/uploads/scale_small/fixture/blank.png",
+    "super_url": "https://comicvine.gamespot.com/a/uploads/scale_large/fixture/blank.png",
+    "thumb_url": "https://comicvine.gamespot.com/a/uploads/scale_avatar/11122/111222211/6373148-blank.png",
+    "tiny_url": "https://comicvine.gamespot.com/a/uploads/square_mini/fixture/blank.png",
+    "original_url": "https://comicvine.gamespot.com/a/uploads/original/fixture/blank.png",
+    "image_tags": "All Images"
+   },
+   "name": "Tokyo Ghoul:re",
+   "publisher": {
+    "api_detail_url": "https://comicvine.gamespot.com/api/publisher/4010-2421/",
+    "id": 2421,
+    "name": "Glénat"
+   },
+   "start_year": "2016",
+   "api_detail_url": "https://comicvine.gamespot.com/api/volume/4050-97310/",
+   "site_detail_url": "https://comicvine.gamespot.com/volume/4050-97310/",
+   "resource_type": "volume"
+  },
+  {
+   "count_of_issues": 1,
+   "id": 110501,
+   "image": {
+    "icon_url": "https://comicvine.gamespot.com/a/uploads/square_avatar/fixture/cv-thumb-4.png",
+    "medium_url": "https://comicvine.gamespot.com/a/uploads/scale_medium/fixture/cv-thumb-4.png",
+    "screen_url": "https://comicvine.gamespot.com/a/uploads/screen_medium/fixture/cv-thumb-4.png",
+    "screen_large_url": "https://comicvine.gamespot.com/a/uploads/screen_kubrick/fixture/cv-thumb-4.png",
+    "small_url": "https://comicvine.gamespot.com/a/uploads/scale_small/fixture/cv-thumb-4.png",
+    "super_url": "https://comicvine.gamespot.com/a/uploads/scale_large/fixture/cv-thumb-4.png",
+    "thumb_url": "https://comicvine.gamespot.com/a/uploads/scale_avatar/fixture/cv-thumb-4.png",
+    "tiny_url": "https://comicvine.gamespot.com/a/uploads/square_mini/fixture/cv-thumb-4.png",
+    "original_url": "https://comicvine.gamespot.com/a/uploads/original/fixture/cv-thumb-4.png",
+    "image_tags": "All Images"
+   },
+   "name": "Tokyo Ghoul: [Jack]",
+   "publisher": null,
+   "start_year": null,
+   "api_detail_url": "https://comicvine.gamespot.com/api/volume/4050-110501/",
+   "site_detail_url": "https://comicvine.gamespot.com/volume/4050-110501/",
+   "resource_type": "volume"
+  },
+  {
+   "count_of_issues": 2,
+   "id": 120777,
+   "image": {
+    "icon_url": "https://comicvine.gamespot.com/a/uploads/square_avatar/fixture/missing.png",
+    "medium_url": "https://comicvine.gamespot.com/a/uploads/scale_medium/fixture/missing.png",
+    "screen_url": "https://comicvine.gamespot.com/a/uploads/screen_medium/fixture/missing.png",
+    "screen_large_url": "https://comicvine.gamespot.com/a/uploads/screen_kubrick/fixture/missing.png",
+    "small_url": "https://comicvine.gamespot.com/a/uploads/scale_small/fixture/missing.png",
+    "super_url": "https://comicvine.gamespot.com/a/uploads/scale_large/fixture/missing.png",
+    "thumb_url": "https://comicvine.gamespot.com/a/uploads/scale_avatar/fixture/missing.png",
+    "tiny_url": "https://comicvine.gamespot.com/a/uploads/square_mini/fixture/missing.png",
+    "original_url": "https://comicvine.gamespot.com/a/uploads/original/fixture/missing.png",
+    "image_tags": "All Images"
+   },
+   "name": "Tokyo Ghoul:re Novel",
+   "publisher": {
+    "api_detail_url": "https://comicvine.gamespot.com/api/publisher/4010-1868/",
+    "id": 1868,
+    "name": "Viz"
+   },
+   "start_year": "2018",
+   "api_detail_url": "https://comicvine.gamespot.com/api/volume/4050-120777/",
+   "site_detail_url": "https://comicvine.gamespot.com/volume/4050-120777/",
+   "resource_type": "volume"
+  }
+ ],
+ "version": "1.0"
+}

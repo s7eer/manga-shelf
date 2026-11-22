@@ -1,7 +1,8 @@
-import type { Chapter, Series } from '../../../shared/types'
+import type { Chapter, ChapterKind, Series } from '../../../shared/types'
 import { isWide } from '../../../shared/spreads'
 import type { ChapterMeta } from '../state/library'
-import { chapterFileUrl, openDocument } from './documents'
+import { openDocument } from './documents'
+import { chapterSourceUrl, fetchImagePages, imagePageSize, isImageSource } from './sources'
 import { pageRenderer } from './renderer'
 
 /** Matches LibraryActions.setChapterMeta minus the seriesId. */
@@ -11,6 +12,7 @@ interface ScanTarget {
   /** null = the chapter's main file, otherwise the variant name. */
   variant: string | null
   file: string
+  kind?: ChapterKind
 }
 
 interface ScanJob {
@@ -64,10 +66,10 @@ function scanId(series: Series, chapter: Chapter): string {
 /** Files of this chapter that still miss pageCount or widePages. */
 function targetsFor(chapter: Chapter): ScanTarget[] {
   const targets: ScanTarget[] = []
-  if (!hasMetadata(chapter)) targets.push({ variant: null, file: chapter.file })
+  if (!hasMetadata(chapter)) targets.push({ variant: null, file: chapter.file, kind: chapter.kind })
   for (const variant of chapter.variants) {
     if (hasMetadata(variant)) continue
-    targets.push({ variant: variant.name, file: variant.file })
+    targets.push({ variant: variant.name, file: variant.file, kind: variant.kind })
   }
   return targets
 }
@@ -92,7 +94,9 @@ async function scanTarget(job: ScanJob, target: ScanTarget): Promise<boolean> {
   const { series, chapter, save } = job
   try {
     if (!(await waitUntilIdle(job))) return false
-    const opened = await openDocument(chapterFileUrl(series.rootPath, target.file))
+    const url = chapterSourceUrl(series.rootPath, target.file, target.kind)
+    if (isImageSource(url)) return await scanImageTarget(job, target, url)
+    const opened = await openDocument(url)
     try {
       if (!isCurrent(job)) return false
       const pageCount = opened.doc.numPages
@@ -122,6 +126,28 @@ async function scanTarget(job: ScanJob, target: ScanTarget): Promise<boolean> {
     console.warn('Metadata scan failed', series.id, chapter.file, target.variant, error)
     return false
   }
+}
+
+/** CBZ/ZIP and image folders: the page list from the main process already holds most sizes. */
+async function scanImageTarget(job: ScanJob, target: ScanTarget, url: string): Promise<boolean> {
+  const pages = await fetchImagePages(url)
+  if (!isCurrent(job)) return false
+  const pageCount = pages.length
+  job.save(job.chapter.key, target.variant, { pageCount })
+  const widePages: number[] = []
+  for (let page = 1; page <= pageCount; page++) {
+    const info = pages[page - 1]
+    if (!(info.width && info.height)) {
+      // Header could not be read: decode this page, but never while the reader is rendering.
+      if (!(await waitUntilIdle(job))) return false
+      await yieldToUi()
+    }
+    const size = await imagePageSize(url, page, pages)
+    if (!isCurrent(job)) return false
+    if (isWide(size.width, size.height)) widePages.push(page)
+  }
+  job.save(job.chapter.key, target.variant, { pageCount, widePages })
+  return true
 }
 
 /** Variants of one chapter, sequentially. Never throws. */

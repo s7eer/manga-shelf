@@ -1,0 +1,99 @@
+/**
+ * Types and friendly messages for the optional online lookup ("smart add").
+ * All network requests happen in the main process; the renderer only sees these shapes.
+ */
+
+export type LookupErrorCode =
+  | 'offline'
+  | 'timeout'
+  | 'bad-key'
+  | 'no-key'
+  | 'rate-limited'
+  | 'not-found'
+  | 'server'
+  | 'cancelled'
+  | 'no-secure-storage'
+  | 'invalid-key-format'
+
+export type LookupResult<T> = { ok: true; value: T } | { ok: false; error: LookupErrorCode; message: string }
+
+/** One ComicVine volume (a series run) offered in the candidate picker. */
+export interface OnlineCandidate {
+  id: number
+  name: string
+  startYear: number | null
+  publisher: string | null
+  issueCount: number
+  /** Small cover image as a data: URL (null when it could not be loaded). */
+  thumbnail: string | null
+}
+
+/** One issue cover of the chosen ComicVine volume, mapped to a volume number. */
+export interface IssueCover {
+  volume: number
+  /** Full-size cover URL; stays in the main process (the renderer never asks to fetch URLs). */
+  imageUrl: string
+}
+
+export interface VolumeSplitFound {
+  /** Whole chapters per volume. */
+  volumeMap: number[]
+  /** Wikipedia page title the split came from. */
+  source: string
+}
+
+export interface OnlineSearch {
+  hasKey: boolean
+  candidates: LookupResult<OnlineCandidate[]> | null
+  split: LookupResult<VolumeSplitFound | null>
+}
+
+export interface ComicVineStatus {
+  keySet: boolean
+  secureStorage: boolean
+}
+
+export interface CoverDownloadProgress {
+  jobId: string
+  done: number
+  total: number
+}
+
+export interface CoverDownloadResult {
+  /** volume number (as a string) → stored cover file name. */
+  covers: Record<string, string>
+  failed: number
+}
+
+const MESSAGES: Record<LookupErrorCode, string> = {
+  offline: "You seem to be offline. Check your internet connection and try again — you can still add the manga without online info.",
+  timeout: 'The website took too long to answer. Try again in a moment.',
+  'bad-key': 'ComicVine did not accept the key. Check that you copied all of it in Settings.',
+  'no-key': 'Covers need a free ComicVine key. You can add one in Settings.',
+  'rate-limited': 'The website asked us to slow down. Wait a few minutes and try again.',
+  'not-found': 'Nothing was found online for this title. Try a shorter or English title.',
+  server: 'The website had a problem answering. Try again later.',
+  cancelled: 'Cancelled — nothing was changed.',
+  'no-secure-storage': "This computer can't store the key securely, so it was not saved.",
+  'invalid-key-format': "That doesn't look like a ComicVine key. It is a long string of letters and numbers."
+}
+
+export const lookupMessage = (code: LookupErrorCode): string => MESSAGES[code]
+
+export const lookupFailure = <T>(error: LookupErrorCode): LookupResult<T> => ({ ok: false, error, message: MESSAGES[error] })
+
+/** "tokyoghoulre", for comparing titles. */
+export const normalizeTitle = (text: string): string =>
+  text.normalize('NFKD').toLowerCase().replace(/[̀-ͯ]/g, '').replace(/^the\s+/, '').replace(/[^a-z0-9]/g, '')
+
+/** Folder names to search words: "TokyoGhoulRe" → "Tokyo Ghoul Re", "one_piece" → "one piece". */
+export function humanizeTitle(text: string): string {
+  return text
+    .replace(/[_.]+/g, ' ')
+    .replace(/([a-z])([A-Z])/g, '$1 $2')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+/** ComicVine keys are 40 hexadecimal characters; accept anything key-like and let the test decide. */
+export const plausibleComicVineKey = (key: string): boolean => /^[A-Za-z0-9]{20,64}$/.test(key)

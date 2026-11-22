@@ -1,6 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { Bookmark, Chapter, Library, Progress, ReaderPrefs, ScanResult, Series, Variant } from '../../../shared/types'
 import { emptyLibrary } from '../../../shared/types'
+import { knownVolumeMap } from '../../../shared/known-series'
+import { showNotice } from '../components/Notices'
 import { buildVolumes, type Volume } from '../../../shared/volumes'
 import { setKnownThumbnails, setPageCountListener } from '../pdf/thumbnails'
 import { mockLibrary } from './mock'
@@ -11,7 +13,8 @@ export interface ChapterMeta {
 }
 
 export interface LibraryActions {
-  addSeries(scan: ScanResult, title: string, volumeMap: number[] | null): Series
+  /** customCovers: covers already stored in userData/covers (online lookup), volume → file name. */
+  addSeries(scan: ScanResult, title: string, volumeMap: number[] | null, customCovers?: Record<string, string>): Series
   updateSeries(id: string, patch: Partial<Omit<Series, 'id'>>): void
   rescanSeries(id: string, scan: ScanResult): { added: number; removed: number }
   removeSeries(id: string): void
@@ -122,7 +125,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     update((lib) => ({ ...lib, series: lib.series.map((s) => (s.id === id ? fn(s) : s)) })), [update])
 
   const actions = useMemo<LibraryActions>(() => ({
-    addSeries(scan, title, volumeMap) {
+    addSeries(scan, title, volumeMap, customCovers) {
       const series: Series = {
         id: newId(title),
         title: title.trim() || scan.folderName,
@@ -131,7 +134,8 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         spreadOffset: false,
         readingDirection: 'rtl',
         chapters: mergeChapters([], scan),
-        addedAt: Date.now()
+        addedAt: Date.now(),
+        ...(customCovers && Object.keys(customCovers).length ? { customCovers: { ...customCovers } } : {})
       }
       update((lib) => ({ ...lib, series: [...lib.series, series] }))
       return series
@@ -253,6 +257,19 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       }).catch((error) => console.error('Automatic folder rescan failed', rootPath, error))
     })
   }, [actions])
+
+  // Auto-import: the main process reports new series folders once the library is loaded.
+  useEffect(() => {
+    if (!hasBackend() || !ready) return
+    const off = window.mangaShelf.onAutoImport((scan) => {
+      const root = scan.rootPath.toLowerCase()
+      if (!scan.chapters.length || latest.current.series.some((series) => series.rootPath.toLowerCase() === root)) return
+      actions.addSeries(scan, scan.folderName, scan.suggestedVolumeMap ?? knownVolumeMap(scan.folderName))
+      showNotice(`Added: ${scan.folderName}`)
+    })
+    window.mangaShelf.autoImportReady()
+    return off
+  }, [ready, actions])
 
   const value = useMemo(() => ({ library, ready, ...actions }), [library, ready, actions])
   return <LibraryContext.Provider value={value}>{children}</LibraryContext.Provider>

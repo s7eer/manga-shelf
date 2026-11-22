@@ -1,0 +1,802 @@
+{{short description|None}}
+{{DISPLAYTITLE:List of ''Tokyo Ghoul'' chapters}}
+{{Use mdy dates|date=January 2023}}
+''[[Tokyo Ghoul]]'', as well as the sequel ''Tokyo Ghoul:re'' and prequel ''Tokyo Ghoul: Jack'', are written and illustrated by [[Sui Ishida]]. The [[light novel]]s are written by Shin Towada and illustrated by [[Sui Ishida]].<ref name="LN1">{{cite web|url=http://books.shueisha.co.jp/CGI/search/syousai_put.cgi?isbn_cd=978-4-08-703296-3|script-title=ja:東京喰種トーキョーグール［日々］|publisher=[[Shueisha]]|language=Japanese|accessdate=2015-01-18}}</ref><ref name="LN2">{{cite web|url=http://books.shueisha.co.jp/CGI/search/syousai_put.cgi?isbn_cd=978-4-08-703320-5|script-title=ja:東京喰種トーキョーグール［空白］|publisher=[[Shueisha]]|language=Japanese|accessdate=January 30, 2023}}</ref><ref name="LN3">{{cite web|url=http://books.shueisha.co.jp/CGI/search/syousai_put.cgi?isbn_cd=978-4-08-703340-3|script-title=ja:東京喰種トーキョーグール［昔日］|publisher=[[Shueisha]]|language=Japanese|accessdate=January 30, 2023}}</ref><ref name=":re1"/>
+
+''Tokyo Ghoul'' follows the main character Ken Kaneki, his various companions and the CCG.
+
+''Tokyo Ghoul'' is completed and consists of 14 {{Transliteration|ja|[[tankōbon]]}} volumes released between February 17, 2012, and October 17, 2014.<ref name="jp 1" /><ref name="jp 14" /> Viz Media released the English version from June 16, 2015, to August 15, 2017.<ref name="TG1" /><ref name="TG14" /> ''Tokyo Ghoul'' is also being translated into German and French, respectively, by Kazé Manga<ref>{{cite book|script-title=ja:Tokyo Ghoul 01 (German language version)|publisher=Kazé Manga|language=|id={{ASIN|288921205X|country=uk}} }}</ref> and [[Glénat (publisher)|Glénat]].<ref>{{cite book|script-title=ja:Tokyo Ghoul, Tome 1|publisher=[[Glénat (publisher)|Glénat]]|language=|id={{ASIN|2723495612|country=uk}} }}</ref>
+
+''Tokyo Ghoul:re'', the sequel to ''Tokyo Ghoul'', was serialised in ''[[Weekly Young Jump]]'' from October 16, 2014, to July 5, 2018, and has been released from December 2014 to July 2018 in 16 {{Transliteration|ja|[[tankōbon]]}} volumes.<ref name="jp re 1"/><ref name="jp re 16"/> Viz released the first English volume on October 17, 2017.<ref name=TG:re1/>
+
+==''Tokyo Ghoul''==
+{{Graphic novel list/header|Language=Japanese|LineColor=50A6C2}}
+{{Graphic novel list
+| VolumeNumber    = 1
+| OriginalRelDate = February 17, 2012<ref name="jp 1">{{cite web|url=http://www.s-manga.net/book/978-4-08-879272-9.html|script-title=ja:東京喰種トーキョーグール 1|publisher=[[Shueisha]]|language=Japanese|accessdate=January 30, 2023}}</ref>
+| OriginalISBN    = 978-4-08-879272-9
+| LicensedRelDate = June 16, 2015<ref name=TG1>{{cite web|url=https://www.viz.com/read/manga/tokyo-ghoul-volume-1/product/3689|title=Tokyo Ghoul, Vol. 1|publisher=[[Viz Media]]|accessdate=January 30, 2023}}</ref>
+| LicensedISBN    = 978-1-4215-8036-4
+| ChapterListCol1 = 
+{{Numbered list|start=1
+|{{nihongo|"Tragedy"|悲劇|Higeki}}
+|{{nihongo|"Oddity"|異変|Ihen}}
+|{{nihongo|"Worst"|最悪|Saiaku}}
+|{{nihongo|"Coffee"|珈琲|Kōhī}}
+|{{nihongo|"Feeding Ground"|喰場|Kuiba}}
+|{{nihongo|"Homing"|帰巣|Kisō}}
+|{{nihongo|"Deception"|欺罔|Kimō}}
+|{{nihongo|"Kagune"|赫子|Kagune}}
+|{{nihongo|"Hatch"|孵化|Fuka}}
+}}
+| Summary         = 
+| LineColor       = 50A6C2
+}}
+{{Graphic novel list
+| VolumeNumber    = 2
+| OriginalRelDate = March 19, 2012<ref>{{cite web|url=http://www.s-manga.net/book/978-4-08-879272-9.html|script-title=ja:東京喰種トーキョーグール 2|publisher=[[Shueisha]]|language=Japanese|accessdate=January 30, 2023}}</ref>
+| OriginalISBN    = 978-4-08-879291-0
+| LicensedRelDate = August 18, 2015<ref name=TG2>{{cite web|url=https://www.viz.com/read/manga/tokyo-ghoul-volume-2/product/3690|title=Tokyo Ghoul, Vol. 2|publisher=[[Viz Media]]|accessdate=January 30, 2023}}</ref>
+| LicensedISBN    = 978-1-4215-8037-1
+| ChapterListCol1 = 
+{{Numbered list|start=10
+|{{nihongo|"Antique"|骨董|Kottō}}
+|{{nihongo|"Mask"|仮面|Kamen}}
+|{{nihongo|"Mission"|任務|Ninmu}}
+|{{nihongo|"White Dove"|白鳩|Hato}}
+|{{nihongo|"Rain Shower"|驟雨|Shūu}}
+|{{nihongo|"Mother and Daughter"|母娘|Oyako}}
+|{{nihongo|"Confinement"|幽囚|Yūshū}}
+|{{nihongo|"Rabbit Mask"|兎面|Usagi-men}}
+|{{nihongo|"Savage"|未開|Mikai}}
+|{{nihongo|"Underground"|地下|Chika}}
+}}
+| Summary         = 
+| LineColor       = 50A6C2
+}}
+{{Graphic novel list
+| VolumeNumber    = 3
+| OriginalRelDate = June 19, 2012<ref>{{cite web|url=http://www.s-manga.net/book/978-4-08-879357-3.html|script-title=ja:東京喰種トーキョーグール 3|publisher=[[Shueisha]]|language=Japanese|accessdate=January 30, 2023}}</ref>
+| OriginalISBN    = 978-4-08-879357-3
+| LicensedRelDate = October 20, 2015<ref name=TG3>{{cite web|url=https://www.viz.com/read/manga/tokyo-ghoul-volume-3/product/3691|title=Tokyo Ghoul, Vol. 3|publisher=[[Viz Media]]|accessdate=January 30, 2023}}</ref>
+| LicensedISBN    = 978-1-4215-8038-8
+| ChapterListCol1 = 
+{{Numbered list|start=20
+|{{nihongo|"White Gate"|白門|Shiromon}}
+|{{nihongo|"Condolences"|哀悼|Aitō}}
+|{{nihongo|"Newspaper"|新聞|Shinbun}}
+|{{nihongo|"Disappearance"|失踪|Shissō}}
+|{{nihongo|"Hidden Sword"|隠刃|Onjin}}
+|{{nihongo|"Epiphany"|開眼|Kaigan}}
+|{{nihongo|"Adversary"|対者|Taisha}}
+|{{nihongo|"Three People"|三人|San'nin}}
+|{{nihongo|"Circular"|円環|Enkan}}
+|{{nihongo|"Mado"|真戸|Mado}}
+}}
+| Summary         = 
+| LineColor       = 50A6C2
+}}
+{{Graphic novel list
+| VolumeNumber    = 4
+| OriginalRelDate = September 19, 2012<ref>{{cite web|url=http://www.s-manga.net/book/978-4-08-879420-4.html|script-title=ja:東京喰種トーキョーグール 4|publisher=[[Shueisha]]|language=Japanese|accessdate=January 30, 2023}}</ref>
+| OriginalISBN    = 978-4-08-879420-4
+| LicensedRelDate = December 15, 2015<ref name=TG4>{{cite web|url=https://www.viz.com/read/manga/tokyo-ghoul-volume-4/product/3692|title=Tokyo Ghoul, Vol. 4|publisher=[[Viz Media]]|accessdate=January 30, 2023}}</ref>
+| LicensedISBN    = 978-1-4215-8039-5
+| ChapterListCol1 = 
+{{Numbered list|start=30
+|{{nihongo|"Bitterness"|苦味|Nigami}}
+|{{nihongo|"Yoriko"|依子|Yoriko}}
+|{{nihongo|"Gourmet"|美食|Bishoku}}
+|{{nihongo|"Cajolery"|甘言|Kangen}}
+|{{nihongo|"Slide"|滑台|Suberidai}}
+|{{nihongo|"Solitary Battle"|孤闘|Kotō}}
+|{{nihongo|"Preparation"|下拵|Shitagoshirae}}
+|{{nihongo|"Banquet"|晩餐|Bansan}}
+|{{nihongo|"Dismemberment"|解体|Kaitai}}
+|{{nihongo|"Feast"|饗宴|Kyōen}}
+}}
+| Summary         = 
+| LineColor       = 50A6C2
+}}
+{{Graphic novel list
+| VolumeNumber    = 5
+| OriginalRelDate = December 19, 2012<ref>{{cite web|url=http://www.s-manga.net/book/978-4-08-879478-5.html|script-title=ja:東京喰種トーキョーグール 5|publisher=[[Shueisha]]|language=Japanese|accessdate=January 30, 2023}}</ref>
+| OriginalISBN    = 978-4-08-879478-5
+| LicensedRelDate = February 16, 2016<ref name=TG5>{{cite web|url=https://www.viz.com/read/manga/tokyo-ghoul-volume-5/product/3693|title=Tokyo Ghoul, Vol. 5|publisher=[[Viz Media]]|accessdate=January 30, 2023}}</ref>
+| LicensedISBN    = 978-1-4215-8040-1
+| ChapterListCol1 = 
+{{Numbered list|start=40
+|{{nihongo|"Invitation"|招待|Shōtai}}
+|{{nihongo|"Moonlight"|月光|Gekkō}}
+|{{nihongo|"Curettage"|掻爬|Sōha}}
+|{{nihongo|"Scar"|残痕|Zankon}}
+|{{nihongo|"Incarnation"|受肉|Juniku}}
+|{{nihongo|"Black Wings"|黒羽|Kurohane}}
+|{{nihongo|"Light"|灯火|Tōka}}
+|{{nihongo|"Alias"|偽名|Gimei}}
+|{{nihongo|"Ear Bone"|耳骨|Jikotsu}}
+}}
+* Side story: {{nihongo|"Rize"|リゼ|Rize}}
+| Summary         = 
+| LineColor       = 50A6C2
+}}
+{{Graphic novel list
+| VolumeNumber    = 6
+| OriginalRelDate = January 18, 2013<ref>{{cite web|url=http://www.s-manga.net/book/978-4-08-879498-3.html|script-title=ja:東京喰種トーキョーグール 6|publisher=[[Shueisha]]|language=Japanese|accessdate=January 30, 2023}}</ref>
+| OriginalISBN    = 978-4-08-879498-3
+| LicensedRelDate = April 19, 2016<ref name=TG6>{{cite web|url=https://www.viz.com/read/manga/tokyo-ghoul-volume-6/product/3694|title=Tokyo Ghoul, Vol. 6|publisher=[[Viz Media]]|accessdate=January 30, 2023}}</ref>
+| LicensedISBN    = 978-1-4215-8041-8
+| ChapterListCol1 = 
+{{Numbered list|start=49
+|{{nihongo|"Caged Bird"|籠鳥|Rōchō}}
+|{{nihongo|"Banjo"|万丈|Banjō}}
+|{{nihongo|"Edict"|勅令|Chokurei}}
+|{{nihongo|"Seize"|強奪|Gōdatsu}}
+|{{nihongo|"Lecture"|講義|Kōgi}}
+|{{nihongo|"Aogiri"|青桐|Aogiri}}
+|{{nihongo|"Plot"|画策|Kakusaku}}
+|{{nihongo|"Mischief"|蠢動|Shundō}}
+|{{nihongo|"Escape"|逃奔|Tōhon}}
+|{{nihongo|"Crooked Smile"|歪笑|Waishō}}
+}}
+| Summary         = 
+| LineColor       = 50A6C2
+}}
+{{Graphic novel list
+| VolumeNumber    = 7
+| OriginalRelDate = April 19, 2013<ref>{{cite web|url=http://www.s-manga.net/book/978-4-08-879546-1.html|script-title=ja:東京喰種トーキョーグール 7|publisher=[[Shueisha]]|language=Japanese|accessdate=January 30, 2023}}</ref>
+| OriginalISBN    = 978-4-08-879546-1
+| LicensedRelDate = June 21, 2016<ref name=TG7>{{cite web|url=https://www.viz.com/read/manga/tokyo-ghoul-volume-7/product/4779|title=Tokyo Ghoul, Vol. 7|publisher=[[Viz Media]]|accessdate=January 30, 2023}}</ref>
+| LicensedISBN    = 978-1-4215-8042-5
+| ChapterListCol1 = 
+{{Numbered list|start=59
+|{{nihongo|"Closed"|休業|Kyūgyō}}
+|{{nihongo|"High Spirits"|衝天|Shōten}}
+|{{nihongo|"Glimmer"|微光|Bikō}}
+|{{nihongo|"Kaneki"|金木|Kaneki}}
+|{{nihongo|"Ghoul"|喰種|Gūru}}
+|{{nihongo|"Nuisance"|邪魔|Jama}}
+|{{nihongo|"Kakuja"|赫者|Kakuja}}
+|{{nihongo|"Removal"|摘出|Tekishutsu}}
+|{{nihongo|"Conscience"|呵責|Kashaku}}
+|{{nihongo|"Encounter"|邂逅|Kaikō}}
+}}
+| Summary         = 
+| LineColor       = 50A6C2
+}}
+{{Graphic novel list
+| VolumeNumber    = 8
+| OriginalRelDate = July 19, 2013<ref>{{cite web|url=http://www.s-manga.net/book/978-4-08-879613-0.html|script-title=ja:東京喰種トーキョーグール 8|publisher=[[Shueisha]]|language=Japanese|accessdate=January 30, 2023}}</ref>
+| OriginalISBN    = 978-4-08-879613-0
+| LicensedRelDate = August 16, 2016<ref name=TG8>{{cite web|url=https://www.viz.com/read/manga/tokyo-ghoul-volume-8/product/4865|title=Tokyo Ghoul, Vol. 8|publisher=[[Viz Media]]|accessdate=January 30, 2023}}</ref>
+| LicensedISBN    = 978-1-4215-8043-2
+| ChapterListCol1 = 
+{{Numbered list|start=69
+|{{nihongo|"Bygone Days"|過日|Kajitsu}}
+|{{nihongo|"Sister and Brother"|姉弟|Kyōdai}}
+|{{nihongo|"Two People"|二人|Futari}}
+|{{nihongo|"Half"|半端|Hanpa}}
+|{{nihongo|"Spark"|火花|Hibana}}
+|{{nihongo|"Indomitable"|不屈|Fukutsu}}
+|{{nihongo|"Secret"|秘密|Himitsu}}
+|{{nihongo|"Beacon"|狼煙|Noroshi}}
+|{{nihongo|"Tower 7"|七棟|Shichitō}}
+|{{nihongo|"Diversion"|陽動|Yōdō}}
+|{{nihongo|"New Light"|新光|Shinkō}}
+}}
+| Summary         = 
+| LineColor       = 50A6C2
+}}
+{{Graphic novel list
+| VolumeNumber    = 9
+| OriginalRelDate = October 18, 2013<ref>{{cite web|url=http://www.s-manga.net/book/978-4-08-879652-9.html|script-title=ja:東京喰種トーキョーグール 9|publisher=[[Shueisha]]|language=Japanese|accessdate=January 30, 2023}}</ref>
+| OriginalISBN    = 978-4-08-879652-9
+| LicensedRelDate = October 18, 2016<ref name=TG9>{{cite web|url=https://www.viz.com/read/manga/tokyo-ghoul-volume-9/product/4920|title=Tokyo Ghoul, Vol. 9|publisher=[[Viz Media]]|accessdate=January 30, 2023}}</ref>
+| LicensedISBN    = 978-1-4215-8044-9
+| ChapterListCol1 = 
+{{Numbered list|start=80
+|{{nihongo|"Promotion"|昇任|Shōnin}}
+|{{nihongo|"Subordinate"|部下|Buka}}
+|{{nihongo|"Expert"|識者|Shikisha}}
+|{{nihongo|"Priest/Father"|神父|Shinpu}}
+|{{nihongo|"Emergence"|浮上|Fujō}}
+|{{nihongo|"One-Eye"|隻眼|Sekigan}}
+|{{nihongo|"Visitor"|来客|Raikyaku}}
+|{{nihongo|"Rumor"|噂話|Uwasabanashi}}
+|{{nihongo|"Precarious"|剣呑|Ken'non}}
+|{{nihongo|"Scheme"|奸計|Kankei}}
+}}
+| Summary         = 
+| LineColor       = 50A6C2
+}}
+{{Graphic novel list
+| VolumeNumber    = 10
+| OriginalRelDate = January 17, 2014<ref>{{cite web|url=http://www.s-manga.net/book/978-4-08-879807-3.html|script-title=ja:東京喰種トーキョーグール 10|publisher=[[Shueisha]]|language=Japanese|accessdate=January 30, 2023}}</ref>
+| OriginalISBN    = 978-4-08-879807-3
+| LicensedRelDate = December 20, 2016<ref name=TG10>{{cite web|url=https://www.viz.com/read/manga/tokyo-ghoul-volume-10/product/4981|title=Tokyo Ghoul, Vol. 10|publisher=[[Viz Media]]|accessdate=January 30, 2023}}</ref>
+| LicensedISBN    = 978-1-4215-8045-6
+| ChapterListCol1 = 
+{{Numbered list|start=90
+|{{nihongo|"Pursuit"|追駆|Tsuiku}}
+|{{nihongo|"Fortitude"|剛毅|Gōki}}
+|{{nihongo|"Lady"|淑女|Shukujo}}
+|{{nihongo|"Bait"|好餌|Kōji}}
+|{{nihongo|"Inner Thoughts"|胸中|Kyōchū}}
+|{{nihongo|"Temporary Dwelling"|寓居|Gūkyo}}
+|{{nihongo|"Underground"|潜行|Senkō}}
+|{{nihongo|"Restraint"|下弦|Kagen}}
+|{{nihongo|"Depths"|深層|Shinsō}}
+|{{nihongo|"Unknown"|未知|Michi}}
+|{{nihongo|"Centipede"|百足|Mukade}}
+}}
+| Summary         = 
+| LineColor       = 50A6C2
+}}
+{{Graphic novel list
+| VolumeNumber    = 11
+| OriginalRelDate = April 18, 2014<ref>{{cite web|url=http://www.s-manga.net/book/978-4-08-879809-7.html|script-title=ja:東京喰種トーキョーグール 11|publisher=[[Shueisha]]|language=Japanese|accessdate=January 30, 2023}}</ref>
+| OriginalISBN    = 978-4-08-879809-7
+| LicensedRelDate = February 21, 2017<ref name=TG11>{{cite web|url=https://www.viz.com/read/manga/tokyo-ghoul-volume-11/product/5039|title=Tokyo Ghoul, Vol. 11|publisher=[[Viz Media]]|accessdate=January 30, 2023}}</ref>
+| LicensedISBN    = 978-1-4215-8046-3
+| ChapterListCol1 = 
+{{Numbered list|start=101
+|{{nihongo|"Hybrid"|混成|Konsei}}
+|{{nihongo|"Black and White"|白黒|Shirokuro}}
+|{{nihongo|"Close Shave"|刺剃|Sasori}}
+|{{nihongo|"Gas"|瓦斯|Gasu}}
+|{{nihongo|"Inner Struggle"|僕私|Bokushi}}
+|{{nihongo|"Amnesty"|大赦|Taisha}}
+|{{nihongo|"Fissure"|裂目|Sakeme}}
+|{{nihongo|"Artificial"|人工|Jinkō}}
+|{{nihongo|"Hanged-Man"|吊人|Tsurushibito}}
+|{{nihongo|"Returning"|帰来|Kirai}}
+|{{nihongo|"Tracks"|線路|Senro}}
+}}
+| Summary         = 
+| LineColor       = 50A6C2
+}}
+{{Graphic novel list
+| VolumeNumber    = 12
+| OriginalRelDate = June 19, 2014<ref>{{cite web|url=http://www.s-manga.net/book/978-4-08-879859-2.html|script-title=ja:東京喰種トーキョーグール 12|publisher=[[Shueisha]]|language=Japanese|accessdate=January 30, 2023}}</ref>
+| OriginalISBN    = 978-4-08-879859-2
+| LicensedRelDate = April 18, 2017<ref name=TG12>{{cite web|url=https://www.viz.com/read/manga/tokyo-ghoul-volume-12/product/5105|title=Tokyo Ghoul, Vol. 12|publisher=[[Viz Media]]|accessdate=January 30, 2023}}</ref>
+| LicensedISBN    = 978-1-4215-8047-0
+| ChapterListCol1 = 
+{{Numbered list|start=112
+|{{nihongo|"Lights Out"|消灯|Shōtō}}
+|{{nihongo|"Incomplete"|氾羽|Hanpa}}
+|{{nihongo|"Entanglement"|絡身|Karami}}
+|{{nihongo|"Collapse"|破崩|Hahō}}
+|{{nihongo|"Reunion"|再逢|Saihō}}
+|{{nihongo|"Dry Field"|乾田|Kanden}}
+|{{nihongo|"Opened Lock"|解錠|Kaijō}}
+|{{nihongo|"Antique"|旧九|Kyūkyū}}
+|{{nihongo|"Penetration"|透過|Tōka}}
+|{{nihongo|"Bull's Eye"|正鵠|Seikoku}}
+}}
+| Summary         = 
+| LineColor       = 50A6C2
+}}
+{{Graphic novel list
+| VolumeNumber    = 13
+| OriginalRelDate = August 20, 2014<ref>{{cite web|url=http://www.s-manga.net/book/978-4-08-879887-5.html|script-title=ja:東京喰種トーキョーグール 13|publisher=[[Shueisha]]|language=Japanese|accessdate=January 30, 2023}}</ref>
+| OriginalISBN    = 978-4-08-879887-5
+| LicensedRelDate = June 20, 2017<ref name=TG13>{{cite web|url=https://www.viz.com/read/manga/tokyo-ghoul-volume-13/product/5178|title=Tokyo Ghoul, Vol. 13|publisher=[[Viz Media]]|accessdate=January 30, 2023}}</ref>
+| LicensedISBN    = 978-1-4215-9042-4
+| ChapterListCol1 = 
+{{Numbered list|start=122
+|{{nihongo|"Yellow Bell"|黄鈴|Kirin}}
+|{{nihongo|"Home Front"|銃後|Jūgo}}
+|{{nihongo|"Public"|口前|Kuchimae}}
+|{{nihongo|"Destructive Spiral"|壊天|Kaiten}}
+|{{nihongo|"Original Sin"|原罪|Genzai}}
+|{{nihongo|"Bad Terms"|堅縁|Ken'en}}
+|{{nihongo|"Anticipation"|街望|Machi Nozomu}}
+|{{nihongo|"Ambush"|芸劇|Geigeki}}
+|{{nihongo|"Disappearance"|勝執|Shōshitsu}}
+|{{nihongo|"Answer"|改問|Kaimon}}
+|{{nihongo|"Reunion"|祭開|Saikai}}
+}}
+| Summary         = 
+| LineColor       = 50A6C2
+}}
+{{Graphic novel list
+| VolumeNumber    = 14
+| OriginalRelDate = October 17, 2014<ref name="jp 14">{{cite web|url=http://www.s-manga.net/book/978-4-08-890031-5.html|script-title=ja:東京喰種トーキョーグール 14|publisher=[[Shueisha]]|language=Japanese|accessdate=January 30, 2023}}</ref>
+| OriginalISBN    = 978-4-08-890031-5
+| LicensedRelDate = August 15, 2017<ref name=TG14>{{cite web|url=https://www.viz.com/read/manga/tokyo-ghoul-volume-14/product/5227|title=Tokyo Ghoul, Vol. 14|publisher=[[Viz Media]]|accessdate=January 30, 2023}}</ref>
+| LicensedISBN    = 978-1-4215-9043-1
+| ChapterListCol1 = 
+{{Numbered list|start=133
+|{{nihongo|"Opening"|塊砕|Kaisai}}
+|{{nihongo|"No Passing"|倒惨|Tōsan}}
+|{{nihongo|"Shower"|終雨|Shūu}}
+|{{nihongo|"Owl"|伏牢|Fukurō}}
+|{{nihongo|"Someday"|溢花|Itsuka}}
+|{{nihongo|"Corpse Orchid"|屍爛|Shiran}}
+|{{nihongo|"Last Work"|畏錯|Isaku}}
+|{{nihongo|"Moderation"|切声|Sessei}}
+|{{nihongo|"Matter of Regret"|痕児|Konji or Kongo}}
+|{{nihongo|"Performance"|宴戯|Engi}}
+|{{nihongo|"Memorial"|研|Ken}}
+}}
+*Epilogue
+| Summary         = 
+| LineColor       = 50A6C2
+}}
+
+{{Graphic novel list/footer}}
+
+===One-shot===
+Released March 15, 2011. Features the [[One-shot (comics)|one-shot]] chapter of ''[[Tokyo Ghoul]]''. It was published by [[Miracle Jump]].<ref>{{cite web|url=https://www.goodreads.com/book/show/24715846-oneshot-toukyou-kushu-oneshot-tokyo-ghoul|script-title=ja:東京喰種トーキョーグール Oneshot [Toukyou Kushu Oneshot] [Tokyo Ghoul: Oneshot]|accessdate=January 30, 2023}}</ref>
+
+==''Tokyo Ghoul:re''==
+{{Graphic novel list/header
+|Language=Japanese
+|LineColor=50A6C2
+}}
+{{Graphic novel list
+| VolumeNumber    = 1
+| OriginalRelDate = December 19, 2014<ref name="jp re 1">{{cite web|url=http://www.s-manga.net/book/978-4-08-890081-0.html|script-title=ja:東京喰種トーキョーグール:re 1|publisher=[[Shueisha]]|language=Japanese|accessdate=January 30, 2023}}</ref>
+| OriginalISBN    = 978-4-08-879272-9
+| LicensedRelDate = October 17, 2017<ref name=TG:re1>{{cite web|url=https://www.viz.com/read/manga/tokyo-ghoul-re-volume-1/product/5300|title=Tokyo Ghoul: re, Vol. 1|publisher=[[Viz Media]]|accessdate=January 30, 2023}}</ref>
+| LicensedISBN    = 978-1-4215-9496-5
+| ChapterListCol1 = 
+{{Numbered list|start=1
+|{{nihongo|"Bone"|骨|Hone}}
+|{{nihongo|"Reader to Leader"|委舵と畏蛇|Ida to Ida}}
+|{{nihongo|"Bell"|鐘|Kane}}
+|{{nihongo|"Remit to See, Limit to See"|未と師、視と屍|Mi to Shi, Mi to Shi}}
+|{{nihongo|"Resist"|執徒|Shitto}}
+|{{nihongo|"Reaction to a Reaction"|握人への悪賭|Akuto e no Akuto}}
+|{{nihongo|"Remind"|昧人|Maindo}}
+|{{nihongo|"Regent"|代行者|Daikōsha}}
+|{{nihongo|"Recreation"|継情|Keijō}}
+|{{nihongo|"Chapter 10"|第10話|Dai 10-wa}}
+}}
+| Summary         = Three years after the raid of Anteiku, the CCG establishes a new task force composed of humans who passed through ghoul experimentation known as "Quinxes", led by Rank 1 Investigator Haise Sasaki. Tasked to hunt down a dangerous ghoul known as "Torso", the team is forced to confront the S ranked ghoul known as "Serpent" instead. In the occasion, Haise recognizes Serpent as Nishio, and briefly remembers that he is actually Kaneki, whose life was spared by Arima and now lives a new life with no memories of his former self. After losing both Torso and Serpent's trails, the Quinxes are tasked to track down another infamous ghoul known as "Nutcracker", and while paying a visit to coffee shop ":re", Haise meets Touka working there.
+| LineColor       = 50A6C2
+}}
+{{Graphic novel list
+| VolumeNumber    = 2
+| OriginalRelDate = March 19, 2015<ref>{{cite web|url=http://www.s-manga.net/book/978-4-08-890132-9.html|script-title=ja:東京喰種トーキョーグール:re 2|publisher=[[Shueisha]]|language=Japanese|accessdate=January 30, 2023}}</ref>
+| OriginalISBN    = 978-4-08-890132-9
+| LicensedRelDate = December 19, 2017<ref name=TG:re2>{{cite web|url=https://www.viz.com/read/manga/tokyo-ghoul-re-volume-2/product/5355|title=Tokyo Ghoul: re, Vol. 2|publisher=[[Viz Media]]|accessdate=January 30, 2023}}</ref>
+| LicensedISBN    = 978-1-4215-9497-2
+| ChapterListCol1 = 
+{{Numbered list|start=11
+|{{nihongo|"Redoubt"|疑枠|Giwaku}}
+|{{nihongo|"Remiss"|待ち甲斐|Machigai}}
+|{{nihongo|"Reckon"|枯魂|Kodama}}
+|{{nihongo|"Let It Rain Blood"|ああ降ろう、血|Ā Furō, Chi}}
+|{{nihongo|"Refrain"|韻に触れる|In ni Fureru}}
+|{{nihongo|"Record"|更努|Kōdo}}
+|{{nihongo|"Right"|右|Migi}}
+|{{nihongo|"Adored"|モテ|Mote}}
+|{{nihongo|"Ferry"|渡し舟|Watashibune}}
+|{{nihongo|"Party"|パーティー|Pātī}}
+|{{nihongo|"Reload"|回転移動|Kaiten Idō}}
+|{{nihongo|"Chapter 22"|第22話|Dai 22-wa}}
+}}
+| Summary         = The CCG's investigations discover that Torso, Nutcracker and several other infamous Ghouls will attend an underground event where captured humans are auctioned. Tooru Mutsuki, a member of Haise's team infiltrates the auction disguised as a captive, just to put himself in harm's way upon meeting Torso again, while Haise and the rest of the investigators storm the place.
+| LineColor       = 50A6C2
+}}
+{{Graphic novel list
+| VolumeNumber    = 3
+| OriginalRelDate = June 19, 2015<ref>{{cite web|url=http://www.s-manga.net/items/contents.html?isbn=978-4-08-890211-1|script-title=ja:東京喰種トーキョーグール:re 3|publisher=[[Shueisha]]|language=Japanese|accessdate=January 30, 2023}}</ref>
+| OriginalISBN    = 978-4-08-890211-1
+| LicensedRelDate = February 20, 2018<ref name=TG:re3>{{cite web|url=https://www.viz.com/read/manga/tokyo-ghoul-re-volume-3/product/5419|title=Tokyo Ghoul: re, Vol. 3|publisher=[[Viz Media]]|accessdate=January 30, 2023}}</ref>
+| LicensedISBN    = 978-1-4215-9498-9
+| ChapterListCol1 = 
+{{Numbered list|start=23
+|{{nihongo|"Reel"|選る|Yoru}}
+|{{nihongo|"Rebut"|謬徒|Byūto}}
+|{{nihongo|"Relish"|梨酒|Rishu}}
+|{{nihongo|"Rebuke"|撫気|Buke}}
+|{{nihongo|"Relay"|令|Rei}}
+|{{nihongo|"Rear"|あ|A}}
+|{{nihongo|"Recoil"|呼居|Koiru}}
+|{{nihongo|"Rebalance"|場乱す|Ba Imasu}}
+|{{nihongo|"Rescue"|栖求|Sukyū}}
+|{{nihongo|"Recall"|凍る|Kōru}}
+|{{nihongo|"Repute"|ピュート|Pyūto}}
+|{{nihongo|"Chapter 34"|第34話|Dai 34-wa}}
+}}
+*32.1. {{nihongo|"Joker"|ジョーカー|Jōkā}}
+| Summary         = The raid at the auction ends up with several Ghouls in the most wanted list killed, including Nutcracker. However, Akira is astonished upon learning that Takizawa, who was supposed to be KIA in the battle of Anteiku, returns as a Ghoul to fight against them. Hinami decides to help Haise drive him out, but because of this, she ends up captured by Arima, and in return, Haise asks for her custody.
+| LineColor       = 50A6C2
+}}
+{{Graphic novel list
+| VolumeNumber    = 4
+| OriginalRelDate = September 18, 2015<ref>{{cite web|url=http://www.s-manga.net/book/978-4-08-890254-8.html|script-title=ja:東京喰種トーキョーグール:re 4|publisher=[[Shueisha]]|language=Japanese|accessdate=January 30, 2023}}</ref>
+| OriginalISBN    = 978-4-08-890254-8
+| LicensedRelDate = April 17, 2018<ref name=TG:re4>{{cite web|url=https://www.viz.com/read/manga/tokyo-ghoul-re-volume-4/product/5473|title=Tokyo Ghoul: re, Vol. 4|publisher=[[Viz Media]]|accessdate=January 30, 2023}}</ref>
+| LicensedISBN    = 978-1-4215-9499-6
+| ChapterListCol1 = 
+* 31.5. {{nihongo|"Rest"|主と|Shu to|"With the Lord"}}
+{{Numbered list|start=35
+|{{nihongo|"Requital"|喰い足る|Kuitaru|"Eat and Run"}}
+|{{nihongo|"Reduction"|抱く書|Idakusho|"Embracing Books"}}
+|{{nihongo|"Great Form"|良い形|Yoi Katachi}}
+|{{nihongo|"Addicted"|依存|Izon|"Dependence"}}
+|{{nihongo|"Rift"|ふと|Futo|"Suddenly"}}
+|{{nihongo|"Recipe"|屍秘|Shipi|"Corpse's Secret"}}
+|{{nihongo|"Realm"|あるM|Aru M|"A Certain M"}}
+|{{nihongo|"Refuse"|深浅|Shinsen|"Depth"}}
+|{{nihongo|"Remora"|網羅|Mōra|"Comprising"}}
+|{{nihongo|"Reface"|fのエース|f no Ēsu|"The Ace of F"}}
+|{{nihongo|"Chapter 45"|第45話|Dai 45-wa}}
+}}
+| Summary         = The Quinx Squad is assigned to a task force to hunt down a survivor from the Rosewald family, a powerful clan of Ghouls who were supposed to be extinct. Meanwhile, Shuu Tsukiyama, who was devastated since Kaneki's disappearance, learns about his new identity as Sasaki and unbeknownst to him, his servant Kanae von Rosewald hires some members of the Aogiri Tree to set up an ambush on Sasaki and his team. While Haise and co. drive away their attackers, Shu visits Touka, seeking her help with returning Sasaki's memories as Kaneki.
+| LineColor       = 50A6C2
+}}
+{{Graphic novel list
+| VolumeNumber    = 5
+| OriginalRelDate = December 19, 2015<ref>{{cite web|url=http://www.s-manga.net/book/978-4-08-890331-6.html|script-title=ja:東京喰種トーキョーグール:re 5|publisher=[[Shueisha]]|language=Japanese|accessdate=January 30, 2023}}</ref>
+| OriginalISBN    = 978-4-08-890331-6
+| LicensedRelDate = June 19, 2018<ref name=TG:re5>{{cite web|url=https://www.viz.com/read/manga/tokyo-ghoul-re-volume-5/product/5535|title=Tokyo Ghoul: re, Vol. 5|publisher=[[Viz Media]]|accessdate=January 30, 2023}}</ref>
+| LicensedISBN    = 978-1-4215-9500-9 
+| ChapterListCol1 = 
+{{Numbered list|start=46
+|{{nihongo|"Retort"|灯糸|Hīto|"Filament"}}
+|{{nihongo|"Region"|示音|Jion}}
+|{{nihongo|"#"|"#"}}
+|{{nihongo|"Plant"|計画t|Keikaku tī}}
+|{{nihongo|"°C"|°C|Shīdo}}
+|{{nihongo|"Rematch"|燐寸|Macchi}}
+|{{nihongo|"N.T."|N.T.|Enu Tī}}
+|{{nihongo|"Repulse"|脈打つ信号|Myakūtsu shingō|"Pulsing Signal"}}
+|{{nihongo|"Hand"|手|Te}}
+|{{nihongo|"Resolution"|剃る芯|Soru shin|"Shaving Cores"}}
+|{{nihongo|"Eve"|イヴ|Ivu}}
+}}
+| Summary         = Touka rejects Shuu's offer, claiming that she establishes the :re café with the purpose of being a safe haven for Kaneki, but only if he chooses to return by his own will. Meanwhile, Kanae is approached by Eto who offers him a chance to get stronger. Some time later, the CCG discovers that Shuu's entire family and conglomerate is led by ghouls and stages a massive operation to take them down. In the occasion, Shuu ends up being pursued by no other than Sasaki, who knows that the ghoul holds the answers about his past. When Haise corners Shuu, a transformed Kanae appears to protect his master.
+| LineColor       = 50A6C2
+}}
+{{Graphic novel list
+| VolumeNumber    = 6
+| OriginalRelDate = March 18, 2016<ref>{{cite web|url=http://www.s-manga.net/book/978-4-08-890376-7.html|script-title=ja:東京喰種トーキョーグール:re 6|publisher=[[Shueisha]]|language=Japanese|accessdate=January 30, 2023}}</ref>
+| OriginalISBN    = 978-4-08-890376-7
+| LicensedRelDate = August 21, 2018<ref name=TG:re6>{{cite web|url=https://www.viz.com/read/manga/tokyo-ghoul-re-volume-6/product/5594|title=Tokyo Ghoul: re, Vol. 6|publisher=[[Viz Media]]|accessdate=January 30, 2023}}</ref>
+| LicensedISBN    = 978-1-4215-9501-6 
+| ChapterListCol1 = 
+{{Numbered list|start=57
+|{{nihongo|"Dream"|夢|Yume}}
+|{{nihongo|"Revenge"|娩児|Benji|"Born Child"}}
+|{{nihongo|"Alice&"|Alice&|Arisu to}}
+|{{nihongo|"The Second King"|二の王|Futatsu no Ō}}
+|{{nihongo|"Regret and Smile"|悔いて笑む|Kuite Emu}}
+|{{nihongo|"Resurrection"|戯れ薄く|Zare Usuku|"Playfully Faint"}}
+|{{nihongo|"Relief!"|伏せ!|Fuse!|"Kneel!"}}
+|{{nihongo|"String of Blood"|血の糸|Chi-no Ito}}
+|{{nihongo|"the ENT"|ji Ento}}
+|{{nihongo|"Holding the City"|都を抱く|To o Daku}}
+|{{nihongo|"Regenesis"|葬生樹|Sōseiki}}
+}}
+| Summary         = As Haise confronts Shuu, Eto, the leader of the Aogiri appears to intervene, and Haise regains his lost memories as Kaneki, becoming stronger than ever, enough to defeat Eto, although she manages to escape. In the occasion, he also allows Shuu to flee after remembering about him as well. Upon confirming that Eto is in fact his favourite author Sen Takatsuki, Haise exposes and arrests her, but complies with her request to make one last statement to the press, in which she reveals to the world that she is a ghoul. Meanwhile, on a recoinassance mission to the headquarters of Aogiri Tree, Mutsuki is captured by Torso.
+| LineColor       = 50A6C2
+}}
+{{Graphic novel list
+| VolumeNumber    = 7
+| OriginalRelDate = June 17, 2016<ref>{{cite web|url=http://www.s-manga.net/book/978-4-08-890411-5.html|script-title=ja:東京喰種トーキョーグール:re 7|publisher=[[Shueisha]]|language=Japanese|accessdate=January 30, 2023}}</ref>
+| OriginalISBN    = 978-4-08-890411-5
+| LicensedRelDate = October 16, 2018<ref name=TG:re7>{{cite web|url=https://www.viz.com/read/manga/tokyo-ghoul-re-volume-7/product/5682|title=Tokyo Ghoul: re, Vol. 7|publisher=[[Viz Media]]|accessdate=July 8, 2018}}</ref>
+| LicensedISBN    = 978-1-4215-9502-3
+| ChapterListCol1 = 
+{{Numbered list|start=68
+|{{nihongo|"Recoup"|喰う腑|Kuu Fu|"A Devouring Gut"}}
+|{{nihongo|"Remove"|重歩|Chōbo|"Heavy Steps"}}
+|{{nihongo|"Real Self"|古き護り|Furuki Mamori|"Old Guard"}}
+|{{nihongo|"Rekey"|器移|Ki'i|"Changing Vessels"}}
+|{{nihongo|"Resit"|Sのそれ|Esu no Sore|"S's That"}}
+|{{nihongo|"Relock"|施浄|Sejō|"Administer the Cleanse"}}
+|{{nihongo|"Thunder Rabbit"|カミナリウサギ|Kaminari Usagi}}
+|{{nihongo|"Revoke"|望苦|Bōku|"Hope and Suffering"}}
+|{{nihongo|"Retransmit"|失神と伝導|Shisshin to Dendō|"Syncope and Transmission"}}
+|{{nihongo|"Flower"|花|Hana}}
+|{{nihongo|"EF"|EF|Ī Efu}}
+}}
+| Summary         = With their leader under their custody, the CCG starts a large scale operation to raid the island where the Aogiri Tree set their main base. Meanwhile, Ayato and some companions storm the Cochlea prison in order to rescue Hinami, who is about to be transferred for execution, with the unexpected help from Haise, who now reassumes his identity as Kaneki, betrays the CCG and lifts off all security in order to rescue her by himself. In the occasion, Kaneki reunites with Touka and Renji, and have them all flee with Hinami while he stays behind to confront Arima once again.
+| LineColor       = 50A6C2
+}}
+{{Graphic novel list
+| VolumeNumber    = 8
+| OriginalRelDate = September 16, 2016<ref>{{cite web|url=http://www.s-manga.net/book/978-4-08-890497-9.html|script-title=ja:東京喰種トーキョーグール:re 8|publisher=[[Shueisha]]|language=Japanese|accessdate=January 30, 2023}}</ref>
+| OriginalISBN    = 978-4-08-890497-9
+| LicensedRelDate = December 18, 2018<ref>{{cite web|url=https://www.viz.com/read/manga/tokyo-ghoul-re-volume-8/product/5761|title=Tokyo Ghoul: re, Vol. 8|publisher=[[Viz Media]]|accessdate=August 2, 2018}}</ref>
+| LicensedISBN    =  978-1-4215-9503-0
+| ChapterListCol1 =
+{{Numbered list|start=79
+|{{nihongo|"Doubt"|惰疎|Dauto|"Lazy Dearth"}}
+|{{nihongo|"Seven"|死痴|Shichi|"Foolish Death"}}
+|"100p"
+|{{nihongo|"Devour"|喰らい|Kurai}}
+|{{nihongo|"Teeth"|歯を|Ha o}}
+|{{nihongo|"Hai"|琲|Hai|"String of Pearls"}}
+|{{nihongo|"Heart"|心臓を|Shinzō o}}
+|{{nihongo|"Heard the Sound of the Gate Closing"|門のとじる音をきいた|Mon no Tojiru Oto o Kiita}}
+|{{nihongo|"Given Wings"|羽 与えられ|Hane ataerare}}
+|{{nihongo|"White Box"|しろい箱|Shiroi hako}}
+|{{nihongo|"White Rainbow"|白虹|Hakkō or Shironiji}}
+|{{nihongo|"Chapter 90"|第90話|Dai 90-wa}}
+}}
+| Summary         = Under Torso's mercy, Mutsuki remembers the darkest secrets of his past that he was repressing so far and kills his captor, before disappearing. Meanwhile, Eto breaks free but is mortally wounded by First-Class Investigator Nimura Furuta, who reveals that he underwent the same procedure as Kaneki. While fighting Arima, Kaneki renews his conviction to keep fighting and living for his loved ones and defeats him. Arima then commits suicide, but before passing away, he reveals to Kaneki that the Washū Clan, that controls the CCG, is composed of Ghouls. Before she presumably dies as well, Eto learns of Arima's defeat and concludes that both had succeeded with their plan to raise Kaneki to become the "One-Eyed King", with the power to change the world.
+| LineColor       = 50A6C2
+}}
+{{Graphic novel list
+| VolumeNumber    = 9
+| OriginalRelDate = December 19, 2016<ref>{{cite web|url=http://www.s-manga.net/book/978-4-08-890559-4.html|script-title=ja:東京喰種トーキョーグール:re 9|publisher=[[Shueisha]]|language=Japanese|accessdate=January 30, 2023}}</ref>
+| OriginalISBN    = 978-4-08-890559-4
+| LicensedRelDate = February 19, 2019<ref>{{cite web|url=https://www.viz.com/read/manga/tokyo-ghoul-re-volume-9/product/5809|title=Tokyo Ghoul: re, Vol. 9|publisher=[[Viz Media]]|accessdate=August 2, 2018}}</ref>
+| LicensedISBN    =  978-1-4215-9824-6
+| ChapterListCol1 =
+{{Numbered list|start=91
+|{{nihongo|"Reenact"|厭なこ|Iya na ko|"A Hated Child"}}
+|{{nihongo|"Relief"|はっぱ|Happa|"Blast"}}
+|{{nihongo|"Vomit"|嘔吐すべき|Ōto Subeki}}
+|{{nihongo|"Trash"|クズ|Kuzu}}
+|{{nihongo|"Hunger"|うえ|Ue}}
+|{{nihongo|"Ugly Head"|醜頭|Minikuiatama}}
+|{{nihongo|"f's lie"|fの嘘|f no Uso}}
+|{{nihongo|"Opening Chest"|広げる胸|Hirogeru Mune}}
+|{{nihongo|"Am"|Am|Ē Emu}}
+|{{nihongo|"Doubting Blood"|疑う血|Utagau Chi}}
+|{{nihongo|"One Body"|身一つ|Mi Hitotsu}}
+}}
+| Summary         = 
+| LineColor       = 50A6C2
+}}
+{{Graphic novel list
+| VolumeNumber    = 10
+| OriginalRelDate = March 17, 2017<ref>{{cite web|url=http://www.s-manga.net/book/978-4-08-890603-4.html|script-title=ja:東京喰種トーキョーグール:re 10|publisher=[[Shueisha]]|language=Japanese|accessdate=January 30, 2023}}</ref>
+| OriginalISBN    = 978-4-08-890603-4
+| LicensedRelDate =  April 16, 2019<ref>{{cite web|url=https://www.viz.com/read/manga/tokyo-ghoul-re-volume-10/product/5869|title=Tokyo Ghoul: re, Vol. 10|publisher=Viz Media|accessdate=January 3, 2019}}</ref>
+| LicensedISBN    = 978-1-4215-9825-3
+| ChapterListCol1 =
+{{Numbered list|start=102
+|{{nihongo|"White"|白|Shiro}}
+|{{nihongo|"Red Hand's"|赤い手の|Akai Te no}}
+|{{nihongo|"Toy's"|玩具の|Omocha no}}
+|{{nihongo|"Taiwa"|大環|Ōkan|"Great Wheel"}}
+|{{nihongo|"Overwhelming Wealth"|ありあまるほどの富|Ariamaru hodo no tomi}}
+|{{nihongo|"Sudden Death"|頓シ|Tomi shi}}
+|{{nihongo|"Floor"|床|Yuka}}
+|{{nihongo|"Bad Line"|ダメな線|Damena sen|"A Hopeless Course"}}
+|{{nihongo|"V"|V|Vī}}
+|{{nihongo|"Permanent"|永久|Towa}}
+|{{nihongo|"To the Pen"|ペンまで|Pen made}}
+}}
+| Summary         = 
+| LineColor       = 50A6C2
+}}
+{{Graphic novel list
+| VolumeNumber    = 11
+| OriginalRelDate = June 19, 2017<ref>{{cite web|url=http://www.s-manga.net/book/978-4-08-890682-9.html|script-title=ja:東京喰種トーキョーグール:re 11|publisher=[[Shueisha]]|language=Japanese|accessdate=January 30, 2023}}</ref>
+| OriginalISBN    = 978-4-08-890682-9
+| LicensedRelDate = June 18, 2019<ref>{{cite web|url=https://www.viz.com/read/manga/tokyo-ghoul-re-volume-11/product/5934|title=Tokyo Ghoul: re, Vol. 11|publisher=Viz Media|accessdate=March 11, 2019}}</ref>
+| LicensedISBN    = 978-1-9747-0038-7
+| ChapterListCol1 =
+{{Numbered list|start=113
+|{{nihongo|"Gathering P"|集合P|Shūgōpi}}
+|{{nihongo|"Rescue"|栖救|Sei kyū}}
+|{{nihongo|"I Am"|わたしは|Watashi wa}}
+|{{nihongo|"Beloved"|いとし|Itoshi}}
+|{{nihongo|"Questioning Child"|問い子|Toi-ko}}
+|{{nihongo|"A Dream from a Certain Time"|いつかの夢|Itsuka no yume}}
+|{{nihongo|"Thumbs Up"|親指立てる|Oyayubi tateru}}
+|{{nihongo|"Good Story"|良い話|Ī hanashi}}
+|{{nihongo|"Cruz"|クルス|Kurusu}}
+|{{nihongo|"Vessel"|う・つ・わ|U·tsu·wa}}
+|{{nihongo|"The Hanged Man"|ひとり吊るされる|Hitori tsurusareru}}
+}}
+| Summary         = 
+| LineColor       = 50A6C2
+}}
+{{Graphic novel list
+| VolumeNumber    = 12
+| OriginalRelDate = July 19, 2017<ref>{{cite web|url=http://www.s-manga.net/book/978-4-08-890699-7.html|script-title=ja:東京喰種トーキョーグール:re 12|publisher=[[Shueisha]]|language=Japanese|accessdate=January 30, 2023}}</ref>
+| OriginalISBN    = 978-4-08-890699-7
+| LicensedRelDate = August 20, 2019<ref>{{cite web|url=https://www.viz.com/read/manga/tokyo-ghoul-re-volume-12/product/5992|title=Tokyo Ghoul: re, Vol. 12|publisher=Viz Media|accessdate=May 21, 2019}}</ref>
+| LicensedISBN    = 978-1-9747-0037-0
+| ChapterListCol1 =
+{{Numbered list|start=124
+|{{nihongo|"Fail"|フェイル|Feiru}}
+|{{nihongo|"One Thread"|一糸|Isshi}}
+|"X"
+|{{nihongo|"Ring"|指輪|Yubiwa}}
+|{{nihongo|"Beginning"|はじめ|Hajime}}
+|{{nihongo|"Meal"|膳|Zen}}
+|{{nihongo|"Suffering"|苦|Ku}}
+|{{nihongo|"Meaningless"|意味なし|Imi nashi}}
+|{{nihongo|"Thinking Pig"|考える豚|Kangaeru Buta}}
+|{{nihongo|"Double Meaning"|二つの意味で|Futatsu no Imi de}}
+|{{nihongo|"Chapter 134"|第134話|Dai 134-wa}}
+}}
+| Summary         = 
+| LineColor       = 50A6C2
+}}
+{{Graphic novel list
+| VolumeNumber    = 13
+| OriginalRelDate = October 19, 2017<ref>{{cite web|url=http://www.s-manga.net/book/978-4-08-890758-1.html|script-title=ja:東京喰種トーキョーグール:re 13|publisher=[[Shueisha]]|language=Japanese|accessdate=January 30, 2023}}</ref>
+| OriginalISBN    = 978-4-08-890758-1
+| LicensedRelDate = October 15, 2019<ref>{{cite web|url=https://www.viz.com/read/manga/tokyo-ghoul-re-volume-13/product/6069|title=Tokyo Ghoul: re, Vol. 13|publisher=Viz Media|accessdate=September 14, 2019}}</ref>
+| LicensedISBN    = 978-1-9747-0153-7 
+| ChapterListCol1 =
+{{Numbered list|start=135
+|{{nihongo|"Standing Reapers for Three"|3人分の死神を立たせておきました|3-nin bun no shinigami o tatase te oki mashita}}
+|{{nihongo|"I Don't Know"|いざ知らず|Iza shira zu}}
+|{{nihongo|"Night Is Coming"|夜がくる|Yoru ga kuru}}
+|{{nihongo|"Summoned Courage"|勇むものの|Isamu monono}}
+|{{nihongo|"Izanagi"|いざなぎ|Izanagi}}
+|{{nihongo|"Fall from the Tower"|塔から落ちる|Tō kara ochiru}}
+|{{nihongo|"He Laughs"|彼は笑う|Kare wa warau}}
+|{{nihongo|"Killing by N"|Nによる殺生|En niyoru sesshō}}
+|{{nihongo|"Permeate"|染みはたる|Shimi wa taru|"A Sufficient Stain"}}
+|{{nihongo|"Lament"|愁う|Ureu}}
+|"␣"
+}}
+| Summary         = 
+| LineColor       = 50A6C2
+}}
+{{Graphic novel list
+| VolumeNumber    = 14
+| OriginalRelDate = January 19, 2018<ref>{{cite web|url=http://books.shueisha.co.jp/CGI/search/syousai_put.cgi?isbn_cd=978-4-08-890820-5&mode=1|script-title=ja:東京喰種トーキョーグール:re 14|publisher=[[Shueisha]]|language=Japanese|accessdate=January 30, 2023}}</ref>
+| OriginalISBN    = 978-4-08-890820-5
+| LicensedRelDate = December 17, 2019<ref>{{cite web|url=https://www.viz.com/read/manga/tokyo-ghoul-re-volume-14/product/6128|title=Tokyo Ghoul: re, Vol. 14|publisher=Viz Media|accessdate=September 10, 2019}}</ref>
+| LicensedISBN    = 978-1-9747-0445-3
+| ChapterListCol1 =
+{{Numbered list|start=146
+|{{nihongo|"Title"|タイトル|Taitoru}}
+|":::::"
+|"1"
+|{{nihongo|"Where Is the Stone"|いしはどこに|Ishi wa doko ni}}
+|{{nihongo|"Irresistible Force"|破竹|Hachiku}}
+|{{nihongo|"Ark"|箱舟|Hakofune}}
+|{{nihongo|"Leave"|出てく|Deteku}}
+|{{nihongo|"One God"|一柱|Icchū}}
+|{{nihongo|"One Garbage"|ゴミひとつ|Gomi hitotsu}}
+|{{nihongo|"Trace"|トレース|Torēsu}}
+|{{nihongo|"Chapter 156"|第156話|Dai 156-wa}}
+}}
+| Summary         = 
+| LineColor       = 50A6C2
+}}
+{{Graphic novel list
+| VolumeNumber    = 15
+| OriginalRelDate = March 19, 2018<ref>{{cite web|url=http://books.shueisha.co.jp/CGI/search/syousai_put.cgi?isbn_cd=978-4-08-890881-6&mode=1|script-title=ja:東京喰種トーキョーグール:re 15|publisher=[[Shueisha]]|language=Japanese|accessdate=January 30, 2023}}</ref>
+| OriginalISBN    = 978-4-08-890881-6
+| LicensedRelDate = February 18, 2020<ref>{{cite web|url=https://www.viz.com/read/manga/tokyo-ghoul-re-volume-15/product/6182|title=Tokyo Ghoul: re, Vol. 15|publisher=Viz Media|accessdate=November 15, 2019}}</ref>
+| LicensedISBN    = 978-1-9747-0456-9
+| ChapterListCol1 = 
+{{Numbered list|start=157
+|{{nihongo|"Several Lies"|いくつかの嘘|Ikutsu ka no uso}}
+|{{nihongo|"Inside"|うちがわ|Uchigawa}}
+|{{nihongo|"Symbol"|しるし|Shirushi}}
+|{{nihongo|"Righteousness"|是|Ze}}
+|{{nihongo|"S"|S|Esu}}
+|{{nihongo|"Mourning"|喪|Mo}}
+|{{nihongo|"Come, Sweet Hour of Death"|来たれ、汝甘き死の時よ|Kitare, nanji kan ki shi no toki yo}}
+|{{nihongo|"Pomegranate in Hand"|ざくろ手に|Zakuro te ni}}
+|{{nihongo|"Indestructible"|不壊|Fue}}
+|{{nihongo|"The White One"|しろい者|Shiroi mono}}
+|{{nihongo|"Chapter 167"|第167話|Dai 167-wa}}
+}}
+| Summary         =
+| LineColor       = 50A6C2
+}}
+{{Graphic novel list
+| VolumeNumber    = 16
+| OriginalRelDate = July 19, 2018<ref name="jp re 16">{{cite web|url=http://books.shueisha.co.jp/CGI/search/syousai_put.cgi?isbn_cd=978-4-08-891050-5&mode=1|script-title=ja:東京喰種トーキョーグール:re 16|publisher=[[Shueisha]]|language=Japanese|accessdate=January 30, 2023}}</ref>
+| OriginalISBN    = 978-4-08-891050-5
+| LicensedRelDate = April 21, 2020<ref>{{cite web|url=https://www.viz.com/read/manga/tokyo-ghoul-re-volume-16/product/6235|title=Tokyo Ghoul: re, Vol. 16|publisher=Viz Media|accessdate=January 8, 2020}}</ref>
+| LicensedISBN    = 978-1-9747-0742-3
+| ChapterListCol1 = 
+{{Numbered list|start=168
+|{{nihongo|"Thin Ice"|うすらい|Usurai}}
+|{{nihongo|"et"|et|e to or ī tī}}
+|{{nihongo|"Transparent"|とうめい|Tōmei}}
+|{{nihongo|"Neo Edo"|匂へど|Nio edo}}
+|{{nihongo|"To the Mob"|群因たちへ|Gun'in tachi e}}
+|{{nihongo|"Evolution and Stars"|進化と星|Shinka to hoshi}}
+|{{nihongo|"Disappear"|きえる|Kieru}}
+|{{nihongo|"Enough"|十分|Jūbun}}
+|{{nihongo|"Sidestep"|去なさん|Inasan}}
+|{{nihongo|"Do"|する|Suru}}
+|{{nihongo|"King of Insects"|虫の王|Mushi no Ō}}
+|{{nihongo|"Lose"|喪う|Ushinau}}
+}}
+| Summary         =
+| LineColor       = 50A6C2
+}}
+{{Graphic novel list/footer}}
+
+==Side stories==
+===''Tokyo Ghoul [JACK]''===
+The prequel to ''[[Tokyo Ghoul]]'' focusing on Kishou Arima as a teenager. It was digitally published by ''Jump Live''. It can also be read through [[Amazon Kindle]] and other Kindle devices<ref name="GRjack">{{cite web|url=https://www.goodreads.com/book/show/23382358-jack-toukyou-kushu-jack-tokyo-ghoul|script-title=ja:東京喰種トーキョーグール [JACK] [Toukyou Kushu [JACK]] [Tokyo Ghoul: Jack]|accessdate=January 30, 2023|title=Goodreads }}</ref>
+{{Graphic novel list/header|Language=Japanese|LineColor=50A6C2}}
+{{Graphic novel list
+| VolumeNumber    = 1
+| OriginalRelDate = October 18, 2013<ref name="GRjack"/><ref>{{cite web|url=https://www.amazon.co.jp/ebook/dp/B00FOIOEOQ|script-title=ja:東京喰種トーキョーグール［JACK］ (ヤングジャンプコミックスDIGITAL)|publisher=[[Shueisha]]|language=Japanese|accessdate=January 30, 2023}}</ref>
+| OriginalISBN    = 
+| LicensedRelDate = September 26, 2017<ref>{{cite web|url=https://www.amazon.com/Tokyo-Ghoul-Jack-Sui-Ishida-ebook/dp/B07535PTC4|title=Tokyo Ghoul [Jack]|publisher=[[Viz Media]]|accessdate=August 2, 2018}}</ref>
+| ChapterListCol1 = 
+| Summary         = 
+| LineColor       = 50A6C2
+}}
+{{Graphic novel list/footer}}
+
+===''Tokyo Ghoul [ZAKKI]''===
+A book of illustrations of ''Tokyo Ghoul'' wallpaper. It contains, among other things, the ''[[Tokyo Ghoul]]'' {{transliteration|ja|tankōbon}} cover art.
+{{Graphic novel list/header|Language=Japanese|LineColor=50A6C2}}
+{{Graphic novel list
+| VolumeNumber    = 1
+| OriginalRelDate = October 17, 2014<ref>{{cite web|url=http://books.shueisha.co.jp/CGI/search/syousai_put.cgi?isbn_cd=978-4-08-890068-1|script-title=ja:東京喰種トーキョーグール［zakki］|publisher=[[Shueisha]]|language=Japanese|accessdate=January 30, 2023}}</ref>
+| OriginalISBN    = 978-4-08-890068-1
+| LicensedRelDate = November 21, 2017<ref>{{cite web|title=Tokyo Ghoul Illustrations: zakki|url=https://www.viz.com/read/art-book/product/tokyo-ghoul/12967|website=Viz Media|accessdate=January 30, 2023}}</ref>
+| LicensedISBN    = 978-1-4215-9692-1
+| ChapterListCol1 = 
+| Summary         = 
+| LineColor       = 50A6C2
+}}
+{{Graphic novel list/footer}}
+
+==Light novels==
+All [[light novel]]s are written by [[Shin Towada]] and illustrated by [[Sui Ishida]].<ref name="LN1"/><ref name="LN2"/><ref name="LN3"/>
+{{Graphic novel list/header|Language=Japanese|LineColor=50A6C2|WithTitle=yes}}
+{{Graphic novel list
+| VolumeNumber    = 1
+| OriginalTitle   = {{Nihongo|''Tokyo Ghoul: Days''|東京喰種トーキョーグール［日々］|Tōkyō Gūru［Hibi］}}
+| OriginalRelDate = July 7, 2013<ref name="LN1"/>
+| OriginalISBN    = 978-4-08-703296-3
+| LicensedRelDate = October 18, 2016<ref>{{cite web|title=Tokyo Ghoul: Days|url=https://www.viz.com/read/novel/tokyo-ghoul-novels/12504|website=Viz Media|accessdate=7 May 2017}}</ref>
+| LicensedISBN    = 978-1-4215-9057-8
+| ChapterListCol1 = 
+| Summary         = 
+| LineColor       = 50A6C2
+}}
+{{Graphic novel list
+| VolumeNumber    = 2
+| OriginalTitle   = {{Nihongo|''Tokyo Ghoul: Void''|東京喰種トーキョーグール［空白］|Tōkyō Gūru［Kūhaku］}}
+| OriginalRelDate = July 19, 2014<ref name="LN2"/>
+| OriginalISBN    = 978-4-08-703320-5
+| LicensedRelDate = January 17, 2017<ref>{{cite web|title=Tokyo Ghoul: Void|url=https://www.viz.com/read/novel/tokyo-ghoul-novels/12505|website=Viz Media|accessdate=7 May 2017}}</ref>
+| LicensedISBN    = 978-1-4215-9058-5
+| ChapterListCol1 = 
+| Summary         = 
+| LineColor       = 50A6C2
+}}
+{{Graphic novel list
+| VolumeNumber    = 3
+| OriginalTitle   = {{Nihongo|''Tokyo Ghoul: Past''|東京喰種トーキョーグール［昔日］|Tōkyō Gūru［Sekijitsu］}}
+| OriginalRelDate = December 19, 2014<ref name="LN3"/>
+| OriginalISBN    = 978-4-08-703340-3
+| LicensedRelDate = April 18, 2017<ref>{{cite web|title=Tokyo Ghoul: Past|url= https://www.viz.com/read/novel/tokyo-ghoul-novels/12594|website=Viz Media|accessdate=7 May 2017}}</ref>
+| LicensedISBN    = 978-1-4215-9177-3
+| ChapterListCol1 = 
+| Summary         = 
+| LineColor       = 50A6C2
+}}
+{{Graphic novel list/footer}}
+In December 2016, a ''Tokyo Ghoul:re'' novel series written by Shin Towada and illustrated by Sui Ishida began publication by [[Shueisha]] in [[Weekly Shōnen Jump#JUMP j-BOOKS|JUMP j-BOOKS]] weekly magazine.<ref name=":re1"/>
+{{Graphic novel list/header|Language=Japanese|OneLanguage=yes|LineColor=50A6C2|WithTitle=yes}}
+{{Graphic novel list 
+| VolumeNumber    = 1
+| OriginalTitle   = {{Nihongo|''Tokyo Ghoul:re: quest''|東京喰種：re［quest］|Tōkyō Gūru:re: quest}}
+| OriginalRelDate = December 19, 2016<ref name=":re1">{{cite web|url=http://j-books.shueisha.co.jp/books/tokyoghoulre_quest.html|title=東京喰種:re[quest]|publisher=[[Shueisha]]|accessdate=August 5, 2018}}</ref>
+| OriginalISBN     = 978-4-08-703411-0
+| ChapterListCol1  = 
+| Summary          = 
+| LineColor        = 50A6C2
+}}
+{{Graphic novel list/footer}}
+
+==References==
+{{reflist}}
+
+==External links==
+* {{Official website|https://youngjump.jp/tokyoghoul|''Tokyo Ghoul''}} official manga website at ''[[Weekly Young Jump]]'' {{in lang|ja}}
+
+{{Tokyo Ghoul}}
+
+[[Category:Lists of manga volumes and chapters|Tokyo Ghoul]]
+[[Category:Tokyo Ghoul]]
