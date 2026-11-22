@@ -69,6 +69,7 @@ await page.waitForSelector('[data-testid=scan-summary]')
 const summary = await page.textContent('[data-testid=scan-summary]')
 ok(summary === '3 chapters found', `scan finds the CBZ, the image folder and the corrupt CBZ: "${summary}"`)
 ok(await page.inputValue('input[name=title]') === SERIES_NAME, 'title defaults to the Arabic folder name')
+await page.uncheck('[data-testid=find-online]') // offline add; smart-add.mjs covers the online step
 await page.click('#add-dialog button[type=submit]')
 await page.waitForSelector('.card-meta')
 ok((await page.textContent('.card-meta')).includes('3 chapters'), `card: ${await page.textContent('.card-meta')}`)
