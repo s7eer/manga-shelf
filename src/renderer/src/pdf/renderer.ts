@@ -1,9 +1,7 @@
 import { documentPool, setPageRendererIdleProbe } from './documents'
+import { imagePageSize, imagePages, isImageSource, renderImagePage, setImageSourceEvictListener, type PageSize } from './sources'
 
-export interface PageSize {
-  width: number
-  height: number
-}
+export type { PageSize }
 
 /** Long-edge cap for a rendered page bitmap. */
 export const MAX_EDGE = 4096
@@ -32,13 +30,24 @@ export class AbortedRender extends Error {
   }
 }
 
-/** Page sizes (in PDF points, 1 pt = 1 px for these scans) per document URL. */
+/** Page sizes per source URL (PDF points, 1 pt = 1 px for these scans; image pixels for image chapters). */
 const sizeCache = new Map<string, Map<number, PageSize>>()
 
 export async function getPageSize(url: string, page: number): Promise<PageSize> {
   let sizes = sizeCache.get(url)
   const known = sizes?.get(page)
   if (known) return known
+  if (isImageSource(url)) {
+    // The page list carries every size read from the image headers: cache them all at once.
+    const pages = await imagePages(url)
+    if (!sizes) sizeCache.set(url, (sizes = new Map()))
+    pages.forEach((info, index) => {
+      if (info.width && info.height && !sizes!.has(index + 1)) sizes!.set(index + 1, { width: info.width, height: info.height })
+    })
+    const size = sizes.get(page) ?? (await imagePageSize(url, page, pages))
+    sizes.set(page, size)
+    return size
+  }
   // Leased: the document cannot be recycled between getPage() and the read.
   const size = await documentPool.withDocument(url, async (doc) => {
     const pdfPage = await doc.getPage(page)
@@ -221,6 +230,7 @@ class PageRenderer {
   }
 
   private async draw(url: string, pageNumber: number, pixelWidth: number): Promise<HTMLCanvasElement> {
+    if (isImageSource(url)) return renderImagePage(url, pageNumber, pixelWidth, { maxEdge: MAX_EDGE, placeholderOnError: true })
     // Leased for the whole render, so a background recycle cannot destroy this document mid-paint.
     return documentPool.withDocument(url, async (doc) => {
       const page = await doc.getPage(pageNumber)
@@ -248,5 +258,6 @@ class PageRenderer {
 
 export const pageRenderer = new PageRenderer()
 documentPool.onEvict = (url) => pageRenderer.forgetDocument(url)
+setImageSourceEvictListener((url) => pageRenderer.forgetDocument(url))
 // documents.ts cannot import this module (that would be circular), so it asks for idleness through this probe.
 setPageRendererIdleProbe(() => !pageRenderer.isBusy())

@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
-import type { AppSettings, CoverCandidate, Library, LoadResult, MangaShelfApi, ScanResult } from '../shared/types'
+import type { AppSettings, CoverCandidate, Library, LoadResult, MangaShelfApi, PageList, ScanResult } from '../shared/types'
 
 const api: MangaShelfApi = {
   pickFolder: () => ipcRenderer.invoke('dialog:pick-folder') as Promise<string | null>,
@@ -29,7 +29,16 @@ const api: MangaShelfApi = {
   importCover: (seriesId, volume, path) => ipcRenderer.invoke('cover:import', seriesId, volume, path) as Promise<string>,
   scanCoverFolder: (path) => ipcRenderer.invoke('cover:scan-folder', path) as Promise<CoverCandidate[]>,
   removeCover: (name) => ipcRenderer.invoke('cover:remove', name) as Promise<void>,
-  pathForFile: (file) => webUtils.getPathForFile(file)
+  pathForFile: (file) => webUtils.getPathForFile(file),
+  listPages: (kind, path) => ipcRenderer.invoke('pages:list', kind, path) as Promise<PageList>,
+  pickAutoImportFolder: () => ipcRenderer.invoke('settings:pick-auto-import') as Promise<AppSettings | null>,
+  setAutoImportFolder: (path) => ipcRenderer.invoke('settings:set-auto-import', path) as Promise<AppSettings>,
+  onAutoImport: (listener) => {
+    const handler = (_event: unknown, scan: ScanResult) => listener(scan)
+    ipcRenderer.on('library:auto-import', handler)
+    return () => ipcRenderer.removeListener('library:auto-import', handler)
+  },
+  autoImportReady: () => ipcRenderer.send('auto-import:ready')
 }
 
 contextBridge.exposeInMainWorld('mangaShelf', api)
