@@ -2,7 +2,7 @@
 import { resolve } from 'node:path'
 import { launchApp, ROOT } from './harness.mjs'
 
-const { app, page } = await launchApp({ userData: resolve(ROOT, '.tmp/demo-userdata') })
+const { app, page } = await launchApp({})
 const rendered = () => page.waitForFunction(() => {
   const boxes = [...document.querySelectorAll('#spread .page-button:not(.end-card)')]
   return boxes.length > 0 && boxes.every((b) => b.querySelector('.page-host canvas'))

@@ -11,6 +11,8 @@
     "start": "electron-vite preview",
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
     "test": "vitest run",
+    "test:e2e": "electron-vite build && node tests/e2e/run-all.mjs",
+    "test:all": "vitest run && npm run test:e2e",
     "build:app": "electron-vite build",
     "build": "electron-vite build && electron-builder --win nsis portable"
   },

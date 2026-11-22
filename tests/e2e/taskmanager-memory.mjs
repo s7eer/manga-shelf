@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process'
 import { resolve } from 'node:path'
 import { launchApp, ROOT } from './harness.mjs'
 
-const { app, page } = await launchApp({ userData: resolve(ROOT, '.tmp/demo-userdata') })
+const { app, page } = await launchApp({})
 const pids = async () => (await app.evaluate(({ app }) => app.getAppMetrics())).map((m) => m.pid)
 function privateWorkingSet(ids) {
   const script = `$ids=@(${ids.join(',')}); $t=0; Get-CimInstance Win32_PerfRawData_PerfProc_Process | Where-Object { $ids -contains $_.IDProcess } | ForEach-Object { $t += $_.WorkingSetPrivate }; [math]::Round($t/1MB)`
@@ -28,4 +28,6 @@ for (let i = 0; i < 30; i++) {
 await page.waitForTimeout(1000)
 peak = Math.max(peak, privateWorkingSet(await pids()))
 console.log(`Task Manager "Memory" (private working set), all processes: peak ${peak} MB`)
+console.log(`${peak < 1500 ? 'PASS' : 'FAIL'}  worst-case memory under 1.5 GB`)
+if (peak >= 1500) process.exitCode = 1
 await app.close()

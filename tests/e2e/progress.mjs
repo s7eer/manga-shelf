@@ -1,7 +1,7 @@
 // ch37 page 6 → restart → hero + Resume; Color toggle; flip/flight animations on/off; modes; next-volume continuation.
 import { launchApp, shot } from './harness.mjs'
 
-const ok = (cond, label) => console.log(`${cond ? 'PASS' : 'FAIL'}  ${label}`)
+const ok = (cond, label) => { console.log(`${cond ? 'PASS' : 'FAIL'}  ${label}`); if (!cond) process.exitCode = 1 }
 const rendered = (page) => page.waitForFunction(() => {
   const boxes = [...document.querySelectorAll('#spread .page-button:not(.end-card)')]
   return boxes.length > 0 && boxes.every((b) => b.querySelector('.page-host canvas'))

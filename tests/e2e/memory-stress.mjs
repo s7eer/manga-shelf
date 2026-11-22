@@ -3,7 +3,7 @@
 import { resolve } from 'node:path'
 import { launchApp, ROOT } from './harness.mjs'
 
-const { app, page } = await launchApp({ userData: resolve(ROOT, '.tmp/demo-userdata') })
+const { app, page } = await launchApp({})
 if (process.env.REDUCED) await page.emulateMedia({ reducedMotion: 'reduce' })
 const mb = (bytes) => Math.round(bytes / 1048576)
 let peak = 0
@@ -65,4 +65,6 @@ await page.keyboard.press('Escape') // back to the volume
 await page.waitForTimeout(2500)
 await sample('left reader')
 console.log(`\nPEAK ${peak} MB at "${peakLabel}"`)
+console.log(`${peak < 1500 ? 'PASS' : 'FAIL'}  committed memory under 1.5 GB (fullscreen, 133% zoom)`)
+if (peak >= 1500) process.exitCode = 1
 await app.close()
