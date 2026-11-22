@@ -1,11 +1,12 @@
-import { existsSync, promises as fsp, renameSync } from 'node:fs'
-import { join } from 'node:path'
-import { emptyLibrary, type Bookmark, type Chapter, type ChapterKind, type Library, type Series, type Variant } from '../shared/types'
+import { existsSync, mkdirSync, readdirSync, renameSync, statSync, promises as fsp } from 'node:fs'
+import { basename, join } from 'node:path'
+import { emptyLibrary, type Bookmark, type Chapter, type ChapterKind, type Library, type LibraryRecoveryInfo, type Series, type Variant } from '../shared/types'
 import {
+  backupPaths,
   isMissingError,
   readTextWithRetry,
-  writeTextDurably,
-  writeTextDurablySync
+  writeTextDurablySync,
+  type DurableWriteOptions
 } from './fs-safe'
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
@@ -15,6 +16,7 @@ const num = (value: unknown): number | undefined =>
   typeof value === 'number' && Number.isFinite(value) ? value : undefined
 const numList = (value: unknown): number[] | undefined =>
   Array.isArray(value) ? value.filter((n): n is number => typeof n === 'number' && Number.isFinite(n)) : undefined
+const nonEmptyString = (value: unknown): value is string => typeof value === 'string' && value.length > 0
 
 /** Only non-PDF kinds are stored; a missing kind means 'pdf' (older libraries). */
 const kindField = (value: unknown): { kind?: ChapterKind } =>
@@ -120,12 +122,180 @@ export function normalizeLibrary(raw: unknown): Library {
   return library
 }
 
+/* ---------- persistence schema validation ---------- */
+
+export interface StoredLibrary {
+  library: Library
+  generation: number
+  /** True when the app deliberately saved an empty shelf (last series removed). */
+  intentionalEmpty: boolean
+  seriesCount: number
+  savedAt?: number
+}
+
+export type LibraryInspection = { ok: true; value: StoredLibrary } | { ok: false; reason: string }
+
+const fail = (reason: string): LibraryInspection => ({ ok: false, reason })
+
+/**
+ * A parseable file is not necessarily a library. Required records must be
+ * present and every series/chapter must have the fields the app relies on; a
+ * file that claims more series than it contains is treated as damage.
+ */
+export function inspectStoredLibrary(raw: unknown): LibraryInspection {
+  if (!isObject(raw)) return fail('the top level is not an object')
+  if (raw.version !== 1) return fail('the version is missing or unknown')
+  if (!Array.isArray(raw.series)) return fail('the series list is missing')
+
+  for (let index = 0; index < raw.series.length; index++) {
+    const series = raw.series[index]
+    const at = `series[${index}]`
+    if (!isObject(series)) return fail(`${at} is not an object`)
+    if (!nonEmptyString(series.id)) return fail(`${at}.id is missing`)
+    if (typeof series.title !== 'string') return fail(`${at}.title is missing`)
+    if (!nonEmptyString(series.rootPath)) return fail(`${at}.rootPath is missing`)
+    if (!Array.isArray(series.chapters)) return fail(`${at}.chapters is missing`)
+    if (series.readingDirection !== undefined && series.readingDirection !== 'rtl' && series.readingDirection !== 'ltr') {
+      return fail(`${at}.readingDirection is invalid`)
+    }
+    if (series.spreadOffset !== undefined && typeof series.spreadOffset !== 'boolean') return fail(`${at}.spreadOffset is invalid`)
+    if (series.volumeMap !== undefined && series.volumeMap !== null && !Array.isArray(series.volumeMap)) {
+      return fail(`${at}.volumeMap is invalid`)
+    }
+    for (let chapterIndex = 0; chapterIndex < series.chapters.length; chapterIndex++) {
+      const chapter = series.chapters[chapterIndex]
+      const chapterAt = `${at}.chapters[${chapterIndex}]`
+      if (!isObject(chapter)) return fail(`${chapterAt} is not an object`)
+      if (!nonEmptyString(chapter.key)) return fail(`${chapterAt}.key is missing`)
+      if (!nonEmptyString(chapter.file)) return fail(`${chapterAt}.file is missing`)
+      if (chapter.variants !== undefined) {
+        if (!Array.isArray(chapter.variants)) return fail(`${chapterAt}.variants is invalid`)
+        for (let variantIndex = 0; variantIndex < chapter.variants.length; variantIndex++) {
+          const variant = chapter.variants[variantIndex]
+          const variantAt = `${chapterAt}.variants[${variantIndex}]`
+          if (!isObject(variant) || !nonEmptyString(variant.name) || !nonEmptyString(variant.file)) {
+            return fail(`${variantAt} is incomplete`)
+          }
+        }
+      }
+    }
+  }
+
+  if (raw.progress !== undefined && !isObject(raw.progress)) return fail('the progress map is invalid')
+  if (raw.read !== undefined && !isObject(raw.read)) return fail('the read map is invalid')
+  if (raw.bookmarks !== undefined && !isObject(raw.bookmarks)) return fail('the bookmarks map is invalid')
+  if (raw.readerPrefs !== undefined && !isObject(raw.readerPrefs)) return fail('the reader preferences are invalid')
+  if (raw.intentionalEmpty !== undefined && typeof raw.intentionalEmpty !== 'boolean') return fail('the intentional-empty marker is invalid')
+
+  const seriesCount = raw.seriesCount
+  if (seriesCount !== undefined) {
+    if (typeof seriesCount !== 'number' || !Number.isSafeInteger(seriesCount) || seriesCount < 0) {
+      return fail('the saved series count is invalid')
+    }
+    if (seriesCount !== raw.series.length) {
+      return fail(`the file says ${seriesCount} series but contains ${raw.series.length}`)
+    }
+  }
+
+  const generation = raw.generation
+  if (generation !== undefined && (typeof generation !== 'number' || !Number.isSafeInteger(generation) || generation < 0)) {
+    return fail('the save generation is invalid')
+  }
+  const savedAt = raw.savedAt
+  if (savedAt !== undefined && (typeof savedAt !== 'number' || !Number.isFinite(savedAt))) {
+    return fail('the save timestamp is invalid')
+  }
+
+  return {
+    ok: true,
+    value: {
+      library: normalizeLibrary(raw),
+      generation: typeof generation === 'number' ? generation : 0,
+      intentionalEmpty: raw.intentionalEmpty === true,
+      seriesCount: raw.series.length,
+      savedAt: typeof savedAt === 'number' ? savedAt : undefined
+    }
+  }
+}
+
+export function parseStoredLibrary(text: string): StoredLibrary {
+  const raw: unknown = JSON.parse(text)
+  const inspected = inspectStoredLibrary(raw)
+  if (!inspected.ok) throw new Error(`This is not a valid Manga Shelf library: ${inspected.reason}.`)
+  return inspected.value
+}
+
+/** A save may never write a structurally invalid library. */
+export class LibraryValidationError extends Error {
+  constructor(readonly reason: string) {
+    super(`Manga Shelf did not save this change because the library data is incomplete (${reason}). Your existing library was not changed.`)
+    this.name = 'LibraryValidationError'
+  }
+}
+
+export function prepareLibraryForSave(raw: unknown): Library {
+  const inspected = inspectStoredLibrary(raw)
+  if (!inspected.ok) throw new LibraryValidationError(inspected.reason)
+  return inspected.value.library
+}
+
+/** The main process refuses to replace a non-empty shelf with an empty one unless asked. */
+export class LibraryEmptySaveError extends Error {
+  constructor(readonly previousSeries: number) {
+    super('Manga Shelf did not save an empty library over your existing shelf. Remove the last series again to confirm an empty library.')
+    this.name = 'LibraryEmptySaveError'
+  }
+}
+
+export class LibrarySaveBlockedError extends Error {
+  constructor(message = 'Your library file is damaged, so it was not changed. Use the recovery screen to open its folder or start a new empty library.') {
+    super(message)
+    this.name = 'LibrarySaveBlockedError'
+  }
+}
+
+const readGeneration = (text: string): number | undefined => {
+  try {
+    const raw: unknown = JSON.parse(text)
+    // Only a structurally valid library can claim a newer generation. A
+    // damaged file must not block every future save with a fake high number.
+    if (!inspectStoredLibrary(raw).ok || !isObject(raw)) return undefined
+    const value = raw.generation
+    return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : undefined
+  } catch {
+    return undefined
+  }
+}
+
+const serializeLibrary = (library: Library, generation: number, intentionalEmpty: boolean): string => {
+  const payload: Record<string, unknown> = {
+    ...library,
+    generation,
+    savedAt: Date.now(),
+    seriesCount: library.series.length
+  }
+  if (library.series.length === 0 && intentionalEmpty) payload.intentionalEmpty = true
+  return JSON.stringify(payload, null, 1)
+}
+
+const describeAge = (ageMs: number): string => {
+  const minutes = Math.floor(ageMs / 60_000)
+  if (minutes < 1) return 'less than a minute ago'
+  if (minutes < 60) return `${minutes} minute${minutes === 1 ? '' : 's'} ago`
+  const hours = Math.floor(minutes / 60)
+  if (hours < 24) return `${hours} hour${hours === 1 ? '' : 's'} ago`
+  const days = Math.floor(hours / 24)
+  return `${days} day${days === 1 ? '' : 's'} ago`
+}
+
 export interface LoadedLibrary {
   library: Library
-  /** True when library.json was unreadable and the .bak copy was used. */
+  /** True when a validated backup was used because the main file was damaged. */
   recovered: boolean
   /** A short, non-blocking message for the window. */
   notice?: string
+  /** Set when no usable library exists; the renderer must show a blocking screen. */
+  recovery?: LibraryRecoveryInfo
 }
 
 /**
@@ -145,16 +315,41 @@ export interface LibraryStoreOptions {
   readText?: (path: string) => string
   /** Test seam: replace the pause between read retries. */
   wait?: (ms: number) => void
+  /** Test seam: extra durable-write options (io, beforeRename, afterRename). */
+  writeOptions?: Partial<DurableWriteOptions>
 }
 
-/** library.json in userData, written atomically with a .bak of the previous good copy. */
+export interface LibrarySaveOptions {
+  /** The renderer explicitly removed the last series; an empty payload may replace a non-empty library. */
+  allowEmpty?: boolean
+}
+
+interface BackupCandidate {
+  path: string
+  text: string
+  parsed: StoredLibrary
+  ageMs: number
+}
+
+/**
+ * library.json in userData, written atomically with up to three validated
+ * backup generations. One commit protocol serves the async and quit-time
+ * saves; saves carry a monotonic generation so an older snapshot can never
+ * land after a newer one.
+ */
 export class LibraryStore {
   readonly file: string
+  readonly directory: string
   private queue: Promise<void> = Promise.resolve()
   /** Increments on every save, including saveSync; older async writes are abandoned. */
   private writeSequence = 0
+  private generation = 0
+  private lastSeriesCount: number | null = null
+  private state: 'unloaded' | 'ready' | 'blocked' | 'unreadable' = 'unloaded'
+  private recoveryInfo: LibraryRecoveryInfo | null = null
 
   constructor(directory: string, private readonly options: LibraryStoreOptions = {}) {
+    this.directory = directory
     this.file = join(directory, 'library.json')
   }
 
@@ -162,109 +357,296 @@ export class LibraryStore {
     return readTextWithRetry(path, { read: this.options.readText, wait: this.options.wait })
   }
 
+  private isValidText = (text: string): boolean => {
+    try {
+      parseStoredLibrary(text)
+      return true
+    } catch {
+      return false
+    }
+  }
+
   load(): LoadedLibrary {
-    let mainText: string | undefined
+    this.recoveryInfo = null
+    let mainText: string | null = null
     try {
       mainText = this.read(this.file)
     } catch (error) {
       // A missing file is a normal first run. Anything else (EBUSY, EPERM,
       // EACCES, EIO) is treated as "temporarily unavailable", never corruption.
-      if (!isMissingError(error) || existsSync(this.file)) throw new LibraryUnreadableError(error)
-      mainText = undefined
+      if (!isMissingError(error) || existsSync(this.file)) {
+        this.state = 'unreadable'
+        throw new LibraryUnreadableError(error)
+      }
+      mainText = null
     }
 
-    if (mainText !== undefined && mainText.trim() !== '') {
-      try {
-        return { library: normalizeLibrary(JSON.parse(mainText)), recovered: false }
-      } catch {
-        // Real parse failure: keep the damaged file, then try the previous copy.
-        const aside = this.quarantine()
+    if (mainText !== null) {
+      if (mainText.trim() === '') {
+        this.quarantine()
         const backup = this.loadBackup()
-        if (backup) {
-          this.restore(backup.text)
-          return {
-            library: backup.library,
-            recovered: true,
-            notice: 'Your library was recovered from a backup after a save problem.'
-          }
-        }
-        return {
-          library: emptyLibrary(),
-          recovered: false,
-          notice: aside
-            ? 'Your library file was damaged, so Manga Shelf started with an empty shelf. A copy of the damaged file was kept.'
-            : 'Your library file was damaged, so Manga Shelf started with an empty shelf.'
+        if (backup) return this.recover(backup)
+        return this.blocked('The library file was empty, and no backup could be read.')
+      }
+
+      let parsed: StoredLibrary
+      try {
+        parsed = parseStoredLibrary(mainText)
+      } catch (error) {
+        console.error('library.json did not pass its schema check; keeping it aside', error)
+        this.quarantine()
+        const backup = this.loadBackup()
+        if (backup) return this.recover(backup)
+        return this.blocked('The library file was damaged, and no backup could be read.')
+      }
+
+      // A parseable but emptied file is suspicious. An intentional "removed
+      // last series" save writes an intentionalEmpty marker; without it, a
+      // non-empty backup is the safer interpretation.
+      if (parsed.library.series.length === 0 && !parsed.intentionalEmpty) {
+        const backup = this.loadBackup()
+        if (backup && backup.parsed.library.series.length > 0) {
+          console.error('library.json was empty without an intentional-empty marker; restoring the backup instead')
+          this.quarantine()
+          return this.recover(backup)
         }
       }
+
+      return this.accept(parsed)
     }
 
-    // Missing or zero-length main file (a power cut can leave it empty).
-    if (mainText !== undefined) this.quarantine()
+    // Missing main file: recover from a validated backup before treating this
+    // as a first run. A previous library may have been quarantined or deleted.
     const backup = this.loadBackup()
-    if (backup) {
-      this.restore(backup.text)
-      return {
-        library: backup.library,
-        recovered: true,
-        notice: 'Your library was recovered from a backup after a save problem.'
-      }
+    if (backup) return this.recover(backup)
+    if (this.hasLibraryArtifacts()) return this.blocked('The library file was missing, and no backup could be read.')
+    return this.accept({ library: emptyLibrary(), generation: 0, intentionalEmpty: false, seriesCount: 0 })
+  }
+
+  /** True when anything named library.json* exists (a previous run initialised the library). */
+  private hasLibraryArtifacts(): boolean {
+    const base = basename(this.file)
+    try {
+      return readdirSync(this.directory).some((name) => name === base || name.startsWith(`${base}.`))
+    } catch (error) {
+      if (isMissingError(error)) return false
+      return true
     }
-    return { library: emptyLibrary(), recovered: false }
   }
 
   /** Move a file we know is unparsable aside. Throws (blocking saves) if it cannot. */
   private quarantine(): string | null {
-    const aside = `${this.file}.corrupt-${Date.now()}`
+    const base = `${this.file}.corrupt-${Date.now()}`
+    let aside = base
+    for (let suffix = 1; existsSync(aside); suffix++) aside = `${base}-${suffix}`
     try {
       renameSync(this.file, aside)
       return aside
     } catch (error) {
       if (isMissingError(error)) return null
+      this.state = 'unreadable'
       throw new LibraryUnreadableError(error)
     }
   }
 
-  private loadBackup(): { library: Library; text: string } | null {
-    let text: string
-    try {
-      text = this.read(`${this.file}.bak`)
-    } catch (error) {
-      if (isMissingError(error)) return null
-      throw new LibraryUnreadableError(error)
+  /** Newest validated backup first: .bak, .bak2, .bak3. */
+  private loadBackup(): BackupCandidate | null {
+    for (const path of backupPaths(this.file, 3)) {
+      let text: string
+      try {
+        text = this.read(path)
+      } catch (error) {
+        if (isMissingError(error)) continue
+        console.error('A library backup could not be read', path, error)
+        continue
+      }
+      if (text.trim() === '') continue
+      let parsed: StoredLibrary
+      try {
+        parsed = parseStoredLibrary(text)
+      } catch (error) {
+        console.error('A library backup did not pass its schema check', path, error)
+        continue
+      }
+      let mtimeMs = Date.now()
+      try {
+        mtimeMs = statSync(path).mtimeMs
+      } catch { /* use the saved timestamp below */ }
+      const savedAt = parsed.savedAt !== undefined ? Math.min(parsed.savedAt, mtimeMs) : mtimeMs
+      const ageMs = Math.max(0, Date.now() - savedAt)
+      return { path, text, parsed, ageMs }
     }
-    if (!text.trim()) return null
-    try {
-      return { library: normalizeLibrary(JSON.parse(text)), text }
-    } catch {
-      return null
+    return null
+  }
+
+  private accept(parsed: StoredLibrary): LoadedLibrary {
+    this.state = 'ready'
+    this.recoveryInfo = null
+    this.lastSeriesCount = parsed.library.series.length
+    this.generation = Math.max(this.generation, parsed.generation)
+    return { library: parsed.library, recovered: false }
+  }
+
+  private recover(backup: BackupCandidate): LoadedLibrary {
+    this.restore(backup.text)
+    this.state = 'ready'
+    this.recoveryInfo = null
+    this.lastSeriesCount = backup.parsed.library.series.length
+    this.generation = Math.max(this.generation, backup.parsed.generation)
+    return {
+      library: backup.parsed.library,
+      recovered: true,
+      notice: `Your library was recovered from a backup saved ${describeAge(backup.ageMs)}. Check that your latest changes are there.`
     }
+  }
+
+  private blocked(reason: string): LoadedLibrary {
+    console.error('Library recovery is required:', reason)
+    this.state = 'blocked'
+    this.recoveryInfo = {
+      blocked: true,
+      folder: this.directory,
+      message: `Your library file is damaged. Your data was kept in ${this.directory}.`
+    }
+    return { library: emptyLibrary(), recovered: false, recovery: this.recoveryInfo }
   }
 
   private restore(text: string): void {
     try {
-      writeTextDurablySync(this.file, text, { backup: false })
+      writeTextDurablySync(this.file, text, {
+        ...this.options.writeOptions,
+        backup: false,
+        validate: this.isValidText
+      })
     } catch (error) {
-      // The library is in memory and the .bak is still there; the next save retries.
+      // The library is in memory and a backup is still there; the next save retries.
       console.error('Could not restore library.json from its backup', error)
     }
   }
 
-  save(library: Library): Promise<void> {
-    const text = JSON.stringify(normalizeLibrary(library), null, 1)
+  private ensureReadyForSave(): void {
+    if (this.state === 'unloaded') this.load()
+    if (this.state === 'ready') return
+    if (this.state === 'unreadable') {
+      throw new LibrarySaveBlockedError('Your library could not be read, so it was not changed. Close any program using it, then try again.')
+    }
+    throw new LibrarySaveBlockedError()
+  }
+
+  /** The series count currently on disk, or the last known good count. */
+  private currentSeriesCount(): number {
+    let text: string
+    try {
+      text = this.read(this.file)
+    } catch (error) {
+      if (isMissingError(error)) return this.lastSeriesCount ?? 0
+      throw new LibrarySaveBlockedError('Your library could not be read, so this save was not written.')
+    }
+    try {
+      return parseStoredLibrary(text).library.series.length
+    } catch {
+      return this.lastSeriesCount ?? 0
+    }
+  }
+
+  private commit(library: Library, generation: number, allowEmpty: boolean, sequence: number): void {
+    const previousSeries = this.currentSeriesCount()
+    const empty = library.series.length === 0
+    if (empty && !allowEmpty && previousSeries > 0) throw new LibraryEmptySaveError(previousSeries)
+
+    const text = serializeLibrary(library, generation, empty)
+    const result = writeTextDurablySync(this.file, text, {
+      ...this.options.writeOptions,
+      generation,
+      readGeneration,
+      validate: this.isValidText,
+      shouldWrite: () => sequence === this.writeSequence,
+      backupGenerations: 3
+    })
+    if (!result.wrote) return // superseded by a newer save; never claim it landed
+    this.lastSeriesCount = library.series.length
+    this.state = 'ready'
+  }
+
+  async save(library: Library, options: LibrarySaveOptions = {}): Promise<void> {
+    const snapshot = prepareLibraryForSave(library)
+    this.ensureReadyForSave()
+    const generation = ++this.generation
     const sequence = ++this.writeSequence
-    const run = async () => {
+    const allowEmpty = options.allowEmpty === true
+    const run = () => {
       if (sequence !== this.writeSequence) return
-      await writeTextDurably(this.file, text, { shouldWrite: () => sequence === this.writeSequence })
+      this.commit(snapshot, generation, allowEmpty, sequence)
     }
     this.queue = this.queue.then(run, run)
     return this.queue
   }
 
-  saveSync(library: Library): void {
-    const text = JSON.stringify(normalizeLibrary(library), null, 1)
-    // A sync save is the newest state; any in-flight async save must not finish after it.
+  saveSync(library: Library, options: LibrarySaveOptions = {}): void {
+    const snapshot = prepareLibraryForSave(library)
+    this.ensureReadyForSave()
+    // Supersede any queued async save before the blocking write. Because the
+    // commit protocol is synchronous, no async rename can be in flight here.
     const sequence = ++this.writeSequence
-    writeTextDurablySync(this.file, text, { shouldWrite: () => sequence === this.writeSequence })
+    const generation = ++this.generation
+    this.commit(snapshot, generation, options.allowEmpty === true, sequence)
+  }
+
+  /**
+   * Explicit user choice from the blocking recovery screen: keep every damaged
+   * file in a dated folder inside userData, then start a new empty library.
+   */
+  startEmpty(): string {
+    if (!this.recoveryInfo) throw new LibrarySaveBlockedError('The library is not in a damaged state.')
+    const folder = join(this.directory, `library-damaged-${Date.now()}`)
+    const base = basename(this.file)
+    const moved: { from: string; to: string }[] = []
+    mkdirSync(folder, { recursive: true })
+    try {
+      for (const name of readdirSync(this.directory)) {
+        if (!(name === base || name.startsWith(`${base}.`))) continue
+        const from = join(this.directory, name)
+        if (statSync(from).isDirectory()) continue
+        const to = join(folder, name)
+        renameSync(from, to)
+        moved.push({ from, to })
+      }
+    } catch (error) {
+      for (const item of moved.reverse()) {
+        try { renameSync(item.to, item.from) } catch { /* keep the copy in the dated folder */ }
+      }
+      throw new Error(`The damaged files could not be moved aside (${error instanceof Error ? error.message : String(error)}).`)
+    }
+
+    this.writeSequence++
+    this.state = 'ready'
+    this.recoveryInfo = null
+    this.lastSeriesCount = 0
+    this.generation = 0
+    try {
+      const text = serializeLibrary(emptyLibrary(), 1, true)
+      writeTextDurablySync(this.file, text, {
+        ...this.options.writeOptions,
+        generation: 1,
+        readGeneration,
+        validate: this.isValidText,
+        backupGenerations: 3
+      })
+      this.generation = 1
+      return folder
+    } catch (error) {
+      // Put the damaged files back where the user expects them and stay blocked.
+      this.state = 'blocked'
+      this.recoveryInfo = {
+        blocked: true,
+        folder: this.directory,
+        message: `Your library file is damaged. Your data was kept in ${this.directory}.`
+      }
+      for (const item of moved.reverse()) {
+        try { renameSync(item.to, item.from) } catch { /* the dated folder still holds the data */ }
+      }
+      throw error
+    }
   }
 }
 

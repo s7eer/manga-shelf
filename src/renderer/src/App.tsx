@@ -9,11 +9,15 @@ import { ReaderView } from './views/ReaderView'
 import { AddDialog, AppSettingsDialog, OnlineReviewDialog } from './components/Dialogs'
 import { BooksIcon } from './components/common'
 import { Notices } from './components/Notices'
+import { RecoveryScreen } from './components/RecoveryScreen'
 import { UpscaleIndicator, UpscaleJobsPanel } from './components/UpscaleJobs'
 import { onOpenOnlineReview } from './state/online-review'
 
 export function App() {
-  const { ready, loadError, retryLoad, saveError, retrySave, storageNotice, dismissNotice } = useLibrary()
+  const {
+    ready, loadError, retryLoad, saveError, retrySave, storageNotice, dismissNotice,
+    recovery, startEmptyLibrary, openLibraryFolder
+  } = useLibrary()
   const { entry, stack, transition, back, home } = useNav()
   const [adding, setAdding] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
@@ -74,6 +78,16 @@ export function App() {
   const route = entry.route
   const viewName = route.name
   let view: React.ReactNode = null
+  if (recovery) {
+    return (
+      <RecoveryScreen
+        recovery={recovery}
+        onOpenFolder={openLibraryFolder}
+        onStartEmpty={startEmptyLibrary}
+        onCheckAgain={retryLoad}
+      />
+    )
+  }
   if (loadError) {
     return (
       <div className="fatal-screen" role="alert">

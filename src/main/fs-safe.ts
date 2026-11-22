@@ -1,6 +1,17 @@
-import { closeSync, copyFileSync, fsyncSync, mkdirSync, openSync, promises as fsp, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
-import type { FileHandle } from 'node:fs/promises'
-import { dirname } from 'node:path'
+import {
+  closeSync,
+  fsyncSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  readdirSync,
+  renameSync,
+  statSync,
+  unlinkSync,
+  writeFileSync
+} from 'node:fs'
+import type { Dirent } from 'node:fs'
+import { dirname, join, resolve } from 'node:path'
 
 /** File operations can fail transiently while antivirus, Search or OneDrive holds a file. */
 const TRANSIENT_CODES = new Set(['EBUSY', 'EPERM', 'EACCES', 'EAGAIN', 'EMFILE', 'ENFILE', 'EIO'])
@@ -54,20 +65,6 @@ export function readTextWithRetry(path: string, options: ReadRetryOptions = {}):
   throw last
 }
 
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
-
-async function renameWithRetry(from: string, to: string): Promise<void> {
-  for (let attempt = 0; ; attempt++) {
-    try {
-      await fsp.rename(from, to)
-      return
-    } catch (error) {
-      if (!isTransientFsError(error) || attempt >= 5) throw error
-      await sleep(40 * (attempt + 1))
-    }
-  }
-}
-
 function renameWithRetrySync(from: string, to: string): void {
   for (let attempt = 0; ; attempt++) {
     try {
@@ -80,126 +77,411 @@ function renameWithRetrySync(from: string, to: string): void {
   }
 }
 
-/** Windows refuses fsync on a directory handle; that is harmless, so ignore it. */
-async function syncDirectory(directory: string): Promise<void> {
-  let handle: FileHandle | undefined
-  try {
-    handle = await fsp.open(directory, 'r')
-    await handle.sync()
-  } catch { /* not supported on this platform/filesystem */ } finally {
-    await handle?.close().catch(() => {})
-  }
+/** Windows cannot fsync a directory; that is a platform limit, not a failed save. */
+const DIRECTORY_SYNC_UNSUPPORTED = new Set(['EISDIR', 'EPERM', 'EACCES', 'EINVAL', 'EBADF', 'ENOTSUP', 'ENOSYS', 'ENOTDIR'])
+
+export interface DirectorySyncResult {
+  synced: boolean
+  supported: boolean
+  error?: unknown
 }
 
-function syncDirectorySync(directory: string): void {
+export function syncDirectory(directory: string): DirectorySyncResult {
+  if (process.platform === 'win32') {
+    // Windows has no directory fsync. Durability relies on the temp-file fsync,
+    // the atomic rename, and reading the file back after the rename.
+    return { synced: false, supported: false }
+  }
   let fd: number | undefined
   try {
     fd = openSync(directory, 'r')
     fsyncSync(fd)
-  } catch { /* not supported on this platform/filesystem */ } finally {
+    return { synced: true, supported: true }
+  } catch (error) {
+    if (DIRECTORY_SYNC_UNSUPPORTED.has(errorCode(error) ?? '')) {
+      return { synced: false, supported: false, error }
+    }
+    console.error('Directory sync failed for', directory, error)
+    return { synced: false, supported: true, error }
+  } finally {
     if (fd !== undefined) try { closeSync(fd) } catch { /* ignore */ }
   }
 }
 
-/**
- * Keep the previous good copy as `<file>.bak`. Best effort: a locked backup
- * must not stop the new data from being written.
- */
-async function backupCurrent(file: string): Promise<void> {
-  const backup = `${file}.bak`
-  try {
-    const stat = await fsp.stat(file)
-    if (!stat.isFile() || stat.size === 0) return
-  } catch (error) {
-    if (isMissingError(error)) return
-    throw error
-  }
-  const temp = `${backup}.${process.pid}.tmp`
-  try {
-    await fsp.copyFile(file, temp)
-    const handle = await fsp.open(temp, 'r+')
-    try { await handle.sync() } finally { await handle.close() }
-    await renameWithRetry(temp, backup)
-  } finally {
-    await fsp.unlink(temp).catch(() => {})
+/** Test seam: every file operation used by the durable commit protocol. */
+export interface DurableIo {
+  open(path: string, flags: string): number
+  write(fd: number, text: string): void
+  fsync(fd: number): void
+  close(fd: number): void
+  rename(from: string, to: string): void
+  readFile(path: string): string
+  unlink(path: string): void
+  mkdir(path: string): void
+  syncDirectory(path: string): DirectorySyncResult
+}
+
+export const nodeDurableIo: DurableIo = {
+  open: (path, flags) => openSync(path, flags),
+  write: (fd, text) => { writeFileSync(fd, text, 'utf8') },
+  fsync: (fd) => fsyncSync(fd),
+  close: (fd) => closeSync(fd),
+  rename: (from, to) => renameWithRetrySync(from, to),
+  readFile: (path) => readFileSync(path, 'utf8'),
+  unlink: (path) => unlinkSync(path),
+  mkdir: (path) => mkdirSync(path, { recursive: true }),
+  syncDirectory
+}
+
+const ioFrom = (overrides?: Partial<DurableIo>): DurableIo => ({ ...nodeDurableIo, ...overrides })
+
+/** The current library/settings could not be verified on disk after the write. */
+export class FileVerificationError extends Error {
+  constructor(readonly path: string, detail: string) {
+    super(`The file could not be verified after saving (${detail}). The previous copy was kept; try again.`)
+    this.name = 'FileVerificationError'
   }
 }
 
-function backupCurrentSync(file: string): void {
-  const backup = `${file}.bak`
-  const temp = `${backup}.${process.pid}.tmp`
+/** Another writer already stored a newer generation; never replace it with an older one. */
+export class StaleGenerationError extends Error {
+  constructor(readonly path: string, readonly generation: number, readonly onDisk: number) {
+    super('A newer copy of your library is already on disk, so this older save was not written.')
+    this.name = 'StaleGenerationError'
+  }
+}
+
+const uniqueTemp = (file: string, kind = 'tmp'): string =>
+  `${file}.${process.pid}.${Date.now().toString(36)}.${Math.random().toString(36).slice(2, 8)}.${kind}`
+
+/** Newest first: library.json.bak, library.json.bak2, library.json.bak3. */
+export function backupPaths(file: string, generations = 3): string[] {
+  const count = Math.max(1, Math.floor(generations))
+  return [0, ...Array.from({ length: count - 1 }, (_, index) => index + 2)]
+    .map((generation) => generation === 0 ? `${file}.bak` : `${file}.bak${generation}`)
+}
+
+const tryRead = (path: string, io: DurableIo): string | null => {
   try {
-    copyFileSync(file, temp)
+    return io.readFile(path)
   } catch (error) {
-    if (isMissingError(error)) return
+    if (isMissingError(error)) return null
     throw error
   }
-  try {
-    const fd = openSync(temp, 'r+')
-    try { fsyncSync(fd) } finally { closeSync(fd) }
-    renameWithRetrySync(temp, backup)
-  } finally {
-    try { unlinkSync(temp) } catch { /* ignore */ }
+}
+
+function readCurrent(file: string, io: DurableIo): string | null {
+  let last: unknown
+  for (let attempt = 0; attempt < 6; attempt++) {
+    try {
+      return io.readFile(file)
+    } catch (error) {
+      if (isMissingError(error)) return null
+      last = error
+      if (!isTransientFsError(error) || attempt === 5) throw error
+      sleepSync(60 * (attempt + 1))
+    }
   }
+  throw last
+}
+
+const isValid = (validate: ((text: string) => boolean) | undefined, text: string): boolean => {
+  if (!validate) return text.length > 0
+  try {
+    return validate(text)
+  } catch {
+    return false
+  }
+}
+
+/** Write a complete file to a verified temp path, fsync it, and return the temp path. */
+function writeVerifiedTemp(file: string, text: string, io: DurableIo, validate?: (text: string) => boolean): string {
+  const temp = uniqueTemp(file)
+  let fd: number | undefined
+  try {
+    fd = io.open(temp, 'w')
+    io.write(fd, text)
+    io.fsync(fd)
+    io.close(fd)
+    fd = undefined
+    const written = readCurrent(temp, io)
+    if (written === null || written !== text) throw new FileVerificationError(file, 'the written copy did not match')
+    if (validate && !isValid(validate, written)) {
+      throw new FileVerificationError(file, 'the written data did not pass its check')
+    }
+    return temp
+  } catch (error) {
+    try { io.unlink(temp) } catch { /* never created */ }
+    throw error
+  } finally {
+    if (fd !== undefined) try { io.close(fd) } catch { /* ignore */ }
+  }
+}
+
+/** Rename a verified temp into place, then read it back and check the bytes. */
+function finalizeVerifiedFile(file: string, temp: string, text: string, io: DurableIo, validate?: (text: string) => boolean): void {
+  io.rename(temp, file)
+  const readBack = readCurrent(file, io)
+  if (readBack === null || readBack !== text) throw new FileVerificationError(file, 'the renamed copy did not match')
+  if (validate && !isValid(validate, readBack)) {
+    throw new FileVerificationError(file, 'the saved data did not pass its check')
+  }
+}
+
+/** Write a complete file, fsync it, verify the bytes, then atomically rename it. */
+function writeVerifiedFile(file: string, text: string, io: DurableIo, validate?: (text: string) => boolean): void {
+  const temp = writeVerifiedTemp(file, text, io, validate)
+  try {
+    finalizeVerifiedFile(file, temp, text, io, validate)
+  } finally {
+    try { io.unlink(temp) } catch { /* already renamed or never created */ }
+  }
+}
+
+/**
+ * Keep up to `backupGenerations` verified copies. The current main file is
+ * parsed/validated first; damaged or empty bytes are never copied over a good
+ * backup. A failure to keep the required newest backup fails the save.
+ */
+function rotateBackups(
+  file: string,
+  currentText: string | null,
+  newText: string,
+  options: DurableWriteOptions,
+  io: DurableIo
+): boolean {
+  if (options.backup === false) return false
+  const keep = Math.max(1, Math.floor(options.backupGenerations ?? 3))
+  const paths = backupPaths(file, keep)
+  const newest = paths[0]
+
+  if (currentText === null) {
+    // No main file yet: start a verified backup from the new bytes so even the
+    // first save has something to recover from. Never replace a valid existing one.
+    const existing = tryRead(newest, io)
+    if (existing !== null && isValid(options.validate, existing)) return true
+    writeVerifiedFile(newest, newText, io, options.validate)
+    return true
+  }
+
+  if (!currentText.trim() || !isValid(options.validate, currentText)) {
+    // The current file is damaged or zero-length. Keep every existing backup
+    // exactly as it is; only seed one if none exists at all.
+    console.error('Not rotating backups because the current file did not pass validation:', file)
+    const existing = tryRead(newest, io)
+    if (existing === null) {
+      writeVerifiedFile(newest, newText, io, options.validate)
+      return true
+    }
+    return false
+  }
+
+  const existingNewest = tryRead(newest, io)
+  if (existingNewest === currentText) {
+    // The backup already is this generation (e.g. the first save seeded it).
+    return true
+  }
+
+  // Shift the older generations before the newest one changes. Keep the
+  // newest `keep` files and delete anything beyond that bound. The new backup
+  // is written and verified *before* old generations are touched, so a failed
+  // backup write (e.g. ENOSPC) leaves every existing backup in place.
+  const temp = writeVerifiedTemp(newest, currentText, io, options.validate)
+  try {
+    for (let index = keep - 1; index >= 1; index--) {
+      const from = paths[index - 1]
+      const to = paths[index]
+      if (index === keep - 1) {
+        try { io.unlink(to) } catch (error) { if (!isMissingError(error)) throw error }
+      }
+      try {
+        io.rename(from, to)
+      } catch (error) {
+        if (!isMissingError(error)) throw error
+      }
+    }
+    finalizeVerifiedFile(newest, temp, currentText, io, options.validate)
+  } finally {
+    try { io.unlink(temp) } catch { /* already renamed or never created */ }
+  }
+  return true
 }
 
 export interface DurableWriteOptions {
-  /** Keep the previous file as `<file>.bak` (default true). */
+  /** Keep `<file>.bak`, `.bak2`, `.bak3` (default true). */
   backup?: boolean
+  /** How many verified backup generations to keep (default 3, minimum 1). */
+  backupGenerations?: number
+  /**
+   * Return false for a damaged/zero-length copy. A file that fails this check
+   * is never rotated over a good backup, and a save that fails this check is
+   * refused.
+   */
+  validate?: (text: string) => boolean
   /** Return false to abandon this write (e.g. a newer save already happened). */
   shouldWrite?: () => boolean
+  /** Monotonic generation stored in the file; older generations never win. */
+  generation?: number
+  /** Read the generation from an existing file (undefined when it has none). */
+  readGeneration?: (text: string) => number | undefined
+  /** Test seam: replace file operations. */
+  io?: Partial<DurableIo>
+  /** Test seam: called after the temp file is synced, before the final rename. */
+  beforeRename?: () => void
+  /** Test seam: called after the final rename, before the verification read. */
+  afterRename?: () => void
 }
+
+export interface DurableWriteResult {
+  wrote: boolean
+  generation?: number
+  backupCreated: boolean
+  directorySynced: boolean
+  verified: boolean
+}
+
+const nothingWritten = (directorySynced = false): DurableWriteResult =>
+  ({ wrote: false, backupCreated: false, directorySynced, verified: false })
 
 /**
- * Write text so that a crash/power cut leaves either the old file or the new
- * one, never a truncated file: write a temp file, fsync it, keep a backup of
- * the old file, atomically rename, then fsync the directory.
+ * One commit protocol for every save path. It is synchronous on purpose: the
+ * async save queues this function, so an async rename can never be in flight
+ * while the quit-time sync save runs. Both paths therefore share exactly the
+ * same generation, backup, rename and verification rules.
  */
-export async function writeTextDurably(file: string, text: string, options: DurableWriteOptions = {}): Promise<void> {
+export function writeTextDurablySync(file: string, text: string, options: DurableWriteOptions = {}): DurableWriteResult {
+  const io = ioFrom(options.io)
   const directory = dirname(file)
-  await fsp.mkdir(directory, { recursive: true })
-  const temp = `${file}.${process.pid}.tmp`
-  let handle: FileHandle | undefined
+
+  if (options.shouldWrite && !options.shouldWrite()) return nothingWritten()
+
+  io.mkdir(directory)
+  const temp = uniqueTemp(file)
+  let fd: number | undefined
   try {
-    handle = await fsp.open(temp, 'w')
-    await handle.writeFile(text, 'utf8')
-    await handle.sync()
-    await handle.close()
-    handle = undefined
-    if (options.shouldWrite && !options.shouldWrite()) return
-    if (options.backup !== false) {
-      try { await backupCurrent(file) } catch (error) { console.error('Could not keep a backup of', file, error) }
+    const current = readCurrent(file, io)
+    const onDisk = current !== null && options.readGeneration ? options.readGeneration(current) : undefined
+    if (options.generation !== undefined && onDisk !== undefined && options.generation <= onDisk) {
+      throw new StaleGenerationError(file, options.generation, onDisk)
     }
-    if (options.shouldWrite && !options.shouldWrite()) return
-    await renameWithRetry(temp, file)
-    await syncDirectory(directory)
+
+    fd = io.open(temp, 'w')
+    io.write(fd, text)
+    io.fsync(fd)
+    io.close(fd)
+    fd = undefined
+
+    if (options.shouldWrite && !options.shouldWrite()) return nothingWritten()
+
+    let backupCreated = false
+    if (options.backup !== false) {
+      backupCreated = rotateBackups(file, current, text, options, io)
+      const backupSync = io.syncDirectory(directory)
+      if (backupSync.supported && !backupSync.synced) {
+        console.error('Directory sync after the backup write failed for', directory, backupSync.error)
+      }
+    }
+
+    if (options.shouldWrite && !options.shouldWrite()) return nothingWritten()
+
+    options.beforeRename?.()
+    if (options.shouldWrite && !options.shouldWrite()) return nothingWritten()
+
+    io.rename(temp, file)
+    const directorySync = io.syncDirectory(directory)
+    if (directorySync.supported && !directorySync.synced) {
+      console.error('Directory sync after the rename failed for', directory, directorySync.error)
+    }
+
+    options.afterRename?.()
+    const readBack = readCurrent(file, io)
+    if (readBack === null || readBack !== text) throw new FileVerificationError(file, 'the renamed copy did not match')
+    if (options.validate && !isValid(options.validate, readBack)) {
+      throw new FileVerificationError(file, 'the saved data did not pass its check')
+    }
+
+    return {
+      wrote: true,
+      generation: options.generation,
+      backupCreated,
+      directorySynced: directorySync.synced,
+      verified: true
+    }
   } finally {
-    await handle?.close().catch(() => {})
-    await fsp.unlink(temp).catch(() => {})
+    if (fd !== undefined) try { io.close(fd) } catch { /* ignore */ }
+    try { io.unlink(temp) } catch { /* already renamed or never created */ }
   }
 }
 
-/** Synchronous variant used by the final save while the window is closing. */
-export function writeTextDurablySync(file: string, text: string, options: DurableWriteOptions = {}): void {
-  const directory = dirname(file)
-  mkdirSync(directory, { recursive: true })
-  const temp = `${file}.${process.pid}.sync.tmp`
-  let fd: number | undefined
+export interface StorageCleanupOptions {
+  /** Newest quarantine files to keep (default 5). */
+  keepQuarantine?: number
+  /** Delete *.tmp older than this (default 1 day). */
+  tempMaxAgeMs?: number
+  now?: number
+}
+
+export interface StorageCleanupResult {
+  removedQuarantine: string[]
+  removedTemps: string[]
+  errors: unknown[]
+}
+
+const QUARANTINE_NAME = /\.corrupt-\d+(?:-\d+)?$/
+
+/**
+ * Bounded retention for the temp and quarantine files in one directory
+ * (userData). It never recurses and never looks outside the folder it is given.
+ */
+export function cleanupStorage(directory: string, options: StorageCleanupOptions = {}): StorageCleanupResult {
+  const result: StorageCleanupResult = { removedQuarantine: [], removedTemps: [], errors: [] }
+  const dir = resolve(directory)
+  const keep = Math.max(0, Math.floor(options.keepQuarantine ?? 5))
+  const maxAge = Math.max(0, options.tempMaxAgeMs ?? 24 * 60 * 60 * 1000)
+  const now = options.now ?? Date.now()
+
+  let entries: Dirent[]
   try {
-    fd = openSync(temp, 'w')
-    writeFileSync(fd, text, 'utf8')
-    fsyncSync(fd)
-    closeSync(fd)
-    fd = undefined
-    if (options.shouldWrite && !options.shouldWrite()) return
-    if (options.backup !== false) {
-      try { backupCurrentSync(file) } catch (error) { console.error('Could not keep a backup of', file, error) }
-    }
-    if (options.shouldWrite && !options.shouldWrite()) return
-    renameWithRetrySync(temp, file)
-    syncDirectorySync(directory)
-  } finally {
-    if (fd !== undefined) try { closeSync(fd) } catch { /* ignore */ }
-    try { unlinkSync(temp) } catch { /* already renamed or never created */ }
+    entries = readdirSync(dir, { withFileTypes: true })
+  } catch (error) {
+    if (!isMissingError(error)) result.errors.push(error)
+    return result
   }
+
+  const quarantine: { path: string; mtimeMs: number }[] = []
+  const staleTemps: { path: string; mtimeMs: number }[] = []
+
+  for (const entry of entries) {
+    if (!entry.isFile()) continue
+    const path = join(dir, entry.name)
+    let stat: { mtimeMs: number }
+    try {
+      stat = statSync(path)
+    } catch (error) {
+      if (!isMissingError(error)) result.errors.push(error)
+      continue
+    }
+    if (QUARANTINE_NAME.test(entry.name)) quarantine.push({ path, mtimeMs: stat.mtimeMs })
+    if (entry.name.endsWith('.tmp') && now - stat.mtimeMs > maxAge) staleTemps.push({ path, mtimeMs: stat.mtimeMs })
+  }
+
+  quarantine.sort((a, b) => b.mtimeMs - a.mtimeMs)
+  for (const extra of quarantine.slice(keep)) {
+    try {
+      unlinkSync(extra.path)
+      result.removedQuarantine.push(extra.path)
+    } catch (error) {
+      if (!isMissingError(error)) result.errors.push(error)
+    }
+  }
+  for (const stale of staleTemps) {
+    try {
+      unlinkSync(stale.path)
+      result.removedTemps.push(stale.path)
+    } catch (error) {
+      if (!isMissingError(error)) result.errors.push(error)
+    }
+  }
+  for (const error of result.errors) console.error('Could not clean up an old storage file', error)
+  return result
 }

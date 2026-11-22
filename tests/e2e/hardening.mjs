@@ -1,7 +1,7 @@
 // Hardening checks: single-instance focus, mid-read file loss, a missing series folder,
 // and recovery from library.json.bak. Only copies under .tmp are ever modified.
 import { spawnSync } from 'node:child_process'
-import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import electronPath from 'electron'
 import { launchApp, ROOT, cleanEnv } from './harness.mjs'
@@ -120,6 +120,125 @@ async function moveWithRetry(from, to) {
   ok(restored.series?.[0]?.title === 'Recovered Series', 'library.json is usable again')
   ok(readdirSync(userData).some((name) => name.includes('.corrupt-')), 'the damaged file is kept aside')
   await app.close()
+}
+
+/* 2b) Main and every backup corrupt: a blocking recovery screen, never an editable empty shelf. */
+{
+  const folder = resolve(TMP, 'blocked-series')
+  const userData = resolve(TMP, 'blocked-userdata')
+  prepareFolder(folder, [['ch1.pdf', 'ch42.pdf']])
+  let { app, page } = await launchApp({ fresh: true, userData, pick: folder })
+  await addSeries(page, 'Blocked Series')
+  await app.close()
+
+  const libraryFile = join(userData, 'library.json')
+  const damaged = '{"version":1,"series":'
+  writeFileSync(libraryFile, damaged)
+  for (const name of ['library.json.bak', 'library.json.bak2', 'library.json.bak3']) {
+    writeFileSync(join(userData, name), damaged)
+  }
+
+  ;({ app, page } = await launchApp({ userData }))
+  await page.waitForSelector('#library-recovery', { timeout: 20000 })
+  const screen = (await page.textContent('#library-recovery')) ?? ''
+  ok(/damaged/i.test(screen), 'the blocking screen says the library is damaged')
+  ok(screen.toLowerCase().includes(userData.toLowerCase()), `the screen names the folder: "${screen.slice(0, 220)}"`)
+  ok(/Open folder/i.test(screen), 'the Open folder action is offered')
+  ok(/Start a new empty library/i.test(screen), 'starting a new empty library is offered')
+  ok(await page.locator('.series-card').count() === 0, 'no editable series cards are shown')
+  ok(await page.locator('#add').count() === 0, 'the Add button is not shown')
+  ok(await page.locator('#recovery-open-folder').count() === 1, 'Open folder is a real button')
+  ok(await page.locator('#recovery-start-empty').count() === 1, 'Start a new empty library is a real button')
+  const corruptFiles = readdirSync(userData).filter((name) => name.includes('.corrupt-'))
+  ok(corruptFiles.length >= 1, 'the damaged main file was kept aside')
+  for (const name of ['library.json.bak', 'library.json.bak2', 'library.json.bak3']) {
+    ok(existsSync(join(userData, name)), `${name} is still on disk`)
+  }
+
+  await page.click('#recovery-start-empty')
+  ok(await page.locator('#recovery-confirm-empty').count() === 1, 'starting empty needs an explicit second confirmation')
+  ok(await page.locator('#add').count() === 0, 'the shelf is still not editable before confirmation')
+  await page.click('#recovery-confirm-empty')
+  await page.waitForSelector('#add', { timeout: 20000 })
+  ok(await page.locator('.series-card').count() === 0, 'the confirmed new library is empty')
+  const keptFolders = readdirSync(userData).filter((name) => name.startsWith('library-damaged-'))
+  ok(keptFolders.length === 1, `the damaged files are kept in a dated folder (${keptFolders[0] ?? 'none'})`)
+  ok(readdirSync(join(userData, keptFolders[0])).some((name) => name.startsWith('library.json.bak')), 'the old backups are inside the kept folder')
+  const fresh = JSON.parse(readFileSync(libraryFile, 'utf8'))
+  ok(fresh.series?.length === 0 && fresh.intentionalEmpty === true, 'the new library.json is an intentional empty shelf')
+  await app.close()
+}
+
+/* 2c) A failed final save keeps the window open and offers Retry / Quit without saving. */
+{
+  const folder = resolve(TMP, 'quit-series')
+  const userData = resolve(TMP, 'quit-userdata')
+  prepareFolder(folder, [['ch1.pdf', 'ch42.pdf']])
+  const { app, page } = await launchApp({ fresh: true, userData, pick: folder })
+  let libraryFile = join(userData, 'library.json')
+  try {
+    await addSeries(page, 'Quit Series')
+    await page.click('.series-card')
+    await page.waitForSelector('.spine')
+    await page.click('.spine')
+    await page.waitForSelector('[data-chapter="1"]')
+    await page.click('[data-chapter="1"]')
+    await waitForCanvas(page)
+
+    // Answer the native dialog from the test process; keep each dialog open
+    // until the test has checked the window is still there.
+    await app.evaluate(({ dialog }) => {
+      const state = { dialogs: [], answers: [] }
+      globalThis.__quitSaveTest = state
+      dialog.showMessageBox = async (_window, options) => {
+        state.dialogs.push(options)
+        while (state.answers.length === 0) await new Promise((done) => setTimeout(done, 50))
+        return { response: state.answers.shift(), checkboxChecked: false }
+      }
+    })
+
+    // A library change that has not reached disk, and a main file that cannot
+    // be replaced: the async save and the quit-time sync save both fail.
+    const before = readFileSync(libraryFile, 'utf8')
+    chmodSync(libraryFile, 0o444)
+    await page.keyboard.press('b')
+    await page.waitForSelector('.app-notice-error', { timeout: 10000 })
+    await page.waitForTimeout(500)
+
+    const closed = new Promise((done) => app.once('close', done))
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close())
+
+    let dialogs = []
+    for (let attempt = 0; attempt < 40; attempt++) {
+      dialogs = await app.evaluate(() => globalThis.__quitSaveTest.dialogs)
+      if (dialogs.length) break
+      await sleep(250)
+    }
+    ok(dialogs.length >= 1, 'the final-save failure dialog is shown')
+    const first = dialogs[0] ?? {}
+    ok(/could not save/i.test(`${first.message ?? ''} ${first.detail ?? ''}`), 'the dialog explains that the save failed')
+    ok(Array.isArray(first.buttons) && first.buttons[0] === 'Retry' && first.buttons[1] === 'Quit without saving', `the dialog offers Retry / Quit without saving (${(first.buttons ?? []).join(' / ')})`)
+    const openAfterFailure = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length)
+    ok(openAfterFailure === 1, `the window stays open after the failed final save (${openAfterFailure} window(s))`)
+
+    // Retry still cannot write (the file is read-only), so the dialog returns.
+    await app.evaluate(() => { globalThis.__quitSaveTest.answers.push(0) })
+    for (let attempt = 0; attempt < 40; attempt++) {
+      dialogs = await app.evaluate(() => globalThis.__quitSaveTest.dialogs)
+      if (dialogs.length >= 2) break
+      await sleep(250)
+    }
+    ok(dialogs.length >= 2, 'Retry still failing shows the choice again instead of closing')
+    ok(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length) === 1, 'the window is still open after a failed Retry')
+
+    // Explicit discard; only then may the window close.
+    await app.evaluate(() => { globalThis.__quitSaveTest.answers.push(1) })
+    await Promise.race([closed, sleep(15000).then(() => { throw new Error('the app did not close after Quit without saving') })])
+    ok(readFileSync(libraryFile, 'utf8') === before, 'Quit without saving leaves the previous library.json untouched')
+  } finally {
+    try { chmodSync(libraryFile, 0o666) } catch { /* already writable */ }
+    try { await app.close() } catch { /* already closed */ }
+  }
 }
 
 /* 3) Removing a chapter file mid-read must show a friendly error, not hang. */
