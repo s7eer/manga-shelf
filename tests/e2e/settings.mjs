@@ -1,0 +1,55 @@
+// Settings dialog (smooth animations), window bounds restore, and auto-rescan when a
+// chapter file appears. The rescan check uses a scratch folder with copies of two
+// small chapters; the real manga folder is only read.
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs'
+import { join, resolve } from 'node:path'
+import { launchApp, ROOT } from './harness.mjs'
+
+const ok = (cond, label) => { console.log(`${cond ? 'PASS' : 'FAIL'}  ${label}`); if (!cond) process.exitCode = 1 }
+const SOURCE = 'D:/Manga/TokyoGhoulRe'
+const USER_DATA = resolve(ROOT, '.tmp/settings-userdata')
+const WATCH = resolve(ROOT, '.tmp/watch-series')
+
+// Two smallest chapter files from the real folder (copied, never modified).
+const smallest = readdirSync(SOURCE).filter((f) => /^ch\d+\.pdf$/.test(f))
+  .map((f) => ({ f, size: statSync(join(SOURCE, f)).size })).sort((a, b) => a.size - b.size).slice(0, 2).map((x) => x.f)
+rmSync(WATCH, { recursive: true, force: true })
+mkdirSync(WATCH, { recursive: true })
+copyFileSync(join(SOURCE, smallest[0]), join(WATCH, smallest[0]))
+
+// 1) Settings dialog + window size.
+let { app, page } = await launchApp({ fresh: true, userData: USER_DATA, pick: WATCH })
+await page.click('button:has-text("Settings")')
+const box = page.locator('dialog[open] input[type=checkbox]')
+ok(await box.count() === 1 && !(await box.isChecked()), 'Settings dialog shows "Smooth animations" off by default')
+await box.check()
+await page.waitForTimeout(400)
+const saved = JSON.parse(readFileSync(join(USER_DATA, 'settings.json'), 'utf8'))
+ok(saved.gpuAcceleration === true, 'turning it on saves gpuAcceleration: true')
+ok(await page.locator('dialog[open] button:has-text("Restart")').count() === 1, '"Restart now" appears')
+await box.uncheck()
+await page.waitForTimeout(400)
+ok(JSON.parse(readFileSync(join(USER_DATA, 'settings.json'), 'utf8')).gpuAcceleration === false, 'turning it off saves false')
+await page.keyboard.press('Escape')
+await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setBounds({ x: 140, y: 90, width: 1010, height: 730 }))
+await page.waitForTimeout(900)
+await app.close()
+
+;({ app, page } = await launchApp({ userData: USER_DATA, pick: WATCH }))
+const bounds = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getBounds())
+ok(Math.abs(bounds.x - 140) <= 2 && Math.abs(bounds.y - 90) <= 2 && bounds.width === 1010 && bounds.height === 730, `window bounds restored: ${JSON.stringify(bounds)}`)
+
+// 2) Auto-rescan: add the scratch series, then drop a new chapter file into it.
+await page.click('#add')
+await page.click('[data-testid=choose-folder]')
+await page.waitForSelector('[data-testid=scan-summary]')
+await page.fill('input[name=title]', 'Watch Test')
+await page.click('#add-dialog button[type=submit]')
+await page.waitForSelector('.card-meta')
+ok((await page.textContent('.card-meta')).includes('1 chapter'), `before: ${await page.textContent('.card-meta')}`)
+await page.waitForTimeout(1200) // the library save (debounced) starts the folder watcher
+copyFileSync(join(SOURCE, smallest[1]), join(WATCH, smallest[1]))
+await page.waitForFunction(() => document.querySelector('.card-meta')?.textContent?.includes('2 chapters'), null, { timeout: 15000 }).catch(() => {})
+ok((await page.textContent('.card-meta')).includes('2 chapters'), `after copying a new file: ${await page.textContent('.card-meta')}`)
+await app.close()
+if (existsSync(WATCH)) rmSync(WATCH, { recursive: true, force: true })
