@@ -2,7 +2,8 @@ import { app, BrowserWindow, dialog, ipcMain, Menu, net, safeStorage, screen, se
 import { promises as fsp, watch, type FSWatcher } from 'node:fs'
 import { dirname, join, resolve, sep } from 'node:path'
 import { installProtocol, registerScheme } from './protocol'
-import { LibraryStore, normalizeLibrary, directoryExists } from './library-store'
+import { LibraryStore, prepareLibraryForSave, directoryExists } from './library-store'
+import { cleanupStorage } from './fs-safe'
 import { mostlyVisible, SettingsStore } from './settings-store'
 import { scanFolder } from './scanner'
 import { ThumbnailStore } from './thumbnails'
@@ -26,7 +27,8 @@ import type {
 // Test/dev hook: isolate user data (library.json, settings.json, thumbnails).
 if (process.env.MANGA_SHELF_USER_DATA) app.setPath('userData', resolve(process.env.MANGA_SHELF_USER_DATA))
 
-const settings = new SettingsStore(app.getPath('userData'))
+const userDataPath = app.getPath('userData')
+const settings = new SettingsStore(userDataPath)
 const startupSettings = settings.load()
 
 registerScheme()
@@ -72,6 +74,12 @@ let upscaleJobs: UpscaleJobManager
 let defaultUpscaleRoot = ''
 let rendererReady = false
 let mainWindow: BrowserWindow | null = null
+/** The last quit-time save that failed; Retry re-commits exactly this payload. */
+let pendingFinalSave: { raw: unknown; allowEmpty: boolean } | null = null
+let finalSaveError: unknown = null
+/** Set only after the user explicitly chose "Quit without saving". */
+let quitWithoutSaving = false
+let saveFailureDialogOpen = false
 const allowedRoots = new Set<string>()
 /** Root folders of the series in the library (allowedRoots also holds folders scanned but not added). */
 const libraryRoots = new Set<string>()
@@ -215,6 +223,56 @@ function withTimeout<T>(work: Promise<T>, ms: number, message: string): Promise<
   ]).finally(() => clearTimeout(timer))
 }
 
+/**
+ * The quit-time save failed. Keep the window open (the beforeunload/unload
+ * event is prevented) and offer an explicit Retry or Quit without saving.
+ */
+async function showFinalSaveFailure(win: BrowserWindow): Promise<void> {
+  if (saveFailureDialogOpen || win.isDestroyed()) return
+  saveFailureDialogOpen = true
+  try {
+    const { response } = await dialog.showMessageBox(win, {
+      type: 'error',
+      title: 'Manga Shelf',
+      message: 'Manga Shelf could not save your reading progress.',
+      detail: `${describeError(finalSaveError)}\n\nYour latest changes are still in this window. Retry the save, or quit and lose them.`,
+      buttons: ['Retry', 'Quit without saving'],
+      defaultId: 0,
+      cancelId: 0,
+      noLink: true
+    })
+    if (win.isDestroyed()) return
+    if (response === 0) {
+      const pending = pendingFinalSave
+      if (!pending) {
+        win.destroy()
+        return
+      }
+      try {
+        const library = prepareLibraryForSave(pending.raw)
+        store.saveSync(library, { allowEmpty: pending.allowEmpty })
+        pendingFinalSave = null
+        finalSaveError = null
+        quitWithoutSaving = true
+        win.destroy()
+      } catch (error) {
+        finalSaveError = error
+        // The outer finally below clears the dialog guard; open the next
+        // dialog right after it, without overlapping this one.
+        queueMicrotask(() => { void showFinalSaveFailure(win) })
+      }
+      return
+    }
+    // The user explicitly chose to lose the latest changes.
+    quitWithoutSaving = true
+    win.destroy()
+  } catch (error) {
+    console.error('The final-save failure dialog could not be shown', error)
+  } finally {
+    saveFailureDialogOpen = false
+  }
+}
+
 function createWindow(): void {
   const saved = settings.get().window
   const restored = saved && mostlyVisible(saved, screen.getAllDisplays().map(({ workArea }) => workArea)) ? saved : null
@@ -248,9 +306,27 @@ function createWindow(): void {
   win.on('move', scheduleBoundsSave)
   win.on('maximize', scheduleBoundsSave)
   win.on('unmaximize', scheduleBoundsSave)
-  win.on('close', () => {
+  win.on('close', (event) => {
+    // A previous close attempt failed to save. Keep this window open and let
+    // the user choose between Retry and an explicit discard.
+    if (pendingFinalSave && !quitWithoutSaving && !win.isDestroyed()) {
+      event.preventDefault()
+      void showFinalSaveFailure(win)
+      return
+    }
     clearTimeout(boundsTimer)
     persistWindowBounds(win)
+  })
+  // The renderer's beforeunload handler prevented the unload because its
+  // synchronous final save failed. Not calling preventDefault here keeps the
+  // window open; the dialog offers Retry or Quit without saving.
+  win.webContents.on('will-prevent-unload', (event) => {
+    if (quitWithoutSaving || !pendingFinalSave) {
+      // Nothing unsaved (or the user already chose to discard): let it close.
+      event.preventDefault()
+      return
+    }
+    void showFinalSaveFailure(win)
   })
 
   // Never leave the friend with an invisible window if the first paint never happens.
@@ -317,6 +393,7 @@ function createWindow(): void {
   win.on('closed', () => {
     clearTimeout(boundsTimer)
     clearTimeout(showTimer)
+    pendingFinalSave = null
     rejectPendingPdfPages('The window was closed.')
     rendererReady = false
     if (mainWindow === win) mainWindow = null
@@ -461,47 +538,61 @@ function registerIpc(): void {
         library: loaded.library,
         thumbnails: thumbnails.list(),
         missingSeries: await missingSeriesFor(loaded.library),
-        notice: loaded.notice
+        notice: loaded.notice,
+        recovery: loaded.recovery
       }
     } catch (error) {
       throw new Error(describeError(error))
     }
   })
 
-  ipcMain.handle('library:save', async (_event, raw: unknown) => {
+  ipcMain.handle('library:save', async (_event, raw: unknown, allowEmpty: unknown) => {
     try {
-      const library = normalizeLibrary(raw)
+      // Validate before normalising: a structurally incomplete payload must
+      // never be written over a good library.
+      const library = prepareLibraryForSave(raw)
       trackRoots(library)
-      await store.save(library)
+      await store.save(library, { allowEmpty: allowEmpty === true })
     } catch (error) {
       throw new Error(describeError(error))
     }
   })
 
-  let syncSaveFailureShown = false
-  ipcMain.on('library:save-sync', (event, raw: unknown) => {
+  ipcMain.on('library:save-sync', (event, raw: unknown, allowEmpty: unknown) => {
+    if (quitWithoutSaving) {
+      // The user already chose "Quit without saving"; do not block again.
+      event.returnValue = true
+      return
+    }
     try {
-      const library = normalizeLibrary(raw)
+      const library = prepareLibraryForSave(raw)
       trackRoots(library)
-      store.saveSync(library)
+      store.saveSync(library, { allowEmpty: allowEmpty === true })
+      pendingFinalSave = null
+      finalSaveError = null
       event.returnValue = true
     } catch (error) {
       console.error('saveSync failed', error)
+      // Keep this exact snapshot for the Retry button; the window stays open.
+      pendingFinalSave = { raw, allowEmpty: allowEmpty === true }
+      finalSaveError = error
       event.returnValue = false
-      // The window is closing and the renderer cannot show anything now, so say it here.
-      if (!syncSaveFailureShown && mainWindow && !mainWindow.isDestroyed()) {
-        syncSaveFailureShown = true
-        try {
-          dialog.showMessageBoxSync(mainWindow, {
-            type: 'error',
-            title: 'Manga Shelf',
-            message: 'Manga Shelf could not save your reading progress.',
-            detail: `${describeError(error)}\n\nYour last page may not be remembered. Check that the disk is not full, then try again.`,
-            buttons: ['Close anyway']
-          })
-        } catch { /* window already closing */ }
-      }
     }
+  })
+
+  ipcMain.handle('library:start-empty', () => {
+    try {
+      const folder = store.startEmpty()
+      trackRoots(store.load().library)
+      return folder
+    } catch (error) {
+      throw new Error(describeError(error))
+    }
+  })
+
+  ipcMain.handle('library:open-folder', async () => {
+    const error = await shell.openPath(store.directory)
+    if (error) throw new Error(error)
   })
 
   ipcMain.handle('cover:pick-image', async () => {
@@ -731,6 +822,17 @@ if (!hasInstanceLock) {
       Menu.setApplicationMenu(null)
       app.setAppUserModelId('app.mangashelf.reader')
       const userData = app.getPath('userData')
+      // Bounded retention: keep the newest five quarantine copies and delete
+      // temp files older than a day. Only after the single-instance lock, and
+      // only inside userData itself.
+      try {
+        const cleaned = cleanupStorage(userData)
+        if (cleaned.removedQuarantine.length || cleaned.removedTemps.length) {
+          console.log(`Removed ${cleaned.removedQuarantine.length} old quarantine and ${cleaned.removedTemps.length} stale temp file(s)`)
+        }
+      } catch (error) {
+        console.error('Could not clean up old storage files', error)
+      }
       store = new LibraryStore(userData)
       thumbnails = new ThumbnailStore(join(userData, 'thumbnails'))
       covers = new CoverStore(join(userData, 'covers'))

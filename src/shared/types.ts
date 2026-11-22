@@ -120,6 +120,19 @@ export interface LoadResult {
   missingSeries: string[]
   /** A short, non-blocking notice such as "recovered from a backup". */
   notice?: string
+  /**
+   * Set when no usable library exists. The renderer must show a blocking
+   * screen and must not present an editable empty shelf.
+   */
+  recovery?: LibraryRecoveryInfo
+}
+
+export interface LibraryRecoveryInfo {
+  blocked: true
+  /** Folder holding the damaged files (inside userData). */
+  folder: string
+  /** A complete sentence the recovery screen can show as-is. */
+  message: string
 }
 
 export interface WindowSettings {
@@ -280,9 +293,14 @@ export interface MangaShelfApi {
   pickFolder(): Promise<string | null>
   scanFolder(path: string): Promise<ScanResult>
   loadLibrary(): Promise<LoadResult>
-  saveLibrary(library: Library): Promise<void>
+  /** allowEmpty is set only for the explicit "removed the last series" save. */
+  saveLibrary(library: Library, allowEmpty?: boolean): Promise<void>
   /** Synchronous save used while the window is unloading; false means it was not written. */
-  saveLibrarySync(library: Library): boolean
+  saveLibrarySync(library: Library, allowEmpty?: boolean): boolean
+  /** Explicitly replace a damaged library with a new empty one (confirmed by the user). */
+  startEmptyLibrary(): Promise<string>
+  /** Open userData in Explorer so the user can inspect the kept files. */
+  openLibraryFolder(): Promise<void>
   saveThumbnail(name: string, bytes: Uint8Array): Promise<string>
   setFullscreen(on: boolean): Promise<boolean>
   onFullscreenChange(listener: (on: boolean) => void): () => void

@@ -1,13 +1,16 @@
-import { renameSync } from 'node:fs'
+import { existsSync, renameSync } from 'node:fs'
 import { join } from 'node:path'
 import type { AppSettings, WindowSettings } from '../shared/types'
-import { isMissingError, readTextWithRetry, writeTextDurablySync } from './fs-safe'
+import { backupPaths, isMissingError, readTextWithRetry, writeTextDurablySync } from './fs-safe'
 
 const defaults = (): AppSettings => ({ gpuAcceleration: false })
 
 const integer = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value)
 
 type Rectangle = Pick<WindowSettings, 'x' | 'y' | 'width' | 'height'>
+
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value)
 
 /** Require at least half of the saved window on a single current work area. */
 export function mostlyVisible(bounds: Rectangle, workAreas: Rectangle[]): boolean {
@@ -58,8 +61,44 @@ const keyBlob = (raw: unknown): string | undefined => {
 }
 
 /**
+ * Structural check for a settings file. Invalid window geometry is not damage
+ * (it is dropped by normalizeSettings), but a non-object or wrongly typed
+ * top-level field means the file must not be trusted.
+ */
+function validSettings(raw: unknown): raw is Record<string, unknown> {
+  if (!isObject(raw)) return false
+  if (raw.gpuAcceleration !== undefined && typeof raw.gpuAcceleration !== 'boolean') return false
+  if (raw.autoImportFolder !== undefined && raw.autoImportFolder !== null && typeof raw.autoImportFolder !== 'string') return false
+  if (raw.autoImportKnown !== undefined && !Array.isArray(raw.autoImportKnown)) return false
+  if (raw.upscaleOutputFolder !== undefined && typeof raw.upscaleOutputFolder !== 'string') return false
+  if (raw.upscaleModel !== undefined && typeof raw.upscaleModel !== 'string') return false
+  if (raw.comicVineKey !== undefined && typeof raw.comicVineKey !== 'string') return false
+  if (raw.window !== undefined && raw.window !== null && !isObject(raw.window)) return false
+  return true
+}
+
+const parseSettings = (text: string): { settings: AppSettings; key?: string } | null => {
+  let raw: unknown
+  try {
+    raw = JSON.parse(text)
+  } catch {
+    return null
+  }
+  if (!validSettings(raw)) return null
+  return { settings: normalizeSettings(raw), key: keyBlob(raw) }
+}
+
+const isValidText = (text: string): boolean => parseSettings(text) !== null
+
+interface SettingsBackup {
+  text: string
+  settings: AppSettings
+  key?: string
+}
+
+/**
  * settings.json in userData; loaded before ready and saved durably (temp file,
- * fsync, rename, with the previous copy kept as settings.json.bak).
+ * fsync, rename, with up to three validated backup generations).
  * The ComicVine key is kept only in encrypted form and never returned by get().
  */
 export class SettingsStore {
@@ -79,8 +118,8 @@ export class SettingsStore {
       text = readTextWithRetry(this.file)
     } catch (error) {
       if (isMissingError(error)) {
-        this.settings = defaults()
-        return this.get()
+        // The main file may have been lost while a valid backup survives.
+        return this.recoverFromBackup()
       }
       // Locked or inaccessible: keep defaults in memory for this run, but never
       // write over the real file until it can be read.
@@ -93,25 +132,32 @@ export class SettingsStore {
     if (text.trim() === '') {
       // A zero-length file is a power-cut artefact; prefer the previous copy.
       this.quarantine()
-      const backup = this.loadBackup()
-      this.settings = backup?.settings ?? defaults()
-      this.comicVineKey = backup?.key
-      if (backup) this.restore(backup.text)
-      return this.get()
+      return this.recoverFromBackup()
     }
 
-    try {
-      const raw: unknown = JSON.parse(text)
-      this.settings = normalizeSettings(raw)
-      this.comicVineKey = keyBlob(raw)
-    } catch (error) {
-      console.error('settings.json was damaged; keeping it aside', error)
+    const parsed = parseSettings(text)
+    if (!parsed) {
+      console.error('settings.json was damaged; keeping it aside')
       this.quarantine()
-      const backup = this.loadBackup()
-      this.settings = backup?.settings ?? defaults()
-      this.comicVineKey = backup?.key
-      if (backup) this.restore(backup.text)
+      return this.recoverFromBackup()
     }
+
+    this.settings = parsed.settings
+    this.comicVineKey = parsed.key
+    this.blocked = false
+    return this.get()
+  }
+
+  private recoverFromBackup(): AppSettings {
+    const backup = this.loadBackup()
+    if (backup) {
+      this.settings = backup.settings
+      this.comicVineKey = backup.key
+      this.restore(backup.text)
+      return this.get()
+    }
+    this.settings = defaults()
+    this.comicVineKey = undefined
     return this.get()
   }
 
@@ -171,41 +217,59 @@ export class SettingsStore {
     this.save(this.settings, blob)
   }
 
-  /** Best effort: a damaged settings file is kept for support, never silently replaced. */
+  /** A damaged settings file is kept for support, never silently replaced. */
   private quarantine(): void {
+    const base = `${this.file}.corrupt-${Date.now()}`
+    let aside = base
+    for (let suffix = 1; existsSync(aside); suffix++) aside = `${base}-${suffix}`
     try {
-      renameSync(this.file, `${this.file}.corrupt-${Date.now()}`)
-    } catch { /* missing or locked; the backup path below still applies */ }
+      renameSync(this.file, aside)
+    } catch (error) {
+      // Missing or locked; the backup path below still applies, but never hide it.
+      if (!isMissingError(error)) console.error('Could not keep the damaged settings file aside', error)
+    }
   }
 
-  private loadBackup(): { text: string; settings: AppSettings; key?: string } | null {
-    let text: string
-    try {
-      text = readTextWithRetry(`${this.file}.bak`)
-    } catch (error) {
-      if (!isMissingError(error)) this.blocked = true
-      return null
+  private loadBackup(): SettingsBackup | null {
+    let readFailure = false
+    for (const path of backupPaths(this.file, 3)) {
+      let text: string
+      try {
+        text = readTextWithRetry(path)
+      } catch (error) {
+        if (!isMissingError(error)) {
+          console.error('A settings backup could not be read', path, error)
+          readFailure = true
+        }
+        continue
+      }
+      if (text.trim() === '') continue
+      const parsed = parseSettings(text)
+      if (!parsed) {
+        console.error('A settings backup did not pass its schema check', path)
+        continue
+      }
+      return { text, ...parsed }
     }
-    if (text.trim() === '') return null
-    try {
-      const raw: unknown = JSON.parse(text)
-      return { text, settings: normalizeSettings(raw), key: keyBlob(raw) }
-    } catch {
-      return null
-    }
+    if (readFailure) this.blocked = true
+    return null
   }
 
   private restore(text: string): void {
     try {
-      writeTextDurablySync(this.file, text, { backup: false })
+      writeTextDurablySync(this.file, text, { backup: false, validate: isValidText })
+      this.blocked = false
     } catch (error) {
+      // Never overwrite a file we could not restore from: the backup is still there.
       console.error('Could not restore settings.json from its backup', error)
+      this.blocked = true
     }
   }
 
   private save(next: AppSettings, comicVineKey: string | null = this.comicVineKey ?? null): AppSettings {
     if (this.blocked) throw new Error('Settings are temporarily unavailable because the settings file is in use.')
-    writeTextDurablySync(this.file, JSON.stringify(comicVineKey ? { ...next, comicVineKey } : next, null, 1))
+    const text = JSON.stringify(comicVineKey ? { ...next, comicVineKey } : next, null, 1)
+    writeTextDurablySync(this.file, text, { validate: isValidText, backupGenerations: 3 })
     this.settings = next
     this.comicVineKey = comicVineKey ?? undefined
     return this.get()

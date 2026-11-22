@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import type { Bookmark, Chapter, Library, Progress, ReaderPrefs, ScanResult, Series, Variant } from '../../../shared/types'
+import type { Bookmark, Chapter, Library, LibraryRecoveryInfo, Progress, ReaderPrefs, ScanResult, Series, Variant } from '../../../shared/types'
 import { emptyLibrary } from '../../../shared/types'
 import { knownVolumeMap } from '../../../shared/known-series'
 import { mergeVariantLists, withUpscaledVariant } from '../../../shared/variants'
@@ -46,6 +46,11 @@ interface LibraryContextValue extends LibraryActions {
   /** A short recovery/damage notice for the top of the window. */
   storageNotice: string | null
   dismissNotice(): void
+  /** Set when no usable library exists; the whole window shows the recovery screen. */
+  recovery: LibraryRecoveryInfo | null
+  /** Explicitly confirmed by the user on the recovery screen. */
+  startEmptyLibrary(): Promise<void>
+  openLibraryFolder(): void
   missingSeries: ReadonlySet<string>
 }
 
@@ -88,6 +93,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   const [loadError, setLoadError] = useState<string | null>(null)
   const [saveError, setSaveError] = useState<string | null>(null)
   const [storageNotice, setStorageNotice] = useState<string | null>(null)
+  const [recovery, setRecovery] = useState<LibraryRecoveryInfo | null>(null)
   const [missingSeries, setMissingSeries] = useState<ReadonlySet<string>>(() => new Set())
   const [reloadToken, setReloadToken] = useState(0)
   const latest = useRef(library)
@@ -96,6 +102,8 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   const savedRevision = useRef(0)
   const saving = useRef(false)
   const blocked = useRef(false)
+  /** Set only by removeSeries when the last series is removed, so the main process may save an empty shelf. */
+  const allowEmptySave = useRef(false)
   const retryCount = useRef(0)
   const timer = useRef<number | undefined>(undefined)
   const retryTimer = useRef<number | undefined>(undefined)
@@ -128,13 +136,16 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     }
 
     blocked.current = false
-    void window.mangaShelf.loadLibrary().then(({ library: loaded, thumbnails, missingSeries: missing, notice }) => {
+    void window.mangaShelf.loadLibrary().then(({ library: loaded, thumbnails, missingSeries: missing, notice, recovery: blockedRecovery }) => {
       if (cancelled) return
       setKnownThumbnails(thumbnails)
       latest.current = loaded
       setLibrary(loaded)
       setMissingSeries(new Set(missing))
       setStorageNotice(notice ?? null)
+      setRecovery(blockedRecovery ?? null)
+      // A damaged library must never become an editable empty shelf.
+      blocked.current = !!blockedRecovery
       revision.current = 0
       savedRevision.current = 0
       setReady(true)
@@ -146,7 +157,27 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     blocked.current = false
     setLoadError(null)
     setReady(false)
+    setRecovery(null)
     setReloadToken((value) => value + 1)
+  }, [])
+
+  const startEmptyLibrary = useCallback(async () => {
+    if (!hasBackend()) return
+    await window.mangaShelf.startEmptyLibrary()
+    blocked.current = false
+    allowEmptySave.current = false
+    setRecovery(null)
+    setReady(false)
+    setSaveError(null)
+    setStorageNotice(null)
+    setReloadToken((value) => value + 1)
+  }, [])
+
+  const openLibraryFolder = useCallback(() => {
+    if (!hasBackend()) return
+    void window.mangaShelf.openLibraryFolder().catch((error) => {
+      console.error('Could not open the library folder', error)
+    })
   }, [])
 
   const runSave = useCallback(async () => {
@@ -161,10 +192,12 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     saving.current = true
     const targetRevision = revision.current
     const snapshot = latest.current
+    const allowEmpty = allowEmptySave.current
     let failed = false
     try {
-      await window.mangaShelf.saveLibrary(snapshot)
+      await window.mangaShelf.saveLibrary(snapshot, allowEmpty)
       savedRevision.current = targetRevision
+      if (snapshot.series.length === 0) allowEmptySave.current = false
       retryCount.current = 0
       setSaveError(null)
     } catch (error) {
@@ -192,18 +225,25 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   }, [runSave])
 
   useEffect(() => {
-    const unload = () => {
+    const unload = (event: BeforeUnloadEvent) => {
       window.clearTimeout(timer.current)
       window.clearTimeout(retryTimer.current)
       if (!hasBackend() || blocked.current) return
       // A debounced or in-flight save may not have reached disk yet.
       if (savedRevision.current === revision.current) return
+      const allowEmpty = allowEmptySave.current
       try {
-        if (window.mangaShelf.saveLibrarySync(latest.current)) savedRevision.current = revision.current
-        else console.error('The final library save did not complete')
+        if (window.mangaShelf.saveLibrarySync(latest.current, allowEmpty)) {
+          savedRevision.current = revision.current
+          if (latest.current.series.length === 0) allowEmptySave.current = false
+          return
+        }
       } catch (error) {
         console.error('The final library save failed', error)
       }
+      // Keep the window open. The main process shows Retry / Quit without saving.
+      event.preventDefault()
+      event.returnValue = ''
     }
     window.addEventListener('beforeunload', unload)
     return () => window.removeEventListener('beforeunload', unload)
@@ -275,6 +315,9 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       clearFailedThumbnails()
     },
     removeSeries(id) {
+      // Only this explicit user action may replace a non-empty library with an
+      // empty one. The flag is consumed once the empty snapshot is saved.
+      if (latest.current.series.length <= 1) allowEmptySave.current = true
       update((lib) => {
         const progress = { ...lib.progress }
         const read = { ...lib.read }
@@ -429,9 +472,12 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     retrySave,
     storageNotice,
     dismissNotice: () => setStorageNotice(null),
+    recovery,
+    startEmptyLibrary,
+    openLibraryFolder,
     missingSeries,
     ...actions
-  }), [library, ready, loadError, retryLoad, saveError, retrySave, storageNotice, missingSeries, actions])
+  }), [library, ready, loadError, retryLoad, saveError, retrySave, storageNotice, recovery, startEmptyLibrary, openLibraryFolder, missingSeries, actions])
   return <LibraryContext.Provider value={value}>{children}</LibraryContext.Provider>
 }
 

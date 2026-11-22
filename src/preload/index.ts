@@ -22,10 +22,13 @@ const api: MangaShelfApi = {
   pickFolder: () => ipcRenderer.invoke('dialog:pick-folder') as Promise<string | null>,
   scanFolder: (path) => ipcRenderer.invoke('library:scan', path) as Promise<ScanResult>,
   loadLibrary: () => ipcRenderer.invoke('library:load') as Promise<LoadResult>,
-  saveLibrary: (library: Library) => ipcRenderer.invoke('library:save', library) as Promise<void>,
-  saveLibrarySync: (library: Library) => {
-    return ipcRenderer.sendSync('library:save-sync', library) === true
+  saveLibrary: (library: Library, allowEmpty = false) =>
+    ipcRenderer.invoke('library:save', library, allowEmpty) as Promise<void>,
+  saveLibrarySync: (library: Library, allowEmpty = false) => {
+    return ipcRenderer.sendSync('library:save-sync', library, allowEmpty) === true
   },
+  startEmptyLibrary: () => ipcRenderer.invoke('library:start-empty') as Promise<string>,
+  openLibraryFolder: () => ipcRenderer.invoke('library:open-folder') as Promise<void>,
   saveThumbnail: (name, bytes) => ipcRenderer.invoke('thumb:save', name, bytes) as Promise<string>,
   setFullscreen: (on) => ipcRenderer.invoke('window:set-fullscreen', on) as Promise<boolean>,
   onFullscreenChange: (listener) => {

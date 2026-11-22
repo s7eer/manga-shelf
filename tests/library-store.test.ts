@@ -1,8 +1,14 @@
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, openSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { LibraryStore, LibraryUnreadableError } from '../src/main/library-store'
+import {
+  LibraryEmptySaveError,
+  LibraryStore,
+  LibraryUnreadableError,
+  LibraryValidationError
+} from '../src/main/library-store'
+import { StaleGenerationError } from '../src/main/fs-safe'
 import { emptyLibrary, type Library } from '../src/shared/types'
 
 const libraryWith = (title: string, page = 1): Library => {
@@ -23,6 +29,10 @@ const libraryWith = (title: string, page = 1): Library => {
 
 const temporaryDirectory = () => mkdtempSync(join(tmpdir(), 'manga-library-'))
 const readLibrary = (path: string): Library => JSON.parse(readFileSync(path, 'utf8')) as Library
+const fsError = (code: string): NodeJS.ErrnoException => Object.assign(new Error(code), { code })
+
+const backupNames = (directory: string) =>
+  readdirSync(directory).filter((name) => name.startsWith('library.json.bak')).sort()
 
 describe('library store durability', () => {
   it('writes atomically and keeps the previous copy as .bak', async () => {
@@ -41,6 +51,21 @@ describe('library store durability', () => {
     }
   })
 
+  it('seeds a verified backup on the very first save, not only after the second', async () => {
+    const directory = temporaryDirectory()
+    try {
+      const store = new LibraryStore(directory)
+      await store.save(libraryWith('Only save', 5))
+      expect(existsSync(`${store.file}.bak`)).toBe(true)
+      expect(readLibrary(`${store.file}.bak`).series[0].title).toBe('Only save')
+      const main = readLibrary(store.file) as Library & { generation?: number }
+      const backup = readLibrary(`${store.file}.bak`) as Library & { generation?: number }
+      expect(backup.generation).toBe(main.generation)
+    } finally {
+      rmSync(directory, { recursive: true, force: true })
+    }
+  })
+
   it('recovers from .bak when library.json is corrupt', async () => {
     const directory = temporaryDirectory()
     try {
@@ -54,6 +79,7 @@ describe('library store durability', () => {
       expect(loaded.library.series[0].title).toBe('Good')
       expect(loaded.library.progress.s1.page).toBe(12)
       expect(loaded.notice).toMatch(/backup/i)
+      expect(loaded.notice).toMatch(/saved .* ago/i)
       expect(readdirSync(directory).some((name) => name.includes('.corrupt-'))).toBe(true)
       // The good copy is restored to library.json, so the next save has a clean base.
       expect(readLibrary(store.file).series[0].title).toBe('Good')
@@ -73,21 +99,28 @@ describe('library store durability', () => {
       const loaded = store.load()
       expect(loaded.recovered).toBe(true)
       expect(loaded.library.series[0].title).toBe('Good')
+      expect(loaded.notice).toMatch(/less than a minute ago|minute|hour|day/i)
       expect(readdirSync(directory).some((name) => name.includes('.corrupt-'))).toBe(true)
     } finally {
       rmSync(directory, { recursive: true, force: true })
     }
   })
 
-  it('keeps a damaged file aside and starts empty when there is no backup', () => {
+  it('blocks with a recovery state instead of an editable empty shelf when damage has no backup', () => {
     const directory = temporaryDirectory()
     try {
       const store = new LibraryStore(directory)
       writeFileSync(store.file, 'not json at all')
       const loaded = store.load()
+      // The old behaviour returned an empty library that the renderer could
+      // edit and save over the only copy. The review flagged this as critical.
       expect(loaded.recovered).toBe(false)
       expect(loaded.library.series).toHaveLength(0)
-      expect(loaded.notice).toMatch(/damaged/i)
+      expect(loaded.recovery?.blocked).toBe(true)
+      expect(loaded.recovery?.message).toMatch(/damaged/i)
+      expect(loaded.recovery?.message).toContain(directory)
+      expect(loaded.recovery?.folder).toBe(directory)
+      // No empty library was written; the damaged file is preserved aside.
       expect(existsSync(store.file)).toBe(false)
       expect(readdirSync(directory).some((name) => name.includes('.corrupt-'))).toBe(true)
     } finally {
@@ -107,9 +140,7 @@ describe('library store durability', () => {
           reads++
           if (failures > 0) {
             failures--
-            const error = new Error('resource busy') as NodeJS.ErrnoException
-            error.code = 'EBUSY'
-            throw error
+            throw fsError('EBUSY')
           }
           return readFileSync(path, 'utf8')
         },
@@ -131,9 +162,7 @@ describe('library store durability', () => {
       writeFileSync(store.file, JSON.stringify(libraryWith('Real')))
       const locked = new LibraryStore(directory, {
         readText: () => {
-          const error = new Error('permission denied') as NodeJS.ErrnoException
-          error.code = 'EPERM'
-          throw error
+          throw fsError('EPERM')
         },
         wait: () => {}
       })
@@ -156,6 +185,324 @@ describe('library store durability', () => {
       await pending
       expect(readLibrary(store.file).series[0].title).toBe('Final')
       expect(readLibrary(store.file).progress.s1.page).toBe(9)
+    } finally {
+      rmSync(directory, { recursive: true, force: true })
+    }
+  })
+
+  it('rejects a parseable but emptied {} file and uses a validated backup', async () => {
+    const directory = temporaryDirectory()
+    try {
+      const store = new LibraryStore(directory)
+      await store.save(libraryWith('Good', 12))
+      await store.save(libraryWith('Newer', 13))
+      writeFileSync(store.file, '{}')
+
+      const loaded = store.load()
+      expect(loaded.recovered).toBe(true)
+      expect(loaded.library.series[0].title).toBe('Good')
+      expect(readdirSync(directory).some((name) => name.includes('.corrupt-'))).toBe(true)
+      expect(readLibrary(store.file).series[0].title).toBe('Good')
+    } finally {
+      rmSync(directory, { recursive: true, force: true })
+    }
+  })
+
+  it('rejects a series with missing required fields instead of silently dropping it', async () => {
+    const directory = temporaryDirectory()
+    try {
+      const store = new LibraryStore(directory)
+      await store.save(libraryWith('Good'))
+      await store.save(libraryWith('Newer'))
+      writeFileSync(store.file, JSON.stringify({ version: 1, series: [{ id: 's1' }] }))
+
+      const loaded = store.load()
+      expect(loaded.recovered).toBe(true)
+      expect(loaded.library.series[0].title).toBe('Good')
+    } finally {
+      rmSync(directory, { recursive: true, force: true })
+    }
+  })
+
+  it('recovers a non-empty backup when library.json is a valid but suspiciously empty shelf', async () => {
+    const directory = temporaryDirectory()
+    try {
+      const store = new LibraryStore(directory)
+      await store.save(libraryWith('Good'))
+      await store.save(libraryWith('Newer'))
+      // Valid schema, but no intentionalEmpty marker: this looks like an
+      // external truncation, so the non-empty backup is the safer copy.
+      writeFileSync(store.file, JSON.stringify({
+        version: 1,
+        series: [],
+        progress: {},
+        read: {},
+        bookmarks: {},
+        readerPrefs: { mode: 'spread', fit: 'height', zoom: 1 }
+      }))
+
+      const loaded = store.load()
+      expect(loaded.recovered).toBe(true)
+      expect(loaded.library.series[0].title).toBe('Good')
+    } finally {
+      rmSync(directory, { recursive: true, force: true })
+    }
+  })
+
+  it('does not resurrect a series after an explicitly intentional empty save', async () => {
+    const directory = temporaryDirectory()
+    try {
+      const store = new LibraryStore(directory)
+      await store.save(libraryWith('First'))
+      await store.save(libraryWith('Second'))
+      await store.save(emptyLibrary(), { allowEmpty: true })
+      expect(readLibrary(store.file).series).toHaveLength(0)
+      expect((readLibrary(store.file) as Library & { intentionalEmpty?: boolean }).intentionalEmpty).toBe(true)
+
+      const loaded = new LibraryStore(directory).load()
+      expect(loaded.recovery).toBeUndefined()
+      expect(loaded.recovered).toBe(false)
+      expect(loaded.library.series).toHaveLength(0)
+    } finally {
+      rmSync(directory, { recursive: true, force: true })
+    }
+  })
+
+  it('blocks when the main file and every backup are corrupt, and preserves all of them', async () => {
+    const directory = temporaryDirectory()
+    try {
+      const store = new LibraryStore(directory)
+      await store.save(libraryWith('First'))
+      await store.save(libraryWith('Second'))
+      await store.save(libraryWith('Third'))
+      await store.save(libraryWith('Fourth'))
+      expect(backupNames(directory)).toHaveLength(3)
+
+      writeFileSync(store.file, '{"version":1,"series":')
+      for (const name of backupNames(directory)) writeFileSync(join(directory, name), '{"version":1,"series":')
+
+      const loaded = store.load()
+      expect(loaded.recovery?.blocked).toBe(true)
+      expect(loaded.library.series).toHaveLength(0)
+      expect(readdirSync(directory).some((name) => name.includes('.corrupt-'))).toBe(true)
+      for (const name of backupNames(directory)) expect(existsSync(join(directory, name))).toBe(true)
+
+      // No save may replace the kept files while recovery is required.
+      await expect(store.save(libraryWith('Should not land'))).rejects.toThrow(/damaged/i)
+      for (const name of backupNames(directory)) {
+        expect(readFileSync(join(directory, name), 'utf8')).toBe('{"version":1,"series":')
+      }
+    } finally {
+      rmSync(directory, { recursive: true, force: true })
+    }
+  })
+
+  it('treats parseable but invalid files as damage, not as a new empty library', () => {
+    for (const text of ['{}', JSON.stringify({ version: 1, series: [{ id: 's1' }] })]) {
+      const directory = temporaryDirectory()
+      try {
+        writeFileSync(join(directory, 'library.json'), text)
+        const loaded = new LibraryStore(directory).load()
+        expect(loaded.recovery?.blocked).toBe(true)
+        expect(loaded.library.series).toHaveLength(0)
+        expect(existsSync(join(directory, 'library.json'))).toBe(false)
+      } finally {
+        rmSync(directory, { recursive: true, force: true })
+      }
+    }
+  })
+
+  it('starts a genuine first run empty without a recovery screen', () => {
+    const directory = temporaryDirectory()
+    try {
+      const loaded = new LibraryStore(directory).load()
+      expect(loaded.recovered).toBe(false)
+      expect(loaded.recovery).toBeUndefined()
+      expect(loaded.library.series).toHaveLength(0)
+    } finally {
+      rmSync(directory, { recursive: true, force: true })
+    }
+  })
+
+  it('refuses to replace a non-empty library with an empty one unless the renderer asks', async () => {
+    const directory = temporaryDirectory()
+    try {
+      const store = new LibraryStore(directory)
+      await store.save(libraryWith('Keep me'))
+      await expect(store.save(emptyLibrary())).rejects.toBeInstanceOf(LibraryEmptySaveError)
+      expect(readLibrary(store.file).series[0].title).toBe('Keep me')
+
+      await store.save(emptyLibrary(), { allowEmpty: true })
+      expect(readLibrary(store.file).series).toHaveLength(0)
+    } finally {
+      rmSync(directory, { recursive: true, force: true })
+    }
+  })
+
+  it('never saves a structurally invalid payload', async () => {
+    const directory = temporaryDirectory()
+    try {
+      const store = new LibraryStore(directory)
+      await store.save(libraryWith('Keep me'))
+      const invalid = JSON.parse(JSON.stringify(libraryWith('Bad'))) as { series: { rootPath: unknown }[]; [key: string]: unknown }
+      invalid.series[0].rootPath = 42
+      await expect(store.save(invalid as unknown as Library)).rejects.toBeInstanceOf(LibraryValidationError)
+      await expect(store.save({} as Library)).rejects.toBeInstanceOf(LibraryValidationError)
+      expect(readLibrary(store.file).series[0].title).toBe('Keep me')
+    } finally {
+      rmSync(directory, { recursive: true, force: true })
+    }
+  })
+
+  it('keeps exactly three verified backup generations', async () => {
+    const directory = temporaryDirectory()
+    try {
+      const store = new LibraryStore(directory)
+      for (const title of ['First', 'Second', 'Third', 'Fourth']) await store.save(libraryWith(title))
+      expect(backupNames(directory)).toEqual(['library.json.bak', 'library.json.bak2', 'library.json.bak3'])
+      expect(readLibrary(`${store.file}.bak`).series[0].title).toBe('Third')
+      expect(readLibrary(`${store.file}.bak2`).series[0].title).toBe('Second')
+      expect(readLibrary(`${store.file}.bak3`).series[0].title).toBe('First')
+    } finally {
+      rmSync(directory, { recursive: true, force: true })
+    }
+  })
+
+  it('refuses an older generation when a newer copy is already on disk', async () => {
+    const directory = temporaryDirectory()
+    try {
+      const first = new LibraryStore(directory)
+      await first.save(libraryWith('First'))
+      const stale = new LibraryStore(directory)
+      stale.load()
+      await first.save(libraryWith('Second'))
+
+      await expect(stale.save(libraryWith('Stale'))).rejects.toBeInstanceOf(StaleGenerationError)
+      expect(readLibrary(first.file).series[0].title).toBe('Second')
+    } finally {
+      rmSync(directory, { recursive: true, force: true })
+    }
+  })
+
+  it('supersedes an async write that is already past its backup stage', async () => {
+    const directory = temporaryDirectory()
+    try {
+      let fired = false
+      const store: LibraryStore = new LibraryStore(directory, {
+        writeOptions: {
+          beforeRename: () => {
+            if (fired) return
+            fired = true
+            // Simulates the quit-time sync save arriving while the async
+            // commit is between its backup and its rename.
+            store.saveSync(libraryWith('Sync final', 9))
+          }
+        }
+      })
+      await store.save(libraryWith('Async old', 2))
+      expect(fired).toBe(true)
+      expect(readLibrary(store.file).series[0].title).toBe('Sync final')
+      expect(readLibrary(store.file).progress.s1.page).toBe(9)
+    } finally {
+      rmSync(directory, { recursive: true, force: true })
+    }
+  })
+
+  it('fails the save (and keeps the old library) when the rename is denied', async () => {
+    const directory = temporaryDirectory()
+    try {
+      let denyMainRename = false
+      const store: LibraryStore = new LibraryStore(directory, {
+        writeOptions: {
+          io: {
+            rename: (from, to) => {
+              if (denyMainRename && to === store.file) throw fsError('EACCES')
+              renameSync(from, to)
+            }
+          }
+        }
+      })
+      await store.save(libraryWith('First'))
+      denyMainRename = true
+      await expect(store.save(libraryWith('Second'))).rejects.toThrow(/EACCES|access/i)
+      expect(readLibrary(store.file).series[0].title).toBe('First')
+      expect(readLibrary(`${store.file}.bak`).series[0].title).toBe('First')
+      expect(readdirSync(directory).some((name) => name.endsWith('.tmp'))).toBe(false)
+    } finally {
+      rmSync(directory, { recursive: true, force: true })
+    }
+  })
+
+  it('fails the save when the required backup cannot be written', async () => {
+    const directory = temporaryDirectory()
+    try {
+      let failBackup = false
+      const store: LibraryStore = new LibraryStore(directory, {
+        writeOptions: {
+          io: {
+            open: (path, flags) => {
+              if (failBackup && path.startsWith(`${store.file}.bak`)) throw fsError('ENOSPC')
+              return openSync(path, flags)
+            }
+          }
+        }
+      })
+      await store.save(libraryWith('First'))
+      await store.save(libraryWith('Second'))
+      failBackup = true
+      await expect(store.save(libraryWith('Third'))).rejects.toThrow(/ENOSPC|space/i)
+      expect(readLibrary(store.file).series[0].title).toBe('Second')
+      // The previously verified backup is still there, untouched.
+      expect(readLibrary(`${store.file}.bak`).series[0].title).toBe('First')
+    } finally {
+      rmSync(directory, { recursive: true, force: true })
+    }
+  })
+
+  it('fails the save on ENOSPC while writing the new data and leaves the main file intact', async () => {
+    const directory = temporaryDirectory()
+    try {
+      let diskFull = false
+      const store: LibraryStore = new LibraryStore(directory, {
+        writeOptions: {
+          io: {
+            write: (fd, text) => {
+              if (diskFull) throw fsError('ENOSPC')
+              writeFileSync(fd, text, 'utf8')
+            }
+          }
+        }
+      })
+      await store.save(libraryWith('First'))
+      diskFull = true
+      await expect(store.save(libraryWith('Second'))).rejects.toThrow(/ENOSPC|space/i)
+      expect(readLibrary(store.file).series[0].title).toBe('First')
+      expect(readdirSync(directory).some((name) => name.endsWith('.tmp'))).toBe(false)
+    } finally {
+      rmSync(directory, { recursive: true, force: true })
+    }
+  })
+
+  it('preserves every damaged file in a dated folder when the user starts empty', async () => {
+    const directory = temporaryDirectory()
+    try {
+      const store = new LibraryStore(directory)
+      writeFileSync(store.file, '{"version":1,"series":')
+      writeFileSync(`${store.file}.bak`, 'not a library either')
+      const loaded = store.load()
+      expect(loaded.recovery?.blocked).toBe(true)
+
+      const folder = store.startEmpty()
+      expect(existsSync(folder)).toBe(true)
+      const kept = readdirSync(folder)
+      expect(kept.some((name) => name.includes('.corrupt-'))).toBe(true)
+      expect(kept).toContain('library.json.bak')
+
+      const fresh = store.load()
+      expect(fresh.recovery).toBeUndefined()
+      expect(fresh.library.series).toHaveLength(0)
+      await store.save(libraryWith('After recovery'))
+      expect(readLibrary(store.file).series[0].title).toBe('After recovery')
     } finally {
       rmSync(directory, { recursive: true, force: true })
     }
