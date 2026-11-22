@@ -43,6 +43,9 @@ for (let i = 0; i < 40; i++) {
   peak = Math.max(peak, await memory())
 }
 console.log('ch1 steps:', seen.join(' | '))
+const ok = (cond, label) => { console.log(`${cond ? 'PASS' : 'FAIL'}  ${label}`); if (!cond) process.exitCode = 1 }
+ok(t1 < 2000, `ch1 first spread in ${t1} ms`)
+for (const p of ['5', '7', '40']) ok(seen.includes(p), `ch1 page ${p} shown alone`)
 console.log('peak memory while flipping ch1:', peak, 'MB')
 console.log('counter at end:', await page.textContent('#counter'))
 await shot(page, 'reader-ch1-end')
@@ -58,5 +61,6 @@ for (let i = 0; i < 30; i++) {
   await waitRendered().catch(() => {})
 }
 console.log('ch179 steps:', steps179.join(' | '))
+for (const p of ['12', '27', '32']) ok(steps179.includes(p), `ch179 page ${p} shown alone`)
 console.log('memory after:', await memory(), 'MB')
 await app.close()
