@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
-import type { AppSettings, CoverCandidate, Library, LoadResult, MangaShelfApi, PageList, ScanResult } from '../shared/types'
+import type { AppSettings, CoverCandidate, Library, LoadResult, MangaShelfApi, PageList, ScanResult, UpscaleJob, UpscaleJobResult, UpscaleProgress, UpscalerStatus } from '../shared/types'
 import type { ComicVineStatus, CoverDownloadProgress, CoverDownloadResult, LookupResult, OnlineSearch } from '../shared/online'
 
 const api: MangaShelfApi = {
@@ -54,6 +54,14 @@ const api: MangaShelfApi = {
     const handler = (_event: unknown, progress: CoverDownloadProgress) => listener(progress)
     ipcRenderer.on('lookup:progress', handler)
     return () => ipcRenderer.removeListener('lookup:progress', handler)
+  },
+  getUpscalerStatus: () => ipcRenderer.invoke('upscaler:status') as Promise<UpscalerStatus>,
+  startUpscale: (job: UpscaleJob) => ipcRenderer.invoke('upscale:start', job) as Promise<UpscaleJobResult>,
+  cancelUpscale: (id: string) => ipcRenderer.invoke('upscale:cancel', id) as Promise<boolean>,
+  onUpscaleProgress: (listener) => {
+    const handler = (_event: unknown, progress: UpscaleProgress) => listener(progress)
+    ipcRenderer.on('upscale:progress', handler)
+    return () => ipcRenderer.removeListener('upscale:progress', handler)
   }
 }
 

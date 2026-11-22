@@ -12,6 +12,7 @@ import { AutoImporter } from './auto-import'
 import { OnlineLookup } from './lookup'
 import { fixtureFetcher } from './lookup-fixtures'
 import { lookupFailure, plausibleComicVineKey, type ComicVineStatus, type LookupResult, type OnlineSearch } from '../shared/online'
+import { resolveUpscalerLocation, UpscalerEngine } from './upscaler'
 import type { Library } from '../shared/types'
 
 // Test/dev hook: isolate user data (library.json, settings.json, thumbnails).
@@ -56,6 +57,7 @@ let thumbnails: ThumbnailStore
 let covers: CoverStore
 let lookup: OnlineLookup
 const downloads = new Map<string, AbortController>()
+let upscaler: UpscalerEngine
 let mainWindow: BrowserWindow | null = null
 const allowedRoots = new Set<string>()
 /** Root folders of the series in the library (allowedRoots also holds folders scanned but not added). */
@@ -325,6 +327,10 @@ function registerIpc(): void {
     win.setFullScreen(on === true)
     return win.isFullScreen()
   })
+
+  ipcMain.handle('upscaler:status', () => upscaler.detectUpscaler())
+  ipcMain.handle('upscale:start', (_event, job: unknown) => upscaler.start(job))
+  ipcMain.handle('upscale:cancel', (_event, id: unknown) => (typeof id === 'string' ? upscaler.cancel(id) : false))
 }
 
 /** The saved ComicVine key, decrypted, or null. */
@@ -423,6 +429,21 @@ app.whenReady().then(() => {
         imageDelayMs: 0
       }
     : { fetch: (url, init) => net.fetch(url, { ...init, cache: 'no-store' }) }, covers)
+  const upscalerLocation = resolveUpscalerLocation({
+    isPackaged: app.isPackaged,
+    appPath: app.getAppPath(),
+    resourcesPath: process.resourcesPath
+  })
+  upscaler = new UpscalerEngine({
+    executable: upscalerLocation.executable,
+    modelsDir: upscalerLocation.modelsDir,
+    tempDir: join(app.getPath('temp'), 'manga-shelf-upscale'),
+    onProgress: (progress) => {
+      for (const win of BrowserWindow.getAllWindows()) {
+        if (!win.isDestroyed()) win.webContents.send('upscale:progress', progress)
+      }
+    }
+  })
   trackRoots(store.load())
 
   installProtocol({
@@ -444,4 +465,5 @@ app.whenReady().then(() => {
   createWindow()
 })
 
+app.on('before-quit', () => upscaler?.cancelAll())
 app.on('window-all-closed', () => app.quit())
