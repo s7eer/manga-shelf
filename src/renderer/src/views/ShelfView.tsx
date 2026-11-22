@@ -7,12 +7,15 @@ import { useThumbnail } from '../pdf/thumbnails'
 import { cssVars, pad, plural, SeriesTitle } from '../components/common'
 import { SeriesSettingsDialog } from '../components/Dialogs'
 
-function Spine({ series, volume, light, finished, inProgress }: { series: Series; volume: Volume; light: boolean; finished: boolean; inProgress: boolean }) {
+function Spine({ series, volume, light, finished, inProgress, readCount }: { series: Series; volume: Volume; light: boolean; finished: boolean; inProgress: boolean; readCount: number }) {
   const { navigate } = useNav()
   const ref = useRef<HTMLButtonElement>(null)
   // Prefetch the volume cover while the spine is visible, so the detail view opens with it.
   useThumbnail(series, volume.chapters[0], ref)
   const { number } = volume
+  const total = volume.chapters.length
+  const showRead = readCount > 0 && readCount < total
+  const percent = total > 0 ? (readCount / total) * 100 : 0
   const classes = ['spine']
   if (light && number % 3 !== 2) classes.push('is-light')
   if (!light && number % 3 !== 1) classes.push('is-red')
@@ -23,7 +26,7 @@ function Spine({ series, volume, light, finished, inProgress }: { series: Series
       type="button"
       className={classes.join(' ')}
       style={cssVars({ '--height': `${222 + ((number * 11) % 20)}px` })}
-      aria-label={`Volume ${number}${finished ? ', finished' : inProgress ? ', in progress' : ''}`}
+      aria-label={`Volume ${number}${finished ? ', finished' : inProgress ? ', in progress' : ''}${showRead ? `, ${readCount} of ${total} chapters read` : ''}`}
       data-focus-key={`spine-${number}`}
       onClick={(event) => navigate(
         { name: 'detail', seriesId: series.id, volume: number },
@@ -32,7 +35,10 @@ function Spine({ series, volume, light, finished, inProgress }: { series: Series
     >
       <span className="spine-number">{pad(number)}</span>
       <span className="spine-title" aria-hidden="true">{series.title}</span>
-      <span className="spine-band" aria-hidden="true">{finished ? '✓' : '—'}</span>
+      <span className="spine-foot" aria-hidden="true">
+        {showRead && <span className="spine-read" style={cssVars({ '--read': `${percent}%` })} />}
+        <span className="spine-band">{finished ? '✓' : '—'}</span>
+      </span>
       {inProgress && <span className="ribbon" />}
     </button>
   )
@@ -82,7 +88,8 @@ export function ShelfView({ seriesId, shelfX }: { seriesId: string; shelfX?: num
               {volumes.map((volume) => {
                 const finished = isVolumeFinished(volume, read)
                 const inProgress = !finished && !!progress && volume.chapters.some((c) => c.key === progress.chapterKey)
-                return <Spine key={volume.number} series={series} volume={volume} light={light} finished={finished} inProgress={inProgress} />
+                const readCount = volume.chapters.filter((c) => read.has(c.key)).length
+                return <Spine key={volume.number} series={series} volume={volume} light={light} finished={finished} inProgress={inProgress} readCount={readCount} />
               })}
             </div>
             <div className="shelf-plank" />

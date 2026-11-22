@@ -9,7 +9,10 @@ export function Hero({ onAdd }: { onAdd: () => void }) {
   const { navigate } = useNav()
   const resume = currentResume(library)
   const artRef = useRef<HTMLDivElement>(null)
+  // Queue the 480 px cover first: on a cold cache the serial chain then renders
+  // the cheaper base layer before the 1280 px hero backdrop.
   const coverUrl = useThumbnail(resume?.series, resume?.volume.chapters[0], artRef)
+  const heroUrl = useThumbnail(resume?.series, resume?.volume.chapters[0], artRef, 'hero')
 
   if (!resume) {
     return (
@@ -43,6 +46,7 @@ export function Hero({ onAdd }: { onAdd: () => void }) {
     <div className="hero">
       <div className="hero-art" ref={artRef}>
         {coverUrl && <img className="hero-cover" src={coverUrl} alt="" draggable={false} />}
+        {heroUrl && <img className="hero-cover" src={heroUrl} alt="" draggable={false} />}
       </div>
       <div className="hero-content">
         <p className="eyebrow"><span className="status-dot" />{progress ? 'Continue reading' : 'Start reading'}</p>

@@ -2,7 +2,18 @@ import { useEffect, useState, useSyncExternalStore, type RefObject } from 'react
 import type { Chapter, Series } from '../../../shared/types'
 import { chapterFileUrl, documentPool, openDocument } from './documents'
 
+/** Width of a normal cover thumbnail (used by shelf cards and the hero's base layer). */
 export const THUMB_WIDTH = 480
+/** Width of the sharper hero backdrop; the hero art box is roughly 750 px wide. */
+export const HERO_THUMB_WIDTH = 1280
+
+/** Which render of page 1 to cache: the 480 px `cover` or the 1280 px `hero` backdrop. */
+export type ThumbnailSize = 'cover' | 'hero'
+
+const THUMB_WIDTHS: Record<ThumbnailSize, number> = {
+  cover: THUMB_WIDTH,
+  hero: HERO_THUMB_WIDTH
+}
 
 const known = new Set<string>()
 const failed = new Set<string>()
@@ -24,8 +35,17 @@ function hash(text: string): string {
   return (h >>> 0).toString(36)
 }
 
-export const thumbName = (seriesId: string, chapter: Chapter): string =>
-  `${seriesId}_${chapter.key.replace(/[^A-Za-z0-9.-]/g, '_')}_${hash(chapter.file)}.webp`
+/** Shared file stem; the size suffix is appended by `thumbName`. */
+const thumbStem = (seriesId: string, chapter: Chapter): string =>
+  `${seriesId}_${chapter.key.replace(/[^A-Za-z0-9.-]/g, '_')}_${hash(chapter.file)}`
+
+/**
+ * Cached file name for a chapter's page-1 render.
+ * `cover` keeps the original `<series>_<key>_<hash>.webp` name byte-for-byte, while
+ * `hero` appends `_hero` to the same stem (e.g. `<series>_<key>_<hash>_hero.webp`).
+ */
+export const thumbName = (seriesId: string, chapter: Chapter, size: ThumbnailSize = 'cover'): string =>
+  size === 'hero' ? `${thumbStem(seriesId, chapter)}_hero.webp` : `${thumbStem(seriesId, chapter)}.webp`
 
 export const thumbUrl = (name: string): string => `manga://thumb/${name}`
 
@@ -36,9 +56,13 @@ export const setPageCountListener = (listener: PageCountListener | null) => { on
 let chain: Promise<unknown> = Promise.resolve()
 const pending = new Map<string, Promise<string | null>>()
 
-/** Render page 1 at 480 px wide, store it as WebP in userData/thumbnails, and reuse it. */
-export function ensureThumbnail(series: Series, chapter: Chapter): Promise<string | null> {
-  const name = thumbName(series.id, chapter)
+/**
+ * Render page 1 at 480 px wide (`cover`, the default) or 1280 px wide (`hero`),
+ * store it as WebP in userData/thumbnails, and reuse it. Both sizes share the same
+ * global serial chain, so generation stays lazy and never runs two renders at once.
+ */
+export function ensureThumbnail(series: Series, chapter: Chapter, size: ThumbnailSize = 'cover'): Promise<string | null> {
+  const name = thumbName(series.id, chapter, size)
   if (known.has(name)) return Promise.resolve(thumbUrl(name))
   if (failed.has(name)) return Promise.resolve(null)
   const existing = pending.get(name)
@@ -52,7 +76,7 @@ export function ensureThumbnail(series: Series, chapter: Chapter): Promise<strin
       onPageCount?.(series.id, chapter.key, doc.numPages)
       const page = await doc.getPage(1)
       const base = page.getViewport({ scale: 1 })
-      const viewport = page.getViewport({ scale: THUMB_WIDTH / base.width })
+      const viewport = page.getViewport({ scale: THUMB_WIDTHS[size] / base.width })
       const canvas = document.createElement('canvas')
       canvas.width = Math.round(viewport.width)
       canvas.height = Math.round(viewport.height)
@@ -90,12 +114,19 @@ function useThumbVersion() {
 }
 
 /**
- * URL of a chapter's cover thumbnail. Generation starts only once `ref` is on
- * screen (or immediately when no ref is given).
+ * URL of a chapter's page-1 thumbnail. `size` defaults to the 480 px `cover`, so
+ * existing three-argument calls are unchanged; pass `'hero'` for the 1280 px
+ * backdrop. Generation starts only once `ref` is on screen (or immediately when
+ * no ref is given), and only for the selected size.
  */
-export function useThumbnail(series: Series | undefined, chapter: Chapter | undefined, ref?: RefObject<Element | null>): string | null {
+export function useThumbnail(
+  series: Series | undefined,
+  chapter: Chapter | undefined,
+  ref?: RefObject<Element | null>,
+  size: ThumbnailSize = 'cover'
+): string | null {
   useThumbVersion()
-  const name = series && chapter ? thumbName(series.id, chapter) : null
+  const name = series && chapter ? thumbName(series.id, chapter, size) : null
   const [visible, setVisible] = useState(!ref)
 
   useEffect(() => {
@@ -114,8 +145,8 @@ export function useThumbnail(series: Series | undefined, chapter: Chapter | unde
 
   useEffect(() => {
     if (!visible || !series || !chapter || !name || known.has(name) || !window.mangaShelf?.saveThumbnail) return
-    void ensureThumbnail(series, chapter)
-  }, [visible, series, chapter, name])
+    void ensureThumbnail(series, chapter, size)
+  }, [visible, series, chapter, name, size])
 
   return name && known.has(name) ? thumbUrl(name) : null
 }
