@@ -1,9 +1,11 @@
 # Upscaling engine
 
-Main-process only. It wraps the official **Real-ESRGAN ncnn Vulkan** build
-(`realesrgan-ncnn-vulkan.exe`) and upscales page images. No React code lives
-here yet; this is the contract the future UI (and the PDF/CBZ page extractor)
-should call.
+Main-process engine plus the chapter upscaling feature. It wraps the official
+**Real-ESRGAN ncnn Vulkan** build (`realesrgan-ncnn-vulkan.exe`) and upscales
+page images. `upscaler.ts` is the low-level engine (queue, progress, cancel, GPU
+probe); `upscale-jobs.ts` turns it into chapters: page extraction, a persistent
+queue, output folders and the "Upscaled" edition. No React code lives in these
+modules; the UI calls them over IPC.
 
 ## Install the tool once
 
@@ -136,5 +138,35 @@ node tests/e2e/upscaler-smoke.mjs         # real GPU: 3 pages at 2x + cancel
 The e2e smoke test is intentionally **not** part of `npm run test:e2e`; it
 needs the downloaded tool and a Vulkan GPU.
 
-Future PDF/CBZ support should extract pages into a temporary image folder first,
-then pass those absolute image paths to `startUpscale`.
+## Chapter feature (UI)
+
+- **Page extraction.** Image folders and CBZ/ZIP chapters are read by the main
+  process. PDF pages are rendered by the renderer with pdf.js at native size
+  (1 pt = 1 px, long edge capped at 6000 px), encoded as PNG and sent to the
+  main process one page at a time. The full PDF never crosses IPC.
+- **Output.** Pages become JPEG (`-f jpg`, roughly quality 90–92) in
+  `<output folder>/<Series>/<Chapter>/`. The default output folder is
+  `Manga Shelf Upscaled` next to the user's Pictures folder; Settings can
+  change it. It is never inside a manga folder. Jobs write into a hidden
+  `.upscaling/<job id>` scratch folder and only replace the final edition
+  folder when every page succeeded, so cancelling leaves no partial edition.
+- **Edition.** A finished chapter is added to `library.json` as an image-folder
+  variant named `upscaled` (label "Upscaled") with `absolutePath` set. Variants
+  without `absolutePath` keep the historical `series.rootPath + file` layout;
+  old library files still load.
+- **Queue.** `upscale-jobs.json` in userData stores queued, running and finished
+  jobs. On startup, `running`/`paused` jobs become `queued` and are extracted
+  again from the start. The queue is loaded in `UpscaleJobManager`; PDF jobs
+  wait for the renderer to register its page handler.
+- **Robustness.** Free space is checked before a job starts (192 MB minimum,
+  plus a per-page estimate), a missing source chapter fails with a friendly
+  message, a tool crash retries the page once and then marks it failed while
+  the remaining pages run, and a chapter with any failed page is not published
+  as an edition.
+- **Reading.** While page renders are in flight the renderer tells the main
+  process (`upscale:reading`) and the engine pauses between pages; the
+  Real-ESRGAN child also runs at below-normal process priority.
+
+`node tests/e2e/upscale-feature.mjs` covers the feature with real GPU output:
+it copies chapters into `.tmp`, upscales an image-folder chapter through the
+UI, cancels a PDF job, and restarts the app to resume a queued chapter.

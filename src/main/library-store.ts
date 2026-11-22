@@ -16,7 +16,14 @@ const kindField = (value: unknown): { kind?: ChapterKind } =>
 
 function normalizeVariant(raw: unknown): Variant | null {
   if (!isObject(raw) || typeof raw.name !== 'string' || typeof raw.file !== 'string') return null
-  return { name: raw.name, file: raw.file, ...kindField(raw.kind), pageCount: num(raw.pageCount), widePages: numList(raw.widePages) }
+  return {
+    name: raw.name,
+    file: raw.file,
+    ...kindField(raw.kind),
+    pageCount: num(raw.pageCount),
+    widePages: numList(raw.widePages),
+    ...(typeof raw.absolutePath === 'string' && raw.absolutePath ? { absolutePath: raw.absolutePath } : {})
+  }
 }
 
 function normalizeChapter(raw: unknown): Chapter | null {

@@ -1,5 +1,6 @@
 import type { ChapterKind, ImagePage } from '../../../shared/types'
-import { chapterFileUrl, documentPool } from './documents'
+import { variantSourcePath } from '../../../shared/variants'
+import { documentPool } from './documents'
 
 /**
  * Page sources: one URL per chapter file, whatever its format.
@@ -22,10 +23,10 @@ const IMAGE_SOURCES = 4
 /** Used for a page whose size cannot be read at all. */
 const FALLBACK_SIZE: PageSize = { width: 1000, height: 1500 }
 
-export function chapterSourceUrl(rootPath: string, file: string, kind: ChapterKind = 'pdf'): string {
-  if (kind === 'pdf') return chapterFileUrl(rootPath, file)
-  const root = rootPath.replace(/[\\/]+$/, '')
-  return `manga://${kind === 'zip' ? 'zip' : 'img'}/${encodeURIComponent(`${root}\\${file}`)}`
+export function chapterSourceUrl(rootPath: string, file: string, kind: ChapterKind = 'pdf', absolutePath?: string): string {
+  const path = variantSourcePath(rootPath, file, absolutePath)
+  if (kind === 'pdf') return `manga://file/${encodeURIComponent(path)}`
+  return `manga://${kind === 'zip' ? 'zip' : 'img'}/${encodeURIComponent(path)}`
 }
 
 export function sourceKindOf(url: string): ChapterKind {

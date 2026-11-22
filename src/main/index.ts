@@ -1,6 +1,6 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, net, safeStorage, screen, session, shell } from 'electron'
 import { promises as fsp, watch, type FSWatcher } from 'node:fs'
-import { join, resolve, sep } from 'node:path'
+import { dirname, join, resolve, sep } from 'node:path'
 import { installProtocol, registerScheme } from './protocol'
 import { LibraryStore, normalizeLibrary } from './library-store'
 import { mostlyVisible, SettingsStore } from './settings-store'
@@ -12,8 +12,15 @@ import { AutoImporter } from './auto-import'
 import { OnlineLookup } from './lookup'
 import { fixtureFetcher } from './lookup-fixtures'
 import { lookupFailure, plausibleComicVineKey, type ComicVineStatus, type LookupResult, type OnlineSearch } from '../shared/online'
-import { resolveUpscalerLocation, UpscalerEngine } from './upscaler'
-import type { Library } from '../shared/types'
+import { isPathInside, resolveUpscalerLocation, UpscalerEngine } from './upscaler'
+import { UpscaleJobManager } from './upscale-jobs'
+import type {
+  Library,
+  UpscalePdfPageRequest,
+  UpscalePdfPageResult,
+  UpscaleSettings,
+  UpscalerModelChoice
+} from '../shared/types'
 
 // Test/dev hook: isolate user data (library.json, settings.json, thumbnails).
 if (process.env.MANGA_SHELF_USER_DATA) app.setPath('userData', resolve(process.env.MANGA_SHELF_USER_DATA))
@@ -58,6 +65,9 @@ let covers: CoverStore
 let lookup: OnlineLookup
 const downloads = new Map<string, AbortController>()
 let upscaler: UpscalerEngine
+let upscaleJobs: UpscaleJobManager
+let defaultUpscaleRoot = ''
+let rendererReady = false
 let mainWindow: BrowserWindow | null = null
 const allowedRoots = new Set<string>()
 /** Root folders of the series in the library (allowedRoots also holds folders scanned but not added). */
@@ -68,6 +78,16 @@ const rootKey = (path: string) => {
   const full = resolve(path).toLowerCase()
   return full.endsWith(sep) ? full : full + sep
 }
+/** Where upscaled editions go: the chosen folder, or "Manga Shelf Upscaled" next to Pictures. */
+const upscaleOutputRoot = (): string =>
+  resolve(settings.get().upscaleOutputFolder ?? defaultUpscaleRoot)
+const upscaleModelChoice = (): UpscalerModelChoice =>
+  settings.get().upscaleModel === 'x4plus-anime' ? 'x4plus-anime' : 'animevideov3'
+const upscaleModelConfig = () =>
+  upscaleModelChoice() === 'x4plus-anime'
+    ? { model: 'realesrgan-x4plus-anime' as const, scale: 4 as const }
+    : { model: 'realesr-animevideov3' as const, scale: 2 as const }
+
 const trackRoots = (library: Library) => {
   const roots = new Map<string, string>()
   allowedRoots.clear()
@@ -77,7 +97,18 @@ const trackRoots = (library: Library) => {
     allowedRoots.add(key)
     libraryRoots.add(key)
     roots.set(key, series.rootPath)
+    // Upscaled editions live outside the series folder but must still be readable.
+    for (const chapter of series.chapters) {
+      for (const variant of chapter.variants) {
+        if (!variant.absolutePath) continue
+        allowedRoots.add(rootKey(variant.absolutePath))
+        // Also allow the parent, so an absolute file (not just a folder) is readable.
+        allowedRoots.add(rootKey(dirname(variant.absolutePath)))
+      }
+    }
   }
+  // The output folder is allowed so the reader can open upscaled pages.
+  if (defaultUpscaleRoot) allowedRoots.add(rootKey(upscaleOutputRoot()))
   for (const [key, tracked] of rootWatchers) {
     if (roots.has(key)) continue
     clearTimeout(tracked.timer)
@@ -196,6 +227,8 @@ function createWindow(): void {
   win.on('leave-full-screen', () => win.webContents.send('window:fullscreen-changed', false))
   win.on('closed', () => {
     clearTimeout(boundsTimer)
+    rejectPendingPdfPages('The window was closed.')
+    rendererReady = false
     if (mainWindow === win) mainWindow = null
   })
 
@@ -204,6 +237,11 @@ function createWindow(): void {
     if (/^https?:/.test(url)) void shell.openExternal(url)
     return { action: 'deny' }
   })
+  // A reload drops the renderer that answers PDF page requests; wait for the next ready signal.
+  win.webContents.on('did-start-loading', () => {
+    rejectPendingPdfPages('The window is reloading.')
+    rendererReady = false
+  })
   win.webContents.on('will-navigate', (event, url) => {
     const allowed = isDev ? url.startsWith(process.env.ELECTRON_RENDERER_URL!) : url.startsWith('manga://app/')
     if (!allowed) event.preventDefault()
@@ -211,6 +249,47 @@ function createWindow(): void {
 
   if (isDev) void win.loadURL(process.env.ELECTRON_RENDERER_URL!)
   else void win.loadURL('manga://app/index.html')
+}
+
+interface PendingPdfPage {
+  resolve: (result: UpscalePdfPageResult) => void
+  reject: (error: Error) => void
+  timer: NodeJS.Timeout
+}
+
+const pendingPdfPages = new Map<string, PendingPdfPage>()
+
+function rejectPendingPdfPages(reason: string): void {
+  for (const [id, pending] of pendingPdfPages) {
+    clearTimeout(pending.timer)
+    pending.reject(new Error(reason))
+    pendingPdfPages.delete(id)
+  }
+}
+
+/** Ask the renderer to draw one PDF page at native size and return it as PNG. */
+function requestRendererPdfPage(request: UpscalePdfPageRequest): Promise<UpscalePdfPageResult> {
+  const win = mainWindow
+  if (!win || win.isDestroyed() || !rendererReady) {
+    return Promise.reject(new Error('The app window is not ready to render PDF pages.'))
+  }
+  return new Promise((resolvePromise, rejectPromise) => {
+    const timer = setTimeout(() => {
+      pendingPdfPages.delete(request.requestId)
+      rejectPromise(new Error('The page took too long to render.'))
+    }, 180_000)
+    timer.unref()
+    pendingPdfPages.set(request.requestId, { resolve: resolvePromise, reject: rejectPromise, timer })
+    win.webContents.send('upscale:pdf-page-request', request)
+  })
+}
+
+function upscaleSettings(): Promise<UpscaleSettings> {
+  return upscaler.detectUpscaler().then((status) => ({
+    outputFolder: upscaleOutputRoot(),
+    model: upscaleModelChoice(),
+    status
+  }))
 }
 
 function registerIpc(): void {
@@ -330,7 +409,75 @@ function registerIpc(): void {
 
   ipcMain.handle('upscaler:status', () => upscaler.detectUpscaler())
   ipcMain.handle('upscale:start', (_event, job: unknown) => upscaler.start(job))
-  ipcMain.handle('upscale:cancel', (_event, id: unknown) => (typeof id === 'string' ? upscaler.cancel(id) : false))
+  ipcMain.handle('upscale:cancel', (_event, id: unknown) => (typeof id === 'string' ? upscaleJobs.cancel(id) : false))
+
+  /* Chapter upscaling: queue, settings, PDF page bridge. */
+  ipcMain.handle('upscale:jobs:list', () => upscaleJobs.list())
+  ipcMain.handle('upscale:jobs:start', (_event, seriesId: unknown, chapterKey: unknown) => {
+    if (typeof seriesId !== 'string' || !seriesId || typeof chapterKey !== 'string' || !chapterKey) {
+      throw new Error('No chapter was chosen.')
+    }
+    return upscaleJobs.start(seriesId, chapterKey)
+  })
+  ipcMain.handle('upscale:jobs:retry', (_event, id: unknown) => {
+    if (typeof id !== 'string' || !id) throw new Error('No upscale job was chosen.')
+    return upscaleJobs.retry(id)
+  })
+  ipcMain.handle('upscaler:settings', () => upscaleSettings())
+  ipcMain.handle('upscaler:set-model', (_event, model: unknown) => {
+    if (model !== 'animevideov3' && model !== 'x4plus-anime') throw new Error('Unknown upscaler model.')
+    settings.setUpscaleModel(model)
+    return upscaleSettings()
+  })
+  ipcMain.handle('upscaler:pick-output', async () => {
+    let folder: string | null = process.env.MANGA_SHELF_PICK_UPSCALE || null
+    if (!folder) {
+      const options: Electron.OpenDialogOptions = { title: 'Choose an output folder for upscaled pages', properties: ['openDirectory'] }
+      const result = mainWindow ? await dialog.showOpenDialog(mainWindow, options) : await dialog.showOpenDialog(options)
+      folder = result.canceled || !result.filePaths[0] ? null : result.filePaths[0]
+    }
+    if (!folder) return null
+    const full = resolve(folder)
+    const library = store.load()
+    for (const series of library.series) {
+      const root = resolve(series.rootPath)
+      if (full === root || isPathInside(root, full)) {
+        throw new Error('Choose a folder outside your manga folders. Nothing is ever written inside them.')
+      }
+    }
+    const stat = await fsp.stat(full).catch(() => null)
+    if (!stat?.isDirectory()) throw new Error('That folder could not be found.')
+    settings.setUpscaleOutputFolder(full)
+    trackRoots(library)
+    return upscaleSettings()
+  })
+  ipcMain.on('upscale:ready', () => {
+    rendererReady = true
+    upscaleJobs.setRendererReady(true)
+  })
+  ipcMain.handle('upscale:pdf-page', (_event, requestId: unknown, pageCount: unknown, png: unknown) => {
+    if (typeof requestId !== 'string' || typeof pageCount !== 'number' || !Number.isInteger(pageCount) || pageCount < 1 || pageCount > 5000) {
+      return false
+    }
+    if (!(png instanceof Uint8Array) || png.byteLength === 0 || png.byteLength > 200 * 1024 * 1024) return false
+    const pending = pendingPdfPages.get(requestId)
+    if (!pending) return false
+    pendingPdfPages.delete(requestId)
+    clearTimeout(pending.timer)
+    pending.resolve({ pageCount, png })
+    return true
+  })
+  ipcMain.on('upscale:pdf-page-error', (_event, requestId: unknown, message: unknown) => {
+    if (typeof requestId !== 'string') return
+    const pending = pendingPdfPages.get(requestId)
+    if (!pending) return
+    pendingPdfPages.delete(requestId)
+    clearTimeout(pending.timer)
+    pending.reject(new Error(typeof message === 'string' && message ? message.slice(0, 300) : 'The page could not be rendered.'))
+  })
+  ipcMain.on('upscale:reading', (_event, active: unknown) => {
+    upscaleJobs.setReading(active === true)
+  })
 }
 
 /** The saved ComicVine key, decrypted, or null. */
@@ -434,17 +581,35 @@ app.whenReady().then(() => {
     appPath: app.getAppPath(),
     resourcesPath: process.resourcesPath
   })
+  defaultUpscaleRoot = join(dirname(app.getPath('pictures')), 'Manga Shelf Upscaled')
   upscaler = new UpscalerEngine({
     executable: upscalerLocation.executable,
     modelsDir: upscalerLocation.modelsDir,
     tempDir: join(app.getPath('temp'), 'manga-shelf-upscale'),
     onProgress: (progress) => {
+      upscaleJobs?.handleProgress(progress)
       for (const win of BrowserWindow.getAllWindows()) {
         if (!win.isDestroyed()) win.webContents.send('upscale:progress', progress)
       }
     }
   })
+  upscaleJobs = new UpscaleJobManager({
+    directory: userData,
+    readLibrary: () => store.load(),
+    defaultOutputRoot: defaultUpscaleRoot,
+    getOutputRoot: upscaleOutputRoot,
+    getModel: upscaleModelConfig,
+    engine: upscaler,
+    requestPdfPage: requestRendererPdfPage,
+    onJobs: (jobs) => {
+      for (const win of BrowserWindow.getAllWindows()) {
+        if (!win.isDestroyed()) win.webContents.send('upscale:jobs', jobs)
+      }
+    },
+    delayMs: Number(process.env.MANGA_SHELF_UPSCALE_DELAY_MS) || 0
+  })
   trackRoots(store.load())
+  upscaleJobs.startProcessing()
 
   installProtocol({
     rendererDir: join(__dirname, '../renderer'),
@@ -465,5 +630,9 @@ app.whenReady().then(() => {
   createWindow()
 })
 
-app.on('before-quit', () => upscaler?.cancelAll())
+app.on('before-quit', () => {
+  upscaleJobs?.quit()
+  upscaler?.cancelAll()
+  rejectPendingPdfPages('The app is closing.')
+})
 app.on('window-all-closed', () => app.quit())

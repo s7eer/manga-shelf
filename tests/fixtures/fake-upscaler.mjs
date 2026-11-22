@@ -1,8 +1,9 @@
 // Stand-in for realesrgan-ncnn-vulkan.exe in unit tests. It never touches the GPU.
 // Run by node (the engine's `executableArgs` test seam), it accepts the same
 // flags, streams fake progress to stderr and writes the output file.
-import { readFileSync, writeFileSync } from 'node:fs'
-import { basename } from 'node:path'
+import { existsSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { basename, join } from 'node:path'
 
 const args = process.argv.slice(2)
 const flag = (name) => {
@@ -20,6 +21,11 @@ if (!input || !output) {
 const name = basename(input).toLowerCase()
 const slow = name.startsWith('slow')
 const fail = name.startsWith('bad')
+// "flaky" pages crash the tool on the first attempt and succeed on the retry.
+const marker = join(tmpdir(), `fake-upscaler-${basename(output)}.attempted`)
+const flaky = name.startsWith('flaky')
+const firstFlakyRun = flaky && !existsSync(marker)
+if (flaky) writeFileSync(marker, '1')
 
 console.error('[0 Fake Vulkan GPU]  queueC=2[8]  queueG=0[16]  queueT=1[2]')
 writeFileSync(output, 'partial')
@@ -29,9 +35,16 @@ let step = 0
 
 const tick = () => {
   if (step >= steps.length) {
-    if (fail) {
+    if (fail || firstFlakyRun) {
       console.error('fake-upscaler: could not decode page')
       process.exit(1)
+    }
+    if (flaky) {
+      try {
+        unlinkSync(marker)
+      } catch {
+        // already gone
+      }
     }
     writeFileSync(output, readFileSync(input))
     process.exit(0)

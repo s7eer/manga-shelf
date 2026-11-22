@@ -155,6 +155,14 @@ describe('upscale job validation', () => {
       /source images|other than/
     )
   })
+
+  it('writes every page in the requested format (the chapter edition uses JPEG)', () => {
+    const prepared = validateUpscaleJob({ id: 'job_jpg', inputs: [page], outputDir, format: 'jpg' })
+    expect(prepared.files[0].target).toBe(join(outputDir, 'page-1.jpg'))
+    expect(prepared.files[0].format).toBe('jpg')
+    expect(prepared.files[0].temp.endsWith('.jpg')).toBe(true)
+    expect(() => validateUpscaleJob({ id: 'job_bad_format', inputs: [page], outputDir, format: 'gif' })).toThrow(/format/)
+  })
 })
 
 describe('upscaler engine with a fake executable', () => {
@@ -247,6 +255,34 @@ describe('upscaler engine with a fake executable', () => {
     expect(result.error).toMatch(/Every page failed/)
     expect(events.at(-1)).toMatchObject({ phase: 'failed', error: expect.stringMatching(/Every page failed/) })
     expect(readdirSync(outputDir)).toEqual([])
+  })
+
+  it('retries a crashed page once and keeps the chapter going', async () => {
+    const events: UpscaleProgress[] = []
+    const engine = makeEngine(events)
+    const flaky = makePage('flaky-page.png')
+    const good = makePage('page-2.png')
+    const result = await engine.start({ id: 'job-retry', inputs: [flaky, good], outputDir })
+
+    expect(result.files.map((file) => file.ok)).toEqual([true, true])
+    expect(existsSync(join(outputDir, 'flaky-page.png'))).toBe(true)
+    expect(existsSync(join(outputDir, 'page-2.png'))).toBe(true)
+    expect(events.some((event) => event.attempt === 1)).toBe(true)
+    expect(readdirSync(outputDir).filter((name) => name.includes('flaky-attempted'))).toEqual([])
+  })
+
+  it('waits while paused before starting the next page', async () => {
+    const events: UpscaleProgress[] = []
+    const engine = makeEngine(events)
+    const page = makePage('page-1.png')
+    engine.setPaused(true)
+    const running = engine.start({ id: 'job-pause', inputs: [page], outputDir })
+    await new Promise((resolve) => setTimeout(resolve, 300))
+    expect(existsSync(join(outputDir, 'page-1.png'))).toBe(false)
+    engine.setPaused(false)
+    const result = await running
+    expect(result.files.map((file) => file.ok)).toEqual([true])
+    expect(existsSync(join(outputDir, 'page-1.png'))).toBe(true)
   })
 
   it('kills the active process and removes the partial output on cancel', async () => {

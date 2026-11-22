@@ -13,6 +13,7 @@ interface ScanTarget {
   variant: string | null
   file: string
   kind?: ChapterKind
+  absolutePath?: string
 }
 
 interface ScanJob {
@@ -59,7 +60,7 @@ function scanId(series: Series, chapter: Chapter): string {
     series.id,
     chapter.key,
     chapter.file,
-    ...chapter.variants.flatMap((variant) => [variant.name, variant.file])
+    ...chapter.variants.flatMap((variant) => [variant.name, variant.file, variant.absolutePath ?? ''])
   ])
 }
 
@@ -69,7 +70,7 @@ function targetsFor(chapter: Chapter): ScanTarget[] {
   if (!hasMetadata(chapter)) targets.push({ variant: null, file: chapter.file, kind: chapter.kind })
   for (const variant of chapter.variants) {
     if (hasMetadata(variant)) continue
-    targets.push({ variant: variant.name, file: variant.file, kind: variant.kind })
+    targets.push({ variant: variant.name, file: variant.file, kind: variant.kind, absolutePath: variant.absolutePath })
   }
   return targets
 }
@@ -94,7 +95,7 @@ async function scanTarget(job: ScanJob, target: ScanTarget): Promise<boolean> {
   const { series, chapter, save } = job
   try {
     if (!(await waitUntilIdle(job))) return false
-    const url = chapterSourceUrl(series.rootPath, target.file, target.kind)
+    const url = chapterSourceUrl(series.rootPath, target.file, target.kind, target.absolutePath)
     if (isImageSource(url)) return await scanImageTarget(job, target, url)
     const opened = await openDocument(url)
     try {

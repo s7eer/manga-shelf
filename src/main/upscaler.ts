@@ -1,12 +1,13 @@
 import { spawn, type ChildProcess } from 'node:child_process'
 import { existsSync, promises as fsp } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { constants as osConstants, setPriority, tmpdir } from 'node:os'
 import { basename, dirname, extname, isAbsolute, join, relative, resolve } from 'node:path'
 import { deflateSync } from 'node:zlib'
 import type {
   UpscaleFileResult,
   UpscaleJob,
   UpscaleJobResult,
+  UpscaleOutputFormat,
   UpscaleProgress,
   UpscalerModel,
   UpscalerScale,
@@ -224,6 +225,8 @@ function formatFor(extension: string): 'png' | 'jpg' | 'webp' {
   return 'png'
 }
 
+const OUTPUT_FORMATS = new Set<UpscaleOutputFormat>(['png', 'jpg', 'webp'])
+
 /**
  * Structural validation for an untrusted IPC request. It rejects anything that
  * could make the engine write outside the job's output folder, before any
@@ -247,6 +250,8 @@ export function validateUpscaleJob(raw: unknown): PreparedUpscaleJob {
         : 'The anime video model supports 2×, 3× or 4× scale.'
     )
   }
+
+  if (job.format !== undefined && !OUTPUT_FORMATS.has(job.format)) throw new Error('Unknown output format.')
 
   if (typeof job.outputDir !== 'string' || !job.outputDir || job.outputDir.includes('\0') || !isAbsolute(job.outputDir)) {
     throw new Error('Choose an absolute output folder.')
@@ -272,13 +277,15 @@ export function validateUpscaleJob(raw: unknown): PreparedUpscaleJob {
     if (!IMAGE_EXTENSIONS.has(extension)) {
       throw new Error(`${basename(input)} is not a PNG, JPG or WebP image.`)
     }
+    const format = job.format ?? formatFor(extension)
     const name = basename(input)
-    if (seenNames.has(name.toLowerCase())) {
-      throw new Error(`Two pages share the file name ${name}. Rename one, or upscale them in separate jobs.`)
+    const outputName = job.format ? `${name.slice(0, name.length - extension.length)}.${format}` : name
+    if (seenNames.has(outputName.toLowerCase())) {
+      throw new Error(`Two pages share the file name ${outputName}. Rename one, or upscale them in separate jobs.`)
     }
-    seenNames.add(name.toLowerCase())
+    seenNames.add(outputName.toLowerCase())
 
-    const target = resolve(outputDir, name)
+    const target = resolve(outputDir, outputName)
     if (!isPathInside(outputDir, target) || dirname(target) !== outputDir) {
       throw new Error('The output folder is not safe to write to.')
     }
@@ -288,8 +295,8 @@ export function validateUpscaleJob(raw: unknown): PreparedUpscaleJob {
     files.push({
       input,
       target,
-      temp: join(outputDir, `.manga-shelf-${process.pid}-${job.id}-${files.length}.partial${extension}`),
-      format: formatFor(extension)
+      temp: join(outputDir, `.manga-shelf-${process.pid}-${job.id}-${files.length}.partial.${format}`),
+      format
     })
   }
 
@@ -326,6 +333,14 @@ function runProcess(
     let child: ChildProcess
     try {
       child = spawn(executable, args, { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] })
+      // Keep the GPU job below the reader/window in the scheduler so page turns stay smooth.
+      if (child.pid) {
+        try {
+          setPriority(child.pid, osConstants.priority.PRIORITY_BELOW_NORMAL)
+        } catch {
+          // Not supported on every platform; the job still runs.
+        }
+      }
     } catch (error) {
       resolvePromise({
         code: null,
@@ -468,6 +483,7 @@ export class UpscalerEngine {
   private queue: QueuedJob[] = []
   private active: ActiveJob | null = null
   private pumping = false
+  private paused = false
   private cachedStatus: UpscalerStatus | null = null
   private cachedAt = 0
   private detecting: Promise<UpscalerStatus> | null = null
@@ -633,6 +649,25 @@ export class UpscalerEngine {
     }
   }
 
+  /**
+   * Pause between pages (never kills the page in flight). Used while the reader
+   * is rendering so the GPU job does not compete with page turns.
+   */
+  setPaused(paused: boolean): void {
+    this.paused = paused
+  }
+
+  isPaused(): boolean {
+    return this.paused
+  }
+
+  /** Resolves once the job is allowed to start another page (or was cancelled). */
+  private async waitWhilePaused(signal: AbortSignal): Promise<void> {
+    while (this.paused && !signal.aborted) {
+      await new Promise((resolveWait) => setTimeout(resolveWait, 150))
+    }
+  }
+
   private async pump(): Promise<void> {
     if (this.pumping || this.active || this.queue.length === 0) return
     this.pumping = true
@@ -687,6 +722,8 @@ export class UpscalerEngine {
 
     for (let index = 0; index < files.length; index++) {
       if (isCancelled()) break
+      await this.waitWhilePaused(job.controller.signal)
+      if (isCancelled()) break
       const file = files[index]
       const base = { id: prepared.id, fileIndex: index, fileCount: files.length, file: file.input }
       this.emit({ ...base, phase: 'running', fileProgress: 0, progress: overallPercent(index, 0, files.length) })
@@ -707,40 +744,67 @@ export class UpscalerEngine {
         continue
       }
 
-      await fsp.rm(file.temp, { force: true }).catch(() => {})
-      const parser = new ProgressParser()
+      let error: string | null = null
+      let interrupted = false
       let lastPercent = 0
-      const report = (percent: number) => {
-        lastPercent = percent
-        this.emit({ ...base, phase: 'running', fileProgress: percent, progress: overallPercent(index, percent, files.length) })
-      }
-      const run = await runProcess(
-        this.executable,
-        [...this.executableArgs, ...this.args(file.input, file.temp, prepared.model, prepared.scale)],
-        {
-          timeoutMs: this.fileTimeoutMs,
-          signal: job.controller.signal,
-          onStderr: (chunk) => {
-            for (const percent of parser.push(chunk)) report(percent)
-          }
+      // One retry per page: a crashed tool run must not lose the whole chapter.
+      for (let attempt = 0; attempt < 2; attempt++) {
+        if (isCancelled()) {
+          interrupted = true
+          break
         }
-      )
-      for (const percent of parser.flush()) report(percent)
+        if (attempt > 0) {
+          this.emit({
+            ...base,
+            phase: 'running',
+            fileProgress: 0,
+            progress: overallPercent(index, 0, files.length),
+            attempt
+          })
+        }
+        await fsp.rm(file.temp, { force: true }).catch(() => {})
+        const parser = new ProgressParser()
+        lastPercent = 0
+        const report = (percent: number) => {
+          lastPercent = percent
+          this.emit({ ...base, phase: 'running', fileProgress: percent, progress: overallPercent(index, percent, files.length) })
+        }
+        const run = await runProcess(
+          this.executable,
+          [...this.executableArgs, ...this.args(file.input, file.temp, prepared.model, prepared.scale)],
+          {
+            timeoutMs: this.fileTimeoutMs,
+            signal: job.controller.signal,
+            onStderr: (chunk) => {
+              for (const percent of parser.push(chunk)) report(percent)
+            }
+          }
+        )
+        for (const percent of parser.flush()) report(percent)
 
-      if (isCancelled() || run.aborted) {
+        if (isCancelled() || run.aborted) {
+          interrupted = true
+          break
+        }
+
+        error = null
+        if (run.spawnError) error = `Could not start the upscaler: ${run.spawnError.message}`
+        else if (run.timedOut) error = `${basename(file.input)} took too long to upscale.`
+        else if (run.code !== 0) error = describeUpscalerFailure(`${run.stdout}\n${run.stderr}`, run.code)
+
+        if (!error) {
+          const written = await fsp.stat(file.temp).catch(() => null)
+          if (!written || written.size === 0) error = 'The upscaler finished without writing an image.'
+        }
+        if (!error) break
+        await fsp.rm(file.temp, { force: true }).catch(() => {})
+      }
+
+      if (interrupted) {
         await fsp.rm(file.temp, { force: true }).catch(() => {})
         break
       }
 
-      let error: string | null = null
-      if (run.spawnError) error = `Could not start the upscaler: ${run.spawnError.message}`
-      else if (run.timedOut) error = `${basename(file.input)} took too long to upscale.`
-      else if (run.code !== 0) error = describeUpscalerFailure(`${run.stdout}\n${run.stderr}`, run.code)
-
-      if (!error) {
-        const written = await fsp.stat(file.temp).catch(() => null)
-        if (!written || written.size === 0) error = 'The upscaler finished without writing an image.'
-      }
       if (!error) {
         try {
           await fsp.rename(file.temp, file.target)

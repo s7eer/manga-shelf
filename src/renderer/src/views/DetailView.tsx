@@ -1,10 +1,14 @@
 import { useEffect, useLayoutEffect, useRef, useState, type DragEvent } from 'react'
 import { chapterRangeLabel } from '../../../shared/volumes'
 import { variantLabel } from '../../../shared/scan-rules'
+import { UPSCALED_VARIANT_NAME } from '../../../shared/variants'
 import { hasBackend, readSet, useLibrary, volumesOf } from '../state/library'
+import { useUpscaling } from '../state/upscaling'
 import { useNav } from '../state/nav'
 import { DOOR, play, prefersReducedMotion } from '../state/motion'
 import { Cover, plural, SeriesTitle } from '../components/common'
+import { showNotice } from '../components/Notices'
+import { friendlyMessage } from '../pdf/sources'
 import { queueMetadataScan } from '../pdf/metadataScanner'
 
 /** The prototype's book flight: the cover flies out of the spine and swings open. */
@@ -40,8 +44,10 @@ function animateBook(source: DOMRect, target: HTMLElement, panel: HTMLElement | 
 
 export function DetailView({ seriesId, volumeNumber }: { seriesId: string; volumeNumber: number }) {
   const { library, removeBookmark, setChapterMeta, setCustomCover } = useLibrary()
+  const { startChapter, startMany, busyFor } = useUpscaling()
   const [dropping, setDropping] = useState(false)
   const [coverError, setCoverError] = useState('')
+  const [upscaleError, setUpscaleError] = useState('')
   const { navigate, transition } = useNav()
   const coverRef = useRef<HTMLElement>(null)
   const panelRef = useRef<HTMLDivElement>(null)
@@ -102,6 +108,32 @@ export function DetailView({ seriesId, volumeNumber }: { seriesId: string; volum
   const openChapter = (chapterKey: string, page: number, variant: string | null, focusKey: string) =>
     navigate({ name: 'reader', seriesId: series.id, chapterKey, page, variant }, { focusKey })
 
+  const upscaleChapter = async (chapterKey: string) => {
+    setUpscaleError('')
+    try {
+      const job = await startChapter(series.id, chapterKey)
+      showNotice(`Upscaling queued: ${job.chapterLabel}`)
+    } catch (error) {
+      setUpscaleError(friendlyMessage(error))
+    }
+  }
+
+  const upscaleVolume = async () => {
+    setUpscaleError('')
+    const todo = volume.chapters
+      .filter((chapter) => !chapter.variants.some((variant) => variant.name === UPSCALED_VARIANT_NAME))
+      .map((chapter) => chapter.key)
+    if (!todo.length) {
+      showNotice('Every chapter in this volume already has an upscaled edition.')
+      return
+    }
+    try {
+      await startMany(series.id, todo)
+    } catch (error) {
+      setUpscaleError(friendlyMessage(error))
+    }
+  }
+
   return (
     <div className="detail-layout">
       <div
@@ -124,17 +156,32 @@ export function DetailView({ seriesId, volumeNumber }: { seriesId: string; volum
         <p className="eyebrow" id="detail-series"><SeriesTitle title={series.title} /></p>
         <h1 className="section-title" id="detail-title">Volume {volume.number}</h1>
         <p className="detail-sub" id="detail-sub">{chapterRangeLabel(volume)}</p>
-        <button
-          type="button"
-          className="button"
-          id="read"
-          data-focus-key="read"
-          onClick={() => bookmark
-            ? openChapter(bookmark.chapterKey, bookmark.page, bookmark.variant, 'read')
-            : openChapter(volume.chapters[0].key, 1, null, 'read')}
-        >
-          {bookmark ? 'Read · Resume' : 'Read'} <span aria-hidden="true">&#8594;</span>
-        </button>
+        <div className="detail-actions">
+          <button
+            type="button"
+            className="button"
+            id="read"
+            data-focus-key="read"
+            onClick={() => bookmark
+              ? openChapter(bookmark.chapterKey, bookmark.page, bookmark.variant, 'read')
+              : openChapter(volume.chapters[0].key, 1, null, 'read')}
+          >
+            {bookmark ? 'Read · Resume' : 'Read'} <span aria-hidden="true">&#8594;</span>
+          </button>
+          {hasBackend() && (
+            <button
+              type="button"
+              className="reader-control"
+              id="upscale-volume"
+              data-focus-key="upscale-volume"
+              onClick={() => void upscaleVolume()}
+              title="Upscale every chapter in this volume into a separate edition"
+            >
+              Upscale volume
+            </button>
+          )}
+        </div>
+        {upscaleError && <p className="dialog-error" role="alert" data-testid="upscale-error">{upscaleError}</p>}
         <div className="chapter-head">
           <h2>Chapters</h2>
           <span className="micro">{plural(volume.chapters.length, 'chapter')} &#183; {readCount} read</span>
@@ -163,6 +210,21 @@ export function DetailView({ seriesId, volumeNumber }: { seriesId: string; volum
                     <span className="chapter-go">{active ? 'Resume →' : '→'}</span>
                   </span>
                 </button>
+                {hasBackend() && (
+                  <button
+                    type="button"
+                    className="chapter-upscale"
+                    data-testid={`upscale-chapter-${chapter.key}`}
+                    data-focus-key={`${focusKey}-upscale`}
+                    aria-label={`Upscale ${chapter.label}`}
+                    disabled={busyFor(series.id, chapter.key)}
+                    onClick={() => void upscaleChapter(chapter.key)}
+                  >
+                    {busyFor(series.id, chapter.key)
+                      ? 'Upscaling…'
+                      : chapter.variants.some((variant) => variant.name === UPSCALED_VARIANT_NAME) ? 'Upscale again' : 'Upscale'}
+                  </button>
+                )}
                 {chapter.variants.map((variant) => (
                   <button
                     key={variant.name}

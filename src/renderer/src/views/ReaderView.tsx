@@ -3,9 +3,10 @@ import { buildSteps, stepCounter, stepIndexForPage, type Step } from '../../../s
 import { variantLabel } from '../../../shared/scan-rules'
 import type { ReaderMode, FitMode, Series } from '../../../shared/types'
 import { useLibrary, volumesOf, type ChapterMeta } from '../state/library'
+import { useUpscaling } from '../state/upscaling'
 import { useNav, type Route } from '../state/nav'
 import { prefersReducedMotion } from '../state/motion'
-import { closeAllSources, openSource } from '../pdf/sources'
+import { closeAllSources, friendlyMessage, openSource } from '../pdf/sources'
 import { getPageSize, pageRenderer, peekPageSize } from '../pdf/renderer'
 import { queueMetadataScan } from '../pdf/metadataScanner'
 import { computeLayout, composeHalf, type Layout } from '../reader/layout'
@@ -17,6 +18,7 @@ import { PageScrubber } from '../reader/PageScrubber'
 import { useSwipe } from '../reader/useSwipe'
 import { useAnchoredZoom } from '../reader/useAnchoredZoom'
 import { SeriesTitle } from '../components/common'
+import { showNotice } from '../components/Notices'
 
 type ReaderRoute = Extract<Route, { name: 'reader' }>
 
@@ -46,6 +48,7 @@ interface Props {
 
 export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
   const { library, setProgress, markRead, setChapterMeta, setReaderPrefs, updateSeries, toggleBookmark } = useLibrary()
+  const { startChapter, busyFor } = useUpscaling()
   const { back, stack } = useNav()
   const series = library.series.find((s) => s.id === route.seriesId)
   const [chapterKey, setChapterKey] = useState(route.chapterKey)
@@ -315,6 +318,17 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
     updateSeries(series.id, { preferredVariants: preferred })
   }, [series, chapterKey, updateSeries])
 
+  const upscalingChapter = series ? busyFor(series.id, chapterKey) : false
+  const upscaleChapter = useCallback(async () => {
+    if (!series) return
+    try {
+      const job = await startChapter(series.id, chapterKey)
+      showNotice(`Upscaling queued: ${job.chapterLabel}`)
+    } catch (error) {
+      showNotice(friendlyMessage(error))
+    }
+  }, [series, chapterKey, startChapter])
+
   useSwipe({ target: viewportRef, enabled: mode !== 'vertical', rtl, onTurn: (delta) => void turn(delta) })
   const toggleFullscreen = useCallback(() => setFullscreen(!fullscreen), [fullscreen, setFullscreen])
 
@@ -431,6 +445,8 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
           onFullscreen={toggleFullscreen}
           bookmarked={bookmarked}
           onBookmark={toggleCurrentBookmark}
+          upscaling={upscalingChapter}
+          onUpscale={() => void upscaleChapter()}
         />
       </div>
 
@@ -546,6 +562,8 @@ interface ToolsProps {
   onFullscreen(): void
   bookmarked: boolean
   onBookmark(): void
+  upscaling: boolean
+  onUpscale(): void
 }
 
 function ReaderTools(props: ToolsProps) {
@@ -583,6 +601,9 @@ function ReaderTools(props: ToolsProps) {
       )}
       <button type="button" className="reader-control small" id="bookmark" aria-pressed={props.bookmarked} onClick={props.onBookmark}>
         Bookmark <span className="key-hint" aria-hidden="true">B</span>
+      </button>
+      <button type="button" className="reader-control small" id="upscale-chapter" disabled={props.upscaling} onClick={props.onUpscale}>
+        {props.upscaling ? 'Upscaling…' : 'Upscale this chapter'}
       </button>
       <button type="button" className="reader-control small" aria-pressed={fullscreen} onClick={props.onFullscreen}>
         {fullscreen ? 'Exit fullscreen' : 'Fullscreen'} <span className="key-hint" aria-hidden="true">F</span>

@@ -16,7 +16,11 @@ export interface ChapterInfo {
 export function chapterSource(series: Series, chapter: Chapter, variant: string | null) {
   const v = variant ? chapter.variants.find((item) => item.name === variant) : undefined
   const meta = v ?? chapter
-  return { url: chapterSourceUrl(series.rootPath, meta.file, meta.kind), pageCount: meta.pageCount, widePages: meta.widePages }
+  return {
+    url: chapterSourceUrl(series.rootPath, meta.file, meta.kind, 'absolutePath' in meta ? meta.absolutePath : undefined),
+    pageCount: meta.pageCount,
+    widePages: meta.widePages
+  }
 }
 
 /**
