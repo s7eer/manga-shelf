@@ -1,5 +1,16 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
-import type { AppSettings, CoverCandidate, Library, LoadResult, MangaShelfApi, ScanResult } from '../shared/types'
+import type {
+  AppSettings,
+  CoverCandidate,
+  Library,
+  LoadResult,
+  MangaShelfApi,
+  ScanResult,
+  UpscaleJob,
+  UpscaleJobResult,
+  UpscaleProgress,
+  UpscalerStatus
+} from '../shared/types'
 
 const api: MangaShelfApi = {
   pickFolder: () => ipcRenderer.invoke('dialog:pick-folder') as Promise<string | null>,
@@ -29,7 +40,15 @@ const api: MangaShelfApi = {
   importCover: (seriesId, volume, path) => ipcRenderer.invoke('cover:import', seriesId, volume, path) as Promise<string>,
   scanCoverFolder: (path) => ipcRenderer.invoke('cover:scan-folder', path) as Promise<CoverCandidate[]>,
   removeCover: (name) => ipcRenderer.invoke('cover:remove', name) as Promise<void>,
-  pathForFile: (file) => webUtils.getPathForFile(file)
+  pathForFile: (file) => webUtils.getPathForFile(file),
+  getUpscalerStatus: () => ipcRenderer.invoke('upscaler:status') as Promise<UpscalerStatus>,
+  startUpscale: (job: UpscaleJob) => ipcRenderer.invoke('upscale:start', job) as Promise<UpscaleJobResult>,
+  cancelUpscale: (id: string) => ipcRenderer.invoke('upscale:cancel', id) as Promise<boolean>,
+  onUpscaleProgress: (listener) => {
+    const handler = (_event: unknown, progress: UpscaleProgress) => listener(progress)
+    ipcRenderer.on('upscale:progress', handler)
+    return () => ipcRenderer.removeListener('upscale:progress', handler)
+  }
 }
 
 contextBridge.exposeInMainWorld('mangaShelf', api)

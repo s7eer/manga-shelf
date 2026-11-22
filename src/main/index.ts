@@ -7,6 +7,7 @@ import { mostlyVisible, SettingsStore } from './settings-store'
 import { scanFolder } from './scanner'
 import { ThumbnailStore } from './thumbnails'
 import { CoverStore } from './covers'
+import { resolveUpscalerLocation, UpscalerEngine } from './upscaler'
 import type { Library } from '../shared/types'
 
 // Test/dev hook: isolate user data (library.json, settings.json, thumbnails).
@@ -49,6 +50,7 @@ const CSP = [
 let store: LibraryStore
 let thumbnails: ThumbnailStore
 let covers: CoverStore
+let upscaler: UpscalerEngine
 let mainWindow: BrowserWindow | null = null
 const allowedRoots = new Set<string>()
 const rootWatchers = new Map<string, { watcher: FSWatcher; rootPath: string; timer?: NodeJS.Timeout }>()
@@ -260,6 +262,10 @@ function registerIpc(): void {
     win.setFullScreen(on === true)
     return win.isFullScreen()
   })
+
+  ipcMain.handle('upscaler:status', () => upscaler.detectUpscaler())
+  ipcMain.handle('upscale:start', (_event, job: unknown) => upscaler.start(job))
+  ipcMain.handle('upscale:cancel', (_event, id: unknown) => (typeof id === 'string' ? upscaler.cancel(id) : false))
 }
 
 app.whenReady().then(() => {
@@ -268,6 +274,21 @@ app.whenReady().then(() => {
   store = new LibraryStore(userData)
   thumbnails = new ThumbnailStore(join(userData, 'thumbnails'))
   covers = new CoverStore(join(userData, 'covers'))
+  const upscalerLocation = resolveUpscalerLocation({
+    isPackaged: app.isPackaged,
+    appPath: app.getAppPath(),
+    resourcesPath: process.resourcesPath
+  })
+  upscaler = new UpscalerEngine({
+    executable: upscalerLocation.executable,
+    modelsDir: upscalerLocation.modelsDir,
+    tempDir: join(app.getPath('temp'), 'manga-shelf-upscale'),
+    onProgress: (progress) => {
+      for (const win of BrowserWindow.getAllWindows()) {
+        if (!win.isDestroyed()) win.webContents.send('upscale:progress', progress)
+      }
+    }
+  })
   trackRoots(store.load())
 
   installProtocol({
@@ -289,4 +310,5 @@ app.whenReady().then(() => {
   createWindow()
 })
 
+app.on('before-quit', () => upscaler?.cancelAll())
 app.on('window-all-closed', () => app.quit())

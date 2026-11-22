@@ -116,6 +116,63 @@ export interface AppSettings {
   window?: WindowSettings
 }
 
+export type UpscalerModel = 'realesr-animevideov3' | 'realesrgan-x4plus-anime'
+/** realesr-animevideov3 supports 2/3/4; realesrgan-x4plus-anime is x4 only. */
+export type UpscalerScale = 2 | 3 | 4
+
+export interface UpscalerStatus {
+  available: boolean
+  gpuName?: string
+  /** Friendly explanation when `available` is false. */
+  reason?: string
+}
+
+export interface UpscaleJob {
+  /** Caller-chosen id used to cancel the job and match progress events. */
+  id: string
+  /** Absolute paths of the page images, in reading order. */
+  inputs: string[]
+  /** Absolute output folder. Created if missing; never the pages' own folder. */
+  outputDir: string
+  /** Defaults to realesr-animevideov3 (fast, made for anime line art). */
+  model?: UpscalerModel
+  /** Defaults to 2. realesrgan-x4plus-anime only supports 4. */
+  scale?: UpscalerScale
+}
+
+export interface UpscaleFileResult {
+  input: string
+  output: string | null
+  ok: boolean
+  error?: string
+}
+
+export interface UpscaleJobResult {
+  id: string
+  cancelled: boolean
+  files: UpscaleFileResult[]
+  /** Set when the job as a whole failed (every page failed). */
+  error?: string
+}
+
+export type UpscalePhase = 'running' | 'file-done' | 'file-error' | 'done' | 'cancelled' | 'failed'
+
+export interface UpscaleProgress {
+  id: string
+  phase: UpscalePhase
+  /** 0-based index of the page being processed. */
+  fileIndex: number
+  fileCount: number
+  /** Absolute path of the current page, null for job-level events. */
+  file: string | null
+  /** 0–100 for the current page. */
+  fileProgress: number
+  /** 0–100 for the whole job. */
+  progress: number
+  output?: string
+  error?: string
+}
+
 export interface MangaShelfApi {
   pickFolder(): Promise<string | null>
   scanFolder(path: string): Promise<ScanResult>
@@ -138,6 +195,11 @@ export interface MangaShelfApi {
   removeCover(name: string): Promise<void>
   /** Absolute path of a dropped file (drag and drop). */
   pathForFile(file: File): string
+  getUpscalerStatus(): Promise<UpscalerStatus>
+  /** Resolves when the whole job finishes (or is cancelled). Progress arrives via onUpscaleProgress. */
+  startUpscale(job: UpscaleJob): Promise<UpscaleJobResult>
+  cancelUpscale(id: string): Promise<boolean>
+  onUpscaleProgress(listener: (progress: UpscaleProgress) => void): () => void
 }
 
 export const emptyLibrary = (): Library => ({
