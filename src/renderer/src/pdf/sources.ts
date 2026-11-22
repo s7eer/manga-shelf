@@ -97,6 +97,16 @@ export async function closeAllSources(): Promise<void> {
   await documentPool.destroyAll()
 }
 
+/** Forget a failed source so "Try again" can open it again (PDF document or image page list). */
+export async function invalidateSource(url: string): Promise<void> {
+  if (isImageSource(url)) {
+    imageSources.delete(url)
+    onImageSourceEvict?.(url)
+    return
+  }
+  await documentPool.invalidate(url)
+}
+
 const measured = new Map<string, PageSize>()
 
 async function fetchBlob(pageUrl: string): Promise<Blob> {

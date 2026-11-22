@@ -111,6 +111,10 @@ export interface LoadResult {
   library: Library
   /** File names (without directory) already present in the thumbnail cache. */
   thumbnails: string[]
+  /** Series ids whose root folder is missing or cannot be opened right now. */
+  missingSeries: string[]
+  /** A short, non-blocking notice such as "recovered from a backup". */
+  notice?: string
 }
 
 export interface WindowSettings {
@@ -205,8 +209,8 @@ export interface MangaShelfApi {
   scanFolder(path: string): Promise<ScanResult>
   loadLibrary(): Promise<LoadResult>
   saveLibrary(library: Library): Promise<void>
-  /** Synchronous save used while the window is unloading. */
-  saveLibrarySync(library: Library): void
+  /** Synchronous save used while the window is unloading; false means it was not written. */
+  saveLibrarySync(library: Library): boolean
   saveThumbnail(name: string, bytes: Uint8Array): Promise<string>
   setFullscreen(on: boolean): Promise<boolean>
   onFullscreenChange(listener: (on: boolean) => void): () => void

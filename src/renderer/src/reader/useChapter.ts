@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import type { Chapter, Series } from '../../../shared/types'
 import { isWide } from '../../../shared/spreads'
-import { chapterSourceUrl, friendlyMessage, openSource } from '../pdf/sources'
+import { chapterSourceUrl, friendlyMessage, invalidateSource, openSource } from '../pdf/sources'
 import { getPageSize } from '../pdf/renderer'
 import type { ChapterMeta } from '../state/library'
 
@@ -11,6 +11,8 @@ export interface ChapterInfo {
   wide: Set<number>
   /** False while page sizes after the first visible pages are still loading. */
   complete: boolean
+  /** True once the chapter file itself opened; progress is never saved before this. */
+  opened: boolean
 }
 
 export function chapterSource(series: Series, chapter: Chapter, variant: string | null) {
@@ -31,20 +33,36 @@ export function useChapterInfo(
   variant: string | null,
   firstPage: number,
   saveMeta: (chapterKey: string, variant: string | null, meta: ChapterMeta) => void
-): { info: ChapterInfo | null; error: string | null } {
+): { info: ChapterInfo | null; error: string | null; retry: () => void } {
   const [info, setInfo] = useState<ChapterInfo | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [attempt, setAttempt] = useState(0)
   const source = series && chapter ? chapterSource(series, chapter, variant) : null
   const url = source?.url
+
+  const retry = useCallback(() => {
+    if (!url) return
+    // Forget the failed source first, then rerun the effect.
+    void invalidateSource(url)
+    setError(null)
+    setAttempt((value) => value + 1)
+  }, [url])
 
   useEffect(() => {
     if (!series || !chapter || !source) return
     let cancelled = false
     setError(null)
     if (source.pageCount && source.widePages) {
-      setInfo({ url: source.url, pageCount: source.pageCount, wide: new Set(source.widePages), complete: true })
-      // Open the document right away so the first render does not wait for it.
-      void openSource(source.url).catch((e) => !cancelled && setError(friendlyMessage(e)))
+      // Cached metadata: show the layout, but do not report progress as opened
+      // until the file itself has opened successfully (H2).
+      setInfo({ url: source.url, pageCount: source.pageCount, wide: new Set(source.widePages), complete: true, opened: false })
+      void openSource(source.url)
+        .then(() => {
+          if (!cancelled) setInfo((old) => (old && old.url === source.url ? { ...old, opened: true } : old))
+        })
+        .catch((e) => {
+          if (!cancelled) setError(friendlyMessage(e))
+        })
       return () => { cancelled = true }
     }
     setInfo(null)
@@ -59,21 +77,27 @@ export function useChapterInfo(
         if (cancelled) return
         if (isWide(size.width, size.height)) wide.add(page)
       }
-      setInfo({ url: source.url, pageCount, wide: new Set(wide), complete: target >= pageCount })
-      for (let page = target + 1; page <= pageCount; page++) {
-        const size = await getPageSize(source.url, page)
-        if (cancelled) return
-        if (isWide(size.width, size.height)) wide.add(page)
+      setInfo({ url: source.url, pageCount, wide: new Set(wide), complete: target >= pageCount, opened: true })
+      try {
+        for (let page = target + 1; page <= pageCount; page++) {
+          const size = await getPageSize(source.url, page)
+          if (cancelled) return
+          if (isWide(size.width, size.height)) wide.add(page)
+        }
+        setInfo({ url: source.url, pageCount, wide: new Set(wide), complete: true, opened: true })
+        saveMeta(chapter.key, variant, { pageCount, widePages: [...wide].sort((a, b) => a - b) })
+      } catch {
+        // The first visible pages are already readable. A later background page
+        // that fails is reported by the page renderer, not by blanking the chapter.
+        return
       }
-      setInfo({ url: source.url, pageCount, wide: new Set(wide), complete: true })
-      saveMeta(chapter.key, variant, { pageCount, widePages: [...wide].sort((a, b) => a - b) })
     })().catch((e) => {
       if (!cancelled) setError(friendlyMessage(e))
     })
     return () => { cancelled = true }
-    // Re-run only when the file changes; firstPage is read once per file.
+    // Re-run only when the file changes (or Try again); firstPage is read once per file.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [url])
+  }, [url, attempt])
 
-  return { info: info && info.url === url ? info : null, error }
+  return { info: info && info.url === url ? info : null, error, retry }
 }

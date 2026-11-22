@@ -15,8 +15,30 @@ test('settings load with defaults and survive atomic updates', () => {
       gpuAcceleration: true,
       window: { x: 140, y: 90, width: 1000, height: 720, maximized: true }
     })
-    expect(readdirSync(directory)).toEqual(['settings.json'])
+    expect(readdirSync(directory).sort()).toEqual(['settings.json', 'settings.json.bak'])
+    expect(readdirSync(directory).some((name) => name.endsWith('.tmp'))).toBe(false)
     expect(JSON.parse(readFileSync(store.file, 'utf8')).gpuAcceleration).toBe(true)
+    // The backup is the previous good copy.
+    expect(JSON.parse(readFileSync(`${store.file}.bak`, 'utf8'))).toEqual({ gpuAcceleration: true })
+  } finally {
+    rmSync(directory, { recursive: true, force: true })
+  }
+})
+
+test('a damaged settings file falls back to its backup', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'manga-settings-'))
+  try {
+    const store = new SettingsStore(directory)
+    store.setGpuAcceleration(true)
+    store.setWindow({ x: 140, y: 90, width: 1000, height: 720, maximized: false })
+    store.setGpuAcceleration(true) // second save of the full settings → .bak has the window too
+    expect(JSON.parse(readFileSync(`${store.file}.bak`, 'utf8')).gpuAcceleration).toBe(true)
+    writeFileSync(store.file, '{"gpuAcceleration": tr')
+    expect(new SettingsStore(directory).load()).toEqual({
+      gpuAcceleration: true,
+      window: { x: 140, y: 90, width: 1000, height: 720, maximized: false }
+    })
+    expect(readdirSync(directory).some((name) => name.includes('.corrupt-'))).toBe(true)
   } finally {
     rmSync(directory, { recursive: true, force: true })
   }

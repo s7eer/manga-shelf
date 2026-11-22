@@ -154,9 +154,10 @@ class PageRenderer {
     sizeCache.delete(url)
   }
 
-  /** Drop every rendered page (e.g. when leaving the reader). */
+  /** Drop every queued render and rendered page (e.g. when leaving the reader). */
   clear(): void {
-    this.dropPrefetch()
+    for (const task of this.queue) task.reject(new AbortedRender())
+    this.queue = []
     for (const key of [...this.cache.keys()]) this.evict(key)
   }
 

@@ -136,8 +136,10 @@ await shot(page, 'sources-folder')
 
 // 4) The corrupt archive shows a friendly message and the app keeps working.
 await openChapter('3')
-await page.waitForSelector('.reader-message[role=alert]', { timeout: 15000 }).catch(() => {})
-const message = (await page.locator('.reader-message[role=alert]').textContent().catch(() => '')) ?? ''
+// Hardening replaced the old reader-message paragraph with a friendly error panel
+// (Try again / Back), so the test follows that intended UI.
+await page.waitForSelector('[data-testid=reader-error]', { timeout: 15000 }).catch(() => {})
+const message = (await page.locator('[data-testid=reader-error]').textContent().catch(() => '')) ?? ''
 console.log('corrupt message:', message)
 ok(/damaged or is not a ZIP\/CBZ file/.test(message) && !/invoking remote method/i.test(message), 'corrupt CBZ shows a friendly message')
 await shot(page, 'sources-corrupt')

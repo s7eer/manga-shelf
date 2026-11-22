@@ -1,6 +1,12 @@
-import { existsSync, promises as fsp, readFileSync, renameSync, writeFileSync, unlinkSync } from 'node:fs'
+import { existsSync, promises as fsp, renameSync } from 'node:fs'
 import { join } from 'node:path'
 import { emptyLibrary, type Bookmark, type Chapter, type ChapterKind, type Library, type Series, type Variant } from '../shared/types'
+import {
+  isMissingError,
+  readTextWithRetry,
+  writeTextDurably,
+  writeTextDurablySync
+} from './fs-safe'
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -107,44 +113,141 @@ export function normalizeLibrary(raw: unknown): Library {
   return library
 }
 
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+export interface LoadedLibrary {
+  library: Library
+  /** True when library.json was unreadable and the .bak copy was used. */
+  recovered: boolean
+  /** A short, non-blocking message for the window. */
+  notice?: string
+}
 
-/** library.json in userData, written atomically (temp file + rename). */
+/**
+ * library.json could not be read (locked, permissions, I/O) but it was not
+ * corrupt. The renderer must not save an empty library over it; it shows a
+ * "try again" screen instead.
+ */
+export class LibraryUnreadableError extends Error {
+  constructor(readonly cause?: unknown) {
+    super('Your library could not be read, so it has not been changed. Close any program using it, then try again.')
+    this.name = 'LibraryUnreadableError'
+  }
+}
+
+export interface LibraryStoreOptions {
+  /** Test seam: replace the synchronous text read (defaults to fs.readFileSync). */
+  readText?: (path: string) => string
+  /** Test seam: replace the pause between read retries. */
+  wait?: (ms: number) => void
+}
+
+/** library.json in userData, written atomically with a .bak of the previous good copy. */
 export class LibraryStore {
   readonly file: string
   private queue: Promise<void> = Promise.resolve()
+  /** Increments on every save, including saveSync; older async writes are abandoned. */
+  private writeSequence = 0
 
-  constructor(directory: string) {
+  constructor(directory: string, private readonly options: LibraryStoreOptions = {}) {
     this.file = join(directory, 'library.json')
   }
 
-  load(): Library {
-    if (!existsSync(this.file)) return emptyLibrary()
+  private read(path: string): string {
+    return readTextWithRetry(path, { read: this.options.readText, wait: this.options.wait })
+  }
+
+  load(): LoadedLibrary {
+    let mainText: string | undefined
     try {
-      return normalizeLibrary(JSON.parse(readFileSync(this.file, 'utf8')))
+      mainText = this.read(this.file)
     } catch (error) {
-      const aside = `${this.file}.corrupt-${Date.now()}`
-      try { renameSync(this.file, aside) } catch { /* keep going with an empty library */ }
-      console.error('library.json could not be read; moved to', aside, error)
-      return emptyLibrary()
+      // A missing file is a normal first run. Anything else (EBUSY, EPERM,
+      // EACCES, EIO) is treated as "temporarily unavailable", never corruption.
+      if (!isMissingError(error) || existsSync(this.file)) throw new LibraryUnreadableError(error)
+      mainText = undefined
+    }
+
+    if (mainText !== undefined && mainText.trim() !== '') {
+      try {
+        return { library: normalizeLibrary(JSON.parse(mainText)), recovered: false }
+      } catch {
+        // Real parse failure: keep the damaged file, then try the previous copy.
+        const aside = this.quarantine()
+        const backup = this.loadBackup()
+        if (backup) {
+          this.restore(backup.text)
+          return {
+            library: backup.library,
+            recovered: true,
+            notice: 'Your library was recovered from a backup after a save problem.'
+          }
+        }
+        return {
+          library: emptyLibrary(),
+          recovered: false,
+          notice: aside
+            ? 'Your library file was damaged, so Manga Shelf started with an empty shelf. A copy of the damaged file was kept.'
+            : 'Your library file was damaged, so Manga Shelf started with an empty shelf.'
+        }
+      }
+    }
+
+    // Missing or zero-length main file (a power cut can leave it empty).
+    if (mainText !== undefined) this.quarantine()
+    const backup = this.loadBackup()
+    if (backup) {
+      this.restore(backup.text)
+      return {
+        library: backup.library,
+        recovered: true,
+        notice: 'Your library was recovered from a backup after a save problem.'
+      }
+    }
+    return { library: emptyLibrary(), recovered: false }
+  }
+
+  /** Move a file we know is unparsable aside. Throws (blocking saves) if it cannot. */
+  private quarantine(): string | null {
+    const aside = `${this.file}.corrupt-${Date.now()}`
+    try {
+      renameSync(this.file, aside)
+      return aside
+    } catch (error) {
+      if (isMissingError(error)) return null
+      throw new LibraryUnreadableError(error)
+    }
+  }
+
+  private loadBackup(): { library: Library; text: string } | null {
+    let text: string
+    try {
+      text = this.read(`${this.file}.bak`)
+    } catch (error) {
+      if (isMissingError(error)) return null
+      throw new LibraryUnreadableError(error)
+    }
+    if (!text.trim()) return null
+    try {
+      return { library: normalizeLibrary(JSON.parse(text)), text }
+    } catch {
+      return null
+    }
+  }
+
+  private restore(text: string): void {
+    try {
+      writeTextDurablySync(this.file, text, { backup: false })
+    } catch (error) {
+      // The library is in memory and the .bak is still there; the next save retries.
+      console.error('Could not restore library.json from its backup', error)
     }
   }
 
   save(library: Library): Promise<void> {
     const text = JSON.stringify(normalizeLibrary(library), null, 1)
+    const sequence = ++this.writeSequence
     const run = async () => {
-      const temp = `${this.file}.${process.pid}.tmp`
-      await fsp.writeFile(temp, text, 'utf8')
-      for (let attempt = 0; ; attempt++) {
-        try {
-          await fsp.rename(temp, this.file)
-          return
-        } catch (error) {
-          // Windows can briefly lock the target (antivirus, indexer). Retry a few times.
-          if (attempt >= 5) throw error
-          await sleep(40 * (attempt + 1))
-        }
-      }
+      if (sequence !== this.writeSequence) return
+      await writeTextDurably(this.file, text, { shouldWrite: () => sequence === this.writeSequence })
     }
     this.queue = this.queue.then(run, run)
     return this.queue
@@ -152,13 +255,26 @@ export class LibraryStore {
 
   saveSync(library: Library): void {
     const text = JSON.stringify(normalizeLibrary(library), null, 1)
-    const temp = `${this.file}.${process.pid}.sync.tmp`
-    writeFileSync(temp, text, 'utf8')
-    try {
-      renameSync(temp, this.file)
-    } catch (error) {
-      try { unlinkSync(temp) } catch { /* ignore */ }
-      throw error
-    }
+    // A sync save is the newest state; any in-flight async save must not finish after it.
+    const sequence = ++this.writeSequence
+    writeTextDurablySync(this.file, text, { shouldWrite: () => sequence === this.writeSequence })
+  }
+}
+
+/** True when a directory exists and can be opened (used to mark disconnected series). */
+export async function directoryExists(path: string, timeoutMs = 5000): Promise<boolean> {
+  let timer: NodeJS.Timeout | undefined
+  try {
+    const stat = await Promise.race([
+      fsp.stat(path),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error('Folder check timed out')), timeoutMs)
+      })
+    ])
+    return stat.isDirectory()
+  } catch {
+    return false
+  } finally {
+    clearTimeout(timer)
   }
 }

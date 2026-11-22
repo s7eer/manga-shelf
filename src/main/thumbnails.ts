@@ -25,8 +25,12 @@ export class ThumbnailStore {
     }
     const target = join(this.directory, name)
     const temp = `${target}.${process.pid}.tmp`
-    await fsp.writeFile(temp, bytes)
-    await fsp.rename(temp, target)
+    try {
+      await fsp.writeFile(temp, bytes)
+      await fsp.rename(temp, target)
+    } finally {
+      await fsp.unlink(temp).catch(() => {})
+    }
     return `manga://thumb/${name}`
   }
 }
