@@ -35,6 +35,14 @@ export interface Series {
   addedAt: number
   /** chapterKey → variant name the reader last chose for that chapter (absent = main file). */
   preferredVariants?: Record<string, string>
+  /** volume number → custom cover file name in userData/covers (absent = page 1 of the volume). */
+  customCovers?: Record<string, string>
+}
+
+export interface CoverCandidate {
+  volume: number
+  path: string
+  file: string
 }
 
 export interface Progress {
@@ -122,6 +130,14 @@ export interface MangaShelfApi {
   setGpuAcceleration(on: boolean): Promise<AppSettings>
   relaunch(): void
   onFolderChanged(listener: (rootPath: string) => void): () => void
+  pickCoverImage(): Promise<string | null>
+  pickCoverFolder(): Promise<string | null>
+  /** Copy an image into userData/covers; returns the stored file name. */
+  importCover(seriesId: string, volume: number, path: string): Promise<string>
+  scanCoverFolder(path: string): Promise<CoverCandidate[]>
+  removeCover(name: string): Promise<void>
+  /** Absolute path of a dropped file (drag and drop). */
+  pathForFile(file: File): string
 }
 
 export const emptyLibrary = (): Library => ({

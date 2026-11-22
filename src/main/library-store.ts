@@ -41,6 +41,9 @@ function normalizeSeries(raw: unknown): Series | null {
     addedAt: num(raw.addedAt) ?? Date.now(),
     preferredVariants: isObject(raw.preferredVariants)
       ? Object.fromEntries(Object.entries(raw.preferredVariants).filter((e): e is [string, string] => typeof e[1] === 'string'))
+      : undefined,
+    customCovers: isObject(raw.customCovers)
+      ? Object.fromEntries(Object.entries(raw.customCovers).filter((e): e is [string, string] => /^\d+$/.test(e[0]) && typeof e[1] === 'string'))
       : undefined
   }
 }

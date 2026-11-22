@@ -1,6 +1,7 @@
 import { useEffect, useState, useSyncExternalStore, type RefObject } from 'react'
 import type { Chapter, Series } from '../../../shared/types'
-import { chapterFileUrl, documentPool, openDocument } from './documents'
+import type { Volume } from '../../../shared/volumes'
+import { chapterFileUrl, documentPool, openDocument, type OpenedDocument } from './documents'
 
 /** Width of a normal cover thumbnail (used by shelf cards and the hero's base layer). */
 export const THUMB_WIDTH = 480
@@ -69,10 +70,7 @@ export function ensureThumbnail(series: Series, chapter: Chapter, size: Thumbnai
   if (existing) return existing
   const job = chain.then(async () => {
     const url = chapterFileUrl(series.rootPath, chapter.file)
-    const shared = documentPool.has(url)
-    const opened = shared ? await documentPool.get(url) : await openDocument(url)
-    try {
-      const { doc } = opened
+    const render = async (doc: OpenedDocument['doc']): Promise<string> => {
       onPageCount?.(series.id, chapter.key, doc.numPages)
       const page = await doc.getPage(1)
       const base = page.getViewport({ scale: 1 })
@@ -90,8 +88,15 @@ export function ensureThumbnail(series: Series, chapter: Chapter, size: Thumbnai
       known.add(name)
       notify()
       return thumbUrl(name)
+    }
+    // If the reader already has this file open, lease its document so a memory recycle
+    // cannot destroy it while the canvas is being painted.
+    if (documentPool.has(url)) return documentPool.withDocument(url, render)
+    const opened = await openDocument(url)
+    try {
+      return await render(opened.doc)
     } finally {
-      if (!shared) await opened.doc.loadingTask.destroy()
+      await opened.doc.loadingTask.destroy()
     }
   }).catch((error) => {
     console.warn('thumbnail failed', chapter.file, error)
@@ -149,4 +154,21 @@ export function useThumbnail(
   }, [visible, series, chapter, name, size])
 
   return name && known.has(name) ? thumbUrl(name) : null
+}
+
+export const customCoverUrl = (name: string): string => `manga://cover/${encodeURIComponent(name)}`
+
+/**
+ * Cover for a volume: the user's custom image if one is set, otherwise page 1 of
+ * the volume's first chapter (generated lazily as a thumbnail).
+ */
+export function useVolumeCover(
+  series: Series | undefined,
+  volume: Volume | undefined,
+  ref?: RefObject<Element | null>,
+  size: ThumbnailSize = 'cover'
+): string | null {
+  const custom = volume ? series?.customCovers?.[String(volume.number)] : undefined
+  const generated = useThumbnail(series, custom ? undefined : volume?.chapters[0], ref, size)
+  return custom ? customCoverUrl(custom) : generated
 }

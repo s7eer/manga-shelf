@@ -2,6 +2,7 @@ import { createReadStream, promises as fsp } from 'node:fs'
 import { extname, join, resolve, sep } from 'node:path'
 import { Readable } from 'node:stream'
 import { protocol } from 'electron'
+import { COVER_NAME } from './covers'
 
 export const SCHEME = 'manga'
 
@@ -30,6 +31,10 @@ const MIME: Record<string, string> = {
   '.json': 'application/json',
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.gif': 'image/gif',
+  '.avif': 'image/avif',
   '.webp': 'image/webp',
   '.woff2': 'font/woff2',
   '.woff': 'font/woff',
@@ -42,6 +47,8 @@ export interface ProtocolOptions {
   /** Directory of the built renderer, served at manga://app/ (production only). */
   rendererDir: string
   thumbnailDir: string
+  /** Custom volume covers, served at manga://cover/<name>. */
+  coverDir: string
   contentSecurityPolicy: string
   /** Only files under these roots may be served. */
   isAllowedFile(path: string): boolean
@@ -123,6 +130,12 @@ export function installProtocol(options: ProtocolOptions): void {
       const name = decodeURIComponent(url.pathname.slice(1))
       if (!/^[A-Za-z0-9_.-]+\.webp$/.test(name)) return new Response('Bad name', { status: 400, headers: CORS })
       return serveFile(request, join(options.thumbnailDir, name))
+    }
+
+    if (url.host === 'cover') {
+      const name = decodeURIComponent(url.pathname.slice(1))
+      if (!COVER_NAME.test(name)) return new Response('Bad name', { status: 400, headers: CORS })
+      return serveFile(request, join(options.coverDir, name))
     }
 
     if (url.host === 'app') {

@@ -1,7 +1,7 @@
-import { useEffect, useLayoutEffect, useRef } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type DragEvent } from 'react'
 import { chapterRangeLabel } from '../../../shared/volumes'
 import { variantLabel } from '../../../shared/scan-rules'
-import { readSet, useLibrary, volumesOf } from '../state/library'
+import { hasBackend, readSet, useLibrary, volumesOf } from '../state/library'
 import { useNav } from '../state/nav'
 import { DOOR, play, prefersReducedMotion } from '../state/motion'
 import { Cover, plural, SeriesTitle } from '../components/common'
@@ -39,7 +39,9 @@ function animateBook(source: DOMRect, target: HTMLElement, panel: HTMLElement | 
 }
 
 export function DetailView({ seriesId, volumeNumber }: { seriesId: string; volumeNumber: number }) {
-  const { library, removeBookmark, setChapterMeta } = useLibrary()
+  const { library, removeBookmark, setChapterMeta, setCustomCover } = useLibrary()
+  const [dropping, setDropping] = useState(false)
+  const [coverError, setCoverError] = useState('')
   const { navigate, transition } = useNav()
   const coverRef = useRef<HTMLElement>(null)
   const panelRef = useRef<HTMLDivElement>(null)
@@ -62,6 +64,32 @@ export function DetailView({ seriesId, volumeNumber }: { seriesId: string; volum
   if (!series || !volume) return <p className="micro">This volume is no longer available.</p>
 
   const read = readSet(library, series.id)
+  const customCover = series.customCovers?.[String(volume.number)]
+
+  const applyCover = async (path: string) => {
+    setCoverError('')
+    try {
+      setCustomCover(series.id, volume.number, await window.mangaShelf.importCover(series.id, volume.number, path))
+    } catch (e) {
+      setCoverError(e instanceof Error ? e.message.replace(/^Error invoking remote method [^:]+: (Error: )?/, '') : String(e))
+    }
+  }
+  const chooseCover = async () => {
+    const path = await window.mangaShelf.pickCoverImage()
+    if (path) await applyCover(path)
+  }
+  const onCoverDragOver = (event: DragEvent) => {
+    if (!hasBackend() || !event.dataTransfer.types.includes('Files')) return
+    event.preventDefault()
+    event.dataTransfer.dropEffect = 'copy'
+    setDropping(true)
+  }
+  const onCoverDrop = (event: DragEvent) => {
+    event.preventDefault()
+    setDropping(false)
+    const file = event.dataTransfer.files[0]
+    if (file) void applyCover(window.mangaShelf.pathForFile(file))
+  }
   const progress = library.progress[series.id]
   const bookmark = progress && volume.chapters.some((c) => c.key === progress.chapterKey) ? progress : null
   const readCount = volume.chapters.filter((c) => read.has(c.key)).length
@@ -76,8 +104,21 @@ export function DetailView({ seriesId, volumeNumber }: { seriesId: string; volum
 
   return (
     <div className="detail-layout">
-      <div className="book-display" id="book-display">
+      <div
+        className={`book-display${dropping ? ' is-dropping' : ''}`}
+        id="book-display"
+        onDragOver={onCoverDragOver}
+        onDragLeave={() => setDropping(false)}
+        onDrop={onCoverDrop}
+      >
         <Cover ref={coverRef} series={series} volume={volume} kind="detail" lazy={false} />
+        {hasBackend() && (
+          <div className="cover-tools">
+            <button type="button" className="reader-control small" onClick={chooseCover} data-focus-key="choose-cover">Choose cover image&#8230;</button>
+            {customCover && <button type="button" className="reader-control small" onClick={() => setCustomCover(series.id, volume.number, null)}>Use page 1</button>}
+          </div>
+        )}
+        {coverError && <p className="dialog-error" role="alert">{coverError}</p>}
       </div>
       <div className="detail-panel" ref={panelRef}>
         <p className="eyebrow" id="detail-series"><SeriesTitle title={series.title} /></p>
