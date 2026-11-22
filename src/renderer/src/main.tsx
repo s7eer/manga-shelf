@@ -1,0 +1,26 @@
+import { StrictMode } from 'react'
+import { createRoot } from 'react-dom/client'
+import './styles/fonts'
+import './styles/prototype.css'
+import './styles/app.css'
+import { LibraryProvider } from './state/library'
+import { NavProvider } from './state/nav'
+import { App } from './App'
+import { documentPool } from './pdf/documents'
+import { pageRenderer } from './pdf/renderer'
+
+// Read-only counters used by the memory tests.
+;(window as unknown as Record<string, unknown>).__mangaShelfDebug = async () => ({
+  renderer: pageRenderer.stats(),
+  documents: await documentPool.stats()
+})
+
+createRoot(document.getElementById('root')!).render(
+  <StrictMode>
+    <LibraryProvider>
+      <NavProvider>
+        <App />
+      </NavProvider>
+    </LibraryProvider>
+  </StrictMode>
+)

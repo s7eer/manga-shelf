@@ -1,0 +1,37 @@
+import { useSyncExternalStore } from 'react'
+
+const query = typeof window !== 'undefined' ? window.matchMedia('(prefers-reduced-motion: reduce)') : null
+
+export const prefersReducedMotion = (): boolean => !!query?.matches
+
+export function useReducedMotion(): boolean {
+  return useSyncExternalStore(
+    (listener) => {
+      query?.addEventListener('change', listener)
+      return () => query?.removeEventListener('change', listener)
+    },
+    prefersReducedMotion
+  )
+}
+
+export const DOOR = { duration: 420, easing: 'cubic-bezier(.2,.75,.22,1)' }
+
+const running = new Set<Animation>()
+
+/** Element.animate that is tracked so every running animation can be cancelled at once. */
+export function play(element: Element, frames: Keyframe[], options: KeyframeAnimationOptions): Animation {
+  const animation = element.animate(frames, options)
+  running.add(animation)
+  const done = () => running.delete(animation)
+  animation.finished.then(done, done)
+  return animation
+}
+
+export function clearMotion(): void {
+  for (const animation of running) animation.cancel()
+  running.clear()
+}
+
+query?.addEventListener('change', (event) => {
+  if (event.matches) clearMotion()
+})

@@ -1,0 +1,1384 @@
+<title>Manga Shelf</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700;800&family=DM+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap');
+:root {
+  color-scheme: dark;
+  --bg: #131110;
+  --surface: #1b1716;
+  --raised: #241e1c;
+  --edge: #372b27;
+  --line: #322623;
+  --ink: #0f0b0c;
+  --text: #f4ebe4;
+  --soft: #c6b6ac;
+  --muted: #a6968c;
+  --dim: #6f5d55;
+  --red: #f16b58;
+  --on-red: #200f0c;
+  --rose: #9e352f;
+  --maroon: #471817;
+  --shadow: #080506c9;
+  --clear: transparent;
+  --wash: #e7ae8d10;
+  --veil: #140d0e79;
+  --white-ink: #eee6df;
+  --ash: #a6a0a0;
+  --dark-ash: #665a5d;
+  --deep-ash: #342b30;
+  --paper: #e7daca;
+  --paper-light: #f7edde;
+  --panel-ink: #342828;
+  --panel-mid: #9c8580;
+  --panel-dark: #624e50;
+  --wood-dark: #24140f;
+  --wood: #492b20;
+  --wood-mid: #5b3628;
+  --wood-light: #784a36;
+  --wood-gold: #a76b4b;
+  --gold: #dbb082;
+  --leaf: #bfcb9b;
+  --font: 'DM Sans', system-ui, sans-serif;
+  --display: 'Barlow Condensed', 'Arial Narrow', Impact, sans-serif;
+  --mono: 'IBM Plex Mono', Consolas, monospace;
+}
+*, *::before, *::after { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 400 15px/1.5 var(--font);
+  background-image: radial-gradient(ellipse at 48% 0%, var(--wash), var(--clear) 63%);
+}
+button { font: inherit; color: inherit; }
+button:focus-visible, [tabindex="0"]:focus-visible {
+  outline: 2px solid var(--red);
+  outline-offset: 4px;
+}
+button:disabled { cursor: default; opacity: .38; }
+button:not(:disabled) { cursor: pointer; }
+[hidden] { display: none !important; }
+h1, h2, h3, p { margin: 0; }
+canvas { display: block; width: 100%; height: 100%; }
+.shell {
+  width: min(100%, 1200px);
+  margin-inline: auto;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 0 20px;
+}
+.topbar {
+  min-height: 70px;
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  border-bottom: 1px solid var(--line);
+  margin-block-end: 30px;
+}
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 11px;
+  padding: 0;
+  background: none;
+  border: 0;
+  font: 800 25px/1 var(--display);
+  text-transform: uppercase;
+  letter-spacing: .055em;
+  white-space: nowrap;
+}
+.brand-mark {
+  display: grid;
+  place-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 7px;
+  background: var(--red);
+}
+.brand-mark::after, .books-icon {
+  content: '';
+  display: block;
+  width: 15px;
+  height: 15px;
+  background: repeating-linear-gradient(90deg, currentColor 0 3px, var(--clear) 3px 6px);
+  transform: skewY(-11deg);
+}
+.brand-mark::after { color: var(--on-red); }
+.topbar-label {
+  margin-inline-start: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.topbar-label::before, .status-dot {
+  content: '';
+  width: 6px;
+  height: 6px;
+  background: var(--red);
+  border-radius: 50%;
+}
+.eyebrow, .topbar-label, .micro, .cover-index, .tag, .folio {
+  font: 500 11px/1.4 var(--mono);
+  letter-spacing: .12em;
+  text-transform: uppercase;
+}
+.eyebrow { color: var(--red); }
+.micro { color: var(--muted); }
+.button, .back, .read-link, .reader-control, .icon-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  border-radius: 6px;
+  transition: background .18s, border-color .18s, color .18s;
+}
+.button { background: var(--red); color: var(--on-red); border: 1px solid var(--red); font-weight: 800; padding: 9px 15px; }
+.button:hover { background: var(--text); border-color: var(--text); }
+.back, .reader-control, .icon-button {
+  background: var(--surface);
+  border: 1px solid var(--edge);
+  padding: 7px 11px;
+  color: var(--soft);
+  font-size: 13px;
+  font-weight: 600;
+}
+.back:hover, .reader-control:hover:not(:disabled), .icon-button:hover {
+  background: var(--raised);
+  border-color: var(--dim);
+  color: var(--text);
+}
+.nav-row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-block-end: 20px; }
+.hero {
+  isolation: isolate;
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  align-items: stretch;
+  min-height: 306px;
+  border: 1px solid var(--edge);
+  border-radius: 13px;
+  background: var(--wood-dark);
+}
+.hero-art, .hero::after { position: absolute; inset: 0; z-index: -1; }
+.hero-art { left: 38%; }
+.hero::after {
+  content: '';
+  background: linear-gradient(90deg, var(--wood-dark) 17%, var(--wood-dark) 36%, var(--veil) 60%, var(--clear) 82%),
+    linear-gradient(0deg, var(--shadow), var(--clear) 46%);
+}
+.hero-content {
+  padding: clamp(22px, 3.9vw, 46px);
+  width: min(100%, 540px);
+  align-self: center;
+}
+.hero-content .eyebrow { display: flex; align-items: center; gap: 9px; }
+.hero h1 { font: 800 clamp(54px, 7vw, 96px)/.88 var(--display); letter-spacing: -.018em; text-transform: uppercase; margin-block: 12px 13px; }
+.accent { color: var(--red); }
+.hero-details { color: var(--soft); font-size: 14px; }
+.hero-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 13px 17px; margin-block-start: 22px; }
+.hero-progress { display: grid; gap: 6px; }
+.meter { width: 98px; height: 3px; border-radius: 4px; background: var(--dim); overflow: hidden; }
+.meter span { display: block; width: var(--progress, 0%); height: 100%; background: var(--red); }
+.hero-volume {
+  position: absolute;
+  right: 18px;
+  bottom: 15px;
+  color: var(--soft);
+  border: 1px solid var(--wood-light);
+  background: var(--shadow);
+  border-radius: 4px;
+  padding: 5px 8px;
+}
+.library-head {
+  margin-block: 27px 14px;
+  display: flex;
+  align-items: end;
+  justify-content: space-between;
+  gap: 10px;
+}
+.section-title { font: 800 clamp(40px, 6vw, 58px)/.95 var(--display); text-transform: uppercase; letter-spacing: .01em; }
+.library-head .micro { padding-block-end: 3px; }
+.collection { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: stretch; gap: 16px; }
+.series-card, .add-card {
+  width: 100%;
+  text-align: left;
+  border: 1px solid var(--edge);
+  border-radius: 10px;
+}
+.series-card {
+  padding: 0;
+  background: var(--surface);
+  transform: perspective(850px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg));
+  transition: transform .22s ease-out, border-color .2s, box-shadow .2s;
+}
+.series-card:hover {
+  border-color: var(--rose);
+  box-shadow: 0 14px 30px var(--shadow);
+  transition-duration: .1s;
+}
+.cover {
+  position: relative;
+  display: block;
+  isolation: isolate;
+  height: 235px;
+  overflow: hidden;
+  border-radius: 9px 9px 0 0;
+  background: var(--maroon);
+}
+.cover canvas, .cover::after { position: absolute; inset: 0; z-index: -1; }
+.cover::after {
+  content: '';
+  background: linear-gradient(180deg, var(--veil), var(--clear) 29%, var(--clear) 47%, var(--shadow) 100%);
+}
+.cover-index {
+  position: absolute;
+  top: 10px;
+  left: 11px;
+  background: var(--shadow);
+  color: var(--text);
+  padding: 4px 6px;
+  border: 1px solid var(--dim);
+  border-radius: 3px;
+  font-size: 9px;
+}
+.cover-name {
+  display: block;
+  position: absolute;
+  left: 11px;
+  right: 9px;
+  bottom: 8px;
+  color: var(--text);
+  font: 800 clamp(31px, 4vw, 47px)/.79 var(--display);
+  letter-spacing: -.01em;
+  text-transform: uppercase;
+  text-shadow: 1px 3px 8px var(--ink);
+}
+.cover-name span { color: var(--red); }
+.cover-name { overflow-wrap: anywhere; }
+.card-name, .section-title, .hero h1 { overflow-wrap: anywhere; }
+.card-details {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 8px;
+  padding: 12px;
+}
+.card-name { display: block; font-weight: 800; font-size: 15px; }
+.card-meta { display: block; color: var(--muted); font-size: 12px; margin-block-start: 2px; }
+.card-arrow { color: var(--red); font-size: 18px; }
+.add-card {
+  min-height: 200px;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  text-align: center;
+  gap: 6px;
+  border-style: dashed;
+  border-color: var(--dim);
+  background: var(--surface);
+  transition: background .2s, border-color .2s;
+}
+.add-card:hover { background: var(--raised); border-color: var(--red); }
+.add-icon {
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  border: 1px solid var(--edge);
+  background: var(--raised);
+  color: var(--red);
+  border-radius: 10px;
+  font-size: 25px;
+  margin-block-end: 6px;
+}
+.add-card strong { font-size: 15px; }
+.add-card small { color: var(--muted); font-size: 12px; }
+.footer {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  color: var(--muted);
+  font-size: 12px;
+  border-top: 1px solid var(--line);
+  margin-block-start: 23px;
+  padding-block-start: 15px;
+}
+.footer .books-icon { color: var(--dim); flex: none; height: 10px; }
+.view { min-width: 0; }
+.view:focus { outline: none; }
+.shelf-head { margin-block-end: 20px; }
+.shelf-head .eyebrow, .detail-panel .eyebrow { margin-block-end: 7px; }
+.shelf-toolbar {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-block: 13px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.legend { display: flex; flex-wrap: wrap; gap: 14px; }
+.legend b { color: var(--leaf); }
+.legend .accent { font-size: 16px; line-height: 1; }
+.shelf-frame {
+  border-radius: 8px;
+  border: 1px solid var(--wood-light);
+  background: var(--wood-dark);
+  box-shadow: 0 14px 35px var(--shadow), inset 0 0 25px var(--ink);
+  overflow: hidden;
+}
+.shelf-scroll { overflow-x: auto; scrollbar-color: var(--wood-light) var(--wood-dark); }
+.shelf-room {
+  min-width: max-content;
+  perspective: 900px;
+  background: repeating-linear-gradient(90deg, var(--clear) 0 138px, var(--shadow) 139px 141px),
+    repeating-linear-gradient(92deg, var(--clear) 0 3px, var(--wash) 5px 7px),
+    linear-gradient(0deg, var(--wood) 0, var(--wood-dark) 80%);
+  padding-block-start: 52px;
+}
+.shelf-books {
+  display: flex;
+  align-items: end;
+  min-width: max-content;
+  justify-content: center;
+  gap: 4px;
+  padding-inline: 18px;
+  transform-style: preserve-3d;
+}
+.shelf-plank {
+  height: 31px;
+  border-top: 7px solid var(--wood-gold);
+  background: repeating-linear-gradient(178deg, var(--clear) 0 3px, var(--wash) 4px 5px),
+    linear-gradient(var(--wood-light), var(--wood));
+  box-shadow: inset 0 -4px var(--shadow);
+}
+.spine {
+  --binding: var(--deep-ash);
+  flex: 0 0 clamp(48px, 5vw, 64px);
+  width: clamp(48px, 5vw, 64px);
+  height: var(--height, 230px);
+  border: 1px solid var(--dim);
+  border-radius: 4px 5px 2px 2px;
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex-direction: column;
+  gap: 9px;
+  padding-block: 10px 9px;
+  padding-inline: 1px;
+  color: var(--text);
+  background: linear-gradient(90deg, var(--shadow), var(--clear) 22%, var(--clear) 76%, var(--shadow)),
+    repeating-linear-gradient(17deg, var(--clear) 0 3px, var(--wash) 4px 5px), var(--binding);
+  box-shadow: 3px 1px 7px var(--shadow);
+  transition: transform .22s, box-shadow .22s;
+}
+.spine.is-light { --binding: var(--paper); color: var(--ink); }
+.spine.is-red { --binding: var(--maroon); }
+.spine:hover, .spine:focus-visible {
+  z-index: 1;
+  transform: translate3d(0, -10px, 24px) rotateY(-7deg);
+  box-shadow: 8px 14px 13px var(--shadow);
+}
+.spine:focus-visible { outline-offset: 1px; }
+.spine-number { font: 800 31px/.9 var(--display); }
+.spine-title {
+  writing-mode: vertical-rl;
+  max-block-size: 24px;
+  max-inline-size: 148px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font: 800 17px/1 var(--display);
+  letter-spacing: .025em;
+  text-transform: uppercase;
+}
+.spine-band {
+  margin-block-start: auto;
+  width: 100%;
+  color: var(--text);
+  background: var(--rose);
+  font: 600 11px/18px var(--mono);
+  min-height: 18px;
+}
+.spine.finished .spine-band { color: var(--leaf); background: var(--deep-ash); }
+.ribbon {
+  width: 12px;
+  height: 25px;
+  position: absolute;
+  top: -15px;
+  right: 6px;
+  background: var(--red);
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 75%, 0 100%);
+  transform: rotate(8deg);
+}
+.detail-layout {
+  display: grid;
+  grid-template-columns: minmax(220px, 330px) minmax(0, 1fr);
+  gap: clamp(20px, 5vw, 66px);
+  align-items: start;
+  max-width: 920px;
+  margin-inline: auto;
+}
+.book-display { perspective: 900px; }
+.detail-cover {
+  height: auto;
+  aspect-ratio: .72;
+  margin: 0;
+  border-radius: 7px 13px 13px 7px;
+  border: 1px solid var(--dim);
+  box-shadow: -5px 4px 0 var(--wood-light), 8px 13px 27px var(--shadow);
+  transform-origin: left center;
+  transform: rotateY(-7deg);
+}
+.detail-cover .cover-name { font-size: clamp(39px, 6vw, 67px); left: 15px; }
+.detail-cover .cover-index { font-size: 11px; }
+.detail-panel { min-width: 0; }
+.detail-panel .section-title { margin-block-end: 4px; }
+.detail-sub { color: var(--soft); margin-block-end: 14px; }
+.chapter-head {
+  margin-block: 20px 4px;
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 5px;
+  border-bottom: 1px solid var(--edge);
+  padding-block-end: 7px;
+}
+.chapter-head h2 { font: 700 25px/1 var(--display); text-transform: uppercase; }
+.chapters {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 13px;
+}
+.chapter-button {
+  width: 100%;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 4px;
+  text-align: left;
+  background: none;
+  border: 0;
+  border-bottom: 1px solid var(--edge);
+  padding: 7px 2px;
+  color: var(--soft);
+  font-size: 13px;
+}
+.chapter-button:hover { color: var(--red); }
+.chapter-button span:last-child { color: var(--red); }
+.reader-head { display: flex; align-items: end; flex-wrap: wrap; justify-content: space-between; gap: 7px 15px; margin-block-end: 13px; }
+.reader-head .section-title { font-size: clamp(32px, 6vw, 52px); }
+.reader-hint { color: var(--muted); font-size: 12px; }
+.reader-stage {
+  max-width: min(100%, 780px);
+  margin-inline: auto;
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  perspective: 1400px;
+  touch-action: pan-y;
+  user-select: none;
+  border-radius: 5px;
+  box-shadow: 0 10px 30px var(--shadow);
+}
+.page-button {
+  appearance: none;
+  position: relative;
+  width: 100%;
+  min-width: 0;
+  aspect-ratio: .78;
+  padding: 0;
+  display: grid;
+  background: var(--paper);
+  color: var(--panel-ink);
+  border: 1px solid var(--panel-mid);
+}
+.page-button:disabled { opacity: 1; }
+.page-button:first-child { border-radius: 5px 0 0 5px; background: linear-gradient(90deg, var(--paper-light) 84%, var(--paper)); }
+.page-button:nth-child(2) { border-radius: 0 5px 5px 0; background: linear-gradient(90deg, var(--paper), var(--paper-light) 16%); }
+.page-button:focus-visible { z-index: 1; outline-offset: -3px; }
+.page-button:hover:not(:disabled) .folio { text-decoration: underline; }
+.page-button canvas { position: absolute; inset: 0; }
+.folio {
+  position: absolute;
+  bottom: 2%;
+  left: 6%;
+  right: 6%;
+  font-size: clamp(8px, 1.5vw, 12px);
+}
+.flip-leaf {
+  width: 50%;
+  height: 100%;
+  position: absolute;
+  inset-block: 0;
+  pointer-events: none;
+  z-index: 2;
+  transform-style: preserve-3d;
+}
+.flip-face {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+  backface-visibility: hidden;
+}
+.flip-face.reverse {
+  transform: rotateY(180deg);
+}
+.flip-leaf.forward { left: 0; transform-origin: right; }
+.flip-leaf.backward { right: 0; transform-origin: left; }
+.reader-bottom { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 6px; max-width: 780px; margin: 13px auto 0; }
+.reader-bottom .reader-control:first-child { justify-self: start; }
+.reader-bottom .reader-control:last-child { justify-self: end; }
+.reader-counter { text-align: center; color: var(--soft); font: 500 clamp(10px, 2.3vw, 13px)/1.45 var(--mono); }
+#add-dialog {
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--dim);
+  border-radius: 10px;
+  padding: 22px;
+  width: min(calc(100% - 32px), 420px);
+  box-shadow: 0 15px 35px var(--shadow);
+}
+#add-dialog::backdrop { background: var(--shadow); }
+.dialog-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-block-end: 12px; }
+.dialog-head h2 { font: 800 38px/.95 var(--display); text-transform: uppercase; }
+.add-label { display: grid; gap: 6px; margin-block: 14px; color: var(--soft); }
+.add-label input {
+  min-width: 0;
+  width: 100%;
+  border: 1px solid var(--dim);
+  border-radius: 5px;
+  padding: 8px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+}
+.add-label input:focus-visible { outline: 2px solid var(--red); outline-offset: 2px; }
+.dialog-note { color: var(--muted); font-size: 13px; }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
+@media (max-width: 780px) {
+  .collection { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .topbar { margin-block-end: 21px; }
+  .cover { height: 190px; }
+  .detail-cover { height: auto; }
+}
+@media (max-width: 500px) {
+  .topbar { min-height: 58px; }
+  .topbar-label { font-size: 9px; letter-spacing: .07em; }
+  .hero { min-height: 290px; }
+  .hero-art { left: 25%; opacity: .75; }
+  .hero::after { background: linear-gradient(90deg, var(--wood-dark) 0%, var(--veil) 67%, var(--clear)), linear-gradient(0deg, var(--wood-dark), var(--clear) 42%); }
+  .hero h1 { max-width: 260px; }
+  .hero-volume { display: none; }
+  .collection { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 11px; }
+  .cover { height: 172px; }
+  .cover-name { font-size: clamp(26px, 7.8vw, 37px); }
+  .card-details { padding: 8px; gap: 4px; }
+  .card-name { font-size: 13px; }
+  .card-meta { font-size: 11px; }
+  .add-card { min-height: 104px; }
+  .add-card:nth-child(odd) { grid-column: 1 / -1; }
+  .add-icon { width: 31px; height: 31px; margin: 0; }
+  .detail-layout { grid-template-columns: 1fr; }
+  .detail-cover { height: auto; width: min(60%, 245px); margin-inline: auto; }
+  .detail-cover .cover-name { font-size: clamp(30px, 9vw, 47px); }
+  .reader-control { padding-inline: 7px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition-duration: 0s !important; animation-duration: 0s !important; }
+  .series-card { transform: none; }
+}
+</style>
+<div class="shell">
+  <header class="topbar">
+    <button type="button" class="brand" id="home"><span class="brand-mark" aria-hidden="true"></span>Manga Shelf</button>
+    <span class="topbar-label">Personal library</span>
+  </header>
+  <main id="scene">
+    <section class="view" id="library" tabindex="-1" aria-labelledby="library-title">
+      <div class="hero">
+        <div class="hero-art"><canvas id="hero-art" aria-hidden="true"></canvas></div>
+        <div class="hero-content">
+          <p class="eyebrow"><span class="status-dot"></span>Continue reading</p>
+          <h1 id="hero-title">Tokyo Ghoul<span class="accent">:re</span></h1>
+          <p class="hero-details" id="hero-details">Chapter 37 &#183; Volume 4</p>
+          <div class="hero-actions">
+            <button type="button" class="button" id="resume">Resume reading <span aria-hidden="true">&#8594;</span></button>
+            <div class="hero-progress"><span class="micro" id="hero-page">Page 6 of 19</span><div class="meter" aria-hidden="true"><span id="hero-meter" style="--progress:31.6%"></span></div></div>
+          </div>
+        </div>
+        <span class="micro hero-volume" id="hero-volume">Vol. 04</span>
+      </div>
+      <div class="library-head">
+        <h2 class="section-title" id="library-title">Your library</h2>
+        <span class="micro" id="series-count">02 series</span>
+      </div>
+      <div class="collection" id="collection">
+        <button type="button" class="add-card" id="add">
+          <span class="add-icon" aria-hidden="true">+</span>
+          <strong>Add manga</strong>
+          <small>Create a demo entry</small>
+        </button>
+      </div>
+    </section>
+    <section class="view" id="shelf" tabindex="-1" aria-labelledby="shelf-title" hidden>
+      <div class="nav-row"><button type="button" class="back" data-back><span aria-hidden="true">&#8592;</span> Library</button></div>
+      <div class="shelf-head">
+        <p class="eyebrow">Bookshelf</p>
+        <h1 class="section-title" id="shelf-title"></h1>
+        <div class="shelf-toolbar">
+          <span id="shelf-count"></span>
+          <div class="legend"><span><b aria-hidden="true">&#10003;</b> Finished</span><span><b class="accent" aria-hidden="true">&#9873;</b> In progress</span></div>
+        </div>
+      </div>
+      <div class="shelf-frame">
+        <div class="shelf-scroll" tabindex="0" aria-label="Volume shelf">
+          <div class="shelf-room"><div class="shelf-books" id="shelf-books"></div><div class="shelf-plank"></div></div>
+        </div>
+      </div>
+    </section>
+    <section class="view" id="detail" tabindex="-1" aria-labelledby="detail-title" hidden>
+      <div class="nav-row"><button type="button" class="back" data-back><span aria-hidden="true">&#8592;</span> Bookshelf</button></div>
+      <div class="detail-layout">
+        <div class="book-display" id="book-display"></div>
+        <div class="detail-panel">
+          <p class="eyebrow" id="detail-series"></p>
+          <h1 class="section-title" id="detail-title"></h1>
+          <p class="detail-sub" id="detail-sub"></p>
+          <button type="button" class="button" id="read">Read <span aria-hidden="true">&#8594;</span></button>
+          <div class="chapter-head"><h2>Chapters</h2><span class="micro">Demo chapter split</span></div>
+          <ol class="chapters" id="chapters"></ol>
+        </div>
+      </div>
+    </section>
+    <section class="view" id="reader" tabindex="-1" aria-labelledby="reader-title" hidden>
+      <div class="nav-row"><button type="button" class="back" id="reader-back" data-back></button></div>
+      <div class="reader-head">
+        <div><p class="eyebrow" id="reader-series"></p><h1 class="section-title" id="reader-title"></h1></div>
+        <p class="reader-hint" id="reader-hint">Read right to left &#183; &#8592; next &#183; &#8594; previous</p>
+      </div>
+      <div class="reader-stage" id="spread" role="group" aria-label="Manga spread" aria-describedby="reader-hint">
+        <button type="button" class="page-button" id="left-page"><canvas aria-hidden="true"></canvas><span class="folio" aria-hidden="true"></span></button>
+        <button type="button" class="page-button" id="right-page"><canvas aria-hidden="true"></canvas><span class="folio" aria-hidden="true"></span></button>
+      </div>
+      <div class="reader-bottom">
+        <button type="button" class="reader-control" id="next"><span aria-hidden="true">&#8592;</span> Next</button>
+        <p class="reader-counter" id="counter" aria-live="polite"></p>
+        <button type="button" class="reader-control" id="previous">Previous <span aria-hidden="true">&#8594;</span></button>
+      </div>
+    </section>
+  </main>
+  <footer class="footer"><span class="books-icon" aria-hidden="true"></span>Prototype &#8212; covers are placeholders; the real app uses your files and official covers.</footer>
+</div>
+<dialog id="add-dialog" aria-labelledby="add-title">
+  <form id="add-form">
+    <div class="dialog-head"><h2 id="add-title">Add manga</h2><button type="button" class="icon-button" id="close-add" aria-label="Close">&#215;</button></div>
+    <p class="dialog-note">Add a title with one sample volume and generated cover art for this session.</p>
+    <label class="add-label">Series title<input id="new-title" name="title" type="text" maxlength="60" required autocomplete="off"></label>
+    <button type="submit" class="button">Add to library</button>
+  </form>
+</dialog>
+<script>
+'use strict';
+const byId = (id) => document.getElementById(id);
+const make = (tag, className, value) => {
+  const element = document.createElement(tag);
+  if (className) element.className = className;
+  if (value !== undefined) element.textContent = value;
+  return element;
+};
+const motion = matchMedia('(prefers-reduced-motion: reduce)');
+const viewNames = ['library', 'shelf', 'detail', 'reader'];
+const palette = getComputedStyle(document.documentElement);
+const color = (name) => palette.getPropertyValue('--' + name).trim();
+
+function randomFrom(seed) {
+  return () => {
+    seed = (Math.imul(1664525, seed) + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+}
+
+function polygon(ctx, fill, points, outline, width = 1) {
+  ctx.beginPath();
+  ctx.moveTo(points[0], points[1]);
+  for (let i = 2; i < points.length; i += 2) ctx.lineTo(points[i], points[i + 1]);
+  ctx.closePath();
+  if (fill) { ctx.fillStyle = fill; ctx.fill(); }
+  if (outline) { ctx.strokeStyle = outline; ctx.lineWidth = width; ctx.stroke(); }
+}
+
+function strokes(ctx, tone, width, lines) {
+  ctx.strokeStyle = tone;
+  ctx.lineWidth = width;
+  ctx.beginPath();
+  for (const points of lines) {
+    ctx.moveTo(points[0], points[1]);
+    for (let i = 2; i < points.length; i += 2) ctx.lineTo(points[i], points[i + 1]);
+  }
+  ctx.stroke();
+}
+
+function disc(ctx, fill, x, y, radius) {
+  ctx.fillStyle = fill;
+  ctx.beginPath();
+  ctx.arc(x, y, radius, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+function portrait(ctx, light, seed) {
+  const ink = color('ink');
+  const red = color('red');
+  const rose = color('rose');
+  const ash = color('ash');
+  const charcoal = color('deep-ash');
+  const shaded = color('dark-ash');
+  const white = color('white-ink');
+  const hair = light ? white : charcoal;
+  const hairLow = light ? ash : ink;
+  const hairLine = light ? shaded : ash;
+  const rand = randomFrom(seed + 88);
+  ctx.lineJoin = 'round';
+  polygon(ctx, ink, [0,450,20,374,61,345,124,323,144,265,224,263,257,302,309,316,385,361,431,450]);
+  polygon(ctx, charcoal, [0,450,20,378,65,350,126,326,103,370,151,426,143,450]);
+  polygon(ctx, charcoal, [232,303,283,326,317,353,300,373,360,450,268,450,258,393,228,347]);
+  polygon(ctx, shaded, [23,380,61,351,111,335,94,356,58,363,41,401,15,425]);
+  strokes(ctx, shaded, 1.7, [[20,431,55,399,89,393,112,400], [44,450,72,429,101,422,135,444], [253,333,303,351,292,378,346,441], [281,397,312,433,320,450]]);
+  polygon(ctx, shaded, [132,287,131,331,179,384,221,363,248,323,225,280]);
+  polygon(ctx, ink, [141,272,138,316,166,350,205,369,242,326,234,284]);
+  polygon(ctx, ash, [91,151,112,112,201,82,275,117,302,166,298,226,284,275,245,308,194,328,145,306,113,271,97,224], ink, 4);
+  polygon(ctx, shaded, [199,109,255,109,290,145,303,167,296,229,276,272,236,308,201,321,157,298,141,277,208,283,228,248,232,216]);
+  polygon(ctx, ash, [278,192,316,184,322,194,315,222,302,241,287,241], ink, 4);
+  strokes(ctx, shaded, 3, [[295,222,305,199,315,198], [294,226,306,218]]);
+  polygon(ctx, white, [125,174,151,153,207,154,215,183,202,218,183,242,140,221,113,208]);
+  polygon(ctx, ink, [134,185,155,178,177,183,198,199,174,197,157,191,143,192]);
+  polygon(ctx, ink, [132,200,146,194,165,196,180,202,170,210,153,211,140,207]);
+  polygon(ctx, rose, [138,201,151,197,166,198,175,202,162,207,151,207]);
+  disc(ctx, red, 154, 202, 5);
+  disc(ctx, ink, 155, 202, 2.3);
+  disc(ctx, white, 153, 200, 1.3);
+  strokes(ctx, rose, 1, [[148,210,145,224,134,227,130,235], [163,210,166,219,177,224], [153,213,156,226,150,234]]);
+  polygon(ctx, ink, [104,223,137,237,167,234,198,216,223,225,253,216,290,203,295,243,278,287,247,316,201,328,163,315,127,286,111,257]);
+  polygon(ctx, charcoal, [111,231,141,246,174,244,198,227,218,232,229,248,207,267,189,271,168,262,145,267,126,256]);
+  polygon(ctx, charcoal, [151,282,183,294,208,293,249,281,279,256,275,277,251,306,213,317,182,310]);
+  strokes(ctx, shaded, 1.6, [[133,261,160,276,187,277,223,271,250,257,270,240], [148,289,180,305,211,309,244,298,263,282], [209,271,214,284,220,297]]);
+  for (let i = 0; i < 11; i++) {
+    const x = 146 + i * 10;
+    const y = 264 + 17 * Math.sin(i * .29);
+    strokes(ctx, ash, 1.4, [[x, y, x + 2, y + 8], [x + 3, y, x + 5, y + 7]]);
+  }
+  const silhouette = [63,170,71,134,51,143,71,105,64,91,97,66,96,52,134,55,161,25,186,35,222,13,251,33,274,29,295,52,319,56,316,76,347,97,332,109,357,134,330,140,344,163,316,165,300,194,292,173,278,209,263,178,247,223,231,190,217,179,207,206,201,160,185,184,179,152,156,175,159,151,138,171,127,185,125,165,111,194,103,226,91,191,82,210,77,181];
+  polygon(ctx, hair, silhouette, ink, 4);
+  const locks = [
+    [72,146,95,103,131,75,111,114,94,129,86,170],
+    [93,168,119,119,157,82,137,133,124,150,110,186,103,211],
+    [126,165,148,126,193,82,181,118,155,149],
+    [150,161,172,122,211,99,197,130,179,165,179,152],
+    [199,180,204,136,223,103,230,142,213,169,207,194],
+    [235,189,241,151,260,112,261,155,247,208],
+    [270,190,269,143,279,112,293,144,285,178,279,198],
+    [298,176,294,139,311,104,323,122,315,148],
+    [97,81,138,59,166,39,153,64,124,80],
+    [160,74,185,43,222,23,222,37,201,48],
+    [231,67,251,42,279,48,285,61,262,52],
+    [278,82,307,74,331,95,311,92],
+    [300,102,325,111,344,131,323,131]
+  ];
+  for (const lock of locks) polygon(ctx, hairLow, lock);
+  strokes(ctx, hairLine, 1.15, [[64,138,92,101,119,85], [97,146,114,120,142,99], [109,164,122,141,146,119], [96,191,102,163,108,154], [115,177,131,152,154,131], [145,150,172,106,186,98], [161,155,181,121,199,110], [182,157,195,130,206,118], [207,178,219,138,220,125], [213,161,223,143], [236,177,246,145,251,135], [248,196,253,168], [272,183,274,145,280,128], [290,174,289,150,288,140], [306,153,309,123], [316,147,322,127], [85,105,115,85,151,67], [118,84,154,73,182,58], [151,82,178,66,203,43], [177,79,213,62,235,39], [226,71,250,56,275,59], [246,79,277,68,302,74], [264,89,288,84,312,90], [285,98,308,99,333,116]]);
+  for (let i = 0; i < 40; i++) {
+    const x = 18 + rand() * 113;
+    const y = 378 + rand() * 70;
+    strokes(ctx, shaded, .6, [[x, y, x + rand() * 12, y - rand() * 9]]);
+  }
+  strokes(ctx, rose, 2.5, [[59,354,92,341,112,336], [284,328,311,342,334,355], [236,306,251,298,263,288]]);
+}
+
+function drawCover(canvas, series, volume, kind) {
+  const box = canvas.getBoundingClientRect();
+  if (!box.width || !box.height) return;
+  const ratio = kind === 'hero' ? 1.6 : 1.5;
+  const width = Math.round(box.width * ratio);
+  const height = Math.round(box.height * ratio);
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+  const hero = kind === 'hero';
+  const light = series.light;
+  const rand = randomFrom(series.seed + volume * 513);
+  const ink = color('ink');
+  const ash = color('ash');
+  const red = color('red');
+  const rose = color('rose');
+  const white = color('white-ink');
+  const centerX = width * (hero ? .64 : light ? .56 : .49);
+  const centerY = height * (hero ? .47 : .40);
+  const halo = Math.min(height * .46, width * .44);
+  const ground = ctx.createLinearGradient(0, height, width, 0);
+  ground.addColorStop(0, ink);
+  ground.addColorStop(.54, color(hero ? 'wood' : 'maroon'));
+  ground.addColorStop(1, color(hero ? 'wood-light' : light ? 'deep-ash' : 'rose'));
+  ctx.fillStyle = ground;
+  ctx.fillRect(0, 0, width, height);
+  if (hero) {
+    const panel = width / 4.8;
+    for (let x = panel * .2; x < width; x += panel) {
+      ctx.globalAlpha = .48;
+      strokes(ctx, ink, 5, [[x, 0, x - 16, height]]);
+      ctx.globalAlpha = 1;
+      strokes(ctx, color('wood-gold'), 1, [[x + 5, 0, x - 11, height]]);
+    }
+    for (let i = 0; i < 6; i++) {
+      const y = i * 21 + 22;
+      strokes(ctx, color('wood-gold'), 1, [[width * .76, y, width, y - 15]]);
+    }
+  }
+  ctx.globalAlpha = hero ? .78 : .94;
+  disc(ctx, light && !hero ? ash : rose, centerX, centerY, halo);
+  ctx.globalAlpha = .35;
+  ctx.strokeStyle = red;
+  ctx.lineWidth = 1;
+  for (const ring of [1.045, 1.115]) {
+    ctx.beginPath();
+    ctx.arc(centerX, centerY, halo * ring, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  polygon(ctx, rose, [0, height * .72, width, height * .28, width, height * .35, 0, height * .84]);
+  ctx.globalAlpha = 1;
+  for (let i = 0; i < width * height / 29; i++) {
+    ctx.fillStyle = rand() < .62 ? white : ink;
+    ctx.globalAlpha = rand() * .19;
+    ctx.fillRect(rand() * width, rand() * height, .4 + rand() * 2, .4 + rand() * 1.6);
+  }
+  ctx.globalAlpha = 1;
+  ctx.save();
+  const scale = Math.min(height * (hero ? 1.19 : 1.12) / 400, width / 245);
+  ctx.translate(centerX, height * (hero ? -.08 : .015));
+  ctx.scale(light ? scale : -scale, scale);
+  ctx.translate(-199 + (volume % 5 - 2) * 3, 0);
+  portrait(ctx, light, series.seed + volume);
+  ctx.restore();
+
+  for (let i = 0; i < 54; i++) {
+    const x = rand() * width;
+    const y = rand() * height;
+    ctx.globalAlpha = .14 + rand() * .29;
+    disc(ctx, rand() < .67 ? red : white, x, y, .3 + rand() * 1.5);
+  }
+  ctx.globalAlpha = 1;
+  if (!hero) {
+    ctx.globalAlpha = .42;
+    strokes(ctx, white, 1, [[width-31,9,width-9,9,width-9,31], [9,height-31,9,height-9,31,height-9]]);
+    ctx.globalAlpha = 1;
+  }
+}
+
+const observedCovers = new WeakMap();
+const coverObserver = new ResizeObserver((entries) => {
+  for (const { target } of entries) {
+    const art = observedCovers.get(target);
+    if (art) drawCover(target, art.series, art.volume, art.kind);
+  }
+});
+function useCover(canvas, series, volume, kind) {
+  observedCovers.set(canvas, { series, volume, kind });
+  coverObserver.observe(canvas);
+  drawCover(canvas, series, volume, kind);
+}
+
+function buildSeries(title, sizes, light, seed, finished = 0) {
+  let first = 1;
+  const volumes = sizes.map((size, index) => {
+    const volume = { number: index + 1, first, last: first + size - 1 };
+    first += size;
+    return volume;
+  });
+  return {
+    title, volumes, total: first - 1, light, seed,
+    finished: new Set(volumes.slice(0, finished).map((volume) => volume.number)),
+    bookmark: null
+  };
+}
+const re = buildSeries('Tokyo Ghoul:re', [10, 12, 12, 11, 11, 11, 11, 12, 11, 11, 11, 11, 11, 11, 11, 12], true, 65, 3);
+const original = buildSeries('Tokyo Ghoul', [10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 11, 11, 11], false, 420);
+const collection = [re, original];
+const pageTotal = (chapter) => chapter === 37 ? 19 : 16 + (chapter * 3) % 5;
+let resume = { series: re, volume: re.volumes[3], chapter: 37, page: 6 };
+re.bookmark = resume;
+
+function announceTitle(target, series) {
+  target.textContent = series === re ? 'Tokyo Ghoul' : series.title;
+  if (series === re) target.append(make('span', 'accent', ':re'));
+}
+const counterLabel = (count, singular) => count + ' ' + singular + (count === 1 ? '' : 's');
+const pad = (number) => String(number).padStart(2, '0');
+
+function makeCover(series, volume, kind) {
+  const cover = make(kind === 'detail' ? 'figure' : 'span', kind === 'detail' ? 'cover detail-cover' : 'cover');
+  const canvas = make('canvas');
+  canvas.setAttribute('aria-hidden', 'true');
+  const index = make('span', 'cover-index', 'Vol. ' + pad(volume));
+  const title = make('span', 'cover-name');
+  announceTitle(title, series);
+  cover.append(canvas, index, title);
+  if (kind !== 'detail') cover.setAttribute('aria-hidden', 'true');
+  return { cover, canvas };
+}
+
+function attachSeries(series) {
+  const button = make('button', 'series-card');
+  button.type = 'button';
+  const { cover, canvas } = makeCover(series, 1, 'card');
+  const details = make('span', 'card-details');
+  const copy = make('span');
+  copy.append(make('strong', 'card-name', series.title), make('span', 'card-meta',
+    counterLabel(series.volumes.length, 'volume') + ' \u00b7 ' + counterLabel(series.total, 'chapter')));
+  const arrow = make('span', 'card-arrow', '\u2197');
+  arrow.setAttribute('aria-hidden', 'true');
+  details.append(copy, arrow);
+  button.append(cover, details);
+  byId('collection').insertBefore(button, byId('add'));
+  useCover(canvas, series, 1, 'card');
+  button.addEventListener('click', () => openShelf(series, button));
+  button.addEventListener('pointermove', (event) => {
+    if (event.pointerType !== 'mouse' || motion.matches) return;
+    const box = button.getBoundingClientRect();
+    button.style.setProperty('--rx', ((.5 - (event.clientY - box.top) / box.height) * 12) + 'deg');
+    button.style.setProperty('--ry', (((event.clientX - box.left) / box.width - .5) * 13) + 'deg');
+  });
+  button.addEventListener('pointerleave', () => {
+    button.style.removeProperty('--rx');
+    button.style.removeProperty('--ry');
+  });
+  byId('series-count').textContent = pad(collection.length) + ' series';
+}
+
+function updateResume() {
+  const { series, volume, chapter, page } = resume;
+  const total = pageTotal(chapter);
+  announceTitle(byId('hero-title'), series);
+  byId('hero-details').textContent = 'Chapter ' + chapter + ' \u00b7 Volume ' + volume.number;
+  byId('hero-page').textContent = 'Page ' + page + ' of ' + total;
+  byId('hero-volume').textContent = 'Vol. ' + pad(volume.number);
+  byId('hero-meter').style.setProperty('--progress', page / total * 100 + '%');
+  useCover(byId('hero-art'), series, volume.number, 'hero');
+}
+const stack = [{ name: 'library' }];
+const current = () => stack[stack.length - 1];
+const animated = new Set();
+let movingBook = null;
+let flip = null;
+let flipLeaf = null;
+const DOOR = { duration: 420, easing: 'cubic-bezier(.2,.75,.22,1)' };
+
+function play(element, frames, options) {
+  const animation = element.animate(frames, options);
+  animated.add(animation);
+  animation.finished.then(() => animated.delete(animation), () => animated.delete(animation));
+  return animation;
+}
+
+function clearMotion() {
+  for (const animation of animated) animation.cancel();
+  animated.clear();
+  movingBook?.remove();
+  movingBook = null;
+  flipLeaf?.remove();
+  flipLeaf = null;
+  flip = null;
+}
+
+motion.addEventListener('change', (event) => {
+  if (event.matches) clearMotion();
+});
+
+function animateBook(source, target) {
+  const end = target.getBoundingClientRect();
+  if (!source.width || !end.width || !end.height) return;
+  const prop = target.cloneNode(true);
+  const canvas = prop.querySelector('canvas');
+  const drawn = target.querySelector('canvas');
+  canvas.getContext('2d').drawImage(drawn, 0, 0);
+  const shape = target.offsetWidth;
+  Object.assign(prop.style, {
+    position: 'fixed', width: shape + 'px', height: target.offsetHeight + 'px',
+    left: end.left + 'px', top: end.top + 'px', margin: '0',
+    zIndex: '5', pointerEvents: 'none', transformOrigin: 'left top'
+  });
+  prop.setAttribute('aria-hidden', 'true');
+  byId('scene').append(prop);
+  movingBook = prop;
+  const x = source.left - end.left;
+  const y = source.top - end.top;
+  const scale = source.height / end.height;
+  const width = source.width / shape;
+  const start = 'translate(' + x + 'px, ' + y + 'px) scale(' + (width * 2.5) + ',' + scale + ') rotateY(-68deg)';
+  const pull = 'translate(' + x * .70 + 'px, ' + (y * .77 - 22) + 'px) scale(.74) rotateY(-49deg)';
+  const timing = { ...DOOR, duration: 525 };
+  const flight = play(prop, [
+    { transform: start, opacity: .68 },
+    { transform: pull, offset: .30 },
+    { transform: 'translate(0,0) scale(1) rotateY(-7deg)' }
+  ], timing);
+  play(target, [{ opacity: 0 }, { opacity: 0, offset: .99 }, { opacity: 1 }], timing);
+  play(byId('detail').querySelector('.detail-panel'), [
+    { opacity: .30, transform: 'translateX(12px)' }, { opacity: 1, transform: 'none' }
+  ], timing);
+  flight.finished.then(() => {
+    prop.remove();
+    if (movingBook === prop) movingBook = null;
+  }, () => prop.remove());
+}
+
+function renderView(entry, { back = false, source = null } = {}) {
+  clearMotion();
+  const former = viewNames.find((name) => !byId(name).hidden);
+  if (entry.name === 'shelf') renderShelf(entry.series);
+  if (entry.name === 'detail') renderDetail(entry.series, entry.volume);
+  if (entry.name === 'reader') prepareReader(entry);
+  for (const name of viewNames) byId(name).hidden = name !== entry.name;
+  window.scrollTo(0, entry.scrollY ?? 0);
+  const section = byId(entry.name);
+  const art = section.querySelector('.detail-cover canvas');
+  if (art) useCover(art, entry.series, entry.volume.number, 'detail');
+  const focus = entry.focus?.isConnected ? entry.focus :
+    entry.chapterFocus ? section.querySelector('[data-chapter="' + entry.chapterFocus + '"]') :
+    entry.spine ? byId('shelf-books').children[entry.spine - 1] : section;
+  focus?.focus({ preventScroll: true });
+  if (entry.name === 'shelf') section.querySelector('.shelf-scroll').scrollLeft = entry.shelfX ?? 0;
+  if (entry.name === 'library') updateResume();
+  if (motion.matches || (!back && !former)) return;
+  const cover = section.querySelector('.detail-cover');
+  if (cover && source) {
+    animateBook(source, cover);
+    return;
+  }
+  const pushIn = !back;
+  const start = pushIn ? 'perspective(1300px) translate3d(0,18px,-95px) rotateX(2deg)' :
+    'perspective(1300px) translate3d(0,-6px,28px)';
+  play(section, [{ transform: start, opacity: .42 }, { transform: 'none', opacity: 1 }], DOOR);
+}
+
+function open(entry, focus, source) {
+  current().scrollY = window.scrollY;
+  current().focus = focus;
+  if (current().name === 'detail') current().chapterFocus = focus?.dataset.chapter;
+  if (current().name === 'shelf') {
+    current().shelfX = byId('shelf').querySelector('.shelf-scroll').scrollLeft;
+    current().spine = entry.volume.number;
+  }
+  stack.push(entry);
+  renderView(entry, { source });
+}
+
+function goBack() {
+  if (stack.length === 1) return;
+  stack.pop();
+  renderView(current(), { back: true });
+}
+
+function goHome() {
+  if (stack.length === 1) return;
+  stack.length = 1;
+  renderView(current(), { back: true });
+}
+
+function openShelf(series, button) {
+  open({ name: 'shelf', series }, button);
+}
+
+function renderShelf(series) {
+  announceTitle(byId('shelf-title'), series);
+  byId('shelf-count').textContent = counterLabel(series.volumes.length, 'volume') + ' \u00b7 ' + counterLabel(series.total, 'chapter');
+  const books = series.volumes.map((volume) => {
+    const { number } = volume;
+    const finished = series.finished.has(number);
+    const bookmarked = series.bookmark?.volume === volume && !finished;
+    const book = make('button', 'spine');
+    book.type = 'button';
+    if (series.light && number % 3 !== 2) book.classList.add('is-light');
+    if (!series.light && number % 3 !== 1) book.classList.add('is-red');
+    if (finished) book.classList.add('finished');
+    book.style.setProperty('--height', 222 + (number * 11 % 20) + 'px');
+    book.setAttribute('aria-label', 'Volume ' + number + (finished ? ', finished' : bookmarked ? ', in progress' : ''));
+    const title = make('span', 'spine-title', series.title);
+    const band = make('span', 'spine-band', finished ? '\u2713' : '\u2014');
+    title.setAttribute('aria-hidden', 'true');
+    band.setAttribute('aria-hidden', 'true');
+    book.append(make('span', 'spine-number', pad(number)), title, band);
+    if (bookmarked) book.append(make('span', 'ribbon'));
+    book.addEventListener('click', () => {
+      open({ name: 'detail', series, volume }, book, book.getBoundingClientRect());
+    });
+    return book;
+  });
+  byId('shelf-books').replaceChildren(...books);
+}
+
+function renderDetail(series, volume) {
+  announceTitle(byId('detail-series'), series);
+  byId('detail-title').textContent = 'Volume ' + volume.number;
+  byId('detail-sub').textContent = volume.first === volume.last ? 'Chapter ' + volume.first :
+    'Chapters ' + volume.first + '\u2013' + volume.last;
+  const oldCover = byId('book-display').querySelector('canvas');
+  if (oldCover) coverObserver.unobserve(oldCover);
+  const { cover } = makeCover(series, volume.number, 'detail');
+  byId('book-display').replaceChildren(cover);
+  const bookmark = series.bookmark?.volume === volume ? series.bookmark : null;
+  const read = byId('read');
+  read.firstChild.textContent = bookmark ? 'Read \u00b7 Resume ' : 'Read ';
+  read.onclick = () => openReader(series, volume, bookmark?.chapter ?? volume.first, bookmark?.page ?? 1, read);
+  const rows = [];
+  for (let chapter = volume.first; chapter <= volume.last; chapter++) {
+    const row = make('li');
+    const button = make('button', 'chapter-button');
+    const active = bookmark?.chapter === chapter;
+    button.type = 'button';
+    button.dataset.chapter = chapter;
+    button.append(make('span', '', 'Chapter ' + chapter), make('span', '', active ? 'Resume \u2192' : '\u2192'));
+    button.addEventListener('click', () => openReader(series, volume, chapter, active ? bookmark.page : 1, button));
+    row.append(button);
+    rows.push(row);
+  }
+  byId('chapters').replaceChildren(...rows);
+}
+
+function openReader(series, volume, chapter, page, button) {
+  open({ name: 'reader', series, volume, chapter, page }, button);
+}
+
+function prepareReader(entry) {
+  announceTitle(byId('reader-series'), entry.series);
+  byId('reader-title').textContent = 'Chapter ' + entry.chapter;
+  byId('reader-back').textContent = stack[stack.length - 2]?.name === 'detail' ? '\u2190 Volume ' + entry.volume.number : '\u2190 Library';
+  savePage(entry);
+  paintSpread(entry);
+}
+
+function savePage(entry) {
+  const { series, volume, chapter, page } = entry;
+  resume = { series, volume, chapter, page };
+  series.bookmark = resume;
+  if (page >= pageTotal(chapter)) {
+    volume.readChapters ??= new Set();
+    volume.readChapters.add(chapter);
+    if (volume.readChapters.size === volume.last - volume.first + 1) series.finished.add(volume.number);
+  }
+}
+
+function drawPage(canvas, number, chapter) {
+  const ctx = canvas.getContext('2d');
+  canvas.width = 390;
+  canvas.height = 500;
+  if (!ctx || !number) return;
+  const dark = color('panel-ink');
+  const gray = color('panel-mid');
+  const shadow = color('panel-dark');
+  const paper = color('paper-light');
+  const pale = color('paper');
+  const rand = randomFrom(chapter * 5327 + number * 331);
+  const layouts = [
+    [[23,20,344,143],[23,174,164,133],[198,174,169,133],[23,318,344,143]],
+    [[23,20,198,203],[232,20,135,203],[23,234,344,100],[23,345,344,116]],
+    [[23,20,344,110],[23,141,344,199],[23,351,175,110],[209,351,158,110]]
+  ];
+  const panels = layouts[number % layouts.length];
+  panels.forEach(([x,y,w,h], index) => {
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(x, y, w, h);
+    ctx.clip();
+    ctx.fillStyle = index % 2 ? pale : gray;
+    ctx.fillRect(x, y, w, h);
+    const px = x + w * (.29 + .42 * rand());
+    const py = y + h * (.3 + .24 * rand());
+    if ((index + number) % 3 === 0) {
+      disc(ctx, pale, px, py, h * .30);
+      for (let b = 0; b < 9; b++) {
+        const bx = x + b * w / 8;
+        const bh = h * (.23 + rand() * .35);
+        ctx.fillStyle = b % 2 ? dark : shadow;
+        ctx.fillRect(bx, y + h - bh, w / 11, bh);
+        for (let floor = 0; floor < 4; floor++) {
+          ctx.fillStyle = gray;
+          ctx.fillRect(bx + 5, y + h - bh + 5 + floor * 9, 4, 2);
+        }
+      }
+    } else if ((index + number) % 3 === 1) {
+      for (let line = 0; line < 26; line++) {
+        const angle = rand() * Math.PI * 2;
+        const dx = Math.cos(angle);
+        const dy = Math.sin(angle);
+        strokes(ctx, shadow, .6 + rand(), [[px + dx * 21, py + dy * 21, px + dx * 260, py + dy * 260]]);
+      }
+      polygon(ctx, dark, [px - 30, y + h, px - 19, py + 23, px - 9, py + 12, px - 5, py - 8,
+        px + 16, py - 12, px + 23, py + 6, px + 17, py + 20, px + 41, py + 33, px + 54, y + h]);
+      strokes(ctx, pale, 1.5, [[px + 3, py + 1, px + 16, py - 2], [px - 9, py + 26, px + 12, py + 41]]);
+    } else {
+      polygon(ctx, dark, [x, y + h, x, y + h * .48, px, py, x + w, y + h * .18, x + w, y + h]);
+      polygon(ctx, shadow, [x, y + h, px, py + 14, x + w, y + h * .56, x + w, y + h]);
+      for (let line = 0; line < 12; line++) {
+        const q = line * w / 8;
+        strokes(ctx, dark, 1, [[x + q, y + h, px, py + 14]]);
+      }
+    }
+    if (index % 2) {
+      const bx = x + w * .76;
+      const by = y + h * .25;
+      polygon(ctx, paper, [bx - 10, by + 10, bx - 19, by + 29, bx + 8, by + 11], dark, 1.5);
+      ctx.fillStyle = paper;
+      ctx.strokeStyle = dark;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.ellipse(bx, by, Math.min(33, w * .2), 17, 0, 0, 2 * Math.PI);
+      ctx.fill();
+      ctx.stroke();
+      for (let dot = -1; dot <= 1; dot++) disc(ctx, dark, bx + dot * 7, by, 1.5);
+    }
+    for (let dot = 0; dot < w * h / 45; dot++) {
+      ctx.globalAlpha = .15 + rand() * .12;
+      ctx.fillStyle = rand() < .5 ? paper : dark;
+      ctx.fillRect(x + rand() * w, y + rand() * h, 1 + rand(), 1 + rand());
+    }
+    ctx.restore();
+    ctx.strokeStyle = dark;
+    ctx.lineWidth = 2;
+    ctx.strokeRect(x, y, w, h);
+  });
+}
+
+function setPage(button, number, chapter, direction, disabled) {
+  drawPage(button.querySelector('canvas'), number, chapter);
+  const label = number ? 'Page ' + number : 'End of chapter';
+  button.querySelector('.folio').textContent = label;
+  button.setAttribute('aria-label', label + (disabled ? '' : ', ' + direction + ' spread'));
+  button.disabled = disabled;
+}
+
+function paintSpread(entry) {
+  const { chapter, page } = entry;
+  const total = pageTotal(chapter);
+  const first = page - (page - 1) % 2;
+  const second = first + 1 <= total ? first + 1 : null;
+  const final = (second ?? first) >= total;
+  setPage(byId('left-page'), second, chapter, 'next', final);
+  setPage(byId('right-page'), first, chapter, 'previous', first === 1);
+  byId('next').disabled = final;
+  byId('previous').disabled = first === 1;
+  byId('counter').textContent = second ? 'Pages ' + first + '\u2013' + second + ' of ' + total : 'Page ' + first + ' of ' + total;
+}
+
+function copyFace(button, side) {
+  const face = make('div', 'page-button flip-face ' + side);
+  const canvas = make('canvas');
+  const source = button.querySelector('canvas');
+  canvas.width = source.width;
+  canvas.height = source.height;
+  canvas.getContext('2d').drawImage(source, 0, 0);
+  face.append(canvas, button.querySelector('.folio').cloneNode(true));
+  return face;
+}
+
+function turn(direction) {
+  const entry = current();
+  if (entry.name !== 'reader' || flip) return;
+  const source = direction > 0 ? byId('left-page') : byId('right-page');
+  if (source.disabled) return;
+  const focused = document.activeElement;
+  const first = entry.page - (entry.page - 1) % 2;
+  const end = pageTotal(entry.chapter);
+  const front = motion.matches ? null : copyFace(source, 'front');
+  entry.page = Math.min(end, Math.max(1, first + direction * 2 + 1));
+  savePage(entry);
+  paintSpread(entry);
+  if (focused.disabled) {
+    byId(direction > 0 ? 'previous' : 'next').focus({ preventScroll: true });
+  }
+  if (!front) return;
+  const leaf = make('div', 'flip-leaf ' + (direction > 0 ? 'forward' : 'backward'));
+  const back = copyFace(direction > 0 ? byId('right-page') : byId('left-page'), 'reverse');
+  leaf.append(front, back);
+  leaf.setAttribute('aria-hidden', 'true');
+  byId('spread').append(leaf);
+  flipLeaf = leaf;
+  const animation = play(leaf, [
+    { transform: 'rotateY(0deg)', filter: 'brightness(1)' },
+    { filter: 'brightness(.74)', offset: .55 },
+    { transform: 'rotateY(' + direction * 180 + 'deg)', filter: 'brightness(1)' }
+  ], { ...DOOR, duration: 360 });
+  flip = animation;
+  const tidy = () => {
+    leaf.remove();
+    if (flip === animation) { flip = null; flipLeaf = null; }
+  };
+  animation.finished.then(tidy, tidy);
+}
+
+const dialog = byId('add-dialog');
+byId('home').addEventListener('click', goHome);
+document.querySelectorAll('[data-back]').forEach((button) => button.addEventListener('click', goBack));
+byId('resume').addEventListener('click', () => {
+  const { series, volume, chapter, page } = resume;
+  openReader(series, volume, chapter, page, byId('resume'));
+});
+byId('add').addEventListener('click', () => {
+  byId('add-form').reset();
+  dialog.showModal();
+});
+byId('close-add').addEventListener('click', () => dialog.close());
+byId('add-form').addEventListener('submit', (event) => {
+  event.preventDefault();
+  const title = byId('new-title').value.trim();
+  if (!title) { byId('new-title').focus(); return; }
+  const series = buildSeries(title, [1], collection.length % 2 === 0, title.length * 491);
+  collection.push(series);
+  attachSeries(series);
+  dialog.close();
+});
+
+let gesture = null;
+let lastSwipe = -Infinity;
+const spread = byId('spread');
+spread.addEventListener('pointerdown', (event) => {
+  if (!event.isPrimary || event.pointerType === 'mouse') return;
+  gesture = { id: event.pointerId, x: event.clientX, y: event.clientY };
+});
+spread.addEventListener('pointerup', (event) => {
+  if (event.pointerId !== gesture?.id) return;
+  const dx = event.clientX - gesture.x;
+  const dy = event.clientY - gesture.y;
+  gesture = null;
+  if (Math.abs(dx) < 32 || Math.abs(dx) < Math.abs(dy) * 1.3) return;
+  lastSwipe = performance.now();
+  turn(dx > 0 ? 1 : -1);
+});
+spread.addEventListener('pointercancel', () => { gesture = null; });
+for (const id of ['left-page', 'next', 'right-page', 'previous']) {
+  const direction = id === 'left-page' || id === 'next' ? 1 : -1;
+  byId(id).addEventListener('click', (event) => {
+    if (event.detail && performance.now() - lastSwipe < 350) return;
+    turn(direction);
+  });
+}
+document.addEventListener('keydown', (event) => {
+  if (dialog.open || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
+  if (event.key === 'Escape' && stack.length > 1) {
+    event.preventDefault();
+    goBack();
+  } else if (current().name === 'reader' && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
+    event.preventDefault();
+    turn(event.key === 'ArrowLeft' ? 1 : -1);
+  }
+});
+
+collection.forEach(attachSeries);
+updateResume();
+</script>

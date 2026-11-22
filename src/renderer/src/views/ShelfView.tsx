@@ -1,0 +1,95 @@
+import { useLayoutEffect, useRef, useState } from 'react'
+import type { Series } from '../../../shared/types'
+import type { Volume } from '../../../shared/volumes'
+import { isVolumeFinished, readSet, useLibrary, volumesOf } from '../state/library'
+import { useNav } from '../state/nav'
+import { useThumbnail } from '../pdf/thumbnails'
+import { cssVars, pad, plural, SeriesTitle } from '../components/common'
+import { SeriesSettingsDialog } from '../components/Dialogs'
+
+function Spine({ series, volume, light, finished, inProgress }: { series: Series; volume: Volume; light: boolean; finished: boolean; inProgress: boolean }) {
+  const { navigate } = useNav()
+  const ref = useRef<HTMLButtonElement>(null)
+  // Prefetch the volume cover while the spine is visible, so the detail view opens with it.
+  useThumbnail(series, volume.chapters[0], ref)
+  const { number } = volume
+  const classes = ['spine']
+  if (light && number % 3 !== 2) classes.push('is-light')
+  if (!light && number % 3 !== 1) classes.push('is-red')
+  if (finished) classes.push('finished')
+  return (
+    <button
+      ref={ref}
+      type="button"
+      className={classes.join(' ')}
+      style={cssVars({ '--height': `${222 + ((number * 11) % 20)}px` })}
+      aria-label={`Volume ${number}${finished ? ', finished' : inProgress ? ', in progress' : ''}`}
+      data-focus-key={`spine-${number}`}
+      onClick={(event) => navigate(
+        { name: 'detail', seriesId: series.id, volume: number },
+        { source: event.currentTarget.getBoundingClientRect(), focusKey: `spine-${number}` }
+      )}
+    >
+      <span className="spine-number">{pad(number)}</span>
+      <span className="spine-title" aria-hidden="true">{series.title}</span>
+      <span className="spine-band" aria-hidden="true">{finished ? '✓' : '—'}</span>
+      {inProgress && <span className="ribbon" />}
+    </button>
+  )
+}
+
+export function ShelfView({ seriesId, shelfX }: { seriesId: string; shelfX?: number }) {
+  const { library } = useLibrary()
+  const { home } = useNav()
+  const [settings, setSettings] = useState(false)
+  const scrollRef = useRef<HTMLDivElement>(null)
+  const index = library.series.findIndex((s) => s.id === seriesId)
+  const series = library.series[index]
+
+  useLayoutEffect(() => {
+    if (scrollRef.current && shelfX) scrollRef.current.scrollLeft = shelfX
+  }, [shelfX])
+
+  if (!series) return <p className="micro">This series is no longer in your library.</p>
+
+  const volumes = volumesOf(series)
+  const read = readSet(library, series.id)
+  const progress = library.progress[series.id]
+  const light = index % 2 === 0
+
+  return (
+    <>
+      <div className="shelf-head">
+        <p className="eyebrow">Bookshelf</p>
+        <h1 className="section-title" id="shelf-title"><SeriesTitle title={series.title} /></h1>
+        <div className="shelf-toolbar">
+          <span id="shelf-count">{plural(volumes.length, 'volume')} &#183; {plural(series.chapters.length, 'chapter')}</span>
+          <div className="shelf-tools">
+            <div className="legend">
+              <span><b aria-hidden="true">&#10003;</b> Finished</span>
+              <span><b className="accent" aria-hidden="true">&#9873;</b> In progress</span>
+            </div>
+            <button type="button" className="reader-control small" onClick={() => setSettings(true)} data-focus-key="series-settings">
+              Series settings
+            </button>
+          </div>
+        </div>
+      </div>
+      <div className="shelf-frame">
+        <div className="shelf-scroll" tabIndex={0} aria-label="Volume shelf" ref={scrollRef}>
+          <div className="shelf-room">
+            <div className="shelf-books" id="shelf-books">
+              {volumes.map((volume) => {
+                const finished = isVolumeFinished(volume, read)
+                const inProgress = !finished && !!progress && volume.chapters.some((c) => c.key === progress.chapterKey)
+                return <Spine key={volume.number} series={series} volume={volume} light={light} finished={finished} inProgress={inProgress} />
+              })}
+            </div>
+            <div className="shelf-plank" />
+          </div>
+        </div>
+      </div>
+      <SeriesSettingsDialog series={series} open={settings} onClose={() => setSettings(false)} onRemoved={home} />
+    </>
+  )
+}
