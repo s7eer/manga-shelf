@@ -116,6 +116,23 @@ export interface LoadResult {
   library: Library
   /** File names (without directory) already present in the thumbnail cache. */
   thumbnails: string[]
+  /** Series ids whose root folder is missing or cannot be opened right now. */
+  missingSeries: string[]
+  /** A short, non-blocking notice such as "recovered from a backup". */
+  notice?: string
+  /**
+   * Set when no usable library exists. The renderer must show a blocking
+   * screen and must not present an editable empty shelf.
+   */
+  recovery?: LibraryRecoveryInfo
+}
+
+export interface LibraryRecoveryInfo {
+  blocked: true
+  /** Folder holding the damaged files (inside userData). */
+  folder: string
+  /** A complete sentence the recovery screen can show as-is. */
+  message: string
 }
 
 export interface WindowSettings {
@@ -137,6 +154,8 @@ export interface AppSettings {
   upscaleOutputFolder?: string
   /** Which Real-ESRGAN model chapter upscaling uses. Absent = anime video v3 at 2×. */
   upscaleModel?: UpscalerModelChoice
+  /** Look up covers and volume splits for newly imported series without asking. */
+  autoLookupOnline: boolean
 }
 
 /** One page of a CBZ/ZIP or image-folder chapter, as listed by the main process. */
@@ -276,14 +295,21 @@ export interface MangaShelfApi {
   pickFolder(): Promise<string | null>
   scanFolder(path: string): Promise<ScanResult>
   loadLibrary(): Promise<LoadResult>
-  saveLibrary(library: Library): Promise<void>
-  /** Synchronous save used while the window is unloading. */
-  saveLibrarySync(library: Library): void
+  /** allowEmpty is set only for the explicit "removed the last series" save. */
+  saveLibrary(library: Library, allowEmpty?: boolean): Promise<void>
+  /** Synchronous save used while the window is unloading; false means it was not written. */
+  saveLibrarySync(library: Library, allowEmpty?: boolean): boolean
+  /** Explicitly replace a damaged library with a new empty one (confirmed by the user). */
+  startEmptyLibrary(): Promise<string>
+  /** Open userData in Explorer so the user can inspect the kept files. */
+  openLibraryFolder(): Promise<void>
   saveThumbnail(name: string, bytes: Uint8Array): Promise<string>
   setFullscreen(on: boolean): Promise<boolean>
   onFullscreenChange(listener: (on: boolean) => void): () => void
   getSettings(): Promise<AppSettings>
   setGpuAcceleration(on: boolean): Promise<AppSettings>
+  /** Turn the automatic online lookup for newly imported series on or off. */
+  setAutoLookupOnline(on: boolean): Promise<AppSettings>
   relaunch(): void
   onFolderChanged(listener: (rootPath: string) => void): () => void
   pickCoverImage(): Promise<string | null>

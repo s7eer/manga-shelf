@@ -6,19 +6,27 @@ import { LibraryView } from './views/LibraryView'
 import { ShelfView } from './views/ShelfView'
 import { DetailView } from './views/DetailView'
 import { ReaderView } from './views/ReaderView'
-import { AddDialog, AppSettingsDialog } from './components/Dialogs'
+import { AddDialog, AppSettingsDialog, OnlineReviewDialog } from './components/Dialogs'
 import { BooksIcon } from './components/common'
 import { Notices } from './components/Notices'
+import { RecoveryScreen } from './components/RecoveryScreen'
 import { UpscaleIndicator, UpscaleJobsPanel } from './components/UpscaleJobs'
+import { onOpenOnlineReview } from './state/online-review'
 
 export function App() {
-  const { ready } = useLibrary()
+  const {
+    ready, loadError, retryLoad, saveError, retrySave, storageNotice, dismissNotice,
+    recovery, startEmptyLibrary, openLibraryFolder
+  } = useLibrary()
   const { entry, stack, transition, back, home } = useNav()
   const [adding, setAdding] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [reviewSeriesId, setReviewSeriesId] = useState<string | null>(null)
   const [fullscreen, setFullscreenState] = useState(false)
   const sectionRef = useRef<HTMLElement>(null)
   const firstRender = useRef(true)
+
+  useEffect(() => onOpenOnlineReview(setReviewSeriesId), [])
 
   useEffect(() => {
     if (!hasBackend()) return
@@ -70,7 +78,30 @@ export function App() {
   const route = entry.route
   const viewName = route.name
   let view: React.ReactNode = null
-  if (!ready) view = null
+  if (recovery) {
+    return (
+      <RecoveryScreen
+        recovery={recovery}
+        onOpenFolder={openLibraryFolder}
+        onStartEmpty={startEmptyLibrary}
+        onCheckAgain={retryLoad}
+      />
+    )
+  }
+  if (loadError) {
+    return (
+      <div className="fatal-screen" role="alert">
+        <p className="eyebrow">Manga Shelf</p>
+        <h1 className="section-title">We couldn’t open your library</h1>
+        <p className="fatal-text">{loadError}</p>
+        <div className="fatal-actions">
+          <button type="button" className="button" id="retry-load" onClick={retryLoad}>Try again</button>
+          <button type="button" className="reader-control" onClick={() => window.location.reload()}>Reload</button>
+        </div>
+      </div>
+    )
+  }
+  if (!ready) view = <p className="boot-status" role="status" aria-live="polite">Opening your library…</p>
   else if (route.name === 'library') view = <LibraryView onAdd={() => setAdding(true)} />
   else if (route.name === 'shelf') view = <ShelfView seriesId={route.seriesId} shelfX={transition?.back ? entry.shelfX : undefined} />
   else if (route.name === 'detail') view = <DetailView seriesId={route.seriesId} volumeNumber={route.volume} />
@@ -81,7 +112,15 @@ export function App() {
   return (
     <div className={`shell${fullscreen && route.name === 'reader' ? ' is-fullscreen' : ''}`}>
       <header className="topbar">
-        <button type="button" className="brand" id="home" onClick={() => stack.length > 1 && home()}>
+        <button
+          type="button"
+          className="brand"
+          id="home"
+          onClick={() => {
+            if (stack.length > 1) home()
+            else window.scrollTo({ top: 0, behavior: prefersReducedMotion() ? 'auto' : 'smooth' })
+          }}
+        >
           <span className="brand-mark" aria-hidden="true" />Manga Shelf
         </button>
         <UpscaleIndicator />
@@ -95,7 +134,8 @@ export function App() {
           className="view"
           id={viewName}
           tabIndex={-1}
-          aria-labelledby={`${viewName}-title`}
+          aria-labelledby={ready ? `${viewName}-title` : undefined}
+          aria-busy={!ready}
         >
           {(route.name === 'shelf' || route.name === 'detail') && (
             <div className="nav-row">
@@ -111,9 +151,26 @@ export function App() {
         <BooksIcon />
         Reading straight from your folders &#8212; your files are never changed.
       </footer>
+      {(saveError || storageNotice) && (
+        <div className="app-notices">
+          {saveError && (
+            <div className="app-notice app-notice-error" role="status" aria-live="polite">
+              <span>Your progress isn’t being saved. {saveError}</span>
+              <button type="button" className="reader-control small" onClick={retrySave}>Retry</button>
+            </div>
+          )}
+          {storageNotice && (
+            <div className="app-notice" role="status" aria-live="polite">
+              <span>{storageNotice}</span>
+              <button type="button" className="icon-button" aria-label="Dismiss" onClick={dismissNotice}>&#215;</button>
+            </div>
+          )}
+        </div>
+      )}
       <AddDialog open={adding} onClose={() => setAdding(false)} />
       <AppSettingsDialog open={settingsOpen} onClose={() => setSettingsOpen(false)} />
       <UpscaleJobsPanel />
+      <OnlineReviewDialog seriesId={reviewSeriesId} open={!!reviewSeriesId} onClose={() => setReviewSeriesId(null)} />
       <Notices />
     </div>
   )

@@ -1,12 +1,14 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import type { Bookmark, Chapter, Library, Progress, ReaderPrefs, ScanResult, Series, Variant } from '../../../shared/types'
+import type { Bookmark, Chapter, Library, LibraryRecoveryInfo, Progress, ReaderPrefs, ScanResult, Series, Variant } from '../../../shared/types'
 import { emptyLibrary } from '../../../shared/types'
 import { knownVolumeMap } from '../../../shared/known-series'
 import { mergeVariantLists, withUpscaledVariant } from '../../../shared/variants'
-import { showNotice } from '../components/Notices'
+import { showNotice, type NoticeAction } from '../components/Notices'
+import { presentError } from '../../../shared/errors'
 import { buildVolumes, type Volume } from '../../../shared/volumes'
-import { setKnownThumbnails, setPageCountListener } from '../pdf/thumbnails'
-import { mockLibrary } from './mock'
+import { setKnownThumbnails, setPageCountListener, clearFailedThumbnails } from '../pdf/thumbnails'
+import { openOnlineReview } from './online-review'
+import { runSeriesOnline, type OnlinePipelineContext, type OnlinePipelineResult } from './online-pipeline'
 
 export interface ChapterMeta {
   pageCount?: number
@@ -18,6 +20,8 @@ export interface LibraryActions {
   addSeries(scan: ScanResult, title: string, volumeMap: number[] | null, customCovers?: Record<string, string>): Series
   updateSeries(id: string, patch: Partial<Omit<Series, 'id'>>): void
   rescanSeries(id: string, scan: ScanResult): { added: number; removed: number }
+  /** Point a series whose folder moved at a fresh scan (same chapter files are merged). */
+  relocateSeries(id: string, scan: ScanResult): void
   removeSeries(id: string): void
   setProgress(seriesId: string, progress: Omit<Progress, 'updatedAt'>): void
   markRead(seriesId: string, chapterKey: string): void
@@ -28,15 +32,51 @@ export interface LibraryActions {
   removeBookmark(seriesId: string, id: string): void
   /** Set (or clear with null) a volume's custom cover; the old file is deleted. */
   setCustomCover(seriesId: string, volume: number, name: string | null): void
+  /**
+   * Apply online covers and/or a volume split in one update. Returns an undo function
+   * that restores the previous map and covers (used by the automatic lookup notice).
+   */
+  applyOnlineInfo(seriesId: string, info: { volumeMap?: number[]; covers: Record<string, string> }): () => void
   setReaderPrefs(patch: Partial<ReaderPrefs>): void
+  markSeriesMissing(id: string, missing: boolean): void
+}
+
+export interface BulkLookupProgress {
+  running: boolean
+  done: number
+  total: number
+  updated: number
+  review: number
 }
 
 interface LibraryContextValue extends LibraryActions {
   library: Library
   ready: boolean
+  /** Set when the library could not be opened at all; saving stays blocked. */
+  loadError: string | null
+  retryLoad(): void
+  /** A short notice when a background save fails; the app keeps retrying. */
+  saveError: string | null
+  retrySave(): void
+  /** A short recovery/damage notice for the top of the window. */
+  storageNotice: string | null
+  dismissNotice(): void
+  /** Set when no usable library exists; the whole window shows the recovery screen. */
+  recovery: LibraryRecoveryInfo | null
+  /** Explicitly confirmed by the user on the recovery screen. */
+  startEmptyLibrary(): Promise<void>
+  openLibraryFolder(): void
+  missingSeries: ReadonlySet<string>
+  /** Progress of "Find online info for all series", or the last summary (null before it runs). */
+  bulkLookup: BulkLookupProgress | null
+  findOnlineInfoForAll(): void
 }
 
 const LibraryContext = createContext<LibraryContextValue | null>(null)
+
+/** Space between automatic lookups: ComicVine rate-limits fast clients. */
+const AUTO_LOOKUP_GAP_MS = 1200
+const sleep = (ms: number): Promise<void> => new Promise((resolve) => { window.setTimeout(resolve, ms) })
 
 export const hasBackend = (): boolean => typeof window !== 'undefined' && !!window.mangaShelf
 
@@ -72,44 +112,163 @@ function mergeChapters(old: Chapter[], scan: ScanResult): Chapter[] {
 export function LibraryProvider({ children }: { children: ReactNode }) {
   const [library, setLibrary] = useState<Library>(emptyLibrary)
   const [ready, setReady] = useState(false)
+  const [loadError, setLoadError] = useState<string | null>(null)
+  const [saveError, setSaveError] = useState<string | null>(null)
+  const [storageNotice, setStorageNotice] = useState<string | null>(null)
+  const [recovery, setRecovery] = useState<LibraryRecoveryInfo | null>(null)
+  const [missingSeries, setMissingSeries] = useState<ReadonlySet<string>>(() => new Set())
+  const [reloadToken, setReloadToken] = useState(0)
   const latest = useRef(library)
-  const dirty = useRef(false)
+  /** Every library change bumps this; savedRevision tracks what is on disk. */
+  const revision = useRef(0)
+  const savedRevision = useRef(0)
+  const saving = useRef(false)
+  const blocked = useRef(false)
+  /** Set only by removeSeries when the last series is removed, so the main process may save an empty shelf. */
+  const allowEmptySave = useRef(false)
+  const retryCount = useRef(0)
   const timer = useRef<number | undefined>(undefined)
+  const retryTimer = useRef<number | undefined>(undefined)
+  const [bulkLookup, setBulkLookup] = useState<BulkLookupProgress | null>(null)
+  /** One automatic lookup runs at a time, whether it came from auto-import or Settings. */
+  const lookupLock = useRef<Promise<unknown>>(Promise.resolve())
 
   useEffect(() => {
     let cancelled = false
-    if (!hasBackend()) {
-      setLibrary(mockLibrary())
+    setReady(false)
+    setLoadError(null)
+    const fail = (error: unknown) => {
+      if (cancelled) return
+      blocked.current = true
+      setLoadError(presentError(error).message)
       setReady(true)
-      return
     }
-    window.mangaShelf.loadLibrary().then(({ library: loaded, thumbnails }) => {
+
+    if (!hasBackend()) {
+      if (import.meta.env.DEV) {
+        // Browser preview only: the demo shelf never ships in the packaged app.
+        void import('./mock').then(({ mockLibrary }) => {
+          if (cancelled) return
+          const demo = mockLibrary()
+          latest.current = demo
+          setLibrary(demo)
+          setReady(true)
+        }).catch(fail)
+      } else {
+        fail(new Error('Manga Shelf could not start properly because a required part is missing. Please reinstall the app.'))
+      }
+      return () => { cancelled = true }
+    }
+
+    blocked.current = false
+    void window.mangaShelf.loadLibrary().then(({ library: loaded, thumbnails, missingSeries: missing, notice, recovery: blockedRecovery }) => {
       if (cancelled) return
       setKnownThumbnails(thumbnails)
       latest.current = loaded
       setLibrary(loaded)
+      setMissingSeries(new Set(missing))
+      setStorageNotice(notice ?? null)
+      setRecovery(blockedRecovery ?? null)
+      // A damaged library must never become an editable empty shelf.
+      blocked.current = !!blockedRecovery
+      revision.current = 0
+      savedRevision.current = 0
       setReady(true)
-    })
+    }).catch(fail)
     return () => { cancelled = true }
+  }, [reloadToken])
+
+  const retryLoad = useCallback(() => {
+    blocked.current = false
+    setLoadError(null)
+    setReady(false)
+    setRecovery(null)
+    setReloadToken((value) => value + 1)
   }, [])
 
-  const flush = useCallback(() => {
-    window.clearTimeout(timer.current)
-    if (!dirty.current || !hasBackend()) return
-    dirty.current = false
-    void window.mangaShelf.saveLibrary(latest.current).catch((error) => {
-      dirty.current = true
-      console.error('Saving library failed', error)
+  const startEmptyLibrary = useCallback(async () => {
+    if (!hasBackend()) return
+    await window.mangaShelf.startEmptyLibrary()
+    blocked.current = false
+    allowEmptySave.current = false
+    setRecovery(null)
+    setReady(false)
+    setSaveError(null)
+    setStorageNotice(null)
+    setReloadToken((value) => value + 1)
+  }, [])
+
+  const openLibraryFolder = useCallback(() => {
+    if (!hasBackend()) return
+    void window.mangaShelf.openLibraryFolder().catch((error) => {
+      console.error('Could not open the library folder', error)
     })
   }, [])
+
+  const runSave = useCallback(async () => {
+    window.clearTimeout(timer.current)
+    window.clearTimeout(retryTimer.current)
+    retryTimer.current = undefined
+    if (!hasBackend() || blocked.current || saving.current) return
+    if (savedRevision.current === revision.current) {
+      setSaveError(null)
+      return
+    }
+    saving.current = true
+    const targetRevision = revision.current
+    const snapshot = latest.current
+    const allowEmpty = allowEmptySave.current
+    let failed = false
+    try {
+      await window.mangaShelf.saveLibrary(snapshot, allowEmpty)
+      savedRevision.current = targetRevision
+      if (snapshot.series.length === 0) allowEmptySave.current = false
+      retryCount.current = 0
+      setSaveError(null)
+    } catch (error) {
+      failed = true
+      retryCount.current += 1
+      setSaveError(presentError(error).message)
+      const delay = Math.min(15000, 1000 * 2 ** Math.min(retryCount.current, 4))
+      retryTimer.current = window.setTimeout(() => { retryTimer.current = undefined; void runSave() }, delay)
+    } finally {
+      saving.current = false
+      if (!failed && savedRevision.current !== revision.current) {
+        timer.current = window.setTimeout(() => { void runSave() }, 250)
+      }
+    }
+  }, [])
+
+  const flush = useCallback(() => { void runSave() }, [runSave])
+
+  const retrySave = useCallback(() => {
+    window.clearTimeout(retryTimer.current)
+    retryTimer.current = undefined
+    retryCount.current = 0
+    setSaveError(null)
+    void runSave()
+  }, [runSave])
 
   useEffect(() => {
-    const unload = () => {
+    const unload = (event: BeforeUnloadEvent) => {
       window.clearTimeout(timer.current)
-      if (dirty.current && hasBackend()) {
-        dirty.current = false
-        window.mangaShelf.saveLibrarySync(latest.current)
+      window.clearTimeout(retryTimer.current)
+      if (!hasBackend() || blocked.current) return
+      // A debounced or in-flight save may not have reached disk yet.
+      if (savedRevision.current === revision.current) return
+      const allowEmpty = allowEmptySave.current
+      try {
+        if (window.mangaShelf.saveLibrarySync(latest.current, allowEmpty)) {
+          savedRevision.current = revision.current
+          if (latest.current.series.length === 0) allowEmptySave.current = false
+          return
+        }
+      } catch (error) {
+        console.error('The final library save failed', error)
       }
+      // Keep the window open. The main process shows Retry / Quit without saving.
+      event.preventDefault()
+      event.returnValue = ''
     }
     window.addEventListener('beforeunload', unload)
     return () => window.removeEventListener('beforeunload', unload)
@@ -120,12 +279,22 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       const next = recipe(previous)
       if (next === previous) return previous
       latest.current = next
-      dirty.current = true
+      revision.current += 1
       window.clearTimeout(timer.current)
       timer.current = window.setTimeout(flush, 250)
       return next
     })
   }, [flush])
+
+  const markSeriesMissing = useCallback((id: string, missing: boolean) => {
+    setMissingSeries((old) => {
+      if (old.has(id) === missing) return old
+      const next = new Set(old)
+      if (missing) next.add(id)
+      else next.delete(id)
+      return next
+    })
+  }, [])
 
   const mapSeries = useCallback((id: string, fn: (series: Series) => Series) =>
     update((lib) => ({ ...lib, series: lib.series.map((s) => (s.id === id ? fn(s) : s)) })), [update])
@@ -154,12 +323,26 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       const oldFiles = new Set(before?.chapters.map((c) => c.file) ?? [])
       const newFiles = new Set(scan.chapters.map((c) => c.file))
       mapSeries(id, (series) => ({ ...series, chapters: mergeChapters(series.chapters, scan) }))
+      markSeriesMissing(id, false)
+      clearFailedThumbnails()
       return {
         added: [...newFiles].filter((f) => !oldFiles.has(f)).length,
         removed: [...oldFiles].filter((f) => !newFiles.has(f)).length
       }
     },
+    relocateSeries(id, scan) {
+      mapSeries(id, (series) => ({
+        ...series,
+        rootPath: scan.rootPath,
+        chapters: mergeChapters(series.chapters, scan)
+      }))
+      markSeriesMissing(id, false)
+      clearFailedThumbnails()
+    },
     removeSeries(id) {
+      // Only this explicit user action may replace a non-empty library with an
+      // empty one. The flag is consumed once the empty snapshot is saved.
+      if (latest.current.series.length <= 1) allowEmptySave.current = true
       update((lib) => {
         const progress = { ...lib.progress }
         const read = { ...lib.read }
@@ -241,6 +424,42 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         return { ...series, customCovers: covers }
       })
     },
+    applyOnlineInfo(seriesId, info) {
+      const before = latest.current.series.find((series) => series.id === seriesId)
+      if (!before) return () => undefined
+      const previousMap = before.volumeMap
+      const previousCovers = { ...(before.customCovers ?? {}) }
+      const appliedCovers = info.covers ?? {}
+      // Replacing a cover (manual "Find online") deletes the image it replaces, like setCustomCover.
+      for (const [volume, name] of Object.entries(appliedCovers)) {
+        const old = previousCovers[volume]
+        if (old && old !== name && hasBackend()) void window.mangaShelf.removeCover(old)
+      }
+      const nextCovers = { ...previousCovers, ...appliedCovers }
+      mapSeries(seriesId, (series) => {
+        const next: Series = { ...series }
+        if (info.volumeMap) next.volumeMap = [...info.volumeMap]
+        if (Object.keys(nextCovers).length) next.customCovers = nextCovers
+        return next
+      })
+      return () => {
+        const current = latest.current.series.find((series) => series.id === seriesId)
+        if (!current) return
+        const currentCovers = { ...(current.customCovers ?? {}) }
+        for (const [volume, name] of Object.entries(appliedCovers)) {
+          if (currentCovers[volume] !== name) continue
+          if (previousCovers[volume]) currentCovers[volume] = previousCovers[volume]
+          else delete currentCovers[volume]
+          if (previousCovers[volume] !== name && hasBackend()) void window.mangaShelf.removeCover(name)
+        }
+        mapSeries(seriesId, (series) => {
+          const next: Series = { ...series, volumeMap: previousMap }
+          if (Object.keys(currentCovers).length) next.customCovers = currentCovers
+          else delete next.customCovers
+          return next
+        })
+      }
+    },
     toggleBookmark(seriesId, chapterKey, page, variant) {
       if (!Number.isFinite(page) || page < 1) return
       update((lib) => {
@@ -267,8 +486,159 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     },
     setReaderPrefs(patch) {
       update((lib) => ({ ...lib, readerPrefs: { ...lib.readerPrefs, ...patch } }))
+    },
+    markSeriesMissing
+  }), [update, mapSeries, markSeriesMissing])
+
+  const pipelineContext = useMemo<OnlinePipelineContext>(() => ({
+    getSeries: (seriesId) => latest.current.series.find((series) => series.id === seriesId),
+    applyOnlineInfo: actions.applyOnlineInfo
+  }), [actions])
+
+  /** Automatic lookups never overlap, however they were started. */
+  const exclusiveLookup = useCallback(<T,>(task: () => Promise<T>): Promise<T> => {
+    const run = lookupLock.current.then(task, task)
+    lookupLock.current = run.then(() => undefined, () => undefined)
+    return run
+  }, [])
+
+  const autoQueue = useRef<string[]>([])
+  const autoRunning = useRef(false)
+  const bulkRunning = useRef(false)
+  const handledImportRoots = useRef(new Set<string>())
+
+  const autoNotice = useCallback((seriesId: string, title: string, result: OnlinePipelineResult) => {
+    const parts: string[] = []
+    if (result.covers) parts.push(`${result.covers} cover${result.covers === 1 ? '' : 's'}`)
+    if (result.volumeMap) parts.push(`${result.volumeMap.length} volume${result.volumeMap.length === 1 ? '' : 's'}`)
+    const noticeActions: NoticeAction[] = []
+    if (result.undo) noticeActions.push({ label: 'Undo', run: result.undo })
+    if (result.reviewCode) noticeActions.push({ label: 'Review', run: () => openOnlineReview(seriesId) })
+    if (result.applied) {
+      const suffix = parts.length ? ` · ${parts.join(', ')}` : ''
+      const review = result.reviewCode ? ' · Review online info' : ''
+      showNotice(`Added ${title}${suffix}${review}`, noticeActions)
+    } else {
+      showNotice(`Added ${title} · Review online info`, noticeActions)
     }
-  }), [update, mapSeries])
+  }, [])
+
+  const runAutoQueue = useCallback(async (): Promise<void> => {
+    if (autoRunning.current) return
+    autoRunning.current = true
+    try {
+      // Let React commit the add that queued this job before the library is read.
+      await sleep(50)
+      while (autoQueue.current.length) {
+        const seriesId = autoQueue.current.shift()!
+        // The add that queued this job may still be rendering; give it up to a second.
+        let series = latest.current.series.find((entry) => entry.id === seriesId)
+        for (let wait = 0; !series && wait < 20; wait++) {
+          await sleep(50)
+          series = latest.current.series.find((entry) => entry.id === seriesId)
+        }
+        if (!series) continue
+        const result = await exclusiveLookup(() => runSeriesOnline(seriesId, pipelineContext))
+        const current = latest.current.series.find((entry) => entry.id === seriesId)
+        if (!current) continue // removed while looking it up
+        autoNotice(seriesId, current.title, result)
+        if (result.reviewCode === 'rate-limited') {
+          // ComicVine asked us to slow down: do not hammer it with the rest of the queue.
+          for (const rest of autoQueue.current.splice(0)) {
+            const restSeries = latest.current.series.find((entry) => entry.id === rest)
+            if (restSeries) {
+              showNotice(`Added ${restSeries.title} · Review online info`, [
+                { label: 'Review', run: () => openOnlineReview(rest) }
+              ])
+            }
+          }
+          break
+        }
+        if (autoQueue.current.length) await sleep(AUTO_LOOKUP_GAP_MS)
+      }
+    } finally {
+      autoRunning.current = false
+      if (autoQueue.current.length) void runAutoQueue()
+    }
+  }, [autoNotice, exclusiveLookup, pipelineContext])
+
+  const handleAutoImport = useCallback(async (scan: ScanResult): Promise<void> => {
+    const root = scan.rootPath.toLowerCase()
+    if (!scan.chapters.length || handledImportRoots.current.has(root)) return
+    if (latest.current.series.some((series) => series.rootPath.toLowerCase() === root)) return
+    handledImportRoots.current.add(root)
+    let autoLookup = true
+    if (hasBackend()) {
+      try {
+        autoLookup = (await window.mangaShelf.getSettings()).autoLookupOnline !== false
+      } catch {
+        // Keep the default (on) when settings could not be read.
+      }
+    }
+    // A second copy of the event may have arrived while settings were loading.
+    if (latest.current.series.some((series) => series.rootPath.toLowerCase() === root)) return
+    const series = actions.addSeries(scan, scan.folderName, scan.suggestedVolumeMap ?? knownVolumeMap(scan.folderName))
+    if (!autoLookup) {
+      showNotice(`Added: ${series.title}`)
+      return
+    }
+    autoQueue.current.push(series.id)
+    void runAutoQueue()
+  }, [actions, runAutoQueue])
+
+  const findOnlineInfoForAll = useCallback((): void => {
+    if (!hasBackend() || bulkRunning.current) return
+    const targets = latest.current.series.filter((series) => series.chapters.length > 0
+      && (!series.customCovers || !Object.keys(series.customCovers).length))
+    if (!targets.length) {
+      showNotice('Online info: every series already has covers.')
+      return
+    }
+    bulkRunning.current = true
+    setBulkLookup({ running: true, done: 0, total: targets.length, updated: 0, review: 0 })
+    void (async () => {
+      let done = 0
+      let updated = 0
+      let review = 0
+      let firstReview: string | null = null
+      let slowedDown = false
+      try {
+        for (const target of targets) {
+          const current = latest.current.series.find((series) => series.id === target.id)
+          if (current) {
+            const result = await exclusiveLookup(() => runSeriesOnline(target.id, pipelineContext))
+            if (result.applied) updated++
+            if (result.reviewCode) {
+              review++
+              if (!firstReview) firstReview = target.id
+            }
+            done++
+            setBulkLookup({ running: true, done, total: targets.length, updated, review })
+            if (result.reviewCode === 'rate-limited') {
+              slowedDown = true
+              break
+            }
+          } else {
+            done++
+          }
+          setBulkLookup({ running: true, done, total: targets.length, updated, review })
+          if (done < targets.length) await sleep(AUTO_LOOKUP_GAP_MS)
+        }
+      } finally {
+        bulkRunning.current = false
+        setBulkLookup({ running: false, done, total: targets.length, updated, review })
+        const parts = [updated ? `${updated} series updated` : 'No series updated']
+        if (review) parts.push(`${review} need review`)
+        if (slowedDown) parts.push(`${targets.length - done} left for later`)
+        if (slowedDown) parts.push('ComicVine asked us to slow down')
+        const reviewId = firstReview
+        const noticeActions: NoticeAction[] = reviewId
+          ? [{ label: 'Review', run: () => openOnlineReview(reviewId) }]
+          : []
+        showNotice(`Online info: ${parts.join(' · ')}`, noticeActions)
+      }
+    })()
+  }, [exclusiveLookup, pipelineContext])
 
   useEffect(() => {
     setPageCountListener((seriesId, chapterKey, pageCount) => actions.setChapterMeta(seriesId, chapterKey, null, { pageCount }))
@@ -284,24 +654,38 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         for (const series of latest.current.series) {
           if (series.rootPath.toLowerCase() === rootPath.toLowerCase()) actions.rescanSeries(series.id, scan)
         }
-      }).catch((error) => console.error('Automatic folder rescan failed', rootPath, error))
+      }).catch((error) => {
+        console.error('Automatic folder rescan failed', rootPath, error)
+        for (const series of matches) actions.markSeriesMissing(series.id, true)
+      })
     })
   }, [actions])
 
   // Auto-import: the main process reports new series folders once the library is loaded.
   useEffect(() => {
     if (!hasBackend() || !ready) return
-    const off = window.mangaShelf.onAutoImport((scan) => {
-      const root = scan.rootPath.toLowerCase()
-      if (!scan.chapters.length || latest.current.series.some((series) => series.rootPath.toLowerCase() === root)) return
-      actions.addSeries(scan, scan.folderName, scan.suggestedVolumeMap ?? knownVolumeMap(scan.folderName))
-      showNotice(`Added: ${scan.folderName}`)
-    })
+    const off = window.mangaShelf.onAutoImport((scan) => { void handleAutoImport(scan) })
     window.mangaShelf.autoImportReady()
     return off
-  }, [ready, actions])
+  }, [ready, handleAutoImport])
 
-  const value = useMemo(() => ({ library, ready, ...actions }), [library, ready, actions])
+  const value = useMemo(() => ({
+    library,
+    ready,
+    loadError,
+    retryLoad,
+    saveError,
+    retrySave,
+    storageNotice,
+    dismissNotice: () => setStorageNotice(null),
+    recovery,
+    startEmptyLibrary,
+    openLibraryFolder,
+    missingSeries,
+    bulkLookup,
+    findOnlineInfoForAll,
+    ...actions
+  }), [library, ready, loadError, retryLoad, saveError, retrySave, storageNotice, recovery, startEmptyLibrary, openLibraryFolder, missingSeries, bulkLookup, findOnlineInfoForAll, actions])
   return <LibraryContext.Provider value={value}>{children}</LibraryContext.Provider>
 }
 

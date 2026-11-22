@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import type { ScanResult, Series, UpscaleSettings, UpscalerModelChoice } from '../../../shared/types'
 import { knownVolumeMap } from '../../../shared/known-series'
+import { presentError } from '../../../shared/errors'
 import { parseVolumeMap } from '../../../shared/volumes'
 import type { ComicVineStatus } from '../../../shared/online'
 import { hasBackend, useLibrary, volumesOf } from '../state/library'
+import { showNotice } from './Notices'
 import { plural } from './common'
 import { ErrorBoundary } from './ErrorBoundary'
 import { OnlineReview, type OnlineApply } from './OnlineReview'
@@ -60,10 +62,10 @@ export function AddDialog({ open, onClose }: { open: boolean; onClose: () => voi
   const choose = async () => {
     if (!hasBackend()) { setError('Folders can only be chosen in the desktop app.'); return }
     setError('')
-    const path = await window.mangaShelf.pickFolder()
-    if (!path) return
-    setBusy(true)
     try {
+      const path = await window.mangaShelf.pickFolder()
+      if (!path) return
+      setBusy(true)
       const result = await window.mangaShelf.scanFolder(path)
       if (library.series.some((s) => s.rootPath.toLowerCase() === result.rootPath.toLowerCase())) {
         setError('That folder is already in your library.')
@@ -79,7 +81,7 @@ export function AddDialog({ open, onClose }: { open: boolean; onClose: () => voi
       setTitle(result.folderName)
       requestAnimationFrame(() => titleRef.current?.select())
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
+      setError(presentError(e).message)
     } finally {
       setBusy(false)
     }
@@ -147,7 +149,9 @@ export function AddDialog({ open, onClose }: { open: boolean; onClose: () => voi
 }
 
 export function AppSettingsDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const { bulkLookup, findOnlineInfoForAll } = useLibrary()
   const [gpuAcceleration, setGpuAcceleration] = useState(false)
+  const [autoLookupOnline, setAutoLookupOnline] = useState(true)
   const [autoImportFolder, setAutoImportFolder] = useState<string | null>(null)
   const [upscale, setUpscale] = useState<UpscaleSettings | null>(null)
   const [loading, setLoading] = useState(false)
@@ -167,9 +171,10 @@ export function AppSettingsDialog({ open, onClose }: { open: boolean; onClose: (
     void window.mangaShelf.getSettings().then((settings) => {
       if (cancelled) return
       setGpuAcceleration(settings.gpuAcceleration)
+      setAutoLookupOnline(settings.autoLookupOnline !== false)
       setAutoImportFolder(settings.autoImportFolder ?? null)
     }).catch((cause) => {
-      if (!cancelled) setError(cause instanceof Error ? cause.message : String(cause))
+      if (!cancelled) setError(presentError(cause).message)
     }).finally(() => {
       if (!cancelled) setLoading(false)
     })
@@ -188,6 +193,23 @@ export function AppSettingsDialog({ open, onClose }: { open: boolean; onClose: (
       setRestartRequired(true)
     } catch (cause) {
       setGpuAcceleration(previous)
+      setError(presentError(cause).message)
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const changeAutoLookup = async (on: boolean) => {
+    if (!hasBackend()) return
+    const previous = autoLookupOnline
+    setAutoLookupOnline(on)
+    setSaving(true)
+    setError('')
+    try {
+      const saved = await window.mangaShelf.setAutoLookupOnline(on)
+      setAutoLookupOnline(saved.autoLookupOnline !== false)
+    } catch (cause) {
+      setAutoLookupOnline(previous)
       setError(cause instanceof Error ? cause.message : String(cause))
     } finally {
       setSaving(false)
@@ -299,6 +321,28 @@ export function AppSettingsDialog({ open, onClose }: { open: boolean; onClose: (
         </div>
         <p className="micro" data-testid="upscaler-status" role="status">{upscaleStatus}</p>
       </section>
+      <label className="check settings-row">
+        <input type="checkbox" checked={autoLookupOnline} disabled={loading || saving || !hasBackend()}
+          onChange={(event) => void changeAutoLookup(event.target.checked)} data-testid="auto-lookup-online" />
+        Look up new series online automatically
+      </label>
+      <div className="add-label" data-testid="find-online-all">
+        <span>Online info for existing series</span>
+        <div className="folder-row">
+          <button type="button" className="reader-control" disabled={loading || !hasBackend() || !!bulkLookup?.running}
+            onClick={findOnlineInfoForAll} data-testid="find-online-all-button">
+            Find online info for all series
+          </button>
+          {bulkLookup && (
+            <span className="micro" aria-live="polite" data-testid="find-online-progress">
+              {bulkLookup.running
+                ? `Looking up ${Math.min(bulkLookup.done + 1, bulkLookup.total)} of ${bulkLookup.total}…`
+                : `${bulkLookup.updated} updated · ${bulkLookup.review} need review`}
+            </span>
+          )}
+        </div>
+        <span className="micro">Series without official covers only. The same confidence rules apply: certain matches are applied, the rest are left for you to review.</span>
+      </div>
       {error && <p className="dialog-error" role="alert">{error}</p>}
       {hasBackend() && <ComicVineKeySection open={open} />}
       {restartRequired && (
@@ -388,8 +432,49 @@ function ComicVineKeySection({ open }: { open: boolean }) {
   )
 }
 
+/**
+ * The online review panel opened from a notice ("Review online info") for a series that
+ * was added automatically but could not be matched with confidence.
+ */
+export function OnlineReviewDialog({ seriesId, open, onClose }: { seriesId: string | null; open: boolean; onClose: () => void }) {
+  const { library, applyOnlineInfo } = useLibrary()
+  const series = seriesId ? library.series.find((entry) => entry.id === seriesId) : undefined
+  const folder = series?.rootPath.split(/[\\/]/).filter(Boolean).pop() ?? ''
+  const knownMap = series ? knownVolumeMap(series.title, folder) : null
+  const close = () => onClose()
+
+  return (
+    <Modal open={open && !!series} onClose={close} labelledBy="online-review-title" id="online-review-dialog">
+      <DialogHead id="online-review-title" title={series ? `Find online: ${series.title}` : 'Find online'} onClose={close} />
+      {series ? (
+        <OnlineReview
+          mode="series"
+          title={series.title}
+          chapters={series.chapters}
+          currentMap={series.volumeMap}
+          knownMap={knownMap}
+          coverPrefix={series.id}
+          onApply={({ volumeMap, covers, failedCovers }) => {
+            applyOnlineInfo(series.id, { ...(volumeMap ? { volumeMap } : {}), covers })
+            const parts = [
+              Object.keys(covers).length ? `${plural(Object.keys(covers).length, 'cover')} set` : '',
+              volumeMap ? 'volume split updated' : '',
+              failedCovers ? `${plural(failedCovers, 'cover')} could not be downloaded` : ''
+            ].filter(Boolean)
+            showNotice(parts.length ? `${parts.join(', ')}.` : 'Nothing was changed.')
+            close()
+          }}
+          onSkip={close}
+        />
+      ) : (
+        <p className="dialog-note">This series is no longer in your library.</p>
+      )}
+    </Modal>
+  )
+}
+
 export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { series: Series; open: boolean; onClose: () => void; onRemoved: () => void }) {
-  const { updateSeries, rescanSeries, removeSeries, setCustomCover } = useLibrary()
+  const { updateSeries, rescanSeries, removeSeries, setCustomCover, markSeriesMissing } = useLibrary()
   const [title, setTitle] = useState(series.title)
   const [mapText, setMapText] = useState('')
   const [offset, setOffset] = useState(series.spreadOffset)
@@ -438,29 +523,36 @@ export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { ser
       setMessage(added || removed ? `${plural(added, 'new file')}, ${removed} removed.` : 'No changes found.')
     } catch (e) {
       setMessage('')
-      setError(e instanceof Error ? e.message : String(e))
+      setError(presentError(e).message)
+      markSeriesMissing(series.id, true)
     }
   }
 
   const coversFromFolder = async () => {
     if (!hasBackend()) return
     setError('')
-    const folder = await window.mangaShelf.pickCoverFolder()
-    if (!folder) return
     setMessage('Importing covers…')
     try {
+      const folder = await window.mangaShelf.pickCoverFolder()
+      if (!folder) { setMessage(''); return }
       const candidates = await window.mangaShelf.scanCoverFolder(folder)
       const volumeCount = volumesOf(series).length
       let count = 0
+      let failed = 0
       for (const candidate of candidates) {
         if (candidate.volume > volumeCount) continue
-        setCustomCover(series.id, candidate.volume, await window.mangaShelf.importCover(series.id, candidate.volume, candidate.path))
-        count++
+        try {
+          setCustomCover(series.id, candidate.volume, await window.mangaShelf.importCover(series.id, candidate.volume, candidate.path))
+          count++
+        } catch {
+          failed++
+        }
       }
-      setMessage(count ? `${plural(count, 'cover')} set.` : 'No images with a volume number in their name (for example vol01.jpg).')
+      const skipped = failed ? ` ${plural(failed, 'image')} skipped.` : ''
+      setMessage(count ? `${plural(count, 'cover')} set.${skipped}` : 'No images with a volume number in their name (for example vol01.jpg).')
     } catch (e) {
       setMessage('')
-      setError(e instanceof Error ? e.message : String(e))
+      setError(presentError(e).message)
     }
   }
 
@@ -519,11 +611,20 @@ export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { ser
           <span className="micro" aria-live="polite">{message}</span>
         </div>
         {error && <p className="dialog-error" role="alert">{error}</p>}
+        {confirmRemove && (
+          <p className="dialog-note">
+            This removes the series and its reading history (progress, read marks, bookmarks).
+            Your PDF files are not touched. This cannot be undone.
+          </p>
+        )}
         <div className="settings-actions">
           {confirmRemove ? (
-            <button type="button" className="reader-control danger" onClick={() => { removeSeries(series.id); onClose(); onRemoved() }}>
-              Confirm remove
-            </button>
+            <>
+              <button type="button" className="reader-control danger" onClick={() => { removeSeries(series.id); onClose(); onRemoved() }}>
+                Confirm remove
+              </button>
+              <button type="button" className="reader-control" onClick={() => setConfirmRemove(false)}>Keep series</button>
+            </>
           ) : (
             <button type="button" className="reader-control" onClick={() => setConfirmRemove(true)}>Remove from library</button>
           )}

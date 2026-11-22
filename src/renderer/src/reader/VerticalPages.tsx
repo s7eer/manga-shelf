@@ -17,6 +17,7 @@ interface Props {
   available: { width: number; height: number }
   fit: FitMode
   zoom: number
+  retryToken: number
   startPage: number
   viewport: RefObject<HTMLDivElement | null>
   apiRef: Ref<VerticalApi>
@@ -24,10 +25,12 @@ interface Props {
   onPage(page: number): void
   onLastPageSeen(): void
   onNextChapter(): void
+  onPreviousChapter(): void
+  onPageError(error: unknown): void
 }
 
 /** Continuous vertical scroll; only pages near the viewport are rendered. */
-export function VerticalPages({ info, sizeTick, available, fit, zoom, startPage, viewport, apiRef, nextLabel, onPage, onLastPageSeen, onNextChapter }: Props) {
+export function VerticalPages({ info, sizeTick, available, fit, zoom, retryToken, startPage, viewport, apiRef, nextLabel, onPage, onLastPageSeen, onNextChapter, onPreviousChapter, onPageError }: Props) {
   const [near, setNear] = useState<Set<number>>(() => new Set([startPage]))
   const items = useRef(new Map<number, HTMLDivElement>())
   const endRef = useRef<HTMLDivElement>(null)
@@ -48,6 +51,7 @@ export function VerticalPages({ info, sizeTick, available, fit, zoom, startPage,
       if (!root) return
       const atEnd = root.scrollTop + root.clientHeight >= root.scrollHeight - 4
       if (direction > 0 && (atEnd || current.current > info.pageCount)) { onNextChapter(); return }
+      if (direction < 0 && (root.scrollTop <= 0 || current.current <= 1)) { onPreviousChapter(); return }
       const target = current.current + direction
       if (target > info.pageCount) scrollToElement(endRef.current)
       else scrollToElement(items.current.get(Math.max(1, target)))
@@ -126,7 +130,7 @@ export function VerticalPages({ info, sizeTick, available, fit, zoom, startPage,
             aria-label={`Page ${page}`}
             role="img"
           >
-            {near.has(page) && <PageCanvas url={info.url} page={page} width={box.width} priority={Math.abs(page - current.current)} />}
+            {near.has(page) && <PageCanvas url={info.url} page={page} width={box.width} priority={Math.abs(page - current.current)} retryToken={retryToken} onError={onPageError} />}
             <span className="folio" aria-hidden="true">Page {page}</span>
           </div>
         )

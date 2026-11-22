@@ -7,6 +7,13 @@ export const ROOT = resolve(import.meta.dirname, '../..')
 export const SHOTS = resolve(ROOT, '.tmp/shots')
 mkdirSync(SHOTS, { recursive: true })
 
+/** Electron must not inherit ELECTRON_RUN_AS_NODE from an editor/remote shell. */
+export function cleanEnv(extra = {}) {
+  const env = { ...process.env, ...extra }
+  delete env.ELECTRON_RUN_AS_NODE
+  return env
+}
+
 /** Launch the built app (out/) with an isolated userData folder. */
 export async function launchApp({ userData = resolve(ROOT, '.tmp/userdata'), fresh = false, pick, env = {} } = {}) {
   if (fresh) rmSync(userData, { recursive: true, force: true })
@@ -14,7 +21,7 @@ export async function launchApp({ userData = resolve(ROOT, '.tmp/userdata'), fre
   const app = await electron.launch({
     executablePath: electronPath,
     args: [ROOT],
-    env: { ...process.env, MANGA_SHELF_USER_DATA: userData, ...(pick ? { MANGA_SHELF_PICK: pick } : {}), ...env, ELECTRON_RENDERER_URL: '' }
+    env: cleanEnv({ MANGA_SHELF_USER_DATA: userData, ...(pick ? { MANGA_SHELF_PICK: pick } : {}), ...env, ELECTRON_RENDERER_URL: '' })
   })
   const page = await app.firstWindow()
   page.on('console', (msg) => { if (msg.type() === 'error' || msg.type() === 'warning') console.log(`[renderer ${msg.type()}]`, msg.text()) })
@@ -24,7 +31,7 @@ export async function launchApp({ userData = resolve(ROOT, '.tmp/userdata'), fre
 }
 
 export async function launchPrototype() {
-  const app = await electron.launch({ executablePath: electronPath, args: [resolve(ROOT, 'tests/e2e/prototype-main.cjs')] })
+  const app = await electron.launch({ executablePath: electronPath, args: [resolve(ROOT, 'tests/e2e/prototype-main.cjs')], env: cleanEnv() })
   const page = await app.firstWindow()
   await page.waitForLoadState('load')
   return { app, page }

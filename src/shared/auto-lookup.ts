@@ -1,0 +1,140 @@
+/**
+ * Confidence rules for the automatic online lookup ("drop a folder and walk away").
+ *
+ * Pure functions only: the renderer and the main process share the same judgement, and
+ * the rules can be unit-tested without a network, Electron or a library.
+ *
+ * Two questions are answered here:
+ *   1. Which ComicVine edition, if any, is certainly this series?
+ *   2. Which chapter-to-volume split, if any, can be applied without asking?
+ */
+import type { OnlineCandidate } from './online'
+import { normalizeTitle } from './online'
+
+export type SplitSource = 'known' | 'wikipedia'
+
+export interface OnlineSplit {
+  volumeMap: number[]
+  source: SplitSource
+}
+
+export interface OnlineDecision {
+  /** Best matching ComicVine edition, or null when no candidate carries this name. */
+  candidate: OnlineCandidate | null
+  /** The candidate's name matches and its issue count is consistent with the volumes/chapters. */
+  candidateConfident: boolean
+  /** The split to apply, or null when no split can be trusted. */
+  volumeMap: number[] | null
+  splitSource: SplitSource | null
+  splitConfident: boolean
+}
+
+/** Whole-number chapters in a folder (fractional extras such as 31.5 do not count). */
+export const wholeChapterCount = (chapterNumbers: readonly number[]): number =>
+  chapterNumbers.filter((number) => Number.isInteger(number)).length
+
+/**
+ * Same series name, ignoring case, punctuation, diacritics and macrons (NFKD), and
+ * spacing around a suffix such as ":re" ("Tōkyō Ghoul :re" = "Tokyo Ghoul:re").
+ * `normalizeTitle` already reduces all of those to letters and digits.
+ */
+export function nameMatches(candidateName: string, ...names: string[]): boolean {
+  const key = normalizeTitle(candidateName)
+  if (!key) return false
+  return names.some((name) => normalizeTitle(name) === key)
+}
+
+/**
+ * True when a ComicVine issue count fits the series:
+ *   - the number of volumes in the split (manga volumes are listed as issues), or
+ *   - the number of whole-number chapters in the folder (chapter-per-issue listings).
+ * A missing or nonsensical count is never consistent.
+ */
+export function issueCountMatches(
+  issueCount: number,
+  volumeMap: number[] | null,
+  chapterNumbers: readonly number[]
+): boolean {
+  if (!Number.isSafeInteger(issueCount) || issueCount <= 0) return false
+  if (volumeMap?.length && issueCount === volumeMap.length) return true
+  const chapters = wholeChapterCount(chapterNumbers)
+  return chapters > 0 && issueCount === chapters
+}
+
+/**
+ * The split to trust: the built-in map from known-series.ts always counts, while a
+ * Wikipedia split counts only when its chapter total equals the folder's whole-number
+ * chapter count. Returns null when neither is trustworthy.
+ */
+export function chooseVolumeSplit(
+  knownMap: number[] | null,
+  wikiSplit: number[] | null,
+  chapterNumbers: readonly number[]
+): OnlineSplit | null {
+  if (knownMap?.length) return { volumeMap: [...knownMap], source: 'known' }
+  if (wikiSplit?.length) {
+    const chapters = wholeChapterCount(chapterNumbers)
+    const total = wikiSplit.reduce((sum, size) => sum + size, 0)
+    if (chapters > 0 && total === chapters) return { volumeMap: [...wikiSplit], source: 'wikipedia' }
+  }
+  return null
+}
+
+/**
+ * The best candidate whose name matches the series title or folder name. When several
+ * editions match equally (same name and issue count), the edition that started first
+ * wins: a translation is published after the original, so this picks the original-
+ * language edition without hard-coding any publisher or series name.
+ */
+export function chooseCandidate(
+  candidates: readonly OnlineCandidate[],
+  title: string,
+  folderName: string,
+  volumeMap: number[] | null,
+  chapterNumbers: readonly number[]
+): OnlineCandidate | null {
+  const matching = candidates.filter((candidate) => nameMatches(candidate.name, title, folderName))
+  if (!matching.length) return null
+  const rank = (candidate: OnlineCandidate): [number, number, number] => [
+    issueCountMatches(candidate.issueCount, volumeMap, chapterNumbers) ? 0 : 1,
+    candidate.startYear ?? Number.POSITIVE_INFINITY,
+    candidate.id
+  ]
+  return [...matching].sort((a, b) => {
+    const [aCount, aYear, aId] = rank(a)
+    const [bCount, bYear, bId] = rank(b)
+    return aCount - bCount || aYear - bYear || aId - bId
+  })[0]
+}
+
+/** Everything the automatic pipeline needs to know about one series' lookup. */
+export interface OnlineDecisionInput {
+  title: string
+  folderName: string
+  /** Chapter numbers as scanned; only whole numbers count. */
+  chapterNumbers: readonly number[]
+  candidates: readonly OnlineCandidate[]
+  /** Built-in split from known-series.ts, when the app knows this series. */
+  knownMap?: number[] | null
+  /** Split parsed from Wikipedia, when one was found. */
+  wikiSplit?: number[] | null
+}
+
+/** Decide which online results, if any, may be applied without asking the reader. */
+export function decideOnlineInfo(input: OnlineDecisionInput): OnlineDecision {
+  const split = chooseVolumeSplit(input.knownMap ?? null, input.wikiSplit ?? null, input.chapterNumbers)
+  const candidate = chooseCandidate(
+    input.candidates,
+    input.title,
+    input.folderName,
+    split?.volumeMap ?? null,
+    input.chapterNumbers
+  )
+  return {
+    candidate,
+    candidateConfident: !!candidate && issueCountMatches(candidate.issueCount, split?.volumeMap ?? null, input.chapterNumbers),
+    volumeMap: split?.volumeMap ?? null,
+    splitSource: split?.source ?? null,
+    splitConfident: !!split
+  }
+}

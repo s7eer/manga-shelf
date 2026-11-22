@@ -6,6 +6,7 @@ import { useNav } from '../state/nav'
 import { useVolumeCover } from '../pdf/thumbnails'
 import { cssVars, pad, plural, SeriesTitle } from '../components/common'
 import { SeriesSettingsDialog } from '../components/Dialogs'
+import { MissingFolder } from '../components/MissingFolder'
 
 function Spine({ series, volume, light, finished, inProgress, readCount }: { series: Series; volume: Volume; light: boolean; finished: boolean; inProgress: boolean; readCount: number }) {
   const { navigate } = useNav()
@@ -62,7 +63,7 @@ function Spine({ series, volume, light, finished, inProgress, readCount }: { ser
 }
 
 export function ShelfView({ seriesId, shelfX }: { seriesId: string; shelfX?: number }) {
-  const { library } = useLibrary()
+  const { library, missingSeries } = useLibrary()
   const { home } = useNav()
   const [settings, setSettings] = useState(false)
   const scrollRef = useRef<HTMLDivElement>(null)
@@ -79,6 +80,7 @@ export function ShelfView({ seriesId, shelfX }: { seriesId: string; shelfX?: num
   const read = readSet(library, series.id)
   const progress = library.progress[series.id]
   const light = index % 2 === 0
+  const missing = missingSeries.has(series.id)
 
   return (
     <>
@@ -98,6 +100,7 @@ export function ShelfView({ seriesId, shelfX }: { seriesId: string; shelfX?: num
           </div>
         </div>
       </div>
+      {missing && <MissingFolder series={series} />}
       <div className="shelf-frame">
         <div className="shelf-scroll" tabIndex={0} aria-label="Volume shelf" ref={scrollRef}>
           <div className="shelf-room">

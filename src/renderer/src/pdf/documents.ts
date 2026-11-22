@@ -1,4 +1,4 @@
-import { getDocument, GlobalWorkerOptions, PDFDataRangeTransport, type PDFDocumentProxy } from 'pdfjs-dist'
+import { getDocument, GlobalWorkerOptions, PDFDataRangeTransport, type PDFDocumentLoadingTask, type PDFDocumentProxy } from 'pdfjs-dist'
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
 
 GlobalWorkerOptions.workerSrc = workerUrl
@@ -30,9 +30,36 @@ export function chapterFileUrl(rootPath: string, file: string): string {
 }
 
 async function fetchRange(url: string, begin: number, endInclusive: number): Promise<Response> {
-  const response = await fetch(url, { headers: { Range: `bytes=${begin}-${endInclusive}` }, cache: 'no-store' })
+  // A stalled USB drive or dropped share must not leave the reader loading forever.
+  const response = await fetch(url, {
+    headers: { Range: `bytes=${begin}-${endInclusive}` },
+    cache: 'no-store',
+    signal: AbortSignal.timeout(20000)
+  })
   if (response.status !== 206 && response.status !== 200) throw new Error(`Could not read ${url} (${response.status})`)
   return response
+}
+
+/** The file disappeared or stopped responding while pdf.js was reading it. */
+export class FileUnavailableError extends Error {
+  constructor(readonly cause?: unknown) {
+    super('This file could not be read. Check that the drive is connected, then try again.')
+    this.name = 'FileUnavailableError'
+  }
+}
+
+type DocumentFailureListener = (url: string, error: FileUnavailableError) => void
+const documentFailureListeners = new Set<DocumentFailureListener>()
+
+/** Lets the open reader show a friendly error as soon as a range request fails. */
+export function onDocumentFailure(listener: DocumentFailureListener): () => void {
+  documentFailureListeners.add(listener)
+  return () => documentFailureListeners.delete(listener)
+}
+
+interface OpenDocumentOptions {
+  /** Called once if a range request fails after the document was opened. */
+  onFailure?: (error: FileUnavailableError) => void
 }
 
 /**
@@ -43,7 +70,12 @@ class MangaRangeTransport extends PDFDataRangeTransport {
   private aborted = false
   /** Bytes handed to pdf.js so far (it keeps every loaded chunk). */
   loaded: number
-  constructor(private readonly url: string, length: number, initial: Uint8Array) {
+  constructor(
+    private readonly url: string,
+    length: number,
+    initial: Uint8Array,
+    private readonly onFailure: (error: unknown) => void
+  ) {
     super(length, initial)
     this.loaded = initial.byteLength
   }
@@ -56,7 +88,13 @@ class MangaRangeTransport extends PDFDataRangeTransport {
         this.loaded += buffer.byteLength
         this.onDataRange(begin, new Uint8Array(buffer))
       })
-      .catch((error) => console.warn('range request failed', begin, end, error))
+      .catch((error) => {
+        if (this.aborted) return
+        this.aborted = true
+        // pdf.js has no onDataError hook in this version: the caller destroys the
+        // loading task so every pending page/render promise is rejected.
+        this.onFailure(error)
+      })
   }
 
   abort(): void {
@@ -77,7 +115,7 @@ interface PoolEntry {
   used: number
 }
 
-export async function openDocument(url: string): Promise<OpenedDocument> {
+export async function openDocument(url: string, options: OpenDocumentOptions = {}): Promise<OpenedDocument> {
   const first = await fetchRange(url, 0, CHUNK - 1)
   const total = Number(/\/(\d+)\s*$/.exec(first.headers.get('Content-Range') ?? '')?.[1] ?? first.headers.get('Content-Length'))
   const initial = new Uint8Array(await first.arrayBuffer())
@@ -94,14 +132,32 @@ export async function openDocument(url: string): Promise<OpenedDocument> {
     const doc = await getDocument({ data: initial, ...common }).promise
     return { url, doc, byteLength: initial.byteLength, loadedBytes: () => initial.byteLength }
   }
-  const range = new MangaRangeTransport(url, total, initial)
-  const doc = await getDocument({
+
+  let loadingTask: PDFDocumentLoadingTask | undefined
+  let failure: FileUnavailableError | undefined
+  let rejectOnFailure: ((error: FileUnavailableError) => void) | undefined
+  const failed = new Promise<never>((_, reject) => { rejectOnFailure = reject })
+  // Attach a handler immediately: after the document opens, nobody races this
+  // promise, and an unhandled rejection would crash the renderer.
+  failed.catch(() => {})
+  const fail = (error: unknown) => {
+    if (failure) return
+    failure = new FileUnavailableError(error)
+    options.onFailure?.(failure)
+    for (const listener of documentFailureListeners) listener(url, failure)
+    void loadingTask?.destroy().catch(() => {})
+    rejectOnFailure?.(failure)
+  }
+
+  const range = new MangaRangeTransport(url, total, initial, fail)
+  loadingTask = getDocument({
     range,
     rangeChunkSize: CHUNK,
     disableAutoFetch: true,
     disableStream: true,
     ...common
-  }).promise
+  })
+  const doc = await Promise.race([loadingTask.promise, failed])
   return { url, doc, byteLength: total, loadedBytes: () => range.loaded }
 }
 
@@ -120,10 +176,18 @@ export class DocumentPool {
   get(url: string): Promise<OpenedDocument> {
     let entry = this.entries.get(url)
     if (!entry) {
-      const promise = openDocument(url)
-      entry = { promise, used: 0 }
+      let created: PoolEntry | undefined
+      const promise = openDocument(url, {
+        onFailure: () => {
+          if (created && this.entries.get(url) === created) this.entries.delete(url)
+        }
+      })
+      created = { promise, used: 0 }
+      entry = created
       this.entries.set(url, entry)
-      promise.catch(() => this.entries.delete(url))
+      promise.catch(() => {
+        if (this.entries.get(url) === created) this.entries.delete(url)
+      })
     }
     entry.used = ++this.clock
     this.trim()
@@ -132,6 +196,17 @@ export class DocumentPool {
 
   has(url: string): boolean {
     return this.entries.has(url)
+  }
+
+  /** Forget a failed document so "Try again" can reopen it. */
+  async invalidate(url: string): Promise<void> {
+    const entry = this.entries.get(url)
+    if (!entry) return
+    this.entries.delete(url)
+    try {
+      const { doc } = await entry.promise
+      await doc.loadingTask.destroy()
+    } catch { /* already failed or destroyed */ }
   }
 
   /**
@@ -143,8 +218,8 @@ export class DocumentPool {
   async withDocument<T>(url: string, run: (doc: PDFDocumentProxy) => Promise<T>): Promise<T> {
     this.inUse.set(url, (this.inUse.get(url) ?? 0) + 1)
     try {
-      const { doc } = await this.get(url)
-      return await run(doc)
+      const opened = await this.get(url)
+      return await run(opened.doc)
     } finally {
       // Runs on every path, including a failing get().
       const remaining = (this.inUse.get(url) ?? 0) - 1
@@ -237,9 +312,12 @@ export class DocumentPool {
   }
 
   async destroyAll(): Promise<void> {
+    const urls = [...this.entries.keys()]
     const all = [...this.entries.values()]
     this.entries.clear()
     await Promise.all(all.map((entry) => entry.promise.then(({ doc }) => doc.loadingTask.destroy()).catch(() => {})))
+    // The reader closed: drop cached page sizes too, so the shelf does not keep them.
+    for (const url of urls) this.onEvict?.(url)
   }
 }
 

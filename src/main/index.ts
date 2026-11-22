@@ -2,7 +2,8 @@ import { app, BrowserWindow, dialog, ipcMain, Menu, net, safeStorage, screen, se
 import { promises as fsp, watch, type FSWatcher } from 'node:fs'
 import { dirname, join, resolve, sep } from 'node:path'
 import { installProtocol, registerScheme } from './protocol'
-import { LibraryStore, normalizeLibrary } from './library-store'
+import { LibraryStore, prepareLibraryForSave, directoryExists } from './library-store'
+import { cleanupStorage } from './fs-safe'
 import { mostlyVisible, SettingsStore } from './settings-store'
 import { scanFolder } from './scanner'
 import { ThumbnailStore } from './thumbnails'
@@ -14,6 +15,7 @@ import { fixtureFetcher } from './lookup-fixtures'
 import { lookupFailure, plausibleComicVineKey, type ComicVineStatus, type LookupResult, type OnlineSearch } from '../shared/online'
 import { isPathInside, resolveUpscalerLocation, UpscalerEngine } from './upscaler'
 import { UpscaleJobManager } from './upscale-jobs'
+import { describeError } from '../shared/errors'
 import type {
   Library,
   UpscalePdfPageRequest,
@@ -25,7 +27,8 @@ import type {
 // Test/dev hook: isolate user data (library.json, settings.json, thumbnails).
 if (process.env.MANGA_SHELF_USER_DATA) app.setPath('userData', resolve(process.env.MANGA_SHELF_USER_DATA))
 
-const settings = new SettingsStore(app.getPath('userData'))
+const userDataPath = app.getPath('userData')
+const settings = new SettingsStore(userDataPath)
 const startupSettings = settings.load()
 
 registerScheme()
@@ -44,6 +47,8 @@ for (const flag of (process.env.MANGA_SHELF_FLAGS ?? '').split(' ').filter(Boole
 }
 
 const isDev = !app.isPackaged && !!process.env.ELECTRON_RENDERER_URL
+/** E2E switch: keep folder watching out of the mid-read deletion test (ignored in packaged builds). */
+const watchFolders = !(process.env.MANGA_SHELF_WATCH === 'off' && !app.isPackaged)
 
 const CSP = [
   "default-src 'self'",
@@ -69,6 +74,12 @@ let upscaleJobs: UpscaleJobManager
 let defaultUpscaleRoot = ''
 let rendererReady = false
 let mainWindow: BrowserWindow | null = null
+/** The last quit-time save that failed; Retry re-commits exactly this payload. */
+let pendingFinalSave: { raw: unknown; allowEmpty: boolean } | null = null
+let finalSaveError: unknown = null
+/** Set only after the user explicitly chose "Quit without saving". */
+let quitWithoutSaving = false
+let saveFailureDialogOpen = false
 const allowedRoots = new Set<string>()
 /** Root folders of the series in the library (allowedRoots also holds folders scanned but not added). */
 const libraryRoots = new Set<string>()
@@ -115,6 +126,7 @@ const trackRoots = (library: Library) => {
     tracked.watcher.close()
     rootWatchers.delete(key)
   }
+  if (!watchFolders) return
   for (const [key, rootPath] of roots) {
     if (rootWatchers.has(key)) continue
     try {
@@ -185,6 +197,82 @@ function persistWindowBounds(win: BrowserWindow): void {
   }
 }
 
+function focusMainWindow(): void {
+  if (!mainWindow || mainWindow.isDestroyed()) return
+  if (mainWindow.isMinimized()) mainWindow.restore()
+  if (!mainWindow.isVisible()) mainWindow.show()
+  mainWindow.moveTop()
+  mainWindow.focus()
+}
+
+/** Root paths that are missing now; the shelf marks those series instead of showing a raw 404. */
+async function missingSeriesFor(library: Library): Promise<string[]> {
+  const checks = await Promise.all(library.series.map(async (series) =>
+    (await directoryExists(series.rootPath)) ? null : series.id))
+  return checks.filter((id): id is string => id !== null)
+}
+
+/** A disconnected network share must return control to the dialog instead of freezing it. */
+function withTimeout<T>(work: Promise<T>, ms: number, message: string): Promise<T> {
+  let timer: NodeJS.Timeout | undefined
+  return Promise.race([
+    work,
+    new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error(message)), ms)
+    })
+  ]).finally(() => clearTimeout(timer))
+}
+
+/**
+ * The quit-time save failed. Keep the window open (the beforeunload/unload
+ * event is prevented) and offer an explicit Retry or Quit without saving.
+ */
+async function showFinalSaveFailure(win: BrowserWindow): Promise<void> {
+  if (saveFailureDialogOpen || win.isDestroyed()) return
+  saveFailureDialogOpen = true
+  try {
+    const { response } = await dialog.showMessageBox(win, {
+      type: 'error',
+      title: 'Manga Shelf',
+      message: 'Manga Shelf could not save your reading progress.',
+      detail: `${describeError(finalSaveError)}\n\nYour latest changes are still in this window. Retry the save, or quit and lose them.`,
+      buttons: ['Retry', 'Quit without saving'],
+      defaultId: 0,
+      cancelId: 0,
+      noLink: true
+    })
+    if (win.isDestroyed()) return
+    if (response === 0) {
+      const pending = pendingFinalSave
+      if (!pending) {
+        win.destroy()
+        return
+      }
+      try {
+        const library = prepareLibraryForSave(pending.raw)
+        store.saveSync(library, { allowEmpty: pending.allowEmpty })
+        pendingFinalSave = null
+        finalSaveError = null
+        quitWithoutSaving = true
+        win.destroy()
+      } catch (error) {
+        finalSaveError = error
+        // The outer finally below clears the dialog guard; open the next
+        // dialog right after it, without overlapping this one.
+        queueMicrotask(() => { void showFinalSaveFailure(win) })
+      }
+      return
+    }
+    // The user explicitly chose to lose the latest changes.
+    quitWithoutSaving = true
+    win.destroy()
+  } catch (error) {
+    console.error('The final-save failure dialog could not be shown', error)
+  } finally {
+    saveFailureDialogOpen = false
+  }
+}
+
 function createWindow(): void {
   const saved = settings.get().window
   const restored = saved && mostlyVisible(saved, screen.getAllDisplays().map(({ workArea }) => workArea)) ? saved : null
@@ -218,15 +306,94 @@ function createWindow(): void {
   win.on('move', scheduleBoundsSave)
   win.on('maximize', scheduleBoundsSave)
   win.on('unmaximize', scheduleBoundsSave)
-  win.on('close', () => {
+  win.on('close', (event) => {
+    // A previous close attempt failed to save. Keep this window open and let
+    // the user choose between Retry and an explicit discard.
+    if (pendingFinalSave && !quitWithoutSaving && !win.isDestroyed()) {
+      event.preventDefault()
+      void showFinalSaveFailure(win)
+      return
+    }
     clearTimeout(boundsTimer)
     persistWindowBounds(win)
   })
-  win.once('ready-to-show', () => win.show())
+  // The renderer's beforeunload handler prevented the unload because its
+  // synchronous final save failed. Not calling preventDefault here keeps the
+  // window open; the dialog offers Retry or Quit without saving.
+  win.webContents.on('will-prevent-unload', (event) => {
+    if (quitWithoutSaving || !pendingFinalSave) {
+      // Nothing unsaved (or the user already chose to discard): let it close.
+      event.preventDefault()
+      return
+    }
+    void showFinalSaveFailure(win)
+  })
+
+  // Never leave anybody with an invisible window if the first paint never happens.
+  const showWindow = () => { if (!win.isDestroyed() && !win.isVisible()) win.show() }
+  const showTimer = setTimeout(showWindow, 10000)
+  win.once('ready-to-show', () => { clearTimeout(showTimer); win.show() })
+
+  let loadFailureShown = false
+  const showLoadFailure = (error: unknown) => {
+    if (win.isDestroyed() || loadFailureShown) return
+    loadFailureShown = true
+    clearTimeout(showTimer)
+    showWindow()
+    void dialog.showMessageBox(win, {
+      type: 'error',
+      title: 'Manga Shelf could not start',
+      message: 'Manga Shelf could not load its window.',
+      detail: `${describeError(error)}\n\nClose Manga Shelf and open it again.`,
+      buttons: ['Reload', 'Quit'],
+      defaultId: 0,
+      cancelId: 1
+    }).then(({ response }) => {
+      if (response === 0 && !win.isDestroyed()) win.webContents.reload()
+      else app.quit()
+    }).catch(() => app.quit())
+  }
+
+  let rendererReloads = 0
+  win.webContents.on('render-process-gone', (_event, details) => {
+    if (win.isDestroyed() || details.reason === 'clean-exit') return
+    console.error('Renderer process gone:', details.reason)
+    if (rendererReloads < 2) {
+      rendererReloads++
+      win.webContents.reload()
+      return
+    }
+    showWindow()
+    dialog.showErrorBox('Manga Shelf', 'The reader stopped unexpectedly. Please close and open Manga Shelf again.')
+  })
+  win.webContents.on('did-fail-load', (_event, code, description, validatedURL, isMainFrame) => {
+    if (!isMainFrame || code === -3) return // -3 = user/renderer aborted a navigation
+    showLoadFailure(new Error(`${description} (${code}) ${validatedURL}`))
+  })
+  let unresponsiveDialog = false
+  win.on('unresponsive', () => {
+    if (unresponsiveDialog || win.isDestroyed()) return
+    unresponsiveDialog = true
+    void dialog.showMessageBox(win, {
+      type: 'warning',
+      title: 'Manga Shelf',
+      message: 'Manga Shelf is not responding.',
+      detail: 'You can wait for it to finish, or reload the window. Your library is saved separately.',
+      buttons: ['Wait', 'Reload'],
+      defaultId: 0,
+      cancelId: 0
+    }).then(({ response }) => {
+      unresponsiveDialog = false
+      if (response === 1 && !win.isDestroyed()) win.webContents.reload()
+    }).catch(() => { unresponsiveDialog = false })
+  })
+
   win.on('enter-full-screen', () => win.webContents.send('window:fullscreen-changed', true))
   win.on('leave-full-screen', () => win.webContents.send('window:fullscreen-changed', false))
   win.on('closed', () => {
     clearTimeout(boundsTimer)
+    clearTimeout(showTimer)
+    pendingFinalSave = null
     rejectPendingPdfPages('The window was closed.')
     rendererReady = false
     if (mainWindow === win) mainWindow = null
@@ -234,7 +401,7 @@ function createWindow(): void {
 
   // No navigation away from the app, no new windows.
   win.webContents.setWindowOpenHandler(({ url }) => {
-    if (/^https?:/.test(url)) void shell.openExternal(url)
+    if (/^https?:/.test(url)) void shell.openExternal(url).catch((error) => console.error('openExternal failed', error))
     return { action: 'deny' }
   })
   // A reload drops the renderer that answers PDF page requests; wait for the next ready signal.
@@ -247,8 +414,10 @@ function createWindow(): void {
     if (!allowed) event.preventDefault()
   })
 
-  if (isDev) void win.loadURL(process.env.ELECTRON_RENDERER_URL!)
-  else void win.loadURL('manga://app/index.html')
+  const loading = isDev
+    ? win.loadURL(process.env.ELECTRON_RENDERER_URL!)
+    : win.loadURL('manga://app/index.html')
+  void loading.catch(showLoadFailure)
 }
 
 interface PendingPdfPage {
@@ -298,24 +467,46 @@ function registerIpc(): void {
     if (typeof on !== 'boolean') throw new Error('Invalid GPU setting')
     return settings.setGpuAcceleration(on)
   })
+  ipcMain.handle('settings:set-auto-lookup', (_event, on: unknown) => {
+    if (typeof on !== 'boolean') throw new Error('Invalid online lookup setting')
+    return settings.setAutoLookupOnline(on)
+  })
   ipcMain.on('app:relaunch', () => {
-    if (mainWindow && !mainWindow.isDestroyed()) persistWindowBounds(mainWindow)
-    app.relaunch()
-    app.exit(0)
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      persistWindowBounds(mainWindow)
+      app.relaunch()
+      // Close (not exit) so beforeunload can flush the last page turn.
+      mainWindow.close()
+    } else {
+      app.relaunch()
+      app.quit()
+    }
   })
 
   ipcMain.handle('dialog:pick-folder', async () => {
     if (process.env.MANGA_SHELF_PICK) return process.env.MANGA_SHELF_PICK
-    const options: Electron.OpenDialogOptions = { title: 'Choose a manga folder', properties: ['openDirectory'] }
-    const result = mainWindow ? await dialog.showOpenDialog(mainWindow, options) : await dialog.showOpenDialog(options)
-    return result.canceled || !result.filePaths[0] ? null : result.filePaths[0]
+    try {
+      const options: Electron.OpenDialogOptions = { title: 'Choose a manga folder', properties: ['openDirectory'] }
+      const result = mainWindow ? await dialog.showOpenDialog(mainWindow, options) : await dialog.showOpenDialog(options)
+      return result.canceled || !result.filePaths[0] ? null : result.filePaths[0]
+    } catch (error) {
+      throw new Error(describeError(error))
+    }
   })
 
   ipcMain.handle('library:scan', async (_event, path: unknown) => {
     if (typeof path !== 'string' || !path) throw new Error('No folder given')
-    const result = await scanFolder(path)
-    allowedRoots.add(rootKey(result.rootPath))
-    return result
+    try {
+      const result = await withTimeout(
+        scanFolder(path),
+        30000,
+        'That folder is taking too long to respond. Check that the drive is connected and try again.'
+      )
+      allowedRoots.add(rootKey(result.rootPath))
+      return result
+    } catch (error) {
+      throw new Error(describeError(error))
+    }
   })
 
   ipcMain.handle('pages:list', async (_event, kind: unknown, path: unknown) => {
@@ -343,53 +534,114 @@ function registerIpc(): void {
     autoImporter.start(settings.get().autoImportFolder ?? null)
   })
 
-  ipcMain.handle('library:load', () => {
-    const library = store.load()
-    trackRoots(library)
-    return { library, thumbnails: thumbnails.list() }
-  })
-
-  ipcMain.handle('library:save', async (_event, raw: unknown) => {
-    const library = normalizeLibrary(raw)
-    trackRoots(library)
-    await store.save(library)
-  })
-
-  ipcMain.on('library:save-sync', (event, raw: unknown) => {
+  ipcMain.handle('library:load', async () => {
     try {
-      const library = normalizeLibrary(raw)
+      const loaded = store.load()
+      trackRoots(loaded.library)
+      return {
+        library: loaded.library,
+        thumbnails: thumbnails.list(),
+        missingSeries: await missingSeriesFor(loaded.library),
+        notice: loaded.notice,
+        recovery: loaded.recovery
+      }
+    } catch (error) {
+      throw new Error(describeError(error))
+    }
+  })
+
+  ipcMain.handle('library:save', async (_event, raw: unknown, allowEmpty: unknown) => {
+    try {
+      // Validate before normalising: a structurally incomplete payload must
+      // never be written over a good library.
+      const library = prepareLibraryForSave(raw)
       trackRoots(library)
-      store.saveSync(library)
+      await store.save(library, { allowEmpty: allowEmpty === true })
+    } catch (error) {
+      throw new Error(describeError(error))
+    }
+  })
+
+  ipcMain.on('library:save-sync', (event, raw: unknown, allowEmpty: unknown) => {
+    if (quitWithoutSaving) {
+      // The user already chose "Quit without saving"; do not block again.
+      event.returnValue = true
+      return
+    }
+    try {
+      const library = prepareLibraryForSave(raw)
+      trackRoots(library)
+      store.saveSync(library, { allowEmpty: allowEmpty === true })
+      pendingFinalSave = null
+      finalSaveError = null
       event.returnValue = true
     } catch (error) {
       console.error('saveSync failed', error)
+      // Keep this exact snapshot for the Retry button; the window stays open.
+      pendingFinalSave = { raw, allowEmpty: allowEmpty === true }
+      finalSaveError = error
       event.returnValue = false
     }
   })
 
+  ipcMain.handle('library:start-empty', () => {
+    try {
+      const folder = store.startEmpty()
+      trackRoots(store.load().library)
+      return folder
+    } catch (error) {
+      throw new Error(describeError(error))
+    }
+  })
+
+  ipcMain.handle('library:open-folder', async () => {
+    const error = await shell.openPath(store.directory)
+    if (error) throw new Error(error)
+  })
+
   ipcMain.handle('cover:pick-image', async () => {
     if (process.env.MANGA_SHELF_PICK_IMAGE) return process.env.MANGA_SHELF_PICK_IMAGE
-    const options: Electron.OpenDialogOptions = {
-      title: 'Choose a cover image',
-      properties: ['openFile'],
-      filters: [{ name: 'Images', extensions: ['jpg', 'jpeg', 'png', 'webp', 'gif', 'avif'] }]
+    try {
+      const options: Electron.OpenDialogOptions = {
+        title: 'Choose a cover image',
+        properties: ['openFile'],
+        filters: [{ name: 'Images', extensions: ['jpg', 'jpeg', 'png', 'webp', 'gif', 'avif'] }]
+      }
+      const result = mainWindow ? await dialog.showOpenDialog(mainWindow, options) : await dialog.showOpenDialog(options)
+      return result.canceled || !result.filePaths[0] ? null : result.filePaths[0]
+    } catch (error) {
+      throw new Error(describeError(error))
     }
-    const result = mainWindow ? await dialog.showOpenDialog(mainWindow, options) : await dialog.showOpenDialog(options)
-    return result.canceled || !result.filePaths[0] ? null : result.filePaths[0]
   })
   ipcMain.handle('cover:pick-folder', async () => {
     if (process.env.MANGA_SHELF_PICK_COVERS) return process.env.MANGA_SHELF_PICK_COVERS
-    const options: Electron.OpenDialogOptions = { title: 'Choose a folder of cover images', properties: ['openDirectory'] }
-    const result = mainWindow ? await dialog.showOpenDialog(mainWindow, options) : await dialog.showOpenDialog(options)
-    return result.canceled || !result.filePaths[0] ? null : result.filePaths[0]
+    try {
+      const options: Electron.OpenDialogOptions = { title: 'Choose a folder of cover images', properties: ['openDirectory'] }
+      const result = mainWindow ? await dialog.showOpenDialog(mainWindow, options) : await dialog.showOpenDialog(options)
+      return result.canceled || !result.filePaths[0] ? null : result.filePaths[0]
+    } catch (error) {
+      throw new Error(describeError(error))
+    }
   })
-  ipcMain.handle('cover:import', (_event, seriesId: unknown, volume: unknown, path: unknown) => {
+  ipcMain.handle('cover:import', async (_event, seriesId: unknown, volume: unknown, path: unknown) => {
     if (typeof seriesId !== 'string' || typeof volume !== 'number' || typeof path !== 'string') throw new Error('Bad cover request')
-    return covers.importImage(seriesId, volume, path)
+    try {
+      return await covers.importImage(seriesId, volume, path)
+    } catch (error) {
+      throw new Error(describeError(error))
+    }
   })
-  ipcMain.handle('cover:scan-folder', (_event, path: unknown) => {
+  ipcMain.handle('cover:scan-folder', async (_event, path: unknown) => {
     if (typeof path !== 'string' || !path) throw new Error('No folder given')
-    return covers.scanFolder(path)
+    try {
+      return await withTimeout(
+        covers.scanFolder(path),
+        30000,
+        'That folder is taking too long to respond. Check that the drive is connected and try again.'
+      )
+    } catch (error) {
+      throw new Error(describeError(error))
+    }
   })
   ipcMain.handle('cover:remove', (_event, name: unknown) => (typeof name === 'string' ? covers.remove(name) : undefined))
 
@@ -438,7 +690,7 @@ function registerIpc(): void {
     }
     if (!folder) return null
     const full = resolve(folder)
-    const library = store.load()
+    const library = store.load().library
     for (const series of library.series) {
       const root = resolve(series.rootPath)
       if (full === root || isPathInside(root, full)) {
@@ -561,78 +813,120 @@ function registerLookupIpc(): void {
   })
 }
 
-app.whenReady().then(() => {
-  Menu.setApplicationMenu(null)
-  const userData = app.getPath('userData')
-  store = new LibraryStore(userData)
-  thumbnails = new ThumbnailStore(join(userData, 'thumbnails'))
-  covers = new CoverStore(join(userData, 'covers'))
-  // Test hook: answer online lookups from recorded files instead of the network.
-  const fixtures = process.env.MANGA_SHELF_LOOKUP_FIXTURES
-  lookup = new OnlineLookup(fixtures
-    ? {
-        fetch: fixtureFetcher(fixtures, { fail: process.env.MANGA_SHELF_LOOKUP_FAIL, delayMs: Number(process.env.MANGA_SHELF_LOOKUP_DELAY_MS) || 0 }),
-        apiDelayMs: 0,
-        imageDelayMs: 0
+const hasInstanceLock = app.requestSingleInstanceLock()
+
+if (!hasInstanceLock) {
+  // A second shortcut click belongs to the window that is already open.
+  app.quit()
+} else {
+  app.on('second-instance', () => focusMainWindow())
+
+  void app.whenReady().then(async () => {
+    try {
+      Menu.setApplicationMenu(null)
+      app.setAppUserModelId('app.mangashelf.reader')
+      const userData = app.getPath('userData')
+      // Bounded retention: keep the newest five quarantine copies and delete
+      // temp files older than a day. Only after the single-instance lock, and
+      // only inside userData itself.
+      try {
+        const cleaned = cleanupStorage(userData)
+        if (cleaned.removedQuarantine.length || cleaned.removedTemps.length) {
+          console.log(`Removed ${cleaned.removedQuarantine.length} old quarantine and ${cleaned.removedTemps.length} stale temp file(s)`)
+        }
+      } catch (error) {
+        console.error('Could not clean up old storage files', error)
       }
-    : { fetch: (url, init) => net.fetch(url, { ...init, cache: 'no-store' }) }, covers)
-  const upscalerLocation = resolveUpscalerLocation({
-    isPackaged: app.isPackaged,
-    appPath: app.getAppPath(),
-    resourcesPath: process.resourcesPath
-  })
-  defaultUpscaleRoot = join(dirname(app.getPath('pictures')), 'Manga Shelf Upscaled')
-  upscaler = new UpscalerEngine({
-    executable: upscalerLocation.executable,
-    modelsDir: upscalerLocation.modelsDir,
-    tempDir: join(app.getPath('temp'), 'manga-shelf-upscale'),
-    onProgress: (progress) => {
-      upscaleJobs?.handleProgress(progress)
-      for (const win of BrowserWindow.getAllWindows()) {
-        if (!win.isDestroyed()) win.webContents.send('upscale:progress', progress)
-      }
+      store = new LibraryStore(userData)
+      thumbnails = new ThumbnailStore(join(userData, 'thumbnails'))
+      covers = new CoverStore(join(userData, 'covers'))
+      // Test hook: answer online lookups from recorded files instead of the network.
+      const fixtures = process.env.MANGA_SHELF_LOOKUP_FIXTURES
+      lookup = new OnlineLookup(fixtures
+        ? {
+            fetch: fixtureFetcher(fixtures, { fail: process.env.MANGA_SHELF_LOOKUP_FAIL, delayMs: Number(process.env.MANGA_SHELF_LOOKUP_DELAY_MS) || 0 }),
+            apiDelayMs: 0,
+            imageDelayMs: 0
+          }
+        : { fetch: (url, init) => net.fetch(url, { ...init, cache: 'no-store' }) }, covers)
+      const upscalerLocation = resolveUpscalerLocation({
+        isPackaged: app.isPackaged,
+        appPath: app.getAppPath(),
+        resourcesPath: process.resourcesPath
+      })
+      defaultUpscaleRoot = join(dirname(app.getPath('pictures')), 'Manga Shelf Upscaled')
+      // Upscaled editions are opened through manga://, so allow their folder even
+      // before the renderer loads the library and registers its own roots.
+      allowedRoots.add(rootKey(upscaleOutputRoot()))
+      upscaler = new UpscalerEngine({
+        executable: upscalerLocation.executable,
+        modelsDir: upscalerLocation.modelsDir,
+        tempDir: join(app.getPath('temp'), 'manga-shelf-upscale'),
+        onProgress: (progress) => {
+          upscaleJobs?.handleProgress(progress)
+          for (const win of BrowserWindow.getAllWindows()) {
+            if (!win.isDestroyed()) win.webContents.send('upscale:progress', progress)
+          }
+        }
+      })
+      upscaleJobs = new UpscaleJobManager({
+        directory: userData,
+        readLibrary: () => store.load().library,
+        defaultOutputRoot: defaultUpscaleRoot,
+        getOutputRoot: upscaleOutputRoot,
+        getModel: upscaleModelConfig,
+        engine: upscaler,
+        requestPdfPage: requestRendererPdfPage,
+        onJobs: (jobs) => {
+          for (const win of BrowserWindow.getAllWindows()) {
+            if (!win.isDestroyed()) win.webContents.send('upscale:jobs', jobs)
+          }
+        },
+        delayMs: Number(process.env.MANGA_SHELF_UPSCALE_DELAY_MS) || 0
+      })
+      // Resume unfinished chapters; PDF jobs wait for the renderer's upscale:ready.
+      upscaleJobs.startProcessing()
+      // The renderer loads the library (and registers its roots) through library:load,
+      // so a temporarily locked library.json shows the retry screen instead of blocking startup.
+
+      installProtocol({
+        rendererDir: join(__dirname, '../renderer'),
+        thumbnailDir: thumbnails.directory,
+        coverDir: covers.directory,
+        contentSecurityPolicy: CSP,
+        isAllowedFile
+      })
+
+      // CSP for pages served over http (the Vite dev server).
+      session.defaultSession.webRequest.onHeadersReceived((details, callback) => {
+        if (!details.url.startsWith('http')) return callback({})
+        callback({ responseHeaders: { ...details.responseHeaders, 'Content-Security-Policy': [CSP] } })
+      })
+      session.defaultSession.setPermissionRequestHandler((_wc, permission, callback) => callback(permission === 'fullscreen'))
+
+      registerIpc()
+      createWindow()
+    } catch (error) {
+      console.error('Manga Shelf failed to start', error)
+      dialog.showErrorBox(
+        'Manga Shelf could not start',
+        `${describeError(error)}\n\nClose Manga Shelf and open it again.`
+      )
+      app.quit()
     }
-  })
-  upscaleJobs = new UpscaleJobManager({
-    directory: userData,
-    readLibrary: () => store.load(),
-    defaultOutputRoot: defaultUpscaleRoot,
-    getOutputRoot: upscaleOutputRoot,
-    getModel: upscaleModelConfig,
-    engine: upscaler,
-    requestPdfPage: requestRendererPdfPage,
-    onJobs: (jobs) => {
-      for (const win of BrowserWindow.getAllWindows()) {
-        if (!win.isDestroyed()) win.webContents.send('upscale:jobs', jobs)
-      }
-    },
-    delayMs: Number(process.env.MANGA_SHELF_UPSCALE_DELAY_MS) || 0
-  })
-  trackRoots(store.load())
-  upscaleJobs.startProcessing()
-
-  installProtocol({
-    rendererDir: join(__dirname, '../renderer'),
-    thumbnailDir: thumbnails.directory,
-    coverDir: covers.directory,
-    contentSecurityPolicy: CSP,
-    isAllowedFile
+  }).catch((error) => {
+    console.error('Manga Shelf failed to start', error)
+    dialog.showErrorBox('Manga Shelf could not start', describeError(error))
+    app.quit()
   })
 
-  // CSP for pages served over http (the Vite dev server).
-  session.defaultSession.webRequest.onHeadersReceived((details, callback) => {
-    if (!details.url.startsWith('http')) return callback({})
-    callback({ responseHeaders: { ...details.responseHeaders, 'Content-Security-Policy': [CSP] } })
+  app.on('before-quit', () => {
+    upscaleJobs?.quit()
+    upscaler?.cancelAll()
+    rejectPendingPdfPages('The app is closing.')
   })
-  session.defaultSession.setPermissionRequestHandler((_wc, permission, callback) => callback(permission === 'fullscreen'))
+  app.on('window-all-closed', () => app.quit())
+}
 
-  registerIpc()
-  createWindow()
-})
-
-app.on('before-quit', () => {
-  upscaleJobs?.quit()
-  upscaler?.cancelAll()
-  rejectPendingPdfPages('The app is closing.')
-})
-app.on('window-all-closed', () => app.quit())
+process.on('uncaughtException', (error) => console.error('Uncaught exception in the main process', error))
+process.on('unhandledRejection', (error) => console.error('Unhandled rejection in the main process', error))

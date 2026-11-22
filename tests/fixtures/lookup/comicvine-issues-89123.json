@@ -1,0 +1,317 @@
+{
+ "error": "OK",
+ "limit": 100,
+ "offset": 0,
+ "number_of_page_results": 18,
+ "number_of_total_results": 18,
+ "status_code": 1,
+ "results": [
+  {
+   "id": 600000,
+   "issue_number": "3",
+   "image": {
+    "icon_url": "https://comicvine.gamespot.com/a/uploads/square_avatar/fixture/re-03.png",
+    "medium_url": "https://comicvine.gamespot.com/a/uploads/scale_medium/fixture/re-03.png",
+    "screen_url": "https://comicvine.gamespot.com/a/uploads/screen_medium/fixture/re-03.png",
+    "screen_large_url": "https://comicvine.gamespot.com/a/uploads/screen_kubrick/fixture/re-03.png",
+    "small_url": "https://comicvine.gamespot.com/a/uploads/scale_small/fixture/re-03.png",
+    "super_url": "https://comicvine.gamespot.com/a/uploads/scale_large/fixture/re-03.png",
+    "thumb_url": "https://comicvine.gamespot.com/a/uploads/scale_avatar/fixture/re-03.png",
+    "tiny_url": "https://comicvine.gamespot.com/a/uploads/square_mini/fixture/re-03.png",
+    "original_url": "https://comicvine.gamespot.com/a/uploads/original/fixture/re-03.png",
+    "image_tags": "All Images"
+   },
+   "resource_type": "issue"
+  },
+  {
+   "id": 600001,
+   "issue_number": "1",
+   "image": {
+    "icon_url": "https://comicvine.gamespot.com/a/uploads/square_avatar/fixture/re-01.png",
+    "medium_url": "https://comicvine.gamespot.com/a/uploads/scale_medium/fixture/re-01.png",
+    "screen_url": "https://comicvine.gamespot.com/a/uploads/screen_medium/fixture/re-01.png",
+    "screen_large_url": "https://comicvine.gamespot.com/a/uploads/screen_kubrick/fixture/re-01.png",
+    "small_url": "https://comicvine.gamespot.com/a/uploads/scale_small/fixture/re-01.png",
+    "super_url": "https://comicvine.gamespot.com/a/uploads/scale_large/fixture/re-01.png",
+    "thumb_url": "https://comicvine.gamespot.com/a/uploads/scale_avatar/fixture/re-01.png",
+    "tiny_url": "https://comicvine.gamespot.com/a/uploads/square_mini/fixture/re-01.png",
+    "original_url": "https://comicvine.gamespot.com/a/uploads/original/fixture/re-01.png",
+    "image_tags": "All Images"
+   },
+   "resource_type": "issue"
+  },
+  {
+   "id": 600002,
+   "issue_number": "1.5",
+   "image": {
+    "icon_url": "https://comicvine.gamespot.com/a/uploads/square_avatar/fixture/re-01.png",
+    "medium_url": "https://comicvine.gamespot.com/a/uploads/scale_medium/fixture/re-01.png",
+    "screen_url": "https://comicvine.gamespot.com/a/uploads/screen_medium/fixture/re-01.png",
+    "screen_large_url": "https://comicvine.gamespot.com/a/uploads/screen_kubrick/fixture/re-01.png",
+    "small_url": "https://comicvine.gamespot.com/a/uploads/scale_small/fixture/re-01.png",
+    "super_url": "https://comicvine.gamespot.com/a/uploads/scale_large/fixture/re-01.png",
+    "thumb_url": "https://comicvine.gamespot.com/a/uploads/scale_avatar/fixture/re-01.png",
+    "tiny_url": "https://comicvine.gamespot.com/a/uploads/square_mini/fixture/re-01.png",
+    "original_url": "https://comicvine.gamespot.com/a/uploads/original/fixture/re-01.png",
+    "image_tags": "All Images"
+   },
+   "resource_type": "issue"
+  },
+  {
+   "id": 600003,
+   "issue_number": "2",
+   "image": {
+    "icon_url": "https://comicvine.gamespot.com/a/uploads/square_avatar/fixture/re-02.png",
+    "medium_url": "https://comicvine.gamespot.com/a/uploads/scale_medium/fixture/re-02.png",
+    "screen_url": "https://comicvine.gamespot.com/a/uploads/screen_medium/fixture/re-02.png",
+    "screen_large_url": "https://comicvine.gamespot.com/a/uploads/screen_kubrick/fixture/re-02.png",
+    "small_url": "https://comicvine.gamespot.com/a/uploads/scale_small/fixture/re-02.png",
+    "super_url": "https://comicvine.gamespot.com/a/uploads/scale_large/fixture/re-02.png",
+    "thumb_url": "https://comicvine.gamespot.com/a/uploads/scale_avatar/fixture/re-02.png",
+    "tiny_url": "https://comicvine.gamespot.com/a/uploads/square_mini/fixture/re-02.png",
+    "original_url": "https://comicvine.gamespot.com/a/uploads/original/fixture/re-02.png",
+    "image_tags": "All Images"
+   },
+   "resource_type": "issue"
+  },
+  {
+   "id": 600004,
+   "issue_number": "16",
+   "image": {
+    "icon_url": "https://comicvine.gamespot.com/a/uploads/square_avatar/fixture/re-16.png",
+    "medium_url": "https://comicvine.gamespot.com/a/uploads/scale_medium/fixture/re-16.png",
+    "screen_url": "https://comicvine.gamespot.com/a/uploads/screen_medium/fixture/re-16.png",
+    "screen_large_url": "https://comicvine.gamespot.com/a/uploads/screen_kubrick/fixture/re-16.png",
+    "small_url": "https://comicvine.gamespot.com/a/uploads/scale_small/fixture/re-16.png",
+    "super_url": "https://comicvine.gamespot.com/a/uploads/scale_large/fixture/re-16.png",
+    "thumb_url": "https://comicvine.gamespot.com/a/uploads/scale_avatar/fixture/re-16.png",
+    "tiny_url": "https://comicvine.gamespot.com/a/uploads/square_mini/fixture/re-16.png",
+    "original_url": "https://comicvine.gamespot.com/a/uploads/original/fixture/re-16.png",
+    "image_tags": "All Images"
+   },
+   "resource_type": "issue"
+  },
+  {
+   "id": 600005,
+   "issue_number": "5",
+   "image": {
+    "icon_url": "https://comicvine.gamespot.com/a/uploads/square_avatar/fixture/re-05.png",
+    "medium_url": "https://comicvine.gamespot.com/a/uploads/scale_medium/fixture/re-05.png",
+    "screen_url": "https://comicvine.gamespot.com/a/uploads/screen_medium/fixture/re-05.png",
+    "screen_large_url": "https://comicvine.gamespot.com/a/uploads/screen_kubrick/fixture/re-05.png",
+    "small_url": "https://comicvine.gamespot.com/a/uploads/scale_small/fixture/re-05.png",
+    "super_url": "https://comicvine.gamespot.com/a/uploads/scale_large/fixture/re-05.png",
+    "thumb_url": "https://comicvine.gamespot.com/a/uploads/scale_avatar/fixture/re-05.png",
+    "tiny_url": "https://comicvine.gamespot.com/a/uploads/square_mini/fixture/re-05.png",
+    "original_url": "https://comicvine.gamespot.com/a/uploads/original/fixture/re-05.png",
+    "image_tags": "All Images"
+   },
+   "resource_type": "issue"
+  },
+  {
+   "id": 600006,
+   "issue_number": "4",
+   "image": {
+    "icon_url": "https://comicvine.gamespot.com/a/uploads/square_avatar/fixture/re-04.png",
+    "medium_url": "https://comicvine.gamespot.com/a/uploads/scale_medium/fixture/re-04.png",
+    "screen_url": "https://comicvine.gamespot.com/a/uploads/screen_medium/fixture/re-04.png",
+    "screen_large_url": "https://comicvine.gamespot.com/a/uploads/screen_kubrick/fixture/re-04.png",
+    "small_url": "https://comicvine.gamespot.com/a/uploads/scale_small/fixture/re-04.png",
+    "super_url": "https://comicvine.gamespot.com/a/uploads/scale_large/fixture/re-04.png",
+    "thumb_url": "https://comicvine.gamespot.com/a/uploads/scale_avatar/fixture/re-04.png",
+    "tiny_url": "https://comicvine.gamespot.com/a/uploads/square_mini/fixture/re-04.png",
+    "original_url": "https://comicvine.gamespot.com/a/uploads/original/fixture/re-04.png",
+    "image_tags": "All Images"
+   },
+   "resource_type": "issue"
+  },
+  {
+   "id": 600007,
+   "issue_number": "6",
+   "image": {
+    "icon_url": "https://comicvine.gamespot.com/a/uploads/square_avatar/fixture/re-06.png",
+    "medium_url": "https://comicvine.gamespot.com/a/uploads/scale_medium/fixture/re-06.png",
+    "screen_url": "https://comicvine.gamespot.com/a/uploads/screen_medium/fixture/re-06.png",
+    "screen_large_url": "https://comicvine.gamespot.com/a/uploads/screen_kubrick/fixture/re-06.png",
+    "small_url": "https://comicvine.gamespot.com/a/uploads/scale_small/fixture/re-06.png",
+    "super_url": "https://comicvine.gamespot.com/a/uploads/scale_large/fixture/re-06.png",
+    "thumb_url": "https://comicvine.gamespot.com/a/uploads/scale_avatar/fixture/re-06.png",
+    "tiny_url": "https://comicvine.gamespot.com/a/uploads/square_mini/fixture/re-06.png",
+    "original_url": "https://comicvine.gamespot.com/a/uploads/original/fixture/re-06.png",
+    "image_tags": "All Images"
+   },
+   "resource_type": "issue"
+  },
+  {
+   "id": 600008,
+   "issue_number": "7",
+   "image": {
+    "icon_url": "https://comicvine.gamespot.com/a/uploads/square_avatar/fixture/re-07.png",
+    "medium_url": "https://comicvine.gamespot.com/a/uploads/scale_medium/fixture/re-07.png",
+    "screen_url": "https://comicvine.gamespot.com/a/uploads/screen_medium/fixture/re-07.png",
+    "screen_large_url": "https://comicvine.gamespot.com/a/uploads/screen_kubrick/fixture/re-07.png",
+    "small_url": "https://comicvine.gamespot.com/a/uploads/scale_small/fixture/re-07.png",
+    "super_url": "https://comicvine.gamespot.com/a/uploads/scale_large/fixture/re-07.png",
+    "thumb_url": "https://comicvine.gamespot.com/a/uploads/scale_avatar/fixture/re-07.png",
+    "tiny_url": "https://comicvine.gamespot.com/a/uploads/square_mini/fixture/re-07.png",
+    "original_url": "https://comicvine.gamespot.com/a/uploads/original/fixture/re-07.png",
+    "image_tags": "All Images"
+   },
+   "resource_type": "issue"
+  },
+  {
+   "id": 600009,
+   "issue_number": "8",
+   "image": {
+    "icon_url": "https://comicvine.gamespot.com/a/uploads/square_avatar/fixture/re-08.png",
+    "medium_url": "https://comicvine.gamespot.com/a/uploads/scale_medium/fixture/re-08.png",
+    "screen_url": "https://comicvine.gamespot.com/a/uploads/screen_medium/fixture/re-08.png",
+    "screen_large_url": "https://comicvine.gamespot.com/a/uploads/screen_kubrick/fixture/re-08.png",
+    "small_url": "https://comicvine.gamespot.com/a/uploads/scale_small/fixture/re-08.png",
+    "super_url": "https://comicvine.gamespot.com/a/uploads/scale_large/fixture/re-08.png",
+    "thumb_url": "https://comicvine.gamespot.com/a/uploads/scale_avatar/fixture/re-08.png",
+    "tiny_url": "https://comicvine.gamespot.com/a/uploads/square_mini/fixture/re-08.png",
+    "original_url": "https://comicvine.gamespot.com/a/uploads/original/fixture/re-08.png",
+    "image_tags": "All Images"
+   },
+   "resource_type": "issue"
+  },
+  {
+   "id": 600010,
+   "issue_number": "9",
+   "image": {
+    "icon_url": "https://comicvine.gamespot.com/a/uploads/square_avatar/fixture/re-09.png",
+    "medium_url": "https://comicvine.gamespot.com/a/uploads/scale_medium/fixture/re-09.png",
+    "screen_url": "https://comicvine.gamespot.com/a/uploads/screen_medium/fixture/re-09.png",
+    "screen_large_url": "https://comicvine.gamespot.com/a/uploads/screen_kubrick/fixture/re-09.png",
+    "small_url": "https://comicvine.gamespot.com/a/uploads/scale_small/fixture/re-09.png",
+    "super_url": "https://comicvine.gamespot.com/a/uploads/scale_large/fixture/re-09.png",
+    "thumb_url": "https://comicvine.gamespot.com/a/uploads/scale_avatar/fixture/re-09.png",
+    "tiny_url": "https://comicvine.gamespot.com/a/uploads/square_mini/fixture/re-09.png",
+    "original_url": "https://comicvine.gamespot.com/a/uploads/original/fixture/re-09.png",
+    "image_tags": "All Images"
+   },
+   "resource_type": "issue"
+  },
+  {
+   "id": 600011,
+   "issue_number": "10",
+   "image": {
+    "icon_url": "https://comicvine.gamespot.com/a/uploads/square_avatar/fixture/re-10.png",
+    "medium_url": "https://comicvine.gamespot.com/a/uploads/scale_medium/fixture/re-10.png",
+    "screen_url": "https://comicvine.gamespot.com/a/uploads/screen_medium/fixture/re-10.png",
+    "screen_large_url": "https://comicvine.gamespot.com/a/uploads/screen_kubrick/fixture/re-10.png",
+    "small_url": "https://comicvine.gamespot.com/a/uploads/scale_small/fixture/re-10.png",
+    "super_url": "https://comicvine.gamespot.com/a/uploads/scale_large/fixture/re-10.png",
+    "thumb_url": "https://comicvine.gamespot.com/a/uploads/scale_avatar/fixture/re-10.png",
+    "tiny_url": "https://comicvine.gamespot.com/a/uploads/square_mini/fixture/re-10.png",
+    "original_url": "https://comicvine.gamespot.com/a/uploads/original/fixture/re-10.png",
+    "image_tags": "All Images"
+   },
+   "resource_type": "issue"
+  },
+  {
+   "id": 600012,
+   "issue_number": "11",
+   "image": {
+    "icon_url": "https://comicvine.gamespot.com/a/uploads/square_avatar/fixture/re-11.png",
+    "medium_url": "https://comicvine.gamespot.com/a/uploads/scale_medium/fixture/re-11.png",
+    "screen_url": "https://comicvine.gamespot.com/a/uploads/screen_medium/fixture/re-11.png",
+    "screen_large_url": "https://comicvine.gamespot.com/a/uploads/screen_kubrick/fixture/re-11.png",
+    "small_url": "https://comicvine.gamespot.com/a/uploads/scale_small/fixture/re-11.png",
+    "super_url": "https://comicvine.gamespot.com/a/uploads/scale_large/fixture/re-11.png",
+    "thumb_url": "https://comicvine.gamespot.com/a/uploads/scale_avatar/fixture/re-11.png",
+    "tiny_url": "https://comicvine.gamespot.com/a/uploads/square_mini/fixture/re-11.png",
+    "original_url": "https://comicvine.gamespot.com/a/uploads/original/fixture/re-11.png",
+    "image_tags": "All Images"
+   },
+   "resource_type": "issue"
+  },
+  {
+   "id": 600013,
+   "issue_number": "12",
+   "image": {
+    "icon_url": "https://comicvine.gamespot.com/a/uploads/square_avatar/fixture/re-12.png",
+    "medium_url": "https://comicvine.gamespot.com/a/uploads/scale_medium/fixture/re-12.png",
+    "screen_url": "https://comicvine.gamespot.com/a/uploads/screen_medium/fixture/re-12.png",
+    "screen_large_url": "https://comicvine.gamespot.com/a/uploads/screen_kubrick/fixture/re-12.png",
+    "small_url": "https://comicvine.gamespot.com/a/uploads/scale_small/fixture/re-12.png",
+    "super_url": "https://comicvine.gamespot.com/a/uploads/scale_large/fixture/re-12.png",
+    "thumb_url": "https://comicvine.gamespot.com/a/uploads/scale_avatar/fixture/re-12.png",
+    "tiny_url": "https://comicvine.gamespot.com/a/uploads/square_mini/fixture/re-12.png",
+    "original_url": "https://comicvine.gamespot.com/a/uploads/original/fixture/re-12.png",
+    "image_tags": "All Images"
+   },
+   "resource_type": "issue"
+  },
+  {
+   "id": 600014,
+   "issue_number": "13",
+   "image": {
+    "icon_url": "https://comicvine.gamespot.com/a/uploads/square_avatar/fixture/re-13.png",
+    "medium_url": "https://comicvine.gamespot.com/a/uploads/scale_medium/fixture/re-13.png",
+    "screen_url": "https://comicvine.gamespot.com/a/uploads/screen_medium/fixture/re-13.png",
+    "screen_large_url": "https://comicvine.gamespot.com/a/uploads/screen_kubrick/fixture/re-13.png",
+    "small_url": "https://comicvine.gamespot.com/a/uploads/scale_small/fixture/re-13.png",
+    "super_url": "https://comicvine.gamespot.com/a/uploads/scale_large/fixture/re-13.png",
+    "thumb_url": "https://comicvine.gamespot.com/a/uploads/scale_avatar/fixture/re-13.png",
+    "tiny_url": "https://comicvine.gamespot.com/a/uploads/square_mini/fixture/re-13.png",
+    "original_url": "https://comicvine.gamespot.com/a/uploads/original/fixture/re-13.png",
+    "image_tags": "All Images"
+   },
+   "resource_type": "issue"
+  },
+  {
+   "id": 600015,
+   "issue_number": "14",
+   "image": {
+    "icon_url": "https://comicvine.gamespot.com/a/uploads/square_avatar/fixture/re-14.png",
+    "medium_url": "https://comicvine.gamespot.com/a/uploads/scale_medium/fixture/re-14.png",
+    "screen_url": "https://comicvine.gamespot.com/a/uploads/screen_medium/fixture/re-14.png",
+    "screen_large_url": "https://comicvine.gamespot.com/a/uploads/screen_kubrick/fixture/re-14.png",
+    "small_url": "https://comicvine.gamespot.com/a/uploads/scale_small/fixture/re-14.png",
+    "super_url": "https://comicvine.gamespot.com/a/uploads/scale_large/fixture/re-14.png",
+    "thumb_url": "https://comicvine.gamespot.com/a/uploads/scale_avatar/fixture/re-14.png",
+    "tiny_url": "https://comicvine.gamespot.com/a/uploads/square_mini/fixture/re-14.png",
+    "original_url": "https://comicvine.gamespot.com/a/uploads/original/fixture/re-14.png",
+    "image_tags": "All Images"
+   },
+   "resource_type": "issue"
+  },
+  {
+   "id": 600016,
+   "issue_number": "15",
+   "image": {
+    "icon_url": "https://comicvine.gamespot.com/a/uploads/square_avatar/fixture/re-15.png",
+    "medium_url": "https://comicvine.gamespot.com/a/uploads/scale_medium/fixture/re-15.png",
+    "screen_url": "https://comicvine.gamespot.com/a/uploads/screen_medium/fixture/re-15.png",
+    "screen_large_url": "https://comicvine.gamespot.com/a/uploads/screen_kubrick/fixture/re-15.png",
+    "small_url": "https://comicvine.gamespot.com/a/uploads/scale_small/fixture/re-15.png",
+    "super_url": "https://comicvine.gamespot.com/a/uploads/scale_large/fixture/re-15.png",
+    "thumb_url": "https://comicvine.gamespot.com/a/uploads/scale_avatar/fixture/re-15.png",
+    "tiny_url": "https://comicvine.gamespot.com/a/uploads/square_mini/fixture/re-15.png",
+    "original_url": "https://comicvine.gamespot.com/a/uploads/original/fixture/re-15.png",
+    "image_tags": "All Images"
+   },
+   "resource_type": "issue"
+  },
+  {
+   "id": 600017,
+   "issue_number": "1",
+   "image": {
+    "icon_url": "https://comicvine.gamespot.com/a/uploads/square_avatar/fixture/re-01-alt.png",
+    "medium_url": "https://comicvine.gamespot.com/a/uploads/scale_medium/fixture/re-01-alt.png",
+    "screen_url": "https://comicvine.gamespot.com/a/uploads/screen_medium/fixture/re-01-alt.png",
+    "screen_large_url": "https://comicvine.gamespot.com/a/uploads/screen_kubrick/fixture/re-01-alt.png",
+    "small_url": "https://comicvine.gamespot.com/a/uploads/scale_small/fixture/re-01-alt.png",
+    "super_url": "https://comicvine.gamespot.com/a/uploads/scale_large/fixture/re-01-alt.png",
+    "thumb_url": "https://comicvine.gamespot.com/a/uploads/scale_avatar/fixture/re-01-alt.png",
+    "tiny_url": "https://comicvine.gamespot.com/a/uploads/square_mini/fixture/re-01-alt.png",
+    "original_url": "https://comicvine.gamespot.com/a/uploads/original/fixture/re-01-alt.png",
+    "image_tags": "All Images"
+   },
+   "resource_type": "issue"
+  }
+ ],
+ "version": "1.0"
+}

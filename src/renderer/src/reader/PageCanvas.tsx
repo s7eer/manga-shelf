@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { AbortedRender, pageRenderer } from '../pdf/renderer'
+import { RenderingCancelledException } from 'pdfjs-dist'
 
 interface Props {
   url: string
@@ -7,6 +8,8 @@ interface Props {
   /** CSS width of the box the page is drawn in. */
   width: number
   priority?: number
+  /** Bump to force a retry after a failed render. */
+  retryToken?: number
   onError?: (error: unknown) => void
 }
 
@@ -25,9 +28,13 @@ function show(host: HTMLElement, next: HTMLCanvasElement | null) {
  * Shows a page rendered at its display size × devicePixelRatio. While a new
  * size renders, any older rendering of the same page is shown stretched.
  */
-export function PageCanvas({ url, page, width, priority = 0, onError }: Props) {
+export function PageCanvas({ url, page, width, priority = 0, retryToken = 0, onError }: Props) {
   const host = useRef<HTMLSpanElement>(null)
   const [settledWidth, setSettledWidth] = useState(width)
+  // Keep the callback out of the render effect's dependencies: a parent that
+  // sets an error state must not queue the same failing render again forever.
+  const onErrorRef = useRef(onError)
+  useEffect(() => { onErrorRef.current = onError }, [onError])
 
   // Debounce size changes (zooming, resizing) when something is already on screen.
   useEffect(() => {
@@ -57,10 +64,10 @@ export function PageCanvas({ url, page, width, priority = 0, onError }: Props) {
         if (!cancelled) show(element, canvas)
       })
       .catch((error) => {
-        if (!cancelled && !(error instanceof AbortedRender)) onError?.(error)
+        if (!cancelled && !(error instanceof AbortedRender) && !(error instanceof RenderingCancelledException)) onErrorRef.current?.(error)
       })
     return () => { cancelled = true }
-  }, [url, page, settledWidth, priority, onError])
+  }, [url, page, settledWidth, priority, retryToken])
 
   // On unmount, detach the canvas and free it unless the cache still holds it.
   useEffect(() => {

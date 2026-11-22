@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type DragEvent } from 're
 import { chapterRangeLabel } from '../../../shared/volumes'
 import { variantLabel } from '../../../shared/scan-rules'
 import { UPSCALED_VARIANT_NAME } from '../../../shared/variants'
+import { presentError } from '../../../shared/errors'
 import { hasBackend, readSet, useLibrary, volumesOf } from '../state/library'
 import { useUpscaling } from '../state/upscaling'
 import { useNav } from '../state/nav'
@@ -9,6 +10,7 @@ import { DOOR, play, prefersReducedMotion } from '../state/motion'
 import { Cover, plural, SeriesTitle } from '../components/common'
 import { showNotice } from '../components/Notices'
 import { friendlyMessage } from '../pdf/sources'
+import { MissingFolder } from '../components/MissingFolder'
 import { queueMetadataScan } from '../pdf/metadataScanner'
 
 /** The prototype's book flight: the cover flies out of the spine and swings open. */
@@ -43,7 +45,7 @@ function animateBook(source: DOMRect, target: HTMLElement, panel: HTMLElement | 
 }
 
 export function DetailView({ seriesId, volumeNumber }: { seriesId: string; volumeNumber: number }) {
-  const { library, removeBookmark, setChapterMeta, setCustomCover } = useLibrary()
+  const { library, removeBookmark, setChapterMeta, setCustomCover, missingSeries } = useLibrary()
   const { startChapter, startMany, busyFor } = useUpscaling()
   const [dropping, setDropping] = useState(false)
   const [coverError, setCoverError] = useState('')
@@ -77,12 +79,16 @@ export function DetailView({ seriesId, volumeNumber }: { seriesId: string; volum
     try {
       setCustomCover(series.id, volume.number, await window.mangaShelf.importCover(series.id, volume.number, path))
     } catch (e) {
-      setCoverError(e instanceof Error ? e.message.replace(/^Error invoking remote method [^:]+: (Error: )?/, '') : String(e))
+      setCoverError(presentError(e).message)
     }
   }
   const chooseCover = async () => {
-    const path = await window.mangaShelf.pickCoverImage()
-    if (path) await applyCover(path)
+    try {
+      const path = await window.mangaShelf.pickCoverImage()
+      if (path) await applyCover(path)
+    } catch (e) {
+      setCoverError(presentError(e).message)
+    }
   }
   const onCoverDragOver = (event: DragEvent) => {
     if (!hasBackend() || !event.dataTransfer.types.includes('Files')) return
@@ -135,7 +141,9 @@ export function DetailView({ seriesId, volumeNumber }: { seriesId: string; volum
   }
 
   return (
-    <div className="detail-layout">
+    <>
+      {missingSeries.has(series.id) && <MissingFolder series={series} />}
+      <div className="detail-layout">
       <div
         className={`book-display${dropping ? ' is-dropping' : ''}`}
         id="book-display"
@@ -285,5 +293,6 @@ export function DetailView({ seriesId, volumeNumber }: { seriesId: string; volum
         )}
       </div>
     </div>
+    </>
   )
 }
