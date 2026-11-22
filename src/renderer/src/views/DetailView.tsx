@@ -1,10 +1,12 @@
 import { useEffect, useLayoutEffect, useRef, useState, type DragEvent } from 'react'
 import { chapterRangeLabel } from '../../../shared/volumes'
 import { variantLabel } from '../../../shared/scan-rules'
+import { presentError } from '../../../shared/errors'
 import { hasBackend, readSet, useLibrary, volumesOf } from '../state/library'
 import { useNav } from '../state/nav'
 import { DOOR, play, prefersReducedMotion } from '../state/motion'
 import { Cover, plural, SeriesTitle } from '../components/common'
+import { MissingFolder } from '../components/MissingFolder'
 import { queueMetadataScan } from '../pdf/metadataScanner'
 
 /** The prototype's book flight: the cover flies out of the spine and swings open. */
@@ -39,7 +41,7 @@ function animateBook(source: DOMRect, target: HTMLElement, panel: HTMLElement | 
 }
 
 export function DetailView({ seriesId, volumeNumber }: { seriesId: string; volumeNumber: number }) {
-  const { library, removeBookmark, setChapterMeta, setCustomCover } = useLibrary()
+  const { library, removeBookmark, setChapterMeta, setCustomCover, missingSeries } = useLibrary()
   const [dropping, setDropping] = useState(false)
   const [coverError, setCoverError] = useState('')
   const { navigate, transition } = useNav()
@@ -71,12 +73,16 @@ export function DetailView({ seriesId, volumeNumber }: { seriesId: string; volum
     try {
       setCustomCover(series.id, volume.number, await window.mangaShelf.importCover(series.id, volume.number, path))
     } catch (e) {
-      setCoverError(e instanceof Error ? e.message.replace(/^Error invoking remote method [^:]+: (Error: )?/, '') : String(e))
+      setCoverError(presentError(e).message)
     }
   }
   const chooseCover = async () => {
-    const path = await window.mangaShelf.pickCoverImage()
-    if (path) await applyCover(path)
+    try {
+      const path = await window.mangaShelf.pickCoverImage()
+      if (path) await applyCover(path)
+    } catch (e) {
+      setCoverError(presentError(e).message)
+    }
   }
   const onCoverDragOver = (event: DragEvent) => {
     if (!hasBackend() || !event.dataTransfer.types.includes('Files')) return
@@ -103,7 +109,9 @@ export function DetailView({ seriesId, volumeNumber }: { seriesId: string; volum
     navigate({ name: 'reader', seriesId: series.id, chapterKey, page, variant }, { focusKey })
 
   return (
-    <div className="detail-layout">
+    <>
+      {missingSeries.has(series.id) && <MissingFolder series={series} />}
+      <div className="detail-layout">
       <div
         className={`book-display${dropping ? ' is-dropping' : ''}`}
         id="book-display"
@@ -223,5 +231,6 @@ export function DetailView({ seriesId, volumeNumber }: { seriesId: string; volum
         )}
       </div>
     </div>
+    </>
   )
 }

@@ -1,0 +1,213 @@
+// Hardening checks: single-instance focus, mid-read file loss, a missing series folder,
+// and recovery from library.json.bak. Only copies under .tmp are ever modified.
+import { spawnSync } from 'node:child_process'
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { join, resolve } from 'node:path'
+import electronPath from 'electron'
+import { launchApp, ROOT, cleanEnv } from './harness.mjs'
+
+const ok = (condition, label) => {
+  console.log(`${condition ? 'PASS' : 'FAIL'}  ${label}`)
+  if (!condition) process.exitCode = 1
+}
+
+const SOURCE = 'D:/Manga/TokyoGhoulRe'
+const TMP = resolve(ROOT, '.tmp/hardening')
+const source = (name) => join(SOURCE, name)
+const sleep = (ms) => new Promise((done) => setTimeout(done, ms))
+
+if (!existsSync(source('ch42.pdf')) || !existsSync(source('ch23.pdf'))) {
+  console.log('SKIP  the real manga folder is not available at', SOURCE)
+  process.exit(0)
+}
+rmSync(TMP, { recursive: true, force: true })
+mkdirSync(TMP, { recursive: true })
+
+function prepareFolder(folder, files) {
+  rmSync(folder, { recursive: true, force: true })
+  mkdirSync(folder, { recursive: true })
+  for (const [target, origin] of files) copyFileSync(source(origin), join(folder, target))
+}
+
+async function addSeries(page, title) {
+  await page.waitForSelector('#add', { timeout: 20000 })
+  await page.click('#add')
+  await page.click('[data-testid=choose-folder]')
+  await page.waitForSelector('[data-testid=scan-summary]', { timeout: 30000 })
+  await page.fill('input[name=title]', title)
+  await page.click('#add-dialog button[type=submit]')
+  await page.waitForSelector('.series-card', { timeout: 15000 })
+  await page.waitForTimeout(800) // let the debounced save reach disk
+}
+
+const waitForCanvas = (page) => page.waitForFunction(() => {
+  const boxes = [...document.querySelectorAll('#spread .page-button:not(.end-card)')]
+  return boxes.length > 0 && boxes.every((box) => box.querySelector('.page-host canvas'))
+}, null, { timeout: 30000 })
+
+async function moveWithRetry(from, to) {
+  for (let attempt = 0; attempt < 12; attempt++) {
+    try {
+      renameSync(from, to)
+      return true
+    } catch {
+      await sleep(200)
+    }
+  }
+  return false
+}
+
+/* 1) A second launch must restore and focus the window that is already open. */
+{
+  const userData = resolve(TMP, 'focus-userdata')
+  const { app, page } = await launchApp({ fresh: true, userData })
+  await page.waitForSelector('#add', { timeout: 20000 })
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].minimize())
+  await page.waitForTimeout(700)
+  const wasMinimized = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isMinimized())
+  ok(wasMinimized, 'first window is minimized before the second launch')
+
+  const second = spawnSync(electronPath, [ROOT], {
+    env: cleanEnv({ MANGA_SHELF_USER_DATA: userData, ELECTRON_RENDERER_URL: '' }),
+    timeout: 20000,
+    encoding: 'utf8',
+    windowsHide: true
+  })
+  ok(second.status === 0, `second launch exits on its own (status ${second.status})`)
+
+  let state = null
+  for (let attempt = 0; attempt < 24; attempt++) {
+    state = await app.evaluate(({ BrowserWindow }) => {
+      const windows = BrowserWindow.getAllWindows()
+      const win = windows[0]
+      return {
+        count: windows.length,
+        minimized: win ? win.isMinimized() : true,
+        visible: win ? win.isVisible() : false,
+        focused: win ? win.isFocused() : false
+      }
+    })
+    if (state.focused && !state.minimized) break
+    await page.waitForTimeout(250)
+  }
+  ok(state?.count === 1, `only one window exists (${state?.count})`)
+  ok(!!state && !state.minimized && state.visible, 'the existing window was restored')
+  ok(!!state?.focused, 'the existing window was focused')
+  await app.close()
+}
+
+/* 2) A corrupt library.json with a good .bak comes back intact. */
+{
+  const folder = resolve(TMP, 'corrupt-series')
+  const userData = resolve(TMP, 'corrupt-userdata')
+  prepareFolder(folder, [['ch1.pdf', 'ch42.pdf']])
+  let { app, page } = await launchApp({ fresh: true, userData, pick: folder })
+  await addSeries(page, 'Recovered Series')
+  await app.close()
+
+  const libraryFile = join(userData, 'library.json')
+  const good = readFileSync(libraryFile, 'utf8')
+  writeFileSync(join(userData, 'library.json.bak'), good)
+  writeFileSync(libraryFile, '{"series": [ this is not a library')
+
+  ;({ app, page } = await launchApp({ userData }))
+  await page.waitForSelector('.series-card', { timeout: 20000 })
+  ok((await page.textContent('.series-card')).includes('Recovered Series'), 'the series is recovered from .bak')
+  const notice = await page.locator('.app-notice').first().textContent().catch(() => '')
+  ok(/backup/i.test(notice), `the window explains the recovery: "${notice.trim()}"`)
+  const restored = JSON.parse(readFileSync(libraryFile, 'utf8'))
+  ok(restored.series?.[0]?.title === 'Recovered Series', 'library.json is usable again')
+  ok(readdirSync(userData).some((name) => name.includes('.corrupt-')), 'the damaged file is kept aside')
+  await app.close()
+}
+
+/* 3) Removing a chapter file mid-read must show a friendly error, not hang. */
+{
+  const folder = resolve(TMP, 'read-series')
+  const userData = resolve(TMP, 'read-userdata')
+  const offline = resolve(TMP, 'offline-ch1.pdf')
+  // ch1 is the large 233 MB scan: its last pages are not in the first range chunk,
+  // so jumping there after the file disappears really issues a failing range request.
+  prepareFolder(folder, [['ch1.pdf', 'ch1.pdf'], ['ch2.pdf', 'ch23.pdf']])
+  rmSync(offline, { force: true })
+  const { app, page } = await launchApp({ fresh: true, userData, pick: folder, env: { MANGA_SHELF_WATCH: 'off' } })
+  await addSeries(page, 'Broken Chapter')
+  await page.click('.series-card')
+  await page.waitForSelector('.spine')
+  await page.click('.spine')
+  await page.waitForSelector('[data-chapter="1"]')
+  await page.click('[data-chapter="1"]')
+  await waitForCanvas(page)
+
+  const deleted = await moveWithRetry(join(folder, 'ch1.pdf'), offline)
+  ok(deleted && !existsSync(join(folder, 'ch1.pdf')), 'the scratch chapter file was removed mid-read')
+  // Page 40 lives outside the bytes pdf.js already has; this issues a range request.
+  await page.evaluate(() => {
+    const input = document.querySelector('.page-scrubber-input')
+    if (!input) return
+    input.value = '40'
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+    input.dispatchEvent(new Event('change', { bubbles: true }))
+  })
+
+  const banner = page.locator('[data-testid=reader-error], [data-testid=reader-render-error]')
+  await banner.first().waitFor({ timeout: 40000 }).catch(() => {})
+  ok(await banner.count() > 0, 'the reader shows an error instead of loading forever')
+  const message = (await banner.first().textContent().catch(() => '')).trim()
+  ok(/can.t be found|became unavailable|could not be read|could not be rendered|stopped responding|interrupted/i.test(message), `the message is friendly: "${message}"`)
+  ok(!/manga:\/\/|\bENOENT\b|\b404\b/i.test(message), 'no raw URL, ENOENT or 404 is shown')
+  ok(await page.locator('#reader-retry, #reader-retry-render').count() > 0, 'a Try again button is shown')
+  ok(await page.isEnabled('#next'), 'Next stays enabled after the failure')
+  ok(await page.isEnabled('#previous'), 'Previous stays enabled after the failure')
+
+  await page.click('#next')
+  await page.waitForTimeout(1500)
+  const counterWhileBroken = await page.textContent('#counter')
+  ok(!counterWhileBroken.includes('loading'), `Next responds instead of hanging ("${counterWhileBroken}")`)
+
+  ok(await moveWithRetry(offline, join(folder, 'ch1.pdf')), 'the scratch chapter file is restored')
+  await page.locator('#reader-retry, #reader-retry-render').first().click()
+  await banner.first().waitFor({ state: 'detached', timeout: 40000 }).catch(() => {})
+  await waitForCanvas(page)
+  ok(await banner.count() === 0, 'Try again recovers the reader after the file is back')
+  await page.keyboard.press('ArrowLeft')
+  await page.waitForTimeout(2000)
+  ok(!(await page.textContent('#counter')).includes('loading'), 'Next keeps working after recovery')
+  await app.close()
+}
+
+/* 4) A missing series folder is marked, and "Choose folder…" repoints it. */
+{
+  const original = resolve(TMP, 'missing-series')
+  const relocated = resolve(TMP, 'missing-series-moved')
+  const userData = resolve(TMP, 'missing-userdata')
+  prepareFolder(original, [['ch1.pdf', 'ch42.pdf'], ['ch2.pdf', 'ch23.pdf']])
+  prepareFolder(relocated, [['ch1.pdf', 'ch42.pdf'], ['ch2.pdf', 'ch23.pdf']])
+
+  let { app, page } = await launchApp({ fresh: true, userData, pick: original })
+  await addSeries(page, 'Moving Series')
+  await app.close()
+  rmSync(original, { recursive: true, force: true })
+
+  ;({ app, page } = await launchApp({ userData, pick: relocated }))
+  await page.waitForSelector('.series-card', { timeout: 20000 })
+  ok((await page.textContent('.series-card')).includes('Folder not found'), 'the library card is marked as missing')
+  await page.click('.series-card')
+  const banner = page.locator('[data-testid=missing-folder]')
+  await banner.waitFor({ timeout: 10000 })
+  const text = (await banner.textContent()).trim()
+  ok(/Folder not found/i.test(text) && /reconnect the drive/i.test(text), `the shelf explains what to do: "${text}"`)
+  await page.click('[data-testid=missing-folder-choose]')
+  await banner.waitFor({ state: 'detached', timeout: 30000 })
+  await page.waitForTimeout(1000)
+  ok(/2 chapters/.test(await page.textContent('#shelf-count')), `the relocated folder is scanned (${await page.textContent('#shelf-count')})`)
+  const library = JSON.parse(readFileSync(join(userData, 'library.json'), 'utf8'))
+  const savedRoot = library.series?.[0]?.rootPath ?? ''
+  ok(resolve(savedRoot).toLowerCase() === resolve(relocated).toLowerCase(), `rootPath now points at the chosen folder (${savedRoot})`)
+  await page.click('#home')
+  await page.waitForTimeout(500)
+  ok(!(await page.textContent('.series-card')).includes('Folder not found'), 'the card is no longer marked as missing')
+  await app.close()
+}
+
+console.log('hardening checks finished')

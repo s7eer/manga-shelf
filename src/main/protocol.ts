@@ -127,19 +127,34 @@ export function installProtocol(options: ProtocolOptions): void {
     }
 
     if (url.host === 'thumb') {
-      const name = decodeURIComponent(url.pathname.slice(1))
+      let name: string
+      try {
+        name = decodeURIComponent(url.pathname.slice(1))
+      } catch {
+        return new Response('Bad path', { status: 400, headers: CORS })
+      }
       if (!/^[A-Za-z0-9_.-]+\.webp$/.test(name)) return new Response('Bad name', { status: 400, headers: CORS })
       return serveFile(request, join(options.thumbnailDir, name))
     }
 
     if (url.host === 'cover') {
-      const name = decodeURIComponent(url.pathname.slice(1))
+      let name: string
+      try {
+        name = decodeURIComponent(url.pathname.slice(1))
+      } catch {
+        return new Response('Bad path', { status: 400, headers: CORS })
+      }
       if (!COVER_NAME.test(name)) return new Response('Bad name', { status: 400, headers: CORS })
       return serveFile(request, join(options.coverDir, name))
     }
 
     if (url.host === 'app') {
-      let relative = decodeURIComponent(url.pathname).replace(/^\/+/, '')
+      let relative: string
+      try {
+        relative = decodeURIComponent(url.pathname).replace(/^\/+/, '')
+      } catch {
+        return new Response('Bad path', { status: 400 })
+      }
       if (!relative) relative = 'index.html'
       const path = join(options.rendererDir, relative)
       if (!isInside(options.rendererDir, path)) return new Response('Forbidden', { status: 403 })

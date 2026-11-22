@@ -8,6 +8,7 @@ import './styles/features-c.css'
 import { LibraryProvider } from './state/library'
 import { NavProvider } from './state/nav'
 import { App } from './App'
+import { ErrorBoundary } from './components/ErrorBoundary'
 import { documentPool } from './pdf/documents'
 import { pageRenderer } from './pdf/renderer'
 
@@ -19,10 +20,12 @@ import { pageRenderer } from './pdf/renderer'
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <LibraryProvider>
-      <NavProvider>
-        <App />
-      </NavProvider>
-    </LibraryProvider>
+    <ErrorBoundary>
+      <LibraryProvider>
+        <NavProvider>
+          <App />
+        </NavProvider>
+      </LibraryProvider>
+    </ErrorBoundary>
   </StrictMode>
 )

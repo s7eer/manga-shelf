@@ -1,6 +1,7 @@
-import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { renameSync } from 'node:fs'
+import { join } from 'node:path'
 import type { AppSettings, WindowSettings } from '../shared/types'
+import { isMissingError, readTextWithRetry, writeTextDurablySync } from './fs-safe'
 
 const defaults = (): AppSettings => ({ gpuAcceleration: false })
 
@@ -39,23 +40,54 @@ function normalizeSettings(raw: unknown): AppSettings {
   return settings
 }
 
-/** settings.json in userData; loaded before ready and saved with a temp file + rename. */
+/**
+ * settings.json in userData; loaded before ready and saved durably (temp file,
+ * fsync, rename, with the previous copy kept as settings.json.bak).
+ */
 export class SettingsStore {
   readonly file: string
   private settings = defaults()
+  /** A transient read failure means the file must not be overwritten. */
+  private blocked = false
 
   constructor(directory: string) {
     this.file = join(directory, 'settings.json')
   }
 
   load(): AppSettings {
-    if (existsSync(this.file)) {
-      try {
-        this.settings = normalizeSettings(JSON.parse(readFileSync(this.file, 'utf8')))
-      } catch (error) {
-        console.error('settings.json could not be read', error)
+    let text: string
+    try {
+      text = readTextWithRetry(this.file)
+    } catch (error) {
+      if (isMissingError(error)) {
         this.settings = defaults()
+        return this.get()
       }
+      // Locked or inaccessible: keep defaults in memory for this run, but never
+      // write over the real file until it can be read.
+      console.error('settings.json could not be read', error)
+      this.blocked = true
+      this.settings = defaults()
+      return this.get()
+    }
+
+    if (text.trim() === '') {
+      // A zero-length file is a power-cut artefact; prefer the previous copy.
+      this.quarantine()
+      const backup = this.loadBackup()
+      this.settings = backup ?? defaults()
+      if (backup) this.restore(backup)
+      return this.get()
+    }
+
+    try {
+      this.settings = normalizeSettings(JSON.parse(text))
+    } catch (error) {
+      console.error('settings.json was damaged; keeping it aside', error)
+      this.quarantine()
+      const backup = this.loadBackup()
+      this.settings = backup ?? defaults()
+      if (backup) this.restore(backup)
     }
     return this.get()
   }
@@ -72,16 +104,40 @@ export class SettingsStore {
     this.save({ ...this.settings, window })
   }
 
-  private save(next: AppSettings): AppSettings {
-    mkdirSync(dirname(this.file), { recursive: true })
-    const temp = `${this.file}.${process.pid}.tmp`
+  /** Best effort: a damaged settings file is kept for support, never silently replaced. */
+  private quarantine(): void {
     try {
-      writeFileSync(temp, JSON.stringify(next, null, 1), 'utf8')
-      renameSync(temp, this.file)
+      renameSync(this.file, `${this.file}.corrupt-${Date.now()}`)
+    } catch { /* missing or locked; the backup path below still applies */ }
+  }
+
+  private loadBackup(): AppSettings | null {
+    let text: string
+    try {
+      text = readTextWithRetry(`${this.file}.bak`)
     } catch (error) {
-      try { unlinkSync(temp) } catch { /* ignore */ }
-      throw error
+      if (!isMissingError(error)) this.blocked = true
+      return null
     }
+    if (text.trim() === '') return null
+    try {
+      return normalizeSettings(JSON.parse(text))
+    } catch {
+      return null
+    }
+  }
+
+  private restore(settings: AppSettings): void {
+    try {
+      writeTextDurablySync(this.file, JSON.stringify(settings, null, 1), { backup: false })
+    } catch (error) {
+      console.error('Could not restore settings.json from its backup', error)
+    }
+  }
+
+  private save(next: AppSettings): AppSettings {
+    if (this.blocked) throw new Error('Settings are temporarily unavailable because the settings file is in use.')
+    writeTextDurablySync(this.file, JSON.stringify(next, null, 1))
     this.settings = next
     return this.get()
   }
