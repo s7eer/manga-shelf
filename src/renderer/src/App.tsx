@@ -6,13 +6,14 @@ import { LibraryView } from './views/LibraryView'
 import { ShelfView } from './views/ShelfView'
 import { DetailView } from './views/DetailView'
 import { ReaderView } from './views/ReaderView'
-import { AddDialog } from './components/Dialogs'
+import { AddDialog, AppSettingsDialog } from './components/Dialogs'
 import { BooksIcon } from './components/common'
 
 export function App() {
   const { ready } = useLibrary()
   const { entry, stack, transition, back, home } = useNav()
   const [adding, setAdding] = useState(false)
+  const [settingsOpen, setSettingsOpen] = useState(false)
   const [fullscreen, setFullscreenState] = useState(false)
   const sectionRef = useRef<HTMLElement>(null)
   const firstRender = useRef(true)
@@ -81,6 +82,7 @@ export function App() {
         <button type="button" className="brand" id="home" onClick={() => stack.length > 1 && home()}>
           <span className="brand-mark" aria-hidden="true" />Manga Shelf
         </button>
+        <button type="button" className="reader-control small topbar-settings" onClick={() => setSettingsOpen(true)}>Settings</button>
         <span className="topbar-label">Personal library</span>
       </header>
       <main id="scene">
@@ -107,6 +109,7 @@ export function App() {
         Reading straight from your folders &#8212; your files are never changed.
       </footer>
       <AddDialog open={adding} onClose={() => setAdding(false)} />
+      <AppSettingsDialog open={settingsOpen} onClose={() => setSettingsOpen(false)} />
     </div>
   )
 }
