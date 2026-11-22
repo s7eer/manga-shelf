@@ -1,4 +1,4 @@
-import { documentPool } from './documents'
+import { documentPool, setPageRendererIdleProbe } from './documents'
 
 export interface PageSize {
   width: number
@@ -39,10 +39,12 @@ export async function getPageSize(url: string, page: number): Promise<PageSize> 
   let sizes = sizeCache.get(url)
   const known = sizes?.get(page)
   if (known) return known
-  const { doc } = await documentPool.get(url)
-  const pdfPage = await doc.getPage(page)
-  const viewport = pdfPage.getViewport({ scale: 1 })
-  const size = { width: viewport.width, height: viewport.height }
+  // Leased: the document cannot be recycled between getPage() and the read.
+  const size = await documentPool.withDocument(url, async (doc) => {
+    const pdfPage = await doc.getPage(page)
+    const viewport = pdfPage.getViewport({ scale: 1 })
+    return { width: viewport.width, height: viewport.height }
+  })
   if (!sizes) sizeCache.set(url, (sizes = new Map()))
   sizes.set(page, size)
   return size
@@ -66,6 +68,15 @@ class PageRenderer {
 
   private key(url: string, page: number, pixelWidth: number) {
     return `${url}#${page}@${pixelWidth}`
+  }
+
+  /**
+   * True while any page render is queued or running. Background work that must
+   * not disturb the renderer — such as recycling an oversized document — waits
+   * for this via the pool's idle probe.
+   */
+  isBusy(): boolean {
+    return this.running > 0 || this.queue.length > 0
   }
 
   /** A cached canvas for this page at exactly this width, if any. */
@@ -169,7 +180,11 @@ class PageRenderer {
         .finally(() => {
           this.running--
           this.pump()
-          if (!this.running && !this.queue.length) this.scheduleCleanup()
+          if (!this.running && !this.queue.length) {
+            this.scheduleCleanup()
+            // Renderer just went idle: now it is safe to swap oversized documents.
+            void documentPool.recycleLargeDocuments()
+          }
         })
     }
   }
@@ -206,28 +221,32 @@ class PageRenderer {
   }
 
   private async draw(url: string, pageNumber: number, pixelWidth: number): Promise<HTMLCanvasElement> {
-    const { doc } = await documentPool.get(url)
-    const page = await doc.getPage(pageNumber)
-    try {
-      const base = page.getViewport({ scale: 1 })
-      let scale = pixelWidth / base.width
-      scale = Math.min(scale, MAX_EDGE / Math.max(base.width, base.height))
-      const viewport = page.getViewport({ scale })
-      const canvas = document.createElement('canvas')
-      canvas.width = Math.max(1, Math.round(viewport.width))
-      canvas.height = Math.max(1, Math.round(viewport.height))
-      canvas.className = 'page-canvas'
-      canvas.setAttribute('aria-hidden', 'true')
-      // A CPU-backed context keeps big scans out of GPU memory.
-      const canvasContext = canvas.getContext('2d', { alpha: false, willReadFrequently: true })!
-      await page.render({ canvas, canvasContext, viewport, background: '#ffffff' }).promise
-      return canvas
-    } finally {
-      // Release decoded images held for this page.
-      page.cleanup()
-    }
+    // Leased for the whole render, so a background recycle cannot destroy this document mid-paint.
+    return documentPool.withDocument(url, async (doc) => {
+      const page = await doc.getPage(pageNumber)
+      try {
+        const base = page.getViewport({ scale: 1 })
+        let scale = pixelWidth / base.width
+        scale = Math.min(scale, MAX_EDGE / Math.max(base.width, base.height))
+        const viewport = page.getViewport({ scale })
+        const canvas = document.createElement('canvas')
+        canvas.width = Math.max(1, Math.round(viewport.width))
+        canvas.height = Math.max(1, Math.round(viewport.height))
+        canvas.className = 'page-canvas'
+        canvas.setAttribute('aria-hidden', 'true')
+        // A CPU-backed context keeps big scans out of GPU memory.
+        const canvasContext = canvas.getContext('2d', { alpha: false, willReadFrequently: true })!
+        await page.render({ canvas, canvasContext, viewport, background: '#ffffff' }).promise
+        return canvas
+      } finally {
+        // Release decoded images held for this page.
+        page.cleanup()
+      }
+    })
   }
 }
 
 export const pageRenderer = new PageRenderer()
 documentPool.onEvict = (url) => pageRenderer.forgetDocument(url)
+// documents.ts cannot import this module (that would be circular), so it asks for idleness through this probe.
+setPageRendererIdleProbe(() => !pageRenderer.isBusy())

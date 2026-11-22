@@ -1,0 +1,208 @@
+import type { Chapter, Series } from '../../../shared/types'
+import { isWide } from '../../../shared/spreads'
+import type { ChapterMeta } from '../state/library'
+import { chapterFileUrl, openDocument } from './documents'
+import { pageRenderer } from './renderer'
+
+/** Matches LibraryActions.setChapterMeta minus the seriesId. */
+export type MetadataSave = (chapterKey: string, variant: string | null, meta: ChapterMeta) => void
+
+interface ScanTarget {
+  /** null = the chapter's main file, otherwise the variant name. */
+  variant: string | null
+  file: string
+}
+
+interface ScanJob {
+  /** series id + chapter key + chapter file + every variant name/file. */
+  id: string
+  series: Series
+  chapter: Chapter
+  save: MetadataSave
+  /** Generation the job was queued in; stale jobs stop after their current await. */
+  generation: number
+}
+
+/** How long to wait before asking the page renderer again whether it is busy. */
+const PAUSE_MS = 250
+
+/**
+ * Module-level state on purpose: React StrictMode runs mount effects twice, and
+ * a second queue call for the same chapters must not start a second scan.
+ * `scheduled` maps scan ids to the job currently responsible for them, which
+ * lets a winding-down run tell its own jobs from freshly queued ones.
+ */
+let generation = 0
+let running = false
+const queue: ScanJob[] = []
+const scheduled = new Map<string, ScanJob>()
+const completed = new Set<string>()
+
+const sleep = (ms: number): Promise<void> =>
+  new Promise((resolve) => window.setTimeout(resolve, ms))
+
+/**
+ * setTimeout(0) rather than requestAnimationFrame: rAF is throttled (or fully
+ * paused) in hidden windows, which would stall the scan indefinitely.
+ */
+const yieldToUi = (): Promise<void> => sleep(0)
+
+const isCurrent = (job: ScanJob): boolean => job.generation === generation
+
+const hasMetadata = (file: { pageCount?: number; widePages?: number[] }): boolean =>
+  typeof file.pageCount === 'number' && Array.isArray(file.widePages)
+
+function scanId(series: Series, chapter: Chapter): string {
+  return JSON.stringify([
+    series.id,
+    chapter.key,
+    chapter.file,
+    ...chapter.variants.flatMap((variant) => [variant.name, variant.file])
+  ])
+}
+
+/** Files of this chapter that still miss pageCount or widePages. */
+function targetsFor(chapter: Chapter): ScanTarget[] {
+  const targets: ScanTarget[] = []
+  if (!hasMetadata(chapter)) targets.push({ variant: null, file: chapter.file })
+  for (const variant of chapter.variants) {
+    if (hasMetadata(variant)) continue
+    targets.push({ variant: variant.name, file: variant.file })
+  }
+  return targets
+}
+
+/**
+ * Wait while pages are being rendered for the reader, so the scan never
+ * competes with what is on screen. Returns false once the job is cancelled.
+ */
+async function waitUntilIdle(job: ScanJob): Promise<boolean> {
+  while (pageRenderer.isBusy()) {
+    if (!isCurrent(job)) return false
+    await sleep(PAUSE_MS)
+  }
+  return isCurrent(job)
+}
+
+/**
+ * Read pageCount and the 1-based wide pages of one file, saving the page count
+ * as soon as it is known. Always destroys its own document (never the pool's).
+ */
+async function scanTarget(job: ScanJob, target: ScanTarget): Promise<boolean> {
+  const { series, chapter, save } = job
+  try {
+    if (!(await waitUntilIdle(job))) return false
+    const opened = await openDocument(chapterFileUrl(series.rootPath, target.file))
+    try {
+      if (!isCurrent(job)) return false
+      const pageCount = opened.doc.numPages
+      save(chapter.key, target.variant, { pageCount })
+      const widePages: number[] = []
+      for (let page = 1; page <= pageCount; page++) {
+        if (!isCurrent(job)) return false
+        if (!(await waitUntilIdle(job))) return false
+        const pdfPage = await opened.doc.getPage(page)
+        try {
+          if (!isCurrent(job)) return false
+          const viewport = pdfPage.getViewport({ scale: 1 })
+          if (isWide(viewport.width, viewport.height)) widePages.push(page)
+        } finally {
+          pdfPage.cleanup()
+        }
+        if (!isCurrent(job)) return false
+        await yieldToUi()
+      }
+      if (!isCurrent(job)) return false
+      save(chapter.key, target.variant, { pageCount, widePages })
+      return true
+    } finally {
+      await opened.doc.loadingTask.destroy().catch(() => {})
+    }
+  } catch (error) {
+    console.warn('Metadata scan failed', series.id, chapter.file, target.variant, error)
+    return false
+  }
+}
+
+/** Variants of one chapter, sequentially. Never throws. */
+async function scanChapter(job: ScanJob): Promise<void> {
+  const targets = targetsFor(job.chapter)
+  if (!targets.length) {
+    if (isCurrent(job)) completed.add(job.id)
+    return
+  }
+  for (const target of targets) {
+    if (!isCurrent(job)) return
+    const done = await scanTarget(job, target)
+    if (!done) return
+  }
+  if (!isCurrent(job)) return
+  completed.add(job.id)
+}
+
+/** Drop our scheduled entry, unless a newer job has taken the id over. */
+function releaseJob(job: ScanJob): void {
+  if (scheduled.get(job.id) === job) scheduled.delete(job.id)
+}
+
+async function processQueue(): Promise<void> {
+  try {
+    while (queue.length) {
+      const job = queue.shift()
+      if (!job) break
+      if (!isCurrent(job)) {
+        releaseJob(job)
+        continue
+      }
+      try {
+        await scanChapter(job)
+      } finally {
+        releaseJob(job)
+      }
+    }
+  } finally {
+    running = false
+    // A queue call may have arrived while the loop was winding down.
+    if (queue.length) start()
+  }
+}
+
+function start(): void {
+  if (running) return
+  running = true
+  void processQueue().catch((error) => console.warn('Metadata scan queue failed', error))
+}
+
+/**
+ * Queue a volume's chapters for background metadata scanning. Cheap and
+ * idempotent: already queued or fully scanned chapters are skipped, so views
+ * can call this on every render/effect without doing extra work.
+ */
+export function queueMetadataScan(series: Series, chapters: Chapter[], save: MetadataSave): void {
+  let added = false
+  for (const chapter of chapters) {
+    const id = scanId(series, chapter)
+    if (scheduled.has(id) || completed.has(id)) continue
+    if (!targetsFor(chapter).length) {
+      // Everything is cached already: nothing to open.
+      completed.add(id)
+      continue
+    }
+    const job: ScanJob = { id, series, chapter, save, generation }
+    scheduled.set(id, job)
+    queue.push(job)
+    added = true
+  }
+  if (added) start()
+}
+
+/**
+ * Abandon the current scan (e.g. the view changed). A document already open is
+ * still destroyed by its `finally`; a later queue call restarts the scan even
+ * while the old loop is winding down.
+ */
+export function cancelMetadataScan(): void {
+  generation++
+  queue.length = 0
+  scheduled.clear()
+}
