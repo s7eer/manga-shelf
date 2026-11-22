@@ -229,3 +229,13 @@ img { display: block; }
   .hero-welcome { flex-direction: column; align-items: stretch; }
   .welcome-steps { width: auto; margin: 0 clamp(18px, 3.5vw, 44px) 24px; }
 }
+
+/* Arabic and other right-to-left titles: no letter-spacing (it breaks joined letters),
+   no uppercase, and a system font that has the glyphs. */
+.script-rtl {
+  letter-spacing: 0 !important;
+  text-transform: none !important;
+  font-family: var(--font), 'Segoe UI', Tahoma, sans-serif;
+  unicode-bidi: isolate;
+}
+.spine-title .script-rtl, .cover-name .script-rtl, .hero h1 .script-rtl, .section-title .script-rtl { font-weight: 700; }

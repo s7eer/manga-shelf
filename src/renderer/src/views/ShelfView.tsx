@@ -45,7 +45,7 @@ function Spine({ series, volume, light, finished, inProgress, readCount }: { ser
       ) : (
         <>
           <span className="spine-number" aria-hidden="true">{pad(number)}</span>
-          <span className="spine-title" aria-hidden="true">{series.title}</span>
+          <span className="spine-title" aria-hidden="true"><SeriesTitle title={series.title} /></span>
         </>
       )}
       {/* Reading state, kept discreet: a hairline at the foot of the spine and a small check. */}
