@@ -151,6 +151,9 @@ await page.click('button:has-text("Settings")')
 await page.click('[data-testid=choose-auto-import]')
 await page.waitForFunction((inbox) => document.querySelector('[data-testid=auto-import-path]')?.textContent === inbox, INBOX, { timeout: 5000 }).catch(() => {})
 ok(await page.textContent('[data-testid=auto-import-path]') === INBOX, 'auto-import folder saved')
+// Auto-import is what this check is about; leave the online lookup to tests/e2e/automation.mjs.
+await page.waitForSelector('[data-testid=auto-lookup-online]:not([disabled])', { timeout: 5000 }).catch(() => {})
+await page.uncheck('[data-testid=auto-lookup-online]').catch(() => {})
 await page.keyboard.press('Escape')
 await page.waitForTimeout(800)
 // A folder without chapters is ignored; a complete series folder is moved in at once.

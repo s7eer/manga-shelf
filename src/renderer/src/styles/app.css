@@ -263,6 +263,26 @@ img { display: block; }
   font-size: 13px;
   overflow-wrap: anywhere;
   animation: notice-in 180ms ease-out;
+  pointer-events: auto;
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 10px;
 }
+.notice-text { min-width: 0; }
+.notice-action {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--red);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.notice-action:hover { color: var(--text); }
+.notice-action:focus-visible { outline: 2px solid var(--red); outline-offset: 3px; border-radius: 2px; }
 @keyframes notice-in { from { opacity: 0; transform: translateY(6px); } }
 @media (prefers-reduced-motion: reduce) { .notice { animation: none; } }
