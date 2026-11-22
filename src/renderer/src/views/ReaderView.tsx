@@ -7,6 +7,7 @@ import { useNav, type Route } from '../state/nav'
 import { prefersReducedMotion } from '../state/motion'
 import { documentPool } from '../pdf/documents'
 import { getPageSize, pageRenderer, peekPageSize } from '../pdf/renderer'
+import { queueMetadataScan } from '../pdf/metadataScanner'
 import { computeLayout, composeHalf, type Layout } from '../reader/layout'
 import { PageCanvas, pixelWidth } from '../reader/PageCanvas'
 import { FlipLeaf, type FlipSpec } from '../reader/FlipLeaf'
@@ -84,6 +85,16 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
     [series?.id, setChapterMeta] // eslint-disable-line react-hooks/exhaustive-deps
   )
   const { info, error } = useChapterInfo(series, chapter, variant, pos, saveMeta)
+
+  // Background metadata for the rest of this volume, then the next volume's first chapter
+  // (deduped; pauses while pages render). The open chapter is left to useChapterInfo.
+  const hasInfo = !!info
+  useEffect(() => {
+    if (!series || !hasInfo || !volume) return
+    const rest = volume.chapters.filter((c) => c.key !== chapterKey)
+    const following = volumes.find((v) => v.number === volume.number + 1)?.chapters[0]
+    queueMetadataScan(series, following ? [...rest, following] : rest, saveMeta)
+  }, [series?.id, hasInfo, volume?.number, chapterKey, saveMeta]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Resolve "last page" and clamp after the page count is known (e.g. variant switch).
   useEffect(() => {
