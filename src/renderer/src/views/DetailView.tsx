@@ -1,10 +1,11 @@
-import { useLayoutEffect, useRef } from 'react'
+import { useEffect, useLayoutEffect, useRef } from 'react'
 import { chapterRangeLabel } from '../../../shared/volumes'
 import { variantLabel } from '../../../shared/scan-rules'
 import { readSet, useLibrary, volumesOf } from '../state/library'
 import { useNav } from '../state/nav'
 import { DOOR, play, prefersReducedMotion } from '../state/motion'
 import { Cover, plural, SeriesTitle } from '../components/common'
+import { queueMetadataScan } from '../pdf/metadataScanner'
 
 /** The prototype's book flight: the cover flies out of the spine and swings open. */
 function animateBook(source: DOMRect, target: HTMLElement, panel: HTMLElement | null) {
@@ -38,12 +39,18 @@ function animateBook(source: DOMRect, target: HTMLElement, panel: HTMLElement | 
 }
 
 export function DetailView({ seriesId, volumeNumber }: { seriesId: string; volumeNumber: number }) {
-  const { library, removeBookmark } = useLibrary()
+  const { library, removeBookmark, setChapterMeta } = useLibrary()
   const { navigate, transition } = useNav()
   const coverRef = useRef<HTMLElement>(null)
   const panelRef = useRef<HTMLDivElement>(null)
   const series = library.series.find((s) => s.id === seriesId)
   const volume = series ? volumesOf(series).find((v) => v.number === volumeNumber) : undefined
+
+  // Fill in page counts and wide pages for this volume in the background (deduped, pauses while pages render).
+  useEffect(() => {
+    if (!series || !volume) return
+    queueMetadataScan(series, volume.chapters, (chapterKey, variant, meta) => setChapterMeta(series.id, chapterKey, variant, meta))
+  }, [series, volume?.number, setChapterMeta]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useLayoutEffect(() => {
     if (!transition || transition.back || !transition.source || prefersReducedMotion() || !coverRef.current) return
