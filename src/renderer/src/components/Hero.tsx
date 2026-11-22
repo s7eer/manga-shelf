@@ -41,12 +41,12 @@ export function Hero({ onAdd }: { onAdd: () => void }) {
       { name: 'reader', seriesId: series.id, chapterKey: chapter.key, page, variant: progress?.variant ?? null },
       { focusKey: 'resume' }
     )
+  const artUrl = heroUrl ?? coverUrl
 
   return (
     <div className="hero">
       <div className="hero-art" ref={artRef}>
-        {coverUrl && <img className="hero-cover" src={coverUrl} alt="" draggable={false} />}
-        {heroUrl && <img className="hero-cover" src={heroUrl} alt="" draggable={false} />}
+        {artUrl && <img className="hero-cover" src={artUrl} alt="" draggable={false} />}
       </div>
       <div className="hero-content">
         <p className="eyebrow"><span className="status-dot" />{progress ? 'Continue reading' : 'Start reading'}</p>

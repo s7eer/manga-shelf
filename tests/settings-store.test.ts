@@ -1,0 +1,46 @@
+import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { expect, test } from 'vitest'
+import { mostlyVisible, SettingsStore } from '../src/main/settings-store'
+
+test('settings load with defaults and survive atomic updates', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'manga-settings-'))
+  try {
+    const store = new SettingsStore(directory)
+    expect(store.load()).toEqual({ gpuAcceleration: false, window: undefined })
+    store.setGpuAcceleration(true)
+    store.setWindow({ x: 140, y: 90, width: 1000, height: 720, maximized: true })
+    expect(new SettingsStore(directory).load()).toEqual({
+      gpuAcceleration: true,
+      window: { x: 140, y: 90, width: 1000, height: 720, maximized: true }
+    })
+    expect(readdirSync(directory)).toEqual(['settings.json'])
+    expect(JSON.parse(readFileSync(store.file, 'utf8')).gpuAcceleration).toBe(true)
+  } finally {
+    rmSync(directory, { recursive: true, force: true })
+  }
+})
+
+test('invalid saved geometry cannot be restored', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'manga-settings-'))
+  try {
+    writeFileSync(join(directory, 'settings.json'), JSON.stringify({
+      gpuAcceleration: true,
+      window: { x: 10.5, y: 0, width: 1000, height: 720, maximized: true }
+    }))
+    expect(new SettingsStore(directory).load()).toEqual({ gpuAcceleration: true, window: undefined })
+  } finally {
+    rmSync(directory, { recursive: true, force: true })
+  }
+})
+
+test('saved bounds need half their area on one display', () => {
+  const workAreas = [
+    { x: 0, y: 0, width: 1000, height: 800 },
+    { x: 1000, y: 0, width: 1000, height: 800 }
+  ]
+  expect(mostlyVisible({ x: 1100, y: 100, width: 800, height: 600 }, workAreas)).toBe(true)
+  expect(mostlyVisible({ x: 650, y: 500, width: 800, height: 600 }, workAreas)).toBe(false)
+  expect(mostlyVisible({ x: 3000, y: 100, width: 800, height: 600 }, workAreas)).toBe(false)
+})

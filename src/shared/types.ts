@@ -95,6 +95,19 @@ export interface LoadResult {
   thumbnails: string[]
 }
 
+export interface WindowSettings {
+  x: number
+  y: number
+  width: number
+  height: number
+  maximized: boolean
+}
+
+export interface AppSettings {
+  gpuAcceleration: boolean
+  window?: WindowSettings
+}
+
 export interface MangaShelfApi {
   pickFolder(): Promise<string | null>
   scanFolder(path: string): Promise<ScanResult>
@@ -105,6 +118,10 @@ export interface MangaShelfApi {
   saveThumbnail(name: string, bytes: Uint8Array): Promise<string>
   setFullscreen(on: boolean): Promise<boolean>
   onFullscreenChange(listener: (on: boolean) => void): () => void
+  getSettings(): Promise<AppSettings>
+  setGpuAcceleration(on: boolean): Promise<AppSettings>
+  relaunch(): void
+  onFolderChanged(listener: (rootPath: string) => void): () => void
 }
 
 export const emptyLibrary = (): Library => ({

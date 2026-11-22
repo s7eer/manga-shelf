@@ -5,6 +5,24 @@ GlobalWorkerOptions.workerSrc = workerUrl
 
 const CHUNK = 1 << 20 // ~1 MB range chunks
 const MAX_IMAGE_BYTES = 4096 * 4096 * 4
+/**
+ * pdf.js never gives back the chunks its range transport hands it, so a long
+ * reading session keeps every page it visited in memory. Once a pooled document
+ * has pulled in more than this, it is reopened on an idle renderer and the old
+ * one destroyed (rendered canvases and page sizes stay cached by URL).
+ */
+const RECYCLE_BYTES = 96 * 1024 * 1024
+
+/**
+ * Lets the pool ask whether a page render is in flight without importing
+ * renderer.ts (renderer.ts imports this module, so that would be circular).
+ * renderer.ts wires this to `!pageRenderer.isBusy()`.
+ */
+let pageRendererIdle: () => boolean = () => true
+
+export function setPageRendererIdleProbe(probe: () => boolean): void {
+  pageRendererIdle = probe
+}
 
 export function chapterFileUrl(rootPath: string, file: string): string {
   const root = rootPath.replace(/[\\/]+$/, '')
@@ -53,6 +71,12 @@ export interface OpenedDocument {
   loadedBytes(): number
 }
 
+interface PoolEntry {
+  promise: Promise<OpenedDocument>
+  /** Logical clock value of the last get(); higher means more recently used. */
+  used: number
+}
+
 export async function openDocument(url: string): Promise<OpenedDocument> {
   const first = await fetchRange(url, 0, CHUNK - 1)
   const total = Number(/\/(\d+)\s*$/.exec(first.headers.get('Content-Range') ?? '')?.[1] ?? first.headers.get('Content-Length'))
@@ -86,8 +110,11 @@ export async function openDocument(url: string): Promise<OpenedDocument> {
  * destroys the least recently used ones.
  */
 export class DocumentPool {
-  private entries = new Map<string, { promise: Promise<OpenedDocument>; used: number }>()
+  private entries = new Map<string, PoolEntry>()
+  /** Open leases per URL (see withDocument); a leased document is never recycled. */
+  private inUse = new Map<string, number>()
   private clock = 0
+  private recycling = false
   constructor(private readonly max = 2) {}
 
   get(url: string): Promise<OpenedDocument> {
@@ -105,6 +132,66 @@ export class DocumentPool {
 
   has(url: string): boolean {
     return this.entries.has(url)
+  }
+
+  /**
+   * Leases the document for `url` while `run` uses it. The lease stops
+   * recycleLargeDocuments() from swapping the document (and destroying the old
+   * one) underneath the caller. The check that took the lease happens before
+   * `get()` is awaited, so there is no gap between resolving and using it.
+   */
+  async withDocument<T>(url: string, run: (doc: PDFDocumentProxy) => Promise<T>): Promise<T> {
+    this.inUse.set(url, (this.inUse.get(url) ?? 0) + 1)
+    try {
+      const { doc } = await this.get(url)
+      return await run(doc)
+    } finally {
+      // Runs on every path, including a failing get().
+      const remaining = (this.inUse.get(url) ?? 0) - 1
+      if (remaining > 0) this.inUse.set(url, remaining)
+      else this.inUse.delete(url)
+      void this.recycleLargeDocuments()
+    }
+  }
+
+  /**
+   * Reopen pooled documents whose range transport has loaded more than
+   * RECYCLE_BYTES, so pdf.js drops the chunks it is holding. Only runs when no
+   * page render is queued/running and skips documents that are leased; the
+   * replacement takes the old entry's place (and its LRU position), so the
+   * rendered canvases and cached page sizes — keyed by URL — stay valid.
+   * Deliberately does not call onEvict/forgetDocument.
+   */
+  async recycleLargeDocuments(): Promise<void> {
+    if (this.recycling || !pageRendererIdle()) return
+    this.recycling = true
+    try {
+      const snapshot = [...this.entries]
+      const oversized: { url: string; entry: PoolEntry; opened: OpenedDocument }[] = []
+      for (const [url, entry] of snapshot) {
+        if ((this.inUse.get(url) ?? 0) > 0) continue
+        // A failed open has nothing to recycle; null keeps the rejection handled.
+        const opened = await entry.promise.catch(() => null)
+        if (!opened) continue
+        // Evicted, replaced or trimmed while we were awaiting it.
+        if (this.entries.get(url) !== entry) continue
+        if (opened.loadedBytes() <= RECYCLE_BYTES) continue
+        oversized.push({ url, entry, opened })
+      }
+      for (const { url, entry, opened } of oversized) {
+        if (!pageRendererIdle()) return
+        if ((this.inUse.get(url) ?? 0) > 0) continue
+        if (this.entries.get(url) !== entry) continue
+        const replacement: PoolEntry = { promise: openDocument(url), used: entry.used }
+        replacement.promise.catch(() => {
+          if (this.entries.get(url) === replacement) this.entries.delete(url)
+        })
+        this.entries.set(url, replacement)
+        await opened.doc.loadingTask.destroy().catch(() => {})
+      }
+    } finally {
+      this.recycling = false
+    }
   }
 
   private trim(): void {

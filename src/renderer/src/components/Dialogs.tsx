@@ -111,6 +111,69 @@ export function AddDialog({ open, onClose }: { open: boolean; onClose: () => voi
   )
 }
 
+export function AppSettingsDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const [gpuAcceleration, setGpuAcceleration] = useState(false)
+  const [loading, setLoading] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const [restartRequired, setRestartRequired] = useState(false)
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    if (!open) return
+    if (!hasBackend()) {
+      setError('Settings are available in the desktop app.')
+      return
+    }
+    let cancelled = false
+    setError('')
+    setLoading(true)
+    void window.mangaShelf.getSettings().then((settings) => {
+      if (!cancelled) setGpuAcceleration(settings.gpuAcceleration)
+    }).catch((cause) => {
+      if (!cancelled) setError(cause instanceof Error ? cause.message : String(cause))
+    }).finally(() => {
+      if (!cancelled) setLoading(false)
+    })
+    return () => { cancelled = true }
+  }, [open])
+
+  const changeGpu = async (on: boolean) => {
+    if (!hasBackend()) return
+    const previous = gpuAcceleration
+    setGpuAcceleration(on)
+    setSaving(true)
+    setError('')
+    try {
+      const saved = await window.mangaShelf.setGpuAcceleration(on)
+      setGpuAcceleration(saved.gpuAcceleration)
+      setRestartRequired(true)
+    } catch (cause) {
+      setGpuAcceleration(previous)
+      setError(cause instanceof Error ? cause.message : String(cause))
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <Modal open={open} onClose={onClose} labelledBy="app-settings-title" id="app-settings-dialog">
+      <DialogHead id="app-settings-title" title="Settings" onClose={onClose} />
+      <label className="check settings-row">
+        <input type="checkbox" checked={gpuAcceleration} disabled={loading || saving || !hasBackend()}
+          onChange={(event) => void changeGpu(event.target.checked)} />
+        Smooth animations (uses more memory)
+      </label>
+      {error && <p className="dialog-error" role="alert">{error}</p>}
+      {restartRequired && (
+        <div className="settings-actions">
+          <span className="micro">Restart to apply this change.</span>
+          <button type="button" className="button" onClick={() => window.mangaShelf.relaunch()}>Restart now</button>
+        </div>
+      )}
+    </Modal>
+  )
+}
+
 export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { series: Series; open: boolean; onClose: () => void; onRemoved: () => void }) {
   const { updateSeries, rescanSeries, removeSeries } = useLibrary()
   const [title, setTitle] = useState(series.title)
