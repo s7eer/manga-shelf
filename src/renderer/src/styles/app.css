@@ -192,3 +192,40 @@ img { display: block; }
 @media (prefers-reduced-motion: reduce) {
   .flip-leaf { display: none; }
 }
+
+/* First run: the empty-library hero explains the three steps. */
+.hero-welcome { align-items: center; }
+.welcome-steps {
+  list-style: none;
+  margin: 0 clamp(18px, 3.5vw, 44px) 0 auto;
+  padding: 0;
+  display: grid;
+  gap: 12px;
+  width: min(42%, 380px);
+}
+.welcome-steps li {
+  display: grid;
+  grid-template-columns: 34px 1fr;
+  gap: 12px;
+  align-items: start;
+  padding: 12px 14px;
+  border: 1px solid var(--edge);
+  border-radius: 9px;
+  background: var(--shadow);
+}
+.welcome-steps b {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: var(--red);
+  color: var(--on-red);
+  font: 800 18px/1 var(--display);
+}
+.welcome-steps span { color: var(--soft); font-size: 13px; line-height: 1.4; }
+.welcome-steps strong { display: block; color: var(--text); font-size: 14px; margin-block-end: 2px; }
+@media (max-width: 780px) {
+  .hero-welcome { flex-direction: column; align-items: stretch; }
+  .welcome-steps { width: auto; margin: 0 clamp(18px, 3.5vw, 44px) 24px; }
+}
