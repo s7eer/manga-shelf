@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
 import { buildSteps, stepCounter, stepIndexForPage, type Step } from '../../../shared/spreads'
 import { variantLabel } from '../../../shared/scan-rules'
-import type { ReaderMode, FitMode } from '../../../shared/types'
+import type { ReaderMode, FitMode, Series } from '../../../shared/types'
 import { useLibrary, volumesOf, type ChapterMeta } from '../state/library'
 import { useNav, type Route } from '../state/nav'
 import { prefersReducedMotion } from '../state/motion'
@@ -12,6 +12,9 @@ import { PageCanvas, pixelWidth } from '../reader/PageCanvas'
 import { FlipLeaf, type FlipSpec } from '../reader/FlipLeaf'
 import { chapterSource, useChapterInfo, type ChapterInfo } from '../reader/useChapter'
 import { VerticalPages, type VerticalApi } from '../reader/VerticalPages'
+import { PageScrubber } from '../reader/PageScrubber'
+import { useSwipe } from '../reader/useSwipe'
+import { useAnchoredZoom } from '../reader/useAnchoredZoom'
 import { SeriesTitle } from '../components/common'
 
 type ReaderRoute = Extract<Route, { name: 'reader' }>
@@ -26,7 +29,13 @@ const FITS: { value: FitMode; label: string }[] = [
   { value: 'width', label: 'Fit width' },
   { value: 'original', label: 'Original' }
 ]
-const clampZoom = (zoom: number) => Math.round(Math.min(5, Math.max(0.25, zoom)) * 100) / 100
+
+/** The edition last chosen for a chapter, if that chapter still has it; null = main file. */
+function preferredVariant(series: Series | undefined, chapterKey: string): string | null {
+  const name = series?.preferredVariants?.[chapterKey]
+  const chapter = series?.chapters.find((c) => c.key === chapterKey)
+  return name && chapter?.variants.some((v) => v.name === name) ? name : null
+}
 
 interface Props {
   route: ReaderRoute
@@ -35,11 +44,14 @@ interface Props {
 }
 
 export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
-  const { library, setProgress, markRead, setChapterMeta, setReaderPrefs, updateSeries } = useLibrary()
+  const { library, setProgress, markRead, setChapterMeta, setReaderPrefs, updateSeries, toggleBookmark } = useLibrary()
   const { back, stack } = useNav()
   const series = library.series.find((s) => s.id === route.seriesId)
   const [chapterKey, setChapterKey] = useState(route.chapterKey)
-  const [variant, setVariant] = useState<string | null>(route.variant)
+  // No explicit edition in the route: use the edition last chosen for this chapter.
+  const [variant, setVariant] = useState<string | null>(
+    () => route.variant ?? preferredVariant(series, route.chapterKey)
+  )
   /** Anchor page. -1 = last page (resolved once the page count is known); pageCount + 1 = end card. */
   const [pos, setPos] = useState(Math.max(1, route.page))
   const [sizeTick, setSizeTick] = useState(0)
@@ -87,6 +99,25 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
   const stepIndex = info && steps.length ? (pos > info.pageCount ? steps.length - 1 : stepIndexForPage(steps, Math.max(1, pos))) : 0
   const step = steps[stepIndex]
 
+  /* ---------- bookmarks ---------- */
+  const bookmarks = series ? (library.bookmarks[series.id] ?? []) : []
+  // The page a bookmark applies to: the current page in vertical mode, otherwise the
+  // highest page of the visible step (the last page on the end card).
+  const bookmarkPage = mode === 'vertical'
+    ? Math.min(info?.pageCount ?? 1, Math.max(1, pos))
+    : step && step.pages.length
+      ? Math.max(...step.pages)
+      : Math.min(info?.pageCount ?? 1, Math.max(1, pos))
+  const bookmarked = bookmarks.some((bookmark) => bookmark.chapterKey === chapterKey && bookmark.page === bookmarkPage)
+  const chapterBookmarkPages = useMemo(
+    () => bookmarks.filter((bookmark) => bookmark.chapterKey === chapterKey).map((bookmark) => bookmark.page),
+    [bookmarks, chapterKey]
+  )
+  const toggleCurrentBookmark = useCallback(() => {
+    if (!series || !info) return
+    toggleBookmark(series.id, chapterKey, bookmarkPage, variant)
+  }, [series, info, chapterKey, bookmarkPage, variant, toggleBookmark])
+
   /* ---------- measuring the space for pages ---------- */
   useLayoutEffect(() => {
     const measure = () => {
@@ -101,6 +132,7 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
     measure()
     const observer = new ResizeObserver(measure)
     if (headRef.current) observer.observe(headRef.current)
+    if (bottomRef.current) observer.observe(bottomRef.current)
     window.addEventListener('resize', measure)
     return () => { observer.disconnect(); window.removeEventListener('resize', measure) }
   }, [fullscreen, mode])
@@ -154,7 +186,7 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
       }
       // Near the end: open the next chapter and render its first page.
       if (series && nextChapter && stepIndex >= steps.length - 2 && !cancelled) {
-        const source = chapterSource(series, nextChapter, null)
+        const source = chapterSource(series, nextChapter, preferredVariant(series, nextChapter.key))
         try {
           await documentPool.get(source.url)
           const first = await getPageSize(source.url, 1)
@@ -191,10 +223,10 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
     pageRenderer.dropPrefetch()
     setFlip(null)
     setChapterKey(target.key)
-    setVariant(null)
+    setVariant(preferredVariant(series, target.key))
     setPos(where === 'last' ? -1 : 1)
     viewportRef.current?.scrollTo({ top: 0, left: 0 })
-  }, [chapters, chapterIndex])
+  }, [chapters, chapterIndex, series])
 
   const canNext = !!info && (stepIndex < steps.length - 1 || !!nextChapter)
   const canPrev = !!info && (stepIndex > 0 || !!prevChapter)
@@ -257,7 +289,22 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
     else setPos(Math.min(info.pageCount, Math.max(1, page)))
   }, [info, mode])
 
-  const zoomBy = useCallback((factor: number) => setReaderPrefs({ zoom: clampZoom(zoom * factor) }), [zoom, setReaderPrefs])
+  const setZoom = useCallback((value: number) => setReaderPrefs({ zoom: value }), [setReaderPrefs])
+  const { zoomBy, zoomTo } = useAnchoredZoom({ viewport: viewportRef, zoom, setZoom })
+  const resetZoom = useCallback(() => zoomTo(1), [zoomTo])
+
+  /** Switch edition and remember it for this chapter (the main file clears the preference). */
+  const chooseVariant = useCallback((value: string | null) => {
+    setFlip(null)
+    setVariant(value)
+    if (!series) return
+    const preferred = { ...(series.preferredVariants ?? {}) }
+    if (value) preferred[chapterKey] = value
+    else delete preferred[chapterKey]
+    updateSeries(series.id, { preferredVariants: preferred })
+  }, [series, chapterKey, updateSeries])
+
+  useSwipe({ target: viewportRef, enabled: mode !== 'vertical', rtl, onTurn: (delta) => void turn(delta) })
   const toggleFullscreen = useCallback(() => setFullscreen(!fullscreen), [fullscreen, setFullscreen])
 
   /* ---------- keyboard ---------- */
@@ -270,7 +317,7 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
     if (event.ctrlKey) {
       if (event.key === '=' || event.key === '+') { event.preventDefault(); zoomBy(1.1) }
       else if (event.key === '-') { event.preventDefault(); zoomBy(1 / 1.1) }
-      else if (event.key === '0') { event.preventDefault(); setReaderPrefs({ zoom: 1 }) }
+      else if (event.key === '0') { event.preventDefault(); resetZoom() }
       return
     }
     const next = () => { event.preventDefault(); void turn(1) }
@@ -284,9 +331,10 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
       case 'Home': event.preventDefault(); return goToPage(1)
       case 'End': event.preventDefault(); return goToPage(info?.pageCount ?? 1)
       case 'f': case 'F': event.preventDefault(); return toggleFullscreen()
+      case 'b': case 'B': event.preventDefault(); return toggleCurrentBookmark()
       case '+': case '=': event.preventDefault(); return zoomBy(1.1)
       case '-': case '_': event.preventDefault(); return zoomBy(1 / 1.1)
-      case '0': event.preventDefault(); return setReaderPrefs({ zoom: 1 })
+      case '0': event.preventDefault(); return resetZoom()
       case 'Escape':
         event.preventDefault()
         if (fullscreen) setFullscreen(false)
@@ -299,19 +347,6 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
     document.addEventListener('keydown', listener)
     return () => document.removeEventListener('keydown', listener)
   }, [])
-
-  // Ctrl + wheel zoom.
-  useEffect(() => {
-    const viewport = viewportRef.current
-    if (!viewport) return
-    const onWheel = (event: WheelEvent) => {
-      if (!event.ctrlKey) return
-      event.preventDefault()
-      zoomBy(event.deltaY < 0 ? 1.1 : 1 / 1.1)
-    }
-    viewport.addEventListener('wheel', onWheel, { passive: false })
-    return () => viewport.removeEventListener('wheel', onWheel)
-  }, [zoomBy])
 
   // Leaving the reader ends fullscreen and releases rendered pages and open PDFs.
   useEffect(() => () => setFullscreen(false), [setFullscreen])
@@ -378,18 +413,20 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
           onMode={(value) => { setFlip(null); setReaderPrefs({ mode: value }) }}
           onFit={(value) => setReaderPrefs({ fit: value })}
           onZoom={zoomBy}
-          onZoomReset={() => setReaderPrefs({ zoom: 1 })}
+          onZoomReset={resetZoom}
           onDirection={() => updateSeries(series.id, { readingDirection: rtl ? 'ltr' : 'rtl' })}
           onOffset={() => updateSeries(series.id, { spreadOffset: !offset })}
-          onVariant={(value) => { setFlip(null); setVariant(value) }}
+          onVariant={chooseVariant}
           onFullscreen={toggleFullscreen}
+          bookmarked={bookmarked}
+          onBookmark={toggleCurrentBookmark}
         />
       </div>
 
       <div
         className={`reader-viewport mode-${mode}`}
         ref={viewportRef}
-        style={{ height: available.height }}
+        style={{ height: available.height, touchAction: mode !== 'vertical' && layout && layout.width <= available.width ? 'pan-y pinch-zoom' : undefined }}
         role="group"
         aria-label={mode === 'vertical' ? 'Manga pages' : 'Manga spread'}
         aria-describedby="reader-hint"
@@ -459,9 +496,20 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
 
       <div className="reader-bottom" ref={bottomRef} style={{ maxWidth: mode === 'vertical' || !layout ? undefined : Math.max(520, Math.min(layout.width, available.width)) }}>
         {rtl ? nextButton : prevButton}
-        <p className="reader-counter" id="counter" aria-live="polite">
-          {counter}{pending ? ' · loading' : ''}{renderError ? ' · render error' : ''}
-        </p>
+        <div className="reader-center">
+          <p className="reader-counter" id="counter" aria-live="polite">
+            {counter}{pending ? ' · loading' : ''}{renderError ? ' · render error' : ''}
+          </p>
+          {info && !error && (
+            <PageScrubber
+              pageCount={info.pageCount}
+              currentPage={bookmarkPage}
+              rtl={rtl}
+              bookmarkedPages={chapterBookmarkPages}
+              onSeek={goToPage}
+            />
+          )}
+        </div>
         {rtl ? prevButton : nextButton}
       </div>
     </div>
@@ -485,6 +533,8 @@ interface ToolsProps {
   onOffset(): void
   onVariant(variant: string | null): void
   onFullscreen(): void
+  bookmarked: boolean
+  onBookmark(): void
 }
 
 function ReaderTools(props: ToolsProps) {
@@ -520,6 +570,9 @@ function ReaderTools(props: ToolsProps) {
           ))}
         </div>
       )}
+      <button type="button" className="reader-control small" id="bookmark" aria-pressed={props.bookmarked} onClick={props.onBookmark}>
+        Bookmark <span className="key-hint" aria-hidden="true">B</span>
+      </button>
       <button type="button" className="reader-control small" aria-pressed={fullscreen} onClick={props.onFullscreen}>
         {fullscreen ? 'Exit fullscreen' : 'Fullscreen'} <span className="key-hint" aria-hidden="true">F</span>
       </button>
