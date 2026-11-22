@@ -2,8 +2,11 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'rea
 import type { ScanResult, Series } from '../../../shared/types'
 import { knownVolumeMap } from '../../../shared/known-series'
 import { parseVolumeMap } from '../../../shared/volumes'
+import type { ComicVineStatus } from '../../../shared/online'
 import { hasBackend, useLibrary, volumesOf } from '../state/library'
 import { plural } from './common'
+import { ErrorBoundary } from './ErrorBoundary'
+import { OnlineReview, type OnlineApply } from './OnlineReview'
 
 function Modal({ open, onClose, labelledBy, id, children }: { open: boolean; onClose: () => void; labelledBy: string; id: string; children: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null)
@@ -14,8 +17,9 @@ function Modal({ open, onClose, labelledBy, id, children }: { open: boolean; onC
     if (!open && dialog.open) dialog.close()
   }, [open])
   return (
-    <dialog ref={ref} id={id} className="app-dialog" aria-labelledby={labelledBy} onClose={onClose}>
-      {open && children}
+    // A nested dialog's close event also reaches parent handlers through React: only react to our own.
+    <dialog ref={ref} id={id} className="app-dialog" aria-labelledby={labelledBy} onClose={(event) => { if (event.target === event.currentTarget) onClose() }}>
+      {open && <ErrorBoundary>{children}</ErrorBoundary>}
     </dialog>
   )
 }
@@ -41,10 +45,16 @@ export function AddDialog({ open, onClose }: { open: boolean; onClose: () => voi
   const [title, setTitle] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [findOnline, setFindOnline] = useState(true)
+  const [reviewing, setReviewing] = useState(false)
+  const [coverPrefix, setCoverPrefix] = useState('')
   const titleRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
-    if (open) { setScan(null); setTitle(''); setError(''); setBusy(false) }
+    if (!open) return
+    setScan(null); setTitle(''); setError(''); setBusy(false); setReviewing(false)
+    setFindOnline(navigator.onLine)
+    setCoverPrefix(`new-${crypto.randomUUID().slice(0, 8)}`)
   }, [open])
 
   const choose = async () => {
@@ -75,13 +85,32 @@ export function AddDialog({ open, onClose }: { open: boolean; onClose: () => voi
     }
   }
 
+  const defaultMap = (name: string) => scan?.suggestedVolumeMap ?? knownVolumeMap(name)
+
+  const add = (online?: OnlineApply) => {
+    if (!scan) return
+    const name = title.trim() || scan.folderName
+    addSeries(scan, name, online?.volumeMap ?? defaultMap(name), online?.covers)
+    onClose()
+  }
+
   const submit = (event: FormEvent) => {
     event.preventDefault()
     if (!scan) return
-    const name = title.trim()
-    if (!name) { titleRef.current?.focus(); return }
-    addSeries(scan, name, scan.suggestedVolumeMap ?? knownVolumeMap(name))
-    onClose()
+    if (!title.trim()) { titleRef.current?.focus(); return }
+    if (findOnline && hasBackend()) setReviewing(true)
+    else add()
+  }
+
+  if (reviewing && scan) {
+    return (
+      <Modal open={open} onClose={onClose} labelledBy="add-title" id="add-dialog">
+        <DialogHead id="add-title" title="Add manga" onClose={onClose} />
+        <OnlineReview mode="add" title={title.trim()} chapters={scan.chapters} currentMap={defaultMap(title.trim())}
+          knownMap={knownVolumeMap(title.trim(), scan.folderName)} coverPrefix={coverPrefix}
+          onApply={add} onSkip={() => add()} onBack={() => setReviewing(false)} />
+      </Modal>
+    )
   }
 
   return (
@@ -104,8 +133,14 @@ export function AddDialog({ open, onClose }: { open: boolean; onClose: () => voi
           <input ref={titleRef} name="title" type="text" maxLength={80} required autoComplete="off" value={title}
             disabled={!scan} onChange={(e) => setTitle(e.target.value)} />
         </label>
+        {scan && (
+          <label className="check settings-row">
+            <input type="checkbox" checked={findOnline} onChange={(e) => setFindOnline(e.target.checked)} data-testid="find-online" />
+            Find covers &amp; volumes online
+          </label>
+        )}
         {error && <p className="dialog-error" role="alert">{error}</p>}
-        <button type="submit" className="button" disabled={!scan || busy}>Add to library</button>
+        <button type="submit" className="button" disabled={!scan || busy}>{scan && findOnline ? 'Next' : 'Add to library'}</button>
       </form>
     </Modal>
   )
@@ -190,6 +225,7 @@ export function AppSettingsDialog({ open, onClose }: { open: boolean; onClose: (
         <span className="micro">New series folders that appear here are added to your library. Nothing in the folder is changed.</span>
       </div>
       {error && <p className="dialog-error" role="alert">{error}</p>}
+      {hasBackend() && <ComicVineKeySection open={open} />}
       {restartRequired && (
         <div className="settings-actions">
           <span className="micro">Restart to apply this change.</span>
@@ -197,6 +233,83 @@ export function AppSettingsDialog({ open, onClose }: { open: boolean; onClose: (
         </div>
       )}
     </Modal>
+  )
+}
+
+/** Optional ComicVine key: stored encrypted by the main process; only "is one saved" comes back. */
+function ComicVineKeySection({ open }: { open: boolean }) {
+  const [status, setStatus] = useState<ComicVineStatus | null>(null)
+  const [key, setKey] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [message, setMessage] = useState('')
+  const [good, setGood] = useState(false)
+
+  useEffect(() => {
+    if (!open) return
+    setKey(''); setMessage('')
+    void window.mangaShelf.getComicVineStatus().then(setStatus).catch(() => setStatus({ keySet: false, secureStorage: false }))
+  }, [open])
+
+  const report = (text: string, ok: boolean) => { setMessage(text); setGood(ok) }
+
+  const run = async (work: () => Promise<void>) => {
+    setBusy(true)
+    try {
+      await work()
+    } catch (cause) {
+      console.error('ComicVine key action failed', cause)
+      report('Something went wrong. Try again.', false)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const save = () => run(async () => {
+    const result = await window.mangaShelf.saveComicVineKey(key)
+    if (!result.ok) return report(result.message, false)
+    setStatus(result.value); setKey('')
+    report('Key saved.', true)
+  })
+
+  const test = () => run(async () => {
+    const typed = key.trim()
+    if (!typed && !status?.keySet) return report('Paste your key first.', false)
+    report('Testing…', true)
+    const result = await window.mangaShelf.testComicVineKey(typed || null)
+    if (!result.ok) return report(result.message, false)
+    if (!typed) return report('The saved key works.', true)
+    const saved = await window.mangaShelf.saveComicVineKey(typed)
+    if (!saved.ok) return report(`The key works, but: ${saved.message}`, false)
+    setStatus(saved.value); setKey('')
+    report('The key works and is saved.', true)
+  })
+
+  const remove = () => run(async () => {
+    setStatus(await window.mangaShelf.removeComicVineKey())
+    report('Key removed.', true)
+  })
+
+  return (
+    <section className="settings-section" aria-labelledby="comicvine-title">
+      <h3 id="comicvine-title" className="review-head">Online covers (optional)</h3>
+      <p className="dialog-note">
+        Official volume covers come from ComicVine, which needs a free key.{' '}
+        <button type="button" className="link-button" onClick={() => window.mangaShelf.openComicVineSignup()} data-testid="get-key">Get a free key</button>
+      </p>
+      <p className="micro" data-testid="key-status">
+        {status === null ? '' : status.keySet ? 'A key is saved.' : 'No key saved yet.'}
+        {status && !status.secureStorage ? " This computer can't store the key securely, so it can't be saved." : ''}
+      </p>
+      <input type="password" className="key-input" value={key} placeholder={status?.keySet ? 'Paste a new key to replace it' : 'Paste your ComicVine API key'}
+        autoComplete="off" spellCheck={false} aria-label="ComicVine API key" data-testid="comicvine-key"
+        onChange={(e) => setKey(e.target.value)} />
+      <div className="settings-row">
+        <button type="button" className="reader-control" onClick={() => void test()} disabled={busy} data-testid="test-key">Test key</button>
+        <button type="button" className="reader-control" onClick={() => void save()} disabled={busy || !key.trim()} data-testid="save-key">Save key</button>
+        {status?.keySet && <button type="button" className="reader-control" onClick={() => void remove()} disabled={busy}>Remove key</button>}
+      </div>
+      {message && <p className={good ? 'micro' : 'dialog-error'} role="status" data-testid="key-message">{message}</p>}
+    </section>
   )
 }
 
@@ -209,6 +322,7 @@ export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { ser
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
   const [confirmRemove, setConfirmRemove] = useState(false)
+  const [online, setOnline] = useState(false)
   const suggested = knownVolumeMap(series.title, series.rootPath.split(/[\\/]/).filter(Boolean).pop() ?? '')
 
   useEffect(() => {
@@ -220,6 +334,7 @@ export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { ser
     setMessage('')
     setError('')
     setConfirmRemove(false)
+    setOnline(false)
     // Reset only when the dialog opens: library updates while it is open (cover imports,
     // automatic rescans) must not wipe what the user typed or the status message.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -274,8 +389,32 @@ export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { ser
     }
   }
 
+  const applyOnline = ({ volumeMap, covers, failedCovers }: OnlineApply) => {
+    if (volumeMap) {
+      updateSeries(series.id, { volumeMap })
+      setMapText(volumeMap.join(', '))
+    }
+    for (const [volume, name] of Object.entries(covers)) setCustomCover(series.id, Number(volume), name)
+    const parts = [
+      Object.keys(covers).length ? plural(Object.keys(covers).length, 'cover') + ' set' : '',
+      volumeMap ? 'volume split updated' : '',
+      failedCovers ? `${plural(failedCovers, 'cover')} could not be downloaded` : ''
+    ].filter(Boolean)
+    setError('')
+    setMessage(parts.length ? `${parts.join(', ')}.` : 'Nothing was changed.')
+    setOnline(false)
+  }
+
+  let currentMap: number[] | null = series.volumeMap
+  try { currentMap = parseVolumeMap(mapText) } catch { /* keep the saved map */ }
+
   return (
     <Modal open={open} onClose={onClose} labelledBy="settings-title" id="settings-dialog">
+      <Modal open={online} onClose={() => setOnline(false)} labelledBy="online-title" id="online-dialog">
+        <DialogHead id="online-title" title="Find online" onClose={() => setOnline(false)} />
+        <OnlineReview mode="series" title={title.trim() || series.title} chapters={series.chapters} currentMap={currentMap}
+          knownMap={suggested} coverPrefix={series.id} onApply={applyOnline} onSkip={() => setOnline(false)} />
+      </Modal>
       <form onSubmit={submit}>
         <DialogHead id="settings-title" title="Series settings" onClose={onClose} />
         <p className="dialog-note folder-path" title={series.rootPath}>{series.rootPath}</p>
@@ -299,6 +438,9 @@ export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { ser
         <div className="settings-row">
           <button type="button" className="reader-control" onClick={rescan}>Rescan folder</button>
           <button type="button" className="reader-control" onClick={coversFromFolder} data-testid="covers-from-folder">Covers from folder&#8230;</button>
+          {hasBackend() && (
+            <button type="button" className="reader-control" onClick={() => { setMessage(''); setError(''); setOnline(true) }} data-testid="find-online-series">Find online&#8230;</button>
+          )}
           <span className="micro" aria-live="polite">{message}</span>
         </div>
         {error && <p className="dialog-error" role="alert">{error}</p>}

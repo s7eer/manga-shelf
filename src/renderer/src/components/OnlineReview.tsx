@@ -1,0 +1,300 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type { Chapter } from '../../../shared/types'
+import type { LookupResult, OnlineSearch } from '../../../shared/online'
+import { buildVolumes, parseVolumeMap } from '../../../shared/volumes'
+import { plural } from './common'
+
+export interface OnlineApply {
+  /** undefined = keep the current split. */
+  volumeMap?: number[]
+  /** volume (as a string) → stored cover file name. */
+  covers: Record<string, string>
+  failedCovers: number
+}
+
+interface Props {
+  mode: 'add' | 'series'
+  title: string
+  chapters: Pick<Chapter, 'key' | 'number'>[]
+  /** The split used when "Use this volume split" is off (folder default or the series' current map). */
+  currentMap: number[] | null
+  /** A built-in split for this series, preferred over Wikipedia when they differ. */
+  knownMap: number[] | null
+  /** Prefix for stored cover file names (the series id, or a temporary one while adding). */
+  coverPrefix: string
+  onApply(result: OnlineApply): void
+  onSkip(): void
+  onBack?(): void
+}
+
+type Phase = 'searching' | 'review' | 'downloading'
+
+const sameMap = (a: number[] | null, b: number[] | null) => JSON.stringify(a) === JSON.stringify(b)
+const sum = (values: number[]) => values.reduce((n, v) => n + v, 0)
+
+const call = async <T,>(work: () => Promise<T>, fallback: T): Promise<T> => {
+  try {
+    return await work()
+  } catch (error) {
+    console.error('Online lookup call failed', error)
+    return fallback
+  }
+}
+const failed = <T,>(): LookupResult<T> => ({ ok: false, error: 'server', message: 'Something went wrong while looking online. Try again.' })
+
+/**
+ * Review panel for "smart add": cover candidates from ComicVine, the chapter split
+ * from Wikipedia, both optional. Nothing is applied until the user confirms.
+ */
+export function OnlineReview({ mode, title, chapters, currentMap, knownMap, coverPrefix, onApply, onSkip, onBack }: Props) {
+  const [phase, setPhase] = useState<Phase>('searching')
+  const [search, setSearch] = useState<OnlineSearch | null>(null)
+  const [selected, setSelected] = useState<number | null>(null)
+  const [volumes, setVolumes] = useState<Record<number, LookupResult<number[]> | 'loading'>>({})
+  const [splitText, setSplitText] = useState('')
+  const [splitNote, setSplitNote] = useState('')
+  const [useCovers, setUseCovers] = useState(false)
+  const [useSplit, setUseSplit] = useState(false)
+  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null)
+  const [error, setError] = useState('')
+  const [message, setMessage] = useState('')
+  const job = useRef<string | null>(null)
+  const mounted = useRef(true)
+  const volumesRef = useRef<Record<number, LookupResult<number[]> | 'loading'>>({})
+  const selectedRef = useRef<number | null>(null)
+  const setVolumeEntry = (id: number, value: LookupResult<number[]> | 'loading') => {
+    volumesRef.current = { ...volumesRef.current, [id]: value }
+    setVolumes(volumesRef.current)
+  }
+
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+      // Closing the dialog mid-download cancels it; downloaded files are removed by the main process.
+      if (job.current) window.mangaShelf.cancelDownload(job.current)
+    }
+  }, [])
+
+  const loadVolumes = useCallback(async (id: number) => {
+    setVolumeEntry(id, 'loading')
+    const result = await call(() => window.mangaShelf.listOnlineVolumes(id), failed<number[]>())
+    if (!mounted.current) return
+    setVolumeEntry(id, result)
+    if (selectedRef.current === id) setUseCovers(result.ok)
+  }, [])
+
+  const choose = useCallback((id: number) => {
+    setSelected(id)
+    selectedRef.current = id
+    setError('')
+    setMessage('')
+    const entry = volumesRef.current[id]
+    if (!entry || (entry !== 'loading' && !entry.ok)) void loadVolumes(id)
+    else setUseCovers(entry !== 'loading')
+  }, [loadVolumes])
+
+  const runSearch = useCallback(async () => {
+    setPhase('searching')
+    setError('')
+    setMessage('')
+    volumesRef.current = {}
+    setVolumes({})
+    setSelected(null)
+    selectedRef.current = null
+    const empty: OnlineSearch = { hasKey: false, candidates: null, split: failed() }
+    const result = await call(() => window.mangaShelf.searchOnline(title), empty)
+    if (!mounted.current) return
+    setSearch(result)
+    const wiki = result.split.ok ? result.split.value?.volumeMap ?? null : null
+    // A built-in split wins over Wikipedia when they disagree (Wikipedia numbering can differ from
+    // the printed volumes). Without a Wikipedia answer nothing is prefilled: the current split stays.
+    const prefill = wiki ? knownMap ?? wiki : null
+    setSplitText(prefill?.join(', ') ?? '')
+    setUseSplit(!!prefill)
+    setSplitNote(knownMap && wiki && !sameMap(knownMap, wiki)
+      ? 'Wikipedia lists a different split; the known split for this series is shown.'
+      : '')
+    setUseCovers(false)
+    setPhase('review')
+    if (result.candidates?.ok && result.candidates.value[0]) choose(result.candidates.value[0].id)
+  }, [title, knownMap, choose])
+
+  useEffect(() => {
+    void runSearch()
+    // Search once per opening; "Try again" searches again.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  useEffect(() => {
+    if (phase !== 'downloading') return
+    return window.mangaShelf.onDownloadProgress((p) => {
+      if (p.jobId === job.current) setProgress({ done: p.done, total: p.total })
+    })
+  }, [phase])
+
+  // The split the series will have, to know which volumes exist.
+  const parsedSplit = useMemo((): { map: number[] | null; error: string } => {
+    try {
+      return { map: parseVolumeMap(splitText), error: '' }
+    } catch (cause) {
+      return { map: null, error: cause instanceof Error ? cause.message : String(cause) }
+    }
+  }, [splitText])
+  const effectiveMap = useSplit && parsedSplit.map ? parsedSplit.map : currentMap
+  const volumeCount = useMemo(() => buildVolumes(chapters as Chapter[], effectiveMap).length, [chapters, effectiveMap])
+  const wholeChapters = useMemo(() => chapters.filter((c) => Number.isInteger(c.number)).length, [chapters])
+
+  const candidates = search?.candidates?.ok ? search.candidates.value : []
+  const selectedVolumes = selected !== null ? volumes[selected] : undefined
+  const coverVolumes = selectedVolumes && selectedVolumes !== 'loading' && selectedVolumes.ok
+    ? selectedVolumes.value.filter((v) => v <= volumeCount)
+    : []
+  const coversReady = useCovers && coverVolumes.length > 0
+  const splitReady = useSplit && !!parsedSplit.map && !parsedSplit.error
+  const canApply = coversReady || splitReady
+  const busy = phase !== 'review'
+
+  const apply = async () => {
+    if (useSplit && parsedSplit.error) { setError(parsedSplit.error); return }
+    setError('')
+    setMessage('')
+    const volumeMap = splitReady ? parsedSplit.map! : undefined
+    if (!coversReady || selected === null) {
+      onApply({ volumeMap, covers: {}, failedCovers: 0 })
+      return
+    }
+    const jobId = crypto.randomUUID()
+    job.current = jobId
+    setProgress({ done: 0, total: coverVolumes.length })
+    setPhase('downloading')
+    const result = await call(() => window.mangaShelf.downloadCovers(jobId, selected, coverPrefix, coverVolumes), failed())
+    if (job.current === jobId) job.current = null
+    if (!mounted.current) return
+    setPhase('review')
+    setProgress(null)
+    if (!result.ok) {
+      if (result.error === 'cancelled') setMessage(result.message)
+      else setError(result.message)
+      return
+    }
+    onApply({ volumeMap, covers: result.value.covers, failedCovers: result.value.failed })
+  }
+
+  const cancel = () => {
+    if (job.current) window.mangaShelf.cancelDownload(job.current)
+  }
+
+  const nothingFound = phase === 'review' && !canApply
+  const skipLabel = mode === 'add' ? (nothingFound ? 'Add to library' : 'Add without online info') : 'Close'
+  const applyLabel = mode === 'add' ? 'Add with online info' : 'Apply'
+  const split = search?.split
+  const splitFound = split?.ok ? split.value : null
+
+  return (
+    <div className="online-review" data-testid="online-review">
+      {phase === 'searching' ? (
+        <p className="review-status" role="status" data-testid="online-searching">
+          <span className="spinner" aria-hidden="true" /> Looking online for &#8220;{title}&#8221;&#8230;
+        </p>
+      ) : (
+        <>
+          <section className="review-section" aria-labelledby="review-covers">
+            <h3 id="review-covers" className="review-head">Covers</h3>
+            {!search?.hasKey ? (
+              <p className="dialog-note" data-testid="covers-need-key">
+                Covers need a free ComicVine key.{' '}
+                <button type="button" className="link-button" onClick={() => window.mangaShelf.openComicVineSignup()}>Get a free key</button>
+                {' '}and add it in Settings. Until then, page 1 of each volume is used.
+              </p>
+            ) : search.candidates && !search.candidates.ok ? (
+              <p className="review-warning" role="status" data-testid="covers-error">{search.candidates.message}</p>
+            ) : (
+              <>
+                <div className="candidate-list" role="radiogroup" aria-label="Which series is it?">
+                  {candidates.map((candidate) => (
+                    <label key={candidate.id} className={`candidate${selected === candidate.id ? ' is-selected' : ''}`} data-testid="candidate">
+                      <input type="radio" name="online-candidate" checked={selected === candidate.id} disabled={busy}
+                        onChange={() => choose(candidate.id)} />
+                      {candidate.thumbnail
+                        ? <img className="candidate-thumb" src={candidate.thumbnail} alt="" />
+                        : <span className="candidate-thumb is-empty" aria-hidden="true" />}
+                      <span className="candidate-text">
+                        <span className="candidate-name">{candidate.name}</span>
+                        <span className="micro">
+                          {[candidate.startYear, candidate.publisher, plural(candidate.issueCount, 'volume')].filter(Boolean).join(' · ')}
+                        </span>
+                      </span>
+                    </label>
+                  ))}
+                </div>
+                <p className="micro" data-testid="volumes-found" aria-live="polite">
+                  {selectedVolumes === 'loading' ? 'Checking volumes…'
+                    : selectedVolumes && !selectedVolumes.ok ? selectedVolumes.message
+                    : selectedVolumes ? `${plural(selectedVolumes.value.length, 'volume cover')} found${coverVolumes.length < selectedVolumes.value.length ? ` · ${coverVolumes.length} match your volumes` : ''}`
+                    : ''}
+                </p>
+                <label className="check">
+                  <input type="checkbox" data-testid="use-covers" checked={useCovers} disabled={busy || !coverVolumes.length}
+                    onChange={(e) => setUseCovers(e.target.checked)} />
+                  Use these covers
+                </label>
+              </>
+            )}
+          </section>
+
+          <section className="review-section" aria-labelledby="review-split">
+            <h3 id="review-split" className="review-head">Chapters per volume</h3>
+            {split && !split.ok ? (
+              <p className="review-warning" role="status" data-testid="split-error">{split.message}</p>
+            ) : !splitFound ? (
+              <p className="dialog-note" data-testid="split-missing">No chapter list was found on Wikipedia. You can type the split yourself below or later in Series settings.</p>
+            ) : (
+              <p className="micro" data-testid="split-source">
+                {splitFound ? <>From Wikipedia: &#8220;{splitFound.source}&#8221; · {plural(splitFound.volumeMap.length, 'volume')}, {plural(sum(splitFound.volumeMap), 'chapter')}. </> : null}
+                Your folder has {plural(wholeChapters, 'chapter')}.
+              </p>
+            )}
+            {splitNote && <p className="micro">{splitNote}</p>}
+            <textarea rows={2} value={splitText} data-testid="split-text" disabled={busy} aria-label="Chapters per volume"
+              placeholder="For example 10, 12, 12" onChange={(e) => { setSplitText(e.target.value); if (e.target.value.trim()) setUseSplit(true) }} />
+            {useSplit && parsedSplit.error && <span className="micro review-invalid">{parsedSplit.error}</span>}
+            <label className="check">
+              <input type="checkbox" data-testid="use-split" checked={useSplit} disabled={busy || !splitText.trim()}
+                onChange={(e) => setUseSplit(e.target.checked)} />
+              Use this volume split{splitReady ? ` (${plural(volumeCount, 'volume')})` : ''}
+            </label>
+          </section>
+        </>
+      )}
+
+      {progress && (
+        <div className="review-progress" role="status" data-testid="download-progress">
+          <span>Downloading covers {progress.done}/{progress.total}</span>
+          <progress max={Math.max(1, progress.total)} value={progress.done} />
+        </div>
+      )}
+      {message && <p className="micro" role="status" data-testid="review-message">{message}</p>}
+      {error && <p className="dialog-error" role="alert" data-testid="review-error">{error}</p>}
+
+      <div className="settings-actions review-actions">
+        <div className="review-actions-left">
+          {onBack && phase !== 'downloading' && <button type="button" className="reader-control" onClick={onBack}>Back</button>}
+          {phase === 'review' && search && (!search.split.ok || (search.candidates && !search.candidates.ok)) && (
+            <button type="button" className="reader-control" onClick={() => void runSearch()} data-testid="online-retry">Try again</button>
+          )}
+        </div>
+        {phase === 'downloading' ? (
+          <button type="button" className="reader-control" onClick={cancel} data-testid="cancel-download">Cancel</button>
+        ) : (
+          <div className="review-actions-right">
+            <button type="button" className={nothingFound ? 'button' : 'reader-control'} onClick={onSkip} data-testid="online-skip">{skipLabel}</button>
+            {!nothingFound && phase === 'review' && (
+              <button type="button" className="button" onClick={() => void apply()} data-testid="online-apply">{applyLabel}</button>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}

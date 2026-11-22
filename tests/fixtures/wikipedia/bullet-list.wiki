@@ -1,0 +1,34 @@
+{{short description|None}}
+'''Example Quest''' is written by Someone.
+
+==Volume list==
+{{Graphic novel list/header
+ | Language = Japanese
+ | Width = 98%
+}}
+{{Graphic novel list
+ | VolumeNumber    = 1
+ | OriginalRelDate = April 4, 2005<ref>{{cite web|url=http://example.org/1|title=Vol 1}}</ref>
+ | OriginalISBN    = 978-4-00-000000-1
+ | ChapterList     =
+* 001. {{nihongo|"The Start"|始まり|Hajimari}}
+* 002. {{nihongo|"The Road"|道|Michi}}
+* 003. "The Inn"
+ | Summary = A summary line.
+* This bullet is part of the summary and is ignored.
+}}
+{{Graphic novel list
+ | VolumeNumber    = 2
+ | ChapterList     =
+* 004. "Rain"
+* 005. "Thunder"
+* 005.5. "Bonus pages"
+* Extra: "Character sheet"
+* 006. "Calm"
+* 007. "Morning" <!-- * 008. commented out -->
+}}
+{{Graphic novel list
+ | VolumeNumber    = 3
+ | ChapterList     =
+}}
+{{Graphic novel list/footer}}

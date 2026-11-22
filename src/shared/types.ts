@@ -1,3 +1,5 @@
+import type { ComicVineStatus, CoverDownloadProgress, CoverDownloadResult, LookupResult, OnlineSearch } from './online'
+
 export type ReadingDirection = 'rtl' | 'ltr'
 export type ReaderMode = 'spread' | 'single' | 'vertical'
 export type FitMode = 'height' | 'width' | 'original'
@@ -173,6 +175,24 @@ export interface MangaShelfApi {
   onAutoImport(listener: (scan: ScanResult) => void): () => void
   /** The renderer has loaded the library and can receive auto-imports. */
   autoImportReady(): void
+
+  /* Online lookup ("smart add"). Network requests run in the main process. */
+  /** Whether a ComicVine key is saved (the key itself never comes back). */
+  getComicVineStatus(): Promise<ComicVineStatus>
+  saveComicVineKey(key: string): Promise<LookupResult<ComicVineStatus>>
+  removeComicVineKey(): Promise<ComicVineStatus>
+  /** Test a typed key, or the saved key when null. */
+  testComicVineKey(key: string | null): Promise<LookupResult<true>>
+  /** Open the ComicVine page where a free key is created, in the browser. */
+  openComicVineSignup(): void
+  /** Cover candidates (with a key) and the Wikipedia volume split, together. */
+  searchOnline(title: string): Promise<OnlineSearch>
+  /** Volume numbers that have a cover in a ComicVine volume. */
+  listOnlineVolumes(volumeId: number): Promise<LookupResult<number[]>>
+  /** Download covers into userData/covers; names are returned, nothing is applied. */
+  downloadCovers(jobId: string, volumeId: number, seriesPrefix: string, volumes: number[]): Promise<LookupResult<CoverDownloadResult>>
+  cancelDownload(jobId: string): void
+  onDownloadProgress(listener: (progress: CoverDownloadProgress) => void): () => void
 }
 
 export const emptyLibrary = (): Library => ({

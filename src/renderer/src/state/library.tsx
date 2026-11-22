@@ -13,7 +13,8 @@ export interface ChapterMeta {
 }
 
 export interface LibraryActions {
-  addSeries(scan: ScanResult, title: string, volumeMap: number[] | null): Series
+  /** customCovers: covers already stored in userData/covers (online lookup), volume → file name. */
+  addSeries(scan: ScanResult, title: string, volumeMap: number[] | null, customCovers?: Record<string, string>): Series
   updateSeries(id: string, patch: Partial<Omit<Series, 'id'>>): void
   rescanSeries(id: string, scan: ScanResult): { added: number; removed: number }
   removeSeries(id: string): void
@@ -124,7 +125,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     update((lib) => ({ ...lib, series: lib.series.map((s) => (s.id === id ? fn(s) : s)) })), [update])
 
   const actions = useMemo<LibraryActions>(() => ({
-    addSeries(scan, title, volumeMap) {
+    addSeries(scan, title, volumeMap, customCovers) {
       const series: Series = {
         id: newId(title),
         title: title.trim() || scan.folderName,
@@ -133,7 +134,8 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         spreadOffset: false,
         readingDirection: 'rtl',
         chapters: mergeChapters([], scan),
-        addedAt: Date.now()
+        addedAt: Date.now(),
+        ...(customCovers && Object.keys(customCovers).length ? { customCovers: { ...customCovers } } : {})
       }
       update((lib) => ({ ...lib, series: [...lib.series, series] }))
       return series

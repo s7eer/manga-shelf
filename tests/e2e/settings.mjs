@@ -44,6 +44,7 @@ await page.click('#add')
 await page.click('[data-testid=choose-folder]')
 await page.waitForSelector('[data-testid=scan-summary]')
 await page.fill('input[name=title]', 'Watch Test')
+await page.uncheck('[data-testid=find-online]') // offline add; tests/e2e/smart-add.mjs covers the online step
 await page.click('#add-dialog button[type=submit]')
 await page.waitForSelector('.card-meta')
 ok((await page.textContent('.card-meta')).includes('1 chapter'), `before: ${await page.textContent('.card-meta')}`)

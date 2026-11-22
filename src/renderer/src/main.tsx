@@ -5,9 +5,11 @@ import './styles/prototype.css'
 import './styles/app.css'
 import './styles/features-b.css'
 import './styles/features-c.css'
+import './styles/smart-add.css'
 import { LibraryProvider } from './state/library'
 import { NavProvider } from './state/nav'
 import { App } from './App'
+import { ErrorBoundary } from './components/ErrorBoundary'
 import { documentPool } from './pdf/documents'
 import { pageRenderer } from './pdf/renderer'
 
@@ -19,10 +21,12 @@ import { pageRenderer } from './pdf/renderer'
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <LibraryProvider>
-      <NavProvider>
-        <App />
-      </NavProvider>
-    </LibraryProvider>
+    <ErrorBoundary variant="page">
+      <LibraryProvider>
+        <NavProvider>
+          <App />
+        </NavProvider>
+      </LibraryProvider>
+    </ErrorBoundary>
   </StrictMode>
 )

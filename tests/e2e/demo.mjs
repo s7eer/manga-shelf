@@ -69,6 +69,7 @@ await step('إضافة مانجا', async () => {
   await page.fill('input[name=title]', '')
   await page.type('input[name=title]', 'Tokyo Ghoul:re', { delay: 90 })
   await wait(600)
+  await page.uncheck('[data-testid=find-online]') // offline add; tests/e2e/smart-add.mjs covers the online step
   await page.click('#add-dialog button[type=submit]')
   check(summary.startsWith('180 chapters'), `المسح: ${summary}`)
 })

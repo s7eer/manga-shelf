@@ -23,6 +23,17 @@ export function volumeFromFileName(file: string): number | null {
   return Number.isInteger(n) && n > 0 ? n : null
 }
 
+/** File extension for image bytes by their signature, or null when they are not a supported image. */
+export function imageExtension(bytes: Uint8Array): '.jpg' | '.png' | '.webp' | '.gif' | null {
+  const at = (offset: number, ...values: number[]) => values.every((value, i) => bytes[offset + i] === value)
+  if (bytes.length < 12) return null
+  if (at(0, 0xff, 0xd8, 0xff)) return '.jpg'
+  if (at(0, 0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a)) return '.png'
+  if (at(0, 0x52, 0x49, 0x46, 0x46) && at(8, 0x57, 0x45, 0x42, 0x50)) return '.webp'
+  if (at(0, 0x47, 0x49, 0x46, 0x38)) return '.gif'
+  return null
+}
+
 /**
  * Custom volume covers, copied into userData/covers. The originals the user picks
  * (and the manga folders) are only read, never changed.
@@ -34,15 +45,26 @@ export class CoverStore {
 
   async importImage(seriesId: string, volume: number, source: string): Promise<string> {
     if (!/^[A-Za-z0-9-]+$/.test(seriesId)) throw new Error('Invalid series')
-    if (!Number.isInteger(volume) || volume < 1 || volume > 9999) throw new Error('Invalid volume')
     const path = resolve(source)
     const ext = extname(path).toLowerCase()
     if (!IMAGE_EXT.test(ext)) throw new Error('Choose a JPG, PNG, WebP, GIF or AVIF image.')
     const stat = await fsp.stat(path)
     if (!stat.isFile() || stat.size === 0 || stat.size > MAX_BYTES) throw new Error('The image is empty or larger than 25 MB.')
-    const bytes = await fsp.readFile(path)
+    return this.store(seriesId, volume, await fsp.readFile(path), ext === '.jpeg' ? '.jpg' : ext)
+  }
+
+  /** Store downloaded image bytes (the type is read from the bytes, never trusted from a URL). */
+  async importBytes(seriesId: string, volume: number, bytes: Uint8Array): Promise<string> {
+    const ext = imageExtension(bytes)
+    if (!ext || bytes.length > MAX_BYTES) throw new Error('Not an image')
+    return this.store(seriesId, volume, bytes, ext)
+  }
+
+  private async store(seriesId: string, volume: number, bytes: Uint8Array, ext: string): Promise<string> {
+    if (!/^[A-Za-z0-9-]+$/.test(seriesId)) throw new Error('Invalid series')
+    if (!Number.isInteger(volume) || volume < 1 || volume > 9999) throw new Error('Invalid volume')
     const hash = createHash('sha1').update(bytes).digest('hex').slice(0, 10)
-    const name = `${seriesId}_v${volume}_${hash}${ext === '.jpeg' ? '.jpg' : ext}`
+    const name = `${seriesId}_v${volume}_${hash}${ext}`
     const target = join(this.directory, name)
     const temp = `${target}.${process.pid}.tmp`
     await fsp.writeFile(temp, bytes)
