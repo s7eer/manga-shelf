@@ -61,7 +61,7 @@ export function AddDialog({ open, onClose }: { open: boolean; onClose: () => voi
         return
       }
       if (!result.chapters.length) {
-        setError('No PDF files were found in that folder.')
+        setError('No chapters were found in that folder (PDF, CBZ or ZIP files, or folders of images).')
         setScan(null)
         return
       }
@@ -88,7 +88,7 @@ export function AddDialog({ open, onClose }: { open: boolean; onClose: () => voi
     <Modal open={open} onClose={onClose} labelledBy="add-title" id="add-dialog">
       <form onSubmit={submit}>
         <DialogHead id="add-title" title="Add manga" onClose={onClose} />
-        <p className="dialog-note">Pick a folder of chapter PDFs. Your files are only read, never changed.</p>
+        <p className="dialog-note">Pick a folder of chapters (PDF, CBZ or ZIP files, or folders of images). Your files are only read, never changed.</p>
         <div className="add-label">
           <span>Folder</span>
           <div className="folder-row">
@@ -113,6 +113,7 @@ export function AddDialog({ open, onClose }: { open: boolean; onClose: () => voi
 
 export function AppSettingsDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const [gpuAcceleration, setGpuAcceleration] = useState(false)
+  const [autoImportFolder, setAutoImportFolder] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
   const [saving, setSaving] = useState(false)
   const [restartRequired, setRestartRequired] = useState(false)
@@ -128,7 +129,9 @@ export function AppSettingsDialog({ open, onClose }: { open: boolean; onClose: (
     setError('')
     setLoading(true)
     void window.mangaShelf.getSettings().then((settings) => {
-      if (!cancelled) setGpuAcceleration(settings.gpuAcceleration)
+      if (cancelled) return
+      setGpuAcceleration(settings.gpuAcceleration)
+      setAutoImportFolder(settings.autoImportFolder ?? null)
     }).catch((cause) => {
       if (!cancelled) setError(cause instanceof Error ? cause.message : String(cause))
     }).finally(() => {
@@ -155,6 +158,17 @@ export function AppSettingsDialog({ open, onClose }: { open: boolean; onClose: (
     }
   }
 
+  const changeAutoImport = async (pick: boolean) => {
+    if (!hasBackend()) return
+    setError('')
+    try {
+      const saved = pick ? await window.mangaShelf.pickAutoImportFolder() : await window.mangaShelf.setAutoImportFolder(null)
+      if (saved) setAutoImportFolder(saved.autoImportFolder ?? null)
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message.replace(/^Error invoking remote method '[^']+':s*(?:Error:s*)?/, '') : String(cause))
+    }
+  }
+
   return (
     <Modal open={open} onClose={onClose} labelledBy="app-settings-title" id="app-settings-dialog">
       <DialogHead id="app-settings-title" title="Settings" onClose={onClose} />
@@ -163,6 +177,18 @@ export function AppSettingsDialog({ open, onClose }: { open: boolean; onClose: (
           onChange={(event) => void changeGpu(event.target.checked)} />
         Smooth animations (uses more memory)
       </label>
+      <div className="add-label" data-testid="auto-import">
+        <span>Auto-import folder</span>
+        <div className="folder-row">
+          <button type="button" className="reader-control" disabled={loading || !hasBackend()} onClick={() => void changeAutoImport(true)}
+            data-testid="choose-auto-import">Choose&#8230;</button>
+          {autoImportFolder && (
+            <button type="button" className="reader-control" onClick={() => void changeAutoImport(false)}>Turn off</button>
+          )}
+          <span className="folder-path" title={autoImportFolder ?? undefined} data-testid="auto-import-path">{autoImportFolder ?? 'Off'}</span>
+        </div>
+        <span className="micro">New series folders that appear here are added to your library. Nothing in the folder is changed.</span>
+      </div>
       {error && <p className="dialog-error" role="alert">{error}</p>}
       {restartRequired && (
         <div className="settings-actions">

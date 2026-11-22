@@ -22,6 +22,10 @@ function normalizeSettings(raw: unknown): AppSettings {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return defaults()
   const value = raw as Record<string, unknown>
   const settings: AppSettings = { gpuAcceleration: value.gpuAcceleration === true }
+  if (typeof value.autoImportFolder === 'string' && value.autoImportFolder) settings.autoImportFolder = value.autoImportFolder
+  if (Array.isArray(value.autoImportKnown)) {
+    settings.autoImportKnown = value.autoImportKnown.filter((name): name is string => typeof name === 'string').slice(0, 10_000)
+  }
   const window = value.window
   if (window && typeof window === 'object' && !Array.isArray(window)) {
     const bounds = window as Record<string, unknown>
@@ -61,11 +65,29 @@ export class SettingsStore {
   }
 
   get(): AppSettings {
-    return { ...this.settings, window: this.settings.window && { ...this.settings.window } }
+    return {
+      ...this.settings,
+      window: this.settings.window && { ...this.settings.window },
+      ...(this.settings.autoImportKnown && { autoImportKnown: [...this.settings.autoImportKnown] })
+    }
   }
 
   setGpuAcceleration(on: boolean): AppSettings {
     return this.save({ ...this.settings, gpuAcceleration: on })
+  }
+
+  /** Point auto-import at a folder, or turn it off with null (forgets imported names). */
+  setAutoImportFolder(folder: string | null): AppSettings {
+    const next: AppSettings = { ...this.settings }
+    delete next.autoImportFolder
+    delete next.autoImportKnown
+    if (folder) next.autoImportFolder = folder
+    return this.save(next)
+  }
+
+  setAutoImportKnown(names: string[]): void {
+    if (!this.settings.autoImportFolder) return
+    this.save({ ...this.settings, autoImportKnown: names })
   }
 
   setWindow(window: WindowSettings): void {

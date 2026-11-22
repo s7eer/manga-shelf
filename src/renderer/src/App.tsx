@@ -8,6 +8,7 @@ import { DetailView } from './views/DetailView'
 import { ReaderView } from './views/ReaderView'
 import { AddDialog, AppSettingsDialog } from './components/Dialogs'
 import { BooksIcon } from './components/common'
+import { Notices } from './components/Notices'
 
 export function App() {
   const { ready } = useLibrary()
@@ -110,6 +111,7 @@ export function App() {
       </footer>
       <AddDialog open={adding} onClose={() => setAdding(false)} />
       <AppSettingsDialog open={settingsOpen} onClose={() => setSettingsOpen(false)} />
+      <Notices />
     </div>
   )
 }

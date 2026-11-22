@@ -3,6 +3,10 @@ import { extname, join, resolve, sep } from 'node:path'
 import { Readable } from 'node:stream'
 import { protocol } from 'electron'
 import { COVER_NAME } from './covers'
+import { IMAGE_FILE } from '../shared/scan-rules'
+import { archivePages } from './pages'
+import { openEntryStream } from './zip'
+import { decodePath, parseRange } from './safe-path'
 
 export const SCHEME = 'manga'
 
@@ -62,6 +66,43 @@ const isInside = (root: string, path: string) => {
 
 const toWeb = (stream: NodeJS.ReadableStream) => Readable.toWeb(stream as Readable) as ReadableStream<Uint8Array>
 
+/** Serve one page of a CBZ/ZIP archive: manga://zip/<encoded archive path>/<page index>. */
+async function serveZipEntry(request: Request, archive: string, index: number): Promise<Response> {
+  let entries
+  try {
+    entries = await archivePages(archive)
+  } catch {
+    return new Response('Unreadable archive', { status: 404, headers: CORS })
+  }
+  const entry = entries[index]
+  if (!entry) return new Response('Not found', { status: 404, headers: CORS })
+  const headers: Record<string, string> = {
+    ...CORS,
+    'Content-Type': MIME[extname(entry.name).toLowerCase()] ?? 'application/octet-stream',
+    'Cache-Control': 'no-cache'
+  }
+  const head = request.method === 'HEAD'
+  try {
+    // Stored entries are plain byte ranges of the archive, so they support Range requests.
+    // Deflated entries are always sent whole (200), which is valid for a Range request too.
+    const range = request.headers.get('Range')
+    if (entry.method === 0) {
+      headers['Accept-Ranges'] = 'bytes'
+      if (range) {
+        const span = parseRange(range, entry.size)
+        if (!span) return new Response(null, { status: 416, headers: { ...headers, 'Content-Range': `bytes */${entry.size}` } })
+        headers['Content-Range'] = `bytes ${span.start}-${span.end}/${entry.size}`
+        headers['Content-Length'] = String(span.end - span.start + 1)
+        return new Response(head ? null : toWeb(await openEntryStream(archive, entry, span)), { status: 206, headers })
+      }
+      headers['Content-Length'] = String(entry.size)
+    }
+    return new Response(head ? null : toWeb(await openEntryStream(archive, entry)), { status: 200, headers })
+  } catch {
+    return new Response('Unreadable entry', { status: 404, headers: CORS })
+  }
+}
+
 /** Serve a file with HTTP Range support (206 + Content-Range) using a bounded read stream. */
 export async function serveFile(request: Request, path: string, extraHeaders: Record<string, string> = {}): Promise<Response> {
   let size: number
@@ -83,19 +124,9 @@ export async function serveFile(request: Request, path: string, extraHeaders: Re
   const head = request.method === 'HEAD'
 
   if (range) {
-    const match = /^bytes=(\d*)-(\d*)$/.exec(range.trim())
-    let start = match && match[1] !== '' ? Number(match[1]) : NaN
-    let end = match && match[2] !== '' ? Number(match[2]) : NaN
-    if (match && match[1] === '' && match[2] !== '') {
-      // Suffix range: last N bytes.
-      start = Math.max(0, size - Number(match[2]))
-      end = size - 1
-    }
-    if (Number.isNaN(end)) end = size - 1
-    end = Math.min(end, size - 1)
-    if (!match || Number.isNaN(start) || start > end || start >= size) {
-      return new Response(null, { status: 416, headers: { ...headers, 'Content-Range': `bytes */${size}` } })
-    }
+    const span = parseRange(range, size)
+    if (!span) return new Response(null, { status: 416, headers: { ...headers, 'Content-Range': `bytes */${size}` } })
+    const { start, end } = span
     headers['Content-Range'] = `bytes ${start}-${end}/${size}`
     headers['Content-Length'] = String(end - start + 1)
     const body = head ? null : toWeb(createReadStream(path, { start, end }))
@@ -123,6 +154,26 @@ export function installProtocol(options: ProtocolOptions): void {
       if (extname(path).toLowerCase() !== '.pdf' || !options.isAllowedFile(path)) {
         return new Response('Forbidden', { status: 403, headers: CORS })
       }
+      return serveFile(request, path)
+    }
+
+    if (url.host === 'zip') {
+      // manga://zip/<encodeURIComponent(archive path)>/<page index>
+      const match = /^\/([^/]+)\/(\d{1,7})$/.exec(url.pathname)
+      const archive = match ? decodePath(match[1]) : null
+      if (!match || !archive) return new Response('Bad path', { status: 400, headers: CORS })
+      if (!/^\.(cbz|zip)$/i.test(extname(archive)) || !options.isAllowedFile(archive)) {
+        return new Response('Forbidden', { status: 403, headers: CORS })
+      }
+      return serveZipEntry(request, archive, Number(match[2]))
+    }
+
+    if (url.host === 'img') {
+      // manga://img/<encodeURIComponent(image path)>
+      const match = /^\/([^/]+)$/.exec(url.pathname)
+      const path = match ? decodePath(match[1]) : null
+      if (!path) return new Response('Bad path', { status: 400, headers: CORS })
+      if (!IMAGE_FILE.test(path) || !options.isAllowedFile(path)) return new Response('Forbidden', { status: 403, headers: CORS })
       return serveFile(request, path)
     }
 

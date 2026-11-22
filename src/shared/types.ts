@@ -1,11 +1,15 @@
 export type ReadingDirection = 'rtl' | 'ltr'
 export type ReaderMode = 'spread' | 'single' | 'vertical'
 export type FitMode = 'height' | 'width' | 'original'
+/** How a chapter is stored: a PDF file, a CBZ/ZIP archive of images, or a folder of images. */
+export type ChapterKind = 'pdf' | 'zip' | 'images'
 
 /** An alternate file for the same chapter (e.g. a colour edition). */
 export interface Variant {
   name: string
   file: string
+  /** Absent = 'pdf' (libraries saved before CBZ/folder support). */
+  kind?: ChapterKind
   pageCount?: number
   /** 1-based page numbers that are wider than tall (pre-joined spreads). */
   widePages?: number[]
@@ -16,8 +20,10 @@ export interface Chapter {
   key: string
   number: number
   label: string
-  /** File name relative to the series root. */
+  /** File (or folder) name relative to the series root. */
   file: string
+  /** Absent = 'pdf' (libraries saved before CBZ/folder support). */
+  kind?: ChapterKind
   variants: Variant[]
   pageCount?: number
   widePages?: number[]
@@ -86,7 +92,9 @@ export interface ScannedChapter {
   number: number
   label: string
   file: string
-  variants: { name: string; file: string }[]
+  /** Absent = 'pdf'. */
+  kind?: ChapterKind
+  variants: { name: string; file: string; kind?: ChapterKind }[]
 }
 
 export interface ScanResult {
@@ -114,6 +122,23 @@ export interface WindowSettings {
 export interface AppSettings {
   gpuAcceleration: boolean
   window?: WindowSettings
+  /** New series folders that appear in here are added to the library automatically. */
+  autoImportFolder?: string
+  /** Lower-cased names of subfolders of autoImportFolder that were already imported. */
+  autoImportKnown?: string[]
+}
+
+/** One page of a CBZ/ZIP or image-folder chapter, as listed by the main process. */
+export interface ImagePage {
+  /** manga:// URL that serves the image bytes. */
+  url: string
+  /** Read from the image header; absent when the header could not be parsed. */
+  width?: number
+  height?: number
+}
+
+export interface PageList {
+  pages: ImagePage[]
 }
 
 export interface MangaShelfApi {
@@ -138,6 +163,16 @@ export interface MangaShelfApi {
   removeCover(name: string): Promise<void>
   /** Absolute path of a dropped file (drag and drop). */
   pathForFile(file: File): string
+  /** Pages of a CBZ/ZIP archive or an image folder (absolute path), in reading order. */
+  listPages(kind: 'zip' | 'images', path: string): Promise<PageList>
+  /** Ask for an auto-import folder; resolves to the saved settings, or null when cancelled. */
+  pickAutoImportFolder(): Promise<AppSettings | null>
+  /** Turn auto-import off (null) or point it at a folder. */
+  setAutoImportFolder(path: string | null): Promise<AppSettings>
+  /** A new series folder appeared in the auto-import folder. */
+  onAutoImport(listener: (scan: ScanResult) => void): () => void
+  /** The renderer has loaded the library and can receive auto-imports. */
+  autoImportReady(): void
 }
 
 export const emptyLibrary = (): Library => ({

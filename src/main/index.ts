@@ -1,5 +1,5 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, screen, session, shell } from 'electron'
-import { watch, type FSWatcher } from 'node:fs'
+import { promises as fsp, watch, type FSWatcher } from 'node:fs'
 import { join, resolve, sep } from 'node:path'
 import { installProtocol, registerScheme } from './protocol'
 import { LibraryStore, normalizeLibrary } from './library-store'
@@ -7,6 +7,8 @@ import { mostlyVisible, SettingsStore } from './settings-store'
 import { scanFolder } from './scanner'
 import { ThumbnailStore } from './thumbnails'
 import { CoverStore } from './covers'
+import { listPages } from './pages'
+import { AutoImporter } from './auto-import'
 import type { Library } from '../shared/types'
 
 // Test/dev hook: isolate user data (library.json, settings.json, thumbnails).
@@ -51,6 +53,8 @@ let thumbnails: ThumbnailStore
 let covers: CoverStore
 let mainWindow: BrowserWindow | null = null
 const allowedRoots = new Set<string>()
+/** Root folders of the series in the library (allowedRoots also holds folders scanned but not added). */
+const libraryRoots = new Set<string>()
 const rootWatchers = new Map<string, { watcher: FSWatcher; rootPath: string; timer?: NodeJS.Timeout }>()
 
 const rootKey = (path: string) => {
@@ -60,9 +64,11 @@ const rootKey = (path: string) => {
 const trackRoots = (library: Library) => {
   const roots = new Map<string, string>()
   allowedRoots.clear()
+  libraryRoots.clear()
   for (const series of library.series) {
     const key = rootKey(series.rootPath)
     allowedRoots.add(key)
+    libraryRoots.add(key)
     roots.set(key, series.rootPath)
   }
   for (const [key, tracked] of rootWatchers) {
@@ -104,6 +110,33 @@ const isAllowedFile = (path: string) => {
   const full = resolve(path).toLowerCase()
   for (const root of allowedRoots) if (full.startsWith(root)) return true
   return false
+}
+
+const autoImporter = new AutoImporter({
+  isInLibrary: (path) => libraryRoots.has(rootKey(path)),
+  scan: scanFolder,
+  known: () => settings.get().autoImportKnown ?? [],
+  saveKnown: (names) => {
+    try { settings.setAutoImportKnown(names) } catch (error) { console.error('Saving auto-import state failed', error) }
+  },
+  onImport: (scan) => {
+    allowedRoots.add(rootKey(scan.rootPath))
+    libraryRoots.add(rootKey(scan.rootPath))
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('library:auto-import', scan)
+  },
+  debounceMs: process.env.MANGA_SHELF_AUTO_IMPORT_DEBOUNCE ? Number(process.env.MANGA_SHELF_AUTO_IMPORT_DEBOUNCE) : undefined
+})
+
+async function setAutoImportFolder(folder: string | null) {
+  if (folder) {
+    const full = resolve(folder)
+    const stat = await fsp.stat(full).catch(() => null)
+    if (!stat?.isDirectory()) throw new Error('That folder could not be found.')
+    folder = full
+  }
+  const saved = settings.setAutoImportFolder(folder)
+  autoImporter.start(saved.autoImportFolder ?? null)
+  return saved
 }
 
 function persistWindowBounds(win: BrowserWindow): void {
@@ -197,6 +230,31 @@ function registerIpc(): void {
     const result = await scanFolder(path)
     allowedRoots.add(rootKey(result.rootPath))
     return result
+  })
+
+  ipcMain.handle('pages:list', async (_event, kind: unknown, path: unknown) => {
+    if ((kind !== 'zip' && kind !== 'images') || typeof path !== 'string' || !path) throw new Error('Bad page request')
+    const full = resolve(path)
+    if (!isAllowedFile(full)) throw new Error('This chapter is not in your library.')
+    return listPages(kind, full)
+  })
+
+  ipcMain.handle('settings:pick-auto-import', async () => {
+    let folder: string | null = process.env.MANGA_SHELF_PICK_AUTO_IMPORT || null
+    if (!folder) {
+      const options: Electron.OpenDialogOptions = { title: 'Choose an auto-import folder', properties: ['openDirectory'] }
+      const result = mainWindow ? await dialog.showOpenDialog(mainWindow, options) : await dialog.showOpenDialog(options)
+      folder = result.canceled || !result.filePaths[0] ? null : result.filePaths[0]
+    }
+    return folder ? setAutoImportFolder(folder) : null
+  })
+  ipcMain.handle('settings:set-auto-import', (_event, folder: unknown) => {
+    if (folder !== null && (typeof folder !== 'string' || !folder)) throw new Error('Bad auto-import folder')
+    return setAutoImportFolder(folder)
+  })
+  // The renderer has its library loaded: start (or restart after a reload) the auto-import watch.
+  ipcMain.on('auto-import:ready', () => {
+    autoImporter.start(settings.get().autoImportFolder ?? null)
   })
 
   ipcMain.handle('library:load', () => {
