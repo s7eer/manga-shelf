@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'rea
 import type { ScanResult, Series } from '../../../shared/types'
 import { knownVolumeMap } from '../../../shared/known-series'
 import { parseVolumeMap } from '../../../shared/volumes'
-import { hasBackend, useLibrary } from '../state/library'
+import { hasBackend, useLibrary, volumesOf } from '../state/library'
 import { plural } from './common'
 
 function Modal({ open, onClose, labelledBy, id, children }: { open: boolean; onClose: () => void; labelledBy: string; id: string; children: ReactNode }) {
@@ -175,7 +175,7 @@ export function AppSettingsDialog({ open, onClose }: { open: boolean; onClose: (
 }
 
 export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { series: Series; open: boolean; onClose: () => void; onRemoved: () => void }) {
-  const { updateSeries, rescanSeries, removeSeries } = useLibrary()
+  const { updateSeries, rescanSeries, removeSeries, setCustomCover } = useLibrary()
   const [title, setTitle] = useState(series.title)
   const [mapText, setMapText] = useState('')
   const [offset, setOffset] = useState(series.spreadOffset)
@@ -194,7 +194,10 @@ export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { ser
     setMessage('')
     setError('')
     setConfirmRemove(false)
-  }, [open, series])
+    // Reset only when the dialog opens: library updates while it is open (cover imports,
+    // automatic rescans) must not wipe what the user typed or the status message.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open])
 
   const submit = (event: FormEvent) => {
     event.preventDefault()
@@ -217,6 +220,28 @@ export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { ser
       const scan = await window.mangaShelf.scanFolder(series.rootPath)
       const { added, removed } = rescanSeries(series.id, scan)
       setMessage(added || removed ? `${plural(added, 'new file')}, ${removed} removed.` : 'No changes found.')
+    } catch (e) {
+      setMessage('')
+      setError(e instanceof Error ? e.message : String(e))
+    }
+  }
+
+  const coversFromFolder = async () => {
+    if (!hasBackend()) return
+    setError('')
+    const folder = await window.mangaShelf.pickCoverFolder()
+    if (!folder) return
+    setMessage('Importing covers…')
+    try {
+      const candidates = await window.mangaShelf.scanCoverFolder(folder)
+      const volumeCount = volumesOf(series).length
+      let count = 0
+      for (const candidate of candidates) {
+        if (candidate.volume > volumeCount) continue
+        setCustomCover(series.id, candidate.volume, await window.mangaShelf.importCover(series.id, candidate.volume, candidate.path))
+        count++
+      }
+      setMessage(count ? `${plural(count, 'cover')} set.` : 'No images with a volume number in their name (for example vol01.jpg).')
     } catch (e) {
       setMessage('')
       setError(e instanceof Error ? e.message : String(e))
@@ -247,6 +272,7 @@ export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { ser
         </fieldset>
         <div className="settings-row">
           <button type="button" className="reader-control" onClick={rescan}>Rescan folder</button>
+          <button type="button" className="reader-control" onClick={coversFromFolder} data-testid="covers-from-folder">Covers from folder&#8230;</button>
           <span className="micro" aria-live="polite">{message}</span>
         </div>
         {error && <p className="dialog-error" role="alert">{error}</p>}

@@ -1,5 +1,5 @@
-import { contextBridge, ipcRenderer } from 'electron'
-import type { AppSettings, Library, LoadResult, MangaShelfApi, ScanResult } from '../shared/types'
+import { contextBridge, ipcRenderer, webUtils } from 'electron'
+import type { AppSettings, CoverCandidate, Library, LoadResult, MangaShelfApi, ScanResult } from '../shared/types'
 
 const api: MangaShelfApi = {
   pickFolder: () => ipcRenderer.invoke('dialog:pick-folder') as Promise<string | null>,
@@ -23,7 +23,13 @@ const api: MangaShelfApi = {
     const handler = (_event: unknown, rootPath: string) => listener(rootPath)
     ipcRenderer.on('library:folder-changed', handler)
     return () => ipcRenderer.removeListener('library:folder-changed', handler)
-  }
+  },
+  pickCoverImage: () => ipcRenderer.invoke('cover:pick-image') as Promise<string | null>,
+  pickCoverFolder: () => ipcRenderer.invoke('cover:pick-folder') as Promise<string | null>,
+  importCover: (seriesId, volume, path) => ipcRenderer.invoke('cover:import', seriesId, volume, path) as Promise<string>,
+  scanCoverFolder: (path) => ipcRenderer.invoke('cover:scan-folder', path) as Promise<CoverCandidate[]>,
+  removeCover: (name) => ipcRenderer.invoke('cover:remove', name) as Promise<void>,
+  pathForFile: (file) => webUtils.getPathForFile(file)
 }
 
 contextBridge.exposeInMainWorld('mangaShelf', api)

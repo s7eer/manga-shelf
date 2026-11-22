@@ -1,7 +1,7 @@
 import { useRef } from 'react'
 import { chapterPageCount, currentResume, useLibrary } from '../state/library'
 import { useNav } from '../state/nav'
-import { useThumbnail } from '../pdf/thumbnails'
+import { useVolumeCover } from '../pdf/thumbnails'
 import { cssVars, pad, SeriesTitle } from './common'
 
 export function Hero({ onAdd }: { onAdd: () => void }) {
@@ -11,8 +11,8 @@ export function Hero({ onAdd }: { onAdd: () => void }) {
   const artRef = useRef<HTMLDivElement>(null)
   // Queue the 480 px cover first: on a cold cache the serial chain then renders
   // the cheaper base layer before the 1280 px hero backdrop.
-  const coverUrl = useThumbnail(resume?.series, resume?.volume.chapters[0], artRef)
-  const heroUrl = useThumbnail(resume?.series, resume?.volume.chapters[0], artRef, 'hero')
+  const coverUrl = useVolumeCover(resume?.series, resume?.volume, artRef)
+  const heroUrl = useVolumeCover(resume?.series, resume?.volume, artRef, 'hero')
 
   if (!resume) {
     return (

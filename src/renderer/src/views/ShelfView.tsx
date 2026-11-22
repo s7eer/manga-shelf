@@ -3,7 +3,7 @@ import type { Series } from '../../../shared/types'
 import type { Volume } from '../../../shared/volumes'
 import { isVolumeFinished, readSet, useLibrary, volumesOf } from '../state/library'
 import { useNav } from '../state/nav'
-import { useThumbnail } from '../pdf/thumbnails'
+import { useVolumeCover } from '../pdf/thumbnails'
 import { cssVars, pad, plural, SeriesTitle } from '../components/common'
 import { SeriesSettingsDialog } from '../components/Dialogs'
 
@@ -11,14 +11,18 @@ function Spine({ series, volume, light, finished, inProgress, readCount }: { ser
   const { navigate } = useNav()
   const ref = useRef<HTMLButtonElement>(null)
   // Prefetch the volume cover while the spine is visible, so the detail view opens with it.
-  useThumbnail(series, volume.chapters[0], ref)
+  const coverUrl = useVolumeCover(series, volume, ref)
+  // With a custom (official) cover, the spine is drawn like a real book: white, the number
+  // in a circle and a strip of the cover art at the bottom.
+  const hasArt = !!series.customCovers?.[String(volume.number)] && !!coverUrl
   const { number } = volume
   const total = volume.chapters.length
   const showRead = readCount > 0 && readCount < total
   const percent = total > 0 ? (readCount / total) * 100 : 0
   const classes = ['spine']
-  if (light && number % 3 !== 2) classes.push('is-light')
-  if (!light && number % 3 !== 1) classes.push('is-red')
+  if (hasArt) classes.push('has-art')
+  else if (light && number % 3 !== 2) classes.push('is-light')
+  else if (!light && number % 3 !== 1) classes.push('is-red')
   if (finished) classes.push('finished')
   return (
     <button
@@ -33,8 +37,9 @@ function Spine({ series, volume, light, finished, inProgress, readCount }: { ser
         { source: event.currentTarget.getBoundingClientRect(), focusKey: `spine-${number}` }
       )}
     >
-      <span className="spine-number">{pad(number)}</span>
+      <span className="spine-number">{hasArt ? number : pad(number)}</span>
       <span className="spine-title" aria-hidden="true">{series.title}</span>
+      {hasArt && <span className="spine-art" aria-hidden="true"><img src={coverUrl!} alt="" draggable={false} /></span>}
       <span className="spine-foot" aria-hidden="true">
         {showRead && <span className="spine-read" style={cssVars({ '--read': `${percent}%` })} />}
         <span className="spine-band">{finished ? '✓' : '—'}</span>

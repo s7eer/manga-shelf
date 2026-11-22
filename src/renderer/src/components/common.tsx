@@ -1,7 +1,7 @@
 import { forwardRef, useRef, type CSSProperties, type ReactNode } from 'react'
 import type { Series } from '../../../shared/types'
 import type { Volume } from '../../../shared/volumes'
-import { useThumbnail } from '../pdf/thumbnails'
+import { useVolumeCover } from '../pdf/thumbnails'
 
 export const pad = (n: number): string => String(n).padStart(2, '0')
 export const plural = (count: number, singular: string): string => `${count} ${singular}${count === 1 ? '' : 's'}`
@@ -32,7 +32,7 @@ interface CoverProps {
 
 export const Cover = forwardRef<HTMLElement, CoverProps>(function Cover({ series, volume, kind, lazy = true }, outer) {
   const inner = useRef<HTMLElement | null>(null)
-  const url = useThumbnail(series, volume.chapters[0], lazy ? inner : undefined)
+  const url = useVolumeCover(series, volume, lazy ? inner : undefined)
   const setRef = (element: HTMLElement | null) => {
     inner.current = element
     if (typeof outer === 'function') outer(element)

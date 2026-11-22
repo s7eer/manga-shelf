@@ -2,7 +2,8 @@ import { useRef } from 'react'
 import type { Chapter, Library, Progress, Series } from '../../../shared/types'
 import { currentResume, useLibrary } from '../state/library'
 import { useNav } from '../state/nav'
-import { useThumbnail } from '../pdf/thumbnails'
+import { useVolumeCover } from '../pdf/thumbnails'
+import { volumesOf } from '../state/library'
 import { Hero } from '../components/Hero'
 import { SeriesCard } from '../components/SeriesCard'
 import { pad, SeriesTitle } from '../components/common'
@@ -30,7 +31,7 @@ function recentEntries(library: Library, excludeId: string | undefined): RecentE
 function RecentItem({ series, chapter, progress }: RecentEntry) {
   const { navigate } = useNav()
   const ref = useRef<HTMLButtonElement>(null)
-  const coverUrl = useThumbnail(series, series.chapters[0], ref)
+  const coverUrl = useVolumeCover(series, volumesOf(series)[0], ref)
   const open = () => navigate(
     { name: 'reader', seriesId: series.id, chapterKey: chapter.key, page: progress.page, variant: progress.variant },
     { focusKey: `recent-${series.id}` }

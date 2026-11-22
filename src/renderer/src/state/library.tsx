@@ -20,6 +20,8 @@ export interface LibraryActions {
   setChapterMeta(seriesId: string, chapterKey: string, variant: string | null, meta: ChapterMeta): void
   toggleBookmark(seriesId: string, chapterKey: string, page: number, variant: string | null): void
   removeBookmark(seriesId: string, id: string): void
+  /** Set (or clear with null) a volume's custom cover; the old file is deleted. */
+  setCustomCover(seriesId: string, volume: number, name: string | null): void
   setReaderPrefs(patch: Partial<ReaderPrefs>): void
 }
 
@@ -193,6 +195,16 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
           ...lib,
           series: lib.series.map((s) => (s.id !== seriesId ? s : { ...s, chapters: s.chapters.map((c) => (c.key === chapterKey ? nextChapter : c)) }))
         }
+      })
+    },
+    setCustomCover(seriesId, volume, name) {
+      const old = latest.current.series.find((s) => s.id === seriesId)?.customCovers?.[String(volume)]
+      if (old && old !== name && hasBackend()) void window.mangaShelf.removeCover(old)
+      mapSeries(seriesId, (series) => {
+        const covers = { ...(series.customCovers ?? {}) }
+        if (name) covers[String(volume)] = name
+        else delete covers[String(volume)]
+        return { ...series, customCovers: covers }
       })
     },
     toggleBookmark(seriesId, chapterKey, page, variant) {

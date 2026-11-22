@@ -6,6 +6,7 @@ import { LibraryStore, normalizeLibrary } from './library-store'
 import { mostlyVisible, SettingsStore } from './settings-store'
 import { scanFolder } from './scanner'
 import { ThumbnailStore } from './thumbnails'
+import { CoverStore } from './covers'
 import type { Library } from '../shared/types'
 
 // Test/dev hook: isolate user data (library.json, settings.json, thumbnails).
@@ -47,6 +48,7 @@ const CSP = [
 
 let store: LibraryStore
 let thumbnails: ThumbnailStore
+let covers: CoverStore
 let mainWindow: BrowserWindow | null = null
 const allowedRoots = new Set<string>()
 const rootWatchers = new Map<string, { watcher: FSWatcher; rootPath: string; timer?: NodeJS.Timeout }>()
@@ -221,6 +223,32 @@ function registerIpc(): void {
     }
   })
 
+  ipcMain.handle('cover:pick-image', async () => {
+    if (process.env.MANGA_SHELF_PICK_IMAGE) return process.env.MANGA_SHELF_PICK_IMAGE
+    const options: Electron.OpenDialogOptions = {
+      title: 'Choose a cover image',
+      properties: ['openFile'],
+      filters: [{ name: 'Images', extensions: ['jpg', 'jpeg', 'png', 'webp', 'gif', 'avif'] }]
+    }
+    const result = mainWindow ? await dialog.showOpenDialog(mainWindow, options) : await dialog.showOpenDialog(options)
+    return result.canceled || !result.filePaths[0] ? null : result.filePaths[0]
+  })
+  ipcMain.handle('cover:pick-folder', async () => {
+    if (process.env.MANGA_SHELF_PICK_COVERS) return process.env.MANGA_SHELF_PICK_COVERS
+    const options: Electron.OpenDialogOptions = { title: 'Choose a folder of cover images', properties: ['openDirectory'] }
+    const result = mainWindow ? await dialog.showOpenDialog(mainWindow, options) : await dialog.showOpenDialog(options)
+    return result.canceled || !result.filePaths[0] ? null : result.filePaths[0]
+  })
+  ipcMain.handle('cover:import', (_event, seriesId: unknown, volume: unknown, path: unknown) => {
+    if (typeof seriesId !== 'string' || typeof volume !== 'number' || typeof path !== 'string') throw new Error('Bad cover request')
+    return covers.importImage(seriesId, volume, path)
+  })
+  ipcMain.handle('cover:scan-folder', (_event, path: unknown) => {
+    if (typeof path !== 'string' || !path) throw new Error('No folder given')
+    return covers.scanFolder(path)
+  })
+  ipcMain.handle('cover:remove', (_event, name: unknown) => (typeof name === 'string' ? covers.remove(name) : undefined))
+
   ipcMain.handle('thumb:save', (_event, name: unknown, bytes: unknown) => {
     if (typeof name !== 'string' || !(bytes instanceof Uint8Array)) throw new Error('Bad thumbnail')
     return thumbnails.save(name, bytes)
@@ -239,11 +267,13 @@ app.whenReady().then(() => {
   const userData = app.getPath('userData')
   store = new LibraryStore(userData)
   thumbnails = new ThumbnailStore(join(userData, 'thumbnails'))
+  covers = new CoverStore(join(userData, 'covers'))
   trackRoots(store.load())
 
   installProtocol({
     rendererDir: join(__dirname, '../renderer'),
     thumbnailDir: thumbnails.directory,
+    coverDir: covers.directory,
     contentSecurityPolicy: CSP,
     isAllowedFile
   })

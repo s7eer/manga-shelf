@@ -1,5 +1,6 @@
 import { useEffect, useState, useSyncExternalStore, type RefObject } from 'react'
 import type { Chapter, Series } from '../../../shared/types'
+import type { Volume } from '../../../shared/volumes'
 import { chapterFileUrl, documentPool, openDocument } from './documents'
 
 /** Width of a normal cover thumbnail (used by shelf cards and the hero's base layer). */
@@ -149,4 +150,21 @@ export function useThumbnail(
   }, [visible, series, chapter, name, size])
 
   return name && known.has(name) ? thumbUrl(name) : null
+}
+
+export const customCoverUrl = (name: string): string => `manga://cover/${encodeURIComponent(name)}`
+
+/**
+ * Cover for a volume: the user's custom image if one is set, otherwise page 1 of
+ * the volume's first chapter (generated lazily as a thumbnail).
+ */
+export function useVolumeCover(
+  series: Series | undefined,
+  volume: Volume | undefined,
+  ref?: RefObject<Element | null>,
+  size: ThumbnailSize = 'cover'
+): string | null {
+  const custom = volume ? series?.customCovers?.[String(volume.number)] : undefined
+  const generated = useThumbnail(series, custom ? undefined : volume?.chapters[0], ref, size)
+  return custom ? customCoverUrl(custom) : generated
 }
