@@ -1,7 +1,7 @@
 import { useEffect, useState, useSyncExternalStore, type RefObject } from 'react'
 import type { Chapter, Series } from '../../../shared/types'
 import type { Volume } from '../../../shared/volumes'
-import { chapterFileUrl, documentPool, openDocument } from './documents'
+import { chapterFileUrl, documentPool, openDocument, type OpenedDocument } from './documents'
 
 /** Width of a normal cover thumbnail (used by shelf cards and the hero's base layer). */
 export const THUMB_WIDTH = 480
@@ -70,10 +70,7 @@ export function ensureThumbnail(series: Series, chapter: Chapter, size: Thumbnai
   if (existing) return existing
   const job = chain.then(async () => {
     const url = chapterFileUrl(series.rootPath, chapter.file)
-    const shared = documentPool.has(url)
-    const opened = shared ? await documentPool.get(url) : await openDocument(url)
-    try {
-      const { doc } = opened
+    const render = async (doc: OpenedDocument['doc']): Promise<string> => {
       onPageCount?.(series.id, chapter.key, doc.numPages)
       const page = await doc.getPage(1)
       const base = page.getViewport({ scale: 1 })
@@ -91,8 +88,15 @@ export function ensureThumbnail(series: Series, chapter: Chapter, size: Thumbnai
       known.add(name)
       notify()
       return thumbUrl(name)
+    }
+    // If the reader already has this file open, lease its document so a memory recycle
+    // cannot destroy it while the canvas is being painted.
+    if (documentPool.has(url)) return documentPool.withDocument(url, render)
+    const opened = await openDocument(url)
+    try {
+      return await render(opened.doc)
     } finally {
-      if (!shared) await opened.doc.loadingTask.destroy()
+      await opened.doc.loadingTask.destroy()
     }
   }).catch((error) => {
     console.warn('thumbnail failed', chapter.file, error)
