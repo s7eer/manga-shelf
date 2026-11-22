@@ -31,6 +31,13 @@ export function setKnownThumbnails(names: string[]): void {
   notify()
 }
 
+/** A reconnected drive or relocated folder may now render covers that failed earlier. */
+export function clearFailedThumbnails(): void {
+  if (!failed.size) return
+  failed.clear()
+  notify()
+}
+
 function hash(text: string): string {
   let h = 2166136261
   for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619)

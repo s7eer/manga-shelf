@@ -24,7 +24,7 @@ const api: MangaShelfApi = {
   loadLibrary: () => ipcRenderer.invoke('library:load') as Promise<LoadResult>,
   saveLibrary: (library: Library) => ipcRenderer.invoke('library:save', library) as Promise<void>,
   saveLibrarySync: (library: Library) => {
-    ipcRenderer.sendSync('library:save-sync', library)
+    return ipcRenderer.sendSync('library:save-sync', library) === true
   },
   saveThumbnail: (name, bytes) => ipcRenderer.invoke('thumb:save', name, bytes) as Promise<string>,
   setFullscreen: (on) => ipcRenderer.invoke('window:set-fullscreen', on) as Promise<boolean>,

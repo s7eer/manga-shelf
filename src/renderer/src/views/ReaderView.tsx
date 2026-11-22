@@ -1,12 +1,15 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
 import { buildSteps, stepCounter, stepIndexForPage, type Step } from '../../../shared/spreads'
 import { variantLabel } from '../../../shared/scan-rules'
+import { presentError } from '../../../shared/errors'
 import type { ReaderMode, FitMode, Series } from '../../../shared/types'
 import { useLibrary, volumesOf, type ChapterMeta } from '../state/library'
 import { useUpscaling } from '../state/upscaling'
 import { useNav, type Route } from '../state/nav'
 import { prefersReducedMotion } from '../state/motion'
 import { closeAllSources, friendlyMessage, openSource } from '../pdf/sources'
+import { onDocumentFailure } from '../pdf/documents'
+import { RenderingCancelledException } from 'pdfjs-dist'
 import { getPageSize, pageRenderer, peekPageSize } from '../pdf/renderer'
 import { queueMetadataScan } from '../pdf/metadataScanner'
 import { computeLayout, composeHalf, type Layout } from '../reader/layout'
@@ -62,6 +65,7 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
   const [flip, setFlip] = useState<FlipSpec | null>(null)
   const [pending, setPending] = useState(false)
   const [renderError, setRenderError] = useState<string | null>(null)
+  const [renderEpoch, setRenderEpoch] = useState(0)
   const [available, setAvailable] = useState({ width: 900, height: 640 })
   const viewportRef = useRef<HTMLDivElement>(null)
   const headRef = useRef<HTMLDivElement>(null)
@@ -87,7 +91,17 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
     (key: string, v: string | null, meta: ChapterMeta) => { if (series) setChapterMeta(series.id, key, v, meta) },
     [series?.id, setChapterMeta] // eslint-disable-line react-hooks/exhaustive-deps
   )
-  const { info, error } = useChapterInfo(series, chapter, variant, pos, saveMeta)
+  const { info, error, retry } = useChapterInfo(series, chapter, variant, pos, saveMeta)
+
+  // A range request that fails after the chapter opened must surface immediately,
+  // even if the page render was cancelled while the document was being destroyed.
+  useEffect(() => {
+    if (!info) return
+    const url = info.url
+    return onDocumentFailure((failedUrl, failure) => {
+      if (failedUrl === url) setRenderError(presentError(failure).message)
+    })
+  }, [info?.url]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Background metadata for the rest of this volume, then the next volume's first chapter
   // (deduped; pauses while pages render). The open chapter is left to useChapterInfo.
@@ -217,18 +231,29 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
 
   /* ---------- progress and read marks ---------- */
   useEffect(() => {
-    if (!series || !info || !step || mode === 'vertical') return
+    // Never record progress for a chapter whose file has not actually opened:
+    // a deleted/locked file must not replace "Chapter 4, page 40" with page 1.
+    if (!series || !info || !info.opened || error || !step || mode === 'vertical') return
     const page = step.pages.length ? Math.max(...step.pages) : info.pageCount
     setProgress(series.id, { chapterKey, page, variant })
     if (step.end || step.pages.includes(info.pageCount)) markRead(series.id, chapterKey)
-  }, [series?.id, info, step, chapterKey, variant, mode]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [series?.id, info, step, chapterKey, variant, mode, error]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const retryChapter = useCallback(() => {
+    setRenderError(null)
+    setFlip(null)
+    setRenderEpoch((value) => value + 1)
+    retry()
+  }, [retry])
 
   const onVerticalPage = useCallback((page: number) => {
-    if (!series || !info) return
+    if (!series || !info || !info.opened || error) return
     setPos(page)
     setProgress(series.id, { chapterKey, page: Math.min(page, info.pageCount), variant })
-  }, [series?.id, info, chapterKey, variant]) // eslint-disable-line react-hooks/exhaustive-deps
-  const onLastPageSeen = useCallback(() => { if (series) markRead(series.id, chapterKey) }, [series?.id, chapterKey]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [series?.id, info, chapterKey, variant, error]) // eslint-disable-line react-hooks/exhaustive-deps
+  const onLastPageSeen = useCallback(() => {
+    if (series && info?.opened && !error) markRead(series.id, chapterKey)
+  }, [series?.id, info?.opened, chapterKey, error]) // eslint-disable-line react-hooks/exhaustive-deps
 
   /* ---------- navigation ---------- */
   const goChapter = useCallback((delta: 1 | -1, where: 'first' | 'last' = 'first') => {
@@ -242,11 +267,14 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
     viewportRef.current?.scrollTo({ top: 0, left: 0 })
   }, [chapters, chapterIndex, series])
 
-  const canNext = !!info && (stepIndex < steps.length - 1 || !!nextChapter)
-  const canPrev = !!info && (stepIndex > 0 || !!prevChapter)
+  const canNext = error ? !!nextChapter : !!info && (stepIndex < steps.length - 1 || !!nextChapter)
+  const canPrev = error ? !!prevChapter : !!info && (stepIndex > 0 || !!prevChapter)
 
   const turn = useCallback(async (delta: 1 | -1) => {
-    if (!info || busy.current || flip) return
+    if (busy.current || flip) return
+    // A chapter that could not be opened still lets the reader move to a good one.
+    if (error) { goChapter(delta); return }
+    if (!info) return
     if (mode === 'vertical') { verticalApi.current?.go(delta); return }
     const target = stepIndex + delta
     if (target < 0) { goChapter(-1, 'last'); return }
@@ -287,14 +315,14 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
       setPos(newPos)
       setRenderError(null)
     } catch (e) {
-      setRenderError(e instanceof Error ? e.message : String(e))
+      if (!(e instanceof RenderingCancelledException)) setRenderError(presentError(e).message)
       setPos(newPos)
     } finally {
       window.clearTimeout(slow)
       setPending(false)
       busy.current = false
     }
-  }, [info, flip, mode, stepIndex, steps, goChapter, layoutFor, layout, rtl])
+  }, [info, error, flip, mode, stepIndex, steps, goChapter, layoutFor, layout, rtl])
 
   const goToPage = useCallback((page: number) => {
     if (!info) return
@@ -450,6 +478,14 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
         />
       </div>
 
+      {!error && renderError && (
+        <div className="reader-warning" role="alert" data-testid="reader-render-error">
+          <span>{renderError}</span>
+          <button type="button" className="reader-control small" id="reader-retry-render" onClick={retryChapter}>Try again</button>
+          <button type="button" className="reader-control small" onClick={() => setRenderError(null)}>Dismiss</button>
+        </div>
+      )}
+
       <div
         className={`reader-viewport mode-${mode}`}
         ref={viewportRef}
@@ -458,13 +494,25 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
         aria-label={mode === 'vertical' ? 'Manga pages' : 'Manga spread'}
         aria-describedby="reader-hint"
       >
-        {error && <p className="reader-message" role="alert">Could not open {chapter.file}: {error}</p>}
+        {error ? (
+          <div className="reader-error" role="alert" data-testid="reader-error">
+            <p className="reader-error-text">{presentError(error).message}</p>
+            <p className="micro">Could not open this chapter. Your saved place is unchanged.</p>
+            <div className="reader-error-actions">
+              <button type="button" className="button" id="reader-retry" onClick={retryChapter}>Try again</button>
+              <button type="button" className="reader-control" onClick={back}>Back</button>
+            </div>
+          </div>
+        ) : null}
         {!error && info && mode === 'vertical' && (
           <VerticalPages
             info={info} sizeTick={sizeTick} available={available} fit={fit} zoom={zoom}
+            retryToken={renderEpoch}
             startPage={Math.min(info.pageCount, Math.max(1, pos === -1 ? info.pageCount : pos))}
             viewport={viewportRef} apiRef={verticalApi} nextLabel={nextLabel}
             onPage={onVerticalPage} onLastPageSeen={onLastPageSeen} onNextChapter={() => goChapter(1)}
+            onPreviousChapter={() => goChapter(-1, 'last')}
+            onPageError={(e) => setRenderError(presentError(e).message)}
           />
         )}
         {!error && mode !== 'vertical' && (
@@ -506,7 +554,7 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
                     disabled={disabled}
                     aria-label={`${label}, ${action}`}
                     onClick={onBoxClick(index, count)}>
-                    <PageCanvas url={info.url} page={box.page!} width={box.width} onError={(e) => setRenderError(String(e))} />
+                    <PageCanvas url={info.url} page={box.page!} width={box.width} retryToken={renderEpoch} onError={(e) => setRenderError(presentError(e).message)} />
                     <span className="folio" aria-hidden="true">{label}</span>
                   </button>
                 )

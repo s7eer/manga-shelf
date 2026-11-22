@@ -266,3 +266,108 @@ img { display: block; }
 }
 @keyframes notice-in { from { opacity: 0; transform: translateY(6px); } }
 @media (prefers-reduced-motion: reduce) { .notice { animation: none; } }
+
+/* Fatal/boot screens: never a blank window. */
+.fatal-screen {
+  min-height: 100vh;
+  max-width: 640px;
+  margin-inline: auto;
+  padding: 56px 28px;
+  display: grid;
+  align-content: center;
+  justify-items: start;
+  gap: 14px;
+}
+.fatal-text { color: var(--soft); font-size: 15px; line-height: 1.5; }
+.fatal-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-block-start: 6px; }
+.boot-status {
+  margin: 90px auto;
+  text-align: center;
+  color: var(--muted);
+  font: 500 12px/1.5 var(--mono);
+  letter-spacing: .1em;
+  text-transform: uppercase;
+}
+
+/* Small, non-blocking storage/save notices. */
+.app-notices {
+  position: fixed;
+  left: 50%;
+  bottom: 18px;
+  transform: translateX(-50%);
+  z-index: 20;
+  width: min(92vw, 680px);
+  display: grid;
+  gap: 8px;
+}
+.app-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+  padding: 10px 14px;
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+  background: var(--raised);
+  color: var(--soft);
+  font-size: 13px;
+  box-shadow: 0 12px 30px var(--shadow);
+}
+.app-notice > span { flex: 1; min-width: 180px; }
+.app-notice-error { border-color: var(--rose); color: var(--text); }
+
+/* A series whose folder moved, or a drive that is unplugged. */
+.series-card-wrap { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.series-card-wrap .series-card { flex: 1; }
+.card-missing {
+  display: inline-block;
+  margin-block-start: 6px;
+  color: var(--red);
+  font: 600 10px/1.4 var(--mono);
+  letter-spacing: .08em;
+  text-transform: uppercase;
+}
+.missing-folder {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--rose);
+  border-radius: 8px;
+  background: var(--maroon);
+  color: var(--text);
+}
+.missing-folder.is-compact { padding: 8px 10px; }
+.missing-folder-text { color: var(--soft); font-size: 13px; }
+.missing-folder.is-compact .missing-folder-text { font-size: 12px; }
+.missing-folder-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.missing-folder .dialog-error { margin: 0; }
+
+/* Reader failure: friendly text plus a Try again action. */
+.reader-error {
+  margin: auto;
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  max-width: 520px;
+  padding: 28px;
+  text-align: center;
+}
+.reader-error-text { color: var(--text); font-size: 16px; }
+.reader-error-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
+.reader-warning {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+  margin-block-end: 10px;
+  padding: 8px 12px;
+  border: 1px solid var(--rose);
+  border-radius: 7px;
+  background: var(--maroon);
+  color: var(--text);
+  font-size: 13px;
+}
+.reader-warning > span { flex: 1; min-width: 180px; }

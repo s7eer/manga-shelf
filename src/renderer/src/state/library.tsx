@@ -4,9 +4,9 @@ import { emptyLibrary } from '../../../shared/types'
 import { knownVolumeMap } from '../../../shared/known-series'
 import { mergeVariantLists, withUpscaledVariant } from '../../../shared/variants'
 import { showNotice } from '../components/Notices'
+import { presentError } from '../../../shared/errors'
 import { buildVolumes, type Volume } from '../../../shared/volumes'
-import { setKnownThumbnails, setPageCountListener } from '../pdf/thumbnails'
-import { mockLibrary } from './mock'
+import { setKnownThumbnails, setPageCountListener, clearFailedThumbnails } from '../pdf/thumbnails'
 
 export interface ChapterMeta {
   pageCount?: number
@@ -18,6 +18,8 @@ export interface LibraryActions {
   addSeries(scan: ScanResult, title: string, volumeMap: number[] | null, customCovers?: Record<string, string>): Series
   updateSeries(id: string, patch: Partial<Omit<Series, 'id'>>): void
   rescanSeries(id: string, scan: ScanResult): { added: number; removed: number }
+  /** Point a series whose folder moved at a fresh scan (same chapter files are merged). */
+  relocateSeries(id: string, scan: ScanResult): void
   removeSeries(id: string): void
   setProgress(seriesId: string, progress: Omit<Progress, 'updatedAt'>): void
   markRead(seriesId: string, chapterKey: string): void
@@ -29,11 +31,22 @@ export interface LibraryActions {
   /** Set (or clear with null) a volume's custom cover; the old file is deleted. */
   setCustomCover(seriesId: string, volume: number, name: string | null): void
   setReaderPrefs(patch: Partial<ReaderPrefs>): void
+  markSeriesMissing(id: string, missing: boolean): void
 }
 
 interface LibraryContextValue extends LibraryActions {
   library: Library
   ready: boolean
+  /** Set when the library could not be opened at all; saving stays blocked. */
+  loadError: string | null
+  retryLoad(): void
+  /** A short notice when a background save fails; the app keeps retrying. */
+  saveError: string | null
+  retrySave(): void
+  /** A short recovery/damage notice for the top of the window. */
+  storageNotice: string | null
+  dismissNotice(): void
+  missingSeries: ReadonlySet<string>
 }
 
 const LibraryContext = createContext<LibraryContextValue | null>(null)
@@ -72,43 +85,124 @@ function mergeChapters(old: Chapter[], scan: ScanResult): Chapter[] {
 export function LibraryProvider({ children }: { children: ReactNode }) {
   const [library, setLibrary] = useState<Library>(emptyLibrary)
   const [ready, setReady] = useState(false)
+  const [loadError, setLoadError] = useState<string | null>(null)
+  const [saveError, setSaveError] = useState<string | null>(null)
+  const [storageNotice, setStorageNotice] = useState<string | null>(null)
+  const [missingSeries, setMissingSeries] = useState<ReadonlySet<string>>(() => new Set())
+  const [reloadToken, setReloadToken] = useState(0)
   const latest = useRef(library)
-  const dirty = useRef(false)
+  /** Every library change bumps this; savedRevision tracks what is on disk. */
+  const revision = useRef(0)
+  const savedRevision = useRef(0)
+  const saving = useRef(false)
+  const blocked = useRef(false)
+  const retryCount = useRef(0)
   const timer = useRef<number | undefined>(undefined)
+  const retryTimer = useRef<number | undefined>(undefined)
 
   useEffect(() => {
     let cancelled = false
-    if (!hasBackend()) {
-      setLibrary(mockLibrary())
+    setReady(false)
+    setLoadError(null)
+    const fail = (error: unknown) => {
+      if (cancelled) return
+      blocked.current = true
+      setLoadError(presentError(error).message)
       setReady(true)
-      return
     }
-    window.mangaShelf.loadLibrary().then(({ library: loaded, thumbnails }) => {
+
+    if (!hasBackend()) {
+      if (import.meta.env.DEV) {
+        // Browser preview only: the demo shelf never ships in the packaged app.
+        void import('./mock').then(({ mockLibrary }) => {
+          if (cancelled) return
+          const demo = mockLibrary()
+          latest.current = demo
+          setLibrary(demo)
+          setReady(true)
+        }).catch(fail)
+      } else {
+        fail(new Error('Manga Shelf could not start properly because a required part is missing. Please reinstall the app.'))
+      }
+      return () => { cancelled = true }
+    }
+
+    blocked.current = false
+    void window.mangaShelf.loadLibrary().then(({ library: loaded, thumbnails, missingSeries: missing, notice }) => {
       if (cancelled) return
       setKnownThumbnails(thumbnails)
       latest.current = loaded
       setLibrary(loaded)
+      setMissingSeries(new Set(missing))
+      setStorageNotice(notice ?? null)
+      revision.current = 0
+      savedRevision.current = 0
       setReady(true)
-    })
+    }).catch(fail)
     return () => { cancelled = true }
+  }, [reloadToken])
+
+  const retryLoad = useCallback(() => {
+    blocked.current = false
+    setLoadError(null)
+    setReady(false)
+    setReloadToken((value) => value + 1)
   }, [])
 
-  const flush = useCallback(() => {
+  const runSave = useCallback(async () => {
     window.clearTimeout(timer.current)
-    if (!dirty.current || !hasBackend()) return
-    dirty.current = false
-    void window.mangaShelf.saveLibrary(latest.current).catch((error) => {
-      dirty.current = true
-      console.error('Saving library failed', error)
-    })
+    window.clearTimeout(retryTimer.current)
+    retryTimer.current = undefined
+    if (!hasBackend() || blocked.current || saving.current) return
+    if (savedRevision.current === revision.current) {
+      setSaveError(null)
+      return
+    }
+    saving.current = true
+    const targetRevision = revision.current
+    const snapshot = latest.current
+    let failed = false
+    try {
+      await window.mangaShelf.saveLibrary(snapshot)
+      savedRevision.current = targetRevision
+      retryCount.current = 0
+      setSaveError(null)
+    } catch (error) {
+      failed = true
+      retryCount.current += 1
+      setSaveError(presentError(error).message)
+      const delay = Math.min(15000, 1000 * 2 ** Math.min(retryCount.current, 4))
+      retryTimer.current = window.setTimeout(() => { retryTimer.current = undefined; void runSave() }, delay)
+    } finally {
+      saving.current = false
+      if (!failed && savedRevision.current !== revision.current) {
+        timer.current = window.setTimeout(() => { void runSave() }, 250)
+      }
+    }
   }, [])
+
+  const flush = useCallback(() => { void runSave() }, [runSave])
+
+  const retrySave = useCallback(() => {
+    window.clearTimeout(retryTimer.current)
+    retryTimer.current = undefined
+    retryCount.current = 0
+    setSaveError(null)
+    void runSave()
+  }, [runSave])
 
   useEffect(() => {
     const unload = () => {
       window.clearTimeout(timer.current)
-      if (dirty.current && hasBackend()) {
-        dirty.current = false
-        window.mangaShelf.saveLibrarySync(latest.current)
+      window.clearTimeout(retryTimer.current)
+      if (!hasBackend() || blocked.current) return
+      // A debounced or in-flight save may not have reached disk yet.
+      if (savedRevision.current === revision.current) return
+      try {
+        if (window.mangaShelf.saveLibrarySync(latest.current)) savedRevision.current = revision.current
+        else console.error('The final library save did not complete')
+      } catch (error) {
+        console.error('The final library save failed', error)
       }
     }
     window.addEventListener('beforeunload', unload)
@@ -120,12 +214,22 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       const next = recipe(previous)
       if (next === previous) return previous
       latest.current = next
-      dirty.current = true
+      revision.current += 1
       window.clearTimeout(timer.current)
       timer.current = window.setTimeout(flush, 250)
       return next
     })
   }, [flush])
+
+  const markSeriesMissing = useCallback((id: string, missing: boolean) => {
+    setMissingSeries((old) => {
+      if (old.has(id) === missing) return old
+      const next = new Set(old)
+      if (missing) next.add(id)
+      else next.delete(id)
+      return next
+    })
+  }, [])
 
   const mapSeries = useCallback((id: string, fn: (series: Series) => Series) =>
     update((lib) => ({ ...lib, series: lib.series.map((s) => (s.id === id ? fn(s) : s)) })), [update])
@@ -154,10 +258,21 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       const oldFiles = new Set(before?.chapters.map((c) => c.file) ?? [])
       const newFiles = new Set(scan.chapters.map((c) => c.file))
       mapSeries(id, (series) => ({ ...series, chapters: mergeChapters(series.chapters, scan) }))
+      markSeriesMissing(id, false)
+      clearFailedThumbnails()
       return {
         added: [...newFiles].filter((f) => !oldFiles.has(f)).length,
         removed: [...oldFiles].filter((f) => !newFiles.has(f)).length
       }
+    },
+    relocateSeries(id, scan) {
+      mapSeries(id, (series) => ({
+        ...series,
+        rootPath: scan.rootPath,
+        chapters: mergeChapters(series.chapters, scan)
+      }))
+      markSeriesMissing(id, false)
+      clearFailedThumbnails()
     },
     removeSeries(id) {
       update((lib) => {
@@ -267,8 +382,9 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     },
     setReaderPrefs(patch) {
       update((lib) => ({ ...lib, readerPrefs: { ...lib.readerPrefs, ...patch } }))
-    }
-  }), [update, mapSeries])
+    },
+    markSeriesMissing
+  }), [update, mapSeries, markSeriesMissing])
 
   useEffect(() => {
     setPageCountListener((seriesId, chapterKey, pageCount) => actions.setChapterMeta(seriesId, chapterKey, null, { pageCount }))
@@ -284,7 +400,10 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         for (const series of latest.current.series) {
           if (series.rootPath.toLowerCase() === rootPath.toLowerCase()) actions.rescanSeries(series.id, scan)
         }
-      }).catch((error) => console.error('Automatic folder rescan failed', rootPath, error))
+      }).catch((error) => {
+        console.error('Automatic folder rescan failed', rootPath, error)
+        for (const series of matches) actions.markSeriesMissing(series.id, true)
+      })
     })
   }, [actions])
 
@@ -301,7 +420,18 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     return off
   }, [ready, actions])
 
-  const value = useMemo(() => ({ library, ready, ...actions }), [library, ready, actions])
+  const value = useMemo(() => ({
+    library,
+    ready,
+    loadError,
+    retryLoad,
+    saveError,
+    retrySave,
+    storageNotice,
+    dismissNotice: () => setStorageNotice(null),
+    missingSeries,
+    ...actions
+  }), [library, ready, loadError, retryLoad, saveError, retrySave, storageNotice, missingSeries, actions])
   return <LibraryContext.Provider value={value}>{children}</LibraryContext.Provider>
 }
 

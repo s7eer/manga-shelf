@@ -1,11 +1,11 @@
 // Smoke test of the packaged build: library loads and a page renders under the production CSP.
 import { _electron as electron } from 'playwright'
 import { resolve } from 'node:path'
-import { ROOT } from './harness.mjs'
+import { ROOT, cleanEnv } from './harness.mjs'
 
 const app = await electron.launch({
   executablePath: resolve(ROOT, 'release/win-unpacked/Manga Shelf.exe'),
-  env: { ...process.env, MANGA_SHELF_USER_DATA: resolve(ROOT, '.tmp/userdata') }
+  env: cleanEnv({ MANGA_SHELF_USER_DATA: resolve(ROOT, '.tmp/userdata') })
 })
 const page = await app.firstWindow()
 const errors = []
