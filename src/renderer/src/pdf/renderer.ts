@@ -1,0 +1,233 @@
+import { documentPool } from './documents'
+
+export interface PageSize {
+  width: number
+  height: number
+}
+
+/** Long-edge cap for a rendered page bitmap. */
+export const MAX_EDGE = 4096
+/** At most this many rendered pages are kept… */
+const LRU_SIZE = 12
+/** …and at most this many bytes of bitmaps (high zoom on a big screen hits this first). */
+const LRU_BYTES = 160 * 1024 * 1024
+/** Never evict below this many pages (what is on screen plus the next spread). */
+const LRU_MIN = 4
+const CONCURRENCY = 2
+
+export const quantize = (pixels: number): number => Math.max(32, Math.ceil(pixels / 32) * 32)
+
+interface Task {
+  key: string
+  priority: number
+  prefetch: boolean
+  run: () => Promise<HTMLCanvasElement>
+  resolve: (canvas: HTMLCanvasElement) => void
+  reject: (error: unknown) => void
+}
+
+export class AbortedRender extends Error {
+  constructor() {
+    super('render dropped')
+  }
+}
+
+/** Page sizes (in PDF points, 1 pt = 1 px for these scans) per document URL. */
+const sizeCache = new Map<string, Map<number, PageSize>>()
+
+export async function getPageSize(url: string, page: number): Promise<PageSize> {
+  let sizes = sizeCache.get(url)
+  const known = sizes?.get(page)
+  if (known) return known
+  const { doc } = await documentPool.get(url)
+  const pdfPage = await doc.getPage(page)
+  const viewport = pdfPage.getViewport({ scale: 1 })
+  const size = { width: viewport.width, height: viewport.height }
+  if (!sizes) sizeCache.set(url, (sizes = new Map()))
+  sizes.set(page, size)
+  return size
+}
+
+export const peekPageSize = (url: string, page: number): PageSize | undefined => sizeCache.get(url)?.get(page)
+
+/**
+ * Renders pages to canvases at display size × devicePixelRatio and keeps an
+ * LRU of ~12 rendered pages.
+ */
+const bytesOf = (canvas: HTMLCanvasElement) => canvas.width * canvas.height * 4
+
+class PageRenderer {
+  private cache = new Map<string, HTMLCanvasElement>()
+  private cachedCanvases = new Set<HTMLCanvasElement>()
+  private cacheBytes = 0
+  private inflight = new Map<string, Promise<HTMLCanvasElement>>()
+  private queue: Task[] = []
+  private running = 0
+
+  private key(url: string, page: number, pixelWidth: number) {
+    return `${url}#${page}@${pixelWidth}`
+  }
+
+  /** A cached canvas for this page at exactly this width, if any. */
+  peek(url: string, page: number, pixelWidth: number): HTMLCanvasElement | undefined {
+    const key = this.key(url, page, quantize(pixelWidth))
+    const canvas = this.cache.get(key)
+    if (canvas) {
+      this.cache.delete(key)
+      this.cache.set(key, canvas)
+    }
+    return canvas
+  }
+
+  /** Any cached rendering of this page (used as a placeholder while re-rendering). */
+  peekAny(url: string, page: number): HTMLCanvasElement | undefined {
+    const prefix = `${url}#${page}@`
+    let found: HTMLCanvasElement | undefined
+    for (const [key, canvas] of this.cache) if (key.startsWith(prefix)) found = canvas
+    return found
+  }
+
+  render(url: string, page: number, pixelWidth: number, options: { priority?: number; prefetch?: boolean } = {}): Promise<HTMLCanvasElement> {
+    const width = quantize(pixelWidth)
+    const key = this.key(url, page, width)
+    const cached = this.peek(url, page, width)
+    if (cached) return Promise.resolve(cached)
+    const pending = this.inflight.get(key)
+    if (pending) {
+      const queued = this.queue.find((task) => task.key === key)
+      if (queued && !options.prefetch) {
+        queued.prefetch = false
+        queued.priority = Math.min(queued.priority, options.priority ?? 0)
+      }
+      return pending
+    }
+    const promise = new Promise<HTMLCanvasElement>((resolve, reject) => {
+      this.queue.push({
+        key,
+        priority: options.priority ?? 0,
+        prefetch: options.prefetch ?? false,
+        run: () => this.draw(url, page, width),
+        resolve,
+        reject
+      })
+    })
+    this.inflight.set(key, promise)
+    const forget = () => this.inflight.delete(key)
+    promise.then(forget, forget)
+    this.pump()
+    return promise
+  }
+
+  /** Drop queued (not yet started) prefetch work, e.g. after the reader moved. */
+  dropPrefetch(): void {
+    const keep: Task[] = []
+    for (const task of this.queue) {
+      if (task.prefetch) task.reject(new AbortedRender())
+      else keep.push(task)
+    }
+    this.queue = keep
+  }
+
+  /** Forget everything rendered from a document that was closed. */
+  forgetDocument(url: string): void {
+    for (const key of [...this.cache.keys()]) if (key.startsWith(`${url}#`)) this.evict(key)
+    sizeCache.delete(url)
+  }
+
+  /** Drop every rendered page (e.g. when leaving the reader). */
+  clear(): void {
+    this.dropPrefetch()
+    for (const key of [...this.cache.keys()]) this.evict(key)
+  }
+
+  /**
+   * Called when a canvas leaves the screen. If the LRU no longer holds it, free its
+   * bitmap right away instead of waiting for garbage collection (which rarely runs,
+   * because the JS heap stays tiny while the bitmaps — and their GPU copies — are large).
+   */
+  releaseIfUnused(canvas: Node | null | undefined): void {
+    if (!(canvas instanceof HTMLCanvasElement) || this.cachedCanvases.has(canvas) || canvas.isConnected) return
+    canvas.width = 0
+    canvas.height = 0
+  }
+
+  stats() {
+    return { cached: this.cache.size, canvasBytes: this.cacheBytes, queued: this.queue.length, running: this.running }
+  }
+
+  private pump(): void {
+    while (this.running < CONCURRENCY && this.queue.length) {
+      this.queue.sort((a, b) => Number(a.prefetch) - Number(b.prefetch) || a.priority - b.priority)
+      const task = this.queue.shift()!
+      this.running++
+      task
+        .run()
+        .then((canvas) => {
+          this.store(task.key, canvas)
+          task.resolve(canvas)
+        }, task.reject)
+        .finally(() => {
+          this.running--
+          this.pump()
+          if (!this.running && !this.queue.length) this.scheduleCleanup()
+        })
+    }
+  }
+
+  private cleanupTimer: number | undefined
+
+  /** When rendering goes idle, let pdf.js drop its per-page caches (worker and main thread). */
+  private scheduleCleanup() {
+    window.clearTimeout(this.cleanupTimer)
+    this.cleanupTimer = window.setTimeout(() => {
+      if (this.running || this.queue.length) return
+      void documentPool.cleanupAll()
+    }, 600)
+  }
+
+  private store(key: string, canvas: HTMLCanvasElement) {
+    if (this.cache.has(key)) this.evict(key)
+    this.cache.set(key, canvas)
+    this.cachedCanvases.add(canvas)
+    this.cacheBytes += bytesOf(canvas)
+    while (this.cache.size > LRU_MIN && (this.cache.size > LRU_SIZE || this.cacheBytes > LRU_BYTES)) {
+      this.evict(this.cache.keys().next().value as string)
+    }
+  }
+
+  private evict(key: string) {
+    const canvas = this.cache.get(key)
+    if (!canvas) return
+    this.cache.delete(key)
+    this.cachedCanvases.delete(canvas)
+    this.cacheBytes -= bytesOf(canvas)
+    // Still on screen? It is freed by releaseIfUnused() when it leaves.
+    this.releaseIfUnused(canvas)
+  }
+
+  private async draw(url: string, pageNumber: number, pixelWidth: number): Promise<HTMLCanvasElement> {
+    const { doc } = await documentPool.get(url)
+    const page = await doc.getPage(pageNumber)
+    try {
+      const base = page.getViewport({ scale: 1 })
+      let scale = pixelWidth / base.width
+      scale = Math.min(scale, MAX_EDGE / Math.max(base.width, base.height))
+      const viewport = page.getViewport({ scale })
+      const canvas = document.createElement('canvas')
+      canvas.width = Math.max(1, Math.round(viewport.width))
+      canvas.height = Math.max(1, Math.round(viewport.height))
+      canvas.className = 'page-canvas'
+      canvas.setAttribute('aria-hidden', 'true')
+      // A CPU-backed context keeps big scans out of GPU memory.
+      const canvasContext = canvas.getContext('2d', { alpha: false, willReadFrequently: true })!
+      await page.render({ canvas, canvasContext, viewport, background: '#ffffff' }).promise
+      return canvas
+    } finally {
+      // Release decoded images held for this page.
+      page.cleanup()
+    }
+  }
+}
+
+export const pageRenderer = new PageRenderer()
+documentPool.onEvict = (url) => pageRenderer.forgetDocument(url)

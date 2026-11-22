@@ -1,0 +1,47 @@
+import { useRef, type PointerEvent } from 'react'
+import type { Series } from '../../../shared/types'
+import { volumesOf } from '../state/library'
+import { useNav } from '../state/nav'
+import { prefersReducedMotion } from '../state/motion'
+import { Cover, plural } from './common'
+
+export function SeriesCard({ series }: { series: Series }) {
+  const { navigate } = useNav()
+  const ref = useRef<HTMLButtonElement>(null)
+  const volumes = volumesOf(series)
+
+  const tilt = (event: PointerEvent<HTMLButtonElement>) => {
+    const button = ref.current
+    if (!button || event.pointerType !== 'mouse' || prefersReducedMotion()) return
+    const box = button.getBoundingClientRect()
+    button.style.setProperty('--rx', `${(0.5 - (event.clientY - box.top) / box.height) * 12}deg`)
+    button.style.setProperty('--ry', `${((event.clientX - box.left) / box.width - 0.5) * 13}deg`)
+  }
+  const reset = () => {
+    ref.current?.style.removeProperty('--rx')
+    ref.current?.style.removeProperty('--ry')
+  }
+
+  return (
+    <button
+      ref={ref}
+      type="button"
+      className="series-card"
+      data-focus-key={`series-${series.id}`}
+      onClick={() => navigate({ name: 'shelf', seriesId: series.id })}
+      onPointerMove={tilt}
+      onPointerLeave={reset}
+    >
+      {volumes[0] && <Cover series={series} volume={volumes[0]} kind="card" />}
+      <span className="card-details">
+        <span>
+          <strong className="card-name">{series.title}</strong>
+          <span className="card-meta">
+            {plural(volumes.length, 'volume')} &#183; {plural(series.chapters.length, 'chapter')}
+          </span>
+        </span>
+        <span className="card-arrow" aria-hidden="true">&#8599;</span>
+      </span>
+    </button>
+  )
+}

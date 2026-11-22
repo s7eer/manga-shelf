@@ -1,0 +1,102 @@
+export type ReadingDirection = 'rtl' | 'ltr'
+export type ReaderMode = 'spread' | 'single' | 'vertical'
+export type FitMode = 'height' | 'width' | 'original'
+
+/** An alternate file for the same chapter (e.g. a colour edition). */
+export interface Variant {
+  name: string
+  file: string
+  pageCount?: number
+  /** 1-based page numbers that are wider than tall (pre-joined spreads). */
+  widePages?: number[]
+}
+
+export interface Chapter {
+  /** Stable id within a series, e.g. "37" or "31.5". */
+  key: string
+  number: number
+  label: string
+  /** File name relative to the series root. */
+  file: string
+  variants: Variant[]
+  pageCount?: number
+  widePages?: number[]
+}
+
+export interface Series {
+  id: string
+  title: string
+  rootPath: string
+  /** Whole-number chapters per volume; null = groups of 10. */
+  volumeMap: number[] | null
+  spreadOffset: boolean
+  readingDirection: ReadingDirection
+  chapters: Chapter[]
+  addedAt: number
+}
+
+export interface Progress {
+  chapterKey: string
+  page: number
+  /** null = the main file, otherwise a Variant name. */
+  variant: string | null
+  updatedAt: number
+}
+
+export interface ReaderPrefs {
+  mode: ReaderMode
+  fit: FitMode
+  zoom: number
+}
+
+export interface Library {
+  version: 1
+  series: Series[]
+  progress: Record<string, Progress>
+  /** seriesId → chapter keys that were read to the last page. */
+  read: Record<string, string[]>
+  readerPrefs: ReaderPrefs
+}
+
+/** Result of scanning a folder (no cached metadata yet). */
+export interface ScannedChapter {
+  key: string
+  number: number
+  label: string
+  file: string
+  variants: { name: string; file: string }[]
+}
+
+export interface ScanResult {
+  rootPath: string
+  folderName: string
+  chapters: ScannedChapter[]
+  /** A known default volume map for this folder, if any. */
+  suggestedVolumeMap: number[] | null
+}
+
+export interface LoadResult {
+  library: Library
+  /** File names (without directory) already present in the thumbnail cache. */
+  thumbnails: string[]
+}
+
+export interface MangaShelfApi {
+  pickFolder(): Promise<string | null>
+  scanFolder(path: string): Promise<ScanResult>
+  loadLibrary(): Promise<LoadResult>
+  saveLibrary(library: Library): Promise<void>
+  /** Synchronous save used while the window is unloading. */
+  saveLibrarySync(library: Library): void
+  saveThumbnail(name: string, bytes: Uint8Array): Promise<string>
+  setFullscreen(on: boolean): Promise<boolean>
+  onFullscreenChange(listener: (on: boolean) => void): () => void
+}
+
+export const emptyLibrary = (): Library => ({
+  version: 1,
+  series: [],
+  progress: {},
+  read: {},
+  readerPrefs: { mode: 'spread', fit: 'height', zoom: 1 }
+})

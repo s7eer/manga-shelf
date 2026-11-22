@@ -1,0 +1,72 @@
+import { useEffect, useRef, useState } from 'react'
+import { AbortedRender, pageRenderer } from '../pdf/renderer'
+
+interface Props {
+  url: string
+  page: number
+  /** CSS width of the box the page is drawn in. */
+  width: number
+  priority?: number
+  onError?: (error: unknown) => void
+}
+
+export const pixelWidth = (cssWidth: number): number => cssWidth * (window.devicePixelRatio || 1)
+
+/** Put `next` in the host (or empty it) and free whatever was there if nothing else uses it. */
+function show(host: HTMLElement, next: HTMLCanvasElement | null) {
+  const previous = host.firstChild
+  if (previous === next) return
+  if (next) host.replaceChildren(next)
+  else host.replaceChildren()
+  pageRenderer.releaseIfUnused(previous)
+}
+
+/**
+ * Shows a page rendered at its display size × devicePixelRatio. While a new
+ * size renders, any older rendering of the same page is shown stretched.
+ */
+export function PageCanvas({ url, page, width, priority = 0, onError }: Props) {
+  const host = useRef<HTMLSpanElement>(null)
+  const [settledWidth, setSettledWidth] = useState(width)
+
+  // Debounce size changes (zooming, resizing) when something is already on screen.
+  useEffect(() => {
+    if (width === settledWidth) return
+    const hasPlaceholder = !!host.current?.firstChild
+    if (!hasPlaceholder) { setSettledWidth(width); return }
+    const id = window.setTimeout(() => setSettledWidth(width), 140)
+    return () => window.clearTimeout(id)
+  }, [width, settledWidth])
+
+  useEffect(() => {
+    const element = host.current
+    if (!element) return
+    let cancelled = false
+    const target = pixelWidth(settledWidth)
+    const ready = pageRenderer.peek(url, page, target)
+    if (ready) {
+      show(element, ready)
+      return
+    }
+    const placeholder = pageRenderer.peekAny(url, page)
+    if (placeholder) show(element, placeholder)
+    else if (element.firstChild && !(element.firstChild as HTMLCanvasElement).width) show(element, null)
+    pageRenderer
+      .render(url, page, target, { priority })
+      .then((canvas) => {
+        if (!cancelled) show(element, canvas)
+      })
+      .catch((error) => {
+        if (!cancelled && !(error instanceof AbortedRender)) onError?.(error)
+      })
+    return () => { cancelled = true }
+  }, [url, page, settledWidth, priority, onError])
+
+  // On unmount, detach the canvas and free it unless the cache still holds it.
+  useEffect(() => {
+    const element = host.current
+    return () => { if (element) show(element, null) }
+  }, [])
+
+  return <span className="page-host" ref={host} />
+}

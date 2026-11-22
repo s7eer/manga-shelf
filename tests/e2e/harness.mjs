@@ -1,0 +1,33 @@
+import { _electron as electron } from 'playwright'
+import electronPath from 'electron'
+import { mkdirSync, rmSync } from 'node:fs'
+import { resolve } from 'node:path'
+
+export const ROOT = resolve(import.meta.dirname, '../..')
+export const SHOTS = resolve(ROOT, '.tmp/shots')
+mkdirSync(SHOTS, { recursive: true })
+
+/** Launch the built app (out/) with an isolated userData folder. */
+export async function launchApp({ userData = resolve(ROOT, '.tmp/userdata'), fresh = false, pick, env = {} } = {}) {
+  if (fresh) rmSync(userData, { recursive: true, force: true })
+  mkdirSync(userData, { recursive: true })
+  const app = await electron.launch({
+    executablePath: electronPath,
+    args: [ROOT],
+    env: { ...process.env, MANGA_SHELF_USER_DATA: userData, ...(pick ? { MANGA_SHELF_PICK: pick } : {}), ...env, ELECTRON_RENDERER_URL: '' }
+  })
+  const page = await app.firstWindow()
+  page.on('console', (msg) => { if (msg.type() === 'error' || msg.type() === 'warning') console.log(`[renderer ${msg.type()}]`, msg.text()) })
+  page.on('pageerror', (error) => console.log('[pageerror]', error.message))
+  await page.waitForLoadState('domcontentloaded')
+  return { app, page }
+}
+
+export async function launchPrototype() {
+  const app = await electron.launch({ executablePath: electronPath, args: [resolve(ROOT, 'tests/e2e/prototype-main.cjs')] })
+  const page = await app.firstWindow()
+  await page.waitForLoadState('load')
+  return { app, page }
+}
+
+export const shot = (page, name) => page.screenshot({ path: resolve(SHOTS, `${name}.png`) })

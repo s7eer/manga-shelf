@@ -1,0 +1,192 @@
+/* Additions on top of the prototype stylesheet (prototype.css is kept verbatim). */
+
+html { background: var(--bg); }
+body { min-height: 100vh; }
+img { display: block; }
+
+/* Real cover art replaces the prototype's canvas art. */
+.cover .cover-art, .hero-art .hero-cover {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  z-index: -1;
+  user-select: none;
+}
+.cover .cover-art { object-position: center 20%; }
+.detail-cover .cover-art { object-position: center top; }
+.hero-art .hero-cover { object-position: center 22%; }
+
+/* Library */
+.shelf-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; }
+.reader-control.small { padding: 5px 9px; font-size: 12px; }
+
+/* Dialogs share the prototype's #add-dialog look. */
+.app-dialog {
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--dim);
+  border-radius: 10px;
+  padding: 22px;
+  width: min(calc(100% - 32px), 440px);
+  box-shadow: 0 15px 35px var(--shadow);
+}
+.app-dialog::backdrop { background: var(--shadow); }
+.add-label textarea {
+  min-width: 0;
+  width: 100%;
+  border: 1px solid var(--dim);
+  border-radius: 5px;
+  padding: 8px;
+  background: var(--bg);
+  color: var(--text);
+  font: 400 13px/1.45 var(--mono);
+  resize: vertical;
+}
+.add-label textarea:focus-visible { outline: 2px solid var(--red); outline-offset: 2px; }
+.add-label input:disabled { opacity: .5; }
+.folder-row { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.folder-path {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+  font: 400 12px/1.4 var(--mono);
+}
+.dialog-error { color: var(--red); font-size: 13px; margin-block: 0 12px; }
+.settings-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin: 14px 0; padding: 0; border: 0; }
+.settings-actions { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-block-start: 18px; }
+.check { display: inline-flex; align-items: center; gap: 7px; color: var(--soft); font-size: 13px; }
+.check input { accent-color: var(--red); width: 15px; height: 15px; }
+.check input:focus-visible { outline: 2px solid var(--red); outline-offset: 3px; }
+.reader-control.danger { border-color: var(--rose); color: var(--red); }
+
+/* Detail: chapter rows */
+.chapter-row { display: flex; align-items: stretch; min-width: 0; }
+.chapter-row .chapter-button { flex: 1; min-width: 0; }
+.chapter-label { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+.chapter-check { color: var(--leaf); font-weight: 600; }
+.chapter-end { display: inline-flex; align-items: baseline; gap: 8px; white-space: nowrap; }
+.chapter-pages { color: var(--dim); font: 500 11px/1 var(--mono); }
+.chapter-button:hover .chapter-pages { color: var(--muted); }
+.chapter-variant {
+  flex: none;
+  align-self: center;
+  margin-inline-start: 6px;
+  padding: 2px 6px;
+  border: 1px solid var(--rose);
+  border-radius: 3px;
+  background: none;
+  color: var(--red);
+  font: 600 10px/1.4 var(--mono);
+  letter-spacing: .08em;
+  text-transform: uppercase;
+}
+.chapter-variant:hover { background: var(--maroon); }
+
+/* Reader */
+.reader-chrome { display: grid; }
+.reader-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-block: -2px 14px;
+}
+.seg { display: inline-flex; }
+.seg > .reader-control { border-radius: 0; margin-inline-start: -1px; }
+.seg > .reader-control:first-child { border-radius: 6px 0 0 6px; margin-inline-start: 0; }
+.seg > .reader-control:last-child { border-radius: 0 6px 6px 0; }
+.reader-control[aria-pressed="true"] {
+  background: var(--maroon);
+  border-color: var(--rose);
+  color: var(--text);
+  position: relative;
+}
+.zoom-value { min-width: 54px; font-family: var(--mono); font-weight: 500; }
+.key-hint {
+  display: inline-grid;
+  place-items: center;
+  min-width: 16px;
+  height: 16px;
+  border: 1px solid var(--dim);
+  border-radius: 3px;
+  font: 500 9px/1 var(--mono);
+  color: var(--muted);
+}
+.title-variant { color: var(--red); }
+
+.reader-viewport {
+  display: flex;
+  overflow: auto;
+  scrollbar-color: var(--dim) var(--bg);
+  outline: none;
+}
+.reader-viewport.mode-vertical { display: block; }
+.reader-stage {
+  display: flex;
+  max-width: none;
+  flex: none;
+  margin: auto;
+  grid-template-columns: none;
+}
+.reader-stage .page-button {
+  flex: none;
+  aspect-ratio: auto;
+  overflow: hidden;
+  border-radius: 0;
+}
+.reader-stage .page-button.is-left { border-radius: 5px 0 0 5px; background: linear-gradient(90deg, var(--paper-light) 84%, var(--paper)); }
+.reader-stage .page-button.is-right { border-radius: 0 5px 5px 0; background: linear-gradient(90deg, var(--paper), var(--paper-light) 16%); }
+.reader-stage .page-button.is-solo { border-radius: 5px; background: var(--paper-light); }
+.reader-stage.is-loading { opacity: .5; }
+.reader-stage.is-loading .page-button { flex: 1; height: 100%; }
+.page-host { position: absolute; inset: 0; display: block; }
+.page-host canvas, .page-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.page-button .folio {
+  left: auto;
+  right: auto;
+  bottom: 6px;
+  inset-inline: 8px auto;
+  width: max-content;
+  padding: 2px 6px;
+  border-radius: 3px;
+  background: var(--shadow);
+  color: var(--text);
+  opacity: 0;
+  transition: opacity .18s;
+  z-index: 1;
+}
+.page-button:hover .folio, .page-button:focus-visible .folio { opacity: 1; }
+.flip-leaf .flip-face { overflow: hidden; border-radius: 0; }
+.flip-face canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+
+.end-card { display: grid; place-items: center; text-align: center; }
+.end-card .end-inner { display: grid; gap: 10px; justify-items: center; padding: 12%; }
+.end-card .eyebrow { color: var(--rose); }
+.end-card .end-title { font: 800 clamp(26px, 4vw, 46px)/.95 var(--display); text-transform: uppercase; color: var(--panel-ink); }
+.end-card .micro { color: var(--panel-dark); }
+.end-card:hover:not(:disabled) .end-title { color: var(--rose); }
+
+.vertical-pages { display: grid; justify-items: center; gap: 10px; padding-block: 8px 24px; }
+.vertical-pages .vpage { aspect-ratio: auto; border-radius: 3px; flex: none; overflow: hidden; }
+.vertical-end { display: grid; justify-items: center; gap: 12px; padding: 36px 16px 48px; }
+.reader-message { margin: auto; color: var(--red); max-width: 520px; text-align: center; }
+
+.reader-bottom { margin-block-start: 10px; max-width: none; margin-inline: auto; }
+
+/* Fullscreen hides the app chrome. */
+.shell.is-fullscreen { width: 100%; padding-block-end: 0; }
+.shell.is-fullscreen .topbar,
+.shell.is-fullscreen .footer,
+.shell.is-fullscreen .reader-chrome { display: none; }
+.shell.is-fullscreen .reader-bottom { margin-block-start: 6px; }
+
+/* Hide the footer under the reader so the pages get the space. */
+.shell:has(#reader) .footer { display: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  .flip-leaf { display: none; }
+}

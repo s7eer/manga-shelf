@@ -1,0 +1,530 @@
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
+import { buildSteps, stepCounter, stepIndexForPage, type Step } from '../../../shared/spreads'
+import { variantLabel } from '../../../shared/scan-rules'
+import type { ReaderMode, FitMode } from '../../../shared/types'
+import { useLibrary, volumesOf, type ChapterMeta } from '../state/library'
+import { useNav, type Route } from '../state/nav'
+import { prefersReducedMotion } from '../state/motion'
+import { documentPool } from '../pdf/documents'
+import { getPageSize, pageRenderer, peekPageSize } from '../pdf/renderer'
+import { computeLayout, composeHalf, type Layout } from '../reader/layout'
+import { PageCanvas, pixelWidth } from '../reader/PageCanvas'
+import { FlipLeaf, type FlipSpec } from '../reader/FlipLeaf'
+import { chapterSource, useChapterInfo, type ChapterInfo } from '../reader/useChapter'
+import { VerticalPages, type VerticalApi } from '../reader/VerticalPages'
+import { SeriesTitle } from '../components/common'
+
+type ReaderRoute = Extract<Route, { name: 'reader' }>
+
+const MODES: { value: ReaderMode; label: string }[] = [
+  { value: 'spread', label: 'Spread' },
+  { value: 'single', label: 'Single page' },
+  { value: 'vertical', label: 'Vertical scroll' }
+]
+const FITS: { value: FitMode; label: string }[] = [
+  { value: 'height', label: 'Fit height' },
+  { value: 'width', label: 'Fit width' },
+  { value: 'original', label: 'Original' }
+]
+const clampZoom = (zoom: number) => Math.round(Math.min(5, Math.max(0.25, zoom)) * 100) / 100
+
+interface Props {
+  route: ReaderRoute
+  fullscreen: boolean
+  setFullscreen(on: boolean): void
+}
+
+export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
+  const { library, setProgress, markRead, setChapterMeta, setReaderPrefs, updateSeries } = useLibrary()
+  const { back, stack } = useNav()
+  const series = library.series.find((s) => s.id === route.seriesId)
+  const [chapterKey, setChapterKey] = useState(route.chapterKey)
+  const [variant, setVariant] = useState<string | null>(route.variant)
+  /** Anchor page. -1 = last page (resolved once the page count is known); pageCount + 1 = end card. */
+  const [pos, setPos] = useState(Math.max(1, route.page))
+  const [sizeTick, setSizeTick] = useState(0)
+  const [flip, setFlip] = useState<FlipSpec | null>(null)
+  const [pending, setPending] = useState(false)
+  const [renderError, setRenderError] = useState<string | null>(null)
+  const [available, setAvailable] = useState({ width: 900, height: 640 })
+  const viewportRef = useRef<HTMLDivElement>(null)
+  const headRef = useRef<HTMLDivElement>(null)
+  const bottomRef = useRef<HTMLDivElement>(null)
+  const verticalApi = useRef<VerticalApi>(null)
+  const busy = useRef(false)
+  const flipId = useRef(0)
+
+  const chapters = series?.chapters ?? []
+  const chapterIndex = chapters.findIndex((c) => c.key === chapterKey)
+  const chapter = chapters[chapterIndex]
+  const nextChapter = chapters[chapterIndex + 1]
+  const prevChapter = chapterIndex > 0 ? chapters[chapterIndex - 1] : undefined
+  const volumes = useMemo(() => (series ? volumesOf(series) : []), [series])
+  const volume = volumes.find((v) => v.chapters.some((c) => c.key === chapterKey))
+  const nextVolume = nextChapter ? volumes.find((v) => v.chapters.includes(nextChapter)) : undefined
+  const { mode, fit, zoom } = library.readerPrefs
+  const direction = series?.readingDirection ?? 'rtl'
+  const rtl = direction === 'rtl'
+  const offset = series?.spreadOffset ?? false
+
+  const saveMeta = useCallback(
+    (key: string, v: string | null, meta: ChapterMeta) => { if (series) setChapterMeta(series.id, key, v, meta) },
+    [series?.id, setChapterMeta] // eslint-disable-line react-hooks/exhaustive-deps
+  )
+  const { info, error } = useChapterInfo(series, chapter, variant, pos, saveMeta)
+
+  // Resolve "last page" and clamp after the page count is known (e.g. variant switch).
+  useEffect(() => {
+    if (!info) return
+    if (pos === -1) setPos(info.pageCount)
+    else if (pos > info.pageCount + 1) setPos(info.pageCount)
+  }, [info, pos])
+
+  const steps = useMemo<Step[]>(
+    () => (info ? buildSteps(info.pageCount, info.wide, { mode: mode === 'single' ? 'single' : 'spread', offset }) : []),
+    [info, mode, offset]
+  )
+  const stepIndex = info && steps.length ? (pos > info.pageCount ? steps.length - 1 : stepIndexForPage(steps, Math.max(1, pos))) : 0
+  const step = steps[stepIndex]
+
+  /* ---------- measuring the space for pages ---------- */
+  useLayoutEffect(() => {
+    const measure = () => {
+      const viewport = viewportRef.current
+      if (!viewport) return
+      const top = viewport.getBoundingClientRect().top + window.scrollY
+      const bottom = bottomRef.current?.offsetHeight ?? 40
+      const height = Math.max(220, Math.floor(window.innerHeight - top - bottom - (fullscreen ? 14 : 30)))
+      const width = Math.max(200, viewport.clientWidth)
+      setAvailable((old) => (old.width === width && old.height === height ? old : { width, height }))
+    }
+    measure()
+    const observer = new ResizeObserver(measure)
+    if (headRef.current) observer.observe(headRef.current)
+    window.addEventListener('resize', measure)
+    return () => { observer.disconnect(); window.removeEventListener('resize', measure) }
+  }, [fullscreen, mode])
+
+  const sizeOf = useCallback((page: number) => (info ? peekPageSize(info.url, page) : undefined), [info, sizeTick]) // eslint-disable-line react-hooks/exhaustive-deps
+  const layoutFor = useCallback(
+    (s: Step): Layout => computeLayout({ step: s, sizeOf, available, fit, zoom, direction }),
+    [sizeOf, available, fit, zoom, direction]
+  )
+  const layout = step ? layoutFor(step) : null
+
+  /* ---------- page sizes for the visible and upcoming steps ---------- */
+  useEffect(() => {
+    if (!info || !steps.length) return
+    let cancelled = false
+    const wanted = mode === 'vertical'
+      ? Array.from({ length: info.pageCount }, (_, i) => i + 1)
+      : steps.slice(Math.max(0, stepIndex - 1), stepIndex + 3).flatMap((s) => s.pages)
+    const missing = wanted.filter((page) => !peekPageSize(info.url, page))
+    if (!missing.length) return
+    ;(async () => {
+      let count = 0
+      for (const page of missing) {
+        await getPageSize(info.url, page)
+        if (cancelled) return
+        if (++count % 4 === 0) setSizeTick((t) => t + 1)
+      }
+      setSizeTick((t) => t + 1)
+    })().catch(() => {})
+    return () => { cancelled = true }
+  }, [info, steps, stepIndex, mode])
+
+  /* ---------- pre-render the next two spreads (and the previous one) ---------- */
+  useEffect(() => {
+    if (!info || !step || mode === 'vertical') return
+    let cancelled = false
+    pageRenderer.dropPrefetch()
+    const timer = window.setTimeout(async () => {
+      for (const k of [1, 2, -1]) {
+        const s = steps[stepIndex + k]
+        if (!s || cancelled) continue
+        try {
+          for (const page of s.pages) await getPageSize(info.url, page)
+        } catch { return }
+        if (cancelled) return
+        for (const box of layoutFor(s).boxes) {
+          if (box.kind === 'page' && box.page) {
+            pageRenderer.render(info.url, box.page, pixelWidth(box.width), { prefetch: true, priority: k }).catch(() => {})
+          }
+        }
+      }
+      // Near the end: open the next chapter and render its first page.
+      if (series && nextChapter && stepIndex >= steps.length - 2 && !cancelled) {
+        const source = chapterSource(series, nextChapter, null)
+        try {
+          await documentPool.get(source.url)
+          const first = await getPageSize(source.url, 1)
+          if (cancelled) return
+          const s: Step = { pages: [1], end: false }
+          const l = computeLayout({ step: s, sizeOf: () => first, available, fit, zoom, direction })
+          pageRenderer.render(source.url, 1, pixelWidth(l.boxes[0].width), { prefetch: true, priority: 3 }).catch(() => {})
+        } catch { /* best effort */ }
+      }
+    }, 60)
+    return () => { cancelled = true; window.clearTimeout(timer) }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [info, stepIndex, steps, layoutFor, mode, nextChapter?.key])
+
+  /* ---------- progress and read marks ---------- */
+  useEffect(() => {
+    if (!series || !info || !step || mode === 'vertical') return
+    const page = step.pages.length ? Math.max(...step.pages) : info.pageCount
+    setProgress(series.id, { chapterKey, page, variant })
+    if (step.end || step.pages.includes(info.pageCount)) markRead(series.id, chapterKey)
+  }, [series?.id, info, step, chapterKey, variant, mode]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const onVerticalPage = useCallback((page: number) => {
+    if (!series || !info) return
+    setPos(page)
+    setProgress(series.id, { chapterKey, page: Math.min(page, info.pageCount), variant })
+  }, [series?.id, info, chapterKey, variant]) // eslint-disable-line react-hooks/exhaustive-deps
+  const onLastPageSeen = useCallback(() => { if (series) markRead(series.id, chapterKey) }, [series?.id, chapterKey]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  /* ---------- navigation ---------- */
+  const goChapter = useCallback((delta: 1 | -1, where: 'first' | 'last' = 'first') => {
+    const target = chapters[chapterIndex + delta]
+    if (!target) return
+    pageRenderer.dropPrefetch()
+    setFlip(null)
+    setChapterKey(target.key)
+    setVariant(null)
+    setPos(where === 'last' ? -1 : 1)
+    viewportRef.current?.scrollTo({ top: 0, left: 0 })
+  }, [chapters, chapterIndex])
+
+  const canNext = !!info && (stepIndex < steps.length - 1 || !!nextChapter)
+  const canPrev = !!info && (stepIndex > 0 || !!prevChapter)
+
+  const turn = useCallback(async (delta: 1 | -1) => {
+    if (!info || busy.current || flip) return
+    if (mode === 'vertical') { verticalApi.current?.go(delta); return }
+    const target = stepIndex + delta
+    if (target < 0) { goChapter(-1, 'last'); return }
+    if (target >= steps.length) { goChapter(1); return }
+    const nextStep = steps[target]
+    const newPos = nextStep.pages.length ? nextStep.pages[0] : info.pageCount + 1
+    busy.current = true
+    const slow = window.setTimeout(() => setPending(true), 150)
+    try {
+      for (const page of nextStep.pages) await getPageSize(info.url, page)
+      const newLayout = layoutFor(nextStep)
+      const rendered = new Map<number, HTMLCanvasElement>()
+      await Promise.all(newLayout.boxes.map(async (box) => {
+        if (box.kind === 'page' && box.page) rendered.set(box.page, await pageRenderer.render(info.url, box.page, pixelWidth(box.width), { priority: -1 }))
+      }))
+      if (layout && !prefersReducedMotion()) {
+        const side: 'left' | 'right' = (delta > 0) === rtl ? 'left' : 'right'
+        const oldCanvas = (page: number) => {
+          const box = layout.boxes.find((b) => b.page === page)
+          return (box && pageRenderer.peek(info.url, page, pixelWidth(box.width))) || pageRenderer.peekAny(info.url, page)
+        }
+        const endLabel = 'End of chapter'
+        const front = composeHalf(layout, oldCanvas, side, endLabel)
+        const backFace = composeHalf(newLayout, (page) => rendered.get(page), side === 'left' ? 'right' : 'left', endLabel)
+        const spine = newLayout.width / 2
+        const width = layout.width / 2
+        setFlip({
+          id: ++flipId.current,
+          side,
+          front,
+          back: backFace,
+          left: side === 'left' ? spine - width : spine,
+          top: (newLayout.height - layout.height) / 2,
+          width,
+          height: layout.height
+        })
+      }
+      setPos(newPos)
+      setRenderError(null)
+    } catch (e) {
+      setRenderError(e instanceof Error ? e.message : String(e))
+      setPos(newPos)
+    } finally {
+      window.clearTimeout(slow)
+      setPending(false)
+      busy.current = false
+    }
+  }, [info, flip, mode, stepIndex, steps, goChapter, layoutFor, layout, rtl])
+
+  const goToPage = useCallback((page: number) => {
+    if (!info) return
+    setFlip(null)
+    if (mode === 'vertical') verticalApi.current?.goTo(page)
+    else setPos(Math.min(info.pageCount, Math.max(1, page)))
+  }, [info, mode])
+
+  const zoomBy = useCallback((factor: number) => setReaderPrefs({ zoom: clampZoom(zoom * factor) }), [zoom, setReaderPrefs])
+  const toggleFullscreen = useCallback(() => setFullscreen(!fullscreen), [fullscreen, setFullscreen])
+
+  /* ---------- keyboard ---------- */
+  const keyHandler = useRef<(event: KeyboardEvent) => void>(() => {})
+  keyHandler.current = (event: KeyboardEvent) => {
+    if (event.defaultPrevented || document.querySelector('dialog[open]')) return
+    const target = event.target as HTMLElement | null
+    if (target && /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)) return
+    if (event.altKey || event.metaKey) return
+    if (event.ctrlKey) {
+      if (event.key === '=' || event.key === '+') { event.preventDefault(); zoomBy(1.1) }
+      else if (event.key === '-') { event.preventDefault(); zoomBy(1 / 1.1) }
+      else if (event.key === '0') { event.preventDefault(); setReaderPrefs({ zoom: 1 }) }
+      return
+    }
+    const next = () => { event.preventDefault(); void turn(1) }
+    const prev = () => { event.preventDefault(); void turn(-1) }
+    switch (event.key) {
+      case 'ArrowLeft': return rtl ? next() : prev()
+      case 'ArrowRight': return rtl ? prev() : next()
+      case 'PageDown': return next()
+      case 'PageUp': return prev()
+      case ' ': return event.shiftKey ? prev() : next()
+      case 'Home': event.preventDefault(); return goToPage(1)
+      case 'End': event.preventDefault(); return goToPage(info?.pageCount ?? 1)
+      case 'f': case 'F': event.preventDefault(); return toggleFullscreen()
+      case '+': case '=': event.preventDefault(); return zoomBy(1.1)
+      case '-': case '_': event.preventDefault(); return zoomBy(1 / 1.1)
+      case '0': event.preventDefault(); return setReaderPrefs({ zoom: 1 })
+      case 'Escape':
+        event.preventDefault()
+        if (fullscreen) setFullscreen(false)
+        else back()
+        return
+    }
+  }
+  useEffect(() => {
+    const listener = (event: KeyboardEvent) => keyHandler.current(event)
+    document.addEventListener('keydown', listener)
+    return () => document.removeEventListener('keydown', listener)
+  }, [])
+
+  // Ctrl + wheel zoom.
+  useEffect(() => {
+    const viewport = viewportRef.current
+    if (!viewport) return
+    const onWheel = (event: WheelEvent) => {
+      if (!event.ctrlKey) return
+      event.preventDefault()
+      zoomBy(event.deltaY < 0 ? 1.1 : 1 / 1.1)
+    }
+    viewport.addEventListener('wheel', onWheel, { passive: false })
+    return () => viewport.removeEventListener('wheel', onWheel)
+  }, [zoomBy])
+
+  // Leaving the reader ends fullscreen and releases rendered pages and open PDFs.
+  useEffect(() => () => setFullscreen(false), [setFullscreen])
+  useEffect(() => () => {
+    pageRenderer.clear()
+    void documentPool.destroyAll()
+  }, [])
+
+  if (!series || !chapter) {
+    return <p className="micro">This chapter is no longer in your library.</p>
+  }
+
+  const previousEntry = stack[stack.length - 2]?.route
+  const backLabel = previousEntry?.name === 'detail' ? `Volume ${previousEntry.volume}`
+    : previousEntry?.name === 'shelf' ? 'Bookshelf' : 'Library'
+  const nextLabel = nextChapter ? nextChapter.label : null
+  const hint = rtl ? 'Read right to left · ← next · → previous' : 'Read left to right → next · ← previous'
+  const counter = error ? 'Could not open this chapter' : !info || !step ? 'Loading…'
+    : mode === 'vertical' ? (pos > info.pageCount ? 'End of chapter' : `Page ${Math.max(1, pos)} of ${info.pageCount}`)
+    : stepCounter(step, info.pageCount)
+
+  const nextButton = (
+    <button type="button" className="reader-control" id="next" disabled={!canNext} onClick={() => void turn(1)}>
+      {rtl && <span aria-hidden="true">&#8592;</span>} Next {!rtl && <span aria-hidden="true">&#8594;</span>}
+    </button>
+  )
+  const prevButton = (
+    <button type="button" className="reader-control" id="previous" disabled={!canPrev} onClick={() => void turn(-1)}>
+      {!rtl && <span aria-hidden="true">&#8592;</span>} Previous {rtl && <span aria-hidden="true">&#8594;</span>}
+    </button>
+  )
+
+  const onBoxClick = (index: number, count: number) => (event: MouseEvent<HTMLButtonElement>) => {
+    let leftSide = index === 0
+    if (count === 1) {
+      const box = event.currentTarget.getBoundingClientRect()
+      leftSide = event.clientX < box.left + box.width / 2
+    }
+    const forward = leftSide === rtl
+    void turn(forward ? 1 : -1)
+  }
+
+  return (
+    <div className={`reader${fullscreen ? ' is-fullscreen' : ''}`}>
+      <div className="reader-chrome" ref={headRef}>
+        <div className="nav-row">
+          <button type="button" className="back" id="reader-back" data-back onClick={back}>
+            <span aria-hidden="true">&#8592;</span> {backLabel}
+          </button>
+        </div>
+        <div className="reader-head">
+          <div>
+            <p className="eyebrow" id="reader-series"><SeriesTitle title={series.title} /></p>
+            <h1 className="section-title" id="reader-title">
+              {chapter.label}
+              {variant && <span className="title-variant"> &#183; {variantLabel(variant)}</span>}
+            </h1>
+          </div>
+          <p className="reader-hint" id="reader-hint">{hint}{volume ? ` · Volume ${volume.number}` : ''}</p>
+        </div>
+        <ReaderTools
+          mode={mode} fit={fit} zoom={zoom} rtl={rtl} offset={offset} fullscreen={fullscreen}
+          variants={chapter.variants.map((v) => v.name)} variant={variant}
+          onMode={(value) => { setFlip(null); setReaderPrefs({ mode: value }) }}
+          onFit={(value) => setReaderPrefs({ fit: value })}
+          onZoom={zoomBy}
+          onZoomReset={() => setReaderPrefs({ zoom: 1 })}
+          onDirection={() => updateSeries(series.id, { readingDirection: rtl ? 'ltr' : 'rtl' })}
+          onOffset={() => updateSeries(series.id, { spreadOffset: !offset })}
+          onVariant={(value) => { setFlip(null); setVariant(value) }}
+          onFullscreen={toggleFullscreen}
+        />
+      </div>
+
+      <div
+        className={`reader-viewport mode-${mode}`}
+        ref={viewportRef}
+        style={{ height: available.height }}
+        role="group"
+        aria-label={mode === 'vertical' ? 'Manga pages' : 'Manga spread'}
+        aria-describedby="reader-hint"
+      >
+        {error && <p className="reader-message" role="alert">Could not open {chapter.file}: {error}</p>}
+        {!error && info && mode === 'vertical' && (
+          <VerticalPages
+            info={info} sizeTick={sizeTick} available={available} fit={fit} zoom={zoom}
+            startPage={Math.min(info.pageCount, Math.max(1, pos === -1 ? info.pageCount : pos))}
+            viewport={viewportRef} apiRef={verticalApi} nextLabel={nextLabel}
+            onPage={onVerticalPage} onLastPageSeen={onLastPageSeen} onNextChapter={() => goChapter(1)}
+          />
+        )}
+        {!error && mode !== 'vertical' && (
+          info && layout && step ? (
+            <div className="reader-stage" id="spread" style={{ width: layout.width, height: layout.height }} data-pages={step.pages.join(',')}>
+              {layout.boxes.map((box, index) => {
+                const count = layout.boxes.length
+                const leftSide = index === 0
+                const forward = count === 1 ? null : leftSide === rtl
+                const solo = count === 1 ? ' is-solo' : ''
+                const edge = count > 1 ? (index === 0 ? ' is-left' : ' is-right') : ''
+                if (box.kind === 'end') {
+                  return (
+                    <button key="end" type="button" className={`page-button end-card${solo}${edge}`}
+                      style={{ width: box.width, height: box.height }}
+                      disabled={!nextChapter}
+                      onClick={() => goChapter(1)}
+                      aria-label={nextChapter ? `End of chapter. Continue to ${nextChapter.label}` : 'End of series'}>
+                      <span className="end-inner">
+                        <span className="eyebrow">End of chapter</span>
+                        {nextChapter ? (
+                          <>
+                            <strong className="end-title">{nextChapter.label} <span aria-hidden="true">{rtl ? '←' : '→'}</span></strong>
+                            <span className="micro">{nextVolume && nextVolume !== volume ? `Volume ${nextVolume.number} · ` : ''}Continue reading</span>
+                          </>
+                        ) : (
+                          <strong className="end-title">End of series</strong>
+                        )}
+                      </span>
+                    </button>
+                  )
+                }
+                const label = `Page ${box.page}`
+                const action = forward === null ? 'click a side to turn' : forward ? 'next spread' : 'previous spread'
+                const disabled = forward === null ? false : forward ? !canNext : !canPrev
+                return (
+                  <button key={box.page} type="button" className={`page-button${solo}${edge}`}
+                    style={{ width: box.width, height: box.height }}
+                    disabled={disabled}
+                    aria-label={`${label}, ${action}`}
+                    onClick={onBoxClick(index, count)}>
+                    <PageCanvas url={info.url} page={box.page!} width={box.width} onError={(e) => setRenderError(String(e))} />
+                    <span className="folio" aria-hidden="true">{label}</span>
+                  </button>
+                )
+              })}
+              {flip && <FlipLeaf key={flip.id} spec={flip} onDone={() => setFlip((f) => (f?.id === flip.id ? null : f))} />}
+            </div>
+          ) : (
+            <div className="reader-stage is-loading" style={{ width: Math.round(available.height * 1.38), height: available.height }} aria-busy="true">
+              <span className="page-button is-left" /><span className="page-button is-right" />
+            </div>
+          )
+        )}
+      </div>
+
+      <div className="reader-bottom" ref={bottomRef} style={{ maxWidth: mode === 'vertical' || !layout ? undefined : Math.max(520, Math.min(layout.width, available.width)) }}>
+        {rtl ? nextButton : prevButton}
+        <p className="reader-counter" id="counter" aria-live="polite">
+          {counter}{pending ? ' · loading' : ''}{renderError ? ' · render error' : ''}
+        </p>
+        {rtl ? prevButton : nextButton}
+      </div>
+    </div>
+  )
+}
+
+interface ToolsProps {
+  mode: ReaderMode
+  fit: FitMode
+  zoom: number
+  rtl: boolean
+  offset: boolean
+  fullscreen: boolean
+  variants: string[]
+  variant: string | null
+  onMode(mode: ReaderMode): void
+  onFit(fit: FitMode): void
+  onZoom(factor: number): void
+  onZoomReset(): void
+  onDirection(): void
+  onOffset(): void
+  onVariant(variant: string | null): void
+  onFullscreen(): void
+}
+
+function ReaderTools(props: ToolsProps) {
+  const { mode, fit, zoom, rtl, offset, fullscreen, variants, variant } = props
+  return (
+    <div className="reader-tools" role="toolbar" aria-label="Reader options">
+      <div className="seg" role="group" aria-label="Layout">
+        {MODES.map((m) => (
+          <button key={m.value} type="button" className="reader-control small" aria-pressed={mode === m.value} onClick={() => props.onMode(m.value)}>{m.label}</button>
+        ))}
+      </div>
+      <div className="seg" role="group" aria-label="Fit">
+        {FITS.map((f) => (
+          <button key={f.value} type="button" className="reader-control small" aria-pressed={fit === f.value} onClick={() => props.onFit(f.value)}>{f.label}</button>
+        ))}
+      </div>
+      <div className="seg" role="group" aria-label="Zoom">
+        <button type="button" className="reader-control small" aria-label="Zoom out" onClick={() => props.onZoom(1 / 1.1)}>&#8722;</button>
+        <button type="button" className="reader-control small zoom-value" aria-label="Reset zoom" onClick={props.onZoomReset}>{Math.round(zoom * 100)}%</button>
+        <button type="button" className="reader-control small" aria-label="Zoom in" onClick={() => props.onZoom(1.1)}>+</button>
+      </div>
+      <button type="button" className="reader-control small" aria-pressed={!rtl} onClick={props.onDirection} title="Reading direction">
+        {rtl ? 'Right to left' : 'Left to right'}
+      </button>
+      {mode === 'spread' && (
+        <button type="button" className="reader-control small" aria-pressed={offset} onClick={props.onOffset}>Offset spreads by one</button>
+      )}
+      {variants.length > 0 && (
+        <div className="seg" role="group" aria-label="Edition">
+          <button type="button" className="reader-control small" aria-pressed={variant === null} onClick={() => props.onVariant(null)}>B&amp;W</button>
+          {variants.map((name) => (
+            <button key={name} type="button" className="reader-control small" aria-pressed={variant === name} onClick={() => props.onVariant(name)}>{variantLabel(name)}</button>
+          ))}
+        </div>
+      )}
+      <button type="button" className="reader-control small" aria-pressed={fullscreen} onClick={props.onFullscreen}>
+        {fullscreen ? 'Exit fullscreen' : 'Fullscreen'} <span className="key-hint" aria-hidden="true">F</span>
+      </button>
+    </div>
+  )
+}
+
+export type { ChapterInfo }
