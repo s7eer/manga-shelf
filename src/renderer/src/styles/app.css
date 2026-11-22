@@ -21,6 +21,8 @@ img { display: block; }
 /* Library */
 .shelf-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; }
 .reader-control.small { padding: 5px 9px; font-size: 12px; }
+.topbar-settings { margin-inline-start: auto; }
+.topbar-settings + .topbar-label { margin-inline-start: 0; }
 
 /* Dialogs share the prototype's #add-dialog look. */
 .app-dialog {

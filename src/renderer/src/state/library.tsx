@@ -229,6 +229,19 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     return () => setPageCountListener(null)
   }, [actions])
 
+  useEffect(() => {
+    if (!hasBackend()) return
+    return window.mangaShelf.onFolderChanged((rootPath) => {
+      const matches = latest.current.series.filter((series) => series.rootPath.toLowerCase() === rootPath.toLowerCase())
+      if (!matches.length) return
+      void window.mangaShelf.scanFolder(rootPath).then((scan) => {
+        for (const series of latest.current.series) {
+          if (series.rootPath.toLowerCase() === rootPath.toLowerCase()) actions.rescanSeries(series.id, scan)
+        }
+      }).catch((error) => console.error('Automatic folder rescan failed', rootPath, error))
+    })
+  }, [actions])
+
   const value = useMemo(() => ({ library, ready, ...actions }), [library, ready, actions])
   return <LibraryContext.Provider value={value}>{children}</LibraryContext.Provider>
 }

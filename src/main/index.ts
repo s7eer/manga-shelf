@@ -1,21 +1,26 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, session, shell } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, Menu, screen, session, shell } from 'electron'
+import { watch, type FSWatcher } from 'node:fs'
 import { join, resolve, sep } from 'node:path'
 import { installProtocol, registerScheme } from './protocol'
 import { LibraryStore, normalizeLibrary } from './library-store'
+import { mostlyVisible, SettingsStore } from './settings-store'
 import { scanFolder } from './scanner'
 import { ThumbnailStore } from './thumbnails'
 import type { Library } from '../shared/types'
 
-// Test/dev hook: isolate user data (library.json, thumbnails).
+// Test/dev hook: isolate user data (library.json, settings.json, thumbnails).
 if (process.env.MANGA_SHELF_USER_DATA) app.setPath('userData', resolve(process.env.MANGA_SHELF_USER_DATA))
+
+const settings = new SettingsStore(app.getPath('userData'))
+const startupSettings = settings.load()
 
 registerScheme()
 
 // Software compositing by default. Measured on a 2560x1440 screen, flipping all of
 // ch1 in fullscreen: GPU compositing peaked at ~1.5 GB (Chromium's GPU process keeps
 // large raster caches for big screens), software at ~0.8 GB with a steady 60 fps flip.
-// Set MANGA_SHELF_GPU=1 to use the GPU again.
-if (!process.env.MANGA_SHELF_GPU) app.disableHardwareAcceleration()
+// Settings or MANGA_SHELF_GPU can enable GPU compositing on the next launch.
+if (!startupSettings.gpuAcceleration && !process.env.MANGA_SHELF_GPU) app.disableHardwareAcceleration()
 
 // Diagnostics only.
 if (process.env.MANGA_SHELF_EXPOSE_GC) app.commandLine.appendSwitch('js-flags', '--expose-gc')
@@ -44,14 +49,54 @@ let store: LibraryStore
 let thumbnails: ThumbnailStore
 let mainWindow: BrowserWindow | null = null
 const allowedRoots = new Set<string>()
+const rootWatchers = new Map<string, { watcher: FSWatcher; rootPath: string; timer?: NodeJS.Timeout }>()
 
 const rootKey = (path: string) => {
   const full = resolve(path).toLowerCase()
   return full.endsWith(sep) ? full : full + sep
 }
 const trackRoots = (library: Library) => {
+  const roots = new Map<string, string>()
   allowedRoots.clear()
-  for (const series of library.series) allowedRoots.add(rootKey(series.rootPath))
+  for (const series of library.series) {
+    const key = rootKey(series.rootPath)
+    allowedRoots.add(key)
+    roots.set(key, series.rootPath)
+  }
+  for (const [key, tracked] of rootWatchers) {
+    if (roots.has(key)) continue
+    clearTimeout(tracked.timer)
+    tracked.watcher.close()
+    rootWatchers.delete(key)
+  }
+  for (const [key, rootPath] of roots) {
+    if (rootWatchers.has(key)) continue
+    try {
+      const watcher = watch(rootPath, { recursive: false, persistent: false }, () => {
+        const tracked = rootWatchers.get(key)
+        if (!tracked) return
+        clearTimeout(tracked.timer)
+        tracked.timer = setTimeout(() => {
+          tracked.timer = undefined
+          if (mainWindow && !mainWindow.isDestroyed()) {
+            mainWindow.webContents.send('library:folder-changed', tracked.rootPath)
+          }
+        }, 1500)
+      })
+      watcher.on('error', (error) => {
+        const tracked = rootWatchers.get(key)
+        if (tracked?.watcher === watcher) {
+          clearTimeout(tracked.timer)
+          rootWatchers.delete(key)
+        }
+        watcher.close()
+        console.error('Folder watch failed', rootPath, error)
+      })
+      rootWatchers.set(key, { watcher, rootPath })
+    } catch (error) {
+      console.error('Could not watch folder', rootPath, error)
+    }
+  }
 }
 const isAllowedFile = (path: string) => {
   const full = resolve(path).toLowerCase()
@@ -59,10 +104,21 @@ const isAllowedFile = (path: string) => {
   return false
 }
 
+function persistWindowBounds(win: BrowserWindow): void {
+  try {
+    settings.setWindow({ ...win.getNormalBounds(), maximized: win.isMaximized() })
+  } catch (error) {
+    console.error('Saving window bounds failed', error)
+  }
+}
+
 function createWindow(): void {
+  const saved = settings.get().window
+  const restored = saved && mostlyVisible(saved, screen.getAllDisplays().map(({ workArea }) => workArea)) ? saved : null
   const win = new BrowserWindow({
     width: 1320,
     height: 920,
+    ...(restored && { x: restored.x, y: restored.y, width: restored.width, height: restored.height }),
     minWidth: 720,
     minHeight: 560,
     show: false,
@@ -79,10 +135,27 @@ function createWindow(): void {
     }
   })
   mainWindow = win
+  if (restored?.maximized) win.maximize()
+  let boundsTimer: NodeJS.Timeout | undefined
+  const scheduleBoundsSave = () => {
+    clearTimeout(boundsTimer)
+    boundsTimer = setTimeout(() => persistWindowBounds(win), 500)
+  }
+  win.on('resize', scheduleBoundsSave)
+  win.on('move', scheduleBoundsSave)
+  win.on('maximize', scheduleBoundsSave)
+  win.on('unmaximize', scheduleBoundsSave)
+  win.on('close', () => {
+    clearTimeout(boundsTimer)
+    persistWindowBounds(win)
+  })
   win.once('ready-to-show', () => win.show())
   win.on('enter-full-screen', () => win.webContents.send('window:fullscreen-changed', true))
   win.on('leave-full-screen', () => win.webContents.send('window:fullscreen-changed', false))
-  win.on('closed', () => { if (mainWindow === win) mainWindow = null })
+  win.on('closed', () => {
+    clearTimeout(boundsTimer)
+    if (mainWindow === win) mainWindow = null
+  })
 
   // No navigation away from the app, no new windows.
   win.webContents.setWindowOpenHandler(({ url }) => {
@@ -99,6 +172,17 @@ function createWindow(): void {
 }
 
 function registerIpc(): void {
+  ipcMain.handle('settings:get', () => settings.get())
+  ipcMain.handle('settings:set-gpu', (_event, on: unknown) => {
+    if (typeof on !== 'boolean') throw new Error('Invalid GPU setting')
+    return settings.setGpuAcceleration(on)
+  })
+  ipcMain.on('app:relaunch', () => {
+    if (mainWindow && !mainWindow.isDestroyed()) persistWindowBounds(mainWindow)
+    app.relaunch()
+    app.exit(0)
+  })
+
   ipcMain.handle('dialog:pick-folder', async () => {
     if (process.env.MANGA_SHELF_PICK) return process.env.MANGA_SHELF_PICK
     const options: Electron.OpenDialogOptions = { title: 'Choose a manga folder', properties: ['openDirectory'] }
