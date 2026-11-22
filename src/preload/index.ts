@@ -28,7 +28,14 @@ const api: MangaShelfApi = {
     return ipcRenderer.sendSync('library:save-sync', library, allowEmpty) === true
   },
   startEmptyLibrary: () => ipcRenderer.invoke('library:start-empty') as Promise<string>,
+  useRecoveryBackup: () => ipcRenderer.invoke('library:use-recovery-backup') as Promise<void>,
+  keepEmptyLibrary: () => ipcRenderer.invoke('library:keep-empty') as Promise<void>,
   openLibraryFolder: () => ipcRenderer.invoke('library:open-folder') as Promise<void>,
+  onFinalSaveFailed: (listener) => {
+    const handler = (_event: unknown, message: string) => listener(message)
+    ipcRenderer.on('library:final-save-failed', handler)
+    return () => ipcRenderer.removeListener('library:final-save-failed', handler)
+  },
   saveThumbnail: (name, bytes) => ipcRenderer.invoke('thumb:save', name, bytes) as Promise<string>,
   setFullscreen: (on) => ipcRenderer.invoke('window:set-fullscreen', on) as Promise<boolean>,
   onFullscreenChange: (listener) => {

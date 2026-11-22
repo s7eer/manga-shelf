@@ -16,7 +16,7 @@ import { onOpenOnlineReview } from './state/online-review'
 export function App() {
   const {
     ready, loadError, retryLoad, saveError, retrySave, storageNotice, dismissNotice,
-    recovery, startEmptyLibrary, openLibraryFolder
+    recovery, startEmptyLibrary, useRecoveryBackup, keepEmptyLibrary, openLibraryFolder
   } = useLibrary()
   const { entry, stack, transition, back, home } = useNav()
   const [adding, setAdding] = useState(false)
@@ -84,6 +84,8 @@ export function App() {
         recovery={recovery}
         onOpenFolder={openLibraryFolder}
         onStartEmpty={startEmptyLibrary}
+        onUseBackup={useRecoveryBackup}
+        onKeepEmpty={keepEmptyLibrary}
         onCheckAgain={retryLoad}
       />
     )

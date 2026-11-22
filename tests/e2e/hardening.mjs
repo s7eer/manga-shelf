@@ -217,11 +217,18 @@ async function moveWithRetry(from, to) {
     ok(dialogs.length >= 1, 'the final-save failure dialog is shown')
     const first = dialogs[0] ?? {}
     ok(/could not save/i.test(`${first.message ?? ''} ${first.detail ?? ''}`), 'the dialog explains that the save failed')
-    ok(Array.isArray(first.buttons) && first.buttons[0] === 'Retry' && first.buttons[1] === 'Quit without saving', `the dialog offers Retry / Quit without saving (${(first.buttons ?? []).join(' / ')})`)
+    ok(
+      Array.isArray(first.buttons)
+        && first.buttons[0] === 'Retry'
+        && first.buttons[1] === 'Keep the app open'
+        && first.buttons[2] === 'Quit without saving',
+      `the dialog offers Retry / Keep the app open / Quit without saving (${(first.buttons ?? []).join(' / ')})`
+    )
     const openAfterFailure = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length)
     ok(openAfterFailure === 1, `the window stays open after the failed final save (${openAfterFailure} window(s))`)
 
-    // Retry still cannot write (the file is read-only), so the dialog returns.
+    // Retry still cannot write (the file is read-only), so the dialog returns
+    // with all three choices instead of trapping the user in a loop.
     await app.evaluate(() => { globalThis.__quitSaveTest.answers.push(0) })
     for (let attempt = 0; attempt < 40; attempt++) {
       dialogs = await app.evaluate(() => globalThis.__quitSaveTest.dialogs)
@@ -229,10 +236,35 @@ async function moveWithRetry(from, to) {
       await sleep(250)
     }
     ok(dialogs.length >= 2, 'Retry still failing shows the choice again instead of closing')
+    const second = dialogs[1] ?? {}
+    ok(
+      Array.isArray(second.buttons) && second.buttons.includes('Keep the app open'),
+      `a failed Retry can return to the window (${(second.buttons ?? []).join(' / ')})`
+    )
     ok(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length) === 1, 'the window is still open after a failed Retry')
 
-    // Explicit discard; only then may the window close.
+    // "Keep the app open" cancels the quit and returns to the window with the
+    // save-error notice visible.
     await app.evaluate(() => { globalThis.__quitSaveTest.answers.push(1) })
+    await sleep(800)
+    ok(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length) === 1, 'Keep the app open leaves the window open')
+    const notice = page.locator('.app-notice-error')
+    await notice.first().waitFor({ timeout: 10000 }).catch(() => {})
+    ok(await notice.count() > 0, 'the save-error notice is visible after keeping the app open')
+    const noticeText = (await notice.first().textContent().catch(() => '')) ?? ''
+    ok(/isn.t being saved|could not|failed|not saved|denied access|in use|drive stopped|disk is full/i.test(noticeText), `the notice explains that the change was not saved: "${noticeText.trim()}"`)
+
+    // Closing again asks once more; only the explicit discard may close.
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close())
+    for (let attempt = 0; attempt < 40; attempt++) {
+      dialogs = await app.evaluate(() => globalThis.__quitSaveTest.dialogs)
+      if (dialogs.length >= 3) break
+      await sleep(250)
+    }
+    ok(dialogs.length >= 3, 'closing again after Keep the app open offers the choice again')
+
+    // Explicit discard; only then may the window close.
+    await app.evaluate(() => { globalThis.__quitSaveTest.answers.push(2) })
     await Promise.race([closed, sleep(15000).then(() => { throw new Error('the app did not close after Quit without saving') })])
     ok(readFileSync(libraryFile, 'utf8') === before, 'Quit without saving leaves the previous library.json untouched')
   } finally {
