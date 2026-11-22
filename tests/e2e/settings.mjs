@@ -20,7 +20,7 @@ copyFileSync(join(SOURCE, smallest[0]), join(WATCH, smallest[0]))
 // 1) Settings dialog + window size.
 let { app, page } = await launchApp({ fresh: true, userData: USER_DATA, pick: WATCH })
 await page.click('button:has-text("Settings")')
-const box = page.locator('dialog[open] input[type=checkbox]')
+const box = page.locator('label:has-text("Smooth animations") input[type=checkbox]')
 ok(await box.count() === 1 && !(await box.isChecked()), 'Settings dialog shows "Smooth animations" off by default')
 await box.check()
 await page.waitForTimeout(400)

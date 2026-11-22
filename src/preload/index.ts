@@ -35,6 +35,7 @@ const api: MangaShelfApi = {
   },
   getSettings: () => ipcRenderer.invoke('settings:get') as Promise<AppSettings>,
   setGpuAcceleration: (on) => ipcRenderer.invoke('settings:set-gpu', on) as Promise<AppSettings>,
+  setAutoLookupOnline: (on) => ipcRenderer.invoke('settings:set-auto-lookup', on) as Promise<AppSettings>,
   relaunch: () => ipcRenderer.send('app:relaunch'),
   onFolderChanged: (listener) => {
     const handler = (_event: unknown, rootPath: string) => listener(rootPath)

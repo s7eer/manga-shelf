@@ -5,6 +5,7 @@ import { presentError } from '../../../shared/errors'
 import { parseVolumeMap } from '../../../shared/volumes'
 import type { ComicVineStatus } from '../../../shared/online'
 import { hasBackend, useLibrary, volumesOf } from '../state/library'
+import { showNotice } from './Notices'
 import { plural } from './common'
 import { ErrorBoundary } from './ErrorBoundary'
 import { OnlineReview, type OnlineApply } from './OnlineReview'
@@ -148,7 +149,9 @@ export function AddDialog({ open, onClose }: { open: boolean; onClose: () => voi
 }
 
 export function AppSettingsDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const { bulkLookup, findOnlineInfoForAll } = useLibrary()
   const [gpuAcceleration, setGpuAcceleration] = useState(false)
+  const [autoLookupOnline, setAutoLookupOnline] = useState(true)
   const [autoImportFolder, setAutoImportFolder] = useState<string | null>(null)
   const [upscale, setUpscale] = useState<UpscaleSettings | null>(null)
   const [loading, setLoading] = useState(false)
@@ -168,6 +171,7 @@ export function AppSettingsDialog({ open, onClose }: { open: boolean; onClose: (
     void window.mangaShelf.getSettings().then((settings) => {
       if (cancelled) return
       setGpuAcceleration(settings.gpuAcceleration)
+      setAutoLookupOnline(settings.autoLookupOnline !== false)
       setAutoImportFolder(settings.autoImportFolder ?? null)
     }).catch((cause) => {
       if (!cancelled) setError(presentError(cause).message)
@@ -190,6 +194,23 @@ export function AppSettingsDialog({ open, onClose }: { open: boolean; onClose: (
     } catch (cause) {
       setGpuAcceleration(previous)
       setError(presentError(cause).message)
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const changeAutoLookup = async (on: boolean) => {
+    if (!hasBackend()) return
+    const previous = autoLookupOnline
+    setAutoLookupOnline(on)
+    setSaving(true)
+    setError('')
+    try {
+      const saved = await window.mangaShelf.setAutoLookupOnline(on)
+      setAutoLookupOnline(saved.autoLookupOnline !== false)
+    } catch (cause) {
+      setAutoLookupOnline(previous)
+      setError(cause instanceof Error ? cause.message : String(cause))
     } finally {
       setSaving(false)
     }
@@ -300,6 +321,28 @@ export function AppSettingsDialog({ open, onClose }: { open: boolean; onClose: (
         </div>
         <p className="micro" data-testid="upscaler-status" role="status">{upscaleStatus}</p>
       </section>
+      <label className="check settings-row">
+        <input type="checkbox" checked={autoLookupOnline} disabled={loading || saving || !hasBackend()}
+          onChange={(event) => void changeAutoLookup(event.target.checked)} data-testid="auto-lookup-online" />
+        Look up new series online automatically
+      </label>
+      <div className="add-label" data-testid="find-online-all">
+        <span>Online info for existing series</span>
+        <div className="folder-row">
+          <button type="button" className="reader-control" disabled={loading || !hasBackend() || !!bulkLookup?.running}
+            onClick={findOnlineInfoForAll} data-testid="find-online-all-button">
+            Find online info for all series
+          </button>
+          {bulkLookup && (
+            <span className="micro" aria-live="polite" data-testid="find-online-progress">
+              {bulkLookup.running
+                ? `Looking up ${Math.min(bulkLookup.done + 1, bulkLookup.total)} of ${bulkLookup.total}…`
+                : `${bulkLookup.updated} updated · ${bulkLookup.review} need review`}
+            </span>
+          )}
+        </div>
+        <span className="micro">Series without official covers only. The same confidence rules apply: certain matches are applied, the rest are left for you to review.</span>
+      </div>
       {error && <p className="dialog-error" role="alert">{error}</p>}
       {hasBackend() && <ComicVineKeySection open={open} />}
       {restartRequired && (
@@ -386,6 +429,47 @@ function ComicVineKeySection({ open }: { open: boolean }) {
       </div>
       {message && <p className={good ? 'micro' : 'dialog-error'} role="status" data-testid="key-message">{message}</p>}
     </section>
+  )
+}
+
+/**
+ * The online review panel opened from a notice ("Review online info") for a series that
+ * was added automatically but could not be matched with confidence.
+ */
+export function OnlineReviewDialog({ seriesId, open, onClose }: { seriesId: string | null; open: boolean; onClose: () => void }) {
+  const { library, applyOnlineInfo } = useLibrary()
+  const series = seriesId ? library.series.find((entry) => entry.id === seriesId) : undefined
+  const folder = series?.rootPath.split(/[\\/]/).filter(Boolean).pop() ?? ''
+  const knownMap = series ? knownVolumeMap(series.title, folder) : null
+  const close = () => onClose()
+
+  return (
+    <Modal open={open && !!series} onClose={close} labelledBy="online-review-title" id="online-review-dialog">
+      <DialogHead id="online-review-title" title={series ? `Find online: ${series.title}` : 'Find online'} onClose={close} />
+      {series ? (
+        <OnlineReview
+          mode="series"
+          title={series.title}
+          chapters={series.chapters}
+          currentMap={series.volumeMap}
+          knownMap={knownMap}
+          coverPrefix={series.id}
+          onApply={({ volumeMap, covers, failedCovers }) => {
+            applyOnlineInfo(series.id, { ...(volumeMap ? { volumeMap } : {}), covers })
+            const parts = [
+              Object.keys(covers).length ? `${plural(Object.keys(covers).length, 'cover')} set` : '',
+              volumeMap ? 'volume split updated' : '',
+              failedCovers ? `${plural(failedCovers, 'cover')} could not be downloaded` : ''
+            ].filter(Boolean)
+            showNotice(parts.length ? `${parts.join(', ')}.` : 'Nothing was changed.')
+            close()
+          }}
+          onSkip={close}
+        />
+      ) : (
+        <p className="dialog-note">This series is no longer in your library.</p>
+      )}
+    </Modal>
   )
 }
 

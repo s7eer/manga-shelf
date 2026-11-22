@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import type { AppSettings, WindowSettings } from '../shared/types'
 import { isMissingError, readTextWithRetry, writeTextDurablySync } from './fs-safe'
 
-const defaults = (): AppSettings => ({ gpuAcceleration: false })
+const defaults = (): AppSettings => ({ gpuAcceleration: false, autoLookupOnline: true })
 
 const integer = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value)
 
@@ -22,7 +22,11 @@ export function mostlyVisible(bounds: Rectangle, workAreas: Rectangle[]): boolea
 function normalizeSettings(raw: unknown): AppSettings {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return defaults()
   const value = raw as Record<string, unknown>
-  const settings: AppSettings = { gpuAcceleration: value.gpuAcceleration === true }
+  const settings: AppSettings = {
+    gpuAcceleration: value.gpuAcceleration === true,
+    // On by default; only an explicit false turns it off.
+    autoLookupOnline: value.autoLookupOnline !== false
+  }
   if (typeof value.autoImportFolder === 'string' && value.autoImportFolder) settings.autoImportFolder = value.autoImportFolder
   if (Array.isArray(value.autoImportKnown)) {
     settings.autoImportKnown = value.autoImportKnown.filter((name): name is string => typeof name === 'string').slice(0, 10_000)
@@ -137,6 +141,10 @@ export class SettingsStore {
 
   setUpscaleModel(model: AppSettings['upscaleModel']): AppSettings {
     return this.save({ ...this.settings, upscaleModel: model })
+  }
+
+  setAutoLookupOnline(on: boolean): AppSettings {
+    return this.save({ ...this.settings, autoLookupOnline: on })
   }
 
   /** Point auto-import at a folder, or turn it off with null (forgets imported names). */

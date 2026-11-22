@@ -390,6 +390,10 @@ function registerIpc(): void {
     if (typeof on !== 'boolean') throw new Error('Invalid GPU setting')
     return settings.setGpuAcceleration(on)
   })
+  ipcMain.handle('settings:set-auto-lookup', (_event, on: unknown) => {
+    if (typeof on !== 'boolean') throw new Error('Invalid online lookup setting')
+    return settings.setAutoLookupOnline(on)
+  })
   ipcMain.on('app:relaunch', () => {
     if (mainWindow && !mainWindow.isDestroyed()) {
       persistWindowBounds(mainWindow)

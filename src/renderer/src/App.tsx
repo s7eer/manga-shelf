@@ -6,19 +6,23 @@ import { LibraryView } from './views/LibraryView'
 import { ShelfView } from './views/ShelfView'
 import { DetailView } from './views/DetailView'
 import { ReaderView } from './views/ReaderView'
-import { AddDialog, AppSettingsDialog } from './components/Dialogs'
+import { AddDialog, AppSettingsDialog, OnlineReviewDialog } from './components/Dialogs'
 import { BooksIcon } from './components/common'
 import { Notices } from './components/Notices'
 import { UpscaleIndicator, UpscaleJobsPanel } from './components/UpscaleJobs'
+import { onOpenOnlineReview } from './state/online-review'
 
 export function App() {
   const { ready, loadError, retryLoad, saveError, retrySave, storageNotice, dismissNotice } = useLibrary()
   const { entry, stack, transition, back, home } = useNav()
   const [adding, setAdding] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [reviewSeriesId, setReviewSeriesId] = useState<string | null>(null)
   const [fullscreen, setFullscreenState] = useState(false)
   const sectionRef = useRef<HTMLElement>(null)
   const firstRender = useRef(true)
+
+  useEffect(() => onOpenOnlineReview(setReviewSeriesId), [])
 
   useEffect(() => {
     if (!hasBackend()) return
@@ -152,6 +156,7 @@ export function App() {
       <AddDialog open={adding} onClose={() => setAdding(false)} />
       <AppSettingsDialog open={settingsOpen} onClose={() => setSettingsOpen(false)} />
       <UpscaleJobsPanel />
+      <OnlineReviewDialog seriesId={reviewSeriesId} open={!!reviewSeriesId} onClose={() => setReviewSeriesId(null)} />
       <Notices />
     </div>
   )

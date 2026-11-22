@@ -141,6 +141,8 @@ export interface AppSettings {
   upscaleOutputFolder?: string
   /** Which Real-ESRGAN model chapter upscaling uses. Absent = anime video v3 at 2×. */
   upscaleModel?: UpscalerModelChoice
+  /** Look up covers and volume splits for newly imported series without asking. */
+  autoLookupOnline: boolean
 }
 
 /** One page of a CBZ/ZIP or image-folder chapter, as listed by the main process. */
@@ -288,6 +290,8 @@ export interface MangaShelfApi {
   onFullscreenChange(listener: (on: boolean) => void): () => void
   getSettings(): Promise<AppSettings>
   setGpuAcceleration(on: boolean): Promise<AppSettings>
+  /** Turn the automatic online lookup for newly imported series on or off. */
+  setAutoLookupOnline(on: boolean): Promise<AppSettings>
   relaunch(): void
   onFolderChanged(listener: (rootPath: string) => void): () => void
   pickCoverImage(): Promise<string | null>
