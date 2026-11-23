@@ -2,6 +2,7 @@
  * Types and friendly messages for the optional online lookup ("smart add").
  * All network requests happen in the main process; the renderer only sees these shapes.
  */
+import type { AniListSearchResult } from './anilist'
 
 export type LookupErrorCode =
   | 'offline'
@@ -14,6 +15,8 @@ export type LookupErrorCode =
   | 'cancelled'
   | 'no-secure-storage'
   | 'invalid-key-format'
+  | 'unauthorized'
+  | 'no-client-id'
 
 export type LookupResult<T> = { ok: true; value: T } | { ok: false; error: LookupErrorCode; message: string }
 
@@ -46,6 +49,8 @@ export interface OnlineSearch {
   hasKey: boolean
   candidates: LookupResult<OnlineCandidate[]> | null
   split: LookupResult<VolumeSplitFound | null>
+  /** AniList metadata (no account needed); null when that lookup could not run. */
+  anilist?: LookupResult<AniListSearchResult> | null
 }
 
 export interface ComicVineStatus {
@@ -75,7 +80,9 @@ const MESSAGES: Record<LookupErrorCode, string> = {
   server: 'The website had a problem answering. Try again later.',
   cancelled: 'Cancelled — nothing was changed.',
   'no-secure-storage': "This computer can't store the key securely, so it was not saved.",
-  'invalid-key-format': "That doesn't look like a ComicVine key. It is a long string of letters and numbers."
+  'invalid-key-format': "That doesn't look like a ComicVine key. It is a long string of letters and numbers.",
+  unauthorized: 'AniList did not accept the saved login. Connect AniList again in Settings.',
+  'no-client-id': 'Add your AniList app client ID in Settings first — it only takes a minute.'
 }
 
 export const lookupMessage = (code: LookupErrorCode): string => MESSAGES[code]

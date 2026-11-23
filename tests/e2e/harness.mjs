@@ -21,7 +21,14 @@ export async function launchApp({ userData = resolve(ROOT, '.tmp/userdata'), fre
   const app = await electron.launch({
     executablePath: electronPath,
     args: [ROOT],
-    env: cleanEnv({ MANGA_SHELF_USER_DATA: userData, ...(pick ? { MANGA_SHELF_PICK: pick } : {}), ...env, ELECTRON_RENDERER_URL: '' })
+    env: cleanEnv({
+      MANGA_SHELF_USER_DATA: userData,
+      // Every suite stays off the real AniList API unless it points at a fake server.
+      MANGA_SHELF_ANILIST_OFF: '1',
+      ...(pick ? { MANGA_SHELF_PICK: pick } : {}),
+      ...env,
+      ELECTRON_RENDERER_URL: ''
+    })
   })
   const page = await app.firstWindow()
   page.on('console', (msg) => { if (msg.type() === 'error' || msg.type() === 'warning') console.log(`[renderer ${msg.type()}]`, msg.text()) })

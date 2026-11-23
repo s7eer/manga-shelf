@@ -8,6 +8,7 @@
  */
 import { decideOnlineInfo } from '../../../shared/auto-lookup'
 import { knownVolumeMap } from '../../../shared/known-series'
+import type { AniListMetadata, AniListSearchResult } from '../../../shared/anilist'
 import type { CoverDownloadResult, LookupErrorCode, LookupResult, OnlineSearch } from '../../../shared/online'
 import type { Series } from '../../../shared/types'
 import { buildVolumes } from '../../../shared/volumes'
@@ -15,16 +16,20 @@ import { buildVolumes } from '../../../shared/volumes'
 export interface OnlinePipelineContext {
   /** The current series (it may have been removed or changed since it was queued). */
   getSeries(seriesId: string): Series | undefined
-  /** Apply covers and/or a split in one library update; returns a function that undoes it. */
-  applyOnlineInfo(seriesId: string, info: { volumeMap?: number[]; covers: Record<string, string> }): () => void
+  /** Apply covers, a split and/or AniList metadata in one library update; returns an undo function. */
+  applyOnlineInfo(seriesId: string, info: { volumeMap?: number[]; covers?: Record<string, string>; anilist?: AniListMetadata }): () => void
 }
 
 export interface OnlinePipelineResult {
-  /** True when at least one part (covers or volume split) was applied. */
+  /** True when at least one part (covers, volume split or AniList info) was applied. */
   applied: boolean
   covers: number
   /** The split that was applied, or null when none was. */
   volumeMap: number[] | null
+  /** True when AniList metadata was applied. */
+  anilist: boolean
+  /** True when AniList found candidates but none was certain enough: offer the picker. */
+  anilistLowConfidence: boolean
   /** Undo function for what was applied (null when nothing changed). */
   undo: (() => void) | null
   /** Set when the reader should have a look: nothing was applied, or covers failed. */
@@ -58,7 +63,9 @@ export async function runSeriesOnline(
   context: OnlinePipelineContext
 ): Promise<OnlinePipelineResult> {
   const series = context.getSeries(seriesId)
-  const empty: OnlinePipelineResult = { applied: false, covers: 0, volumeMap: null, undo: null, reviewCode: 'not-confident' }
+  const empty: OnlinePipelineResult = {
+    applied: false, covers: 0, volumeMap: null, anilist: false, anilistLowConfidence: false, undo: null, reviewCode: 'not-confident'
+  }
   if (!series || !series.chapters.length) return empty
 
   const search = await attempt<OnlineSearch>(() => window.mangaShelf.searchOnline(series.title), {
@@ -115,17 +122,46 @@ export async function runSeriesOnline(
   }
 
   const volumeMap = decision.splitConfident && decision.volumeMap ? decision.volumeMap : null
+
+  // AniList metadata (no account needed). A manual pick is never replaced automatically.
+  const volumeTotal = buildVolumes(series.chapters, volumeMap ?? series.volumeMap).length
+  let aniList: LookupResult<AniListSearchResult> = failed()
+  if (!series.anilist?.manual) {
+    aniList = await attempt<LookupResult<AniListSearchResult>>(() => window.mangaShelf.lookupAniList({
+      title: series.title,
+      folderName,
+      seriesId: series.id,
+      chapterNumbers: series.chapters.map((chapter) => chapter.number),
+      volumeCount: volumeTotal,
+      hasCustomCovers: !!series.customCovers && Object.keys(series.customCovers).length > 0
+    }), failed())
+  }
+  let anilist: AniListMetadata | undefined
+  let anilistLowConfidence = false
+  if (aniList.ok && aniList.value.match) {
+    if (!series.anilist?.manual) {
+      const { cover, ...metadata } = aniList.value.match
+      anilist = metadata
+      if (cover && (!series.customCovers || Object.keys(series.customCovers).length === 0)) {
+        covers = { ...covers, [String(cover.volume)]: cover.name }
+      }
+    }
+  } else if (aniList.ok && aniList.value.candidates.length > 0) {
+    anilistLowConfidence = true
+  }
+
   const hasCovers = Object.keys(covers).length > 0
-  const applied = !!volumeMap || hasCovers
+  const applied = !!volumeMap || hasCovers || !!anilist
   let undo: (() => void) | null = null
   if (applied) {
     // The series may have been removed while the network work was running.
     if (!context.getSeries(series.id)) {
-      return { applied: false, covers: 0, volumeMap: null, undo: null, reviewCode: 'not-confident' }
+      return { ...empty, reviewCode: 'not-confident' }
     }
     undo = context.applyOnlineInfo(series.id, {
       ...(volumeMap ? { volumeMap } : {}),
-      covers
+      covers,
+      ...(anilist ? { anilist } : {})
     })
   }
 
@@ -138,6 +174,8 @@ export async function runSeriesOnline(
     applied,
     covers: Object.keys(covers).length,
     volumeMap,
+    anilist: !!anilist,
+    anilistLowConfidence,
     undo,
     reviewCode
   }

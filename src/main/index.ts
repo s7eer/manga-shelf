@@ -11,9 +11,11 @@ import { ThumbnailStore } from './thumbnails'
 import { CoverStore } from './covers'
 import { listPages } from './pages'
 import { AutoImporter } from './auto-import'
-import { OnlineLookup } from './lookup'
+import { OnlineLookup, classifyError } from './lookup'
 import { fixtureFetcher } from './lookup-fixtures'
 import { lookupFailure, plausibleComicVineKey, type ComicVineStatus, type LookupResult, type OnlineSearch } from '../shared/online'
+import { ANILIST_GRAPHQL, ANILIST_MIN_INTERVAL_MS, anilistAuthorizeUrl, type AniListProgressInput, type AniListQuery, type AniListStatus } from '../shared/anilist'
+import { AniListClient, AniListService } from './anilist'
 import { isPathInside, resolveUpscalerLocation, UpscalerEngine } from './upscaler'
 import { UpscaleJobManager } from './upscale-jobs'
 import { EnhanceCache } from './enhance-cache'
@@ -56,6 +58,25 @@ for (const flag of (process.env.MANGA_SHELF_FLAGS ?? '').split(' ').filter(Boole
 const isDev = !app.isPackaged && !!process.env.ELECTRON_RENDERER_URL
 /** E2E switch: keep folder watching out of the mid-read deletion test (ignored in packaged builds). */
 const watchFolders = !(process.env.MANGA_SHELF_WATCH === 'off' && !app.isPackaged)
+/** E2E switch: do not really open a browser when a link is clicked. */
+const externalLinksEnabled = process.env.MANGA_SHELF_OPEN_EXTERNAL !== 'off' || app.isPackaged
+
+/** Positive number from an environment variable, with a safe fallback. */
+function envNumber(name: string, fallback: number): number {
+  const raw = process.env[name]
+  if (raw === undefined || raw === '') return fallback
+  const value = Number(raw)
+  return Number.isFinite(value) && value >= 0 ? value : fallback
+}
+
+/** Only AniList pages may be opened from the app. */
+const isAniListUrl = (url: string): boolean => /^https:\/\/(?:[a-z0-9-]+\.)?anilist\.co(?:[/?#]|$)/i.test(url)
+
+function openAniListPage(url: string): void {
+  if (!isAniListUrl(url)) return
+  if (!externalLinksEnabled) return
+  void shell.openExternal(url).catch((error) => console.error('Could not open the AniList page', error))
+}
 
 const CSP = [
   "default-src 'self'",
@@ -75,6 +96,8 @@ let store: LibraryStore
 let thumbnails: ThumbnailStore
 let covers: CoverStore
 let lookup: OnlineLookup
+let anilist: AniListService
+let anilistClient: AniListClient
 const downloads = new Map<string, AbortController>()
 let upscaler: UpscalerEngine
 let upscaleJobs: UpscaleJobManager
@@ -751,6 +774,7 @@ function registerIpc({ updates, openRelease }: UpdateRuntime): void {
   ipcMain.handle('cover:remove', (_event, name: unknown) => (typeof name === 'string' ? covers.remove(name) : undefined))
 
   registerLookupIpc()
+  registerAniListIpc()
 
   ipcMain.handle('thumb:save', (_event, name: unknown, bytes: unknown) => {
     if (typeof name !== 'string' || !(bytes instanceof Uint8Array)) throw new Error('Bad thumbnail')
@@ -866,6 +890,150 @@ const comicVineStatus = (): ComicVineStatus => ({
   secureStorage: safeStorage.isEncryptionAvailable()
 })
 
+/** The saved AniList token, decrypted, or null. */
+function savedAniListToken(): string | null {
+  const blob = settings.anilistTokenBlob()
+  if (!blob || !safeStorage.isEncryptionAvailable()) return null
+  try {
+    return safeStorage.decryptString(Buffer.from(blob, 'base64'))
+  } catch (error) {
+    console.error('The saved AniList login could not be decrypted', error)
+    return null
+  }
+}
+
+function aniListStatus(): AniListStatus {
+  const saved = settings.get()
+  const sync = anilist?.getSyncState()
+  return {
+    clientId: saved.anilistClientId ?? null,
+    connected: !!savedAniListToken() && !!saved.anilistUserId,
+    userName: saved.anilistUserName ?? null,
+    secureStorage: safeStorage.isEncryptionAvailable(),
+    pendingSync: sync?.pending ?? 0,
+    lastSyncError: sync?.lastError ?? null,
+    lastSyncedAt: sync?.lastSyncedAt ?? null
+  }
+}
+
+/** Validate an AniList query from the renderer. */
+function normalizeAniListQuery(raw: unknown): AniListQuery | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
+  const value = raw as Record<string, unknown>
+  const title = typeof value.title === 'string' ? value.title.trim().slice(0, 200) : ''
+  if (!title) return null
+  const query: AniListQuery = { title }
+  if (typeof value.folderName === 'string' && value.folderName.trim()) query.folderName = value.folderName.trim().slice(0, 200)
+  if (typeof value.seriesId === 'string' && /^[A-Za-z0-9-]{1,80}$/.test(value.seriesId)) query.seriesId = value.seriesId
+  if (Array.isArray(value.chapterNumbers) && value.chapterNumbers.length <= 20_000) {
+    query.chapterNumbers = value.chapterNumbers.filter((n): n is number => typeof n === 'number' && Number.isFinite(n)).slice(0, 20_000)
+  }
+  if (typeof value.volumeCount === 'number' && Number.isSafeInteger(value.volumeCount) && value.volumeCount >= 0) {
+    query.volumeCount = value.volumeCount
+  }
+  if (typeof value.hasCustomCovers === 'boolean') query.hasCustomCovers = value.hasCustomCovers
+  if (value.force === true) query.force = true
+  return query
+}
+
+/** Validate a progress report from the renderer. */
+function normalizeProgressInput(raw: unknown): AniListProgressInput | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
+  const value = raw as Record<string, unknown>
+  if (typeof value.seriesId !== 'string' || !/^[A-Za-z0-9-]{1,80}$/.test(value.seriesId)) return null
+  if (typeof value.mediaId !== 'number' || !Number.isSafeInteger(value.mediaId) || value.mediaId <= 0) return null
+  if (!Array.isArray(value.chapterNumbers) || value.chapterNumbers.length > 20_000) return null
+  if (!Array.isArray(value.readKeys) || value.readKeys.length > 20_000) return null
+  const chapterNumbers = value.chapterNumbers.filter((n): n is number => typeof n === 'number' && Number.isFinite(n))
+  const readKeys = value.readKeys.filter((key): key is string => typeof key === 'string' && key.length <= 40)
+  return {
+    seriesId: value.seriesId,
+    mediaId: value.mediaId,
+    chapterNumbers,
+    readKeys,
+    totalChapters: typeof value.totalChapters === 'number' && Number.isSafeInteger(value.totalChapters) && value.totalChapters > 0
+      ? value.totalChapters
+      : null
+  }
+}
+
+/** AniList: metadata needs no account; the optional token only adds progress sync. */
+function registerAniListIpc(): void {
+  const guard = <T>(work: () => Promise<LookupResult<T>>) => work().catch((error): LookupResult<T> => {
+    console.error('AniList lookup failed', error)
+    return lookupFailure(classifyError(error))
+  })
+
+  ipcMain.handle('anilist:lookup', (_event, raw) => guard(async () => {
+    const query = normalizeAniListQuery(raw)
+    if (!query) return { ok: false, error: 'not-found', message: 'No title was given to look up.' }
+    return anilist.lookup(query)
+  }))
+
+  ipcMain.handle('anilist:choose', (_event, raw, mediaId) => guard(async () => {
+    const query = normalizeAniListQuery(raw)
+    if (!query || typeof mediaId !== 'number' || !Number.isSafeInteger(mediaId) || mediaId <= 0) {
+      return { ok: false, error: 'not-found', message: 'That AniList entry could not be chosen.' }
+    }
+    return anilist.choose(query, mediaId)
+  }))
+
+  ipcMain.handle('anilist:status', () => aniListStatus())
+
+  ipcMain.handle('anilist:client-id', (_event, raw) => {
+    const clientId = typeof raw === 'string' ? raw.trim() : ''
+    if (!/^\d{1,20}$/.test(clientId)) {
+      return {
+        ok: false,
+        error: 'invalid-key-format',
+        message: 'The AniList client ID is a number. Copy it from your AniList app page.'
+      } satisfies LookupResult<AniListStatus>
+    }
+    settings.setAniListClientId(clientId)
+    return { ok: true, value: aniListStatus() } satisfies LookupResult<AniListStatus>
+  })
+
+  ipcMain.handle('anilist:authorize', () => {
+    const clientId = settings.get().anilistClientId
+    if (!clientId) return { ok: false, error: 'no-client-id', message: 'Add your AniList app client ID first — it only takes a minute.' } satisfies LookupResult<true>
+    openAniListPage(anilistAuthorizeUrl(clientId))
+    return { ok: true, value: true } satisfies LookupResult<true>
+  })
+
+  ipcMain.handle('anilist:connect', (_event, raw) => guard(async () => {
+    const token = typeof raw === 'string' ? raw.trim().replace(/^Bearer\s+/i, '') : ''
+    if (!/^[A-Za-z0-9._-]{20,8192}$/.test(token)) {
+      return { ok: false, error: 'invalid-key-format', message: 'Paste the whole token AniList showed after you approved the app.' }
+    }
+    if (!safeStorage.isEncryptionAvailable()) return lookupFailure('no-secure-storage')
+    const account = await anilistClient.testToken(token)
+    settings.setAniListTokenBlob(safeStorage.encryptString(token).toString('base64'))
+    settings.setAniListAccount(account.name, account.id)
+    anilist.setAccount(account.id)
+    return { ok: true, value: aniListStatus() }
+  }))
+
+  ipcMain.handle('anilist:disconnect', () => {
+    settings.setAniListTokenBlob(null)
+    settings.setAniListAccount(null, null)
+    anilist.setAccount(null)
+    return aniListStatus()
+  })
+
+  ipcMain.on('anilist:open-page', (_event, url: unknown) => {
+    if (typeof url === 'string') openAniListPage(url)
+  })
+
+  ipcMain.handle('anilist:queue-progress', (_event, raw) => {
+    const input = normalizeProgressInput(raw)
+    if (input) anilist.queueProgress(input)
+  })
+
+  ipcMain.handle('anilist:cancel-progress', (_event, raw) => {
+    if (typeof raw === 'string' && /^[A-Za-z0-9-]{1,80}$/.test(raw)) anilist.cancelProgress(raw)
+  })
+}
+
 /** Online lookup: every handler answers with a result, never an exception. */
 function registerLookupIpc(): void {
   const guard = <T>(work: () => Promise<LookupResult<T>>) => work().catch((error): LookupResult<T> => {
@@ -895,13 +1063,14 @@ function registerLookupIpc(): void {
 
   ipcMain.handle('lookup:search', async (_event, title: unknown): Promise<OnlineSearch> => {
     const text = typeof title === 'string' ? title.trim().slice(0, 120) : ''
-    if (!text) return { hasKey: false, candidates: null, split: lookupFailure('not-found') }
+    if (!text) return { hasKey: false, candidates: null, split: lookupFailure('not-found'), anilist: lookupFailure('not-found') }
     const key = savedComicVineKey()
-    const [candidates, split] = await Promise.all([
+    const [candidates, split, anilistResult] = await Promise.all([
       key ? guard(() => lookup.searchComicVine(key, text)) : Promise.resolve(null),
-      guard(() => lookup.findVolumeSplit(text))
+      guard(() => lookup.findVolumeSplit(text)),
+      guard(() => anilist.lookup({ title: text }))
     ])
-    return { hasKey: !!key, candidates, split }
+    return { hasKey: !!key, candidates, split, anilist: anilistResult }
   })
   ipcMain.handle('lookup:volumes', (_event, volumeId: unknown) => guard(async (): Promise<LookupResult<number[]>> => {
     const key = savedComicVineKey()
@@ -982,6 +1151,37 @@ if (!hasInstanceLock) {
             imageDelayMs: 0
           }
         : { fetch: (url, init) => net.fetch(url, { ...init, cache: 'no-store' }) }, covers)
+      // AniList: public metadata plus an optional progress sync. MANGA_SHELF_ANILIST_API
+      // points the client at a local fake GraphQL server in the end-to-end test;
+      // MANGA_SHELF_ANILIST_OFF keeps the existing offline suites off the network.
+      const aniListOffline = process.env.MANGA_SHELF_ANILIST_OFF === '1'
+      anilistClient = new AniListClient({
+        fetch: aniListOffline
+          ? async () => { throw new TypeError('fetch failed', { cause: { code: 'ENOTFOUND' } }) }
+          : (url, init) => net.fetch(url, { ...init, cache: 'no-store' }),
+        endpoint: process.env.MANGA_SHELF_ANILIST_API || ANILIST_GRAPHQL,
+        minIntervalMs: envNumber('MANGA_SHELF_ANILIST_MIN_INTERVAL_MS', ANILIST_MIN_INTERVAL_MS),
+        backoffMs: envNumber('MANGA_SHELF_ANILIST_BACKOFF_MS', 3000),
+        timeoutMs: envNumber('MANGA_SHELF_ANILIST_TIMEOUT_MS', 15_000)
+      })
+      anilist = new AniListService({
+        directory: userData,
+        client: anilistClient,
+        covers,
+        getToken: savedAniListToken,
+        getAccountId: () => settings.get().anilistUserId ?? null,
+        debounceMs: envNumber('MANGA_SHELF_ANILIST_DEBOUNCE_MS', 1500),
+        retryBaseMs: envNumber('MANGA_SHELF_ANILIST_RETRY_MS', 30_000),
+        onSync: (state) => {
+          for (const win of BrowserWindow.getAllWindows()) {
+            if (!win.isDestroyed()) win.webContents.send('anilist:sync', state)
+          }
+        },
+        onError: (error) => console.error('AniList request failed', error)
+      })
+      anilist.setAccount(settings.get().anilistUserId ?? null)
+      // A queue left from the last run (offline or quit) is retried in the background.
+      void anilist.flush()
       const upscalerLocation = resolveUpscalerLocation({
         isPackaged: app.isPackaged,
         appPath: app.getAppPath(),
@@ -1083,6 +1283,7 @@ if (!hasInstanceLock) {
 
   app.on('before-quit', () => {
     enhance?.cancel()
+    anilist?.quit()
     upscaleJobs?.quit()
     upscaler?.cancelAll()
     rejectPendingPdfPages('The app is closing.')

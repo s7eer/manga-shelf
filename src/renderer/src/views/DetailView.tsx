@@ -3,6 +3,7 @@ import { chapterRangeLabel } from '../../../shared/volumes'
 import { variantLabel } from '../../../shared/scan-rules'
 import { UPSCALED_VARIANT_NAME } from '../../../shared/variants'
 import { presentError } from '../../../shared/errors'
+import { anilistAuthorLine, anilistFacts } from '../../../shared/anilist'
 import { hasBackend, readSet, useLibrary, volumesOf } from '../state/library'
 import { useUpscaling } from '../state/upscaling'
 import { useNav } from '../state/nav'
@@ -50,6 +51,7 @@ export function DetailView({ seriesId, volumeNumber }: { seriesId: string; volum
   const [dropping, setDropping] = useState(false)
   const [coverError, setCoverError] = useState('')
   const [upscaleError, setUpscaleError] = useState('')
+  const [synopsisOpen, setSynopsisOpen] = useState(false)
   const { navigate, transition } = useNav()
   const coverRef = useRef<HTMLElement>(null)
   const panelRef = useRef<HTMLDivElement>(null)
@@ -201,6 +203,45 @@ export function DetailView({ seriesId, volumeNumber }: { seriesId: string; volum
           )}
         </div>
         {upscaleError && <p className="dialog-error" role="alert" data-testid="upscale-error">{upscaleError}</p>}
+        {series.anilist && (() => {
+          const info = series.anilist
+          const description = info.description ?? ''
+          const short = description.length > 300 ? `${description.slice(0, 300).trimEnd()}…` : description
+          const facts = anilistFacts(info)
+          const author = anilistAuthorLine(info)
+          return (
+            <section className="anilist-info" aria-labelledby="anilist-info-title" data-testid="anilist-info">
+              <div className="anilist-head">
+                <h2 id="anilist-info-title">About</h2>
+                <span className="micro">AniList</span>
+              </div>
+              {author && <p className="anilist-author" data-testid="anilist-author">{author}</p>}
+              {facts.length > 0 && <p className="micro anilist-facts" data-testid="anilist-facts">{facts.join(' · ')}</p>}
+              {description && (
+                <p className="anilist-synopsis" data-testid="anilist-synopsis">
+                  {synopsisOpen ? description : short}
+                </p>
+              )}
+              {description.length > 300 && (
+                <button type="button" className="link-button" data-testid="anilist-more"
+                  aria-expanded={synopsisOpen} onClick={() => setSynopsisOpen((open) => !open)}>
+                  {synopsisOpen ? 'Less' : 'More'}
+                </button>
+              )}
+              {info.genres.length > 0 && (
+                <ul className="anilist-genres" aria-label="Genres" data-testid="anilist-genres">
+                  {info.genres.slice(0, 6).map((genre) => <li key={genre} className="anilist-chip">{genre}</li>)}
+                </ul>
+              )}
+              {hasBackend() && (
+                <button type="button" className="link-button anilist-link" data-testid="anilist-link"
+                  onClick={() => window.mangaShelf.openExternal(info.siteUrl)}>
+                  Open on AniList
+                </button>
+              )}
+            </section>
+          )
+        })()}
         <div className="chapter-head">
           <h2>Chapters</h2>
           <span className="micro">{plural(volume.chapters.length, 'chapter')} &#183; {readCount} read</span>

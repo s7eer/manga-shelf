@@ -5,12 +5,24 @@ import { defaultEditionName, normalizeEditionFolders } from '../../../shared/edi
 import { presentError } from '../../../shared/errors'
 import { parseVolumeMap } from '../../../shared/volumes'
 import type { ComicVineStatus } from '../../../shared/online'
+import {
+  ANILIST_DEVELOPER_URL,
+  ANILIST_PIN_REDIRECT,
+  anilistFacts,
+  anilistAuthorLine,
+  anilistStatusLabel,
+  mediaFromMetadata,
+  type AniListMedia,
+  type AniListQuery,
+  type AniListStatus
+} from '../../../shared/anilist'
 import { hasBackend, useLibrary, volumesOf } from '../state/library'
 import { showNotice } from './Notices'
 import { plural } from './common'
 import { ErrorBoundary } from './ErrorBoundary'
 import { OnlineReview, type OnlineApply } from './OnlineReview'
 import { UpdateSettings } from './Updates'
+import { openAniListPicker } from '../state/anilist-picker'
 
 export function Modal({ open, onClose, labelledBy, id, children }: { open: boolean; onClose: () => void; labelledBy: string; id: string; children: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null)
@@ -44,7 +56,7 @@ const describeScan = (scan: ScanResult): string => {
 }
 
 export function AddDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const { library, addSeries } = useLibrary()
+  const { library, addSeries, refreshAniList } = useLibrary()
   const [scan, setScan] = useState<ScanResult | null>(null)
   const [title, setTitle] = useState('')
   const [error, setError] = useState('')
@@ -94,8 +106,10 @@ export function AddDialog({ open, onClose }: { open: boolean; onClose: () => voi
   const add = (online?: OnlineApply) => {
     if (!scan) return
     const name = title.trim() || scan.folderName
-    addSeries(scan, name, online?.volumeMap ?? defaultMap(name), online?.covers)
+    const series = addSeries(scan, name, online?.volumeMap ?? defaultMap(name), online?.covers)
     onClose()
+    // AniList metadata is independent of the ComicVine review: fill it in quietly.
+    void refreshAniList(series.id)
   }
 
   const submit = (event: FormEvent) => {
@@ -155,7 +169,7 @@ export function AppSettingsDialog({ open, onClose, updates }: {
   onClose: () => void
   updates: UpdateSnapshot | null
 }) {
-  const { bulkLookup, findOnlineInfoForAll } = useLibrary()
+  const { bulkLookup, findOnlineInfoForAll, syncAniListProgress } = useLibrary()
   const [gpuAcceleration, setGpuAcceleration] = useState(false)
   const [autoLookupOnline, setAutoLookupOnline] = useState(true)
   const [autoImportFolder, setAutoImportFolder] = useState<string | null>(null)
@@ -391,6 +405,7 @@ export function AppSettingsDialog({ open, onClose, updates }: {
       {error && <p className="dialog-error" role="alert">{error}</p>}
       {updates && <UpdateSettings snapshot={updates} />}
       {hasBackend() && <ComicVineKeySection open={open} />}
+      {hasBackend() && <AniListSection open={open} onConnected={syncAniListProgress} />}
       {restartRequired && (
         <div className="settings-actions">
           <span className="micro">Restart to apply this change.</span>
@@ -491,6 +506,150 @@ function ComicVineKeySection({ open }: { open: boolean }) {
 }
 
 /**
+ * AniList account (optional): the reader makes an AniList app once, approves it in the
+ * browser, and pastes the token back. The token is encrypted like the ComicVine key.
+ */
+function AniListSection({ open, onConnected }: { open: boolean; onConnected: () => void }) {
+  const [status, setStatus] = useState<AniListStatus | null>(null)
+  const [clientId, setClientId] = useState('')
+  const [token, setToken] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [message, setMessage] = useState('')
+  const [good, setGood] = useState(false)
+
+  useEffect(() => {
+    if (!open) return
+    setToken('')
+    setMessage('')
+    void window.mangaShelf.getAniListStatus().then((value) => {
+      setStatus(value)
+      setClientId(value.clientId ?? '')
+    }).catch(() => setStatus({
+      clientId: null, connected: false, userName: null, secureStorage: false, pendingSync: 0, lastSyncError: null, lastSyncedAt: null
+    }))
+  }, [open])
+
+  // Pending count and retry errors arrive from the main process while the dialog is open.
+  useEffect(() => {
+    if (!open) return
+    return window.mangaShelf.onAniListSync((state) => {
+      setStatus((old) => old && {
+        ...old,
+        pendingSync: state.pending,
+        lastSyncError: state.lastError,
+        lastSyncedAt: state.lastSyncedAt
+      })
+    })
+  }, [open])
+
+  const report = (text: string, ok: boolean) => { setMessage(text); setGood(ok) }
+
+  const run = async (work: () => Promise<void>) => {
+    setBusy(true)
+    try {
+      await work()
+    } catch (cause) {
+      console.error('AniList account action failed', cause)
+      report('Something went wrong. Try again.', false)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const saveClient = () => run(async () => {
+    const result = await window.mangaShelf.saveAniListClientId(clientId.trim())
+    if (!result.ok) return report(result.message, false)
+    setStatus(result.value)
+    report('Client ID saved. Now open the approval page.', true)
+  })
+
+  const authorize = () => run(async () => {
+    const result = await window.mangaShelf.openAniListAuthorize()
+    if (!result.ok) return report(result.message, false)
+    report('Approve Manga Shelf in your browser, then paste the token it shows here.', true)
+  })
+
+  const connect = () => run(async () => {
+    const result = await window.mangaShelf.connectAniList(token.trim())
+    if (!result.ok) return report(result.message, false)
+    setStatus(result.value)
+    setToken('')
+    onConnected()
+    report(`Connected as ${result.value.userName ?? 'your AniList account'}.`, true)
+  })
+
+  const disconnect = () => run(async () => {
+    setStatus(await window.mangaShelf.disconnectAniList())
+    setToken('')
+    report('Disconnected. Your AniList lists were not changed.', true)
+  })
+
+  const syncLine = status?.connected
+    ? status.lastSyncError === 'unauthorized'
+      ? 'AniList did not accept the saved login. Disconnect and connect again to resume syncing.'
+      : status.pendingSync > 0
+        ? `${plural(status.pendingSync, 'progress update')} waiting to sync${status.lastSyncError === 'offline' ? ' — you are offline' : ''}.`
+        : status.lastSyncedAt
+          ? `Progress sync is up to date.${status.lastSyncError ? ' The last attempt failed and will be retried.' : ''}`
+          : 'Progress sync is ready.'
+    : ''
+
+  return (
+    <section className="settings-section" aria-labelledby="anilist-title">
+      <h3 id="anilist-title" className="review-head">Accounts · AniList (optional)</h3>
+      <p className="dialog-note">
+        AniList adds a synopsis, genres and authors to each series. Progress sync is optional and needs an
+        AniList account. Create an app once at{' '}
+        <button type="button" className="link-button" onClick={() => window.mangaShelf.openExternal(ANILIST_DEVELOPER_URL)} data-testid="anilist-developer">
+          anilist.co/settings/developer
+        </button>{' '}
+        with the redirect URL <code>{ANILIST_PIN_REDIRECT}</code>, then paste its client ID here.
+      </p>
+      <div className="add-label">
+        <span>App client ID</span>
+        <div className="folder-row">
+          <input type="text" inputMode="numeric" className="key-input" value={clientId} placeholder="For example 12345"
+            aria-label="AniList app client ID" data-testid="anilist-client-id" autoComplete="off" spellCheck={false}
+            onChange={(event) => setClientId(event.target.value.replace(/[^0-9]/g, ''))} />
+          <button type="button" className="reader-control" onClick={() => void saveClient()} disabled={busy || !clientId.trim()} data-testid="anilist-save-client">
+            Save
+          </button>
+        </div>
+      </div>
+      <p className="micro" data-testid="anilist-status">
+        {status === null ? '' : status.connected ? `Connected as ${status.userName ?? 'your AniList account'}.` : 'Not connected.'}
+        {status && !status.secureStorage ? " This computer can't store the login securely, so AniList sync can't be used." : ''}
+      </p>
+      {status?.connected ? (
+        <div className="settings-row">
+          <button type="button" className="reader-control" onClick={() => void disconnect()} disabled={busy} data-testid="anilist-disconnect">
+            Disconnect
+          </button>
+          <span className="micro" data-testid="anilist-pending">{syncLine}</span>
+        </div>
+      ) : (
+        <>
+          <div className="settings-row">
+            <button type="button" className="reader-control" onClick={() => void authorize()} disabled={busy || !status?.clientId} data-testid="anilist-authorize">
+              Open AniList approval page
+            </button>
+          </div>
+          <input type="password" className="key-input" value={token} placeholder="Paste the token AniList shows"
+            aria-label="AniList token" data-testid="anilist-token" autoComplete="off" spellCheck={false}
+            onChange={(event) => setToken(event.target.value)} />
+          <div className="settings-row">
+            <button type="button" className="reader-control" onClick={() => void connect()} disabled={busy || !token.trim()} data-testid="anilist-connect">
+              Connect AniList
+            </button>
+          </div>
+        </>
+      )}
+      {message && <p className={good ? 'micro' : 'dialog-error'} role="status" data-testid="anilist-message">{message}</p>}
+    </section>
+  )
+}
+
+/**
  * The online review panel opened from a notice ("Review online info") for a series that
  * was added automatically but could not be matched with confidence.
  */
@@ -532,7 +691,7 @@ export function OnlineReviewDialog({ seriesId, open, onClose }: { seriesId: stri
 }
 
 export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { series: Series; open: boolean; onClose: () => void; onRemoved: () => void }) {
-  const { updateSeries, rescanSeries, removeSeries, setCustomCover, markSeriesMissing } = useLibrary()
+  const { updateSeries, rescanSeries, removeSeries, setCustomCover, markSeriesMissing, refreshAniList } = useLibrary()
   const [title, setTitle] = useState(series.title)
   const [mapText, setMapText] = useState('')
   const [offset, setOffset] = useState(series.spreadOffset)
@@ -541,6 +700,8 @@ export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { ser
   const [error, setError] = useState('')
   const [confirmRemove, setConfirmRemove] = useState(false)
   const [online, setOnline] = useState(false)
+  const [aniListBusy, setAniListBusy] = useState(false)
+  const [aniListMessage, setAniListMessage] = useState('')
   const [editions, setEditions] = useState<EditionFolder[]>(() => series.editions?.map((edition) => ({ ...edition })) ?? [])
   const [editionStatus, setEditionStatus] = useState<Record<string, EditionFolderStatus>>({})
   const [checkingEditions, setCheckingEditions] = useState(false)
@@ -557,6 +718,8 @@ export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { ser
     setError('')
     setConfirmRemove(false)
     setOnline(false)
+    setAniListBusy(false)
+    setAniListMessage('')
     setEditions(series.editions?.map((edition) => ({ ...edition })) ?? [])
     setEditionStatus({})
     setCheckingEditions(false)
@@ -737,6 +900,32 @@ export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { ser
   let currentMap: number[] | null = series.volumeMap
   try { currentMap = parseVolumeMap(mapText) } catch { /* keep the saved map */ }
 
+  const refreshAniListInfo = async () => {
+    setAniListBusy(true)
+    setAniListMessage('Looking up AniList…')
+    try {
+      const result = await refreshAniList(series.id, { force: true, silent: true })
+      setAniListMessage(result.message)
+    } catch (e) {
+      setAniListMessage(presentError(e).message)
+    } finally {
+      setAniListBusy(false)
+    }
+  }
+
+  const setAniListSync = (noSync: boolean) => {
+    if (!series.anilist) return
+    const next = { ...series.anilist }
+    if (noSync) next.noSync = true
+    else delete next.noSync
+    updateSeries(series.id, { anilist: next })
+    if (noSync && hasBackend()) void window.mangaShelf.cancelAniListProgress(series.id)
+  }
+
+  const aniList = series.anilist
+  const aniListFacts = aniList ? anilistFacts(aniList) : []
+  const aniListAuthor = aniList ? anilistAuthorLine(aniList) : null
+
   return (
     <Modal open={open} onClose={onClose} labelledBy="settings-title" id="settings-dialog">
       <Modal open={online} onClose={() => setOnline(false)} labelledBy="online-title" id="online-dialog">
@@ -816,6 +1005,36 @@ export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { ser
             )}
           </div>
         </fieldset>
+        {hasBackend() && (
+          <fieldset className="anilist-settings" data-testid="anilist-settings">
+            <legend>AniList</legend>
+            {aniList ? (
+              <>
+                <p className="micro" data-testid="anilist-current">
+                  {aniList.title}{aniListFacts.length ? ` · ${aniListFacts.join(' · ')}` : ''}{aniListAuthor ? ` · ${aniListAuthor}` : ''}
+                </p>
+                <label className="check">
+                  <input type="checkbox" checked={aniList.noSync === true} onChange={(event) => setAniListSync(event.target.checked)}
+                    data-testid="anilist-no-sync" />
+                  Don't sync my progress for this series
+                </label>
+              </>
+            ) : (
+              <p className="micro" data-testid="anilist-current">No AniList information yet.</p>
+            )}
+            <div className="settings-row">
+              <button type="button" className="reader-control small" onClick={() => void refreshAniListInfo()} disabled={aniListBusy}
+                data-testid="refresh-anilist">
+                {aniListBusy ? 'Looking up…' : 'Refresh info'}
+              </button>
+              <button type="button" className="reader-control small" onClick={() => openAniListPicker(series.id)} disabled={aniListBusy}
+                data-testid="choose-anilist">
+                Choose AniList entry…
+              </button>
+            </div>
+            {aniListMessage && <span className="micro" aria-live="polite" data-testid="anilist-settings-message">{aniListMessage}</span>}
+          </fieldset>
+        )}
         <div className="settings-row">
           <button type="button" className="reader-control" onClick={rescan} data-testid="rescan-series">Rescan folder</button>
           <button type="button" className="reader-control" onClick={coversFromFolder} data-testid="covers-from-folder">Covers from folder&#8230;</button>
@@ -845,6 +1064,122 @@ export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { ser
           <button type="submit" className="button">Save</button>
         </div>
       </form>
+    </Modal>
+  )
+}
+
+/**
+ * The manual "Choose the right AniList entry" picker. Opened from a low-confidence
+ * notice or from Series settings, it applies the chosen entry (confidence 100).
+ */
+export function AniListPickerDialog({ seriesId, open, onClose }: { seriesId: string | null; open: boolean; onClose: () => void }) {
+  const { library, applyAniListInfo } = useLibrary()
+  const series = seriesId ? library.series.find((entry) => entry.id === seriesId) : undefined
+  const [candidates, setCandidates] = useState<AniListMedia[]>([])
+  const [busy, setBusy] = useState(false)
+  const [message, setMessage] = useState('')
+
+  const queryFor = (target: Series): AniListQuery => ({
+    title: target.title,
+    folderName: target.rootPath.split(/[\\/]/).filter(Boolean).pop() ?? '',
+    seriesId: target.id,
+    chapterNumbers: target.chapters.map((chapter) => chapter.number),
+    volumeCount: volumesOf(target).length,
+    hasCustomCovers: !!target.customCovers && Object.keys(target.customCovers).length > 0
+  })
+
+  const load = async (force: boolean) => {
+    if (!series || !hasBackend()) return
+    setBusy(true)
+    setMessage(force ? 'Searching AniList…' : 'Looking up AniList…')
+    try {
+      const result = await window.mangaShelf.lookupAniList({ ...queryFor(series), force })
+      if (!result.ok) {
+        setCandidates([])
+        setMessage(result.message)
+        return
+      }
+      const list = result.value.candidates.length
+        ? result.value.candidates
+        : result.value.match
+          ? [mediaFromMetadata(result.value.match)]
+          : []
+      setCandidates(list)
+      setMessage(list.length ? '' : `No AniList manga entry was found for “${series.title}”. Try a shorter English title.`)
+    } catch (error) {
+      setCandidates([])
+      setMessage(presentError(error).message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  useEffect(() => {
+    if (!open || !series) {
+      setCandidates([])
+      setMessage('')
+      return
+    }
+    void load(false)
+    // Only when the dialog opens or points at another series.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, seriesId])
+
+  const choose = async (candidate: AniListMedia) => {
+    if (!series || !hasBackend()) return
+    setBusy(true)
+    setMessage('Saving…')
+    try {
+      const result = await window.mangaShelf.chooseAniListEntry(queryFor(series), candidate.id)
+      if (!result.ok) {
+        setMessage(result.message)
+        return
+      }
+      if (!result.value.match) {
+        setMessage('That entry could not be read from AniList. Try again.')
+        return
+      }
+      const { cover, ...metadata } = result.value.match
+      applyAniListInfo(series.id, metadata, cover)
+      showNotice('AniList info updated.')
+      onClose()
+    } catch (error) {
+      setMessage(presentError(error).message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Modal open={open && !!series} onClose={onClose} labelledBy="anilist-picker-title" id="anilist-picker-dialog">
+      <DialogHead id="anilist-picker-title" title={series ? `Choose AniList entry: ${series.title}` : 'Choose AniList entry'} onClose={onClose} />
+      <p className="dialog-note">Pick the entry that is this manga. Its synopsis, genres, authors and cover are used.</p>
+      {message && <p className={busy ? 'micro' : 'dialog-error'} role="status" data-testid="anilist-picker-message">{message}</p>}
+      <ul className="anilist-candidates" data-testid="anilist-candidates">
+        {candidates.map((candidate) => (
+          <li key={candidate.id} className="anilist-candidate-row" data-testid="anilist-candidate">
+            <button type="button" className="anilist-candidate" disabled={busy} onClick={() => void choose(candidate)}
+              data-testid={`anilist-pick-${candidate.id}`}>
+              <span className="anilist-candidate-title">{candidate.title}</span>
+              <span className="micro">
+                {[
+                  candidate.startYear,
+                  candidate.format === 'ONE_SHOT' ? 'One-shot' : 'Manga',
+                  candidate.chapters ? plural(candidate.chapters, 'chapter') : null,
+                  anilistStatusLabel(candidate.status),
+                  candidate.averageScore !== null ? `${candidate.averageScore}%` : null
+                ].filter(Boolean).join(' · ')}
+              </span>
+            </button>
+          </li>
+        ))}
+      </ul>
+      <div className="settings-row">
+        <button type="button" className="reader-control small" onClick={() => void load(true)} disabled={busy} data-testid="anilist-search-again">
+          Search again
+        </button>
+        <button type="button" className="reader-control small" onClick={onClose} disabled={busy}>Cancel</button>
+      </div>
     </Modal>
   )
 }

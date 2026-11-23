@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { Bookmark, Chapter, Library, LibraryRecoveryInfo, Progress, ReaderPrefs, ScanResult, Series, Variant } from '../../../shared/types'
 import { emptyLibrary } from '../../../shared/types'
+import type { AniListMetadata } from '../../../shared/anilist'
 import { knownVolumeMap } from '../../../shared/known-series'
 import { mergeVariantLists, withUpscaledVariant } from '../../../shared/variants'
 import { showNotice, type NoticeAction } from '../components/Notices'
@@ -8,7 +9,8 @@ import { presentError } from '../../../shared/errors'
 import { buildVolumes, type Volume } from '../../../shared/volumes'
 import { setKnownThumbnails, setPageCountListener, clearFailedThumbnails } from '../pdf/thumbnails'
 import { openOnlineReview } from './online-review'
-import { runSeriesOnline, type OnlinePipelineContext, type OnlinePipelineResult } from './online-pipeline'
+import { openAniListPicker } from './anilist-picker'
+import { runSeriesOnline, folderNameOf, type OnlinePipelineContext, type OnlinePipelineResult } from './online-pipeline'
 
 export interface ChapterMeta {
   pageCount?: number
@@ -36,7 +38,16 @@ export interface LibraryActions {
    * Apply online covers and/or a volume split in one update. Returns an undo function
    * that restores the previous map and covers (used by the automatic lookup notice).
    */
-  applyOnlineInfo(seriesId: string, info: { volumeMap?: number[]; covers: Record<string, string> }): () => void
+  applyOnlineInfo(seriesId: string, info: { volumeMap?: number[]; covers?: Record<string, string>; anilist?: AniListMetadata }): () => void
+  /** Store AniList metadata (and its cover only when the reader has none). */
+  applyAniListInfo(seriesId: string, metadata: AniListMetadata, cover?: { volume: number; name: string } | null): void
+  /**
+   * Look up AniList info for one series. Applies certain matches; otherwise shows the
+   * "Choose AniList entry" notice (auto) or opens the picker (announce/force).
+   */
+  refreshAniList(seriesId: string, options?: { force?: boolean; announce?: boolean; silent?: boolean }): Promise<{ applied: boolean; message: string }>
+  /** Send the current read marks of every synced series (after connecting AniList). */
+  syncAniListProgress(): void
   setReaderPrefs(patch: Partial<ReaderPrefs>): void
   markSeriesMissing(id: string, missing: boolean): void
 }
@@ -157,6 +168,8 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   const [bulkLookup, setBulkLookup] = useState<BulkLookupProgress | null>(null)
   /** One automatic lookup runs at a time, whether it came from auto-import or Settings. */
   const lookupLock = useRef<Promise<unknown>>(Promise.resolve())
+  /** Last read-list signature sent to AniList per series, so unchanged marks are not re-queued. */
+  const anilistSignatures = useRef(new Map<string, string>())
 
   useEffect(() => {
     let cancelled = false
@@ -405,6 +418,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       // Only this explicit user action may replace a non-empty library with an
       // empty one. The flag is consumed once the empty snapshot is saved.
       if (latest.current.series.length <= 1) allowEmptySave.current = true
+      if (hasBackend()) void window.mangaShelf.cancelAniListProgress(id).catch(() => undefined)
       update((lib) => {
         const progress = { ...lib.progress }
         const read = { ...lib.read }
@@ -490,6 +504,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       const before = latest.current.series.find((series) => series.id === seriesId)
       if (!before) return () => undefined
       const previousMap = before.volumeMap
+      const previousAniList = before.anilist
       const previousCovers = { ...(before.customCovers ?? {}) }
       const appliedCovers = info.covers ?? {}
       // Replacing a cover (manual "Find online") deletes the image it replaces, like setCustomCover.
@@ -502,6 +517,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         const next: Series = { ...series }
         if (info.volumeMap) next.volumeMap = [...info.volumeMap]
         if (Object.keys(nextCovers).length) next.customCovers = nextCovers
+        if (info.anilist) next.anilist = { ...info.anilist }
         return next
       })
       return () => {
@@ -516,10 +532,92 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         }
         mapSeries(seriesId, (series) => {
           const next: Series = { ...series, volumeMap: previousMap }
+          if (previousAniList) next.anilist = previousAniList
+          else delete next.anilist
           if (Object.keys(currentCovers).length) next.customCovers = currentCovers
           else delete next.customCovers
           return next
         })
+      }
+    },
+    applyAniListInfo(seriesId, metadata, cover) {
+      mapSeries(seriesId, (series) => {
+        const next: Series = { ...series, anilist: { ...metadata } }
+        if (cover && (!series.customCovers || !Object.keys(series.customCovers).length)) {
+          next.customCovers = { [String(cover.volume)]: cover.name }
+        }
+        return next
+      })
+    },
+    async refreshAniList(seriesId, options) {
+      const series = latest.current.series.find((entry) => entry.id === seriesId)
+      if (!series) return { applied: false, message: 'This series is no longer in your library.' }
+      if (!hasBackend()) return { applied: false, message: 'AniList looks up online, which needs the desktop app.' }
+      const folderName = folderNameOf(series.rootPath)
+      const hasCustomCovers = !!series.customCovers && Object.keys(series.customCovers).length > 0
+      let result
+      try {
+        result = await window.mangaShelf.lookupAniList({
+          title: series.title,
+          folderName,
+          seriesId: series.id,
+          chapterNumbers: series.chapters.map((chapter) => chapter.number),
+          volumeCount: buildVolumes(series.chapters, series.volumeMap).length,
+          hasCustomCovers,
+          force: options?.force === true
+        })
+      } catch (error) {
+        const message = presentError(error).message
+        if (options?.announce) showNotice(`AniList: ${message}`)
+        return { applied: false, message }
+      }
+      if (!result.ok) {
+        if (options?.announce) showNotice(`AniList: ${result.message}`)
+        return { applied: false, message: result.message }
+      }
+      if (result.value.match) {
+        // A manual choice wins: an automatic lookup must never replace it.
+        if (series.anilist?.manual && !options?.force) {
+          return { applied: false, message: 'AniList info is already set.' }
+        }
+        const { cover, ...metadata } = result.value.match
+        mapSeries(seriesId, (current) => {
+          const next: Series = { ...current, anilist: { ...metadata } }
+          if (cover && (!current.customCovers || !Object.keys(current.customCovers).length)) {
+            next.customCovers = { [String(cover.volume)]: cover.name }
+          }
+          return next
+        })
+        if (options?.announce) showNotice('AniList info updated.')
+        return { applied: true, message: 'AniList info updated.' }
+      }
+      if (result.value.candidates.length) {
+        if (options?.announce) {
+          openAniListPicker(seriesId)
+        } else if (!options?.silent) {
+          showNotice(`Added ${series.title} · Choose AniList entry`, [
+            { label: 'Choose AniList entry', run: () => openAniListPicker(seriesId) }
+          ])
+        }
+        return { applied: false, message: 'Choose the right AniList entry.' }
+      }
+      if (options?.announce) showNotice(`AniList: no manga entry found for ${series.title}.`)
+      return { applied: false, message: 'No AniList entry found for this title.' }
+    },
+    syncAniListProgress() {
+      if (!hasBackend()) return
+      for (const series of latest.current.series) {
+        const metadata = series.anilist
+        if (!metadata || metadata.noSync) continue
+        const readKeys = latest.current.read[series.id] ?? []
+        if (!readKeys.length) continue
+        void window.mangaShelf.queueAniListProgress({
+          seriesId: series.id,
+          mediaId: metadata.id,
+          chapterNumbers: series.chapters.map((chapter) => chapter.number),
+          readKeys,
+          totalChapters: metadata.chapters
+        }).catch((error) => console.error('Queueing AniList progress failed', error))
       }
     },
     toggleBookmark(seriesId, chapterKey, page, variant) {
@@ -557,6 +655,34 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     applyOnlineInfo: actions.applyOnlineInfo
   }), [actions])
 
+  /**
+   * Finished chapters → AniList. The main process debounces, queues offline, retries,
+   * and never lowers progress; this effect only reports changed read lists.
+   */
+  useEffect(() => {
+    if (!hasBackend() || !ready) return
+    for (const series of library.series) {
+      const metadata = series.anilist
+      if (!metadata) continue
+      if (metadata.noSync) {
+        anilistSignatures.current.delete(series.id)
+        continue
+      }
+      const readKeys = library.read[series.id] ?? []
+      if (!readKeys.length) continue
+      const signature = `${metadata.id}|${[...readKeys].sort().join(',')}`
+      if (anilistSignatures.current.get(series.id) === signature) continue
+      anilistSignatures.current.set(series.id, signature)
+      void window.mangaShelf.queueAniListProgress({
+        seriesId: series.id,
+        mediaId: metadata.id,
+        chapterNumbers: series.chapters.map((chapter) => chapter.number),
+        readKeys,
+        totalChapters: metadata.chapters
+      }).catch((error) => console.error('Queueing AniList progress failed', error))
+    }
+  }, [library.series, library.read, ready])
+
   /** Automatic lookups never overlap, however they were started. */
   const exclusiveLookup = useCallback(<T,>(task: () => Promise<T>): Promise<T> => {
     const run = lookupLock.current.then(task, task)
@@ -573,8 +699,10 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     const parts: string[] = []
     if (result.covers) parts.push(`${result.covers} cover${result.covers === 1 ? '' : 's'}`)
     if (result.volumeMap) parts.push(`${result.volumeMap.length} volume${result.volumeMap.length === 1 ? '' : 's'}`)
+    if (result.anilist) parts.push('AniList info')
     const noticeActions: NoticeAction[] = []
     if (result.undo) noticeActions.push({ label: 'Undo', run: result.undo })
+    if (result.anilistLowConfidence) noticeActions.push({ label: 'Choose AniList entry', run: () => openAniListPicker(seriesId) })
     if (result.reviewCode) noticeActions.push({ label: 'Review', run: () => openOnlineReview(seriesId) })
     if (result.applied) {
       const suffix = parts.length ? ` · ${parts.join(', ')}` : ''

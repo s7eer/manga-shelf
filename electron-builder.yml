@@ -13,8 +13,8 @@ extraResources:
 asar: true
 publish:
   provider: github
-  owner: YOUR-GITHUB-OWNER
-  repo: YOUR-GITHUB-REPO
+  owner: s7eer
+  repo: manga-shelf-releases  # not created yet: stays private until the app is finished
 win:
   # Public unsigned builds. See docs/updates.md before changing this.
   verifyUpdateCodeSignature: false
@@ -26,6 +26,6 @@ nsis:
   deleteAppDataOnUninstall: false
   oneClick: false
   allowToChangeInstallationDirectory: true
-  artifactName: ${productName}-Setup-${version}.${ext}
+  artifactName: Manga-Shelf-Setup-${version}.${ext}  # no spaces: GitHub renames spaces in asset names
 portable:
-  artifactName: ${productName}-Portable-${version}.${ext}
+  artifactName: Manga-Shelf-Portable-${version}.${ext}

@@ -10,6 +10,7 @@
  */
 import type { OnlineCandidate } from './online'
 import { normalizeTitle } from './online'
+import { ANILIST_AUTO_MATCH, pickAniListMedia, type AniListMatchInfo, type AniListMedia } from './anilist'
 
 export type SplitSource = 'known' | 'wikipedia'
 
@@ -107,8 +108,7 @@ export function chooseCandidate(
   })[0]
 }
 
-/** Everything the automatic pipeline needs to know about one series' lookup. */
-export interface OnlineDecisionInput {
+/** Everything the automatic pipeline needs to know about one series' lookup. */export interface OnlineDecisionInput {
   title: string
   folderName: string
   /** Chapter numbers as scanned; only whole numbers count. */
@@ -136,5 +136,26 @@ export function decideOnlineInfo(input: OnlineDecisionInput): OnlineDecision {
     volumeMap: split?.volumeMap ?? null,
     splitSource: split?.source ?? null,
     splitConfident: !!split
+  }
+}
+
+export interface AniListDecision {
+  media: AniListMedia | null
+  confidence: number
+  /** True only for a certain title match: the pipeline may apply it without asking. */
+  confident: boolean
+}
+
+/**
+ * Which AniList entry, if any, may be applied automatically. Shares the same
+ * threshold as the manual picker: look-alike titles stay there for the reader.
+ */
+export function decideAniListInfo(candidates: readonly AniListMedia[], info: AniListMatchInfo): AniListDecision {
+  const picked = pickAniListMedia(candidates, info)
+  if (!picked) return { media: null, confidence: 0, confident: false }
+  return {
+    media: picked.media,
+    confidence: picked.confidence,
+    confident: picked.confidence >= ANILIST_AUTO_MATCH
   }
 }
