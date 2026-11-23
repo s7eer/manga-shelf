@@ -2,6 +2,8 @@ import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import type {
   AppSettings,
   CoverCandidate,
+  EditionFolder,
+  EditionFolderStatus,
   Library,
   LoadResult,
   MangaShelfApi,
@@ -19,8 +21,10 @@ import type {
 import type { ComicVineStatus, CoverDownloadProgress, CoverDownloadResult, LookupResult, OnlineSearch } from '../shared/online'
 
 const api: MangaShelfApi = {
-  pickFolder: () => ipcRenderer.invoke('dialog:pick-folder') as Promise<string | null>,
-  scanFolder: (path) => ipcRenderer.invoke('library:scan', path) as Promise<ScanResult>,
+  pickFolder: (purpose) => ipcRenderer.invoke('dialog:pick-folder', purpose) as Promise<string | null>,
+  scanFolder: (path, editions: EditionFolder[] = []) => ipcRenderer.invoke('library:scan', path, editions) as Promise<ScanResult>,
+  checkEditionFolders: (editions: EditionFolder[]) =>
+    ipcRenderer.invoke('library:edition-status', editions) as Promise<EditionFolderStatus[]>,
   loadLibrary: () => ipcRenderer.invoke('library:load') as Promise<LoadResult>,
   saveLibrary: (library: Library, allowEmpty = false) =>
     ipcRenderer.invoke('library:save', library, allowEmpty) as Promise<void>,

@@ -83,6 +83,11 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
   const chapter = chapters[chapterIndex]
   const nextChapter = chapters[chapterIndex + 1]
   const prevChapter = chapterIndex > 0 ? chapters[chapterIndex - 1] : undefined
+  // A remembered edition can disappear when its folder is disconnected and the
+  // series is rescanned: fall back to the main file instead of a dead source.
+  useEffect(() => {
+    if (variant && chapter && !chapter.variants.some((item) => item.name === variant)) setVariant(null)
+  }, [chapter, variant])
   const volumes = useMemo(() => (series ? volumesOf(series) : []), [series])
   const volume = volumes.find((v) => v.chapters.some((c) => c.key === chapterKey))
   const nextVolume = nextChapter ? volumes.find((v) => v.chapters.includes(nextChapter)) : undefined
@@ -349,6 +354,14 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
     else delete preferred[chapterKey]
     updateSeries(series.id, { preferredVariants: preferred })
   }, [series, chapterKey, updateSeries])
+
+  // A remembered edition may live on a drive that is now disconnected. Opening
+  // it failed, so keep the chapter readable by falling back to the main file
+  // instead of leaving the reader on an error panel.
+  useEffect(() => {
+    if (!error || !variant) return
+    chooseVariant(null)
+  }, [error, variant, chooseVariant])
 
   const upscalingChapter = series ? busyFor(series.id, chapterKey) : false
   const upscaleChapter = useCallback(async () => {

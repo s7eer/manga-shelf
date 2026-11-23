@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
-import type { ScanResult, Series, UpscaleSettings, UpscalerModelChoice } from '../../../shared/types'
+import type { EditionFolder, EditionFolderStatus, ScanResult, Series, UpscaleSettings, UpscalerModelChoice } from '../../../shared/types'
 import { knownVolumeMap } from '../../../shared/known-series'
+import { defaultEditionName, normalizeEditionFolders } from '../../../shared/editions'
 import { presentError } from '../../../shared/errors'
 import { parseVolumeMap } from '../../../shared/volumes'
 import type { ComicVineStatus } from '../../../shared/online'
@@ -483,6 +484,10 @@ export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { ser
   const [error, setError] = useState('')
   const [confirmRemove, setConfirmRemove] = useState(false)
   const [online, setOnline] = useState(false)
+  const [editions, setEditions] = useState<EditionFolder[]>(() => series.editions?.map((edition) => ({ ...edition })) ?? [])
+  const [editionStatus, setEditionStatus] = useState<Record<string, EditionFolderStatus>>({})
+  const [checkingEditions, setCheckingEditions] = useState(false)
+  const [addingEdition, setAddingEdition] = useState(false)
   const suggested = knownVolumeMap(series.title, series.rootPath.split(/[\\/]/).filter(Boolean).pop() ?? '')
 
   useEffect(() => {
@@ -495,12 +500,82 @@ export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { ser
     setError('')
     setConfirmRemove(false)
     setOnline(false)
+    setEditions(series.editions?.map((edition) => ({ ...edition })) ?? [])
+    setEditionStatus({})
+    setCheckingEditions(false)
     // Reset only when the dialog opens: library updates while it is open (cover imports,
     // automatic rescans) must not wipe what the user typed or the status message.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open])
 
-  const submit = (event: FormEvent) => {
+  // A disconnected edition folder must be visible without waiting for a rescan.
+  useEffect(() => {
+    if (!open) return
+    const list = series.editions ?? []
+    if (!list.length || !hasBackend()) return
+    let cancelled = false
+    setCheckingEditions(true)
+    void window.mangaShelf.checkEditionFolders(list).then((statuses) => {
+      if (cancelled) return
+      setEditionStatus(Object.fromEntries(statuses.map((status) => [status.path, status])))
+    }).catch(() => {
+      // The folder may simply be offline; the rescan still handles it.
+    }).finally(() => {
+      if (!cancelled) setCheckingEditions(false)
+    })
+    return () => { cancelled = true }
+  }, [open]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const refreshEditionStatus = async (list: EditionFolder[]): Promise<void> => {
+    if (!hasBackend() || !list.length) {
+      setEditionStatus({})
+      return
+    }
+    setCheckingEditions(true)
+    try {
+      const statuses = await window.mangaShelf.checkEditionFolders(list)
+      setEditionStatus(Object.fromEntries(statuses.map((status) => [status.path, status])))
+    } catch {
+      setEditionStatus({})
+    } finally {
+      setCheckingEditions(false)
+    }
+  }
+
+  const addEditionFolder = async () => {
+    if (!hasBackend() || addingEdition) return
+    setError('')
+    setMessage('')
+    setAddingEdition(true)
+    try {
+      const picked = await window.mangaShelf.pickFolder('edition')
+      if (!picked) return
+      if (editions.some((edition) => edition.path.toLowerCase() === picked.toLowerCase())) {
+        setError('That folder is already added as an edition.')
+        return
+      }
+      const next = [...editions, { name: defaultEditionName(editions), path: picked }]
+      setEditions(next)
+      void refreshEditionStatus(next)
+    } catch (e) {
+      setError(presentError(e).message)
+    } finally {
+      setAddingEdition(false)
+    }
+  }
+
+  const removeEdition = (index: number) => {
+    const edition = editions[index]
+    setEditions(editions.filter((_, i) => i !== index))
+    if (!edition) return
+    setEditionStatus((old) => {
+      const next = { ...old }
+      delete next[edition.path]
+      return next
+    })
+  }
+
+  const submit = async (event: FormEvent) => {
     event.preventDefault()
     let volumeMap: number[] | null
     try {
@@ -509,7 +584,34 @@ export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { ser
       setError(e instanceof Error ? e.message : String(e))
       return
     }
-    updateSeries(series.id, { title: title.trim() || series.title, volumeMap, spreadOffset: offset, readingDirection: direction })
+    if (editions.some((edition) => !edition.name.trim())) {
+      setError('Give every edition folder a name.')
+      return
+    }
+    const cleaned = normalizeEditionFolders(editions)
+    const previous = series.editions ?? []
+    const editionsChanged = JSON.stringify(cleaned) !== JSON.stringify(previous)
+    updateSeries(series.id, {
+      title: title.trim() || series.title,
+      volumeMap,
+      spreadOffset: offset,
+      readingDirection: direction,
+      editions: cleaned.length ? cleaned : undefined
+    })
+    if (editionsChanged && hasBackend()) {
+      setError('')
+      setMessage('Scanning edition folders…')
+      try {
+        const scan = await window.mangaShelf.scanFolder(series.rootPath, cleaned)
+        rescanSeries(series.id, scan, {
+          dropVariantNames: [...previous.map((edition) => edition.name), ...cleaned.map((edition) => edition.name)]
+        })
+      } catch (e) {
+        setMessage('')
+        setError(`Saved, but the chapters could not be rescanned: ${presentError(e).message}`)
+        return
+      }
+    }
     onClose()
   }
 
@@ -518,9 +620,12 @@ export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { ser
     setError('')
     setMessage('Scanning…')
     try {
-      const scan = await window.mangaShelf.scanFolder(series.rootPath)
-      const { added, removed } = rescanSeries(series.id, scan)
+      const scan = await window.mangaShelf.scanFolder(series.rootPath, series.editions ?? [])
+      const { added, removed } = rescanSeries(series.id, scan, {
+        dropVariantNames: (series.editions ?? []).map((edition) => edition.name)
+      })
       setMessage(added || removed ? `${plural(added, 'new file')}, ${removed} removed.` : 'No changes found.')
+      void refreshEditionStatus(series.editions ?? [])
     } catch (e) {
       setMessage('')
       setError(presentError(e).message)
@@ -602,8 +707,60 @@ export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { ser
           <label className="check"><input type="checkbox" checked={offset} onChange={(e) => setOffset(e.target.checked)} /> Offset spreads by one</label>
           <label className="check"><input type="checkbox" checked={direction === 'ltr'} onChange={(e) => setDirection(e.target.checked ? 'ltr' : 'rtl')} /> Left to right</label>
         </fieldset>
+        <fieldset className="edition-settings" data-testid="edition-settings">
+          <legend>Edition folders</legend>
+          <p className="micro">
+            Another version of the same chapters (for example a colour edition). Each chapter is matched by
+            its number: a <code>ch1</code> folder, or <code>ch1.pdf</code>, <code>ch1.cbz</code> or <code>ch1.zip</code>.
+            Files are only read, never changed.
+          </p>
+          {editions.length === 0 && <p className="micro">No edition folders added.</p>}
+          {editions.map((edition, index) => {
+            const status = editionStatus[edition.path]
+            return (
+              <div className="edition-row" key={`${edition.path}-${index}`} data-testid="edition-row">
+                <input
+                  className="edition-name"
+                  aria-label={`Name for edition folder ${index + 1}`}
+                  maxLength={60}
+                  value={edition.name}
+                  onChange={(e) => setEditions(editions.map((item, i) => (i === index ? { ...item, name: e.target.value } : item)))}
+                  data-testid="edition-name"
+                />
+                <span className="folder-path edition-path" title={edition.path}>{edition.path}</span>
+                {status && (status.exists
+                  ? <span className="micro" data-testid="edition-count">{plural(status.chapterCount, 'chapter')}</span>
+                  : <span className="edition-missing" data-testid="edition-missing">Folder not found</span>)}
+                {!status && checkingEditions && <span className="micro">Checking…</span>}
+                <button
+                  type="button"
+                  className="icon-button"
+                  aria-label={`Remove ${edition.name || 'edition'} folder`}
+                  data-testid="remove-edition"
+                  onClick={() => removeEdition(index)}
+                >
+                  &#215;
+                </button>
+              </div>
+            )
+          })}
+          <div className="settings-row">
+            <button
+              type="button"
+              className="reader-control small"
+              onClick={() => void addEditionFolder()}
+              disabled={addingEdition || !hasBackend()}
+              data-testid="add-edition"
+            >
+              {addingEdition ? 'Choosing…' : 'Add edition folder…'}
+            </button>
+            {editions.some((edition) => editionStatus[edition.path] && !editionStatus[edition.path].exists) && (
+              <span className="micro">Chapters without a matching file use the main chapter.</span>
+            )}
+          </div>
+        </fieldset>
         <div className="settings-row">
-          <button type="button" className="reader-control" onClick={rescan}>Rescan folder</button>
+          <button type="button" className="reader-control" onClick={rescan} data-testid="rescan-series">Rescan folder</button>
           <button type="button" className="reader-control" onClick={coversFromFolder} data-testid="covers-from-folder">Covers from folder&#8230;</button>
           {hasBackend() && (
             <button type="button" className="reader-control" onClick={() => { setMessage(''); setError(''); setOnline(true) }} data-testid="find-online-series">Find online&#8230;</button>

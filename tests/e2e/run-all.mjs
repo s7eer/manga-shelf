@@ -5,7 +5,7 @@ import { spawnSync } from 'node:child_process'
 import { resolve } from 'node:path'
 
 const here = import.meta.dirname
-const scripts = ['add-series', 'reader-ch1', 'progress', 'reader-extras', 'reader-polish', 'vertical-resume', 'vertical-resume', 'settings', 'covers', 'sources', 'upscale-feature', 'smart-add', 'automation', 'hardening', 'memory-stress', 'taskmanager-memory']
+const scripts = ['add-series', 'reader-ch1', 'progress', 'reader-extras', 'reader-polish', 'vertical-resume', 'vertical-resume', 'settings', 'covers', 'sources', 'edition-folders', 'upscale-feature', 'smart-add', 'automation', 'hardening', 'memory-stress', 'taskmanager-memory']
 if (process.argv.includes('--packaged')) scripts.push('packaged-smoke')
 
 const failed = []

@@ -1,0 +1,127 @@
+import { CHAPTER_STEM, formatNumber, naturalCompare } from './scan-rules'
+import { variantSourcePath } from './variants'
+import type { ChapterKind, EditionFolder, ScannedChapter, Variant } from './types'
+
+/**
+ * Edition folders: separate, user-chosen folders that hold another version of
+ * the same chapters (for example a colour edition produced by another tool).
+ * They are only read. A chapter matches when the folder contains a `ch<key>`
+ * subfolder of images or a `ch<key>.pdf` / `.cbz` / `.zip` file.
+ */
+
+export const DEFAULT_EDITION_NAME = 'Color'
+/** More than this is almost certainly a mistake (and slows every scan). */
+export const MAX_EDITION_FOLDERS = 20
+
+/** One matching entry found in an edition folder. */
+export interface EditionEntry {
+  /** File or folder name, e.g. "ch31.5" or "ch12.pdf". */
+  name: string
+  kind: ChapterKind
+}
+
+/** The readable contents of one configured edition folder. */
+export interface EditionScan {
+  name: string
+  path: string
+  entries: EditionEntry[]
+}
+
+const KIND_ORDER: Record<ChapterKind, number> = { pdf: 0, zip: 1, images: 2 }
+
+/** Drop malformed edition records instead of losing the series that holds them. */
+export function normalizeEditionFolders(raw: unknown): EditionFolder[] {
+  if (!Array.isArray(raw)) return []
+  const editions: EditionFolder[] = []
+  const seenPaths = new Set<string>()
+  for (const item of raw) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) continue
+    const record = item as Record<string, unknown>
+    const name = typeof record.name === 'string' ? record.name.trim().slice(0, 60) : ''
+    const path = typeof record.path === 'string' ? record.path.trim() : ''
+    if (!name || !path) continue
+    const key = path.toLowerCase()
+    if (seenPaths.has(key)) continue
+    seenPaths.add(key)
+    editions.push({ name, path })
+    if (editions.length >= MAX_EDITION_FOLDERS) break
+  }
+  return editions
+}
+
+/** A free label for a newly added folder: "Color", then "Color 2", … */
+export function defaultEditionName(existing: { name: string }[]): string {
+  const names = new Set(existing.map((edition) => edition.name.trim().toLowerCase()))
+  if (!names.has(DEFAULT_EDITION_NAME.toLowerCase())) return DEFAULT_EDITION_NAME
+  for (let n = 2; n < 100; n++) {
+    const name = `${DEFAULT_EDITION_NAME} ${n}`
+    if (!names.has(name.toLowerCase())) return name
+  }
+  return 'Edition'
+}
+
+/**
+ * The chapter key an edition entry provides, or null when its name is not a
+ * chapter name. `ch12.pdf`, `ch31.5.cbz` and `ch7` (folder) all match; an
+ * optional suffix (`ch12-color.pdf`) matches the same chapter too.
+ */
+export function editionEntryKey(name: string): string | null {
+  const stem = name.replace(/\.(?:pdf|cbz|zip)$/i, '')
+  const match = CHAPTER_STEM.exec(stem)
+  if (!match) return null
+  const number = Number(match[1])
+  return Number.isFinite(number) ? formatNumber(number) : null
+}
+
+const isExactName = (name: string): boolean => {
+  const stem = name.replace(/\.(?:pdf|cbz|zip)$/i, '')
+  const match = CHAPTER_STEM.exec(stem)
+  return !!match && !match[2]
+}
+
+/** The best entry for a chapter key: an exact name first, then PDF, ZIP, images. */
+export function findEditionEntry(chapterKey: string, entries: EditionEntry[]): EditionEntry | null {
+  const candidates = entries.filter((entry) => editionEntryKey(entry.name) === chapterKey)
+  if (!candidates.length) return null
+  candidates.sort((a, b) => {
+    const exact = Number(isExactName(b.name)) - Number(isExactName(a.name))
+    if (exact) return exact
+    const kind = KIND_ORDER[a.kind] - KIND_ORDER[b.kind]
+    if (kind) return kind
+    return naturalCompare(a.name, b.name)
+  })
+  return candidates[0]
+}
+
+/**
+ * Add an external edition variant for every chapter that has a matching entry.
+ * Chapters with no match keep their existing editions (a partially produced
+ * edition is normal). A variant with the same label is replaced, so the
+ * explicitly configured edition wins over a same-named file in the series.
+ */
+export function applyEditionVariants(chapters: ScannedChapter[], editions: EditionScan[]): ScannedChapter[] {
+  if (!editions.length || !chapters.length) return chapters
+  let anythingAdded = false
+  const next = chapters.map((chapter) => {
+    let variants = chapter.variants
+    let changed = false
+    for (const edition of editions) {
+      const name = edition.name.trim()
+      if (!name) continue
+      const entry = findEditionEntry(chapter.key, edition.entries)
+      if (!entry) continue
+      const variant: Variant = {
+        name,
+        file: entry.name,
+        kind: entry.kind,
+        absolutePath: variantSourcePath(edition.path, entry.name)
+      }
+      variants = [...variants.filter((item) => item.name.toLowerCase() !== name.toLowerCase()), variant]
+      changed = true
+    }
+    if (!changed) return chapter
+    anythingAdded = true
+    return { ...chapter, variants }
+  })
+  return anythingAdded ? next : chapters
+}

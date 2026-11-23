@@ -645,4 +645,24 @@ describe('library store durability', () => {
       rmSync(directory, { recursive: true, force: true })
     }
   })
+
+  it('saves edition folders with the series and loads libraries without them', async () => {
+    const directory = temporaryDirectory()
+    try {
+      const store = new LibraryStore(directory)
+      const library = libraryWith('Editions')
+      library.series[0].editions = [{ name: 'Color', path: 'D:\\Editions\\Color' }]
+      await store.save(library)
+
+      const saved = readLibrary(store.file)
+      expect(saved.series[0].editions).toEqual([{ name: 'Color', path: 'D:\\Editions\\Color' }])
+      expect(store.load().library.series[0].editions).toEqual([{ name: 'Color', path: 'D:\\Editions\\Color' }])
+
+      // An older library without editions is still valid.
+      await store.save(libraryWith('No editions'))
+      expect(store.load().library.series[0].editions).toBeUndefined()
+    } finally {
+      rmSync(directory, { recursive: true, force: true })
+    }
+  })
 })
