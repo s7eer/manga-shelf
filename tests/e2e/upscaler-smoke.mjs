@@ -91,6 +91,28 @@ try {
   )
   console.log(`PASS upscale: 3 pages in order at 2x (${sizes.join(', ')})`)
 
+  // "Enhance while reading" batches reader pages into one folder-mode run (model loaded once).
+  const batchOutputDir = join(work, 'batch-out')
+  const batch = await engine.start({
+    id: 'enhance-smoke',
+    inputs: pages.map((page) => join(inputDir, page.name)),
+    outputDir: batchOutputDir,
+    format: 'jpg',
+    interactive: true
+  })
+  check(batch.files.every((file) => file.ok), `batch run failed: ${batch.files.map((file) => file.error).filter(Boolean).join('; ')}`)
+  const batchEvents = events.filter((event) => event.id === 'enhance-smoke')
+  check(
+    !batchEvents.some((event) => event.phase === 'running' && event.fileProgress > 0),
+    'batch pages went through the one-page-at-a-time fallback instead of one folder run'
+  )
+  for (const page of pages) {
+    const jpeg = await readFile(join(batchOutputDir, page.name.replace(/\.png$/, '.jpg')))
+    check(jpeg[0] === 0xff && jpeg[1] === 0xd8, `${page.name} batch output is not a JPEG`)
+  }
+  check((await readdir(batchOutputDir)).length === pages.length, 'batch run left scratch files in the output folder')
+  console.log('PASS batch: 3 reader pages in one folder-mode run as JPEG')
+
   // A deliberately large page so cancellation arrives while the GPU is working.
   const cancelPage = join(cancelInputDir, 'cancel-page.png')
   await writeFile(cancelPage, encodePng(1800, 2400, pagePixel))

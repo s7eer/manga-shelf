@@ -16,6 +16,8 @@ import { fixtureFetcher } from './lookup-fixtures'
 import { lookupFailure, plausibleComicVineKey, type ComicVineStatus, type LookupResult, type OnlineSearch } from '../shared/online'
 import { isPathInside, resolveUpscalerLocation, UpscalerEngine } from './upscaler'
 import { UpscaleJobManager } from './upscale-jobs'
+import { EnhanceCache } from './enhance-cache'
+import { EnhanceManager } from './enhance'
 import { describeError } from '../shared/errors'
 import { createUpdateRuntime, type UpdateRuntime } from './update-runtime'
 import { isPortable } from './updates'
@@ -76,6 +78,8 @@ let lookup: OnlineLookup
 const downloads = new Map<string, AbortController>()
 let upscaler: UpscalerEngine
 let upscaleJobs: UpscaleJobManager
+let enhanceCache: EnhanceCache
+let enhance: EnhanceManager
 let defaultUpscaleRoot = ''
 let rendererReady = false
 let mainWindow: BrowserWindow | null = null
@@ -514,6 +518,11 @@ function registerIpc({ updates, openRelease }: UpdateRuntime): void {
     if (typeof on !== 'boolean') throw new Error('Invalid GPU setting')
     return settings.setGpuAcceleration(on)
   })
+  ipcMain.handle('settings:set-enhance', (_event, on: unknown) => {
+    if (typeof on !== 'boolean') throw new Error('Invalid enhance setting')
+    if (!on) enhance.cancel()
+    return settings.setEnhanceWhileReading(on)
+  })
   ipcMain.handle('settings:set-auto-lookup', (_event, on: unknown) => {
     if (typeof on !== 'boolean') throw new Error('Invalid online lookup setting')
     return settings.setAutoLookupOnline(on)
@@ -826,6 +835,18 @@ function registerIpc({ updates, openRelease }: UpdateRuntime): void {
   ipcMain.on('upscale:reading', (_event, active: unknown) => {
     upscaleJobs.setReading(active === true)
   })
+
+  /* Enhance while reading: per-page upscaling with a size-capped cache. */
+  ipcMain.handle('enhance:request', (_event, request: unknown) => {
+    if (settings.get().enhanceWhileReading !== true) throw new Error('Enhance is turned off.')
+    return enhance.request(request)
+  })
+  ipcMain.on('enhance:cancel', () => enhance.cancel())
+  ipcMain.handle('enhance:cache-stats', async () => {
+    await enhanceCache.init().catch((error) => console.error('The enhance cache could not be read', error))
+    return enhance.stats()
+  })
+  ipcMain.handle('enhance:clear-cache', () => enhance.clearCache())
 }
 
 /** The saved ComicVine key, decrypted, or null. */
@@ -970,11 +991,16 @@ if (!hasInstanceLock) {
       // Upscaled editions are opened through manga://, so allow their folder even
       // before the renderer loads the library and registers its own roots.
       allowedRoots.add(rootKey(upscaleOutputRoot()))
+      // Test hook (development builds only): a script stands in for the GPU tool.
+      const fakeUpscaler = app.isPackaged ? undefined : process.env.MANGA_SHELF_FAKE_UPSCALER || undefined
       upscaler = new UpscalerEngine({
-        executable: upscalerLocation.executable,
-        modelsDir: upscalerLocation.modelsDir,
+        executable: fakeUpscaler ? process.execPath : upscalerLocation.executable,
+        modelsDir: (fakeUpscaler && process.env.MANGA_SHELF_FAKE_UPSCALER_MODELS) || upscalerLocation.modelsDir,
+        ...(fakeUpscaler ? { executableArgs: [fakeUpscaler], env: { ELECTRON_RUN_AS_NODE: '1' } } : {}),
         tempDir: join(app.getPath('temp'), 'manga-shelf-upscale'),
         onProgress: (progress) => {
+          // Reader enhance runs report through enhance:event, not the chapter jobs panel.
+          if (progress.id.startsWith('enhance-')) return
           upscaleJobs?.handleProgress(progress)
           for (const win of BrowserWindow.getAllWindows()) {
             if (!win.isDestroyed()) win.webContents.send('upscale:progress', progress)
@@ -998,6 +1024,19 @@ if (!hasInstanceLock) {
       })
       // Resume unfinished chapters; PDF jobs wait for the renderer's upscale:ready.
       upscaleJobs.startProcessing()
+      enhanceCache = new EnhanceCache({ directory: join(userData, 'enhance-cache') })
+      void enhanceCache.init().catch((error) => console.error('The enhance cache could not be prepared', error))
+      enhance = new EnhanceManager({
+        cache: enhanceCache,
+        engine: upscaler,
+        isAllowedFile,
+        requestPdfPage: requestRendererPdfPage,
+        onEvent: (event) => {
+          for (const win of BrowserWindow.getAllWindows()) {
+            if (!win.isDestroyed()) win.webContents.send('enhance:event', event)
+          }
+        }
+      })
       // The renderer loads the library (and registers its roots) through library:load,
       // so a temporarily locked library.json shows the retry screen instead of blocking startup.
 
@@ -1005,6 +1044,7 @@ if (!hasInstanceLock) {
         rendererDir: join(__dirname, '../renderer'),
         thumbnailDir: thumbnails.directory,
         coverDir: covers.directory,
+        enhanceDir: enhanceCache.directory,
         contentSecurityPolicy: CSP,
         isAllowedFile
       })
@@ -1042,6 +1082,7 @@ if (!hasInstanceLock) {
   })
 
   app.on('before-quit', () => {
+    enhance?.cancel()
     upscaleJobs?.quit()
     upscaler?.cancelAll()
     rejectPendingPdfPages('The app is closing.')

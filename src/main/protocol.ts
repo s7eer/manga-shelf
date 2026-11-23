@@ -3,6 +3,7 @@ import { extname, join, resolve, sep } from 'node:path'
 import { Readable } from 'node:stream'
 import { protocol } from 'electron'
 import { COVER_NAME } from './covers'
+import { ENHANCE_FILE } from './enhance-cache'
 import { IMAGE_FILE } from '../shared/scan-rules'
 import { archivePages } from './pages'
 import { openEntryStream } from './zip'
@@ -53,6 +54,8 @@ export interface ProtocolOptions {
   thumbnailDir: string
   /** Custom volume covers, served at manga://cover/<name>. */
   coverDir: string
+  /** Enhanced reader pages, served at manga://enhanced/<name>. */
+  enhanceDir?: string
   contentSecurityPolicy: string
   /** Only files under these roots may be served. */
   isAllowedFile(path: string): boolean
@@ -197,6 +200,18 @@ export function installProtocol(options: ProtocolOptions): void {
       }
       if (!COVER_NAME.test(name)) return new Response('Bad name', { status: 400, headers: CORS })
       return serveFile(request, join(options.coverDir, name))
+    }
+
+    if (url.host === 'enhanced') {
+      // manga://enhanced/<40 hex>.jpg — names only, so nothing outside the cache folder can be reached.
+      let name: string
+      try {
+        name = decodeURIComponent(url.pathname.slice(1))
+      } catch {
+        return new Response('Bad path', { status: 400, headers: CORS })
+      }
+      if (!options.enhanceDir || !ENHANCE_FILE.test(name)) return new Response('Bad name', { status: 400, headers: CORS })
+      return serveFile(request, join(options.enhanceDir, name))
     }
 
     if (url.host === 'app') {

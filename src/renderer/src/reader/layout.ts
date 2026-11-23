@@ -76,7 +76,7 @@ const PANEL_INK = '#342828'
  */
 export function composeHalf(
   layout: Layout,
-  canvasFor: (page: number) => HTMLCanvasElement | undefined,
+  canvasFor: (page: number) => HTMLCanvasElement | HTMLImageElement | undefined,
   half: 'left' | 'right',
   endLabel: string
 ): HTMLCanvasElement {

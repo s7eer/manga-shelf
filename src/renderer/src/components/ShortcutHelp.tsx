@@ -33,6 +33,7 @@ function shortcutGroups(rtl: boolean): Group[] {
         { keys: ['0'], label: 'Reset zoom' },
         { keys: ['F'], label: 'Fullscreen on / off' },
         { keys: ['B'], label: 'Bookmark this page' },
+        { keys: ['E'], label: 'Enhance on / off (AI sharpening)' },
         { keys: ['Esc'], label: 'Exit fullscreen, or leave the reader' },
         { keys: ['?'], label: 'Show this list' }
       ]
