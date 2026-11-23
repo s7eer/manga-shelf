@@ -1,0 +1,52 @@
+{
+  "version": 1,
+  "series": [
+    {
+      "id": "update-test-series",
+      "title": "Manga from before the update",
+      "rootPath": "C:\\Manga\\Update Test",
+      "volumeMap": null,
+      "spreadOffset": false,
+      "readingDirection": "rtl",
+      "chapters": [
+        {
+          "key": "1",
+          "number": 1,
+          "label": "Chapter 1",
+          "file": "Chapter 1",
+          "kind": "images",
+          "variants": [],
+          "pageCount": 5,
+          "widePages": []
+        }
+      ],
+      "addedAt": 1795219200000
+    }
+  ],
+  "progress": {
+    "update-test-series": {
+      "chapterKey": "1",
+      "page": 2,
+      "variant": null,
+      "updatedAt": 1795219200001
+    }
+  },
+  "read": {},
+  "bookmarks": {
+    "update-test-series": [
+      {
+        "id": "bookmark-1",
+        "chapterKey": "1",
+        "page": 1,
+        "variant": null,
+        "createdAt": 1795219200002
+      }
+    ]
+  },
+  "readerPrefs": {
+    "mode": "single",
+    "fit": "height",
+    "zoom": 1
+  },
+  "generation": 7
+}

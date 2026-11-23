@@ -184,6 +184,20 @@ export interface AppSettings {
   upscaleModel?: UpscalerModelChoice
   /** Look up covers and volume splits for newly imported series without asking. */
   autoLookupOnline: boolean
+  autoUpdate: boolean
+}
+
+export type UpdateStatus =
+  | { kind: 'disabled'; message: string }
+  | { kind: 'idle' | 'checking' | 'up-to-date' }
+  | { kind: 'downloading'; percent: number }
+  | { kind: 'ready' | 'available'; version: string; dismissed: boolean }
+  | { kind: 'failed'; message: string }
+
+export interface UpdateSnapshot {
+  currentVersion: string
+  automatic: boolean
+  status: UpdateStatus
 }
 
 /** One page of a CBZ/ZIP or image-folder chapter, as listed by the main process. */
@@ -348,6 +362,13 @@ export interface MangaShelfApi {
   setGpuAcceleration(on: boolean): Promise<AppSettings>
   /** Turn the automatic online lookup for newly imported series on or off. */
   setAutoLookupOnline(on: boolean): Promise<AppSettings>
+  getUpdateStatus(): Promise<UpdateSnapshot>
+  onUpdateStatus(listener: (snapshot: UpdateSnapshot) => void): () => void
+  setAutoUpdate(on: boolean): Promise<void>
+  checkForUpdate(): Promise<void>
+  dismissUpdate(): Promise<void>
+  restartForUpdate(): Promise<void>
+  openUpdateRelease(): Promise<void>
   relaunch(): void
   onFolderChanged(listener: (rootPath: string) => void): () => void
   pickCoverImage(): Promise<string | null>

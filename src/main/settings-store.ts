@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import type { AppSettings, WindowSettings } from '../shared/types'
 import { backupPaths, isMissingError, readTextWithRetry, writeTextDurablySync } from './fs-safe'
 
-const defaults = (): AppSettings => ({ gpuAcceleration: false, autoLookupOnline: true })
+const defaults = (): AppSettings => ({ gpuAcceleration: false, autoLookupOnline: true, autoUpdate: true })
 
 const integer = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value)
 
@@ -28,7 +28,8 @@ function normalizeSettings(raw: unknown): AppSettings {
   const settings: AppSettings = {
     gpuAcceleration: value.gpuAcceleration === true,
     // On by default; only an explicit false turns it off.
-    autoLookupOnline: value.autoLookupOnline !== false
+    autoLookupOnline: value.autoLookupOnline !== false,
+    autoUpdate: value.autoUpdate !== false
   }
   if (typeof value.autoImportFolder === 'string' && value.autoImportFolder) settings.autoImportFolder = value.autoImportFolder
   if (Array.isArray(value.autoImportKnown)) {
@@ -194,6 +195,10 @@ export class SettingsStore {
   }
 
   /** Point auto-import at a folder, or turn it off with null (forgets imported names). */
+  setAutoUpdate(on: boolean): AppSettings {
+    return this.save({ ...this.settings, autoUpdate: on })
+  }
+
   setAutoImportFolder(folder: string | null): AppSettings {
     const next: AppSettings = { ...this.settings }
     delete next.autoImportFolder

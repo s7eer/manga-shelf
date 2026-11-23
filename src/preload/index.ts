@@ -1,6 +1,7 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import type {
   AppSettings,
+  UpdateSnapshot,
   CoverCandidate,
   EditionFolder,
   EditionFolderStatus,
@@ -50,6 +51,17 @@ const api: MangaShelfApi = {
   getSettings: () => ipcRenderer.invoke('settings:get') as Promise<AppSettings>,
   setGpuAcceleration: (on) => ipcRenderer.invoke('settings:set-gpu', on) as Promise<AppSettings>,
   setAutoLookupOnline: (on) => ipcRenderer.invoke('settings:set-auto-lookup', on) as Promise<AppSettings>,
+  getUpdateStatus: () => ipcRenderer.invoke('updates:get') as Promise<UpdateSnapshot>,
+  onUpdateStatus: (listener) => {
+    const receive = (_event: Electron.IpcRendererEvent, snapshot: UpdateSnapshot) => listener(snapshot)
+    ipcRenderer.on('updates:status', receive)
+    return () => { ipcRenderer.removeListener('updates:status', receive) }
+  },
+  setAutoUpdate: (on) => ipcRenderer.invoke('updates:set-automatic', on),
+  checkForUpdate: () => ipcRenderer.invoke('updates:check'),
+  dismissUpdate: () => ipcRenderer.invoke('updates:dismiss'),
+  restartForUpdate: () => ipcRenderer.invoke('updates:restart'),
+  openUpdateRelease: () => ipcRenderer.invoke('updates:open-release'),
   relaunch: () => ipcRenderer.send('app:relaunch'),
   onFolderChanged: (listener) => {
     const handler = (_event: unknown, rootPath: string) => listener(rootPath)
