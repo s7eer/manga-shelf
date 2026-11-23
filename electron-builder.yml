@@ -11,12 +11,19 @@ extraResources:
   - from: vendor/realesrgan
     to: realesrgan
 asar: true
+publish:
+  provider: github
+  owner: YOUR-GITHUB-OWNER
+  repo: YOUR-GITHUB-REPO
 win:
+  # Public unsigned builds. See docs/updates.md before changing this.
+  verifyUpdateCodeSignature: false
   target:
     - nsis
     - portable
   artifactName: ${productName}-${version}-${arch}.${ext}
 nsis:
+  deleteAppDataOnUninstall: false
   oneClick: false
   allowToChangeInstallationDirectory: true
   artifactName: ${productName}-Setup-${version}.${ext}

@@ -9,6 +9,7 @@ import { ReaderView } from './views/ReaderView'
 import { AddDialog, AppSettingsDialog, OnlineReviewDialog } from './components/Dialogs'
 import { BooksIcon } from './components/common'
 import { Notices } from './components/Notices'
+import { UpdateBanner, useUpdates } from './components/Updates'
 import { RecoveryScreen } from './components/RecoveryScreen'
 import { UpscaleIndicator, UpscaleJobsPanel } from './components/UpscaleJobs'
 import { onOpenOnlineReview } from './state/online-review'
@@ -19,6 +20,7 @@ export function App() {
     recovery, startEmptyLibrary, useRecoveryBackup, keepEmptyLibrary, openLibraryFolder
   } = useLibrary()
   const { entry, stack, transition, back, home } = useNav()
+  const updates = useUpdates()
   const [adding, setAdding] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [reviewSeriesId, setReviewSeriesId] = useState<string | null>(null)
@@ -110,6 +112,9 @@ export function App() {
   else view = <ReaderView key={entry.id} route={route} fullscreen={fullscreen} setFullscreen={setFullscreen} />
 
   const backLabel = route.name === 'detail' ? 'Bookshelf' : 'Library'
+  const updateStatus = updates?.status
+  const showUpdate = !fullscreen && updateStatus &&
+    (updateStatus.kind === 'ready' || updateStatus.kind === 'available') && !updateStatus.dismissed
 
   return (
     <div className={`shell${fullscreen && route.name === 'reader' ? ' is-fullscreen' : ''}`}>
@@ -153,8 +158,9 @@ export function App() {
         <BooksIcon />
         Reading straight from your folders &#8212; your files are never changed.
       </footer>
-      {(saveError || storageNotice) && (
+      {(saveError || storageNotice || showUpdate) && (
         <div className="app-notices">
+          {showUpdate && <UpdateBanner status={updateStatus} />}
           {saveError && (
             <div className="app-notice app-notice-error" role="status" aria-live="polite">
               <span>Your progress isn’t being saved. {saveError}</span>
@@ -170,7 +176,7 @@ export function App() {
         </div>
       )}
       <AddDialog open={adding} onClose={() => setAdding(false)} />
-      <AppSettingsDialog open={settingsOpen} onClose={() => setSettingsOpen(false)} />
+      <AppSettingsDialog open={settingsOpen} onClose={() => setSettingsOpen(false)} updates={updates} />
       <UpscaleJobsPanel />
       <OnlineReviewDialog seriesId={reviewSeriesId} open={!!reviewSeriesId} onClose={() => setReviewSeriesId(null)} />
       <Notices />

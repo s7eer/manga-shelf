@@ -8,19 +8,19 @@ test('settings load with defaults and survive atomic updates', () => {
   const directory = mkdtempSync(join(tmpdir(), 'manga-settings-'))
   try {
     const store = new SettingsStore(directory)
-    expect(store.load()).toEqual({ gpuAcceleration: false, autoLookupOnline: true, window: undefined })
+    expect(store.load()).toEqual({ gpuAcceleration: false, autoLookupOnline: true, autoUpdate: true, window: undefined })
     store.setGpuAcceleration(true)
     store.setWindow({ x: 140, y: 90, width: 1000, height: 720, maximized: true })
     expect(new SettingsStore(directory).load()).toEqual({
       gpuAcceleration: true,
-      autoLookupOnline: true,
+      autoLookupOnline: true, autoUpdate: true,
       window: { x: 140, y: 90, width: 1000, height: 720, maximized: true }
     })
     expect(readdirSync(directory).sort()).toEqual(['settings.json', 'settings.json.bak'])
     expect(readdirSync(directory).some((name) => name.endsWith('.tmp'))).toBe(false)
     expect(JSON.parse(readFileSync(store.file, 'utf8')).gpuAcceleration).toBe(true)
     // The backup is the previous good copy.
-    expect(JSON.parse(readFileSync(`${store.file}.bak`, 'utf8'))).toEqual({ gpuAcceleration: true, autoLookupOnline: true })
+    expect(JSON.parse(readFileSync(`${store.file}.bak`, 'utf8'))).toEqual({ gpuAcceleration: true, autoLookupOnline: true, autoUpdate: true })
   } finally {
     rmSync(directory, { recursive: true, force: true })
   }
@@ -37,7 +37,7 @@ test('a damaged settings file falls back to its backup', () => {
     writeFileSync(store.file, '{"gpuAcceleration": tr')
     expect(new SettingsStore(directory).load()).toEqual({
       gpuAcceleration: true,
-      autoLookupOnline: true,
+      autoLookupOnline: true, autoUpdate: true,
       window: { x: 140, y: 90, width: 1000, height: 720, maximized: false }
     })
     expect(readdirSync(directory).some((name) => name.includes('.corrupt-'))).toBe(true)
@@ -59,6 +59,21 @@ test('the automatic online lookup is on by default and can be turned off', () =>
   }
 })
 
+test('pre-updater settings default to automatic checks and persist an opt-out', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'manga-settings-'))
+  try {
+    const store = new SettingsStore(directory)
+    writeFileSync(store.file, '{"gpuAcceleration":true,"autoLookupOnline":false}')
+    expect(store.load()).toMatchObject({ gpuAcceleration: true, autoLookupOnline: false, autoUpdate: true })
+    store.setAutoUpdate(false)
+    expect(new SettingsStore(directory).load()).toMatchObject({
+      gpuAcceleration: true, autoLookupOnline: false, autoUpdate: false
+    })
+  } finally {
+    rmSync(directory, { recursive: true, force: true })
+  }
+})
+
 test('invalid saved geometry cannot be restored', () => {
   const directory = mkdtempSync(join(tmpdir(), 'manga-settings-'))
   try {
@@ -66,7 +81,7 @@ test('invalid saved geometry cannot be restored', () => {
       gpuAcceleration: true,
       window: { x: 10.5, y: 0, width: 1000, height: 720, maximized: true }
     }))
-    expect(new SettingsStore(directory).load()).toEqual({ gpuAcceleration: true, autoLookupOnline: true, window: undefined })
+    expect(new SettingsStore(directory).load()).toEqual({ gpuAcceleration: true, autoLookupOnline: true, autoUpdate: true, window: undefined })
   } finally {
     rmSync(directory, { recursive: true, force: true })
   }
@@ -92,7 +107,7 @@ test('a missing settings file is restored from its valid backup instead of defau
     rmSync(store.file)
 
     const reloaded = new SettingsStore(directory)
-    expect(reloaded.load()).toEqual({ gpuAcceleration: true, autoLookupOnline: true, window: undefined })
+    expect(reloaded.load()).toEqual({ gpuAcceleration: true, autoLookupOnline: true, autoUpdate: true, window: undefined })
     expect(existsSync(store.file)).toBe(true)
     expect(JSON.parse(readFileSync(store.file, 'utf8')).gpuAcceleration).toBe(true)
   } finally {
@@ -112,7 +127,7 @@ test('a zero-length settings file recovers a window from its backup', () => {
 
     expect(new SettingsStore(directory).load()).toEqual({
       gpuAcceleration: false,
-      autoLookupOnline: true,
+      autoLookupOnline: true, autoUpdate: true,
       window: { x: 140, y: 90, width: 1000, height: 720, maximized: false }
     })
   } finally {
@@ -145,11 +160,11 @@ test('the encrypted ComicVine key is stored but never returned with the settings
     store.setComicVineKeyBlob('ZW5jcnlwdGVkLWJ5dGVz')
     store.setGpuAcceleration(true)
     const reloaded = new SettingsStore(directory)
-    expect(reloaded.load()).toEqual({ gpuAcceleration: true, autoLookupOnline: true, window: undefined })
+    expect(reloaded.load()).toEqual({ gpuAcceleration: true, autoLookupOnline: true, autoUpdate: true, window: undefined })
     expect(reloaded.hasComicVineKey()).toBe(true)
     expect(reloaded.comicVineKeyBlob()).toBe('ZW5jcnlwdGVkLWJ5dGVz')
     reloaded.setComicVineKeyBlob(null)
-    expect(JSON.parse(readFileSync(store.file, 'utf8'))).toEqual({ gpuAcceleration: true, autoLookupOnline: true })
+    expect(JSON.parse(readFileSync(store.file, 'utf8'))).toEqual({ gpuAcceleration: true, autoLookupOnline: true, autoUpdate: true })
     expect(() => reloaded.setComicVineKeyBlob('not base64!')).toThrow()
   } finally {
     rmSync(directory, { recursive: true, force: true })
