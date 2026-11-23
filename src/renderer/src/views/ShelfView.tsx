@@ -7,6 +7,19 @@ import { useVolumeCover } from '../pdf/thumbnails'
 import { cssVars, pad, plural, SeriesTitle } from '../components/common'
 import { SeriesSettingsDialog } from '../components/Dialogs'
 import { MissingFolder } from '../components/MissingFolder'
+import { knownSpineStyle } from '../../../shared/known-series'
+
+/** The printed Tokyo Ghoul lettering, redrawn: a light "TOKYO", a heavy "GHOUL" whose O is a blood-red dot, and a thin ":re". */
+function TokyoGhoulTitle({ title }: { title: string }) {
+  const suffix = /:\s*re\s*$/i.test(title) ? ':re' : ''
+  return (
+    <>
+      <span className="tg-light">TOKYO</span>{' '}
+      <span className="tg-heavy">GH<span className="tg-dot" />UL</span>
+      {suffix && <span className="tg-thin">{suffix}</span>}
+    </>
+  )
+}
 
 /** The author printed under the volume number, like "SUI / ISHIDA" on a VIZ spine (at most two words). */
 function spineAuthor(series: Series): string[] | null {
@@ -35,8 +48,10 @@ function Spine({ series, volume, light, finished, inProgress, hasNew, readCount 
   else if (light && number % 3 !== 2) classes.push('is-light')
   else if (!light && number % 3 !== 1) classes.push('is-red')
   if (hasArt && author) classes.push('has-author')
+  const spineStyle = hasArt ? knownSpineStyle(series.title, series.rootPath.split(/[\\/]/).pop() ?? '') : null
+  if (spineStyle) classes.push(`style-${spineStyle}`)
   // Long titles shrink so the whole name fits above the number, like a printed spine.
-  const titleRoom = 300 - 88 - (author ? 30 : 0) - 52
+  const titleRoom = 300 - 76 - (author ? 30 : 0) - 52
   const titleSize = Math.max(13, Math.min(23, titleRoom / (Math.max(1, series.title.length) * 0.56)))
   if (finished) classes.push('finished')
   if (hasNew) classes.push('has-new')
@@ -54,7 +69,7 @@ function Spine({ series, volume, light, finished, inProgress, hasNew, readCount 
     >
       {hasArt ? (
         <>
-          <span className="spine-title" aria-hidden="true" style={cssVars({ '--spine-title-size': `${titleSize.toFixed(1)}px` })}><SeriesTitle title={series.title} /></span>
+          <span className="spine-title" aria-hidden="true" style={spineStyle ? undefined : cssVars({ '--spine-title-size': `${titleSize.toFixed(1)}px` })}>{spineStyle === 'tokyo-ghoul' ? <TokyoGhoulTitle title={series.title} /> : <SeriesTitle title={series.title} />}</span>
           <span className="spine-number" aria-hidden="true">{number}</span>
           {author && <span className="spine-author" aria-hidden="true">{author.map((word) => <span key={word}>{word}</span>)}</span>}
           <span className="spine-art" aria-hidden="true"><img src={coverUrl!} alt="" draggable={false} /></span>

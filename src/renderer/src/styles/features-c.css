@@ -6,7 +6,7 @@
 :root {
   --spine-height: 300px;
   --spine-width: 31px;
-  --spine-art: 88px;          /* the character-art strip at the foot of a printed spine */
+  --spine-art: 76px;          /* the character-art strip at the foot of a printed spine */
   --spine-author: 0px;        /* room for the author's name between the number and the art */
   --spine-paper: #f5f2ec;
   --spine-paper-ink: #17120f;
@@ -145,7 +145,7 @@
   position: absolute;
   left: 50%;
   top: 50%;
-  height: 132%;
+  height: 118%;
   width: auto;
   max-width: none;
   translate: -50% -46%;
@@ -268,3 +268,31 @@
 
 /* The author line only takes room on spines that have one. */
 .spine.has-art.has-author { --spine-author: 30px; }
+
+/* Tokyo Ghoul lettering (redrawn with open fonts, no publisher logos): thin serif TOKYO,
+   heavy serif GHOUL with a blood-red O, and a large thin ":re". */
+.spine.has-art.style-tokyo-ghoul .spine-title {
+  font-size: 19px;
+  letter-spacing: 0;
+  text-transform: none;
+  color: #141414;
+}
+.style-tokyo-ghoul .tg-light { font: 500 1em/1 Cinzel, serif; letter-spacing: 0; }
+.style-tokyo-ghoul .tg-heavy { font: 900 1em/1 Cinzel, serif; }
+.style-tokyo-ghoul .tg-dot {
+  display: inline-block;
+  inline-size: .78em;
+  block-size: .74em;
+  margin-block: .05em;
+  border: .11em solid currentColor;
+  border-radius: 50%;
+  background: radial-gradient(circle at 50% 45%, #8e0d14 0 55%, #5c070c 72%);
+  vertical-align: -.02em;
+}
+.style-tokyo-ghoul .tg-thin { font: 300 1.08em/1 'DM Sans', sans-serif; letter-spacing: -.02em; }
+/* Cinzel is wide: draw it condensed (as the printed lettering is) by squeezing along the spine. */
+.spine.has-art.style-tokyo-ghoul .spine-title {
+  max-inline-size: calc((var(--spine-height) - var(--spine-art) - var(--spine-author) - 52px) / .8);
+  scale: 1 .8;
+  transform-origin: 50% 0;
+}
