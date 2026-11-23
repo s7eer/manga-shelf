@@ -5,6 +5,10 @@ import type {
   CoverCandidate,
   EditionFolder,
   EditionFolderStatus,
+  EnhanceCacheStats,
+  EnhanceEvent,
+  EnhanceReply,
+  EnhanceRequest,
   Library,
   LoadResult,
   MangaShelfApi,
@@ -128,7 +132,17 @@ const api: MangaShelfApi = {
   provideUpscalePage: (requestId, pageCount, png) =>
     ipcRenderer.invoke('upscale:pdf-page', requestId, pageCount, png) as Promise<boolean>,
   failUpscalePage: (requestId, message) => ipcRenderer.send('upscale:pdf-page-error', requestId, message),
-  setUpscaleReading: (active: boolean) => ipcRenderer.send('upscale:reading', active)
+  setUpscaleReading: (active: boolean) => ipcRenderer.send('upscale:reading', active),
+  setEnhanceWhileReading: (on: boolean) => ipcRenderer.invoke('settings:set-enhance', on) as Promise<AppSettings>,
+  requestEnhance: (request: EnhanceRequest) => ipcRenderer.invoke('enhance:request', request) as Promise<EnhanceReply>,
+  cancelEnhance: () => ipcRenderer.send('enhance:cancel'),
+  onEnhanceEvent: (listener) => {
+    const handler = (_event: unknown, event: EnhanceEvent) => listener(event)
+    ipcRenderer.on('enhance:event', handler)
+    return () => ipcRenderer.removeListener('enhance:event', handler)
+  },
+  getEnhanceCacheStats: () => ipcRenderer.invoke('enhance:cache-stats') as Promise<EnhanceCacheStats>,
+  clearEnhanceCache: () => ipcRenderer.invoke('enhance:clear-cache') as Promise<EnhanceCacheStats>
 }
 
 contextBridge.exposeInMainWorld('mangaShelf', api)

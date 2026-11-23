@@ -217,6 +217,8 @@ export interface PreparedUpscaleJob {
   model: UpscalerModel
   scale: UpscalerScale
   files: PreparedUpscaleFile[]
+  /** Reader work: jumps the queue, ignores the reading pause, batches pages in one run. */
+  interactive: boolean
 }
 
 function formatFor(extension: string): 'png' | 'jpg' | 'webp' {
@@ -300,7 +302,7 @@ export function validateUpscaleJob(raw: unknown): PreparedUpscaleJob {
     })
   }
 
-  return { id: job.id, outputDir, model, scale, files }
+  return { id: job.id, outputDir, model, scale, files, interactive: job.interactive === true }
 }
 
 // ---------------------------------------------------------------------------
@@ -322,6 +324,7 @@ function runProcess(
     timeoutMs?: number
     signal?: AbortSignal
     onStderr?: (chunk: string) => void
+    env?: Record<string, string>
   }
 ): Promise<ProcessResult> {
   return new Promise((resolvePromise) => {
@@ -332,7 +335,11 @@ function runProcess(
 
     let child: ChildProcess
     try {
-      child = spawn(executable, args, { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] })
+      child = spawn(executable, args, {
+        windowsHide: true,
+        stdio: ['ignore', 'pipe', 'pipe'],
+        ...(options.env ? { env: { ...process.env, ...options.env } } : {})
+      })
       // Keep the GPU job below the reader/window in the scheduler so page turns stay smooth.
       if (child.pid) {
         try {
@@ -443,6 +450,8 @@ export interface UpscalerEngineOptions {
   modelsDir?: string
   /** Test seam: extra args placed before the Real-ESRGAN arguments (a script run by node). */
   executableArgs?: string[]
+  /** Test seam: extra environment for the tool (e.g. ELECTRON_RUN_AS_NODE for a fake engine). */
+  env?: Record<string, string>
   tempDir?: string
   probeTimeoutMs?: number
   fileTimeoutMs?: number
@@ -460,6 +469,12 @@ interface ActiveJob extends QueuedJob {
   cancelRequested: boolean
 }
 
+/** Unique, file-system-safe name of a page in a batch folder (the tool names outputs <stem>.<format>). */
+const stagedName = (index: number, input: string, extension: string): string => {
+  const stem = basename(input, extname(input)).replace(/[^A-Za-z0-9_-]/g, '').slice(0, 40)
+  return `p${index}-${stem}${extension}`
+}
+
 const success = (fraction: number) => Math.round(fraction * 1000) / 10
 const overallPercent = (index: number, filePercent: number, count: number) =>
   count <= 0 ? 100 : success((index + Math.min(100, Math.max(0, filePercent)) / 100) / count)
@@ -475,6 +490,7 @@ export class UpscalerEngine {
   private readonly executable: string
   private readonly modelsDir: string
   private readonly executableArgs: string[]
+  private readonly env: Record<string, string> | undefined
   private readonly tempDir: string
   private readonly probeTimeoutMs: number
   private readonly fileTimeoutMs: number
@@ -482,6 +498,8 @@ export class UpscalerEngine {
 
   private queue: QueuedJob[] = []
   private active: ActiveJob | null = null
+  /** Reader job run between two pages of the active chapter job. */
+  private foreground: ActiveJob | null = null
   private pumping = false
   private paused = false
   private cachedStatus: UpscalerStatus | null = null
@@ -492,6 +510,7 @@ export class UpscalerEngine {
     this.executable = options.executable
     this.modelsDir = options.modelsDir ?? join(dirname(options.executable), 'models')
     this.executableArgs = options.executableArgs ?? []
+    this.env = options.env
     this.tempDir = options.tempDir ?? join(tmpdir(), 'manga-shelf-upscale')
     this.probeTimeoutMs = options.probeTimeoutMs ?? 60_000
     this.fileTimeoutMs = options.fileTimeoutMs ?? 10 * 60_000
@@ -501,6 +520,8 @@ export class UpscalerEngine {
   /** Checks the executable, models and a real 16×16 GPU run. Success is cached. */
   async detectUpscaler(): Promise<UpscalerStatus> {
     if (this.cachedStatus && Date.now() - this.cachedAt < 5 * 60_000) return this.cachedStatus
+    // A job is running, so the tool works: never start a second process just to probe.
+    if (this.active || this.foreground) return this.cachedStatus ?? { available: true }
     if (this.detecting) return this.detecting
     this.detecting = this.probe()
     try {
@@ -538,7 +559,8 @@ export class UpscalerEngine {
       const output = join(scratch, 'probe-out.png')
       await fsp.writeFile(input, encodePng(16, 16, (x, y) => [x * 16, y * 16, (x + y) * 8]))
       const run = await runProcess(this.executable, [...this.executableArgs, ...this.args(input, output, DEFAULT_UPSCALER_MODEL, DEFAULT_UPSCALER_SCALE)], {
-        timeoutMs: this.probeTimeoutMs
+        timeoutMs: this.probeTimeoutMs,
+        env: this.env
       })
       const log = `${run.stdout}\n${run.stderr}`
       if (run.spawnError) return { available: false, reason: `The upscaler could not start: ${run.spawnError.message}` }
@@ -558,7 +580,7 @@ export class UpscalerEngine {
     }
   }
 
-  private args(input: string, output: string, model: UpscalerModel, scale: UpscalerScale): string[] {
+  private args(input: string, output: string, model: UpscalerModel, scale: UpscalerScale, format?: 'png' | 'jpg' | 'webp'): string[] {
     return [
       '-i',
       input,
@@ -571,7 +593,7 @@ export class UpscalerEngine {
       '-m',
       this.modelsDir,
       '-f',
-      output.endsWith('.webp') ? 'webp' : output.endsWith('.jpg') || output.endsWith('.jpeg') ? 'jpg' : 'png'
+      format ?? (output.endsWith('.webp') ? 'webp' : output.endsWith('.jpg') || output.endsWith('.jpeg') ? 'jpg' : 'png')
     ]
   }
 
@@ -591,22 +613,39 @@ export class UpscalerEngine {
     } catch (error) {
       return Promise.reject(error instanceof Error ? error : new Error(String(error)))
     }
-    if (this.active?.prepared.id === prepared.id || this.queue.some((job) => job.prepared.id === prepared.id)) {
+    if (
+      this.active?.prepared.id === prepared.id ||
+      this.foreground?.prepared.id === prepared.id ||
+      this.queue.some((job) => job.prepared.id === prepared.id)
+    ) {
       return Promise.reject(new Error(`An upscale job with the id "${prepared.id}" is already running.`))
     }
     return new Promise((resolvePromise, rejectPromise) => {
-      this.queue.push({
+      const queued: QueuedJob = {
         prepared,
         controller: new AbortController(),
         resolve: resolvePromise,
         reject: rejectPromise
-      })
+      }
+      if (prepared.interactive) {
+        // Reader work goes before chapter jobs, after other reader work.
+        const firstChapterJob = this.queue.findIndex((job) => !job.prepared.interactive)
+        if (firstChapterJob === -1) this.queue.push(queued)
+        else this.queue.splice(firstChapterJob, 0, queued)
+      } else {
+        this.queue.push(queued)
+      }
       void this.pump()
     })
   }
 
   /** Kills the active process or drops the queued job. Returns false for unknown ids. */
   cancel(id: string): boolean {
+    if (this.foreground && this.foreground.prepared.id === id) {
+      this.foreground.cancelRequested = true
+      this.foreground.controller.abort()
+      return true
+    }
     if (this.active && this.active.prepared.id === id) {
       this.active.cancelRequested = true
       this.active.controller.abort()
@@ -643,9 +682,10 @@ export class UpscalerEngine {
       })
       job.resolve({ id: job.prepared.id, cancelled: true, files: [] })
     }
-    if (this.active) {
-      this.active.cancelRequested = true
-      this.active.controller.abort()
+    for (const running of [this.foreground, this.active]) {
+      if (!running) continue
+      running.cancelRequested = true
+      running.controller.abort()
     }
   }
 
@@ -661,10 +701,31 @@ export class UpscalerEngine {
     return this.paused
   }
 
-  /** Resolves once the job is allowed to start another page (or was cancelled). */
-  private async waitWhilePaused(signal: AbortSignal): Promise<void> {
-    while (this.paused && !signal.aborted) {
+  /**
+   * Resolves once the job is allowed to start another page (or was cancelled).
+   * Reader jobs are never paused. A chapter job lets queued reader jobs run first
+   * (no tool process is running between two pages, so there is still only one).
+   */
+  private async waitWhilePaused(job: ActiveJob): Promise<void> {
+    if (job.prepared.interactive) return
+    while (!job.controller.signal.aborted) {
+      await this.runForegroundJobs()
+      if (!this.paused || job.controller.signal.aborted) return
       await new Promise((resolveWait) => setTimeout(resolveWait, 150))
+    }
+  }
+
+  private async runForegroundJobs(): Promise<void> {
+    while (this.queue[0]?.prepared.interactive) {
+      const next = this.queue.shift()!
+      this.foreground = { ...next, cancelRequested: false }
+      try {
+        next.resolve(await this.runJob(this.foreground))
+      } catch (error) {
+        next.reject(error instanceof Error ? error : new Error(String(error)))
+      } finally {
+        this.foreground = null
+      }
     }
   }
 
@@ -720,9 +781,17 @@ export class UpscalerEngine {
       return final('failed', 0, `Could not create the output folder: ${messageOf(error)}`)
     }
 
+    // Reader pages share one tool run (the model loads once); anything it did not
+    // write goes through the normal one-page-at-a-time path below.
+    const batched = prepared.interactive && files.length > 1 ? await this.runBatch(job) : new Set<number>()
+
     for (let index = 0; index < files.length; index++) {
       if (isCancelled()) break
-      await this.waitWhilePaused(job.controller.signal)
+      if (batched.has(index)) {
+        results.push({ input: files[index].input, output: files[index].target, ok: true })
+        continue
+      }
+      await this.waitWhilePaused(job)
       if (isCancelled()) break
       const file = files[index]
       const base = { id: prepared.id, fileIndex: index, fileCount: files.length, file: file.input }
@@ -775,6 +844,7 @@ export class UpscalerEngine {
           {
             timeoutMs: this.fileTimeoutMs,
             signal: job.controller.signal,
+            env: this.env,
             onStderr: (chunk) => {
               for (const percent of parser.push(chunk)) report(percent)
             }
@@ -844,6 +914,81 @@ export class UpscalerEngine {
       return final('failed', 100, error)
     }
     return final('done', 100)
+  }
+
+  /**
+   * Folder mode: copy the pages into a scratch folder inside the output folder,
+   * run the tool once for all of them, and publish every page it wrote.
+   * Returns the indexes that are done. Never throws.
+   */
+  private async runBatch(job: ActiveJob): Promise<Set<number>> {
+    const { prepared } = job
+    const files = prepared.files
+    const done = new Set<number>()
+    const format = files[0].format
+    if (files.some((file) => file.format !== format)) return done
+    const stage = join(prepared.outputDir, `.manga-shelf-batch-${process.pid}-${prepared.id}`)
+    const inputDir = join(stage, 'in')
+    const outputDir = join(stage, 'out')
+    const isCancelled = () => job.cancelRequested || job.controller.signal.aborted
+    try {
+      await fsp.rm(stage, { recursive: true, force: true })
+      await fsp.mkdir(inputDir, { recursive: true })
+      await fsp.mkdir(outputDir, { recursive: true })
+      const staged: number[] = []
+      for (let index = 0; index < files.length; index++) {
+        const extension = extname(files[index].input).toLowerCase()
+        try {
+          await fsp.copyFile(files[index].input, join(inputDir, stagedName(index, files[index].input, extension)))
+          staged.push(index)
+        } catch {
+          // Missing page: the per-page path reports it.
+        }
+      }
+      if (staged.length < 2 || isCancelled()) return done
+      this.emit({
+        id: prepared.id,
+        phase: 'running',
+        fileIndex: 0,
+        fileCount: files.length,
+        file: files[staged[0]].input,
+        fileProgress: 0,
+        progress: 0
+      })
+      const run = await runProcess(
+        this.executable,
+        [...this.executableArgs, ...this.args(inputDir, outputDir, prepared.model, prepared.scale, format)],
+        { timeoutMs: this.fileTimeoutMs * staged.length, signal: job.controller.signal, env: this.env }
+      )
+      if (isCancelled() || run.aborted) return done
+      for (const index of staged) {
+        const staged = stagedName(index, files[index].input, '')
+        const written = join(outputDir, `${staged}.${format}`)
+        const stat = await fsp.stat(written).catch(() => null)
+        if (!stat?.isFile() || stat.size === 0) continue
+        try {
+          await fsp.rename(written, files[index].target)
+        } catch {
+          continue
+        }
+        done.add(index)
+        this.emit({
+          id: prepared.id,
+          phase: 'file-done',
+          fileIndex: index,
+          fileCount: files.length,
+          file: files[index].input,
+          fileProgress: 100,
+          progress: overallPercent(done.size, 0, files.length),
+          output: files[index].target
+        })
+      }
+      return done
+    } catch {
+      return done
+    } finally {
+      await fsp.rm(stage, { recursive: true, force: true }).catch(() => {})
+    }
   }
 
   private emit(progress: UpscaleProgress): void {

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
-import type { EditionFolder, EditionFolderStatus, ScanResult, Series, UpdateSnapshot, UpscaleSettings, UpscalerModelChoice } from '../../../shared/types'
+import type { EditionFolder, EditionFolderStatus, EnhanceCacheStats, ScanResult, Series, UpdateSnapshot, UpscaleSettings, UpscalerModelChoice } from '../../../shared/types'
 import { knownVolumeMap } from '../../../shared/known-series'
 import { defaultEditionName, normalizeEditionFolders } from '../../../shared/editions'
 import { presentError } from '../../../shared/errors'
@@ -160,6 +160,8 @@ export function AppSettingsDialog({ open, onClose, updates }: {
   const [autoLookupOnline, setAutoLookupOnline] = useState(true)
   const [autoImportFolder, setAutoImportFolder] = useState<string | null>(null)
   const [upscale, setUpscale] = useState<UpscaleSettings | null>(null)
+  const [enhanceCache, setEnhanceCache] = useState<EnhanceCacheStats | null>(null)
+  const [clearingCache, setClearingCache] = useState(false)
   const [loading, setLoading] = useState(false)
   const [saving, setSaving] = useState(false)
   const [restartRequired, setRestartRequired] = useState(false)
@@ -245,6 +247,29 @@ export function AppSettingsDialog({ open, onClose, updates }: {
     return () => { cancelled = true }
   }, [open])
 
+  useEffect(() => {
+    if (!open || !hasBackend()) return
+    let cancelled = false
+    setEnhanceCache(null)
+    void window.mangaShelf.getEnhanceCacheStats().then((stats) => {
+      if (!cancelled) setEnhanceCache(stats)
+    }).catch(() => {})
+    return () => { cancelled = true }
+  }, [open])
+
+  const clearEnhanceCache = async () => {
+    if (!hasBackend()) return
+    setClearingCache(true)
+    setError('')
+    try {
+      setEnhanceCache(await window.mangaShelf.clearEnhanceCache())
+    } catch (cause) {
+      setError(presentError(cause).message)
+    } finally {
+      setClearingCache(false)
+    }
+  }
+
   const changeUpscaleFolder = async () => {
     if (!hasBackend()) return
     setSaving(true)
@@ -326,6 +351,20 @@ export function AppSettingsDialog({ open, onClose, updates }: {
           </button>
         </div>
         <p className="micro" data-testid="upscaler-status" role="status">{upscaleStatus}</p>
+        <div className="add-label" data-testid="enhance-cache">
+          <span>Enhance cache</span>
+          <div className="folder-row">
+            <button type="button" className="reader-control" data-testid="clear-enhance-cache"
+              disabled={clearingCache || !enhanceCache || enhanceCache.count === 0}
+              onClick={() => void clearEnhanceCache()}>
+              {clearingCache ? 'Clearing…' : 'Clear enhance cache'}
+            </button>
+            <span className="folder-path" data-testid="enhance-cache-size">
+              {enhanceCache ? describeCache(enhanceCache) : 'Checking…'}
+            </span>
+          </div>
+          <span className="micro">Pages sharpened by Enhance in the reader are kept so they show instantly next time. The oldest are removed automatically.</span>
+        </div>
       </section>
       <label className="check settings-row">
         <input type="checkbox" checked={autoLookupOnline} disabled={loading || saving || !hasBackend()}
@@ -360,6 +399,18 @@ export function AppSettingsDialog({ open, onClose, updates }: {
       )}
     </Modal>
   )
+}
+
+function formatBytes(bytes: number): string {
+  const megabytes = bytes / (1024 * 1024)
+  if (megabytes >= 1024) return `${(megabytes / 1024).toFixed(1)} GB`
+  if (megabytes >= 10) return `${Math.round(megabytes)} MB`
+  return `${megabytes.toFixed(1)} MB`
+}
+
+function describeCache(stats: EnhanceCacheStats): string {
+  if (!stats.count) return `Empty · up to ${formatBytes(stats.capBytes)}`
+  return `${formatBytes(stats.bytes)} of ${formatBytes(stats.capBytes)} · ${stats.count} ${stats.count === 1 ? 'page' : 'pages'}`
 }
 
 /** Optional ComicVine key: stored encrypted by the main process; only "is one saved" comes back. */

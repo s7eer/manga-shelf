@@ -41,6 +41,7 @@ function normalizeSettings(raw: unknown): AppSettings {
   if (value.upscaleModel === 'animevideov3' || value.upscaleModel === 'x4plus-anime') {
     settings.upscaleModel = value.upscaleModel
   }
+  if (value.enhanceWhileReading === true) settings.enhanceWhileReading = true
   const window = value.window
   if (window && typeof window === 'object' && !Array.isArray(window)) {
     const bounds = window as Record<string, unknown>
@@ -77,6 +78,7 @@ function validSettings(raw: unknown): raw is Record<string, unknown> {
   if (raw.autoImportKnown !== undefined && !Array.isArray(raw.autoImportKnown)) return false
   if (raw.upscaleOutputFolder !== undefined && typeof raw.upscaleOutputFolder !== 'string') return false
   if (raw.upscaleModel !== undefined && typeof raw.upscaleModel !== 'string') return false
+  if (raw.enhanceWhileReading !== undefined && typeof raw.enhanceWhileReading !== 'boolean') return false
   if (raw.comicVineKey !== undefined && typeof raw.comicVineKey !== 'string') return false
   if (raw.window !== undefined && raw.window !== null && !isObject(raw.window)) return false
   return true
@@ -188,6 +190,14 @@ export class SettingsStore {
 
   setUpscaleModel(model: AppSettings['upscaleModel']): AppSettings {
     return this.save({ ...this.settings, upscaleModel: model })
+  }
+
+  /** Reader toggle "Enhance"; off is stored by leaving the field out. */
+  setEnhanceWhileReading(on: boolean): AppSettings {
+    const next: AppSettings = { ...this.settings }
+    delete next.enhanceWhileReading
+    if (on) next.enhanceWhileReading = true
+    return this.save(next)
   }
 
   setAutoLookupOnline(on: boolean): AppSettings {

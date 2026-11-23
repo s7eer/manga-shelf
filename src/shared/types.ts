@@ -185,6 +185,8 @@ export interface AppSettings {
   /** Look up covers and volume splits for newly imported series without asking. */
   autoLookupOnline: boolean
   autoUpdate: boolean
+  /** Reader toggle: sharpen the pages being read with the AI upscaler. Absent = off. */
+  enhanceWhileReading?: boolean
 }
 
 export type UpdateStatus =
@@ -247,6 +249,11 @@ export interface UpscaleJob {
   scale?: UpscalerScale
   /** Write every page in this format instead of keeping each input's format. */
   format?: UpscaleOutputFormat
+  /**
+   * Reader work ("Enhance while reading"): runs before queued chapter jobs, is
+   * never paused while the reader renders, and several pages share one tool run.
+   */
+  interactive?: boolean
 }
 
 export interface UpscaleFileResult {
@@ -331,6 +338,49 @@ export interface UpscalePdfPageRequest {
 export interface UpscalePdfPageResult {
   pageCount: number
   png: Uint8Array
+}
+
+/* ---------- Enhance while reading ---------- */
+
+/** The renderer asks for the pages on screen (first) and the next pages in reading order. */
+export interface EnhanceRequest {
+  /** Bumped by the renderer on every chapter switch or toggle; older work is dropped. */
+  generation: number
+  /** manga:// source URL of the open chapter (file, zip or img host). */
+  sourceUrl: string
+  /** 1-based pages, most important first. */
+  pages: number[]
+  /** How many of `pages` are on screen right now. */
+  visibleCount: number
+}
+
+export type EnhancePageStatus = 'ready' | 'failed' | 'skipped'
+
+export interface EnhancePageResult {
+  sourceUrl: string
+  page: number
+  status: EnhancePageStatus
+  /** manga://enhanced/<name> when ready. */
+  url?: string
+  error?: string
+}
+
+export interface EnhanceReply {
+  generation: number
+  /** Pages answered right away (already in the cache, or impossible to enhance). */
+  results: EnhancePageResult[]
+  /** Pages queued for the upscaler; each arrives later as an EnhanceEvent. */
+  queued: number[]
+}
+
+export type EnhanceEvent =
+  | { type: 'page'; generation: number; result: EnhancePageResult }
+  | { type: 'cleared' }
+
+export interface EnhanceCacheStats {
+  bytes: number
+  count: number
+  capBytes: number
 }
 
 export interface MangaShelfApi {
@@ -431,6 +481,15 @@ export interface MangaShelfApi {
   failUpscalePage(requestId: string, message: string): void
   /** The reader is rendering pages: pause the engine between pages to keep reading smooth. */
   setUpscaleReading(active: boolean): void
+
+  /* Enhance while reading: per-page AI upscaling with a cache in userData. */
+  setEnhanceWhileReading(on: boolean): Promise<AppSettings>
+  requestEnhance(request: EnhanceRequest): Promise<EnhanceReply>
+  /** Drop all queued and running enhance work (toggle off, leaving the reader). */
+  cancelEnhance(): void
+  onEnhanceEvent(listener: (event: EnhanceEvent) => void): () => void
+  getEnhanceCacheStats(): Promise<EnhanceCacheStats>
+  clearEnhanceCache(): Promise<EnhanceCacheStats>
 }
 
 export const emptyLibrary = (): Library => ({
