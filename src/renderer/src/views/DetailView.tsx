@@ -177,16 +177,27 @@ export function DetailView({ seriesId, volumeNumber }: { seriesId: string; volum
             {bookmark ? 'Read · Resume' : 'Read'} <span aria-hidden="true">&#8594;</span>
           </button>
           {hasBackend() && (
-            <button
-              type="button"
-              className="reader-control"
-              id="upscale-volume"
-              data-focus-key="upscale-volume"
-              onClick={() => void upscaleVolume()}
-              title="Upscale every chapter in this volume into a separate edition"
-            >
-              Upscale volume
-            </button>
+            <details className="more-menu" id="detail-more">
+              <summary className="reader-control" data-focus-key="detail-more">More</summary>
+              <div className="more-items">
+                <button
+                  type="button"
+                  className="reader-control"
+                  id="upscale-volume"
+                  data-focus-key="upscale-volume"
+                  onClick={(event) => {
+                    event.currentTarget.closest('details')?.removeAttribute('open')
+                    void upscaleVolume()
+                  }}
+                  title="Upscale every chapter in this volume into a separate edition"
+                >
+                  Upscale whole volume (slow)
+                </button>
+                <p className="more-note">
+                  Makes a separate upscaled copy that takes minutes per chapter. For sharper pages right away, turn on Enhance in the reader.
+                </p>
+              </div>
+            </details>
           )}
         </div>
         {upscaleError && <p className="dialog-error" role="alert" data-testid="upscale-error">{upscaleError}</p>}

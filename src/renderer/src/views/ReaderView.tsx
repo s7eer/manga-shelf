@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { buildSteps, stepCounter, stepIndexForPage, type Step } from '../../../shared/spreads'
 import { variantLabel } from '../../../shared/scan-rules'
 import { presentError } from '../../../shared/errors'
-import type { ReaderMode, FitMode, Series } from '../../../shared/types'
+import type { ReaderMode, FitMode, Series, UpscalerStatus } from '../../../shared/types'
 import { useLibrary, volumesOf, type ChapterMeta } from '../state/library'
 import { useUpscaling } from '../state/upscaling'
 import { useNav, type Route } from '../state/nav'
@@ -20,6 +20,9 @@ import { VerticalPages, type VerticalApi } from '../reader/VerticalPages'
 import { PageScrubber } from '../reader/PageScrubber'
 import { useSwipe } from '../reader/useSwipe'
 import { useAnchoredZoom } from '../reader/useAnchoredZoom'
+import { useEnhance, type EnhanceChip } from '../reader/useEnhance'
+import { EnhancedLayer } from '../reader/EnhancedLayer'
+import { enhanceStore } from '../reader/enhance'
 import { SeriesTitle } from '../components/common'
 import { showNotice } from '../components/Notices'
 import { ShortcutHelp } from '../components/ShortcutHelp'
@@ -181,6 +184,13 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
   )
   const layout = step ? layoutFor(step) : null
 
+  const enhance = useEnhance({ info, active: !error, mode, steps, stepIndex, pos, layoutFor, available, fit, zoom, sizeTick })
+  /** What a page shows right now: its enhanced copy when one is on screen. */
+  const enhancedFor = useCallback(
+    (url: string, page: number) => (enhance.on ? enhanceStore.readyImage(url, page) : undefined),
+    [enhance.on]
+  )
+
   /* ---------- page sizes for the visible and upcoming steps ---------- */
   useEffect(() => {
     if (!info || !steps.length) return
@@ -306,8 +316,9 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
           return (box && pageRenderer.peek(info.url, page, pixelWidth(box.width))) || pageRenderer.peekAny(info.url, page)
         }
         const endLabel = 'End of chapter'
-        const front = composeHalf(layout, oldCanvas, side, endLabel)
-        const backFace = composeHalf(newLayout, (page) => rendered.get(page), side === 'left' ? 'right' : 'left', endLabel)
+        // The leaf shows exactly what the page shows: the enhanced copy when there is one.
+        const front = composeHalf(layout, (page) => enhancedFor(info.url, page) ?? oldCanvas(page), side, endLabel)
+        const backFace = composeHalf(newLayout, (page) => enhancedFor(info.url, page) ?? rendered.get(page), side === 'left' ? 'right' : 'left', endLabel)
         const spine = newLayout.width / 2
         const width = layout.width / 2
         setFlip({
@@ -331,7 +342,7 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
       setPending(false)
       busy.current = false
     }
-  }, [info, error, flip, mode, stepIndex, steps, goChapter, layoutFor, layout, rtl])
+  }, [info, error, flip, mode, stepIndex, steps, goChapter, layoutFor, layout, rtl, enhancedFor])
 
   const goToPage = useCallback((page: number) => {
     if (!info) return
@@ -422,6 +433,7 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
       case 'End': event.preventDefault(); return goToPage(info?.pageCount ?? 1)
       case 'f': case 'F': event.preventDefault(); return toggleFullscreen()
       case 'b': case 'B': event.preventDefault(); return toggleCurrentBookmark()
+      case 'e': case 'E': event.preventDefault(); return enhance.toggle()
       case '+': case '=': event.preventDefault(); return zoomBy(1.1)
       case '-': case '_': event.preventDefault(); return zoomBy(1 / 1.1)
       case '0': event.preventDefault(); return resetZoom()
@@ -513,6 +525,9 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
           onBookmark={toggleCurrentBookmark}
           upscaling={upscalingChapter}
           onUpscale={() => void upscaleChapter()}
+          enhanceOn={enhance.on}
+          enhanceStatus={enhance.status}
+          onEnhance={enhance.toggle}
           helpOpen={helpOpen}
           helpButtonRef={helpButtonRef}
           onHelp={openHelp}
@@ -554,6 +569,7 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
             onPage={onVerticalPage} onLastPageSeen={onLastPageSeen} onNextChapter={() => goChapter(1)}
             onPreviousChapter={() => goChapter(-1, 'last')}
             onPageError={(e) => setRenderError(presentError(e).message)}
+            enhance={enhance.on}
           />
         )}
         {!error && mode !== 'vertical' && (
@@ -596,6 +612,7 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
                     aria-label={`${label}, ${action}`}
                     onClick={onBoxClick(index, count)}>
                     <PageCanvas url={info.url} page={box.page!} width={box.width} retryToken={renderEpoch} onError={(e) => setRenderError(presentError(e).message)} />
+                    <EnhancedLayer sourceUrl={info.url} page={box.page!} enabled={enhance.on} />
                     <span className="folio" aria-hidden="true">{label}</span>
                   </button>
                 )
@@ -616,6 +633,7 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
           <p className="reader-counter" id="counter" aria-live="polite">
             {counter}{pending ? ' · loading' : ''}{renderError ? ' · render error' : ''}
           </p>
+          {enhance.chip && <EnhanceStatusChip chip={enhance.chip} />}
           {info && !error && (
             <PageScrubber
               pageCount={info.pageCount}
@@ -660,6 +678,9 @@ interface ToolsProps {
   onBookmark(): void
   upscaling: boolean
   onUpscale(): void
+  enhanceOn: boolean
+  enhanceStatus: UpscalerStatus | null
+  onEnhance(): void
   helpOpen: boolean
   helpButtonRef: RefObject<HTMLButtonElement | null>
   onHelp(): void
@@ -667,6 +688,12 @@ interface ToolsProps {
 
 function ReaderTools(props: ToolsProps) {
   const { mode, fit, zoom, rtl, offset, fullscreen, variants, variant } = props
+  const enhanceReady = props.enhanceStatus?.available === true
+  const enhanceNote = !props.enhanceStatus
+    ? 'Checking the upscaler…'
+    : enhanceReady
+      ? 'Sharpens the pages you read with AI when they are shown larger than their own size.'
+      : props.enhanceStatus.reason ?? 'Enhance needs a Vulkan graphics card.'
   return (
     <div className="reader-tools" role="toolbar" aria-label="Reader options">
       <div className="seg" role="group" aria-label="Layout">
@@ -701,12 +728,31 @@ function ReaderTools(props: ToolsProps) {
       <button type="button" className="reader-control small" id="bookmark" aria-pressed={props.bookmarked} onClick={props.onBookmark}>
         Bookmark <span className="key-hint" aria-hidden="true">B</span>
       </button>
-      <button type="button" className="reader-control small" id="upscale-chapter" disabled={props.upscaling} onClick={props.onUpscale}>
-        {props.upscaling ? 'Upscaling…' : 'Upscale this chapter'}
+      <button
+        type="button"
+        className="reader-control small enhance-toggle"
+        id="enhance-toggle"
+        aria-pressed={props.enhanceOn && enhanceReady}
+        aria-describedby="enhance-toggle-note"
+        disabled={!enhanceReady}
+        title={enhanceNote}
+        onClick={props.onEnhance}
+      >
+        Enhance <span className="key-hint" aria-hidden="true">E</span>
       </button>
+      <span id="enhance-toggle-note" className="sr-only">{enhanceNote}</span>
       <button type="button" className="reader-control small" aria-pressed={fullscreen} onClick={props.onFullscreen}>
         {fullscreen ? 'Exit fullscreen' : 'Fullscreen'} <span className="key-hint" aria-hidden="true">F</span>
       </button>
+      <details className="more-menu" id="reader-more">
+        <summary className="reader-control small">More</summary>
+        <div className="more-items">
+          <button type="button" className="reader-control small" id="upscale-chapter" disabled={props.upscaling} onClick={props.onUpscale}
+            title="Makes a separate upscaled copy of the whole chapter. This takes a few minutes.">
+            {props.upscaling ? 'Upscaling…' : 'Upscale whole chapter (slow)'}
+          </button>
+        </div>
+      </details>
       <button
         ref={props.helpButtonRef}
         type="button"
@@ -721,6 +767,22 @@ function ReaderTools(props: ToolsProps) {
         <span aria-hidden="true">?</span>
       </button>
     </div>
+  )
+}
+
+const CHIP_TEXT: Record<EnhanceChip, string> = {
+  enhancing: 'Enhancing…',
+  enhanced: 'Enhanced',
+  native: 'Full detail',
+  original: 'Not enhanced'
+}
+
+function EnhanceStatusChip({ chip }: { chip: EnhanceChip }) {
+  return (
+    <span className="enhance-chip" id="enhance-status" data-state={chip} role="status"
+      title={chip === 'native' ? 'These pages are already shown at their full detail.' : undefined}>
+      {CHIP_TEXT[chip]}
+    </span>
   )
 }
 

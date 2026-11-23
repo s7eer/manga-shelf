@@ -4,6 +4,7 @@ import { peekPageSize } from '../pdf/renderer'
 import { prefersReducedMotion } from '../state/motion'
 import { DEFAULT_SIZE, verticalBox } from './layout'
 import { PageCanvas } from './PageCanvas'
+import { EnhancedLayer } from './EnhancedLayer'
 import type { ChapterInfo } from './useChapter'
 
 export interface VerticalApi {
@@ -27,6 +28,8 @@ interface Props {
   onNextChapter(): void
   onPreviousChapter(): void
   onPageError(error: unknown): void
+  /** Lay enhanced copies over the pages ("Enhance while reading"). */
+  enhance?: boolean
 }
 
 /** Top of an element in the scroller's content coordinates (rather than page-relative `offsetTop`). */
@@ -35,7 +38,7 @@ function contentTop(rootTop: number, scrollTop: number, element: Element): numbe
 }
 
 /** Continuous vertical scroll; only pages near the viewport are rendered. */
-export function VerticalPages({ info, sizeTick, available, fit, zoom, retryToken, startPage, viewport, apiRef, nextLabel, onPage, onLastPageSeen, onNextChapter, onPreviousChapter, onPageError }: Props) {
+export function VerticalPages({ info, sizeTick, available, fit, zoom, retryToken, startPage, viewport, apiRef, nextLabel, onPage, onLastPageSeen, onNextChapter, onPreviousChapter, onPageError, enhance = false }: Props) {
   const [near, setNear] = useState<Set<number>>(() => new Set([startPage]))
   const items = useRef(new Map<number, HTMLDivElement>())
   const offsets = useRef(new Map<number, number>())
@@ -175,6 +178,7 @@ export function VerticalPages({ info, sizeTick, available, fit, zoom, retryToken
             role="img"
           >
             {near.has(page) && <PageCanvas url={info.url} page={page} width={box.width} priority={Math.abs(page - current.current)} retryToken={retryToken} onError={onPageError} />}
+            {near.has(page) && <EnhancedLayer sourceUrl={info.url} page={page} enabled={enhance} />}
             <span className="folio" aria-hidden="true">Page {page}</span>
           </div>
         )

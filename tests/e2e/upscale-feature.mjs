@@ -118,8 +118,12 @@ try {
   await page.click('.series-card')
   await page.waitForSelector('.spine')
   await page.click('.spine:nth-child(1)')
+  // Chapter upscaling is de-emphasised: it lives in the volume page's More menu.
+  await page.waitForSelector('#detail-more')
+  await page.click('#detail-more > summary')
   await page.waitForSelector('#upscale-volume')
-  ok(await page.locator('#upscale-volume').count() === 1, 'the volume page has an "Upscale volume" button')
+  ok(await page.locator('#upscale-volume').count() === 1, 'the volume page has an "Upscale volume" entry under More')
+  await page.click('#detail-more > summary')
 
   const row3 = page.locator('.chapter-row').filter({ has: page.locator('[data-chapter="3"]') })
   await page.click('[data-testid=upscale-chapter-3]')
@@ -156,7 +160,7 @@ try {
   }, listed[0].url)
   ok(decoded.width === 240 && decoded.height === 320, 'the reader is served the 2× image')
   await page.click('#reader-back')
-  await page.waitForSelector('#upscale-volume')
+  await page.waitForSelector('#detail-more')
 
   // 3) Cancel a PDF chapter mid-job: page extraction ran, nothing is left behind.
   await page.click('[data-testid=upscale-chapter-1]')
