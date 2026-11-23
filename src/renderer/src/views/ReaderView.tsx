@@ -40,7 +40,6 @@ const FITS: { value: FitMode; label: string }[] = [
   { value: 'original', label: 'Original' }
 ]
 
-/** The edition last chosen for a chapter, if that chapter still has it; null = main file. */
 /** Distance from the top of the document to `element`, ignoring CSS transforms on the way. */
 function documentTop(element: HTMLElement): number {
   let top = 0
@@ -48,6 +47,7 @@ function documentTop(element: HTMLElement): number {
   return top
 }
 
+/** The edition last chosen for a chapter, if that chapter still has it; null = main file. */
 function preferredVariant(series: Series | undefined, chapterKey: string): string | null {
   const name = series?.preferredVariants?.[chapterKey]
   const chapter = series?.chapters.find((c) => c.key === chapterKey)
