@@ -6,7 +6,8 @@
 :root {
   --spine-height: 300px;
   --spine-width: 31px;
-  --spine-art: 76px;          /* the character-art strip at the foot of a printed spine */
+  --spine-art: 88px;          /* the character-art strip at the foot of a printed spine */
+  --spine-author: 0px;        /* room for the author's name between the number and the art */
   --spine-paper: #f5f2ec;
   --spine-paper-ink: #17120f;
   --spine-crease: #0000004d;  /* the rounded edge where the spine meets the boards */
@@ -94,15 +95,15 @@
   background: linear-gradient(90deg, var(--spine-crease), var(--clear) 14%, var(--spine-gloss) 32%, var(--clear) 50%, var(--clear) 82%, var(--spine-crease)), var(--binding);
 }
 .spine.has-art .spine-title {
-  max-inline-size: calc(var(--spine-height) - var(--spine-art) - 52px);
-  font: 800 23px/1 var(--display);
+  max-inline-size: calc(var(--spine-height) - var(--spine-art) - var(--spine-author) - 52px);
+  font: 800 var(--spine-title-size, 23px)/1 var(--display);
   letter-spacing: .015em;
 }
 /* The number and art sit at fixed heights so every volume of the series lines up. */
 .spine.has-art .spine-number {
   position: absolute;
   inset-inline-start: 50%;
-  inset-block-end: calc(var(--spine-art) + 9px);
+  inset-block-end: calc(var(--spine-art) + var(--spine-author) + 6px);
   translate: -50% 0;
   display: grid;
   place-items: center;
@@ -122,15 +123,32 @@
   overflow: hidden;
   background: var(--deep-ash);
 }
-/* Crop in on the cover, where the character's face usually is (upper middle). */
+/* The author, in two tiny stacked lines like "SUI / ISHIDA" on the printed spine. */
+.spine.has-art .spine-author {
+  position: absolute;
+  inset-inline: 1px;
+  inset-block-end: calc(var(--spine-art) + 6px);
+  height: calc(var(--spine-author) - 6px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  overflow: hidden;
+  font: 700 6.5px/1 var(--display);
+  letter-spacing: .06em;
+  text-align: center;
+  white-space: nowrap;
+}
+/* A gentle crop: most of the character stays in view, as on the printed books. */
 .spine.has-art .spine-art img {
   position: absolute;
   left: 50%;
   top: 50%;
-  height: 205%;
+  height: 132%;
   width: auto;
   max-width: none;
-  translate: -50% -42%;
+  translate: -50% -46%;
   user-select: none;
 }
 /* The paper's rounded edge carries on over the art. */
@@ -247,3 +265,6 @@
     linear-gradient(90deg, var(--spine-crease) 0, var(--spine-gloss) 1.6%, var(--spine-crease-soft) 3.4%, var(--clear) 6.5%, var(--clear) 93%, var(--spine-crease-soft) 100%),
     linear-gradient(115deg, var(--clear) 30%, var(--spine-gloss) 46%, var(--clear) 60%);
 }
+
+/* The author line only takes room on spines that have one. */
+.spine.has-art.has-author { --spine-author: 30px; }
