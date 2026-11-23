@@ -19,7 +19,7 @@ export function MissingFolder({ series, compact = false }: { series: Series; com
       const path = await window.mangaShelf.pickFolder()
       if (!path) return
       setBusy(true)
-      const scan = await window.mangaShelf.scanFolder(path)
+      const scan = await window.mangaShelf.scanFolder(path, series.editions ?? [])
       if (!scan.chapters.length) {
         setError('No chapters were found in that folder.')
         return

@@ -28,8 +28,14 @@ export function FlipLeaf({ spec, onDone }: { spec: FlipSpec; onDone: () => void 
       { transform: 'rotateY(0deg)', filter: 'brightness(1)' },
       { filter: 'brightness(.74)', offset: 0.55 },
       { transform: `rotateY(${degrees}deg)`, filter: 'brightness(1)' }
-    ], { ...DOOR, duration: 360 })
-    animation.finished.then(onDone, onDone)
+    // fill: 'forwards' keeps the leaf at 180° once it lands. Without it the leaf snaps back to
+    // 0° (showing the previous page) for a frame or two until React removes it: a visible flash.
+    ], { ...DOOR, duration: 360, fill: 'forwards' })
+    const finish = () => {
+      if (leaf.current) leaf.current.style.visibility = 'hidden'
+      onDone()
+    }
+    animation.finished.then(finish, finish)
     return () => {
       animation.cancel()
       // The two snapshots are full-size bitmaps; free them now rather than at the next GC.

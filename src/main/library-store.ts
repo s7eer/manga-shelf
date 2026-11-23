@@ -1,5 +1,6 @@
 import { existsSync, mkdirSync, readdirSync, renameSync, statSync, promises as fsp } from 'node:fs'
 import { basename, join } from 'node:path'
+import { normalizeEditionFolders } from '../shared/editions'
 import { emptyLibrary, type Bookmark, type Chapter, type ChapterKind, type Library, type LibraryRecoveryInfo, type Series, type Variant } from '../shared/types'
 import {
   backupPaths,
@@ -72,6 +73,10 @@ function normalizeSeries(raw: unknown, report?: NormalizationReport): Series | n
     reportWarning(report, 'a series record was incomplete')
     return null
   }
+  const editions = normalizeEditionFolders(raw.editions)
+  if (raw.editions !== undefined && (!Array.isArray(raw.editions) || editions.length !== raw.editions.length)) {
+    reportWarning(report, 'an edition folder record was incomplete')
+  }
   return {
     id: raw.id,
     title: str(raw.title, 'Untitled'),
@@ -82,6 +87,7 @@ function normalizeSeries(raw: unknown, report?: NormalizationReport): Series | n
     chapters: Array.isArray(raw.chapters)
       ? raw.chapters.map((chapter) => normalizeChapter(chapter, report)).filter((c): c is Chapter => !!c)
       : [],
+    ...(editions.length ? { editions } : {}),
     addedAt: num(raw.addedAt) ?? Date.now(),
     preferredVariants: isObject(raw.preferredVariants)
       ? Object.fromEntries(Object.entries(raw.preferredVariants).filter((e): e is [string, string] => typeof e[1] === 'string'))
@@ -217,6 +223,16 @@ export function inspectStoredLibrary(raw: unknown): LibraryInspection {
     if (series.spreadOffset !== undefined && typeof series.spreadOffset !== 'boolean') return fail(`${at}.spreadOffset is invalid`)
     if (series.volumeMap !== undefined && series.volumeMap !== null && !Array.isArray(series.volumeMap)) {
       return fail(`${at}.volumeMap is invalid`)
+    }
+    if (series.editions !== undefined) {
+      if (!Array.isArray(series.editions)) return fail(`${at}.editions is invalid`)
+      for (let editionIndex = 0; editionIndex < series.editions.length; editionIndex++) {
+        const edition = series.editions[editionIndex]
+        const editionAt = `${at}.editions[${editionIndex}]`
+        if (!isObject(edition) || !nonEmptyString(edition.name) || !nonEmptyString(edition.path)) {
+          return fail(`${editionAt} is incomplete`)
+        }
+      }
     }
     for (let chapterIndex = 0; chapterIndex < series.chapters.length; chapterIndex++) {
       const chapter = series.chapters[chapterIndex]

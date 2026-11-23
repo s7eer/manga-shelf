@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { AbortedRender, pageRenderer } from '../pdf/renderer'
 import { RenderingCancelledException } from 'pdfjs-dist'
 
@@ -45,7 +45,9 @@ export function PageCanvas({ url, page, width, priority = 0, retryToken = 0, onE
     return () => window.clearTimeout(id)
   }, [width, settledWidth])
 
-  useEffect(() => {
+  // Layout effect: a page that is already rendered (the reader renders the next spread before
+  // turning) goes on screen before the first paint, so a new spread never shows an empty frame.
+  useLayoutEffect(() => {
     const element = host.current
     if (!element) return
     let cancelled = false

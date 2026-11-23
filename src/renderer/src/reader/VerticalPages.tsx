@@ -29,10 +29,16 @@ interface Props {
   onPageError(error: unknown): void
 }
 
+/** Top of an element in the scroller's content coordinates (rather than page-relative `offsetTop`). */
+function contentTop(rootTop: number, scrollTop: number, element: Element): number {
+  return element.getBoundingClientRect().top - rootTop + scrollTop
+}
+
 /** Continuous vertical scroll; only pages near the viewport are rendered. */
 export function VerticalPages({ info, sizeTick, available, fit, zoom, retryToken, startPage, viewport, apiRef, nextLabel, onPage, onLastPageSeen, onNextChapter, onPreviousChapter, onPageError }: Props) {
   const [near, setNear] = useState<Set<number>>(() => new Set([startPage]))
   const items = useRef(new Map<number, HTMLDivElement>())
+  const offsets = useRef(new Map<number, number>())
   const endRef = useRef<HTMLDivElement>(null)
   const current = useRef(startPage)
   const pages = Array.from({ length: info.pageCount }, (_, i) => i + 1)
@@ -42,7 +48,12 @@ export function VerticalPages({ info, sizeTick, available, fit, zoom, retryToken
   const scrollToElement = (element: Element | null | undefined) => {
     const root = viewport.current
     if (!root || !(element instanceof HTMLElement)) return
-    root.scrollTo({ top: element.offsetTop - 8, behavior: prefersReducedMotion() ? 'auto' : 'smooth' })
+    // Smooth scrolling would be cancelled by the size-anchoring correction mid-flight.
+    // Use it only once every page size is known, when no boxes can resize under us.
+    const complete = pages.every((page) => !!peekPageSize(info.url, page))
+    const behavior = prefersReducedMotion() || !complete ? 'auto' : 'smooth'
+    const top = contentTop(root.getBoundingClientRect().top, root.scrollTop, element)
+    root.scrollTo({ top: top - 8, behavior })
   }
 
   useImperativeHandle(apiRef, () => ({
@@ -65,9 +76,40 @@ export function VerticalPages({ info, sizeTick, available, fit, zoom, retryToken
   useLayoutEffect(() => {
     const element = items.current.get(startPage)
     const root = viewport.current
-    if (root && element) root.scrollTop = element.offsetTop - 8
+    if (root && element) {
+      root.scrollTop = contentTop(root.getBoundingClientRect().top, root.scrollTop, element) - 8
+    }
+    current.current = startPage
+    offsets.current.clear()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [info.url])
+
+  // Placeholder boxes grow to the real page size as it arrives. Keep the page the
+  // reader is looking at fixed: remember each page's offset, and when a resize batch
+  // changes the anchor page's offset, move the scroll position by the same amount.
+  // The browser's own anchoring is switched off for this container (styles/polish.css)
+  // so one change is never corrected twice.
+  useLayoutEffect(() => {
+    const root = viewport.current
+    if (!root) return
+    const remember = () => {
+      const top = root.getBoundingClientRect().top
+      const scrollTop = root.scrollTop
+      for (const [page, element] of items.current) offsets.current.set(page, contentTop(top, scrollTop, element))
+      if (endRef.current) offsets.current.set(info.pageCount + 1, contentTop(top, scrollTop, endRef.current))
+    }
+    const observer = new ResizeObserver(() => {
+      const page = current.current
+      const anchor = page > info.pageCount ? endRef.current : items.current.get(page)
+      const known = offsets.current.get(page)
+      const top = anchor ? contentTop(root.getBoundingClientRect().top, root.scrollTop, anchor) : 0
+      if (anchor && known !== undefined && top !== known) root.scrollTop += top - known
+      remember()
+    })
+    for (const element of items.current.values()) observer.observe(element)
+    if (endRef.current) observer.observe(endRef.current)
+    return () => observer.disconnect()
+  }, [viewport, info.url, info.pageCount])
 
   useEffect(() => {
     const root = viewport.current
@@ -94,17 +136,19 @@ export function VerticalPages({ info, sizeTick, available, fit, zoom, retryToken
     const onScroll = () => {
       cancelAnimationFrame(frame)
       frame = requestAnimationFrame(() => {
-        const probe = root.scrollTop + root.clientHeight * 0.35
+        const top = root.getBoundingClientRect().top
+        const scrollTop = root.scrollTop
+        const probe = scrollTop + root.clientHeight * 0.35
         let page = 1
-        for (const [number, element] of items.current) if (element.offsetTop <= probe && number > page) page = number
+        for (const [number, element] of items.current) if (contentTop(top, scrollTop, element) <= probe && number > page) page = number
         const end = endRef.current
-        if (end && end.offsetTop <= root.scrollTop + root.clientHeight * 0.6) page = info.pageCount + 1
+        if (end && contentTop(top, scrollTop, end) <= scrollTop + root.clientHeight * 0.6) page = info.pageCount + 1
         if (page !== current.current) {
           current.current = page
           onPage(page)
         }
         const last = items.current.get(info.pageCount)
-        if (last && last.offsetTop < root.scrollTop + root.clientHeight) onLastPageSeen()
+        if (last && contentTop(top, scrollTop, last) < scrollTop + root.clientHeight) onLastPageSeen()
       })
     }
     root.addEventListener('scroll', onScroll, { passive: true })

@@ -95,15 +95,19 @@ export function ensureThumbnail(series: Series, chapter: Chapter, size: Thumbnai
     const render = async (doc: OpenedDocument['doc']): Promise<string> => {
       onPageCount?.(series.id, chapter.key, doc.numPages)
       const page = await doc.getPage(1)
-      const base = page.getViewport({ scale: 1 })
-      const viewport = page.getViewport({ scale: THUMB_WIDTHS[size] / base.width })
-      const canvas = document.createElement('canvas')
-      canvas.width = Math.round(viewport.width)
-      canvas.height = Math.round(viewport.height)
-      const canvasContext = canvas.getContext('2d', { alpha: false, willReadFrequently: true })!
-      await page.render({ canvas, canvasContext, viewport, background: '#ffffff' }).promise
-      page.cleanup()
-      return save(canvas)
+      try {
+        const base = page.getViewport({ scale: 1 })
+        const viewport = page.getViewport({ scale: THUMB_WIDTHS[size] / base.width })
+        const canvas = document.createElement('canvas')
+        canvas.width = Math.round(viewport.width)
+        canvas.height = Math.round(viewport.height)
+        const canvasContext = canvas.getContext('2d', { alpha: false, willReadFrequently: true })!
+        await page.render({ canvas, canvasContext, viewport, background: '#ffffff' }).promise
+        return await save(canvas)
+      } finally {
+        // Also on a failed render: a pooled document must not keep it decoded.
+        page.cleanup()
+      }
     }
     // If the reader already has this file open, lease its document so a memory recycle
     // cannot destroy it while the canvas is being painted.

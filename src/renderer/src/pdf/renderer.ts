@@ -19,6 +19,8 @@ interface Task {
   key: string
   priority: number
   prefetch: boolean
+  /** Renderer incarnation the task was queued in; results from an old one are not cached. */
+  generation: number
   run: () => Promise<HTMLCanvasElement>
   resolve: (canvas: HTMLCanvasElement) => void
   reject: (error: unknown) => void
@@ -74,6 +76,7 @@ class PageRenderer {
   private inflight = new Map<string, Promise<HTMLCanvasElement>>()
   private queue: Task[] = []
   private running = 0
+  private generation = 0
 
   private key(url: string, page: number, pixelWidth: number) {
     return `${url}#${page}@${pixelWidth}`
@@ -126,6 +129,7 @@ class PageRenderer {
         key,
         priority: options.priority ?? 0,
         prefetch: options.prefetch ?? false,
+        generation: this.generation,
         run: () => this.draw(url, page, width),
         resolve,
         reject
@@ -156,6 +160,10 @@ class PageRenderer {
 
   /** Drop every queued render and rendered page (e.g. when leaving the reader). */
   clear(): void {
+    // Renders already running cannot be stopped, but their results must not
+    // reappear in the cache after this reset (the reader is gone and their
+    // document is about to be destroyed).
+    this.generation++
     for (const task of this.queue) task.reject(new AbortedRender())
     this.queue = []
     for (const key of [...this.cache.keys()]) this.evict(key)
@@ -184,7 +192,7 @@ class PageRenderer {
       task
         .run()
         .then((canvas) => {
-          this.store(task.key, canvas)
+          if (task.generation === this.generation) this.store(task.key, canvas)
           task.resolve(canvas)
         }, task.reject)
         .finally(() => {

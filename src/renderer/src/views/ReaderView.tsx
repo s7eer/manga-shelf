@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type RefObject } from 'react'
 import { buildSteps, stepCounter, stepIndexForPage, type Step } from '../../../shared/spreads'
 import { variantLabel } from '../../../shared/scan-rules'
 import { presentError } from '../../../shared/errors'
@@ -22,6 +22,7 @@ import { useSwipe } from '../reader/useSwipe'
 import { useAnchoredZoom } from '../reader/useAnchoredZoom'
 import { SeriesTitle } from '../components/common'
 import { showNotice } from '../components/Notices'
+import { ShortcutHelp } from '../components/ShortcutHelp'
 
 type ReaderRoute = Extract<Route, { name: 'reader' }>
 
@@ -67,9 +68,12 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
   const [renderError, setRenderError] = useState<string | null>(null)
   const [renderEpoch, setRenderEpoch] = useState(0)
   const [available, setAvailable] = useState({ width: 900, height: 640 })
+  const [helpOpen, setHelpOpen] = useState(false)
   const viewportRef = useRef<HTMLDivElement>(null)
   const headRef = useRef<HTMLDivElement>(null)
   const bottomRef = useRef<HTMLDivElement>(null)
+  const helpButtonRef = useRef<HTMLButtonElement>(null)
+  const helpFocus = useRef<HTMLElement | null>(null)
   const verticalApi = useRef<VerticalApi>(null)
   const busy = useRef(false)
   const flipId = useRef(0)
@@ -79,6 +83,11 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
   const chapter = chapters[chapterIndex]
   const nextChapter = chapters[chapterIndex + 1]
   const prevChapter = chapterIndex > 0 ? chapters[chapterIndex - 1] : undefined
+  // A remembered edition can disappear when its folder is disconnected and the
+  // series is rescanned: fall back to the main file instead of a dead source.
+  useEffect(() => {
+    if (variant && chapter && !chapter.variants.some((item) => item.name === variant)) setVariant(null)
+  }, [chapter, variant])
   const volumes = useMemo(() => (series ? volumesOf(series) : []), [series])
   const volume = volumes.find((v) => v.chapters.some((c) => c.key === chapterKey))
   const nextVolume = nextChapter ? volumes.find((v) => v.chapters.includes(nextChapter)) : undefined
@@ -346,6 +355,14 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
     updateSeries(series.id, { preferredVariants: preferred })
   }, [series, chapterKey, updateSeries])
 
+  // A remembered edition may live on a drive that is now disconnected. Opening
+  // it failed, so keep the chapter readable by falling back to the main file
+  // instead of leaving the reader on an error panel.
+  useEffect(() => {
+    if (!error || !variant) return
+    chooseVariant(null)
+  }, [error, variant, chooseVariant])
+
   const upscalingChapter = series ? busyFor(series.id, chapterKey) : false
   const upscaleChapter = useCallback(async () => {
     if (!series) return
@@ -359,6 +376,26 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
 
   useSwipe({ target: viewportRef, enabled: mode !== 'vertical', rtl, onTurn: (delta) => void turn(delta) })
   const toggleFullscreen = useCallback(() => setFullscreen(!fullscreen), [fullscreen, setFullscreen])
+
+  /* ---------- keyboard shortcut help ---------- */
+  const openHelp = useCallback(() => {
+    const active = document.activeElement
+    helpFocus.current = active instanceof HTMLElement && active !== document.body ? active : null
+    setHelpOpen(true)
+  }, [])
+  const hideHelp = useCallback(() => setHelpOpen(false), [])
+  const restoreHelpFocus = useCallback(() => {
+    // Return to the visible toolbar trigger; while fullscreen the toolbar is hidden, so
+    // fall back to whatever had focus when the sheet was opened (the reader itself).
+    const button = helpButtonRef.current
+    const visibleButton = button && button.getClientRects().length ? button : null
+    const previous = helpFocus.current?.isConnected ? helpFocus.current : null
+    helpFocus.current = null
+    const target = visibleButton ?? previous ?? button
+    // The browser restores focus to the pre-dialog element after the close event;
+    // wait one task so our explicit target wins.
+    window.setTimeout(() => { if (target?.isConnected) target.focus() }, 0)
+  }, [])
 
   /* ---------- keyboard ---------- */
   const keyHandler = useRef<(event: KeyboardEvent) => void>(() => {})
@@ -388,6 +425,7 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
       case '+': case '=': event.preventDefault(); return zoomBy(1.1)
       case '-': case '_': event.preventDefault(); return zoomBy(1 / 1.1)
       case '0': event.preventDefault(); return resetZoom()
+      case '?': event.preventDefault(); return openHelp()
       case 'Escape':
         event.preventDefault()
         if (fullscreen) setFullscreen(false)
@@ -475,6 +513,9 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
           onBookmark={toggleCurrentBookmark}
           upscaling={upscalingChapter}
           onUpscale={() => void upscaleChapter()}
+          helpOpen={helpOpen}
+          helpButtonRef={helpButtonRef}
+          onHelp={openHelp}
         />
       </div>
 
@@ -587,6 +628,13 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
         </div>
         {rtl ? prevButton : nextButton}
       </div>
+
+      <ShortcutHelp
+        open={helpOpen}
+        rtl={rtl}
+        onClose={hideHelp}
+        returnFocus={restoreHelpFocus}
+      />
     </div>
   )
 }
@@ -612,6 +660,9 @@ interface ToolsProps {
   onBookmark(): void
   upscaling: boolean
   onUpscale(): void
+  helpOpen: boolean
+  helpButtonRef: RefObject<HTMLButtonElement | null>
+  onHelp(): void
 }
 
 function ReaderTools(props: ToolsProps) {
@@ -655,6 +706,19 @@ function ReaderTools(props: ToolsProps) {
       </button>
       <button type="button" className="reader-control small" aria-pressed={fullscreen} onClick={props.onFullscreen}>
         {fullscreen ? 'Exit fullscreen' : 'Fullscreen'} <span className="key-hint" aria-hidden="true">F</span>
+      </button>
+      <button
+        ref={props.helpButtonRef}
+        type="button"
+        className="reader-control small help-button"
+        id="reader-help-button"
+        aria-label="Keyboard shortcuts"
+        aria-haspopup="dialog"
+        aria-controls="reader-help"
+        aria-expanded={props.helpOpen}
+        onClick={props.onHelp}
+      >
+        <span aria-hidden="true">?</span>
       </button>
     </div>
   )
