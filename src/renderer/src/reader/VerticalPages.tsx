@@ -35,6 +35,8 @@ export function VerticalPages({ info, sizeTick, available, fit, zoom, retryToken
   const items = useRef(new Map<number, HTMLDivElement>())
   const endRef = useRef<HTMLDivElement>(null)
   const current = useRef(startPage)
+  /** Page to keep at the top while page sizes and the measured viewport settle. */
+  const anchored = useRef<number | null>(startPage)
   const pages = Array.from({ length: info.pageCount }, (_, i) => i + 1)
   const fallback = peekPageSize(info.url, 1) ?? DEFAULT_SIZE
   void sizeTick
@@ -42,11 +44,15 @@ export function VerticalPages({ info, sizeTick, available, fit, zoom, retryToken
   const scrollToElement = (element: Element | null | undefined) => {
     const root = viewport.current
     if (!root || !(element instanceof HTMLElement)) return
-    root.scrollTo({ top: element.offsetTop - 8, behavior: prefersReducedMotion() ? 'auto' : 'smooth' })
+    // offsetTop is measured from the offsetParent (the document here), not from
+    // the scroller, so it cannot be assigned to scrollTop directly.
+    const delta = element.getBoundingClientRect().top - root.getBoundingClientRect().top
+    root.scrollTo({ top: root.scrollTop + delta - 8, behavior: prefersReducedMotion() ? 'auto' : 'smooth' })
   }
 
   useImperativeHandle(apiRef, () => ({
     go(direction) {
+      anchored.current = null
       const root = viewport.current
       if (!root) return
       const atEnd = root.scrollTop + root.clientHeight >= root.scrollHeight - 4
@@ -57,17 +63,55 @@ export function VerticalPages({ info, sizeTick, available, fit, zoom, retryToken
       else scrollToElement(items.current.get(Math.max(1, target)))
     },
     goTo(page) {
+      anchored.current = null
       scrollToElement(items.current.get(Math.min(info.pageCount, Math.max(1, page))))
     }
   }))
 
   // Start at the requested page.
   useLayoutEffect(() => {
+    anchored.current = startPage
     const element = items.current.get(startPage)
     const root = viewport.current
-    if (root && element) root.scrollTop = element.offsetTop - 8
+    if (root && element) {
+      root.scrollTop += element.getBoundingClientRect().top - root.getBoundingClientRect().top - 8
+    }
+    // A chapter switch keeps this component mounted: the old chapter's page
+    // must not be treated as the current one until the new scroll is read.
+    current.current = startPage
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [info.url])
+
+  // The measured viewport and the page sizes above the start page both arrive
+  // after the first layout, which moves that page. Keep it at the top until its
+  // position is final, unless the reader scrolls away first.
+  useLayoutEffect(() => {
+    const page = anchored.current
+    const root = viewport.current
+    if (page === null || !root) return
+    const element = items.current.get(page)
+    if (!element) return
+    root.scrollTop += element.getBoundingClientRect().top - root.getBoundingClientRect().top - 8
+    let measured = true
+    for (let earlier = 1; earlier < page; earlier++) {
+      if (!peekPageSize(info.url, earlier)) { measured = false; break }
+    }
+    if (measured) anchored.current = null
+  }, [info.url, sizeTick, available.width, available.height, fit, zoom])
+
+  useEffect(() => {
+    const root = viewport.current
+    if (!root) return
+    const stopAnchoring = () => { anchored.current = null }
+    root.addEventListener('wheel', stopAnchoring, { passive: true })
+    root.addEventListener('touchstart', stopAnchoring, { passive: true })
+    root.addEventListener('pointerdown', stopAnchoring)
+    return () => {
+      root.removeEventListener('wheel', stopAnchoring)
+      root.removeEventListener('touchstart', stopAnchoring)
+      root.removeEventListener('pointerdown', stopAnchoring)
+    }
+  }, [viewport])
 
   useEffect(() => {
     const root = viewport.current
@@ -94,17 +138,23 @@ export function VerticalPages({ info, sizeTick, available, fit, zoom, retryToken
     const onScroll = () => {
       cancelAnimationFrame(frame)
       frame = requestAnimationFrame(() => {
-        const probe = root.scrollTop + root.clientHeight * 0.35
+        // Compare viewport-relative rects: offsetTop is document-relative here
+        // (the scroller is not a positioned ancestor), which made the probe and
+        // the end card fire at the wrong scroll position.
+        const rootRect = root.getBoundingClientRect()
+        const probe = rootRect.top + root.clientHeight * 0.35
         let page = 1
-        for (const [number, element] of items.current) if (element.offsetTop <= probe && number > page) page = number
+        for (const [number, element] of items.current) {
+          if (element.getBoundingClientRect().top <= probe && number > page) page = number
+        }
         const end = endRef.current
-        if (end && end.offsetTop <= root.scrollTop + root.clientHeight * 0.6) page = info.pageCount + 1
+        if (end && end.getBoundingClientRect().top <= rootRect.top + root.clientHeight * 0.6) page = info.pageCount + 1
         if (page !== current.current) {
           current.current = page
           onPage(page)
         }
         const last = items.current.get(info.pageCount)
-        if (last && last.offsetTop < root.scrollTop + root.clientHeight) onLastPageSeen()
+        if (last && last.getBoundingClientRect().top < rootRect.top + root.clientHeight) onLastPageSeen()
       })
     }
     root.addEventListener('scroll', onScroll, { passive: true })
