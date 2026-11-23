@@ -161,6 +161,7 @@ test('the encrypted AniList token is stored but never returned with the settings
     expect(JSON.parse(readFileSync(store.file, 'utf8'))).toEqual({
       gpuAcceleration: false,
       autoLookupOnline: true,
+      autoUpdate: true,
       anilistClientId: '12345'
     })
     expect(() => reloaded.setAniListTokenBlob('not base64!')).toThrow()
