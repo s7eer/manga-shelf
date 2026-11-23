@@ -11,9 +11,10 @@ import { ThumbnailStore } from './thumbnails'
 import { CoverStore } from './covers'
 import { listPages } from './pages'
 import { AutoImporter } from './auto-import'
+import { detectDownloadLayout, DownloadWatcher } from './download-watch'
 import { OnlineLookup } from './lookup'
 import { fixtureFetcher } from './lookup-fixtures'
-import { lookupFailure, plausibleComicVineKey, type ComicVineStatus, type LookupResult, type OnlineSearch } from '../shared/online'
+import { lookupFailure, normalizeTitle, plausibleComicVineKey, type ComicVineStatus, type LookupResult, type OnlineSearch } from '../shared/online'
 import { isPathInside, resolveUpscalerLocation, UpscalerEngine } from './upscaler'
 import { UpscaleJobManager } from './upscale-jobs'
 import { describeError } from '../shared/errors'
@@ -104,19 +105,30 @@ const upscaleModelConfig = () =>
 
 const trackRoots = (library: Library) => {
   const roots = new Map<string, string>()
+  const downloadRoots = new Set((settings.get().downloadFolders ?? []).map((folder) => rootKey(folder.path)))
   allowedRoots.clear()
   libraryRoots.clear()
   for (const series of library.series) {
     const key = rootKey(series.rootPath)
     allowedRoots.add(key)
     libraryRoots.add(key)
-    roots.set(key, series.rootPath)
+    // Download folders belong to the download watcher: watching a series folder
+    // inside one as a library folder could swallow the "new chapter" notification,
+    // and a flat series shares its root with every other flat series.
+    const insideDownloadFolder = series.downloadSource?.layout === 'flat'
+      || [...downloadRoots].some((root) => key.startsWith(root))
+    if (!insideDownloadFolder) roots.set(key, series.rootPath)
     // Edition folders live outside the series folder but must still be readable.
     for (const edition of series.editions ?? []) {
       allowedRoots.add(rootKey(edition.path))
     }
-    // Upscaled editions live outside the series folder but must still be readable.
+    // Upscaled editions and downloaded chapters live outside the series folder
+    // but must still be readable.
     for (const chapter of series.chapters) {
+      if (chapter.absolutePath) {
+        allowedRoots.add(rootKey(chapter.absolutePath))
+        allowedRoots.add(rootKey(dirname(chapter.absolutePath)))
+      }
       for (const variant of chapter.variants) {
         if (!variant.absolutePath) continue
         allowedRoots.add(rootKey(variant.absolutePath))
@@ -125,6 +137,8 @@ const trackRoots = (library: Library) => {
       }
     }
   }
+  // Download folders are read-only sources, never watched as library folders.
+  for (const folder of downloadRoots) allowedRoots.add(folder)
   // The output folder is allowed so the reader can open upscaled pages.
   if (defaultUpscaleRoot) allowedRoots.add(rootKey(upscaleOutputRoot()))
   for (const [key, tracked] of rootWatchers) {
@@ -194,6 +208,46 @@ async function setAutoImportFolder(folder: string | null) {
   const saved = settings.setAutoImportFolder(folder)
   autoImporter.start(saved.autoImportFolder ?? null)
   return saved
+}
+
+/**
+ * Download folders (HakuNeko, Mihon/Tachiyomi, Suwayomi, …). The watcher only
+ * reads; new complete chapters are reported once and added by the renderer.
+ */
+function createDownloadWatcher(): DownloadWatcher {
+  return new DownloadWatcher({
+    getFolders: () => settings.get().downloadFolders ?? [],
+    onSeries: (event) => {
+      allowedRoots.add(rootKey(event.folder))
+      allowedRoots.add(rootKey(event.seriesPath))
+      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('download:series', event)
+    },
+    onFolders: (statuses) => {
+      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('download:folders', statuses)
+    },
+    onLayoutChange: (path, layout) => {
+      try {
+        settings.setDownloadFolderLayout(path, layout)
+      } catch (error) {
+        console.error('Saving the detected download layout failed', error)
+      }
+    }
+  })
+}
+
+let downloadWatch: DownloadWatcher | null = null
+
+function restartDownloadWatcher(): void {
+  if (!downloadWatch) downloadWatch = createDownloadWatcher()
+  downloadWatch.start()
+}
+
+/** Download folder paths must exist and be readable before they are saved. */
+async function validatedDownloadFolder(path: string): Promise<string> {
+  const full = resolve(path)
+  const stat = await fsp.stat(full).catch(() => null)
+  if (!stat?.isDirectory()) throw new Error('That folder could not be found.')
+  return full
 }
 
 function persistWindowBounds(win: BrowserWindow): void {
@@ -585,9 +639,69 @@ function registerIpc(): void {
     if (folder !== null && (typeof folder !== 'string' || !folder)) throw new Error('Bad auto-import folder')
     return setAutoImportFolder(folder)
   })
-  // The renderer has its library loaded: start (or restart after a reload) the auto-import watch.
+  // The renderer has its library loaded: start (or restart after a reload) the folder watches.
   ipcMain.on('auto-import:ready', () => {
     autoImporter.start(settings.get().autoImportFolder ?? null)
+    restartDownloadWatcher()
+  })
+
+  /* Download folders. */
+  ipcMain.handle('download:folders', () => {
+    if (!downloadWatch) downloadWatch = createDownloadWatcher()
+    return downloadWatch.status()
+  })
+  ipcMain.handle('download:pick-folder', async () => {
+    let folder: string | null = process.env.MANGA_SHELF_PICK_DOWNLOAD || null
+    if (!folder) {
+      const options: Electron.OpenDialogOptions = {
+        title: 'Choose a download folder',
+        properties: ['openDirectory']
+      }
+      const result = mainWindow ? await dialog.showOpenDialog(mainWindow, options) : await dialog.showOpenDialog(options)
+      folder = result.canceled || !result.filePaths[0] ? null : result.filePaths[0]
+    }
+    if (!folder) return null
+    const full = await validatedDownloadFolder(folder)
+    const saved = settings.get().downloadFolders ?? []
+    if (saved.some((item) => item.path.toLowerCase() === full.toLowerCase())) {
+      throw new Error('That folder is already a download folder.')
+    }
+    const layout = await detectDownloadLayout(full)
+    allowedRoots.add(rootKey(full))
+    const result = settings.addDownloadFolder({ path: full, layout })
+    restartDownloadWatcher()
+    return result
+  })
+  ipcMain.handle('download:remove-folder', (_event, path: unknown) => {
+    if (typeof path !== 'string' || !path) throw new Error('No download folder was chosen.')
+    const result = settings.removeDownloadFolder(path)
+    restartDownloadWatcher()
+    return result
+  })
+  ipcMain.handle('download:set-mapping', (_event, name: unknown, seriesId: unknown) => {
+    if (typeof name !== 'string' || !name.trim() || typeof seriesId !== 'string' || !seriesId) {
+      throw new Error('Bad download mapping.')
+    }
+    const key = normalizeTitle(name)
+    if (!key) throw new Error('Bad download mapping.')
+    return settings.setDownloadMapping(key, seriesId)
+  })
+  ipcMain.handle('download:clear-mappings', () => settings.clearDownloadMappings())
+  ipcMain.handle('download:scan-series', async (_event, raw: unknown) => {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('Bad download folder request.')
+    const record = raw as Record<string, unknown>
+    if (typeof record.folder !== 'string' || !record.folder || typeof record.name !== 'string' || !record.name) {
+      throw new Error('Bad download folder request.')
+    }
+    const folder = resolve(record.folder)
+    const configured = (settings.get().downloadFolders ?? []).some((item) => resolve(item.path).toLowerCase() === folder.toLowerCase())
+    if (!configured) throw new Error('That folder is not a download folder.')
+    if (!downloadWatch) downloadWatch = createDownloadWatcher()
+    return downloadWatch.scanSource({
+      folder: record.folder,
+      name: record.name.slice(0, 200),
+      layout: record.layout === 'flat' ? 'flat' : 'series'
+    })
   })
 
   ipcMain.handle('library:load', async () => {

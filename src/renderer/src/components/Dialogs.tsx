@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import type { EditionFolder, EditionFolderStatus, ScanResult, Series, UpscaleSettings, UpscalerModelChoice } from '../../../shared/types'
+import { DOWNLOAD_LAYOUT_LABELS, normalizeAliases, type DownloadFolderStatus } from '../../../shared/download-folders'
 import { knownVolumeMap } from '../../../shared/known-series'
 import { defaultEditionName, normalizeEditionFolders } from '../../../shared/editions'
 import { presentError } from '../../../shared/errors'
@@ -154,11 +155,22 @@ export function AppSettingsDialog({ open, onClose }: { open: boolean; onClose: (
   const [gpuAcceleration, setGpuAcceleration] = useState(false)
   const [autoLookupOnline, setAutoLookupOnline] = useState(true)
   const [autoImportFolder, setAutoImportFolder] = useState<string | null>(null)
+  const [downloadFolders, setDownloadFolders] = useState<DownloadFolderStatus[]>([])
+  const [downloadMappingCount, setDownloadMappingCount] = useState(0)
   const [upscale, setUpscale] = useState<UpscaleSettings | null>(null)
   const [loading, setLoading] = useState(false)
   const [saving, setSaving] = useState(false)
   const [restartRequired, setRestartRequired] = useState(false)
   const [error, setError] = useState('')
+
+  const refreshDownloadFolders = async (): Promise<void> => {
+    if (!hasBackend()) return
+    try {
+      setDownloadFolders(await window.mangaShelf.getDownloadFolders())
+    } catch {
+      // The folders may be offline; the section simply shows what it knows.
+    }
+  }
 
   useEffect(() => {
     if (!open) return
@@ -174,13 +186,57 @@ export function AppSettingsDialog({ open, onClose }: { open: boolean; onClose: (
       setGpuAcceleration(settings.gpuAcceleration)
       setAutoLookupOnline(settings.autoLookupOnline !== false)
       setAutoImportFolder(settings.autoImportFolder ?? null)
+      setDownloadMappingCount(Object.keys(settings.downloadMappings ?? {}).length)
     }).catch((cause) => {
       if (!cancelled) setError(presentError(cause).message)
     }).finally(() => {
       if (!cancelled) setLoading(false)
     })
+    void refreshDownloadFolders()
     return () => { cancelled = true }
   }, [open])
+
+  const addDownloadFolder = async () => {
+    if (!hasBackend() || saving) return
+    setError('')
+    setSaving(true)
+    try {
+      const saved = await window.mangaShelf.pickDownloadFolder()
+      if (saved) await refreshDownloadFolders()
+    } catch (cause) {
+      setError(presentError(cause).message)
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const forgetDownloadMappings = async () => {
+    if (!hasBackend() || saving) return
+    setError('')
+    setSaving(true)
+    try {
+      const saved = await window.mangaShelf.clearDownloadMappings()
+      setDownloadMappingCount(Object.keys(saved.downloadMappings ?? {}).length)
+    } catch (cause) {
+      setError(presentError(cause).message)
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const removeDownloadFolder = async (path: string) => {
+    if (!hasBackend() || saving) return
+    setError('')
+    setSaving(true)
+    try {
+      await window.mangaShelf.removeDownloadFolder(path)
+      await refreshDownloadFolders()
+    } catch (cause) {
+      setError(presentError(cause).message)
+    } finally {
+      setSaving(false)
+    }
+  }
 
   const changeGpu = async (on: boolean) => {
     if (!hasBackend()) return
@@ -295,6 +351,55 @@ export function AppSettingsDialog({ open, onClose }: { open: boolean; onClose: (
         </div>
         <span className="micro">New series folders that appear here are added to your library. Nothing in the folder is changed.</span>
       </div>
+      <section className="settings-section" aria-labelledby="download-folders-title" data-testid="download-folders">
+        <h3 id="download-folders-title" className="review-head">Download folders</h3>
+        <p className="dialog-note">
+          Folders written by HakuNeko, Mihon/Tachiyomi, Suwayomi or another downloader. New chapters are added to the
+          right series automatically. Your files are only read, never moved or changed.
+        </p>
+        {downloadFolders.length === 0 && <p className="micro">No download folder linked yet.</p>}
+        {downloadFolders.map((folder) => (
+          <div className="download-folder-row" key={folder.path} data-testid="download-folder-row">
+            <div className="folder-row">
+              <span className="folder-path" title={folder.path} data-testid="download-folder-path">{folder.path}</span>
+              <button
+                type="button"
+                className="icon-button"
+                aria-label={`Remove download folder ${folder.path}`}
+                data-testid="remove-download-folder"
+                disabled={saving}
+                onClick={() => void removeDownloadFolder(folder.path)}
+              >
+                &#215;
+              </button>
+            </div>
+            <div className="settings-row">
+              <span className="micro" data-testid="download-layout">{DOWNLOAD_LAYOUT_LABELS[folder.layout]}</span>
+              {folder.exists
+                ? <span className="micro" data-testid="download-folder-count">{folder.chapterCount} chapter{folder.chapterCount === 1 ? '' : 's'} in {folder.seriesCount} series</span>
+                : <span className="edition-missing" data-testid="download-folder-missing">Folder not found</span>}
+            </div>
+          </div>
+        ))}
+        <div className="settings-row">
+          <button type="button" className="reader-control" disabled={loading || saving || !hasBackend()}
+            onClick={() => void addDownloadFolder()} data-testid="choose-download-folder">
+            Add download folder&#8230;
+          </button>
+          <button type="button" className="reader-control small" disabled={saving || !hasBackend()}
+            onClick={() => void refreshDownloadFolders()} data-testid="refresh-download-folders">
+            Check again
+          </button>
+          {downloadMappingCount > 0 && (
+            <button type="button" className="reader-control small" disabled={saving}
+              onClick={() => void forgetDownloadMappings()} data-testid="forget-download-mappings"
+              title="The next ambiguous download will ask which series it belongs to">
+              Forget learned matches
+            </button>
+          )}
+        </div>
+        <span className="micro">The layout (series folders or flat files) is detected automatically. When two series could match, Manga Shelf asks once and remembers your answer.</span>
+      </section>
       <section className="settings-section" aria-labelledby="upscale-title">
         <h3 id="upscale-title" className="review-head">Upscaling</h3>
         <p className="dialog-note">Upscaled chapters become an "Upscaled" edition in the reader. They are saved outside your manga folders.</p>
@@ -440,7 +545,7 @@ function ComicVineKeySection({ open }: { open: boolean }) {
 export function OnlineReviewDialog({ seriesId, open, onClose }: { seriesId: string | null; open: boolean; onClose: () => void }) {
   const { library, applyOnlineInfo } = useLibrary()
   const series = seriesId ? library.series.find((entry) => entry.id === seriesId) : undefined
-  const folder = series?.rootPath.split(/[\\/]/).filter(Boolean).pop() ?? ''
+  const folder = series?.downloadSource?.name ?? series?.rootPath.split(/[\\/]/).filter(Boolean).pop() ?? ''
   const knownMap = series ? knownVolumeMap(series.title, folder) : null
   const close = () => onClose()
 
@@ -475,8 +580,9 @@ export function OnlineReviewDialog({ seriesId, open, onClose }: { seriesId: stri
 }
 
 export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { series: Series; open: boolean; onClose: () => void; onRemoved: () => void }) {
-  const { updateSeries, rescanSeries, removeSeries, setCustomCover, markSeriesMissing } = useLibrary()
+  const { updateSeries, rescanSeries, removeSeries, setCustomCover, markSeriesMissing, addDownloadedChapters } = useLibrary()
   const [title, setTitle] = useState(series.title)
+  const [aliasesText, setAliasesText] = useState('')
   const [mapText, setMapText] = useState('')
   const [offset, setOffset] = useState(series.spreadOffset)
   const [direction, setDirection] = useState(series.readingDirection)
@@ -488,11 +594,15 @@ export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { ser
   const [editionStatus, setEditionStatus] = useState<Record<string, EditionFolderStatus>>({})
   const [checkingEditions, setCheckingEditions] = useState(false)
   const [addingEdition, setAddingEdition] = useState(false)
-  const suggested = knownVolumeMap(series.title, series.rootPath.split(/[\\/]/).filter(Boolean).pop() ?? '')
+  const suggested = knownVolumeMap(
+    series.title,
+    series.downloadSource?.name ?? series.rootPath.split(/[\\/]/).filter(Boolean).pop() ?? ''
+  )
 
   useEffect(() => {
     if (!open) return
     setTitle(series.title)
+    setAliasesText((series.aliases ?? []).join(', '))
     setMapText(series.volumeMap?.join(', ') ?? '')
     setOffset(series.spreadOffset)
     setDirection(series.readingDirection)
@@ -591,12 +701,14 @@ export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { ser
     const cleaned = normalizeEditionFolders(editions)
     const previous = series.editions ?? []
     const editionsChanged = JSON.stringify(cleaned) !== JSON.stringify(previous)
+    const aliases = normalizeAliases(aliasesText.split(',')).filter((alias) => alias.toLowerCase() !== title.trim().toLowerCase())
     updateSeries(series.id, {
       title: title.trim() || series.title,
       volumeMap,
       spreadOffset: offset,
       readingDirection: direction,
-      editions: cleaned.length ? cleaned : undefined
+      editions: cleaned.length ? cleaned : undefined,
+      aliases: aliases.length ? aliases : undefined
     })
     if (editionsChanged && hasBackend()) {
       setError('')
@@ -620,6 +732,13 @@ export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { ser
     setError('')
     setMessage('Scanning…')
     try {
+      if (series.downloadSource) {
+        // Flat download series share their root with other series; scan only this source.
+        const found = await window.mangaShelf.rescanDownloadSeries(series.downloadSource)
+        const added = addDownloadedChapters(series.id, found)
+        setMessage(added ? `${plural(added, 'new file')}.` : 'No changes found.')
+        return
+      }
       const scan = await window.mangaShelf.scanFolder(series.rootPath, series.editions ?? [])
       const { added, removed } = rescanSeries(series.id, scan, {
         dropVariantNames: (series.editions ?? []).map((edition) => edition.name)
@@ -694,6 +813,17 @@ export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { ser
           Series title
           <input type="text" maxLength={80} value={title} onChange={(e) => setTitle(e.target.value)} />
         </label>
+        <label className="add-label">
+          Also known as
+          <input type="text" maxLength={160} value={aliasesText} data-testid="series-aliases"
+            placeholder="Other names, separated by commas" onChange={(e) => setAliasesText(e.target.value)} />
+          <span className="micro">Used to match downloads to this series (for example the name a downloader uses).</span>
+        </label>
+        {series.downloadSource && (
+          <p className="micro" data-testid="download-source-note">
+            Downloaded from <span className="folder-path" title={series.downloadSource.folder}>{series.downloadSource.folder}</span>
+          </p>
+        )}
         <label className="add-label">
           Chapters per volume
           <textarea rows={2} value={mapText} placeholder="Empty = 10 chapters per volume" onChange={(e) => setMapText(e.target.value)} />

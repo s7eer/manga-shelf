@@ -8,17 +8,20 @@ import { DetailView } from './views/DetailView'
 import { ReaderView } from './views/ReaderView'
 import { AddDialog, AppSettingsDialog, OnlineReviewDialog } from './components/Dialogs'
 import { BooksIcon } from './components/common'
+import { DownloadMatchDialog } from './components/DownloadMatchDialog'
 import { Notices } from './components/Notices'
 import { RecoveryScreen } from './components/RecoveryScreen'
 import { UpscaleIndicator, UpscaleJobsPanel } from './components/UpscaleJobs'
 import { onOpenOnlineReview } from './state/online-review'
+import { onRequestOpenSeries } from './state/open-series'
 
 export function App() {
   const {
     ready, loadError, retryLoad, saveError, retrySave, storageNotice, dismissNotice,
-    recovery, startEmptyLibrary, useRecoveryBackup, keepEmptyLibrary, openLibraryFolder
+    recovery, startEmptyLibrary, useRecoveryBackup, keepEmptyLibrary, openLibraryFolder,
+    downloadMatch, resolveDownloadMatch
   } = useLibrary()
-  const { entry, stack, transition, back, home } = useNav()
+  const { entry, stack, transition, back, home, navigate } = useNav()
   const [adding, setAdding] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [reviewSeriesId, setReviewSeriesId] = useState<string | null>(null)
@@ -27,6 +30,8 @@ export function App() {
   const firstRender = useRef(true)
 
   useEffect(() => onOpenOnlineReview(setReviewSeriesId), [])
+  // A download notice's "Open" button asks for the series shelf from anywhere.
+  useEffect(() => onRequestOpenSeries((seriesId) => navigate({ name: 'shelf', seriesId })), [navigate])
 
   useEffect(() => {
     if (!hasBackend()) return
@@ -173,6 +178,7 @@ export function App() {
       <AppSettingsDialog open={settingsOpen} onClose={() => setSettingsOpen(false)} />
       <UpscaleJobsPanel />
       <OnlineReviewDialog seriesId={reviewSeriesId} open={!!reviewSeriesId} onClose={() => setReviewSeriesId(null)} />
+      <DownloadMatchDialog request={downloadMatch} onChoose={resolveDownloadMatch} />
       <Notices />
     </div>
   )

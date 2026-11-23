@@ -73,7 +73,8 @@ export async function runSeriesOnline(
   if (search.candidates && !search.candidates.ok) errors.push(search.candidates.error)
   const lookupError = errors[0] ?? null
 
-  const folderName = folderNameOf(series.rootPath)
+  // A flat download series shares its root with other series: use the downloader's name.
+  const folderName = series.downloadSource?.name ?? folderNameOf(series.rootPath)
   const decision = decideOnlineInfo({
     title: series.title,
     folderName,

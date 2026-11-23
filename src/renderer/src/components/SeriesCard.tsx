@@ -12,6 +12,7 @@ export function SeriesCard({ series }: { series: Series }) {
   const ref = useRef<HTMLButtonElement>(null)
   const volumes = volumesOf(series)
   const missing = missingSeries.has(series.id)
+  const newCount = series.newChapters?.length ?? 0
 
   const tilt = (event: PointerEvent<HTMLButtonElement>) => {
     const button = ref.current
@@ -43,6 +44,7 @@ export function SeriesCard({ series }: { series: Series }) {
             <span className="card-meta">
               {plural(volumes.length, 'volume')} &#183; {plural(series.chapters.length, 'chapter')}
             </span>
+            {newCount > 0 && <span className="card-new" data-testid="card-new">{newCount} new</span>}
             {missing && <span className="card-missing">Folder not found</span>}
           </span>
           <span className="card-arrow" aria-hidden="true">&#8599;</span>
