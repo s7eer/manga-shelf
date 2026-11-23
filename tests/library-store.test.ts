@@ -8,7 +8,7 @@ import {
   LibraryUnreadableError,
   LibraryValidationError
 } from '../src/main/library-store'
-import { StaleGenerationError } from '../src/main/fs-safe'
+import { StaleGenerationError, MAX_GENERATION } from '../src/main/fs-safe'
 import { emptyLibrary, type Library } from '../src/shared/types'
 
 const libraryWith = (title: string, page = 1): Library => {
@@ -224,14 +224,14 @@ describe('library store durability', () => {
     }
   })
 
-  it('recovers a non-empty backup when library.json is a valid but suspiciously empty shelf', async () => {
+  it('asks before restoring a backup over a valid but suspiciously empty shelf', async () => {
     const directory = temporaryDirectory()
     try {
       const store = new LibraryStore(directory)
       await store.save(libraryWith('Good'))
       await store.save(libraryWith('Newer'))
-      // Valid schema, but no intentionalEmpty marker: this looks like an
-      // external truncation, so the non-empty backup is the safer copy.
+      // Valid schema, but no intentionalEmpty marker: this may be a legacy
+      // empty save or damage. It must not be replaced silently.
       writeFileSync(store.file, JSON.stringify({
         version: 1,
         series: [],
@@ -242,8 +242,146 @@ describe('library store durability', () => {
       }))
 
       const loaded = store.load()
-      expect(loaded.recovered).toBe(true)
-      expect(loaded.library.series[0].title).toBe('Good')
+      expect(loaded.recovered).toBe(false)
+      expect(loaded.library.series).toHaveLength(0)
+      expect(loaded.recovery?.blocked).toBe(true)
+      expect(loaded.recovery?.emptyLibrary?.canUseBackup).toBe(true)
+      expect(loaded.recovery?.emptyLibrary?.backupDate).toBeTruthy()
+      expect(loaded.recovery?.message).toMatch(/empty/i)
+      // Nothing was replaced or moved until the user chooses.
+      expect(readdirSync(directory).some((name) => name.includes('.corrupt-'))).toBe(false)
+      expect(JSON.parse(readFileSync(store.file, 'utf8')).series).toHaveLength(0)
+      expect(readLibrary(`${store.file}.bak`).series[0].title).toBe('Good')
+
+      // Saves stay blocked while the prompt is open.
+      await expect(store.save(libraryWith('Should not land'))).rejects.toThrow(/damaged|recovery/i)
+
+      store.useRecoveryBackup()
+      expect(readLibrary(store.file).series[0].title).toBe('Good')
+      expect(readdirSync(directory).some((name) => name.includes('.corrupt-'))).toBe(true)
+      const after = store.load()
+      expect(after.recovery).toBeUndefined()
+      expect(after.library.series[0].title).toBe('Good')
+    } finally {
+      rmSync(directory, { recursive: true, force: true })
+    }
+  })
+
+  it('keeps a legacy unmarked empty library when the user chooses it', async () => {
+    const directory = temporaryDirectory()
+    try {
+      const store = new LibraryStore(directory)
+      await store.save(libraryWith('First'))
+      await store.save(libraryWith('Second'))
+      writeFileSync(store.file, JSON.stringify({
+        version: 1,
+        series: [],
+        progress: {},
+        read: {},
+        bookmarks: {},
+        readerPrefs: { mode: 'spread', fit: 'height', zoom: 1 }
+      }))
+
+      expect(store.load().recovery?.emptyLibrary?.canUseBackup).toBe(true)
+      store.keepEmptyLibrary()
+      const saved = readLibrary(store.file) as Library & { intentionalEmpty?: boolean }
+      expect(saved.series).toHaveLength(0)
+      expect(saved.intentionalEmpty).toBe(true)
+      // Backups were not rotated away while accepting the empty shelf.
+      expect(readLibrary(`${store.file}.bak`).series[0].title).toBe('First')
+
+      const after = new LibraryStore(directory).load()
+      expect(after.recovery).toBeUndefined()
+      expect(after.library.series).toHaveLength(0)
+    } finally {
+      rmSync(directory, { recursive: true, force: true })
+    }
+  })
+
+  it('still asks (with only the keep option) when an unmarked empty library has no backup', async () => {
+    const directory = temporaryDirectory()
+    try {
+      const text = JSON.stringify({
+        version: 1,
+        series: [],
+        progress: {},
+        read: {},
+        bookmarks: {},
+        readerPrefs: { mode: 'spread', fit: 'height', zoom: 1 }
+      })
+      writeFileSync(join(directory, 'library.json'), text)
+      const store = new LibraryStore(directory)
+      const loaded = store.load()
+      expect(loaded.recovery?.emptyLibrary?.canUseBackup).toBe(false)
+      expect(loaded.library.series).toHaveLength(0)
+      store.keepEmptyLibrary()
+      expect((readLibrary(store.file) as Library & { intentionalEmpty?: boolean }).intentionalEmpty).toBe(true)
+    } finally {
+      rmSync(directory, { recursive: true, force: true })
+    }
+  })
+
+  it('reports skipped progress, read and bookmark entries instead of dropping them silently', () => {
+    const directory = temporaryDirectory()
+    try {
+      const library = libraryWith('Partial')
+      const raw = {
+        ...library,
+        progress: {
+          s1: { chapterKey: '1', page: 7, variant: null, updatedAt: 5 },
+          broken: { page: 3 },
+          alsoBroken: 'not an object'
+        },
+        read: {
+          s1: ['1', 42, null, '2'],
+          notAList: 'nope'
+        },
+        bookmarks: {
+          s1: [
+            { id: 'keep', chapterKey: '1', page: 2, variant: null, createdAt: 3 },
+            { id: 'no-chapter', page: 4 },
+            { id: 'no-page', chapterKey: '2' }
+          ],
+          brokenList: 'nope'
+        }
+      }
+      writeFileSync(join(directory, 'library.json'), JSON.stringify(raw))
+
+      const loaded = new LibraryStore(directory).load()
+      expect(loaded.recovery).toBeUndefined()
+      expect(loaded.library.progress.s1.page).toBe(7)
+      expect(loaded.library.progress.broken).toBeUndefined()
+      expect(loaded.library.read.s1).toEqual(['1', '2'])
+      expect(loaded.library.read.notAList).toBeUndefined()
+      expect(loaded.library.bookmarks.s1?.map((bookmark) => bookmark.id)).toEqual(['keep'])
+      expect(loaded.library.bookmarks.brokenList).toBeUndefined()
+      expect(loaded.notice).toMatch(/skipped/i)
+      expect(loaded.notice).toMatch(/progress|read list|bookmark/i)
+    } finally {
+      rmSync(directory, { recursive: true, force: true })
+    }
+  })
+
+  it('renormalises an unsafe stored generation and keeps saving', async () => {
+    const directory = temporaryDirectory()
+    try {
+      for (const storedGeneration of [MAX_GENERATION, Number.MAX_SAFE_INTEGER, 1.5, Number.POSITIVE_INFINITY]) {
+        const store = new LibraryStore(directory)
+        await store.save(libraryWith('Base'))
+        const raw = JSON.parse(readFileSync(store.file, 'utf8')) as Record<string, unknown>
+        raw.generation = storedGeneration
+        // Number.POSITIVE_INFINITY serialises as null, like JSON.stringify(NaN).
+        writeFileSync(store.file, JSON.stringify(raw))
+
+        const loaded = store.load()
+        expect(loaded.recovery).toBeUndefined()
+        await expect(store.save(libraryWith('Next', 2))).resolves.toBeUndefined()
+        const saved = JSON.parse(readFileSync(store.file, 'utf8')) as { generation?: number }
+        expect(Number.isInteger(saved.generation)).toBe(true)
+        expect(saved.generation).toBeLessThan(MAX_GENERATION)
+        await expect(store.save(libraryWith('Again', 3))).resolves.toBeUndefined()
+        expect(readLibrary(store.file).series[0].title).toBe('Again')
+      }
     } finally {
       rmSync(directory, { recursive: true, force: true })
     }

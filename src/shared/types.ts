@@ -133,6 +133,16 @@ export interface LibraryRecoveryInfo {
   folder: string
   /** A complete sentence the recovery screen can show as-is. */
   message: string
+  /**
+   * Set when library.json is a legacy empty shelf without the intentional
+   * marker. The user chooses between the offered backup and keeping it empty;
+   * saves stay blocked until then.
+   */
+  emptyLibrary?: {
+    canUseBackup: boolean
+    /** Friendly date of the newest usable backup, when one exists. */
+    backupDate?: string
+  }
 }
 
 export interface WindowSettings {
@@ -301,8 +311,14 @@ export interface MangaShelfApi {
   saveLibrarySync(library: Library, allowEmpty?: boolean): boolean
   /** Explicitly replace a damaged library with a new empty one (confirmed by the user). */
   startEmptyLibrary(): Promise<string>
+  /** Legacy empty library: restore the backup offered by the recovery screen. */
+  useRecoveryBackup(): Promise<void>
+  /** Legacy empty library: accept the empty shelf (writes the intentional-empty marker). */
+  keepEmptyLibrary(): Promise<void>
   /** Open userData in Explorer so the user can inspect the kept files. */
   openLibraryFolder(): Promise<void>
+  /** The quit-time save failed and the window stays open; show the save-error notice. */
+  onFinalSaveFailed(listener: (message: string) => void): () => void
   saveThumbnail(name: string, bytes: Uint8Array): Promise<string>
   setFullscreen(on: boolean): Promise<boolean>
   onFullscreenChange(listener: (on: boolean) => void): () => void

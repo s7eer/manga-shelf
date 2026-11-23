@@ -65,6 +65,10 @@ interface LibraryContextValue extends LibraryActions {
   recovery: LibraryRecoveryInfo | null
   /** Explicitly confirmed by the user on the recovery screen. */
   startEmptyLibrary(): Promise<void>
+  /** Legacy empty library: use the offered backup. */
+  useRecoveryBackup(): Promise<void>
+  /** Legacy empty library: accept the empty shelf. */
+  keepEmptyLibrary(): Promise<void>
   openLibraryFolder(): void
   missingSeries: ReadonlySet<string>
   /** Progress of "Find online info for all series", or the last summary (null before it runs). */
@@ -198,6 +202,28 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     setReloadToken((value) => value + 1)
   }, [])
 
+  const finishRecoveryChoice = useCallback(() => {
+    blocked.current = false
+    allowEmptySave.current = false
+    setRecovery(null)
+    setReady(false)
+    setSaveError(null)
+    setStorageNotice(null)
+    setReloadToken((value) => value + 1)
+  }, [])
+
+  const useRecoveryBackup = useCallback(async () => {
+    if (!hasBackend()) return
+    await window.mangaShelf.useRecoveryBackup()
+    finishRecoveryChoice()
+  }, [finishRecoveryChoice])
+
+  const keepEmptyLibrary = useCallback(async () => {
+    if (!hasBackend()) return
+    await window.mangaShelf.keepEmptyLibrary()
+    finishRecoveryChoice()
+  }, [finishRecoveryChoice])
+
   const openLibraryFolder = useCallback(() => {
     if (!hasBackend()) return
     void window.mangaShelf.openLibraryFolder().catch((error) => {
@@ -248,6 +274,15 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     setSaveError(null)
     void runSave()
   }, [runSave])
+
+  // The quit-time save failed and the user chose to keep the app open. Make
+  // the in-window save-error notice visible so Retry is one click away.
+  useEffect(() => {
+    if (!hasBackend()) return
+    return window.mangaShelf.onFinalSaveFailed((message) => {
+      setSaveError(message || 'Your latest changes are still in this window and were not saved.')
+    })
+  }, [])
 
   useEffect(() => {
     const unload = (event: BeforeUnloadEvent) => {
@@ -680,12 +715,14 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     dismissNotice: () => setStorageNotice(null),
     recovery,
     startEmptyLibrary,
+    useRecoveryBackup,
+    keepEmptyLibrary,
     openLibraryFolder,
     missingSeries,
     bulkLookup,
     findOnlineInfoForAll,
     ...actions
-  }), [library, ready, loadError, retryLoad, saveError, retrySave, storageNotice, recovery, startEmptyLibrary, openLibraryFolder, missingSeries, bulkLookup, findOnlineInfoForAll, actions])
+  }), [library, ready, loadError, retryLoad, saveError, retrySave, storageNotice, recovery, startEmptyLibrary, useRecoveryBackup, keepEmptyLibrary, openLibraryFolder, missingSeries, bulkLookup, findOnlineInfoForAll, actions])
   return <LibraryContext.Provider value={value}>{children}</LibraryContext.Provider>
 }
 

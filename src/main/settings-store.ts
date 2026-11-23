@@ -92,7 +92,7 @@ const parseSettings = (text: string): { settings: AppSettings; key?: string } | 
   return { settings: normalizeSettings(raw), key: keyBlob(raw) }
 }
 
-const isValidText = (text: string): boolean => parseSettings(text) !== null
+export const isValidSettingsText = (text: string): boolean => parseSettings(text) !== null
 
 interface SettingsBackup {
   text: string
@@ -265,7 +265,7 @@ export class SettingsStore {
 
   private restore(text: string): void {
     try {
-      writeTextDurablySync(this.file, text, { backup: false, validate: isValidText })
+      writeTextDurablySync(this.file, text, { backup: false, validate: isValidSettingsText })
       this.blocked = false
     } catch (error) {
       // Never overwrite a file we could not restore from: the backup is still there.
@@ -277,7 +277,7 @@ export class SettingsStore {
   private save(next: AppSettings, comicVineKey: string | null = this.comicVineKey ?? null): AppSettings {
     if (this.blocked) throw new Error('Settings are temporarily unavailable because the settings file is in use.')
     const text = JSON.stringify(comicVineKey ? { ...next, comicVineKey } : next, null, 1)
-    writeTextDurablySync(this.file, text, { validate: isValidText, backupGenerations: 3 })
+    writeTextDurablySync(this.file, text, { validate: isValidSettingsText, backupGenerations: 3 })
     this.settings = next
     this.comicVineKey = comicVineKey ?? undefined
     return this.get()

@@ -4,6 +4,8 @@ import { emptyLibrary, type Bookmark, type Chapter, type ChapterKind, type Libra
 import {
   backupPaths,
   isMissingError,
+  isSafeGeneration,
+  MAX_GENERATION,
   readTextWithRetry,
   writeTextDurablySync,
   type DurableWriteOptions
@@ -18,12 +20,24 @@ const numList = (value: unknown): number[] | undefined =>
   Array.isArray(value) ? value.filter((n): n is number => typeof n === 'number' && Number.isFinite(n)) : undefined
 const nonEmptyString = (value: unknown): value is string => typeof value === 'string' && value.length > 0
 
+/** Malformed entries are dropped from the in-memory library, but never silently. */
+interface NormalizationReport {
+  warnings: string[]
+}
+
+const reportWarning = (report: NormalizationReport | undefined, message: string): void => {
+  report?.warnings.push(message)
+}
+
 /** Only non-PDF kinds are stored; a missing kind means 'pdf' (older libraries). */
 const kindField = (value: unknown): { kind?: ChapterKind } =>
   value === 'zip' || value === 'images' ? { kind: value } : {}
 
-function normalizeVariant(raw: unknown): Variant | null {
-  if (!isObject(raw) || typeof raw.name !== 'string' || typeof raw.file !== 'string') return null
+function normalizeVariant(raw: unknown, report?: NormalizationReport): Variant | null {
+  if (!isObject(raw) || typeof raw.name !== 'string' || typeof raw.file !== 'string') {
+    reportWarning(report, 'a chapter edition was incomplete')
+    return null
+  }
   return {
     name: raw.name,
     file: raw.file,
@@ -34,22 +48,30 @@ function normalizeVariant(raw: unknown): Variant | null {
   }
 }
 
-function normalizeChapter(raw: unknown): Chapter | null {
-  if (!isObject(raw) || typeof raw.key !== 'string' || typeof raw.file !== 'string') return null
+function normalizeChapter(raw: unknown, report?: NormalizationReport): Chapter | null {
+  if (!isObject(raw) || typeof raw.key !== 'string' || typeof raw.file !== 'string') {
+    reportWarning(report, 'a chapter was incomplete')
+    return null
+  }
   return {
     key: raw.key,
     number: num(raw.number) ?? Number.NaN,
     label: str(raw.label, raw.key),
     file: raw.file,
     ...kindField(raw.kind),
-    variants: Array.isArray(raw.variants) ? raw.variants.map(normalizeVariant).filter((v): v is Variant => !!v) : [],
+    variants: Array.isArray(raw.variants)
+      ? raw.variants.map((variant) => normalizeVariant(variant, report)).filter((v): v is Variant => !!v)
+      : [],
     pageCount: num(raw.pageCount),
     widePages: numList(raw.widePages)
   }
 }
 
-function normalizeSeries(raw: unknown): Series | null {
-  if (!isObject(raw) || typeof raw.id !== 'string' || typeof raw.rootPath !== 'string') return null
+function normalizeSeries(raw: unknown, report?: NormalizationReport): Series | null {
+  if (!isObject(raw) || typeof raw.id !== 'string' || typeof raw.rootPath !== 'string') {
+    reportWarning(report, 'a series record was incomplete')
+    return null
+  }
   return {
     id: raw.id,
     title: str(raw.title, 'Untitled'),
@@ -57,7 +79,9 @@ function normalizeSeries(raw: unknown): Series | null {
     volumeMap: numList(raw.volumeMap) ?? null,
     spreadOffset: raw.spreadOffset === true,
     readingDirection: raw.readingDirection === 'ltr' ? 'ltr' : 'rtl',
-    chapters: Array.isArray(raw.chapters) ? raw.chapters.map(normalizeChapter).filter((c): c is Chapter => !!c) : [],
+    chapters: Array.isArray(raw.chapters)
+      ? raw.chapters.map((chapter) => normalizeChapter(chapter, report)).filter((c): c is Chapter => !!c)
+      : [],
     addedAt: num(raw.addedAt) ?? Date.now(),
     preferredVariants: isObject(raw.preferredVariants)
       ? Object.fromEntries(Object.entries(raw.preferredVariants).filter((e): e is [string, string] => typeof e[1] === 'string'))
@@ -69,12 +93,25 @@ function normalizeSeries(raw: unknown): Series | null {
 }
 
 /** Drop malformed bookmarks; a missing createdAt becomes 0 so old entries sort first. */
-function normalizeBookmark(raw: unknown): Bookmark | null {
-  if (!isObject(raw)) return null
-  if (typeof raw.id !== 'string' || raw.id === '') return null
-  if (typeof raw.chapterKey !== 'string' || raw.chapterKey === '') return null
+function normalizeBookmark(raw: unknown, report?: NormalizationReport, seriesId = ''): Bookmark | null {
+  const where = seriesId ? ` in "${seriesId}"` : ''
+  if (!isObject(raw)) {
+    reportWarning(report, `a bookmark${where} was incomplete`)
+    return null
+  }
+  if (typeof raw.id !== 'string' || raw.id === '') {
+    reportWarning(report, `a bookmark${where} had no id`)
+    return null
+  }
+  if (typeof raw.chapterKey !== 'string' || raw.chapterKey === '') {
+    reportWarning(report, `bookmark "${raw.id}"${where} had no chapter`)
+    return null
+  }
   const page = num(raw.page)
-  if (page === undefined || page < 1) return null
+  if (page === undefined || page < 1) {
+    reportWarning(report, `bookmark "${raw.id}"${where} had an invalid page`)
+    return null
+  }
   return {
     id: raw.id,
     chapterKey: raw.chapterKey,
@@ -85,13 +122,18 @@ function normalizeBookmark(raw: unknown): Bookmark | null {
 }
 
 /** Accept anything and return a well-formed Library. JSON turns NaN into null; restore it. */
-export function normalizeLibrary(raw: unknown): Library {
+export function normalizeLibrary(raw: unknown, report?: NormalizationReport): Library {
   const library = emptyLibrary()
   if (!isObject(raw)) return library
-  if (Array.isArray(raw.series)) library.series = raw.series.map(normalizeSeries).filter((s): s is Series => !!s)
+  if (Array.isArray(raw.series)) {
+    library.series = raw.series.map((series) => normalizeSeries(series, report)).filter((s): s is Series => !!s)
+  }
   if (isObject(raw.progress)) {
     for (const [id, value] of Object.entries(raw.progress)) {
-      if (!isObject(value) || typeof value.chapterKey !== 'string') continue
+      if (!isObject(value) || typeof value.chapterKey !== 'string') {
+        reportWarning(report, `reading progress for "${id}" was incomplete`)
+        continue
+      }
       library.progress[id] = {
         chapterKey: value.chapterKey,
         page: Math.max(1, Math.round(num(value.page) ?? 1)),
@@ -102,13 +144,25 @@ export function normalizeLibrary(raw: unknown): Library {
   }
   if (isObject(raw.read)) {
     for (const [id, keys] of Object.entries(raw.read)) {
-      if (Array.isArray(keys)) library.read[id] = keys.filter((k): k is string => typeof k === 'string')
+      if (!Array.isArray(keys)) {
+        reportWarning(report, `the read list for "${id}" was not a list`)
+        continue
+      }
+      const valid = keys.filter((k): k is string => typeof k === 'string')
+      if (valid.length !== keys.length) {
+        const skipped = keys.length - valid.length
+        reportWarning(report, `the read list for "${id}" skipped ${skipped} invalid chapter key${skipped === 1 ? '' : 's'}`)
+      }
+      library.read[id] = valid
     }
   }
   if (isObject(raw.bookmarks)) {
     for (const [id, list] of Object.entries(raw.bookmarks)) {
-      if (!Array.isArray(list)) continue
-      const bookmarks = list.map(normalizeBookmark).filter((b): b is Bookmark => !!b)
+      if (!Array.isArray(list)) {
+        reportWarning(report, `the bookmark list for "${id}" was not a list`)
+        continue
+      }
+      const bookmarks = list.map((bookmark) => normalizeBookmark(bookmark, report, id)).filter((b): b is Bookmark => !!b)
       if (bookmarks.length) library.bookmarks[id] = bookmarks
     }
   }
@@ -131,6 +185,8 @@ export interface StoredLibrary {
   intentionalEmpty: boolean
   seriesCount: number
   savedAt?: number
+  /** Malformed progress/read/bookmark entries that were skipped (not silently). */
+  warnings: string[]
 }
 
 export type LibraryInspection = { ok: true; value: StoredLibrary } | { ok: false; reason: string }
@@ -197,23 +253,22 @@ export function inspectStoredLibrary(raw: unknown): LibraryInspection {
     }
   }
 
-  const generation = raw.generation
-  if (generation !== undefined && (typeof generation !== 'number' || !Number.isSafeInteger(generation) || generation < 0)) {
-    return fail('the save generation is invalid')
-  }
+  const generation = isSafeGeneration(raw.generation) ? raw.generation : 0
   const savedAt = raw.savedAt
   if (savedAt !== undefined && (typeof savedAt !== 'number' || !Number.isFinite(savedAt))) {
     return fail('the save timestamp is invalid')
   }
 
+  const report: NormalizationReport = { warnings: [] }
   return {
     ok: true,
     value: {
-      library: normalizeLibrary(raw),
-      generation: typeof generation === 'number' ? generation : 0,
+      library: normalizeLibrary(raw, report),
+      generation,
       intentionalEmpty: raw.intentionalEmpty === true,
       seriesCount: raw.series.length,
-      savedAt: typeof savedAt === 'number' ? savedAt : undefined
+      savedAt: typeof savedAt === 'number' ? savedAt : undefined,
+      warnings: report.warnings
     }
   }
 }
@@ -258,13 +313,24 @@ const readGeneration = (text: string): number | undefined => {
   try {
     const raw: unknown = JSON.parse(text)
     // Only a structurally valid library can claim a newer generation. A
-    // damaged file must not block every future save with a fake high number.
+    // damaged file must not block every future save with a fake high number,
+    // and a generation at/above the safe bound is renormalised by the store.
     if (!inspectStoredLibrary(raw).ok || !isObject(raw)) return undefined
-    const value = raw.generation
-    return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : undefined
+    return isSafeGeneration(raw.generation) ? raw.generation : undefined
   } catch {
     return undefined
   }
+}
+
+/**
+ * The next generation is always safe. A stored counter at the bound (or
+ * malformed) is replaced by a timestamp-based counter, which is still far
+ * below MAX_GENERATION, so saving continues instead of wedging.
+ */
+const nextGeneration = (current: number): number => {
+  if (!isSafeGeneration(current)) return Math.max(1, Math.min(Date.now(), MAX_GENERATION - 1))
+  const next = current + 1
+  return isSafeGeneration(next) ? next : Math.max(1, Math.min(Date.now(), MAX_GENERATION - 1))
 }
 
 const serializeLibrary = (library: Library, generation: number, intentionalEmpty: boolean): string => {
@@ -286,6 +352,17 @@ const describeAge = (ageMs: number): string => {
   if (hours < 24) return `${hours} hour${hours === 1 ? '' : 's'} ago`
   const days = Math.floor(hours / 24)
   return `${days} day${days === 1 ? '' : 's'} ago`
+}
+
+const describeBackupDate = (ageMs: number): string =>
+  new Date(Date.now() - ageMs).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })
+
+/** A non-blocking, human-readable summary of entries normalization had to skip. */
+const warningNotice = (warnings: string[]): string | undefined => {
+  if (!warnings.length) return undefined
+  const shown = warnings.slice(0, 3).join('; ')
+  const more = warnings.length > 3 ? `; and ${warnings.length - 3} more` : ''
+  return `Some saved reading data could not be read and was skipped (${shown}${more}). The rest of your library was kept.`
 }
 
 export interface LoadedLibrary {
@@ -347,6 +424,8 @@ export class LibraryStore {
   private lastSeriesCount: number | null = null
   private state: 'unloaded' | 'ready' | 'blocked' | 'unreadable' = 'unloaded'
   private recoveryInfo: LibraryRecoveryInfo | null = null
+  /** Legacy unmarked empty main: the user must choose between its backup and keeping it empty. */
+  private pendingEmptyChoice: { backup: BackupCandidate | null } | null = null
 
   constructor(directory: string, private readonly options: LibraryStoreOptions = {}) {
     this.directory = directory
@@ -368,6 +447,7 @@ export class LibraryStore {
 
   load(): LoadedLibrary {
     this.recoveryInfo = null
+    this.pendingEmptyChoice = null
     let mainText: string | null = null
     try {
       mainText = this.read(this.file)
@@ -401,15 +481,13 @@ export class LibraryStore {
       }
 
       // A parseable but emptied file is suspicious. An intentional "removed
-      // last series" save writes an intentionalEmpty marker; without it, a
-      // non-empty backup is the safer interpretation.
+      // last series" save writes an intentionalEmpty marker. A legacy empty
+      // file without it is a recovery situation: offer the backup or the empty
+      // library, but never silently replace it either way.
       if (parsed.library.series.length === 0 && !parsed.intentionalEmpty) {
+        this.generation = Math.max(this.generation, parsed.generation)
         const backup = this.loadBackup()
-        if (backup && backup.parsed.library.series.length > 0) {
-          console.error('library.json was empty without an intentional-empty marker; restoring the backup instead')
-          this.quarantine()
-          return this.recover(backup)
-        }
+        return this.emptyChoice(backup && backup.parsed.library.series.length > 0 ? backup : null)
       }
 
       return this.accept(parsed)
@@ -420,7 +498,7 @@ export class LibraryStore {
     const backup = this.loadBackup()
     if (backup) return this.recover(backup)
     if (this.hasLibraryArtifacts()) return this.blocked('The library file was missing, and no backup could be read.')
-    return this.accept({ library: emptyLibrary(), generation: 0, intentionalEmpty: false, seriesCount: 0 })
+    return this.accept({ library: emptyLibrary(), generation: 0, intentionalEmpty: false, seriesCount: 0, warnings: [] })
   }
 
   /** True when anything named library.json* exists (a previous run initialised the library). */
@@ -482,27 +560,58 @@ export class LibraryStore {
   private accept(parsed: StoredLibrary): LoadedLibrary {
     this.state = 'ready'
     this.recoveryInfo = null
+    this.pendingEmptyChoice = null
     this.lastSeriesCount = parsed.library.series.length
     this.generation = Math.max(this.generation, parsed.generation)
-    return { library: parsed.library, recovered: false }
+    const notice = warningNotice(parsed.warnings)
+    if (notice) console.warn(notice)
+    return { library: parsed.library, recovered: false, ...(notice ? { notice } : {}) }
   }
 
   private recover(backup: BackupCandidate): LoadedLibrary {
     this.restore(backup.text)
     this.state = 'ready'
     this.recoveryInfo = null
+    this.pendingEmptyChoice = null
     this.lastSeriesCount = backup.parsed.library.series.length
     this.generation = Math.max(this.generation, backup.parsed.generation)
+    const recoveredNotice = `Your library was recovered from a backup saved ${describeAge(backup.ageMs)}. Check that your latest changes are there.`
+    const notice = [recoveredNotice, warningNotice(backup.parsed.warnings)].filter(Boolean).join(' ')
     return {
       library: backup.parsed.library,
       recovered: true,
-      notice: `Your library was recovered from a backup saved ${describeAge(backup.ageMs)}. Check that your latest changes are there.`
+      notice
     }
+  }
+
+  /**
+   * A legacy empty main without the intentional-empty marker is never
+   * replaced silently. The renderer asks the user to use the backup or keep
+   * the empty library; saves stay blocked until that explicit choice.
+   */
+  private emptyChoice(backup: BackupCandidate | null): LoadedLibrary {
+    console.error('library.json is an unmarked empty library; waiting for the user to choose')
+    this.state = 'blocked'
+    this.pendingEmptyChoice = { backup }
+    const backupDate = backup ? describeBackupDate(backup.ageMs) : undefined
+    this.recoveryInfo = {
+      blocked: true,
+      folder: this.directory,
+      message: backup
+        ? 'Your library file is an empty shelf, but it was not marked as deliberately emptied. A backup with your series was found.'
+        : 'Your library file is an empty shelf, but it was not marked as deliberately emptied, and no usable backup was found.',
+      emptyLibrary: {
+        canUseBackup: !!backup,
+        ...(backupDate ? { backupDate } : {})
+      }
+    }
+    return { library: emptyLibrary(), recovered: false, recovery: this.recoveryInfo }
   }
 
   private blocked(reason: string): LoadedLibrary {
     console.error('Library recovery is required:', reason)
     this.state = 'blocked'
+    this.pendingEmptyChoice = null
     this.recoveryInfo = {
       blocked: true,
       folder: this.directory,
@@ -571,7 +680,8 @@ export class LibraryStore {
   async save(library: Library, options: LibrarySaveOptions = {}): Promise<void> {
     const snapshot = prepareLibraryForSave(library)
     this.ensureReadyForSave()
-    const generation = ++this.generation
+    this.generation = nextGeneration(this.generation)
+    const generation = this.generation
     const sequence = ++this.writeSequence
     const allowEmpty = options.allowEmpty === true
     const run = () => {
@@ -588,8 +698,46 @@ export class LibraryStore {
     // Supersede any queued async save before the blocking write. Because the
     // commit protocol is synchronous, no async rename can be in flight here.
     const sequence = ++this.writeSequence
-    const generation = ++this.generation
-    this.commit(snapshot, generation, options.allowEmpty === true, sequence)
+    this.generation = nextGeneration(this.generation)
+    this.commit(snapshot, this.generation, options.allowEmpty === true, sequence)
+  }
+
+  /**
+   * Legacy empty library, choice 1: keep the empty shelf. The main file is
+   * rewritten with the intentional-empty marker so the prompt does not return
+   * on every launch. Backups are left untouched.
+   */
+  keepEmptyLibrary(): void {
+    if (this.state !== 'blocked' || !this.pendingEmptyChoice) {
+      throw new LibrarySaveBlockedError('There is no empty library waiting for a decision.')
+    }
+    const generation = nextGeneration(this.generation)
+    const text = serializeLibrary(emptyLibrary(), generation, true)
+    writeTextDurablySync(this.file, text, {
+      ...this.options.writeOptions,
+      generation,
+      readGeneration,
+      validate: this.isValidText,
+      backup: false
+    })
+    this.generation = generation
+    this.lastSeriesCount = 0
+    this.state = 'ready'
+    this.recoveryInfo = null
+    this.pendingEmptyChoice = null
+  }
+
+  /**
+   * Legacy empty library, choice 2: put the damaged/empty main aside and
+   * restore the offered validated backup.
+   */
+  useRecoveryBackup(): LoadedLibrary {
+    if (this.state !== 'blocked' || !this.pendingEmptyChoice?.backup) {
+      throw new LibrarySaveBlockedError('No backup is available to restore.')
+    }
+    const backup = this.pendingEmptyChoice.backup
+    this.quarantine()
+    return this.recover(backup)
   }
 
   /**
@@ -621,6 +769,7 @@ export class LibraryStore {
     this.writeSequence++
     this.state = 'ready'
     this.recoveryInfo = null
+    this.pendingEmptyChoice = null
     this.lastSeriesCount = 0
     this.generation = 0
     try {

@@ -2,9 +2,9 @@ import { app, BrowserWindow, dialog, ipcMain, Menu, net, safeStorage, screen, se
 import { promises as fsp, watch, type FSWatcher } from 'node:fs'
 import { dirname, join, resolve, sep } from 'node:path'
 import { installProtocol, registerScheme } from './protocol'
-import { LibraryStore, prepareLibraryForSave, directoryExists } from './library-store'
+import { LibraryStore, parseStoredLibrary, prepareLibraryForSave, directoryExists } from './library-store'
 import { cleanupStorage } from './fs-safe'
-import { mostlyVisible, SettingsStore } from './settings-store'
+import { isValidSettingsText, mostlyVisible, SettingsStore } from './settings-store'
 import { scanFolder } from './scanner'
 import { ThumbnailStore } from './thumbnails'
 import { CoverStore } from './covers'
@@ -224,8 +224,22 @@ function withTimeout<T>(work: Promise<T>, ms: number, message: string): Promise<
 }
 
 /**
+ * Tell the renderer its latest change is still unsaved. The in-window
+ * save-error notice ("Your progress isn't being saved") then has a Retry.
+ */
+function notifyFinalSaveFailure(win: BrowserWindow): void {
+  if (win.isDestroyed()) return
+  try {
+    win.webContents.send('library:final-save-failed', describeError(finalSaveError))
+  } catch (error) {
+    console.error('Could not notify the window about the failed final save', error)
+  }
+}
+
+/**
  * The quit-time save failed. Keep the window open (the beforeunload/unload
- * event is prevented) and offer an explicit Retry or Quit without saving.
+ * event is prevented) and offer three explicit choices: retry the save, return
+ * to the open window, or quit and lose the latest change.
  */
 async function showFinalSaveFailure(win: BrowserWindow): Promise<void> {
   if (saveFailureDialogOpen || win.isDestroyed()) return
@@ -235,10 +249,10 @@ async function showFinalSaveFailure(win: BrowserWindow): Promise<void> {
       type: 'error',
       title: 'Manga Shelf',
       message: 'Manga Shelf could not save your reading progress.',
-      detail: `${describeError(finalSaveError)}\n\nYour latest changes are still in this window. Retry the save, or quit and lose them.`,
-      buttons: ['Retry', 'Quit without saving'],
+      detail: `${describeError(finalSaveError)}\n\nYour latest changes are still in this window. Retry the save, keep the app open to try again later, or quit and lose the latest changes.`,
+      buttons: ['Retry', 'Keep the app open', 'Quit without saving'],
       defaultId: 0,
-      cancelId: 0,
+      cancelId: 1,
       noLink: true
     })
     if (win.isDestroyed()) return
@@ -257,10 +271,20 @@ async function showFinalSaveFailure(win: BrowserWindow): Promise<void> {
         win.destroy()
       } catch (error) {
         finalSaveError = error
-        // The outer finally below clears the dialog guard; open the next
-        // dialog right after it, without overlapping this one.
+        notifyFinalSaveFailure(win)
+        // Offer all three choices again, without ever trapping the user in a
+        // modal that has no way back to the open window.
         queueMicrotask(() => { void showFinalSaveFailure(win) })
       }
+      return
+    }
+    if (response === 1) {
+      // Cancel the quit and return to the window. The exact payload stays
+      // pending, so the next close retries it; the notice explains why.
+      if (win.isMinimized()) win.restore()
+      if (!win.isVisible()) win.show()
+      win.focus()
+      notifyFinalSaveFailure(win)
       return
     }
     // The user explicitly chose to lose the latest changes.
@@ -319,7 +343,8 @@ function createWindow(): void {
   })
   // The renderer's beforeunload handler prevented the unload because its
   // synchronous final save failed. Not calling preventDefault here keeps the
-  // window open; the dialog offers Retry or Quit without saving.
+  // window open; the dialog offers Retry, Keep the app open or Quit without
+  // saving.
   win.webContents.on('will-prevent-unload', (event) => {
     if (quitWithoutSaving || !pendingFinalSave) {
       // Nothing unsaved (or the user already chose to discard): let it close.
@@ -557,6 +582,10 @@ function registerIpc(): void {
       const library = prepareLibraryForSave(raw)
       trackRoots(library)
       await store.save(library, { allowEmpty: allowEmpty === true })
+      // A successful normal save supersedes a payload kept for a failed
+      // quit-time Retry, so the next close must not show a stale dialog.
+      pendingFinalSave = null
+      finalSaveError = null
     } catch (error) {
       throw new Error(describeError(error))
     }
@@ -589,6 +618,24 @@ function registerIpc(): void {
       const folder = store.startEmpty()
       trackRoots(store.load().library)
       return folder
+    } catch (error) {
+      throw new Error(describeError(error))
+    }
+  })
+
+  ipcMain.handle('library:use-recovery-backup', () => {
+    try {
+      store.useRecoveryBackup()
+      trackRoots(store.load().library)
+    } catch (error) {
+      throw new Error(describeError(error))
+    }
+  })
+
+  ipcMain.handle('library:keep-empty', () => {
+    try {
+      store.keepEmptyLibrary()
+      trackRoots(store.load().library)
     } catch (error) {
       throw new Error(describeError(error))
     }
@@ -830,7 +877,23 @@ if (!hasInstanceLock) {
       // temp files older than a day. Only after the single-instance lock, and
       // only inside userData itself.
       try {
-        const cleaned = cleanupStorage(userData)
+        const cleaned = cleanupStorage(userData, {
+          // Validate survivors with the same schema checks the stores use, so
+          // an unreadable quarantine file is not preferred over a good one.
+          isValidSurvivor: (baseName, text) => {
+            try {
+              if (baseName === 'library.json') {
+                parseStoredLibrary(text)
+                return true
+              }
+              if (baseName === 'settings.json') return isValidSettingsText(text)
+              JSON.parse(text)
+              return true
+            } catch {
+              return false
+            }
+          }
+        })
         if (cleaned.removedQuarantine.length || cleaned.removedTemps.length) {
           console.log(`Removed ${cleaned.removedQuarantine.length} old quarantine and ${cleaned.removedTemps.length} stale temp file(s)`)
         }
