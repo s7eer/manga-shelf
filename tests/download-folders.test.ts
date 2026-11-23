@@ -1,0 +1,165 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterAll, describe, expect, it } from 'vitest'
+import {
+  isDownloadChapterFile,
+  isIgnoredDownloadName,
+  parseDownloadChapterName,
+  seriesTitleFromDownloadFile
+} from '../src/shared/scan-rules'
+import {
+  matchDownloadSeries,
+  normalizeAliases,
+  normalizeDownloadFolders,
+  type DownloadSeriesRef
+} from '../src/shared/download-folders'
+import { detectDownloadLayout } from '../src/main/download-watch'
+
+describe('download chapter names', () => {
+  const cases: [string, number | null][] = [
+    ['Chapter 12', 12],
+    ['Chapter 12.5', 12.5],
+    ['Ch. 12', 12],
+    ['ch.031', 31],
+    ['Vol.03 Ch.012', 12],
+    ['Vol. 2 Chapter 7', 7],
+    ['#12', 12],
+    ['012', 12],
+    ['[Group] Chapter 007 [English]', 7],
+    ['Ch. 12 (v2) [Digital]', 12],
+    ['Ch.12 - color', 12],
+    ['[Group] Series - Ch. 005 [English]', 5],
+    ['Series Name - 012 [Group]', 12],
+    ['Vol.03', null],
+    ['Artbook 2020', null],
+    ['Extra', null],
+    ['Chapter 12.cbz.part', null],
+    ['Chapter 12.part.cbz', null]
+  ]
+
+  for (const [name, expected] of cases) {
+    it(`parses "${name}" as ${expected ?? 'not a chapter'}`, () => {
+      const parsed = parseDownloadChapterName(name)
+      if (expected === null) expect(parsed).toBeNull()
+      else expect(parsed?.number).toBe(expected)
+      if (expected !== null) expect(parsed?.key).toBe(String(expected))
+    })
+  }
+
+  it('recognizes chapter files and ignores temp/partial names', () => {
+    expect(isDownloadChapterFile('Tokyo Ghoul - Ch 12.cbz')).toBe(true)
+    expect(isDownloadChapterFile('Chapter 3.pdf')).toBe(true)
+    expect(isDownloadChapterFile('Chapter 3.txt')).toBe(false)
+    expect(isIgnoredDownloadName('Chapter 3.cbz.part')).toBe(true)
+    expect(isIgnoredDownloadName('Chapter 3.cbz.crdownload')).toBe(true)
+    expect(isIgnoredDownloadName('Chapter 3.5.cbz.!qB')).toBe(true)
+    expect(isIgnoredDownloadName('Chapter 3.tmp.cbz')).toBe(true)
+    expect(isIgnoredDownloadName('.DS_Store')).toBe(true)
+    expect(isIgnoredDownloadName('Chapter 3.cbz')).toBe(false)
+  })
+})
+
+describe('series names in flat download file names', () => {
+  const cases: [string, string][] = [
+    ['Tokyo Ghoul - Ch 12.cbz', 'Tokyo Ghoul'],
+    ['[Group] Tokyo Ghoul - Chapter 012 (v2) [English].cbz', 'Tokyo Ghoul'],
+    ['Tokyo.Ghoul.Ch.012.cbz', 'Tokyo Ghoul'],
+    ['One Piece #1050.cbz', 'One Piece'],
+    ['86 - Eighty Six - Ch.1.cbz', '86 - Eighty Six'],
+    ['[Group] Frieren - 012 [English].cbz', 'Frieren'],
+    ['Solo Leveling Chapter 179.pdf', 'Solo Leveling']
+  ]
+  for (const [name, expected] of cases) {
+    it(`reads "${name}" as "${expected}"`, () => {
+      expect(seriesTitleFromDownloadFile(name)).toBe(expected)
+    })
+  }
+})
+
+describe('matching downloads to library series', () => {
+  const library: DownloadSeriesRef[] = [
+    { id: 're', title: 'Tokyo Ghoul:re', rootPath: 'F:\\Manga\\Tokyo Ghoul re', aliases: ['Tokyo Ghoul Re'] },
+    { id: 'tg', title: 'Tokyo Ghoul', rootPath: 'F:\\Manga\\Tokyo Ghoul' },
+    { id: 'aot', title: 'Shingeki no Kyojin', rootPath: 'F:\\Manga\\Shingeki no Kyojin', aliases: ['Attack on Titan'] },
+    { id: 'frieren', title: 'Frieren: Beyond Journey\'s End', rootPath: 'F:\\Manga\\Frieren' }
+  ]
+
+  it('matches punctuation, case and macrons through the normalized title', () => {
+    expect(matchDownloadSeries('Tōkyō Ghoul :re', library)).toEqual({ kind: 'exact', seriesId: 're' })
+    expect(matchDownloadSeries('TOKYO GHOUL RE', library)).toEqual({ kind: 'exact', seriesId: 're' })
+  })
+
+  it('matches an alias', () => {
+    expect(matchDownloadSeries('Attack on Titan', library)).toEqual({ kind: 'exact', seriesId: 'aot' })
+  })
+
+  it('prefers a remembered mapping', () => {
+    expect(matchDownloadSeries('Tokyo Ghoul', library, { tokyoghoul: 're' })).toEqual({ kind: 'mapped', seriesId: 're' })
+    expect(matchDownloadSeries('Tokyo Ghoul', library, { tokyoghoul: 'missing' })).toEqual({ kind: 'exact', seriesId: 'tg' })
+  })
+
+  it('uses a single similar title without asking', () => {
+    expect(matchDownloadSeries('Frieren', library)).toEqual({ kind: 'similar', seriesId: 'frieren' })
+  })
+
+  it('asks when several series could match', () => {
+    for (const name of ['Tokyo Ghoul re v2', 'Tokyo Ghoul re extra']) {
+      const match = matchDownloadSeries(name, library)
+      expect(match.kind).toBe('ambiguous')
+      if (match.kind === 'ambiguous') {
+        expect(match.candidates.map((series) => series.id).sort()).toEqual(['re', 'tg'])
+      }
+    }
+  })
+
+  it('reports nothing when the library has no similar series', () => {
+    expect(matchDownloadSeries('Berserk', library)).toEqual({ kind: 'none' })
+    expect(matchDownloadSeries('', library)).toEqual({ kind: 'none' })
+  })
+})
+
+describe('download settings records', () => {
+  it('keeps one record per folder and defaults unknown layouts', () => {
+    expect(normalizeDownloadFolders([
+      { path: ' F:\\Downloads\\Manga ', layout: 'flat' },
+      { path: 'f:\\downloads\\manga', layout: 'series' },
+      { path: '', layout: 'flat' },
+      { path: 'F:\\Other', layout: 'nonsense' },
+      'not a folder'
+    ])).toEqual([
+      { path: 'F:\\Downloads\\Manga', layout: 'flat' },
+      { path: 'F:\\Other', layout: 'series' }
+    ])
+  })
+
+  it('drops empty and duplicate aliases', () => {
+    expect(normalizeAliases([' Tokyo Ghoul re ', '', 'tokyo ghoul re', 'TG:re', 42])).toEqual(['Tokyo Ghoul re', 'TG:re'])
+    expect(normalizeAliases('Tokyo Ghoul')).toEqual([])
+  })
+})
+
+describe('download layout detection', () => {
+  const root = mkdtempSync(join(tmpdir(), 'manga-shelf-layout-'))
+  afterAll(() => rmSync(root, { recursive: true, force: true }))
+
+  it('detects the HakuNeko series layout', async () => {
+    const folder = join(root, 'series')
+    mkdirSync(join(folder, 'Tokyo Ghoul', 'Chapter 1'), { recursive: true })
+    writeFileSync(join(folder, 'Tokyo Ghoul', 'Chapter 1', '001.jpg'), 'page')
+    writeFileSync(join(folder, 'Tokyo Ghoul', 'Ch. 2.cbz'), 'archive')
+    expect(await detectDownloadLayout(folder)).toBe('series')
+  })
+
+  it('detects flat chapter files', async () => {
+    const folder = join(root, 'flat')
+    mkdirSync(folder, { recursive: true })
+    writeFileSync(join(folder, 'Tokyo Ghoul - Ch 1.cbz'), 'archive')
+    writeFileSync(join(folder, 'Berserk - Ch 2.cbz'), 'archive')
+    expect(await detectDownloadLayout(folder)).toBe('flat')
+  })
+
+  it('falls back to the series preset for a missing folder', async () => {
+    expect(await detectDownloadLayout(join(root, 'never existed'))).toBe('series')
+  })
+})

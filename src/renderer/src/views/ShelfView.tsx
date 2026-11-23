@@ -8,7 +8,7 @@ import { cssVars, pad, plural, SeriesTitle } from '../components/common'
 import { SeriesSettingsDialog } from '../components/Dialogs'
 import { MissingFolder } from '../components/MissingFolder'
 
-function Spine({ series, volume, light, finished, inProgress, readCount }: { series: Series; volume: Volume; light: boolean; finished: boolean; inProgress: boolean; readCount: number }) {
+function Spine({ series, volume, light, finished, inProgress, hasNew, readCount }: { series: Series; volume: Volume; light: boolean; finished: boolean; inProgress: boolean; hasNew: boolean; readCount: number }) {
   const { navigate } = useNav()
   const ref = useRef<HTMLButtonElement>(null)
   // Prefetch the volume cover while the spine is visible, so the detail view opens with it.
@@ -25,12 +25,13 @@ function Spine({ series, volume, light, finished, inProgress, readCount }: { ser
   else if (light && number % 3 !== 2) classes.push('is-light')
   else if (!light && number % 3 !== 1) classes.push('is-red')
   if (finished) classes.push('finished')
+  if (hasNew) classes.push('has-new')
   return (
     <button
       ref={ref}
       type="button"
       className={classes.join(' ')}
-      aria-label={`Volume ${number}${finished ? ', finished' : inProgress ? ', in progress' : ''}${showRead ? `, ${readCount} of ${total} chapters read` : ''}`}
+      aria-label={`Volume ${number}${finished ? ', finished' : inProgress ? ', in progress' : ''}${hasNew ? ', new chapters' : ''}${showRead ? `, ${readCount} of ${total} chapters read` : ''}`}
       data-focus-key={`spine-${number}`}
       onClick={(event) => navigate(
         { name: 'detail', seriesId: series.id, volume: number },
@@ -58,6 +59,7 @@ function Spine({ series, volume, light, finished, inProgress, readCount }: { ser
         </span>
       )}
       {inProgress && <span className="ribbon" />}
+      {hasNew && <span className="spine-new" aria-hidden="true" />}
     </button>
   )
 }
@@ -78,6 +80,7 @@ export function ShelfView({ seriesId, shelfX }: { seriesId: string; shelfX?: num
 
   const volumes = volumesOf(series)
   const read = readSet(library, series.id)
+  const newChapters = new Set(series.newChapters ?? [])
   const progress = library.progress[series.id]
   const light = index % 2 === 0
   const missing = missingSeries.has(series.id)
@@ -88,7 +91,10 @@ export function ShelfView({ seriesId, shelfX }: { seriesId: string; shelfX?: num
         <p className="eyebrow">Bookshelf</p>
         <h1 className="section-title" id="shelf-title"><SeriesTitle title={series.title} /></h1>
         <div className="shelf-toolbar">
-          <span id="shelf-count">{plural(volumes.length, 'volume')} &#183; {plural(series.chapters.length, 'chapter')}</span>
+          <span id="shelf-count">
+            {plural(volumes.length, 'volume')} &#183; {plural(series.chapters.length, 'chapter')}
+            {newChapters.size > 0 && <span className="shelf-new-count" data-testid="shelf-new-count"> &#183; {newChapters.size} new</span>}
+          </span>
           <div className="shelf-tools">
             <div className="legend">
               <span><b aria-hidden="true">&#10003;</b> Finished</span>
@@ -109,7 +115,8 @@ export function ShelfView({ seriesId, shelfX }: { seriesId: string; shelfX?: num
                 const finished = isVolumeFinished(volume, read)
                 const inProgress = !finished && !!progress && volume.chapters.some((c) => c.key === progress.chapterKey)
                 const readCount = volume.chapters.filter((c) => read.has(c.key)).length
-                return <Spine key={volume.number} series={series} volume={volume} light={light} finished={finished} inProgress={inProgress} readCount={readCount} />
+                const hasNew = volume.chapters.some((c) => newChapters.has(c.key))
+                return <Spine key={volume.number} series={series} volume={volume} light={light} finished={finished} inProgress={inProgress} hasNew={hasNew} readCount={readCount} />
               })}
             </div>
             <div className="shelf-plank" />

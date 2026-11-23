@@ -1,5 +1,12 @@
 import type { AniListMetadata, AniListProgressInput, AniListQuery, AniListSearchResult, AniListStatus, AniListSyncState } from './anilist'
 import type { ComicVineStatus, CoverDownloadProgress, CoverDownloadResult, LookupResult, OnlineSearch } from './online'
+import type {
+  DownloadChapter,
+  DownloadFolder,
+  DownloadFolderStatus,
+  DownloadSeriesEvent,
+  DownloadSource
+} from './download-folders'
 
 export type ReadingDirection = 'rtl' | 'ltr'
 export type ReaderMode = 'spread' | 'single' | 'vertical'
@@ -32,6 +39,12 @@ export interface Chapter {
   file: string
   /** Absent = 'pdf' (libraries saved before CBZ/folder support). */
   kind?: ChapterKind
+  /**
+   * Absolute file or folder when the chapter lives outside the series root
+   * (a chapter that arrived in a download folder). Absent = `file` is relative
+   * to the series rootPath.
+   */
+  absolutePath?: string
   variants: Variant[]
   pageCount?: number
   widePages?: number[]
@@ -64,6 +77,12 @@ export interface Series {
   chapters: Chapter[]
   /** External edition folders, scanned on add/rescan. Absent in older libraries. */
   editions?: EditionFolder[]
+  /** Other names this series is known by (used to match downloads and online lookups). */
+  aliases?: string[]
+  /** Chapter keys that arrived from a download folder and were not opened yet. */
+  newChapters?: string[]
+  /** Set when the series itself was created from a download folder. */
+  downloadSource?: DownloadSource
   addedAt: number
   /** chapterKey → variant name the reader last chose for that chapter (absent = main file). */
   preferredVariants?: Record<string, string>
@@ -122,6 +141,8 @@ export interface ScannedChapter {
   file: string
   /** Absent = 'pdf'. */
   kind?: ChapterKind
+  /** Absolute path when the chapter is outside the scanned series root (flat download files). */
+  absolutePath?: string
   variants: { name: string; file: string; kind?: ChapterKind; absolutePath?: string }[]
 }
 
@@ -181,6 +202,10 @@ export interface AppSettings {
   autoImportFolder?: string
   /** Lower-cased names of subfolders of autoImportFolder that were already imported. */
   autoImportKnown?: string[]
+  /** Folders written by a manga downloader; new chapters appear automatically. */
+  downloadFolders?: DownloadFolder[]
+  /** Normalized downloader series name → library series id (remembered ambiguous choices). */
+  downloadMappings?: Record<string, string>
   /** Where upscaled editions are written. Absent = "Manga Shelf Upscaled" next to Pictures. */
   upscaleOutputFolder?: string
   /** Which Real-ESRGAN model chapter upscaling uses. Absent = anime video v3 at 2×. */
@@ -447,6 +472,23 @@ export interface MangaShelfApi {
   onAutoImport(listener: (scan: ScanResult) => void): () => void
   /** The renderer has loaded the library and can receive auto-imports. */
   autoImportReady(): void
+
+  /* Download folders (HakuNeko, Mihon/Tachiyomi, Suwayomi, …). */
+  /** Configured folders with their detected layout and whether they are reachable now. */
+  getDownloadFolders(): Promise<DownloadFolderStatus[]>
+  /** Ask for a download folder and link it; resolves to the settings, or null when cancelled. */
+  pickDownloadFolder(): Promise<AppSettings | null>
+  removeDownloadFolder(path: string): Promise<AppSettings>
+  /** Remember which library series a downloader series name belongs to. */
+  setDownloadMapping(name: string, seriesId: string): Promise<AppSettings>
+  /** Forget the remembered matches so the next ambiguous download asks again. */
+  clearDownloadMappings(): Promise<AppSettings>
+  /** Re-read one downloaded series (used by "Rescan folder" for flat download series). */
+  rescanDownloadSeries(source: DownloadSource): Promise<DownloadChapter[]>
+  /** Complete chapters appeared in a linked download folder. */
+  onDownloadSeries(listener: (event: DownloadSeriesEvent) => void): () => void
+  /** A download folder connected, disconnected or its contents changed. */
+  onDownloadFolders(listener: (statuses: DownloadFolderStatus[]) => void): () => void
 
   /* Online lookup ("smart add"). Network requests run in the main process. */
   /** Whether a ComicVine key is saved (the key itself never comes back). */

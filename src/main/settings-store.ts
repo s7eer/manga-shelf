@@ -1,5 +1,7 @@
 import { existsSync, renameSync } from 'node:fs'
 import { join } from 'node:path'
+import { normalizeDownloadFolders, type DownloadFolder } from '../shared/download-folders'
+import { normalizeTitle } from '../shared/online'
 import type { AppSettings, WindowSettings } from '../shared/types'
 import { backupPaths, isMissingError, readTextWithRetry, writeTextDurablySync } from './fs-safe'
 
@@ -43,6 +45,17 @@ function normalizeSettings(raw: unknown): AppSettings {
   if (typeof value.autoImportFolder === 'string' && value.autoImportFolder) settings.autoImportFolder = value.autoImportFolder
   if (Array.isArray(value.autoImportKnown)) {
     settings.autoImportKnown = value.autoImportKnown.filter((name): name is string => typeof name === 'string').slice(0, 10_000)
+  }
+  const downloadFolders = normalizeDownloadFolders(value.downloadFolders)
+  if (downloadFolders.length) settings.downloadFolders = downloadFolders
+  if (isObject(value.downloadMappings)) {
+    const mappings: Record<string, string> = {}
+    for (const [name, id] of Object.entries(value.downloadMappings)) {
+      if (typeof name !== 'string' || typeof id !== 'string' || !name || !id) continue
+      mappings[name.slice(0, 200)] = id.slice(0, 200)
+      if (Object.keys(mappings).length >= 5000) break
+    }
+    if (Object.keys(mappings).length) settings.downloadMappings = mappings
   }
   if (typeof value.upscaleOutputFolder === 'string' && value.upscaleOutputFolder) {
     settings.upscaleOutputFolder = value.upscaleOutputFolder
@@ -92,6 +105,8 @@ function validSettings(raw: unknown): raw is Record<string, unknown> {
   if (raw.gpuAcceleration !== undefined && typeof raw.gpuAcceleration !== 'boolean') return false
   if (raw.autoImportFolder !== undefined && raw.autoImportFolder !== null && typeof raw.autoImportFolder !== 'string') return false
   if (raw.autoImportKnown !== undefined && !Array.isArray(raw.autoImportKnown)) return false
+  if (raw.downloadFolders !== undefined && !Array.isArray(raw.downloadFolders)) return false
+  if (raw.downloadMappings !== undefined && !isObject(raw.downloadMappings)) return false
   if (raw.upscaleOutputFolder !== undefined && typeof raw.upscaleOutputFolder !== 'string') return false
   if (raw.upscaleModel !== undefined && typeof raw.upscaleModel !== 'string') return false
   if (raw.enhanceWhileReading !== undefined && typeof raw.enhanceWhileReading !== 'boolean') return false
@@ -197,7 +212,11 @@ export class SettingsStore {
     return {
       ...this.settings,
       window: this.settings.window && { ...this.settings.window },
-      ...(this.settings.autoImportKnown && { autoImportKnown: [...this.settings.autoImportKnown] })
+      ...(this.settings.autoImportKnown && { autoImportKnown: [...this.settings.autoImportKnown] }),
+      ...(this.settings.downloadFolders && {
+        downloadFolders: this.settings.downloadFolders.map((folder) => ({ ...folder }))
+      }),
+      ...(this.settings.downloadMappings && { downloadMappings: { ...this.settings.downloadMappings } })
     }
   }
 
@@ -245,6 +264,47 @@ export class SettingsStore {
   setAutoImportKnown(names: string[]): void {
     if (!this.settings.autoImportFolder) return
     this.save({ ...this.settings, autoImportKnown: names })
+  }
+
+  /** Add (or update the layout of) a download folder. */
+  addDownloadFolder(folder: DownloadFolder): AppSettings {
+    const existing = (this.settings.downloadFolders ?? []).filter(
+      (item) => item.path.toLowerCase() !== folder.path.toLowerCase()
+    )
+    return this.save({ ...this.settings, downloadFolders: normalizeDownloadFolders([...existing, folder]) })
+  }
+
+  /** Update the detected layout of an existing folder (an empty folder got content). */
+  setDownloadFolderLayout(path: string, layout: DownloadFolder['layout']): AppSettings {
+    const folders = (this.settings.downloadFolders ?? []).map((item) =>
+      item.path.toLowerCase() === path.toLowerCase() ? { ...item, layout } : item
+    )
+    return this.save({ ...this.settings, downloadFolders: folders })
+  }
+
+  removeDownloadFolder(path: string): AppSettings {
+    const next: AppSettings = { ...this.settings }
+    const folders = (this.settings.downloadFolders ?? []).filter((item) => item.path.toLowerCase() !== path.toLowerCase())
+    delete next.downloadFolders
+    if (folders.length) next.downloadFolders = folders
+    return this.save(next)
+  }
+
+  /** Forget every remembered download choice (the user wants to be asked again). */
+  clearDownloadMappings(): AppSettings {
+    const next: AppSettings = { ...this.settings }
+    delete next.downloadMappings
+    return this.save(next)
+  }
+
+  /** Remember an ambiguous download → library choice. */
+  setDownloadMapping(name: string, seriesId: string): AppSettings {
+    const key = normalizeTitle(name)
+    if (!key || !seriesId) return this.get()
+    return this.save({
+      ...this.settings,
+      downloadMappings: { ...(this.settings.downloadMappings ?? {}), [key]: seriesId }
+    })
   }
 
   setWindow(window: WindowSettings): void {

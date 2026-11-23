@@ -23,6 +23,7 @@ import type {
   UpscalerModelChoice,
   UpscalerStatus
 } from '../shared/types'
+import type { DownloadChapter, DownloadFolderStatus, DownloadSeriesEvent, DownloadSource } from '../shared/download-folders'
 import type { ComicVineStatus, CoverDownloadProgress, CoverDownloadResult, LookupResult, OnlineSearch } from '../shared/online'
 import type { AniListProgressInput, AniListQuery, AniListSearchResult, AniListStatus, AniListSyncState } from '../shared/anilist'
 
@@ -88,6 +89,24 @@ const api: MangaShelfApi = {
     return () => ipcRenderer.removeListener('library:auto-import', handler)
   },
   autoImportReady: () => ipcRenderer.send('auto-import:ready'),
+  getDownloadFolders: () => ipcRenderer.invoke('download:folders') as Promise<DownloadFolderStatus[]>,
+  pickDownloadFolder: () => ipcRenderer.invoke('download:pick-folder') as Promise<AppSettings | null>,
+  removeDownloadFolder: (path) => ipcRenderer.invoke('download:remove-folder', path) as Promise<AppSettings>,
+  setDownloadMapping: (name, seriesId) =>
+    ipcRenderer.invoke('download:set-mapping', name, seriesId) as Promise<AppSettings>,
+  clearDownloadMappings: () => ipcRenderer.invoke('download:clear-mappings') as Promise<AppSettings>,
+  rescanDownloadSeries: (source: DownloadSource) =>
+    ipcRenderer.invoke('download:scan-series', source) as Promise<DownloadChapter[]>,
+  onDownloadSeries: (listener) => {
+    const handler = (_event: unknown, series: DownloadSeriesEvent) => listener(series)
+    ipcRenderer.on('download:series', handler)
+    return () => ipcRenderer.removeListener('download:series', handler)
+  },
+  onDownloadFolders: (listener) => {
+    const handler = (_event: unknown, statuses: DownloadFolderStatus[]) => listener(statuses)
+    ipcRenderer.on('download:folders', handler)
+    return () => ipcRenderer.removeListener('download:folders', handler)
+  },
   getComicVineStatus: () => ipcRenderer.invoke('lookup:key-status') as Promise<ComicVineStatus>,
   saveComicVineKey: (key) => ipcRenderer.invoke('lookup:key-save', key) as Promise<LookupResult<ComicVineStatus>>,
   removeComicVineKey: () => ipcRenderer.invoke('lookup:key-remove') as Promise<ComicVineStatus>,

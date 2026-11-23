@@ -1,5 +1,6 @@
 import { existsSync, mkdirSync, readdirSync, renameSync, statSync, promises as fsp } from 'node:fs'
 import { basename, join } from 'node:path'
+import { normalizeAliases } from '../shared/download-folders'
 import { normalizeEditionFolders } from '../shared/editions'
 import { normalizeAniListMetadata } from '../shared/anilist'
 import { emptyLibrary, type Bookmark, type Chapter, type ChapterKind, type Library, type LibraryRecoveryInfo, type Series, type Variant } from '../shared/types'
@@ -61,11 +62,23 @@ function normalizeChapter(raw: unknown, report?: NormalizationReport): Chapter |
     label: str(raw.label, raw.key),
     file: raw.file,
     ...kindField(raw.kind),
+    ...(typeof raw.absolutePath === 'string' && raw.absolutePath ? { absolutePath: raw.absolutePath } : {}),
     variants: Array.isArray(raw.variants)
       ? raw.variants.map((variant) => normalizeVariant(variant, report)).filter((v): v is Variant => !!v)
       : [],
     pageCount: num(raw.pageCount),
     widePages: numList(raw.widePages)
+  }
+}
+
+/** A download folder origin must carry all three fields; anything else is dropped. */
+function normalizeDownloadSource(raw: unknown): Series['downloadSource'] {
+  if (!isObject(raw)) return undefined
+  if (typeof raw.folder !== 'string' || !raw.folder || typeof raw.name !== 'string' || !raw.name) return undefined
+  return {
+    folder: raw.folder,
+    layout: raw.layout === 'flat' ? 'flat' : 'series',
+    name: raw.name
   }
 }
 
@@ -80,6 +93,11 @@ function normalizeSeries(raw: unknown, report?: NormalizationReport): Series | n
   }
   const anilist = normalizeAniListMetadata(raw.anilist)
   if (raw.anilist !== undefined && !anilist) reportWarning(report, 'the AniList information was incomplete')
+  const aliases = normalizeAliases(raw.aliases)
+  const downloadSource = normalizeDownloadSource(raw.downloadSource)
+  const newChapters = Array.isArray(raw.newChapters)
+    ? [...new Set(raw.newChapters.filter((key): key is string => typeof key === 'string' && key.length > 0))].slice(0, 5000)
+    : []
   return {
     id: raw.id,
     title: str(raw.title, 'Untitled'),
@@ -91,6 +109,9 @@ function normalizeSeries(raw: unknown, report?: NormalizationReport): Series | n
       ? raw.chapters.map((chapter) => normalizeChapter(chapter, report)).filter((c): c is Chapter => !!c)
       : [],
     ...(editions.length ? { editions } : {}),
+    ...(aliases.length ? { aliases } : {}),
+    ...(newChapters.length ? { newChapters } : {}),
+    ...(downloadSource ? { downloadSource } : {}),
     addedAt: num(raw.addedAt) ?? Date.now(),
     preferredVariants: isObject(raw.preferredVariants)
       ? Object.fromEntries(Object.entries(raw.preferredVariants).filter((e): e is [string, string] => typeof e[1] === 'string'))

@@ -60,6 +60,7 @@ function scanId(series: Series, chapter: Chapter): string {
     series.id,
     chapter.key,
     chapter.file,
+    chapter.absolutePath ?? '',
     ...chapter.variants.flatMap((variant) => [variant.name, variant.file, variant.absolutePath ?? ''])
   ])
 }
@@ -67,7 +68,7 @@ function scanId(series: Series, chapter: Chapter): string {
 /** Files of this chapter that still miss pageCount or widePages. */
 function targetsFor(chapter: Chapter): ScanTarget[] {
   const targets: ScanTarget[] = []
-  if (!hasMetadata(chapter)) targets.push({ variant: null, file: chapter.file, kind: chapter.kind })
+  if (!hasMetadata(chapter)) targets.push({ variant: null, file: chapter.file, kind: chapter.kind, absolutePath: chapter.absolutePath })
   for (const variant of chapter.variants) {
     if (hasMetadata(variant)) continue
     targets.push({ variant: variant.name, file: variant.file, kind: variant.kind, absolutePath: variant.absolutePath })
