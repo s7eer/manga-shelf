@@ -3,7 +3,7 @@ import { needsEnhance, planPaged, planVertical, requestPages, type EnhancePlan }
 import { stepIndexForPage, type Step } from '../../../shared/spreads'
 import type { FitMode, ReaderMode, UpscalerStatus } from '../../../shared/types'
 import { showNotice } from '../components/Notices'
-import { peekPageSize } from '../pdf/renderer'
+import { getPageSize, peekPageSize } from '../pdf/renderer'
 import { friendlyMessage } from '../pdf/sources'
 import { hasBackend } from '../state/library'
 import { enhanceStore } from './enhance'
@@ -51,6 +51,8 @@ let knownStatus: UpscalerStatus | null = null
 export function useEnhance({ info, active, mode, steps, stepIndex, pos, layoutFor, available, fit, zoom, sizeTick }: Options): EnhanceState {
   const [on, setOn] = useState(false)
   const [status, setStatus] = useState<UpscalerStatus | null>(knownStatus)
+  /** Bumps when this hook measured pages whose size was not known yet. */
+  const [measured, setMeasured] = useState(0)
   const generation = useRef(0)
   const version = useSyncExternalStore(enhanceStore.subscribe, enhanceStore.getVersion)
   const epoch = useSyncExternalStore(enhanceStore.subscribe, enhanceStore.getEpoch)
@@ -96,6 +98,21 @@ export function useEnhance({ info, active, mode, steps, stepIndex, pos, layoutFo
     return planPaged(steps, stepIndex, mode)
   }, [info, mode, pos, steps, stepIndex])
 
+  // A page without a known size cannot be judged yet: measure it here instead of waiting for
+  // someone else to, then judge again. Only bumps when a size really arrived, so a page that
+  // cannot be read does not retry in a loop.
+  useEffect(() => {
+    if (!ready || !info) return
+    const sourceUrl = info.url
+    const unknown = [...plan.visible, ...plan.ahead].filter((page) => !peekPageSize(sourceUrl, page))
+    if (!unknown.length) return
+    let cancelled = false
+    void Promise.allSettled(unknown.map((page) => getPageSize(sourceUrl, page))).then(() => {
+      if (!cancelled && unknown.some((page) => peekPageSize(sourceUrl, page))) setMeasured((value) => value + 1)
+    })
+    return () => { cancelled = true }
+  }, [ready, info, plan, sizeTick, measured])
+
   /** Is this page drawn larger than its own pixels right now? */
   const needs = useCallback((page: number): boolean => {
     if (!info) return false
@@ -108,9 +125,9 @@ export function useEnhance({ info, active, mode, steps, stepIndex, pos, layoutFo
       cssWidth = step ? layoutFor(step).boxes.find((box) => box.page === page)?.width : undefined
     }
     return cssWidth !== undefined && needsEnhance(size.width, pixelWidth(cssWidth))
-    // sizeTick: page sizes arrive over time.
+    // sizeTick, measured: page sizes arrive over time.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [info, mode, steps, layoutFor, available, fit, zoom, sizeTick])
+  }, [info, mode, steps, layoutFor, available, fit, zoom, sizeTick, measured])
 
   useEffect(() => {
     if (!ready || !info) return
@@ -149,6 +166,8 @@ export function useEnhance({ info, active, mode, steps, stepIndex, pos, layoutFo
 
   const chip = useMemo<EnhanceChip | null>(() => {
     if (!ready || !info) return null
+    // Still measuring: "Full detail" would be a guess.
+    if (plan.visible.some((page) => !peekPageSize(info.url, page))) return null
     const visible = plan.visible.filter(needs)
     if (!visible.length) return 'native'
     const states = visible.map((page) => enhanceStore.get(info.url, page))

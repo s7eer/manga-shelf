@@ -1214,6 +1214,45 @@ function registerLookupIpc(): void {
   })
 }
 
+/** Validate a "fill missing covers" request from the renderer. */
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
+  const value = raw as Record<string, unknown>
+  const seriesId = typeof value.seriesId === 'string' ? value.seriesId : ''
+  if (!/^[A-Za-z0-9-]{1,80}$/.test(seriesId)) return null
+  const title = typeof value.title === 'string' ? value.title.trim().slice(0, 200) : ''
+  if (!title) return null
+  const volumes = Array.isArray(value.volumes)
+    ? [...new Set(value.volumes.filter((volume): volume is number =>
+        Number.isInteger(volume) && (volume as number) >= 1 && (volume as number) <= 9999))].slice(0, 500)
+    : []
+  if (!volumes.length) return null
+  const aliases = Array.isArray(value.aliases)
+    ? value.aliases.filter((alias): alias is string => typeof alias === 'string' && !!alias.trim())
+      .slice(0, 10).map((alias) => alias.trim().slice(0, 200))
+    : undefined
+  const anilistId = Number(value.anilistId)
+  return {
+    seriesId,
+    title,
+    ...(typeof value.folderName === 'string' && value.folderName.trim()
+      ? { folderName: value.folderName.trim().slice(0, 200) }
+      : {}),
+    ...(aliases?.length ? { aliases } : {}),
+    ...(Number.isSafeInteger(anilistId) && anilistId > 0 ? { anilistId } : {}),
+    volumes
+  }
+}
+
+    if (!input) {
+      return { ok: false, error: 'server', message: 'That cover request was not valid.' } satisfies LookupResult<never>
+    }
+    try {
+    } catch (error) {
+      return lookupFailure(classifyError(error))
+    }
+  })
+}
+
 const hasInstanceLock = app.requestSingleInstanceLock()
 
 if (!hasInstanceLock) {
@@ -1297,6 +1336,13 @@ if (!hasInstanceLock) {
       anilist.setAccount(settings.get().anilistUserId ?? null)
       // A queue left from the last run (offline or quit) is retried in the background.
       void anilist.flush()
+      // keeps every other suite (and an offline launch) off the network.
+        directory: userData,
+        covers,
+            ? async () => { throw new TypeError('fetch failed', { cause: { code: 'ENOTFOUND' } }) }
+            : (url, init) => net.fetch(url, { ...init, cache: 'no-store' }),
+        }),
+      })
       const upscalerLocation = resolveUpscalerLocation({
         isPackaged: app.isPackaged,
         appPath: app.getAppPath(),

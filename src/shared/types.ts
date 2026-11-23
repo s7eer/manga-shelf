@@ -507,6 +507,9 @@ export interface MangaShelfApi {
   downloadCovers(jobId: string, volumeId: number, seriesPrefix: string, volumes: number[]): Promise<LookupResult<CoverDownloadResult>>
   cancelDownload(jobId: string): void
   onDownloadProgress(listener: (progress: CoverDownloadProgress) => void): () => void
+  /**
+   * lists only volume 1). The covers are stored and returned, nothing is applied.
+   */
 
   /* AniList: metadata needs no account; progress sync uses an optional token. */
   /** Weekly-cached metadata lookup; match is null when the reader should choose an entry. */

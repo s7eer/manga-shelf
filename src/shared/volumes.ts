@@ -38,6 +38,16 @@ export function buildVolumes(chapters: Chapter[], volumeMap: number[] | null): V
 export const volumeOfChapter = (volumes: Volume[], key: string): Volume | undefined =>
   volumes.find((volume) => volume.chapters.some((chapter) => chapter.key === key))
 
+/** Volumes that have no cover yet (no custom/official image for that volume number). */
+export function volumesWithoutCover(series: {
+  chapters: Chapter[]
+  volumeMap?: number[] | null
+  customCovers?: Record<string, string>
+}): Volume[] {
+  const covered = new Set(Object.keys(series.customCovers ?? {}).map(Number))
+  return buildVolumes(series.chapters, series.volumeMap ?? null).filter((volume) => !covered.has(volume.number))
+}
+
 /** "Chapters 23–34" / "Chapter 7" */
 export function chapterRangeLabel(volume: Volume): string {
   const first = volume.chapters[0]

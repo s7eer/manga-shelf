@@ -151,6 +151,25 @@ export async function runSeriesOnline(
     anilistLowConfidence = true
   }
 
+  // still has no cover (custom covers and the covers chosen above are never replaced).
+  // A missing match or an offline connection stays silent; the rest still applies.
+  const volumeNumbers = buildVolumes(series.chapters, volumeMap ?? series.volumeMap).map((volume) => volume.number)
+  const covered = new Set(
+    [...Object.keys(series.customCovers ?? {}), ...Object.keys(covers)].map(Number).filter(Number.isInteger)
+  )
+  const missing = volumeNumbers.filter((volume) => !covered.has(volume))
+  if (missing.length) {
+    const anilistId = anilist?.id ?? series.anilist?.id
+      seriesId: series.id,
+      title: series.title,
+      folderName,
+      ...(series.aliases?.length ? { aliases: series.aliases } : {}),
+      ...(anilistId ? { anilistId } : {}),
+      volumes: missing
+    }), failed())
+    if (filler.ok && Object.keys(filler.value.covers).length) covers = { ...covers, ...filler.value.covers }
+  }
+
   const hasCovers = Object.keys(covers).length > 0
   const applied = !!volumeMap || hasCovers || !!anilist
   let undo: (() => void) | null = null
