@@ -8,6 +8,15 @@ import { cssVars, pad, plural, SeriesTitle } from '../components/common'
 import { SeriesSettingsDialog } from '../components/Dialogs'
 import { MissingFolder } from '../components/MissingFolder'
 
+/** The author printed under the volume number, like "SUI / ISHIDA" on a VIZ spine (at most two words). */
+function spineAuthor(series: Series): string[] | null {
+  const staff = series.anilist?.staff ?? []
+  const writer = staff.find((person) => /story/i.test(person.role)) ?? staff.find((person) => /art/i.test(person.role))
+  if (!writer?.name.trim()) return null
+  const words = writer.name.trim().toUpperCase().split(/\s+/)
+  return words.length > 2 ? [words[0], words.slice(1).join(' ')] : words
+}
+
 function Spine({ series, volume, light, finished, inProgress, hasNew, readCount }: { series: Series; volume: Volume; light: boolean; finished: boolean; inProgress: boolean; hasNew: boolean; readCount: number }) {
   const { navigate } = useNav()
   const ref = useRef<HTMLButtonElement>(null)
@@ -17,6 +26,7 @@ function Spine({ series, volume, light, finished, inProgress, hasNew, readCount 
   // in a circle and a strip of the cover art at the bottom.
   const hasArt = !!series.customCovers?.[String(volume.number)] && !!coverUrl
   const { number } = volume
+  const author = spineAuthor(series)
   const total = volume.chapters.length
   const showRead = readCount > 0 && readCount < total
   const percent = total > 0 ? (readCount / total) * 100 : 0
@@ -24,6 +34,10 @@ function Spine({ series, volume, light, finished, inProgress, hasNew, readCount 
   if (hasArt) classes.push('has-art')
   else if (light && number % 3 !== 2) classes.push('is-light')
   else if (!light && number % 3 !== 1) classes.push('is-red')
+  if (hasArt && author) classes.push('has-author')
+  // Long titles shrink so the whole name fits above the number, like a printed spine.
+  const titleRoom = 300 - 88 - (author ? 30 : 0) - 52
+  const titleSize = Math.max(13, Math.min(23, titleRoom / (Math.max(1, series.title.length) * 0.56)))
   if (finished) classes.push('finished')
   if (hasNew) classes.push('has-new')
   return (
@@ -40,8 +54,9 @@ function Spine({ series, volume, light, finished, inProgress, hasNew, readCount 
     >
       {hasArt ? (
         <>
-          <span className="spine-title" aria-hidden="true"><SeriesTitle title={series.title} /></span>
+          <span className="spine-title" aria-hidden="true" style={cssVars({ '--spine-title-size': `${titleSize.toFixed(1)}px` })}><SeriesTitle title={series.title} /></span>
           <span className="spine-number" aria-hidden="true">{number}</span>
+          {author && <span className="spine-author" aria-hidden="true">{author.map((word) => <span key={word}>{word}</span>)}</span>}
           <span className="spine-art" aria-hidden="true"><img src={coverUrl!} alt="" draggable={false} /></span>
         </>
       ) : (
