@@ -36,6 +36,22 @@ export interface Chapter {
   widePages?: number[]
 }
 
+/** A folder of separately produced editions (for example a colour version). */
+export interface EditionFolder {
+  /** Shown on the reader's edition switch, e.g. "Color". */
+  name: string
+  /** Absolute path of the folder holding ch<key> folders or ch<key>.pdf/.cbz/.zip files. */
+  path: string
+}
+
+/** Whether a configured edition folder is reachable right now. */
+export interface EditionFolderStatus {
+  path: string
+  exists: boolean
+  /** Chapter entries (folders/files) found in the edition folder. */
+  chapterCount: number
+}
+
 export interface Series {
   id: string
   title: string
@@ -45,6 +61,8 @@ export interface Series {
   spreadOffset: boolean
   readingDirection: ReadingDirection
   chapters: Chapter[]
+  /** External edition folders, scanned on add/rescan. Absent in older libraries. */
+  editions?: EditionFolder[]
   addedAt: number
   /** chapterKey → variant name the reader last chose for that chapter (absent = main file). */
   preferredVariants?: Record<string, string>
@@ -101,7 +119,7 @@ export interface ScannedChapter {
   file: string
   /** Absent = 'pdf'. */
   kind?: ChapterKind
-  variants: { name: string; file: string; kind?: ChapterKind }[]
+  variants: { name: string; file: string; kind?: ChapterKind; absolutePath?: string }[]
 }
 
 export interface ScanResult {
@@ -302,8 +320,12 @@ export interface UpscalePdfPageResult {
 }
 
 export interface MangaShelfApi {
-  pickFolder(): Promise<string | null>
-  scanFolder(path: string): Promise<ScanResult>
+  /** pickFolder('edition') uses the same picker; the label says it is for an edition folder. */
+  pickFolder(purpose?: 'edition'): Promise<string | null>
+  /** editions: configured edition folders to include in this scan (read-only). */
+  scanFolder(path: string, editions?: EditionFolder[]): Promise<ScanResult>
+  /** Read-only check that configured edition folders are present; never throws for a missing folder. */
+  checkEditionFolders(editions: EditionFolder[]): Promise<EditionFolderStatus[]>
   loadLibrary(): Promise<LoadResult>
   /** allowEmpty is set only for the explicit "removed the last series" save. */
   saveLibrary(library: Library, allowEmpty?: boolean): Promise<void>

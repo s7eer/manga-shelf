@@ -1,8 +1,9 @@
-import { promises as fsp } from 'node:fs'
+import { promises as fsp, type Dirent } from 'node:fs'
 import { basename, join, resolve } from 'node:path'
 import { chapterKindOfFile, isPageName, parseChapterEntries, type ChapterEntry } from '../shared/scan-rules'
+import { applyEditionVariants, normalizeEditionFolders, type EditionEntry, type EditionScan } from '../shared/editions'
 import { knownVolumeMap } from '../shared/known-series'
-import type { ScanResult } from '../shared/types'
+import type { EditionFolder, ScanResult } from '../shared/types'
 
 /** Folders that are never chapters (Windows system folders, macOS resource forks, hidden ones). */
 const SKIPPED_FOLDER = /^(?:\$recycle\.bin|system volume information|__macosx|\..*)$/i
@@ -17,11 +18,47 @@ async function hasImages(folder: string): Promise<boolean> {
   }
 }
 
+/** One configured edition folder, with the chapter entries it currently holds. */
+export interface EditionFolderScan extends EditionScan {
+  exists: boolean
+}
+
+/**
+ * Read the chapter entries in an edition folder without ever writing to it.
+ * A missing, disconnected or unreadable folder is reported as `exists: false`
+ * rather than throwing; the series then simply keeps using its main files.
+ */
+export async function scanEditionFolder(folder: string): Promise<EditionFolderScan> {
+  const path = resolve(folder)
+  let entries: Dirent[]
+  try {
+    const stat = await fsp.stat(path)
+    if (!stat.isDirectory()) return { name: basename(path), path, exists: false, entries: [] }
+    entries = await fsp.readdir(path, { withFileTypes: true })
+  } catch {
+    return { name: basename(path), path, exists: false, entries: [] }
+  }
+  const found: EditionEntry[] = []
+  const folders: string[] = []
+  for (const entry of entries) {
+    if (entry.isFile()) {
+      const kind = chapterKindOfFile(entry.name)
+      if (kind) found.push({ name: entry.name, kind })
+    } else if (entry.isDirectory() && !SKIPPED_FOLDER.test(entry.name)) {
+      folders.push(entry.name)
+    }
+  }
+  const withImages = await Promise.all(folders.map((name) => hasImages(join(path, name))))
+  folders.forEach((name, i) => { if (withImages[i]) found.push({ name, kind: 'images' }) })
+  return { name: basename(path), path, exists: true, entries: found }
+}
+
 /**
  * Read-only scan of a series folder. Chapters are PDF, CBZ and ZIP files, and
- * subfolders that contain images. Never writes inside the folder.
+ * subfolders that contain images. Configured edition folders are read too and
+ * their matching chapters become variants. Never writes inside any folder.
  */
-export async function scanFolder(path: string): Promise<ScanResult> {
+export async function scanFolder(path: string, editions: EditionFolder[] = []): Promise<ScanResult> {
   const rootPath = resolve(path)
   const stat = await fsp.stat(rootPath)
   if (!stat.isDirectory()) throw new Error(`Not a folder: ${rootPath}`)
@@ -35,11 +72,21 @@ export async function scanFolder(path: string): Promise<ScanResult> {
   const folders = entries.filter((entry) => entry.isDirectory() && !SKIPPED_FOLDER.test(entry.name)).map((entry) => entry.name)
   const withImages = await Promise.all(folders.map((name) => hasImages(join(rootPath, name))))
   folders.forEach((name, i) => { if (withImages[i]) chapters.push({ name, kind: 'images' }) })
+
+  const configured = normalizeEditionFolders(editions)
+  const editionScans: EditionScan[] = []
+  if (configured.length) {
+    const scans = await Promise.all(configured.map((edition) => scanEditionFolder(edition.path)))
+    scans.forEach((scan, i) => {
+      if (scan.exists) editionScans.push({ name: configured[i].name, path: scan.path, entries: scan.entries })
+    })
+  }
+
   const folderName = basename(rootPath)
   return {
     rootPath,
     folderName,
-    chapters: parseChapterEntries(chapters),
+    chapters: applyEditionVariants(parseChapterEntries(chapters), editionScans),
     suggestedVolumeMap: knownVolumeMap(folderName)
   }
 }

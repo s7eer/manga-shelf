@@ -16,7 +16,7 @@ export const IMAGE_FILE = /\.(?:jpe?g|png|webp|gif|avif)$/i
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
 export const naturalCompare = (a: string, b: string): number => collator.compare(a, b)
 
-const formatNumber = (n: number): string => (Number.isInteger(n) ? String(n) : String(n))
+export const formatNumber = (n: number): string => (Number.isInteger(n) ? String(n) : String(n))
 
 /** A chapter candidate found in a series folder. */
 export interface ChapterEntry {

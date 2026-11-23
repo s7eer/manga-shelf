@@ -19,7 +19,7 @@ export interface LibraryActions {
   /** customCovers: covers already stored in userData/covers (online lookup), volume → file name. */
   addSeries(scan: ScanResult, title: string, volumeMap: number[] | null, customCovers?: Record<string, string>): Series
   updateSeries(id: string, patch: Partial<Omit<Series, 'id'>>): void
-  rescanSeries(id: string, scan: ScanResult): { added: number; removed: number }
+  rescanSeries(id: string, scan: ScanResult, options?: RescanOptions): { added: number; removed: number }
   /** Point a series whose folder moved at a fresh scan (same chapter files are merged). */
   relocateSeries(id: string, scan: ScanResult): void
   removeSeries(id: string): void
@@ -89,21 +89,42 @@ const newId = (title: string) => {
   return `${slug}-${crypto.randomUUID().slice(0, 6)}`
 }
 
-/** Merge a fresh scan with cached page metadata, matching by file name. */
-function mergeChapters(old: Chapter[], scan: ScanResult): Chapter[] {
+export interface RescanOptions {
+  /** Edition labels whose old variants must be dropped when the fresh scan no longer finds them. */
+  dropVariantNames?: string[]
+}
+
+/** Merge a fresh scan with cached page metadata, matching by file name (or external path). */
+function mergeChapters(old: Chapter[], scan: ScanResult, options: RescanOptions = {}): Chapter[] {
   const byFile = new Map<string, { pageCount?: number; widePages?: number[] }>()
+  const byExternal = new Map<string, { pageCount?: number; widePages?: number[] }>()
   for (const chapter of old) {
     byFile.set(chapter.file, chapter)
-    for (const variant of chapter.variants) byFile.set(variant.file, variant)
+    for (const variant of chapter.variants) {
+      byFile.set(variant.file, variant)
+      if (variant.absolutePath) byExternal.set(variant.absolutePath.toLowerCase(), variant)
+    }
   }
+  const drop = new Set((options.dropVariantNames ?? []).map((name) => name.trim().toLowerCase()).filter(Boolean))
   return scan.chapters.map((chapter) => {
     const cached = byFile.get(chapter.file)
     const variants = chapter.variants.map((variant): Variant => {
-      const v = byFile.get(variant.file)
-      return { ...variant, pageCount: v?.pageCount, widePages: v?.widePages }
+      const v = variant.absolutePath ? byExternal.get(variant.absolutePath.toLowerCase()) : byFile.get(variant.file)
+      return {
+        ...variant,
+        ...(v?.pageCount !== undefined ? { pageCount: v.pageCount } : {}),
+        ...(v?.widePages !== undefined ? { widePages: v.widePages } : {})
+      }
     })
-    // Editions outside the series root (upscaled chapters) are not visible to a folder scan.
-    const kept = mergeVariantLists(variants, old.find((item) => item.file === chapter.file)?.variants)
+    // Editions outside the series root (upscaled chapters, configured edition folders)
+    // are not all visible to a folder scan. Dropping a configured label that the scan
+    // did not find is what makes a disconnected edition fall back to the main file.
+    const oldChapter = old.find((item) => item.file === chapter.file)
+    const kept = mergeVariantLists(variants, oldChapter?.variants).filter((variant) => {
+      const label = variant.name.toLowerCase()
+      if (!drop.has(label)) return true
+      return variants.some((item) => item.name.toLowerCase() === label)
+    })
     return {
       ...chapter,
       pageCount: cached?.pageCount,
@@ -353,11 +374,15 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     updateSeries(id, patch) {
       mapSeries(id, (series) => ({ ...series, ...patch }))
     },
-    rescanSeries(id, scan) {
+    rescanSeries(id, scan, options) {
       const before = latest.current.series.find((s) => s.id === id)
       const oldFiles = new Set(before?.chapters.map((c) => c.file) ?? [])
       const newFiles = new Set(scan.chapters.map((c) => c.file))
-      mapSeries(id, (series) => ({ ...series, chapters: mergeChapters(series.chapters, scan) }))
+      const dropVariantNames = [
+        ...(before?.editions ?? []).map((edition) => edition.name),
+        ...(options?.dropVariantNames ?? [])
+      ]
+      mapSeries(id, (series) => ({ ...series, chapters: mergeChapters(series.chapters, scan, { dropVariantNames }) }))
       markSeriesMissing(id, false)
       clearFailedThumbnails()
       return {
@@ -369,7 +394,9 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       mapSeries(id, (series) => ({
         ...series,
         rootPath: scan.rootPath,
-        chapters: mergeChapters(series.chapters, scan)
+        chapters: mergeChapters(series.chapters, scan, {
+          dropVariantNames: (series.editions ?? []).map((edition) => edition.name)
+        })
       }))
       markSeriesMissing(id, false)
       clearFailedThumbnails()
@@ -685,7 +712,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     return window.mangaShelf.onFolderChanged((rootPath) => {
       const matches = latest.current.series.filter((series) => series.rootPath.toLowerCase() === rootPath.toLowerCase())
       if (!matches.length) return
-      void window.mangaShelf.scanFolder(rootPath).then((scan) => {
+      void window.mangaShelf.scanFolder(rootPath, matches[0]?.editions ?? []).then((scan) => {
         for (const series of latest.current.series) {
           if (series.rootPath.toLowerCase() === rootPath.toLowerCase()) actions.rescanSeries(series.id, scan)
         }

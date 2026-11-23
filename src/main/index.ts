@@ -5,7 +5,8 @@ import { installProtocol, registerScheme } from './protocol'
 import { LibraryStore, parseStoredLibrary, prepareLibraryForSave, directoryExists } from './library-store'
 import { cleanupStorage } from './fs-safe'
 import { isValidSettingsText, mostlyVisible, SettingsStore } from './settings-store'
-import { scanFolder } from './scanner'
+import { scanEditionFolder, scanFolder } from './scanner'
+import { normalizeEditionFolders, editionEntryKey } from '../shared/editions'
 import { ThumbnailStore } from './thumbnails'
 import { CoverStore } from './covers'
 import { listPages } from './pages'
@@ -17,6 +18,8 @@ import { isPathInside, resolveUpscalerLocation, UpscalerEngine } from './upscale
 import { UpscaleJobManager } from './upscale-jobs'
 import { describeError } from '../shared/errors'
 import type {
+  EditionFolder,
+  EditionFolderStatus,
   Library,
   UpscalePdfPageRequest,
   UpscalePdfPageResult,
@@ -108,6 +111,10 @@ const trackRoots = (library: Library) => {
     allowedRoots.add(key)
     libraryRoots.add(key)
     roots.set(key, series.rootPath)
+    // Edition folders live outside the series folder but must still be readable.
+    for (const edition of series.editions ?? []) {
+      allowedRoots.add(rootKey(edition.path))
+    }
     // Upscaled editions live outside the series folder but must still be readable.
     for (const chapter of series.chapters) {
       for (const variant of chapter.variants) {
@@ -508,10 +515,15 @@ function registerIpc(): void {
     }
   })
 
-  ipcMain.handle('dialog:pick-folder', async () => {
+  ipcMain.handle('dialog:pick-folder', async (_event, purpose: unknown) => {
+    const edition = purpose === 'edition'
+    if (edition && process.env.MANGA_SHELF_PICK_EDITION) return process.env.MANGA_SHELF_PICK_EDITION
     if (process.env.MANGA_SHELF_PICK) return process.env.MANGA_SHELF_PICK
     try {
-      const options: Electron.OpenDialogOptions = { title: 'Choose a manga folder', properties: ['openDirectory'] }
+      const options: Electron.OpenDialogOptions = {
+        title: edition ? 'Choose an edition folder' : 'Choose a manga folder',
+        properties: ['openDirectory']
+      }
       const result = mainWindow ? await dialog.showOpenDialog(mainWindow, options) : await dialog.showOpenDialog(options)
       return result.canceled || !result.filePaths[0] ? null : result.filePaths[0]
     } catch (error) {
@@ -519,19 +531,38 @@ function registerIpc(): void {
     }
   })
 
-  ipcMain.handle('library:scan', async (_event, path: unknown) => {
+  ipcMain.handle('library:scan', async (_event, path: unknown, rawEditions: unknown) => {
     if (typeof path !== 'string' || !path) throw new Error('No folder given')
+    const editions = normalizeEditionFolders(rawEditions)
     try {
       const result = await withTimeout(
-        scanFolder(path),
+        scanFolder(path, editions),
         30000,
         'That folder is taking too long to respond. Check that the drive is connected and try again.'
       )
       allowedRoots.add(rootKey(result.rootPath))
+      for (const edition of editions) allowedRoots.add(rootKey(edition.path))
       return result
     } catch (error) {
       throw new Error(describeError(error))
     }
+  })
+
+  ipcMain.handle('library:edition-status', async (_event, rawEditions: unknown): Promise<EditionFolderStatus[]> => {
+    const editions: EditionFolder[] = normalizeEditionFolders(rawEditions)
+    return Promise.all(editions.map(async (edition) => {
+      const scan = await withTimeout(
+        scanEditionFolder(edition.path),
+        15000,
+        'That edition folder is taking too long to respond. Check that the drive is connected.'
+      ).catch(() => null)
+      if (scan?.exists) allowedRoots.add(rootKey(scan.path))
+      return {
+        path: edition.path,
+        exists: scan?.exists === true,
+        chapterCount: scan?.entries.filter((entry) => editionEntryKey(entry.name) !== null).length ?? 0
+      }
+    }))
   })
 
   ipcMain.handle('pages:list', async (_event, kind: unknown, path: unknown) => {
