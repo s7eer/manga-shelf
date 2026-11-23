@@ -38,6 +38,9 @@ export interface IssueCover {
   imageUrl: string
 }
 
+/** Where a series' chapter-to-volume split came from. */
+export type VolumeMapSource = 'known' | 'wikipedia' | 'mangadex' | 'manual'
+
 export interface VolumeSplitFound {
   /** Whole chapters per volume. */
   volumeMap: number[]

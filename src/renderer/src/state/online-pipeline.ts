@@ -6,11 +6,11 @@
  * library to apply the covers and the split together. A failure leaves the series as it
  * was, with a friendly "Review online info" path instead of a half-applied result.
  */
-import { decideOnlineInfo } from '../../../shared/auto-lookup'
+import { decideOnlineInfo, mayReplaceVolumeSplit, wholeChapterCount } from '../../../shared/auto-lookup'
 import { knownVolumeMap } from '../../../shared/known-series'
 import type { AniListMetadata, AniListSearchResult } from '../../../shared/anilist'
-import type { MangaDexFillResult } from '../../../shared/mangadex'
-import type { CoverDownloadResult, LookupErrorCode, LookupResult, OnlineSearch } from '../../../shared/online'
+import type { MangaDexFillResult, MangaDexSplitFound } from '../../../shared/mangadex'
+import type { CoverDownloadResult, LookupErrorCode, LookupResult, OnlineSearch, VolumeMapSource } from '../../../shared/online'
 import type { Series } from '../../../shared/types'
 import { buildVolumes } from '../../../shared/volumes'
 
@@ -18,7 +18,7 @@ export interface OnlinePipelineContext {
   /** The current series (it may have been removed or changed since it was queued). */
   getSeries(seriesId: string): Series | undefined
   /** Apply covers, a split and/or AniList metadata in one library update; returns an undo function. */
-  applyOnlineInfo(seriesId: string, info: { volumeMap?: number[]; covers?: Record<string, string>; anilist?: AniListMetadata }): () => void
+  applyOnlineInfo(seriesId: string, info: { volumeMap?: number[]; volumeMapSource?: VolumeMapSource; covers?: Record<string, string>; anilist?: AniListMetadata }): () => void
 }
 
 export interface OnlinePipelineResult {
@@ -83,13 +83,36 @@ export async function runSeriesOnline(
 
   // A flat download series shares its root with other series: use the downloader's name.
   const folderName = series.downloadSource?.name ?? folderNameOf(series.rootPath)
+  const chapterNumbers = series.chapters.map((chapter) => chapter.number)
+  const knownMap = knownVolumeMap(series.title, folderName)
+  const wholeChapters = wholeChapterCount(chapterNumbers)
+  const wikiConfident = !!wikiSplit && wikiSplit.reduce((total, size) => total + size, 0) === wholeChapters
+
+  // When neither the built-in map nor a confident Wikipedia split applies, ask
+  // MangaDex's aggregate endpoint. A split the reader edited is never replaced.
+  let mangaDexSplit: number[] | null = null
+  if (!knownMap && !wikiConfident && !series.volumeMap?.length && series.volumeMapSource !== 'manual') {
+    const found = await attempt<LookupResult<MangaDexSplitFound | null>>(
+      () => window.mangaShelf.findVolumeSplit({
+        title: series.title,
+        folderName,
+        ...(series.aliases?.length ? { aliases: series.aliases } : {}),
+        ...(series.anilist?.id ? { anilistId: series.anilist.id } : {}),
+        chapterNumbers
+      }),
+      failed()
+    )
+    if (found.ok && found.value) mangaDexSplit = found.value.volumeMap
+  }
+
   const decision = decideOnlineInfo({
     title: series.title,
     folderName,
-    chapterNumbers: series.chapters.map((chapter) => chapter.number),
+    chapterNumbers,
     candidates,
-    knownMap: knownVolumeMap(series.title, folderName),
-    wikiSplit
+    knownMap,
+    wikiSplit,
+    mangaDexSplit
   })
 
   let covers: Record<string, string> = {}
@@ -123,7 +146,10 @@ export async function runSeriesOnline(
     }
   }
 
-  const volumeMap = decision.splitConfident && decision.volumeMap ? decision.volumeMap : null
+  const candidateSplit = decision.splitConfident && decision.volumeMap && decision.splitSource
+    ? { volumeMap: decision.volumeMap, source: decision.splitSource }
+    : null
+  const volumeMap = mayReplaceVolumeSplit(series, candidateSplit) && candidateSplit ? candidateSplit.volumeMap : null
 
   // AniList metadata (no account needed). A manual pick is never replaced automatically.
   const volumeTotal = buildVolumes(series.chapters, volumeMap ?? series.volumeMap).length
@@ -174,18 +200,25 @@ export async function runSeriesOnline(
   }
 
   const hasCovers = Object.keys(covers).length > 0
-  const applied = !!volumeMap || hasCovers || !!anilist
+  let applied = !!volumeMap || hasCovers || !!anilist
+  let appliedVolumeMap = volumeMap
   let undo: (() => void) | null = null
   if (applied) {
-    // The series may have been removed while the network work was running.
-    if (!context.getSeries(series.id)) {
+    // The series may have been removed or edited while the network work was running.
+    const latest = context.getSeries(series.id)
+    if (!latest) {
       return { ...empty, reviewCode: 'not-confident' }
     }
-    undo = context.applyOnlineInfo(series.id, {
-      ...(volumeMap ? { volumeMap } : {}),
-      covers,
-      ...(anilist ? { anilist } : {})
-    })
+    if (volumeMap && !mayReplaceVolumeSplit(latest, candidateSplit)) appliedVolumeMap = null
+    applied = !!appliedVolumeMap || hasCovers || !!anilist
+    if (applied) {
+      undo = context.applyOnlineInfo(series.id, {
+        ...(appliedVolumeMap ? { volumeMap: appliedVolumeMap } : {}),
+        ...(appliedVolumeMap && decision.splitSource ? { volumeMapSource: decision.splitSource } : {}),
+        covers,
+        ...(anilist ? { anilist } : {})
+      })
+    }
   }
 
   let reviewCode: OnlinePipelineResult['reviewCode'] = null
@@ -196,7 +229,7 @@ export async function runSeriesOnline(
   return {
     applied,
     covers: Object.keys(covers).length,
-    volumeMap,
+    volumeMap: appliedVolumeMap,
     anilist: !!anilist,
     anilistLowConfidence,
     undo,

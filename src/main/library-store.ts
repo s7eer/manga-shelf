@@ -95,6 +95,11 @@ function normalizeSeries(raw: unknown, report?: NormalizationReport): Series | n
   if (raw.anilist !== undefined && !anilist) reportWarning(report, 'the AniList information was incomplete')
   const aliases = normalizeAliases(raw.aliases)
   const downloadSource = normalizeDownloadSource(raw.downloadSource)
+  const volumeMapSource = raw.volumeMapSource === 'known' || raw.volumeMapSource === 'wikipedia'
+    || raw.volumeMapSource === 'mangadex' || raw.volumeMapSource === 'manual'
+    ? raw.volumeMapSource
+    : undefined
+  if (raw.volumeMapSource !== undefined && !volumeMapSource) reportWarning(report, 'the volume split source was unknown')
   const newChapters = Array.isArray(raw.newChapters)
     ? [...new Set(raw.newChapters.filter((key): key is string => typeof key === 'string' && key.length > 0))].slice(0, 5000)
     : []
@@ -103,6 +108,7 @@ function normalizeSeries(raw: unknown, report?: NormalizationReport): Series | n
     title: str(raw.title, 'Untitled'),
     rootPath: raw.rootPath,
     volumeMap: numList(raw.volumeMap) ?? null,
+    ...(volumeMapSource ? { volumeMapSource } : {}),
     spreadOffset: raw.spreadOffset === true,
     readingDirection: raw.readingDirection === 'ltr' ? 'ltr' : 'rtl',
     chapters: Array.isArray(raw.chapters)
@@ -248,6 +254,11 @@ export function inspectStoredLibrary(raw: unknown): LibraryInspection {
     if (series.spreadOffset !== undefined && typeof series.spreadOffset !== 'boolean') return fail(`${at}.spreadOffset is invalid`)
     if (series.volumeMap !== undefined && series.volumeMap !== null && !Array.isArray(series.volumeMap)) {
       return fail(`${at}.volumeMap is invalid`)
+    }
+    if (series.volumeMapSource !== undefined
+      && series.volumeMapSource !== 'known' && series.volumeMapSource !== 'wikipedia'
+      && series.volumeMapSource !== 'mangadex' && series.volumeMapSource !== 'manual') {
+      return fail(`${at}.volumeMapSource is invalid`)
     }
     if (series.editions !== undefined) {
       if (!Array.isArray(series.editions)) return fail(`${at}.editions is invalid`)

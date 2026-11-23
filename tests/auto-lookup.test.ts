@@ -4,6 +4,7 @@ import {
   chooseVolumeSplit,
   decideOnlineInfo,
   issueCountMatches,
+  mayReplaceVolumeSplit,
   nameMatches,
   wholeChapterCount
 } from '../src/shared/auto-lookup'
@@ -77,6 +78,26 @@ describe('volume split confidence', () => {
     expect(chooseVolumeSplit(null, KNOWN_MAP, [1, 2])).toBeNull()
     expect(chooseVolumeSplit(null, null, CHAPTERS)).toBeNull()
     expect(chooseVolumeSplit(null, KNOWN_MAP, [])).toBeNull()
+  })
+
+  it('falls back to MangaDex only when the built-in and Wikipedia splits do not apply', () => {
+    const mangaDex = [6, 6, 6]
+    expect(chooseVolumeSplit(null, null, CHAPTERS, mangaDex)).toEqual({ volumeMap: mangaDex, source: 'mangadex' })
+    expect(chooseVolumeSplit(KNOWN_MAP, null, CHAPTERS, mangaDex)?.source).toBe('known')
+    expect(chooseVolumeSplit(null, KNOWN_MAP, CHAPTERS, mangaDex)?.source).toBe('wikipedia')
+    const short = KNOWN_MAP.map((size, i) => (i === 15 ? size - 1 : size))
+    expect(chooseVolumeSplit(null, short, CHAPTERS, mangaDex)).toEqual({ volumeMap: mangaDex, source: 'mangadex' })
+    expect(chooseVolumeSplit(null, null, CHAPTERS, [])).toBeNull()
+  })
+
+  it('never replaces a split the reader edited or an existing different split', () => {
+    expect(mayReplaceVolumeSplit({ volumeMap: null }, { volumeMap: [6, 6, 6], source: 'mangadex' })).toBe(true)
+    expect(mayReplaceVolumeSplit({ volumeMap: [], volumeMapSource: 'manual' }, { volumeMap: [6], source: 'mangadex' })).toBe(false)
+    expect(mayReplaceVolumeSplit({ volumeMap: [5, 5], volumeMapSource: 'manual' }, { volumeMap: [5, 5], source: 'mangadex' })).toBe(false)
+    expect(mayReplaceVolumeSplit({ volumeMap: KNOWN_MAP, volumeMapSource: 'wikipedia' }, { volumeMap: [6, 6, 6], source: 'mangadex' })).toBe(false)
+    // Re-applying the same split is harmless and keeps the recorded source accurate.
+    expect(mayReplaceVolumeSplit({ volumeMap: KNOWN_MAP, volumeMapSource: 'known' }, { volumeMap: KNOWN_MAP, source: 'known' })).toBe(true)
+    expect(mayReplaceVolumeSplit({ volumeMap: null }, null)).toBe(false)
   })
 })
 
@@ -164,6 +185,19 @@ describe('automatic online decision', () => {
     expect(decision.splitConfident).toBe(true)
     expect(decision.splitSource).toBe('wikipedia')
     expect(decision.volumeMap).toEqual(KNOWN_MAP)
+  })
+
+  it('uses the MangaDex split when Wikipedia has nothing', () => {
+    const decision = decideOnlineInfo({
+      title: 'Choujin X',
+      folderName: 'Choujin X',
+      chapterNumbers: CHAPTERS,
+      candidates: [],
+      mangaDexSplit: [6, 6, 6]
+    })
+    expect(decision.splitConfident).toBe(true)
+    expect(decision.splitSource).toBe('mangadex')
+    expect(decision.volumeMap).toEqual([6, 6, 6])
   })
 
   it('is not confident with no online result at all', () => {

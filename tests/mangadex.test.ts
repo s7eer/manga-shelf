@@ -3,9 +3,14 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import {
+  buildMangaDexVolumeSplit,
   chooseCoverPerVolume,
+  chooseMangaDexVolumeSplit,
+  mapMangaDexAggregate,
   mapMangaDexCovers,
   mapMangaDexSearch,
+  mergeMangaDexAggregates,
+  parseMangaDexChapter,
   parseMangaDexVolume,
   pickMangaDexManga,
   scoreMangaDexManga,
@@ -95,6 +100,90 @@ describe('MangaDex response mapping', () => {
   })
 })
 
+describe('MangaDex aggregate volume split', () => {
+  const aggregate = (volumes: Record<string, string[]>) => ({
+    result: 'ok',
+    volumes: Object.fromEntries(Object.entries(volumes).map(([volume, chapters]) => [
+      volume,
+      {
+        volume,
+        count: chapters.length,
+        chapters: Object.fromEntries(chapters.map((chapter) => [
+          `${volume}-${chapter}`,
+          { chapter, id: `${volume}-${chapter}`, count: 1, others: [] }
+        ]))
+      }
+    ]))
+  })
+
+  const range = (from: number, to: number): string[] => Array.from({ length: to - from + 1 }, (_, i) => String(from + i))
+
+  it('parses volumes, ignores the none volume and keeps fractional chapters', () => {
+    const volumes = mapMangaDexAggregate(aggregate({
+      '1': ['1', '2', '3'],
+      '2': ['3.5', '4'],
+      none: ['12.5', 'Extra']
+    }))
+    expect(volumes).toEqual([
+      { volume: 1, chapters: [1, 2, 3] },
+      { volume: 2, chapters: [3.5, 4] }
+    ])
+    expect(parseMangaDexChapter('12.5')).toBe(12.5)
+    expect(parseMangaDexChapter(' 007 ')).toBe(7)
+    expect(parseMangaDexChapter('Extra')).toBeNull()
+    expect(parseMangaDexChapter(null)).toBeNull()
+    expect(mapMangaDexAggregate(null)).toEqual([])
+  })
+
+  it('counts whole chapters per volume and lets 12.5 ride with chapter 12', () => {
+    const volumes = mapMangaDexAggregate(aggregate({
+      '1': range(1, 12),
+      '2': ['12.5', ...range(13, 22)]
+    }))
+    expect(buildMangaDexVolumeSplit(volumes, [...range(1, 22).map(Number), 12.5])).toEqual([12, 10])
+  })
+
+  it('rejects gaps, non-monotonic volumes and splits covering only a small part', () => {
+    const gap = mapMangaDexAggregate(aggregate({ '1': range(1, 5), '3': range(11, 15) }))
+    expect(buildMangaDexVolumeSplit(gap, [...range(1, 5), ...range(11, 15)].map(Number))).toBeNull()
+
+    const backwards = mapMangaDexAggregate(aggregate({ '1': range(5, 9), '2': range(1, 4) }))
+    expect(buildMangaDexVolumeSplit(backwards, range(1, 9).map(Number))).toBeNull()
+
+    const duplicate = mapMangaDexAggregate(aggregate({ '1': range(1, 5), '2': ['5', '6'] }))
+    expect(buildMangaDexVolumeSplit(duplicate, range(1, 6).map(Number))).toBeNull()
+
+    const partial = mapMangaDexAggregate(aggregate({ '1': range(1, 4) }))
+    expect(buildMangaDexVolumeSplit(partial, range(1, 20).map(Number))).toBeNull()
+  })
+
+  it('accepts a partial last volume and leaves later chapters uncollected', () => {
+    const volumes = mapMangaDexAggregate(aggregate({ '1': range(1, 10), '2': range(11, 15) }))
+    expect(buildMangaDexVolumeSplit(volumes, range(1, 20).map(Number))).toEqual([10, 5])
+  })
+
+  it('picks the most complete language answer and merges agreeing ones', () => {
+    const english = mapMangaDexAggregate(aggregate({ '1': range(1, 5), '2': range(6, 10) }))
+    const all = mapMangaDexAggregate(aggregate({ '1': range(1, 5), '2': range(6, 10), '3': range(11, 15) }))
+    const chapters = range(1, 15).map(Number)
+    const chosen = chooseMangaDexVolumeSplit([english, all], chapters)
+    expect(chosen).toMatchObject({ volumeMap: [5, 5, 5], volumes: [1, 2, 3], chapters: 15 })
+
+    const merged = mergeMangaDexAggregates([english, all])
+    expect(merged.map((volume) => volume.volume)).toEqual([1, 2, 3])
+    expect(merged[0].chapters).toEqual([1, 2, 3, 4, 5])
+
+    // Disagreeing answers make the union non-monotonic: the first consistent answer wins.
+    const other = mapMangaDexAggregate(aggregate({
+      '1': range(6, 10),
+      '2': range(11, 15)
+    }))
+    const disagreed = chooseMangaDexVolumeSplit([english, other], chapters)
+    expect(disagreed?.volumeMap).toEqual([5, 5])
+    expect(mergeMangaDexAggregates([english, other])[1].chapters).toEqual([6, 7, 8, 9, 10, 11, 12, 13, 14, 15])
+  })
+})
+
 describe('MangaDex matching', () => {
   const [manga, decoy] = mapMangaDexSearch({ data: [MANGA, DECOY] })
 
@@ -165,6 +254,94 @@ describe('MangaDex rate limiting', () => {
     await expect(limited.searchManga('x')).rejects.toMatchObject({ code: 'rate-limited' })
     expect(seen).toHaveLength(2)
     expect(sleeps).toEqual([1000, 100])
+  })
+})
+
+describe('MangaDex volume split lookup', () => {
+  const aggregateBody = (sizes: number[], from = 1) => {
+    const volumes: Record<string, unknown> = {}
+    let chapter = from
+    sizes.forEach((size, index) => {
+      const chapters: Record<string, unknown> = {}
+      for (let n = 0; n < size; n++) {
+        chapters[`ch-${chapter}`] = { chapter: String(chapter), id: `ch-${chapter}` }
+        chapter++
+      }
+      volumes[String(index + 1)] = { volume: String(index + 1), chapters }
+    })
+    return { result: 'ok', volumes }
+  }
+
+  function splitFetcher(log: string[], options: { fail?: boolean } = {}): MangaDexFetcher {
+    return async (url, init) => {
+      log.push(url)
+      if (options.fail) throw new TypeError('fetch failed', { cause: { code: 'ENOTFOUND' } })
+      const target = new URL(url)
+      if (target.pathname === '/manga') return json({ result: 'ok', data: [DECOY, MANGA] })
+      if (target.pathname === `/manga/${MANGA.id}/aggregate`) {
+        const english = target.searchParams.getAll('translatedLanguage[]').includes('en')
+        return json(aggregateBody(english ? [5, 5] : [5, 5, 5]))
+      }
+      return new Response('', { status: 404 })
+    }
+  }
+
+  const service = (dir: string, fetch: MangaDexFetcher) => new MangaDexService({
+    directory: dir,
+    client: new MangaDexClient({ fetch, minIntervalMs: 0, now: () => 0, sleep: async () => {} })
+  })
+
+  it('reads English and all languages, prefers the more complete one and caches it', async () => {
+    const dir = tempDir()
+    const log: string[] = []
+    const found = await service(dir, splitFetcher(log)).findVolumeSplit({
+      title: 'TokyoGhoulRe',
+      anilistId: 30013,
+      chapterNumbers: [...Array(15)].map((_, i) => i + 1)
+    })
+    expect(found).toMatchObject({
+      ok: true,
+      value: {
+        volumeMap: [5, 5, 5],
+        volumes: [1, 2, 3],
+        chapters: 15,
+        mangaId: MANGA.id,
+        mangaTitle: 'Tokyo Ghoul:re'
+      }
+    })
+    const aggregates = log.filter((url) => url.includes('/aggregate'))
+    expect(aggregates).toHaveLength(2)
+    expect(aggregates[0]).toContain('translatedLanguage%5B%5D=en')
+    expect(aggregates[1]).not.toContain('translatedLanguage')
+
+    const requests = log.length
+    await service(dir, splitFetcher(log)).findVolumeSplit({
+      title: 'TokyoGhoulRe',
+      anilistId: 30013,
+      chapterNumbers: [...Array(15)].map((_, i) => i + 1)
+    })
+    expect(log.length).toBe(requests)
+    const cache = JSON.parse(readFileSync(join(dir, 'mangadex-cache.json'), 'utf8'))
+    expect(Object.keys(cache.aggregates)).toHaveLength(2)
+  })
+
+  it('returns null for a partial answer and stays quiet offline', async () => {
+    const dir = tempDir()
+    const partial: MangaDexFetcher = async (url) => {
+      const target = new URL(url)
+      if (target.pathname === '/manga') return json({ result: 'ok', data: [MANGA] })
+      return json(aggregateBody([2]))
+    }
+    expect(await service(dir, partial).findVolumeSplit({
+      title: 'TokyoGhoulRe',
+      chapterNumbers: [...Array(15)].map((_, i) => i + 1)
+    })).toEqual({ ok: true, value: null })
+
+    const offline = await service(tempDir(), splitFetcher([], { fail: true })).findVolumeSplit({
+      title: 'Other Series',
+      chapterNumbers: [1, 2, 3]
+    })
+    expect(offline).toMatchObject({ ok: false, error: 'offline' })
   })
 })
 
