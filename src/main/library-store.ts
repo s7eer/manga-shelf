@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readdirSync, renameSync, statSync, promises as fsp } from 'node:fs'
 import { basename, join } from 'node:path'
 import { normalizeEditionFolders } from '../shared/editions'
+import { normalizeAniListMetadata } from '../shared/anilist'
 import { emptyLibrary, type Bookmark, type Chapter, type ChapterKind, type Library, type LibraryRecoveryInfo, type Series, type Variant } from '../shared/types'
 import {
   backupPaths,
@@ -77,6 +78,8 @@ function normalizeSeries(raw: unknown, report?: NormalizationReport): Series | n
   if (raw.editions !== undefined && (!Array.isArray(raw.editions) || editions.length !== raw.editions.length)) {
     reportWarning(report, 'an edition folder record was incomplete')
   }
+  const anilist = normalizeAniListMetadata(raw.anilist)
+  if (raw.anilist !== undefined && !anilist) reportWarning(report, 'the AniList information was incomplete')
   return {
     id: raw.id,
     title: str(raw.title, 'Untitled'),
@@ -94,7 +97,8 @@ function normalizeSeries(raw: unknown, report?: NormalizationReport): Series | n
       : undefined,
     customCovers: isObject(raw.customCovers)
       ? Object.fromEntries(Object.entries(raw.customCovers).filter((e): e is [string, string] => /^\d+$/.test(e[0]) && typeof e[1] === 'string'))
-      : undefined
+      : undefined,
+    ...(anilist ? { anilist } : {})
   }
 }
 

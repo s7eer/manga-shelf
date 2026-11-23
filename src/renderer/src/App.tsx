@@ -6,13 +6,14 @@ import { LibraryView } from './views/LibraryView'
 import { ShelfView } from './views/ShelfView'
 import { DetailView } from './views/DetailView'
 import { ReaderView } from './views/ReaderView'
-import { AddDialog, AppSettingsDialog, OnlineReviewDialog } from './components/Dialogs'
+import { AddDialog, AppSettingsDialog, OnlineReviewDialog, AniListPickerDialog } from './components/Dialogs'
 import { BooksIcon } from './components/common'
 import { Notices } from './components/Notices'
 import { UpdateBanner, useUpdates } from './components/Updates'
 import { RecoveryScreen } from './components/RecoveryScreen'
 import { UpscaleIndicator, UpscaleJobsPanel } from './components/UpscaleJobs'
 import { onOpenOnlineReview } from './state/online-review'
+import { onOpenAniListPicker } from './state/anilist-picker'
 
 export function App() {
   const {
@@ -24,11 +25,13 @@ export function App() {
   const [adding, setAdding] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [reviewSeriesId, setReviewSeriesId] = useState<string | null>(null)
+  const [aniListSeriesId, setAniListSeriesId] = useState<string | null>(null)
   const [fullscreen, setFullscreenState] = useState(false)
   const sectionRef = useRef<HTMLElement>(null)
   const firstRender = useRef(true)
 
   useEffect(() => onOpenOnlineReview(setReviewSeriesId), [])
+  useEffect(() => onOpenAniListPicker(setAniListSeriesId), [])
 
   useEffect(() => {
     if (!hasBackend()) return
@@ -179,6 +182,7 @@ export function App() {
       <AppSettingsDialog open={settingsOpen} onClose={() => setSettingsOpen(false)} updates={updates} />
       <UpscaleJobsPanel />
       <OnlineReviewDialog seriesId={reviewSeriesId} open={!!reviewSeriesId} onClose={() => setReviewSeriesId(null)} />
+      <AniListPickerDialog seriesId={aniListSeriesId} open={!!aniListSeriesId} onClose={() => setAniListSeriesId(null)} />
       <Notices />
     </div>
   )
