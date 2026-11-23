@@ -1,5 +1,5 @@
 import type { AniListMetadata, AniListProgressInput, AniListQuery, AniListSearchResult, AniListStatus, AniListSyncState } from './anilist'
-import type { ComicVineStatus, CoverDownloadProgress, CoverDownloadResult, LookupResult, OnlineSearch } from './online'
+import type { ComicVineStatus, CoverDownloadProgress, CoverDownloadResult, LookupResult, OnlineSearch, VolumeMapSource } from './online'
 import type {
   DownloadChapter,
   DownloadFolder,
@@ -72,6 +72,11 @@ export interface Series {
   rootPath: string
   /** Whole-number chapters per volume; null = groups of 10. */
   volumeMap: number[] | null
+  /**
+   * Where volumeMap came from. Absent in older libraries; a missing source with a
+   * non-null map is treated as the reader's own split and never replaced.
+   */
+  volumeMapSource?: VolumeMapSource
   spreadOffset: boolean
   readingDirection: ReadingDirection
   chapters: Chapter[]
@@ -509,6 +514,9 @@ export interface MangaShelfApi {
   onDownloadProgress(listener: (progress: CoverDownloadProgress) => void): () => void
   /**
    * lists only volume 1). The covers are stored and returned, nothing is applied.
+   */
+  /**
+   * folder's chapters. Nothing is applied; null means no trustworthy answer.
    */
 
   /* AniList: metadata needs no account; progress sync uses an optional token. */

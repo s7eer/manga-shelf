@@ -26,6 +26,17 @@
   line-height: 1.45;
 }
 .review-invalid { color: var(--red); }
+.volume-split-proposal {
+  display: grid;
+  gap: 2px;
+  margin: 8px 0;
+  padding: 10px 12px;
+  border: 1px solid var(--edge);
+  border-inline-start: 3px solid var(--accent, var(--red));
+  border-radius: 6px;
+  background: var(--raised);
+}
+.volume-split-proposal .settings-row { margin: 6px 0 0; }
 .spinner {
   width: 14px;
   height: 14px;

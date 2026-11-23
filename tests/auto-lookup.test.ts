@@ -4,6 +4,7 @@ import {
   chooseVolumeSplit,
   decideOnlineInfo,
   issueCountMatches,
+  mayReplaceVolumeSplit,
   nameMatches,
   wholeChapterCount
 } from '../src/shared/auto-lookup'
@@ -77,6 +78,16 @@ describe('volume split confidence', () => {
     expect(chooseVolumeSplit(null, KNOWN_MAP, [1, 2])).toBeNull()
     expect(chooseVolumeSplit(null, null, CHAPTERS)).toBeNull()
     expect(chooseVolumeSplit(null, KNOWN_MAP, [])).toBeNull()
+  })
+
+    const short = KNOWN_MAP.map((size, i) => (i === 15 ? size - 1 : size))
+    expect(chooseVolumeSplit(null, null, CHAPTERS, [])).toBeNull()
+  })
+
+  it('never replaces a split the reader edited or an existing different split', () => {
+    // Re-applying the same split is harmless and keeps the recorded source accurate.
+    expect(mayReplaceVolumeSplit({ volumeMap: KNOWN_MAP, volumeMapSource: 'known' }, { volumeMap: KNOWN_MAP, source: 'known' })).toBe(true)
+    expect(mayReplaceVolumeSplit({ volumeMap: null }, null)).toBe(false)
   })
 })
 
@@ -164,6 +175,16 @@ describe('automatic online decision', () => {
     expect(decision.splitConfident).toBe(true)
     expect(decision.splitSource).toBe('wikipedia')
     expect(decision.volumeMap).toEqual(KNOWN_MAP)
+  })
+
+    const decision = decideOnlineInfo({
+      title: 'Choujin X',
+      folderName: 'Choujin X',
+      chapterNumbers: CHAPTERS,
+      candidates: [],
+    })
+    expect(decision.splitConfident).toBe(true)
+    expect(decision.volumeMap).toEqual([6, 6, 6])
   })
 
   it('is not confident with no online result at all', () => {

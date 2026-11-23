@@ -1243,8 +1243,42 @@ function registerLookupIpc(): void {
   }
 }
 
+/** Validate a "find volume split" request from the renderer. */
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
+  const value = raw as Record<string, unknown>
+  const title = typeof value.title === 'string' ? value.title.trim().slice(0, 200) : ''
+  if (!title) return null
+  const chapterNumbers = Array.isArray(value.chapterNumbers)
+    ? [...new Set(value.chapterNumbers.filter((number): number is number =>
+        typeof number === 'number' && Number.isFinite(number) && number >= 0 && number <= 99999))].slice(0, 5000)
+    : []
+  if (!chapterNumbers.length) return null
+  const aliases = Array.isArray(value.aliases)
+    ? value.aliases.filter((alias): alias is string => typeof alias === 'string' && !!alias.trim())
+      .slice(0, 10).map((alias) => alias.trim().slice(0, 200))
+    : undefined
+  const anilistId = Number(value.anilistId)
+  return {
+    title,
+    ...(typeof value.folderName === 'string' && value.folderName.trim()
+      ? { folderName: value.folderName.trim().slice(0, 200) }
+      : {}),
+    ...(aliases?.length ? { aliases } : {}),
+    ...(Number.isSafeInteger(anilistId) && anilistId > 0 ? { anilistId } : {}),
+    chapterNumbers
+  }
+}
+
     if (!input) {
       return { ok: false, error: 'server', message: 'That cover request was not valid.' } satisfies LookupResult<never>
+    }
+    try {
+    } catch (error) {
+      return lookupFailure(classifyError(error))
+    }
+  })
+    if (!input) {
+      return { ok: false, error: 'server', message: 'That volume split request was not valid.' } satisfies LookupResult<never>
     }
     try {
     } catch (error) {
