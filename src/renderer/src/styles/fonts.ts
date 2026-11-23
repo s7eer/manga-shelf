@@ -10,3 +10,7 @@ import '@fontsource/dm-sans/latin-700.css'
 import '@fontsource/ibm-plex-mono/latin-400.css'
 import '@fontsource/ibm-plex-mono/latin-500.css'
 import '@fontsource/ibm-plex-mono/latin-600.css'
+// Spine lettering for series with a known printed style (open licence, OFL).
+import '@fontsource/cinzel/latin-500.css'
+import '@fontsource/cinzel/latin-900.css'
+import '@fontsource/dm-sans/latin-300.css'
