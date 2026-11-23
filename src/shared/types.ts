@@ -1,5 +1,6 @@
 import type { AniListMetadata, AniListProgressInput, AniListQuery, AniListSearchResult, AniListStatus, AniListSyncState } from './anilist'
 import type { ComicVineStatus, CoverDownloadProgress, CoverDownloadResult, LookupResult, OnlineSearch } from './online'
+import type { MangaDexFillInput, MangaDexFillResult } from './mangadex'
 import type {
   DownloadChapter,
   DownloadFolder,
@@ -507,6 +508,11 @@ export interface MangaShelfApi {
   downloadCovers(jobId: string, volumeId: number, seriesPrefix: string, volumes: number[]): Promise<LookupResult<CoverDownloadResult>>
   cancelDownload(jobId: string): void
   onDownloadProgress(listener: (progress: CoverDownloadProgress) => void): () => void
+  /**
+   * Fill volumes that have no cover yet from MangaDex (the fallback when ComicVine
+   * lists only volume 1). The covers are stored and returned, nothing is applied.
+   */
+  findMissingCovers(input: MangaDexFillInput): Promise<LookupResult<MangaDexFillResult>>
 
   /* AniList: metadata needs no account; progress sync uses an optional token. */
   /** Weekly-cached metadata lookup; match is null when the reader should choose an entry. */

@@ -4,7 +4,7 @@ import { DOWNLOAD_LAYOUT_LABELS, normalizeAliases, type DownloadFolderStatus } f
 import { knownVolumeMap } from '../../../shared/known-series'
 import { defaultEditionName, normalizeEditionFolders } from '../../../shared/editions'
 import { presentError } from '../../../shared/errors'
-import { parseVolumeMap } from '../../../shared/volumes'
+import { parseVolumeMap, volumesWithoutCover } from '../../../shared/volumes'
 import type { ComicVineStatus } from '../../../shared/online'
 import {
   ANILIST_DEVELOPER_URL,
@@ -796,7 +796,7 @@ export function OnlineReviewDialog({ seriesId, open, onClose }: { seriesId: stri
 }
 
 export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { series: Series; open: boolean; onClose: () => void; onRemoved: () => void }) {
-  const { updateSeries, rescanSeries, removeSeries, setCustomCover, markSeriesMissing, refreshAniList, addDownloadedChapters } = useLibrary()
+  const { updateSeries, rescanSeries, removeSeries, setCustomCover, markSeriesMissing, refreshAniList, addDownloadedChapters, applyOnlineInfo } = useLibrary()
   const [title, setTitle] = useState(series.title)
   const [aliasesText, setAliasesText] = useState('')
   const [mapText, setMapText] = useState('')
@@ -808,6 +808,8 @@ export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { ser
   const [online, setOnline] = useState(false)
   const [aniListBusy, setAniListBusy] = useState(false)
   const [aniListMessage, setAniListMessage] = useState('')
+  const [coverBusy, setCoverBusy] = useState(false)
+  const [coverMessage, setCoverMessage] = useState('')
   const [editions, setEditions] = useState<EditionFolder[]>(() => series.editions?.map((edition) => ({ ...edition })) ?? [])
   const [editionStatus, setEditionStatus] = useState<Record<string, EditionFolderStatus>>({})
   const [checkingEditions, setCheckingEditions] = useState(false)
@@ -830,6 +832,8 @@ export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { ser
     setOnline(false)
     setAniListBusy(false)
     setAniListMessage('')
+    setCoverBusy(false)
+    setCoverMessage('')
     setEditions(series.editions?.map((edition) => ({ ...edition })) ?? [])
     setEditionStatus({})
     setCheckingEditions(false)
@@ -997,6 +1001,44 @@ export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { ser
     } catch (e) {
       setMessage('')
       setError(presentError(e).message)
+    }
+  }
+
+  const findMissingCovers = async () => {
+    if (!hasBackend() || coverBusy) return
+    setCoverMessage('')
+    const missing = volumesWithoutCover(series).map((volume) => volume.number)
+    if (!missing.length) {
+      setCoverMessage('No more covers found')
+      return
+    }
+    setCoverBusy(true)
+    setCoverMessage('Looking for covers…')
+    try {
+      const result = await window.mangaShelf.findMissingCovers({
+        seriesId: series.id,
+        title: series.title,
+        folderName: series.downloadSource?.name ?? series.rootPath.split(/[\\/]/).filter(Boolean).pop() ?? '',
+        ...(series.aliases?.length ? { aliases: series.aliases } : {}),
+        ...(series.anilist?.id ? { anilistId: series.anilist.id } : {}),
+        volumes: missing
+      })
+      if (!result.ok) {
+        setCoverMessage(result.error === 'not-found' ? 'No more covers found' : result.message)
+        return
+      }
+      const added = Object.keys(result.value.covers).length
+      if (!added) {
+        setCoverMessage('No more covers found')
+        return
+      }
+      const undo = applyOnlineInfo(series.id, { covers: result.value.covers })
+      setCoverMessage(`Added ${plural(added, 'cover')}`)
+      showNotice(`Added ${plural(added, 'cover')} for ${series.title}`, [{ label: 'Undo', run: undo }])
+    } catch (e) {
+      setCoverMessage(presentError(e).message)
+    } finally {
+      setCoverBusy(false)
     }
   }
 
@@ -1168,10 +1210,13 @@ export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { ser
         <div className="settings-row">
           <button type="button" className="reader-control" onClick={rescan} data-testid="rescan-series">Rescan folder</button>
           <button type="button" className="reader-control" onClick={coversFromFolder} data-testid="covers-from-folder">Covers from folder&#8230;</button>
+          <button type="button" className="reader-control" onClick={() => void findMissingCovers()} disabled={coverBusy}
+            data-testid="find-missing-covers">{coverBusy ? 'Looking for covers…' : 'Find missing covers…'}</button>
           {hasBackend() && (
             <button type="button" className="reader-control" onClick={() => { setMessage(''); setError(''); setOnline(true) }} data-testid="find-online-series">Find online&#8230;</button>
           )}
           <span className="micro" aria-live="polite">{message}</span>
+          {coverMessage && <span className="micro" aria-live="polite" data-testid="mangadex-covers-message">{coverMessage}</span>}
         </div>
         {error && <p className="dialog-error" role="alert">{error}</p>}
         {confirmRemove && (

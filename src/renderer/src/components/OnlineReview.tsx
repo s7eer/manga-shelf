@@ -48,6 +48,7 @@ const failed = <T,>(): LookupResult<T> => ({ ok: false, error: 'server', message
  */
 export function OnlineReview({ mode, title, chapters, currentMap, knownMap, coverPrefix, onApply, onSkip, onBack }: Props) {
   const [phase, setPhase] = useState<Phase>('searching')
+  const [filling, setFilling] = useState(false)
   const [search, setSearch] = useState<OnlineSearch | null>(null)
   const [selected, setSelected] = useState<number | null>(null)
   const [volumes, setVolumes] = useState<Record<number, LookupResult<number[]> | 'loading'>>({})
@@ -153,32 +154,51 @@ export function OnlineReview({ mode, title, chapters, currentMap, knownMap, cove
   const coversReady = useCovers && coverVolumes.length > 0
   const splitReady = useSplit && !!parsedSplit.map && !parsedSplit.error
   const canApply = coversReady || splitReady
-  const busy = phase !== 'review'
+  const busy = phase !== 'review' || filling
 
   const apply = async () => {
+    if (busy) return
     if (useSplit && parsedSplit.error) { setError(parsedSplit.error); return }
     setError('')
     setMessage('')
     const volumeMap = splitReady ? parsedSplit.map! : undefined
-    if (!coversReady || selected === null) {
-      onApply({ volumeMap, covers: {}, failedCovers: 0 })
-      return
+    const volumeNumbers = buildVolumes(chapters as Chapter[], volumeMap ?? currentMap).map((volume) => volume.number)
+    let covers: Record<string, string> = {}
+    let failedCovers = 0
+    if (coversReady && selected !== null) {
+      const jobId = crypto.randomUUID()
+      job.current = jobId
+      setProgress({ done: 0, total: coverVolumes.length })
+      setPhase('downloading')
+      const result = await call(() => window.mangaShelf.downloadCovers(jobId, selected, coverPrefix, coverVolumes), failed())
+      if (job.current === jobId) job.current = null
+      if (!mounted.current) return
+      setPhase('review')
+      setProgress(null)
+      if (!result.ok) {
+        if (result.error === 'cancelled') setMessage(result.message)
+        else setError(result.message)
+        return
+      }
+      covers = result.value.covers
+      failedCovers = result.value.failed
     }
-    const jobId = crypto.randomUUID()
-    job.current = jobId
-    setProgress({ done: 0, total: coverVolumes.length })
-    setPhase('downloading')
-    const result = await call(() => window.mangaShelf.downloadCovers(jobId, selected, coverPrefix, coverVolumes), failed())
-    if (job.current === jobId) job.current = null
-    if (!mounted.current) return
-    setPhase('review')
-    setProgress(null)
-    if (!result.ok) {
-      if (result.error === 'cancelled') setMessage(result.message)
-      else setError(result.message)
-      return
+    // MangaDex fills the volumes ComicVine did not cover (often every volume after 1).
+    const missing = volumeNumbers.filter((volume) => !(String(volume) in covers))
+    if (missing.length) {
+      setFilling(true)
+      setMessage('Looking for the missing covers\u2026')
+      const extra = await call(() => window.mangaShelf.findMissingCovers({
+        seriesId: coverPrefix,
+        title,
+        volumes: missing
+      }), failed())
+      setFilling(false)
+      if (!mounted.current) return
+      setMessage('')
+      if (extra.ok) covers = { ...covers, ...extra.value.covers }
     }
-    onApply({ volumeMap, covers: result.value.covers, failedCovers: result.value.failed })
+    onApply({ volumeMap, covers, failedCovers })
   }
 
   const cancel = () => {

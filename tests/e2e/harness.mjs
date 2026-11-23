@@ -25,6 +25,8 @@ export async function launchApp({ userData = resolve(ROOT, '.tmp/userdata'), fre
       MANGA_SHELF_USER_DATA: userData,
       // Every suite stays off the real AniList API unless it points at a fake server.
       MANGA_SHELF_ANILIST_OFF: '1',
+      // Same for MangaDex: no real API unless a suite supplies a fake server.
+      MANGA_SHELF_MANGADEX_OFF: '1',
       ...(pick ? { MANGA_SHELF_PICK: pick } : {}),
       ...env,
       ELECTRON_RENDERER_URL: ''

@@ -9,6 +9,7 @@
 import { decideOnlineInfo } from '../../../shared/auto-lookup'
 import { knownVolumeMap } from '../../../shared/known-series'
 import type { AniListMetadata, AniListSearchResult } from '../../../shared/anilist'
+import type { MangaDexFillResult } from '../../../shared/mangadex'
 import type { CoverDownloadResult, LookupErrorCode, LookupResult, OnlineSearch } from '../../../shared/online'
 import type { Series } from '../../../shared/types'
 import { buildVolumes } from '../../../shared/volumes'
@@ -149,6 +150,27 @@ export async function runSeriesOnline(
     }
   } else if (aniList.ok && aniList.value.candidates.length > 0) {
     anilistLowConfidence = true
+  }
+
+  // MangaDex fallback: ComicVine often lists only volume 1. Fill every volume that
+  // still has no cover (custom covers and the covers chosen above are never replaced).
+  // A missing match or an offline connection stays silent; the rest still applies.
+  const volumeNumbers = buildVolumes(series.chapters, volumeMap ?? series.volumeMap).map((volume) => volume.number)
+  const covered = new Set(
+    [...Object.keys(series.customCovers ?? {}), ...Object.keys(covers)].map(Number).filter(Number.isInteger)
+  )
+  const missing = volumeNumbers.filter((volume) => !covered.has(volume))
+  if (missing.length) {
+    const anilistId = anilist?.id ?? series.anilist?.id
+    const filler = await attempt<LookupResult<MangaDexFillResult>>(() => window.mangaShelf.findMissingCovers({
+      seriesId: series.id,
+      title: series.title,
+      folderName,
+      ...(series.aliases?.length ? { aliases: series.aliases } : {}),
+      ...(anilistId ? { anilistId } : {}),
+      volumes: missing
+    }), failed())
+    if (filler.ok && Object.keys(filler.value.covers).length) covers = { ...covers, ...filler.value.covers }
   }
 
   const hasCovers = Object.keys(covers).length > 0

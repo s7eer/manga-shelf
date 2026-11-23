@@ -25,6 +25,7 @@ import type {
 } from '../shared/types'
 import type { DownloadChapter, DownloadFolderStatus, DownloadSeriesEvent, DownloadSource } from '../shared/download-folders'
 import type { ComicVineStatus, CoverDownloadProgress, CoverDownloadResult, LookupResult, OnlineSearch } from '../shared/online'
+import type { MangaDexFillInput, MangaDexFillResult } from '../shared/mangadex'
 import type { AniListProgressInput, AniListQuery, AniListSearchResult, AniListStatus, AniListSyncState } from '../shared/anilist'
 
 const api: MangaShelfApi = {
@@ -122,6 +123,8 @@ const api: MangaShelfApi = {
     ipcRenderer.on('lookup:progress', handler)
     return () => ipcRenderer.removeListener('lookup:progress', handler)
   },
+  findMissingCovers: (input: MangaDexFillInput) =>
+    ipcRenderer.invoke('mangadex:missing-covers', input) as Promise<LookupResult<MangaDexFillResult>>,
   lookupAniList: (query: AniListQuery) => ipcRenderer.invoke('anilist:lookup', query) as Promise<LookupResult<AniListSearchResult>>,
   chooseAniListEntry: (query: AniListQuery, mediaId: number) =>
     ipcRenderer.invoke('anilist:choose', query, mediaId) as Promise<LookupResult<AniListSearchResult>>,
