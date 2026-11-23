@@ -74,6 +74,7 @@ export function DetailView({ seriesId, volumeNumber }: { seriesId: string; volum
   if (!series || !volume) return <p className="micro">This volume is no longer available.</p>
 
   const read = readSet(library, series.id)
+  const newChapters = new Set(series.newChapters ?? [])
   const customCover = series.customCovers?.[String(volume.number)]
 
   const applyCover = async (path: string) => {
@@ -250,6 +251,7 @@ export function DetailView({ seriesId, volumeNumber }: { seriesId: string; volum
           {volume.chapters.map((chapter) => {
             const active = bookmark?.chapterKey === chapter.key
             const isRead = read.has(chapter.key)
+            const isNew = newChapters.has(chapter.key)
             const focusKey = `chapter-${chapter.key}`
             return (
               <li key={chapter.key} className="chapter-row">
@@ -263,6 +265,7 @@ export function DetailView({ seriesId, volumeNumber }: { seriesId: string; volum
                 >
                   <span className="chapter-label">
                     {chapter.label}
+                    {isNew && <b className="chapter-new" data-testid={`chapter-new-${chapter.key}`}>New</b>}
                     {isRead && <b className="chapter-check" aria-hidden="true">&#10003;</b>}
                   </span>
                   <span className="chapter-end" aria-hidden="true">

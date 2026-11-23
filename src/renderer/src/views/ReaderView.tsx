@@ -54,7 +54,7 @@ interface Props {
 }
 
 export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
-  const { library, setProgress, markRead, setChapterMeta, setReaderPrefs, updateSeries, toggleBookmark } = useLibrary()
+  const { library, setProgress, markRead, setChapterMeta, setReaderPrefs, updateSeries, toggleBookmark, markChapterSeen } = useLibrary()
   const { startChapter, busyFor } = useUpscaling()
   const { back, stack } = useNav()
   const series = library.series.find((s) => s.id === route.seriesId)
@@ -80,6 +80,11 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
   const verticalApi = useRef<VerticalApi>(null)
   const busy = useRef(false)
   const flipId = useRef(0)
+
+  // Opening a chapter is seeing it: the "new" mark from the download folder goes away.
+  useEffect(() => {
+    if (series) markChapterSeen(series.id, chapterKey)
+  }, [series, chapterKey, markChapterSeen])
 
   const chapters = series?.chapters ?? []
   const chapterIndex = chapters.findIndex((c) => c.key === chapterKey)

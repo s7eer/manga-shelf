@@ -8,19 +8,22 @@ import { DetailView } from './views/DetailView'
 import { ReaderView } from './views/ReaderView'
 import { AddDialog, AppSettingsDialog, OnlineReviewDialog, AniListPickerDialog } from './components/Dialogs'
 import { BooksIcon } from './components/common'
+import { DownloadMatchDialog } from './components/DownloadMatchDialog'
 import { Notices } from './components/Notices'
 import { UpdateBanner, useUpdates } from './components/Updates'
 import { RecoveryScreen } from './components/RecoveryScreen'
 import { UpscaleIndicator, UpscaleJobsPanel } from './components/UpscaleJobs'
 import { onOpenOnlineReview } from './state/online-review'
 import { onOpenAniListPicker } from './state/anilist-picker'
+import { onRequestOpenSeries } from './state/open-series'
 
 export function App() {
   const {
     ready, loadError, retryLoad, saveError, retrySave, storageNotice, dismissNotice,
-    recovery, startEmptyLibrary, useRecoveryBackup, keepEmptyLibrary, openLibraryFolder
+    recovery, startEmptyLibrary, useRecoveryBackup, keepEmptyLibrary, openLibraryFolder,
+    downloadMatch, resolveDownloadMatch
   } = useLibrary()
-  const { entry, stack, transition, back, home } = useNav()
+  const { entry, stack, transition, back, home, navigate } = useNav()
   const updates = useUpdates()
   const [adding, setAdding] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
@@ -32,6 +35,8 @@ export function App() {
 
   useEffect(() => onOpenOnlineReview(setReviewSeriesId), [])
   useEffect(() => onOpenAniListPicker(setAniListSeriesId), [])
+  // A download notice's "Open" button asks for the series shelf from anywhere.
+  useEffect(() => onRequestOpenSeries((seriesId) => navigate({ name: 'shelf', seriesId })), [navigate])
 
   useEffect(() => {
     if (!hasBackend()) return
@@ -183,6 +188,7 @@ export function App() {
       <UpscaleJobsPanel />
       <OnlineReviewDialog seriesId={reviewSeriesId} open={!!reviewSeriesId} onClose={() => setReviewSeriesId(null)} />
       <AniListPickerDialog seriesId={aniListSeriesId} open={!!aniListSeriesId} onClose={() => setAniListSeriesId(null)} />
+      <DownloadMatchDialog request={downloadMatch} onChoose={resolveDownloadMatch} />
       <Notices />
     </div>
   )

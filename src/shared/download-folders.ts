@@ -1,0 +1,174 @@
+/**
+ * Download folders: folders written by a manga downloader (HakuNeko, Mihon /
+ * Tachiyomi backups synced to the PC, Suwayomi, or anything that writes
+ * Series/Chapter folders or CBZ/PDF files).
+ *
+ * This module holds the pure rules shared by the main process (watching) and
+ * the renderer (matching, UI), so they can be unit-tested without Electron:
+ *   - which names are complete chapters (and which are temp/partial files),
+ *   - the series name inside a flat "<Series> - Ch 12.cbz" file name,
+ *   - how a downloaded series name maps to a library series.
+ *
+ * Files are only ever read; nothing here writes, moves or renames anything.
+ */
+import { normalizeTitle } from './online'
+import type { ChapterKind } from './types'
+
+// The name rules live with the other scan rules (scan-rules.ts) and are re-exported
+// here so callers of the download feature have one import.
+export { isDownloadChapterFile, isIgnoredDownloadName, parseDownloadChapterName, seriesTitleFromDownloadFile } from './scan-rules'
+
+/** "Series folder / chapter folders or files" or "Flat files". */
+export type DownloadLayout = 'series' | 'flat'
+
+/** One configured download folder, with the layout preset detected when it was added. */
+export interface DownloadFolder {
+  path: string
+  layout: DownloadLayout
+}
+
+/** The downloaded origin of a series that was created from a download folder. */
+export interface DownloadSource {
+  /** The configured download root. */
+  folder: string
+  layout: DownloadLayout
+  /** The series name as the downloader wrote it (folder name or file title). */
+  name: string
+}
+
+/** One complete chapter found in a download folder. */
+export interface DownloadChapter {
+  /** File or folder name, e.g. "Chapter 12" or "Tokyo Ghoul - Ch. 12.cbz". */
+  name: string
+  /** Absolute path of the chapter file or image folder. */
+  path: string
+  kind: ChapterKind
+  number: number
+  /** Stable chapter key used by the library ("12", "12.5"). */
+  key: string
+  label: string
+}
+
+/** Sent to the renderer when complete, stable chapters appear. */
+export interface DownloadSeriesEvent {
+  /** The download root the chapters were found in. */
+  folder: string
+  layout: DownloadLayout
+  /** Series name as the downloader wrote it. */
+  name: string
+  /** The folder that represents the series: its subfolder, or the download root for flat files. */
+  seriesPath: string
+  chapters: DownloadChapter[]
+  /** True for the first sweep after the folder was linked (do not announce old files as new). */
+  initial: boolean
+}
+
+/** A configured download folder as shown in Settings. */
+export interface DownloadFolderStatus {
+  path: string
+  layout: DownloadLayout
+  exists: boolean
+  /** Series with at least one recognizable chapter. */
+  seriesCount: number
+  /** Recognizable chapters currently present (complete or not). */
+  chapterCount: number
+}
+
+export const DOWNLOAD_LAYOUT_LABELS: Record<DownloadLayout, string> = {
+  series: 'Series folder / chapter folders or files',
+  flat: 'Flat files'
+}
+
+/** More than this is almost certainly a mistake (and slows every sweep). */
+export const MAX_DOWNLOAD_FOLDERS = 20
+
+/* ---------- matching a download to a library series ---------- */
+
+/** The library fields matching needs (a plain object keeps this testable). */
+export interface DownloadSeriesRef {
+  id: string
+  title: string
+  aliases?: string[]
+  rootPath: string
+}
+
+export type DownloadMatch =
+  /** The user chose this series before. */
+  | { kind: 'mapped'; seriesId: string }
+  /** The normalized title or an alias is exactly this series. */
+  | { kind: 'exact'; seriesId: string }
+  /** One series title contains the other (or the reverse). */
+  | { kind: 'similar'; seriesId: string }
+  /** Several plausible series: ask the user once. */
+  | { kind: 'ambiguous'; candidates: DownloadSeriesRef[] }
+  /** Nothing in the library looks like this series. */
+  | { kind: 'none' }
+
+const namesOf = (series: DownloadSeriesRef): string[] =>
+  [series.title, ...(series.aliases ?? [])].map(normalizeTitle).filter(Boolean)
+
+/**
+ * Match a downloader series name to a library series.
+ * A remembered mapping wins, then an exact normalized title/alias, then a single
+ * title that contains the other. More than one such title is ambiguous and must
+ * be asked once; the answer is remembered in settings.
+ */
+export function matchDownloadSeries(
+  name: string,
+  series: readonly DownloadSeriesRef[],
+  mappings: Readonly<Record<string, string>> = {}
+): DownloadMatch {
+  const key = normalizeTitle(name)
+  if (!key) return { kind: 'none' }
+  const byId = new Map(series.map((item) => [item.id, item]))
+  const mapped = mappings[key]
+  if (mapped && byId.has(mapped)) return { kind: 'mapped', seriesId: mapped }
+
+  const exact = series.filter((item) => namesOf(item).includes(key))
+  if (exact.length === 1) return { kind: 'exact', seriesId: exact[0].id }
+  if (exact.length > 1) return { kind: 'ambiguous', candidates: exact.slice(0, 8) }
+
+  // "tokyoghoulrev2" contains "tokyoghoulre": a very short key would match half the shelf.
+  if (key.length < 4) return { kind: 'none' }
+  const similar = series.filter((item) => namesOf(item).some((other) => other.length >= 4 && (other.includes(key) || key.includes(other))))
+  if (similar.length === 1) return { kind: 'similar', seriesId: similar[0].id }
+  if (similar.length > 1) return { kind: 'ambiguous', candidates: similar.slice(0, 8) }
+  return { kind: 'none' }
+}
+
+/** Keep only well-formed download folder records; malformed ones are dropped. */
+export function normalizeDownloadFolders(raw: unknown): DownloadFolder[] {
+  if (!Array.isArray(raw)) return []
+  const folders: DownloadFolder[] = []
+  const seen = new Set<string>()
+  for (const item of raw) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) continue
+    const record = item as Record<string, unknown>
+    const path = typeof record.path === 'string' ? record.path.trim() : ''
+    if (!path) continue
+    const key = path.toLowerCase()
+    if (seen.has(key)) continue
+    seen.add(key)
+    folders.push({ path, layout: record.layout === 'flat' ? 'flat' : 'series' })
+    if (folders.length >= MAX_DOWNLOAD_FOLDERS) break
+  }
+  return folders
+}
+
+/** Leave out empty/duplicate aliases; used by the library store and the settings dialog. */
+export function normalizeAliases(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return []
+  const aliases: string[] = []
+  const seen = new Set<string>()
+  for (const item of raw) {
+    if (typeof item !== 'string') continue
+    const alias = item.trim().slice(0, 100)
+    if (!alias) continue
+    const key = alias.toLowerCase()
+    if (seen.has(key)) continue
+    seen.add(key)
+    aliases.push(alias)
+    if (aliases.length >= 20) break
+  }
+  return aliases
+}

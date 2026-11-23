@@ -372,6 +372,60 @@ img { display: block; }
   letter-spacing: .08em;
   text-transform: uppercase;
 }
+/* New chapters that arrived from a download folder. */
+.card-new {
+  display: inline-block;
+  margin-inline-start: 7px;
+  padding: 1px 5px;
+  border: 1px solid var(--leaf);
+  border-radius: 3px;
+  color: var(--leaf);
+  font: 700 10px/1.4 var(--mono);
+  letter-spacing: .05em;
+  text-transform: uppercase;
+}
+.chapter-new {
+  padding: 0 5px;
+  border: 1px solid var(--leaf);
+  border-radius: 3px;
+  color: var(--leaf);
+  font: 700 9px/1.5 var(--mono);
+  letter-spacing: .06em;
+  text-transform: uppercase;
+}
+.shelf-new-count { color: var(--leaf); }
+.spine-new {
+  position: absolute;
+  z-index: 2;
+  inset-block-start: 6px;
+  inset-inline-start: 50%;
+  width: 7px;
+  height: 7px;
+  translate: -50% 0;
+  border-radius: 50%;
+  background: var(--leaf);
+  box-shadow: 0 0 0 1px var(--deep-ash);
+}
+.download-folder-row {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 7px 0;
+  border-block-end: 1px solid var(--rose);
+}
+.download-folder-row .folder-row { align-items: center; }
+.download-folder-row .folder-path { flex: 1; }
+.download-match-list { display: flex; flex-direction: column; gap: 6px; }
+.download-match-choice {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  text-align: start;
+  width: 100%;
+}
+.download-match-choice.is-chosen { border-color: var(--red); background: var(--maroon); }
+.download-match-choice .folder-path { max-width: 100%; }
 .missing-folder {
   display: flex;
   flex-wrap: wrap;

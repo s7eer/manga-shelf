@@ -77,7 +77,7 @@ export function ensureThumbnail(series: Series, chapter: Chapter, size: Thumbnai
   const existing = pending.get(name)
   if (existing) return existing
   const job = chain.then(async () => {
-    const url = chapterSourceUrl(series.rootPath, chapter.file, chapter.kind)
+    const url = chapterSourceUrl(series.rootPath, chapter.file, chapter.kind, chapter.absolutePath)
     const save = async (canvas: HTMLCanvasElement): Promise<string> => {
       const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/webp', 0.86))
       canvas.width = 0

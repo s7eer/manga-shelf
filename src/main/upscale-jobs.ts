@@ -353,8 +353,11 @@ export class UpscaleJobManager {
     if (active) return publicJob(active)
 
     const kind = chapter.kind ?? 'pdf'
-    const sourcePath = resolve(series.rootPath, chapter.file)
-    if (!isPathInside(series.rootPath, sourcePath)) throw new Error('This chapter is outside its series folder.')
+    // Chapters that arrived in a download folder carry their absolute path.
+    const sourcePath = chapter.absolutePath ? resolve(chapter.absolutePath) : resolve(series.rootPath, chapter.file)
+    if (!chapter.absolutePath && !isPathInside(series.rootPath, sourcePath)) {
+      throw new Error('This chapter is outside its series folder.')
+    }
 
     const outputRoot = this.getOutputRoot()
     for (const owned of library.series) {
