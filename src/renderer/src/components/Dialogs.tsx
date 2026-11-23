@@ -4,8 +4,9 @@ import { DOWNLOAD_LAYOUT_LABELS, normalizeAliases, type DownloadFolderStatus } f
 import { knownVolumeMap } from '../../../shared/known-series'
 import { defaultEditionName, normalizeEditionFolders } from '../../../shared/editions'
 import { presentError } from '../../../shared/errors'
-import { parseVolumeMap, volumesWithoutCover } from '../../../shared/volumes'
+import { buildVolumes, parseVolumeMap, volumesWithoutCover } from '../../../shared/volumes'
 import type { ComicVineStatus } from '../../../shared/online'
+import type { MangaDexSplitFound } from '../../../shared/mangadex'
 import {
   ANILIST_DEVELOPER_URL,
   ANILIST_PIN_REDIRECT,
@@ -107,7 +108,11 @@ export function AddDialog({ open, onClose }: { open: boolean; onClose: () => voi
   const add = (online?: OnlineApply) => {
     if (!scan) return
     const name = title.trim() || scan.folderName
-    const series = addSeries(scan, name, online?.volumeMap ?? defaultMap(name), online?.covers)
+    const map = online?.volumeMap ?? defaultMap(name)
+    const source = online?.volumeMap
+      ? online.volumeMapSource ?? 'manual'
+      : (map ? 'known' as const : undefined)
+    const series = addSeries(scan, name, map, online?.covers, source ? { volumeMapSource: source } : undefined)
     onClose()
     // AniList metadata is independent of the ComicVine review: fill it in quietly.
     void refreshAniList(series.id)
@@ -127,7 +132,7 @@ export function AddDialog({ open, onClose }: { open: boolean; onClose: () => voi
         <DialogHead id="add-title" title="Add manga" onClose={onClose} />
         <OnlineReview mode="add" title={title.trim()} chapters={scan.chapters} currentMap={defaultMap(title.trim())}
           knownMap={knownVolumeMap(title.trim(), scan.folderName)} coverPrefix={coverPrefix}
-          onApply={add} onSkip={() => add()} onBack={() => setReviewing(false)} />
+          folderName={scan.folderName} onApply={add} onSkip={() => add()} onBack={() => setReviewing(false)} />
       </Modal>
     )
   }
@@ -776,8 +781,15 @@ export function OnlineReviewDialog({ seriesId, open, onClose }: { seriesId: stri
           currentMap={series.volumeMap}
           knownMap={knownMap}
           coverPrefix={series.id}
-          onApply={({ volumeMap, covers, failedCovers }) => {
-            applyOnlineInfo(series.id, { ...(volumeMap ? { volumeMap } : {}), covers })
+          folderName={folder}
+          aliases={series.aliases}
+          anilistId={series.anilist?.id}
+          onApply={({ volumeMap, volumeMapSource, covers, failedCovers }) => {
+            applyOnlineInfo(series.id, {
+              ...(volumeMap ? { volumeMap } : {}),
+              ...(volumeMap && volumeMapSource ? { volumeMapSource } : {}),
+              covers
+            })
             const parts = [
               Object.keys(covers).length ? `${plural(Object.keys(covers).length, 'cover')} set` : '',
               volumeMap ? 'volume split updated' : '',
@@ -810,6 +822,9 @@ export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { ser
   const [aniListMessage, setAniListMessage] = useState('')
   const [coverBusy, setCoverBusy] = useState(false)
   const [coverMessage, setCoverMessage] = useState('')
+  const [splitBusy, setSplitBusy] = useState(false)
+  const [splitMessage, setSplitMessage] = useState('')
+  const [splitProposal, setSplitProposal] = useState<{ split: MangaDexSplitFound; oldVolumes: number; newVolumes: number } | null>(null)
   const [editions, setEditions] = useState<EditionFolder[]>(() => series.editions?.map((edition) => ({ ...edition })) ?? [])
   const [editionStatus, setEditionStatus] = useState<Record<string, EditionFolderStatus>>({})
   const [checkingEditions, setCheckingEditions] = useState(false)
@@ -834,6 +849,9 @@ export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { ser
     setAniListMessage('')
     setCoverBusy(false)
     setCoverMessage('')
+    setSplitBusy(false)
+    setSplitMessage('')
+    setSplitProposal(null)
     setEditions(series.editions?.map((edition) => ({ ...edition })) ?? [])
     setEditionStatus({})
     setCheckingEditions(false)
@@ -926,9 +944,11 @@ export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { ser
     const previous = series.editions ?? []
     const editionsChanged = JSON.stringify(cleaned) !== JSON.stringify(previous)
     const aliases = normalizeAliases(aliasesText.split(',')).filter((alias) => alias.toLowerCase() !== title.trim().toLowerCase())
+    const mapChanged = JSON.stringify(volumeMap) !== JSON.stringify(series.volumeMap)
     updateSeries(series.id, {
       title: title.trim() || series.title,
       volumeMap,
+      ...(mapChanged ? { volumeMapSource: 'manual' as const } : {}),
       spreadOffset: offset,
       readingDirection: direction,
       editions: cleaned.length ? cleaned : undefined,
@@ -1042,10 +1062,15 @@ export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { ser
     }
   }
 
-  const applyOnline = ({ volumeMap, covers, failedCovers }: OnlineApply) => {
+  const applyOnline = ({ volumeMap, volumeMapSource, covers, failedCovers }: OnlineApply) => {
     if (volumeMap) {
-      updateSeries(series.id, { volumeMap })
+      updateSeries(series.id, {
+        volumeMap,
+        ...(volumeMapSource ? { volumeMapSource } : {})
+      })
       setMapText(volumeMap.join(', '))
+      setSplitProposal(null)
+      setSplitMessage('')
     }
     for (const [volume, name] of Object.entries(covers)) setCustomCover(series.id, Number(volume), name)
     const parts = [
@@ -1060,6 +1085,99 @@ export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { ser
 
   let currentMap: number[] | null = series.volumeMap
   try { currentMap = parseVolumeMap(mapText) } catch { /* keep the saved map */ }
+
+  const seriesFolder = (): string =>
+    series.downloadSource?.name ?? series.rootPath.split(/[\\/]/).filter(Boolean).pop() ?? ''
+
+  /** Ask MangaDex for a split and show the old and new volume counts before applying. */
+  const proposeVolumeSplit = async () => {
+    if (!hasBackend() || splitBusy) return
+    setError('')
+    setSplitProposal(null)
+    setSplitMessage('Looking for a volume split on MangaDex…')
+    setSplitBusy(true)
+    try {
+      const result = await window.mangaShelf.findVolumeSplit({
+        title: series.title,
+        folderName: seriesFolder(),
+        ...(series.aliases?.length ? { aliases: series.aliases } : {}),
+        ...(series.anilist?.id ? { anilistId: series.anilist.id } : {}),
+        chapterNumbers: series.chapters.map((chapter) => chapter.number)
+      })
+      if (!result.ok) {
+        setSplitMessage(result.error === 'not-found'
+          ? 'No volume split was found on MangaDex for this series. You can type it above.'
+          : result.message)
+        return
+      }
+      if (!result.value) {
+        setSplitMessage('No trustworthy volume split was found on MangaDex for this series. You can type it above.')
+        return
+      }
+      setSplitMessage('')
+      setSplitProposal({
+        split: result.value,
+        oldVolumes: buildVolumes(series.chapters, currentMap).length,
+        newVolumes: buildVolumes(series.chapters, result.value.volumeMap).length
+      })
+    } catch (e) {
+      setSplitMessage(presentError(e).message)
+    } finally {
+      setSplitBusy(false)
+    }
+  }
+
+  /** Apply the proposed MangaDex split, then fill the covers of volumes that lack one. */
+  const applyProposedSplit = async () => {
+    const proposal = splitProposal
+    if (!proposal || splitBusy || !hasBackend()) return
+    setSplitBusy(true)
+    setSplitMessage('Applying the MangaDex split…')
+    try {
+      const volumeMap = [...proposal.split.volumeMap]
+      let covers: Record<string, string> = {}
+      const missing = volumesWithoutCover({
+        chapters: series.chapters,
+        volumeMap,
+        customCovers: series.customCovers
+      }).map((volume) => volume.number)
+      if (missing.length) {
+        const filled = await window.mangaShelf.findMissingCovers({
+          seriesId: series.id,
+          title: series.title,
+          folderName: seriesFolder(),
+          ...(series.aliases?.length ? { aliases: series.aliases } : {}),
+          ...(series.anilist?.id ? { anilistId: series.anilist.id } : {}),
+          volumes: missing
+        }).catch(() => null)
+        if (filled?.ok) covers = filled.value.covers
+      }
+      const undo = applyOnlineInfo(series.id, { volumeMap, volumeMapSource: 'mangadex', covers })
+      setMapText(volumeMap.join(', '))
+      setSplitProposal(null)
+      const coverCount = Object.keys(covers).length
+      const parts = [
+        `Volume split updated from MangaDex · ${plural(proposal.newVolumes, 'volume')}`,
+        coverCount ? `${plural(coverCount, 'cover')} added` : ''
+      ].filter(Boolean)
+      setSplitMessage(`${parts.join(' · ')}.`)
+      showNotice(`${parts.join(' · ')}.`, [{ label: 'Undo', run: undo }])
+    } catch (e) {
+      setSplitMessage(presentError(e).message)
+    } finally {
+      setSplitBusy(false)
+    }
+  }
+
+  const volumeSourceText = series.volumeMapSource === 'mangadex'
+    ? `Volumes: from MangaDex · ${plural(volumesOf(series).length, 'volume')}`
+    : series.volumeMapSource === 'wikipedia'
+      ? 'Volumes: from Wikipedia'
+      : series.volumeMapSource === 'known'
+        ? 'Volumes: built-in split'
+        : series.volumeMapSource === 'manual'
+          ? 'Volumes: edited by you'
+          : ''
 
   const refreshAniListInfo = async () => {
     setAniListBusy(true)
@@ -1092,7 +1210,8 @@ export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { ser
       <Modal open={online} onClose={() => setOnline(false)} labelledBy="online-title" id="online-dialog">
         <DialogHead id="online-title" title="Find online" onClose={() => setOnline(false)} />
         <OnlineReview mode="series" title={title.trim() || series.title} chapters={series.chapters} currentMap={currentMap}
-          knownMap={suggested} coverPrefix={series.id} onApply={applyOnline} onSkip={() => setOnline(false)} />
+          knownMap={suggested} coverPrefix={series.id} folderName={seriesFolder()} aliases={series.aliases}
+          anilistId={series.anilist?.id} onApply={applyOnline} onSkip={() => setOnline(false)} />
       </Modal>
       <form onSubmit={submit}>
         <DialogHead id="settings-title" title="Series settings" onClose={onClose} />
@@ -1117,9 +1236,31 @@ export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { ser
           <textarea rows={2} value={mapText} placeholder="Empty = 10 chapters per volume" onChange={(e) => setMapText(e.target.value)} />
           <span className="micro">Whole-number chapters only; extras like 31.5 join the volume of 31.</span>
         </label>
-        {suggested && (
-          <button type="button" className="reader-control small" onClick={() => setMapText(suggested.join(', '))}>Use default map</button>
+        <div className="settings-row">
+          {suggested && (
+            <button type="button" className="reader-control small" onClick={() => setMapText(suggested.join(', '))}>Use default map</button>
+          )}
+          {hasBackend() && (
+            <button type="button" className="reader-control small" onClick={() => void proposeVolumeSplit()} disabled={splitBusy}
+              data-testid="update-volume-split">{splitBusy ? 'Checking MangaDex…' : 'Update volume split'}</button>
+          )}
+        </div>
+        {volumeSourceText && <p className="micro" data-testid="volume-source">{volumeSourceText}</p>}
+        {splitProposal && (
+          <div className="volume-split-proposal" data-testid="volume-split-proposal">
+            <p className="micro">
+              Current split: {plural(splitProposal.oldVolumes, 'volume')} · From MangaDex: {plural(splitProposal.newVolumes, 'volume')}
+              {' '}(&#8220;{splitProposal.split.mangaTitle}&#8221;).
+            </p>
+            <div className="settings-row">
+              <button type="button" className="button" onClick={() => void applyProposedSplit()} disabled={splitBusy}
+                data-testid="use-mangadex-split">Use the split from MangaDex</button>
+              <button type="button" className="reader-control" onClick={() => { setSplitProposal(null); setSplitMessage('') }}
+                disabled={splitBusy}>Keep current</button>
+            </div>
+          </div>
         )}
+        {splitMessage && <p className="micro" role="status" data-testid="volume-split-message">{splitMessage}</p>}
         <fieldset className="settings-row">
           <legend className="sr-only">Reading options</legend>
           <label className="check"><input type="checkbox" checked={offset} onChange={(e) => setOffset(e.target.checked)} /> Offset spreads by one</label>

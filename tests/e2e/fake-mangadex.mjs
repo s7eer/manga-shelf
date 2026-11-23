@@ -27,7 +27,7 @@ const CHOUJIN = {
   type: 'manga',
   attributes: {
     title: { en: 'Choujin X', ja: '超人X' },
-    altTitles: [{ ja: '超人X' }],
+    altTitles: [{ ja: '超人X' }, { en: 'Choujin Smart' }],
     links: {},
     year: 2021
   }
@@ -67,6 +67,67 @@ const COVERS = {
   [TOKYO.id]: coverData(TOKYO, [...Array(16)].map((_, i) => i + 1), 'tokyo'),
   [CHOUJIN.id]: coverData(CHOUJIN, [1, 2, 3], 'choujin'),
   [QUIET.id]: coverData(QUIET, [1, 2], 'quiet')
+}
+
+/** Chapters 1..180 split like the 16 Tokyo Ghoul:re volumes, for /aggregate. */
+function tokyoVolumes() {
+  const sizes = [10, 12, 12, 11, 11, 11, 11, 12, 11, 11, 11, 11, 11, 11, 11, 12]
+  const volumes = []
+  let chapter = 1
+  for (let i = 0; i < sizes.length; i++) {
+    const chapters = []
+    for (let n = 0; n < sizes[i]; n++) chapters.push(String(chapter++))
+    volumes.push({ volume: String(i + 1), chapters })
+  }
+  return volumes
+}
+
+/** Volume → chapter numbers served by /manga/{id}/aggregate. */
+const AGGREGATES = {
+  [TOKYO.id]: { en: tokyoVolumes(), all: tokyoVolumes(), none: [] },
+  [CHOUJIN.id]: {
+    // Chapter 12.5 rides in volume 2 but never adds to the whole-chapter count;
+    // chapters 19 and 20 are in the "none" (not yet collected) volume.
+    en: [
+      { volume: '1', chapters: ['1', '2', '3', '4', '5', '6'] },
+      { volume: '2', chapters: ['7', '8', '9', '10', '11', '12', '12.5'] },
+      { volume: '3', chapters: ['13', '14', '15', '16', '17', '18'] }
+    ],
+    all: [
+      { volume: '1', chapters: ['1', '2', '3', '4', '5', '6'] },
+      { volume: '2', chapters: ['7', '8', '9', '10', '11', '12', '12.5'] },
+      { volume: '3', chapters: ['13', '14', '15', '16', '17', '18'] }
+    ],
+    none: ['19', '20']
+  },
+  [QUIET.id]: {
+    en: [{ volume: '1', chapters: ['1'] }, { volume: '2', chapters: ['2'] }],
+    all: [{ volume: '1', chapters: ['1'] }, { volume: '2', chapters: ['2'] }],
+    none: []
+  }
+}
+
+function aggregateBody(entry, language) {
+  const volumes = {}
+  const list = language === 'en' ? entry.en : entry.all
+  for (const volume of list) {
+    const chapters = {}
+    for (const chapter of volume.chapters) {
+      chapters[`${volume.volume}-${chapter}`] = {
+        chapter,
+        id: `${volume.volume}-${chapter}`,
+        count: 1,
+        others: []
+      }
+    }
+    volumes[volume.volume] = { volume: volume.volume, count: volume.chapters.length, chapters }
+  }
+  if (entry.none.length) {
+    const chapters = {}
+    for (const chapter of entry.none) chapters[`none-${chapter}`] = { chapter, id: `none-${chapter}`, count: 1, others: [] }
+    volumes.none = { volume: 'none', count: entry.none.length, chapters }
+  }
+  return { result: 'ok', volumes }
 }
 
 const json = (res, body, status = 200) => {
@@ -114,6 +175,15 @@ export async function startFakeMangaDex() {
       const entry = COVERS[id]
       if (!entry) return json(res, { result: 'error', errors: [{ status: 404, title: 'not_found' }] }, 404)
       return json(res, { result: 'ok', response: 'collection', data: entry.data, limit: 100, offset: 0, total: entry.data.length })
+    }
+
+    const aggregate = /^\/manga\/([^/]+)\/aggregate$/.exec(url.pathname)
+    if (req.method === 'GET' && aggregate) {
+      const id = decodeURIComponent(aggregate[1])
+      const entry = AGGREGATES[id]
+      if (!entry) return json(res, { result: 'error', errors: [{ status: 404, title: 'not_found' }] }, 404)
+      const language = url.searchParams.getAll('translatedLanguage[]').includes('en') ? 'en' : 'all'
+      return json(res, aggregateBody(entry, language))
     }
 
     res.writeHead(404)

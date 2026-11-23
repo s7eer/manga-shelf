@@ -18,7 +18,7 @@ import { lookupFailure, normalizeTitle, plausibleComicVineKey, type ComicVineSta
 import { ANILIST_GRAPHQL, ANILIST_MIN_INTERVAL_MS, anilistAuthorizeUrl, type AniListProgressInput, type AniListQuery, type AniListStatus } from '../shared/anilist'
 import { AniListClient, AniListService } from './anilist'
 import { MangaDexClient, MangaDexService } from './mangadex'
-import { MANGADEX_MIN_INTERVAL_MS, type MangaDexFillInput } from '../shared/mangadex'
+import { MANGADEX_MIN_INTERVAL_MS, type MangaDexFillInput, type MangaDexSplitInput } from '../shared/mangadex'
 import { isPathInside, resolveUpscalerLocation, UpscalerEngine } from './upscaler'
 import { UpscaleJobManager } from './upscale-jobs'
 import { EnhanceCache } from './enhance-cache'
@@ -1248,6 +1248,33 @@ function normalizeMangaDexFill(raw: unknown): MangaDexFillInput | null {
   }
 }
 
+/** Validate a "find volume split" request from the renderer. */
+function normalizeMangaDexSplit(raw: unknown): MangaDexSplitInput | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
+  const value = raw as Record<string, unknown>
+  const title = typeof value.title === 'string' ? value.title.trim().slice(0, 200) : ''
+  if (!title) return null
+  const chapterNumbers = Array.isArray(value.chapterNumbers)
+    ? [...new Set(value.chapterNumbers.filter((number): number is number =>
+        typeof number === 'number' && Number.isFinite(number) && number >= 0 && number <= 99999))].slice(0, 5000)
+    : []
+  if (!chapterNumbers.length) return null
+  const aliases = Array.isArray(value.aliases)
+    ? value.aliases.filter((alias): alias is string => typeof alias === 'string' && !!alias.trim())
+      .slice(0, 10).map((alias) => alias.trim().slice(0, 200))
+    : undefined
+  const anilistId = Number(value.anilistId)
+  return {
+    title,
+    ...(typeof value.folderName === 'string' && value.folderName.trim()
+      ? { folderName: value.folderName.trim().slice(0, 200) }
+      : {}),
+    ...(aliases?.length ? { aliases } : {}),
+    ...(Number.isSafeInteger(anilistId) && anilistId > 0 ? { anilistId } : {}),
+    chapterNumbers
+  }
+}
+
 /** MangaDex per-volume covers: one request from the renderer, every failure as a result. */
 function registerMangaDexIpc(): void {
   ipcMain.handle('mangadex:missing-covers', async (_event, raw) => {
@@ -1259,6 +1286,18 @@ function registerMangaDexIpc(): void {
       return await mangaDex.fillMissingCovers(input)
     } catch (error) {
       console.error('MangaDex cover lookup failed', error)
+      return lookupFailure(classifyError(error))
+    }
+  })
+  ipcMain.handle('mangadex:volume-split', async (_event, raw) => {
+    const input = normalizeMangaDexSplit(raw)
+    if (!input) {
+      return { ok: false, error: 'server', message: 'That volume split request was not valid.' } satisfies LookupResult<never>
+    }
+    try {
+      return await mangaDex.findVolumeSplit(input)
+    } catch (error) {
+      console.error('MangaDex volume split lookup failed', error)
       return lookupFailure(classifyError(error))
     }
   })

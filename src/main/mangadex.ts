@@ -20,13 +20,18 @@ import {
   MANGADEX_MIN_INTERVAL_MS,
   MANGADEX_UPLOADS,
   chooseCoverPerVolume,
+  chooseMangaDexVolumeSplit,
+  mapMangaDexAggregate,
   mapMangaDexCovers,
   mapMangaDexSearch,
   pickMangaDexManga,
+  type MangaDexAggregateVolume,
   type MangaDexCover,
   type MangaDexFillInput,
   type MangaDexFillResult,
-  type MangaDexManga
+  type MangaDexManga,
+  type MangaDexSplitFound,
+  type MangaDexSplitInput
 } from '../shared/mangadex'
 import { humanizeTitle, lookupFailure, normalizeTitle, type LookupErrorCode, type LookupResult } from '../shared/online'
 import { isMissingError, readTextWithRetry, writeTextDurablySync } from './fs-safe'
@@ -200,6 +205,18 @@ export class MangaDexClient {
     return covers
   }
 
+  /**
+   * Volume → chapters of one manga. `language` null asks for every language at
+   * once; a language code narrows the answer to that translation.
+   */
+  async mangaAggregate(mangaId: string, language: string | null, signal?: AbortSignal): Promise<MangaDexAggregateVolume[]> {
+    const query = new URLSearchParams()
+    if (language) query.set('translatedLanguage[]', language)
+    const suffix = query.size ? `?${query}` : ''
+    const body = await this.rawJson(`${this.apiBase}/manga/${encodeURIComponent(mangaId)}/aggregate${suffix}`, signal)
+    return mapMangaDexAggregate(body)
+  }
+
   private async rawJson(url: string, signal?: AbortSignal): Promise<unknown> {
     const { status, bytes } = await this.request(url, MAX_JSON, 'application/json', signal)
     if (status === 404) throw new LookupError('not-found')
@@ -242,13 +259,19 @@ interface CoversCacheEntry {
   covers: MangaDexCover[]
 }
 
+interface AggregateCacheEntry {
+  fetchedAt: number
+  volumes: MangaDexAggregateVolume[]
+}
+
 interface CacheFile {
   version: 1
   searches: Record<string, SearchCacheEntry>
   covers: Record<string, CoversCacheEntry>
+  aggregates: Record<string, AggregateCacheEntry>
 }
 
-const emptyCache = (): CacheFile => ({ version: 1, searches: {}, covers: {} })
+const emptyCache = (): CacheFile => ({ version: 1, searches: {}, covers: {}, aggregates: {} })
 const MAX_CACHE_ENTRIES = 80
 
 export interface MangaDexServiceOptions {
@@ -310,6 +333,18 @@ export class MangaDexService {
         }
         cache.covers[key.slice(0, 64)] = { fetchedAt, covers: list.slice(0, 600) }
       }
+      const aggregates = record(value.aggregates) ?? {}
+      for (const [key, entry] of Object.entries(aggregates)) {
+        const item = record(entry)
+        const fetchedAt = Number(item?.fetchedAt)
+        if (!item || !Array.isArray(item.volumes) || !Number.isFinite(fetchedAt) || fetchedAt < 0) continue
+        const volumes: MangaDexAggregateVolume[] = []
+        for (const raw of item.volumes) {
+          const volume = normalizeCachedAggregateVolume(raw)
+          if (volume) volumes.push(volume)
+        }
+        cache.aggregates[key.slice(0, 80)] = { fetchedAt, volumes: volumes.slice(0, 2000) }
+      }
       return cache
     } catch (error) {
       if (!isMissingError(error)) console.error('The MangaDex cache could not be read; it will be rebuilt', error)
@@ -328,6 +363,11 @@ export class MangaDexService {
       if (covers.length > MAX_CACHE_ENTRIES) {
         covers.sort((a, b) => b[1].fetchedAt - a[1].fetchedAt)
         this.cache.covers = Object.fromEntries(covers.slice(0, MAX_CACHE_ENTRIES))
+      }
+      const aggregates = Object.entries(this.cache.aggregates)
+      if (aggregates.length > MAX_CACHE_ENTRIES) {
+        aggregates.sort((a, b) => b[1].fetchedAt - a[1].fetchedAt)
+        this.cache.aggregates = Object.fromEntries(aggregates.slice(0, MAX_CACHE_ENTRIES))
       }
       writeTextDurablySync(this.cacheFile(), JSON.stringify(this.cache), {
         backupGenerations: 2,
@@ -375,6 +415,87 @@ export class MangaDexService {
   private storeCovers(mangaId: string, covers: MangaDexCover[]): void {
     this.cache.covers[mangaId] = { fetchedAt: this.now(), covers: covers.slice(0, 600) }
     this.persistCache()
+  }
+
+  private aggregateKey(mangaId: string, language: string | null): string {
+    return `${mangaId}:${language ?? 'all'}`
+  }
+
+  private cachedAggregate(mangaId: string, language: string | null): MangaDexAggregateVolume[] | null {
+    const entry = this.cache.aggregates[this.aggregateKey(mangaId, language)]
+    if (!entry || this.now() - entry.fetchedAt > MANGADEX_COVERS_CACHE_MS) return null
+    return entry.volumes
+  }
+
+  private storeAggregate(mangaId: string, language: string | null, volumes: MangaDexAggregateVolume[]): void {
+    this.cache.aggregates[this.aggregateKey(mangaId, language)] = {
+      fetchedAt: this.now(),
+      volumes: volumes.slice(0, 2000)
+    }
+    this.persistCache()
+  }
+
+  /**
+   * Chapter-to-volume split from MangaDex's aggregate endpoint. The English
+   * translation and the all-language answer are both read and the most complete
+   * consistent one wins. Returns null when the data fails the sanity checks.
+   */
+  async findVolumeSplit(input: MangaDexSplitInput, signal?: AbortSignal): Promise<LookupResult<MangaDexSplitFound | null>> {
+    const chapterNumbers = [...new Set(
+      input.chapterNumbers.filter((number) => Number.isFinite(number) && number >= 0 && number <= 99999)
+    )].slice(0, 5000)
+    if (!chapterNumbers.length) return { ok: true, value: null }
+    try {
+      let mangas = this.cachedSearch(input.title)
+      if (!mangas) {
+        mangas = await this.client.searchManga(humanizeTitle(input.title).slice(0, 100), signal)
+        if (!mangas.length && input.folderName && normalizeTitle(input.folderName) !== normalizeTitle(input.title)) {
+          mangas = await this.client.searchManga(humanizeTitle(input.folderName).slice(0, 100), signal)
+        }
+        this.storeSearch(input.title, mangas)
+      }
+      const match = pickMangaDexManga(mangas, {
+        title: input.title,
+        folderName: input.folderName,
+        aliases: input.aliases,
+        anilistId: input.anilistId
+      })
+      if (!match) return { ok: true, value: null }
+
+      const sources: MangaDexAggregateVolume[][] = []
+      let lastError: LookupErrorCode | null = null
+      for (const language of ['en', null] as const) {
+        try {
+          let volumes = this.cachedAggregate(match.manga.id, language)
+          if (!volumes) {
+            volumes = await this.client.mangaAggregate(match.manga.id, language, signal)
+            this.storeAggregate(match.manga.id, language, volumes)
+          }
+          if (volumes.length) sources.push(volumes)
+        } catch (error) {
+          const code = classifyError(error, signal?.aborted)
+          if (code === 'cancelled') throw error
+          lastError = code
+          // Offline, slow or throttled: asking the second variant only repeats the wait.
+          if (code === 'offline' || code === 'timeout' || code === 'rate-limited') break
+        }
+      }
+      if (!sources.length) return lastError ? lookupFailure(lastError) : { ok: true, value: null }
+      const split = chooseMangaDexVolumeSplit(sources, chapterNumbers)
+      if (!split) return { ok: true, value: null }
+      return {
+        ok: true,
+        value: {
+          volumeMap: split.volumeMap,
+          volumes: split.volumes,
+          chapters: split.chapters,
+          mangaId: match.manga.id,
+          mangaTitle: match.manga.title
+        }
+      }
+    } catch (error) {
+      return lookupFailure(classifyError(error, signal?.aborted))
+    }
   }
 
   /**
@@ -485,4 +606,16 @@ function normalizeCachedCover(raw: unknown): MangaDexCover | null {
   if (!Number.isFinite(volume) || volume <= 0 || volume > 9999) return null
   if (!/^[A-Za-z0-9_.-]{1,160}$/.test(fileName) || fileName.includes('..')) return null
   return { volume, locale: locale.slice(0, 20), fileName }
+}
+
+function normalizeCachedAggregateVolume(raw: unknown): MangaDexAggregateVolume | null {
+  const item = record(raw)
+  if (!item) return null
+  const volume = Number(item.volume)
+  if (!Number.isInteger(volume) || volume < 1 || volume > 9999) return null
+  if (!Array.isArray(item.chapters)) return null
+  const chapters = [...new Set(
+    item.chapters.filter((chapter): chapter is number => typeof chapter === 'number' && Number.isFinite(chapter) && chapter >= 0 && chapter <= 99999)
+  )].sort((a, b) => a - b)
+  return { volume, chapters: chapters.slice(0, 5000) }
 }

@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import type { Bookmark, Chapter, Library, LibraryRecoveryInfo, Progress, ReaderPrefs, ScanResult, Series, Variant } from '../../../shared/types'
 import { emptyLibrary } from '../../../shared/types'
 import type { AniListMetadata } from '../../../shared/anilist'
+import type { VolumeMapSource } from '../../../shared/online'
 import type {
   DownloadChapter,
   DownloadFolderStatus,
@@ -28,6 +29,8 @@ export interface ChapterMeta {
 export interface AddSeriesOptions {
   aliases?: string[]
   downloadSource?: DownloadSource
+  /** Where the volume map came from (known map, online split, or the reader). */
+  volumeMapSource?: VolumeMapSource
 }
 
 /** A downloaded series name that could mean more than one library series. */
@@ -63,9 +66,10 @@ export interface LibraryActions {
   setCustomCover(seriesId: string, volume: number, name: string | null): void
   /**
    * Apply online covers and/or a volume split in one update. Returns an undo function
-   * that restores the previous map and covers (used by the automatic lookup notice).
+   * that restores the previous map, its source and covers (used by the automatic
+   * lookup notice and "Update volume split").
    */
-  applyOnlineInfo(seriesId: string, info: { volumeMap?: number[]; covers?: Record<string, string>; anilist?: AniListMetadata }): () => void
+  applyOnlineInfo(seriesId: string, info: { volumeMap?: number[]; volumeMapSource?: VolumeMapSource; covers?: Record<string, string>; anilist?: AniListMetadata }): () => void
   /** Store AniList metadata (and its cover only when the reader has none). */
   applyAniListInfo(seriesId: string, metadata: AniListMetadata, cover?: { volume: number; name: string } | null): void
   /**
@@ -444,6 +448,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         readingDirection: 'rtl',
         chapters: mergeChapters([], scan),
         addedAt: Date.now(),
+        ...(volumeMap && options?.volumeMapSource ? { volumeMapSource: options.volumeMapSource } : {}),
         ...(aliases.length ? { aliases } : {}),
         ...(options?.downloadSource ? { downloadSource: { ...options.downloadSource } } : {}),
         ...(customCovers && Object.keys(customCovers).length ? { customCovers: { ...customCovers } } : {})
@@ -615,6 +620,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       const before = latest.current.series.find((series) => series.id === seriesId)
       if (!before) return () => undefined
       const previousMap = before.volumeMap
+      const previousSource = before.volumeMapSource
       const previousAniList = before.anilist
       const previousCovers = { ...(before.customCovers ?? {}) }
       const appliedCovers = info.covers ?? {}
@@ -626,7 +632,10 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       const nextCovers = { ...previousCovers, ...appliedCovers }
       mapSeries(seriesId, (series) => {
         const next: Series = { ...series }
-        if (info.volumeMap) next.volumeMap = [...info.volumeMap]
+        if (info.volumeMap) {
+          next.volumeMap = [...info.volumeMap]
+          if (info.volumeMapSource) next.volumeMapSource = info.volumeMapSource
+        }
         if (Object.keys(nextCovers).length) next.customCovers = nextCovers
         if (info.anilist) next.anilist = { ...info.anilist }
         return next
@@ -643,6 +652,8 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         }
         mapSeries(seriesId, (series) => {
           const next: Series = { ...series, volumeMap: previousMap }
+          if (previousSource) next.volumeMapSource = previousSource
+          else delete next.volumeMapSource
           if (previousAniList) next.anilist = previousAniList
           else delete next.anilist
           if (Object.keys(currentCovers).length) next.customCovers = currentCovers
@@ -892,12 +903,17 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     // A second copy of the event may have arrived while settings were loading.
     const duplicate = latest.current.series.find(sameSeries)
     if (duplicate) return duplicate
+    const defaultMap = scan.suggestedVolumeMap ?? knownVolumeMap(scan.folderName)
     const series = actions.addSeries(
       scan,
       scan.folderName,
-      scan.suggestedVolumeMap ?? knownVolumeMap(scan.folderName),
+      defaultMap,
       undefined,
-      { downloadSource: source, aliases: source ? [source.name] : [] }
+      {
+        downloadSource: source,
+        aliases: source ? [source.name] : [],
+        ...(defaultMap ? { volumeMapSource: 'known' as const } : {})
+      }
     )
     if (!autoLookup) {
       showNotice(`Added: ${series.title}`)
@@ -1053,9 +1069,13 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
 
   const findOnlineInfoForAll = useCallback((): void => {
     if (!hasBackend() || bulkRunning.current) return
-    const targets = latest.current.series.filter((series) => series.chapters.length > 0 && volumesWithoutCover(series).length > 0)
+    const needsSplit = (series: Series): boolean =>
+      (!series.volumeMap || series.volumeMap.length === 0) && series.volumeMapSource !== 'manual'
+    const targets = latest.current.series.filter((series) =>
+      series.chapters.length > 0 && (volumesWithoutCover(series).length > 0 || needsSplit(series))
+    )
     if (!targets.length) {
-      showNotice('Online info: every series already has covers.')
+      showNotice('Online info: every series already has covers and volume splits.')
       return
     }
     bulkRunning.current = true

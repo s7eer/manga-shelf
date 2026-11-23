@@ -8,11 +8,11 @@
  *   1. Which ComicVine edition, if any, is certainly this series?
  *   2. Which chapter-to-volume split, if any, can be applied without asking?
  */
-import type { OnlineCandidate } from './online'
+import type { OnlineCandidate, VolumeMapSource } from './online'
 import { normalizeTitle } from './online'
 import { ANILIST_AUTO_MATCH, pickAniListMedia, type AniListMatchInfo, type AniListMedia } from './anilist'
 
-export type SplitSource = 'known' | 'wikipedia'
+export type SplitSource = 'known' | 'wikipedia' | 'mangadex'
 
 export interface OnlineSplit {
   volumeMap: number[]
@@ -63,14 +63,17 @@ export function issueCountMatches(
 }
 
 /**
- * The split to trust: the built-in map from known-series.ts always counts, while a
- * Wikipedia split counts only when its chapter total equals the folder's whole-number
- * chapter count. Returns null when neither is trustworthy.
+ * The split to trust, in priority order: the built-in map from known-series.ts
+ * always counts, a Wikipedia split counts only when its chapter total equals the
+ * folder's whole-number chapter count, and a MangaDex split counts when it was
+ * built for this folder (the main process already rejected partial or unordered
+ * answers). Returns null when none is trustworthy.
  */
 export function chooseVolumeSplit(
   knownMap: number[] | null,
   wikiSplit: number[] | null,
-  chapterNumbers: readonly number[]
+  chapterNumbers: readonly number[],
+  mangaDexSplit: number[] | null = null
 ): OnlineSplit | null {
   if (knownMap?.length) return { volumeMap: [...knownMap], source: 'known' }
   if (wikiSplit?.length) {
@@ -78,7 +81,24 @@ export function chooseVolumeSplit(
     const total = wikiSplit.reduce((sum, size) => sum + size, 0)
     if (chapters > 0 && total === chapters) return { volumeMap: [...wikiSplit], source: 'wikipedia' }
   }
+  if (mangaDexSplit?.length) return { volumeMap: [...mangaDexSplit], source: 'mangadex' }
   return null
+}
+
+/**
+ * True when an automatic lookup may apply its split. A map the reader edited by
+ * hand is never touched, and an existing different split (built-in, Wikipedia or
+ * MangaDex) is never replaced; an identical split may be re-applied so the notice
+ * and the recorded source stay accurate.
+ */
+export function mayReplaceVolumeSplit(
+  existing: { volumeMap?: number[] | null; volumeMapSource?: VolumeMapSource },
+  next: { volumeMap: number[]; source: SplitSource } | null
+): boolean {
+  if (!next) return false
+  if (existing.volumeMapSource === 'manual') return false
+  if (!existing.volumeMap?.length) return true
+  return JSON.stringify(existing.volumeMap) === JSON.stringify(next.volumeMap)
 }
 
 /**
@@ -118,11 +138,18 @@ export function chooseCandidate(
   knownMap?: number[] | null
   /** Split parsed from Wikipedia, when one was found. */
   wikiSplit?: number[] | null
+  /** Split built from MangaDex's aggregate endpoint, when one was found. */
+  mangaDexSplit?: number[] | null
 }
 
 /** Decide which online results, if any, may be applied without asking the reader. */
 export function decideOnlineInfo(input: OnlineDecisionInput): OnlineDecision {
-  const split = chooseVolumeSplit(input.knownMap ?? null, input.wikiSplit ?? null, input.chapterNumbers)
+  const split = chooseVolumeSplit(
+    input.knownMap ?? null,
+    input.wikiSplit ?? null,
+    input.chapterNumbers,
+    input.mangaDexSplit ?? null
+  )
   const candidate = chooseCandidate(
     input.candidates,
     input.title,

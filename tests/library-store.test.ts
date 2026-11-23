@@ -49,8 +49,28 @@ describe('library store durability', () => {
     }
   })
 
-  it('writes atomically and keeps the previous copy as .bak', async () => {
+  it('keeps the source of a volume split across saves and loads', async () => {
     const directory = temporaryDirectory()
+    try {
+      const store = new LibraryStore(directory)
+      const library = libraryWith('Choujin X')
+      library.series[0].volumeMap = [6, 6, 6]
+      library.series[0].volumeMapSource = 'mangadex'
+      await store.save(library)
+      const loaded = store.load().library
+      expect(loaded.series[0].volumeMap).toEqual([6, 6, 6])
+      expect(loaded.series[0].volumeMapSource).toBe('mangadex')
+      // Libraries saved before this field keep loading with no source.
+      const old = libraryWith('Older library')
+      old.series[0].volumeMap = [10, 10]
+      await store.save(old)
+      expect(store.load().library.series[0].volumeMapSource).toBeUndefined()
+    } finally {
+      rmSync(directory, { recursive: true, force: true })
+    }
+  })
+
+  it('writes atomically and keeps the previous copy as .bak', async () => {    const directory = temporaryDirectory()
     try {
       const store = new LibraryStore(directory)
       await store.save(libraryWith('First', 3))

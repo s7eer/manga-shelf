@@ -1,6 +1,6 @@
 import type { AniListMetadata, AniListProgressInput, AniListQuery, AniListSearchResult, AniListStatus, AniListSyncState } from './anilist'
-import type { ComicVineStatus, CoverDownloadProgress, CoverDownloadResult, LookupResult, OnlineSearch } from './online'
-import type { MangaDexFillInput, MangaDexFillResult } from './mangadex'
+import type { ComicVineStatus, CoverDownloadProgress, CoverDownloadResult, LookupResult, OnlineSearch, VolumeMapSource } from './online'
+import type { MangaDexFillInput, MangaDexFillResult, MangaDexSplitFound, MangaDexSplitInput } from './mangadex'
 import type {
   DownloadChapter,
   DownloadFolder,
@@ -73,6 +73,11 @@ export interface Series {
   rootPath: string
   /** Whole-number chapters per volume; null = groups of 10. */
   volumeMap: number[] | null
+  /**
+   * Where volumeMap came from. Absent in older libraries; a missing source with a
+   * non-null map is treated as the reader's own split and never replaced.
+   */
+  volumeMapSource?: VolumeMapSource
   spreadOffset: boolean
   readingDirection: ReadingDirection
   chapters: Chapter[]
@@ -513,6 +518,11 @@ export interface MangaShelfApi {
    * lists only volume 1). The covers are stored and returned, nothing is applied.
    */
   findMissingCovers(input: MangaDexFillInput): Promise<LookupResult<MangaDexFillResult>>
+  /**
+   * Chapter-to-volume split from MangaDex's aggregate endpoint, checked against the
+   * folder's chapters. Nothing is applied; null means no trustworthy answer.
+   */
+  findVolumeSplit(input: MangaDexSplitInput): Promise<LookupResult<MangaDexSplitFound | null>>
 
   /* AniList: metadata needs no account; progress sync uses an optional token. */
   /** Weekly-cached metadata lookup; match is null when the reader should choose an entry. */

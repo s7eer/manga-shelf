@@ -71,6 +71,35 @@ export interface MangaDexFillInput {
   volumes: number[]
 }
 
+/** What the renderer asks for a chapter-to-volume split. */
+export interface MangaDexSplitInput {
+  title: string
+  folderName?: string
+  aliases?: string[]
+  anilistId?: number | null
+  /** Chapter numbers in the folder; fractional extras such as 31.5 are allowed. */
+  chapterNumbers: number[]
+}
+
+/** A volume split built from the aggregate endpoint, checked against the folder. */
+export interface MangaDexSplitFound {
+  /** Whole-number library chapters per volume. */
+  volumeMap: number[]
+  /** Volume labels in the aggregate (for example 1..17). */
+  volumes: number[]
+  /** Whole library chapters the split covers. */
+  chapters: number
+  mangaId: string
+  mangaTitle: string
+}
+
+/** One volume of GET /manga/{id}/aggregate, reduced to its chapter numbers. */
+export interface MangaDexAggregateVolume {
+  volume: number
+  /** Every chapter number listed in the volume, fractional extras included. */
+  chapters: number[]
+}
+
 export interface MangaDexFillResult {
   mangaId: string
   /** The chosen MangaDex entry's title. */
@@ -192,6 +221,175 @@ export function mapMangaDexCovers(body: unknown): MangaDexCover[] {
     if (cover) covers.push(cover)
   }
   return covers
+}
+
+const CHAPTER_NUMBER = /^\d{1,5}(?:\.\d{1,3})?$/
+
+/** A chapter label as a number ("12", "12.5"), or null for extras and junk. */
+export function parseMangaDexChapter(value: unknown): number | null {
+  if (typeof value !== 'string' && typeof value !== 'number') return null
+  const raw = String(value).trim().replace(/^0+(?=\d)/, '')
+  if (!CHAPTER_NUMBER.test(raw)) return null
+  const chapter = Number(raw)
+  return Number.isFinite(chapter) && chapter >= 0 && chapter <= 99999 ? chapter : null
+}
+
+/**
+ * Volumes of a GET /manga/{id}/aggregate response: volume labels in order with
+ * their chapter numbers. The "none" volume (chapters not collected in a book) is
+ * ignored, as are fractional volume labels and chapters without a number.
+ */
+export function mapMangaDexAggregate(body: unknown): MangaDexAggregateVolume[] {
+  const volumes = record(record(body)?.volumes)
+  if (!volumes) return []
+  const found = new Map<number, Set<number>>()
+  for (const [key, raw] of Object.entries(volumes)) {
+    if (/^(?:none|no volume|unknown)$/i.test(key.trim())) continue
+    const item = record(raw)
+    const volume = parseMangaDexVolume(item?.volume ?? key)
+    if (volume === null || !Number.isInteger(volume) || volume < 1) continue
+    const chapters = found.get(volume) ?? new Set<number>()
+    for (const [chapterKey, chapterRaw] of Object.entries(record(item?.chapters) ?? {})) {
+      const chapter = parseMangaDexChapter(record(chapterRaw)?.chapter ?? chapterKey)
+      if (chapter !== null) chapters.add(chapter)
+    }
+    found.set(volume, chapters)
+  }
+  return [...found.entries()]
+    .map(([volume, chapters]) => ({ volume, chapters: [...chapters].sort((a, b) => a - b) }))
+    .sort((a, b) => a.volume - b.volume)
+}
+
+/** Union of several language results, volume by volume (used when they agree). */
+export function mergeMangaDexAggregates(sources: readonly (readonly MangaDexAggregateVolume[])[]): MangaDexAggregateVolume[] {
+  const merged = new Map<number, Set<number>>()
+  for (const source of sources) {
+    for (const entry of source) {
+      const chapters = merged.get(entry.volume) ?? new Set<number>()
+      for (const chapter of entry.chapters) chapters.add(chapter)
+      merged.set(entry.volume, chapters)
+    }
+  }
+  return [...merged.entries()]
+    .map(([volume, chapters]) => ({ volume, chapters: [...chapters].sort((a, b) => a - b) }))
+    .sort((a, b) => a.volume - b.volume)
+}
+
+const wholeNumbers = (numbers: readonly number[]): number[] =>
+  numbers.filter((number) => Number.isInteger(number) && number >= 0)
+
+/**
+ * Turn aggregate volumes into the app's whole-chapters-per-volume map, or null
+ * when the data cannot be trusted:
+ *  - volume labels must run 1, 2, 3… with no internal gap (a gap would shift
+ *    every later volume),
+ *  - chapters must strictly increase from one volume to the next,
+ *  - every volume in the middle of the library must hold at least one whole
+ *    library chapter (otherwise numbering would silently shift),
+ *  - the split must cover at least half of the folder's whole chapters.
+ * Fractional chapters never add to a size: buildVolumes joins them to the whole
+ * chapter before them, exactly like a typed split.
+ */
+export function buildMangaDexVolumeSplit(
+  volumes: readonly MangaDexAggregateVolume[],
+  chapterNumbers: readonly number[]
+): number[] | null {
+  if (!volumes.length) return null
+  const library = new Set(wholeNumbers(chapterNumbers))
+  const totalWhole = library.size
+  if (!totalWhole) return null
+
+  const sorted = [...volumes].sort((a, b) => a.volume - b.volume)
+  let previousChapter = Number.NEGATIVE_INFINITY
+  let covered = 0
+  const counts: number[] = []
+  for (let index = 0; index < sorted.length; index++) {
+    const entry = sorted[index]
+    if (entry.volume !== index + 1) return null
+    if (!entry.chapters.length) return null
+    let wholeInVolume = 0
+    let libraryInVolume = 0
+    let lastInVolume = previousChapter
+    for (const chapter of [...entry.chapters].sort((a, b) => a - b)) {
+      if (chapter <= lastInVolume) return null
+      lastInVolume = chapter
+      if (Number.isInteger(chapter)) wholeInVolume++
+      if (library.has(chapter) && Number.isInteger(chapter)) {
+        covered++
+        libraryInVolume++
+      }
+    }
+    if (!wholeInVolume) return null
+    counts.push(libraryInVolume)
+    previousChapter = lastInVolume
+  }
+
+  // The folder must start at volume 1 and cannot skip a volume in the middle:
+  // the positional map cannot express a missing book, so refuse the whole split.
+  if (!counts.length || counts[0] === 0) return null
+  const lastCovered = counts.reduce((last, count, index) => (count > 0 ? index : last), -1)
+  if (lastCovered < 0) return null
+  for (let index = 0; index <= lastCovered; index++) if (counts[index] === 0) return null
+  const volumeMap = counts.slice(0, lastCovered + 1)
+
+  if (covered / totalWhole < 0.5) return null
+  return volumeMap
+}
+
+/** Whole library chapters covered by an aggregate, before sanity checks. */
+function coveredChapters(volumes: readonly MangaDexAggregateVolume[], chapterNumbers: readonly number[]): number {
+  const library = new Set(wholeNumbers(chapterNumbers))
+  let covered = 0
+  for (const entry of volumes) for (const chapter of entry.chapters) if (library.has(chapter)) covered++
+  return covered
+}
+
+export interface MangaDexChosenSplit {
+  volumeMap: number[]
+  /** Volume labels of the chosen aggregate. */
+  volumes: number[]
+  /** Whole library chapters covered. */
+  chapters: number
+}
+
+/**
+ * The best split out of several language answers: each answer and their union are
+ * candidates; the one covering the most library chapters wins, and on a tie the
+ * first answer (English) is preferred. Answers that disagree make the union
+ * non-monotonic, so it is rejected and the most complete single answer is used.
+ */
+export function chooseMangaDexVolumeSplit(
+  sources: readonly (readonly MangaDexAggregateVolume[])[],
+  chapterNumbers: readonly number[]
+): MangaDexChosenSplit | null {
+  if (!sources.length) return null
+  const candidates: { volumes: MangaDexAggregateVolume[]; order: number }[] = sources.map((volumes, order) => ({
+    volumes: [...volumes],
+    order
+  }))
+  if (sources.length > 1) candidates.push({ volumes: mergeMangaDexAggregates(sources), order: 0 })
+  let best: (MangaDexChosenSplit & { order: number }) | null = null
+  for (const candidate of candidates) {
+    const volumeMap = buildMangaDexVolumeSplit(candidate.volumes, chapterNumbers)
+    if (!volumeMap) continue
+    const chosen: MangaDexChosenSplit & { order: number } = {
+      volumeMap,
+      volumes: candidate.volumes.map((entry) => entry.volume),
+      chapters: coveredChapters(candidate.volumes, chapterNumbers),
+      order: candidate.order
+    }
+    if (
+      !best
+      || chosen.chapters > best.chapters
+      || (chosen.chapters === best.chapters && chosen.volumeMap.length > best.volumeMap.length)
+      || (chosen.chapters === best.chapters && chosen.volumeMap.length === best.volumeMap.length && chosen.order < best.order)
+    ) {
+      best = chosen
+    }
+  }
+  if (!best) return null
+  const { order: _order, ...value } = best
+  return value
 }
 
 const localeRank = (locale: string): number => {

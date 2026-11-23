@@ -1,12 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Chapter } from '../../../shared/types'
-import type { LookupResult, OnlineSearch } from '../../../shared/online'
+import type { LookupResult, OnlineSearch, VolumeMapSource } from '../../../shared/online'
+import type { MangaDexSplitFound } from '../../../shared/mangadex'
+import { wholeChapterCount } from '../../../shared/auto-lookup'
 import { buildVolumes, parseVolumeMap } from '../../../shared/volumes'
+import { hasBackend } from '../state/library'
 import { plural } from './common'
 
 export interface OnlineApply {
   /** undefined = keep the current split. */
   volumeMap?: number[]
+  /** Where the applied split came from ('manual' after an edit). */
+  volumeMapSource?: VolumeMapSource
   /** volume (as a string) → stored cover file name. */
   covers: Record<string, string>
   failedCovers: number
@@ -22,6 +27,10 @@ interface Props {
   knownMap: number[] | null
   /** Prefix for stored cover file names (the series id, or a temporary one while adding). */
   coverPrefix: string
+  /** Names used to find the right MangaDex entry. */
+  folderName?: string
+  aliases?: string[]
+  anilistId?: number | null
   onApply(result: OnlineApply): void
   onSkip(): void
   onBack?(): void
@@ -46,7 +55,7 @@ const failed = <T,>(): LookupResult<T> => ({ ok: false, error: 'server', message
  * Review panel for "smart add": cover candidates from ComicVine, the chapter split
  * from Wikipedia, both optional. Nothing is applied until the user confirms.
  */
-export function OnlineReview({ mode, title, chapters, currentMap, knownMap, coverPrefix, onApply, onSkip, onBack }: Props) {
+export function OnlineReview({ mode, title, chapters, currentMap, knownMap, coverPrefix, folderName, aliases, anilistId, onApply, onSkip, onBack }: Props) {
   const [phase, setPhase] = useState<Phase>('searching')
   const [filling, setFilling] = useState(false)
   const [search, setSearch] = useState<OnlineSearch | null>(null)
@@ -54,6 +63,9 @@ export function OnlineReview({ mode, title, chapters, currentMap, knownMap, cove
   const [volumes, setVolumes] = useState<Record<number, LookupResult<number[]> | 'loading'>>({})
   const [splitText, setSplitText] = useState('')
   const [splitNote, setSplitNote] = useState('')
+  const [splitSource, setSplitSource] = useState<VolumeMapSource | null>(null)
+  const [mangaDexSplit, setMangaDexSplit] = useState<MangaDexSplitFound | null>(null)
+  const [lookingUpSplit, setLookingUpSplit] = useState(false)
   const [useCovers, setUseCovers] = useState(false)
   const [useSplit, setUseSplit] = useState(false)
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null)
@@ -61,6 +73,7 @@ export function OnlineReview({ mode, title, chapters, currentMap, knownMap, cove
   const [message, setMessage] = useState('')
   const job = useRef<string | null>(null)
   const mounted = useRef(true)
+  const splitTouched = useRef(false)
   const volumesRef = useRef<Record<number, LookupResult<number[]> | 'loading'>>({})
   const selectedRef = useRef<number | null>(null)
   const setVolumeEntry = (id: number, value: LookupResult<number[]> | 'loading') => {
@@ -103,6 +116,9 @@ export function OnlineReview({ mode, title, chapters, currentMap, knownMap, cove
     setVolumes({})
     setSelected(null)
     selectedRef.current = null
+    splitTouched.current = false
+    setMangaDexSplit(null)
+    setLookingUpSplit(false)
     const empty: OnlineSearch = { hasKey: false, candidates: null, split: failed() }
     const result = await call(() => window.mangaShelf.searchOnline(title), empty)
     if (!mounted.current) return
@@ -113,13 +129,40 @@ export function OnlineReview({ mode, title, chapters, currentMap, knownMap, cove
     const prefill = wiki ? knownMap ?? wiki : null
     setSplitText(prefill?.join(', ') ?? '')
     setUseSplit(!!prefill)
+    setSplitSource(prefill ? (knownMap ? 'known' : 'wikipedia') : null)
     setSplitNote(knownMap && wiki && !sameMap(knownMap, wiki)
       ? 'Wikipedia lists a different split; the known split for this series is shown.'
       : '')
     setUseCovers(false)
     setPhase('review')
     if (result.candidates?.ok && result.candidates.value[0]) choose(result.candidates.value[0].id)
-  }, [title, knownMap, choose])
+
+    // Wikipedia counts only when its chapter total matches the folder; otherwise ask
+    // MangaDex's aggregate endpoint, which also covers long ongoing series well.
+    const wholeChapters = wholeChapterCount(chapters.map((chapter) => chapter.number))
+    const wikiConfident = !!wiki && sum(wiki) === wholeChapters
+    if (!knownMap && !wikiConfident && chapters.length && hasBackend()) {
+      setLookingUpSplit(true)
+      const found = await call(() => window.mangaShelf.findVolumeSplit({
+        title,
+        ...(folderName ? { folderName } : {}),
+        ...(aliases?.length ? { aliases } : {}),
+        ...(anilistId ? { anilistId } : {}),
+        chapterNumbers: chapters.map((chapter) => chapter.number)
+      }), failed<MangaDexSplitFound | null>())
+      if (!mounted.current) return
+      setLookingUpSplit(false)
+      if (found.ok && found.value) {
+        setMangaDexSplit(found.value)
+        if (!splitTouched.current) {
+          setSplitText(found.value.volumeMap.join(', '))
+          setUseSplit(true)
+          setSplitSource('mangadex')
+          setSplitNote('')
+        }
+      }
+    }
+  }, [title, chapters, knownMap, choose, folderName, aliases, anilistId])
 
   useEffect(() => {
     void runSearch()
@@ -162,6 +205,7 @@ export function OnlineReview({ mode, title, chapters, currentMap, knownMap, cove
     setError('')
     setMessage('')
     const volumeMap = splitReady ? parsedSplit.map! : undefined
+    const volumeMapSource = volumeMap ? splitSource ?? 'manual' : undefined
     const volumeNumbers = buildVolumes(chapters as Chapter[], volumeMap ?? currentMap).map((volume) => volume.number)
     let covers: Record<string, string> = {}
     let failedCovers = 0
@@ -198,7 +242,7 @@ export function OnlineReview({ mode, title, chapters, currentMap, knownMap, cove
       setMessage('')
       if (extra.ok) covers = { ...covers, ...extra.value.covers }
     }
-    onApply({ volumeMap, covers, failedCovers })
+    onApply({ volumeMap, volumeMapSource, covers, failedCovers })
   }
 
   const cancel = () => {
@@ -265,23 +309,34 @@ export function OnlineReview({ mode, title, chapters, currentMap, knownMap, cove
 
           <section className="review-section" aria-labelledby="review-split">
             <h3 id="review-split" className="review-head">Chapters per volume</h3>
-            {split && !split.ok ? (
-              <p className="review-warning" role="status" data-testid="split-error">{split.message}</p>
-            ) : !splitFound ? (
-              <p className="dialog-note" data-testid="split-missing">No chapter list was found on Wikipedia. You can type the split yourself below or later in Series settings.</p>
-            ) : (
+            {splitSource === 'mangadex' && mangaDexSplit ? (
               <p className="micro" data-testid="split-source">
-                {splitFound ? <>From Wikipedia: &#8220;{splitFound.source}&#8221; · {plural(splitFound.volumeMap.length, 'volume')}, {plural(sum(splitFound.volumeMap), 'chapter')}. </> : null}
-                Your folder has {plural(wholeChapters, 'chapter')}.
+                From MangaDex: &#8220;{mangaDexSplit.mangaTitle}&#8221; · {plural(mangaDexSplit.volumeMap.length, 'volume')}, {plural(mangaDexSplit.chapters, 'chapter')}.
               </p>
+            ) : split && !split.ok ? (
+              <p className="review-warning" role="status" data-testid="split-error">{split.message}</p>
+            ) : splitFound ? (
+              <p className="micro" data-testid="split-source">
+                From Wikipedia: &#8220;{splitFound.source}&#8221; · {plural(splitFound.volumeMap.length, 'volume')}, {plural(sum(splitFound.volumeMap), 'chapter')}.
+                {' '}Your folder has {plural(wholeChapters, 'chapter')}.
+              </p>
+            ) : lookingUpSplit ? (
+              <p className="dialog-note" role="status" data-testid="split-missing">Checking MangaDex for a volume list&#8230;</p>
+            ) : (
+              <p className="dialog-note" data-testid="split-missing">No chapter list was found on Wikipedia or MangaDex. You can type the split yourself below or later in Series settings.</p>
             )}
             {splitNote && <p className="micro">{splitNote}</p>}
             <textarea rows={2} value={splitText} data-testid="split-text" disabled={busy} aria-label="Chapters per volume"
-              placeholder="For example 10, 12, 12" onChange={(e) => { setSplitText(e.target.value); if (e.target.value.trim()) setUseSplit(true) }} />
+              placeholder="For example 10, 12, 12" onChange={(e) => {
+                splitTouched.current = true
+                setSplitSource(e.target.value.trim() ? 'manual' : null)
+                setSplitText(e.target.value)
+                if (e.target.value.trim()) setUseSplit(true)
+              }} />
             {useSplit && parsedSplit.error && <span className="micro review-invalid">{parsedSplit.error}</span>}
             <label className="check">
               <input type="checkbox" data-testid="use-split" checked={useSplit} disabled={busy || !splitText.trim()}
-                onChange={(e) => setUseSplit(e.target.checked)} />
+                onChange={(e) => { splitTouched.current = true; setUseSplit(e.target.checked) }} />
               Use this volume split{splitReady ? ` (${plural(volumeCount, 'volume')})` : ''}
             </label>
           </section>
