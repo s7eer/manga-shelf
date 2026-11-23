@@ -30,6 +30,15 @@ function normalizeSettings(raw: unknown): AppSettings {
     // On by default; only an explicit false turns it off.
     autoLookupOnline: value.autoLookupOnline !== false
   }
+  if (typeof value.anilistClientId === 'string' && /^\d{1,20}$/.test(value.anilistClientId)) {
+    settings.anilistClientId = value.anilistClientId
+  }
+  if (typeof value.anilistUserName === 'string' && value.anilistUserName.trim()) {
+    settings.anilistUserName = value.anilistUserName.trim().slice(0, 40)
+  }
+  if (typeof value.anilistUserId === 'number' && Number.isSafeInteger(value.anilistUserId) && value.anilistUserId > 0) {
+    settings.anilistUserId = value.anilistUserId
+  }
   if (typeof value.autoImportFolder === 'string' && value.autoImportFolder) settings.autoImportFolder = value.autoImportFolder
   if (Array.isArray(value.autoImportKnown)) {
     settings.autoImportKnown = value.autoImportKnown.filter((name): name is string => typeof name === 'string').slice(0, 10_000)
@@ -64,6 +73,13 @@ const keyBlob = (raw: unknown): string | undefined => {
   return typeof value === 'string' && /^[A-Za-z0-9+/=]{8,4096}$/.test(value) ? value : undefined
 }
 
+/** Encrypted AniList token (a JWT encrypted by safeStorage, stored as base64). */
+const tokenBlob = (raw: unknown): string | undefined => {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined
+  const value = (raw as Record<string, unknown>).anilistToken
+  return typeof value === 'string' && /^[A-Za-z0-9+/=]{8,8192}$/.test(value) ? value : undefined
+}
+
 /**
  * Structural check for a settings file. Invalid window geometry is not damage
  * (it is dropped by normalizeSettings), but a non-object or wrongly typed
@@ -77,11 +93,15 @@ function validSettings(raw: unknown): raw is Record<string, unknown> {
   if (raw.upscaleOutputFolder !== undefined && typeof raw.upscaleOutputFolder !== 'string') return false
   if (raw.upscaleModel !== undefined && typeof raw.upscaleModel !== 'string') return false
   if (raw.comicVineKey !== undefined && typeof raw.comicVineKey !== 'string') return false
+  if (raw.anilistToken !== undefined && typeof raw.anilistToken !== 'string') return false
+  if (raw.anilistClientId !== undefined && typeof raw.anilistClientId !== 'string') return false
+  if (raw.anilistUserName !== undefined && typeof raw.anilistUserName !== 'string') return false
+  if (raw.anilistUserId !== undefined && typeof raw.anilistUserId !== 'number') return false
   if (raw.window !== undefined && raw.window !== null && !isObject(raw.window)) return false
   return true
 }
 
-const parseSettings = (text: string): { settings: AppSettings; key?: string } | null => {
+const parseSettings = (text: string): { settings: AppSettings; key?: string; token?: string } | null => {
   let raw: unknown
   try {
     raw = JSON.parse(text)
@@ -89,7 +109,7 @@ const parseSettings = (text: string): { settings: AppSettings; key?: string } | 
     return null
   }
   if (!validSettings(raw)) return null
-  return { settings: normalizeSettings(raw), key: keyBlob(raw) }
+  return { settings: normalizeSettings(raw), key: keyBlob(raw), token: tokenBlob(raw) }
 }
 
 export const isValidSettingsText = (text: string): boolean => parseSettings(text) !== null
@@ -98,6 +118,7 @@ interface SettingsBackup {
   text: string
   settings: AppSettings
   key?: string
+  token?: string
 }
 
 /**
@@ -109,6 +130,7 @@ export class SettingsStore {
   readonly file: string
   private settings = defaults()
   private comicVineKey: string | undefined
+  private anilistToken: string | undefined
   /** A transient read failure means the file must not be overwritten. */
   private blocked = false
 
@@ -148,6 +170,7 @@ export class SettingsStore {
 
     this.settings = parsed.settings
     this.comicVineKey = parsed.key
+    this.anilistToken = parsed.token
     this.blocked = false
     return this.get()
   }
@@ -157,11 +180,13 @@ export class SettingsStore {
     if (backup) {
       this.settings = backup.settings
       this.comicVineKey = backup.key
+      this.anilistToken = backup.token
       this.restore(backup.text)
       return this.get()
     }
     this.settings = defaults()
     this.comicVineKey = undefined
+    this.anilistToken = undefined
     return this.get()
   }
 
@@ -225,6 +250,40 @@ export class SettingsStore {
     this.save(this.settings, blob)
   }
 
+  hasAniListToken(): boolean {
+    return !!this.anilistToken
+  }
+
+  /** The encrypted AniList token (base64), for the main process to decrypt. */
+  anilistTokenBlob(): string | undefined {
+    return this.anilistToken
+  }
+
+  setAniListTokenBlob(blob: string | null): void {
+    if (blob !== null && !tokenBlob({ anilistToken: blob })) throw new Error('Invalid AniList login data')
+    this.save(this.settings, this.comicVineKey ?? null, blob)
+  }
+
+  /** Client id of the reader's AniList app; digits only. null removes it. */
+  setAniListClientId(clientId: string | null): AppSettings {
+    const next: AppSettings = { ...this.settings }
+    delete next.anilistClientId
+    if (clientId) next.anilistClientId = clientId
+    return this.save(next)
+  }
+
+  /** Remember (or forget with null) the connected AniList account name and id. */
+  setAniListAccount(name: string | null, id: number | null): AppSettings {
+    const next: AppSettings = { ...this.settings }
+    delete next.anilistUserName
+    delete next.anilistUserId
+    if (name && id) {
+      next.anilistUserName = name.slice(0, 40)
+      next.anilistUserId = id
+    }
+    return this.save(next)
+  }
+
   /** A damaged settings file is kept for support, never silently replaced. */
   private quarantine(): void {
     const base = `${this.file}.corrupt-${Date.now()}`
@@ -274,12 +333,22 @@ export class SettingsStore {
     }
   }
 
-  private save(next: AppSettings, comicVineKey: string | null = this.comicVineKey ?? null): AppSettings {
+  private save(
+    next: AppSettings,
+    comicVineKey: string | null = this.comicVineKey ?? null,
+    anilistToken: string | null = this.anilistToken ?? null
+  ): AppSettings {
     if (this.blocked) throw new Error('Settings are temporarily unavailable because the settings file is in use.')
-    const text = JSON.stringify(comicVineKey ? { ...next, comicVineKey } : next, null, 1)
+    const stored = {
+      ...next,
+      ...(comicVineKey ? { comicVineKey } : {}),
+      ...(anilistToken ? { anilistToken } : {})
+    }
+    const text = JSON.stringify(stored, null, 1)
     writeTextDurablySync(this.file, text, { validate: isValidSettingsText, backupGenerations: 3 })
     this.settings = next
     this.comicVineKey = comicVineKey ?? undefined
+    this.anilistToken = anilistToken ?? undefined
     return this.get()
   }
 }

@@ -1,0 +1,109 @@
+/* AniList metadata panel in the detail view, the entry picker and the account section. */
+
+.anilist-info {
+  margin-block: 18px 6px;
+  padding-block-start: 14px;
+  border-block-start: 1px solid var(--line);
+}
+
+.anilist-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.anilist-head h2 {
+  font: 600 13px/1 var(--mono);
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin: 0;
+}
+
+.anilist-author {
+  margin: 6px 0 2px;
+  font-size: 14px;
+}
+
+.anilist-facts {
+  margin: 0 0 8px;
+}
+
+.anilist-synopsis {
+  margin: 0 0 6px;
+  max-width: 68ch;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.55;
+  white-space: pre-line;
+}
+
+.anilist-genres {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  list-style: none;
+  padding: 0;
+  margin: 10px 0;
+}
+
+.anilist-chip {
+  padding: 2px 9px;
+  border: 1px solid var(--dim);
+  border-radius: 999px;
+  color: var(--muted);
+  font: 500 11px/1.6 var(--mono);
+  letter-spacing: .02em;
+}
+
+.anilist-link {
+  margin-block-start: 2px;
+}
+
+.anilist-settings {
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  margin-block: 12px;
+  padding: 10px 12px;
+}
+
+.anilist-settings legend {
+  padding-inline: 6px;
+  color: var(--muted);
+  font: 500 11px/1 var(--mono);
+  letter-spacing: .08em;
+  text-transform: uppercase;
+}
+
+.anilist-candidates {
+  list-style: none;
+  padding: 0;
+  margin: 10px 0;
+  display: grid;
+  gap: 6px;
+  max-height: 46vh;
+  overflow: auto;
+}
+
+.anilist-candidate {
+  width: 100%;
+  display: grid;
+  gap: 2px;
+  text-align: start;
+  padding: 9px 12px;
+  border: 1px solid var(--dim);
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.anilist-candidate:hover,
+.anilist-candidate:focus-visible {
+  border-color: var(--muted);
+  background: var(--wash);
+}
+
+.anilist-candidate-title {
+  font-size: 14px;
+}

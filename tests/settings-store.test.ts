@@ -120,6 +120,39 @@ test('a zero-length settings file recovers a window from its backup', () => {
   }
 })
 
+test('the encrypted AniList token is stored but never returned with the settings', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'manga-settings-'))
+  try {
+    const store = new SettingsStore(directory)
+    store.load()
+    store.setAniListClientId('12345')
+    store.setAniListAccount('Test Otaku', 7)
+    store.setAniListTokenBlob('YW5pbGlzdC1lbmNyeXB0ZWQtdG9rZW4=')
+    const reloaded = new SettingsStore(directory)
+    reloaded.load()
+    expect(reloaded.get()).toEqual({
+      gpuAcceleration: false,
+      autoLookupOnline: true,
+      anilistClientId: '12345',
+      anilistUserName: 'Test Otaku',
+      anilistUserId: 7,
+      window: undefined
+    })
+    expect(reloaded.anilistTokenBlob()).toBe('YW5pbGlzdC1lbmNyeXB0ZWQtdG9rZW4=')
+    expect(reloaded.hasAniListToken()).toBe(true)
+    reloaded.setAniListTokenBlob(null)
+    reloaded.setAniListAccount(null, null)
+    expect(JSON.parse(readFileSync(store.file, 'utf8'))).toEqual({
+      gpuAcceleration: false,
+      autoLookupOnline: true,
+      anilistClientId: '12345'
+    })
+    expect(() => reloaded.setAniListTokenBlob('not base64!')).toThrow()
+  } finally {
+    rmSync(directory, { recursive: true, force: true })
+  }
+})
+
 test('settings keep at most three backup generations', () => {
   const directory = mkdtempSync(join(tmpdir(), 'manga-settings-'))
   try {

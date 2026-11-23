@@ -19,6 +19,7 @@ import type {
   UpscalerStatus
 } from '../shared/types'
 import type { ComicVineStatus, CoverDownloadProgress, CoverDownloadResult, LookupResult, OnlineSearch } from '../shared/online'
+import type { AniListProgressInput, AniListQuery, AniListSearchResult, AniListStatus, AniListSyncState } from '../shared/anilist'
 
 const api: MangaShelfApi = {
   pickFolder: (purpose) => ipcRenderer.invoke('dialog:pick-folder', purpose) as Promise<string | null>,
@@ -85,6 +86,22 @@ const api: MangaShelfApi = {
     const handler = (_event: unknown, progress: CoverDownloadProgress) => listener(progress)
     ipcRenderer.on('lookup:progress', handler)
     return () => ipcRenderer.removeListener('lookup:progress', handler)
+  },
+  lookupAniList: (query: AniListQuery) => ipcRenderer.invoke('anilist:lookup', query) as Promise<LookupResult<AniListSearchResult>>,
+  chooseAniListEntry: (query: AniListQuery, mediaId: number) =>
+    ipcRenderer.invoke('anilist:choose', query, mediaId) as Promise<LookupResult<AniListSearchResult>>,
+  getAniListStatus: () => ipcRenderer.invoke('anilist:status') as Promise<AniListStatus>,
+  saveAniListClientId: (clientId) => ipcRenderer.invoke('anilist:client-id', clientId) as Promise<LookupResult<AniListStatus>>,
+  connectAniList: (token) => ipcRenderer.invoke('anilist:connect', token) as Promise<LookupResult<AniListStatus>>,
+  disconnectAniList: () => ipcRenderer.invoke('anilist:disconnect') as Promise<AniListStatus>,
+  openAniListAuthorize: () => ipcRenderer.invoke('anilist:authorize') as Promise<LookupResult<true>>,
+  openExternal: (url) => ipcRenderer.send('anilist:open-page', url),
+  queueAniListProgress: (input: AniListProgressInput) => ipcRenderer.invoke('anilist:queue-progress', input) as Promise<void>,
+  cancelAniListProgress: (seriesId: string) => ipcRenderer.invoke('anilist:cancel-progress', seriesId) as Promise<void>,
+  onAniListSync: (listener) => {
+    const handler = (_event: unknown, state: AniListSyncState) => listener(state)
+    ipcRenderer.on('anilist:sync', handler)
+    return () => ipcRenderer.removeListener('anilist:sync', handler)
   },
   getUpscalerStatus: () => ipcRenderer.invoke('upscaler:status') as Promise<UpscalerStatus>,
   startUpscale: (job: UpscaleJob) => ipcRenderer.invoke('upscale:start', job) as Promise<UpscaleJobResult>,

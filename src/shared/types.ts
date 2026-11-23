@@ -1,3 +1,4 @@
+import type { AniListMetadata, AniListProgressInput, AniListQuery, AniListSearchResult, AniListStatus, AniListSyncState } from './anilist'
 import type { ComicVineStatus, CoverDownloadProgress, CoverDownloadResult, LookupResult, OnlineSearch } from './online'
 
 export type ReadingDirection = 'rtl' | 'ltr'
@@ -68,6 +69,8 @@ export interface Series {
   preferredVariants?: Record<string, string>
   /** volume number → custom cover file name in userData/covers (absent = page 1 of the volume). */
   customCovers?: Record<string, string>
+  /** AniList metadata (synopsis, genres, authors, …) and sync preferences. */
+  anilist?: AniListMetadata
 }
 
 export interface CoverCandidate {
@@ -184,6 +187,11 @@ export interface AppSettings {
   upscaleModel?: UpscalerModelChoice
   /** Look up covers and volume splits for newly imported series without asking. */
   autoLookupOnline: boolean
+  /** AniList application client id (from anilist.co/settings/developer). Not a secret. */
+  anilistClientId?: string
+  /** The connected AniList account, remembered so Settings can show it without a request. */
+  anilistUserName?: string
+  anilistUserId?: number
 }
 
 /** One page of a CBZ/ZIP or image-folder chapter, as listed by the main process. */
@@ -386,6 +394,27 @@ export interface MangaShelfApi {
   downloadCovers(jobId: string, volumeId: number, seriesPrefix: string, volumes: number[]): Promise<LookupResult<CoverDownloadResult>>
   cancelDownload(jobId: string): void
   onDownloadProgress(listener: (progress: CoverDownloadProgress) => void): () => void
+
+  /* AniList: metadata needs no account; progress sync uses an optional token. */
+  /** Weekly-cached metadata lookup; match is null when the reader should choose an entry. */
+  lookupAniList(query: AniListQuery): Promise<LookupResult<AniListSearchResult>>
+  /** Use the entry the reader picked in the "Choose the right AniList entry" dialog. */
+  chooseAniListEntry(query: AniListQuery, mediaId: number): Promise<LookupResult<AniListSearchResult>>
+  getAniListStatus(): Promise<AniListStatus>
+  /** The client id of the reader's AniList app (digits only, not a secret). */
+  saveAniListClientId(clientId: string): Promise<LookupResult<AniListStatus>>
+  /** Validate and store an implicit-grant token (safeStorage), like the ComicVine key. */
+  connectAniList(token: string): Promise<LookupResult<AniListStatus>>
+  disconnectAniList(): Promise<AniListStatus>
+  /** Open AniList's authorize page in the browser; the token is pasted back in Settings. */
+  openAniListAuthorize(): Promise<LookupResult<true>>
+  /** Open an https page (AniList entry, developer settings) in the default browser. */
+  openExternal(url: string): void
+  /** Report finished chapters; the main process debounces, queues offline and never lowers progress. */
+  queueAniListProgress(input: AniListProgressInput): Promise<void>
+  /** Forget an unsent update (the series was removed or its "Don't sync" switch was turned on). */
+  cancelAniListProgress(seriesId: string): Promise<void>
+  onAniListSync(listener: (state: AniListSyncState) => void): () => void
 
   getUpscalerStatus(): Promise<UpscalerStatus>
   /** Resolves when the whole job finishes (or is cancelled). Progress arrives via onUpscaleProgress. */
