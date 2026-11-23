@@ -17,6 +17,8 @@ import { fixtureFetcher } from './lookup-fixtures'
 import { lookupFailure, normalizeTitle, plausibleComicVineKey, type ComicVineStatus, type LookupResult, type OnlineSearch } from '../shared/online'
 import { ANILIST_GRAPHQL, ANILIST_MIN_INTERVAL_MS, anilistAuthorizeUrl, type AniListProgressInput, type AniListQuery, type AniListStatus } from '../shared/anilist'
 import { AniListClient, AniListService } from './anilist'
+import { MangaDexClient, MangaDexService } from './mangadex'
+import { MANGADEX_MIN_INTERVAL_MS, type MangaDexFillInput } from '../shared/mangadex'
 import { isPathInside, resolveUpscalerLocation, UpscalerEngine } from './upscaler'
 import { UpscaleJobManager } from './upscale-jobs'
 import { EnhanceCache } from './enhance-cache'
@@ -99,6 +101,7 @@ let covers: CoverStore
 let lookup: OnlineLookup
 let anilist: AniListService
 let anilistClient: AniListClient
+let mangaDex: MangaDexService
 const downloads = new Map<string, AbortController>()
 let upscaler: UpscalerEngine
 let upscaleJobs: UpscaleJobManager
@@ -890,6 +893,7 @@ function registerIpc({ updates, openRelease }: UpdateRuntime): void {
 
   registerLookupIpc()
   registerAniListIpc()
+  registerMangaDexIpc()
 
   ipcMain.handle('thumb:save', (_event, name: unknown, bytes: unknown) => {
     if (typeof name !== 'string' || !(bytes instanceof Uint8Array)) throw new Error('Bad thumbnail')
@@ -1214,6 +1218,52 @@ function registerLookupIpc(): void {
   })
 }
 
+/** Validate a "fill missing covers" request from the renderer. */
+function normalizeMangaDexFill(raw: unknown): MangaDexFillInput | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
+  const value = raw as Record<string, unknown>
+  const seriesId = typeof value.seriesId === 'string' ? value.seriesId : ''
+  if (!/^[A-Za-z0-9-]{1,80}$/.test(seriesId)) return null
+  const title = typeof value.title === 'string' ? value.title.trim().slice(0, 200) : ''
+  if (!title) return null
+  const volumes = Array.isArray(value.volumes)
+    ? [...new Set(value.volumes.filter((volume): volume is number =>
+        Number.isInteger(volume) && (volume as number) >= 1 && (volume as number) <= 9999))].slice(0, 500)
+    : []
+  if (!volumes.length) return null
+  const aliases = Array.isArray(value.aliases)
+    ? value.aliases.filter((alias): alias is string => typeof alias === 'string' && !!alias.trim())
+      .slice(0, 10).map((alias) => alias.trim().slice(0, 200))
+    : undefined
+  const anilistId = Number(value.anilistId)
+  return {
+    seriesId,
+    title,
+    ...(typeof value.folderName === 'string' && value.folderName.trim()
+      ? { folderName: value.folderName.trim().slice(0, 200) }
+      : {}),
+    ...(aliases?.length ? { aliases } : {}),
+    ...(Number.isSafeInteger(anilistId) && anilistId > 0 ? { anilistId } : {}),
+    volumes
+  }
+}
+
+/** MangaDex per-volume covers: one request from the renderer, every failure as a result. */
+function registerMangaDexIpc(): void {
+  ipcMain.handle('mangadex:missing-covers', async (_event, raw) => {
+    const input = normalizeMangaDexFill(raw)
+    if (!input) {
+      return { ok: false, error: 'server', message: 'That cover request was not valid.' } satisfies LookupResult<never>
+    }
+    try {
+      return await mangaDex.fillMissingCovers(input)
+    } catch (error) {
+      console.error('MangaDex cover lookup failed', error)
+      return lookupFailure(classifyError(error))
+    }
+  })
+}
+
 const hasInstanceLock = app.requestSingleInstanceLock()
 
 if (!hasInstanceLock) {
@@ -1297,6 +1347,23 @@ if (!hasInstanceLock) {
       anilist.setAccount(settings.get().anilistUserId ?? null)
       // A queue left from the last run (offline or quit) is retried in the background.
       void anilist.flush()
+      // MangaDex: the fallback source of missing per-volume covers. MANGA_SHELF_MANGADEX_API
+      // points it at a local fake server in the end-to-end test; MANGA_SHELF_MANGADEX_OFF
+      // keeps every other suite (and an offline launch) off the network.
+      mangaDex = new MangaDexService({
+        directory: userData,
+        covers,
+        client: new MangaDexClient({
+          fetch: process.env.MANGA_SHELF_MANGADEX_OFF === '1'
+            ? async () => { throw new TypeError('fetch failed', { cause: { code: 'ENOTFOUND' } }) }
+            : (url, init) => net.fetch(url, { ...init, cache: 'no-store' }),
+          apiBase: process.env.MANGA_SHELF_MANGADEX_API || undefined,
+          minIntervalMs: envNumber('MANGA_SHELF_MANGADEX_MIN_INTERVAL_MS', MANGADEX_MIN_INTERVAL_MS),
+          backoffMs: envNumber('MANGA_SHELF_MANGADEX_BACKOFF_MS', 1500),
+          timeoutMs: envNumber('MANGA_SHELF_MANGADEX_TIMEOUT_MS', 15_000)
+        }),
+        onError: (error) => console.error('The MangaDex cache could not be written', error)
+      })
       const upscalerLocation = resolveUpscalerLocation({
         isPackaged: app.isPackaged,
         appPath: app.getAppPath(),

@@ -13,7 +13,7 @@ import { knownVolumeMap } from '../../../shared/known-series'
 import { mergeVariantLists, withUpscaledVariant } from '../../../shared/variants'
 import { showNotice, type NoticeAction } from '../components/Notices'
 import { presentError } from '../../../shared/errors'
-import { buildVolumes, type Volume } from '../../../shared/volumes'
+import { buildVolumes, volumesWithoutCover, type Volume } from '../../../shared/volumes'
 import { setKnownThumbnails, setPageCountListener, clearFailedThumbnails } from '../pdf/thumbnails'
 import { openOnlineReview } from './online-review'
 import { openAniListPicker } from './anilist-picker'
@@ -1053,8 +1053,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
 
   const findOnlineInfoForAll = useCallback((): void => {
     if (!hasBackend() || bulkRunning.current) return
-    const targets = latest.current.series.filter((series) => series.chapters.length > 0
-      && (!series.customCovers || !Object.keys(series.customCovers).length))
+    const targets = latest.current.series.filter((series) => series.chapters.length > 0 && volumesWithoutCover(series).length > 0)
     if (!targets.length) {
       showNotice('Online info: every series already has covers.')
       return
