@@ -17,6 +17,8 @@ import { lookupFailure, plausibleComicVineKey, type ComicVineStatus, type Lookup
 import { isPathInside, resolveUpscalerLocation, UpscalerEngine } from './upscaler'
 import { UpscaleJobManager } from './upscale-jobs'
 import { describeError } from '../shared/errors'
+import { createUpdateRuntime, type UpdateRuntime } from './update-runtime'
+import { isPortable } from './updates'
 import type {
   EditionFolder,
   EditionFolderStatus,
@@ -77,6 +79,9 @@ let upscaleJobs: UpscaleJobManager
 let defaultUpscaleRoot = ''
 let rendererReady = false
 let mainWindow: BrowserWindow | null = null
+let updateRuntime: UpdateRuntime | undefined
+let restartOnQuit = false
+let quitSettingsSaved = true
 /** The last quit-time save that failed; Retry re-commits exactly this payload. */
 let pendingFinalSave: { raw: unknown; allowEmpty: boolean } | null = null
 let finalSaveError: unknown = null
@@ -196,12 +201,21 @@ async function setAutoImportFolder(folder: string | null) {
   return saved
 }
 
-function persistWindowBounds(win: BrowserWindow): void {
+function persistWindowBounds(win: BrowserWindow): boolean {
   try {
     settings.setWindow({ ...win.getNormalBounds(), maximized: win.isMaximized() })
+    return true
   } catch (error) {
     console.error('Saving window bounds failed', error)
+    return false
   }
+}
+
+function requestRestart(): void {
+  restartOnQuit = true
+  // Use the same window close path as a normal quit to flush progress and settings.
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.close()
+  else app.quit()
 }
 
 function focusMainWindow(): void {
@@ -265,16 +279,14 @@ async function showFinalSaveFailure(win: BrowserWindow): Promise<void> {
     if (win.isDestroyed()) return
     if (response === 0) {
       const pending = pendingFinalSave
-      if (!pending) {
-        win.destroy()
-        return
-      }
       try {
-        const library = prepareLibraryForSave(pending.raw)
-        store.saveSync(library, { allowEmpty: pending.allowEmpty })
-        pendingFinalSave = null
-        finalSaveError = null
-        quitWithoutSaving = true
+        if (pending) {
+          const library = prepareLibraryForSave(pending.raw)
+          store.saveSync(library, { allowEmpty: pending.allowEmpty })
+          pendingFinalSave = null
+          finalSaveError = null
+        }
+        quitSettingsSaved = persistWindowBounds(win)
         win.destroy()
       } catch (error) {
         finalSaveError = error
@@ -286,6 +298,7 @@ async function showFinalSaveFailure(win: BrowserWindow): Promise<void> {
       return
     }
     if (response === 1) {
+      restartOnQuit = false
       // Cancel the quit and return to the window. The exact payload stays
       // pending, so the next close retries it; the notice explains why.
       if (win.isMinimized()) win.restore()
@@ -296,8 +309,10 @@ async function showFinalSaveFailure(win: BrowserWindow): Promise<void> {
     }
     // The user explicitly chose to lose the latest changes.
     quitWithoutSaving = true
+    restartOnQuit = false
     win.destroy()
   } catch (error) {
+    restartOnQuit = false
     console.error('The final-save failure dialog could not be shown', error)
   } finally {
     saveFailureDialogOpen = false
@@ -346,7 +361,7 @@ function createWindow(): void {
       return
     }
     clearTimeout(boundsTimer)
-    persistWindowBounds(win)
+    quitSettingsSaved = persistWindowBounds(win)
   })
   // The renderer's beforeunload handler prevented the unload because its
   // synchronous final save failed. Not calling preventDefault here keeps the
@@ -493,7 +508,7 @@ function upscaleSettings(): Promise<UpscaleSettings> {
   }))
 }
 
-function registerIpc(): void {
+function registerIpc({ updates, openRelease }: UpdateRuntime): void {
   ipcMain.handle('settings:get', () => settings.get())
   ipcMain.handle('settings:set-gpu', (_event, on: unknown) => {
     if (typeof on !== 'boolean') throw new Error('Invalid GPU setting')
@@ -503,17 +518,20 @@ function registerIpc(): void {
     if (typeof on !== 'boolean') throw new Error('Invalid online lookup setting')
     return settings.setAutoLookupOnline(on)
   })
-  ipcMain.on('app:relaunch', () => {
-    if (mainWindow && !mainWindow.isDestroyed()) {
-      persistWindowBounds(mainWindow)
-      app.relaunch()
-      // Close (not exit) so beforeunload can flush the last page turn.
-      mainWindow.close()
-    } else {
-      app.relaunch()
-      app.quit()
-    }
+  ipcMain.on('app:relaunch', requestRestart)
+
+  ipcMain.handle('updates:get', () => updates.get())
+  ipcMain.handle('updates:set-automatic', (_event, on: unknown) => {
+    if (typeof on !== 'boolean') throw new Error('Invalid automatic update setting')
+    settings.setAutoUpdate(on)
+    updates.setAutomatic(on)
   })
+  ipcMain.handle('updates:check', () => updates.check(true))
+  ipcMain.handle('updates:dismiss', () => updates.dismiss())
+  ipcMain.handle('updates:restart', () => {
+    if (updates.get().status.kind === 'ready') requestRestart()
+  })
+  ipcMain.handle('updates:open-release', () => openRelease())
 
   ipcMain.handle('dialog:pick-folder', async (_event, purpose: unknown) => {
     const edition = purpose === 'edition'
@@ -998,8 +1016,17 @@ if (!hasInstanceLock) {
       })
       session.defaultSession.setPermissionRequestHandler((_wc, permission, callback) => callback(permission === 'fullscreen'))
 
-      registerIpc()
+      updateRuntime = createUpdateRuntime({
+        userData,
+        automatic: settings.get().autoUpdate,
+        portable: isPortable(process.env),
+        onChange: (snapshot) => {
+          if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('updates:status', snapshot)
+        }
+      })
+      registerIpc(updateRuntime)
       createWindow()
+      updateRuntime.updates.start()
     } catch (error) {
       console.error('Manga Shelf failed to start', error)
       dialog.showErrorBox(
@@ -1020,6 +1047,12 @@ if (!hasInstanceLock) {
     rejectPendingPdfPages('The app is closing.')
   })
   app.on('window-all-closed', () => app.quit())
+  app.on('quit', (_event, exitCode) => {
+    updateRuntime?.updates.stop()
+    if (exitCode !== 0) return
+    if (quitSettingsSaved && !pendingFinalSave && !quitWithoutSaving && updateRuntime?.updates.installOnQuit(restartOnQuit)) return
+    if (restartOnQuit) app.relaunch()
+  })
 }
 
 process.on('uncaughtException', (error) => console.error('Uncaught exception in the main process', error))

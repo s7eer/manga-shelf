@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
-import type { EditionFolder, EditionFolderStatus, ScanResult, Series, UpscaleSettings, UpscalerModelChoice } from '../../../shared/types'
+import type { EditionFolder, EditionFolderStatus, ScanResult, Series, UpdateSnapshot, UpscaleSettings, UpscalerModelChoice } from '../../../shared/types'
 import { knownVolumeMap } from '../../../shared/known-series'
 import { defaultEditionName, normalizeEditionFolders } from '../../../shared/editions'
 import { presentError } from '../../../shared/errors'
@@ -10,6 +10,7 @@ import { showNotice } from './Notices'
 import { plural } from './common'
 import { ErrorBoundary } from './ErrorBoundary'
 import { OnlineReview, type OnlineApply } from './OnlineReview'
+import { UpdateSettings } from './Updates'
 
 export function Modal({ open, onClose, labelledBy, id, children }: { open: boolean; onClose: () => void; labelledBy: string; id: string; children: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null)
@@ -149,7 +150,11 @@ export function AddDialog({ open, onClose }: { open: boolean; onClose: () => voi
   )
 }
 
-export function AppSettingsDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+export function AppSettingsDialog({ open, onClose, updates }: {
+  open: boolean
+  onClose: () => void
+  updates: UpdateSnapshot | null
+}) {
   const { bulkLookup, findOnlineInfoForAll } = useLibrary()
   const [gpuAcceleration, setGpuAcceleration] = useState(false)
   const [autoLookupOnline, setAutoLookupOnline] = useState(true)
@@ -345,6 +350,7 @@ export function AppSettingsDialog({ open, onClose }: { open: boolean; onClose: (
         <span className="micro">Series without official covers only. The same confidence rules apply: certain matches are applied, the rest are left for you to review.</span>
       </div>
       {error && <p className="dialog-error" role="alert">{error}</p>}
+      {updates && <UpdateSettings snapshot={updates} />}
       {hasBackend() && <ComicVineKeySection open={open} />}
       {restartRequired && (
         <div className="settings-actions">

@@ -35,6 +35,20 @@ const backupNames = (directory: string) =>
   readdirSync(directory).filter((name) => name.startsWith('library.json.bak')).sort()
 
 describe('library store durability', () => {
+  it('loads the pre-updater library.json with progress, bookmarks, and reader preferences intact', () => {
+    const directory = temporaryDirectory()
+    try {
+      const store = new LibraryStore(directory)
+      const original = readFileSync(join(import.meta.dirname, 'fixtures/library-before-updates.json'), 'utf8')
+      writeFileSync(store.file, original)
+      const { generation: _generation, ...library } = JSON.parse(original)
+      expect(store.load().library).toMatchObject(library)
+      expect(readFileSync(store.file, 'utf8')).toBe(original)
+    } finally {
+      rmSync(directory, { recursive: true, force: true })
+    }
+  })
+
   it('writes atomically and keeps the previous copy as .bak', async () => {
     const directory = temporaryDirectory()
     try {
