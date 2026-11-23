@@ -40,6 +40,13 @@ const FITS: { value: FitMode; label: string }[] = [
   { value: 'original', label: 'Original' }
 ]
 
+/** Distance from the top of the document to `element`, ignoring CSS transforms on the way. */
+function documentTop(element: HTMLElement): number {
+  let top = 0
+  for (let node: HTMLElement | null = element; node; node = node.offsetParent as HTMLElement | null) top += node.offsetTop
+  return top
+}
+
 /** The edition last chosen for a chapter, if that chapter still has it; null = main file. */
 function preferredVariant(series: Series | undefined, chapterKey: string): string | null {
   const name = series?.preferredVariants?.[chapterKey]
@@ -168,7 +175,10 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
     const measure = () => {
       const viewport = viewportRef.current
       if (!viewport) return
-      const top = viewport.getBoundingClientRect().top + window.scrollY
+      // Layout position, not getBoundingClientRect(): the view's entrance animation moves the
+      // reader with a transform, and a measure taken mid-animation would size the pages too small
+      // (nothing resizes when the animation ends, so the wrong size would stick).
+      const top = documentTop(viewport)
       const bottom = bottomRef.current?.offsetHeight ?? 40
       const height = Math.max(220, Math.floor(window.innerHeight - top - bottom - (fullscreen ? 14 : 30)))
       const width = Math.max(200, viewport.clientWidth)

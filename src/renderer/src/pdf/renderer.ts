@@ -35,19 +35,29 @@ export class AbortedRender extends Error {
 /** Page sizes per source URL (PDF points, 1 pt = 1 px for these scans; image pixels for image chapters). */
 const sizeCache = new Map<string, Map<number, PageSize>>()
 
-export async function getPageSize(url: string, page: number): Promise<PageSize> {
+/**
+ * The size map for `url`, looked up when a size is stored (not before an await): a call that
+ * started before the map existed must not replace it with a fresh one and drop the sizes
+ * other calls stored in the meantime.
+ */
+function sizesFor(url: string): Map<number, PageSize> {
   let sizes = sizeCache.get(url)
-  const known = sizes?.get(page)
+  if (!sizes) sizeCache.set(url, (sizes = new Map()))
+  return sizes
+}
+
+export async function getPageSize(url: string, page: number): Promise<PageSize> {
+  const known = sizeCache.get(url)?.get(page)
   if (known) return known
   if (isImageSource(url)) {
     // The page list carries every size read from the image headers: cache them all at once.
     const pages = await imagePages(url)
-    if (!sizes) sizeCache.set(url, (sizes = new Map()))
+    const sizes = sizesFor(url)
     pages.forEach((info, index) => {
-      if (info.width && info.height && !sizes!.has(index + 1)) sizes!.set(index + 1, { width: info.width, height: info.height })
+      if (info.width && info.height && !sizes.has(index + 1)) sizes.set(index + 1, { width: info.width, height: info.height })
     })
     const size = sizes.get(page) ?? (await imagePageSize(url, page, pages))
-    sizes.set(page, size)
+    sizesFor(url).set(page, size)
     return size
   }
   // Leased: the document cannot be recycled between getPage() and the read.
@@ -56,8 +66,7 @@ export async function getPageSize(url: string, page: number): Promise<PageSize> 
     const viewport = pdfPage.getViewport({ scale: 1 })
     return { width: viewport.width, height: viewport.height }
   })
-  if (!sizes) sizeCache.set(url, (sizes = new Map()))
-  sizes.set(page, size)
+  sizesFor(url).set(page, size)
   return size
 }
 
