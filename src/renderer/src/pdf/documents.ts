@@ -129,8 +129,16 @@ export async function openDocument(url: string, options: OpenDocumentOptions = {
     canvasMaxAreaInBytes: MAX_IMAGE_BYTES
   } as const
   if (!total || initial.byteLength >= total) {
-    const doc = await getDocument({ data: initial, ...common }).promise
-    return { url, doc, byteLength: initial.byteLength, loadedBytes: () => initial.byteLength }
+    const task = getDocument({ data: initial, ...common })
+    try {
+      const doc = await task.promise
+      return { url, doc, byteLength: initial.byteLength, loadedBytes: () => initial.byteLength }
+    } catch (error) {
+      // A damaged PDF otherwise leaves its worker and transport alive for the
+      // rest of the session (the metadata scanner retries such files).
+      await task.destroy().catch(() => {})
+      throw error
+    }
   }
 
   let loadingTask: PDFDocumentLoadingTask | undefined
@@ -157,7 +165,11 @@ export async function openDocument(url: string, options: OpenDocumentOptions = {
     disableStream: true,
     ...common
   })
-  const doc = await Promise.race([loadingTask.promise, failed])
+  const doc = await Promise.race([loadingTask.promise, failed]).catch(async (error) => {
+    // A parse failure (not a range failure) reaches here: release the worker.
+    await loadingTask!.destroy().catch(() => {})
+    throw error
+  })
   return { url, doc, byteLength: total, loadedBytes: () => range.loaded }
 }
 
