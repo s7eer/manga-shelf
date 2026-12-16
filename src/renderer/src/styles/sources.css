@@ -127,10 +127,17 @@
 .source-chapter-list { display: grid; gap: 6px; }
 .source-chapter {
   display: flex;
+  align-items: stretch;
+  gap: 6px;
+  min-width: 0;
+}
+.source-chapter-open {
+  flex: 1;
+  display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  width: 100%;
+  min-width: 0;
   padding: 8px 11px;
   text-align: left;
   background: var(--surface);
@@ -139,7 +146,7 @@
   color: var(--text);
   transition: background .18s, border-color .18s;
 }
-.source-chapter:hover, .source-chapter:focus-visible {
+.source-chapter-open:hover, .source-chapter-open:focus-visible {
   background: var(--raised);
   border-color: var(--rose);
 }

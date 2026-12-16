@@ -82,15 +82,22 @@ export class SourceService {
     return this.run(() => connector.chapterPages(chapterUrl))
   }
 
+  /** One image (cover or chapter page) fetched through the site's connector. */
+  async fetchImageBytes(url: string): Promise<{ bytes: Uint8Array; contentType: string } | null> {
+    if (!/^https?:\/\//i.test(url)) return null
+    const connector = this.connectorForHost(url)
+    if (!connector?.fetchImage) return null
+    return connector.fetchImage(url)
+  }
+
   /** One image (cover or chapter page) as a data: URL, fetched through the site's connector. */
   async imageData(url: string): Promise<LookupResult<string>> {
     if (!/^https?:\/\//i.test(url)) return lookupFailure('not-found')
-    const connector = this.connectorForHost(url)
-    if (!connector?.fetchImage) return lookupFailure('not-found')
     return this.run(async () => {
-      const { bytes, contentType } = await connector.fetchImage!(url)
-      const mime = contentType.split(';')[0].trim() || sniffMime(bytes)
-      return `data:${mime};base64,${Buffer.from(bytes).toString('base64')}`
+      const bytes = await this.fetchImageBytes(url)
+      if (!bytes) throw new LookupError('not-found')
+      const mime = bytes.contentType.split(';')[0].trim() || sniffMime(bytes.bytes)
+      return `data:${mime};base64,${Buffer.from(bytes.bytes).toString('base64')}`
     })
   }
 
