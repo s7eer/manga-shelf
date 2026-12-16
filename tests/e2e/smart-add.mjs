@@ -54,7 +54,7 @@ let library = await savedLibrary(page, USER_DATA)
 ok(JSON.stringify(library.series[0].volumeMap) === JSON.stringify(EXPECTED), 'library.json has the volume map')
 
 // ---------- 2) Settings: ComicVine key (bad key, good key, stored encrypted).
-await page.click('.topbar-settings')
+await page.click('[data-testid=topbar-settings]')
 await waitText(page, '[data-testid=key-status]', /No key saved yet/)
 ok((await text(page, '[data-testid=key-status]')).includes('No key saved yet'), 'Settings shows no key saved')
 ok(await page.locator('[data-testid=get-key]').count() === 1, 'Settings has a "Get a free key" link')
