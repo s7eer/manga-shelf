@@ -67,7 +67,7 @@ const env = {
 
 // ---------- 1) Automatic: ComicVine gives volume 1, MangaDex fills 2..16.
 let { app, page } = await launchApp({ fresh: true, userData: USER_DATA, pick: SOURCE, env })
-await page.click('.topbar-settings')
+await page.click('[data-testid=topbar-settings]')
 await page.fill('[data-testid=comicvine-key]', KEY)
 await page.click('[data-testid=test-key]')
 await waitText(page, '[data-testid=key-message]', /works and is saved/)

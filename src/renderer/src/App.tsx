@@ -150,7 +150,7 @@ export function App() {
         <UpscaleIndicator />
         <SourceDownloadsIndicator />
         <button type="button" className="reader-control small topbar-settings" onClick={() => navigate({ name: 'sources' })}>Browse</button>
-        <button type="button" className="reader-control small topbar-settings" onClick={() => setSettingsOpen(true)}>Settings</button>
+        <button type="button" className="reader-control small topbar-settings" data-testid="topbar-settings" onClick={() => setSettingsOpen(true)}>Settings</button>
         <span className="topbar-label">Personal library</span>
       </header>
       <main id="scene">

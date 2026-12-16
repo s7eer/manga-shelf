@@ -85,7 +85,7 @@ const onlineEnv = {
 
 // ---------- 1) Auto-import: no Wikipedia data, so the MangaDex split applies.
 let { app, page } = await launchApp({ fresh: true, userData: USER_DATA, env: onlineEnv })
-await page.click('.topbar-settings')
+await page.click('[data-testid=topbar-settings]')
 await page.waitForSelector('[data-testid=choose-auto-import]')
 await page.click('[data-testid=choose-auto-import]')
 await page.waitForSelector('[data-testid=auto-import-path]:has-text("import")')
@@ -128,7 +128,7 @@ await page.waitForFunction(() => !document.querySelector('#settings-dialog')?.op
 library = await waitLibrary(savedLibrary, (lib) => JSON.stringify(lib.series.find((entry) => entry.title === 'Choujin X')?.volumeMap) === '[5,5,5,5]')
 ok(library.series.find((entry) => entry.title === 'Choujin X')?.volumeMapSource === 'manual', 'a hand-edited split is marked as manual')
 
-await page.click('.topbar-settings')
+await page.click('[data-testid=topbar-settings]')
 await page.waitForSelector('[data-testid=find-online-all-button]')
 await page.click('[data-testid=find-online-all-button]')
 ok(await waitNotice(page, /Online info:/), `the bulk lookup finishes: ${(await page.locator('[data-testid=notice]').allTextContents()).join(' | ')}`)
