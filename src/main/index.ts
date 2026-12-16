@@ -1604,6 +1604,9 @@ if (!hasInstanceLock) {
         engine: upscaler,
         isAllowedFile,
         requestPdfPage: requestRendererPdfPage,
+        // Web sources: the reader enhances the pages of a web chapter by its URL.
+        webChapterPages: (chapterUrl) => sourceService.findChapterPages(chapterUrl),
+        webImageBytes: (imageUrl) => sourceService.fetchImageBytes(imageUrl),
         onEvent: (event) => {
           for (const win of BrowserWindow.getAllWindows()) {
             if (!win.isDestroyed()) win.webContents.send('enhance:event', event)

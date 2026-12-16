@@ -101,6 +101,36 @@ export class SourceService {
     })
   }
 
+  /**
+   * The page images of one web chapter, found by its URL alone: the reader
+   * enhances pages without naming the site. Connectors whose site hosts the
+   * URL are tried first, then the rest, so an unknown host still resolves.
+   * Null when no site answers with pages.
+   */
+  async findChapterPages(chapterUrl: string): Promise<string[] | null> {
+    let host = ''
+    try {
+      host = new URL(chapterUrl).hostname
+    } catch {
+      return null
+    }
+    const matching: SourceConnector[] = []
+    const rest: SourceConnector[] = []
+    for (const connector of this.connectors.values()) {
+      if (hostMatches(connector.info.baseUrl, host)) matching.push(connector)
+      else rest.push(connector)
+    }
+    for (const connector of [...matching, ...rest]) {
+      try {
+        const result = await connector.chapterPages(chapterUrl)
+        if (result.images.length) return result.images
+      } catch {
+        // This site did not answer for the chapter; try the next one.
+      }
+    }
+    return null
+  }
+
   /** Hostname suffixes whose images the app may proxy through manga://web/. */
   webImageHosts(): string[] {
     const hosts = new Set<string>()
@@ -130,8 +160,7 @@ export class SourceService {
     try {
       const host = new URL(url).hostname
       for (const connector of this.connectors.values()) {
-        const baseHost = new URL(connector.info.baseUrl).hostname
-        if (host === baseHost || host.endsWith(`.${baseHost}`) || baseHost.endsWith(`.${host}`)) return connector
+        if (hostMatches(connector.info.baseUrl, host)) return connector
       }
     } catch {
       /* fall through to the first connector */
@@ -145,6 +174,16 @@ export class SourceService {
     } catch (error) {
       return lookupFailure(classifyError(error))
     }
+  }
+}
+
+/** True when `host` belongs to the site that serves `baseUrl` (or its subdomains). */
+function hostMatches(baseUrl: string, host: string): boolean {
+  try {
+    const baseHost = new URL(baseUrl).hostname
+    return host === baseHost || host.endsWith(`.${baseHost}`) || baseHost.endsWith(`.${host}`)
+  } catch {
+    return false
   }
 }
 

@@ -1,8 +1,11 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { SourceChapter, SourceId } from '../../../shared/sources'
 import { hasBackend } from '../state/library'
 import { useNav } from '../state/nav'
 import { webImageSrc } from '../state/sources'
+import { EnhancedLayer } from '../reader/EnhancedLayer'
+import { useWebEnhance } from '../reader/useWebEnhance'
+import { EnhanceStatusChip } from '../components/EnhanceStatusChip'
 
 interface SourceReaderProps {
   sourceId: SourceId
@@ -112,6 +115,9 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page }: Sourc
   }, [images, replace, sourceId, mangaUrl, chapterUrl])
 
   // Arrow keys flip pages; ArrowLeft is "next", matching the app's reader.
+  // "E" toggles the AI enhance, like in the library reader.
+  const imageRef = useRef<HTMLImageElement>(null)
+  const enhance = useWebEnhance({ chapterUrl, images, current, imageRef })
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.defaultPrevented) return
@@ -121,11 +127,37 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page }: Sourc
       } else if (event.key === 'ArrowRight') {
         event.preventDefault()
         goToPage(current - 1)
+      } else if (event.key === 'e' || event.key === 'E') {
+        event.preventDefault()
+        enhance.toggle()
       }
     }
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)
-  }, [current, goToPage])
+  }, [current, goToPage, enhance.toggle])
+
+  // Fit the page into the reading area, like the library reader: a small page is
+  // shown enlarged (so the Enhance toggle has real work to do), a large one shrunk.
+  const stageRef = useRef<HTMLDivElement>(null)
+  const [fit, setFit] = useState<{ width: number; height: number } | null>(null)
+  const fitPage = useCallback(() => {
+    const stage = stageRef.current
+    const img = imageRef.current
+    if (!stage || !img || !img.complete || !img.naturalWidth || !img.naturalHeight) return
+    const maxW = stage.clientWidth
+    const maxH = Math.round(window.innerHeight * 0.82)
+    if (maxW <= 0 || maxH <= 0) return
+    const scale = Math.min(maxW / img.naturalWidth, maxH / img.naturalHeight)
+    setFit({ width: Math.max(1, Math.round(img.naturalWidth * scale)), height: Math.max(1, Math.round(img.naturalHeight * scale)) })
+  }, [])
+
+  // Every page has its own shape: drop the old size until the new image loads.
+  useEffect(() => { setFit(null) }, [current])
+
+  useEffect(() => {
+    window.addEventListener('resize', fitPage)
+    return () => window.removeEventListener('resize', fitPage)
+  }, [fitPage])
 
   if (!hasBackend()) return <p className="boot-status">Sources need the desktop app.</p>
 
@@ -167,16 +199,23 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page }: Sourc
 
       {images && !loading && (
         <>
-          <div className="source-reader-stage">
-            {/* The upscaler seam: one element per page, addressed by data-page. */}
-            <img
-              key={current}
-              className="source-reader-image"
-              data-page={current}
-              src={webImageSrc(images[current - 1])}
-              alt={`Page ${current} of ${total}`}
-              draggable={false}
-            />
+          <div className="source-reader-stage" ref={stageRef}>
+            <span className="source-reader-page">
+              {/* The upscaler seam: one element per page, addressed by data-page. */}
+              <img
+                key={current}
+                ref={imageRef}
+                className="source-reader-image"
+                data-page={current}
+                src={webImageSrc(images[current - 1])}
+                alt={`Page ${current} of ${total}`}
+                draggable={false}
+                style={fit ?? undefined}
+                onLoad={() => { fitPage(); enhance.judge() }}
+              />
+              {/* The enhanced copy is laid on top once it is ready; the page itself is never blocked. */}
+              <EnhancedLayer sourceUrl={chapterUrl} page={current} enabled={enhance.on} />
+            </span>
           </div>
           <div className="source-reader-pager">
             <button
@@ -196,6 +235,24 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page }: Sourc
             >
               Next page &#8594;
             </button>
+            <button
+              type="button"
+              className="reader-control small enhance-toggle"
+              id="web-enhance-toggle"
+              aria-pressed={enhance.on && enhance.status?.available === true}
+              disabled={enhance.status?.available === false}
+              title={
+                !enhance.status
+                  ? 'Checking the upscaler…'
+                  : enhance.status.available === true
+                    ? 'Sharpens the pages you read with AI when they are shown larger than their own size.'
+                    : enhance.status.reason ?? 'Enhance needs a Vulkan graphics card.'
+              }
+              onClick={enhance.toggle}
+            >
+              Enhance <span className="key-hint" aria-hidden="true">E</span>
+            </button>
+            {enhance.chip && <EnhanceStatusChip chip={enhance.chip} />}
           </div>
         </>
       )}

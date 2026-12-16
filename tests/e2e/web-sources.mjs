@@ -1,23 +1,34 @@
 // Web sources UI smoke: the browse view lists the shipped sources, a work opens,
 // following it puts it in "Currently following" on the library, a chapter download
-// joins the library through the download watcher, and all of that survives a restart.
+// joins the library through the download watcher, the web reader enhances its pages
+// with the fake GPU tool, and all of that survives a restart.
 // Network steps hit the real 3asq site; they are guarded so a slow day fails loudly, not silently.
-import { mkdirSync, rmSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { join, resolve } from 'node:path'
 import { launchApp, ROOT, shot } from './harness.mjs'
 
 const ok = (cond, label) => { console.log(`${cond ? 'PASS' : 'FAIL'}  ${label}`); if (!cond) process.exitCode = 1 }
 
 const USER_DATA = resolve(ROOT, '.tmp/web-sources-userdata')
 const DOWNLOADS = resolve(ROOT, '.tmp/web-sources-downloads')
+const MODELS = resolve(ROOT, '.tmp/web-sources-models')
 rmSync(DOWNLOADS, { recursive: true, force: true })
 mkdirSync(DOWNLOADS, { recursive: true })
+rmSync(MODELS, { recursive: true, force: true })
+mkdirSync(MODELS, { recursive: true })
+writeFileSync(join(MODELS, 'realesr-animevideov3-x2.param'), '')
+writeFileSync(join(MODELS, 'realesr-animevideov3-x2.bin'), '')
 const errors = []
 
 const { app, page } = await launchApp({
   fresh: true,
   userData: USER_DATA,
-  env: { MANGA_SHELF_PICK_WEB_DOWNLOAD: DOWNLOADS }
+  env: {
+    MANGA_SHELF_PICK_WEB_DOWNLOAD: DOWNLOADS,
+    // A stand-in for the GPU tool: the enhance pipeline runs without a graphics card.
+    MANGA_SHELF_FAKE_UPSCALER: resolve(ROOT, 'tests/fixtures/fake-upscaler.mjs'),
+    MANGA_SHELF_FAKE_UPSCALER_MODELS: MODELS
+  }
 })
 page.on('pageerror', (error) => errors.push(error.message))
 
@@ -121,11 +132,55 @@ if (total > 1 && beforePage === '1') {
   ok(true, `page-flip check skipped (${total} pages)`)
 }
 
+// 5.5) GPU enhance while reading: the toggle turns on, the status chip reports a
+// state, and an enlarged page gets its enhanced copy laid on top. A page shown at
+// its own size is correctly judged "Full detail" and needs no GPU work.
+// A window bigger than the page makes it larger than its own pixels, so the
+// pipeline runs; smaller pages trigger it too. Either way a state must be reported.
+await page.setViewportSize({ width: 2400, height: 4000 })
+await page.waitForTimeout(500) // the resize handler re-judges the page
+await page.waitForFunction(() => {
+  const btn = document.querySelector('#web-enhance-toggle')
+  return !!btn && !btn.disabled
+}, null, { timeout: 20000 })
+let toggled = false
+for (let attempt = 0; attempt < 3 && !toggled; attempt++) {
+  await page.click('#web-enhance-toggle')
+  toggled = await page.waitForFunction(
+    () => document.querySelector('#web-enhance-toggle')?.getAttribute('aria-pressed') === 'true',
+    null, { timeout: 3000 }
+  ).then(() => true).catch(() => false)
+}
+ok(toggled, 'the enhance toggle turns on')
+const chipState = await page.waitForFunction(() => {
+  const chip = document.querySelector('#enhance-status')
+  return chip ? chip.dataset.state : null
+}, null, { timeout: 20000 }).then((handle) => handle.jsonValue()).catch(() => null)
+ok(chipState === 'enhancing' || chipState === 'enhanced' || chipState === 'native',
+  `the enhance status chip reports a state (${String(chipState)})`)
+if (chipState === 'enhancing' || chipState === 'enhanced') {
+  const enhanced = await page.waitForFunction(() => {
+    const img = document.querySelector('.source-reader-page .page-enhance[data-state="ready"] img.page-enhanced')
+    return !!img && img.naturalWidth > 0
+  }, null, { timeout: 90000 }).then(() => true).catch(() => false)
+  ok(enhanced, 'the enhanced page is laid over the page it sharpens')
+}
+const settingsAfterEnhance = JSON.parse(readFileSync(join(USER_DATA, 'settings.json'), 'utf8'))
+ok(settingsAfterEnhance.enhanceWhileReading === true, 'the enhance setting is remembered')
+await shot(page, 'web-sources-enhance')
+
 ok(errors.length === 0, `no page errors (${errors.join('; ')})`)
 await app.close()
 
 // 6) Restart: the followed work and the downloaded series are still there.
-const again = await launchApp({ userData: USER_DATA, env: { MANGA_SHELF_PICK_WEB_DOWNLOAD: DOWNLOADS } })
+const again = await launchApp({
+  userData: USER_DATA,
+  env: {
+    MANGA_SHELF_PICK_WEB_DOWNLOAD: DOWNLOADS,
+    MANGA_SHELF_FAKE_UPSCALER: resolve(ROOT, 'tests/fixtures/fake-upscaler.mjs'),
+    MANGA_SHELF_FAKE_UPSCALER_MODELS: MODELS
+  }
+})
 await again.page.waitForSelector('.series-card, .boot-status', { timeout: 20000 }).catch(() => {})
 await again.page.waitForTimeout(1500)
 const afterRestart = await again.page.locator('.recent:has(#following-title) .recent-item').count()
