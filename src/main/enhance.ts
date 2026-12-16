@@ -30,7 +30,7 @@ const ENGINE_INPUT = new Set(['.png', '.jpg', '.jpeg', '.webp'])
 const MAX_PAGE_BYTES = 200 * 1024 * 1024
 const MAX_PAGE = 5000
 
-export type EnhanceSourceKind = 'pdf' | 'zip' | 'images'
+export type EnhanceSourceKind = 'pdf' | 'zip' | 'images' | 'web'
 
 export interface EnhanceSource {
   url: string
@@ -51,6 +51,10 @@ export interface EnhanceManagerOptions {
   isAllowedFile(path: string): boolean
   /** Renders one PDF page at native size in the app window. */
   requestPdfPage?: (request: UpscalePdfPageRequest) => Promise<UpscalePdfPageResult>
+  /** Resolves a web chapter URL to its page image URLs, in reading order. */
+  webChapterPages?: (chapterUrl: string) => Promise<string[] | null>
+  /** Fetches one web page image by URL, as bytes and its content type. */
+  webImageBytes?: (imageUrl: string) => Promise<{ bytes: Uint8Array; contentType: string } | null>
   onEvent?: (event: EnhanceEvent) => void
 }
 
@@ -106,10 +110,30 @@ interface PageIdentity {
   /** Image file (folders), archive entry index (zip) or the PDF page. */
   imagePath?: string
   entryIndex?: number
+  /** Web page image URL (web kind only). */
+  imageUrl?: string
   extension: string
 }
 
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error))
+
+/** The image extension of a web URL; '.jpg' when the URL carries none. */
+function urlExtension(url: string): string {
+  try {
+    return extname(new URL(url).pathname).toLowerCase() || '.jpg'
+  } catch {
+    return '.jpg'
+  }
+}
+
+/** '.png'/'.jpg'/'.webp' for known image content types; null otherwise. */
+function contentTypeExtension(contentType: string): string | null {
+  const mime = contentType.split(';')[0].trim().toLowerCase()
+  if (mime === 'image/png') return '.png'
+  if (mime === 'image/jpeg') return '.jpg'
+  if (mime === 'image/webp') return '.webp'
+  return null
+}
 
 export class EnhanceManager {
   private readonly options: EnhanceManagerOptions
@@ -119,6 +143,7 @@ export class EnhanceManager {
   private active: ActiveRun | null = null
   private pumping = false
   private folderNames = new Map<string, Promise<string[]>>()
+  private webPages = new Map<string, Promise<string[]>>()
   private readonly workRoot: string
   private idleWaiters: (() => void)[] = []
 
@@ -130,7 +155,8 @@ export class EnhanceManager {
   /** Pages on screen first, then look-ahead. Cache hits answer at once; the rest are queued. */
   async request(raw: unknown): Promise<EnhanceReply> {
     const request = validateEnhanceRequest(raw)
-    const source = parseEnhanceSource(request.sourceUrl, this.options.isAllowedFile)
+    const source = parseEnhanceSource(request.sourceUrl, this.options.isAllowedFile) ??
+      (this.options.webChapterPages ? await this.webSource(request.sourceUrl) : null)
     if (!source) throw new Error('This chapter is not in your library.')
     if (request.generation < this.generation) return { generation: request.generation, results: [], queued: [] }
 
@@ -138,6 +164,7 @@ export class EnhanceManager {
       // Another chapter: whatever was planned for the old one is stale.
       this.dropWork()
       this.folderNames.clear()
+      this.webPages.clear()
     }
     this.generation = request.generation
     this.source = source
@@ -185,6 +212,7 @@ export class EnhanceManager {
     this.dropWork()
     this.source = null
     this.folderNames.clear()
+    this.webPages.clear()
   }
 
   async clearCache(): Promise<ReturnType<EnhanceCache['stats']>> {
@@ -306,9 +334,50 @@ export class EnhanceManager {
     }
   }
 
+  /**
+   * A web chapter: its URL is the identity, and the pages resolve through the
+   * sources. Null when the URL is not a reachable web chapter.
+   */
+  private async webSource(url: string): Promise<EnhanceSource | null> {
+    if (!/^https?:\/\//i.test(url)) return null
+    try {
+      const images = await this.webPageList(url)
+      return images.length ? { url, kind: 'web', path: url } : null
+    } catch {
+      return null
+    }
+  }
+
+  /** The page image URLs of one web chapter, resolved once per chapter. */
+  private webPageList(chapterUrl: string): Promise<string[]> {
+    let list = this.webPages.get(chapterUrl)
+    if (!list) {
+      list = this.options.webChapterPages!(chapterUrl).then((images) => {
+        if (!images || !images.length) throw new Error('The chapter has no pages.')
+        return images
+      })
+      // A failed lookup is not remembered: the next request tries again.
+      list.catch(() => this.webPages.delete(chapterUrl))
+      this.webPages.set(chapterUrl, list)
+    }
+    return list
+  }
+
   /** Cache name and engine input details of one page of the current file version. */
   private async identify(source: EnhanceSource, page: number): Promise<PageIdentity> {
     const base = { page, model: ENHANCE_MODEL, scale: ENHANCE_SCALE }
+    if (source.kind === 'web') {
+      const images = await this.webPageList(source.url)
+      const imageUrl = images[page - 1]
+      if (!imageUrl) throw new Error(`Page ${page} does not exist.`)
+      // The image URL is the identity: the same page always hashes to the same cache file.
+      return {
+        name: enhanceCacheName({ ...base, sourcePath: imageUrl, size: 0, mtimeMs: 0 }),
+        kind: 'web',
+        imageUrl,
+        extension: urlExtension(imageUrl)
+      }
+    }
     if (source.kind === 'images') {
       const names = await this.namesOf(source.path)
       const name = names[page - 1]
@@ -346,6 +415,17 @@ export class EnhanceManager {
 
   /** Copy, extract or render the page into the run's input folder (the library is only read). */
   private async prepareInput(source: EnhanceSource, page: number, identity: PageIdentity, inputDir: string, runId: string): Promise<string> {
+    if (identity.kind === 'web') {
+      const fetchBytes = this.options.webImageBytes
+      if (!fetchBytes) throw new Error('Web pages can only be enhanced in the app window.')
+      const fetched = await fetchBytes(identity.imageUrl!)
+      if (!fetched || !fetched.bytes.length) throw new Error(`Page ${page} could not be fetched.`)
+      if (fetched.bytes.byteLength > MAX_PAGE_BYTES) throw new Error(`Page ${page} is too large to enhance.`)
+      const extension = contentTypeExtension(fetched.contentType) ?? '.jpg'
+      const target = join(inputDir, `p${page}${extension}`)
+      await fsp.writeFile(target, Buffer.from(fetched.bytes))
+      return target
+    }
     if (identity.kind === 'images') {
       if (!ENGINE_INPUT.has(identity.extension)) throw new Error('This image type cannot be enhanced.')
       const target = join(inputDir, `p${page}${identity.extension}`)

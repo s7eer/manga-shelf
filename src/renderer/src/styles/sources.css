@@ -191,6 +191,13 @@
   border-radius: 8px;
   background: var(--wood-dark);
 }
+/* Hugs the page image so the enhanced copy can be laid exactly on top of it. */
+.source-reader-page {
+  position: relative;
+  display: block;
+  max-width: 100%;
+  line-height: 0;
+}
 .source-reader-image {
   display: block;
   max-width: 100%;

@@ -20,10 +20,11 @@ import { VerticalPages, type VerticalApi } from '../reader/VerticalPages'
 import { PageScrubber } from '../reader/PageScrubber'
 import { useSwipe } from '../reader/useSwipe'
 import { useAnchoredZoom } from '../reader/useAnchoredZoom'
-import { useEnhance, type EnhanceChip } from '../reader/useEnhance'
+import { useEnhance } from '../reader/useEnhance'
 import { EnhancedLayer } from '../reader/EnhancedLayer'
 import { enhanceStore } from '../reader/enhance'
 import { SeriesTitle } from '../components/common'
+import { EnhanceStatusChip } from '../components/EnhanceStatusChip'
 import { showNotice } from '../components/Notices'
 import { ShortcutHelp } from '../components/ShortcutHelp'
 
@@ -782,22 +783,6 @@ function ReaderTools(props: ToolsProps) {
         <span aria-hidden="true">?</span>
       </button>
     </div>
-  )
-}
-
-const CHIP_TEXT: Record<EnhanceChip, string> = {
-  enhancing: 'Enhancing…',
-  enhanced: 'Enhanced',
-  native: 'Full detail',
-  original: 'Not enhanced'
-}
-
-function EnhanceStatusChip({ chip }: { chip: EnhanceChip }) {
-  return (
-    <span className="enhance-chip" id="enhance-status" data-state={chip} role="status"
-      title={chip === 'native' ? 'These pages are already shown at their full detail.' : undefined}>
-      {CHIP_TEXT[chip]}
-    </span>
   )
 }
 
