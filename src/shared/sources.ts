@@ -10,7 +10,7 @@ import type { LookupResult } from './online'
 import type { AppSettings } from './types'
 
 /** Known web source ids. Add to this union when a connector ships. */
-export type SourceId = '3asq' | 'weeb-central' | 'mangadex'
+export type SourceId = '3asq' | 'weeb-central' | 'mangadex' | 'azorafly'
 
 /** One site the app can browse. */
 export interface SourceInfo {

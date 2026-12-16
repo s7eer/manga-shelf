@@ -20,7 +20,7 @@ const MAX_JOBS = 30
 const MAX_PAGES = 2000
 /** Chapter pages download this many at a time; files keep their fixed names. */
 const DOWNLOAD_CONCURRENCY = 4
-const SOURCE_IDS = new Set<string>(['3asq', 'weeb-central', 'mangadex'])
+const SOURCE_IDS = new Set<string>(['3asq', 'weeb-central', 'mangadex', 'azorafly'])
 
 export interface StoredSourceDownloadJob extends SourceDownloadJobState {
   /** Chapter URL on the site (dedupe key). */

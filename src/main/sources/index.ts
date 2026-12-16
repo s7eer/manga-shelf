@@ -4,6 +4,7 @@
  * the app changes.
  */
 import type { SourceConnector, SourceConnectorOptions } from './base'
+import { AzoraConnector } from './azorafly'
 import { MangaDexConnector } from './mangadex'
 import { ThreeAsqConnector } from './three-asq'
 import { WeebCentralConnector } from './weeb-central'
@@ -13,7 +14,8 @@ export type { SourceConnector, SourceConnectorOptions, SourceFetcher } from './b
 export { THREE_ASY_BASES, ThreeAsqConnector } from './three-asq'
 export { MangaDexConnector } from './mangadex'
 export { WEEB_CENTRAL_BASE, WeebCentralConnector } from './weeb-central'
+export { AZORA_BASE, AzoraConnector } from './azorafly'
 
 export function createSourceConnectors(options: SourceConnectorOptions): SourceConnector[] {
-  return [new ThreeAsqConnector(options), new WeebCentralConnector(options), new MangaDexConnector(options)]
+  return [new ThreeAsqConnector(options), new WeebCentralConnector(options), new MangaDexConnector(options), new AzoraConnector(options)]
 }

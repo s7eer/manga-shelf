@@ -220,7 +220,7 @@ export function normalizeLibrary(raw: unknown, report?: NormalizationReport): Li
   return library
 }
 
-const SOURCE_IDS: readonly string[] = ['3asq', 'weeb-central', 'mangadex']
+const SOURCE_IDS: readonly string[] = ['3asq', 'weeb-central', 'mangadex', 'azorafly']
 
 /** A followed work needs a known source, a url and a title; anything else is skipped with a warning. */
 function normalizeFollowedWork(raw: unknown, report?: NormalizationReport): FollowedWork | null {
