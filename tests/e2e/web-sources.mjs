@@ -106,6 +106,17 @@ ok(cardTitle.includes(workTitle.trim().slice(0, 10)) || workTitle.includes(cardT
   `the imported series matches the work ("${cardTitle.trim()}" vs "${workTitle}")`)
 await shot(page, 'web-sources-downloaded')
 
+// 4.6) The downloaded chapter is upscaled like any library chapter: the shelf
+// page opens, its volume offers the chapter, and the chapter offers Upscale
+// (the GPU export flow).
+await page.locator('.series-card').first().click()
+await page.waitForSelector('.spine', { timeout: 20000 })
+await page.locator('.spine').first().click()
+await page.waitForSelector('.chapter-upscale', { timeout: 20000 })
+ok(true, 'the downloaded chapter offers Upscale on its detail page')
+await shot(page, 'web-sources-downloaded-detail')
+await page.click('#home')
+
 // 5) The work's page opens from the following section, and its reader shows a proxied image.
 await page.locator('.recent:has(#following-title) .recent-item').first().click()
 await page.waitForSelector('#source-manga-title', { timeout: 45000 })
