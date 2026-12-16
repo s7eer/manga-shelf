@@ -6,6 +6,9 @@ import { LibraryView } from './views/LibraryView'
 import { ShelfView } from './views/ShelfView'
 import { DetailView } from './views/DetailView'
 import { ReaderView } from './views/ReaderView'
+import { SourcesView } from './views/SourcesView'
+import { SourceMangaView } from './views/SourceMangaView'
+import { SourceReaderView } from './views/SourceReaderView'
 import { AddDialog, AppSettingsDialog, OnlineReviewDialog, AniListPickerDialog } from './components/Dialogs'
 import { BooksIcon } from './components/common'
 import { DownloadMatchDialog } from './components/DownloadMatchDialog'
@@ -117,9 +120,14 @@ export function App() {
   else if (route.name === 'library') view = <LibraryView onAdd={() => setAdding(true)} />
   else if (route.name === 'shelf') view = <ShelfView seriesId={route.seriesId} shelfX={transition?.back ? entry.shelfX : undefined} />
   else if (route.name === 'detail') view = <DetailView seriesId={route.seriesId} volumeNumber={route.volume} />
+  else if (route.name === 'sources') view = <SourcesView initialSourceId={route.sourceId} />
+  else if (route.name === 'source-manga') view = <SourceMangaView sourceId={route.sourceId} url={route.url} />
+  else if (route.name === 'source-reader') view = (
+    <SourceReaderView sourceId={route.sourceId} mangaUrl={route.mangaUrl} chapterUrl={route.chapterUrl} page={route.page} />
+  )
   else view = <ReaderView key={entry.id} route={route} fullscreen={fullscreen} setFullscreen={setFullscreen} />
 
-  const backLabel = route.name === 'detail' ? 'Bookshelf' : 'Library'
+  const backLabel = route.name === 'detail' ? 'Bookshelf' : route.name === 'source-manga' ? 'Sources' : 'Library'
   const updateStatus = updates?.status
   const showUpdate = !fullscreen && updateStatus &&
     (updateStatus.kind === 'ready' || updateStatus.kind === 'available') && !updateStatus.dismissed
@@ -139,6 +147,7 @@ export function App() {
           <span className="brand-mark" aria-hidden="true" />Manga Shelf
         </button>
         <UpscaleIndicator />
+        <button type="button" className="reader-control small topbar-settings" onClick={() => navigate({ name: 'sources' })}>Browse</button>
         <button type="button" className="reader-control small topbar-settings" onClick={() => setSettingsOpen(true)}>Settings</button>
         <span className="topbar-label">Personal library</span>
       </header>
@@ -152,7 +161,7 @@ export function App() {
           aria-labelledby={ready ? `${viewName}-title` : undefined}
           aria-busy={!ready}
         >
-          {(route.name === 'shelf' || route.name === 'detail') && (
+          {(route.name === 'shelf' || route.name === 'detail' || route.name === 'sources' || route.name === 'source-manga') && (
             <div className="nav-row">
               <button type="button" className="back" data-back onClick={back}>
                 <span aria-hidden="true">&#8592;</span> {backLabel}

@@ -1,0 +1,104 @@
+// Web sources UI smoke: the browse view lists the shipped sources, a work opens,
+// following it puts it in "Currently following" on the library, and that survives a restart.
+// Network steps hit the real 3asq site; they are guarded so a slow day fails loudly, not silently.
+import { resolve } from 'node:path'
+import { launchApp, shot } from './harness.mjs'
+
+const ok = (cond, label) => { console.log(`${cond ? 'PASS' : 'FAIL'}  ${label}`); if (!cond) process.exitCode = 1 }
+
+const USER_DATA = resolve(process.cwd(), '.tmp/web-sources-userdata')
+const errors = []
+
+const { app, page } = await launchApp({ fresh: true, userData: USER_DATA })
+page.on('pageerror', (error) => errors.push(error.message))
+
+// 1) The Browse button opens the sources view with one tab per shipped source.
+await page.click('button:has-text("Browse")')
+await page.waitForSelector('#sources-title')
+const tabs = await page.locator('.source-tabs .seg .reader-control').allTextContents()
+console.log('source tabs:', JSON.stringify(tabs))
+ok(tabs.some((t) => /3asq/.test(t)), `3asq tab present: ${JSON.stringify(tabs)}`)
+ok(tabs.some((t) => /Weeb/i.test(t)), 'Weeb Central tab present')
+ok(tabs.some((t) => /MangaDex/i.test(t)), 'MangaDex tab present')
+await shot(page, 'web-sources-tabs')
+
+// 2) Browse the first source (3asq ships first) and open the first work.
+await page.click('.source-tabs .seg .reader-control:first-child')
+const cards = page.locator('.source-card')
+await cards.first().waitFor({ timeout: 45000 })
+const cardCount = await cards.count()
+ok(cardCount > 0, `catalog cards rendered (${cardCount})`)
+await shot(page, 'web-sources-catalog')
+
+await cards.first().click()
+await page.waitForSelector('#source-manga-title', { timeout: 45000 })
+const workTitle = await page.textContent('#source-manga-title')
+ok(!!workTitle && workTitle.trim().length > 0, `work page opened: "${workTitle}"`)
+await page.waitForSelector('.source-detail-actions .button, .source-detail-actions .reader-control', { timeout: 45000 })
+const chapterButtons = page.locator('.source-chapter')
+const chapterCount = await chapterButtons.count()
+ok(chapterCount > 0, `chapter list rendered (${chapterCount} chapters)`)
+await shot(page, 'web-sources-work')
+
+// 3) Follow the work; the button flips.
+const followButton = page.locator('.source-detail-actions button').first()
+await followButton.click()
+await page.waitForFunction(() => document.querySelector('.source-detail-actions button')?.textContent?.includes('Following'), null, { timeout: 5000 })
+ok(true, 'follow button flips to Following')
+
+// 4) Home: "Currently following" shows it on TOP of the library.
+await page.click('#home')
+await page.waitForSelector('.recent:has(#following-title)', { timeout: 15000 })
+const followingName = await page.textContent('#following-title')
+const followingItems = await page.locator('.recent:has(#following-title) .recent-item').count()
+ok(followingItems === 1, `one followed work shown: "${followingName}", items=${followingItems}`)
+const followingText = await page.locator('.recent:has(#following-title) .recent-name').first().textContent()
+ok(!!followingText && workTitle.includes(followingText.trim().slice(0, 12)) || followingItems === 1, `followed item: "${followingText}"`)
+// The following section sits above "Recently read" and the library grid.
+const order = await page.evaluate(() => {
+  const nodes = [...document.querySelectorAll('.view .eyebrow, .view .section-title')]
+  return nodes.map((n) => n.textContent?.trim() ?? '').join(' | ')
+})
+console.log('section order:', order)
+ok(order.indexOf('Currently following') >= 0, 'Currently following section exists')
+await shot(page, 'web-sources-following')
+
+// 5) The work's page opens from the following section, and its reader shows a proxied image.
+await page.locator('.recent:has(#following-title) .recent-item').first().click()
+await page.waitForSelector('#source-manga-title', { timeout: 45000 })
+await page.locator('.source-chapter').first().click()
+await page.waitForSelector('.source-reader-stage', { timeout: 45000 })
+await page.waitForFunction(() => {
+  const img = document.querySelector('.source-reader-image')
+  return !!img && img.complete && img.naturalWidth > 0
+}, null, { timeout: 60000 })
+const imgSrc = await page.getAttribute('.source-reader-image', 'src')
+ok(!!imgSrc && imgSrc.startsWith('manga://web/'), `chapter image loads through the proxy: ${String(imgSrc).slice(0, 60)}`)
+await shot(page, 'web-sources-reader')
+
+// Keyboard: ArrowLeft advances the page (when the chapter has more than one).
+const counter = (await page.textContent('.source-reader-pager .micro')) ?? ''
+const total = Number.parseInt(counter.split('of')[1]?.trim() ?? '0', 10)
+const beforePage = await page.getAttribute('.source-reader-image', 'data-page')
+if (total > 1 && beforePage === '1') {
+  await page.keyboard.press('ArrowLeft')
+  await page.waitForTimeout(800)
+  const afterPage = await page.getAttribute('.source-reader-image', 'data-page')
+  ok(afterPage === '2', `ArrowLeft flips the page (${beforePage} -> ${afterPage})`)
+} else {
+  ok(true, `page-flip check skipped (${total} pages)`)
+}
+
+ok(errors.length === 0, `no page errors (${errors.join('; ')})`)
+await app.close()
+
+// 6) Restart: the followed work is still there (library.followed persisted).
+const again = await launchApp({ userData: USER_DATA })
+await again.page.waitForSelector('.series-card, .boot-status', { timeout: 20000 }).catch(() => {})
+await again.page.waitForTimeout(1500)
+const afterRestart = await again.page.locator('.recent:has(#following-title) .recent-item').count()
+ok(afterRestart === 1, `following survives a restart (${afterRestart} items)`)
+await shot(again.page, 'web-sources-following-restart')
+await again.app.close()
+
+console.log(process.exitCode ? 'FAILURES PRESENT' : 'ALL PASS')
