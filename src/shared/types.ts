@@ -1,6 +1,6 @@
 import type { AniListMetadata, AniListProgressInput, AniListQuery, AniListSearchResult, AniListStatus, AniListSyncState } from './anilist'
 import type { ComicVineStatus, CoverDownloadProgress, CoverDownloadResult, LookupResult, OnlineSearch, VolumeMapSource } from './online'
-import type { SourceApi } from './sources'
+import type { SourceApi, FollowedWork } from './sources'
 import type {
   DownloadChapter,
   DownloadFolder,
@@ -137,6 +137,8 @@ export interface Library {
   /** seriesId → bookmarks in that series. One bookmark per chapter page. */
   bookmarks: Record<string, Bookmark[]>
   readerPrefs: ReaderPrefs
+  /** Works followed from web sources, most recently followed first. */
+  followed: FollowedWork[]
 }
 
 /** Result of scanning a folder (no cached metadata yet). */
@@ -581,5 +583,6 @@ export const emptyLibrary = (): Library => ({
   progress: {},
   read: {},
   bookmarks: {},
-  readerPrefs: { mode: 'spread', fit: 'height', zoom: 1 }
+  readerPrefs: { mode: 'spread', fit: 'height', zoom: 1 },
+  followed: []
 })

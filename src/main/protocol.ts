@@ -59,12 +59,30 @@ export interface ProtocolOptions {
   contentSecurityPolicy: string
   /** Only files under these roots may be served. */
   isAllowedFile(path: string): boolean
+  /**
+   * Fetch one remote image for the manga://web/ host. Absent = the host is off.
+   * Only URLs whose hostname ends with one of webImageHosts are proxied.
+   */
+  fetchWebImage?: (url: string) => Promise<Response>
+  webImageHosts?: string[]
 }
 
 const isInside = (root: string, path: string) => {
   const base = resolve(root)
   const full = resolve(path)
   return full === base || full.startsWith(base.endsWith(sep) ? base : base + sep)
+}
+
+/** True when the URL is http(s) and its hostname matches an allowed suffix. */
+function isAllowedWebUrl(url: string, hostSuffixes: string[]): boolean {
+  try {
+    const parsed = new URL(url)
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return false
+    const host = parsed.hostname
+    return hostSuffixes.some((suffix) => host === suffix || host.endsWith(`.${suffix}`))
+  } catch {
+    return false
+  }
 }
 
 const toWeb = (stream: NodeJS.ReadableStream) => Readable.toWeb(stream as Readable) as ReadableStream<Uint8Array>
@@ -212,6 +230,32 @@ export function installProtocol(options: ProtocolOptions): void {
       }
       if (!options.enhanceDir || !ENHANCE_FILE.test(name)) return new Response('Bad name', { status: 400, headers: CORS })
       return serveFile(request, join(options.enhanceDir, name))
+    }
+
+    if (url.host === 'web') {
+      // manga://web/<encodeURIComponent(remote image url)> — proxies one image from
+      // a web source through the main process, so the renderer never talks to the site.
+      let target: string
+      try {
+        target = decodeURIComponent(url.pathname.slice(1))
+      } catch {
+        return new Response('Bad path', { status: 400, headers: CORS })
+      }
+      if (!options.fetchWebImage || !isAllowedWebUrl(target, options.webImageHosts ?? [])) {
+        return new Response('Forbidden', { status: 403, headers: CORS })
+      }
+      try {
+        const upstream = await options.fetchWebImage(target)
+        if (!upstream.ok) return new Response('Upstream error', { status: 502, headers: CORS })
+        const headers: Record<string, string> = {
+          ...CORS,
+          'Content-Type': upstream.headers.get('content-type') ?? 'image/jpeg',
+          'Cache-Control': 'no-cache'
+        }
+        return new Response(request.method === 'HEAD' ? null : upstream.body, { status: 200, headers })
+      } catch {
+        return new Response('Fetch failed', { status: 502, headers: CORS })
+      }
     }
 
     if (url.host === 'app') {
