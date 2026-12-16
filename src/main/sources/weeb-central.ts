@@ -6,8 +6,11 @@
  *  - Catalog:   GET /search/data?display_mode=Minimal+Display&limit=32&offset={n}
  *               — an HTML fragment of <article> cards; each card has an
  *               <a href="https://weebcentral.com/series/{id}/{slug}"> whose
- *               text is the title in an <h2>. Past the end of the catalog the
- *               site answers with an empty alert fragment.
+ *               text is the title in an <h2>. The endpoint ignores `limit` and
+ *               answers up to 32 cards; the connector shows a 20-item window
+ *               (offset steps by 20) so every source pages the same size. Past
+ *               the end of the catalog the site answers with an empty alert
+ *               fragment.
  *  - Search:    GET /search/data?text={query}&display_mode=Minimal+Display&limit=32&offset=0
  *               — the same card markup.
  *  - Details:   GET /series/{id}/{slug} — <h1> title, og:image cover, and
@@ -49,8 +52,11 @@ import type {
 /** The site's single origin. */
 export const WEEB_CENTRAL_BASE = 'https://weebcentral.com'
 
-/** Items per catalog/search page (the endpoint's own default). */
-const PAGE_SIZE = 32
+/** Items shown per catalog/search page (the endpoint answers up to 32 cards). */
+const PAGE_SIZE = 20
+
+/** The `limit` the endpoint is asked for; it ignores it today and answers 32. */
+const ENDPOINT_LIMIT = 32
 
 /** Cover CDN fallback path; the series id makes the URL deterministic. */
 const COVER_FALLBACK_PREFIX = 'https://temp.compsci88.com/cover/fallback/'
@@ -77,7 +83,7 @@ export class WeebCentralConnector extends BaseConnector {
 
   async browse(page: number): Promise<SourceListing> {
     const safePage = Number.isFinite(page) && page >= 1 ? Math.floor(page) : 1
-    const url = `${this.origin}/search/data?display_mode=Minimal+Display&limit=${PAGE_SIZE}&offset=${(safePage - 1) * PAGE_SIZE}`
+    const url = `${this.origin}/search/data?display_mode=Minimal+Display&limit=${ENDPOINT_LIMIT}&offset=${(safePage - 1) * PAGE_SIZE}`
     const html = await this.get(url)
     return this.parseCards(html, safePage)
   }
@@ -85,7 +91,7 @@ export class WeebCentralConnector extends BaseConnector {
   async search(query: string): Promise<SourceListing> {
     const trimmed = query.trim()
     if (!trimmed) return { items: [], hasMore: false, page: 1 }
-    const url = `${this.origin}/search/data?text=${encodeURIComponent(trimmed)}&display_mode=Minimal+Display&limit=${PAGE_SIZE}&offset=0`
+    const url = `${this.origin}/search/data?text=${encodeURIComponent(trimmed)}&display_mode=Minimal+Display&limit=${ENDPOINT_LIMIT}&offset=0`
     const html = await this.get(url)
     return this.parseCards(html, 1)
   }
@@ -173,19 +179,19 @@ export class WeebCentralConnector extends BaseConnector {
 
   /**
    * Catalog/search cards: any anchor pointing at a /series/{id}/{slug} page.
-   * Covers are derived from the series id (the CDN path is deterministic).
+   * Covers are derived from the series id (the CDN path is deterministic). The
+   * endpoint answers up to 32 cards whatever `limit` says; a 20-item window is
+   * shown and the offset steps by 20, so pages tile without gaps or repeats.
    */
   private parseCards(html: string, page: number): SourceListing {
     const items: SourceMangaSummary[] = []
     const seen = new Set<string>()
-    let found = 0
     for (const match of html.matchAll(/<a[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/g)) {
       const target = absoluteUrl(match[1].trim(), this.origin)
       if (!target) continue
       const segments = new URL(target).pathname.replace(/\/+$/, '').split('/')
       // Work pages are /series/{id}/{slug} — not the catalog root or search links.
       if (segments.length !== 4 || segments[1] !== 'series') continue
-      found++
       const id = segments[2]
       if (seen.has(id)) continue
       const title = stripTags(match[2])
@@ -199,7 +205,7 @@ export class WeebCentralConnector extends BaseConnector {
         latestChapter: null
       })
     }
-    return { items, hasMore: found >= PAGE_SIZE, page }
+    return { items: items.slice(0, PAGE_SIZE), hasMore: items.length > PAGE_SIZE, page }
   }
 
   /** "Status: Ongoing/Complete" from the labelled list item. */

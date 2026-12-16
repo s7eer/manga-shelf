@@ -67,6 +67,27 @@ const CATALOG_HTML = `
 </div>
 </body></html>`
 
+/** A second archive page: different works, one repeats, no rel=next (the end). */
+const CATALOG_HTML_B = `
+<html><head>
+<link rel="canonical" href="https://3asq.online/manga/page/2/" />
+</head><body>
+<div class="c-blog-post">
+  <div class="item-summary">
+    <div class="post-title font-title">
+      <h3 class="h5"><a href="https://3asq.online/manga/berserk/">Berserk</a></h3>
+    </div>
+  </div>
+</div>
+<div class="c-blog-post">
+  <div class="item-summary">
+    <div class="post-title font-title">
+      <h3 class="h5"><a href="https://3asq.online/manga/skip-beat/">Skip Beat</a></h3>
+    </div>
+  </div>
+</div>
+</body></html>`
+
 const DETAILS_HTML = `
 <html><head>
 <meta property="og:title" content="One Piece - مانجا العاشق" />
@@ -138,23 +159,54 @@ describe('3asq browse', () => {
     expect(listing.items[1].thumbnail).toBe('https://3asq.online/uploads/sk-350x476.jpg')
   })
 
-  it('requests page N at /manga/page/N/ and reports hasMore from rel=next', async () => {
+  it('maps UI page N to site pages 2N-1 and 2N and reports hasMore from rel=next', async () => {
     const seen: SeenRequest[] = []
     const connector = new ThreeAsqConnector(
-      connectorOptions(fakeFetch([{ match: /\/manga\/page\/2\/$/, body: CATALOG_HTML }], seen))
+      connectorOptions(fakeFetch([{ match: /\/manga\/page\/3\/$/, body: CATALOG_HTML }], seen))
     )
     const listing = await connector.browse(2)
-    expect(seen[0].url).toBe('https://3asq.online/manga/page/2/')
+    expect(seen[0].url).toBe('https://3asq.online/manga/page/3/')
     expect(listing.hasMore).toBe(true)
   })
 
   it('an empty archive page yields no items and no next page', async () => {
     const connector = new ThreeAsqConnector(
-      connectorOptions(fakeFetch([{ match: /\/manga\/page\/99\/$/, body: '<div class="page-content-listing">لا توجد نتائج</div>' }]))
+      connectorOptions(fakeFetch([{ match: /\/manga\/page\/197\/$/, body: '<div class="page-content-listing">لا توجد نتائج</div>' }]))
     )
     const listing = await connector.browse(99)
     expect(listing.items).toHaveLength(0)
     expect(listing.hasMore).toBe(false)
+  })
+
+  it('merges the next site page into one 20-item window, deduplicated', async () => {
+    const seen: SeenRequest[] = []
+    const connector = new ThreeAsqConnector(
+      connectorOptions(
+        fakeFetch(
+          [
+            { match: /\/manga\/$/, body: CATALOG_HTML }, // page 1: rel=next, 2 items
+            { match: /\/manga\/page\/2\/$/, body: CATALOG_HTML_B } // page 2: no rel=next, 1 new + 1 repeat
+          ],
+          seen
+        )
+      )
+    )
+    const listing = await connector.browse(1)
+    expect(seen.map((request) => request.url)).toEqual([
+      'https://3asq.online/manga/',
+      'https://3asq.online/manga/page/2/'
+    ])
+    expect(listing.items.map((item) => item.title)).toEqual(['One Piece', 'Skip Beat', 'Berserk'])
+    expect(listing.hasMore).toBe(false)
+  })
+
+  it('keeps the short first page when the next site page fails', async () => {
+    const connector = new ThreeAsqConnector(
+      connectorOptions(fakeFetch([{ match: /\/manga\/$/, body: CATALOG_HTML }]))
+    )
+    const listing = await connector.browse(1)
+    expect(listing.items).toHaveLength(2)
+    expect(listing.hasMore).toBe(true)
   })
 })
 
@@ -265,7 +317,9 @@ describe('3asq resilience', () => {
     )
     const listing = await connector.browse(1)
     expect(listing.items).toHaveLength(2)
-    expect(seen.map((request) => request.url)).toEqual([
+    // The first host fails and the mirror answers; the merge of the next site
+    // page then finds no route and stands down.
+    expect(seen.slice(0, 2).map((request) => request.url)).toEqual([
       'https://3asq.online/manga/',
       'https://3asq.org/manga/'
     ])
@@ -278,7 +332,9 @@ describe('3asq resilience', () => {
     )
     const listing = await connector.browse(1)
     expect(listing.items).toHaveLength(2)
-    expect(seen).toHaveLength(2)
+    // The archive page is requested twice (429 then success); the merge of the
+    // next site page finds no route and stands down.
+    expect(seen.filter((request) => /\/manga\/$/.test(request.url))).toHaveLength(2)
   })
 
   it('a 404 fails fast with not-found', async () => {

@@ -2,9 +2,11 @@
  * 3asq (مانجا العاشق) connector — WordPress + Madara theme + WP-Manga plugin.
  *
  * How the site works (verified against the live site, December 2026):
- *  - Catalog:   GET /manga/ (page 1) or /manga/page/{n}/ — ~20 works per page,
- *               each item has a <div class="post-title"> with an <a> to the work,
- *               and a <picture>/<source srcset> cover above it.
+ *  - Catalog:   GET /manga/ (page 1) or /manga/page/{n}/ — the archive lists
+ *               ~10 works per page (verified December 2026), each item has a
+ *               <div class="post-title"> with an <a> to the work, and a
+ *               <picture>/<source srcset> cover above it. Browse merges two
+ *               site pages so every source shows the same 20 per UI page.
  *  - Search:    GET /?s={query}&post_type=wp-manga — same item markup.
  *  - Details:   GET /manga/{slug}/ — <h1> title, og:image cover, .genres-content,
  *               .summary__content description, .post-status items (الحالة).
@@ -39,6 +41,9 @@ export const THREE_ASY_BASES = ['https://3asq.online', 'https://3asq.org', 'http
 /** Safety cap: 60 pages × 50 chapters = 3000 chapters, far beyond any real work. */
 const MAX_CHAPTER_PAGES = 60
 
+/** Items shown per UI page; the site's archive answers ~10, so two pages merge. */
+const PAGE_SIZE = 20
+
 export class ThreeAsqConnector extends BaseConnector {
   readonly info: SourceInfo = {
     id: '3asq',
@@ -54,18 +59,56 @@ export class ThreeAsqConnector extends BaseConnector {
     super({ ...options, mirrors: options.mirrors ?? THREE_ASY_BASES })
   }
 
+  /**
+   * One UI page of the catalog. The archive lists ~10 works per site page, so
+   * UI page N reads site pages 2N-1 and 2N and merges them (deduped) into the
+   * 20 items every source shows. The merge stops early when the first page is
+   * already full or the catalog ends there.
+   */
   async browse(page: number): Promise<SourceListing> {
     const safePage = Number.isFinite(page) && page >= 1 ? Math.floor(page) : 1
-    const url = safePage <= 1 ? `${this.base}/manga/` : `${this.base}/manga/page/${safePage}/`
-    const html = await this.get(url)
-    return this.parseArchive(html, safePage)
+    return this.mergedPages(
+      (sitePage) => (sitePage <= 1 ? `${this.base}/manga/` : `${this.base}/manga/page/${sitePage}/`),
+      safePage * 2 - 1,
+      safePage
+    )
   }
 
+  /** Search results page 1 only (the UI does not page search); same 20-item merge. */
   async search(query: string): Promise<SourceListing> {
     const trimmed = query.trim()
     if (!trimmed) return { items: [], hasMore: false, page: 1 }
-    const html = await this.get(`${this.base}/?s=${encodeURIComponent(trimmed)}&post_type=wp-manga`)
-    return this.parseArchive(html, 1)
+    const params = `s=${encodeURIComponent(trimmed)}&post_type=wp-manga`
+    return this.mergedPages(
+      (sitePage) => (sitePage <= 1 ? `${this.base}/?${params}` : `${this.base}/page/${sitePage}/?${params}`),
+      1,
+      1
+    )
+  }
+
+  /** Fetch site page `firstSitePage` and merge the next one when the first is short. */
+  private async mergedPages(
+    urlFor: (sitePage: number) => string,
+    firstSitePage: number,
+    page: number
+  ): Promise<SourceListing> {
+    const first = this.parseArchive(await this.get(urlFor(firstSitePage)), page)
+    if (first.items.length >= PAGE_SIZE || !first.hasMore) return first
+    let more: SourceListing
+    try {
+      more = this.parseArchive(await this.get(urlFor(firstSitePage + 1)), page)
+    } catch {
+      // The next site page did not answer; the short first page stands alone.
+      return first
+    }
+    const items = [...first.items]
+    const seen = new Set(items.map((item) => item.url))
+    for (const item of more.items) {
+      if (seen.has(item.url)) continue
+      seen.add(item.url)
+      items.push(item)
+    }
+    return { items, hasMore: more.hasMore, page }
   }
 
   async details(mangaUrl: string): Promise<SourceMangaDetails> {

@@ -159,14 +159,14 @@ describe('Weeb Central browse', () => {
   it('requests page N with the matching offset', async () => {
     const seen: SeenRequest[] = []
     const connector = new WeebCentralConnector(
-      connectorOptions(fakeFetch([{ match: /offset=32/, body: CARDS_HTML }], seen))
+      connectorOptions(fakeFetch([{ match: /offset=20/, body: CARDS_HTML }], seen))
     )
     const listing = await connector.browse(2)
-    expect(seen[0].url).toContain('offset=32')
+    expect(seen[0].url).toContain('offset=20')
     expect(listing.items).toHaveLength(2)
   })
 
-  it('a full page of items reports hasMore', async () => {
+  it('shows a 20-item window of the endpoint answer and reports hasMore', async () => {
     const full = Array.from({ length: 32 }, (_, i) =>
       card(`01J76XY7E${String(i).padStart(17, '0')}`, `Title-${i}`, `Title ${i}`)
     ).join('\n')
@@ -174,13 +174,15 @@ describe('Weeb Central browse', () => {
       connectorOptions(fakeFetch([{ match: /\/search\/data\?/, body: full }]))
     )
     const listing = await connector.browse(1)
-    expect(listing.items).toHaveLength(32)
+    expect(listing.items).toHaveLength(20)
+    expect(listing.items[0].title).toBe('Title 0')
+    expect(listing.items[19].title).toBe('Title 19')
     expect(listing.hasMore).toBe(true)
   })
 
   it('an empty catalog page yields no items and no next page', async () => {
     const connector = new WeebCentralConnector(
-      connectorOptions(fakeFetch([{ match: /offset=100000/, body: EMPTY_CATALOG }]))
+      connectorOptions(fakeFetch([{ match: /offset=62500/, body: EMPTY_CATALOG }]))
     )
     const listing = await connector.browse(3126)
     expect(listing.items).toHaveLength(0)
