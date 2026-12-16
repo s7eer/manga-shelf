@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import type { Bookmark, Chapter, Library, LibraryRecoveryInfo, Progress, ReaderPrefs, ScanResult, Series, Variant } from '../../../shared/types'
 import { emptyLibrary } from '../../../shared/types'
 import type { AniListMetadata } from '../../../shared/anilist'
+import type { FollowedWork } from '../../../shared/sources'
 import type { VolumeMapSource } from '../../../shared/online'
 import type {
   DownloadChapter,
@@ -81,6 +82,10 @@ export interface LibraryActions {
   syncAniListProgress(): void
   setReaderPrefs(patch: Partial<ReaderPrefs>): void
   markSeriesMissing(id: string, missing: boolean): void
+  /** Start following a web work; an existing follow of the same URL is refreshed and moved to the top. */
+  followWork(work: Omit<FollowedWork, 'followedAt'>): void
+  /** Stop following the work at this URL (no-op when it is not followed). */
+  unfollowWork(url: string): void
 }
 
 export interface BulkLookupProgress {
@@ -768,6 +773,18 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     },
     setReaderPrefs(patch) {
       update((lib) => ({ ...lib, readerPrefs: { ...lib.readerPrefs, ...patch } }))
+    },
+    followWork(work) {
+      update((lib) => {
+        const rest = lib.followed.filter((entry) => entry.url !== work.url)
+        return { ...lib, followed: [{ ...work, followedAt: Date.now() }, ...rest] }
+      })
+    },
+    unfollowWork(url) {
+      update((lib) => {
+        if (!lib.followed.some((entry) => entry.url === url)) return lib
+        return { ...lib, followed: lib.followed.filter((entry) => entry.url !== url) }
+      })
     },
     markSeriesMissing
   }), [update, mapSeries, markSeriesMissing])

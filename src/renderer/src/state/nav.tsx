@@ -1,10 +1,14 @@
 import { createContext, useCallback, useContext, useMemo, useRef, useState, type ReactNode } from 'react'
+import type { SourceId } from '../../../shared/sources'
 
 export type Route =
   | { name: 'library' }
   | { name: 'shelf'; seriesId: string }
   | { name: 'detail'; seriesId: string; volume: number }
   | { name: 'reader'; seriesId: string; chapterKey: string; page: number; variant: string | null }
+  | { name: 'sources'; sourceId?: SourceId }
+  | { name: 'source-manga'; sourceId: SourceId; url: string }
+  | { name: 'source-reader'; sourceId: SourceId; mangaUrl: string; chapterUrl: string; page: number }
 
 export interface Entry {
   id: number
