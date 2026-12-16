@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react'
-import type { SourceId, SourceMangaDetails } from '../../../shared/sources'
+import type { SourceChapter, SourceId, SourceMangaDetails } from '../../../shared/sources'
 import { hasBackend } from '../state/library'
 import { useNav } from '../state/nav'
 import { useFollow, useSourceList, webImageSrc } from '../state/sources'
+import { useSourceDownloads } from '../state/source-downloads'
+import { showNotice } from '../components/Notices'
 import { SeriesTitle } from '../components/common'
 
 const STATUS_LABEL: Record<SourceMangaDetails['status'], string> = {
@@ -16,6 +18,7 @@ export function SourceMangaView({ sourceId, url }: { sourceId: SourceId; url: st
   const { navigate } = useNav()
   const { isFollowed, follow, unfollow } = useFollow()
   const { sources } = useSourceList()
+  const { busyFor } = useSourceDownloads()
   const [details, setDetails] = useState<SourceMangaDetails | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -59,6 +62,34 @@ export function SourceMangaView({ sourceId, url }: { sourceId: SourceId; url: st
     else follow({ sourceId, url, title: details.title, thumbnail: details.thumbnail })
   }
 
+  /**
+   * Queue one chapter download. The download folder is chosen once and then
+   * remembered; the finished chapter is imported into the library by the
+   * existing download watcher.
+   */
+  const downloadChapter = async (chapter: SourceChapter) => {
+    if (!details) return
+    try {
+      const settings = await window.mangaShelf.getSettings()
+      if (!settings.webDownloadFolder) {
+        const picked = await window.mangaShelf.pickWebDownloadFolder()
+        if (!picked.webDownloadFolder) return // the user cancelled
+      }
+      const maxRealNumber = details.chapters.reduce((max, item) => Math.max(max, item.number ?? 0), 0)
+      await window.mangaShelf.downloadSourceChapter({
+        sourceId,
+        seriesTitle: details.title,
+        chapterTitle: chapter.title,
+        chapterUrl: chapter.url,
+        number: chapter.number,
+        maxRealNumber
+      })
+      showNotice(`Downloading “${chapter.title}” — it joins your library when it finishes.`)
+    } catch (cause) {
+      showNotice(cause instanceof Error ? cause.message : 'The chapter could not be downloaded.')
+    }
+  }
+
   return (
     <>
       <h1 className="section-title" id="source-manga-title"><SeriesTitle title={details?.title ?? 'Loading…'} /></h1>
@@ -100,23 +131,38 @@ export function SourceMangaView({ sourceId, url }: { sourceId: SourceId; url: st
             <h2 className="eyebrow" id="source-chapters-title">Chapters</h2>
             {details.chapters.length === 0 && <p className="micro">This site lists no chapters for this work.</p>}
             <div className="source-chapter-list">
-              {details.chapters.map((chapter) => (
-                <button
-                  key={chapter.url}
-                  type="button"
-                  className="source-chapter"
-                  onClick={() => navigate({
-                    name: 'source-reader',
-                    sourceId,
-                    mangaUrl: url,
-                    chapterUrl: chapter.url,
-                    page: 1
-                  })}
-                >
-                  <span className="source-chapter-name">{chapter.title}</span>
-                  {chapter.dateText && <span className="source-chapter-date">{chapter.dateText}</span>}
-                </button>
-              ))}
+              {details.chapters.map((chapter) => {
+                const busy = busyFor(chapter.url)
+                return (
+                  <div className="source-chapter" key={chapter.url}>
+                    <button
+                      type="button"
+                      className="source-chapter-open"
+                      onClick={() => navigate({
+                        name: 'source-reader',
+                        sourceId,
+                        mangaUrl: url,
+                        chapterUrl: chapter.url,
+                        page: 1
+                      })}
+                    >
+                      <span className="source-chapter-name">{chapter.title}</span>
+                      {chapter.dateText && <span className="source-chapter-date">{chapter.dateText}</span>}
+                    </button>
+                    <button
+                      type="button"
+                      className="reader-control small"
+                      data-testid="source-download"
+                      disabled={busy}
+                      title={busy ? 'Downloading…' : 'Download this chapter'}
+                      aria-label={busy ? `Downloading ${chapter.title}` : `Download ${chapter.title}`}
+                      onClick={() => void downloadChapter(chapter)}
+                    >
+                      {busy ? '…' : '⬇'}
+                    </button>
+                  </div>
+                )
+              })}
             </div>
           </section>
         </>

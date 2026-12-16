@@ -27,7 +27,7 @@ import type { DownloadChapter, DownloadFolderStatus, DownloadSeriesEvent, Downlo
 import type { ComicVineStatus, CoverDownloadProgress, CoverDownloadResult, LookupResult, OnlineSearch } from '../shared/online'
 import type { MangaDexFillInput, MangaDexFillResult, MangaDexSplitFound, MangaDexSplitInput } from '../shared/mangadex'
 import type { AniListProgressInput, AniListQuery, AniListSearchResult, AniListStatus, AniListSyncState } from '../shared/anilist'
-import type { SourceInfo, SourceListing, SourceMangaDetails, SourceChapterPages } from '../shared/sources'
+import type { SourceInfo, SourceListing, SourceMangaDetails, SourceChapterPages, SourceDownloadJobState, SourceDownloadRequest } from '../shared/sources'
 
 const api: MangaShelfApi = {
   pickFolder: (purpose) => ipcRenderer.invoke('dialog:pick-folder', purpose) as Promise<string | null>,
@@ -192,7 +192,17 @@ const api: MangaShelfApi = {
   sourceManga: (sourceId, url) => ipcRenderer.invoke('sources:manga', sourceId, url) as Promise<LookupResult<SourceMangaDetails>>,
   sourceChapterPages: (sourceId, chapterUrl) =>
     ipcRenderer.invoke('sources:chapter-pages', sourceId, chapterUrl) as Promise<LookupResult<SourceChapterPages>>,
-  sourceImage: (url) => ipcRenderer.invoke('sources:image', url) as Promise<LookupResult<string>>
+  sourceImage: (url) => ipcRenderer.invoke('sources:image', url) as Promise<LookupResult<string>>,
+  downloadSourceChapter: (request: SourceDownloadRequest) =>
+    ipcRenderer.invoke('source:download-chapter', request) as Promise<SourceDownloadJobState>,
+  listSourceDownloads: () => ipcRenderer.invoke('source:download-list') as Promise<SourceDownloadJobState[]>,
+  cancelSourceDownload: (id: string) => ipcRenderer.invoke('source:download-cancel', id) as Promise<boolean>,
+  pickWebDownloadFolder: () => ipcRenderer.invoke('settings:pick-web-download-folder') as Promise<AppSettings>,
+  onSourceDownloadEvent: (listener) => {
+    const handler = (_event: unknown, jobs: SourceDownloadJobState[]) => listener(jobs)
+    ipcRenderer.on('source:download-event', handler)
+    return () => ipcRenderer.removeListener('source:download-event', handler)
+  }
 }
 
 contextBridge.exposeInMainWorld('mangaShelf', api)

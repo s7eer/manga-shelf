@@ -16,6 +16,7 @@ import { Notices } from './components/Notices'
 import { UpdateBanner, useUpdates } from './components/Updates'
 import { RecoveryScreen } from './components/RecoveryScreen'
 import { UpscaleIndicator, UpscaleJobsPanel } from './components/UpscaleJobs'
+import { SourceDownloadsIndicator, SourceDownloadsPanel } from './components/SourceDownloads'
 import { onOpenOnlineReview } from './state/online-review'
 import { onOpenAniListPicker } from './state/anilist-picker'
 import { onRequestOpenSeries } from './state/open-series'
@@ -147,6 +148,7 @@ export function App() {
           <span className="brand-mark" aria-hidden="true" />Manga Shelf
         </button>
         <UpscaleIndicator />
+        <SourceDownloadsIndicator />
         <button type="button" className="reader-control small topbar-settings" onClick={() => navigate({ name: 'sources' })}>Browse</button>
         <button type="button" className="reader-control small topbar-settings" onClick={() => setSettingsOpen(true)}>Settings</button>
         <span className="topbar-label">Personal library</span>
@@ -195,6 +197,7 @@ export function App() {
       <AddDialog open={adding} onClose={() => setAdding(false)} />
       <AppSettingsDialog open={settingsOpen} onClose={() => setSettingsOpen(false)} updates={updates} />
       <UpscaleJobsPanel />
+      <SourceDownloadsPanel />
       <OnlineReviewDialog seriesId={reviewSeriesId} open={!!reviewSeriesId} onClose={() => setReviewSeriesId(null)} />
       <AniListPickerDialog seriesId={aniListSeriesId} open={!!aniListSeriesId} onClose={() => setAniListSeriesId(null)} />
       <DownloadMatchDialog request={downloadMatch} onChoose={resolveDownloadMatch} />

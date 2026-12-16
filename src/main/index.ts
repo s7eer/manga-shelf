@@ -20,6 +20,8 @@ import { AniListClient, AniListService } from './anilist'
 import { MangaDexClient, MangaDexService } from './mangadex'
 import { createSourceConnectors } from './sources'
 import { SourceService } from './sources/service'
+import { SourceDownloadManager } from './source-downloads'
+import type { SourceId } from '../shared/sources'
 import { MANGADEX_MIN_INTERVAL_MS, type MangaDexFillInput, type MangaDexSplitInput } from '../shared/mangadex'
 import { isPathInside, resolveUpscalerLocation, UpscalerEngine } from './upscaler'
 import { UpscaleJobManager } from './upscale-jobs'
@@ -105,6 +107,7 @@ let anilist: AniListService
 let anilistClient: AniListClient
 let mangaDex: MangaDexService
 let sourceService: SourceService
+let sourceDownloads: SourceDownloadManager
 const downloads = new Map<string, AbortController>()
 let upscaler: UpscalerEngine
 let upscaleJobs: UpscaleJobManager
@@ -246,6 +249,33 @@ async function setAutoImportFolder(folder: string | null) {
   const saved = settings.setAutoImportFolder(folder)
   autoImporter.start(saved.autoImportFolder ?? null)
   return saved
+}
+
+/**
+ * Where chapters downloaded from web sources are written. The folder also
+ * becomes a watched download folder, so the watcher imports whatever is
+ * written into it like any other download.
+ */
+async function setWebDownloadFolder(folder: string | null) {
+  if (folder) {
+    const full = resolve(folder)
+    const stat = await fsp.stat(full).catch(() => null)
+    if (!stat?.isDirectory()) throw new Error('That folder could not be found.')
+    folder = full
+  }
+  settings.setWebDownloadFolder(folder)
+  if (folder) {
+    const configured = (settings.get().downloadFolders ?? []).some(
+      (item) => resolve(item.path).toLowerCase() === folder.toLowerCase()
+    )
+    if (!configured) {
+      const layout = await detectDownloadLayout(folder)
+      settings.addDownloadFolder({ path: folder, layout })
+    }
+    allowedRoots.add(rootKey(folder))
+    restartDownloadWatcher()
+  }
+  return settings.get()
 }
 
 /**
@@ -1356,6 +1386,43 @@ function registerSourceIpc(): void {
       return sourceService.imageData(target)
     })
   )
+
+  // Chapter downloads: the manager writes pages into the chosen download folder,
+  // where the download watcher imports them into the library like any download.
+  ipcMain.handle('source:download-chapter', (_event, request: unknown) => {
+    const input = request && typeof request === 'object' && !Array.isArray(request) ? request as Record<string, unknown> : {}
+    const text = (key: string): string => (typeof input[key] === 'string' ? (input[key] as string).trim() : '')
+    const sourceId = text('sourceId')
+    const chapterUrl = text('chapterUrl')
+    const seriesTitle = text('seriesTitle')
+    if (!sourceId || !chapterUrl || !seriesTitle) throw new Error('This chapter could not be downloaded.')
+    const number = typeof input.number === 'number' && Number.isFinite(input.number) ? input.number : null
+    const maxRealNumber = typeof input.maxRealNumber === 'number' && Number.isFinite(input.maxRealNumber) ? input.maxRealNumber : 0
+    return sourceDownloads.enqueue({
+      sourceId: sourceId as SourceId,
+      seriesTitle,
+      chapterTitle: text('chapterTitle'),
+      chapterUrl,
+      number,
+      maxRealNumber
+    })
+  })
+
+  ipcMain.handle('source:download-list', () => sourceDownloads.list())
+
+  ipcMain.handle('source:download-cancel', (_event, id: unknown) =>
+    typeof id === 'string' ? sourceDownloads.cancel(id) : false
+  )
+
+  ipcMain.handle('settings:pick-web-download-folder', async () => {
+    let folder: string | null = process.env.MANGA_SHELF_PICK_WEB_DOWNLOAD || null
+    if (!folder) {
+      const options: Electron.OpenDialogOptions = { title: 'Choose where downloaded chapters are saved', properties: ['openDirectory'] }
+      const result = mainWindow ? await dialog.showOpenDialog(mainWindow, options) : await dialog.showOpenDialog(options)
+      folder = result.canceled || !result.filePaths[0] ? null : result.filePaths[0]
+    }
+    return folder ? setWebDownloadFolder(folder) : settings.get()
+  })
 }
 
 const hasInstanceLock = app.requestSingleInstanceLock()
@@ -1470,6 +1537,22 @@ if (!hasInstanceLock) {
           timeoutMs: envNumber('MANGA_SHELF_SOURCES_TIMEOUT_MS', 20_000)
         })
       })
+      // Chapter downloads from web sources: pages are written into the chosen
+      // download folder, where the download watcher imports them like any download.
+      sourceDownloads = new SourceDownloadManager({
+        directory: userData,
+        getRoot: () => settings.get().webDownloadFolder ?? null,
+        chapterPages: async (sourceId, chapterUrl) => {
+          const result = await sourceService.chapterPages(sourceId, chapterUrl)
+          return result.ok ? { ok: true, images: result.value.images } : { ok: false, message: result.message }
+        },
+        fetchImage: (url) => sourceService.fetchImageBytes(url),
+        onJobs: (jobs) => {
+          for (const win of BrowserWindow.getAllWindows()) {
+            if (!win.isDestroyed()) win.webContents.send('source:download-event', jobs)
+          }
+        }
+      })
       const upscalerLocation = resolveUpscalerLocation({
         isPackaged: app.isPackaged,
         appPath: app.getAppPath(),
@@ -1512,6 +1595,8 @@ if (!hasInstanceLock) {
       })
       // Resume unfinished chapters; PDF jobs wait for the renderer's upscale:ready.
       upscaleJobs.startProcessing()
+      // Resume queued web-source chapter downloads.
+      sourceDownloads.startProcessing()
       enhanceCache = new EnhanceCache({ directory: join(userData, 'enhance-cache') })
       void enhanceCache.init().catch((error) => console.error('The enhance cache could not be prepared', error))
       enhance = new EnhanceManager({
@@ -1576,6 +1661,7 @@ if (!hasInstanceLock) {
     enhance?.cancel()
     anilist?.quit()
     upscaleJobs?.quit()
+    sourceDownloads?.quit()
     upscaler?.cancelAll()
     rejectPendingPdfPages('The app is closing.')
   })

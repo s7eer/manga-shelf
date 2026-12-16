@@ -7,6 +7,7 @@
  * the renderer sees these shapes through `window.mangaShelf` (SourceApi).
  */
 import type { LookupResult } from './online'
+import type { AppSettings } from './types'
 
 /** Known web source ids. Add to this union when a connector ships. */
 export type SourceId = '3asq' | 'weeb-central' | 'mangadex'
@@ -87,6 +88,39 @@ export interface FollowedWork {
   followedAt: number
 }
 
+/** One chapter download in the queue, shown in the downloads list. */
+export interface SourceDownloadJobState {
+  id: string
+  sourceId: SourceId
+  /** Chapter URL on the site; also the dedupe key. */
+  chapterUrl: string
+  /** Title of the work the chapter belongs to. */
+  seriesTitle: string
+  /** Chapter title as shown on the site. */
+  chapterTitle: string
+  status: 'queued' | 'running' | 'done' | 'error'
+  /** Total pages of the chapter; null until the site reports them. */
+  pagesTotal: number | null
+  pagesDone: number
+  /** Folder the finished chapter was written to (done jobs only). */
+  folder: string | null
+  error: string | null
+  createdAt: number
+  updatedAt: number
+}
+
+/** What the renderer asks for when it queues one chapter download. */
+export interface SourceDownloadRequest {
+  sourceId: SourceId
+  seriesTitle: string
+  chapterTitle: string
+  chapterUrl: string
+  /** The site's chapter number; null for specials. */
+  number: number | null
+  /** Largest real chapter number of the work (specials are numbered above it). */
+  maxRealNumber: number
+}
+
 /** The renderer-facing surface for web sources (merged into MangaShelfApi). */
 export interface SourceApi {
   /** Every source the app ships with. */
@@ -101,4 +135,14 @@ export interface SourceApi {
   sourceChapterPages(sourceId: SourceId, chapterUrl: string): Promise<LookupResult<SourceChapterPages>>
   /** One image (cover or page) fetched through the main process, as a data: URL. */
   sourceImage(url: string): Promise<LookupResult<string>>
+  /** Queue one chapter download; a queued/running duplicate is not added twice. */
+  downloadSourceChapter(request: SourceDownloadRequest): Promise<SourceDownloadJobState>
+  /** Every job in the downloads list, oldest first. */
+  listSourceDownloads(): Promise<SourceDownloadJobState[]>
+  /** Cancel a queued or running download. */
+  cancelSourceDownload(id: string): Promise<boolean>
+  /** Choose the folder downloaded chapters are written to; resolves with the settings. */
+  pickWebDownloadFolder(): Promise<AppSettings>
+  /** Downloads-list updates while jobs run. */
+  onSourceDownloadEvent(listener: (jobs: SourceDownloadJobState[]) => void): () => void
 }

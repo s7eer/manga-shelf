@@ -13,6 +13,7 @@ import './styles/sources.css'
 import './styles/polish.css'
 import { LibraryProvider } from './state/library'
 import { UpscalingProvider } from './state/upscaling'
+import { SourceDownloadsProvider } from './state/source-downloads'
 import { NavProvider } from './state/nav'
 import { App } from './App'
 import { ErrorBoundary } from './components/ErrorBoundary'
@@ -30,9 +31,11 @@ createRoot(document.getElementById('root')!).render(
     <ErrorBoundary variant="page">
       <LibraryProvider>
         <UpscalingProvider>
-          <NavProvider>
-            <App />
-          </NavProvider>
+          <SourceDownloadsProvider>
+            <NavProvider>
+              <App />
+            </NavProvider>
+          </SourceDownloadsProvider>
         </UpscalingProvider>
       </LibraryProvider>
     </ErrorBoundary>

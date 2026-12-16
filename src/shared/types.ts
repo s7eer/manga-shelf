@@ -213,6 +213,8 @@ export interface AppSettings {
   autoImportKnown?: string[]
   /** Folders written by a manga downloader; new chapters appear automatically. */
   downloadFolders?: DownloadFolder[]
+  /** Where chapters downloaded from web sources are written. Absent = not chosen yet. */
+  webDownloadFolder?: string
   /** Normalized downloader series name → library series id (remembered ambiguous choices). */
   downloadMappings?: Record<string, string>
   /** Where upscaled editions are written. Absent = "Manga Shelf Upscaled" next to Pictures. */

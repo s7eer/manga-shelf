@@ -1,15 +1,24 @@
 // Web sources UI smoke: the browse view lists the shipped sources, a work opens,
-// following it puts it in "Currently following" on the library, and that survives a restart.
+// following it puts it in "Currently following" on the library, a chapter download
+// joins the library through the download watcher, and all of that survives a restart.
 // Network steps hit the real 3asq site; they are guarded so a slow day fails loudly, not silently.
+import { mkdirSync, rmSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { launchApp, shot } from './harness.mjs'
+import { launchApp, ROOT, shot } from './harness.mjs'
 
 const ok = (cond, label) => { console.log(`${cond ? 'PASS' : 'FAIL'}  ${label}`); if (!cond) process.exitCode = 1 }
 
-const USER_DATA = resolve(process.cwd(), '.tmp/web-sources-userdata')
+const USER_DATA = resolve(ROOT, '.tmp/web-sources-userdata')
+const DOWNLOADS = resolve(ROOT, '.tmp/web-sources-downloads')
+rmSync(DOWNLOADS, { recursive: true, force: true })
+mkdirSync(DOWNLOADS, { recursive: true })
 const errors = []
 
-const { app, page } = await launchApp({ fresh: true, userData: USER_DATA })
+const { app, page } = await launchApp({
+  fresh: true,
+  userData: USER_DATA,
+  env: { MANGA_SHELF_PICK_WEB_DOWNLOAD: DOWNLOADS }
+})
 page.on('pageerror', (error) => errors.push(error.message))
 
 // 1) The Browse button opens the sources view with one tab per shipped source.
@@ -31,11 +40,15 @@ ok(cardCount > 0, `catalog cards rendered (${cardCount})`)
 await shot(page, 'web-sources-catalog')
 
 await cards.first().click()
-await page.waitForSelector('#source-manga-title', { timeout: 45000 })
-const workTitle = await page.textContent('#source-manga-title')
-ok(!!workTitle && workTitle.trim().length > 0, `work page opened: "${workTitle}"`)
+// The title element renders "Loading…" until the work details arrive.
+await page.waitForFunction(() => {
+  const el = document.querySelector('#source-manga-title')
+  return !!el && el.textContent.trim().length > 0 && el.textContent.trim() !== 'Loading…'
+}, null, { timeout: 45000 })
+const workTitle = (await page.textContent('#source-manga-title')) ?? ''
+ok(workTitle.trim().length > 0, `work page opened: "${workTitle}"`)
 await page.waitForSelector('.source-detail-actions .button, .source-detail-actions .reader-control', { timeout: 45000 })
-const chapterButtons = page.locator('.source-chapter')
+const chapterButtons = page.locator('.source-chapter-open')
 const chapterCount = await chapterButtons.count()
 ok(chapterCount > 0, `chapter list rendered (${chapterCount} chapters)`)
 await shot(page, 'web-sources-work')
@@ -45,6 +58,14 @@ const followButton = page.locator('.source-detail-actions button').first()
 await followButton.click()
 await page.waitForFunction(() => document.querySelector('.source-detail-actions button')?.textContent?.includes('Following'), null, { timeout: 5000 })
 ok(true, 'follow button flips to Following')
+
+// 3.5) Download the first chapter; the queue accepts it (the topbar indicator shows).
+await page.locator('[data-testid=source-download]').first().click()
+const indicatorSeen = await page
+  .waitForSelector('[data-testid=source-downloads-indicator]', { timeout: 10000 })
+  .then(() => true)
+  .catch(() => false)
+ok(indicatorSeen, 'the downloads indicator appears while the chapter downloads')
 
 // 4) Home: "Currently following" shows it on TOP of the library.
 await page.click('#home')
@@ -63,10 +84,21 @@ console.log('section order:', order)
 ok(order.indexOf('Currently following') >= 0, 'Currently following section exists')
 await shot(page, 'web-sources-following')
 
+// 4.5) The downloaded chapter joins the library through the download watcher.
+await page.waitForSelector('.series-card', { timeout: 90000 })
+await page.waitForTimeout(2000) // let any second event settle
+const libraryCards = await page.locator('.series-card').count()
+ok(libraryCards === 1, `the downloaded chapter joined the library (${libraryCards} series)`)
+const cardTitle = (await page.textContent('.series-card .card-name')) ?? ''
+ok(cardTitle.trim().length > 0, `the imported series is titled "${cardTitle.trim()}"`)
+ok(cardTitle.includes(workTitle.trim().slice(0, 10)) || workTitle.includes(cardTitle.trim().slice(0, 10)),
+  `the imported series matches the work ("${cardTitle.trim()}" vs "${workTitle}")`)
+await shot(page, 'web-sources-downloaded')
+
 // 5) The work's page opens from the following section, and its reader shows a proxied image.
 await page.locator('.recent:has(#following-title) .recent-item').first().click()
 await page.waitForSelector('#source-manga-title', { timeout: 45000 })
-await page.locator('.source-chapter').first().click()
+await page.locator('.source-chapter-open').first().click()
 await page.waitForSelector('.source-reader-stage', { timeout: 45000 })
 await page.waitForFunction(() => {
   const img = document.querySelector('.source-reader-image')
@@ -92,12 +124,14 @@ if (total > 1 && beforePage === '1') {
 ok(errors.length === 0, `no page errors (${errors.join('; ')})`)
 await app.close()
 
-// 6) Restart: the followed work is still there (library.followed persisted).
-const again = await launchApp({ userData: USER_DATA })
+// 6) Restart: the followed work and the downloaded series are still there.
+const again = await launchApp({ userData: USER_DATA, env: { MANGA_SHELF_PICK_WEB_DOWNLOAD: DOWNLOADS } })
 await again.page.waitForSelector('.series-card, .boot-status', { timeout: 20000 }).catch(() => {})
 await again.page.waitForTimeout(1500)
 const afterRestart = await again.page.locator('.recent:has(#following-title) .recent-item').count()
 ok(afterRestart === 1, `following survives a restart (${afterRestart} items)`)
+const cardsAfterRestart = await again.page.locator('.series-card').count()
+ok(cardsAfterRestart === 1, `the downloaded series survives a restart (${cardsAfterRestart} cards)`)
 await shot(again.page, 'web-sources-following-restart')
 await again.app.close()
 
