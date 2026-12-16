@@ -30,6 +30,8 @@ export interface SourceConnectorOptions {
   fetch: SourceFetcher
   /** Mirror list; the first entry is the default base. Defaults to [info.baseUrl]. */
   mirrors?: string[]
+  /** Override the browser-like default User-Agent (some APIs answer Cloudflare challenges to it). */
+  userAgent?: string
   /** Per-request timeout. */
   timeoutMs?: number
   /** Minimum gap between request starts (default 350 ms ≈ 3 requests/second). */
@@ -86,6 +88,7 @@ export abstract class BaseConnector implements SourceConnector {
   protected readonly minIntervalMs: number
   protected readonly maxRetries: number
   protected readonly backoffMs: number
+  protected readonly userAgent: string
   protected readonly now: () => number
   protected readonly pause: (ms: number, signal?: AbortSignal) => Promise<void>
   private baseIndex = 0
@@ -100,6 +103,7 @@ export abstract class BaseConnector implements SourceConnector {
     this.minIntervalMs = options.minIntervalMs ?? DEFAULT_MIN_INTERVAL_MS
     this.maxRetries = options.maxRetries ?? DEFAULT_MAX_RETRIES
     this.backoffMs = options.backoffMs ?? DEFAULT_BACKOFF_MS
+    this.userAgent = options.userAgent ?? USER_AGENT
     this.now = options.now ?? Date.now
     this.pause = options.sleep ?? wait
   }
@@ -175,7 +179,7 @@ export abstract class BaseConnector implements SourceConnector {
             const response = await this.fetcher(target, {
               signal: controller.signal,
               ...init,
-              headers: { 'User-Agent': USER_AGENT, 'Accept-Language': 'ar,en;q=0.8', ...init.headers }
+              headers: { 'User-Agent': this.userAgent, 'Accept-Language': 'ar,en;q=0.8', ...init.headers }
             })
             if (response.status === 404) throw new LookupError('not-found')
             if (response.status === 429 || response.status >= 500) throw new LookupError('rate-limited')
