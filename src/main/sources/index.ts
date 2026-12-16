@@ -1,0 +1,15 @@
+/**
+ * The source registry: every web connector the app ships with, in display
+ * order. Adding a site means one import and one line here — nothing else in
+ * the app changes.
+ */
+import type { SourceConnector, SourceConnectorOptions } from './base'
+import { ThreeAsqConnector } from './three-asq'
+
+export { BaseConnector } from './base'
+export type { SourceConnector, SourceConnectorOptions, SourceFetcher } from './base'
+export { THREE_ASY_BASES, ThreeAsqConnector } from './three-asq'
+
+export function createSourceConnectors(options: SourceConnectorOptions): SourceConnector[] {
+  return [new ThreeAsqConnector(options)]
+}

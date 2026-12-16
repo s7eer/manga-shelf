@@ -1,0 +1,92 @@
+/**
+ * Web source connectors: browse, read, and download manga (and novels) from
+ * sites — 3asq (العاشق), Weeb Central, MangaDex — without visiting each site
+ * separately.
+ *
+ * Shared types only, no network code. All requests happen in the main process;
+ * the renderer sees these shapes through `window.mangaShelf` (SourceApi).
+ */
+import type { LookupResult } from './online'
+
+/** Known web source ids. Add to this union when a connector ships. */
+export type SourceId = '3asq' | 'weeb-central' | 'mangadex'
+
+/** One site the app can browse. */
+export interface SourceInfo {
+  id: SourceId
+  /** Display name, e.g. "3asq — العاشق". */
+  name: string
+  /** Site home page; used to "open in browser" and to route image downloads. */
+  baseUrl: string
+  /** Primary language of the site content. */
+  language: 'ar' | 'en' | 'multi'
+  /** The site has a search the connector can use. */
+  hasSearch: boolean
+}
+
+/** One work (manga or novel) as listed by a source. */
+export interface SourceMangaSummary {
+  sourceId: SourceId
+  /** Canonical page URL of the work on its site. */
+  url: string
+  title: string
+  /** Cover image URL; downloaded through the app (some hosts check the referer). */
+  thumbnail: string | null
+  /** Latest chapter label when the listing shows one; null otherwise. */
+  latestChapter: string | null
+}
+
+export type SourceMangaStatus = 'ongoing' | 'completed' | 'unknown'
+
+/** Full details of one work, including its chapter list. */
+export interface SourceMangaDetails extends SourceMangaSummary {
+  description: string | null
+  author: string | null
+  artist: string | null
+  genres: string[]
+  status: SourceMangaStatus
+  /** Chapters in the order the site lists them (newest-first on Madara sites). */
+  chapters: SourceChapter[]
+}
+
+export interface SourceChapter {
+  /** Chapter page URL. */
+  url: string
+  /** Display title, e.g. "354 - مشروع الطريق - العمق -". */
+  title: string
+  /** Numeric chapter number when the title starts with one ("354", "12.5"); null for special chapters. */
+  number: number | null
+  /** Release text as shown on the site ("منذ يوم واحد"), when present. */
+  dateText: string | null
+}
+
+/** Page image URLs of one chapter, in reading order. */
+export interface SourceChapterPages {
+  chapterUrl: string
+  images: string[]
+}
+
+/** A page of browse/search results, with a pagination hint for the UI. */
+export interface SourceListing {
+  items: SourceMangaSummary[]
+  /** True when the site has a next page (the caller may ask for page + 1). */
+  hasMore: boolean
+  /** The page these items came from (1-based). */
+  page: number
+}
+
+/** The renderer-facing surface for web sources (merged into MangaShelfApi). */
+export interface SourceApi {
+  /** Every source the app ships with. */
+  listSources(): Promise<SourceInfo[]>
+  /** One page of a source's catalog (page 1 = the site's main listing). */
+  browseSource(sourceId: SourceId, page: number): Promise<LookupResult<SourceListing>>
+  /** Search a source for titles. */
+  searchSource(sourceId: SourceId, query: string): Promise<LookupResult<SourceListing>>
+  /** Full details (description, genres, status, chapters) of one work. */
+  sourceManga(sourceId: SourceId, url: string): Promise<LookupResult<SourceMangaDetails>>
+  /** Image URLs of one chapter's pages, in reading order. */
+  sourceChapterPages(sourceId: SourceId, chapterUrl: string): Promise<LookupResult<SourceChapterPages>>
+  /** One image (cover or page) fetched through the main process, as a data: URL. */
+  sourceImage(url: string): Promise<LookupResult<string>>
+}

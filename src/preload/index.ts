@@ -27,6 +27,7 @@ import type { DownloadChapter, DownloadFolderStatus, DownloadSeriesEvent, Downlo
 import type { ComicVineStatus, CoverDownloadProgress, CoverDownloadResult, LookupResult, OnlineSearch } from '../shared/online'
 import type { MangaDexFillInput, MangaDexFillResult, MangaDexSplitFound, MangaDexSplitInput } from '../shared/mangadex'
 import type { AniListProgressInput, AniListQuery, AniListSearchResult, AniListStatus, AniListSyncState } from '../shared/anilist'
+import type { SourceInfo, SourceListing, SourceMangaDetails, SourceChapterPages } from '../shared/sources'
 
 const api: MangaShelfApi = {
   pickFolder: (purpose) => ipcRenderer.invoke('dialog:pick-folder', purpose) as Promise<string | null>,
@@ -183,7 +184,15 @@ const api: MangaShelfApi = {
     return () => ipcRenderer.removeListener('enhance:event', handler)
   },
   getEnhanceCacheStats: () => ipcRenderer.invoke('enhance:cache-stats') as Promise<EnhanceCacheStats>,
-  clearEnhanceCache: () => ipcRenderer.invoke('enhance:clear-cache') as Promise<EnhanceCacheStats>
+  clearEnhanceCache: () => ipcRenderer.invoke('enhance:clear-cache') as Promise<EnhanceCacheStats>,
+  listSources: () => ipcRenderer.invoke('sources:list') as Promise<SourceInfo[]>,
+  browseSource: (sourceId, page) => ipcRenderer.invoke('sources:browse', sourceId, page) as Promise<LookupResult<SourceListing>>,
+  searchSource: (sourceId, query) =>
+    ipcRenderer.invoke('sources:search', sourceId, query) as Promise<LookupResult<SourceListing>>,
+  sourceManga: (sourceId, url) => ipcRenderer.invoke('sources:manga', sourceId, url) as Promise<LookupResult<SourceMangaDetails>>,
+  sourceChapterPages: (sourceId, chapterUrl) =>
+    ipcRenderer.invoke('sources:chapter-pages', sourceId, chapterUrl) as Promise<LookupResult<SourceChapterPages>>,
+  sourceImage: (url) => ipcRenderer.invoke('sources:image', url) as Promise<LookupResult<string>>
 }
 
 contextBridge.exposeInMainWorld('mangaShelf', api)

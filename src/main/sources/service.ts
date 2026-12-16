@@ -1,0 +1,131 @@
+/**
+ * SourceService: the app-facing layer over connectors.
+ *
+ *  - Wraps every call in a LookupResult so the renderer never sees a throw.
+ *  - Keeps a short-lived in-memory cache of manga details (opening the same
+ *    work twice within the TTL should not hit the site twice).
+ *  - Routes image downloads to the connector whose site hosts the URL, so
+ *    referer-sensitive images still go through working plumbing.
+ *
+ * No Electron imports; unit-testable with fake connectors.
+ */
+import { classifyError } from '../lookup'
+import { lookupFailure, type LookupResult } from '../../shared/online'
+import type {
+  SourceChapterPages,
+  SourceInfo,
+  SourceListing,
+  SourceMangaDetails
+} from '../../shared/sources'
+import type { SourceConnector } from './base'
+
+const DEFAULT_CACHE_TTL_MS = 5 * 60_000
+const DEFAULT_MAX_CACHE_ENTRIES = 50
+
+export interface SourceServiceOptions {
+  connectors: SourceConnector[]
+  /** How long manga details stay cached (default 5 minutes). */
+  cacheTtlMs?: number
+  /** Upper bound on cached entries; the oldest are dropped first. */
+  maxCacheEntries?: number
+}
+
+export class SourceService {
+  private readonly connectors: Map<string, SourceConnector>
+  private readonly cacheTtlMs: number
+  private readonly maxCacheEntries: number
+  private readonly cache = new Map<string, { at: number; value: SourceMangaDetails }>()
+
+  constructor(options: SourceServiceOptions) {
+    this.connectors = new Map(options.connectors.map((connector) => [connector.info.id, connector]))
+    this.cacheTtlMs = options.cacheTtlMs ?? DEFAULT_CACHE_TTL_MS
+    this.maxCacheEntries = options.maxCacheEntries ?? DEFAULT_MAX_CACHE_ENTRIES
+  }
+
+  /** Every source the app ships with. */
+  list(): SourceInfo[] {
+    return [...this.connectors.values()].map((connector) => connector.info)
+  }
+
+  async browse(sourceId: string, page: number): Promise<LookupResult<SourceListing>> {
+    const connector = this.connector(sourceId)
+    if (!connector) return lookupFailure('not-found')
+    return this.run(() => connector.browse(page))
+  }
+
+  async search(sourceId: string, query: string): Promise<LookupResult<SourceListing>> {
+    const connector = this.connector(sourceId)
+    if (!connector) return lookupFailure('not-found')
+    return this.run(() => connector.search(query))
+  }
+
+  async details(sourceId: string, url: string): Promise<LookupResult<SourceMangaDetails>> {
+    const connector = this.connector(sourceId)
+    if (!connector) return lookupFailure('not-found')
+    const key = `${sourceId}:${url}`
+    const cached = this.cache.get(key)
+    if (cached && Date.now() - cached.at < this.cacheTtlMs) return { ok: true, value: cached.value }
+    const result = await this.run(() => connector.details(url))
+    if (result.ok) {
+      this.cache.set(key, { at: Date.now(), value: result.value })
+      if (this.cache.size > this.maxCacheEntries) {
+        const oldest = [...this.cache.entries()].sort((a, b) => a[1].at - b[1].at)
+        for (const [entryKey] of oldest.slice(0, this.cache.size - this.maxCacheEntries)) this.cache.delete(entryKey)
+      }
+    }
+    return result
+  }
+
+  async chapterPages(sourceId: string, chapterUrl: string): Promise<LookupResult<SourceChapterPages>> {
+    const connector = this.connector(sourceId)
+    if (!connector) return lookupFailure('not-found')
+    return this.run(() => connector.chapterPages(chapterUrl))
+  }
+
+  /** One image (cover or chapter page) as a data: URL, fetched through the site's connector. */
+  async imageData(url: string): Promise<LookupResult<string>> {
+    if (!/^https?:\/\//i.test(url)) return lookupFailure('not-found')
+    const connector = this.connectorForHost(url)
+    if (!connector?.fetchImage) return lookupFailure('not-found')
+    return this.run(async () => {
+      const { bytes, contentType } = await connector.fetchImage!(url)
+      const mime = contentType.split(';')[0].trim() || sniffMime(bytes)
+      return `data:${mime};base64,${Buffer.from(bytes).toString('base64')}`
+    })
+  }
+
+  private connector(sourceId: string): SourceConnector | null {
+    return this.connectors.get(sourceId) ?? null
+  }
+
+  /** The connector whose site hosts this URL; the first connector when unknown. */
+  private connectorForHost(url: string): SourceConnector | null {
+    try {
+      const host = new URL(url).hostname
+      for (const connector of this.connectors.values()) {
+        const baseHost = new URL(connector.info.baseUrl).hostname
+        if (host === baseHost || host.endsWith(`.${baseHost}`) || baseHost.endsWith(`.${host}`)) return connector
+      }
+    } catch {
+      /* fall through to the first connector */
+    }
+    return [...this.connectors.values()][0] ?? null
+  }
+
+  private async run<T>(work: () => Promise<T>): Promise<LookupResult<T>> {
+    try {
+      return { ok: true, value: await work() }
+    } catch (error) {
+      return lookupFailure(classifyError(error))
+    }
+  }
+}
+
+/** Guess an image MIME type from magic bytes when the server sends none. */
+function sniffMime(bytes: Uint8Array): string {
+  if (bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) return 'image/png'
+  if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'image/jpeg'
+  if (bytes[0] === 0x47 && bytes[1] === 0x49 && bytes[2] === 0x46) return 'image/gif'
+  if (bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46) return 'image/webp'
+  return 'application/octet-stream'
+}

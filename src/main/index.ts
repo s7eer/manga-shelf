@@ -18,6 +18,8 @@ import { lookupFailure, normalizeTitle, plausibleComicVineKey, type ComicVineSta
 import { ANILIST_GRAPHQL, ANILIST_MIN_INTERVAL_MS, anilistAuthorizeUrl, type AniListProgressInput, type AniListQuery, type AniListStatus } from '../shared/anilist'
 import { AniListClient, AniListService } from './anilist'
 import { MangaDexClient, MangaDexService } from './mangadex'
+import { createSourceConnectors } from './sources'
+import { SourceService } from './sources/service'
 import { MANGADEX_MIN_INTERVAL_MS, type MangaDexFillInput, type MangaDexSplitInput } from '../shared/mangadex'
 import { isPathInside, resolveUpscalerLocation, UpscalerEngine } from './upscaler'
 import { UpscaleJobManager } from './upscale-jobs'
@@ -102,6 +104,7 @@ let lookup: OnlineLookup
 let anilist: AniListService
 let anilistClient: AniListClient
 let mangaDex: MangaDexService
+let sourceService: SourceService
 const downloads = new Map<string, AbortController>()
 let upscaler: UpscalerEngine
 let upscaleJobs: UpscaleJobManager
@@ -894,6 +897,7 @@ function registerIpc({ updates, openRelease }: UpdateRuntime): void {
   registerLookupIpc()
   registerAniListIpc()
   registerMangaDexIpc()
+  registerSourceIpc()
 
   ipcMain.handle('thumb:save', (_event, name: unknown, bytes: unknown) => {
     if (typeof name !== 'string' || !(bytes instanceof Uint8Array)) throw new Error('Bad thumbnail')
@@ -1303,6 +1307,57 @@ function registerMangaDexIpc(): void {
   })
 }
 
+/**
+ * Web sources: browse a site's catalog, search it, open one work (details plus
+ * chapters), list a chapter's page images, and fetch one image as a data URL.
+ * Every handler goes through the source service, which already returns a
+ * LookupResult; the guard only catches unexpected throws.
+ */
+function registerSourceIpc(): void {
+  const guard = <T>(work: () => Promise<LookupResult<T>>) => work().catch((error): LookupResult<T> => {
+    console.error('Source request failed', error)
+    return lookupFailure(classifyError(error))
+  })
+
+  ipcMain.handle('sources:list', () => sourceService.list())
+
+  ipcMain.handle('sources:browse', (_event, raw: unknown, page: unknown) =>
+    guard(async () => sourceService.browse(typeof raw === 'string' ? raw : '', typeof page === 'number' ? page : 1))
+  )
+
+  ipcMain.handle('sources:search', (_event, raw: unknown, query: unknown) =>
+    guard(async () => {
+      const text = typeof query === 'string' ? query.trim() : ''
+      if (!text) return { ok: false, error: 'not-found', message: 'Type something to search for.' } satisfies LookupResult<never>
+      return sourceService.search(typeof raw === 'string' ? raw : '', text)
+    })
+  )
+
+  ipcMain.handle('sources:manga', (_event, raw: unknown, url: unknown) =>
+    guard(async () => {
+      const target = typeof url === 'string' ? url.trim() : ''
+      if (!target) return { ok: false, error: 'not-found', message: 'No work was given to open.' } satisfies LookupResult<never>
+      return sourceService.details(typeof raw === 'string' ? raw : '', target)
+    })
+  )
+
+  ipcMain.handle('sources:chapter-pages', (_event, raw: unknown, url: unknown) =>
+    guard(async () => {
+      const target = typeof url === 'string' ? url.trim() : ''
+      if (!target) return { ok: false, error: 'not-found', message: 'No chapter was given to open.' } satisfies LookupResult<never>
+      return sourceService.chapterPages(typeof raw === 'string' ? raw : '', target)
+    })
+  )
+
+  ipcMain.handle('sources:image', (_event, url: unknown) =>
+    guard(async () => {
+      const target = typeof url === 'string' ? url.trim() : ''
+      if (!target) return { ok: false, error: 'not-found', message: 'No image was given to load.' } satisfies LookupResult<never>
+      return sourceService.imageData(target)
+    })
+  )
+}
+
 const hasInstanceLock = app.requestSingleInstanceLock()
 
 if (!hasInstanceLock) {
@@ -1402,6 +1457,18 @@ if (!hasInstanceLock) {
           timeoutMs: envNumber('MANGA_SHELF_MANGADEX_TIMEOUT_MS', 15_000)
         }),
         onError: (error) => console.error('The MangaDex cache could not be written', error)
+      })
+      // Web source connectors (browse/read from sites such as 3asq).
+      // MANGA_SHELF_SOURCES_OFF keeps offline suites and an offline launch off the network.
+      sourceService = new SourceService({
+        connectors: createSourceConnectors({
+          fetch: process.env.MANGA_SHELF_SOURCES_OFF === '1'
+            ? async () => { throw new TypeError('fetch failed', { cause: { code: 'ENOTFOUND' } }) }
+            : (url, init) => net.fetch(url, { ...init, cache: 'no-store' }),
+          minIntervalMs: envNumber('MANGA_SHELF_SOURCES_MIN_INTERVAL_MS', 350),
+          backoffMs: envNumber('MANGA_SHELF_SOURCES_BACKOFF_MS', 1500),
+          timeoutMs: envNumber('MANGA_SHELF_SOURCES_TIMEOUT_MS', 20_000)
+        })
       })
       const upscalerLocation = resolveUpscalerLocation({
         isPackaged: app.isPackaged,
