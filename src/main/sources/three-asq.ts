@@ -48,6 +48,8 @@ export class ThreeAsqConnector extends BaseConnector {
     hasSearch: true
   }
 
+  readonly imageHostSuffixes = ['3asq.online', '3asq.org', '3asq.com']
+
   constructor(options: SourceConnectorOptions) {
     super({ ...options, mirrors: options.mirrors ?? THREE_ASY_BASES })
   }

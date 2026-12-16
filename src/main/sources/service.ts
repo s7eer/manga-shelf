@@ -9,7 +9,7 @@
  *
  * No Electron imports; unit-testable with fake connectors.
  */
-import { classifyError } from '../lookup'
+import { classifyError, LookupError } from '../lookup'
 import { lookupFailure, type LookupResult } from '../../shared/online'
 import type {
   SourceChapterPages,
@@ -91,6 +91,26 @@ export class SourceService {
       const { bytes, contentType } = await connector.fetchImage!(url)
       const mime = contentType.split(';')[0].trim() || sniffMime(bytes)
       return `data:${mime};base64,${Buffer.from(bytes).toString('base64')}`
+    })
+  }
+
+  /** Hostname suffixes whose images the app may proxy through manga://web/. */
+  webImageHosts(): string[] {
+    const hosts = new Set<string>()
+    for (const connector of this.connectors.values()) {
+      for (const host of connector.imageHostSuffixes) hosts.add(host)
+    }
+    return [...hosts]
+  }
+
+  /** Fetch one remote image as a Response, for the manga://web/ protocol host. */
+  async webImageResponse(url: string): Promise<Response> {
+    const connector = this.connectorForHost(url)
+    if (!connector?.fetchImage) throw new LookupError('not-found')
+    const { bytes, contentType } = await connector.fetchImage(url)
+    return new Response(bytes, {
+      status: 200,
+      headers: { 'Content-Type': contentType.split(';')[0].trim() || sniffMime(bytes) }
     })
   }
 

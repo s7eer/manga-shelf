@@ -1534,7 +1534,10 @@ if (!hasInstanceLock) {
         coverDir: covers.directory,
         enhanceDir: enhanceCache.directory,
         contentSecurityPolicy: CSP,
-        isAllowedFile
+        isAllowedFile,
+        // manga://web/ proxies one image from a web source through its connector.
+        fetchWebImage: (url) => sourceService.webImageResponse(url),
+        webImageHosts: sourceService.webImageHosts()
       })
 
       // CSP for pages served over http (the Vite dev server).

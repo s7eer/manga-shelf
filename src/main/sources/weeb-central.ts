@@ -64,6 +64,12 @@ export class WeebCentralConnector extends BaseConnector {
     hasSearch: true
   }
 
+  /**
+   * Covers come from temp.compsci88.com; chapter scans from a per-publisher
+   * CDN (planeptune.us, lastation.us, lowee.us seen so far).
+   */
+  readonly imageHostSuffixes = ['weebcentral.com', 'compsci88.com', 'planeptune.us', 'lastation.us', 'lowee.us']
+
   /** The origin to build request URLs from; mirrors are unused (single domain). */
   private get origin(): string {
     return this.base || WEEB_CENTRAL_BASE

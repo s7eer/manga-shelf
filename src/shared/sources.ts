@@ -75,6 +75,18 @@ export interface SourceListing {
   page: number
 }
 
+/** A work the user follows from a web source; shown in "Currently following". */
+export interface FollowedWork {
+  sourceId: SourceId
+  /** Canonical URL of the work on its site. */
+  url: string
+  title: string
+  /** Cover image URL captured at follow time; null when the site had none. */
+  thumbnail: string | null
+  /** When the user started following it (ms since epoch). */
+  followedAt: number
+}
+
 /** The renderer-facing surface for web sources (merged into MangaShelfApi). */
 export interface SourceApi {
   /** Every source the app ships with. */

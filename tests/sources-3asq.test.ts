@@ -309,6 +309,7 @@ describe('SourceService', () => {
     const imageCalls: string[] = []
     const connector: SourceConnector = {
       info: { id: '3asq', name: 'fake — test', baseUrl: 'https://3asq.online', language: 'ar', hasSearch: true },
+      imageHostSuffixes: ['3asq.online'],
       browse: async () => ({ items: [], hasMore: false, page: 1 }),
       search: async () => ({ items: [], hasMore: false, page: 1 }),
       details: async () => {

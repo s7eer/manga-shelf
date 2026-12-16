@@ -132,6 +132,9 @@ export class MangaDexConnector extends BaseConnector {
     hasSearch: true
   }
 
+  /** uploads.mangadex.org serves covers; *.mangadex.network serves chapter pages. */
+  readonly imageHostSuffixes = ['mangadex.org', 'mangadex.network', 'mangadex.cloud']
+
   constructor(options: SourceConnectorOptions) {
     // The API answers Cloudflare challenges to browser UAs; MangaDex asks
     // clients to send a descriptive one instead.

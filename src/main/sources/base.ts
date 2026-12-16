@@ -48,6 +48,11 @@ export interface SourceConnectorOptions {
 /** What every web source connector implements. */
 export interface SourceConnector {
   readonly info: SourceInfo
+  /**
+   * Hostname suffixes whose images may be proxied through manga://web/
+   * (the site itself plus any image/CDN hosts it uses).
+   */
+  readonly imageHostSuffixes: string[]
   browse(page: number): Promise<SourceListing>
   search(query: string): Promise<SourceListing>
   details(mangaUrl: string): Promise<SourceMangaDetails>
@@ -82,6 +87,8 @@ const wait = (ms: number, signal?: AbortSignal): Promise<void> =>
 
 export abstract class BaseConnector implements SourceConnector {
   abstract readonly info: SourceInfo
+  /** Hostname suffixes whose images may be proxied through manga://web/. */
+  abstract readonly imageHostSuffixes: string[]
   protected readonly fetcher: SourceFetcher
   protected readonly bases: string[]
   protected readonly timeoutMs: number
