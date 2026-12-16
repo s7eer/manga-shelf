@@ -18,6 +18,8 @@ import { safeFolderName } from './upscale-jobs'
 const JOBS_VERSION = 1
 const MAX_JOBS = 30
 const MAX_PAGES = 2000
+/** Chapter pages download this many at a time; files keep their fixed names. */
+const DOWNLOAD_CONCURRENCY = 4
 const SOURCE_IDS = new Set<string>(['3asq', 'weeb-central', 'mangadex'])
 
 export interface StoredSourceDownloadJob extends SourceDownloadJobState {
@@ -325,19 +327,39 @@ export class SourceDownloadManager {
         safeFolderName(job.seriesTitle, 'Series'),
         chapterFolderName(job.chapterTitle, job.number, job.maxRealNumber)
       )
-      await fsp.mkdir(chapterDir, { recursive: true })
+      const folder = chapterDir
+      await fsp.mkdir(folder, { recursive: true })
 
-      for (let index = 0; index < images.length; index++) {
-        if (controller.signal.aborted) throw new CancelledError()
-        const image = await this.options.fetchImage(images[index])
-        if (!image || !image.bytes.length) throw new Error(`Page ${index + 1} could not be downloaded.`)
-        const target = join(chapterDir, `${String(index + 1).padStart(3, '0')}${extensionForContentType(image.contentType)}`)
-        await fsp.writeFile(target, image.bytes)
-        job.pagesDone = index + 1
-        job.updatedAt = Date.now()
-        this.scheduleBroadcast()
-        this.schedulePersist()
+      // Pages download a few at a time (the connector's image pool caps the
+      // real parallelism); each file keeps its fixed index name, so the folder
+      // ends up identical to a serial download, just faster.
+      let nextIndex = 0
+      let failure: Error | null = null
+      const worker = async (): Promise<void> => {
+        while (!failure) {
+          const index = nextIndex++
+          if (index >= images.length) return
+          if (controller.signal.aborted) throw new CancelledError()
+          const image = await this.options.fetchImage(images[index])
+          if (!image || !image.bytes.length) {
+            failure = new Error(`Page ${index + 1} could not be downloaded.`)
+            return
+          }
+          const target = join(folder, `${String(index + 1).padStart(3, '0')}${extensionForContentType(image.contentType)}`)
+          await fsp.writeFile(target, image.bytes)
+          job.pagesDone++
+          job.updatedAt = Date.now()
+          this.scheduleBroadcast()
+          this.schedulePersist()
+        }
       }
+      const results = await Promise.allSettled(
+        Array.from({ length: Math.min(DOWNLOAD_CONCURRENCY, images.length) }, worker)
+      )
+      const rejected = results.find((result) => result.status === 'rejected')
+      if (rejected) throw rejected.reason
+      if (failure) throw failure
+      if (controller.signal.aborted) throw new CancelledError()
 
       job.status = 'done'
       job.folder = chapterDir

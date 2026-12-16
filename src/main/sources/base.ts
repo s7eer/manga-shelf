@@ -1,11 +1,12 @@
 /**
  * Shared plumbing for web source connectors (the "browse from sites" feature).
  *
- * Mirrors the rules the MangaDex client already follows: one request at a time
- * with a minimum gap between starts, a per-request timeout, and backoff when
- * the site answers 429 or 5xx. Sites that rotate domains (3asq.online/.org/.com)
- * take a mirror list: a network-level failure moves on to the next mirror and
- * rewrites the URL's origin.
+ * Mirrors the rules the MangaDex client already follows: a per-request timeout,
+ * and backoff when the site answers 429 or 5xx. HTML pages run one at a time
+ * with a minimum gap between starts; image downloads (covers, chapter pages)
+ * run a small parallel pool so a grid of covers never queues serially. Sites
+ * that rotate domains (3asq.online/.org/.com) take a mirror list: a
+ * network-level failure moves on to the next mirror and rewrites the origin.
  *
  * Node has no DOM here, so parsing is regex-based: small helpers, kept in this
  * file so every connector shares them. No Electron imports, so the whole file
@@ -34,8 +35,10 @@ export interface SourceConnectorOptions {
   userAgent?: string
   /** Per-request timeout. */
   timeoutMs?: number
-  /** Minimum gap between request starts (default 350 ms ≈ 3 requests/second). */
+  /** Minimum gap between HTML request starts (default 350 ms ≈ 3 requests/second). */
   minIntervalMs?: number
+  /** Concurrent image downloads (default 4). Images skip the minimum gap. */
+  imageConcurrency?: number
   /** Retries after a 429 or a 5xx answer. */
   maxRetries?: number
   /** First backoff pause; doubles each retry. */
@@ -63,6 +66,7 @@ export interface SourceConnector {
 
 const DEFAULT_TIMEOUT_MS = 20_000
 const DEFAULT_MIN_INTERVAL_MS = 350
+const DEFAULT_IMAGE_CONCURRENCY = 4
 const DEFAULT_MAX_RETRIES = 2
 const DEFAULT_BACKOFF_MS = 1500
 const MAX_HTML = 12 * 1024 * 1024
@@ -93,6 +97,9 @@ export abstract class BaseConnector implements SourceConnector {
   protected readonly bases: string[]
   protected readonly timeoutMs: number
   protected readonly minIntervalMs: number
+  private readonly imageConcurrency: number
+  private imageRunning = 0
+  private readonly imageWaiters: Array<() => void> = []
   protected readonly maxRetries: number
   protected readonly backoffMs: number
   protected readonly userAgent: string
@@ -108,6 +115,7 @@ export abstract class BaseConnector implements SourceConnector {
     if (this.bases.length === 0) this.bases = ['']
     this.timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS
     this.minIntervalMs = options.minIntervalMs ?? DEFAULT_MIN_INTERVAL_MS
+    this.imageConcurrency = Math.max(1, options.imageConcurrency ?? DEFAULT_IMAGE_CONCURRENCY)
     this.maxRetries = options.maxRetries ?? DEFAULT_MAX_RETRIES
     this.backoffMs = options.backoffMs ?? DEFAULT_BACKOFF_MS
     this.userAgent = options.userAgent ?? USER_AGENT
@@ -145,16 +153,25 @@ export abstract class BaseConnector implements SourceConnector {
     )
   }
 
-  /** Public: download one image (cover or chapter page) through this plumbing. */
+  /**
+   * Public: download one image (cover or chapter page). Images run through a
+   * small parallel pool instead of the serial HTML chain, so a grid of covers
+   * loads together instead of queueing one-by-one behind the minimum gap.
+   */
   async fetchImage(url: string): Promise<{ bytes: Uint8Array; contentType: string }> {
-    return this.run(url, {}, async (response) => {
-      const bytes = new Uint8Array(await response.arrayBuffer())
-      if (bytes.length > MAX_IMAGE) throw new LookupError('server')
-      return { bytes, contentType: response.headers.get('content-type') ?? '' }
-    })
+    await this.acquireImageSlot()
+    try {
+      return await this.attempt(url, {}, async (response) => {
+        const bytes = new Uint8Array(await response.arrayBuffer())
+        if (bytes.length > MAX_IMAGE) throw new LookupError('server')
+        return { bytes, contentType: response.headers.get('content-type') ?? '' }
+      })
+    } finally {
+      this.releaseImageSlot()
+    }
   }
 
-  /** One request at a time, with `minIntervalMs` between starts. */
+  /** One HTML request at a time, with `minIntervalMs` between starts. */
   private withSlot<T>(work: () => Promise<T>): Promise<T> {
     const run = this.chain.then(async () => {
       const waitMs = this.lastStart + this.minIntervalMs - this.now()
@@ -169,52 +186,82 @@ export abstract class BaseConnector implements SourceConnector {
     return run
   }
 
-  private async run<T>(
+  /** Queue one HTML request behind the serial chain. */
+  private run<T>(
     url: string,
     init: { method?: string; headers?: Record<string, string>; body?: string },
     handle: (response: Response) => Promise<T>
   ): Promise<T> {
-    return this.withSlot(async () => {
-      let target = url
-      let lastError: unknown
-      for (let attempt = 0; attempt <= this.maxRetries; attempt++) {
-        if (attempt > 0) await this.pause(this.backoffMs * 2 ** (attempt - 1))
+    return this.withSlot(() => this.attempt(url, init, handle))
+  }
+
+  /** Take one of the parallel image slots, waiting when the pool is full. */
+  private acquireImageSlot(): Promise<void> {
+    if (this.imageRunning < this.imageConcurrency) {
+      this.imageRunning++
+      return Promise.resolve()
+    }
+    return new Promise<void>((resolve) => {
+      this.imageWaiters.push(resolve)
+    })
+  }
+
+  /** Hand the image slot to the next waiter, or free it when none waits. */
+  private releaseImageSlot(): void {
+    const next = this.imageWaiters.shift()
+    if (next) next()
+    else this.imageRunning--
+  }
+
+  /**
+   * The request itself: retries with backoff on 429/5xx and mirror rotation on
+   * network failures. Callers decide the slotting (serial chain for HTML, the
+   * image pool for fetchImage).
+   */
+  private async attempt<T>(
+    url: string,
+    init: { method?: string; headers?: Record<string, string>; body?: string },
+    handle: (response: Response) => Promise<T>
+  ): Promise<T> {
+    let target = url
+    let lastError: unknown
+    for (let attempt = 0; attempt <= this.maxRetries; attempt++) {
+      if (attempt > 0) await this.pause(this.backoffMs * 2 ** (attempt - 1))
+      try {
+        const controller = new AbortController()
+        const timer = setTimeout(() => controller.abort(), this.timeoutMs)
         try {
-          const controller = new AbortController()
-          const timer = setTimeout(() => controller.abort(), this.timeoutMs)
-          try {
-            const response = await this.fetcher(target, {
-              signal: controller.signal,
-              ...init,
-              headers: { 'User-Agent': this.userAgent, 'Accept-Language': 'ar,en;q=0.8', ...init.headers }
-            })
-            if (response.status === 404) throw new LookupError('not-found')
-            if (response.status === 429 || response.status >= 500) throw new LookupError('rate-limited')
-            if (!response.ok) throw new LookupError('server')
-            return await handle(response)
-          } finally {
-            clearTimeout(timer)
-          }
-        } catch (error) {
-          lastError = error
-          if (error instanceof LookupError) {
-            if (error.code === 'cancelled' || error.code === 'not-found') throw error
-            // Mirror rotation only helps when the host itself is unreachable.
-            if ((error.code === 'offline' || error.code === 'timeout') && this.advanceMirror()) {
-              target = this.rebase(target)
-              continue
-            }
-            continue
-          }
-          const code = classifyError(error)
-          if ((code === 'offline' || code === 'timeout') && this.advanceMirror()) {
+          const response = await this.fetcher(target, {
+            signal: controller.signal,
+            ...init,
+            headers: { 'User-Agent': this.userAgent, 'Accept-Language': 'ar,en;q=0.8', ...init.headers }
+          })
+          if (response.status === 404) throw new LookupError('not-found')
+          if (response.status === 429 || response.status >= 500) throw new LookupError('rate-limited')
+          if (!response.ok) throw new LookupError('server')
+          return await handle(response)
+        } finally {
+          clearTimeout(timer)
+        }
+      } catch (error) {
+        lastError = error
+        if (error instanceof LookupError) {
+          if (error.code === 'cancelled' || error.code === 'not-found') throw error
+          // Mirror rotation only helps when the host itself is unreachable.
+          if ((error.code === 'offline' || error.code === 'timeout') && this.advanceMirror()) {
             target = this.rebase(target)
             continue
           }
+          continue
+        }
+        const code = classifyError(error)
+        if ((code === 'offline' || code === 'timeout') && this.advanceMirror()) {
+          target = this.rebase(target)
+          continue
         }
       }
-      throw lastError instanceof LookupError ? lastError : new LookupError(classifyError(lastError))
-    })
+    }
+    throw lastError instanceof LookupError ? lastError : new LookupError(classifyError(lastError))
   }
 
   private advanceMirror(): boolean {

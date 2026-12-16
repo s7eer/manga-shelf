@@ -200,6 +200,62 @@ describe('SourceDownloadManager', () => {
     }
   })
 
+  it('downloads pages in parallel and keeps their order', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'manga-source-dl-'))
+    try {
+      const images = Array.from({ length: 6 }, (_, i) => `https://img/${i + 1}.jpg`)
+      let inFlight = 0
+      let maxInFlight = 0
+      const manager = new SourceDownloadManager({
+        directory: dir,
+        getRoot: () => join(dir, 'downloads'),
+        chapterPages: async () => ({ ok: true as const, images }),
+        fetchImage: async (url) => {
+          inFlight++
+          maxInFlight = Math.max(maxInFlight, inFlight)
+          await new Promise((resolve) => setTimeout(resolve, 10))
+          inFlight--
+          const index = Number(url.slice('https://img/'.length, -4))
+          return { bytes: new Uint8Array([0xff, 0xd8, index]), contentType: 'image/jpeg' }
+        }
+      })
+      manager.startProcessing()
+      await manager.enqueue(request)
+      await until(() => manager.list()[0]?.status === 'done')
+      const done = manager.list()[0]
+      expect(done.pagesDone).toBe(6)
+      expect(done.pagesTotal).toBe(6)
+      // Pages overlap (the pool) yet each file keeps its reading-order name.
+      expect(maxInFlight).toBeGreaterThan(1)
+      const folder = done.folder!
+      expect(readdirSync(folder).sort()).toEqual(['001.jpg', '002.jpg', '003.jpg', '004.jpg', '005.jpg', '006.jpg'])
+      expect(readFileSync(join(folder, '003.jpg'))).toEqual(Buffer.from([0xff, 0xd8, 3]))
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('fails the job when one page cannot be downloaded', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'manga-source-dl-'))
+    try {
+      const manager = new SourceDownloadManager({
+        directory: dir,
+        getRoot: () => join(dir, 'downloads'),
+        chapterPages: async () => ({
+          ok: true as const,
+          images: ['https://img/1.jpg', 'https://img/2.jpg', 'https://img/3.jpg']
+        }),
+        fetchImage: async (url) => (url.endsWith('3.jpg') ? null : jpeg)
+      })
+      manager.startProcessing()
+      await manager.enqueue(request)
+      await until(() => manager.list()[0]?.status === 'error')
+      expect(manager.list()[0].error).toMatch(/Page 3/)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
   it('fails the job with the site message when the chapter cannot be listed', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'manga-source-dl-'))
     try {
