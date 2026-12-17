@@ -223,17 +223,23 @@
 }
 
 /* Loading: the grid's own shape, breathing. */
-.source-card.is-skeleton .source-card-cover { box-shadow: none; }
-.source-card.is-skeleton .source-card-cover,
+.source-skeleton { display: grid; align-content: start; gap: 9px; min-width: 0; }
+.source-skeleton-cover {
+  display: block;
+  aspect-ratio: 2 / 3;
+  border: 1px solid var(--edge);
+  border-radius: 9px;
+}
+.source-skeleton-line { display: block; height: 11px; margin-inline: 2px; border-radius: 4px; }
+.source-skeleton-line.is-short { width: 55%; }
+.source-skeleton-cover,
 .source-skeleton-line {
   background: linear-gradient(100deg, var(--skeleton) 30%, var(--skeleton-shine) 50%, var(--skeleton) 70%) 0 0 / 300% 100%;
   animation: source-shimmer 1.5s linear infinite;
 }
-.source-skeleton-line { display: block; height: 11px; border-radius: 4px; }
-.source-skeleton-line.is-short { width: 55%; }
 @keyframes source-shimmer { to { background-position: -150% 0; } }
 @media (prefers-reduced-motion: reduce) {
-  .source-card.is-skeleton .source-card-cover, .source-skeleton-line { animation: none; }
+  .source-skeleton-cover, .source-skeleton-line { animation: none; }
   .source-card:hover .source-card-cover { transform: none; }
   .source-card:hover .source-card-cover img { transform: none; }
 }

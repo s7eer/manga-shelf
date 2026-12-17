@@ -62,17 +62,18 @@ function SourceCard({ item }: { item: SourceMangaSummary }) {
   )
 }
 
-/** Placeholder cards with the grid's own shape, shown while a page loads. */
+/**
+ * Placeholders with the grid's own shape, shown while a page loads. They are not
+ * `.source-card`s, so nothing mistakes them for works that can be opened.
+ */
 function SkeletonGrid() {
   return (
     <div className="source-grid is-loading" role="status" aria-live="polite" aria-label="Loading">
       {Array.from({ length: PAGE_SIZE }, (_, index) => (
-        <span className="source-card is-skeleton" key={index} aria-hidden="true">
-          <span className="source-card-cover" />
-          <span className="source-card-info">
-            <span className="source-skeleton-line" />
-            <span className="source-skeleton-line is-short" />
-          </span>
+        <span className="source-skeleton" key={index} aria-hidden="true">
+          <span className="source-skeleton-cover" />
+          <span className="source-skeleton-line" />
+          <span className="source-skeleton-line is-short" />
         </span>
       ))}
     </div>
