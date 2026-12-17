@@ -1,6 +1,6 @@
-import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type Ref, type RefObject } from 'react'
+import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode, type Ref, type RefObject } from 'react'
 import type { FitMode } from '../../../shared/types'
-import { peekPageSize } from '../pdf/renderer'
+import { peekPageSize, type PageSize } from '../pdf/renderer'
 import { prefersReducedMotion } from '../state/motion'
 import { DEFAULT_SIZE, verticalBox } from './layout'
 import { PageCanvas } from './PageCanvas'
@@ -13,7 +13,8 @@ export interface VerticalApi {
 }
 
 interface Props {
-  info: ChapterInfo
+  /** The chapter: its identity (url), page count and wide pages. */
+  info: Pick<ChapterInfo, 'url' | 'pageCount' | 'wide'>
   sizeTick: number
   available: { width: number; height: number }
   fit: FitMode
@@ -30,6 +31,12 @@ interface Props {
   onPageError(error: unknown): void
   /** Lay enhanced copies over the pages ("Enhance while reading"). */
   enhance?: boolean
+  /** Shown at the end when there is no next chapter. */
+  lastNote?: string
+  /** A page's known size; defaults to the PDF/archive size cache. */
+  sizeOf?: (page: number) => PageSize | undefined
+  /** What a page box shows when it is near the viewport; defaults to its canvas plus enhanced copy. */
+  renderPage?: (page: number, box: { width: number; height: number }, priority: number) => ReactNode
 }
 
 /** Top of an element in the scroller's content coordinates (rather than page-relative `offsetTop`). */
@@ -38,14 +45,15 @@ function contentTop(rootTop: number, scrollTop: number, element: Element): numbe
 }
 
 /** Continuous vertical scroll; only pages near the viewport are rendered. */
-export function VerticalPages({ info, sizeTick, available, fit, zoom, retryToken, startPage, viewport, apiRef, nextLabel, onPage, onLastPageSeen, onNextChapter, onPreviousChapter, onPageError, enhance = false }: Props) {
+export function VerticalPages({ info, sizeTick, available, fit, zoom, retryToken, startPage, viewport, apiRef, nextLabel, onPage, onLastPageSeen, onNextChapter, onPreviousChapter, onPageError, enhance = false, lastNote = 'You reached the end of the series.', sizeOf: sizeOfProp, renderPage }: Props) {
   const [near, setNear] = useState<Set<number>>(() => new Set([startPage]))
   const items = useRef(new Map<number, HTMLDivElement>())
   const offsets = useRef(new Map<number, number>())
   const endRef = useRef<HTMLDivElement>(null)
   const current = useRef(startPage)
   const pages = Array.from({ length: info.pageCount }, (_, i) => i + 1)
-  const fallback = peekPageSize(info.url, 1) ?? DEFAULT_SIZE
+  const sizeOf = sizeOfProp ?? ((page: number) => peekPageSize(info.url, page))
+  const fallback = sizeOf(1) ?? DEFAULT_SIZE
   void sizeTick
 
   const scrollToElement = (element: Element | null | undefined) => {
@@ -53,7 +61,7 @@ export function VerticalPages({ info, sizeTick, available, fit, zoom, retryToken
     if (!root || !(element instanceof HTMLElement)) return
     // Smooth scrolling would be cancelled by the size-anchoring correction mid-flight.
     // Use it only once every page size is known, when no boxes can resize under us.
-    const complete = pages.every((page) => !!peekPageSize(info.url, page))
+    const complete = pages.every((page) => !!sizeOf(page))
     const behavior = prefersReducedMotion() || !complete ? 'auto' : 'smooth'
     const top = contentTop(root.getBoundingClientRect().top, root.scrollTop, element)
     root.scrollTo({ top: top - 8, behavior })
@@ -162,7 +170,7 @@ export function VerticalPages({ info, sizeTick, available, fit, zoom, retryToken
   return (
     <div className="vertical-pages">
       {pages.map((page) => {
-        const size = peekPageSize(info.url, page) ?? (info.wide.has(page) ? { width: fallback.width * 2, height: fallback.height } : fallback)
+        const size = sizeOf(page) ?? (info.wide.has(page) ? { width: fallback.width * 2, height: fallback.height } : fallback)
         const box = verticalBox(size, available, fit, zoom)
         return (
           <div
@@ -177,8 +185,12 @@ export function VerticalPages({ info, sizeTick, available, fit, zoom, retryToken
             aria-label={`Page ${page}`}
             role="img"
           >
-            {near.has(page) && <PageCanvas url={info.url} page={page} width={box.width} priority={Math.abs(page - current.current)} retryToken={retryToken} onError={onPageError} />}
-            {near.has(page) && <EnhancedLayer sourceUrl={info.url} page={page} enabled={enhance} />}
+            {near.has(page) && (renderPage
+              ? renderPage(page, box, Math.abs(page - current.current))
+              : <>
+                <PageCanvas url={info.url} page={page} width={box.width} priority={Math.abs(page - current.current)} retryToken={retryToken} onError={onPageError} />
+                <EnhancedLayer sourceUrl={info.url} page={page} enabled={enhance} />
+              </>)}
             <span className="folio" aria-hidden="true">Page {page}</span>
           </div>
         )
@@ -188,7 +200,7 @@ export function VerticalPages({ info, sizeTick, available, fit, zoom, retryToken
         {nextLabel ? (
           <button type="button" className="button" onClick={onNextChapter}>{nextLabel} <span aria-hidden="true">&#8594;</span></button>
         ) : (
-          <p className="micro">You reached the end of the series.</p>
+          <p className="micro">{lastNote}</p>
         )}
       </div>
     </div>

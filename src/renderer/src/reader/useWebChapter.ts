@@ -1,0 +1,79 @@
+import { useCallback, useEffect, useState } from 'react'
+import type { SourceChapter, SourceId } from '../../../shared/sources'
+import { hasBackend } from '../state/library'
+
+export interface WebChapterState {
+  /** The chapter's page image URLs in reading order; null while loading or after an error. */
+  images: string[] | null
+  error: string | null
+  loading: boolean
+  retry(): void
+}
+
+/** Loads a web chapter's page list through the source service. */
+export function useWebChapter(sourceId: SourceId, chapterUrl: string): WebChapterState {
+  // Results are tagged with their chapter, so a chapter switch never shows the old pages for a frame.
+  const [images, setImages] = useState<{ url: string; list: string[] } | null>(null)
+  const [error, setError] = useState<{ url: string; message: string } | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [attempt, setAttempt] = useState(0)
+
+  useEffect(() => {
+    if (!hasBackend()) return
+    let cancelled = false
+    setLoading(true)
+    setError(null)
+    setImages(null)
+    window.mangaShelf
+      .sourceChapterPages(sourceId, chapterUrl)
+      .then((result) => {
+        if (cancelled) return
+        if (result.ok && result.value.images.length > 0) setImages({ url: chapterUrl, list: result.value.images })
+        else setError({ url: chapterUrl, message: result.ok ? 'This chapter has no pages. It may be locked on the site.' : result.message })
+      })
+      .catch((cause) => {
+        if (!cancelled) setError({ url: chapterUrl, message: cause instanceof Error ? cause.message : 'The source could not be reached.' })
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false)
+      })
+    return () => { cancelled = true }
+  }, [sourceId, chapterUrl, attempt])
+
+  const retry = useCallback(() => setAttempt((value) => value + 1), [])
+  const current = images?.url === chapterUrl ? images.list : null
+  return {
+    images: current,
+    error: error?.url === chapterUrl ? error.message : null,
+    loading: loading || (!current && error?.url !== chapterUrl),
+    retry
+  }
+}
+
+export interface WebWork {
+  title: string | null
+  chapters: SourceChapter[] | null
+}
+
+/**
+ * The work's title and chapter list, for the reader's header and chapter
+ * navigation. The main process caches it briefly, so this is usually free when
+ * arriving from the work page. A failure only hides chapter navigation.
+ */
+export function useWebWork(sourceId: SourceId, mangaUrl: string): WebWork {
+  const [work, setWork] = useState<WebWork>({ title: null, chapters: null })
+  useEffect(() => {
+    if (!hasBackend()) return
+    let cancelled = false
+    window.mangaShelf
+      .sourceManga(sourceId, mangaUrl)
+      .then((result) => {
+        if (!cancelled && result.ok) setWork({ title: result.value.title, chapters: result.value.chapters })
+      })
+      .catch(() => {
+        // Chapter navigation stays hidden; reading still works.
+      })
+    return () => { cancelled = true }
+  }, [sourceId, mangaUrl])
+  return work
+}
