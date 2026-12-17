@@ -1,78 +1,298 @@
-/* ---------- Web sources: one work's page (details, follow, chapter list) ---------- */
+/* ---------- Web sources: one work's page (details panel, follow, chapter list) ---------- */
 
-/* Work page: cover beside the details, chapters below. */
-.source-detail {
-  display: grid;
-  grid-template-columns: 170px minmax(0, 1fr);
-  gap: 18px;
-  align-items: start;
-  margin-block: 16px;
+.source-work, .source-skeleton {
+  --hero-veil: #1b1716d1;      /* --surface, mostly opaque: keeps text readable over the backdrop */
+  --hero-veil-soft: #1b171661; /* --surface, faint: lets the blurred cover glow beside the cover */
+  --skeleton: #2c2522;
+  --skeleton-shine: #3a302c;
+  --ongoing: var(--leaf);
+  --completed: var(--gold);
 }
-.source-detail-cover {
-  display: block;
+
+/* ----- Details panel: cover beside the details, over a blurred copy of the cover. ----- */
+.source-hero {
+  isolation: isolate;
+  position: relative;
+  overflow: hidden;
+  display: grid;
+  grid-template-columns: clamp(150px, 18vw, 214px) minmax(0, 1fr);
+  gap: clamp(20px, 3.2vw, 40px);
+  align-items: start;
+  padding: clamp(18px, 3vw, 34px);
+  border: 1px solid var(--edge);
+  border-radius: 13px;
+  background: var(--surface);
+  box-shadow: 0 14px 35px var(--shadow);
+}
+.source-hero-backdrop { position: absolute; inset: 0; z-index: -1; pointer-events: none; }
+.source-hero-backdrop img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 25%;
+  filter: blur(36px) saturate(1.25);
+  transform: scale(1.3);
+  opacity: .6;
+  user-select: none;
+}
+.source-hero-backdrop::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, var(--hero-veil-soft), var(--hero-veil) 34%, var(--hero-veil) 100%),
+    linear-gradient(0deg, var(--surface), var(--clear) 55%);
+}
+
+.source-cover {
+  position: relative;
+  display: grid;
+  align-items: end;
   aspect-ratio: 2 / 3;
   overflow: hidden;
-  border: 1px solid var(--edge);
+  padding: 12px;
+  border: 1px solid var(--dim);
   border-radius: 8px;
-  background: var(--maroon);
+  background: linear-gradient(160deg, var(--rose), var(--maroon) 55%, var(--wood-dark));
+  box-shadow: 0 18px 34px var(--shadow), 0 2px 0 var(--wash);
 }
-.source-detail-cover img { width: 100%; height: 100%; object-fit: cover; object-position: center 20%; user-select: none; }
-.source-detail-info { display: grid; gap: 9px; min-width: 0; }
-.source-detail-info .micro { margin: 0; }
-.source-detail-meta { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; }
-.source-detail-description {
-  margin: 0;
-  color: var(--soft);
-  font-size: 13px;
-  line-height: 1.55;
-  white-space: pre-wrap;
+.source-cover img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 20%;
+  opacity: 0;
+  transition: opacity .25s;
+  user-select: none;
+}
+.source-cover.is-loaded img { opacity: 1; }
+.source-cover.is-loaded .source-cover-name { visibility: hidden; }
+.source-cover-name {
+  font: 800 clamp(24px, 2.6vw, 34px)/.9 var(--display);
+  text-transform: uppercase;
   overflow-wrap: anywhere;
+  text-shadow: 1px 3px 8px var(--ink);
+  display: -webkit-box;
+  -webkit-line-clamp: 5;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }
-.source-detail-actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-block-start: 4px; }
+.source-cover-name .script-rtl { font-size: .7em; line-height: 1.3; }
 
-.source-chapters { margin-block: 22px 0; }
-.source-chapters .eyebrow { margin-block: 0 9px; }
-.source-chapter-list { display: grid; gap: 6px; }
+.source-hero-info { display: grid; gap: 12px; min-width: 0; align-content: start; padding-block-start: 4px; }
+.source-hero-from { display: flex; flex-wrap: wrap; align-items: baseline; gap: .6ch; }
+.source-hero-from .script-rtl { font-size: 13px; }
+.source-hero .section-title {
+  font-size: clamp(34px, 4.2vw, 54px);
+  line-height: .95;
+  margin-block: -2px 0;
+}
+.source-hero .section-title .script-rtl { font-size: .74em; line-height: 1.3; }
+
+.source-credits { color: var(--soft); font-size: 14px; }
+.source-credit { color: var(--text); font-weight: 600; }
+.source-credits-sep { color: var(--dim); }
+
+/* Status and language as small chips; the status carries a coloured dot. */
+.source-facts, .source-genres {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.source-status, .source-fact {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 3px 10px;
+  border: 1px solid var(--edge);
+  border-radius: 999px;
+  background: var(--bg);
+  color: var(--soft);
+  font: 500 11px/1.5 var(--mono);
+  letter-spacing: .08em;
+  text-transform: uppercase;
+}
+.source-status::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--dim);
+}
+.source-status.is-ongoing { color: var(--ongoing); border-color: var(--ongoing); }
+.source-status.is-ongoing::before { background: var(--ongoing); box-shadow: 0 0 8px var(--ongoing); }
+.source-status.is-completed { color: var(--completed); border-color: var(--completed); }
+.source-status.is-completed::before { background: var(--completed); }
+.source-status.is-unknown { color: var(--muted); }
+
+/* Genres: quiet outlined chips; Arabic genre names keep their own shaping (no tracking, no caps). */
+.source-genre {
+  padding: 2px 10px;
+  border: 1px solid var(--dim);
+  border-radius: 999px;
+  color: var(--muted);
+  font: 500 12px/1.6 var(--font), 'Segoe UI', Tahoma, sans-serif;
+  unicode-bidi: isolate;
+}
+
+.source-description { display: grid; justify-items: start; gap: 4px; max-width: 74ch; }
+.source-description-text {
+  color: var(--soft);
+  font-size: 14px;
+  line-height: 1.6;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  text-align: start;
+}
+.source-description-text.is-clamped {
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.source-description-more { font-size: 13px; }
+
+/* Actions: Follow / Read / Download all / Open on the site. */
+.source-detail-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-block-start: 6px; }
+.source-detail-actions .reader-control, .source-detail-actions .button { min-height: 38px; }
+.source-follow { min-width: 118px; }
+.source-follow-icon { font-size: 15px; line-height: 1; color: var(--red); }
+.source-follow.is-following { color: var(--leaf); border-color: var(--leaf); background: var(--bg); }
+.source-follow.is-following .source-follow-icon { color: var(--leaf); }
+.source-follow.is-following:hover { color: var(--text); border-color: var(--dim); }
+.source-confirm {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 4px 4px 11px;
+  border: 1px solid var(--rose);
+  border-radius: 6px;
+  background: var(--bg);
+}
+.source-confirm-text { color: var(--soft); font-size: 13px; font-weight: 600; margin-inline-end: 4px; }
+.source-confirm .is-accent { color: var(--red); border-color: var(--rose); }
+
+/* ----- Chapter list: hairline two-column rows like the library's volume page. ----- */
+.source-chapters { margin-block: 30px 0; }
+.source-chapter-head { align-items: center; margin-block: 0 4px; }
+.source-chapter-heading { display: flex; align-items: baseline; gap: 12px; }
+.source-order .reader-control[aria-pressed="true"] { background: var(--raised); color: var(--text); border-color: var(--dim); }
+.source-order .reader-control[aria-pressed="false"] { color: var(--muted); }
+.source-chapters-empty { color: var(--muted); font-size: 14px; padding-block: 18px; }
+
+.source-chapter-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 28px;
+}
 .source-chapter {
   display: flex;
-  align-items: stretch;
-  gap: 6px;
+  align-items: center;
+  gap: 8px;
   min-width: 0;
+  border-bottom: 1px solid var(--edge);
+  content-visibility: auto;
+  contain-intrinsic-size: auto 38px;
 }
 .source-chapter-open {
   flex: 1;
   display: flex;
-  align-items: center;
+  align-items: baseline;
   justify-content: space-between;
-  gap: 12px;
+  gap: 14px;
   min-width: 0;
-  padding: 8px 11px;
-  text-align: left;
-  background: var(--surface);
-  border: 1px solid var(--edge);
-  border-radius: 6px;
-  color: var(--text);
-  transition: background .18s, border-color .18s;
+  padding: 9px 2px;
+  background: none;
+  border: 0;
+  color: var(--soft);
+  text-align: start;
+  font-size: 13px;
+  transition: color .15s;
 }
-.source-chapter-open:hover, .source-chapter-open:focus-visible {
-  background: var(--raised);
-  border-color: var(--rose);
-}
+.source-chapter-open:hover { color: var(--red); }
+.source-chapter-open:focus-visible { outline-offset: 1px; border-radius: 3px; }
 .source-chapter-name {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 13px;
   font-weight: 600;
 }
 .source-chapter-date {
   flex: none;
-  color: var(--muted);
-  font: 500 10px/1.35 var(--mono);
+  color: var(--dim);
+  font: 500 11px/1 var(--mono);
+  white-space: nowrap;
 }
+.source-chapter-open:hover .source-chapter-date { color: var(--muted); }
 
-@media (max-width: 640px) {
-  .source-detail { grid-template-columns: 1fr; }
-  .source-detail-cover { max-width: 170px; }
+/* Per-chapter download: idle (quiet until the row is hovered), queued, running (fills), saved, failed. */
+.source-chapter-dl {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-width: 70px;
+  padding: 3px 8px;
+  border: 1px solid var(--edge);
+  border-radius: 4px;
+  background: none;
+  color: var(--muted);
+  font: 600 10px/1.4 var(--mono);
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  transition: color .15s, border-color .15s, opacity .15s;
+}
+.source-chapter-dl-icon { font-size: 12px; line-height: 1; }
+.source-chapter-dl-icon:empty { display: none; }
+.source-chapter-dl.is-idle { border-color: var(--clear); color: var(--dim); font-size: 13px; }
+.source-chapter:hover .source-chapter-dl.is-idle, .source-chapter-dl.is-idle:focus-visible { color: var(--soft); border-color: var(--edge); }
+.source-chapter-dl:hover:not(:disabled) { color: var(--text); border-color: var(--rose); }
+.source-chapter-dl:disabled { opacity: 1; }
+.source-chapter-dl.is-queued { color: var(--soft); border-style: dashed; border-color: var(--dim); }
+.source-chapter-dl.is-running {
+  color: var(--text);
+  border-color: var(--rose);
+  background: linear-gradient(var(--rose), var(--rose)) no-repeat left / var(--dl-progress, 0%) 100%;
+}
+.source-chapter-dl.is-done { color: var(--leaf); border-color: var(--clear); }
+.source-chapter-dl.is-error { color: var(--red); border-color: var(--rose); }
+
+/* ----- Loading skeleton ----- */
+.skeleton-block, .skeleton-line {
+  display: block;
+  border-radius: 5px;
+  background: linear-gradient(100deg, var(--skeleton) 30%, var(--skeleton-shine) 50%, var(--skeleton) 70%) 0 0 / 300% 100%;
+  animation: source-skeleton 1.4s ease-in-out infinite;
+}
+.source-cover.skeleton-block { border-color: var(--edge); box-shadow: none; }
+.skeleton-line { height: 12px; width: 100%; max-width: 560px; }
+.skeleton-line.is-eyebrow { width: 150px; height: 10px; }
+.skeleton-line.is-title { width: min(70%, 420px); height: 44px; }
+.skeleton-line.is-short { width: 220px; }
+.skeleton-line.is-mid { width: 62%; }
+.skeleton-line.is-heading { width: 120px; height: 20px; margin-block: 3px; }
+.skeleton-actions { display: flex; gap: 10px; margin-block-start: 6px; }
+.skeleton-block.is-button { width: 120px; height: 38px; border-radius: 6px; }
+.skeleton-row { display: block; padding-block: 12px; border-bottom: 1px solid var(--edge); }
+.skeleton-row .skeleton-line { width: 46%; height: 11px; }
+.skeleton-row:nth-child(3n) .skeleton-line { width: 60%; }
+@keyframes source-skeleton { from { background-position: 100% 0; } to { background-position: 0 0; } }
+
+@media (max-width: 860px) {
+  .source-chapter-list { grid-template-columns: 1fr; }
+}
+@media (max-width: 600px) {
+  .source-hero { grid-template-columns: 1fr; }
+  .source-cover { width: min(52%, 190px); }
+  .source-hero .section-title { font-size: clamp(30px, 9vw, 42px); }
 }
