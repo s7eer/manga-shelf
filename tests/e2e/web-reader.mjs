@@ -28,7 +28,7 @@ const savedPrefs = async () => {
 
 // 1) Open a work with several chapters and read one from the middle of its list.
 await page.click('[data-testid=topbar-browse]')
-await page.locator('.source-tabs .seg .reader-control').first().click()
+await page.locator('[data-testid=source-tab]').first().click()
 const cards = page.locator('.source-card')
 await cards.first().waitFor({ timeout: 45000 })
 let chapterCount = 0
