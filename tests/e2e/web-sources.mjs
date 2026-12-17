@@ -34,11 +34,11 @@ page.on('pageerror', (error) => errors.push(error.message))
 // 1) The Browse button opens the sources view with one tab per shipped source.
 await page.click('button:has-text("Browse")')
 await page.waitForSelector('#sources-title')
-const tabs = await page.locator('.source-tabs .seg .reader-control').allTextContents()
+const tabs = await page.locator('[data-testid=source-tab]').allTextContents()
 console.log('source tabs:', JSON.stringify(tabs))
 await shot(page, 'web-sources-tabs')
 
-await page.click('.source-tabs .seg .reader-control:first-child')
+await page.locator('[data-testid=source-tab]').first().click()
 const cards = page.locator('.source-card')
 await cards.first().waitFor({ timeout: 45000 })
 const cardCount = await cards.count()
