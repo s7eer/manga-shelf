@@ -35,7 +35,7 @@ page.on('pageerror', (error) => errors.push(error.message))
 // 1) The Browse button opens the sources view with one tab per shipped source.
 await page.click('button:has-text("Browse")')
 await page.waitForSelector('#sources-title')
-const tabs = await page.locator('.source-tabs .seg .reader-control').allTextContents()
+const tabs = await page.locator('[data-testid=source-tab]').allTextContents()
 console.log('source tabs:', JSON.stringify(tabs))
 ok(tabs.some((t) => /3asq/.test(t)), `3asq tab present: ${JSON.stringify(tabs)}`)
 ok(tabs.some((t) => /Weeb/i.test(t)), 'Weeb Central tab present')
@@ -43,7 +43,7 @@ ok(tabs.some((t) => /MangaDex/i.test(t)), 'MangaDex tab present')
 await shot(page, 'web-sources-tabs')
 
 // 2) Browse the first source (3asq ships first) and open the first work.
-await page.click('.source-tabs .seg .reader-control:first-child')
+await page.locator('[data-testid=source-tab]').first().click()
 const cards = page.locator('.source-card')
 await cards.first().waitFor({ timeout: 45000 })
 const cardCount = await cards.count()
