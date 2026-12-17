@@ -1,0 +1,55 @@
+/* App chrome: the top bar's section tabs and its right-hand actions.
+   Loaded last so it settles the spacing the earlier sheets gave single buttons. */
+
+.topbar { gap: 0; }
+.topbar .brand { margin-inline-end: 30px; }
+
+/* Library / Browse sit beside the brand; the open section is underlined on the bar's own rule. */
+.topbar-nav {
+  align-self: stretch;
+  display: flex;
+  align-items: stretch;
+  gap: 4px;
+}
+.topbar-tab {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  padding: 0 14px;
+  background: none;
+  border: 0;
+  color: var(--muted);
+  font: 600 14px/1 var(--font);
+  letter-spacing: .01em;
+  transition: color .18s;
+}
+.topbar-tab::after {
+  content: '';
+  position: absolute;
+  inset-inline: 14px;
+  inset-block-end: -1px;
+  height: 2px;
+  border-radius: 2px 2px 0 0;
+  background: var(--red);
+  transform: scaleX(0);
+  transition: transform .2s ease-out;
+}
+.topbar-tab:hover { color: var(--text); }
+.topbar-tab[aria-current="page"] { color: var(--text); }
+.topbar-tab[aria-current="page"]::after { transform: scaleX(1); }
+.topbar-tab:focus-visible { outline-offset: -6px; border-radius: 8px; }
+
+.topbar-actions {
+  margin-inline-start: auto;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.topbar .topbar-actions > * { margin-inline-start: 0; }
+
+@media (max-width: 500px) {
+  .topbar .brand { margin-inline-end: 12px; font-size: 20px; }
+  .topbar-tab { padding-inline: 9px; font-size: 13px; }
+  .topbar-tab::after { inset-inline: 9px; }
+}

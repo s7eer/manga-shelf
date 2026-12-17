@@ -296,3 +296,51 @@
   scale: 1 .8;
   transform-origin: 50% 0;
 }
+
+/* ---------- Shelf backdrop: a dim display alcove ----------
+   The prototype's striped wood wall competed with the spines. The books now stand in a dark
+   niche lit softly from above, on a thin dark ledge, so the covers carry the colour. */
+:root {
+  --alcove: #261e1b;
+  --alcove-deep: #15110f;
+  --alcove-light: #f6cfb030;   /* warm light falling from above */
+  --alcove-edge: #00000061;    /* the niche darkens towards its side walls */
+  --ledge: #3b2c26;
+  --ledge-front: #221916;
+  --ledge-lip: #7d5f50;
+  --ledge-glow: #f6cfb01f;     /* the same light, caught by the ledge under the books */
+  --ledge-shade: #000000c4;
+}
+.shelf-frame {
+  position: relative;
+  border-color: var(--edge);
+  border-radius: 12px;
+  background: var(--alcove-deep);
+  box-shadow: 0 18px 40px var(--shadow);
+}
+/* Side walls: also hints that a long series scrolls sideways. */
+.shelf-frame::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  border-radius: inherit;
+  background: linear-gradient(90deg, var(--alcove-edge), var(--clear) 11%, var(--clear) 89%, var(--alcove-edge));
+}
+.shelf-scroll { scrollbar-color: var(--dim) var(--alcove-deep); }
+.shelf-room {
+  padding-block-start: 60px;
+  background:
+    radial-gradient(ellipse 62% 100% at 50% 0%, var(--alcove-light), var(--clear) 74%),
+    linear-gradient(180deg, var(--alcove), var(--alcove-deep));
+}
+.shelf-plank {
+  height: 26px;
+  border-top: 1px solid var(--ledge-lip);
+  background:
+    radial-gradient(ellipse 46% 130% at 50% 0%, var(--ledge-glow), var(--clear) 72%),
+    linear-gradient(180deg, var(--ledge), var(--ledge-front));
+  /* The books' contact shadow pools on the wall just above the ledge. */
+  box-shadow: 0 -24px 30px -20px var(--ledge-shade);
+}

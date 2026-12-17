@@ -129,6 +129,13 @@ export function App() {
   else view = <ReaderView key={entry.id} route={route} fullscreen={fullscreen} setFullscreen={setFullscreen} />
 
   const backLabel = route.name === 'detail' ? 'Bookshelf' : route.name === 'source-manga' ? 'Sources' : 'Library'
+  const inSources = route.name === 'sources' || route.name === 'source-manga' || route.name === 'source-reader'
+  /** The Browse tab: back to the sources list when it is already open underneath, otherwise open it. */
+  const openBrowse = () => {
+    if (route.name === 'sources') return
+    if (stack.length > 1 && stack[stack.length - 2].route.name === 'sources') back()
+    else navigate({ name: 'sources' })
+  }
   const updateStatus = updates?.status
   const showUpdate = !fullscreen && updateStatus &&
     (updateStatus.kind === 'ready' || updateStatus.kind === 'available') && !updateStatus.dismissed
@@ -147,11 +154,30 @@ export function App() {
         >
           <span className="brand-mark" aria-hidden="true" />Manga Shelf
         </button>
-        <UpscaleIndicator />
-        <SourceDownloadsIndicator />
-        <button type="button" className="reader-control small topbar-settings" onClick={() => navigate({ name: 'sources' })}>Browse</button>
-        <button type="button" className="reader-control small topbar-settings" data-testid="topbar-settings" onClick={() => setSettingsOpen(true)}>Settings</button>
-        <span className="topbar-label">Personal library</span>
+        <nav className="topbar-nav" aria-label="Sections">
+          <button
+            type="button"
+            className="topbar-tab"
+            aria-current={inSources ? undefined : 'page'}
+            onClick={() => { if (stack.length > 1) home() }}
+          >
+            Library
+          </button>
+          <button
+            type="button"
+            className="topbar-tab"
+            data-testid="topbar-browse"
+            aria-current={inSources ? 'page' : undefined}
+            onClick={openBrowse}
+          >
+            Browse
+          </button>
+        </nav>
+        <div className="topbar-actions">
+          <UpscaleIndicator />
+          <SourceDownloadsIndicator />
+          <button type="button" className="reader-control small topbar-settings" data-testid="topbar-settings" onClick={() => setSettingsOpen(true)}>Settings</button>
+        </div>
       </header>
       <main id="scene">
         <section
