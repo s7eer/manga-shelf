@@ -1,0 +1,78 @@
+/* ---------- Web sources: one work's page (details, follow, chapter list) ---------- */
+
+/* Work page: cover beside the details, chapters below. */
+.source-detail {
+  display: grid;
+  grid-template-columns: 170px minmax(0, 1fr);
+  gap: 18px;
+  align-items: start;
+  margin-block: 16px;
+}
+.source-detail-cover {
+  display: block;
+  aspect-ratio: 2 / 3;
+  overflow: hidden;
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+  background: var(--maroon);
+}
+.source-detail-cover img { width: 100%; height: 100%; object-fit: cover; object-position: center 20%; user-select: none; }
+.source-detail-info { display: grid; gap: 9px; min-width: 0; }
+.source-detail-info .micro { margin: 0; }
+.source-detail-meta { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; }
+.source-detail-description {
+  margin: 0;
+  color: var(--soft);
+  font-size: 13px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.source-detail-actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-block-start: 4px; }
+
+.source-chapters { margin-block: 22px 0; }
+.source-chapters .eyebrow { margin-block: 0 9px; }
+.source-chapter-list { display: grid; gap: 6px; }
+.source-chapter {
+  display: flex;
+  align-items: stretch;
+  gap: 6px;
+  min-width: 0;
+}
+.source-chapter-open {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+  padding: 8px 11px;
+  text-align: left;
+  background: var(--surface);
+  border: 1px solid var(--edge);
+  border-radius: 6px;
+  color: var(--text);
+  transition: background .18s, border-color .18s;
+}
+.source-chapter-open:hover, .source-chapter-open:focus-visible {
+  background: var(--raised);
+  border-color: var(--rose);
+}
+.source-chapter-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  font-weight: 600;
+}
+.source-chapter-date {
+  flex: none;
+  color: var(--muted);
+  font: 500 10px/1.35 var(--mono);
+}
+
+@media (max-width: 640px) {
+  .source-detail { grid-template-columns: 1fr; }
+  .source-detail-cover { max-width: 170px; }
+}

@@ -189,7 +189,8 @@ export function App() {
           aria-labelledby={ready ? `${viewName}-title` : undefined}
           aria-busy={!ready}
         >
-          {(route.name === 'shelf' || route.name === 'detail' || route.name === 'sources' || route.name === 'source-manga') && (
+          {/* The sources list needs no back button: it is a top-bar section of its own. */}
+          {(route.name === 'shelf' || route.name === 'detail' || route.name === 'source-manga') && (
             <div className="nav-row">
               <button type="button" className="back" data-back onClick={back}>
                 <span aria-hidden="true">&#8592;</span> {backLabel}
