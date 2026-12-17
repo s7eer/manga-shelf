@@ -1,13 +1,12 @@
 import { useRef } from 'react'
 import type { Chapter, Library, Progress, Series } from '../../../shared/types'
-import type { FollowedWork } from '../../../shared/sources'
 import { currentResume, useLibrary } from '../state/library'
 import { useNav } from '../state/nav'
 import { useVolumeCover } from '../pdf/thumbnails'
 import { volumesOf } from '../state/library'
-import { useFollow, useSourceList, webImageSrc } from '../state/sources'
 import { Hero } from '../components/Hero'
 import { SeriesCard } from '../components/SeriesCard'
+import { FollowingStrip } from '../components/FollowingStrip'
 import { pad, SeriesTitle } from '../components/common'
 
 interface RecentEntry {
@@ -57,50 +56,14 @@ function RecentItem({ series, chapter, progress }: RecentEntry) {
   )
 }
 
-/** At most this many followed works are shown in "Currently following". */
-const FOLLOWING_LIMIT = 8
-
-/** One followed work; opens its page on the source it was followed from. */
-function FollowingItem({ work, sourceName }: { work: FollowedWork; sourceName: string }) {
-  const { navigate } = useNav()
-  return (
-    <button
-      type="button"
-      className="recent-item"
-      data-focus-key={`following-${work.url}`}
-      onClick={() => navigate({ name: 'source-manga', sourceId: work.sourceId, url: work.url })}
-    >
-      <span className="recent-cover" aria-hidden="true">
-        {work.thumbnail && <img src={webImageSrc(work.thumbnail)} alt="" draggable={false} />}
-      </span>
-      <span className="recent-info">
-        <span className="recent-name"><SeriesTitle title={work.title} /></span>
-        <span className="recent-meta">{sourceName}</span>
-      </span>
-    </button>
-  )
-}
-
 export function LibraryView({ onAdd }: { onAdd: () => void }) {
   const { library } = useLibrary()
-  const { followed } = useFollow()
-  const { sources } = useSourceList()
   const resume = currentResume(library)
   const recents = recentEntries(library, resume?.series.id)
-  const sourceNameOf = (id: string): string => sources.find((source) => source.id === id)?.name ?? id
   return (
     <>
       <Hero onAdd={onAdd} />
-      {followed.length > 0 && (
-        <section className="recent" aria-labelledby="following-title">
-          <h2 className="eyebrow recent-title" id="following-title">Currently following</h2>
-          <div className="recent-row">
-            {followed.slice(0, FOLLOWING_LIMIT).map((work) => (
-              <FollowingItem key={work.url} work={work} sourceName={sourceNameOf(work.sourceId)} />
-            ))}
-          </div>
-        </section>
-      )}
+      <FollowingStrip />
       {recents.length > 0 && (
         <section className="recent" aria-labelledby="recent-title">
           <h2 className="eyebrow recent-title" id="recent-title">Recently read</h2>
