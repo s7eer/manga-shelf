@@ -131,16 +131,24 @@ ok(!!imgSrc && imgSrc.startsWith('manga://web/'), `chapter image loads through t
 await shot(page, 'web-sources-reader')
 
 // Keyboard: ArrowLeft advances the page (when the chapter has more than one).
-const counter = (await page.textContent('.source-reader-pager .micro')) ?? ''
+// The web reader shares the library reader's layout: a fresh profile reads in
+// spreads, right to left, so the step on screen is listed by #spread[data-pages]
+// and the counter is #counter ("Pages 1–2 of N").
+const counter = (await page.textContent('#counter')) ?? ''
 const total = Number.parseInt(counter.split('of')[1]?.trim() ?? '0', 10)
-const beforePage = await page.getAttribute('.source-reader-image', 'data-page')
-if (total > 1 && beforePage === '1') {
+const beforePages = (await page.getAttribute('#spread', 'data-pages')) ?? ''
+const firstOf = (pages) => Number.parseInt(String(pages).split(',')[0] ?? '0', 10)
+if (total > 2 && firstOf(beforePages) === 1) {
   await page.keyboard.press('ArrowLeft')
-  await page.waitForTimeout(800)
-  const afterPage = await page.getAttribute('.source-reader-image', 'data-page')
-  ok(afterPage === '2', `ArrowLeft flips the page (${beforePage} -> ${afterPage})`)
+  const afterPages = await page.waitForFunction(
+    (before) => {
+      const pages = document.querySelector('#spread')?.dataset.pages
+      return pages && pages !== before ? pages : null
+    }, beforePages, { timeout: 20000 }
+  ).then((handle) => handle.jsonValue()).catch(() => beforePages)
+  ok(firstOf(afterPages) > firstOf(beforePages), `ArrowLeft turns the page (${beforePages} -> ${afterPages})`)
 } else {
-  ok(true, `page-flip check skipped (${total} pages)`)
+  ok(true, `page-turn check skipped (${total} pages, showing ${beforePages})`)
 }
 
 // 5.5) GPU enhance while reading: the toggle turns on, the status chip reports a
