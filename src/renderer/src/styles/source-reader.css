@@ -1,56 +1,24 @@
-/* ---------- Web sources: the web reader ---------- */
+/* ---------- Web sources: the web reader ----------
+   The web reader uses the library reader's own classes (.reader-chrome,
+   .reader-tools, .reader-viewport, .reader-stage, .page-button, .reader-bottom…),
+   so both readers look the same. Only what differs for image pages lives here. */
 
-/* Web reader: one page at a time. */
-.source-reader-bar {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  flex-wrap: wrap;
-  margin-block-end: 14px;
-}
-.source-reader-bar .section-title {
-  font-size: 16px;
-  margin: 0;
-  min-width: 0;
-  max-width: 46vw;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.source-reader-nav { display: flex; gap: 8px; margin-inline-start: auto; }
-
-.source-reader-stage {
-  display: flex;
-  justify-content: center;
-  overflow: hidden;
-  border: 1px solid var(--edge);
-  border-radius: 8px;
-  background: var(--wood-dark);
-}
-/* Hugs the page image so the enhanced copy can be laid exactly on top of it. */
-.source-reader-page {
-  position: relative;
-  display: block;
-  max-width: 100%;
-  line-height: 0;
-}
+/* The page image fills its box; the box already has the page's shape. */
 .source-reader-image {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
   display: block;
-  max-width: 100%;
-  max-height: 82vh;
   object-fit: contain;
   user-select: none;
+  -webkit-user-drag: none;
 }
 
-.source-reader-pager {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 12px;
-  margin-block: 14px 6px;
-}
+/* The heading is the short "Chapter 354"; the site's own title follows the hint. */
+.source-reader-heading { min-width: 0; }
+.reader-head .source-reader-heading .section-title { overflow-wrap: anywhere; }
+.source-reader-site-title { color: var(--soft); }
 
-@media (max-width: 640px) {
-  .source-reader-nav { margin-inline-start: 0; }
-  .source-reader-bar .section-title { max-width: 100%; }
-}
+/* Hide the footer under the reader so the pages get the space (as for the library reader). */
+.shell:has(#source-reader) .footer { display: none; }

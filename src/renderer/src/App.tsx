@@ -81,7 +81,7 @@ export function App() {
   // Esc goes back (the reader handles its own keys).
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || event.defaultPrevented || entry.route.name === 'reader') return
+      if (event.key !== 'Escape' || event.defaultPrevented || entry.route.name === 'reader' || entry.route.name === 'source-reader') return
       if (document.querySelector('dialog[open]')) return
       if (stack.length > 1) { event.preventDefault(); back() }
     }
@@ -124,7 +124,10 @@ export function App() {
   else if (route.name === 'sources') view = <SourcesView initialSourceId={route.sourceId} />
   else if (route.name === 'source-manga') view = <SourceMangaView sourceId={route.sourceId} url={route.url} />
   else if (route.name === 'source-reader') view = (
-    <SourceReaderView sourceId={route.sourceId} mangaUrl={route.mangaUrl} chapterUrl={route.chapterUrl} page={route.page} />
+    <SourceReaderView
+      sourceId={route.sourceId} mangaUrl={route.mangaUrl} chapterUrl={route.chapterUrl} page={route.page}
+      fullscreen={fullscreen} setFullscreen={setFullscreen}
+    />
   )
   else view = <ReaderView key={entry.id} route={route} fullscreen={fullscreen} setFullscreen={setFullscreen} />
 
@@ -141,7 +144,7 @@ export function App() {
     (updateStatus.kind === 'ready' || updateStatus.kind === 'available') && !updateStatus.dismissed
 
   return (
-    <div className={`shell${fullscreen && route.name === 'reader' ? ' is-fullscreen' : ''}`}>
+    <div className={`shell${fullscreen && (route.name === 'reader' || route.name === 'source-reader') ? ' is-fullscreen' : ''}`}>
       <header className="topbar">
         <button
           type="button"

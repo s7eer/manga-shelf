@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
-import type { RefObject } from 'react'
 import { ENHANCE_LOOKAHEAD_PAGES, needsEnhance } from '../../../shared/enhance'
 import type { UpscalerStatus } from '../../../shared/types'
 import { showNotice } from '../components/Notices'
@@ -10,11 +9,12 @@ import { enhanceStore } from './enhance'
 import type { EnhanceChip } from './useEnhance'
 
 /**
- * "Enhance" for the web reader: one image at a time, so this hook is much
- * smaller than the PDF reader's useEnhance. It remembers the setting, probes
- * the upscaler once, and asks the main process to sharpen the page on screen
- * (plus a short look-ahead) whenever it is shown larger than its own pixels.
- * Pages at or below their native size are never sent to the GPU.
+ * "Enhance" for the web reader: plain images whose sizes are only known once
+ * they load, so this hook is much smaller than the PDF reader's useEnhance. It
+ * remembers the setting, probes the upscaler once, and asks the main process to
+ * sharpen the pages on screen (one, a spread's two, or the page being read in
+ * vertical mode, plus a short look-ahead) whenever they are shown larger than
+ * their own pixels. Pages at or below their native size are never sent to the GPU.
  */
 
 interface Options {
@@ -22,10 +22,12 @@ interface Options {
   chapterUrl: string
   /** The chapter's page image URLs, in reading order. */
   images: string[] | null
-  /** The page on screen (1-based). */
-  current: number
-  /** The on-screen image element, used to measure how large it is shown. */
-  imageRef: RefObject<HTMLImageElement | null>
+  /** The pages on screen (1-based), in reading order. */
+  pages: number[]
+  /** A page's on-screen image element, used to measure how large it is shown. */
+  imageFor(page: number): HTMLImageElement | null
+  /** Changes whenever the pages are laid out at a new size (zoom, fit, mode). */
+  layoutKey?: string
 }
 
 export interface WebEnhanceState {
@@ -34,7 +36,7 @@ export interface WebEnhanceState {
   status: UpscalerStatus | null
   chip: EnhanceChip | null
   toggle(): void
-  /** Judge the page on screen: call when its image loads or the window resizes. */
+  /** Judge the pages on screen: call when an image loads or the window resizes. */
   judge(): void
 }
 
@@ -42,15 +44,33 @@ const REQUEST_DELAY_MS = 120
 /** A working upscaler stays working for this app session: probe it once, not on every chapter. */
 let knownStatus: UpscalerStatus | null = null
 
-export function useWebEnhance({ chapterUrl, images, current, imageRef }: Options): WebEnhanceState {
+/** The visible pages whose images have loaded, with how wide they are shown in device pixels. */
+function measure(pages: number[], imageFor: (page: number) => HTMLImageElement | null) {
+  const shown: { page: number; natural: number; display: number }[] = []
+  for (const page of pages) {
+    const img = imageFor(page)
+    if (!img || !img.complete || !img.naturalWidth) continue
+    shown.push({ page, natural: img.naturalWidth, display: img.getBoundingClientRect().width * (window.devicePixelRatio || 1) })
+  }
+  return shown
+}
+
+export function useWebEnhance({ chapterUrl, images, pages: visiblePages, imageFor, layoutKey = '' }: Options): WebEnhanceState {
   const [on, setOn] = useState(false)
   const [status, setStatus] = useState<UpscalerStatus | null>(knownStatus)
   /** Native widths learned from loaded images, and a tick bumped when one arrives. */
   const sizes = useRef(new Map<number, number>())
   const [sizeTick, setSizeTick] = useState(0)
+  /** Bumped after each measurement, so the chip re-reads the images on screen. */
+  const [measureTick, setMeasureTick] = useState(0)
   const generation = useRef(0)
   const version = useSyncExternalStore(enhanceStore.subscribe, enhanceStore.getVersion)
   const epoch = useSyncExternalStore(enhanceStore.subscribe, enhanceStore.getEpoch)
+  // The visible pages as a stable value, and the element lookup read fresh each time.
+  const pagesKey = visiblePages.join(',')
+  const pages = useMemo(() => (pagesKey ? pagesKey.split(',').map(Number) : []), [pagesKey])
+  const lookup = useRef(imageFor)
+  lookup.current = imageFor
 
   // The remembered setting and the upscaler's state, probed once per session.
   useEffect(() => {
@@ -80,6 +100,8 @@ export function useWebEnhance({ chapterUrl, images, current, imageRef }: Options
     generation.current++
     if (hasBackend()) window.mangaShelf.cancelEnhance()
   }, [chapterUrl, ready])
+  // Page widths belong to one chapter.
+  useEffect(() => { sizes.current.clear() }, [chapterUrl])
 
   // Leaving the reader: stop the tool and free the decoded pages.
   useEffect(() => () => {
@@ -112,50 +134,54 @@ export function useWebEnhance({ chapterUrl, images, current, imageRef }: Options
   /** Ask for the pages that are shown larger than their own pixels right now. */
   const requestNow = useCallback((): void => {
     if (!ready || !images) return
-    const img = imageRef.current
-    if (!img || !img.complete || !img.naturalWidth) return
-    const displayPixels = img.getBoundingClientRect().width * (window.devicePixelRatio || 1)
-    const currentNeeds = needsEnhance(img.naturalWidth, displayPixels)
-    const pages: number[] = []
-    let visibleCount = 0
-    if (currentNeeds && enhanceStore.wants(chapterUrl, current)) {
-      pages.push(current)
-      visibleCount = 1
+    const shown = measure(pages, lookup.current)
+    if (!shown.length) return
+    const wanted: number[] = []
+    let anyNeeds = false
+    let widest = 0
+    for (const item of shown) {
+      widest = Math.max(widest, item.display)
+      if (!needsEnhance(item.natural, item.display)) continue
+      anyNeeds = true
+      if (enhanceStore.wants(chapterUrl, item.page)) wanted.push(item.page)
     }
+    const visibleCount = wanted.length
     // Look-ahead: a page narrower than the box it will fill is being enlarged.
-    if (currentNeeds) {
-      for (let page = current + 1; page <= Math.min(current + ENHANCE_LOOKAHEAD_PAGES, images.length); page++) {
+    if (anyNeeds) {
+      const last = Math.max(...pages)
+      for (let page = last + 1; page <= Math.min(last + ENHANCE_LOOKAHEAD_PAGES, images.length); page++) {
         const size = sizes.current.get(page)
-        if (size !== undefined && size < displayPixels && enhanceStore.wants(chapterUrl, page)) pages.push(page)
+        if (size !== undefined && size < widest && enhanceStore.wants(chapterUrl, page)) wanted.push(page)
       }
     }
-    if (!pages.length) return
-    enhanceStore.markPending(chapterUrl, pages)
-    window.mangaShelf.requestEnhance({ generation: generation.current, sourceUrl: chapterUrl, pages, visibleCount })
+    if (!wanted.length) return
+    enhanceStore.markPending(chapterUrl, wanted)
+    window.mangaShelf.requestEnhance({ generation: generation.current, sourceUrl: chapterUrl, pages: wanted, visibleCount })
       .then((reply) => { for (const result of reply.results) enhanceStore.apply(result) })
       .catch((error) => {
         console.warn('Enhance request failed', error)
-        enhanceStore.failPages(chapterUrl, pages)
+        enhanceStore.failPages(chapterUrl, wanted)
       })
-  }, [ready, images, chapterUrl, current, imageRef])
+  }, [ready, images, chapterUrl, pages])
 
-  /** Measure the page on screen, learn its neighbours' sizes, then ask. */
+  /** Measure the pages on screen, learn their neighbours' sizes, then ask. */
   const judge = useCallback((): void => {
     if (!ready) return
-    const img = imageRef.current
-    if (!img || !img.complete || !img.naturalWidth) return
-    learnSize(current, img.naturalWidth)
-    probeAhead(current)
+    const shown = measure(pages, lookup.current)
+    if (!shown.length) return
+    for (const item of shown) learnSize(item.page, item.natural)
+    setMeasureTick((value) => value + 1)
+    probeAhead(Math.max(...pages))
     window.setTimeout(requestNow, REQUEST_DELAY_MS)
-  }, [ready, current, imageRef, learnSize, probeAhead, requestNow])
+  }, [ready, pages, learnSize, probeAhead, requestNow])
 
-  // A new page: judge it once its image has loaded.
+  // New pages or a new layout size: judge once the images have loaded and laid out.
   useEffect(() => {
     const timer = window.setTimeout(judge, REQUEST_DELAY_MS)
     return () => window.clearTimeout(timer)
-    // epoch: the enhanced cache was cleared; judge the page again.
+    // epoch: the enhanced cache was cleared; layoutKey: the pages are shown at a new size.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ready, current, judge, epoch])
+  }, [ready, pages, judge, epoch, layoutKey])
 
   // Look-ahead sizes arrived over time: judge again with them.
   useEffect(() => {
@@ -193,17 +219,18 @@ export function useWebEnhance({ chapterUrl, images, current, imageRef }: Options
   }, [on, status])
 
   const chip = useMemo<EnhanceChip | null>(() => {
-    if (!ready || !images) return null
-    const img = imageRef.current
-    if (!img || !img.complete || !img.naturalWidth) return null
-    const displayPixels = img.getBoundingClientRect().width * (window.devicePixelRatio || 1)
-    if (!needsEnhance(img.naturalWidth, displayPixels)) return 'native'
-    const entry = enhanceStore.get(chapterUrl, current)
-    if (!entry || entry.status === 'pending' || (entry.status === 'ready' && !entry.image)) return 'enhancing'
-    return entry.status === 'ready' ? 'enhanced' : 'original'
-    // version: re-evaluate when any page's state changes; sizeTick: sizes arrive over time.
+    if (!ready || !images || !pages.length) return null
+    const shown = measure(pages, lookup.current)
+    // Still loading: "Full detail" would be a guess.
+    if (shown.length < pages.length) return null
+    const enlarged = shown.filter((item) => needsEnhance(item.natural, item.display))
+    if (!enlarged.length) return 'native'
+    const states = enlarged.map((item) => enhanceStore.get(chapterUrl, item.page))
+    if (states.some((entry) => !entry || entry.status === 'pending' || (entry.status === 'ready' && !entry.image))) return 'enhancing'
+    return states.some((entry) => entry?.status === 'ready') ? 'enhanced' : 'original'
+    // version: re-evaluate when any page's state changes; sizeTick/measureTick: images load over time.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ready, current, images, version, sizeTick])
+  }, [ready, pages, images, chapterUrl, version, sizeTick, measureTick])
 
   return { on, status, chip, toggle, judge }
 }
