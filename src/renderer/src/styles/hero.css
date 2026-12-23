@@ -1,0 +1,131 @@
+/* The banner on Home: a book lying open at the last pages that were read, over the colours of its cover. */
+.hero {
+  isolation: isolate;
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  align-items: stretch;
+  min-height: 306px;
+  border: 1px solid var(--edge);
+  border-radius: 13px;
+  background: var(--panel);
+}
+.hero.is-reading { height: clamp(320px, 17vw, 430px); }
+.hero-art, .hero::after { position: absolute; inset: 0; z-index: -2; }
+.hero-glow { width: 100%; height: 100%; opacity: 0; transition: opacity .4s; }
+.hero-glow[data-ready] { opacity: .8; }
+.is-reading::after {
+  content: '';
+  background: linear-gradient(90deg, var(--panel) 14%, #0f1013b8 44%, #0f101300 76%), linear-gradient(0deg, var(--shadow), var(--clear) 60%);
+}
+
+.hero-content { padding: clamp(22px, 3.9vw, 46px); width: min(100%, 540px); align-self: center; }
+.is-reading .hero-content { width: min(100%, max(46%, 420px)); padding-inline-start: clamp(26px, 2.9vw, 64px); pointer-events: none; }
+.is-reading .hero-content button { pointer-events: auto; }
+.hero-content .eyebrow { display: flex; align-items: center; gap: 9px; }
+.hero h1 { font: 400 clamp(34px, 4.6vw, 66px)/1.04 var(--display); letter-spacing: -.012em; margin-block: 10px 12px; text-wrap: balance; overflow-wrap: anywhere; }
+.hero.is-reading h1 { font-size: clamp(38px, 4.2vw, 90px); }
+.hero.has-long-title h1 { font-size: clamp(28px, 2.6vw, 56px); }
+.accent { color: inherit; }
+.hero-details { color: var(--soft); font-size: 14px; }
+.hero-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 13px 20px; margin-block-start: 22px; }
+.hero-progress { display: grid; gap: 7px; }
+
+.page-ticks { display: flex; align-items: end; gap: 3px; height: 22px; }
+.page-ticks i { width: 5px; height: 12px; background: var(--dim); opacity: .7; transform: skewX(var(--lean)); }
+.page-ticks .is-read { background: var(--text); opacity: 1; }
+.page-ticks .is-here { height: 22px; background: var(--red); opacity: 1; }
+
+/* ---------- The open book ---------- */
+.hero-book {
+  --page-h: clamp(420px, 25vw, 640px);
+  --page-w: calc(var(--page-h) * .67);
+  position: absolute;
+  z-index: -1;
+  inset-block: 0;
+  left: calc(69% - var(--page-w));
+  width: calc(var(--page-w) * 2);
+  padding: 0;
+  border: 0;
+  background: none;
+  perspective: 1700px;
+  perspective-origin: 50% 20%;
+}
+.hero-book:focus-visible { outline: 2px solid var(--text); outline-offset: -6px; border-radius: 13px; }
+.hero-book-body {
+  position: absolute;
+  inset: 50% auto auto 50%;
+  width: 0;
+  height: 0;
+  transform-style: preserve-3d;
+  transform: translateY(26px) rotateX(calc(34deg + var(--lean-y, 0) * 4deg)) rotateZ(calc(-9deg + var(--lean-x, 0) * 3deg));
+  transition: transform .25s ease-out;
+}
+.hero-book-board, .hero-book-block, .hero-leaf, .hero-book-ribbon { position: absolute; }
+.hero-book-board {
+  top: calc(var(--page-h) / -2 - 9px);
+  left: calc(var(--page-w) * -1 - 14px);
+  width: calc(var(--page-w) * 2 + 28px);
+  height: calc(var(--page-h) + 18px);
+  background: #6d2a24;
+  border-radius: 5px;
+  transform: translateZ(-28px);
+  box-shadow: 0 50px 80px 24px #000000b8;
+}
+.hero-book-block, .hero-leaf { top: calc(var(--page-h) / -2); width: var(--page-w); height: var(--page-h); overflow: hidden; }
+.hero-book-block { background: repeating-linear-gradient(0deg, #e6e1d6 0 1px, #cfc8ba 1px 2px); }
+.hero-leaf { background: #f6f4ee; }
+.hero-leaf img { display: block; width: 100%; height: 100%; object-fit: cover; user-select: none; transform: scale(1.06); }
+/* The fold: each page sinks into shadow towards the middle. */
+.hero-leaf::after { content: ''; position: absolute; inset: 0; background: linear-gradient(90deg, #0000008c, #0000002b 7%, transparent 18%); }
+.hero-leaf.is-blank::after { background: linear-gradient(270deg, #0008, #00000026 45%, #0000000d); }
+
+/* Read right to left, the page before is on the right and the one read last on the left. */
+.is-near { left: 0; transform-origin: 0 50%; }
+.is-far { right: 0; transform-origin: 100% 50%; }
+.hero-leaf.is-near { transform: rotateY(-7deg); }
+.hero-leaf.is-far { transform: rotateY(6deg); }
+.hero-book-block.is-near { transform: translateZ(-13px) rotateY(-5deg); }
+.hero-book-block.is-far { transform: translateZ(-13px) rotateY(5deg); }
+.hero-leaf.is-turning { transform: rotateY(8deg); transition: transform .6s cubic-bezier(.2, .8, .2, 1); }
+.hero-leaf.is-far::after { scale: -1 1; }
+.is-ltr .is-near { left: auto; right: 0; transform-origin: 100% 50%; }
+.is-ltr .is-far { right: auto; left: 0; transform-origin: 0 50%; }
+.is-ltr .hero-leaf.is-near { transform: rotateY(7deg); }
+.is-ltr .hero-leaf.is-far { transform: rotateY(-6deg); }
+.is-ltr .hero-book-block.is-near { transform: translateZ(-13px) rotateY(5deg); }
+.is-ltr .hero-book-block.is-far { transform: translateZ(-13px) rotateY(-5deg); }
+.is-ltr .hero-leaf.is-turning { transform: rotateY(-8deg); }
+.is-ltr .hero-leaf.is-near::after { scale: -1 1; }
+.is-ltr .hero-leaf.is-far::after { scale: none; }
+
+.hero-book-ribbon {
+  left: -4px;
+  top: calc(var(--page-h) / -2 - 8px);
+  width: 8px;
+  height: calc(var(--page-h) + 70px);
+  background: linear-gradient(90deg, #b22a30, var(--red) 45%, #b22a30);
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 50% calc(100% - 9px), 0 100%);
+  transform: translateZ(4px);
+}
+
+/* Reaching for the book, or for Resume, lifts the page that is next to be turned. */
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .hero:has(#resume:hover, .hero-book:hover) .is-turning { transform: rotateY(40deg); }
+  .hero:has(#resume:hover, .hero-book:hover) .is-ltr .is-turning { transform: rotateY(-40deg); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .hero-book { animation: book-lands .55s cubic-bezier(.2, .8, .2, 1) backwards; }
+  @keyframes book-lands { from { opacity: 0; translate: 0 60px; } }
+}
+
+/* The closed book: turns towards the mouse like those on the shelf. */
+.hero-cover { --book: clamp(168px, 8.8vw, 224px); --shape: 1.5; align-self: center; margin-inline: auto clamp(28px, 7vw, 170px); }
+
+@media (max-width: 1100px) { .hero-book { --page-h: 400px; left: calc(76% - var(--page-w)); } }
+@media (max-width: 780px) { .hero-book { --page-h: 340px; left: calc(90% - var(--page-w)); } }
+@media (max-width: 500px) {
+  .hero { min-height: 290px; }
+  .hero h1 { max-width: 260px; }
+  .hero-cover, .hero-book { display: none; }
+}
