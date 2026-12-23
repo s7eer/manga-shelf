@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { betterKind, isNovel, kindOf, readKnownKind } from '../src/shared/kinds'
+import { betterKind, isNovel, kindFromCountry, kindFromLanguage, kindFromSite, kindFromWords, kindOf, readKnownKind, readsAsStrip } from '../src/shared/kinds'
 import { directionOf, splitNovelFile } from '../src/shared/novel'
 import { readNovelRef } from '../src/main/novel-ipc'
 
@@ -23,6 +23,36 @@ describe('what a work is', () => {
   it('drops anything else from a saved library', () => {
     expect(readKnownKind({ kind: 'manhwa', from: 'site', more: 1 })).toEqual({ kind: 'manhwa', from: 'site' })
     for (const raw of [null, 'manga', {}, { kind: 'film', from: 'you' }, { kind: 'manga', from: 'nobody' }]) expect(readKnownKind(raw)).toBeUndefined()
+  })
+})
+
+describe('how a kind becomes known', () => {
+  it('reads the words sites use', () => {
+    expect(kindFromWords('النوع: مانهوا')).toBe('manhwa')
+    expect(kindFromWords('مانها صينية')).toBe('manhua')
+    expect(kindFromWords('Type: Manhua')).toBe('manhua')
+    expect(kindFromWords('رواية')).toBe('novel')
+    expect(kindFromWords('Light Novel')).toBe('novel')
+    expect(kindFromWords('مانجا')).toBe('manga')
+    expect(kindFromWords('أكشن')).toBeNull()
+  })
+
+  it('does not take a site\u2019s "manga" as proof: 3asq says it of Lookism', () => {
+    expect(kindFromSite('manga')).toBeNull()
+    expect(kindFromSite('manhwa')).toEqual({ kind: 'manhwa', from: 'site' })
+    expect(betterKind(undefined, kindFromSite('manga'))).toBeUndefined()
+  })
+
+  it('knows countries and languages', () => {
+    expect([kindFromCountry('JP'), kindFromCountry('KR'), kindFromCountry('CN'), kindFromCountry('FR'), kindFromCountry(null)]).toEqual(['manga', 'manhwa', 'manhua', 'comic', null])
+    expect(kindFromCountry('JP', 'NOVEL')).toBe('novel')
+    expect([kindFromLanguage('ja'), kindFromLanguage('ko'), kindFromLanguage('zh-hk'), kindFromLanguage('en'), kindFromLanguage(undefined)]).toEqual(['manga', 'manhwa', 'manhua', 'comic', null])
+  })
+
+  it('opens as a strip what is drawn as one: the pictures decide before the name', () => {
+    expect(readsAsStrip('manhwa')).toBe(true)
+    expect(readsAsStrip('manhua', [{ width: 1125, height: 1600 }])).toBe(false)
+    expect(readsAsStrip('manga', [{ width: 1080, height: 1600 }, { width: 1080, height: 51998 }])).toBe(true)
   })
 })
 

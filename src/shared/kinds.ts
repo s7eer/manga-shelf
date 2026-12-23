@@ -53,5 +53,52 @@ export const kindOf = (series: KindFields): WorkKind =>
  */
 export const isNovel = (series: KindFields): boolean => kindOf(series) === 'novel'
 
-/** Manhwa and manhua are drawn as one long strip, read downwards. */
-export const readsAsStrip = (kind: WorkKind): boolean => kind === 'manhwa' || kind === 'manhua'
+/**
+ * Is this read as one long strip, downwards? One picture more than twice as
+ * tall as wide settles it. Without one, manhwa is still a strip (sites also cut
+ * it into 800 x 1280 pieces); manhua often has ordinary pages.
+ */
+export function readsAsStrip(kind: WorkKind, sizes: Iterable<{ width: number; height: number }> = []): boolean {
+  for (const { width, height } of sizes) if (width > 0 && height > width * 2) return true
+  return kind === 'manhwa'
+}
+
+/* ---------- how a kind becomes known ---------- */
+
+const WORDS: [RegExp, WorkKind][] = [
+  [/\b(?:light|web)?[\s-]?novels?\b|رواي[ةه]|روايات/i, 'novel'],
+  [/\bmanhwa\b|\bwebtoons?\b|\bkorean?\b|مانهوا|ويب\s?تون|كوري/i, 'manhwa'],
+  [/\bmanhua\b|\bchinese\b|مانها(?!وا)|صيني/i, 'manhua'],
+  [/\bmanga\b|\bjapanese\b|مانجا|مانغا|ياباني/i, 'manga']
+]
+
+/** The kind named in a site's own label ("النوع: مانهوا", "Type: Manhua"), or null. */
+export const kindFromWords = (label: string): WorkKind | null => WORDS.find(([word]) => word.test(label))?.[1] ?? null
+
+/**
+ * What a site's word is worth. Many sites write "manga" on everything, so that
+ * word proves nothing; one that says manhwa, manhua or novel knows.
+ */
+export const kindFromSite = (kind: WorkKind | null | undefined): KnownKind | null =>
+  kind && kind !== 'manga' ? { kind, from: 'site' } : null
+
+/** AniList: countryOfOrigin and format. */
+export function kindFromCountry(country: string | null | undefined, format?: string | null): WorkKind | null {
+  if (format === 'NOVEL') return 'novel'
+  switch (country) {
+    case 'JP': return 'manga'
+    case 'KR': return 'manhwa'
+    case 'CN': case 'TW': case 'HK': return 'manhua'
+    default: return country ? 'comic' : null
+  }
+}
+
+/** MangaDex: originalLanguage. */
+export function kindFromLanguage(language: string | null | undefined): WorkKind | null {
+  switch (language?.split('-')[0]) {
+    case 'ja': return 'manga'
+    case 'ko': return 'manhwa'
+    case 'zh': return 'manhua'
+    default: return language ? 'comic' : null
+  }
+}
