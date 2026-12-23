@@ -1,0 +1,156 @@
+/* The shelf of a series: front covers on a board. The one under the mouse turns towards it
+   like a book in the hand; its neighbours make room. */
+.shelf {
+  /* Width of a cover; the chosen one is a third larger. Bounded by the window's height so the chapters stay in view. */
+  --book: clamp(140px, min(12.5vw, 19vh), 240px);
+  --chosen: calc(var(--book) * 1.32);
+  --shape: 1.58; /* printed manga covers */
+  position: relative;
+  margin-block-start: 8px;
+}
+.shelf-scroll {
+  margin-inline: calc(-24px - var(--rail)) calc(-1 * clamp(20px, 3vw, 44px));
+  padding-inline: calc(24px + var(--rail)) clamp(20px, 3vw, 44px);
+  overflow: auto hidden;
+  scrollbar-width: thin;
+  scrollbar-color: var(--dim) transparent;
+  /* The board the books stand on. */
+  border-block-end: 14px solid #2a2e37;
+  border-image: linear-gradient(#6b717d 0 2px, #2f333d 2px, #1a1d23) 14;
+}
+.shelf-scroll:focus-visible { outline: 2px solid var(--text); outline-offset: -4px; }
+.shelf-scroll.is-dragging, .shelf-scroll.is-dragging .book { cursor: grabbing; user-select: none; }
+.shelf-books {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 16px;
+  width: max-content;
+  min-width: 100%;
+  height: calc(var(--chosen) * var(--shape) + 56px);
+}
+
+/* ---------- One book ---------- */
+.book {
+  position: relative;
+  flex: none;
+  width: var(--book);
+  height: calc(var(--book) * var(--shape));
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  perspective: 900px;
+  transition: width .36s cubic-bezier(.2, .8, .2, 1), height .36s cubic-bezier(.2, .8, .2, 1), translate .25s ease-out;
+}
+.book.is-chosen { width: var(--chosen); height: calc(var(--chosen) * var(--shape)); margin-inline: 14px; }
+.book:focus-visible { outline: 2px solid var(--text); outline-offset: 5px; }
+.book-body {
+  position: absolute;
+  inset: 0;
+  transform-origin: 50% 100%;
+  transform-style: preserve-3d;
+  transition: transform .4s cubic-bezier(.2, .8, .2, 1);
+}
+.book-cover {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--surface);
+  box-shadow: 0 10px 22px #00000080;
+}
+.book-cover .cover-art { display: block; width: 100%; height: 100%; object-fit: cover; user-select: none; }
+.book-blank { display: grid; place-content: center; gap: 12px; height: 100%; padding: 16px; background: var(--raised); font: 700 21px/1.05 var(--spine-font); text-align: center; }
+.book-blank b { font-size: 36px; }
+.book-label {
+  position: absolute;
+  inset-inline: 0;
+  inset-block-end: calc(100% + 9px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  color: var(--soft);
+  font: 600 14px/1 var(--font);
+  font-variant-numeric: tabular-nums;
+}
+.is-chosen .book-label { color: var(--text); }
+.book-check { color: var(--leaf); }
+.book-new { width: 8px; height: 8px; border-radius: 50%; background: var(--leaf); }
+/* How much of the volume has been read, along the foot of its cover. */
+.book-read { position: absolute; inset-inline: 0; inset-block-end: 0; height: 4px; background: linear-gradient(90deg, var(--red) 0 var(--read, 0%), #000000b0 var(--read, 0%)); }
+.book .ribbon { top: -5px; right: 12px; width: 14px; height: 32px; transform: none; }
+
+/* The book's sides, seen only while it is turned. */
+.book-pages, .book-spine { position: absolute; inset-block: 2px; width: 32px; visibility: hidden; }
+.book-pages {
+  inset-inline-end: 100%;
+  transform-origin: 100% 50%;
+  transform: rotateY(-90deg);
+  background: repeating-linear-gradient(90deg, #efe8dc 0 2px, #cbbfae 2px 3px);
+}
+/* The edge of the cover's own picture, drawn out over the spine. */
+.book-spine {
+  inset-inline-start: 100%;
+  transform-origin: 0 50%;
+  transform: rotateY(90deg);
+  background: var(--raised) 100% 0 / 4000% 100%;
+  box-shadow: inset 0 0 0 100vmax #00000059;
+}
+.book-glare {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle at var(--light-x, 50%) var(--light-y, 0%), #ffffff4d, transparent 58%);
+  opacity: 0;
+  transition: opacity .25s;
+}
+
+/* ---------- Motion ---------- */
+@media (hover: hover) {
+  .book:hover { z-index: 2; }
+  .book:hover .book-glare { opacity: 1; }
+  .book:hover .book-label { color: var(--text); }
+  .book:hover .book-cover { box-shadow: 0 22px 34px #000000a6; }
+}
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .book:hover .book-body {
+    transform: translateY(-12px) scale(1.05) rotateX(var(--turn-x, 0deg)) rotateY(var(--turn-y, 0deg));
+    transition: transform .14s ease-out;
+  }
+  .book.is-chosen:hover .book-body { transform: translateY(-4px) rotateX(var(--turn-x, 0deg)) rotateY(var(--turn-y, 0deg)); }
+  .book:hover :is(.book-pages, .book-spine) { visibility: visible; }
+  .book:hover + .book { translate: 9px 0; }
+  .book:has(+ .book:hover) { translate: -9px 0; }
+  .is-dragging .book .book-body { transform: none; }
+  .is-dragging .book { translate: none; }
+}
+/* On arrival the covers rise onto the board, the chosen one first. */
+@media (prefers-reduced-motion: no-preference) {
+  .book { animation: book-rise .45s cubic-bezier(.2, .8, .2, 1) backwards; animation-delay: calc(var(--turn, 0) * 35ms); }
+  @keyframes book-rise { from { opacity: 0; translate: 0 46px; } }
+}
+
+/* ---------- To the volumes beyond the edges ---------- */
+.shelf-arrow {
+  position: absolute;
+  z-index: 3;
+  inset-block-end: calc(14px + var(--book) * var(--shape) / 2 - 26px);
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 52px;
+  border: 0;
+  border-radius: 5px;
+  background: var(--text);
+  color: var(--on-light);
+  font: 700 20px/1 var(--font);
+  transform: skewX(-8deg);
+  box-shadow: 0 6px 18px #000000a6;
+  transition: background .15s;
+}
+.shelf-arrow > span { transform: skewX(8deg); }
+.shelf-arrow:hover { background: #fff; }
+.shelf-arrow:focus-visible { outline: 2px solid var(--text); outline-offset: 3px; }
+.shelf-arrow.is-before { inset-inline-start: -6px; }
+.shelf-arrow.is-after { inset-inline-end: -6px; }

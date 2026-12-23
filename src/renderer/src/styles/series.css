@@ -20,49 +20,6 @@
 .series-page .detail-actions { gap: 14px; }
 .series-page .missing-folder { margin-block-start: 18px; }
 
-/* ---------- Shelf ---------- */
-.series-page .shelf-scroll {
-  margin-block: 22px 0;
-  margin-inline: calc(-24px - var(--rail)) calc(-1 * clamp(20px, 3vw, 44px));
-  padding-inline: calc(24px + var(--rail)) clamp(20px, 3vw, 44px);
-  overflow: auto hidden;
-  scrollbar-width: thin;
-  scrollbar-color: var(--dim) transparent;
-  /* The board the books stand on. */
-  border-block-end: 14px solid #2a2e37;
-  border-image: linear-gradient(#6b717d 0 2px, #2f333d 2px, #1a1d23) 14;
-}
-.series-page .shelf-scroll:focus-visible { outline: 2px solid var(--text); outline-offset: -4px; }
-.series-page .shelf-books { display: flex; align-items: flex-end; justify-content: center; gap: 1px; width: max-content; min-width: 100%; height: 366px; padding: 0; }
-.series-page .spine {
-  transform: none;
-  transition: width .36s cubic-bezier(.2, .8, .2, 1), height .36s cubic-bezier(.2, .8, .2, 1), margin .36s cubic-bezier(.2, .8, .2, 1), translate .18s;
-}
-.series-page .spine:hover:not(.is-out), .series-page .spine:focus-visible:not(.is-out) { translate: 0 -14px; box-shadow: 4px 10px 14px var(--shadow); }
-.series-page .spine:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
-.series-page .spine.is-out { flex-basis: 221px; width: 221px; height: 337px; margin-inline: 22px; border: 0; box-shadow: -12px 10px 26px #000000a8; }
-.series-page .spine.is-out > :not(.detail-cover) { visibility: hidden; }
-.series-page .detail-cover {
-  position: absolute;
-  inset: 0;
-  height: auto;
-  margin: 0;
-  border: 0;
-  border-radius: 3px;
-  overflow: hidden;
-  background: var(--surface);
-  box-shadow: none;
-  transform: none;
-  aspect-ratio: auto;
-}
-.series-page .detail-cover .cover-art { width: 100%; height: 100%; object-fit: cover; }
-.detail-cover-blank { display: grid; place-content: center; gap: 12px; height: 100%; padding: 20px; color: var(--text); font: 700 26px/1.05 var(--spine-font); text-align: center; }
-.detail-cover-blank b { font-size: 40px; }
-@media (prefers-reduced-motion: no-preference) {
-  .series-page .detail-cover { animation: cover-out .3s ease-out; }
-  @keyframes cover-out { from { opacity: 0; } }
-}
-
 /* ---------- The volume's chapters ---------- */
 .volume-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; margin-block: 30px 14px; color: var(--soft); font-size: 15px; }
 .volume-head h2 { font: 400 23px/1.2 var(--display); color: var(--text); }
@@ -87,6 +44,3 @@
 .series-page .bookmark-remove { width: 44px; border: 0; color: var(--muted); font-size: 18px; }
 .series-page .chapter-head { margin-block: 34px 12px; border: 0; padding: 0; }
 .series-page .anilist-info { max-width: 78ch; margin-block-start: 40px; }
-/* The "new chapters" dot sits over the book, not on its lettering. */
-.series-page .spine-new { inset-block-start: -14px; box-shadow: none; }
-.series-page .spine.is-out .spine-new, .series-page .spine.is-out .ribbon { visibility: visible; }

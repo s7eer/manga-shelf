@@ -110,8 +110,8 @@ await shot(page, 'web-sources-downloaded')
 // page opens, its volume offers the chapter, and the chapter offers Upscale
 // (the GPU export flow).
 await page.locator('.series-card').first().click()
-await page.waitForSelector('.spine', { timeout: 20000 })
-await page.locator('.spine').first().click()
+await page.waitForSelector('.book', { timeout: 20000 })
+await page.locator('.book').first().click()
 await page.waitForSelector('.chapter-upscale', { timeout: 20000 })
 ok(true, 'the downloaded chapter offers Upscale on its detail page')
 await shot(page, 'web-sources-downloaded-detail')

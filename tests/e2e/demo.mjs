@@ -89,17 +89,17 @@ await step('المكتبة', async () => {
 
 await step('الرف', async () => {
   await page.click('.series-card')
-  await page.waitForSelector('.spine')
+  await page.waitForSelector('.book')
   const count = await page.textContent('#shelf-count')
   await say(`هذا الرف: ${count}. كل كعب كتاب = مجلد.`, 3200)
   check(count === '16 volumes · 180 chapters', `الرف: ${count}`)
-  for (const n of [1, 4, 8, 12, 16]) { await page.hover(`.spine:nth-child(${n})`); await wait(350) }
+  for (const n of [1, 4, 8, 12, 16]) { await page.hover(`.book:nth-child(${n})`); await wait(350) }
   await page.mouse.move(5, 5)
 })
 
 await step('صفحة المجلد 3', async () => {
   await say('بنفتح المجلد 3 — لاحظ حركة طيران الكتاب من الرف.', 1800)
-  await page.click('.spine:nth-child(3)')
+  await page.click('.book:nth-child(3)')
   await wait(1500)
   const rows = await page.locator('.chapter-button').allTextContents()
   const has315 = rows.some((r) => r.startsWith('Chapter 31.5'))
@@ -110,7 +110,7 @@ await step('صفحة المجلد 3', async () => {
 })
 
 await step('قراءة فصل 1', async () => {
-  await page.click('.spine:nth-child(1)')
+  await page.click('.book:nth-child(1)')
   await wait(900)
   await say('بنفتح الفصل 1 (ملف حجمه 222 ميجا) ونقيس سرعة ظهور أول صفحة.', 2500)
   const t0 = Date.now()
@@ -174,7 +174,7 @@ await step('الذاكرة', async () => {
 await step('فصل 37 والنسخة الملونة', async () => {
   await page.click('#home'); await wait(700)
   await page.click('.series-card'); await wait(500)
-  await page.click('.spine:nth-child(4)'); await wait(1200)
+  await page.click('.book:nth-child(4)'); await wait(1200)
   await say('المجلد 4: لاحظ زر "Color" جنب فصل 37 بدل ما يكون فصل مكرر.', 3000)
   await page.click('[data-chapter="37"]'); await rendered()
   await page.keyboard.press('ArrowLeft'); await wait(600); await rendered()
@@ -207,7 +207,7 @@ await step('إعادة التشغيل', async () => {
 
 await step('نهاية الفصل', async () => {
   await page.click('.back'); await wait(700)
-  await page.click('.series-card'); await page.click('.spine:nth-child(4)'); await wait(1000)
+  await page.click('.series-card'); await page.click('.book:nth-child(4)'); await wait(1000)
   await page.click('[data-chapter="45"]'); await rendered()
   await page.keyboard.press('End'); await wait(600)
   for (let i = 0; i < 3 && !(await page.locator('.end-card').count()); i++) { await page.keyboard.press('ArrowLeft'); await wait(500) }
