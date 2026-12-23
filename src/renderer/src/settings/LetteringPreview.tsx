@@ -1,9 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Lettering } from '../../../shared/translate-prefs'
-import { preparePage } from '../translate/bubbles'
-import { pageUnit } from '../translate/fit'
-import { drawLettering, loadLettering } from '../translate/lettering'
-import { canvasOf, samplePage, type SamplePage } from './sample-page'
+import { letterPage } from '../translate/letter-page'
+import { samplePage, type SamplePage } from './sample-page'
 
 /** A translated page in the chosen font and size, drawn the same way as in the reader. */
 export function LetteringPreview({ font, size }: Lettering) {
@@ -18,22 +16,12 @@ export function LetteringPreview({ font, size }: Lettering) {
   useEffect(() => {
     if (!sample) return
     let gone = false
-    void loadLettering({ font, size }).then(() => {
+    void letterPage(sample.picture, sample.lines, { font, size }, 2).then((made) => {
       const canvas = target.current
       if (gone || !canvas) return
-      const { width, height } = sample.picture
-      const cleaned = canvasOf(width, height)
-      cleaned.ctx.drawImage(sample.picture, 0, 0)
-      const pixels = cleaned.ctx.getImageData(0, 0, width, height)
-      const placements = preparePage(pixels, sample.lines, () => {})
-      cleaned.ctx.putImageData(pixels, 0, 0)
-      canvas.width = width * 2
-      canvas.height = height * 2
-      const ctx = canvas.getContext('2d')!
-      ctx.scale(2, 2)
-      ctx.imageSmoothingQuality = 'high'
-      ctx.drawImage(cleaned.canvas, 0, 0)
-      drawLettering(ctx, placements, { font, size }, pageUnit(width, height))
+      canvas.width = made.width
+      canvas.height = made.height
+      canvas.getContext('2d')!.drawImage(made, 0, 0)
       canvas.dataset.drawn = `${font}-${size}`
     })
     return () => { gone = true }

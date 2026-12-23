@@ -32,6 +32,7 @@ import { isPathInside, resolveUpscalerLocation, UpscalerEngine } from './upscale
 import { UpscaleJobManager } from './upscale-jobs'
 import { EnhanceCache } from './enhance-cache'
 import { prepareCover } from './cover-image'
+import { OpenBookStore } from './open-book'
 import { registerTranslation } from './translate-ipc'
 import { DEFAULT_TRANSLATE_PREFS } from '../shared/translate-prefs'
 import { isScreen, screenClass, type ScreenHeight } from '../shared/upscale-size'
@@ -1688,6 +1689,9 @@ if (!hasInstanceLock) {
           }
         }
       })
+      const openBook = new OpenBookStore(join(userData, 'open-book'))
+      ipcMain.handle('open-book:load', (_event, seriesId: unknown) => openBook.load(seriesId))
+      ipcMain.handle('open-book:save', (_event, seriesId: unknown, pages: unknown) => openBook.save(seriesId, pages))
       const fakeAi = { claude: process.env.MANGA_SHELF_FAKE_CLAUDE, chatgpt: process.env.MANGA_SHELF_FAKE_CODEX }
       stopTranslation = registerTranslation({
         userData,
