@@ -13,9 +13,7 @@
 }
 
 .anilist-head h2 {
-  font: 600 13px/1 var(--mono);
-  letter-spacing: .08em;
-  text-transform: uppercase;
+  font: 600 13px/1 var(--font);
   color: var(--muted);
   margin: 0;
 }
@@ -52,8 +50,7 @@
   border: 1px solid var(--dim);
   border-radius: 999px;
   color: var(--muted);
-  font: 500 11px/1.6 var(--mono);
-  letter-spacing: .02em;
+  font: 500 12px/1.6 var(--font);
 }
 
 .anilist-link {
@@ -70,9 +67,7 @@
 .anilist-settings legend {
   padding-inline: 6px;
   color: var(--muted);
-  font: 500 11px/1 var(--mono);
-  letter-spacing: .08em;
-  text-transform: uppercase;
+  font: 500 12px/1 var(--font);
 }
 
 .anilist-candidates {

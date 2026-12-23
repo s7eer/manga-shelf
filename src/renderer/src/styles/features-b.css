@@ -7,14 +7,12 @@
   max-width: 100%;
   margin-block-start: 2px;
   color: var(--muted);
-  font-family: var(--mono);
+  font-family: var(--font);
 }
 .page-scrubber-label {
   justify-self: center;
   min-height: 15px;
-  font: 500 10px/1.4 var(--mono);
-  letter-spacing: .08em;
-  text-transform: uppercase;
+  font: 500 12px/1.4 var(--font);
   color: var(--red);
   opacity: 0;
   transition: opacity .12s linear;
@@ -105,8 +103,8 @@
   background: none;
   border: 0;
   border-bottom: 1px solid var(--edge);
-  color: var(--dim);
-  font: 500 16px/1 var(--mono);
+  color: var(--muted);
+  font: 500 16px/1 var(--font);
   cursor: pointer;
   border-radius: 0;
 }

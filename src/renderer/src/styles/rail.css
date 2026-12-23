@@ -1,0 +1,61 @@
+/* The side rail: section buttons on the left edge. The open section is a white slanted plate. */
+.rail {
+  position: fixed;
+  inset: 0 auto 0 0;
+  z-index: 15;
+  width: var(--rail);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  padding-block: 20px 16px;
+  overflow: hidden auto;
+  scrollbar-width: none;
+}
+.rail-nav, .rail-foot { display: grid; gap: 6px; justify-items: center; }
+.rail-foot { margin-block-start: auto; }
+
+.rail-logo, .rail-item {
+  position: relative;
+  isolation: isolate;
+  flex: none;
+  padding: 0;
+  background: none;
+  border: 0;
+}
+.rail-logo::before, .rail-item::before {
+  content: '';
+  position: absolute;
+  inset: 0 3px;
+  z-index: -1;
+  border-radius: 5px;
+  transform: skewX(var(--lean));
+  transition: background .15s;
+}
+.rail-logo { display: grid; place-items: center; width: 48px; height: 42px; color: var(--on-red); }
+.rail-logo::before { background: var(--red); }
+
+.rail-item {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  width: 80px;
+  padding-block: 9px 7px;
+  color: var(--soft);
+  font: 600 12px/1.35 var(--font);
+}
+.rail-item:hover::before { background: var(--raised); }
+.rail-item[aria-current="page"] { color: var(--on-light); }
+.rail-item[aria-current="page"]::before { background: var(--text); }
+.rail-logo:focus-visible, .rail-item:focus-visible { outline: 2px solid var(--text); outline-offset: -2px; border-radius: 6px; }
+
+.rail-badge { color: var(--muted); font-variant-numeric: tabular-nums; }
+.rail-badge.is-busy { color: var(--text); }
+.rail-badge.is-failed { color: var(--red); }
+.rail-badge.is-done { color: var(--leaf); }
+
+@media (max-width: 1000px) { .rail-item { width: 74px; } }
+@media (max-height: 640px) {
+  .rail { gap: 8px; padding-block: 12px 8px; }
+  .rail-nav, .rail-foot { gap: 2px; }
+}

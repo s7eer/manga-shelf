@@ -16,45 +16,11 @@
   border-radius: 3px;
   background: none;
   color: var(--muted);
-  font: 600 10px/1.4 var(--mono);
-  letter-spacing: .08em;
-  text-transform: uppercase;
+  font: 600 12px/1.4 var(--font);
   white-space: nowrap;
 }
 .chapter-upscale:hover:not(:disabled) { color: var(--text); border-color: var(--rose); }
 .chapter-upscale:disabled { opacity: .55; cursor: default; }
-
-/* Top bar: "Upscaling 3/11 · 42%". */
-.upscale-indicator {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 10px;
-  border: 1px solid var(--edge);
-  border-radius: 6px;
-  background: var(--surface);
-  color: var(--text);
-  font: 600 11px/1 var(--mono);
-  letter-spacing: .06em;
-  text-transform: uppercase;
-  white-space: nowrap;
-}
-.upscale-indicator:hover { border-color: var(--rose); }
-.upscale-indicator.has-failed { border-color: var(--rose); color: var(--red); }
-.upscale-indicator.has-failed .upscale-indicator-dot { background: var(--red); animation: none; }
-.upscale-indicator-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--red);
-  animation: upscale-pulse 1.4s infinite ease-in-out;
-}
-.upscale-indicator-extra { color: var(--muted); }
-.topbar .upscale-indicator { margin-inline-start: auto; }
-.upscale-indicator ~ .topbar-settings,
-.upscale-indicator ~ .topbar-label { margin-inline-start: 0; }
-@keyframes upscale-pulse { 50% { opacity: .35; } }
-@media (prefers-reduced-motion: reduce) { .upscale-indicator-dot { animation: none; } }
 
 /* Jobs panel. */
 .app-dialog#upscale-jobs-dialog { width: min(calc(100% - 32px), 560px); }
@@ -82,7 +48,7 @@
 }
 .upscale-job-title { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .upscale-job-title strong { font-size: 14px; }
-.upscale-job-status { color: var(--muted); font: 500 11px/1.4 var(--mono); text-align: end; }
+.upscale-job-status { color: var(--muted); font: 500 12px/1.4 var(--font); text-align: end; }
 .upscale-bar { height: 5px; border-radius: 3px; background: var(--line); overflow: hidden; }
 .upscale-bar > span { display: block; height: 100%; background: var(--red); transition: width .25s ease; }
 .upscale-job.status-done .upscale-bar > span { background: var(--leaf); }

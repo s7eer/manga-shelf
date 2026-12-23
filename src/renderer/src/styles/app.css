@@ -1,4 +1,4 @@
-/* Additions on top of the prototype stylesheet (prototype.css is kept verbatim). */
+/* Shared pieces on top of the base stylesheet (prototype.css): dialogs, rows, reader, notices. */
 
 html { background: var(--bg); }
 body { min-height: 100vh; }
@@ -20,9 +20,7 @@ img { display: block; }
 
 /* Library */
 .shelf-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; }
-.reader-control.small { padding: 5px 9px; font-size: 12px; }
-.topbar-settings { margin-inline-start: auto; }
-.topbar-settings + .topbar-label { margin-inline-start: 0; }
+.reader-control.small { min-height: 34px; padding: 5px 13px; font-size: 13px; }
 
 /* Dialogs share the prototype's #add-dialog look. */
 .app-dialog {
@@ -79,16 +77,17 @@ img { display: block; }
   padding: 6px 8px;
   background: var(--bg);
   color: var(--text);
-  font: 500 13px/1.3 var(--mono);
+  font: 500 13px/1.3 var(--font);
 }
 .edition-name:focus-visible { outline: 2px solid var(--red); outline-offset: 2px; }
 .edition-path { flex: 1; }
-.edition-missing { flex: none; color: var(--red); font: 600 11px/1.4 var(--mono); }
+.edition-missing { flex: none; color: var(--red); font: 600 12px/1.4 var(--font); }
 .settings-actions { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-block-start: 18px; }
 .check { display: inline-flex; align-items: center; gap: 7px; color: var(--soft); font-size: 13px; }
 .check input { accent-color: var(--red); width: 15px; height: 15px; }
 .check input:focus-visible { outline: 2px solid var(--red); outline-offset: 3px; }
-.reader-control.danger { border-color: var(--rose); color: var(--red); }
+.reader-control.danger { color: #ff8a8e; }
+.reader-control.danger::before { background: var(--maroon); }
 
 /* Detail: chapter rows */
 .chapter-row { display: flex; align-items: stretch; min-width: 0; }
@@ -96,7 +95,7 @@ img { display: block; }
 .chapter-label { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
 .chapter-check { color: var(--leaf); font-weight: 600; }
 .chapter-end { display: inline-flex; align-items: baseline; gap: 8px; white-space: nowrap; }
-.chapter-pages { color: var(--dim); font: 500 11px/1 var(--mono); }
+.chapter-pages { color: var(--muted); font: 500 12px/1 var(--font); }
 .chapter-button:hover .chapter-pages { color: var(--muted); }
 .chapter-variant {
   flex: none;
@@ -107,9 +106,7 @@ img { display: block; }
   border-radius: 3px;
   background: none;
   color: var(--red);
-  font: 600 10px/1.4 var(--mono);
-  letter-spacing: .08em;
-  text-transform: uppercase;
+  font: 600 12px/1.4 var(--font);
 }
 .chapter-variant:hover { background: var(--maroon); }
 
@@ -123,16 +120,12 @@ img { display: block; }
   margin-block: -2px 14px;
 }
 .seg { display: inline-flex; }
-.seg > .reader-control { border-radius: 0; margin-inline-start: -1px; }
-.seg > .reader-control:first-child { border-radius: 6px 0 0 6px; margin-inline-start: 0; }
-.seg > .reader-control:last-child { border-radius: 0 6px 6px 0; }
-.reader-control[aria-pressed="true"] {
-  background: var(--maroon);
-  border-color: var(--rose);
-  color: var(--text);
-  position: relative;
-}
-.zoom-value { min-width: 54px; font-family: var(--mono); font-weight: 500; }
+.seg > .reader-control::before { border-radius: 0; }
+.seg > .reader-control:first-child::before { border-radius: 5px 0 0 5px; }
+.seg > .reader-control:last-child::before { border-radius: 0 5px 5px 0; }
+.reader-control[aria-pressed="true"], .reader-control[aria-pressed="true"] .key-hint { color: var(--on-light); }
+.reader-control[aria-pressed="true"]::before, .reader-control[aria-pressed="true"]:hover:not(:disabled)::before { background: var(--text); }
+.zoom-value { min-width: 54px; font-variant-numeric: tabular-nums; }
 .key-hint {
   display: inline-grid;
   place-items: center;
@@ -140,7 +133,7 @@ img { display: block; }
   height: 16px;
   border: 1px solid var(--dim);
   border-radius: 3px;
-  font: 500 9px/1 var(--mono);
+  font: 500 12px/1 var(--font);
   color: var(--muted);
 }
 .title-variant { color: var(--red); }
@@ -193,7 +186,7 @@ img { display: block; }
 .end-card { display: grid; place-items: center; text-align: center; }
 .end-card .end-inner { display: grid; gap: 10px; justify-items: center; padding: 12%; }
 .end-card .eyebrow { color: var(--rose); }
-.end-card .end-title { font: 800 clamp(26px, 4vw, 46px)/.95 var(--display); text-transform: uppercase; color: var(--panel-ink); }
+.end-card .end-title { font: 400 clamp(20px, 2.6vw, 34px)/1.15 var(--display); color: var(--panel-ink); }
 .end-card .micro { color: var(--panel-dark); }
 .end-card:hover:not(:disabled) .end-title { color: var(--rose); }
 
@@ -205,8 +198,8 @@ img { display: block; }
 .reader-bottom { margin-block-start: 10px; max-width: none; margin-inline: auto; }
 
 /* Fullscreen hides the app chrome. */
-.shell.is-fullscreen { width: 100%; padding-block-end: 0; }
-.shell.is-fullscreen .topbar,
+.shell.is-fullscreen { padding: 16px 16px 0; }
+.shell.is-fullscreen .rail,
 .shell.is-fullscreen .footer,
 .shell.is-fullscreen .reader-chrome { display: none; }
 .shell.is-fullscreen .reader-bottom { margin-block-start: 6px; }
@@ -246,7 +239,7 @@ img { display: block; }
   border-radius: 50%;
   background: var(--red);
   color: var(--on-red);
-  font: 800 18px/1 var(--display);
+  font: 400 16px/1 var(--display);
 }
 .welcome-steps span { color: var(--soft); font-size: 13px; line-height: 1.4; }
 .welcome-steps strong { display: block; color: var(--text); font-size: 14px; margin-block-end: 2px; }
@@ -260,7 +253,7 @@ img { display: block; }
 .script-rtl {
   letter-spacing: 0 !important;
   text-transform: none !important;
-  font-family: var(--font), 'Segoe UI', Tahoma, sans-serif;
+  font-family: 'Readex Pro', 'Segoe UI', Tahoma, sans-serif;
   unicode-bidi: isolate;
 }
 .spine-title .script-rtl, .cover-name .script-rtl, .hero h1 .script-rtl, .section-title .script-rtl { font-weight: 700; }
@@ -329,9 +322,7 @@ img { display: block; }
   margin: 90px auto;
   text-align: center;
   color: var(--muted);
-  font: 500 12px/1.5 var(--mono);
-  letter-spacing: .1em;
-  text-transform: uppercase;
+  font: 500 12px/1.5 var(--font);
 }
 
 /* Small, non-blocking storage/save notices. */
@@ -368,9 +359,7 @@ img { display: block; }
   display: inline-block;
   margin-block-start: 6px;
   color: var(--red);
-  font: 600 10px/1.4 var(--mono);
-  letter-spacing: .08em;
-  text-transform: uppercase;
+  font: 600 12px/1.4 var(--font);
 }
 /* New chapters that arrived from a download folder. */
 .card-new {
@@ -380,18 +369,14 @@ img { display: block; }
   border: 1px solid var(--leaf);
   border-radius: 3px;
   color: var(--leaf);
-  font: 700 10px/1.4 var(--mono);
-  letter-spacing: .05em;
-  text-transform: uppercase;
+  font: 700 12px/1.4 var(--font);
 }
 .chapter-new {
   padding: 0 5px;
   border: 1px solid var(--leaf);
   border-radius: 3px;
   color: var(--leaf);
-  font: 700 9px/1.5 var(--mono);
-  letter-spacing: .06em;
-  text-transform: uppercase;
+  font: 700 12px/1.5 var(--font);
 }
 .shelf-new-count { color: var(--leaf); }
 .spine-new {
@@ -411,7 +396,7 @@ img { display: block; }
   flex-direction: column;
   gap: 3px;
   padding: 7px 0;
-  border-block-end: 1px solid var(--rose);
+  border-block-end: 1px solid var(--edge);
 }
 .download-folder-row .folder-row { align-items: center; }
 .download-folder-row .folder-path { flex: 1; }

@@ -17,7 +17,7 @@
   margin-block-end: 11px;
 }
 .following-head .recent-title { margin: 0; }
-.following-count { color: var(--dim); }
+.following-count { color: var(--muted); }
 .following-toggle {
   margin-inline-start: auto;
   padding: 3px 0;
@@ -93,7 +93,7 @@
 .following-cover.is-fallback {
   background:
     radial-gradient(ellipse at 30% 0%, var(--rose), var(--clear) 70%),
-    linear-gradient(160deg, var(--maroon), var(--wood-dark));
+    linear-gradient(160deg, var(--maroon), var(--panel));
 }
 .following-fallback {
   position: absolute;
@@ -104,9 +104,8 @@
   -webkit-line-clamp: 5;
   overflow: hidden;
   color: var(--text);
-  font: 800 25px/.86 var(--display);
+  font: 700 23px/.95 var(--spine-font);
   letter-spacing: -.01em;
-  text-transform: uppercase;
   text-shadow: 1px 3px 8px var(--ink);
   overflow-wrap: anywhere;
 }
@@ -125,7 +124,7 @@
   min-height: 2.1em;
   white-space: normal;
   text-align: start;
-  font: 800 15px/1.05 var(--display);
+  font: 700 15px/1.3 var(--font);
   overflow-wrap: anywhere;
 }
 .following-name .script-rtl { font-size: 13px; line-height: 1.25; font-weight: 700; }
@@ -185,23 +184,6 @@
   .following-card:hover .following-cover img { transform: none; }
 }
 
-/* ---------- Top bar: downloads indicator ---------- */
-.dl-indicator { position: relative; overflow: hidden; }
-.dl-indicator.is-active .upscale-indicator-dot { background: var(--dl-running); }
-.dl-indicator.is-active:hover { border-color: var(--dl-running); }
-.dl-indicator-line {
-  position: absolute;
-  inset-inline-start: 0;
-  inset-block-end: 0;
-  height: 2px;
-  background: var(--dl-running);
-  transition: width .3s ease;
-}
-.dl-indicator.is-finished { color: var(--soft); }
-.dl-indicator.is-finished:hover { border-color: var(--dl-done); color: var(--text); }
-.dl-indicator-check { color: var(--dl-done); font: 700 12px/1 var(--font); }
-.dl-indicator-failed { color: var(--dl-failed); }
-
 /* ---------- Downloads panel ---------- */
 .app-dialog#source-downloads-dialog { width: min(calc(100% - 32px), 620px); }
 
@@ -218,9 +200,7 @@
   align-items: center;
   gap: 7px;
   color: var(--soft);
-  font: 500 11px/1.4 var(--mono);
-  letter-spacing: .08em;
-  text-transform: uppercase;
+  font: 500 12px/1.4 var(--font);
 }
 .dl-summary-item::before {
   content: '';
@@ -265,9 +245,7 @@
   text-align: left;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font: 800 17px/1.1 var(--display);
-  letter-spacing: .015em;
-  text-transform: uppercase;
+  font: 400 17px/1.25 var(--display);
 }
 .dl-group-title strong .script-rtl { font-size: 15px; line-height: 1.3; font-weight: 700; }
 .dl-group-meta { color: var(--muted); font-size: 12px; }
@@ -304,9 +282,7 @@
   border: 1px solid var(--dl-state);
   border-radius: 4px;
   color: var(--dl-state);
-  font: 600 10px/1.2 var(--mono);
-  letter-spacing: .08em;
-  text-transform: uppercase;
+  font: 600 12px/1.2 var(--font);
   white-space: nowrap;
 }
 .dl-job.status-running .dl-status::before {
@@ -328,7 +304,7 @@
   font-size: 14px;
   font-weight: 700;
 }
-.dl-job-detail { color: var(--muted); font: 500 11px/1.4 var(--mono); }
+.dl-job-detail { color: var(--muted); font: 500 12px/1.4 var(--font); }
 .dl-job.status-running .dl-job-detail { color: var(--soft); }
 
 .dl-cancel {
@@ -387,8 +363,8 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: var(--dim);
-  font: 500 11px/1.4 var(--mono);
+  color: var(--muted);
+  font: 500 12px/1.4 var(--font);
 }
 .dl-folder bdi { color: var(--muted); }
 
@@ -414,7 +390,7 @@
   color: var(--red);
   font-size: 20px;
 }
-.dl-empty strong { font: 800 22px/1 var(--display); text-transform: uppercase; letter-spacing: .02em; }
+.dl-empty strong { font: 400 19px/1.2 var(--display); }
 .dl-empty p { max-width: 380px; color: var(--muted); font-size: 13px; }
 .dl-empty .reader-control { margin-block-start: 4px; }
 
@@ -424,7 +400,7 @@
   .dl-bar, .dl-error, .dl-folder { grid-column: 1 / -1; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .dl-bar > span, .dl-indicator-line { transition: none; }
+  .dl-bar > span { transition: none; }
   .dl-bar.is-indeterminate > span { animation: none; width: 100%; opacity: .45; }
   .dl-job.status-running .dl-status::before { animation: none; }
 }

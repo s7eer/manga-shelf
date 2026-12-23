@@ -285,3 +285,15 @@ describe('SourceDownloadManager', () => {
     }
   })
 })
+
+describe('a long queue across a restart', () => {
+  const stored = (id: string, status: string) => ({
+  })
+  it('keeps every waiting chapter and only trims finished ones', () => {
+    const finished = Array.from({ length: 40 }, (_, i) => stored(`done${i}`, 'done'))
+    const waiting = Array.from({ length: 100 }, (_, i) => stored(`wait${i}`, i === 0 ? 'running' : 'queued'))
+    const jobs = normalizeDownloadJobs({ jobs: [...finished, ...waiting] })
+    expect(jobs.filter((job) => job.status === 'queued').map((job) => job.id)).toEqual(waiting.map((job) => job.id))
+    expect(jobs.filter((job) => job.status === 'done').map((job) => job.id)).toEqual(finished.slice(-30).map((job) => job.id))
+  })
+})

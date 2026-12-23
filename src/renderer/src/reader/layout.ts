@@ -97,9 +97,9 @@ export function composeHalf(
       if (source && source.width) ctx.drawImage(source, x, 0, box.width, box.height)
     } else {
       ctx.fillStyle = PANEL_INK
-      ctx.font = `800 ${Math.round(box.height / 16)}px "Barlow Condensed", sans-serif`
+      ctx.font = `400 ${Math.round(box.height / 26)}px "Dela Gothic One", sans-serif`
       ctx.textAlign = 'center'
-      ctx.fillText(endLabel.toUpperCase(), x + box.width / 2, box.height / 2)
+      ctx.fillText(endLabel, x + box.width / 2, box.height / 2)
     }
     x += box.width
   }
