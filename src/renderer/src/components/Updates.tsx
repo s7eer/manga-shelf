@@ -91,7 +91,7 @@ export function UpdateSettings({ snapshot }: { snapshot: UpdateSnapshot }) {
       <h2 id="update-settings-title">Updates</h2>
       <p className="set-lead">Current version {snapshot.currentVersion}</p>
       <SwitchItem title="Check for updates automatically" text="New versions are downloaded and wait for you to restart."
-        checked={snapshot.automatic} disabled={saving || status.kind === 'disabled'} onChange={(on) => void changeAutomatic(on)} />
+        checked={snapshot.automatic} disabled={saving || status.kind === 'disabled'} onChange={changeAutomatic} />
       <div className="set-item">
       <div className="set-check">
         <button type="button" className="reader-control small" onClick={check}

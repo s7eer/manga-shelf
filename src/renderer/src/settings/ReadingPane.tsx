@@ -33,7 +33,7 @@ export function ReadingPane() {
       <p className="set-lead">How pages move and look in the reader.</p>
       <SaveError error={error} />
       <SwitchItem title="Smooth animations" text="Page turns use the graphics card. Uses more memory." checked={smooth === true} disabled={smooth === null || saving}
-        onChange={(on) => void save(async () => {
+        onChange={(on) => save(async () => {
           setSmooth((await window.mangaShelf.setGpuAcceleration(on)).gpuAcceleration)
           setRestart(true)
         })}>

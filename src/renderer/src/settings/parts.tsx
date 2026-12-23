@@ -19,10 +19,11 @@ export function Item({ title, text, side, children, testId }: { title: string; t
   )
 }
 
-/** An on/off setting. The whole row is its label. */
+/** An on/off setting. The whole row is its label. It moves at once, and back if it could not be saved. */
 export function SwitchItem({ title, text, checked, disabled, onChange, testId, children }: {
-  title: string; text?: ReactNode; checked: boolean; disabled?: boolean; onChange: (on: boolean) => void; testId?: string; children?: ReactNode
+  title: string; text?: ReactNode; checked: boolean; disabled?: boolean; onChange: (on: boolean) => Promise<void>; testId?: string; children?: ReactNode
 }) {
+  const [wanted, setWanted] = useState<boolean | null>(null)
   return (
     <div className="set-item">
       <label className="set-row">
@@ -30,8 +31,11 @@ export function SwitchItem({ title, text, checked, disabled, onChange, testId, c
           <span className="set-name">{title}</span>
           {text && <span className="set-text">{text}</span>}
         </span>
-        <input type="checkbox" role="switch" className="switch" checked={checked} disabled={disabled}
-          onChange={(event) => onChange(event.target.checked)} data-testid={testId} />
+        <input type="checkbox" role="switch" className="switch" checked={wanted ?? checked} disabled={disabled && wanted === null}
+          onChange={(event) => {
+            setWanted(event.target.checked)
+            void onChange(event.target.checked).finally(() => setWanted(null))
+          }} data-testid={testId} />
       </label>
       {children}
     </div>
