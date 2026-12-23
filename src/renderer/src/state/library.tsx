@@ -86,6 +86,8 @@ export interface LibraryActions {
   followWork(work: Omit<FollowedWork, 'followedAt'>): void
   /** Stop following the work at this URL (no-op when it is not followed). */
   unfollowWork(url: string): void
+  /** A site moved: what is followed there points at its new address. */
+  moveFollowedSite(sourceId: string, baseUrl: string): void
 }
 
 export interface BulkLookupProgress {
@@ -785,6 +787,13 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         if (!lib.followed.some((entry) => entry.url === url)) return lib
         return { ...lib, followed: lib.followed.filter((entry) => entry.url !== url) }
       })
+    },
+    moveFollowedSite(sourceId, baseUrl) {
+      const move = (url: string): string => { try { const at = new URL(url); return `${new URL(baseUrl).origin}${at.pathname}${at.search}` } catch { return url } }
+      update((lib) => ({
+        ...lib,
+        followed: lib.followed.map((entry) => (entry.sourceId === sourceId ? { ...entry, url: move(entry.url) } : entry))
+      }))
     },
     markSeriesMissing
   }), [update, mapSeries, markSeriesMissing])

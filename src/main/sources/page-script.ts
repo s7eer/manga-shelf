@@ -1,0 +1,75 @@
+/**
+ * What the hidden browser runs in a site's page before handing over the HTML:
+ * wait until the page stops changing, open the rest of a chapter list, or read
+ * a chapter to its end so images that load on scroll are all named.
+ */
+import type { PagePurpose } from '../../shared/sites'
+
+/** Plain JavaScript text: it runs in the site's page, never in the app. */
+const FINISH_PAGE = String.raw`function finishPage(purpose) {
+  const pause = (ms) => new Promise((done) => setTimeout(done, ms))
+  const size = () => document.links.length + document.images.length
+  const settle = async (rounds, needed) => {
+    for (let round = 0, same = 0, last = -1; round < rounds && same < 3; round++) {
+      await pause(250)
+      const now = size()
+      same = now === last && now >= needed ? same + 1 : 0
+      last = now
+    }
+  }
+  const openMore = async () => {
+    const words = /^\s*(?:show more|load more|view more|show all(?: \d*)?(?: chapters)?|view all|all chapters|see all|عرض المزيد|عرض الكل|عرض جميع الفصول|كل الفصول|جميع الفصول|تحميل المزيد|المزيد|الفصول|chapters)\s*(?:\(?\d*\)?)\s*$/i
+    const end = Date.now() + 12000
+    for (let misses = 0; misses < 2 && Date.now() < end;) {
+      const button = [...document.querySelectorAll('button, [role=button], [role=tab], a:not([href]), a[href^="#"]')]
+        .find((element) => words.test(element.innerText || '') && element.offsetParent !== null && element.dataset.msUsed !== '3')
+      if (!button) return
+      button.dataset.msUsed = String(Number(button.dataset.msUsed ?? 0) + 1)
+      const before = document.links.length
+      button.click()
+      await pause(700)
+      if (document.links.length > before) { button.dataset.msUsed = '0'; misses = 0 } else misses++
+    }
+  }
+  // Covers that load on scroll get their address only once they come into view.
+  const skim = async () => {
+    for (let y = 0; y < Math.min(document.documentElement.scrollHeight, 9000); y += 1100) { window.scrollTo(0, y); await pause(160) }
+    window.scrollTo(0, 0)
+  }
+  const readToEnd = async () => {
+    const seen = new Map()
+    const note = () => {
+      for (const image of Array.from(document.images)) {
+        const url = image.currentSrc || image.src
+        if (!/^https?:/.test(url) || image.naturalWidth < 400 || image.naturalHeight < 300) continue
+        if (image.closest('header, footer, nav, aside')) continue
+        if (!seen.has(url)) seen.set(url, image.getBoundingClientRect().top + window.scrollY)
+      }
+    }
+    const end = Date.now() + 25000
+    let still = 0
+    let y = 0
+    while (Date.now() < end && still < 6) {
+      note()
+      y += 900
+      window.scrollTo(0, y)
+      await pause(130)
+      const bottom = document.documentElement.scrollHeight - window.innerHeight
+      if (y > bottom) { still++; y = Math.max(0, bottom); await pause(250) } else still = 0
+    }
+    note()
+    return [...seen].sort((a, b) => a[1] - b[1]).map((entry) => entry[0])
+  }
+  return (async () => {
+    await pause(1200)
+    await settle(purpose === 'chapter' ? 20 : 28, 12)
+    if (purpose === 'list') { await skim(); await settle(8, 12) }
+    if (purpose === 'work') { await openMore(); await settle(8, 6) }
+    const pages = purpose === 'chapter' ? await readToEnd() : []
+    const list = pages.length >= 3 ? '<script>ts_reader.run(' + JSON.stringify({ sources: [{ images: pages }] }) + ');</' + 'script>' : ''
+    return document.documentElement.outerHTML + list
+  })()
+}`
+
+/** The expression to evaluate in the page; resolves with its finished HTML. */
+export const pageScript = (purpose: PagePurpose): string => `(${FINISH_PAGE})(${JSON.stringify(purpose)})`

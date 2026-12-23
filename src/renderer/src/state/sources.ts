@@ -7,14 +7,14 @@ import { useEffect, useMemo, useState } from 'react'
 import type { FollowedWork, SourceInfo } from '../../../shared/sources'
 import { hasBackend, useLibrary } from './library'
 
-/** The sources the app ships with, fetched once per mount (a cheap local call). */
+/** Every source, kept current while sites are added and removed (a cheap local call). */
 export function useSourceList(): { sources: SourceInfo[]; loading: boolean } {
   const [sources, setSources] = useState<SourceInfo[]>([])
   const [loading, setLoading] = useState(true)
   useEffect(() => {
     if (!hasBackend()) return
     let cancelled = false
-    window.mangaShelf
+    const load = () => void window.mangaShelf
       .listSources()
       .then((list) => {
         if (!cancelled) setSources(list)
@@ -25,8 +25,11 @@ export function useSourceList(): { sources: SourceInfo[]; loading: boolean } {
       .finally(() => {
         if (!cancelled) setLoading(false)
       })
+    load()
+    const off = window.mangaShelf.onSitesChanged(load)
     return () => {
       cancelled = true
+      off()
     }
   }, [])
   return { sources, loading }
@@ -52,6 +55,11 @@ export function useFollow(): {
     }),
     [library.followed, followWork, unfollowWork]
   )
+}
+
+/** A source's name; a site that was removed is named by its address. */
+export function sourceName(sources: SourceInfo[], id: string): string {
+  return sources.find((source) => source.id === id)?.name ?? (id.startsWith('custom:') ? `${id.slice(7)} (removed)` : id)
 }
 
 /**

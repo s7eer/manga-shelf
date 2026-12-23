@@ -11,7 +11,7 @@
 import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync, promises as fsp } from 'node:fs'
 import { join, resolve } from 'node:path'
-import type { SourceDownloadJobState, SourceDownloadRequest, SourceId } from '../shared/sources'
+import { isSourceId, type SourceDownloadJobState, type SourceDownloadRequest, type SourceId } from '../shared/sources'
 import { formatNumber, parseDownloadChapterName } from '../shared/scan-rules'
 import { safeFolderName } from './upscale-jobs'
 
@@ -120,7 +120,7 @@ export function normalizeDownloadJobs(raw: unknown): StoredSourceDownloadJob[] {
     const id = text('id')
     if (!/^[A-Za-z0-9_-]{1,64}$/.test(id) || seen.has(id)) continue
     const sourceId = text('sourceId')
-    if (!SOURCE_IDS.has(sourceId)) continue
+    if (!isSourceId(sourceId)) continue
     const seriesTitle = text('seriesTitle')
     const chapterUrl = text('chapterUrl')
     if (!seriesTitle || !chapterUrl) continue
@@ -133,7 +133,7 @@ export function normalizeDownloadJobs(raw: unknown): StoredSourceDownloadJob[] {
     seen.add(id)
     jobs.push({
       id,
-      sourceId: sourceId as SourceId,
+      sourceId,
       seriesTitle,
       chapterTitle: text('chapterTitle'),
       chapterUrl,
