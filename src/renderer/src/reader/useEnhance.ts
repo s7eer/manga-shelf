@@ -6,7 +6,7 @@ import { showNotice } from '../components/Notices'
 import { getPageSize, peekPageSize } from '../pdf/renderer'
 import { friendlyMessage } from '../pdf/sources'
 import { hasBackend } from '../state/library'
-import { enhanceStore } from './enhance'
+import { enhanceStore, nextGeneration } from './enhance'
 import { verticalBox, type Layout } from './layout'
 import { pixelWidth } from './PageCanvas'
 import type { ChapterInfo } from './useChapter'
@@ -82,7 +82,7 @@ export function useEnhance({ info, active, mode, steps, stepIndex, pos, layoutFo
 
   // A new chapter or the toggle going off makes all planned work stale.
   useEffect(() => {
-    generation.current++
+    generation.current = nextGeneration()
     if (hasBackend()) window.mangaShelf.cancelEnhance()
   }, [url, ready])
 

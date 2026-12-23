@@ -244,6 +244,29 @@ try {
   ok(await page.isDisabled('[data-testid=clear-enhance-cache]'), 'the clear button is disabled when the cache is empty')
   await page.keyboard.press('Escape')
 
+  // 9b) Many chapters in one sitting, then a chapter opened anew: its pages are still asked for.
+  await openChapter(page, '1')
+  await rendered(page)
+  for (let i = 0; i < 4; i++) {
+    await page.keyboard.press('End')
+    for (let k = 0; k < 2; k++) { await page.keyboard.press('ArrowLeft'); await page.waitForTimeout(500) }
+    await page.keyboard.press('Home')
+    await page.keyboard.press('ArrowRight')
+    await page.waitForTimeout(500)
+  }
+  await goHome(page)
+  await page.click('button:has-text("Settings")')
+  await page.waitForSelector('[data-testid=clear-enhance-cache]')
+  if (!(await page.isDisabled('[data-testid=clear-enhance-cache]'))) {
+    await page.click('[data-testid=clear-enhance-cache]')
+    await until(async () => (await page.textContent('[data-testid=enhance-cache-size]'))?.startsWith('Empty'), 'cache cleared again')
+  }
+  await page.keyboard.press('Escape')
+  await openChapter(page, '1')
+  await rendered(page)
+  await until(() => allEnhanced(page), 'pages enhanced after a long sitting', 15_000)
+  ok(true, 'a chapter opened after a long sitting is enhanced')
+
   // 10) Engine failure: pages stay normal and readable, one small notice.
   writeFileSync(FAIL, '1')
   await openChapter(page, '2')
