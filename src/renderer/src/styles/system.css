@@ -1,0 +1,97 @@
+/*
+ * The design system: every value the app's stylesheets may use. The rules for using them are in
+ * docs/design-system.md, and tests/design-system.test.ts keeps the other stylesheets to them. A screen
+ * that needs something new gets it here first.
+ */
+:root {
+  color-scheme: dark;
+
+  /* ---- Colour, by what it is for ---- */
+  --bg: #08090b;               /* behind everything */
+  --surface: #14161b;          /* cards, fields, dialogs */
+  --raised: #1e2128;           /* plates, and cards under the mouse */
+  --edge: #2b2f38;             /* borders, and plates under the mouse */
+  --line: #1f222a;             /* between rows */
+  --text: #f4f5f7;             /* words; the plate of the next step */
+  --text-press: #d6d9df;       /* that plate under the mouse */
+  --soft: #c6cbd3;             /* second words */
+  --muted: #a2a8b3;            /* help, dates */
+  --dim: #6d7480;              /* what is off */
+  --on-light: #0a0b0d;         /* words on a white plate */
+  --red: #ee4248;              /* your place, what is on, what went wrong */
+  --red-soft: #ff8a8e;         /* red as words on a dark plate */
+  --on-red: #ffffff;
+  --rose: #a32c33;
+  --maroon: #3a1317;
+  --leaf: #7fd1a0;             /* new, ready */
+  --gold: #e0b777;             /* waiting for you */
+  --clear: transparent;
+
+  /* ---- Light and shade laid over things ---- */
+  --wash: #ffffff0d;
+  --wash-strong: #ffffff1a;
+  --glare: #ffffff4d;
+  --shade: #00000080;
+  --shadow: #000000b8;
+  --veil: #08090b79;
+  --sheet: #14161bfa;          /* a panel floating over a page */
+  --ink: #050608;
+  --black: #000000;            /* around a page while reading */
+
+  /* ---- Things that are drawn: paper, books, the shelf ---- */
+  --panel: #0f1013;            /* the ground large pictures fade into */
+  --paper: #e4e5e8;            /* an unprinted page */
+  --paper-light: #f6f6f7;
+  --paper-warm: #f6f4ee;
+  --page-edge: #eae4d9;
+  --page-line: #cdc4b4;
+  --board: #6d2a24;
+  --ribbon-dark: #b22a30;
+  --panel-ink: #22252b;
+  --panel-mid: #8b909a;
+  --panel-dark: #555b66;
+  --deep-ash: #30343d;
+  --shelf-edge: #3a3f4a;
+  --shelf-lip: #686e7a;
+
+  /* ---- Type: two faces, and one for lettering on covers ---- */
+  --font: 'Schibsted Grotesk', 'Readex Pro', system-ui, sans-serif;
+  --display: 'Dela Gothic One', 'Readex Pro', system-ui, sans-serif;
+  --spine-font: 'Barlow Condensed', 'Readex Pro', 'Arial Narrow', sans-serif;
+  --mono: Consolas, ui-monospace, monospace;
+  --t-small: 12px;             /* tags, marks on covers */
+  --t-note: 13px;              /* help under something */
+  --t-plate: 14px;             /* words on plates, names under covers */
+  --t-body: 15px;              /* sentences */
+  --t-name: 17px;              /* a setting, a work in a list */
+  --t-head: 24px;              /* a section */
+  --t-title: clamp(30px, 3.4vw, 52px);   /* a page */
+  --t-hero: clamp(38px, 4.2vw, 90px);    /* the work on Home */
+  --t-cover: clamp(26px, 3vw, 40px);     /* printed on a cover */
+
+  /* ---- Space ---- */
+  --s1: 4px;
+  --s2: 8px;
+  --s3: 12px;
+  --s4: 16px;
+  --s5: 24px;
+  --s6: 32px;
+  --s7: 48px;
+
+  /* ---- Corners ---- */
+  --r-press: 4px;              /* what is pressed, and covers */
+  --r-hold: 8px;               /* what holds something: cards, fields */
+  --r-frame: 12px;             /* what frames a screen: banners, dialogs */
+  --r-round: 999px;
+
+  /* ---- Motion: one curve, three lengths ---- */
+  --ease: cubic-bezier(.2, .8, .2, 1);
+  --quick: .15s;               /* colour */
+  --move: .35s;                /* things that shift */
+  --settle: .6s;               /* pages and books */
+
+  /* One angle runs through the app: plates, primary buttons and panels lean by it. Text never does. */
+  --lean: -9.6deg;
+  --rail: 88px;
+}
+@media (max-width: 1000px) { :root { --rail: 76px; } }
