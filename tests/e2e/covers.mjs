@@ -1,7 +1,7 @@
 // Custom covers: import a folder of official covers (vol01.jpg ...), real-book spines,
 // "Use page 1" reset, and choosing a single image. Uses the library from add-series.mjs.
 import { existsSync } from 'node:fs'
-import { launchApp, shot } from './harness.mjs'
+import { launchApp, shot, goHome } from './harness.mjs'
 
 const ok = (cond, label) => { console.log(`${cond ? 'PASS' : 'FAIL'}  ${label}`); if (!cond) process.exitCode = 1 }
 const COVERS = 'D:/Manga/Covers'
@@ -26,13 +26,15 @@ await page.waitForTimeout(900)
 const src = await page.getAttribute('.detail-cover .cover-art', 'src')
 ok(src?.startsWith('manga://cover/'), `volume 1 detail cover is the custom image (${src?.slice(0, 40)})`)
 await shot(page, 'covers-detail')
+await page.click('#detail-more > summary')
 await page.click('button:has-text("Use page 1")')
 await page.waitForTimeout(800)
 ok(!(await page.getAttribute('.detail-cover .cover-art', 'src') ?? '').startsWith('manga://cover/'), '"Use page 1" goes back to the first page')
+await page.click('#detail-more > summary')
 await page.click('button:has-text("Choose cover image")')
 await page.waitForFunction(() => document.querySelector('.detail-cover .cover-art')?.getAttribute('src')?.startsWith('manga://cover/'), null, { timeout: 10000 }).catch(() => {})
 ok((await page.getAttribute('.detail-cover .cover-art', 'src') ?? '').startsWith('manga://cover/'), '"Choose cover image…" sets a custom cover again')
-await page.click('#home')
+await goHome(page)
 await page.waitForTimeout(900)
 await shot(page, 'covers-library')
 await app.close()

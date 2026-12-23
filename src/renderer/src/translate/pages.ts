@@ -1,0 +1,63 @@
+import { CONTEXT_LINES, TILES_PER_REQUEST, TILE_MAX, type ChapterTranslation, type TranslatedLine } from '../../../shared/translate'
+
+/** How a chapter is split for translation, and put back together. */
+
+/** A page this much taller than wide is a strip of a scroll comic: it is read in parts, at a narrower width. */
+export const TALL = 2.2
+export const TALL_WIDTH = 760
+
+export interface Slice {
+  top: number
+  height: number
+}
+
+/**
+ * Where to end the part that starts at a page's current row. `rows` says how
+ * uneven each of the next rows is. When more than one part is left, the cut goes
+ * at the most even row near the end, so no bubble is halved.
+ */
+export function cutBelow(rows: ArrayLike<number>, left: number): number {
+  if (left <= TILE_MAX) return left
+  const latest = Math.min(rows.length, TILE_MAX) - 1
+  let best = latest
+  let least = Infinity
+  for (let row = latest; row >= latest - 600; row--) {
+    const value = rows[row] + (latest - row) / 1500
+    if (value < least) { least = value; best = row }
+  }
+  return best
+}
+
+/** Parts of a page that hold lines, with room around them, no taller than about two tiles. */
+export function bands(lines: TranslatedLine[], pageHeight: number): (Slice & { lines: TranslatedLine[] })[] {
+  const room = 140
+  const out: (Slice & { lines: TranslatedLine[] })[] = []
+  for (const line of [...lines].sort((a, b) => a.box[1] - b.box[1])) {
+    const top = Math.max(0, Math.floor(line.box[1] * pageHeight) - room)
+    const bottom = Math.min(pageHeight, Math.ceil(line.box[3] * pageHeight) + room)
+    const open = out[out.length - 1]
+    if (open && (bottom - open.top <= TILE_MAX || top < open.top + open.height - room)) {
+      open.height = Math.max(open.height, bottom - open.top)
+      open.lines.push(line)
+    } else out.push({ top, height: bottom - top, lines: [line] })
+  }
+  return out
+}
+
+/** Pages in the order to translate them: from the first, or in a long chapter from the page being read. */
+export function pageOrder(pageCount: number, current: number, done: (page: number) => boolean): number[] {
+  const all = Array.from({ length: pageCount }, (_, index) => index + 1)
+  const from = pageCount > TILES_PER_REQUEST ? Math.min(pageCount, Math.max(1, current)) : 1
+  return [...all.slice(from - 1), ...all.slice(0, from - 1)].filter((page) => !done(page))
+}
+
+/** Lines of the pages just before `page`, the nearest last. */
+export function contextFor(doc: ChapterTranslation, page: number): string[] {
+  const before = Object.keys(doc.pages).map(Number).filter((other) => other < page).sort((a, b) => a - b)
+  return before.flatMap((other) => doc.pages[other].map((line) => line.text)).slice(-CONTEXT_LINES)
+}
+
+/** A line's place on its tile, as its place on the whole page. */
+export const onPage = ({ box, text }: TranslatedLine, slice: Slice, height: number): TranslatedLine => ({
+  text, box: [box[0], (slice.top + box[1] * slice.height) / height, box[2], (slice.top + box[3] * slice.height) / height]
+})

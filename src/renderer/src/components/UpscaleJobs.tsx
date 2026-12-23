@@ -1,6 +1,8 @@
 import type { UpscaleJobState } from '../../../shared/types'
 import { isActiveUpscaleJob, useUpscaling } from '../state/upscaling'
 import { DialogHead, Modal } from './Dialogs'
+import { upscaleBadge } from './rail-badges'
+import { RailItem } from './RailItem'
 
 function statusText(job: UpscaleJobState): string {
   if (job.status === 'queued') return 'Queued'
@@ -18,50 +20,21 @@ function statusText(job: UpscaleJobState): string {
     : 'Starting…'
 }
 
-/** "Upscaling 3/11 · 42%" in the top bar; opens the jobs panel. */
-export function UpscaleIndicator() {
+/** "Upscaling" in the side rail, only while there is work or a failure to see; opens the jobs panel. */
+export function UpscaleItem() {
   const { jobs, active, panelOpen, setPanelOpen } = useUpscaling()
-  const pending = jobs.filter(isActiveUpscaleJob)
-  const failed = jobs.filter((job) => job.status === 'failed')
-  if (!pending.length && !failed.length) return null
-  if (!pending.length) {
-    return (
-      <button
-        type="button"
-        className="upscale-indicator has-failed"
-        data-testid="upscale-indicator"
-        aria-haspopup="dialog"
-        aria-expanded={panelOpen}
-        title={failed.map((job) => `${job.seriesTitle} · ${job.chapterLabel}`).join('\n')}
-        onClick={() => setPanelOpen(!panelOpen)}
-      >
-        <span className="upscale-indicator-dot" aria-hidden="true" />
-        Upscaling · {failed.length} failed
-      </button>
-    )
-  }
-  const job = active ?? pending[0]
-  const page = job.fileCount ? Math.min(job.fileIndex + 1, job.fileCount) : 0
-  const count = job.fileCount || job.pageCount || 0
-  const label = job.paused
-    ? `Upscaling ${page}/${count} · paused`
-    : count
-      ? `Upscaling ${page}/${count} · ${Math.round(job.progress)}%`
-      : 'Upscaling…'
+  const badge = upscaleBadge(jobs)
+  if (!badge) return null
+  const waiting = jobs.filter((job) => job.status === 'queued').length
+  const page = active?.fileCount ? `Page ${Math.min(active.fileIndex + 1, active.fileCount)} of ${active.fileCount}` : null
+  const title = badge.tone === 'failed'
+    ? jobs.filter((job) => job.status === 'failed').map((job) => `${job.seriesTitle} · ${job.chapterLabel}`).join('\n')
+    : [active ? `${active.seriesTitle} · ${active.chapterLabel}` : null, page, waiting ? `${waiting} waiting` : null].filter(Boolean).join('\n')
   return (
-    <button
-      type="button"
-      className={`upscale-indicator${failed.length ? ' has-failed' : ''}`}
-      data-testid="upscale-indicator"
-      aria-haspopup="dialog"
-      aria-expanded={panelOpen}
-      title={`${job.seriesTitle} · ${job.chapterLabel}${pending.length > 1 ? ` (+${pending.length - 1} queued)` : ''}`}
-      onClick={() => setPanelOpen(!panelOpen)}
-    >
-      <span className="upscale-indicator-dot" aria-hidden="true" />
-      {label}
-      {pending.length > 1 && <span className="upscale-indicator-extra">+{pending.length - 1}</span>}
-    </button>
+    <RailItem
+      icon="spark" label="Upscaling" title={title} badge={badge} expanded={panelOpen}
+      testId="upscale-indicator" onClick={() => setPanelOpen(!panelOpen)}
+    />
   )
 }
 

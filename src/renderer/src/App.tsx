@@ -3,16 +3,20 @@ import { useLibrary, hasBackend } from './state/library'
 import { useNav } from './state/nav'
 import { clearMotion, DOOR, play, prefersReducedMotion } from './state/motion'
 import { LibraryView } from './views/LibraryView'
-import { ShelfView } from './views/ShelfView'
-import { DetailView } from './views/DetailView'
+import { SeriesView } from './views/SeriesView'
 import { ReaderView } from './views/ReaderView'
+import { SourcesView } from './views/SourcesView'
+import { SourceMangaView } from './views/SourceMangaView'
+import { SourceReaderView } from './views/SourceReaderView'
 import { AddDialog, AppSettingsDialog, OnlineReviewDialog, AniListPickerDialog } from './components/Dialogs'
 import { BooksIcon } from './components/common'
 import { DownloadMatchDialog } from './components/DownloadMatchDialog'
+import { Rail } from './components/Rail'
 import { Notices } from './components/Notices'
 import { UpdateBanner, useUpdates } from './components/Updates'
 import { RecoveryScreen } from './components/RecoveryScreen'
-import { UpscaleIndicator, UpscaleJobsPanel } from './components/UpscaleJobs'
+import { UpscaleJobsPanel } from './components/UpscaleJobs'
+import { SourceDownloadsPanel } from './components/SourceDownloads'
 import { onOpenOnlineReview } from './state/online-review'
 import { onOpenAniListPicker } from './state/anilist-picker'
 import { onRequestOpenSeries } from './state/open-series'
@@ -61,7 +65,11 @@ export function App() {
       ;(focusTarget ?? section).focus({ preventScroll: true })
       if (firstRender.current) { firstRender.current = false; return }
       if (prefersReducedMotion()) return
-      if (!transition?.back && transition?.source && entry.route.name === 'detail') return // book flight instead
+      // The reader is fixed to the window; a moving ancestor would drag it along.
+      if (entry.route.name === 'reader' || entry.route.name === 'source-reader') {
+        play(section, [{ opacity: 0 }, { opacity: 1 }], { duration: 160 })
+        return
+      }
       const start = transition?.back
         ? 'perspective(1300px) translate3d(0,-6px,28px)'
         : 'perspective(1300px) translate3d(0,18px,-95px) rotateX(2deg)'
@@ -77,7 +85,7 @@ export function App() {
   // Esc goes back (the reader handles its own keys).
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || event.defaultPrevented || entry.route.name === 'reader') return
+      if (event.key !== 'Escape' || event.defaultPrevented || entry.route.name === 'reader' || entry.route.name === 'source-reader') return
       if (document.querySelector('dialog[open]')) return
       if (stack.length > 1) { event.preventDefault(); back() }
     }
@@ -115,33 +123,41 @@ export function App() {
   }
   if (!ready) view = <p className="boot-status" role="status" aria-live="polite">Opening your library…</p>
   else if (route.name === 'library') view = <LibraryView onAdd={() => setAdding(true)} />
-  else if (route.name === 'shelf') view = <ShelfView seriesId={route.seriesId} shelfX={transition?.back ? entry.shelfX : undefined} />
-  else if (route.name === 'detail') view = <DetailView seriesId={route.seriesId} volumeNumber={route.volume} />
+  else if (route.name === 'shelf') view = <SeriesView seriesId={route.seriesId} volumeNumber={route.volume} />
+  else if (route.name === 'sources') view = <SourcesView initialSourceId={route.sourceId} />
+  else if (route.name === 'source-manga') view = <SourceMangaView sourceId={route.sourceId} url={route.url} />
+  else if (route.name === 'source-reader') view = (
+    <SourceReaderView
+      sourceId={route.sourceId} mangaUrl={route.mangaUrl} chapterUrl={route.chapterUrl} page={route.page}
+      fullscreen={fullscreen} setFullscreen={setFullscreen}
+    />
+  )
   else view = <ReaderView key={entry.id} route={route} fullscreen={fullscreen} setFullscreen={setFullscreen} />
 
-  const backLabel = route.name === 'detail' ? 'Bookshelf' : 'Library'
+  const backLabel = route.name === 'source-manga' ? 'Sites' : 'Library'
+  const inSources = route.name === 'sources' || route.name === 'source-manga' || route.name === 'source-reader'
+  /** The Sites section: back to the sources list when it is already open underneath, otherwise open it. */
+  const openBrowse = () => {
+    if (route.name === 'sources') return
+    if (stack.length > 1 && stack[stack.length - 2].route.name === 'sources') back()
+    else navigate({ name: 'sources' })
+  }
   const updateStatus = updates?.status
   const showUpdate = !fullscreen && updateStatus &&
     (updateStatus.kind === 'ready' || updateStatus.kind === 'available') && !updateStatus.dismissed
 
   return (
-    <div className={`shell${fullscreen && route.name === 'reader' ? ' is-fullscreen' : ''}`}>
-      <header className="topbar">
-        <button
-          type="button"
-          className="brand"
-          id="home"
-          onClick={() => {
-            if (stack.length > 1) home()
-            else window.scrollTo({ top: 0, behavior: prefersReducedMotion() ? 'auto' : 'smooth' })
-          }}
-        >
-          <span className="brand-mark" aria-hidden="true" />Manga Shelf
-        </button>
-        <UpscaleIndicator />
-        <button type="button" className="reader-control small topbar-settings" onClick={() => setSettingsOpen(true)}>Settings</button>
-        <span className="topbar-label">Personal library</span>
-      </header>
+    <div className={`shell${fullscreen && (route.name === 'reader' || route.name === 'source-reader') ? ' is-fullscreen' : ''}`}>
+      <Rail
+        section={inSources ? 'sources' : 'library'}
+        onLogo={() => {
+          if (stack.length > 1) home()
+          else window.scrollTo({ top: 0, behavior: prefersReducedMotion() ? 'auto' : 'smooth' })
+        }}
+        onLibrary={() => { if (stack.length > 1) home() }}
+        onBrowse={openBrowse}
+        onSettings={() => setSettingsOpen(true)}
+      />
       <main id="scene">
         <section
           key={entry.id}
@@ -152,7 +168,8 @@ export function App() {
           aria-labelledby={ready ? `${viewName}-title` : undefined}
           aria-busy={!ready}
         >
-          {(route.name === 'shelf' || route.name === 'detail') && (
+          {/* The sources list needs no back button: it is a section of its own. */}
+          {(route.name === 'shelf' || route.name === 'source-manga') && (
             <div className="nav-row">
               <button type="button" className="back" data-back onClick={back}>
                 <span aria-hidden="true">&#8592;</span> {backLabel}
@@ -186,6 +203,7 @@ export function App() {
       <AddDialog open={adding} onClose={() => setAdding(false)} />
       <AppSettingsDialog open={settingsOpen} onClose={() => setSettingsOpen(false)} updates={updates} />
       <UpscaleJobsPanel />
+      <SourceDownloadsPanel />
       <OnlineReviewDialog seriesId={reviewSeriesId} open={!!reviewSeriesId} onClose={() => setReviewSeriesId(null)} />
       <AniListPickerDialog seriesId={aniListSeriesId} open={!!aniListSeriesId} onClose={() => setAniListSeriesId(null)} />
       <DownloadMatchDialog request={downloadMatch} onChoose={resolveDownloadMatch} />

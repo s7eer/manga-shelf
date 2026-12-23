@@ -1,5 +1,5 @@
 // ch37 page 6 → restart → hero + Resume; Color toggle; flip/flight animations on/off; modes; next-volume continuation.
-import { launchApp, shot } from './harness.mjs'
+import { launchApp, shot, pageView } from './harness.mjs'
 
 const ok = (cond, label) => { console.log(`${cond ? 'PASS' : 'FAIL'}  ${label}`); if (!cond) process.exitCode = 1 }
 const rendered = (page) => page.waitForFunction(() => {
@@ -45,13 +45,13 @@ await rendered(page)
 ok(await page.getAttribute('#spread', 'data-pages') === '5,6', `Resume opens spread ${await page.getAttribute('#spread', 'data-pages')}`)
 
 // 3) Color / B&W toggle on ch37.
-await page.click('button:has-text("Color")')
+await pageView(page, '.reader-tools button:has-text("Color")')
 await page.waitForTimeout(300)
 await rendered(page)
 ok((await page.textContent('#reader-title')).includes('Color'), `title shows variant: ${await page.textContent('#reader-title')}`)
 ok(await page.getAttribute('#spread', 'data-pages') === '5,6', 'Color edition keeps the position')
 await shot(page, 'progress-color')
-await page.click('button:has-text("B&W")')
+await pageView(page, '.reader-tools button:has-text("B&W")')
 await page.waitForTimeout(300)
 
 // 4) Modes.
@@ -65,13 +65,13 @@ ok((await page.textContent('#counter')).startsWith('Page'), `vertical mode count
 await shot(page, 'mode-vertical')
 await page.click('button:has-text("Spread")')
 await rendered(page)
-await page.click('button:has-text("Right to left")')
+await pageView(page, 'button:has-text("Left to right")')
 await page.waitForTimeout(300)
 ok(await page.textContent('.reader-bottom button:first-child') === '← Previous ', `LTR mirrors buttons: first button "${await page.textContent('.reader-bottom button:first-child')}"`)
-await page.click('button:has-text("Left to right")')
+await pageView(page, 'button:has-text("Right to left")')
 await page.keyboard.press('f')
 await page.waitForTimeout(600)
-ok(await page.locator('.shell.is-fullscreen').count() === 1 && !(await page.isVisible('.topbar')), 'F enters fullscreen and hides chrome')
+ok(await page.locator('.shell.is-fullscreen').count() === 1 && !(await page.isVisible('.rail')), 'F enters fullscreen and hides chrome')
 await shot(page, 'fullscreen')
 await page.keyboard.press('Escape')
 await page.waitForTimeout(600)

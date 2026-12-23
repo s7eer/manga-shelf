@@ -6,6 +6,7 @@ import { useVolumeCover } from '../pdf/thumbnails'
 import { volumesOf } from '../state/library'
 import { Hero } from '../components/Hero'
 import { SeriesCard } from '../components/SeriesCard'
+import { FollowingStrip } from '../components/FollowingStrip'
 import { pad, SeriesTitle } from '../components/common'
 
 interface RecentEntry {
@@ -62,6 +63,7 @@ export function LibraryView({ onAdd }: { onAdd: () => void }) {
   return (
     <>
       <Hero onAdd={onAdd} />
+      <FollowingStrip />
       {recents.length > 0 && (
         <section className="recent" aria-labelledby="recent-title">
           <h2 className="eyebrow recent-title" id="recent-title">Recently read</h2>

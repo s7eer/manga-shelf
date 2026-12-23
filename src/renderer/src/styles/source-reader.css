@@ -1,0 +1,19 @@
+/* ---------- Web sources: the web reader ----------
+   The web reader uses the library reader's own classes (.reader-chrome,
+   .reader-tools, .reader-viewport, .reader-stage, .page-button, .reader-bottom…),
+   so both readers look the same. Only what differs for image pages lives here. */
+
+/* The page image fills its box; the box already has the page's shape. */
+.source-reader-image {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: contain;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+
+/* Hide the footer under the reader so the pages get the space (as for the library reader). */
+.shell:has(#source-reader) .footer { display: none; }

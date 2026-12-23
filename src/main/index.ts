@@ -18,10 +18,18 @@ import { lookupFailure, normalizeTitle, plausibleComicVineKey, type ComicVineSta
 import { ANILIST_GRAPHQL, ANILIST_MIN_INTERVAL_MS, anilistAuthorizeUrl, type AniListProgressInput, type AniListQuery, type AniListStatus } from '../shared/anilist'
 import { AniListClient, AniListService } from './anilist'
 import { MangaDexClient, MangaDexService } from './mangadex'
+import { createSourceConnectors } from './sources'
+import { SourceService } from './sources/service'
+import { PageBrowser } from './sources/page-browser'
+import { SiteManager } from './sites'
+import { isPublicHost, registerSiteIpc } from './site-ipc'
+import { SourceDownloadManager } from './source-downloads'
+import type { SourceId } from '../shared/sources'
 import { MANGADEX_MIN_INTERVAL_MS, type MangaDexFillInput, type MangaDexSplitInput } from '../shared/mangadex'
 import { isPathInside, resolveUpscalerLocation, UpscalerEngine } from './upscaler'
 import { UpscaleJobManager } from './upscale-jobs'
 import { EnhanceCache } from './enhance-cache'
+import { registerTranslation } from './translate-ipc'
 import { EnhanceManager } from './enhance'
 import { describeError } from '../shared/errors'
 import { createUpdateRuntime, type UpdateRuntime } from './update-runtime'
@@ -65,6 +73,16 @@ const watchFolders = !(process.env.MANGA_SHELF_WATCH === 'off' && !app.isPackage
 const externalLinksEnabled = process.env.MANGA_SHELF_OPEN_EXTERNAL !== 'off' || app.isPackaged
 
 /** Positive number from an environment variable, with a safe fallback. */
+/** Test hook (development builds only): a server on this computer answers as fake-site.com and second-fake-site.com. */
+const fakeSite = app.isPackaged ? undefined : process.env.MANGA_SHELF_FAKE_SITE || undefined
+
+/** Requests of the web sources. MANGA_SHELF_SOURCES_OFF keeps offline suites and an offline launch off the network. */
+const siteFetch = async (url: string, init: RequestInit): Promise<Response> => {
+  if (fakeSite && /(?:^|-)fake-site\.com$/.test(new URL(url).hostname)) return net.fetch(url.replace(/^https:\/\/[^/]+/, fakeSite), { method: init.method, body: init.body, signal: init.signal, cache: 'no-store' })
+  if (process.env.MANGA_SHELF_SOURCES_OFF === '1') throw new TypeError('fetch failed', { cause: { code: 'ENOTFOUND' } })
+  return net.fetch(url, { ...init, cache: 'no-store' })
+}
+
 function envNumber(name: string, fallback: number): number {
   const raw = process.env[name]
   if (raw === undefined || raw === '') return fallback
@@ -102,11 +120,16 @@ let lookup: OnlineLookup
 let anilist: AniListService
 let anilistClient: AniListClient
 let mangaDex: MangaDexService
+let sourceService: SourceService
+let siteManager: SiteManager
+const pageBrowser = new PageBrowser()
+let sourceDownloads: SourceDownloadManager
 const downloads = new Map<string, AbortController>()
 let upscaler: UpscalerEngine
 let upscaleJobs: UpscaleJobManager
 let enhanceCache: EnhanceCache
 let enhance: EnhanceManager
+let stopTranslation: (() => void) | undefined
 let defaultUpscaleRoot = ''
 let rendererReady = false
 let mainWindow: BrowserWindow | null = null
@@ -243,6 +266,33 @@ async function setAutoImportFolder(folder: string | null) {
   const saved = settings.setAutoImportFolder(folder)
   autoImporter.start(saved.autoImportFolder ?? null)
   return saved
+}
+
+/**
+ * Where chapters downloaded from web sources are written. The folder also
+ * becomes a watched download folder, so the watcher imports whatever is
+ * written into it like any other download.
+ */
+async function setWebDownloadFolder(folder: string | null) {
+  if (folder) {
+    const full = resolve(folder)
+    const stat = await fsp.stat(full).catch(() => null)
+    if (!stat?.isDirectory()) throw new Error('That folder could not be found.')
+    folder = full
+  }
+  settings.setWebDownloadFolder(folder)
+  if (folder) {
+    const configured = (settings.get().downloadFolders ?? []).some(
+      (item) => resolve(item.path).toLowerCase() === folder.toLowerCase()
+    )
+    if (!configured) {
+      const layout = await detectDownloadLayout(folder)
+      settings.addDownloadFolder({ path: folder, layout })
+    }
+    allowedRoots.add(rootKey(folder))
+    restartDownloadWatcher()
+  }
+  return settings.get()
 }
 
 /**
@@ -414,7 +464,7 @@ function createWindow(): void {
     minWidth: 720,
     minHeight: 560,
     show: false,
-    backgroundColor: '#131110',
+    backgroundColor: '#08090b',
     title: 'Manga Shelf',
     autoHideMenuBar: true,
     webPreferences: {
@@ -529,6 +579,8 @@ function createWindow(): void {
     rejectPendingPdfPages('The window was closed.')
     rendererReady = false
     if (mainWindow === win) mainWindow = null
+    // The hidden browser must never keep the app alive without a window.
+    pageBrowser.close()
   })
 
   // No navigation away from the app, no new windows.
@@ -762,6 +814,7 @@ function registerIpc({ updates, openRelease }: UpdateRuntime): void {
     try {
       const loaded = store.load()
       trackRoots(loaded.library)
+      sourceService.noteFollowed(loaded.library.followed)
       return {
         library: loaded.library,
         thumbnails: thumbnails.list(),
@@ -780,6 +833,7 @@ function registerIpc({ updates, openRelease }: UpdateRuntime): void {
       // never be written over a good library.
       const library = prepareLibraryForSave(raw)
       trackRoots(library)
+      sourceService.noteFollowed(library.followed)
       await store.save(library, { allowEmpty: allowEmpty === true })
       // A successful normal save supersedes a payload kept for a failed
       // quit-time Retry, so the next close must not show a stale dialog.
@@ -894,6 +948,7 @@ function registerIpc({ updates, openRelease }: UpdateRuntime): void {
   registerLookupIpc()
   registerAniListIpc()
   registerMangaDexIpc()
+  registerSourceIpc()
 
   ipcMain.handle('thumb:save', (_event, name: unknown, bytes: unknown) => {
     if (typeof name !== 'string' || !(bytes instanceof Uint8Array)) throw new Error('Bad thumbnail')
@@ -1303,6 +1358,95 @@ function registerMangaDexIpc(): void {
   })
 }
 
+/**
+ * Web sources: browse a site's catalog, search it, open one work (details plus
+ * chapters), list a chapter's page images, and fetch one image as a data URL.
+ * Every handler goes through the source service, which already returns a
+ * LookupResult; the guard only catches unexpected throws.
+ */
+function registerSourceIpc(): void {
+  const guard = <T>(work: () => Promise<LookupResult<T>>) => work().catch((error): LookupResult<T> => {
+    console.error('Source request failed', error)
+    return lookupFailure(classifyError(error))
+  })
+
+  ipcMain.handle('sources:list', () => sourceService.list())
+  registerSiteIpc(ipcMain, () => siteManager, () => mainWindow?.webContents.send('sites:changed'))
+
+  ipcMain.handle('sources:browse', (_event, raw: unknown, page: unknown) =>
+    guard(async () => sourceService.browse(typeof raw === 'string' ? raw : '', typeof page === 'number' ? page : 1))
+  )
+
+  ipcMain.handle('sources:search', (_event, raw: unknown, query: unknown) =>
+    guard(async () => {
+      const text = typeof query === 'string' ? query.trim() : ''
+      if (!text) return { ok: false, error: 'not-found', message: 'Type something to search for.' } satisfies LookupResult<never>
+      return sourceService.search(typeof raw === 'string' ? raw : '', text)
+    })
+  )
+
+  ipcMain.handle('sources:manga', (_event, raw: unknown, url: unknown) =>
+    guard(async () => {
+      const target = typeof url === 'string' ? url.trim() : ''
+      if (!target) return { ok: false, error: 'not-found', message: 'No work was given to open.' } satisfies LookupResult<never>
+      return sourceService.details(typeof raw === 'string' ? raw : '', target)
+    })
+  )
+
+  ipcMain.handle('sources:chapter-pages', (_event, raw: unknown, url: unknown) =>
+    guard(async () => {
+      const target = typeof url === 'string' ? url.trim() : ''
+      if (!target) return { ok: false, error: 'not-found', message: 'No chapter was given to open.' } satisfies LookupResult<never>
+      return sourceService.chapterPages(typeof raw === 'string' ? raw : '', target)
+    })
+  )
+
+  ipcMain.handle('sources:image', (_event, url: unknown) =>
+    guard(async () => {
+      const target = typeof url === 'string' ? url.trim() : ''
+      if (!target) return { ok: false, error: 'not-found', message: 'No image was given to load.' } satisfies LookupResult<never>
+      return sourceService.imageData(target)
+    })
+  )
+
+  // Chapter downloads: the manager writes pages into the chosen download folder,
+  // where the download watcher imports them into the library like any download.
+  ipcMain.handle('source:download-chapter', (_event, request: unknown) => {
+    const input = request && typeof request === 'object' && !Array.isArray(request) ? request as Record<string, unknown> : {}
+    const text = (key: string): string => (typeof input[key] === 'string' ? (input[key] as string).trim() : '')
+    const sourceId = text('sourceId')
+    const chapterUrl = text('chapterUrl')
+    const seriesTitle = text('seriesTitle')
+    if (!sourceId || !chapterUrl || !seriesTitle) throw new Error('This chapter could not be downloaded.')
+    const number = typeof input.number === 'number' && Number.isFinite(input.number) ? input.number : null
+    const maxRealNumber = typeof input.maxRealNumber === 'number' && Number.isFinite(input.maxRealNumber) ? input.maxRealNumber : 0
+    return sourceDownloads.enqueue({
+      sourceId: sourceId as SourceId,
+      seriesTitle,
+      chapterTitle: text('chapterTitle'),
+      chapterUrl,
+      number,
+      maxRealNumber
+    })
+  })
+
+  ipcMain.handle('source:download-list', () => sourceDownloads.list())
+
+  ipcMain.handle('source:download-cancel', (_event, id: unknown) =>
+    typeof id === 'string' ? sourceDownloads.cancel(id) : false
+  )
+
+  ipcMain.handle('settings:pick-web-download-folder', async () => {
+    let folder: string | null = process.env.MANGA_SHELF_PICK_WEB_DOWNLOAD || null
+    if (!folder) {
+      const options: Electron.OpenDialogOptions = { title: 'Choose where downloaded chapters are saved', properties: ['openDirectory'] }
+      const result = mainWindow ? await dialog.showOpenDialog(mainWindow, options) : await dialog.showOpenDialog(options)
+      folder = result.canceled || !result.filePaths[0] ? null : result.filePaths[0]
+    }
+    return folder ? setWebDownloadFolder(folder) : settings.get()
+  })
+}
+
 const hasInstanceLock = app.requestSingleInstanceLock()
 
 if (!hasInstanceLock) {
@@ -1403,6 +1547,38 @@ if (!hasInstanceLock) {
         }),
         onError: (error) => console.error('The MangaDex cache could not be written', error)
       })
+      // Web source connectors (browse/read from sites such as 3asq).
+      // MANGA_SHELF_SOURCES_OFF keeps offline suites and an offline launch off the network.
+      const siteOptions = {
+        fetch: siteFetch,
+        minIntervalMs: envNumber('MANGA_SHELF_SOURCES_MIN_INTERVAL_MS', 350),
+        backoffMs: envNumber('MANGA_SHELF_SOURCES_BACKOFF_MS', 1500),
+        timeoutMs: envNumber('MANGA_SHELF_SOURCES_TIMEOUT_MS', 20_000)
+      }
+      sourceService = new SourceService({ connectors: createSourceConnectors(siteOptions) })
+      siteManager = new SiteManager({
+        file: join(userData, 'sites.json'),
+        service: sourceService,
+        connector: { ...siteOptions, maxRetries: 1, ...(process.env.MANGA_SHELF_SOURCES_OFF === '1' ? {} : { render: pageBrowser.render }) },
+        isPublicHost: fakeSite ? async () => true : isPublicHost,
+        builtInHosts: ['3asq.online', '3asq.org', '3asq.com', 'weebcentral.com', 'mangadex.org', 'azorafly.com']
+      })
+      // Chapter downloads from web sources: pages are written into the chosen
+      // download folder, where the download watcher imports them like any download.
+      sourceDownloads = new SourceDownloadManager({
+        directory: userData,
+        getRoot: () => settings.get().webDownloadFolder ?? null,
+        chapterPages: async (sourceId, chapterUrl) => {
+          const result = await sourceService.chapterPages(sourceId, chapterUrl)
+          return result.ok ? { ok: true, images: result.value.images } : { ok: false, message: result.message }
+        },
+        fetchImage: (url) => sourceService.fetchImageBytes(url),
+        onJobs: (jobs) => {
+          for (const win of BrowserWindow.getAllWindows()) {
+            if (!win.isDestroyed()) win.webContents.send('source:download-event', jobs)
+          }
+        }
+      })
       const upscalerLocation = resolveUpscalerLocation({
         isPackaged: app.isPackaged,
         appPath: app.getAppPath(),
@@ -1445,6 +1621,8 @@ if (!hasInstanceLock) {
       })
       // Resume unfinished chapters; PDF jobs wait for the renderer's upscale:ready.
       upscaleJobs.startProcessing()
+      // Resume queued web-source chapter downloads.
+      sourceDownloads.startProcessing()
       enhanceCache = new EnhanceCache({ directory: join(userData, 'enhance-cache') })
       void enhanceCache.init().catch((error) => console.error('The enhance cache could not be prepared', error))
       enhance = new EnhanceManager({
@@ -1452,12 +1630,16 @@ if (!hasInstanceLock) {
         engine: upscaler,
         isAllowedFile,
         requestPdfPage: requestRendererPdfPage,
+        // Web sources: the reader enhances the pages of a web chapter by its URL.
+        webChapterPages: (chapterUrl) => sourceService.findChapterPages(chapterUrl),
+        webImageBytes: (imageUrl) => sourceService.fetchImageBytes(imageUrl),
         onEvent: (event) => {
           for (const win of BrowserWindow.getAllWindows()) {
             if (!win.isDestroyed()) win.webContents.send('enhance:event', event)
           }
         }
       })
+      stopTranslation = registerTranslation({ userData, isAllowedFile, fake: app.isPackaged ? undefined : process.env.MANGA_SHELF_FAKE_CLAUDE || undefined })
       // The renderer loads the library (and registers its roots) through library:load,
       // so a temporarily locked library.json shows the retry screen instead of blocking startup.
 
@@ -1467,7 +1649,10 @@ if (!hasInstanceLock) {
         coverDir: covers.directory,
         enhanceDir: enhanceCache.directory,
         contentSecurityPolicy: CSP,
-        isAllowedFile
+        isAllowedFile,
+        // manga://web/ proxies one image from a web source through its connector.
+        fetchWebImage: (url) => sourceService.webImageResponse(url),
+        webImageHosts: () => sourceService.webImageHosts()
       })
 
       // CSP for pages served over http (the Vite dev server).
@@ -1504,8 +1689,10 @@ if (!hasInstanceLock) {
 
   app.on('before-quit', () => {
     enhance?.cancel()
+    stopTranslation?.()
     anilist?.quit()
     upscaleJobs?.quit()
+    sourceDownloads?.quit()
     upscaler?.cancelAll()
     rejectPendingPdfPages('The app is closing.')
   })

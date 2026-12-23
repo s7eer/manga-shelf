@@ -1,0 +1,86 @@
+/**
+ * Sites the reader adds, and the ready-made ones that ship with the app. Every
+ * one of them is read by the same connector; a recipe holds what was learned
+ * about the site when it was checked.
+ */
+import type { SourceInfo } from './sources'
+
+export type PagePurpose = 'list' | 'search' | 'work' | 'chapter'
+
+export interface SiteRecipe {
+  /** Kinds of page that stay empty until the site's own scripts run: these are read in the hidden browser. */
+  render: PagePurpose[]
+  /** Family of the work addresses, e.g. "manga/*" or "series/#/*". */
+  works: string
+  /** Catalog address with {n} for the page number; null = only the start page lists works. */
+  list: string | null
+  /** Search address with {q}; null = the site has no search that works. */
+  search: string | null
+  /** One page that lists the whole catalog; searched by title when `search` is null. */
+  index?: string
+  /** Path of the start page when it is not "/" ("/ar"). */
+  home?: string
+  /** First {n} (some sites count from 0). Absent = 1. */
+  firstPage?: number
+}
+
+export interface SiteDefinition {
+  /** custom:<host at the time it was added>; never changes, even when the site moves. */
+  id: `custom:${string}`
+  name: string
+  baseUrl: string
+  language: SourceInfo['language']
+  recipe: SiteRecipe
+}
+
+export type SiteStep = 'open' | 'works' | 'search' | 'chapters' | 'pages'
+export type SiteStepState = 'running' | 'ok' | 'missing' | 'failed'
+
+export type SiteProblem =
+  | 'bad-address'
+  | 'already-added'
+  | 'unreachable'
+  | 'human-check'
+  | 'porn-site'
+  | 'no-works'
+  | 'no-chapters'
+  | 'no-pages'
+
+/** What the check found out about a site. */
+export interface SiteCheck {
+  ok: boolean
+  problem?: SiteProblem
+  site?: SiteDefinition
+  /** Covers from its catalog, to recognise it. */
+  covers: string[]
+  /** Median width of the sample chapter's page images, in pixels. */
+  pageWidth?: number
+  samplePages?: number
+  /** The sample work's chapter list has real gaps: the site may show only part of it. */
+  gaps?: boolean
+}
+
+/** A site as the window sees it. */
+export interface SiteInfo {
+  id: string
+  name: string
+  baseUrl: string
+  language: SourceInfo['language']
+}
+
+/** Adding and managing sites (merged into MangaShelfApi). */
+export interface SiteApi {
+  /** Works out how to read the site at this address; steps arrive through onSiteCheckStep. */
+  checkSite(address: string): Promise<SiteCheck>
+  onSiteCheckStep(listener: (step: SiteStep, state: SiteStepState) => void): () => void
+  /** Adds the site from the last successful check. */
+  addSite(name: string): Promise<SiteInfo>
+  /** Points a site at the address from the last successful check. */
+  moveSite(id: string): Promise<SiteInfo>
+  renameSite(id: string, name: string): Promise<void>
+  removeSite(id: string): Promise<void>
+  /** Ready-made sites that were removed. */
+  hiddenSites(): Promise<SiteInfo[]>
+  restoreSite(id: string): Promise<void>
+  onSitesChanged(listener: () => void): () => void
+}

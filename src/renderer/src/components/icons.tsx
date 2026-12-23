@@ -1,0 +1,32 @@
+/** Line icons drawn on a 24-unit grid; they take the colour of the text around them. */
+const PATHS = {
+  home: 'M4 11 12 4l8 7v9h-5v-6H9v6H4z',
+  books: 'M5 4h4v16H5zM10 4h4v16h-4zM15.5 5l3.6-.9 3 14.6-3.7.9z',
+  globe: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18',
+  download: 'M12 4v11M7 11l5 5 5-5M5 20h14',
+  settings: 'M4 7h10M18 7h2M4 17h2M10 17h10M16 5v4M8 15v4',
+  back: 'M15 5l-7 7 7 7',
+  spread: 'M3 5h9v14H3zM12 5h9v14h-9z',
+  single: 'M7 4h10v16H7z',
+  scroll: 'M7 3h10v7H7zM7 13h10v8H7z',
+  bookmark: 'M7 4h10v16l-5-4-5 4z',
+  fullscreen: 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5',
+  play: 'M8 5l11 7-11 7z',
+  check: 'M5 12l5 5 9-10',
+  more: 'M5.4 12a.6.6 0 1 0 1.2 0 .6.6 0 1 0-1.2 0M11.4 12a.6.6 0 1 0 1.2 0 .6.6 0 1 0-1.2 0M17.4 12a.6.6 0 1 0 1.2 0 .6.6 0 1 0-1.2 0',
+  translate: 'M3 6h11M8.5 4v2M12 6c-1 4.5-4 7.500-8 9M5.500 9c1.200 2.600 3.200 4.600 6 6M12.500 20l4-10 4 10M14 17h5',
+  spark: 'M12 3l2 6 6 2-6 2-2 6-2-6-6-2 6-2z'
+} as const
+
+export type IconName = keyof typeof PATHS
+
+export function Icon({ name, size = 22 }: { name: IconName; size?: number }) {
+  return (
+    <svg
+      width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"
+    >
+      <path d={PATHS[name]} />
+    </svg>
+  )
+}

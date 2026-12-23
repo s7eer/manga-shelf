@@ -27,6 +27,9 @@ import type { DownloadChapter, DownloadFolderStatus, DownloadSeriesEvent, Downlo
 import type { ComicVineStatus, CoverDownloadProgress, CoverDownloadResult, LookupResult, OnlineSearch } from '../shared/online'
 import type { MangaDexFillInput, MangaDexFillResult, MangaDexSplitFound, MangaDexSplitInput } from '../shared/mangadex'
 import type { AniListProgressInput, AniListQuery, AniListSearchResult, AniListStatus, AniListSyncState } from '../shared/anilist'
+import type { ChapterTranslation, TranslateReply, TranslatorState } from '../shared/translate'
+import type { SiteCheck, SiteInfo, SiteStep, SiteStepState } from '../shared/sites'
+import type { SourceInfo, SourceListing, SourceMangaDetails, SourceChapterPages, SourceDownloadJobState, SourceDownloadRequest } from '../shared/sources'
 
 const api: MangaShelfApi = {
   pickFolder: (purpose) => ipcRenderer.invoke('dialog:pick-folder', purpose) as Promise<string | null>,
@@ -183,7 +186,48 @@ const api: MangaShelfApi = {
     return () => ipcRenderer.removeListener('enhance:event', handler)
   },
   getEnhanceCacheStats: () => ipcRenderer.invoke('enhance:cache-stats') as Promise<EnhanceCacheStats>,
-  clearEnhanceCache: () => ipcRenderer.invoke('enhance:clear-cache') as Promise<EnhanceCacheStats>
+  clearEnhanceCache: () => ipcRenderer.invoke('enhance:clear-cache') as Promise<EnhanceCacheStats>,
+  getTranslatorState: () => ipcRenderer.invoke('translate:state') as Promise<TranslatorState>,
+  loadTranslation: (key) => ipcRenderer.invoke('translate:load', key) as Promise<ChapterTranslation | null>,
+  saveTranslation: (key, translation) => ipcRenderer.invoke('translate:save', key, translation) as Promise<void>,
+  forgetTranslation: (key) => ipcRenderer.invoke('translate:forget', key) as Promise<void>,
+  translatePages: (request) => ipcRenderer.invoke('translate:pages', request) as Promise<TranslateReply>,
+  cancelTranslation: () => ipcRenderer.send('translate:cancel'),
+  listSources: () => ipcRenderer.invoke('sources:list') as Promise<SourceInfo[]>,
+  browseSource: (sourceId, page) => ipcRenderer.invoke('sources:browse', sourceId, page) as Promise<LookupResult<SourceListing>>,
+  searchSource: (sourceId, query) =>
+    ipcRenderer.invoke('sources:search', sourceId, query) as Promise<LookupResult<SourceListing>>,
+  sourceManga: (sourceId, url) => ipcRenderer.invoke('sources:manga', sourceId, url) as Promise<LookupResult<SourceMangaDetails>>,
+  sourceChapterPages: (sourceId, chapterUrl) =>
+    ipcRenderer.invoke('sources:chapter-pages', sourceId, chapterUrl) as Promise<LookupResult<SourceChapterPages>>,
+  checkSite: (address) => ipcRenderer.invoke('sites:check', address) as Promise<SiteCheck>,
+  onSiteCheckStep: (listener) => {
+    const handler = (_event: unknown, step: SiteStep, state: SiteStepState) => listener(step, state)
+    ipcRenderer.on('sites:check-step', handler)
+    return () => ipcRenderer.removeListener('sites:check-step', handler)
+  },
+  addSite: (name) => ipcRenderer.invoke('sites:add', name) as Promise<SiteInfo>,
+  moveSite: (id) => ipcRenderer.invoke('sites:move', id) as Promise<SiteInfo>,
+  renameSite: (id, name) => ipcRenderer.invoke('sites:rename', id, name) as Promise<void>,
+  removeSite: (id) => ipcRenderer.invoke('sites:remove', id) as Promise<void>,
+  hiddenSites: () => ipcRenderer.invoke('sites:hidden') as Promise<SiteInfo[]>,
+  restoreSite: (id) => ipcRenderer.invoke('sites:restore', id) as Promise<void>,
+  onSitesChanged: (listener) => {
+    const handler = () => listener()
+    ipcRenderer.on('sites:changed', handler)
+    return () => ipcRenderer.removeListener('sites:changed', handler)
+  },
+  sourceImage: (url) => ipcRenderer.invoke('sources:image', url) as Promise<LookupResult<string>>,
+  downloadSourceChapter: (request: SourceDownloadRequest) =>
+    ipcRenderer.invoke('source:download-chapter', request) as Promise<SourceDownloadJobState>,
+  listSourceDownloads: () => ipcRenderer.invoke('source:download-list') as Promise<SourceDownloadJobState[]>,
+  cancelSourceDownload: (id: string) => ipcRenderer.invoke('source:download-cancel', id) as Promise<boolean>,
+  pickWebDownloadFolder: () => ipcRenderer.invoke('settings:pick-web-download-folder') as Promise<AppSettings>,
+  onSourceDownloadEvent: (listener) => {
+    const handler = (_event: unknown, jobs: SourceDownloadJobState[]) => listener(jobs)
+    ipcRenderer.on('source:download-event', handler)
+    return () => ipcRenderer.removeListener('source:download-event', handler)
+  }
 }
 
 contextBridge.exposeInMainWorld('mangaShelf', api)

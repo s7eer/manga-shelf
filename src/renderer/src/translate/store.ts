@@ -1,0 +1,201 @@
+import {
+  TILES_PER_REQUEST,
+  type ChapterTranslation, type TranslatedLine, type TranslateFailure, type TranslateTile
+} from '../../../shared/translate'
+import { friendlyMessage } from '../pdf/sources'
+import { hasBackend } from '../state/library'
+import { makeOverlay, type Patch } from './overlay'
+import { openPage, pageTiles, type PageReader } from './page-image'
+import { contextFor, onPage, pageOrder, type Slice } from './pages'
+
+/**
+ * Translations in the reader: what is saved for each chapter, the one being
+ * made, and the pictures laid over the pages. It lives outside the reader, so a
+ * chapter goes on being translated while the reader is somewhere else.
+ */
+
+export interface ChapterState {
+  doc: ChapterTranslation | null
+  /** Being translated now: pages finished so far. */
+  working: boolean
+  failure: { reason: TranslateFailure; message: string } | null
+}
+
+interface Piece {
+  page: number
+  slice: Slice
+  /** Height of the whole prepared page. */
+  height: number
+  tile: TranslateTile
+}
+
+const OVERLAYS_KEPT = 12
+const REQUESTS_AT_ONCE = 3
+const EMPTY: ChapterState = { doc: null, working: false, failure: null }
+const keyOf = (sourceUrl: string, page: number): string => `${sourceUrl}#${page}`
+
+class TranslationStore {
+  private chapters = new Map<string, ChapterState>()
+  private overlays = new Map<string, { lines: TranslatedLine[]; patches: Patch[] | null }>()
+  private listeners = new Set<() => void>()
+  private job: string | null = null
+  private stopping = false
+  private shown = true
+
+  subscribe = (listener: () => void): (() => void) => {
+    this.listeners.add(listener)
+    return () => this.listeners.delete(listener)
+  }
+
+  chapter = (sourceUrl: string | undefined): ChapterState => (sourceUrl && this.chapters.get(sourceUrl)) || EMPTY
+
+  /** Show translations, or the original pages. One choice for the whole session. */
+  showing = (): boolean => this.shown
+  show(on: boolean): void {
+    this.shown = on
+    this.notify()
+  }
+
+  /** Another chapter is being translated right now. */
+  busyElsewhere = (sourceUrl: string | undefined): boolean => this.job !== null && this.job !== sourceUrl
+
+  /** Look for a saved translation of a chapter that was just opened. */
+  async open({ sourceUrl, pageCount }: PageReader): Promise<void> {
+    if (!hasBackend() || this.chapters.get(sourceUrl)?.doc || this.job === sourceUrl) return
+    const doc = await window.mangaShelf.loadTranslation({ sourceUrl, pageCount }).catch(() => null)
+    if (doc && !this.chapters.get(sourceUrl)?.doc) this.update(sourceUrl, { doc })
+  }
+
+  /** The pictures to lay over a page, once they are ready (see prepare). */
+  overlay(sourceUrl: string, page: number): Patch[] | undefined {
+    return this.overlays.get(keyOf(sourceUrl, page))?.patches ?? undefined
+  }
+
+  prepare(reader: PageReader, page: number): void {
+    const lines = this.chapters.get(reader.sourceUrl)?.doc?.pages[page]
+    const key = keyOf(reader.sourceUrl, page)
+    if (!lines?.length || this.overlays.get(key)?.lines === lines) return
+    const entry = { lines, patches: null as Patch[] | null }
+    this.overlays.set(key, entry)
+    void makeOverlay(reader, page, lines).then((patches) => {
+      if (this.overlays.get(key) !== entry) return
+      // Newest last; the oldest pictures no longer on screen are let go.
+      this.overlays.delete(key)
+      this.overlays.set(key, { lines, patches })
+      this.trim()
+      this.notify()
+    }).catch(() => { if (this.overlays.get(key) === entry) this.overlays.delete(key) })
+  }
+
+  /** Translate the pages of a chapter that have no translation yet. */
+  async translate(reader: PageReader, title: string, current: number): Promise<void> {
+    if (this.job) return
+    const { sourceUrl, pageCount } = reader
+    this.job = sourceUrl
+    this.stopping = false
+    const doc: ChapterTranslation = { version: 1, pageCount, pages: { ...this.chapter(sourceUrl).doc?.pages } }
+    this.update(sourceUrl, { doc, working: true, failure: null })
+    // Set while requests are out, so it is kept on an object the compiler does not narrow.
+    const outcome: { failure: ChapterState['failure'] } = { failure: null }
+    /** Tiles of a page still to come back, and its lines so far. */
+    const open = new Map<number, { left: number; lines: TranslatedLine[] }>()
+    const finish = (page: number, lines: TranslatedLine[]): void => {
+      doc.pages = { ...doc.pages, [page]: lines.sort((one, two) => one.box[1] - two.box[1]) }
+    }
+    const send = async (pieces: Piece[]): Promise<void> => {
+      if (!pieces.length || this.stopping) return
+      const reply = await window.mangaShelf.translatePages({
+        title, tiles: pieces.map((piece) => piece.tile), context: contextFor(doc, pieces[0].page)
+      })
+      if (!reply.ok) {
+        if (reply.reason !== 'cancelled') outcome.failure ??= reply
+        this.stopping = true
+        return
+      }
+      pieces.forEach((piece, index) => {
+        const page = open.get(piece.page)!
+        page.lines.push(...reply.tiles[index].map((line) => onPage(line, piece.slice, piece.height)))
+        if (--page.left === 0) finish(piece.page, page.lines)
+      })
+      this.update(sourceUrl, { doc: { ...doc } })
+      await window.mangaShelf.saveTranslation({ sourceUrl, pageCount }, doc)
+    }
+    /** Requests that are out. The first goes alone: its lines set the names for the rest. */
+    const out = new Set<Promise<void>>()
+    let first = true
+    const dispatch = async (pieces: Piece[]): Promise<void> => {
+      if (first) { first = false; await send(pieces); return }
+      while (out.size >= REQUESTS_AT_ONCE) await Promise.race(out)
+      const request: Promise<void> = send(pieces).finally(() => out.delete(request))
+      out.add(request)
+    }
+    try {
+      let batch: Piece[] = []
+      for (const number of pageOrder(pageCount, current, (page) => !!doc.pages[page])) {
+        if (this.stopping) break
+        const page = await openPage(reader, number)
+        const tiles = await pageTiles(page).finally(() => page.close())
+        if (!tiles.length) { finish(number, []); continue }
+        open.set(number, { left: tiles.length, lines: [] })
+        for (const { slice, tile } of tiles) {
+          batch.push({ page: number, slice, height: page.height, tile })
+          if (batch.length < TILES_PER_REQUEST) continue
+          await dispatch(batch)
+          batch = []
+        }
+      }
+      await dispatch(batch)
+      await Promise.all(out)
+    } catch (error) {
+      outcome.failure ??= { reason: 'failed', message: friendlyMessage(error) }
+      this.stopping = true
+      await Promise.allSettled(out)
+    } finally {
+      if (Object.keys(doc.pages).length) await window.mangaShelf.saveTranslation({ sourceUrl, pageCount }, doc).catch(() => {})
+      this.job = null
+      this.update(sourceUrl, { doc: { ...doc }, working: false, failure: outcome.failure })
+    }
+  }
+
+  stop(): void {
+    if (!this.job) return
+    this.stopping = true
+    window.mangaShelf.cancelTranslation()
+  }
+
+  /** Throw a chapter's translation away. */
+  async forget({ sourceUrl, pageCount }: PageReader): Promise<void> {
+    if (this.job === sourceUrl) return
+    await window.mangaShelf.forgetTranslation({ sourceUrl, pageCount })
+    for (const key of [...this.overlays.keys()]) if (key.startsWith(`${sourceUrl}#`)) this.overlays.delete(key)
+    this.chapters.delete(sourceUrl)
+    this.notify()
+  }
+
+  clearFailure(sourceUrl: string): void {
+    if (this.chapter(sourceUrl).failure) this.update(sourceUrl, { failure: null })
+  }
+
+  /** Leaving the reader: free the pictures. The translations themselves are saved. */
+  freeOverlays(): void {
+    this.overlays.clear()
+  }
+
+  private trim(): void {
+    for (const [key, entry] of this.overlays) {
+      if (this.overlays.size <= OVERLAYS_KEPT) return
+      if (entry.patches && !entry.patches.some((patch) => patch.canvas.isConnected)) this.overlays.delete(key)
+    }
+  }
+
+  private update(sourceUrl: string, change: Partial<ChapterState>): void {
+    this.chapters.set(sourceUrl, { ...this.chapter(sourceUrl), ...change })
+    this.notify()
+  }
+
+  private notify(): void {
+    for (const listener of this.listeners) listener()
+  }
+}
+
+export const translationStore = new TranslationStore()

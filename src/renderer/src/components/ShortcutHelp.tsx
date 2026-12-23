@@ -11,7 +11,7 @@ interface Group {
 }
 
 /** Every keyboard shortcut handled by the reader, in reading order. */
-function shortcutGroups(rtl: boolean): Group[] {
+function shortcutGroups(rtl: boolean, bookmarks: boolean): Group[] {
   return [
     {
       title: 'Reading',
@@ -32,8 +32,9 @@ function shortcutGroups(rtl: boolean): Group[] {
         { keys: ['+', '−'], label: 'Zoom in / out' },
         { keys: ['0'], label: 'Reset zoom' },
         { keys: ['F'], label: 'Fullscreen on / off' },
-        { keys: ['B'], label: 'Bookmark this page' },
+        ...(bookmarks ? [{ keys: ['B'], label: 'Bookmark this page' }] : []),
         { keys: ['E'], label: 'Enhance on / off (AI sharpening)' },
+        { keys: ['T'], label: 'Translate, or show the original' },
         { keys: ['Esc'], label: 'Exit fullscreen, or leave the reader' },
         { keys: ['?'], label: 'Show this list' }
       ]
@@ -44,13 +45,15 @@ function shortcutGroups(rtl: boolean): Group[] {
 interface Props {
   open: boolean
   rtl: boolean
+  /** List the bookmark key (the web reader has no bookmarks). Default true. */
+  bookmarks?: boolean
   onClose(): void
   /** Where focus goes when the dialog closes (the toolbar button, or the element used to open it). */
   returnFocus(): void
 }
 
 /** Accessible keyboard-shortcut sheet for the reader. */
-export function ShortcutHelp({ open, rtl, onClose, returnFocus }: Props) {
+export function ShortcutHelp({ open, rtl, bookmarks = true, onClose, returnFocus }: Props) {
   const ref = useRef<HTMLDialogElement>(null)
 
   useEffect(() => {
@@ -80,7 +83,7 @@ export function ShortcutHelp({ open, rtl, onClose, returnFocus }: Props) {
       </div>
       <p className="dialog-note" id="reader-help-note">Reader keys at a glance. Shortcuts are ignored while a text field has focus.</p>
       <div className="shortcut-groups">
-        {shortcutGroups(rtl).map((group) => (
+        {shortcutGroups(rtl, bookmarks).map((group) => (
           <section className="shortcut-group" key={group.title} aria-labelledby={`reader-help-${group.title.replace(/\s+/g, '-').toLowerCase()}`}>
             <h3 className="shortcut-heading" id={`reader-help-${group.title.replace(/\s+/g, '-').toLowerCase()}`}>{group.title}</h3>
             <dl className="shortcut-list">

@@ -48,6 +48,9 @@ function normalizeSettings(raw: unknown): AppSettings {
   }
   const downloadFolders = normalizeDownloadFolders(value.downloadFolders)
   if (downloadFolders.length) settings.downloadFolders = downloadFolders
+  if (typeof value.webDownloadFolder === 'string' && value.webDownloadFolder) {
+    settings.webDownloadFolder = value.webDownloadFolder
+  }
   if (isObject(value.downloadMappings)) {
     const mappings: Record<string, string> = {}
     for (const [name, id] of Object.entries(value.downloadMappings)) {
@@ -272,6 +275,14 @@ export class SettingsStore {
       (item) => item.path.toLowerCase() !== folder.path.toLowerCase()
     )
     return this.save({ ...this.settings, downloadFolders: normalizeDownloadFolders([...existing, folder]) })
+  }
+
+  /** Where chapters downloaded from web sources are written; null clears it. */
+  setWebDownloadFolder(folder: string | null): AppSettings {
+    const next: AppSettings = { ...this.settings }
+    delete next.webDownloadFolder
+    if (folder) next.webDownloadFolder = folder
+    return this.save(next)
   }
 
   /** Update the detected layout of an existing folder (an empty folder got content). */

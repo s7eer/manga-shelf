@@ -1,6 +1,9 @@
+import type { ChapterTranslation, TranslateReply, TranslateRequest, TranslationKey, TranslatorState } from './translate'
 import type { AniListMetadata, AniListProgressInput, AniListQuery, AniListSearchResult, AniListStatus, AniListSyncState } from './anilist'
 import type { ComicVineStatus, CoverDownloadProgress, CoverDownloadResult, LookupResult, OnlineSearch, VolumeMapSource } from './online'
 import type { MangaDexFillInput, MangaDexFillResult, MangaDexSplitFound, MangaDexSplitInput } from './mangadex'
+import type { SourceApi, FollowedWork } from './sources'
+import type { SiteApi } from './sites'
 import type {
   DownloadChapter,
   DownloadFolder,
@@ -137,6 +140,8 @@ export interface Library {
   /** seriesId → bookmarks in that series. One bookmark per chapter page. */
   bookmarks: Record<string, Bookmark[]>
   readerPrefs: ReaderPrefs
+  /** Works followed from web sources, most recently followed first. */
+  followed: FollowedWork[]
 }
 
 /** Result of scanning a folder (no cached metadata yet). */
@@ -210,6 +215,8 @@ export interface AppSettings {
   autoImportKnown?: string[]
   /** Folders written by a manga downloader; new chapters appear automatically. */
   downloadFolders?: DownloadFolder[]
+  /** Where chapters downloaded from web sources are written. Absent = not chosen yet. */
+  webDownloadFolder?: string
   /** Normalized downloader series name → library series id (remembered ambiguous choices). */
   downloadMappings?: Record<string, string>
   /** Where upscaled editions are written. Absent = "Manga Shelf Upscaled" next to Pictures. */
@@ -422,7 +429,7 @@ export interface EnhanceCacheStats {
   capBytes: number
 }
 
-export interface MangaShelfApi {
+export interface MangaShelfApi extends SourceApi, SiteApi {
   /** pickFolder('edition') uses the same picker; the label says it is for an edition folder. */
   pickFolder(purpose?: 'edition'): Promise<string | null>
   /** editions: configured edition folders to include in this scan (read-only). */
@@ -577,6 +584,14 @@ export interface MangaShelfApi {
   onEnhanceEvent(listener: (event: EnhanceEvent) => void): () => void
   getEnhanceCacheStats(): Promise<EnhanceCacheStats>
   clearEnhanceCache(): Promise<EnhanceCacheStats>
+
+  /* Translation through the reader's own Claude Code. */
+  getTranslatorState(): Promise<TranslatorState>
+  loadTranslation(key: TranslationKey): Promise<ChapterTranslation | null>
+  saveTranslation(key: TranslationKey, translation: ChapterTranslation): Promise<void>
+  forgetTranslation(key: TranslationKey): Promise<void>
+  translatePages(request: TranslateRequest): Promise<TranslateReply>
+  cancelTranslation(): void
 }
 
 export const emptyLibrary = (): Library => ({
@@ -585,5 +600,6 @@ export const emptyLibrary = (): Library => ({
   progress: {},
   read: {},
   bookmarks: {},
-  readerPrefs: { mode: 'spread', fit: 'height', zoom: 1 }
+  readerPrefs: { mode: 'spread', fit: 'height', zoom: 1 },
+  followed: []
 })

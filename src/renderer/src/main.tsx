@@ -9,9 +9,18 @@ import './styles/smart-add.css'
 import './styles/upscale.css'
 import './styles/enhance.css'
 import './styles/anilist.css'
+import './styles/sources.css'
+import './styles/source-manga.css'
+import './styles/source-reader.css'
+import './styles/source-extras.css'
 import './styles/polish.css'
+import './styles/rail.css'
+import './styles/reader.css'
+import './styles/series.css'
+import './styles/translate.css'
 import { LibraryProvider } from './state/library'
 import { UpscalingProvider } from './state/upscaling'
+import { SourceDownloadsProvider } from './state/source-downloads'
 import { NavProvider } from './state/nav'
 import { App } from './App'
 import { ErrorBoundary } from './components/ErrorBoundary'
@@ -29,9 +38,11 @@ createRoot(document.getElementById('root')!).render(
     <ErrorBoundary variant="page">
       <LibraryProvider>
         <UpscalingProvider>
-          <NavProvider>
-            <App />
-          </NavProvider>
+          <SourceDownloadsProvider>
+            <NavProvider>
+              <App />
+            </NavProvider>
+          </SourceDownloadsProvider>
         </UpscalingProvider>
       </LibraryProvider>
     </ErrorBoundary>

@@ -5,7 +5,7 @@
 // (old vs new counts, apply, Undo), smart add, and a quiet offline answer.
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { launchApp, ROOT, shot } from './harness.mjs'
+import { launchApp, ROOT, shot, goHome } from './harness.mjs'
 import { makePng, makeZip } from './fixtures.mjs'
 import { startFakeMangaDex } from './fake-mangadex.mjs'
 
@@ -85,7 +85,7 @@ const onlineEnv = {
 
 // ---------- 1) Auto-import: no Wikipedia data, so the MangaDex split applies.
 let { app, page } = await launchApp({ fresh: true, userData: USER_DATA, env: onlineEnv })
-await page.click('.topbar-settings')
+await page.click('[data-testid=topbar-settings]')
 await page.waitForSelector('[data-testid=choose-auto-import]')
 await page.click('[data-testid=choose-auto-import]')
 await page.waitForSelector('[data-testid=auto-import-path]:has-text("import")')
@@ -128,7 +128,7 @@ await page.waitForFunction(() => !document.querySelector('#settings-dialog')?.op
 library = await waitLibrary(savedLibrary, (lib) => JSON.stringify(lib.series.find((entry) => entry.title === 'Choujin X')?.volumeMap) === '[5,5,5,5]')
 ok(library.series.find((entry) => entry.title === 'Choujin X')?.volumeMapSource === 'manual', 'a hand-edited split is marked as manual')
 
-await page.click('.topbar-settings')
+await page.click('[data-testid=topbar-settings]')
 await page.waitForSelector('[data-testid=find-online-all-button]')
 await page.click('[data-testid=find-online-all-button]')
 ok(await waitNotice(page, /Online info:/), `the bulk lookup finishes: ${(await page.locator('[data-testid=notice]').allTextContents()).join(' | ')}`)
@@ -176,7 +176,7 @@ await shot(page, 'mangadex-volumes-undone')
 
 // ---------- 4) Smart add: the review offers the MangaDex split before adding.
 await app.evaluate((_electron, value) => { process.env.MANGA_SHELF_PICK = value }, SMART)
-await page.click('#home')
+await goHome(page)
 await page.waitForSelector('.series-card')
 await page.click('#add')
 await page.click('[data-testid=choose-folder]')

@@ -1,6 +1,7 @@
 import type { FitMode, ReadingDirection } from '../../../shared/types'
 import type { Step } from '../../../shared/spreads'
 import type { PageSize } from '../pdf/renderer'
+import { drawPatches, type Patch } from '../translate/overlay'
 
 export interface Box {
   kind: 'page' | 'end'
@@ -56,12 +57,17 @@ export function computeLayout({ step, sizeOf, available, fit, zoom, direction }:
   return { boxes, width: boxes.reduce((sum, box) => sum + box.width, 0), height }
 }
 
+/** A page this much taller than wide is a strip of a scroll comic; whole-page height would make it a thread. */
+const STRIP_ASPECT = 1 / 2.2
+const STRIP_WIDTH = 800
+
 /** Size of one page in vertical (continuous) mode. */
 export function verticalBox(size: PageSize, available: { width: number; height: number }, fit: FitMode, zoom: number) {
   const aspect = size.width / size.height
   let width: number
   if (fit === 'width') width = available.width * zoom
   else if (fit === 'original') width = size.width * zoom
+  else if (aspect < STRIP_ASPECT) width = Math.min(available.width, STRIP_WIDTH) * zoom
   else width = available.height * zoom * aspect
   width = Math.max(40, Math.round(width))
   return { width, height: Math.round(width / aspect) }
@@ -78,7 +84,9 @@ export function composeHalf(
   layout: Layout,
   canvasFor: (page: number) => HTMLCanvasElement | HTMLImageElement | undefined,
   half: 'left' | 'right',
-  endLabel: string
+  endLabel: string,
+  /** Pictures laid over the page (its translation). */
+  overlayFor?: (page: number) => Patch[] | undefined
 ): HTMLCanvasElement {
   const ratio = Math.min(window.devicePixelRatio || 1, 2)
   const halfWidth = layout.width / 2
@@ -95,11 +103,13 @@ export function composeHalf(
     if (box.kind === 'page' && box.page) {
       const source = canvasFor(box.page)
       if (source && source.width) ctx.drawImage(source, x, 0, box.width, box.height)
+      const patches = overlayFor?.(box.page)
+      if (patches) drawPatches(ctx, patches, x, 0, box.width, box.height)
     } else {
       ctx.fillStyle = PANEL_INK
-      ctx.font = `800 ${Math.round(box.height / 16)}px "Barlow Condensed", sans-serif`
+      ctx.font = `400 ${Math.round(box.height / 26)}px "Dela Gothic One", sans-serif`
       ctx.textAlign = 'center'
-      ctx.fillText(endLabel.toUpperCase(), x + box.width / 2, box.height / 2)
+      ctx.fillText(endLabel, x + box.width / 2, box.height / 2)
     }
     x += box.width
   }

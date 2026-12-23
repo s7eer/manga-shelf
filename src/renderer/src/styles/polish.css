@@ -11,9 +11,7 @@
 .shortcut-heading {
   margin: 0 0 8px;
   color: var(--red);
-  font: 700 11px/1.4 var(--mono);
-  letter-spacing: .12em;
-  text-transform: uppercase;
+  font: 700 12px/1.4 var(--font);
 }
 .shortcut-list {
   display: grid;
@@ -38,7 +36,7 @@
   font: 500 11px/1.35 var(--mono);
   white-space: nowrap;
 }
-.shortcut-footnote { margin: 0; color: var(--muted); font: 400 11px/1.4 var(--mono); }
+.shortcut-footnote { margin: 0; color: var(--muted); font: 400 12px/1.4 var(--font); }
 .shortcut-dialog .dialog-note { margin-block: 0 4px; }
 .help-button { min-width: 28px; font-weight: 700; }
 

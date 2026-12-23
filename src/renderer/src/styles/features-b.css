@@ -7,14 +7,12 @@
   max-width: 100%;
   margin-block-start: 2px;
   color: var(--muted);
-  font-family: var(--mono);
+  font-family: var(--font);
 }
 .page-scrubber-label {
   justify-self: center;
   min-height: 15px;
-  font: 500 10px/1.4 var(--mono);
-  letter-spacing: .08em;
-  text-transform: uppercase;
+  font: 500 12px/1.4 var(--font);
   color: var(--red);
   opacity: 0;
   transition: opacity .12s linear;
@@ -92,7 +90,6 @@
   box-shadow: 0 0 0 1px var(--bg);
 }
 
-.reader-center { display: grid; justify-items: center; gap: 2px; min-width: 0; }
 
 .bookmarks .chapter-button { flex: 1; min-width: 0; }
 .bookmark-remove {
@@ -105,8 +102,8 @@
   background: none;
   border: 0;
   border-bottom: 1px solid var(--edge);
-  color: var(--dim);
-  font: 500 16px/1 var(--mono);
+  color: var(--muted);
+  font: 500 16px/1 var(--font);
   cursor: pointer;
   border-radius: 0;
 }

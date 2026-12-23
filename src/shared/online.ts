@@ -17,6 +17,8 @@ export type LookupErrorCode =
   | 'invalid-key-format'
   | 'unauthorized'
   | 'no-client-id'
+  | 'human-check'
+  | 'porn'
 
 export type LookupResult<T> = { ok: true; value: T } | { ok: false; error: LookupErrorCode; message: string }
 
@@ -85,7 +87,9 @@ const MESSAGES: Record<LookupErrorCode, string> = {
   'no-secure-storage': "This computer can't store the key securely, so it was not saved.",
   'invalid-key-format': "That doesn't look like a ComicVine key. It is a long string of letters and numbers.",
   unauthorized: 'AniList did not accept the saved login. Connect AniList again in Settings.',
-  'no-client-id': 'Add your AniList app client ID in Settings first — it only takes a minute.'
+  'no-client-id': 'Add your AniList app client ID in Settings first — it only takes a minute.',
+  'human-check': 'This site asks visitors to prove they are human, so Manga Shelf can’t read it. Open it in your browser instead.',
+  porn: 'This work is pornographic, so Manga Shelf doesn’t open it.'
 }
 
 export const lookupMessage = (code: LookupErrorCode): string => MESSAGES[code]

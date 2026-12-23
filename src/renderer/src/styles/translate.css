@@ -1,0 +1,45 @@
+/* The translation laid over a page, and the reader's Translate button and note. */
+.page-translate { position: absolute; inset: 0; display: block; pointer-events: none; }
+.page-translate:empty { display: none; }
+.page-translated { position: absolute; display: block; user-select: none; }
+.page-translated.is-fading-in { animation: translate-in 240ms ease-out both; }
+@keyframes translate-in { from { opacity: 0; } to { opacity: 1; } }
+
+.translate-button { position: relative; }
+.translate-button.is-working::after {
+  content: '';
+  position: absolute;
+  inset: auto 9px 6px;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--red);
+  animation: translate-pulse 1.1s ease-in-out infinite alternate;
+}
+@keyframes translate-pulse { from { opacity: .35; } to { opacity: 1; } }
+
+.translate-note {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 10px);
+  z-index: 2;
+  width: min(360px, calc(100vw - 20px));
+  display: grid;
+  gap: 10px;
+  padding: 16px 18px;
+  background: #14161bfc;
+  border-radius: 8px;
+  box-shadow: 0 16px 50px #000000b0;
+  color: var(--soft);
+  font-size: 14px;
+}
+.translate-note strong { color: var(--text); font-size: 15px; }
+.translate-actions { display: flex; gap: 8px; }
+.translate-progress { display: block; height: 5px; border-radius: 3px; background: #ffffff1c; overflow: hidden; }
+.translate-progress > span { display: block; height: 100%; border-radius: 3px; background: var(--red); transition: width .3s; }
+.translate-steps { display: grid; gap: 10px; margin: 0; padding-inline-start: 20px; font-size: 14px; line-height: 1.5; }
+.translate-steps a { color: var(--text); text-decoration: underline; }
+.translate-command { display: flex; align-items: center; gap: 8px; margin-block-start: 6px; }
+.translate-command code { flex: 1; padding: 7px 10px; border-radius: 4px; background: #ffffff10; color: var(--text); font: 600 13px/1.4 ui-monospace, Consolas, monospace; user-select: all; }
+@media (prefers-reduced-motion: reduce) {
+  .page-translated.is-fading-in, .translate-button.is-working::after { animation: none; }
+}

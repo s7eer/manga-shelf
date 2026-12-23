@@ -1,0 +1,406 @@
+/* Web sources around the app: "Currently following" on the library home page,
+   and the chapter downloads indicator + panel. Builds on prototype.css tokens. */
+
+:root {
+  /* Download states. */
+  --dl-queued: var(--muted);
+  --dl-running: var(--gold);
+  --dl-done: var(--leaf);
+  --dl-failed: var(--red);
+}
+
+/* ---------- Library: currently following ---------- */
+.following-head {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  margin-block-end: 11px;
+}
+.following-head .recent-title { margin: 0; }
+.following-count { color: var(--muted); }
+.following-toggle {
+  margin-inline-start: auto;
+  padding: 3px 0;
+  background: none;
+  border: 0;
+  border-block-end: 1px solid var(--clear);
+  color: var(--soft);
+  font: 600 12px/1.3 var(--font);
+  transition: color .18s, border-color .18s;
+}
+.following-toggle:hover { color: var(--text); border-block-end-color: var(--red); }
+
+.following-row {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(124px, 1fr));
+  gap: 14px;
+}
+.following-card-wrap {
+  position: relative;
+  min-width: 0;
+  transition: transform .2s ease-out;
+}
+.following-card-wrap:hover, .following-card-wrap:focus-within { transform: translateY(-3px); }
+
+/* Beats the generic .recent-item row look (kept on the button for the tests). */
+.following .following-card {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0;
+  height: 100%;
+  padding: 0;
+  overflow: hidden;
+  text-align: start;
+  border-radius: 10px;
+  transition: background .18s, border-color .18s, box-shadow .2s;
+}
+.following .following-card:hover, .following .following-card:focus-visible {
+  border-color: var(--rose);
+  box-shadow: 0 12px 26px var(--shadow);
+}
+
+.following-cover {
+  position: relative;
+  display: block;
+  aspect-ratio: 2 / 3;
+  overflow: hidden;
+  background: var(--maroon);
+  border-block-end: 1px solid var(--edge);
+}
+.following-cover::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, var(--veil), var(--clear) 26%, var(--clear) 72%, var(--shadow));
+  pointer-events: none;
+}
+.following-cover img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 20%;
+  user-select: none;
+  transition: transform .35s ease-out;
+}
+.following-card:hover .following-cover img { transform: scale(1.04); }
+
+/* No cover (or it failed to load): the title set large on a dark panel, like library covers. */
+.following-cover.is-fallback {
+  background:
+    radial-gradient(ellipse at 30% 0%, var(--rose), var(--clear) 70%),
+    linear-gradient(160deg, var(--maroon), var(--panel));
+}
+.following-fallback {
+  position: absolute;
+  inset: auto 9px 10px;
+  z-index: 1;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 5;
+  overflow: hidden;
+  color: var(--text);
+  font: 700 23px/.95 var(--spine-font);
+  letter-spacing: -.01em;
+  text-shadow: 1px 3px 8px var(--ink);
+  overflow-wrap: anywhere;
+}
+.following-fallback .script-rtl { font-size: 17px; line-height: 1.3; font-weight: 700; }
+
+.following-info {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+  padding: 9px 10px 11px;
+}
+.following .following-name {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  min-height: 2.1em;
+  white-space: normal;
+  text-align: start;
+  font: 700 15px/1.3 var(--font);
+  overflow-wrap: anywhere;
+}
+.following-name .script-rtl { font-size: 13px; line-height: 1.25; font-weight: 700; }
+/* dir="auto" skips children that carry their own dir, and SeriesTitle marks Arabic titles
+   dir="rtl" — so the box takes its direction (and start alignment) from that child here. */
+.following-name:has(> .script-rtl),
+.following-fallback:has(> .script-rtl) { direction: rtl; }
+.following-source {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: start;
+  color: var(--muted);
+  font: 500 11.5px/1.3 var(--font);
+}
+
+/* Unfollow: a quiet × on the cover that shows on hover/focus; the first click arms it. */
+.following-unfollow {
+  position: absolute;
+  inset-block-start: 7px;
+  inset-inline-end: 7px;
+  z-index: 2;
+  display: inline-grid;
+  place-items: center;
+  min-width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid var(--dim);
+  border-radius: 13px;
+  background: var(--shadow);
+  color: var(--soft);
+  font: 600 15px/1 var(--font);
+  opacity: 0;
+  transition: opacity .15s, background .15s, border-color .15s, color .15s;
+}
+.following-card-wrap:hover .following-unfollow,
+.following-unfollow:focus-visible,
+.following-unfollow.is-armed { opacity: 1; }
+.following-unfollow:hover { color: var(--text); border-color: var(--rose); background: var(--maroon); }
+.following-unfollow:focus-visible { outline-offset: 2px; }
+.following-unfollow.is-armed {
+  padding-inline: 10px;
+  border-color: var(--red);
+  background: var(--red);
+  color: var(--on-red);
+  font: 700 11px/1 var(--font);
+}
+@media (hover: none) { .following-unfollow { opacity: 1; } }
+
+@media (max-width: 500px) {
+  .following-row { grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); gap: 10px; }
+  .following .following-name { font-size: 13px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .following-card-wrap, .following-cover img { transition: none; }
+  .following-card-wrap:hover, .following-card-wrap:focus-within { transform: none; }
+  .following-card:hover .following-cover img { transform: none; }
+}
+
+/* ---------- Downloads panel ---------- */
+.app-dialog#source-downloads-dialog { width: min(calc(100% - 32px), 620px); }
+
+.dl-summary {
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  margin: 14px 0 0;
+  padding: 0;
+}
+.dl-summary-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--soft);
+  font: 500 12px/1.4 var(--font);
+}
+.dl-summary-item::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--dl-state);
+}
+
+/* Each state colours its pill, its dot and its bar through one variable. */
+.dl-job.status-queued, .dl-summary-item.status-queued { --dl-state: var(--dl-queued); }
+.dl-job.status-running, .dl-summary-item.status-running { --dl-state: var(--dl-running); }
+.dl-job.status-done, .dl-summary-item.status-done { --dl-state: var(--dl-done); }
+.dl-job.status-error, .dl-summary-item.status-error { --dl-state: var(--dl-failed); }
+
+.dl-groups {
+  display: grid;
+  gap: 12px;
+  margin-block-start: 12px;
+  max-height: min(58vh, 540px);
+  overflow: hidden auto;
+  padding-inline-end: 4px;
+}
+.dl-group {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  overflow: hidden;
+}
+.dl-group-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  background: var(--raised);
+  border-block-end: 1px solid var(--line);
+}
+.dl-group-title { display: grid; gap: 2px; min-width: 0; }
+.dl-group-title strong {
+  overflow: hidden;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: 400 17px/1.25 var(--display);
+}
+.dl-group-title strong .script-rtl { font-size: 15px; line-height: 1.3; font-weight: 700; }
+.dl-group-meta { color: var(--muted); font-size: 12px; }
+.dl-group-cancel, .dl-more {
+  flex: none;
+  padding: 4px 0;
+  background: none;
+  border: 0;
+  color: var(--soft);
+  font: 600 12px/1.3 var(--font);
+}
+.dl-group-cancel:hover { color: var(--red); }
+.dl-more { display: block; width: 100%; padding: 8px 12px; text-align: start; border-block-start: 1px solid var(--line); color: var(--muted); }
+.dl-more:hover { color: var(--text); background: var(--raised); }
+
+.dl-jobs { list-style: none; margin: 0; padding: 0; }
+.dl-job {
+  display: grid;
+  grid-template-columns: 112px minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 12px;
+  row-gap: 7px;
+  padding: 9px 12px;
+}
+.dl-job + .dl-job { border-block-start: 1px solid var(--line); }
+.dl-job.status-running { background: var(--wash); }
+
+.dl-status {
+  justify-self: start;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 7px;
+  border: 1px solid var(--dl-state);
+  border-radius: 4px;
+  color: var(--dl-state);
+  font: 600 12px/1.2 var(--font);
+  white-space: nowrap;
+}
+.dl-job.status-running .dl-status::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--dl-state);
+  animation: upscale-pulse 1.4s infinite ease-in-out;
+}
+.dl-job.status-queued .dl-status { border-style: dashed; }
+
+.dl-job-main { display: grid; gap: 1px; min-width: 0; }
+.dl-job-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+  font-size: 14px;
+  font-weight: 700;
+}
+.dl-job-detail { color: var(--muted); font: 500 12px/1.4 var(--font); }
+.dl-job.status-running .dl-job-detail { color: var(--soft); }
+
+.dl-cancel {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 9px;
+  border: 1px solid var(--edge);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--soft);
+  font: 600 12px/1.2 var(--font);
+  transition: background .15s, border-color .15s, color .15s;
+}
+.dl-cancel span { font-size: 14px; line-height: 1; }
+.dl-cancel:hover { border-color: var(--rose); background: var(--maroon); color: var(--text); }
+
+/* Rows below the head line span the title and actions columns. */
+.dl-bar, .dl-error, .dl-folder { grid-column: 2 / -1; }
+.dl-bar {
+  position: relative;
+  display: block;
+  height: 5px;
+  border-radius: 3px;
+  background: var(--line);
+  overflow: hidden;
+}
+.dl-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--dl-state);
+  transition: width .3s ease;
+}
+.dl-bar.is-indeterminate > span {
+  width: 35%;
+  animation: dl-sweep 1.2s infinite ease-in-out;
+}
+@keyframes dl-sweep {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(290%); }
+}
+.dl-error {
+  margin: 0;
+  padding: 6px 9px;
+  border-inline-start: 2px solid var(--dl-failed);
+  border-radius: 0 4px 4px 0;
+  background: var(--wash);
+  color: var(--text);
+  font-size: 12.5px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.dl-folder {
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+  font: 500 12px/1.4 var(--font);
+}
+.dl-folder bdi { color: var(--muted); }
+
+/* Nothing downloaded yet. */
+.dl-empty {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  margin-block-start: 14px;
+  padding: 28px 20px 24px;
+  border: 1px dashed var(--edge);
+  border-radius: 10px;
+  text-align: center;
+}
+.dl-empty-icon {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  border: 1px solid var(--edge);
+  border-radius: 50%;
+  background: var(--raised);
+  color: var(--red);
+  font-size: 20px;
+}
+.dl-empty strong { font: 400 19px/1.2 var(--display); }
+.dl-empty p { max-width: 380px; color: var(--muted); font-size: 13px; }
+.dl-empty .reader-control { margin-block-start: 4px; }
+
+@media (max-width: 560px) {
+  .dl-job { grid-template-columns: minmax(0, 1fr) auto; }
+  .dl-status { grid-column: 1 / -1; }
+  .dl-bar, .dl-error, .dl-folder { grid-column: 1 / -1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dl-bar > span { transition: none; }
+  .dl-bar.is-indeterminate > span { animation: none; width: 100%; opacity: .45; }
+  .dl-job.status-running .dl-status::before { animation: none; }
+}

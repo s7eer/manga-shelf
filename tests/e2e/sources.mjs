@@ -2,7 +2,7 @@
 // auto-import folder. All fixtures are generated under .tmp/sources and only read by the app.
 import { mkdirSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { launchApp, ROOT, shot } from './harness.mjs'
+import { launchApp, ROOT, shot, goHome } from './harness.mjs'
 import { makePng, makeZip } from './fixtures.mjs'
 
 const ok = (cond, label) => { console.log(`${cond ? 'PASS' : 'FAIL'}  ${label}`); if (!cond) process.exitCode = 1 }
@@ -92,7 +92,7 @@ const stripeColors = () => page.evaluate(() => [...document.querySelectorAll('#s
 const near = (actual, expected) => actual && expected.every((v, i) => Math.abs(actual[i] - v) < 24)
 
 async function openChapter(key) {
-  await page.click('#home')
+  await goHome(page)
   await page.waitForTimeout(300)
   await page.click('.series-card')
   await page.click('.spine:nth-child(1)')
@@ -148,7 +148,7 @@ await page.waitForTimeout(500)
 ok(await page.locator('[data-chapter="1"]').count() === 1, 'back to the volume after the error')
 
 // 5) Auto-import folder.
-await page.click('#home')
+await goHome(page)
 await page.click('button:has-text("Settings")')
 await page.click('[data-testid=choose-auto-import]')
 await page.waitForFunction((inbox) => document.querySelector('[data-testid=auto-import-path]')?.textContent === inbox, INBOX, { timeout: 5000 }).catch(() => {})

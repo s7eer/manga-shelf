@@ -1,0 +1,43 @@
+import { describe, expect, it } from 'vitest'
+import { isPornGenre, isPornSite, isPornTitle, isPornWork } from '../src/main/content-filter'
+import { SourceService } from '../src/main/sources/service'
+import type { SourceConnector } from '../src/main/sources/base'
+
+/** Violent, dark or mature works people love: the filter must never touch them. */
+const KEEP = ['Berserk', 'Monster', 'Vagabond', 'Vinland Saga', 'Goblin Slayer', 'Gantz', 'Oyasumi Punpun', 'Goodnight Punpun', 'Homunculus', 'Ichi the Killer',
+  'Tokyo Ghoul', 'Tokyo Ghoul:re', 'Dorohedoro', 'Claymore', 'Devilman', 'Parasyte', '20th Century Boys', 'Pluto', 'Uzumaki', 'Tomie', 'Battle Royale', 'Shigurui',
+  'Blade of the Immortal', 'Hellsing', 'Elfen Lied', 'Akira', 'Kingdom', 'Real', 'Chainsaw Man', 'Fire Punch', 'Made in Abyss', 'Prison School', 'Blood on the Tracks',
+  'Killing Stalking', 'Bastard', 'Sweet Home', 'Nana', 'Lookism', 'Solo Leveling', 'One Piece', 'Skip Beat!', 'Jujutsu Kaisen', 'Choujin X', 'JoJolion']
+
+describe('content filter', () => {
+  it('keeps mature classics', () => expect(KEEP.filter(isPornTitle)).toEqual([]))
+  it('never judges by an age mark', () => {
+    for (const genre of ['Adult', 'Mature', '18+', '+18', 'Ecchi', 'Seinen', 'Gore', 'Sexual Violence', 'Psychological', 'للكبار', 'Josei', 'Romance']) expect(isPornGenre(genre), genre).toBe(false)
+    expect(isPornWork({ title: 'Berserk', genres: ['Adult', 'Mature', 'Gore'] })).toBe(false)
+  })
+  it('refuses works made to be porn', () => {
+    for (const genre of ['Hentai', 'smut', 'Pornographic', 'هنتاي', 'إباحي']) expect(isPornGenre(genre), genre).toBe(true)
+    expect(isPornTitle('Secret Class')).toBe(true)
+    expect(isPornTitle('Secret Class (Uncensored) [Raw]')).toBe(true)
+  })
+  it('reads what a site says about itself', () => {
+    expect(isPornSite('<title>Read Hentai Free</title>')).toBe(true)
+    expect(isPornSite('<meta name="rating" content="RTA-5042-1996-1400-1577-RTA">')).toBe(true)
+    expect(isPornSite('<title>Read manga online</title><a href="/genre/adult">Adult</a>')).toBe(false)
+  })
+  it('cleans listings, refuses the work itself, and remembers it', async () => {
+    const item = (title: string) => ({ sourceId: '3asq' as const, url: `https://x.com/${title}`, title, thumbnail: null, latestChapter: null })
+    const listing = { items: ['Berserk', 'Secret Class', 'Quiet Name'].map(item), hasMore: false, page: 1 }
+    const connector: SourceConnector = {
+      info: { id: '3asq', name: 'X', baseUrl: 'https://x.com', language: 'en', hasSearch: true }, imageHostSuffixes: [],
+      browse: async () => listing, search: async () => listing, chapterPages: async (chapterUrl) => ({ chapterUrl, images: [] }),
+      details: async (url) => ({ ...item(url.split('/').pop()!), description: null, author: null, artist: null, status: 'unknown', chapters: [], genres: url.endsWith('Quiet Name') ? ['Smut'] : ['Mature'] })
+    }
+    const service = new SourceService({ connectors: [connector] })
+    const titles = async () => { const result = await service.browse('3asq', 1); return result.ok ? result.value.items.map((entry) => entry.title) : [] }
+    expect(await titles()).toEqual(['Berserk', 'Quiet Name'])
+    expect(await service.details('3asq', 'https://x.com/Berserk')).toMatchObject({ ok: true })
+    expect(await service.details('3asq', 'https://x.com/Quiet Name')).toMatchObject({ ok: false, error: 'porn' })
+    expect(await titles()).toEqual(['Berserk'])
+  })
+})
