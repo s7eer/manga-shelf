@@ -8,7 +8,7 @@ import { resolve } from 'node:path'
 
 const API = 'https://api.mangadex.org/manga'
 const PAGES = 100 // 100 works each: the API answers at most 10 000 per question
-/** Must match nameKey() in src/main/content-filter.ts. */
+/** Must match nameKey() in src/shared/title-key.ts. */
 const nameKey = (name) => name.normalize('NFKD').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '')
 const hash = (key) => createHash('sha256').update(key).digest('hex').slice(0, 12)
 

@@ -4,6 +4,8 @@ import { hasBackend } from '../state/library'
 import { useNav } from '../state/nav'
 import { useSourceList, webImageSrc } from '../state/sources'
 import { useLibrary } from '../state/library'
+import { AllSitesResults } from '../components/AllSitesResults'
+import { useAllSitesSearch } from '../state/all-sites'
 import { AddSiteDialog } from '../components/AddSiteDialog'
 import { SiteMenu } from '../components/SiteMenu'
 import { pad, SeriesTitle } from '../components/common'
@@ -28,6 +30,8 @@ interface BrowseMemory {
   at: number
 }
 let memory: BrowseMemory | null = null
+/** Whether "All sites" was on screen last. */
+let allSitesOpen = false
 
 const remembered = (sourceId: SourceId | null, query: string, page: number): SourceListing | null =>
   memory && memory.sourceId === sourceId && memory.query === query && memory.page === page &&
@@ -101,6 +105,13 @@ export function SourcesView({ initialSourceId }: { initialSourceId?: SourceId })
   /** Bumped by "Try again" to repeat the last request. */
   const [attempt, setAttempt] = useState(0)
   const { moveFollowedSite } = useLibrary()
+  const [everywhere, setEverywhere] = useState(allSitesOpen && !initialSourceId)
+  const found = useAllSitesSearch(sources)
+  const [wanted, setWanted] = useState(found.query)
+  const searchEverywhere = (on: boolean) => {
+    allSitesOpen = on
+    setEverywhere(on)
+  }
   const [adding, setAdding] = useState<'new' | 'move' | null>(null)
 
   // Pick the first source when none was requested, or when the one on screen was removed.
@@ -162,6 +173,7 @@ export function SourcesView({ initialSourceId }: { initialSourceId?: SourceId })
   const activeName = active ? splitName(active.name).main : 'the source'
 
   const show = (next: { sourceId?: SourceId; query?: string; page?: number }) => {
+    searchEverywhere(false)
     if (next.sourceId) setActiveId(next.sourceId)
     if (next.query !== undefined) {
       setQuery(next.query)
@@ -180,6 +192,7 @@ export function SourcesView({ initialSourceId }: { initialSourceId?: SourceId })
       </div>
 
       <div className="source-tabs" role="group" aria-label="Sites">
+        <button type="button" className="source-tab" data-testid="all-sites" aria-pressed={everywhere} onClick={() => searchEverywhere(true)}>Search all sites</button>
         {LANGUAGES.map((language) => {
           const group = sources.filter((source) => source.language === language)
           return group.length > 0 && (
@@ -193,9 +206,9 @@ export function SourcesView({ initialSourceId }: { initialSourceId?: SourceId })
                     type="button"
                     className="source-tab"
                     data-testid="source-tab"
-                    aria-pressed={source.id === activeId}
+                    aria-pressed={!everywhere && source.id === activeId}
                     title={name.local ?? undefined}
-                    onClick={() => { if (source.id !== activeId) show({ sourceId: source.id, query: '' }) }}
+                    onClick={() => { if (everywhere || source.id !== activeId) show({ sourceId: source.id, ...(source.id !== activeId ? { query: '' } : { query, page }) }) }}
                   >
                     <bdi>{name.main}</bdi>
                   </button>
@@ -213,7 +226,8 @@ export function SourcesView({ initialSourceId }: { initialSourceId?: SourceId })
           role="search"
           onSubmit={(event) => {
             event.preventDefault()
-            show({ query: queryInput.trim() })
+            if (everywhere) found.search(wanted)
+            else show({ query: queryInput.trim() })
           }}
         >
           <svg className="source-search-icon" viewBox="0 0 20 20" aria-hidden="true">
@@ -224,24 +238,24 @@ export function SourcesView({ initialSourceId }: { initialSourceId?: SourceId })
             className="source-search-input"
             type="search"
             dir="auto"
-            value={queryInput}
-            disabled={active ? !active.hasSearch : false}
-            placeholder={active && !active.hasSearch ? `${activeName} has no search` : `Search ${activeName}…`}
-            aria-label={`Search ${activeName}`}
-            onChange={(event) => setQueryInput(event.target.value)}
+            value={everywhere ? wanted : queryInput}
+            disabled={!everywhere && active ? !active.hasSearch : false}
+            placeholder={everywhere ? 'Search all sites…' : active && !active.hasSearch ? `${activeName} has no search` : `Search ${activeName}…`}
+            aria-label={everywhere ? 'Search all sites' : `Search ${activeName}`}
+            onChange={(event) => (everywhere ? setWanted : setQueryInput)(event.target.value)}
           />
-          {queryInput && (
-            <button type="button" className="source-search-clear" aria-label="Clear search" onClick={() => show({ query: '' })}>
+          {(everywhere ? wanted : queryInput) && (
+            <button type="button" className="source-search-clear" aria-label="Clear search" onClick={() => { if (everywhere) { setWanted(''); found.search('') } else show({ query: '' }) }}>
               &#215;
             </button>
           )}
         </form>
-        <p className="micro source-toolbar-note" data-testid="source-toolbar-note">
+        {!everywhere && <p className="micro source-toolbar-note" data-testid="source-toolbar-note">
           {query
             ? <>Results for <span className="source-toolbar-query" dir="auto">“{query}”</span></>
             : <>Latest updates &#183; Page {pad(page)}</>}
-        </p>
-        {active?.added && (
+        </p>}
+        {!everywhere && active?.added && (
           <SiteMenu key={active.id} site={active} onMove={() => setAdding('move')} onRemoved={() => { memory = null; setActiveId(null) }} />
         )}
       </div>
@@ -257,9 +271,11 @@ export function SourcesView({ initialSourceId }: { initialSourceId?: SourceId })
         }}
       />
 
-      {loading && <SkeletonGrid />}
+      {everywhere && <AllSitesResults found={found} sources={sources} />}
 
-      {error && !loading && (
+      {!everywhere && loading && <SkeletonGrid />}
+
+      {!everywhere && error && !loading && (
         <div className="source-state" role="alert">
           <p className="source-state-title">{activeName} didn’t answer</p>
           <p className="source-state-text">{error}</p>
@@ -267,7 +283,7 @@ export function SourcesView({ initialSourceId }: { initialSourceId?: SourceId })
         </div>
       )}
 
-      {listing && !loading && !error && listing.items.length === 0 && (
+      {!everywhere && listing && !loading && !error && listing.items.length === 0 && (
         <div className="source-state">
           <p className="source-state-title">{query ? 'Nothing matched' : 'Nothing on this page'}</p>
           <p className="source-state-text">
@@ -277,7 +293,7 @@ export function SourcesView({ initialSourceId }: { initialSourceId?: SourceId })
         </div>
       )}
 
-      {listing && !loading && !error && listing.items.length > 0 && (
+      {!everywhere && listing && !loading && !error && listing.items.length > 0 && (
         <>
           <div className="source-grid">
             {listing.items.map((item) => (

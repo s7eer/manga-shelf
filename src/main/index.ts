@@ -72,12 +72,12 @@ const watchFolders = !(process.env.MANGA_SHELF_WATCH === 'off' && !app.isPackage
 const externalLinksEnabled = process.env.MANGA_SHELF_OPEN_EXTERNAL !== 'off' || app.isPackaged
 
 /** Positive number from an environment variable, with a safe fallback. */
-/** Test hook (development builds only): a server on this computer answers as fake-site.com. */
+/** Test hook (development builds only): a server on this computer answers as fake-site.com and second-fake-site.com. */
 const fakeSite = app.isPackaged ? undefined : process.env.MANGA_SHELF_FAKE_SITE || undefined
 
 /** Requests of the web sources. MANGA_SHELF_SOURCES_OFF keeps offline suites and an offline launch off the network. */
 const siteFetch = async (url: string, init: RequestInit): Promise<Response> => {
-  if (fakeSite && new URL(url).hostname === 'fake-site.com') return net.fetch(url.replace(/^https:\/\/[^/]+/, fakeSite), { method: init.method, body: init.body, signal: init.signal, cache: 'no-store' })
+  if (fakeSite && /(?:^|-)fake-site\.com$/.test(new URL(url).hostname)) return net.fetch(url.replace(/^https:\/\/[^/]+/, fakeSite), { method: init.method, body: init.body, signal: init.signal, cache: 'no-store' })
   if (process.env.MANGA_SHELF_SOURCES_OFF === '1') throw new TypeError('fetch failed', { cause: { code: 'ENOTFOUND' } })
   return net.fetch(url, { ...init, cache: 'no-store' })
 }

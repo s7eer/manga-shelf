@@ -9,14 +9,12 @@
  *  - A work's own genres catch what the list does not know.
  */
 import { createHash } from 'node:crypto'
+import { nameKey } from '../shared/title-key'
 import pornTitles from './data/porn-titles.json'
 
 const HASH_LENGTH = 12
 const hashes = new Set<string>()
 for (let at = 0; at < pornTitles.hashes.length; at += HASH_LENGTH) hashes.add(pornTitles.hashes.slice(at, at + HASH_LENGTH))
-
-/** Must match nameKey() in scripts/build-porn-list.mjs. */
-export const nameKey = (name: string): string => name.normalize('NFKD').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '')
 
 const PORN_GENRE = /^(?:hentai|smut|porn(?:hwa|ographic|ography)?|erotica|adult webtoons?|uncensored|هنتاي|هينتاي|سمت|إباحي[ةه]?|اباحي[ةه]?|إباحية|جنسي[ةه]?)$/i
 const PORN_NAME = /\b(?:hentai|pornhwa|porn|xxx|milf|futanari|uncensored)\b|هنتاي|إباحي|اباحي/i

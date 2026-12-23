@@ -23,6 +23,7 @@ import { useWebPageSizes } from '../reader/useWebPageSizes'
 import { useWebWorkPrefs } from '../reader/useWebWorkPrefs'
 import { chapterLabel, nextChapter, previousChapter } from '../reader/webChapters'
 import { SeriesTitle } from '../components/common'
+import { OtherSites } from '../components/OtherSites'
 import { EnhanceStatusChip } from '../components/EnhanceStatusChip'
 import { ShortcutHelp } from '../components/ShortcutHelp'
 
@@ -367,6 +368,7 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, fullscr
               <button type="button" className="button" id="reader-retry" onClick={retry}>Try again</button>
               <button type="button" className="reader-control" onClick={back}>Back</button>
             </div>
+            {work.title && currentChapter?.number != null && <OtherSites sourceId={sourceId} title={work.title} chapter={currentChapter.number} />}
           </div>
         )}
         {!error && images && mode === 'vertical' && (
