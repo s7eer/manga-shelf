@@ -67,6 +67,11 @@ export function App() {
       if (firstRender.current) { firstRender.current = false; return }
       if (prefersReducedMotion()) return
       if (!transition?.back && transition?.source && entry.route.name === 'detail') return // book flight instead
+      // The reader is fixed to the window; a moving ancestor would drag it along.
+      if (entry.route.name === 'reader' || entry.route.name === 'source-reader') {
+        play(section, [{ opacity: 0 }, { opacity: 1 }], { duration: 160 })
+        return
+      }
       const start = transition?.back
         ? 'perspective(1300px) translate3d(0,-6px,28px)'
         : 'perspective(1300px) translate3d(0,18px,-95px) rotateX(2deg)'

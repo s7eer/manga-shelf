@@ -5,6 +5,15 @@ const PATHS = {
   globe: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18',
   download: 'M12 4v11M7 11l5 5 5-5M5 20h14',
   settings: 'M4 7h10M18 7h2M4 17h2M10 17h10M16 5v4M8 15v4',
+  back: 'M15 5l-7 7 7 7',
+  spread: 'M3 5h9v14H3zM12 5h9v14h-9z',
+  single: 'M7 4h10v16H7z',
+  scroll: 'M7 3h10v7H7zM7 13h10v8H7z',
+  bookmark: 'M7 4h10v16l-5-4-5 4z',
+  fullscreen: 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5',
+  play: 'M8 5l11 7-11 7z',
+  check: 'M5 12l5 5 9-10',
+  more: 'M5.4 12a.6.6 0 1 0 1.2 0 .6.6 0 1 0-1.2 0M11.4 12a.6.6 0 1 0 1.2 0 .6.6 0 1 0-1.2 0M17.4 12a.6.6 0 1 0 1.2 0 .6.6 0 1 0-1.2 0',
   spark: 'M12 3l2 6 6 2-6 2-2 6-2-6-6-2 6-2z'
 } as const
 

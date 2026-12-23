@@ -15,10 +15,5 @@
   -webkit-user-drag: none;
 }
 
-/* The heading is the short "Chapter 354"; the site's own title follows the hint. */
-.source-reader-heading { min-width: 0; }
-.reader-head .source-reader-heading .section-title { overflow-wrap: anywhere; }
-.source-reader-site-title { color: var(--soft); }
-
 /* Hide the footer under the reader so the pages get the space (as for the library reader). */
 .shell:has(#source-reader) .footer { display: none; }

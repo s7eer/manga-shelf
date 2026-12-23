@@ -5,7 +5,7 @@
 // Network steps hit the real 3asq site; they are guarded so a slow day fails loudly, not silently.
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { launchApp, ROOT, shot } from './harness.mjs'
+import { launchApp, ROOT, shot, goHome } from './harness.mjs'
 
 const ok = (cond, label) => { console.log(`${cond ? 'PASS' : 'FAIL'}  ${label}`); if (!cond) process.exitCode = 1 }
 
@@ -79,7 +79,7 @@ const indicatorSeen = await page
 ok(indicatorSeen, 'the downloads indicator appears while the chapter downloads')
 
 // 4) Home: "Currently following" shows it on TOP of the library.
-await page.click('#home')
+await goHome(page)
 await page.waitForSelector('.recent:has(#following-title)', { timeout: 15000 })
 const followingName = await page.textContent('#following-title')
 const followingItems = await page.locator('.recent:has(#following-title) .recent-item').count()
@@ -115,7 +115,7 @@ await page.locator('.spine').first().click()
 await page.waitForSelector('.chapter-upscale', { timeout: 20000 })
 ok(true, 'the downloaded chapter offers Upscale on its detail page')
 await shot(page, 'web-sources-downloaded-detail')
-await page.click('#home')
+await goHome(page)
 
 // 5) The work's page opens from the following section, and its reader shows a proxied image.
 await page.locator('.recent:has(#following-title) .recent-item').first().click()

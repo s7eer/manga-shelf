@@ -24,10 +24,12 @@ import { useEnhance } from '../reader/useEnhance'
 import { EnhancedLayer } from '../reader/EnhancedLayer'
 import { enhanceStore } from '../reader/enhance'
 import { SeriesTitle } from '../components/common'
-import { EnhanceStatusChip } from '../components/EnhanceStatusChip'
 import { showNotice } from '../components/Notices'
 import { ShortcutHelp } from '../components/ShortcutHelp'
+import { ReaderBar } from '../reader/ReaderBar'
+import { ReaderDock } from '../reader/ReaderDock'
 import { ReaderTools } from '../reader/ReaderTools'
+import { clickZone, useReaderChrome } from '../reader/useReaderChrome'
 import { EndCard } from '../reader/EndCard'
 import { useReaderKeys } from '../reader/useReaderKeys'
 import { useReaderSpace } from '../reader/useReaderSpace'
@@ -66,8 +68,6 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
   const [renderError, setRenderError] = useState<string | null>(null)
   const [renderEpoch, setRenderEpoch] = useState(0)
   const viewportRef = useRef<HTMLDivElement>(null)
-  const headRef = useRef<HTMLDivElement>(null)
-  const bottomRef = useRef<HTMLDivElement>(null)
   const verticalApi = useRef<VerticalApi>(null)
   const busy = useRef(false)
   const flipId = useRef(0)
@@ -155,7 +155,7 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
   }, [series, info, chapterKey, bookmarkPage, variant, toggleBookmark])
 
   /* ---------- measuring the space for pages ---------- */
-  const available = useReaderSpace({ viewport: viewportRef, head: headRef, bottom: bottomRef, fullscreen, mode })
+  const available = useReaderSpace(viewportRef)
 
   const sizeOf = useCallback((page: number) => (info ? peekPageSize(info.url, page) : undefined), [info, sizeTick]) // eslint-disable-line react-hooks/exhaustive-deps
   const layoutFor = useCallback(
@@ -269,8 +269,11 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
   const canNext = error ? !!nextChapter : !!info && (stepIndex < steps.length - 1 || !!nextChapter)
   const canPrev = error ? !!prevChapter : !!info && (stepIndex > 0 || !!prevChapter)
 
-  const turn = useCallback(async (delta: 1 | -1) => {
+  const chrome = useReaderChrome(!!error)
+  const { hide: hideChrome } = chrome
+  const turn = useCallback(async (delta: 1 | -1, keepControls = false) => {
     if (busy.current || flip) return
+    if (!keepControls) hideChrome()
     // A chapter that could not be opened still lets the reader move to a good one.
     if (error) { goChapter(delta); return }
     if (!info) return
@@ -322,7 +325,7 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
       setPending(false)
       busy.current = false
     }
-  }, [info, error, flip, mode, stepIndex, steps, goChapter, layoutFor, layout, rtl, enhancedFor])
+  }, [info, error, flip, mode, stepIndex, steps, goChapter, layoutFor, layout, rtl, enhancedFor, hideChrome])
 
   const goToPage = useCallback((page: number) => {
     if (!info) return
@@ -366,7 +369,7 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
   }, [series, chapterKey, startChapter])
 
   useSwipe({ target: viewportRef, enabled: mode !== 'vertical', rtl, onTurn: (delta) => void turn(delta) })
-  const toggleFullscreen = useCallback(() => setFullscreen(!fullscreen), [fullscreen, setFullscreen])
+  const toggleFullscreen = useCallback(() => { hideChrome(); setFullscreen(!fullscreen) }, [fullscreen, setFullscreen, hideChrome])
 
   /* ---------- keyboard shortcut help and keys ---------- */
   const { helpOpen, helpButtonRef, openHelp, hideHelp, restoreHelpFocus } = useShortcutHelp()
@@ -396,72 +399,25 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
     : mode === 'vertical' ? (pos > info.pageCount ? 'End of chapter' : `Page ${Math.max(1, pos)} of ${info.pageCount}`)
     : stepCounter(step, info.pageCount)
 
-  const nextButton = (
-    <button type="button" className="reader-control" id="next" disabled={!canNext} onClick={() => void turn(1)}>
-      {rtl && <span aria-hidden="true">&#8592;</span>} Next {!rtl && <span aria-hidden="true">&#8594;</span>}
-    </button>
-  )
-  const prevButton = (
-    <button type="button" className="reader-control" id="previous" disabled={!canPrev} onClick={() => void turn(-1)}>
-      {!rtl && <span aria-hidden="true">&#8592;</span>} Previous {rtl && <span aria-hidden="true">&#8594;</span>}
-    </button>
-  )
-
-  const onBoxClick = (index: number, count: number) => (event: MouseEvent<HTMLButtonElement>) => {
-    let leftSide = index === 0
-    if (count === 1) {
-      const box = event.currentTarget.getBoundingClientRect()
-      leftSide = event.clientX < box.left + box.width / 2
-    }
-    const forward = leftSide === rtl
-    void turn(forward ? 1 : -1)
+  /** Outer thirds turn, the middle shows or hides the controls. Keyboard clicks have no place: they follow the page's side. */
+  const onPageClick = (event: MouseEvent<HTMLElement>, side?: 'left' | 'right') => {
+    const zone = event.detail === 0 && side ? side : clickZone(event.clientX, window.innerWidth)
+    if (zone === 'middle' || mode === 'vertical') chrome.toggle()
+    else void turn((zone === 'left') === rtl ? 1 : -1)
   }
 
   return (
-    <div className={`reader${fullscreen ? ' is-fullscreen' : ''}`}>
-      <div className="reader-chrome" ref={headRef}>
-        <div className="nav-row">
-          <button type="button" className="back" id="reader-back" data-back onClick={back}>
-            <span aria-hidden="true">&#8592;</span> {backLabel}
-          </button>
-        </div>
-        <div className="reader-head">
-          <div>
-            <p className="eyebrow" id="reader-series"><SeriesTitle title={series.title} /></p>
-            <h1 className="section-title" id="reader-title">
-              {chapter.label}
-              {variant && <span className="title-variant"> &#183; {variantLabel(variant)}</span>}
-            </h1>
-          </div>
-          <p className="reader-hint" id="reader-hint">{hint}{volume ? ` · Volume ${volume.number}` : ''}</p>
-        </div>
-        <ReaderTools
-          mode={mode} fit={fit} zoom={zoom} rtl={rtl} offset={offset} fullscreen={fullscreen}
-          variants={chapter.variants.map((v) => v.name)} variant={variant}
-          onMode={(value) => { setFlip(null); setReaderPrefs({ mode: value }) }}
-          onFit={(value) => setReaderPrefs({ fit: value })}
-          onZoom={zoomBy}
-          onZoomReset={resetZoom}
-          onDirection={() => updateSeries(series.id, { readingDirection: rtl ? 'ltr' : 'rtl' })}
-          onOffset={() => updateSeries(series.id, { spreadOffset: !offset })}
-          onVariant={chooseVariant}
-          onFullscreen={toggleFullscreen}
-          bookmarked={bookmarked}
-          onBookmark={toggleCurrentBookmark}
-          enhanceOn={enhance.on}
-          enhanceStatus={enhance.status}
-          onEnhance={enhance.toggle}
-          helpOpen={helpOpen}
-          helpButtonRef={helpButtonRef}
-          onHelp={openHelp}
-          more={
-            <button type="button" className="reader-control small" id="upscale-chapter" disabled={upscalingChapter} onClick={() => void upscaleChapter()}
-              title="Makes a separate upscaled copy of the whole chapter. This takes a few minutes.">
-              {upscalingChapter ? 'Upscaling…' : 'Upscale whole chapter (slow)'}
-            </button>
-          }
-        />
-      </div>
+    <div className={`reader${fullscreen ? ' is-fullscreen' : ''}${chrome.quiet ? ' is-quiet' : ''}`}>
+      <ReaderBar
+        backId="reader-back" backLabel={backLabel} onBack={back}
+        titleId="reader-title"
+        title={<>{chapter.label}{variant && <span className="title-variant"> &#183; {variantLabel(variant)}</span>}</>}
+        detail={<><span id="reader-series"><SeriesTitle title={series.title} /></span>{volume ? ` · Volume ${volume.number}` : ''}</>}
+        hintId="reader-hint" hint={hint}
+        fullscreen={fullscreen} onFullscreen={toggleFullscreen}
+        bookmarked={bookmarked} onBookmark={toggleCurrentBookmark}
+        helpOpen={helpOpen} helpButtonRef={helpButtonRef} onHelp={openHelp}
+      />
 
       {!error && renderError && (
         <div className="reader-warning" role="alert" data-testid="reader-render-error">
@@ -474,7 +430,8 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
       <div
         className={`reader-viewport mode-${mode}`}
         ref={viewportRef}
-        style={{ height: available.height, touchAction: mode !== 'vertical' && layout && layout.width <= available.width ? 'pan-y pinch-zoom' : undefined }}
+        onClick={(event) => { if (event.target === event.currentTarget || (mode === 'vertical' && !(event.target as Element).closest('button'))) onPageClick(event) }}
+        style={{ touchAction: mode !== 'vertical' && layout && layout.width <= available.width ? 'pan-y pinch-zoom' : undefined }}
         role="group"
         aria-label={mode === 'vertical' ? 'Manga pages' : 'Manga spread'}
         aria-describedby="reader-hint"
@@ -520,13 +477,11 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
                 }
                 const label = `Page ${box.page}`
                 const action = forward === null ? 'click a side to turn' : forward ? 'next spread' : 'previous spread'
-                const disabled = forward === null ? false : forward ? !canNext : !canPrev
                 return (
                   <button key={box.page} type="button" className={`page-button${solo}${edge}`}
                     style={{ width: box.width, height: box.height }}
-                    disabled={disabled}
                     aria-label={`${label}, ${action}`}
-                    onClick={onBoxClick(index, count)}>
+                    onClick={(event) => onPageClick(event, count > 1 && !leftSide ? 'right' : 'left')}>
                     <PageCanvas url={info.url} page={box.page!} width={box.width} retryToken={renderEpoch} onError={(e) => setRenderError(presentError(e).message)} />
                     <EnhancedLayer sourceUrl={info.url} page={box.page!} enabled={enhance.on} />
                     <span className="folio" aria-hidden="true">{label}</span>
@@ -543,25 +498,30 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
         )}
       </div>
 
-      <div className="reader-bottom" ref={bottomRef} style={{ maxWidth: mode === 'vertical' || !layout ? undefined : Math.max(520, Math.min(layout.width, available.width)) }}>
-        {rtl ? nextButton : prevButton}
-        <div className="reader-center">
-          <p className="reader-counter" id="counter" aria-live="polite">
-            {counter}{pending ? ' · loading' : ''}{renderError ? ' · render error' : ''}
-          </p>
-          {enhance.chip && <EnhanceStatusChip chip={enhance.chip} />}
-          {info && !error && (
-            <PageScrubber
-              pageCount={info.pageCount}
-              currentPage={bookmarkPage}
-              rtl={rtl}
-              bookmarkedPages={chapterBookmarkPages}
-              onSeek={goToPage}
-            />
-          )}
-        </div>
-        {rtl ? prevButton : nextButton}
-      </div>
+      <ReaderDock
+        rtl={rtl} canNext={canNext} canPrev={canPrev} onTurn={(delta) => void turn(delta, true)}
+        mode={mode} onMode={(value) => { setFlip(null); setReaderPrefs({ mode: value }) }}
+        counter={`${counter}${pending ? ' · loading' : ''}${renderError ? ' · render error' : ''}`}
+        scrubber={info && !error && (
+          <PageScrubber pageCount={info.pageCount} currentPage={bookmarkPage} rtl={rtl} bookmarkedPages={chapterBookmarkPages} onSeek={goToPage} />
+        )}
+        chip={enhance.chip} enhanceOn={enhance.on} enhanceStatus={enhance.status} onEnhance={enhance.toggle}
+        viewOpen={chrome.viewOpen} onView={chrome.setViewOpen}
+      >
+        <ReaderTools
+          open={chrome.viewOpen} mode={mode} fit={fit} zoom={zoom} rtl={rtl} offset={offset}
+          variants={chapter.variants.map((v) => v.name)} variant={variant} onVariant={chooseVariant}
+          onFit={(value) => setReaderPrefs({ fit: value })} onZoom={zoomBy} onZoomReset={resetZoom}
+          onDirection={(value) => updateSeries(series.id, { readingDirection: value ? 'rtl' : 'ltr' })}
+          onOffset={() => updateSeries(series.id, { spreadOffset: !offset })}
+          more={
+            <button type="button" className="reader-control small" id="upscale-chapter" disabled={upscalingChapter} onClick={() => void upscaleChapter()}
+              title="Makes a separate upscaled copy of the whole chapter. This takes a few minutes.">
+              {upscalingChapter ? 'Upscaling…' : 'Upscale whole chapter (slow)'}
+            </button>
+          }
+        />
+      </ReaderDock>
 
       <ShortcutHelp
         open={helpOpen}

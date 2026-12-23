@@ -6,7 +6,7 @@ import {
   appendFileSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync
 } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { launchApp, ROOT, shot } from './harness.mjs'
+import { launchApp, ROOT, shot, goHome } from './harness.mjs'
 import { makePng, makeZip } from './fixtures.mjs'
 
 const ok = (cond, label) => { console.log(`${cond ? 'PASS' : 'FAIL'}  ${label}`); if (!cond) process.exitCode = 1 }
@@ -138,7 +138,7 @@ await page.click('#reader-back')
 await page.waitForSelector('#detail-title', { timeout: 10000 })
 await page.click('[data-back]')
 await page.waitForSelector('#shelf-title', { timeout: 10000 })
-await page.click('#home')
+await goHome(page)
 await page.waitForSelector('.series-card', { timeout: 10000 })
 library = await waitLibrary((lib) => !(lib.series.find((s) => s.title === A_TITLE)?.newChapters ?? []).includes('3'), 10000, 'the new mark to clear')
 ok(!(library.series.find((s) => s.title === A_TITLE)?.newChapters ?? []).includes('3'), 'opening the chapter clears its new mark')
@@ -281,7 +281,7 @@ ok(!!found(library, 'Claymore', '2'), 'a later chapter joins the same new series
 ok(await waitNotice(page, /new chapter in Claymore/), 'the later chapter notifies once')
 
 // The card of a series that came from the disconnected folder is marked too.
-await page.click('#home')
+await goHome(page)
 renameSync(DL, DL_OFF)
 ok(await waitNotice(page, /Download folder not found/, 15000), 'the disconnect is reported again')
 await page.waitForFunction(() => [...document.querySelectorAll('.series-card-wrap.is-missing .card-name')].some((node) => node.textContent === 'Claymore'),

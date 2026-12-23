@@ -6,7 +6,7 @@
 // The test library lives in .tmp and is only read; userData is its own .tmp folder.
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { launchApp, ROOT, shot } from './harness.mjs'
+import { launchApp, ROOT, shot, goHome, pageView } from './harness.mjs'
 import { makePng } from './fixtures.mjs'
 
 const ok = (cond, label) => { console.log(`${cond ? 'PASS' : 'FAIL'}  ${label}`); if (!cond) process.exitCode = 1 }
@@ -86,7 +86,7 @@ const rendered = (page) => page.waitForFunction(() => {
   return boxes.length > 0 && boxes.every((b) => b.querySelector('.page-host canvas'))
 }, null, { timeout: 20000 })
 const openChapter = async (page, key) => {
-  await page.click('#home')
+  await goHome(page)
   await page.waitForSelector('.series-card')
   await page.click('.series-card')
   await page.waitForSelector('.spine')
@@ -125,7 +125,7 @@ try {
   await page.waitForSelector('#enhance-toggle:not([disabled])', { timeout: 20_000 })
   ok(await page.getAttribute('#enhance-toggle', 'aria-pressed') === 'false', 'Enhance is off by default')
   ok(await page.locator('#enhance-status').count() === 0, 'no status chip while Enhance is off')
-  ok(await page.locator('#upscale-chapter').count() === 1 && !(await page.isVisible('#upscale-chapter')), 'reader keeps "Upscale whole chapter" inside More')
+  ok(await page.locator('#upscale-chapter').count() === 1 && !(await page.isVisible('#upscale-chapter')), 'reader keeps "Upscale whole chapter" inside Page view')
   const keys = await page.evaluate(() => [...document.querySelectorAll('#reader-help kbd')].map((kbd) => kbd.textContent.trim()))
   ok(keys.includes('E'), 'the shortcut sheet lists E')
 
@@ -220,18 +220,18 @@ try {
     await page.waitForTimeout(800)
     const chip = await page.getAttribute('#enhance-status', 'data-state').catch(() => null)
     ok(chip === 'native' || chip === 'enhancing' || chip === 'enhanced', `PDF chapter chip: ${chip}`)
-    await page.click('button:has-text("Original")')
+    await pageView(page, 'button:has-text("Original")')
     for (let i = 0; i < 8; i++) await page.keyboard.press('+')
     await until(() => page.evaluate(() => document.querySelectorAll('#spread .page-enhance[data-state="ready"] img').length > 0), 'PDF page enhanced', 60_000)
     ok(true, 'a zoomed-in PDF page is rendered by the window and enhanced')
     await page.keyboard.press('0')
-    await page.click('button:has-text("Fit height")')
+    await pageView(page, 'button:has-text("Fit height")')
   } else {
     console.log('SKIP  PDF check (real manga folder not found)')
   }
 
   // 9) Clear the cache from Settings.
-  await page.click('#home')
+  await goHome(page)
   await page.waitForSelector('.series-card')
   await page.click('button:has-text("Settings")')
   await page.waitForSelector('[data-testid=enhance-cache-size]')

@@ -5,7 +5,7 @@
 // (old vs new counts, apply, Undo), smart add, and a quiet offline answer.
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { launchApp, ROOT, shot } from './harness.mjs'
+import { launchApp, ROOT, shot, goHome } from './harness.mjs'
 import { makePng, makeZip } from './fixtures.mjs'
 import { startFakeMangaDex } from './fake-mangadex.mjs'
 
@@ -176,7 +176,7 @@ await shot(page, 'mangadex-volumes-undone')
 
 // ---------- 4) Smart add: the review offers the MangaDex split before adding.
 await app.evaluate((_electron, value) => { process.env.MANGA_SHELF_PICK = value }, SMART)
-await page.click('#home')
+await goHome(page)
 await page.waitForSelector('.series-card')
 await page.click('#add')
 await page.click('[data-testid=choose-folder]')

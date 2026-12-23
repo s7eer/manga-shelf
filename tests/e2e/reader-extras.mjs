@@ -1,6 +1,6 @@
 // Reader extras on ch37: page scrubber, "b" bookmarks in the volume list, remembered Color edition, touch swipe.
 // Runs after add-series (uses the shared .tmp/userdata) and cleans up its bookmark and edition choice.
-import { launchApp, shot } from './harness.mjs'
+import { launchApp, shot, pageView } from './harness.mjs'
 
 const ok = (cond, label) => { console.log(`${cond ? 'PASS' : 'FAIL'}  ${label}`); if (!cond) process.exitCode = 1 }
 const rendered = (page) => page.waitForFunction(() => {
@@ -80,7 +80,7 @@ await settle(page)
 ok((await pagesOf(page)).join(',') === before.join(','), 'a 12 px movement is not a swipe')
 
 // 4) Color is remembered for ch37 even when it is not the resume chapter.
-await page.click('.reader-tools button:has-text("Color")')
+await pageView(page, '.reader-tools button:has-text("Color")')
 await page.waitForTimeout(300)
 await rendered(page)
 ok((await page.textContent('#reader-title')).includes('Color'), `Color chosen: ${await page.textContent('#reader-title')}`)
@@ -98,7 +98,7 @@ ok(reopened.includes('Color'), `reopening ch37 from the list opens Color: "${reo
 await shot(page, 'extras-color-remembered')
 
 // Clean up: back to B&W (clears the preference) and remove the bookmark.
-await page.click('.reader-tools button:has-text("B&W")')
+await pageView(page, '.reader-tools button:has-text("B&W")')
 await page.waitForTimeout(300)
 ok(!(await page.textContent('#reader-title')).includes('Color'), 'B&W switches back to the main file')
 await page.keyboard.press('Escape')

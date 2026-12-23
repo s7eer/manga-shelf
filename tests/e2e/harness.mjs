@@ -47,3 +47,19 @@ export async function launchPrototype() {
 }
 
 export const shot = (page, name) => page.screenshot({ path: resolve(SHOTS, `${name}.png`) })
+
+/** Home from anywhere: the reader covers the rail, so leave it first the way a person would. */
+export async function goHome(page) {
+  for (let step = 0; step < 4 && await page.locator('#reader, #source-reader').count(); step++) {
+    await page.click('[data-back]')
+    await page.waitForTimeout(250)
+  }
+  await page.click('#home')
+}
+
+/** Click a choice in the reader's "Page view" options, opening them when needed. */
+export async function pageView(page, selector) {
+  if (!(await page.isVisible('.reader-tools'))) await page.click('#reader-view')
+  await page.click(selector)
+  await page.click('#reader-view')
+}

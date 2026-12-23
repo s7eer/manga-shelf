@@ -4,7 +4,7 @@
 // library's saved reader settings. Hits the real 3asq site (like web-sources.mjs).
 import { readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { launchApp, ROOT, shot } from './harness.mjs'
+import { launchApp, ROOT, shot, pageView } from './harness.mjs'
 
 const ok = (cond, label) => { console.log(`${cond ? 'PASS' : 'FAIL'}  ${label}`); if (!cond) process.exitCode = 1 }
 const USER_DATA = resolve(ROOT, '.tmp/web-reader-userdata')
@@ -48,9 +48,9 @@ await imagesLoaded()
 await page.waitForFunction(() => !!document.querySelector('#spread'), null, { timeout: 20000 })
 
 // 2) The same toolbar and bottom bar as the library reader.
-const groups = await page.locator('.reader-tools .seg').evaluateAll((els) => els.map((el) => el.getAttribute('aria-label')))
+const groups = await page.locator('.reader-tools .seg, .reader-bottom .dock-group').evaluateAll((els) => els.map((el) => el.getAttribute('aria-label')))
 ok(['Layout', 'Fit', 'Zoom', 'Chapter'].every((name) => groups.includes(name)), `toolbar groups: ${groups.join(', ')}`)
-ok(await page.locator('.reader-tools button:has-text("Fullscreen")').count() === 1, 'toolbar has Fullscreen')
+ok(await page.locator('.reader-chrome button:has-text("Fullscreen")').count() === 1, 'the top bar has Fullscreen')
 ok(await page.locator('#reader-help-button').count() === 1, 'toolbar has the shortcut sheet button')
 ok(await page.locator('.reader-bottom #next').count() === 1 && await page.locator('.reader-bottom #previous').count() === 1, 'bottom bar has Next / Previous')
 ok(await page.locator('.reader-bottom .page-scrubber-input').count() === 1, 'bottom bar has the page scrubber')
@@ -71,13 +71,13 @@ await page.waitForTimeout(300)
 ok(firstOf(await pages()) === 1, 'Home goes to the first page')
 
 // 4) Single page: one page per step, and the setting is the library's own reader setting.
-await page.click('.reader-tools [aria-label=Layout] button:has-text("Single page")')
+await page.click('[aria-label=Layout] button:has-text("Single page")')
 await page.waitForTimeout(500)
 ok(!String(await pages()).includes(','), `single page shows one page (${await pages()})`)
 ok((await savedPrefs()).mode === 'single', 'the layout is saved in the shared reader settings')
 
 // 5) Fit width fills the reading area; zoom keys change and reset the zoom.
-await page.click('.reader-tools [aria-label=Fit] button:has-text("Fit width")')
+await pageView(page, '.reader-tools [aria-label=Fit] button:has-text("Fit width")')
 await page.waitForTimeout(500)
 const widths = await page.evaluate(() => ({
   box: document.querySelector('#spread .page-button')?.getBoundingClientRect().width ?? 0,
@@ -85,7 +85,7 @@ const widths = await page.evaluate(() => ({
 }))
 ok(Math.abs(widths.box - widths.viewport) <= 2, `fit width fills the area (${Math.round(widths.box)} of ${widths.viewport})`)
 await shot(page, 'web-reader-fit-width')
-await page.click('.reader-tools [aria-label=Fit] button:has-text("Fit height")')
+await pageView(page, '.reader-tools [aria-label=Fit] button:has-text("Fit height")')
 await page.keyboard.press('+')
 await page.waitForTimeout(200)
 ok(await text('.zoom-value') === '110%', `+ zooms in (${await text('.zoom-value')})`)
@@ -107,14 +107,14 @@ if (total >= 3) {
 }
 
 // 7) Reading direction flips the arrow keys.
-await page.click('.reader-tools button[title="Reading direction"]')
+await pageView(page, '.reader-tools button:has-text("Left to right")')
 await page.waitForTimeout(200)
-ok(await text('.reader-tools button[title="Reading direction"]') === 'Left to right', 'direction switches to left to right')
+ok(await text('.reader-tools [aria-label="Reading direction"] [aria-pressed=true]') === 'Left to right', 'direction switches to left to right')
 const beforeRight = await pages()
 await page.keyboard.press('ArrowRight')
 await page.waitForFunction((before) => document.querySelector('#spread')?.dataset.pages !== before, beforeRight, { timeout: 20000 }).catch(() => {})
 ok(firstOf(await pages()) > firstOf(beforeRight), `left to right: ArrowRight is next (${beforeRight} -> ${await pages()})`)
-await page.click('.reader-tools button[title="Reading direction"]')
+await pageView(page, '.reader-tools button:has-text("Right to left")')
 
 // 8) Fullscreen hides the app chrome; Esc leaves fullscreen but stays in the reader.
 await page.keyboard.press('f')
@@ -135,13 +135,13 @@ await page.keyboard.press('Escape')
 await page.waitForSelector('#reader-help:not([open])', { state: 'attached', timeout: 3000 }).catch(() => {})
 
 // 10) Vertical scroll lays out every page of the chapter as images.
-await page.click('.reader-tools [aria-label=Layout] button:has-text("Vertical scroll")')
+await page.click('[aria-label=Layout] button:has-text("Vertical scroll")')
 await page.waitForSelector('.vertical-pages', { timeout: 5000 })
 await page.waitForFunction(() => [...document.querySelectorAll('.vpage .source-reader-image')].some((img) => img.complete && img.naturalWidth > 0), null, { timeout: 30000 }).catch(() => {})
 ok(await page.locator('.vertical-pages .vpage').count() === total, `vertical mode lays out all ${total} pages`)
 ok(await page.locator('.vpage .source-reader-image').count() > 0, 'vertical pages show the chapter images')
 await shot(page, 'web-reader-vertical')
-await page.click('.reader-tools [aria-label=Layout] button:has-text("Spread")')
+await page.click('[aria-label=Layout] button:has-text("Spread")')
 await page.waitForTimeout(400)
 
 // 11) Chapter navigation: the toolbar buttons, and reading past the last page.
@@ -150,7 +150,7 @@ const hasPrevious = !(await page.locator('#source-prev-chapter').isDisabled())
 ok(hasNext || hasPrevious, 'chapter buttons are available')
 if (hasPrevious) {
   const titleBefore = await text('#source-reader-title')
-  await page.click('#source-prev-chapter')
+  await pageView(page, '#source-prev-chapter')
   await page.waitForFunction((before) => document.querySelector('#source-reader-title')?.textContent?.trim() !== before, titleBefore, { timeout: 30000 }).catch(() => {})
   await imagesLoaded()
   ok(await text('#source-reader-title') !== titleBefore, `Previous chapter opens the chapter before (${titleBefore} -> ${await text('#source-reader-title')})`)

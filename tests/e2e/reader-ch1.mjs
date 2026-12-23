@@ -1,5 +1,5 @@
 // ch1: time to first page, wide pages shown alone, memory while flipping all 43 pages; ch179 wide pages.
-import { launchApp, shot } from './harness.mjs'
+import { launchApp, shot, goHome } from './harness.mjs'
 
 const { app, page } = await launchApp({}) // reuses the library from add-series.mjs
 const memory = async () => {
@@ -15,7 +15,7 @@ const waitRendered = () => page.waitForFunction(() => {
 }, null, { timeout: 20000 })
 
 async function openChapter(volumeIndex, chapterKey) {
-  await page.click('#home')
+  await goHome(page)
   await page.waitForTimeout(300)
   await page.click('.series-card')
   await page.click(`.spine:nth-child(${volumeIndex})`)

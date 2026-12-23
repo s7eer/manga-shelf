@@ -90,7 +90,6 @@
   box-shadow: 0 0 0 1px var(--bg);
 }
 
-.reader-center { display: grid; justify-items: center; gap: 2px; min-width: 0; }
 
 .bookmarks .chapter-button { flex: 1; min-width: 0; }
 .bookmark-remove {

@@ -4,7 +4,7 @@
 // the offline queue retrying, and disconnect.
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { launchApp, ROOT, shot } from './harness.mjs'
+import { launchApp, ROOT, shot, goHome } from './harness.mjs'
 import { startFakeAniList } from './fake-anilist.mjs'
 
 const ok = (cond, label) => { console.log(`${cond ? 'PASS' : 'FAIL'}  ${label}`); if (!cond) process.exitCode = 1 }
@@ -124,6 +124,7 @@ server.setOffline(true)
 await finishChapter(page, '2')
 await page.waitForTimeout(1800)
 ok(server.mutations.length === 1, 'offline keeps the update queued (no successful mutation)')
+await goHome(page)
 await page.click('[data-testid=topbar-settings]')
 await waitText(page, '[data-testid=anilist-pending]', /waiting to sync/)
 ok(/waiting to sync/.test(await text(page, '[data-testid=anilist-pending]')), `Settings says: ${await text(page, '[data-testid=anilist-pending]')}`)
@@ -145,7 +146,7 @@ ok(!afterDisconnect.anilistToken && !afterDisconnect.anilistUserName, 'the token
 await page.keyboard.press('Escape')
 const before = server.mutations.length
 // Whatever view Escape left us on, go back through the shelf.
-await page.click('#home')
+await goHome(page)
 await page.waitForTimeout(400)
 await page.click('.series-card')
 await page.click('button:has-text("Series settings")')
@@ -165,7 +166,7 @@ ok(library.series.find((entry) => entry.title === 'Tokyo Ghoul:re')?.anilist?.no
 await page.keyboard.press('Escape')
 await page.waitForTimeout(400)
 if (await page.locator('.spine').count() === 0) {
-  await page.click('#home')
+  await goHome(page)
   await page.waitForTimeout(400)
   await page.click('.series-card')
 }
