@@ -9,8 +9,14 @@
 import type { LookupResult } from './online'
 import type { AppSettings } from './types'
 
-/** Known web source ids. Add to this union when a connector ships. */
-export type SourceId = '3asq' | 'weeb-central' | 'mangadex' | 'azorafly'
+/** The sites with a connector of their own. Add to this list when one ships. */
+export const BUILT_IN_SOURCES = ['3asq', 'weeb-central', 'mangadex', 'azorafly'] as const
+
+/** A built-in site, or a site read through its recipe (see sites.ts): custom:<host>. */
+export type SourceId = (typeof BUILT_IN_SOURCES)[number] | `custom:${string}`
+
+export const isSourceId = (value: unknown): value is SourceId =>
+  typeof value === 'string' && ((BUILT_IN_SOURCES as readonly string[]).includes(value) || /^custom:[a-z0-9.-]{3,253}$/.test(value))
 
 /** One site the app can browse. */
 export interface SourceInfo {
@@ -23,6 +29,8 @@ export interface SourceInfo {
   language: 'ar' | 'en' | 'multi'
   /** The site has a search the connector can use. */
   hasSearch: boolean
+  /** Read through a recipe; the reader can rename, move or remove it. */
+  added?: boolean
 }
 
 /** One work (manga or novel) as listed by a source. */

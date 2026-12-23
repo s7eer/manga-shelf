@@ -35,6 +35,8 @@ export class SourceService {
   private readonly cacheTtlMs: number
   private readonly maxCacheEntries: number
   private readonly cache = new Map<string, { at: number; value: SourceMangaDetails }>()
+  /** Image hosts seen in a site's own answers, so its pictures load through that site. */
+  private readonly imageHosts = new Map<string, SourceConnector>()
 
   constructor(options: SourceServiceOptions) {
     this.connectors = new Map(options.connectors.map((connector) => [connector.info.id, connector]))
@@ -42,7 +44,38 @@ export class SourceService {
     this.maxCacheEntries = options.maxCacheEntries ?? DEFAULT_MAX_CACHE_ENTRIES
   }
 
-  /** Every source the app ships with. */
+  /** Add a site, or replace the one with the same id. */
+  setConnector(connector: SourceConnector): void {
+    this.removeConnector(connector.info.id)
+    this.connectors.set(connector.info.id, connector)
+  }
+
+  removeConnector(id: string): void {
+    const old = this.connectors.get(id)
+    this.connectors.delete(id)
+    for (const [host, connector] of this.imageHosts) if (connector === old) this.imageHosts.delete(host)
+    for (const key of this.cache.keys()) if (key.startsWith(`${id}:`)) this.cache.delete(key)
+  }
+
+  /** Followed works show their covers before anything else was asked of their site. */
+  noteFollowed(works: Array<{ sourceId: string; thumbnail: string | null }>): void {
+    for (const work of works) {
+      const connector = this.connector(work.sourceId)
+      if (connector) this.noteImages(connector, [work.thumbnail])
+    }
+  }
+
+  private noteImages(connector: SourceConnector, urls: Array<string | null>): void {
+    for (const url of urls) {
+      if (!url) continue
+      try {
+        const host = new URL(url).hostname
+        if (!this.imageHosts.has(host)) this.imageHosts.set(host, connector)
+      } catch { /* not an address */ }
+    }
+  }
+
+  /** Every source, in display order. */
   list(): SourceInfo[] {
     return [...this.connectors.values()].map((connector) => connector.info)
   }
@@ -50,13 +83,21 @@ export class SourceService {
   async browse(sourceId: string, page: number): Promise<LookupResult<SourceListing>> {
     const connector = this.connector(sourceId)
     if (!connector) return lookupFailure('not-found')
-    return this.run(() => connector.browse(page))
+    return this.run(async () => {
+      const listing = await connector.browse(page)
+      this.noteImages(connector, listing.items.map((item) => item.thumbnail))
+      return listing
+    })
   }
 
   async search(sourceId: string, query: string): Promise<LookupResult<SourceListing>> {
     const connector = this.connector(sourceId)
     if (!connector) return lookupFailure('not-found')
-    return this.run(() => connector.search(query))
+    return this.run(async () => {
+      const listing = await connector.search(query)
+      this.noteImages(connector, listing.items.map((item) => item.thumbnail))
+      return listing
+    })
   }
 
   async details(sourceId: string, url: string): Promise<LookupResult<SourceMangaDetails>> {
@@ -67,6 +108,7 @@ export class SourceService {
     if (cached && Date.now() - cached.at < this.cacheTtlMs) return { ok: true, value: cached.value }
     const result = await this.run(() => connector.details(url))
     if (result.ok) {
+      this.noteImages(connector, [result.value.thumbnail])
       this.cache.set(key, { at: Date.now(), value: result.value })
       if (this.cache.size > this.maxCacheEntries) {
         const oldest = [...this.cache.entries()].sort((a, b) => a[1].at - b[1].at)
@@ -79,7 +121,11 @@ export class SourceService {
   async chapterPages(sourceId: string, chapterUrl: string): Promise<LookupResult<SourceChapterPages>> {
     const connector = this.connector(sourceId)
     if (!connector) return lookupFailure('not-found')
-    return this.run(() => connector.chapterPages(chapterUrl))
+    return this.run(async () => {
+      const pages = await connector.chapterPages(chapterUrl)
+      this.noteImages(connector, pages.images)
+      return pages
+    })
   }
 
   /** One image (cover or chapter page) fetched through the site's connector. */
@@ -123,7 +169,10 @@ export class SourceService {
     for (const connector of [...matching, ...rest]) {
       try {
         const result = await connector.chapterPages(chapterUrl)
-        if (result.images.length) return result.images
+        if (result.images.length) {
+          this.noteImages(connector, result.images)
+          return result.images
+        }
       } catch {
         // This site did not answer for the chapter; try the next one.
       }
@@ -133,7 +182,7 @@ export class SourceService {
 
   /** Hostname suffixes whose images the app may proxy through manga://web/. */
   webImageHosts(): string[] {
-    const hosts = new Set<string>()
+    const hosts = new Set<string>(this.imageHosts.keys())
     for (const connector of this.connectors.values()) {
       for (const host of connector.imageHostSuffixes) hosts.add(host)
     }
@@ -162,6 +211,8 @@ export class SourceService {
       for (const connector of this.connectors.values()) {
         if (hostMatches(connector.info.baseUrl, host)) return connector
       }
+      const known = this.imageHosts.get(host)
+      if (known) return known
     } catch {
       /* fall through to the first connector */
     }

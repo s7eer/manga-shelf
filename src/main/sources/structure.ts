@@ -1,0 +1,474 @@
+/**
+ * Reads manga sites from the structure of their pages instead of per-site rules:
+ *  - works are the largest family of similar links that carry a cover,
+ *  - chapters are the numbered links that belong to the work,
+ *  - pages are the largest run of images that link nowhere.
+ * Pure functions over an HTML string; no network, no Electron.
+ */
+import { chapterNumberFromTitle, isRealImageUrl, largestSrcsetUrl } from './base'
+import { byTag, closest, findAll, parseHtml, textOf, walk, type HtmlElement } from './html-tree'
+import type { SourceChapter, SourceMangaStatus } from '../../shared/sources'
+
+export interface FoundWork { url: string; title: string; cover: string | null }
+export interface FoundWorks { pattern: string; works: FoundWork[] }
+
+/** Link families that are never works, whatever their pictures. */
+const NOT_A_WORK = /^(?:genres?|manga-genre|manhua-genre|manhwa-genre|tags?|manga-tag|category|categories|authors?|manga-author|artists?|manga-artist|teams?|groups?|users?|profiles?|members?|news|blogs?|posts?|search|login|register|page|pages|cdn-cgi|wp-content|wp-json|short-link|social|info|topic|directory|chapters?|read|label|feed)$/i
+const CHAPTER_WORD = /(?:chapter|chap|episode|\bch\b|\bep\b|الفصل|فصل|الحلقة)/i
+/** Arabic digits as Latin ones, without the direction marks sites put inside dates. */
+const toLatinDigits = (text: string): string =>
+  text.replace(/[\u200e\u200f\u061c\u202a-\u202e]/g, '').replace(/[٠-٩]/g, (digit) => String(digit.charCodeAt(0) - 0x0660))
+
+export function resolveUrl(href: string | undefined, base: string): URL | null {
+  if (!href || /^(?:javascript|mailto|data|tel):/i.test(href)) return null
+  try {
+    const url = new URL(href, base)
+    url.hash = ''
+    return /^https?:$/.test(url.protocol) ? url : null
+  } catch {
+    return null
+  }
+}
+
+const bareHost = (host: string): string => host.replace(/^www\./, '')
+const segmentsOf = (url: URL): string[] => url.pathname.split('/').filter(Boolean)
+const isId = (segment: string): boolean => /^[\d-]+$/.test(segment) || /^[0-9a-f]{16,}$/i.test(segment)
+
+/** The family a link belongs to: "/manga/one-piece/" is "manga/*", "/series/27/x" is "series/#/*". */
+export function linkPattern(url: URL): string | null {
+  const segments = segmentsOf(url)
+  if (segments.length === 0 || segments.length > 5) return null
+  return segments.map((segment, index) => (index === segments.length - 1 ? '*' : isId(segment) ? '#' : segment)).join('/')
+}
+
+/** The best address of one image: lazy attributes first, then the largest srcset entry, then src. */
+export function imageUrl(image: HtmlElement, base: string): string | null {
+  const { attrs } = image
+  const srcset = attrs['data-srcset'] ?? attrs['data-lazy-srcset'] ?? attrs.srcset ?? ''
+  const candidates = [
+    attrs['data-src'], attrs['data-lazy-src'], attrs['data-original'], attrs['data-url'], attrs['data-cfsrc'], attrs['data-full-url'],
+    srcset ? largestSrcsetUrl(srcset) ?? undefined : undefined, attrs.src
+  ]
+  for (const candidate of candidates) {
+    const url = resolveUrl(candidate?.trim(), base)?.href
+    if (url && isRealImageUrl(url)) return url
+  }
+  return null
+}
+
+const backgroundUrl = (element: HtmlElement, base: string): string | null => {
+  const raw = element.attrs['data-bg'] ?? /background(?:-image)?\s*:[^;]*url\(\s*['"]?([^'")]+)/i.exec(element.attrs.style ?? '')?.[1]
+  const url = resolveUrl(raw, base)?.href
+  return url && isRealImageUrl(url) ? url : null
+}
+
+const DECORATION = /(?:logo|avatar|favicon|banner|emoji|gravatar|sprite|placeholder|spinner|loading|flags?\/|\/icons?\/|icon-|\/ads?\/|discord|patreon|paypal|telegram|badge|blank\.|transparent|no-?image|default)/i
+
+/** A cover inside or right beside a link: the image, or a background picture. */
+function coverNear(link: HtmlElement, base: string): string | null {
+  const inside = (node: HtmlElement): string | null => {
+    let cover: string | null = null
+    walk(node, (element) => {
+      if (cover) return false
+      if (element.tag === 'img') {
+        const url = imageUrl(element, base)
+        if (url && !DECORATION.test(url)) cover = url
+      } else cover = backgroundUrl(element, base)
+      return !cover
+    })
+    return cover
+  }
+  return backgroundUrl(link, base) ?? inside(link)
+}
+
+const cleanTitle = (text: string): string => text.replace(/\s+/g, ' ').replace(/^(?:غلاف|cover(?: of| image of| image)?|poster|thumb(?:nail)?)\s*[:\-–]?\s+/i, '').replace(/\s+(?:cover|poster|غلاف)$/i, '').trim().replace(/^(.{3,})\s+\1$/, '$1')
+const isTitle = (text: string): boolean => text.length >= 2 && text.length <= 160 && !/^(?:[\d.,%+★☆\s]+|read|more|new|hot|thumb|cover|image|اقرأ|المزيد|جديد|قراءة|التفاصيل|مانجا|مانهوا|manga|manhwa|manhua|ongoing|completed|مستمر[ةه]?|مكتمل[ةه]?)$/i.test(text) && !new RegExp(`^${CHAPTER_WORD.source}`, 'i').test(text)
+
+/** Every title a link offers, best first: a heading in it, its title, its own text, the picture's alt. */
+function titlesOf(link: HtmlElement): string[] {
+  const heading = findAll(link, (element) => /^h[1-6]$/.test(element.tag) || /(?:^|[\s_-])(?:title|name)(?:$|[\s_-])/i.test(element.attrs.class ?? ''))[0]
+  const image = byTag(link, 'img')[0]
+  const own = textOf(link)
+  return [heading ? textOf(heading) : '', link.attrs.title ?? '', own.length <= 90 ? own : '', image?.attrs.alt ?? '', image?.attrs.title ?? '', link.attrs['aria-label'] ?? '']
+    .map(cleanTitle).filter(isTitle)
+}
+
+/** Title from the address when a page shows none: "/manga/one-piece" is "One Piece". */
+const titleFromUrl = (url: string): string => {
+  const last = decodeURIComponent(new URL(url).pathname.split('/').filter(Boolean).pop() ?? '').replace(/\.html?$/, '')
+  return last.replace(/[-_]+/g, ' ').trim().replace(/\b[a-z]/g, (letter) => letter.toUpperCase())
+}
+
+/** Works on a page. With `pattern`, only links of that family count (a site already learned). */
+export function findWorks(html: string, pageUrl: string, pattern?: string): FoundWorks | null {
+  const root = parseHtml(html)
+  const page = new URL(pageUrl)
+  interface Entry { url: string; cover: string | null; titles: string[]; order: number }
+  const families = new Map<string, Map<string, Entry>>()
+  for (const link of byTag(root, 'a')) {
+    const url = resolveUrl(link.attrs.href, pageUrl)
+    if (!url || bareHost(url.host) !== bareHost(page.host)) continue
+    const family = linkPattern(url)
+    if (!family || (pattern && family !== pattern)) continue
+    const segments = segmentsOf(url)
+    if (!pattern && (segments.some((segment) => NOT_A_WORK.test(segment)) || CHAPTER_WORD.test(segments[segments.length - 1]))) continue
+    if (family === '*' && !pattern && !/\.html$/.test(url.pathname) && segments[0].length < 6) continue
+    url.search = ''
+    const key = url.href.replace(/\/$/, '')
+    const works = families.get(family) ?? new Map<string, Entry>()
+    families.set(family, works)
+    const entry = works.get(key) ?? { url: url.href, cover: null, titles: [], order: link.index }
+    entry.cover ??= coverNear(link, pageUrl)
+    entry.titles.push(...titlesOf(link))
+    works.set(key, entry)
+  }
+  let best: { family: string; works: Entry[]; score: number } | null = null
+  for (const [family, works] of families) {
+    const all = [...works.values()]
+    const covered = all.filter((entry) => entry.cover)
+    const list = pattern ? all : covered
+    // A one-segment family ("/about") only wins when nearly all of it carries covers.
+    const score = covered.length * (family === '*' ? 0.5 : 1)
+    if (list.length && (!best || score > best.score)) best = { family, works: covered.length >= 3 ? covered : list, score }
+  }
+  if (!best) return null
+  return {
+    pattern: best.family,
+    works: best.works.sort((a, b) => a.order - b.order).map((entry) => ({
+      url: entry.url,
+      cover: entry.cover,
+      title: entry.titles[0] ?? titleFromUrl(entry.url)
+    }))
+  }
+}
+
+/* ---------- chapters ---------- */
+
+const DATE = /(?:منذ\s+[^|•·\n]{2,24}|قبل\s+[^|•·\n]{2,24}|(?:\d+|an?)\s*(?:second|minute|hour|day|week|month|year|sec|min|hr|mo|yr|[smhdwy])s?\s+ago|(?:yesterday|today|أمس|اليوم)|\d{4}[-/.]\d{1,2}[-/.]\d{1,2}|\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4}|(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?\s+\d{1,2},?\s+\d{4}|\d{1,2}\s+(?:يناير|فبراير|مارس|أبريل|ابريل|مايو|يونيو|يوليو|أغسطس|اغسطس|سبتمبر|أكتوبر|اكتوبر|نوفمبر|ديسمبر|January|February|March|April|May|June|July|August|September|October|November|December)[,،]?\s*\d{4})/i
+
+/** A chapter's number from its words ("الفصل 12.5", "Ch. 7"), then from its address. */
+export function chapterNumber(text: string, url: URL, workUrl: URL): number | null {
+  const words = toLatinDigits(text)
+  const named = new RegExp(`${CHAPTER_WORD.source}[^\\d]{0,8}(\\d+(?:[.,]\\d+)?)`, 'i').exec(words)
+  if (named) return Number(named[1].replace(',', '.'))
+  // What the address adds to the work's own: digits in the title ("solo-leveling-2") are not a chapter.
+  const own = decodeURIComponent(workUrl.pathname).replace(/\/$/, '')
+  let tail = decodeURIComponent(url.pathname + url.search).replace(/\/$/, '')
+  if (tail.startsWith(own)) tail = tail.slice(own.length)
+  const sane = (value: number): number | null => (Number.isFinite(value) && value < 5000 ? value : null)
+  const inUrl = /(?:chapter|chap|episode|ch|ep|الفصل|فصل)[-_/ ]*(\d+(?:[.-]\d{1,2})?)(?!\d)/i.exec(tail)
+  if (inUrl) return sane(Number(inUrl[1].replace('-', '.')))
+  const last = /(?:^|[/=_-])(\d{1,4}(?:[.-]\d{1,2})?)$/.exec(tail)
+  const leading = chapterNumberFromTitle(words.replace(/^[#\s]+/, ''))
+  return leading !== null && leading < 5000 ? leading : last ? sane(Number(last[1].replace('-', '.'))) : null
+}
+
+/** The numbered links that belong to a work, in the page's order. */
+export function findChapters(html: string, pageUrl: string, workUrl = pageUrl): SourceChapter[] {
+  const root = parseHtml(html)
+  const workTitle = workTitleOf(root, workUrl)
+  const work = new URL(workUrl)
+  const workPath = work.pathname.replace(/\/$/, '')
+  const slug = segmentsOf(work).filter((segment) => !isId(segment)).pop() ?? ''
+  const ids = segmentsOf(work).filter(isId)
+  interface Entry { chapter: SourceChapter; rank: number; family: string }
+  const found = new Map<string, Entry>()
+  const links = byTag(root, 'a')
+  // Other works on the page ("You may also like") bring chapters of their own.
+  const family = linkPattern(work)
+  const others = new Set(links.flatMap((link) => {
+    const url = resolveUrl(link.attrs.href, pageUrl)
+    const path = url?.pathname.replace(/\/$/, '')
+    return url && path && path !== workPath && linkPattern(url) === family && !CHAPTER_WORD.test(path) ? [path] : []
+  }))
+  for (const link of links) {
+    const url = resolveUrl(link.attrs.href, pageUrl)
+    if (!url || bareHost(url.host) !== bareHost(work.host)) continue
+    const path = url.pathname.replace(/\/$/, '')
+    if (path === workPath || path === '' || others.has(path.slice(0, path.lastIndexOf('/')))) continue
+    const text = toLatinDigits([textOf(link), link.attrs.title ?? ''].find((value) => value.length > 0) ?? '')
+    const number = chapterNumber(text, url, work)
+    const inside = path.startsWith(`${workPath}/`)
+    const related = (slug.length > 3 && decodeURIComponent(path).includes(decodeURIComponent(slug))) || ids.some((id) => segmentsOf(url).some((segment) => segment === id || segment.startsWith(`${id}-`)))
+    const worded = CHAPTER_WORD.test(text) || CHAPTER_WORD.test(decodeURIComponent(path))
+    if (number === null && !(inside && worded)) continue
+    if (!inside && !worded) continue
+    const rank = (inside ? 4 : 0) + (related ? 2 : 0) + (worded ? 1 : 0)
+    if (rank < 2 && !worded) continue
+    const dateText = DATE.exec(text)?.[0].trim() ?? dateBeside(link)
+    const chapter: SourceChapter = {
+      url: url.href,
+      title: chapterTitle(text, number, workTitle),
+      number,
+      dateText
+    }
+    const key = url.href.replace(/\/$/, '')
+    const old = found.get(key)
+    // The same chapter linked twice ("Read first" and its row): the row's own words win.
+    if (!old) found.set(key, { chapter, rank, family: linkPattern(url) ?? '' })
+    else if (!old.chapter.dateText && (dateText || old.chapter.title.length < chapter.title.length)) found.set(key, { ...old, chapter })
+  }
+  if (!found.size) return []
+  // Other works' "latest chapters" in a side column rank lower than this work's own.
+  const top = Math.max(...[...found.values()].map((entry) => entry.rank))
+  const own = [...found.values()].filter((entry) => entry.rank === top).map((entry) => entry.chapter)
+  return withDataChapters(root, own)
+}
+
+const BUTTON_WORDS = /^(?:(?:start|begin|continue|read)\b[\s\S]{0,24}|(?:ابدأ|اقرأ|إقرأ|قراءة|تابع|أكمل)[\s\S]{0,24}|(?:first|last|latest|newest|أول|آخر|اخر|أحدث)[\s\S]{0,16})$/i
+const LABELS = /(?:^|\s)(?:مجاني[ةه]?|مدفوع[ةه]?|جديد[ةه]?|free|new|hot|premium|locked|مشاهدة|views?|\d+(?:[.,]\d+)?[KMk]?\s*(?:views?|مشاهدة)|لم يُ?قرأ|unread)(?=\s|$)/gi
+
+/** A chapter's words without its date, labels, the work's own name or a "Start reading" button. */
+function chapterTitle(text: string, number: number | null, workTitle: string): string {
+  const fallback = number !== null ? `Chapter ${number}` : 'Chapter'
+  let title = text.replace(/(?:السبت|الأحد|الاثنين|الإثنين|الثلاثاء|الأربعاء|الخميس|الجمعة)[،,]?\s*(?=\d)/g, '').replace(DATE, ' ').replace(LABELS, ' ').replace(/\s+/g, ' ').trim()
+  if (workTitle.length > 3 && title.toLowerCase().startsWith(workTitle.toLowerCase())) title = title.slice(workTitle.length).replace(/^[\s:–-]+/, '')
+  if (number !== null && BUTTON_WORDS.test(title)) return fallback
+  if (number === null) return title.length > 0 && title.length <= 120 && /\p{L}/u.test(title) ? title : fallback
+  // "#21 الفصل 21", "الفصل 44 الفصل 44": what is left once the number is said is the chapter's name.
+  const name = title
+    .replace(new RegExp(`(?:#\\s*|(?:chapter|chap|episode|ch\\.?|ep\\.?|الفصل|فصل|الحلقة|رقم)\\s*(?:رقم)?\\s*[:#.]?\\s*)${String(number).replace('.', '[.,-]')}(?![\\d.])`, 'gi'), ' ')
+    .replace(new RegExp(`^\\s*${String(number).replace('.', '\\.')}(?![\\d.])`), ' ')
+    .replace(/(?:^|\s)[\d.,:]+(?=\s|$)/g, ' ').replace(/^[\s:.–-]+|[\s:.–-]+$/g, '').replace(/\s+/g, ' ')
+  return name.length <= 100 && (name.match(/\p{L}/gu)?.length ?? 0) >= 3 && !/^(?:chapter|الفصل|فصل|ago)$/i.test(name) ? `${fallback} - ${name}` : fallback
+}
+
+/**
+ * Lists that show a few rows and keep the rest in the page's data. The shown
+ * links must differ only in their number; the data must name every shown number
+ * and more, as "chapter-616" slugs or as the "number" of a chapter.
+ */
+function withDataChapters(root: HtmlElement, shown: SourceChapter[]): SourceChapter[] {
+  const shapes = shown.map((chapter) => /^(.*?)(\d+(?:[.-]\d+)?)(\/?)$/.exec(chapter.url)).filter((match) => match !== null)
+  if (shapes.length < 3 || shapes.length < shown.length) return shown
+  const [, before, , end] = shapes[0]
+  if (!shapes.every((match, index) => match[1] === before && Number(match[2].replace('-', '.')) === shown[index].number)) return shown
+  const data = byTag(root, 'script').map((script) => String(script.children[0] ?? '')).join('\n')
+  const known = new Set(shapes.map((match) => match[2]))
+  const newest = Math.max(...shown.map((chapter) => chapter.number ?? 0))
+  for (const pattern of [/slug\\?"?\s*:\s*(?:\[0,\s*)?\\?"chapter-(\d+(?:[.-]\d+)?)\\?"/g, /[{,]\\?"?(?:number|chapterNumber|chapter_number)\\?"?\s*:\s*\\?"?(\d+(?:\.\d+)?)\\?"?/g]) {
+    const named = new Set([...data.matchAll(pattern)].map((match) => match[1]))
+    if (named.size < known.size * 1.1 || [...known].some((value) => !named.has(value) && !named.has(value.replace('-', '.')))) continue
+    const more = [...named].filter((value) => !known.has(value) && Number(value.replace('-', '.')) < 5000)
+    // The same page names chapters of other works too: a list never leaves out its own newest.
+    if (more.some((value) => Number(value) > newest)) continue
+    return [...shown, ...more.map((value) => ({ url: `${before}${value}${end}`, title: `Chapter ${value.replace('-', '.')}`, number: Number(value.replace('-', '.')), dateText: null }))]
+  }
+  return shown
+}
+
+/** A date printed next to a chapter link, in the same row. */
+function dateBeside(link: HtmlElement): string | null {
+  for (let node = link.parent, depth = 0; node && depth < 3; node = node.parent, depth++) {
+    if (byTag(node, 'a').length > 2) return null
+    const date = DATE.exec(textOf(node))
+    if (date) return date[0].trim()
+  }
+  return null
+}
+
+/** Addresses of the further pages of a chapter list ("?page=2" … on the work's own path). */
+export function chapterListPages(html: string, pageUrl: string): string[] {
+  const root = parseHtml(html)
+  const here = new URL(pageUrl)
+  const path = here.pathname.replace(/\/$/, '')
+  let last = 1
+  let make: ((page: number) => string) | null = null
+  for (const link of byTag(root, 'a')) {
+    const url = resolveUrl(link.attrs.href, pageUrl)
+    if (!url || url.host !== here.host) continue
+    for (const [name, value] of url.searchParams) {
+      if (!/page/i.test(name) || !/^\d{1,3}$/.test(value) || url.pathname.replace(/\/$/, '') !== path) continue
+      if (Number(value) > last) {
+        last = Number(value)
+        make = (page) => { const next = new URL(url); next.searchParams.set(name, String(page)); return next.href }
+      }
+    }
+    const inPath = /^(.*)\/page\/(\d{1,3})\/?$/.exec(url.pathname)
+    if (inPath && inPath[1] === path && Number(inPath[2]) > last) {
+      last = Number(inPath[2])
+      make = (page) => new URL(`${path}/page/${page}/`, here).href
+    }
+  }
+  return make ? Array.from({ length: Math.min(last, 80) - 1 }, (_, index) => make!(index + 2)) : []
+}
+
+/** Whole chapter numbers missing between the lowest and the highest one listed. */
+export function missingChapters(chapters: SourceChapter[]): number {
+  const whole = new Set(chapters.flatMap((chapter) => (chapter.number === null ? [] : [Math.floor(chapter.number)])))
+  if (whole.size < 2) return 0
+  return Math.max(...whole) - Math.min(...whole) + 1 - whole.size
+}
+
+/* ---------- pages ---------- */
+
+/** A whole word at the end of a class name: "related", "c-sidebar"; not "sidebar-hidden". */
+const ASIDE = /(?:^|\s)(?:[\w-]*[-_])?(?:sidebar|comments?|related|recommend\w*|suggest\w*)(?=\s|$)/i
+
+const IMAGE_IN_SCRIPT = /https?:(?:\\?\/){2}[^"'\s<>()\\]+(?:\\?\/[^"'\s<>()\\]+)*\.(?:jpe?g|png|webp|avif)(?:\?[^"'\s<>\\]*)?/gi
+
+export interface FoundPages {
+  images: string[]
+  /** The page keeps places for more images than it shows: they load while reading. */
+  partial: boolean
+}
+
+export const findPages = (html: string, pageUrl: string): string[] => readPages(html, pageUrl).images
+
+/** A chapter's page images in reading order. */
+export function readPages(html: string, pageUrl: string): FoundPages {
+  // MangaThemesia prints the list as JSON for its reader.
+  const reader = /ts_reader\.run\(\s*(\{[\s\S]*?\})\s*\)\s*;?/.exec(html)
+  if (reader) {
+    try {
+      const sources = (JSON.parse(reader[1]) as { sources?: Array<{ images?: unknown }> }).sources ?? []
+      const images = (sources[0]?.images as unknown[] | undefined)?.filter((image): image is string => typeof image === 'string' && isRealImageUrl(image)) ?? []
+      if (images.length) return { images: unique(images), partial: false }
+    } catch { /* fall through to the images on the page */ }
+  }
+  const root = parseHtml(html)
+  const groups = new Map<HtmlElement, string[]>()
+  const marked: string[] = []
+  for (const image of byTag(root, 'img')) {
+    const url = imageUrl(image, pageUrl)
+    if (!url || DECORATION.test(new URL(url).pathname)) continue
+    const label = `${image.attrs.class ?? ''} ${image.attrs.id ?? ''}`
+    if (/wp-manga-chapter-img/.test(label)) { marked.push(url); continue }
+    // Pictures that lead to another page of the site are covers, not chapter pages.
+    const link = closest(image.parent, (element) => element.tag === 'a')
+    if (link) {
+      const target = resolveUrl(link.attrs.href, pageUrl)
+      if (target && !/\.(?:jpe?g|png|webp|avif)$/i.test(target.pathname) && target.pathname !== new URL(pageUrl).pathname) continue
+    }
+    if (closest(image, (element) => /^(?:header|footer|nav|aside)$/.test(element.tag) || ASIDE.test(`${element.attrs.class ?? ''} ${element.attrs.id ?? ''}`))) continue
+    const width = Number(image.attrs.width)
+    if (width > 0 && width < 200) continue
+    // Climb while each step only wraps this one image, then count by the shared parent.
+    let shared = image.parent
+    while (shared?.parent && byTag(shared, 'img').length === 1) shared = shared.parent
+    if (shared) groups.set(shared, [...(groups.get(shared) ?? []), url])
+  }
+  if (marked.length) return { images: unique(marked), partial: false }
+  let best: string[] = []
+  let holder: HtmlElement | null = null
+  for (const [at, images] of groups) if (images.length > best.length) { best = images; holder = at }
+  best = unique(best)
+  // Rows of the same kind as the images' own, but still empty.
+  const rows = holder ? holder.children.filter((child): child is HtmlElement => typeof child !== 'string' && child.tag !== 'img' && child.tag !== 'script') : []
+  const kind = rows.find((row) => byTag(row, 'img').length > 0)
+  const places = kind ? rows.filter((row) => row.tag === kind.tag && row.attrs.class === kind.attrs.class).length : 0
+  const scripted = scriptImages(root)
+  // A page that fills itself in later shows a few images but lists all of them in its data.
+  const images = scripted.length > best.length && scripted.length >= 3 ? scripted : best
+  return { images, partial: places > images.length + 1 }
+}
+
+const unique = (urls: string[]): string[] => [...new Set(urls.map((url) => url.trim()))]
+
+/** The largest family of image addresses written in the page's scripts (same folder), in order. */
+function scriptImages(root: HtmlElement): string[] {
+  const families = new Map<string, string[]>()
+  for (const script of byTag(root, 'script')) {
+    const code = String(script.children[0] ?? '')
+    for (const match of code.matchAll(IMAGE_IN_SCRIPT)) {
+      const url = match[0].replace(/\\\//g, '/').replace(/\\u0026/g, '&')
+      if (DECORATION.test(url) || !isRealImageUrl(url)) continue
+      const folder = url.slice(0, url.lastIndexOf('/'))
+      families.set(folder, [...(families.get(folder) ?? []), url])
+    }
+  }
+  let best: string[] = []
+  for (const images of families.values()) {
+    const list = unique(images)
+    if (list.length > best.length) best = list
+  }
+  return best
+}
+
+/* ---------- one work's details ---------- */
+
+export interface FoundDetails {
+  title: string | null
+  cover: string | null
+  description: string | null
+  author: string | null
+  genres: string[]
+  status: SourceMangaStatus
+}
+
+const metaOf = (root: HtmlElement, name: string): string | null => {
+  const meta = findAll(root, (element) => element.tag === 'meta' && (element.attrs.property === name || element.attrs.name === name))[0]
+  return meta?.attrs.content?.trim() || null
+}
+
+/**
+ * The work's name. Some sites use h1 for their own name and wrap the title in
+ * "all chapters of … translated", so the heading closest to the address wins.
+ */
+function workTitleOf(root: HtmlElement, workUrl: string): string {
+  const plain = (text: string): string => text
+    .replace(/^(?:جميع فصول|قراءة|تحميل|مانجا|مانهوا|مانها|read|manga|manhwa|manhua)\s+/i, '').replace(/^(?:مانجا|مانهوا|مانها|فصول|manga)\s+/i, '')
+    .replace(/\s+(?:مترجم[ةه]?|بالعربية|أون ?لاين|اون ?لاين|online(?: free)?|manga online)$/i, '').trim()
+  const og = metaOf(root, 'og:title') ?? ''
+  const page = textOf({ ...root, children: byTag(root, 'title').map((element) => String(element.children[0] ?? '')) })
+  const names = [...byTag(root, 'h1').map(textOf), ...byTag(root, 'h2').slice(0, 6).map(textOf), ...[og, page].map((text) => text.split(/\s+[|\-–—•]\s+/)[0])]
+    .map((text) => text.replace(/\s+/g, ' ').trim()).filter((text) => text.length > 1 && text.length < 160 && !/^(?:summary|synopsis|description|chapters?|latest.{0,20}|manga info|related.{0,20}|you may.{0,20}|القصة|الملخص|الوصف|الفصول|قائمة الفصول|.{0,12}chapter list)$/i.test(text))
+  const words = new Set(titleFromUrl(workUrl).toLowerCase().split(' ').filter((word) => word.length > 1))
+  const score = (text: string): number => {
+    const own = text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []
+    return own.filter((word) => words.has(word)).length / Math.max(own.length, words.size, 1)
+  }
+  const best = names.reduce((top, text) => (score(text) > score(top) + 0.01 ? text : top), names[0] ?? '')
+  // "Readers' posts about X" around a Latin title: only the title stays.
+  const bare = score(best) > 0 ? best.replace(/^[\u0600-\u06ff\s:]+(?=[A-Za-z0-9'"“(])/, '').replace(/(?<=[A-Za-z0-9'"”)!?.])\s[\u0600-\u06ff\s]+$/, '') : best
+  return plain(bare)
+}
+
+/** Without og:image: the picture named after the work that is not a link to another one. */
+function ownCover(root: HtmlElement, pageUrl: string, title: string | null): string | null {
+  if (!title) return null
+  for (const image of byTag(root, 'img')) {
+    const url = imageUrl(image, pageUrl)
+    if (!url || DECORATION.test(new URL(url).pathname) || !cleanTitle(image.attrs.alt ?? '').toLowerCase().includes(title.toLowerCase())) continue
+    const link = closest(image, (element) => element.tag === 'a')
+    if (!link || resolveUrl(link.attrs.href, pageUrl)?.pathname === new URL(pageUrl).pathname) return url
+  }
+  return null
+}
+
+export function findDetails(html: string, pageUrl: string): FoundDetails {
+  const root = parseHtml(html)
+  const title = workTitleOf(root, pageUrl) || null
+  const cover = resolveUrl(metaOf(root, 'og:image') ?? undefined, pageUrl)?.href ?? ownCover(root, pageUrl, title)
+  const genres = unique(byTag(root, 'a')
+    .filter((link) => /\/(?:[a-z]+-)?(?:genres?|tags?|categor(?:y|ies)|تصنيف[^/]*)\/|[?&](?:genres?|tags?|category)(?:\[\])?=/i.test(link.attrs.href ?? ''))
+    .filter((link) => !closest(link, (element) => /^(?:nav|header|footer|aside)$/.test(element.tag) || /menu|sidebar|navbar/i.test(element.attrs.class ?? '')))
+    .map(textOf).filter((text) => text.length > 1 && text.length < 30)).slice(0, 16)
+  const summary = findAll(root, (element) => /(?:^|[\s_-])(?:summary__content|synopsis|description|entry-content|story|summary)(?:$|[\s_-])/i.test(`${element.attrs.class ?? ''} ${element.attrs.itemprop ?? ''} ${element.attrs.id ?? ''}`))
+    .map(textOf).filter((text) => text.length > 40 && text.length < 3000)[0]
+  const description = summary ?? metaOf(root, 'og:description') ?? metaOf(root, 'description')
+  const near = /(?:status|الحالة|حالة)[\s:]{0,4}(?:العمل|القصة|المانجا)?[\s:]{0,4}([\p{L}]+)/iu.exec(textOf(root).slice(0, 60_000))?.[1] ?? ''
+  const status: SourceMangaStatus = /ongoing|مستمر|publishing|releasing|جاري/i.test(near) ? 'ongoing' : /complet|مكتمل|finished|منتهي/i.test(near) ? 'completed' : 'unknown'
+  const author = /(?:author|المؤلف|الكاتب)[\s:(s)]{0,5}/i.test(html)
+    ? byTag(root, 'a').filter((link) => /author/i.test(link.attrs.href ?? '')).map(textOf).find((text) => text.length > 1 && text.length < 60) ?? null
+    : null
+  return { title, cover, description, author, genres, status }
+}
+
+/** A search form that sends one text field with GET: its address with {q} for the words. */
+export function findSearchForm(html: string, pageUrl: string): string | null {
+  for (const form of byTag(parseHtml(html), 'form')) {
+    if (/post/i.test(form.attrs.method ?? '')) continue
+    const field = byTag(form, 'input').find((input) => /^(?:search|text|)$/i.test(input.attrs.type ?? '') && input.attrs.name)
+    const action = resolveUrl(form.attrs.action || pageUrl, pageUrl)
+    if (!field || !action) continue
+    for (const input of byTag(form, 'input')) if (/hidden/i.test(input.attrs.type ?? '') && input.attrs.name) action.searchParams.set(input.attrs.name, input.attrs.value ?? '')
+    action.searchParams.set(field.attrs.name, 'QQQQ')
+    return action.href.replace('QQQQ', '{q}')
+  }
+  return null
+}
+
+/** Text that only a "prove you are human" page shows. */
+export const isHumanCheck = (html: string): boolean =>
+  /<title>\s*(?:Just a moment|Attention Required|Checking your browser|لحظة)|cf-chl-|challenge-platform\/h\/|_cf_chl_opt|hcaptcha\.com\/1\/api|g-recaptcha-response/i.test(html.slice(0, 60_000)) && html.length < 60_000

@@ -4,7 +4,7 @@ import { normalizeAliases } from '../shared/download-folders'
 import { normalizeEditionFolders } from '../shared/editions'
 import { normalizeAniListMetadata } from '../shared/anilist'
 import { emptyLibrary, type Bookmark, type Chapter, type ChapterKind, type Library, type LibraryRecoveryInfo, type Series, type Variant } from '../shared/types'
-import type { FollowedWork, SourceId } from '../shared/sources'
+import { isSourceId, type FollowedWork } from '../shared/sources'
 import {
   backupPaths,
   isMissingError,
@@ -220,17 +220,15 @@ export function normalizeLibrary(raw: unknown, report?: NormalizationReport): Li
   return library
 }
 
-const SOURCE_IDS: readonly string[] = ['3asq', 'weeb-central', 'mangadex', 'azorafly']
-
 /** A followed work needs a known source, a url and a title; anything else is skipped with a warning. */
 function normalizeFollowedWork(raw: unknown, report?: NormalizationReport): FollowedWork | null {
-  if (!isObject(raw) || !SOURCE_IDS.includes(str(raw.sourceId)) || !nonEmptyString(raw.url) || !nonEmptyString(raw.title)) {
+  if (!isObject(raw) || !isSourceId(raw.sourceId) || !nonEmptyString(raw.url) || !nonEmptyString(raw.title)) {
     reportWarning(report, 'a followed work was incomplete and was skipped')
     return null
   }
   const thumbnail = nonEmptyString(raw.thumbnail) ? raw.thumbnail : null
   const followedAt = num(raw.followedAt) ?? 0
-  return { sourceId: raw.sourceId as SourceId, url: raw.url, title: raw.title, thumbnail, followedAt }
+  return { sourceId: raw.sourceId, url: raw.url, title: raw.title, thumbnail, followedAt }
 }
 
 /* ---------- persistence schema validation ---------- */
