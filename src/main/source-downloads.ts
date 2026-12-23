@@ -16,6 +16,7 @@ import { formatNumber, parseDownloadChapterName } from '../shared/scan-rules'
 import { safeFolderName } from './upscale-jobs'
 
 const JOBS_VERSION = 1
+/** Finished and failed jobs kept in the list. */
 const MAX_JOBS = 30
 const MAX_PAGES = 2000
 /** Chapter pages download this many at a time; files keep their fixed names. */
@@ -148,7 +149,15 @@ export function normalizeDownloadJobs(raw: unknown): StoredSourceDownloadJob[] {
       updatedAt: num('updatedAt') ?? now
     })
   }
-  return jobs.slice(-MAX_JOBS)
+  return trimFinished(jobs)
+}
+
+/** Keep the newest MAX_JOBS finished or failed jobs; waiting and running ones are never dropped. */
+function trimFinished(jobs: StoredSourceDownloadJob[]): StoredSourceDownloadJob[] {
+  const terminal = jobs.filter((job) => job.status === 'done' || job.status === 'error')
+  if (terminal.length <= MAX_JOBS) return jobs
+  const remove = new Set(terminal.slice(0, terminal.length - MAX_JOBS).map((job) => job.id))
+  return jobs.filter((job) => !remove.has(job.id))
 }
 
 function publicJob(job: StoredSourceDownloadJob): SourceDownloadJobState {
@@ -275,10 +284,7 @@ export class SourceDownloadManager {
   }
 
   private trim(): void {
-    const terminal = this.jobs.filter((job) => job.status === 'done' || job.status === 'error')
-    if (terminal.length <= MAX_JOBS) return
-    const remove = new Set(terminal.slice(0, terminal.length - MAX_JOBS).map((job) => job.id))
-    this.jobs = this.jobs.filter((job) => !remove.has(job.id))
+    this.jobs = trimFinished(this.jobs)
   }
 
   private pump(): void {
