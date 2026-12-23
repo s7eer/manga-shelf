@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync, promises as fsp } from 'node:fs'
+import { constants, existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync, promises as fsp } from 'node:fs'
 import { basename, dirname, extname, isAbsolute, join, resolve } from 'node:path'
 import type {
   Library,
@@ -14,6 +14,8 @@ import type {
 } from '../shared/types'
 import { archivePages, folderImages } from './pages'
 import { readEntry } from './zip'
+import { imageSize } from '../shared/image-size'
+import { factorFor, isScreen, type ScreenHeight } from '../shared/upscale-size'
 import { isPathInside } from './upscaler'
 
 /**
@@ -44,6 +46,8 @@ export interface StoredUpscaleJob extends UpscaleJobState {
   workDir: string
   model: UpscalerModel
   scale: UpscalerScale
+  /** Pages are upscaled for a screen this tall, each as far as it needs. Absent = all by `scale`. */
+  screen?: ScreenHeight
 }
 
 export interface UpscaleFolderPlan {
@@ -68,7 +72,7 @@ export interface UpscaleJobManagerOptions {
   readLibrary: () => Library
   defaultOutputRoot: string
   getOutputRoot?: () => string
-  getModel: () => { model: UpscalerModel; scale: UpscalerScale }
+  getModel: () => { model: UpscalerModel; scale: UpscalerScale; screen?: ScreenHeight }
   engine: UpscaleEnginePort
   /** Renders one PDF page in the renderer; absent = PDF chapters cannot be upscaled. */
   requestPdfPage?: (request: UpscalePdfPageRequest) => Promise<{ pageCount: number; png: Uint8Array }>
@@ -208,6 +212,7 @@ export function normalizeUpscaleJobs(raw: unknown): StoredUpscaleJob[] {
       workDir,
       model,
       scale,
+      ...(isScreen(item.screen) && { screen: item.screen }),
       pageCount: pageCount ?? null,
       fileIndex,
       fileCount,
@@ -252,11 +257,36 @@ function publicJob(job: StoredUpscaleJob): UpscaleJobState {
 /* ------------------------------------------------------------------ */
 /* Manager                                                             */
 
+const SCREEN_NAMES: Record<ScreenHeight, string> = { 1080: 'a Full HD screen', 1440: 'a 2K screen', 2160: 'a 4K screen' }
+const HEAD_BYTES = 256 * 1024
+
+/** How far each page of a job goes; a page whose size cannot be read goes by the job's own scale. */
+async function pageFactors(job: StoredUpscaleJob, inputs: string[]): Promise<number[]> {
+  const { screen } = job
+  if (!screen) return inputs.map(() => job.scale)
+  const factors: number[] = []
+  for (const input of inputs) {
+    const handle = await fsp.open(input, 'r')
+    try {
+      const { buffer, bytesRead } = await handle.read(Buffer.alloc(HEAD_BYTES), 0, HEAD_BYTES, 0)
+      const size = imageSize(buffer.subarray(0, bytesRead))
+      const factor = size ? factorFor(size, screen) : job.scale
+      // The strong-lines model only knows 4×.
+      factors.push(factor > 1 && job.model === 'realesrgan-x4plus-anime' ? 4 : factor)
+    } finally {
+      await handle.close()
+    }
+  }
+  return factors
+}
+
 export class UpscaleJobManager {
   readonly file: string
   private readonly options: UpscaleJobManagerOptions
   private jobs: StoredUpscaleJob[]
   private active: StoredUpscaleJob | null = null
+  /** Which pages of the active chapter the engine is working on (from 0): sharp ones are left out. */
+  private activePages: number[] = []
   private processing = false
   private started = false
   private quitting = false
@@ -396,7 +426,9 @@ export class UpscaleJobManager {
     }
 
     const pageCount = chapter.pageCount && chapter.pageCount > 0 ? chapter.pageCount : null
-    const required = estimateUpscaleBytes({ sourceBytes: stat.size, pageCount, kind })
+    const { model, scale, screen } = this.options.getModel()
+    // Pages made for a 4K screen take up to twice the space.
+    const required = estimateUpscaleBytes({ sourceBytes: stat.size, pageCount, kind }) * (screen === 2160 ? 2 : 1)
     const free = await this.freeBytes(outputRoot)
     const space = checkFreeSpace(free, required)
     if (!space.ok) throw new Error(space.message!)
@@ -408,7 +440,6 @@ export class UpscaleJobManager {
 
     const id = randomUUID()
     const plan = planUpscaleFolders(outputRoot, series.title, chapter.label, chapter.key, id)
-    const { model, scale } = this.options.getModel()
     const stamp = this.now()
     const job: StoredUpscaleJob = {
       id,
@@ -424,6 +455,7 @@ export class UpscaleJobManager {
       workDir: plan.workDir,
       model,
       scale,
+      ...(screen && { screen }),
       pageCount,
       fileIndex: 0,
       fileCount: 0,
@@ -511,7 +543,7 @@ export class UpscaleJobManager {
         job.pageCount = Math.max(job.pageCount ?? 0, progress.fileCount)
         job.progress = Math.max(0, Math.min(100, Math.round(progress.progress)))
         if (progress.phase === 'file-error') {
-          const page = progress.fileIndex + 1
+          const page = (this.activePages[progress.fileIndex] ?? progress.fileIndex) + 1
           job.failedPages = [...new Set([...(job.failedPages ?? []), page])].sort((a, b) => a - b)
         }
         job.paused = this.reading
@@ -617,9 +649,16 @@ export class UpscaleJobManager {
       if (!inputs.length) throw new Error('This chapter has no pages to upscale.')
       if (inputs.length > MAX_PAGES) throw new Error(`This chapter is too long (the limit is ${MAX_PAGES} pages).`)
 
+      const factors = await pageFactors(job, inputs)
+      const wanted = inputs.map((_input, index) => index).filter((index) => factors[index] > 1)
+      if (!wanted.length) {
+        throw new Error(`Every page is already sharp enough for ${SCREEN_NAMES[job.screen!]}. To upscale it anyway, choose a larger screen in Settings.`)
+      }
+      this.activePages = wanted
+
       job.stage = 'upscaling'
       job.fileIndex = 0
-      job.fileCount = inputs.length
+      job.fileCount = wanted.length
       job.pageCount = inputs.length
       job.progress = 0
       job.updatedAt = this.now()
@@ -629,17 +668,18 @@ export class UpscaleJobManager {
       const format: UpscaleOutputFormat = 'jpg'
       const result = await this.options.engine.start({
         id: job.id,
-        inputs,
+        inputs: wanted.map((index) => inputs[index]),
         outputDir: plan.engineOutputDir,
         model: job.model,
         scale: job.scale,
+        ...(job.screen && { scales: wanted.map((index) => factors[index] as UpscalerScale) }),
         format
       })
       if (controller.signal.aborted || result.cancelled) throw new CancelledError()
       if (result.error) throw new Error(result.error)
       const failed = result.files.map((file, index) => ({ file, index })).filter((entry) => !entry.file.ok)
       if (failed.length) {
-        job.failedPages = failed.map((entry) => entry.index + 1).slice(0, MAX_PAGES)
+        job.failedPages = failed.map((entry) => wanted[entry.index] + 1).slice(0, MAX_PAGES)
         const first = failed[0].file.error ? ` ${failed[0].file.error}` : ''
         throw new Error(`${failed.length} of ${result.files.length} pages could not be upscaled.${first}`)
       }
@@ -647,14 +687,18 @@ export class UpscaleJobManager {
       job.stage = 'saving'
       job.updatedAt = this.now()
       this.scheduleBroadcast()
+      // Pages that were sharp enough go into the edition as they are; never over another page.
+      for (const [index, input] of inputs.entries()) {
+        if (factors[index] === 1) await fsp.copyFile(input, join(plan.engineOutputDir, basename(input)), constants.COPYFILE_EXCL)
+      }
       // A cancel that arrives just before the finished folder is published still wins.
       if (controller.signal.aborted || this.cancelRequested.has(job.id)) throw new CancelledError()
       await replaceDirectory(plan.engineOutputDir, job.outputDir)
       job.status = 'done'
       job.stage = undefined
-      job.pageCount = result.files.length
-      job.fileCount = result.files.length
-      job.fileIndex = Math.max(0, result.files.length - 1)
+      job.pageCount = inputs.length
+      job.fileCount = inputs.length
+      job.fileIndex = Math.max(0, inputs.length - 1)
       job.progress = 100
       job.paused = false
       job.error = undefined

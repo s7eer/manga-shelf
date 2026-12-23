@@ -1,4 +1,6 @@
-import type { ChapterTranslation, TranslateReply, TranslateRequest, TranslationKey, TranslatorId, TranslatorStatus } from './translate'
+import type { TranslatePrefs } from './translate-prefs'
+import type { ScreenHeight } from './upscale-size'
+import type { TranslationSample, ChapterTranslation, TranslateReply, TranslateRequest, TranslationKey, TranslatorId, TranslatorStatus } from './translate'
 import type { AniListMetadata, AniListProgressInput, AniListQuery, AniListSearchResult, AniListStatus, AniListSyncState } from './anilist'
 import type { ComicVineStatus, CoverDownloadProgress, CoverDownloadResult, LookupResult, OnlineSearch, VolumeMapSource } from './online'
 import type { MangaDexSharpenInput, MangaDexSharpenResult, MangaDexFillInput, MangaDexFillResult, MangaDexSplitFound, MangaDexSplitInput } from './mangadex'
@@ -233,6 +235,10 @@ export interface AppSettings {
   enhanceWhileReading?: boolean
   /** Which AI account translates chapters. Absent = not used yet. */
   translator?: TranslatorId
+  /** How translated chapters sound and look. Absent = the usual choices. */
+  translate?: TranslatePrefs
+  /** The screen height pages are upscaled for. Absent = the screen the app is on. */
+  upscaleFor?: ScreenHeight
   /** AniList application client id (from anilist.co/settings/developer). Not a secret. */
   anilistClientId?: string
   /** The connected AniList account, remembered so Settings can show it without a request. */
@@ -283,6 +289,10 @@ export interface UpscalerStatus {
 
 export interface UpscaleSettings {
   outputFolder: string
+  /** The chosen screen, or null to follow the one the app is on. */
+  screen: ScreenHeight | null
+  /** The screen the app is on now. */
+  ownScreen: ScreenHeight
   model: UpscalerModelChoice
   status: UpscalerStatus
 }
@@ -298,6 +308,8 @@ export interface UpscaleJob {
   model?: UpscalerModel
   /** Defaults to 2. realesrgan-x4plus-anime only supports 4. */
   scale?: UpscalerScale
+  /** A scale for each input, in place of the one above. */
+  scales?: UpscalerScale[]
   /** Write every page in this format instead of keeping each input's format. */
   format?: UpscaleOutputFormat
   /**
@@ -575,6 +587,9 @@ export interface MangaShelfApi extends SourceApi, SiteApi {
   /** Ask for an output folder; resolves to the saved settings, or null when cancelled. */
   pickUpscaleOutputFolder(): Promise<UpscaleSettings | null>
   setUpscaleModel(model: UpscalerModelChoice): Promise<UpscaleSettings>
+  setUpscaleScreen(screen: ScreenHeight | null): Promise<UpscaleSettings>
+  /** One JPEG page through the upscaler with the chosen model, to look at in the settings. */
+  tryUpscale(jpeg: Uint8Array): Promise<Uint8Array>
   /** The renderer is ready to render PDF pages for queued jobs. */
   upscaleReady(): void
   onUpscalePageRequest(listener: (request: UpscalePdfPageRequest) => void): () => void
@@ -595,12 +610,17 @@ export interface MangaShelfApi extends SourceApi, SiteApi {
   /* Translation through the reader's own Claude Code or Codex. */
   getTranslatorStatus(): Promise<TranslatorStatus>
   chooseTranslator(id: TranslatorId): Promise<void>
+  getTranslatePrefs(): Promise<TranslatePrefs>
+  /** Saves some of the choices; answers with all of them. */
+  setTranslatePrefs(change: Partial<TranslatePrefs>): Promise<TranslatePrefs>
   loadTranslation(key: TranslationKey): Promise<ChapterTranslation | null>
   saveTranslation(key: TranslationKey, translation: ChapterTranslation): Promise<void>
   /** Also drops the names that chapter brought to its work. */
   forgetTranslation(key: TranslationKey, work: string): Promise<void>
   translatePages(request: TranslateRequest): Promise<TranslateReply>
   cancelTranslation(): void
+  loadTranslationSample(): Promise<TranslationSample | null>
+  saveTranslationSample(sample: TranslationSample): Promise<void>
 }
 
 export const emptyLibrary = (): Library => ({

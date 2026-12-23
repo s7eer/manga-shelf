@@ -63,3 +63,9 @@ export async function pageView(page, selector) {
   await page.click(selector)
   await page.click('#reader-view')
 }
+
+/** Open the settings page at one of its sections. */
+export async function openSettings(page, section) {
+  await page.click('[data-testid=topbar-settings]')
+  await page.click(`[data-testid=settings-${section}]`)
+}

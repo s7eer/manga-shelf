@@ -3,7 +3,7 @@
 // small chapters; the real manga folder is only read.
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { launchApp, ROOT } from './harness.mjs'
+import { launchApp, ROOT, openSettings } from './harness.mjs'
 
 const ok = (cond, label) => { console.log(`${cond ? 'PASS' : 'FAIL'}  ${label}`); if (!cond) process.exitCode = 1 }
 const SOURCE = 'D:/Manga/TokyoGhoulRe'
@@ -19,14 +19,14 @@ copyFileSync(join(SOURCE, smallest[0]), join(WATCH, smallest[0]))
 
 // 1) Settings dialog + window size.
 let { app, page } = await launchApp({ fresh: true, userData: USER_DATA, pick: WATCH })
-await page.click('button:has-text("Settings")')
+await openSettings(page, 'reading')
 const box = page.locator('label:has-text("Smooth animations") input[type=checkbox]')
-ok(await box.count() === 1 && !(await box.isChecked()), 'Settings dialog shows "Smooth animations" off by default')
+ok(await box.count() === 1 && !(await box.isChecked()), 'Settings shows "Smooth animations" off by default')
 await box.check()
 await page.waitForTimeout(400)
 const saved = JSON.parse(readFileSync(join(USER_DATA, 'settings.json'), 'utf8'))
 ok(saved.gpuAcceleration === true, 'turning it on saves gpuAcceleration: true')
-ok(await page.locator('dialog[open] button:has-text("Restart")').count() === 1, '"Restart now" appears')
+ok(await page.locator('#settings button:has-text("Restart")').count() === 1, '"Restart now" appears')
 await box.uncheck()
 await page.waitForTimeout(400)
 ok(JSON.parse(readFileSync(join(USER_DATA, 'settings.json'), 'utf8')).gpuAcceleration === false, 'turning it off saves false')

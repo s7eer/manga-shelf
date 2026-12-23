@@ -27,7 +27,8 @@ import type { DownloadChapter, DownloadFolderStatus, DownloadSeriesEvent, Downlo
 import type { ComicVineStatus, CoverDownloadProgress, CoverDownloadResult, LookupResult, OnlineSearch } from '../shared/online'
 import type { MangaDexSharpenInput, MangaDexSharpenResult, MangaDexFillInput, MangaDexFillResult, MangaDexSplitFound, MangaDexSplitInput } from '../shared/mangadex'
 import type { AniListProgressInput, AniListQuery, AniListSearchResult, AniListStatus, AniListSyncState } from '../shared/anilist'
-import type { ChapterTranslation, TranslateReply, TranslatorStatus } from '../shared/translate'
+import type { TranslatePrefs } from '../shared/translate-prefs'
+import type { ChapterTranslation, TranslateReply, TranslationSample, TranslatorStatus } from '../shared/translate'
 import type { SiteCheck, SiteInfo, SiteStep, SiteStepState } from '../shared/sites'
 import type { SourceInfo, SourceListing, SourceMangaDetails, SourceChapterPages, SourceDownloadJobState, SourceDownloadRequest } from '../shared/sources'
 
@@ -169,6 +170,8 @@ const api: MangaShelfApi = {
   pickUpscaleOutputFolder: () => ipcRenderer.invoke('upscaler:pick-output') as Promise<UpscaleSettings | null>,
   setUpscaleModel: (model: UpscalerModelChoice) =>
     ipcRenderer.invoke('upscaler:set-model', model) as Promise<UpscaleSettings>,
+  tryUpscale: (jpeg) => ipcRenderer.invoke('upscaler:try', jpeg) as Promise<Uint8Array>,
+  setUpscaleScreen: (screen) => ipcRenderer.invoke('upscaler:set-screen', screen) as Promise<UpscaleSettings>,
   upscaleReady: () => ipcRenderer.send('upscale:ready'),
   onUpscalePageRequest: (listener) => {
     const handler = (_event: unknown, request: UpscalePdfPageRequest) => listener(request)
@@ -191,11 +194,15 @@ const api: MangaShelfApi = {
   clearEnhanceCache: () => ipcRenderer.invoke('enhance:clear-cache') as Promise<EnhanceCacheStats>,
   getTranslatorStatus: () => ipcRenderer.invoke('translate:state') as Promise<TranslatorStatus>,
   chooseTranslator: (id) => ipcRenderer.invoke('translate:choose', id) as Promise<void>,
+  getTranslatePrefs: () => ipcRenderer.invoke('translate:prefs') as Promise<TranslatePrefs>,
+  setTranslatePrefs: (change) => ipcRenderer.invoke('translate:set-prefs', change) as Promise<TranslatePrefs>,
   loadTranslation: (key) => ipcRenderer.invoke('translate:load', key) as Promise<ChapterTranslation | null>,
   saveTranslation: (key, translation) => ipcRenderer.invoke('translate:save', key, translation) as Promise<void>,
   forgetTranslation: (key, work) => ipcRenderer.invoke('translate:forget', key, work) as Promise<void>,
   translatePages: (request) => ipcRenderer.invoke('translate:pages', request) as Promise<TranslateReply>,
   cancelTranslation: () => ipcRenderer.send('translate:cancel'),
+  loadTranslationSample: () => ipcRenderer.invoke('translate:load-sample') as Promise<TranslationSample | null>,
+  saveTranslationSample: (sample) => ipcRenderer.invoke('translate:save-sample', sample) as Promise<void>,
   listSources: () => ipcRenderer.invoke('sources:list') as Promise<SourceInfo[]>,
   browseSource: (sourceId, page) => ipcRenderer.invoke('sources:browse', sourceId, page) as Promise<LookupResult<SourceListing>>,
   searchSource: (sourceId, query) =>

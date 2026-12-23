@@ -44,6 +44,17 @@ function makeLibrary(seriesRoot: string): Library {
   return library
 }
 
+/** Only the header of a PNG: enough to read its size. */
+const makePng = (width: number, height: number): Buffer => {
+  const bytes = Buffer.alloc(33)
+  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(bytes)
+  bytes.writeUInt32BE(13, 8)
+  bytes.write('IHDR', 12, 'latin1')
+  bytes.writeUInt32BE(width, 16)
+  bytes.writeUInt32BE(height, 20)
+  return bytes
+}
+
 function fakeEngine(delayMs = 0): UpscaleEnginePort {
   return {
     detectUpscaler: async () => ({ available: true, gpuName: 'Fake Vulkan GPU' }),
@@ -213,6 +224,36 @@ describe('UpscaleJobManager', () => {
     const restarted = makeManager(fakeEngine())
     expect(restarted.list()).toHaveLength(1)
     expect(restarted.list()[0].status).toBe('done')
+  })
+
+  it('upscales each page as far as the screen needs and keeps sharp pages as they are', async () => {
+    const chapter = join(seriesRoot, 'Chapter 1')
+    writeFileSync(join(chapter, '001.png'), makePng(728, 1087))
+    writeFileSync(join(chapter, '002.png'), makePng(1700, 2400))
+    writeFileSync(join(chapter, '003.png'), makePng(400, 600))
+    let asked: { inputs: string[]; scales?: number[] } | undefined
+    const engine = fakeEngine()
+    const spying: UpscaleEnginePort = { ...engine, start: (raw) => { asked = raw as typeof asked; return engine.start(raw) } }
+    const manager = makeManager(spying, undefined, { getModel: () => ({ model: 'realesr-animevideov3', scale: 2, screen: 1440 }) })
+    manager.startProcessing()
+    await manager.start('series-1', '1')
+    await manager.whenIdle()
+    expect(asked?.inputs.map((input) => basename(input))).toEqual(['001.png', '003.png'])
+    expect(asked?.scales).toEqual([2, 4])
+    expect(manager.list()[0]).toMatchObject({ status: 'done', pageCount: 3 })
+    const out = join(outputRoot, 'Test Series', 'Chapter 1')
+    expect(readFileSync(join(out, '002.png')).equals(readFileSync(join(chapter, '002.png')))).toBe(true)
+    expect(existsSync(join(out, '001.jpg')) && existsSync(join(out, '003.jpg'))).toBe(true)
+  })
+
+  it('says so when every page is sharp enough already, and changes nothing', async () => {
+    for (const name of ['001.png', '002.png']) writeFileSync(join(seriesRoot, 'Chapter 1', name), makePng(1700, 2400))
+    const manager = makeManager(fakeEngine(), undefined, { getModel: () => ({ model: 'realesr-animevideov3', scale: 2, screen: 1080 }) })
+    manager.startProcessing()
+    await manager.start('series-1', '1')
+    await manager.whenIdle()
+    expect(manager.list()[0]).toMatchObject({ status: 'failed', error: expect.stringContaining('already sharp enough for a Full HD screen') })
+    expect(existsSync(join(outputRoot, 'Test Series', 'Chapter 1'))).toBe(false)
   })
 
   it('resumes a job that was running when the app last closed', async () => {

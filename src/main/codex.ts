@@ -4,7 +4,7 @@ import { delimiter, join } from 'node:path'
 import type { TranslateReply, TranslatorState } from '../shared/translate'
 import { AiProgram, jsonLines, type AiCommand, type AiRun } from './ai-program'
 import { replyFrom, type Engine } from './translate-engine'
-import { ANSWER_SCHEMA, CHATGPT_PROMPT, chatgptMessage, codexArgs, type Question } from './translate-prompt'
+import { ANSWER_SCHEMA, chatgptMessage, chatgptPrompt, codexArgs, type Question } from './translate-prompt'
 
 /** Translating with the person's own ChatGPT plan, through the Codex program they installed. */
 
@@ -73,7 +73,7 @@ export class Codex implements Engine {
       const files = { instructions: join(folder, 'instructions.txt'), schema: join(folder, 'answer.json') }
       const images = question.tiles.map((_tile, index) => join(folder, `${String(index + 1).padStart(2, '0')}.jpg`))
       await Promise.all([
-        fsp.writeFile(files.instructions, CHATGPT_PROMPT, 'utf8'),
+        fsp.writeFile(files.instructions, chatgptPrompt(question), 'utf8'),
         fsp.writeFile(files.schema, JSON.stringify(ANSWER_SCHEMA), 'utf8'),
         ...question.tiles.map((tile, index) => fsp.writeFile(images[index], tile.jpeg))
       ])

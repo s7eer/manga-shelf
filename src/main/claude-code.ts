@@ -51,7 +51,7 @@ export class ClaudeCode implements Engine {
 
   async ask(question: Question, timeoutMs: number, signal: AbortSignal): Promise<TranslateReply> {
     if (!this.program.installed()) return { ok: false, reason: 'not-installed', message: 'Claude Code is not installed on this computer.' }
-    return readClaudeRun(await this.program.run(claudeArgs(), claudeMessage(question), timeoutMs, signal), question)
+    return readClaudeRun(await this.program.run(claudeArgs(question), claudeMessage(question), timeoutMs, signal), question)
   }
 
   stopAll(): void { this.program.stopAll() }

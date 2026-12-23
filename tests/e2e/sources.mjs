@@ -2,7 +2,7 @@
 // auto-import folder. All fixtures are generated under .tmp/sources and only read by the app.
 import { mkdirSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { launchApp, ROOT, shot, goHome } from './harness.mjs'
+import { launchApp, ROOT, shot, goHome, openSettings } from './harness.mjs'
 import { makePng, makeZip } from './fixtures.mjs'
 
 const ok = (cond, label) => { console.log(`${cond ? 'PASS' : 'FAIL'}  ${label}`); if (!cond) process.exitCode = 1 }
@@ -149,7 +149,7 @@ ok(await page.locator('[data-chapter="1"]').count() === 1, 'back to the volume a
 
 // 5) Auto-import folder.
 await goHome(page)
-await page.click('button:has-text("Settings")')
+await openSettings(page, 'library')
 await page.click('[data-testid=choose-auto-import]')
 await page.waitForFunction((inbox) => document.querySelector('[data-testid=auto-import-path]')?.textContent === inbox, INBOX, { timeout: 5000 }).catch(() => {})
 ok(await page.textContent('[data-testid=auto-import-path]') === INBOX, 'auto-import folder saved')

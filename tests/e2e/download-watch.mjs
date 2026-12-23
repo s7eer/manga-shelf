@@ -6,7 +6,7 @@ import {
   appendFileSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync
 } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { launchApp, ROOT, shot, goHome } from './harness.mjs'
+import { launchApp, ROOT, shot, goHome, openSettings } from './harness.mjs'
 import { makePng, makeZip } from './fixtures.mjs'
 
 const ok = (cond, label) => { console.log(`${cond ? 'PASS' : 'FAIL'}  ${label}`); if (!cond) process.exitCode = 1 }
@@ -73,8 +73,8 @@ async function addLibrarySeries(app, page, folder, title) {
   await page.waitForTimeout(500)
 }
 
-async function openSettings(page) {
-  await page.click('button:has-text("Settings")')
+async function openFolders(page) {
+  await openSettings(page, 'library')
   await page.waitForSelector('[data-testid=download-folders]', { timeout: 10000 })
 }
 
@@ -99,7 +99,7 @@ await addLibrarySeries(app, page, LIB_B, B_TITLE)
 ok(await page.locator('.series-card').count() === 2, 'two library series are ready')
 
 // ---------- 2) Link the download folder; the series layout is detected and shown.
-await openSettings(page)
+await openFolders(page)
 ok((await text(page, '[data-testid=download-folders]')).includes('No download folder linked yet.'), 'Settings offers download folders')
 await page.click('[data-testid=choose-download-folder]')
 await page.waitForFunction((path) => document.querySelector('[data-testid=download-folder-path]')?.textContent === path, DL, { timeout: 15000 }).catch(() => {})
@@ -199,7 +199,7 @@ ok(!!mapping && mapping === aId,
 // ---------- 7) The folder disappears and comes back: shown, no crash, chapters kept.
 renameSync(DL, DL_OFF)
 ok(await waitNotice(page, /Download folder not found/, 15000), 'a disconnected download folder is reported')
-await openSettings(page)
+await openFolders(page)
 await page.waitForSelector('[data-testid=download-folder-missing]', { timeout: 15000 }).catch(() => {})
 ok(await page.locator('[data-testid=download-folder-missing]').count() === 1, 'Settings shows the folder as missing')
 ok((await text(page, '[data-testid=download-folder-missing]')).includes('not found'), 'the missing message is friendly')
@@ -220,7 +220,7 @@ ok(await page.locator('[data-testid=error-fallback]').count() === 0, 'no error s
 
 // ---------- 8) A flat download folder: "<Series> - Ch 12.cbz" files.
 writeFileSync(join(FLAT, 'Tokyo Ghoul re - Ch. 8.cbz'), cbz(2))
-await openSettings(page)
+await openFolders(page)
 await page.uncheck('[data-testid=auto-lookup-online]').catch(() => {})
 await app.evaluate((_electron, value) => { process.env.MANGA_SHELF_PICK_DOWNLOAD = value }, FLAT)
 await page.click('[data-testid=choose-download-folder]')

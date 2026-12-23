@@ -4,7 +4,7 @@
 // and that an offline MangaDex stays quiet.
 import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { launchApp, ROOT, shot } from './harness.mjs'
+import { launchApp, ROOT, shot, openSettings } from './harness.mjs'
 import { startFakeMangaDex } from './fake-mangadex.mjs'
 
 const ok = (cond, label) => { console.log(`${cond ? 'PASS' : 'FAIL'}  ${label}`); if (!cond) process.exitCode = 1 }
@@ -67,7 +67,7 @@ const env = {
 
 // ---------- 1) Automatic: ComicVine gives volume 1, MangaDex fills 2..16.
 let { app, page } = await launchApp({ fresh: true, userData: USER_DATA, pick: SOURCE, env })
-await page.click('[data-testid=topbar-settings]')
+await openSettings(page, 'accounts')
 await page.fill('[data-testid=comicvine-key]', KEY)
 await page.click('[data-testid=test-key]')
 await waitText(page, '[data-testid=key-message]', /works and is saved/)

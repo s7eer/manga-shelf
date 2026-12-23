@@ -205,3 +205,24 @@ test('the encrypted ComicVine key is stored but never returned with the settings
     rmSync(directory, { recursive: true, force: true })
   }
 })
+
+test('translation choices and the screen to upscale for survive a restart, and nonsense is dropped', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'manga-settings-'))
+  try {
+    const store = new SettingsStore(directory)
+    store.load()
+    store.setTranslatePrefs({ style: 'saudi', notes: 'أ', font: 'plex', size: 'large' })
+    store.setUpscaleFor(2160)
+    const reloaded = new SettingsStore(directory).load()
+    expect(reloaded.translate).toEqual({ style: 'saudi', notes: 'أ', font: 'plex', size: 'large' })
+    expect(reloaded.upscaleFor).toBe(2160)
+    store.setUpscaleFor(null)
+    expect(new SettingsStore(directory).load().upscaleFor).toBeUndefined()
+    writeFileSync(store.file, JSON.stringify({ translate: { style: 'x', font: 3 }, upscaleFor: 7 }))
+    const odd = new SettingsStore(directory).load()
+    expect(odd.translate).toEqual({ style: 'balanced', notes: '', font: 'baloo', size: 'medium' })
+    expect(odd.upscaleFor).toBeUndefined()
+  } finally {
+    rmSync(directory, { recursive: true, force: true })
+  }
+})

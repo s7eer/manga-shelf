@@ -3,6 +3,7 @@ import { promises as fsp } from 'node:fs'
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import type { TranslatorId } from '../shared/translate'
+import type { TranslatePrefs } from '../shared/translate-prefs'
 import type { AiCommand } from './ai-program'
 import { ClaudeCode, findClaude } from './claude-code'
 import { Codex, findCodex } from './codex'
@@ -13,6 +14,7 @@ export interface TranslateIpcOptions {
   userData: string
   isAllowedFile(path: string): boolean
   choice: { get(): TranslatorId | null; set(id: TranslatorId): void }
+  prefs: { get(): TranslatePrefs; set(prefs: TranslatePrefs): void }
   /** Development only: scripts that answer in place of the AI programs. With any, no real one is used. */
   fakes?: Partial<Record<TranslatorId, string>>
 }
@@ -36,6 +38,7 @@ export function registerTranslation(options: TranslateIpcOptions): () => void {
     directory,
     engines,
     choice: options.choice,
+    prefs: options.prefs,
     fileStamp: async (sourceUrl) => {
       const source = parseEnhanceSource(sourceUrl, options.isAllowedFile)
       if (!source) return ''
@@ -45,10 +48,14 @@ export function registerTranslation(options: TranslateIpcOptions): () => void {
   })
   ipcMain.handle('translate:state', () => translator.status())
   ipcMain.handle('translate:choose', (_event, id: unknown) => translator.choose(id))
+  ipcMain.handle('translate:prefs', () => translator.prefs())
+  ipcMain.handle('translate:set-prefs', (_event, change: unknown) => translator.setPrefs(change))
   ipcMain.handle('translate:load', (_event, key: unknown) => translator.load(key))
   ipcMain.handle('translate:save', (_event, key: unknown, value: unknown) => translator.save(key, value))
   ipcMain.handle('translate:forget', (_event, key: unknown, work: unknown) => translator.forget(key, work))
   ipcMain.handle('translate:pages', (_event, request: unknown) => translator.translate(request))
+  ipcMain.handle('translate:load-sample', () => translator.loadSample())
+  ipcMain.handle('translate:save-sample', (_event, sample: unknown) => translator.saveSample(sample))
   ipcMain.on('translate:cancel', () => translator.cancel())
   return () => { for (const engine of Object.values(engines)) engine.stopAll() }
 }

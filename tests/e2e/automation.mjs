@@ -6,7 +6,7 @@ import {
   copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync
 } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { launchApp, ROOT, shot } from './harness.mjs'
+import { launchApp, ROOT, shot, openSettings } from './harness.mjs'
 
 const ok = (cond, label) => { console.log(`${cond ? 'PASS' : 'FAIL'}  ${label}`); if (!cond) process.exitCode = 1 }
 const SOURCE = 'D:/Manga/TokyoGhoulRe'
@@ -52,7 +52,7 @@ function dropSeries(target, name, staging) {
 }
 
 async function enableAutoImport(page) {
-  await page.click('button:has-text("Settings")')
+  await openSettings(page, 'library')
   await page.waitForSelector('[data-testid=choose-auto-import]')
   await page.click('[data-testid=choose-auto-import]')
   await page.waitForSelector('[data-testid=auto-import-path]:has-text("automation-import")')
@@ -73,6 +73,7 @@ let { app, page } = await launchApp({
 })
 await enableAutoImport(page)
 ok(await page.isChecked('[data-testid=auto-lookup-online]'), 'automatic online lookup is on by default')
+await page.click('[data-testid=settings-accounts]')
 await page.fill('[data-testid=comicvine-key]', KEY)
 await page.click('[data-testid=test-key]')
 await waitText(page, '[data-testid=key-message]', /works and is saved/)
@@ -124,7 +125,7 @@ const mystery = library.series.find((series) => series.title === 'Automation Mys
 ok(!!mystery && !mystery.volumeMap && !mystery.customCovers, 'nothing was applied to the unmatched series')
 
 // ---------- 3) Existing series: "Find online info for all series" runs the same rules with progress.
-await page.click('button:has-text("Settings")')
+await openSettings(page, 'library')
 await page.waitForSelector('[data-testid=find-online-all-button]')
 await page.click('[data-testid=find-online-all-button]')
 const progressSeen = await waitText(page, '[data-testid=find-online-progress]', /Looking up|updated/, 10000).then(() => true).catch(() => false)
@@ -151,7 +152,7 @@ mkdirSync(OFFLINE_IMPORT, { recursive: true })
     MANGA_SHELF_AUTO_IMPORT_DEBOUNCE: '300'
   }
 }))
-await page.click('button:has-text("Settings")')
+await openSettings(page, 'library')
 await page.waitForSelector('[data-testid=choose-auto-import]')
 await page.click('[data-testid=choose-auto-import]')
 await page.waitForSelector('[data-testid=auto-import-path]:has-text("automation-offline-import")')

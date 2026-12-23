@@ -2,11 +2,12 @@ import {
   PAGE_MAX, TILES_PER_REQUEST,
   type ChapterTranslation, type TranslatedLine, type TranslateFailure, type TranslateTile, type TranslatorId
 } from '../../../shared/translate'
+import { DEFAULT_TRANSLATE_PREFS, type Lettering } from '../../../shared/translate-prefs'
 import { friendlyMessage } from '../pdf/sources'
 import { hasBackend } from '../state/library'
 import { makeOverlay, type Patch } from './overlay'
 import { openPage, pageTiles, type PageReader } from './page-image'
-import { contextFor, onPage, pageOrder, type Slice } from './pages'
+import { TALL, contextFor, onPage, pageOrder, type Slice } from './pages'
 
 /**
  * Translations in the reader: what is saved for each chapter, the one being
@@ -35,6 +36,28 @@ interface Piece {
   tile: TranslateTile
 }
 
+/** Keep one ordinary page with a handful of lines, to show the lettering choices on in the settings. */
+async function keepSample(reader: PageReader, doc: ChapterTranslation): Promise<void> {
+  const score = (count: number): number => (count > 9 ? 9.5 - count / 10 : count)
+  const pages = Object.entries(doc.pages).filter(([, lines]) => lines.length).sort(([, a], [, b]) => score(b.length) - score(a.length))
+  for (const [number, lines] of pages.slice(0, 3)) {
+    try {
+      const page = await openPage(reader, Number(number))
+      try {
+        if (page.height > page.width * TALL || page.width > page.height) continue
+        const canvas = page.part(0, page.height)
+        const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.88))
+        canvas.width = 0
+        if (!blob) continue
+        await window.mangaShelf.saveTranslationSample({ jpeg: new Uint8Array(await blob.arrayBuffer()), lines })
+        return
+      } finally {
+        page.close()
+      }
+    } catch { /* The page is gone: the drawn example is shown instead. */ }
+  }
+}
+
 const OVERLAYS_KEPT = 12
 const REQUESTS_AT_ONCE = 3
 const EMPTY: ChapterState = { doc: null, working: false, failure: null }
@@ -47,6 +70,10 @@ class TranslationStore {
   private job: string | null = null
   private stopping = false
   private shown = true
+  /** The settings have a page to show the lettering on, or it was looked for. */
+  private sampleKept = false
+  /** The font and size, read from the settings when the first translation is shown. */
+  private lettering: Promise<Lettering> | null = null
 
   subscribe = (listener: () => void): (() => void) => {
     this.listeners.add(listener)
@@ -66,15 +93,31 @@ class TranslationStore {
   busyElsewhere = (sourceUrl: string | undefined): boolean => this.job !== null && this.job !== sourceUrl
 
   /** Look for a saved translation of a chapter that was just opened. */
-  async open({ sourceUrl, pageCount }: PageReader): Promise<void> {
+  async open({ sourceUrl, pageCount, webImages }: PageReader): Promise<void> {
     if (!hasBackend() || this.chapters.get(sourceUrl)?.doc || this.job === sourceUrl) return
     const doc = await window.mangaShelf.loadTranslation({ sourceUrl, pageCount }).catch(() => null)
     if (doc && !this.chapters.get(sourceUrl)?.doc) this.update(sourceUrl, { doc })
+    if (doc && !this.sampleKept) {
+      this.sampleKept = true
+      if (!(await window.mangaShelf.loadTranslationSample().catch(() => null))) void keepSample({ sourceUrl, pageCount, webImages }, doc)
+    }
   }
 
   /** The pictures to lay over a page, once they are ready (see prepare). */
   overlay(sourceUrl: string, page: number): Patch[] | undefined {
     return this.overlays.get(keyOf(sourceUrl, page))?.patches ?? undefined
+  }
+
+  /** Another font or size was chosen: every page is lettered again from its saved lines. */
+  setLettering(lettering: Lettering): void {
+    this.lettering = Promise.resolve(lettering)
+    this.overlays.clear()
+    this.notify()
+  }
+
+  private chosenLettering(): Promise<Lettering> {
+    this.lettering ??= window.mangaShelf.getTranslatePrefs().catch(() => DEFAULT_TRANSLATE_PREFS)
+    return this.lettering
   }
 
   prepare(reader: PageReader, page: number): void {
@@ -83,7 +126,7 @@ class TranslationStore {
     if (!lines?.length || this.overlays.get(key)?.lines === lines) return
     const entry = { lines, patches: null as Patch[] | null }
     this.overlays.set(key, entry)
-    void makeOverlay(reader, page, lines).then((patches) => {
+    void this.chosenLettering().then((lettering) => makeOverlay(reader, page, lines, lettering)).then((patches) => {
       if (this.overlays.get(key) !== entry) return
       // Newest last; the oldest pictures no longer on screen are let go.
       this.overlays.delete(key)
@@ -160,6 +203,8 @@ class TranslationStore {
     } finally {
       if (Object.keys(doc.pages).length) await window.mangaShelf.saveTranslation({ sourceUrl, pageCount }, doc).catch(() => {})
       this.job = null
+      this.sampleKept = true
+      void keepSample(reader, doc)
       this.update(sourceUrl, { doc: { ...doc }, working: false, failure: outcome.failure })
     }
   }

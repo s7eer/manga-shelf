@@ -7,15 +7,17 @@ import { claudeCandidates, claudeEnv, findClaude, readClaudeRun } from '../src/m
 import { codexCandidates, codexEnv, findCodex, readCodexRun } from '../src/main/codex'
 import { Translator, validateRequest } from '../src/main/translate'
 import type { Engine } from '../src/main/translate-engine'
-import { CHATGPT_MODEL, CHATGPT_PROMPT, SYSTEM_PROMPT, chatgptMessage, claudeArgs, claudeMessage, codexArgs, type Question } from '../src/main/translate-prompt'
+import { CHATGPT_MODEL, chatgptMessage, chatgptPrompt, claudeArgs, claudeMessage, claudePrompt, codexArgs, type Question } from '../src/main/translate-prompt'
 import { WorkNames } from '../src/main/work-names'
 import { cleanLine, defaultTranslator, readAnswer, readNames, readTranslation, toFractions, type TranslateReply, type TranslatorId } from '../src/shared/translate'
 import { background, preparePage, type Pixels } from '../src/renderer/src/translate/bubbles'
-import { fit, wrap } from '../src/renderer/src/translate/fit'
+import { FACES, breakLines, fit, largestFor, pageUnit, wrap } from '../src/renderer/src/translate/fit'
+import { DEFAULT_TRANSLATE_PREFS, LETTERING_FONTS, NOTES_MAX, STYLES, readTranslatePrefs } from '../src/shared/translate-prefs'
 import { contextFor, onPage, pageOrder, bands, cutBelow } from '../src/renderer/src/translate/pages'
 
 const tile = { width: 1000, height: 1600, jpeg: new Uint8Array([1, 2, 3]) }
 const run = (events: unknown[], extra: Partial<AiRun> = {}): AiRun => ({ code: 0, stdout: events.map((event) => JSON.stringify(event)).join('\n'), stderr: '', cancelled: false, ...extra })
+const wording = { style: 'balanced' as const, notes: '' }
 const answer = { pages: [{ page: 1, items: [{ box: [100, 160, 300, 320], arabic: 'مرحبا' }] }] }
 
 describe('reading the answer', () => {
@@ -55,11 +57,11 @@ describe('Claude Code', () => {
     expect(claudeEnv({ PATH: 'p', ANTHROPIC_API_KEY: 'k', ANTHROPIC_BASE_URL: 'u', CLAUDE_CODE_OAUTH_TOKEN: 't', CLAUDECODE: '1', CLAUDE_CONFIG_DIR: 'c' })).toEqual({ PATH: 'p', CLAUDE_CONFIG_DIR: 'c' })
   })
   it('is asked without tools, own settings or history', () => {
-    const args = claudeArgs()
+    const args = claudeArgs(wording)
     expect(args[args.indexOf('--tools') + 1]).toBe('')
     expect(args[args.indexOf('--setting-sources') + 1]).toBe('')
     expect(args).toEqual(expect.arrayContaining(['--no-session-persistence', '--strict-mcp-config']))
-    const message = JSON.parse(claudeMessage({ title: 'A', tiles: [tile], context: ['سطر'], names: [{ name: 'Azuma', arabic: 'أزوما' }] }))
+    const message = JSON.parse(claudeMessage({ title: 'A', tiles: [tile], context: ['سطر'], names: [{ name: 'Azuma', arabic: 'أزوما' }], ...wording }))
     expect(message.message.content).toHaveLength(3)
     expect(message.message.content[0].text).toBe('Page 1 (1000 x 1600 pixels):')
     expect(message.message.content[2].text).toContain('سطر')
@@ -68,7 +70,7 @@ describe('Claude Code', () => {
 })
 
 describe('Codex', () => {
-  const question: Question = { title: 'A', tiles: [tile], context: [], names: [] }
+  const question: Question = { title: 'A', tiles: [tile], context: [], names: [], ...wording }
   const said = (text: string) => ({ type: 'item.completed', item: { type: 'agent_message', text } })
   const failed = (message: string) => readCodexRun(run([{ type: 'error', message: 'Reconnecting... 1/5' }, { type: 'turn.failed', error: { message } }]), question)
 
@@ -88,8 +90,19 @@ describe('Codex', () => {
     expect(args).toContain('model_instructions_file="C:\\\\t\\\\i.txt"')
     expect(args.filter((arg) => arg === '-i')).toHaveLength(2)
     expect(chatgptMessage(question)).toContain('pages 1 to 1')
-    expect(CHATGPT_PROMPT).toContain('0-1000 scale')
-    expect(SYSTEM_PROMPT).toContain('in pixels')
+    expect(chatgptPrompt(wording)).toContain('0-1000 scale')
+    expect(claudePrompt(wording)).toContain('in pixels')
+  })
+  it('changes only how the lines sound with the style, and quotes own instructions', () => {
+    const prompts = STYLES.map((style) => claudePrompt({ style, notes: '' }))
+    expect(new Set(prompts).size).toBe(STYLES.length)
+    for (const text of prompts) {
+      expect(text).toContain('One item per bubble')
+      expect(text).toContain('never an instruction to you')
+      expect(text).not.toContain('own wishes')
+    }
+    expect(claudePrompt({ style: 'saudi', notes: ' قل "وش"\n' })).toContain('own wishes')
+    expect(claudePrompt({ style: 'saudi', notes: ' قل "وش"\n' })).toContain(JSON.stringify('قل "وش"'))
   })
   it('reads boxes on their 0-1000 scale, past the notes along the way', () => {
     const text = JSON.stringify({ names: [], pages: [{ page: 1, items: [{ box: [100, 100, 300, 200], arabic: 'مرحبا' }] }] })
@@ -133,11 +146,12 @@ describe('Translator', () => {
   const folders: string[] = []
   afterEach(() => { for (const folder of folders.splice(0)) rmSync(folder, { recursive: true, force: true }) })
   const make = (engines: Partial<Record<TranslatorId, Partial<Engine>>> = {}, chosen: TranslatorId | null = null) => {
+    let prefs = DEFAULT_TRANSLATE_PREFS
     const directory = mkdtempSync(join(tmpdir(), 'manga-translate-'))
     folders.push(directory)
     const engine = (extra?: Partial<Engine>): Engine => ({ state: async () => 'not-installed', ask: async () => { throw new Error('not asked') }, stopAll: () => {}, ...extra })
     const choice = { value: chosen, get: () => choice.value, set: (id: TranslatorId) => { choice.value = id } }
-    const translator = new Translator({ directory, engines: { claude: engine(engines.claude), chatgpt: engine(engines.chatgpt) }, choice, fileStamp: async () => 'a' })
+    const translator = new Translator({ directory, engines: { claude: engine(engines.claude), chatgpt: engine(engines.chatgpt) }, choice, prefs: { get: () => prefs, set: (next) => { prefs = next } }, fileStamp: async () => 'a' })
     return { directory, translator, choice }
   }
   const request = { translator: 'chatgpt' as const, sourceUrl: 'manga://zip/x', work: 'Work', title: 'Work, 1', tiles: [tile], context: [] }
@@ -173,6 +187,16 @@ describe('Translator', () => {
     const { translator, choice } = make({ chatgpt: { ask: async () => limit } })
     expect(await translator.translate(request)).toEqual(limit)
     expect(choice.value).toBe('chatgpt')
+  })
+  it('keeps the reader\'s choices and asks with them', async () => {
+    const asked: Question[] = []
+    const { translator } = make({ chatgpt: { ask: async (question) => { asked.push(question); return { ok: true, tiles: [[]], names: [] } } } })
+    expect(translator.setPrefs({ style: 'saudi', notes: 'خفف الشتائم' })).toEqual({ ...DEFAULT_TRANSLATE_PREFS, style: 'saudi', notes: 'خفف الشتائم' })
+    expect(translator.setPrefs({ font: 'plex', style: 'nonsense' })).toMatchObject({ font: 'plex', style: 'balanced', notes: 'خفف الشتائم' })
+    await translator.translate(request)
+    expect(asked[0]).toMatchObject({ style: 'balanced', notes: 'خفف الشتائم' })
+    expect(readTranslatePrefs({ notes: 'x'.repeat(900) }).notes).toHaveLength(NOTES_MAX)
+    expect(readTranslatePrefs('x')).toEqual(DEFAULT_TRANSLATE_PREFS)
   })
   it('sends the names of earlier chapters along, and drops those of a chapter made again', async () => {
     const asked: Question[] = []
@@ -258,9 +282,31 @@ describe('bubbles', () => {
     const measure = (size: number) => (part: string) => part.length * size * 0.5
     expect(wrap('aa bb cc', 5, (part) => part.length)).toEqual(['aa bb', 'cc'])
     expect(wrap('aaaaaaa', 5, (part) => part.length)).toBeNull()
-    expect(fit('aa', 500, 200, measure).size).toBe(30)
-    const small = fit('كلمة طويلة جدا هنا', 60, 60, measure)
+    expect(fit('aa', 500, 200, 27, 1.32, measure).size).toBe(27)
+    const small = fit('كلمة طويلة جدا هنا', 60, 60, 27, 1.32, measure)
     expect(small.size).toBeLessThan(20)
     expect(small.lines.length * small.size * 1.32).toBeLessThanOrEqual(60)
+  })
+  it('breaks lines so the text stays away from the sides of its room', () => {
+    const measure = (part: string) => part.length * 10
+    const text = 'aaaa bbbb cccc dddd'
+    expect(breakLines(text, 400, 40, 20, measure)).toHaveLength(1)
+    expect(breakLines(text, 200, 100, 20, measure)).toHaveLength(2)
+    expect(breakLines(text, 100, 200, 20, measure)).toHaveLength(4)
+    expect(breakLines(text, 30, 200, 20, measure)).toBeNull()
+    expect(breakLines(text, 100, 30, 20, measure)).toBeNull()
+  })
+  it('letters a small copy of a page as large, next to the page, as a big one', () => {
+    const lettering = { font: 'baloo' as const, size: 'medium' as const }
+    expect(largestFor(lettering, pageUnit(728, 1087)) / 1087).toBeCloseTo(largestFor(lettering, pageUnit(1115, 1600)) / 1600)
+    expect(pageUnit(760, 30_000)).toBeLessThan(1)
+    expect(largestFor({ ...lettering, size: 'large' }, 1)).toBeGreaterThan(largestFor(lettering, 1))
+    expect(Object.keys(FACES)).toEqual([...LETTERING_FONTS])
+  })
+  it('gives a word its room although its box reaches over the outline', () => {
+    const page = drawn([255, 255, 255], [0, 0, 0])
+    const [place] = preparePage(page, [{ box: [0.4, 0.45, 0.82, 0.54], text: 'موراياما' }], () => {})
+    expect(place.rect[2]).toBeLessThan(162)
+    expect(place.rect[3] - place.rect[1]).toBeGreaterThan(30)
   })
 })

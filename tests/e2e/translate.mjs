@@ -5,7 +5,7 @@
 // The test library lives in .tmp and is only read.
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { launchApp, ROOT, shot, goHome, pageView } from './harness.mjs'
+import { launchApp, ROOT, shot, goHome, pageView, openSettings } from './harness.mjs'
 import { deflateSync } from 'node:zlib'
 import { makePng } from './fixtures.mjs'
 
@@ -158,9 +158,36 @@ try {
   await lettered(page)
   ok(asked().length === sent, 'after a restart the saved translation shows without asking')
   await goHome(page)
-  await page.click('button:has-text("Settings")')
+  await openSettings(page, 'translation')
   await page.waitForFunction(() => document.querySelector('[data-testid=translator-state]')?.textContent.startsWith('Ready'))
   ok(true, 'Settings says translation is ready')
+
+  // The lettering: shown on a page the reader translated, and changed without asking again.
+  await page.waitForSelector('[data-testid=lettering-preview][data-drawn=baloo-medium]')
+  ok((await page.textContent('.set-preview')).includes('from a chapter you translated'), 'the lettering is shown on a page of a translated chapter')
+  const preview = () => page.evaluate(() => document.querySelector('[data-testid=lettering-preview]').toDataURL().length)
+  const before = await preview()
+  await page.click('[data-testid=font-plex]')
+  await page.click('[data-testid=size-large]')
+  await page.waitForSelector('[data-testid=lettering-preview][data-drawn=plex-large]')
+  ok(await preview() !== before, 'another font and size show on it right away')
+  await page.click('[data-testid=style-saudi]')
+  await page.fill('[data-testid=translate-notes]', 'خلّ أسماء الهجمات باليابانية')
+  await page.click('.set-wish:has-text("Soften swearing")')
+  await page.waitForTimeout(900)
+  const kept = JSON.parse(readFileSync(join(USER_DATA, 'settings.json'), 'utf8')).translate
+  ok(kept.font === 'plex' && kept.size === 'large' && kept.style === 'saudi' && kept.notes === 'خلّ أسماء الهجمات باليابانية Soften swearing.', `the choices are saved (${JSON.stringify(kept)})`)
+  await shot(page, 'settings-translation')
+  await page.keyboard.press('Escape')
+  await open(page, '1')
+  await page.keyboard.press('Home')
+  await lettered(page)
+  await shot(page, 'translate-page-plex')
+  ok(asked().length === sent, 'a translated chapter shows the new lettering without asking')
+  await goHome(page)
+  await openSettings(page, 'translation')
+  await page.waitForSelector('[data-testid=font-plex][aria-pressed=true]')
+  ok(await page.inputValue('[data-testid=translate-notes]') === kept.notes, 'and the settings show them again')
 
   // The other translator, chosen in the settings.
   await page.click('[data-testid=translator-chatgpt]')
@@ -181,6 +208,7 @@ try {
   await lettered(page)
   const codex = asked(CODEX_LOG)
   ok(codex.map((entry) => entry.images).join() === '24,6' && asked().length === sent, 'ChatGPT translates the chapter, and Claude is not asked')
+  ok(codex.every((entry) => entry.instructions.includes('Saudi') && entry.instructions.includes('خلّ أسماء الهجمات')), 'the style and own instructions go along')
   ok(codex.every((entry) => entry.longest > 0 && entry.longest <= 1200 && entry.key === null), 'with pages at most 1200 px tall and no API key')
   ok(codex[0].last.includes('"Tokio":"توكيو"'), 'names from the chapter Claude translated are sent along')
   ok(codex.flatMap((entry) => entry.files).every((file) => !existsSync(file)), 'the page files made for it are gone')

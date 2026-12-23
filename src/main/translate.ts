@@ -3,8 +3,9 @@ import { promises as fsp } from 'node:fs'
 import { join } from 'node:path'
 import {
   CONTEXT_LINES, TILE_MAX, TILE_MAX_BYTES, TILES_PER_REQUEST, TRANSLATORS, TRANSLATOR_NAMES, cleanLine, defaultTranslator, isTranslator, readTranslation,
-  type ChapterTranslation, type TranslateReply, type TranslateRequest, type TranslationKey, type TranslatorId, type TranslatorState, type TranslatorStatus
+  type ChapterTranslation, type TranslationSample, type TranslateReply, type TranslateRequest, type TranslationKey, type TranslatorId, type TranslatorState, type TranslatorStatus
 } from '../shared/translate'
+import { readTranslatePrefs, type TranslatePrefs } from '../shared/translate-prefs'
 import type { Engine } from './translate-engine'
 import { WorkNames } from './work-names'
 
@@ -18,6 +19,7 @@ export interface TranslatorOptions {
   engines: Record<TranslatorId, Engine>
   /** The reader's choice, kept in the settings. Null until there is one. */
   choice: { get(): TranslatorId | null; set(id: TranslatorId): void }
+  prefs: { get(): TranslatePrefs; set(prefs: TranslatePrefs): void }
   /** Size and date of a local chapter's file, so a replaced file is not shown with old lines. */
   fileStamp?: (sourceUrl: string) => Promise<string>
 }
@@ -43,6 +45,16 @@ export class Translator {
     this.options.choice.set(raw)
   }
 
+  prefs(): TranslatePrefs {
+    return this.options.prefs.get()
+  }
+
+  setPrefs(change: unknown): TranslatePrefs {
+    const next = readTranslatePrefs({ ...this.prefs(), ...(change && typeof change === 'object' ? change : {}) })
+    this.options.prefs.set(next)
+    return next
+  }
+
   async load(raw: unknown): Promise<ChapterTranslation | null> {
     const key = validateKey(raw)
     try {
@@ -65,6 +77,29 @@ export class Translator {
     await fsp.rename(temporary, file)
   }
 
+  /** The page the settings show the lettering on: a picture and its lines. */
+  async loadSample(): Promise<TranslationSample | null> {
+    try {
+      const { jpeg, lines } = JSON.parse(await fsp.readFile(this.sampleFile(), 'utf8')) as { jpeg: string; lines: unknown }
+      const checked = readTranslation({ version: 1, pageCount: 1, pages: { 1: lines } }, 1)?.pages[1]
+      return checked?.length ? { jpeg: new Uint8Array(Buffer.from(jpeg, 'base64')), lines: checked } : null
+    } catch {
+      return null
+    }
+  }
+
+  async saveSample(value: unknown): Promise<void> {
+    const sample = value as Partial<TranslationSample> | null
+    const lines = readTranslation({ version: 1, pageCount: 1, pages: { 1: sample?.lines } }, 1)?.pages[1]
+    if (!(sample?.jpeg instanceof Uint8Array) || sample.jpeg.length > TILE_MAX_BYTES || !lines?.length) throw new Error('Not a page.')
+    await fsp.mkdir(this.options.directory, { recursive: true })
+    await fsp.writeFile(this.sampleFile(), JSON.stringify({ jpeg: Buffer.from(sample.jpeg).toString('base64'), lines }), 'utf8')
+  }
+
+  private sampleFile(): string {
+    return join(this.options.directory, 'sample.json')
+  }
+
   /** Forget one chapter's translation, so it can be made again. */
   async forget(raw: unknown, work?: unknown): Promise<void> {
     const key = validateKey(raw)
@@ -85,7 +120,8 @@ export class Translator {
       // Once one has been used it stays the one: signing out never moves a reader to the other account.
       if (!this.options.choice.get()) this.options.choice.set(request.translator)
       const names = await this.names.of(request.work)
-      const reply = await this.options.engines[request.translator].ask({ ...request, names }, RUN_TIMEOUT_MS, control.signal)
+      const { style, notes } = this.prefs()
+      const reply = await this.options.engines[request.translator].ask({ ...request, names, style, notes }, RUN_TIMEOUT_MS, control.signal)
       if (reply.ok) await this.names.add(request.work, chapterId(request.sourceUrl), reply.names).catch(() => {})
       return reply
     } catch (error) {

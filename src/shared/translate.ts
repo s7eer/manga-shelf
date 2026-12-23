@@ -32,6 +32,12 @@ export interface ChapterTranslation {
   pages: Record<string, TranslatedLine[]>
 }
 
+/** One translated page, kept to show the lettering choices on. */
+export interface TranslationSample {
+  jpeg: Uint8Array
+  lines: TranslatedLine[]
+}
+
 /** Which chapter: its source URL (the reader's own key) and page count. */
 export interface TranslationKey {
   sourceUrl: string

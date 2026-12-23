@@ -21,7 +21,8 @@ if (args[0] === 'login') {
   const images = args.flatMap((arg, index) => (arg === '-i' ? [args[index + 1]] : []))
   const sizes = images.map((file) => sizeOf(readFileSync(file)))
   const schema = JSON.parse(readFileSync(args[args.indexOf('--output-schema') + 1], 'utf8'))
-  if (log) appendFileSync(log, JSON.stringify({ images: images.length, longest: Math.max(...sizes.flat()), files: images, asks: schema.required, last: input, key: process.env.OPENAI_API_KEY ?? null }) + '\n')
+  const instructions = readFileSync(JSON.parse(args.find((arg) => arg.startsWith('model_instructions_file=')).slice(24)), 'utf8')
+  if (log) appendFileSync(log, JSON.stringify({ instructions, images: images.length, longest: Math.max(...sizes.flat()), files: images, asks: schema.required, last: input, key: process.env.OPENAI_API_KEY ?? null }) + '\n')
   await new Promise((resolve) => setTimeout(resolve, 600))
   say({ type: 'item.completed', item: { type: 'error', message: 'a note along the way' } })
   if (limit && existsSync(limit)) {
