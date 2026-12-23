@@ -1,0 +1,97 @@
+import { TILE_MAX, type TranslateTile } from '../../../shared/translate'
+import { imagePages, isImageSource } from '../pdf/sources'
+import { pageRenderer } from '../pdf/renderer'
+import { webImageSrc } from '../state/sources'
+import { TALL, TALL_WIDTH, cutBelow, type Slice } from './pages'
+
+/** Gives the picture of one page of a chapter, whatever the chapter is made of. */
+export interface PageReader {
+  sourceUrl: string
+  pageCount: number
+  /** The image URLs of a web chapter; library chapters are read through their source. */
+  webImages?: string[]
+}
+
+const PDF_WIDTH = 1150
+
+/**
+ * One page, opened for translation. Scroll comics have pages tens of thousands
+ * of pixels tall, so the page is only ever drawn a part at a time.
+ */
+export interface OpenPage {
+  /** The size translation works in. */
+  width: number
+  height: number
+  part(top: number, height: number): HTMLCanvasElement
+  close(): void
+}
+
+async function picture(reader: PageReader, page: number): Promise<{ image: ImageBitmap | HTMLCanvasElement; close(): void }> {
+  if (!reader.webImages && !isImageSource(reader.sourceUrl)) {
+    return { image: await pageRenderer.render(reader.sourceUrl, page, PDF_WIDTH, { priority: 5 }), close: () => {} }
+  }
+  const url = reader.webImages ? webImageSrc(reader.webImages[page - 1]) : (await imagePages(reader.sourceUrl))[page - 1]?.url
+  if (!url) throw new Error(`Page ${page} does not exist.`)
+  const response = await fetch(url)
+  if (!response.ok) throw new Error(`Page ${page} could not be loaded.`)
+  const bitmap = await createImageBitmap(await response.blob())
+  return { image: bitmap, close: () => bitmap.close() }
+}
+
+export async function openPage(reader: PageReader, page: number): Promise<OpenPage> {
+  const { image, close } = await picture(reader, page)
+  const tall = image.height > image.width * TALL
+  const scale = Math.min(1, tall ? TALL_WIDTH / image.width : TILE_MAX / Math.max(image.width, image.height))
+  const width = Math.max(1, Math.round(image.width * scale))
+  const height = Math.max(1, Math.round(image.height * scale))
+  return {
+    width,
+    height,
+    close,
+    part(top, partHeight) {
+      const canvas = document.createElement('canvas')
+      canvas.width = width
+      canvas.height = partHeight
+      const ctx = canvas.getContext('2d', { willReadFrequently: true })
+      if (!ctx) throw new Error('A page could not be prepared.')
+      ctx.fillStyle = '#fff'
+      ctx.fillRect(0, 0, width, partHeight)
+      ctx.imageSmoothingQuality = 'high'
+      ctx.drawImage(image, 0, top / height * image.height, image.width, partHeight / height * image.height, 0, 0, width, partHeight)
+      return canvas
+    }
+  }
+}
+
+/** How much each row of a part changes along its length: about 0 where nothing is drawn. */
+function unevenRows(canvas: HTMLCanvasElement): Float32Array {
+  const { width, height } = canvas
+  const { data } = canvas.getContext('2d', { willReadFrequently: true })!.getImageData(0, 0, width, height)
+  const rows = new Float32Array(height)
+  for (let row = 0; row < height; row++) {
+    let changes = 0
+    for (let at = row * width * 4 + 8; at < (row + 1) * width * 4; at += 8) changes += Math.abs(data[at] - data[at - 8])
+    rows[row] = changes / width
+  }
+  return rows
+}
+
+/** The tiles of a page, ready to send. Parts with nothing drawn on them are left out. */
+export async function pageTiles(page: OpenPage): Promise<{ slice: Slice; tile: TranslateTile }[]> {
+  const out: { slice: Slice; tile: TranslateTile }[] = []
+  for (let top = 0; top < page.height;) {
+    const part = page.part(top, Math.min(TILE_MAX, page.height - top))
+    const rows = unevenRows(part)
+    const height = cutBelow(rows, page.height - top)
+    if (rows.subarray(0, height).some((value) => value > 1.5)) {
+      const cut = height === part.height ? part : page.part(top, height)
+      const blob = await new Promise<Blob | null>((resolve) => cut.toBlob(resolve, 'image/jpeg', 0.88))
+      cut.width = 0
+      if (!blob) throw new Error('A page could not be prepared.')
+      out.push({ slice: { top, height }, tile: { width: page.width, height, jpeg: new Uint8Array(await blob.arrayBuffer()) } })
+    }
+    part.width = 0
+    top += height
+  }
+  return out
+}

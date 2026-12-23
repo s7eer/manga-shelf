@@ -10,11 +10,13 @@ extraResources:
   # Real-ESRGAN ncnn Vulkan build fetched by `npm run fetch-tools` (never committed).
   - from: vendor/realesrgan
     to: realesrgan
+    # The tool's sample pictures and video are not needed.
+    filter: ['**/*', '!input*.jpg', '!*.mp4', '!vcomp140d.dll']
 asar: true
 publish:
   provider: github
   owner: s7eer
-  repo: manga-shelf-releases  # not created yet: stays private until the app is finished
+  repo: manga-shelf
 win:
   # Public unsigned builds. See docs/updates.md before changing this.
   verifyUpdateCodeSignature: false

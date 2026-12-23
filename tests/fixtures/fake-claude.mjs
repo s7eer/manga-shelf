@@ -1,0 +1,21 @@
+// Stands in for Claude Code in tests: `auth status` and one translation answer, without any network.
+import { appendFileSync, existsSync } from 'node:fs'
+const { FAKE_CLAUDE_SIGNED_OUT: signedOut, FAKE_CLAUDE_LIMIT: limit, FAKE_CLAUDE_LOG: log } = process.env
+const args = process.argv.slice(2)
+if (args[0] === 'auth') {
+  console.log(JSON.stringify({ loggedIn: !(signedOut && existsSync(signedOut)) }))
+} else {
+  let input = ''
+  for await (const chunk of process.stdin) input += chunk
+  const { content } = JSON.parse(input).message
+  const images = content.filter((part) => part.type === 'image')
+  if (log) appendFileSync(log, JSON.stringify({ images: images.length, last: content.at(-1).text, key: process.env.ANTHROPIC_API_KEY ?? null }) + '\n')
+  await new Promise((resolve) => setTimeout(resolve, 1200))
+  if (limit && existsSync(limit)) {
+    console.log(JSON.stringify({ type: 'result', is_error: true, result: 'Usage limit reached' }))
+  } else {
+    const sizes = content.filter((part) => /^Page \d/.test(part.text ?? '')).map((part) => part.text.match(/(\d+) x (\d+)/).slice(1).map(Number))
+    const pages = sizes.map(([w, h], index) => ({ page: index + 1, items: [{ box: [w * 0.3, h * 0.3, w * 0.7, h * 0.4].map(Math.round), arabic: 'مرحبا بك في الصفحة' }] }))
+    console.log(JSON.stringify({ type: 'result', is_error: false, structured_output: { pages } }))
+  }
+}

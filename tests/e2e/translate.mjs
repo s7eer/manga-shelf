@@ -1,0 +1,154 @@
+// Chapter translation end to end with a FAKE Claude Code: the setup note while signed out, translating
+// a chapter, the lettering over the pages (also after a page turn), switching to the original, the
+// saved translation after a restart, stopping, a reached limit keeping finished pages, and settings.
+// The test library lives in .tmp and is only read.
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { join, resolve } from 'node:path'
+import { launchApp, ROOT, shot, goHome, pageView } from './harness.mjs'
+import { deflateSync } from 'node:zlib'
+import { makePng } from './fixtures.mjs'
+
+const ok = (cond, label) => { console.log(`${cond ? 'PASS' : 'FAIL'}  ${label}`); if (!cond) process.exitCode = 1 }
+const BASE = resolve(ROOT, '.tmp/translate')
+const SERIES = join(BASE, 'library', 'Translate Test')
+const USER_DATA = join(BASE, 'userdata')
+const OUT = join(BASE, 'signed-out')
+const LIMIT = join(BASE, 'limit')
+const LOG = join(BASE, 'asked.jsonl')
+/** A page with a white panel and rows of dark "lettering" where the fake translation puts its box (blank pages are never sent). */
+const drawnPage = (shade) => {
+  const width = 600, height = 860
+  const rows = Buffer.alloc((width * 3 + 1) * height, 215 - shade)
+  for (let y = 0; y < height; y++) {
+    rows[y * (width * 3 + 1)] = 0
+    for (let x = 100; x < 500; x++) if (y > 200 && y < 420) {
+      const ink = y > 270 && y < 330 && x > 200 && x < 400 && x % 12 < 5 && y % 20 < 13
+      rows.fill(ink ? 10 : 255, y * (width * 3 + 1) + 1 + x * 3, y * (width * 3 + 1) + 4 + x * 3)
+    }
+  }
+  // Same header and checksums as makePng, with these rows as its data.
+  return withRows(makePng(width, height, [0, 0, 0]), deflateSync(rows))
+}
+const crc = (bytes) => { let c = ~0; for (const b of bytes) { c ^= b; for (let k = 0; k < 8; k++) c = c & 1 ? (c >>> 1) ^ 0xedb88320 : c >>> 1 } return ~c >>> 0 }
+const withRows = (png, data) => {
+  const chunk = Buffer.concat([Buffer.alloc(4), Buffer.from('IDAT'), data, Buffer.alloc(4)])
+  chunk.writeUInt32BE(data.length, 0)
+  chunk.writeUInt32BE(crc(chunk.subarray(4, -4)), chunk.length - 4)
+  return Buffer.concat([png.subarray(0, 33), chunk, png.subarray(-12)])
+}
+rmSync(BASE, { recursive: true, force: true })
+mkdirSync(USER_DATA, { recursive: true })
+for (const [chapter, pages] of [['Chapter 1', 6], ['Chapter 2', 30]]) {
+  mkdirSync(join(SERIES, chapter), { recursive: true })
+  for (let i = 1; i <= pages; i++) writeFileSync(join(SERIES, chapter, `${String(i).padStart(2, '0')}.png`), drawnPage(i))
+}
+const listing = () => ['Chapter 1', 'Chapter 2'].flatMap((name) => readdirSync(join(SERIES, name)).map((file) => { const s = statSync(join(SERIES, name, file)); return `${file}|${s.size}|${s.mtimeMs}` })).join()
+const before = listing()
+const asked = () => (existsSync(LOG) ? readFileSync(LOG, 'utf8').trim().split('\n').map((line) => JSON.parse(line)) : [])
+const env = {
+  MANGA_SHELF_FAKE_CLAUDE: resolve(ROOT, 'tests/fixtures/fake-claude.mjs'),
+  FAKE_CLAUDE_SIGNED_OUT: OUT, FAKE_CLAUDE_LIMIT: LIMIT, FAKE_CLAUDE_LOG: LOG, ANTHROPIC_API_KEY: 'must-not-be-used'
+}
+const open = async (page, key) => {
+  await goHome(page)
+  await page.click('.series-card')
+  await page.click(`[data-chapter="${key}"]`)
+  await page.waitForFunction(() => document.querySelectorAll('#spread .page-host canvas').length > 0)
+}
+const lettered = (page) => page.waitForFunction(() => {
+  const layers = [...document.querySelectorAll('#spread .page-translate')]
+  return layers.length > 0 && layers.every((layer) => layer.dataset.state === 'ready' && layer.querySelector('canvas'))
+}, null, { timeout: 15_000 })
+const note = (page) => page.evaluate(() => document.querySelector('#translate-note')?.dataset.note ?? null)
+const errors = []
+
+writeFileSync(OUT, '')
+let { app, page } = await launchApp({ fresh: true, userData: USER_DATA, pick: SERIES, env })
+page.on('pageerror', (error) => errors.push(error.message))
+try {
+  await page.click('#add')
+  await page.click('[data-testid=choose-folder]')
+  await page.waitForSelector('[data-testid=scan-summary]')
+  await page.uncheck('[data-testid=find-online]')
+  await page.click('#add-dialog button[type=submit]')
+  await page.waitForSelector('.series-card')
+
+  await open(page, '1')
+  await page.click('#translate')
+  await page.waitForSelector('[data-testid=translate-setup][data-state=signed-out]')
+  ok((await page.textContent('#translate-note')).includes('claude auth login'), 'signed out: the note says how to sign in')
+  ok(asked().length === 0, 'nothing is sent while signed out')
+  await shot(page, 'translate-setup')
+
+  rmSync(OUT)
+  await page.click('#translate-recheck')
+  await page.waitForFunction(() => document.querySelector('#translate-note')?.dataset.note === 'working')
+  await page.waitForSelector('#translate.is-working')
+  ok(true, 'the button shows that a translation is under way')
+  await lettered(page)
+  ok(true, 'both pages on screen get their lettering')
+  await page.waitForFunction(() => !document.querySelector('#translate-note'))
+  ok(asked().length === 1 && asked()[0].images === 6, 'a short chapter is one request')
+  ok(asked()[0].key === null, 'an API key in the environment is never passed on')
+  ok(await page.getAttribute('#translate', 'aria-pressed') === 'true', 'the button is on')
+  await shot(page, 'translate-page')
+
+  await page.keyboard.press('ArrowLeft')
+  await page.waitForTimeout(900)
+  await lettered(page)
+  ok(true, 'the next pages are lettered after a page turn')
+  await page.keyboard.press('t')
+  ok(await page.locator('#spread .page-translate canvas').count() === 0, 'T shows the original')
+  await page.keyboard.press('t')
+  await lettered(page)
+  ok(asked().length === 1, 'and back, without asking again')
+  await page.click('button[title="Vertical scroll"]')
+  await page.waitForSelector('.vpage .page-translate canvas')
+  ok(true, 'vertical scroll shows the translation too')
+  await page.click('button[title="Spread"]')
+
+  // A long chapter: the limit is reached after the first request.
+  await open(page, '2')
+  await page.click('#translate')
+  await page.waitForFunction(() => document.querySelector('#translate-note')?.dataset.note === 'working')
+  for (let i = 0; i < 200 && asked().length < 3; i++) await page.waitForTimeout(50)
+  writeFileSync(LIMIT, '')
+  await page.waitForFunction(() => document.querySelector('#translate-note')?.dataset.note !== 'working', null, { timeout: 15_000 })
+  ok(asked().slice(1).map((entry) => entry.images).join() === '24,6', 'a long chapter is sent in parts')
+  ok((await page.textContent('#translate-note')).includes('limit'), 'a reached limit is explained')
+  await lettered(page)
+  ok(true, 'pages finished before the limit stay translated')
+  rmSync(LIMIT)
+  await page.click('#translate-note button:has-text("Try again")')
+  await page.waitForFunction(() => !document.querySelector('#translate-note'), null, { timeout: 15_000 })
+  ok(asked().at(-1).images === 6, 'trying again asks only for the pages that are missing')
+  ok(asked().at(-1).last.includes('مرحبا'), 'with the lines before them, for the same names')
+
+  // Making it again, and stopping.
+  await pageView(page, '#translate-again')
+  await page.waitForFunction(() => document.querySelector('#translate-note')?.dataset.note === 'working')
+  await page.click('#translate-stop')
+  await page.waitForFunction(() => !document.querySelector('#translate.is-working'))
+  ok(await note(page) === null, 'Stop ends it quietly')
+} finally {
+  await app.close()
+}
+
+const sent = asked().length
+;({ app, page } = await launchApp({ userData: USER_DATA, env }))
+page.on('pageerror', (error) => errors.push(error.message))
+try {
+  await page.waitForSelector('.series-card')
+  await open(page, '1')
+  await page.keyboard.press('Home')
+  await lettered(page)
+  ok(asked().length === sent, 'after a restart the saved translation shows without asking')
+  await goHome(page)
+  await page.click('button:has-text("Settings")')
+  await page.waitForFunction(() => document.querySelector('[data-testid=translator-state]')?.textContent.startsWith('Ready'))
+  ok(true, 'Settings says translation is ready')
+} finally {
+  await app.close()
+}
+ok(listing() === before, 'nothing in the manga folders changed')
+ok(errors.length === 0, `no page errors (${errors.join('; ')})`)

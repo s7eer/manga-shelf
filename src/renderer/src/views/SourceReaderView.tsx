@@ -24,6 +24,9 @@ import { useWebEnhance } from '../reader/useWebEnhance'
 import { useWebChapter, useWebWork } from '../reader/useWebChapter'
 import { useWebPageSizes } from '../reader/useWebPageSizes'
 import { useWebWorkPrefs } from '../reader/useWebWorkPrefs'
+import { TranslatedLayer } from '../translate/TranslatedLayer'
+import { translationStore } from '../translate/store'
+import { useTranslation } from '../translate/useTranslation'
 import { chapterLabel, nextChapter, previousChapter } from '../reader/webChapters'
 import { SeriesTitle } from '../components/common'
 import { OtherSites } from '../components/OtherSites'
@@ -135,6 +138,9 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, fullscr
     setFailed([])
     setRetryToken((value) => value + 1)
   }, [])
+  const pageReader = useMemo(() => (images ? { sourceUrl: chapterUrl, pageCount: images.length, webImages: images } : null), [images, chapterUrl])
+  const translation = useTranslation(error ? null : pageReader, `${work.title ?? ''}${currentChapter ? `, ${chapterLabel(currentChapter)}` : ''}`, currentPage)
+  const translatedFor = useCallback((p: number) => (translationStore.showing() ? translationStore.overlay(chapterUrl, p) : undefined), [chapterUrl])
   /** What a page shows right now: its enhanced copy when one is on screen. */
   const enhancedFor = useCallback(
     (p: number) => (enhance.on ? enhanceStore.readyImage(chapterUrl, p) : undefined),
@@ -196,8 +202,8 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, fullscr
         const side: 'left' | 'right' = (delta > 0) === rtl ? 'left' : 'right'
         const endLabel = 'End of chapter'
         // The leaf shows exactly what the page shows: the enhanced copy when there is one.
-        const front = composeHalf(layout, (p) => enhancedFor(p) ?? elements.current.get(p), side, endLabel)
-        const backFace = composeHalf(newLayout, (p) => enhancedFor(p) ?? loaded.get(p), side === 'left' ? 'right' : 'left', endLabel)
+        const front = composeHalf(layout, (p) => enhancedFor(p) ?? elements.current.get(p), side, endLabel, translatedFor)
+        const backFace = composeHalf(newLayout, (p) => enhancedFor(p) ?? loaded.get(p), side === 'left' ? 'right' : 'left', endLabel, translatedFor)
         const spine = newLayout.width / 2
         const width = layout.width / 2
         setFlip({
@@ -217,7 +223,7 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, fullscr
       setPending(false)
       busy.current = false
     }
-  }, [error, images, flip, mode, stepIndex, steps, pageCount, goChapter, sizes, layout, layoutFor, rtl, enhancedFor, hideChrome])
+  }, [error, images, flip, mode, stepIndex, steps, pageCount, goChapter, sizes, layout, layoutFor, rtl, enhancedFor, translatedFor, hideChrome])
 
   const goToPage = useCallback((target: number) => {
     if (!images) return
@@ -240,7 +246,7 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, fullscr
   useReaderKeys({
     rtl, fullscreen, lastPage: Math.max(1, pageCount),
     turn: (delta) => void turn(delta), goToPage, zoomBy, resetZoom, toggleFullscreen, setFullscreen,
-    toggleEnhance: enhance.toggle, openHelp, back
+    toggleEnhance: enhance.toggle, toggleTranslation: translation.press, openHelp, back
   })
 
   // Leaving the reader ends fullscreen.
@@ -271,12 +277,13 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, fullscr
     else void turn((zone === 'left') === rtl ? 1 : -1)
   }
 
-  const pageImage = (p: number) => images && (
+  const pageImage = (p: number) => images && pageReader && <>
     <WebPageImage
       chapterUrl={chapterUrl} page={p} imageUrl={images[p - 1]} enhance={enhance.on} retryToken={retryToken}
       register={register} onLoad={onImageLoad} onError={onImageError}
     />
-  )
+    <TranslatedLayer reader={pageReader} page={p} />
+  </>
 
   return (
     <div className={`reader source-reader${fullscreen ? ' is-fullscreen' : ''}${chrome.quiet ? ' is-quiet' : ''}`}>
@@ -378,14 +385,14 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, fullscr
         scrubber={images && !error && (
           <PageScrubber pageCount={pageCount} currentPage={scrubberPage} rtl={rtl} bookmarkedPages={[]} onSeek={goToPage} />
         )}
-        chip={enhance.chip} enhanceOn={enhance.on} enhanceStatus={enhance.status} onEnhance={enhance.toggle} enhanceId="web-enhance-toggle"
+        chip={enhance.chip} enhanceOn={enhance.on} enhanceStatus={enhance.status} onEnhance={enhance.toggle} enhanceId="web-enhance-toggle" translation={translation}
         viewOpen={chrome.viewOpen} onView={chrome.setViewOpen}
       >
         <ReaderTools
           open={chrome.viewOpen} mode={mode} fit={fit} zoom={zoom} rtl={rtl} offset={offset}
           onFit={(value) => setReaderPrefs({ fit: value })} onZoom={zoomBy} onZoomReset={resetZoom}
           onDirection={(value) => setWorkPrefs({ direction: value ? 'rtl' : 'ltr' })} onOffset={() => setWorkPrefs({ offset: !offset })}
-          more={<a className="reader-control small" id="source-reader-open-site" href={chapterUrl} target="_blank" rel="noreferrer">Open this chapter on the site</a>}
+          more={<>{translation.donePages > 0 && !translation.working && <button type="button" className="reader-control small" id="translate-again" onClick={translation.again} title="Throws this chapter's translation away and makes a new one.">Translate this chapter again</button>}<a className="reader-control small" id="source-reader-open-site" href={chapterUrl} target="_blank" rel="noreferrer">Open this chapter on the site</a></>}
         >
           <Option label="Chapter">
             <button type="button" id="source-prev-chapter" disabled={!previous} title={previous ? chapterLabel(previous) : 'This is the first chapter'} onClick={() => goChapter(-1)}>Previous chapter</button>

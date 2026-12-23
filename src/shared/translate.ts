@@ -1,0 +1,118 @@
+/**
+ * Chapter translation: the shapes and rules shared by the reader, the main
+ * process and the tests. The reader cuts a chapter into tiles, an AI account of
+ * the person reading translates them, and every line comes back with its place.
+ */
+
+/** Longest side of a tile sent for translation: sharp enough for small lettering, no larger. */
+export const TILE_MAX = 1600
+/** Tiles in one request. Long chapters take several. */
+export const TILES_PER_REQUEST = 24
+/** Largest JPEG accepted for one tile. */
+export const TILE_MAX_BYTES = 4 * 1024 * 1024
+export const LINE_MAX = 600
+/** Lines of the pages before that are sent along, so names and terms stay the same. */
+export const CONTEXT_LINES = 120
+
+/** [left, top, right, bottom] as fractions (0 to 1) of the page. */
+export type Box = [number, number, number, number]
+
+export interface TranslatedLine {
+  box: Box
+  text: string
+}
+
+/** The translation of one chapter, by page number. Pages not translated yet are missing. */
+export interface ChapterTranslation {
+  version: 1
+  pageCount: number
+  pages: Record<string, TranslatedLine[]>
+}
+
+/** Which chapter: its source URL (the reader's own key) and page count. */
+export interface TranslationKey {
+  sourceUrl: string
+  pageCount: number
+}
+
+export interface TranslateTile {
+  width: number
+  height: number
+  jpeg: Uint8Array
+}
+
+export interface TranslateRequest {
+  /** Work and chapter name, as a hint for names. */
+  title: string
+  tiles: TranslateTile[]
+  /** Translated lines of the pages before. */
+  context: string[]
+}
+
+/** Lines of each tile, in the order the tiles were sent, boxes as fractions of the tile. */
+export type TranslateReply =
+  | { ok: true; tiles: TranslatedLine[][] }
+  | { ok: false; reason: TranslateFailure; message: string }
+
+export type TranslateFailure = 'not-installed' | 'signed-out' | 'limit' | 'cancelled' | 'failed'
+
+export type TranslatorState = 'ready' | 'signed-out' | 'not-installed'
+
+const record = (value: unknown): Record<string, unknown> | null =>
+  value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : null
+
+/** Text safe to draw: no control characters, single spaces, a sane length. Null when nothing is left. */
+export function cleanLine(value: unknown): string | null {
+  if (typeof value !== 'string') return null
+  // eslint-disable-next-line no-control-regex
+  const text = value.replace(/[\u0000-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2066-\u2069]+/g, ' ').replace(/\s+/g, ' ').trim()
+  return text && text.length <= LINE_MAX ? text : null
+}
+
+/** A box in tile pixels as fractions, or null when it is not a usable box. */
+export function toFractions(value: unknown, width: number, height: number): Box | null {
+  if (!Array.isArray(value) || value.length !== 4 || !value.every((item) => typeof item === 'number' && Number.isFinite(item))) return null
+  const [left, top, right, bottom] = value as number[]
+  const clamp = (part: number): number => Math.min(1, Math.max(0, part))
+  const box: Box = [clamp(left / width), clamp(top / height), clamp(right / width), clamp(bottom / height)]
+  return (box[2] - box[0]) * width >= 3 && (box[3] - box[1]) * height >= 3 ? box : null
+}
+
+/** Read the model's answer. Null when it is not an answer at all; single bad lines are dropped. */
+export function readAnswer(value: unknown, tiles: { width: number; height: number }[]): TranslatedLine[][] | null {
+  const pages = record(value)?.pages
+  if (!Array.isArray(pages)) return null
+  const out: TranslatedLine[][] = tiles.map(() => [])
+  for (const entry of pages) {
+    const page = record(entry)
+    const index = typeof page?.page === 'number' ? page.page - 1 : -1
+    if (!tiles[index] || !Array.isArray(page?.items)) continue
+    for (const raw of page.items) {
+      const item = record(raw)
+      const text = cleanLine(item?.arabic)
+      const box = toFractions(item?.box, tiles[index].width, tiles[index].height)
+      if (text && box) out[index].push({ box, text })
+    }
+  }
+  return out
+}
+
+/** A saved translation, checked. Null when the file is not one. */
+export function readTranslation(value: unknown, pageCount: number): ChapterTranslation | null {
+  const saved = record(value)
+  const pages = record(saved?.pages)
+  if (saved?.version !== 1 || saved.pageCount !== pageCount || !pages) return null
+  const out: ChapterTranslation = { version: 1, pageCount, pages: {} }
+  for (const [key, lines] of Object.entries(pages)) {
+    const page = Number(key)
+    if (!Number.isInteger(page) || page < 1 || page > pageCount || !Array.isArray(lines)) continue
+    out.pages[page] = lines.flatMap((raw) => {
+      const line = record(raw)
+      const text = cleanLine(line?.text)
+      const box = line?.box as Box
+      const placed = Array.isArray(box) && box.length === 4 && box.every((part) => typeof part === 'number' && part >= 0 && part <= 1) && box[2] > box[0] && box[3] > box[1]
+      return text && placed ? [{ box, text }] : []
+    })
+  }
+  return out
+}

@@ -34,6 +34,7 @@ function shortcutGroups(rtl: boolean, bookmarks: boolean): Group[] {
         { keys: ['F'], label: 'Fullscreen on / off' },
         ...(bookmarks ? [{ keys: ['B'], label: 'Bookmark this page' }] : []),
         { keys: ['E'], label: 'Enhance on / off (AI sharpening)' },
+        { keys: ['T'], label: 'Translate, or show the original' },
         { keys: ['Esc'], label: 'Exit fullscreen, or leave the reader' },
         { keys: ['?'], label: 'Show this list' }
       ]

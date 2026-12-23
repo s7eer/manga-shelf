@@ -31,6 +31,9 @@ import { ReaderDock } from '../reader/ReaderDock'
 import { ReaderTools } from '../reader/ReaderTools'
 import { clickZone, useReaderChrome } from '../reader/useReaderChrome'
 import { EndCard } from '../reader/EndCard'
+import { TranslatedLayer } from '../translate/TranslatedLayer'
+import { translationStore } from '../translate/store'
+import { useTranslation } from '../translate/useTranslation'
 import { useReaderKeys } from '../reader/useReaderKeys'
 import { useReaderSpace } from '../reader/useReaderSpace'
 import { useShortcutHelp } from '../reader/useShortcutHelp'
@@ -165,6 +168,10 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
   const layout = step ? layoutFor(step) : null
 
   const enhance = useEnhance({ info, active: !error, mode, steps, stepIndex, pos, layoutFor, available, fit, zoom, sizeTick })
+  const pageReader = useMemo(() => (info ? { sourceUrl: info.url, pageCount: info.pageCount } : null), [info?.url, info?.pageCount]) // eslint-disable-line react-hooks/exhaustive-deps
+  const translation = useTranslation(error ? null : pageReader, series && chapter ? `${series.title}, ${chapter.label}` : '',
+    mode !== 'vertical' && step?.pages.length ? Math.min(...step.pages) : Math.max(1, pos))
+  const translatedFor = useCallback((url: string) => (page: number) => (translationStore.showing() ? translationStore.overlay(url, page) : undefined), [])
   /** What a page shows right now: its enhanced copy when one is on screen. */
   const enhancedFor = useCallback(
     (url: string, page: number) => (enhance.on ? enhanceStore.readyImage(url, page) : undefined),
@@ -300,8 +307,8 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
         }
         const endLabel = 'End of chapter'
         // The leaf shows exactly what the page shows: the enhanced copy when there is one.
-        const front = composeHalf(layout, (page) => enhancedFor(info.url, page) ?? oldCanvas(page), side, endLabel)
-        const backFace = composeHalf(newLayout, (page) => enhancedFor(info.url, page) ?? rendered.get(page), side === 'left' ? 'right' : 'left', endLabel)
+        const front = composeHalf(layout, (page) => enhancedFor(info.url, page) ?? oldCanvas(page), side, endLabel, translatedFor(info.url))
+        const backFace = composeHalf(newLayout, (page) => enhancedFor(info.url, page) ?? rendered.get(page), side === 'left' ? 'right' : 'left', endLabel, translatedFor(info.url))
         const spine = newLayout.width / 2
         const width = layout.width / 2
         setFlip({
@@ -325,7 +332,7 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
       setPending(false)
       busy.current = false
     }
-  }, [info, error, flip, mode, stepIndex, steps, goChapter, layoutFor, layout, rtl, enhancedFor, hideChrome])
+  }, [info, error, flip, mode, stepIndex, steps, goChapter, layoutFor, layout, rtl, enhancedFor, translatedFor, hideChrome])
 
   const goToPage = useCallback((page: number) => {
     if (!info) return
@@ -376,7 +383,7 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
   useReaderKeys({
     rtl, fullscreen, lastPage: info?.pageCount ?? 1,
     turn: (delta) => void turn(delta), goToPage, zoomBy, resetZoom, toggleFullscreen, setFullscreen,
-    toggleEnhance: enhance.toggle, toggleBookmark: toggleCurrentBookmark, openHelp, back
+    toggleEnhance: enhance.toggle, toggleTranslation: translation.press, toggleBookmark: toggleCurrentBookmark, openHelp, back
   })
 
   // Leaving the reader ends fullscreen and releases rendered pages, open PDFs and page lists.
@@ -455,6 +462,7 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
             onPreviousChapter={() => goChapter(-1, 'last')}
             onPageError={(e) => setRenderError(presentError(e).message)}
             enhance={enhance.on}
+            overlay={(page) => pageReader && <TranslatedLayer reader={pageReader} page={page} />}
           />
         )}
         {!error && mode !== 'vertical' && (
@@ -483,6 +491,7 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
                     onClick={(event) => onPageClick(event, count > 1 && !leftSide ? 'right' : 'left')}>
                     <PageCanvas url={info.url} page={box.page!} width={box.width} retryToken={renderEpoch} onError={(e) => setRenderError(presentError(e).message)} />
                     <EnhancedLayer sourceUrl={info.url} page={box.page!} enabled={enhance.on} />
+                    {pageReader && <TranslatedLayer reader={pageReader} page={box.page!} />}
                     <span className="folio" aria-hidden="true">{label}</span>
                   </button>
                 )
@@ -504,7 +513,7 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
         scrubber={info && !error && (
           <PageScrubber pageCount={info.pageCount} currentPage={bookmarkPage} rtl={rtl} bookmarkedPages={chapterBookmarkPages} onSeek={goToPage} />
         )}
-        chip={enhance.chip} enhanceOn={enhance.on} enhanceStatus={enhance.status} onEnhance={enhance.toggle}
+        chip={enhance.chip} enhanceOn={enhance.on} enhanceStatus={enhance.status} onEnhance={enhance.toggle} translation={translation}
         viewOpen={chrome.viewOpen} onView={chrome.setViewOpen}
       >
         <ReaderTools
@@ -513,12 +522,13 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
           onFit={(value) => setReaderPrefs({ fit: value })} onZoom={zoomBy} onZoomReset={resetZoom}
           onDirection={(value) => updateSeries(series.id, { readingDirection: value ? 'rtl' : 'ltr' })}
           onOffset={() => updateSeries(series.id, { spreadOffset: !offset })}
-          more={
+          more={<>
+            {translation.donePages > 0 && !translation.working && <button type="button" className="reader-control small" id="translate-again" onClick={translation.again} title="Throws this chapter's translation away and makes a new one.">Translate this chapter again</button>}
             <button type="button" className="reader-control small" id="upscale-chapter" disabled={upscalingChapter} onClick={() => void upscaleChapter()}
               title="Makes a separate upscaled copy of the whole chapter. This takes a few minutes.">
               {upscalingChapter ? 'Upscaling…' : 'Upscale whole chapter (slow)'}
             </button>
-          }
+          </>}
         />
       </ReaderDock>
 

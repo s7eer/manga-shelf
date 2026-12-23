@@ -31,6 +31,8 @@ interface Props {
   onPageError(error: unknown): void
   /** Lay enhanced copies over the pages ("Enhance while reading"). */
   enhance?: boolean
+  /** Laid over a page of a library chapter (its translation). */
+  overlay?(page: number): ReactNode
   /** Shown at the end when there is no next chapter. */
   lastNote?: string
   /** A page's known size; defaults to the PDF/archive size cache. */
@@ -45,7 +47,7 @@ function contentTop(rootTop: number, scrollTop: number, element: Element): numbe
 }
 
 /** Continuous vertical scroll; only pages near the viewport are rendered. */
-export function VerticalPages({ info, sizeTick, available, fit, zoom, retryToken, startPage, viewport, apiRef, nextLabel, onPage, onLastPageSeen, onNextChapter, onPreviousChapter, onPageError, enhance = false, lastNote = 'You reached the end of the series.', sizeOf: sizeOfProp, renderPage }: Props) {
+export function VerticalPages({ info, sizeTick, available, fit, zoom, retryToken, startPage, viewport, apiRef, nextLabel, onPage, onLastPageSeen, onNextChapter, onPreviousChapter, onPageError, enhance = false, overlay, lastNote = 'You reached the end of the series.', sizeOf: sizeOfProp, renderPage }: Props) {
   const [near, setNear] = useState<Set<number>>(() => new Set([startPage]))
   const items = useRef(new Map<number, HTMLDivElement>())
   const offsets = useRef(new Map<number, number>())
@@ -190,6 +192,7 @@ export function VerticalPages({ info, sizeTick, available, fit, zoom, retryToken
               : <>
                 <PageCanvas url={info.url} page={page} width={box.width} priority={Math.abs(page - current.current)} retryToken={retryToken} onError={onPageError} />
                 <EnhancedLayer sourceUrl={info.url} page={page} enabled={enhance} />
+                {overlay?.(page)}
               </>)}
             <span className="folio" aria-hidden="true">Page {page}</span>
           </div>

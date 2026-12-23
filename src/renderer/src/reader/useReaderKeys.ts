@@ -13,6 +13,8 @@ export interface ReaderKeyActions {
   toggleFullscreen(): void
   setFullscreen(on: boolean): void
   toggleEnhance(): void
+  /** T: translate the chapter, or switch between the translation and the original. */
+  toggleTranslation(): void
   /** B: bookmark the page on screen; the key does nothing without it. */
   toggleBookmark?(): void
   openHelp(): void
@@ -22,7 +24,7 @@ export interface ReaderKeyActions {
 /**
  * The reader's keyboard shortcuts (listed in ShortcutHelp): arrows follow the
  * reading direction, PageUp/PageDown/Space turn, Home/End jump, F fullscreen,
- * B bookmark, E enhance, +/-/0 zoom (with or without Ctrl), ? help, Esc leaves
+ * B bookmark, E enhance, T translate, +/-/0 zoom (with or without Ctrl), ? help, Esc leaves
  * fullscreen and then the reader. Ignored while a dialog is open or a text
  * field has focus.
  */
@@ -59,6 +61,7 @@ export function useReaderKeys(actions: ReaderKeyActions): void {
           event.preventDefault()
           return a.toggleBookmark()
         case 'e': case 'E': event.preventDefault(); return a.toggleEnhance()
+        case 't': case 'T': event.preventDefault(); return a.toggleTranslation()
         case '+': case '=': event.preventDefault(); return a.zoomBy(1.1)
         case '-': case '_': event.preventDefault(); return a.zoomBy(1 / 1.1)
         case '0': event.preventDefault(); return a.resetZoom()

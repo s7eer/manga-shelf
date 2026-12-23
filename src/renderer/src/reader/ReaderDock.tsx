@@ -3,6 +3,8 @@ import type { ReaderMode, UpscalerStatus } from '../../../shared/types'
 import { Icon, type IconName } from '../components/icons'
 import { EnhanceStatusChip } from '../components/EnhanceStatusChip'
 import type { EnhanceChip } from './useEnhance'
+import { TranslateNote } from '../translate/TranslateNote'
+import type { TranslationControls } from '../translate/useTranslation'
 
 const MODES: { value: ReaderMode; label: string; icon: IconName }[] = [
   { value: 'spread', label: 'Spread', icon: 'spread' },
@@ -25,6 +27,7 @@ interface Props {
   onEnhance(): void
   /** DOM id of the Enhance button (the web reader keeps its own id). */
   enhanceId?: string
+  translation: TranslationControls
   viewOpen: boolean
   onView(open: boolean): void
   /** The "Page view" options (ReaderTools), kept mounted and hidden while closed. */
@@ -33,7 +36,7 @@ interface Props {
 
 /** The bar floating over the foot of the page: turn, layout, place in the chapter, Enhance, page view. */
 export function ReaderDock(props: Props) {
-  const { rtl } = props
+  const { rtl, translation } = props
   const enhanceReady = props.enhanceStatus?.available === true
   const enhanceNote = !props.enhanceStatus
     ? 'Checking the upscaler…'
@@ -70,11 +73,16 @@ export function ReaderDock(props: Props) {
         <Icon name="spark" /><span className="sr-only">Enhance</span>
       </button>
       <span id="enhance-toggle-note" className="sr-only">{enhanceNote}</span>
+      <button type="button" className={`dock-button translate-button${translation.working ? ' is-working' : ''}`} id="translate" aria-pressed={translation.visible}
+        title={translation.working ? `Translating: ${translation.donePages} of ${translation.pageCount} pages` : translation.visible ? 'Show the original pages' : translation.donePages ? 'Show the translation' : 'Translate this chapter into Arabic'} onClick={translation.press}>
+        <Icon name="translate" /><span className="sr-only">Translate</span>
+      </button>
       <button type="button" className="dock-button" id="reader-view" aria-expanded={props.viewOpen} aria-controls="reader-tools" title="Page view" onClick={() => props.onView(!props.viewOpen)}>
         <Icon name="settings" /><span className="sr-only">Page view</span>
       </button>
       {rtl ? previous : next}
       {props.children}
+      {!props.viewOpen && <TranslateNote translation={translation} />}
     </div>
   )
 }
