@@ -3,6 +3,7 @@ import { basename, join } from 'node:path'
 import { normalizeAliases } from '../shared/download-folders'
 import { normalizeEditionFolders } from '../shared/editions'
 import { normalizeAniListMetadata } from '../shared/anilist'
+import { readKnownKind } from '../shared/kinds'
 import { emptyLibrary, type Bookmark, type Chapter, type ChapterKind, type Library, type LibraryRecoveryInfo, type Series, type Variant } from '../shared/types'
 import { isSourceId, type FollowedWork } from '../shared/sources'
 import {
@@ -35,7 +36,7 @@ const reportWarning = (report: NormalizationReport | undefined, message: string)
 
 /** Only non-PDF kinds are stored; a missing kind means 'pdf' (older libraries). */
 const kindField = (value: unknown): { kind?: ChapterKind } =>
-  value === 'zip' || value === 'images' ? { kind: value } : {}
+  value === 'zip' || value === 'images' || value === 'text' ? { kind: value } : {}
 
 function normalizeVariant(raw: unknown, report?: NormalizationReport): Variant | null {
   if (!isObject(raw) || typeof raw.name !== 'string' || typeof raw.file !== 'string') {
@@ -101,6 +102,7 @@ function normalizeSeries(raw: unknown, report?: NormalizationReport): Series | n
     ? raw.volumeMapSource
     : undefined
   if (raw.volumeMapSource !== undefined && !volumeMapSource) reportWarning(report, 'the volume split source was unknown')
+  const workKind = readKnownKind(raw.workKind)
   const newChapters = Array.isArray(raw.newChapters)
     ? [...new Set(raw.newChapters.filter((key): key is string => typeof key === 'string' && key.length > 0))].slice(0, 5000)
     : []
@@ -119,6 +121,7 @@ function normalizeSeries(raw: unknown, report?: NormalizationReport): Series | n
     ...(aliases.length ? { aliases } : {}),
     ...(newChapters.length ? { newChapters } : {}),
     ...(downloadSource ? { downloadSource } : {}),
+    ...(workKind ? { workKind } : {}),
     addedAt: num(raw.addedAt) ?? Date.now(),
     preferredVariants: isObject(raw.preferredVariants)
       ? Object.fromEntries(Object.entries(raw.preferredVariants).filter((e): e is [string, string] => typeof e[1] === 'string'))

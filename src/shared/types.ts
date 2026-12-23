@@ -8,6 +8,8 @@ import type { MangaDexSharpenInput, MangaDexSharpenResult, MangaDexFillInput, Ma
 import type { SourceApi, FollowedWork } from './sources'
 import type { SiteApi } from './sites'
 import type { WebOrigin } from './web-series'
+import type { KnownKind, WorkKind } from './kinds'
+import type { NovelRef, NovelText, NovelTranslateReply, NovelTranslateRequest, NovelTranslation } from './novel'
 import type {
   DownloadChapter,
   DownloadFolder,
@@ -19,8 +21,8 @@ import type {
 export type ReadingDirection = 'rtl' | 'ltr'
 export type ReaderMode = 'spread' | 'single' | 'vertical'
 export type FitMode = 'height' | 'width' | 'original'
-/** How a chapter is stored: a PDF file, a CBZ/ZIP archive of images, or a folder of images. */
-export type ChapterKind = 'pdf' | 'zip' | 'images'
+/** How a chapter is stored: a PDF file, an archive of images, a folder of images, or text (a novel: see novel.ts). */
+export type ChapterKind = 'pdf' | 'zip' | 'images' | 'text'
 
 /** An alternate file for the same chapter (e.g. a colour edition). */
 export interface Variant {
@@ -105,6 +107,8 @@ export interface Series {
   anilist?: AniListMetadata
   /** Read straight from a site: rootPath and every chapter's `file` are web addresses. */
   web?: WebOrigin
+  /** Manga, manhwa, novel...: what it is and who said so. Absent = not known yet (see kinds.ts). */
+  workKind?: KnownKind
 }
 
 export interface CoverCandidate {
@@ -169,6 +173,8 @@ export interface ScanResult {
   chapters: ScannedChapter[]
   /** A known default volume map for this folder, if any. */
   suggestedVolumeMap: number[] | null
+  /** What the files themselves say: an e-book is a novel. */
+  suggestedKind?: WorkKind
 }
 
 export interface LoadResult {
@@ -623,6 +629,14 @@ export interface MangaShelfApi extends SourceApi, SiteApi {
   /** The last pages read of a work, as Home shows them. */
   loadOpenBook(seriesId: string): Promise<OpenBookPages | null>
   saveOpenBook(seriesId: string, pages: OpenBookPages): Promise<void>
+  /* Novels (see novel.ts). */
+  /** Let the person choose book files (.epub, .txt); each becomes a scan like a folder's. */
+  pickNovelFiles(): Promise<ScanResult[]>
+  readNovelChapter(ref: NovelRef): Promise<LookupResult<NovelText>>
+  translateNovel(request: NovelTranslateRequest): Promise<NovelTranslateReply>
+  cancelNovelTranslation(): void
+  loadNovelTranslation(key: string): Promise<NovelTranslation | null>
+  saveNovelTranslation(key: string, translation: NovelTranslation): Promise<void>
   loadTranslationSample(): Promise<TranslationSample | null>
   saveTranslationSample(sample: TranslationSample): Promise<void>
 }

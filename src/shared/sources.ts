@@ -6,6 +6,7 @@
  * Shared types only, no network code. All requests happen in the main process;
  * the renderer sees these shapes through `window.mangaShelf` (SourceApi).
  */
+import type { WorkKind } from './kinds'
 import type { LookupResult } from './online'
 import type { AppSettings } from './types'
 
@@ -31,6 +32,8 @@ export interface SourceInfo {
   hasSearch: boolean
   /** Read through a recipe; the reader can rename, move or remove it. */
   added?: boolean
+  /** A site of novels: its chapters are text (SourceApi has no pages for them, see readNovelChapter). */
+  novels?: boolean
 }
 
 /** One work (manga or novel) as listed by a source. */
@@ -43,6 +46,8 @@ export interface SourceMangaSummary {
   thumbnail: string | null
   /** Latest chapter label when the listing shows one; null otherwise. */
   latestChapter: string | null
+  /** What the site says it is, when it says so. */
+  kind?: WorkKind
 }
 
 export type SourceMangaStatus = 'ongoing' | 'completed' | 'unknown'

@@ -36,7 +36,7 @@ const stemOf = (entry: ChapterEntry): string =>
   entry.kind === 'images' ? entry.name : entry.name.replace(/\.(?:pdf|cbz|zip)$/i, '')
 
 /** Process PDFs first so a PDF stays the main file when another format has the same number. */
-const KIND_ORDER: Record<ChapterKind, number> = { pdf: 0, zip: 1, images: 2 }
+const KIND_ORDER: Record<ChapterKind, number> = { pdf: 0, zip: 1, images: 2, text: 3 }
 
 /** Variant name for a second copy of a chapter in another format: "cbz", "zip", "folder". */
 const formatVariantName = (entry: ChapterEntry): string =>

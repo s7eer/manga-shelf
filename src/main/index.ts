@@ -34,6 +34,7 @@ import { EnhanceCache } from './enhance-cache'
 import { prepareCover } from './cover-image'
 import { OpenBookStore } from './open-book'
 import { registerTranslation } from './translate-ipc'
+import { registerNovelIpc } from './novel-ipc'
 import { DEFAULT_TRANSLATE_PREFS } from '../shared/translate-prefs'
 import { isScreen, screenClass, type ScreenHeight } from '../shared/upscale-size'
 import { EnhanceManager } from './enhance'
@@ -1693,6 +1694,17 @@ if (!hasInstanceLock) {
       ipcMain.handle('open-book:load', (_event, seriesId: unknown) => openBook.load(seriesId))
       ipcMain.handle('open-book:save', (_event, seriesId: unknown, pages: unknown) => openBook.save(seriesId, pages))
       const fakeAi = { claude: process.env.MANGA_SHELF_FAKE_CLAUDE, chatgpt: process.env.MANGA_SHELF_FAKE_CODEX }
+      // Novels: each part is filled in by its own module (novel/files.ts, SourceService, novel/translate.ts).
+      const notYet = { ok: false, error: 'not-found', message: 'Novels cannot be opened yet.' } as const
+      registerNovelIpc(ipcMain, () => ({
+        pickFiles: async () => [],
+        readFile: async () => notYet,
+        readSite: async () => notYet,
+        translate: async () => ({ ok: false, reason: 'failed', message: notYet.message }),
+        cancel: () => {},
+        loadTranslation: async () => null,
+        saveTranslation: async () => {}
+      }))
       stopTranslation = registerTranslation({
         userData,
         isAllowedFile,

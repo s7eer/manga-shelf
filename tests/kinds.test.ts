@@ -1,0 +1,47 @@
+import { describe, expect, it } from 'vitest'
+import { betterKind, isNovel, kindOf, readKnownKind } from '../src/shared/kinds'
+import { directionOf, splitNovelFile } from '../src/shared/novel'
+import { readNovelRef } from '../src/main/novel-ipc'
+
+describe('what a work is', () => {
+  const chapter = (kind?: 'text') => ({ key: '1', number: 1, label: 'Chapter 1', file: 'a', kind, variants: [] })
+
+  it('is manga until somebody says otherwise, and a novel as soon as it is made of text', () => {
+    expect(kindOf({ chapters: [chapter()] })).toBe('manga')
+    expect(kindOf({ chapters: [chapter()], workKind: { kind: 'manhwa', from: 'anilist' } })).toBe('manhwa')
+    expect(kindOf({ chapters: [chapter('text')], workKind: { kind: 'manga', from: 'you' } })).toBe('novel')
+    expect(isNovel({ chapters: [], workKind: { kind: 'novel', from: 'site' } })).toBe(true)
+  })
+
+  it('keeps the surer answer, and never replaces what the person chose', () => {
+    expect(betterKind({ kind: 'manga', from: 'pages' }, { kind: 'manhwa', from: 'anilist' })).toEqual({ kind: 'manhwa', from: 'anilist' })
+    expect(betterKind({ kind: 'manga', from: 'you' }, { kind: 'manhwa', from: 'site' })).toEqual({ kind: 'manga', from: 'you' })
+    expect(betterKind({ kind: 'manga', from: 'you' }, { kind: 'novel', from: 'you' })).toEqual({ kind: 'novel', from: 'you' })
+    expect(betterKind({ kind: 'manhua', from: 'site' }, null)).toEqual({ kind: 'manhua', from: 'site' })
+  })
+
+  it('drops anything else from a saved library', () => {
+    expect(readKnownKind({ kind: 'manhwa', from: 'site', more: 1 })).toEqual({ kind: 'manhwa', from: 'site' })
+    for (const raw of [null, 'manga', {}, { kind: 'film', from: 'you' }, { kind: 'manga', from: 'nobody' }]) expect(readKnownKind(raw)).toBeUndefined()
+  })
+})
+
+describe('chapters of a novel', () => {
+  it('names a chapter inside a book file', () => {
+    expect(splitNovelFile('Volume 1 #2.epub#c-12')).toEqual({ name: 'Volume 1 #2.epub', id: 'c-12' })
+    expect(splitNovelFile('book.epub')).toBeNull()
+    expect(splitNovelFile('book.epub#')).toBeNull()
+  })
+
+  it('sees which way a text runs from its own letters', () => {
+    expect(directionOf('قال: «Hello» ثم مضى في طريقه')).toBe('rtl')
+    expect(directionOf('He said مرحبا and left the old house')).toBe('ltr')
+    expect(directionOf('123 …')).toBe('ltr')
+  })
+
+  it('takes only a whole address from the page', () => {
+    expect(readNovelRef({ from: 'file', path: 'F:/a.epub', id: 'c1', x: 1 })).toEqual({ from: 'file', path: 'F:/a.epub', id: 'c1' })
+    expect(readNovelRef({ from: 'site', sourceId: 'custom:example.com', url: 'https://example.com/c/1' })).toMatchObject({ from: 'site' })
+    for (const raw of [null, {}, { from: 'file', path: 'a' }, { from: 'site', sourceId: '../x', url: 'https://a' }, { from: 'file', path: 'x'.repeat(5000), id: 'a' }]) expect(readNovelRef(raw)).toBeNull()
+  })
+})

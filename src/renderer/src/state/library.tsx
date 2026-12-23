@@ -16,6 +16,7 @@ import { mergeVariantLists, withUpscaledVariant } from '../../../shared/variants
 import { showNotice, type NoticeAction } from '../components/Notices'
 import { presentError } from '../../../shared/errors'
 import { seriesVolumes, volumesWithoutCover, type Volume } from '../../../shared/volumes'
+import { betterKind, isNovel, type KnownKind } from '../../../shared/kinds'
 import { isShelved, lookupNumbers, lookupTitle, mergeWebChapters, nameFromUrl, sameChapters, type WebWorkInfo } from '../../../shared/web-series'
 import { setKnownThumbnails, setPageCountListener, clearFailedThumbnails } from '../pdf/thumbnails'
 import { openOnlineReview } from './online-review'
@@ -54,6 +55,8 @@ export interface LibraryActions {
   /** The reader opened a downloaded chapter: it is no longer marked new. */
   markChapterSeen(seriesId: string, chapterKey: string): void
   updateSeries(id: string, patch: Partial<Omit<Series, 'id'>>): void
+  /** Somebody or something says what this work is; the surer answer stays (see kinds.ts). */
+  learnKind(id: string, fresh: KnownKind): void
   rescanSeries(id: string, scan: ScanResult, options?: RescanOptions): { added: number; removed: number }
   /** Point a series whose folder moved at a fresh scan (same chapter files are merged). */
   relocateSeries(id: string, scan: ScanResult): void
@@ -472,7 +475,8 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         ...(volumeMap && options?.volumeMapSource ? { volumeMapSource: options.volumeMapSource } : {}),
         ...(aliases.length ? { aliases } : {}),
         ...(options?.downloadSource ? { downloadSource: { ...options.downloadSource } } : {}),
-        ...(customCovers && Object.keys(customCovers).length ? { customCovers: { ...customCovers } } : {})
+        ...(customCovers && Object.keys(customCovers).length ? { customCovers: { ...customCovers } } : {}),
+        ...(scan.suggestedKind ? { workKind: { kind: scan.suggestedKind, from: 'file' as const } } : {})
       }
       update((lib) => ({ ...lib, series: [...lib.series, series] }))
       return series
@@ -523,6 +527,12 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     },
     updateSeries(id, patch) {
       mapSeries(id, (series) => ({ ...series, ...patch }))
+    },
+    learnKind(id, fresh) {
+      mapSeries(id, (series) => {
+        const workKind = betterKind(series.workKind, fresh)
+        return workKind === series.workKind || (workKind?.kind === series.workKind?.kind && workKind?.from === series.workKind?.from) ? series : { ...series, workKind }
+      })
     },
     rescanSeries(id, scan, options) {
       const before = latest.current.series.find((s) => s.id === id)
@@ -697,6 +707,8 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       const series = latest.current.series.find((entry) => entry.id === seriesId)
       if (!series) return { applied: false, message: 'This series is no longer in your library.' }
       if (!hasBackend()) return { applied: false, message: 'AniList looks up online, which needs the desktop app.' }
+      // A novel often has the title of its manga: AniList would answer with the wrong work.
+      if (isNovel(series)) return { applied: false, message: 'AniList is only asked about manga.' }
       const folderName = folderNameOf(series.rootPath)
       const hasCustomCovers = !!series.customCovers && Object.keys(series.customCovers).length > 0
       let result
@@ -752,7 +764,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       if (!hasBackend()) return
       for (const series of latest.current.series) {
         const metadata = series.anilist
-        if (!metadata || metadata.noSync) continue
+        if (!metadata || metadata.noSync || isNovel(series)) continue
         const readKeys = latest.current.read[series.id] ?? []
         if (!readKeys.length) continue
         void window.mangaShelf.queueAniListProgress({
@@ -864,7 +876,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     for (const series of library.series) {
       const metadata = series.anilist
       if (!metadata) continue
-      if (metadata.noSync) {
+      if (metadata.noSync || isNovel(series)) {
         anilistSignatures.current.delete(series.id)
         continue
       }
@@ -927,7 +939,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
           await sleep(50)
           series = latest.current.series.find((entry) => entry.id === seriesId)
         }
-        if (!series) continue
+        if (!series || isNovel(series)) continue
         const result = await exclusiveLookup(() => runSeriesOnline(seriesId, pipelineContext))
         const current = latest.current.series.find((entry) => entry.id === seriesId)
         if (!current) continue // removed while looking it up

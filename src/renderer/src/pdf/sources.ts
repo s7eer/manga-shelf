@@ -29,7 +29,7 @@ export function chapterSourceUrl(rootPath: string, file: string, kind: ChapterKi
   return `manga://${kind === 'zip' ? 'zip' : 'img'}/${encodeURIComponent(path)}`
 }
 
-export function sourceKindOf(url: string): ChapterKind {
+export function sourceKindOf(url: string): Exclude<ChapterKind, 'text'> {
   if (url.startsWith('manga://zip/')) return 'zip'
   if (url.startsWith('manga://img/')) return 'images'
   return 'pdf'

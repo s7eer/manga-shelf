@@ -27,7 +27,7 @@ export interface EditionScan {
   entries: EditionEntry[]
 }
 
-const KIND_ORDER: Record<ChapterKind, number> = { pdf: 0, zip: 1, images: 2 }
+const KIND_ORDER: Record<ChapterKind, number> = { pdf: 0, zip: 1, images: 2, text: 3 }
 
 /** Drop malformed edition records instead of losing the series that holds them. */
 export function normalizeEditionFolders(raw: unknown): EditionFolder[] {
