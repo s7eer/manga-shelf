@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
-import { buildSteps, stepCounter, stepIndexForPage, type Step } from '../../../shared/spreads'
+import { buildSteps, isWide, stepCounter, stepIndexForPage, type Step } from '../../../shared/spreads'
 import { variantLabel } from '../../../shared/scan-rules'
 import { presentError } from '../../../shared/errors'
 import type { Series } from '../../../shared/types'
-import { useLibrary, volumesOf, type ChapterMeta } from '../state/library'
+import { chapterPageCount, useLibrary, volumesOf, type ChapterMeta } from '../state/library'
 import { useUpscaling } from '../state/upscaling'
 import { useNav, type Route } from '../state/nav'
 import { prefersReducedMotion } from '../state/motion'
@@ -34,6 +34,7 @@ import { EndCard, endCardWords } from '../reader/EndCard'
 import { TranslatedLayer } from '../translate/TranslatedLayer'
 import { translationStore } from '../translate/store'
 import { useTranslation } from '../translate/useTranslation'
+import { useTranslationAhead } from '../translate/useTranslationAhead'
 import { useReaderKeys } from '../reader/useReaderKeys'
 import { useReaderSpace } from '../reader/useReaderSpace'
 import { useShortcutHelp } from '../reader/useShortcutHelp'
@@ -172,6 +173,7 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
   const pageReader = useMemo(() => (info ? { sourceUrl: info.url, pageCount: info.pageCount } : null), [info?.url, info?.pageCount]) // eslint-disable-line react-hooks/exhaustive-deps
   const translation = useTranslation(error ? null : pageReader, series?.title ?? '', chapter?.label ?? '',
     mode !== 'vertical' && step?.pages.length ? Math.min(...step.pages) : Math.max(1, pos))
+  useTranslationAhead(error || mode === 'vertical' ? null : pageReader, [steps[stepIndex + 1], steps[stepIndex + 2], steps[stepIndex - 1]].flatMap((s) => s?.pages ?? []))
   const translatedFor = useCallback((url: string) => (page: number) => (translationStore.showing() ? translationStore.overlay(url, page) : undefined), [])
   /** What a page shows right now: its enhanced copy when one is on screen. */
   const enhancedFor = useCallback(
@@ -219,16 +221,22 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
           }
         }
       }
-      // Near the end: open the next chapter and render its first page.
+      // Near the end: open the next chapter and get its first spread ready, with its saved translation.
       if (series && nextChapter && stepIndex >= steps.length - 2 && !cancelled) {
-        const source = chapterSource(series, nextChapter, preferredVariant(series, nextChapter.key))
+        const edition = preferredVariant(series, nextChapter.key)
+        const { url } = chapterSource(series, nextChapter, edition)
         try {
-          await openSource(source.url)
-          const first = await getPageSize(source.url, 1)
+          await openSource(url)
+          const pageCount = chapterPageCount(nextChapter, edition) ?? 2
+          const first = await Promise.all(Array.from({ length: Math.min(2, pageCount) }, (_, i) => getPageSize(url, i + 1)))
           if (cancelled) return
-          const s: Step = { pages: [1], end: false }
-          const l = computeLayout({ step: s, sizeOf: () => first, available, fit, zoom, direction })
-          pageRenderer.render(source.url, 1, pixelWidth(l.boxes[0].width), { prefetch: true, priority: 3 }).catch(() => {})
+          const wide = first.flatMap((size, i) => (isWide(size.width, size.height) ? [i + 1] : []))
+          const [s] = buildSteps(pageCount, wide, { mode: mode === 'single' ? 'single' : 'spread', offset })
+          for (const box of computeLayout({ step: s, sizeOf: (page) => first[page - 1], available, fit, zoom, direction }).boxes) {
+            if (box.page) pageRenderer.render(url, box.page, pixelWidth(box.width), { prefetch: true, priority: 3 }).catch(() => {})
+          }
+          await translationStore.open({ sourceUrl: url, pageCount })
+          if (!cancelled) for (const page of s.pages) translationStore.prepare({ sourceUrl: url, pageCount }, page)
         } catch { /* best effort */ }
       }
     }, 60)
@@ -297,9 +305,12 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
       for (const page of nextStep.pages) await getPageSize(info.url, page)
       const newLayout = layoutFor(nextStep)
       const rendered = new Map<number, HTMLCanvasElement>()
-      await Promise.all(newLayout.boxes.map(async (box) => {
-        if (box.kind === 'page' && box.page) rendered.set(box.page, await pageRenderer.render(info.url, box.page, pixelWidth(box.width), { priority: -1 }))
-      }))
+      await Promise.all([
+        ...newLayout.boxes.map(async (box) => {
+          if (box.kind === 'page' && box.page) rendered.set(box.page, await pageRenderer.render(info.url, box.page, pixelWidth(box.width), { priority: -1 }))
+        }),
+        pageReader && translationStore.ready(pageReader, nextStep.pages)
+      ])
       if (layout && !prefersReducedMotion()) {
         const side: 'left' | 'right' = (delta > 0) === rtl ? 'left' : 'right'
         const oldCanvas = (page: number) => {
@@ -322,7 +333,7 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
       setPending(false)
       busy.current = false
     }
-  }, [info, error, flip, mode, stepIndex, steps, goChapter, layoutFor, layout, rtl, enhancedFor, translatedFor, hideChrome])
+  }, [info, error, flip, mode, stepIndex, steps, goChapter, layoutFor, layout, rtl, enhancedFor, translatedFor, pageReader, hideChrome])
 
   const goToPage = useCallback((page: number) => {
     if (!info) return

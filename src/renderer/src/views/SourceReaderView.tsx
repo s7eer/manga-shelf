@@ -23,11 +23,13 @@ import { useReaderSpace } from '../reader/useReaderSpace'
 import { useShortcutHelp } from '../reader/useShortcutHelp'
 import { useWebEnhance } from '../reader/useWebEnhance'
 import { useWebChapter, useWebWork } from '../reader/useWebChapter'
+import { fetchChapterAhead } from '../reader/chapter-ahead'
 import { useWebPageSizes } from '../reader/useWebPageSizes'
 import { useWebWorkPrefs, type WebWorkPrefs } from '../reader/useWebWorkPrefs'
 import { TranslatedLayer } from '../translate/TranslatedLayer'
 import { translationStore } from '../translate/store'
 import { useTranslation } from '../translate/useTranslation'
+import { useTranslationAhead } from '../translate/useTranslationAhead'
 import { chapterLabel, nextChapter, previousChapter } from '../reader/webChapters'
 import { SeriesTitle } from '../components/common'
 import { OtherSites } from '../components/OtherSites'
@@ -176,6 +178,7 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, fullscr
   }, [])
   const pageReader = useMemo(() => (images ? { sourceUrl: chapterUrl, pageCount: images.length, webImages: images } : null), [images, chapterUrl])
   const translation = useTranslation(error ? null : pageReader, work.title ?? '', currentChapter ? chapterLabel(currentChapter) : '', currentPage)
+  useTranslationAhead(error || mode === 'vertical' ? null : pageReader, [steps[stepIndex + 1], steps[stepIndex + 2], steps[stepIndex - 1]].flatMap((s) => s?.pages ?? []))
   const translatedFor = useCallback((p: number) => (translationStore.showing() ? translationStore.overlay(chapterUrl, p) : undefined), [chapterUrl])
   /** What a page shows right now: its enhanced copy when one is on screen. */
   const enhancedFor = useCallback(
@@ -194,6 +197,11 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, fullscr
       prefetch([0, 1, 2, -1, 3].flatMap((k) => steps[stepIndex + k]?.pages ?? []))
     }
   }, [images, steps, stepIndex, mode, currentPage, pageCount, prefetch])
+
+  // The next chapter, once this one is nearly read.
+  const nearEnd = opened && (mode === 'vertical' ? currentPage >= pageCount - 2 : stepIndex >= steps.length - 3)
+  const nextUrl = next?.url
+  useEffect(() => { if (nearEnd && nextUrl) fetchChapterAhead(sourceId, nextUrl) }, [nearEnd, nextUrl, sourceId])
 
   /* ---------- navigation ---------- */
   const goChapter = useCallback((delta: 1 | -1, where: 'first' | 'last' = 'first') => {
@@ -229,10 +237,13 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, fullscr
     try {
       // Wait for the next pages' images, so the turn never lands on blank paper.
       const loaded = new Map<number, HTMLImageElement>()
-      await Promise.all(nextStep.pages.map(async (p) => {
-        const image = await sizes.load(p, TURN_WAIT_MS)
-        if (image) loaded.set(p, image)
-      }))
+      await Promise.all([
+        ...nextStep.pages.map(async (p) => {
+          const image = await sizes.load(p, TURN_WAIT_MS)
+          if (image) loaded.set(p, image)
+        }),
+        pageReader && translationStore.ready(pageReader, nextStep.pages)
+      ])
       if (layout && !prefersReducedMotion()) {
         const newLayout = layoutFor(nextStep)
         const side: 'left' | 'right' = (delta > 0) === rtl ? 'left' : 'right'
@@ -247,7 +258,7 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, fullscr
       setPending(false)
       busy.current = false
     }
-  }, [error, images, flip, mode, stepIndex, steps, pageCount, goChapter, sizes, layout, layoutFor, rtl, enhancedFor, translatedFor, hideChrome])
+  }, [error, images, flip, mode, stepIndex, steps, pageCount, goChapter, sizes, layout, layoutFor, rtl, enhancedFor, translatedFor, pageReader, hideChrome])
 
   const goToPage = useCallback((target: number) => {
     if (!images) return
