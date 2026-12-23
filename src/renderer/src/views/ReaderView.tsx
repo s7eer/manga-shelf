@@ -12,9 +12,9 @@ import { onDocumentFailure } from '../pdf/documents'
 import { RenderingCancelledException } from 'pdfjs-dist'
 import { getPageSize, pageRenderer, peekPageSize } from '../pdf/renderer'
 import { queueMetadataScan } from '../pdf/metadataScanner'
-import { computeLayout, composeHalf, type Layout } from '../reader/layout'
+import { computeLayout, stageStyle, type Layout } from '../reader/layout'
 import { PageCanvas, pixelWidth } from '../reader/PageCanvas'
-import { FlipLeaf, type FlipSpec } from '../reader/FlipLeaf'
+import { FlipLeaf, makeFlip, type FlipSpec } from '../reader/FlipLeaf'
 import { chapterSource, useChapterInfo, type ChapterInfo } from '../reader/useChapter'
 import { VerticalPages, type VerticalApi } from '../reader/VerticalPages'
 import { PageScrubber } from '../reader/PageScrubber'
@@ -30,7 +30,7 @@ import { ReaderBar } from '../reader/ReaderBar'
 import { ReaderDock } from '../reader/ReaderDock'
 import { ReaderTools } from '../reader/ReaderTools'
 import { clickZone, useReaderChrome } from '../reader/useReaderChrome'
-import { EndCard } from '../reader/EndCard'
+import { EndCard, endCardWords } from '../reader/EndCard'
 import { TranslatedLayer } from '../translate/TranslatedLayer'
 import { translationStore } from '../translate/store'
 import { useTranslation } from '../translate/useTranslation'
@@ -96,6 +96,7 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
   const { mode, fit, zoom } = library.readerPrefs
   const direction = series?.readingDirection ?? 'rtl'
   const rtl = direction === 'rtl'
+  const endCard = endCardWords(rtl, nextChapter?.label ?? null, nextVolume && nextVolume !== volume ? `Volume ${nextVolume.number} · ` : '')
   const offset = series?.spreadOffset ?? false
 
   const saveMeta = useCallback(
@@ -305,22 +306,11 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
           const box = layout.boxes.find((b) => b.page === page)
           return (box && pageRenderer.peek(info.url, page, pixelWidth(box.width))) || pageRenderer.peekAny(info.url, page)
         }
-        const endLabel = 'End of chapter'
-        // The leaf shows exactly what the page shows: the enhanced copy when there is one.
-        const front = composeHalf(layout, (page) => enhancedFor(info.url, page) ?? oldCanvas(page), side, endLabel, translatedFor(info.url))
-        const backFace = composeHalf(newLayout, (page) => enhancedFor(info.url, page) ?? rendered.get(page), side === 'left' ? 'right' : 'left', endLabel, translatedFor(info.url))
-        const spine = newLayout.width / 2
-        const width = layout.width / 2
-        setFlip({
-          id: ++flipId.current,
-          side,
-          front,
-          back: backFace,
-          left: side === 'left' ? spine - width : spine,
-          top: (newLayout.height - layout.height) / 2,
-          width,
-          height: layout.height
-        })
+        // The turn shows exactly what the pages show: the enhanced copy when there is one, and the translation.
+        const overlayFor = translatedFor(info.url)
+        setFlip(makeFlip(++flipId.current, side,
+          { layout, overlayFor, canvasFor: (page) => enhancedFor(info.url, page) ?? oldCanvas(page), end: endCard },
+          { layout: newLayout, overlayFor, canvasFor: (page) => enhancedFor(info.url, page) ?? rendered.get(page), end: endCard }))
       }
       setPos(newPos)
       setRenderError(null)
@@ -467,7 +457,7 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
         )}
         {!error && mode !== 'vertical' && (
           info && layout && step ? (
-            <div className="reader-stage" id="spread" style={{ width: layout.width, height: layout.height }} data-pages={step.pages.join(',')}>
+            <div className="reader-stage" id="spread" style={stageStyle(layout)} data-pages={step.pages.join(',')}>
               {layout.boxes.map((box, index) => {
                 const count = layout.boxes.length
                 const leftSide = index === 0
@@ -476,9 +466,8 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
                 const edge = count > 1 ? (index === 0 ? ' is-left' : ' is-right') : ''
                 if (box.kind === 'end') {
                   return (
-                    <EndCard key="end" placement={`${solo}${edge}`} width={box.width} height={box.height} rtl={rtl}
-                      nextLabel={nextChapter ? nextChapter.label : null}
-                      detail={nextVolume && nextVolume !== volume ? `Volume ${nextVolume.number} · ` : ''}
+                    <EndCard key="end" placement={`${solo}${edge}`} width={box.width} height={box.height}
+                      words={endCard} nextLabel={nextLabel}
                       onNext={() => goChapter(1)} />
                   )
                 }
