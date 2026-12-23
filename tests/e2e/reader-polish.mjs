@@ -23,7 +23,7 @@ await page.click('button:has-text("Spread")')
 await rendered(page)
 
 // 1) The toolbar has the small "?" button and the reader is on ch37.
-ok(await page.locator('.reader-tools #reader-help-button').count() === 1, 'toolbar has a "?" help button')
+ok(await page.locator('.reader-chrome #reader-help-button').count() === 1, 'the top bar has a "?" help button')
 ok(await page.getAttribute('#reader-help-button', 'aria-haspopup') === 'dialog', '"?" button advertises its dialog')
 ok((await page.textContent('#reader-title')) === 'Chapter 37', `reader opened: ${await page.textContent('#reader-title')}`)
 const spreadBefore = await page.getAttribute('#spread', 'data-pages')

@@ -1,0 +1,51 @@
+import type { ReactNode, RefObject } from 'react'
+import { Icon } from '../components/icons'
+
+interface Props {
+  backId: string
+  backLabel: string
+  onBack(): void
+  titleId: string
+  title: ReactNode
+  /** The work's name and what else identifies the chapter. */
+  detail: ReactNode
+  hintId: string
+  hint: ReactNode
+  fullscreen: boolean
+  onFullscreen(): void
+  /** Bookmarks (library only); the button is hidden without a handler. */
+  bookmarked?: boolean
+  onBookmark?(): void
+  helpOpen: boolean
+  helpButtonRef: RefObject<HTMLButtonElement | null>
+  onHelp(): void
+}
+
+/** The strip over the top of the page: back, what is open, bookmark, fullscreen and the shortcut sheet. */
+export function ReaderBar(props: Props) {
+  return (
+    <header className="reader-chrome">
+      <button type="button" className="reader-box" id={props.backId} data-back title={`Back to ${props.backLabel}`} onClick={props.onBack}>
+        <Icon name="back" /><span className="sr-only">Back to {props.backLabel}</span>
+      </button>
+      <div className="reader-box reader-heading">
+        <h1 id={props.titleId}>{props.title}</h1>
+        <p>{props.detail}</p>
+      </div>
+      <p className="sr-only" id={props.hintId}>{props.hint}</p>
+      <span className="reader-gap" />
+      {props.onBookmark && (
+        <button type="button" className="reader-box" id="bookmark" aria-pressed={props.bookmarked ?? false} title="Bookmark this page (B)" onClick={props.onBookmark}>
+          <Icon name="bookmark" /><span className="sr-only">Bookmark</span>
+        </button>
+      )}
+      <button type="button" className="reader-box" aria-pressed={props.fullscreen} title={`${props.fullscreen ? 'Exit fullscreen' : 'Fullscreen'} (F)`} onClick={props.onFullscreen}>
+        <Icon name="fullscreen" /><span className="sr-only">{props.fullscreen ? 'Exit fullscreen' : 'Fullscreen'}</span>
+      </button>
+      <button ref={props.helpButtonRef} type="button" className="reader-box" id="reader-help-button" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)"
+        aria-haspopup="dialog" aria-controls="reader-help" aria-expanded={props.helpOpen} onClick={props.onHelp}>
+        <span aria-hidden="true">?</span>
+      </button>
+    </header>
+  )
+}

@@ -111,14 +111,6 @@ img { display: block; }
 .chapter-variant:hover { background: var(--maroon); }
 
 /* Reader */
-.reader-chrome { display: grid; }
-.reader-tools {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 12px;
-  margin-block: -2px 14px;
-}
 .seg { display: inline-flex; }
 .seg > .reader-control::before { border-radius: 0; }
 .seg > .reader-control:first-child::before { border-radius: 5px 0 0 5px; }
@@ -136,7 +128,6 @@ img { display: block; }
   font: 500 12px/1 var(--font);
   color: var(--muted);
 }
-.title-variant { color: var(--red); }
 
 .reader-viewport {
   display: flex;
@@ -195,14 +186,11 @@ img { display: block; }
 .vertical-end { display: grid; justify-items: center; gap: 12px; padding: 36px 16px 48px; }
 .reader-message { margin: auto; color: var(--red); max-width: 520px; text-align: center; }
 
-.reader-bottom { margin-block-start: 10px; max-width: none; margin-inline: auto; }
 
 /* Fullscreen hides the app chrome. */
 .shell.is-fullscreen { padding: 16px 16px 0; }
 .shell.is-fullscreen .rail,
-.shell.is-fullscreen .footer,
-.shell.is-fullscreen .reader-chrome { display: none; }
-.shell.is-fullscreen .reader-bottom { margin-block-start: 6px; }
+.shell.is-fullscreen .footer { display: none; }
 
 /* Hide the footer under the reader so the pages get the space. */
 .shell:has(#reader) .footer { display: none; }

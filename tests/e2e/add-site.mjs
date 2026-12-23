@@ -3,7 +3,7 @@ import { createServer } from 'node:http'
 import { deflateSync, crc32 } from 'node:zlib'
 import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { launchApp, ROOT, shot } from './harness.mjs'
+import { launchApp, ROOT, shot, goHome } from './harness.mjs'
 
 const ok = (value, label) => { console.log(`${value ? 'PASS' : 'FAIL'}  ${label}`); if (!value) process.exitCode = 1 }
 const USER_DATA = resolve(ROOT, '.tmp/add-site-userdata')
@@ -89,7 +89,7 @@ await page.locator('.source-chapter-open').first().click()
 await page.waitForFunction(() => document.querySelector('.source-reader-image')?.naturalWidth === 1100)
 ok(/of 6/.test(await page.textContent('#counter')), `the reader shows the chapter: ${await page.textContent('#counter')}`)
 // The same works on a second site: one search finds each once, with both places.
-await page.click('#home')
+await goHome(page)
 await openSites(page)
 await check(page, 'second-fake-site.com')
 await page.fill('[data-testid=site-name]', 'Second')
@@ -109,7 +109,7 @@ await page.waitForSelector('.other-site')
 ok(/My Site.*4 chapters/.test((await page.textContent('.other-site')).replace(/\s+/g, ' ')), `the work page finds it elsewhere: ${await page.textContent('.other-site')}`)
 await page.click('[data-back]')
 ok(await page.locator('[data-testid=found-work]').count() === 1, 'going back keeps the results')
-await page.click('#home')
+await goHome(page)
 await page.waitForSelector('.series-card', { timeout: 30000 })
 ok(/Silver Golf/.test(await page.textContent('.card-name')), 'the downloaded chapter joined the library')
 await app.close()
@@ -129,7 +129,7 @@ await page.click('[data-testid=site-remove-confirm]')
 await page.waitForFunction(() => ![...document.querySelectorAll('[data-testid=source-tab]')].some((tab) => /My Site/.test(tab.textContent)))
 ok(await page.locator('[data-testid=source-tab][aria-pressed=true]').count() === 1, 'removing it falls back to another site')
 ok(existsSync(resolve(USER_DATA, 'sites.json')) && JSON.parse(readFileSync(resolve(USER_DATA, 'sites.json'), 'utf8')).sites.map((site) => site.name).join() === 'Second', 'the site list is saved')
-await page.click('#home')
+await goHome(page)
 await page.waitForSelector('.following-card')
 ok(/fake-site\.com \(removed\)/.test(await page.textContent('.following-source')), 'a followed work of a removed site says so')
 await app.close()

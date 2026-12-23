@@ -24,6 +24,15 @@ const FAILURE_NOTICE = 'Enhance could not sharpen a page, so it is shown as usua
 
 const keyOf = (sourceUrl: string, page: number) => `${sourceUrl}#${page}`
 
+let lastGeneration = 0
+
+/**
+ * A number for a new round of requests, higher than every one before it in this
+ * window. The main process drops requests older than the newest it has seen, so
+ * a reader that opened with a count of its own would be ignored.
+ */
+export const nextGeneration = (): number => ++lastGeneration
+
 class EnhanceStore {
   private entries = new Map<string, EnhanceEntry>()
   private listeners = new Set<() => void>()

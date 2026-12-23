@@ -5,7 +5,7 @@ import { showNotice } from '../components/Notices'
 import { friendlyMessage } from '../pdf/sources'
 import { hasBackend } from '../state/library'
 import { webImageSrc } from '../state/sources'
-import { enhanceStore } from './enhance'
+import { enhanceStore, nextGeneration } from './enhance'
 import type { EnhanceChip } from './useEnhance'
 
 /**
@@ -97,7 +97,7 @@ export function useWebEnhance({ chapterUrl, images, pages: visiblePages, imageFo
 
   // A new chapter or the toggle going off makes all planned work stale.
   useEffect(() => {
-    generation.current++
+    generation.current = nextGeneration()
     if (hasBackend()) window.mangaShelf.cancelEnhance()
   }, [chapterUrl, ready])
   // Page widths belong to one chapter.

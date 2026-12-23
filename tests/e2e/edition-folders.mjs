@@ -4,7 +4,7 @@
 // All test folders are generated under .tmp; the real manga folder is never used.
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { launchApp, ROOT } from './harness.mjs'
+import { launchApp, ROOT, pageView } from './harness.mjs'
 import { makePng } from './fixtures.mjs'
 
 const ok = (cond, label) => { console.log(`${cond ? 'PASS' : 'FAIL'}  ${label}`); if (!cond) process.exitCode = 1 }
@@ -68,7 +68,6 @@ const openChapterFromDetail = async (page) => {
 const backToShelf = async (page) => {
   await page.click('#reader-back')
   await page.waitForSelector('.chapter-row')
-  await page.click('.back')
   await page.waitForSelector('button:has-text("Series settings")')
 }
 const openSettings = async (page) => {
@@ -149,7 +148,7 @@ try {
   ok((await page.textContent('#reader-title')).includes('Color'), 'after a restart the remembered Color edition reopens')
 
   // Switching back to B&W reads the main chapter again.
-  await page.click('.reader-tools [aria-label=Edition] button:has-text("B&W")')
+  await pageView(page, '.reader-tools [aria-label=Edition] button:has-text("B&W")')
   await page.waitForTimeout(600)
   await waitRendered(page)
   ok(!(await page.textContent('#reader-title')).includes('Color'), 'switching to B&W clears the edition from the title')

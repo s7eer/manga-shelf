@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process'
 import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import electronPath from 'electron'
-import { launchApp, ROOT, cleanEnv } from './harness.mjs'
+import { launchApp, ROOT, cleanEnv, goHome } from './harness.mjs'
 
 const ok = (condition, label) => {
   console.log(`${condition ? 'PASS' : 'FAIL'}  ${label}`)
@@ -356,7 +356,7 @@ async function moveWithRetry(from, to) {
   const library = JSON.parse(readFileSync(join(userData, 'library.json'), 'utf8'))
   const savedRoot = library.series?.[0]?.rootPath ?? ''
   ok(resolve(savedRoot).toLowerCase() === resolve(relocated).toLowerCase(), `rootPath now points at the chosen folder (${savedRoot})`)
-  await page.click('#home')
+  await goHome(page)
   await page.waitForTimeout(500)
   ok(!(await page.textContent('.series-card')).includes('Folder not found'), 'the card is no longer marked as missing')
   await app.close()
