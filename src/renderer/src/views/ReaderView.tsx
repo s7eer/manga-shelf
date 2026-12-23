@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } fr
 import { buildSteps, isWide, stepCounter, stepIndexForPage, type Step } from '../../../shared/spreads'
 import { variantLabel } from '../../../shared/scan-rules'
 import { presentError } from '../../../shared/errors'
-import type { Series } from '../../../shared/types'
 import { chapterPageCount, useLibrary, volumesOf, type ChapterMeta } from '../state/library'
 import { useUpscaling } from '../state/upscaling'
 import { useNav, type Route } from '../state/nav'
@@ -15,7 +14,7 @@ import { queueMetadataScan } from '../pdf/metadataScanner'
 import { computeLayout, stageStyle, type Layout } from '../reader/layout'
 import { PageCanvas, pixelWidth } from '../reader/PageCanvas'
 import { FlipLeaf, makeFlip, type FlipSpec } from '../reader/FlipLeaf'
-import { chapterSource, useChapterInfo, type ChapterInfo } from '../reader/useChapter'
+import { chapterSource, preferredVariant, useChapterInfo, type ChapterInfo } from '../reader/useChapter'
 import { VerticalPages, type VerticalApi } from '../reader/VerticalPages'
 import { PageScrubber } from '../reader/PageScrubber'
 import { useSwipe } from '../reader/useSwipe'
@@ -40,13 +39,6 @@ import { useReaderSpace } from '../reader/useReaderSpace'
 import { useShortcutHelp } from '../reader/useShortcutHelp'
 
 type ReaderRoute = Extract<Route, { name: 'reader' }>
-
-/** The edition last chosen for a chapter, if that chapter still has it; null = main file. */
-function preferredVariant(series: Series | undefined, chapterKey: string): string | null {
-  const name = series?.preferredVariants?.[chapterKey]
-  const chapter = series?.chapters.find((c) => c.key === chapterKey)
-  return name && chapter?.variants.some((v) => v.name === name) ? name : null
-}
 
 interface Props {
   route: ReaderRoute

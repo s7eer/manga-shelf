@@ -1,4 +1,5 @@
 import type { SourceChapter, SourceId, SourceMangaDetails } from './sources'
+import { textHash } from './text-hash'
 import type { Chapter, Series } from './types'
 
 /**
@@ -37,15 +38,9 @@ export function oldestFirst(chapters: SourceChapter[]): SourceChapter[] {
   return keyed.map((entry) => entry.chapter)
 }
 
-function hash(text: string): string {
-  let h = 2166136261
-  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619)
-  return (h >>> 0).toString(36)
-}
-
 /** The stable key of a site's chapter: its number, or its address for a special. */
 export const webChapterKey = (chapter: Pick<SourceChapter, 'number' | 'url'>): string =>
-  chapter.number !== null ? String(chapter.number) : `special-${hash(chapter.url)}`
+  chapter.number !== null ? String(chapter.number) : `special-${textHash(chapter.url)}`
 
 /** A site's chapters as library chapters, oldest first. A number listed twice (two translations) counts once. */
 export function webChapters(chapters: SourceChapter[]): Chapter[] {

@@ -1,37 +1,45 @@
 import { useEffect, useState } from 'react'
 import type { OpenBookPages } from '../../../shared/open-book'
 import { DEFAULT_TRANSLATE_PREFS } from '../../../shared/translate-prefs'
-import { chapterPageCount, hasBackend, type ResumeInfo } from '../state/library'
-import { translationStore } from '../translate/store'
-import { makeOpenBook, openBookKey, translationKeyOf, type OpenBookSource } from './open-book-pages'
+import { chapterPageCount, hasBackend, useLibrary, type ResumeInfo } from '../state/library'
+import { makeOpenBook, openBookKey, savedTranslation, type OpenBookSource } from './open-book-pages'
 
 export interface OpenBook {
-  /** Picture addresses: the page read last, and the one before it (null = an empty sheet). */
+  /** Picture addresses: the page read last, the one before it, and the one that lies under it (null = an empty sheet). */
   latest: string
   earlier: string | null
+  next: string | null
 }
 
+const PARTS = ['latest', 'earlier', 'next'] as const
+
 /** The book as it was last shown, so coming back to Home shows it at once. */
-let shown: { seriesId: string; key: string; book: OpenBook } | null = null
+let shown: { seriesId: string; pages: OpenBookPages; book: OpenBook } | null = null
 
 function show(seriesId: string, pages: OpenBookPages): OpenBook {
-  if (shown?.seriesId === seriesId && shown.key === pages.key) return shown.book
-  const address = (bytes: Uint8Array): string => URL.createObjectURL(new Blob([bytes as Uint8Array<ArrayBuffer>], { type: 'image/jpeg' }))
-  const old = shown?.book
-  const book = { latest: address(pages.latest), earlier: pages.earlier && address(pages.earlier) }
-  shown = { seriesId, key: pages.key, book }
+  const before = shown
+  if (before?.seriesId === seriesId && before.pages.key === pages.key) return before.book
+  // A picture that is on screen already keeps its address, so it does not blink when the next page joins it.
+  const address = (part: (typeof PARTS)[number]): string | null => {
+    const bytes = pages[part]
+    if (!bytes) return null
+    return before && before.pages[part] === bytes ? before.book[part] : URL.createObjectURL(new Blob([bytes as Uint8Array<ArrayBuffer>], { type: 'image/jpeg' }))
+  }
+  const book: OpenBook = { latest: address('latest')!, earlier: address('earlier'), next: address('next') }
+  shown = { seriesId, pages, book }
   // The old pictures may still be on screen for a moment.
-  if (old) window.setTimeout(() => { for (const url of [old.latest, old.earlier]) if (url) URL.revokeObjectURL(url) }, 5000)
+  const gone = PARTS.flatMap((part) => (before && before.book[part] !== book[part] ? before.book[part] ?? [] : []))
+  window.setTimeout(() => { for (const url of gone) URL.revokeObjectURL(url) }, 5000)
   return book
 }
 
-async function sourceOf({ series, chapter, progress }: ResumeInfo): Promise<OpenBookSource> {
-  const prefs = await window.mangaShelf.getTranslatePrefs().catch(() => DEFAULT_TRANSLATE_PREFS)
-  const pageCount = chapterPageCount(chapter, progress!.variant)
-  const translation = pageCount && translationStore.showing()
-    ? await window.mangaShelf.loadTranslation({ sourceUrl: translationKeyOf(series, chapter, progress!.variant), pageCount }).catch(() => null)
-    : null
-  return { series, chapter, progress: progress!, translation, prefs }
+async function sourceOf({ series, chapter, progress }: ResumeInfo, facing: boolean): Promise<OpenBookSource> {
+  const { variant } = progress!
+  const [prefs, translation] = await Promise.all([
+    window.mangaShelf.getTranslatePrefs().catch(() => DEFAULT_TRANSLATE_PREFS),
+    savedTranslation(series, chapter, variant, chapterPageCount(chapter, variant))
+  ])
+  return { series, chapter, progress: progress!, facing, translation, prefs }
 }
 
 /**
@@ -40,9 +48,11 @@ async function sourceOf({ series, chapter, progress }: ResumeInfo): Promise<Open
  * cannot be reached and were never kept).
  */
 export function useOpenBook(resume: ResumeInfo | null): OpenBook | null | undefined {
+  const { library } = useLibrary()
+  const facing = library.readerPrefs.mode === 'spread'
   const seriesId = resume?.series.id
   const progress = resume?.progress
-  const place = progress && `${progress.chapterKey}|${progress.page}|${progress.variant ?? ''}`
+  const place = progress && `${progress.chapterKey}|${progress.page}|${progress.variant ?? ''}|${facing}`
   const [book, setBook] = useState<OpenBook | null | undefined>(() => (shown && shown.seriesId === seriesId && place ? shown.book : undefined))
 
   useEffect(() => {
@@ -50,12 +60,12 @@ export function useOpenBook(resume: ResumeInfo | null): OpenBook | null | undefi
     let gone = false
     if (shown?.seriesId !== seriesId) setBook(undefined)
     void (async () => {
-      const [source, kept] = await Promise.all([sourceOf(resume), window.mangaShelf.loadOpenBook(seriesId).catch(() => null)])
+      const [source, kept] = await Promise.all([sourceOf(resume, facing), window.mangaShelf.loadOpenBook(seriesId).catch(() => null)])
       if (gone) return
       if (kept) setBook(show(seriesId, kept))
       if (kept?.key === openBookKey(source)) return
       try {
-        const made = await makeOpenBook(source)
+        const made = await makeOpenBook(source, (early) => { if (!gone) setBook(show(seriesId, early)) })
         // Kept even when Home was left in the meantime: it is there next time.
         void window.mangaShelf.saveOpenBook(seriesId, made).catch(() => {})
         if (!gone) setBook(show(seriesId, made))
