@@ -56,12 +56,14 @@ describe('checkSite', () => {
   it.each([
     ['a human check', { humanCheck: true }, 'human-check'],
     ['no chapters', { chapters: false }, 'no-chapters'],
-    ['chapters without real pages', { pages: 2 }, 'no-pages']
+    ['chapters without real pages', { pages: 2 }, 'no-pages'],
+    ['a site of pornographic works', { genre: 'Smut' }, 'porn-site']
   ])('stops and says why: %s', async (_name, site, problem) => {
     const found = await checkSite('fake-site.com', options(site))
     expect(found).toMatchObject({ ok: false, problem })
     expect(found.site).toBeUndefined()
   })
+  it('takes a site of mature works', async () => expect((await checkSite('fake-site.com', options({ genre: 'Mature' }))).ok).toBe(true))
   it('says when a site does not answer', async () => expect((await checkSite('gone.com', options())).problem).toBe('unreachable'))
 })
 
