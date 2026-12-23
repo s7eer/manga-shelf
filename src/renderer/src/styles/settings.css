@@ -48,9 +48,6 @@
 .set-sample { flex: none; max-width: 48%; color: var(--soft); font-size: var(--t-body); line-height: 1.5; }
 .set-sample.is-large { color: var(--text); font-size: var(--t-head); }
 
-.set-seg { display: inline-flex; padding: var(--s1); background: var(--surface); border-radius: var(--r-hold); }
-.set-seg button { padding: var(--s2) var(--s4); background: none; border: 0; border-radius: var(--r-press); color: var(--soft); font: 600 var(--t-plate)/1.2 var(--font); }
-.set-seg button[aria-pressed="true"] { background: var(--text); color: var(--on-light); }
 
 .set-notes {
   width: 100%;

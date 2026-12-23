@@ -38,7 +38,7 @@ const openWork = async (name) => {
   await goHome(page)
   await page.click('[data-testid=topbar-browse]')
   await page.locator('[data-testid=source-tab]:has-text("My Site")').click()
-  await page.locator(`.source-card:has-text("${name}")`).click()
+  await page.locator(`.work:has-text("${name}")`).click()
   await page.locator('.source-chapter-open').first().waitFor()
 }
 
@@ -51,7 +51,7 @@ await page.click('[data-testid=site-check]')
 await page.waitForSelector('[data-testid=site-ready]', { timeout: 30000 })
 await page.fill('[data-testid=site-name]', 'My Site')
 await page.click('[data-testid=site-accept]')
-await page.locator('.source-card').first().waitFor()
+await page.locator('.work').first().waitFor()
 
 // 1) Reading is enough: the work and the place in it are kept, off the shelf.
 await openWork('Silver Alpha')

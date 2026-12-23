@@ -1,0 +1,78 @@
+/**
+ * The pages of works a site listed, kept for a while: coming back to Sites, or to
+ * a site seen a minute ago, shows them at once and in the same place.
+ */
+import { useCallback, useEffect, useRef, useState } from 'react'
+import type { SourceId } from '../../../shared/sources'
+import { hasBackend } from '../state/library'
+import { joinPages, type SitePages } from './join-pages'
+import { forgetArt, rememberArt } from './site-art'
+
+const KEEP_MS = 10 * 60_000
+
+type Answer = { pages: SitePages } | { error: string }
+
+const kept = new Map<string, SitePages>()
+/** Requests on their way, so the strip and the grid never ask a site for the same page twice. */
+const asked = new Map<string, Promise<Answer>>()
+const keyOf = (site: SourceId, query: string): string => `${site} ${query}`
+
+const known = (key: string): SitePages | null => {
+  const pages = kept.get(key)
+  return pages && Date.now() - pages.at < KEEP_MS ? pages : null
+}
+
+/** Forget a site that was moved or removed. */
+export function forgetSite(site: SourceId): void {
+  for (const key of kept.keys()) if (key.startsWith(`${site} `)) kept.delete(key)
+  forgetArt(site)
+}
+
+/** The first page of a site, or the one after what is known. */
+export function loadPage(site: SourceId, query = '', next = false): Promise<Answer> {
+  const key = keyOf(site, query)
+  const old = known(key)
+  if (old && !next) return Promise.resolve({ pages: old })
+  const running = asked.get(key)
+  if (running) return running
+  const page = next && old ? old.page + 1 : 1
+  const request = (query ? window.mangaShelf.searchSource(site, query) : window.mangaShelf.browseSource(site, page))
+    .then((result): Answer => {
+      if (!result.ok) return { error: result.message }
+      const pages = joinPages(page > 1 ? old : null, result.value.items, page, !query && result.value.hasMore, Date.now())
+      kept.set(key, pages)
+      if (!query && page === 1) void rememberArt(site, pages.items)
+      return { pages }
+    })
+    .catch((cause): Answer => ({ error: cause instanceof Error ? cause.message : 'The site could not be reached.' }))
+    .finally(() => asked.delete(key))
+  asked.set(key, request)
+  return request
+}
+
+/** What one site has: its newest works, or what it found for `query`. */
+export function useSitePages(site: SourceId | null, query: string) {
+  const key = site && keyOf(site, query)
+  const [state, setState] = useState<{ key: string | null; pages: SitePages | null; error: string | null; busy: boolean }>(
+    () => ({ key, pages: key ? known(key) : null, error: null, busy: false }))
+  /** Counts the requests: only the last one may change the page. An answer can come before the next render does. */
+  const run = useRef(0)
+
+  const load = useCallback(async (next: boolean) => {
+    if (!site || !hasBackend()) return
+    const mine = keyOf(site, query)
+    const id = ++run.current
+    const before = known(mine)
+    setState({ key: mine, pages: before, error: null, busy: next || !before })
+    if (before && !next) return
+    const answer = await loadPage(site, query, next)
+    if (run.current !== id) return
+    setState({ key: mine, busy: false, ...('pages' in answer ? { pages: answer.pages, error: null } : { pages: before, error: answer.error }) })
+  }, [site, query])
+
+  useEffect(() => { void load(false); return () => { run.current++ } }, [load])
+
+  // Until the effect ran for a new site, the old site's works must not show under its name.
+  const now = state.key === key ? state : { key, pages: key ? known(key) : null, error: null, busy: true }
+  return { ...now, showMore: () => void load(true), retry: () => void load(false) }
+}
