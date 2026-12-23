@@ -169,8 +169,6 @@ img { display: block; }
   z-index: 1;
 }
 .page-button:hover .folio, .page-button:focus-visible .folio { opacity: 1; }
-.flip-leaf .flip-face { overflow: hidden; border-radius: 0; }
-.flip-face canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 
 .end-card { display: grid; place-items: center; text-align: center; }
 .end-card .end-inner { display: grid; gap: var(--s3); justify-items: center; padding: 12%; }
@@ -192,10 +190,6 @@ img { display: block; }
 
 /* Hide the footer under the reader so the pages get the space. */
 .shell:has(#reader) .footer { display: none; }
-
-@media (prefers-reduced-motion: reduce) {
-  .flip-leaf { display: none; }
-}
 
 /* First run: the empty-library hero explains the three steps. */
 .hero-welcome { align-items: center; }

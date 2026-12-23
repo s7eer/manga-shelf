@@ -60,6 +60,8 @@ async function keepSample(reader: PageReader, doc: ChapterTranslation): Promise<
 
 const OVERLAYS_KEPT = 12
 const REQUESTS_AT_ONCE = 3
+/** A page turn waits this long for the lettering of the next pages. */
+const READY_PATIENCE_MS = 400
 const EMPTY: ChapterState = { doc: null, working: false, failure: null }
 const keyOf = (sourceUrl: string, page: number): string => `${sourceUrl}#${page}`
 
@@ -133,7 +135,24 @@ class TranslationStore {
       this.overlays.set(key, { lines, patches })
       this.trim()
       this.notify()
-    }).catch(() => { if (this.overlays.get(key) === entry) this.overlays.delete(key) })
+    }).catch(() => {
+      if (this.overlays.get(key) !== entry) return
+      this.overlays.delete(key)
+      this.notify()
+    })
+  }
+
+  /** Letter these pages now and wait for them, but no longer than `patience` ms: a page turn must not stall. */
+  async ready(reader: PageReader, pages: number[], patience = READY_PATIENCE_MS): Promise<void> {
+    if (!this.shown) return
+    for (const page of pages) this.prepare(reader, page)
+    const waiting = (): boolean => pages.some((page) => this.overlays.get(keyOf(reader.sourceUrl, page))?.patches === null)
+    if (!waiting()) return
+    await new Promise<void>((resolve) => {
+      const finish = (): void => { stop(); window.clearTimeout(timer); resolve() }
+      const stop = this.subscribe(() => { if (!waiting()) finish() })
+      const timer = window.setTimeout(finish, patience)
+    })
   }
 
   /** Translate the pages of a chapter that have no translation yet. */

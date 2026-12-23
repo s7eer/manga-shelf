@@ -15,6 +15,13 @@ export interface ChapterInfo {
   opened: boolean
 }
 
+/** The edition last chosen for a chapter, if that chapter still has it; null = main file. */
+export function preferredVariant(series: Series | undefined, chapterKey: string): string | null {
+  const name = series?.preferredVariants?.[chapterKey]
+  const chapter = series?.chapters.find((c) => c.key === chapterKey)
+  return name && chapter?.variants.some((v) => v.name === name) ? name : null
+}
+
 export function chapterSource(series: Series, chapter: Chapter, variant: string | null) {
   const v = variant ? chapter.variants.find((item) => item.name === variant) : undefined
   const meta = v ?? chapter

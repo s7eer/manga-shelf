@@ -2,8 +2,8 @@ import type { OpenBook } from './useOpenBook'
 
 /**
  * A book lying open at the last two pages that were read. The page read last is
- * the one that lifts towards the reader; under it is only blank paper, so the
- * next page stays a surprise. Which side it is on follows the reading direction.
+ * the one that lifts towards the reader, and under it is the page that really
+ * comes there. Which side it is on follows the reading direction.
  */
 export function HeroBook({ book, rtl, label, onOpen }: { book: OpenBook; rtl: boolean; label: string; onOpen: () => void }) {
   const page = (url: string | null) => url && <img src={url} alt="" draggable={false} />
@@ -14,9 +14,8 @@ export function HeroBook({ book, rtl, label, onOpen }: { book: OpenBook; rtl: bo
         <span className="hero-book-block is-near" />
         <span className="hero-book-block is-far" />
         <span className="hero-leaf is-near">{page(book.earlier)}</span>
-        <span className="hero-leaf is-far is-blank" />
+        <span className="hero-leaf is-far is-below">{page(book.next)}</span>
         <span className="hero-leaf is-far is-turning">{page(book.latest)}</span>
-        <span className="hero-book-ribbon" />
       </span>
     </button>
   )

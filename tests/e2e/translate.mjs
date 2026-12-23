@@ -107,10 +107,18 @@ try {
   ok(await page.getAttribute('#translate', 'aria-pressed') === 'true', 'the button is on')
   await shot(page, 'translate-page')
 
+  // The next pages are lettered before they are turned to: no frame shows them untranslated.
+  await page.waitForTimeout(1500)
+  await page.evaluate(() => {
+    window.__late = 0
+    const tick = () => { if ([...document.querySelectorAll('#spread .page-translate')].some((layer) => layer.dataset.state === 'waiting')) window.__late++; window.__watch = requestAnimationFrame(tick) }
+    tick()
+  })
   await page.keyboard.press('ArrowLeft')
   await page.waitForTimeout(900)
   await lettered(page)
-  ok(true, 'the next pages are lettered after a page turn')
+  const late = await page.evaluate(() => { cancelAnimationFrame(window.__watch); return window.__late })
+  ok(late === 0, `the next pages are lettered from the first frame of a page turn (${late} frames without)`)
   await page.keyboard.press('t')
   ok(await page.locator('#spread .page-translate canvas').count() === 0, 'T shows the original')
   await page.keyboard.press('t')

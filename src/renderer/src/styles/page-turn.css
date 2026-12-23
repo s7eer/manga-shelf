@@ -1,0 +1,19 @@
+/* ---------- Turning a page ----------
+   The new spread is in place from the start. Over it lie the old page on the far side and the leaf, which
+   swings across the fold with the next page on its back and lands on that old page. The leaf itself must keep
+   its depth: a filter, opacity or overflow on .flip-leaf flattens it, and its back shows the front mirrored. */
+.flip-still, .flip-leaf { position: absolute; pointer-events: none; }
+.flip-still { z-index: 2; }
+.flip-leaf { z-index: 3; transform-style: preserve-3d; }
+.flip-leaf.from-left { transform-origin: 100% 50%; }
+.flip-leaf.from-right { transform-origin: 0 50%; }
+.flip-face { position: absolute; inset: 0; backface-visibility: hidden; }
+.flip-face.is-back { transform: rotateY(180deg); }
+.flip-still canvas, .flip-face canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+/* The shadow in the fold, and the one the leaf throws. Seen from behind, the fold is on the other edge. */
+.flip-face::after { content: ''; position: absolute; inset: 0; background: linear-gradient(var(--from-fold), var(--shade), transparent 26%); box-shadow: 0 0 36px var(--shade); }
+.from-left .is-front, .from-right .is-back { --from-fold: 270deg; }
+.from-left .is-back, .from-right .is-front { --from-fold: 90deg; }
+/* Between spreads of different sizes a part of the leaf is empty: it throws no shadow. */
+.flip-leaf.is-uneven .flip-face::after { box-shadow: none; }
+@media (prefers-reduced-motion: reduce) { .flip-still, .flip-leaf { display: none; } }
