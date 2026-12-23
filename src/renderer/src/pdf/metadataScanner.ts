@@ -207,6 +207,8 @@ function start(): void {
  * can call this on every render/effect without doing extra work.
  */
 export function queueMetadataScan(series: Series, chapters: Chapter[], save: MetadataSave): void {
+  // A work read from a site has no files to look into.
+  if (series.web) return
   let added = false
   for (const chapter of chapters) {
     const id = scanId(series, chapter)

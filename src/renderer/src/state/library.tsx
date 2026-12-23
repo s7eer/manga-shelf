@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import type { Bookmark, Chapter, Library, LibraryRecoveryInfo, Progress, ReaderPrefs, ScanResult, Series, Variant } from '../../../shared/types'
+import type { Bookmark, Chapter, Library, LibraryRecoveryInfo, Progress, ReaderPrefs, ReadingDirection, ScanResult, Series, Variant } from '../../../shared/types'
 import { emptyLibrary } from '../../../shared/types'
 import type { AniListMetadata } from '../../../shared/anilist'
 import type { FollowedWork } from '../../../shared/sources'
@@ -15,7 +15,8 @@ import { knownVolumeMap } from '../../../shared/known-series'
 import { mergeVariantLists, withUpscaledVariant } from '../../../shared/variants'
 import { showNotice, type NoticeAction } from '../components/Notices'
 import { presentError } from '../../../shared/errors'
-import { buildVolumes, volumesWithoutCover, type Volume } from '../../../shared/volumes'
+import { seriesVolumes, volumesWithoutCover, type Volume } from '../../../shared/volumes'
+import { isShelved, lookupNumbers, lookupTitle, mergeWebChapters, nameFromUrl, sameChapters, type WebWorkInfo } from '../../../shared/web-series'
 import { setKnownThumbnails, setPageCountListener, clearFailedThumbnails } from '../pdf/thumbnails'
 import { openOnlineReview } from './online-review'
 import { openAniListPicker } from './anilist-picker'
@@ -82,6 +83,13 @@ export interface LibraryActions {
   syncAniListProgress(): void
   setReaderPrefs(patch: Partial<ReaderPrefs>): void
   markSeriesMissing(id: string, missing: boolean): void
+  /**
+   * Remember a work read on a site: added (off the shelf) the first time, then kept up to
+   * date. Returns its series id and how many chapters are new since the last look.
+   */
+  saveWebWork(work: WebWorkInfo, prefs?: { readingDirection: ReadingDirection; spreadOffset: boolean }): { id: string; added: number }
+  /** Put a remembered web work on the shelf and look up its volumes and covers. */
+  shelveWebWork(id: string): void
   /** Start following a web work; an existing follow of the same URL is refreshed and moved to the top. */
   followWork(work: Omit<FollowedWork, 'followedAt'>): void
   /** Stop following the work at this URL (no-op when it is not followed). */
@@ -443,6 +451,9 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   const mapSeries = useCallback((id: string, fn: (series: Series) => Series) =>
     update((lib) => ({ ...lib, series: lib.series.map((s) => (s.id === id ? fn(s) : s)) })), [update])
 
+  /** Queues the automatic lookup of a series (set below, once the queue exists). */
+  const startLookup = useRef<(seriesId: string) => void>(() => {})
+
   const actions = useMemo<LibraryActions>(() => ({
     addSeries(scan, title, volumeMap, customCovers, options) {
       const aliases = normalizeAliases(options?.aliases)
@@ -687,11 +698,11 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       let result
       try {
         result = await window.mangaShelf.lookupAniList({
-          title: series.title,
+          title: lookupTitle(series),
           folderName,
           seriesId: series.id,
-          chapterNumbers: series.chapters.map((chapter) => chapter.number),
-          volumeCount: buildVolumes(series.chapters, series.volumeMap).length,
+          chapterNumbers: lookupNumbers(series),
+          volumeCount: volumesOf(series).length,
           hasCustomCovers,
           force: options?.force === true
         })
@@ -776,6 +787,39 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     setReaderPrefs(patch) {
       update((lib) => ({ ...lib, readerPrefs: { ...lib.readerPrefs, ...patch } }))
     },
+    saveWebWork(work, prefs) {
+      const found = latest.current.series.find((series) => series.web?.url === work.url)
+      const merged = mergeWebChapters(found?.chapters ?? [], work.chapters)
+      if (!found) {
+        const alias = nameFromUrl(work.url)
+        const series: Series = {
+          id: newId(alias ?? work.title), title: work.title, rootPath: work.url, volumeMap: null,
+          spreadOffset: prefs?.spreadOffset ?? false, readingDirection: prefs?.readingDirection ?? 'rtl',
+          chapters: merged.chapters, addedAt: Date.now(),
+          ...(alias && alias.toLowerCase() !== work.title.toLowerCase() ? { aliases: [alias] } : {}),
+          web: { sourceId: work.sourceId, url: work.url, thumbnail: work.thumbnail, shelved: false, checkedAt: Date.now() }
+        }
+        // Seen by the next call even before React has rendered this one.
+        latest.current = { ...latest.current, series: [...latest.current.series, series] }
+        update((lib) => (lib.series.some((entry) => entry.web?.url === work.url) ? lib : { ...lib, series: [...lib.series, series] }))
+        return { id: series.id, added: 0 }
+      }
+      mapSeries(found.id, (series) => {
+        const same = sameChapters(series.chapters, merged.chapters)
+        const fresh = series.web!.shelved ? [...new Set([...(series.newChapters ?? []), ...merged.added])] : []
+        return {
+          ...series,
+          chapters: same ? series.chapters : merged.chapters,
+          ...(fresh.length ? { newChapters: fresh } : {}),
+          web: { ...series.web!, thumbnail: work.thumbnail ?? series.web!.thumbnail, checkedAt: Date.now() }
+        }
+      })
+      return { id: found.id, added: merged.added.length }
+    },
+    shelveWebWork(id) {
+      mapSeries(id, (series) => (series.web && !series.web.shelved ? { ...series, addedAt: Date.now(), web: { ...series.web, shelved: true } } : series))
+      startLookup.current(id)
+    },
     followWork(work) {
       update((lib) => {
         const rest = lib.followed.filter((entry) => entry.url !== work.url)
@@ -792,7 +836,11 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       const move = (url: string): string => { try { const at = new URL(url); return `${new URL(baseUrl).origin}${at.pathname}${at.search}` } catch { return url } }
       update((lib) => ({
         ...lib,
-        followed: lib.followed.map((entry) => (entry.sourceId === sourceId ? { ...entry, url: move(entry.url) } : entry))
+        followed: lib.followed.map((entry) => (entry.sourceId === sourceId ? { ...entry, url: move(entry.url) } : entry)),
+        series: lib.series.map((series) => (series.web?.sourceId === sourceId ? {
+          ...series, rootPath: move(series.rootPath), web: { ...series.web, url: move(series.web.url) },
+          chapters: series.chapters.map((chapter) => ({ ...chapter, file: move(chapter.file) }))
+        } : series))
       }))
     },
     markSeriesMissing
@@ -900,6 +948,15 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     }
   }, [autoNotice, exclusiveLookup, pipelineContext])
 
+  startLookup.current = (seriesId) => {
+    if (!hasBackend()) return
+    void window.mangaShelf.getSettings().catch(() => null).then((settings) => {
+      if (settings?.autoLookupOnline === false) return
+      autoQueue.current.push(seriesId)
+      void runAutoQueue()
+    })
+  }
+
   interface ImportOptions {
     /** Defaults to the root path; downloads with a shared root need their own key. */
     importKey?: string
@@ -989,7 +1046,8 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     const mappings = settings?.downloadMappings ?? {}
     const match = matchDownloadSeries(
       event.name,
-      latest.current.series.map((series) => ({
+      // Downloads are files: they never mix with a work that is read from its site.
+      latest.current.series.filter((series) => !series.web).map((series) => ({
         id: series.id,
         title: series.title,
         aliases: series.aliases,
@@ -1098,7 +1156,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     const needsSplit = (series: Series): boolean =>
       (!series.volumeMap || series.volumeMap.length === 0) && series.volumeMapSource !== 'manual'
     const targets = latest.current.series.filter((series) =>
-      series.chapters.length > 0 && (volumesWithoutCover(series).length > 0 || needsSplit(series))
+      isShelved(series) && series.chapters.length > 0 && (volumesWithoutCover(series).length > 0 || needsSplit(series))
     )
     if (!targets.length) {
       showNotice('Online info: every series already has covers and volume splits.')
@@ -1217,7 +1275,7 @@ export function useLibrary(): LibraryContextValue {
 
 /* ---------- derived helpers ---------- */
 
-export const volumesOf = (series: Series): Volume[] => buildVolumes(series.chapters, series.volumeMap)
+export const volumesOf = (series: Series): Volume[] => seriesVolumes(series)
 
 export function readSet(library: Library, seriesId: string): Set<string> {
   return new Set(library.read[seriesId] ?? [])
@@ -1251,7 +1309,7 @@ export function currentResume(library: Library): ResumeInfo | null {
     const volume = volumes.find((v) => v.chapters.includes(chapter!))
     if (chapter && volume) return { series: best.series, chapter, volume, progress: best.progress }
   }
-  const newest = [...library.series].sort((a, b) => b.addedAt - a.addedAt)[0]
+  const newest = library.series.filter(isShelved).sort((a, b) => b.addedAt - a.addedAt)[0]
   if (!newest || !newest.chapters.length) return null
   const volume = volumesOf(newest)[0]
   return { series: newest, chapter: newest.chapters[0], volume, progress: null }

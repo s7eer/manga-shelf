@@ -1,0 +1,132 @@
+// Works read on a site as part of the library: read once and they are under "Recently read" with the
+// place kept; "Add to library" gives them a shelf with volumes; new chapters are marked; nothing is
+// downloaded. A fake site on this computer answers as fake-site.com.
+import { createServer } from 'node:http'
+import { deflateSync, crc32 } from 'node:zlib'
+import { readFileSync } from 'node:fs'
+import { join, resolve } from 'node:path'
+import { launchApp, ROOT, shot, goHome } from './harness.mjs'
+
+const ok = (value, label) => { console.log(`${value ? 'PASS' : 'FAIL'}  ${label}`); if (!value) process.exitCode = 1 }
+const USER_DATA = resolve(ROOT, '.tmp/web-library-userdata')
+const png = (width, height) => {
+  const chunk = (type, data) => { const body = Buffer.concat([Buffer.from(type), data]); const out = Buffer.alloc(body.length + 8); out.writeUInt32BE(data.length); body.copy(out, 4); out.writeUInt32BE(crc32(body), body.length + 4); return out }
+  const head = Buffer.alloc(13); head.writeUInt32BE(width); head.writeUInt32BE(height, 4); head[8] = 8
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', head), chunk('IDAT', deflateSync(Buffer.alloc((width + 1) * height))), chunk('IEND', Buffer.alloc(0))])
+}
+const cover = png(200, 300)
+const scan = png(1100, 1600)
+const works = ['silver-alpha', 'silver-bravo', 'silver-charlie', 'silver-delta', 'silver-echo', 'silver-foxtrot', 'silver-golf', 'silver-hotel', 'silver-india', 'silver-juliett', 'silver-kilo', 'silver-lima']
+const titleOf = (slug) => slug.replace(/(^|-)(\w)/g, (_, dash, letter) => `${dash ? ' ' : ''}${letter.toUpperCase()}`)
+let chapters = 24
+const server = createServer((request, response) => {
+  const url = new URL(request.url, 'https://fake-site.com')
+  const html = (body) => { response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); response.end(`<html><head><meta property="og:site_name" content="Fake Site"></head><body>${body}</body></html>`) }
+  if (/^\/(covers|scans)\//.test(url.pathname)) { response.writeHead(200, { 'content-type': 'image/png' }); return response.end(url.pathname.startsWith('/covers/') ? cover : scan) }
+  const [, , slug, chapter] = url.pathname.split('/')
+  if (url.pathname === '/') return html(works.map((work) => `<div><a href="/comic/${work}/"><img src="/covers/${work}.png" alt="${titleOf(work)}"></a><h3><a href="/comic/${work}/">${titleOf(work)}</a></h3></div>`).join(''))
+  if (!works.includes(slug)) { response.writeHead(404); return response.end() }
+  if (chapter) return html(`<h1>${titleOf(slug)}</h1><div>${[1, 2, 3, 4, 5, 6].map((page) => `<p><img src="/scans/${slug}/${chapter}/${page}.png"></p>`).join('')}</div>`)
+  return html(`<div><img src="/covers/${slug}.png" alt="${titleOf(slug)}"><h1>${titleOf(slug)}</h1></div><ul>${Array.from({ length: chapters }, (_, index) => chapters - index).map((number) => `<li><a href="/comic/${slug}/chapter-${number}/">Chapter ${number}</a></li>`).join('')}</ul>`)
+})
+await new Promise((done) => server.listen(0, '127.0.0.1', done))
+const env = { MANGA_SHELF_FAKE_SITE: `http://127.0.0.1:${server.address().port}`, MANGA_SHELF_SOURCES_OFF: '1', MANGA_SHELF_SOURCES_MIN_INTERVAL_MS: '0', MANGA_SHELF_SOURCES_BACKOFF_MS: '0' }
+const errors = []
+const saved = async () => { await page.waitForTimeout(700); return JSON.parse(readFileSync(join(USER_DATA, 'library.json'), 'utf8')) }
+const pageShown = (number) => page.waitForFunction((wanted) => (document.querySelector('#spread')?.dataset.pages ?? '').split(',').includes(String(wanted)) && document.querySelector('.source-reader-image')?.naturalWidth > 0, number, { timeout: 15000 })
+const openWork = async (name) => {
+  await goHome(page)
+  await page.click('[data-testid=topbar-browse]')
+  await page.locator('[data-testid=source-tab]:has-text("My Site")').click()
+  await page.locator(`.source-card:has-text("${name}")`).click()
+  await page.locator('.source-chapter-open').first().waitFor()
+}
+
+let { app, page } = await launchApp({ userData: USER_DATA, fresh: true, env })
+page.on('pageerror', (error) => errors.push(error.message))
+await page.click('[data-testid=topbar-browse]')
+await page.click('[data-testid=add-site]')
+await page.fill('[data-testid=site-address]', 'fake-site.com')
+await page.click('[data-testid=site-check]')
+await page.waitForSelector('[data-testid=site-ready]', { timeout: 30000 })
+await page.fill('[data-testid=site-name]', 'My Site')
+await page.click('[data-testid=site-accept]')
+await page.locator('.source-card').first().waitFor()
+
+// 1) Reading is enough: the work and the place in it are kept, off the shelf.
+await openWork('Silver Alpha')
+await page.locator('.source-chapter-open:has-text("Chapter 12")').click()
+await pageShown(1)
+await page.keyboard.press('ArrowLeft')
+await pageShown(3)
+await goHome(page)
+await page.waitForSelector('#hero-title')
+ok(/Silver Alpha/.test(await page.textContent('#hero-title')) && /Chapter 12/.test(await page.textContent('#hero-details')), `Home continues the web work: ${await page.textContent('#hero-details')}`)
+ok(/^00/.test(await page.textContent('#series-count')), 'a work that was only read is not on the shelf')
+await page.click('#resume')
+await pageShown(3)
+ok(true, 'Resume opens the chapter on the site at the same page')
+await page.keyboard.press('End')
+await pageShown(6)
+ok((await saved()).read[Object.keys((await saved()).read)[0]]?.includes('12'), 'reading to the last page marks the chapter read')
+
+await openWork('Silver Bravo')
+await page.locator('.source-chapter-open:has-text("Chapter 1")').first().click()
+await pageShown(1)
+await page.waitForTimeout(400)
+await goHome(page)
+ok(/Silver Alpha/.test(await page.textContent('.recent-row')), 'the work read before is under "Recently read"')
+
+// 2) On the shelf: volumes, spines and the site's cover, read online.
+await openWork('Silver Alpha')
+ok(/Resume chapter 12/.test(await page.textContent('#source-resume')), 'the work page offers to resume')
+ok(await page.locator('.source-chapter.is-read').count() === 1, 'and marks the chapter that was read')
+await page.click('#source-to-library')
+await page.waitForFunction(() => /Open in library/.test(document.querySelector('#source-to-library')?.textContent ?? ''))
+await page.click('#source-to-library')
+await page.waitForSelector('.spine.is-out')
+ok(await page.locator('.spine').count() === 3, `its ${chapters} chapters stand as volumes on a shelf`)
+ok(/Volume 2/.test(await page.textContent('#detail-title')), 'the shelf opens where reading stopped')
+await page.waitForFunction(() => document.querySelector('.spine.is-out .cover-art')?.naturalWidth === 200, null, { timeout: 10000 })
+ok(true, 'the site’s cover is shown')
+ok(await page.locator('.chapter-upscale').count() === 0, 'nothing offers to upscale files that do not exist')
+await shot(page, 'web-library-series')
+await page.click('[data-chapter="13"]')
+await pageShown(1)
+await page.keyboard.press('b')
+await page.click('[data-back]')
+await page.waitForSelector('#bookmarks')
+ok(/Chapter 13/.test(await page.textContent('#bookmarks')), 'a bookmark on a web page is listed with its volume')
+await goHome(page)
+await page.waitForSelector('.card-site')
+ok(/^01/.test(await page.textContent('#series-count')) && /My Site/.test(await page.textContent('.series-card')), 'the shelf on Home has it, with its site')
+await shot(page, 'web-library-home')
+await page.hover('.recent-entry:has-text("Silver Bravo")')
+await page.click('.recent-entry:has-text("Silver Bravo") .recent-remove')
+ok(await page.locator('.recent-entry:has-text("Silver Bravo")').count() === 0, 'a work that was only read can be removed from Home')
+const library = await saved()
+ok(library.series.length === 1 && library.series[0].web.shelved === true && library.series[0].chapters.length === chapters, 'the library file has the work, its site and its chapters')
+await app.close()
+
+// 3) After a restart it is all there, and a new chapter on the site is marked.
+chapters = 26
+;({ app, page } = await launchApp({ userData: USER_DATA, env }))
+page.on('pageerror', (error) => errors.push(error.message))
+await page.waitForSelector('.series-card')
+ok(await page.locator('.card-missing').count() === 0, 'no "folder not found" on a web work')
+await page.click('.series-card')
+await page.click('[data-focus-key=series-settings]')
+ok(await page.locator('[data-testid=edition-settings]').count() === 0, 'its settings have no folders')
+await page.click('[data-testid=rescan-series]')
+await page.waitForSelector('text=2 new chapters.')
+await page.keyboard.press('Escape')
+ok(/26 chapters.*2 new/.test(await page.textContent('#shelf-count')), `new chapters are found: ${await page.textContent('#shelf-count')}`)
+await page.click('[data-focus-key="spine-3"]')
+await page.click('[data-chapter="25"]')
+await pageShown(1)
+await page.click('[data-back]')
+await page.waitForFunction(() => / 1 new/.test(document.querySelector('#shelf-count')?.textContent ?? ''))
+ok(true, 'opening one takes its mark away')
+await app.close()
+server.close()
+ok(errors.length === 0, `no page errors (${errors.join('; ')})`)

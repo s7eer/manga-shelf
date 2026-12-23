@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useLibrary, hasBackend } from './state/library'
+import { useWebShelfUpdates } from './state/web-library'
 import { useNav } from './state/nav'
 import { clearMotion, DOOR, play, prefersReducedMotion } from './state/motion'
 import { LibraryView } from './views/LibraryView'
@@ -29,6 +30,7 @@ export function App() {
   } = useLibrary()
   const { entry, stack, transition, back, home, navigate } = useNav()
   const updates = useUpdates()
+  useWebShelfUpdates()
   const [adding, setAdding] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [reviewSeriesId, setReviewSeriesId] = useState<string | null>(null)

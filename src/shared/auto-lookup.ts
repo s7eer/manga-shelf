@@ -71,12 +71,19 @@ export function chooseVolumeSplit(
   knownMap: number[] | null,
   wikiSplit: number[] | null,
   chapterNumbers: readonly number[],
+  /** A work read from a site: its volumes go by chapter number, so Wikipedia may know fewer or more chapters. */
+  numbered = false
 ): OnlineSplit | null {
   if (knownMap?.length) return { volumeMap: [...knownMap], source: 'known' }
   if (wikiSplit?.length) {
     const chapters = wholeChapterCount(chapterNumbers)
     const total = wikiSplit.reduce((sum, size) => sum + size, 0)
     if (chapters > 0 && total === chapters) return { volumeMap: [...wikiSplit], source: 'wikipedia' }
+  }
+  // The newest chapters are not in a volume yet; a list that misses more than those counts differently from the site.
+  const uncollected = numbered && wikiSplit?.length ? wholeChapterCount(chapterNumbers) - wikiSplit.reduce((sum, size) => sum + size, 0) : Infinity
+  if (wikiSplit?.length && uncollected <= Math.min(40, wholeChapterCount(chapterNumbers) * 0.15)) {
+    return { volumeMap: [...wikiSplit], source: 'wikipedia' }
   }
   return null
 }
@@ -133,6 +140,8 @@ export function chooseCandidate(
   knownMap?: number[] | null
   /** Split parsed from Wikipedia, when one was found. */
   wikiSplit?: number[] | null
+  /** A work read from a site (volumes go by chapter number). */
+  numbered?: boolean
 }
 
 /** Decide which online results, if any, may be applied without asking the reader. */
@@ -141,6 +150,7 @@ export function decideOnlineInfo(input: OnlineDecisionInput): OnlineDecision {
     input.knownMap ?? null,
     input.wikiSplit ?? null,
     input.chapterNumbers,
+    input.numbered
   )
   const candidate = chooseCandidate(
     input.candidates,

@@ -11,7 +11,8 @@ import { knownVolumeMap } from '../../../shared/known-series'
 import type { AniListMetadata, AniListSearchResult } from '../../../shared/anilist'
 import type { CoverDownloadResult, LookupErrorCode, LookupResult, OnlineSearch, VolumeMapSource } from '../../../shared/online'
 import type { Series } from '../../../shared/types'
-import { buildVolumes } from '../../../shared/volumes'
+import { seriesVolumes } from '../../../shared/volumes'
+import { lookupNumbers, lookupTitle } from '../../../shared/web-series'
 
 export interface OnlinePipelineContext {
   /** The current series (it may have been removed or changed since it was queued). */
@@ -68,7 +69,8 @@ export async function runSeriesOnline(
   }
   if (!series || !series.chapters.length) return empty
 
-  const search = await attempt<OnlineSearch>(() => window.mangaShelf.searchOnline(series.title), {
+  const title = lookupTitle(series)
+  const search = await attempt<OnlineSearch>(() => window.mangaShelf.searchOnline(title), {
     hasKey: false,
     candidates: null,
     split: failed('server')
@@ -82,31 +84,33 @@ export async function runSeriesOnline(
 
   // A flat download series shares its root with other series: use the downloader's name.
   const folderName = series.downloadSource?.name ?? folderNameOf(series.rootPath)
-  const chapterNumbers = series.chapters.map((chapter) => chapter.number)
-  const knownMap = knownVolumeMap(series.title, folderName)
+  const chapterNumbers = lookupNumbers(series)
+  const knownMap = knownVolumeMap(title, folderName)
   const wholeChapters = wholeChapterCount(chapterNumbers)
   const wikiConfident = !!wikiSplit && wikiSplit.reduce((total, size) => total + size, 0) === wholeChapters
 
   // When neither the built-in map nor a confident Wikipedia split applies, ask
   if (!knownMap && !wikiConfident && !series.volumeMap?.length && series.volumeMapSource !== 'manual') {
       () => window.mangaShelf.findVolumeSplit({
-        title: series.title,
+        title,
         folderName,
         ...(series.aliases?.length ? { aliases: series.aliases } : {}),
         ...(series.anilist?.id ? { anilistId: series.anilist.id } : {}),
-        chapterNumbers
+        chapterNumbers,
+        ...(series.web ? { numbered: true } : {})
       }),
       failed()
     )
   }
 
   const decision = decideOnlineInfo({
-    title: series.title,
+    title,
     folderName,
     chapterNumbers,
     candidates,
     knownMap,
     wikiSplit,
+    numbered: !!series.web
   })
 
   let covers: Record<string, string> = {}
@@ -146,14 +150,14 @@ export async function runSeriesOnline(
   const volumeMap = mayReplaceVolumeSplit(series, candidateSplit) && candidateSplit ? candidateSplit.volumeMap : null
 
   // AniList metadata (no account needed). A manual pick is never replaced automatically.
-  const volumeTotal = buildVolumes(series.chapters, volumeMap ?? series.volumeMap).length
+  const volumeTotal = seriesVolumes(series, volumeMap ?? series.volumeMap).length
   let aniList: LookupResult<AniListSearchResult> = failed()
   if (!series.anilist?.manual) {
     aniList = await attempt<LookupResult<AniListSearchResult>>(() => window.mangaShelf.lookupAniList({
-      title: series.title,
+      title,
       folderName,
       seriesId: series.id,
-      chapterNumbers: series.chapters.map((chapter) => chapter.number),
+      chapterNumbers,
       volumeCount: volumeTotal,
       hasCustomCovers: !!series.customCovers && Object.keys(series.customCovers).length > 0
     }), failed())
@@ -174,7 +178,7 @@ export async function runSeriesOnline(
 
   // still has no cover (custom covers and the covers chosen above are never replaced).
   // A missing match or an offline connection stays silent; the rest still applies.
-  const volumeNumbers = buildVolumes(series.chapters, volumeMap ?? series.volumeMap).map((volume) => volume.number)
+  const volumeNumbers = seriesVolumes(series, volumeMap ?? series.volumeMap).map((volume) => volume.number)
   const covered = new Set(
     [...Object.keys(series.customCovers ?? {}), ...Object.keys(covers)].map(Number).filter(Number.isInteger)
   )
@@ -182,7 +186,7 @@ export async function runSeriesOnline(
   if (missing.length) {
     const anilistId = anilist?.id ?? series.anilist?.id
       seriesId: series.id,
-      title: series.title,
+      title,
       folderName,
       ...(series.aliases?.length ? { aliases: series.aliases } : {}),
       ...(anilistId ? { anilistId } : {}),
@@ -231,5 +235,5 @@ export async function runSeriesOnline(
 
 /** Volumes that exist in the folder with the given split (before the map runs out). */
 function volumeCount(series: Series, volumeMap: number[] | null): number {
-  return buildVolumes(series.chapters, volumeMap).length
+  return Math.max(0, ...seriesVolumes(series, volumeMap).map((volume) => volume.number))
 }

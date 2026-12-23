@@ -11,7 +11,7 @@ import {
   humanizeTitle, lookupFailure, type IssueCover, type LookupErrorCode, type LookupResult,
   type OnlineCandidate, type VolumeSplitFound
 } from '../shared/online'
-import { parseVolumeSplit, rankChapterPages } from '../shared/wiki-volumes'
+import { chapterListParts, parseVolumeSplit, rankChapterPages } from '../shared/wiki-volumes'
 import { imageExtension, type CoverStore } from './covers'
 
 export type Fetcher = (url: string, init: { signal: AbortSignal; headers: Record<string, string> }) => Promise<Response>
@@ -259,6 +259,14 @@ export class OnlineLookup {
     return { ok: true, value: { covers, failed: todo.length - Object.keys(covers).length } }
   }
 
+  /** One Wikipedia page's source, or null when there is no such page. */
+  private async wikitext(page: string, signal?: AbortSignal): Promise<string | null> {
+    const query = new URLSearchParams({ action: 'parse', page, prop: 'wikitext', redirects: '1', format: 'json', formatversion: '2' })
+    const { body } = await this.json(`${WIKIPEDIA_API}?${query}`, signal)
+    const wikitext = (body as { parse?: { wikitext?: unknown } } | null)?.parse?.wikitext
+    return typeof wikitext === 'string' ? wikitext : null
+  }
+
   /** Chapters per volume from English Wikipedia, or null when nothing reliable is found. */
   async findVolumeSplit(title: string, signal?: AbortSignal): Promise<LookupResult<VolumeSplitFound | null>> {
     try {
@@ -272,12 +280,18 @@ export class OnlineLookup {
       if (status !== 200) throw new LookupError('server')
       const hits = (body as { query?: { search?: { title?: unknown }[] } } | null)?.query?.search ?? []
       const pages = rankChapterPages(hits.map((hit) => (typeof hit.title === 'string' ? hit.title : '')).filter(Boolean), title)
-      for (const page of pages.slice(0, 2)) {
-        const parse = new URLSearchParams({ action: 'parse', page, prop: 'wikitext', redirects: '1', format: 'json', formatversion: '2' })
-        const result = await this.json(`${WIKIPEDIA_API}?${parse}`, signal)
-        const wikitext = (result.body as { parse?: { wikitext?: unknown } } | null)?.parse?.wikitext
-        if (typeof wikitext !== 'string') continue
-        const volumeMap = parseVolumeSplit(wikitext, title)
+      // A long list is spread over parts, and a search may find only those: start at the page above them.
+      const whole = pages.map((page) => (/^list of .+ chapters \(/i.test(page) ? page.replace(/\s*\([^)]*\)$/, '') : page))
+      for (const page of [...new Set([...whole, ...pages])].slice(0, 3)) {
+        const wikitext = await this.wikitext(page, signal)
+        if (wikitext === null) continue
+        const parts: string[] = []
+        for (const part of chapterListParts(wikitext, page)) {
+          // Politely: Wikipedia turns quick clients away.
+          if (this.imageDelayMs) await new Promise((resolve) => setTimeout(resolve, 600))
+          parts.push(await this.wikitext(part, signal) ?? '')
+        }
+        const volumeMap = parseVolumeSplit(parts.length ? parts.join('\n') : wikitext, title)
         if (volumeMap) return { ok: true, value: { volumeMap, source: page } }
       }
       return { ok: true, value: null }

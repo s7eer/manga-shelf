@@ -1,6 +1,7 @@
 import { useRef } from 'react'
 import { chapterPageCount, currentResume, useLibrary } from '../state/library'
 import { useNav } from '../state/nav'
+import { readRoute } from '../state/web-library'
 import { useVolumeCover } from '../pdf/thumbnails'
 import { cssVars, pad, SeriesTitle } from './common'
 
@@ -43,7 +44,7 @@ export function Hero({ onAdd }: { onAdd: () => void }) {
   const percent = progress && total ? Math.min(100, (page / total) * 100) : 0
   const open = () =>
     navigate(
-      { name: 'reader', seriesId: series.id, chapterKey: chapter.key, page, variant: progress?.variant ?? null },
+      readRoute(series, chapter.key, page, progress?.variant ?? null),
       { focusKey: 'resume' }
     )
   const artUrl = heroUrl ?? coverUrl

@@ -346,6 +346,7 @@ export class UpscaleJobManager {
     if (!series) throw new Error('This series is no longer in your library.')
     const chapter = series.chapters.find((item) => item.key === chapterKey)
     if (!chapter) throw new Error('This chapter is no longer in your library.')
+    if (series.web) throw new Error('Chapters read from a site cannot be upscaled as a file. Turn on Enhance in the reader instead.')
 
     const active = this.jobs.find(
       (job) => job.seriesId === seriesId && job.chapterKey === chapterKey && (job.status === 'queued' || job.status === 'running')
@@ -361,6 +362,7 @@ export class UpscaleJobManager {
 
     const outputRoot = this.getOutputRoot()
     for (const owned of library.series) {
+      if (owned.web) continue
       const root = resolve(owned.rootPath)
       if (outputRoot === root || isPathInside(root, outputRoot)) {
         throw new Error(`Choose an output folder outside your manga folders. ${outputRoot} is inside ${owned.rootPath}.`)
@@ -373,6 +375,7 @@ export class UpscaleJobManager {
       safeFolderName(chapter.label, `Chapter ${chapter.key}`)
     )
     for (const owned of library.series) {
+      if (owned.web) continue
       const root = resolve(owned.rootPath)
       if (plannedChapterDir === root || isPathInside(root, plannedChapterDir)) {
         throw new Error(`Choose another output folder: ${plannedChapterDir} is a manga folder.`)

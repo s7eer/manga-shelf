@@ -206,3 +206,15 @@ export function rankChapterPages(titles: string[], title: string): string[] {
   }
   return scored.sort((a, b) => b.score - a.score).map((s) => s.page)
 }
+
+/**
+ * The parts of a long chapter list ("List of One Piece chapters (187–388)"), in
+ * order, when the page only points to them. Empty when the page has its own list.
+ */
+export function chapterListParts(wikitext: string, page: string): string[] {
+  if (/\{\{\s*graphic novel list/i.test(wikitext)) return []
+  const base = page.replace(/\s*\([^)]*\)\s*$/, '').replace(/_/g, ' ').trim()
+  const found = wikitext.replace(/_/g, ' ').matchAll(/(?:\[\[|\{\{\s*:|\{\{\s*main\s*\||\|)\s*(List of [^|\]}#]+? \([^)]*\d[^)]*\))\s*(?=[|\]}#])/gi)
+  const parts = [...found].map((match) => match[1].trim()).filter((title) => title.toLowerCase().startsWith(base.toLowerCase()))
+  return [...new Set(parts)].slice(0, 12)
+}

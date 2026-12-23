@@ -9,21 +9,7 @@ import type { SourceChapter } from '../../../shared/sources'
 
 export type ChapterOrder = 'oldest' | 'newest'
 
-/** The site's list as oldest-first, sorted by chapter number; specials follow the chapter before them. */
-export function oldestFirst(chapters: SourceChapter[]): SourceChapter[] {
-  const numbered = chapters.filter((chapter) => chapter.number !== null)
-  const siteIsNewestFirst = numbered.length >= 2 && numbered[0].number! > numbered[numbered.length - 1].number!
-  const chronological = siteIsNewestFirst ? [...chapters].reverse() : [...chapters]
-
-  let anchor = Number.NEGATIVE_INFINITY
-  const keyed = chronological.map((chapter, index) => {
-    if (chapter.number !== null) anchor = chapter.number
-    return { chapter, key: chapter.number ?? anchor, special: chapter.number === null ? 1 : 0, index }
-  })
-  keyed.sort((a, b) =>
-    (a.key < b.key ? -1 : a.key > b.key ? 1 : 0) || a.special - b.special || a.index - b.index)
-  return keyed.map((entry) => entry.chapter)
-}
+export { oldestFirst } from '../../../shared/web-series'
 
 /** The list in the asked order (oldest-first is computed once and reversed for newest-first). */
 export function orderChapters(ascending: SourceChapter[], order: ChapterOrder): SourceChapter[] {

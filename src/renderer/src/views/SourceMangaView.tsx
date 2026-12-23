@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { SourceChapter, SourceId, SourceMangaDetails } from '../../../shared/sources'
-import { hasBackend } from '../state/library'
+import { hasBackend, useLibrary } from '../state/library'
+import { showNotice } from '../components/Notices'
 import { useNav } from '../state/nav'
 import { useFollow, useSourceList } from '../state/sources'
 import { SourceMangaHeader } from '../components/SourceMangaHeader'
@@ -51,9 +52,15 @@ export function SourceMangaView({ sourceId, url }: { sourceId: SourceId; url: st
     }
   }, [sourceId, url, attempt])
 
+  const { library, saveWebWork, shelveWebWork } = useLibrary()
+  const series = library.series.find((entry) => entry.web?.url === url)
+  const progress = series && library.progress[series.id]
+  const resume = progress && series.chapters.find((chapter) => chapter.key === progress.chapterKey)
+  const read = useMemo(() => new Set(series ? library.read[series.id] : []), [series?.id, library.read]) // eslint-disable-line react-hooks/exhaustive-deps
   const openChapter = useCallback((chapter: SourceChapter) => {
-    navigate({ name: 'source-reader', sourceId, mangaUrl: url, chapterUrl: chapter.url, page: 1 })
-  }, [navigate, sourceId, url])
+    const page = resume?.file === chapter.url ? progress!.page : 1
+    navigate({ name: 'source-reader', sourceId, mangaUrl: url, chapterUrl: chapter.url, page })
+  }, [navigate, sourceId, url, resume?.file, progress?.page]) // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!hasBackend()) return <p className="boot-status">Sources need the desktop app.</p>
   if (loading) return <SourceMangaSkeleton />
@@ -75,6 +82,12 @@ export function SourceMangaView({ sourceId, url }: { sourceId: SourceId; url: st
   const source = sources.find((item) => item.id === sourceId) ?? null
   const first = ascending[0] ?? null
 
+  const toLibrary = () => {
+    if (series?.web?.shelved) { navigate({ name: 'shelf', seriesId: series.id }); return }
+    shelveWebWork(saveWebWork(details).id)
+    showNotice(`${details.title} is in your library. Looking for its volumes and covers…`)
+  }
+
   const toggleFollow = () => {
     if (followed) unfollow(url)
     else follow({ sourceId, url, title: details.title, thumbnail: details.thumbnail })
@@ -88,6 +101,21 @@ export function SourceMangaView({ sourceId, url }: { sourceId: SourceId; url: st
         sourceName={source?.name ?? sourceId}
         actions={(
           <>
+            {resume ? (
+              <button type="button" className="button" id="source-resume" onClick={() => navigate({ name: 'source-reader', sourceId, mangaUrl: url, chapterUrl: resume.file, page: progress!.page })}>
+                Resume {resume.label.toLowerCase()} <span aria-hidden="true">&#8594;</span>
+              </button>
+            ) : first && (
+              <button type="button" className="button" onClick={() => openChapter(first)}>
+                {first.number !== null ? `Read chapter ${first.number}` : 'Start reading'} <span aria-hidden="true">&#8594;</span>
+              </button>
+            )}
+            {ascending.length > 0 && (
+              <button type="button" className="reader-control" id="source-to-library" onClick={toLibrary}
+                title={series?.web?.shelved ? 'Open it on your shelf' : 'Put it on your shelf with volumes and covers. It is read online; nothing is downloaded.'}>
+                {series?.web?.shelved ? 'Open in library' : '+ Add to library'}
+              </button>
+            )}
             <button
               type="button"
               className={`reader-control source-follow${followed ? ' is-following' : ''}`}
@@ -98,11 +126,6 @@ export function SourceMangaView({ sourceId, url }: { sourceId: SourceId; url: st
               <span className="source-follow-icon" aria-hidden="true">{followed ? '✓' : '+'}</span>
               {followed ? 'Following' : 'Follow'}
             </button>
-            {first && (
-              <button type="button" className="button" onClick={() => openChapter(first)}>
-                {first.number !== null ? `Read chapter ${first.number}` : 'Start reading'} <span aria-hidden="true">&#8594;</span>
-              </button>
-            )}
             <SourceMangaDownloadAll ascending={ascending} downloadMany={downloadMany} />
             <a className="reader-control" href={url} target="_blank" rel="noreferrer">
               Open on the site <span aria-hidden="true">&#8599;</span>
@@ -111,7 +134,7 @@ export function SourceMangaView({ sourceId, url }: { sourceId: SourceId; url: st
           </>
         )}
       />
-      <SourceMangaChapters ascending={ascending} onOpen={openChapter} onDownload={downloadOne} />
+      <SourceMangaChapters ascending={ascending} read={read} current={resume?.file ?? null} onOpen={openChapter} onDownload={downloadOne} />
     </div>
   )
 }

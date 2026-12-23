@@ -2,6 +2,8 @@ import { useRef } from 'react'
 import type { Chapter, Library, Progress, Series } from '../../../shared/types'
 import { currentResume, useLibrary } from '../state/library'
 import { useNav } from '../state/nav'
+import { readRoute } from '../state/web-library'
+import { isShelved } from '../../../shared/web-series'
 import { useVolumeCover } from '../pdf/thumbnails'
 import { volumesOf } from '../state/library'
 import { Hero } from '../components/Hero'
@@ -15,7 +17,7 @@ interface RecentEntry {
   progress: Progress
 }
 
-/** Other series with valid reading progress, most recent first, at most four. */
+/** Other series with valid reading progress, most recent first, at most eight: files and works read on sites alike. */
 function recentEntries(library: Library, excludeId: string | undefined): RecentEntry[] {
   const entries: RecentEntry[] = []
   for (const series of library.series) {
@@ -26,18 +28,20 @@ function recentEntries(library: Library, excludeId: string | undefined): RecentE
     if (!chapter) continue
     entries.push({ series, chapter, progress })
   }
-  return entries.sort((a, b) => b.progress.updatedAt - a.progress.updatedAt).slice(0, 4)
+  return entries.sort((a, b) => b.progress.updatedAt - a.progress.updatedAt).slice(0, 8)
 }
 
 function RecentItem({ series, chapter, progress }: RecentEntry) {
   const { navigate } = useNav()
+  const { removeSeries } = useLibrary()
   const ref = useRef<HTMLButtonElement>(null)
   const coverUrl = useVolumeCover(series, volumesOf(series)[0], ref)
   const open = () => navigate(
-    { name: 'reader', seriesId: series.id, chapterKey: chapter.key, page: progress.page, variant: progress.variant },
+    readRoute(series, chapter.key, progress.page, progress.variant),
     { focusKey: `recent-${series.id}` }
   )
   return (
+    <div className="recent-entry">
     <button
       ref={ref}
       type="button"
@@ -53,6 +57,11 @@ function RecentItem({ series, chapter, progress }: RecentEntry) {
         <span className="recent-meta">{chapter.label} &#183; Page {progress.page}</span>
       </span>
     </button>
+    {!isShelved(series) && (
+      <button type="button" className="recent-remove" aria-label={`Remove ${series.title} from recently read`} title="Remove from recently read"
+        onClick={() => removeSeries(series.id)}><span aria-hidden="true">&#215;</span></button>
+    )}
+    </div>
   )
 }
 
@@ -60,6 +69,7 @@ export function LibraryView({ onAdd }: { onAdd: () => void }) {
   const { library } = useLibrary()
   const resume = currentResume(library)
   const recents = recentEntries(library, resume?.series.id)
+  const shelf = library.series.filter(isShelved)
   return (
     <>
       <Hero onAdd={onAdd} />
@@ -76,10 +86,10 @@ export function LibraryView({ onAdd }: { onAdd: () => void }) {
       )}
       <div className="library-head">
         <h2 className="section-title" id="library-title">Your library</h2>
-        <span className="micro" id="series-count">{pad(library.series.length)} series</span>
+        <span className="micro" id="series-count">{pad(shelf.length)} series</span>
       </div>
       <div className="collection" id="collection">
-        {library.series.map((series) => <SeriesCard key={series.id} series={series} />)}
+        {shelf.map((series) => <SeriesCard key={series.id} series={series} />)}
         <button type="button" className="add-card" id="add" onClick={onAdd} data-focus-key="add">
           <span className="add-icon" aria-hidden="true">+</span>
           <strong>Add manga</strong>
