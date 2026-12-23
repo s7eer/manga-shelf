@@ -1,0 +1,108 @@
+import { describe, expect, it } from 'vitest'
+import type { SourceChapter } from '../src/shared/sources'
+import type { Series } from '../src/shared/types'
+import { emptyLibrary } from '../src/shared/types'
+import { normalizeLibrary, prepareLibraryForSave } from '../src/main/library-store'
+import { buildNumberedVolumes, seriesVolumes, volumesWithoutCover } from '../src/shared/volumes'
+import { chooseVolumeSplit } from '../src/shared/auto-lookup'
+import { buildNumberedVolumeSplit } from '../src/shared/mangadex'
+import { chapterListParts } from '../src/shared/wiki-volumes'
+import { isShelved, lookupNumbers, lookupTitle, mergeWebChapters, nameFromUrl, webChapters } from '../src/shared/web-series'
+
+const chapter = (number: number | null, url = `https://site.test/c/${number}`, title = `${number}`): SourceChapter => ({ url, title, number, dateText: null })
+const range = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, index) => chapter(from + index))
+const series = (chapters: SourceChapter[], extra: Partial<Series> = {}): Series => ({
+  id: 'one', title: 'One', rootPath: 'https://site.test/manga/one-piece/', volumeMap: null, spreadOffset: false, readingDirection: 'rtl',
+  chapters: webChapters(chapters), addedAt: 1,
+  web: { sourceId: '3asq', url: 'https://site.test/manga/one-piece/', thumbnail: null, shelved: true, checkedAt: 5 }, ...extra
+})
+
+describe('chapters of a site', () => {
+  it('become library chapters, oldest first, each number once, specials kept', () => {
+    const list = webChapters([chapter(3), chapter(2, 'https://site.test/a'), chapter(2, 'https://site.test/b'), chapter(null, 'https://site.test/extra', 'Extra'), chapter(1)])
+    expect(list.map((entry) => entry.label)).toEqual(['Chapter 1', 'Extra', 'Chapter 2', 'Chapter 3'])
+    expect(new Set(list.map((entry) => entry.key)).size).toBe(4)
+    expect(list[0].file).toBe('https://site.test/c/1')
+  })
+  it('are refreshed: page counts stay and new ones are named', () => {
+    const old = webChapters(range(1, 3)).map((entry) => ({ ...entry, pageCount: 20 }))
+    const merged = mergeWebChapters(old, range(1, 5))
+    expect(merged.added).toEqual(['4', '5'])
+    expect(merged.chapters.map((entry) => entry.pageCount)).toEqual([20, 20, 20, undefined, undefined])
+    expect(mergeWebChapters([], range(1, 5)).added).toEqual([])
+  })
+  it('survive a site in trouble', () => {
+    const old = webChapters(range(1, 30))
+    expect(mergeWebChapters(old, [])).toEqual({ chapters: old, added: [] })
+    expect(mergeWebChapters(old, range(1, 3)).chapters).toBe(old)
+  })
+})
+
+describe('volumes of a work with missing chapters', () => {
+  it('follow the chapter numbers', () => {
+    const volumes = buildNumberedVolumes(webChapters([...range(4, 5), ...range(9, 12), chapter(5.5)]), [3, 4, 4])
+    expect(volumes.map((volume) => [volume.number, volume.chapters.map((entry) => entry.key)])).toEqual([[2, ['4', '5', '5.5']], [3, ['9', '10', '11']], [4, ['12']]])
+  })
+  it('go on in tens after the split, and keep a chapter 0 in the first volume without shifting the rest', () => {
+    expect(buildNumberedVolumes(webChapters(range(596, 612)), null).map((volume) => volume.number)).toEqual([60, 61, 62])
+    expect(buildNumberedVolumes(webChapters(range(0, 4)), [3]).map((volume) => volume.chapters.length)).toEqual([4, 1])
+  })
+  it('are used for web series only', () => {
+    const web = series(range(11, 20), { customCovers: { 2: 'x.webp' } })
+    expect(seriesVolumes(web).map((volume) => volume.number)).toEqual([2])
+    expect(volumesWithoutCover(web)).toEqual([])
+    expect(seriesVolumes({ ...web, web: undefined }).map((volume) => volume.number)).toEqual([1])
+  })
+})
+
+describe('volume splits for a work read from a site', () => {
+  const volume = (number: number, ...chapters: number[]) => ({ volume: number, chapters })
+  it('count a prologue without whole chapters as 0 and give gaps to the volume before', () => {
+    expect(buildNumberedVolumeSplit([volume(1, 0.01, 0.02), volume(2, 0.03, 1, 2), volume(3, 5, 6)], 8)).toEqual([0, 4, 2])
+    expect(buildNumberedVolumes(webChapters(range(1, 7)), [0, 4, 2]).map((entry) => [entry.number, entry.chapters.length])).toEqual([[2, 4], [3, 2], [4, 1]])
+  })
+  it('are refused when volumes are missing, disagree or know too little', () => {
+    expect(buildNumberedVolumeSplit([volume(1, 1, 2), volume(3, 5, 6)], 6)).toBeNull()
+    expect(buildNumberedVolumeSplit([volume(1, 1, 5), volume(2, 4, 9)], 9)).toBeNull()
+    expect(buildNumberedVolumeSplit([volume(1, 1, 8)], 400)).toBeNull()
+  })
+  it('may come from a Wikipedia list a little shorter or longer than the site', () => {
+    const numbers = Array.from({ length: 100 }, (_, index) => index + 1)
+    expect(chooseVolumeSplit(null, [45, 45], numbers, null, true)?.source).toBe('wikipedia')
+    expect(chooseVolumeSplit(null, [45, 45], numbers)).toBeNull()
+    expect(chooseVolumeSplit(null, [30, 30], numbers, null, true)).toBeNull()
+  })
+  it('follow a long Wikipedia list to its parts', () => {
+    const page = "Intro {{:List of Bleach chapters (1–187)}} text {{:List of Bleach chapters (188–423)}} [[List of One Piece chapters (1–186)|x]]"
+    expect(chapterListParts(page, 'List of Bleach chapters')).toEqual(['List of Bleach chapters (1–187)', 'List of Bleach chapters (188–423)'])
+    expect(chapterListParts('[[List of One Piece chapters (1–186)|chapters 1 to 186]]', 'List of One Piece chapters')).toEqual(['List of One Piece chapters (1–186)'])
+    expect(chapterListParts('{{Graphic novel list}} [[List of X chapters (1–2)|a]]', 'List of X chapters')).toEqual([])
+  })
+})
+
+describe('looking a work up', () => {
+  it('uses the name in the address when the title is Arabic', () => {
+    expect(nameFromUrl('https://site.test/manga/one-piece/')).toBe('one piece')
+    expect(nameFromUrl('https://mangadex.org/title/801513ba-a712-498c-8f57-cae55b38cc92')).toBeNull()
+    expect(lookupTitle(series([], { title: 'ون بيس' }))).toBe('one piece')
+    expect(lookupTitle(series([], { title: 'Berserk' }))).toBe('Berserk')
+  })
+  it('counts a list with gaps as complete up to its last chapter', () => {
+    expect(lookupNumbers(series([...range(2, 3), chapter(6), chapter(6.5)]))).toEqual([1, 2, 3, 4, 5, 6])
+    expect(lookupNumbers({ ...series(range(2, 3)), web: undefined })).toEqual([2, 3])
+  })
+})
+
+describe('the library file', () => {
+  it('keeps a web series through saving and loading', () => {
+    const saved = JSON.parse(JSON.stringify(prepareLibraryForSave({ ...emptyLibrary(), series: [series([...range(1, 2), chapter(null, 'https://site.test/x', 'Extra')])] })))
+    const [loaded] = normalizeLibrary(saved).series
+    expect(loaded.web).toEqual({ sourceId: '3asq', url: 'https://site.test/manga/one-piece/', thumbnail: null, shelved: true, checkedAt: 5 })
+    expect(loaded.chapters).toHaveLength(3)
+    expect(isShelved(loaded)).toBe(true)
+    expect(isShelved({ web: { ...loaded.web!, shelved: false } })).toBe(false)
+  })
+  it('drops an address that is not one', () => {
+    expect(normalizeLibrary({ series: [{ ...series(range(1, 2)), web: { sourceId: '3asq', url: 'C:\\x' } }] }).series[0].web).toBeUndefined()
+  })
+})

@@ -481,7 +481,7 @@ export class MangaDexService {
         }
       }
       if (!sources.length) return lastError ? lookupFailure(lastError) : { ok: true, value: null }
-      const split = chooseMangaDexVolumeSplit(sources, chapterNumbers)
+      const split = chooseMangaDexVolumeSplit(sources, chapterNumbers, input.numbered === true)
       if (!split) return { ok: true, value: null }
       return {
         ok: true,

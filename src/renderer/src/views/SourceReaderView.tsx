@@ -3,6 +3,7 @@ import { buildSteps, stepCounter, stepIndexForPage, type Step } from '../../../s
 import type { SourceId } from '../../../shared/sources'
 import { hasBackend, useLibrary } from '../state/library'
 import { useNav } from '../state/nav'
+import { libraryChapter } from '../state/web-library'
 import { prefersReducedMotion } from '../state/motion'
 import { computeLayout, composeHalf, type Layout } from '../reader/layout'
 import { FlipLeaf, type FlipSpec } from '../reader/FlipLeaf'
@@ -23,7 +24,7 @@ import { useShortcutHelp } from '../reader/useShortcutHelp'
 import { useWebEnhance } from '../reader/useWebEnhance'
 import { useWebChapter, useWebWork } from '../reader/useWebChapter'
 import { useWebPageSizes } from '../reader/useWebPageSizes'
-import { useWebWorkPrefs } from '../reader/useWebWorkPrefs'
+import { useWebWorkPrefs, type WebWorkPrefs } from '../reader/useWebWorkPrefs'
 import { TranslatedLayer } from '../translate/TranslatedLayer'
 import { translationStore } from '../translate/store'
 import { useTranslation } from '../translate/useTranslation'
@@ -60,13 +61,19 @@ const range = (from: number, to: number): number[] => {
  * manga://web/ proxy; their sizes are learned as they load.
  */
 export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, fullscreen, setFullscreen }: SourceReaderProps) {
-  const { library, setReaderPrefs } = useLibrary()
+  const { library, setReaderPrefs, saveWebWork, updateSeries, setProgress, markRead, markChapterSeen, setChapterMeta, toggleBookmark } = useLibrary()
+  /** The work as the library remembers it (from the first chapter that opened). */
+  const series = library.series.find((entry) => entry.web?.url === mangaUrl)
   const { back, replace, stack } = useNav()
   const { mode, fit, zoom } = library.readerPrefs
-  const [workPrefs, setWorkPrefs] = useWebWorkPrefs(mangaUrl)
-  const direction = workPrefs.direction
+  const [storedPrefs, storePrefs] = useWebWorkPrefs(mangaUrl)
+  const direction = series?.readingDirection ?? storedPrefs.direction
   const rtl = direction === 'rtl'
-  const offset = workPrefs.offset
+  const offset = series?.spreadOffset ?? storedPrefs.offset
+  const setWorkPrefs = (patch: Partial<WebWorkPrefs>) => {
+    storePrefs(patch)
+    if (series) updateSeries(series.id, { readingDirection: patch.direction ?? direction, spreadOffset: patch.offset ?? offset })
+  }
 
   const { images, error, retry } = useWebChapter(sourceId, chapterUrl)
   const work = useWebWork(sourceId, mangaUrl)
@@ -104,6 +111,32 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, fullscr
   const stepIndex = images && steps.length ? (pos > pageCount ? steps.length - 1 : stepIndexForPage(steps, Math.max(1, pos))) : 0
   const step = steps[stepIndex]
   const currentPage = Math.min(Math.max(1, pageCount), Math.max(1, pos))
+
+  /* ---------- the library: progress, read marks and bookmarks ---------- */
+  const saved = libraryChapter(series, currentChapter)
+  const opened = !!images && !error
+  const details = work.details
+  useEffect(() => {
+    if (opened && details) saveWebWork(details, { readingDirection: storedPrefs.direction, spreadOffset: storedPrefs.offset })
+  }, [opened, details, saveWebWork]) // eslint-disable-line react-hooks/exhaustive-deps
+  const seriesId = series?.id
+  const savedKey = saved?.key
+  useEffect(() => {
+    if (!seriesId || !savedKey || !opened) return
+    markChapterSeen(seriesId, savedKey)
+    setChapterMeta(seriesId, savedKey, null, { pageCount })
+  }, [seriesId, savedKey, opened, pageCount, markChapterSeen, setChapterMeta])
+  // The highest page on screen; the end card counts as the last page.
+  const reachedPage = mode === 'vertical' ? currentPage : step?.pages.length ? Math.max(...step.pages) : currentPage
+  const finished = opened && mode !== 'vertical' && !!step && (step.end || step.pages.includes(pageCount))
+  useEffect(() => {
+    if (!seriesId || !savedKey || !opened || pos === -1) return
+    setProgress(seriesId, { chapterKey: savedKey, page: reachedPage, variant: null })
+    if (finished) markRead(seriesId, savedKey)
+  }, [seriesId, savedKey, opened, reachedPage, finished, pos, setProgress, markRead])
+  const bookmarks = (seriesId && library.bookmarks[seriesId]) || []
+  const bookmarkPages = bookmarks.filter((entry) => entry.chapterKey === savedKey).map((entry) => entry.page)
+  const toggleCurrentBookmark = seriesId && savedKey ? () => toggleBookmark(seriesId, savedKey, reachedPage, null) : undefined
 
   /* ---------- space and layout ---------- */
   const available = useReaderSpace(viewportRef)
@@ -233,7 +266,7 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, fullscr
   }, [images, mode, pageCount])
 
   const onVerticalPage = useCallback((p: number) => setPos(p), [])
-  const onLastPageSeen = useCallback(() => {}, [])
+  const onLastPageSeen = useCallback(() => { if (seriesId && savedKey && opened) markRead(seriesId, savedKey) }, [seriesId, savedKey, opened, markRead])
   const setZoom = useCallback((value: number) => setReaderPrefs({ zoom: value }), [setReaderPrefs])
   const { zoomBy, zoomTo } = useAnchoredZoom({ viewport: viewportRef, zoom, setZoom })
   const resetZoom = useCallback(() => zoomTo(1), [zoomTo])
@@ -246,7 +279,7 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, fullscr
   useReaderKeys({
     rtl, fullscreen, lastPage: Math.max(1, pageCount),
     turn: (delta) => void turn(delta), goToPage, zoomBy, resetZoom, toggleFullscreen, setFullscreen,
-    toggleEnhance: enhance.toggle, toggleTranslation: translation.press, openHelp, back
+    toggleEnhance: enhance.toggle, toggleTranslation: translation.press, toggleBookmark: toggleCurrentBookmark, openHelp, back
   })
 
   // Leaving the reader ends fullscreen.
@@ -256,6 +289,7 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, fullscr
 
   const previousEntry = stack[stack.length - 2]?.route
   const backLabel = previousEntry?.name === 'source-manga' ? 'Chapters'
+    : previousEntry?.name === 'shelf' && series ? series.title
     : previousEntry?.name === 'library' ? 'Library' : 'Back'
   const nextLabel = next ? chapterLabel(next) : null
   // The site's title adds something only when it is more than the chapter number.
@@ -297,6 +331,7 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, fullscr
         </>}
         hintId="source-reader-hint" hint={hint}
         fullscreen={fullscreen} onFullscreen={toggleFullscreen}
+        bookmarked={bookmarkPages.includes(reachedPage)} onBookmark={toggleCurrentBookmark}
         helpOpen={helpOpen} helpButtonRef={helpButtonRef} onHelp={openHelp}
       />
 
@@ -383,7 +418,7 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, fullscr
         mode={mode} onMode={(value) => { setFlip(null); setReaderPrefs({ mode: value }) }}
         counter={`${counter}${pending ? ' · loading' : ''}${failed.length ? ' · page error' : ''}`}
         scrubber={images && !error && (
-          <PageScrubber pageCount={pageCount} currentPage={scrubberPage} rtl={rtl} bookmarkedPages={[]} onSeek={goToPage} />
+          <PageScrubber pageCount={pageCount} currentPage={scrubberPage} rtl={rtl} bookmarkedPages={bookmarkPages} onSeek={goToPage} />
         )}
         chip={enhance.chip} enhanceOn={enhance.on} enhanceStatus={enhance.status} onEnhance={enhance.toggle} enhanceId="web-enhance-toggle" translation={translation}
         viewOpen={chrome.viewOpen} onView={chrome.setViewOpen}
@@ -401,7 +436,7 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, fullscr
         </ReaderTools>
       </ReaderDock>
 
-      <ShortcutHelp open={helpOpen} rtl={rtl} bookmarks={false} onClose={hideHelp} returnFocus={restoreHelpFocus} />
+      <ShortcutHelp open={helpOpen} rtl={rtl} onClose={hideHelp} returnFocus={restoreHelpFocus} />
     </div>
   )
 }

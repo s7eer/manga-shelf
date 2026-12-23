@@ -4,6 +4,7 @@ import type { ComicVineStatus, CoverDownloadProgress, CoverDownloadResult, Looku
 import type { MangaDexFillInput, MangaDexFillResult, MangaDexSplitFound, MangaDexSplitInput } from './mangadex'
 import type { SourceApi, FollowedWork } from './sources'
 import type { SiteApi } from './sites'
+import type { WebOrigin } from './web-series'
 import type {
   DownloadChapter,
   DownloadFolder,
@@ -99,6 +100,8 @@ export interface Series {
   customCovers?: Record<string, string>
   /** AniList metadata (synopsis, genres, authors, …) and sync preferences. */
   anilist?: AniListMetadata
+  /** Read straight from a site: rootPath and every chapter's `file` are web addresses. */
+  web?: WebOrigin
 }
 
 export interface CoverCandidate {

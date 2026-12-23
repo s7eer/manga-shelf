@@ -65,9 +65,9 @@ ok(chapterCount > 0, `chapter list rendered (${chapterCount} chapters)`)
 await shot(page, 'web-sources-work')
 
 // 3) Follow the work; the button flips.
-const followButton = page.locator('.source-detail-actions button').first()
+const followButton = page.locator('.source-follow')
 await followButton.click()
-await page.waitForFunction(() => document.querySelector('.source-detail-actions button')?.textContent?.includes('Following'), null, { timeout: 5000 })
+await page.waitForFunction(() => document.querySelector('.source-follow')?.textContent?.includes('Following'), null, { timeout: 5000 })
 ok(true, 'follow button flips to Following')
 
 // 3.5) Download the first chapter; the queue accepts it (the topbar indicator shows).

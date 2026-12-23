@@ -167,6 +167,8 @@ const trackRoots = (library: Library) => {
   allowedRoots.clear()
   libraryRoots.clear()
   for (const series of library.series) {
+    // A work read from a site has no folder to allow or watch.
+    if (series.web) continue
     const key = rootKey(series.rootPath)
     allowedRoots.add(key)
     libraryRoots.add(key)
@@ -364,7 +366,7 @@ function focusMainWindow(): void {
 /** Root paths that are missing now; the shelf marks those series instead of showing a raw 404. */
 async function missingSeriesFor(library: Library): Promise<string[]> {
   const checks = await Promise.all(library.series.map(async (series) =>
-    (await directoryExists(series.rootPath)) ? null : series.id))
+    series.web || (await directoryExists(series.rootPath)) ? null : series.id))
   return checks.filter((id): id is string => id !== null)
 }
 
@@ -995,6 +997,7 @@ function registerIpc({ updates, openRelease }: UpdateRuntime): void {
     const full = resolve(folder)
     const library = store.load().library
     for (const series of library.series) {
+      if (series.web) continue
       const root = resolve(series.rootPath)
       if (full === root || isPathInside(root, full)) {
         throw new Error('Choose a folder outside your manga folders. Nothing is ever written inside them.')
@@ -1326,6 +1329,7 @@ function normalizeMangaDexSplit(raw: unknown): MangaDexSplitInput | null {
       : {}),
     ...(aliases?.length ? { aliases } : {}),
     ...(Number.isSafeInteger(anilistId) && anilistId > 0 ? { anilistId } : {}),
+    ...(value.numbered === true ? { numbered: true } : {}),
     chapterNumbers
   }
 }
