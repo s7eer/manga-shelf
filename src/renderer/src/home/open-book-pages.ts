@@ -2,26 +2,27 @@ import type { OpenBookPages } from '../../../shared/open-book'
 import type { ChapterTranslation } from '../../../shared/translate'
 import type { TranslatePrefs } from '../../../shared/translate-prefs'
 import type { Chapter, Progress, Series } from '../../../shared/types'
+import { textHash } from '../../../shared/text-hash'
 import { documentPool, openDocument, type OpenedDocument } from '../pdf/documents'
 import { imagePages, isImageSource } from '../pdf/sources'
-import { chapterSource } from '../reader/useChapter'
+import { chapterSource, preferredVariant } from '../reader/useChapter'
+import { chapterPageCount } from '../state/library'
 import { webImageSrc } from '../state/sources'
 import { letterPage } from '../translate/letter-page'
-import { TALL } from '../translate/pages'
+import { translationStore } from '../translate/store'
+import { PAGE_SHAPE, isDouble, isStrip, lastHalf, opening, pageBelow, type Part, type Shape } from './page-below'
 
 /**
- * Makes the pictures for the open book on Home: the page read last and the one
- * before it. Never a page further on: opening the app must not tell the story.
+ * Makes the pictures for the open book on Home: the page read last, the one before it, and the one that
+ * comes to light when the page read last is lifted, each with its saved translation.
  */
 
 /** Width of a finished picture: twice the largest size it is shown at. */
 const PICTURE_WIDTH = 860
 /** Pages are worked on no taller than this. */
 const WORK_HEIGHT = 1400
-/** Height of a book page next to its width. */
-const PAGE_SHAPE = 1.5
-
-type Part = 'whole' | 'left' | 'right' | 'first' | 'second'
+/** Parts of a strip, counted from its top. */
+const STRETCH: Partial<Record<Part, number>> = { first: 0, second: 1, third: 2 }
 
 const canvasOf = (width: number, height: number): HTMLCanvasElement => {
   const canvas = document.createElement('canvas')
@@ -33,11 +34,11 @@ const canvasOf = (width: number, height: number): HTMLCanvasElement => {
 /** A part of a picture on a sheet of its own, no taller than the working height. */
 function cut(image: CanvasImageSource, width: number, height: number, part: Part): HTMLCanvasElement {
   const half = part === 'left' || part === 'right'
-  const strip = part === 'first' || part === 'second'
+  const stretch = STRETCH[part]
   const w = half ? width / 2 : width
-  const h = strip ? Math.min(height, width * PAGE_SHAPE) : height
+  const h = stretch === undefined ? height : Math.min(height, width * PAGE_SHAPE)
   const x = part === 'right' ? width / 2 : 0
-  const y = part === 'second' ? Math.min(h, height - h) : 0
+  const y = stretch === undefined ? 0 : Math.min(h * stretch, height - h)
   const scale = Math.min(1, WORK_HEIGHT / h)
   const canvas = canvasOf(w * scale, h * scale)
   const ctx = canvas.getContext('2d', { willReadFrequently: true })!
@@ -48,41 +49,80 @@ function cut(image: CanvasImageSource, width: number, height: number, part: Part
   return canvas
 }
 
-interface Pages {
-  count: number
-  /** The page's own size, then parts of it. */
-  open(page: number): Promise<{ width: number; height: number; part(which: Part): HTMLCanvasElement; close(): void }>
+interface OpenedPage extends Shape {
+  part(which: Part): Promise<HTMLCanvasElement>
+  close(): void
 }
+interface Source { count: number; open(page: number): Promise<OpenedPage> }
 
-const fromUrls = (urls: string[]): Pages => ({
+const fromUrls = (urls: string[]): Source => ({
   count: urls.length,
   async open(page) {
     const response = await fetch(urls[page - 1])
     if (!response.ok) throw new Error('This page could not be read.')
     const bitmap = await createImageBitmap(await response.blob())
-    return { width: bitmap.width, height: bitmap.height, part: (which) => cut(bitmap, bitmap.width, bitmap.height, which), close: () => bitmap.close() }
+    return { width: bitmap.width, height: bitmap.height, part: async (which) => cut(bitmap, bitmap.width, bitmap.height, which), close: () => bitmap.close() }
   }
 })
 
-const fromPdf = (doc: OpenedDocument['doc']): Pages => ({
+const fromPdf = (doc: OpenedDocument['doc']): Source => ({
   count: doc.numPages,
   async open(number) {
     const page = await doc.getPage(number)
-    try {
-      const base = page.getViewport({ scale: 1 })
-      const viewport = page.getViewport({ scale: WORK_HEIGHT / base.height })
-      const canvas = canvasOf(viewport.width, viewport.height)
-      const canvasContext = canvas.getContext('2d', { alpha: false, willReadFrequently: true })!
-      await page.render({ canvas, canvasContext, viewport, background: '#ffffff' }).promise
-      return { width: canvas.width, height: canvas.height, part: (which) => cut(canvas, canvas.width, canvas.height, which), close: () => { canvas.width = 0 } }
-    } finally {
-      page.cleanup()
+    const base = page.getViewport({ scale: 1 })
+    return {
+      width: base.width,
+      height: base.height,
+      async part(which) {
+        const viewport = page.getViewport({ scale: WORK_HEIGHT / base.height })
+        const canvas = canvasOf(viewport.width, viewport.height)
+        const canvasContext = canvas.getContext('2d', { alpha: false, willReadFrequently: true })!
+        await page.render({ canvas, canvasContext, viewport, background: '#ffffff' }).promise
+        const out = cut(canvas, canvas.width, canvas.height, which)
+        canvas.width = 0
+        return out
+      },
+      close: () => { page.cleanup() }
     }
   }
 })
 
+/** The pages of one chapter, each opened once and held until `release`. */
+class Pages {
+  readonly count: number
+  private readonly held = new Map<number, Promise<OpenedPage>>()
+  private readonly shapes = new Map<number, Shape>()
+  constructor(private readonly source: Source, private readonly prefs: TranslatePrefs, public translation: ChapterTranslation | null) { this.count = source.count }
+
+  private open(page: number): Promise<OpenedPage> {
+    let opened = this.held.get(page)
+    if (!opened) this.held.set(page, (opened = this.source.open(page)))
+    return opened
+  }
+
+  shape = async (page: number): Promise<Shape> => {
+    const known = this.shapes.get(page)
+    if (known) return known
+    const { width, height } = await this.open(page)
+    this.shapes.set(page, { width, height })
+    return { width, height }
+  }
+
+  /** A part of a page as a finished picture, with its translation when the whole page shows. */
+  async picture(page: number, part: Part): Promise<Uint8Array> {
+    const canvas = await (await this.open(page)).part(part)
+    const lines = part === 'whole' ? this.translation?.pages[page] : undefined
+    return finish(lines?.length ? await letterPage(canvas, lines, this.prefs, 2) : canvas)
+  }
+
+  release(): void {
+    for (const opened of this.held.values()) opened.then((page) => page.close(), () => {})
+    this.held.clear()
+  }
+}
+
 /** Work with the pages of a chapter, whatever it is made of, and let its file go again. */
-async function withPages<T>(series: Series, chapter: Chapter, variant: string | null, work: (pages: Pages) => Promise<T>): Promise<T> {
+async function withSource<T>(series: Series, chapter: Chapter, variant: string | null, work: (source: Source) => Promise<T>): Promise<T> {
   if (series.web) {
     const reply = await window.mangaShelf.sourceChapterPages(series.web.sourceId, chapter.file)
     if (!reply.ok) throw new Error(reply.message)
@@ -117,6 +157,8 @@ export interface OpenBookSource {
   series: Series
   chapter: Chapter
   progress: Progress
+  /** Two pages are read at a time. */
+  facing: boolean
   /** The chapter's saved translation, when there is one and translations are shown. */
   translation: ChapterTranslation | null
   prefs: TranslatePrefs
@@ -125,42 +167,74 @@ export interface OpenBookSource {
 export const translationKeyOf = (series: Series, chapter: Chapter, variant: string | null): string =>
   series.web ? chapter.file : chapterSource(series, chapter, variant).url
 
+/** A chapter's saved translation, or null when it has none or the original pages are being shown. */
+export const savedTranslation = async (series: Series, chapter: Chapter, variant: string | null, pageCount: number | undefined): Promise<ChapterTranslation | null> =>
+  (pageCount && translationStore.showing()
+    ? window.mangaShelf.loadTranslation({ sourceUrl: translationKeyOf(series, chapter, variant), pageCount }).catch(() => null)
+    : null)
+
+const chapterAfter = (series: Series, chapter: Chapter): Chapter | undefined =>
+  series.chapters[series.chapters.findIndex((entry) => entry.key === chapter.key) + 1]
+
 /** Changes when the pictures have to be made again. */
-export function openBookKey({ series, chapter, progress, translation, prefs }: OpenBookSource): string {
-  const lines = translation && [progress.page - 1, progress.page].map((page) => (translation.pages[page] ?? []).map((line) => line.text).join('|'))
-  return JSON.stringify([1, chapter.key, translationKeyOf(series, chapter, progress.variant), progress.page, lines && [prefs.font, prefs.size, ...lines]]).slice(0, 4000)
+export function openBookKey({ series, chapter, progress, facing, translation, prefs }: OpenBookSource): string {
+  const { page, variant } = progress
+  const lines = translation && [page - 1, page, page + 1, page + 2].map((number) => (translation.pages[number] ?? []).map((line) => line.text).join('|'))
+  const ends = page >= (chapterPageCount(chapter, variant) ?? Infinity)
+  return JSON.stringify([2, chapter.key, translationKeyOf(series, chapter, variant), page, facing,
+    ends ? chapterAfter(series, chapter)?.key ?? null : null, lines && textHash(JSON.stringify([prefs.font, prefs.size, ...lines]))]).slice(0, 4000)
 }
 
-export async function makeOpenBook(source: OpenBookSource): Promise<OpenBookPages> {
-  const { series, chapter, progress, translation, prefs } = source
-  const rtl = series.readingDirection !== 'ltr'
-  return withPages(series, chapter, progress.variant, async (pages) => {
-    const last = Math.min(Math.max(1, progress.page), pages.count)
-    const picture = async (number: number, which: (width: number, height: number) => Part): Promise<HTMLCanvasElement> => {
-      const page = await pages.open(number)
-      try {
-        const part = which(page.width, page.height)
-        const canvas = page.part(part)
-        const lines = part === 'whole' ? translation?.pages[number] : undefined
-        return lines?.length ? await letterPage(canvas, lines, prefs, 2) : canvas
-      } finally {
-        page.close()
-      }
+/** The first page of the chapter after this one; null when this is the last. */
+async function firstOfNext({ series, chapter, prefs }: OpenBookSource, rtl: boolean): Promise<Uint8Array | null> {
+  const next = chapterAfter(series, chapter)
+  if (!next) return null
+  const variant = preferredVariant(series, next.key)
+  return withSource(series, next, variant, async (source) => {
+    const pages = new Pages(source, prefs, await savedTranslation(series, next, variant, source.count))
+    try {
+      return await pages.picture(1, opening(await pages.shape(1), rtl))
+    } finally {
+      pages.release()
     }
-    const wide = (width: number, height: number): boolean => width > height
-    /** The half of a double page that is read last, or first. */
-    const half = (ending: boolean): Part => (ending === rtl ? 'left' : 'right')
-    let double = false
-    const latest = await picture(last, (width, height) => {
-      if (height > width * TALL) { double = true; return 'second' }
-      if (wide(width, height)) { double = true; return half(true) }
-      return 'whole'
-    })
-    const earlier = double
-      ? await picture(last, (width, height) => (height > width * TALL ? 'first' : half(false)))
-      : last > 1
-        ? await picture(last - 1, (width, height) => (height > width * TALL ? 'first' : wide(width, height) ? half(true) : 'whole'))
-        : null
-    return { key: openBookKey(source), latest: await finish(latest), earlier: earlier && await finish(earlier) }
   })
+}
+
+/** `early` gets the book as soon as it can lie open; the page below follows. */
+export async function makeOpenBook(source: OpenBookSource, early: (pages: OpenBookPages) => void): Promise<OpenBookPages> {
+  const { series, chapter, progress, facing, translation, prefs } = source
+  const rtl = series.readingDirection !== 'ltr'
+  const key = openBookKey(source)
+  // Kept under this key, a book without its page below is made again next time.
+  const unfinished = `${key} without the next page`.slice(-4000)
+  const made = await withSource(series, chapter, progress.variant, async (from) => {
+    const pages = new Pages(from, prefs, translation)
+    try {
+      const last = Math.min(Math.max(1, progress.page), pages.count)
+      const here = await pages.shape(last)
+      const parts: [earlier: Part, latest: Part] | null = isStrip(here) ? ['first', 'second'] : isDouble(here) ? [lastHalf(!rtl), lastHalf(rtl)] : null
+      const latest = await pages.picture(last, parts?.[1] ?? 'whole')
+      const earlier = parts ? await pages.picture(last, parts[0]) : last > 1 ? await pages.picture(last - 1, opening(await pages.shape(last - 1), rtl)) : null
+      pages.release()
+      early({ key: unfinished, latest, earlier, next: null })
+      try {
+        const below = await pageBelow({ page: last, count: pages.count, rtl, facing }, pages.shape)
+        return { latest, earlier, next: below && await pages.picture(below.page, below.part), ended: !below }
+      } catch {
+        return { latest, earlier, next: null, ended: false }
+      }
+    } finally {
+      pages.release()
+    }
+  })
+  const { latest, earlier, ended } = made
+  let next = made.next
+  let complete = !!next
+  if (ended) {
+    try {
+      next = await firstOfNext(source, rtl)
+      complete = true
+    } catch { /* The next chapter cannot be reached now: blank paper, and another try next time. */ }
+  }
+  return { key: complete ? key : unfinished, latest, earlier, next }
 }

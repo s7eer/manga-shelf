@@ -17,9 +17,9 @@ export class OpenBookStore {
   async load(seriesId: unknown): Promise<OpenBookPages | null> {
     if (typeof seriesId !== 'string' || !seriesId) return null
     try {
-      const saved = JSON.parse(await fsp.readFile(this.fileFor(seriesId), 'utf8')) as { key?: unknown; latest?: unknown; earlier?: unknown }
+      const saved = JSON.parse(await fsp.readFile(this.fileFor(seriesId), 'utf8')) as { key?: unknown; latest?: unknown; earlier?: unknown; next?: unknown }
       const bytes = (value: unknown): Uint8Array | null => (typeof value === 'string' ? new Uint8Array(Buffer.from(value, 'base64')) : null)
-      return readOpenBook({ key: saved.key, latest: bytes(saved.latest), earlier: bytes(saved.earlier) })
+      return readOpenBook({ key: saved.key, latest: bytes(saved.latest), earlier: bytes(saved.earlier), next: bytes(saved.next) })
     } catch {
       return null
     }
@@ -32,7 +32,7 @@ export class OpenBookStore {
     await fsp.mkdir(this.directory, { recursive: true })
     const file = this.fileFor(seriesId)
     const temporary = `${file}.${randomUUID()}.tmp`
-    await fsp.writeFile(temporary, JSON.stringify({ key: pages.key, latest: text(pages.latest), earlier: text(pages.earlier) }), 'utf8')
+    await fsp.writeFile(temporary, JSON.stringify({ key: pages.key, latest: text(pages.latest), earlier: text(pages.earlier), next: text(pages.next) }), 'utf8')
     await fsp.rename(temporary, file)
     await this.trim()
   }

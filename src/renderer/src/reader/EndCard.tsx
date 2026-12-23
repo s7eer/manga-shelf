@@ -1,36 +1,34 @@
+/**
+ * What the card at the end of a chapter says: a small line, a title and what a press does. The page
+ * turn prints the same words on its leaf. `detail` goes before "Continue reading" ("Volume 3 · ").
+ */
+export const endCardWords = (rtl: boolean, nextLabel: string | null, detail = '', lastTitle = 'End of series'): string[] =>
+  nextLabel ? ['End of chapter', `${nextLabel} ${rtl ? '←' : '→'}`, `${detail}Continue reading`] : ['End of chapter', lastTitle]
+
 interface Props {
   /** Extra classes for the box's place in the spread (" is-solo", " is-left", …). */
   placement: string
   width: number
   height: number
-  rtl: boolean
+  /** See endCardWords. */
+  words: string[]
   /** The next chapter's label, or null at the end of the series. */
   nextLabel: string | null
-  /** Text before "Continue reading" (e.g. "Volume 3 · "). */
-  detail?: string
-  /** Shown when there is no next chapter. */
-  lastTitle?: string
   onNext(): void
 }
 
 /** The "End of chapter" card of the paged modes; a click continues into the next chapter. */
-export function EndCard({ placement, width, height, rtl, nextLabel, detail = '', lastTitle = 'End of series', onNext }: Props) {
+export function EndCard({ placement, width, height, words: [eyebrow, title, detail], nextLabel, onNext }: Props) {
   return (
     <button type="button" className={`page-button end-card${placement}`}
       style={{ width, height }}
       disabled={!nextLabel}
       onClick={onNext}
-      aria-label={nextLabel ? `End of chapter. Continue to ${nextLabel}` : lastTitle}>
+      aria-label={nextLabel ? `End of chapter. Continue to ${nextLabel}` : title}>
       <span className="end-inner">
-        <span className="eyebrow">End of chapter</span>
-        {nextLabel ? (
-          <>
-            <strong className="end-title">{nextLabel} <span aria-hidden="true">{rtl ? '←' : '→'}</span></strong>
-            <span className="micro">{detail}Continue reading</span>
-          </>
-        ) : (
-          <strong className="end-title">{lastTitle}</strong>
-        )}
+        <span className="eyebrow">{eyebrow}</span>
+        <strong className="end-title">{title}</strong>
+        {detail && <span className="micro">{detail}</span>}
       </span>
     </button>
   )

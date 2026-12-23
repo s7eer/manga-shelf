@@ -73,45 +73,70 @@ export function verticalBox(size: PageSize, available: { width: number; height: 
   return { width, height: Math.round(width / aspect) }
 }
 
-const PAPER = '#e7daca'
-const PANEL_INK = '#342828'
+export type Side = 'left' | 'right'
+
+/** What is printed on the pages of a spread, for a snapshot of it. */
+export interface Printed {
+  canvasFor(page: number): HTMLCanvasElement | HTMLImageElement | undefined
+  /** Pictures laid over the page (its translation). */
+  overlayFor?(page: number): Patch[] | undefined
+  /** The words on the end card, from top to bottom. */
+  end?: string[]
+}
+
+/** Most pixels of one snapshot: a whole page on a 4K screen. A page zoomed in further moves a little softer. */
+const SNAPSHOT_PIXELS = 6_000_000
+
+/** The end card, close enough to the real one that nothing jumps when the leaf lands. */
+function drawEndCard(ctx: CanvasRenderingContext2D, x: number, y: number, width: number, height: number, [eyebrow = '', title = '', detail = '']: string[]): void {
+  const colour = (name: string): string => getComputedStyle(document.documentElement).getPropertyValue(name)
+  const middle = x + width / 2
+  const lines: [text: string, font: string, ink: string, down: number][] = [
+    [eyebrow, `500 13px ${colour('--font')}`, '--panel-dark', -36],
+    [title, `400 24px ${colour('--display')}`, '--panel-ink', 0],
+    [detail, `500 13px ${colour('--font')}`, '--panel-dark', 36]
+  ]
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'middle'
+  for (const [text, font, ink, down] of lines) {
+    ctx.font = font
+    ctx.fillStyle = colour(ink)
+    ctx.fillText(text, middle, y + height / 2 + (detail ? down : down / 1.8 + 8))
+  }
+}
 
 /**
- * Paint one half (left or right of the spine) of a layout onto a canvas, for
- * the page-flip leaf.
+ * One side of the fold as a picture, for the page turn. `size` may be larger than the spread
+ * (a turn between spreads of different sizes): what is outside the pages stays clear.
  */
-export function composeHalf(
-  layout: Layout,
-  canvasFor: (page: number) => HTMLCanvasElement | HTMLImageElement | undefined,
-  half: 'left' | 'right',
-  endLabel: string,
-  /** Pictures laid over the page (its translation). */
-  overlayFor?: (page: number) => Patch[] | undefined
-): HTMLCanvasElement {
-  const ratio = Math.min(window.devicePixelRatio || 1, 2)
-  const halfWidth = layout.width / 2
+export function composeHalf(layout: Layout, side: Side, size: { width: number; height: number }, { canvasFor, overlayFor, end = [] }: Printed): HTMLCanvasElement {
+  const ratio = Math.min(window.devicePixelRatio || 1, 2, Math.sqrt(SNAPSHOT_PIXELS / (size.width * size.height)))
   const canvas = document.createElement('canvas')
-  canvas.width = Math.max(1, Math.round(halfWidth * ratio))
-  canvas.height = Math.max(1, Math.round(layout.height * ratio))
+  canvas.width = Math.max(1, Math.round(size.width * ratio))
+  canvas.height = Math.max(1, Math.round(size.height * ratio))
   const ctx = canvas.getContext('2d')
   if (!ctx) return canvas
   ctx.scale(ratio, ratio)
-  ctx.fillStyle = PAPER
-  ctx.fillRect(0, 0, halfWidth, layout.height)
-  let x = half === 'left' ? 0 : -halfWidth
+  const paper = getComputedStyle(document.documentElement).getPropertyValue('--paper-light')
+  // The fold is the right edge of the left side, and the left edge of the right side.
+  let x = (side === 'left' ? size.width : 0) - layout.width / 2
+  const y = (size.height - layout.height) / 2
   for (const box of layout.boxes) {
-    if (box.kind === 'page' && box.page) {
-      const source = canvasFor(box.page)
-      if (source && source.width) ctx.drawImage(source, x, 0, box.width, box.height)
-      const patches = overlayFor?.(box.page)
-      if (patches) drawPatches(ctx, patches, x, 0, box.width, box.height)
-    } else {
-      ctx.fillStyle = PANEL_INK
-      ctx.font = `400 ${Math.round(box.height / 26)}px "Dela Gothic One", sans-serif`
-      ctx.textAlign = 'center'
-      ctx.fillText(endLabel, x + box.width / 2, box.height / 2)
+    if (x < size.width && x + box.width > 0) {
+      ctx.fillStyle = paper
+      ctx.fillRect(x, y, box.width, box.height)
+      if (box.kind === 'page' && box.page) {
+        const source = canvasFor(box.page)
+        if (source && source.width) ctx.drawImage(source, x, y, box.width, box.height)
+        const patches = overlayFor?.(box.page)
+        if (patches) drawPatches(ctx, patches, x, y, box.width, box.height)
+      } else drawEndCard(ctx, x, y, box.width, box.height, end)
     }
     x += box.width
   }
   return canvas
 }
+
+/** The stage a spread lies on. The eye stays as far from a large page as from a small one, or a leaf would swing out of the window. */
+export const stageStyle = (layout: Layout): { width: number; height: number; perspective: number } =>
+  ({ width: layout.width, height: layout.height, perspective: Math.max(1400, Math.round(layout.width * 1.8)) })

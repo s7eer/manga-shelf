@@ -2,18 +2,13 @@
 import { crc32, deflateRawSync, deflateSync } from 'node:zlib'
 
 /** A minimal RGB PNG with coloured stripes every 16 rows (so pages are never blank). */
-export function makePng(width, height, color = [200, 60, 40]) {
+export const makePng = (width, height, color = [200, 60, 40]) => drawPng(width, height, (_x, y) => (Math.floor(y / 16) % 2 === 0 ? color : [255, 255, 255]))
+
+/** A minimal RGB PNG of any picture: `colorAt(x, y)` gives [red, green, blue]. */
+export function drawPng(width, height, colorAt) {
   const rowLength = 1 + width * 3
   const raw = Buffer.alloc(rowLength * height)
-  for (let y = 0; y < height; y++) {
-    const stripe = Math.floor(y / 16) % 2 === 0
-    for (let x = 0; x < width; x++) {
-      const at = y * rowLength + 1 + x * 3
-      raw[at] = stripe ? color[0] : 255
-      raw[at + 1] = stripe ? color[1] : 255
-      raw[at + 2] = stripe ? color[2] : 255
-    }
-  }
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) raw.set(colorAt(x, y), y * rowLength + 1 + x * 3)
   const chunk = (type, data) => {
     const length = Buffer.alloc(4)
     length.writeUInt32BE(data.length)

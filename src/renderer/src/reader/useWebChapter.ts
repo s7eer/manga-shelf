@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { SourceChapter, SourceId, SourceMangaDetails } from '../../../shared/sources'
 import { hasBackend } from '../state/library'
+import { pagesAhead } from './chapter-ahead'
 
 export interface WebChapterState {
   /** The chapter's page image URLs in reading order; null while loading or after an error. */
@@ -21,9 +22,11 @@ export function useWebChapter(sourceId: SourceId, chapterUrl: string): WebChapte
   useEffect(() => {
     if (!hasBackend()) return
     let cancelled = false
-    setLoading(true)
+    const known = attempt === 0 ? pagesAhead(chapterUrl) : null
+    setLoading(!known)
     setError(null)
-    setImages(null)
+    setImages(known && { url: chapterUrl, list: known })
+    if (known) return
     window.mangaShelf
       .sourceChapterPages(sourceId, chapterUrl)
       .then((result) => {
@@ -41,7 +44,8 @@ export function useWebChapter(sourceId: SourceId, chapterUrl: string): WebChapte
   }, [sourceId, chapterUrl, attempt])
 
   const retry = useCallback(() => setAttempt((value) => value + 1), [])
-  const current = images?.url === chapterUrl ? images.list : null
+  // A chapter that was fetched ahead is there in the first frame.
+  const current = images?.url === chapterUrl ? images.list : attempt === 0 ? pagesAhead(chapterUrl) : null
   return {
     images: current,
     error: error?.url === chapterUrl ? error.message : null,

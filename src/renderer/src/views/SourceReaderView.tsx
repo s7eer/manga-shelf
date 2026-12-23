@@ -5,15 +5,15 @@ import { hasBackend, useLibrary } from '../state/library'
 import { useNav } from '../state/nav'
 import { libraryChapter } from '../state/web-library'
 import { prefersReducedMotion } from '../state/motion'
-import { computeLayout, composeHalf, type Layout } from '../reader/layout'
-import { FlipLeaf, type FlipSpec } from '../reader/FlipLeaf'
+import { computeLayout, stageStyle, type Layout } from '../reader/layout'
+import { FlipLeaf, makeFlip, type FlipSpec } from '../reader/FlipLeaf'
 import { VerticalPages, type VerticalApi } from '../reader/VerticalPages'
 import { PageScrubber } from '../reader/PageScrubber'
 import { ReaderBar } from '../reader/ReaderBar'
 import { ReaderDock } from '../reader/ReaderDock'
 import { Option, ReaderTools } from '../reader/ReaderTools'
 import { clickZone, useReaderChrome } from '../reader/useReaderChrome'
-import { EndCard } from '../reader/EndCard'
+import { EndCard, endCardWords } from '../reader/EndCard'
 import { WebPageImage } from '../reader/WebPageImage'
 import { enhanceStore } from '../reader/enhance'
 import { useSwipe } from '../reader/useSwipe'
@@ -23,11 +23,13 @@ import { useReaderSpace } from '../reader/useReaderSpace'
 import { useShortcutHelp } from '../reader/useShortcutHelp'
 import { useWebEnhance } from '../reader/useWebEnhance'
 import { useWebChapter, useWebWork } from '../reader/useWebChapter'
+import { fetchChapterAhead } from '../reader/chapter-ahead'
 import { useWebPageSizes } from '../reader/useWebPageSizes'
 import { useWebWorkPrefs, type WebWorkPrefs } from '../reader/useWebWorkPrefs'
 import { TranslatedLayer } from '../translate/TranslatedLayer'
 import { translationStore } from '../translate/store'
 import { useTranslation } from '../translate/useTranslation'
+import { useTranslationAhead } from '../translate/useTranslationAhead'
 import { chapterLabel, nextChapter, previousChapter } from '../reader/webChapters'
 import { SeriesTitle } from '../components/common'
 import { OtherSites } from '../components/OtherSites'
@@ -96,6 +98,9 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, fullscr
   const currentChapter = chapters?.find((chapter) => chapter.url === chapterUrl)
   const next = useMemo(() => (chapters ? nextChapter(chapters, chapterUrl) : null), [chapters, chapterUrl])
   const previous = useMemo(() => (chapters ? previousChapter(chapters, chapterUrl) : null), [chapters, chapterUrl])
+  const nextLabel = next ? chapterLabel(next) : null
+  // An ongoing web work has no "end of series": the last chapter is just the newest one.
+  const endCard = endCardWords(rtl, nextLabel, '', chapters ? 'Latest chapter' : 'End of chapter')
 
   // Resolve "last page" and clamp once the page count is known.
   useEffect(() => {
@@ -173,6 +178,7 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, fullscr
   }, [])
   const pageReader = useMemo(() => (images ? { sourceUrl: chapterUrl, pageCount: images.length, webImages: images } : null), [images, chapterUrl])
   const translation = useTranslation(error ? null : pageReader, work.title ?? '', currentChapter ? chapterLabel(currentChapter) : '', currentPage)
+  useTranslationAhead(error || mode === 'vertical' ? null : pageReader, [steps[stepIndex + 1], steps[stepIndex + 2], steps[stepIndex - 1]].flatMap((s) => s?.pages ?? []))
   const translatedFor = useCallback((p: number) => (translationStore.showing() ? translationStore.overlay(chapterUrl, p) : undefined), [chapterUrl])
   /** What a page shows right now: its enhanced copy when one is on screen. */
   const enhancedFor = useCallback(
@@ -191,6 +197,11 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, fullscr
       prefetch([0, 1, 2, -1, 3].flatMap((k) => steps[stepIndex + k]?.pages ?? []))
     }
   }, [images, steps, stepIndex, mode, currentPage, pageCount, prefetch])
+
+  // The next chapter, once this one is nearly read.
+  const nearEnd = opened && (mode === 'vertical' ? currentPage >= pageCount - 2 : stepIndex >= steps.length - 3)
+  const nextUrl = next?.url
+  useEffect(() => { if (nearEnd && nextUrl) fetchChapterAhead(sourceId, nextUrl) }, [nearEnd, nextUrl, sourceId])
 
   /* ---------- navigation ---------- */
   const goChapter = useCallback((delta: 1 | -1, where: 'first' | 'last' = 'first') => {
@@ -226,29 +237,20 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, fullscr
     try {
       // Wait for the next pages' images, so the turn never lands on blank paper.
       const loaded = new Map<number, HTMLImageElement>()
-      await Promise.all(nextStep.pages.map(async (p) => {
-        const image = await sizes.load(p, TURN_WAIT_MS)
-        if (image) loaded.set(p, image)
-      }))
+      await Promise.all([
+        ...nextStep.pages.map(async (p) => {
+          const image = await sizes.load(p, TURN_WAIT_MS)
+          if (image) loaded.set(p, image)
+        }),
+        pageReader && translationStore.ready(pageReader, nextStep.pages)
+      ])
       if (layout && !prefersReducedMotion()) {
         const newLayout = layoutFor(nextStep)
         const side: 'left' | 'right' = (delta > 0) === rtl ? 'left' : 'right'
-        const endLabel = 'End of chapter'
-        // The leaf shows exactly what the page shows: the enhanced copy when there is one.
-        const front = composeHalf(layout, (p) => enhancedFor(p) ?? elements.current.get(p), side, endLabel, translatedFor)
-        const backFace = composeHalf(newLayout, (p) => enhancedFor(p) ?? loaded.get(p), side === 'left' ? 'right' : 'left', endLabel, translatedFor)
-        const spine = newLayout.width / 2
-        const width = layout.width / 2
-        setFlip({
-          id: ++flipId.current,
-          side,
-          front,
-          back: backFace,
-          left: side === 'left' ? spine - width : spine,
-          top: (newLayout.height - layout.height) / 2,
-          width,
-          height: layout.height
-        })
+        // The turn shows exactly what the pages show: the enhanced copy when there is one, and the translation.
+        setFlip(makeFlip(++flipId.current, side,
+          { layout, overlayFor: translatedFor, canvasFor: (p) => enhancedFor(p) ?? elements.current.get(p), end: endCard },
+          { layout: newLayout, overlayFor: translatedFor, canvasFor: (p) => enhancedFor(p) ?? loaded.get(p), end: endCard }))
       }
       setPos(newPos)
     } finally {
@@ -256,7 +258,7 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, fullscr
       setPending(false)
       busy.current = false
     }
-  }, [error, images, flip, mode, stepIndex, steps, pageCount, goChapter, sizes, layout, layoutFor, rtl, enhancedFor, translatedFor, hideChrome])
+  }, [error, images, flip, mode, stepIndex, steps, pageCount, goChapter, sizes, layout, layoutFor, rtl, enhancedFor, translatedFor, pageReader, hideChrome])
 
   const goToPage = useCallback((target: number) => {
     if (!images) return
@@ -291,12 +293,9 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, fullscr
   const backLabel = previousEntry?.name === 'source-manga' ? 'Chapters'
     : previousEntry?.name === 'shelf' && series ? series.title
     : previousEntry?.name === 'library' ? 'Library' : 'Back'
-  const nextLabel = next ? chapterLabel(next) : null
   // The site's title adds something only when it is more than the chapter number.
   const siteTitle = currentChapter && currentChapter.number != null && /[^\d\s.:\-–]/.test(currentChapter.title)
     ? currentChapter.title.trim() : ''
-  // An ongoing web work has no "end of series": the last chapter is just the newest one.
-  const lastTitle = chapters ? 'Latest chapter' : 'End of chapter'
   const hint = rtl ? 'Read right to left · ← next · → previous' : 'Read left to right → next · ← previous'
   const counter = error ? 'Could not open this chapter' : !images || !step ? 'Loading…'
     : mode === 'vertical' ? (pos > pageCount ? 'End of chapter' : `Page ${currentPage} of ${pageCount}`)
@@ -379,7 +378,7 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, fullscr
         )}
         {!error && mode !== 'vertical' && (
           images && layout && step ? (
-            <div className="reader-stage" id="spread" style={{ width: layout.width, height: layout.height }} data-pages={step.pages.join(',')}>
+            <div className="reader-stage" id="spread" style={stageStyle(layout)} data-pages={step.pages.join(',')}>
               {layout.boxes.map((box, index) => {
                 const count = layout.boxes.length
                 const forward = count === 1 ? null : (index === 0) === rtl
@@ -387,8 +386,8 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, fullscr
                 const edge = count > 1 ? (index === 0 ? ' is-left' : ' is-right') : ''
                 if (box.kind === 'end') {
                   return (
-                    <EndCard key="end" placement={`${solo}${edge}`} width={box.width} height={box.height} rtl={rtl}
-                      nextLabel={nextLabel} lastTitle={lastTitle} onNext={() => goChapter(1)} />
+                    <EndCard key="end" placement={`${solo}${edge}`} width={box.width} height={box.height}
+                      words={endCard} nextLabel={nextLabel} onNext={() => goChapter(1)} />
                   )
                 }
                 const label = `Page ${box.page}`

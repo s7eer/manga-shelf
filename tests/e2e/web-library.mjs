@@ -19,6 +19,8 @@ const scan = png(1100, 1600)
 const works = ['silver-alpha', 'silver-bravo', 'silver-charlie', 'silver-delta', 'silver-echo', 'silver-foxtrot', 'silver-golf', 'silver-hotel', 'silver-india', 'silver-juliett', 'silver-kilo', 'silver-lima']
 const titleOf = (slug) => slug.replace(/(^|-)(\w)/g, (_, dash, letter) => `${dash ? ' ' : ''}${letter.toUpperCase()}`)
 let chapters = 24
+/** How long the site takes to answer with a chapter's pages (ms). */
+let slow = 0
 const server = createServer((request, response) => {
   const url = new URL(request.url, 'https://fake-site.com')
   const html = (body) => { response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); response.end(`<html><head><meta property="og:site_name" content="Fake Site"></head><body>${body}</body></html>`) }
@@ -26,7 +28,7 @@ const server = createServer((request, response) => {
   const [, , slug, chapter] = url.pathname.split('/')
   if (url.pathname === '/') return html(works.map((work) => `<div><a href="/comic/${work}/"><img src="/covers/${work}.png" alt="${titleOf(work)}"></a><h3><a href="/comic/${work}/">${titleOf(work)}</a></h3></div>`).join(''))
   if (!works.includes(slug)) { response.writeHead(404); return response.end() }
-  if (chapter) return html(`<h1>${titleOf(slug)}</h1><div>${[1, 2, 3, 4, 5, 6].map((page) => `<p><img src="/scans/${slug}/${chapter}/${page}.png"></p>`).join('')}</div>`)
+  if (chapter) return void setTimeout(() => html(`<h1>${titleOf(slug)}</h1><div>${[1, 2, 3, 4, 5, 6].map((page) => `<p><img src="/scans/${slug}/${chapter}/${page}.png"></p>`).join('')}</div>`), slow)
   return html(`<div><img src="/covers/${slug}.png" alt="${titleOf(slug)}"><h1>${titleOf(slug)}</h1></div><ul>${Array.from({ length: chapters }, (_, index) => chapters - index).map((number) => `<li><a href="/comic/${slug}/chapter-${number}/">Chapter ${number}</a></li>`).join('')}</ul>`)
 })
 await new Promise((done) => server.listen(0, '127.0.0.1', done))
@@ -127,6 +129,27 @@ await pageShown(1)
 await page.click('[data-back]')
 await page.waitForFunction(() => / 1 new/.test(document.querySelector('#shelf-count')?.textContent ?? ''))
 ok(true, 'opening one takes its mark away')
+
+// 4) The next chapter is fetched while the last pages are read: it opens on its pages, not on blank paper.
+slow = 700
+await page.click('[data-chapter="25"]')
+await pageShown(1)
+await page.keyboard.press('End')
+await pageShown(6)
+await page.waitForTimeout(1600)
+await page.keyboard.press('ArrowLeft')
+await page.waitForSelector('.end-card')
+await page.waitForFunction(() => !document.querySelector('.flip-leaf'))
+await page.evaluate(() => {
+  window.__blank = 0
+  const tick = () => { if (document.querySelector('.reader-stage.is-loading') || [...document.querySelectorAll('.source-reader-image')].some((image) => !image.naturalWidth)) window.__blank++; requestAnimationFrame(tick) }
+  tick()
+})
+await page.keyboard.press('ArrowLeft')
+await page.waitForFunction(() => /Chapter 26/.test(document.querySelector('#source-reader-title')?.textContent ?? ''))
+await pageShown(2)
+const blank = await page.evaluate(() => window.__blank)
+ok(blank === 0, `on a slow site the next chapter opens on its pages (${blank} blank frames)`)
 await app.close()
 server.close()
 ok(errors.length === 0, `no page errors (${errors.join('; ')})`)

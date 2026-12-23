@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { isWide } from '../../../shared/spreads'
 import type { PageSize } from '../pdf/renderer'
 import { webImageSrc } from '../state/sources'
+import { imagesAhead } from './chapter-ahead'
 
 /** Images loaded at once when learning page sizes ahead of the reader. */
 const MAX_PARALLEL = 4
@@ -35,7 +36,14 @@ export interface WebPageSizes {
  * and lays out the rest with a default size until they arrive.
  */
 export function useWebPageSizes(images: string[] | null): WebPageSizes {
-  const store = useMemo<Store>(() => ({ sizes: new Map(), loads: new Map(), queue: [], active: 0 }), [images])
+  const store = useMemo<Store>(() => {
+    const fresh: Store = { sizes: new Map(), loads: new Map(), queue: [], active: 0 }
+    for (const [page, image] of imagesAhead(images)) {
+      fresh.sizes.set(page, { width: image.naturalWidth, height: image.naturalHeight })
+      fresh.loads.set(page, Promise.resolve(image))
+    }
+    return fresh
+  }, [images])
   const [tick, setTick] = useState(0)
   const frame = useRef(0)
 

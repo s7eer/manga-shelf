@@ -61,7 +61,7 @@
   transform: translateY(26px) rotateX(calc(34deg + var(--lean-y, 0) * 4deg)) rotateZ(calc(-9deg + var(--lean-x, 0) * 3deg));
   transition: transform var(--move) var(--ease);
 }
-.hero-book-board, .hero-book-block, .hero-leaf, .hero-book-ribbon { position: absolute; }
+.hero-book-board, .hero-book-block, .hero-leaf { position: absolute; }
 .hero-book-board {
   top: calc(var(--page-h) / -2 - 9px);
   left: calc(var(--page-w) * -1 - 14px);
@@ -76,9 +76,9 @@
 .hero-book-block { background: repeating-linear-gradient(0deg, var(--page-edge) 0 1px, var(--page-line) 1px 2px); }
 .hero-leaf { background: var(--paper-warm); }
 .hero-leaf img { display: block; width: 100%; height: 100%; object-fit: cover; user-select: none; transform: scale(1.06); }
-/* The fold: each page sinks into shadow towards the middle. */
+/* The fold: each page sinks into shadow towards the middle. The one below also lies in the shadow of the leaf over it. */
 .hero-leaf::after { content: ''; position: absolute; inset: 0; background: linear-gradient(90deg, var(--shade), color-mix(in srgb, var(--shade) 34%, transparent) 7%, transparent 18%); }
-.hero-leaf.is-blank::after { background: linear-gradient(270deg, var(--shade), color-mix(in srgb, var(--shade) 30%, transparent) 45%, color-mix(in srgb, var(--shade) 10%, transparent)); }
+.hero-leaf.is-below::after { background: linear-gradient(90deg, var(--shade), color-mix(in srgb, var(--shade) 34%, transparent) 50%, transparent 82%); }
 
 /* Read right to left, the page before is on the right and the one read last on the left. */
 .is-near { left: 0; transform-origin: 0 50%; }
@@ -99,20 +99,10 @@
 .is-ltr .hero-leaf.is-near::after { scale: -1 1; }
 .is-ltr .hero-leaf.is-far::after { scale: none; }
 
-.hero-book-ribbon {
-  left: -4px;
-  top: calc(var(--page-h) / -2 - 8px);
-  width: 8px;
-  height: calc(var(--page-h) + 70px);
-  background: linear-gradient(90deg, var(--ribbon-dark), var(--red) 45%, var(--ribbon-dark));
-  clip-path: polygon(0 0, 100% 0, 100% 100%, 50% calc(100% - 9px), 0 100%);
-  transform: translateZ(4px);
-}
-
-/* Reaching for the book, or for Resume, lifts the page that is next to be turned. */
+/* Reaching for the book, or for Resume, lifts the page read last, and the one that comes next shows under it. */
 @media (hover: hover) and (prefers-reduced-motion: no-preference) {
-  .hero:has(#resume:hover, .hero-book:hover) .is-turning { transform: rotateY(40deg); }
-  .hero:has(#resume:hover, .hero-book:hover) .is-ltr .is-turning { transform: rotateY(-40deg); }
+  .hero:has(#resume:hover, .hero-book:hover) .is-turning { transform: rotateY(64deg); }
+  .hero:has(#resume:hover, .hero-book:hover) .is-ltr .is-turning { transform: rotateY(-64deg); }
 }
 @media (prefers-reduced-motion: no-preference) {
   .hero-book { animation: book-lands var(--settle) var(--ease) backwards; }
