@@ -3,8 +3,7 @@ import { useLibrary, hasBackend } from './state/library'
 import { useNav } from './state/nav'
 import { clearMotion, DOOR, play, prefersReducedMotion } from './state/motion'
 import { LibraryView } from './views/LibraryView'
-import { ShelfView } from './views/ShelfView'
-import { DetailView } from './views/DetailView'
+import { SeriesView } from './views/SeriesView'
 import { ReaderView } from './views/ReaderView'
 import { SourcesView } from './views/SourcesView'
 import { SourceMangaView } from './views/SourceMangaView'
@@ -66,7 +65,6 @@ export function App() {
       ;(focusTarget ?? section).focus({ preventScroll: true })
       if (firstRender.current) { firstRender.current = false; return }
       if (prefersReducedMotion()) return
-      if (!transition?.back && transition?.source && entry.route.name === 'detail') return // book flight instead
       // The reader is fixed to the window; a moving ancestor would drag it along.
       if (entry.route.name === 'reader' || entry.route.name === 'source-reader') {
         play(section, [{ opacity: 0 }, { opacity: 1 }], { duration: 160 })
@@ -125,8 +123,7 @@ export function App() {
   }
   if (!ready) view = <p className="boot-status" role="status" aria-live="polite">Opening your library…</p>
   else if (route.name === 'library') view = <LibraryView onAdd={() => setAdding(true)} />
-  else if (route.name === 'shelf') view = <ShelfView seriesId={route.seriesId} shelfX={transition?.back ? entry.shelfX : undefined} />
-  else if (route.name === 'detail') view = <DetailView seriesId={route.seriesId} volumeNumber={route.volume} />
+  else if (route.name === 'shelf') view = <SeriesView seriesId={route.seriesId} volumeNumber={route.volume} />
   else if (route.name === 'sources') view = <SourcesView initialSourceId={route.sourceId} />
   else if (route.name === 'source-manga') view = <SourceMangaView sourceId={route.sourceId} url={route.url} />
   else if (route.name === 'source-reader') view = (
@@ -137,7 +134,7 @@ export function App() {
   )
   else view = <ReaderView key={entry.id} route={route} fullscreen={fullscreen} setFullscreen={setFullscreen} />
 
-  const backLabel = route.name === 'detail' ? 'Bookshelf' : route.name === 'source-manga' ? 'Sites' : 'Library'
+  const backLabel = route.name === 'source-manga' ? 'Sites' : 'Library'
   const inSources = route.name === 'sources' || route.name === 'source-manga' || route.name === 'source-reader'
   /** The Sites section: back to the sources list when it is already open underneath, otherwise open it. */
   const openBrowse = () => {
@@ -172,7 +169,7 @@ export function App() {
           aria-busy={!ready}
         >
           {/* The sources list needs no back button: it is a section of its own. */}
-          {(route.name === 'shelf' || route.name === 'detail' || route.name === 'source-manga') && (
+          {(route.name === 'shelf' || route.name === 'source-manga') && (
             <div className="nav-row">
               <button type="button" className="back" data-back onClick={back}>
                 <span aria-hidden="true">&#8592;</span> {backLabel}

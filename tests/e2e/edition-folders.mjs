@@ -68,7 +68,6 @@ const openChapterFromDetail = async (page) => {
 const backToShelf = async (page) => {
   await page.click('#reader-back')
   await page.waitForSelector('.chapter-row')
-  await page.click('.back')
   await page.waitForSelector('button:has-text("Series settings")')
 }
 const openSettings = async (page) => {

@@ -391,8 +391,7 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
   }
 
   const previousEntry = stack[stack.length - 2]?.route
-  const backLabel = previousEntry?.name === 'detail' ? `Volume ${previousEntry.volume}`
-    : previousEntry?.name === 'shelf' ? 'Bookshelf' : 'Library'
+  const backLabel = previousEntry?.name === 'shelf' ? series.title : 'Library'
   const nextLabel = nextChapter ? nextChapter.label : null
   const hint = rtl ? 'Read right to left · ← next · → previous' : 'Read left to right → next · ← previous'
   const counter = error ? 'Could not open this chapter' : !info || !step ? 'Loading…'
