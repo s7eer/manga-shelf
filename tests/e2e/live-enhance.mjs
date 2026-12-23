@@ -89,8 +89,8 @@ const openChapter = async (page, key) => {
   await goHome(page)
   await page.waitForSelector('.series-card')
   await page.click('.series-card')
-  await page.waitForSelector('.spine')
-  await page.click('.spine:nth-child(1)')
+  await page.waitForSelector('.book')
+  await page.click('.book:nth-child(1)')
   await page.waitForSelector(`[data-chapter="${key}"]`)
   await page.click(`[data-chapter="${key}"]`)
   await page.waitForSelector('#reader')
@@ -109,8 +109,8 @@ try {
 
   // 1) The volume page keeps chapter upscaling, but inside "More".
   await page.click('.series-card')
-  await page.waitForSelector('.spine')
-  await page.click('.spine:nth-child(1)')
+  await page.waitForSelector('.book')
+  await page.click('.book:nth-child(1)')
   await page.waitForSelector('#detail-more')
   ok(!(await page.isVisible('#upscale-volume')), '"Upscale volume" is tucked into the More menu')
   await page.click('#detail-more > summary')

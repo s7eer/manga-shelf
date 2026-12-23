@@ -21,6 +21,7 @@ import { setKnownThumbnails, setPageCountListener, clearFailedThumbnails } from 
 import { openOnlineReview } from './online-review'
 import { openAniListPicker } from './anilist-picker'
 import { requestOpenSeries } from './open-series'
+import { sharpenCovers } from './sharp-covers'
 import { runSeriesOnline, folderNameOf, type OnlinePipelineContext, type OnlinePipelineResult } from './online-pipeline'
 
 export interface ChapterMeta {
@@ -64,6 +65,8 @@ export interface LibraryActions {
   applyUpscaledEdition(seriesId: string, chapterKey: string, outputDir: string, pageCount?: number, widePages?: number[]): void
   toggleBookmark(seriesId: string, chapterKey: string, page: number, variant: string | null): void
   removeBookmark(seriesId: string, id: string): void
+  /** The series as it is this moment (for work that outlives a render). */
+  seriesById(id: string): Series | undefined
   /** Set (or clear with null) a volume's custom cover; the old file is deleted. */
   setCustomCover(seriesId: string, volume: number, name: string | null): void
   /**
@@ -624,6 +627,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         }
       })
     },
+    seriesById: (id) => latest.current.series.find((series) => series.id === id),
     setCustomCover(seriesId, volume, name) {
       const old = latest.current.series.find((s) => s.id === seriesId)?.customCovers?.[String(volume)]
       if (old && old !== name && hasBackend()) void window.mangaShelf.removeCover(old)
@@ -928,6 +932,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         const current = latest.current.series.find((entry) => entry.id === seriesId)
         if (!current) continue // removed while looking it up
         autoNotice(seriesId, current.title, result)
+        void sharpenCovers(seriesId, actions.seriesById, actions.applyOnlineInfo)
         if (result.reviewCode === 'rate-limited') {
           // ComicVine asked us to slow down: do not hammer it with the rest of the queue.
           for (const rest of autoQueue.current.splice(0)) {
@@ -946,7 +951,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       autoRunning.current = false
       if (autoQueue.current.length) void runAutoQueue()
     }
-  }, [autoNotice, exclusiveLookup, pipelineContext])
+  }, [actions, autoNotice, exclusiveLookup, pipelineContext])
 
   startLookup.current = (seriesId) => {
     if (!hasBackend()) return

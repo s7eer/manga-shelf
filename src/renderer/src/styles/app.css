@@ -15,7 +15,6 @@ img { display: block; }
   user-select: none;
 }
 .cover .cover-art { object-position: center 20%; }
-.detail-cover .cover-art { object-position: center top; }
 .hero-art .hero-cover { object-position: center 22%; }
 
 /* Library */
@@ -244,7 +243,7 @@ img { display: block; }
   font-family: 'Readex Pro', 'Segoe UI', Tahoma, sans-serif;
   unicode-bidi: isolate;
 }
-.spine-title .script-rtl, .cover-name .script-rtl, .hero h1 .script-rtl, .section-title .script-rtl { font-weight: 700; }
+.cover-name .script-rtl, .hero h1 .script-rtl, .section-title .script-rtl { font-weight: 700; }
 /* Non-blocking notices (auto-import). */
 .notices {
   position: fixed;
@@ -367,18 +366,6 @@ img { display: block; }
   font: 700 12px/1.5 var(--font);
 }
 .shelf-new-count { color: var(--leaf); }
-.spine-new {
-  position: absolute;
-  z-index: 2;
-  inset-block-start: 6px;
-  inset-inline-start: 50%;
-  width: 7px;
-  height: 7px;
-  translate: -50% 0;
-  border-radius: 50%;
-  background: var(--leaf);
-  box-shadow: 0 0 0 1px var(--deep-ash);
-}
 .download-folder-row {
   display: flex;
   flex-direction: column;

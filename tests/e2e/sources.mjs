@@ -95,7 +95,7 @@ async function openChapter(key) {
   await goHome(page)
   await page.waitForTimeout(300)
   await page.click('.series-card')
-  await page.click('.spine:nth-child(1)')
+  await page.click('.book:nth-child(1)')
   await page.waitForSelector(`[data-chapter="${key}"]`)
   await page.click(`[data-chapter="${key}"]`)
 }

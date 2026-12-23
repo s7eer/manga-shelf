@@ -11,7 +11,7 @@ const total = async () => {
   const m = await app.evaluate(({ app }) => app.getAppMetrics())
   return Math.round(m.reduce((s, x) => s + (x.memory.privateBytes ?? x.memory.workingSetSize), 0) / 1024)
 }
-await page.click('.series-card'); await page.click('.spine:nth-child(1)'); await page.click('[data-chapter="1"]')
+await page.click('.series-card'); await page.click('.book:nth-child(1)'); await page.click('[data-chapter="1"]')
 await rendered(); await page.keyboard.press('Home'); await page.keyboard.press('0')
 await page.keyboard.press('f'); await page.waitForTimeout(1200); await rendered()
 const gpu = await app.evaluate(({ app }) => app.getGPUFeatureStatus().gpu_compositing)

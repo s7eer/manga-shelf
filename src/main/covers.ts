@@ -60,6 +60,20 @@ export class CoverStore {
     return this.store(seriesId, volume, bytes, ext)
   }
 
+  /** The pixel width of a stored JPEG cover, or null for anything else. */
+  async jpegWidth(name: string): Promise<number | null> {
+    if (!/^[A-Za-z0-9-]+_v\d+_[a-f0-9]+\.jpg$/.test(name)) return null
+    const bytes = await fsp.readFile(join(this.directory, name)).catch(() => null)
+    if (!bytes) return null
+    for (let at = 2; at + 9 < bytes.length;) {
+      if (bytes[at] !== 0xff) { at++; continue }
+      const marker = bytes[at + 1]
+      if (marker >= 0xc0 && marker <= 0xc3) return bytes.readUInt16BE(at + 7)
+      at += marker === 0xff ? 1 : 2 + bytes.readUInt16BE(at + 2)
+    }
+    return null
+  }
+
   private async store(seriesId: string, volume: number, bytes: Uint8Array, ext: string): Promise<string> {
     if (!/^[A-Za-z0-9-]+$/.test(seriesId)) throw new Error('Invalid series')
     if (!Number.isInteger(volume) || volume < 1 || volume > 9999) throw new Error('Invalid volume')

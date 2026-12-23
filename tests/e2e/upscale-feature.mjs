@@ -116,8 +116,8 @@ try {
 
   // 2) Open volume 1 and upscale the small image-folder chapter through the UI.
   await page.click('.series-card')
-  await page.waitForSelector('.spine')
-  await page.click('.spine:nth-child(1)')
+  await page.waitForSelector('.book')
+  await page.click('.book:nth-child(1)')
   // Chapter upscaling is de-emphasised: it lives in the volume page's More menu.
   await page.waitForSelector('#detail-more')
   await page.click('#detail-more > summary')
@@ -206,8 +206,8 @@ try {
   }, 'chapter 4 resumes and finishes after the restart')
   ok(true, 'restarting the app resumes the queued chapter')
   await page2.click('.series-card')
-  await page2.waitForSelector('.spine')
-  await page2.click('.spine:nth-child(1)')
+  await page2.waitForSelector('.book')
+  await page2.click('.book:nth-child(1)')
   const row4 = page2.locator('.chapter-row').filter({ has: page2.locator('[data-chapter="4"]') })
   await row4.locator('.chapter-variant', { hasText: 'Upscaled' }).waitFor({ timeout: 20_000 })
   ok(true, 'the resumed chapter becomes the Upscaled edition after the restart')

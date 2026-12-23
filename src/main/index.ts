@@ -27,6 +27,7 @@ import type { SourceId } from '../shared/sources'
 import { isPathInside, resolveUpscalerLocation, UpscalerEngine } from './upscaler'
 import { UpscaleJobManager } from './upscale-jobs'
 import { EnhanceCache } from './enhance-cache'
+import { prepareCover } from './cover-image'
 import { registerTranslation } from './translate-ipc'
 import { EnhanceManager } from './enhance'
 import { describeError } from '../shared/errors'
@@ -1336,6 +1337,12 @@ function registerLookupIpc(): void {
       return lookupFailure(classifyError(error))
     }
   })
+    const files = (raw as { files?: unknown } | null)?.files
+    if (!input || !files || typeof files !== 'object') return lookupFailure('server')
+      ...input,
+      files: Object.fromEntries(Object.entries(files).filter((entry): entry is [string, string] => typeof entry[1] === 'string'))
+    }).catch((error) => lookupFailure(classifyError(error)))
+  })
     if (!input) {
       return { ok: false, error: 'server', message: 'That volume split request was not valid.' } satisfies LookupResult<never>
     }
@@ -1521,6 +1528,7 @@ if (!hasInstanceLock) {
       // keeps every other suite (and an offline launch) off the network.
         directory: userData,
         covers,
+        prepareCover,
             ? async () => { throw new TypeError('fetch failed', { cause: { code: 'ENOTFOUND' } }) }
             : (url, init) => net.fetch(url, { ...init, cache: 'no-store' }),
         }),

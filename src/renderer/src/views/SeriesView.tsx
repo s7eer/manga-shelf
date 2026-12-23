@@ -7,6 +7,7 @@ import { hasBackend, isVolumeFinished, readSet, useLibrary, volumesOf } from '..
 import { useUpscaling } from '../state/upscaling'
 import { useNav } from '../state/nav'
 import { sourceName, useSourceList } from '../state/sources'
+import { useSharpCovers } from '../state/sharp-covers'
 import { readRoute, useWebRefresh } from '../state/web-library'
 import { useVolumeCover } from '../pdf/thumbnails'
 import { friendlyMessage } from '../pdf/sources'
@@ -20,22 +21,21 @@ import { SeriesAbout } from '../components/SeriesAbout'
 import { VolumeChapters } from '../components/VolumeChapters'
 import { VolumeShelf } from '../components/VolumeShelf'
 
-/** The volume to pull out on arrival: where reading stopped, else the first unfinished one. */
+/** The volume to choose on arrival: where reading stopped, else the first unfinished one. */
 function startVolume(volumes: Volume[], progress: Progress | undefined, read: Set<string>): Volume | undefined {
   return volumes.find((volume) => progress && volume.chapters.some((chapter) => chapter.key === progress.chapterKey))
     ?? volumes.find((volume) => !isVolumeFinished(volume, read)) ?? volumes[0]
 }
 
-/** One series: its shelf, and the chapters of the volume pulled out of it. */
+/** One series: its shelf, and the chapters of the chosen volume. */
 export function SeriesView({ seriesId, volumeNumber }: { seriesId: string; volumeNumber?: number }) {
   const { library } = useLibrary()
-  const index = library.series.findIndex((entry) => entry.id === seriesId)
-  const series = library.series[index]
+  const series = library.series.find((entry) => entry.id === seriesId)
   if (!series) return <p className="micro">This series is no longer in your library.</p>
-  return <SeriesPage series={series} light={index % 2 === 0} volumeNumber={volumeNumber} />
+  return <SeriesPage series={series} volumeNumber={volumeNumber} />
 }
 
-function SeriesPage({ series, light, volumeNumber }: { series: Series; light: boolean; volumeNumber?: number }) {
+function SeriesPage({ series, volumeNumber }: { series: Series; volumeNumber?: number }) {
   const { library, setChapterMeta, setCustomCover, missingSeries } = useLibrary()
   const { startChapter, startMany } = useUpscaling()
   const { navigate, replace, home } = useNav()
@@ -58,6 +58,7 @@ function SeriesPage({ series, light, volumeNumber }: { series: Series; light: bo
   useEffect(() => { void refreshWeb(series) }, [series.id, refreshWeb]) // eslint-disable-line react-hooks/exhaustive-deps
   const { sources } = useSourceList()
 
+  const sharpening = useSharpCovers(series, volume?.number ?? 1)
   const newCount = series.newChapters?.length ?? 0
   const bookmark = volume && progress && volume.chapters.some((chapter) => chapter.key === progress.chapterKey) ? progress : null
 
@@ -103,6 +104,7 @@ function SeriesPage({ series, light, volumeNumber }: { series: Series; light: bo
             {plural(volumes.length, 'volume')} &#183; {plural(series.chapters.length, 'chapter')}
             {newCount > 0 && <span className="shelf-new-count" data-testid="shelf-new-count"> &#183; {newCount} new</span>}
             {series.web && sources.length > 0 && <span data-testid="series-site"> &#183; read from <bdi>{sourceName(sources, series.web.sourceId)}</bdi></span>}
+            {sharpening && <span role="status" data-testid="sharpening"> &#183; getting full-size covers, {sharpening.done} of {sharpening.total}</span>}
           </p>
         </div>
         <div className="detail-actions">
@@ -143,7 +145,7 @@ function SeriesPage({ series, light, volumeNumber }: { series: Series; light: bo
       {volume ? (
         <>
           <VolumeShelf
-            series={series} volumes={volumes} chosen={volume.number} light={light} onChoose={choose}
+            series={series} volumes={volumes} chosen={volume.number} onChoose={choose}
             onDropCover={hasBackend() ? (file) => void applyCover(window.mangaShelf.pathForFile(file)) : undefined}
           />
           {error && <p className="dialog-error" role="alert" data-testid="upscale-error">{error}</p>}

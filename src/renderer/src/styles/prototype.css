@@ -287,82 +287,6 @@ canvas { display: block; width: 100%; height: 100%; }
 .legend { display: flex; flex-wrap: wrap; gap: 14px; }
 .legend b { color: var(--leaf); }
 .legend .accent { color: var(--red); font-size: 16px; line-height: 1; }
-.shelf-frame {
-  border-radius: 8px;
-  border: 1px solid var(--shelf-edge);
-  background: var(--panel);
-  box-shadow: 0 14px 35px var(--shadow), inset 0 0 25px var(--ink);
-  overflow: hidden;
-}
-.shelf-scroll { overflow-x: auto; scrollbar-color: var(--shelf-edge) var(--panel); }
-.shelf-room {
-  min-width: max-content;
-  perspective: 900px;
-  padding-block-start: 52px;
-}
-.shelf-books {
-  display: flex;
-  align-items: end;
-  min-width: max-content;
-  justify-content: center;
-  gap: 4px;
-  padding-inline: 18px;
-  transform-style: preserve-3d;
-}
-.shelf-plank {
-  height: 31px;
-  border-top: 7px solid var(--shelf-lip);
-  box-shadow: inset 0 -4px var(--shadow);
-}
-.spine {
-  --binding: var(--deep-ash);
-  flex: 0 0 clamp(48px, 5vw, 64px);
-  width: clamp(48px, 5vw, 64px);
-  height: var(--height, 230px);
-  border: 1px solid var(--dim);
-  border-radius: 4px 5px 2px 2px;
-  position: relative;
-  display: flex;
-  align-items: center;
-  flex-direction: column;
-  gap: 9px;
-  padding-block: 10px 9px;
-  padding-inline: 1px;
-  color: var(--text);
-  background: linear-gradient(90deg, var(--shadow), var(--clear) 22%, var(--clear) 76%, var(--shadow)),
-    repeating-linear-gradient(17deg, var(--clear) 0 3px, var(--wash) 4px 5px), var(--binding);
-  box-shadow: 3px 1px 7px var(--shadow);
-  transition: transform .22s, box-shadow .22s;
-}
-.spine.is-light { --binding: var(--paper); color: var(--ink); }
-.spine.is-red { --binding: var(--maroon); }
-.spine:hover, .spine:focus-visible {
-  z-index: 1;
-  transform: translate3d(0, -10px, 24px) rotateY(-7deg);
-  box-shadow: 8px 14px 13px var(--shadow);
-}
-.spine:focus-visible { outline-offset: 1px; }
-.spine-number { font: 800 31px/.9 var(--spine-font); }
-.spine-title {
-  writing-mode: vertical-rl;
-  max-block-size: 24px;
-  max-inline-size: 148px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  font: 800 17px/1 var(--spine-font);
-  letter-spacing: .025em;
-  text-transform: uppercase;
-}
-.spine-band {
-  margin-block-start: auto;
-  width: 100%;
-  color: var(--text);
-  background: var(--rose);
-  font: 600 11px/18px var(--mono);
-  min-height: 18px;
-}
-.spine.finished .spine-band { color: var(--leaf); background: var(--deep-ash); }
 .ribbon {
   width: 12px;
   height: 25px;
@@ -381,19 +305,6 @@ canvas { display: block; width: 100%; height: 100%; }
   max-width: 920px;
   margin-inline: auto;
 }
-.book-display { perspective: 900px; }
-.detail-cover {
-  height: auto;
-  aspect-ratio: .72;
-  margin: 0;
-  border-radius: 7px 13px 13px 7px;
-  border: 1px solid var(--dim);
-  box-shadow: -5px 4px 0 var(--shelf-edge), 8px 13px 27px var(--shadow);
-  transform-origin: left center;
-  transform: rotateY(-7deg);
-}
-.detail-cover .cover-name { font-size: clamp(39px, 6vw, 67px); left: 15px; }
-.detail-cover .cover-index { font-size: 12px; }
 .detail-panel { min-width: 0; }
 .detail-panel .section-title { margin-block-end: 4px; }
 .detail-sub { color: var(--soft); margin-block-end: 14px; }
