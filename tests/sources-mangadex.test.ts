@@ -61,6 +61,12 @@ function collection(data: unknown[], total: number) {
 }
 
 describe('MangaDex browse', () => {
+  it('leaves out fan-made erotica but keeps published mature works', async () => {
+    const entry = (id: string, contentRating: string, tag: string) => mangaEntry({ id, attributes: { title: { en: id }, contentRating, tags: [{ attributes: { group: 'format', name: { en: tag } } }] } })
+    const connector = new MangaDexConnector(connectorOptions(fakeFetch([{ match: /\/manga\?/, body: collection([entry('Berserk', 'erotica', 'Gore'), entry('Fan', 'erotica', 'Doujinshi'), entry('Funny fan', 'safe', 'Doujinshi')], 3) }], [])))
+    expect((await connector.browse(1)).items.map((item) => item.title)).toEqual(['Berserk', 'Funny fan'])
+  })
+
   it('lists works with titles, urls, covers and the latest chapter', async () => {
     const seen: SeenRequest[] = []
     const connector = new MangaDexConnector(

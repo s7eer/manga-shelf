@@ -249,6 +249,7 @@ export class MangaDexConnector extends BaseConnector {
     }
   }
 
+  /** Works for a listing; fan-made erotica is left out (published works with the same rating, like Berserk, stay). */
   private summaries(data: unknown): SourceMangaSummary[] {
     const items: SourceMangaSummary[] = []
     for (const entry of Array.isArray(data) ? data : []) {
@@ -263,7 +264,7 @@ export class MangaDexConnector extends BaseConnector {
     const attrs = record(manga?.attributes)
     if (!id || !attrs) return null
     const title = pickLocalized(attrs.title)
-    if (!title) return null
+    if (!title || isEroticFanWork(attrs)) return null
     const lastChapter = typeof attrs.lastChapter === 'string' ? attrs.lastChapter : null
     return {
       sourceId: 'mangadex',
@@ -294,3 +295,7 @@ export class MangaDexConnector extends BaseConnector {
     }
   }
 }
+
+const isEroticFanWork = (attrs: Record<string, unknown>): boolean =>
+  attrs.contentRating === 'erotica' && Array.isArray(attrs.tags) &&
+  attrs.tags.some((tag) => pickLocalized(record(record(tag)?.attributes)?.name) === 'Doujinshi')
