@@ -6,7 +6,7 @@
   --chosen: calc(var(--book) * 1.32);
   --shape: 1.58; /* printed manga covers */
   position: relative;
-  margin-block-start: 8px;
+  margin-block-start: var(--s2);
 }
 .shelf-scroll {
   margin-inline: calc(-24px - var(--rail)) calc(-1 * clamp(20px, 3vw, 44px));
@@ -15,8 +15,8 @@
   scrollbar-width: thin;
   scrollbar-color: var(--dim) transparent;
   /* The board the books stand on. */
-  border-block-end: 14px solid #2a2e37;
-  border-image: linear-gradient(#6b717d 0 2px, #2f333d 2px, #1a1d23) 14;
+  border-block-end: 14px solid var(--edge);
+  border-image: linear-gradient(var(--shelf-lip) 0 2px, var(--deep-ash) 2px, var(--surface)) 14;
 }
 .shelf-scroll:focus-visible { outline: 2px solid var(--text); outline-offset: -4px; }
 .shelf-scroll.is-dragging, .shelf-scroll.is-dragging .book { cursor: grabbing; user-select: none; }
@@ -24,7 +24,7 @@
   display: flex;
   align-items: flex-end;
   justify-content: center;
-  gap: 16px;
+  gap: var(--s4);
   width: max-content;
   min-width: 100%;
   height: calc(var(--chosen) * var(--shape) + 56px);
@@ -41,28 +41,28 @@
   background: none;
   color: var(--text);
   perspective: 900px;
-  transition: width .36s cubic-bezier(.2, .8, .2, 1), height .36s cubic-bezier(.2, .8, .2, 1), translate .25s ease-out;
+  transition: width var(--move) var(--ease), height var(--move) var(--ease), translate var(--move) var(--ease);
 }
-.book.is-chosen { width: var(--chosen); height: calc(var(--chosen) * var(--shape)); margin-inline: 14px; }
+.book.is-chosen { width: var(--chosen); height: calc(var(--chosen) * var(--shape)); margin-inline: var(--s4); }
 .book:focus-visible { outline: 2px solid var(--text); outline-offset: 5px; }
 .book-body {
   position: absolute;
   inset: 0;
   transform-origin: 50% 100%;
   transform-style: preserve-3d;
-  transition: transform .4s cubic-bezier(.2, .8, .2, 1);
+  transition: transform var(--move) var(--ease);
 }
 .book-cover {
   position: absolute;
   inset: 0;
   overflow: hidden;
-  border-radius: 3px;
+  border-radius: var(--r-press);
   background: var(--surface);
-  box-shadow: 0 10px 22px #00000080;
+  box-shadow: 0 10px 22px var(--shade);
 }
 .book-cover .cover-art { display: block; width: 100%; height: 100%; object-fit: cover; user-select: none; }
-.book-blank { display: grid; place-content: center; gap: 12px; height: 100%; padding: 16px; background: var(--raised); font: 700 21px/1.05 var(--spine-font); text-align: center; }
-.book-blank b { font-size: 36px; }
+.book-blank { display: grid; place-content: center; gap: var(--s3); height: 100%; padding: var(--s4); background: var(--raised); font: 700 var(--t-head)/1 var(--spine-font); text-align: center; }
+.book-blank b { font-size: var(--t-title); }
 .book-label {
   position: absolute;
   inset-inline: 0;
@@ -70,16 +70,16 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 7px;
+  gap: var(--s2);
   color: var(--soft);
-  font: 600 14px/1 var(--font);
+  font: 600 var(--t-plate)/1 var(--font);
   font-variant-numeric: tabular-nums;
 }
 .is-chosen .book-label { color: var(--text); }
 .book-check { color: var(--leaf); }
 .book-new { width: 8px; height: 8px; border-radius: 50%; background: var(--leaf); }
 /* How much of the volume has been read, along the foot of its cover. */
-.book-read { position: absolute; inset-inline: 0; inset-block-end: 0; height: 4px; background: linear-gradient(90deg, var(--red) 0 var(--read, 0%), #000000b0 var(--read, 0%)); }
+.book-read { position: absolute; inset-inline: 0; inset-block-end: 0; height: 4px; background: linear-gradient(90deg, var(--red) 0 var(--read, 0%), var(--shadow) var(--read, 0%)); }
 .book .ribbon { top: -5px; right: 12px; width: 14px; height: 32px; transform: none; }
 
 /* The book's sides, seen only while it is turned. */
@@ -88,7 +88,7 @@
   inset-inline-end: 100%;
   transform-origin: 100% 50%;
   transform: rotateY(-90deg);
-  background: repeating-linear-gradient(90deg, #efe8dc 0 2px, #cbbfae 2px 3px);
+  background: repeating-linear-gradient(90deg, var(--page-edge) 0 2px, var(--page-line) 2px 3px);
 }
 /* The edge of the cover's own picture, drawn out over the spine. */
 .book-spine {
@@ -96,14 +96,14 @@
   transform-origin: 0 50%;
   transform: rotateY(90deg);
   background: var(--raised) 100% 0 / 4000% 100%;
-  box-shadow: inset 0 0 0 100vmax #00000059;
+  box-shadow: inset 0 0 0 100vmax var(--shade);
 }
 .book-glare {
   position: absolute;
   inset: 0;
-  background: radial-gradient(circle at var(--light-x, 50%) var(--light-y, 0%), #ffffff4d, transparent 58%);
+  background: radial-gradient(circle at var(--light-x, 50%) var(--light-y, 0%), var(--glare), transparent 58%);
   opacity: 0;
-  transition: opacity .25s;
+  transition: opacity var(--move) var(--ease);
 }
 
 /* ---------- Motion ---------- */
@@ -111,12 +111,12 @@
   .book:hover { z-index: 2; }
   .book:hover .book-glare { opacity: 1; }
   .book:hover .book-label { color: var(--text); }
-  .book:hover .book-cover { box-shadow: 0 22px 34px #000000a6; }
+  .book:hover .book-cover { box-shadow: 0 22px 34px var(--shadow); }
 }
 @media (hover: hover) and (prefers-reduced-motion: no-preference) {
   .book:hover .book-body {
     transform: translateY(-12px) scale(1.05) rotateX(var(--turn-x, 0deg)) rotateY(var(--turn-y, 0deg));
-    transition: transform .14s ease-out;
+    transition: transform var(--quick) var(--ease);
   }
   .book.is-chosen:hover .book-body { transform: translateY(-4px) rotateX(var(--turn-x, 0deg)) rotateY(var(--turn-y, 0deg)); }
   .book:hover :is(.book-pages, .book-spine) { visibility: visible; }
@@ -127,7 +127,7 @@
 }
 /* On arrival the covers rise onto the board, the chosen one first. */
 @media (prefers-reduced-motion: no-preference) {
-  .book { animation: book-rise .45s cubic-bezier(.2, .8, .2, 1) backwards; animation-delay: calc(var(--turn, 0) * 35ms); }
+  .book { animation: book-rise var(--move) var(--ease) backwards; animation-delay: calc(var(--turn, 0) * 35ms); }
   @keyframes book-rise { from { opacity: 0; translate: 0 46px; } }
 }
 
@@ -141,16 +141,16 @@
   width: 46px;
   height: 52px;
   border: 0;
-  border-radius: 5px;
+  border-radius: var(--r-press);
   background: var(--text);
   color: var(--on-light);
-  font: 700 20px/1 var(--font);
+  font: 700 var(--t-head)/1 var(--font);
   transform: skewX(-8deg);
-  box-shadow: 0 6px 18px #000000a6;
-  transition: background .15s;
+  box-shadow: 0 6px 18px var(--shadow);
+  transition: background var(--quick);
 }
 .shelf-arrow > span { transform: skewX(8deg); }
-.shelf-arrow:hover { background: #fff; }
+.shelf-arrow:hover { background: var(--on-red); }
 .shelf-arrow:focus-visible { outline: 2px solid var(--text); outline-offset: 3px; }
 .shelf-arrow.is-before { inset-inline-start: -6px; }
 .shelf-arrow.is-after { inset-inline-end: -6px; }

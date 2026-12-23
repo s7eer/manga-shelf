@@ -1,273 +1,55 @@
-/* ---------- Web sources: the browse view (source tabs, search, catalog grid) ----------
-   The work page lives in source-manga.css and the web reader in source-reader.css. */
+/* ---------- Sites: the page itself, the check of a new site, and "Find on other sites" ----------
+   The page is made of the shared parts in parts.css. The work page lives in source-manga.css
+   and the web reader in source-reader.css. */
 
 :root {
-  --source-glow: color-mix(in srgb, var(--red) 24%, transparent);   /* focus ring of the search field */
-  --skeleton: #1c1f26;
-  --skeleton-shine: #2b2f38;
+  --skeleton: var(--raised);
+  --skeleton-shine: var(--edge);
 }
 
-.browse-head { display: grid; gap: 6px; margin-block-end: 20px; }
+.sites-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s4) var(--s5); margin-bottom: var(--s5); }
+.site-search { flex: 0 1 620px; }
+.site-search .switcher bdi { display: inline-block; max-width: 120px; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }
+.sites-languages { margin-bottom: var(--s3); }
+.works-more { display: flex; justify-content: center; margin-top: var(--s6); }
 
-/* The sites as leaning plates, one row per language. */
-.source-tabs { display: grid; gap: 10px; margin-block-end: 20px; justify-items: start; }
-.source-tab-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.source-tab-language { min-width: 104px; color: var(--muted); font-size: 13px; font-weight: 600; }
-.source-tab {
-  position: relative;
-  isolation: isolate;
-  min-height: 38px;
-  padding: 6px 17px;
-  background: none;
-  border: 0;
-  color: var(--soft);
-  font: 600 14px/1.3 var(--font);
-}
-.source-tab::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  border-radius: 5px;
-  background: var(--surface);
-  transform: skewX(var(--lean));
-  transition: background .15s;
-}
-.source-tab:hover { color: var(--text); }
-.source-tab:hover::before { background: var(--edge); }
-.source-tab[aria-pressed="true"] { color: var(--on-light); }
-.source-tab[aria-pressed="true"]::before { background: var(--text); }
-.source-tab.is-add { color: var(--text); margin-inline-start: 2px; }
-.source-tab.is-add::before { background: none; border: 1.5px dashed var(--dim); }
-.source-tab.is-add:hover::before { background: var(--surface); }
+/* The work that was looked for, with every place it can be read. */
+.best { display: flex; align-items: center; gap: var(--s6); padding: var(--s5); background: var(--surface); border-radius: var(--r-frame); }
+.best > .work-cover { flex: none; width: 190px; }
+.best > div { min-width: 0; }
+.best h3 { font: 400 var(--t-title)/1 var(--display); overflow-wrap: anywhere; }
+.best p { margin-top: var(--s3); color: var(--muted); }
+.best-places { display: flex; flex-wrap: wrap; gap: var(--s3) var(--s4); margin-block: var(--s3) var(--s5); }
 
 /* Add site: the steps of the check, then what was found. */
 .app-dialog#add-site-dialog { width: min(calc(100% - 32px), 480px); }
-.site-steps { list-style: none; margin: 4px 0 14px; padding: 0; display: grid; gap: 8px; }
-.site-step { display: flex; align-items: center; gap: 11px; }
+.site-steps { list-style: none; margin: var(--s1) 0 var(--s4); padding: 0; display: grid; gap: var(--s2); }
+.site-step { display: flex; align-items: center; gap: var(--s3); }
 .site-step.is-waiting { color: var(--muted); }
 .site-step-mark { display: grid; place-items: center; width: 20px; height: 20px; flex: none; border-radius: 50%; font-weight: 700; color: var(--leaf); }
 .site-step.is-failed .site-step-mark { color: var(--red); }
 .site-step.is-missing .site-step-mark { color: var(--muted); }
 .site-step.is-running .site-step-mark { border: 2px solid var(--edge); border-block-start-color: var(--text); animation: site-step-turn .8s linear infinite; }
 @keyframes site-step-turn { to { transform: rotate(1turn); } }
-.site-step-note { margin-inline-start: auto; color: var(--muted); font-size: 13px; }
-.site-covers { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-block: 14px; }
-.site-covers img { width: 100%; aspect-ratio: 2 / 3; object-fit: cover; border-radius: 4px; }
-.site-quality { color: var(--soft); font-size: 14px; }
+.site-step-note { margin-inline-start: auto; color: var(--muted); font-size: var(--t-note); }
+.site-covers { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--s3); margin-block: var(--s4); }
+.site-covers img { width: 100%; aspect-ratio: 2 / 3; object-fit: cover; border-radius: var(--r-press); }
+.site-quality { color: var(--soft); font-size: var(--t-plate); }
 .site-quality strong { color: var(--text); }
-.site-actions { display: flex; flex-wrap: wrap; gap: 12px; margin-block-start: 18px; }
-.site-hidden { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-block-start: 20px; padding-block-start: 14px; border-block-start: 1px solid var(--line); }
+.site-actions { display: flex; flex-wrap: wrap; gap: var(--s3); margin-block-start: var(--s4); }
+.site-hidden { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); margin-block-start: var(--s5); padding-block-start: var(--s4); border-block-start: 1px solid var(--line); }
 .site-hidden .dialog-note { flex-basis: 100%; }
 @media (prefers-reduced-motion: reduce) { .site-step.is-running .site-step-mark { animation: none; } }
-@media (max-width: 780px) { .source-tab-language { flex-basis: 100%; } }
 
-/* One search over every site: the work, then the sites that have it. */
-.found-status { margin-block-end: 14px; }
-.found-work { display: grid; gap: 7px; align-content: start; min-width: 0; }
-.found-places { display: flex; flex-wrap: wrap; gap: 5px; }
-.found-place { padding: 3px 9px; background: var(--raised); border: 0; border-radius: 4px; color: var(--soft); font: 600 12px/1.5 var(--font); }
-.found-place:hover { background: var(--edge); color: var(--text); }
-.other-sites { flex-basis: 100%; display: grid; gap: 6px; max-width: 460px; margin-block-start: 8px; text-align: start; }
-.other-site { display: flex; align-items: center; gap: 12px; padding: 10px 14px; background: var(--raised); border: 0; border-radius: 5px; color: var(--soft); font: 500 14px/1.4 var(--font); }
+/* "Find on other sites", on a work's page and in the reader. */
+.other-sites { flex-basis: 100%; display: grid; gap: var(--s2); max-width: 460px; margin-block-start: var(--s2); text-align: start; }
+.other-site { display: flex; align-items: center; gap: var(--s3); padding: var(--s3) var(--s4); background: var(--raised); border: 0; border-radius: var(--r-press); color: var(--soft); font: 500 var(--t-plate)/1.35 var(--font); }
 .other-site:hover { background: var(--edge); }
 .other-site strong { color: var(--text); }
 .other-site span:last-child { margin-inline-start: auto; }
 
-/* Search this source, with what the grid is showing beside it. */
-.source-toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px 18px;
-  flex-wrap: wrap;
-  margin-block-end: 22px;
-}
-.source-search {
-  position: relative;
-  flex: 1 1 300px;
-  max-width: 560px;
-  display: flex;
-}
-.source-search-icon {
-  position: absolute;
-  inset-block-start: 50%;
-  inset-inline-start: 14px;
-  width: 17px;
-  height: 17px;
-  translate: 0 -50%;
-  fill: none;
-  stroke: var(--muted);
-  stroke-width: 1.7;
-  stroke-linecap: round;
-  pointer-events: none;
-  transition: stroke .18s;
-}
-.source-search:focus-within .source-search-icon { stroke: var(--red); }
-.source-search-input {
-  width: 100%;
-  height: 44px;
-  padding: 0 40px 0 42px;
-  border: 1px solid var(--edge);
-  border-radius: 10px;
-  background: var(--surface);
-  color: var(--text);
-  font: 500 14px/1.3 var(--font);
-  transition: background .18s, border-color .18s, box-shadow .18s;
-}
-.source-search-input::placeholder { color: var(--muted); }
-.source-search-input:hover:not(:disabled) { border-color: var(--dim); }
-.source-search-input:focus-visible {
-  outline: none;
-  border-color: var(--red);
-  background: var(--raised);
-  box-shadow: 0 0 0 3px var(--source-glow);
-}
-.source-search-input:disabled { opacity: .5; }
-.source-search-input::-webkit-search-cancel-button { display: none; }
-.source-search-clear {
-  position: absolute;
-  inset-block-start: 50%;
-  inset-inline-end: 8px;
-  display: grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  translate: 0 -50%;
-  padding: 0;
-  border: 0;
-  border-radius: 6px;
-  background: none;
-  color: var(--muted);
-  font: 500 18px/1 var(--font);
-}
-.source-search-clear:hover { background: var(--edge); color: var(--text); }
-.source-search-clear:focus-visible { outline-offset: 0; }
-.source-toolbar-note { margin: 0; white-space: nowrap; }
-.source-toolbar-query { color: var(--text); letter-spacing: 0; text-transform: none; }
-
-/* The catalog: covers first, the title under each. */
-.source-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
-  gap: 26px 18px;
-}
-.source-card {
-  display: grid;
-  align-content: start;
-  gap: 10px;
-  min-width: 0;
-  padding: 0;
-  text-align: start;
-  background: none;
-  border: 0;
-  border-radius: 9px;
-  color: var(--text);
-}
-.source-card:focus-visible { outline-offset: 5px; }
-.source-card-cover {
-  position: relative;
-  display: block;
-  aspect-ratio: 2 / 3;
-  overflow: hidden;
-  border: 1px solid var(--edge);
-  border-radius: 9px;
-  background: var(--raised);
-  box-shadow: 0 6px 16px var(--shadow);
-  transition: transform .22s ease-out, border-color .2s, box-shadow .22s;
-}
-.source-card-cover img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  object-position: center 20%;
-  user-select: none;
-  transition: transform .4s ease-out;
-}
-.source-card:hover .source-card-cover,
-.source-card:focus-visible .source-card-cover {
-  transform: translateY(-4px);
-  border-color: var(--rose);
-  box-shadow: 0 16px 28px var(--shadow);
-}
-.source-card:hover .source-card-cover img { transform: scale(1.04); }
-/* No cover on the site (or it failed to load): the title's first letter on a plain board. */
-.source-card-blank {
-  position: absolute;
-  inset: 0;
-  display: grid;
-  place-items: center;
-  background: linear-gradient(160deg, var(--maroon), var(--raised) 70%);
-  color: var(--rose);
-  font: 400 52px/1 var(--display);
-}
-
-.source-card-info { display: grid; gap: 3px; min-width: 0; padding-inline: 2px; }
-.source-card-name {
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-  overflow-wrap: anywhere;
-  font: 600 13.5px/1.3 var(--font);
-  transition: color .18s;
-}
-.source-card:hover .source-card-name { color: var(--red); }
-.source-card-meta {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--muted);
-  font: 500 12px/1.4 var(--font);
-}
-
-/* Loading: the grid's own shape, breathing. */
-.source-skeleton { display: grid; align-content: start; gap: 9px; min-width: 0; }
-.source-skeleton-cover {
-  display: block;
-  aspect-ratio: 2 / 3;
-  border: 1px solid var(--edge);
-  border-radius: 9px;
-}
-.source-skeleton-line { display: block; height: 11px; margin-inline: 2px; border-radius: 4px; }
-.source-skeleton-line.is-short { width: 55%; }
-.source-skeleton-cover,
-.source-skeleton-line {
-  background: linear-gradient(100deg, var(--skeleton) 30%, var(--skeleton-shine) 50%, var(--skeleton) 70%) 0 0 / 300% 100%;
-  animation: source-shimmer 1.5s linear infinite;
-}
-@keyframes source-shimmer { to { background-position: -150% 0; } }
-@media (prefers-reduced-motion: reduce) {
-  .source-skeleton-cover, .source-skeleton-line { animation: none; }
-  .source-card:hover .source-card-cover { transform: none; }
-  .source-card:hover .source-card-cover img { transform: none; }
-}
-
-/* Error and empty states, shared by the browse view and the work page. */
-.source-state {
-  display: grid;
-  justify-items: center;
-  gap: 8px;
-  margin-block: 34px;
-  padding: 38px 24px;
-  border: 1px dashed var(--edge);
-  border-radius: 12px;
-  background: var(--surface);
-  text-align: center;
-}
-.source-state-title { font: 400 21px/1.2 var(--display); }
-.source-state-text { max-width: 52ch; color: var(--muted); font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
-.source-state .reader-control { margin-block-start: 8px; }
-
-.source-pager {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 16px;
-  margin-block: 34px 8px;
-}
-
-@media (max-width: 640px) {
-  .source-grid { grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); gap: 18px 12px; }
-  .source-toolbar-note { white-space: normal; }
+@media (max-width: 1000px) {
+  .site-search { flex-basis: 100%; }
+  .best { align-items: start; gap: var(--s5); }
+  .best > .work-cover { width: 130px; }
 }

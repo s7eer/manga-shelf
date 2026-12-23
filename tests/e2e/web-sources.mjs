@@ -39,7 +39,7 @@ console.log('source tabs:', JSON.stringify(tabs))
 await shot(page, 'web-sources-tabs')
 
 await page.locator('[data-testid=source-tab]').first().click()
-const cards = page.locator('.source-card')
+const cards = page.locator('.work')
 await cards.first().waitFor({ timeout: 45000 })
 const cardCount = await cards.count()
 ok(cardCount > 0, `catalog cards rendered (${cardCount})`)

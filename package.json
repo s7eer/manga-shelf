@@ -1,7 +1,7 @@
 {
   "name": "manga-shelf",
   "productName": "Manga Shelf",
-  "version": "1.9.1",
+  "version": "1.9.2",
   "description": "A desktop manga reader for your local PDF library",
   "main": "out/main/index.js",
   "author": "Manga Shelf",

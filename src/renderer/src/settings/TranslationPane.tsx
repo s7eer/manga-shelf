@@ -99,7 +99,7 @@ export function TranslationPane() {
             }))} />
         </Item>
         <Item title="Letter size" text="Long lines still shrink to fit their bubble." side={
-          <div className="set-seg" role="group" aria-label="Letter size">
+          <div className="switcher" role="group" aria-label="Letter size">
             {LETTERING_SIZES.map((size) => (
               <button key={size} type="button" aria-pressed={prefs?.size === size} disabled={!prefs} data-testid={`size-${size}`} onClick={() => change({ size })}>
                 {size[0].toUpperCase() + size.slice(1)}

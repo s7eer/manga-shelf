@@ -7,9 +7,12 @@ import { useEffect, useMemo, useState } from 'react'
 import type { FollowedWork, SourceInfo } from '../../../shared/sources'
 import { hasBackend, useLibrary } from './library'
 
+/** The list as it was last: a page that is opened again has its sites in the first frame, and so its place. */
+let lastList: SourceInfo[] = []
+
 /** Every source, kept current while sites are added and removed (a cheap local call). */
 export function useSourceList(): { sources: SourceInfo[]; loading: boolean } {
-  const [sources, setSources] = useState<SourceInfo[]>([])
+  const [sources, setSources] = useState<SourceInfo[]>(lastList)
   const [loading, setLoading] = useState(true)
   useEffect(() => {
     if (!hasBackend()) return
@@ -17,6 +20,7 @@ export function useSourceList(): { sources: SourceInfo[]; loading: boolean } {
     const load = () => void window.mangaShelf
       .listSources()
       .then((list) => {
+        lastList = list
         if (!cancelled) setSources(list)
       })
       .catch(() => {
