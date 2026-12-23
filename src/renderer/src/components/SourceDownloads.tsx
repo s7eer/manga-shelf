@@ -1,5 +1,5 @@
 /**
- * Chapter downloads from web sources: the top-bar indicator and the downloads
+ * Chapter downloads from web sources: the side rail entry and the downloads
  * panel. The panel groups chapters by work and shows each chapter's state
  * (queued / downloading / done / failed) with its page progress.
  */
@@ -10,90 +10,42 @@ import { useNav } from '../state/nav'
 import { useSourceList } from '../state/sources'
 import { DialogHead, Modal } from './Dialogs'
 import { SourceDownloadGroup } from './SourceDownloadGroup'
-import { countByStatus, groupDownloads, jobPercent } from './source-download-groups'
+import { downloadsBadge, FINISHED_NOTE_MS } from './rail-badges'
+import { RailItem } from './RailItem'
+import { countByStatus, groupDownloads } from './source-download-groups'
 
-/** After the last download finishes, the indicator stays this long as a quiet "Downloaded" note. */
-const FINISHED_NOTE_MS = 2 * 60_000
-
-/** Jobs that finished within the last FINISHED_NOTE_MS; re-renders when the window closes. */
-function useJustFinished(jobs: SourceDownloadJobState[]): SourceDownloadJobState[] {
+/** The clock the badge is read against; ticks once when the "saved" note is due to disappear. */
+function useBadgeClock(jobs: SourceDownloadJobState[]): number {
   const [, setTick] = useState(0)
-  const finished = jobs.filter((job) => job.status === 'done')
-  const last = finished.reduce((latest, job) => Math.max(latest, job.updatedAt), 0)
+  const last = jobs.reduce((latest, job) => (job.status === 'done' ? Math.max(latest, job.updatedAt) : latest), 0)
   useEffect(() => {
     const left = last + FINISHED_NOTE_MS - Date.now()
     if (left <= 0) return
     const timer = setTimeout(() => setTick((tick) => tick + 1), left + 50)
     return () => clearTimeout(timer)
   }, [last])
-  const since = Date.now() - FINISHED_NOTE_MS
-  return finished.filter((job) => job.updatedAt > since)
+  return Date.now()
 }
 
-/** "Downloading 42%" in the top bar (with a thin progress line); opens the downloads panel. */
-export function SourceDownloadsIndicator() {
+/** "Downloads" in the side rail, with the state of the queue under it; opens the downloads panel. */
+export function SourceDownloadsItem() {
   const { jobs, active, panelOpen, setPanelOpen } = useSourceDownloads()
-  const justFinished = useJustFinished(jobs)
-  const failed = jobs.filter((job) => job.status === 'error')
-  if (!active.length && !failed.length && !justFinished.length) return null
-  if (!active.length && !failed.length) {
-    return (
-      <button
-        type="button"
-        className="upscale-indicator dl-indicator is-finished"
-        data-testid="source-downloads-indicator"
-        aria-haspopup="dialog"
-        aria-expanded={panelOpen}
-        title={justFinished.map((job) => `${job.seriesTitle} · ${job.chapterTitle}`).join('\n')}
-        onClick={() => setPanelOpen(!panelOpen)}
-      >
-        <span className="dl-indicator-check" aria-hidden="true">&#10003;</span>
-        {justFinished.length} downloaded
-      </button>
-    )
-  }
-  if (!active.length) {
-    return (
-      <button
-        type="button"
-        className="upscale-indicator has-failed dl-indicator"
-        data-testid="source-downloads-indicator"
-        aria-haspopup="dialog"
-        aria-expanded={panelOpen}
-        title={failed.map((job) => `${job.seriesTitle} · ${job.chapterTitle}`).join('\n')}
-        onClick={() => setPanelOpen(!panelOpen)}
-      >
-        <span className="upscale-indicator-dot" aria-hidden="true" />
-        Downloads · {failed.length} failed
-      </button>
-    )
-  }
+  const badge = downloadsBadge(jobs, useBadgeClock(jobs))
   const running = active.find((job) => job.status === 'running') ?? null
-  const percent = running ? jobPercent(running) : null
   const waiting = active.length - (running ? 1 : 0)
-  const label = !running ? 'Download queued' : percent === null ? 'Downloading…' : `Downloading ${percent}%`
+  const failed = jobs.filter((job) => job.status === 'error').length
   const title = [
     running ? `${running.seriesTitle} · ${running.chapterTitle}` : null,
     running?.pagesTotal ? `Page ${Math.min(running.pagesDone + 1, running.pagesTotal)} of ${running.pagesTotal}` : null,
-    waiting ? `${waiting} more queued` : null,
-    failed.length ? `${failed.length} failed` : null
+    waiting ? `${waiting} waiting` : null,
+    failed ? `${failed} failed` : null
   ].filter(Boolean).join('\n')
   return (
-    <button
-      type="button"
-      className="upscale-indicator dl-indicator is-active"
-      data-testid="source-downloads-indicator"
-      aria-haspopup="dialog"
-      aria-expanded={panelOpen}
-      title={title}
+    <RailItem
+      icon="download" label="Downloads" title={title} expanded={panelOpen}
+      badge={badge} badgeTestId="source-downloads-indicator"
       onClick={() => setPanelOpen(!panelOpen)}
-    >
-      <span className="upscale-indicator-dot" aria-hidden="true" />
-      {label}
-      {waiting > 0 && <span className="upscale-indicator-extra">+{waiting}</span>}
-      {failed.length > 0 && <span className="dl-indicator-failed">· {failed.length} failed</span>}
-      <span className="dl-indicator-line" aria-hidden="true" style={{ width: `${percent ?? 0}%` }} />
-    </button>
+    />
   )
 }
 
@@ -103,8 +55,8 @@ function EmptyDownloads({ onBrowse }: { onBrowse: () => void }) {
     <div className="dl-empty" data-testid="source-downloads-empty">
       <span className="dl-empty-icon" aria-hidden="true">&#8595;</span>
       <strong>No downloads yet</strong>
-      <p>Open a work in Browse and press the download button beside a chapter. It is saved for offline reading and joins your library.</p>
-      <button type="button" className="reader-control small" onClick={onBrowse}>Browse sources</button>
+      <p>Open a work in Sites and press the download button beside a chapter. It is saved for offline reading and joins your library.</p>
+      <button type="button" className="reader-control small" onClick={onBrowse}>Open Sites</button>
     </div>
   )
 }

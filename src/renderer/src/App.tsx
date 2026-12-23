@@ -12,11 +12,12 @@ import { SourceReaderView } from './views/SourceReaderView'
 import { AddDialog, AppSettingsDialog, OnlineReviewDialog, AniListPickerDialog } from './components/Dialogs'
 import { BooksIcon } from './components/common'
 import { DownloadMatchDialog } from './components/DownloadMatchDialog'
+import { Rail } from './components/Rail'
 import { Notices } from './components/Notices'
 import { UpdateBanner, useUpdates } from './components/Updates'
 import { RecoveryScreen } from './components/RecoveryScreen'
-import { UpscaleIndicator, UpscaleJobsPanel } from './components/UpscaleJobs'
-import { SourceDownloadsIndicator, SourceDownloadsPanel } from './components/SourceDownloads'
+import { UpscaleJobsPanel } from './components/UpscaleJobs'
+import { SourceDownloadsPanel } from './components/SourceDownloads'
 import { onOpenOnlineReview } from './state/online-review'
 import { onOpenAniListPicker } from './state/anilist-picker'
 import { onRequestOpenSeries } from './state/open-series'
@@ -131,9 +132,9 @@ export function App() {
   )
   else view = <ReaderView key={entry.id} route={route} fullscreen={fullscreen} setFullscreen={setFullscreen} />
 
-  const backLabel = route.name === 'detail' ? 'Bookshelf' : route.name === 'source-manga' ? 'Sources' : 'Library'
+  const backLabel = route.name === 'detail' ? 'Bookshelf' : route.name === 'source-manga' ? 'Sites' : 'Library'
   const inSources = route.name === 'sources' || route.name === 'source-manga' || route.name === 'source-reader'
-  /** The Browse tab: back to the sources list when it is already open underneath, otherwise open it. */
+  /** The Sites section: back to the sources list when it is already open underneath, otherwise open it. */
   const openBrowse = () => {
     if (route.name === 'sources') return
     if (stack.length > 1 && stack[stack.length - 2].route.name === 'sources') back()
@@ -145,43 +146,16 @@ export function App() {
 
   return (
     <div className={`shell${fullscreen && (route.name === 'reader' || route.name === 'source-reader') ? ' is-fullscreen' : ''}`}>
-      <header className="topbar">
-        <button
-          type="button"
-          className="brand"
-          id="home"
-          onClick={() => {
-            if (stack.length > 1) home()
-            else window.scrollTo({ top: 0, behavior: prefersReducedMotion() ? 'auto' : 'smooth' })
-          }}
-        >
-          <span className="brand-mark" aria-hidden="true" />Manga Shelf
-        </button>
-        <nav className="topbar-nav" aria-label="Sections">
-          <button
-            type="button"
-            className="topbar-tab"
-            aria-current={inSources ? undefined : 'page'}
-            onClick={() => { if (stack.length > 1) home() }}
-          >
-            Library
-          </button>
-          <button
-            type="button"
-            className="topbar-tab"
-            data-testid="topbar-browse"
-            aria-current={inSources ? 'page' : undefined}
-            onClick={openBrowse}
-          >
-            Browse
-          </button>
-        </nav>
-        <div className="topbar-actions">
-          <UpscaleIndicator />
-          <SourceDownloadsIndicator />
-          <button type="button" className="reader-control small topbar-settings" data-testid="topbar-settings" onClick={() => setSettingsOpen(true)}>Settings</button>
-        </div>
-      </header>
+      <Rail
+        section={inSources ? 'sources' : 'library'}
+        onLogo={() => {
+          if (stack.length > 1) home()
+          else window.scrollTo({ top: 0, behavior: prefersReducedMotion() ? 'auto' : 'smooth' })
+        }}
+        onLibrary={() => { if (stack.length > 1) home() }}
+        onBrowse={openBrowse}
+        onSettings={() => setSettingsOpen(true)}
+      />
       <main id="scene">
         <section
           key={entry.id}
@@ -192,7 +166,7 @@ export function App() {
           aria-labelledby={ready ? `${viewName}-title` : undefined}
           aria-busy={!ready}
         >
-          {/* The sources list needs no back button: it is a top-bar section of its own. */}
+          {/* The sources list needs no back button: it is a section of its own. */}
           {(route.name === 'shelf' || route.name === 'detail' || route.name === 'source-manga') && (
             <div className="nav-row">
               <button type="button" className="back" data-back onClick={back}>

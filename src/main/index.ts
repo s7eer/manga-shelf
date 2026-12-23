@@ -447,7 +447,7 @@ function createWindow(): void {
     minWidth: 720,
     minHeight: 560,
     show: false,
-    backgroundColor: '#131110',
+    backgroundColor: '#08090b',
     title: 'Manga Shelf',
     autoHideMenuBar: true,
     webPreferences: {

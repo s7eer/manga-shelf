@@ -71,7 +71,7 @@ ok(await page.textContent('.reader-bottom button:first-child') === '← Previous
 await page.click('button:has-text("Left to right")')
 await page.keyboard.press('f')
 await page.waitForTimeout(600)
-ok(await page.locator('.shell.is-fullscreen').count() === 1 && !(await page.isVisible('.topbar')), 'F enters fullscreen and hides chrome')
+ok(await page.locator('.shell.is-fullscreen').count() === 1 && !(await page.isVisible('.rail')), 'F enters fullscreen and hides chrome')
 await shot(page, 'fullscreen')
 await page.keyboard.press('Escape')
 await page.waitForTimeout(600)

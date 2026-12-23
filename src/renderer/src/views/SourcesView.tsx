@@ -162,7 +162,7 @@ export function SourcesView({ initialSourceId }: { initialSourceId?: SourceId })
     <>
       <div className="browse-head">
         <p className="eyebrow">Web sources</p>
-        <h2 className="section-title" id="sources-title">Browse</h2>
+        <h2 className="section-title" id="sources-title">Sites</h2>
       </div>
 
       <div className="source-tabs" role="group" aria-label="Sources">

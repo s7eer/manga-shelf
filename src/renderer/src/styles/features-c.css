@@ -1,5 +1,5 @@
 /* Feature additions loaded after app.css: printed-manga spines and covers, the
-   "Recently read" shelf and the cover tools. prototype.css stays untouched. */
+   "Recently read" shelf and the cover tools. the base rules are in prototype.css. */
 
 /* ---------- Shelf: spines with real tankobon proportions ----------
    Every volume shares one height and is about a tenth as wide, packed tightly on the plank. */
@@ -33,7 +33,7 @@
   box-shadow: 1px 0 2px var(--shadow);
 }
 .spine:hover, .spine:focus-visible { box-shadow: 6px 12px 12px var(--shadow); }
-.spine-number { font: 800 18px/1 var(--display); letter-spacing: .01em; }
+.spine-number { font: 800 18px/1 var(--spine-font); letter-spacing: .01em; }
 .spine-title {
   max-block-size: var(--spine-width);
   max-inline-size: calc(var(--spine-height) - 64px);
@@ -96,7 +96,7 @@
 }
 .spine.has-art .spine-title {
   max-inline-size: calc(var(--spine-height) - var(--spine-art) - var(--spine-author) - 52px);
-  font: 800 var(--spine-title-size, 23px)/1 var(--display);
+  font: 800 var(--spine-title-size, 23px)/1 var(--spine-font);
   letter-spacing: .015em;
 }
 /* The number and art sit at fixed heights so every volume of the series lines up. */
@@ -111,7 +111,7 @@
   height: 21px;
   border: 1px solid currentColor;
   border-radius: 50%;
-  font: 600 12px/1 var(--display);
+  font: 600 12px/1 var(--spine-font);
   letter-spacing: 0;
   font-variant-numeric: tabular-nums;
 }
@@ -135,7 +135,7 @@
   justify-content: center;
   gap: 1px;
   overflow: hidden;
-  font: 700 6.5px/1 var(--display);
+  font: 700 6.5px/1 var(--spine-font);
   letter-spacing: .06em;
   text-align: center;
   white-space: nowrap;
@@ -212,17 +212,14 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font: 700 13px/1.2 var(--display);
-  letter-spacing: .015em;
-  text-transform: uppercase;
+  font: 700 14px/1.3 var(--font);
 }
 .recent-meta {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--muted);
-  font: 500 10px/1.35 var(--mono);
-  letter-spacing: .04em;
+  font: 500 12px/1.35 var(--font);
 }
 
 @media (max-width: 780px) {
@@ -301,14 +298,14 @@
    The prototype's striped wood wall competed with the spines. The books now stand in a dark
    niche lit softly from above, on a thin dark ledge, so the covers carry the colour. */
 :root {
-  --alcove: #261e1b;
-  --alcove-deep: #15110f;
-  --alcove-light: #f6cfb030;   /* warm light falling from above */
+  --alcove: #1b1e24;
+  --alcove-deep: #0d0e11;
+  --alcove-light: #ffffff1a;   /* soft light falling from above */
   --alcove-edge: #00000061;    /* the niche darkens towards its side walls */
-  --ledge: #3b2c26;
-  --ledge-front: #221916;
-  --ledge-lip: #7d5f50;
-  --ledge-glow: #f6cfb01f;     /* the same light, caught by the ledge under the books */
+  --ledge: #2d313a;
+  --ledge-front: #1a1d23;
+  --ledge-lip: #686e7a;
+  --ledge-glow: #ffffff14;     /* the same light, caught by the ledge under the books */
   --ledge-shade: #000000c4;
 }
 .shelf-frame {

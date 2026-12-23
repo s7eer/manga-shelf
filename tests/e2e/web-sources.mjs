@@ -33,7 +33,7 @@ const { app, page } = await launchApp({
 page.on('pageerror', (error) => errors.push(error.message))
 
 // 1) The Browse button opens the sources view with one tab per shipped source.
-await page.click('button:has-text("Browse")')
+await page.click('[data-testid=topbar-browse]')
 await page.waitForSelector('#sources-title')
 const tabs = await page.locator('[data-testid=source-tab]').allTextContents()
 console.log('source tabs:', JSON.stringify(tabs))
