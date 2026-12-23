@@ -1,3 +1,4 @@
+import type { ChapterTranslation, TranslateReply, TranslateRequest, TranslationKey, TranslatorState } from './translate'
 import type { AniListMetadata, AniListProgressInput, AniListQuery, AniListSearchResult, AniListStatus, AniListSyncState } from './anilist'
 import type { ComicVineStatus, CoverDownloadProgress, CoverDownloadResult, LookupResult, OnlineSearch, VolumeMapSource } from './online'
 import type { MangaDexFillInput, MangaDexFillResult, MangaDexSplitFound, MangaDexSplitInput } from './mangadex'
@@ -583,6 +584,14 @@ export interface MangaShelfApi extends SourceApi, SiteApi {
   onEnhanceEvent(listener: (event: EnhanceEvent) => void): () => void
   getEnhanceCacheStats(): Promise<EnhanceCacheStats>
   clearEnhanceCache(): Promise<EnhanceCacheStats>
+
+  /* Translation through the reader's own Claude Code. */
+  getTranslatorState(): Promise<TranslatorState>
+  loadTranslation(key: TranslationKey): Promise<ChapterTranslation | null>
+  saveTranslation(key: TranslationKey, translation: ChapterTranslation): Promise<void>
+  forgetTranslation(key: TranslationKey): Promise<void>
+  translatePages(request: TranslateRequest): Promise<TranslateReply>
+  cancelTranslation(): void
 }
 
 export const emptyLibrary = (): Library => ({

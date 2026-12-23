@@ -24,6 +24,7 @@ import { plural } from './common'
 import { ErrorBoundary } from './ErrorBoundary'
 import { OnlineReview, type OnlineApply } from './OnlineReview'
 import { UpdateSettings } from './Updates'
+import { TranslateSettings } from '../translate/TranslateSettings'
 import { openAniListPicker } from '../state/anilist-picker'
 
 export function Modal({ open, onClose, labelledBy, id, children }: { open: boolean; onClose: () => void; labelledBy: string; id: string; children: ReactNode }) {
@@ -475,6 +476,7 @@ export function AppSettingsDialog({ open, onClose, updates }: {
           </button>
         </div>
         <p className="micro" data-testid="upscaler-status" role="status">{upscaleStatus}</p>
+        <TranslateSettings open={open} />
         <div className="add-label" data-testid="enhance-cache">
           <span>Enhance cache</span>
           <div className="folder-row">

@@ -29,6 +29,7 @@ import { MANGADEX_MIN_INTERVAL_MS, type MangaDexFillInput, type MangaDexSplitInp
 import { isPathInside, resolveUpscalerLocation, UpscalerEngine } from './upscaler'
 import { UpscaleJobManager } from './upscale-jobs'
 import { EnhanceCache } from './enhance-cache'
+import { registerTranslation } from './translate-ipc'
 import { EnhanceManager } from './enhance'
 import { describeError } from '../shared/errors'
 import { createUpdateRuntime, type UpdateRuntime } from './update-runtime'
@@ -128,6 +129,7 @@ let upscaler: UpscalerEngine
 let upscaleJobs: UpscaleJobManager
 let enhanceCache: EnhanceCache
 let enhance: EnhanceManager
+let stopTranslation: (() => void) | undefined
 let defaultUpscaleRoot = ''
 let rendererReady = false
 let mainWindow: BrowserWindow | null = null
@@ -1637,6 +1639,7 @@ if (!hasInstanceLock) {
           }
         }
       })
+      stopTranslation = registerTranslation({ userData, isAllowedFile, fake: app.isPackaged ? undefined : process.env.MANGA_SHELF_FAKE_CLAUDE || undefined })
       // The renderer loads the library (and registers its roots) through library:load,
       // so a temporarily locked library.json shows the retry screen instead of blocking startup.
 
@@ -1686,6 +1689,7 @@ if (!hasInstanceLock) {
 
   app.on('before-quit', () => {
     enhance?.cancel()
+    stopTranslation?.()
     anilist?.quit()
     upscaleJobs?.quit()
     sourceDownloads?.quit()
