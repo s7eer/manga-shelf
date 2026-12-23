@@ -126,12 +126,15 @@ canvas { display: block; width: 100%; height: 100%; }
   background: var(--panel);
 }
 .hero-art, .hero::after { position: absolute; inset: 0; z-index: -1; }
-.hero-art { left: 38%; }
+.hero.has-cover { min-height: clamp(306px, 15vw, 384px); }
+.hero-glow { opacity: 0; transition: opacity .4s; }
+.hero-glow[data-ready] { opacity: .8; }
 .hero::after {
   content: '';
-  background: linear-gradient(90deg, var(--panel) 17%, var(--panel) 36%, var(--veil) 60%, var(--clear) 82%),
-    linear-gradient(0deg, var(--shadow), var(--clear) 46%);
+  background: linear-gradient(90deg, var(--panel) 12%, #0f1013c4 42%, #0f101338 78%, #0f101361), linear-gradient(0deg, var(--shadow), var(--clear) 60%);
 }
+/* The cover stands whole at the side, and turns towards the mouse like those on the shelf. */
+.hero-cover { --book: clamp(168px, 8.8vw, 224px); --shape: 1.5; align-self: center; margin-block: 24px; margin-inline: auto clamp(28px, 7vw, 170px); }
 .hero-content {
   padding: clamp(22px, 3.9vw, 46px);
   width: min(100%, 540px);
@@ -145,16 +148,6 @@ canvas { display: block; width: 100%; height: 100%; }
 .hero-progress { display: grid; gap: 6px; }
 .meter { width: 98px; height: 3px; border-radius: 4px; background: var(--dim); overflow: hidden; }
 .meter span { display: block; width: var(--progress, 0%); height: 100%; background: var(--red); }
-.hero-volume {
-  position: absolute;
-  right: 18px;
-  bottom: 15px;
-  color: var(--soft);
-  border: 1px solid var(--shelf-edge);
-  background: var(--shadow);
-  border-radius: 4px;
-  padding: 5px 8px;
-}
 .library-head {
   margin-block: 27px 14px;
   display: flex;
@@ -172,6 +165,9 @@ canvas { display: block; width: 100%; height: 100%; }
   border-radius: 10px;
 }
 .series-card {
+  /* A column keeps every cover at the top: a button would centre what is in it. */
+  display: flex;
+  flex-direction: column;
   padding: 0;
   background: var(--surface);
   transform: perspective(850px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg));
@@ -186,6 +182,7 @@ canvas { display: block; width: 100%; height: 100%; }
   position: relative;
   display: block;
   isolation: isolate;
+  flex: none;
   height: 235px;
   overflow: hidden;
   border-radius: 9px 9px 0 0;
@@ -433,10 +430,8 @@ canvas { display: block; width: 100%; height: 100%; }
 }
 @media (max-width: 500px) {
   .hero { min-height: 290px; }
-  .hero-art { left: 25%; opacity: .75; }
-  .hero::after { background: linear-gradient(90deg, var(--panel) 0%, var(--veil) 67%, var(--clear)), linear-gradient(0deg, var(--panel), var(--clear) 42%); }
   .hero h1 { max-width: 260px; }
-  .hero-volume { display: none; }
+  .hero-cover { display: none; }
   .collection { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 11px; }
   .cover { height: 172px; }
   .cover-name { font-size: clamp(26px, 7.8vw, 37px); }
