@@ -7,6 +7,7 @@ import { hasBackend, isVolumeFinished, readSet, useLibrary, volumesOf } from '..
 import { useUpscaling } from '../state/upscaling'
 import { useNav } from '../state/nav'
 import { sourceName, useSourceList } from '../state/sources'
+import { useSharpCovers } from '../state/sharp-covers'
 import { readRoute, useWebRefresh } from '../state/web-library'
 import { useVolumeCover } from '../pdf/thumbnails'
 import { friendlyMessage } from '../pdf/sources'
@@ -58,6 +59,7 @@ function SeriesPage({ series, light, volumeNumber }: { series: Series; light: bo
   useEffect(() => { void refreshWeb(series) }, [series.id, refreshWeb]) // eslint-disable-line react-hooks/exhaustive-deps
   const { sources } = useSourceList()
 
+  const sharpening = useSharpCovers(series, volume?.number ?? 1)
   const newCount = series.newChapters?.length ?? 0
   const bookmark = volume && progress && volume.chapters.some((chapter) => chapter.key === progress.chapterKey) ? progress : null
 
@@ -103,6 +105,7 @@ function SeriesPage({ series, light, volumeNumber }: { series: Series; light: bo
             {plural(volumes.length, 'volume')} &#183; {plural(series.chapters.length, 'chapter')}
             {newCount > 0 && <span className="shelf-new-count" data-testid="shelf-new-count"> &#183; {newCount} new</span>}
             {series.web && sources.length > 0 && <span data-testid="series-site"> &#183; read from <bdi>{sourceName(sources, series.web.sourceId)}</bdi></span>}
+            {sharpening && <span role="status" data-testid="sharpening"> &#183; getting full-size covers, {sharpening.done} of {sharpening.total}</span>}
           </p>
         </div>
         <div className="detail-actions">

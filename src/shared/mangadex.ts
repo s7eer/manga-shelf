@@ -71,6 +71,18 @@ export interface MangaDexFillInput {
   volumes: number[]
 }
 
+/** Swap small covers for the largest copies: the volumes, and the file each one has now. */
+export interface MangaDexSharpenInput extends MangaDexFillInput {
+  files: Record<string, string>
+}
+
+export interface MangaDexSharpenResult {
+  /** Volume → new cover file, for the ones that got better. */
+  covers: Record<string, string>
+  /** How many of the asked covers were small copies. */
+  small: number
+}
+
 /** What the renderer asks for a chapter-to-volume split. */
 export interface MangaDexSplitInput {
   title: string

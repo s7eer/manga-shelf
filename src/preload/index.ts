@@ -25,7 +25,7 @@ import type {
 } from '../shared/types'
 import type { DownloadChapter, DownloadFolderStatus, DownloadSeriesEvent, DownloadSource } from '../shared/download-folders'
 import type { ComicVineStatus, CoverDownloadProgress, CoverDownloadResult, LookupResult, OnlineSearch } from '../shared/online'
-import type { MangaDexFillInput, MangaDexFillResult, MangaDexSplitFound, MangaDexSplitInput } from '../shared/mangadex'
+import type { MangaDexSharpenInput, MangaDexSharpenResult, MangaDexFillInput, MangaDexFillResult, MangaDexSplitFound, MangaDexSplitInput } from '../shared/mangadex'
 import type { AniListProgressInput, AniListQuery, AniListSearchResult, AniListStatus, AniListSyncState } from '../shared/anilist'
 import type { ChapterTranslation, TranslateReply, TranslatorState } from '../shared/translate'
 import type { SiteCheck, SiteInfo, SiteStep, SiteStepState } from '../shared/sites'
@@ -126,6 +126,8 @@ const api: MangaShelfApi = {
     ipcRenderer.on('lookup:progress', handler)
     return () => ipcRenderer.removeListener('lookup:progress', handler)
   },
+  sharpenCovers: (input: MangaDexSharpenInput) =>
+    ipcRenderer.invoke('mangadex:sharpen-covers', input) as Promise<LookupResult<MangaDexSharpenResult>>,
   findMissingCovers: (input: MangaDexFillInput) =>
     ipcRenderer.invoke('mangadex:missing-covers', input) as Promise<LookupResult<MangaDexFillResult>>,
   findVolumeSplit: (input: MangaDexSplitInput) =>

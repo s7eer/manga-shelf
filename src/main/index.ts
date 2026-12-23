@@ -29,6 +29,7 @@ import { MANGADEX_MIN_INTERVAL_MS, type MangaDexFillInput, type MangaDexSplitInp
 import { isPathInside, resolveUpscalerLocation, UpscalerEngine } from './upscaler'
 import { UpscaleJobManager } from './upscale-jobs'
 import { EnhanceCache } from './enhance-cache'
+import { prepareCover } from './cover-image'
 import { registerTranslation } from './translate-ipc'
 import { EnhanceManager } from './enhance'
 import { describeError } from '../shared/errors'
@@ -1348,6 +1349,15 @@ function registerMangaDexIpc(): void {
       return lookupFailure(classifyError(error))
     }
   })
+  ipcMain.handle('mangadex:sharpen-covers', async (_event, raw) => {
+    const input = normalizeMangaDexFill(raw)
+    const files = (raw as { files?: unknown } | null)?.files
+    if (!input || !files || typeof files !== 'object') return lookupFailure('server')
+    return mangaDex.sharpenCovers({
+      ...input,
+      files: Object.fromEntries(Object.entries(files).filter((entry): entry is [string, string] => typeof entry[1] === 'string'))
+    }).catch((error) => lookupFailure(classifyError(error)))
+  })
   ipcMain.handle('mangadex:volume-split', async (_event, raw) => {
     const input = normalizeMangaDexSplit(raw)
     if (!input) {
@@ -1540,6 +1550,7 @@ if (!hasInstanceLock) {
       mangaDex = new MangaDexService({
         directory: userData,
         covers,
+        prepareCover,
         client: new MangaDexClient({
           fetch: process.env.MANGA_SHELF_MANGADEX_OFF === '1'
             ? async () => { throw new TypeError('fetch failed', { cause: { code: 'ENOTFOUND' } }) }
