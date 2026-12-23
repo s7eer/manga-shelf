@@ -50,7 +50,7 @@ export function SourceDownloadsProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo<SourceDownloadsContextValue>(
     () => ({ jobs, active, busyFor, panelOpen, setPanelOpen, cancel }),
-    [jobs, active, busyFor]
+    [jobs, active, busyFor, panelOpen, cancel]
   )
   return <SourceDownloadsContext.Provider value={value}>{children}</SourceDownloadsContext.Provider>
 }
