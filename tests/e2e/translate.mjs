@@ -1,10 +1,11 @@
-// Chapter translation end to end with a FAKE Claude Code: the setup note while signed out, translating
+// Chapter translation end to end with a FAKE Claude Code and a FAKE Codex: the setup note while signed out, translating
 // a chapter, the lettering over the pages (also after a page turn), switching to the original, the
-// saved translation after a restart, stopping, a reached limit keeping finished pages, and settings.
+// saved translation after a restart, stopping, a reached limit keeping finished pages, and choosing
+// ChatGPT in the settings, with the names of the work sent along and no switch that was not asked for.
 // The test library lives in .tmp and is only read.
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { launchApp, ROOT, shot, goHome, pageView } from './harness.mjs'
+import { launchApp, ROOT, shot, goHome, pageView, openSettings } from './harness.mjs'
 import { deflateSync } from 'node:zlib'
 import { makePng } from './fixtures.mjs'
 
@@ -15,6 +16,9 @@ const USER_DATA = join(BASE, 'userdata')
 const OUT = join(BASE, 'signed-out')
 const LIMIT = join(BASE, 'limit')
 const LOG = join(BASE, 'asked.jsonl')
+const CODEX_OUT = join(BASE, 'codex-signed-out')
+const CODEX_LIMIT = join(BASE, 'codex-limit')
+const CODEX_LOG = join(BASE, 'codex-asked.jsonl')
 /** A page with a white panel and rows of dark "lettering" where the fake translation puts its box (blank pages are never sent). */
 const drawnPage = (shade) => {
   const width = 600, height = 860
@@ -44,10 +48,12 @@ for (const [chapter, pages] of [['Chapter 1', 6], ['Chapter 2', 30]]) {
 }
 const listing = () => ['Chapter 1', 'Chapter 2'].flatMap((name) => readdirSync(join(SERIES, name)).map((file) => { const s = statSync(join(SERIES, name, file)); return `${file}|${s.size}|${s.mtimeMs}` })).join()
 const before = listing()
-const asked = () => (existsSync(LOG) ? readFileSync(LOG, 'utf8').trim().split('\n').map((line) => JSON.parse(line)) : [])
+const asked = (log = LOG) => (existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n').map((line) => JSON.parse(line)) : [])
 const env = {
   MANGA_SHELF_FAKE_CLAUDE: resolve(ROOT, 'tests/fixtures/fake-claude.mjs'),
-  FAKE_CLAUDE_SIGNED_OUT: OUT, FAKE_CLAUDE_LIMIT: LIMIT, FAKE_CLAUDE_LOG: LOG, ANTHROPIC_API_KEY: 'must-not-be-used'
+  FAKE_CLAUDE_SIGNED_OUT: OUT, FAKE_CLAUDE_LIMIT: LIMIT, FAKE_CLAUDE_LOG: LOG, ANTHROPIC_API_KEY: 'must-not-be-used',
+  MANGA_SHELF_FAKE_CODEX: resolve(ROOT, 'tests/fixtures/fake-codex.mjs'),
+  FAKE_CODEX_SIGNED_OUT: CODEX_OUT, FAKE_CODEX_LIMIT: CODEX_LIMIT, FAKE_CODEX_LOG: CODEX_LOG, OPENAI_API_KEY: 'must-not-be-used'
 }
 const open = async (page, key) => {
   await goHome(page)
@@ -63,6 +69,7 @@ const note = (page) => page.evaluate(() => document.querySelector('#translate-no
 const errors = []
 
 writeFileSync(OUT, '')
+writeFileSync(CODEX_OUT, '')
 let { app, page } = await launchApp({ fresh: true, userData: USER_DATA, pick: SERIES, env })
 page.on('pageerror', (error) => errors.push(error.message))
 try {
@@ -79,6 +86,13 @@ try {
   ok((await page.textContent('#translate-note')).includes('claude auth login'), 'signed out: the note says how to sign in')
   ok(asked().length === 0, 'nothing is sent while signed out')
   await shot(page, 'translate-setup')
+  await page.click('#translate-note [data-testid=translator-chatgpt]')
+  await page.waitForSelector('[data-testid=translate-setup][data-translator=chatgpt]')
+  ok((await page.textContent('#translate-note')).includes('codex login'), 'the note can set ChatGPT up instead')
+  await page.waitForTimeout(400)
+  await shot(page, 'translate-setup-chatgpt')
+  await page.click('#translate-note [data-testid=translator-claude]')
+  await page.waitForSelector('[data-testid=translate-setup][data-translator=claude]')
 
   rmSync(OUT)
   await page.click('#translate-recheck')
@@ -144,9 +158,75 @@ try {
   await lettered(page)
   ok(asked().length === sent, 'after a restart the saved translation shows without asking')
   await goHome(page)
-  await page.click('button:has-text("Settings")')
+  await openSettings(page, 'translation')
   await page.waitForFunction(() => document.querySelector('[data-testid=translator-state]')?.textContent.startsWith('Ready'))
   ok(true, 'Settings says translation is ready')
+
+  // The lettering: shown on a page the reader translated, and changed without asking again.
+  await page.waitForSelector('[data-testid=lettering-preview][data-drawn=baloo-medium]')
+  ok((await page.textContent('.set-preview')).includes('from a chapter you translated'), 'the lettering is shown on a page of a translated chapter')
+  const preview = () => page.evaluate(() => document.querySelector('[data-testid=lettering-preview]').toDataURL().length)
+  const before = await preview()
+  await page.click('[data-testid=font-plex]')
+  await page.click('[data-testid=size-large]')
+  await page.waitForSelector('[data-testid=lettering-preview][data-drawn=plex-large]')
+  ok(await preview() !== before, 'another font and size show on it right away')
+  await page.click('[data-testid=style-saudi]')
+  await page.fill('[data-testid=translate-notes]', 'خلّ أسماء الهجمات باليابانية')
+  await page.click('.set-wish:has-text("Soften swearing")')
+  await page.waitForTimeout(900)
+  const kept = JSON.parse(readFileSync(join(USER_DATA, 'settings.json'), 'utf8')).translate
+  ok(kept.font === 'plex' && kept.size === 'large' && kept.style === 'saudi' && kept.notes === 'خلّ أسماء الهجمات باليابانية Soften swearing.', `the choices are saved (${JSON.stringify(kept)})`)
+  await shot(page, 'settings-translation')
+  await page.keyboard.press('Escape')
+  await open(page, '1')
+  await page.keyboard.press('Home')
+  await lettered(page)
+  await shot(page, 'translate-page-plex')
+  ok(asked().length === sent, 'a translated chapter shows the new lettering without asking')
+  await goHome(page)
+  await openSettings(page, 'translation')
+  await page.waitForSelector('[data-testid=font-plex][aria-pressed=true]')
+  ok(await page.inputValue('[data-testid=translate-notes]') === kept.notes, 'and the settings show them again')
+
+  // The other translator, chosen in the settings.
+  await page.click('[data-testid=translator-chatgpt]')
+  await page.waitForSelector('[data-testid=translate-settings] [data-translator=chatgpt][data-state=signed-out]')
+  ok(true, 'ChatGPT can be chosen, and its sign-in is explained')
+  rmSync(CODEX_OUT)
+  await page.click('[data-testid=translate-settings] button:has-text("Check again")')
+  await page.waitForFunction(() => /^Ready.*ChatGPT/.test(document.querySelector('[data-testid=translator-state]')?.textContent ?? ''))
+  ok(true, 'after signing in it is ready')
+  await page.locator('[data-testid=translate-settings]').scrollIntoViewIfNeeded()
+  await page.waitForTimeout(400)
+  await shot(page, 'translate-settings')
+  await page.keyboard.press('Escape')
+  await open(page, '2')
+  await page.click('#translate')
+  await page.waitForFunction(() => document.querySelector('#translate-note')?.dataset.note === 'working')
+  await page.waitForFunction(() => !document.querySelector('#translate-note'), null, { timeout: 20_000 })
+  await lettered(page)
+  const codex = asked(CODEX_LOG)
+  ok(codex.map((entry) => entry.images).join() === '24,6' && asked().length === sent, 'ChatGPT translates the chapter, and Claude is not asked')
+  ok(codex.every((entry) => entry.instructions.includes('Saudi') && entry.instructions.includes('خلّ أسماء الهجمات')), 'the style and own instructions go along')
+  ok(codex.every((entry) => entry.longest > 0 && entry.longest <= 1200 && entry.key === null), 'with pages at most 1200 px tall and no API key')
+  ok(codex[0].last.includes('"Tokio":"توكيو"'), 'names from the chapter Claude translated are sent along')
+  ok(codex.flatMap((entry) => entry.files).every((file) => !existsSync(file)), 'the page files made for it are gone')
+
+  // Its limit: nothing moves to Claude until the reader says so.
+  writeFileSync(CODEX_LIMIT, '')
+  await pageView(page, '#translate-again')
+  await page.waitForFunction(() => document.querySelector('#translate-note')?.dataset.note === 'failed', null, { timeout: 20_000 })
+  ok((await page.textContent('#translate-note')).includes('ChatGPT usage limit'), 'its limit is explained')
+  await page.waitForTimeout(1500)
+  ok(asked().length === sent, 'and Claude is not used by itself')
+  await shot(page, 'translate-limit')
+  await page.click('#translate-note [data-testid=translator-claude]')
+  await page.waitForFunction(() => document.querySelector('#translate-recheck')?.textContent === 'Translate')
+  ok(asked().length === sent, 'choosing Claude sends nothing yet')
+  await page.click('#translate-recheck')
+  await page.waitForFunction(() => !document.querySelector('#translate-note'), null, { timeout: 20_000 })
+  ok(asked().slice(sent).map((entry) => entry.images).join() === '24,6', 'then Claude translates it')
 } finally {
   await app.close()
 }

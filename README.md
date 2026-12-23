@@ -10,7 +10,7 @@ Windows may say "Windows protected your PC", because the app is not signed: choo
 - A shelf for every series, with volumes, covers and the place where you stopped.
 - Spread, single page and scrolling, with zoom, bookmarks and keyboard shortcuts.
 - Browse, search and download from several sites at once, or add a site yourself.
-- **Translate a chapter into Arabic** with your own [Claude Code](https://code.claude.com/docs/en/setup): press Translate in the reader. Pages go to Claude through your own account and count towards your own usage.
+- **Translate a chapter into Arabic** with your own Claude plan (through [Claude Code](https://code.claude.com/docs/en/setup)) or ChatGPT plan, Plus or higher (through [Codex](https://github.com/openai/codex#quickstart)): press Translate in the reader. Choose how it sounds (Standard Arabic in four styles, or everyday Saudi), add your own wishes, and pick the lettering in Settings. Pages go to the one you pick through your own account and count towards your own usage.
 - Sharpen low-resolution pages on your graphics card (Real-ESRGAN).
 
 ## التثبيت

@@ -5,7 +5,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, wr
 import { createServer } from 'node:http'
 import { join } from 'node:path'
 import { gzipSync } from 'node:zlib'
-import { launchApp, ROOT } from './harness.mjs'
+import { launchApp, openSettings as openSection, ROOT } from './harness.mjs'
 import { makePng } from './fixtures.mjs'
 
 const base = mkdtempSync(join(ROOT, '.tmp/auto-update-'))
@@ -75,7 +75,7 @@ function testData() {
 
 const getStatus = (page) => page.getByTestId('update-status')
 const openSettings = async (page) => {
-  await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  await openSection(page, 'updates')
   await page.getByRole('heading', { name: 'Updates', exact: true }).waitFor()
 }
 const checkNow = (page) => page.getByRole('button', { name: 'Check now', exact: true }).click()
@@ -113,7 +113,7 @@ try {
 
   await openSettings(page)
   assert.equal(await page.getByText(`Current version ${version}`, { exact: true }).count(), 1)
-  const automatic = page.getByRole('checkbox', { name: 'Check for updates automatically' })
+  const automatic = page.getByRole('switch', { name: /^Check for updates automatically/ })
   assert.equal(await automatic.isChecked(), true)
   await automatic.uncheck()
   await page.waitForFunction(() => window.mangaShelf.getSettings().then((settings) => !settings.autoUpdate))
@@ -163,7 +163,7 @@ try {
 
   ;({ app, page } = await launch())
   await openSettings(page)
-  assert.equal(await page.getByRole('checkbox', { name: 'Check for updates automatically' }).isChecked(), false)
+  assert.equal(await page.getByRole('switch', { name: /^Check for updates automatically/ }).isChecked(), false)
   await checkNow(page)
   await waitForStatus(page, /Update ready/)
   await page.keyboard.press('Escape')
@@ -225,7 +225,7 @@ try {
   await waitFor(() => manifestRequests > beforeBackgroundCheck, 'The startup check did not request the feed')
   await waitForStatus(page, 'Ready to check for updates.')
   assert.equal(await banner().count(), 0)
-  assert.equal(await page.locator('dialog[open] [role=alert]').count(), 0)
+  assert.equal(await page.locator('#settings [role=alert]').count(), 0)
   await checkNow(page)
   await waitForStatus(page, /Could not (?:check for updates|connect to the update server).*connection/)
   console.log('PASS  An offline background check is quiet and Check now shows a friendly reason')

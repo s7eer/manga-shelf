@@ -169,7 +169,7 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
 
   const enhance = useEnhance({ info, active: !error, mode, steps, stepIndex, pos, layoutFor, available, fit, zoom, sizeTick })
   const pageReader = useMemo(() => (info ? { sourceUrl: info.url, pageCount: info.pageCount } : null), [info?.url, info?.pageCount]) // eslint-disable-line react-hooks/exhaustive-deps
-  const translation = useTranslation(error ? null : pageReader, series && chapter ? `${series.title}, ${chapter.label}` : '',
+  const translation = useTranslation(error ? null : pageReader, series?.title ?? '', chapter?.label ?? '',
     mode !== 'vertical' && step?.pages.length ? Math.min(...step.pages) : Math.max(1, pos))
   const translatedFor = useCallback((url: string) => (page: number) => (translationStore.showing() ? translationStore.overlay(url, page) : undefined), [])
   /** What a page shows right now: its enhanced copy when one is on screen. */

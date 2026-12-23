@@ -38,6 +38,11 @@
 .translate-progress > span { display: block; height: 100%; border-radius: 3px; background: var(--red); transition: width .3s; }
 .translate-steps { display: grid; gap: 10px; margin: 0; padding-inline-start: 20px; font-size: 14px; line-height: 1.5; }
 .translate-steps a { color: var(--text); text-decoration: underline; }
+.translator-picker { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.translator-picker .reader-control { height: auto; padding-block: 9px; }
+.translator-picker small { display: block; margin-block-start: 2px; font-size: 12px; font-weight: 500; opacity: .75; }
+.translate-check { display: flex; align-items: center; gap: 12px; }
+.translate-check .reader-control { flex: none; white-space: nowrap; }
 .translate-command { display: flex; align-items: center; gap: 8px; margin-block-start: 6px; }
 .translate-command code { flex: 1; padding: 7px 10px; border-radius: 4px; background: #ffffff10; color: var(--text); font: 600 13px/1.4 ui-monospace, Consolas, monospace; user-select: all; }
 @media (prefers-reduced-motion: reduce) {

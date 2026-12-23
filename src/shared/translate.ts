@@ -11,6 +11,9 @@ export const TILES_PER_REQUEST = 24
 /** Largest JPEG accepted for one tile. */
 export const TILE_MAX_BYTES = 4 * 1024 * 1024
 export const LINE_MAX = 600
+/** Names kept for one work, and sent along with its pages. */
+export const NAMES_KEPT = 150
+const NAME_MAX = 60
 /** Lines of the pages before that are sent along, so names and terms stay the same. */
 export const CONTEXT_LINES = 120
 
@@ -29,10 +32,31 @@ export interface ChapterTranslation {
   pages: Record<string, TranslatedLine[]>
 }
 
+/** One translated page, kept to show the lettering choices on. */
+export interface TranslationSample {
+  jpeg: Uint8Array
+  lines: TranslatedLine[]
+}
+
 /** Which chapter: its source URL (the reader's own key) and page count. */
 export interface TranslationKey {
   sourceUrl: string
   pageCount: number
+}
+
+/** The AI programs that can translate, each with the reader's own sign-in. */
+export const TRANSLATORS = ['claude', 'chatgpt'] as const
+export type TranslatorId = (typeof TRANSLATORS)[number]
+export const TRANSLATOR_NAMES: Record<TranslatorId, string> = { claude: 'Claude', chatgpt: 'ChatGPT' }
+/** Longest side of an ordinary page as sent to each: ChatGPT reads smaller pages as well, for half the usage. */
+export const PAGE_MAX: Record<TranslatorId, number> = { claude: TILE_MAX, chatgpt: 1200 }
+
+export const isTranslator = (value: unknown): value is TranslatorId => TRANSLATORS.includes(value as TranslatorId)
+
+/** A name of the work and how it is written in Arabic. */
+export interface KnownName {
+  name: string
+  arabic: string
 }
 
 export interface TranslateTile {
@@ -42,6 +66,10 @@ export interface TranslateTile {
 }
 
 export interface TranslateRequest {
+  translator: TranslatorId
+  /** The chapter's own address, and its work: names are kept for the whole work. */
+  sourceUrl: string
+  work: string
   /** Work and chapter name, as a hint for names. */
   title: string
   tiles: TranslateTile[]
@@ -51,12 +79,25 @@ export interface TranslateRequest {
 
 /** Lines of each tile, in the order the tiles were sent, boxes as fractions of the tile. */
 export type TranslateReply =
-  | { ok: true; tiles: TranslatedLine[][] }
+  | { ok: true; tiles: TranslatedLine[][]; names: KnownName[] }
   | { ok: false; reason: TranslateFailure; message: string }
 
 export type TranslateFailure = 'not-installed' | 'signed-out' | 'limit' | 'cancelled' | 'failed'
 
 export type TranslatorState = 'ready' | 'signed-out' | 'not-installed'
+
+/** The translator in use, and how each one stands on this computer. */
+export interface TranslatorStatus {
+  chosen: TranslatorId
+  states: Record<TranslatorId, TranslatorState>
+}
+
+/**
+ * The translator to use when none was chosen: the one that is ready, Claude
+ * first, then the one that is at least installed.
+ */
+export const defaultTranslator = (states: Record<TranslatorId, TranslatorState>): TranslatorId =>
+  TRANSLATORS.find((id) => states[id] === 'ready') ?? TRANSLATORS.find((id) => states[id] === 'signed-out') ?? 'claude'
 
 const record = (value: unknown): Record<string, unknown> | null =>
   value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : null
@@ -95,6 +136,16 @@ export function readAnswer(value: unknown, tiles: { width: number; height: numbe
     }
   }
   return out
+}
+
+/** Names out of a model's answer or a saved list; whatever is not a name is dropped. */
+export function readNames(value: unknown): KnownName[] {
+  if (!Array.isArray(value)) return []
+  return value.flatMap((raw) => {
+    const name = cleanLine(record(raw)?.name)
+    const arabic = cleanLine(record(raw)?.arabic)
+    return name && arabic && name.length <= NAME_MAX && arabic.length <= NAME_MAX ? [{ name, arabic }] : []
+  }).slice(0, NAMES_KEPT)
 }
 
 /** A saved translation, checked. Null when the file is not one. */

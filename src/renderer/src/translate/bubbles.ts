@@ -118,23 +118,30 @@ export function eraseLeftovers({ data, width }: Pixels, [l, t, r, b]: Rect, colo
 /** The largest even rectangle around a cleaned box, without running into its neighbours. */
 export function roomFor(page: Pixels, box: Rect, colour: Colour, others: Rect[]): Rect {
   const { data, width, height } = page
-  const even = (x0: number, y0: number, x1: number, y1: number): boolean => {
+  const inkIn = (x0: number, y0: number, x1: number, y1: number): number => {
     let bad = 0
     for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) if (isInk(data, (y * width + x) * 4, colour)) bad++
-    return bad <= (x1 - x0) * (y1 - y0) * 0.015
+    return bad / ((x1 - x0) * (y1 - y0))
   }
+  const even = (x0: number, y0: number, x1: number, y1: number): boolean => inkIn(x0, y0, x1, y1) <= 0.015
   const free = (rect: Rect): boolean => others.every((o) => rect[2] <= o[0] - 6 || rect[0] >= o[2] + 6 || rect[3] <= o[1] - 6 || rect[1] >= o[3] + 6)
   const [bl, bt, br, bb] = box
   const w = br - bl, h = bb - bt
   let [l, t, r, b] = box
-  // Shrink off anything left at the sides (a bubble's spikes), but not by much: the lettering fitted here.
-  while (r - l > w * 0.86 && b - t > h * 0.86) {
-    const sides = [even(l, t, l + 1, b), even(r - 1, t, r, b), even(l, t, r, t + 1), even(l, b - 1, r, b)]
-    if (sides.every(Boolean)) break
-    if (!sides[0]) l++
-    if (!sides[1]) r--
-    if (!sides[2]) t++
-    if (!sides[3]) b--
+  // Shrink off anything left at the sides (a bubble's outline or spikes), but not by much: the lettering
+  // fitted here. The worst side goes first: an outline down one side also puts ink in every row.
+  for (;;) {
+    const sides = [
+      r - l > w * 0.8 ? inkIn(l, t, l + 1, b) : 0, r - l > w * 0.8 ? inkIn(r - 1, t, r, b) : 0,
+      b - t > h * 0.8 ? inkIn(l, t, r, t + 1) : 0, b - t > h * 0.8 ? inkIn(l, b - 1, r, b) : 0
+    ]
+    const worst = Math.max(...sides)
+    if (worst <= 0.015) break
+    const side = sides.indexOf(worst)
+    if (side === 0) l++
+    else if (side === 1) r--
+    else if (side === 2) t++
+    else b--
   }
   const go = [true, true, true, true]
   while (go.some(Boolean)) {

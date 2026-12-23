@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { UpdateSnapshot, UpdateStatus } from '../../../shared/types'
 import { hasBackend } from '../state/library'
+import { SwitchItem } from '../settings/parts'
 import { showNotice } from './Notices'
 
 export function useUpdates(): UpdateSnapshot | null {
@@ -86,15 +87,13 @@ export function UpdateSettings({ snapshot }: { snapshot: UpdateSnapshot }) {
     void window.mangaShelf.checkForUpdate().catch(() => setError('Could not check for updates. Try again in a moment.'))
   }
   return (
-    <section className="settings-section" aria-labelledby="update-settings-title">
-      <h3 id="update-settings-title" className="review-head">Updates</h3>
-      <p className="micro">Current version {snapshot.currentVersion}</p>
-      <label className="check settings-row">
-        <input type="checkbox" checked={snapshot.automatic} disabled={saving || status.kind === 'disabled'}
-          onChange={(event) => void changeAutomatic(event.target.checked)} />
-        Check for updates automatically
-      </label>
-      <div className="folder-row">
+    <section aria-labelledby="update-settings-title">
+      <h2 id="update-settings-title">Updates</h2>
+      <p className="set-lead">Current version {snapshot.currentVersion}</p>
+      <SwitchItem title="Check for updates automatically" text="New versions are downloaded and wait for you to restart."
+        checked={snapshot.automatic} disabled={saving || status.kind === 'disabled'} onChange={changeAutomatic} />
+      <div className="set-item">
+      <div className="set-check">
         <button type="button" className="reader-control small" onClick={check}
           disabled={status.kind === 'disabled' || status.kind === 'ready'}>
           Check now
@@ -102,6 +101,7 @@ export function UpdateSettings({ snapshot }: { snapshot: UpdateSnapshot }) {
         <UpdateAction status={status} />
       </div>
       <p className="micro" data-testid="update-status" role="status">{statusText(status)}</p>
+      </div>
       {error && <p className="dialog-error" role="alert">{error}</p>}
     </section>
   )

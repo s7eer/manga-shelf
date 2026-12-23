@@ -38,10 +38,11 @@ async function picture(reader: PageReader, page: number): Promise<{ image: Image
   return { image: bitmap, close: () => bitmap.close() }
 }
 
-export async function openPage(reader: PageReader, page: number): Promise<OpenPage> {
+/** `max` is the longest side of an ordinary page. */
+export async function openPage(reader: PageReader, page: number, max = TILE_MAX): Promise<OpenPage> {
   const { image, close } = await picture(reader, page)
   const tall = image.height > image.width * TALL
-  const scale = Math.min(1, tall ? TALL_WIDTH / image.width : TILE_MAX / Math.max(image.width, image.height))
+  const scale = Math.min(1, tall ? TALL_WIDTH / image.width : max / Math.max(image.width, image.height))
   const width = Math.max(1, Math.round(image.width * scale))
   const height = Math.max(1, Math.round(image.height * scale))
   return {

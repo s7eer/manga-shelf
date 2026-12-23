@@ -16,6 +16,6 @@ if (args[0] === 'auth') {
   } else {
     const sizes = content.filter((part) => /^Page \d/.test(part.text ?? '')).map((part) => part.text.match(/(\d+) x (\d+)/).slice(1).map(Number))
     const pages = sizes.map(([w, h], index) => ({ page: index + 1, items: [{ box: [w * 0.3, h * 0.3, w * 0.7, h * 0.4].map(Math.round), arabic: 'مرحبا بك في الصفحة' }] }))
-    console.log(JSON.stringify({ type: 'result', is_error: false, structured_output: { pages } }))
+    console.log(JSON.stringify({ type: 'result', is_error: false, structured_output: { names: [{ name: 'Tokio', arabic: 'توكيو' }], pages } }))
   }
 }

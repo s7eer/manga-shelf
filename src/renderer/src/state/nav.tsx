@@ -1,12 +1,15 @@
 import { createContext, useCallback, useContext, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { SourceId } from '../../../shared/sources'
 
+export type SettingsSection = 'translation' | 'reading' | 'library' | 'upscaling' | 'accounts' | 'updates'
+
 export type Route =
   | { name: 'library' }
   /** One series; `volume` is the one pulled out of the shelf (absent = where reading stopped). */
   | { name: 'shelf'; seriesId: string; volume?: number }
   | { name: 'reader'; seriesId: string; chapterKey: string; page: number; variant: string | null }
   | { name: 'sources'; sourceId?: SourceId }
+  | { name: 'settings'; section?: SettingsSection }
   | { name: 'source-manga'; sourceId: SourceId; url: string }
   | { name: 'source-reader'; sourceId: SourceId; mangaUrl: string; chapterUrl: string; page: number }
 

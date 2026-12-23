@@ -2,11 +2,12 @@ import { createHash, randomUUID } from 'node:crypto'
 import { promises as fsp } from 'node:fs'
 import { join } from 'node:path'
 import {
-  CONTEXT_LINES, TILE_MAX, TILE_MAX_BYTES, TILES_PER_REQUEST, cleanLine, readAnswer, readTranslation,
-  type ChapterTranslation, type TranslateReply, type TranslateRequest, type TranslationKey, type TranslatorState
+  CONTEXT_LINES, TILE_MAX, TILE_MAX_BYTES, TILES_PER_REQUEST, TRANSLATORS, TRANSLATOR_NAMES, cleanLine, defaultTranslator, isTranslator, readTranslation,
+  type ChapterTranslation, type TranslationSample, type TranslateReply, type TranslateRequest, type TranslationKey, type TranslatorId, type TranslatorState, type TranslatorStatus
 } from '../shared/translate'
-import type { ClaudeCode, ClaudeRun } from './claude-code'
-import { claudeArgs, userMessage } from './translate-prompt'
+import { readTranslatePrefs, type TranslatePrefs } from '../shared/translate-prefs'
+import type { Engine } from './translate-engine'
+import { WorkNames } from './work-names'
 
 const RUN_TIMEOUT_MS = 6 * 60_000
 const MAX_AT_ONCE = 4
@@ -15,20 +16,43 @@ const MAX_SAVED_BYTES = 8 * 1024 * 1024
 export interface TranslatorOptions {
   /** Folder of saved translations (in userData). Manga folders are never written to. */
   directory: string
-  claude: ClaudeCode
+  engines: Record<TranslatorId, Engine>
+  /** The reader's choice, kept in the settings. Null until there is one. */
+  choice: { get(): TranslatorId | null; set(id: TranslatorId): void }
+  prefs: { get(): TranslatePrefs; set(prefs: TranslatePrefs): void }
   /** Size and date of a local chapter's file, so a replaced file is not shown with old lines. */
   fileStamp?: (sourceUrl: string) => Promise<string>
 }
 
-/** Translates chapters through the person's own Claude Code and keeps the results. */
+/** Translates chapters through the person's own AI program and keeps the results. */
 export class Translator {
   private running = new Set<AbortController>()
+  private readonly names: WorkNames
 
-  constructor(private readonly options: TranslatorOptions) {}
+  constructor(private readonly options: TranslatorOptions) {
+    this.names = new WorkNames(join(options.directory, 'names'))
+  }
 
-  async state(): Promise<TranslatorState> {
-    const signedIn = await this.options.claude.signedIn()
-    return signedIn === null ? 'not-installed' : signedIn ? 'ready' : 'signed-out'
+  async status(): Promise<TranslatorStatus> {
+    const entries = await Promise.all(TRANSLATORS.map(async (id): Promise<[TranslatorId, TranslatorState]> =>
+      [id, await this.options.engines[id].state().catch((): TranslatorState => 'not-installed')]))
+    const states = Object.fromEntries(entries) as Record<TranslatorId, TranslatorState>
+    return { chosen: this.options.choice.get() ?? defaultTranslator(states), states }
+  }
+
+  choose(raw: unknown): void {
+    if (!isTranslator(raw)) throw new Error('Not a translator.')
+    this.options.choice.set(raw)
+  }
+
+  prefs(): TranslatePrefs {
+    return this.options.prefs.get()
+  }
+
+  setPrefs(change: unknown): TranslatePrefs {
+    const next = readTranslatePrefs({ ...this.prefs(), ...(change && typeof change === 'object' ? change : {}) })
+    this.options.prefs.set(next)
+    return next
   }
 
   async load(raw: unknown): Promise<ChapterTranslation | null> {
@@ -53,9 +77,34 @@ export class Translator {
     await fsp.rename(temporary, file)
   }
 
+  /** The page the settings show the lettering on: a picture and its lines. */
+  async loadSample(): Promise<TranslationSample | null> {
+    try {
+      const { jpeg, lines } = JSON.parse(await fsp.readFile(this.sampleFile(), 'utf8')) as { jpeg: string; lines: unknown }
+      const checked = readTranslation({ version: 1, pageCount: 1, pages: { 1: lines } }, 1)?.pages[1]
+      return checked?.length ? { jpeg: new Uint8Array(Buffer.from(jpeg, 'base64')), lines: checked } : null
+    } catch {
+      return null
+    }
+  }
+
+  async saveSample(value: unknown): Promise<void> {
+    const sample = value as Partial<TranslationSample> | null
+    const lines = readTranslation({ version: 1, pageCount: 1, pages: { 1: sample?.lines } }, 1)?.pages[1]
+    if (!(sample?.jpeg instanceof Uint8Array) || sample.jpeg.length > TILE_MAX_BYTES || !lines?.length) throw new Error('Not a page.')
+    await fsp.mkdir(this.options.directory, { recursive: true })
+    await fsp.writeFile(this.sampleFile(), JSON.stringify({ jpeg: Buffer.from(sample.jpeg).toString('base64'), lines }), 'utf8')
+  }
+
+  private sampleFile(): string {
+    return join(this.options.directory, 'sample.json')
+  }
+
   /** Forget one chapter's translation, so it can be made again. */
-  async forget(raw: unknown): Promise<void> {
-    await fsp.rm(await this.fileFor(validateKey(raw)), { force: true })
+  async forget(raw: unknown, work?: unknown): Promise<void> {
+    const key = validateKey(raw)
+    await fsp.rm(await this.fileFor(key), { force: true })
+    if (typeof work === 'string') await this.names.drop(cleanLine(work) ?? '', chapterId(key.sourceUrl)).catch(() => {})
   }
 
   cancel(): void {
@@ -68,10 +117,15 @@ export class Translator {
     const control = new AbortController()
     this.running.add(control)
     try {
-      if (!this.options.claude.installed()) return { ok: false, reason: 'not-installed', message: 'Claude Code is not installed on this computer.' }
-      return readRun(await this.options.claude.run(claudeArgs(), userMessage(request), RUN_TIMEOUT_MS, control.signal), request)
+      // Once one has been used it stays the one: signing out never moves a reader to the other account.
+      if (!this.options.choice.get()) this.options.choice.set(request.translator)
+      const names = await this.names.of(request.work)
+      const { style, notes } = this.prefs()
+      const reply = await this.options.engines[request.translator].ask({ ...request, names, style, notes }, RUN_TIMEOUT_MS, control.signal)
+      if (reply.ok) await this.names.add(request.work, chapterId(request.sourceUrl), reply.names).catch(() => {})
+      return reply
     } catch (error) {
-      return { ok: false, reason: 'failed', message: `Claude Code could not be started. ${error instanceof Error ? error.message : ''}`.trim() }
+      return { ok: false, reason: 'failed', message: `${TRANSLATOR_NAMES[request.translator]} could not be started. ${error instanceof Error ? error.message : ''}`.trim() }
     } finally {
       this.running.delete(control)
     }
@@ -84,26 +138,7 @@ export class Translator {
   }
 }
 
-/** What a finished run of the program says: the answer, or why there is none. */
-export function readRun(run: ClaudeRun, request: Pick<TranslateRequest, 'tiles'>): TranslateReply {
-  if (run.cancelled) return { ok: false, reason: 'cancelled', message: 'Translation stopped.' }
-  const events = run.stdout.split('\n').flatMap((line) => {
-    try { return [JSON.parse(line) as Record<string, unknown>] } catch { return [] }
-  })
-  const result = events.find((event) => event.type === 'result')
-  if (result && result.is_error !== true) {
-    let answer = result.structured_output
-    if (!answer && typeof result.result === 'string') try { answer = JSON.parse(result.result) } catch { /* not an answer */ }
-    const tiles = readAnswer(answer, request.tiles)
-    if (tiles) return { ok: true, tiles }
-  }
-  const said = `${typeof result?.result === 'string' ? result.result : ''} ${run.stderr}`
-  const limited = events.some((event) => event.type === 'rate_limit_event' && (event.rate_limit_info as { status?: unknown } | undefined)?.status === 'rejected')
-  if (/log ?in|logged out|sign in|authenticat|401/i.test(said)) return { ok: false, reason: 'signed-out', message: 'Claude Code is not signed in.' }
-  if (limited || /limit reached|usage limit|rate limit|429/i.test(said)) return { ok: false, reason: 'limit', message: 'Your Claude usage limit is reached for now. The pages already translated are kept.' }
-  if (/timed out/.test(run.stderr)) return { ok: false, reason: 'failed', message: 'Claude took too long to answer. Try again.' }
-  return { ok: false, reason: 'failed', message: 'Claude did not return a translation. Try again.' }
-}
+const chapterId = (sourceUrl: string): string => createHash('sha256').update(sourceUrl).digest('hex').slice(0, 16)
 
 export function validateKey(value: unknown): TranslationKey {
   const key = value as Partial<TranslationKey> | null
@@ -120,7 +155,11 @@ export function validateRequest(value: unknown): TranslateRequest {
     const sized = [tile?.width, tile?.height].every((side) => Number.isInteger(side) && side > 0 && side <= TILE_MAX)
     if (!sized || !(tile.jpeg instanceof Uint8Array) || !tile.jpeg.length || tile.jpeg.length > TILE_MAX_BYTES) throw new Error('A page cannot be sent for translation.')
   }
+  if (!isTranslator(request!.translator)) throw new Error('Not a translator.')
   return {
+    translator: request!.translator,
+    sourceUrl: validateKey({ sourceUrl: request!.sourceUrl, pageCount: 1 }).sourceUrl,
+    work: cleanLine(request!.work)?.slice(0, 200) ?? '',
     title: cleanLine(request!.title)?.slice(0, 200) ?? '',
     tiles: tiles.map(({ width, height, jpeg }) => ({ width, height, jpeg })),
     context: (Array.isArray(request!.context) ? request!.context : []).flatMap((line) => cleanLine(line) ?? []).slice(-CONTEXT_LINES)

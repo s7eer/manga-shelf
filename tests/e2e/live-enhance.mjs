@@ -6,7 +6,7 @@
 // The test library lives in .tmp and is only read; userData is its own .tmp folder.
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { launchApp, ROOT, shot, goHome, pageView } from './harness.mjs'
+import { launchApp, ROOT, shot, goHome, pageView, openSettings } from './harness.mjs'
 import { makePng } from './fixtures.mjs'
 
 const ok = (cond, label) => { console.log(`${cond ? 'PASS' : 'FAIL'}  ${label}`); if (!cond) process.exitCode = 1 }
@@ -233,7 +233,7 @@ try {
   // 9) Clear the cache from Settings.
   await goHome(page)
   await page.waitForSelector('.series-card')
-  await page.click('button:has-text("Settings")')
+  await openSettings(page, 'reading')
   await page.waitForSelector('[data-testid=enhance-cache-size]')
   await until(async () => /pages?$/.test((await page.textContent('[data-testid=enhance-cache-size]')) ?? ''), 'cache size shown')
   const sizeText = await page.textContent('[data-testid=enhance-cache-size]')
@@ -255,7 +255,7 @@ try {
     await page.waitForTimeout(500)
   }
   await goHome(page)
-  await page.click('button:has-text("Settings")')
+  await openSettings(page, 'reading')
   await page.waitForSelector('[data-testid=clear-enhance-cache]')
   if (!(await page.isDisabled('[data-testid=clear-enhance-cache]'))) {
     await page.click('[data-testid=clear-enhance-cache]')

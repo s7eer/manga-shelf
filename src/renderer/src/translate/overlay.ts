@@ -1,7 +1,8 @@
 import type { TranslatedLine } from '../../../shared/translate'
 import { preparePage } from './bubbles'
-import { fontOf } from './fit'
-import { drawLettering } from './lettering'
+import type { Lettering } from '../../../shared/translate-prefs'
+import { pageUnit } from './fit'
+import { drawLettering, loadLettering } from './lettering'
 import { openPage, type PageReader } from './page-image'
 import { bands } from './pages'
 
@@ -21,16 +22,17 @@ export interface Patch {
 let last: Promise<unknown> = Promise.resolve()
 
 /** The patches of one page. Pages are prepared one after another: each needs its picture in memory. */
-export function makeOverlay(reader: PageReader, page: number, lines: TranslatedLine[]): Promise<Patch[]> {
-  const run = last.then(() => patchesOf(reader, page, lines))
+export function makeOverlay(reader: PageReader, page: number, lines: TranslatedLine[], lettering: Lettering): Promise<Patch[]> {
+  const run = last.then(() => patchesOf(reader, page, lines, lettering))
   last = run.catch(() => {})
   return run
 }
 
-async function patchesOf(reader: PageReader, number: number, lines: TranslatedLine[]): Promise<Patch[]> {
-  await document.fonts.load(fontOf(20), 'ابت')
+async function patchesOf(reader: PageReader, number: number, lines: TranslatedLine[], lettering: Lettering): Promise<Patch[]> {
+  await loadLettering(lettering)
   const page = await openPage(reader, number)
   const out: Patch[] = []
+  const unit = pageUnit(page.width, page.height)
   try {
     for (const band of bands(lines, page.height)) {
       const part = page.part(band.top, band.height)
@@ -73,7 +75,7 @@ async function patchesOf(reader: PageReader, number: number, lines: TranslatedLi
         draw.scale(FINER, FINER)
         draw.drawImage(small, 0, 0)
         draw.translate(-l, -t)
-        drawLettering(draw, [placement])
+        drawLettering(draw, [placement], lettering, unit)
         small.width = 0
         out.push({ canvas, left: l / page.width, top: (band.top + t) / page.height, width: w / page.width, height: h / page.height })
       })

@@ -4,7 +4,7 @@ import { SourceDownloadsItem } from './SourceDownloads'
 import { UpscaleItem } from './UpscaleJobs'
 
 interface RailProps {
-  section: 'library' | 'sources'
+  section: 'library' | 'sources' | 'settings'
   onLogo(): void
   onLibrary(): void
   onBrowse(): void
@@ -25,7 +25,7 @@ export function Rail({ section, onLogo, onLibrary, onBrowse, onSettings }: RailP
       </nav>
       <div className="rail-foot">
         <UpscaleItem />
-        <RailItem icon="settings" label="Settings" onClick={onSettings} testId="topbar-settings" />
+        <RailItem icon="settings" label="Settings" current={section === 'settings'} onClick={onSettings} testId="topbar-settings" />
       </div>
     </header>
   )

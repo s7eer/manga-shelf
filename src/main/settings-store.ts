@@ -3,6 +3,8 @@ import { join } from 'node:path'
 import { normalizeDownloadFolders, type DownloadFolder } from '../shared/download-folders'
 import { normalizeTitle } from '../shared/online'
 import type { AppSettings, WindowSettings } from '../shared/types'
+import { isTranslator } from '../shared/translate'
+import { readTranslatePrefs } from '../shared/translate-prefs'
 import { backupPaths, isMissingError, readTextWithRetry, writeTextDurablySync } from './fs-safe'
 
 const defaults = (): AppSettings => ({ gpuAcceleration: false, autoLookupOnline: true, autoUpdate: true })
@@ -67,6 +69,9 @@ function normalizeSettings(raw: unknown): AppSettings {
     settings.upscaleModel = value.upscaleModel
   }
   if (value.enhanceWhileReading === true) settings.enhanceWhileReading = true
+  if (isTranslator(value.translator)) settings.translator = value.translator
+  if (isObject(value.translate)) settings.translate = readTranslatePrefs(value.translate)
+  if (value.upscaleFor === 1080 || value.upscaleFor === 1440 || value.upscaleFor === 2160) settings.upscaleFor = value.upscaleFor
   const window = value.window
   if (window && typeof window === 'object' && !Array.isArray(window)) {
     const bounds = window as Record<string, unknown>
@@ -245,6 +250,24 @@ export class SettingsStore {
     delete next.enhanceWhileReading
     if (on) next.enhanceWhileReading = true
     return this.save(next)
+  }
+
+  /** How translated chapters sound and look. */
+  setTranslatePrefs(translate: AppSettings['translate']): AppSettings {
+    return this.save({ ...this.settings, translate })
+  }
+
+  /** The screen pages are upscaled for; null follows the screen the app is on. */
+  setUpscaleFor(height: AppSettings['upscaleFor'] | null): AppSettings {
+    const next: AppSettings = { ...this.settings }
+    delete next.upscaleFor
+    if (height) next.upscaleFor = height
+    return this.save(next)
+  }
+
+  /** Which AI account translates chapters. */
+  setTranslator(translator: AppSettings['translator']): AppSettings {
+    return this.save({ ...this.settings, translator })
   }
 
   setAutoLookupOnline(on: boolean): AppSettings {

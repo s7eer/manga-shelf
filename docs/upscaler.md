@@ -7,6 +7,17 @@ probe); `upscale-jobs.ts` turns it into chapters: page extraction, a persistent
 queue, output folders and the "Upscaled" edition. No React code lives in these
 modules; the UI calls them over IPC.
 
+## How far a page is upscaled
+
+The reader picks a screen in Settings (the one in use, Full HD, 2K or 4K), not a number. `factorFor` in
+`src/shared/upscale-size.ts` takes each page to about 1.4 times the screen's height: 2x to 4x, and a page that
+is already sharp enough is copied into the edition as it is. A chapter with nothing to upscale says so and makes
+no edition. The strong-lines model (`realesrgan-x4plus-anime`) only knows 4x.
+
+Trials on 2026-12-23 with a page 728 x 1087: from the original to 2x the difference is plain; from 2x to 4x it
+cannot be seen with the page filling the screen, not even on 4K, while the file grows three times. So nothing
+above 4x is offered, and "Enhance while reading" stays at 2x.
+
 ## Install the tool once
 
 ```powershell

@@ -209,6 +209,7 @@ export interface PreparedUpscaleFile {
   target: string
   temp: string
   format: 'png' | 'jpg' | 'webp'
+  scale: UpscalerScale
 }
 
 export interface PreparedUpscaleJob {
@@ -245,7 +246,9 @@ export function validateUpscaleJob(raw: unknown): PreparedUpscaleJob {
   const scales = Object.hasOwn(MODEL_SCALES, model) ? MODEL_SCALES[model] : undefined
   if (!scales) throw new Error('Unknown upscaler model.')
   const scale = job.scale ?? DEFAULT_UPSCALER_SCALE
-  if (!scales.includes(scale)) {
+  const own = job.scales
+  if (own !== undefined && (!Array.isArray(own) || own.length !== job.inputs?.length)) throw new Error('Every page needs a scale.')
+  if (![scale, ...(own ?? [])].every((value) => scales.includes(value))) {
     throw new Error(
       model === 'realesrgan-x4plus-anime'
         ? 'The anime x4 model only supports a 4× scale.'
@@ -298,7 +301,8 @@ export function validateUpscaleJob(raw: unknown): PreparedUpscaleJob {
       input,
       target,
       temp: join(outputDir, `.manga-shelf-${process.pid}-${job.id}-${files.length}.partial.${format}`),
-      format
+      format,
+      scale: own?.[files.length] ?? scale
     })
   }
 
@@ -770,7 +774,7 @@ export class UpscalerEngine {
     }
 
     if (!existsSync(this.executable)) return final('failed', 0, MISSING_TOOL)
-    if (!this.hasModel(prepared.model, prepared.scale)) {
+    if (!files.every((file) => this.hasModel(prepared.model, file.scale))) {
       return final('failed', 0, 'The upscaler models are missing. Run "npm run fetch-tools" again, or reinstall Manga Shelf.')
     }
     try {
@@ -783,7 +787,7 @@ export class UpscalerEngine {
 
     // Reader pages share one tool run (the model loads once); anything it did not
     // write goes through the normal one-page-at-a-time path below.
-    const batched = prepared.interactive && files.length > 1 ? await this.runBatch(job) : new Set<number>()
+    const batched = prepared.interactive && files.length > 1 && files.every((file) => file.scale === prepared.scale) ? await this.runBatch(job) : new Set<number>()
 
     for (let index = 0; index < files.length; index++) {
       if (isCancelled()) break
@@ -840,7 +844,7 @@ export class UpscalerEngine {
         }
         const run = await runProcess(
           this.executable,
-          [...this.executableArgs, ...this.args(file.input, file.temp, prepared.model, prepared.scale)],
+          [...this.executableArgs, ...this.args(file.input, file.temp, prepared.model, file.scale)],
           {
             timeoutMs: this.fileTimeoutMs,
             signal: job.controller.signal,
