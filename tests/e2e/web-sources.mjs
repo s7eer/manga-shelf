@@ -65,9 +65,9 @@ ok(chapterCount > 0, `chapter list rendered (${chapterCount} chapters)`)
 await shot(page, 'web-sources-work')
 
 // 3) Follow the work; the button flips.
-const followButton = page.locator('.source-detail-actions button').first()
+const followButton = page.locator('.source-follow')
 await followButton.click()
-await page.waitForFunction(() => document.querySelector('.source-detail-actions button')?.textContent?.includes('Following'), null, { timeout: 5000 })
+await page.waitForFunction(() => document.querySelector('.source-follow')?.textContent?.includes('Following'), null, { timeout: 5000 })
 ok(true, 'follow button flips to Following')
 
 // 3.5) Download the first chapter; the queue accepts it (the topbar indicator shows).
@@ -110,8 +110,8 @@ await shot(page, 'web-sources-downloaded')
 // page opens, its volume offers the chapter, and the chapter offers Upscale
 // (the GPU export flow).
 await page.locator('.series-card').first().click()
-await page.waitForSelector('.spine', { timeout: 20000 })
-await page.locator('.spine').first().click()
+await page.waitForSelector('.book', { timeout: 20000 })
+await page.locator('.book').first().click()
 await page.waitForSelector('.chapter-upscale', { timeout: 20000 })
 ok(true, 'the downloaded chapter offers Upscale on its detail page')
 await shot(page, 'web-sources-downloaded-detail')

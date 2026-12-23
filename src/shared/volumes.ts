@@ -1,4 +1,4 @@
-import type { Chapter } from './types'
+import type { Chapter, Series } from './types'
 
 export interface Volume {
   number: number
@@ -35,6 +35,37 @@ export function buildVolumes(chapters: Chapter[], volumeMap: number[] | null): V
   return volumes
 }
 
+/**
+ * Volumes of a web work, by chapter number instead of by position: sites miss
+ * chapters or start in the middle, and chapter 596 still belongs to its own volume.
+ */
+export function buildNumberedVolumes(chapters: Chapter[], volumeMap: number[] | null): Volume[] {
+  // A volume may count 0 here: a prologue whose chapters have no whole number.
+  const sizes = (volumeMap ?? []).filter((n) => Number.isFinite(n) && n >= 0)
+  const volumeAt = (number: number): number => {
+    // Splits count from chapter 1; a chapter 0 is an extra of the first volume.
+    let left = Math.max(1, Math.floor(number)) - 1
+    for (let index = 0; index < sizes.length; index++) {
+      if (left < sizes[index]) return index + 1
+      left -= sizes[index]
+    }
+    return sizes.length + Math.floor(Math.max(0, left) / DEFAULT_VOLUME_SIZE) + 1
+  }
+  const volumes: Volume[] = []
+  for (const chapter of chapters) {
+    const last = volumes[volumes.length - 1]
+    // A special without a number stays with the chapter before it.
+    const number = Number.isFinite(chapter.number) ? volumeAt(chapter.number) : last?.number ?? 1
+    if (last?.number === number) last.chapters.push(chapter)
+    else volumes.push({ number, chapters: [chapter] })
+  }
+  return volumes
+}
+
+/** A series' volumes, with its own split or another one. */
+export const seriesVolumes = (series: Pick<Series, 'chapters' | 'web'> & { volumeMap?: number[] | null }, volumeMap = series.volumeMap ?? null): Volume[] =>
+  series.web ? buildNumberedVolumes(series.chapters, volumeMap) : buildVolumes(series.chapters, volumeMap)
+
 export const volumeOfChapter = (volumes: Volume[], key: string): Volume | undefined =>
   volumes.find((volume) => volume.chapters.some((chapter) => chapter.key === key))
 
@@ -43,9 +74,10 @@ export function volumesWithoutCover(series: {
   chapters: Chapter[]
   volumeMap?: number[] | null
   customCovers?: Record<string, string>
+  web?: Series['web']
 }): Volume[] {
   const covered = new Set(Object.keys(series.customCovers ?? {}).map(Number))
-  return buildVolumes(series.chapters, series.volumeMap ?? null).filter((volume) => !covered.has(volume.number))
+  return seriesVolumes(series).filter((volume) => !covered.has(volume.number))
 }
 
 /** "Chapters 23–34" / "Chapter 7" */
@@ -58,10 +90,10 @@ export function chapterRangeLabel(volume: Volume): string {
 }
 
 /** Parse "10, 12, 12" into [10, 12, 12]; returns null for empty input. */
-export function parseVolumeMap(text: string): number[] | null {
+export function parseVolumeMap(text: string, allowZero = false): number[] | null {
   const parts = text.split(/[\s,;]+/).filter(Boolean)
   if (!parts.length) return null
   const numbers = parts.map((part) => Number(part))
-  if (numbers.some((n) => !Number.isInteger(n) || n <= 0)) throw new Error('Use whole numbers above zero, separated by commas.')
+  if (numbers.some((n) => !Number.isInteger(n) || n < 0 || (n === 0 && !allowZero))) throw new Error('Use whole numbers above zero, separated by commas.')
   return numbers
 }

@@ -13,7 +13,7 @@ const settle = (page) => page.waitForTimeout(600) // longer than the 360 ms flip
 const { app, page } = await launchApp({})
 await page.emulateMedia({ reducedMotion: 'no-preference' })
 await page.click('.series-card')
-await page.click('.spine:nth-child(4)')
+await page.click('.book:nth-child(4)')
 await page.waitForTimeout(700)
 await page.click('[data-chapter="37"]')
 await rendered(page)

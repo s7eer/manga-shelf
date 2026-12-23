@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { Chapter } from '../../../shared/types'
+import type { Chapter, Series } from '../../../shared/types'
 import type { LookupResult, OnlineSearch, VolumeMapSource } from '../../../shared/online'
 import type { MangaDexSplitFound } from '../../../shared/mangadex'
 import { wholeChapterCount } from '../../../shared/auto-lookup'
-import { buildVolumes, parseVolumeMap } from '../../../shared/volumes'
+import { parseVolumeMap, seriesVolumes } from '../../../shared/volumes'
 import { hasBackend } from '../state/library'
 import { plural } from './common'
 
@@ -31,6 +31,8 @@ interface Props {
   folderName?: string
   aliases?: string[]
   anilistId?: number | null
+  /** Set for a work read from a site: its volumes follow the chapter numbers. */
+  web?: Series['web']
   onApply(result: OnlineApply): void
   onSkip(): void
   onBack?(): void
@@ -55,7 +57,7 @@ const failed = <T,>(): LookupResult<T> => ({ ok: false, error: 'server', message
  * Review panel for "smart add": cover candidates from ComicVine, the chapter split
  * from Wikipedia, both optional. Nothing is applied until the user confirms.
  */
-export function OnlineReview({ mode, title, chapters, currentMap, knownMap, coverPrefix, folderName, aliases, anilistId, onApply, onSkip, onBack }: Props) {
+export function OnlineReview({ mode, title, chapters, currentMap, knownMap, coverPrefix, folderName, aliases, anilistId, web, onApply, onSkip, onBack }: Props) {
   const [phase, setPhase] = useState<Phase>('searching')
   const [filling, setFilling] = useState(false)
   const [search, setSearch] = useState<OnlineSearch | null>(null)
@@ -186,7 +188,7 @@ export function OnlineReview({ mode, title, chapters, currentMap, knownMap, cove
     }
   }, [splitText])
   const effectiveMap = useSplit && parsedSplit.map ? parsedSplit.map : currentMap
-  const volumeCount = useMemo(() => buildVolumes(chapters as Chapter[], effectiveMap).length, [chapters, effectiveMap])
+  const volumeCount = useMemo(() => seriesVolumes({ chapters: chapters as Chapter[], web }, effectiveMap).length, [chapters, effectiveMap, web])
   const wholeChapters = useMemo(() => chapters.filter((c) => Number.isInteger(c.number)).length, [chapters])
 
   const candidates = search?.candidates?.ok ? search.candidates.value : []
@@ -206,7 +208,7 @@ export function OnlineReview({ mode, title, chapters, currentMap, knownMap, cove
     setMessage('')
     const volumeMap = splitReady ? parsedSplit.map! : undefined
     const volumeMapSource = volumeMap ? splitSource ?? 'manual' : undefined
-    const volumeNumbers = buildVolumes(chapters as Chapter[], volumeMap ?? currentMap).map((volume) => volume.number)
+    const volumeNumbers = seriesVolumes({ chapters: chapters as Chapter[], web }, volumeMap ?? currentMap).map((volume) => volume.number)
     let covers: Record<string, string> = {}
     let failedCovers = 0
     if (coversReady && selected !== null) {

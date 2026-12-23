@@ -4,12 +4,15 @@ import { useLibrary, volumesOf } from '../state/library'
 import { useNav } from '../state/nav'
 import { prefersReducedMotion } from '../state/motion'
 import { Cover, plural } from './common'
+import { Icon } from './icons'
+import { sourceName, useSourceList } from '../state/sources'
 import { MissingFolder } from './MissingFolder'
 
 export function SeriesCard({ series }: { series: Series }) {
   const { navigate } = useNav()
   const { missingSeries } = useLibrary()
   const ref = useRef<HTMLButtonElement>(null)
+  const { sources } = useSourceList()
   const volumes = volumesOf(series)
   const missing = missingSeries.has(series.id)
   const newCount = series.newChapters?.length ?? 0
@@ -44,6 +47,7 @@ export function SeriesCard({ series }: { series: Series }) {
             <span className="card-meta">
               {plural(volumes.length, 'volume')} &#183; {plural(series.chapters.length, 'chapter')}
             </span>
+            {series.web && sources.length > 0 && <span className="card-site" dir="auto"><Icon name="globe" size={13} />{sourceName(sources, series.web.sourceId)}</span>}
             {newCount > 0 && <span className="card-new" data-testid="card-new">{newCount} new</span>}
             {missing && <span className="card-missing">Folder not found</span>}
           </span>

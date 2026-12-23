@@ -8,7 +8,7 @@ const sample = async () => {
   const priv = metrics.reduce((s, m) => s + (m.memory.privateBytes ?? 0), 0) / 1024
   return { ws: Math.round(ws), priv: Math.round(priv) }
 }
-await page.click('.series-card'); await page.click('.spine:nth-child(1)')
+await page.click('.series-card'); await page.click('.book:nth-child(1)')
 await page.click('[data-chapter="1"]')
 await page.waitForSelector('#spread .page-host canvas')
 let peakWs = 0, peakPriv = 0

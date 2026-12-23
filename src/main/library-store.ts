@@ -126,7 +126,26 @@ function normalizeSeries(raw: unknown, report?: NormalizationReport): Series | n
     customCovers: isObject(raw.customCovers)
       ? Object.fromEntries(Object.entries(raw.customCovers).filter((e): e is [string, string] => /^\d+$/.test(e[0]) && typeof e[1] === 'string'))
       : undefined,
-    ...(anilist ? { anilist } : {})
+    ...(anilist ? { anilist } : {}),
+    ...normalizeWebOrigin(raw.web, report)
+  }
+}
+
+/** Where a web work comes from. Without a site and an address the series cannot be read. */
+function normalizeWebOrigin(raw: unknown, report?: NormalizationReport): Pick<Series, 'web'> {
+  if (raw === undefined) return {}
+  if (!isObject(raw) || !isSourceId(raw.sourceId) || !nonEmptyString(raw.url) || !/^https?:\/\//i.test(raw.url)) {
+    reportWarning(report, 'the site of a web series was incomplete')
+    return {}
+  }
+  return {
+    web: {
+      sourceId: raw.sourceId,
+      url: raw.url,
+      thumbnail: nonEmptyString(raw.thumbnail) ? raw.thumbnail : null,
+      shelved: raw.shelved === true,
+      checkedAt: num(raw.checkedAt) ?? 0
+    }
   }
 }
 

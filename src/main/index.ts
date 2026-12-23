@@ -29,6 +29,7 @@ import { MANGADEX_MIN_INTERVAL_MS, type MangaDexFillInput, type MangaDexSplitInp
 import { isPathInside, resolveUpscalerLocation, UpscalerEngine } from './upscaler'
 import { UpscaleJobManager } from './upscale-jobs'
 import { EnhanceCache } from './enhance-cache'
+import { prepareCover } from './cover-image'
 import { registerTranslation } from './translate-ipc'
 import { EnhanceManager } from './enhance'
 import { describeError } from '../shared/errors'
@@ -167,6 +168,8 @@ const trackRoots = (library: Library) => {
   allowedRoots.clear()
   libraryRoots.clear()
   for (const series of library.series) {
+    // A work read from a site has no folder to allow or watch.
+    if (series.web) continue
     const key = rootKey(series.rootPath)
     allowedRoots.add(key)
     libraryRoots.add(key)
@@ -364,7 +367,7 @@ function focusMainWindow(): void {
 /** Root paths that are missing now; the shelf marks those series instead of showing a raw 404. */
 async function missingSeriesFor(library: Library): Promise<string[]> {
   const checks = await Promise.all(library.series.map(async (series) =>
-    (await directoryExists(series.rootPath)) ? null : series.id))
+    series.web || (await directoryExists(series.rootPath)) ? null : series.id))
   return checks.filter((id): id is string => id !== null)
 }
 
@@ -995,6 +998,7 @@ function registerIpc({ updates, openRelease }: UpdateRuntime): void {
     const full = resolve(folder)
     const library = store.load().library
     for (const series of library.series) {
+      if (series.web) continue
       const root = resolve(series.rootPath)
       if (full === root || isPathInside(root, full)) {
         throw new Error('Choose a folder outside your manga folders. Nothing is ever written inside them.')
@@ -1326,6 +1330,7 @@ function normalizeMangaDexSplit(raw: unknown): MangaDexSplitInput | null {
       : {}),
     ...(aliases?.length ? { aliases } : {}),
     ...(Number.isSafeInteger(anilistId) && anilistId > 0 ? { anilistId } : {}),
+    ...(value.numbered === true ? { numbered: true } : {}),
     chapterNumbers
   }
 }
@@ -1343,6 +1348,15 @@ function registerMangaDexIpc(): void {
       console.error('MangaDex cover lookup failed', error)
       return lookupFailure(classifyError(error))
     }
+  })
+  ipcMain.handle('mangadex:sharpen-covers', async (_event, raw) => {
+    const input = normalizeMangaDexFill(raw)
+    const files = (raw as { files?: unknown } | null)?.files
+    if (!input || !files || typeof files !== 'object') return lookupFailure('server')
+    return mangaDex.sharpenCovers({
+      ...input,
+      files: Object.fromEntries(Object.entries(files).filter((entry): entry is [string, string] => typeof entry[1] === 'string'))
+    }).catch((error) => lookupFailure(classifyError(error)))
   })
   ipcMain.handle('mangadex:volume-split', async (_event, raw) => {
     const input = normalizeMangaDexSplit(raw)
@@ -1536,6 +1550,7 @@ if (!hasInstanceLock) {
       mangaDex = new MangaDexService({
         directory: userData,
         covers,
+        prepareCover,
         client: new MangaDexClient({
           fetch: process.env.MANGA_SHELF_MANGADEX_OFF === '1'
             ? async () => { throw new TypeError('fetch failed', { cause: { code: 'ENOTFOUND' } }) }

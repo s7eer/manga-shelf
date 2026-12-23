@@ -126,11 +126,11 @@ await page.keyboard.press('Escape')
 await page.waitForTimeout(600)
 ok(await page.locator('.shell.is-fullscreen').count() === 0 && await page.locator('.source-reader-stage').count() === 1, 'Esc leaves fullscreen, the reader stays open')
 
-// 9) The shortcut sheet lists the reader keys (no bookmark key: web chapters have none).
+// 9) The shortcut sheet lists the reader keys (bookmarks included).
 await page.keyboard.press('Shift+Slash')
 await page.waitForSelector('#reader-help[open]', { timeout: 3000 }).catch(() => {})
 const keys = (await page.locator('#reader-help kbd').allTextContents()).map((key) => key.trim())
-ok(['F', 'E', '0', 'Home', 'End'].every((key) => keys.includes(key)) && !keys.includes('B'), `shortcut sheet keys: ${keys.join(' ')}`)
+ok(['F', 'E', '0', 'Home', 'End'].every((key) => keys.includes(key)) && keys.includes('B'), `shortcut sheet keys: ${keys.join(' ')}`)
 await page.keyboard.press('Escape')
 await page.waitForSelector('#reader-help:not([open])', { state: 'attached', timeout: 3000 }).catch(() => {})
 

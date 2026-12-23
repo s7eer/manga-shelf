@@ -151,7 +151,9 @@ export function useThumbnail(
   size: ThumbnailSize = 'cover'
 ): string | null {
   useThumbVersion()
-  const name = series && chapter ? thumbName(series.id, chapter, size) : null
+  // A web work is not on disk: the site's own cover stands in for page 1.
+  const web = series?.web
+  const name = series && chapter && !web ? thumbName(series.id, chapter, size) : null
   const [visible, setVisible] = useState(!ref)
 
   useEffect(() => {
@@ -173,6 +175,7 @@ export function useThumbnail(
     void ensureThumbnail(series, chapter, size)
   }, [visible, series, chapter, name, size])
 
+  if (web) return web.thumbnail && chapter ? `manga://web/${encodeURIComponent(web.thumbnail)}` : null
   return name && known.has(name) ? thumbUrl(name) : null
 }
 

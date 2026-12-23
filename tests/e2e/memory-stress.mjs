@@ -34,7 +34,7 @@ const rendered = () => page.waitForFunction(() => {
 await page.waitForSelector('.series-card')
 await sample('library')
 await page.click('.series-card')
-await page.click('.spine:nth-child(1)')
+await page.click('.book:nth-child(1)')
 await page.click('[data-chapter="1"]')
 await rendered()
 await page.keyboard.press('Home')

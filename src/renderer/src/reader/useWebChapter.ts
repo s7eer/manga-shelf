@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import type { SourceChapter, SourceId } from '../../../shared/sources'
+import type { SourceChapter, SourceId, SourceMangaDetails } from '../../../shared/sources'
 import { hasBackend } from '../state/library'
 
 export interface WebChapterState {
@@ -51,6 +51,8 @@ export function useWebChapter(sourceId: SourceId, chapterUrl: string): WebChapte
 }
 
 export interface WebWork {
+  /** The work's page, once it has loaded. */
+  details: SourceMangaDetails | null
   title: string | null
   chapters: SourceChapter[] | null
 }
@@ -61,14 +63,14 @@ export interface WebWork {
  * arriving from the work page. A failure only hides chapter navigation.
  */
 export function useWebWork(sourceId: SourceId, mangaUrl: string): WebWork {
-  const [work, setWork] = useState<WebWork>({ title: null, chapters: null })
+  const [work, setWork] = useState<WebWork>({ details: null, title: null, chapters: null })
   useEffect(() => {
     if (!hasBackend()) return
     let cancelled = false
     window.mangaShelf
       .sourceManga(sourceId, mangaUrl)
       .then((result) => {
-        if (!cancelled && result.ok) setWork({ title: result.value.title, chapters: result.value.chapters })
+        if (!cancelled && result.ok) setWork({ details: result.value, title: result.value.title, chapters: result.value.chapters })
       })
       .catch(() => {
         // Chapter navigation stays hidden; reading still works.

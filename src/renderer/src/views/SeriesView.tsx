@@ -6,6 +6,9 @@ import { presentError } from '../../../shared/errors'
 import { hasBackend, isVolumeFinished, readSet, useLibrary, volumesOf } from '../state/library'
 import { useUpscaling } from '../state/upscaling'
 import { useNav } from '../state/nav'
+import { sourceName, useSourceList } from '../state/sources'
+import { useSharpCovers } from '../state/sharp-covers'
+import { readRoute, useWebRefresh } from '../state/web-library'
 import { useVolumeCover } from '../pdf/thumbnails'
 import { friendlyMessage } from '../pdf/sources'
 import { queueMetadataScan } from '../pdf/metadataScanner'
@@ -18,22 +21,21 @@ import { SeriesAbout } from '../components/SeriesAbout'
 import { VolumeChapters } from '../components/VolumeChapters'
 import { VolumeShelf } from '../components/VolumeShelf'
 
-/** The volume to pull out on arrival: where reading stopped, else the first unfinished one. */
+/** The volume to choose on arrival: where reading stopped, else the first unfinished one. */
 function startVolume(volumes: Volume[], progress: Progress | undefined, read: Set<string>): Volume | undefined {
   return volumes.find((volume) => progress && volume.chapters.some((chapter) => chapter.key === progress.chapterKey))
     ?? volumes.find((volume) => !isVolumeFinished(volume, read)) ?? volumes[0]
 }
 
-/** One series: its shelf, and the chapters of the volume pulled out of it. */
+/** One series: its shelf, and the chapters of the chosen volume. */
 export function SeriesView({ seriesId, volumeNumber }: { seriesId: string; volumeNumber?: number }) {
   const { library } = useLibrary()
-  const index = library.series.findIndex((entry) => entry.id === seriesId)
-  const series = library.series[index]
+  const series = library.series.find((entry) => entry.id === seriesId)
   if (!series) return <p className="micro">This series is no longer in your library.</p>
-  return <SeriesPage series={series} light={index % 2 === 0} volumeNumber={volumeNumber} />
+  return <SeriesPage series={series} volumeNumber={volumeNumber} />
 }
 
-function SeriesPage({ series, light, volumeNumber }: { series: Series; light: boolean; volumeNumber?: number }) {
+function SeriesPage({ series, volumeNumber }: { series: Series; volumeNumber?: number }) {
   const { library, setChapterMeta, setCustomCover, missingSeries } = useLibrary()
   const { startChapter, startMany } = useUpscaling()
   const { navigate, replace, home } = useNav()
@@ -51,6 +53,12 @@ function SeriesPage({ series, light, volumeNumber }: { series: Series; light: bo
     if (volume) queueMetadataScan(series, volume.chapters, (chapterKey, variant, meta) => setChapterMeta(series.id, chapterKey, variant, meta))
   }, [series, volume?.number, setChapterMeta]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  // A work read from a site: see whether it has new chapters.
+  const refreshWeb = useWebRefresh()
+  useEffect(() => { void refreshWeb(series) }, [series.id, refreshWeb]) // eslint-disable-line react-hooks/exhaustive-deps
+  const { sources } = useSourceList()
+
+  const sharpening = useSharpCovers(series, volume?.number ?? 1)
   const newCount = series.newChapters?.length ?? 0
   const bookmark = volume && progress && volume.chapters.some((chapter) => chapter.key === progress.chapterKey) ? progress : null
 
@@ -58,7 +66,7 @@ function SeriesPage({ series, light, volumeNumber }: { series: Series; light: bo
   const choose = (number: number) => { setError(''); replace({ name: 'shelf', seriesId: series.id, volume: number }) }
   const openChapter = (chapterKey: string, page: number, variant: string | null, focusKey: string) => {
     if (volume) replace({ name: 'shelf', seriesId: series.id, volume: volume.number })
-    navigate({ name: 'reader', seriesId: series.id, chapterKey, page, variant }, { focusKey })
+    navigate(readRoute(series, chapterKey, page, variant), { focusKey })
   }
 
   const guard = async (work: () => Promise<void>, describe: (cause: unknown) => string) => {
@@ -95,6 +103,8 @@ function SeriesPage({ series, light, volumeNumber }: { series: Series; light: bo
           <p className="series-meta" id="shelf-count">
             {plural(volumes.length, 'volume')} &#183; {plural(series.chapters.length, 'chapter')}
             {newCount > 0 && <span className="shelf-new-count" data-testid="shelf-new-count"> &#183; {newCount} new</span>}
+            {series.web && sources.length > 0 && <span data-testid="series-site"> &#183; read from <bdi>{sourceName(sources, series.web.sourceId)}</bdi></span>}
+            {sharpening && <span role="status" data-testid="sharpening"> &#183; getting full-size covers, {sharpening.done} of {sharpening.total}</span>}
           </p>
         </div>
         <div className="detail-actions">
@@ -108,6 +118,9 @@ function SeriesPage({ series, light, volumeNumber }: { series: Series; light: bo
               {bookmark ? 'Resume' : `Read volume ${volume.number}`} <span aria-hidden="true">&#8594;</span>
             </button>
           )}
+          {series.web && (
+            <button type="button" className="reader-control" data-focus-key="site-page" onClick={() => navigate({ name: 'source-manga', sourceId: series.web!.sourceId, url: series.web!.url })}>Site page</button>
+          )}
           <button type="button" className="reader-control" onClick={() => setSettings(true)} data-focus-key="series-settings">Series settings</button>
           {hasBackend() && volume && (
             <details className="more-menu" id="detail-more" ref={menu}>
@@ -115,12 +128,14 @@ function SeriesPage({ series, light, volumeNumber }: { series: Series; light: bo
               <div className="more-items">
                 <button type="button" className="reader-control" onClick={() => void chooseCover()}>Choose cover image&#8230;</button>
                 {series.customCovers?.[String(volume.number)] && (
-                  <button type="button" className="reader-control" onClick={() => { menu.current?.removeAttribute('open'); setCustomCover(series.id, volume.number, null) }}>Use page 1</button>
+                  <button type="button" className="reader-control" onClick={() => { menu.current?.removeAttribute('open'); setCustomCover(series.id, volume.number, null) }}>{series.web ? 'Use the site’s cover' : 'Use page 1'}</button>
                 )}
+                {!series.web && <>
                 <button type="button" className="reader-control" id="upscale-volume" onClick={() => void upscaleVolume()} title="Upscale every chapter in this volume into a separate edition">
                   Upscale whole volume (slow)
                 </button>
                 <p className="more-note">Makes a separate upscaled copy that takes minutes per chapter. For sharper pages right away, turn on Enhance in the reader.</p>
+                </>}
               </div>
             </details>
           )}
@@ -130,7 +145,7 @@ function SeriesPage({ series, light, volumeNumber }: { series: Series; light: bo
       {volume ? (
         <>
           <VolumeShelf
-            series={series} volumes={volumes} chosen={volume.number} light={light} onChoose={choose}
+            series={series} volumes={volumes} chosen={volume.number} onChoose={choose}
             onDropCover={hasBackend() ? (file) => void applyCover(window.mangaShelf.pathForFile(file)) : undefined}
           />
           {error && <p className="dialog-error" role="alert" data-testid="upscale-error">{error}</p>}

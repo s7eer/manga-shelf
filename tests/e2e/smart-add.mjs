@@ -107,8 +107,8 @@ ok(settingsMessage.includes('15 covers set') && settingsMessage.includes('volume
 ok(await page.inputValue('#settings-dialog textarea') === EDITED.join(', '), 'the settings field shows the new split')
 await page.click('#settings-dialog button[type=submit]')
 await page.waitForTimeout(900)
-ok(await page.locator('.spine').count() === 15 && await page.locator('.spine.has-art').count() === 15,
-  `shelf shows 15 volumes with official covers (${await page.locator('.spine.has-art').count()}/${await page.locator('.spine').count()})`)
+ok(await page.locator('.book').count() === 15 && await page.locator('.book.has-art').count() === 15,
+  `shelf shows 15 volumes with official covers (${await page.locator('.book.has-art').count()}/${await page.locator('.book').count()})`)
 library = await savedLibrary(page, USER_DATA)
 const covers = library.series[0].customCovers ?? {}
 ok(JSON.stringify(library.series[0].volumeMap) === JSON.stringify(EDITED), 'library.json has the edited map')

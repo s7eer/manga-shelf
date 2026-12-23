@@ -21,8 +21,8 @@ const progress = () => { const l = JSON.parse(readFileSync(path, 'utf8')); retur
 async function openChapter37(app, page) {
   await page.waitForSelector('.series-card')
   await page.click('.series-card')
-  await page.waitForSelector('.spine')
-  await page.click('.spine:nth-child(4)')
+  await page.waitForSelector('.book')
+  await page.click('.book:nth-child(4)')
   await page.waitForSelector('[data-chapter="37"]')
   await page.click('#read')
 }

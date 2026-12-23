@@ -88,9 +88,9 @@ await page.waitForFunction(() => !document.querySelector('#add-dialog')?.open, n
 await page.waitForSelector('.series-card', { timeout: 15000 })
 await page.waitForTimeout(800)
 await page.click('.series-card')
-await page.waitForSelector('.spine', { timeout: 15000 })
-ok(await page.locator('.spine').count() === 16, `the split made 16 volumes (${await page.locator('.spine').count()})`)
-ok(await page.locator('.spine.has-art').count() === 16, `every spine got a cover (${await page.locator('.spine.has-art').count()})`)
+await page.waitForSelector('.book', { timeout: 15000 })
+ok(await page.locator('.book').count() === 16, `the split made 16 volumes (${await page.locator('.book').count()})`)
+ok(await page.locator('.book.has-art').count() === 16, `every volume got a cover (${await page.locator('.book.has-art').count()})`)
 await shot(page, 'mangadex-shelf')
 
 let library = await savedLibrary(page)

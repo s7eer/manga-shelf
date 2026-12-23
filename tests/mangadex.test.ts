@@ -416,6 +416,45 @@ describe('MangaDex cover fill', () => {
     expect(Object.keys(cache.covers)).toContain(MANGA.id)
   })
 
+  it('swaps only its own 512-pixel copies for the full pictures', async () => {
+    /** The start of a JPEG file that says it is this wide. */
+    const jpeg = (width: number, mark: number) => {
+      const bytes = new Uint8Array(64).fill(mark)
+      bytes.set([0xff, 0xd8, 0xff, 0xc0, 0, 17, 8, 3, 0x20, width >> 8, width & 255, 3])
+      return bytes
+    }
+    const dir = tempDir()
+    const log: string[] = []
+    const store = new CoverStore(join(dir, 'covers'))
+    const spineSides: boolean[] = []
+    const service = new MangaDexService({
+      directory: dir,
+      covers: store,
+      now: () => 1000,
+      prepareCover: (_bytes, spineRight) => { spineSides.push(spineRight); return { bytes: jpeg(1400, 9), width: 1400 } },
+      client: new MangaDexClient({ fetch: fetcher(log), minIntervalMs: 0, now: () => 0, sleep: async () => {} })
+    })
+    const files = {
+      '1': await store.importBytes('series-6', 1, jpeg(512, 1)),
+      '2': await store.importBytes('series-6', 2, jpeg(630, 2)), // the reader's own picture
+      '3': await store.importBytes('series-6', 3, PNG),
+      '9': await store.importBytes('series-6', 9, jpeg(512, 3)) // not on MangaDex
+    }
+    const result = await service.sharpenCovers({ seriesId: 'series-6', title: 'TokyoGhoulRe', volumes: [1, 2, 3, 9], files })
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(Object.keys(result.value.covers)).toEqual(['1'])
+    expect(result.value.small).toBe(2)
+    expect(await store.jpegWidth(result.value.covers['1'])).toBe(1400)
+    expect(spineSides).toEqual([true])
+    expect(log.filter((line) => line.includes('/covers/'))).toHaveLength(1)
+    expect(log.some((line) => line.endsWith('v1-ja.png'))).toBe(true)
+    expect(await store.jpegWidth('../state.json')).toBeNull()
+
+    const again = await service.sharpenCovers({ seriesId: 'series-6', title: 'TokyoGhoulRe', volumes: [1], files: result.value.covers })
+    expect(again).toEqual({ ok: true, value: { covers: {}, small: 0 } })
+  })
+
   it('answers offline quietly and reuses the cached search', async () => {
     const dir = tempDir()
     const log: string[] = []

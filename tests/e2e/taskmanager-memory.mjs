@@ -15,7 +15,7 @@ const rendered = () => page.waitForFunction(() => {
   return boxes.length > 0 && boxes.every((b) => b.querySelector('.page-host canvas'))
 }, null, { timeout: 20000 }).catch(() => {})
 
-await page.click('.series-card'); await page.click('.spine:nth-child(1)'); await page.click('[data-chapter="1"]')
+await page.click('.series-card'); await page.click('.book:nth-child(1)'); await page.click('[data-chapter="1"]')
 await rendered(); await page.keyboard.press('Home'); await page.keyboard.press('0')
 await page.keyboard.press('f'); await page.waitForTimeout(1000)
 for (let i = 0; i < 3; i++) { await page.keyboard.press('+'); await page.waitForTimeout(250) }

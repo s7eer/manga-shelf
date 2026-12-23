@@ -109,7 +109,7 @@ try {
   ok(JSON.stringify(saved.series[0].editions) === JSON.stringify([{ name: 'Color', path: EDITION }]), 'library.json stores the edition folder with the series')
 
   // 2) The edition shows as a variant; opening it serves the colour pages.
-  await page.click('.spine:nth-child(1)')
+  await page.click('.book:nth-child(1)')
   await page.waitForSelector('[data-chapter="1"]')
   const row1 = page.locator('.chapter-row').filter({ has: page.locator('[data-chapter="1"]') })
   const row2 = page.locator('.chapter-row').filter({ has: page.locator('[data-chapter="2"]') })
@@ -128,7 +128,7 @@ try {
 
   // The choice is remembered by the chapter button and the reader toolbar.
   await backToShelf(page)
-  await page.click('.spine:nth-child(1)')
+  await page.click('.book:nth-child(1)')
   await page.waitForSelector('[data-chapter="1"]')
   await openChapterFromDetail(page)
   ok((await page.textContent('#reader-title')).includes('Color'), 'reopening the chapter keeps the remembered Color edition')
@@ -142,7 +142,7 @@ try {
   await page.waitForSelector('.series-card')
   await page.click('.series-card')
   await page.waitForSelector('button:has-text("Series settings")')
-  await page.click('.spine:nth-child(1)')
+  await page.click('.book:nth-child(1)')
   await page.waitForSelector('[data-chapter="1"]')
   await openChapterFromDetail(page)
   ok((await page.textContent('#reader-title')).includes('Color'), 'after a restart the remembered Color edition reopens')
@@ -168,7 +168,7 @@ try {
   await page.keyboard.press('Escape')
   await page.waitForFunction(() => !document.querySelector('#settings-dialog')?.hasAttribute('open'), null, { timeout: 10000 })
 
-  await page.click('.spine:nth-child(1)')
+  await page.click('.book:nth-child(1)')
   await page.waitForSelector('[data-chapter="1"]')
   ok(await page.locator('.chapter-row').filter({ has: page.locator('[data-chapter="1"]') }).locator('.chapter-variant').count() === 0,
     'rescan removes the missing Color edition from chapter 1')

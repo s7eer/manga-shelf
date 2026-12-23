@@ -106,11 +106,11 @@ ok(series?.volumeMapSource === 'mangadex', `the split source is recorded (${seri
 ok(series?.chapters.length === 21, `all 21 chapter files are present (${series?.chapters.length})`)
 
 await page.click('.series-card:has-text("Choujin X")')
-await page.waitForSelector('.spine', { timeout: 15000 })
-ok(await page.locator('.spine').count() === 4,
-  `the shelf shows 3 collected volumes plus the uncollected 19-20 (${await page.locator('.spine').count()})`)
-ok(await page.locator('.spine.has-art').count() === 3,
-  `MangaDex filled the covers of the new split (${await page.locator('.spine.has-art').count()})`)
+await page.waitForSelector('.book', { timeout: 15000 })
+ok(await page.locator('.book').count() === 4,
+  `the shelf shows 3 collected volumes plus the uncollected 19-20 (${await page.locator('.book').count()})`)
+ok(await page.locator('.book.has-art').count() === 3,
+  `MangaDex filled the covers of the new split (${await page.locator('.book.has-art').count()})`)
 await shot(page, 'mangadex-volumes-shelf')
 
 await page.click('button:has-text("Series settings")')
@@ -143,7 +143,7 @@ await page.click('button:has-text("Series settings")')
 await page.fill('#settings-dialog textarea', '')
 await page.click('#settings-dialog button[type=submit]')
 await page.waitForFunction(() => !document.querySelector('#settings-dialog')?.open, null, { timeout: 10000 })
-ok(await page.locator('.spine').count() === 2, `the default guess made 2 volumes (${await page.locator('.spine').count()})`)
+ok(await page.locator('.book').count() === 2, `the default guess made 2 volumes (${await page.locator('.book').count()})`)
 
 await page.click('button:has-text("Series settings")')
 ok((await text(page, '[data-testid=volume-source]')).includes('edited by you'), 'the cleared map is still the reader\'s choice')
@@ -171,7 +171,7 @@ library = await waitLibrary(savedLibrary, (lib) => lib.series.find((entry) => en
 series = library.series.find((entry) => entry.title === 'Choujin X')
 ok(series?.volumeMapSource === 'manual', `Undo restores the reader's split and its source (${series?.volumeMapSource})`)
 await page.waitForTimeout(400)
-ok(await page.locator('.spine').count() === 2, `Undo brings the default 2 volumes back (${await page.locator('.spine').count()})`)
+ok(await page.locator('.book').count() === 2, `Undo brings the default 2 volumes back (${await page.locator('.book').count()})`)
 await shot(page, 'mangadex-volumes-undone')
 
 // ---------- 4) Smart add: the review offers the MangaDex split before adding.

@@ -5,6 +5,7 @@
  */
 import { memo, useMemo, useState } from 'react'
 import type { SourceChapter, SourceDownloadJobState } from '../../../shared/sources'
+import { webChapterKey } from '../../../shared/web-series'
 import { cssVars, plural } from './common'
 import { chapterDate, chapterLabel, orderChapters, type ChapterOrder } from './SourceMangaOrder'
 import { useChapterJobs } from './SourceMangaDownloads'
@@ -15,11 +16,14 @@ let sessionOrder: ChapterOrder = 'oldest'
 interface ChaptersProps {
   /** Every chapter, oldest-first. */
   ascending: SourceChapter[]
+  /** Library keys of the chapters read to the end, and the address of the one being read. */
+  read: ReadonlySet<string>
+  current: string | null
   onOpen(chapter: SourceChapter): void
   onDownload(chapter: SourceChapter): void
 }
 
-export function SourceMangaChapters({ ascending, onOpen, onDownload }: ChaptersProps) {
+export function SourceMangaChapters({ ascending, read, current, onOpen, onDownload }: ChaptersProps) {
   const [order, setOrderState] = useState<ChapterOrder>(sessionOrder)
   const jobs = useChapterJobs()
   const chapters = useMemo(() => orderChapters(ascending, order), [ascending, order])
@@ -62,6 +66,8 @@ export function SourceMangaChapters({ ascending, onOpen, onDownload }: ChaptersP
                 <ChapterRow
                   key={chapter.url}
                   chapter={chapter}
+                  isRead={read.has(webChapterKey(chapter))}
+                  isCurrent={current === chapter.url}
                   status={job?.status ?? null}
                   pagesDone={job?.pagesDone ?? 0}
                   pagesTotal={job?.pagesTotal ?? null}
@@ -79,6 +85,8 @@ export function SourceMangaChapters({ ascending, onOpen, onDownload }: ChaptersP
 
 interface RowProps {
   chapter: SourceChapter
+  isRead: boolean
+  isCurrent: boolean
   status: SourceDownloadJobState['status'] | null
   pagesDone: number
   pagesTotal: number | null
@@ -88,13 +96,13 @@ interface RowProps {
 }
 
 /** One chapter: open it in the web reader, or download it. Memoised — lists run to hundreds of rows. */
-const ChapterRow = memo(function ChapterRow({ chapter, status, pagesDone, pagesTotal, error, onOpen, onDownload }: RowProps) {
+const ChapterRow = memo(function ChapterRow({ chapter, isRead, isCurrent, status, pagesDone, pagesTotal, error, onOpen, onDownload }: RowProps) {
   const label = chapterLabel(chapter)
   const date = chapterDate(chapter.dateText)
   return (
-    <li className="source-chapter">
+    <li className={`source-chapter${isRead ? ' is-read' : ''}${isCurrent ? ' is-current' : ''}`}>
       <button type="button" className="source-chapter-open" onClick={() => onOpen(chapter)}>
-        <span className="source-chapter-name" dir="auto">{label}</span>
+        <span className="source-chapter-name" dir="auto">{label}{isRead && <b className="chapter-check" aria-label="read">&#10003;</b>}</span>
         {date && <span className="source-chapter-date" dir="auto">{date}</span>}
       </button>
       <DownloadControl

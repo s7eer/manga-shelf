@@ -71,6 +71,18 @@ export interface MangaDexFillInput {
   volumes: number[]
 }
 
+/** Swap small covers for the largest copies: the volumes, and the file each one has now. */
+export interface MangaDexSharpenInput extends MangaDexFillInput {
+  files: Record<string, string>
+}
+
+export interface MangaDexSharpenResult {
+  /** Volume → new cover file, for the ones that got better. */
+  covers: Record<string, string>
+  /** How many of the asked covers were small copies. */
+  small: number
+}
+
 /** What the renderer asks for a chapter-to-volume split. */
 export interface MangaDexSplitInput {
   title: string
@@ -79,6 +91,8 @@ export interface MangaDexSplitInput {
   anilistId?: number | null
   /** Chapter numbers in the folder; fractional extras such as 31.5 are allowed. */
   chapterNumbers: number[]
+  /** A work read from a site: its volumes go by chapter number. */
+  numbered?: boolean
 }
 
 /** A volume split built from the aggregate endpoint, checked against the folder. */
@@ -336,6 +350,34 @@ export function buildMangaDexVolumeSplit(
   return volumeMap
 }
 
+/**
+ * The same for a work read from a site, whose volumes go by chapter number: every
+ * volume from 1 on must be known and in order, and a volume ends where the next one
+ * begins. Prologue volumes numbered 0.01, 0.02… have no whole chapter and count 0.
+ */
+export function buildNumberedVolumeSplit(volumes: readonly MangaDexAggregateVolume[], lastChapter: number): number[] | null {
+  const sorted = [...volumes].sort((a, b) => a.volume - b.volume)
+  if (!sorted.length || lastChapter < 1) return null
+  const starts: (number | null)[] = []
+  let previous = Number.NEGATIVE_INFINITY
+  for (let index = 0; index < sorted.length; index++) {
+    if (sorted[index].volume !== index + 1 || !sorted[index].chapters.length) return null
+    const chapters = [...sorted[index].chapters].sort((a, b) => a - b)
+    if (chapters[0] <= previous) return null
+    previous = chapters[chapters.length - 1]
+    starts.push(chapters.find((chapter) => Number.isInteger(chapter) && chapter >= 1) ?? null)
+  }
+  const end = Math.floor(previous)
+  const first = starts.find((start) => start !== null)
+  // The numbering has to begin where a site's does, and reach most of what the site has.
+  if (first === undefined || first === null || first > 1 || end < lastChapter * 0.5) return null
+  return starts.map((start, index) => {
+    if (start === null) return 0
+    const next = starts.slice(index + 1).find((later) => later !== null)
+    return (next ?? end + 1) - start
+  })
+}
+
 /** Whole library chapters covered by an aggregate, before sanity checks. */
 function coveredChapters(volumes: readonly MangaDexAggregateVolume[], chapterNumbers: readonly number[]): number {
   const library = new Set(wholeNumbers(chapterNumbers))
@@ -360,7 +402,9 @@ export interface MangaDexChosenSplit {
  */
 export function chooseMangaDexVolumeSplit(
   sources: readonly (readonly MangaDexAggregateVolume[])[],
-  chapterNumbers: readonly number[]
+  chapterNumbers: readonly number[],
+  /** A work read from a site: volumes go by chapter number (see buildNumberedVolumeSplit). */
+  numbered = false
 ): MangaDexChosenSplit | null {
   if (!sources.length) return null
   const candidates: { volumes: MangaDexAggregateVolume[]; order: number }[] = sources.map((volumes, order) => ({
@@ -370,7 +414,9 @@ export function chooseMangaDexVolumeSplit(
   if (sources.length > 1) candidates.push({ volumes: mergeMangaDexAggregates(sources), order: 0 })
   let best: (MangaDexChosenSplit & { order: number }) | null = null
   for (const candidate of candidates) {
-    const volumeMap = buildMangaDexVolumeSplit(candidate.volumes, chapterNumbers)
+    const volumeMap = numbered
+      ? buildNumberedVolumeSplit(candidate.volumes, Math.max(0, ...wholeNumbers(chapterNumbers)))
+      : buildMangaDexVolumeSplit(candidate.volumes, chapterNumbers)
     if (!volumeMap) continue
     const chosen: MangaDexChosenSplit & { order: number } = {
       volumeMap,

@@ -31,6 +31,8 @@ import {
   type MangaDexFillResult,
   type MangaDexManga,
   type MangaDexSplitFound,
+  type MangaDexSharpenInput,
+  type MangaDexSharpenResult,
   type MangaDexSplitInput
 } from '../shared/mangadex'
 import { humanizeTitle, lookupFailure, normalizeTitle, type LookupErrorCode, type LookupResult } from '../shared/online'
@@ -48,6 +50,8 @@ const USER_AGENT = 'MangaShelf/1.1'
 const MAX_JSON = 8 * 1024 * 1024
 const MAX_IMAGE = 15 * 1024 * 1024
 const MAX_PAGES = 5
+/** Width of the copies MangaDex serves for quick loading. */
+const SMALL_COVER = 512
 
 const record = (value: unknown): Record<string, unknown> | null =>
   value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : null
@@ -120,10 +124,11 @@ export class MangaDexClient {
     url: string,
     maxBytes: number,
     accept: string,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    timeoutMs = this.timeoutMs
   ): Promise<{ status: number; bytes: Uint8Array }> {
     for (let attempt = 0; ; attempt++) {
-      const timeout = AbortSignal.timeout(this.timeoutMs)
+      const timeout = AbortSignal.timeout(timeoutMs)
       const combined = signal ? AbortSignal.any([signal, timeout]) : timeout
       let response: Response
       let bytes: Uint8Array
@@ -245,6 +250,12 @@ export class MangaDexClient {
     const full = await this.request(this.coverUrl(mangaId, fileName, false), MAX_IMAGE, 'image/*', signal)
     return full.status === 200 && imageExtension(full.bytes) ? full.bytes : null
   }
+
+  /** The cover as it was uploaded, often several megabytes. */
+  async fullCover(mangaId: string, fileName: string, signal?: AbortSignal): Promise<Uint8Array | null> {
+    const { status, bytes } = await this.request(this.coverUrl(mangaId, fileName, false), MAX_IMAGE * 2, 'image/*', signal, 60_000)
+    return status === 200 && imageExtension(bytes) ? bytes : null
+  }
 }
 
 /* ---------- userData cache ---------- */
@@ -278,6 +289,8 @@ export interface MangaDexServiceOptions {
   directory: string
   client: MangaDexClient
   covers?: CoverStore
+  /** Cuts a full-size cover to what the app keeps (Electron does the work). */
+  prepareCover?: (bytes: Uint8Array, spineRight: boolean) => { bytes: Uint8Array; width: number } | null
   now?: () => number
   onError?: (error: unknown) => void
 }
@@ -287,6 +300,7 @@ export class MangaDexService {
   private readonly directory: string
   private readonly client: MangaDexClient
   private readonly covers?: CoverStore
+  private readonly prepareCover: MangaDexServiceOptions['prepareCover']
   private readonly now: () => number
   private readonly onError: (error: unknown) => void
   private cache: CacheFile = emptyCache()
@@ -295,6 +309,7 @@ export class MangaDexService {
     this.directory = options.directory
     this.client = options.client
     this.covers = options.covers
+    this.prepareCover = options.prepareCover
     this.now = options.now ?? Date.now
     this.onError = options.onError ?? ((error) => console.error('MangaDex lookup failed', error))
     this.cache = this.readCache()
@@ -481,7 +496,7 @@ export class MangaDexService {
         }
       }
       if (!sources.length) return lastError ? lookupFailure(lastError) : { ok: true, value: null }
-      const split = chooseMangaDexVolumeSplit(sources, chapterNumbers)
+      const split = chooseMangaDexVolumeSplit(sources, chapterNumbers, input.numbered === true)
       if (!split) return { ok: true, value: null }
       return {
         ok: true,
@@ -495,6 +510,47 @@ export class MangaDexService {
       }
     } catch (error) {
       return lookupFailure(classifyError(error, signal?.aborted))
+    }
+  }
+
+  /**
+   * Replace covers that are MangaDex's 512-pixel copies by the full pictures. Only a
+   * JPEG exactly that wide is touched, so other covers stay as they are.
+   */
+  async sharpenCovers(input: MangaDexSharpenInput, signal?: AbortSignal): Promise<LookupResult<MangaDexSharpenResult>> {
+    const store = this.covers
+    const prepare = this.prepareCover
+    if (!store || !prepare) return lookupFailure('server')
+    const small: number[] = []
+    for (const volume of input.volumes) if (await store.jpegWidth(input.files[String(volume)] ?? '') === SMALL_COVER) small.push(volume)
+    const covers: Record<string, string> = {}
+    if (!small.length) return { ok: true, value: { covers, small: 0 } }
+    try {
+      let mangas = this.cachedSearch(input.title)
+      if (!mangas) {
+        mangas = await this.client.searchManga(humanizeTitle(input.title).slice(0, 100), signal)
+        this.storeSearch(input.title, mangas)
+      }
+      const match = pickMangaDexManga(mangas, input)
+      if (!match) return { ok: true, value: { covers, small: 0 } }
+      let listed = this.cachedCovers(match.manga.id, small)
+      if (!listed) {
+        listed = await this.client.mangaCovers(match.manga.id, signal)
+        this.storeCovers(match.manga.id, listed)
+      }
+      const chosen = chooseCoverPerVolume(listed)
+      await Promise.all(small.map(async (volume) => {
+        const cover = chosen.get(volume)
+        const bytes = cover && await this.client.fullCover(match.manga.id, cover.fileName, signal).catch((error) => {
+          if (classifyError(error) === 'rate-limited' || classifyError(error) === 'offline') throw error
+          return null
+        })
+        const ready = bytes && prepare(bytes, cover.locale === 'ja')
+        if (ready && ready.width > SMALL_COVER) covers[String(volume)] = await store.importBytes(input.seriesId, volume, ready.bytes)
+      }))
+      return { ok: true, value: { covers, small: small.length } }
+    } catch (error) {
+      return Object.keys(covers).length ? { ok: true, value: { covers, small: small.length } } : lookupFailure(classifyError(error, signal?.aborted))
     }
   }
 

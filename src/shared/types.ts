@@ -1,9 +1,10 @@
 import type { ChapterTranslation, TranslateReply, TranslateRequest, TranslationKey, TranslatorState } from './translate'
 import type { AniListMetadata, AniListProgressInput, AniListQuery, AniListSearchResult, AniListStatus, AniListSyncState } from './anilist'
 import type { ComicVineStatus, CoverDownloadProgress, CoverDownloadResult, LookupResult, OnlineSearch, VolumeMapSource } from './online'
-import type { MangaDexFillInput, MangaDexFillResult, MangaDexSplitFound, MangaDexSplitInput } from './mangadex'
+import type { MangaDexSharpenInput, MangaDexSharpenResult, MangaDexFillInput, MangaDexFillResult, MangaDexSplitFound, MangaDexSplitInput } from './mangadex'
 import type { SourceApi, FollowedWork } from './sources'
 import type { SiteApi } from './sites'
+import type { WebOrigin } from './web-series'
 import type {
   DownloadChapter,
   DownloadFolder,
@@ -99,6 +100,8 @@ export interface Series {
   customCovers?: Record<string, string>
   /** AniList metadata (synopsis, genres, authors, …) and sync preferences. */
   anilist?: AniListMetadata
+  /** Read straight from a site: rootPath and every chapter's `file` are web addresses. */
+  web?: WebOrigin
 }
 
 export interface CoverCandidate {
@@ -524,6 +527,8 @@ export interface MangaShelfApi extends SourceApi, SiteApi {
    * Fill volumes that have no cover yet from MangaDex (the fallback when ComicVine
    * lists only volume 1). The covers are stored and returned, nothing is applied.
    */
+  /** Swap MangaDex's small cover copies for the full pictures. */
+  sharpenCovers(input: MangaDexSharpenInput): Promise<LookupResult<MangaDexSharpenResult>>
   findMissingCovers(input: MangaDexFillInput): Promise<LookupResult<MangaDexFillResult>>
   /**
    * Chapter-to-volume split from MangaDex's aggregate endpoint, checked against the
