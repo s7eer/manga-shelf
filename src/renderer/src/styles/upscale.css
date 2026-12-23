@@ -5,54 +5,54 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
+  gap: var(--s3);
 }
 .chapter-upscale {
   flex: none;
   align-self: center;
-  margin-inline-start: 6px;
-  padding: 2px 6px;
+  margin-inline-start: var(--s2);
+  padding: 2px var(--s2);
   border: 1px dashed var(--dim);
-  border-radius: 3px;
+  border-radius: var(--r-press);
   background: none;
   color: var(--muted);
-  font: 600 12px/1.4 var(--font);
+  font: 600 var(--t-small)/1.35 var(--font);
   white-space: nowrap;
 }
-.chapter-upscale:hover:not(:disabled) { color: var(--text); border-color: var(--rose); }
+.chapter-upscale:hover:not(:disabled) { color: var(--text); border-color: var(--dim); }
 .chapter-upscale:disabled { opacity: .55; cursor: default; }
 
 /* Jobs panel. */
 .app-dialog#upscale-jobs-dialog { width: min(calc(100% - 32px), 560px); }
 .upscale-jobs {
   list-style: none;
-  margin: 14px 0 0;
+  margin: var(--s4) 0 0;
   padding: 0;
   display: grid;
-  gap: 10px;
+  gap: var(--s3);
   max-height: min(52vh, 480px);
   overflow: auto;
 }
 .upscale-job {
   display: grid;
-  gap: 8px;
-  padding: 10px 12px;
+  gap: var(--s2);
+  padding: var(--s3) var(--s3);
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--r-hold);
 }
 .upscale-job-head {
   display: flex;
   justify-content: space-between;
   align-items: baseline;
-  gap: 12px;
+  gap: var(--s3);
 }
 .upscale-job-title { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.upscale-job-title strong { font-size: 14px; }
-.upscale-job-status { color: var(--muted); font: 500 12px/1.4 var(--font); text-align: end; }
-.upscale-bar { height: 5px; border-radius: 3px; background: var(--line); overflow: hidden; }
-.upscale-bar > span { display: block; height: 100%; background: var(--red); transition: width .25s ease; }
+.upscale-job-title strong { font-size: var(--t-plate); }
+.upscale-job-status { color: var(--muted); font: 500 var(--t-small)/1.35 var(--font); text-align: end; }
+.upscale-bar { height: 5px; border-radius: var(--r-press); background: var(--line); overflow: hidden; }
+.upscale-bar > span { display: block; height: 100%; background: var(--red); transition: width var(--move) var(--ease); }
 .upscale-job.status-done .upscale-bar > span { background: var(--leaf); }
 .upscale-job.status-failed .upscale-bar > span { background: var(--rose); }
-.upscale-job-error { margin: 0; font-size: 12px; }
-.upscale-job-actions { display: flex; gap: 8px; }
+.upscale-job-error { margin: 0; font-size: var(--t-small); }
+.upscale-job-actions { display: flex; gap: var(--s2); }
 @media (prefers-reduced-motion: reduce) { .upscale-bar > span { transition: none; } }

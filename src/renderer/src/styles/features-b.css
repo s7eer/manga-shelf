@@ -12,10 +12,10 @@
 .page-scrubber-label {
   justify-self: center;
   min-height: 15px;
-  font: 500 12px/1.4 var(--font);
+  font: 500 var(--t-small)/1.35 var(--font);
   color: var(--red);
   opacity: 0;
-  transition: opacity .12s linear;
+  transition: opacity var(--quick) linear;
   white-space: nowrap;
 }
 .page-scrubber.is-dragging .page-scrubber-label { opacity: 1; }
@@ -35,16 +35,16 @@
   cursor: pointer;
   appearance: none;
   -webkit-appearance: none;
-  border-radius: 3px;
+  border-radius: var(--r-press);
 }
 .page-scrubber-input:focus-visible {
-  outline: 2px solid var(--red);
+  outline: 2px solid var(--text);
   outline-offset: 3px;
-  border-radius: 3px;
+  border-radius: var(--r-press);
 }
 .page-scrubber-input:disabled { opacity: .4; cursor: default; }
 
-.page-scrubber-input::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: var(--edge); }
+.page-scrubber-input::-webkit-slider-runnable-track { height: 4px; border-radius: var(--r-press); background: var(--edge); }
 .page-scrubber-input::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
@@ -55,12 +55,12 @@
   background: var(--red);
   border: 2px solid var(--bg);
   box-shadow: 0 0 0 1px var(--edge);
-  margin-top: -4px;
+  margin-top: calc(var(--s1) * -1);
 }
 .page-scrubber-input:hover::-webkit-slider-thumb,
 .page-scrubber-input:focus-visible::-webkit-slider-thumb { background: var(--text); }
 
-.page-scrubber-input::-moz-range-track { height: 4px; border: 0; border-radius: 2px; background: var(--edge); }
+.page-scrubber-input::-moz-range-track { height: 4px; border: 0; border-radius: var(--r-press); background: var(--edge); }
 .page-scrubber-input::-moz-range-thumb {
   box-sizing: border-box;
   width: 12px;
@@ -85,7 +85,7 @@
   top: 0;
   width: 2px;
   height: 8px;
-  border-radius: 1px;
+  border-radius: var(--r-press);
   background: var(--red);
   box-shadow: 0 0 0 1px var(--bg);
 }
@@ -98,17 +98,17 @@
   width: 26px;
   display: inline-grid;
   place-items: center;
-  padding: 0 0 0 4px;
+  padding: 0 0 0 var(--s1);
   background: none;
   border: 0;
   border-bottom: 1px solid var(--edge);
   color: var(--muted);
-  font: 500 16px/1 var(--font);
+  font: 500 var(--t-name)/1 var(--font);
   cursor: pointer;
   border-radius: 0;
 }
 .bookmark-remove:hover { color: var(--red); }
-.bookmark-remove:focus-visible { outline: 2px solid var(--red); outline-offset: -2px; }
+.bookmark-remove:focus-visible { outline: 2px solid var(--text); outline-offset: -2px; }
 
 @media (prefers-reduced-motion: reduce) {
   .page-scrubber-label { transition: none; }

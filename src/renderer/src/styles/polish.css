@@ -6,38 +6,38 @@
   max-height: min(82vh, 640px);
   overflow: auto;
 }
-.shortcut-dialog .dialog-head { margin-block-end: 8px; }
-.shortcut-groups { display: grid; gap: 18px; margin-block: 16px 14px; }
+.shortcut-dialog .dialog-head { margin-block-end: var(--s2); }
+.shortcut-groups { display: grid; gap: var(--s4); margin-block: var(--s4) var(--s4); }
 .shortcut-heading {
-  margin: 0 0 8px;
-  color: var(--red);
-  font: 700 12px/1.4 var(--font);
+  margin: 0 0 var(--s2);
+  color: var(--muted);
+  font: 700 var(--t-small)/1.35 var(--font);
 }
 .shortcut-list {
   display: grid;
   grid-template-columns: minmax(84px, max-content) 1fr;
   align-items: baseline;
-  gap: 7px 16px;
+  gap: var(--s2) var(--s4);
   margin: 0;
 }
 .shortcut-row { display: contents; }
-.shortcut-list dt { display: flex; flex-wrap: wrap; align-items: center; gap: 3px; }
-.shortcut-list dd { margin: 0; color: var(--soft); font-size: 13px; line-height: 1.4; }
+.shortcut-list dt { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1); }
+.shortcut-list dd { margin: 0; color: var(--soft); font-size: var(--t-note); line-height: 1.4; }
 .shortcut-dialog kbd {
   display: inline-grid;
   place-items: center;
   min-width: 22px;
-  padding: 2px 6px;
+  padding: 2px var(--s2);
   border: 1px solid var(--dim);
   border-block-end-color: var(--edge);
-  border-radius: 4px;
+  border-radius: var(--r-press);
   background: var(--raised);
   color: var(--text);
-  font: 500 11px/1.35 var(--mono);
+  font: 500 var(--t-small)/1.35 var(--mono);
   white-space: nowrap;
 }
-.shortcut-footnote { margin: 0; color: var(--muted); font: 400 12px/1.4 var(--font); }
-.shortcut-dialog .dialog-note { margin-block: 0 4px; }
+.shortcut-footnote { margin: 0; color: var(--muted); font: 400 var(--t-small)/1.35 var(--font); }
+.shortcut-dialog .dialog-note { margin-block: 0 var(--s1); }
 .help-button { min-width: 28px; font-weight: 700; }
 
 @keyframes shortcut-dialog-in {
@@ -45,7 +45,7 @@
   to { opacity: 1; transform: none; }
 }
 @media (prefers-reduced-motion: no-preference) {
-  .shortcut-dialog[open] { animation: shortcut-dialog-in 140ms ease-out; }
+  .shortcut-dialog[open] { animation: shortcut-dialog-in var(--quick) var(--ease); }
 }
 
 /* ---------- Vertical scroll stability ----------

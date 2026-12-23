@@ -1,0 +1,51 @@
+# Design system
+
+Every screen is put together from the same few values and parts, so a new page or a later change
+looks like the rest of the app. The values live in `src/renderer/src/styles/system.css`, the shared
+parts in `src/renderer/src/styles/parts.css`.
+
+`tests/design-system.test.ts` reads every stylesheet and fails when one brings a value of its own:
+a colour, a text size, a corner, a step of space or a length of movement. If a screen really needs
+something new, add it to `system.css` with a name that says what it is for, then use the name.
+
+## Rules
+
+- **Only plates lean.** What can be pressed or chosen leans by `--lean`. Text, covers and pages stay
+  straight. Tight groups (switchers, menus) keep straight plates: leaning ones would cut into each other.
+- **Red is your place.** Where reading stopped, what is on, what went wrong. Never decoration, never
+  the colour of a link, never what something turns into when it is pointed at (unless it removes something).
+- **White is the next step.** One white button on a screen: what most people came to do.
+- **Covers carry the colour.** The app itself stays black, grey and white.
+- **Say what it does.** Buttons are verbs. An error says what happened and gives the way out.
+
+## Values
+
+| For | Names |
+| --- | --- |
+| Colour | by purpose: `--bg`, `--surface`, `--raised`, `--edge`, `--line`; words `--text`, `--soft`, `--muted`, `--dim`; `--red`, `--leaf` (new, ready), `--gold` (waiting for you) |
+| Type | `--t-small` 12, `--t-note` 13, `--t-plate` 14, `--t-body` 15, `--t-name` 17, `--t-head` 24, and the ones that follow the window: `--t-title` (a page), `--t-hero` (the work on Home), `--t-cover` (printed on a cover) |
+| Weight | 400, 500, 600, 700 |
+| Space | `--s1` to `--s7`: 4, 8, 12, 16, 24, 32, 48. Hairlines of 1 or 2px, and whole areas of 60px and up, are written out |
+| Corners | `--r-press` 4 (what is pressed, covers), `--r-hold` 8 (cards, fields), `--r-frame` 12 (banners, dialogs), `--r-round` |
+| Motion | `--quick` .15s (colour), `--move` .35s (things that shift), `--settle` .6s (pages and books), all with `--ease`. Movement that never ends, such as a loading bar, sets its own pace |
+
+`--display` (Dela Gothic One) is for the names of pages and works only. Everything else is `--font`.
+
+## Parts
+
+| Part | Class | Use it for |
+| --- | --- | --- |
+| Plate | `.button` (white, the next step), `.reader-control` (everything else; `.small`, `.danger`) | anything that is pressed |
+| Switcher | `.switcher` | one of a few short words |
+| Choice | `.set-choice` | one of several that need a word of explanation |
+| Switch | `.switch` | on and off |
+| Field | `.field` | typing one line, with what belongs to it at its end |
+| Mark | `.mark` (`.is-new`, `.is-here`) | a word on or beside a work |
+| Work | `.works` > `.work` (`.is-first` = four places large) | a cover and its name |
+| Row | `.row` | a work in a line |
+| Section | `.section`, `.section-top` | a heading, with something at its end |
+| State | `.source-state` | nothing here, did not work |
+| Bone | `.bone` | the shape of what is loading |
+| Strip | `.strip` > `.panel` | choosing one of several places by its picture |
+
+A work card is `components/WorkCard.tsx`; do not draw another one.

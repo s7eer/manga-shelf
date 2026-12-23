@@ -12,6 +12,8 @@ export interface AllSitesSearch {
   results: FoundWork[]
   asked: number
   answered: number
+  /** Sites that answered with at least one work. */
+  had: number
   failed: SourceInfo[]
   search(query: string): void
 }
@@ -51,9 +53,11 @@ export function useAllSitesSearch(sources: SourceInfo[]): AllSitesSearch {
 
   return {
     query,
-    results: query ? mergeResults(query, able.map((source) => source.id), answers) : [],
+    // In the order they answered: a site that comes in late never moves the ones already shown.
+    results: query ? mergeResults(query, Object.keys(answers) as SourceId[], answers) : [],
     asked: query ? able.length : 0,
     answered: Object.keys(answers).length,
+    had: Object.values(answers).filter((answer) => answer && 'items' in answer && answer.items.length > 0).length,
     failed: able.filter((source) => { const answer = answers[source.id]; return !!answer && 'failed' in answer }),
     search
   }
