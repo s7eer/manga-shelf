@@ -11,10 +11,11 @@ const BASE = resolve(ROOT, '.tmp/page-turn')
 const SERIES = join(BASE, 'library', 'Turn Test')
 rmSync(BASE, { recursive: true, force: true })
 
-/** Page n: white, with a red block on its left and a blue one on its right. Their green tells which page it is. */
+/** Page n: white, with a red block on its left and a blue one on its right. Their green tells which page it is.
+    No two pages are exactly the same size, as with real scans. */
 const PAGES = 8
 const green = (page) => page * 24
-const drawn = (page) => drawPng(600, 860, (x, y) => (y < 120 || y > 430 ? [255, 255, 255] : x >= 60 && x < 260 ? [200, green(page), 0] : x >= 340 && x < 540 ? [0, green(page), 200] : [255, 255, 255]))
+const drawn = (page) => drawPng(600 + (page * 5) % 13, 860, (x, y) => (y < 120 || y > 430 ? [255, 255, 255] : x >= 60 && x < 260 ? [200, green(page), 0] : x >= 340 && x < 540 ? [0, green(page), 200] : [255, 255, 255]))
 for (const chapter of ['Chapter 1', 'Chapter 2']) {
   mkdirSync(join(SERIES, chapter), { recursive: true })
   for (let page = 1; page <= PAGES; page++) writeFileSync(join(SERIES, chapter, `${String(page).padStart(2, '0')}.png`), drawn(page))
@@ -94,6 +95,14 @@ ok(was.blocks === 'L1 R1' && was.paper > 250, `before the turn page 1 is on the 
 await hold('ArrowLeft', 0.02)
 let now = await half('right', 'page-turn-start')
 ok(now.blocks === 'L1 R1', `as the page lifts, page 1 is still on the other side: ${now.blocks}`)
+await release()
+await shown('3,4')
+await page.keyboard.press('ArrowRight')
+await shown('1,2')
+await page.waitForTimeout(300)
+await hold('ArrowLeft', 0.37)
+now = await half('right')
+ok(/ R1$/.test(now.blocks), `the old page stays solid beside the leaf that comes down: ${now.blocks}`)
 await release()
 await shown('3,4')
 await page.keyboard.press('ArrowRight')

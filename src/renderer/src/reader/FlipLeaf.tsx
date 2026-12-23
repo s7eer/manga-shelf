@@ -13,7 +13,7 @@ export interface FlipSpec {
   back: HTMLCanvasElement
   /** The old page on the other half. It stays until the leaf lands on it. */
   still: HTMLCanvasElement
-  /** The two spreads differ in size, so the leaf does not cover all of the old page when it lands. */
+  /** The two spreads clearly differ in size, so the leaf does not cover all of the old page when it lands. */
   uneven: boolean
   /** Where the fold is on the new spread, and the size of one side of it. */
   spine: number
@@ -22,13 +22,17 @@ export interface FlipSpec {
   height: number
 }
 
+/** Scans of one chapter differ by a few pixels; only this much more is another size of page. */
+const OTHER_SIZE = 0.06
+const differs = (a: number, b: number): boolean => Math.abs(a - b) > Math.max(a, b) * OTHER_SIZE
+
 /** Take the pictures for a turn from one spread to another. Each side is large enough for both of them. */
 export function makeFlip(id: number, side: Side, from: { layout: Layout } & Printed, to: { layout: Layout } & Printed): FlipSpec {
   const other: Side = side === 'left' ? 'right' : 'left'
   const size = { width: Math.max(from.layout.width, to.layout.width) / 2, height: Math.max(from.layout.height, to.layout.height) }
   return {
     id, side, ...size,
-    uneven: from.layout.width !== to.layout.width || from.layout.height !== to.layout.height,
+    uneven: differs(from.layout.width, to.layout.width) || differs(from.layout.height, to.layout.height),
     spine: to.layout.width / 2,
     top: (to.layout.height - size.height) / 2,
     front: composeHalf(from.layout, side, size, from),
