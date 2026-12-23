@@ -1,5 +1,7 @@
 // ch37 page 6 → restart → hero + Resume; Color toggle; flip/flight animations on/off; modes; next-volume continuation.
-import { launchApp, shot, pageView } from './harness.mjs'
+import { readdirSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { launchApp, shot, pageView, ROOT } from './harness.mjs'
 
 const ok = (cond, label) => { console.log(`${cond ? 'PASS' : 'FAIL'}  ${label}`); if (!cond) process.exitCode = 1 }
 const rendered = (page) => page.waitForFunction(() => {
@@ -37,8 +39,15 @@ await app.close()
 ;({ app, page } = await launchApp({}))
 await page.waitForSelector('#hero-details')
 const hero = `${await page.textContent('#hero-details')} · ${await page.textContent('#hero-page')}`
-ok(hero === 'Chapter 37 · Volume 4 · Page 6 of 19', `hero after restart: "${hero}" / tag ${await page.textContent('#hero-volume')}`)
-await page.waitForSelector('.hero-cover', { timeout: 15000 }).catch(() => {})
+ok(hero === 'Chapter 37 · Volume 4 · Page 6 of 19', `hero after restart: "${hero}"`)
+const openBook = await page.waitForSelector('#hero-book .is-turning img', { timeout: 15000 }).then(() => true).catch(() => false)
+ok(openBook && await page.locator('#hero-book .hero-leaf img').count() === 2, 'the banner is a book lying open at the last two pages that were read')
+ok(await page.locator('.page-ticks i').count() === 19 && await page.locator('.page-ticks .is-read').count() === 5, 'with one stroke for each page of the chapter')
+const lies = await page.evaluate(() => getComputedStyle(document.querySelector('#hero-book .is-turning')).transform)
+await page.hover('#resume')
+await page.waitForTimeout(800)
+ok(await page.evaluate(() => getComputedStyle(document.querySelector('#hero-book .is-turning')).transform) !== lies, 'reaching for Resume lifts its page')
+ok(readdirSync(resolve(ROOT, '.tmp/userdata/open-book')).length > 0, 'its pages are kept for the next start')
 await shot(page, 'progress-hero')
 await page.click('#resume')
 await rendered(page)

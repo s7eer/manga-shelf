@@ -1,3 +1,4 @@
+import type { OpenBookPages } from './open-book'
 import type { TranslatePrefs } from './translate-prefs'
 import type { ScreenHeight } from './upscale-size'
 import type { TranslationSample, ChapterTranslation, TranslateReply, TranslateRequest, TranslationKey, TranslatorId, TranslatorStatus } from './translate'
@@ -619,6 +620,9 @@ export interface MangaShelfApi extends SourceApi, SiteApi {
   forgetTranslation(key: TranslationKey, work: string): Promise<void>
   translatePages(request: TranslateRequest): Promise<TranslateReply>
   cancelTranslation(): void
+  /** The last pages read of a work, as Home shows them. */
+  loadOpenBook(seriesId: string): Promise<OpenBookPages | null>
+  saveOpenBook(seriesId: string, pages: OpenBookPages): Promise<void>
   loadTranslationSample(): Promise<TranslationSample | null>
   saveTranslationSample(sample: TranslationSample): Promise<void>
 }
