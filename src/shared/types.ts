@@ -1,4 +1,4 @@
-import type { ChapterTranslation, TranslateReply, TranslateRequest, TranslationKey, TranslatorState } from './translate'
+import type { ChapterTranslation, TranslateReply, TranslateRequest, TranslationKey, TranslatorId, TranslatorStatus } from './translate'
 import type { AniListMetadata, AniListProgressInput, AniListQuery, AniListSearchResult, AniListStatus, AniListSyncState } from './anilist'
 import type { ComicVineStatus, CoverDownloadProgress, CoverDownloadResult, LookupResult, OnlineSearch, VolumeMapSource } from './online'
 import type { MangaDexSharpenInput, MangaDexSharpenResult, MangaDexFillInput, MangaDexFillResult, MangaDexSplitFound, MangaDexSplitInput } from './mangadex'
@@ -231,6 +231,8 @@ export interface AppSettings {
   autoUpdate: boolean
   /** Reader toggle: sharpen the pages being read with the AI upscaler. Absent = off. */
   enhanceWhileReading?: boolean
+  /** Which AI account translates chapters. Absent = not used yet. */
+  translator?: TranslatorId
   /** AniList application client id (from anilist.co/settings/developer). Not a secret. */
   anilistClientId?: string
   /** The connected AniList account, remembered so Settings can show it without a request. */
@@ -590,11 +592,13 @@ export interface MangaShelfApi extends SourceApi, SiteApi {
   getEnhanceCacheStats(): Promise<EnhanceCacheStats>
   clearEnhanceCache(): Promise<EnhanceCacheStats>
 
-  /* Translation through the reader's own Claude Code. */
-  getTranslatorState(): Promise<TranslatorState>
+  /* Translation through the reader's own Claude Code or Codex. */
+  getTranslatorStatus(): Promise<TranslatorStatus>
+  chooseTranslator(id: TranslatorId): Promise<void>
   loadTranslation(key: TranslationKey): Promise<ChapterTranslation | null>
   saveTranslation(key: TranslationKey, translation: ChapterTranslation): Promise<void>
-  forgetTranslation(key: TranslationKey): Promise<void>
+  /** Also drops the names that chapter brought to its work. */
+  forgetTranslation(key: TranslationKey, work: string): Promise<void>
   translatePages(request: TranslateRequest): Promise<TranslateReply>
   cancelTranslation(): void
 }

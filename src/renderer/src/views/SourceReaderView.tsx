@@ -172,7 +172,7 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, fullscr
     setRetryToken((value) => value + 1)
   }, [])
   const pageReader = useMemo(() => (images ? { sourceUrl: chapterUrl, pageCount: images.length, webImages: images } : null), [images, chapterUrl])
-  const translation = useTranslation(error ? null : pageReader, `${work.title ?? ''}${currentChapter ? `, ${chapterLabel(currentChapter)}` : ''}`, currentPage)
+  const translation = useTranslation(error ? null : pageReader, work.title ?? '', currentChapter ? chapterLabel(currentChapter) : '', currentPage)
   const translatedFor = useCallback((p: number) => (translationStore.showing() ? translationStore.overlay(chapterUrl, p) : undefined), [chapterUrl])
   /** What a page shows right now: its enhanced copy when one is on screen. */
   const enhancedFor = useCallback(

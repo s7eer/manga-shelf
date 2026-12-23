@@ -1,6 +1,6 @@
 import {
-  TILES_PER_REQUEST,
-  type ChapterTranslation, type TranslatedLine, type TranslateFailure, type TranslateTile
+  PAGE_MAX, TILES_PER_REQUEST,
+  type ChapterTranslation, type TranslatedLine, type TranslateFailure, type TranslateTile, type TranslatorId
 } from '../../../shared/translate'
 import { friendlyMessage } from '../pdf/sources'
 import { hasBackend } from '../state/library'
@@ -13,6 +13,12 @@ import { contextFor, onPage, pageOrder, type Slice } from './pages'
  * made, and the pictures laid over the pages. It lives outside the reader, so a
  * chapter goes on being translated while the reader is somewhere else.
  */
+
+/** What is being read, for the names in it. */
+export interface ChapterTitle {
+  work: string
+  chapter: string
+}
 
 export interface ChapterState {
   doc: ChapterTranslation | null
@@ -88,7 +94,7 @@ class TranslationStore {
   }
 
   /** Translate the pages of a chapter that have no translation yet. */
-  async translate(reader: PageReader, title: string, current: number): Promise<void> {
+  async translate(reader: PageReader, { work, chapter }: ChapterTitle, current: number, translator: TranslatorId): Promise<void> {
     if (this.job) return
     const { sourceUrl, pageCount } = reader
     this.job = sourceUrl
@@ -105,7 +111,8 @@ class TranslationStore {
     const send = async (pieces: Piece[]): Promise<void> => {
       if (!pieces.length || this.stopping) return
       const reply = await window.mangaShelf.translatePages({
-        title, tiles: pieces.map((piece) => piece.tile), context: contextFor(doc, pieces[0].page)
+        translator, sourceUrl, work, title: chapter ? `${work}, ${chapter}` : work,
+        tiles: pieces.map((piece) => piece.tile), context: contextFor(doc, pieces[0].page)
       })
       if (!reply.ok) {
         if (reply.reason !== 'cancelled') outcome.failure ??= reply
@@ -133,7 +140,7 @@ class TranslationStore {
       let batch: Piece[] = []
       for (const number of pageOrder(pageCount, current, (page) => !!doc.pages[page])) {
         if (this.stopping) break
-        const page = await openPage(reader, number)
+        const page = await openPage(reader, number, PAGE_MAX[translator])
         const tiles = await pageTiles(page).finally(() => page.close())
         if (!tiles.length) { finish(number, []); continue }
         open.set(number, { left: tiles.length, lines: [] })
@@ -164,9 +171,9 @@ class TranslationStore {
   }
 
   /** Throw a chapter's translation away. */
-  async forget({ sourceUrl, pageCount }: PageReader): Promise<void> {
+  async forget({ sourceUrl, pageCount }: PageReader, work: string): Promise<void> {
     if (this.job === sourceUrl) return
-    await window.mangaShelf.forgetTranslation({ sourceUrl, pageCount })
+    await window.mangaShelf.forgetTranslation({ sourceUrl, pageCount }, work)
     for (const key of [...this.overlays.keys()]) if (key.startsWith(`${sourceUrl}#`)) this.overlays.delete(key)
     this.chapters.delete(sourceUrl)
     this.notify()

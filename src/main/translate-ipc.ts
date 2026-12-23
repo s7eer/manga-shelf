@@ -2,27 +2,40 @@ import { ipcMain } from 'electron'
 import { promises as fsp } from 'node:fs'
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
+import type { TranslatorId } from '../shared/translate'
+import type { AiCommand } from './ai-program'
 import { ClaudeCode, findClaude } from './claude-code'
+import { Codex, findCodex } from './codex'
 import { parseEnhanceSource } from './enhance'
 import { Translator } from './translate'
 
 export interface TranslateIpcOptions {
   userData: string
   isAllowedFile(path: string): boolean
-  /** Development only: a script that answers in place of Claude Code. */
-  fake?: string
+  choice: { get(): TranslatorId | null; set(id: TranslatorId): void }
+  /** Development only: scripts that answer in place of the AI programs. With any, no real one is used. */
+  fakes?: Partial<Record<TranslatorId, string>>
 }
 
 /** Set up chapter translation and its channels. Returns what stops it when the app closes. */
 export function registerTranslation(options: TranslateIpcOptions): () => void {
   const directory = join(options.userData, 'translations')
   mkdirSync(directory, { recursive: true })
-  const { fake } = options
-  // Claude Code runs in this folder of ours: there is no project in it to read.
-  const claude = new ClaudeCode(fake ? () => ({ file: process.execPath, args: [fake], env: { ELECTRON_RUN_AS_NODE: '1' } }) : () => findClaude(), directory)
+  const { fakes } = options
+  const locate = (id: TranslatorId, find: () => AiCommand | null) => (): AiCommand | null => {
+    if (!fakes) return find()
+    const script = fakes[id]
+    return script ? { file: process.execPath, args: [script], env: { ELECTRON_RUN_AS_NODE: '1' } } : null
+  }
+  // The programs run in this folder of ours: there is no project in it to read.
+  const engines = {
+    claude: new ClaudeCode(locate('claude', () => findClaude()), directory),
+    chatgpt: new Codex(locate('chatgpt', () => findCodex()), directory)
+  }
   const translator = new Translator({
     directory,
-    claude,
+    engines,
+    choice: options.choice,
     fileStamp: async (sourceUrl) => {
       const source = parseEnhanceSource(sourceUrl, options.isAllowedFile)
       if (!source) return ''
@@ -30,11 +43,12 @@ export function registerTranslation(options: TranslateIpcOptions): () => void {
       return `${stat.size}:${Math.round(stat.mtimeMs)}`
     }
   })
-  ipcMain.handle('translate:state', () => translator.state())
+  ipcMain.handle('translate:state', () => translator.status())
+  ipcMain.handle('translate:choose', (_event, id: unknown) => translator.choose(id))
   ipcMain.handle('translate:load', (_event, key: unknown) => translator.load(key))
   ipcMain.handle('translate:save', (_event, key: unknown, value: unknown) => translator.save(key, value))
-  ipcMain.handle('translate:forget', (_event, key: unknown) => translator.forget(key))
+  ipcMain.handle('translate:forget', (_event, key: unknown, work: unknown) => translator.forget(key, work))
   ipcMain.handle('translate:pages', (_event, request: unknown) => translator.translate(request))
   ipcMain.on('translate:cancel', () => translator.cancel())
-  return () => claude.stopAll()
+  return () => { for (const engine of Object.values(engines)) engine.stopAll() }
 }

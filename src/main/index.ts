@@ -1654,7 +1654,13 @@ if (!hasInstanceLock) {
           }
         }
       })
-      stopTranslation = registerTranslation({ userData, isAllowedFile, fake: app.isPackaged ? undefined : process.env.MANGA_SHELF_FAKE_CLAUDE || undefined })
+      const fakeAi = { claude: process.env.MANGA_SHELF_FAKE_CLAUDE, chatgpt: process.env.MANGA_SHELF_FAKE_CODEX }
+      stopTranslation = registerTranslation({
+        userData,
+        isAllowedFile,
+        choice: { get: () => settings.get().translator ?? null, set: (id) => { settings.setTranslator(id) } },
+        fakes: !app.isPackaged && (fakeAi.claude || fakeAi.chatgpt) ? fakeAi : undefined
+      })
       // The renderer loads the library (and registers its roots) through library:load,
       // so a temporarily locked library.json shows the retry screen instead of blocking startup.
 

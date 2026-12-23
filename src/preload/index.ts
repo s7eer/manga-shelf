@@ -27,7 +27,7 @@ import type { DownloadChapter, DownloadFolderStatus, DownloadSeriesEvent, Downlo
 import type { ComicVineStatus, CoverDownloadProgress, CoverDownloadResult, LookupResult, OnlineSearch } from '../shared/online'
 import type { MangaDexSharpenInput, MangaDexSharpenResult, MangaDexFillInput, MangaDexFillResult, MangaDexSplitFound, MangaDexSplitInput } from '../shared/mangadex'
 import type { AniListProgressInput, AniListQuery, AniListSearchResult, AniListStatus, AniListSyncState } from '../shared/anilist'
-import type { ChapterTranslation, TranslateReply, TranslatorState } from '../shared/translate'
+import type { ChapterTranslation, TranslateReply, TranslatorStatus } from '../shared/translate'
 import type { SiteCheck, SiteInfo, SiteStep, SiteStepState } from '../shared/sites'
 import type { SourceInfo, SourceListing, SourceMangaDetails, SourceChapterPages, SourceDownloadJobState, SourceDownloadRequest } from '../shared/sources'
 
@@ -189,10 +189,11 @@ const api: MangaShelfApi = {
   },
   getEnhanceCacheStats: () => ipcRenderer.invoke('enhance:cache-stats') as Promise<EnhanceCacheStats>,
   clearEnhanceCache: () => ipcRenderer.invoke('enhance:clear-cache') as Promise<EnhanceCacheStats>,
-  getTranslatorState: () => ipcRenderer.invoke('translate:state') as Promise<TranslatorState>,
+  getTranslatorStatus: () => ipcRenderer.invoke('translate:state') as Promise<TranslatorStatus>,
+  chooseTranslator: (id) => ipcRenderer.invoke('translate:choose', id) as Promise<void>,
   loadTranslation: (key) => ipcRenderer.invoke('translate:load', key) as Promise<ChapterTranslation | null>,
   saveTranslation: (key, translation) => ipcRenderer.invoke('translate:save', key, translation) as Promise<void>,
-  forgetTranslation: (key) => ipcRenderer.invoke('translate:forget', key) as Promise<void>,
+  forgetTranslation: (key, work) => ipcRenderer.invoke('translate:forget', key, work) as Promise<void>,
   translatePages: (request) => ipcRenderer.invoke('translate:pages', request) as Promise<TranslateReply>,
   cancelTranslation: () => ipcRenderer.send('translate:cancel'),
   listSources: () => ipcRenderer.invoke('sources:list') as Promise<SourceInfo[]>,
