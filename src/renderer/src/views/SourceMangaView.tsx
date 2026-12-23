@@ -9,6 +9,7 @@ import { SourceMangaDownloadAll } from '../components/SourceMangaDownloadAll'
 import { SourceMangaSkeleton } from '../components/SourceMangaSkeleton'
 import { useQueueChapters } from '../components/SourceMangaDownloads'
 import { oldestFirst } from '../components/SourceMangaOrder'
+import { OtherSites } from '../components/OtherSites'
 
 /** One work from a web source: details panel, follow toggle and its chapter list. */
 export function SourceMangaView({ sourceId, url }: { sourceId: SourceId; url: string }) {
@@ -103,9 +104,10 @@ export function SourceMangaView({ sourceId, url }: { sourceId: SourceId; url: st
               </button>
             )}
             <SourceMangaDownloadAll ascending={ascending} downloadMany={downloadMany} />
-            <button type="button" className="reader-control" onClick={() => window.mangaShelf.openExternal(url)}>
+            <a className="reader-control" href={url} target="_blank" rel="noreferrer">
               Open on the site <span aria-hidden="true">&#8599;</span>
-            </button>
+            </a>
+            <OtherSites sourceId={sourceId} title={details.title} chapter={null} />
           </>
         )}
       />

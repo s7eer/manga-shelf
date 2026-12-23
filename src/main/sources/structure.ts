@@ -424,6 +424,24 @@ function workTitleOf(root: HtmlElement, workUrl: string): string {
   return plain(bare)
 }
 
+const GENRE_LINK = /\/(?:[a-z]+-)?(?:genres?|tags?|categor(?:y|ies)|تصنيف[^/]*)\/|[?&](?:genres?|tags?|category)(?:\[\])?=/i
+
+/** The work's own genres: the first small group of genre links after its name. Menus list every genre there is. */
+function ownGenres(root: HtmlElement): string[] {
+  const heading = byTag(root, 'h1')[0]?.index ?? 0
+  const groups = new Map<HtmlElement, HtmlElement[]>()
+  for (const link of byTag(root, 'a')) {
+    if (!GENRE_LINK.test(link.attrs.href ?? '')) continue
+    if (closest(link, (element) => /^(?:nav|footer|aside)$/.test(element.tag) || (/^(?:ul|ol|li)$/.test(element.tag) && /menu|nav/i.test(element.attrs.class ?? '')))) continue
+    let holder = link.parent
+    for (let depth = 0; holder?.parent && depth < 3 && byTag(holder, 'a').length === 1; depth++) holder = holder.parent
+    if (holder) groups.set(holder, [...(groups.get(holder) ?? []), link])
+  }
+  const small = [...groups].filter(([, links]) => links.length <= 20)
+  const own = small.find(([holder]) => /genres?-content/.test(holder.attrs.class ?? '')) ?? small.find(([, links]) => links[0].index > heading) ?? small[0]
+  return unique((own?.[1] ?? []).map(textOf).filter((text) => text.length > 1 && text.length < 30)).slice(0, 20)
+}
+
 /** Without og:image: the picture named after the work that is not a link to another one. */
 function ownCover(root: HtmlElement, pageUrl: string, title: string | null): string | null {
   if (!title) return null
@@ -440,10 +458,7 @@ export function findDetails(html: string, pageUrl: string): FoundDetails {
   const root = parseHtml(html)
   const title = workTitleOf(root, pageUrl) || null
   const cover = resolveUrl(metaOf(root, 'og:image') ?? undefined, pageUrl)?.href ?? ownCover(root, pageUrl, title)
-  const genres = unique(byTag(root, 'a')
-    .filter((link) => /\/(?:[a-z]+-)?(?:genres?|tags?|categor(?:y|ies)|تصنيف[^/]*)\/|[?&](?:genres?|tags?|category)(?:\[\])?=/i.test(link.attrs.href ?? ''))
-    .filter((link) => !closest(link, (element) => /^(?:nav|header|footer|aside)$/.test(element.tag) || /menu|sidebar|navbar/i.test(element.attrs.class ?? '')))
-    .map(textOf).filter((text) => text.length > 1 && text.length < 30)).slice(0, 16)
+  const genres = ownGenres(root)
   const summary = findAll(root, (element) => /(?:^|[\s_-])(?:summary__content|synopsis|description|entry-content|story|summary)(?:$|[\s_-])/i.test(`${element.attrs.class ?? ''} ${element.attrs.itemprop ?? ''} ${element.attrs.id ?? ''}`))
     .map(textOf).filter((text) => text.length > 40 && text.length < 3000)[0]
   const description = summary ?? metaOf(root, 'og:description') ?? metaOf(root, 'description')

@@ -17,6 +17,7 @@ import type {
   SourceListing,
   SourceMangaDetails
 } from '../../shared/sources'
+import { isPornTitle, isPornWork } from '../content-filter'
 import type { SourceConnector } from './base'
 
 const DEFAULT_CACHE_TTL_MS = 5 * 60_000
@@ -65,6 +66,13 @@ export class SourceService {
     }
   }
 
+  /** Works whose own page turned out to be pornographic: gone from every later listing. */
+  private readonly refused = new Set<string>()
+
+  private clean(listing: SourceListing): SourceListing {
+    return { ...listing, items: listing.items.filter((item) => !this.refused.has(item.url) && !isPornTitle(item.title)) }
+  }
+
   private noteImages(connector: SourceConnector, urls: Array<string | null>): void {
     for (const url of urls) {
       if (!url) continue
@@ -84,7 +92,7 @@ export class SourceService {
     const connector = this.connector(sourceId)
     if (!connector) return lookupFailure('not-found')
     return this.run(async () => {
-      const listing = await connector.browse(page)
+      const listing = this.clean(await connector.browse(page))
       this.noteImages(connector, listing.items.map((item) => item.thumbnail))
       return listing
     })
@@ -94,7 +102,7 @@ export class SourceService {
     const connector = this.connector(sourceId)
     if (!connector) return lookupFailure('not-found')
     return this.run(async () => {
-      const listing = await connector.search(query)
+      const listing = this.clean(await connector.search(query))
       this.noteImages(connector, listing.items.map((item) => item.thumbnail))
       return listing
     })
@@ -106,7 +114,12 @@ export class SourceService {
     const key = `${sourceId}:${url}`
     const cached = this.cache.get(key)
     if (cached && Date.now() - cached.at < this.cacheTtlMs) return { ok: true, value: cached.value }
-    const result = await this.run(() => connector.details(url))
+    const result = await this.run(async () => {
+      const work = await connector.details(url)
+      if (!isPornWork(work)) return work
+      this.refused.add(url)
+      throw new LookupError('porn')
+    })
     if (result.ok) {
       this.noteImages(connector, [result.value.thumbnail])
       this.cache.set(key, { at: Date.now(), value: result.value })
