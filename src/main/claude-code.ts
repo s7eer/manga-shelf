@@ -1,30 +1,12 @@
-import { spawn, type ChildProcess } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { delimiter, join } from 'node:path'
+import type { TranslateReply, TranslatorState } from '../shared/translate'
+import { AiProgram, jsonLines, type AiCommand, type AiRun } from './ai-program'
+import { claudeArgs, claudeMessage, type Question } from './translate-prompt'
+import { replyFrom, type Engine } from './translate-engine'
 
-/**
- * The person's own Claude Code, used as it is: this module finds the installed
- * program, asks it whether it is signed in, and runs it for one question. The
- * sign-in belongs to Claude Code. Nothing here reads, stores or passes on an
- * account, a password or a token.
- */
-
-export interface ClaudeCommand {
-  file: string
-  /** Arguments that come before ours (tests run a script through Node). */
-  args: string[]
-  env?: Record<string, string>
-}
-
-export interface ClaudeRun {
-  code: number | null
-  stdout: string
-  stderr: string
-  cancelled: boolean
-}
-
-const MAX_OUTPUT = 32 * 1024 * 1024
+/** Translating with the person's own Claude Code, used as it is. */
 
 /** Where the official installers put the program, then PATH. */
 export function claudeCandidates(env: NodeJS.ProcessEnv = process.env, home = homedir()): string[] {
@@ -36,7 +18,7 @@ export function claudeCandidates(env: NodeJS.ProcessEnv = process.env, home = ho
   return [...new Set(found)]
 }
 
-export function findClaude(candidates = claudeCandidates(), exists: (path: string) => boolean = existsSync): ClaudeCommand | null {
+export function findClaude(candidates = claudeCandidates(), exists: (path: string) => boolean = existsSync): AiCommand | null {
   const file = candidates.find((path) => exists(path))
   return file ? { file, args: [] } : null
 }
@@ -50,58 +32,44 @@ export function claudeEnv(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessE
     !/^(ANTHROPIC_|CLAUDE)/i.test(key) || key.toUpperCase() === 'CLAUDE_CONFIG_DIR'))
 }
 
-export class ClaudeCode {
-  private running = new Set<ChildProcess>()
+export class ClaudeCode implements Engine {
+  private readonly program: AiProgram
 
-  constructor(private readonly locate: () => ClaudeCommand | null, private readonly cwd: string) {}
-
-  installed(): boolean {
-    return this.locate() !== null
+  constructor(locate: () => AiCommand | null, cwd: string) {
+    this.program = new AiProgram(locate, cwd, claudeEnv)
   }
 
-  /** Is the program signed in? Null when it is not installed. */
-  async signedIn(): Promise<boolean | null> {
-    if (!this.installed()) return null
-    const result = await this.run(['auth', 'status'], '', 20_000)
+  async state(): Promise<TranslatorState> {
+    if (!this.program.installed()) return 'not-installed'
+    const result = await this.program.run(['auth', 'status'], '', 20_000)
     try {
-      return (JSON.parse(result.stdout) as { loggedIn?: unknown }).loggedIn === true
+      return (JSON.parse(result.stdout) as { loggedIn?: unknown }).loggedIn === true ? 'ready' : 'signed-out'
     } catch {
-      return false
+      return 'signed-out'
     }
   }
 
-  run(args: string[], input: string, timeoutMs: number, signal?: AbortSignal): Promise<ClaudeRun> {
-    const command = this.locate()
-    if (!command) return Promise.reject(new Error('Claude Code is not installed.'))
-    return new Promise((resolve, reject) => {
-      if (signal?.aborted) { resolve({ code: null, stdout: '', stderr: '', cancelled: true }); return }
-      const child = spawn(command.file, [...command.args, ...args], {
-        cwd: this.cwd, env: { ...claudeEnv(), ...command.env }, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe']
-      })
-      this.running.add(child)
-      let stdout = ''
-      let stderr = ''
-      let cancelled = false
-      const stop = (): void => { cancelled = true; child.kill() }
-      const timer = setTimeout(() => { stderr += '\ntimed out'; child.kill() }, timeoutMs)
-      signal?.addEventListener('abort', stop, { once: true })
-      const settle = (): void => {
-        clearTimeout(timer)
-        signal?.removeEventListener('abort', stop)
-        this.running.delete(child)
-      }
-      child.stdout.setEncoding('utf8').on('data', (text: string) => { if (stdout.length < MAX_OUTPUT) stdout += text })
-      child.stderr.setEncoding('utf8').on('data', (text: string) => { if (stderr.length < 20_000) stderr += text })
-      child.on('error', (error) => { settle(); reject(error) })
-      child.on('close', (code) => { settle(); resolve({ code, stdout, stderr, cancelled }) })
-      // The program may end before it has read everything (signed out): that shows in its answer.
-      child.stdin.on('error', () => {})
-      child.stdin.end(input)
-    })
+  async ask(question: Question, timeoutMs: number, signal: AbortSignal): Promise<TranslateReply> {
+    if (!this.program.installed()) return { ok: false, reason: 'not-installed', message: 'Claude Code is not installed on this computer.' }
+    return readClaudeRun(await this.program.run(claudeArgs(question), claudeMessage(question), timeoutMs, signal), question)
   }
 
-  /** Stop everything (the app is closing). */
-  stopAll(): void {
-    for (const child of this.running) child.kill()
+  stopAll(): void { this.program.stopAll() }
+}
+
+/** What a finished run says: the answer, or why there is none. */
+export function readClaudeRun(run: AiRun, question: Pick<Question, 'tiles'>): TranslateReply {
+  if (run.cancelled) return { ok: false, reason: 'cancelled', message: 'Translation stopped.' }
+  const events = jsonLines(run.stdout)
+  const result = events.find((event) => event.type === 'result')
+  if (result && result.is_error !== true) {
+    const reply = replyFrom(result.structured_output || result.result, question.tiles)
+    if (reply) return reply
   }
+  const said = `${typeof result?.result === 'string' ? result.result : ''} ${run.stderr}`
+  const limited = events.some((event) => event.type === 'rate_limit_event' && (event.rate_limit_info as { status?: unknown } | undefined)?.status === 'rejected')
+  if (/log ?in|logged out|sign in|authenticat|401/i.test(said)) return { ok: false, reason: 'signed-out', message: 'Claude Code is not signed in.' }
+  if (limited || /limit reached|usage limit|rate limit|429/i.test(said)) return { ok: false, reason: 'limit', message: 'Your Claude usage limit is reached for now. The pages already translated are kept.' }
+  if (/timed out/.test(run.stderr)) return { ok: false, reason: 'failed', message: 'Claude took too long to answer. Try again.' }
+  return { ok: false, reason: 'failed', message: 'Claude did not return a translation. Try again.' }
 }

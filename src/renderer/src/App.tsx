@@ -6,10 +6,11 @@ import { clearMotion, DOOR, play, prefersReducedMotion } from './state/motion'
 import { LibraryView } from './views/LibraryView'
 import { SeriesView } from './views/SeriesView'
 import { ReaderView } from './views/ReaderView'
+import { SettingsView } from './views/SettingsView'
 import { SourcesView } from './views/SourcesView'
 import { SourceMangaView } from './views/SourceMangaView'
 import { SourceReaderView } from './views/SourceReaderView'
-import { AddDialog, AppSettingsDialog, OnlineReviewDialog, AniListPickerDialog } from './components/Dialogs'
+import { AddDialog, OnlineReviewDialog, AniListPickerDialog } from './components/Dialogs'
 import { BooksIcon } from './components/common'
 import { DownloadMatchDialog } from './components/DownloadMatchDialog'
 import { Rail } from './components/Rail'
@@ -28,11 +29,10 @@ export function App() {
     recovery, startEmptyLibrary, useRecoveryBackup, keepEmptyLibrary, openLibraryFolder,
     downloadMatch, resolveDownloadMatch
   } = useLibrary()
-  const { entry, stack, transition, back, home, navigate } = useNav()
+  const { entry, stack, transition, back, home, navigate, replace } = useNav()
   const updates = useUpdates()
   useWebShelfUpdates()
   const [adding, setAdding] = useState(false)
-  const [settingsOpen, setSettingsOpen] = useState(false)
   const [reviewSeriesId, setReviewSeriesId] = useState<string | null>(null)
   const [aniListSeriesId, setAniListSeriesId] = useState<string | null>(null)
   const [fullscreen, setFullscreenState] = useState(false)
@@ -127,6 +127,9 @@ export function App() {
   else if (route.name === 'library') view = <LibraryView onAdd={() => setAdding(true)} />
   else if (route.name === 'shelf') view = <SeriesView seriesId={route.seriesId} volumeNumber={route.volume} />
   else if (route.name === 'sources') view = <SourcesView initialSourceId={route.sourceId} />
+  else if (route.name === 'settings') view = (
+    <SettingsView section={route.section ?? 'translation'} updates={updates} onSection={(section) => { replace({ name: 'settings', section }); window.scrollTo(0, 0) }} />
+  )
   else if (route.name === 'source-manga') view = <SourceMangaView sourceId={route.sourceId} url={route.url} />
   else if (route.name === 'source-reader') view = (
     <SourceReaderView
@@ -144,6 +147,11 @@ export function App() {
     if (stack.length > 1 && stack[stack.length - 2].route.name === 'sources') back()
     else navigate({ name: 'sources' })
   }
+  const openSettings = () => {
+    if (route.name === 'settings') return
+    if (stack.length > 1 && stack[stack.length - 2].route.name === 'settings') back()
+    else navigate({ name: 'settings' })
+  }
   const updateStatus = updates?.status
   const showUpdate = !fullscreen && updateStatus &&
     (updateStatus.kind === 'ready' || updateStatus.kind === 'available') && !updateStatus.dismissed
@@ -151,14 +159,14 @@ export function App() {
   return (
     <div className={`shell${fullscreen && (route.name === 'reader' || route.name === 'source-reader') ? ' is-fullscreen' : ''}`}>
       <Rail
-        section={inSources ? 'sources' : 'library'}
+        section={inSources ? 'sources' : route.name === 'settings' ? 'settings' : 'library'}
         onLogo={() => {
           if (stack.length > 1) home()
           else window.scrollTo({ top: 0, behavior: prefersReducedMotion() ? 'auto' : 'smooth' })
         }}
         onLibrary={() => { if (stack.length > 1) home() }}
         onBrowse={openBrowse}
-        onSettings={() => setSettingsOpen(true)}
+        onSettings={openSettings}
       />
       <main id="scene">
         <section
@@ -203,7 +211,6 @@ export function App() {
         </div>
       )}
       <AddDialog open={adding} onClose={() => setAdding(false)} />
-      <AppSettingsDialog open={settingsOpen} onClose={() => setSettingsOpen(false)} updates={updates} />
       <UpscaleJobsPanel />
       <SourceDownloadsPanel />
       <OnlineReviewDialog seriesId={reviewSeriesId} open={!!reviewSeriesId} onClose={() => setReviewSeriesId(null)} />

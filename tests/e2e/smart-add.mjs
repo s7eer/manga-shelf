@@ -4,7 +4,7 @@
 // failure that still lets the manga be added. The manga folder is only read.
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { launchApp, ROOT, shot } from './harness.mjs'
+import { launchApp, ROOT, shot, openSettings } from './harness.mjs'
 
 const ok = (cond, label) => { console.log(`${cond ? 'PASS' : 'FAIL'}  ${label}`); if (!cond) process.exitCode = 1 }
 const FOLDER = 'D:/Manga/TokyoGhoulRe'
@@ -54,7 +54,7 @@ let library = await savedLibrary(page, USER_DATA)
 ok(JSON.stringify(library.series[0].volumeMap) === JSON.stringify(EXPECTED), 'library.json has the volume map')
 
 // ---------- 2) Settings: ComicVine key (bad key, good key, stored encrypted).
-await page.click('[data-testid=topbar-settings]')
+await openSettings(page, 'accounts')
 await waitText(page, '[data-testid=key-status]', /No key saved yet/)
 ok((await text(page, '[data-testid=key-status]')).includes('No key saved yet'), 'Settings shows no key saved')
 ok(await page.locator('[data-testid=get-key]').count() === 1, 'Settings has a "Get a free key" link')

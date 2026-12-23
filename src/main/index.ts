@@ -1,5 +1,7 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, net, safeStorage, screen, session, shell } from 'electron'
+import { randomUUID } from 'node:crypto'
 import { promises as fsp, watch, type FSWatcher } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { dirname, join, resolve, sep } from 'node:path'
 import { installProtocol, registerScheme } from './protocol'
 import { LibraryStore, parseStoredLibrary, prepareLibraryForSave, directoryExists } from './library-store'
@@ -31,6 +33,8 @@ import { UpscaleJobManager } from './upscale-jobs'
 import { EnhanceCache } from './enhance-cache'
 import { prepareCover } from './cover-image'
 import { registerTranslation } from './translate-ipc'
+import { DEFAULT_TRANSLATE_PREFS } from '../shared/translate-prefs'
+import { isScreen, screenClass, type ScreenHeight } from '../shared/upscale-size'
 import { EnhanceManager } from './enhance'
 import { describeError } from '../shared/errors'
 import { createUpdateRuntime, type UpdateRuntime } from './update-runtime'
@@ -157,10 +161,18 @@ const upscaleOutputRoot = (): string =>
   resolve(settings.get().upscaleOutputFolder ?? defaultUpscaleRoot)
 const upscaleModelChoice = (): UpscalerModelChoice =>
   settings.get().upscaleModel === 'x4plus-anime' ? 'x4plus-anime' : 'animevideov3'
-const upscaleModelConfig = () =>
-  upscaleModelChoice() === 'x4plus-anime'
+/** The screen the app is on, in its real pixels. */
+const ownScreen = (): ScreenHeight => {
+  const win = BrowserWindow.getAllWindows()[0]
+  const { size, scaleFactor } = win && !win.isDestroyed() ? screen.getDisplayMatching(win.getBounds()) : screen.getPrimaryDisplay()
+  return screenClass(size.width * scaleFactor, size.height * scaleFactor)
+}
+const upscaleModelConfig = () => ({
+  ...(upscaleModelChoice() === 'x4plus-anime'
     ? { model: 'realesrgan-x4plus-anime' as const, scale: 4 as const }
-    : { model: 'realesr-animevideov3' as const, scale: 2 as const }
+    : { model: 'realesr-animevideov3' as const, scale: 2 as const }),
+  screen: settings.get().upscaleFor ?? ownScreen()
+})
 
 const trackRoots = (library: Library) => {
   const roots = new Map<string, string>()
@@ -644,6 +656,8 @@ function upscaleSettings(): Promise<UpscaleSettings> {
   return upscaler.detectUpscaler().then((status) => ({
     outputFolder: upscaleOutputRoot(),
     model: upscaleModelChoice(),
+    screen: settings.get().upscaleFor ?? null,
+    ownScreen: ownScreen(),
     status
   }))
 }
@@ -985,6 +999,26 @@ function registerIpc({ updates, openRelease }: UpdateRuntime): void {
   ipcMain.handle('upscaler:set-model', (_event, model: unknown) => {
     if (model !== 'animevideov3' && model !== 'x4plus-anime') throw new Error('Unknown upscaler model.')
     settings.setUpscaleModel(model)
+    return upscaleSettings()
+  })
+  ipcMain.handle('upscaler:try', async (_event, jpeg: unknown) => {
+    if (!(jpeg instanceof Uint8Array) || !jpeg.length || jpeg.length > 4 * 1024 * 1024) throw new Error('Not a page.')
+    const folder = await fsp.mkdtemp(join(tmpdir(), 'manga-shelf-try-'))
+    try {
+      const input = join(folder, 'page.jpg')
+      await fsp.writeFile(input, jpeg)
+      const { model, scale } = upscaleModelConfig()
+      const result = await upscaler.start({ id: `try-${randomUUID()}`, inputs: [input], outputDir: join(folder, 'out'), model, scale, format: 'jpg', interactive: true })
+      const made = result.files[0]
+      if (!made?.ok || !made.output) throw new Error(made?.error ?? result.error ?? 'The upscaler made no picture.')
+      return new Uint8Array(await fsp.readFile(made.output))
+    } finally {
+      await fsp.rm(folder, { recursive: true, force: true, maxRetries: 3 }).catch(() => {})
+    }
+  })
+  ipcMain.handle('upscaler:set-screen', (_event, height: unknown) => {
+    if (height !== null && !isScreen(height)) throw new Error('Invalid screen')
+    settings.setUpscaleFor(height)
     return upscaleSettings()
   })
   ipcMain.handle('upscaler:pick-output', async () => {
@@ -1654,7 +1688,17 @@ if (!hasInstanceLock) {
           }
         }
       })
-      stopTranslation = registerTranslation({ userData, isAllowedFile, fake: app.isPackaged ? undefined : process.env.MANGA_SHELF_FAKE_CLAUDE || undefined })
+      const fakeAi = { claude: process.env.MANGA_SHELF_FAKE_CLAUDE, chatgpt: process.env.MANGA_SHELF_FAKE_CODEX }
+      stopTranslation = registerTranslation({
+        userData,
+        isAllowedFile,
+        prefs: {
+          get: () => settings.get().translate ?? DEFAULT_TRANSLATE_PREFS,
+          set: (prefs) => { settings.setTranslatePrefs(prefs) }
+        },
+        choice: { get: () => settings.get().translator ?? null, set: (id) => { settings.setTranslator(id) } },
+        fakes: !app.isPackaged && (fakeAi.claude || fakeAi.chatgpt) ? fakeAi : undefined
+      })
       // The renderer loads the library (and registers its roots) through library:load,
       // so a temporarily locked library.json shows the retry screen instead of blocking startup.
 

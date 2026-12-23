@@ -3,7 +3,7 @@
 // after an app restart. The real manga folder is only read; test copies live in .tmp.
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { launchApp, ROOT } from './harness.mjs'
+import { launchApp, ROOT, openSettings } from './harness.mjs'
 import { makePng } from './fixtures.mjs'
 
 const ok = (cond, label) => { console.log(`${cond ? 'PASS' : 'FAIL'}  ${label}`); if (!cond) process.exitCode = 1 }
@@ -96,12 +96,25 @@ try {
   await page.click('#add-dialog button[type=submit]')
   await page.waitForSelector('.card-meta')
 
-  await page.click('button:has-text("Settings")')
+  await openSettings(page, 'upscaling')
   await page.waitForFunction(() => document.querySelector('[data-testid=upscaler-status]')?.textContent?.startsWith('Ready'), null, { timeout: 120_000 })
     .catch(() => {})
   const status = await page.textContent('[data-testid=upscaler-status]')
   ok(/^Ready/.test(status ?? ''), `Settings shows the GPU probe: "${status}"`)
-  ok(await page.getAttribute('[data-testid=upscale-model-video]', 'aria-pressed') === 'true', 'anime video v3 ×2 is the default model')
+  ok(await page.getAttribute('[data-testid=upscale-model-video]', 'aria-pressed') === 'true', 'anime video v3 is the default model')
+  ok(await page.getAttribute('[data-testid=upscale-screen-own]', 'aria-pressed') === 'true', 'pages are upscaled for the screen in use by default')
+  await page.waitForSelector('[data-testid=upscale-preview][data-state=ready][data-model=animevideov3]', { timeout: 60_000 })
+  ok(true, 'a page is shown before and after the real upscaler')
+  await page.click('[data-testid=upscale-screen-2160]')
+  await page.waitForFunction(() => /3×/.test(document.querySelector('[data-testid=upscale-examples] tbody tr')?.textContent ?? ''))
+  ok(JSON.parse(readFileSync(join(USER_DATA, 'settings.json'), 'utf8')).upscaleFor === 2160, 'choosing 4K is saved, and the examples follow it')
+  await page.screenshot({ path: resolve(ROOT, '.tmp/shots/settings-upscaling.png') })
+  await page.click('[data-testid=upscale-screen-1080]')
+  await page.waitForFunction(() => /Left as it is/.test(document.querySelector('[data-testid=upscale-examples] tbody tr:nth-child(2)')?.textContent ?? ''))
+  ok(true, 'on Full HD a usual page is left as it is')
+  await page.click('[data-testid=upscale-screen-own]')
+  await page.waitForSelector('[data-testid=upscale-screen-own][aria-pressed=true]')
+  ok(JSON.parse(readFileSync(join(USER_DATA, 'settings.json'), 'utf8')).upscaleFor === undefined, 'and back to following the screen')
   await page.click('[data-testid=upscale-model-x4]')
   await new Promise((r) => setTimeout(r, 300))
   ok(JSON.parse(readFileSync(join(USER_DATA, 'settings.json'), 'utf8')).upscaleModel === 'x4plus-anime', 'choosing anime x4plus is saved')
@@ -150,7 +163,7 @@ try {
     const { pages } = await window.mangaShelf.listPages('images', dir)
     return pages.map((item) => ({ url: item.url, width: item.width, height: item.height }))
   }, done3.outputDir)
-  ok(listed.length === 2 && listed[0].width === 240 && listed[0].height === 320, `upscaled page is 2× the 120×160 source (${listed[0].width}×${listed[0].height})`)
+  ok(listed.length === 2 && listed[0].width === 480 && listed[0].height === 640, `a tiny page is taken as far as it goes, 4× the 120×160 source (${listed[0].width}×${listed[0].height})`)
   const decoded = await page.evaluate(async (url) => {
     const blob = await (await fetch(url)).blob()
     const bitmap = await createImageBitmap(blob)
@@ -158,7 +171,7 @@ try {
     bitmap.close()
     return size
   }, listed[0].url)
-  ok(decoded.width === 240 && decoded.height === 320, 'the reader is served the 2× image')
+  ok(decoded.width === 480 && decoded.height === 640, 'the reader is served the upscaled image')
   await page.click('#reader-back')
   await page.waitForSelector('#detail-more')
 
