@@ -1,0 +1,115 @@
+// Adding a site through the app: a fake manga site on this computer answers as fake-site.com.
+import { createServer } from 'node:http'
+import { deflateSync, crc32 } from 'node:zlib'
+import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { launchApp, ROOT, shot } from './harness.mjs'
+
+const ok = (value, label) => { console.log(`${value ? 'PASS' : 'FAIL'}  ${label}`); if (!value) process.exitCode = 1 }
+const USER_DATA = resolve(ROOT, '.tmp/add-site-userdata')
+const DOWNLOADS = resolve(ROOT, '.tmp/add-site-downloads')
+rmSync(DOWNLOADS, { recursive: true, force: true })
+mkdirSync(DOWNLOADS, { recursive: true })
+
+const png = (width, height) => {
+  const chunk = (type, data) => { const body = Buffer.concat([Buffer.from(type), data]); const out = Buffer.alloc(body.length + 8); out.writeUInt32BE(data.length); body.copy(out, 4); out.writeUInt32BE(crc32(body), body.length + 4); return out }
+  const head = Buffer.alloc(13); head.writeUInt32BE(width); head.writeUInt32BE(height, 4); head[8] = 8
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', head), chunk('IDAT', deflateSync(Buffer.alloc((width + 1) * height))), chunk('IEND', Buffer.alloc(0))])
+}
+const cover = png(200, 300)
+const scan = png(1100, 1600)
+const works = 'Alpha Bravo Charlie Delta Echo Foxtrot Golf Hotel India Juliett Kilo Lima Mike November'.split(' ').map((name) => ({ slug: `silver-${name.toLowerCase()}`, title: `Silver ${name}` }))
+const card = ({ slug, title }) => `<div><a href="/comic/${slug}/"><img src="/covers/${slug}.png" alt="${title}"></a><h3><a href="/comic/${slug}/">${title}</a></h3></div>`
+let locked = false
+const server = createServer((request, response) => {
+  const url = new URL(request.url, 'https://fake-site.com')
+  const html = (body) => { response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); response.end(`<html><head><meta property="og:site_name" content="Fake Site"></head><body>${body}</body></html>`) }
+  const image = (data) => { response.writeHead(200, { 'content-type': 'image/png' }); response.end(data) }
+  if (locked) return html('<title>Just a moment...</title><script>window._cf_chl_opt={}</script>')
+  if (url.pathname.startsWith('/covers/')) return image(cover)
+  if (url.pathname.startsWith('/scans/')) return image(scan)
+  const [, , slug, chapter] = url.pathname.split('/')
+  const query = url.searchParams.get('s')?.toLowerCase()
+  if (url.pathname === '/') return html(works.filter((work) => !query || work.title.toLowerCase().includes(query)).map(card).join(''))
+  const work = works.find((entry) => entry.slug === slug)
+  if (!work) { response.writeHead(404); return response.end() }
+  if (chapter) return html(`<h1>${work.title}</h1><div>${[1, 2, 3, 4, 5, 6].map((page) => `<p><img src="/scans/${slug}/${chapter}/${page}.png"></p>`).join('')}</div>`)
+  return html(`<div><img src="/covers/${slug}.png" alt="${work.title}"><h1>${work.title}</h1></div><ul>${[4, 3, 2, 1].map((number) => `<li><a href="/comic/${slug}/chapter-${number}/">Chapter ${number}</a></li>`).join('')}</ul>`)
+})
+await new Promise((done) => server.listen(0, '127.0.0.1', done))
+const env = { MANGA_SHELF_FAKE_SITE: `http://127.0.0.1:${server.address().port}`, MANGA_SHELF_SOURCES_OFF: '1', MANGA_SHELF_SOURCES_MIN_INTERVAL_MS: '0', MANGA_SHELF_SOURCES_BACKOFF_MS: '0', MANGA_SHELF_PICK_WEB_DOWNLOAD: DOWNLOADS }
+
+const openSites = async (page) => { await page.click('[data-testid=topbar-browse]'); await page.waitForSelector('[data-testid=add-site]') }
+const check = async (page, address) => {
+  await page.click('[data-testid=add-site]')
+  await page.fill('[data-testid=site-address]', address)
+  await page.click('[data-testid=site-check]')
+  await page.waitForSelector('[data-testid=site-ready], [data-testid=site-problem]', { timeout: 30000 })
+}
+const close = async (page) => { await page.keyboard.press('Escape'); await page.waitForFunction(() => !document.querySelector('#add-site-dialog').open) }
+
+let { app, page } = await launchApp({ userData: USER_DATA, fresh: true, env })
+await openSites(page)
+const ready = await page.locator('[data-testid=source-tab]').count()
+ok(ready > 4, `ready-made sites are listed beside the built-in ones (${ready})`)
+
+await check(page, 'http://192.168.1.1/')
+ok(/doesn’t look like a site address/.test(await page.textContent('[data-testid=site-problem]')), 'an address on the home network is refused')
+await close(page)
+locked = true
+await check(page, 'fake-site.com')
+ok(/prove you are human/.test(await page.textContent('[data-testid=site-problem]')), 'a human check is named as the reason')
+await close(page)
+locked = false
+
+await check(page, 'fake-site.com/some/page')
+ok(await page.locator('[data-testid=site-ready]').count() === 1, 'the site is understood from its address')
+ok(/Sharp \(1100 pixels wide\)/.test((await page.textContent('[data-testid=site-quality]')).replace(/\s+/g, ' ')), `page quality is shown: ${await page.textContent('[data-testid=site-quality]')}`)
+ok(await page.locator('.site-covers img').evaluateAll((images) => images.length === 4 && images.every((image) => image.naturalWidth === 200)), 'covers from the site are shown')
+await shot(page, 'add-site-ready')
+await page.fill('[data-testid=site-name]', 'My Site')
+await page.click('[data-testid=site-accept]')
+await page.waitForSelector('[data-testid=source-tab][aria-pressed=true]:has-text("My Site")')
+await page.locator('.source-card').first().waitFor()
+ok(await page.locator('.source-card').count() === works.length, 'the new site opens with its works')
+await page.waitForFunction(() => document.querySelector('.source-card img')?.naturalWidth === 200)
+ok(true, 'covers load through the app')
+
+await page.fill('.source-search-input', 'golf')
+await page.press('.source-search-input', 'Enter')
+await page.waitForFunction(() => document.querySelectorAll('.source-card').length === 1)
+ok(/Silver Golf/.test(await page.textContent('.source-card')), 'search finds the work')
+await page.click('.source-card')
+await page.locator('.source-chapter-open').first().waitFor()
+ok(await page.locator('.source-chapter-open').count() === 4, 'every chapter is listed')
+await page.locator('.source-detail-actions button').first().click()
+await page.waitForFunction(() => document.querySelector('.source-detail-actions button')?.textContent?.includes('Following'))
+await page.locator('[data-testid=source-download]').first().click()
+await page.locator('.source-chapter-open').first().click()
+await page.waitForFunction(() => document.querySelector('.source-reader-image')?.naturalWidth === 1100)
+ok(/of 6/.test(await page.textContent('#counter')), `the reader shows the chapter: ${await page.textContent('#counter')}`)
+await page.click('#home')
+await page.waitForSelector('.series-card', { timeout: 30000 })
+ok(/Silver Golf/.test(await page.textContent('.card-name')), 'the downloaded chapter joined the library')
+await app.close()
+
+;({ app, page } = await launchApp({ userData: USER_DATA, env }))
+await page.waitForSelector('.following-card')
+await page.waitForFunction(() => document.querySelector('.following-cover img')?.naturalWidth === 200, null, { timeout: 10000 }).catch(() => {})
+ok(await page.evaluate(() => document.querySelector('.following-cover img')?.naturalWidth === 200), 'after a restart the followed work shows its cover')
+ok(/My Site/.test(await page.textContent('.following-source')), 'and names its site')
+await openSites(page)
+await page.click('[data-testid=source-tab]:has-text("My Site")')
+await page.locator('.source-card').first().waitFor()
+ok(true, 'the added site is still there after a restart')
+await page.click('[data-testid=site-menu] > summary')
+await page.click('[data-testid=site-remove]')
+await page.click('[data-testid=site-remove-confirm]')
+await page.waitForFunction(() => ![...document.querySelectorAll('[data-testid=source-tab]')].some((tab) => /My Site/.test(tab.textContent)))
+ok(await page.locator('[data-testid=source-tab][aria-pressed=true]').count() === 1, 'removing it falls back to another site')
+ok(existsSync(resolve(USER_DATA, 'sites.json')) && JSON.parse(readFileSync(resolve(USER_DATA, 'sites.json'), 'utf8')).sites.length === 0, 'the site list is saved')
+await page.click('#home')
+await page.waitForSelector('.following-card')
+ok(/fake-site\.com \(removed\)/.test(await page.textContent('.following-source')), 'a followed work of a removed site says so')
+await app.close()
+server.close()

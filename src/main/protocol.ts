@@ -64,7 +64,7 @@ export interface ProtocolOptions {
    * Only URLs whose hostname ends with one of webImageHosts are proxied.
    */
   fetchWebImage?: (url: string) => Promise<Response>
-  webImageHosts?: string[]
+  webImageHosts?: () => string[]
 }
 
 const isInside = (root: string, path: string) => {
@@ -241,7 +241,7 @@ export function installProtocol(options: ProtocolOptions): void {
       } catch {
         return new Response('Bad path', { status: 400, headers: CORS })
       }
-      if (!options.fetchWebImage || !isAllowedWebUrl(target, options.webImageHosts ?? [])) {
+      if (!options.fetchWebImage || !isAllowedWebUrl(target, options.webImageHosts?.() ?? [])) {
         return new Response('Forbidden', { status: 403, headers: CORS })
       }
       try {

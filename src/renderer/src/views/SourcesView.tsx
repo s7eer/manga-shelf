@@ -1,8 +1,11 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { SourceId, SourceInfo, SourceListing, SourceMangaSummary } from '../../../shared/sources'
 import { hasBackend } from '../state/library'
 import { useNav } from '../state/nav'
 import { useSourceList, webImageSrc } from '../state/sources'
+import { useLibrary } from '../state/library'
+import { AddSiteDialog } from '../components/AddSiteDialog'
+import { SiteMenu } from '../components/SiteMenu'
 import { pad, SeriesTitle } from '../components/common'
 
 /** Works per catalog page on every source; the loading skeleton shows the same count. */
@@ -11,7 +14,7 @@ const PAGE_SIZE = 20
 const MEMORY_TTL_MS = 10 * 60 * 1000
 
 const LANGUAGE_LABEL: Record<SourceInfo['language'], string> = { ar: 'Arabic', en: 'English', multi: 'Multi-language' }
-const LANGUAGE_MARK: Record<SourceInfo['language'], string> = { ar: 'AR', en: 'EN', multi: 'ALL' }
+const LANGUAGES: SourceInfo['language'][] = ['ar', 'multi', 'en']
 
 /**
  * What the view showed last. Opening a work and coming back lands on the same
@@ -97,10 +100,21 @@ export function SourcesView({ initialSourceId }: { initialSourceId?: SourceId })
   const [error, setError] = useState<string | null>(null)
   /** Bumped by "Try again" to repeat the last request. */
   const [attempt, setAttempt] = useState(0)
+  const { moveFollowedSite } = useLibrary()
+  const [adding, setAdding] = useState<'new' | 'move' | null>(null)
 
-  // Pick the first source once the list arrives when none was requested.
+  // Pick the first source when none was requested, or when the one on screen was removed.
+  // A site that was just added is not in the list yet: that is not a removal.
+  const listed = useRef(new Set<string>())
   useEffect(() => {
-    if (!activeId && sources.length > 0) setActiveId(sources[0].id)
+    const before = listed.current
+    listed.current = new Set(sources.map((source) => source.id))
+    if (sources.length > 0 && (!activeId || (before.has(activeId) && !listed.current.has(activeId)))) {
+      setActiveId(sources[0].id)
+      setQuery('')
+      setQueryInput('')
+      setPage(1)
+    }
   }, [activeId, sources])
 
   useEffect(() => {
@@ -165,29 +179,32 @@ export function SourcesView({ initialSourceId }: { initialSourceId?: SourceId })
         <h2 className="section-title" id="sources-title">Sites</h2>
       </div>
 
-      <div className="source-tabs" role="group" aria-label="Sources">
-        {sources.map((source) => {
-          const name = splitName(source.name)
-          return (
-            <button
-              key={source.id}
-              type="button"
-              className="source-tab"
-              data-testid="source-tab"
-              aria-pressed={source.id === activeId}
-              onClick={() => { if (source.id !== activeId) show({ sourceId: source.id, query: '' }) }}
-            >
-              <span className="source-tab-mark" aria-hidden="true">{LANGUAGE_MARK[source.language]}</span>
-              <span className="source-tab-text">
-                <span className="source-tab-name">{name.main}</span>
-                <span className="source-tab-sub">
-                  {LANGUAGE_LABEL[source.language]}
-                  {name.local && <> &#183; <bdi className="script-rtl">{name.local}</bdi></>}
-                </span>
-              </span>
-            </button>
+      <div className="source-tabs" role="group" aria-label="Sites">
+        {LANGUAGES.map((language) => {
+          const group = sources.filter((source) => source.language === language)
+          return group.length > 0 && (
+            <div className="source-tab-row" key={language}>
+              <span className="source-tab-language">{LANGUAGE_LABEL[language]}</span>
+              {group.map((source) => {
+                const name = splitName(source.name)
+                return (
+                  <button
+                    key={source.id}
+                    type="button"
+                    className="source-tab"
+                    data-testid="source-tab"
+                    aria-pressed={source.id === activeId}
+                    title={name.local ?? undefined}
+                    onClick={() => { if (source.id !== activeId) show({ sourceId: source.id, query: '' }) }}
+                  >
+                    <bdi>{name.main}</bdi>
+                  </button>
+                )
+              })}
+            </div>
           )
         })}
+        <button type="button" className="source-tab is-add" data-testid="add-site" onClick={() => setAdding('new')}>+ Add site</button>
       </div>
 
       <div className="source-toolbar">
@@ -224,7 +241,21 @@ export function SourcesView({ initialSourceId }: { initialSourceId?: SourceId })
             ? <>Results for <span className="source-toolbar-query" dir="auto">“{query}”</span></>
             : <>Latest updates &#183; Page {pad(page)}</>}
         </p>
+        {active?.added && (
+          <SiteMenu key={active.id} site={active} onMove={() => setAdding('move')} onRemoved={() => { memory = null; setActiveId(null) }} />
+        )}
       </div>
+
+      <AddSiteDialog
+        open={adding !== null}
+        moving={adding === 'move' ? active : null}
+        onClose={() => setAdding(null)}
+        onAdded={(site) => {
+          memory = null
+          if (adding === 'move' && active) { moveFollowedSite(active.id, site.baseUrl); setAttempt((old) => old + 1) }
+          else show({ sourceId: site.id as SourceId, query: '' })
+        }}
+      />
 
       {loading && <SkeletonGrid />}
 

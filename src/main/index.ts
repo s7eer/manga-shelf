@@ -20,6 +20,9 @@ import { AniListClient, AniListService } from './anilist'
 import { MangaDexClient, MangaDexService } from './mangadex'
 import { createSourceConnectors } from './sources'
 import { SourceService } from './sources/service'
+import { PageBrowser } from './sources/page-browser'
+import { SiteManager } from './sites'
+import { isPublicHost, registerSiteIpc } from './site-ipc'
 import { SourceDownloadManager } from './source-downloads'
 import type { SourceId } from '../shared/sources'
 import { MANGADEX_MIN_INTERVAL_MS, type MangaDexFillInput, type MangaDexSplitInput } from '../shared/mangadex'
@@ -69,6 +72,16 @@ const watchFolders = !(process.env.MANGA_SHELF_WATCH === 'off' && !app.isPackage
 const externalLinksEnabled = process.env.MANGA_SHELF_OPEN_EXTERNAL !== 'off' || app.isPackaged
 
 /** Positive number from an environment variable, with a safe fallback. */
+/** Test hook (development builds only): a server on this computer answers as fake-site.com. */
+const fakeSite = app.isPackaged ? undefined : process.env.MANGA_SHELF_FAKE_SITE || undefined
+
+/** Requests of the web sources. MANGA_SHELF_SOURCES_OFF keeps offline suites and an offline launch off the network. */
+const siteFetch = async (url: string, init: RequestInit): Promise<Response> => {
+  if (fakeSite && new URL(url).hostname === 'fake-site.com') return net.fetch(url.replace(/^https:\/\/[^/]+/, fakeSite), { method: init.method, body: init.body, signal: init.signal, cache: 'no-store' })
+  if (process.env.MANGA_SHELF_SOURCES_OFF === '1') throw new TypeError('fetch failed', { cause: { code: 'ENOTFOUND' } })
+  return net.fetch(url, { ...init, cache: 'no-store' })
+}
+
 function envNumber(name: string, fallback: number): number {
   const raw = process.env[name]
   if (raw === undefined || raw === '') return fallback
@@ -107,6 +120,8 @@ let anilist: AniListService
 let anilistClient: AniListClient
 let mangaDex: MangaDexService
 let sourceService: SourceService
+let siteManager: SiteManager
+const pageBrowser = new PageBrowser()
 let sourceDownloads: SourceDownloadManager
 const downloads = new Map<string, AbortController>()
 let upscaler: UpscalerEngine
@@ -562,6 +577,8 @@ function createWindow(): void {
     rejectPendingPdfPages('The window was closed.')
     rendererReady = false
     if (mainWindow === win) mainWindow = null
+    // The hidden browser must never keep the app alive without a window.
+    pageBrowser.close()
   })
 
   // No navigation away from the app, no new windows.
@@ -795,6 +812,7 @@ function registerIpc({ updates, openRelease }: UpdateRuntime): void {
     try {
       const loaded = store.load()
       trackRoots(loaded.library)
+      sourceService.noteFollowed(loaded.library.followed)
       return {
         library: loaded.library,
         thumbnails: thumbnails.list(),
@@ -813,6 +831,7 @@ function registerIpc({ updates, openRelease }: UpdateRuntime): void {
       // never be written over a good library.
       const library = prepareLibraryForSave(raw)
       trackRoots(library)
+      sourceService.noteFollowed(library.followed)
       await store.save(library, { allowEmpty: allowEmpty === true })
       // A successful normal save supersedes a payload kept for a failed
       // quit-time Retry, so the next close must not show a stale dialog.
@@ -1350,6 +1369,7 @@ function registerSourceIpc(): void {
   })
 
   ipcMain.handle('sources:list', () => sourceService.list())
+  registerSiteIpc(ipcMain, () => siteManager, () => mainWindow?.webContents.send('sites:changed'))
 
   ipcMain.handle('sources:browse', (_event, raw: unknown, page: unknown) =>
     guard(async () => sourceService.browse(typeof raw === 'string' ? raw : '', typeof page === 'number' ? page : 1))
@@ -1527,15 +1547,19 @@ if (!hasInstanceLock) {
       })
       // Web source connectors (browse/read from sites such as 3asq).
       // MANGA_SHELF_SOURCES_OFF keeps offline suites and an offline launch off the network.
-      sourceService = new SourceService({
-        connectors: createSourceConnectors({
-          fetch: process.env.MANGA_SHELF_SOURCES_OFF === '1'
-            ? async () => { throw new TypeError('fetch failed', { cause: { code: 'ENOTFOUND' } }) }
-            : (url, init) => net.fetch(url, { ...init, cache: 'no-store' }),
-          minIntervalMs: envNumber('MANGA_SHELF_SOURCES_MIN_INTERVAL_MS', 350),
-          backoffMs: envNumber('MANGA_SHELF_SOURCES_BACKOFF_MS', 1500),
-          timeoutMs: envNumber('MANGA_SHELF_SOURCES_TIMEOUT_MS', 20_000)
-        })
+      const siteOptions = {
+        fetch: siteFetch,
+        minIntervalMs: envNumber('MANGA_SHELF_SOURCES_MIN_INTERVAL_MS', 350),
+        backoffMs: envNumber('MANGA_SHELF_SOURCES_BACKOFF_MS', 1500),
+        timeoutMs: envNumber('MANGA_SHELF_SOURCES_TIMEOUT_MS', 20_000)
+      }
+      sourceService = new SourceService({ connectors: createSourceConnectors(siteOptions) })
+      siteManager = new SiteManager({
+        file: join(userData, 'sites.json'),
+        service: sourceService,
+        connector: { ...siteOptions, maxRetries: 1, ...(process.env.MANGA_SHELF_SOURCES_OFF === '1' ? {} : { render: pageBrowser.render }) },
+        isPublicHost: fakeSite ? async () => true : isPublicHost,
+        builtInHosts: ['3asq.online', '3asq.org', '3asq.com', 'weebcentral.com', 'mangadex.org', 'azorafly.com']
       })
       // Chapter downloads from web sources: pages are written into the chosen
       // download folder, where the download watcher imports them like any download.
@@ -1625,7 +1649,7 @@ if (!hasInstanceLock) {
         isAllowedFile,
         // manga://web/ proxies one image from a web source through its connector.
         fetchWebImage: (url) => sourceService.webImageResponse(url),
-        webImageHosts: sourceService.webImageHosts()
+        webImageHosts: () => sourceService.webImageHosts()
       })
 
       // CSP for pages served over http (the Vite dev server).

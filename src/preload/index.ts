@@ -27,6 +27,7 @@ import type { DownloadChapter, DownloadFolderStatus, DownloadSeriesEvent, Downlo
 import type { ComicVineStatus, CoverDownloadProgress, CoverDownloadResult, LookupResult, OnlineSearch } from '../shared/online'
 import type { MangaDexFillInput, MangaDexFillResult, MangaDexSplitFound, MangaDexSplitInput } from '../shared/mangadex'
 import type { AniListProgressInput, AniListQuery, AniListSearchResult, AniListStatus, AniListSyncState } from '../shared/anilist'
+import type { SiteCheck, SiteInfo, SiteStep, SiteStepState } from '../shared/sites'
 import type { SourceInfo, SourceListing, SourceMangaDetails, SourceChapterPages, SourceDownloadJobState, SourceDownloadRequest } from '../shared/sources'
 
 const api: MangaShelfApi = {
@@ -192,6 +193,23 @@ const api: MangaShelfApi = {
   sourceManga: (sourceId, url) => ipcRenderer.invoke('sources:manga', sourceId, url) as Promise<LookupResult<SourceMangaDetails>>,
   sourceChapterPages: (sourceId, chapterUrl) =>
     ipcRenderer.invoke('sources:chapter-pages', sourceId, chapterUrl) as Promise<LookupResult<SourceChapterPages>>,
+  checkSite: (address) => ipcRenderer.invoke('sites:check', address) as Promise<SiteCheck>,
+  onSiteCheckStep: (listener) => {
+    const handler = (_event: unknown, step: SiteStep, state: SiteStepState) => listener(step, state)
+    ipcRenderer.on('sites:check-step', handler)
+    return () => ipcRenderer.removeListener('sites:check-step', handler)
+  },
+  addSite: (name) => ipcRenderer.invoke('sites:add', name) as Promise<SiteInfo>,
+  moveSite: (id) => ipcRenderer.invoke('sites:move', id) as Promise<SiteInfo>,
+  renameSite: (id, name) => ipcRenderer.invoke('sites:rename', id, name) as Promise<void>,
+  removeSite: (id) => ipcRenderer.invoke('sites:remove', id) as Promise<void>,
+  hiddenSites: () => ipcRenderer.invoke('sites:hidden') as Promise<SiteInfo[]>,
+  restoreSite: (id) => ipcRenderer.invoke('sites:restore', id) as Promise<void>,
+  onSitesChanged: (listener) => {
+    const handler = () => listener()
+    ipcRenderer.on('sites:changed', handler)
+    return () => ipcRenderer.removeListener('sites:changed', handler)
+  },
   sourceImage: (url) => ipcRenderer.invoke('sources:image', url) as Promise<LookupResult<string>>,
   downloadSourceChapter: (request: SourceDownloadRequest) =>
     ipcRenderer.invoke('source:download-chapter', request) as Promise<SourceDownloadJobState>,

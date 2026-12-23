@@ -2,6 +2,7 @@ import type { AniListMetadata, AniListProgressInput, AniListQuery, AniListSearch
 import type { ComicVineStatus, CoverDownloadProgress, CoverDownloadResult, LookupResult, OnlineSearch, VolumeMapSource } from './online'
 import type { MangaDexFillInput, MangaDexFillResult, MangaDexSplitFound, MangaDexSplitInput } from './mangadex'
 import type { SourceApi, FollowedWork } from './sources'
+import type { SiteApi } from './sites'
 import type {
   DownloadChapter,
   DownloadFolder,
@@ -427,7 +428,7 @@ export interface EnhanceCacheStats {
   capBytes: number
 }
 
-export interface MangaShelfApi extends SourceApi {
+export interface MangaShelfApi extends SourceApi, SiteApi {
   /** pickFolder('edition') uses the same picker; the label says it is for an edition folder. */
   pickFolder(purpose?: 'edition'): Promise<string | null>
   /** editions: configured edition folders to include in this scan (read-only). */

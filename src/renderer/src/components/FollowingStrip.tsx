@@ -7,7 +7,7 @@
 import { useEffect, useLayoutEffect, useState } from 'react'
 import type { FollowedWork } from '../../../shared/sources'
 import { useNav } from '../state/nav'
-import { useFollow, useSourceList, webImageSrc } from '../state/sources'
+import { sourceName, useFollow, useSourceList, webImageSrc } from '../state/sources'
 import { pad, SeriesTitle } from './common'
 
 /** Cards shown before the row has been measured (one full row at the widest layout). */
@@ -103,7 +103,7 @@ export function FollowingStrip() {
   const [expanded, setExpanded] = useState(false)
   const [gridRef, columns] = useGridColumns()
   if (followed.length === 0) return null
-  const sourceNameOf = (id: string): string => sources.find((source) => source.id === id)?.name ?? id
+  const sourceNameOf = (id: string): string => sourceName(sources, id)
   const overflow = followed.length > columns
   const visible = expanded || !overflow ? followed : followed.slice(0, columns)
   return (

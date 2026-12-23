@@ -7,7 +7,7 @@ import { useEffect, useState } from 'react'
 import type { SourceDownloadJobState } from '../../../shared/sources'
 import { useSourceDownloads } from '../state/source-downloads'
 import { useNav } from '../state/nav'
-import { useSourceList } from '../state/sources'
+import { sourceName, useSourceList } from '../state/sources'
 import { DialogHead, Modal } from './Dialogs'
 import { SourceDownloadGroup } from './SourceDownloadGroup'
 import { downloadsBadge, FINISHED_NOTE_MS } from './rail-badges'
@@ -85,7 +85,7 @@ export function SourceDownloadsPanel() {
   const { sources } = useSourceList()
   const { navigate } = useNav()
   const close = () => setPanelOpen(false)
-  const sourceNameOf = (id: string): string => sources.find((source) => source.id === id)?.name ?? id
+  const sourceNameOf = (id: string): string => sourceName(sources, id)
   // The manager runs queued jobs oldest first, so list order is queue order.
   const queuePositions = new Map(jobs.filter((job) => job.status === 'queued').map((job, index) => [job.id, index + 1]))
   return (
