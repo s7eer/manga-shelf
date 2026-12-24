@@ -3,7 +3,7 @@
 // node safety-net.mjs [number]: only that part.
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { join, resolve } from 'node:path'
 import electronPath from 'electron'
@@ -106,7 +106,7 @@ if (!only || only === 3) {
   ok(/Sunday, December 20, 2026, 9:40 PM ?2 works · 8 chapters/.test(words(await row.textContent())), `a copy is named by its day and what is in it: "${words(await row.textContent())}"`)
   await row.locator('[data-testid=library-copy-choose]').click()
   const question = words(await row.locator('.set-confirm').textContent())
-  ok(/kept as a copy, so you can come back/.test(question), `it asks first: "${question}"`)
+  ok(/kept as a copy for at least two weeks, so you can come back/.test(question), `it asks first: "${question}"`)
   await row.scrollIntoViewIfNeeded()
   await shot(page, 'safety-library-copies')
   ok(saved(folder).series.length === 1, 'and nothing has happened until then')
@@ -121,9 +121,52 @@ if (!only || only === 3) {
   await openSettings(page, 'library')
   await page.click('[data-testid=show-library-copies]')
   await page.waitForSelector('[data-why=replaced]')
+  ok(await page.locator('[data-why=day] [data-testid=library-copy-open]').count() === 1, 'the list says which copy is open now')
   await page.locator('[data-why=replaced] [data-testid=library-copy-choose]').click()
   await page.click('[data-testid=library-copy-confirm]')
   ok(!!(await until(() => saved(folder).series.length === 1)), 'and it can be taken back the same way')
+  await app.close()
+}
+
+/* 3b) Somebody looks for the right day, one copy after the other; and the library is saved while the list is on the screen. */
+if (!only || only === 3) {
+  const works = Array.from({ length: 8 }, (_, index) => work(`w${index}-1`, `Work ${index + 1}`, join(TMP, `look-${index}`), 2))
+  const day = (number, count) => library(works.slice(0, count), { generation: 10 + number, savedAt: new Date(2026, 11, number, 21, 0).getTime() })
+  const folder = userData('look', {
+    'library.json': library(works.slice(0, 7), { generation: 99, savedAt: Date.now() - 1000, read: { 'w6-1': ['1', '2'] } }),
+    // From before a work was taken out, 25 minutes ago.
+    'library.json.bak': library(works, { generation: 90, savedAt: Date.now() - 25 * 60_000 }),
+    ...Object.fromEntries([20, 21, 22, 23].map((number, index) => [`library.day-2026-12-${number}.json`, day(number, index + 1)]))
+  })
+  const before = Date.now() / 1000 - 25 * 60
+  utimesSync(join(folder, 'library.json.bak'), before, before)
+  const { app, page } = await launchApp({ userData: folder })
+  const goTo = async (words, meanwhile) => {
+    await openSettings(page, 'library')
+    await page.click('[data-testid=show-library-copies]')
+    const row = page.locator('[data-testid=library-copy]').filter({ hasText: words })
+    await row.locator('[data-testid=library-copy-choose]').click()
+    await meanwhile?.()
+    await page.click('[data-testid=library-copy-confirm]')
+    await page.waitForSelector('[data-testid=notice]:has-text("Your library is as it was")')
+    await sleep(700)
+    await goHome(page)
+    await page.waitForSelector('.series-card')
+    return saved(folder).series.length
+  }
+  await page.waitForSelector('.series-card')
+  const steps = []
+  for (const number of [23, 22, 21, 20, 23]) steps.push(await goTo(`December ${number}, 2026`))
+  ok(steps.join() === '4,3,2,1,4', `one copy after the other can be looked at (${steps.join(', ')} works)`)
+  const kept = names(folder, 'library.replaced-').map((name) => saved(folder, name))
+  ok(kept.some((copy) => copy.series.length === 7 && copy.read['w6-1']?.length === 2), `what was there before the first step is still kept (${kept.map((copy) => copy.series.length).join(', ')} works)`)
+  ok(await goTo('7 works') === 7, 'and is found again in the list')
+  // A new chapter arrives in a folder after the copy was chosen: the library is saved, and the copies move on.
+  const chosen = await goTo('8 works', async () => {
+    copyFileSync(join(works[0].rootPath, 'ch1.cbz'), join(works[0].rootPath, 'ch3.cbz'))
+    await until(() => saved(folder).series[0].chapters.length === 3)
+  })
+  ok(chosen === 8, `the copy that was chosen is the one that comes, although the copies have moved on (${chosen} works)`)
   await app.close()
 }
 

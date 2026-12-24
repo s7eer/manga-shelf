@@ -26,7 +26,8 @@ export function showNotice(text: string, actions: NoticeAction[] = []): void {
     id: nextId++,
     text,
     actions: list,
-    duration: list.length ? ACTION_NOTICE_MS : NOTICE_MS
+    // Two or three sentences stay long enough to be read.
+    duration: list.length ? ACTION_NOTICE_MS : Math.max(NOTICE_MS, text.length * 55)
   }
   for (const listener of listeners) listener(notice)
 }
