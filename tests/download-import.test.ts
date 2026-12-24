@@ -71,6 +71,13 @@ describe('a work that was poured into another one before 1.9.4', () => {
     expect(after.bookmarks[own.id]).toHaveLength(1)
     expect(after.bookmarks[mixed.id]).toHaveLength(1)
   })
+  it('take their other editions and what is known of their pages along', () => {
+    const upscaled = { name: 'upscaled', file: 'Chapter 145', kind: 'images' as const, absolutePath: 'D:\\up\\Tokyo Ghoul re\\Chapter 145', pageCount: 40 }
+    const known = { ...library, series: [{ ...mixed, chapters: mixed.chapters.map((entry) => (entry.key === '145' ? { ...entry, pageCount: 40, widePages: [5], variants: [upscaled] } : entry)) }, own] }
+    const [, after] = moveOut(known, mixed.id, own.id, inside).series
+    expect(after.chapters.find((entry) => entry.key === '145')).toMatchObject({ file: 'Chapter 145', pageCount: 40, widePages: [5], variants: [upscaled] })
+    expect(after.chapters.find((entry) => entry.key === '144')).toEqual(own.chapters[0])
+  })
   it('a series without any of its files is left as it is', () => expect(moveOut(library, own.id, mixed.id, inside)).toBe(library))
 })
 

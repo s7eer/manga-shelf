@@ -6,9 +6,13 @@ export type Mark = (keys: readonly string[], read: boolean) => void
 
 const keysOf = (chapters: readonly Chapter[]): string[] => chapters.map((chapter) => chapter.key)
 
-/** Only what changes something is offered. */
-export function markEntries({ chapters }: Pick<Series, 'chapters'>, chapter: Chapter, read: ReadonlySet<string>, mark: Mark): MenuItem[] {
-  const at = chapters.indexOf(chapter)
+/**
+ * Only what changes something is offered. The chapter is known by its key: while the menu is
+ * open, a page count that comes in or a new file in the folder puts another one in its place.
+ */
+export function markEntries({ chapters }: Pick<Series, 'chapters'>, chapter: Pick<Chapter, 'key'>, read: ReadonlySet<string>, mark: Mark): MenuItem[] {
+  const at = chapters.findIndex(({ key }) => key === chapter.key)
+  if (at < 0) return []
   const upToHere = chapters.slice(0, at + 1)
   const fromHere = chapters.slice(at)
   const isRead = read.has(chapter.key)

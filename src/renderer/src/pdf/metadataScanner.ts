@@ -28,6 +28,8 @@ interface ScanJob {
 
 /** How long to wait before asking the page renderer again whether it is busy. */
 const PAUSE_MS = 250
+/** A chapter that could not be read is left alone for this long: views ask again with every change of the library. */
+const FAILED_MS = 60_000
 
 /**
  * Module-level state on purpose: React StrictMode runs mount effects twice, and
@@ -40,6 +42,8 @@ let running = false
 const queue: ScanJob[] = []
 const scheduled = new Map<string, ScanJob>()
 const completed = new Set<string>()
+/** When a chapter could not be read (damaged, locked, not there). */
+const failed = new Map<string, number>()
 
 const sleep = (ms: number): Promise<void> =>
   new Promise((resolve) => window.setTimeout(resolve, ms))
@@ -164,7 +168,10 @@ async function scanChapter(job: ScanJob): Promise<void> {
   for (const target of targets) {
     if (!isCurrent(job)) return
     const done = await scanTarget(job, target)
-    if (!done) return
+    if (!done) {
+      if (isCurrent(job)) failed.set(job.id, Date.now())
+      return
+    }
   }
   if (!isCurrent(job)) return
   completed.add(job.id)
@@ -216,7 +223,7 @@ export function queueMetadataScan(series: Series, chapters: Chapter[], save: Met
     // A chapter of a novel is text: it has no pages to count.
     if (chapter.kind === 'text') continue
     const id = scanId(series, chapter)
-    if (scheduled.has(id) || completed.has(id)) continue
+    if (scheduled.has(id) || completed.has(id) || Date.now() - (failed.get(id) ?? 0) < FAILED_MS) continue
     if (!targetsFor(chapter).length) {
       // Everything is cached already: nothing to open.
       completed.add(id)

@@ -110,10 +110,22 @@ export async function invalidateSource(url: string): Promise<void> {
 
 const measured = new Map<string, PageSize>()
 
-async function fetchBlob(pageUrl: string): Promise<Blob> {
-  const response = await fetch(pageUrl, { cache: 'no-store' })
-  if (!response.ok) throw new Error('This page could not be read.')
-  return response.blob()
+const NOT_LOADED = 'This page could not be loaded.'
+
+/**
+ * The picture of a page, by its address. One of a site is answered before the site has said anything, so that it does
+ * not come only shows while it is read. Whatever goes wrong is told in `words`: the browser's own mean nothing to a person.
+ */
+export async function pageBlob(address: string, words = NOT_LOADED): Promise<Blob> {
+  const picture = await fetch(address, { cache: 'no-store' }).then((response) => (response.ok ? response.blob() : null)).catch(() => null)
+  if (!picture) throw new Error(words)
+  return picture
+}
+
+/** The same, opened to be drawn. */
+export async function pageBitmap(address: string, words = NOT_LOADED): Promise<ImageBitmap> {
+  const picture = await pageBlob(address, words)
+  return createImageBitmap(picture).catch(() => { throw new Error(words) })
 }
 
 /** Size of one page of an image source: from its header, or by decoding it when that failed. */
@@ -126,7 +138,7 @@ export async function imagePageSize(url: string, page: number, pages?: ImagePage
   if (known) return known
   let size = FALLBACK_SIZE
   try {
-    const bitmap = await createImageBitmap(await fetchBlob(info.url))
+    const bitmap = await pageBitmap(info.url)
     size = { width: bitmap.width, height: bitmap.height }
     bitmap.close()
   } catch { /* unreadable page: shown as a "could not show" sheet in the fallback size */ }
@@ -179,7 +191,7 @@ export async function renderImagePage(
   let size: PageSize | null = info.width && info.height ? { width: info.width, height: info.height } : measured.get(info.url) ?? null
   try {
     if (size && size.width * size.height > MAX_PIXELS) throw new Error('This page is too large to show.')
-    const blob = await fetchBlob(info.url)
+    const blob = await pageBlob(info.url)
     let source: ImageBitmap | null = null
     if (!size) {
       // No header size: decode once at full size, then scale while drawing.

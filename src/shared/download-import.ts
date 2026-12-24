@@ -7,7 +7,7 @@ import { FILE_ENDING } from './chapter-name'
 import { workKey, type DownloadChapter, type DownloadSeriesEvent } from './download-folders'
 import { chapterOfName, inReadingOrder, seriesTitleFromDownloadFile } from './scan-rules'
 import type { Bookmark, Chapter, Library, Series, Variant } from './types'
-import { variantSourcePath } from './variants'
+import { mergeVariantLists, variantSourcePath } from './variants'
 
 const pathKey = (path: string): string => path.replace(/\//g, '\\').replace(/\\+$/, '').toLowerCase()
 
@@ -106,6 +106,13 @@ export function filesOf(download: Pick<DownloadSeriesEvent, 'folder' | 'layout' 
 export const chaptersFrom = (series: Pick<Series, 'chapters' | 'web'>, belongs: FromDownload): Chapter[] =>
   series.web ? [] : series.chapters.filter((chapter) => chapter.absolutePath && belongs(chapter.absolutePath))
 
+const withKnown = (chapter: Chapter, was: Chapter): Chapter => ({
+  ...chapter,
+  variants: mergeVariantLists(chapter.variants, was.variants),
+  ...(was.pageCount ? { pageCount: was.pageCount } : {}),
+  ...(was.widePages ? { widePages: was.widePages } : {})
+})
+
 /**
  * The user said that a download is a work of its own, but some of its chapters
  * were put into another series earlier. They leave it, and what was read of them
@@ -120,6 +127,8 @@ export function moveOut(library: Library, fromId: string, toId: string, belongs:
   const target = new Map(to.chapters.map((chapter) => [pathKey(variantSourcePath(to.rootPath, chapter.file, chapter.absolutePath)), chapter.key]))
   /** Key in the old series → key in the new one. */
   const keys = new Map(leaving.map((chapter) => [chapter.key, target.get(pathKey(chapter.absolutePath!)) ?? chapter.key]))
+  /** The chapters by their new key: what was learned of their pages and their upscaled editions go along too. */
+  const known = new Map(leaving.map((chapter) => [keys.get(chapter.key)!, chapter]))
   const read = library.read[fromId] ?? []
   const bookmarks = library.bookmarks[fromId] ?? []
   const place = library.progress[fromId]
@@ -132,6 +141,7 @@ export function moveOut(library: Library, fromId: string, toId: string, belongs:
   return {
     ...library,
     series: library.series.map((series) => {
+      if (series.id === toId) return { ...series, chapters: series.chapters.map((chapter) => { const was = known.get(chapter.key); return was ? withKnown(chapter, was) : chapter }) }
       if (series.id !== fromId) return series
       const newChapters = series.newChapters?.filter((key) => !keys.has(key))
       const { newChapters: _old, ...rest } = series

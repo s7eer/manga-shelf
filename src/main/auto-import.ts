@@ -2,12 +2,14 @@ import { promises as fsp } from 'node:fs'
 import { join, resolve } from 'node:path'
 import type { ScanResult } from '../shared/types'
 import { SKIPPED_FOLDER } from './chapter-folder'
+import { drives } from './drives'
 import { watchFolder, type FolderWatch } from './folder-watch'
 
 export interface AutoImportOptions {
   /** True when a series with this root folder is already in the library. */
   isInLibrary(path: string): boolean
-  scan(path: string): Promise<ScanResult>
+  /** What lies in a subfolder: one series, or several when it is the folder of a site or a box of them. */
+  scan(path: string): Promise<ScanResult | ScanResult[]>
   /** Lower-cased subfolder names that were imported before. */
   known(): string[]
   saveKnown(names: string[]): void
@@ -20,7 +22,7 @@ export interface AutoImportOptions {
 
 /**
  * Watches one folder (non-recursively, read-only) and reports each new subfolder
- * that contains chapters as a series to add. A subfolder is reported once; it is
+ * that contains chapters as a series to add, or each series in it. A subfolder is reported once; it is
  * forgotten again when it disappears, so removing a series from the library does
  * not bring it back. Subfolders without chapters yet (still copying) are retried
  * on the next change.
@@ -90,6 +92,7 @@ export class AutoImporter {
     this.running = true
     try {
       let names: string[]
+      if (!(await drives.isThere(folder))) return
       try {
         const entries = await fsp.readdir(folder, { withFileTypes: true })
         names = entries.filter((entry) => entry.isDirectory() && !SKIPPED_FOLDER.test(entry.name)).map((entry) => entry.name)
@@ -110,11 +113,11 @@ export class AutoImporter {
           continue
         }
         try {
-          const scan = await this.options.scan(path)
-          if (!scan.chapters.length || await this.stillFilling(path, key, scan)) continue // maybe still copying
+          const works = [await this.options.scan(path)].flat().filter((scan) => scan.chapters.length)
+          if (!works.length || await this.stillFilling(path, key, works[0])) continue // maybe still copying
           known.add(key)
           changed = true
-          this.options.onImport(scan)
+          for (const work of works) this.options.onImport(work)
         } catch {
           /* vanished or unreadable; retried next time */
         }

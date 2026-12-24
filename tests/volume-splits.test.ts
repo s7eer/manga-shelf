@@ -4,10 +4,12 @@ import type { Chapter, Series } from '../src/shared/types'
 import { numbersTell, seriesVolumes } from '../src/shared/volumes'
 
 type Applied = { volumeMap?: number[]; volumeMapSource?: string; volumesByNumber?: boolean; covers?: Record<string, string> }
-type Look = (id: string, context: { getSeries(): Series; applyOnlineInfo(id: string, info: Applied): () => void; learnKind(): void }, options?: { volumesOnly: boolean }) => Promise<{ volumeMap: number[] | null }>
-/** It speaks to the window, and tests are type-checked without one: the name is not followed. */
-const PIPELINE: string = '../src/renderer/src/state/online-pipeline'
+interface Looked { volumeMap: number[] | null; reviewCode: string | null }
+type Look = (id: string, context: { getSeries(): Series; applyOnlineInfo(id: string, info: Applied): () => void; learnKind(): void }, options?: { volumesOnly: boolean }) => Promise<Looked>
+/** They speak to the window, and tests are type-checked without one: the names are not followed. */
+const [PIPELINE, CHECKS]: string[] = ['../src/renderer/src/state/online-pipeline', '../src/renderer/src/state/volume-checks']
 const { runSeriesOnline } = await import(PIPELINE) as { runSeriesOnline: Look }
+const { wasAnswered } = await import(CHECKS) as { wasAnswered(result: Looked): boolean }
 
 const chapter = (number: number, label = `Chapter ${number}`): Chapter => ({ key: String(number), number, label, file: `${number}.cbz`, variants: [] })
 const range = (from: number, to: number): Chapter[] => Array.from({ length: to - from + 1 }, (_, index) => chapter(from + index))
@@ -87,7 +89,8 @@ describe('a split that the chapters have outgrown', () => {
 describe('looking the volumes up again', () => {
   afterEach(() => vi.unstubAllGlobals())
 
-  function look(series: Series, options?: { volumesOnly: boolean }, wiki: number[] | null = null) {
+  /** `called`: the name of Wikipedia's list; the work's own when nothing else is said. */
+  function look(series: Series, options?: { volumesOnly: boolean }, wiki: number[] | null = null, called = series.title) {
     const applied: Applied[] = []
     const lookupAniList = vi.fn(async () => ({ ok: true, value: { match: null, candidates: [] } }))
     const listOnlineVolumes = vi.fn(async () => ({ ok: true, value: [1, 2] }))
@@ -96,7 +99,7 @@ describe('looking the volumes up again', () => {
     })
     const findMissingCovers = vi.fn(async ({ volumes }: { volumes: number[] }) => ({ ok: true, value: { mangaId: 'm', mangaTitle: 'JoJolion', covers: Object.fromEntries(volumes.map((volume) => [volume, `v${volume}.jpg`])), failed: 0 } }))
     vi.stubGlobal('window', { mangaShelf: {
-      searchOnline: async () => ({ hasKey: true, candidates: { ok: true, value: [{ id: 1, name: 'JoJolion', issueCount: 5, startYear: 2011, publisher: null, thumbnail: null }] }, split: { ok: true, value: wiki && { volumeMap: wiki, pageTitle: 'List', url: '' } } }),
+      searchOnline: async () => ({ hasKey: true, candidates: { ok: true, value: [{ id: 1, name: 'JoJolion', issueCount: 5, startYear: 2011, publisher: null, thumbnail: null }] }, split: { ok: true, value: wiki && { volumeMap: wiki, source: 'List', names: [called] } } }),
       lookupAniList, listOnlineVolumes, findVolumeSplit, findMissingCovers
     } })
     return runSeriesOnline(series.id, { getSeries: () => series, applyOnlineInfo: (_, info) => { applied.push(info); return () => undefined }, learnKind: () => undefined }, options).then((result) => ({ result, applied, lookupAniList, listOnlineVolumes, findVolumeSplit, findMissingCovers }))
@@ -118,6 +121,32 @@ describe('looking the volumes up again', () => {
     try {
       expect(alone.applied[0]).toMatchObject({ volumeMap: list, volumeMapSource: 'wikipedia', volumesByNumber: true })
     } finally { VOLUMES.pop() }
+  })
+  it('counts as looked up only when somebody answered: a start without a network is asked again at the next one', async () => {
+    const offline = { ok: false, error: 'offline', message: '' }
+    const start = (split: unknown, found: unknown) => {
+      vi.stubGlobal('window', { mangaShelf: { searchOnline: async () => ({ hasKey: false, candidates: null, split }), findVolumeSplit: async () => found } })
+      return runSeriesOnline('jojolion', { getSeries: () => frozen(), applyOnlineInfo: () => () => undefined, learnKind: () => undefined }, { volumesOnly: true })
+    }
+    const nothing = { ok: true, value: null }
+    expect(wasAnswered(await start(offline, offline))).toBe(false)
+    expect(wasAnswered(await start(nothing, offline))).toBe(false)
+    expect(wasAnswered(await start(nothing, nothing))).toBe(true)
+    // A site that has a fault of its own is not asked at every start.
+    expect(wasAnswered(await start({ ok: false, error: 'server', message: '' }, nothing))).toBe(true)
+  })
+  it('leaves a spin-off without volumes when only the list of its parent is there', async () => {
+    // Attack on Titan: 34 volumes, 139 chapters. Before the Fall: 63 chapters of its own.
+    const parent = [4, 5, 4, 5, 3, ...Array.from({ length: 28 }, () => 4), 6]
+    const spinOff = work(range(1, 63), { title: 'Attack on Titan: Before the Fall' })
+    const taken = await look(spinOff, { volumesOnly: true }, parent, 'Attack on Titan')
+    expect([taken.applied, taken.result.volumeMap]).toEqual([[], null])
+    // A list that counts exactly these chapters is this work's, whatever it is called.
+    const exact = await look(work(range(1, 63), { title: 'Kimetsu' }), { volumesOnly: true }, [30, 33], 'Demon Slayer')
+    expect(exact.applied[0]).toMatchObject({ volumeMap: [30, 33], volumeMapSource: 'wikipedia' })
+    // Any name the work goes by will do, such as the one AniList gives it.
+    const named = work(range(1, 63), { title: 'Shingeki no Kyojin', anilist: { title: 'Attack on Titan', synonyms: [] } as unknown as Series['anilist'] })
+    expect((await look(named, { volumesOnly: true }, parent, 'Attack on Titan')).applied[0]).toMatchObject({ volumeMap: parent })
   })
   it('settles a new series for good with its first chapters', async () => {
     const { applied } = await look(work(range(1, 2)))

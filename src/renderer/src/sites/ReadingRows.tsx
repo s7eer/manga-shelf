@@ -27,7 +27,7 @@ export function ReadingRows({ reading, sources }: { reading: Reading[]; sources:
             </span>
             <span className="row-words">
               <strong dir="auto">{series.title}</strong>
-              <small><span dir="auto">{placeWords(next)}</span> &#183; <bdi>{shortName(sourceName(sources, series.web!.sourceId))}</bdi></small>
+              <small>{placeWords(next)} &#183; <bdi>{shortName(sourceName(sources, series.web!.sourceId))}</bdi></small>
             </span>
           </button>
         ))}

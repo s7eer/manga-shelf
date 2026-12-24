@@ -45,6 +45,8 @@ export interface SourceMangaSummary {
   latestChapter: string | null
   /** When that chapter came out (ms), when the listing says so. */
   latestAt?: number
+  /** The latest it can have been, where the listing only says "2 days ago" or names the day. */
+  latestBy?: number
   /** What the site says it is, when it says so. */
   kind?: WorkKind
 }
@@ -143,6 +145,8 @@ export interface SourceDownloadJobState {
   folder: string | null
   /** The work's page on its site: the chapter belongs to that work in the library. */
   workUrl?: string
+  /** The library has the work as a folder of the same name: the chapter becomes part of that series. */
+  joins?: true
   error: string | null
   createdAt: number
   updatedAt: number
@@ -160,6 +164,8 @@ export interface SourceDownloadRequest {
   maxRealNumber: number
   /** The work's page on its site. */
   workUrl?: string
+  /** The library has the work as a folder of the same name: the chapter becomes part of that series. */
+  joins?: true
   /** Number of the chapter a special comes after, so that its folder stands there too. */
   after?: number
 }
@@ -173,6 +179,8 @@ export interface SavedChapter {
   chapterUrl: string
   /** Where its pages are; null for a novel's chapter, whose text the app keeps itself. */
   folder: string | null
+  /** It became part of a folder series of the same name; only the work's page on the site has to know that it is here. */
+  joined?: true
 }
 
 /** The renderer-facing surface for web sources (merged into MangaShelfApi). */
@@ -197,12 +205,12 @@ export interface SourceApi {
   pictureSizes(urls: string[]): Promise<KnownSize[]>
   /** The size of a wanted picture, as soon as it is known. */
   onPictureSize(listener: (size: PictureSize) => void): () => void
+  /** The pages of a chapter that was opened with an earlier day's list, when there are more or fewer of them by now. */
+  onChapterPages(listener: (pages: SourceChapterPages) => void): () => void
   /** Pictures of sites kept on this computer. */
   getSitePictureStats(): Promise<EnhanceCacheStats>
   clearSitePictures(): Promise<EnhanceCacheStats>
-  /** Queue one chapter download; a queued/running duplicate is not added twice. */
-  downloadSourceChapter(request: SourceDownloadRequest): Promise<SourceDownloadJobState>
-  /** Queue many chapters of one work in one go; answers how many were added. */
+  /** Queue chapters of one work in one go; answers how many were added. One that waits or runs already is not added twice. */
   downloadSourceChapters(requests: SourceDownloadRequest[]): Promise<number>
   /** Try failed downloads again; pages that arrived are kept. Answers how many wait now. */
   retrySourceDownloads(ids: string[]): Promise<number>
@@ -212,8 +220,8 @@ export interface SourceApi {
   newestOnSource(sourceId: SourceId): Promise<LookupResult<SourceListing>>
   /** Every job in the downloads list, oldest first. */
   listSourceDownloads(): Promise<SourceDownloadJobState[]>
-  /** Cancel a queued or running download. */
-  cancelSourceDownload(id: string): Promise<boolean>
+  /** Cancel queued or running downloads, or clear failed ones away. Answers how many. */
+  cancelSourceDownloads(ids: string[]): Promise<number>
   /** Choose the folder downloaded chapters are written to; resolves with the settings. */
   pickWebDownloadFolder(): Promise<AppSettings>
   /** Downloads-list updates while jobs run. */

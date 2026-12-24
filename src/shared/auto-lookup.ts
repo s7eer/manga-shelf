@@ -63,16 +63,20 @@ export function issueCountMatches(
 
 /**
  * The split to trust, in priority order: the built-in map from known-series.ts
- * always counts, a Wikipedia split counts only when its chapter total equals the
+ * always counts, a Wikipedia split counts when its chapter total equals the
  * built for this folder (the main process already rejected partial or unordered
- * answers). Returns null when none is trustworthy.
+ * answers). Where volumes go by chapter number, a list of Wikipedia may know more
+ * or fewer chapters, but then it has to carry the work's own name: a spin-off is
+ * found on the page of its parent. Returns null when none is trustworthy.
  */
 export function chooseVolumeSplit(
   knownMap: number[] | null,
   wikiSplit: number[] | null,
   chapterNumbers: readonly number[],
-  /** Volumes that go by chapter number: Wikipedia may know fewer or more chapters. */
-  numbered = false
+  /** Volumes that go by chapter number. */
+  numbered = false,
+  /** Wikipedia's list is called like the work (see `nameMatches`). */
+  ownList = false
 ): OnlineSplit | null {
   if (knownMap?.length) return { volumeMap: [...knownMap], source: 'known' }
   if (wikiSplit?.length) {
@@ -81,7 +85,7 @@ export function chooseVolumeSplit(
     if (chapters > 0 && total === chapters) return { volumeMap: [...wikiSplit], source: 'wikipedia' }
   }
   // The newest chapters are not in a volume yet; a list that misses more than those counts differently from the site.
-  const uncollected = numbered && wikiSplit?.length ? wholeChapterCount(chapterNumbers) - wikiSplit.reduce((sum, size) => sum + size, 0) : Infinity
+  const uncollected = numbered && ownList && wikiSplit?.length ? wholeChapterCount(chapterNumbers) - wikiSplit.reduce((sum, size) => sum + size, 0) : Infinity
   if (wikiSplit?.length && uncollected <= Math.min(40, wholeChapterCount(chapterNumbers) * 0.15)) {
     return { volumeMap: [...wikiSplit], source: 'wikipedia' }
   }
@@ -160,6 +164,8 @@ export function chooseCandidate(
   wikiSplit?: number[] | null
   /** Volumes go by chapter number (see numbersTell in volumes.ts). */
   numbered?: boolean
+  /** Wikipedia's list carries the work's own name. */
+  ownList?: boolean
 }
 
 /** Decide which online results, if any, may be applied without asking the reader. */
@@ -168,7 +174,8 @@ export function decideOnlineInfo(input: OnlineDecisionInput): OnlineDecision {
     input.knownMap ?? null,
     input.wikiSplit ?? null,
     input.chapterNumbers,
-    input.numbered
+    input.numbered,
+    input.ownList
   )
   const candidate = chooseCandidate(
     input.candidates,

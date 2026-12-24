@@ -1,8 +1,11 @@
 /** What the library knows about each work: said on its card, sorted and filtered by. Pure, no React. */
+import { apart } from '../../../shared/apart'
 import { kindOf, type WorkKind } from '../../../shared/kinds'
-import { nextUp } from '../../../shared/next-up'
-import type { Chapter, Library, Series } from '../../../shared/types'
-import { chapterRangeLabel, seriesVolumes, type Volume } from '../../../shared/volumes'
+import { newCount } from '../../../shared/news'
+import { nextUp, partRead } from '../../../shared/next-up'
+import type { Library, Series } from '../../../shared/types'
+import { chapterPageCount } from '../../../shared/variants'
+import { chapterRangeLabel, isVolumeFile, seriesVolumes, type Volume } from '../../../shared/volumes'
 import { nameFromUrl } from '../../../shared/web-series'
 
 export type WorkState = 'waiting' | 'reading' | 'finished'
@@ -25,31 +28,46 @@ export interface WorkFacts {
 
 const count = (many: number, word: string): string => `${many} ${word}${many === 1 ? '' : 's'}`
 
-/** Volumes, when the split is really known. Without one the shelf puts ten chapters in each, which says nothing about the books. */
-function knownVolumes(series: Series): number | null {
-  const covered = series.volumeMap?.reduce((sum, size) => sum + size, 0) ?? 0
+/**
+ * The last volume that is really known. The shelf puts what comes after it, or everything
+ * when there is no split, in tens, and those say nothing about the books.
+ */
+function lastKnownVolume(series: Series): number | null {
+  const sizes = (series.volumeMap ?? []).filter((size) => size > 0 || series.web || series.volumesByNumber)
+  const covered = sizes.reduce((sum, size) => sum + size, 0)
   const whole = series.chapters.filter((chapter) => Number.isInteger(chapter.number)).length
-  return covered > 0 && covered * 2 >= whole ? seriesVolumes(series).length : null
+  return covered > 0 && covered * 2 >= whole ? sizes.length : null
 }
-
-export const hasRealVolumes = (series: Series): boolean => lastingOf(series).volumes !== null
-
-/** A file that is a whole volume and not a chapter. */
-const isBook = ({ label, number }: Chapter): boolean => label === `Volume ${number}`
 
 /**
  * What a part of the shelf is called. Webtoons come in chapters and not in books: without
  * a known split the shelf puts ten of them together, and calls them just that. The same
- * goes for loose chapters that stand beside files of whole volumes.
+ * goes for the newest chapters of a manga, which no book holds yet, and for loose chapters
+ * that stand beside files of whole volumes.
  */
 export function partName(series: Series, volume: Volume): { short: string; long: string } {
-  const named = lastingOf(series).books ? volume.chapters.some(isBook) : hasRealVolumes(series) || kindOf(series) === 'manga'
+  const { books, known } = lastingOf(series)
+  const named = books ? volume.chapters.some(isVolumeFile) : known === null ? kindOf(series) === 'manga' : volume.number <= known
   if (named) return { short: String(volume.number), long: `Volume ${volume.number}` }
   const long = chapterRangeLabel(volume)
   return { short: long.replace(/^Chapters? /, ''), long }
 }
 
+/** "Volume 3" beside a chapter's name. Null for a webtoon: "Chapters 11–20" next to "Chapter 12" would say nothing. */
+export const volumeWords = (series: Series, volume: Volume | undefined): string | null => {
+  const { long } = volume ? partName(series, volume) : { long: '' }
+  return long.startsWith('Volume') ? long : null
+}
+
+/** The volume a chapter is in, when it is really known. */
+export function realVolume(series: Series, volume: Volume | undefined): number | null {
+  const { known } = lastingOf(series)
+  return volume && known !== null && volume.number <= known ? volume.number : null
+}
+
 interface Lasting {
+  /** The last volume that is really known, and how many of the known ones are here. */
+  known: number | null
   volumes: number | null
   /** How many of its files are whole volumes. */
   books: number
@@ -59,18 +77,19 @@ interface Lasting {
 /** What only changes with the series itself. A library of 60 works has tens of thousands of chapters: they are counted once. */
 const lasting = new WeakMap<Series, Lasting>()
 function lastingOf(series: Series): Lasting {
-  let known = lasting.get(series)
-  if (!known) {
+  let facts = lasting.get(series)
+  if (!facts) {
     let last: number | null = 0
     for (const { number } of series.chapters) {
       if (Number.isNaN(number)) continue
       if (number < last) { last = null; break }
       last = number
     }
-    known = { volumes: knownVolumes(series), books: series.chapters.filter(isBook).length, last }
-    lasting.set(series, known)
+    const known = lastKnownVolume(series)
+    facts = { known, volumes: known === null ? null : seriesVolumes(series).filter((volume) => volume.number <= known).length, books: series.chapters.filter(isVolumeFile).length, last }
+    lasting.set(series, facts)
   }
-  return known
+  return facts
 }
 
 /** "16 volumes · 180 chapters": how large a work is. */
@@ -86,20 +105,20 @@ export function factsOf(series: Series, library: Pick<Library, 'progress' | 'rea
   const total = series.chapters.length
   const done = total > 0 && series.chapters.every((chapter) => read.has(chapter.key))
   const facts = {
-    series, kind: kindOf(series), kindKnown: series.workKind !== undefined || series.chapters[0]?.kind === 'text', news: series.newChapters?.length ?? 0,
+    series, kind: kindOf(series), kindKnown: series.workKind !== undefined || series.chapters[0]?.kind === 'text', news: newCount(series),
     readAt: place?.updatedAt ?? 0, newestAt: series.chaptersAt ?? series.addedAt
   }
   const { last, books } = lastingOf(series)
   if (done) return { ...facts, state: 'finished', along: 1, line: total === 1 ? 'Read' : `All ${total} ${books === total ? 'volumes' : 'chapters'} read` }
   const next = nextUp(series, place, read)
   if (!next || next.step === 'start') return { ...facts, state: 'waiting', along: 0, line: sizeOfWork(series) }
-  const { chapter, page, step } = next
+  const { chapter, step } = next
   const at = series.chapters.indexOf(chapter)
-  const inside = step === 'done' ? 1 : step === 'resume' && chapter.pageCount ? Math.min(1, page / chapter.pageCount) : 0
+  const inside = step === 'done' ? 1 : step === 'resume' ? partRead(next, chapterPageCount(chapter, next.variant)) : 0
   return {
     ...facts, state: 'reading',
     along: (at + inside) / total,
-    line: last && chapter.label === `Chapter ${chapter.number}` ? `${chapter.label} of ${Math.floor(last)}` : `${chapter.label} · ${at + 1} of ${total}`
+    line: last && chapter.label === `Chapter ${chapter.number}` ? `${chapter.label} of ${Math.floor(last)}` : `${apart(chapter.label)} · ${at + 1} of ${total}`
   }
 }
 

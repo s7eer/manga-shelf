@@ -1,13 +1,16 @@
 import { useEffect, useRef } from 'react'
+import { keyName } from './key-name'
+
+/** Space held down goes on step by step, not as fast as the keyboard repeats it. */
+const STEP_AGAIN_MS = 320
 
 /** What the reader's keyboard shortcuts act on. Read fresh on every key press. */
 export interface ReaderKeyActions {
   rtl: boolean
   fullscreen: boolean
-  /** The last page of the chapter, for End. */
-  lastPage: number
   turn(delta: 1 | -1): void
   goToPage(page: number): void
+  goToEnd(): void
   zoomBy(factor: number): void
   resetZoom(): void
   toggleFullscreen(): void
@@ -25,6 +28,8 @@ export interface ReaderKeyActions {
   /** Space and Page Down: the rest of what is on screen first, then on. */
   advance(direction: 1 | -1): void
   openHelp(): void
+  /** Esc: close what is open over the page. False when nothing is. */
+  closeOpen(): boolean
   back(): void
 }
 
@@ -32,14 +37,15 @@ export interface ReaderKeyActions {
  * The reader's keyboard shortcuts (listed in ShortcutHelp): Left and Right follow the
  * reading direction, Up and Down scroll while held, PageUp/PageDown/Space go on, Home/End jump,
  * N, P and C other chapters, F fullscreen, B bookmark, E enhance, T translate, +/-/0 zoom (with or
- * without Ctrl), ? help, Esc leaves fullscreen and then the reader. Ignored while a dialog is open
- * or a text field has focus.
+ * without Ctrl), ? help, Esc closes what is open over the page, then leaves fullscreen, then the reader.
+ * Ignored while a dialog is open or a text field has focus.
  */
 export function useReaderKeys(actions: ReaderKeyActions): void {
   const latest = useRef(actions)
   latest.current = actions
 
   useEffect(() => {
+    let stepped = 0
     const listener = (event: KeyboardEvent) => {
       const a = latest.current
       if (event.defaultPrevented || document.querySelector('dialog[open]')) return
@@ -54,9 +60,16 @@ export function useReaderKeys(actions: ReaderKeyActions): void {
       }
       const next = () => { event.preventDefault(); a.turn(1) }
       const prev = () => { event.preventDefault(); a.turn(-1) }
-      const on = (direction: 1 | -1) => { event.preventDefault(); a.advance(direction) }
+      const on = (direction: 1 | -1) => {
+        event.preventDefault()
+        if (event.repeat && event.timeStamp - stepped < STEP_AGAIN_MS) return
+        stepped = event.timeStamp
+        a.advance(direction)
+      }
       const hold = (direction: 1 | -1) => { event.preventDefault(); if (!event.repeat) a.scroll.hold(direction) }
-      switch (event.key) {
+      /** Held down, these would run through all chapters. */
+      const once = (act: () => void) => { event.preventDefault(); if (!event.repeat) act() }
+      switch (keyName(event)) {
         case 'ArrowLeft': return a.rtl ? next() : prev()
         case 'ArrowRight': return a.rtl ? prev() : next()
         case 'ArrowDown': return hold(1)
@@ -65,15 +78,15 @@ export function useReaderKeys(actions: ReaderKeyActions): void {
         case 'PageUp': return on(-1)
         case ' ': return on(event.shiftKey ? -1 : 1)
         case 'Home': event.preventDefault(); return a.goToPage(1)
-        case 'End': event.preventDefault(); return a.goToPage(a.lastPage)
+        case 'End': event.preventDefault(); return a.goToEnd()
         case 'f': case 'F': event.preventDefault(); return a.toggleFullscreen()
         case 'b': case 'B':
           if (!a.toggleBookmark) return
           event.preventDefault()
           return a.toggleBookmark()
-        case 'n': case 'N': event.preventDefault(); return a.goChapter(1)
-        case 'p': case 'P': event.preventDefault(); return a.goChapter(-1)
-        case 'c': case 'C': event.preventDefault(); return a.toggleChapters()
+        case 'n': case 'N': return once(() => a.goChapter(1))
+        case 'p': case 'P': return once(() => a.goChapter(-1))
+        case 'c': case 'C': return once(a.toggleChapters)
         case 'e': case 'E': event.preventDefault(); return a.toggleEnhance()
         case 't': case 'T': event.preventDefault(); return a.toggleTranslation()
         case '+': case '=': event.preventDefault(); return a.zoomBy(1.1)
@@ -82,6 +95,7 @@ export function useReaderKeys(actions: ReaderKeyActions): void {
         case '?': event.preventDefault(); return a.openHelp()
         case 'Escape':
           event.preventDefault()
+          if (event.repeat || a.closeOpen()) return
           if (a.fullscreen) a.setFullscreen(false)
           else a.back()
           return

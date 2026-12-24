@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, describe, expect, it, vi } from 'vitest'
-import { FolderLookout, foldersAway } from '../src/main/folder-lookout'
+import { FolderLookout } from '../src/main/folder-lookout'
 import { watchFolder } from '../src/main/folder-watch'
 
 const base = mkdtempSync(join(tmpdir(), 'manga-lookout-'))
@@ -26,25 +26,72 @@ const lookout = (there: Set<string>, slowMs = 0) => {
 describe('which folders are not there', () => {
   it('is asked once for everything on a drive or share that is gone', async () => {
     const { asked, isFolder } = drives(new Set(['E:\\', 'E:\\Manga\\One']))
-    const away = await foldersAway(['X:\\a', 'X:\\b', 'E:\\Manga\\One', 'E:\\Manga\\Two', '\\\\nas\\manga\\c', '\\\\nas\\manga\\d'], 1000, isFolder)
+    const look = new FolderLookout({ wanted: () => true, found: nothing, isFolder })
+    const away = await look.missing(['X:\\a', 'X:\\b', 'E:\\Manga\\One', 'E:\\Manga\\Two', '\\\\nas\\manga\\c', '\\\\nas\\manga\\d'], 1000)
     expect([...away].sort()).toEqual(['E:\\Manga\\Two', 'X:\\a', 'X:\\b', '\\\\nas\\manga\\c', '\\\\nas\\manga\\d'])
     expect(asked.sort()).toEqual(['E:\\', 'E:\\Manga\\One', 'E:\\Manga\\Two', 'X:\\', '\\\\nas\\manga\\'])
+    look.stop()
   })
 
-  it('does not wait longer than asked, and a late answer changes nothing any more', async () => {
-    const isFolder = async (path: string) => { if (path.startsWith('\\\\nas')) await wait(150); return true }
+  it('does not wait longer than asked; what was only slow is told later, and nobody is told of the rest', async () => {
+    const isFolder = async (path: string) => { if (path.startsWith('\\\\nas')) await wait(75); return true }
+    const found: string[][] = []
+    const look = new FolderLookout({ wanted: () => true, found: (folders) => found.push(folders), isFolder })
     const start = Date.now()
-    const away = await foldersAway(['E:\\One', '\\\\nas\\manga\\Two'], 40, isFolder)
+    const away = await look.missing(['E:\\One', '\\\\nas\\manga\\Two'], 40)
     expect(Date.now() - start).toBeLessThan(120)
     expect([...away]).toEqual(['\\\\nas\\manga\\Two'])
-    await wait(150)
-    expect([...away]).toEqual(['\\\\nas\\manga\\Two'])
+    expect(found).toEqual([])
+    await wait(200)
+    expect(found).toEqual([['\\\\nas\\manga\\Two']])
+    look.stop()
   })
 
-  it('knows real folders from files and from nothing', async () => {
+  it('knows real folders from files and from nothing, and nothing at all', async () => {
     mkdirSync(join(base, 'real'))
     writeFileSync(join(base, 'file.cbz'), 'x')
-    expect([...(await foldersAway([join(base, 'real'), join(base, 'file.cbz'), join(base, 'none')]))]).toEqual([join(base, 'file.cbz'), join(base, 'none')])
+    const look = new FolderLookout({ wanted: () => true, found: nothing })
+    expect([...(await look.missing([join(base, 'real'), join(base, 'file.cbz'), join(base, 'none')], 1000))]).toEqual([join(base, 'file.cbz'), join(base, 'none')])
+    expect([...(await look.missing([], 60_000))]).toEqual([])
+    look.stop()
+  })
+
+  /** Computers that are switched off: `slowMs` until Windows says so. */
+  const network = (there: string[], slowMs: number) => {
+    const asked: string[] = []
+    let open = 0
+    let most = 0
+    const isFolder = async (path: string) => {
+      asked.push(path)
+      most = Math.max(most, ++open)
+      if (path.startsWith('\\\\') && !there.some((share) => path.startsWith(share))) { await wait(slowMs); open--; return false }
+      await wait(1)
+      open--
+      return true
+    }
+    return { asked, isFolder, most: () => most }
+  }
+  const shares = [1, 2, 3, 4].map((number) => `\\\\off${number}\\manga\\Work`)
+
+  it('never takes all the threads that read the pages, however many computers are switched off', async () => {
+    const { asked, isFolder, most } = network([], 60)
+    const look = new FolderLookout({ wanted: () => true, found: nothing, isFolder, everyMs: 500 })
+    const away = await look.missing([...shares, 'E:\\One'], 30)
+    expect([...away]).toEqual(shares)
+    // The window loads its library once more: what has not answered is not asked again.
+    await look.missing([...shares, 'E:\\One'], 30)
+    await wait(200)
+    expect(most()).toBeLessThanOrEqual(3)
+    expect(asked.filter((path) => path.startsWith('\\\\')).length).toBeLessThanOrEqual(8)
+    for (const number of [1, 2]) expect(asked.slice(0, 5).filter((path) => path.includes(`off${number}`))).toHaveLength(1)
+    look.stop()
+  })
+
+  it('knows drives with a letter, and a share that is there, before the others have answered', async () => {
+    const { isFolder } = network(['\\\\nas'], 400)
+    const look = new FolderLookout({ wanted: () => true, found: nothing, isFolder })
+    expect([...(await look.missing([shares[0], '\\\\nas\\manga\\One', 'E:\\One', 'Z:\\Two'], 60))]).toEqual([shares[0]])
+    look.stop()
   })
 })
 

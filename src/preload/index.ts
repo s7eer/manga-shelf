@@ -31,7 +31,7 @@ import type { NovelText, NovelTranslateReply, NovelTranslation } from '../shared
 import type { TranslatePrefs } from '../shared/translate-prefs'
 import type { ChapterTranslation, KnownName, TranslateReply, TranslationSample, TranslatorStatus } from '../shared/translate'
 import type { SiteCheck, SiteInfo, SiteStep, SiteStepState } from '../shared/sites'
-import type { KnownSize, PictureSize, SavedChapter, SourceInfo, SourceListing, SourceMangaDetails, SourceChapterPages, SourceDownloadJobState, SourceDownloadRequest } from '../shared/sources'
+import type { KnownSize, PictureSize, SavedChapter, SourceInfo, SourceListing, SourceMangaDetails, SourceChapterPages, SourceDownloadJobState } from '../shared/sources'
 
 const api: MangaShelfApi = {
   pickFolder: (purpose) => ipcRenderer.invoke('dialog:pick-folder', purpose) as Promise<string | null>,
@@ -92,7 +92,7 @@ const api: MangaShelfApi = {
   removeCover: (name) => ipcRenderer.invoke('cover:remove', name) as Promise<void>,
   pathForFile: (file) => webUtils.getPathForFile(file),
   pickFiles: () => ipcRenderer.invoke('dialog:pick-files') as Promise<string[]>,
-  scanChosen: (paths) => ipcRenderer.invoke('library:scan-chosen', paths) as Promise<ScanResult[]>,
+  scanChosen: (paths, editions) => ipcRenderer.invoke('library:scan-chosen', paths, editions) as Promise<ScanResult[]>,
   listPages: (kind, path, quietly) => ipcRenderer.invoke('pages:list', kind, path, quietly) as Promise<PageList>,
   pickAutoImportFolder: () => ipcRenderer.invoke('settings:pick-auto-import') as Promise<AppSettings | null>,
   setAutoImportFolder: (path) => ipcRenderer.invoke('settings:set-auto-import', path) as Promise<AppSettings>,
@@ -208,7 +208,6 @@ const api: MangaShelfApi = {
   copyPicture: (picture) => ipcRenderer.invoke('picture:copy', picture) as Promise<void>,
   savePicture: (name, picture) => ipcRenderer.invoke('picture:save', name, picture) as Promise<string | null>,
   coverFromPicture: (seriesId, volume, picture) => ipcRenderer.invoke('cover:from-picture', seriesId, volume, picture) as Promise<string>,
-  pickNovelFiles: () => ipcRenderer.invoke('novel:pick') as Promise<ScanResult[]>,
   readNovelChapter: (ref) => ipcRenderer.invoke('novel:chapter', ref) as Promise<LookupResult<NovelText>>,
   translateNovel: (request) => ipcRenderer.invoke('novel:translate', request) as Promise<NovelTranslateReply>,
   cancelNovelTranslation: () => ipcRenderer.send('novel:translate-cancel'),
@@ -216,6 +215,7 @@ const api: MangaShelfApi = {
   saveNovelTranslation: (key, translation) => ipcRenderer.invoke('novel:translation-save', key, translation) as Promise<void>,
   getWorkNames: (work) => ipcRenderer.invoke('novel:names', work) as Promise<KnownName[]>,
   setWorkName: (work, name, arabic) => ipcRenderer.invoke('novel:name-set', work, name, arabic) as Promise<KnownName[]>,
+  carryWorkNames: (from, to) => ipcRenderer.invoke('novel:names-carry', from, to) as Promise<void>,
   openSpeechSettings: () => ipcRenderer.send('novel:speech-settings'),
   loadTranslationSample: () => ipcRenderer.invoke('translate:load-sample') as Promise<TranslationSample | null>,
   saveTranslationSample: (sample) => ipcRenderer.invoke('translate:save-sample', sample) as Promise<void>,
@@ -252,16 +252,19 @@ const api: MangaShelfApi = {
     ipcRenderer.on('sources:picture-size', handler)
     return () => ipcRenderer.removeListener('sources:picture-size', handler)
   },
+  onChapterPages: (listener) => {
+    const handler = (_event: unknown, pages: SourceChapterPages) => listener(pages)
+    ipcRenderer.on('sources:pages-changed', handler)
+    return () => ipcRenderer.removeListener('sources:pages-changed', handler)
+  },
   getSitePictureStats: () => ipcRenderer.invoke('sources:picture-stats') as Promise<EnhanceCacheStats>,
   clearSitePictures: () => ipcRenderer.invoke('sources:clear-pictures') as Promise<EnhanceCacheStats>,
-  downloadSourceChapter: (request: SourceDownloadRequest) =>
-    ipcRenderer.invoke('source:download-chapter', request) as Promise<SourceDownloadJobState>,
   downloadSourceChapters: (requests) => ipcRenderer.invoke('source:download-chapters', requests) as Promise<number>,
   retrySourceDownloads: (ids) => ipcRenderer.invoke('source:download-retry', ids) as Promise<number>,
   savedChapters: (workUrl) => ipcRenderer.invoke('source:saved-chapters', workUrl) as Promise<SavedChapter[]>,
   newestOnSource: (sourceId) => ipcRenderer.invoke('sources:newest', sourceId) as Promise<LookupResult<SourceListing>>,
   listSourceDownloads: () => ipcRenderer.invoke('source:download-list') as Promise<SourceDownloadJobState[]>,
-  cancelSourceDownload: (id: string) => ipcRenderer.invoke('source:download-cancel', id) as Promise<boolean>,
+  cancelSourceDownloads: (ids) => ipcRenderer.invoke('source:download-cancel', ids) as Promise<number>,
   pickWebDownloadFolder: () => ipcRenderer.invoke('settings:pick-web-download-folder') as Promise<AppSettings>,
   onSourceDownloadEvent: (listener) => {
     const handler = (_event: unknown, jobs: SourceDownloadJobState[]) => listener(jobs)

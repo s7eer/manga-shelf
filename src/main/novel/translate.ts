@@ -7,7 +7,7 @@ import {
 } from '../../shared/novel'
 import { TRANSLATOR_NAMES, cleanLine, isTranslator, readNames, type KnownName, type TranslatorId } from '../../shared/translate'
 import type { TextEngine } from '../translate-engine'
-import type { WorkNames } from '../work-names'
+import { namesIn, type WorkNames } from '../work-names'
 import { novelText, type NovelQuestion } from './prompt'
 
 const RUN_TIMEOUT_MS = 6 * 60_000
@@ -48,7 +48,7 @@ export class NovelTranslator {
     try {
       // Once one has been used it stays the one: signing out never moves a reader to the other account.
       if (!choice.get()) choice.set(request.translator)
-      const known = await names.of(request.work)
+      const known = namesIn([request.title, ...request.paragraphs].join('\n'), await names.of(request.work))
       const question: NovelQuestion = { ...request, names: known, notes: this.options.notes() }
       const ask = (again?: string): Promise<NovelAnswer | Refused> => engines[request.translator]
         .askText(novelText({ ...question, again }), (answer) => readNovelAnswer(answer, request.paragraphs.length), RUN_TIMEOUT_MS, control.signal)
@@ -105,6 +105,11 @@ export class NovelTranslator {
       await this.options.names.set(work, checked.name, checked.arabic)
     }
     return this.options.names.of(work)
+  }
+
+  /** The person gave a work another title. */
+  carryNames(from: unknown, to: unknown): Promise<void> {
+    return this.options.names.carry(cleanLine(from) ?? '', cleanLine(to) ?? '')
   }
 
   private fileFor(chapter: string): string {

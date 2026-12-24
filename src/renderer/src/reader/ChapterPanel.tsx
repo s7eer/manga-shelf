@@ -1,4 +1,5 @@
 import { memo, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import { keyName } from './key-name'
 
 export interface PanelChapter {
   id: string
@@ -27,7 +28,8 @@ const Row = memo(function Row({ chapter, here, onOpen }: { chapter: PanelChapter
   return (
     <li>
       <button type="button" className="panel-chapter" data-chapter-id={chapter.id} aria-current={here || undefined} onClick={() => onOpen(chapter.id)}>
-        <span>{chapter.label}{chapter.detail && <small dir="auto">{chapter.detail}</small>}</span>
+        {/* The name has a box of its own: an Arabic one keeps to its side of the row, and is cut at its own end. */}
+        <span><span dir="auto">{chapter.label}</span>{chapter.detail && <>{' '}<small dir="auto">{chapter.detail}</small></>}</span>
         {chapter.read && <b className="chapter-check"><span aria-hidden="true">&#10003;</span><span className="sr-only">read</span></b>}
       </button>
     </li>
@@ -57,7 +59,7 @@ export function ChapterPanel({ chapters, current, previous, next, onOpen, onClos
   const onKeyDown = (event: KeyboardEvent) => {
     // The reader's own keys rest while the list is open.
     event.stopPropagation()
-    if (event.key === 'Escape' || (event.key.toLowerCase() === 'c' && !(event.target instanceof HTMLInputElement))) { event.preventDefault(); onClose(); return }
+    if (event.key === 'Escape' || (keyName(event).toLowerCase() === 'c' && !(event.target instanceof HTMLInputElement))) { event.preventDefault(); onClose(); return }
     if (event.key === 'Enter' && event.target instanceof HTMLInputElement && shown.length) { event.preventDefault(); onOpen(shown[0].id); return }
     if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
     event.preventDefault()

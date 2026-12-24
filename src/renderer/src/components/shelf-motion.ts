@@ -1,4 +1,5 @@
 import { useMemo, type MouseEvent, type PointerEvent, type RefObject } from 'react'
+import { prefersReducedMotion } from '../state/motion'
 
 /** How far a cover turns towards the pointer, in degrees. */
 const TURN_X = 9
@@ -11,7 +12,7 @@ const DRAG_START = 6
  * straight to the element: a render per mouse move would make a long shelf stutter.
  */
 export function tiltBook(event: PointerEvent): void {
-  if (event.pointerType === 'touch') return
+  if (event.pointerType === 'touch' || prefersReducedMotion()) return
   const book = (event.target as Element).closest<HTMLElement>('.book')
   if (!book) return
   // The button itself never turns, so its box is a steady frame to measure in.

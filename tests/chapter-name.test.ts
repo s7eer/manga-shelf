@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { isWholeVolume, PROLOGUE, readChapterName } from '../src/shared/chapter-name'
 import { arabicNumberAt, hanNumber } from '../src/shared/number-words'
-import { NAMES } from './fixtures/chapter-names'
+import { chapterKindOfFile, parseChapterEntries } from '../src/shared/scan-rules'
+import { FOLDERS, NAMES } from './fixtures/chapter-names'
 
 /** What the reader makes of a name, in the words of the list: a number, "none" or "volume:3". */
 function says(name: string): number | string {
@@ -16,6 +17,13 @@ describe('real names of chapters', () => {
     expect(says(name)).toBe(want)
     // The same name on a file is the same chapter.
     for (const ending of ['.cbz', '.pdf', '.cbr', '.7z']) expect(readChapterName(name.trim() + ending)).toEqual(readChapterName(name))
+  })
+})
+
+describe('the names of a whole folder', () => {
+  it.each(FOLDERS.map((entry) => [entry.what, entry] as const))('%s', (_what, { folder, files, numbers }) => {
+    const chapters = parseChapterEntries([...files].reverse().map((name) => ({ name, kind: chapterKindOfFile(name)! })), folder)
+    expect(chapters.map(({ file, number }) => [file, number])).toEqual(files.map((file, index) => [file, numbers[index]]))
   })
 })
 
@@ -39,7 +47,8 @@ describe('seasons, pieces and specials', () => {
 
   it('counts specials on their own', () => {
     for (const name of ['Special 3', 'Side Story Ep. 3', 'Extra 1', 'Bonus Chapter 2', 'فصل خاص 2', 'Extra', 'Epilogue']) expect([name, readChapterName(name).special]).toEqual([name, true])
-    for (const name of ['Chapter 12.5 - Extra', 'Ch.0000 - Prologue', 'Chapter 3']) expect([name, readChapterName(name).special]).toEqual([name, false])
+    for (const name of ['Chapter 12.5 - Extra', 'Ch.0000 - Prologue', 'Chapter 3', 'Special A - Ch 12', 'Bonus Stage - Ch 12', 'Prologue of Love - Ch 12']) expect([name, readChapterName(name).special]).toEqual([name, false])
+    for (const name of ['Solo Leveling Special - Ch 3', 'Special Episode 2', 'Extra Story 4', 'Extra - 5', 'Dragon Ball 2023 Special 88']) expect([name, readChapterName(name).special]).toEqual([name, true])
   })
 
   it('knows what comes before the first chapter', () => {
@@ -53,6 +62,7 @@ describe('the title of the work in a name', () => {
     for (const [name, title] of [
       ['[Group] Tokyo Ghoul - Chapter 012 (v2) [English].cbz', 'Tokyo Ghoul'], ['Tokyo.Ghoul.Ch.012.cbz', 'Tokyo Ghoul'], ['One Piece #1050.cbz', 'One Piece'], ['86 - Eighty Six - Ch.1.cbz', '86 - Eighty Six'],
       ['Berserk v01 (2003) (Digital) (danke-Empire).cbz', 'Berserk'], ['One Piece 1080 (2023) (Digital) (1r0n).cbz', 'One Piece'], ['Tower of God Season 2 Chapter 120.cbz', 'Tower of God'],
+      ['Special A - Ch 12.cbz', 'Special A'], ['Bonus Stage - Ch 12.cbz', 'Bonus Stage'], ['JJK12.pdf', 'JJK'], ['Mob Psycho 100 v01.cbz', 'Mob Psycho 100'],
       ['ون بيس الفصل 1100 مترجم.cbz', 'ون بيس'], ['هجوم العمالقة - الفصل ١٣٩.cbr', 'هجوم العمالقة'], ['Chapter 12.cbz', ''], ['012.cbz', '']
     ] as const) expect([name, readChapterName(name).title]).toEqual([name, title])
   })

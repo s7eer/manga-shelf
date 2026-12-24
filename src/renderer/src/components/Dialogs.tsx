@@ -1,7 +1,7 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import type { EditionFolder, EditionFolderStatus, Series } from '../../../shared/types'
-import { withMoreChapters } from '../../../shared/chapter-list'
 import { normalizeAliases } from '../../../shared/download-folders'
+import { isLoose } from '../../../shared/loose-files'
 import { knownVolumeMap } from '../../../shared/known-series'
 import { defaultEditionName, normalizeEditionFolders } from '../../../shared/editions'
 import { presentError } from '../../../shared/errors'
@@ -21,6 +21,7 @@ import { plural } from './common'
 import { DialogHead, Modal } from './Modal'
 import { OnlineReview, type OnlineApply } from './OnlineReview'
 import { lookupNumbers, lookupTitle } from '../../../shared/web-series'
+import { isDownloadFolder, scanWork } from '../state/scan-work'
 import { useWebRefresh } from '../state/web-library'
 import { openAniListPicker } from '../state/anilist-picker'
 
@@ -76,9 +77,6 @@ export function OnlineReviewDialog({ seriesId, open, onClose }: { seriesId: stri
   )
 }
 
-const isDownloadFolder = async (folder: string): Promise<boolean> =>
-  (await window.mangaShelf.getDownloadFolders()).some((entry) => entry.path.toLowerCase() === folder.toLowerCase())
-
 export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { series: Series; open: boolean; onClose: () => void; onRemoved: () => void }) {
   const refreshWeb = useWebRefresh()
   const { updateSeries, rescanSeries, removeSeries, setCustomCover, markSeriesMissing, refreshAniList, addDownloadedChapters, applyOnlineInfo } = useLibrary()
@@ -131,6 +129,16 @@ export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { ser
     // automatic rescans) must not wipe what the user typed or the status message.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open])
+
+  // The volumes may be looked up anew while the dialog is open. The field follows until somebody types in it:
+  // saved as it was, the old split would come back as one that was typed.
+  const savedMap = series.volumeMap?.join(', ') ?? ''
+  const shownMap = useRef(savedMap)
+  useEffect(() => {
+    const before = shownMap.current
+    shownMap.current = savedMap
+    setMapText((text) => (text === before ? savedMap : text))
+  }, [savedMap])
 
   // A disconnected edition folder must be visible without waiting for a rescan.
   useEffect(() => {
@@ -217,6 +225,8 @@ export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { ser
     const editionsChanged = JSON.stringify(cleaned) !== JSON.stringify(previous)
     const aliases = normalizeAliases(aliasesText.split(',')).filter((alias) => alias.toLowerCase() !== title.trim().toLowerCase())
     const mapChanged = JSON.stringify(volumeMap) !== JSON.stringify(series.volumeMap)
+    // Before the new title is shown: how names are written in Arabic is kept under the title.
+    if (title.trim() && title.trim() !== series.title && hasBackend()) await window.mangaShelf.carryWorkNames(series.title, title.trim()).catch(() => undefined)
     updateSeries(series.id, {
       title: title.trim() || series.title,
       volumeMap,
@@ -230,7 +240,7 @@ export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { ser
       setError('')
       setMessage('Scanning edition folders…')
       try {
-        const scan = await window.mangaShelf.scanFolder(series.rootPath, cleaned)
+        const scan = await scanWork(series, cleaned)
         rescanSeries(series.id, scan, {
           dropVariantNames: [...previous.map((edition) => edition.name), ...cleaned.map((edition) => edition.name)]
         })
@@ -254,38 +264,25 @@ export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { ser
     }
     setMessage('Scanning…')
     try {
-      if (series.downloadSource?.layout === 'flat' && !(await isDownloadFolder(series.downloadSource.folder))) {
-        const { added, removed } = await rescanFiles(series)
-        setMessage(added || removed ? `${plural(added, 'new chapter')}, ${removed} removed.` : 'No changes found.')
-        return
-      }
-      if (series.downloadSource) {
+      if (series.downloadSource && !(isLoose(series) && !(await isDownloadFolder(series.downloadSource.folder)))) {
         // Flat download series share their root with other series; scan only this source.
         const found = await window.mangaShelf.rescanDownloadSeries(series.downloadSource)
         const { added, editions } = addDownloadedChapters(series.id, found)
         setMessage(added + editions ? `${plural(added + editions, 'new file')}.` : 'No changes found.')
         return
       }
-      const scan = await window.mangaShelf.scanFolder(series.rootPath, series.editions ?? [])
-      const { added, removed } = rescanSeries(series.id, scan, {
+      const scan = await scanWork(series)
+      const { added, removed, kept } = rescanSeries(series.id, scan, {
         dropVariantNames: (series.editions ?? []).map((edition) => edition.name)
       })
-      setMessage(added || removed ? `${plural(added, 'new file')}, ${removed} removed.` : 'No changes found.')
+      if (kept) setMessage('This folder is empty now, so its chapters were kept as they are. Put the files back, or choose their new folder on the page of this work.')
+      else setMessage(added || removed ? `${plural(added, 'new file')}, ${removed} removed.` : 'No changes found.')
       void refreshEditionStatus(series.editions ?? [])
     } catch (e) {
       setMessage('')
       setError(presentError(e).message)
       markSeriesMissing(series.id, true)
     }
-  }
-
-  /** A work made of files that were chosen one by one: look at these files again, never at the rest of their folder. */
-  const rescanFiles = async (work: Series): Promise<{ added: number; removed: number }> => {
-    const files = [...new Set(work.chapters.flatMap((chapter) => chapter.absolutePath ?? []))]
-    const found = (await window.mangaShelf.scanChosen(files)).filter((scan) => scan.chapters.length)
-    if (!found.length) throw new Error('These files can’t be found. Check that the drive is connected.')
-    // Files of other names were added to it later: they are found as works of their own.
-    return rescanSeries(work.id, found.slice(1).reduce((all, more) => withMoreChapters({ ...work, chapters: all.chapters }, more).scan, found[0]))
   }
 
   const coversFromFolder = async () => {
@@ -509,9 +506,9 @@ export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { ser
             placeholder="Other names, separated by commas" onChange={(e) => setAliasesText(e.target.value)} />
           <span className="micro">Used to match downloads to this series (for example the name a downloader uses).</span>
         </label>
-        {series.downloadSource && (
+        {series.downloadSource && series.downloadSource.folder !== series.rootPath && (
           <p className="micro" data-testid="download-source-note">
-            Files in <span className="folder-path" title={series.downloadSource.folder}>{series.downloadSource.folder}</span>
+            Downloaded from <span className="folder-path" title={series.downloadSource.folder}>{series.downloadSource.folder}</span>
           </p>
         )}
         {!novel && <><label className="add-label">
@@ -643,7 +640,7 @@ export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { ser
         {error && <p className="dialog-error" role="alert">{error}</p>}
         {confirmRemove && (
           <p className="dialog-note">
-            This removes the series and its reading history (progress, read marks, bookmarks).
+            This removes the series and its reading history (progress, read marks, bookmarks).{' '}
             {series.web ? 'Nothing changes on the site.' : 'Your files are not touched.'} This cannot be undone.
           </p>
         )}

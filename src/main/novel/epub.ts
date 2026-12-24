@@ -5,7 +5,7 @@ import { directionOf, NOVEL_LIMITS, type NovelBlock, type NovelText } from '../.
 import { isPageName } from '../../shared/scan-rules'
 import { openArchive, readEntry, readEntryHead, readZipDirectory, ZipError, type ZipEntry } from '../zip'
 import { blocksOf, plainText, type BookText } from './blocks'
-import { attributesOf, localName, tokensOf } from './xhtml'
+import { localName, tokensOf } from './xhtml'
 
 /**
  * Reads EPUB books, version 2 and 3: a ZIP with web pages, a list that says in
@@ -192,18 +192,20 @@ async function refuseLocked(book: Container, spine: ZipEntry[]): Promise<void> {
 
 const cleanTitle = (text: string): string => plainText(text).slice(0, 200)
 
-/** EPUB 3: a page with a nested list of links. */
+/** EPUB 3: a page with nested lists of links. There can be several, for pictures or landmarks; one of them is the table of contents. */
 async function fromNav(book: Container, page: ZipEntry, spine: ZipEntry[]): Promise<Entry[]> {
-  const html = await book.text(page)
-  const lists = [...html.matchAll(/<nav\b([^>]*)>([\s\S]*?)<\/nav\s*>/gi)]
-  const list = lists.find((match) => /\btoc\b/.test(attributesOf(match[1])['epub:type'] ?? '')) ?? lists[0]
-  if (!list) return []
-  const entries: Entry[] = []
-  const parents: number[] = []
+  const lists: { contents: boolean; entries: Entry[] }[] = []
+  let parents: number[] = []
   let depth = 0
   let href: string | null = null
   let title = ''
-  for (const token of tokensOf(list[2])) {
+  for (const token of tokensOf(await book.text(page))) {
+    if (token.type === 'open' && token.name === 'nav') {
+      lists.push({ contents: /\btoc\b/.test(token.attrs['epub:type'] ?? ''), entries: [] })
+      parents = []; depth = 0; href = null
+    }
+    const entries = lists[lists.length - 1]?.entries
+    if (!entries) continue
     if (token.type === 'text') { if (href !== null) title += token.text }
     else if (token.type === 'open') {
       if (token.name === 'ol') { depth++; parents[depth] = entries.length - 1 }
@@ -214,7 +216,7 @@ async function fromNav(book: Container, page: ZipEntry, spine: ZipEntry[]): Prom
       href = null
     }
   }
-  return entries
+  return (lists.find((list) => list.contents) ?? lists[0])?.entries ?? []
 }
 
 /** EPUB 2: the .ncx file. */
@@ -305,13 +307,22 @@ async function chaptersOf(book: Container, spine: ZipEntry[], named: Entry[]): P
     || !chapter.to || chapter.to.page !== chapter.from.page + 1 || spine[chapter.from.page].size > 20_000)
 }
 
-/** The name a page gives itself: its first heading, or its title. */
+/** The name a page gives itself: its first heading that says something, or its title. */
 function headingOf(html: string): string {
-  const heading = /<h[1-6]\b[^>]*>([\s\S]*?)<\/h[1-6]\s*>/i.exec(html)?.[1]
-  const own = heading && cleanTitle(heading)
-  if (own) return own
-  const title = /<title\b[^>]*>([^<]*)<\/title\s*>/i.exec(html)?.[1]
-  return title ? cleanTitle(title) : ''
+  let inside: string | null = null
+  let words = ''
+  let title = ''
+  for (const token of tokensOf(html)) {
+    if (token.type === 'text') { if (inside) words += token.text }
+    else if (token.type === 'open') { if (!token.closed && (token.name === 'title' || /^h[1-6]$/.test(token.name))) { inside = token.name; words = '' } }
+    else if (token.name === inside) {
+      const said = cleanTitle(words)
+      if (said && inside !== 'title') return said
+      title ||= said
+      inside = null
+    }
+  }
+  return title
 }
 
 /* ---------- one chapter ---------- */

@@ -28,6 +28,7 @@
 .set-copies { width: 100%; margin-top: var(--s4); }
 .set-copies .set-folder { flex-wrap: wrap; padding-block: var(--s3); }
 .set-copy-day { color: var(--text); font: 600 var(--t-plate)/1.4 var(--font); }
+.set-folder .set-copy-open { margin: 0 var(--s4) 0 0; }
 .set-confirm { flex: 1 1 100%; }
 .set-confirm p { max-width: 62ch; color: var(--soft); font-size: var(--t-plate); line-height: 1.5; }
 

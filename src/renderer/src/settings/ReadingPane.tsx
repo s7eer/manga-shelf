@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import type { LightChoice, LightMode } from '../../../shared/light-mode'
 import type { EnhanceCacheStats } from '../../../shared/types'
 import { hasBackend } from '../state/library'
-import { chooseLight } from '../state/light'
+import { chooseLight, lightNow } from '../state/light'
 import { Item, SaveError, SwitchItem, useSaving } from './parts'
 
 function formatBytes(bytes: number): string {
@@ -32,7 +32,7 @@ export function ReadingPane() {
     void save(async () => { setSmooth((await window.mangaShelf.getSettings()).gpuAcceleration) })
     void window.mangaShelf.getEnhanceCacheStats().then(setCache).catch(() => {})
     void window.mangaShelf.getSitePictureStats().then(setPictures).catch(() => {})
-    void window.mangaShelf.getLightMode().then(setLight).catch(() => {})
+    void lightNow().then(setLight).catch(() => {})
   }, [save])
 
   return (
@@ -44,6 +44,7 @@ export function ReadingPane() {
         onChange={(on) => save(async () => {
           setSmooth((await window.mangaShelf.setGpuAcceleration(on)).gpuAcceleration)
           setRestart(true)
+          setLight(await lightNow())
         })}>
         {restart && (
           <div className="set-check">
@@ -52,8 +53,8 @@ export function ReadingPane() {
           </div>
         )}
       </SwitchItem>
-      <Item title="Light mode" text="For a PC that has little to spare: no shadows and no movement, fewer pictures opened ahead, and pages are enlarged only when you ask." testId="light-mode" side={
-        <div className="switcher" role="group" aria-label="Light mode">
+      <Item title="For slower PCs" text="No shadows and no movement, and fewer pictures opened ahead. If you turn it on yourself, Enhance waits until you press it." testId="light-mode" side={
+        <div className="switcher" role="group" aria-label="For slower PCs">
           {LIGHT.map(([choice, name]) => (
             <button key={choice} type="button" aria-pressed={light?.choice === choice} disabled={!light || saving} data-testid={`light-${choice}`}
               onClick={() => void save(async () => { setLight(await chooseLight(choice)) })}>{name}</button>

@@ -2,7 +2,7 @@
   "name": "manga-shelf",
   "productName": "Manga Shelf",
   "version": "1.9.3",
-  "description": "A desktop manga reader for your local PDF library",
+  "description": "A desktop reader for manga, webtoons and novels, from your own files and from sites",
   "main": "out/main/index.js",
   "author": "Manga Shelf",
   "private": true,

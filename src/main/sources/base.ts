@@ -12,6 +12,7 @@
  */
 import type { NovelText } from '../../shared/novel'
 import { classifyError, LookupError } from '../lookup'
+import { decodeEntities } from '../novel/xhtml'
 import { textUpTo } from '../read-up-to'
 import type {
   SourceChapter,
@@ -381,22 +382,8 @@ async function readBytes(response: Response, most: number, heard: () => void): P
   return new Uint8Array(Buffer.concat(chunks))
 }
 
-/** Decode the named/numeric HTML entities that appear in titles and text. */
-export function decodeHtmlEntities(text: string): string {
-  return text
-    .replace(/&#x([0-9a-f]+);/gi, (_, hex: string) => safeCodePoint(parseInt(hex, 16)))
-    .replace(/&#(\d+);/g, (_, dec: string) => safeCodePoint(Number(dec)))
-    .replace(/&nbsp;/gi, ' ')
-    .replace(/&lt;/gi, '<')
-    .replace(/&gt;/gi, '>')
-    .replace(/&quot;/gi, '"')
-    .replace(/&#0*39;/g, "'")
-    .replace(/&apos;/gi, "'")
-    .replace(/&amp;/gi, '&')
-}
-
-const safeCodePoint = (value: number): string =>
-  Number.isFinite(value) && value >= 0 && value <= 0x10ffff ? String.fromCodePoint(value) : ''
+/** The characters behind the codes in titles and text ("&hellip;", "&#8217;"); a space that must not break is a space. */
+export const decodeHtmlEntities = (text: string): string => decodeEntities(text).replace(/\u00a0/g, ' ')
 
 /** Remove tags and collapse whitespace; entities are decoded first. A tag never holds a "<": that keeps broken pages quick. */
 export function stripTags(html: string): string {
@@ -442,11 +429,14 @@ export function isRealImageUrl(url: string): boolean {
   return /^https?:\/\//i.test(url) && !/dflazy\.jpg|placeholder|data:/i.test(url)
 }
 
-/** The candidates of an srcset list ("url 525w" entries), narrowest first. */
-function srcsetCandidates(srcset: string): { url: string; width: number }[] {
-  return srcset.split(',').flatMap((part) => {
-    const [url, descriptor] = part.trim().split(/\s+/)
-    return url && isRealImageUrl(url) ? [{ url, width: Number(/(\d+)w/.exec(descriptor ?? '')?.[1] ?? 0) }] : []
+/**
+ * The candidates of an srcset list ("url 525w" entries), narrowest first. An address may hold commas itself
+ * ("width=300,quality=80/cover.jpg"): an entry ends at the comma behind its width, or at the one the address ends with.
+ */
+function srcsetCandidates(srcset: string, page?: string): { url: string; width: number }[] {
+  return [...srcset.matchAll(/([^\s,]\S*[^\s,]|[^\s,])(?:\s+([^,]*)|,|$)/g)].flatMap(([, address, size]) => {
+    const url = page && URL.canParse(address, page) ? new URL(address, page).href : address
+    return isRealImageUrl(url) ? [{ url, width: Number(/(\d+)w/.exec(size ?? '')?.[1] ?? 0) }] : []
   }).sort((a, b) => a.width - b.width)
 }
 
@@ -459,9 +449,9 @@ const COVER_WIDTH = 480
 const HUGE_COVER = 1600
 const SMALL_COVER = 300
 
-/** The candidate for a cover: the smallest that is wide enough, or the largest there is. */
-export function coverSrcsetUrl(srcset: string): string | null {
-  const all = srcsetCandidates(srcset)
+/** The candidate for a cover: the smallest that is wide enough, or the largest there is. `page` is where the list stands, for addresses without their site. */
+export function coverSrcsetUrl(srcset: string, page?: string): string | null {
+  const all = srcsetCandidates(srcset, page)
   const largest = all[all.length - 1]
   const fits = all.find((entry) => entry.width >= COVER_WIDTH) ?? largest
   const below = all.filter((entry) => entry.width >= SMALL_COVER && entry.width < COVER_WIDTH).pop()

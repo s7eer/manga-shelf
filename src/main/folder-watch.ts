@@ -1,4 +1,5 @@
 import { promises as fsp, watch, type FSWatcher } from 'node:fs'
+import { drives } from './drives'
 
 export interface FolderWatch {
   close(): void
@@ -12,9 +13,9 @@ export interface FolderWatch {
  * soon as its folder is gone, and says so once.
  *
  * fs.watch also stands still until the folder has answered, and the whole app
- * with it: 2.7 seconds, again and again, when a computer on the network is
- * switched off. So the folder is asked for first, beside everything else. One
- * that is not there to begin with counts as gone; on a drive that does not
+ * with it: a second or more, again and again, when a computer on the network
+ * is switched off. So the folder is asked for first, beside everything else.
+ * One that is not there to begin with counts as gone; on a drive that does not
  * support watching nothing is ever reported.
  */
 export function watchFolder(folder: string, onChange: () => void, onGone: () => void): FolderWatch {
@@ -45,6 +46,6 @@ export function watchFolder(folder: string, onChange: () => void, onGone: () => 
       console.error('Could not watch folder', folder, error)
     }
   }
-  fsp.stat(folder).then(start, gone)
+  void drives.isThere(folder).then((there) => (there ? fsp.stat(folder).then(start, gone) : gone()))
   return { close: end }
 }

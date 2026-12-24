@@ -28,6 +28,8 @@ const LOOK_AGAIN = 50
 /** A file's time is moved only when it is older than this: turning back and forth is not worth writing to the disk. */
 const TOUCH_MS = 60 * 60_000
 const FILE = /^[a-f0-9]{40}$/
+/** What a stopped write leaves behind. */
+const PART = /^[a-f0-9]{40}\.\d+\.part$/
 
 const fileOf = (name: string): string => createHash('sha1').update(name).digest('hex')
 
@@ -114,7 +116,7 @@ export class PictureStore {
     return this.stats()
   }
 
-  /** Count what is there, once, and clear away what a stopped write left behind. */
+  /** Count what is there, once, and clear away what a stopped write left behind. Anything else in the folder is not ours. */
   private count(): Promise<void> {
     this.counted ??= (async () => {
       await fsp.mkdir(this.directory, { recursive: true }).catch(() => {})
@@ -122,7 +124,7 @@ export class PictureStore {
       for (const file of await fsp.readdir(this.directory).catch(() => [] as string[])) {
         const stat = FILE.test(file) ? await fsp.stat(join(this.directory, file)).catch(() => null) : null
         if (stat?.isFile() && stat.size > 0) found.push({ file, size: stat.size, at: stat.mtimeMs })
-        else await fsp.rm(join(this.directory, file), { recursive: true, force: true }).catch(() => {})
+        else if (stat?.isFile() || PART.test(file)) await fsp.rm(join(this.directory, file), { force: true }).catch(() => {})
       }
       for (const { file, size, at } of found.sort((a, b) => a.at - b.at)) {
         this.files.set(file, { size, at })

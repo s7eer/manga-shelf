@@ -115,7 +115,8 @@ try {
   assert.equal(await page.getByText(`Current version ${version}`, { exact: true }).count(), 1)
   const automatic = page.getByRole('switch', { name: /^Check for updates automatically/ })
   assert.equal(await automatic.isChecked(), true)
-  await automatic.uncheck()
+  // The switch moves when the choice is saved, a moment after the press.
+  await automatic.click()
   await page.waitForFunction(() => window.mangaShelf.getSettings().then((settings) => !settings.autoUpdate))
   console.log('PASS  Settings shows the installed version and the default-on preference, and saves an opt-out')
 

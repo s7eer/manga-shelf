@@ -1,16 +1,16 @@
 import { promises as fsp, type Dirent } from 'node:fs'
 import { join, resolve } from 'node:path'
-import {
-  workKey,
-  type DownloadChapter,
-  type DownloadFolder,
-  type DownloadFolderStatus,
-  type DownloadLayout,
-  type DownloadSeriesEvent,
-  type DownloadSource
+import type {
+  DownloadChapter,
+  DownloadFolder,
+  DownloadFolderStatus,
+  DownloadLayout,
+  DownloadSeriesEvent,
+  DownloadSource
 } from '../shared/download-folders'
+import { sameTitle } from '../shared/chapter-list'
 import { isPageName } from '../shared/scan-rules'
-import { scanDownloadFolder, type SeriesScan } from './download-scan'
+import { scanDownloadFolder, type KnownTitle, type SeriesScan } from './download-scan'
 import { watchFolder, type FolderWatch } from './folder-watch'
 
 export { detectDownloadLayout } from './download-scan'
@@ -29,6 +29,14 @@ export { detectDownloadLayout } from './download-scan'
 interface PendingChapter {
   fingerprint: string
   since: number
+  /** It lay there like this when the folder was looked at first. */
+  initial: boolean
+}
+
+/** What a chapter's files look like now (compared from look to look), and when they were written or put here. */
+interface ChapterState {
+  fingerprint: string
+  writtenAt: number
 }
 
 interface FolderState {
@@ -51,6 +59,8 @@ interface FolderState {
 
 export interface DownloadWatcherOptions {
   getFolders(): DownloadFolder[]
+  /** Knows the titles of the library: loose files of those need no word for "chapter" in their name. */
+  isInLibrary?: KnownTitle
   onSeries(event: DownloadSeriesEvent): void
   onFolders?(statuses: DownloadFolderStatus[]): void
   /** A folder linked while empty got content: remember its real layout. */
@@ -61,6 +71,8 @@ export interface DownloadWatcherOptions {
   stableMs?: number
   /** Full sweep interval; also reconnects a folder when fs.watch is unavailable. */
   pollMs?: number
+  /** A file written this shortly before it was first seen came when it was written. */
+  justNowMs?: number
 }
 
 const envNumber = (name: string): number | undefined => {
@@ -85,11 +97,11 @@ async function folderImages(folder: string): Promise<{ names: string[]; bytes: n
   return { names, bytes, latest }
 }
 
-/** A stable fingerprint of a chapter file. */
-async function fileFingerprint(path: string): Promise<string | null> {
+/** A chapter file: its size and when it was written. A copy keeps the date of its original, but not that of its making. */
+async function fileState(path: string): Promise<ChapterState | null> {
   const stat = await fsp.stat(path).catch(() => null)
   if (!stat || !stat.isFile()) return null
-  return `${stat.size}:${Math.round(stat.mtimeMs)}`
+  return { fingerprint: `${stat.size}:${Math.round(stat.mtimeMs)}`, writtenAt: Math.max(stat.mtimeMs, stat.birthtimeMs) }
 }
 
 const statusOf = (path: string, layout: DownloadLayout, counts?: { series: number; chapters: number }): DownloadFolderStatus => ({
@@ -170,9 +182,9 @@ export class DownloadWatcher {
 
   /** Re-read one downloaded series; used by "Rescan folder" for flat download series. */
   async scanSource(source: DownloadSource): Promise<DownloadChapter[]> {
-    const groups = await scanDownloadFolder(source.folder, source.layout).catch(() => [])
-    const nameOf = (name: string): string => (source.layout === 'flat' ? workKey(name) || name.toLowerCase() : name.toLowerCase())
-    return groups.filter((group) => group.layout === source.layout && nameOf(group.name) === nameOf(source.name)).flatMap((group) => group.chapters)
+    const groups = await scanDownloadFolder(source.folder, source.layout, undefined, this.options.isInLibrary).catch(() => [])
+    const isIt = (name: string): boolean => name.toLowerCase() === source.name.toLowerCase() || (source.layout === 'flat' && sameTitle(name, source.name))
+    return groups.filter((group) => group.layout === source.layout && isIt(group.name)).flatMap((group) => group.chapters)
   }
 
   private dispose(state: FolderState): void {
@@ -228,7 +240,7 @@ export class DownloadWatcher {
         groups = await scanDownloadFolder(state.folder.path, state.folder.layout, (series, path) =>
           // A chapter folder that was reported before is trusted: looking into every
           // one again on each sweep would be slow on a large or a network folder.
-          state.reported.has(`images:${join(state.folder.path, series, path).toLowerCase()}`))
+          state.reported.has(`images:${join(state.folder.path, series, path).toLowerCase()}`), this.options.isInLibrary)
         if (!state.exists) this.watchRoot(state)
       } catch {
         this.setStatus(state, undefined)
@@ -242,25 +254,32 @@ export class DownloadWatcher {
       state.firstSweep = false
       const events: DownloadSeriesEvent[] = []
       for (const group of groups) {
-        const ready: DownloadChapter[] = []
+        const ready: { id: string; since: number; initial: boolean; chapter: DownloadChapter }[] = []
+        let unfinished = false
         for (const chapter of group.chapters) {
           const id = `${chapter.kind}:${chapter.path.toLowerCase()}`
           present.add(id)
           if (state.reported.has(id)) continue
-          const fingerprint = chapter.kind === 'images' ? await folderFingerprint(chapter.path) : await fileFingerprint(chapter.path)
-          if (!fingerprint) continue
+          const files = chapter.kind === 'images' ? await folderState(chapter.path) : await fileState(chapter.path)
+          if (!files) continue
           const pending = state.pending.get(id)
-          if (!pending || pending.fingerprint !== fingerprint) {
-            state.pending.set(id, { fingerprint, since: now })
-            continue
-          }
-          if (now - pending.since < this.stableMs) continue
+          if (!pending || pending.fingerprint !== files.fingerprint) {
+            state.pending.set(id, { fingerprint: files.fingerprint, since: now, initial })
+            unfinished = true
+          } else if (now - pending.since < this.stableMs) unfinished = true
+          else ready.push({ id, since: pending.since, initial: pending.initial, chapter: { ...chapter, arrivedAt: this.arrival(files, pending) } })
+        }
+        // What arrives together is told together: finished chapters wait for one that is
+        // still being written, but not longer than they waited for themselves.
+        if (!ready.length || (unfinished && ready.every(({ since }) => now - since < this.stableMs * 2))) continue
+        for (const { id } of ready) {
           state.pending.delete(id)
           state.reported.add(id)
-          ready.push(chapter)
         }
-        if (ready.length) {
-          events.push({ folder: state.folder.path, layout: group.layout, name: group.name, seriesPath: group.seriesPath, chapters: ready, initial })
+        // No chapter is ready at the first look, so each one remembers whether it lay there then.
+        for (const old of [true, false]) {
+          const chapters = ready.filter((entry) => entry.initial === old).map(({ chapter }) => chapter)
+          if (chapters.length) events.push({ folder: state.folder.path, layout: group.layout, name: group.name, seriesPath: group.seriesPath, chapters, initial: old })
         }
       }
       // Forget candidates that vanished while they were being written.
@@ -279,6 +298,11 @@ export class DownloadWatcher {
         this.schedule(state, 0)
       }
     }
+  }
+
+  /** When a chapter came here: when it was written, unless it was moved here with older dates while the app was looking. */
+  private arrival(files: ChapterState, { since, initial }: PendingChapter): number {
+    return initial || since - files.writtenAt < (this.options.justNowMs ?? 60_000) ? files.writtenAt : since
   }
 
   /** A folder linked while it was empty, or used differently since: remember how it is written now. */
@@ -318,13 +342,16 @@ export class DownloadWatcher {
   }
 }
 
-/** A chapter-folder fingerprint: image count, total bytes and latest write. */
-async function folderFingerprint(path: string): Promise<string | null> {
+/** A chapter folder: how many pictures, their bytes and the latest write. It came here when it was made, or with its latest picture. */
+async function folderState(path: string): Promise<ChapterState | null> {
   try {
     const images = await folderImages(path)
     if (!images.names.length) return null
     const stat = await fsp.stat(path).catch(() => null)
-    return `${images.names.length}:${images.bytes}:${Math.round(images.latest)}:${Math.round(stat?.mtimeMs ?? 0)}`
+    return {
+      fingerprint: `${images.names.length}:${images.bytes}:${Math.round(images.latest)}:${Math.round(stat?.mtimeMs ?? 0)}`,
+      writtenAt: Math.max(images.latest, stat?.birthtimeMs ?? 0)
+    }
   } catch {
     return null
   }

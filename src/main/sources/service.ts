@@ -11,7 +11,7 @@
  */
 import { classifyError, LookupError } from '../lookup'
 import type { NovelText } from '../../shared/novel'
-import { lookupFailure, type LookupResult } from '../../shared/online'
+import { siteFailure, type LookupResult } from '../../shared/online'
 import type {
   KnownSize,
   SourceChapterPages,
@@ -22,7 +22,7 @@ import type {
 import { isPornTitle, isPornWork } from '../content-filter'
 import type { PageLists } from '../page-lists'
 import { PICTURE_TYPES, pictureKind } from '../picture-kind'
-import type { WebPictures } from '../web-pictures'
+import { RANK, type WebPictures } from '../web-pictures'
 import type { SourceConnector } from './base'
 import { picturesIn } from './novel-text'
 
@@ -30,7 +30,7 @@ const DEFAULT_CACHE_TTL_MS = 5 * 60_000
 const DEFAULT_MAX_CACHE_ENTRIES = 50
 /** A chapter's page list is as good as new for this long. */
 const PAGES_TTL_MS = 10 * 60_000
-/** One from the last days opens the chapter at once, while the site is asked whether anything has changed. */
+/** One from the last days opens the chapter at once, while the site is asked whether anything has changed. An older one does so when pictures of it are here. */
 const PAGES_KNOWN_MS = 14 * 24 * 60 * 60_000
 const MAX_PAGE_LISTS = 20
 /** A page that is missing from a list younger than this is really missing. */
@@ -71,7 +71,7 @@ export interface SavedPages {
 export interface KeptTexts {
   get(url: string): Promise<NovelText | null>
   keep(url: string, text: NovelText): Promise<void>
-  /** Kept until the user removes it: a downloaded chapter. */
+  /** Kept until the user removes it: a downloaded chapter. Fails when it cannot be written. */
   pin(url: string, text: NovelText): Promise<void>
 }
 
@@ -83,11 +83,14 @@ export class SourceService {
   private readonly pageLists = new Map<string, PageList>()
   /** Page addresses that stopped working, and where the page is now. */
   private readonly moved = new Map<string, string>()
-  private readonly renewing = new Map<PageList, Promise<void>>()
   /** Fetches and keeps the pictures (web-pictures.ts). Without it each one is fetched anew, as the unit tests do. */
   pictures: WebPictures | null = null
   /** Page lists from earlier days (page-lists.ts). */
   lists: PageLists | null = null
+  /** Told when a chapter was opened with such a list, and its site has more or fewer pages by now. */
+  onPagesChanged: ((pages: SourceChapterPages) => void) | null = null
+  /** Chapters being asked for: one request each, whoever wants to know. */
+  private readonly asking = new Map<string, Promise<LookupResult<SourceChapterPages>>>()
   /** Image hosts seen in a site's own answers, so its pictures load through that site. */
   private readonly imageHosts = new Map<string, SourceConnector>()
   private readonly saved: SavedPages | undefined
@@ -148,7 +151,7 @@ export class SourceService {
 
   async browse(sourceId: string, page: number): Promise<LookupResult<SourceListing>> {
     const connector = this.connector(sourceId)
-    if (!connector) return lookupFailure('not-found')
+    if (!connector) return siteFailure('not-found')
     return this.run(async () => {
       const listing = this.clean(await connector.browse(page))
       this.noteImages(connector, listing.items.map((item) => item.thumbnail))
@@ -158,7 +161,7 @@ export class SourceService {
 
   async search(sourceId: string, query: string): Promise<LookupResult<SourceListing>> {
     const connector = this.connector(sourceId)
-    if (!connector) return lookupFailure('not-found')
+    if (!connector) return siteFailure('not-found')
     return this.run(async () => {
       const listing = this.clean(await connector.search(query))
       this.noteImages(connector, listing.items.map((item) => item.thumbnail))
@@ -168,7 +171,7 @@ export class SourceService {
 
   async details(sourceId: string, url: string): Promise<LookupResult<SourceMangaDetails>> {
     const connector = this.connector(sourceId)
-    if (!connector) return lookupFailure('not-found')
+    if (!connector) return siteFailure('not-found')
     const key = `${sourceId}:${url}`
     const cached = this.cache.get(key)
     if (cached && Date.now() - cached.at < this.cacheTtlMs) return { ok: true, value: cached.value }
@@ -192,7 +195,7 @@ export class SourceService {
   /** What a site lists as changed last: its own newest list, or the first page of its catalog. */
   async newest(sourceId: string): Promise<LookupResult<SourceListing>> {
     const connector = this.connector(sourceId)
-    if (!connector) return lookupFailure('not-found')
+    if (!connector) return siteFailure('not-found')
     return this.run(async () => this.clean(await (connector.newest?.() ?? connector.browse(1))))
   }
 
@@ -209,13 +212,13 @@ export class SourceService {
       if (options.pin) await this.texts?.pin(chapterUrl, here)
       return { ok: true, value: here }
     }
-    if (!connector?.novelChapter) return lookupFailure('not-found')
-    return this.run(async () => {
-      const text = await connector.novelChapter!(chapterUrl)
-      this.noteImages(connector, picturesIn(text))
-      await (options.pin ? this.texts?.pin(chapterUrl, text) : this.texts?.keep(chapterUrl, text))
-      return text
-    })
+    if (!connector?.novelChapter) return siteFailure('not-found')
+    const answer = await this.run(() => connector.novelChapter!(chapterUrl))
+    if (answer.ok) {
+      this.noteImages(connector, picturesIn(answer.value))
+      await (options.pin ? this.texts?.pin(chapterUrl, answer.value) : this.texts?.keep(chapterUrl, answer.value))
+    }
+    return answer
   }
 
   /**
@@ -226,7 +229,7 @@ export class SourceService {
     const saved = fresh ? null : await this.savedPages(chapterUrl)
     if (saved) return { ok: true, value: { chapterUrl, images: saved } }
     const connector = this.connector(sourceId)
-    if (!connector) return lookupFailure('not-found')
+    if (!connector) return siteFailure('not-found')
     const key = `${sourceId}:${chapterUrl}`
     if (atOnce && !this.pageLists.has(key)) {
       const kept = await this.lists?.read(chapterUrl)
@@ -235,7 +238,21 @@ export class SourceService {
     const known = this.pageLists.get(key)
     const age = known ? Date.now() - known.at : Infinity
     if (known && age < PAGES_TTL_MS) return { ok: true, value: known.value }
-    const asked = this.run(async () => {
+    const asked = this.askPages(key, connector, chapterUrl)
+    if (!known || !atOnce) return asked
+    if (age >= PAGES_KNOWN_MS && !(await this.anyHere(known.value.images))) return asked
+    void asked.then((fresh) => {
+      if (fresh.ok && fresh.value.images.length && fresh.value.images.length !== known.value.images.length) this.onPagesChanged?.(fresh.value)
+    })
+    return { ok: true, value: known.value }
+  }
+
+  private async anyHere(pictures: string[]): Promise<boolean> {
+    return !!(await this.pictures?.sizes(pictures))?.some((size) => size)
+  }
+
+  private askPages(key: string, connector: SourceConnector, chapterUrl: string): Promise<LookupResult<SourceChapterPages>> {
+    const running = this.asking.get(key) ?? this.run(async () => {
       const value = await connector.chapterPages(chapterUrl)
       // A chapter without pages may be locked for now: it is asked for again.
       if (value.images.length) {
@@ -243,8 +260,9 @@ export class SourceService {
         void this.lists?.write(value)
       }
       return value
-    })
-    return known && atOnce && age < PAGES_KNOWN_MS ? { ok: true, value: known.value } : asked
+    }).finally(() => { this.asking.delete(key) })
+    this.asking.set(key, running)
+    return running
   }
 
   /** Remember a chapter's addresses. Pages that are still wanted under an older address are found at the new one. */
@@ -296,11 +314,9 @@ export class SourceService {
     const entry = [...this.pageLists].find(([, list]) => list.value.images.includes(address))
     if (!entry || Date.now() - entry[1].at < after) return
     const [key, list] = entry
-    const running = this.renewing.get(list) ?? list.connector.chapterPages(list.value.chapterUrl)
-      .then((value) => this.keepList(key, { ...list, at: Date.now(), value: value.images.length ? value : list.value }))
-      .catch(() => {}).finally(() => { this.renewing.delete(list) })
-    this.renewing.set(list, running)
-    await running
+    const fresh = await this.askPages(key, list.connector, list.value.chapterUrl)
+    // Without an answer the chapter is not asked for again by every one of its pages.
+    if (!fresh.ok || !fresh.value.images.length) list.at = Date.now()
   }
 
   /** Of these pictures, the ones that have to come from their site: the pages of a saved chapter are here. */
@@ -325,10 +341,13 @@ export class SourceService {
     return this.connectorForHost(url)?.pictureName?.(url) ?? url
   }
 
-  /** One image (cover or chapter page): from a saved chapter, or fetched through the site's connector. `rank` = its place in the line. */
+  /**
+   * One image (cover or chapter page): from a saved chapter, or fetched through the site's connector. `rank` = its place
+   * in the line. A download never takes the page from the chapter it is about to replace.
+   */
   async fetchImageBytes(url: string, rank?: number): Promise<{ bytes: Uint8Array; contentType: string } | null> {
     if (!/^https?:\/\//i.test(url)) return null
-    const here = await this.saved?.picture(url)
+    const here = rank === RANK.download ? null : await this.saved?.picture(url)
     if (here) return here
     if (this.pictures) return this.pictures.bytes(url, rank)
     const connector = this.connectorForHost(url)
@@ -338,7 +357,7 @@ export class SourceService {
 
   /** One image (cover or chapter page) as a data: URL, fetched through the site's connector. */
   async imageData(url: string): Promise<LookupResult<string>> {
-    if (!/^https?:\/\//i.test(url)) return lookupFailure('not-found')
+    if (!/^https?:\/\//i.test(url)) return siteFailure('not-found')
     return this.run(async () => {
       const bytes = await this.fetchImageBytes(url)
       if (!bytes) throw new LookupError('not-found')
@@ -362,7 +381,11 @@ export class SourceService {
     } catch {
       return null
     }
-    for (const { at, value } of this.pageLists.values()) if (value.chapterUrl === chapterUrl && Date.now() - at < PAGES_TTL_MS) return value.images
+    // The list the reader has open, or the one that is about to replace it: a page's number has to mean the same page there and here.
+    for (const [key, { value }] of this.pageLists) if (value.chapterUrl === chapterUrl) {
+      const asked = await this.asking.get(key)
+      return asked?.ok && asked.value.images.length ? asked.value.images : value.images
+    }
     const matching: SourceConnector[] = []
     const rest: SourceConnector[] = []
     for (const connector of this.connectors.values()) {
@@ -437,7 +460,7 @@ export class SourceService {
     try {
       return { ok: true, value: await work() }
     } catch (error) {
-      return lookupFailure(classifyError(error))
+      return siteFailure(classifyError(error))
     }
   }
 }

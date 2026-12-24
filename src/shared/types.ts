@@ -58,6 +58,8 @@ export interface Chapter {
    * to the series rootPath.
    */
   absolutePath?: string
+  /** The volume its site puts it in, in the site's own words (novels). */
+  volume?: string
   variants: Variant[]
   pageCount?: number
   widePages?: number[]
@@ -98,6 +100,8 @@ export interface Series {
   spreadOffset: boolean
   readingDirection: ReadingDirection
   chapters: Chapter[]
+  /** Chapters whose files are gone, perhaps only for now: what belongs to them waits here (see away-chapters.ts). */
+  away?: Chapter[]
   /** External edition folders, scanned on add/rescan. Absent in older libraries. */
   editions?: EditionFolder[]
   /** Other names this series is known by (used to match downloads and online lookups). */
@@ -198,6 +202,8 @@ export interface ScanResult {
   suggestedKind?: WorkKind
   /** Files in the folder that look like chapters or books but cannot be opened, by name. */
   skipped?: string[]
+  /** How many folders inside were not looked at, because there are too many. */
+  beyond?: number
   /** Made of single files: their folder holds other things too, so it is never scanned as a whole. */
   loose?: boolean
   /** Covers taken out of books and stored already: volume number → file name (as Series.customCovers). */
@@ -226,14 +232,18 @@ export interface LibraryCopy {
   savedAt: number
   works: number
   chapters: number
-  /** From minutes ago, from before a day's first change, from before an update, or from before going back to a copy. */
-  why: 'recent' | 'day' | 'update' | 'replaced'
+  /** From minutes ago, from before a day's first change, from before an update, from before going back to a copy, or put aside as unreadable. */
+  why: 'recent' | 'day' | 'update' | 'replaced' | 'aside'
+  /** This one was put in place, and nothing has changed since. */
+  open?: true
 }
 
 export interface LibraryRecoveryInfo {
   blocked: true
   /** The library is whole, but a newer Manga Shelf saved it: only the update can open it. */
   newer?: true
+  /** There are older copies that can be opened, but none so near that it was taken without a question. */
+  olderCopies?: true
   /** Folder holding the damaged files (inside userData). */
   folder: string
   /** A complete sentence the recovery screen can show as-is. */
@@ -505,7 +515,7 @@ export interface MangaShelfApi extends SourceApi, SiteApi {
   /** Let the person choose single comics and books; their paths go to scanChosen. */
   pickFiles(): Promise<string[]>
   /** What chosen or dropped files and folders hold, each work as a scan of its own. */
-  scanChosen(paths: string[]): Promise<ScanResult[]>
+  scanChosen(paths: string[], editions?: EditionFolder[]): Promise<ScanResult[]>
   /** Read-only check that configured edition folders are present; never throws for a missing folder. */
   checkEditionFolders(editions: EditionFolder[]): Promise<EditionFolderStatus[]>
   loadLibrary(): Promise<LoadResult>
@@ -686,8 +696,6 @@ export interface MangaShelfApi extends SourceApi, SiteApi {
   /** ...or as the cover of a volume: the name it is stored under in userData/covers. */
   coverFromPicture(seriesId: string, volume: number, picture: Uint8Array): Promise<string>
   /* Novels (see novel.ts). */
-  /** Let the person choose book files (.epub, .txt); each becomes a scan like a folder's. */
-  pickNovelFiles(): Promise<ScanResult[]>
   readNovelChapter(ref: NovelRef): Promise<LookupResult<NovelText>>
   translateNovel(request: NovelTranslateRequest): Promise<NovelTranslateReply>
   cancelNovelTranslation(): void
@@ -696,6 +704,8 @@ export interface MangaShelfApi extends SourceApi, SiteApi {
   /** The names book of a work (shared by its manga and its novel), and correcting a name in it; null takes it out. */
   getWorkNames(work: string): Promise<KnownName[]>
   setWorkName(work: string, name: string, arabic: string | null): Promise<KnownName[]>
+  /** A work got another title: the names in its book go along. */
+  carryWorkNames(from: string, to: string): Promise<void>
   /** Open the page of the Windows settings where voices for reading aloud are added. */
   openSpeechSettings(): void
   loadTranslationSample(): Promise<TranslationSample | null>

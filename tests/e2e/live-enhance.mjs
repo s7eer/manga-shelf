@@ -112,10 +112,10 @@ try {
   await page.waitForSelector('.book')
   await page.click('.book:nth-child(1)')
   await page.waitForSelector('#detail-more')
-  ok(!(await page.isVisible('#upscale-volume')), '"Upscale volume" is tucked into the More menu')
-  await page.click('#detail-more > summary')
-  ok(await page.isVisible('#upscale-volume'), 'More opens and shows "Upscale whole volume"')
-  await page.click('#detail-more > summary')
+  ok(!(await page.isVisible('[data-testid=upscale-volume]')), '"Upscale volume" is tucked into the More menu')
+  await page.click('#detail-more')
+  ok(await page.isVisible('[data-testid=upscale-volume]'), 'More opens and shows "Upscale whole volume"')
+  await page.click('#detail-more')
 
   // 2) Reader: the toggle is ready (fake engine) and off by default.
   await page.click('[data-chapter="1"]')

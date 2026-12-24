@@ -105,7 +105,7 @@ describe('online lookup with recorded responses', () => {
     const result = await lookup(fixtureFetcher(FIXTURES)).findVolumeSplit('Tokyo Ghoul:re')
     expect(result).toEqual({
       ok: true,
-      value: { volumeMap: [10, 12, 12, 11, 11, 11, 11, 12, 11, 11, 11, 11, 11, 11, 11, 12], source: 'List of Tokyo Ghoul chapters' }
+      value: { volumeMap: [10, 12, 12, 11, 11, 11, 11, 12, 11, 11, 11, 11, 11, 11, 11, 12], source: 'List of Tokyo Ghoul chapters', names: ['Tokyo Ghoul:re'] }
     })
     expect(await lookup(fixtureFetcher(FIXTURES)).findVolumeSplit('Some Unknown Manga')).toEqual({ ok: true, value: null })
   })

@@ -150,11 +150,14 @@ function readGroups(wikitext: string): Group[] {
   return merged
 }
 
+/** The words of a heading, without the link they may be and without italics. */
+const plainHeading = (heading: string): string => heading.replace(/\[\[(?:[^|\]]*\|)?([^\]]*)\]\]/g, '$1').replace(/'{2,}/g, '')
+
 function headingScore(group: Group, title: string): number {
   const wanted = normalizeTitle(title)
   let best = 0
   for (const heading of group.headings) {
-    const key = normalizeTitle(heading.replace(/\[\[(?:[^|\]]*\|)?([^\]]*)\]\]/g, '$1'))
+    const key = normalizeTitle(plainHeading(heading))
     if (!key) continue
     if (key === wanted) best = Math.max(best, 3)
     else if (wanted.length >= 4 && (key.includes(wanted) || wanted.includes(key))) best = Math.max(best, key.length >= 4 ? 1 : 0)
@@ -162,14 +165,15 @@ function headingScore(group: Group, title: string): number {
   return best
 }
 
-/** Volumes of the series best matching `title`, sorted, or null when nothing reliable is found. */
-export function parseWikiVolumes(wikitext: string, title: string): WikiVolume[] | null {
+/** The best heading match; ties go to the group with the most chapters (the main series on its own page). */
+function bestGroup(wikitext: string, title: string): Group | undefined {
   const groups = readGroups(wikitext).filter((group) => group.volumes.some((v) => v.chapters > 0))
-  if (!groups.length) return null
-  // Best heading match; ties go to the group with the most chapters (the main series on its own page).
   const total = (group: Group) => group.volumes.reduce((n, v) => n + v.chapters, 0)
-  const ranked = [...groups].sort((a, b) => headingScore(b, title) - headingScore(a, title) || total(b) - total(a))
-  const volumes = [...ranked[0].volumes].sort((a, b) => a.volume - b.volume)
+  return groups.sort((a, b) => headingScore(b, title) - headingScore(a, title) || total(b) - total(a))[0]
+}
+
+function volumesOf(group: Group): WikiVolume[] | null {
+  const volumes = [...group.volumes].sort((a, b) => a.volume - b.volume)
 
   // Volumes must run 1, 2, 3… with chapters in each; trailing volumes without a list yet are dropped.
   while (volumes.length && volumes[volumes.length - 1].chapters === 0) volumes.pop()
@@ -180,10 +184,33 @@ export function parseWikiVolumes(wikitext: string, title: string): WikiVolume[] 
   return volumes
 }
 
+/** Volumes of the series best matching `title`, sorted, or null when nothing reliable is found. */
+export function parseWikiVolumes(wikitext: string, title: string): WikiVolume[] | null {
+  const group = bestGroup(wikitext, title)
+  return group ? volumesOf(group) : null
+}
+
+/** What a page is about: "List of One Piece chapters (187–388)" is about One Piece. */
+const subjectOf = (page: string): string => LIST_PAGE.exec(page)?.[1] ?? page
+
+/**
+ * The same split, with what the list is called on its page: by the heading over it when that is a name,
+ * else by the page. A spin-off is found on the page of its parent, whose volumes are not its own.
+ */
+export function readVolumeList(wikitext: string, title: string, page: string): { volumeMap: number[]; names: string[] } | null {
+  const group = bestGroup(wikitext, title)
+  const volumes = group && volumesOf(group)
+  if (!volumes) return null
+  const headings = group.headings.map(plainHeading)
+  return { volumeMap: volumes.map((v) => v.chapters), names: headingScore(group, title) > 0 ? headings : [subjectOf(page), ...headings] }
+}
+
 /** Chapters per volume for `title`, e.g. [10, 12, 12, …], or null. */
 export function parseVolumeSplit(wikitext: string, title: string): number[] | null {
   return parseWikiVolumes(wikitext, title)?.map((v) => v.chapters) ?? null
 }
+
+const LIST_PAGE = /^list of (.+?) (?:manga )?(?:chapters|volumes)\b/i
 
 /**
  * Wikipedia pages worth parsing for `title`, best first, from search result titles.
@@ -195,7 +222,7 @@ export function rankChapterPages(titles: string[], title: string): string[] {
   if (!wanted) return []
   const scored: { page: string; score: number }[] = []
   for (const page of titles) {
-    const list = /^list of (.+?) (?:manga )?(?:chapters|volumes)\b/i.exec(page)
+    const list = LIST_PAGE.exec(page)
     const core = normalizeTitle(list ? list[1] : page)
     if (!core) continue
     let score = 0

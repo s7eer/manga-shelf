@@ -6,6 +6,7 @@
 import { memo, useMemo, useState } from 'react'
 import type { SourceChapter, SourceDownloadJobState } from '../../../shared/sources'
 import { cssVars, plural } from './common'
+import type { MenuPlace } from './PopMenu'
 import { chapterDate, chapterLabel, orderChapters, type ChapterOrder } from './SourceMangaOrder'
 import { useChapterJobs } from './SourceMangaDownloads'
 
@@ -21,9 +22,11 @@ interface ChaptersProps {
   saved: ReadonlySet<string>
   onOpen(chapter: SourceChapter): void
   onDownload(chapter: SourceChapter): void
+  /** A right click on a chapter: what else can be done with it, once the work is in the library. */
+  onMore?(chapter: SourceChapter, at: MenuPlace): void
 }
 
-export function SourceMangaChapters({ ascending, read, current, saved, onOpen, onDownload }: ChaptersProps) {
+export function SourceMangaChapters({ ascending, read, current, saved, onOpen, onDownload, onMore }: ChaptersProps) {
   const [order, setOrderState] = useState<ChapterOrder>(sessionOrder)
   const jobs = useChapterJobs()
   const chapters = useMemo(() => orderChapters(ascending, order), [ascending, order])
@@ -76,6 +79,7 @@ export function SourceMangaChapters({ ascending, read, current, saved, onOpen, o
                   error={job?.error ?? null}
                   onOpen={onOpen}
                   onDownload={onDownload}
+                  onMore={onMore}
                 />
               )
             })}
@@ -95,14 +99,19 @@ interface RowProps {
   error: string | null
   onOpen(chapter: SourceChapter): void
   onDownload(chapter: SourceChapter): void
+  onMore?(chapter: SourceChapter, at: MenuPlace): void
 }
 
 /** One chapter: open it in the web reader, or download it. Memoised — lists run to hundreds of rows. */
-const ChapterRow = memo(function ChapterRow({ chapter, isRead, isCurrent, status, pagesDone, pagesTotal, error, onOpen, onDownload }: RowProps) {
+const ChapterRow = memo(function ChapterRow({ chapter, isRead, isCurrent, status, pagesDone, pagesTotal, error, onOpen, onDownload, onMore }: RowProps) {
   const label = chapterLabel(chapter)
   const date = chapterDate(chapter.dateText)
   return (
-    <li className={`source-chapter${isRead ? ' is-read' : ''}${isCurrent ? ' is-current' : ''}`}>
+    <li className={`source-chapter${isRead ? ' is-read' : ''}${isCurrent ? ' is-current' : ''}`} onContextMenu={onMore && ((event) => {
+      event.preventDefault()
+      // The menu key on the keyboard sends no place of its own.
+      onMore(chapter, event.button === 2 ? { x: event.clientX, y: event.clientY } : { below: event.currentTarget.getBoundingClientRect() })
+    })}>
       <button type="button" className="source-chapter-open" onClick={() => onOpen(chapter)}>
         <span className="source-chapter-name" dir="auto">{label}{isRead && <b className="chapter-check" aria-label="read">&#10003;</b>}</span>
         {date && <span className="source-chapter-date" dir="auto">{date}</span>}

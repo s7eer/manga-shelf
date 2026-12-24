@@ -6,12 +6,12 @@ const NOTCH = 120
 const TOUCHPAD_PAUSE_MS = 450
 /** A pause this long begins a new movement. */
 const IDLE_MS = 200
-/** Lists and options that scroll themselves. */
-const OWN = '.chapter-panel, .reader-tools, .translate-note'
+/** What lies over the page has the wheel to itself: the sheet of keys, the list of chapters, a menu, the options and the note. */
+const OWN = 'dialog, [role="dialog"], [role="menu"], .reader-tools, .translate-note'
 
 interface Options {
   viewport: RefObject<HTMLElement | null>
-  /** The wheel turns pages; otherwise it only scrolls. */
+  /** The wheel turns pages. Otherwise it only scrolls: in a strip, and over the message of a chapter that did not open. */
   turns: boolean
   /** Turn, or show the rest of a spread that is wider than the window. */
   onTurn(direction: 1 | -1): void

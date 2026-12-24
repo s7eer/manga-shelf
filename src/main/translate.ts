@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { promises as fsp } from 'node:fs'
 import { join } from 'node:path'
 import {
-  CONTEXT_LINES, TILE_MAX, TILE_MAX_BYTES, TILES_PER_REQUEST, TRANSLATORS, TRANSLATOR_NAMES, cleanLine, defaultTranslator, isTranslator, readTranslation,
+  CONTEXT_LINES, NAMES_SENT, TILE_MAX, TILE_MAX_BYTES, TILES_PER_REQUEST, TRANSLATORS, TRANSLATOR_NAMES, cleanLine, defaultTranslator, isTranslator, readTranslation,
   type ChapterTranslation, type TranslationSample, type TranslateReply, type TranslateRequest, type TranslationKey, type TranslatorId, type TranslatorState, type TranslatorStatus
 } from '../shared/translate'
 import { readTranslatePrefs, type TranslatePrefs } from '../shared/translate-prefs'
@@ -121,7 +121,7 @@ export class Translator {
     try {
       // Once one has been used it stays the one: signing out never moves a reader to the other account.
       if (!this.options.choice.get()) this.options.choice.set(request.translator)
-      const names = await this.names.of(request.work)
+      const names = await this.names.of(request.work, NAMES_SENT)
       const { style, notes } = this.prefs()
       const reply = await this.options.engines[request.translator].ask({ ...request, names, style, notes }, RUN_TIMEOUT_MS, control.signal)
       if (reply.ok) await this.names.add(request.work, chapterId(request.sourceUrl), reply.names).catch(() => {})

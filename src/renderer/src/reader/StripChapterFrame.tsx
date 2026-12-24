@@ -32,10 +32,14 @@ export function StripChapterFrame({ slot, label, error, onRetry, children }: Pro
       )}
       {box.pages.map((at, index) => {
         const page = index + 1
-        if (at.top > near.bottom || at.top + at.height < near.top) return <Far key={page} page={page} {...at} />
+        const { top, width, height, hangs, own } = at
+        if (top > near.bottom || top + height < near.top) return <Far key={page} page={page} top={top} width={width} height={height} />
+        // The picture and what lies over it are on a sheet that has the picture's own height, also while the box may not have it yet.
         return (
-          <div key={page} data-page={page} className="page-button vpage" style={{ top: at.top, width: at.width, height: at.height }} role="img" aria-label={`Page ${page}`}>
-            {children(page, at)}
+          <div key={page} data-page={page} className="page-button vpage" style={{ top, width, height }} role="img" aria-label={`Page ${page}`}>
+            <div className="vpage-sheet" data-hangs={own ? undefined : hangs} style={own ? { top: 'auto', height: own } : undefined}>
+              {children(page, own ? { ...at, top: top + height - own, height: own } : at)}
+            </div>
           </div>
         )
       })}

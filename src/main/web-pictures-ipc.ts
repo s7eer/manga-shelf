@@ -1,7 +1,7 @@
 /** Puts the pictures of sites (web-pictures.ts) into the app: where they are kept, who asks the sites, and what the window may say. */
 import { join } from 'node:path'
 import { net, type IpcMain } from 'electron'
-import type { PictureSize } from '../shared/sources'
+import type { PictureSize, SourceChapterPages } from '../shared/sources'
 import { shrinkPicture } from './cover-image'
 import { PageLists } from './page-lists'
 import { PictureStore } from './picture-store'
@@ -16,7 +16,7 @@ const MOST_SMALL = 2 * 1024 * 1024
 const addresses = (value: unknown): string[] =>
   Array.isArray(value) ? value.filter((url): url is string => typeof url === 'string' && /^https?:\/\//i.test(url) && url.length < 4096).slice(0, MOST_WANTED) : []
 
-export function registerWebPictures(ipcMain: IpcMain, options: { userData: string; service: SourceService; backoffMs: number; tellSize(size: PictureSize): void }): void {
+export function registerWebPictures(ipcMain: IpcMain, options: { userData: string; service: SourceService; backoffMs: number; tellSize(size: PictureSize): void; tellPages(pages: SourceChapterPages): void }): void {
   const { service } = options
   const store = new PictureStore({ directory: join(options.userData, 'web-pictures') })
   const pictures = new WebPictures({
@@ -29,7 +29,9 @@ export function registerWebPictures(ipcMain: IpcMain, options: { userData: strin
     online: () => net.isOnline()
   })
   service.pictures = pictures
-  service.lists = new PageLists(join(options.userData, 'web-chapters'))
+  const lists = new PageLists(join(options.userData, 'web-chapters'))
+  service.lists = lists
+  service.onPagesChanged = options.tellPages
 
   ipcMain.on('sources:want-pictures', (_event, now: unknown, next: unknown) => pictures.want(service.notSaved(addresses(now)), service.notSaved(addresses(next))))
   ipcMain.on('sources:keep-smaller', (_event, url: unknown, width: unknown, bytes: unknown) => {
@@ -38,5 +40,8 @@ export function registerWebPictures(ipcMain: IpcMain, options: { userData: strin
   })
   ipcMain.handle('sources:picture-sizes', (_event, urls: unknown) => service.pictureSizes(addresses(urls)))
   ipcMain.handle('sources:picture-stats', () => store.stats())
-  ipcMain.handle('sources:clear-pictures', () => store.clear())
+  ipcMain.handle('sources:clear-pictures', async () => {
+    await lists.clear()
+    return store.clear()
+  })
 }

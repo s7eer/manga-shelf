@@ -6,7 +6,7 @@ import { hasBackend } from '../state/library'
 import { before, match, numbered } from './arabic-text'
 import type { Laid } from './laid'
 import { enoughFor, needsTranslating, nextPart } from './parts'
-import { respell } from './respell'
+import { respelled } from './respell'
 
 /**
  * Chapters of novels in Arabic: what is kept, and the one being translated. It
@@ -45,7 +45,9 @@ class NovelArabic {
   private chapters = new Map<string, ChapterArabic>()
   private kept = new Map<string, NovelTranslation>()
   private listeners = new Set<() => void>()
-  private job: { id: string; stopped: boolean } | null = null
+  /** The chapter being translated. `wake` ends its rest, `over` is when it has come to its end. */
+  private job: { id: string; stopped: boolean; wake(): void } | null = null
+  private over: Promise<void> = Promise.resolve()
   private waiting: TranslateJob | null = null
   private shown = true
   private changes = 0
@@ -94,16 +96,9 @@ class NovelArabic {
     // It may have been started in the meantime.
     if (this.job?.id === id) return
     if (!kept) { this.count(id, texts, {}); return }
-    const lines = match(kept, texts)
-    const spelled = { ...kept.names }
-    for (const { name, arabic } of names) {
-      const before = spelled[name]
-      if (!before || before === arabic) continue
-      for (const n of Object.keys(lines)) lines[Number(n)] = respell(lines[Number(n)], before, arabic)
-      spelled[name] = arabic
-    }
-    this.kept.set(id, { ...kept, names: spelled })
-    this.count(id, texts, lines)
+    const spelled = respelled(kept, names)
+    this.kept.set(id, spelled)
+    this.count(id, texts, match(spelled, texts))
   }
 
   /** Translate what is missing of a chapter. While another one is under way, this one is next. */
@@ -112,9 +107,10 @@ class NovelArabic {
       if (this.job.id === novelRefKey(job.ref)) return
       this.waiting = job
       this.update(novelRefKey(job.ref), { working: true, failure: null })
+      this.job.wake()
       return
     }
-    await this.run(job)
+    await (this.over = this.run(job))
     const next = this.waiting
     this.waiting = null
     if (next) await this.translate(next)
@@ -126,15 +122,17 @@ class NovelArabic {
     this.waiting = null
     if (!this.job) return
     this.job.stopped = true
+    this.job.wake()
     window.mangaShelf.cancelNovelTranslation()
   }
 
-  /** Throw a chapter's translation away, to make it again. */
-  forget(ref: NovelRef, laid: Laid): void {
-    const id = novelRefKey(ref)
-    if (this.job?.id === id) return
+  /** Throw a chapter's translation away and make it again, also one that only rests ahead of the reader. */
+  async again(job: TranslateJob): Promise<void> {
+    const id = novelRefKey(job.ref)
+    if (this.job?.id === id) { this.stop(); await this.over }
     this.kept.delete(id)
-    this.count(id, numbered(laid), {})
+    this.count(id, numbered(job.laid), {})
+    await this.translate(job)
   }
 
   clearFailure(id: string): void {
@@ -143,7 +141,7 @@ class NovelArabic {
 
   private async run({ ref, laid, work, chapter, translator }: TranslateJob): Promise<void> {
     const id = novelRefKey(ref)
-    const job = (this.job = { id, stopped: false })
+    const job = (this.job = { id, stopped: false, wake: () => {} })
     const texts = numbered(laid)
     const lines: Record<number, string> = { ...this.chapter(id).lines }
     const names: Record<string, string> = { ...this.kept.get(id)?.names }
@@ -155,7 +153,7 @@ class NovelArabic {
         const at = (): number => this.places.get(id) ?? 1
         while (enoughFor(texts, done, at()) && this.reader && !job.stopped && !this.waiting) {
           if (!this.chapter(id).resting) this.update(id, { resting: true })
-          await new Promise((resolve) => window.setTimeout(resolve, LOOK_MS))
+          await new Promise<void>((resolve) => { job.wake = resolve; window.setTimeout(resolve, LOOK_MS) })
         }
         if (job.stopped || this.waiting || enoughFor(texts, done, at())) break
         if (this.chapter(id).resting) this.update(id, { resting: false })

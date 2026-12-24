@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, test } from 'vitest'
 import { mostlyVisible, SettingsStore } from '../src/main/settings-store'
-import { matchDownloadSeries, REMOVED_WORK, wasRemoved } from '../src/shared/download-folders'
+import { matchDownloadSeries, removedNow, wasRemoved } from '../src/shared/download-folders'
 
 test('settings load with defaults and survive atomic updates', () => {
   const directory = mkdtempSync(join(tmpdir(), 'manga-settings-'))
@@ -42,9 +42,12 @@ test('a choice for a downloaded work is remembered under its whole name, in any 
     expect(to('طريق الفضة 2')).toEqual({ kind: 'mapped', seriesId: 'silver' })
     expect(to('مدينة الضباب 2')).toEqual({ kind: 'mapped', seriesId: 'fog' })
     expect(to('tokyo ghoul re')).toEqual({ kind: 'mapped', seriesId: 're' })
-    store.setDownloadMapping('Silver Road', REMOVED_WORK)
+    store.setDownloadMapping('Silver Road', removedNow())
     expect(wasRemoved('silver road', store.get().downloadMappings)).toBe(true)
     expect(to('Silver Road')).toEqual({ kind: 'none' })
+    // "Forget learned matches" is about the questions: what was removed stays out.
+    store.clearDownloadMappings()
+    expect(Object.keys(new SettingsStore(directory).load().downloadMappings ?? {})).toEqual(['silverroad'])
   } finally {
     rmSync(directory, { recursive: true, force: true })
   }
@@ -260,6 +263,34 @@ test('settings of a newer version stay in the file, and are never shown to the w
     store.setAutoLookupOnline(false)
     expect(JSON.stringify(store.get())).not.toContain('QUJDREVGR0g=')
     expect(JSON.parse(readFileSync(store.file, 'utf8'))).toMatchObject({ autoLookupOnline: false, lightMode: 'auto', secretOfTomorrow: 'QUJDREVGR0g=', voice: { rate: 2 } })
+  } finally {
+    rmSync(directory, { recursive: true, force: true })
+  }
+})
+
+test('settings that got another shape in a newer version are no damage, and are still there afterwards', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'manga-settings-'))
+  try {
+    const newer = {
+      gpuAcceleration: 'auto', autoImportFolder: ['D:\\New', 'E:\\New'], webDownloadFolder: 'D:\\Saved', upscaleModel: { name: 'x' },
+      translate: { style: 'saudi', notes: '', font: 'baloo', size: 'medium', engine: 'new' }, anilistToken: 'QUJDREVGR0hJSktMTU5PUA=='
+    }
+    for (const name of ['settings.json', 'settings.json.bak']) writeFileSync(join(directory, name), JSON.stringify(newer))
+    const store = new SettingsStore(directory)
+    expect(store.load()).toMatchObject({ gpuAcceleration: false, webDownloadFolder: 'D:\\Saved', translate: { style: 'saudi' } })
+    expect(store.takeNotice()).toBeUndefined()
+    expect(readdirSync(directory).some((name) => name.includes('.corrupt-'))).toBe(false)
+    store.setAutoUpdate(false)
+    const saved = () => JSON.parse(readFileSync(store.file, 'utf8'))
+    expect(saved()).toEqual({ ...newer, autoUpdate: false, autoLookupOnline: true })
+    // What is chosen here stands, and the sign-in leaves with the sign-out.
+    store.setAutoImportFolder('F:\\Mine')
+    store.setAniListTokenBlob(null)
+    expect(saved()).toMatchObject({ autoImportFolder: 'F:\\Mine', gpuAcceleration: 'auto' })
+    expect(saved()).not.toHaveProperty('anilistToken')
+    // Something else altogether is damage.
+    writeFileSync(store.file, '[1]')
+    expect(new SettingsStore(directory).load().webDownloadFolder).toBe('D:\\Saved')
   } finally {
     rmSync(directory, { recursive: true, force: true })
   }

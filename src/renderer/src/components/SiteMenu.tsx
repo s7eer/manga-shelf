@@ -2,25 +2,19 @@
 import { useState } from 'react'
 import type { SiteInfo } from '../../../shared/sites'
 import { DialogHead, Modal } from './Dialogs'
+import { MenuButton } from './MenuButton'
 
 export function SiteMenu({ site, onMove, onRemoved }: { site: SiteInfo; onMove(): void; onRemoved(): void }) {
   const [asking, setAsking] = useState<'rename' | 'remove' | null>(null)
   const [name, setName] = useState(site.name)
-  const choose = (work: () => void) => (event: React.MouseEvent<HTMLButtonElement>) => {
-    event.currentTarget.closest('details')?.removeAttribute('open')
-    work()
-  }
   return (
     <>
-      <details className="more-menu" data-testid="site-menu">
-        <summary className="reader-control">Site options</summary>
-        <div className="more-items">
-          <button type="button" className="reader-control" onClick={choose(() => { setName(site.name); setAsking('rename') })}>Rename</button>
-          <button type="button" className="reader-control" onClick={choose(onMove)}>Change address</button>
-          <a className="reader-control" href={site.baseUrl} target="_blank" rel="noreferrer">Open in browser</a>
-          <button type="button" className="reader-control danger" data-testid="site-remove" onClick={choose(() => setAsking('remove'))}>Remove</button>
-        </div>
-      </details>
+      <MenuButton testId="site-menu" focusKey="site-menu" label="Site options" items={[
+        { label: 'Rename', run: () => { setName(site.name); setAsking('rename') } },
+        { label: 'Change address', run: onMove },
+        { label: 'Open in browser', run: () => { window.open(site.baseUrl, '_blank', 'noreferrer') } },
+        { testId: 'site-remove', label: 'Remove', danger: true, run: () => setAsking('remove') }
+      ]}>Site options</MenuButton>
       <Modal open={asking !== null} onClose={() => setAsking(null)} labelledBy="site-edit-title" id="site-edit-dialog">
         <DialogHead id="site-edit-title" title={asking === 'remove' ? `Remove ${site.name}?` : 'Rename site'} onClose={() => setAsking(null)} />
         {asking === 'remove' ? (

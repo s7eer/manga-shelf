@@ -1,7 +1,7 @@
 // How the fake Claude Code and the fake Codex translate a part of a novel: the story of the tests has its Arabic already.
 // FAKE_NOVEL_SHORT names a file with a number in it: that many answers leave their last paragraph out.
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
-import { ARABIC, ENGLISH } from '../e2e/novel-fixtures.mjs'
+import { ARABIC, ENGLISH } from './novel-story.mjs'
 
 const { FAKE_NOVEL_SHORT: short, FAKE_NOVEL_LOG: log, FAKE_NOVEL_DELAY: delay = '500' } = process.env
 

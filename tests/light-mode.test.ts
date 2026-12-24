@@ -19,6 +19,12 @@ describe('light mode', () => {
     expect(lightMode('auto', pc(20, 31.8, null)).why).toBe('It is off, because this PC has enough: 20 processors and 32 GB of memory.')
   })
 
+  it('does not turn itself on against somebody who asked for smooth animations', () => {
+    expect(lightMode('auto', pc(8, 7.9), true)).toEqual({ choice: 'auto', on: false, why: 'It is off, because you turned on Smooth animations.' })
+    expect(lightMode('auto', pc(20, 31.8), true).why).toMatch(/^It is off, because this PC has enough/)
+    expect(lightMode('on', pc(8, 7.9), true)).toEqual({ choice: 'on', on: true, why: 'You turned it on. By itself it would be off here.' })
+  })
+
   it('is kept with the settings, and an unknown value is dropped', () => {
     const folder = mkdtempSync(join(tmpdir(), 'light-mode-'))
     try {

@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { isNovel } from '../../../shared/kinds'
-import { nextUp, nextUpWords, type NextUp } from '../../../shared/next-up'
+import { newCount } from '../../../shared/news'
+import { inSentence, nextUp, nextUpWords, type NextUp } from '../../../shared/next-up'
 import { chapterRangeLabel, type Volume } from '../../../shared/volumes'
 import type { Series } from '../../../shared/types'
 import { UPSCALED_VARIANT_NAME } from '../../../shared/variants'
@@ -20,6 +21,8 @@ import { queueMetadataScan } from '../pdf/metadataScanner'
 import { SeriesTitle } from '../components/common'
 import { Glow } from '../components/Glow'
 import { SeriesSettingsDialog } from '../components/Dialogs'
+import type { MenuItem } from '../components/menu-item'
+import { MenuButton } from '../components/MenuButton'
 import { MissingFolder } from '../components/MissingFolder'
 import { showNotice } from '../components/Notices'
 import { SeriesAbout } from '../components/SeriesAbout'
@@ -59,7 +62,6 @@ function SeriesPage({ series, volumeNumber }: { series: Series; volumeNumber?: n
   const { navigate, replace, home } = useNav()
   const [settings, setSettings] = useState(false)
   const [error, setError] = useState('')
-  const menu = useRef<HTMLDetailsElement>(null)
   const volumes = volumesOf(series)
   const read = readSet(library, series.id)
   const next = nextUp(series, library.progress[series.id], read)
@@ -80,7 +82,7 @@ function SeriesPage({ series, volumeNumber }: { series: Series; volumeNumber?: n
   const { sources } = useSourceList()
 
   const sharpening = useSharpCovers(series, volume?.number ?? 1)
-  const newCount = series.newChapters?.length ?? 0
+  const fresh = newCount(series)
   /** What comes next, when that is in the chosen volume. */
   const here = next && next.step !== 'start' && volume?.chapters.includes(next.chapter) ? next : null
   const action = volume && readAction(series, volume, here, read)
@@ -95,7 +97,6 @@ function SeriesPage({ series, volumeNumber }: { series: Series; volumeNumber?: n
   }
 
   const guard = async (work: () => Promise<void>, describe: (cause: unknown) => string) => {
-    menu.current?.removeAttribute('open')
     setError('')
     try { await work() } catch (cause) { setError(describe(cause)) }
   }
@@ -116,8 +117,16 @@ function SeriesPage({ series, volumeNumber }: { series: Series; volumeNumber?: n
       .filter((chapter) => !chapter.variants.some((variant) => variant.name === UPSCALED_VARIANT_NAME))
       .map((chapter) => chapter.key)
     if (todo.length) await startMany(series.id, todo)
-    else showNotice('Every chapter in this volume already has an upscaled edition.')
+    else showNotice('Every chapter here already has an upscaled edition.')
   }, friendlyMessage)
+  const upscales = !series.web && !novel
+  /** What can be done with the chosen part of the shelf. */
+  const partEntries = ({ number, chapters }: Volume): MenuItem[] => [
+    { label: 'Choose cover image…', run: () => void chooseCover() },
+    ...(series.customCovers?.[String(number)] ? [{ label: series.web ? 'Use the site’s cover' : 'Use page 1', run: () => setCustomCover(series.id, number, null) }] : []),
+    { testId: 'mark-volume', label: `Mark ${inSentence(part!.long)} as ${partRead ? 'unread' : 'read'}`, run: () => mark(chapters.map((chapter) => chapter.key), !partRead) },
+    ...(upscales ? [{ testId: 'upscale-volume', label: part!.long.startsWith('Volume') ? 'Upscale whole volume (slow)' : 'Upscale these chapters (slow)', run: () => void upscaleVolume() }] : [])
+  ]
 
   return (
     <div className="series-page">
@@ -129,7 +138,7 @@ function SeriesPage({ series, volumeNumber }: { series: Series; volumeNumber?: n
             <KindPicker series={series} />
             <p className="series-meta" id="shelf-count">
               {sizeOfWork(series)}
-              {newCount > 0 && <span className="shelf-new-count" data-testid="shelf-new-count"> &#183; {newCount} new</span>}
+              {fresh > 0 && <span className="shelf-new-count" data-testid="shelf-new-count"> &#183; {fresh} new</span>}
               {series.web && sources.length > 0 && <span data-testid="series-site"> &#183; read from <bdi>{sourceName(sources, series.web.sourceId)}</bdi></span>}
               {sharpening && <span role="status" data-testid="sharpening"> &#183; getting full-size covers, {sharpening.done} of {sharpening.total}</span>}
             </p>
@@ -146,24 +155,10 @@ function SeriesPage({ series, volumeNumber }: { series: Series; volumeNumber?: n
           )}
           <button type="button" className="reader-control" onClick={() => setSettings(true)} data-focus-key="series-settings">Series settings</button>
           {hasBackend() && volume && (
-            <details className="more-menu" id="detail-more" ref={menu}>
-              <summary className="reader-control" data-focus-key="detail-more">{part!.long}</summary>
-              <div className="more-items">
-                <button type="button" className="reader-control" onClick={() => void chooseCover()}>Choose cover image&#8230;</button>
-                {series.customCovers?.[String(volume.number)] && (
-                  <button type="button" className="reader-control" onClick={() => { menu.current?.removeAttribute('open'); setCustomCover(series.id, volume.number, null) }}>{series.web ? 'Use the site’s cover' : 'Use page 1'}</button>
-                )}
-                <button type="button" className="reader-control" id="mark-volume" onClick={() => { menu.current?.removeAttribute('open'); mark(volume.chapters.map((chapter) => chapter.key), !partRead) }}>
-                  Mark {part!.long.replace(/^./, (first) => first.toLowerCase())} as {partRead ? 'unread' : 'read'}
-                </button>
-                {!series.web && !novel && <>
-                <button type="button" className="reader-control" id="upscale-volume" onClick={() => void upscaleVolume()} title="Upscale every chapter in this volume into a separate edition">
-                  Upscale whole volume (slow)
-                </button>
-                <p className="more-note">Makes a separate upscaled copy that takes minutes per chapter. For sharper pages right away, turn on Enhance in the reader.</p>
-                </>}
-              </div>
-            </details>
+            <MenuButton
+              id="detail-more" focusKey="detail-more" label={part!.long} items={partEntries(volume)}
+              note={upscales && 'Upscaling makes a separate copy and takes minutes for each chapter. For sharper pages right away, turn on Enhance in the reader.'}
+            >{part!.long}</MenuButton>
           )}
         </div>
       </div>
@@ -181,7 +176,7 @@ function SeriesPage({ series, volumeNumber }: { series: Series; volumeNumber?: n
             {part!.long !== chapterRangeLabel(volume) && <span id="detail-sub">{chapterRangeLabel(volume)}</span>}
             <span className="volume-read">{volume.chapters.filter((chapter) => read.has(chapter.key)).length} of {volume.chapters.length} read</span>
           </div>
-          <VolumeChapters series={series} volume={volume} next={here?.step === 'done' ? null : here} upscaling={!series.web && !novel} openChapter={openChapter} upscaleChapter={upscaleChapter} />
+          <VolumeChapters series={series} volume={volume} next={here?.step === 'done' ? null : here} upscaling={!novel} openChapter={openChapter} upscaleChapter={upscaleChapter} />
         </>
       ) : <p className="micro">This series has no chapters yet.</p>}
       {series.anilist && !novel && <SeriesAbout info={series.anilist} />}

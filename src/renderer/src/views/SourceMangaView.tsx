@@ -10,12 +10,15 @@ import { showNotice } from '../components/Notices'
 import { useNav } from '../state/nav'
 import { useFollow, useSourceList } from '../state/sources'
 import { useNoteWork } from '../state/follow-checks'
-import { useOpenWebChapter } from '../state/web-library'
+import { libraryChapter, useOpenWebChapter } from '../state/web-library'
+import { useMarking } from '../library/chapter-marks'
+import { markEntries } from '../library/mark-entries'
+import { PopMenu, type MenuPlace } from '../components/PopMenu'
 import { SourceMangaHeader } from '../components/SourceMangaHeader'
 import { SourceMangaChapters } from '../components/SourceMangaChapters'
 import { SourceMangaDownloadMenu } from '../components/SourceMangaDownloadAll'
 import { SourceMangaSkeleton } from '../components/SourceMangaSkeleton'
-import { useQueueChapters, useSavedChapters } from '../components/SourceMangaDownloads'
+import { useFolderChapters, useQueueChapters, useSavedChapters } from '../components/SourceMangaDownloads'
 import { oldestFirst } from '../components/SourceMangaOrder'
 import { OtherSites } from '../components/OtherSites'
 
@@ -33,7 +36,7 @@ export function SourceMangaView({ sourceId, url }: { sourceId: SourceId; url: st
   const { sources } = useSourceList()
   const [details, setDetails] = useState<SourceMangaDetails | null>(null)
   const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<{ code: string; message: string } | null>(null)
   const [attempt, setAttempt] = useState(0)
   const noteWork = useNoteWork()
 
@@ -51,13 +54,13 @@ export function SourceMangaView({ sourceId, url }: { sourceId: SourceId; url: st
           noteWork(result.value)
         } else {
           setDetails(null)
-          setError(result.message)
+          setError({ code: result.error, message: result.message })
         }
       })
       .catch((cause) => {
         if (cancelled) return
         setDetails(null)
-        setError(cause instanceof Error ? cause.message : 'The source could not be reached.')
+        setError({ code: 'offline', message: cause instanceof Error ? cause.message : 'The source could not be reached.' })
       })
       .finally(() => {
         if (!cancelled) setLoading(false)
@@ -73,6 +76,8 @@ export function SourceMangaView({ sourceId, url }: { sourceId: SourceId; url: st
   const work = details ?? kept
   const ascending = useMemo(() => (work ? oldestFirst(work.chapters) : []), [work])
   const saved = useSavedChapters(url)
+  const inFolder = useFolderChapters(work)
+  const onDisk = useMemo(() => (inFolder.size ? new Set([...saved, ...inFolder]) : saved), [saved, inFolder])
   const { download, downloadOne } = useQueueChapters(work)
   const next = series ? nextUp(series, library.progress[series.id], new Set(library.read[series.id])) : null
   /** Where reading goes on, once it has begun. */
@@ -87,6 +92,11 @@ export function SourceMangaView({ sourceId, url }: { sourceId: SourceId; url: st
     return at < 0 ? null : (ascending.slice(at).find((chapter) => !read.has(chapter.url)) ?? ascending[ascending.length - 1]).url
   }, [ascending, resume?.chapter.file, read])
   const openWebChapter = useOpenWebChapter()
+  const mark = useMarking(series?.id ?? '')
+  const [menu, setMenu] = useState<{ url: string; at: MenuPlace } | null>(null)
+  const openMenu = useCallback((chapter: SourceChapter, at: MenuPlace) => setMenu({ url: chapter.url, at }), [])
+  /** By its address: a look for new chapters may have brought a new list since the menu opened. */
+  const marked = menu && series ? libraryChapter(series, ascending.find((chapter) => chapter.url === menu.url)) : undefined
   const openChapter = useCallback((chapter: SourceChapter) => {
     if (work) openWebChapter(work, chapter.url, resume?.chapter.file === chapter.url ? resume.page : 1)
   }, [openWebChapter, work, resume?.chapter.file, resume?.page]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -100,7 +110,7 @@ export function SourceMangaView({ sourceId, url }: { sourceId: SourceId; url: st
         <h1 className="sr-only" id="source-manga-title">This work could not be opened</h1>
         <div className="source-state" role="alert">
           <p className="source-state-title">This work could not be opened</p>
-          <p className="source-state-text">{error ?? 'The site sent nothing back.'}</p>
+          <p className="source-state-text">{error?.message ?? 'The site sent nothing back.'}</p>
           <button type="button" className="reader-control" onClick={() => setAttempt((value) => value + 1)}>Try again</button>
         </div>
       </>
@@ -159,7 +169,7 @@ export function SourceMangaView({ sourceId, url }: { sourceId: SourceId; url: st
               <span className="source-follow-icon" aria-hidden="true">{followed ? '✓' : '+'}</span>
               {followed ? 'Following' : 'Follow'}
             </button>
-            <SourceMangaDownloadMenu ascending={ascending} start={start} saved={saved} download={download} />
+            <SourceMangaDownloadMenu ascending={ascending} start={start} saved={saved} inFolder={inFolder} download={download} />
             <a className="reader-control" href={url} target="_blank" rel="noreferrer">
               Open on the site <span aria-hidden="true">&#8599;</span>
             </a>
@@ -170,11 +180,17 @@ export function SourceMangaView({ sourceId, url }: { sourceId: SourceId; url: st
       {kept && !details && (
         <div className="source-state" role="alert" data-testid="site-silent">
           <p className="source-state-title">The site did not answer</p>
-          <p className="source-state-text">{error} These chapters are the ones your library knows{saved.size > 0 ? '; the saved ones can be read now' : ''}.</p>
+          <p className="source-state-text">
+            {error && error.code !== 'offline' && error.code !== 'timeout' && `${error.message} `}
+            {saved.size > 0
+              ? `${saved.size === 1 ? 'The saved chapter' : `The ${saved.size} saved chapters`} can be read now, the others when it answers again.`
+              : 'These are the chapters your library knows. They open when the site answers again.'}
+          </p>
           <button type="button" className="reader-control" onClick={() => setAttempt((value) => value + 1)}>Try again</button>
         </div>
       )}
-      <SourceMangaChapters ascending={ascending} read={read} current={resume?.chapter.file ?? null} saved={saved} onOpen={openChapter} onDownload={downloadOne} />
+      <SourceMangaChapters ascending={ascending} read={read} current={resume?.chapter.file ?? null} saved={onDisk} onOpen={openChapter} onDownload={downloadOne} onMore={series && openMenu} />
+      {series && menu && marked && <PopMenu label={marked.label} at={menu.at} items={markEntries(series, marked, new Set(library.read[series.id]), mark)} onClose={() => setMenu(null)} />}
     </div>
   )
 }

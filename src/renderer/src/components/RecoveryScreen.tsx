@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import type { LibraryRecoveryInfo } from '../../../shared/types'
+import { LibraryCopyList } from '../settings/LibraryCopies'
 import { NewerLibrary } from './NewerLibrary'
 
 /**
@@ -24,6 +25,7 @@ export function RecoveryScreen({
   onCheckAgain: () => void
 }) {
   const [confirming, setConfirming] = useState(false)
+  const [older, setOlder] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -89,10 +91,13 @@ export function RecoveryScreen({
       <p className="eyebrow">Manga Shelf</p>
       <h1 className="section-title">We couldn’t open your library</h1>
       <p className="fatal-text">{recovery.message}</p>
-      <p className="fatal-text">Nothing has been deleted. Open the folder to inspect the files before you decide.</p>
+      <p className="fatal-text">Nothing has been deleted. {recovery.olderCopies ? 'There are older copies of your library: choose one, or open the folder first to inspect the files.' : 'Open the folder to inspect the files before you decide.'}</p>
       {!confirming ? (
         <div className="fatal-actions">
-          <button type="button" className="button" id="recovery-open-folder" onClick={onOpenFolder}>Open folder</button>
+          {recovery.olderCopies && (
+            <button type="button" className="button" id="recovery-older-copy" aria-expanded={older} onClick={() => setOlder(!older)}>Use an older copy&#8230;</button>
+          )}
+          <button type="button" className={recovery.olderCopies ? 'reader-control' : 'button'} id="recovery-open-folder" onClick={onOpenFolder}>Open folder</button>
           <button type="button" className="reader-control" id="recovery-start-empty" onClick={() => setConfirming(true)}>
             Start a new empty library
           </button>
@@ -112,6 +117,7 @@ export function RecoveryScreen({
         </div>
       )}
       {error && <p className="fatal-text" role="alert" id="recovery-error">{error}</p>}
+      {older && !confirming && <LibraryCopyList />}
     </div>
   )
 }

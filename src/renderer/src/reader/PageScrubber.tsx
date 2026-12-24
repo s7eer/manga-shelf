@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import '../styles/features-b.css'
+import { giveKeysBack } from './slider-keys'
 
 export interface PageScrubberProps {
   pageCount: number
@@ -65,7 +66,9 @@ export function PageScrubber(props: PageScrubberProps) {
     input.addEventListener('change', onChange)
     input.addEventListener('pointerup', endDrag)
     input.addEventListener('pointercancel', endDrag)
+    const keep = giveKeysBack(input)
     return () => {
+      keep()
       input.removeEventListener('input', onInput)
       input.removeEventListener('change', onChange)
       input.removeEventListener('pointerup', endDrag)

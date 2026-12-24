@@ -1,9 +1,8 @@
 import type { IpcMain } from 'electron'
 import { isSourceId } from '../shared/sources'
-import { lookupFailure, type LookupResult } from '../shared/online'
+import { siteFailure, type LookupResult } from '../shared/online'
 import type { NovelRef, NovelText, NovelTranslateReply, NovelTranslation } from '../shared/novel'
 import type { KnownName } from '../shared/translate'
-import type { ScanResult } from '../shared/types'
 import { classifyError } from './lookup'
 
 /**
@@ -12,7 +11,6 @@ import { classifyError } from './lookup'
  * (SourceService) and translation (novel/translate.ts).
  */
 export interface NovelParts {
-  pickFiles(): Promise<ScanResult[]>
   /** Path and id were checked to be text; whether the path may be read is checked by the part itself. */
   readFile(path: string, id: string): Promise<LookupResult<NovelText>>
   readSite(sourceId: string, url: string): Promise<LookupResult<NovelText>>
@@ -23,6 +21,8 @@ export interface NovelParts {
   /** The names book of a work: read it, and correct a name (null takes it out). */
   names(work: unknown): Promise<KnownName[]>
   setName(work: unknown, name: unknown, arabic: unknown): Promise<KnownName[]>
+  /** The work has another title from now on: its names go along. */
+  carryNames(from: unknown, to: unknown): Promise<void>
   /** Opens the page of the Windows settings where voices are added, and nothing else. */
   openSpeechSettings(): void
 }
@@ -40,7 +40,6 @@ export function readNovelRef(raw: unknown): NovelRef | null {
 }
 
 export function registerNovelIpc(ipcMain: IpcMain, parts: () => NovelParts): void {
-  ipcMain.handle('novel:pick', () => parts().pickFiles())
   ipcMain.handle('novel:chapter', async (_event, raw: unknown): Promise<LookupResult<NovelText>> => {
     const ref = readNovelRef(raw)
     if (!ref) return { ok: false, error: 'not-found', message: 'No chapter was given to open.' }
@@ -48,7 +47,7 @@ export function registerNovelIpc(ipcMain: IpcMain, parts: () => NovelParts): voi
       return await (ref.from === 'file' ? parts().readFile(ref.path, ref.id) : parts().readSite(ref.sourceId, ref.url))
     } catch (error) {
       console.error('A novel chapter could not be read', error)
-      return lookupFailure(classifyError(error))
+      return siteFailure(classifyError(error))
     }
   })
   ipcMain.handle('novel:translate', (_event, request: unknown) => parts().translate(request))
@@ -59,6 +58,7 @@ export function registerNovelIpc(ipcMain: IpcMain, parts: () => NovelParts): voi
   })
   ipcMain.handle('novel:names', (_event, work: unknown) => parts().names(work))
   ipcMain.handle('novel:name-set', (_event, work: unknown, name: unknown, arabic: unknown) => parts().setName(work, name, arabic))
+  ipcMain.handle('novel:names-carry', (_event, from: unknown, to: unknown) => parts().carryNames(from, to))
   // No address comes from the page: this channel opens one place only.
   ipcMain.on('novel:speech-settings', () => parts().openSpeechSettings())
 }

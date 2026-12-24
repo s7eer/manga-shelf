@@ -158,7 +158,7 @@ describe('one picture for everybody who wants it', () => {
 })
 
 describe('the line', () => {
-  it('gives the page on screen the line for itself, then the next pages three at a time, then covers, then downloads', async () => {
+  it('gives the page on screen the line for itself, then the next pages two at a time, then covers, then downloads', async () => {
     const pictures = make()
     void pictures.bytes(at('download.jpg'), RANK.download).catch(() => {})
     watch(await pictures.response(at('cover.jpg')))
@@ -169,9 +169,9 @@ describe('the line', () => {
     expect(site.paths.slice(early)).toEqual(['1.jpg', '2.jpg'])
     for (const path of site.paths.slice(0, early)) await site.last(path).gives(jpeg(10, 10, 100))
     for (const page of ['1.jpg', '2.jpg']) await site.last(page).gives(jpeg(10, 10, 100))
-    expect(site.paths.slice(early + 2)).toEqual(['3.jpg', '4.jpg', '5.jpg'])
+    expect(site.paths.slice(early + 2)).toEqual(['3.jpg', '4.jpg'])
     await site.last('4.jpg').gives(jpeg(10, 10, 100))
-    expect(site.paths.slice(early + 5)).toEqual(['6.jpg'])
+    expect(site.paths.slice(early + 4)).toEqual(['5.jpg'])
   })
 
   it('takes eight covers together, in the order they were asked for', async () => {
@@ -188,26 +188,25 @@ describe('the line', () => {
     expect(site.paths[8]).toBe('c1.jpg')
   })
 
-  it('lets the next pages join one by one when the page on screen takes long', async () => {
+  it('leaves the line to the page on screen for as long as it arrives, however slow that is', async () => {
     const pictures = make()
     pictures.want([at('1.jpg')], [at('2.jpg'), at('3.jpg')])
     await settle()
     const slow = site.last('1.jpg').answer()
     await settle()
-    for (let n = 0; n < 5; n++) { slow.send(n ? new Uint8Array(1000).fill(1) : jpeg(800, 1200, 5000).subarray(0, 1000)); await pass(500) }
-    expect(site.paths).toEqual(['1.jpg', '2.jpg'])
-    site.last('2.jpg').answer().send(jpeg(800, 1200, 5000).subarray(0, 1000))
-    for (let n = 0; n < 4; n++) { slow.send(new Uint8Array(1000).fill(1)); site.last('2.jpg').send(new Uint8Array(10).fill(1)); await pass(500) }
-    expect(site.paths).toEqual(['1.jpg', '2.jpg', '3.jpg'])
+    for (let second = 0; second < 15; second++) { slow.send(second ? new Uint8Array(1000).fill(1) : jpeg(800, 1200, 5000).subarray(0, 1000)); await pass(1000) }
+    expect(site.paths).toEqual(['1.jpg'])
   })
 
-  it('does not let one silent picture hold up the rest', async () => {
+  it('does not let one silent picture hold up the rest: the next ones go, one at a time', async () => {
     const pictures = make()
-    pictures.want([at('1.jpg')], [at('2.jpg')])
+    pictures.want([at('1.jpg')], [at('2.jpg'), at('3.jpg')])
     await pass(1000)
     expect(site.paths).toEqual(['1.jpg'])
     await pass(1000)
     expect(site.paths).toEqual(['1.jpg', '2.jpg'])
+    await site.last('2.jpg').gives(jpeg(10, 10, 100))
+    expect(site.paths).toEqual(['1.jpg', '2.jpg', '3.jpg'])
   })
 
   it('brings a page that is jumped to before all others and lets the ones that were left go', async () => {
@@ -265,19 +264,69 @@ describe('a site that does not answer', () => {
     expect(page.seen.size).toBe(3000)
   })
 
-  it('comes to an honest end after twenty seconds of silence', async () => {
+  it('comes to an honest end after twenty seconds of silence on screen, and unseen when nothing came for a minute', async () => {
     const pictures = make()
     const page = watch(await pictures.response(at('1.jpg')))
+    const cover = watch(await pictures.response(at('cover.jpg')))
+    pictures.want([at('1.jpg')], [])
     await pass(19_000)
     expect(page.seen.failed).toBe(false)
     await pass(2500)
     expect(page.seen.failed).toBe(true)
-    expect(site.asked).toHaveLength(4)
+    expect(site.paths.filter((path) => path === '1.jpg')).toHaveLength(3)
     // Asked again by hand it starts anew.
     const again = watch(await pictures.response(at('1.jpg')))
     await settle()
-    await site.asked[4].gives(jpeg(800, 1200, 3000))
+    await site.last('1.jpg').gives(jpeg(800, 1200, 3000))
     expect(again.seen.done).toBe(true)
+    await pass(59_000)
+    expect(cover.seen.failed).toBe(false)
+    await pass(2000)
+    expect(cover.seen.failed).toBe(true)
+  })
+
+  it('is asked again as soon when it falls silent half way, and never more than four times for nothing', async () => {
+    const pictures = make()
+    const cover = watch(await pictures.response(at('1.jpg')))
+    await pass(3500)
+    const second = site.asked[1].answer({ 'content-length': '3000', etag: '"abc"' })
+    await settle()
+    second.send(jpeg(800, 1200, 3000).subarray(0, 1000))
+    await pass(3500)
+    expect(site.asked).toHaveLength(3)
+    expect(site.asked[2].headers.Range).toBe('bytes=1000-')
+    await pass(50_000)
+    expect(site.asked).toHaveLength(2 + 4)
+    expect(cover.seen.failed).toBe(false)
+    site.asked[1].send(jpeg(800, 1200, 3000).subarray(1000)).end()
+    await settle()
+    expect(cover.seen).toMatchObject({ size: 3000, done: true })
+  })
+
+  it('is asked once more in place of the second request, and the first one keeps its turn at the site', async () => {
+    const pictures = make()
+    const page = watch(await pictures.response(at('1.jpg')))
+    pictures.want([at('1.jpg')], [])
+    await pass(11_000)
+    expect(site.asked.map(({ stopped }) => stopped)).toEqual([false, true, false])
+    // A site that needs eleven seconds for a picture has answered the first one by now.
+    await site.asked[0].gives(jpeg(800, 1200, 3000))
+    expect(page.seen.done).toBe(true)
+    expect(site.asked[2].stopped).toBe(true)
+  })
+
+  it('is asked at once for a page that comes on screen after it was waited for unseen, and has its time from there', async () => {
+    const pictures = make()
+    pictures.want([], [at('2.jpg')])
+    await pass(30_000)
+    const page = watch(await pictures.response(at('2.jpg')))
+    const before = site.asked.length
+    pictures.want([at('2.jpg')], [])
+    await pass(500)
+    expect(page.seen.failed).toBe(false)
+    expect(site.asked).toHaveLength(before + 1)
+    await site.asked[before].gives(jpeg(800, 1200, 3000))
+    expect(page.seen.done).toBe(true)
   })
 
   it('is not asked again and again without a network, and the pages after it are tried again at the next turn', async () => {
@@ -296,6 +345,24 @@ describe('a site that does not answer', () => {
     pictures.want([], [at('2.jpg'), at('3.jpg')])
     await settle()
     expect(site.paths).toEqual(['1.jpg', '2.jpg', '2.jpg', '3.jpg'])
+  })
+
+  it('starts from the beginning when the site knows no rest of it', async () => {
+    const pictures = make()
+    const picture = jpeg(800, 1200, 30_000)
+    const page = watch(await pictures.response(at('1.jpg')))
+    await settle()
+    // All of it arrives, without a word about its length, and then the line breaks instead of ending.
+    site.last('1.jpg').answer({ etag: '"abc"' })
+    await settle()
+    site.last('1.jpg').send(picture).breaks()
+    await pass(1600)
+    expect(site.asked[1].headers.Range).toBe('bytes=30000-')
+    site.asked[1].answer({}, 416)
+    await pass(3100)
+    expect(site.asked[2].headers).toEqual({})
+    await site.asked[2].gives(picture)
+    expect(page.seen).toMatchObject({ size: 30_000, done: true, failed: false })
   })
 
   it('may take its time as long as something arrives', async () => {
@@ -341,6 +408,148 @@ describe('a site that does not answer', () => {
     expect(site.asked).toHaveLength(4)
     await site.asked[3].gives(jpeg(10, 10, 100))
     expect(site.asked).toHaveLength(5)
+  })
+})
+
+describe('a site that is up, but has more to do than it can', () => {
+  /** Works through its requests: `workers` at a time with so many `seconds` for each, or all together with so much strength in a `second`. Some are `lost`: they get no answer. */
+  function busy({ workers = Infinity, seconds = 0.3, second = 0, lost = () => false }: { workers?: number; seconds?: number; second?: number; lost?(nth: number): boolean }) {
+    const log = { asked: 0, open: 0, most: 0 }
+    const queue: (() => void)[] = []
+    const together = new Set<{ left: number; answer(): void }>()
+    let working = 0
+    const next = (): void => { while (working < workers && queue.length) queue.shift()!() }
+    if (second) setInterval(() => {
+      const share = second / 10 / Math.max(1, together.size)
+      for (const one of [...together]) if ((one.left -= share) <= 0) { together.delete(one); one.answer() }
+    }, 100)
+    const open: WebPicturesOptions['open'] = (_url, { signal }) => new Promise((resolve, reject) => {
+      log.most = Math.max(log.most, ++log.open)
+      let over = false
+      const end = (): boolean => { if (over) return false; over = true; log.open--; return true }
+      const answer = (): void => { if (end()) resolve(new Response(jpeg(480, 700, 3000) as Uint8Array<ArrayBuffer>)) }
+      const one = { left: 1, answer }
+      signal.addEventListener('abort', () => { together.delete(one); if (end()) reject(new DOMException('stopped', 'AbortError')) })
+      if (lost(log.asked++)) return
+      if (second) { together.add(one); return }
+      queue.push(() => {
+        if (over) return
+        working++
+        setTimeout(() => { answer(); working--; next() }, seconds * 1000)
+      })
+      next()
+    })
+    return { log, open }
+  }
+  /** Forty covers wanted at once: how many come, and until when. */
+  async function covers(open: WebPicturesOptions['open']): Promise<{ came: number; seconds: number }> {
+    const pictures = make({ open })
+    const seen = { came: 0, seconds: 0 }
+    const from = performance.now()
+    for (let n = 0; n < 40; n++) void pictures.bytes(at(`c${n}.jpg`), RANK.cover).then(() => { seen.came++; seen.seconds = (performance.now() - from) / 1000 }, () => {})
+    await pass(400_000)
+    return seen
+  }
+
+  it.each([
+    ['works on four at a time, three seconds each', { workers: 4, seconds: 3 }, 31],
+    ['works on two at a time, five seconds each', { workers: 2, seconds: 5 }, 101],
+    ['works on all at once, and is the slower the more there are', { second: 1 }, 45],
+    ['does the same with little strength', { second: 0.4 }, 125],
+    ['needs eleven seconds for any picture', { seconds: 11 }, 50]
+  ])('%s: every cover comes, and it is never asked for more than thirteen at once', async (_name, how, longest) => {
+    const { log, open } = busy(how)
+    const { came, seconds } = await covers(open)
+    expect(came).toBe(40)
+    expect(seconds).toBeLessThan(longest)
+    expect(log.most).toBeLessThanOrEqual(13)
+    expect(log.asked).toBeLessThan(70)
+  })
+
+  it('loses requests: a line full of them is not held up', async () => {
+    // Two of three get no answer at first, more than the line has places for.
+    const { log, open } = busy({ lost: (nth) => nth < 30 && nth % 3 > 0 })
+    const { came, seconds } = await covers(open)
+    expect(came).toBe(40)
+    expect(seconds).toBeLessThan(20)
+    expect(log.most).toBeLessThanOrEqual(25)
+  })
+})
+
+describe('a site of the older kind, that is asked by six connections at most', () => {
+  /** Lets six requests out; the others wait here, as they do in the browser's own network code. */
+  class OldSite extends Site {
+    out = 0
+    private readonly waiting: (() => void)[] = []
+    override open: WebPicturesOptions['open'] = (url, { signal, headers }) => new Promise((resolve, reject) => {
+      const go = (): void => {
+        if (signal.aborted) return
+        this.out++
+        const asked = new Asked(url, headers, signal, resolve, reject)
+        this.asked.push(asked)
+        // One that is taken back gives its connection to the next.
+        signal.addEventListener('abort', () => { if (!(asked as Asked & { over?: true }).over) { this.out--; this.next() } })
+      }
+      signal.addEventListener('abort', () => reject(new DOMException('stopped', 'AbortError')))
+      if (this.out < 6) go()
+      else this.waiting.push(go)
+    })
+    /** One picture has arrived, and its connection takes the next request. */
+    async finish(asked: Asked, bytes: Uint8Array): Promise<void> {
+      Object.assign(asked, { over: true })
+      asked.send(bytes).end()
+      this.out--
+      await settle()
+      this.next()
+      await settle()
+    }
+    private next(): void { while (this.out < 6 && this.waiting.length) this.waiting.shift()!() }
+  }
+
+  it('gets its connections back from pictures that hang, and only those are lost', async () => {
+    const old = new OldSite()
+    site = old
+    const pictures = make()
+    const came: number[] = []
+    const failed: number[] = []
+    const hang = [1, 2, 9, 12, 17, 30]
+    for (let n = 0; n < 40; n++) void pictures.bytes(at(`${n}.jpg`), RANK.cover).then(() => { came.push(n) }, () => { failed.push(n) })
+    // Everything else is answered at once.
+    for (let turn = 0; turn < 1000 && came.length + failed.length < 40; turn++) {
+      await pass(100)
+      for (const asked of old.asked) if (!asked.stopped && !(asked as Asked & { over?: true }).over && !hang.includes(Number(/(\d+)\.jpg/.exec(asked.url)![1]))) {
+        Object.assign(asked, { over: true })
+        asked.answer({ 'content-length': '200' })
+        await settle()
+        await old.finish(asked, jpeg(10, 10, 200))
+      }
+    }
+    expect(failed.sort((a, b) => a - b)).toEqual(hang)
+    expect(came).toHaveLength(34)
+  })
+
+  it('is not taken for silent while its line is full, and no cover is given up or asked for twice', async () => {
+    const old = new OldSite()
+    site = old
+    const pictures = make()
+    const covers = await Promise.all(Array.from({ length: 14 }, async (_, n) => watch(await pictures.response(at(`c${n + 1}.jpg`)))))
+    await settle()
+    const bytes = jpeg(800, 1200, 60_000)
+    let done = 0
+    // Every cover takes nine seconds: longer than anyone would wait for a silent site, but something arrives all the time.
+    for (let second = 0; done < 14 && second < 60; second++) {
+      for (const asked of old.asked.slice(done)) {
+        const at = (asked as Asked & { at?: number }).at ?? 0
+        if (at === 0) { asked.answer({ 'content-length': '60000' }); await settle() }
+        Object.assign(asked, { at: at + 1 })
+        if (at + 1 < 9) asked.send(bytes.subarray(at * 5000, (at + 1) * 5000))
+        else { await old.finish(asked, bytes.subarray(at * 5000)); done++ }
+      }
+      await pass(1000)
+    }
+    expect(covers.filter(({ seen }) => seen.failed)).toHaveLength(0)
+    expect(covers.filter(({ seen }) => seen.done)).toHaveLength(14)
+    expect(old.asked).toHaveLength(14)
   })
 })
 
@@ -475,6 +684,18 @@ describe('covers', () => {
     const card = watch(await pictures.response(at('1.webp'), { width: 480 }))
     await settle()
     expect(card.seen.size).toBe(300)
+  })
+
+  it('that are far too wide are handed over whole, also when there is no smaller copy', async () => {
+    const pictures = make()
+    const [huge, fine] = await Promise.all(['huge.webp', 'fine.jpg'].map(async (path) => watch(await pictures.response(at(path), { width: 480 }))))
+    await settle()
+    for (const [path, width] of [['huge.webp', 3000], ['fine.jpg', 900]] as const) site.last(path).answer().send(jpeg(width, 4000, 6000).subarray(0, 4000))
+    await settle()
+    expect([huge.seen.size, fine.seen.size]).toEqual([0, 4000])
+    site.last('huge.webp').send(jpeg(3000, 4000, 6000).subarray(4000)).end()
+    await settle()
+    expect(huge.seen).toMatchObject({ size: 6000, done: true })
   })
 
   it('of an ordinary size, or of a kind that cannot be opened here, come as they are', async () => {

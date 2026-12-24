@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { Chapter } from '../../../shared/types'
+import { Icon } from '../components/icons'
+import type { MenuPlace } from '../components/PopMenu'
 import { findChapters, type Section } from './contents'
 
 /** More rows than this say nothing: a few more letters find the chapter sooner. */
@@ -16,10 +18,12 @@ interface Props {
   read: ReadonlySet<string>
   fresh: ReadonlySet<string>
   onOpen(key: string): void
+  /** A right click on a chapter, or its button: what else can be done with it. Without this there is no button. */
+  onMore?(chapter: Chapter, at: MenuPlace): void
 }
 
 /** The chapters of a novel by volume. Only sections that are open draw their rows, so 5,000 chapters open at once. */
-export function ChapterSections({ sections, chapters, query, current, note, read, fresh, onOpen }: Props) {
+export function ChapterSections({ sections, chapters, query, current, note, read, fresh, onOpen, onMore }: Props) {
   const home = useMemo(() => sections.find((section) => section.chapters.some((chapter) => chapter.key === current))
     ?? sections.find((section) => section.chapters.some((chapter) => !read.has(chapter.key))) ?? sections[0], [sections, current]) // eslint-disable-line react-hooks/exhaustive-deps
   const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set(home ? [home.id] : []))
@@ -31,7 +35,11 @@ export function ChapterSections({ sections, chapters, query, current, note, read
         const here = chapter.key === current
         const isRead = read.has(chapter.key)
         return (
-          <li key={chapter.key} className={`chapter-row${here ? ' is-active' : ''}${isRead ? ' is-read' : ''}`}>
+          <li key={chapter.key} className={`chapter-row${here ? ' is-active' : ''}${isRead ? ' is-read' : ''}`} onContextMenu={onMore && ((event) => {
+            event.preventDefault()
+            // The menu key on the keyboard sends no place of its own.
+            onMore(chapter, event.button === 2 ? { x: event.clientX, y: event.clientY } : { below: event.currentTarget.getBoundingClientRect() })
+          })}>
             <button type="button" className="chapter-button" data-chapter={chapter.key} data-focus-key={`chapter-${chapter.key}`} aria-current={here || undefined} onClick={() => onOpen(chapter.key)}>
               <span className="chapter-label">
                 <bdi>{chapter.label}</bdi>
@@ -40,6 +48,10 @@ export function ChapterSections({ sections, chapters, query, current, note, read
               </span>
               {here && note && <span className="chapter-end"><span className="chapter-pages">{note}</span></span>}
             </button>
+            {onMore && (
+              <button type="button" className="chapter-more" data-testid={`chapter-more-${chapter.key}`} data-focus-key={`chapter-${chapter.key}-more`} aria-haspopup="menu" aria-label={`More for ${chapter.label}`}
+                onClick={(event) => onMore(chapter, { below: event.currentTarget.getBoundingClientRect() })}><Icon name="more" size={18} /></button>
+            )}
           </li>
         )
       })}

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
-import { nextUp, nextUpWords, pageWords } from '../../../shared/next-up'
+import { newCount } from '../../../shared/news'
+import { nextUp, nextUpWords, pageWords, partRead } from '../../../shared/next-up'
 import type { SourceMangaDetails } from '../../../shared/sources'
 import type { Series } from '../../../shared/types'
 import { isShelved } from '../../../shared/web-series'
@@ -9,7 +10,10 @@ import { Glow } from '../components/Glow'
 import { Icon } from '../components/icons'
 import { MissingFolder } from '../components/MissingFolder'
 import { showNotice } from '../components/Notices'
+import { PopMenu, type MenuPlace } from '../components/PopMenu'
 import { COVER } from '../components/SitePicture'
+import { useMarking } from '../library/chapter-marks'
+import { markEntries } from '../library/mark-entries'
 import { customCoverUrl } from '../pdf/thumbnails'
 import { hasBackend, readSet, useLibrary } from '../state/library'
 import { useNav } from '../state/nav'
@@ -26,14 +30,19 @@ export function NovelWork({ seriesId }: { seriesId: string }) {
   return series ? <Work series={series} /> : <p className="micro">This novel is no longer in your library.</p>
 }
 
-/** What its site says about a novel that is read there. The app keeps the answer for a while, so this is usually free. */
+/** What its site says about a novel that is read there, after a look for new chapters: the app has the answer then, and asks once. */
 function useDetails(series: Series): SourceMangaDetails | null {
   const [details, setDetails] = useState<SourceMangaDetails | null>(null)
+  const refresh = useWebRefresh()
   const { web } = series
   useEffect(() => {
     if (!web || !hasBackend()) return
     let gone = false
-    void window.mangaShelf.sourceManga(web.sourceId, web.url).then((result) => { if (!gone && result.ok) setDetails(result.value) }).catch(() => {})
+    void refresh(series).then(async (looked) => {
+      // Nobody answered: asking again would only wait as long once more.
+      const result = looked === null || gone ? null : await window.mangaShelf.sourceManga(web.sourceId, web.url)
+      if (!gone && result?.ok) setDetails(result.value)
+    }).catch(() => {})
     return () => { gone = true }
   }, [web?.sourceId, web?.url]) // eslint-disable-line react-hooks/exhaustive-deps
   return details
@@ -42,16 +51,15 @@ function useDetails(series: Series): SourceMangaDetails | null {
 const LONG_TEXT = 320
 
 function Work({ series }: { series: Series }) {
-  const { library, removeSeries, removeBookmark, shelveWebWork, missingSeries } = useLibrary()
+  const { library, removeBookmark, shelveWebWork, missingSeries } = useLibrary()
   const { navigate, home } = useNav()
   const { sources } = useSourceList()
   const [query, setQuery] = useState('')
   const [settings, setSettings] = useState(false)
-  const [removing, setRemoving] = useState(false)
   const [more, setMore] = useState(false)
+  const [menu, setMenu] = useState<{ key: string; at: MenuPlace } | null>(null)
+  const mark = useMarking(series.id)
   const details = useDetails(series)
-  const refresh = useWebRefresh()
-  useEffect(() => { void refresh(series) }, [series.id, refresh]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const { chapters } = series
   const read = useMemo(() => readSet(library, series.id), [library.read[series.id]]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -61,10 +69,12 @@ function Work({ series }: { series: Series }) {
   const at = next ? chapters.indexOf(next.chapter) : -1
   const started = !!next && next.step !== 'start'
   // By chapters, with what was read of the one that is open.
-  const within = next?.step === 'resume' && next.chapter.pageCount ? Math.min(1, next.page / next.chapter.pageCount) : next?.step === 'done' ? 1 : 0
+  const within = next?.step === 'resume' ? partRead(next, next.chapter.pageCount) : next?.step === 'done' ? 1 : 0
   const percent = chapters.length ? Math.round(((at + within) / chapters.length) * 100) : 0
   const cover = series.customCovers?.['1'] ? customCoverUrl(series.customCovers['1']) : series.web?.thumbnail ? webImageSrc(series.web.thumbnail, COVER.large) : null
-  const volumes = sections.filter((section) => section.name?.startsWith('Volume')).length
+  /** By its key: a look for new chapters may have brought a new list since the menu opened. */
+  const chosen = menu && chapters.find((chapter) => chapter.key === menu.key)
+  const volumes = new Set(sections.flatMap((section) => section.volume ?? [])).size
   const bookmarks = (library.bookmarks[series.id] ?? []).flatMap((entry) => {
     const chapter = chapters.find((one) => one.key === entry.chapterKey)
     return chapter ? [{ entry, chapter }] : []
@@ -86,7 +96,7 @@ function Work({ series }: { series: Series }) {
           <p className="series-meta" id="shelf-count">
             {details?.author && <><bdi>{details.author}</bdi> &#183; </>}
             {volumes > 1 && <>{plural(volumes, 'volume')} &#183; </>}{plural(chapters.length, 'chapter')}
-            {fresh.size > 0 && <span className="shelf-new-count" data-testid="shelf-new-count"> &#183; {fresh.size} new</span>}
+            {newCount(series) > 0 && <span className="shelf-new-count" data-testid="shelf-new-count"> &#183; {newCount(series)} new</span>}
             {series.web && sources.length > 0 && <span data-testid="series-site"> &#183; read from <bdi>{sourceName(sources, series.web.sourceId)}</bdi></span>}
           </p>
           {started && next && (
@@ -100,17 +110,7 @@ function Work({ series }: { series: Series }) {
             {!isShelved(series) && <button type="button" className="reader-control" id="source-to-library" onClick={shelve}>+ Add to library</button>}
             {series.web && <button type="button" className="reader-control" data-focus-key="site-page" onClick={() => navigate({ name: 'source-manga', sourceId: series.web!.sourceId, url: series.web!.url })}>Site page</button>}
             <button type="button" className="reader-control" data-focus-key="series-settings" onClick={() => setSettings(true)}>Series settings</button>
-            <button type="button" className="reader-control" id="remove-novel" aria-expanded={removing} onClick={() => setRemoving((on) => !on)}>Remove</button>
           </div>
-          {removing && (
-            <div className="missing-folder" role="alert">
-              <p className="missing-folder-text">This takes the novel, your place in it and its bookmarks out of the library.{series.web ? '' : ' The book itself stays where it is.'}</p>
-              <div className="missing-folder-actions">
-                <button type="button" className="reader-control small danger" data-testid="remove-novel-yes" onClick={() => { home(); removeSeries(series.id) }}>Remove it</button>
-                <button type="button" className="reader-control small" onClick={() => setRemoving(false)}>Keep it</button>
-              </div>
-            </div>
-          )}
           {description && (
             <div className="novel-about">
               <p dir="auto">{more || description.length <= LONG_TEXT ? description : `${description.slice(0, LONG_TEXT).trimEnd()}…`}</p>
@@ -134,8 +134,9 @@ function Work({ series }: { series: Series }) {
         </div>
         {chapters.length
           ? <ChapterSections sections={sections} chapters={chapters} query={query} current={started && next ? next.chapter.key : null} note={next?.step === 'resume' ? pageWords(next) : null}
-            read={read} fresh={fresh} onOpen={(key) => open(key, next?.step === 'resume' && key === next.chapter.key ? next.page : 1, `chapter-${key}`)} />
+            read={read} fresh={fresh} onMore={({ key }, place) => setMenu({ key, at: place })} onOpen={(key) => open(key, next?.step === 'resume' && key === next.chapter.key ? next.page : 1, `chapter-${key}`)} />
           : <p className="micro">This novel has no chapters yet.</p>}
+        {menu && chosen && <PopMenu label={chosen.label} at={menu.at} items={markEntries(series, chosen, read, mark)} onClose={() => setMenu(null)} />}
       </section>
 
       {bookmarks.length > 0 && (
@@ -170,7 +171,7 @@ function Cover({ cover, title }: { cover: string | null; title: string }) {
     <span className="work-cover novel-cover" aria-hidden="true">
       {cover && broken !== cover
         ? <img src={cover} alt="" draggable={false} onError={() => setBroken(cover)} />
-        : <span className="work-blank" dir="auto"><SeriesTitle title={title} /></span>}
+        : <span className="work-blank is-printed" dir="auto"><SeriesTitle title={title} /></span>}
     </span>
   )
 }

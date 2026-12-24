@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
-import { sameTitle, withMoreChapters } from '../../../shared/chapter-list'
+import { isAllThere, placesOf, sameTitle, withMoreChapters } from '../../../shared/chapter-list'
 import { knownVolumeMap } from '../../../shared/known-series'
 import { isNovel } from '../../../shared/kinds'
+import { isLoose } from '../../../shared/loose-files'
+import { inReadingOrder } from '../../../shared/scan-rules'
 import { presentError } from '../../../shared/errors'
 import type { ScanResult, Series } from '../../../shared/types'
 import { hasBackend, useLibrary, type AddSeriesOptions } from '../state/library'
@@ -25,20 +27,25 @@ const describeScan = (scan: ScanResult): string => {
   ].filter(Boolean).join(' · ')
 }
 
-/** "3 files cannot be opened: a.mobi, b.azw3 and 1 more." Null when everything can. */
+/** "4 files left out: a.mobi, b.azw3, c.lit and 1 more." Null when everything is in. */
 function describeSkipped(scans: ScanResult[]): string | null {
   const names = scans.flatMap((scan) => scan.skipped ?? []).map((name) => name.split(/[\\/]/).pop()!)
-  if (!names.length) return null
   const more = names.length > 3 ? ` and ${names.length - 3} more` : ''
-  return `${plural(names.length, 'file')} cannot be opened: ${names.slice(0, 3).join(', ')}${more}.`
+  const beyond = scans.reduce((sum, scan) => sum + (scan.beyond ?? 0), 0)
+  return [
+    names.length ? `${plural(names.length, 'file')} left out: ${names.slice(0, 3).join(', ')}${more}.` : '',
+    beyond ? `${plural(beyond, 'more folder')} not looked at. Choose a smaller folder to see the rest.` : ''
+  ].filter(Boolean).join(' ') || null
 }
 
 const NOTHING = 'Nothing to read was found there. Comics can be folders of pictures, CBZ, CBR, CB7, CBT, ZIP or PDF; books EPUB or TXT.'
 
 /** Adds what a person chooses, or drops on the window: a series, single files, books, or a folder with many series. */
 export function AddDialog({ open, onOpen, onClose }: { open: boolean; onOpen: () => void; onClose: () => void }) {
-  const { library, addSeries, importSeries, refreshAniList, rescanSeries } = useLibrary()
+  const { library, addSeries, importSeries, refreshAniList, rescanSeries, seriesById, updateSeries } = useLibrary()
   const [scans, setScans] = useState<ScanResult[]>([])
+  /** What of the chosen files is not taken, in words. */
+  const [skipped, setSkipped] = useState<string | null>(null)
   /** Which of several works to add, by their place in the list. */
   const [left, setLeft] = useState<ReadonlySet<number>>(new Set())
   const [title, setTitle] = useState('')
@@ -50,43 +57,60 @@ export function AddDialog({ open, onOpen, onClose }: { open: boolean; onOpen: ()
   const [coverPrefix, setCoverPrefix] = useState('')
   const titleRef = useRef<HTMLInputElement>(null)
   const dropped = useRef<string[] | null>(null)
+  /** Only the last look counts: a slow one can end after the dialog was closed, or other files were chosen. */
+  const turn = useRef(0)
   const works = useRef(library.series)
   works.current = library.series
 
   const look = useCallback(async (paths: string[]) => {
     if (!paths.length) return
+    const mine = ++turn.current
     setError('')
     setReviewing(false)
     setBusy(true)
     try {
       const found = await window.mangaShelf.scanChosen(paths)
+      if (mine !== turn.current) return
       const full = found.filter((scan) => scan.chapters.length > 0)
-      const fresh = full.filter((scan) => !isHere(scan, works.current))
+      const isHere = hereIn(works.current)
+      const fresh = full.filter((scan) => !isHere(scan))
       setScans(fresh)
+      // When there is nothing to read at all, the reason below names them.
+      setSkipped(full.length ? describeSkipped(found) : null)
       setLeft(new Set())
       setAsNew(false)
       if (fresh.length) {
         setTitle(fresh[0].folderName)
-        requestAnimationFrame(() => titleRef.current?.select())
       } else if (full.length) setError(full[0].loose ? 'These files are already in your library.' : 'That folder is already in your library.')
       else setError(reasonFor(found))
     } catch (e) {
+      if (mine !== turn.current) return
       setScans([])
+      setSkipped(null)
       setError(presentError(e).message)
     } finally {
-      setBusy(false)
+      if (mine === turn.current) setBusy(false)
     }
   }, [])
 
   useEffect(() => {
     if (!open) return
-    setScans([]); setTitle(''); setError(''); setBusy(false); setReviewing(false)
+    turn.current++
+    setScans([]); setSkipped(null); setTitle(''); setError(''); setBusy(false); setReviewing(false)
     setFindOnline(navigator.onLine)
     setCoverPrefix(`new-${crypto.randomUUID().slice(0, 8)}`)
     const paths = dropped.current
     dropped.current = null
     if (paths) void look(paths)
   }, [open, look])
+
+  // The buttons are off while files are looked at, which takes the focus from them. What was found gets it, or the buttons again.
+  useEffect(() => {
+    const dialog = document.querySelector('#add-dialog')
+    if (busy || !dialog || dialog.contains(document.activeElement)) return
+    if (scans.length === 1) titleRef.current?.select()
+    dialog.querySelector<HTMLElement>(scans.length === 1 ? 'input[name=title]' : scans.length ? '.add-works input' : '.add-choices button')?.focus()
+  }, [busy, scans])
 
   const onDrop = useCallback((paths: string[]) => {
     if (open) { void look(paths); return }
@@ -119,23 +143,32 @@ export function AddDialog({ open, onOpen, onClose }: { open: boolean; onOpen: ()
     if (!scan) return
     const name = title.trim() || scan.folderName
     const map = online?.volumeMap ?? defaultMap(name)
-    const options: AddSeriesOptions = {
-      ...(map ? { volumeMapSource: online?.volumeMap ? online.volumeMapSource ?? 'manual' : 'known' } : {}),
-      // Its folder holds other things too: only these files belong to the series.
-      ...(scan.loose ? { downloadSource: { folder: scan.rootPath, layout: 'flat', name: scan.folderName } } : {})
-    }
+    const options: AddSeriesOptions = map ? { volumeMapSource: online?.volumeMap ? online.volumeMapSource ?? 'manual' : 'known' } : {}
     const series = addSeries(scan, name, map, scan.covers ?? online?.covers, options)
     onClose()
+    // Under another tab, or far down a large library, it would not be seen.
+    showNotice(`${series.title} is in your library.`, [{ label: 'Open', run: () => requestOpenSeries(series.id) }])
     // AniList metadata is independent of the ComicVine review: fill it in quietly.
     if (!novel) void refreshAniList(series.id)
   }
 
   const join = (series: Series) => {
     if (!scan) return
-    const { scan: joined, added } = withMoreChapters(series, scan)
+    const { scan: joined, added, editions } = withMoreChapters(series, scan)
     rescanSeries(series.id, joined)
     onClose()
-    showNotice(added ? `${plural(added, 'chapter')} added to ${series.title}` : `${series.title} has all of these already`, [{ label: 'Open', run: () => requestOpenSeries(series.id) }])
+    const open = { label: 'Open', run: () => requestOpenSeries(series.id) }
+    const after = new Set(seriesById(series.id)?.chapters.map((chapter) => chapter.key))
+    const undo = {
+      label: 'Undo',
+      run: () => {
+        // What came in from elsewhere since then stays.
+        const since = seriesById(series.id)?.chapters.filter((chapter) => !after.has(chapter.key)) ?? []
+        updateSeries(series.id, { chapters: inReadingOrder([...series.chapters, ...since], series.title), volumeMap: series.volumeMap, customCovers: series.customCovers })
+      }
+    }
+    const what = [added ? plural(added, 'chapter') : '', editions ? plural(editions, 'extra version') : ''].filter(Boolean).join(' and ')
+    showNotice(what ? `${what} added to ${series.title}` : `${series.title} has all of these already`, what ? [undo, open] : [open])
   }
 
   const submit = (event: FormEvent) => {
@@ -168,7 +201,6 @@ export function AddDialog({ open, onOpen, onClose }: { open: boolean; onOpen: ()
     )
   }
 
-  const skipped = describeSkipped(scans)
   const cover = scan?.covers?.['1']
   return (
     <>
@@ -235,10 +267,12 @@ export function AddDialog({ open, onOpen, onClose }: { open: boolean; onOpen: ()
   )
 }
 
-/** Is there nothing in this scan that the library does not have? */
-function isHere(scan: ScanResult, works: Series[]): boolean {
-  if (!scan.loose) return works.some((series) => series.rootPath.toLowerCase() === scan.rootPath.toLowerCase() && series.downloadSource?.layout !== 'flat')
-  return works.some((series) => !series.web && withMoreChapters(series, scan).added === 0)
+/** Tells of a scan whether the library has all of it. The files of the library are gathered once, however many works were found. */
+function hereIn(works: Series[]): (scan: ScanResult) => boolean {
+  const local = works.filter((series) => !series.web)
+  const folders = new Set(local.filter((series) => !isLoose(series)).map((series) => series.rootPath.toLowerCase()))
+  const places = placesOf(local)
+  return (scan) => (!scan.loose && folders.has(scan.rootPath.toLowerCase())) || isAllThere(scan, places)
 }
 
 /** Why nothing was found: what a single file says of itself, or the names of all that cannot be opened. */

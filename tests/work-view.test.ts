@@ -49,6 +49,14 @@ describe('telling a strip from pages by the shapes of the pictures', () => {
     expect(stripFromShapes(shapes(2.3, 1.45, 1.45))).toBe(false)
     expect(stripFromShapes(shapes(...Array(18).fill(1.45), 7.5))).toBe(false)
   })
+  it('one tall picture among the first few is looked past: a chapter often begins with the notice of a group', () => {
+    const notice = shapes(2.99, 1.45, 1.45)
+    expect(stripFromShapes([...notice, undefined, undefined, undefined, undefined])).toBeNull()
+    expect(stripFromShapes([...notice, ...shapes(1.45, 1.45, 1.45), undefined])).toBe(false)
+    expect(stripFromShapes([...notice, ...shapes(3.2), undefined, undefined])).toBe(true)
+    // A chapter that has no more pictures than these is judged by them.
+    expect(stripFromShapes(shapes(2.99, 1.2))).toBe(true)
+  })
   it('pieces of 800 x 1280 look like pages: there the kind of the work has to say it', () => {
     expect(stripFromShapes(shapes(1.6, 1.6, 1.6, 1.6))).toBe(false)
   })

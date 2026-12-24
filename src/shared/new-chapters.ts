@@ -2,6 +2,7 @@
  * New chapters of the works that are followed or on the shelf: what counts as new,
  * what is kept, and how it is shown by day. Pure rules, no network and no React.
  */
+import { apart } from './apart'
 import { orderOf } from './chapter-order'
 import { releaseTime } from './release-time'
 import { isSourceId, type SourceChapter, type SourceId } from './sources'
@@ -169,11 +170,12 @@ export function currentNews(library: Pick<Library, 'news' | 'followed' | 'series
 export const waitingNews = (list: readonly NewChapter[], now: number): number =>
   list.filter((entry) => !entry.opened && newsDay(entry, now) !== null).length
 
-/** "Chapter 101", or "Chapter 101 to Chapter 104" for several. */
+/** "Chapter 101", or "Chapter 101 and 3 more" for several. */
 export const newsLabel = (row: NewsRow): string => {
   const waiting = row.chapters.filter((entry) => !entry.opened)
   const shown = waiting.length ? waiting : row.chapters
-  return shown.length === 1 ? shown[0].title : `${shown[0].title} and ${shown.length - 1} more`
+  const first = apart(shown[0].title)
+  return shown.length === 1 ? first : `${first} and ${shown.length - 1} more`
 }
 
 /** "4 hours ago", as shown beside a chapter. */
@@ -231,24 +233,34 @@ export const checkEvery = (work: WatchedWork, now: number): number =>
 /** A last look that lies ahead comes from a clock that was set back: it says nothing. */
 export const isDue = (work: WatchedWork, now: number): boolean => work.checkedAt > now + HOUR || now - work.checkedAt >= checkEvery(work, now)
 
+/** A list can leave a work out, or know it under a new address: its own page is read once in this time all the same. */
+const PAGE_MS = 7 * DAY
+
 /**
  * What a site's own list of newest chapters settles without asking for a work's
  * page. `quiet` works have nothing new; the others have to be asked for.
+ * `pageReadAt` says when a work's own page was read last.
  */
-export function settleByList(works: readonly WatchedWork[], listing: readonly { url: string; latestAt?: number }[]): { quiet: WatchedWork[]; ask: WatchedWork[] } {
-  const timed = listing.filter((item) => item.latestAt !== undefined)
+export function settleByList(
+  works: readonly WatchedWork[],
+  listing: readonly { url: string; latestAt?: number; latestBy?: number }[],
+  pageReadAt: (url: string) => number = () => Number.POSITIVE_INFINITY,
+  now = Date.now()
+): { quiet: WatchedWork[]; ask: WatchedWork[] } {
+  // "18 December" can be the evening of that day: only the latest moment it can mean proves that nothing came since.
+  const timed = listing.flatMap(({ url, latestAt, latestBy = latestAt }) => (latestBy === undefined ? [] : [{ url, by: latestBy }]))
   // Without times on (nearly) every entry the list proves nothing.
   if (timed.length < 5 || timed.length < listing.length * 0.8) return { quiet: [], ask: [...works] }
-  const newest = new Map(timed.map((item) => [bareAddress(item.url), item.latestAt!]))
+  const newest = new Map(timed.map((item) => [bareAddress(item.url), item.by]))
   // The list goes back to here: a work that is not on it had nothing since. Sites pin older works to it, so its oldest
-  // fifth does not count; their times are rounded, hence the hour.
-  const reaches = timed.map((item) => item.latestAt!).sort((a, b) => b - a)[Math.floor(timed.length * 0.8) - 1] + HOUR
+  // fifth does not count; clocks differ a little, hence the hour.
+  const reaches = timed.map((item) => item.by).sort((a, b) => b - a)[Math.floor(timed.length * 0.8) - 1] + HOUR
   const quiet: WatchedWork[] = []
   const ask: WatchedWork[] = []
   for (const work of works) {
     const at = newest.get(bareAddress(work.url))
     const nothing = at !== undefined ? at + HOUR < work.checkedAt : reaches < work.checkedAt
-    ;(nothing ? quiet : ask).push(work)
+    ;(nothing && now - pageReadAt(work.url) < PAGE_MS ? quiet : ask).push(work)
   }
   return { quiet, ask }
 }

@@ -42,29 +42,42 @@ export function mistakesToStart(typed: string, word: string): number {
 }
 
 const SOUNDS: [RegExp, string][] = [
+  // An X is heard as "اكس". From then on x stands for the sound of ش and "ch".
+  [/x/g, 'ks'],
   // Two letters for one sound, and letters written twice, first.
-  [/تش|چ|ش|tch|ch|sh/g, 'x'], [/ph/g, 'f'], [/th/g, 't'], [/gh|kh/g, 'k'], [/c(?=[eiy])/g, 's'], [/([a-z])\1/g, '$1'],
+  [/تش|چ|ش|tch|ch|sh/g, 'x'], [/ph/g, 'f'], [/th/g, 't'], [/gh|kh|ck/g, 'k'], [/c(?=[eiy])/g, 's'], [/([a-z])\1/g, '$1'],
   [/[bpبپ]/g, 'b'], [/[tتطث]/g, 't'], [/[dدضذ]/g, 'd'], [/[szسصزظ]/g, 's'], [/[fvفڤ]/g, 'f'],
   [/[kqcgjكقغگجخ]/g, 'k'], [/ل/g, 'l'], [/م/g, 'm'], [/ن/g, 'n'], [/ر/g, 'r'], [/[^bxtdsfklmnr]/g, '']
 ]
 /** The consonants of a word as both alphabets hear them: "berserk" and "بيرسيرك" are both "brsrk". */
 export const soundOf = (word: string): string => SOUNDS.reduce((text, [letters, sound]) => text.replace(letters, sound), word)
 
-interface Name { text: string; joined: string; words: string[]; /** Of its words, without the ones that are only vowels. */ sounds: string[] }
+/** G and J sound much like K, but a name that begins with one is seldom written with the other. */
+const opening = (word: string): string => (/^[jgجغگ]/.test(word) ? 'g' : /^[ckqكقخ]/.test(word) ? 'k' : '')
+
+interface Name {
+  text: string; joined: string; words: string[]
+  /** Of its words, without the ones that are only vowels and without an English 's. */
+  sounds: string[]
+  /** How its words begin. */
+  openings: Set<string>
+}
 const prepared = new Map<string, Name>()
 function prepare(name: string): Name {
   let known = prepared.get(name)
   if (!known) {
     const text = foldName(name)
     const words = text.split(' ').filter(Boolean)
-    known = { text, joined: words.join(''), words, sounds: words.map(soundOf).filter(Boolean) }
+    const heard = foldName(name.replace(/['’`]s\b/gi, '')).split(' ')
+    known = { text, joined: words.join(''), words, sounds: heard.map(soundOf).filter(Boolean), openings: new Set(heard.map(opening)) }
     if (prepared.size > 20_000) prepared.clear()
     prepared.set(name, known)
   }
   return known
 }
 
-const sameScript = (a: string, b: string): boolean => (ARABIC.test(a) && ARABIC.test(b)) || (LATIN.test(a) && LATIN.test(b))
+/** Is one of them written in Arabic and the other in Latin letters? ("هانتر x" is Arabic, too.) */
+const otherScript = (a: string, b: string): boolean => ARABIC.test(a) !== ARABIC.test(b) && LATIN.test(a + b)
 
 /** How well one name answers what was typed: 0 = not at all, 100 = it is the name. */
 function scoreName(typed: Name, name: Name): number {
@@ -77,12 +90,16 @@ function scoreName(typed: Name, name: Name): number {
   if (typed.words.every((word) => name.words.some((other) => mistakesToStart(word, other) <= allowed(word.length)))) return 40
   // Two words run together, or one split in two, with a mistake in it.
   if (typed.joined.length > 5 && mistakesToStart(typed.joined, name.joined) <= allowed(typed.joined.length)) return 35
-  if (sameScript(typed.text, name.text) || !typed.sounds.some((sound) => sound.length > 1)) return 0
+  if (!otherScript(typed.text, name.text) || !typed.sounds.some((sound) => sound.length > 1)) return 0
   // A short sound says little, so it has to be a whole word: "ون" is the "one" of One Piece.
   const heard = (sound: string): boolean => (sound.length < 3
     ? name.sounds.includes(sound)
     : name.sounds.some((other) => other.startsWith(sound) || (sound.length > 3 && mistakesToStart(sound, other) <= 1)))
-  return typed.sounds.every(heard) ? 30 : 0
+  // One word that was written in two, or two in one: "جوجو ليون", "دان دا دان".
+  const together = typed.sounds.join('')
+  const whole = together.length > 3 && [...name.sounds, name.sounds.join('')].some((other) => other.startsWith(together))
+  if (!whole && !typed.sounds.every(heard)) return 0
+  return name.openings.has(opening(typed.words[0])) ? 30 : 28
 }
 
 /** The works that answer what was typed, the best first; equally good ones keep their order. */

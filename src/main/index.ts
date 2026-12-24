@@ -18,7 +18,7 @@ import { friendlyError, listPages } from './pages'
 import { scanChosen, withCovers } from './add-files'
 import { AutoImporter } from './auto-import'
 import { watchFolder, type FolderWatch } from './folder-watch'
-import { FolderLookout, foldersAway } from './folder-lookout'
+import { FolderLookout } from './folder-lookout'
 import { detectDownloadLayout, DownloadWatcher } from './download-watch'
 import { OnlineLookup, classifyError } from './lookup'
 import { fixtureFetcher } from './lookup-fixtures'
@@ -46,11 +46,11 @@ import { OpenBookStore } from './open-book'
 import { registerPagePictures } from './page-picture'
 import { registerTranslation } from './translate-ipc'
 import { registerNovelIpc } from './novel-ipc'
-import { fakeNovels } from './novel/fake'
 import { DEFAULT_TRANSLATE_PREFS } from '../shared/translate-prefs'
 import { isScreen, screenClass, type ScreenHeight } from '../shared/upscale-size'
 import { EnhanceManager } from './enhance'
 import { describeError } from '../shared/errors'
+import { nameKey } from '../shared/title-key'
 import { createUpdateRuntime, type UpdateRuntime } from './update-runtime'
 import { isPortable } from './updates'
 import type {
@@ -174,6 +174,8 @@ let finalSaveError: unknown = null
 /** Set only after the user explicitly chose "Quit without saving". */
 let quitWithoutSaving = false
 let saveFailureDialogOpen = false
+/** Titles of the series in the library, for loose files in a download folder that say nothing but a title and a number. */
+const libraryTitles = new Set<string>()
 const allowedRoots = new Set<string>()
 /** Root folders of the series in the library (allowedRoots also holds folders scanned but not added). */
 const libraryRoots = new Set<string>()
@@ -208,12 +210,14 @@ const trackRoots = (library: Library) => {
   const downloadRoots = new Set((settings.get().downloadFolders ?? []).map((folder) => rootKey(folder.path)))
   allowedRoots.clear()
   libraryRoots.clear()
+  libraryTitles.clear()
   for (const series of library.series) {
     // A work read from a site has no folder to allow or watch.
     if (series.web) continue
     const key = rootKey(series.rootPath)
     allowedRoots.add(key)
     libraryRoots.add(key)
+    for (const name of [series.title, ...(series.aliases ?? [])]) libraryTitles.add(nameKey(name))
     // Download folders belong to the download watcher: watching a series folder
     // inside one as a library folder could swallow the "new chapter" notification,
     // and a flat series shares its root with every other flat series.
@@ -282,14 +286,15 @@ const folderLookout: FolderLookout = new FolderLookout({
   everyMs: envNumber('MANGA_SHELF_LOOK_AGAIN_MS', 15_000)
 })
 const isAllowedFile = (path: string) => {
-  const full = resolve(path).toLowerCase()
+  // With the separator behind it: a folder of pictures that is a work itself is allowed as well as what lies in it.
+  const full = rootKey(path)
   for (const root of allowedRoots) if (full.startsWith(root)) return true
   return false
 }
 
 const autoImporter = new AutoImporter({
   isInLibrary: (path) => libraryRoots.has(rootKey(path)),
-  scan: async (path) => withCovers(await scanFolder(path), covers),
+  scan: (path) => scanChosen([path], covers),
   known: () => settings.get().autoImportKnown ?? [],
   saveKnown: (names) => {
     try { settings.setAutoImportKnown(names) } catch (error) { console.error('Saving auto-import state failed', error) }
@@ -344,6 +349,7 @@ async function setWebDownloadFolder(folder: string | null) {
 function createDownloadWatcher(): DownloadWatcher {
   return new DownloadWatcher({
     getFolders: () => settings.get().downloadFolders ?? [],
+    isInLibrary: (title) => libraryTitles.has(nameKey(title)),
     onSeries: (event) => {
       allowedRoots.add(rootKey(event.folder))
       allowedRoots.add(rootKey(event.seriesPath))
@@ -353,7 +359,7 @@ function createDownloadWatcher(): DownloadWatcher {
       const mine = !!own && isPathInside(resolve(own), event.seriesPath)
       void Promise.all(event.chapters.map(async (chapter) => {
         const saved = chapter.kind === 'images' ? savedChapters.of(chapter.path) ?? (mine ? await savedChapters.learn(chapter.path) : null) : null
-        return saved ? { ...chapter, saved } : chapter
+        return saved && !saved.joined ? { ...chapter, saved } : chapter
       })).then((chapters) => {
         if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('download:series', { ...event, chapters })
       })
@@ -416,8 +422,7 @@ function focusMainWindow(): void {
 async function missingSeriesFor(library: Library): Promise<string[]> {
   const own = library.series.filter((series) => !series.web)
   // The shelf does not wait longer than this for a share that is asleep: the lookout tells when it has answered.
-  const away = await foldersAway(own.map((series) => series.rootPath), 3000)
-  folderLookout.lookFor(away)
+  const away = await folderLookout.missing(own.map((series) => series.rootPath), 3000)
   return own.filter((series) => away.has(series.rootPath)).map((series) => series.id)
 }
 
@@ -700,25 +705,25 @@ function upscaleSettings(): Promise<UpscaleSettings> {
   }))
 }
 
-/** Let the person choose single files. The first filter of the two is the one that is set. */
-async function pickFiles(first: 'comics' | 'novels'): Promise<string[]> {
+/** Let the person choose single files: comics and books alike. */
+async function pickFiles(): Promise<string[]> {
   if (process.env.MANGA_SHELF_PICK_FILES) return process.env.MANGA_SHELF_PICK_FILES.split('|')
   const comics = { name: 'Comics', extensions: ['cbz', 'cbr', 'cb7', 'cbt', 'pdf', 'zip', 'rar', '7z', 'tar'] }
   const novels = { name: 'Novels', extensions: ['epub', 'txt'] }
   const all = { name: 'Comics and novels', extensions: [...comics.extensions, ...novels.extensions] }
   const options: Electron.OpenDialogOptions = {
-    title: 'Choose comics or books', properties: ['openFile', 'multiSelections'],
-    filters: first === 'novels' ? [novels, all] : [all, comics, novels]
+    title: 'Choose comics or books', properties: ['openFile', 'multiSelections'], filters: [all, comics, novels]
   }
   const result = mainWindow ? await dialog.showOpenDialog(mainWindow, options) : await dialog.showOpenDialog(options)
   return result.canceled ? [] : result.filePaths
 }
 
 /** Look at chosen or dropped files and folders. What was found may be read from now on. */
-async function scanForAdding(paths: string[]): Promise<ScanResult[]> {
+async function scanForAdding(paths: string[], editions: EditionFolder[] = []): Promise<ScanResult[]> {
   try {
-    const scans = await withTimeout(scanChosen(paths, covers), 60_000, 'These files are taking too long to respond. Check that the drive is connected and try again.')
+    const scans = await withTimeout(scanChosen(paths, covers, editions), 60_000, 'These files are taking too long to respond. Check that the drive is connected and try again.')
     for (const scan of scans) if (scan.chapters.length) allowedRoots.add(rootKey(scan.rootPath))
+    for (const edition of editions) allowedRoots.add(rootKey(edition.path))
     return scans
   } catch (error) {
     throw new Error(describeError(error))
@@ -788,10 +793,10 @@ function registerIpc({ updates, openRelease }: UpdateRuntime): void {
     }
   })
 
-  ipcMain.handle('dialog:pick-files', () => pickFiles('comics'))
-  ipcMain.handle('library:scan-chosen', (_event, paths: unknown) => {
+  ipcMain.handle('dialog:pick-files', pickFiles)
+  ipcMain.handle('library:scan-chosen', (_event, paths: unknown, editions: unknown) => {
     if (!Array.isArray(paths) || paths.length > 5000 || !paths.every((path) => typeof path === 'string' && path)) throw new Error('No files were given.')
-    return scanForAdding(paths)
+    return scanForAdding(paths, normalizeEditionFolders(editions))
   })
 
   ipcMain.handle('library:edition-status', async (_event, rawEditions: unknown): Promise<EditionFolderStatus[]> => {
@@ -1245,7 +1250,8 @@ function normalizeProgressInput(raw: unknown): AniListProgressInput | null {
     readKeys,
     totalChapters: typeof value.totalChapters === 'number' && Number.isSafeInteger(value.totalChapters) && value.totalChapters > 0
       ? value.totalChapters
-      : null
+      : null,
+    ongoing: value.ongoing === true
   }
 }
 
@@ -1582,7 +1588,7 @@ if (!hasInstanceLock) {
       } catch (error) {
         console.error('Could not clean up old storage files', error)
       }
-      registerLightMode(app, ipcMain, { get: () => settings.get().lightMode ?? 'auto', set: (choice) => { settings.setLightMode(choice === 'auto' ? undefined : choice) } })
+      registerLightMode(app, ipcMain, { get: () => settings.get().lightMode ?? 'auto', smooth: () => settings.get().gpuAcceleration, set: (choice) => { settings.setLightMode(choice === 'auto' ? undefined : choice) } })
       store = new LibraryStore(userData, { appVersion: app.getVersion() })
       thumbnails = new ThumbnailStore(join(userData, 'thumbnails'))
       covers = new CoverStore(join(userData, 'covers'))
@@ -1644,9 +1650,10 @@ if (!hasInstanceLock) {
       savedChapters = new SavedChapters(userData)
       siteTexts = new SiteTexts(join(userData, 'novel-texts'))
       sourceService = new SourceService({ connectors: createSourceConnectors({ ...siteOptions, lists: siteTexts }), saved: savedChapters, texts: siteTexts })
+      const tell = (channel: string) => (news: unknown): void => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, news) }
       registerWebPictures(ipcMain, {
         userData, service: sourceService, backoffMs: siteOptions.backoffMs,
-        tellSize: (size) => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('sources:picture-size', size) }
+        tellSize: tell('sources:picture-size'), tellPages: tell('sources:pages-changed')
       })
       siteManager = new SiteManager({
         file: join(userData, 'sites.json'),
@@ -1747,7 +1754,6 @@ if (!hasInstanceLock) {
       const fakeAi = { claude: process.env.MANGA_SHELF_FAKE_CLAUDE, chatgpt: process.env.MANGA_SHELF_FAKE_CODEX }
       // Novels: each part is filled in by its own module (novel/files.ts, SourceService, novel/translate.ts).
       registerNovelIpc(ipcMain, () => ({
-        pickFiles: async () => scanForAdding(await pickFiles('novels')),
         readFile: async (path, id) => {
           const book = resolve(path)
           if (!isAllowedFile(book)) return { ok: false, error: 'not-found', message: 'This book is not in your library.' }
@@ -1765,9 +1771,8 @@ if (!hasInstanceLock) {
         saveTranslation: (key, value) => translation.novels.save(key, value),
         names: (work) => translation.novels.namesOf(work),
         setName: (work, name, arabic) => translation.novels.setName(work, name, arabic),
-        openSpeechSettings: () => { if (externalLinksEnabled) void shell.openExternal('ms-settings:speech').catch((error) => console.error('The speech settings could not be opened', error)) },
-        // Test hook (development builds only): a folder of chapters stands in for books and sites.
-        ...(app.isPackaged ? {} : fakeNovels(process.env.MANGA_SHELF_FAKE_NOVEL))
+        carryNames: (from, to) => translation.novels.carryNames(from, to),
+        openSpeechSettings: () => { if (externalLinksEnabled) void shell.openExternal('ms-settings:speech').catch((error) => console.error('The speech settings could not be opened', error)) }
       }))
       const translation = registerTranslation({
         userData,

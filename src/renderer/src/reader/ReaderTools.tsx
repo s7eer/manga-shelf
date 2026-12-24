@@ -73,7 +73,7 @@ export function ReaderTools(props: ReaderToolsProps) {
       {props.children}
       {(props.more || props.onUseForAll) && (
         <div className="reader-more" id="reader-more">
-          {props.onUseForAll && <button type="button" className="reader-control small" id="view-for-all" onClick={props.onUseForAll} title="Works you have not set yourself open this way. A manhwa still opens as one strip.">Open other works like this too</button>}
+          {props.onUseForAll && <button type="button" className="reader-control small" id="view-for-all" onClick={props.onUseForAll} title="Every work opens like this one, except those you changed yourself. A manhwa still opens as one strip.">Open other works like this too</button>}
           {props.more}
         </div>
       )}

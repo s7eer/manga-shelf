@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { countChapters, parseVolumeSplit, parseWikiVolumes, rankChapterPages } from '../src/shared/wiki-volumes'
+import { countChapters, parseVolumeSplit, parseWikiVolumes, rankChapterPages, readVolumeList } from '../src/shared/wiki-volumes'
 
 const fixture = (name: string) => readFileSync(resolve(import.meta.dirname, 'fixtures/wikipedia', name), 'utf8')
 const sum = (values: number[]) => values.reduce((a, b) => a + b, 0)
@@ -30,6 +30,17 @@ describe('Wikipedia volume split', () => {
 
   it('counts bullet lists, skips fractional chapters, extras, comments and the summary', () => {
     expect(parseVolumeSplit(fixture('bullet-list.wiki'), 'Example Quest')).toEqual([3, 4])
+  })
+
+  it('says what a list is called: by its heading when that is a name, else by its page', () => {
+    const called = (title: string, page = 'List of Tokyo Ghoul chapters') => readVolumeList(fixture('tokyo-ghoul-chapters.wiki'), title, page)?.names
+    expect(called('Tokyo Ghoul:re')).toEqual(['Tokyo Ghoul:re'])
+    expect(called('Tokyo Ghoul')).toEqual(['Tokyo Ghoul'])
+    // Another work of the same world has no list there: what comes is its parent's, and is called that.
+    expect(called('Tokyo Ghoul Jack')).toEqual(['Tokyo Ghoul'])
+    const parts = ['Part I', 'Part II'].map((part, index) => `== ${part} ==\n{{Graphic novel list|VolumeNumber=${index + 1}|ChapterList={{Numbered list|start=1|a|b}}}}`).join('\n')
+    expect(readVolumeList(parts, 'Naruto', 'List of Naruto chapters (Part I)')).toEqual({ volumeMap: [2, 2], names: ['Naruto', 'Part I', 'Part II'] })
+    expect(readVolumeList(parts, 'Naruto Gaiden', 'List of Naruto chapters')?.names).not.toContain('Naruto Gaiden')
   })
 
   it('returns null when no chapter lists exist', () => {

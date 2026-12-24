@@ -1,7 +1,13 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
 import type { KnownName } from '../../../shared/translate'
 import { presentError } from '../../../shared/errors'
+import { Icon } from '../components/icons'
 import { hasBackend } from '../state/library'
+import { fold } from './search'
+
+/** A long novel has hundreds of names. More than this at once say nothing: a few letters find one sooner. */
+const MOST_SHOWN = 60
+const SEARCH_FROM = 12
 
 /**
  * The names of a work and how translations write them in Arabic. A name that is
@@ -12,6 +18,11 @@ export function NamesBook({ work }: { work: string }) {
   const [names, setNames] = useState<KnownName[] | null>(null)
   const [error, setError] = useState('')
   const [adding, setAdding] = useState(false)
+  const [query, setQuery] = useState('')
+  const found = useMemo(() => {
+    const wanted = fold(query).trim()
+    return (names ?? []).filter(({ name, arabic }) => !wanted || fold(name).includes(wanted) || fold(arabic).includes(wanted))
+  }, [names, query])
 
   useEffect(() => {
     if (!hasBackend()) return
@@ -37,14 +48,22 @@ export function NamesBook({ work }: { work: string }) {
     <section className="section" aria-labelledby="names-title" data-testid="names-book">
       <div className="section-top">
         <h3 id="names-title">Names in Arabic</h3>
+        {names && names.length > SEARCH_FROM && (
+          <label className="field novel-search">
+            <Icon name="find" size={18} />
+            <input type="search" dir="auto" value={query} placeholder={`Find in ${names.length} names`} aria-label="Find a name" data-testid="name-search" onChange={(event) => setQuery(event.target.value)} />
+          </label>
+        )}
         <button type="button" className="reader-control small" onClick={() => setAdding((on) => !on)} aria-expanded={adding}>{adding ? 'Close' : 'Add a name'}</button>
       </div>
       <p className="novel-names-note">Translations write these names this way. Correct one, and it is corrected in every chapter.</p>
       {error && <p className="dialog-error" role="alert">{error}</p>}
       {adding && <NewName onSave={async (name, arabic) => { if (await save(name, arabic)) setAdding(false) }} />}
       <ul className="novel-names">
-        {names?.map((entry) => <NameRow key={entry.name} entry={entry} onSave={save} />)}
+        {found.slice(0, MOST_SHOWN).map((entry) => <NameRow key={entry.name} entry={entry} onSave={save} />)}
       </ul>
+      {query.trim() && !found.length && <p className="micro" role="status">No name has these letters.</p>}
+      {found.length > MOST_SHOWN && <p className="micro novel-names-rest">The first {MOST_SHOWN} of {found.length} are shown.</p>}
     </section>
   )
 }

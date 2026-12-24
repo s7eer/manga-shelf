@@ -84,6 +84,13 @@ describe('volume split confidence', () => {
     expect(chooseVolumeSplit(null, null, CHAPTERS, [])).toBeNull()
   })
 
+  it('takes a longer list for volumes that go by number only when it carries the name of the work', () => {
+    const longer = [...KNOWN_MAP, 10]
+    expect(chooseVolumeSplit(null, longer, CHAPTERS, null, true, true)?.source).toBe('wikipedia')
+    expect(chooseVolumeSplit(null, longer, CHAPTERS, null, true)).toBeNull()
+    expect(chooseVolumeSplit(null, longer, CHAPTERS, null, false, true)).toBeNull()
+  })
+
   it('never replaces a split the reader edited or an existing different split', () => {
     // Re-applying the same split is harmless and keeps the recorded source accurate.
     expect(mayReplaceVolumeSplit({ volumeMap: KNOWN_MAP, volumeMapSource: 'known' }, { volumeMap: KNOWN_MAP, source: 'known' })).toBe(true)
