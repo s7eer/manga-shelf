@@ -1,0 +1,83 @@
+import { describe, expect, it } from 'vitest'
+import { orderChapters } from '../src/shared/chapter-order'
+import { mergeWebChapters, webChapters } from '../src/shared/web-series'
+import { buildNumberedVolumes } from '../src/shared/volumes'
+import type { SourceChapter } from '../src/shared/sources'
+
+const chapter = (title: string, number: number | null, slug = title): SourceChapter => ({ url: `https://site.test/w/${encodeURIComponent(slug)}/`, title, number, dateText: null })
+const keys = (list: { key: string }[]) => list.map((entry) => entry.key)
+
+/** 3asq lists the beginning of a work as 0A, 0B, 0C: three chapters, all of them "0". */
+const lettered = [chapter('2 - Two', 2), chapter('1 - One', 1), chapter('0C - Third', 0), chapter('0B - Second', 0), chapter('0A - First', 0)]
+const seasons = [...[3, 2, 1].map((n) => chapter(`S2 - Chapter ${n}`, n)), ...[2, 1, 0].map((n) => chapter(`S1 - Chapter ${n}`, n))]
+
+describe('chapters that share a number', () => {
+  it('are all kept, in the order they are read', () => {
+    const list = webChapters(lettered)
+    expect(list.map((entry) => entry.label)).toEqual(['0A - First', '0B - Second', '0C - Third', 'Chapter 1', 'Chapter 2'])
+    expect(keys(list)).toEqual(['0', '0~2', '0~3', '1', '2'])
+  })
+  it('stand one season after the other, and the first keeps the plain number', () => {
+    const list = webChapters(seasons)
+    expect(list.map((entry) => entry.label)).toEqual(['S1 - Chapter 0', 'S1 - Chapter 1', 'S1 - Chapter 2', 'S2 - Chapter 1', 'S2 - Chapter 2', 'S2 - Chapter 3'])
+    expect(keys(list)).toEqual(['0', '1', '2', '1~2', '2~2', '3'])
+    expect(buildNumberedVolumes(list, null).map((volume) => [volume.number, volume.chapters.length])).toEqual([[1, 3], [2, 3]])
+  })
+  it('keep the keys that reading places are saved by', () => {
+    const old = webChapters(lettered.slice(0, 2).concat(lettered[4]))
+    expect(keys(old)).toEqual(['0', '1', '2'])
+    const merged = mergeWebChapters(old, lettered)
+    expect(merged.chapters.find((entry) => entry.key === '0')?.label).toBe('0A - First')
+    expect(merged.chapters).toHaveLength(5)
+    // They were always there: the app had left them out. That is not news.
+    expect(merged.added).toEqual([])
+  })
+  it('are not made of the same chapter uploaded twice', () => {
+    expect(webChapters([chapter('Chapter 2', 2, 'a'), chapter('Chapter 2 [Group B]', 2, 'b'), chapter('Chapter 1', 1)])).toHaveLength(2)
+  })
+})
+
+describe('order of a list', () => {
+  it('starts at the first chapter when the site counts without numbers', () => {
+    expect(orderChapters(['c', 'b', 'a'].map((title) => chapter(title, null))).map((entry) => entry.chapter.title)).toEqual(['a', 'b', 'c'])
+  })
+  it('is right for a site that lists the oldest first', () => {
+    expect(webChapters([chapter('1', 1), chapter('2', 2), chapter('Extra', null), chapter('3', 3)]).map((entry) => entry.label)).toEqual(['Chapter 1', 'Chapter 2', 'Extra', 'Chapter 3'])
+  })
+  it('does not take the words "season two" in a name for a new count', () => {
+    const list = [chapter('50 - uploaded again', 50, 'late'), chapter('102', 102), chapter('101 - Season 2 begins', 101), chapter('100 - End of Season 1', 100), chapter('49', 49)]
+    expect(webChapters(list).map((entry) => entry.number)).toEqual([49, 50, 100, 101, 102])
+  })
+})
+
+describe('a list that changed', () => {
+  it('keeps what is saved on disk, also when the site took it down', () => {
+    const old = webChapters([3, 2, 1].map((n) => chapter(String(n), n))).map((entry) => (entry.key === '2' ? { ...entry, absolutePath: 'D:\\dl\\Work\\Chapter 2', kind: 'images' as const, pageCount: 20, variants: [{ name: 'upscaled', file: 'x' }] } : entry))
+    const merged = mergeWebChapters(old, [4, 3, 1].map((n) => chapter(String(n), n)))
+    expect(keys(merged.chapters)).toEqual(['1', '2', '3', '4'])
+    expect(merged.chapters[1]).toMatchObject({ absolutePath: 'D:\\dl\\Work\\Chapter 2', kind: 'images', pageCount: 20 })
+    expect(merged.added).toEqual(['4'])
+  })
+  it('may get shorter when a site with many languages is read in one of them', () => {
+    const old = webChapters(Array.from({ length: 30 }, (_, index) => chapter(`Chapter ${30 - index}`, 30 - index, `ru-${index}`)))
+    const english = Array.from({ length: 10 }, (_, index) => ({ ...chapter(`Chapter ${10 - index}`, 10 - index, `en-${index}`), language: 'en' }))
+    expect(mergeWebChapters(old, english).chapters).toHaveLength(10)
+    expect(mergeWebChapters(old, english.map(({ language: _language, ...entry }) => entry)).chapters).toBe(old)
+  })
+})
+
+describe('chapters of a novel', () => {
+  it('are text, and are called what the site calls them', () => {
+    const [first] = webChapters([chapter('Part 2: Later', 2), chapter('Part 1: Before', 1)], { novel: true })
+    expect(first).toMatchObject({ key: '1', kind: 'text', label: 'Part 1: Before', number: 1 })
+  })
+  it('get a key from their address when a number is there twice', () => {
+    const list = [chapter('Volume 2, Prologue', 0, 'v2-0'), chapter('Volume 1, Prologue', 0, 'v1-0')]
+    const before = webChapters(list, { novel: true })
+    expect(new Set(keys(before)).size).toBe(2)
+    expect(keys(before).every((key) => /^0~[0-9a-z]+$/.test(key))).toBe(true)
+    // A third one in front changes nobody's key.
+    const after = webChapters([...list, chapter('Prologue', 0, 'v0')], { novel: true })
+    expect(keys(after).slice(1)).toEqual(keys(before))
+  })
+})

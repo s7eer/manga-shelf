@@ -43,8 +43,9 @@ export function buildNumberedVolumes(chapters: Chapter[], volumeMap: number[] | 
   // A volume may count 0 here: a prologue whose chapters have no whole number.
   const sizes = (volumeMap ?? []).filter((n) => Number.isFinite(n) && n >= 0)
   const volumeAt = (number: number): number => {
-    // Splits count from chapter 1; a chapter 0 is an extra of the first volume.
-    let left = Math.max(1, Math.floor(number)) - 1
+    // Splits count from chapter 1; what comes before it opens the first volume.
+    if (number < 1) return 1
+    let left = Math.floor(number) - 1
     for (let index = 0; index < sizes.length; index++) {
       if (left < sizes[index]) return index + 1
       left -= sizes[index]
@@ -52,10 +53,15 @@ export function buildNumberedVolumes(chapters: Chapter[], volumeMap: number[] | 
     return sizes.length + Math.floor(Math.max(0, left) / DEFAULT_VOLUME_SIZE) + 1
   }
   const volumes: Volume[] = []
+  /** Volumes of the seasons before this one: a webtoon counts its chapters anew in each. */
+  let before = 0
+  let previous = Number.NEGATIVE_INFINITY
   for (const chapter of chapters) {
     const last = volumes[volumes.length - 1]
+    if (last && chapter.number < previous) before = last.number
+    if (Number.isFinite(chapter.number)) previous = chapter.number
     // A special without a number stays with the chapter before it.
-    const number = Number.isFinite(chapter.number) ? volumeAt(chapter.number) : last?.number ?? 1
+    const number = Number.isFinite(chapter.number) ? before + volumeAt(chapter.number) : last?.number ?? 1
     if (last?.number === number) last.chapters.push(chapter)
     else volumes.push({ number, chapters: [chapter] })
   }
