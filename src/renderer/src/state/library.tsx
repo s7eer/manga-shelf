@@ -205,8 +205,8 @@ function mergeChapters(old: Chapter[], scan: ScanResult, options: RescanOptions 
     })
     return {
       ...chapter,
-      pageCount: cached?.pageCount,
-      widePages: cached?.widePages,
+      pageCount: (cached ?? oldChapter)?.pageCount,
+      widePages: (cached ?? oldChapter)?.widePages,
       variants: kept
     }
   })
