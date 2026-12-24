@@ -47,6 +47,14 @@
 .series-page .chapter-more:hover, .series-page .chapter-more[aria-expanded="true"], .series-page .chapter-row:hover .chapter-more { color: var(--soft); }
 .series-page .chapter-row.is-active .chapter-more { color: var(--shelf-edge); }
 .series-page .chapter-row .chapter-button { padding-inline-end: 0; }
+/* Editions stand at the end of the row. The page count goes under the name, and enlarging again comes up in its place when it is wanted. */
+.series-page .chapter-row:has(.chapter-variant) .chapter-button { flex-direction: column; align-items: flex-start; justify-content: center; gap: 0; }
+.series-page .chapter-row:has(.chapter-variant) .chapter-pages { font-size: var(--t-small); }
+.series-page .chapter-row:has(.chapter-variant):not(.is-active) .chapter-pages { color: var(--muted); }
+.series-page .chapter-row:has(.chapter-variant) .chapter-upscale { position: absolute; inset: auto auto var(--s1) var(--s4); height: 20px; margin: 0; padding-block: 0; }
+.series-page .chapter-row:has(.chapter-variant):has(.chapter-upscale):is(:hover, :focus-within) .chapter-pages { opacity: 0; }
+.series-page .chapter-variant + .chapter-variant { margin-inline-start: calc(-1 * var(--s1)); }
+.series-page .chapters:has(.chapter-variant + .chapter-variant) { grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); }
 .series-page .bookmark-remove { width: 44px; border: 0; color: var(--muted); font-size: var(--t-name); }
 .series-page .chapter-head { margin-block: var(--s6) var(--s3); border: 0; padding: 0; }
 .series-page .anilist-info { max-width: 78ch; margin-block-start: var(--s7); }
