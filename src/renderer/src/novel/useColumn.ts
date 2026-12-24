@@ -110,9 +110,11 @@ export function useColumn({ viewport, flow, start, layout, onScrolled, onWords, 
     return root && y !== undefined && y !== null ? y + root.scrollTop : null
   }, [viewport, column])
 
-  /** The page stands at its end and further up than before: nobody scrolled it there, the end came nearer. */
-  const pulled = useCallback((root: HTMLElement): boolean =>
-    root.scrollTop < stood.current && root.scrollTop >= root.scrollHeight - root.clientHeight - 1, [])
+  /** Where the page stood is behind its end by now: nobody scrolled it, the browser pulled it along. */
+  const pulled = useCallback((root: HTMLElement): boolean => {
+    const end = root.scrollHeight - root.clientHeight
+    return stood.current > end + 1 && root.scrollTop >= end - 1
+  }, [])
 
   const correct = useCallback(() => {
     const root = viewport.current
