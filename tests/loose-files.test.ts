@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, expect, it } from 'vitest'
 import { scanChosen } from '../src/main/add-files'
+import { DownloadWatcher } from '../src/main/download-watch'
 import { keepChapterKeys, withMoreChapters } from '../src/shared/chapter-list'
 import { asOneScan, filesOfWork, isLoose, looseSource } from '../src/shared/loose-files'
 import type { Chapter, ScanResult, Series } from '../src/shared/types'
@@ -61,6 +62,16 @@ it('a book that grew has its new chapters, and the ones before are known as they
   const keys = keepChapterKeys(series.chapters, again.chapters).map((chapter) => chapter.key)
   expect(keys).toHaveLength(5)
   expect(keys.slice(0, 3)).toEqual(series.chapters.map((chapter) => chapter.key))
+})
+
+it('two Arabic titles that end in the same number are two series, also when one is looked at again', async () => {
+  const at = join(dir, 'flat downloads')
+  mkdirSync(at)
+  for (const name of ['هجوم العمالقة 2 - الفصل 1.cbz', 'هجوم العمالقة 2 - الفصل 2.cbz', 'قاتل الشياطين 2 - الفصل 1.cbz']) writeFileSync(join(at, name), 'x')
+  const watcher = new DownloadWatcher({ getFolders: () => [], onSeries: () => {} })
+  const found = async (name: string): Promise<string[]> => (await watcher.scanSource({ folder: at, layout: 'flat', name })).map((chapter) => chapter.name)
+  expect(await found('هجوم العمالقة 2')).toEqual(['هجوم العمالقة 2 - الفصل 1.cbz', 'هجوم العمالقة 2 - الفصل 2.cbz'])
+  expect(await found('قاتل الشياطين 2')).toEqual(['قاتل الشياطين 2 - الفصل 1.cbz'])
 })
 
 it('a folder is no such work', () => {

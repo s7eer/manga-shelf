@@ -377,13 +377,13 @@ export class UpscaleJobManager {
     const chapter = series.chapters.find((item) => item.key === chapterKey)
     if (!chapter) throw new Error('This chapter is no longer in your library.')
     if (series.web) throw new Error('Chapters read from a site cannot be upscaled as a file. Turn on Enhance in the reader instead.')
-    if (chapter.kind === 'text') throw new Error('A novel has no pages to enlarge.')
 
     const active = this.jobs.find(
       (job) => job.seriesId === seriesId && job.chapterKey === chapterKey && (job.status === 'queued' || job.status === 'running')
     )
     if (active) return publicJob(active)
 
+    if (chapter.kind === 'text') throw new Error('A novel has no pages to enlarge.')
     const kind = chapter.kind ?? 'pdf'
     // Chapters that arrived in a download folder carry their absolute path.
     const sourcePath = chapter.absolutePath ? resolve(chapter.absolutePath) : resolve(series.rootPath, chapter.file)

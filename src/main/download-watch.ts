@@ -8,7 +8,7 @@ import type {
   DownloadSeriesEvent,
   DownloadSource
 } from '../shared/download-folders'
-import { normalizeTitle } from '../shared/online'
+import { sameTitle } from '../shared/chapter-list'
 import { isPageName } from '../shared/scan-rules'
 import { scanDownloadFolder, type SeriesScan } from './download-scan'
 import { watchFolder, type FolderWatch } from './folder-watch'
@@ -171,8 +171,8 @@ export class DownloadWatcher {
   /** Re-read one downloaded series; used by "Rescan folder" for flat download series. */
   async scanSource(source: DownloadSource): Promise<DownloadChapter[]> {
     const groups = await scanDownloadFolder(source.folder, source.layout).catch(() => [])
-    const nameOf = (name: string): string => (source.layout === 'flat' ? normalizeTitle(name) || name.toLowerCase() : name.toLowerCase())
-    return groups.filter((group) => group.layout === source.layout && nameOf(group.name) === nameOf(source.name)).flatMap((group) => group.chapters)
+    const isIt = (name: string): boolean => name.toLowerCase() === source.name.toLowerCase() || (source.layout === 'flat' && sameTitle(name, source.name))
+    return groups.filter((group) => group.layout === source.layout && isIt(group.name)).flatMap((group) => group.chapters)
   }
 
   private dispose(state: FolderState): void {
