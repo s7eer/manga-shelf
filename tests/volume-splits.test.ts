@@ -59,6 +59,8 @@ describe('the volumes of a series that is still arriving', () => {
 describe('whether a number tells the volume', () => {
   it('does on a site and in a folder that is numbered through', () => {
     expect(numbersTell(work([chapter(2), chapter(2.5), chapter(3)]))).toBe(true)
+    // One chapter that is there twice is no new season.
+    expect(numbersTell(work([chapter(1), chapter(2), chapter(2), chapter(3), chapter(Number.NaN, 'Extra')]))).toBe(true)
     expect(numbersTell(work([chapter(1), chapter(1)], { web: { sourceId: '3asq', url: 'https://a.b/c', thumbnail: null, shelved: true, checkedAt: 0 } }))).toBe(true)
   })
   it('does not with seasons, whole volumes or names alone', () => {

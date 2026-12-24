@@ -36,18 +36,18 @@ export function buildVolumes(chapters: Chapter[], volumeMap: number[] | null): V
 }
 
 /**
- * Whether a chapter's number says which volume it is in: always on a site, and in a folder where no
- * number comes twice (a webtoon may count from 1 again in each season) and no file is a whole volume.
+ * Whether a chapter's number says which volume it is in: always on a site, and in a folder whose
+ * numbers never start again (a webtoon may count from 1 in each season) and whose files are chapters.
  */
 export function numbersTell({ chapters, web }: Pick<Series, 'chapters' | 'web'>): boolean {
   if (web) return true
-  const seen = new Set<number>()
+  let last = Number.NEGATIVE_INFINITY
   for (const { number, label } of chapters) {
-    if (!Number.isInteger(number)) continue
-    if (seen.has(number) || label === `Volume ${number}`) return false
-    seen.add(number)
+    if (!Number.isFinite(number)) continue
+    if (number < last || label === `Volume ${number}`) return false
+    last = number
   }
-  return seen.size > 0
+  return last >= 1
 }
 
 /**
