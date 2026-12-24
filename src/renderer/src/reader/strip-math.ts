@@ -194,3 +194,10 @@ export function stepFrom(layout: StripLayout, top: number, height: number, direc
 
 /** The share as it is saved: fine enough that a picture 40,000 px long opens on the same line. */
 export const roundShare = (share: number): number => Math.round(between(share) * 1e5) / 1e5
+
+/**
+ * How far down a page to open it, when reading stopped on that page. A chapter that is one single picture and was
+ * read to its end begins again: its first page and its last are the same.
+ */
+export const shareLeft = (left: { page: number; share?: number } | null | undefined, page: number): number | undefined =>
+  left?.page === page && !(page === 1 && left.share === 1) ? left.share : undefined

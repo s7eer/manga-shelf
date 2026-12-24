@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  READING_LINE, anchorAt, anchorOf, keepSeen, layoutStrip, placeAt, roundShare, stepFrom, throughChapter, topOf, topThrough, windowTop,
+  READING_LINE, anchorAt, anchorOf, keepSeen, layoutStrip, placeAt, roundShare, shareLeft, stepFrom, throughChapter, topOf, topThrough, windowTop,
   type StripMeasures
 } from '../src/renderer/src/reader/strip-math'
 import { nextStop, spreadStops } from '../src/renderer/src/reader/spread-stops'
@@ -147,6 +147,20 @@ describe('a spread larger than the window', () => {
     expect(nextStop(stops, { left: 940, top: 0 }, 1)).toEqual({ left: 0, top: 0 })
     expect(nextStop(stops, { left: 0, top: 0 }, 1)).toBeNull()
     expect(nextStop(stops, { left: 1000, top: 0 }, -1)).toBeNull()
+  })
+})
+
+describe('opening a chapter that was left', () => {
+  it('goes on down the page where reading stopped, and only there', () => {
+    expect(shareLeft({ page: 3, share: 0.4 }, 3)).toBe(0.4)
+    expect(shareLeft({ page: 3, share: 0.4 }, 1)).toBeUndefined()
+    expect(shareLeft({ page: 3 }, 3)).toBeUndefined()
+    expect(shareLeft(undefined, 3)).toBeUndefined()
+  })
+  it('begins a chapter of one single picture again once it was read to its end', () => {
+    expect(shareLeft({ page: 1, share: 0.9 }, 1)).toBe(0.9)
+    expect(shareLeft({ page: 1, share: 1 }, 1)).toBeUndefined()
+    expect(shareLeft({ page: 7, share: 1 }, 7)).toBe(1)
   })
 })
 
