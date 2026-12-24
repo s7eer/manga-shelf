@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react'
+import { keyName } from './key-name'
 
 /** Space held down goes on step by step, not as fast as the keyboard repeats it. */
 const STEP_AGAIN_MS = 320
@@ -69,7 +70,7 @@ export function useReaderKeys(actions: ReaderKeyActions): void {
       const hold = (direction: 1 | -1) => { event.preventDefault(); if (!event.repeat) a.scroll.hold(direction) }
       /** Held down, these would run through all chapters. */
       const once = (act: () => void) => { event.preventDefault(); if (!event.repeat) act() }
-      switch (event.key) {
+      switch (keyName(event)) {
         case 'ArrowLeft': return a.rtl ? next() : prev()
         case 'ArrowRight': return a.rtl ? prev() : next()
         case 'ArrowDown': return hold(1)
