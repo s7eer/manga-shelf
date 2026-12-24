@@ -27,7 +27,7 @@ import { LINE, useColumn } from './useColumn'
 import { useFlow } from './useFlow'
 import { useKeepPlace } from './useKeepPlace'
 import { useNovelArabic } from './useNovelArabic'
-import { novelShortcuts, useNovelKeys } from './useNovelKeys'
+import { NOVEL_MOUSE, novelShortcuts, useNovelKeys } from './useNovelKeys'
 import { novelPrefs, setNovelPrefs, useNovelPrefs } from './usePrefs'
 import { useReadAloud } from './useReadAloud'
 import { useVoice } from './useVoice'
@@ -113,7 +113,8 @@ export function NovelReader({ series, route, fullscreen, setFullscreen }: Props)
   const aloud = useReadAloud({ voice, column, viewport, named: (key) => textOf(key, 0) !== null, version: arrived, arabic: arabic.shown })
   const toggleVoice = (): void => { bars.setPanel(null); aloud.toggle() }
 
-  useKeepPlace({ series, flow, column, item, spoken: voice.at })
+  // A voice that was paused, and left behind on the page, no longer says where the person is.
+  useKeepPlace({ series, flow, column, item, spoken: aloud.away && voice.state !== 'playing' ? null : voice.at })
   useEffect(() => {
     const hidden = (): void => { if (document.hidden) paceNow.current?.forget() }
     document.addEventListener('visibilitychange', hidden)
@@ -269,7 +270,7 @@ export function NovelReader({ series, route, fullscreen, setFullscreen }: Props)
       <NovelContents open={contents} onClose={() => setContents(false)} title={series.title} sections={sections} chapters={series.chapters}
         current={reading.key} note={`${reading.percent}%`} read={read} fresh={fresh} onOpen={(key) => column.jump(placeOf(key, 1))} />
       <PictureView picture={picture} onClose={() => setPicture(null)} />
-      <ShortcutHelp open={helpOpen} rtl={rtl} groups={novelShortcuts(rtl)} onClose={hideHelp} returnFocus={restoreHelpFocus} />
+      <ShortcutHelp open={helpOpen} rtl={rtl} groups={novelShortcuts(rtl)} footnote={NOVEL_MOUSE} onClose={hideHelp} returnFocus={restoreHelpFocus} />
     </div>
   )
 }

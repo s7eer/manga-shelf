@@ -42,7 +42,7 @@ export function webChapters(chapters: SourceChapter[], options: OrderOptions = {
     number: entry.chapter.number ?? Number.NaN,
     label: labelOf(entry, novel),
     file: entry.chapter.url,
-    ...(novel ? { kind: 'text' as const } : {}),
+    ...(novel ? { kind: 'text' as const, ...(entry.chapter.volume ? { volume: entry.chapter.volume.slice(0, 80) } : {}) } : {}),
     variants: []
   }))
 }
@@ -95,7 +95,7 @@ export const siteChapters = (series: Pick<Series, 'chapters'>): SourceChapter[] 
 
 /** Is there anything new to save about this work? (Chapter lists are compared by address.) */
 export const sameChapters = (a: Chapter[], b: Chapter[]): boolean =>
-  a.length === b.length && a.every((chapter, index) => chapter.key === b[index].key && chapter.file === b[index].file && chapter.label === b[index].label)
+  a.length === b.length && a.every((chapter, index) => chapter.key === b[index].key && chapter.file === b[index].file && chapter.label === b[index].label && chapter.volume === b[index].volume)
 
 /** The name in a work's address ("…/manga/one-piece/" → "one piece"): often Latin when the title is not. */
 export function nameFromUrl(url: string): string | null {

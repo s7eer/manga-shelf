@@ -1,10 +1,11 @@
 // Reading novels end to end: the page and its place, chapters that follow each other, finding, contents, Arabic through a
 // FAKE Claude Code, the names book, and reading aloud with voices that only say when they begin and end (nothing is heard).
-// The books are real EPUB files, written by novel-fixtures.mjs.
+// The books are real EPUB files, written by novel-fixtures.mjs; the site of one novel is played by a server on this computer.
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:http'
 import { join, resolve } from 'node:path'
 import { launchApp, ROOT, shot } from './harness.mjs'
-import { novelSeries, storyChapter, writeChapters, writeLibrary } from './novel-fixtures.mjs'
+import { novelSeries, pageOf, storyChapter, writeChapters, writeLibrary } from './novel-fixtures.mjs'
 
 const ok = (cond, label) => { console.log(`${cond ? 'PASS' : 'FAIL'}  ${label}`); if (!cond) process.exitCode = 1 }
 const BASE = resolve(ROOT, '.tmp/novel-reader')
@@ -18,8 +19,9 @@ rmSync(BASE, { recursive: true, force: true })
 /** As long as a chapter can be (NOVEL_LIMITS.blocksPerChapter), with the pauses between its paragraphs. */
 const LONG = 18_600
 const numbers = (count) => Array.from({ length: count }, (_, index) => index + 1)
+const gulf = Object.fromEntries([1, 2, 3, 4, 5].map((n) => [`ar${n}`, storyChapter({ number: n, count: n === 4 ? 12 : 90, arabic: true, pictures: n === 1 })]))
 writeChapters(NOVELS, {
-  ...Object.fromEntries([1, 2, 3, 4, 5].map((n) => [`ar${n}`, storyChapter({ number: n, count: n === 4 ? 12 : 90, arabic: true, pictures: n === 1 })])),
+  ...gulf,
   ...Object.fromEntries([1, 2, 3].map((n) => [`en${n}`, storyChapter({ number: n, count: n === 1 ? 180 : 60 })])),
   long1: { ...storyChapter({ number: 1, count: LONG, arabic: true }), title: 'طويل' },
   long2: storyChapter({ number: 2, count: 40, arabic: true }),
@@ -31,10 +33,24 @@ writeLibrary(DATA, [
   novelSeries({ id: 'light', title: 'The Lighthouse', folder: NOVELS, chapters: [1, 2, 3].map((n) => ({ id: `en${n}`, label: `Chapter ${n}` })) }),
   // A whole book in one chapter, about 14,000 words.
   novelSeries({ id: 'whole', title: 'One Long Night', folder: NOVELS, chapters: [{ id: 'book', label: 'Chapter 1' }] }),
+  // Read on a site, which names the volumes.
+  {
+    ...novelSeries({ id: 'site', title: 'حارس البحر', folder: 'https://kolnovel.com/series/guard/', chapters: [] }),
+    web: { sourceId: 'kolnovel', url: 'https://kolnovel.com/series/guard/', thumbnail: null, shelved: true, checkedAt: Date.now() },
+    chapters: [1, 2, 3, 4].map((n) => ({ key: String(n), number: n, label: label(n), file: `https://kolnovel.com/ar${n}`, kind: 'text', variants: [], volume: n < 3 ? 'المجلد 1' : 'المجلد 2' }))
+  },
   // 5,000 chapters in the list; the first is a chapter of 18,600 paragraphs, the third one is missing.
   novelSeries({ id: 'endless', title: 'Endless', folder: NOVELS, chapters: numbers(5000).map((n) => ({ id: n <= 2 ? `long${n}` : `gone${n}`, label: n <= 2 ? label(n) : `Chapter ${n}: Somewhere` })) })
 ])
+/** The site knows its chapters and nothing else, so nothing new is found there. */
+const site = createServer((request, response) => {
+  const text = gulf[/^\/@kolnovel\.com\/(ar\d)$/.exec(request.url)?.[1]]
+  response.writeHead(text ? 200 : 404, { 'content-type': 'text/html; charset=utf-8' })
+  response.end(text ? `<h1 class="kol-chapter-context__title">${text.title}</h1><div id="kol_content">${pageOf(text)}</div>` : 'gone')
+})
+await new Promise((done) => site.listen(0, '127.0.0.1', done))
 const env = {
+  MANGA_SHELF_FAKE_SITE: `http://127.0.0.1:${site.address().port}`, MANGA_SHELF_SOURCES_MIN_INTERVAL_MS: '0', MANGA_SHELF_SOURCES_BACKOFF_MS: '0',
   // The list of 5,000 chapters is made up: the folder must not be looked through again when a book in it changes.
   MANGA_SHELF_SOURCES_OFF: '1', MANGA_SHELF_WATCH: 'off',
   MANGA_SHELF_FAKE_CLAUDE: resolve(ROOT, 'tests/fixtures/fake-claude.mjs'), FAKE_CLAUDE_LIMIT: LIMIT, FAKE_NOVEL_LOG: LOG, FAKE_NOVEL_SHORT: SHORT, FAKE_NOVEL_DELAY: '700'
@@ -159,6 +175,14 @@ try {
   await still()
   const held = await scrolled()
   ok(held > 800 && held < 3000, `Space held down does not run away (${held} px)`)
+  const marked = () => page.getAttribute('#bookmark', 'aria-pressed')
+  const unmarked = await marked()
+  await page.keyboard.down('b')
+  for (let i = 0; i < 3; i++) await page.keyboard.down('b')
+  await page.keyboard.up('b')
+  await page.waitForTimeout(150)
+  ok(await marked() !== unmarked, 'any other key does its work once, however long it is held')
+  await page.keyboard.press('b')
   await bars()
   await page.mouse.wheel(0, 300)
   await still()
@@ -210,6 +234,15 @@ try {
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1600, 1000))
   await page.waitForTimeout(300)
   await holds('the larger window again')
+  const grown = await page.evaluate(() => {
+    const picture = [...document.querySelectorAll('.novel-picture img')].filter((entry) => entry.getBoundingClientRect().bottom < 0).at(-1)
+    if (picture) picture.style.height = `${picture.getBoundingClientRect().height + 400}px`
+    return !!picture
+  })
+  ok(grown, 'there is a picture above the place')
+  await holds('a picture above it that gets its size late')
+  await page.evaluate(() => { for (const picture of document.querySelectorAll('.novel-picture img')) picture.style.height = '' })
+  await holds('and one that shrinks')
 
   // Leaving and coming back.
   place = await top()
@@ -572,6 +605,22 @@ try {
   ok(await page.locator('[data-testid=voice-keys]').count() === 0 && await page.evaluate(() => window.__now === null && !CSS.highlights.has('novel-spoken')), 'R ends it')
   await page.evaluate(() => { document.querySelector('.novel-viewport').scrollTop = 0 })
 
+  /* ---------- a novel that is read on a site ---------- */
+  await openWork('site')
+  ok((await page.locator('.novel-section summary bdi').allTextContents()).join() === 'المجلد 1,المجلد 2' && (await page.textContent('#shelf-count')).includes('2 volumes'), 'its chapters stand under the volumes the site names')
+  await page.locator('.novel-section summary').nth(1).click()
+  await page.click('[data-testid=novel-work] [data-chapter="3"]', { button: 'right' })
+  await page.click('[role=menu] button:has-text("Mark as read up to here")')
+  await page.waitForTimeout(150)
+  ok(await page.locator('.novel-sections .chapter-row.is-read').count() === 3 && (await page.textContent('#read')).includes('4'), 'a right click marks chapters as read, and the next one is offered')
+  await page.click('[data-testid=chapter-more-3]')
+  await page.click('[role=menu] button:has-text("Mark as unread")')
+  await page.waitForTimeout(150)
+  ok(await page.locator('.novel-sections .chapter-row.is-read').count() === 2, 'the button beside a chapter does the same')
+  await page.click('#read')
+  await page.waitForSelector('.novel-trouble')
+  ok(await barTitle() === 'الفصل 3' && await page.locator('.novel-trouble button').count() === 2, `a site that cannot be reached says so (${(await page.textContent('.novel-trouble p')).trim()})`)
+
   /* ---------- taking a novel out ---------- */
   await openWork('endless')
   await page.fill('[data-testid=chapter-search]', 'somewhere')
@@ -585,5 +634,6 @@ try {
   await shot(page, 'novel-reader-error').catch(() => {})
 } finally {
   await app.close().catch(() => {})
+  site.close()
 }
 ok(errors.length === 0, `no page errors (${errors.join('; ')})`)

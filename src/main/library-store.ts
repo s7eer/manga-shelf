@@ -89,6 +89,7 @@ function normalizeChapter(raw: unknown, report?: NormalizationReport): Chapter |
     file: raw.file,
     ...kindField(raw.kind, raw.file),
     ...(typeof raw.absolutePath === 'string' && raw.absolutePath ? { absolutePath: raw.absolutePath } : {}),
+    ...(typeof raw.volume === 'string' && raw.volume ? { volume: raw.volume.slice(0, 80) } : {}),
     variants: Array.isArray(raw.variants)
       ? raw.variants.map((variant) => normalizeVariant(variant, report)).filter((v): v is Variant => !!v)
       : [],

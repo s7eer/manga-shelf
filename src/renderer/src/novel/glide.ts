@@ -4,10 +4,10 @@ import { prefersReducedMotion } from '../state/motion'
 const WINDOWS_PER_SECOND = 1.25
 
 /**
- * Smooth scrolling by a distance, or for as long as a key is held. Every frame moves a share of what is left, from
- * wherever the page is: text above that gets its real height on the way, or a
- * held key that adds more, never throws it off (the browser's own smooth scroll
- * is cancelled by both).
+ * Smooth scrolling by a distance, or for as long as a key is held. Every frame
+ * goes on from wherever the page is: text above that gets its real height on the
+ * way, or a second key press, never throws it off (the browser's own smooth
+ * scroll is cancelled by both).
  */
 export class Glide {
   private left = 0

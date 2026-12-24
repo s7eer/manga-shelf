@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import type { NovelBlock, NovelText } from '../src/shared/novel'
-import type { Chapter } from '../src/shared/types'
+import type { Chapter, Series } from '../src/shared/types'
+import { mergeWebChapters } from '../src/shared/web-series'
+import { normalizeLibrary } from '../src/main/library-store'
 import { findChapters, novelSections } from '../src/renderer/src/novel/contents'
 import { runs, speech, wholeMarks } from '../src/renderer/src/novel/inline'
 import { chunkOf, countWords, guessHeight, layOut, share, wordsBefore } from '../src/renderer/src/novel/laid'
@@ -221,11 +223,33 @@ describe('contents', () => {
     expect(names(novelSections({ chapters: list(30), volumeMap: null }))).toEqual(['null: 30'])
     expect(names(novelSections({ chapters: [...list(2, 'Novel - Volume 01.epub'), ...list(3, 'Novel v02.epub'), ...list(1, 'Side story.epub')], volumeMap: null })))
       .toEqual(['Volume 1: 2', 'Volume 2: 3', 'Side story: 1'])
+    // A file for each chapter says nothing of volumes.
+    expect(names(novelSections({ chapters: Array.from({ length: 40 }, (_, index) => chapter(index + 1, `Chapter ${index + 1}.txt#c`)), volumeMap: null }))).toEqual(['null: 40'])
     expect(names(novelSections({ chapters: list(20), volumeMap: [8, 12] }))).toEqual(['Volume 1: 8', 'Volume 2: 12'])
     const long = novelSections({ chapters: list(5000), volumeMap: null })
     expect(long).toHaveLength(50)
     expect(long[1].name).toBe('Chapters 101–200')
     expect(novelSections({ chapters: [], volumeMap: null })).toEqual([])
+  })
+  it('goes by the volumes a site names, and an extra stays where it stands', () => {
+    const from = (volumes: (string | undefined)[]) => novelSections({ web: {} as Series['web'], volumeMap: null, chapters: volumes.map((volume, index) => ({ ...chapter(index + 1, `https://site/${index}`), ...(volume ? { volume } : {}) })) })
+      .map(({ name, chapters }) => `${name}: ${chapters.map((entry) => entry.key).join(' ')}`)
+    expect(from([undefined, 'المجلد 1', 'المجلد 1', undefined, 'المجلد 2'])).toEqual(['المجلد 1: 1 2 3 4', 'المجلد 2: 5'])
+    // One volume for everything says nothing.
+    expect(from(['المجلد 1', 'المجلد 1'])).toEqual(['null: 1 2'])
+    const long = novelSections({ web: {} as Series['web'], volumeMap: null, chapters: list(400).map((entry) => ({ ...entry, volume: entry.number > 300 ? 'II' : 'I' })) })
+    expect(long.map(({ name, volume }) => `${volume}/${name}`)).toEqual(['I/I · Chapters 1–100', 'I/I · Chapters 101–200', 'I/I · Chapters 201–300', 'II/II'])
+  })
+  it('keeps the volume with the chapter in the library, and drops one that makes no sense', () => {
+    const site = (volume?: string) => [1, 2].map((number) => ({ url: `https://site/${number}`, title: `الفصل ${number}`, number, dateText: null, ...(volume ? { volume } : {}) }))
+    const { chapters } = mergeWebChapters([], site('المجلد 1'), { novel: true })
+    expect(chapters.map((entry) => entry.volume)).toEqual(['المجلد 1', 'المجلد 1'])
+    // Pages of a manga have volumes of their own.
+    expect(mergeWebChapters([], site('المجلد 1')).chapters.some((entry) => 'volume' in entry)).toBe(false)
+    const saved = (volume: unknown) => normalizeLibrary({ version: 1, series: [{ id: 'n', title: 'N', rootPath: 'https://site/n', chapters: [{ ...chapters[0], volume }] }] }).series[0].chapters[0]
+    expect(saved('المجلد 1').volume).toBe('المجلد 1')
+    expect('volume' in saved(7)).toBe(false)
+    expect('volume' in saved(undefined)).toBe(false)
   })
   it('finds a chapter by its number first, then by its name', () => {
     const chapters = [...list(130), chapter(131, 'x#1', 'الفصل الأخير: إلى البيت')]
