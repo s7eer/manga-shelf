@@ -2,8 +2,9 @@ import { describe, expect, it } from 'vitest'
 import { countKinds, countShelves, isOn, kindThatExists, shelfColumns, sortWorks } from '../src/renderer/src/library/arrange-works'
 import { findWorks, foldName, mistakesToStart, soundOf } from '../src/renderer/src/library/find-works'
 import { markEntries } from '../src/renderer/src/library/mark-entries'
-import { factsOf, namesOf, partName, sizeOfWork } from '../src/renderer/src/library/work-facts'
+import { factsOf, namesOf, partName, realVolume, sizeOfWork } from '../src/renderer/src/library/work-facts'
 import { emptyLibrary, type Chapter, type Library, type Series } from '../src/shared/types'
+import { seriesVolumes } from '../src/shared/volumes'
 
 const chapter = (number: number, more: Partial<Chapter> = {}): Chapter => ({ key: String(number), number, label: `Chapter ${number}`, file: `${number}.cbz`, variants: [], pageCount: 20, ...more })
 const chapters = (count: number): Chapter[] => Array.from({ length: count }, (_, index) => chapter(index + 1))
@@ -31,6 +32,18 @@ describe('one line about a work', () => {
     const manhwa = work('A', { chapters: chapters(20), workKind: { kind: 'manhwa', from: 'site' } })
     expect(partName(manhwa, tens)).toEqual({ short: '11\u201320', long: 'Chapters 11\u201320' })
     expect(partName({ ...manhwa, volumeMap: [10, 10] }, tens).long).toBe('Volume 2')
+  })
+
+  it('counts only volumes that a list knows: the newest chapters stand behind them in tens', () => {
+    const manga = work('A', { chapters: chapters(30), volumeMap: [5, 5, 5], volumesByNumber: true, workKind: { kind: 'manga', from: 'mangadex' } })
+    expect(sizeOfWork(manga)).toBe('3 volumes · 30 chapters')
+    expect(seriesVolumes(manga).map((volume) => partName(manga, volume).long)).toEqual(['Volume 1', 'Volume 2', 'Volume 3', 'Chapters 16\u201325', 'Chapters 26\u201330'])
+    expect(seriesVolumes(manga).map((volume) => realVolume(manga, volume))).toEqual([1, 2, 3, null, null])
+    // Volumes that are not here do not count.
+    expect(sizeOfWork(work('A', { chapters: chapters(12).slice(5), volumeMap: [5, 5, 5], volumesByNumber: true }))).toBe('2 volumes · 7 chapters')
+    // With no list at all the shelf of a manga is called as it always was.
+    const unknown = { ...manga, volumeMap: null }
+    expect([sizeOfWork(unknown), partName(unknown, seriesVolumes(unknown)[2]).long, realVolume(unknown, seriesVolumes(unknown)[2])]).toEqual(['30 chapters', 'Volume 3', null])
   })
 
   it('counts files that are whole volumes as volumes, and loose chapters beside them as chapters', () => {
@@ -180,6 +193,25 @@ describe('finding a work', () => {
     expect(find('سولو ليفلينج')).toEqual(['Solo Leveling'])
     expect(find('ون بيس')).toEqual(['One Piece'])
     expect(findWorks([work('بيرسيرك'), work('ناروتو')], 'naruto', namesOf).map(({ title }) => title)).toEqual(['ناروتو'])
+  })
+
+  it('in Arabic letters for names with an English ’s, an X, and words that are written apart or together', () => {
+    const more = [...shelf, work('Choujin X'), work('Hunter x Hunter'), work('Blue Lock'), work('Dandadan'), work('Kaiju No. 8')]
+    const hear = (query: string) => findWorks(more, query, namesOf).map(({ title }) => title)
+    expect(hear('جوجو')).toContain("JoJo's Bizarre Adventure - Part 8 - Jojolion")
+    expect(hear('جوجو')[0]).not.toBe('Kaiju No. 8')
+    expect(hear('جوجو ليون')).toEqual(["JoJo's Bizarre Adventure - Part 8 - Jojolion"])
+    expect(hear('جوجوليون')[0]).toBe("JoJo's Bizarre Adventure - Part 8 - Jojolion")
+    expect(hear('تشوجين اكس')).toEqual(['Choujin X'])
+    expect(hear('شوجين إكس')).toEqual(['Choujin X'])
+    expect(hear('هانتر x')).toEqual(['Hunter x Hunter'])
+    expect(hear('هنتر اكس هنتر')).toEqual(['Hunter x Hunter'])
+    expect(hear('بلو لوك')).toEqual(['Blue Lock'])
+    expect(hear('دان دا دان')).toEqual(['Dandadan'])
+    expect(hear('كايجو')[0]).toBe('Kaiju No. 8')
+    // A name in Latin letters is still found the way it is written.
+    expect(hear('jojo')).toEqual(["JoJo's Bizarre Adventure - Part 8 - Jojolion"])
+    expect(hear('x')).toEqual(['Choujin X', 'Hunter x Hunter'])
   })
 
   it('reads Arabic letters that are written in several ways as one', () => {

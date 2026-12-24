@@ -117,7 +117,7 @@ function SeriesPage({ series, volumeNumber }: { series: Series; volumeNumber?: n
       .filter((chapter) => !chapter.variants.some((variant) => variant.name === UPSCALED_VARIANT_NAME))
       .map((chapter) => chapter.key)
     if (todo.length) await startMany(series.id, todo)
-    else showNotice('Every chapter in this volume already has an upscaled edition.')
+    else showNotice('Every chapter here already has an upscaled edition.')
   }, friendlyMessage)
 
   return (
@@ -158,8 +158,8 @@ function SeriesPage({ series, volumeNumber }: { series: Series; volumeNumber?: n
                   Mark {inSentence(part!.long)} as {partRead ? 'unread' : 'read'}
                 </button>
                 {!series.web && !novel && <>
-                <button type="button" className="reader-control" id="upscale-volume" onClick={() => void upscaleVolume()} title="Upscale every chapter in this volume into a separate edition">
-                  Upscale whole volume (slow)
+                <button type="button" className="reader-control" id="upscale-volume" onClick={() => void upscaleVolume()} title="Upscale every chapter here into a separate edition">
+                  {part!.long.startsWith('Volume') ? 'Upscale whole volume (slow)' : 'Upscale these chapters (slow)'}
                 </button>
                 <p className="more-note">Makes a separate upscaled copy that takes minutes per chapter. For sharper pages right away, turn on Enhance in the reader.</p>
                 </>}
