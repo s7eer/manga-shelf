@@ -1,4 +1,5 @@
 import { promises as fsp, watch, type FSWatcher } from 'node:fs'
+import { drives } from './drives'
 
 export interface FolderWatch {
   close(): void
@@ -45,6 +46,6 @@ export function watchFolder(folder: string, onChange: () => void, onGone: () => 
       console.error('Could not watch folder', folder, error)
     }
   }
-  fsp.stat(folder).then(start, gone)
+  void drives.isThere(folder).then((there) => (there ? fsp.stat(folder).then(start, gone) : gone()))
   return { close: end }
 }

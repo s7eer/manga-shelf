@@ -3,20 +3,16 @@
  * share that is asleep, a folder that was moved for a while. As soon as one is
  * back, `found` is told, and the shelf reads it again.
  *
- * Windows takes twenty seconds to say that a computer on the network is switched
- * off. Each question waits for that in one of four threads, and the same four read
- * the pages: with two such computers, asked twice, the first page took 17 seconds.
- * So a drive or share is asked once for everything on it and never again before it
- * has answered, and only a few are asked at a time.
+ * A drive is asked once for everything on it, and never again before it has
+ * answered: that can take twenty seconds (see drives.ts).
  */
 import { promises as fsp } from 'node:fs'
-import { parse, resolve } from 'node:path'
+import { resolve } from 'node:path'
+import { driveOf, Drives, drives, isShare } from './drives'
 
 type IsFolder = (path: string) => Promise<boolean>
 
-/** A drive that only refuses to be looked at is there; its folders are asked themselves. */
-const isFolderOnDisk: IsFolder = (path) =>
-  fsp.stat(path).then((stat) => stat.isDirectory(), (error: NodeJS.ErrnoException) => path === parse(path).root && /^E(?:PERM|ACCES)$/.test(error.code ?? ''))
+const isFolderOnDisk: IsFolder = (path) => fsp.stat(path).then((stat) => stat.isDirectory(), () => false)
 
 export interface FolderLookoutOptions {
   /** Still a folder of the library? */
@@ -29,10 +25,6 @@ export interface FolderLookoutOptions {
 }
 
 const keyOf = (folder: string): string => resolve(folder).toLowerCase()
-const driveOf = (folder: string): string => parse(resolve(folder)).root.toLowerCase()
-const isShare = (drive: string): boolean => drive.startsWith('\\\\')
-/** Drives with a letter answer at once, as a rule, and never wait behind the network. A share that is there does not wait behind one that is not. */
-const AT_ONCE = { letters: 1, shares: 2 }
 
 export class FolderLookout {
   private readonly away = new Map<string, string>()
@@ -42,9 +34,12 @@ export class FolderLookout {
   private readonly asking = new Set<string>()
   private readonly due = new Map<string, number>()
   private readonly answered = new Set<(drive: string) => void>()
+  private readonly drives: Drives
   private timer: NodeJS.Timeout | undefined
 
-  constructor(private readonly options: FolderLookoutOptions) {}
+  constructor(private readonly options: FolderLookoutOptions) {
+    this.drives = options.isFolder ? new Drives(options.isFolder, 0) : drives
+  }
 
   /**
    * Which of these folders are not there. What has not answered after `patienceMs`
@@ -91,21 +86,21 @@ export class FolderLookout {
     clearTimeout(this.timer)
   }
 
-  /** Asks every drive whose turn it is, as many at a time as may be. */
+  /** Asks every drive whose turn it is: those with a letter first, in their order, because network drives mostly have the last ones. */
   private look(): void {
     clearTimeout(this.timer)
-    const drives = new Map<string, string[]>()
+    const onDrive = new Map<string, string[]>()
     for (const [key, folder] of this.away) {
       if (!this.quiet.has(key) && !this.options.wanted(folder)) this.away.delete(key)
-      else drives.set(driveOf(folder), [...(drives.get(driveOf(folder)) ?? []), folder])
+      else onDrive.set(driveOf(folder), [...(onDrive.get(driveOf(folder)) ?? []), folder])
     }
     const now = Date.now()
     let next = Infinity
-    for (const [drive, folders] of drives) {
+    for (const [drive, folders] of [...onDrive].sort(([a], [b]) => Number(isShare(a)) - Number(isShare(b)) || a.localeCompare(b))) {
       if (this.asking.has(drive)) continue
       const due = this.due.get(drive) ?? 0
       if (due > now) next = Math.min(next, due)
-      else if ([...this.asking].filter((other) => isShare(other) === isShare(drive)).length < (isShare(drive) ? AT_ONCE.shares : AT_ONCE.letters)) void this.ask(drive, folders)
+      else void this.ask(drive, folders)
     }
     if (next === Infinity) return
     this.timer = setTimeout(() => this.look(), next - now)
@@ -117,7 +112,7 @@ export class FolderLookout {
     this.asking.add(drive)
     const there: string[] = []
     try {
-      if (await isFolder(parse(resolve(folders[0])).root)) for (const folder of folders) if (await isFolder(folder)) there.push(folder)
+      if (await this.drives.isThere(folders[0])) for (const folder of folders) if (await isFolder(folder)) there.push(folder)
     } catch (error) {
       console.error('Looking for missing folders failed', drive, error)
     }
