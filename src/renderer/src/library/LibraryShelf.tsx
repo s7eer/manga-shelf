@@ -8,6 +8,7 @@ import { pad } from '../components/common'
 import { Icon } from '../components/icons'
 import { MenuButton } from '../components/MenuButton'
 import { SeriesCard } from '../components/SeriesCard'
+import { keyName } from '../reader/key-name'
 import { useWidth } from '../sites/useWidth'
 import { useLibrary } from '../state/library'
 import { sourceName, useSourceList } from '../state/sources'
@@ -99,7 +100,7 @@ export function LibraryShelf({ onAdd }: { onAdd(): void }) {
   const find = useCallback(() => { setFinding(true); document.querySelector<HTMLInputElement>('#library-search')?.focus() }, [])
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'f' || document.querySelector('dialog[open]')) return
+      if (!(event.ctrlKey || event.metaKey) || keyName(event).toLowerCase() !== 'f' || document.querySelector('dialog[open]')) return
       event.preventDefault()
       find()
     }

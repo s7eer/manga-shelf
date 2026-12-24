@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react'
 import type { Group } from '../components/ShortcutHelp'
+import { keyName } from '../reader/key-name'
 
 /** Space held down goes on step by step, not as fast as the keyboard repeats it. */
 const STEP_AGAIN_MS = 320
@@ -87,7 +88,7 @@ export function useNovelKeys(actions: NovelKeyActions): void {
       const act = (run: () => void): void => { event.preventDefault(); run() }
       /** However long the key is held. (Its repeats are not left to the browser, which would scroll with some of them.) */
       const once = (run: () => void): void => act(() => { if (!event.repeat) run() })
-      const key = event.key.toLowerCase()
+      const key = keyName(event).toLowerCase()
       if (key === '+' || key === '=') return act(() => a.size(1))
       if (key === '-' || key === '_') return act(() => a.size(-1))
       if (key === '0') return act(() => a.size(0))

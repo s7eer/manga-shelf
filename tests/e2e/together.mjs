@@ -238,8 +238,9 @@ try {
     const voices = { getVoices: () => [{ name: 'Microsoft Zira - English (United States)', lang: 'en-US', voiceURI: 'zira', localService: true }], speak: (text) => { window.__said.push(text.text); setTimeout(() => text.onstart?.(), 5) }, cancel() {}, addEventListener() {}, removeEventListener() {} }
     Object.defineProperty(window, 'speechSynthesis', { value: voices, configurable: true })
   })
-  await press('t')
-  ok(await until(() => page.evaluate(() => { const shown = [...document.querySelectorAll('#novel [data-n]')].filter((entry) => { const box = entry.getBoundingClientRect(); return box.bottom > 100 && box.top < innerHeight - 150 }); return shown.length > 0 && shown.every((entry) => /[\u0600-\u06ff]/.test(entry.textContent)) })), 'T brings the Arabic')
+  // With the Arabic keyboard on, Windows sends the Arabic letter of the key.
+  await page.evaluate(() => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'ف', code: 'KeyT', bubbles: true, cancelable: true })))
+  ok(await until(() => page.evaluate(() => { const shown = [...document.querySelectorAll('#novel [data-n]')].filter((entry) => { const box = entry.getBoundingClientRect(); return box.bottom > 100 && box.top < innerHeight - 150 }); return shown.length > 0 && shown.every((entry) => /[\u0600-\u06ff]/.test(entry.textContent)) })), 'T brings the Arabic, also while the Arabic keyboard is on')
   await still(paragraph)
   const before = await paragraph()
   await press('r')
