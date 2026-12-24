@@ -192,8 +192,21 @@ export interface LoadResult {
   recovery?: LibraryRecoveryInfo
 }
 
+/** An older copy of the library, as the list in Settings shows it. */
+export interface LibraryCopy {
+  id: string
+  /** When the library was saved like this (ms). */
+  savedAt: number
+  works: number
+  chapters: number
+  /** From minutes ago, from before a day's first change, from before an update, or from before going back to a copy. */
+  why: 'recent' | 'day' | 'update' | 'replaced'
+}
+
 export interface LibraryRecoveryInfo {
   blocked: true
+  /** The library is whole, but a newer Manga Shelf saved it: only the update can open it. */
+  newer?: true
   /** Folder holding the damaged files (inside userData). */
   folder: string
   /** A complete sentence the recovery screen can show as-is. */
@@ -471,6 +484,10 @@ export interface MangaShelfApi extends SourceApi, SiteApi {
   useRecoveryBackup(): Promise<void>
   /** Legacy empty library: accept the empty shelf (writes the intentional-empty marker). */
   keepEmptyLibrary(): Promise<void>
+  /** Older copies of the library, the newest first. */
+  listLibraryCopies(): Promise<LibraryCopy[]>
+  /** Put an older copy in place of the library; what is there now is kept as a copy. Load the library again afterwards. */
+  goBackToLibraryCopy(id: string): Promise<void>
   /** Open userData in Explorer so the user can inspect the kept files. */
   openLibraryFolder(): Promise<void>
   /** The quit-time save failed and the window stays open; show the save-error notice. */

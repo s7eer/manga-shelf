@@ -33,6 +33,8 @@ const fsError = (code: string): NodeJS.ErrnoException => Object.assign(new Error
 
 const backupNames = (directory: string) =>
   readdirSync(directory).filter((name) => name.startsWith('library.json.bak')).sort()
+/** The rolling copies move on with every save, for the tests of the rolling itself (they wait ten minutes otherwise). */
+const everySave = { copyEveryMs: 0 }
 
 describe('library store durability', () => {
   it('loads the pre-updater library.json with progress, bookmarks, and reader preferences intact', () => {
@@ -443,7 +445,7 @@ describe('library store durability', () => {
   it('blocks when the main file and every backup are corrupt, and preserves all of them', async () => {
     const directory = temporaryDirectory()
     try {
-      const store = new LibraryStore(directory)
+      const store = new LibraryStore(directory, everySave)
       await store.save(libraryWith('First'))
       await store.save(libraryWith('Second'))
       await store.save(libraryWith('Third'))
@@ -452,6 +454,7 @@ describe('library store durability', () => {
 
       writeFileSync(store.file, '{"version":1,"series":')
       for (const name of backupNames(directory)) writeFileSync(join(directory, name), '{"version":1,"series":')
+      for (const name of readdirSync(directory).filter((file) => file.startsWith('library.day-'))) writeFileSync(join(directory, name), '{"version":1,"series":')
 
       const loaded = store.load()
       expect(loaded.recovery?.blocked).toBe(true)
@@ -529,7 +532,7 @@ describe('library store durability', () => {
   it('keeps exactly three verified backup generations', async () => {
     const directory = temporaryDirectory()
     try {
-      const store = new LibraryStore(directory)
+      const store = new LibraryStore(directory, everySave)
       for (const title of ['First', 'Second', 'Third', 'Fourth']) await store.save(libraryWith(title))
       expect(backupNames(directory)).toEqual(['library.json.bak', 'library.json.bak2', 'library.json.bak3'])
       expect(readLibrary(`${store.file}.bak`).series[0].title).toBe('Third')
@@ -610,6 +613,7 @@ describe('library store durability', () => {
     try {
       let failBackup = false
       const store: LibraryStore = new LibraryStore(directory, {
+        ...everySave,
         writeOptions: {
           io: {
             open: (path, flags) => {

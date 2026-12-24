@@ -36,7 +36,9 @@ export class SiteNetwork {
   fetch = async (url: string, init: RequestInit): Promise<Response> => {
     const { fakeSite, offline } = this.options
     if (fakeSite && /(?:^|-)fake-site\.com$/.test(new URL(url).hostname)) {
-      return this.connect().fetch(url.replace(/^https:\/\/[^/]+/, fakeSite), { method: init.method, body: init.body, signal: init.signal, cache: 'no-store' })
+      // The site's own greeting names an address this computer does not have; only what asks for the rest of a picture goes along.
+      const headers = Object.fromEntries(Object.entries(init.headers ?? {}).filter(([name]) => /^(?:if-)?range$/i.test(name)))
+      return this.connect().fetch(url.replace(/^https:\/\/[^/]+/, fakeSite), { method: init.method, body: init.body, signal: init.signal, headers, cache: 'no-store' })
     }
     if (offline) throw new TypeError('fetch failed', { cause: { code: 'ENOTFOUND' } })
     return this.connect().fetch(url, { ...init, cache: 'no-store' })

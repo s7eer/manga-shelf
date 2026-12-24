@@ -910,6 +910,17 @@ function registerIpc({ updates, openRelease }: UpdateRuntime): void {
     }
   })
 
+  ipcMain.handle('library:copies', () => store.listCopies())
+  ipcMain.handle('library:go-back', (_event, id: unknown) => {
+    if (typeof id !== 'string') throw new Error('No copy was chosen.')
+    try {
+      store.goBackTo(id)
+      trackRoots(store.load().library)
+    } catch (error) {
+      throw new Error(describeError(error))
+    }
+  })
+
   ipcMain.handle('library:open-folder', async () => {
     const error = await shell.openPath(store.directory)
     if (error) throw new Error(error)
@@ -1533,7 +1544,7 @@ if (!hasInstanceLock) {
       } catch (error) {
         console.error('Could not clean up old storage files', error)
       }
-      store = new LibraryStore(userData)
+      store = new LibraryStore(userData, { appVersion: app.getVersion() })
       thumbnails = new ThumbnailStore(join(userData, 'thumbnails'))
       covers = new CoverStore(join(userData, 'covers'))
       // Test hook: answer online lookups from recorded files instead of the network.

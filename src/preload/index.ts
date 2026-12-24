@@ -10,6 +10,7 @@ import type {
   EnhanceReply,
   EnhanceRequest,
   Library,
+  LibraryCopy,
   LoadResult,
   MangaShelfApi,
   PageList,
@@ -46,6 +47,8 @@ const api: MangaShelfApi = {
   startEmptyLibrary: () => ipcRenderer.invoke('library:start-empty') as Promise<string>,
   useRecoveryBackup: () => ipcRenderer.invoke('library:use-recovery-backup') as Promise<void>,
   keepEmptyLibrary: () => ipcRenderer.invoke('library:keep-empty') as Promise<void>,
+  listLibraryCopies: () => ipcRenderer.invoke('library:copies') as Promise<LibraryCopy[]>,
+  goBackToLibraryCopy: (id) => ipcRenderer.invoke('library:go-back', id) as Promise<void>,
   openLibraryFolder: () => ipcRenderer.invoke('library:open-folder') as Promise<void>,
   onFinalSaveFailed: (listener) => {
     const handler = (_event: unknown, message: string) => listener(message)
