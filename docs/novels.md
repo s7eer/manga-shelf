@@ -9,8 +9,14 @@ A novel is a series whose chapters have `kind: 'text'` (`src/shared/novel.ts`). 
 - **The place** is the paragraph at a line under the top bar, saved as `Progress.page`. `useColumn.ts` holds it there whatever happens above it: larger
   letters, the other language, a part of a translation, a picture, a chapter that comes or goes. It measures in the text and not in the window, so
   scrolling at the same time does no harm. The browser's own scroll anchoring is off for this container: do not turn it on, things would move twice.
+  One thing the browser does all the same: when the text gets shorter than the place is deep (the chapter above is let go of, smaller letters), it pulls
+  the page to the new end before anybody is asked. `stood` in `useColumn.ts` remembers where the page was, and the correction starts from there.
   Every save writes the whole library, so the place goes in at most every eight seconds, and once more when the window closes. For that last time it is
   said through `state/last-words.ts`: a `beforeunload` listener of the reader runs after the library's own, which has written the file by then.
+- **A chapter that is not there yet** (N, the contents, Resume): the page goes to its name at once, with bones or the reason why it did not come, and to
+  the place itself as soon as the text arrives. Whoever scrolled or went elsewhere meanwhile is left alone. Going to a chapter that failed asks for it
+  again; one above the page that failed is asked for again after 20 seconds at the earliest. What is saved until then is the last place in a chapter that opened.
+- A chapter of nothing but pictures counts them as its paragraphs (`laid.ts`), so it has a place and an end like any other.
 - A chapter is cut into groups of 40 paragraphs (`laid.ts`). In long chapters only the groups near the window are drawn, the others are empty boxes of
   their height. A chapter whose end was on screen is saved at its last paragraph, so "Resume" goes on with the next one (`useKeepPlace.ts`).
 - The contents go by book file, by the volumes a site names (`Chapter.volume`), by a known split, or by hundreds (`contents.ts`).
@@ -32,12 +38,16 @@ A novel is a series whose chapters have `kind: 'text'` (`src/shared/novel.ts`). 
 - Kept in `userData/translations/novels`, one file for each chapter, with a mark of every original paragraph: when a site changes its text, the
   paragraphs that stayed keep their Arabic and only the others are asked for.
 - Names are shown on the novel's page (`NamesBook.tsx`). A correction by hand stays, and chapters translated before are shown with it (`respell.ts`).
+  The book holds 3,000 names; a request only carries those its part is about (`namesIn` in `work-names.ts`), for a manga the first 150. It goes by the
+  work's title: another title in Series settings takes the names along.
 
 ## Reading aloud (`speaker.ts`, `useVoice.ts`, `useReadAloud.ts`)
 - The window's own `speechSynthesis`, sentence by sentence, in the language the paragraph is shown in. `speaker.ts` knows neither page nor browser and is tested alone.
 - Windows "reads" a text without a fitting voice in no time and reports no error, so a voice is looked for first. The list of voices is read when the
   app starts: after adding one in Windows the app has to be restarted. `novel:speech-settings` opens that page of the settings and nothing else.
 - An end without a beginning (sound off) stops the reading instead of racing through the book.
+- Another chapter from the contents, N or P takes the voice along (`Speaker.go`), also when that chapter is still on its way; while paused it only moves.
+  Moving about inside the text leaves the voice where it is. The chapter it reads in is never let go of.
 
 ## Tests
 `tests/novel-reader`, `novel-voice`, `novel-translate`, and `tests/e2e/novel-reader.mjs` with voices that only report. Its books are real
