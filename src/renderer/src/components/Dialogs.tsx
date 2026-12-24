@@ -285,10 +285,8 @@ export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { ser
     const files = [...new Set(work.chapters.flatMap((chapter) => chapter.absolutePath ?? []))]
     const found = (await window.mangaShelf.scanChosen(files)).filter((scan) => scan.chapters.length)
     if (!found.length) throw new Error('These files can’t be found. Check that the drive is connected.')
-    const [first] = found
-    // The numbers of a novel run through all its books; several parts would each begin anew.
-    const chapters = found.length === 1 ? first.chapters : found.slice(1).reduce((all, scan) => withMoreChapters({ ...work, chapters: all }, scan).scan.chapters, first.chapters)
-    return rescanSeries(work.id, { ...first, chapters })
+    // Files of other names were added to it later: they are found as works of their own.
+    return rescanSeries(work.id, found.slice(1).reduce((all, more) => withMoreChapters({ ...work, chapters: all.chapters }, more).scan, found[0]))
   }
 
   const coversFromFolder = async () => {
@@ -525,7 +523,7 @@ export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { ser
         </label>
         {series.downloadSource && (
           <p className="micro" data-testid="download-source-note">
-            Downloaded from <span className="folder-path" title={series.downloadSource.folder}>{series.downloadSource.folder}</span>
+            Files in <span className="folder-path" title={series.downloadSource.folder}>{series.downloadSource.folder}</span>
           </p>
         )}
         <label className="add-label">

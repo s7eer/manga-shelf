@@ -5,6 +5,7 @@
 .add-twin { display: grid; justify-items: start; gap: var(--s2); margin: var(--s4) 0; }
 .add-works { display: grid; gap: var(--s1); max-height: 45vh; min-width: 0; margin: var(--s4) 0; padding: 0; overflow: auto; border: 0; }
 .add-works legend { padding: 0 0 var(--s2); }
+.add-skipped { margin: var(--s4) 0; }
 .add-works .check { min-height: 32px; min-width: 0; }
 .add-works bdi { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
 .drop-here { position: fixed; z-index: 60; inset: 0; display: grid; place-items: center; background: var(--shadow); pointer-events: none; }

@@ -37,7 +37,7 @@ const NOTHING = 'Nothing to read was found there. Comics can be folders of pictu
 
 /** Adds what a person chooses, or drops on the window: a series, single files, books, or a folder with many series. */
 export function AddDialog({ open, onOpen, onClose }: { open: boolean; onOpen: () => void; onClose: () => void }) {
-  const { library, addSeries, importSeries, refreshAniList, rescanSeries, updateSeries, setCustomCover } = useLibrary()
+  const { library, addSeries, importSeries, refreshAniList, rescanSeries } = useLibrary()
   const [scans, setScans] = useState<ScanResult[]>([])
   /** Which of several works to add, by their place in the list. */
   const [left, setLeft] = useState<ReadonlySet<number>>(new Set())
@@ -132,13 +132,8 @@ export function AddDialog({ open, onOpen, onClose }: { open: boolean; onOpen: ()
 
   const join = (series: Series) => {
     if (!scan) return
-    const { scan: joined, added, volumeMap } = withMoreChapters(series, scan)
+    const { scan: joined, added } = withMoreChapters(series, scan)
     rescanSeries(series.id, joined)
-    if (novel && added) {
-      const before = (volumeMap?.length ?? 1) - (scan.suggestedVolumeMap?.length ?? 1)
-      updateSeries(series.id, { volumeMap })
-      for (const [volume, cover] of Object.entries(scan.covers ?? {})) setCustomCover(series.id, before + Number(volume), cover)
-    }
     onClose()
     showNotice(added ? `${plural(added, 'chapter')} added to ${series.title}` : `${series.title} has all of these already`, [{ label: 'Open', run: () => requestOpenSeries(series.id) }])
   }
@@ -229,7 +224,7 @@ export function AddDialog({ open, onOpen, onClose }: { open: boolean; onOpen: ()
               ))}
             </fieldset>
           )}
-          {!busy && skipped && <p className="dialog-note" data-testid="scan-skipped">{skipped}</p>}
+          {!busy && skipped && <p className="dialog-note add-skipped" data-testid="scan-skipped">{skipped}</p>}
           {error && <p className="dialog-error" role="alert">{error}</p>}
           <button type="submit" className="button" disabled={busy || (several ? !wanted.length : !scan)}>
             {several ? `Add ${plural(wanted.length, 'work')}` : joining ? 'Add chapters' : scan && findOnline && !novel ? 'Next' : 'Add to library'}

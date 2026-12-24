@@ -48,7 +48,7 @@ export function Hero({ onAdd }: { onAdd: () => void }) {
           </div>
         </div>
         <ol className="welcome-steps" aria-label="How it works">
-          <li><b>1</b><span><strong>Choose folders or files</strong>A folder for each series, single chapters, or books.</span></li>
+          <li><b>1</b><span><strong>Choose folders or files</strong>One folder per series, or single files.</span></li>
           <li><b>2</b><span><strong>It sorts itself</strong>Chapters are ordered and grouped into volumes.</span></li>
           <li><b>3</b><span><strong>Read</strong>Your place is saved; Resume brings you back.</span></li>
         </ol>

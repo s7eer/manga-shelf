@@ -12,7 +12,7 @@ import type {
 } from '../../../shared/download-folders'
 import { matchDownloadSeries, normalizeAliases } from '../../../shared/download-folders'
 import { knownVolumeMap } from '../../../shared/known-series'
-import { keepChapterKeys } from '../../../shared/chapter-list'
+import { joinBooks, keepChapterKeys, volumesOfBooks } from '../../../shared/chapter-list'
 import { inReadingOrder } from '../../../shared/scan-rules'
 import { mergeVariantLists, withUpscaledVariant } from '../../../shared/variants'
 import { showNotice, type NoticeAction } from '../components/Notices'
@@ -211,6 +211,7 @@ function mergeChapters(old: Chapter[], found: ScanResult, options: RescanOptions
     && !scan.chapters.some((scanned) => scanned.key === chapter.key || scanned.file === chapter.file)
   )
   if (!external.length) return merged
+  if (scan.suggestedKind === 'novel') return joinBooks(scan.rootPath, old, merged)
   return inReadingOrder([...merged, ...external], scan.folderName)
 }
 
@@ -540,6 +541,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         ...(options?.dropVariantNames ?? [])
       ]
       mapSeries(id, (series) => ({ ...series, chapters: mergeChapters(series.chapters, scan, { dropVariantNames }) }))
+      if (before && scan.suggestedKind === 'novel') mapSeries(id, (series) => ({ ...series, ...volumesOfBooks(before, series.chapters, scan) }))
       markSeriesMissing(id, false)
       clearFailedThumbnails()
       return {

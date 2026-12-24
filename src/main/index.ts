@@ -744,7 +744,7 @@ function registerIpc({ updates, openRelease }: UpdateRuntime): void {
     const editions = normalizeEditionFolders(rawEditions)
     try {
       const result = await withTimeout(
-        scanFolder(path, editions),
+        scanFolder(path, editions).then((scan) => withCovers(scan, covers)),
         30000,
         'That folder is taking too long to respond. Check that the drive is connected and try again.'
       )

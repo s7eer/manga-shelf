@@ -64,7 +64,7 @@ export interface Chapter {
 export interface EditionFolder {
   /** Shown on the reader's edition switch, e.g. "Color". */
   name: string
-  /** Absolute path of the folder holding ch<key> folders or ch<key>.pdf/.cbz/.zip files. */
+  /** Absolute path of the folder holding ch<key> folders or files (ch12.pdf, ch12.cbr). */
   path: string
 }
 
