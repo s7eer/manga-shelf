@@ -876,7 +876,11 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     },
     saveWebWork(work, prefs) {
       const found = latest.current.series.find((series) => series.web?.url === work.url)
-      const merged = mergeWebChapters(found?.chapters ?? [], work.chapters, { novel: work.kind === 'novel' })
+      const { progress, bookmarks, read } = latest.current
+      const merged = mergeWebChapters(found?.chapters ?? [], work.chapters, {
+        novel: work.kind === 'novel',
+        ...(found ? { held: new Set([progress[found.id]?.chapterKey, ...(bookmarks[found.id] ?? []).map((entry) => entry.chapterKey)]), read: new Set(read[found.id]) } : {})
+      })
       const kind = kindFromPage(work)
       if (!found) {
         const alias = nameFromUrl(work.url)

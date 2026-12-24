@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { chapterRangeLabel } from '../src/shared/volumes'
-import { orderChapters } from '../src/shared/chapter-order'
-import { mergeWebChapters, webChapters } from '../src/shared/web-series'
+import { neighbour, orderChapters } from '../src/shared/chapter-order'
+import { mergeWebChapters, readingList, webChapters } from '../src/shared/web-series'
 import { buildNumberedVolumes } from '../src/shared/volumes'
 import type { SourceChapter } from '../src/shared/sources'
 
@@ -76,6 +76,63 @@ describe('a list that changed', () => {
     const english = Array.from({ length: 10 }, (_, index) => ({ ...chapter(`Chapter ${10 - index}`, 10 - index, `en-${index}`), language: 'en' }))
     expect(mergeWebChapters(old, english).chapters).toHaveLength(10)
     expect(mergeWebChapters(old, english.map(({ language: _language, ...entry }) => entry)).chapters).toBe(old)
+  })
+})
+
+describe('a work of 1.9.3 that had one chapter for each number, in any language', () => {
+  const site = (from: number, to: number, language?: string): SourceChapter[] =>
+    Array.from({ length: to - from + 1 }, (_, index) => ({ ...chapter(`Chapter ${to - index}`, to - index, `${language ?? 'any'}-${to - index}`), ...(language ? { language } : {}) }))
+  const old = webChapters(site(1, 60))
+  const upTo = (last: number): Set<string> => new Set(Array.from({ length: last }, (_, index) => String(index + 1)))
+  /** English has 10 to 20 and 40 to 45. */
+  const english = [...site(40, 45, 'en'), ...site(10, 20, 'en')]
+
+  it('keeps the place, what was read, and the way on from there', () => {
+    const { chapters, added } = mergeWebChapters(old, english, { held: new Set(['50']), read: upTo(49) })
+    expect(keys(chapters)).toEqual(keys(old))
+    expect(added).toEqual([])
+    // Where the chosen language has a chapter, it is that one from now on.
+    expect(chapters[9].file).toContain('/en-10/')
+    expect(chapters[49].file).toContain('/any-50/')
+    // The next look finds the same.
+    expect(keys(mergeWebChapters(chapters, english, { held: new Set(['50']), read: upTo(49) }).chapters)).toEqual(keys(old))
+    // Going back to read chapter 12 once more costs nothing either.
+    expect(keys(mergeWebChapters(chapters, english, { held: new Set(['12']), read: upTo(50) }).chapters)).toEqual(keys(old))
+  })
+  it('goes over to the chosen language as soon as that goes on', () => {
+    const { chapters } = mergeWebChapters(old, english, { held: new Set(['22']), read: upTo(21) })
+    // 23 to 39 are only there in other languages, but they are the way from 22 to 40; what lies behind 45 is not.
+    expect(keys(chapters)).toEqual(keys(old).slice(0, 45))
+  })
+  it('that nobody began is read in the chosen language alone', () => {
+    expect(keys(mergeWebChapters(old, english).chapters)).toEqual(['10', '11', '12', '13', '14', '15', '16', '17', '18', '19', '20', '40', '41', '42', '43', '44', '45'])
+  })
+  it('is read on through all of it: next and previous know the chapters the list lacks', () => {
+    const { chapters } = mergeWebChapters(old, english, { held: new Set(['50']), read: upTo(49) })
+    const list = readingList(english, { chapters })
+    const url = (number: number, language = 'any'): string => `https://site.test/w/${language}-${number}/`
+    expect(neighbour(list, url(50), 1)?.url).toBe(url(51))
+    expect(neighbour(list, url(46), -1)?.url).toBe(url(45, 'en'))
+    // A list that has everything stays the site's own.
+    expect(readingList(english, { chapters: webChapters(english) })).toBe(english)
+  })
+})
+
+describe('a chapter the site has taken down', () => {
+  const site = (...numbers: number[]): SourceChapter[] => numbers.map((number) => chapter(String(number), number))
+  it('stays when it is the one being read, or has a bookmark; others go', () => {
+    const { chapters, added } = mergeWebChapters(webChapters(site(6, 5, 4, 3, 2, 1)), site(7, 6, 3, 1), { held: new Set(['4']), read: new Set(['1', '2']) })
+    expect(keys(chapters)).toEqual(['1', '3', '4', '6', '7'])
+    expect(added).toEqual(['7'])
+  })
+  it('stays where it stood, also an extra without a number and one of a later season', () => {
+    const saved = (list: SourceChapter[], ...titles: string[]) => webChapters(list).map((entry) => (titles.includes(entry.label) ? { ...entry, absolutePath: 'D:\\x' } : entry))
+    const extra = [chapter('4', 4), chapter('Extra', null), chapter('3', 3), chapter('2', 2), chapter('1', 1)]
+    expect(mergeWebChapters(saved(extra, 'Extra'), extra.filter((entry) => entry.title !== 'Extra')).chapters.map((entry) => entry.label)).toEqual(['Chapter 1', 'Chapter 2', 'Chapter 3', 'Extra', 'Chapter 4'])
+    const without = seasons.filter((entry) => !['S1 - Chapter 2', 'S2 - Chapter 2'].includes(entry.title))
+    expect(mergeWebChapters(saved(seasons, 'S1 - Chapter 2', 'S2 - Chapter 2'), without).chapters.map((entry) => entry.label)).toEqual(webChapters(seasons).map((entry) => entry.label))
+    // A number that came in between goes before it.
+    expect(keys(mergeWebChapters(saved(site(5, 3, 1), 'Chapter 5'), site(6, 4, 3, 1)).chapters)).toEqual(['1', '3', '4', '5', '6'])
   })
 })
 
