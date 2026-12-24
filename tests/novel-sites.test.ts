@@ -1,17 +1,16 @@
 import { describe, expect, it } from 'vitest'
 import { KolnovelConnector } from '../src/main/sources/kolnovel'
 import { RewayatClubConnector } from '../src/main/sources/rewayat-club'
-import type { KeptLists, SourceFetcher } from '../src/main/sources/base'
-import type { SourceChapter } from '../src/shared/sources'
+import type { KeptList, KeptLists, SourceFetcher } from '../src/main/sources/base'
 import { orderOf } from '../src/shared/chapter-order'
 import { SourceService } from '../src/main/sources/service'
 
 /* The markup is the sites' own (December 2026); every name, title and sentence is made up. */
 
 const NOW = Date.parse('2026-12-24T00:00:00Z')
-const memory = (): KeptLists & { saved: Map<string, SourceChapter[]> } => {
-  const saved = new Map<string, SourceChapter[]>()
-  return { saved, list: async (url) => saved.get(url) ?? null, keepList: async (url, chapters) => { saved.set(url, chapters) } }
+const memory = (): KeptLists => {
+  const saved = new Map<string, KeptList>()
+  return { list: async (url) => saved.get(url) ?? null, keepList: async (url, list) => { saved.set(url, list) } }
 }
 const site = (answer: (url: URL) => string | null, seen: string[] = []): SourceFetcher => async (url) => {
   seen.push(url)
@@ -27,10 +26,11 @@ describe('Kolnovel', () => {
   /** 60 chapters and one extra that came out after chapter 30; the site puts it behind all others. */
   const all = [...Array.from({ length: 60 }, (_, index) => row(5060 - index, String(60 - index), 60 - index === 7 ? 'الفصل السابع: الجسر' : `اسم ${60 - index}`, day(59 - index))), row(9001, '', 'قصة جانبية', new Date(Date.UTC(2026, 0, 30, 12)).toISOString())]
   const pageOf = (rows: string[], page: number) => rows.slice((page - 1) * 24, page * 24)
+  let hiddenOnes = 0
   const work = (rows: string[]) => `<html><body><h1 class="kol-series-dossier__title" itemprop="name">طريق الفضة</h1><p class="kol-series-dossier__byline"><span>بقلم</span> <a class="kol-ui-link" href="https://kolnovel.com/writer/x/">كاتب ما</a></p>
     <div class="kol-series-dossier__cover-frame"><img src="https://kolnovel.com/wp-content/uploads/2026/01/silver-205x300.png" srcset="x 1x"></div>
     <div class="kol-series-dossier__ledger-status is-ongoing"><dt>الحالة</dt><dd>مستمرة</dd></div><div class="kol-series-dossier__prose entry-content" itemprop="description"><p>قصة عن طريق.<br>طويل.</p></div>
-    <p class="kol-series-dossier__genres"><a href="/genre/a/">أكشن</a><span>/</span><a href="/genre/b/">خيال</a></p><span class="kol-series-toc__total"><svg></svg><b dir="ltr">${rows.length}</b> فصل</span>
+    <p class="kol-series-dossier__genres"><a href="/genre/a/">أكشن</a><span>/</span><a href="/genre/b/">خيال</a></p><span class="kol-series-toc__total"><svg></svg><b dir="ltr">${rows.length + hiddenOnes}</b> فصل</span>
     <div class="kol-series-editorial__chapter-index" data-kol-series-id="77" data-kol-volume-url="https://kolnovel.com/wp-admin/admin-ajax.php" data-kol-volume-nonce="n0nce"><ul>${pageOf(rows, 1).join('')}</ul></div></body></html>`
   const answer = (rows: () => string[]) => (url: URL): string | null => {
     if (url.pathname === '/series/silver/') return work(rows())
@@ -69,6 +69,17 @@ describe('Kolnovel', () => {
     rows = rows.filter((_, index) => index !== 40)
     expect((await connector.details(WORK)).chapters).toHaveLength(61)
     expect(seen.length).toBeGreaterThan(1)
+  })
+  it('a site that counts chapters it does not show is not asked for everything each time', async () => {
+    const seen: string[] = []
+    hiddenOnes = 2
+    try {
+      const connector = new KolnovelConnector({ fetch: site(answer(() => all), seen), minIntervalMs: 0, lists: memory() })
+      expect((await connector.details(WORK)).chapters).toHaveLength(61)
+      seen.length = 0
+      expect((await connector.details(WORK)).chapters).toHaveLength(61)
+      expect(seen).toEqual([WORK])
+    } finally { hiddenOnes = 0 }
   })
   it('names what changed last, with the time', async () => {
     const entry = (name: string, number: number) => `<article class="kol-ledger__entry kol-ledger__entry--standard" data-series-id="1"><a class="kol-ledger__cover" href="https://kolnovel.com/series/${name}/"><img src="https://kolnovel.com/wp-content/uploads/${name}-103x150.png"></a><h3 class="kol-ledger__entry-title"><a class="kol-ledger__entry-title-link" href="https://kolnovel.com/series/${name}/">رواية ${name}</a></h3>

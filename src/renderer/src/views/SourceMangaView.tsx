@@ -123,8 +123,8 @@ export function SourceMangaView({ sourceId, url }: { sourceId: SourceId; url: st
   const toggleFollow = () => {
     if (followed) { unfollow(url); return }
     follow({
-      sourceId, url, title: work.title, thumbnail: work.thumbnail, seen: seenMarks(work.chapters), checkedAt: Date.now(),
-      ...(work.status === 'completed' ? { completed: true as const } : {}), ...(novel ? { novel: true as const } : {})
+      sourceId, url, title: work.title, thumbnail: work.thumbnail, ...(work.kind ? { kind: work.kind } : {}),
+      seen: seenMarks(work.chapters), checkedAt: Date.now(), ...(work.status === 'completed' ? { completed: true as const } : {})
     })
   }
 

@@ -23,7 +23,7 @@ import { releaseTime } from '../../shared/release-time'
 import type { NovelText } from '../../shared/novel'
 import type { SourceChapter, SourceChapterPages, SourceInfo, SourceListing, SourceMangaDetails, SourceMangaStatus, SourceMangaSummary } from '../../shared/sources'
 import { LookupError } from '../lookup'
-import { attr, BaseConnector, firstText, isRealImageUrl, stripTags, type KeptLists, type SourceConnectorOptions } from './base'
+import { attr, BaseConnector, firstText, isRealImageUrl, joinKept, stripTags, type KeptLists, type SourceConnectorOptions } from './base'
 import { findAll, parseHtml } from './html-tree'
 import { refusingHumanChecks } from './human-check'
 import { chapterText } from './novel-text'
@@ -159,14 +159,12 @@ export class KolnovelConnector extends BaseConnector {
   private async allChapters(html: string, workUrl: string): Promise<SourceChapter[]> {
     const total = Number(latin(stripTags(/kol-series-toc__total\b[\s\S]{0,900}?<b\b[^>]*>([\s\S]*?)<\/b>/.exec(html)?.[1] ?? '')).replace(/\D/g, '')) || 0
     const first = this.rows(html)
+    // The rows of the page say what is new; the list from last time has the rest.
     const kept = await this.lists?.list(workUrl)
-    if (kept) {
-      // The rows of the page say what is new; the list from last time has the rest.
-      const chapters = join(first, kept)
-      if (total > 0 && chapters.length === total) {
-        if (chapters.length !== kept.length) await this.lists?.keepList(workUrl, chapters)
-        return withSpecialsInPlace(chapters)
-      }
+    const known = joinKept(first, kept, total)
+    if (known) {
+      if (known.length !== kept!.chapters.length) await this.lists?.keepList(workUrl, { chapters: known, total })
+      return withSpecialsInPlace(known)
     }
     if (total <= first.length) return withSpecialsInPlace(first)
     const index = tagWith(html, 'kol-series-editorial__chapter-index')
@@ -178,7 +176,7 @@ export class KolnovelConnector extends BaseConnector {
     const answers = await this.getTogether(Array.from({ length: pages }, (_, page) => `${ask}${page + 1}`))
     const all = answers.flatMap((answer) => this.rows(rowsOf(answer)))
     const chapters = join(all, first)
-    await this.lists?.keepList(workUrl, chapters)
+    await this.lists?.keepList(workUrl, { chapters, total })
     return withSpecialsInPlace(chapters)
   }
 

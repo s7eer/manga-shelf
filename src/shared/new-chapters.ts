@@ -65,9 +65,13 @@ export const readSeen = (raw: unknown): string[] | undefined =>
 export const seenMarks = (chapters: readonly SourceChapter[]): string[] =>
   orderOf(chapters).slice(-MAX_SEEN).reverse().map((entry) => textHash(entry.chapter.url))
 
+/** How far back the first look at a work goes: longer ago is no news. */
+const FIRST_LOOK_MS = 7 * DAY
+
 /**
  * What came after the chapters seen last time, oldest first. The first look has
- * nothing to compare with: there only what the site dates after `since` is new.
+ * nothing to compare with: there only what the site dates after `since` is new,
+ * and only of the last days.
  */
 export function newSince(chapters: readonly SourceChapter[], seen: readonly string[] | undefined, since: number, now: number): SourceChapter[] {
   const newestFirst = [...orderOf(chapters)].reverse().map((entry) => entry.chapter)
@@ -80,7 +84,8 @@ export function newSince(chapters: readonly SourceChapter[], seen: readonly stri
     // None of them is known: the site gave every chapter a new address. That is a new start, not news.
     return end < 0 ? [] : newestFirst.slice(0, end).filter((chapter) => !isKnown(chapter)).slice(0, MAX_PER_LOOK).reverse()
   }
-  const end = newestFirst.findIndex((chapter) => (releaseTime(chapter.dateText, now) ?? 0) <= since)
+  const from = Math.max(since, now - FIRST_LOOK_MS)
+  const end = newestFirst.findIndex((chapter) => (releaseTime(chapter.dateText, now) ?? 0) <= from)
   return newestFirst.slice(0, Math.min(Math.max(0, end), MAX_PER_LOOK)).reverse()
 }
 
@@ -154,6 +159,12 @@ export function newsByDay(list: readonly NewChapter[], now: number): { day: News
   })
 }
 
+/** The news of works that are still watched: of one that was unfollowed or removed nobody wants to hear. */
+export function currentNews(library: Pick<Library, 'news' | 'followed' | 'series' | 'progress'>): NewChapter[] {
+  const watched = new Set(watchedWorks(library).map((work) => work.url))
+  return library.news.filter((entry) => watched.has(entry.work))
+}
+
 /** New chapters that are shown and were not opened yet: the number on the side rail. */
 export const waitingNews = (list: readonly NewChapter[], now: number): number =>
   list.filter((entry) => !entry.opened && newsDay(entry, now) !== null).length
@@ -195,7 +206,7 @@ export interface WatchedWork {
 }
 
 /** Every work that is watched, once: followed ones, and works on the shelf that are read on a site. */
-export function watchedWorks(library: Library): WatchedWork[] {
+export function watchedWorks(library: Pick<Library, 'followed' | 'series' | 'progress'>): WatchedWork[] {
   const works = new Map<string, WatchedWork>()
   for (const entry of library.followed) {
     works.set(entry.url, { sourceId: entry.sourceId, url: entry.url, checkedAt: entry.checkedAt ?? 0, completed: entry.completed === true, touchedAt: entry.followedAt })
@@ -217,7 +228,8 @@ export function watchedWorks(library: Library): WatchedWork[] {
 export const checkEvery = (work: WatchedWork, now: number): number =>
   work.completed ? COMPLETED_MS : now - work.touchedAt > UNTOUCHED_MS ? RARELY_MS : USUAL_MS
 
-export const isDue = (work: WatchedWork, now: number): boolean => now - work.checkedAt >= checkEvery(work, now)
+/** A last look that lies ahead comes from a clock that was set back: it says nothing. */
+export const isDue = (work: WatchedWork, now: number): boolean => work.checkedAt > now + HOUR || now - work.checkedAt >= checkEvery(work, now)
 
 /**
  * What a site's own list of newest chapters settles without asking for a work's
@@ -228,8 +240,9 @@ export function settleByList(works: readonly WatchedWork[], listing: readonly { 
   // Without times on (nearly) every entry the list proves nothing.
   if (timed.length < 5 || timed.length < listing.length * 0.8) return { quiet: [], ask: [...works] }
   const newest = new Map(timed.map((item) => [bareAddress(item.url), item.latestAt!]))
-  // The list goes back to here: a work that is not on it had nothing since. Site times are rounded, hence the hour.
-  const reaches = Math.min(...timed.map((item) => item.latestAt!)) + HOUR
+  // The list goes back to here: a work that is not on it had nothing since. Sites pin older works to it, so its oldest
+  // fifth does not count; their times are rounded, hence the hour.
+  const reaches = timed.map((item) => item.latestAt!).sort((a, b) => b - a)[Math.floor(timed.length * 0.8) - 1] + HOUR
   const quiet: WatchedWork[] = []
   const ask: WatchedWork[] = []
   for (const work of works) {

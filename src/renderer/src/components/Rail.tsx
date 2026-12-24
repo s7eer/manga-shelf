@@ -1,4 +1,5 @@
-import { waitingNews } from '../../../shared/new-chapters'
+import { useMemo } from 'react'
+import { currentNews, waitingNews } from '../../../shared/new-chapters'
 import { useLibrary } from '../state/library'
 import { Icon } from './icons'
 import { newsBadge } from './rail-badges'
@@ -16,7 +17,9 @@ interface RailProps {
 
 /** The app's side rail: sections at the top, running work and settings at the foot. */
 export function Rail({ section, onLogo, onLibrary, onBrowse, onSettings }: RailProps) {
-  const waiting = waitingNews(useLibrary().library.news, Date.now())
+  const { library } = useLibrary()
+  // Not worked out anew for every page that is turned.
+  const waiting = useMemo(() => waitingNews(currentNews(library), Date.now()), [library.news, library.followed, library.series]) // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <header className="rail">
       <button type="button" className="rail-logo" id="home" aria-label="Manga Shelf, go to the library" onClick={onLogo}>

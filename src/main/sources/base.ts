@@ -53,8 +53,26 @@ export interface SourceConnectorOptions {
 
 /** Chapter lists kept on disk (main/novel/site-texts.ts). */
 export interface KeptLists {
-  list(workUrl: string): Promise<SourceChapter[] | null>
-  keepList(workUrl: string, chapters: SourceChapter[]): Promise<void>
+  list(workUrl: string): Promise<KeptList | null>
+  keepList(workUrl: string, list: KeptList): Promise<void>
+}
+
+export interface KeptList {
+  chapters: SourceChapter[]
+  /** How many chapters the site said there are when the whole list was read. */
+  total: number
+}
+
+/**
+ * The first rows of a list joined to the list from last time, or null when that is
+ * not enough. A site may count a chapter it does not show, so what has to match is
+ * the difference between its count and the rows, not the count itself.
+ */
+export function joinKept(first: SourceChapter[], kept: KeptList | null | undefined, total: number): SourceChapter[] | null {
+  if (!kept || total <= 0) return null
+  const seen = new Set<string>()
+  const chapters = [...first, ...kept.chapters].filter((chapter) => !seen.has(chapter.url) && seen.add(chapter.url))
+  return total - chapters.length === kept.total - kept.chapters.length ? chapters : null
 }
 
 /** What every web source connector implements. */

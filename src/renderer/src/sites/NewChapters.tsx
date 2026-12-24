@@ -1,6 +1,6 @@
 /** What came out since the last look: the works that are followed or on the shelf, by day. */
 import { useState } from 'react'
-import { agoText, newsByDay, newsLabel, waitingNews, watchedWorks, type NewsDay, type NewsRow } from '../../../shared/new-chapters'
+import { agoText, currentNews, newsByDay, newsLabel, waitingNews, watchedWorks, type NewsDay, type NewsRow } from '../../../shared/new-chapters'
 import type { SourceInfo } from '../../../shared/sources'
 import { plural } from '../components/common'
 import { useFollowChecks } from '../state/follow-checks'
@@ -25,9 +25,10 @@ export function NewChapters({ sources }: { sources: SourceInfo[] }) {
   const [again, setAgain] = useState(false)
   const now = Date.now()
   const watched = watchedWorks(library)
-  const days = newsByDay(library.news, now)
+  const news = currentNews(library)
+  const days = newsByDay(news, now)
   if (!watched.length && !days.length) return null
-  const waiting = waitingNews(library.news, now)
+  const waiting = waitingNews(news, now)
   const nameOf = (id: string): string => shortName(sourceName(sources, id))
   const looked = Math.min(...watched.map((work) => work.checkedAt))
 
@@ -51,7 +52,7 @@ export function NewChapters({ sources }: { sources: SourceInfo[] }) {
               : checks.silent.length ? `No answer from ${checks.silent.map(nameOf).join(', ')}`
               : looked > 0 && Number.isFinite(looked) ? `Looked ${agoText(looked, now)}` : ''}
           </span>
-          {waiting > 0 && <button type="button" className="reader-control small" onClick={() => openNews(library.news.map((entry) => entry.url))}>Mark all as seen</button>}
+          {waiting > 0 && <button type="button" className="reader-control small" onClick={() => openNews(news.map((entry) => entry.url))}>Mark all as seen</button>}
           <button type="button" className="reader-control small" data-testid="check-now" disabled={checks.running || !watched.length} onClick={checks.checkNow}>Check now</button>
         </div>
       </div>

@@ -17,7 +17,7 @@ import type { NovelText } from '../../shared/novel'
 import type { SourceChapter, SourceChapterPages, SourceInfo, SourceListing, SourceMangaDetails, SourceMangaStatus, SourceMangaSummary } from '../../shared/sources'
 import { releaseTime } from '../../shared/release-time'
 import { LookupError } from '../lookup'
-import { BaseConnector, isRealImageUrl, stripTags, type KeptLists, type SourceConnectorOptions } from './base'
+import { BaseConnector, isRealImageUrl, joinKept, stripTags, type KeptLists, type SourceConnectorOptions } from './base'
 import { parseHtml } from './html-tree'
 import { refusingHumanChecks } from './human-check'
 import { chapterText } from './novel-text'
@@ -123,22 +123,14 @@ export class RewayatClubConnector extends BaseConnector {
   private async allChapters(slug: string, workUrl: string): Promise<SourceChapter[]> {
     const page = (at: number, rows: number): string => `${API}/chapters/${encodeURIComponent(slug)}/?ordering=-number&page=${at}&page_size=${rows}`
     const kept = await this.lists?.list(workUrl)
-    const rows = kept ? 50 : ROWS
-    const answer = parseJson(await this.get(page(1, rows)))
+    const answer = parseJson(await this.get(page(1, kept ? 50 : ROWS)))
     const first = this.chapters(answer.results, slug)
     const total = typeof answer.count === 'number' ? answer.count : first.length
-    if (kept) {
-      const known = join(first, kept)
-      if (known.length === total) {
-        if (known.length !== kept.length) await this.lists?.keepList(workUrl, known)
-        return known
-      }
-      if (total > first.length) return this.keep(workUrl, (await this.pages(page, 1, total)).flatMap((entry) => this.chapters(entry.results, slug)))
-      return this.keep(workUrl, first)
-    }
-    if (total <= first.length) return this.keep(workUrl, first)
-    const rest = await this.pages(page, 2, total)
-    return this.keep(workUrl, join(first, rest.flatMap((entry) => this.chapters(entry.results, slug))))
+    const known = joinKept(first, kept, total)
+    if (known) return known.length === kept!.chapters.length ? known : this.keep(workUrl, known, total)
+    if (total <= first.length) return this.keep(workUrl, first, total)
+    const rest = await this.pages(page, kept ? 1 : 2, total)
+    return this.keep(workUrl, join(kept ? [] : first, rest.flatMap((entry) => this.chapters(entry.results, slug))), total)
   }
 
   private async pages(page: (at: number, rows: number) => string, from: number, total: number): Promise<Json[]> {
@@ -146,8 +138,8 @@ export class RewayatClubConnector extends BaseConnector {
     return (await this.getTogether(Array.from({ length: last - from + 1 }, (_, index) => page(from + index, ROWS)))).map(parseJson)
   }
 
-  private async keep(workUrl: string, chapters: SourceChapter[]): Promise<SourceChapter[]> {
-    await this.lists?.keepList(workUrl, chapters)
+  private async keep(workUrl: string, chapters: SourceChapter[], total: number): Promise<SourceChapter[]> {
+    await this.lists?.keepList(workUrl, { chapters, total })
     return chapters
   }
 

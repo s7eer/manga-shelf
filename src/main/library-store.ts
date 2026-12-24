@@ -3,7 +3,7 @@ import { basename, join } from 'node:path'
 import { normalizeAliases } from '../shared/download-folders'
 import { normalizeEditionFolders } from '../shared/editions'
 import { normalizeAniListMetadata } from '../shared/anilist'
-import { readKnownKind } from '../shared/kinds'
+import { isWorkKind, readKnownKind } from '../shared/kinds'
 import { emptyLibrary, type Bookmark, type Chapter, type ChapterKind, type Library, type LibraryRecoveryInfo, type Series, type Variant } from '../shared/types'
 import { isSourceId, type FollowedWork } from '../shared/sources'
 import { readNews, readSeen } from '../shared/new-chapters'
@@ -256,9 +256,8 @@ function normalizeFollowedWork(raw: unknown, report?: NormalizationReport): Foll
   const seen = readSeen(raw.seen)
   const checkedAt = num(raw.checkedAt)
   return {
-    sourceId: raw.sourceId, url: raw.url, title: raw.title, thumbnail, followedAt,
-    ...(seen?.length ? { seen } : {}), ...(checkedAt ? { checkedAt } : {}),
-    ...(raw.completed === true ? { completed: true as const } : {}), ...(raw.novel === true ? { novel: true as const } : {})
+    sourceId: raw.sourceId, url: raw.url, title: raw.title, ...(isWorkKind(raw.kind) ? { kind: raw.kind } : {}), thumbnail, followedAt,
+    ...(seen?.length ? { seen } : {}), ...(checkedAt ? { checkedAt } : {}), ...(raw.completed === true ? { completed: true as const } : {})
   }
 }
 

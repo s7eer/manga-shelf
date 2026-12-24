@@ -9,6 +9,7 @@ import { promises as fsp } from 'node:fs'
 import { join } from 'node:path'
 import { NOVEL_LIMITS, type NovelBlock, type NovelMark, type NovelText } from '../../shared/novel'
 import type { SourceChapter } from '../../shared/sources'
+import type { KeptList } from '../sources/base'
 
 /** About two thousand chapters. */
 const READ_BYTES = 60 * 1024 * 1024
@@ -129,7 +130,7 @@ export class SiteTexts {
   }
 
   /** A work's whole chapter list as it was last seen (long lists take many requests). */
-  async list(workUrl: string): Promise<SourceChapter[] | null> {
+  async list(workUrl: string): Promise<KeptList | null> {
     const raw = await this.lists.get(workUrl)
     if (!isObject(raw) || !Array.isArray(raw.chapters)) return null
     const chapters = raw.chapters.flatMap((item): SourceChapter[] => {
@@ -139,10 +140,10 @@ export class SiteTexts {
         dateText: typeof item.dateText === 'string' ? item.dateText : null, ...(typeof item.volume === 'string' ? { volume: item.volume } : {})
       }]
     })
-    return chapters.length ? chapters : null
+    return chapters.length ? { chapters, total: typeof raw.total === 'number' && Number.isInteger(raw.total) ? raw.total : chapters.length } : null
   }
 
-  keepList(workUrl: string, chapters: SourceChapter[]): Promise<void> {
-    return this.lists.set(workUrl, { version: 1, chapters })
+  keepList(workUrl: string, list: KeptList): Promise<void> {
+    return this.lists.set(workUrl, { version: 1, ...list })
   }
 }

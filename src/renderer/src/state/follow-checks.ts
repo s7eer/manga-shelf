@@ -18,8 +18,8 @@ const LOOK_MS = 10 * 60_000
 /** Between two requests to one site. */
 const GAP_MS = 1_200
 const SITES_AT_ONCE = 3
-/** "Check now" leaves out what was looked at a moment ago. */
-const JUST_NOW_MS = 60_000
+/** "Check now" leaves out what was looked at a moment ago (the main process keeps a work's page as long). */
+const JUST_NOW_MS = 5 * 60_000
 /** A site that fails this often in a row is left alone until the next round. */
 const PATIENCE = 2
 

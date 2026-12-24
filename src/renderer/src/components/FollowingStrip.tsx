@@ -4,8 +4,10 @@
  * more are followed than fit on the row. Each card opens the work's page; a small
  * two-step button on the cover unfollows it.
  */
-import { useEffect, useLayoutEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useState } from 'react'
+import { newsDay } from '../../../shared/new-chapters'
 import type { FollowedWork } from '../../../shared/sources'
+import { useLibrary } from '../state/library'
 import { useNav } from '../state/nav'
 import { sourceName, useFollow, useSourceList, webImageSrc } from '../state/sources'
 import { pad, SeriesTitle } from './common'
@@ -74,7 +76,7 @@ function UnfollowButton({ work }: { work: FollowedWork }) {
 }
 
 /** One followed work; opens its page on the source it was followed from. */
-function FollowingCard({ work, sourceName }: { work: FollowedWork; sourceName: string }) {
+function FollowingCard({ work, sourceName, fresh }: { work: FollowedWork; sourceName: string; fresh: number }) {
   const { navigate } = useNav()
   return (
     <li className="following-card-wrap">
@@ -86,6 +88,7 @@ function FollowingCard({ work, sourceName }: { work: FollowedWork; sourceName: s
         onClick={() => navigate({ name: 'source-manga', sourceId: work.sourceId, url: work.url })}
       >
         <FollowingCover work={work} />
+        {fresh > 0 && <span className="mark is-new">{fresh} new</span>}
         <span className="following-info">
           <span className="recent-name following-name" dir="auto"><SeriesTitle title={work.title} /></span>
           <span className="following-source" dir="auto">{sourceName}</span>
@@ -102,6 +105,12 @@ export function FollowingStrip() {
   const { sources } = useSourceList()
   const [expanded, setExpanded] = useState(false)
   const [gridRef, columns] = useGridColumns()
+  const { news } = useLibrary().library
+  const waiting = useMemo(() => {
+    const counts = new Map<string, number>()
+    for (const entry of news) if (!entry.opened && newsDay(entry, Date.now())) counts.set(entry.work, (counts.get(entry.work) ?? 0) + 1)
+    return counts
+  }, [news])
   if (followed.length === 0) return null
   const sourceNameOf = (id: string): string => sourceName(sources, id)
   const overflow = followed.length > columns
@@ -125,7 +134,7 @@ export function FollowingStrip() {
       </div>
       <ul className="following-row" id="following-row" ref={gridRef}>
         {visible.map((work) => (
-          <FollowingCard key={work.url} work={work} sourceName={sourceNameOf(work.sourceId)} />
+          <FollowingCard key={work.url} work={work} sourceName={sourceNameOf(work.sourceId)} fresh={waiting.get(work.url) ?? 0} />
         ))}
       </ul>
     </section>
