@@ -340,9 +340,12 @@ function createDownloadWatcher(): DownloadWatcher {
     onSeries: (event) => {
       allowedRoots.add(rootKey(event.folder))
       allowedRoots.add(rootKey(event.seriesPath))
-      // What this app saved itself says which work on a site it belongs to.
+      // What this app saved itself says which work on a site it belongs to. Notes are looked for in its own
+      // folder only: opening one more file for every chapter of a large library would slow each start.
+      const own = settings.get().webDownloadFolder
+      const mine = !!own && isPathInside(resolve(own), event.seriesPath)
       void Promise.all(event.chapters.map(async (chapter) => {
-        const saved = chapter.kind === 'images' ? await savedChapters.learn(chapter.path) : null
+        const saved = chapter.kind === 'images' ? savedChapters.of(chapter.path) ?? (mine ? await savedChapters.learn(chapter.path) : null) : null
         return saved ? { ...chapter, saved } : chapter
       })).then((chapters) => {
         if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('download:series', { ...event, chapters })

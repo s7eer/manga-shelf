@@ -8,17 +8,15 @@ import type { SavedChapter } from '../../../shared/sources'
 import { showNotice } from '../components/Notices'
 import { hasBackend, useLibrary } from './library'
 import { requestOpenSeries } from './open-series'
-import { useSourceDownloads } from './source-downloads'
-
-/** Chapters that finish one after the other are told together. */
-const GATHER_MS = 4_000
+import { isActiveSourceDownload, useSourceDownloads } from './source-downloads'
 
 export function useSavedDownloads(): void {
   const { ready, library, attachSaved, updateSeries } = useLibrary()
-  const { jobs } = useSourceDownloads()
+  const { jobs, setPanelOpen } = useSourceDownloads()
   /** Jobs that were finished before this run are in the library already. */
   const known = useRef<Set<string> | null>(null)
-  const waiting = useRef(new Map<string, { chapters: number; timer: number }>())
+  /** Chapters saved since the last message, by the work's address: they are told together, once nothing of the work is left to load. */
+  const untold = useRef(new Map<string, { id: string; chapters: number }>())
   const latest = useRef(library)
   latest.current = library
 
@@ -57,15 +55,18 @@ export function useSavedDownloads(): void {
       if (known.current.has(job.id)) continue
       known.current.add(job.id)
       const work = attachSaved(job.workUrl!, [{ sourceId: job.sourceId, workUrl: job.workUrl!, chapterUrl: job.chapterUrl, folder: job.folder }])
-      if (!work) continue
-      const old = waiting.current.get(work.id)
-      window.clearTimeout(old?.timer)
-      const chapters = (old?.chapters ?? 0) + 1
-      waiting.current.set(work.id, { chapters, timer: window.setTimeout(() => {
-        waiting.current.delete(work.id)
-        const title = latest.current.series.find((series) => series.id === work.id)?.title
-        if (title) showNotice(`${chapters === 1 ? 'A chapter' : `${chapters} chapters`} of ${title} can be read offline now`, [{ label: 'Open', run: () => requestOpenSeries(work.id) }])
-      }, GATHER_MS) })
+      if (work) untold.current.set(job.workUrl!, { id: work.id, chapters: (untold.current.get(job.workUrl!)?.chapters ?? 0) + 1 })
     }
-  }, [jobs, ready, attachSaved])
+    for (const [workUrl, { id, chapters }] of untold.current) {
+      if (jobs.some((job) => job.workUrl === workUrl && isActiveSourceDownload(job))) continue
+      untold.current.delete(workUrl)
+      const title = latest.current.series.find((series) => series.id === id)?.title
+      if (!title) continue
+      const failed = jobs.filter((job) => job.workUrl === workUrl && job.status === 'error').length
+      showNotice(
+        `${chapters === 1 ? 'A chapter' : `${chapters} chapters`} of ${title} can be read offline now${failed ? `, ${failed} failed` : ''}`,
+        [failed ? { label: 'Show', run: () => setPanelOpen(true) } : { label: 'Open', run: () => requestOpenSeries(id) }]
+      )
+    }
+  }, [jobs, ready, attachSaved, setPanelOpen])
 }
