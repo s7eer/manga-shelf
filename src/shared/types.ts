@@ -239,6 +239,8 @@ export interface LibraryRecoveryInfo {
   blocked: true
   /** The library is whole, but a newer Manga Shelf saved it: only the update can open it. */
   newer?: true
+  /** There are older copies that can be opened, but none so near that it was taken without a question. */
+  olderCopies?: true
   /** Folder holding the damaged files (inside userData). */
   folder: string
   /** A complete sentence the recovery screen can show as-is. */

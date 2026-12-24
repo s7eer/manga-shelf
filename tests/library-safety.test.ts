@@ -3,7 +3,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSy
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { LibraryStore, NewerLibraryError, normalizeLibrary, parseStoredLibrary, prepareLibraryForSave } from '../src/main/library-store'
+import { CarriedFields } from '../src/main/library-carry'
+import { inspectStoredLibrary, LibraryStore, NewerLibraryError, normalizeLibrary, parseStoredLibrary, prepareLibraryForSave } from '../src/main/library-store'
 import { emptyLibrary, type Library, type Series } from '../src/shared/types'
 
 const dirs: string[] = []
@@ -90,6 +91,129 @@ describe('data of a newer version', () => {
     expect(kinds(['Book.epub#12', 'My #1 story.txt#3', 'ch1.cbz', 'ch2.zip', 'ch3.pdf', 'Chapter 4', 'https://site.com/chapter-1.zip'])).toEqual([
       ['text', 'text'], ['text', 'text'], ['zip', 'zip'], ['zip', 'zip'], [undefined, undefined], [undefined, undefined], [undefined, undefined]
     ])
+  })
+})
+
+describe('new words and shapes in fields this version knows', () => {
+  const chapters = [1, 2, 3].map((number) => ({ key: String(number), number, label: `Chapter ${number}`, file: `ch${number}.cbz`, kind: 'zip', variants: [] as object[] }))
+  const base = {
+    version: 1, generation: 50, seriesCount: 2, savedAt: 5000, read: { a: ['1'] }, bookmarks: {}, followed: [], readerPrefs: { mode: 'single', fit: 'height', zoom: 1 },
+    progress: { a: { chapterKey: '2', page: 7, variant: null, updatedAt: 5 } } as object,
+    series: ['a', 'b'].map((id) => ({ id, title: `Work ${id}`, rootPath: `C:\\books\\${id}`, volumeMap: null, spreadOffset: false, readingDirection: 'rtl', addedAt: 1, chapters: structuredClone(chapters) }))
+  }
+  const withWork = (extra: object, more: object = {}) => ({ ...base, ...more, series: [{ ...base.series[0], ...extra }, base.series[1]] })
+  const withChapter = (extra: object) => withWork({ chapters: [chapters[0], { ...chapters[1], ...extra }, chapters[2]] })
+  /** The newer library, and beside it only what is weeks old. */
+  const opened = (newer: object) => {
+    const dir = fresh()
+    const old = JSON.stringify({ ...base, generation: 3, savedAt: 100, seriesCount: 1, series: [base.series[1]], progress: {}, read: {} })
+    for (const name of ['library.json', 'library.json.bak', 'library.json.bak2']) writeFileSync(join(dir, name), JSON.stringify(newer))
+    for (const name of ['library.before-1.10.0.json', 'library.day-2026-12-01.json']) writeFileSync(join(dir, name), old)
+    const store = new LibraryStore(dir)
+    return { dir, store, loaded: store.load() }
+  }
+  const cases: [string, object, (now: any) => unknown, unknown][] = [
+    ['another source of a volume split', withWork({ volumeMap: [2, 1], volumeMapSource: 'anilist' }), (now) => now.series[0].volumeMapSource, 'anilist'],
+    ['another reading direction', withWork({ readingDirection: 'vertical' }), (now) => now.series[0].readingDirection, 'vertical'],
+    ['a switch that became a choice', withWork({ spreadOffset: 'auto' }), (now) => now.series[0].spreadOffset, 'auto'],
+    ['a list that became a table', withWork({ volumeMap: { volumes: [1, 2] } }), (now) => now.series[0].volumeMap, { volumes: [1, 2] }],
+    ['more about what a work is', withWork({ workKind: { kind: 'manga', from: 'you', since: 7 } }), (now) => now.series[0].workKind, { kind: 'manga', from: 'you', since: 7 }],
+    ['an edition that is no folder', withWork({ editions: [{ name: 'Colour', site: 'https://x.com' }, { name: 'Raw', path: 'D:\\Raw' }] }), (now) => now.series[0].editions.map((edition: { name: string }) => edition.name), ['Colour', 'Raw']],
+    ['a chapter without a file', withChapter({ file: undefined, missing: true }), (now) => now.series[0].chapters.map((chapter: { missing?: boolean }) => chapter.missing === true), [false, true, false]],
+    ['an edition of a chapter without a file', withChapter({ variants: [{ name: 'audio', stream: 'x' }] }), (now) => now.series[0].chapters[1].variants, [{ name: 'audio', stream: 'x' }]],
+    ['a work without a folder', withWork({ rootPath: undefined, stream: 'x' }), (now) => now.series.map((work: { stream?: string }) => work.stream), ['x', undefined]],
+    ['a bookmark without a page', { ...base, bookmarks: { a: [{ id: 'x', chapterKey: '1', line: 40 }, { id: 'y', chapterKey: '1', page: 2, variant: null, createdAt: 1 }] } }, (now) => now.bookmarks.a.map((entry: { id: string }) => entry.id), ['x', 'y']],
+    ['another way to follow', { ...base, followed: [{ feed: 'https://x.com/rss' }] }, (now) => now.followed, [{ feed: 'https://x.com/rss' }]],
+    ['another mode of the reader', { ...base, readerPrefs: { mode: 'panels', fit: 'height', zoom: 1 } }, (now) => now.readerPrefs.mode, 'panels'],
+    ['a place with more to it', { ...base, progress: { a: { chapterKey: '2', page: 7, variant: null, updatedAt: 5, line: 40 } } }, (now) => now.progress.a.line, 40],
+    ['places as a list', { ...base, progress: [{ id: 'a' }] }, (now) => now.progress, [{ id: 'a' }]],
+    ['a time as text', { ...base, savedAt: '2027-01-01T00:00:00Z' }, (now) => typeof now.savedAt, 'number']
+  ]
+  it.each(cases)('are no damage: %s', async (_name, newer, look, value) => {
+    const { dir, store, loaded } = opened(newer)
+    expect(loaded.recovery).toBeUndefined()
+    expect(loaded.recovered).toBe(false)
+    expect(loaded.library.series.map((work) => work.id)).toContain('b')
+    expect(names(dir, 'library.json.corrupt')).toEqual([])
+    // This version changes something else, and what it did not understand is still there.
+    loaded.library.series.at(-1)!.title = 'Another title'
+    await store.save(prepareLibraryForSave(structuredClone(loaded.library)))
+    const now = saved(dir)
+    expect(now.series.find((work: Series) => work.id === 'b').title).toBe('Another title')
+    expect(look(now)).toEqual(value)
+    // Also after the next start, and nothing piles up.
+    const again = new LibraryStore(dir)
+    await again.save(prepareLibraryForSave(structuredClone(again.load().library)))
+    expect(look(saved(dir))).toEqual(value)
+    expect(saved(dir).series).toHaveLength(2)
+  })
+
+  it('give way to what the person sets in this version', async () => {
+    const { dir, store, loaded } = opened(withWork({ readingDirection: 'vertical', volumeMap: { volumes: [1, 2] } }))
+    loaded.library.series[0].readingDirection = 'ltr'
+    loaded.library.series[0].volumeMap = [3]
+    loaded.library.progress.a = { chapterKey: '3', page: 1, variant: null, updatedAt: 9 }
+    await store.save(prepareLibraryForSave(structuredClone(loaded.library)))
+    expect(saved(dir).series[0]).toMatchObject({ readingDirection: 'ltr', volumeMap: [3] })
+    expect(saved(dir).progress.a).toEqual({ chapterKey: '3', page: 1, variant: null, updatedAt: 9 })
+  })
+
+  it('that hide a work or a chapter are named, and the shelf can still be emptied', async () => {
+    const { dir, store, loaded } = opened(withWork({ rootPath: undefined, stream: 'x' }))
+    expect(loaded.library.series.map((work) => work.id)).toEqual(['b'])
+    expect(loaded.notice).toMatch(/could not be read by this version and was skipped \(a work was incomplete\).*stays in the file/)
+    await expect(store.save(emptyLibrary())).rejects.toThrow(/empty library/)
+    await store.save(emptyLibrary(), { allowEmpty: true })
+    const next = new LibraryStore(dir)
+    expect(next.load().recovery).toBeUndefined()
+    expect(next.load().library.series).toEqual([])
+    // An empty shelf can be saved again, and the work is still in the file for the version that knows it.
+    await next.save(emptyLibrary())
+    expect(saved(dir).series).toMatchObject([{ id: 'a', stream: 'x' }])
+  })
+
+  it('say nothing when all of the library is shown', () => {
+    expect(opened(withWork({ volumeMapSource: 'anilist', readingDirection: 'vertical' })).loaded.notice).toBeUndefined()
+  })
+
+  it('cost a library of this version nothing: there is nothing to put back', () => {
+    const own = { ...library(series('s1', 3, { volumeMap: [2, 1], volumeMapSource: 'known', aliases: ['One'], customCovers: { 1: 'a.jpg' }, workKind: { kind: 'manga', from: 'you' } })), read: { s1: ['1'] }, progress: { s1: { chapterKey: '1', page: 2, share: 0.5, variant: null, updatedAt: 1 } } }
+    own.series[0].chapters[1].number = Number.NaN
+    own.series[0].chapters[2].widePages = [3]
+    const raw = JSON.parse(JSON.stringify({ ...own, generation: 1, savedAt: 1, seriesCount: 1 }))
+    const read = inspectStoredLibrary(raw)
+    expect(read.ok && new CarriedFields(raw, read.value.library, read.value.became).size).toBe(0)
+  })
+})
+
+describe('a whole library with something wrong in its frame', () => {
+  const text = (count: number, extra: object = {}) => JSON.stringify({ ...library(series('s1'), series('s2')), generation: 9, savedAt: 5000, seriesCount: count, ...extra })
+  const old = JSON.stringify({ ...library(series('s1')), generation: 2, savedAt: 1000, seriesCount: 1 })
+
+  it('never gives way to a copy of another day by itself: the person is asked', () => {
+    const dir = fresh()
+    writeFileSync(join(dir, 'library.json'), text(5))
+    writeFileSync(join(dir, 'library.before-1.10.0.json'), old)
+    const store = new LibraryStore(dir)
+    const loaded = store.load()
+    expect(loaded.recovery).toMatchObject({ blocked: true, olderCopies: true })
+    expect(loaded.library.series).toEqual([])
+    const [copy] = store.listCopies()
+    store.goBackTo(copy.id)
+    expect(store.loadForWindow().library.series.map((work) => work.id)).toEqual(['s1'])
+    expect(names(dir, 'library.json.corrupt')).toHaveLength(1)
+  })
+  it('still takes the state from a moment ago', () => {
+    const dir = fresh()
+    writeFileSync(join(dir, 'library.json'), text(5))
+    writeFileSync(join(dir, 'library.json.bak'), text(2))
+    expect(new LibraryStore(dir).load()).toMatchObject({ recovered: true, library: { series: [{ id: 's1' }, { id: 's2' }] } })
+  })
+  it('that was cut off is brought back from any copy there is', () => {
+    const dir = fresh()
+    writeFileSync(join(dir, 'library.json'), text(2).slice(0, 300))
+    writeFileSync(join(dir, 'library.day-2026-12-01.json'), old)
+    expect(new LibraryStore(dir).load()).toMatchObject({ recovered: true, library: { series: [{ id: 's1' }] } })
   })
 })
 

@@ -89,6 +89,39 @@ if (!only || only === 2) {
   ok(names(folder, 'library.day-').length === 1, 'the day has its own copy')
 }
 
+/* 2b) New words in fields this version knows are no damage, and nothing weeks old takes the place of a whole library. */
+if (!only || only === 2) {
+  const works = [work('one-1', 'Old Work', join(TMP, 'words-one'), 3), work('two-1', 'Work of this month', join(TMP, 'words-two'), 5, { volumeMap: [3, 2], volumeMapSource: 'oracle', readingDirection: 'vertical' })]
+  works[1].chapters.splice(1, 0, { key: '1.5', number: 1.5, label: 'Announced', announced: '2027-01-01' })
+  const now = library(works, { generation: 900, savedAt: Date.now() - 60_000, progress: { 'two-1': { chapterKey: '4', page: 5, variant: null, updatedAt: Date.now() } } })
+  const old = library(works.slice(0, 1), { generation: 12, savedAt: Date.now() - 20 * 86_400_000 })
+  const folder = userData('words', { 'library.json': now, 'library.json.bak': now, 'library.before-1.0.0.json': old })
+  let { app, page } = await launchApp({ userData: folder })
+  await page.waitForSelector('.series-card >> nth=1')
+  ok(await page.locator('.series-card').count() === 2 && names(folder, 'library.json.corrupt').length === 0, 'a library with words of a later version opens, with all its works')
+  await page.locator('.series-card').filter({ hasText: 'Old Work' }).click()
+  await page.click('[data-chapter="1"]')
+  await page.waitForSelector('#spread .page-host canvas')
+  for (let turn = 0; turn < 2; turn++) { await page.keyboard.press('ArrowLeft'); await sleep(400) }
+  await until(() => saved(folder).progress['one-1']?.page > 1)
+  await app.close()
+  const second = saved(folder).series[1]
+  ok(second.volumeMapSource === 'oracle' && second.readingDirection === 'vertical' && second.chapters[1].announced === '2027-01-01', 'and they are all still there after reading')
+
+  const broken = userData('frame', { 'library.json': { ...library(works), seriesCount: 9 }, 'library.before-1.0.0.json': old })
+  ;({ app, page } = await launchApp({ userData: broken }))
+  await page.waitForSelector('#library-recovery')
+  ok(await page.locator('.series-card').count() === 0 && names(broken, 'library.json.corrupt').length === 1, 'a library that cannot be used is not replaced by one that is weeks old')
+  await page.click('#recovery-older-copy')
+  await page.waitForSelector('[data-testid=library-copy]')
+  await shot(page, 'safety-damaged-older-copies')
+  await page.click('[data-testid=library-copy-choose]')
+  await page.click('[data-testid=library-copy-confirm]')
+  await page.waitForSelector('.series-card')
+  ok(saved(broken).series.length === 1, 'the person can choose that')
+  await app.close()
+}
+
 /* 3) Go back to an older copy: a list, a question, and the present state kept. */
 if (!only || only === 3) {
   const works = [work('one-1', 'First Work', join(TMP, 'copy-one'), 3), work('two-1', 'Second Work', join(TMP, 'copy-two'), 5)]
