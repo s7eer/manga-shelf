@@ -48,8 +48,9 @@ const read = async (path: string): Promise<Book> => (/\.epub$/i.test(path)
   ? { kind: 'epub', book: await openEpub(path) }
   : { kind: 'txt', book: openTxt(await fsp.readFile(path)) })
 
-/** Leave out what lies beside books but is none. */
-async function booksAmong(root: string, names: string[]): Promise<string[]> {
+/** Leave out what lies beside books but is none. What a person chose by hand is always one. */
+async function booksAmong(root: string, names: string[], chosen: boolean): Promise<string[]> {
+  if (chosen) return names
   const books: string[] = []
   for (const name of names) {
     if (!BOOK_FILE.test(name)) continue
@@ -63,6 +64,8 @@ async function booksAmong(root: string, names: string[]): Promise<string[]> {
 }
 
 export interface BookScan extends ScanResult {
+  /** The name the books give the work; null when they do not say. */
+  title: string | null
   /** Books that are comics: every page is a picture. */
   comics: string[]
   /** Why a book could not be opened, by its name. */
@@ -73,11 +76,11 @@ export interface BookScan extends ScanResult {
  * The books `names` in the folder `root` as one series, volumes in order.
  * `series` is the name to take off the books' own names.
  */
-export async function scanBooks(root: string, names: string[], series = basename(root)): Promise<BookScan> {
+export async function scanBooks(root: string, names: string[], series = basename(root), chosen = false): Promise<BookScan> {
   const comics: string[] = []
   const problems: BookScan['problems'] = []
   const books: { file: string; volume: number | null; book: Book }[] = []
-  for (const file of await booksAmong(root, names)) {
+  for (const file of await booksAmong(root, names, chosen)) {
     try {
       const book = await openBook(join(root, file))
       if (book.kind === 'epub' && book.book.comic) { comics.push(file); continue }
@@ -89,11 +92,21 @@ export async function scanBooks(root: string, names: string[], series = basename
   books.sort((a, b) => (a.volume ?? Infinity) - (b.volume ?? Infinity) || naturalCompare(a.file, b.file))
   const { chapters, counts } = numbered(books)
   return {
-    rootPath: resolve(root), folderName: series, chapters, comics, problems,
+    rootPath: resolve(root), folderName: series, chapters, comics, problems, title: titleOf(books.map((entry) => entry.book)),
     suggestedVolumeMap: books.length > 1 ? counts : null,
     suggestedKind: 'novel',
     ...(problems.length ? { skipped: problems.map((problem) => problem.file) } : {})
   }
+}
+
+/** The series a book names, or the title of a single book without its volume ("Overlord, Vol. 1"). */
+function titleOf(books: Book[]): string | null {
+  const [first] = books
+  if (first?.kind !== 'epub') return null
+  if (first.book.series) return first.book.series.name
+  const { title } = first.book
+  if (books.length > 1 || !title || /^(?:unknown|untitled|document\d*|microsoft word.*|calibre.*)$/i.test(title)) return null
+  return readChapterName(title).title || title
 }
 
 /** "Overlord v03.epub", "الجزء الثاني.txt", or what the book says of itself. */

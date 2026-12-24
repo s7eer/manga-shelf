@@ -43,8 +43,8 @@ const CHAPTER_IN_WORDS = new RegExp(String.raw`(?<!\p{L})(?:ال)?(?:فصل|حل
 
 const SEASON = /(?<![\p{L}\p{N}])(?:(?:season|saison|temporada|staffel|сезон|(?:ال)?موسم|시즌)[\s.:]*(\d{1,2})|s(\d{1,2}))(?=$|[^\p{L}\p{N}]|\s?e\d|\s?ep)|(?<!\d)(\d{1,2})(?:st|nd|rd|th)\s+season(?!\p{L})/iu
 const SEASON_IN_WORDS = /(?<!\p{L})(?:ال)?موسم\s+(?=\p{L})/u
-const VOLUME = new RegExp(String.raw`(?<!\p{L})(?:(?:volumen?|volumes?|vols?|tome|tomo|band|том|(?:ال)?مجلد)${GAP}|v)(\d{1,3})(?:\s?-\s?\d{1,3})?(?=$|[^\p{L}\p{N}]|c)|第\s*(\d{1,3})\s*[巻卷]|(?<!\d)(\d{1,3})\s*권`, 'iu')
-const VOLUME_IN_WORDS = /(?<!\p{L})(?:ال)?مجلد\s+(?=\p{L})/u
+const VOLUME = new RegExp(String.raw`(?<!\p{L})(?:(?:volumen?|volumes?|vols?|tome|tomo|band|том|(?:ال)?مجلد|(?:ال)?جزء)${GAP}|v)(\d{1,3})(?:\s?-\s?\d{1,3})?(?=$|[^\p{L}\p{N}]|c)|第\s*(\d{1,3})\s*[巻卷]|(?<!\d)(\d{1,3})\s*권`, 'iu')
+const VOLUME_IN_WORDS = /(?<!\p{L})(?:ال)?(?:مجلد|جزء)\s+(?=\p{L})/u
 
 const SPECIAL = /(?<!\p{L})(?:specials?|extras?|bonus|omake|side ?stor(?:y|ies)|prologue|epilogue|خاص[ةه]?|إضافي[ةه]?|اضافي[ةه]?)(?!\p{L})/iu
 /** Things that lie beside chapters; a number in their name is a year or a count. */

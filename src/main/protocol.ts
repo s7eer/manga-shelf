@@ -5,6 +5,7 @@ import { protocol } from 'electron'
 import { COVER_NAME } from './covers'
 import { ENHANCE_FILE } from './enhance-cache'
 import { IMAGE_FILE, PAGED_FILE } from '../shared/scan-rules'
+import { bookPicture } from './novel/files'
 import { archivePages } from './pages'
 import { openEntryStream } from './zip'
 import { decodePath, parseRange } from './safe-path'
@@ -124,6 +125,21 @@ async function serveZipEntry(request: Request, archive: string, index: number): 
   }
 }
 
+/** Serve one picture that lies inside a book. */
+async function serveBookPicture(request: Request, book: string, encoded: string): Promise<Response> {
+  try {
+    const name = decodeURIComponent(encoded)
+    const picture = await bookPicture(book, name)
+    if (!picture) return new Response('Not found', { status: 404, headers: CORS })
+    const headers = { ...CORS, 'Content-Type': MIME[extname(name).toLowerCase()] ?? 'application/octet-stream', 'Content-Length': String(picture.size), 'Cache-Control': 'no-cache' }
+    if (request.method !== 'HEAD') return new Response(toWeb(picture.stream), { status: 200, headers })
+    picture.stream.destroy()
+    return new Response(null, { status: 200, headers })
+  } catch {
+    return new Response('Unreadable book', { status: 404, headers: CORS })
+  }
+}
+
 /** Serve a file with HTTP Range support (206 + Content-Range) using a bounded read stream. */
 export async function serveFile(request: Request, path: string, extraHeaders: Record<string, string> = {}): Promise<Response> {
   let size: number
@@ -196,6 +212,15 @@ export function installProtocol(options: ProtocolOptions): void {
       if (!path) return new Response('Bad path', { status: 400, headers: CORS })
       if (!IMAGE_FILE.test(path) || !options.isAllowedFile(path)) return new Response('Forbidden', { status: 403, headers: CORS })
       return serveFile(request, path)
+    }
+
+    if (url.host === 'novel') {
+      // manga://novel/<encodeURIComponent(book path)>/<encodeURIComponent(name inside the book)> — only pictures of EPUB files.
+      const match = /^\/([^/]+)\/([^/]+)$/.exec(url.pathname)
+      const book = match ? decodePath(match[1]) : null
+      if (!match || !book) return new Response('Bad path', { status: 400, headers: CORS })
+      if (!/\.epub$/i.test(book) || !options.isAllowedFile(book)) return new Response('Forbidden', { status: 403, headers: CORS })
+      return serveBookPicture(request, book, match[2])
     }
 
     if (url.host === 'thumb') {
