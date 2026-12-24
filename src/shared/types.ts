@@ -637,6 +637,12 @@ export interface MangaShelfApi extends SourceApi, SiteApi {
   /** The last pages read of a work, as Home shows them. */
   loadOpenBook(seriesId: string): Promise<OpenBookPages | null>
   saveOpenBook(seriesId: string, pages: OpenBookPages): Promise<void>
+  /** The picture of a page, from the reader's menu: onto the clipboard (PNG or JPEG)... */
+  copyPicture(picture: Uint8Array): Promise<void>
+  /** ...into a file the person chooses (null when they changed their mind)... */
+  savePicture(name: string, picture: Uint8Array): Promise<string | null>
+  /** ...or as the cover of a volume: the name it is stored under in userData/covers. */
+  coverFromPicture(seriesId: string, volume: number, picture: Uint8Array): Promise<string>
   /* Novels (see novel.ts). */
   /** Let the person choose book files (.epub, .txt); each becomes a scan like a folder's. */
   pickNovelFiles(): Promise<ScanResult[]>

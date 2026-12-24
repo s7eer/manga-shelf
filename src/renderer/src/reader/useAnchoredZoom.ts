@@ -14,6 +14,8 @@ interface Anchor {
 interface Options {
   viewport: RefObject<HTMLElement | null>
   zoom: number
+  /** As large as it goes: a strip never becomes wider than the window. */
+  most?: number
   setZoom(zoom: number): void
 }
 
@@ -28,7 +30,7 @@ const fraction = (value: number, start: number, size: number) => (size > 0 ? (va
  * The anchor is measured against the old layout, and the scroll position is
  * corrected in a layout effect once the new zoom has rendered.
  */
-export function useAnchoredZoom({ viewport, zoom, setZoom }: Options) {
+export function useAnchoredZoom({ viewport, zoom, most = Infinity, setZoom }: Options) {
   const pending = useRef<Anchor | null>(null)
   const current = useRef(zoom)
   current.current = zoom
@@ -53,7 +55,7 @@ export function useAnchoredZoom({ viewport, zoom, setZoom }: Options) {
   }, [viewport])
 
   const zoomTo = useCallback((value: number, point?: { clientX: number; clientY: number }) => {
-    const next = clampZoom(value)
+    const next = clampZoom(Math.min(value, most))
     const from = pending.current?.zoom ?? current.current
     if (next === from) return
     const root = viewport.current
@@ -66,7 +68,7 @@ export function useAnchoredZoom({ viewport, zoom, setZoom }: Options) {
     }
     pending.current = clientX === undefined || clientY === undefined ? null : record(next, clientX, clientY)
     setZoom(next)
-  }, [viewport, record, setZoom])
+  }, [viewport, record, setZoom, most])
 
   const zoomBy = useCallback((factor: number, point?: { clientX: number; clientY: number }) => {
     zoomTo((pending.current?.zoom ?? current.current) * factor, point)

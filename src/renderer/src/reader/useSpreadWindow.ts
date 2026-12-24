@@ -1,0 +1,88 @@
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react'
+import { Glide, type Spot } from './glide'
+import type { Layout } from './layout'
+import { nextStop, spreadStops } from './spread-stops'
+
+interface Options {
+  viewport: RefObject<HTMLElement | null>
+  /** The spread on screen; null while there is none, and when a chapter is read downwards. */
+  layout: Layout | null
+  available: { width: number; height: number }
+  rtl: boolean
+  /** Changes with every new spread. */
+  spread: string
+}
+
+export interface SpreadWindow {
+  /** Show more of a spread that is larger than the window. False when there is no more of it: turn the page. */
+  advance(direction: 1 | -1): boolean
+  /** The next spread opens at its end: it is being read backwards. */
+  openAtEnd(): void
+  hold(direction: 1 | -1): void
+  release(): void
+}
+
+/**
+ * The window over a spread that is larger than it. It opens on the page that is read first (the right one in
+ * a book from right to left), and goes over the rest of the spread before the page is turned.
+ */
+export function useSpreadWindow({ viewport, layout, available, rtl, spread }: Options): SpreadWindow {
+  const [glide] = useState(() => new Glide(() => viewport.current))
+  const widths = layout?.boxes.map((box) => box.width).join() ?? ''
+  const height = layout?.height ?? 0
+  const stops = useMemo(
+    () => (widths ? spreadStops({ widths: widths.split(',').map(Number), height, window: available, rtl }) : []),
+    [widths, height, available, rtl]
+  )
+  /** Where a new spread opens. It stays there, also while its sizes are still coming, until somebody moves it. */
+  const pinned = useRef<'start' | 'end' | null>('start')
+  const next = useRef<'start' | 'end'>('start')
+  const placed = useRef<Spot | null>(null)
+  const seen = useRef('')
+
+  useLayoutEffect(() => {
+    const root = viewport.current
+    if (!root || !stops.length) return
+    if (seen.current !== spread) {
+      seen.current = spread
+      pinned.current = next.current
+      next.current = 'start'
+      glide.stop()
+    }
+    if (!pinned.current) return
+    root.scrollTo(pinned.current === 'end' ? stops[stops.length - 1] : stops[0])
+    placed.current = { left: root.scrollLeft, top: root.scrollTop }
+  }, [viewport, stops, spread, glide])
+
+  useEffect(() => {
+    const root = viewport.current
+    if (!root) return
+    const onScroll = () => {
+      const at = placed.current
+      if (at && (Math.abs(root.scrollLeft - at.left) > 1 || Math.abs(root.scrollTop - at.top) > 1)) pinned.current = null
+    }
+    const takeOver = () => glide.stop()
+    root.addEventListener('scroll', onScroll, { passive: true })
+    root.addEventListener('wheel', takeOver, { passive: true })
+    root.addEventListener('pointerdown', takeOver)
+    return () => {
+      root.removeEventListener('scroll', onScroll)
+      root.removeEventListener('wheel', takeOver)
+      root.removeEventListener('pointerdown', takeOver)
+      glide.stop()
+    }
+  }, [viewport, glide])
+
+  const latest = useRef(stops)
+  latest.current = stops
+  return {
+    advance: useCallback((direction) => {
+      const to = latest.current.length > 1 ? nextStop(latest.current, glide.goal(), direction) : null
+      if (to) glide.to(to)
+      return !!to
+    }, [glide]),
+    openAtEnd: useCallback(() => { next.current = 'end' }, []),
+    hold: useCallback((direction) => glide.hold(direction), [glide]),
+    release: useCallback(() => glide.release(), [glide])
+  }
+}

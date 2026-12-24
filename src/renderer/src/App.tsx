@@ -96,6 +96,17 @@ export function App() {
     return () => document.removeEventListener('keydown', onKey)
   }, [entry.route.name, stack.length, back])
 
+  // So does the back button of the mouse, on every page and in the reader.
+  useEffect(() => {
+    const onButton = (event: MouseEvent) => {
+      if (event.button !== 3 || document.querySelector('dialog[open]')) return
+      event.preventDefault()
+      if (stack.length > 1) back()
+    }
+    window.addEventListener('mouseup', onButton)
+    return () => window.removeEventListener('mouseup', onButton)
+  }, [stack.length, back])
+
   const route = entry.route
   const viewName = route.name
   let view: React.ReactNode = null
