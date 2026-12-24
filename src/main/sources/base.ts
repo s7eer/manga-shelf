@@ -298,9 +298,9 @@ export function decodeHtmlEntities(text: string): string {
 const safeCodePoint = (value: number): string =>
   Number.isFinite(value) && value >= 0 && value <= 0x10ffff ? String.fromCodePoint(value) : ''
 
-/** Remove tags and collapse whitespace; entities are decoded first. */
+/** Remove tags and collapse whitespace; entities are decoded first. A tag never holds a "<": that keeps broken pages quick. */
 export function stripTags(html: string): string {
-  return decodeHtmlEntities(html.replace(/<[^>]*>/g, ' ')).replace(/\s+/g, ' ').trim()
+  return decodeHtmlEntities(html.replace(/<[^<>]*>/g, ' ')).replace(/\s+/g, ' ').trim()
 }
 
 /**

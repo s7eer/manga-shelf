@@ -8,14 +8,15 @@ import type { SourceInfo, SourceMangaDetails } from '../../shared/sources'
 import { isPornGenre, isPornSite, isPornTitle } from '../content-filter'
 import { LookupError } from '../lookup'
 import { AddedSiteConnector, type AddedSiteOptions } from './added-site'
-import { findSearchForm, findWorks, missingChapters, type FoundWork, type FoundWorks } from './structure'
+import { byTag, parseHtml, textOf } from './html-tree'
+import { findSearchForm, findWorks, metaOf, missingChapters, type FoundWork, type FoundWorks } from './structure'
 
 /** The address a page gives for itself. Sites forward ("site.com" to "www.site.com", an old domain to a new one). */
 function pageOrigin(html: string): string | null {
-  const head = html.slice(0, 200_000)
-  const tag = /<link[^>]+rel=["']?canonical[^>]*>/i.exec(head)?.[0] ?? /<meta[^>]+og:url[^>]*>/i.exec(head)?.[0]
-  const address = tag && /(?:href|content)=["']?(https?:\/\/[^"'\s>]+)/i.exec(tag)?.[1]
-  return address ? siteOrigin(address) : null
+  const head = parseHtml(html.slice(0, 200_000))
+  const canonical = byTag(head, 'link').find((link) => /^canonical$/i.test(link.attrs.rel ?? ''))
+  const address = canonical?.attrs.href ?? metaOf(head, 'og:url') ?? ''
+  return /^https?:\/\//i.test(address) ? siteOrigin(address) : null
 }
 
 export type StepListener = (step: SiteStep, state: SiteStepState) => void
@@ -35,15 +36,16 @@ export function siteOrigin(input: string): string | null {
 }
 
 const siteName = (html: string, host: string): string => {
-  const meta = /<meta[^>]+property=["']og:site_name["'][^>]+content=["']([^"']{2,40})["']/i.exec(html)?.[1]
+  const name = metaOf(parseHtml(html), 'og:site_name')
+  const meta = name && name.length >= 2 && name.length <= 40 ? name : undefined
   const label = host.replace(/^www\./, '').split('.').slice(0, -1).pop() ?? host
   return (meta ?? label.charAt(0).toUpperCase() + label.slice(1)).trim()
 }
 
 const siteLanguage = (html: string): SourceInfo['language'] => {
-  const text = html.replace(/<(script|style)[\s\S]*?<\/\1>/gi, '').replace(/<[^>]+>/g, '')
-  const arabic = (text.match(/[\u0600-\u06ff]/g) ?? []).length
-  return arabic > 300 || /<html[^>]+lang=["']ar/i.test(html) ? 'ar' : 'en'
+  const root = parseHtml(html)
+  const arabic = (textOf(root).match(/[\u0600-\u06ff]/g) ?? []).length
+  return arabic > 300 || /^ar/i.test(byTag(root, 'html')[0]?.attrs.lang ?? '') ? 'ar' : 'en'
 }
 
 const key = (url: string): string => url.replace(/\/$/, '')
