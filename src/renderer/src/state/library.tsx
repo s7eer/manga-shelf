@@ -23,11 +23,11 @@ import { mergeVariantLists, withUpscaledVariant } from '../../../shared/variants
 import { ACTION_NOTICE_MS, showNotice, type NoticeAction } from '../components/Notices'
 import { presentError } from '../../../shared/errors'
 import { seriesVolumes, volumesWithoutCover, type Volume } from '../../../shared/volumes'
-import { betterKind, isNovel, kindFromPage, type KnownKind } from '../../../shared/kinds'
+import { betterKind, isNovel, kindFromPage, type KnownKind, type WorkKind } from '../../../shared/kinds'
 import { splitOutgrown } from '../../../shared/auto-lookup'
 import { withChapters, withHonestNews, withNews, withoutNews, withoutReadNews } from '../../../shared/news'
 import { markChapters, unmarkChapters } from '../../../shared/marks'
-import { isShelved, lookupNumbers, lookupTitle, mergeWebChapters, nameFromUrl, oldestFirst, sameChapters, type WebWorkInfo } from '../../../shared/web-series'
+import { isShelved, lookupNumbers, lookupTitle, mergeWebChapters, nameFromUrl, oldestFirst, sameChapters, withoutComicFindings, type WebWorkInfo } from '../../../shared/web-series'
 import { setKnownThumbnails, setPageCountListener, clearFailedThumbnails } from '../pdf/thumbnails'
 import { sayLastWords } from './last-words'
 import { openOnlineReview } from './online-review'
@@ -126,7 +126,7 @@ export interface LibraryActions {
   /** Stop following the work at this URL (no-op when it is not followed). */
   unfollowWork(url: string): void
   /** The chapters of works on sites were looked at: when, what was new, and what a followed work has now. */
-  noteLooks(looks: { url: string; seen?: string[]; completed?: boolean }[], found: NewChapter[]): void
+  noteLooks(looks: { url: string; seen?: string[]; completed?: boolean; kind?: WorkKind }[], found: NewChapter[]): void
   /** New chapters that were opened, or that the user knows about. */
   openNews(chapterUrls: readonly string[]): void
   /** A site moved: what is followed there points at its new address. */
@@ -925,7 +925,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         const same = sameChapters(series.chapters, merged.chapters)
         const workKind = betterKind(series.workKind, kind)
         return withNews({
-          ...series,
+          ...(work.kind === 'novel' && !isNovel(series) ? withoutComicFindings(series) : series),
           chapters: same ? series.chapters : merged.chapters,
           ...(workKind ? { workKind } : {}),
           web: { ...series.web!, thumbnail: work.thumbnail ?? series.web!.thumbnail, checkedAt: Date.now(), completed: work.status === 'completed' || undefined }
@@ -965,7 +965,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
           if (!look) return entry
           const { completed: _completed, ...rest } = entry
           const completed = look.completed ?? entry.completed
-          return { ...rest, checkedAt: now, ...(look.seen ? { seen: look.seen } : {}), ...(completed ? { completed: true as const } : {}) }
+          return { ...rest, checkedAt: now, ...(look.seen ? { seen: look.seen } : {}), ...(look.kind ? { kind: look.kind } : {}), ...(completed ? { completed: true as const } : {}) }
         }),
         series: looks.length && lib.series.some((series) => series.web && byUrl.has(series.web.url))
           ? lib.series.map((series) => (series.web && byUrl.has(series.web.url) ? { ...series, web: { ...series.web, checkedAt: now } } : series))

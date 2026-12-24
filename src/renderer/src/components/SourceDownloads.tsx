@@ -93,7 +93,7 @@ export function SourceDownloadsPanel() {
     <Modal open={panelOpen} onClose={close} labelledBy="source-downloads-title" id="source-downloads-dialog">
       <DialogHead id="source-downloads-title" title="Downloads" onClose={close} />
       <p className="dialog-note">
-        {jobs.length > 0 && jobs.every((job) => isNovelSite(job.sourceId))
+        {jobs.length > 0 && jobs.every((job) => job.novel || isNovelSite(job.sourceId))
           ? 'Manga Shelf keeps the text of these chapters itself. They open without a connection.'
           : 'Downloaded chapters are saved in your download folder and appear in your library automatically.'}
       </p>

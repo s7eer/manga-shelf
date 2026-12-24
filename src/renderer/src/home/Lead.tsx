@@ -9,7 +9,8 @@ import { useVolumeCover } from '../pdf/thumbnails'
 import { readSet, useLibrary, type ResumeInfo } from '../state/library'
 import { prefersReducedMotion } from '../state/motion'
 import { useNav } from '../state/nav'
-import { clamp, closedAt, isPlain, setName, shortTitle, type SetName } from './day-page'
+import { closedAt, isPlain, setName, shortTitle, type SetName } from './day-page'
+import { behindBook } from './framing'
 import { HeroBook } from './HeroBook'
 import './letters'
 import { HeroCover } from './HeroPicture'
@@ -19,8 +20,6 @@ import { Ticks } from './Ticks'
 import type { HomeSize } from './useHomeSize'
 import { useOpenBook } from './useOpenBook'
 
-/** Where the book begins, in the width of the page. */
-const BOOK_LEFT = 0.625
 /** A long chapter gets a stroke for every few pages. */
 const MOST_TICKS = 90
 
@@ -38,20 +37,8 @@ function fit(title: string, art: Art | null, page: number, high: number): { name
   const px = (value: number) => `${value.toFixed(1)}px`
   const vars: Record<string, string> = { '--edge-x': px(edge), '--name-w': px(name.wide) }
   if (art) {
-    const { ratio } = art
-    let wide: number
-    let left: number
-    if (art.isCover) {
-      // An upright picture: only as wide as the part that shows.
-      wide = (page - edge) * 1.04
-      left = page - wide
-    } else {
-      const middle = (edge + page * 0.02 + page * BOOK_LEFT) / 2
-      const face = (page * BOOK_LEFT - edge < high * ratio * 0.24 ? art.eye ?? art.x : art.x) / 100
-      wide = clamp(Math.max(page, high * ratio) * 1.002, (page - middle) / (1 - face), page * 1.5)
-      left = clamp(page - wide, middle - face * wide, edge)
-    }
-    Object.assign(vars, { '--art-x': px(left), '--art-w': px(wide), '--art-y': px(clamp(high - wide / ratio, high * 0.46 - art.y / 100 * wide / ratio, 0)) })
+    const { left, top, wide } = behindBook(art, art.isCover, edge, page, high)
+    Object.assign(vars, { '--art-x': px(left), '--art-w': px(wide), '--art-y': px(top) })
   }
   return { name, vars: cssVars(vars) }
 }

@@ -173,7 +173,7 @@ export function SourceMangaView({ sourceId, url }: { sourceId: SourceId; url: st
             <a className="reader-control" href={url} target="_blank" rel="noreferrer">
               Open on the site <span aria-hidden="true">&#8599;</span>
             </a>
-            <OtherSites sourceId={sourceId} title={work.title} chapter={null} />
+            <OtherSites sourceId={sourceId} title={work.title} chapter={null} novel={novel} />
           </>
         )}
       />

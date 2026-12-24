@@ -24,6 +24,11 @@ export const keptList = (chapterUrl: string): string[] | null => {
   return pagesAhead(chapterUrl) ?? (kept?.list && Date.now() - kept.at < KEEP_MS ? kept.list : null)
 }
 
+/** The chapter is made of text: this is no reader for it (useNovelInstead.ts). */
+class TextChapter extends Error {
+  constructor() { super('This is a chapter of a novel. Open it from the page of its work.') }
+}
+
 /** The addresses of a chapter's pages. Asked for once, however many ask at the same time; a failure is not kept. */
 function pageList(sourceId: SourceId, chapterUrl: string, again: boolean): Promise<string[]> {
   const kept = lists.get(chapterUrl)
@@ -32,6 +37,7 @@ function pageList(sourceId: SourceId, chapterUrl: string, again: boolean): Promi
     at: Date.now(), list: null,
     pages: window.mangaShelf.sourceChapterPages(sourceId, chapterUrl).then((reply) => {
       if (!reply.ok) throw new Error(reply.message)
+      if (reply.value.text) throw new TextChapter()
       if (!reply.value.images.length) throw new Error('This chapter has no pages. It may be locked on the site.')
       return (entry.list = reply.value.images)
     })
@@ -47,6 +53,8 @@ export interface WebChapterState {
   /** The chapter's page image URLs in reading order; null while loading or after an error. */
   images: string[] | null
   error: string | null
+  /** The site says that it has text and no pages: a novel. */
+  isText: boolean
   loading: boolean
   retry(): void
 }
@@ -55,7 +63,7 @@ export interface WebChapterState {
 export function useWebChapter(sourceId: SourceId, chapterUrl: string): WebChapterState {
   // Results are tagged with their chapter, so a chapter switch never shows the old pages for a frame.
   const [images, setImages] = useState<{ url: string; list: string[] } | null>(null)
-  const [error, setError] = useState<{ url: string; message: string } | null>(null)
+  const [error, setError] = useState<{ url: string; message: string; isText: boolean } | null>(null)
   const [loading, setLoading] = useState(true)
   const [tries, setTries] = useState({ url: chapterUrl, count: 0 })
   const attempt = tries.url === chapterUrl ? tries.count : 0
@@ -71,7 +79,7 @@ export function useWebChapter(sourceId: SourceId, chapterUrl: string): WebChapte
     pageList(sourceId, chapterUrl, attempt > 0)
       .then((list) => { if (!cancelled) setImages({ url: chapterUrl, list }) })
       .catch((cause) => {
-        if (!cancelled) setError({ url: chapterUrl, message: cause instanceof Error ? cause.message : 'The source could not be reached.' })
+        if (!cancelled) setError({ url: chapterUrl, message: cause instanceof Error ? cause.message : 'The source could not be reached.', isText: cause instanceof TextChapter })
       })
       .finally(() => {
         if (!cancelled) setLoading(false)
@@ -85,6 +93,7 @@ export function useWebChapter(sourceId: SourceId, chapterUrl: string): WebChapte
   return {
     images: useNewerPages(chapterUrl, current),
     error: error?.url === chapterUrl ? error.message : null,
+    isText: error?.url === chapterUrl && error.isText,
     loading: loading || (!current && error?.url !== chapterUrl),
     retry
   }
@@ -95,6 +104,8 @@ export interface WebWork {
   details: SourceMangaDetails | null
   title: string | null
   chapters: SourceChapter[] | null
+  /** The site did not give the work's page. */
+  silent: boolean
 }
 
 /**
@@ -105,22 +116,25 @@ export interface WebWork {
  * those the site does not list are read on through as well.
  */
 export function useWebWork(sourceId: SourceId, mangaUrl: string): WebWork {
-  const [work, setWork] = useState<WebWork>({ details: null, title: null, chapters: null })
+  const [work, setWork] = useState<WebWork>({ details: null, title: null, chapters: null, silent: false })
   useEffect(() => {
     if (!hasBackend()) return
     let cancelled = false
     window.mangaShelf
       .sourceManga(sourceId, mangaUrl)
       .then((result) => {
-        if (!cancelled && result.ok) setWork({ details: result.value, title: result.value.title, chapters: result.value.chapters })
+        if (cancelled) return
+        if (result.ok) setWork({ details: result.value, title: result.value.title, chapters: result.value.chapters, silent: false })
+        else setWork((old) => ({ ...old, silent: true }))
       })
       .catch(() => {
         // What the library knows stays; reading still works.
+        if (!cancelled) setWork((old) => ({ ...old, silent: true }))
       })
     return () => { cancelled = true }
   }, [sourceId, mangaUrl])
   const kept = useLibrary().library.series.find((entry) => entry.web?.url === mangaUrl)
   const listed = work.details?.url === mangaUrl ? work.chapters : null
   const chapters = useMemo(() => (!kept ? work.chapters : listed ? readingList(listed, kept) : siteChapters(kept)), [kept?.chapters, listed, work.chapters]) // eslint-disable-line react-hooks/exhaustive-deps
-  return listed || !kept ? { ...work, chapters } : { details: null, title: kept.title, chapters }
+  return listed || !kept ? { ...work, chapters } : { details: null, title: kept.title, chapters, silent: work.silent }
 }

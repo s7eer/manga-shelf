@@ -124,6 +124,18 @@ describe('looking gently', () => {
     expect(settleByList([work({ url: 'https://site.test/elsewhere/', checkedAt: NOW - DAY })], listing).ask).toHaveLength(1)
     expect(settleByList([work({ url: 'https://site.test/elsewhere/', checkedAt: NOW - 6 * HOUR })], listing).quiet).toHaveLength(1)
   })
+  it('a list that is not in order of time speaks only for the works on it', () => {
+    const hours = [1, 1, 2, 2, 2, 2, 3, 3, 4, 4, 677, 764, 1051, 622, 701, 284, 701, 71, 719, 621]
+    const listing = hours.map((ago, index) => ({ url: `https://site.test/x${index}/`, latestAt: NOW - ago * HOUR }))
+    // It had a chapter four hours ago and stands behind the twentieth place. The list seems to go back a month.
+    expect(settleByList([work({ url: 'https://site.test/elsewhere/', checkedAt: NOW - 6 * HOUR })], listing).ask).toHaveLength(1)
+    // What is on it is settled by its own time, as always.
+    const { quiet, ask } = settleByList([work({ url: 'https://site.test/x10/', checkedAt: NOW - 6 * HOUR }), work({ url: 'https://site.test/x3/', checkedAt: NOW - 6 * HOUR })], listing)
+    expect([quiet, ask].map((items) => items.map((item) => item.url))).toEqual([['https://site.test/x10/'], ['https://site.test/x3/']])
+    // The same works in order of time say how far back they go.
+    const sorted = [...listing].sort((a, b) => b.latestAt - a.latestAt)
+    expect(settleByList([work({ url: 'https://site.test/elsewhere/', checkedAt: NOW - 6 * HOUR })], sorted).quiet).toHaveLength(1)
+  })
   it('a day is not a moment: a chapter that came out on the evening after the last look is asked for', () => {
     const day = latestTimes('18 ديسمبر، 2026', NOW)
     const evening = new Date(2026, 11, 18, 19).getTime()

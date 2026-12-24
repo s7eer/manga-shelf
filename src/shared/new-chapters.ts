@@ -235,6 +235,19 @@ export const isDue = (work: WatchedWork, now: number): boolean => work.checkedAt
 
 /** A list can leave a work out, or know it under a new address: its own page is read once in this time all the same. */
 const PAGE_MS = 7 * DAY
+/** Sites pin older works to their list: a fifth of it may stand where it does for another reason than its time. */
+const PINNED = 0.2
+
+/** How many of these times are left when all are taken out that do not run from the newest to the oldest. */
+function inOrder(times: readonly number[]): number {
+  /** For each length the latest time a row of that length can end with, so that the most can follow. */
+  const ends: number[] = []
+  for (const time of times) {
+    const at = ends.findIndex((end) => end < time)
+    ends[at < 0 ? ends.length : at] = time
+  }
+  return ends.length
+}
 
 /**
  * What a site's own list of newest chapters settles without asking for a work's
@@ -252,9 +265,10 @@ export function settleByList(
   // Without times on (nearly) every entry the list proves nothing.
   if (timed.length < 5 || timed.length < listing.length * 0.8) return { quiet: [], ask: [...works] }
   const newest = new Map(timed.map((item) => [bareAddress(item.url), item.by]))
-  // The list goes back to here: a work that is not on it had nothing since. Sites pin older works to it, so its oldest
-  // fifth does not count; clocks differ a little, hence the hour.
-  const reaches = timed.map((item) => item.by).sort((a, b) => b - a)[Math.floor(timed.length * 0.8) - 1] + HOUR
+  // The list goes back to here: a work that is not on it had nothing since. Its oldest fifth does not count (pinned works);
+  // for everybody among the new ones, half of its list, and speaks only for the works that are on it.
+  const enough = Math.floor(timed.length * (1 - PINNED))
+  const reaches = inOrder(timed.map((item) => item.by)) < enough ? Number.POSITIVE_INFINITY : timed.map((item) => item.by).sort((a, b) => b - a)[enough - 1] + HOUR
   const quiet: WatchedWork[] = []
   const ask: WatchedWork[] = []
   for (const work of works) {

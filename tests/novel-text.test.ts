@@ -27,6 +27,14 @@ describe('the text of a chapter', () => {
     expect(lines(text)).toEqual(['h: Part one', 'p: A door.', 'break', 'quote: A letter.', 'img'])
     expect(picturesIn(text!)).toEqual(['https://site.test/pictures/door.jpg'])
   })
+  it('knows a pause that is drawn with lines and flowers, and no other line of signs', () => {
+    for (const drawn of ['─────────', 'ــــــــــ', '✧ ✦ ✧ ✦', '♡ ─┄── ♡ ─┄──', '❝ ── ✧ ── ❞', '˚₊· ➳❥ ⋆ ˚｡⋆', '୨୧ ───── ୨୧', '. . . * * * . . .', '❈', '◆', '━━O━O━━', '᯽᯽᯽᯽', '── ✧･ ｡ﾟ✶ ･ﾟ✧ ──', '**', '.']) expect(lines(read(`<p>One.</p><p>${drawn}</p><p>Two.</p>`)), drawn).toEqual(['p: One.', 'break', 'p: Two.'])
+    // Silence, a tune, a word that was blacked out: those are told.
+    for (const said of ['“……”', '"...!"', '♪♪♪', '【■■】', '؟؟؟', '*', '— أ —']) expect(lines(read(`<p>One.</p><p>${said}</p><p>Two.</p>`)), said).toEqual(['p: One.', `p: ${said}`, 'p: Two.'])
+  })
+  it('does not begin with the line under its name', () => {
+    expect(lines(read('<p>Chapter 1</p><p>*****</p><p>The kite rose.</p>'))).toEqual(['p: The kite rose.'])
+  })
   it('has no scripts, adverts, buttons, comments or lines of the site about itself', () => {
     const text = read('<script>steal()</script><p>One.</p><div class="ads-box"><p>Buy a boat</p></div><ins class="adsbygoogle">Ad</ins><p>Read this on site.test for free!</p><div id="comments"><p>First!</p></div><form><button>Send</button></form><p onclick="x()">Two.</p><iframe src="https://evil.test"></iframe>')
     expect(lines(text)).toEqual(['p: One.', 'p: Two.'])

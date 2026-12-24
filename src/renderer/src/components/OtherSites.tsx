@@ -1,5 +1,5 @@
 /** "Find on other sites": where else this work is, and the same chapter there. */
-import type { SourceId } from '../../../shared/sources'
+import { hasNovels, type SourceId } from '../../../shared/sources'
 import { useNav } from '../state/nav'
 import { useOtherSites } from '../state/all-sites'
 import { useSourceList } from '../state/sources'
@@ -9,15 +9,16 @@ interface Props {
   title: string
   /** The chapter to look for; null on a work's page. */
   chapter: number | null
+  novel?: boolean
 }
 
-export function OtherSites({ sourceId, title, chapter }: Props) {
+export function OtherSites({ sourceId, title, chapter, novel = false }: Props) {
   const { sources } = useSourceList()
   const { navigate, replace } = useNav()
   // A novel is looked for among novels, a manga among manga: they often have the same name.
-  const novel = !!sources.find((source) => source.id === sourceId)?.novels
-  const { places, state, look } = useOtherSites(sources.filter((source) => !!source.novels === novel), sourceId, title, chapter)
-  if (sources.length > 0 && !sources.some((source) => source.id !== sourceId && !!source.novels === novel && source.hasSearch)) return null
+  const fit = sources.filter((source) => (novel ? hasNovels(source) : !source.novels))
+  const { places, state, look } = useOtherSites(fit, sourceId, title, chapter, novel)
+  if (sources.length > 0 && !fit.some((source) => source.id !== sourceId && source.hasSearch)) return null
   if (state === 'idle') {
     return <button type="button" className="reader-control" data-testid="other-sites" onClick={() => void look()}>{chapter === null ? 'Find on other sites' : `Find chapter ${chapter} on another site`}</button>
   }

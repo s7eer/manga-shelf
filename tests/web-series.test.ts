@@ -6,7 +6,7 @@ import { normalizeLibrary, prepareLibraryForSave } from '../src/main/library-sto
 import { buildNumberedVolumes, seriesVolumes, volumesWithoutCover } from '../src/shared/volumes'
 import { chooseVolumeSplit } from '../src/shared/auto-lookup'
 import { chapterListParts } from '../src/shared/wiki-volumes'
-import { isShelved, lookupNumbers, lookupTitle, mergeWebChapters, nameFromUrl, webChapters } from '../src/shared/web-series'
+import { isShelved, lookupNumbers, lookupTitle, mergeWebChapters, nameFromUrl, sameChapters, webChapters, withoutComicFindings } from '../src/shared/web-series'
 
 const chapter = (number: number | null, url = `https://site.test/c/${number}`, title = `${number}`): SourceChapter => ({ url, title, number, dateText: null })
 const range = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, index) => chapter(from + index))
@@ -33,6 +33,27 @@ describe('chapters of a site', () => {
     const old = webChapters(range(1, 30))
     expect(mergeWebChapters(old, [])).toEqual({ chapters: old, added: [] })
     expect(mergeWebChapters(old, range(1, 3)).chapters).toBe(old)
+  })
+})
+
+describe('a novel that was kept as a comic', () => {
+  const listed = [chapter(2, undefined, 'الفصل 2: الجسر'), chapter(1, undefined, 'الفصل 1'), chapter(null, 'https://site.test/extra', 'قصة جانبية')]
+  it('becomes text and keeps its keys, so nobody loses a place or a mark', () => {
+    const old = webChapters(listed)
+    const { chapters, added } = mergeWebChapters(old, listed, { novel: true })
+    expect(chapters.map((entry) => [entry.key, entry.kind, entry.label])).toEqual([[old[0].key, 'text', 'قصة جانبية'], ['1', 'text', 'الفصل 1'], ['2', 'text', 'الفصل 2: الجسر']])
+    expect(added).toEqual([])
+    expect(sameChapters(old, chapters)).toBe(false)
+    // Also where nothing but the kind has changed.
+    expect(sameChapters(old, old.map((entry) => ({ ...entry, kind: 'text' as const })))).toBe(false)
+    expect(sameChapters(old, old.map((entry) => ({ ...entry, kind: 'images' as const })))).toBe(true)
+  })
+  it('loses what was looked up for the comic of its name, and nothing that was chosen by hand', () => {
+    const novel = withoutComicFindings(comic)
+    expect(novel).toMatchObject({ volumeMap: null, customCovers: { 1: 'a.webp' }, aliases: ['One'] })
+    for (const field of ['anilist', 'volumeMapSource', 'volumesByNumber']) expect(novel).not.toHaveProperty(field)
+    expect(withoutComicFindings(series(listed, { volumeMap: [2], volumeMapSource: 'manual' })).volumeMap).toEqual([2])
+    expect(withoutComicFindings(series(listed, { volumeMap: [2] })).volumeMap).toEqual([2])
   })
 })
 

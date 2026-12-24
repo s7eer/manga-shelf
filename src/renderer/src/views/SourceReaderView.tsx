@@ -36,6 +36,7 @@ import { useReaderSpace } from '../reader/useReaderSpace'
 import { useShortcutHelp } from '../reader/useShortcutHelp'
 import { useWebEnhance } from '../reader/useWebEnhance'
 import { keptList, useWebChapter, useWebWork } from '../reader/useWebChapter'
+import { useNovelInstead } from '../reader/useNovelInstead'
 import { fetchChapterAhead } from '../reader/chapter-ahead'
 import { useWebPageSizes } from '../reader/useWebPageSizes'
 import { useWebWorkPrefs, type WebWorkPrefs } from '../reader/useWebWorkPrefs'
@@ -95,8 +96,9 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, fullscr
     if (series) updateSeries(series.id, { readingDirection: patch.direction ?? direction, spreadOffset: patch.offset ?? offset })
   }
 
-  const { images, error, retry } = useWebChapter(sourceId, chapterUrl)
+  const { images, error: trouble, isText, retry } = useWebChapter(sourceId, chapterUrl)
   const work = useWebWork(sourceId, mangaUrl)
+  const error = useNovelInstead(work, chapterUrl, isText) ? null : trouble
   const pageCount = images?.length ?? 0
   // A strip loads the pages of its chapters itself.
   const sizes = useWebPageSizes(downwards ? null : images)

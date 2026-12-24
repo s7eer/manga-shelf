@@ -21,6 +21,7 @@ export function readDownloadRequest(raw: unknown): SourceDownloadRequest | null 
     sourceId, seriesTitle: text('seriesTitle'), chapterTitle: text('chapterTitle'), chapterUrl: text('chapterUrl'),
     number: number('number'), maxRealNumber: number('maxRealNumber') ?? 0,
     ...(workUrl ? { workUrl, ...(input.joins === true ? { joins: true as const } : {}) } : {}),
+    ...(input.novel === true ? { novel: true as const } : {}),
     ...(after !== null ? { after } : {})
   }
 }

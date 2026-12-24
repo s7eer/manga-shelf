@@ -71,8 +71,8 @@ export interface OtherPlace {
   same: SourceChapter | null
 }
 
-/** The same work on the other sites, with its chapter list; places with more chapters first. */
-export function useOtherSites(sources: SourceInfo[], from: SourceId, title: string, chapter: number | null) {
+/** The same work on the other sites, with its chapter list; places with more chapters first. A novel is only found among novels. */
+export function useOtherSites(sources: SourceInfo[], from: SourceId, title: string, chapter: number | null, novel: boolean) {
   const [places, setPlaces] = useState<OtherPlace[]>([])
   const [state, setState] = useState<'idle' | 'looking' | 'done'>('idle')
   const run = useRef(0)
@@ -85,8 +85,8 @@ export function useOtherSites(sources: SourceInfo[], from: SourceId, title: stri
     setState('looking')
     await Promise.all(sources.filter((source) => source.hasSearch && source.id !== from).map(async (source) => {
       try {
-        const found = await window.mangaShelf.searchSource(source.id, title)
-        const match = found.ok ? found.value.items.find((item) => nameKey(item.title) === nameKey(title)) : undefined
+        const found = await window.mangaShelf.searchSource(source.id, title, novel ? 'novel' : undefined)
+        const match = found.ok ? found.value.items.find((item) => (item.kind === 'novel') === novel && nameKey(item.title) === nameKey(title)) : undefined
         if (!match) return
         const work = await window.mangaShelf.sourceManga(source.id, match.url)
         if (!work.ok || !work.value.chapters.length || run.current !== id) return
@@ -96,7 +96,7 @@ export function useOtherSites(sources: SourceInfo[], from: SourceId, title: stri
       } catch { /* this site did not answer; the others still count */ }
     }))
     if (run.current === id) setState('done')
-  }, [sources, from, title, chapter])
+  }, [sources, from, title, chapter, novel])
 
   return { places, state, look }
 }

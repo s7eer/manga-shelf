@@ -8,20 +8,23 @@ import { namesOf } from '../library/work-facts'
 import { hasBackend, useLibrary } from '../state/library'
 import { useNetworkReturn } from '../state/network'
 import { webImageSrc } from '../state/sources'
-import { lightOf, lookByEye, lookFor, type Look } from './looks'
+import { smallSize } from './faces'
+import type { Seen } from './framing'
+import { lookByEye, lookFor, type Look } from './looks'
+import { lightOf, type Light } from './number-light'
 
-export interface Art extends Look {
+export interface Art extends Look, Light {
   url: string
   /** Its width next to its height. */
   ratio: number
-  light: number
-  own: string
   /** A cover stands in: an upright picture, not a wide one. */
   isCover: boolean
 }
 type Facts = Omit<Art, 'url' | 'isCover'>
 
 const KEY = 'manga-shelf:key-art'
+/** Goes up when pictures are looked at in another way: what was seen before is forgotten, and each is looked at once more. */
+const EYES = 2
 /** Pictures and works that are remembered. */
 const MOST = 80
 const WEEK = 7 * 24 * 60 * 60_000
@@ -36,7 +39,7 @@ const isObject = (value: unknown): value is Record<string, unknown> => typeof va
 function read(): Kept {
   try {
     const saved: unknown = JSON.parse(localStorage.getItem(KEY) ?? '{}')
-    if (isObject(saved) && isObject(saved.pictures) && isObject(saved.works)) return saved as unknown as Kept
+    if (isObject(saved) && isObject(saved.pictures) && isObject(saved.works)) return { pictures: saved.eyes === EYES ? saved.pictures : {}, works: saved.works } as Kept
   } catch { /* as if nothing was seen yet */ }
   return { pictures: {}, works: {} }
 }
@@ -46,19 +49,18 @@ const newest = <T,>(entries: Record<string, T>): Record<string, T> => Object.fro
 function keep(change: Partial<Kept>): void {
   const now = known()
   kept = { pictures: newest({ ...now.pictures, ...change.pictures }), works: newest({ ...now.works, ...change.works }) }
-  try { localStorage.setItem(KEY, JSON.stringify(kept)) } catch { /* looked at again next time */ }
-  for (const listener of listeners) listener()
+  try { localStorage.setItem(KEY, JSON.stringify({ eyes: EYES, ...kept })) } catch { /* looked at again next time */ }
+  tell()
 }
 const listeners = new Set<() => void>()
+const tell = (): void => { for (const listener of listeners) listener() }
 
 /** Wide pictures that did not come: their cover stands in until the network is back. */
 const broken = new Set<string>()
-/** The width a picture is looked at in. */
-const SMALL = 190
 const looking = new Map<string, Promise<void>>()
 
-/** Look at a picture once: its shape, where its face is, how bright it is. */
-function lookAt(address: string, source: string, isCover: boolean): Promise<void> {
+/** Look at a picture once: its shape, where its faces are, how bright each part of it is. */
+function lookAt(address: string, source: string): Promise<void> {
   let job = looking.get(address)
   if (!job) {
     job = (async () => {
@@ -66,14 +68,13 @@ function lookAt(address: string, source: string, isCover: boolean): Promise<void
       if (!answer.ok) throw new Error(`The picture did not come (${answer.status})`)
       const bitmap = await createImageBitmap(await answer.blob())
       const ratio = bitmap.width / bitmap.height
-      const canvas = new OffscreenCanvas(SMALL, Math.max(8, Math.round(SMALL / ratio)))
-      const context = canvas.getContext('2d', { willReadFrequently: true })!
-      context.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
+      const { width, height } = smallSize(ratio)
+      const context = new OffscreenCanvas(width, height).getContext('2d', { willReadFrequently: true })!
+      context.imageSmoothingQuality = 'medium'
+      context.drawImage(bitmap, 0, 0, width, height)
       bitmap.close()
-      const { data } = context.getImageData(0, 0, canvas.width, canvas.height)
-      // On a cover the face is in the upper half; its busiest place is often the lettering.
-      const look: Look = isCover ? { x: 50, y: 38, far: [50, 38] } : lookByEye(address) ?? lookFor(data, canvas.width, canvas.height)
-      keep({ pictures: { [address]: { ...look, ratio, ...lightOf(data) } } })
+      const { data } = context.getImageData(0, 0, width, height)
+      keep({ pictures: { [address]: { ...(lookByEye(address) ?? lookFor(data, width, height)), ratio, ...lightOf(data, width, height) } } })
     })().finally(() => looking.delete(address))
     looking.set(address, job)
   }
@@ -83,8 +84,11 @@ function lookAt(address: string, source: string, isCover: boolean): Promise<void
 export const bannerOf = (series: Series | null): string | null =>
   (series && (series.anilist?.more?.bannerUrl ?? known().works[series.id]?.banner)) || null
 
+/** The cover that stands in for each work without key art, by its id: only the place that draws it knows its address. */
+const standIns = new Map<string, string>()
+
 /** What is known of the pictures of works at this moment: the wide one, or the cover that stands in for it. Looks again when more is known. */
-export function useSeen(): (series: Series) => { x: number; ratio: number } {
+export function useSeen(): (series: Series) => Seen {
   const [, again] = useState(0)
   useEffect(() => {
     const listener = () => again((turn) => turn + 1)
@@ -92,9 +96,8 @@ export function useSeen(): (series: Series) => { x: number; ratio: number } {
     return () => { listeners.delete(listener) }
   }, [])
   return (series) => {
-    const banner = bannerOf(series)
-    const facts = banner && !broken.has(banner) ? known().pictures[banner] : undefined
-    return facts ?? { x: 50, ratio: banner ? 4.75 : 0.68 }
+    const banner = bannerOf(series), wide = banner && !broken.has(banner) ? banner : null
+    return known().pictures[wide ?? standIns.get(series.id) ?? ''] ?? (wide ? { x: 50, ratio: 4.75 } : { x: 50, y: 34, ratio: 0.68 })
   }
 }
 
@@ -108,16 +111,22 @@ export function useArt(series: Series | null, cover: string | null): Art | null 
   }, [])
   const banner = bannerOf(series)
   const wide = banner && !broken.has(banner) ? banner : null
-  useNetworkReturn(!!banner && !wide, () => { broken.delete(banner!); again((turn) => turn + 1) })
+  useNetworkReturn(!!banner && !wide, () => { broken.delete(banner!); tell() })
   const address = wide ?? cover
   const source = wide ? webImageSrc(wide) : cover
   const facts = address ? known().pictures[address] : undefined
+  const standIn = series && !wide && cover ? series.id : null
+  useEffect(() => {
+    if (!standIn || standIns.get(standIn) === cover) return
+    standIns.set(standIn, cover!)
+    tell()
+  }, [standIn, cover])
   useEffect(() => {
     if (!address || !source || facts || !hasBackend()) return
-    void lookAt(address, source, !wide).catch(() => {
+    void lookAt(address, source).catch(() => {
       if (!wide || broken.has(wide)) return
       broken.add(wide)
-      again((turn) => turn + 1)
+      tell()
     })
   }, [address, source, facts, wide])
   return facts && source ? { ...facts, url: source, isCover: !wide } : null

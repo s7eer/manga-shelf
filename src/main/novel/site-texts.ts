@@ -7,7 +7,7 @@
 import { createHash } from 'node:crypto'
 import { promises as fsp } from 'node:fs'
 import { join } from 'node:path'
-import { NOVEL_LIMITS, type NovelBlock, type NovelMark, type NovelText } from '../../shared/novel'
+import { isPictureInText, NOVEL_LIMITS, type NovelBlock, type NovelMark, type NovelText } from '../../shared/novel'
 import type { SourceChapter } from '../../shared/sources'
 import type { KeptList } from '../sources/base'
 
@@ -23,7 +23,7 @@ function readBlock(raw: unknown): NovelBlock | null {
   if (raw.k === 'break') return { k: 'break' }
   if (raw.k === 'h') return isText(raw.t) ? { k: 'h', t: raw.t } : null
   if (raw.k === 'img') {
-    if (typeof raw.src !== 'string' || !/^manga:\/\/(?:web|novel)\//.test(raw.src)) return null
+    if (typeof raw.src !== 'string' || !(/^manga:\/\/(?:web|novel)\//.test(raw.src) || isPictureInText(raw.src))) return null
     const size = (value: unknown): number | undefined => (typeof value === 'number' && value > 0 && value < 100_000 ? value : undefined)
     return { k: 'img', src: raw.src, ...(typeof raw.alt === 'string' ? { alt: raw.alt } : {}), ...(size(raw.w) ? { w: size(raw.w) } : {}), ...(size(raw.h) ? { h: size(raw.h) } : {}) }
   }

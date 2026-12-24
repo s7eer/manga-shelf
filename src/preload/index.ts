@@ -220,9 +220,9 @@ const api: MangaShelfApi = {
   loadTranslationSample: () => ipcRenderer.invoke('translate:load-sample') as Promise<TranslationSample | null>,
   saveTranslationSample: (sample) => ipcRenderer.invoke('translate:save-sample', sample) as Promise<void>,
   listSources: () => ipcRenderer.invoke('sources:list') as Promise<SourceInfo[]>,
-  browseSource: (sourceId, page) => ipcRenderer.invoke('sources:browse', sourceId, page) as Promise<LookupResult<SourceListing>>,
-  searchSource: (sourceId, query) =>
-    ipcRenderer.invoke('sources:search', sourceId, query) as Promise<LookupResult<SourceListing>>,
+  browseSource: (sourceId, page, only) => ipcRenderer.invoke('sources:browse', sourceId, page, only) as Promise<LookupResult<SourceListing>>,
+  searchSource: (sourceId, query, only) =>
+    ipcRenderer.invoke('sources:search', sourceId, query, only) as Promise<LookupResult<SourceListing>>,
   sourceManga: (sourceId, url) => ipcRenderer.invoke('sources:manga', sourceId, url) as Promise<LookupResult<SourceMangaDetails>>,
   sourceChapterPages: (sourceId, chapterUrl) =>
     ipcRenderer.invoke('sources:chapter-pages', sourceId, chapterUrl) as Promise<LookupResult<SourceChapterPages>>,

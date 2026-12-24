@@ -15,7 +15,9 @@ type Answer = { pages: SitePages } | { error: string }
 const kept = new Map<string, SitePages>()
 /** Requests on their way, so the strip and the grid never ask a site for the same page twice. */
 const asked = new Map<string, Promise<Answer>>()
-const keyOf = (site: SourceId, query: string): string => `${site} ${query}`
+/** The novels of a site that has both, or everything there. */
+type Only = 'novel' | undefined
+const keyOf = (site: SourceId, query: string, only: Only): string => `${site} ${only ?? ''}|${query}`
 
 const known = (key: string): SitePages | null => {
   const pages = kept.get(key)
@@ -29,19 +31,20 @@ export function forgetSite(site: SourceId): void {
 }
 
 /** The first page of a site, or the one after what is known. */
-export function loadPage(site: SourceId, query = '', next = false): Promise<Answer> {
-  const key = keyOf(site, query)
+export function loadPage(site: SourceId, query = '', next = false, only?: Only): Promise<Answer> {
+  const key = keyOf(site, query, only)
   const old = known(key)
   if (old && !next) return Promise.resolve({ pages: old })
   const running = asked.get(key)
   if (running) return running
   const page = next && old ? old.page + 1 : 1
-  const request = (query ? window.mangaShelf.searchSource(site, query) : window.mangaShelf.browseSource(site, page))
+  const request = (query ? window.mangaShelf.searchSource(site, query, only) : window.mangaShelf.browseSource(site, page, only))
     .then((result): Answer => {
       if (!result.ok) return { error: result.message }
       const pages = joinPages(page > 1 ? old : null, result.value.items, page, !query && result.value.hasMore, Date.now())
       kept.set(key, pages)
-      if (!query && page === 1) void rememberArt(site, pages.items)
+      // The site's picture is of all it has, also while only its novels are looked at.
+      if (!query && page === 1 && !only) void rememberArt(site, pages.items)
       return { pages }
     })
     .catch((cause): Answer => ({ error: cause instanceof Error ? cause.message : 'The site could not be reached.' }))
@@ -51,8 +54,8 @@ export function loadPage(site: SourceId, query = '', next = false): Promise<Answ
 }
 
 /** What one site has: its newest works, or what it found for `query`. */
-export function useSitePages(site: SourceId | null, query: string) {
-  const key = site && keyOf(site, query)
+export function useSitePages(site: SourceId | null, query: string, only?: Only) {
+  const key = site && keyOf(site, query, only)
   const [state, setState] = useState<{ key: string | null; pages: SitePages | null; error: string | null; busy: boolean }>(
     () => ({ key, pages: key ? known(key) : null, error: null, busy: false }))
   /** Counts the requests: only the last one may change the page. An answer can come before the next render does. */
@@ -60,15 +63,15 @@ export function useSitePages(site: SourceId | null, query: string) {
 
   const load = useCallback(async (next: boolean) => {
     if (!site || !hasBackend()) return
-    const mine = keyOf(site, query)
+    const mine = keyOf(site, query, only)
     const id = ++run.current
     const before = known(mine)
     setState({ key: mine, pages: before, error: null, busy: next || !before })
     if (before && !next) return
-    const answer = await loadPage(site, query, next)
+    const answer = await loadPage(site, query, next, only)
     if (run.current !== id) return
     setState({ key: mine, busy: false, ...('pages' in answer ? { pages: answer.pages, error: null } : { pages: before, error: answer.error }) })
-  }, [site, query])
+  }, [site, query, only])
 
   useEffect(() => { void load(false); return () => { run.current++ } }, [load])
 

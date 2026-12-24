@@ -26,7 +26,9 @@ interface Props {
 /** A chapter from a site in the strip. Its pictures say how large they are only when they arrive. */
 export function SiteChapter({ slot, sourceId, label, onSizes, picture }: Props) {
   const { id: chapterUrl, report, near, box } = slot
-  const { images, error, retry } = useWebChapter(sourceId, chapterUrl)
+  const { images, error: trouble, isText, retry } = useWebChapter(sourceId, chapterUrl)
+  // The reader around it goes over to the one for novels.
+  const error = isText ? null : trouble
   const { tick, sizeOf, certain, learn, prefetch } = useWebPageSizes(images, false)
   // tick: sizes arrive over time (sizeOf reads them live).
   // eslint-disable-next-line react-hooks/exhaustive-deps

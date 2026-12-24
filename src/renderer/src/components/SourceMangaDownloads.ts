@@ -112,7 +112,7 @@ export function useQueueChapters(details: SourceMangaDetails | null) {
       }
       const queued = await window.mangaShelf.downloadSourceChapters(chapters.map((chapter): SourceDownloadRequest => ({
         sourceId: details.sourceId, seriesTitle: details.title, chapterTitle: chapter.title, chapterUrl: chapter.url,
-        number: chapter.number, maxRealNumber, workUrl: details.url, ...(joins ? { joins } : {}),
+        number: chapter.number, maxRealNumber, workUrl: details.url, ...(joins ? { joins } : {}), ...(details.kind === 'novel' ? { novel: true as const } : {}),
         ...(before.has(chapter.url) ? { after: before.get(chapter.url) } : {})
       })))
       if (!queued) return

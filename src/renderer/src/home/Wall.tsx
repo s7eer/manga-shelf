@@ -13,9 +13,11 @@ import { useWorkCover } from '../pdf/thumbnails'
 import { readSet, useLibrary } from '../state/library'
 import { useNav, type Route } from '../state/nav'
 import { webImageSrc } from '../state/sources'
-import { APART, clamp, clockOf, dayOf, daysAgo, inkOf, shortNumber as numberOf, shortTitle, sideOf, sidesOf, wallOf, type Side, type Size } from './day-page'
+import { APART, clockOf, dayOf, daysAgo, DIGIT, inkOf, shortNumber as numberOf, shortTitle, wallOf, type Size } from './day-page'
+import { sideOf, sidesOf, type Side } from './framing'
 import { homeNews, isOpenNow, type HomeNews } from './home-news'
 import { useArt, useMissingArt, useSeen, type Art } from './key-art'
+import { lightFor } from './number-light'
 import { placeOf } from './place'
 import { Fresh, Strokes } from './Ticks'
 
@@ -40,14 +42,22 @@ function booksOf(library: Library, lead: string | undefined): Book[] {
 /** In digits only so many letters can be told apart. */
 const shortNo = ({ chapter }: NextUp): string | null => { const no = numberOf(chapter); return no && no.length <= 7 ? no : null }
 
-const artVars = (art: Art | null): Record<string, string | number> => (art
-  ? { '--art': `url("${art.url}")`, '--ar': art.ratio, '--fx': art.x / 100, '--fy': art.y / 100, '--own': art.own, '--dodge': `${Math.round((1 - 1 / clamp(1, 0.4 / Math.max(0.05, art.light), 2)) * 100)}%` }
-  : { '--ar': 4.75, '--fx': 0.5, '--fy': 0.5, '--own': 'var(--soft)', '--dodge': '0%' })
+const artVars = (art: Pick<Art, 'url' | 'ratio' | 'x' | 'y'> | null): Record<string, string | number> => (art
+  ? { '--art': `url("${art.url}")`, '--ar': art.ratio, '--fx': (art.x / 100).toFixed(3), '--fy': (art.y / 100).toFixed(3) }
+  : { '--ar': 4.75, '--fx': 0.5, '--fy': 0.5 })
+/** The light a number needs over its own piece of the picture. */
+function lightVars(art: Art | null, no: string | null, { wide, high, size }: Size, side: Side): Record<string, string> {
+  if (!art || !no) return {}
+  const digits = { count: no.length, wide: size * inkOf(no), high: size * DIGIT }
+  const { raise, dodge } = lightFor(art, art.ratio, side, wide, high, digits.wide + APART, digits)
+  return { '--raise': raise, '--dodge': `${dodge}%` }
+}
 
-function Tile({ book, size, side: { zoom, flip }, turn, now }: { book: Book; size: Size; side: Side; turn: number; now: number }) {
+function Tile({ book, size, side, turn, now }: { book: Book; size: Size; side: Side; turn: number; now: number }) {
   const { navigate } = useNav()
   const { removeSeries } = useLibrary()
   const { series, next, no, news, readAt } = book
+  const { zoom, flip, x, y } = side
   const ref = useRef<HTMLButtonElement>(null)
   const art = useArt(series, useWorkCover(series, ref))
   const ink = no ? inkOf(no) : 0
@@ -61,7 +71,7 @@ function Tile({ book, size, side: { zoom, flip }, turn, now }: { book: Book; siz
       <button
         ref={ref} type="button" className={`tile${large ? ' is-large' : ''}${flip ? ' is-flipped' : ''}${no ? '' : ' has-no-number'}`} title={series.title}
         data-focus-key={`recent-${series.id}`} aria-label={`${series.title}, ${place.chapter}, ${place.inside}`} onClick={() => navigate(goOnRoute(series, next), { focusKey: `recent-${series.id}` })}
-        style={cssVars({ ...artVars(art), '--high': size.high.toFixed(4), '--size': size.size.toFixed(4), '--em': ink.toFixed(4), '--zoom': zoom.toFixed(2), '--turn': turn })}
+        style={cssVars({ ...artVars(art && { ...art, x, y }), ...lightVars(art, no, size, side), '--high': size.high.toFixed(4), '--size': size.size.toFixed(4), '--em': ink.toFixed(4), '--zoom': zoom.toFixed(2), '--turn': turn })}
       >
         <span className={`pic${art ? ' is-there' : ''}`} aria-hidden="true">
           <span className="pic-art">{art && <img src={art.url} alt="" draggable={false} />}</span>
@@ -155,14 +165,13 @@ export function Wall({ lead, now }: { lead: Series; now: number }) {
   const places = tiles.map(({ one, size }) => ({ one, size, seen: seen(one.series), black: one.no ? size.size * inkOf(one.no) + APART : 0 }))
   const sides = new Map<Book, Side>(places.map((place) => [place.one, sideOf(place.seen, place.size.wide, place.size.high, place.black)]))
   const of = (tile: { one: Book } | null | undefined) => places.find((place) => place.one === tile?.one)
-  for (const [left, right] of [[wall.pair[0], wall.pair[1]], [wall.first, wall.beside[0]], [wall.pair.at(-1), wall.beside[1]]]) {
+  for (const [left, right] of [[wall.pair[0], wall.pair[1]], [wall.first, wall.beside[0]]]) {
     const [a, b] = [of(left), of(right)]
-    if (!a?.black || !b?.black) continue
-    // The one on the left stays as it was set before: it may already have made room for its own neighbour.
-    const [first, second] = sidesOf(a, b)
-    if (right === wall.pair[1]) sides.set(a.one, first)
-    if (sides.get(a.one)!.flip) sides.set(b.one, second)
+    if (a?.black && b?.black) sidesOf(a, b).forEach((side, i) => sides.set([a, b][i].one, side))
   }
+  // The one before it stays as it is: it has made room for its own neighbour.
+  const [before, last] = [of(wall.pair.at(-1)), of(wall.beside[1])]
+  if (last?.black && before?.black && sides.get(before.one)!.flip) sides.set(last.one, sideOf(last.seen, last.size.wide, last.size.high, last.black, true))
   const draw = ({ one, size }: { one: Book; size: Size }) => <Tile key={one.series.id} book={one} size={size} side={sides.get(one)!} turn={tiles.findIndex((tile) => tile.one === one)} now={now} />
   return (
     <section className={`wall recent${wall.first ? '' : ' has-no-books'}${list.length ? ' has-news' : ''}`} aria-labelledby="wall-title">

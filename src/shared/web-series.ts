@@ -148,7 +148,19 @@ export function readingList(listed: SourceChapter[], series: Pick<Series, 'chapt
 
 /** Is there anything new to save about this work? (Chapter lists are compared by address.) */
 export const sameChapters = (a: Chapter[], b: Chapter[]): boolean =>
-  a.length === b.length && a.every((chapter, index) => chapter.key === b[index].key && chapter.file === b[index].file && chapter.label === b[index].label && chapter.volume === b[index].volume)
+  a.length === b.length && a.every((chapter, index) => chapter.key === b[index].key && chapter.file === b[index].file && chapter.label === b[index].label && chapter.volume === b[index].volume
+    && (chapter.kind === 'text') === (b[index].kind === 'text'))
+
+/**
+ * A work that was kept as a comic, and that its site now calls a novel: what was looked up online for it belongs to the
+ * comic of that name. A split made by hand stays, and so do its covers: nobody can tell any more who chose them.
+ */
+export function withoutComicFindings(series: Series): Series {
+  const { anilist: _anilist, ...rest } = series
+  if (!series.volumeMapSource || series.volumeMapSource === 'manual') return rest
+  const { volumeMapSource: _source, volumesByNumber: _byNumber, ...plain } = rest
+  return { ...plain, volumeMap: null }
+}
 
 /** The name in a work's address ("…/manga/one-piece/" → "one piece"): often Latin when the title is not. */
 export function nameFromUrl(url: string): string | null {

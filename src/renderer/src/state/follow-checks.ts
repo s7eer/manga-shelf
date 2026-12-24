@@ -82,7 +82,7 @@ export function useNoteWork(): (details: SourceMangaDetails) => number {
     notePage(details.url)
     // A work on the shelf notes its new chapters itself; one that is only followed is compared with what was there last time.
     const found = follow && !inLibrary?.web?.shelved ? newsOf(details, newSince(details.chapters, follow.seen, follow.followedAt, now), now) : []
-    noteLooks([{ url: details.url, seen: seenMarks(details.chapters), completed: details.status === 'completed' }], found)
+    noteLooks([{ url: details.url, seen: seenMarks(details.chapters), completed: details.status === 'completed', kind: details.kind }], found)
     return inLibrary?.web?.shelved ? added : found.length
   }, [saveWebWork, noteLooks])
 }

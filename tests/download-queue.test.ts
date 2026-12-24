@@ -417,12 +417,56 @@ describe('a novel', () => {
   })
 })
 
+describe('a site with comics and novels', () => {
+  /** Chapter 1 is text, the others are pictures; `asked` says what the site was asked. */
+  const both = (options: Parameters<typeof queue>[0] = {}) => {
+    const asked: string[] = []
+    const at = queue({
+      saveText: (_id, url, novel) => { if (!novel) return null; asked.push(`text ${url}`); return Promise.resolve({ ok: true }) },
+      chapterPages: async (_id, url) => { asked.push(`pages ${url}`); return url.endsWith('/1') ? { ok: true, images: [], text: true } : { ok: true, images: pagesOf(url) } },
+      ...options
+    })
+    return { ...at, asked }
+  }
+  it('a chapter of a novel is asked for once, one of a comic as always', async () => {
+    const at = both()
+    expect(at.manager.enqueueAll([request(1, { novel: true }), request(2)])).toBe(2)
+    await at.settled()
+    expect(at.asked).toEqual([`text ${WORK}/1`, `pages ${WORK}/2`])
+    expect(at.manager.list().map((job) => [job.status, job.novel, job.folder && 'folder'])).toEqual([['done', true, null], ['done', undefined, 'folder']])
+    expect(readdirSync(at.series)).toEqual(['Chapter 2'])
+  })
+  it('a chapter that failed as a comic before the app read novels there is saved when it is tried again', async () => {
+    const dir = folder()
+    const job = { ...request(1), id: 'old-1', status: 'error', error: 'This chapter has no pages. It may be locked on the site.', pagesTotal: null, pagesDone: 0, folder: null, createdAt: 1, updatedAt: 2 }
+    writeFileSync(join(dir, 'source-downloads.json'), JSON.stringify({ version: 2, jobs: [job] }))
+    const at = both({ dir })
+    expect(at.manager.list()[0].status).toBe('error')
+    expect(at.manager.retry(['old-1'])).toBe(1)
+    await at.settled()
+    expect(at.asked).toEqual([`pages ${WORK}/1`, `text ${WORK}/1`])
+    expect(at.manager.list()[0]).toMatchObject({ status: 'done', novel: true, folder: null })
+    expect(existsSync(at.series)).toBe(false)
+    // The list remembers it, so the site is not asked twice again.
+    expect(normalizeDownloadJobs(JSON.parse(readFileSync(join(dir, 'source-downloads.json'), 'utf8')))[0].novel).toBe(true)
+  })
+  it('a locked chapter says so, and the ones after it are tried', async () => {
+    const message = 'This chapter is locked on its site. It may need an account there, or open later.'
+    const at = both({ saveText: (_id, url) => Promise.resolve(url.endsWith('/9') ? { ok: true } : { ok: false, error: 'locked', message }) })
+    at.manager.enqueueAll([5, 6, 7, 8, 9].map((number) => request(number, { novel: true })))
+    await at.settled()
+    expect(at.manager.list().map((job) => job.error)).toEqual([message, message, message, message, null])
+  })
+})
+
 describe('what the window may ask for', () => {
   it('only whole requests for known sites get through', () => {
     expect(readDownloadRequest(request(1))).toEqual(request(1))
     expect(readDownloadRequest({ ...request(null), after: 4 })).toMatchObject({ number: null, after: 4 })
     expect(readDownloadRequest({ ...request(1), joins: true })).toEqual(request(1, { joins: true }))
     expect(readDownloadRequest({ ...request(1), joins: true, workUrl: undefined })).not.toHaveProperty('joins')
+    expect(readDownloadRequest({ ...request(1), novel: true })).toEqual(request(1, { novel: true }))
+    expect(readDownloadRequest({ ...request(1), novel: 'yes' })).not.toHaveProperty('novel')
     for (const bad of [null, [], {}, { ...request(1), sourceId: '../x' }, { ...request(1), chapterUrl: 'file:///c:/x' }, { ...request(1), seriesTitle: '' }]) expect(readDownloadRequest(bad)).toBeNull()
     expect(readDownloadRequest({ ...request(1), workUrl: 'javascript:1' })).not.toHaveProperty('workUrl')
   })

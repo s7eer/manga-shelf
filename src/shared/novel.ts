@@ -19,7 +19,7 @@ export type NovelMark = [start: number, end: number, style: 'b' | 'i']
 export type NovelBlock =
   | { k: 'p' | 'quote'; t: string; m?: NovelMark[] }
   | { k: 'h'; t: string }
-  /** `src` is ready to show (manga://novel/... or manga://web/...). */
+  /** `src` is ready to show (manga://novel/... or manga://web/..., or the picture itself where a page holds it: see isPictureInText). */
   | { k: 'img'; src: string; alt?: string; w?: number; h?: number }
   /** A pause between scenes. */
   | { k: 'break' }
@@ -41,8 +41,14 @@ export const NOVEL_LIMITS = {
   partBytes: 8 * 1024 * 1024,
   chaptersPerBook: 5000,
   blocksPerChapter: 20_000,
-  blockChars: 20_000
+  blockChars: 20_000,
+  /** A picture that stands in the text itself, written in letters. */
+  pictureChars: 6_000_000
 } as const
+
+/** A picture written in letters, of a kind that is only a picture (an SVG is a document). */
+export const isPictureInText = (src: string): boolean =>
+  src.length <= NOVEL_LIMITS.pictureChars && /^data:image\/(?:jpeg|png|webp|gif|avif);base64,[A-Za-z0-9+/]+={0,2}$/.test(src)
 
 /** Splits "<file name>#<chapter id>". The id never holds a '#'; the file name may. */
 export function splitNovelFile(file: string): { name: string; id: string } | null {

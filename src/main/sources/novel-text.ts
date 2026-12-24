@@ -6,7 +6,9 @@
  * sentences that only a program sees, hidden with a class whose rule moves them
  * off the page. What a reader of the site would not see is left out here too.
  */
-import { directionOf, NOVEL_LIMITS, type NovelBlock, type NovelMark, type NovelText } from '../../shared/novel'
+import { imageSize } from '../../shared/image-size'
+import { directionOf, isPictureInText, NOVEL_LIMITS, type NovelBlock, type NovelMark, type NovelText } from '../../shared/novel'
+import { PICTURE_TYPES, pictureKind } from '../picture-kind'
 import { decodeHtmlEntities, isRealImageUrl } from './base'
 import { byTag, findAll, parseHtml, textOf, type HtmlElement } from './html-tree'
 
@@ -93,6 +95,15 @@ const STARTS_LINE = new Set(['p', 'div', 'section', 'article', 'main', 'header',
 const HEADING = /^h[1-6]$/
 /** "***", "———", "•••", "◇◇◇", "* * *": a pause between scenes. */
 const PAUSE = /^[\s*＊=\-–—―_~～•·●○◆◇◈■□★☆✦✧❖⁂#+.…]{3,}$/u
+/** "─────", "ـــــ", "✧ ── ❈ ── ✧": the same, drawn with lines and small flowers. Never notes of music, nor signs between quotes or brackets. */
+const DRAWN = /^(?=.*[\u0640\u2500-\u2668\u2670-\u2bff⋆⊹※⁂])[\s\p{M}\p{Cf}*＊=\-–—―_~～•·･#+.…\u0640\u2500-\u2668\u2670-\u2bff⋆⊹※⁂˚°₊｡ﾟ୨୧]{3,}$/u
+/** One such flower on a line of its own, two stars, or a dot that only makes room. */
+const FLOWER = /^(?:[◆◇◈✦✧❖❇❈❀✿★☆※⁂.•·]|[*＊]\s?[*＊])$/u
+/** Any other sign three times or more; never silence, a shout, a question, a tune or a word that was blacked out in brackets. */
+const REPEATED = /^([^\p{L}\p{N}\s.…!！?？؟،,"'“”‘’«»()[\]{}♩-♯])(?:\s*\1){2,}$/u
+/** Some draw a circle in their line with a letter: "━O━O━". */
+const CIRCLES = /(?<=[\u2500-\u257f])[Oo](?=[\u2500-\u257f])/gu
+const isPause = (text: string): boolean => PAUSE.test(text) || DRAWN.test(text.replace(CIRCLES, '')) || FLOWER.test(text) || REPEATED.test(text)
 // eslint-disable-next-line no-control-regex
 const UNSEEN = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u00ad\u061c\u200b\u200e\u200f\u202a-\u202e\u2060-\u2069\ufeff\ufff9-\ufffb]/g
 
@@ -123,7 +134,7 @@ export function blocksOf(root: HtmlElement, { url, names = { classes: new Set(),
     const marks = line.marks.map(([from, to, style]): NovelMark => [Math.max(0, from - start), Math.min(text.length, to - start), style]).filter(([from, to]) => to > from)
     line = { text: '', marks: [] }
     if (!text || blocks.length >= NOVEL_LIMITS.blocksPerChapter) return
-    if (PAUSE.test(text)) {
+    if (isPause(text)) {
       if (blocks.length && blocks[blocks.length - 1].k !== 'break') blocks.push({ k: 'break' })
       return
     }
@@ -181,14 +192,29 @@ export function blocksOf(root: HtmlElement, { url, names = { classes: new Set(),
   return blocks
 }
 
+/** Smaller than this in a direction is a smiley, a counter or a logo, and no illustration. */
+const SMALL = 100
+
+/** A picture that stands in the page itself, letter by letter ("data:image/jpeg;base64,…"). Only its own bytes say what it is. */
+function pictureInPage(address: string, alt: string | undefined): NovelBlock | null {
+  const at = address.indexOf(',')
+  if (address.length > NOVEL_LIMITS.pictureChars || at > 100 || !/;base64$/i.test(address.slice(0, Math.max(0, at)))) return null
+  const bytes = Buffer.from(address.slice(at + 1), 'base64')
+  const kind = pictureKind(bytes)
+  const size = kind && imageSize(bytes)
+  if (!kind || !size || size.width < SMALL || size.height < SMALL) return null
+  const src = `data:${PICTURE_TYPES[kind]};base64,${bytes.toString('base64')}`
+  return isPictureInText(src) ? { k: 'img', src, ...(alt ? { alt: clean(alt).trim().slice(0, 300) } : {}), w: size.width, h: size.height } : null
+}
+
 function pictureOf(image: HtmlElement, pageUrl: string): NovelBlock | null {
   const { attrs } = image
   const address = (attrs['data-src'] ?? attrs['data-lazy-src'] ?? attrs.src ?? '').trim()
+  if (/^data:/i.test(address)) return pictureInPage(address, attrs.alt)
   let url: string
   try { url = new URL(address, pageUrl).href } catch { return null }
   const [w, h] = [Number(attrs.width) || 0, Number(attrs.height) || 0]
-  // Smileys, counters and logos are no illustrations.
-  if (!isRealImageUrl(url) || (w > 0 && w < 100) || (h > 0 && h < 100) || /emoji|smil|avatar|logo|banner|icon|spinner|loading/i.test(new URL(url).pathname + (attrs.class ?? ''))) return null
+  if (!isRealImageUrl(url) || (w > 0 && w < SMALL) || (h > 0 && h < SMALL) || /emoji|smil|avatar|logo|banner|icon|spinner|loading/i.test(new URL(url).pathname + (attrs.class ?? ''))) return null
   return { k: 'img', src: `manga://web/${encodeURIComponent(url)}`, ...(attrs.alt ? { alt: clean(attrs.alt).trim().slice(0, 300) } : {}), ...(w && h ? { w, h } : {}) }
 }
 
@@ -209,6 +235,9 @@ function withoutNotices(blocks: NovelBlock[]): NovelBlock[] {
   return lettersIn(rest) > lettersIn(blocks) / 2 ? rest : blocks
 }
 
+/** A pause before anything was said is a line under the name. */
+export const withoutPause = (blocks: NovelBlock[]): NovelBlock[] => blocks.slice(Math.max(0, blocks.findIndex((block) => block.k !== 'break')))
+
 const lettersIn = (blocks: NovelBlock[]): number => blocks.reduce((sum, block) => sum + ('t' in block ? block.t.length : 0), 0)
 
 /** A chapter from the element that holds it. Null when there is no text in it. */
@@ -222,7 +251,7 @@ export function chapterText(html: string, holder: HtmlElement, title: string, op
   // The title printed once more above the text.
   const same = (text: string): string => text.replace(/[^\p{L}\p{N}]+/gu, '').toLowerCase()
   const first = blocks[0]
-  if (first && 't' in first && first.t.length < 200 && title && same(title).endsWith(same(first.t)) && same(first.t)) blocks = blocks.slice(1)
+  if (first && 't' in first && first.t.length < 200 && title && same(title).endsWith(same(first.t)) && same(first.t)) blocks = withoutPause(blocks.slice(1))
   if (!lettersIn(blocks) && !blocks.some((block) => block.k === 'img')) return null
   const sample = blocks.flatMap((block) => ('t' in block ? [block.t] : [])).slice(0, 40).join(' ')
   const dir = directionOf(sample)

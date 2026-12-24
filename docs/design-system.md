@@ -74,13 +74,28 @@ Chosen on 2026-12-24 out of three clickable designs. Two rules set everything on
 | Part | Where | What to know |
 |---|---|---|
 | The book in front | `home/Lead.tsx` | The name is set as large as the window allows (`setName`), the picture begins just past it, and its face stands in the gap before the book. A novel, or a work that was not started, shows its closed book. |
-| The wall | `home/Wall.tsx` | `wallOf` shares out the space; `sideOf` puts the number on the side where no face is. Two numbers never stand side by side (`sidesOf`): 848 and 73 were read as 84,873, so the right book shows its picture first. A new chapter that can be read now comes first. |
+| The wall | `home/Wall.tsx` | `wallOf` shares out the space; `sideOf` puts the number on the side where the fewest faces would be covered. Two numbers never stand side by side (`sidesOf`): 848 and 73 were read as 84,873, so the book that loses less by it shows its picture on the other side. A new chapter that can be read now comes first. |
 | What came out | `home/home-news.ts` | Seven days, one line for each work, from sites and from folders. A press goes on from the reader's own place, so it spoils nothing. |
 | The library | `library/LibraryShelf.tsx`, `components/SeriesCard.tsx` | In the order "Last read" the books share one floor, large to small. The cover goes on reading and opens at the reader's page (`home/page-inside.ts`), the name leads to the work. |
 
 **Pictures** (`home/key-art.ts`): AniList's wide key art, or the cover where there is none. Works AniList was never matched with are asked for
-by name, once a week, only for their picture; nothing is linked and no progress is sent. "Look up new series online" switches it off. Where a
-face is was set by eye for a few pictures and is looked for in all others (`home/looks.ts`); both are kept in the window's storage.
+by name, once a week, only for their picture; nothing is linked and no progress is sent. "Look up new series online" switches it off.
 
-**Sizes and days** are pure functions in `home/day-page.ts`, tested in `tests/home-page.test.ts`; the page itself in `tests/e2e/home-page.mjs`.
+**Faces.** Where a face is was set by eye for seven pictures (`home/looks.ts`) and is looked for in all others, covers too, once for each, in about
+6 ms (`home/faces.ts`): a window of every size goes over a small copy, plain measures say how much what it holds looks like a face (seldom colours,
+skin, lines that run every way as in an eye, calm cheeks, darker hair around), and all windows vote. No model and no package. The guess is never one
+answer but a few places with how much is believed of each, and `home/framing.ts` sets the picture so that as much as possible of all of them can be
+seen: which side the number is on, how close the picture comes, what stands in the gap before the open book. What was seen is kept in the window's
+storage; raise `EYES` in `home/key-art.ts` when pictures are looked at in another way.
+
+On works the weights were not fitted to (61 wide pictures and 39 covers, faces marked by eye) the guess lands on a face in 82 % of the wide ones and
+74 % of the covers; the busiest place, which 1.9.5 took, did in 44 % and 31 %. It misses monsters, backs of heads, masks, faces lit in one strong
+colour and crowds of tiny figures. A place set by eye always comes first: add one to `BY_EYE` where a picture of somebody's library is worth it.
+
+**Light in a number** (`home/number-light.ts`). One looks through it into the picture, so it is as dark as the picture is just there. The darkest half
+of a digit decides how much of the work's own colour is laid over it, and all of what lies under the number how much brighter it gets. A number over a
+bright picture keeps the light it had.
+
+**Sizes and days** are pure functions in `home/day-page.ts`, tested in `tests/home-page.test.ts`, faces, frames and light in `tests/home-pictures.test.ts`;
+the page itself in `tests/e2e/home-page.mjs`.
 In light mode nothing moves: the black is gone at once, and covers stay closed.

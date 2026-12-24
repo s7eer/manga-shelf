@@ -44,6 +44,8 @@ export function SourceMangaHeader({ details, source, sourceName, actions }: Head
         <ul className="source-facts" aria-label="About this work">
           <li className={`source-status is-${details.status}`}>{STATUS_LABEL[details.status]}</li>
           {source && <li className="source-fact">{LANGUAGE_LABEL[source.language]}</li>}
+          {/* Said where it is not plain from the site. */}
+          {source?.alsoNovels && details.kind === 'novel' && <li className="source-fact" data-testid="source-kind">Novel</li>}
         </ul>
         {details.description && <Description text={details.description} />}
         {details.genres.length > 0 && (

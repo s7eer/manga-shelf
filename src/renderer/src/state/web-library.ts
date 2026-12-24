@@ -23,22 +23,28 @@ export function readRoute(series: Series, chapterKey: string, page: number, vari
 /**
  * Open a chapter from a work's page: pictures in the reader for sites, a novel in
  * its own reader. That one reads from the library, so the work is noted there first.
+ * `instead`: in place of what is open, which Back then never shows. False when the
+ * work has no such chapter.
  */
-export function useOpenWebChapter(): (work: SourceMangaDetails, chapterUrl: string, page: number) => void {
+export function useOpenWebChapter(): (work: SourceMangaDetails, chapterUrl: string, page: number, instead?: boolean) => boolean {
   const { library, saveWebWork } = useLibrary()
-  const { navigate } = useNav()
+  const { navigate, replace } = useNav()
   const latest = useRef(library)
   latest.current = library
-  return useCallback((work, chapterUrl, page) => {
+  return useCallback((work, chapterUrl, page, instead = false) => {
+    const go = instead ? replace : navigate
     if (work.kind !== 'novel') {
-      navigate({ name: 'source-reader', sourceId: work.sourceId, mangaUrl: work.url, chapterUrl, page })
-      return
+      go({ name: 'source-reader', sourceId: work.sourceId, mangaUrl: work.url, chapterUrl, page })
+      return true
     }
     const known = latest.current.series.find((series) => series.web?.url === work.url)
-    const here = known?.chapters.find((entry) => entry.file === chapterUrl)
+    // One that was kept as a comic, before the app read the novels of its site, is noted anew as what it is.
+    const here = known?.chapters.find((entry) => entry.file === chapterUrl && entry.kind === 'text')
     const chapter = here ?? mergeWebChapters(known?.chapters ?? [], work.chapters, { novel: true }).chapters.find((entry) => entry.file === chapterUrl)
-    if (chapter) navigate({ name: 'novel', seriesId: here ? known!.id : saveWebWork(work).id, chapterKey: chapter.key, paragraph: page })
-  }, [navigate, saveWebWork])
+    if (!chapter) return false
+    go({ name: 'novel', seriesId: here ? known!.id : saveWebWork(work).id, chapterKey: chapter.key, paragraph: page })
+    return true
+  }, [navigate, replace, saveWebWork])
 }
 
 /** The library's chapter for a site's chapter (the site may list one chapter twice, under two addresses). */

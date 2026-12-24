@@ -7,7 +7,7 @@ import type { SourceDownloadJobState } from '../../../shared/sources'
 
 export type DownloadStatus = SourceDownloadJobState['status']
 
-/** Chapters of one work (same source and series title), in display order. */
+/** Chapters of one work, in display order. */
 export interface DownloadGroup {
   key: string
   sourceId: SourceDownloadJobState['sourceId']
@@ -43,7 +43,8 @@ export function countByStatus(jobs: SourceDownloadJobState[]): Record<DownloadSt
 export function groupDownloads(jobs: SourceDownloadJobState[]): DownloadGroup[] {
   const groups = new Map<string, DownloadGroup & { order: Map<string, number> }>()
   jobs.forEach((job, index) => {
-    const key = `${job.sourceId}\u0000${job.seriesTitle}`
+    // By its address where it is known: a site can have a comic and the novel of the same name.
+    const key = `${job.sourceId}\u0000${job.workUrl ?? job.seriesTitle}`
     let group = groups.get(key)
     if (!group) {
       group = { key, sourceId: job.sourceId, seriesTitle: job.seriesTitle, jobs: [], counts: emptyCounts(), order: new Map() }

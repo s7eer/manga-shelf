@@ -63,14 +63,14 @@ export interface SourceDownloadManagerOptions {
   directory: string
   /** Download root for jobs; null = not chosen yet. */
   getRoot: () => string | null
-  /** Image URLs of a chapter, in reading order. */
+  /** Image URLs of a chapter, in reading order. `text`: it has none, because it is the chapter of a novel. */
   chapterPages: (sourceId: SourceId, chapterUrl: string) => Promise<
-    { ok: true; images: string[] } | { ok: false; message: string; error?: LookupErrorCode }
+    { ok: true; images: string[]; text?: true } | { ok: false; message: string; error?: LookupErrorCode }
   >
   /** One image through its connector; null when the host is unknown. May throw. */
   fetchImage: (url: string) => Promise<{ bytes: Uint8Array; contentType: string } | null>
-  /** The text of a novel's chapter, kept by the app itself; absent for a site of pictures. */
-  saveText?: (sourceId: SourceId, chapterUrl: string) => Promise<{ ok: true } | { ok: false; message: string; error?: LookupErrorCode }> | null
+  /** The text of a novel's chapter, kept by the app itself; null for a site of pictures, unless the chapter is known to be of a `novel`. */
+  saveText?: (sourceId: SourceId, chapterUrl: string, novel: boolean) => Promise<{ ok: true } | { ok: false; message: string; error?: LookupErrorCode }> | null
   /** The list of chapters on disk: finished ones are added to it. */
   saved?: SavedChapters
   /** Moves an older copy of a chapter out of the way (the Recycle Bin). */
@@ -218,6 +218,7 @@ export function normalizeDownloadJobs(raw: unknown): StoredSourceDownloadJob[] {
       maxRealNumber: num('maxRealNumber') ?? 0,
       ...(num('after') !== undefined ? { after: num('after') } : {}),
       ...(/^https?:\/\//i.test(text('workUrl')) ? { workUrl: text('workUrl'), ...(item.joins === true ? { joins: true as const } : {}) } : {}),
+      ...(item.novel === true ? { novel: true as const } : {}),
       // Only a folder of this very job: a changed file must not make the app delete another one.
       ...(text('part').endsWith(`.part-${id}`) ? { part: text('part') } : {}),
       ...(half ? { half } : {}),
@@ -280,6 +281,7 @@ function publicJob(job: StoredSourceDownloadJob): SourceDownloadJobState {
     folder: job.folder,
     ...(job.workUrl ? { workUrl: job.workUrl } : {}),
     ...(job.joins ? { joins: true } : {}),
+    ...(job.novel ? { novel: true } : {}),
     error: job.error,
     createdAt: job.createdAt,
     updatedAt: job.updatedAt
@@ -384,6 +386,7 @@ export class SourceDownloadManager {
       maxRealNumber: Math.max(0, request.maxRealNumber),
       ...(request.after !== undefined ? { after: request.after } : {}),
       ...(request.workUrl ? { workUrl: request.workUrl, ...(request.joins ? { joins: true as const } : {}) } : {}),
+      ...(request.novel ? { novel: true as const } : {}),
       status: 'queued',
       pagesTotal: null,
       pagesDone: 0,
@@ -504,15 +507,16 @@ export class SourceDownloadManager {
       job.updatedAt = Date.now()
       this.broadcastNow()
 
-      const text = this.options.saveText?.(job.sourceId, job.chapterUrl)
-      if (text) {
-        const result = await text
-        if (controller.signal.aborted) throw new CancelledError()
-        if (!result.ok) throw new RefusedError(result.message, result.error)
-        job.folder = null
-      } else {
-        job.folder = await this.savePages(job, controller.signal)
-        delete job.part
+      if (!(await this.saveText(job, controller.signal))) {
+        const folder = await this.savePages(job, controller.signal)
+        if (folder === null) {
+          // On a site with both kinds nobody had said so: a download from before the app read its novels.
+          job.novel = true
+          await this.saveText(job, controller.signal)
+        } else {
+          job.folder = folder
+          delete job.part
+        }
       }
       job.status = 'done'
       delete job.half
@@ -544,14 +548,26 @@ export class SourceDownloadManager {
     }
   }
 
-  /** Collect a chapter's pages in the hidden folder, then give it its name. Answers with the folder. */
-  private async savePages(job: StoredSourceDownloadJob, signal: AbortSignal): Promise<string> {
+  /** Keep the text of a novel's chapter. False for a chapter that is made of pictures, as far as anybody knows. */
+  private async saveText(job: StoredSourceDownloadJob, signal: AbortSignal): Promise<boolean> {
+    const asked = this.options.saveText?.(job.sourceId, job.chapterUrl, job.novel === true)
+    if (!asked) return false
+    const result = await asked
+    if (signal.aborted) throw new CancelledError()
+    if (!result.ok) throw new RefusedError(result.message, result.error)
+    job.folder = null
+    return true
+  }
+
+  /** Collect a chapter's pages in the hidden folder, then give it its name. Answers with the folder, or null when it is no chapter of pictures. */
+  private async savePages(job: StoredSourceDownloadJob, signal: AbortSignal): Promise<string | null> {
     const root = this.options.getRoot()
     if (!root) throw new Error('Choose a download folder first (Settings → Web downloads).')
     this.options.saved?.close(job.chapterUrl)
     const result = await this.options.chapterPages(job.sourceId, job.chapterUrl)
     if (signal.aborted) throw new CancelledError()
     if (!result.ok) throw new RefusedError(result.message, result.error)
+    if (result.text) return null
     const images = result.images.slice(0, MAX_PAGES)
     if (!images.length) throw new Error('This chapter has no pages. It may be locked on the site.')
     job.pagesTotal = images.length

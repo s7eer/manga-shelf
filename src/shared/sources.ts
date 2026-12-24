@@ -31,7 +31,12 @@ export interface SourceInfo {
   added?: boolean
   /** A site of novels: its chapters are text (SourceApi has no pages for them, see readNovelChapter). */
   novels?: boolean
+  /** It has comics, and novels beside them: every work says which it is (`kind`), and its novels can be listed alone. */
+  alsoNovels?: true
 }
+
+/** Can novels be read there? */
+export const hasNovels = (site: Pick<SourceInfo, 'novels' | 'alsoNovels'>): boolean => !!site.novels || !!site.alsoNovels
 
 /** One work (manga or novel) as listed by a source. */
 export interface SourceMangaSummary {
@@ -87,6 +92,8 @@ export interface SourceChapterPages {
   images: string[]
   /** How large each page is according to the site, null where it does not say: room is kept for them before they arrive. */
   sizes?: ({ width: number; height: number } | null)[]
+  /** It has no pages because it is the chapter of a novel, on a site with both: its text is what is read. */
+  text?: true
 }
 
 /** How large a picture of a site is, told as soon as its first bytes are here. */
@@ -147,6 +154,8 @@ export interface SourceDownloadJobState {
   workUrl?: string
   /** The library has the work as a folder of the same name: the chapter becomes part of that series. */
   joins?: true
+  /** The chapter of a novel: its text is kept by the app, and there is no folder. */
+  novel?: true
   error: string | null
   createdAt: number
   updatedAt: number
@@ -166,6 +175,8 @@ export interface SourceDownloadRequest {
   workUrl?: string
   /** The library has the work as a folder of the same name: the chapter becomes part of that series. */
   joins?: true
+  /** The work is a novel. Without it a site that has both is asked chapter by chapter. */
+  novel?: true
   /** Number of the chapter a special comes after, so that its folder stands there too. */
   after?: number
 }
@@ -187,10 +198,10 @@ export interface SavedChapter {
 export interface SourceApi {
   /** Every source the app ships with. */
   listSources(): Promise<SourceInfo[]>
-  /** One page of a source's catalog (page 1 = the site's main listing). */
-  browseSource(sourceId: SourceId, page: number): Promise<LookupResult<SourceListing>>
-  /** Search a source for titles. */
-  searchSource(sourceId: SourceId, query: string): Promise<LookupResult<SourceListing>>
+  /** One page of a source's catalog (page 1 = the site's main listing). `only` leaves its novels, on a site that has both. */
+  browseSource(sourceId: SourceId, page: number, only?: 'novel'): Promise<LookupResult<SourceListing>>
+  /** Search a source for titles; `only` as above. */
+  searchSource(sourceId: SourceId, query: string, only?: 'novel'): Promise<LookupResult<SourceListing>>
   /** Full details (description, genres, status, chapters) of one work. */
   sourceManga(sourceId: SourceId, url: string): Promise<LookupResult<SourceMangaDetails>>
   /** Image URLs of one chapter's pages, in reading order. */

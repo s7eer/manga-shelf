@@ -10,12 +10,14 @@ interface Props {
   /** Every site, and the ones of the chosen group. */
   sources: SourceInfo[]
   shown: SourceInfo[]
+  /** The group of novels is chosen: a site that has comics too stands here for its novels. */
+  novels: boolean
   active: SourceId | null
   onChoose(site: SourceId): void
   onAdd(): void
 }
 
-export function SiteStrip({ sources, shown, active, onChoose, onAdd }: Props) {
+export function SiteStrip({ sources, shown, novels, active, onChoose, onAdd }: Props) {
   const art = useSiteArt(sources, active, loadPage)
   const strip = useRef<HTMLDivElement>(null)
   const drag = useDragScroll(strip)
@@ -32,7 +34,7 @@ export function SiteStrip({ sources, shown, active, onChoose, onAdd }: Props) {
           <span className="panel-art" aria-hidden="true">
             {art[source.id]?.pictures.map((picture, index) => <img key={index} src={picture} alt="" draggable={false} />)}
           </span>
-          <span className="panel-label"><bdi>{shortName(source.name)}</bdi><small>{source.novels && 'Novels · '}{LANGUAGE_NAME[source.language]}</small></span>
+          <span className="panel-label"><bdi>{shortName(source.name)}</bdi><small>{(source.novels || novels) && 'Novels · '}{LANGUAGE_NAME[source.language]}</small></span>
         </button>
       ))}
       <button type="button" className="panel is-add" data-testid="add-site" aria-label="Add a site" onClick={onAdd}>

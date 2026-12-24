@@ -247,7 +247,7 @@ ok(await page.locator('.series-card').count() === 3, `three works on the shelf, 
 await openSites(page)
 await page.click('.sites-languages button:has-text("Novels")')
 const novelSites = await page.locator('[data-testid=source-tab]').allTextContents()
-ok(novelSites.length === 2 && novelSites.every((name) => /Novels/.test(name)), `sites for novels have a place of their own: ${novelSites}`)
+ok(novelSites.length === 3 && novelSites.every((name) => /Novels/.test(name)), `sites for novels have a place of their own: ${novelSites}`)
 await until(async () => await page.locator('.work').count() === 6)
 ok(/الفصل 40 · 1 hour ago/.test(await words(page, '.work .work-line')), `the newest chapter and its time stand under a work: ${await words(page, '.work .work-line')}`)
 await page.locator('#works-title').scrollIntoViewIfNeeded()

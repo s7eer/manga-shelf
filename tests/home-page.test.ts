@@ -1,9 +1,10 @@
 /** The rules of the front page of the day: names, numbers, sizes, days and what is new. */
 import { describe, expect, it } from 'vitest'
 import type { Chapter, Library, Series } from '../src/shared/types'
-import { clockOf, closedAt, dayOf, daysAgo, frontRow, hasCorner, inkOf, nearness, setName, shortNumber, shortTitle, sideOf, sidesOf, wallOf, widthOf } from '../src/renderer/src/home/day-page'
+import { clockOf, closedAt, dayOf, daysAgo, frontRow, hasCorner, inkOf, nearness, setName, shortNumber, shortTitle, wallOf, widthOf } from '../src/renderer/src/home/day-page'
+import { sideOf, sidesOf } from '../src/renderer/src/home/framing'
 import { homeNews, isOpenNow } from '../src/renderer/src/home/home-news'
-import { lightOf, lookByEye, lookFor } from '../src/renderer/src/home/looks'
+import { lookByEye, lookFor } from '../src/renderer/src/home/looks'
 import { nextUp } from '../src/shared/next-up'
 
 const chapter = (number: number, label = `Chapter ${number}`): Chapter => ({ key: String(number), number, label, file: `${number}`, variants: [] })
@@ -155,10 +156,6 @@ describe('where to look in a picture', () => {
       expect(Math.abs(x - (from + 12) / 1.9)).toBeLessThan(8)
       expect(Math.abs(far[0] - x)).toBeGreaterThan(30)
     }
-  })
-  it('knows how bright it is, and a colour of its own', () => {
-    expect(lightOf(new Uint8ClampedArray([0, 0, 0, 255, 255, 255, 255, 255]))).toEqual({ light: 0.5, own: 'rgb(185 190 200)' })
-    expect(lightOf(new Uint8ClampedArray([250, 60, 30, 255])).own).toBe('rgb(250 60 30)')
   })
   it('was set by eye for a picture, not for a work', () => {
     expect(lookByEye('https://s4.anilist.co/file/anilistcdn/media/manga/banner/30002-3TuoSMl20fUX.jpg')?.x).toBe(62)

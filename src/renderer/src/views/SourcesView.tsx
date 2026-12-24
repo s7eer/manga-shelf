@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import type { SourceId, SourceInfo } from '../../../shared/sources'
+import { hasNovels, type SourceId, type SourceInfo } from '../../../shared/sources'
 import { AddSiteDialog } from '../components/AddSiteDialog'
 import { SiteMenu } from '../components/SiteMenu'
 import { FoundWorks } from '../sites/FoundWorks'
@@ -15,11 +15,11 @@ import { useAllSitesSearch } from '../state/all-sites'
 import { hasBackend, useLibrary } from '../state/library'
 import { useSourceList } from '../state/sources'
 
-/** Which sites the strip shows: those in one language, or the ones for novels. */
+/** Which sites the strip shows: those in one language, or the ones with novels. A site that has comics too shows its novels alone there. */
 type Group = SourceInfo['language'] | 'novels'
 const GROUPS: Group[] = ['ar', 'en', 'multi', 'novels']
 const GROUP_NAME: Record<Group, string> = { ...LANGUAGE_NAME, novels: 'Novels' }
-const isIn = (group: Group | null) => (source: SourceInfo): boolean => !group || (group === 'novels' ? !!source.novels : source.language === group)
+const isIn = (group: Group | null) => (source: SourceInfo): boolean => !group || (group === 'novels' ? hasNovels(source) : source.language === group)
 
 interface Shown { site: SourceId | null; group: Group | null; query: string; scope: Scope }
 /** What was on screen last. Opening a work and coming back lands on the same site and search. */
@@ -38,10 +38,11 @@ export function SourcesView({ initialSourceId }: { initialSourceId?: SourceId })
   const change = (next: Partial<Shown>) => setShown((old) => ({ ...old, ...next }))
   useEffect(() => { last = shown }, [shown])
 
-  // Sites for novels have their place at the end of the strip.
-  const ofGroup = (group: Group | null) => sources.filter(isIn(group)).sort((a, b) => Number(!!a.novels) - Number(!!b.novels))
+  // Sites for novels have their place at the end of the strip; among novels they are the first.
+  const ofGroup = (group: Group | null) => sources.filter(isIn(group)).sort((a, b) => (Number(!!a.novels) - Number(!!b.novels)) * (group === 'novels' ? -1 : 1))
   const strip = ofGroup(shown.group)
   const active = sources.find((source) => source.id === shown.site) ?? null
+  const onlyNovels = shown.group === 'novels' && !!active?.alsoNovels
 
   // Pick the first site when none was chosen yet, or when the one on screen was removed.
   // A site that was just added is not in the list yet: that is not a removal.
@@ -86,12 +87,12 @@ export function SourcesView({ initialSourceId }: { initialSourceId?: SourceId })
               ))}
             </div>
           )}
-          <SiteStrip sources={sources} shown={strip} active={shown.site} onChoose={choose} onAdd={() => setAdding('new')} />
+          <SiteStrip sources={sources} shown={strip} novels={shown.group === 'novels'} active={shown.site} onChoose={choose} onAdd={() => setAdding('new')} />
           {!shown.query && <NewChapters sources={sources} />}
           {!shown.query && <ReadingRows reading={reading.onSites} sources={sources} />}
           {active && (
             <SiteWorks
-              key={`${active.id} ${moves}`} site={active} query={shown.query} reading={reading} onClear={() => search('', shown.scope)}
+              key={`${active.id} ${moves}`} site={active} query={shown.query} onlyNovels={onlyNovels} reading={reading} onClear={() => search('', shown.scope)}
               options={active.added && <SiteMenu key={active.id} site={active} onMove={() => setAdding('move')} onRemoved={() => { forgetSite(active.id); change({ site: null }) }} />}
             />
           )}

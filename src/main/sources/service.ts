@@ -157,21 +157,22 @@ export class SourceService {
     return [...this.connectors.values()].map((connector) => connector.info)
   }
 
-  async browse(sourceId: string, page: number): Promise<LookupResult<SourceListing>> {
+  /** One page of a site's works; `only` leaves the novels of a site that has both. */
+  async browse(sourceId: string, page: number, only?: 'novel'): Promise<LookupResult<SourceListing>> {
     const connector = this.connector(sourceId)
     if (!connector) return siteFailure('not-found')
     return this.run(async () => {
-      const listing = this.clean(await connector.browse(page))
+      const listing = this.clean(await connector.browse(page, connector.info.alsoNovels ? only : undefined))
       this.noteImages(connector, listing.items.map((item) => item.thumbnail))
       return listing
     })
   }
 
-  async search(sourceId: string, query: string): Promise<LookupResult<SourceListing>> {
+  async search(sourceId: string, query: string, only?: 'novel'): Promise<LookupResult<SourceListing>> {
     const connector = this.connector(sourceId)
     if (!connector) return siteFailure('not-found')
     return this.run(async () => {
-      const listing = this.clean(await connector.search(query))
+      const listing = this.clean(await connector.search(query, connector.info.alsoNovels ? only : undefined))
       this.noteImages(connector, listing.items.map((item) => item.thumbnail))
       return listing
     })
@@ -207,6 +208,7 @@ export class SourceService {
     return this.run(async () => this.clean(await (connector.newest?.() ?? connector.browse(1))))
   }
 
+  /** Every chapter there is text. On a site with both, the chapter itself says so (SourceChapterPages.text). */
   isNovelSite(sourceId: string): boolean {
     return this.connector(sourceId)?.info.novels === true
   }

@@ -155,8 +155,9 @@ html:has(.home) { scrollbar-gutter: stable; }
 .is-flipped .pic-dark::before { inset: -1px -30% -1px auto; transform-origin: 100% 0; }
 .pic-no { position: absolute; inset: 0; color: var(--soft); font: 400 var(--f)/calc(2 * var(--h) - .872 * var(--f)) var(--display); text-indent: calc(var(--f) * -.031); white-space: nowrap; }     /* its foot stands on the foot of the picture */
 .is-there .pic-no {
-  /* What is black in the picture takes some of the work's own colour, then a dark picture gets more light. */
-  --lift: linear-gradient(color-mix(in srgb, var(--own) 20%, var(--black)) 0 0);
+  /* What is black in the picture takes some of the work's own colour, then a dark one gets more light: as much as this
+     number needs over its piece of the picture (home/number-light.ts). */
+  --lift: linear-gradient(var(--raise) 0 0);
   --light: linear-gradient(color-mix(in srgb, var(--white) var(--dodge), var(--black)) 0 0);
   background: var(--light), var(--lift), var(--art) var(--x) var(--y) / var(--bw) var(--bh) no-repeat;
   background-blend-mode: color-dodge, screen, normal;

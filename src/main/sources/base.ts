@@ -83,11 +83,12 @@ export interface SourceConnector {
    * (the site itself plus any image/CDN hosts it uses).
    */
   readonly imageHostSuffixes: string[]
-  browse(page: number): Promise<SourceListing>
-  search(query: string): Promise<SourceListing>
+  /** `only` is asked of a site that has comics and novels (`info.alsoNovels`): its novels alone. */
+  browse(page: number, only?: 'novel'): Promise<SourceListing>
+  search(query: string, only?: 'novel'): Promise<SourceListing>
   details(mangaUrl: string): Promise<SourceMangaDetails>
   chapterPages(chapterUrl: string): Promise<SourceChapterPages>
-  /** Sites of novels: the text of one chapter. */
+  /** Sites with novels: the text of one chapter. */
   novelChapter?(chapterUrl: string): Promise<NovelText>
   /** The works that changed last with the time of their newest chapter, when the first page of the catalog is not that. */
   newest?(): Promise<SourceListing>
@@ -166,8 +167,8 @@ export abstract class BaseConnector implements SourceConnector {
     return this.bases[this.baseIndex] ?? ''
   }
 
-  abstract browse(page: number): Promise<SourceListing>
-  abstract search(query: string): Promise<SourceListing>
+  abstract browse(page: number, only?: 'novel'): Promise<SourceListing>
+  abstract search(query: string, only?: 'novel'): Promise<SourceListing>
   abstract details(mangaUrl: string): Promise<SourceMangaDetails>
   abstract chapterPages(chapterUrl: string): Promise<SourceChapterPages>
 

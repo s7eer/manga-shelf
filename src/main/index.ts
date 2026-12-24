@@ -1497,15 +1497,17 @@ function registerSourceIpc(): void {
   ipcMain.handle('sources:list', () => sourceService.list())
   registerSiteIpc(ipcMain, () => siteManager, () => mainWindow?.webContents.send('sites:changed'))
 
-  ipcMain.handle('sources:browse', (_event, raw: unknown, page: unknown) =>
-    guard(async () => sourceService.browse(typeof raw === 'string' ? raw : '', typeof page === 'number' ? page : 1))
+  /** On a site with comics and novels: its novels alone. */
+  const kindAsked = (only: unknown): 'novel' | undefined => (only === 'novel' ? only : undefined)
+  ipcMain.handle('sources:browse', (_event, raw: unknown, page: unknown, only: unknown) =>
+    guard(async () => sourceService.browse(typeof raw === 'string' ? raw : '', typeof page === 'number' ? page : 1, kindAsked(only)))
   )
 
-  ipcMain.handle('sources:search', (_event, raw: unknown, query: unknown) =>
+  ipcMain.handle('sources:search', (_event, raw: unknown, query: unknown, only: unknown) =>
     guard(async () => {
       const text = typeof query === 'string' ? query.trim() : ''
       if (!text) return { ok: false, error: 'not-found', message: 'Type something to search for.' } satisfies LookupResult<never>
-      return sourceService.search(typeof raw === 'string' ? raw : '', text)
+      return sourceService.search(typeof raw === 'string' ? raw : '', text, kindAsked(only))
     })
   )
 
@@ -1670,12 +1672,12 @@ if (!hasInstanceLock) {
         saved: savedChapters,
         discard: (folder) => shell.trashItem(folder),
         // A novel's chapter is text: the app keeps it itself.
-        saveText: (sourceId, chapterUrl) => (sourceService.isNovelSite(sourceId)
+        saveText: (sourceId, chapterUrl, novel) => (novel || sourceService.isNovelSite(sourceId)
           ? sourceService.novelChapter(sourceId, chapterUrl, { pin: true })
           : null),
         chapterPages: async (sourceId, chapterUrl) => {
           const result = await sourceService.chapterPages(sourceId, chapterUrl, { fresh: true })
-          return result.ok ? { ok: true, images: result.value.images } : result
+          return result.ok ? { ok: true, images: result.value.images, text: result.value.text } : result
         },
         fetchImage: (url) => sourceService.fetchImageBytes(url, RANK.download),
         onJobs: (jobs) => {
