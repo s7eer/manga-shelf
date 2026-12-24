@@ -164,4 +164,25 @@ describe('marking chapters by hand', () => {
     const fresh = { ...library, read: {} }
     expect(unmarkChapters(markChapters(fresh, 'work', ['1'], true), 'work', fresh, markChapters(fresh, 'work', ['1'], true)).read).toEqual({})
   })
+
+  it('leaves a chapter that was finished, and one that arrived, while the notice was there', () => {
+    const marked = markChapters(library, 'work', keys(1, 5), true)
+    const since = { ...marked, read: { work: [...marked.read.work, '6'] }, series: [withChapters(marked.series[0], [...work.chapters, chapter(11)], 40 * DAY)] }
+    const back = unmarkChapters(since, 'work', library, marked)
+    expect(back.read.work).toEqual(['2', '6'])
+    expect(back.series[0].newChapters).toEqual(['3', '9', '11'])
+    // The marked chapter was read to its end meanwhile, page by page: that is no mark of ours to take back twice.
+    const cleared = markChapters(library, 'work', ['2'], false)
+    expect(unmarkChapters(cleared, 'work', library, cleared).read).toEqual(library.read)
+  })
+
+  it('can be taken back twice, whichever notice is pressed first', () => {
+    const first = markChapters(library, 'work', keys(1, 5), true)
+    const second = markChapters(first, 'work', keys(1, 8), true)
+    expect(second.progress.work.chapterKey).toBe('8')
+    for (const back of [
+      unmarkChapters(unmarkChapters(second, 'work', library, first), 'work', first, second),
+      unmarkChapters(unmarkChapters(second, 'work', first, second), 'work', library, first)
+    ]) expect([back.read, back.progress, back.series[0].newChapters]).toEqual([library.read, library.progress, ['3', '9']])
+  })
 })

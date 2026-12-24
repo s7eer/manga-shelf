@@ -8,6 +8,7 @@ import {
   anilistCacheFresh,
   anilistProgressStatus,
   anilistSyncTarget,
+  isOngoing,
   highestFinishedWholeChapter,
   normalizeAniListMetadata,
   parseAniListEntry,
@@ -243,6 +244,13 @@ describe('finished chapters to AniList progress', () => {
     expect(allChaptersRead([1, 2.5], ['1', '2.5'])).toBe(true)
     expect(anilistSyncTarget({ seriesId: 's', mediaId: 1, chapterNumbers: [1, 2], readKeys: ['1', '2'], totalChapters: 2 }))
       .toEqual({ progress: 2, status: 'COMPLETED' })
+  })
+
+  it('does not call a story read that still goes on: who is up to date is not done', () => {
+    const upToDate = { seriesId: 's', mediaId: 1, chapterNumbers: [1, 2], readKeys: ['1', '2'], totalChapters: null }
+    expect(anilistSyncTarget({ ...upToDate, ongoing: true })).toEqual({ progress: 2, status: 'CURRENT' })
+    expect(anilistSyncTarget(upToDate)).toEqual({ progress: 2, status: 'COMPLETED' })
+    expect(['RELEASING', 'HIATUS', 'NOT_YET_RELEASED', 'FINISHED', 'CANCELLED', null].filter(isOngoing)).toEqual(['RELEASING', 'HIATUS', 'NOT_YET_RELEASED'])
   })
 
   it('knows when the weekly cache is fresh', () => {

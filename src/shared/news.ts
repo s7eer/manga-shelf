@@ -30,13 +30,17 @@ export function newCount({ chapters, newChapters }: Pick<Series, 'chapters' | 'n
   return chapters.filter(({ key }) => marked.has(key)).length
 }
 
-/** The series with these chapters marked new, in reading order; marks of chapters that are away stand at the end. */
-export function withNews(series: Series, keys: readonly string[], now = Date.now()): Series {
+/** The series with these marks too, in reading order; those of chapters that are away stand at the end. */
+export function withMarks(series: Series, keys: readonly string[]): Series {
   if (!keys.length) return series
   const marked = new Set([...(series.newChapters ?? []), ...keys])
   const here = series.chapters.flatMap(({ key }) => (marked.delete(key) ? [key] : []))
-  return { ...series, newChapters: [...here, ...marked], chaptersAt: now }
+  return { ...series, newChapters: [...here, ...marked] }
 }
+
+/** The series with chapters that arrived now and are news. */
+export const withNews = (series: Series, keys: readonly string[], now = Date.now()): Series =>
+  keys.length ? { ...withMarks(series, keys), chaptersAt: now } : series
 
 /**
  * The series with a fresh list of chapters. Those that were not there before, under any name, are marked

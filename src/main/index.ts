@@ -1247,7 +1247,8 @@ function normalizeProgressInput(raw: unknown): AniListProgressInput | null {
     readKeys,
     totalChapters: typeof value.totalChapters === 'number' && Number.isSafeInteger(value.totalChapters) && value.totalChapters > 0
       ? value.totalChapters
-      : null
+      : null,
+    ongoing: value.ongoing === true
   }
 }
 
