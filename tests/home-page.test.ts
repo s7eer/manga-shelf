@@ -1,7 +1,7 @@
 /** The rules of the front page of the day: names, numbers, sizes, days and what is new. */
 import { describe, expect, it } from 'vitest'
 import type { Chapter, Library, Series } from '../src/shared/types'
-import { clockOf, closedAt, dayOf, daysAgo, frontRow, hasCorner, inkOf, nearness, setName, shortNumber, shortTitle, sideOf, wallOf, widthOf } from '../src/renderer/src/home/day-page'
+import { clockOf, closedAt, dayOf, daysAgo, frontRow, hasCorner, inkOf, nearness, setName, shortNumber, shortTitle, sideOf, sidesOf, wallOf, widthOf } from '../src/renderer/src/home/day-page'
 import { homeNews, isOpenNow } from '../src/renderer/src/home/home-news'
 import { lightOf, lookByEye, lookFor } from '../src/renderer/src/home/looks'
 import { nextUp } from '../src/shared/next-up'
@@ -58,6 +58,20 @@ describe('the numbers', () => {
       const half = Math.min(0.075 * full, free / 2)
       if (zoom < 1.3) expect(flip ? face + half <= free + 0.002 : face - half >= black + lean - 0.002).toBe(true)
     }
+  })
+})
+
+describe('two books on one line', () => {
+  const place = (x: number, wide: number, digits: number) => ({ seen: { x, ratio: 4.75 }, size: { column: 'pair' as const, wide, high: 0.168, size: 0.17 }, black: digits * 0.15 + 0.016 })
+  it('never have their numbers side by side: 848 and 73 were read as 84,873', () => {
+    for (let a = 5; a < 100; a += 5) for (let b = 5; b < 100; b += 5) {
+      const [left, right] = sidesOf(place(a, 0.58, 3), place(b, 0.42, 2))
+      expect(left.flip && !right.flip, `faces at ${a} and ${b}`).toBe(false)
+    }
+  })
+  it('the right one turns, and a book that is fine as it is stays', () => {
+    expect(sidesOf(place(20, 0.58, 3), place(47, 0.42, 2)).map(({ flip }) => flip)).toEqual([true, true])
+    expect(sidesOf(place(80, 0.58, 3), place(80, 0.42, 2)).map(({ flip }) => flip)).toEqual([false, false])
   })
 })
 

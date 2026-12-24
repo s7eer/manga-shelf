@@ -105,15 +105,16 @@ html:has(.home) { scrollbar-gutter: stable; }
 .wall {
   --gap: var(--s4);
   --content: calc(100cqw - var(--in) - var(--out));
-  --left: calc((var(--content) - var(--gap)) * .62);
-  --right: calc(var(--content) - var(--gap) - var(--left));
+  --between: var(--gap);
+  --left: calc((var(--content) - var(--between)) * .62);
+  --right: calc(var(--content) - var(--between) - var(--left));
   --pair: calc(var(--left) - var(--gap));
   --row: calc(var(--s3) + .35cqw);
   position: relative;
   z-index: 2;                 /* above the shadow of the book */
   display: grid;
   grid-template-columns: var(--left) var(--right);
-  gap: var(--s5) var(--gap);
+  gap: var(--s5) var(--between);
   margin: 0;
   padding: calc(var(--s5) + .4cqw) var(--out) 0 var(--in);
   pointer-events: none;       /* the foot of the book hangs in here and has to stay within reach */
@@ -122,6 +123,8 @@ html:has(.home) { scrollbar-gutter: stable; }
 .wall-left, .wall-right { display: flex; flex-direction: column; gap: var(--row); min-width: 0; }
 /* The foot of the book hangs in here. What stands beside starts under it. */
 .wall-right { margin-block-start: calc(var(--lead-h) * .262); }
+/* The list begins with numbers, and the books beside it may end with one: they are kept apart. */
+.wall.has-news { --between: calc(var(--s6) + .6cqw); }
 .wall.has-no-books { grid-template-columns: var(--left); }
 .has-no-books .wall-right { margin: 0; }
 .pair { display: flex; gap: var(--gap); }

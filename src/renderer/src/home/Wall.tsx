@@ -13,9 +13,9 @@ import { useWorkCover } from '../pdf/thumbnails'
 import { readSet, useLibrary } from '../state/library'
 import { useNav, type Route } from '../state/nav'
 import { webImageSrc } from '../state/sources'
-import { APART, clamp, clockOf, dayOf, daysAgo, inkOf, shortNumber as numberOf, shortTitle, sideOf, wallOf, type Size } from './day-page'
+import { APART, clamp, clockOf, dayOf, daysAgo, inkOf, shortNumber as numberOf, shortTitle, sideOf, sidesOf, wallOf, type Side, type Size } from './day-page'
 import { homeNews, isOpenNow, type HomeNews } from './home-news'
-import { useArt, useMissingArt, type Art } from './key-art'
+import { useArt, useMissingArt, useSeen, type Art } from './key-art'
 import { placeOf } from './place'
 import { Fresh, Strokes } from './Ticks'
 
@@ -44,14 +44,13 @@ const artVars = (art: Art | null): Record<string, string | number> => (art
   ? { '--art': `url("${art.url}")`, '--ar': art.ratio, '--fx': art.x / 100, '--fy': art.y / 100, '--own': art.own, '--dodge': `${Math.round((1 - 1 / clamp(1, 0.4 / Math.max(0.05, art.light), 2)) * 100)}%` }
   : { '--ar': 4.75, '--fx': 0.5, '--fy': 0.5, '--own': 'var(--soft)', '--dodge': '0%' })
 
-function Tile({ book, size, turn, now }: { book: Book; size: Size; turn: number; now: number }) {
+function Tile({ book, size, side: { zoom, flip }, turn, now }: { book: Book; size: Size; side: Side; turn: number; now: number }) {
   const { navigate } = useNav()
   const { removeSeries } = useLibrary()
   const { series, next, no, news, readAt } = book
   const ref = useRef<HTMLButtonElement>(null)
   const art = useArt(series, useWorkCover(series, ref))
   const ink = no ? inkOf(no) : 0
-  const { zoom, flip } = sideOf(art ?? { x: 50, ratio: 4.75 }, size.wide, size.high, no ? size.size * ink + APART : 0)
   const place = placeOf(next)
   const large = turn === 0
   const came = news && <><Fresh />{`New ${daysAgo(news.time, now) < 2 ? dayOf(news.time, now).toLowerCase() : `on ${dayOf(news.time, now)}`}, ${clockOf(news.time)}`}</>
@@ -133,6 +132,7 @@ export function Wall({ lead, now }: { lead: Series; now: number }) {
   const news = useMemo(() => homeNews(library, now), [library.news, library.followed, library.series, library.progress, now]) // eslint-disable-line react-hooks/exhaustive-deps
   const books = useMemo(() => booksOf(library, lead.id), [library.series, library.progress, library.read, lead.id]) // eslint-disable-line react-hooks/exhaustive-deps
   const since = library.progress[lead.id]?.updatedAt ?? 0
+  const seen = useSeen()
 
   // A new chapter that can be read now comes first and large. Then the books, by when they were put down.
   const open = news.flatMap((entry): Book[] => {
@@ -151,9 +151,21 @@ export function Wall({ lead, now }: { lead: Series; now: number }) {
   if (!tiles.length && !list.length) return null
   const fresh = news.filter((entry) => entry.time > since).reduce((sum, entry) => sum + entry.count, 0)
   const wide = Math.max(0.6, ...list.map((entry) => (entry.no && entry.no.length <= 5 ? inkOf(entry.no) : 0) * freshness(daysAgo(entry.time, now))))
-  const draw = ({ one, size }: { one: Book; size: Size }) => <Tile key={one.series.id} book={one} size={size} turn={tiles.findIndex((tile) => tile.one === one)} now={now} />
+  // No two numbers stand side by side: the two books on one line, and what stands beside them in the other column.
+  const places = tiles.map(({ one, size }) => ({ one, size, seen: seen(one.series), black: one.no ? size.size * inkOf(one.no) + APART : 0 }))
+  const sides = new Map<Book, Side>(places.map((place) => [place.one, sideOf(place.seen, place.size.wide, place.size.high, place.black)]))
+  const of = (tile: { one: Book } | null | undefined) => places.find((place) => place.one === tile?.one)
+  for (const [left, right] of [[wall.pair[0], wall.pair[1]], [wall.first, wall.beside[0]], [wall.pair.at(-1), wall.beside[1]]]) {
+    const [a, b] = [of(left), of(right)]
+    if (!a?.black || !b?.black) continue
+    // The one on the left stays as it was set before: it may already have made room for its own neighbour.
+    const [first, second] = sidesOf(a, b)
+    if (right === wall.pair[1]) sides.set(a.one, first)
+    if (sides.get(a.one)!.flip) sides.set(b.one, second)
+  }
+  const draw = ({ one, size }: { one: Book; size: Size }) => <Tile key={one.series.id} book={one} size={size} side={sides.get(one)!} turn={tiles.findIndex((tile) => tile.one === one)} now={now} />
   return (
-    <section className={`wall recent${wall.first ? '' : ' has-no-books'}`} aria-labelledby="wall-title">
+    <section className={`wall recent${wall.first ? '' : ' has-no-books'}${list.length ? ' has-news' : ''}`} aria-labelledby="wall-title">
       <h2 className="sr-only" id="wall-title">Next up</h2>
       {wall.first && (
         <div className="wall-left">

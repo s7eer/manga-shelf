@@ -76,22 +76,54 @@ const FACE = 0.075
 /** The slope of the app's one angle. */
 const LEAN = 0.169
 
-/** Which side the number stands on and how close the picture comes, so that the black never covers the face. All in widths of the place. */
-export function sideOf({ x, ratio }: { x: number; ratio: number }, wide: number, high: number, black: number): { zoom: number; flip: boolean } {
+/** What has to be known of a picture to set a number beside its face. */
+export interface Seen { x: number; ratio: number }
+/** `flip`: the picture first and the number after it. `zoom`: how close the picture comes. */
+export interface Side { zoom: number; flip: boolean }
+
+/**
+ * How close the picture has to come so that the black does not cover the face, with the number on the left and on the
+ * right of it. Infinity where it does not go. All in widths of the place.
+ */
+function waysOf({ x, ratio }: Seen, wide: number, high: number, black: number): { left: number; right: number } {
   const lean = high * LEAN
   const free = wide - black - lean
-  for (let zoom = 1; zoom < 1.7; zoom += 0.05) {
+  const ways = { left: Infinity, right: Infinity }
+  // Closer than 1.65 times a picture is not brought only for this.
+  for (let step = 0; step < 14; step++) {
+    const zoom = 1 + step * 0.05
     const full = Math.max(wide, high * ratio) * zoom
     const half = Math.min(FACE * full, free / 2)
     const face = x / 100 * full
     // The nearest place the face can take in the free part, on the right of the number and on the left of it.
-    const right = clamp(wide - full, (black + lean / 2 + wide) / 2 - face, 0) + face
-    const left = clamp(wide - full, (wide - black - lean / 2) / 2 - face, 0) + face
-    const onRight = right - half >= black + lean - 0.001
-    const onLeft = left + half <= free + 0.001
-    if (onRight || onLeft) return { zoom, flip: onRight && onLeft ? x < 45 : onLeft }
+    const afterIt = clamp(wide - full, (black + lean / 2 + wide) / 2 - face, 0) + face
+    const beforeIt = clamp(wide - full, (wide - black - lean / 2) / 2 - face, 0) + face
+    if (ways.left === Infinity && afterIt - half >= black + lean - 0.001) ways.left = zoom
+    if (ways.right === Infinity && beforeIt + half <= free + 0.001) ways.right = zoom
   }
-  return { zoom: 1.3, flip: x < 45 }
+  return ways
+}
+const sideAt = (ways: { left: number; right: number }, flip: boolean): Side => {
+  const zoom = flip ? ways.right : ways.left
+  // Nowhere to go: a little closer, so that some of the face is left.
+  return { flip, zoom: zoom === Infinity ? 1.3 : zoom }
+}
+
+/** Which side the number stands on when nothing stands beside it: where the picture can stay as it is, and away from the face. */
+export function sideOf(seen: Seen, wide: number, high: number, black: number): Side {
+  const ways = waysOf(seen, wide, high, black)
+  return sideAt(ways, ways.left === ways.right ? seen.x < 45 : ways.right < ways.left)
+}
+
+/**
+ * The sides of two books that stand beside each other, the left one first. Two numbers that touch are read as one: 848 and
+ * 73 were "84,873". Then the right one shows its picture first; only where that would cover a face does the left one turn.
+ */
+export function sidesOf(left: { seen: Seen; size: Size; black: number }, right: { seen: Seen; size: Size; black: number }): [Side, Side] {
+  const [a, b] = [left, right].map(({ seen, size, black }) => ({ ways: waysOf(seen, size.wide, size.high, black), alone: sideOf(seen, size.wide, size.high, black) }))
+  if (!a.alone.flip || b.alone.flip) return [a.alone, b.alone]
+  if (b.ways.right === Infinity && a.ways.left < Infinity) return [sideAt(a.ways, false), b.alone]
+  return [a.alone, sideAt(b.ways, true)]
 }
 
 export type Column = 'left' | 'pair' | 'right'

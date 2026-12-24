@@ -74,7 +74,7 @@ Chosen by the owner on 2026-12-24 out of three clickable designs. Two rules set 
 | Part | Where | What to know |
 |---|---|---|
 | The book in front | `home/Lead.tsx` | The name is set as large as the window allows (`setName`), the picture begins just past it, and its face stands in the gap before the book. A novel, or a work that was not started, shows its closed book. |
-| The wall | `home/Wall.tsx` | `wallOf` shares out the space; `sideOf` puts the number on the side where no face is. A new chapter that can be read now comes first. |
+| The wall | `home/Wall.tsx` | `wallOf` shares out the space; `sideOf` puts the number on the side where no face is. Two numbers never stand side by side (`sidesOf`): 848 and 73 were read as 84,873, so the right book shows its picture first. A new chapter that can be read now comes first. |
 | What came out | `home/home-news.ts` | Seven days, one line for each work, from sites and from folders. A press goes on from the reader's own place, so it spoils nothing. |
 | The library | `library/LibraryShelf.tsx`, `components/SeriesCard.tsx` | In the order "Last read" the books share one floor, large to small. The cover goes on reading and opens at the reader's page (`home/page-inside.ts`), the name leads to the work. |
 

@@ -83,6 +83,21 @@ function lookAt(address: string, source: string, isCover: boolean): Promise<void
 export const bannerOf = (series: Series | null): string | null =>
   (series && (series.anilist?.more?.bannerUrl ?? known().works[series.id]?.banner)) || null
 
+/** What is known of the pictures of works at this moment: the wide one, or the cover that stands in for it. Looks again when more is known. */
+export function useSeen(): (series: Series) => { x: number; ratio: number } {
+  const [, again] = useState(0)
+  useEffect(() => {
+    const listener = () => again((turn) => turn + 1)
+    listeners.add(listener)
+    return () => { listeners.delete(listener) }
+  }, [])
+  return (series) => {
+    const banner = bannerOf(series)
+    const facts = banner && !broken.has(banner) ? known().pictures[banner] : undefined
+    return facts ?? { x: 50, ratio: banner ? 4.75 : 0.68 }
+  }
+}
+
 /** What to draw for a work. Null while nothing is known of its picture. `cover` = the address its cover has on this page. */
 export function useArt(series: Series | null, cover: string | null): Art | null {
   const [, again] = useState(0)

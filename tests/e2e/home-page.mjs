@@ -83,6 +83,13 @@ ok(await tile('Lanterns').getAttribute('title') === 'Tower Story - Part 8 - Lant
 const row = page.locator('[data-testid=home-news]')
 ok(await row.count() === 1 && await row.locator('.came-no').textContent() === '4' && /Today/.test(await row.textContent()) && /2 new, you are at 1/.test(await row.textContent()), `what is still ahead is a line in the list: ${(await row.textContent()).replace(/\s+/g, ' ')}`)
 ok(/^Three since you closed the book$/.test(await text('.came-top p')), await text('.came-top p'))
+// Two numbers that stand side by side are read as one.
+const numbers = await page.locator('.pair .pic-no').evaluateAll((all) => all.map((one) => {
+  const pic = one.closest('.pic').getBoundingClientRect(), range = document.createRange(); range.selectNodeContents(one)
+  const wide = range.getBoundingClientRect().width
+  return one.closest('.tile').matches('.is-flipped') ? [pic.right - wide, pic.right] : [pic.left, pic.left + wide]
+}))
+ok(numbers.length === 2 && numbers[1][0] - numbers[0][1] > 60, `between the numbers of two books on one line stands a picture (${Math.round(numbers[1][0] - numbers[0][1])} px)`)
 await page.mouse.move(5, 5); await page.waitForTimeout(700); await shot(page, 'home-page')
 const dark = () => tile('Lanterns').locator('.pic-dark').evaluate((element) => new DOMMatrix(getComputedStyle(element).transform).m41)
 const before = await dark()
