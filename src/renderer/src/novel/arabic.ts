@@ -1,9 +1,9 @@
 import { novelRefKey, type NovelRef, type NovelTranslateReply, type NovelTranslation } from '../../../shared/novel'
 import { textHash } from '../../../shared/text-hash'
-import type { TranslatorId } from '../../../shared/translate'
+import { WRITES_ALONG, type TranslatorId } from '../../../shared/translate'
 import { friendlyMessage } from '../pdf/sources'
 import { hasBackend } from '../state/library'
-import { before, match, numbered } from './arabic-text'
+import { after, before, match, numbered, sent } from './arabic-text'
 import type { Laid } from './laid'
 import { enoughFor, needsTranslating, nextPart } from './parts'
 import { respelled } from './respell'
@@ -40,6 +40,8 @@ export interface TranslateJob {
 const NOTHING: ChapterArabic = { lines: {}, edition: 0, done: 0, need: 0, working: false, resting: false, failure: null }
 /** How often a resting chapter looks where the reader is. */
 const LOOK_MS = 1500
+/** Short lines arrive many a second: they are put on the page together, this often. */
+const DRAW_MS = 250
 
 class NovelArabic {
   private chapters = new Map<string, ChapterArabic>()
@@ -143,9 +145,36 @@ class NovelArabic {
     const id = novelRefKey(ref)
     const job = (this.job = { id, stopped: false, wake: () => {} })
     const texts = numbered(laid)
+    const written = sent(laid)
     const lines: Record<number, string> = { ...this.chapter(id).lines }
     const names: Record<string, string> = { ...this.kept.get(id)?.names }
     let failure: ChapterArabic['failure'] = null
+    /** The part that is being translated, empty between two of them, and whether some of it is there that was not kept yet. */
+    let part: number[] = []
+    let arrived = false
+    let drawing = 0
+    const draw = (): void => {
+      window.clearTimeout(drawing)
+      drawing = 0
+      this.count(id, texts, lines, { working: true })
+    }
+    const keep = (): Promise<void> => {
+      const kept: NovelTranslation = {
+        version: 1, count: laid.paragraphs.length, paragraphs: { ...lines }, names: { ...names },
+        marks: Object.fromEntries(Object.keys(lines).map((n) => [n, textHash(texts[Number(n)])]))
+      }
+      this.kept.set(id, kept)
+      arrived = false
+      return window.mangaShelf.saveNovelTranslation(id, kept)
+    }
+    // Its paragraphs are on the page as soon as they are written, not when the whole part is.
+    const deaf = window.mangaShelf.onNovelArrival((arrival) => {
+      if (arrival.chapter !== id || !part.length) return
+      if (arrival.paragraphs) for (const [index, arabic] of arrival.paragraphs) { if (part[index] !== undefined) lines[part[index]] = arabic }
+      else for (const n of part) delete lines[n]
+      arrived = arrival.paragraphs !== null
+      drawing ||= window.setTimeout(draw, DRAW_MS)
+    })
     this.count(id, texts, lines, { working: true, resting: false, failure: null })
     try {
       for (let first = true; !job.stopped && !this.waiting; first = false) {
@@ -157,30 +186,31 @@ class NovelArabic {
         }
         if (job.stopped || this.waiting || enoughFor(texts, done, at())) break
         if (this.chapter(id).resting) this.update(id, { resting: false })
-        const part = nextPart(texts, done, at(), first)
-        if (!part) break
-        const originals = part.map((n) => texts[n])
+        const next = nextPart(texts, done, at(), first && !WRITES_ALONG[translator])
+        if (!next) break
+        part = next
         const reply = await window.mangaShelf.translateNovel({
-          translator, work, chapter: id, title: `${work}, ${chapter}`, paragraphs: originals, before: before(lines, part[0])
+          translator, work, chapter: id, title: `${work}, ${chapter}`, paragraphs: next.map((n) => written[n]), before: before(lines, next[0]), after: after(texts, next[next.length - 1])
         })
+        // A paragraph may still be on its way behind the reply: it would be shown and not kept.
+        part = []
         if (!reply.ok) {
           if (reply.reason !== 'cancelled') failure = reply
+          // Stopped, or at a limit, in the middle of a part: the paragraphs that are there stay.
+          if (arrived) { draw(); await keep() }
           break
         }
-        part.forEach((n, index) => { lines[n] = reply.paragraphs[index] })
-        const together = originals.join('\n')
+        next.forEach((n, index) => { lines[n] = reply.paragraphs[index] })
+        const together = next.map((n) => texts[n]).join('\n')
         for (const { name, arabic } of reply.names) if (together.includes(name)) names[name] ??= arabic
-        const kept: NovelTranslation = {
-          version: 1, count: laid.paragraphs.length, paragraphs: { ...lines }, names: { ...names },
-          marks: Object.fromEntries(Object.keys(lines).map((n) => [n, textHash(texts[Number(n)])]))
-        }
-        this.kept.set(id, kept)
-        this.count(id, texts, lines, { working: true })
-        await window.mangaShelf.saveNovelTranslation(id, kept)
+        draw()
+        await keep()
       }
     } catch (error) {
       failure = { ok: false, reason: 'failed', message: friendlyMessage(error) }
     } finally {
+      deaf()
+      window.clearTimeout(drawing)
       this.job = null
       this.update(id, { working: false, resting: false, failure })
       // A limit or a missing sign-in stops the chapter that was to follow as well.

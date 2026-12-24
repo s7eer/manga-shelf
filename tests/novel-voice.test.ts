@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { NovelTranslation } from '../src/shared/novel'
+import { NOVEL_PART, type NovelTranslation } from '../src/shared/novel'
 import { textHash } from '../src/shared/text-hash'
+import { layOut } from '../src/renderer/src/novel/laid'
 import { respell, respelled } from '../src/renderer/src/novel/respell'
 import { RATES, Speaker, voiceName, voicesFor, type Mouth, type Script, type SpeakerStatus, type Spoken, type Voice } from '../src/renderer/src/novel/speaker'
 
@@ -197,6 +198,13 @@ describe('a name that was corrected', () => {
     expect(respell('نص', 'س', 'ص')).toBe('نص')
     expect(respell('أ+ب ثم أ+ب', 'أ+ب', 'ج')).toBe('ج ثم ج')
   })
+  it('is corrected behind "to the" as well, which is written as one word', () => {
+    const said = 'همست للدفتر، وللدفتر أذن. قال الدفتر: بالدفتر تُحفظ الديون.'
+    expect(respell(said, 'الدفتر', 'السجل')).toBe('همست للسجل، وللسجل أذن. قال السجل: بالسجل تُحفظ الديون.')
+    expect(respell(said, 'الدفتر', 'ليدجر')).toBe('همست لليدجر، ولليدجر أذن. قال ليدجر: بليدجر تُحفظ الديون.')
+    // A person whose name only begins like it: this is another one, Layan.
+    expect(respell('أعطاه لليان.', 'اليان', 'إليان', true)).toBe('أعطاه لليان.')
+  })
   it('stays corrected however often the chapter is looked at, and can be corrected again', () => {
     const kept: NovelTranslation = { version: 1, count: 2, paragraphs: { 1: 'قال سالم.', 2: 'لا أحد.' }, names: { Salem: 'سالم' } }
     const once = respelled(kept, [{ name: 'Salem', arabic: 'سليم' }, { name: 'Layan', arabic: 'ليان' }])
@@ -207,7 +215,7 @@ describe('a name that was corrected', () => {
 })
 
 describe('a kept translation and the text of today', async () => {
-  const { match, before } = await import('../src/renderer/src/novel/arabic-text')
+  const { match, before, after, sent, withItalics } = await import('../src/renderer/src/novel/arabic-text')
   const kept = (texts: string[], more: Partial<NovelTranslation> = {}): NovelTranslation => ({
     version: 1, count: texts.length - 1, paragraphs: Object.fromEntries(texts.map((text, n) => [n, `ع ${text}`])), marks: Object.fromEntries(texts.map((text, n) => [n, textHash(text)])), ...more
   })
@@ -224,5 +232,23 @@ describe('a kept translation and the text of today', async () => {
     expect(before(lines, 2)).toEqual(['أ'])
     expect(before(lines, 1)).toEqual([])
     expect(before(Object.fromEntries(Array.from({ length: 20 }, (_, n) => [n, String(n)])), 20)).toHaveLength(6)
+  })
+  it('sends what comes after a part along, as far as it is needed', () => {
+    const texts = ['Name', 'One.', '', 'Three.', 'x'.repeat(NOVEL_PART.after), 'Five.']
+    expect(after(texts, 0)).toBe(`One.\nThree.\n${'x'.repeat(NOVEL_PART.after)}`.slice(0, NOVEL_PART.after))
+    expect(after(texts, 4)).toBe('Five.')
+    expect(after(texts, 5)).toBe('')
+  })
+  it('marks the words in italics, which Arabic does not have, but not a whole paragraph', () => {
+    expect(withItalics('Status, I thought.', [[0, 6, 'i']])).toBe('<i>Status</i>, I thought.')
+    expect(withItalics('Not now, not here.', [[4, 7, 'i'], [4, 7, 'b'], [13, 17, 'i']])).toBe('Not <i>now</i>, not <i>here</i>.')
+    // Bold only, a comma, and a thought that is the whole paragraph: there the look says it.
+    expect(withItalics('Not now, not here.', [[0, 3, 'b'], [7, 8, 'i']])).toBe('Not now, not here.')
+    expect(withItalics('Why did he say that?', [[0, 20, 'i']])).toBe('Why did he say that?')
+    // One inside the other, as some books write them.
+    expect(withItalics('Not now, not here.', [[0, 7, 'i'], [4, 7, 'i']])).toBe('<i>Not now</i>, not here.')
+    expect(withItalics('a '.repeat(9999) + 'bc', [[0, 1, 'i']])).toHaveLength(20_000)
+    const laid = layOut({ title: 'x', lang: 'en', dir: 'ltr', blocks: [{ k: 'h', t: 'Rain' }, { k: 'p', t: 'Oh no, she thought.', m: [[0, 5, 'i']] }, { k: 'img', src: 'x' }, { k: 'break' }, { k: 'quote', t: 'Not now.', m: [[4, 7, 'i']] }] }, 'Chapter 1')
+    expect(sent(laid)).toEqual(['', 'Rain', '<i>Oh no</i>, she thought.', 'Not <i>now</i>.'])
   })
 })

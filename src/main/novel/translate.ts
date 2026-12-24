@@ -3,12 +3,14 @@ import { promises as fsp } from 'node:fs'
 import { join } from 'node:path'
 import {
   NOVEL_LIMITS, NOVEL_PART, cleanParagraph, readNovelTranslation,
-  type NovelTranslateReply, type NovelTranslateRequest, type NovelTranslation
+  type NovelArrival, type NovelTranslateReply, type NovelTranslateRequest, type NovelTranslation
 } from '../../shared/novel'
 import { TRANSLATOR_NAMES, cleanLine, isTranslator, readNames, type KnownName, type TranslatorId } from '../../shared/translate'
 import type { TextEngine } from '../translate-engine'
-import { namesIn, type WorkNames } from '../work-names'
+import { namesIn, readTeller, type Teller, type WorkNames } from '../work-names'
+import { cleanArabic } from './clean'
 import { novelText, type NovelQuestion } from './prompt'
+import { NovelStream } from './stream'
 
 const RUN_TIMEOUT_MS = 6 * 60_000
 /** One chapter is translated at a time, part after part; a second window of the reader may ask as well. */
@@ -29,7 +31,7 @@ export interface NovelTranslatorOptions {
 }
 
 /** An answer that is one, or what is wrong with it (said to the model when it is asked again). */
-export type NovelAnswer = { paragraphs: string[]; names: KnownName[] } | { wrong: string }
+export type NovelAnswer = { paragraphs: string[]; names: KnownName[]; teller: Teller | null } | { wrong: string }
 type Refused = Extract<NovelTranslateReply, { ok: false }>
 
 /** Translates the parts of a novel's chapter through the person's own AI program, and keeps the results. */
@@ -38,7 +40,8 @@ export class NovelTranslator {
 
   constructor(private readonly options: NovelTranslatorOptions) {}
 
-  async translate(raw: unknown): Promise<NovelTranslateReply> {
+  /** Translates one part. `onArrival` hears of its paragraphs while the rest is still being written, where the program allows it. */
+  async translate(raw: unknown, onArrival?: (arrival: NovelArrival) => void): Promise<NovelTranslateReply> {
     const request = readNovelRequest(raw)
     const { names, choice, engines } = this.options
     if (this.running.size >= MAX_AT_ONCE) return { ok: false, reason: 'busy', message: 'Another chapter is still being translated. Try again when it is done.' }
@@ -48,15 +51,26 @@ export class NovelTranslator {
     try {
       // Once one has been used it stays the one: signing out never moves a reader to the other account.
       if (!choice.get()) choice.set(request.translator)
-      const known = namesIn([request.title, ...request.paragraphs].join('\n'), await names.of(request.work))
-      const question: NovelQuestion = { ...request, names: known, notes: this.options.notes() }
-      const ask = (again?: string): Promise<NovelAnswer | Refused> => engines[request.translator]
-        .askText(novelText({ ...question, again }), (answer) => readNovelAnswer(answer, request.paragraphs.length), RUN_TIMEOUT_MS, control.signal)
+      const { title, paragraphs, before, after = '' } = request
+      const known = namesIn([title, ...paragraphs].join('\n'), await names.of(request.work))
+      const question: NovelQuestion = { title, paragraphs, before, after, names: known, teller: await names.teller(request.work), notes: this.options.notes() }
+      let stream = new NovelStream(paragraphs)
+      const listen = onArrival && ((piece: string | null): void => {
+        if (piece === null) { stream = new NovelStream(paragraphs); return }
+        const found = stream.read(piece)
+        if (found.length) onArrival({ chapter: request.chapter, paragraphs: found })
+      })
+      const ask = async (again?: string): Promise<NovelAnswer | Refused> => {
+        const answer = await engines[request.translator]
+          .askText(novelText({ ...question, again }), (value) => readNovelAnswer(value, paragraphs), RUN_TIMEOUT_MS, control.signal, listen)
+        if ('wrong' in answer) onArrival?.({ chapter: request.chapter, paragraphs: null })
+        return answer
+      }
       let answer = await ask()
       if ('wrong' in answer) answer = await ask(answer.wrong)
       if ('wrong' in answer) return { ok: false, reason: 'failed', message: `${program} left out part of the text, twice. What is already translated is kept. Try again.` }
       if ('ok' in answer) return answer
-      await names.add(request.work, mark(request.chapter), answer.names).catch(() => {})
+      await names.add(request.work, mark(request.chapter), answer.names, answer.teller).catch(() => {})
       return { ok: true, paragraphs: answer.paragraphs, names: [...known, ...answer.names] }
     } catch (error) {
       return { ok: false, reason: 'failed', message: `${program} could not be started. ${error instanceof Error ? error.message : ''}`.trim() }
@@ -135,7 +149,8 @@ export function readNovelRequest(value: unknown): NovelTranslateRequest {
     chapter: raw.chapter,
     title: cleanLine(raw.title)?.slice(0, TITLE_MAX) ?? '',
     paragraphs,
-    before: texts(raw.before).filter(Boolean).slice(-NOVEL_PART.before).map((text) => text.slice(0, 2000))
+    before: texts(raw.before).filter(Boolean).slice(-NOVEL_PART.before).map((text) => text.slice(0, 2000)),
+    after: cleanParagraph(raw.after).slice(0, NOVEL_PART.after)
   }
 }
 
@@ -151,24 +166,27 @@ function numbers(list: number[]): string {
   return runs.length > 1 ? `${runs.slice(0, -1).join(', ')} and ${runs.at(-1)}` : runs[0] ?? ''
 }
 
-/** A model's answer (an object, or its JSON text), held against the number of paragraphs it was asked for. Null when there is no answer. */
-export function readNovelAnswer(answer: unknown, count: number): NovelAnswer | null {
+/** A model's answer (an object, or its JSON text), held against the paragraphs it was asked for. Null when there is no answer. */
+export function readNovelAnswer(answer: unknown, asked: readonly string[]): NovelAnswer | null {
   if (answer === undefined || answer === null || answer === '') return null
   let value: unknown = answer
   if (typeof value === 'string') try { value = JSON.parse(value) } catch { value = null }
+  const count = asked.length
   const list = (value as { paragraphs?: unknown } | null)?.paragraphs
   const all = `Answer again with every paragraph from 1 to ${count}, each with its own number.`
   if (!Array.isArray(list)) return { wrong: `Your last answer was not in the form that was asked for. ${all}` }
   const found = new Map<number, string>()
   let twice = false
   for (const entry of list as ({ n?: unknown; arabic?: unknown } | null)[]) {
-    const text = cleanParagraph(entry?.arabic)
-    if (typeof entry?.n !== 'number' || !text) continue
+    if (typeof entry?.n !== 'number') continue
+    const text = cleanArabic(entry.arabic, asked[entry.n - 1])
+    if (!text) continue
     if (found.has(entry.n)) twice = true
     else found.set(entry.n, text)
   }
   const missing = Array.from({ length: count }, (_, index) => index + 1).filter((number) => !found.has(number))
   if (missing.length) return { wrong: `Your last answer left out ${missing.length === 1 ? 'paragraph' : 'paragraphs'} ${numbers(missing)}. ${all}` }
   if (twice || found.size > count) return { wrong: `Your last answer had more than ${count} paragraphs. ${all}` }
-  return { paragraphs: Array.from({ length: count }, (_, index) => found.get(index + 1)!), names: readNames((value as { names?: unknown }).names) }
+  const { names, teller } = value as { names?: unknown; teller?: unknown }
+  return { paragraphs: Array.from({ length: count }, (_, index) => found.get(index + 1)!), names: readNames(names), teller: readTeller(teller) }
 }

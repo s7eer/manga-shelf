@@ -83,14 +83,19 @@ export const novelRefKey = (ref: NovelRef): string =>
 
 /** What one request may hold: a chapter is translated in readable parts (see novel/parts.ts in the reader). */
 export const NOVEL_PART = {
-  /** Words of the first part, so there is something to read soon, and of every part after it. */
+  /**
+   * Words of a part: most chapters of web novels go in one piece, and nothing can go wrong between two. The first
+   * one is shorter where an answer only comes when it is finished (ChatGPT), so there is something to read soon.
+   */
+  words: 1800,
   firstWords: 600,
-  words: 1200,
-  paragraphs: 80,
+  paragraphs: 160,
   /** Characters accepted in one request: a single paragraph may be this long. */
   chars: 60_000,
   /** Arabic paragraphs before a part that are sent along, for the tone and who is speaking. */
-  before: 6
+  before: 6,
+  /** Letters of what comes after a part that are sent along, for who and what is meant at its end. */
+  after: 1500
 } as const
 
 /** Paragraphs sent in one request. The names of the work are added in the main process, which keeps them. */
@@ -106,12 +111,22 @@ export interface NovelTranslateRequest {
   paragraphs: string[]
   /** The last paragraphs before these, already in Arabic. */
   before: string[]
+  /** The beginning of what comes after these, as it was written. */
+  after?: string
 }
 
 export type NovelTranslateReply =
   /** `names`: every name of the work that was sent along or came back. */
   | { ok: true; paragraphs: string[]; names: KnownName[] }
   | { ok: false; reason: 'not-installed' | 'signed-out' | 'limit' | 'busy' | 'cancelled' | 'failed'; message: string }
+
+/** What has arrived of a part while the rest of it is still being written. */
+export interface NovelArrival {
+  /** The chapter of the request. */
+  chapter: string
+  /** Place in the request's list, and its Arabic. Null: the answer was wrong, what arrived of it does not count, and it is asked for again. */
+  paragraphs: [index: number, arabic: string][] | null
+}
 
 /** Kept per chapter: Arabic by paragraph number (0 is the chapter's name). Paragraphs not translated yet are missing. */
 export interface NovelTranslation {

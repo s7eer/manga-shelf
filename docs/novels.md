@@ -28,7 +28,23 @@ A novel is a series whose chapters have `kind: 'text'` (`src/shared/novel.ts`). 
 - Lit words (find, the sentence being read) use the CSS highlight API: the paragraphs themselves are never drawn again for it.
 
 ## Arabic (`arabic.ts`, `src/main/novel/translate.ts`)
-  words, then about 1,200, from the paragraph on screen on, each with the names and the six Arabic paragraphs before it.
+  screen on, each with the names, the six Arabic paragraphs before it, and about 250 words of what comes after it: "the captain" may only be called
+  "she" there, and Arabic has to know it before. A part has about 1,800 words and up to 160 paragraphs (`NOVEL_PART`), so most chapters of web novels
+  go whole and have no seam at all. Tried with 150 paragraphs and 2,900 words in one answer: nothing was left out, and the end was as good as the start.
+- **Paragraphs are shown while they are being written.** Claude Code hands its answer over in pieces (`--include-partial-messages`): `claudePieces` finds
+  them, `novel/stream.ts` reads each paragraph once its object is closed, `novel:arrival` brings it to the page. So the paragraphs come before the names
+  in the answer (`NOVEL_SCHEMA`), and the instructions say that somebody is waiting: without that line Claude thought for 20 seconds before a chapter with
+  a "system". The first paragraph is there 2 to 4 seconds after T, before it were 17 to 30. A part that is stopped, or cut off by a limit, keeps what
+  arrived; a wrong answer takes it back before it is asked for again. ChatGPT only answers at the end: its first part has 600 words (`WRITES_ALONG`).
+- **Who is a man and who is a woman** is kept in the names book beside the name (`gender`), and with it who says "I" in the telling (`teller`). Without
+  it the same captain was a man in one part and a woman in the next, and a chapter without a "she" was written around her ("then a hand of Iskel's
+  pressed the knife into mine"). It is what the story said last; the page of the names does not show it.
+- Words in italics go along between `<i>` and `</i>` (`withItalics`), because Arabic has none: a thought or a line of writing comes back in «», a
+  stressed word in other words. A whole paragraph in italics keeps its look instead.
+- The instructions (`prompt.ts`) were tried on real chapters on 2026-12-24, always the same paragraphs, compared without knowing which was which. The rule
+  to read each sentence like an Arab editor who does not know the original did most for the prose (preferred 13 times of 15), and costs nothing.
+  "Without planning or weighing it" in the line about waiting took that away again (5 against 4); "give every sentence its care when you come to it"
+  does not (12 against 1). Change a line there only with such a comparison.
 - Every paragraph goes and comes back with its number. An answer that leaves one out is asked for once more, then it is a plain error.
 - The text of a book is data: it goes through standard input as JSON, never into the instructions or onto a command line.
 - A chapter with more than 4,000 words to go is only kept that far ahead of the reader (`parts.ts`). The next chapter is prepared once half of this one
@@ -52,4 +68,4 @@ A novel is a series whose chapters have `kind: 'text'` (`src/shared/novel.ts`). 
 EPUB files, written from blocks by `tests/e2e/novel-fixtures.mjs`; the Arabic comes from a stand-in for Claude Code (`tests/fixtures/fake-novel.mjs`).
 
 ## Not built
-Emphasis inside a translated paragraph, a dictionary, notes, one list of all bookmarks, translated chapter names in the contents.
+Emphasis inside a translated paragraph (the translator says it in words), showing or correcting who is a man and who is a woman, a dictionary, notes, one list of all bookmarks, translated chapter names in the contents.

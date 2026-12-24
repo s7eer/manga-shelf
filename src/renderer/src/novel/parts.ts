@@ -2,7 +2,7 @@ import { NOVEL_PART } from '../../../shared/novel'
 import { countWords } from './laid'
 
 /**
- * How a chapter is cut for translation: parts of about a thousand words, each
+ * How a chapter is cut for translation: parts of up to two thousand words or so, each
  * following the one before it, from the paragraph that is being read on.
  */
 
@@ -34,22 +34,25 @@ export function enoughFor(texts: readonly string[], done: (n: number) => boolean
 
 /** What is left over after a part is taken along when it would be less than this much of a part. */
 const TAIL = 0.3
+/** So much before the paragraph on screen is translated with it: it is written in a few seconds, and there is one seam less. */
+const NEAR_WORDS = 300
 
 /**
  * The next paragraphs to send, or null when nothing is missing. `texts[n]` is paragraph n, with the
- * chapter's name at 0 ('' when it is paragraph 1 itself). `from` is the paragraph on screen: a short
- * chapter is taken from its start all the same.
+ * chapter's name at 0 ('' when it is paragraph 1 itself). `from` is the paragraph on screen. `blind`: nobody
+ * sees anything of this part before its end, and nothing is there yet. So it is short, and a short chapter goes whole.
  */
-export function nextPart(texts: readonly string[], done: (n: number) => boolean, from: number, first: boolean): number[] | null {
+export function nextPart(texts: readonly string[], done: (n: number) => boolean, from: number, blind: boolean): number[] | null {
   const missing: number[] = []
   for (let n = 0; n < texts.length; n++) if (texts[n] && !done(n) && needsTranslating(texts[n])) missing.push(n)
   if (!missing.length) return null
   const words = new Map(missing.map((n) => [n, countWords(texts[n])]))
   const sum = (list: number[]): number => list.reduce((total, n) => total + words.get(n)!, 0)
-  const whole = sum(missing)
+  const short = blind && sum(missing) <= 2 * NOVEL_PART.firstWords
+  const limit = blind && !short ? NOVEL_PART.firstWords : NOVEL_PART.words
+  const here = Math.max(0, missing.findIndex((n) => n >= from))
   // The chapter's name (0) goes with its first paragraph.
-  const start = whole <= NOVEL_PART.words || from <= 1 ? 0 : Math.max(0, missing.findIndex((n) => n >= from))
-  const limit = first && whole > NOVEL_PART.words ? NOVEL_PART.firstWords : NOVEL_PART.words
+  const start = short || sum(missing.slice(0, here)) <= NEAR_WORDS ? 0 : here
 
   const part: number[] = []
   let count = 0

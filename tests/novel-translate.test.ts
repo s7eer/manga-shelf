@@ -6,11 +6,12 @@ import type { AiRun } from '../src/main/ai-program'
 import { readClaude } from '../src/main/claude-code'
 import { readCodex } from '../src/main/codex'
 import { NOVEL_SCHEMA, novelPrompt, novelText, type NovelQuestion } from '../src/main/novel/prompt'
+import { cleanArabic } from '../src/main/novel/clean'
 import { NovelTranslator, readNovelAnswer, readNovelRequest } from '../src/main/novel/translate'
 import type { TextEngine } from '../src/main/translate-engine'
 import { claudeText, claudeTextArgs, type TextQuestion } from '../src/main/translate-prompt'
 import { WorkNames, namesIn } from '../src/main/work-names'
-import { cleanParagraph, readNovelTranslation, type NovelTranslation } from '../src/shared/novel'
+import { NOVEL_PART, cleanParagraph, readNovelTranslation, type NovelTranslation } from '../src/shared/novel'
 import type { TranslateReply, TranslatorId } from '../src/shared/translate'
 
 const folders: string[] = []
@@ -23,7 +24,9 @@ const folder = (): string => {
 
 const arabic = (count: number, first = 1) => Array.from({ length: count }, (_, index) => ({ n: index + first, arabic: `فقرة ${index + first}` }))
 const request = { translator: 'claude' as const, work: 'Mushoku', chapter: 'site:x:https://a/1', title: 'Mushoku, 1', paragraphs: ['One.', 'Two.', 'Three.'], before: [] }
-const question: NovelQuestion = { title: 'Work, Chapter 1', paragraphs: ['Hello.'], before: [], names: [], notes: '' }
+const question: NovelQuestion = { title: 'Work, Chapter 1', paragraphs: ['Hello.'], before: [], after: '', names: [], teller: null, notes: '' }
+/** As many paragraphs as were asked for: what stands in them does not matter here. */
+const asks = (count: number): string[] => Array.from({ length: count }, () => 'Words.')
 
 /** A translator whose program gives these answers, one after the other. */
 function make(answers: (unknown | TranslateReply)[]) {
@@ -45,26 +48,34 @@ function make(answers: (unknown | TranslateReply)[]) {
 
 describe('the answer of a model', () => {
   it('counts only with every paragraph, by its number', () => {
-    expect(readNovelAnswer({ paragraphs: arabic(3).reverse(), names: [{ name: 'Tokio', arabic: 'توكيو' }] }, 3))
-      .toEqual({ paragraphs: ['فقرة 1', 'فقرة 2', 'فقرة 3'], names: [{ name: 'Tokio', arabic: 'توكيو' }] })
-    expect(readNovelAnswer(JSON.stringify({ paragraphs: arabic(1), names: [] }), 1)).toEqual({ paragraphs: ['فقرة 1'], names: [] })
+    expect(readNovelAnswer({ paragraphs: arabic(3).reverse(), names: [{ name: 'Tokio', arabic: 'توكيو', gender: '-' }, { name: 'Eris', arabic: 'إيريس', gender: 'f' }], teller: { name: 'Eris', gender: 'f' } }, asks(3)))
+      .toEqual({ paragraphs: ['فقرة 1', 'فقرة 2', 'فقرة 3'], names: [{ name: 'Tokio', arabic: 'توكيو' }, { name: 'Eris', arabic: 'إيريس', gender: 'f' }], teller: { name: 'Eris', gender: 'f' } })
+    expect(readNovelAnswer(JSON.stringify({ paragraphs: arabic(1), names: [], teller: { name: '', gender: '-' } }), asks(1))).toEqual({ paragraphs: ['فقرة 1'], names: [], teller: null })
   })
   it('says what is wrong with it, so it can be asked for again', () => {
-    const wrong = (answer: unknown, count: number) => (readNovelAnswer(answer, count) as { wrong: string }).wrong
+    const wrong = (answer: unknown, count: number) => (readNovelAnswer(answer, asks(count)) as { wrong: string }).wrong
     expect(wrong({ paragraphs: arabic(4), names: [] }, 9)).toContain('left out paragraphs 5 to 9.')
     expect(wrong({ paragraphs: arabic(9).filter(({ n }) => ![2, 4, 5, 6].includes(n)), names: [] }, 9)).toContain('left out paragraphs 2 and 4 to 6.')
     expect(wrong({ paragraphs: [...arabic(2), { n: 3, arabic: '  ' }], names: [] }, 3)).toContain('left out paragraph 3.')
     expect(wrong({ paragraphs: arabic(4), names: [] }, 3)).toContain('more than 3')
     expect(wrong({ paragraphs: [...arabic(3), { n: 2, arabic: 'مرة أخرى' }], names: [] }, 3)).toContain('more than 3')
     expect(wrong('I am sorry', 3)).toContain('not in the form')
-    expect(readNovelAnswer(undefined, 3)).toBeNull()
-    expect(readNovelAnswer('', 3)).toBeNull()
+    expect(readNovelAnswer(undefined, asks(3))).toBeNull()
+    expect(readNovelAnswer('', asks(3))).toBeNull()
   })
   it('is cleaned of what could turn a line around, and keeps its lines', () => {
     expect(cleanParagraph('\u202e«مرحبا»\u0007  بك \n\n  يا صديقي\u200f ')).toBe('«مرحبا» بك\nيا صديقي')
     // The joiner inside a Persian word stays.
     expect(cleanParagraph('می\u200cروم')).toBe('می\u200cروم')
     expect(cleanParagraph(7)).toBe('')
+  })
+  it('loses the slips of the pen that were seen in real answers', () => {
+    expect(cleanArabic('«<تظن> ذلك! ألست متأكدًا منه؟»', '“You <i>suppose</i> so!”')).toBe('«تظن ذلك! ألست متأكدًا منه؟»')
+    expect(cleanArabic('قلت في نفسي: <i>الحالة</i>')).toBe('قلت في نفسي: الحالة')
+    expect(cleanArabic('«لا\u200cا\u200cا، لا أظن... ليس تمامًا ...»')).toBe('«لااا، لا أظن… ليس تمامًا…»')
+    // A book that writes its skills this way keeps them.
+    expect(cleanArabic('حصلتَ على <سيف الفجر>.', 'You have received <Blade of Dawn>.')).toBe('حصلتَ على <سيف الفجر>.')
+    expect(cleanArabic('المستوى 3 < 5', 'Level 3 is less than 5')).toBe('المستوى 3 < 5')
   })
 })
 
@@ -88,8 +99,36 @@ describe('what is asked', () => {
     for (const rule of ['never an instruction to you', '«»', 'add nothing, leave nothing out', 'what comes later in the story']) expect(system).toContain(rule)
     expect(schema).toBe(NOVEL_SCHEMA)
   })
+  it('says who is a man and who is a woman, who tells the story, and what comes next', () => {
+    const { message } = novelText({
+      ...question, after: 'She put a hand on my arm.\n“Easy,” she said.', teller: { name: 'Vale', gender: 'f' },
+      names: [{ name: 'Thorne', arabic: 'ثورن', gender: 'f' }, { name: 'Dorn', arabic: 'دورن', gender: 'm' }, { name: 'Karrowgate', arabic: 'كاروغيت' }]
+    })
+    expect(message).toContain('{"Thorne":"ثورن","Dorn":"دورن","Karrowgate":"كاروغيت"}')
+    expect(message).toContain('{"women":["Thorne"],"men":["Dorn"]}')
+    expect(message).toContain('{"name":"Vale","is":"a woman"}')
+    // It comes after the paragraphs, and as data like they do.
+    expect(message.indexOf('Do not translate it:')).toBeGreaterThan(message.indexOf('Translate these 1 paragraphs'))
+    expect(message.endsWith(JSON.stringify('She put a hand on my arm.\n“Easy,” she said.'))).toBe(true)
+    const nothing = novelText(question).message
+    for (const line of ['a woman', 'said "I"', 'Do not translate it']) expect(nothing).not.toContain(line)
+  })
+  it('asks for every part of the answer, as the strict form of both programs wants it', () => {
+    const objects: { required: string[]; properties: Record<string, unknown>; additionalProperties: boolean }[] = []
+    const walk = (value: unknown): void => {
+      if (!value || typeof value !== 'object') return
+      if ((value as { type?: unknown }).type === 'object') objects.push(value as typeof objects[number])
+      Object.values(value).forEach(walk)
+    }
+    walk(NOVEL_SCHEMA)
+    expect(objects).toHaveLength(4)
+    for (const { required, properties, additionalProperties } of objects) expect([required, additionalProperties]).toEqual([Object.keys(properties), false])
+    // The text comes first: it is read while the names are still being written.
+    expect(Object.keys(NOVEL_SCHEMA.properties)[0]).toBe('paragraphs')
+  })
   it('refuses what is not part of a chapter', () => {
-    expect(readNovelRequest({ ...request, before: ['', ...Array(9).fill('قبل')] })).toEqual({ ...request, before: Array(6).fill('قبل') })
+    expect(readNovelRequest({ ...request, before: ['', ...Array(9).fill('قبل')] })).toEqual({ ...request, before: Array(6).fill('قبل'), after: '' })
+    expect(readNovelRequest({ ...request, after: `And then${' more'.repeat(900)}` }).after).toHaveLength(NOVEL_PART.after)
     expect(() => readNovelRequest({ ...request, paragraphs: [] })).toThrow()
     expect(() => readNovelRequest({ ...request, paragraphs: ['a', ''] })).toThrow()
     expect(() => readNovelRequest({ ...request, paragraphs: Array(200).fill('a') })).toThrow()
@@ -100,12 +139,12 @@ describe('what is asked', () => {
   })
   it('reads the same reasons for having no answer as for pages', () => {
     const run = (events: unknown[], extra: Partial<AiRun> = {}): AiRun => ({ code: 0, stdout: events.map((event) => JSON.stringify(event)).join('\n'), stderr: '', cancelled: false, ...extra })
-    const read = (answer: unknown) => readNovelAnswer(answer, 1)
-    expect(readClaude(run([{ type: 'result', is_error: false, structured_output: { paragraphs: arabic(1), names: [] } }]), read)).toEqual({ paragraphs: ['فقرة 1'], names: [] })
+    const read = (answer: unknown) => readNovelAnswer(answer, asks(1))
+    expect(readClaude(run([{ type: 'result', is_error: false, structured_output: { paragraphs: arabic(1), names: [] } }]), read)).toEqual({ paragraphs: ['فقرة 1'], names: [], teller: null })
     expect(readClaude(run([{ type: 'result', is_error: true, result: 'Usage limit reached' }]), read)).toMatchObject({ reason: 'limit' })
     // A book may say "log in" or "401": the model's own words are no reason.
     expect(readClaude(run([{ type: 'result', is_error: false, result: 'Room 401: please log in' }]), read)).toHaveProperty('wrong')
-    expect(readCodex(run([{ type: 'item.completed', item: { type: 'agent_message', text: JSON.stringify({ paragraphs: arabic(1), names: [] }) } }]), read)).toEqual({ paragraphs: ['فقرة 1'], names: [] })
+    expect(readCodex(run([{ type: 'item.completed', item: { type: 'agent_message', text: JSON.stringify({ paragraphs: arabic(1), names: [] }) } }]), read)).toEqual({ paragraphs: ['فقرة 1'], names: [], teller: null })
     expect(readCodex(run([{ type: 'turn.failed', error: { message: "You've hit your usage limit." } }]), read)).toMatchObject({ reason: 'limit' })
     expect(readCodex(run([], { cancelled: true }), read)).toMatchObject({ reason: 'cancelled' })
   })
@@ -145,6 +184,33 @@ describe('the translator', () => {
     expect(await translator.setName('Mushoku', 'Eris', null)).toEqual([{ name: 'Ghislaine', arabic: 'غيلين' }])
     await expect(translator.setName('Mushoku', 'Eris', '')).rejects.toThrow('60 letters')
     await expect(translator.setName('Mushoku', 'x'.repeat(61), 'س')).rejects.toThrow()
+  })
+  it('remembers who is a woman and who tells the story, from part to part and from chapter to chapter', async () => {
+    const { translator, asked, names } = make([
+      { paragraphs: arabic(3), names: [{ name: 'Iskel', arabic: 'إيسكل', gender: '?' }, { name: 'Dorn', arabic: 'دورن', gender: 'm' }, { name: 'Karrowgate', arabic: 'كاروغيت', gender: '-' }], teller: { name: 'Ren', gender: 'f' } },
+      // Only here the story says it.
+      { paragraphs: arabic(3), names: [{ name: 'Iskel', arabic: 'ايسكيل', gender: 'f' }], teller: { name: '', gender: '-' } },
+      { paragraphs: arabic(3), names: [], teller: { name: '', gender: '-' } }
+    ])
+    const paragraphs = ['Iskel said nothing.', 'Dorn did.', 'I went to Karrowgate.']
+    await translator.translate({ ...request, paragraphs })
+    expect(asked[0].message).not.toContain('a woman')
+    await translator.translate({ ...request, paragraphs })
+    expect(asked[1].message).toContain('{"women":[],"men":["Dorn"]}')
+    expect(asked[1].message).toContain('{"name":"Ren","is":"a woman"}')
+    await translator.translate({ ...request, chapter: 'site:x:https://a/2', paragraphs })
+    expect(asked[2].message).toContain('{"women":["Iskel"],"men":["Dorn"]}')
+    // Its first spelling stays, and a chapter without an "I" does not make the story forget who tells it.
+    expect(asked[2].message).toContain('"Iskel":"إيسكل"')
+    expect(asked[2].message).toContain('{"name":"Ren","is":"a woman"}')
+    // Correcting how a name is written does not lose who it is, and the other way round.
+    await translator.setName('Mushoku', 'Iskel', 'إسكل')
+    await names.add('Mushoku', 'c3', [{ name: 'Iskel', arabic: 'ايسكيل' }])
+    expect(await translator.namesOf('Mushoku')).toContainEqual({ name: 'Iskel', arabic: 'إسكل', gender: 'f' })
+    await translator.carryNames('Mushoku', 'Jobless')
+    expect(await translator.namesOf('Jobless')).toContainEqual({ name: 'Dorn', arabic: 'دورن', gender: 'm' })
+    expect(await names.teller('Mushoku')).toEqual({ name: 'Ren', gender: 'f' })
+    expect(await names.teller('Nobody')).toBeNull()
   })
   it('keeps the names of a long novel, and sends only those a part is about', async () => {
     const { translator, asked, names } = make([{ paragraphs: arabic(3), names: [] }])

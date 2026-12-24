@@ -4,7 +4,7 @@ import { delimiter, join } from 'node:path'
 import type { TranslateReply, TranslatorState } from '../shared/translate'
 import { AiProgram, jsonLines, type AiCommand, type AiRun } from './ai-program'
 import { claudeArgs, claudeMessage, claudeText, claudeTextArgs, type Question, type TextQuestion } from './translate-prompt'
-import { replyFrom, type Engine, type Refusal, type TextEngine } from './translate-engine'
+import { replyFrom, type AnswerListener, type Engine, type Refusal, type TextEngine } from './translate-engine'
 
 /** Translating with the person's own Claude Code, used as it is. */
 
@@ -56,12 +56,30 @@ export class ClaudeCode implements Engine, TextEngine {
     return readClaudeRun(await this.program.run(claudeArgs(question), claudeMessage(question), timeoutMs, signal), question)
   }
 
-  async askText<T>(question: TextQuestion, read: (answer: unknown) => T | null, timeoutMs: number, signal: AbortSignal): Promise<T | Refusal> {
+  async askText<T>(question: TextQuestion, read: (answer: unknown) => T | null, timeoutMs: number, signal: AbortSignal, listen?: AnswerListener): Promise<T | Refusal> {
     if (!this.program.installed()) return NOT_INSTALLED
-    return readClaude(await this.program.run(claudeTextArgs(question), claudeText(question), timeoutMs, signal), read)
+    const args = claudeTextArgs(question)
+    if (!listen) return readClaude(await this.program.run(args, claudeText(question), timeoutMs, signal), read)
+    return readClaude(await this.program.run([...args, '--include-partial-messages'], claudeText(question), timeoutMs, signal, claudePieces(listen)), read)
   }
 
   stopAll(): void { this.program.stopAll() }
+}
+
+/** Takes what Claude Code prints, in pieces of any size, and passes on what it has written of its answer so far. */
+export function claudePieces(listen: AnswerListener): (output: string) => void {
+  let rest = ''
+  return (output) => {
+    const end = output.lastIndexOf('\n')
+    if (end < 0) { rest += output; return }
+    const lines = rest + output.slice(0, end)
+    rest = output.slice(end + 1)
+    for (const { type, event } of jsonLines(lines)) {
+      const inner = type === 'stream_event' ? event as { type?: unknown; delta?: { partial_json?: unknown } } | undefined : undefined
+      if (inner?.type === 'message_start') listen(null)
+      else if (typeof inner?.delta?.partial_json === 'string') listen(inner.delta.partial_json)
+    }
+  }
 }
 
 /** The pages of a finished run, or why there are none. */

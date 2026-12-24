@@ -11,7 +11,7 @@ import type { WebOrigin } from './web-series'
 import type { KnownKind, WorkKind } from './kinds'
 import type { LightChoice, LightMode } from './light-mode'
 import type { WorkView } from './work-view'
-import type { NovelRef, NovelText, NovelTranslateReply, NovelTranslateRequest, NovelTranslation } from './novel'
+import type { NovelArrival, NovelRef, NovelText, NovelTranslateReply, NovelTranslateRequest, NovelTranslation } from './novel'
 import type { KnownName } from './translate'
 import type {
   DownloadChapter,
@@ -698,6 +698,8 @@ export interface MangaShelfApi extends SourceApi, SiteApi {
   /* Novels (see novel.ts). */
   readNovelChapter(ref: NovelRef): Promise<LookupResult<NovelText>>
   translateNovel(request: NovelTranslateRequest): Promise<NovelTranslateReply>
+  /** Paragraphs of the part being translated, before the rest of it is there. */
+  onNovelArrival(listener: (arrival: NovelArrival) => void): () => void
   cancelNovelTranslation(): void
   loadNovelTranslation(key: string): Promise<NovelTranslation | null>
   saveNovelTranslation(key: string, translation: NovelTranslation): Promise<void>

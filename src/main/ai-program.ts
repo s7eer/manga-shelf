@@ -36,7 +36,8 @@ export class AiProgram {
     return this.locate() !== null
   }
 
-  run(args: string[], input: string, timeoutMs: number, signal?: AbortSignal): Promise<AiRun> {
+  /** `onOutput` hears what the program prints while it is still running. */
+  run(args: string[], input: string, timeoutMs: number, signal?: AbortSignal, onOutput?: (text: string) => void): Promise<AiRun> {
     const command = this.locate()
     if (!command) return Promise.reject(new Error('The program is not installed.'))
     return new Promise((resolve, reject) => {
@@ -56,7 +57,11 @@ export class AiProgram {
         signal?.removeEventListener('abort', stop)
         this.running.delete(child)
       }
-      child.stdout.setEncoding('utf8').on('data', (text: string) => { if (stdout.length < MAX_OUTPUT) stdout += text })
+      child.stdout.setEncoding('utf8').on('data', (text: string) => {
+        if (stdout.length >= MAX_OUTPUT) return
+        stdout += text
+        onOutput?.(text)
+      })
       child.stderr.setEncoding('utf8').on('data', (text: string) => { if (stderr.length < 20_000) stderr += text })
       child.on('error', (error) => { settle(); reject(error) })
       child.on('close', (code) => { settle(); resolve({ code, stdout, stderr, cancelled }) })

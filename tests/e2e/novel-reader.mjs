@@ -424,6 +424,8 @@ try {
   await openChapter('light', '1')
   await press('PageDown', 2)
   place = await top()
+  // How many paragraphs are Arabic, looked at again and again.
+  await page.evaluate(() => { window.__arrived = []; window.__looking = setInterval(() => window.__arrived.push(document.querySelectorAll('.novel-chunk [lang=ar]').length), 40) })
   await page.keyboard.press('t')
   await page.waitForSelector('#translate.is-working')
   await page.waitForFunction((n) => document.querySelector(`.novel-chunk [data-n="${n}"]`)?.lang === 'ar', place.n + 1, { timeout: 15_000 })
@@ -432,6 +434,8 @@ try {
   await holds('the Arabic that arrives')
   await page.waitForFunction(() => !document.querySelector('#translate.is-working'), null, { timeout: 30_000 })
   const parts = asked()
+  const arrived = [...new Set(await page.evaluate(() => { clearInterval(window.__looking); return window.__arrived }))].filter((some) => some > 0 && some < parts[0].paragraphs)
+  ok(arrived.length >= 2, `paragraphs are there as they are written, not when the whole part is (${arrived.join(', ')} of ${parts[0].paragraphs})`)
   ok(parts.length >= 3 && parts.reduce((sum, part) => sum + part.paragraphs, 0) === 180, `a chapter goes in parts (${parts.map((part) => part.paragraphs).join(', ')} paragraphs)`)
   ok(parts.every((part) => !part.leaked) && parts[0].before.length === 0 && parts[1].before.length === 6, 'the text is not on the command line, and the Arabic before a part goes along with it')
   ok(parts[1].names.Salem === 'سالم', 'and so do the names that were found')
@@ -494,9 +498,9 @@ try {
   writeFileSync(SHORT, '1')
   count = asked().length
   await page.keyboard.press('t')
-  await page.waitForFunction(() => document.querySelector('.novel-chapter[data-chapter="3"] .novel-title')?.textContent.startsWith('الفصل 3'), null, { timeout: 15_000 })
+  await page.waitForSelector('#translate.is-working')
+  await page.waitForFunction(() => document.querySelector('.novel-chapter[data-chapter="3"] .novel-title')?.textContent.startsWith('الفصل 3') && !document.querySelector('#translate.is-working'), null, { timeout: 15_000 })
   ok(asked().length === count + 2 && asked().at(-1).again, 'an answer with a paragraph missing is asked for once more')
-  await page.waitForFunction(() => !document.querySelector('#translate.is-working'))
   await bars()
   writeFileSync(SHORT, '2')
   count = asked().length

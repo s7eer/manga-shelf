@@ -1,11 +1,16 @@
 // How the fake Claude Code and the fake Codex translate a part of a novel: the story of the tests has its Arabic already.
 // FAKE_NOVEL_SHORT names a file with a number in it: that many answers leave their last paragraph out.
+// FAKE_NOVEL_DELAY is how long an answer takes. Claude Code hands it over while it writes it, when it is asked to: so does the fake one.
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { ARABIC, ENGLISH } from './novel-story.mjs'
 
+/** Pieces an answer comes in. */
+const STEPS = 12
 const { FAKE_NOVEL_SHORT: short, FAKE_NOVEL_LOG: log, FAKE_NOVEL_DELAY: delay = '500' } = process.env
 
-const inArabic = (text) => {
+const inArabic = (marked) => {
+  // Words in italics come between <i> and </i>.
+  const text = marked.replace(/<\/?i>/g, '')
   const known = ENGLISH.indexOf(text)
   if (known >= 0) return ARABIC[known]
   const [, n, chapter, rest] = /^This is paragraph (\d+) of chapter (\d+)\. (.*)$/s.exec(text) ?? []
@@ -22,10 +27,21 @@ export async function answerNovel(message, args) {
   const before = /do not send it back\.\n(\[.*\])/.exec(message)
   const names = /already used in it:\n(\{.*\})/.exec(message)
   if (log) appendFileSync(log, JSON.stringify({ paragraphs: asked.length, first: asked[0].text, before: before ? JSON.parse(before[1]) : [], names: names ? JSON.parse(names[1]) : {}, again: /Your last answer/.test(message), leaked: args.join('\n').includes(asked[0].text) }) + '\n')
-  await new Promise((resolve) => setTimeout(resolve, Number(delay)))
   const cut = short && existsSync(short) ? Number(readFileSync(short, 'utf8')) : 0
   if (cut > 0) writeFileSync(short, String(cut - 1))
   const paragraphs = asked.slice(0, cut > 0 ? -1 : undefined).map(({ n, text }) => ({ n, arabic: inArabic(text) }))
   const whole = asked.map(({ text }) => text).join('\n')
-  return { names: [['Salem', 'سالم'], ['Layan', 'ليان']].filter(([name]) => whole.includes(name)).map(([name, arabic]) => ({ name, arabic })), paragraphs }
+  const met = [['Salem', 'سالم', 'm'], ['Layan', 'ليان', 'f']].filter(([name]) => whole.includes(name)).map(([name, arabic, gender]) => ({ name, arabic, gender }))
+  const answer = { paragraphs, names: met, teller: { name: '', gender: '-' } }
+  const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+  if (!args.includes('--include-partial-messages')) { await wait(Number(delay)); return answer }
+  const written = JSON.stringify(answer)
+  const size = Math.ceil(written.length / STEPS)
+  const say = (event) => console.log(JSON.stringify({ type: 'stream_event', event }))
+  say({ type: 'message_start' })
+  for (let step = 0; step < STEPS; step++) {
+    await wait(Number(delay) / STEPS)
+    say({ type: 'content_block_delta', index: 0, delta: { type: 'input_json_delta', partial_json: written.slice(step * size, (step + 1) * size) } })
+  }
+  return answer
 }

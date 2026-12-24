@@ -27,7 +27,7 @@ import type { ComicVineStatus, CoverDownloadProgress, CoverDownloadResult, Looku
 import type { AniListMore, AniListProgressInput, AniListQuery, AniListSearchResult, AniListStatus, AniListSyncState } from '../shared/anilist'
 import type { LightMode } from '../shared/light-mode'
 import type { OpenBookPages } from '../shared/open-book'
-import type { NovelText, NovelTranslateReply, NovelTranslation } from '../shared/novel'
+import type { NovelArrival, NovelText, NovelTranslateReply, NovelTranslation } from '../shared/novel'
 import type { TranslatePrefs } from '../shared/translate-prefs'
 import type { ChapterTranslation, KnownName, TranslateReply, TranslationSample, TranslatorStatus } from '../shared/translate'
 import type { SiteCheck, SiteInfo, SiteStep, SiteStepState } from '../shared/sites'
@@ -210,6 +210,11 @@ const api: MangaShelfApi = {
   coverFromPicture: (seriesId, volume, picture) => ipcRenderer.invoke('cover:from-picture', seriesId, volume, picture) as Promise<string>,
   readNovelChapter: (ref) => ipcRenderer.invoke('novel:chapter', ref) as Promise<LookupResult<NovelText>>,
   translateNovel: (request) => ipcRenderer.invoke('novel:translate', request) as Promise<NovelTranslateReply>,
+  onNovelArrival: (listener) => {
+    const handler = (_event: unknown, arrival: NovelArrival) => listener(arrival)
+    ipcRenderer.on('novel:arrival', handler)
+    return () => ipcRenderer.removeListener('novel:arrival', handler)
+  },
   cancelNovelTranslation: () => ipcRenderer.send('novel:translate-cancel'),
   loadNovelTranslation: (key) => ipcRenderer.invoke('novel:translation-load', key) as Promise<NovelTranslation | null>,
   saveNovelTranslation: (key, translation) => ipcRenderer.invoke('novel:translation-save', key, translation) as Promise<void>,

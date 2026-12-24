@@ -50,15 +50,23 @@ export interface TranslationKey {
 export const TRANSLATORS = ['claude', 'chatgpt'] as const
 export type TranslatorId = (typeof TRANSLATORS)[number]
 export const TRANSLATOR_NAMES: Record<TranslatorId, string> = { claude: 'Claude', chatgpt: 'ChatGPT' }
+/** Hands over what it has written of a text so far, so nobody waits for the end of a part (novels). */
+export const WRITES_ALONG: Record<TranslatorId, boolean> = { claude: true, chatgpt: false }
 /** Longest side of an ordinary page as sent to each: ChatGPT reads smaller pages as well, for half the usage. */
 export const PAGE_MAX: Record<TranslatorId, number> = { claude: TILE_MAX, chatgpt: 1200 }
 
 export const isTranslator = (value: unknown): value is TranslatorId => TRANSLATORS.includes(value as TranslatorId)
 
+/** Arabic has no word for "said" that does not say who: a man or a woman. */
+export type Gender = 'm' | 'f'
+export const isGender = (value: unknown): value is Gender => value === 'm' || value === 'f'
+
 /** A name of the work and how it is written in Arabic. */
 export interface KnownName {
   name: string
   arabic: string
+  /** Of a person, once the story has said it (novels). */
+  gender?: Gender
 }
 
 export interface TranslateTile {
@@ -146,7 +154,8 @@ export function readNames(value: unknown, most = NAMES_SENT): KnownName[] {
   return value.flatMap((raw) => {
     const name = cleanLine(record(raw)?.name)
     const arabic = cleanLine(record(raw)?.arabic)
-    return name && arabic && name.length <= NAME_MAX && arabic.length <= NAME_MAX ? [{ name, arabic }] : []
+    const gender = record(raw)?.gender
+    return name && arabic && name.length <= NAME_MAX && arabic.length <= NAME_MAX ? [{ name, arabic, ...(isGender(gender) ? { gender } : {}) }] : []
   }).slice(0, most)
 }
 

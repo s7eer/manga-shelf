@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { NovelBlock, NovelText } from '../src/shared/novel'
+import { NOVEL_PART, type NovelBlock, type NovelText } from '../src/shared/novel'
 import type { Chapter, Series } from '../src/shared/types'
 import { mergeWebChapters } from '../src/shared/web-series'
 import { normalizeLibrary } from '../src/main/library-store'
@@ -172,25 +172,32 @@ describe('what is drawn in a paragraph', () => {
 describe('parts of a chapter for translation', () => {
   const texts = (count: number, words = 100): string[] => ['Name', ...Array.from({ length: count }, () => 'word '.repeat(words).trim())]
   /** Every part in turn, until nothing is missing. */
-  const all = (list: string[], from = 1): number[][] => {
+  const all = (list: string[], from = 1, blind = false): number[][] => {
     const done = new Set<number>()
     const parts: number[][] = []
-    for (let part = nextPart(list, (n) => done.has(n), from, true); part; part = nextPart(list, (n) => done.has(n), from, false)) {
+    for (let part = nextPart(list, (n) => done.has(n), from, blind); part; part = nextPart(list, (n) => done.has(n), from, false)) {
       parts.push(part)
       for (const n of part) done.add(n)
     }
     return parts
   }
-  it('sends a short chapter whole, with its name, wherever it is being read', () => {
-    expect(all(texts(11), 8)).toEqual([[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]])
+  it('sends the chapter of a web novel whole, with its name', () => {
+    expect(all(texts(23))).toEqual([Array.from({ length: 24 }, (_, index) => index)])
+    // Not far into it, a few seconds later is soon enough. Further on, the paragraph on screen comes first.
+    expect(all(texts(11), 3)).toEqual([[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]])
+    expect(all(texts(11), 8)).toEqual([[8, 9, 10, 11], [0, 1, 2, 3, 4, 5, 6, 7]])
+    // Where nothing is seen before the end, a short one goes whole wherever it is being read.
+    expect(all(texts(11), 8, true)).toEqual([[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]])
   })
-  it('sends a long one in parts of a thousand words or so, a shorter one first', () => {
-    const parts = all(texts(50))
-    expect(parts.flat()).toEqual(Array.from({ length: 51 }, (_, index) => index))
-    expect(parts[0].length).toBeLessThanOrEqual(8)
-    for (const part of parts.slice(1, -1)) expect(part.length >= 10 && part.length <= 16, String(part.length)).toBe(true)
-    // No crumbs at the end: they would cost a request of their own.
-    expect(parts.at(-1)!.length).toBeGreaterThan(3)
+  it('sends a long one in parts, a short one first where it is only seen when it is finished', () => {
+    for (const blind of [false, true]) {
+      const parts = all(texts(60), 1, blind)
+      expect(parts.flat()).toEqual(Array.from({ length: 61 }, (_, index) => index))
+      if (blind) expect(parts[0].length).toBeLessThanOrEqual(8)
+      for (const part of parts.slice(blind ? 1 : 0, -1)) expect(part.length >= 15 && part.length <= 24, String(part.length)).toBe(true)
+      // No crumbs at the end: they would cost a request of their own.
+      expect(parts.at(-1)!.length).toBeGreaterThan(5)
+    }
   })
   it('starts at the paragraph being read and comes back for what is before it', () => {
     const parts = all(texts(50), 30)
@@ -220,7 +227,7 @@ describe('parts of a chapter for translation', () => {
     expect(needsTranslating('* * *')).toBe(false)
     expect(all(['', 'One.', '***', '12', 'Two.'])).toEqual([[1, 4]])
     expect(all(['', 'word '.repeat(4000), 'One.', 'Two.'])[0]).toEqual([1])
-    expect(Math.max(...all(['', ...Array(500).fill('Yes.')]).map((part) => part.length))).toBeLessThanOrEqual(80)
+    expect(Math.max(...all(['', ...Array(500).fill('Yes.')]).map((part) => part.length))).toBe(NOVEL_PART.paragraphs)
   })
 })
 

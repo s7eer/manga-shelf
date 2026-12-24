@@ -1767,7 +1767,7 @@ if (!hasInstanceLock) {
           }
         },
         readSite: (sourceId, url) => sourceService.novelChapter(sourceId, url),
-        translate: (request) => translation.novels.translate(request),
+        translate: (request, onArrival) => translation.novels.translate(request, onArrival),
         cancel: () => translation.novels.cancel(),
         loadTranslation: (key) => translation.novels.load(key),
         saveTranslation: (key, value) => translation.novels.save(key, value),

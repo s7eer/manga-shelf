@@ -1,7 +1,7 @@
 import type { IpcMain } from 'electron'
 import { isSourceId } from '../shared/sources'
 import { siteFailure, type LookupResult } from '../shared/online'
-import type { NovelRef, NovelText, NovelTranslateReply, NovelTranslation } from '../shared/novel'
+import type { NovelArrival, NovelRef, NovelText, NovelTranslateReply, NovelTranslation } from '../shared/novel'
 import type { KnownName } from '../shared/translate'
 import { classifyError } from './lookup'
 
@@ -14,7 +14,7 @@ export interface NovelParts {
   /** Path and id were checked to be text; whether the path may be read is checked by the part itself. */
   readFile(path: string, id: string): Promise<LookupResult<NovelText>>
   readSite(sourceId: string, url: string): Promise<LookupResult<NovelText>>
-  translate(request: unknown): Promise<NovelTranslateReply>
+  translate(request: unknown, onArrival: (arrival: NovelArrival) => void): Promise<NovelTranslateReply>
   cancel(): void
   loadTranslation(key: string): Promise<NovelTranslation | null>
   saveTranslation(key: string, value: unknown): Promise<void>
@@ -50,7 +50,9 @@ export function registerNovelIpc(ipcMain: IpcMain, parts: () => NovelParts): voi
       return siteFailure(classifyError(error))
     }
   })
-  ipcMain.handle('novel:translate', (_event, request: unknown) => parts().translate(request))
+  ipcMain.handle('novel:translate', ({ sender }, request: unknown) => parts().translate(request, (arrival) => {
+    if (!sender.isDestroyed()) sender.send('novel:arrival', arrival)
+  }))
   ipcMain.on('novel:translate-cancel', () => parts().cancel())
   ipcMain.handle('novel:translation-load', (_event, key: unknown) => (isText(key) ? parts().loadTranslation(key) : null))
   ipcMain.handle('novel:translation-save', async (_event, key: unknown, value: unknown) => {
