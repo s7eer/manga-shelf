@@ -1,6 +1,6 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, net, safeStorage, screen, session, shell } from 'electron'
 import { randomUUID } from 'node:crypto'
-import { promises as fsp, watch, type FSWatcher } from 'node:fs'
+import { promises as fsp } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve, sep } from 'node:path'
 import { installProtocol, registerScheme } from './protocol'
@@ -13,6 +13,8 @@ import { ThumbnailStore } from './thumbnails'
 import { CoverStore } from './covers'
 import { listPages } from './pages'
 import { AutoImporter } from './auto-import'
+import { watchFolder, type FolderWatch } from './folder-watch'
+import { FolderLookout } from './folder-lookout'
 import { detectDownloadLayout, DownloadWatcher } from './download-watch'
 import { OnlineLookup, classifyError } from './lookup'
 import { fixtureFetcher } from './lookup-fixtures'
@@ -149,7 +151,9 @@ let saveFailureDialogOpen = false
 const allowedRoots = new Set<string>()
 /** Root folders of the series in the library (allowedRoots also holds folders scanned but not added). */
 const libraryRoots = new Set<string>()
-const rootWatchers = new Map<string, { watcher: FSWatcher; rootPath: string; timer?: NodeJS.Timeout }>()
+const rootWatchers = new Map<string, { watcher: FolderWatch; rootPath: string; timer?: NodeJS.Timeout }>()
+/** The library whose folders are watched, and those folders, whether they are there or not. */
+let tracked: { library: Library; roots: Map<string, string> } | null = null
 
 const rootKey = (path: string) => {
   const full = resolve(path).toLowerCase()
@@ -222,33 +226,35 @@ const trackRoots = (library: Library) => {
   if (!watchFolders) return
   for (const [key, rootPath] of roots) {
     if (rootWatchers.has(key)) continue
-    try {
-      const watcher = watch(rootPath, { recursive: false, persistent: false }, () => {
-        const tracked = rootWatchers.get(key)
-        if (!tracked) return
-        clearTimeout(tracked.timer)
-        tracked.timer = setTimeout(() => {
-          tracked.timer = undefined
-          if (mainWindow && !mainWindow.isDestroyed()) {
-            mainWindow.webContents.send('library:folder-changed', tracked.rootPath)
-          }
-        }, 1500)
-      })
-      watcher.on('error', (error) => {
-        const tracked = rootWatchers.get(key)
-        if (tracked?.watcher === watcher) {
-          clearTimeout(tracked.timer)
-          rootWatchers.delete(key)
-        }
-        watcher.close()
-        console.error('Folder watch failed', rootPath, error)
-      })
-      rootWatchers.set(key, { watcher, rootPath })
-    } catch (error) {
-      console.error('Could not watch folder', rootPath, error)
+    const tell = () => {
+      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('library:folder-changed', rootPath)
     }
+    const watcher = watchFolder(rootPath, () => {
+      const tracked = rootWatchers.get(key)
+      if (!tracked) return
+      clearTimeout(tracked.timer)
+      tracked.timer = setTimeout(tell, 1500)
+    }, () => {
+      // The folder is gone: the shelf looks at it once and marks the series.
+      clearTimeout(rootWatchers.get(key)?.timer)
+      rootWatchers.delete(key)
+      tell()
+      folderLookout.watch()
+    })
+    if (watcher) rootWatchers.set(key, { watcher, rootPath })
   }
+  tracked = { library, roots }
+  folderLookout.watch()
 }
+/** A drive that is plugged in after the start, or comes back, is noticed here: nothing else can watch a folder that is not there. */
+const folderLookout: FolderLookout = new FolderLookout({
+  unwatched: () => [...(tracked?.roots ?? [])].filter(([key]) => !rootWatchers.has(key)).map(([, rootPath]) => rootPath),
+  changed: (folders) => {
+    if (tracked) trackRoots(tracked.library)
+    for (const rootPath of folders) if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('library:folder-changed', rootPath)
+  },
+  everyMs: envNumber('MANGA_SHELF_LOOK_AGAIN_MS', 15_000)
+})
 const isAllowedFile = (path: string) => {
   const full = resolve(path).toLowerCase()
   for (const root of allowedRoots) if (full.startsWith(root)) return true
@@ -1770,6 +1776,7 @@ if (!hasInstanceLock) {
   })
 
   app.on('before-quit', () => {
+    folderLookout.stop()
     enhance?.cancel()
     stopTranslation?.()
     anilist?.quit()

@@ -167,6 +167,9 @@ export interface RescanOptions {
 function mergeChapters(old: Chapter[], scan: ScanResult, options: RescanOptions = {}): Chapter[] {
   const byFile = new Map<string, { pageCount?: number; widePages?: number[] }>()
   const byExternal = new Map<string, { pageCount?: number; widePages?: number[] }>()
+  /** The chapter itself: by its file, or by its number when the file was renamed. */
+  const chapterByFile = new Map(old.map((chapter) => [chapter.file, chapter]))
+  const chapterByKey = new Map(old.map((chapter) => [chapter.key, chapter]))
   for (const chapter of old) {
     byFile.set(chapter.file, chapter)
     for (const variant of chapter.variants) {
@@ -175,6 +178,7 @@ function mergeChapters(old: Chapter[], scan: ScanResult, options: RescanOptions 
     }
   }
   const drop = new Set((options.dropVariantNames ?? []).map((name) => name.trim().toLowerCase()).filter(Boolean))
+  const scannedFiles = new Set(scan.chapters.map((chapter) => chapter.file))
   const merged = scan.chapters.map((chapter) => {
     const cached = byFile.get(chapter.file)
     const variants = chapter.variants.map((variant): Variant => {
@@ -188,7 +192,8 @@ function mergeChapters(old: Chapter[], scan: ScanResult, options: RescanOptions 
     // Editions outside the series root (upscaled chapters, configured edition folders)
     // are not all visible to a folder scan. Dropping a configured label that the scan
     // did not find is what makes a disconnected edition fall back to the main file.
-    const oldChapter = old.find((item) => item.file === chapter.file)
+    const renamed = chapterByKey.get(chapter.key)
+    const oldChapter = chapterByFile.get(chapter.file) ?? (renamed && !scannedFiles.has(renamed.file) ? renamed : undefined)
     const kept = mergeVariantLists(variants, oldChapter?.variants).filter((variant) => {
       const label = variant.name.toLowerCase()
       if (!drop.has(label)) return true
@@ -196,17 +201,15 @@ function mergeChapters(old: Chapter[], scan: ScanResult, options: RescanOptions 
     })
     return {
       ...chapter,
-      pageCount: cached?.pageCount,
-      widePages: cached?.widePages,
+      pageCount: (cached ?? oldChapter)?.pageCount,
+      widePages: (cached ?? oldChapter)?.widePages,
       variants: kept
     }
   })
   // Downloaded chapters live outside the series folder, so a scan of that folder
   // cannot see them. Keep them; only the download watcher adds or changes them.
-  const external = old.filter((chapter) =>
-    chapter.absolutePath
-    && !scan.chapters.some((scanned) => scanned.key === chapter.key || scanned.file === chapter.file)
-  )
+  const scannedKeys = new Set(scan.chapters.map((chapter) => chapter.key))
+  const external = old.filter((chapter) => chapter.absolutePath && !scannedKeys.has(chapter.key) && !scannedFiles.has(chapter.file))
   if (!external.length) return merged
   return [...merged, ...external].sort((a, b) => {
     const an = Number.isFinite(a.number) ? a.number : Number.POSITIVE_INFINITY
@@ -548,6 +551,12 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     },
     rescanSeries(id, scan, options) {
       const before = latest.current.series.find((s) => s.id === id)
+      // A folder that is empty all of a sudden is a drive or a copy in trouble: its chapters, their
+      // places and enlarged editions stay, and the work says that its folder is not there.
+      if (!scan.chapters.length && before?.chapters.some((chapter) => !chapter.absolutePath)) {
+        markSeriesMissing(id, true)
+        return { added: 0, removed: 0 }
+      }
       const oldFiles = new Set(before?.chapters.map((c) => c.file) ?? [])
       const newFiles = new Set(scan.chapters.map((c) => c.file))
       const dropVariantNames = [
