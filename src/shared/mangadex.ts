@@ -93,7 +93,7 @@ export interface MangaDexSplitInput {
   anilistId?: number | null
   /** Chapter numbers in the folder; fractional extras such as 31.5 are allowed. */
   chapterNumbers: number[]
-  /** A work read from a site: its volumes go by chapter number. */
+  /** Its volumes go by chapter number, whatever chapters are there (see numbersTell in volumes.ts). */
   numbered?: boolean
 }
 
@@ -375,8 +375,10 @@ export function buildNumberedVolumeSplit(volumes: readonly MangaDexAggregateVolu
     if (sorted[index].volume !== index + 1 || !sorted[index].chapters.length) return null
     const chapters = [...sorted[index].chapters].sort((a, b) => a - b)
     if (chapters[0] <= previous) return null
+    // A chapter may be there in halves only: 50.1 opens volume 10 as well as 50 would.
+    const opening = Math.floor(chapters[0])
+    starts.push(opening >= 1 && opening > Math.floor(previous) ? opening : chapters.find((chapter) => Number.isInteger(chapter) && chapter >= 1) ?? null)
     previous = chapters[chapters.length - 1]
-    starts.push(chapters.find((chapter) => Number.isInteger(chapter) && chapter >= 1) ?? null)
   }
   const end = Math.floor(previous)
   const first = starts.find((start) => start !== null)

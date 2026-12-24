@@ -17,6 +17,7 @@ import { showNotice, type NoticeAction } from '../components/Notices'
 import { presentError } from '../../../shared/errors'
 import { seriesVolumes, volumesWithoutCover, type Volume } from '../../../shared/volumes'
 import { betterKind, isNovel, kindFromPage, type KnownKind } from '../../../shared/kinds'
+import { splitOutgrown } from '../../../shared/auto-lookup'
 import { newsAtTheEnd, withChapters, withHonestNews, withNews, withoutNews } from '../../../shared/news'
 import { markChapters, unmarkChapters } from '../../../shared/marks'
 import { isShelved, lookupNumbers, lookupTitle, mergeWebChapters, nameFromUrl, sameChapters, type WebWorkInfo } from '../../../shared/web-series'
@@ -26,6 +27,7 @@ import { openAniListPicker } from './anilist-picker'
 import { requestOpenSeries } from './open-series'
 import { sharpenCovers } from './sharp-covers'
 import { runSeriesOnline, folderNameOf, type OnlinePipelineContext, type OnlinePipelineResult } from './online-pipeline'
+import { useVolumeChecks } from './volume-checks'
 
 export interface ChapterMeta {
   pageCount?: number
@@ -81,7 +83,7 @@ export interface LibraryActions {
    * that restores the previous map, its source and covers (used by the automatic
    * lookup notice and "Update volume split").
    */
-  applyOnlineInfo(seriesId: string, info: { volumeMap?: number[]; volumeMapSource?: VolumeMapSource; covers?: Record<string, string>; anilist?: AniListMetadata }): () => void
+  applyOnlineInfo(seriesId: string, info: { volumeMap?: number[]; volumeMapSource?: VolumeMapSource; volumesByNumber?: boolean; covers?: Record<string, string>; anilist?: AniListMetadata }): () => void
   /** Store AniList metadata (and its cover only when the reader has none). */
   applyAniListInfo(seriesId: string, metadata: AniListMetadata, cover?: { volume: number; name: string } | null): void
   /**
@@ -685,6 +687,8 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         if (info.volumeMap) {
           next.volumeMap = [...info.volumeMap]
           if (info.volumeMapSource) next.volumeMapSource = info.volumeMapSource
+          if (info.volumesByNumber && !series.web) next.volumesByNumber = true
+          else delete next.volumesByNumber
         }
         if (Object.keys(nextCovers).length) next.customCovers = nextCovers
         if (info.anilist) next.anilist = { ...info.anilist }
@@ -704,6 +708,8 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
           const next: Series = { ...series, volumeMap: previousMap }
           if (previousSource) next.volumeMapSource = previousSource
           else delete next.volumeMapSource
+          if (before.volumesByNumber) next.volumesByNumber = true
+          else delete next.volumesByNumber
           if (previousAniList) next.anilist = previousAniList
           else delete next.anilist
           if (Object.keys(currentCovers).length) next.customCovers = currentCovers
@@ -1193,7 +1199,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   const findOnlineInfoForAll = useCallback((): void => {
     if (!hasBackend() || bulkRunning.current) return
     const needsSplit = (series: Series): boolean =>
-      (!series.volumeMap || series.volumeMap.length === 0) && series.volumeMapSource !== 'manual'
+      (!series.volumeMap?.length && series.volumeMapSource !== 'manual') || splitOutgrown(series)
     const targets = latest.current.series.filter((series) =>
       isShelved(series) && series.chapters.length > 0 && (volumesWithoutCover(series).length > 0 || needsSplit(series))
     )
@@ -1246,6 +1252,8 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       }
     })()
   }, [exclusiveLookup, pipelineContext])
+
+  useVolumeChecks(ready, latest, (seriesId) => exclusiveLookup(() => runSeriesOnline(seriesId, pipelineContext, { volumesOnly: true })))
 
   useEffect(() => {
     setPageCountListener((seriesId, chapterKey, pageCount) => actions.setChapterMeta(seriesId, chapterKey, null, { pageCount }))

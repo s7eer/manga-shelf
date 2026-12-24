@@ -113,6 +113,7 @@ function normalizeSeries(raw: unknown, report?: NormalizationReport): Series | n
     rootPath: raw.rootPath,
     volumeMap: numList(raw.volumeMap) ?? null,
     ...(volumeMapSource ? { volumeMapSource } : {}),
+    ...(raw.volumesByNumber === true ? { volumesByNumber: true } : {}),
     spreadOffset: raw.spreadOffset === true,
     readingDirection: raw.readingDirection === 'ltr' ? 'ltr' : 'rtl',
     chapters: Array.isArray(raw.chapters)

@@ -36,8 +36,23 @@ export function buildVolumes(chapters: Chapter[], volumeMap: number[] | null): V
 }
 
 /**
- * Volumes of a web work, by chapter number instead of by position: sites miss
- * chapters or start in the middle, and chapter 596 still belongs to its own volume.
+ * Whether a chapter's number says which volume it is in: always on a site, and in a folder where no
+ * number comes twice (a webtoon may count from 1 again in each season) and no file is a whole volume.
+ */
+export function numbersTell({ chapters, web }: Pick<Series, 'chapters' | 'web'>): boolean {
+  if (web) return true
+  const seen = new Set<number>()
+  for (const { number, label } of chapters) {
+    if (!Number.isInteger(number)) continue
+    if (seen.has(number) || label === `Volume ${number}`) return false
+    seen.add(number)
+  }
+  return seen.size > 0
+}
+
+/**
+ * Volumes by chapter number instead of by position: sites miss chapters or start in the
+ * middle, a downloader brings them one by one, and chapter 596 still belongs to its own volume.
  */
 export function buildNumberedVolumes(chapters: Chapter[], volumeMap: number[] | null): Volume[] {
   // A volume may count 0 here: a prologue whose chapters have no whole number.
@@ -63,8 +78,8 @@ export function buildNumberedVolumes(chapters: Chapter[], volumeMap: number[] | 
 }
 
 /** A series' volumes, with its own split or another one. */
-export const seriesVolumes = (series: Pick<Series, 'chapters' | 'web'> & { volumeMap?: number[] | null }, volumeMap = series.volumeMap ?? null): Volume[] =>
-  series.web ? buildNumberedVolumes(series.chapters, volumeMap) : buildVolumes(series.chapters, volumeMap)
+export const seriesVolumes = (series: Pick<Series, 'chapters' | 'web' | 'volumesByNumber'> & { volumeMap?: number[] | null }, volumeMap = series.volumeMap ?? null): Volume[] =>
+  series.web || series.volumesByNumber ? buildNumberedVolumes(series.chapters, volumeMap) : buildVolumes(series.chapters, volumeMap)
 
 export const volumeOfChapter = (volumes: Volume[], key: string): Volume | undefined =>
   volumes.find((volume) => volume.chapters.some((chapter) => chapter.key === key))
@@ -75,6 +90,7 @@ export function volumesWithoutCover(series: {
   volumeMap?: number[] | null
   customCovers?: Record<string, string>
   web?: Series['web']
+  volumesByNumber?: boolean
 }): Volume[] {
   const covered = new Set(Object.keys(series.customCovers ?? {}).map(Number))
   return seriesVolumes(series).filter((volume) => !covered.has(volume.number))

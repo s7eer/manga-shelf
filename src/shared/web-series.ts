@@ -100,11 +100,12 @@ export function lookupTitle(series: Pick<Series, 'title' | 'web'>): string {
 
 /**
  * Chapter numbers to judge a volume split by. Sites often miss chapters, so a
- * web work counts as complete up to its last one.
+ * web work counts as complete up to its last one, and so does every work whose
+ * volumes go by number.
  */
-export function lookupNumbers(series: Pick<Series, 'chapters' | 'web'>): number[] {
+export function lookupNumbers(series: Pick<Series, 'chapters' | 'web'>, byNumber = !!series.web): number[] {
   const numbers = series.chapters.map((chapter) => chapter.number)
-  if (!series.web) return numbers
+  if (!byNumber) return numbers
   const whole = numbers.filter((number) => Number.isInteger(number) && number >= 0)
   const last = whole.reduce((top, number) => Math.max(top, number), 0)
   return last >= 1 ? Array.from({ length: Math.min(last, 5000) }, (_, index) => index + 1) : numbers

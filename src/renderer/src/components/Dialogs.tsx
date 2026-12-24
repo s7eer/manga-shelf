@@ -4,7 +4,7 @@ import { normalizeAliases } from '../../../shared/download-folders'
 import { knownVolumeMap } from '../../../shared/known-series'
 import { defaultEditionName, normalizeEditionFolders } from '../../../shared/editions'
 import { presentError } from '../../../shared/errors'
-import { parseVolumeMap, seriesVolumes, volumesWithoutCover } from '../../../shared/volumes'
+import { numbersTell, parseVolumeMap, seriesVolumes, volumesWithoutCover } from '../../../shared/volumes'
 import type { MangaDexSplitFound } from '../../../shared/mangadex'
 import {
   anilistFacts,
@@ -342,7 +342,7 @@ export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { ser
     event.preventDefault()
     let volumeMap: number[] | null
     try {
-      volumeMap = parseVolumeMap(mapText, !!series.web)
+      volumeMap = parseVolumeMap(mapText, !!(series.web || series.volumesByNumber))
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
       return
@@ -483,6 +483,7 @@ export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { ser
     if (volumeMap) {
       updateSeries(series.id, {
         volumeMap,
+        volumesByNumber: undefined,
         ...(volumeMapSource ? { volumeMapSource } : {})
       })
       setMapText(volumeMap.join(', '))
@@ -501,11 +502,12 @@ export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { ser
   }
 
   let currentMap: number[] | null = series.volumeMap
-  try { currentMap = parseVolumeMap(mapText, !!series.web) } catch { /* keep the saved map */ }
+  try { currentMap = parseVolumeMap(mapText, !!(series.web || series.volumesByNumber)) } catch { /* keep the saved map */ }
 
   const seriesFolder = (): string =>
     series.downloadSource?.name ?? series.rootPath.split(/[\\/]/).filter(Boolean).pop() ?? ''
 
+  const volumesByNumber = numbersTell(series)
   /** Ask MangaDex for a split and show the old and new volume counts before applying. */
   const proposeVolumeSplit = async () => {
     if (!hasBackend() || splitBusy) return
@@ -519,8 +521,8 @@ export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { ser
         folderName: seriesFolder(),
         ...(series.aliases?.length ? { aliases: series.aliases } : {}),
         ...(series.anilist?.id ? { anilistId: series.anilist.id } : {}),
-        chapterNumbers: lookupNumbers(series),
-        ...(series.web ? { numbered: true } : {})
+        chapterNumbers: lookupNumbers(series, volumesByNumber),
+        ...(volumesByNumber ? { numbered: true } : {})
       })
       if (!result.ok) {
         setSplitMessage(result.error === 'not-found'
@@ -536,7 +538,7 @@ export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { ser
       setSplitProposal({
         split: result.value,
         oldVolumes: seriesVolumes(series, currentMap).length,
-        newVolumes: seriesVolumes(series, result.value.volumeMap).length
+        newVolumes: seriesVolumes({ ...series, volumesByNumber }, result.value.volumeMap).length
       })
     } catch (e) {
       setSplitMessage(presentError(e).message)
@@ -554,12 +556,7 @@ export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { ser
     try {
       const volumeMap = [...proposal.split.volumeMap]
       let covers: Record<string, string> = {}
-      const missing = volumesWithoutCover({
-        chapters: series.chapters,
-        volumeMap,
-        customCovers: series.customCovers,
-        web: series.web
-      }).map((volume) => volume.number)
+      const missing = volumesWithoutCover({ ...series, volumeMap, volumesByNumber }).map((volume) => volume.number)
       if (missing.length) {
         const filled = await window.mangaShelf.findMissingCovers({
           seriesId: series.id,
@@ -571,7 +568,7 @@ export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { ser
         }).catch(() => null)
         if (filled?.ok) covers = filled.value.covers
       }
-      const undo = applyOnlineInfo(series.id, { volumeMap, volumeMapSource: 'mangadex', covers })
+      const undo = applyOnlineInfo(series.id, { volumeMap, volumeMapSource: 'mangadex', volumesByNumber, covers })
       setMapText(volumeMap.join(', '))
       setSplitProposal(null)
       const coverCount = Object.keys(covers).length

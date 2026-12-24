@@ -87,6 +87,11 @@ export interface Series {
    * non-null map is treated as the reader's own split and never replaced.
    */
   volumeMapSource?: VolumeMapSource
+  /**
+   * The split goes by chapter number ("volume 2 is chapters 6 to 9"), as it always does for a work
+   * from a site: it stays right while chapters arrive or are missing. Absent = chapters are counted.
+   */
+  volumesByNumber?: boolean
   spreadOffset: boolean
   readingDirection: ReadingDirection
   chapters: Chapter[]
