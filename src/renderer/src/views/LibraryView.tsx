@@ -1,43 +1,44 @@
 import { useRef } from 'react'
-import type { Chapter, Library, Progress, Series } from '../../../shared/types'
-import { currentResume, useLibrary } from '../state/library'
+import type { Library, Series } from '../../../shared/types'
+import { nextUp, type NextUp } from '../../../shared/next-up'
+import { currentResume, readSet, useLibrary } from '../state/library'
 import { useNav } from '../state/nav'
 import { readRoute } from '../state/web-library'
 import { isShelved } from '../../../shared/web-series'
 import { useVolumeCover } from '../pdf/thumbnails'
 import { volumesOf } from '../state/library'
 import { Hero } from '../home/Hero'
-import { SeriesCard } from '../components/SeriesCard'
+import { LibraryShelf } from '../library/LibraryShelf'
 import { FollowingStrip } from '../components/FollowingStrip'
-import { pad, SeriesTitle } from '../components/common'
+import { SeriesTitle } from '../components/common'
 
 interface RecentEntry {
   series: Series
-  chapter: Chapter
-  progress: Progress
+  next: NextUp
 }
 
 /** Other series with valid reading progress, most recent first, at most eight: files and works read on sites alike. */
 function recentEntries(library: Library, excludeId: string | undefined): RecentEntry[] {
-  const entries: RecentEntry[] = []
-  for (const series of library.series) {
-    if (series.id === excludeId) continue
-    const progress = library.progress[series.id]
-    if (!progress) continue
-    const chapter = series.chapters.find((c) => c.key === progress.chapterKey)
-    if (!chapter) continue
-    entries.push({ series, chapter, progress })
-  }
-  return entries.sort((a, b) => b.progress.updatedAt - a.progress.updatedAt).slice(0, 8)
+  const read = library.series
+    .filter((series) => series.id !== excludeId && series.chapters.some((chapter) => chapter.key === library.progress[series.id]?.chapterKey))
+    .sort((a, b) => library.progress[b.id].updatedAt - library.progress[a.id].updatedAt)
+    .slice(0, 8)
+  return read.flatMap((series) => {
+    const next = nextUp(series, library.progress[series.id], readSet(library, series.id))
+    return next ? [{ series, next }] : []
+  })
 }
 
-function RecentItem({ series, chapter, progress }: RecentEntry) {
+const placeWords = ({ chapter, page, step }: NextUp): string =>
+  step === 'resume' ? `${chapter.label} · Page ${page}` : step === 'next' ? `${chapter.label} is next` : `${chapter.label} · finished`
+
+function RecentItem({ series, next }: RecentEntry) {
   const { navigate } = useNav()
   const { removeSeries } = useLibrary()
   const ref = useRef<HTMLButtonElement>(null)
   const coverUrl = useVolumeCover(series, volumesOf(series)[0], ref)
   const open = () => navigate(
-    readRoute(series, chapter.key, progress.page, progress.variant),
+    readRoute(series, next.chapter.key, next.page, next.variant),
     { focusKey: `recent-${series.id}` }
   )
   return (
@@ -54,7 +55,7 @@ function RecentItem({ series, chapter, progress }: RecentEntry) {
       </span>
       <span className="recent-info">
         <span className="recent-name"><SeriesTitle title={series.title} /></span>
-        <span className="recent-meta">{chapter.label} &#183; Page {progress.page}</span>
+        <span className="recent-meta">{placeWords(next)}</span>
       </span>
     </button>
     {!isShelved(series) && (
@@ -69,7 +70,6 @@ export function LibraryView({ onAdd }: { onAdd: () => void }) {
   const { library } = useLibrary()
   const resume = currentResume(library)
   const recents = recentEntries(library, resume?.series.id)
-  const shelf = library.series.filter(isShelved)
   return (
     <>
       <Hero onAdd={onAdd} />
@@ -79,23 +79,12 @@ export function LibraryView({ onAdd }: { onAdd: () => void }) {
           <h2 className="eyebrow recent-title" id="recent-title">Recently read</h2>
           <div className="recent-row">
             {recents.map((entry) => (
-              <RecentItem key={entry.series.id} series={entry.series} chapter={entry.chapter} progress={entry.progress} />
+              <RecentItem key={entry.series.id} {...entry} />
             ))}
           </div>
         </section>
       )}
-      <div className="library-head">
-        <h2 className="section-title" id="library-title">Your library</h2>
-        <span className="micro" id="series-count">{pad(shelf.length)} series</span>
-      </div>
-      <div className="collection" id="collection">
-        {shelf.map((series) => <SeriesCard key={series.id} series={series} />)}
-        <button type="button" className="add-card" id="add" onClick={onAdd} data-focus-key="add">
-          <span className="add-icon" aria-hidden="true">+</span>
-          <strong>Add manga</strong>
-          <small>Choose a folder of PDFs</small>
-        </button>
-      </div>
+      <LibraryShelf onAdd={onAdd} />
     </>
   )
 }

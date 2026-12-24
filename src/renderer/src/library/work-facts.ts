@@ -1,0 +1,98 @@
+/** What the library knows about each work: said on its card, sorted and filtered by. Pure, no React. */
+import { kindOf, type WorkKind } from '../../../shared/kinds'
+import { nextUp } from '../../../shared/next-up'
+import type { Library, Series } from '../../../shared/types'
+import { seriesVolumes } from '../../../shared/volumes'
+import { nameFromUrl } from '../../../shared/web-series'
+
+export type WorkState = 'waiting' | 'reading' | 'finished'
+
+export interface WorkFacts {
+  series: Series
+  kind: WorkKind
+  state: WorkState
+  /** Chapters that arrived and were not opened yet. */
+  news: number
+  /** How far along the story its reader is, 0 to 1. */
+  along: number
+  /** One line for its card: "16 volumes · 180 chapters", "Chapter 23 of 180", "Extra · 57 of 93", "All 180 chapters read". */
+  line: string
+  readAt: number
+  newestAt: number
+}
+
+const count = (many: number, word: string): string => `${many} ${word}${many === 1 ? '' : 's'}`
+
+/** Volumes, when the split is really known. Without one the shelf puts ten chapters in each, which says nothing about the books. */
+function knownVolumes(series: Series): number | null {
+  const covered = series.volumeMap?.reduce((sum, size) => sum + size, 0) ?? 0
+  const whole = series.chapters.filter((chapter) => Number.isInteger(chapter.number)).length
+  return covered > 0 && covered * 2 >= whole ? seriesVolumes(series).length : null
+}
+
+interface Lasting {
+  volumes: number | null
+  /** The number of its last chapter, when chapters are counted through; a webtoon may begin again at 1 in each season. */
+  last: number | null
+}
+/** What only changes with the series itself. A library of 60 works has tens of thousands of chapters: they are counted once. */
+const lasting = new WeakMap<Series, Lasting>()
+function lastingOf(series: Series): Lasting {
+  let known = lasting.get(series)
+  if (!known) {
+    let last: number | null = 0
+    for (const { number } of series.chapters) {
+      if (Number.isNaN(number)) continue
+      if (number < last) { last = null; break }
+      last = number
+    }
+    known = { volumes: knownVolumes(series), last }
+    lasting.set(series, known)
+  }
+  return known
+}
+
+/** "16 volumes · 180 chapters": how large a work is. */
+export function sizeOfWork(series: Series): string {
+  const { volumes } = lastingOf(series)
+  const chapters = count(series.chapters.length, 'chapter')
+  return volumes ? `${count(volumes, 'volume')} · ${chapters}` : chapters
+}
+
+export function factsOf(series: Series, library: Pick<Library, 'progress' | 'read'>): WorkFacts {
+  const place = library.progress[series.id]
+  const read = new Set(library.read[series.id])
+  const total = series.chapters.length
+  const done = total > 0 && series.chapters.every((chapter) => read.has(chapter.key))
+  const facts = {
+    series, kind: kindOf(series), news: series.newChapters?.length ?? 0,
+    readAt: place?.updatedAt ?? 0, newestAt: series.chaptersAt ?? series.addedAt
+  }
+  if (done) return { ...facts, state: 'finished', along: 1, line: total === 1 ? 'Read' : `All ${total} chapters read` }
+  const next = nextUp(series, place, read)
+  if (!next || next.step === 'start') return { ...facts, state: 'waiting', along: 0, line: sizeOfWork(series) }
+  const { last } = lastingOf(series)
+  const { chapter, page, step } = next
+  const at = series.chapters.indexOf(chapter)
+  const inside = step === 'done' ? 1 : step === 'resume' && chapter.pageCount ? Math.min(1, page / chapter.pageCount) : 0
+  return {
+    ...facts, state: 'reading',
+    along: (at + inside) / total,
+    line: last && chapter.label === `Chapter ${chapter.number}` ? `${chapter.label} of ${Math.floor(last)}` : `${chapter.label} · ${at + 1} of ${total}`
+  }
+}
+
+const names = new WeakMap<Series, string[]>()
+/** Every name a work goes by: its own, the ones AniList lists, a downloader's, the one in its address. */
+export function namesOf(series: Series): string[] {
+  let known = names.get(series)
+  if (!known) {
+    const { anilist } = series
+    known = [...new Set([
+      series.title, ...(series.aliases ?? []), series.downloadSource?.name, series.web && nameFromUrl(series.web.url),
+      anilist?.title, anilist?.english, anilist?.romaji, anilist?.native, ...(anilist?.synonyms ?? [])
+    ].filter((name): name is string => !!name))]
+    names.set(series, known)
+  }
+  return known
+}

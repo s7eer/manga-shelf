@@ -4,20 +4,6 @@ html { background: var(--bg); }
 body { min-height: 100vh; }
 img { display: block; }
 
-/* Real cover art replaces the prototype's canvas art. */
-.cover .cover-art {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  z-index: -1;
-  user-select: none;
-}
-.cover .cover-art { object-position: center 20%; }
-
-/* Library */
-.shelf-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s4); }
 .reader-control.small { min-height: 34px; padding: var(--s1) var(--s3); font-size: var(--t-note); }
 
 /* Dialogs share the prototype's #add-dialog look. */
@@ -236,7 +222,7 @@ img { display: block; }
   font-family: 'Readex Pro', 'Segoe UI', Tahoma, sans-serif;
   unicode-bidi: isolate;
 }
-.cover-name .script-rtl, .hero h1 .script-rtl, .section-title .script-rtl { font-weight: 700; }
+.hero h1 .script-rtl, .section-title .script-rtl { font-weight: 700; }
 /* Non-blocking notices (auto-import). */
 .notices {
   position: fixed;
@@ -332,25 +318,7 @@ img { display: block; }
 .app-notice > span { flex: 1; min-width: 180px; }
 .app-notice-error { border-color: var(--rose); color: var(--text); }
 
-/* A series whose folder moved, or a drive that is unplugged. */
-.series-card-wrap { display: flex; flex-direction: column; gap: var(--s2); min-width: 0; }
-.series-card-wrap .series-card { flex: 1; }
-.card-missing {
-  display: inline-block;
-  margin-block-start: var(--s2);
-  color: var(--red);
-  font: 600 var(--t-small)/1.35 var(--font);
-}
-/* New chapters that arrived from a download folder. */
-.card-new {
-  display: inline-block;
-  margin: var(--s1) var(--s2) 0 0;
-  padding: 1px var(--s1);
-  border: 1px solid var(--leaf);
-  border-radius: var(--r-press);
-  color: var(--leaf);
-  font: 700 var(--t-small)/1.35 var(--font);
-}
+/* New chapters. */
 .chapter-new {
   padding: 0 var(--s1);
   border: 1px solid var(--leaf);

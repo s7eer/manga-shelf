@@ -1,0 +1,148 @@
+import { describe, expect, it } from 'vitest'
+import { countKinds, countShelves, isOn, shelfColumns, sortWorks } from '../src/renderer/src/library/arrange-works'
+import { findWorks, foldName, mistakesToStart, soundOf } from '../src/renderer/src/library/find-works'
+import { factsOf, namesOf, sizeOfWork } from '../src/renderer/src/library/work-facts'
+import { emptyLibrary, type Chapter, type Library, type Series } from '../src/shared/types'
+
+const chapter = (number: number, more: Partial<Chapter> = {}): Chapter => ({ key: String(number), number, label: `Chapter ${number}`, file: `${number}.cbz`, variants: [], pageCount: 20, ...more })
+const chapters = (count: number): Chapter[] => Array.from({ length: count }, (_, index) => chapter(index + 1))
+const work = (title: string, more: Partial<Series> = {}): Series => ({
+  id: title, title, rootPath: `F:/Manga/${title}`, volumeMap: null, spreadOffset: false, readingDirection: 'rtl', chapters: chapters(10), addedAt: 0, ...more
+})
+const facts = (series: Series, library: Partial<Library> = {}) => factsOf(series, { ...emptyLibrary(), ...library })
+const place = (chapterKey: string, page = 5, updatedAt = 1) => ({ chapterKey, page, variant: null, updatedAt })
+
+describe('one line about a work', () => {
+  it('says how large it is before it is started', () => {
+    expect(facts(work('A', { volumeMap: [5, 5] })).line).toBe('2 volumes · 10 chapters')
+    expect(facts(work('A', { chapters: chapters(1) })).line).toBe('1 chapter')
+  })
+
+  it('names no volumes when nobody knows them', () => {
+    expect(sizeOfWork(work('A', { chapters: chapters(30) }))).toBe('30 chapters')
+    // Frozen while the first chapters arrived: two chapters say nothing about 110.
+    expect(sizeOfWork(work('A', { chapters: chapters(110), volumeMap: [2] }))).toBe('110 chapters')
+  })
+
+  it('says how far along its reader is', () => {
+    const reading = facts(work('A'), { progress: { A: place('4', 10) }, read: { A: ['1', '2', '3'] } })
+    expect(reading).toMatchObject({ state: 'reading', line: 'Chapter 4 of 10', along: 0.35 })
+    const finished = facts(work('A'), { progress: { A: place('4', 20) }, read: { A: ['4'] } })
+    expect(finished).toMatchObject({ line: 'Chapter 5 of 10', along: 0.4 })
+    expect(facts(work('A'), { read: { A: chapters(10).map(({ key }) => key) } })).toMatchObject({ state: 'finished', along: 1, line: 'All 10 chapters read' })
+    expect(facts(work('A'))).toMatchObject({ state: 'waiting', along: 0 })
+  })
+
+  it('counts places where the numbers do not run through', () => {
+    const seasons = [chapter(1, { key: '1' }), chapter(2, { key: '2' }), chapter(1, { key: '1~2', label: 'S2 - Chapter 1' })]
+    expect(facts(work('A', { chapters: seasons }), { progress: { A: place('1~2') } }).line).toBe('S2 - Chapter 1 · 3 of 3')
+    const extra = [chapter(1), chapter(1.5), chapter(2), chapter(Number.NaN, { key: 'x', label: 'Extra: Rain' })]
+    expect(facts(work('A', { chapters: extra }), { progress: { A: place('x') } }).line).toBe('Extra: Rain · 4 of 4')
+    expect(facts(work('A', { chapters: extra }), { progress: { A: place('1.5') } }).line).toBe('Chapter 1.5 of 2')
+  })
+})
+
+describe('tabs and shelves', () => {
+  const works = [
+    facts(work('A', { newChapters: ['10'], workKind: { kind: 'manhwa', from: 'anilist' } }), { progress: { A: place('4') } }),
+    facts(work('B', { chapters: [chapter(1, { kind: 'text' })] })),
+    facts(work('C'))
+  ]
+  it('name only what exists, with counts', () => {
+    expect(countKinds(works)).toEqual([{ key: 'manga', count: 1 }, { key: 'manhwa', count: 1 }, { key: 'novel', count: 1 }])
+    expect(countShelves(works)).toEqual([{ key: 'reading', count: 1 }, { key: 'new', count: 1 }, { key: 'waiting', count: 2 }])
+  })
+  it('lets a work stand on two shelves', () => {
+    expect([isOn('reading', works[0]), isOn('new', works[0]), isOn('finished', works[0])]).toEqual([true, true, false])
+  })
+})
+
+describe('the order of the library', () => {
+  const library = { progress: { A: place('1', 1, 50), C: place('1', 1, 90) } }
+  const works = [
+    facts(work('The Zoo', { id: 'Z', addedAt: 40, chaptersAt: 99 }), library),
+    facts(work('A 10', { id: 'A', addedAt: 10 }), library),
+    facts(work('A 2', { id: 'B', addedAt: 30 }), library),
+    facts(work('Çelik', { id: 'C', addedAt: 20 }), library)
+  ]
+  const order = (sort: Parameters<typeof sortWorks>[1]) => sortWorks(works, sort).map(({ series }) => series.id).join('')
+  it('is by last read, newest chapter, name or when it was added', () => {
+    expect(order('read')).toBe('CAZB')
+    expect(order('newest')).toBe('ZBCA')
+    expect(order('name')).toBe('BACZ')
+    expect(order('added')).toBe('ZBCA')
+  })
+})
+
+describe('columns of covers', () => {
+  it('lets a few works fill the row, and keeps the last row of many as full as it can be', () => {
+    expect(shelfColumns(6, 1444)).toBe(6)
+    expect(shelfColumns(2, 1444)).toBe(6)
+    expect(shelfColumns(14, 1444)).toBe(7)
+    expect(shelfColumns(60, 1444)).toBe(6)
+    expect(shelfColumns(64, 1444)).toBe(8)
+    expect(shelfColumns(20, 340)).toBe(2)
+  })
+})
+
+describe('finding a work', () => {
+  const berserk = work('Berserk', { anilist: { title: 'Berserk', romaji: 'Berserk', english: 'Berserk', native: 'ベルセルク', synonyms: ['Берсерк'] } as unknown as Series['anilist'] })
+  const titan = work('Attack on Titan', { aliases: ['Shingeki no Kyojin'], anilist: { title: 'Attack on Titan', synonyms: ['هجوم العمالقة'] } as unknown as Series['anilist'] })
+  const shelf = [berserk, titan, work('Jujutsu Kaisen'), work('Tokyo Ghoul:re'), work("JoJo's Bizarre Adventure - Part 8 - Jojolion"), work('One Piece'), work('Solo Leveling'),
+    work('مانجا', { web: { sourceId: '3asq', url: 'https://3asq.online/manga/vinland-saga/', thumbnail: null, shelved: true, checkedAt: 0 } }), work('طريق الفضة'), work('The Ravages of Time')]
+  const find = (query: string) => findWorks(shelf, query, namesOf).map(({ title }) => title)
+
+  it('by a part of its name, in any order and without its signs', () => {
+    expect(find('ghoul')).toEqual(['Tokyo Ghoul:re'])
+    expect(find('TOKYO GHOUL RE')).toEqual(['Tokyo Ghoul:re'])
+    expect(find('kaisen juj')).toEqual(['Jujutsu Kaisen'])
+    expect(find('onepiece')).toEqual(['One Piece'])
+    expect(find('jojos')).toEqual(["JoJo's Bizarre Adventure - Part 8 - Jojolion"])
+    expect(find('  ')).toHaveLength(shelf.length)
+  })
+
+  it('by another name: AniList’s, one the reader gave, the one in its address', () => {
+    expect(find('shingeki')).toEqual(['Attack on Titan'])
+    expect(find('هجوم العمالقه')).toEqual(['Attack on Titan'])
+    expect(find('ベルセ')).toEqual(['Berserk'])
+    expect(find('vinland')).toEqual(['مانجا'])
+  })
+
+  it('with small typing mistakes', () => {
+    expect(find('berzerk')).toEqual(['Berserk'])
+    expect(find('bersrek')).toEqual(['Berserk'])
+    expect(find('jujustu kaisen')).toEqual(['Jujutsu Kaisen'])
+    expect(find('tokyo goul')).toEqual(['Tokyo Ghoul:re'])
+    expect(find('ravges')).toEqual(['The Ravages of Time'])
+  })
+
+  it('in Arabic letters for a Latin name, and the other way round', () => {
+    expect(find('بيرسيرك')).toEqual(['Berserk'])
+    expect(find('بيرزيرك')).toEqual(['Berserk'])
+    expect(find('جوجوتسو كايسن')).toEqual(['Jujutsu Kaisen'])
+    expect(find('طوكيو غول')).toEqual(['Tokyo Ghoul:re'])
+    expect(find('سولو ليفلينج')).toEqual(['Solo Leveling'])
+    expect(find('ون بيس')).toEqual(['One Piece'])
+    expect(findWorks([work('بيرسيرك'), work('ناروتو')], 'naruto', namesOf).map(({ title }) => title)).toEqual(['ناروتو'])
+  })
+
+  it('reads Arabic letters that are written in several ways as one', () => {
+    expect(find('طريق الفضه')).toEqual(['طريق الفضة'])
+    expect(foldName('أُسْطُورَة ١٢')).toBe('اسطوره 12')
+  })
+
+  it('finds nothing where nothing is called that', () => {
+    for (const query of ['naruto', 'xyz', 'كرة القدم', '99']) expect(find(query)).toEqual([])
+  })
+
+  it('puts the best answer first', () => {
+    const two = [work('Tokyo Ghoul:re'), work('Ghost Tokyo Ghoul'), work('Tokyo Ghoul')]
+    expect(findWorks(two, 'tokyo ghoul', namesOf).map(({ title }) => title)).toEqual(['Tokyo Ghoul', 'Tokyo Ghoul:re', 'Ghost Tokyo Ghoul'])
+  })
+
+  it('counts mistakes only up to where somebody has typed', () => {
+    expect(mistakesToStart('bers', 'berserk')).toBe(0)
+    expect(mistakesToStart('besr', 'berserk')).toBe(1)
+    expect(soundOf('berserk')).toBe(soundOf('بيرسيرك'))
+  })
+})

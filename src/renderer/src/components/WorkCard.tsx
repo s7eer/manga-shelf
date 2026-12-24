@@ -5,7 +5,10 @@ import { webImageSrc } from '../state/sources'
 
 interface Props {
   title: string
-  thumbnail: string | null
+  thumbnail?: string | null
+  /** The cover, when it is not a picture on a site. */
+  cover?: ReactNode
+  className?: string
   focusKey: string
   /** Four places large, with the name on the cover. */
   first?: boolean
@@ -36,12 +39,12 @@ function lean(event: PointerEvent<HTMLElement>): void {
   event.currentTarget.style.setProperty('--rx', `${((0.5 - (event.clientY - box.top) / box.height) * 10).toFixed(1)}deg`)
 }
 
-export function WorkCard({ title, thumbnail, focusKey, first = false, mark, children, testId, onOpen }: Props) {
+export function WorkCard({ title, thumbnail = null, cover, className = '', focusKey, first = false, mark, children, testId, onOpen }: Props) {
   return (
-    <button type="button" className={`work${first ? ' is-first' : ''}`} data-focus-key={focusKey} data-testid={testId} onClick={onOpen} onPointerMove={lean}>
-      <WorkCover title={title} thumbnail={thumbnail} />
+    <button type="button" className={`work${first ? ' is-first' : ''} ${className}`.trim()} data-focus-key={focusKey} data-testid={testId} onClick={onOpen} onPointerMove={lean}>
+      {cover ?? <WorkCover title={title} thumbnail={thumbnail} />}
       {mark}
-      <span className="work-name" dir="auto">{title}</span>
+      <span className="work-name card-name" dir="auto">{title}</span>
       {children}
     </button>
   )
