@@ -65,6 +65,8 @@ export function useReaderKeys(actions: ReaderKeyActions): void {
         a.advance(direction)
       }
       const hold = (direction: 1 | -1) => { event.preventDefault(); if (!event.repeat) a.scroll.hold(direction) }
+      /** Held down, these would run through all chapters. */
+      const once = (act: () => void) => { event.preventDefault(); if (!event.repeat) act() }
       switch (event.key) {
         case 'ArrowLeft': return a.rtl ? next() : prev()
         case 'ArrowRight': return a.rtl ? prev() : next()
@@ -80,9 +82,9 @@ export function useReaderKeys(actions: ReaderKeyActions): void {
           if (!a.toggleBookmark) return
           event.preventDefault()
           return a.toggleBookmark()
-        case 'n': case 'N': event.preventDefault(); return a.goChapter(1)
-        case 'p': case 'P': event.preventDefault(); return a.goChapter(-1)
-        case 'c': case 'C': event.preventDefault(); return a.toggleChapters()
+        case 'n': case 'N': return once(() => a.goChapter(1))
+        case 'p': case 'P': return once(() => a.goChapter(-1))
+        case 'c': case 'C': return once(a.toggleChapters)
         case 'e': case 'E': event.preventDefault(); return a.toggleEnhance()
         case 't': case 'T': event.preventDefault(); return a.toggleTranslation()
         case '+': case '=': event.preventDefault(); return a.zoomBy(1.1)
