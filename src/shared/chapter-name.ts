@@ -136,7 +136,8 @@ function likelyNumber(text: string, numbers: Place[]): Place | null {
 /** Digits that are glued to letters: "JJK12", "12ar", "ناروتو12". They count when there is nothing else, but not sizes and the signs a program put behind the name. */
 function gluedNumber(text: string): Place | null {
   const plain = text.replace(/\s(?=[a-f]*\d)(?=\d*[a-f])[\da-f]{6}$/, (sign) => ' '.repeat(sign.length))
-  const match = [...plain.matchAll(/(?<![\d.])(\d{1,4}(?:\.\d{1,2})?)(?![\d%])(?!(?:p|px|dpi|k|[kmg]b)(?!\p{L}))/giu)].pop()
+  const match = [...plain.matchAll(/(?<![\d.])(\d{1,4}(?:\.\d{1,2})?)(?![\d%])(?!(?:p|px|dpi|k|[kmg]b)(?!\p{L}))/giu)]
+    .filter(({ 0: digits, index }) => /\p{L}$/u.test(plain.slice(0, index)) || /^\p{L}/u.test(plain.slice(index + digits.length))).pop()
   return match ? { value: Number(match[1]), index: match.index, end: match.index + match[0].length } : null
 }
 

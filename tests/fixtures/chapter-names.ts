@@ -81,7 +81,7 @@ export const NAMES: Name[] = [
   ...n('glued and short', [
     ['JJK12', 12], ['JJK012', 12], ['JJK12.5', 12.5], ['JJK12_final', 12], ['12JJK', 12], ['12th chapter', 12], ['12ar', 12], ['TokyoGhoulRe12', 12], ['ناروتو12', 12], ['ف12', 12], ['ف 12', 12], ['3asq12', 12],
     ['Prologue_3fa94c', 'none'], ['The Black Swordsman_09bd1e', 'none'], ['Mob Psycho 100 v01', 'volume:1'], ['No.6 v01', 'volume:1'], ['Ranma 1-2 v05', 'volume:5'], ['Ranma ½ v05', 'volume:5'], ['Naruto 012 v02', 12],
-    ['Vol. 1 - 12', 12], ['v2 - 12', 12], ['v01 - 012', 12], ['Vol 1-3', 'volume:1'], ['Volumes 1 - 3', 'volume:1'], ['Jujutsu 3 of 12', 3], ['12-5', 12.5], ['6-9', 6], ['10-15', 10], ['001-010', 1]
+    ['Vol. 1 - 12', 12], ['v2 - 12', 12], ['v01 - 012', 12], ['Vol 1-3', 'volume:1'], ['Volumes 1 - 3', 'volume:1'], ['Christmas 2020', 'none'], ['Jujutsu 3 of 12', 3], ['12-5', 12.5], ['6-9', 6], ['10-15', 10], ['001-010', 1]
   ]),
   // Titles with a word in them that also marks extras.
   ...n('titles like extras', [

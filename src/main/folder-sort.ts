@@ -1,7 +1,7 @@
 import { sameTitle } from '../shared/chapter-list'
 import { isWholeVolume, plainName, readChapterName, withoutBrackets } from '../shared/chapter-name'
 import { isEditionName } from '../shared/editions'
-import type { ChapterEntry } from '../shared/scan-rules'
+import { readNames, type ChapterEntry } from '../shared/scan-rules'
 
 /**
  * What the folders inside a folder are to it. "Volume 2" sorts the chapters of
@@ -41,12 +41,11 @@ const NUMBER = /^\d{1,4}$/
 function saidBy(folders: Pick<InnerFolder, 'entries' | 'books'>[]): Said {
   const numbers = new Set<string>()
   const titles = new Set<string>()
-  for (const name of folders.flatMap(({ entries, books }) => [...entries.map((entry) => entry.name), ...books])) {
-    const parts = name.split(/[\\/]/).map((part) => readChapterName(part))
-    const read = parts[parts.length - 1]
+  const files = folders.flatMap(({ entries, books }) => [...entries, ...books.map((name): ChapterEntry => ({ name, kind: 'text' }))])
+  for (const read of readNames(files)) {
     const number = read.number ?? (isWholeVolume(read) ? `v${read.volume}` : null)
     if (number === null || read.special) continue
-    numbers.add(`${parts.reduce<number | null>((season, part) => part.season ?? season, null) ?? 1}|${number}`)
+    numbers.add(`${read.season ?? 1}|${number}`)
     if (read.title) titles.add(read.title)
   }
   return { numbers, titles: [...titles] }

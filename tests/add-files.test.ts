@@ -59,6 +59,12 @@ describe('chosen files', () => {
     expect(scans[0].skipped).toEqual(['song.mp3'])
   })
 
+  it('belong together when only the number in front differs, or the letters it is glued to are the same', async () => {
+    const root = lay(['1 Departure.cbz', '2 Agent 47.cbz', '3 Room 101.cbz', 'JJK1.pdf', 'JJK2.pdf', 'JJK10.pdf'])
+    const scans = await scanChosen(['1 Departure.cbz', '2 Agent 47.cbz', '3 Room 101.cbz', 'JJK1.pdf', 'JJK2.pdf', 'JJK10.pdf'].map((name) => join(root, name)), covers)
+    expect(says(scans)).toEqual([[`case-${count}`, ['Chapter 1', 'Chapter 2', 'Chapter 3'], 'comic'], ['JJK', ['Chapter 1', 'Chapter 2', 'Chapter 10'], 'comic']])
+  })
+
   it('books become a novel with a volume for each, their covers kept', async () => {
     const root = lay({ 'Overlord v01.epub': book('Overlord, Vol. 1 (light novel)'), 'Overlord v02.epub': book('Overlord 2'), '9781.epub': book('The Silver Road'), 'Note.txt': 'short' })
     const scans = await scanChosen(['Overlord v02.epub', 'Overlord v01.epub', '9781.epub', 'Note.txt'].map((name) => join(root, name)), covers)

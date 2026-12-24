@@ -139,6 +139,7 @@ describe('one series sorted in folders stays one series', () => {
   const same = (count: number): string[] => range(1, count).map((n) => `Chapter ${n}`)
   it.each<[string, string, string[], string[]]>([
     ['volumes', 'Berserk', ['Volume 1/Chapter 1.cbz', 'Volume 1/Chapter 2.cbz', 'Volume 2/Chapter 3.cbz'], same(3)],
+    ['volumes with chapters that only have names', 'Berserk', ['Volume 1/The Brand.cbz', 'Volume 1/Chapter 1.cbz', 'Volume 2/Astra.cbz'], ['Chapter 1', 'The Brand', 'Astra']],
     ['volumes with the name in front', 'Berserk (1989)', ['Berserk v01/Chapter 1.cbz', 'Berserk v02/Chapter 2.cbz'], same(2)],
     ['volumes of a work in a folder of another name', 'New folder', ['Berserk v01/Chapter 1.cbz', 'Berserk v02/Chapter 2.cbz'], same(2)],
     ['a single volume', 'Berserk', ['Berserk v01/Chapter 1.cbz', 'Berserk v01/Chapter 2.cbz'], same(2)],

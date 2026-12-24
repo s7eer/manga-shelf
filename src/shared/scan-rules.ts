@@ -70,7 +70,8 @@ function readPath(path: string, kind: ChapterKind | undefined, series: string, c
   for (const folder of parts.reverse()) {
     const around = readChapterName(folder, series)
     read.season ??= around.season
-    if (!isWholeVolume(read)) read.volume ??= around.volume
+    // "Volume 1\\The Brand.cbz" is a chapter with a name, not volume 1.
+    if (read.number !== null || read.special) read.volume ??= around.volume
   }
   if (known.size >= KNOWN_MAX) known.clear()
   known.set(id, read)
@@ -232,6 +233,9 @@ function readTogether(entries: ChapterEntry[], series: string): Named[] {
   for (const item of all) item.number = item.read.number ?? (isWholeVolume(item.read) ? item.read.volume! : Number.NaN)
   return all
 }
+
+/** What the names of these files say, each read beside the others in its folder. A book is a file like any other here. */
+export const readNames = (entries: ChapterEntry[], series = ''): ChapterName[] => readTogether(entries, series).map(({ read }) => read)
 
 /**
  * People number files so that they stand in order on the disk. When the numbers

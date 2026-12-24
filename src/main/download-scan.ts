@@ -2,7 +2,7 @@ import { promises as fsp, type Dirent } from 'node:fs'
 import { basename, join, resolve } from 'node:path'
 import { isWholeVolume, plainName, readChapterName } from '../shared/chapter-name'
 import type { DownloadChapter, DownloadLayout } from '../shared/download-folders'
-import { chapterKindOfFile, COMIC_ARCHIVE, isIgnoredDownloadName, parseChapterEntries, type ChapterEntry } from '../shared/scan-rules'
+import { chapterKindOfFile, COMIC_ARCHIVE, isIgnoredDownloadName, parseChapterEntries, readNames, type ChapterEntry } from '../shared/scan-rules'
 import type { ChapterKind } from '../shared/types'
 import { readChapterFolder } from './chapter-folder'
 
@@ -84,9 +84,10 @@ async function seriesIn(root: string, path: string, layout: DownloadLayout, know
 /** Files, and picture folders, that lie at the top of the download folder. */
 function looseChapters(root: string, entries: ChapterEntry[]): SeriesScan[] {
   const groups = new Map<string, { name: string; entries: ChapterEntry[] }>()
-  for (const entry of entries) {
+  const names = readNames(entries)
+  for (const [index, entry] of entries.entries()) {
     // "Chapter 12.cbz" says nothing of the series: then the folder is the series.
-    const name = readChapterName(entry.name).title || basename(root)
+    const name = names[index].title || basename(root)
     const group = groups.get(name.toLowerCase()) ?? { name, entries: [] }
     group.entries.push(entry)
     groups.set(name.toLowerCase(), group)

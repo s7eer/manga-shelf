@@ -2,10 +2,10 @@ import { createHash } from 'node:crypto'
 import { promises as fsp } from 'node:fs'
 import { basename, dirname, join, resolve } from 'node:path'
 import { sameTitle } from '../shared/chapter-list'
-import { isWholeVolume, readChapterName } from '../shared/chapter-name'
+import { isWholeVolume } from '../shared/chapter-name'
 import { knownVolumeMap } from '../shared/known-series'
 import { splitNovelFile } from '../shared/novel'
-import { BOOK_FILE, chapterKindOfFile, isPageName, naturalCompare, parseChapterEntries, type ChapterEntry } from '../shared/scan-rules'
+import { BOOK_FILE, chapterKindOfFile, isPageName, naturalCompare, parseChapterEntries, readNames, type ChapterEntry } from '../shared/scan-rules'
 import type { EditionFolder, ScanResult } from '../shared/types'
 import type { CoverStore } from './covers'
 import { readChapterFolder } from './chapter-folder'
@@ -68,7 +68,7 @@ const filesIn = (scan: ScanResult): string[] => [...new Set(scan.chapters.flatMa
 function isOneWork(scan: ScanResult, besideWorks: boolean): boolean {
   const files = filesIn(scan)
   if (scan.chapters[0].absolutePath === scan.rootPath || files.some((file) => /[\\/]/.test(file))) return true
-  const read = files.map((file) => readChapterName(file))
+  const read = readNames(files.map((name) => ({ name, kind: 'text' })))
   const own = read.filter(({ title }) => !title).length
   if (own >= files.length / 2 || read.some(({ title }) => sameTitle(title, scan.folderName))) return true
   if (besideWorks) return false
@@ -97,26 +97,31 @@ async function scanFiles(paths: string[]): Promise<ScanResult[]> {
   const comics = new Map<string, { root: string; title: string; entries: ChapterEntry[] }>()
   const books = new Map<string, string[]>()
   const skipped: string[] = []
-  const comic = (path: string, kind: ChapterEntry['kind']) => {
-    const root = dirname(path)
-    // "Chapter 12.cbz" does not say of what: its folder does.
-    const title = readChapterName(basename(path)).title || basename(root)
-    const key = `${root}|${title}`.toLowerCase()
-    const group = comics.get(key) ?? { root, title, entries: [] }
-    group.entries.push({ name: basename(path), kind })
-    comics.set(key, group)
+  /** Comics that lie in one folder: "Chapter 12.cbz" does not say of what, then the folder does. */
+  const addComics = (root: string, entries: ChapterEntry[]) => {
+    const names = readNames(entries)
+    for (const [index, entry] of entries.entries()) {
+      const title = names[index].title || basename(root)
+      const key = `${root}|${title}`.toLowerCase()
+      const group = comics.get(key) ?? { root, title, entries: [] }
+      group.entries.push(entry)
+      comics.set(key, group)
+    }
   }
+  const chapters = new Map<string, ChapterEntry[]>()
   for (const path of paths) {
     const kind = chapterKindOfFile(basename(path))
-    if (kind) comic(path, kind)
-    else if (BOOK_FILE.test(path)) books.set(dirname(path), [...(books.get(dirname(path)) ?? []), basename(path)])
+    const root = dirname(path)
+    if (kind) chapters.set(root, [...(chapters.get(root) ?? []), { name: basename(path), kind }])
+    else if (BOOK_FILE.test(path)) books.set(root, [...(books.get(root) ?? []), basename(path)])
     else skipped.push(basename(path))
   }
+  for (const [root, entries] of chapters) addComics(root, entries)
   const novels: ScanResult[] = []
   for (const [root, names] of books) {
     for (const group of sameNovel(root, names)) {
       const scan = await scanBooks(root, group.names, group.title, true)
-      for (const name of scan.comics) comic(join(root, name), 'zip')
+      addComics(root, scan.comics.map((name) => ({ name, kind: 'zip' })))
       skipped.push(...scan.problems.map(({ file, message }) => `${file}: ${message}`))
       if (scan.chapters.length) novels.push({ rootPath: root, folderName: scan.title ?? group.title, chapters: scan.chapters, suggestedVolumeMap: scan.suggestedVolumeMap, suggestedKind: 'novel' })
     }
@@ -142,8 +147,9 @@ async function scanFiles(paths: string[]): Promise<ScanResult[]> {
 /** "Overlord v01.epub" and "Overlord v02.epub" are one novel; two titles are two. */
 function sameNovel(root: string, names: string[]): { title: string; names: string[] }[] {
   const groups = new Map<string, { title: string; names: string[] }>()
-  for (const name of names) {
-    const title = readChapterName(name).title || (names.length > 1 ? basename(root) : name.replace(/\.[a-z]+$/i, ''))
+  const read = readNames(names.map((name) => ({ name, kind: 'text' })))
+  for (const [index, name] of names.entries()) {
+    const title = read[index].title || (names.length > 1 ? basename(root) : name.replace(/\.[a-z]+$/i, ''))
     const group = groups.get(title.toLowerCase()) ?? { title, names: [] }
     group.names.push(name)
     groups.set(title.toLowerCase(), group)
