@@ -6,6 +6,9 @@ const query = typeof window !== 'undefined' ? window.matchMedia('(prefers-reduce
 /** The person asked Windows for less movement, or the PC has little to spare for it. */
 export const prefersReducedMotion = (): boolean => !!query?.matches || isLight()
 
+/** For scrolling to something. */
+export const scrollBehavior = (): ScrollBehavior => (prefersReducedMotion() ? 'auto' : 'smooth')
+
 export function useReducedMotion(): boolean {
   return useSyncExternalStore(
     (listener) => {

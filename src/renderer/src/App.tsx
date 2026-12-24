@@ -5,7 +5,7 @@ import { useSavedDownloads } from './state/saved-downloads'
 import { useEarlierQuestion } from './library/chapter-marks'
 import { useKinds } from './library/useKinds'
 import { isReading, useNav } from './state/nav'
-import { clearMotion, DOOR, play, prefersReducedMotion } from './state/motion'
+import { clearMotion, DOOR, play, prefersReducedMotion, scrollBehavior } from './state/motion'
 import { LibraryView } from './views/LibraryView'
 import { fetchViews, NovelView, ReaderView, SeriesView, SettingsView, SourceMangaView, SourceReaderView, SourcesView } from './views/later'
 import { AddDialog, OnlineReviewDialog, AniListPickerDialog } from './components/Dialogs'
@@ -177,7 +177,7 @@ export function App() {
         section={inSources ? 'sources' : route.name === 'settings' ? 'settings' : 'library'}
         onLogo={() => {
           if (stack.length > 1) home()
-          else window.scrollTo({ top: 0, behavior: prefersReducedMotion() ? 'auto' : 'smooth' })
+          else window.scrollTo({ top: 0, behavior: scrollBehavior() })
         }}
         onLibrary={() => { if (stack.length > 1) home() }}
         onBrowse={openBrowse}

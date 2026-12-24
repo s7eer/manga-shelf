@@ -5,6 +5,7 @@ import type { Volume } from '../../../shared/volumes'
 import { partName } from '../library/work-facts'
 import { isVolumeFinished, readSet, useLibrary } from '../state/library'
 import { useVolumeCover } from '../pdf/thumbnails'
+import { scrollBehavior } from '../state/motion'
 import { cssVars, SeriesTitle } from './common'
 import { tiltBook, useDragScroll } from './shelf-motion'
 
@@ -116,11 +117,11 @@ export function VolumeShelf({ series, volumes, chosen, here, onChoose, onDropCov
     onChoose(volume)
     const box = scroller.current?.getBoundingClientRect()
     const at = book?.getBoundingClientRect()
-    if (box && at && (at.left < box.left + 140 || at.right > box.right - 90)) book?.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' })
+    if (box && at && (at.left < box.left + 140 || at.right > box.right - 90)) book?.scrollIntoView({ inline: 'center', block: 'nearest', behavior: scrollBehavior() })
   }
   const page = (direction: 1 | -1) => {
     const box = scroller.current
-    box?.scrollBy({ left: direction * box.clientWidth * 0.75, behavior: 'smooth' })
+    box?.scrollBy({ left: direction * box.clientWidth * 0.75, behavior: scrollBehavior() })
   }
 
   const onDragOver = (event: DragEvent) => {

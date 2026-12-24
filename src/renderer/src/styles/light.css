@@ -4,8 +4,9 @@
    What tells something stays: words, colours, thin outlines, and small marks that show that work is going on.
    Loaded last. */
 
-/* Every ordinary movement takes one of these three lengths. The code asks isLight() for the ones it makes itself. */
+/* Every ordinary movement takes one of these three lengths, and none waits for its turn. The code asks isLight() for the ones it makes itself. */
 :root[data-light] { --quick: 0s; --move: 0s; --settle: 0s; }
+[data-light] *, [data-light] ::before, [data-light] ::after { animation-delay: 0s !important; transition-delay: 0s !important; }
 
 /* No soft shadows. The named ones draw a thin line, not a shadow. */
 [data-light] :not(.mark, .panel, .book-spine, .page-scrubber-tick, .source-state) { box-shadow: none !important; }
