@@ -1,3 +1,6 @@
+import { useEffect, useRef, useState, type MouseEvent } from 'react'
+import { letGoOf } from '../components/SitePicture'
+import { useNetworkReturn } from '../state/network'
 import { webImageSrc } from '../state/sources'
 import { EnhancedLayer } from './EnhancedLayer'
 
@@ -7,7 +10,7 @@ interface Props {
   /** The page's remote image URL (shown through the manga://web/ proxy). */
   imageUrl: string
   enhance: boolean
-  /** Bump to reload a page whose image failed. */
+  /** Bump to try the pages again that did not load. The ones that did are left alone. */
   retryToken: number
   register(page: number, element: HTMLImageElement | null): void
   onLoad(page: number, image: HTMLImageElement): void
@@ -15,27 +18,67 @@ interface Props {
 }
 
 /**
- * One web page inside a page box: the image fills the box (which already has
- * the page's shape), and the enhanced copy is laid on top once it is ready.
+ * One web page inside a page box: the image fills the box (which already has the page's shape), over a quiet sheet with
+ * the page's number that it covers as it arrives. The enhanced copy is laid on top once it is ready. A page that did not
+ * come says so and offers another try; when the network returns it is tried by itself.
  * The image is the upscaler seam: one element per page, addressed by data-page.
  */
-export function WebPageImage({ chapterUrl, page, imageUrl, enhance, retryToken, register, onLoad, onError }: Props) {
-  // A retry gets a new URL (the fragment never reaches the proxy) so the browser asks again.
-  const src = webImageSrc(imageUrl) + (retryToken ? `#retry-${retryToken}` : '')
+export function WebPageImage(props: Props) {
+  // Another picture in the same box starts anew.
+  return <PagePicture key={props.imageUrl} {...props} />
+}
+
+function PagePicture({ chapterUrl, page, imageUrl, enhance, retryToken, register, onLoad, onError }: Props) {
+  /** Part of the address, so that the browser asks again; the main process never sees it. */
+  const [attempt, setAttempt] = useState(0)
+  const [state, setState] = useState<'waiting' | 'here' | 'failed'>('waiting')
+  const failed = state === 'failed'
+  const again = useRef(() => {})
+  again.current = () => {
+    if (!failed) return
+    setState('waiting')
+    setAttempt((value) => value + 1)
+  }
+
+  const first = useRef(retryToken)
+  useEffect(() => { if (retryToken !== first.current) again.current() }, [retryToken])
+  useNetworkReturn(failed, () => again.current())
+
+  // The box itself turns the page when it is pressed.
+  const tryAgain = (event: MouseEvent) => {
+    event.stopPropagation()
+    again.current()
+  }
   return (
     <>
-      <img
-        key={retryToken}
-        ref={(element) => register(page, element)}
-        className="source-reader-image"
-        data-page={page}
-        src={src}
-        alt=""
-        draggable={false}
-        decoding="async"
-        onLoad={(event) => onLoad(page, event.currentTarget)}
-        onError={() => onError(page)}
-      />
+      {/* The words are said once, in the notice over the pages: it has the button for the keyboard and for screen readers. */}
+      {state !== 'here' && (
+        <span className="page-waiting" data-testid={failed ? 'page-failed' : undefined} aria-hidden="true">
+          {failed
+            ? <span className="page-failed" onClick={tryAgain}>This page did not load<span className="reader-control small">Try again</span></span>
+            : <span className="page-number">{page}</span>}
+        </span>
+      )}
+      {!failed && (
+        <img
+          key={attempt}
+          ref={(element) => {
+            register(page, element)
+            return () => {
+              register(page, null)
+              letGoOf(element)
+            }
+          }}
+          className="source-reader-image"
+          data-page={page}
+          src={webImageSrc(imageUrl) + (attempt ? `#retry-${attempt}` : '')}
+          alt=""
+          draggable={false}
+          decoding="async"
+          onLoad={(event) => { setState('here'); onLoad(page, event.currentTarget) }}
+          onError={() => { setState('failed'); onError(page) }}
+        />
+      )}
       <EnhancedLayer sourceUrl={chapterUrl} page={page} enabled={enhance} />
     </>
   )

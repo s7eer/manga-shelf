@@ -25,12 +25,13 @@ import type {
 import type { DownloadChapter, DownloadFolderStatus, DownloadSeriesEvent, DownloadSource } from '../shared/download-folders'
 import type { ComicVineStatus, CoverDownloadProgress, CoverDownloadResult, LookupResult, OnlineSearch } from '../shared/online'
 import type { AniListProgressInput, AniListQuery, AniListSearchResult, AniListStatus, AniListSyncState } from '../shared/anilist'
+import type { LightMode } from '../shared/light-mode'
 import type { OpenBookPages } from '../shared/open-book'
 import type { NovelText, NovelTranslateReply, NovelTranslation } from '../shared/novel'
 import type { TranslatePrefs } from '../shared/translate-prefs'
 import type { ChapterTranslation, KnownName, TranslateReply, TranslationSample, TranslatorStatus } from '../shared/translate'
 import type { SiteCheck, SiteInfo, SiteStep, SiteStepState } from '../shared/sites'
-import type { SourceInfo, SourceListing, SourceMangaDetails, SourceChapterPages, SourceDownloadJobState, SourceDownloadRequest } from '../shared/sources'
+import type { KnownSize, PictureSize, SourceInfo, SourceListing, SourceMangaDetails, SourceChapterPages, SourceDownloadJobState, SourceDownloadRequest } from '../shared/sources'
 
 const api: MangaShelfApi = {
   pickFolder: (purpose) => ipcRenderer.invoke('dialog:pick-folder', purpose) as Promise<string | null>,
@@ -63,6 +64,9 @@ const api: MangaShelfApi = {
   },
   getSettings: () => ipcRenderer.invoke('settings:get') as Promise<AppSettings>,
   setGpuAcceleration: (on) => ipcRenderer.invoke('settings:set-gpu', on) as Promise<AppSettings>,
+  startsLight: () => ipcRenderer.sendSync('light-mode:now') === true,
+  getLightMode: () => ipcRenderer.invoke('light-mode:get') as Promise<LightMode>,
+  setLightMode: (choice) => ipcRenderer.invoke('light-mode:set', choice) as Promise<LightMode>,
   setAutoLookupOnline: (on) => ipcRenderer.invoke('settings:set-auto-lookup', on) as Promise<AppSettings>,
   getUpdateStatus: () => ipcRenderer.invoke('updates:get') as Promise<UpdateSnapshot>,
   onUpdateStatus: (listener) => {
@@ -200,6 +204,9 @@ const api: MangaShelfApi = {
   cancelTranslation: () => ipcRenderer.send('translate:cancel'),
   loadOpenBook: (seriesId) => ipcRenderer.invoke('open-book:load', seriesId) as Promise<OpenBookPages | null>,
   saveOpenBook: (seriesId, pages) => ipcRenderer.invoke('open-book:save', seriesId, pages) as Promise<void>,
+  copyPicture: (picture) => ipcRenderer.invoke('picture:copy', picture) as Promise<void>,
+  savePicture: (name, picture) => ipcRenderer.invoke('picture:save', name, picture) as Promise<string | null>,
+  coverFromPicture: (seriesId, volume, picture) => ipcRenderer.invoke('cover:from-picture', seriesId, volume, picture) as Promise<string>,
   pickNovelFiles: () => ipcRenderer.invoke('novel:pick') as Promise<ScanResult[]>,
   readNovelChapter: (ref) => ipcRenderer.invoke('novel:chapter', ref) as Promise<LookupResult<NovelText>>,
   translateNovel: (request) => ipcRenderer.invoke('novel:translate', request) as Promise<NovelTranslateReply>,
@@ -236,6 +243,16 @@ const api: MangaShelfApi = {
     return () => ipcRenderer.removeListener('sites:changed', handler)
   },
   sourceImage: (url) => ipcRenderer.invoke('sources:image', url) as Promise<LookupResult<string>>,
+  wantPictures: (now, next) => ipcRenderer.send('sources:want-pictures', now, next),
+  keepSmallerPicture: (url, width, bytes) => ipcRenderer.send('sources:keep-smaller', url, width, bytes),
+  pictureSizes: (urls) => ipcRenderer.invoke('sources:picture-sizes', urls) as Promise<KnownSize[]>,
+  onPictureSize: (listener) => {
+    const handler = (_event: unknown, size: PictureSize) => listener(size)
+    ipcRenderer.on('sources:picture-size', handler)
+    return () => ipcRenderer.removeListener('sources:picture-size', handler)
+  },
+  getSitePictureStats: () => ipcRenderer.invoke('sources:picture-stats') as Promise<EnhanceCacheStats>,
+  clearSitePictures: () => ipcRenderer.invoke('sources:clear-pictures') as Promise<EnhanceCacheStats>,
   downloadSourceChapter: (request: SourceDownloadRequest) =>
     ipcRenderer.invoke('source:download-chapter', request) as Promise<SourceDownloadJobState>,
   listSourceDownloads: () => ipcRenderer.invoke('source:download-list') as Promise<SourceDownloadJobState[]>,

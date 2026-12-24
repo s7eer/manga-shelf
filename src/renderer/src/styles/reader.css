@@ -116,6 +116,55 @@ button.reader-box:hover { background: var(--edge); }
 .reader-switch[aria-checked="true"] > span::after { left: 23px; }
 .reader-more { display: grid; padding-block-start: var(--s4); border-block-start: 1px solid var(--wash-strong); }
 
+/* ---------- A strip ---------- */
+/* While a piece is on its way the strip stays dark: white boxes would flash past. */
+.reader .vertical-pages.is-strip .vpage { background: var(--panel); }
+.is-strip .source-reader-image { object-fit: fill; }
+/* Between two chapters: a thin line on both sides of the next one's name. */
+.strip-name, .strip-waiting { position: absolute; inset-inline: 0; width: min(100% - 48px, 800px); margin-inline: auto; }
+.strip-name { display: flex; align-items: center; gap: var(--s4); color: var(--soft); font: 600 var(--t-plate)/1.35 var(--font); }
+.strip-name::before, .strip-name::after { content: ''; flex: 1; height: 1px; background: var(--edge); }
+.strip-waiting { display: grid; place-content: center; justify-items: center; gap: var(--s4); color: var(--muted); font-size: var(--t-plate); text-align: center; }
+
+/* ---------- The chapters of the work ---------- */
+.chapter-panel {
+  position: absolute;
+  z-index: 5;
+  top: 74px;
+  left: var(--s5);
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+  width: min(380px, calc(100vw - 48px));
+  max-height: calc(100vh - 190px);
+  padding: var(--s4);
+  background: var(--sheet);
+  border-radius: var(--r-hold);
+  box-shadow: 0 16px 50px var(--shadow);
+  outline: none;
+}
+.chapter-panel .seg { display: flex; flex: none; gap: var(--s1); padding: var(--s1); background: var(--wash); border-radius: var(--r-hold); }
+.chapter-panel .seg button { flex: 1; min-width: 0; padding: var(--s2) var(--s3); overflow: hidden; background: none; border: 0; border-radius: var(--r-press); color: var(--text); font: 600 var(--t-plate)/1.35 var(--font); text-align: start; text-overflow: ellipsis; white-space: nowrap; }
+.chapter-panel .seg button:last-child { text-align: end; }
+.chapter-panel .seg button:hover:not(:disabled) { background: var(--wash-strong); }
+.chapter-panel .seg button:disabled { color: var(--dim); }
+.chapter-panel .seg small { display: block; color: var(--muted); font: 500 var(--t-small)/1.35 var(--font); }
+.chapter-panel .field { flex: none; min-height: 40px; }
+.chapter-panel ol { margin: 0; padding: 0; overflow: auto; list-style: none; scrollbar-color: var(--dim) transparent; }
+.chapter-panel > p { color: var(--muted); font-size: var(--t-plate); }
+.panel-group { position: sticky; top: 0; padding: var(--s2) var(--s4); background: var(--surface); color: var(--muted); font: 600 var(--t-small)/1.35 var(--font); }
+.panel-chapter { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); width: 100%; min-height: 38px; padding: var(--s2) var(--s3); background: none; border: 0; border-inline-start: 3px solid transparent; border-radius: var(--r-press); color: var(--soft); font: 500 var(--t-plate)/1.35 var(--font); text-align: start; }
+.panel-chapter > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.panel-chapter small { margin-inline-start: var(--s2); color: var(--muted); font-size: var(--t-note); }
+.panel-chapter:hover { background: var(--wash-strong); color: var(--text); }
+.panel-chapter:focus-visible { outline-offset: -2px; }
+.panel-chapter[aria-current] { border-inline-start-color: var(--red); color: var(--text); font-weight: 700; }
+
+/* ---------- The menu of a page ---------- */
+.page-menu { position: absolute; z-index: 6; display: grid; min-width: 210px; padding: var(--s1); background: var(--sheet); border-radius: var(--r-hold); box-shadow: 0 16px 50px var(--shadow); }
+.page-menu button { padding: var(--s2) var(--s3); background: none; border: 0; border-radius: var(--r-press); color: var(--text); font: 500 var(--t-plate)/1.35 var(--font); text-align: start; }
+.page-menu button:hover, .page-menu button:focus-visible { background: var(--wash-strong); outline: none; }
+
 /* ---------- Trouble ---------- */
 .reader .reader-warning { position: absolute; z-index: 3; top: 76px; left: 50%; transform: translateX(-50%); width: min(560px, calc(100vw - 40px)); margin: 0; }
 .reader-viewport:has(.reader-error) { display: grid; place-items: center; }

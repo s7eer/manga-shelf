@@ -17,7 +17,7 @@ export interface PageSize {
 }
 
 /** Refuse to decode images above this many pixels (a 12000 × 12500 scan); they would exhaust memory. */
-const MAX_PIXELS = 150_000_000
+export const MAX_PIXELS = 150_000_000
 /** Image sources whose page list stays cached (current + next chapter, plus thumbnails). */
 const IMAGE_SOURCES = 4
 /** Used for a page whose size cannot be read at all. */

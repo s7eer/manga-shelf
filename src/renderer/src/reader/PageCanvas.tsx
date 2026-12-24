@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { AbortedRender, pageRenderer } from '../pdf/renderer'
+import { AbortedRender, pageRenderer, type PagePiece } from '../pdf/renderer'
 import { RenderingCancelledException } from 'pdfjs-dist'
 
 interface Props {
@@ -8,6 +8,8 @@ interface Props {
   /** CSS width of the box the page is drawn in. */
   width: number
   priority?: number
+  /** Only a piece of a long page. */
+  piece?: PagePiece
   /** Bump to force a retry after a failed render. */
   retryToken?: number
   onError?: (error: unknown) => void
@@ -28,7 +30,8 @@ function show(host: HTMLElement, next: HTMLCanvasElement | null) {
  * Shows a page rendered at its display size × devicePixelRatio. While a new
  * size renders, any older rendering of the same page is shown stretched.
  */
-export function PageCanvas({ url, page, width, priority = 0, retryToken = 0, onError }: Props) {
+export function PageCanvas({ url, page, width, priority = 0, piece, retryToken = 0, onError }: Props) {
+  const { index, of } = piece ?? { index: 0, of: 1 }
   const host = useRef<HTMLSpanElement>(null)
   const [settledWidth, setSettledWidth] = useState(width)
   // Keep the callback out of the render effect's dependencies: a parent that
@@ -52,16 +55,17 @@ export function PageCanvas({ url, page, width, priority = 0, retryToken = 0, onE
     if (!element) return
     let cancelled = false
     const target = pixelWidth(settledWidth)
-    const ready = pageRenderer.peek(url, page, target)
+    const part = of > 1 ? { index, of } : undefined
+    const ready = pageRenderer.peek(url, page, target, part)
     if (ready) {
       show(element, ready)
       return
     }
-    const placeholder = pageRenderer.peekAny(url, page)
+    const placeholder = pageRenderer.peekAny(url, page, part)
     if (placeholder) show(element, placeholder)
     else if (element.firstChild && !(element.firstChild as HTMLCanvasElement).width) show(element, null)
     pageRenderer
-      .render(url, page, target, { priority })
+      .render(url, page, target, { priority, piece: part })
       .then((canvas) => {
         if (!cancelled) show(element, canvas)
       })
@@ -69,7 +73,7 @@ export function PageCanvas({ url, page, width, priority = 0, retryToken = 0, onE
         if (!cancelled && !(error instanceof AbortedRender) && !(error instanceof RenderingCancelledException)) onErrorRef.current?.(error)
       })
     return () => { cancelled = true }
-  }, [url, page, settledWidth, priority, retryToken])
+  }, [url, page, settledWidth, priority, retryToken, index, of])
 
   // On unmount, detach the canvas and free it unless the cache still holds it.
   useEffect(() => {
@@ -77,5 +81,6 @@ export function PageCanvas({ url, page, width, priority = 0, retryToken = 0, onE
     return () => { if (element) show(element, null) }
   }, [])
 
-  return <span className="page-host" ref={host} />
+  // Two pieces share one edge, so no line shows between them.
+  return <span className="page-host" ref={host} style={of > 1 ? { top: `${index / of * 100}%`, bottom: `${100 - (index + 1) / of * 100}%` } : undefined} />
 }

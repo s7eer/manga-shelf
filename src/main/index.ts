@@ -32,12 +32,16 @@ import { SiteManager } from './sites'
 import { registerSiteIpc } from './site-ipc'
 import { SiteNetwork } from './site-network'
 import { SourceDownloadManager } from './source-downloads'
+import { registerLightMode } from './light-mode'
+import { registerWebPictures } from './web-pictures-ipc'
+import { RANK } from './web-pictures'
 import type { SourceId } from '../shared/sources'
 import { isPathInside, resolveUpscalerLocation, UpscalerEngine } from './upscaler'
 import { UpscaleJobManager } from './upscale-jobs'
 import { EnhanceCache } from './enhance-cache'
 import { prepareCover } from './cover-image'
 import { OpenBookStore } from './open-book'
+import { registerPagePictures } from './page-picture'
 import { registerTranslation } from './translate-ipc'
 import { registerNovelIpc } from './novel-ipc'
 import { fakeNovels } from './novel/fake'
@@ -1484,7 +1488,7 @@ function registerSourceIpc(): void {
     guard(async () => {
       const target = typeof url === 'string' ? url.trim() : ''
       if (!target) return { ok: false, error: 'not-found', message: 'No chapter was given to open.' } satisfies LookupResult<never>
-      return sourceService.chapterPages(typeof raw === 'string' ? raw : '', target)
+      return sourceService.chapterPages(typeof raw === 'string' ? raw : '', target, true)
     })
   )
 
@@ -1576,6 +1580,7 @@ if (!hasInstanceLock) {
       } catch (error) {
         console.error('Could not clean up old storage files', error)
       }
+      registerLightMode(app, ipcMain, { get: () => settings.get().lightMode ?? 'auto', set: (choice) => { settings.setLightMode(choice === 'auto' ? undefined : choice) } })
       store = new LibraryStore(userData, { appVersion: app.getVersion() })
       thumbnails = new ThumbnailStore(join(userData, 'thumbnails'))
       covers = new CoverStore(join(userData, 'covers'))
@@ -1635,6 +1640,10 @@ if (!hasInstanceLock) {
         timeoutMs: envNumber('MANGA_SHELF_SOURCES_TIMEOUT_MS', 20_000)
       }
       sourceService = new SourceService({ connectors: createSourceConnectors(siteOptions) })
+      registerWebPictures(ipcMain, {
+        userData, service: sourceService, backoffMs: siteOptions.backoffMs,
+        tellSize: (size) => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('sources:picture-size', size) }
+      })
       siteManager = new SiteManager({
         file: join(userData, 'sites.json'),
         service: sourceService,
@@ -1650,7 +1659,7 @@ if (!hasInstanceLock) {
           const result = await sourceService.chapterPages(sourceId, chapterUrl)
           return result.ok ? { ok: true, images: result.value.images } : { ok: false, message: result.message }
         },
-        fetchImage: (url) => sourceService.fetchImageBytes(url),
+        fetchImage: (url) => sourceService.fetchImageBytes(url, RANK.download),
         onJobs: (jobs) => {
           for (const win of BrowserWindow.getAllWindows()) {
             if (!win.isDestroyed()) win.webContents.send('source:download-event', jobs)
@@ -1722,6 +1731,7 @@ if (!hasInstanceLock) {
       const openBook = new OpenBookStore(join(userData, 'open-book'))
       ipcMain.handle('open-book:load', (_event, seriesId: unknown) => openBook.load(seriesId))
       ipcMain.handle('open-book:save', (_event, seriesId: unknown, pages: unknown) => openBook.save(seriesId, pages))
+      registerPagePictures(ipcMain, { covers: () => covers, window: () => mainWindow })
       const fakeAi = { claude: process.env.MANGA_SHELF_FAKE_CLAUDE, chatgpt: process.env.MANGA_SHELF_FAKE_CODEX }
       // Novels: each part is filled in by its own module (novel/files.ts, SourceService, novel/translate.ts).
       const notYet = { ok: false, error: 'not-found', message: 'Novels cannot be opened yet.' } as const
@@ -1770,7 +1780,7 @@ if (!hasInstanceLock) {
         contentSecurityPolicy: CSP,
         isAllowedFile,
         // manga://web/ proxies one image from a web source through its connector.
-        fetchWebImage: (url) => sourceService.webImageResponse(url),
+        fetchWebImage: (url, wanted) => sourceService.webImageResponse(url, wanted),
         webImageHosts: () => sourceService.webImageHosts()
       })
 

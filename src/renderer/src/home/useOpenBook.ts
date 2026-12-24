@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
+import { kindOf, readsAsStrip } from '../../../shared/kinds'
 import type { OpenBookPages } from '../../../shared/open-book'
 import { DEFAULT_TRANSLATE_PREFS } from '../../../shared/translate-prefs'
+import { pageView } from '../../../shared/work-view'
 import { chapterPageCount, hasBackend, useLibrary, type ResumeInfo } from '../state/library'
 import { makeOpenBook, openBookKey, savedTranslation, type OpenBookSource } from './open-book-pages'
 
@@ -49,7 +51,8 @@ async function sourceOf({ series, chapter, progress }: ResumeInfo, facing: boole
  */
 export function useOpenBook(resume: ResumeInfo | null): OpenBook | null | undefined {
   const { library } = useLibrary()
-  const facing = library.readerPrefs.mode === 'spread'
+  // Each work has a view of its own: a strip is never read two pages at a time.
+  const facing = !!resume && pageView(resume.series.view, library.readerPrefs, readsAsStrip(kindOf(resume.series))).mode === 'spread'
   const seriesId = resume?.series.id
   const progress = resume?.progress
   const place = progress && `${progress.chapterKey}|${progress.page}|${progress.variant ?? ''}|${facing}`

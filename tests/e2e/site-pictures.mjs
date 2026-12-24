@@ -1,0 +1,264 @@
+// Pictures from a site that is slow, silent, broken or far too generous: what the reader sees, and what the site is asked
+// for. A made-up site on this computer answers as fake-site.com and notes every request.
+import { createServer } from 'node:http'
+import { mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { drawPng } from './fixtures.mjs'
+import { launchApp, openSettings, ROOT, shot } from './harness.mjs'
+
+const ok = (value, label) => { console.log(`${value ? 'PASS' : 'FAIL'}  ${label}`); if (!value) process.exitCode = 1 }
+const nap = (ms) => new Promise((done) => setTimeout(done, ms))
+const USER_DATA = resolve(ROOT, '.tmp/site-pictures-userdata')
+const DOWNLOADS = resolve(ROOT, '.tmp/site-pictures-downloads')
+for (const folder of [USER_DATA, DOWNLOADS]) { rmSync(folder, { recursive: true, force: true }); mkdirSync(folder, { recursive: true }) }
+
+/* ---------- the site ---------- */
+/** Grey noise cannot be packed, so a page is as heavy as a real one: about 700 KB. */
+const scan = drawPng(700, 1000, () => { const light = 130 + Math.floor(Math.random() * 110); return [light, light, light] })
+const cover = drawPng(480, 720, (x, y) => [40 + y / 6, 60, 120])
+const huge = drawPng(3000, 4400, (x, y) => [180, 60 + x / 40, 40])
+const PAGES = 12
+const works = ['Alpha', 'Bravo', 'Charlie', 'Delta', 'Echo', 'Foxtrot', 'Golf', 'Hotel'].map((name) => ({ slug: `silver-${name.toLowerCase()}`, title: `Silver ${name}` }))
+/** Two works have an enormous original: Bravo beside a copy that fits, Charlie alone. */
+const coverOf = ({ slug }) => slug === 'silver-bravo' ? `src="/covers/blank.gif" data-srcset="https://fake-site.com/covers/${slug}-480.png 480w, https://fake-site.com/covers/${slug}-6400.png 6400w"`
+  : slug === 'silver-charlie' ? `src="/covers/${slug}-huge.png"` : `src="/covers/${slug}.png"`
+
+let asked = []
+/** What goes wrong with a picture: 'silent', 'words' (a web page instead), 'gone', 'half' (the line breaks). Once, unless it stays. */
+const trouble = new Map()
+/** Bytes sent every 25 ms; 0 = all at once. */
+let pace = 0
+const pictures = (part) => asked.filter(({ path }) => path.includes(part))
+const server = createServer((request, response) => {
+  const { pathname: path } = new URL(request.url, 'https://fake-site.com')
+  const html = (body) => { response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); response.end(`<html><head><meta property="og:site_name" content="Fake Site"></head><body>${body}</body></html>`) }
+  const [, kind, slug, chapter] = path.split('/')
+  if (kind === 'covers' || kind === 'scans') {
+    const note = { path, at: Date.now(), end: null, dropped: false, range: request.headers.range ?? null }
+    asked.push(note)
+    response.on('close', () => { note.dropped = note.end === null; note.end ??= Date.now() })
+    const wrong = trouble.get(path)
+    if (wrong && !wrong.stays) trouble.delete(path)
+    if (wrong?.what === 'silent') return
+    if (wrong?.what === 'words') return html('Too many requests')
+    if (wrong?.what === 'gone') { response.writeHead(404); return response.end() }
+    const whole = kind === 'scans' ? scan : /huge|6400/.test(path) ? huge : cover
+    const from = Number(/bytes=(\d+)-/.exec(note.range ?? '')?.[1] ?? 0)
+    const bytes = whole.subarray(from)
+    response.writeHead(from ? 206 : 200, { 'content-type': 'image/png', 'content-length': bytes.length, etag: '"same"', ...(from ? { 'content-range': `bytes ${from}-${whole.length - 1}/${whole.length}` } : {}) })
+    const until = wrong?.what === 'half' ? bytes.length / 2 : bytes.length
+    let at = 0
+    const step = () => {
+      if (response.destroyed) return
+      const end = Math.min(until, at + (pace && kind === 'scans' ? pace : bytes.length))
+      response.write(bytes.subarray(at, end))
+      at = end
+      if (at < until) return setTimeout(step, 25)
+      if (until < bytes.length) return setTimeout(() => response.destroy(), 50)
+      note.end = Date.now()
+      response.end()
+    }
+    return step()
+  }
+  if (path === '/') return html(works.map((work) => `<div><a href="/comic/${work.slug}/"><img ${coverOf(work)} alt="${work.title}"></a><h3><a href="/comic/${work.slug}/">${work.title}</a></h3></div>`).join(''))
+  const work = works.find((entry) => entry.slug === slug)
+  if (!work) { response.writeHead(404); return response.end() }
+  if (chapter) return html(`<h1>${work.title}</h1><div>${Array.from({ length: PAGES }, (_, index) => `<p><img src="/scans/${slug}/${chapter}/${index + 1}.png"></p>`).join('')}</div>`)
+  return html(`<div><img src="/covers/${slug}.png" alt="${work.title}"><h1>${work.title}</h1></div><ul>${[8, 7, 6, 5, 4, 3, 2, 1].map((number) => `<li><a href="/comic/${slug}/chapter-${number}/">Chapter ${number}</a></li>`).join('')}</ul>`)
+})
+await new Promise((done) => server.listen(0, '127.0.0.1', done))
+const definition = { id: 'custom:fake-site.com', name: 'Fake Site', baseUrl: 'https://fake-site.com', language: 'en', recipe: { render: [], works: 'comic/*', list: '/?page={n}', search: null } }
+writeFileSync(resolve(USER_DATA, 'sites.json'), JSON.stringify({ version: 1, sites: [definition], hidden: [] }))
+const env = {
+  MANGA_SHELF_FAKE_SITE: `http://127.0.0.1:${server.address().port}`, MANGA_SHELF_SOURCES_OFF: '1', MANGA_SHELF_SOURCES_MIN_INTERVAL_MS: '0',
+  MANGA_SHELF_SOURCES_BACKOFF_MS: '200', MANGA_SHELF_PICK_WEB_DOWNLOAD: DOWNLOADS, MANGA_SHELF_MACHINE: '16 32 card'
+}
+
+/* ---------- the app ---------- */
+let { app, page } = await launchApp({ userData: USER_DATA, env })
+const errors = []
+page.on('pageerror', (error) => errors.push(error.message))
+const openSite = async () => {
+  await page.click('[data-testid=topbar-browse]')
+  await page.click('[data-testid=source-tab][title="Fake Site"]')
+  await page.waitForSelector('.work')
+}
+const openChapter = async (number) => { await page.locator('.source-chapter-open', { hasText: `Chapter ${number}` }).first().click() }
+const leave = async () => { await page.keyboard.press('Escape'); await page.waitForSelector('.source-chapter-open') }
+const spread = () => page.evaluate(() => document.querySelector('#spread')?.dataset.pages ?? '')
+/** Milliseconds until these pages are on screen, whole; null when they do not come. */
+const whole = async (pages, timeout = 12000) => {
+  const from = Date.now()
+  return page.waitForFunction((wanted) => {
+    const images = [...document.querySelectorAll('#spread .source-reader-image')]
+    return document.querySelector('#spread')?.dataset.pages === wanted && images.length === wanted.split(',').length && images.every((image) => image.complete && image.naturalWidth === 700)
+  }, pages, { timeout }).then(() => Date.now() - from, () => null)
+}
+/** How bright a part of a page is on screen, 0 to 255: a scan is above 130, a page still on its way below 40. */
+const light = async (number, part) => {
+  const box = await page.locator(`#spread .page-button:has([data-page="${number}"])`).boundingBox()
+  if (!box) return null
+  const clip = { x: box.x + box.width * 0.3, y: box.y + box.height * part, width: box.width * 0.4, height: 6 }
+  const png = await page.screenshot({ clip })
+  return app.evaluate(({ nativeImage }, data) => {
+    const pixels = nativeImage.createFromBuffer(Buffer.from(data, 'base64')).toBitmap()
+    let sum = 0
+    for (let at = 0; at < pixels.length; at += 4) sum += pixels[at]
+    return Math.round(sum / (pixels.length / 4))
+  }, png.toString('base64'))
+}
+
+/* ---------- covers ---------- */
+await openSite()
+await page.waitForFunction(() => { const covers = [...document.querySelectorAll('.work-cover img')]; return covers.length > 5 && covers.every((image) => image.complete && image.naturalWidth > 0) }, null, { timeout: 15000 })
+ok(pictures('bravo-480').length === 1 && !pictures('6400').length, 'of several sizes of a cover the fitting one is fetched, not the original')
+const widths = await page.locator('.work-cover img').evaluateAll((images) => images.map((image) => image.naturalWidth))
+ok(pictures('charlie-huge').length === 1 && Math.max(...widths) <= 720, `a cover that only comes enormous is shown as a small copy (widths ${[...new Set(widths)].join(', ')}, the original has 3000)`)
+await shot(page, 'site-pictures-covers')
+await page.click('.work:has-text("Silver Alpha")')
+await page.waitForSelector('.source-chapter-open')
+
+/* ---------- a slow line ---------- */
+asked = []
+pace = 9000 // 360 KB a second: a page takes two seconds
+await openChapter(1)
+let top = 0, foot = 255
+for (let turn = 0; turn < 60 && !(top > 100 && foot < 60); turn++) { await nap(60); top = await light(1, 0.04).catch(() => 0) ?? 0; foot = await light(1, 0.93).catch(() => 255) ?? 255 }
+ok(top > 100 && foot < 60, `the top of a page shows while its foot is still on its way (brightness ${top} and ${foot})`)
+await shot(page, 'site-pictures-arriving')
+const shape = await page.evaluate(() => { const box = document.querySelector('#spread .page-button').getBoundingClientRect(); return box.width / box.height })
+ok(Math.abs(shape - 0.7) < 0.01, `its box has the page's shape already (${shape.toFixed(2)})`)
+ok(await whole('1,2') !== null, 'both pages come in')
+const [first, second, third] = ['1.png', '2.png', '3.png'].map((name) => asked.find(({ path }) => path.endsWith(`/chapter-1/${name}`)))
+await nap(400)
+ok(first && second && Math.abs(first.at - second.at) < 300 && (!third || third.at >= Math.min(first.end, second.end) - 100 || third.at - first.at > 1900), 'the two pages on screen have the line for themselves at first')
+
+/* ---------- jumping, and leaving ---------- */
+await nap(1500)
+const before = asked.length
+await page.evaluate(() => { const input = document.querySelector('.page-scrubber-input'); input.value = '11'; input.dispatchEvent(new Event('input', { bubbles: true })); input.dispatchEvent(new Event('change', { bubbles: true })) })
+const jumped = await whole('11,12')
+const left = asked.slice(0, before).filter(({ dropped }) => dropped).length
+ok(jumped !== null && jumped < 4500, `a page that is jumped to comes first (${jumped} ms on a line of 360 KB a second)`)
+ok(left > 0, `the pages in between are let go of (${left} stopped on their way)`)
+await leave()
+await openChapter(6)
+await nap(500)
+await leave()
+await nap(400)
+const after = asked.length
+await nap(1500)
+ok(asked.length === after && pictures('chapter-6/').every(({ end }) => end !== null), 'a chapter that was left is not fetched any further')
+pace = 0
+
+/* ---------- trouble ---------- */
+trouble.set('/scans/silver-alpha/chapter-8/3.png', { what: 'silent' })
+await openChapter(8)
+await whole('1,2')
+await page.keyboard.press('ArrowLeft')
+const silent = await whole('3,4')
+ok(silent > 1000 && silent < 5000 && pictures('chapter-8/3.png').length === 2, `a picture the site never answers for is asked for again by itself (${silent} ms)`)
+await leave()
+
+trouble.set('/scans/silver-alpha/chapter-3/1.png', { what: 'half' })
+await openChapter(3)
+ok(await whole('1,2') !== null && pictures('chapter-3/1.png').length === 2 && /^bytes=\d{5,}-$/.test(pictures('chapter-3/1.png')[1].range ?? ''), `a picture that stops half way goes on from there (${pictures('chapter-3/1.png')[1]?.range})`)
+await leave()
+
+trouble.set('/scans/silver-alpha/chapter-4/1.png', { what: 'words', stays: true })
+await openChapter(4)
+await page.waitForSelector('[data-testid=page-failed]')
+ok(/This page did not load/.test(await page.textContent('[data-testid=page-failed]')), 'a web page in place of a picture is not taken for one: the page says that it did not load')
+ok(/Page 1 did not load/.test(await page.textContent('[data-testid=reader-render-error]')), 'and so does the notice, for the keyboard and screen readers')
+await shot(page, 'site-pictures-failed')
+const others = pictures('chapter-4/2.png').length
+trouble.clear()
+await page.click('#reader-retry-render')
+ok(await whole('1,2') !== null && !(await page.locator('[data-testid=page-failed]').count()), '"Try again" brings the page')
+ok(pictures('chapter-4/2.png').length === others, 'and leaves the page beside it alone')
+await leave()
+
+trouble.set('/scans/silver-alpha/chapter-5/1.png', { what: 'gone', stays: true })
+trouble.set('/scans/silver-alpha/chapter-5/2.png', { what: 'gone', stays: true })
+await openChapter(5)
+await page.waitForFunction(() => document.querySelectorAll('[data-testid=page-failed]').length === 2)
+trouble.clear()
+await page.evaluate(() => window.dispatchEvent(new Event('online')))
+ok(await whole('1,2') !== null, 'pages that failed are tried again by themselves when the network returns')
+await leave()
+
+trouble.set('/scans/silver-alpha/chapter-7/1.png', { what: 'gone', stays: true })
+await openChapter(7)
+await page.waitForSelector('[data-testid=page-failed]')
+trouble.clear()
+await page.click('[data-testid=page-failed] .reader-control')
+ok(await whole('1,2') !== null && await spread() === '1,2', 'the words on the page itself can be pressed too, without turning it')
+await leave()
+
+/* ---------- the second visit ---------- */
+await nap(500)
+asked = []
+await openChapter(8)
+const again = await whole('1,2')
+await page.keyboard.press('ArrowLeft')
+await whole('3,4')
+ok(again !== null && !pictures('chapter-8/').length, `a chapter that was read opens without asking for its pictures (${again} ms)`)
+await leave()
+await page.locator('.source-chapter', { hasText: 'Chapter 8' }).locator('[data-testid=source-download]').click()
+await page.waitForFunction(() => [...document.querySelectorAll('[data-testid=source-download]')].some((button) => /Saved|Retry/.test(button.textContent)), null, { timeout: 20000 })
+const saved = readdirSync(DOWNLOADS, { recursive: true, encoding: 'utf8' }).filter((name) => /\d+\.png$/.test(name))
+ok(saved.length === PAGES && !pictures('chapter-8/').length, `and downloading it takes them from the disk (${saved.length} pages saved, ${pictures('chapter-8/').length} asked for)`)
+await app.close()
+
+asked = []
+;({ app, page } = await launchApp({ userData: USER_DATA, env }))
+page.on('pageerror', (error) => errors.push(error.message))
+await openSite()
+await page.waitForFunction(() => document.querySelectorAll('.work-cover img').length > 5 && [...document.querySelectorAll('.work-cover img')].every((image) => image.complete && image.naturalWidth > 0))
+await page.click('.work:has-text("Silver Alpha")')
+await openChapter(4)
+const later = await whole('1,2')
+ok(later !== null && !pictures('/covers/').length && !pictures('chapter-4/1.png').length && !pictures('chapter-4/2.png').length, `after a restart covers and pages come from the disk as well (${later} ms)`)
+await leave()
+
+/* ---------- settings ---------- */
+await openSettings(page, 'reading')
+await page.waitForFunction(() => /picture/.test(document.querySelector('[data-testid=site-pictures-size]')?.textContent ?? ''))
+ok(/MB of 1\.0 GB · \d+ pictures/.test(await page.textContent('[data-testid=site-pictures-size]')), `Settings says how much is kept: ${await page.textContent('[data-testid=site-pictures-size]')}`)
+await page.click('[data-testid=clear-site-pictures]')
+await page.waitForFunction(() => /^Empty/.test(document.querySelector('[data-testid=site-pictures-size]').textContent))
+ok(await page.isDisabled('[data-testid=clear-site-pictures]'), 'and clears it')
+ok(/It is off, because this PC has enough: 16 processors, 32 GB of memory and a graphics card/.test(await page.textContent('[data-testid=light-why]')), `light mode says what it decided: ${await page.textContent('[data-testid=light-why]')}`)
+await shot(page, 'site-pictures-settings')
+const isLight = () => page.evaluate(() => document.documentElement.hasAttribute('data-light'))
+ok(!(await isLight()), 'and is off here')
+await app.close()
+
+/* ---------- a PC with little to spare ---------- */
+;({ app, page } = await launchApp({ userData: USER_DATA, env: { ...env, MANGA_SHELF_MACHINE: '4 8 none' } }))
+page.on('pageerror', (error) => errors.push(error.message))
+await page.emulateMedia({ reducedMotion: 'no-preference' })
+ok(await isLight(), 'light mode turns itself on for four processors, 8 GB and no graphics card')
+await openSite()
+await page.waitForSelector('.work-cover img')
+ok(await page.evaluate(() => getComputedStyle(document.querySelector('.work-cover')).boxShadow) === 'none', 'without shadows')
+await page.click('.work:has-text("Silver Alpha")')
+await openChapter(2)
+await whole('1,2')
+await page.evaluate(() => { window.__leaves = 0; new MutationObserver(() => { window.__leaves += document.querySelectorAll('.flip-leaf').length }).observe(document.body, { childList: true, subtree: true }) })
+await page.keyboard.press('ArrowLeft')
+await whole('3,4')
+ok(await page.evaluate(() => window.__leaves) === 0, 'and pages turn without a leaf')
+await leave()
+await openSettings(page, 'reading')
+ok(/It is on, because this PC has 4 processors, 8 GB of memory and no graphics card/.test(await page.textContent('[data-testid=light-why]')), `it says why: ${await page.textContent('[data-testid=light-why]')}`)
+await shot(page, 'site-pictures-light-settings')
+await page.click('[data-testid=light-off]')
+await page.waitForFunction(() => !document.documentElement.hasAttribute('data-light'))
+ok(await page.getAttribute('[data-testid=light-off]', 'aria-pressed') === 'true', 'it can be turned off')
+await app.close()
+;({ app, page } = await launchApp({ userData: USER_DATA, env: { ...env, MANGA_SHELF_MACHINE: '4 8 none' } }))
+ok(!(await isLight()), 'and stays off after a restart')
+await app.close()
+server.close()
+ok(errors.length === 0, `no errors on the page${errors.length ? `: ${errors.join(' | ')}` : ''}`)

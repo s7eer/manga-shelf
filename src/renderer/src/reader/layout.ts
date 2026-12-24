@@ -1,5 +1,6 @@
 import type { FitMode, ReadingDirection } from '../../../shared/types'
 import type { Step } from '../../../shared/spreads'
+import { STRIP_WIDTH, type PageView } from '../../../shared/work-view'
 import type { PageSize } from '../pdf/renderer'
 import { drawPatches, type Patch } from '../translate/overlay'
 
@@ -59,25 +60,28 @@ export function computeLayout({ step, sizeOf, available, fit, zoom, direction }:
 
 /** A page this much taller than wide is a strip of a scroll comic; whole-page height would make it a thread. */
 const STRIP_ASPECT = 1 / 2.2
-const STRIP_WIDTH = 800
 
-/** Size of one page in vertical (continuous) mode. */
-export function verticalBox(size: PageSize, available: { width: number; height: number }, fit: FitMode, zoom: number) {
+/** Size of one page when a chapter is read downwards: the width of the strip, or a page as the fit says. */
+export function downwardBox(
+  size: PageSize, available: { width: number; height: number },
+  { strip, stripWidth, fit, zoom }: Pick<PageView, 'strip' | 'stripWidth' | 'fit' | 'zoom'>
+): { width: number; height: number } {
   const aspect = size.width / size.height
   let width: number
-  if (fit === 'width') width = available.width * zoom
+  if (strip) width = Math.min(available.width, stripWidth)
+  else if (fit === 'width') width = available.width * zoom
   else if (fit === 'original') width = size.width * zoom
   else if (aspect < STRIP_ASPECT) width = Math.min(available.width, STRIP_WIDTH) * zoom
   else width = available.height * zoom * aspect
   width = Math.max(40, Math.round(width))
-  return { width, height: Math.round(width / aspect) }
+  return { width, height: Math.max(1, Math.round(width / aspect)) }
 }
 
 export type Side = 'left' | 'right'
 
 /** What is printed on the pages of a spread, for a snapshot of it. */
 export interface Printed {
-  canvasFor(page: number): HTMLCanvasElement | HTMLImageElement | undefined
+  canvasFor(page: number): HTMLCanvasElement | HTMLImageElement | ImageBitmap | undefined
   /** Pictures laid over the page (its translation). */
   overlayFor?(page: number): Patch[] | undefined
   /** The words on the end card, from top to bottom. */
@@ -118,16 +122,19 @@ export function composeHalf(layout: Layout, side: Side, size: { width: number; h
   if (!ctx) return canvas
   ctx.scale(ratio, ratio)
   const paper = getComputedStyle(document.documentElement).getPropertyValue('--paper-light')
+  const waiting = getComputedStyle(document.documentElement).getPropertyValue('--surface')
   // The fold is the right edge of the left side, and the left edge of the right side.
   let x = (side === 'left' ? size.width : 0) - layout.width / 2
   const y = (size.height - layout.height) / 2
   for (const box of layout.boxes) {
     if (x < size.width && x + box.width > 0) {
-      ctx.fillStyle = paper
+      const source = box.kind === 'page' && box.page ? canvasFor(box.page) : undefined
+      // A page that is still on its way is the same quiet sheet on the leaf as under it.
+      const here = !!source && !(source instanceof HTMLImageElement && !source.complete)
+      ctx.fillStyle = box.kind === 'page' && !here ? waiting : paper
       ctx.fillRect(x, y, box.width, box.height)
       if (box.kind === 'page' && box.page) {
-        const source = canvasFor(box.page)
-        if (source && source.width) ctx.drawImage(source, x, y, box.width, box.height)
+        if (here && source.width) ctx.drawImage(source, x, y, box.width, box.height)
         const patches = overlayFor?.(box.page)
         if (patches) drawPatches(ctx, patches, x, y, box.width, box.height)
       } else drawEndCard(ctx, x, y, box.width, box.height, end)

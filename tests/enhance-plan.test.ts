@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { ENHANCE_MAX_PAGES, needsEnhance, planPaged, planVertical, requestPages } from '../src/shared/enhance'
+import { ENHANCE_MAX_PAGES, canEnhance, needsEnhance, planPaged, planVertical, requestPages } from '../src/shared/enhance'
 import { buildSteps } from '../src/shared/spreads'
 
 describe('needsEnhance', () => {
@@ -14,6 +14,16 @@ describe('needsEnhance', () => {
     expect(needsEnhance(0, 1000)).toBe(false)
     expect(needsEnhance(Number.NaN, 1000)).toBe(false)
     expect(needsEnhance(1000, Number.POSITIVE_INFINITY)).toBe(false)
+  })
+})
+
+describe('canEnhance', () => {
+  it('leaves endless pieces of a strip as they are', () => {
+    expect(canEnhance({ width: 800, height: 1280 })).toBe(true)
+    expect(canEnhance({ width: 3400, height: 2400 })).toBe(true) // a double page
+    expect(canEnhance({ width: 800, height: 14_000 })).toBe(true)
+    expect(canEnhance({ width: 1080, height: 51_998 })).toBe(false)
+    expect(canEnhance({ width: 100, height: 40_000 })).toBe(false) // twice that is taller than a JPEG can be
   })
 })
 

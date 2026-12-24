@@ -1,0 +1,52 @@
+/**
+ * What a picture is, told by its own bytes: never by its name or by what a site calls it. An error page that was
+ * sent as "001.jpg" is no picture, and a picture whose end is missing is not a whole one.
+ */
+export type PictureKind = 'jpeg' | 'png' | 'webp' | 'gif' | 'avif'
+
+export const PICTURE_TYPES: Record<PictureKind, string> = {
+  jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', gif: 'image/gif', avif: 'image/avif'
+}
+
+/** As many first bytes as `pictureKind` needs. */
+export const KIND_BYTES = 12
+/** Some programs write a little more after the end of a picture. */
+const AFTER_END = 4096
+
+const says = (bytes: Uint8Array, at: number, text: string): boolean =>
+  bytes.length >= at + text.length && [...text].every((letter, index) => bytes[at + index] === letter.charCodeAt(0))
+const u32 = (bytes: Uint8Array, at: number): number => ((bytes[at] << 24) | (bytes[at + 1] << 16) | (bytes[at + 2] << 8) | bytes[at + 3]) >>> 0
+
+/** The kind of picture these first bytes begin; null for anything else. */
+export function pictureKind(bytes: Uint8Array): PictureKind | null {
+  if (bytes.length < KIND_BYTES) return null
+  if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'jpeg'
+  if (bytes[0] === 0x89 && says(bytes, 1, 'PNG')) return 'png'
+  if (says(bytes, 0, 'RIFF') && says(bytes, 8, 'WEBP')) return 'webp'
+  if (says(bytes, 0, 'GIF8')) return 'gif'
+  if (says(bytes, 4, 'ftypavif') || says(bytes, 4, 'ftypavis') || says(bytes, 4, 'ftypmif1')) return 'avif'
+  return null
+}
+
+/** The bytes run to the end of a picture of this kind: nothing was cut off on the way or on the disk. */
+export function isWholePicture(bytes: Uint8Array, kind: PictureKind): boolean {
+  if (kind === 'webp') return bytes.length + 1 >= 8 + (((bytes[7] << 24) | (bytes[6] << 16) | (bytes[5] << 8) | bytes[4]) >>> 0)
+  if (kind === 'avif') {
+    // A row of boxes, each led by its own length; 0 means "to the end".
+    for (let at = 0; at < bytes.length;) {
+      const length = at + 8 <= bytes.length ? u32(bytes, at) : 0xffffffff
+      if (length === 0 || (length === 1 && at > 0)) return true
+      if (length < 8) return false
+      at += length
+      if (at > bytes.length) return false
+    }
+    return true
+  }
+  const end = bytes.subarray(Math.max(0, bytes.length - AFTER_END))
+  // Inside a picture 0xff is always followed by something else, so its end cannot be met by chance.
+  if (kind === 'jpeg') return end.some((byte, at) => byte === 0xff && end[at + 1] === 0xd9)
+  if (kind === 'png') return end.some((byte, at) => byte === 0x49 && says(end, at, 'IEND'))
+  let last = bytes.length - 1
+  while (last > 0 && bytes[last] === 0) last--
+  return bytes[last] === 0x3b
+}

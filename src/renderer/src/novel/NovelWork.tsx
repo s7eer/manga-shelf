@@ -9,6 +9,7 @@ import { Glow } from '../components/Glow'
 import { Icon } from '../components/icons'
 import { MissingFolder } from '../components/MissingFolder'
 import { showNotice } from '../components/Notices'
+import { COVER } from '../components/SitePicture'
 import { customCoverUrl } from '../pdf/thumbnails'
 import { hasBackend, readSet, useLibrary } from '../state/library'
 import { useNav } from '../state/nav'
@@ -62,7 +63,7 @@ function Work({ series }: { series: Series }) {
   // By chapters, with what was read of the one that is open.
   const within = next?.step === 'resume' && next.chapter.pageCount ? Math.min(1, next.page / next.chapter.pageCount) : next?.step === 'done' ? 1 : 0
   const percent = chapters.length ? Math.round(((at + within) / chapters.length) * 100) : 0
-  const cover = series.customCovers?.['1'] ? customCoverUrl(series.customCovers['1']) : series.web?.thumbnail ? webImageSrc(series.web.thumbnail) : null
+  const cover = series.customCovers?.['1'] ? customCoverUrl(series.customCovers['1']) : series.web?.thumbnail ? webImageSrc(series.web.thumbnail, COVER.large) : null
   const volumes = sections.filter((section) => section.name?.startsWith('Volume')).length
   const bookmarks = (library.bookmarks[series.id] ?? []).flatMap((entry) => {
     const chapter = chapters.find((one) => one.key === entry.chapterKey)

@@ -4,6 +4,7 @@
  */
 import { useEffect, useSyncExternalStore } from 'react'
 import type { SourceId, SourceInfo, SourceMangaSummary } from '../../../shared/sources'
+import { COVER } from '../components/SitePicture'
 import { hasBackend } from '../state/library'
 import { webImageSrc } from '../state/sources'
 
@@ -49,7 +50,7 @@ function change(next: Art): void {
 
 async function small(url: string): Promise<string | null> {
   try {
-    const response = await fetch(webImageSrc(url))
+    const response = await fetch(webImageSrc(url, COVER.card))
     if (!response.ok) return null
     const bitmap = await createImageBitmap(await response.blob())
     const canvas = document.createElement('canvas')
