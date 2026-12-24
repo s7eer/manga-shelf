@@ -1679,7 +1679,7 @@ if (!hasInstanceLock) {
       }
       savedChapters = new SavedChapters(userData)
       siteTexts = new SiteTexts(join(userData, 'novel-texts'))
-      sourceService = new SourceService({ connectors: createSourceConnectors({ ...siteOptions, lists: siteTexts }), saved: savedChapters, texts: siteTexts })
+      sourceService = new SourceService({ connectors: createSourceConnectors({ ...siteOptions, lists: siteTexts }), saved: savedChapters, texts: siteTexts, fetchArt: siteNetwork.fetch })
       const tell = (channel: string) => (news: unknown): void => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, news) }
       registerWebPictures(ipcMain, {
         userData, service: sourceService, backoffMs: siteOptions.backoffMs,

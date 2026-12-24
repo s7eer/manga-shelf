@@ -56,7 +56,13 @@ export interface SourceServiceOptions {
   saved?: SavedPages
   /** Texts of novel chapters that were read or downloaded. */
   texts?: KeptTexts
+  /** Asks for the wide pictures AniList has of a work. They belong to no site, so no site is named with the request. Absent = none are shown. */
+  fetchArt?: (url: string, init: { signal: AbortSignal; headers?: Record<string, string> }) => Promise<Response>
 }
+
+/** Where AniList keeps its pictures. */
+const ART_HOST = 's4.anilist.co'
+const isArt = (url: string): boolean => { try { return new URL(url).hostname === ART_HOST } catch { return false } }
 
 /** What the service needs of the saved chapters (main/saved-chapters.ts). */
 export interface SavedPages {
@@ -95,12 +101,14 @@ export class SourceService {
   private readonly imageHosts = new Map<string, SourceConnector>()
   private readonly saved: SavedPages | undefined
   private readonly texts: KeptTexts | undefined
+  private readonly fetchArt: SourceServiceOptions['fetchArt']
   /** Hosts of the pictures of saved chapters: their site may be gone, or not have been asked yet. */
   private readonly savedHosts = new Set<string>()
 
   constructor(options: SourceServiceOptions) {
     this.saved = options.saved
     this.texts = options.texts
+    this.fetchArt = options.fetchArt
     this.connectors = new Map(options.connectors.map((connector) => [connector.info.id, connector]))
     this.cacheTtlMs = options.cacheTtlMs ?? DEFAULT_CACHE_TTL_MS
     this.maxCacheEntries = options.maxCacheEntries ?? DEFAULT_MAX_CACHE_ENTRIES
@@ -295,6 +303,7 @@ export class SourceService {
    * gives out another server every quarter of an hour), the chapter is asked for again and the page taken from where it is now.
    */
   async openImage(url: string, request: { signal: AbortSignal; headers?: Record<string, string> }): Promise<Response> {
+    if (this.fetchArt && isArt(url)) return this.fetchArt(url, request)
     const connector = this.connectorForHost(url)
     if (!connector?.openImage) throw new LookupError('not-found')
     const address = this.moved.get(url) ?? url
@@ -409,7 +418,7 @@ export class SourceService {
 
   /** Hostname suffixes whose images the app may proxy through manga://web/. */
   webImageHosts(): string[] {
-    const hosts = new Set<string>([...this.imageHosts.keys(), ...this.savedHosts])
+    const hosts = new Set<string>([...this.imageHosts.keys(), ...this.savedHosts, ...(this.fetchArt ? [ART_HOST] : [])])
     for (const connector of this.connectors.values()) {
       for (const host of connector.imageHostSuffixes) hosts.add(host)
     }
