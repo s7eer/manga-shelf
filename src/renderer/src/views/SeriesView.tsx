@@ -181,7 +181,7 @@ function SeriesPage({ series, volumeNumber }: { series: Series; volumeNumber?: n
             {part!.long !== chapterRangeLabel(volume) && <span id="detail-sub">{chapterRangeLabel(volume)}</span>}
             <span className="volume-read">{volume.chapters.filter((chapter) => read.has(chapter.key)).length} of {volume.chapters.length} read</span>
           </div>
-          <VolumeChapters series={series} volume={volume} next={here?.step === 'done' ? null : here} upscaling={!series.web && !novel} openChapter={openChapter} upscaleChapter={upscaleChapter} />
+          <VolumeChapters series={series} volume={volume} next={here?.step === 'done' ? null : here} upscaling={!novel} openChapter={openChapter} upscaleChapter={upscaleChapter} />
         </>
       ) : <p className="micro">This series has no chapters yet.</p>}
       {series.anilist && !novel && <SeriesAbout info={series.anilist} />}

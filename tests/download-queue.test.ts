@@ -8,6 +8,7 @@ import { SavedChapters } from '../src/main/saved-chapters'
 import { chapterFolderName, downloadProblem, SourceDownloadManager, type SourceDownloadManagerOptions } from '../src/main/source-downloads'
 import { SourceService } from '../src/main/sources/service'
 import { readDownloadRequest } from '../src/main/source-download-ipc'
+import { NoPicture } from '../src/main/web-pictures'
 import { parseDownloadChapterName } from '../src/shared/scan-rules'
 import type { SourceDownloadRequest } from '../src/shared/sources'
 
@@ -100,6 +101,12 @@ describe('a chapter arrives whole or not at all', () => {
     at.manager.retry([at.manager.list()[0].id])
     await at.settled()
     for (const name of ['001.jpg', '002.jpg', '003.jpg']) expect([...readFileSync(join(at.series, 'Chapter 1', name))]).toEqual([0xff, 0xd8, 0xff, 2])
+  })
+  it('says the same when the store of pictures finds out that it is none', async () => {
+    const at = queue({ fetchImage: async (url) => { if (url.endsWith('/3.jpg')) throw new NoPicture(); return jpeg() } })
+    await at.manager.enqueue(request(5))
+    await at.settled()
+    expect(at.manager.list()[0].error).toMatch(/something else than a picture for page 3/)
   })
   it('the name of a file follows what it really is', async () => {
     const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0])

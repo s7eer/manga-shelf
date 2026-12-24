@@ -24,6 +24,7 @@ import { LookupError } from './lookup'
 import { PICTURE_ENDINGS, pictureKind } from './picture-kind'
 import { NOTE, notedPages, type ChapterNote, type SavedChapters } from './saved-chapters'
 import { safeFolderName } from './upscale-jobs'
+import { NoPicture } from './web-pictures'
 
 const JOBS_VERSION = 1
 /** Finished jobs kept in the list (what is on disk is known by saved-chapters.ts). */
@@ -547,10 +548,11 @@ export class SourceDownloadManager {
   }
 
   private async savePage(url: string, index: number, part: string): Promise<void> {
-    const image = await this.options.fetchImage(url)
+    const noPicture = (): Error => new Error(`The site sent something else than a picture for page ${index + 1}. It may want a pause; try again in a few minutes.`)
+    const image = await this.options.fetchImage(url).catch((error: unknown) => { throw error instanceof NoPicture ? noPicture() : error })
     if (!image || !image.bytes.length) throw new Error(`Page ${index + 1} could not be downloaded.`)
     const kind = pictureKind(image.bytes)
-    if (!kind) throw new Error(`The site sent something else than a picture for page ${index + 1}. It may want a pause; try again in a few minutes.`)
+    if (!kind) throw noPicture()
     const target = join(part, `${String(index + 1).padStart(3, '0')}${PICTURE_ENDINGS[kind]}`)
     // Written under another name first: a page that was cut off never counts as one that is here.
     await fsp.writeFile(`${target}.tmp`, image.bytes)
