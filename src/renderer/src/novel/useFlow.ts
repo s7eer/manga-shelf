@@ -19,6 +19,7 @@ export interface Item {
 
 export interface Flow {
   items: Item[]
+  /** The text of a chapter that is on the page. One that has only just come is not there yet. */
   laidOf(key: string): Laid | null
   /** The chapter after or before another one, in the book's order. */
   beside(key: string, step: 1 | -1): Chapter | undefined
@@ -44,8 +45,14 @@ export function useFlow(series: Series, first: string): Flow {
   const errors = useRef(new Map<string, { message: string; at: number }>())
   const asking = useRef(new Set<string>())
   const order = useMemo(() => new Map(series.chapters.map((chapter, index) => [chapter.key, index])), [series.chapters])
-  const latest = useRef({ series, keys, order })
-  latest.current = { series, keys, order }
+  const items = keys.flatMap((key): Item[] => {
+    const chapter = series.chapters[order.get(key) ?? -1]
+    if (!chapter) return []
+    const ref = novelRefOf(series, chapter)
+    return [{ chapter, ref, id: novelRefKey(ref), laid: held.current.get(key) ?? null, error: errors.current.get(key)?.message ?? null }]
+  })
+  const latest = useRef({ series, keys, order, items })
+  latest.current = { series, keys, order, items }
 
   const load = useCallback((key: string, then?: () => void): void => {
     const { series: work, order: places } = latest.current
@@ -71,12 +78,14 @@ export function useFlow(series: Series, first: string): Flow {
     return at === undefined ? undefined : work.chapters[at + step]
   }, [])
 
+  const laidOf = useCallback((key: string): Laid | null => latest.current.items.find(({ chapter }) => chapter.key === key)?.laid ?? null, [])
+
   const actions = useMemo(() => ({
     beside,
-    laidOf: (key: string) => held.current.get(key) ?? null,
+    laidOf,
     more: () => {
       const last = latest.current.keys[latest.current.keys.length - 1]
-      const next = held.current.has(last) ? beside(last, 1) : undefined
+      const next = laidOf(last) ? beside(last, 1) : undefined
       if (next) setKeys((now) => (now[now.length - 1] === last ? [...now, next.key] : now))
     },
     before: () => {
@@ -102,13 +111,7 @@ export function useFlow(series: Series, first: string): Flow {
       if (from || to < all.length) setKeys((now) => (now === all ? all.slice(from, to) : now))
     },
     retry: (key: string) => { load(key); changed() }
-  }), [beside, load])
+  }), [beside, laidOf, load])
 
-  const items = keys.flatMap((key): Item[] => {
-    const chapter = series.chapters[order.get(key) ?? -1]
-    if (!chapter) return []
-    const ref = novelRefOf(series, chapter)
-    return [{ chapter, ref, id: novelRefKey(ref), laid: held.current.get(key) ?? null, error: errors.current.get(key)?.message ?? null }]
-  })
   return { ...actions, items }
 }

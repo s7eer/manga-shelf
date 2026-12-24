@@ -735,6 +735,8 @@ try {
   const topOf = (key) => page.evaluate((wanted) => Math.round(document.querySelector(`.novel-chapter[data-chapter="${wanted}"]`)?.getBoundingClientRect().top ?? NaN), key)
   await site({ 3: { fail: true } })
   await openOn('2')
+  await page.waitForTimeout(400)
+  ok(await times(3) === 0, 'at the beginning of a chapter the next one is not asked for yet')
   await press('End')
   await page.waitForSelector('.novel-chapter[data-chapter="3"] .novel-trouble')
   const end = await top()
