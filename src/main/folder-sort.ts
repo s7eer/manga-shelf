@@ -1,7 +1,7 @@
 import { sameTitle } from '../shared/chapter-list'
 import { isWholeVolume, plainName, readChapterName, withoutBrackets } from '../shared/chapter-name'
 import { isEditionName } from '../shared/editions'
-import type { ChapterEntry } from '../shared/scan-rules'
+import { readNames, type ChapterEntry } from '../shared/scan-rules'
 
 /**
  * What the folders inside a folder are to it. "Volume 2" sorts the chapters of
@@ -41,12 +41,11 @@ const NUMBER = /^\d{1,4}$/
 function saidBy(folders: Pick<InnerFolder, 'entries' | 'books'>[]): Said {
   const numbers = new Set<string>()
   const titles = new Set<string>()
-  for (const name of folders.flatMap(({ entries, books }) => [...entries.map((entry) => entry.name), ...books])) {
-    const parts = name.split(/[\\/]/).map((part) => readChapterName(part))
-    const read = parts[parts.length - 1]
+  const files = folders.flatMap(({ entries, books }) => [...entries, ...books.map((name): ChapterEntry => ({ name, kind: 'text' }))])
+  for (const read of readNames(files)) {
     const number = read.number ?? (isWholeVolume(read) ? `v${read.volume}` : null)
     if (number === null || read.special) continue
-    numbers.add(`${parts.reduce<number | null>((season, part) => part.season ?? season, null) ?? 1}|${number}`)
+    numbers.add(`${read.season ?? 1}|${number}`)
     if (read.title) titles.add(read.title)
   }
   return { numbers, titles: [...titles] }
@@ -69,15 +68,15 @@ function goOn(folders: Said[]): boolean {
 
 /** The folders that only sort the chapters of the work called `around`: "Volume 2", "الموسم الثاني", "Chapters 1-50", "001-050", "Extras". */
 function sortingFolders(inside: InnerFolder[], around: string): Set<InnerFolder> {
-  const read = inside.map((folder) => ({ folder, plain: withoutBrackets(plainName(folder.name)), ...readChapterName(folder.name, around) }))
-  const named = read.filter(({ season, volume, said, plain }) => season !== null || volume !== null || said || PLAIN.test(plain) || RANGE.test(plain))
-  const plain = named.filter((folder) => !folder.title || PLAIN.test(folder.plain))
+  const read = inside.map((folder) => ({ folder, words: withoutBrackets(plainName(folder.name)), ...readChapterName(folder.name, around) }))
+  const named = read.filter(({ season, volume, said, words }) => season !== null || volume !== null || said || PLAIN.test(words) || RANGE.test(words))
+  const untitled = named.filter(({ title, words }) => !title || PLAIN.test(words))
   // "Naruto v01" and "Naruto v02" are volumes of one work when nothing else lies beside them. Beside "Bleach" both are works.
-  const titled = named.filter((folder) => !plain.includes(folder))
-  const sorting = titled.length > 1 && named.length === read.length && titled.every(({ title }) => sameTitle(title, titled[0].title)) ? named : plain
+  const titled = named.filter((folder) => !untitled.includes(folder))
+  const sorting = titled.length > 1 && named.length === read.length && titled.every(({ title }) => sameTitle(title, titled[0].title)) ? named : untitled
   // A bare number can be a title ("86", "1984"). It sorts when it stands alone, or in a row of them.
-  const numbered = read.filter((folder) => NUMBER.test(folder.plain)).sort((a, b) => Number(a.plain) - Number(b.plain))
-  const inRow = numbered.every((folder, index) => Number(folder.plain) === (index ? Number(numbered[index - 1].plain) + 1 : Math.min(1, Number(folder.plain))))
+  const numbered = read.filter(({ words }) => NUMBER.test(words)).sort((a, b) => Number(a.words) - Number(b.words))
+  const inRow = numbered.every(({ words }, index) => Number(words) === (index ? Number(numbered[index - 1].words) + 1 : Math.min(1, Number(words))))
   if (numbered.length > 1 ? inRow || !overlap(numbered.map(({ folder }) => saidBy([folder]))) : read.length === sorting.length + 1) sorting.push(...numbered)
   return new Set(sorting.map(({ folder }) => folder))
 }
