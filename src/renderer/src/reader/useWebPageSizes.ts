@@ -57,9 +57,9 @@ export interface WebPageSizes {
   drawn(page: number): ImageBitmap | undefined
   /**
    * The pages to have ready, the most important first; the first `shown` of them are on screen. They are fetched in this
-   * order. Pages that are not named any more are let go of.
+   * order. Pages that are not named any more are let go of. `leaves`: pages turn here, so the next ones are drawn for it.
    */
-  prefetch(pages: number[], shown?: number): void
+  prefetch(pages: number[], shown?: number, leaves?: boolean): void
 }
 
 function openPicture(url: string): Load {
@@ -222,7 +222,7 @@ export function useWebPageSizes(images: string[] | null): WebPageSizes {
     }
   }, [store, open])
 
-  const prefetch = useCallback((pages: number[], shown = 1) => {
+  const prefetch = useCallback((pages: number[], shown = 1, leaves = false) => {
     if (!images) return
     const addresses = (some: number[]): string[] => some.flatMap((page) => images[page - 1] ?? [])
     wantPictures(store, addresses(pages.slice(0, shown)), addresses(pages.slice(shown)))
@@ -231,10 +231,11 @@ export function useWebPageSizes(images: string[] | null): WebPageSizes {
       store.loads.delete(page)
       letGo(load)
     }
+    const draws = leaves && !prefersReducedMotion()
     held.forEach((page, index) => {
       const load = open(page)
       if (load && index < shown + UNPACKED_AHEAD) void unpack(load)
-      if (load && index < shown + DRAWN_AHEAD && !prefersReducedMotion()) drawAhead(load)
+      if (load && draws && index < shown + DRAWN_AHEAD) drawAhead(load)
     })
   }, [store, images, open])
   const drawn = useCallback((page: number) => store.loads.get(page)?.drawn, [store])

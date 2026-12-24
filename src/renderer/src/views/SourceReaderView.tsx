@@ -193,7 +193,7 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, fullscr
   useEffect(() => {
     if (!images || !steps.length) return
     if (mode === 'vertical') prefetch([...range(currentPage, Math.min(pageCount, currentPage + STRIP_AHEAD)), ...(currentPage > 1 ? [currentPage - 1] : [])])
-    else prefetch([0, 1, 2, -1, 3, 4].flatMap((k) => steps[stepIndex + k]?.pages ?? []), steps[stepIndex]?.pages.length)
+    else prefetch([0, 1, 2, -1, 3, 4].flatMap((k) => steps[stepIndex + k]?.pages ?? []), steps[stepIndex]?.pages.length, true)
   }, [images, steps, stepIndex, mode, currentPage, pageCount, prefetch])
 
   // The next chapter, once this one is nearly read.
