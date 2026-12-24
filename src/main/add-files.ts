@@ -86,25 +86,21 @@ const filesIn = (scan: ScanResult): string[] => [...new Set(scan.chapters.flatMa
 /**
  * Are the files of a folder one work, or several that lie side by side? A work
  * is called like its folder, or its files only say the chapter. With series in
- * folders beside them everything else is a work under its own name; without any,
- * two titles that both have a volume 1 tell it, and books that are called differently.
+ * folders beside them everything else is a work under its own name. Without any,
+ * other titles tell it, unless the chapters go right on from one to the next.
  */
 function isOneWork(scan: ScanResult, besideWorks: boolean): boolean {
   const files = filesIn(scan)
   if (scan.chapters[0].absolutePath === scan.rootPath || files.some((file) => /[\\/]/.test(file))) return true
   const read = readNames(files.map((name) => ({ name, kind: 'text' })))
-  const own = read.filter(({ title }) => !title).length
-  if (own >= files.length / 2 || read.some(({ title }) => sameTitle(title, scan.folderName))) return true
+  const untitled = read.filter(({ title }) => !title).length
+  if (untitled >= files.length / 2 || read.some(({ title }) => sameTitle(title, scan.folderName))) return true
   if (besideWorks) return false
-  if (scan.suggestedKind === 'novel') return new Set(read.map(({ title }) => title.toLowerCase())).size < 2
-  const titles = new Map<string, string>()
-  return !read.some((name) => {
-    if (!name.said && !isWholeVolume(name)) return false
-    const place = `${name.season}|${name.number ?? `v${name.volume}`}`
-    const known = titles.get(place)
-    titles.set(place, known ?? name.title)
-    return known !== undefined && !sameTitle(known, name.title)
-  })
+  // "Look Back.cbz" is a chapter with a name; a book with a name is a book.
+  const named = scan.suggestedKind === 'novel' ? read : read.filter((name) => name.title && (name.said || isWholeVolume(name)))
+  if (named.every(({ title }) => sameTitle(title, named[0].title))) return true
+  const numbers = named.map((name) => name.number ?? name.volume ?? Number.NaN).sort((a, b) => a - b)
+  return numbers.every((number, index) => Number.isFinite(number) && (index === 0 || (number > numbers[index - 1] && number - numbers[index - 1] <= 1)))
 }
 
 /** What lies loose in a folder, as works by their own names: a folder of pictures is one, files go by their titles. */

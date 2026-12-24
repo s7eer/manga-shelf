@@ -284,7 +284,8 @@ const folderLookout: FolderLookout = new FolderLookout({
   everyMs: envNumber('MANGA_SHELF_LOOK_AGAIN_MS', 15_000)
 })
 const isAllowedFile = (path: string) => {
-  const full = resolve(path).toLowerCase()
+  // With the separator behind it: a folder of pictures that is a work itself is allowed as well as what lies in it.
+  const full = rootKey(path)
   for (const root of allowedRoots) if (full.startsWith(root)) return true
   return false
 }
