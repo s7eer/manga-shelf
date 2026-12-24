@@ -35,10 +35,13 @@ export class SiteNetwork {
 
   fetch = async (url: string, init: RequestInit): Promise<Response> => {
     const { fakeSite, offline } = this.options
-    if (fakeSite && /(?:^|-)fake-site\.com$/.test(new URL(url).hostname)) {
+    const { hostname } = new URL(url)
+    // The built-in sites of novels are played by the same test server, each under its name.
+    const named = /^(?:kolnovel\.com|(?:api\.)?rewayat\.club)$/.test(hostname)
+    if (fakeSite && (named || /(?:^|-)fake-site\.com$/.test(hostname))) {
       // The site's own greeting names an address this computer does not have; only what asks for the rest of a picture goes along.
       const headers = Object.fromEntries(Object.entries(init.headers ?? {}).filter(([name]) => /^(?:if-)?range$/i.test(name)))
-      return this.connect().fetch(url.replace(/^https:\/\/[^/]+/, fakeSite), { method: init.method, body: init.body, signal: init.signal, headers, cache: 'no-store' })
+      return this.connect().fetch(url.replace(/^https:\/\/[^/]+/, named ? `${fakeSite}/@${hostname}` : fakeSite), { method: init.method, body: init.body, signal: init.signal, headers, cache: 'no-store' })
     }
     if (offline) throw new TypeError('fetch failed', { cause: { code: 'ENOTFOUND' } })
     return this.connect().fetch(url, { ...init, cache: 'no-store' })

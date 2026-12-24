@@ -2,15 +2,17 @@ import { existsSync, mkdirSync, readdirSync, renameSync, statSync } from 'node:f
 import { basename, join } from 'node:path'
 import { CarriedFields } from './library-carry'
 import { isLibraryFile, LibraryCopies, type CopyFile } from './library-copies'
+import { splitNovelFile } from '../shared/novel'
+import { chapterKindOfFile } from '../shared/scan-rules'
+import type { SourceId } from '../shared/sources'
+import type { LibraryCopy } from '../shared/types'
+import { isShelved } from '../shared/web-series'
 import { normalizeAliases } from '../shared/download-folders'
 import { normalizeEditionFolders } from '../shared/editions'
 import { normalizeAniListMetadata } from '../shared/anilist'
 import { readKnownKind } from '../shared/kinds'
-import { splitNovelFile } from '../shared/novel'
-import { chapterKindOfFile } from '../shared/scan-rules'
-import { emptyLibrary, type Bookmark, type Chapter, type ChapterKind, type Library, type LibraryCopy, type LibraryRecoveryInfo, type Series, type Variant } from '../shared/types'
-import { isSourceId, type FollowedWork, type SourceId } from '../shared/sources'
-import { isShelved } from '../shared/web-series'
+import { emptyLibrary, type Bookmark, type Chapter, type ChapterKind, type Library, type LibraryRecoveryInfo, type Series, type Variant } from '../shared/types'
+import { isSourceId, type FollowedWork } from '../shared/sources'
 import {
   backupPaths,
   isMissingError,
