@@ -1,7 +1,7 @@
 /** What the library knows about each work: said on its card, sorted and filtered by. Pure, no React. */
 import { kindOf, type WorkKind } from '../../../shared/kinds'
 import { nextUp } from '../../../shared/next-up'
-import type { Library, Series } from '../../../shared/types'
+import type { Chapter, Library, Series } from '../../../shared/types'
 import { chapterRangeLabel, seriesVolumes, type Volume } from '../../../shared/volumes'
 import { nameFromUrl } from '../../../shared/web-series'
 
@@ -17,7 +17,7 @@ export interface WorkFacts {
   news: number
   /** How far along the story its reader is, 0 to 1. */
   along: number
-  /** One line for its card: "16 volumes · 180 chapters", "Chapter 23 of 180", "Extra · 57 of 93", "All 180 chapters read". */
+  /** One line for its card: "16 volumes · 180 chapters", "Chapter 23 of 180", "Volume 3 · 3 of 41", "All 180 chapters read". */
   line: string
   readAt: number
   newestAt: number
@@ -34,18 +34,25 @@ function knownVolumes(series: Series): number | null {
 
 export const hasRealVolumes = (series: Series): boolean => lastingOf(series).volumes !== null
 
+/** A file that is a whole volume and not a chapter. */
+const isBook = ({ label, number }: Chapter): boolean => label === `Volume ${number}`
+
 /**
  * What a part of the shelf is called. Webtoons come in chapters and not in books: without
- * a known split the shelf puts ten of them together, and calls them just that.
+ * a known split the shelf puts ten of them together, and calls them just that. The same
+ * goes for loose chapters that stand beside files of whole volumes.
  */
 export function partName(series: Series, volume: Volume): { short: string; long: string } {
-  if (hasRealVolumes(series) || kindOf(series) === 'manga') return { short: String(volume.number), long: `Volume ${volume.number}` }
+  const named = lastingOf(series).books ? volume.chapters.some(isBook) : hasRealVolumes(series) || kindOf(series) === 'manga'
+  if (named) return { short: String(volume.number), long: `Volume ${volume.number}` }
   const long = chapterRangeLabel(volume)
   return { short: long.replace(/^Chapters? /, ''), long }
 }
 
 interface Lasting {
   volumes: number | null
+  /** How many of its files are whole volumes. */
+  books: number
   /** The number of its last chapter, when chapters are counted through; a webtoon may begin again at 1 in each season. */
   last: number | null
 }
@@ -60,7 +67,7 @@ function lastingOf(series: Series): Lasting {
       if (number < last) { last = null; break }
       last = number
     }
-    known = { volumes: knownVolumes(series), last }
+    known = { volumes: knownVolumes(series), books: series.chapters.filter(isBook).length, last }
     lasting.set(series, known)
   }
   return known
@@ -68,9 +75,9 @@ function lastingOf(series: Series): Lasting {
 
 /** "16 volumes · 180 chapters": how large a work is. */
 export function sizeOfWork(series: Series): string {
-  const { volumes } = lastingOf(series)
-  const chapters = count(series.chapters.length, 'chapter')
-  return volumes ? `${count(volumes, 'volume')} · ${chapters}` : chapters
+  const { volumes, books } = lastingOf(series)
+  const loose = series.chapters.length - books
+  return [books || volumes ? count(books || volumes!, 'volume') : '', loose || !books ? count(loose, 'chapter') : ''].filter(Boolean).join(' · ')
 }
 
 export function factsOf(series: Series, library: Pick<Library, 'progress' | 'read'>): WorkFacts {
@@ -82,10 +89,10 @@ export function factsOf(series: Series, library: Pick<Library, 'progress' | 'rea
     series, kind: kindOf(series), kindKnown: series.workKind !== undefined || series.chapters[0]?.kind === 'text', news: series.newChapters?.length ?? 0,
     readAt: place?.updatedAt ?? 0, newestAt: series.chaptersAt ?? series.addedAt
   }
-  if (done) return { ...facts, state: 'finished', along: 1, line: total === 1 ? 'Read' : `All ${total} chapters read` }
+  const { last, books } = lastingOf(series)
+  if (done) return { ...facts, state: 'finished', along: 1, line: total === 1 ? 'Read' : `All ${total} ${books === total ? 'volumes' : 'chapters'} read` }
   const next = nextUp(series, place, read)
   if (!next || next.step === 'start') return { ...facts, state: 'waiting', along: 0, line: sizeOfWork(series) }
-  const { last } = lastingOf(series)
   const { chapter, page, step } = next
   const at = series.chapters.indexOf(chapter)
   const inside = step === 'done' ? 1 : step === 'resume' && chapter.pageCount ? Math.min(1, page / chapter.pageCount) : 0

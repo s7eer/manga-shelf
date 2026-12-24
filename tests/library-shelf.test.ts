@@ -33,6 +33,18 @@ describe('one line about a work', () => {
     expect(partName({ ...manhwa, volumeMap: [10, 10] }, tens).long).toBe('Volume 2')
   })
 
+  it('counts files that are whole volumes as volumes, and loose chapters beside them as chapters', () => {
+    const books = Array.from({ length: 3 }, (_, i) => ({ ...chapters(1)[0], key: `v${i + 1}`, number: i + 1, label: `Volume ${i + 1}`, file: `v${i + 1}.cbz` }))
+    const loose = chapters(30).slice(27)
+    expect(sizeOfWork(work('A', { chapters: books }))).toBe('3 volumes')
+    expect(facts(work('A', { chapters: books }), { read: { A: ['v1', 'v2', 'v3'] } }).line).toBe('All 3 volumes read')
+    expect(facts(work('A', { chapters: books }), { read: { A: ['v1'] } }).line).toBe('Volume 2 · 2 of 3')
+    const both = work('A', { chapters: [...books, ...loose] })
+    expect(sizeOfWork(both)).toBe('3 volumes · 3 chapters')
+    expect(partName(both, { number: 3, chapters: [books[2]] }).long).toBe('Volume 3')
+    expect(partName(both, { number: 4, chapters: loose }).long).toBe('Chapters 28\u201330')
+  })
+
   it('does not claim to know a work that nobody has named', () => {
     expect([facts(work('A')).kind, facts(work('A')).kindKnown]).toEqual(['manga', false])
     expect(facts(work('A', { workKind: { kind: 'manga', from: 'you' } })).kindKnown).toBe(true)
