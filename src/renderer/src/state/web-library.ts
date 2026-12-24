@@ -1,7 +1,6 @@
 import { useCallback, useRef } from 'react'
 import type { SourceChapter, SourceMangaDetails } from '../../../shared/sources'
 import type { Chapter, Series } from '../../../shared/types'
-import { isNovel } from '../../../shared/kinds'
 import { mergeWebChapters } from '../../../shared/web-series'
 import { useNav, type Route } from './nav'
 import { hasBackend, useLibrary } from './library'
@@ -13,8 +12,9 @@ const STALE_ON_OPEN_MS = 10 * 60_000
 
 /** Where a chapter of any series opens: the reader for files, the reader for sites, or the one for novels. */
 export function readRoute(series: Series, chapterKey: string, page: number, variant: string | null): Route {
-  if (isNovel(series)) return { name: 'novel', seriesId: series.id, chapterKey, paragraph: page }
-  const chapter = series.web && series.chapters.find((entry) => entry.key === chapterKey)
+  const chapter = series.chapters.find((entry) => entry.key === chapterKey)
+  // By the chapter and not by the work: a novel scanned as pictures is read page by page.
+  if (chapter?.kind === 'text') return { name: 'novel', seriesId: series.id, chapterKey, paragraph: page }
   return series.web && chapter
     ? { name: 'source-reader', sourceId: series.web.sourceId, mangaUrl: series.web.url, chapterUrl: chapter.file, page }
     : { name: 'reader', seriesId: series.id, chapterKey, page, variant }
