@@ -46,7 +46,7 @@ This version is the old one for every later version, and nobody can repair it af
 - 1.9.3 and older drop what they do not know and call a new word in `readingDirection` or `volumeMapSource` damage. A
   chapter without a kind learns it from its file name (`kindFromName` in `library-store.ts`), so a new kind of file must
   be recognised there.
-- `sites.json` follows the same rule (`site-store.ts`).
+- `settings.json` and `sites.json` follow the same rule (`settings-store.ts`, `site-store.ts`).
 
 ## Folders that are not there
 
