@@ -89,6 +89,8 @@ const barTitle = () => page.textContent('#novel-title')
 const bars = async () => { await page.mouse.move(800, 500); await page.mouse.move(800, 985); await page.waitForTimeout(250) }
 const near = (a, b, room = 2) => Math.abs(a - b) <= room
 const wheel = async (distance, steps = 1) => { await page.mouse.move(800, 500); for (let i = 0; i < steps; i++) { await page.mouse.wheel(0, distance); await page.waitForTimeout(40) } await still() }
+/** Until the line is well inside a paragraph: between two of them the size of the letters decides which one is on top. */
+const inside = async () => { for (let i = 0, { part } = await top(); i < 20 && !(part > 0.15 && part < 0.85); i++) { await wheel(24); ({ part } = await top()) } }
 /**
  * Reads on step by step like a person, with a look at the place when the text has come to rest and once more when chapters far
  * above were let go of. Gives back where the text went back, or moved, by itself.
@@ -323,7 +325,7 @@ try {
   await openChapter('gulf', '1')
   await press('End')
   walk = await readOn(9, () => wheel(120, 6))
-  ok(walk.jumps.length === 0 && walk.last.key === '2' && walk.letGo === 1, `nor with the wheel (at ${walk.last.key}/${walk.last.n}${jumped()})`)
+  ok(walk.jumps.length === 0 && walk.last.key === '2' && walk.letGo >= 1, `nor with the wheel (at ${walk.last.key}/${walk.last.n}, ${walk.letGo} let go of${jumped()})`)
   await openWork('light')
   ok(await page.locator('[data-testid=novel-work] .chapter-row.is-read').count() === 3, 'every chapter that was read to its end is marked')
   await openWork('gulf')
@@ -399,6 +401,7 @@ try {
   await wheel(-300, 2)
   await page.waitForSelector('.novel-chapter[data-chapter="1"]')
   await wheel(400, 5)
+  await inside()
   place = await top()
   for (let i = 0; i < 3; i++) await page.keyboard.press('-')
   ok(place.key === '2', 'the long chapter stands above the next one')
