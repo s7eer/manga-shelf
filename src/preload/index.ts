@@ -243,6 +243,7 @@ const api: MangaShelfApi = {
   },
   sourceImage: (url) => ipcRenderer.invoke('sources:image', url) as Promise<LookupResult<string>>,
   wantPictures: (now, next) => ipcRenderer.send('sources:want-pictures', now, next),
+  keepSmallerPicture: (url, width, bytes) => ipcRenderer.send('sources:keep-smaller', url, width, bytes),
   pictureSizes: (urls) => ipcRenderer.invoke('sources:picture-sizes', urls) as Promise<KnownSize[]>,
   onPictureSize: (listener) => {
     const handler = (_event: unknown, size: PictureSize) => listener(size)

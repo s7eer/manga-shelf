@@ -161,6 +161,8 @@ export interface SourceApi {
   sourceImage(url: string): Promise<LookupResult<string>>
   /** The page pictures on screen, then the ones after them: they are fetched in this order, before all others. Two empty lists = the reader was left. */
   wantPictures(now: string[], next: string[]): void
+  /** Hand over a smaller copy of a cover the main process cannot open itself (WebP, AVIF); it is shown from then on. */
+  keepSmallerPicture(url: string, width: number, bytes: Uint8Array): void
   /** What is known about the size of these pictures without asking the site; `stated` = only the site says so. */
   pictureSizes(urls: string[]): Promise<KnownSize[]>
   /** The size of a wanted picture, as soon as it is known. */

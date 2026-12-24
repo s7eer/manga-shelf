@@ -221,6 +221,13 @@ export class WebPictures {
     if (place !== undefined) this.list(this.job(url, name, place), place)
   }
 
+  /** A smaller copy the window made of a kind that cannot be opened here. Only of a picture that is kept, and only if it is one itself. */
+  async keepSmaller(url: string, width: number, bytes: Uint8Array): Promise<void> {
+    const name = this.nameOf(url)
+    const size = dots(bytes)
+    if (size && size.width <= width * 2 && await this.sizeOnDisk(name)) await this.options.store.write(smallName(name, width), bytes)
+  }
+
   /** The sizes of those that are here or on their way; null for the others. */
   sizes(urls: string[]): Promise<Size[]> {
     return Promise.all(urls.map(async (url) => {

@@ -464,6 +464,19 @@ describe('covers', () => {
     expect(site.asked).toHaveLength(1)
   })
 
+  it('of a kind only the window can open are shown small once it has made the copy', async () => {
+    const pictures = make({ shrink: () => null })
+    await pictures.keepSmaller(at('1.webp'), 480, small)
+    expect(kept.size).toBe(0)
+    kept.set(at('1.webp'), { bytes: jpeg(3000, 4000, 900), contentType: 'image/jpeg' })
+    await pictures.keepSmaller(at('1.webp'), 480, jpeg(2000, 3000, 900))
+    expect(kept.size).toBe(1)
+    await pictures.keepSmaller(at('1.webp'), 480, small)
+    const card = watch(await pictures.response(at('1.webp'), { width: 480 }))
+    await settle()
+    expect(card.seen.size).toBe(300)
+  })
+
   it('of an ordinary size, or of a kind that cannot be opened here, come as they are', async () => {
     const pictures = make({ shrink: () => null })
     const pages = await Promise.all(['fine.jpg', 'odd.jpg'].map(async (path) => watch(await pictures.response(at(path), { width: 480 }))))
