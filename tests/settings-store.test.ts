@@ -226,3 +226,65 @@ test('translation choices and the screen to upscale for survive a restart, and n
     rmSync(directory, { recursive: true, force: true })
   }
 })
+
+test('settings of a newer version stay in the file, and are never shown to the window', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'manga-settings-'))
+  try {
+    writeFileSync(join(directory, 'settings.json'), JSON.stringify({ gpuAcceleration: true, lightMode: 'auto', secretOfTomorrow: 'QUJDREVGR0g=', voice: { rate: 2 } }))
+    const store = new SettingsStore(directory)
+    expect(store.load()).toEqual({ gpuAcceleration: true, autoLookupOnline: true, autoUpdate: true, window: undefined })
+    store.setAutoLookupOnline(false)
+    expect(JSON.stringify(store.get())).not.toContain('QUJDREVGR0g=')
+    expect(JSON.parse(readFileSync(store.file, 'utf8'))).toMatchObject({ autoLookupOnline: false, lightMode: 'auto', secretOfTomorrow: 'QUJDREVGR0g=', voice: { rate: 2 } })
+  } finally {
+    rmSync(directory, { recursive: true, force: true })
+  }
+})
+
+test('signing out leaves no copy of the sign-in, not even in a damaged file that was kept', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'manga-settings-'))
+  const secret = 'QUJDREVGR0hJSktMTU5PUA=='
+  try {
+    writeFileSync(join(directory, 'settings.json.corrupt-1700000000000'), `{"anilistToken": "${secret}", "gpuAcc`)
+    const store = new SettingsStore(directory)
+    store.load()
+    store.setAniListTokenBlob(secret)
+    store.setAniListAccount('me', 5)
+    store.setGpuAcceleration(true)
+    const holding = () => readdirSync(directory).filter((name) => readFileSync(join(directory, name), 'utf8').includes(secret))
+    expect(holding().length).toBeGreaterThan(2)
+    store.setAniListTokenBlob(null)
+    store.setAniListAccount(null, null)
+    expect(holding()).toEqual([])
+    // The copies are still good for everything else.
+    writeFileSync(store.file, 'damaged')
+    expect(new SettingsStore(directory).load().gpuAcceleration).toBe(true)
+  } finally {
+    rmSync(directory, { recursive: true, force: true })
+  }
+})
+
+test('says so once when the settings and every copy of them are damaged', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'manga-settings-'))
+  try {
+    for (const name of ['settings.json', 'settings.json.bak', 'settings.json.bak2']) writeFileSync(join(directory, name), '{"gpuAcc')
+    const store = new SettingsStore(directory)
+    expect(store.load().gpuAcceleration).toBe(false)
+    expect(store.takeNotice()).toMatch(/settings were damaged/i)
+    expect(store.takeNotice()).toBeUndefined()
+    expect(readdirSync(directory).some((name) => name.startsWith('settings.json.corrupt-'))).toBe(true)
+    // Neither the first start nor a recovered file is worth a word.
+    const other = mkdtempSync(join(tmpdir(), 'manga-settings-'))
+    const first = new SettingsStore(other)
+    first.load()
+    expect(first.takeNotice()).toBeUndefined()
+    first.setGpuAcceleration(true)
+    writeFileSync(first.file, '')
+    const second = new SettingsStore(other)
+    expect(second.load().gpuAcceleration).toBe(true)
+    expect(second.takeNotice()).toBeUndefined()
+    rmSync(other, { recursive: true, force: true })
+  } finally {
+    rmSync(directory, { recursive: true, force: true })
+  }
+})

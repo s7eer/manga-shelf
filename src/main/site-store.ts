@@ -62,7 +62,10 @@ export class SiteStore {
   private data: StoredSites
 
   constructor(private readonly file: string) {
-    this.data = this.read(file) ?? this.read(`${file}.bak`) ?? { sites: [], hidden: [] }
+    const main = this.read(file)
+    // A file that cannot be read is kept: the next save would write over it.
+    if (!main && existsSync(file)) try { renameSync(file, `${file}.corrupt-${Date.now()}`) } catch { /* in use: then it stays where it is */ }
+    this.data = main ?? this.read(`${file}.bak`) ?? { sites: [], hidden: [] }
   }
 
   private read(file: string): StoredSites | null {

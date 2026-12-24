@@ -835,7 +835,7 @@ function registerIpc({ updates, openRelease }: UpdateRuntime): void {
         library: loaded.library,
         thumbnails: thumbnails.list(),
         missingSeries: await missingSeriesFor(loaded.library),
-        notice: loaded.notice,
+        notice: [loaded.notice, settings.takeNotice()].filter(Boolean).join(' ') || undefined,
         recovery: loaded.recovery
       }
     } catch (error) {
