@@ -59,7 +59,6 @@ export class SourceService {
   private readonly pageLists = new Map<string, PageList>()
   /** Page addresses that stopped working, and where the page is now. */
   private readonly moved = new Map<string, string>()
-  private readonly renewing = new Map<PageList, Promise<void>>()
   /** Fetches and keeps the pictures (web-pictures.ts). Without it each one is fetched anew, as the unit tests do. */
   pictures: WebPictures | null = null
   /** Page lists from earlier days (page-lists.ts). */
@@ -240,11 +239,9 @@ export class SourceService {
     const entry = [...this.pageLists].find(([, list]) => list.value.images.includes(address))
     if (!entry || Date.now() - entry[1].at < after) return
     const [key, list] = entry
-    const running = this.renewing.get(list) ?? list.connector.chapterPages(list.value.chapterUrl)
-      .then((value) => this.keepList(key, { ...list, at: Date.now(), value: value.images.length ? value : list.value }))
-      .catch(() => {}).finally(() => { this.renewing.delete(list) })
-    this.renewing.set(list, running)
-    await running
+    const fresh = await this.askPages(key, list.connector, list.value.chapterUrl)
+    // Without an answer the chapter is not asked for again by every one of its pages.
+    if (!fresh.ok || !fresh.value.images.length) list.at = Date.now()
   }
 
   /** What is known about the size of these images without asking a site: from the ones that are here, else from what their chapter's page says. */

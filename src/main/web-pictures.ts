@@ -347,6 +347,11 @@ export class WebPictures {
       headers: from && job.tag ? { Range: `bytes=${from}-`, 'If-Range': job.tag } : {}
     })
     if (!job.requests.has(control)) return false
+    // Nothing comes after what is here, or the site counts differently: from the beginning, then.
+    if (response.status === 416) {
+      job.tag = null
+      throw new TypeError('fetch failed')
+    }
     this.judge(job, response)
     /** Where in the picture the next byte of this answer belongs. */
     let at = response.status === 206 ? Number(/^bytes (\d+)-/.exec(response.headers.get('content-range') ?? '')?.[1] ?? NaN) : 0

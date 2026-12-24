@@ -298,6 +298,24 @@ describe('a site that does not answer', () => {
     expect(site.paths).toEqual(['1.jpg', '2.jpg', '2.jpg', '3.jpg'])
   })
 
+  it('starts from the beginning when the site knows no rest of it', async () => {
+    const pictures = make()
+    const picture = jpeg(800, 1200, 30_000)
+    const page = watch(await pictures.response(at('1.jpg')))
+    await settle()
+    // All of it arrives, without a word about its length, and then the line breaks instead of ending.
+    site.last('1.jpg').answer({ etag: '"abc"' })
+    await settle()
+    site.last('1.jpg').send(picture).breaks()
+    await pass(1600)
+    expect(site.asked[1].headers.Range).toBe('bytes=30000-')
+    site.asked[1].answer({}, 416)
+    await pass(3100)
+    expect(site.asked[2].headers).toEqual({})
+    await site.asked[2].gives(picture)
+    expect(page.seen).toMatchObject({ size: 30_000, done: true, failed: false })
+  })
+
   it('may take its time as long as something arrives', async () => {
     const pictures = make()
     const page = watch(await pictures.response(at('1.jpg')))
