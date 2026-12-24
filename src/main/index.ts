@@ -154,11 +154,11 @@ let finalSaveError: unknown = null
 /** Set only after the user explicitly chose "Quit without saving". */
 let quitWithoutSaving = false
 let saveFailureDialogOpen = false
+/** Titles of the series in the library, for loose files in a download folder that say nothing but a title and a number. */
+const libraryTitles = new Set<string>()
 const allowedRoots = new Set<string>()
 /** Root folders of the series in the library (allowedRoots also holds folders scanned but not added). */
 const libraryRoots = new Set<string>()
-/** Titles of the series in the library, for loose files in a download folder that say nothing but a title and a number. */
-const libraryTitles = new Set<string>()
 const rootWatchers = new Map<string, { watcher: FSWatcher; rootPath: string; timer?: NodeJS.Timeout }>()
 
 const rootKey = (path: string) => {
