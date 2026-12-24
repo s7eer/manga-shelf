@@ -5,7 +5,7 @@ import { chapterPageCount } from '../../../shared/variants'
 import { volumeOfChapter } from '../../../shared/volumes'
 import { SeriesTitle } from '../components/common'
 import { tiltBook } from '../components/shelf-motion'
-import { hasRealVolumes } from '../library/work-facts'
+import { realVolume } from '../library/work-facts'
 import { goOnRoute, workRoute } from '../library/work-route'
 import { useVolumeCover } from '../pdf/thumbnails'
 import { currentResume, readSet, useLibrary, volumesOf } from '../state/library'
@@ -68,7 +68,7 @@ export function Hero({ onAdd }: { onAdd: () => void }) {
   const next = nextUp(series, progress ?? undefined, readSet(library, series.id)) ?? { chapter: resume.chapter, page: 1, variant: null, step: 'start' as const }
   const { chapter, variant, step } = next
   const total = chapterPageCount(chapter, variant)
-  const inVolume = hasRealVolumes(series) ? volumeOfChapter(volumesOf(series), chapter.key) : undefined
+  const inVolume = realVolume(series, volumeOfChapter(volumesOf(series), chapter.key))
   const read = (focusKey: string) => () => navigate(goOnRoute(series, next), { focusKey })
   const action = { start: 'Start reading', resume: 'Resume reading', next: nextUpWords(next), done: 'All chapters' }[step]
   // Written straight to the element: a render per mouse move would make the book stutter.
@@ -86,7 +86,7 @@ export function Hero({ onAdd }: { onAdd: () => void }) {
       <div className="hero-content">
         <p className="eyebrow"><span className="status-dot" />{{ start: 'Start reading', resume: 'Continue reading', next: 'Up next', done: 'You have read every chapter here' }[step]}</p>
         <h1 id="hero-title"><SeriesTitle title={series.title} /></h1>
-        <p className="hero-details" id="hero-details"><bdi>{chapter.label}</bdi>{inVolume && <> &#183; Volume {inVolume.number}</>}</p>
+        <p className="hero-details" id="hero-details"><bdi>{chapter.label}</bdi>{inVolume !== null && <> &#183; Volume {inVolume}</>}</p>
         <div className="hero-actions">
           <button type="button" className="button" id="resume" onClick={read('resume')} data-focus-key="resume">
             {action} <span aria-hidden="true">&#8594;</span>
