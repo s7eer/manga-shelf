@@ -119,7 +119,11 @@ button.reader-box:hover { background: var(--edge); }
 /* ---------- A strip ---------- */
 /* While a piece is on its way the strip stays dark: white boxes would flash past. */
 .reader .vertical-pages.is-strip .vpage { background: var(--panel); }
+.vpage-sheet { position: absolute; inset: 0; }
 .is-strip .source-reader-image { object-fit: fill; }
+/* Nobody knows yet how high the box has to be: the picture keeps its shape, and hangs on the edge that stays where it is. */
+.is-strip .vpage-sheet[data-hangs] > .source-reader-image { height: auto; }
+.is-strip .vpage-sheet[data-hangs="foot"] > .source-reader-image { top: auto; }
 /* Between two chapters: a thin line on both sides of the next one's name. */
 .strip-name, .strip-waiting { position: absolute; inset-inline: 0; width: min(100% - 48px, 800px); margin-inline: auto; }
 .strip-name { display: flex; align-items: center; gap: var(--s4); color: var(--soft); font: 600 var(--t-plate)/1.35 var(--font); }
