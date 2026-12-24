@@ -10,7 +10,7 @@ import { BOOK_FILE, chapterKindOfFile, isPageName, naturalCompare, parseChapterE
 import type { EditionFolder, ScanResult } from '../shared/types'
 import type { CoverStore } from './covers'
 import { readChapterFolder } from './chapter-folder'
-import { bookCover, scanBooks } from './novel/files'
+import { bookCover, booksBeside, scanBooks } from './novel/files'
 import { scanFolder, withEditions } from './scanner'
 
 /**
@@ -52,20 +52,34 @@ async function scanWorks(folder: string): Promise<ScanResult[]> {
     const found = await Promise.all(names.slice(at, at + AT_ONCE).map((name) => scanFolder(join(folder, name)).then((scan) => asWorks(scan, false), () => [])))
     inside.push(...found.flat())
   }
-  // A novel beside comics can be read too, only not as one work with them.
-  const beside = own.suggestedKind === 'novel' ? [] : (own.skipped ?? []).filter((name) => /\.epub$/i.test(name) && books.includes(name))
-  const novels = own.chapters.length && beside.length ? (await scanFiles(beside.map((name) => join(folder, name)))).filter((scan) => scan.chapters.length) : []
-  const taken = new Set(novels.flatMap(filesIn))
-  if (taken.size) own.skipped = own.skipped!.filter((name) => !taken.has(name))
-  inside.unshift(...novels.map(({ skipped: _named, ...novel }) => novel))
-  // An answer without chapters still says which files cannot be opened.
-  if (!own.chapters.length) return inside.length && !own.skipped?.length && !own.beyond ? inside : [own, ...inside]
-  return [...await asWorks(own, inside.length > 0), ...inside]
+  const others = [...await novelsBeside(own, books), ...inside]
+  const mine = await asWorks(own, others.length > 0)
+  // Nothing at all: the empty answer stands for the folder.
+  if (!mine.length && !others.length) return [own]
+  // The folder itself comes first, when it is a work or has something to say.
+  return mine[0]?.rootPath === own.rootPath && !mine[0].loose ? [...mine, ...inOrder(others)] : inOrder([...mine, ...others])
+}
+
+/** By the names they are offered under. */
+const inOrder = (works: ScanResult[]): ScanResult[] => works.sort((a, b) => naturalCompare(a.folderName, b.folderName))
+
+/** The novels that lie beside the comics of `own`: they can be read too, only not as one work with them. They are no longer among the files it leaves out. */
+async function novelsBeside(own: ScanResult, books: string[]): Promise<ScanResult[]> {
+  if (!own.chapters.length || own.suggestedKind === 'novel') return []
+  // An EPUB of pictures is a chapter of the comics already.
+  const taken = new Set(filesIn(own))
+  const names = (await booksBeside(own.rootPath, books)).filter((name) => !taken.has(name))
+  if (!names.length) return []
+  const novels = (await scanFiles(names.map((name) => join(own.rootPath, name)))).filter((scan) => scan.chapters.length)
+  const read = new Set(novels.flatMap(filesIn))
+  own.skipped = own.skipped?.filter((name) => !read.has(name))
+  return novels.map(({ skipped: _named, ...novel }) => novel)
 }
 
 /** One folder as what a person sees in it: a work under a name that says something, or several that lie side by side. */
 async function asWorks(scan: ScanResult, besideWorks: boolean): Promise<ScanResult[]> {
-  if (!scan.chapters.length) return scan.skipped?.length ? [scan] : []
+  // Without chapters it still says which files cannot be opened, and how many folders it did not look at.
+  if (!scan.chapters.length) return scan.skipped?.length || scan.beyond ? [scan] : []
   return isOneWork(scan, besideWorks) ? [{ ...scan, folderName: titleOfFolder(scan) }] : scanSideBySide(scan)
 }
 
@@ -108,8 +122,8 @@ async function scanSideBySide(scan: ScanResult): Promise<ScanResult[]> {
   const paths = filesIn(scan).map((file) => join(scan.rootPath, file))
   const pictures = new Set(scan.chapters.flatMap((chapter) => [chapter, ...chapter.variants]).filter((entry) => entry.kind === 'images').map((entry) => join(scan.rootPath, entry.file)))
   const works = [...await Promise.all([...pictures].map((path) => scanFolder(path))), ...await scanFiles(paths.filter((path) => !pictures.has(path)))]
-  if (scan.skipped?.length && works.length) works[0] = { ...works[0], skipped: [...(works[0].skipped ?? []), ...scan.skipped] }
-  return works.sort((a, b) => naturalCompare(a.folderName, b.folderName))
+  if (works.length && (scan.skipped?.length || scan.beyond)) works[0] = { ...works[0], skipped: [...(works[0].skipped ?? []), ...(scan.skipped ?? [])], beyond: scan.beyond }
+  return works
 }
 
 /** Single files. Comics go together when their names carry the same title, books when they lie in one folder. */
