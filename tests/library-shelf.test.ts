@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { countKinds, countShelves, isOn, shelfColumns, sortWorks } from '../src/renderer/src/library/arrange-works'
+import { countKinds, countShelves, isOn, kindThatExists, shelfColumns, sortWorks } from '../src/renderer/src/library/arrange-works'
 import { findWorks, foldName, mistakesToStart, soundOf } from '../src/renderer/src/library/find-works'
-import { factsOf, namesOf, sizeOfWork } from '../src/renderer/src/library/work-facts'
+import { markEntries } from '../src/renderer/src/library/mark-entries'
+import { factsOf, namesOf, partName, sizeOfWork } from '../src/renderer/src/library/work-facts'
 import { emptyLibrary, type Chapter, type Library, type Series } from '../src/shared/types'
 
 const chapter = (number: number, more: Partial<Chapter> = {}): Chapter => ({ key: String(number), number, label: `Chapter ${number}`, file: `${number}.cbz`, variants: [], pageCount: 20, ...more })
@@ -22,6 +23,19 @@ describe('one line about a work', () => {
     expect(sizeOfWork(work('A', { chapters: chapters(30) }))).toBe('30 chapters')
     // Frozen while the first chapters arrived: two chapters say nothing about 110.
     expect(sizeOfWork(work('A', { chapters: chapters(110), volumeMap: [2] }))).toBe('110 chapters')
+  })
+
+  it('calls a part of a webtoon by its chapters, and a part of a manga by its volume', () => {
+    const tens = { number: 2, chapters: chapters(20).slice(10) }
+    expect(partName(work('A', { chapters: chapters(20) }), tens)).toEqual({ short: '2', long: 'Volume 2' })
+    const manhwa = work('A', { chapters: chapters(20), workKind: { kind: 'manhwa', from: 'site' } })
+    expect(partName(manhwa, tens)).toEqual({ short: '11\u201320', long: 'Chapters 11\u201320' })
+    expect(partName({ ...manhwa, volumeMap: [10, 10] }, tens).long).toBe('Volume 2')
+  })
+
+  it('does not claim to know a work that nobody has named', () => {
+    expect([facts(work('A')).kind, facts(work('A')).kindKnown]).toEqual(['manga', false])
+    expect(facts(work('A', { workKind: { kind: 'manga', from: 'you' } })).kindKnown).toBe(true)
   })
 
   it('says how far along its reader is', () => {
@@ -52,8 +66,29 @@ describe('tabs and shelves', () => {
     expect(countKinds(works)).toEqual([{ key: 'manga', count: 1 }, { key: 'manhwa', count: 1 }, { key: 'novel', count: 1 }])
     expect(countShelves(works)).toEqual([{ key: 'reading', count: 1 }, { key: 'new', count: 1 }, { key: 'waiting', count: 2 }])
   })
+  it('forgets a chosen tab once its last work is gone', () => {
+    expect(kindThatExists(works, 'manhwa')).toBe('manhwa')
+    expect(kindThatExists(works, 'comic')).toBeNull()
+    expect(kindThatExists(works.slice(0, 1), 'manhwa')).toBeNull()
+  })
   it('lets a work stand on two shelves', () => {
     expect([isOn('reading', works[0]), isOn('new', works[0]), isOn('finished', works[0])]).toEqual([true, true, false])
+  })
+})
+
+describe('the menu of a chapter', () => {
+  const series = work('A', { chapters: chapters(5) })
+  const offers = (at: number, read: string[]) => {
+    const calls: string[] = []
+    const items = markEntries(series, series.chapters[at - 1], new Set(read), (keys, value) => calls.push(`${keys.join('')}${value ? '+' : '-'}`))
+    for (const item of items) item.run()
+    return items.map(({ label }, index) => `${label}: ${calls[index]}`)
+  }
+  it('offers only what changes something', () => {
+    expect(offers(1, [])).toEqual(['Mark as read: 1+'])
+    expect(offers(3, [])).toEqual(['Mark as read: 3+', 'Mark as read up to here: 123+'])
+    expect(offers(3, ['1', '2', '3'])).toEqual(['Mark as unread: 3-'])
+    expect(offers(2, ['1', '2', '3', '4'])).toEqual(['Mark as unread: 2-', 'Mark as unread from here on: 2345-'])
   })
 })
 

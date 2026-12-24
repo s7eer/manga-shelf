@@ -5,7 +5,10 @@
  * two-step button on the cover unfollows it.
  */
 import { useEffect, useLayoutEffect, useState } from 'react'
+import { kindOf } from '../../../shared/kinds'
 import type { FollowedWork } from '../../../shared/sources'
+import { useKindTabs } from '../library/KindTabs'
+import { useLibrary } from '../state/library'
 import { useNav } from '../state/nav'
 import { sourceName, useFollow, useSourceList, webImageSrc } from '../state/sources'
 import { pad, SeriesTitle } from './common'
@@ -99,18 +102,24 @@ function FollowingCard({ work, sourceName }: { work: FollowedWork; sourceName: s
 /** The whole section; renders nothing while no work is followed. */
 export function FollowingStrip() {
   const { followed } = useFollow()
+  const { library } = useLibrary()
   const { sources } = useSourceList()
   const [expanded, setExpanded] = useState(false)
   const [gridRef, columns] = useGridColumns()
+  const { shown, tabs } = useKindTabs('following', followed, (work) => {
+    const series = library.series.find((entry) => entry.web?.url === work.url)
+    return series?.workKind ? kindOf(series) : work.kind ?? 'manga'
+  })
   if (followed.length === 0) return null
   const sourceNameOf = (id: string): string => sourceName(sources, id)
-  const overflow = followed.length > columns
-  const visible = expanded || !overflow ? followed : followed.slice(0, columns)
+  const overflow = shown.length > columns
+  const visible = expanded || !overflow ? shown : shown.slice(0, columns)
   return (
     <section className="recent following" aria-labelledby="following-title">
       <div className="following-head">
         <h2 className="eyebrow recent-title" id="following-title">Currently following</h2>
         <span className="micro following-count">{pad(followed.length)} {followed.length === 1 ? 'work' : 'works'}</span>
+        {tabs}
         {overflow && (
           <button
             type="button"
@@ -119,7 +128,7 @@ export function FollowingStrip() {
             aria-controls="following-row"
             onClick={() => setExpanded(!expanded)}
           >
-            {expanded ? 'Show fewer' : `Show all ${followed.length}`}
+            {expanded ? 'Show fewer' : `Show all ${shown.length}`}
           </button>
         )}
       </div>

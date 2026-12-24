@@ -3,7 +3,7 @@ import { basename, join } from 'node:path'
 import { normalizeAliases } from '../shared/download-folders'
 import { normalizeEditionFolders } from '../shared/editions'
 import { normalizeAniListMetadata } from '../shared/anilist'
-import { readKnownKind } from '../shared/kinds'
+import { isWorkKind, readKnownKind } from '../shared/kinds'
 import { emptyLibrary, type Bookmark, type Chapter, type ChapterKind, type Library, type LibraryRecoveryInfo, type Series, type Variant } from '../shared/types'
 import { isSourceId, type FollowedWork } from '../shared/sources'
 import {
@@ -253,7 +253,7 @@ function normalizeFollowedWork(raw: unknown, report?: NormalizationReport): Foll
   }
   const thumbnail = nonEmptyString(raw.thumbnail) ? raw.thumbnail : null
   const followedAt = num(raw.followedAt) ?? 0
-  return { sourceId: raw.sourceId, url: raw.url, title: raw.title, thumbnail, followedAt }
+  return { sourceId: raw.sourceId, url: raw.url, title: raw.title, ...(isWorkKind(raw.kind) ? { kind: raw.kind } : {}), thumbnail, followedAt }
 }
 
 /* ---------- persistence schema validation ---------- */

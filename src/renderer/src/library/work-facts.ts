@@ -2,7 +2,7 @@
 import { kindOf, type WorkKind } from '../../../shared/kinds'
 import { nextUp } from '../../../shared/next-up'
 import type { Library, Series } from '../../../shared/types'
-import { seriesVolumes } from '../../../shared/volumes'
+import { chapterRangeLabel, seriesVolumes, type Volume } from '../../../shared/volumes'
 import { nameFromUrl } from '../../../shared/web-series'
 
 export type WorkState = 'waiting' | 'reading' | 'finished'
@@ -10,6 +10,8 @@ export type WorkState = 'waiting' | 'reading' | 'finished'
 export interface WorkFacts {
   series: Series
   kind: WorkKind
+  /** Somebody or something said so. A work nobody knows only counts as manga, and its card does not claim it. */
+  kindKnown: boolean
   state: WorkState
   /** Chapters that arrived and were not opened yet. */
   news: number
@@ -28,6 +30,18 @@ function knownVolumes(series: Series): number | null {
   const covered = series.volumeMap?.reduce((sum, size) => sum + size, 0) ?? 0
   const whole = series.chapters.filter((chapter) => Number.isInteger(chapter.number)).length
   return covered > 0 && covered * 2 >= whole ? seriesVolumes(series).length : null
+}
+
+export const hasRealVolumes = (series: Series): boolean => lastingOf(series).volumes !== null
+
+/**
+ * What a part of the shelf is called. Webtoons come in chapters and not in books: without
+ * a known split the shelf puts ten of them together, and calls them just that.
+ */
+export function partName(series: Series, volume: Volume): { short: string; long: string } {
+  if (hasRealVolumes(series) || kindOf(series) === 'manga') return { short: String(volume.number), long: `Volume ${volume.number}` }
+  const long = chapterRangeLabel(volume)
+  return { short: long.replace(/^Chapters? /, ''), long }
 }
 
 interface Lasting {
@@ -65,7 +79,7 @@ export function factsOf(series: Series, library: Pick<Library, 'progress' | 'rea
   const total = series.chapters.length
   const done = total > 0 && series.chapters.every((chapter) => read.has(chapter.key))
   const facts = {
-    series, kind: kindOf(series), news: series.newChapters?.length ?? 0,
+    series, kind: kindOf(series), kindKnown: series.workKind !== undefined || series.chapters[0]?.kind === 'text', news: series.newChapters?.length ?? 0,
     readAt: place?.updatedAt ?? 0, newestAt: series.chaptersAt ?? series.addedAt
   }
   if (done) return { ...facts, state: 'finished', along: 1, line: total === 1 ? 'Read' : `All ${total} chapters read` }

@@ -11,14 +11,21 @@ import { SeriesCard } from '../components/SeriesCard'
 import { useWidth } from '../sites/useWidth'
 import { useLibrary } from '../state/library'
 import { sourceName, useSourceList } from '../state/sources'
-import { countShelves, isOn, shelfColumns, SHELF_NAMES, SORT_NAMES, SORTS, sortWorks } from './arrange-works'
+import { countShelves, isOn, kindThatExists, shelfColumns, SHELF_NAMES, SORT_NAMES, SORTS, sortWorks } from './arrange-works'
 import { findWorks } from './find-works'
-import { KindTabs, kindThatExists } from './KindTabs'
+import { KindTabs } from './KindTabs'
 import { useLibraryChoice, type LibraryChoice } from './library-choice'
 import { factsOf, namesOf } from './work-facts'
 
 /** Up to here everything is seen at a glance: no search field, no shelves, and room for "Add" beside the works. */
 const A_HANDFUL = 8
+
+/**
+ * When the app starts, the covers that fit a large window come with the page and the rest right after it,
+ * so a big library does not hold the window up. Coming back from a work everything is there at once, in its place.
+ */
+const FIRST_COVERS = 16
+let shownBefore = false
 
 interface PartProps {
   choice: LibraryChoice
@@ -88,6 +95,8 @@ export function LibraryShelf({ onAdd }: { onAdd(): void }) {
     () => findWorks(sortWorks(shelf ? ofKind.filter((work) => isOn(shelf, work)) : ofKind, choice.sort), query, (work) => namesOf(work.series)),
     [ofKind, shelf, choice.sort, query]
   )
+  const covers = useDeferredValue(shown, shownBefore ? shown : shown.slice(0, FIRST_COVERS))
+  useEffect(() => { shownBefore = true }, [])
 
   // Ctrl + F looks here, as everywhere else.
   const find = useCallback(() => { setFinding(true); document.querySelector<HTMLInputElement>('#library-search')?.focus() }, [])
@@ -131,7 +140,7 @@ export function LibraryShelf({ onAdd }: { onAdd(): void }) {
         </div>
       )}
       <div className="works" id="collection" ref={grid} style={{ '--cols': shelfColumns(works.length + (many ? 0 : 1), width) } as React.CSSProperties}>
-        {shown.map((work) => (
+        {covers.map((work) => (
           <SeriesCard
             key={work.series.id} work={work} showKind={mixed} missing={missingSeries.has(work.series.id)}
             site={work.series.web && sources.length > 0 ? sourceName(sources, work.series.web.sourceId) : null}

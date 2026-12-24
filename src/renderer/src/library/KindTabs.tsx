@@ -1,7 +1,7 @@
 /** All, Manga, Manhwa, Novels...: one press leaves one kind of work on the page. */
 import { useState } from 'react'
 import { KIND_NAMES, type WorkKind } from '../../../shared/kinds'
-import { countKinds } from './arrange-works'
+import { countKinds, kindThatExists } from './arrange-works'
 
 interface Props {
   works: readonly { kind: WorkKind }[]
@@ -22,10 +22,6 @@ export function KindTabs({ works, chosen, onChoose }: Props) {
     </div>
   )
 }
-
-/** The chosen kind, unless its last work is gone: then everything is shown. */
-export const kindThatExists = (works: readonly { kind: WorkKind }[], chosen: WorkKind | null): WorkKind | null =>
-  (chosen && works.some((work) => work.kind === chosen) && works.some((work) => work.kind !== chosen) ? chosen : null)
 
 /** Tabs for a list of its own (what is being read on sites, what is followed). `list` tells the lists apart until the app closes. */
 const last = new Map<string, WorkKind | null>()

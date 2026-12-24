@@ -3,8 +3,8 @@ import type { Chapter, Library, Progress } from './types'
 
 /** Marking chapters as read, or not read, by hand. Pure: the library state applies the result. */
 
-/** Where a chapter ends, as the place reading stopped. A chapter nobody opened has no page count yet. */
-const endOf = (chapter: Chapter, place: Progress): Progress => ({ ...place, chapterKey: chapter.key, page: chapter.pageCount ?? 1, variant: null })
+/** A place in another chapter, last read when the old one was. */
+const moved = ({ updatedAt }: Progress, chapter: Chapter, page: number): Progress => ({ chapterKey: chapter.key, page, variant: null, updatedAt })
 
 /**
  * The library with these chapters marked. The place moves along when it lies among
@@ -27,7 +27,8 @@ export function markChapters(library: Library, seriesId: string, keys: readonly 
   return {
     ...library,
     read: list.length ? { ...others, [seriesId]: list } : others,
-    ...(moves ? { progress: { ...library.progress, [seriesId]: read ? endOf(chapters[chapters.length - 1], place) : { ...place, chapterKey: chapters[0].key, page: 1 } } } : {}),
+    // The end of a chapter nobody opened here is not known: read and at page 1 counts as its end (see next-up.ts).
+    ...(moves ? { progress: { ...library.progress, [seriesId]: read ? moved(place, chapters[chapters.length - 1], chapters[chapters.length - 1].pageCount ?? 1) : moved(place, chapters[0], 1) } } : {}),
     ...(read ? { series: library.series.map((entry) => (entry === series ? withoutNews(entry, marked) : entry)) } : {})
   }
 }

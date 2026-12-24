@@ -20,6 +20,10 @@ function countBy<K extends string, T>(all: readonly K[], works: readonly T[], be
 export const countKinds = (works: readonly { kind: WorkKind }[]) => countBy(WORK_KINDS, works, (kind, work) => work.kind === kind)
 export const countShelves = (works: readonly WorkFacts[]) => countBy(SHELVES, works, isOn)
 
+/** The chosen kind, unless its last work is gone: then everything is shown. */
+export const kindThatExists = (works: readonly { kind: WorkKind }[], chosen: WorkKind | null): WorkKind | null =>
+  (chosen && works.some((work) => work.kind === chosen) && works.some((work) => work.kind !== chosen) ? chosen : null)
+
 const byName = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
 /** "The Ravages of Time" stands under R. */
 const nameToSort = (title: string): string => title.replace(/^(?:the|an?)\s+/i, '')

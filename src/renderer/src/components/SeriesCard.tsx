@@ -45,7 +45,7 @@ export const SeriesCard = memo(function SeriesCard({ work, showKind, site, missi
         onOpen={() => navigate({ name: 'shelf', seriesId: series.id })}
       >
         <span className="card-line">
-          {showKind && <span className="card-kind">{KIND_WORD[work.kind]}</span>}
+          {showKind && work.kindKnown && <span className="card-kind">{KIND_WORD[work.kind]}</span>}
           <span className="card-meta">{work.line}</span>
         </span>
         {site && <span className="mark card-site" title={`Read from ${site}`}><Icon name="globe" size={13} /><span className="sr-only">read from {site}</span></span>}

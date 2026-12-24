@@ -1,6 +1,6 @@
 import { useRef } from 'react'
 import type { Library, Series } from '../../../shared/types'
-import { nextUp, type NextUp } from '../../../shared/next-up'
+import { nextUp, placeWords, type NextUp } from '../../../shared/next-up'
 import { currentResume, readSet, useLibrary } from '../state/library'
 import { useNav } from '../state/nav'
 import { readRoute } from '../state/web-library'
@@ -28,9 +28,6 @@ function recentEntries(library: Library, excludeId: string | undefined): RecentE
     return next ? [{ series, next }] : []
   })
 }
-
-const placeWords = ({ chapter, page, step }: NextUp): string =>
-  step === 'resume' ? `${chapter.label} · Page ${page}` : step === 'next' ? `${chapter.label} is next` : `${chapter.label} · finished`
 
 function RecentItem({ series, next }: RecentEntry) {
   const { navigate } = useNav()
