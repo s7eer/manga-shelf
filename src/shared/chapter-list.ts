@@ -2,8 +2,8 @@ import { FILE_ENDING } from './chapter-name'
 import { workKey } from './download-folders'
 import { splitNovelFile } from './novel'
 import { inReadingOrder } from './scan-rules'
-import type { Chapter, ScannedChapter, ScanResult, Series } from './types'
-import { variantSourcePath } from './variants'
+import type { Chapter, ScannedChapter, ScanResult, Series, Variant } from './types'
+import { folderNameOf, variantSourcePath } from './variants'
 
 interface Placed {
   key: string
@@ -32,7 +32,9 @@ function placeOf(root: string, chapter: Pick<Placed, 'file' | 'absolutePath' | '
  * Reading places, read marks and bookmarks hang on a chapter's key, so a file
  * keeps the key it has, also when its name is understood better than before, and
  * however the library came to know it (downloaded chapters carry their whole
- * path). A new file whose key is taken goes by its own name, so it is never dropped.
+ * path). A new file whose key is taken goes by its own name, so it is never
+ * dropped. A chapter that lies elsewhere, and whose number this folder has now,
+ * goes on as another edition of it.
  */
 export function keepChapterKeys(old: readonly Pick<Chapter, 'key' | 'file' | 'absolutePath' | 'kind'>[], fresh: ScannedChapter[], root = ''): ScannedChapter[] {
   const byPlace = new Map(old.map((chapter) => [placeOf(root, chapter), chapter.key]))
@@ -46,6 +48,7 @@ export function keepChapterKeys(old: readonly Pick<Chapter, 'key' | 'file' | 'ab
     keys[index] = known
     taken.add(known)
   })
+  const elsewhere = new Map(old.filter((chapter) => chapter.absolutePath && chapter.kind !== 'text' && !taken.has(chapter.key)).map((chapter) => [chapter.key, chapter]))
   return fresh.map((chapter, index) => {
     let key = keys[index]
     if (key === undefined) {
@@ -54,7 +57,8 @@ export function keepChapterKeys(old: readonly Pick<Chapter, 'key' | 'file' | 'ab
       for (let i = 2; taken.has(key); i++) key = `${name}~${i}`
       taken.add(key)
     }
-    return key === chapter.key ? chapter : { ...chapter, key }
+    const other = elsewhere.get(key)
+    return { ...chapter, key, ...(other ? { variants: [...chapter.variants, editionOf(other, root)] } : {}) }
   })
 }
 
@@ -66,6 +70,12 @@ export function withoutEditions(old: readonly Pick<Chapter, 'file' | 'absolutePa
   const there = new Set(fresh.map((chapter) => placeOf(root, chapter)))
   const copies = new Set(old.flatMap((chapter) => (there.has(placeOf(root, chapter)) ? chapter.variants.map((variant) => placeOf(root, variant)) : [])))
   return copies.size ? fresh.filter((chapter) => !copies.has(placeOf(root, chapter))) : fresh
+}
+
+/** A chapter's file as an edition of another. The folder it lies in tells it from the rest: "D:\\Colour\\ch5.cbz" is "Colour". */
+function editionOf({ absolutePath, kind }: Pick<Placed, 'absolutePath' | 'kind'>, root: string): Variant {
+  const folder = folderNameOf(absolutePath!.replace(/[\\/][^\\/]*$/, ''))
+  return { name: folder.toLowerCase() === folderNameOf(root).toLowerCase() ? 'copy' : folder, file: folderNameOf(absolutePath!), kind, absolutePath }
 }
 
 /* ---------- novels: every book is a volume ---------- */
