@@ -25,6 +25,11 @@
 .set-item .translate-steps { margin-top: var(--s4); }
 .set-folder { display: flex; justify-content: space-between; align-items: center; gap: var(--s4); margin-top: var(--s3); padding: var(--s1) var(--s2) var(--s3) var(--s4); background: var(--surface); border-radius: var(--r-hold); }
 .set-folder .micro { margin-top: 2px; }
+.set-copies { width: 100%; margin-top: var(--s4); }
+.set-copies .set-folder { flex-wrap: wrap; padding-block: var(--s3); }
+.set-copy-day { color: var(--text); font: 600 var(--t-plate)/1.4 var(--font); font-variant-numeric: tabular-nums; }
+.set-confirm { flex: 1 1 100%; }
+.set-confirm p { max-width: 62ch; color: var(--soft); font-size: var(--t-plate); line-height: 1.5; }
 
 .set-choices { display: grid; gap: var(--s2); margin-top: var(--s4); }
 .set-choices.is-two { grid-template-columns: 1fr 1fr; }

@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import type { LibraryRecoveryInfo } from '../../../shared/types'
+import { NewerLibrary } from './NewerLibrary'
 
 /**
  * Blocking screen shown when main and every backup failed validation, or when
@@ -36,6 +37,8 @@ export function RecoveryScreen({
       setBusy(false)
     }
   }
+
+  if (recovery.newer) return <NewerLibrary recovery={recovery} onOpenFolder={onOpenFolder} onCheckAgain={onCheckAgain} />
 
   const empty = recovery.emptyLibrary
 

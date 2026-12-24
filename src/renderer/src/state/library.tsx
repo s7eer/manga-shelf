@@ -132,6 +132,8 @@ interface LibraryContextValue extends LibraryActions {
   useRecoveryBackup(): Promise<void>
   /** Legacy empty library: accept the empty shelf. */
   keepEmptyLibrary(): Promise<void>
+  /** Put an older copy of the library in its place. What is open now is saved first and kept as a copy. */
+  goBackToCopy(id: string): Promise<void>
   openLibraryFolder(): void
   missingSeries: ReadonlySet<string>
   /** Progress of "Find online info for all series", or the last summary (null before it runs). */
@@ -397,6 +399,16 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     setSaveError(null)
     void runSave()
   }, [runSave])
+
+  const goBackToCopy = useCallback(async (id: string) => {
+    for (let tries = 0; tries < 100 && !blocked.current && savedRevision.current !== revision.current; tries++) {
+      void runSave()
+      await sleep(50)
+    }
+    if (!blocked.current && savedRevision.current !== revision.current) throw new Error('Your latest changes could not be saved, so nothing was changed.')
+    await window.mangaShelf.goBackToLibraryCopy(id)
+    finishRecoveryChoice()
+  }, [runSave, finishRecoveryChoice])
 
   // The quit-time save failed and the user chose to keep the app open. Make
   // the in-window save-error notice visible so Retry is one click away.
@@ -1273,6 +1285,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     startEmptyLibrary,
     useRecoveryBackup,
     keepEmptyLibrary,
+    goBackToCopy,
     openLibraryFolder,
     missingSeries,
     bulkLookup,
@@ -1280,7 +1293,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     downloadMatch,
     resolveDownloadMatch,
     ...actions
-  }), [library, ready, loadError, retryLoad, saveError, retrySave, storageNotice, recovery, startEmptyLibrary, useRecoveryBackup, keepEmptyLibrary, openLibraryFolder, missingSeries, bulkLookup, findOnlineInfoForAll, downloadMatch, resolveDownloadMatch, actions])
+  }), [library, ready, loadError, retryLoad, saveError, retrySave, storageNotice, recovery, startEmptyLibrary, useRecoveryBackup, keepEmptyLibrary, goBackToCopy, openLibraryFolder, missingSeries, bulkLookup, findOnlineInfoForAll, downloadMatch, resolveDownloadMatch, actions])
   return <LibraryContext.Provider value={value}>{children}</LibraryContext.Provider>
 }
 

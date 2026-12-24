@@ -271,6 +271,9 @@ describe('going back to an older copy', () => {
     const waiting = store.save(library(series('late')))
     store.goBackTo(copy.id)
     await waiting
+    // The window has not loaded it yet: what it still holds must not be written over it.
+    await expect(store.save(library(series('late')))).rejects.toThrow(/older copy/)
+    store.load()
     const now = new LibraryStore(dir).load().library
     expect(now.series.map((entry) => entry.id)).toEqual(['s1', 's2'])
     expect(now.read.s1).toEqual(['1', '2'])

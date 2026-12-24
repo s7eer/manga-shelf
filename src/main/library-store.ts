@@ -481,7 +481,8 @@ const describeAge = (ageMs: number): string => {
 }
 
 const describeBackupDate = (ageMs: number): string =>
-  new Date(Date.now() - ageMs).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })
+  // The sentence around it is English: an Arabic Windows would put its own digits and calendar into it.
+  new Date(Date.now() - ageMs).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' })
 
 /** A non-blocking, human-readable summary of entries normalization had to skip. */
 const warningNotice = (warnings: string[]): string | undefined => {
@@ -567,6 +568,8 @@ export class LibraryStore {
   /** What a newer version put into the file, given back with every save. */
   private carried = new CarriedFields()
   private readonly copies: LibraryCopies
+  /** An older copy was put in place: the window still holds the library from before, and may only save again once it has loaded this one. */
+  private replaced = false
   /** What the main file was last seen to hold, so a page turn does not read the whole library again to count it. */
   private seen: { text: string; series: number; generation: number; savedAt?: number } | null = null
 
@@ -590,6 +593,7 @@ export class LibraryStore {
   }
 
   load(): LoadedLibrary {
+    this.replaced = false
     this.recoveryInfo = null
     this.pendingEmptyChoice = null
     let mainText: string | null = null
@@ -806,6 +810,7 @@ export class LibraryStore {
   }
 
   private ensureReadyForSave(): void {
+    if (this.replaced) throw new LibrarySaveBlockedError('An older copy of your library was put in place. This change belongs to the one before it.')
     if (this.state === 'unloaded') this.load()
     if (this.state === 'ready') return
     if (this.state === 'unreadable') {
@@ -967,9 +972,10 @@ export class LibraryStore {
 
   /**
    * Go back to an older copy. What is there now is kept as a copy first, byte for
-   * byte; when that fails nothing is changed.
+   * byte; when that fails nothing is changed. Nothing is saved after it until the
+   * library has been loaded again.
    */
-  goBackTo(id: string): void {
+  goBackTo(id: string): Library {
     const text = this.copies.read(id)
     const stored = this.readCopy(id)
     if (text === null || !stored?.library.series.length) throw new Error('That copy can no longer be read. Your library was not changed.')
@@ -989,10 +995,12 @@ export class LibraryStore {
       backupGenerations: 3
     })
     this.carried = carried
+    this.replaced = true
     this.state = 'ready'
     this.recoveryInfo = null
     this.pendingEmptyChoice = null
     this.lastSeriesCount = stored.library.series.length
+    return stored.library
   }
 
   /**

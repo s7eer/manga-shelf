@@ -914,8 +914,7 @@ function registerIpc({ updates, openRelease }: UpdateRuntime): void {
   ipcMain.handle('library:go-back', (_event, id: unknown) => {
     if (typeof id !== 'string') throw new Error('No copy was chosen.')
     try {
-      store.goBackTo(id)
-      trackRoots(store.load().library)
+      trackRoots(store.goBackTo(id))
     } catch (error) {
       throw new Error(describeError(error))
     }
