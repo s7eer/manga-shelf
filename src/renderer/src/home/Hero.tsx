@@ -1,12 +1,13 @@
 import { useRef, type PointerEvent } from 'react'
-import { nextUp, nextUpWords, pageWords } from '../../../shared/next-up'
+import { countsPages, nextUp, nextUpWords, pageWords, partRead } from '../../../shared/next-up'
+import { chapterPageCount } from '../../../shared/variants'
 import { volumeOfChapter } from '../../../shared/volumes'
 import { SeriesTitle } from '../components/common'
 import { tiltBook } from '../components/shelf-motion'
 import { hasRealVolumes } from '../library/work-facts'
 import { goOnRoute, workRoute } from '../library/work-route'
 import { useVolumeCover } from '../pdf/thumbnails'
-import { chapterPageCount, currentResume, readSet, useLibrary, volumesOf } from '../state/library'
+import { currentResume, readSet, useLibrary, volumesOf } from '../state/library'
 import { prefersReducedMotion } from '../state/motion'
 import { useNav } from '../state/nav'
 import { HeroBook } from './HeroBook'
@@ -16,11 +17,13 @@ import { useOpenBook } from './useOpenBook'
 /** Longer names are set smaller, so the button under them stays in view. */
 const LONG_TITLE = 22
 const MOST_TICKS = 44
+/** Strokes for a chapter whose pages nobody counts. */
+const SOME_TICKS = 24
 
 /** One stroke for each page of the chapter, the red one where reading stopped. */
-function PageTicks({ page, total }: { page: number; total: number }) {
+function PageTicks({ part, total }: { part: number; total: number }) {
   const count = Math.min(total, MOST_TICKS)
-  const at = Math.min(count, Math.max(1, Math.ceil((page / total) * count)))
+  const at = Math.min(count, Math.max(1, Math.ceil(part * count)))
   return (
     <span className="page-ticks" aria-hidden="true">
       {Array.from({ length: count }, (_, index) => <i key={index} className={index + 1 < at ? 'is-read' : index + 1 === at ? 'is-here' : undefined} />)}
@@ -62,7 +65,7 @@ export function Hero({ onAdd }: { onAdd: () => void }) {
   const { series, volume, progress } = resume
   // The banner's book stays open where reading stopped; its words and its button say what comes next.
   const next = nextUp(series, progress ?? undefined, readSet(library, series.id)) ?? { chapter: resume.chapter, page: 1, variant: null, step: 'start' as const }
-  const { chapter, page, variant, step } = next
+  const { chapter, variant, step } = next
   const total = chapterPageCount(chapter, variant)
   const inVolume = hasRealVolumes(series) ? volumeOfChapter(volumesOf(series), chapter.key) : undefined
   const read = (focusKey: string) => () => navigate(goOnRoute(series, next), { focusKey })
@@ -88,7 +91,7 @@ export function Hero({ onAdd }: { onAdd: () => void }) {
             {action} <span aria-hidden="true">&#8594;</span>
           </button>
           <div className="hero-progress">
-            {step === 'resume' && total && chapter.kind !== 'text' ? <PageTicks page={page} total={total} /> : null}
+            {step === 'resume' && total && chapter.kind !== 'text' ? <PageTicks part={partRead(next, total)} total={countsPages(next, total) ? total : SOME_TICKS} /> : null}
             {step !== 'done' && (
               <span className="micro" id="hero-page">
                 {step === 'resume' ? pageWords(next, total) : step === 'next' && total && chapter.kind !== 'text' ? `${total} pages` : 'Not started'}

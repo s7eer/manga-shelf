@@ -59,14 +59,12 @@ export const kindOf = (series: KindFields): WorkKind =>
 export const isNovel = (series: KindFields): boolean => kindOf(series) === 'novel'
 
 /**
- * Is this read as one long strip, downwards? One picture more than twice as
- * tall as wide settles it. Without one, manhwa is still a strip (sites also cut
- * it into 800 x 1280 pieces); manhua often has ordinary pages.
+ * Does the work itself say that it is read as one long strip, downwards? A manhwa does (sites also cut it into
+ * pieces of 800 x 1280, whose shape says nothing). A manhua often has ordinary pages: the readers of AniList know
+ * which one is a strip. Where nothing is said, the shapes of the pictures decide (`stripFromShapes` in work-view.ts).
  */
-export function readsAsStrip(kind: WorkKind, sizes: Iterable<{ width: number; height: number }> = []): boolean {
-  for (const { width, height } of sizes) if (width > 0 && height > width * 2) return true
-  return kind === 'manhwa'
-}
+export const readsAsStrip = (series: KindFields & Pick<Series, 'anilist'>): boolean =>
+  kindOf(series) === 'manhwa' || series.anilist?.more?.strip === true
 
 /* ---------- how a kind becomes known ---------- */
 

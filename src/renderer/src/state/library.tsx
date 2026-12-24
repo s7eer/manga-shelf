@@ -1453,11 +1453,6 @@ export function readSet(library: Library, seriesId: string): Set<string> {
 export const isVolumeFinished = (volume: Volume, read: Set<string>): boolean =>
   volume.chapters.length > 0 && volume.chapters.every((chapter) => read.has(chapter.key))
 
-export function chapterPageCount(chapter: Chapter, variant: string | null): number | undefined {
-  if (!variant) return chapter.pageCount
-  return chapter.variants.find((v) => v.name === variant)?.pageCount
-}
-
 export interface ResumeInfo {
   series: Series
   chapter: Chapter

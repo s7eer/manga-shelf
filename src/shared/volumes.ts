@@ -35,6 +35,9 @@ export function buildVolumes(chapters: Chapter[], volumeMap: number[] | null): V
   return volumes
 }
 
+/** A file that is a whole volume and not a chapter: the scan calls it by that name ("Berserk v03.cbz" is "Volume 3"). */
+export const isVolumeFile = ({ label, number }: Pick<Chapter, 'label' | 'number'>): boolean => label === `Volume ${number}`
+
 /**
  * Whether a chapter's number says which volume it is in: always on a site, and in a folder whose
  * numbers never start again (a webtoon may count from 1 in each season) and whose files are chapters.
@@ -42,9 +45,10 @@ export function buildVolumes(chapters: Chapter[], volumeMap: number[] | null): V
 export function numbersTell({ chapters, web }: Pick<Series, 'chapters' | 'web'>): boolean {
   if (web) return true
   let last = Number.NEGATIVE_INFINITY
-  for (const { number, label } of chapters) {
+  for (const chapter of chapters) {
+    const { number } = chapter
     if (!Number.isFinite(number)) continue
-    if (number < last || label === `Volume ${number}`) return false
+    if (number < last || isVolumeFile(chapter)) return false
     last = number
   }
   return last >= 1
@@ -83,8 +87,8 @@ export function buildNumberedVolumes(chapters: Chapter[], volumeMap: number[] | 
   return volumes
 }
 
-/** The scan calls a file that is a whole volume by that name: "Berserk v03.cbz" is "Volume 3". */
-const isWholeVolume = (chapter: Chapter): boolean => chapter.label === `Volume ${chapter.number}` && Number.isInteger(chapter.number) && chapter.number > 0
+/** Does it stand on the shelf under its own number? Volume 0 opens the first one, and 2.5 goes with 2. */
+const hasOwnPlace = (chapter: Chapter): boolean => isVolumeFile(chapter) && Number.isInteger(chapter.number) && chapter.number > 0
 
 /**
  * A shelf of files that are whole volumes: each stands there under its own
@@ -92,12 +96,12 @@ const isWholeVolume = (chapter: Chapter): boolean => chapter.label === `Volume $
  * has no number stays with the volume before it. Null when there is no such file.
  */
 export function buildWholeVolumes(chapters: Chapter[]): Volume[] | null {
-  if (!chapters.some(isWholeVolume)) return null
+  if (!chapters.some(hasOwnPlace)) return null
   const volumes: Volume[] = []
   let loose = 0
   for (const chapter of chapters) {
     const last = volumes[volumes.length - 1]
-    if (isWholeVolume(chapter) && !volumes.some((volume) => volume.number === chapter.number)) {
+    if (hasOwnPlace(chapter) && !volumes.some((volume) => volume.number === chapter.number)) {
       volumes.push({ number: chapter.number, chapters: [chapter] })
       loose = 0
     } else if (last && (loose > 0 ? loose < DEFAULT_VOLUME_SIZE || !Number.isInteger(chapter.number) : !Number.isInteger(chapter.number) || last.number === chapter.number)) {
@@ -141,7 +145,7 @@ export function volumesWithoutCover(series: {
 export function chapterRangeLabel(volume: Volume): string {
   const { chapters } = volume
   if (!chapters.length) return ''
-  if (chapters.every(isWholeVolume)) return 'The whole volume'
+  if (chapters.every(isVolumeFile)) return 'The whole volume'
   // A chapter's key can be its file's name; its number is what a person reads.
   const numbers = chapters.map((chapter) => chapter.number).filter((number) => !Number.isNaN(number))
   if (chapters.length === 1) return numbers.length ? `Chapter ${numbers[0]}` : chapters[0].label
