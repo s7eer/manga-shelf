@@ -443,8 +443,6 @@ export class SourceDownloadManager {
       .finally(() => {
         this.active = null
         this.processing = false
-        this.persistNow()
-        this.broadcastNow()
         this.pump()
       })
   }
@@ -491,6 +489,7 @@ export class SourceDownloadManager {
         // Stopped because the app is closing: the next start goes on with it.
         job.status = 'queued'
       }
+      this.trim()
       this.persistNow()
       this.broadcastNow()
     }
