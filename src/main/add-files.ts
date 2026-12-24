@@ -120,7 +120,8 @@ export async function withCovers(scan: ScanResult, covers: Pick<CoverStore, 'imp
   // The same books give the same names, so adding them twice stores nothing twice.
   const prefix = `book-${createHash('sha1').update(books[0]?.toLowerCase() ?? '').digest('hex').slice(0, 12)}`
   const found: Record<string, string> = {}
-  for (const [index, book] of books.slice(0, 500).entries()) {
+  // Without volumes one cover stands for the whole novel.
+  for (const [index, book] of books.slice(0, scan.suggestedVolumeMap ? 500 : 1).entries()) {
     const bytes = await bookCover(book).catch(() => null)
     const name = bytes && await covers.importBytes(prefix, index + 1, bytes).catch(() => null)
     if (name) found[String(index + 1)] = name
