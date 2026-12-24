@@ -14,8 +14,6 @@ import type {
   MangaShelfApi,
   PageList,
   ScanResult,
-  UpscaleJob,
-  UpscaleJobResult,
   UpscaleJobState,
   UpscalePdfPageRequest,
   UpscaleProgress,
@@ -152,7 +150,6 @@ const api: MangaShelfApi = {
     return () => ipcRenderer.removeListener('anilist:sync', handler)
   },
   getUpscalerStatus: () => ipcRenderer.invoke('upscaler:status') as Promise<UpscalerStatus>,
-  startUpscale: (job: UpscaleJob) => ipcRenderer.invoke('upscale:start', job) as Promise<UpscaleJobResult>,
   cancelUpscale: (id: string) => ipcRenderer.invoke('upscale:cancel', id) as Promise<boolean>,
   onUpscaleProgress: (listener) => {
     const handler = (_event: unknown, progress: UpscaleProgress) => listener(progress)

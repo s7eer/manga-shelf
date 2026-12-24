@@ -979,7 +979,6 @@ function registerIpc({ updates, openRelease }: UpdateRuntime): void {
   })
 
   ipcMain.handle('upscaler:status', () => upscaler.detectUpscaler())
-  ipcMain.handle('upscale:start', (_event, job: unknown) => upscaler.start(job))
   ipcMain.handle('upscale:cancel', (_event, id: unknown) => (typeof id === 'string' ? upscaleJobs.cancel(id) : false))
 
   /* Chapter upscaling: queue, settings, PDF page bridge. */
@@ -1660,6 +1659,7 @@ if (!hasInstanceLock) {
         getModel: upscaleModelConfig,
         engine: upscaler,
         requestPdfPage: requestRendererPdfPage,
+        trash: (path) => shell.trashItem(path),
         onJobs: (jobs) => {
           for (const win of BrowserWindow.getAllWindows()) {
             if (!win.isDestroyed()) win.webContents.send('upscale:jobs', jobs)

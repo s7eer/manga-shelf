@@ -579,8 +579,6 @@ export interface MangaShelfApi extends SourceApi, SiteApi {
   onAniListSync(listener: (state: AniListSyncState) => void): () => void
 
   getUpscalerStatus(): Promise<UpscalerStatus>
-  /** Resolves when the whole job finishes (or is cancelled). Progress arrives via onUpscaleProgress. */
-  startUpscale(job: UpscaleJob): Promise<UpscaleJobResult>
   cancelUpscale(id: string): Promise<boolean>
   onUpscaleProgress(listener: (progress: UpscaleProgress) => void): () => void
 
