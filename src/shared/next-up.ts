@@ -81,8 +81,8 @@ const FEW = 5
 export const countsPages = ({ chapter, share, variant }: Place, total = chapterPageCount(chapter, variant)): boolean =>
   chapter.kind !== 'text' && (share === undefined || total === undefined || total >= FEW)
 
-/** Where in the chapter: "Page 12 of 20", or "45 % read" where pages are not counted. */
+/** Where in the chapter: "Page 12 of 20", or "45% read" where pages are not counted. */
 export function pageWords(place: Place, total = chapterPageCount(place.chapter, place.variant)): string {
   if (countsPages(place, total)) return total ? `Page ${place.page} of ${total}` : `Page ${place.page}`
-  return total ? `${Math.round(partRead(place, total) * 100)} % read` : 'Started'
+  return total ? `${Math.round(partRead(place, total) * 100)}% read` : 'Started'
 }

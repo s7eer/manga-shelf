@@ -41,7 +41,7 @@ describe('what comes next in a work', () => {
     expect(next({ ...at('1', 2), share: 0.97 }, ['1'], strip)).toEqual(['next', '2', 1])
     expect(next({ ...at('2', 1), share: 0.02 }, ['1', '2'], strip)).toEqual(['resume', '2', 1])
     const up = nextUp({ chapters: strip }, { ...at('1', 1), share: 0.5 }, new Set())!
-    expect([partRead(up, 2), pageWords(up), placeWords(up)]).toEqual([0.25, '25 % read', 'Chapter 1 · 25 % read'])
+    expect([partRead(up, 2), pageWords(up), placeWords(up)]).toEqual([0.25, '25% read', 'Chapter 1 · 25% read'])
     // Of many pages each one counts, read downwards or not.
     const pages = nextUp({ chapters }, { ...at('2', 5), share: 0.5 }, new Set())!
     expect([partRead(pages, 12), pageWords(pages), placeWords(pages)]).toEqual([4.5 / 12, 'Page 5 of 12', 'Chapter 2 · Page 5'])

@@ -111,6 +111,7 @@ try {
   ok(look.title.startsWith('الفصل 1') && look.over === 0, 'the chapter is named once, by its own heading')
   ok(look.said !== look.told, 'what people say is brighter than the telling')
   ok(look.picture === 2 && look.pause > 2, 'pictures and pauses are in their places')
+  ok(await page.evaluate(() => getComputedStyle(document.querySelector('.rail')).visibility) === 'hidden', 'nothing behind the text can be reached with Tab')
   await shot(page, 'novel-page')
 
   await page.evaluate(() => document.querySelector('.novel-picture').scrollIntoView())

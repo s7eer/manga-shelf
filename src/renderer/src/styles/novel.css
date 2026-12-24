@@ -71,6 +71,8 @@
 .novel-reader[data-speaking] .novel-chapter :is(p, h2, h3, blockquote) { cursor: pointer; }
 
 /* ---------- Bars and panels ---------- */
+/* Over a light page black letters would show through a sheet that is only nearly solid. */
+.novel-reader { --sheet: var(--surface); }
 /* The names in the bar stand in its middle at every width of the window. */
 .novel-reader .reader-heading > :is(h1, p) { line-height: inherit; }
 /* Chapters of novels have long names: the novel's own name gives way first. */
@@ -102,6 +104,8 @@
 .novel-drawer .field { flex: none; }
 .novel-drawer-list { flex: 1; min-height: 0; margin: var(--s4) calc(var(--s4) * -1) 0; padding: 0 var(--s4) var(--s5); overflow: hidden auto; scrollbar-color: var(--edge) var(--panel); }
 .novel-sections { display: grid; gap: var(--s2); }
+/* Without the button for more at its end, a chapter needs its own room there. */
+.novel-drawer .chapter-row .chapter-button { padding-inline-end: var(--s4); }
 .novel-sections .chapter-label { min-width: 0; overflow-wrap: anywhere; }
 .novel-section > summary { display: flex; align-items: center; gap: var(--s3); min-height: 44px; padding: var(--s2) var(--s2); border-radius: var(--r-press); color: var(--text); font: 600 var(--t-name)/1.35 var(--font); cursor: pointer; }
 .novel-section > summary::before { content: ''; flex: none; width: 7px; height: 7px; margin-inline: var(--s1); border: solid var(--muted); border-width: 0 2px 2px 0; transform: rotate(-45deg); transition: transform var(--quick); }
@@ -138,6 +142,8 @@
 /* ---------- Around the reader ---------- */
 #novel { min-height: 1px; }
 .shell:has(#novel) .footer { display: none; }
+/* Behind the text nothing can be reached with Tab, and nothing stands over a light page while it comes in. */
+.shell:has(#novel) .rail { visibility: hidden; }
 @media (max-width: 900px) {
   .novel-dock .page-scrubber { width: 90px; }
   .novel-dock .reader-counter { min-width: 0; }
