@@ -81,6 +81,9 @@ describe('what stays put', () => {
     expect(anchorAt(layout, at(0), all)).toEqual(anchorOf('a', 1))
     const end = anchorAt(layout, at(layout.height - height, layout.height - height), all)!
     expect(end).toEqual(anchorOf('b', 2, 1))
+    // Under it stands that this was the last chapter: that stays in the window too.
+    const under = at(layout.height - height + 150, layout.height - height + 150)
+    expect(windowTop(layout, anchorAt(layout, under, all)!, height, 0)).toBe(layout.height - height + 150)
     // A last page that has not come yet has no end: its top half may be all there is to see.
     expect(anchorAt(layout, at(layout.height - height, layout.height - height), () => false)!.line).toBe(READING_LINE)
     // More follows below: the end stays at the bottom of the window.

@@ -139,7 +139,8 @@ export function anchorAt(layout: StripLayout, { top, height, furthest }: WindowA
   const last = layout.chapters[layout.chapters.length - 1]
   if (!first) return null
   if (top <= 1 && first.pages.length) return anchorOf(first.id, 1)
-  if (top >= furthest - 1 && last.pages.length && isKnown(last.id, last.pages.length)) return anchorOf(last.id, last.pages.length, 1)
+  // Below the last page there may be a word that this was the last chapter.
+  if (top >= furthest - 1 && last.pages.length && isKnown(last.id, last.pages.length)) return { ...anchorOf(last.id, last.pages.length, 1), past: Math.max(0, top + height - last.bottom) }
   const y = top + height * READING_LINE
   const place = placeAt(layout, y)
   return place && { place, line: READING_LINE, past: y - topOf(layout, place)! }

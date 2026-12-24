@@ -253,6 +253,13 @@ export function ChapterStrip(props: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [layout, centre, next])
 
+  // Left in the middle of a movement: the place is told while the reader view is still there to keep it.
+  useLayoutEffect(() => () => {
+    if (told.current) latest.current.onPlace(placeNow(hold.current, told.current.page), true)
+    // placeNow reads everything through refs.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
   useEffect(() => {
     const root = viewport.current
     if (!root) return
@@ -317,6 +324,12 @@ export function ChapterStrip(props: Props) {
   const shown = { top, bottom: top + available.height }
   const near = { top: top - available.height * DRAWN.above, bottom: top + available.height * DRAWN.below }
   const widest = layout.chapters.reduce((most, { pages }) => pages.reduce((width, page) => Math.max(width, page.width), most), 0)
+  // Pages wider than the window show their middle, and not a margin.
+  const overflows = widest > available.width
+  useLayoutEffect(() => {
+    const root = viewport.current
+    if (root && overflows) root.scrollLeft = (root.scrollWidth - root.clientWidth) / 2
+  }, [viewport, overflows])
   return (
     <>
       <div className={`vertical-pages${view.strip ? ' is-strip' : ''}`} style={{ height: layout.height, minWidth: widest }}>

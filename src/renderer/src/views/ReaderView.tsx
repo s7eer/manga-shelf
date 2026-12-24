@@ -290,6 +290,8 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
   const editions = useRef(new Map([[route.chapterKey, variant]]))
   const editionOf = (key: string): string | null => editions.current.get(key) ?? (editions.current.has(key) ? null : preferredVariant(series, key))
   const placeInStrip = useRef<Place | null>(null)
+  /** The last of them, for coming back to the strip from another view of the same page. */
+  const leftStrip = useRef<Place | null>(null)
   const placeTimer = useRef(0)
   /** A strip reports places only from chapters that have opened, so nothing false is written here. */
   const keepPlace = useRef(() => {})
@@ -302,6 +304,12 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
     setProgress(series.id, { chapterKey: at.chapter, page: at.page, variant: editionOf(at.chapter), ...(share ? { share } : {}) })
   }
   useEffect(() => () => keepPlace.current(), [])
+  // In another view the pages say themselves where reading is.
+  useEffect(() => {
+    if (downwards) return
+    window.clearTimeout(placeTimer.current)
+    placeInStrip.current = null
+  }, [downwards])
   const onPlace = (at: Place, resting: boolean) => {
     if (at.chapter !== chapterKey) {
       setChapterKey(at.chapter)
@@ -309,7 +317,7 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
       setRenderError(null)
     }
     setPos(at.page)
-    placeInStrip.current = at
+    placeInStrip.current = leftStrip.current = at
     window.clearTimeout(placeTimer.current)
     if (resting) placeTimer.current = window.setTimeout(() => keepPlace.current(), KEEP_PLACE_MS)
   }
@@ -511,7 +519,11 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
   const likeAll = readerPrefs.mode === mode && readerPrefs.fit === fit && readerPrefs.zoom === view.zoom
   const chooseMode = (value: ReaderMode) => {
     setFlip(null)
-    if (value === 'vertical' && !downwards) setStripStart({ chapter: chapterKey, page: Math.min(info?.pageCount ?? 1, Math.max(1, pos)) })
+    if (value === 'vertical' && !downwards) {
+      const page = Math.min(info?.pageCount ?? 1, Math.max(1, pos))
+      const left = leftStrip.current
+      setStripStart({ chapter: chapterKey, page, share: left?.chapter === chapterKey && left.page === page ? left.share : undefined })
+    }
     if (value !== 'vertical') keepPlace.current()
     changeView({ mode: value })
   }

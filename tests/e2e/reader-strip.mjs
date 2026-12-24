@@ -233,6 +233,24 @@ await drawn(page)
 await settled(page)
 await same('after a restart in another window too')
 
+// Left in the middle of a movement: the place is where the strip was at that moment.
+await page.keyboard.down('ArrowDown')
+await nap(1500)
+const last = await page.evaluate(() => {
+  const root = document.querySelector('.reader-viewport')
+  const box = document.querySelector('.vpage').getBoundingClientRect()
+  const row = (root.getBoundingClientRect().top + root.clientHeight * 0.35 - box.top) / box.height
+  document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+  return row
+})
+await page.keyboard.up('ArrowDown')
+await goHome(page)
+await page.click('#resume')
+await drawn(page)
+await settled(page)
+now = await look(page)
+ok(last - left > 0.01 && Math.abs(now.on.row - last) * 46_600 < 40, `leaving while it moves keeps the place too (${((now.on.row - last) * 46_600).toFixed(1)} px off)`)
+
 // Up again: the chapter that was let go of comes back above.
 await page.keyboard.press('Home')
 await settled(page)

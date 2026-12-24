@@ -173,6 +173,8 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, fullscr
   /* ---------- the place in a strip ---------- */
   const keyOf = (url: string): string | undefined => libraryChapter(series, chapters?.find((entry) => entry.url === url))?.key
   const placeInStrip = useRef<Place | null>(null)
+  /** The last of them, for coming back to the strip from another view of the same page. */
+  const leftStrip = useRef<Place | null>(null)
   const placeTimer = useRef(0)
   /** Chapters read to their end before the work was in the library. */
   const ended = useRef(new Set<string>())
@@ -188,6 +190,12 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, fullscr
     setProgress(seriesId, { chapterKey: key, page: at.page, variant: null, ...(share ? { share } : {}) })
   }
   useEffect(() => () => keepPlace.current(), [])
+  // In another view the pages say themselves where reading is.
+  useEffect(() => {
+    if (downwards) return
+    window.clearTimeout(placeTimer.current)
+    placeInStrip.current = null
+  }, [downwards])
   const markEnded = (url: string) => {
     const key = keyOf(url)
     if (seriesId && key) markRead(seriesId, key)
@@ -203,7 +211,7 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, fullscr
   const onPlace = (at: Place, resting: boolean) => {
     if (at.chapter !== chapterUrl) replace({ name: 'source-reader', sourceId, mangaUrl, chapterUrl: at.chapter, page: at.page })
     setPos(at.page)
-    placeInStrip.current = at
+    placeInStrip.current = leftStrip.current = at
     window.clearTimeout(placeTimer.current)
     if (resting) placeTimer.current = window.setTimeout(() => keepPlace.current(), KEEP_PLACE_MS)
   }
@@ -411,7 +419,10 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, fullscr
   const likeAll = readerPrefs.mode === mode && readerPrefs.fit === fit && readerPrefs.zoom === view.zoom
   const chooseMode = (value: ReaderMode) => {
     setFlip(null)
-    if (value === 'vertical' && !downwards) setStripStart({ chapter: chapterUrl, page: currentPage })
+    if (value === 'vertical' && !downwards) {
+      const left = leftStrip.current
+      setStripStart({ chapter: chapterUrl, page: currentPage, share: left?.chapter === chapterUrl && left.page === currentPage ? left.share : undefined })
+    }
     if (value !== 'vertical') keepPlace.current()
     changeView({ mode: value })
   }
@@ -497,7 +508,9 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, fullscr
             end={<><p className="eyebrow">End of chapter</p><p className="micro">{chapters ? 'This is the newest chapter on the site.' : 'End of chapter.'}</p></>}
             renderChapter={(slot) => {
               const entry = chapters?.find((item) => item.url === slot.id)
-              return <SiteChapter key={slot.id} slot={slot} sourceId={sourceId} label={entry ? chapterLabel(entry) : 'Chapter'} onSizes={judge} picture={picture} />
+              const number = entry ? chapterLabel(entry) : 'Chapter'
+              const name = entry && chapterName(entry, number)
+              return <SiteChapter key={slot.id} slot={slot} sourceId={sourceId} label={name ? `${number} · ${name}` : number} onSizes={judge} picture={picture} />
             }}
           />
         )}
