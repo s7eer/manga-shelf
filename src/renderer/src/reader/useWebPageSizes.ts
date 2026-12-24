@@ -1,18 +1,33 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { isWide } from '../../../shared/spreads'
 import type { PageSize } from '../pdf/renderer'
+import { hasBackend } from '../state/library'
+import { isLight } from '../state/light'
 import { webImageSrc } from '../state/sources'
+import { TALL } from '../translate/pages'
 import { imagesAhead } from './chapter-ahead'
+import { leavePictures, wantPictures } from './picture-line'
 
-/** Images loaded at once when learning page sizes ahead of the reader. */
-const MAX_PARALLEL = 4
+/** Pictures opened ahead of the ones on screen. The rest of what is wanted waits on the disk, where it takes no memory. */
+const OPEN_AHEAD = 6
+const OPEN_AHEAD_LIGHT = 2
+/** A turn waits this long for pictures that have begun to arrive: from then on the page itself shows how far they are. */
+const ARRIVING_MS = 700
+
+interface Load {
+  image: HTMLImageElement
+  /** The picture, opened and ready to draw; null when it did not come. */
+  ready: Promise<HTMLImageElement | null>
+}
 
 interface Store {
   sizes: Map<number, PageSize>
-  /** One load per page: the decoded image, or null when it failed. */
-  loads: Map<number, Promise<HTMLImageElement | null>>
-  queue: number[]
-  active: number
+  /** What the site says about pages that have not come yet. */
+  stated: Map<number, PageSize>
+  /** The pictures held open: around the page being read, never the whole chapter. */
+  loads: Map<number, Load>
+  /** Told when a size becomes known. */
+  waiting: Set<() => void>
 }
 
 export interface WebPageSizes {
@@ -23,24 +38,53 @@ export interface WebPageSizes {
   wide: Set<number>
   /** Record the size of a page image that loaded on screen. */
   learn(page: number, image: HTMLImageElement): void
-  /** Load a page's image off screen; resolves when it is decoded (null on failure or timeout). */
+  /** Wait for a page's picture; null when it failed, or when it takes longer than this and the page will fill in place. */
   load(page: number, timeoutMs?: number): Promise<HTMLImageElement | null>
-  /** Load these pages' images in the background, in this order, a few at a time. */
-  prefetch(pages: number[]): void
+  /**
+   * The pages to have ready, the most important first; the first `shown` of them are on screen. They are fetched in this
+   * order. Pages that are not named any more are let go of.
+   */
+  prefetch(pages: number[], shown?: number): void
+}
+
+function openPicture(url: string): Load {
+  const image = new Image()
+  image.decoding = 'async'
+  image.alt = ''
+  const ready = new Promise<HTMLImageElement | null>((resolve) => {
+    image.onload = () => {
+      // The browser opens a long strip piece by piece as it comes into view; all of it at once would only fill the memory.
+      if (image.naturalHeight > image.naturalWidth * TALL) resolve(image)
+      else void image.decode().catch(() => undefined).then(() => resolve(image))
+    }
+    image.onerror = () => resolve(null)
+  })
+  image.src = webImageSrc(url)
+  return { image, ready }
+}
+
+/** One size for every page can mean that the site only looked at the first one. Which pages are double ones is then not known yet. */
+const tellsPagesApart = (stated: Map<number, PageSize>): boolean => new Set([...stated.values()].map(({ width, height }) => width / height)).size > 1
+
+/** Without an address a picture stops loading, and what was opened of it can go. */
+function letGo({ image }: Load): void {
+  image.onload = image.onerror = null
+  image.src = ''
 }
 
 /**
- * Page sizes of a web chapter. Web pages have no metadata: a page's size is
- * known once its image has loaded, so the reader loads the pages around the
- * one on screen ahead of time (which also makes the next page turn instant)
- * and lays out the rest with a default size until they arrive.
+ * Page sizes of a web chapter, and the pictures around the page being read. The main process knows sizes from an earlier
+ * visit, from what the site says about its pages, and from a picture's first bytes, so boxes have their shape before the
+ * pictures are there. Pictures arrive in the order of `prefetch` and are kept on disk; only a few are held open here.
  */
 export function useWebPageSizes(images: string[] | null): WebPageSizes {
   const store = useMemo<Store>(() => {
-    const fresh: Store = { sizes: new Map(), loads: new Map(), queue: [], active: 0 }
+    const fresh: Store = { sizes: new Map(), stated: new Map(), loads: new Map(), waiting: new Set() }
     for (const [page, image] of imagesAhead(images)) {
+      // Let go of when this chapter was left before.
+      if (!image.naturalWidth) continue
       fresh.sizes.set(page, { width: image.naturalWidth, height: image.naturalHeight })
-      fresh.loads.set(page, Promise.resolve(image))
+      fresh.loads.set(page, { image, ready: Promise.resolve(image) })
     }
     return fresh
   }, [images])
@@ -54,73 +98,101 @@ export function useWebPageSizes(images: string[] | null): WebPageSizes {
       setTick((value) => value + 1)
     })
   }, [])
-  useEffect(() => () => cancelAnimationFrame(frame.current), [])
+  useEffect(() => () => { cancelAnimationFrame(frame.current); frame.current = 0 }, [])
 
   const record = useCallback((page: number, width: number, height: number) => {
     const known = store.sizes.get(page)
     if (width <= 0 || height <= 0 || (known && known.width === width && known.height === height)) return
     store.sizes.set(page, { width, height })
+    for (const tell of store.waiting) tell()
     bump()
   }, [store, bump])
+
+  // A chapter that was left is not loaded any further, and its pictures are let go of.
+  useEffect(() => () => {
+    leavePictures(store)
+    for (const load of store.loads.values()) letGo(load)
+    store.loads.clear()
+  }, [store])
+
+  useEffect(() => {
+    if (!images || !hasBackend()) return
+    let gone = false
+    void window.mangaShelf.pictureSizes(images).then((known) => {
+      if (gone) return
+      known.forEach((size, index) => {
+        if (size && !size.stated) record(index + 1, size.width, size.height)
+        else if (size) store.stated.set(index + 1, size)
+      })
+      bump()
+    }).catch(() => {})
+    const off = window.mangaShelf.onPictureSize(({ url, width, height }) => {
+      const page = images.indexOf(url) + 1
+      if (page) record(page, width, height)
+    })
+    return () => { gone = true; off() }
+  }, [images, store, record, bump])
 
   const learn = useCallback((page: number, image: HTMLImageElement) => {
     record(page, image.naturalWidth, image.naturalHeight)
   }, [record])
 
-  const startLoad = useCallback((page: number): Promise<HTMLImageElement | null> => {
-    const existing = store.loads.get(page)
-    if (existing) return existing
+  const open = useCallback((page: number): Promise<HTMLImageElement | null> => {
+    const known = store.loads.get(page)
+    if (known) return known.ready
     const url = images?.[page - 1]
     if (!url) return Promise.resolve(null)
-    const promise = new Promise<HTMLImageElement | null>((resolve) => {
-      const image = new Image()
-      image.decoding = 'async'
-      image.alt = ''
-      image.onload = () => {
-        record(page, image.naturalWidth, image.naturalHeight)
-        image.decode().catch(() => undefined).then(() => resolve(image))
-      }
-      image.onerror = () => {
-        // A failed page may load on a later try (the reader's "Try again").
-        store.loads.delete(page)
-        resolve(null)
-      }
-      image.src = webImageSrc(url)
+    const load = openPicture(url)
+    store.loads.set(page, load)
+    void load.ready.then((image) => {
+      if (image) record(page, image.naturalWidth, image.naturalHeight)
+      // One that failed may come on a later try.
+      else if (store.loads.get(page) === load) store.loads.delete(page)
     })
-    store.loads.set(page, promise)
-    return promise
+    return load.ready
   }, [store, images, record])
 
-  const load = useCallback((page: number, timeoutMs = 10000) => {
+  const load = useCallback(async (page: number, timeoutMs = 10000) => {
+    const from = performance.now()
     let timer = 0
-    const timeout = new Promise<null>((resolve) => { timer = window.setTimeout(() => resolve(null), timeoutMs) })
-    return Promise.race([startLoad(page), timeout]).finally(() => window.clearTimeout(timer))
-  }, [startLoad])
-
-  const pump = useCallback(() => {
-    while (store.active < MAX_PARALLEL && store.queue.length) {
-      const page = store.queue.shift()!
-      if (store.sizes.has(page) || store.loads.has(page)) continue
-      store.active++
-      void startLoad(page).finally(() => {
-        store.active--
-        pump()
-      })
+    let check = (): void => {}
+    const patience = new Promise<null>((resolve) => {
+      check = () => {
+        window.clearTimeout(timer)
+        const most = store.sizes.has(page) ? Math.min(ARRIVING_MS, timeoutMs) : timeoutMs
+        timer = window.setTimeout(() => resolve(null), Math.max(0, from + most - performance.now()))
+      }
+      check()
+      store.waiting.add(check)
+    })
+    try {
+      return await Promise.race([open(page), patience])
+    } finally {
+      window.clearTimeout(timer)
+      store.waiting.delete(check)
     }
-  }, [store, startLoad])
+  }, [store, open])
 
-  const prefetch = useCallback((pages: number[]) => {
-    store.queue = pages.filter((page) => !store.sizes.has(page) && !store.loads.has(page))
-    pump()
-  }, [store, pump])
+  const prefetch = useCallback((pages: number[], shown = 1) => {
+    if (!images) return
+    const addresses = (some: number[]): string[] => some.flatMap((page) => images[page - 1] ?? [])
+    wantPictures(store, addresses(pages.slice(0, shown)), addresses(pages.slice(shown)))
+    const held = new Set(pages.slice(0, shown + (isLight() ? OPEN_AHEAD_LIGHT : OPEN_AHEAD)))
+    for (const [page, load] of store.loads) if (!held.has(page)) {
+      store.loads.delete(page)
+      letGo(load)
+    }
+    for (const page of held) void open(page)
+  }, [store, images, open])
 
-  const sizeOf = useCallback((page: number) => store.sizes.get(page), [store])
+  const sizeOf = useCallback((page: number) => store.sizes.get(page) ?? store.stated.get(page), [store])
 
   // The same Set object while its members stay the same, so spreads are not rebuilt on every size.
   const lastWide = useRef<Set<number>>(new Set())
   const wide = useMemo(() => {
     const result = new Set<number>()
-    for (const [page, size] of store.sizes) if (isWide(size.width, size.height)) result.add(page)
+    const all = new Map([...(tellsPagesApart(store.stated) ? store.stated : []), ...store.sizes])
+    for (const [page, size] of all) if (isWide(size.width, size.height)) result.add(page)
     const previous = lastWide.current
     if (previous.size === result.size && [...result].every((page) => previous.has(page))) return previous
     lastWide.current = result

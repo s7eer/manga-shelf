@@ -27,6 +27,7 @@ export function registerWebPictures(ipcMain: IpcMain, options: { userData: strin
   service.pictures = pictures
 
   ipcMain.on('sources:want-pictures', (_event, now: unknown, next: unknown) => pictures.want(addresses(now), addresses(next)))
+  ipcMain.handle('sources:picture-sizes', (_event, urls: unknown) => service.pictureSizes(addresses(urls)))
   ipcMain.handle('sources:picture-stats', () => store.stats())
   ipcMain.handle('sources:clear-pictures', () => store.clear())
 }

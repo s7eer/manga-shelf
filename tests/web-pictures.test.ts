@@ -386,18 +386,19 @@ describe('what is no picture, or too large', () => {
 })
 
 describe('sizes', () => {
-  it('of the reader’s pictures are told from their first bytes, on their way or on disk', async () => {
+  it('of the reader’s pictures are told from their first bytes, and known for the ones that are here', async () => {
     const pictures = make()
     kept.set(at('3.jpg'), { bytes: jpeg(700, 9000, 400), contentType: 'image/jpeg' })
     pictures.want([at('1.jpg')], [at('3.jpg')])
     await settle()
-    expect(sizes).toEqual(['3.jpg 700x9000'])
+    // What is on disk is not asked for again.
+    expect(site.paths).toEqual(['1.jpg'])
     site.last('1.jpg').answer()
     await settle()
     site.last('1.jpg').send(jpeg(800, 1200, 90_000).subarray(0, 2000))
     await settle()
-    expect(sizes).toEqual(['3.jpg 700x9000', '1.jpg 800x1200'])
-    expect(site.paths).toEqual(['1.jpg'])
+    expect(sizes).toEqual(['1.jpg 800x1200'])
+    expect(await pictures.sizes(['1', '2', '3'].map((n) => at(`${n}.jpg`)))).toEqual([{ width: 800, height: 1200 }, null, { width: 700, height: 9000 }])
   })
 })
 

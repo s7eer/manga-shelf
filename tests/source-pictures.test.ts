@@ -1,0 +1,139 @@
+/** What the sites' own code knows about pictures: which cover to take, page sizes, addresses that change. */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { AzoraConnector } from '../src/main/sources/azorafly'
+import { BaseConnector, coverSrcsetUrl, largestSrcsetUrl, statedSize, type SourceFetcher } from '../src/main/sources/base'
+import { MangaDexConnector } from '../src/main/sources/mangadex'
+import { SourceService } from '../src/main/sources/service'
+import { findWorks, readPages } from '../src/main/sources/structure'
+import { ThreeAsqConnector } from '../src/main/sources/three-asq'
+import type { SourceInfo, SourceListing } from '../src/shared/sources'
+
+const answer = (body: string): Response => new Response(body, { status: 200, headers: { 'content-type': 'text/html' } })
+const srcset = (...widths: number[]): string => widths.map((width) => `https://a.test/${width}.jpg ${width}w`).join(', ')
+
+describe('the cover that is taken', () => {
+  it.each([
+    [[6400, 209, 713, 768, 320, 480], 480],
+    [[175, 110, 350, 525], 525],
+    [[175, 110, 350], 350],
+    [[110, 350, 6400], 350],
+    [[110, 209, 6400], 6400]
+  ])('of %j it is the smallest that is wide enough: %i', (offered, taken) => {
+    expect(coverSrcsetUrl(srcset(...offered))).toBe(`https://a.test/${taken}.jpg`)
+    expect(largestSrcsetUrl(srcset(...offered))).toBe(`https://a.test/${Math.max(...offered)}.jpg`)
+  })
+
+  it('is no lazy placeholder', () => expect(coverSrcsetUrl('https://a.test/dflazy.jpg 900w')).toBeNull())
+
+  it('is also the fitting one on an added site, while pages stay the largest', () => {
+    const picture = `<img data-src="https://a.test/small-175.jpg" data-srcset="${srcset(175, 480, 6400)}">`
+    const list = Array.from({ length: 4 }, (_, n) => `<div><a href="/manga/work-${n}/">${picture}</a><a href="/manga/work-${n}/">Work ${n}</a></div>`).join('')
+    expect(findWorks(list, 'https://a.test/')?.works[0].cover).toBe('https://a.test/480.jpg')
+    expect(readPages(`<div>${[1, 2, 3].map((n) => `<p><img srcset="https://a.test/p${n}-480.jpg 480w, https://a.test/p${n}.jpg 1800w"></p>`).join('')}</div>`, 'https://a.test/c/1/').images[0]).toBe('https://a.test/p1.jpg')
+  })
+})
+
+describe('sizes a site states for its pages', () => {
+  it('are read from the image, and placeholders are not believed', () => {
+    expect(statedSize('690', '14275')).toEqual({ width: 690, height: 14_275 })
+    for (const [width, height] of [['1', '1'], [null, '300'], ['100%', 'auto'], ['', '']]) expect(statedSize(width, height)).toBeNull()
+  })
+
+  it('come with the chapter from 3asq, Azora and added sites', async () => {
+    const tag = (n: number): string => `<img class="wp-manga-chapter-img" src="https://a.test/${n}.jpg" width="${800 + n}" height="1200">`
+    const asq = new ThreeAsqConnector({ fetch: async () => answer(tag(1) + tag(2)), minIntervalMs: 0 })
+    expect((await asq.chapterPages('https://3asq.online/manga/x/1/')).sizes).toEqual([{ width: 801, height: 1200 }, { width: 802, height: 1200 }])
+    const azora = new AzoraConnector({ fetch: async () => answer('<img src="https://storage.azorafly.com/a/1.webp" width="690" height="14275"><img src="https://storage.azorafly.com/a/2.webp">'), minIntervalMs: 0 })
+    expect((await azora.chapterPages('https://azorafly.com/series/x/chapter-1')).sizes).toEqual([{ width: 690, height: 14_275 }, null])
+    expect(readPages(`<div>${[1, 2, 3].map((n) => `<p>${tag(n).replace(/class="[^"]*"/, '')}</p>`).join('')}</div>`, 'https://a.test/c/1/').sizes?.[2]).toEqual({ width: 803, height: 1200 })
+  })
+
+  it('are left out when the site says nothing', async () => {
+    const asq = new ThreeAsqConnector({ fetch: async () => answer('<img class="wp-manga-chapter-img" src="https://a.test/1.jpg">'), minIntervalMs: 0 })
+    expect(await asq.chapterPages('https://3asq.online/manga/x/1/')).toEqual({ chapterUrl: 'https://3asq.online/manga/x/1/', images: ['https://a.test/1.jpg'] })
+  })
+})
+
+it('a MangaDex page has one name, whatever server it comes from', () => {
+  const connector = new MangaDexConnector({ fetch: async () => answer('') })
+  const page = 'data/3303dd03ac8d27452cce3f2a882e94b2/1-f7a76de10d346de7ba01786762ebbedc666b412ad0d4b73baa330a2a392dbcdd.png'
+  const names = [`https://cache1.mangadex.network/token-one/${page}`, `https://uploads.mangadex.org/${page}`].map((url) => connector.pictureName(url))
+  expect(names[0]).toBe(names[1])
+  expect(connector.pictureName('https://uploads.mangadex.org/covers/abc/def.jpg.512.jpg')).toBe('https://uploads.mangadex.org/covers/abc/def.jpg.512.jpg')
+})
+
+/** A site whose page addresses carry a token that is new each time. */
+class MovingSite extends BaseConnector {
+  readonly info: SourceInfo = { id: 'mangadex', name: 'Moving', baseUrl: 'https://a.test', language: 'en', hasSearch: false }
+  readonly imageHostSuffixes = ['pictures.test']
+  asked = 0
+  pictureName = (url: string): string => url.replace(/t\d+/, '')
+  browse = async (): Promise<SourceListing> => ({ items: [], hasMore: false, page: 1 })
+  search = this.browse
+  details = async (): Promise<never> => { throw new Error('not here') }
+  chapterPages = async (chapterUrl: string) => {
+    this.asked++
+    return { chapterUrl, images: [1, 2].map((page) => `https://pictures.test/t${this.asked}/${page}.jpg`), sizes: [{ width: 800, height: 1200 }, null] }
+  }
+}
+
+describe('page addresses', () => {
+  beforeEach(() => { vi.useFakeTimers() })
+  afterEach(() => { vi.useRealTimers() })
+  const setUp = (fetch: SourceFetcher) => {
+    const site = new MovingSite({ fetch, minIntervalMs: 0 })
+    const service = new SourceService({ connectors: [site] })
+    return { site, service, open: (url: string) => service.openImage(url, { signal: new AbortController().signal }) }
+  }
+
+  it('are known for ten minutes, so a chapter opened again does not ask', async () => {
+    const { site, service } = setUp(async () => answer(''))
+    await service.chapterPages('mangadex', 'https://a.test/c/1')
+    await service.chapterPages('mangadex', 'https://a.test/c/1')
+    expect(await service.findChapterPages('https://a.test/c/1')).toHaveLength(2)
+    expect(site.asked).toBe(1)
+    vi.advanceTimersByTime(11 * 60_000)
+    await service.chapterPages('mangadex', 'https://a.test/c/1')
+    expect(site.asked).toBe(2)
+  })
+
+  it('are asked for once more when they have stopped working, for all pages together', async () => {
+    const { site, open, service } = setUp(async (url) => new Response('x', { status: url.includes('/t1/') ? 403 : 200 }))
+    await service.chapterPages('mangadex', 'https://a.test/c/1')
+    // Just given out: the page is really not there.
+    expect((await open('https://pictures.test/t1/1.jpg')).status).toBe(403)
+    expect(site.asked).toBe(1)
+    vi.advanceTimersByTime(20 * 60_000)
+    const answers = await Promise.all([open('https://pictures.test/t1/1.jpg'), open('https://pictures.test/t1/2.jpg')])
+    expect(answers.map(({ status }) => status)).toEqual([200, 200])
+    expect(site.asked).toBe(2)
+    expect((await open('https://pictures.test/t1/2.jpg')).status).toBe(200)
+  })
+
+  it('go to another server when one cannot be reached', async () => {
+    const { open, service } = setUp(async (url) => { if (url.includes('/t1/')) throw new TypeError('net::ERR_CONNECTION_REFUSED'); return new Response('x') })
+    await service.chapterPages('mangadex', 'https://a.test/c/1')
+    vi.advanceTimersByTime(6000)
+    expect((await open('https://pictures.test/t1/1.jpg')).status).toBe(200)
+  })
+
+  it('come with the sizes the site stated', async () => {
+    const { service } = setUp(async () => answer(''))
+    const list = await service.chapterPages('mangadex', 'https://a.test/c/1')
+    expect(await service.pictureSizes(list.ok ? list.value.images : [])).toEqual([{ width: 800, height: 1200, stated: true }, null])
+  })
+})
+
+it('a picture is asked for on the address its site uses now, one that lies elsewhere stays where it is', async () => {
+  const asked: string[] = []
+  const site = new ThreeAsqConnector({
+    minIntervalMs: 0, backoffMs: 0,
+    fetch: async (url) => { asked.push(url); if (url.startsWith('https://3asq.online')) throw new TypeError('net::ERR_NAME_NOT_RESOLVED'); return answer('<title>x</title>') }
+  })
+  await site.browse(1)
+  asked.length = 0
+  const signal = new AbortController().signal
+  await site.openImage('https://3asq.online/wp-content/1.jpg', { signal })
+  await site.openImage('https://pictures.test/2.jpg', { signal })
+  expect(asked).toEqual(['https://3asq.org/wp-content/1.jpg', 'https://pictures.test/2.jpg'])
+})

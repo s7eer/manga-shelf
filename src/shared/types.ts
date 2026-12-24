@@ -9,6 +9,7 @@ import type { SourceApi, FollowedWork } from './sources'
 import type { SiteApi } from './sites'
 import type { WebOrigin } from './web-series'
 import type { KnownKind, WorkKind } from './kinds'
+import type { LightChoice, LightMode } from './light-mode'
 import type { NovelRef, NovelText, NovelTranslateReply, NovelTranslateRequest, NovelTranslation } from './novel'
 import type {
   DownloadChapter,
@@ -246,6 +247,8 @@ export interface AppSettings {
   translate?: TranslatePrefs
   /** The screen height pages are upscaled for. Absent = the screen the app is on. */
   upscaleFor?: ScreenHeight
+  /** Leave out shadows, blur and movement, and do less ahead of time. Absent = the app decides by the PC (light-mode.ts). */
+  lightMode?: 'on' | 'off'
   /** AniList application client id (from anilist.co/settings/developer). Not a secret. */
   anilistClientId?: string
   /** The connected AniList account, remembered so Settings can show it without a request. */
@@ -480,6 +483,10 @@ export interface MangaShelfApi extends SourceApi, SiteApi {
   onFullscreenChange(listener: (on: boolean) => void): () => void
   getSettings(): Promise<AppSettings>
   setGpuAcceleration(on: boolean): Promise<AppSettings>
+  /** Whether light mode is on, answered at once: the window asks before it draws anything. */
+  startsLight(): boolean
+  getLightMode(): Promise<LightMode>
+  setLightMode(choice: LightChoice): Promise<LightMode>
   /** Turn the automatic online lookup for newly imported series on or off. */
   setAutoLookupOnline(on: boolean): Promise<AppSettings>
   getUpdateStatus(): Promise<UpdateSnapshot>

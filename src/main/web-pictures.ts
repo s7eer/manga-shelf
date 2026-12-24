@@ -204,15 +204,27 @@ export class WebPictures {
 
   /** Get a picture of the list onto the disk, unless it is there. */
   private async bring(name: string, url: string): Promise<void> {
-    const head = await this.options.store.head(name, 4096)
-    if (head && pictureKind(head)) {
-      const size = imageSize(head) ?? imageSize((await this.options.store.read(name))?.bytes ?? head)
-      if (size) this.options.onSize?.({ url, width: size.width, height: size.height })
-      return
-    }
+    if (await this.sizeOnDisk(name)) return
     const place = this.wanted.get(name)
     if (place !== undefined) this.list(this.job(url, name, place), place)
   }
+
+  /** The sizes of those that are here or on their way; null for the others. */
+  sizes(urls: string[]): Promise<Size[]> {
+    return Promise.all(urls.map(async (url) => {
+      const name = this.nameOf(url)
+      return this.sizeOf(this.jobs.get(name)) ?? this.sizeOnDisk(name)
+    }))
+  }
+
+  private async sizeOnDisk(name: string): Promise<Size> {
+    const { store } = this.options
+    const head = await store.head(name, 4096)
+    if (!head || !pictureKind(head)) return null
+    return dots(head) ?? dots(await store.head(name, SIZE_WITHIN) ?? head)
+  }
+
+  private sizeOf = (job: Job | undefined): Size => (job?.sized && job.chunks.length ? dots(job.chunks[0]) : null)
 
   private job(url: string, name: string, rank: number): Job {
     const place = this.wanted.get(name) ?? rank
@@ -384,8 +396,8 @@ export class WebPictures {
   }
 
   private tellSize(job: Job): void {
-    const size = job.sized && job.chunks.length ? imageSize(job.chunks[0]) : null
-    if (size) this.options.onSize?.({ url: job.url, width: size.width, height: size.height })
+    const size = this.sizeOf(job)
+    if (size) this.options.onSize?.({ url: job.url, ...size })
   }
 
   /* ---------- handing over ---------- */
@@ -462,6 +474,12 @@ export class WebPictures {
     void this.options.store.write(smallName(name, width), bytes)
     return { bytes, contentType: PICTURE_TYPES[pictureKind(bytes) ?? 'jpeg'] }
   }
+}
+
+type Size = { width: number; height: number } | null
+function dots(bytes: Uint8Array): Size {
+  const size = imageSize(bytes)
+  return size && { width: size.width, height: size.height }
 }
 
 const smallName = (name: string, width: number): string => `${name} ${width}`

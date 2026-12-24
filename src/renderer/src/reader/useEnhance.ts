@@ -6,6 +6,7 @@ import { showNotice } from '../components/Notices'
 import { getPageSize, peekPageSize } from '../pdf/renderer'
 import { friendlyMessage } from '../pdf/sources'
 import { hasBackend } from '../state/library'
+import { isLight } from '../state/light'
 import { enhanceStore, nextGeneration } from './enhance'
 import { verticalBox, type Layout } from './layout'
 import { pixelWidth } from './PageCanvas'
@@ -65,7 +66,7 @@ export function useEnhance({ info, active, mode, steps, stepIndex, pos, layoutFo
     }
     let cancelled = false
     void window.mangaShelf.getSettings()
-      .then((settings) => { if (!cancelled) setOn(settings.enhanceWhileReading === true) })
+      .then((settings) => { if (!cancelled) setOn(settings.enhanceWhileReading === true && !isLight()) })
       .catch(() => {})
     if (!knownStatus) {
       void window.mangaShelf.getUpscalerStatus()

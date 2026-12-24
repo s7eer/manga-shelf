@@ -89,6 +89,8 @@ export interface PictureSize {
   height: number
 }
 
+export type KnownSize = { width: number; height: number; stated?: true } | null
+
 /** A page of browse/search results, with a pagination hint for the UI. */
 export interface SourceListing {
   items: SourceMangaSummary[]
@@ -153,12 +155,14 @@ export interface SourceApi {
   searchSource(sourceId: SourceId, query: string): Promise<LookupResult<SourceListing>>
   /** Full details (description, genres, status, chapters) of one work. */
   sourceManga(sourceId: SourceId, url: string): Promise<LookupResult<SourceMangaDetails>>
-  /** Image URLs of one chapter's pages, in reading order. Known for ten minutes; `fresh` asks the site all the same. */
-  sourceChapterPages(sourceId: SourceId, chapterUrl: string, fresh?: boolean): Promise<LookupResult<SourceChapterPages>>
+  /** Image URLs of one chapter's pages, in reading order. */
+  sourceChapterPages(sourceId: SourceId, chapterUrl: string): Promise<LookupResult<SourceChapterPages>>
   /** One image (cover or page) fetched through the main process, as a data: URL. */
   sourceImage(url: string): Promise<LookupResult<string>>
   /** The page pictures on screen, then the ones after them: they are fetched in this order, before all others. Two empty lists = the reader was left. */
   wantPictures(now: string[], next: string[]): void
+  /** What is known about the size of these pictures without asking the site; `stated` = only the site says so. */
+  pictureSizes(urls: string[]): Promise<KnownSize[]>
   /** The size of a wanted picture, as soon as it is known. */
   onPictureSize(listener: (size: PictureSize) => void): () => void
   /** Pictures of sites kept on this computer. */

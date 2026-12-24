@@ -1,6 +1,7 @@
 /** The works being read on sites, one press away from the page they were left at. */
 import { useNav } from '../state/nav'
-import { sourceName, webImageSrc } from '../state/sources'
+import { SitePicture } from '../components/SitePicture'
+import { sourceName } from '../state/sources'
 import { readRoute } from '../state/web-library'
 import type { SourceInfo } from '../../../shared/sources'
 import { shortName } from './names'
@@ -18,7 +19,7 @@ export function ReadingRows({ reading, sources }: { reading: Reading[]; sources:
         {reading.slice(0, MOST).map(({ series, chapter, progress }) => (
           <button key={series.id} type="button" className="row" data-focus-key={`reading-${series.id}`} onClick={() => navigate(readRoute(series, chapter.key, progress.page, progress.variant))}>
             <span className="row-cover" aria-hidden="true">
-              {series.web?.thumbnail && <img src={webImageSrc(series.web.thumbnail)} alt="" draggable={false} onError={(event) => { event.currentTarget.hidden = true }} />}
+              {series.web?.thumbnail && <SitePicture url={series.web.thumbnail} onError={(event) => { event.currentTarget.hidden = true }} />}
             </span>
             <span className="row-words">
               <strong dir="auto">{series.title}</strong>

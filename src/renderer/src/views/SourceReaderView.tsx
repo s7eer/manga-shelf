@@ -47,6 +47,8 @@ interface SourceReaderProps {
 
 /** A turn waits this long for the next pages' images, then turns anyway and lets them load in place. */
 const TURN_WAIT_MS = 4000
+/** Pages fetched ahead in a long strip. They come onto the disk; the window opens only the nearest. */
+const STRIP_AHEAD = 8
 
 const range = (from: number, to: number): number[] => {
   const pages: number[] = []
@@ -186,16 +188,12 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, fullscr
     [enhance.on, chapterUrl]
   )
 
-  // Learn the sizes of the pages around the one on screen (and load them, so the
-  // next turn is instant). Vertical mode lays out every page, so it learns them all.
+  // The pages on screen first, then the ones after them (so the next turn is instant) and the ones before.
   const prefetch = sizes.prefetch
   useEffect(() => {
     if (!images || !steps.length) return
-    if (mode === 'vertical') {
-      prefetch([...range(currentPage, pageCount), ...range(currentPage - 1, 1)])
-    } else {
-      prefetch([0, 1, 2, -1, 3].flatMap((k) => steps[stepIndex + k]?.pages ?? []))
-    }
+    if (mode === 'vertical') prefetch([...range(currentPage, Math.min(pageCount, currentPage + STRIP_AHEAD)), ...(currentPage > 1 ? [currentPage - 1] : [])], 2)
+    else prefetch([0, 1, 2, -1, 3, 4].flatMap((k) => steps[stepIndex + k]?.pages ?? []), steps[stepIndex]?.pages.length)
   }, [images, steps, stepIndex, mode, currentPage, pageCount, prefetch])
 
   // The next chapter, once this one is nearly read.

@@ -12,6 +12,7 @@
 import { classifyError, LookupError } from '../lookup'
 import { lookupFailure, type LookupResult } from '../../shared/online'
 import type {
+  KnownSize,
   SourceChapterPages,
   SourceInfo,
   SourceListing,
@@ -26,6 +27,18 @@ const DEFAULT_MAX_CACHE_ENTRIES = 50
 /** Some sites hand out page addresses that stop working after a quarter of an hour. */
 const PAGES_TTL_MS = 10 * 60_000
 const MAX_PAGE_LISTS = 20
+/** A page that is missing from a list younger than this is really missing. */
+const RENEW_AFTER_MS = 60_000
+/** A server that cannot be reached is replaced sooner, on a site that gives out others. */
+const REPLACE_AFTER_MS = 5000
+const MOST_MOVED = 5000
+
+/** A chapter's page addresses as its site last gave them. */
+interface PageList {
+  at: number
+  connector: SourceConnector
+  value: SourceChapterPages
+}
 
 export interface SourceServiceOptions {
   connectors: SourceConnector[]
@@ -40,7 +53,10 @@ export class SourceService {
   private readonly cacheTtlMs: number
   private readonly maxCacheEntries: number
   private readonly cache = new Map<string, { at: number; value: SourceMangaDetails }>()
-  private readonly pageLists = new Map<string, { at: number; value: SourceChapterPages }>()
+  private readonly pageLists = new Map<string, PageList>()
+  /** Page addresses that stopped working, and where the page is now. */
+  private readonly moved = new Map<string, string>()
+  private readonly renewing = new Map<PageList, Promise<void>>()
   /** Fetches and keeps the pictures (web-pictures.ts). Without it each one is fetched anew, as the unit tests do. */
   pictures: WebPictures | null = null
   /** Image hosts seen in a site's own answers, so its pictures load through that site. */
@@ -138,28 +154,71 @@ export class SourceService {
     return result
   }
 
-  /** `fresh`: ask the site even when the list is known, because its pages did not load. */
-  async chapterPages(sourceId: string, chapterUrl: string, fresh = false): Promise<LookupResult<SourceChapterPages>> {
+  async chapterPages(sourceId: string, chapterUrl: string): Promise<LookupResult<SourceChapterPages>> {
     const connector = this.connector(sourceId)
     if (!connector) return lookupFailure('not-found')
     const key = `${sourceId}:${chapterUrl}`
     const known = this.pageLists.get(key)
-    if (known && !fresh && Date.now() - known.at < PAGES_TTL_MS) return { ok: true, value: known.value }
+    if (known && Date.now() - known.at < PAGES_TTL_MS) return { ok: true, value: known.value }
     return this.run(async () => {
-      const pages = await connector.chapterPages(chapterUrl)
-      this.noteImages(connector, pages.images)
+      const value = await connector.chapterPages(chapterUrl)
+      this.noteImages(connector, value.images)
       this.pageLists.delete(key)
-      if (pages.images.length) this.pageLists.set(key, { at: Date.now(), value: pages })
+      // A chapter without pages may be locked for now: it is asked for again.
+      if (value.images.length) this.pageLists.set(key, { at: Date.now(), connector, value })
       if (this.pageLists.size > MAX_PAGE_LISTS) this.pageLists.delete(this.pageLists.keys().next().value!)
-      return pages
+      return value
     })
   }
 
-  /** One request for an image, sent the way its site wants it. */
-  openImage(url: string, request: { signal: AbortSignal; headers?: Record<string, string> }): Promise<Response> {
+  /**
+   * One request for an image, sent the way its site wants it. When the address of a page has stopped working (MangaDex
+   * gives out another server every quarter of an hour), the chapter is asked for again and the page taken from where it is now.
+   */
+  async openImage(url: string, request: { signal: AbortSignal; headers?: Record<string, string> }): Promise<Response> {
     const connector = this.connectorForHost(url)
-    if (!connector?.openImage) return Promise.reject(new LookupError('not-found'))
-    return connector.openImage(url, request)
+    if (!connector?.openImage) throw new LookupError('not-found')
+    const address = this.moved.get(url) ?? url
+    const first = await connector.openImage(address, request).catch((error: unknown) => {
+      if (request.signal.aborted) throw error
+      return { error }
+    })
+    if (first instanceof Response && ![403, 404, 410].includes(first.status)) return first
+    await this.renew(address, first instanceof Response ? RENEW_AFTER_MS : connector.pictureName ? REPLACE_AFTER_MS : Infinity)
+    const now = this.moved.get(url) ?? address
+    if (now !== address) return connector.openImage(now, request)
+    if (first instanceof Response) return first
+    throw first.error
+  }
+
+  /** Ask a chapter for its addresses again, when this one belongs to a list that is not quite new. */
+  private async renew(address: string, after: number): Promise<void> {
+    const entry = [...this.pageLists].find(([, list]) => list.value.images.includes(address))
+    if (!entry || Date.now() - entry[1].at < after) return
+    const [key, list] = entry
+    const running = this.renewing.get(list) ?? list.connector.chapterPages(list.value.chapterUrl).then((value) => {
+      this.pageLists.set(key, { ...list, at: Date.now(), value: value.images.length ? value : list.value })
+      if (value.images.length !== list.value.images.length) return
+      this.noteImages(list.connector, value.images)
+      if (this.moved.size > MOST_MOVED) this.moved.clear()
+      list.value.images.forEach((old, index) => {
+        for (const [from, to] of this.moved) if (to === old) this.moved.set(from, value.images[index])
+        if (old !== value.images[index]) this.moved.set(old, value.images[index])
+      })
+    }).catch(() => {}).finally(() => { this.renewing.delete(list) })
+    this.renewing.set(list, running)
+    await running
+  }
+
+  /** What is known about the size of these images without asking a site: from the ones that are here, else from what their chapter's page says. */
+  async pictureSizes(urls: string[]): Promise<KnownSize[]> {
+    const known = await this.pictures?.sizes(urls) ?? urls.map(() => null)
+    const list = [...this.pageLists.values()].find(({ value }) => value.sizes && value.images[0] === urls[0])?.value
+    const stated = new Map(list?.images.map((url, index) => [url, list.sizes![index]]))
+    return urls.map((url, index) => {
+      const size = stated.get(url)
+      return known[index] ?? (size ? { ...size, stated: true } : null)
+    })
   }
 
   /** What names an image, even when its site hands it out under another address each time. */
@@ -200,6 +259,7 @@ export class SourceService {
     } catch {
       return null
     }
+    for (const { at, value } of this.pageLists.values()) if (value.chapterUrl === chapterUrl && Date.now() - at < PAGES_TTL_MS) return value.images
     const matching: SourceConnector[] = []
     const rest: SourceConnector[] = []
     for (const connector of this.connectors.values()) {

@@ -1,7 +1,7 @@
 /** A cover and its name: the one way a work is drawn in a grid. */
 import { useState, type PointerEvent, type ReactNode } from 'react'
 import { prefersReducedMotion } from '../state/motion'
-import { webImageSrc } from '../state/sources'
+import { SitePicture } from './SitePicture'
 
 interface Props {
   title: string
@@ -17,12 +17,12 @@ interface Props {
   onOpen(): void
 }
 
-export function WorkCover({ title, thumbnail }: { title: string; thumbnail: string | null }) {
+export function WorkCover({ title, thumbnail, large = false }: { title: string; thumbnail: string | null; large?: boolean }) {
   const [broken, setBroken] = useState<string | null>(null)
   return (
     <span className="work-cover" aria-hidden="true">
       {thumbnail && broken !== thumbnail
-        ? <img src={webImageSrc(thumbnail)} alt="" draggable={false} loading="lazy" onError={() => setBroken(thumbnail)} />
+        ? <SitePicture url={thumbnail} size={large ? 'large' : 'card'} loading="lazy" onError={() => setBroken(thumbnail)} />
         : <span className="work-blank">{title.trim().charAt(0).toUpperCase()}</span>}
     </span>
   )
@@ -39,7 +39,7 @@ function lean(event: PointerEvent<HTMLElement>): void {
 export function WorkCard({ title, thumbnail, focusKey, first = false, mark, children, testId, onOpen }: Props) {
   return (
     <button type="button" className={`work${first ? ' is-first' : ''}`} data-focus-key={focusKey} data-testid={testId} onClick={onOpen} onPointerMove={lean}>
-      <WorkCover title={title} thumbnail={thumbnail} />
+      <WorkCover title={title} thumbnail={thumbnail} large={first} />
       {mark}
       <span className="work-name" dir="auto">{title}</span>
       {children}

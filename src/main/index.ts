@@ -26,6 +26,7 @@ import { PageBrowser } from './sources/page-browser'
 import { SiteManager } from './sites'
 import { isPublicHost, registerSiteIpc } from './site-ipc'
 import { SourceDownloadManager } from './source-downloads'
+import { registerLightMode } from './light-mode'
 import { registerWebPictures } from './web-pictures-ipc'
 import { RANK } from './web-pictures'
 import type { SourceId } from '../shared/sources'
@@ -1449,11 +1450,11 @@ function registerSourceIpc(): void {
     })
   )
 
-  ipcMain.handle('sources:chapter-pages', (_event, raw: unknown, url: unknown, fresh: unknown) =>
+  ipcMain.handle('sources:chapter-pages', (_event, raw: unknown, url: unknown) =>
     guard(async () => {
       const target = typeof url === 'string' ? url.trim() : ''
       if (!target) return { ok: false, error: 'not-found', message: 'No chapter was given to open.' } satisfies LookupResult<never>
-      return sourceService.chapterPages(typeof raw === 'string' ? raw : '', target, fresh === true)
+      return sourceService.chapterPages(typeof raw === 'string' ? raw : '', target)
     })
   )
 
@@ -1543,6 +1544,7 @@ if (!hasInstanceLock) {
       } catch (error) {
         console.error('Could not clean up old storage files', error)
       }
+      registerLightMode(app, ipcMain, { get: () => settings.get().lightMode ?? 'auto', set: (choice) => { settings.setLightMode(choice === 'auto' ? undefined : choice) } })
       store = new LibraryStore(userData)
       thumbnails = new ThumbnailStore(join(userData, 'thumbnails'))
       covers = new CoverStore(join(userData, 'covers'))
