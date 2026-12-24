@@ -3,8 +3,8 @@ import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import type { TranslateReply, TranslatorState } from '../shared/translate'
 import { AiProgram, jsonLines, type AiCommand, type AiRun } from './ai-program'
-import { replyFrom, type Engine } from './translate-engine'
-import { ANSWER_SCHEMA, chatgptMessage, chatgptPrompt, codexArgs, type Question } from './translate-prompt'
+import { replyFrom, type Engine, type Refusal, type TextEngine } from './translate-engine'
+import { ANSWER_SCHEMA, chatgptMessage, chatgptPrompt, codexArgs, type Question, type TextQuestion } from './translate-prompt'
 
 /** Translating with the person's own ChatGPT plan, through the Codex program they installed. */
 
@@ -51,7 +51,7 @@ export function codexEnv(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEn
     !/^(OPENAI_|CODEX)/i.test(key) || key.toUpperCase() === 'CODEX_HOME'))
 }
 
-export class Codex implements Engine {
+export class Codex implements Engine, TextEngine {
   private readonly program: AiProgram
 
   constructor(locate: () => AiCommand | null, cwd: string) {
@@ -65,19 +65,28 @@ export class Codex implements Engine {
     return /logged in using chatgpt/i.test(`${stdout} ${stderr}`) ? 'ready' : 'signed-out'
   }
 
-  async ask(question: Question, timeoutMs: number, signal: AbortSignal): Promise<TranslateReply> {
+  ask(question: Question, timeoutMs: number, signal: AbortSignal): Promise<TranslateReply> {
+    return this.run({ system: chatgptPrompt(question), schema: ANSWER_SCHEMA, message: chatgptMessage(question) }, question.tiles.map((tile) => tile.jpeg),
+      (answer) => readTiles(answer, question), timeoutMs, signal)
+  }
+
+  askText<T>(question: TextQuestion, read: (answer: unknown) => T | null, timeoutMs: number, signal: AbortSignal): Promise<T | Refusal> {
+    return this.run(question, [], read, timeoutMs, signal)
+  }
+
+  private async run<T>({ system, schema, message }: TextQuestion, pictures: Uint8Array[], read: (answer: unknown) => T | null, timeoutMs: number, signal: AbortSignal): Promise<T | Refusal> {
     if (!this.program.installed()) return { ok: false, reason: 'not-installed', message: 'Codex is not installed on this computer.' }
     // Codex reads pictures, instructions and the answer's shape from files.
     const folder = await fsp.mkdtemp(join(tmpdir(), 'manga-shelf-'))
     try {
       const files = { instructions: join(folder, 'instructions.txt'), schema: join(folder, 'answer.json') }
-      const images = question.tiles.map((_tile, index) => join(folder, `${String(index + 1).padStart(2, '0')}.jpg`))
+      const images = pictures.map((_picture, index) => join(folder, `${String(index + 1).padStart(2, '0')}.jpg`))
       await Promise.all([
-        fsp.writeFile(files.instructions, chatgptPrompt(question), 'utf8'),
-        fsp.writeFile(files.schema, JSON.stringify(ANSWER_SCHEMA), 'utf8'),
-        ...question.tiles.map((tile, index) => fsp.writeFile(images[index], tile.jpeg))
+        fsp.writeFile(files.instructions, system, 'utf8'),
+        fsp.writeFile(files.schema, JSON.stringify(schema), 'utf8'),
+        ...pictures.map((picture, index) => fsp.writeFile(images[index], picture))
       ])
-      return readCodexRun(await this.program.run(codexArgs(files, images), chatgptMessage(question), timeoutMs, signal), question)
+      return readCodex(await this.program.run(codexArgs(files, images), message, timeoutMs, signal), read)
     } finally {
       await fsp.rm(folder, { recursive: true, force: true, maxRetries: 3 }).catch(() => {})
     }
@@ -91,21 +100,27 @@ const messageOf = (event: Record<string, unknown>): string => {
   return typeof said === 'string' ? said : ''
 }
 
+/** Boxes come on a 0-1000 scale of each page. */
+const readTiles = (answer: unknown, question: Pick<Question, 'tiles'>): TranslateReply | null =>
+  replyFrom(answer, question.tiles.map(() => ({ width: 1000, height: 1000 })))
+
+/** The pages of a finished run, or why there are none. */
+export const readCodexRun = (run: AiRun, question: Pick<Question, 'tiles'>): TranslateReply => readCodex(run, (answer) => readTiles(answer, question))
+
 /** What a finished run says: the answer, or why there is none. */
-export function readCodexRun(run: AiRun, question: Pick<Question, 'tiles'>): TranslateReply {
+export function readCodex<T>(run: AiRun, read: (answer: unknown) => T | null): T | Refusal {
   if (run.cancelled) return { ok: false, reason: 'cancelled', message: 'Translation stopped.' }
   const events = jsonLines(run.stdout)
   const answers = events.flatMap((event) => {
     const item = event.item as { type?: unknown; text?: unknown } | undefined
     return event.type === 'item.completed' && item?.type === 'agent_message' ? [item.text] : []
   })
-  // Boxes come on a 0-1000 scale of each page.
-  const reply = replyFrom(answers.at(-1), question.tiles.map(() => ({ width: 1000, height: 1000 })))
+  const reply = read(answers.at(-1))
   if (reply) return reply
   // Only what ended the run counts: notes along the way (a retry, an unknown setting) are errors too.
   const failed = events.filter((event) => event.type === 'turn.failed').at(-1) ?? events.filter((event) => event.type === 'error').at(-1)
   const said = `${failed ? messageOf(failed) : ''} ${run.stderr}`
-  if (/usage limit|limit reached|rate limit|429/i.test(said)) return { ok: false, reason: 'limit', message: 'Your ChatGPT usage limit is reached for now. The pages already translated are kept.' }
+  if (/usage limit|limit reached|rate limit|429/i.test(said)) return { ok: false, reason: 'limit', message: 'Your ChatGPT usage limit is reached for now. What is already translated is kept.' }
   if (/model is not supported|newer version of codex|model.*(not (found|exist|available)|does not exist)/i.test(said)) {
     return { ok: false, reason: 'failed', message: 'ChatGPT did not accept the translation model. It needs a paid plan (Plus or higher) and an up-to-date Codex.' }
   }

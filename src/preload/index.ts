@@ -29,7 +29,7 @@ import type { AniListProgressInput, AniListQuery, AniListSearchResult, AniListSt
 import type { OpenBookPages } from '../shared/open-book'
 import type { NovelText, NovelTranslateReply, NovelTranslation } from '../shared/novel'
 import type { TranslatePrefs } from '../shared/translate-prefs'
-import type { ChapterTranslation, TranslateReply, TranslationSample, TranslatorStatus } from '../shared/translate'
+import type { ChapterTranslation, KnownName, TranslateReply, TranslationSample, TranslatorStatus } from '../shared/translate'
 import type { SiteCheck, SiteInfo, SiteStep, SiteStepState } from '../shared/sites'
 import type { SourceInfo, SourceListing, SourceMangaDetails, SourceChapterPages, SourceDownloadJobState, SourceDownloadRequest } from '../shared/sources'
 
@@ -213,6 +213,9 @@ const api: MangaShelfApi = {
   cancelNovelTranslation: () => ipcRenderer.send('novel:translate-cancel'),
   loadNovelTranslation: (key) => ipcRenderer.invoke('novel:translation-load', key) as Promise<NovelTranslation | null>,
   saveNovelTranslation: (key, translation) => ipcRenderer.invoke('novel:translation-save', key, translation) as Promise<void>,
+  getWorkNames: (work) => ipcRenderer.invoke('novel:names', work) as Promise<KnownName[]>,
+  setWorkName: (work, name, arabic) => ipcRenderer.invoke('novel:name-set', work, name, arabic) as Promise<KnownName[]>,
+  openSpeechSettings: () => ipcRenderer.send('novel:speech-settings'),
   loadTranslationSample: () => ipcRenderer.invoke('translate:load-sample') as Promise<TranslationSample | null>,
   saveTranslationSample: (sample) => ipcRenderer.invoke('translate:save-sample', sample) as Promise<void>,
   listSources: () => ipcRenderer.invoke('sources:list') as Promise<SourceInfo[]>,

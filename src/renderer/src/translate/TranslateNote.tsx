@@ -13,7 +13,7 @@ export function TranslateNote({ translation: t }: { translation: TranslationCont
     <div className="translate-note" id="translate-note" data-note={t.note} role={t.note === 'failed' ? 'alert' : 'status'}>
       {working && <>
         <p><strong>Translating into Arabic</strong></p>
-        <p>{t.donePages ? `${t.donePages} of ${t.pageCount} pages are ready.` : 'Pages appear as they are ready. You can keep reading.'}</p>
+        <p>{t.progress ?? (t.donePages ? `${t.donePages} of ${t.pageCount} pages are ready.` : 'Pages appear as they are ready. You can keep reading.')}</p>
         <span className="translate-progress" aria-hidden="true"><span style={{ width: `${t.pageCount ? Math.max(4, (t.donePages / t.pageCount) * 100) : 4}%` }} /></span>
       </>}
       {t.note === 'busy' && <p>Another chapter is still being translated. This one can start when it is done.</p>}

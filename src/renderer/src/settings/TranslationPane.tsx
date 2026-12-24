@@ -81,7 +81,7 @@ export function TranslationPane() {
           </div>
           {status && chosen && status.states[chosen] !== 'ready' && <TranslatorSetup translator={chosen} state={status.states[chosen]} />}
         </Item>
-        <Item title="Style" text="How the lines should sound. Used for chapters you translate from now on.">
+        <Item title="Style" text="How the lines should sound. Used for chapters you translate from now on. Novels are always in literary Arabic.">
           <Choices label="Style" disabled={!prefs} value={prefs?.style ?? null} onChoose={(style) => change({ style })}
             choices={(Object.keys(STYLES) as TranslateStyle[]).map((id) => ({
               id, name: STYLES[id].name, text: STYLES[id].text, testId: `style-${id}`,

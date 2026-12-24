@@ -1,0 +1,169 @@
+import { createHash, randomUUID } from 'node:crypto'
+import { promises as fsp } from 'node:fs'
+import { join } from 'node:path'
+import {
+  NOVEL_LIMITS, NOVEL_PART, cleanParagraph, readNovelTranslation,
+  type NovelTranslateReply, type NovelTranslateRequest, type NovelTranslation
+} from '../../shared/novel'
+import { TRANSLATOR_NAMES, cleanLine, isTranslator, readNames, type KnownName, type TranslatorId } from '../../shared/translate'
+import type { TextEngine } from '../translate-engine'
+import type { WorkNames } from '../work-names'
+import { novelText, type NovelQuestion } from './prompt'
+
+const RUN_TIMEOUT_MS = 6 * 60_000
+/** One chapter is translated at a time, part after part; a second window of the reader may ask as well. */
+const MAX_AT_ONCE = 2
+const MAX_SAVED_BYTES = 8 * 1024 * 1024
+const TITLE_MAX = 200
+
+export interface NovelTranslatorOptions {
+  /** Folder of kept translations (in userData). Book files are never written to. */
+  directory: string
+  engines: Record<TranslatorId, TextEngine>
+  /** The names book, the same one as for manga: a novel and its manga share their names. */
+  names: WorkNames
+  /** The person's choice, kept in the settings. Null until there is one. */
+  choice: { get(): TranslatorId | null; set(id: TranslatorId): void }
+  /** The person's own instructions for translations. */
+  notes(): string
+}
+
+/** An answer that is one, or what is wrong with it (said to the model when it is asked again). */
+export type NovelAnswer = { paragraphs: string[]; names: KnownName[] } | { wrong: string }
+type Refused = Extract<NovelTranslateReply, { ok: false }>
+
+/** Translates the parts of a novel's chapter through the person's own AI program, and keeps the results. */
+export class NovelTranslator {
+  private running = new Set<AbortController>()
+
+  constructor(private readonly options: NovelTranslatorOptions) {}
+
+  async translate(raw: unknown): Promise<NovelTranslateReply> {
+    const request = readNovelRequest(raw)
+    const { names, choice, engines } = this.options
+    if (this.running.size >= MAX_AT_ONCE) return { ok: false, reason: 'busy', message: 'Another chapter is still being translated. Try again when it is done.' }
+    const program = TRANSLATOR_NAMES[request.translator]
+    const control = new AbortController()
+    this.running.add(control)
+    try {
+      // Once one has been used it stays the one: signing out never moves a reader to the other account.
+      if (!choice.get()) choice.set(request.translator)
+      const known = await names.of(request.work)
+      const question: NovelQuestion = { ...request, names: known, notes: this.options.notes() }
+      const ask = (again?: string): Promise<NovelAnswer | Refused> => engines[request.translator]
+        .askText(novelText({ ...question, again }), (answer) => readNovelAnswer(answer, request.paragraphs.length), RUN_TIMEOUT_MS, control.signal)
+      let answer = await ask()
+      if ('wrong' in answer) answer = await ask(answer.wrong)
+      if ('wrong' in answer) return { ok: false, reason: 'failed', message: `${program} left out part of the text, twice. What is already translated is kept. Try again.` }
+      if ('ok' in answer) return answer
+      await names.add(request.work, mark(request.chapter), answer.names).catch(() => {})
+      return { ok: true, paragraphs: answer.paragraphs, names: [...known, ...answer.names] }
+    } catch (error) {
+      return { ok: false, reason: 'failed', message: `${program} could not be started. ${error instanceof Error ? error.message : ''}`.trim() }
+    } finally {
+      this.running.delete(control)
+    }
+  }
+
+  cancel(): void {
+    for (const control of this.running) control.abort()
+  }
+
+  async load(chapter: string): Promise<NovelTranslation | null> {
+    try {
+      return readNovelTranslation(JSON.parse(await fsp.readFile(this.fileFor(chapter), 'utf8')))
+    } catch {
+      return null
+    }
+  }
+
+  async save(chapter: string, value: unknown): Promise<void> {
+    const checked = readNovelTranslation(value)
+    if (!checked) throw new Error('This translation cannot be saved.')
+    const text = JSON.stringify(checked)
+    if (text.length > MAX_SAVED_BYTES) throw new Error('This translation is too large to save.')
+    const file = this.fileFor(chapter)
+    const temporary = `${file}.${randomUUID()}.tmp`
+    await fsp.mkdir(this.options.directory, { recursive: true })
+    await fsp.writeFile(temporary, text, 'utf8')
+    await fsp.rename(temporary, file)
+  }
+
+  /** The names of a work and their Arabic, for its page. */
+  namesOf(work: unknown): Promise<KnownName[]> {
+    return this.options.names.of(cleanLine(work) ?? '')
+  }
+
+  /** The person corrects a name, adds one, or takes one out (null). Answers with the whole list. */
+  async setName(rawWork: unknown, rawName: unknown, rawArabic: unknown): Promise<KnownName[]> {
+    const work = cleanLine(rawWork) ?? ''
+    const name = cleanLine(rawName)
+    if (name && rawArabic === null) await this.options.names.set(work, name, null)
+    else {
+      const [checked] = readNames([{ name, arabic: rawArabic }])
+      if (!checked) throw new Error('Write the name and how it should be in Arabic, with at most 60 letters each.')
+      await this.options.names.set(work, checked.name, checked.arabic)
+    }
+    return this.options.names.of(work)
+  }
+
+  private fileFor(chapter: string): string {
+    return join(this.options.directory, `${mark(chapter)}.json`)
+  }
+}
+
+/** File names and marks never hold a book's name or address themselves. */
+const mark = (chapter: string): string => createHash('sha256').update(JSON.stringify(['ar', chapter])).digest('hex').slice(0, 40)
+
+/** What the page asks for, checked. Throws when it is nothing to translate. */
+export function readNovelRequest(value: unknown): NovelTranslateRequest {
+  const raw = value as Partial<NovelTranslateRequest> | null
+  if (!isTranslator(raw?.translator)) throw new Error('Not a translator.')
+  if (typeof raw.chapter !== 'string' || !raw.chapter || raw.chapter.length > 4500) throw new Error('Not a chapter.')
+  const texts = (list: unknown): string[] => (Array.isArray(list) ? list.map(cleanParagraph) : [])
+  const paragraphs = texts(raw.paragraphs)
+  if (!paragraphs.length || paragraphs.length > NOVEL_PART.paragraphs + 1 || paragraphs.some((text) => !text || text.length > NOVEL_LIMITS.blockChars) ||
+    paragraphs.reduce((sum, text) => sum + text.length, 0) > NOVEL_PART.chars) throw new Error('This part of the chapter cannot be sent for translation.')
+  return {
+    translator: raw.translator,
+    work: cleanLine(raw.work)?.slice(0, TITLE_MAX) ?? '',
+    chapter: raw.chapter,
+    title: cleanLine(raw.title)?.slice(0, TITLE_MAX) ?? '',
+    paragraphs,
+    before: texts(raw.before).filter(Boolean).slice(-NOVEL_PART.before).map((text) => text.slice(0, 2000))
+  }
+}
+
+/** Says a list of numbers the short way: "3, 5 to 8 and 12". */
+function numbers(list: number[]): string {
+  const runs: string[] = []
+  for (let at = 0; at < list.length;) {
+    let end = at
+    while (list[end + 1] === list[end] + 1) end++
+    runs.push(end > at + 1 ? `${list[at]} to ${list[end]}` : list.slice(at, end + 1).join(', '))
+    at = end + 1
+  }
+  return runs.length > 1 ? `${runs.slice(0, -1).join(', ')} and ${runs.at(-1)}` : runs[0] ?? ''
+}
+
+/** A model's answer (an object, or its JSON text), held against the number of paragraphs it was asked for. Null when there is no answer. */
+export function readNovelAnswer(answer: unknown, count: number): NovelAnswer | null {
+  if (answer === undefined || answer === null || answer === '') return null
+  let value: unknown = answer
+  if (typeof value === 'string') try { value = JSON.parse(value) } catch { value = null }
+  const list = (value as { paragraphs?: unknown } | null)?.paragraphs
+  const all = `Answer again with every paragraph from 1 to ${count}, each with its own number.`
+  if (!Array.isArray(list)) return { wrong: `Your last answer was not in the form that was asked for. ${all}` }
+  const found = new Map<number, string>()
+  let twice = false
+  for (const entry of list as ({ n?: unknown; arabic?: unknown } | null)[]) {
+    const text = cleanParagraph(entry?.arabic)
+    if (typeof entry?.n !== 'number' || !text) continue
+    if (found.has(entry.n)) twice = true
+    else found.set(entry.n, text)
+  }
+  const missing = Array.from({ length: count }, (_, index) => index + 1).filter((number) => !found.has(number))
+  if (missing.length) return { wrong: `Your last answer left out ${missing.length === 1 ? 'paragraph' : 'paragraphs'} ${numbers(missing)}. ${all}` }
+  if (twice || found.size > count) return { wrong: `Your last answer had more than ${count} paragraphs. ${all}` }
+  return { paragraphs: Array.from({ length: count }, (_, index) => found.get(index + 1)!), names: readNames((value as { names?: unknown }).names) }
+}

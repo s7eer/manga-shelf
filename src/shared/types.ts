@@ -10,6 +10,7 @@ import type { SiteApi } from './sites'
 import type { WebOrigin } from './web-series'
 import type { KnownKind, WorkKind } from './kinds'
 import type { NovelRef, NovelText, NovelTranslateReply, NovelTranslateRequest, NovelTranslation } from './novel'
+import type { KnownName } from './translate'
 import type {
   DownloadChapter,
   DownloadFolder,
@@ -664,6 +665,11 @@ export interface MangaShelfApi extends SourceApi, SiteApi {
   cancelNovelTranslation(): void
   loadNovelTranslation(key: string): Promise<NovelTranslation | null>
   saveNovelTranslation(key: string, translation: NovelTranslation): Promise<void>
+  /** The names book of a work (shared by its manga and its novel), and correcting a name in it; null takes it out. */
+  getWorkNames(work: string): Promise<KnownName[]>
+  setWorkName(work: string, name: string, arabic: string | null): Promise<KnownName[]>
+  /** Open the page of the Windows settings where voices for reading aloud are added. */
+  openSpeechSettings(): void
   loadTranslationSample(): Promise<TranslationSample | null>
   saveTranslationSample(sample: TranslationSample): Promise<void>
 }

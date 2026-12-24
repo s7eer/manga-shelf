@@ -5,7 +5,7 @@ interface Shortcut {
   label: string
 }
 
-interface Group {
+export interface Group {
   title: string
   items: Shortcut[]
 }
@@ -47,13 +47,15 @@ interface Props {
   rtl: boolean
   /** List the bookmark key (the web reader has no bookmarks). Default true. */
   bookmarks?: boolean
+  /** The keys of another reader (novels), in place of those for pages. */
+  groups?: Group[]
   onClose(): void
   /** Where focus goes when the dialog closes (the toolbar button, or the element used to open it). */
   returnFocus(): void
 }
 
 /** Accessible keyboard-shortcut sheet for the reader. */
-export function ShortcutHelp({ open, rtl, bookmarks = true, onClose, returnFocus }: Props) {
+export function ShortcutHelp({ open, rtl, bookmarks = true, groups, onClose, returnFocus }: Props) {
   const ref = useRef<HTMLDialogElement>(null)
 
   useEffect(() => {
@@ -83,7 +85,7 @@ export function ShortcutHelp({ open, rtl, bookmarks = true, onClose, returnFocus
       </div>
       <p className="dialog-note" id="reader-help-note">Reader keys at a glance. Shortcuts are ignored while a text field has focus.</p>
       <div className="shortcut-groups">
-        {shortcutGroups(rtl, bookmarks).map((group) => (
+        {(groups ?? shortcutGroups(rtl, bookmarks)).map((group) => (
           <section className="shortcut-group" key={group.title} aria-labelledby={`reader-help-${group.title.replace(/\s+/g, '-').toLowerCase()}`}>
             <h3 className="shortcut-heading" id={`reader-help-${group.title.replace(/\s+/g, '-').toLowerCase()}`}>{group.title}</h3>
             <dl className="shortcut-list">
