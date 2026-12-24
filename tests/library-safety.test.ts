@@ -74,6 +74,16 @@ describe('data of a newer version', () => {
     expect(JSON.stringify(saved(dir).series)).not.toContain('dark')
   })
 
+  it('stays with a chapter whose file was replaced, but for the kind of the old file', async () => {
+    const dir = fresh()
+    writeFileSync(join(dir, 'library.json'), JSON.stringify({ ...newer, series: [{ ...newer.series[0], chapters: [{ ...newer.series[0].chapters[1], season: 3 }] }] }))
+    const store = new LibraryStore(dir)
+    const loaded = store.load().library
+    loaded.series[0].chapters = [{ key: '2', number: 2, label: 'Chapter 2', file: 'ch2.cbz', kind: 'zip', variants: [] }]
+    await store.save(loaded)
+    expect(saved(dir).series[0].chapters[0]).toMatchObject({ file: 'ch2.cbz', kind: 'zip', season: 3 })
+  })
+
   it('is only kept within limits: never too large, never too deep, never reaching into the object', async () => {
     const dir = fresh()
     const text = JSON.stringify({ ...newer, huge: 'x'.repeat(2 * 1024 * 1024), small: 1 }).replace('"small":1', `"small":1,"__proto__":{"polluted":true},"deep":${'['.repeat(5000)}${']'.repeat(5000)}`)
