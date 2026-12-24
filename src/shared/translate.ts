@@ -11,8 +11,10 @@ export const TILES_PER_REQUEST = 24
 /** Largest JPEG accepted for one tile. */
 export const TILE_MAX_BYTES = 4 * 1024 * 1024
 export const LINE_MAX = 600
-/** Names kept for one work, and sent along with its pages. */
-export const NAMES_KEPT = 150
+/** Names sent along with one request, and taken from one answer. */
+export const NAMES_SENT = 150
+/** Names kept for one work: a novel of a thousand chapters has many more than fit into a request. */
+export const NAMES_KEPT = 3000
 const NAME_MAX = 60
 /** Lines of the pages before that are sent along, so names and terms stay the same. */
 export const CONTEXT_LINES = 120
@@ -139,13 +141,13 @@ export function readAnswer(value: unknown, tiles: { width: number; height: numbe
 }
 
 /** Names out of a model's answer or a saved list; whatever is not a name is dropped. */
-export function readNames(value: unknown): KnownName[] {
+export function readNames(value: unknown, most = NAMES_SENT): KnownName[] {
   if (!Array.isArray(value)) return []
   return value.flatMap((raw) => {
     const name = cleanLine(record(raw)?.name)
     const arabic = cleanLine(record(raw)?.arabic)
     return name && arabic && name.length <= NAME_MAX && arabic.length <= NAME_MAX ? [{ name, arabic }] : []
-  }).slice(0, NAMES_KEPT)
+  }).slice(0, most)
 }
 
 /** A saved translation, checked. Null when the file is not one. */
