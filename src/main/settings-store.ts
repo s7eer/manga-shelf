@@ -1,6 +1,6 @@
 import { existsSync, readdirSync, renameSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
-import { normalizeDownloadFolders, workKey, type DownloadFolder } from '../shared/download-folders'
+import { normalizeDownloadFolders, wasRemoved, workKey, type DownloadFolder } from '../shared/download-folders'
 import type { AppSettings, WindowSettings } from '../shared/types'
 import { isTranslator } from '../shared/translate'
 import { readTranslatePrefs } from '../shared/translate-prefs'
@@ -351,11 +351,11 @@ export class SettingsStore {
     return this.save(next)
   }
 
-  /** Forget every remembered download choice (the user wants to be asked again). */
+  /** Forget every remembered download choice (the user wants to be asked again). Works that were removed stay out. */
   clearDownloadMappings(): AppSettings {
-    const next: AppSettings = { ...this.settings }
-    delete next.downloadMappings
-    return this.save(next)
+    const { downloadMappings = {}, ...next }: AppSettings = this.settings
+    const removed = Object.fromEntries(Object.entries(downloadMappings).filter(([name]) => wasRemoved(name, downloadMappings)))
+    return this.save({ ...next, ...(Object.keys(removed).length ? { downloadMappings: removed } : {}) })
   }
 
   /** Remember an ambiguous download → library choice. */

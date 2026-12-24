@@ -11,7 +11,7 @@ import type {
   DownloadSeriesEvent,
   DownloadSource
 } from '../../../shared/download-folders'
-import { matchDownloadSeries, normalizeAliases, REMOVED_WORK, takesDownloads, wasRemoved } from '../../../shared/download-folders'
+import { arrivedSinceRemoval, matchDownloadSeries, normalizeAliases, removedNow, takesDownloads, wasRemoved } from '../../../shared/download-folders'
 import { chaptersFrom, filesOf, moveOut, placeDownloads } from '../../../shared/download-import'
 import { ArrivalNotes } from '../../../shared/arrivals'
 import { knownVolumeMap } from '../../../shared/known-series'
@@ -1184,7 +1184,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       const source = series.downloadSource
       const names = !source ? series.chapters.flatMap((chapter) => (series.web && chapter.absolutePath ? [folderAbove(chapter.absolutePath)] : []))
         : await isDownloadFolder(source.folder) ? [source.name] : []
-      for (const name of new Set(names.filter(Boolean))) await window.mangaShelf.setDownloadMapping(name, REMOVED_WORK)
+      for (const name of new Set(names.filter(Boolean))) await window.mangaShelf.setDownloadMapping(name, removedNow())
     }
     if (series.downloadSource) handledImportRoots.current.delete(`download:${series.downloadSource.folder.toLowerCase()}:${series.downloadSource.name.toLowerCase()}`)
     void remember().catch((error) => console.error('The removal could not be remembered', error))
@@ -1198,12 +1198,13 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       const own = arrived.chapters.filter((chapter) => chapter.saved?.workUrl === workUrl)
       if (actions.attachSaved(workUrl, own.map((chapter) => chapter.saved!))) for (const chapter of own) attached.add(chapter.path)
     }
-    const event = { ...arrived, chapters: arrived.chapters.filter((chapter) => !attached.has(chapter.path)) }
-    if (!event.chapters.length) return
+    const whole = { ...arrived, chapters: arrived.chapters.filter((chapter) => !attached.has(chapter.path)) }
+    if (!whole.chapters.length) return
     const settings = await window.mangaShelf.getSettings().catch(() => null)
     const mappings = settings?.downloadMappings ?? {}
     // Removed from the library: its old files stay out, a new download brings it back.
-    if (event.initial && wasRemoved(event.name, mappings)) return
+    const event = { ...whole, chapters: arrivedSinceRemoval(whole, mappings) }
+    if (!event.chapters.length) return
     const match = matchDownloadSeries(
       event.name,
       latest.current.series.filter(takesDownloads).map((series) => ({
@@ -1212,7 +1213,8 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         aliases: series.aliases,
         rootPath: series.rootPath
       })),
-      mappings
+      mappings,
+      event.layout === 'series' ? event.seriesPath : undefined
     )
     const remember = (seriesId: string): void => {
       void window.mangaShelf.setDownloadMapping(event.name, seriesId).catch((error) => {
@@ -1240,7 +1242,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         return
       }
       if (choice === 'new') {
-        const created = await addDownloadedSeries(event)
+        const created = await addDownloadedSeries(whole)
         if (!created) return
         remember(created.id)
         // Some of its chapters were put into the other series before anybody was asked: they come along.
@@ -1257,7 +1259,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
 
     let created = false
     if (!seriesId) {
-      const series = await addDownloadedSeries(event)
+      const series = await addDownloadedSeries(whole)
       if (!series) return
       seriesId = series.id
       created = true
