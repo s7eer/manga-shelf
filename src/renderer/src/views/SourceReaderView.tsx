@@ -279,8 +279,8 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, fullscr
     if (target) openChapter(target.url, where === 'last' ? -1 : 1)
   }, [next, previous, openChapter])
 
-  const canNext = error ? !!next : !!images && (stepIndex < steps.length - 1 || !!next)
-  const canPrev = error ? !!previous : !!images && (stepIndex > 0 || !!previous)
+  const canNext = error ? !!next : !!images && (downwards || stepIndex < steps.length - 1 || !!next)
+  const canPrev = error ? !!previous : !!images && (downwards || stepIndex > 0 || !!previous)
 
   const chrome = useReaderChrome(!!error)
   const { hide: hideChrome, setPanel } = chrome
@@ -455,7 +455,7 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, fullscr
       />
       {chaptersOpen && (
         <ChapterPanel chapters={panelChapters} current={chapterUrl} previous={previous?.url ?? null} next={next?.url ?? null}
-          onOpen={(url) => { toggleChapters(false); hideChrome(); openChapter(url) }} onClose={() => toggleChapters(false)} />
+          onOpen={(url) => { hideChrome(); openChapter(url) }} onClose={() => toggleChapters(false)} />
       )}
 
       {!error && failed.length > 0 && (

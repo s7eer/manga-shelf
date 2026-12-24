@@ -49,7 +49,7 @@ export function useWorkView(series: Series | undefined): WorkViewState {
   }, [id, early, change])
 
   const judge = useCallback((shapes: readonly (PageSize | undefined)[]) => setSeen((old) => old ?? stripFromShapes(shapes)), [])
-  const unsure = seen === null && begun === null && !byKind && own.strip === undefined && own.mode === undefined
+  const unsure = seen === null && begun === null && !byKind && own.strip === undefined && (own.mode ?? 'vertical') === 'vertical'
 
   // Seen once is known from then on: the next time it opens as a strip in the first frame.
   const found = seen === true && begun === null && own.strip === undefined

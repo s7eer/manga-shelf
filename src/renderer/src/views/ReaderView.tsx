@@ -336,8 +336,8 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
     if (target) openChapter(target.key, where === 'last' ? -1 : 1)
   }, [chapters, chapterIndex, openChapter])
 
-  const canNext = error ? !!nextChapter : !!info && (stepIndex < steps.length - 1 || !!nextChapter)
-  const canPrev = error ? !!prevChapter : !!info && (stepIndex > 0 || !!prevChapter)
+  const canNext = error ? !!nextChapter : !!info && (downwards || stepIndex < steps.length - 1 || !!nextChapter)
+  const canPrev = error ? !!prevChapter : !!info && (downwards || stepIndex > 0 || !!prevChapter)
 
   const chrome = useReaderChrome(!!error)
   const { hide: hideChrome, setPanel } = chrome
@@ -538,7 +538,7 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
       />
       {chaptersOpen && (
         <ChapterPanel chapters={panelChapters} current={chapterKey} previous={prevChapter?.key ?? null} next={nextChapter?.key ?? null}
-          onOpen={(key) => { toggleChapters(false); hideChrome(); openChapter(key) }} onClose={() => toggleChapters(false)} />
+          onOpen={(key) => { hideChrome(); openChapter(key) }} onClose={() => toggleChapters(false)} />
       )}
 
       {!error && renderError && (

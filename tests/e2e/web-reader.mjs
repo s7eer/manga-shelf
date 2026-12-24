@@ -1,7 +1,7 @@
 // Web reader parity: a chapter read from a site has the library reader's toolbar,
 // layouts (spread / single page / vertical scroll), fit and zoom, direction,
-// fullscreen, shortcut sheet, page scrubber and chapter navigation, and shares the
-// library's saved reader settings. Hits the real 3asq site (like web-sources.mjs).
+// fullscreen, shortcut sheet, page scrubber and chapter navigation, and keeps the
+// view with the work. Hits the real 3asq site (like web-sources.mjs).
 import { readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { launchApp, ROOT, shot, pageView } from './harness.mjs'
@@ -21,9 +21,10 @@ const imagesLoaded = () => page.waitForFunction(
   () => [...document.querySelectorAll('.source-reader-image')].some((img) => img.complete && img.naturalWidth > 0),
   null, { timeout: 60000 }
 )
-const savedPrefs = async () => {
+/** The view kept with the only work that was opened. */
+const savedView = async () => {
   await page.waitForTimeout(1500) // the library saves after a short debounce
-  return JSON.parse(readFileSync(join(USER_DATA, 'library.json'), 'utf8')).readerPrefs
+  return JSON.parse(readFileSync(join(USER_DATA, 'library.json'), 'utf8')).series[0].view ?? {}
 }
 
 // 1) Open a work with several chapters and read one from the middle of its list.
@@ -45,11 +46,15 @@ ok(chapterCount >= 3, `a work with several chapters (${chapterCount})`)
 await page.locator('.source-chapter-open').nth(1).click()
 await page.waitForSelector('.source-reader-stage', { timeout: 45000 })
 await imagesLoaded()
+// A manhwa opens as a strip: this suite looks at the pages.
+await page.waitForTimeout(3000)
+if (await page.locator('.vertical-pages').count()) await page.click('[aria-label=Layout] button:has-text("Spread")')
 await page.waitForFunction(() => !!document.querySelector('#spread'), null, { timeout: 20000 })
 
 // 2) The same toolbar and bottom bar as the library reader.
 const groups = await page.locator('.reader-tools .seg, .reader-bottom .dock-group').evaluateAll((els) => els.map((el) => el.getAttribute('aria-label')))
-ok(['Layout', 'Fit', 'Zoom', 'Chapter'].every((name) => groups.includes(name)), `toolbar groups: ${groups.join(', ')}`)
+ok(['Layout', 'Fit', 'Zoom'].every((name) => groups.includes(name)), `toolbar groups: ${groups.join(', ')}`)
+ok(await page.locator('.reader-chrome #reader-chapters').count() === 1, 'the top bar has the list of chapters')
 ok(await page.locator('.reader-chrome button:has-text("Fullscreen")').count() === 1, 'the top bar has Fullscreen')
 ok(await page.locator('#reader-help-button').count() === 1, 'toolbar has the shortcut sheet button')
 ok(await page.locator('.reader-bottom #next').count() === 1 && await page.locator('.reader-bottom #previous').count() === 1, 'bottom bar has Next / Previous')
@@ -70,11 +75,11 @@ await page.keyboard.press('Home')
 await page.waitForTimeout(300)
 ok(firstOf(await pages()) === 1, 'Home goes to the first page')
 
-// 4) Single page: one page per step, and the setting is the library's own reader setting.
+// 4) Single page: one page per step, and the choice is kept with the work.
 await page.click('[aria-label=Layout] button:has-text("Single page")')
 await page.waitForTimeout(500)
 ok(!String(await pages()).includes(','), `single page shows one page (${await pages()})`)
-ok((await savedPrefs()).mode === 'single', 'the layout is saved in the shared reader settings')
+ok((await savedView()).mode === 'single', 'the layout is saved with the work')
 
 // 5) Fit width fills the reading area; zoom keys change and reset the zoom.
 await pageView(page, '.reader-tools [aria-label=Fit] button:has-text("Fit width")')
@@ -89,7 +94,7 @@ await pageView(page, '.reader-tools [aria-label=Fit] button:has-text("Fit height
 await page.keyboard.press('+')
 await page.waitForTimeout(200)
 ok(await text('.zoom-value') === '110%', `+ zooms in (${await text('.zoom-value')})`)
-ok((await savedPrefs()).zoom > 1, 'the zoom is saved in the shared reader settings')
+ok((await savedView()).zoom > 1, 'and so is the zoom')
 await page.keyboard.press('0')
 await page.waitForTimeout(200)
 ok(await text('.zoom-value') === '100%', '0 resets the zoom')
@@ -138,19 +143,21 @@ await page.waitForSelector('#reader-help:not([open])', { state: 'attached', time
 await page.click('[aria-label=Layout] button:has-text("Vertical scroll")')
 await page.waitForSelector('.vertical-pages', { timeout: 5000 })
 await page.waitForFunction(() => [...document.querySelectorAll('.vpage .source-reader-image')].some((img) => img.complete && img.naturalWidth > 0), null, { timeout: 30000 }).catch(() => {})
-ok(await page.locator('.vertical-pages .vpage').count() === total, `vertical mode lays out all ${total} pages`)
+ok(await page.locator('.strip-chapter').first().locator('.vpage').count() === total, `vertical mode lays out all ${total} pages`)
 ok(await page.locator('.vpage .source-reader-image').count() > 0, 'vertical pages show the chapter images')
 await shot(page, 'web-reader-vertical')
 await page.click('[aria-label=Layout] button:has-text("Spread")')
 await page.waitForTimeout(400)
 
-// 11) Chapter navigation: the toolbar buttons, and reading past the last page.
-const hasNext = !(await page.locator('#source-next-chapter').isDisabled())
-const hasPrevious = !(await page.locator('#source-prev-chapter').isDisabled())
+// 11) Chapter navigation: the list of chapters, and reading past the last page.
+await page.click('#reader-chapters')
+const hasNext = !(await page.locator('#next-chapter').isDisabled())
+const hasPrevious = !(await page.locator('#previous-chapter').isDisabled())
+ok(await page.locator('.panel-chapter').count() >= 3, `the list has the chapters of the work (${await page.locator('.panel-chapter').count()})`)
 ok(hasNext || hasPrevious, 'chapter buttons are available')
 if (hasPrevious) {
   const titleBefore = await text('#source-reader-title')
-  await pageView(page, '#source-prev-chapter')
+  await page.click('#previous-chapter')
   await page.waitForFunction((before) => document.querySelector('#source-reader-title')?.textContent?.trim() !== before, titleBefore, { timeout: 30000 }).catch(() => {})
   await imagesLoaded()
   ok(await text('#source-reader-title') !== titleBefore, `Previous chapter opens the chapter before (${titleBefore} -> ${await text('#source-reader-title')})`)
