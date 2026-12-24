@@ -90,6 +90,13 @@ describe('volume split confidence', () => {
     expect(chooseVolumeSplit(null, null, CHAPTERS, [])).toBeNull()
   })
 
+  it('takes a longer list for volumes that go by number only when it carries the name of the work', () => {
+    const longer = [...KNOWN_MAP, 10]
+    expect(chooseVolumeSplit(null, longer, CHAPTERS, null, true, true)?.source).toBe('wikipedia')
+    expect(chooseVolumeSplit(null, longer, CHAPTERS, null, true)).toBeNull()
+    expect(chooseVolumeSplit(null, longer, CHAPTERS, null, false, true)).toBeNull()
+  })
+
   it('never replaces a split the reader edited or an existing different split', () => {
     expect(mayReplaceVolumeSplit({ volumeMap: null }, { volumeMap: [6, 6, 6], source: 'mangadex' })).toBe(true)
     expect(mayReplaceVolumeSplit({ volumeMap: [], volumeMapSource: 'manual' }, { volumeMap: [6], source: 'mangadex' })).toBe(false)
