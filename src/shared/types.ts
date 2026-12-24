@@ -229,8 +229,10 @@ export interface LibraryCopy {
   savedAt: number
   works: number
   chapters: number
-  /** From minutes ago, from before a day's first change, from before an update, or from before going back to a copy. */
-  why: 'recent' | 'day' | 'update' | 'replaced'
+  /** From minutes ago, from before a day's first change, from before an update, from before going back to a copy, or put aside as unreadable. */
+  why: 'recent' | 'day' | 'update' | 'replaced' | 'aside'
+  /** This one was put in place, and nothing has changed since. */
+  open?: true
 }
 
 export interface LibraryRecoveryInfo {

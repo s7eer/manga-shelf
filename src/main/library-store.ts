@@ -424,6 +424,15 @@ function readStored(raw: unknown): StoredLibrary {
 
 export const parseStoredLibrary = (text: string): StoredLibrary => readStored(JSON.parse(text))
 
+/** What a file is worth: how many works it holds, or null when it cannot be opened, or only by a newer version. */
+function worksIn(text: string): number | 'newer' | null {
+  try {
+    return parseStoredLibrary(text).library.series.length
+  } catch (error) {
+    return error instanceof NewerLibraryError ? 'newer' : null
+  }
+}
+
 /** A save may never write a structurally invalid library. */
 export class LibraryValidationError extends Error {
   constructor(readonly reason: string) {
@@ -488,9 +497,14 @@ const serializeLibrary = (library: Library, generation: number, intentionalEmpty
   return JSON.stringify(payload, null, 1)
 }
 
-const WHY: Record<CopyFile['kind'], LibraryCopy['why']> = { recent: 'recent', day: 'day', version: 'update', replaced: 'replaced' }
+const WHY: Record<CopyFile['kind'], LibraryCopy['why']> = { recent: 'recent', day: 'day', version: 'update', replaced: 'replaced', aside: 'aside' }
 /** When one state was kept for several reasons, the last of these says most about it. */
-const TELLING: LibraryCopy['why'][] = ['recent', 'day', 'update', 'replaced']
+const TELLING: LibraryCopy['why'][] = ['recent', 'aside', 'day', 'update', 'replaced']
+
+interface ReadCopy { file: CopyFile; text: string; stored: StoredLibrary; savedAt: number; state: string }
+/** What a copy is chosen by: the file it lay in when the list was made, and the save it holds. The rolling copies move on, their names stay. */
+const copyId = ({ file, state }: ReadCopy): string => `${file.name} ${state}`
+const partsOfId = (id: string): { name: string; state: string } => ({ name: id.split(' ', 1)[0], state: id.replace(/^\S* ?/, '') })
 
 const describeAge = (ageMs: number): string => {
   const minutes = Math.floor(ageMs / 60_000)
@@ -592,13 +606,21 @@ export class LibraryStore {
   private readonly copies: LibraryCopies
   /** An older copy was put in place: the window still holds the library from before, and may only save again once it has loaded this one. */
   private replaced = false
+  /** The copy that was put in place last, and the file as it was written then: as long as nothing changed, there is no state of its own to keep. */
+  private putBack: { id: string; text: string } | null = null
+  /** When the rolling copies last moved on because works were taken out. */
+  private keptBeforeRemoval = Number.NEGATIVE_INFINITY
   /** What the main file was last seen to hold, so a page turn does not read the whole library again to count it. */
   private seen: { text: string; series: number; generation: number; savedAt?: number } | null = null
 
   constructor(directory: string, private readonly options: LibraryStoreOptions = {}) {
     this.directory = directory
     this.file = join(directory, 'library.json')
-    this.copies = new LibraryCopies(directory, (text) => this.isValidText(text), options.now)
+    this.copies = new LibraryCopies(directory, { isValid: (text) => this.isValidText(text), isNewer: (text) => worksIn(text) === 'newer', now: options.now })
+  }
+
+  private now(): number {
+    return this.options.now?.() ?? Date.now()
   }
 
   private read(path: string): string {
@@ -868,12 +890,16 @@ export class LibraryStore {
 
   private generationOf = (text: string): number | undefined => (this.seen?.text === text ? this.seen.generation : readGeneration(text))
 
-  /** Time for the rolling copies to move on? Always before works are taken out: that is the copy people look for. */
+  /**
+   * Time for the rolling copies to move on? Always before works are taken out: that is the copy
+   * people look for. Once is enough for several in a row, or the last ones would push out the
+   * state from before the first.
+   */
   private copiesDue(shrinks: boolean): boolean {
+    const every = this.options.copyEveryMs ?? COPY_EVERY_MS
+    const isOver = (since: number): boolean => since < -60_000 || since >= every // Below zero: the clock was set back meanwhile.
     try {
-      const age = (this.options.now?.() ?? Date.now()) - statSync(backupPaths(this.file, 3)[0]).mtimeMs
-      // A copy from "the future": the clock was set back since.
-      return shrinks || age < -60_000 || age >= (this.options.copyEveryMs ?? COPY_EVERY_MS)
+      return isOver(this.now() - statSync(backupPaths(this.file, 3)[0]).mtimeMs) || (shrinks && isOver(this.now() - this.keptBeforeRemoval))
     } catch {
       return true
     }
@@ -885,6 +911,8 @@ export class LibraryStore {
     if (empty && !allowEmpty && previous.series > 0) throw new LibraryEmptySaveError(previous.series)
     if (previous.text !== null && previous.series > 0) this.copies.keepDay(previous.text)
 
+    const shrinks = library.series.length < previous.series
+    const backup = this.copiesDue(shrinks)
     this.carried.putBack(library)
     const savedAt = Date.now()
     const text = serializeLibrary(library, generation, empty, savedAt)
@@ -894,10 +922,11 @@ export class LibraryStore {
       readGeneration: this.generationOf,
       validate: this.isValidText,
       shouldWrite: () => sequence === this.writeSequence,
-      backup: this.copiesDue(library.series.length < previous.series),
+      backup,
       backupGenerations: 3
     })
     if (!result.wrote) return // superseded by a newer save; never claim it landed
+    if (shrinks && backup) this.keptBeforeRemoval = this.now()
     this.seen = { text, series: library.series.length, generation, savedAt }
     this.lastSeriesCount = library.series.length
     this.state = 'ready'
@@ -970,56 +999,80 @@ export class LibraryStore {
   listCopies(): LibraryCopy[] {
     const listed: (LibraryCopy & { state: string })[] = []
     for (const file of this.copies.files()) {
-      const stored = this.readCopy(file.name)
-      const works = stored?.library.series.filter(isShelved) ?? []
-      if (!stored || !works.length) continue
-      const savedAt = stored.savedAt ?? file.writtenAt
-      const state = `${stored.generation} ${savedAt}`
-      const copy = { id: file.name, savedAt, works: works.length, chapters: works.reduce((sum, series) => sum + series.chapters.length, 0), why: WHY[file.kind], state }
+      const read = this.readCopy(file)
+      const works = read?.stored.library.series.filter(isShelved) ?? []
+      if (!read || !works.length) continue
+      const { savedAt, state } = read
+      const copy = { id: copyId(read), savedAt, works: works.length, chapters: works.reduce((sum, series) => sum + series.chapters.length, 0), why: WHY[file.kind], state }
       const same = listed.findIndex((other) => other.state === state)
       if (same < 0) listed.push(copy)
       else if (TELLING.indexOf(copy.why) > TELLING.indexOf(listed[same].why)) listed[same] = copy
     }
+    let present: string | null = null
     try {
-      this.current()
+      present = this.current().text
     } catch { /* A library of a newer version: every copy that can be opened is worth listing. */ }
-    const present = this.seen && `${this.seen.generation} ${this.seen.savedAt}`
-    return listed.filter((copy) => copy.state !== present).sort((a, b) => b.savedAt - a.savedAt).map(({ state: _state, ...copy }) => copy)
+    const now = this.seen && `${this.seen.generation} ${this.seen.savedAt}`
+    // The copy that was put in place and not changed since is what is open now, under a save of its own.
+    const open = present !== null && present === this.putBack?.text ? partsOfId(this.putBack.id).state : null
+    return listed.filter((copy) => copy.state !== now).sort((a, b) => b.savedAt - a.savedAt)
+      .map(({ state, ...copy }) => (state === open ? { ...copy, open: true as const } : copy))
   }
 
-  private readCopy(name: string): StoredLibrary | null {
-    const text = this.copies.read(name)
+  private readCopy(file: CopyFile): ReadCopy | null {
+    const text = this.copies.read(file.name)
     try {
-      return text === null ? null : parseStoredLibrary(text)
+      if (text === null) return null
+      const stored = parseStoredLibrary(text)
+      const savedAt = stored.savedAt ?? file.writtenAt
+      return { file, text, stored, savedAt, state: `${stored.generation} ${savedAt}` }
     } catch {
       return null
     }
+  }
+
+  /** The copy with this id. Its state may lie in another file by now; another state in its file is not what was chosen. */
+  private findCopy(id: string): ReadCopy | null {
+    const files = this.copies.files()
+    const { name, state } = partsOfId(id)
+    for (const file of [...files.filter((entry) => entry.name === name), ...files.filter((entry) => entry.name !== name)]) {
+      const read = this.readCopy(file)
+      if (read?.state === state) return read
+    }
+    return null
   }
 
   /**
    * Go back to an older copy. What is there now is kept as a copy first, byte for
    * byte; when that fails nothing is changed. Nothing is saved after it until the
    * library has been loaded again.
+   *
+   * People look for the right day, one copy after the other. So the rolling copies
+   * stay where they are, and a copy that was only looked at is not kept once more:
+   * neither pushes out what was there before the first step.
    */
   goBackTo(id: string): Library {
-    const text = this.copies.read(id)
-    const stored = this.readCopy(id)
-    if (text === null || !stored?.library.series.length) throw new Error('That copy can no longer be read. Your library was not changed.')
+    const copy = this.findCopy(id)
+    if (!copy?.stored.library.series.length) throw new Error('That copy is no longer there. Your library was not changed.')
+    const { stored } = copy
     if (this.state === 'unloaded') this.load()
     if (this.state === 'unreadable') throw new LibraryUnreadableError()
     const present = existsSync(this.file) ? this.read(this.file) : null
-    if (present !== null) this.copies.keepReplaced(present)
+    if (present !== null && !(present === this.putBack?.text && this.findCopy(this.putBack.id))) {
+      // Going back is a change like any other: when it is the first of the day, this is what the day began with.
+      if (Number(worksIn(present)) > 0) this.copies.keepDay(present)
+      this.copies.keepReplaced(present)
+    }
 
-    // Saves that were still waiting belong to the library that is being replaced.
-    this.writeSequence++
-    const carried = new CarriedFields(JSON.parse(text), stored.library)
+    const carried = new CarriedFields(JSON.parse(copy.text), stored.library)
     carried.putBack(stored.library)
-    this.generation = nextGeneration(Math.max(this.generation, stored.generation, present === null ? 0 : readGeneration(present) ?? 0))
-    writeTextDurablySync(this.file, serializeLibrary(stored.library, this.generation, false), {
-      ...this.options.writeOptions,
-      validate: this.isValidText,
-      backupGenerations: 3
-    })
+    const generation = nextGeneration(Math.max(this.generation, stored.generation, present === null ? 0 : readGeneration(present) ?? 0))
+    const text = serializeLibrary(stored.library, generation, false)
+    writeTextDurablySync(this.file, text, { ...this.options.writeOptions, validate: this.isValidText, backup: false })
+    // Saves that were still waiting belong to the library that was replaced.
+    this.writeSequence++
+    this.generation = generation
+    this.putBack = { id, text }
     this.carried = carried
     this.replaced = true
     this.state = 'ready'
