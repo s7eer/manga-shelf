@@ -205,6 +205,7 @@ function mergeChapters(old: Chapter[], found: ScanResult, options: RescanOptions
       variants: kept
     }
   })
+  if (scan.suggestedKind === 'novel') return joinBooks(scan.rootPath, old, merged)
   // Downloaded chapters live outside the series folder, so a scan of that folder
   // cannot see them. Keep them; only the download watcher adds or changes them.
   const external = old.filter((chapter) =>
@@ -212,7 +213,6 @@ function mergeChapters(old: Chapter[], found: ScanResult, options: RescanOptions
     && !scan.chapters.some((scanned) => scanned.key === chapter.key || scanned.file === chapter.file)
   )
   if (!external.length) return merged
-  if (scan.suggestedKind === 'novel') return joinBooks(scan.rootPath, old, merged)
   return inReadingOrder([...merged, ...external], scan.folderName)
 }
 

@@ -65,9 +65,10 @@ function joined<T extends Placed>(old: Map<string, T[]>, fresh: Map<string, T[]>
  * A fresh look at a novel's folder, together with its books that lie elsewhere:
  * that look does not see them, so they stay. Books gone from the folder go.
  */
-export function joinBooks<T extends Placed>(root: string, old: readonly T[], found: readonly T[]): T[] {
+export function joinBooks<T extends Placed>(root: string, old: readonly T[], found: T[]): T[] {
   const fresh = byBook(root, found)
-  return joined(new Map([...byBook(root, old)].filter(([book, chapters]) => fresh.has(book) || chapters[0].absolutePath)), fresh)
+  const before = [...byBook(root, old)].filter(([book, chapters]) => fresh.has(book) || chapters[0].absolutePath)
+  return before.every(([book]) => fresh.has(book)) ? found : joined(new Map(before), fresh)
 }
 
 /**

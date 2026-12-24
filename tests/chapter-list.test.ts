@@ -105,6 +105,12 @@ describe('the books of a novel', () => {
     const elsewhere = { absolutePath: 'D:\\New\\Overlord v03.epub' }
     const old = [...book(1), ...book(2, 3, 4), ...book(3, 3, 7, elsewhere)]
     expect(row(joinBooks('F:\\Books', old, book(1)))).toBe('1=v1-c1 2=v1-c2 3=v1-c3 7=v3-c1 8=v3-c2 9=v3-c3')
+    // A new book goes where the folder's own order puts it, when nothing lies elsewhere.
+    const unnamed = (name: string): Chapter[] => [{ key: `${name}-1`, number: 1, label: name, file: `${name}.txt#1`, kind: 'text', variants: [] }]
+    expect(row(joinBooks('F:\\Books', [...unnamed('b'), ...unnamed('d')], [...unnamed('a'), ...unnamed('b'), ...unnamed('d')]))).toBe('1=a-1 1=b-1 1=d-1')
+    // Two books of one name in two folders are two books.
+    const twin = { absolutePath: 'E:\\Old\\Overlord v01.epub' }
+    expect(joinBooks('F:\\Books', [...book(1), ...book(1, 3, 4, twin)], book(1)).map((item) => item.absolutePath ?? 'own')).toEqual(['own', 'own', 'own', twin.absolutePath, twin.absolutePath, twin.absolutePath])
     // The same file with other chapters in it: none of the old ones is left beside them.
     const other = book(3, 2, 1, elsewhere).map((item) => ({ ...item, key: `${item.key}x`, file: `${item.file}x` }))
     expect(row(joinBooks('D:\\New', book(3, 3, 1, elsewhere), other))).toBe('1=v3-c1x 2=v3-c2x')
