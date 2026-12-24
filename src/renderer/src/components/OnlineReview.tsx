@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Chapter, Series } from '../../../shared/types'
 import type { LookupResult, OnlineSearch, VolumeMapSource } from '../../../shared/online'
 import type { MangaDexSplitFound } from '../../../shared/mangadex'
-import { wholeChapterCount } from '../../../shared/auto-lookup'
+import { nameMatches, wholeChapterCount } from '../../../shared/auto-lookup'
 import { parseVolumeMap, seriesVolumes } from '../../../shared/volumes'
 import { hasBackend } from '../state/library'
 import { plural } from './common'
@@ -125,24 +125,28 @@ export function OnlineReview({ mode, title, chapters, currentMap, knownMap, cove
     const result = await call(() => window.mangaShelf.searchOnline(title), empty)
     if (!mounted.current) return
     setSearch(result)
-    const wiki = result.split.ok ? result.split.value?.volumeMap ?? null : null
+    const list = result.split.ok ? result.split.value : null
+    const wiki = list?.volumeMap ?? null
+    const wholeChapters = wholeChapterCount(chapters.map((chapter) => chapter.number))
+    const wikiConfident = !!wiki && sum(wiki) === wholeChapters
+    // A spin-off is found on the page of its parent: that list is shown, but taken only by choice.
+    const foreign = !!list && !knownMap && !wikiConfident && !list.names.some((name) => nameMatches(name, title, folderName ?? '', ...(aliases ?? [])))
     // A built-in split wins over Wikipedia when they disagree (Wikipedia numbering can differ from
     // the printed volumes). Without a Wikipedia answer nothing is prefilled: the current split stays.
     const prefill = wiki ? knownMap ?? wiki : null
     setSplitText(prefill?.join(', ') ?? '')
-    setUseSplit(!!prefill)
+    setUseSplit(!!prefill && !foreign)
     setSplitSource(prefill ? (knownMap ? 'known' : 'wikipedia') : null)
-    setSplitNote(knownMap && wiki && !sameMap(knownMap, wiki)
-      ? 'Wikipedia lists a different split; the known split for this series is shown.'
-      : '')
+    setSplitNote(foreign ? 'This list has another name, so it may belong to another work. Tick the box below only if it is the right one.'
+      : knownMap && wiki && !sameMap(knownMap, wiki)
+        ? 'Wikipedia lists a different split; the known split for this series is shown.'
+        : '')
     setUseCovers(false)
     setPhase('review')
     if (result.candidates?.ok && result.candidates.value[0]) choose(result.candidates.value[0].id)
 
     // Wikipedia counts only when its chapter total matches the folder; otherwise ask
     // MangaDex's aggregate endpoint, which also covers long ongoing series well.
-    const wholeChapters = wholeChapterCount(chapters.map((chapter) => chapter.number))
-    const wikiConfident = !!wiki && sum(wiki) === wholeChapters
     if (!knownMap && !wikiConfident && chapters.length && hasBackend()) {
       setLookingUpSplit(true)
       const found = await call(() => window.mangaShelf.findVolumeSplit({
