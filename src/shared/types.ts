@@ -7,6 +7,7 @@ import type { ComicVineStatus, CoverDownloadProgress, CoverDownloadResult, Looku
 import type { MangaDexSharpenInput, MangaDexSharpenResult, MangaDexFillInput, MangaDexFillResult, MangaDexSplitFound, MangaDexSplitInput } from './mangadex'
 import type { SourceApi, FollowedWork } from './sources'
 import type { SiteApi } from './sites'
+import type { NewChapter } from './new-chapters'
 import type { WebOrigin } from './web-series'
 import type { KnownKind, WorkKind } from './kinds'
 import type { NovelRef, NovelText, NovelTranslateReply, NovelTranslateRequest, NovelTranslation } from './novel'
@@ -152,6 +153,8 @@ export interface Library {
   readerPrefs: ReaderPrefs
   /** Works followed from web sources, most recently followed first. */
   followed: FollowedWork[]
+  /** New chapters of followed works and of works on the shelf that are read on a site, for two weeks (see new-chapters.ts). */
+  news: NewChapter[]
 }
 
 /** Result of scanning a folder (no cached metadata yet). */
@@ -648,5 +651,6 @@ export const emptyLibrary = (): Library => ({
   read: {},
   bookmarks: {},
   readerPrefs: { mode: 'spread', fit: 'height', zoom: 1 },
-  followed: []
+  followed: [],
+  news: []
 })
