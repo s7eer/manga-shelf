@@ -122,7 +122,7 @@ export function useVoice({ flow, textOf, langOf, version }: Options): VoiceContr
 }
 
 /** Lights the sentence being read. Gives its range back, to follow it. */
-export function lightSpoken(spoken: Spoken | null, element: (key: string, n: number) => HTMLElement | null): Range | null {
+export function lightSpoken(spoken: Spoken | null, element: (key: string, n: number) => HTMLElement | null = () => null): Range | null {
   const paragraph = spoken && element(spoken.key, spoken.n)
   const range = paragraph ? rangeIn(paragraph, spoken.start, spoken.end) : null
   light('novel-spoken', [range])

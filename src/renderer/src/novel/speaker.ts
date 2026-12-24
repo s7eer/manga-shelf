@@ -65,6 +65,8 @@ export class Speaker {
   private speed = 1
   private sleep: Sleep = null
   private sleepAt = Infinity
+  /** The timer ended it while the next chapter was still on its way: going on begins there. */
+  private over = false
 
   constructor(
     private readonly mouth: Mouth,
@@ -76,7 +78,10 @@ export class Speaker {
   get at(): Spoken | null { return this.status.at }
   get state(): SpeakerState { return this.status.state }
 
-  play(spoken: Spoken): void { this.say(spoken) }
+  play(spoken: Spoken): void {
+    this.over = false
+    this.say(spoken)
+  }
 
   pause(): void {
     if (this.status.state !== 'playing' && this.status.state !== 'waiting') return
@@ -86,7 +91,9 @@ export class Speaker {
 
   /** Go on with the sentence it stopped in, from its beginning. */
   resume(): void {
-    if (this.status.at && this.status.state === 'paused') this.say(this.status.at)
+    const { at, state } = this.status
+    if (!at || state !== 'paused') return
+    if (this.over) { this.over = false; this.onward() } else this.say(at)
   }
 
   toggle(): void {
@@ -100,6 +107,7 @@ export class Speaker {
     if (!at || state === 'off') return
     const next = this.script.beside(at, step)
     if (next === 'wait' || !next) return
+    this.over = false
     if (state === 'paused') this.tell({ at: next })
     else this.say(next)
   }
@@ -175,10 +183,11 @@ export class Speaker {
       this.sleep = null
       this.sleepAt = Infinity
       // Going on later begins with what comes next.
+      this.over = next === 'wait'
       this.tell({ state: 'paused', at: next && next !== 'wait' ? next : at, slept: true })
       return
     }
-    if (next === 'wait') { this.quiet(); this.tell({ state: 'waiting' }); return }
+    if (next === 'wait') { this.quiet(); this.tell({ state: 'waiting', slept: false }); return }
     if (next) this.say(next)
     else this.stop()
   }

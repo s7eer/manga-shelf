@@ -17,6 +17,9 @@ interface Props {
   onFind(): void
   speaking: boolean
   onVoice(): void
+  /** While it is read aloud: the keys of the voice in place of the slider, and what it says in place of the time left. */
+  voiceKeys: ReactNode
+  voiceNote: ReactNode
   arabic: NovelArabicControls
   /** Which panel is open over the bar. */
   panel: 'look' | 'voice' | null
@@ -46,10 +49,10 @@ export function NovelDock(props: Props) {
       <button type="button" className="dock-button" id="novel-contents" title="Contents (C)" aria-haspopup="dialog" onClick={props.onContents}><Icon name="contents" /><span className="sr-only">Contents</span></button>
       <button type="button" className="dock-button" id="novel-find" title="Find in this chapter (Ctrl+F)" aria-pressed={props.finding} onClick={props.onFind}><Icon name="find" /><span className="sr-only">Find in this chapter</span></button>
       <div className="reader-center">
-        <Seek percent={props.percent} rtl={rtl} onSeek={props.onSeek} />
-        <p className="reader-counter" id="counter"><b data-testid="novel-percent">{props.percent}%</b> <span data-testid="novel-left">{props.left}</span></p>
+        {props.voiceKeys ?? <Seek percent={props.percent} rtl={rtl} onSeek={props.onSeek} />}
+        <p className="reader-counter" id="counter"><b data-testid="novel-percent">{props.percent}%</b> <span data-testid="novel-left">{props.voiceNote ?? props.left}</span></p>
       </div>
-      <button type="button" className="dock-button" id="novel-voice" aria-pressed={props.speaking} aria-expanded={panel === 'voice'} title="Read aloud (R)" onClick={props.onVoice}><Icon name="voice" /><span className="sr-only">Read aloud</span></button>
+      <button type="button" className="dock-button" id="novel-voice" aria-pressed={props.speaking} aria-expanded={panel === 'voice'} title={props.speaking ? 'Speed, voice and timer' : 'Read aloud (R)'} onClick={props.onVoice}><Icon name="voice" /><span className="sr-only">Read aloud</span></button>
       <button type="button" className={`dock-button translate-button${arabic.working ? ' is-working' : ''}`} id="translate" aria-pressed={arabic.visible} disabled={arabic.already} title={translate} onClick={arabic.press}>
         <Icon name="translate" /><span className="sr-only">Translate</span>
       </button>

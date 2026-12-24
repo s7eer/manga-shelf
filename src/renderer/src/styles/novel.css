@@ -83,8 +83,6 @@
 .reader-option .seg button.novel-paper[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--text); }
 .reader-option .seg button.novel-paper:hover { border-color: var(--muted); }
 
-.novel-voice-keys { display: flex; align-items: center; gap: var(--s1); }
-.novel-voice-keys p { margin-inline-start: var(--s2); color: var(--soft); font-size: var(--t-plate); }
 .novel-voice-hint { color: var(--soft); font-size: var(--t-plate); line-height: 1.5; }
 .novel-onward svg { transform: scaleX(-1); }
 
