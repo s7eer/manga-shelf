@@ -165,7 +165,8 @@ describe('page addresses', () => {
         const chapterUrl = `https://a.test/c/${chapter}`
         await lists.write({ chapterUrl, images: pages(before) })
         const yesterday = Date.now() / 1000 - 86_400
-        for (const name of readdirSync(directory)) utimesSync(join(directory, name), yesterday, yesterday)
+        // The list of the round before may still be on its way to the disk, under another name.
+        for (const name of readdirSync(directory).filter((file) => file.endsWith('.json'))) utimesSync(join(directory, name), yesterday, yesterday)
         const { service, site } = setUp(async () => answer(''))
         let giveAnswer = (): void => {}
         site.chapterPages = async () => { site.asked++; await new Promise<void>((resolve) => { giveAnswer = resolve }); return { chapterUrl, images: pages(now), sizes: [] } }
