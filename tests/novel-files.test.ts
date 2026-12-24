@@ -57,7 +57,7 @@ describe('the text of a page', () => {
     expect(cut.length).toBeGreaterThan(4)
     expect(cut.every((block) => 't' in block && block.t.length <= 20_000)).toBe(true)
     const started = performance.now()
-    for (const hostile of ['<a href="'.repeat(30_000), '<'.repeat(200_000), '<p '.repeat(60_000), '<script>'.repeat(30_000), '<!--'.repeat(60_000), `<b>${'<i>'.repeat(50_000)}x`]) blocks(hostile)
+    for (const hostile of ['<a href="'.repeat(30_000), '<'.repeat(200_000), '<p '.repeat(60_000), '<script>'.repeat(30_000), '<!--'.repeat(60_000), `<b>${'<i>'.repeat(50_000)}x`, '<blockquote>x'.repeat(60_000), '<p>x</q>'.repeat(60_000)]) blocks(hostile)
     expect(performance.now() - started).toBeLessThan(3000)
   })
 
