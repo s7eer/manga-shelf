@@ -3,6 +3,7 @@ import type { SourceChapter, SourceId, SourceMangaDetails } from '../../../share
 import { siteChapters } from '../../../shared/web-series'
 import { hasBackend, useLibrary } from '../state/library'
 import { pagesAhead } from './chapter-ahead'
+import { useNewerPages } from './newer-pages'
 
 /** Some sites hand out picture addresses that stop working after a while. */
 const KEEP_MS = 10 * 60_000
@@ -82,7 +83,7 @@ export function useWebChapter(sourceId: SourceId, chapterUrl: string): WebChapte
   // A chapter that was fetched ahead, or is in the strip already, is there in the first frame.
   const current = images?.url === chapterUrl ? images.list : attempt === 0 ? keptList(chapterUrl) : null
   return {
-    images: current,
+    images: useNewerPages(chapterUrl, current),
     error: error?.url === chapterUrl ? error.message : null,
     loading: loading || (!current && error?.url !== chapterUrl),
     retry

@@ -259,6 +259,11 @@ const api: MangaShelfApi = {
     ipcRenderer.on('sources:picture-size', handler)
     return () => ipcRenderer.removeListener('sources:picture-size', handler)
   },
+  onChapterPages: (listener) => {
+    const handler = (_event: unknown, pages: SourceChapterPages) => listener(pages)
+    ipcRenderer.on('sources:pages-changed', handler)
+    return () => ipcRenderer.removeListener('sources:pages-changed', handler)
+  },
   getSitePictureStats: () => ipcRenderer.invoke('sources:picture-stats') as Promise<EnhanceCacheStats>,
   clearSitePictures: () => ipcRenderer.invoke('sources:clear-pictures') as Promise<EnhanceCacheStats>,
   downloadSourceChapter: (request: SourceDownloadRequest) =>

@@ -155,6 +155,40 @@ describe('page addresses', () => {
     }
   })
 
+  it('that are more by now follow a moment later, and count for Enhance as well', async () => {
+    vi.useRealTimers()
+    const directory = mkdtempSync(join(tmpdir(), 'web-chapters-'))
+    const lists = new PageLists(directory)
+    try {
+      const pages = (count: number): string[] => Array.from({ length: count }, (_, n) => `https://pictures.test/t1/${n + 1}.jpg`)
+      for (const [chapter, before, now, told] of [['grown', 2, 3, true], ['same', 2, 2, false]] as const) {
+        const chapterUrl = `https://a.test/c/${chapter}`
+        await lists.write({ chapterUrl, images: pages(before) })
+        const yesterday = Date.now() / 1000 - 86_400
+        for (const name of readdirSync(directory)) utimesSync(join(directory, name), yesterday, yesterday)
+        const { service, site } = setUp(async () => answer(''))
+        let giveAnswer = (): void => {}
+        site.chapterPages = async () => { site.asked++; await new Promise<void>((resolve) => { giveAnswer = resolve }); return { chapterUrl, images: pages(now), sizes: [] } }
+        service.lists = lists
+        const news: string[][] = []
+        service.onPagesChanged = ({ images }) => news.push(images)
+        const known = await service.chapterPages('mangadex', chapterUrl, true)
+        expect(known.ok && known.value.images).toHaveLength(before)
+        // Enhance and translation name a page by its number: they wait for the same list the reader is about to show.
+        const enhance = service.findChapterPages(chapterUrl)
+        await vi.waitFor(() => expect(site.asked).toBe(1))
+        giveAnswer()
+        expect(await enhance).toHaveLength(now)
+        expect(news.map((images) => images.length)).toEqual(told ? [now] : [])
+        expect(site.asked).toBe(1)
+      }
+      await lists.clear()
+      expect(await lists.read('https://a.test/c/grown')).toBeNull()
+    } finally {
+      rmSync(directory, { recursive: true, force: true })
+    }
+  })
+
   it('come with the sizes the site stated', async () => {
     const { service } = setUp(async () => answer(''))
     const list = await service.chapterPages('mangadex', 'https://a.test/c/1')

@@ -200,6 +200,8 @@ export interface SourceApi {
   pictureSizes(urls: string[]): Promise<KnownSize[]>
   /** The size of a wanted picture, as soon as it is known. */
   onPictureSize(listener: (size: PictureSize) => void): () => void
+  /** The pages of a chapter that was opened with an earlier day's list, when there are more or fewer of them by now. */
+  onChapterPages(listener: (pages: SourceChapterPages) => void): () => void
   /** Pictures of sites kept on this computer. */
   getSitePictureStats(): Promise<EnhanceCacheStats>
   clearSitePictures(): Promise<EnhanceCacheStats>

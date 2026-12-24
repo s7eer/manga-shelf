@@ -19,9 +19,13 @@ const cover = drawPng(480, 720, (x, y) => [40 + y / 6, 60, 120])
 const huge = drawPng(3000, 4400, (x, y) => [180, 60 + x / 40, 40])
 const PAGES = 12
 const works = ['Alpha', 'Bravo', 'Charlie', 'Delta', 'Echo', 'Foxtrot', 'Golf', 'Hotel'].map((name) => ({ slug: `silver-${name.toLowerCase()}`, title: `Silver ${name}` }))
-/** Two works have an enormous original: Bravo beside a copy that fits, Charlie alone. */
+/** Three works have an enormous original: Bravo beside a copy that fits, Charlie alone, and Delta as WebP, which only the window can open. */
 const coverOf = ({ slug }) => slug === 'silver-bravo' ? `src="/covers/blank.gif" data-srcset="https://fake-site.com/covers/${slug}-480.png 480w, https://fake-site.com/covers/${slug}-6400.png 6400w"`
-  : slug === 'silver-charlie' ? `src="/covers/${slug}-huge.png"` : `src="/covers/${slug}.png"`
+  : slug === 'silver-charlie' ? `src="/covers/${slug}-huge.png"` : slug === 'silver-delta' ? `src="/covers/${slug}-huge.webp"` : `src="/covers/${slug}.png"`
+/** Made by the app's own window, once it is there. */
+let hugeWebp = Buffer.alloc(0)
+/** The site cannot be reached at all. */
+let unreachable = false
 
 let asked = []
 /** What goes wrong with a picture: 'silent', 'words' (a web page instead), 'gone', 'half' (the line breaks). Once, unless it stays. */
@@ -31,6 +35,7 @@ let pace = 0
 const pictures = (part) => asked.filter(({ path }) => path.includes(part))
 const server = createServer((request, response) => {
   const { pathname: path } = new URL(request.url, 'https://fake-site.com')
+  if (unreachable) return request.socket.destroy()
   const html = (body) => { response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); response.end(`<html><head><meta property="og:site_name" content="Fake Site"></head><body>${body}</body></html>`) }
   const [, kind, slug, chapter] = path.split('/')
   if (kind === 'covers' || kind === 'scans') {
@@ -42,10 +47,10 @@ const server = createServer((request, response) => {
     if (wrong?.what === 'silent') return
     if (wrong?.what === 'words') return html('Too many requests')
     if (wrong?.what === 'gone') { response.writeHead(404); return response.end() }
-    const whole = kind === 'scans' ? scan : /huge|6400/.test(path) ? huge : cover
+    const whole = kind === 'scans' ? scan : /webp/.test(path) ? hugeWebp : /huge|6400/.test(path) ? huge : cover
     const from = Number(/bytes=(\d+)-/.exec(note.range ?? '')?.[1] ?? 0)
     const bytes = whole.subarray(from)
-    response.writeHead(from ? 206 : 200, { 'content-type': 'image/png', 'content-length': bytes.length, etag: '"same"', ...(from ? { 'content-range': `bytes ${from}-${whole.length - 1}/${whole.length}` } : {}) })
+    response.writeHead(from ? 206 : 200, { 'content-type': /webp/.test(path) ? 'image/webp' : 'image/png', 'content-length': bytes.length, etag: '"same"', ...(from ? { 'content-range': `bytes ${from}-${whole.length - 1}/${whole.length}` } : {}) })
     const until = wrong?.what === 'half' ? bytes.length / 2 : bytes.length
     let at = 0
     const step = () => {
@@ -109,11 +114,26 @@ const light = async (number, part) => {
 }
 
 /* ---------- covers ---------- */
+hugeWebp = Buffer.from(await page.evaluate(async () => {
+  const canvas = new OffscreenCanvas(3000, 4400)
+  const ctx = canvas.getContext('2d')
+  ctx.fillStyle = '#2b5d74'
+  ctx.fillRect(0, 0, 3000, 4400)
+  const bytes = new Uint8Array(await (await canvas.convertToBlob({ type: 'image/webp', quality: 0.8 })).arrayBuffer())
+  return btoa(Array.from(bytes, (byte) => String.fromCharCode(byte)).join(''))
+}), 'base64')
+trouble.set('/covers/silver-echo.png', { what: 'gone', stays: true })
 await openSite()
-await page.waitForFunction(() => { const covers = [...document.querySelectorAll('.work-cover img')]; return covers.length > 5 && covers.every((image) => image.complete && image.naturalWidth > 0) }, null, { timeout: 15000 })
+const covers = () => page.waitForFunction(() => { const images = [...document.querySelectorAll('.work-cover img')]; return images.length > 5 && images.every((image) => image.complete && image.naturalWidth > 0) }, null, { timeout: 15000 })
+const widthOf = (name) => page.locator(`.work:has-text("Silver ${name}") .work-cover img`).evaluateAll((images) => images[0]?.naturalWidth ?? 0)
+await covers()
 ok(pictures('bravo-480').length === 1 && !pictures('6400').length, 'of several sizes of a cover the fitting one is fetched, not the original')
-const widths = await page.locator('.work-cover img').evaluateAll((images) => images.map((image) => image.naturalWidth))
-ok(pictures('charlie-huge').length === 1 && Math.max(...widths) <= 720, `a cover that only comes enormous is shown as a small copy (widths ${[...new Set(widths)].join(', ')}, the original has 3000)`)
+ok(pictures('charlie-huge').length === 1 && await widthOf('Charlie') <= 720, `a cover that only comes enormous is shown as a small copy (${await widthOf('Charlie')} wide, the original has 3000)`)
+ok(await widthOf('Delta') === 3000 && pictures('delta-huge').length === 1, 'one of a kind that only the window can open comes as it is the first time')
+ok(await widthOf('Echo') === 0, 'a cover that is not there leaves its place to the title')
+trouble.clear()
+await page.evaluate(() => window.dispatchEvent(new Event('online')))
+ok(await page.waitForFunction(() => [...document.querySelectorAll('.work')].find((card) => /Echo/.test(card.textContent))?.querySelector('img')?.naturalWidth > 0, null, { timeout: 5000 }).then(() => true, () => false), 'and comes by itself when the network returns')
 await shot(page, 'site-pictures-covers')
 await page.click('.work:has-text("Silver Alpha")')
 await page.waitForSelector('.source-chapter-open')
@@ -214,12 +234,25 @@ asked = []
 ;({ app, page } = await launchApp({ userData: USER_DATA, env }))
 page.on('pageerror', (error) => errors.push(error.message))
 await openSite()
-await page.waitForFunction(() => document.querySelectorAll('.work-cover img').length > 5 && [...document.querySelectorAll('.work-cover img')].every((image) => image.complete && image.naturalWidth > 0))
+await covers()
+ok(await widthOf('Delta') === 480, `the enormous WebP is shown from the copy made last time (${await widthOf('Delta')} wide)`)
 await page.click('.work:has-text("Silver Alpha")')
 await openChapter(4)
 const later = await whole('1,2')
 ok(later !== null && !pictures('/covers/').length && !pictures('chapter-4/1.png').length && !pictures('chapter-4/2.png').length, `after a restart covers and pages come from the disk as well (${later} ms)`)
-await leave()
+await page.waitForTimeout(700) // The place in the chapter is saved a moment later.
+await app.close()
+
+/* ---------- no connection ---------- */
+unreachable = true
+;({ app, page } = await launchApp({ userData: USER_DATA, env }))
+page.on('pageerror', (error) => errors.push(error.message))
+await page.click('[data-testid=topbar-browse]')
+await page.click('[data-testid=site-reading] .row:has-text("Silver Alpha")')
+const alone = await whole('1,2')
+ok(alone !== null, `a chapter that was opened before can be read while its site cannot be reached (${alone} ms)`)
+unreachable = false
+await page.keyboard.press('Escape')
 
 /* ---------- settings ---------- */
 await openSettings(page, 'reading')

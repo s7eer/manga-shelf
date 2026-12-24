@@ -83,11 +83,14 @@ export class SourceService {
   private readonly pageLists = new Map<string, PageList>()
   /** Page addresses that stopped working, and where the page is now. */
   private readonly moved = new Map<string, string>()
-  private readonly renewing = new Map<PageList, Promise<void>>()
   /** Fetches and keeps the pictures (web-pictures.ts). Without it each one is fetched anew, as the unit tests do. */
   pictures: WebPictures | null = null
   /** Page lists from earlier days (page-lists.ts). */
   lists: PageLists | null = null
+  /** Told when a chapter was opened with such a list, and its site has more or fewer pages by now. */
+  onPagesChanged: ((pages: SourceChapterPages) => void) | null = null
+  /** Chapters being asked for: one request each, whoever wants to know. */
+  private readonly asking = new Map<string, Promise<LookupResult<SourceChapterPages>>>()
   /** Image hosts seen in a site's own answers, so its pictures load through that site. */
   private readonly imageHosts = new Map<string, SourceConnector>()
   private readonly saved: SavedPages | undefined
@@ -235,7 +238,16 @@ export class SourceService {
     const known = this.pageLists.get(key)
     const age = known ? Date.now() - known.at : Infinity
     if (known && age < PAGES_TTL_MS) return { ok: true, value: known.value }
-    const asked = this.run(async () => {
+    const asked = this.askPages(key, connector, chapterUrl)
+    if (!known || !atOnce || age >= PAGES_KNOWN_MS) return asked
+    void asked.then((fresh) => {
+      if (fresh.ok && fresh.value.images.length && fresh.value.images.length !== known.value.images.length) this.onPagesChanged?.(fresh.value)
+    })
+    return { ok: true, value: known.value }
+  }
+
+  private askPages(key: string, connector: SourceConnector, chapterUrl: string): Promise<LookupResult<SourceChapterPages>> {
+    const running = this.asking.get(key) ?? this.run(async () => {
       const value = await connector.chapterPages(chapterUrl)
       // A chapter without pages may be locked for now: it is asked for again.
       if (value.images.length) {
@@ -243,8 +255,9 @@ export class SourceService {
         void this.lists?.write(value)
       }
       return value
-    })
-    return known && atOnce && age < PAGES_KNOWN_MS ? { ok: true, value: known.value } : asked
+    }).finally(() => { this.asking.delete(key) })
+    this.asking.set(key, running)
+    return running
   }
 
   /** Remember a chapter's addresses. Pages that are still wanted under an older address are found at the new one. */
@@ -297,11 +310,9 @@ export class SourceService {
     const entry = [...this.pageLists].find(([, list]) => list.value.images.includes(address))
     if (!entry || Date.now() - entry[1].at < after) return
     const [key, list] = entry
-    const running = this.renewing.get(list) ?? list.connector.chapterPages(list.value.chapterUrl)
-      .then((value) => this.keepList(key, { ...list, at: Date.now(), value: value.images.length ? value : list.value }))
-      .catch(() => {}).finally(() => { this.renewing.delete(list) })
-    this.renewing.set(list, running)
-    await running
+    const fresh = await this.askPages(key, list.connector, list.value.chapterUrl)
+    // Without an answer the chapter is not asked for again by every one of its pages.
+    if (!fresh.ok || !fresh.value.images.length) list.at = Date.now()
   }
 
   /** Of these pictures, the ones that have to come from their site: the pages of a saved chapter are here. */
@@ -363,7 +374,11 @@ export class SourceService {
     } catch {
       return null
     }
-    for (const { at, value } of this.pageLists.values()) if (value.chapterUrl === chapterUrl && Date.now() - at < PAGES_TTL_MS) return value.images
+    // The list the reader has open, or the one that is about to replace it: a page's number has to mean the same page there and here.
+    for (const [key, { value }] of this.pageLists) if (value.chapterUrl === chapterUrl) {
+      const asked = await this.asking.get(key)
+      return asked?.ok && asked.value.images.length ? asked.value.images : value.images
+    }
     const matching: SourceConnector[] = []
     const rest: SourceConnector[] = []
     for (const connector of this.connectors.values()) {

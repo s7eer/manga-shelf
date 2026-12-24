@@ -1,5 +1,5 @@
 /** Pictures of sites on disk: whole ones only, the oldest out first, never more than a share of the free drive. */
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -75,12 +75,18 @@ describe('pictures of sites on disk', () => {
     expect(bytes).toBeLessThanOrEqual(capBytes)
   })
 
-  it('are cleared on demand, together with what a stopped write left', async () => {
-    writeFileSync(join(directory, 'abc.1.part'), 'x')
+  it('are cleared on demand, together with what a stopped write left, and nothing else is touched', async () => {
+    const name = 'a'.repeat(40)
+    writeFileSync(join(directory, `${name}.1.part`), 'x')
+    writeFileSync(join(directory, name), '')
+    mkdirSync(join(directory, 'somebody'))
+    writeFileSync(join(directory, 'somebody', 'notes.txt'), 'x')
+    writeFileSync(join(directory, 'notes.txt'), 'x')
     const store = make()
     await store.write('1', jpeg(800, 1200, 5000))
     expect(await store.clear()).toMatchObject({ bytes: 0, count: 0 })
-    expect(files()).toEqual([])
+    expect(files()).toEqual(['notes.txt', 'somebody'])
+    expect(readdirSync(join(directory, 'somebody'))).toEqual(['notes.txt'])
   })
 
   it('do without a folder that cannot be written', async () => {

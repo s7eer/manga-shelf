@@ -43,6 +43,10 @@ export class PageLists {
     }
   }
 
+  async clear(): Promise<void> {
+    await fsp.rm(this.directory, { recursive: true, force: true }).catch(() => {})
+  }
+
   /** Remember a chapter. When that is not possible, its site is asked next time, as always. */
   async write(value: SourceChapterPages): Promise<void> {
     const file = this.fileFor(value.chapterUrl)

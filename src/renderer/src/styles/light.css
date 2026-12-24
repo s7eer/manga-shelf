@@ -8,7 +8,7 @@
 :root[data-light] { --quick: 0s; --move: 0s; --settle: 0s; }
 
 /* No soft shadows. The named ones draw a thin line, not a shadow. */
-[data-light] :not(.mark, .panel, .book-spine, .page-scrubber-tick) { box-shadow: none !important; }
+[data-light] :not(.mark, .panel, .book-spine, .page-scrubber-tick, .source-state) { box-shadow: none !important; }
 [data-light] :is(.cover-name, .following-fallback, .source-cover-name) { text-shadow: none; }
 [data-light] .panel-art img { filter: none; opacity: .45; }
 [data-light] .panel[aria-pressed="true"] .panel-art img { opacity: 1; }
