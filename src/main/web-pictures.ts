@@ -23,10 +23,11 @@ export const RANK = { cover: 500, enhance: 600, download: 900 } as const
 
 /**
  * Pictures of one host on their way together. Pages follow each other: the fewer share the line, the sooner the nearest
- * is whole. Covers are small and wanted all at once, and a browser asks today's sites for more than this. (On a site
- * with the older HTTP/1.1, Chromium itself never opens more than six connections.)
+ * is whole. Covers are small and wanted all at once, and a browser asks today's sites for more than this.
  */
 const TOGETHER = { pages: 3, covers: 8, downloads: 4 } as const
+/** To a site of the older kind (HTTP/1.1) Chromium lets only so many requests out at once; the others wait inside it and look silent. */
+const CONNECTIONS = 6
 /** While a page on screen is on its way, one more picture may join it each time this long has passed. */
 const JOIN_MS = 2000
 /** A picture that sent nothing for this long is not using the line, so the next one may go. */
@@ -293,6 +294,7 @@ export class WebPictures {
     const moving = jobs.filter((job) => job.requests.size && now - job.heard < SILENT_MS)
     const shown = moving.filter((job) => job.rank === 0)
     let others = moving.length - shown.length
+    const silent = jobs.some((job) => job.requests.size && now - job.heard >= SILENT_MS)
     const waiting = jobs.filter((job) => !job.done && !job.requests.size && job.notBefore <= now).sort((a, b) => a.rank - b.rank || a.order - b.order)
     for (const job of waiting) {
       if (gentle > now && shown.length + others > 0) return
@@ -303,7 +305,7 @@ export class WebPictures {
       }
       const together = job.rank < RANK.cover ? TOGETHER.pages : job.rank < RANK.download ? TOGETHER.covers : TOGETHER.downloads
       const joining = shown.length ? Math.floor((now - Math.min(...shown.map((page) => page.begun))) / JOIN_MS) : Infinity
-      if (others >= Math.min(together, joining)) return
+      if (others >= Math.min(together, joining) || (silent && shown.length + others >= CONNECTIONS)) return
       this.ask(job)
       others++
     }
@@ -312,8 +314,12 @@ export class WebPictures {
   /** Four times a second while something is on its way: who has gone quiet? */
   private watch(): void {
     const now = clock()
+    const moving = new Map<string, number>()
+    for (const { host, requests, heard } of this.jobs.values()) if (requests.size && now - heard < SILENT_MS) moving.set(host, (moving.get(host) ?? 0) + 1)
     for (const job of [...this.jobs.values()]) {
       if (!job.requests.size) continue
+      // The line is full: a silent one may only be waiting for its turn, so its time does not run.
+      if (job.rank > 0 && (moving.get(job.host) ?? 0) >= CONNECTIONS) job.heard = Math.max(job.heard, now - SILENT_MS)
       const quiet = now - job.heard
       if (now - job.begun > LONGEST_MS) this.fail(job, new LookupError('timeout'))
       else if (quiet > GIVE_UP_MS) this.again(job, new LookupError('timeout'))

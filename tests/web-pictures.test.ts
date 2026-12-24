@@ -362,6 +362,56 @@ describe('a site that does not answer', () => {
   })
 })
 
+describe('a site of the older kind, that is asked by six connections at most', () => {
+  /** Lets six requests out; the others wait here, as they do in the browser's own network code. */
+  class OldSite extends Site {
+    out = 0
+    private readonly waiting: (() => void)[] = []
+    override open: WebPicturesOptions['open'] = (url, { signal, headers }) => new Promise((resolve, reject) => {
+      const go = (): void => {
+        if (signal.aborted) return
+        this.out++
+        this.asked.push(new Asked(url, headers, signal, resolve, reject))
+      }
+      signal.addEventListener('abort', () => reject(new DOMException('stopped', 'AbortError')))
+      if (this.out < 6) go()
+      else this.waiting.push(go)
+    })
+    /** One picture has arrived, and its connection takes the next request. */
+    async finish(asked: Asked, bytes: Uint8Array): Promise<void> {
+      asked.send(bytes).end()
+      this.out--
+      await settle()
+      for (let next = this.waiting.shift(); next && this.out < 6; next = this.waiting.shift()) next()
+      await settle()
+    }
+  }
+
+  it('is not taken for silent while its line is full, and no cover is given up or asked for twice', async () => {
+    const old = new OldSite()
+    site = old
+    const pictures = make()
+    const covers = await Promise.all(Array.from({ length: 14 }, async (_, n) => watch(await pictures.response(at(`c${n + 1}.jpg`)))))
+    await settle()
+    const bytes = jpeg(800, 1200, 60_000)
+    let done = 0
+    // Every cover takes nine seconds: longer than anyone would wait for a silent site, but something arrives all the time.
+    for (let second = 0; done < 14 && second < 60; second++) {
+      for (const asked of old.asked.slice(done)) {
+        const at = (asked as Asked & { at?: number }).at ?? 0
+        if (at === 0) { asked.answer({ 'content-length': '60000' }); await settle() }
+        Object.assign(asked, { at: at + 1 })
+        if (at + 1 < 9) asked.send(bytes.subarray(at * 5000, (at + 1) * 5000))
+        else { await old.finish(asked, bytes.subarray(at * 5000)); done++ }
+      }
+      await pass(1000)
+    }
+    expect(covers.filter(({ seen }) => seen.failed)).toHaveLength(0)
+    expect(covers.filter(({ seen }) => seen.done)).toHaveLength(14)
+    expect(old.asked).toHaveLength(14)
+  })
+})
+
 describe('a picture that stops half way', () => {
   const picture = jpeg(800, 1200, 50_000)
 
