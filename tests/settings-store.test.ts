@@ -268,6 +268,34 @@ test('settings of a newer version stay in the file, and are never shown to the w
   }
 })
 
+test('settings that got another shape in a newer version are no damage, and are still there afterwards', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'manga-settings-'))
+  try {
+    const newer = {
+      gpuAcceleration: 'auto', autoImportFolder: ['D:\\New', 'E:\\New'], webDownloadFolder: 'D:\\Saved', upscaleModel: { name: 'x' },
+      translate: { style: 'saudi', notes: '', font: 'baloo', size: 'medium', engine: 'new' }, anilistToken: 'QUJDREVGR0hJSktMTU5PUA=='
+    }
+    for (const name of ['settings.json', 'settings.json.bak']) writeFileSync(join(directory, name), JSON.stringify(newer))
+    const store = new SettingsStore(directory)
+    expect(store.load()).toMatchObject({ gpuAcceleration: false, webDownloadFolder: 'D:\\Saved', translate: { style: 'saudi' } })
+    expect(store.takeNotice()).toBeUndefined()
+    expect(readdirSync(directory).some((name) => name.includes('.corrupt-'))).toBe(false)
+    store.setAutoUpdate(false)
+    const saved = () => JSON.parse(readFileSync(store.file, 'utf8'))
+    expect(saved()).toEqual({ ...newer, autoUpdate: false, autoLookupOnline: true })
+    // What is chosen here stands, and the sign-in leaves with the sign-out.
+    store.setAutoImportFolder('F:\\Mine')
+    store.setAniListTokenBlob(null)
+    expect(saved()).toMatchObject({ autoImportFolder: 'F:\\Mine', gpuAcceleration: 'auto' })
+    expect(saved()).not.toHaveProperty('anilistToken')
+    // Something else altogether is damage.
+    writeFileSync(store.file, '[1]')
+    expect(new SettingsStore(directory).load().webDownloadFolder).toBe('D:\\Saved')
+  } finally {
+    rmSync(directory, { recursive: true, force: true })
+  }
+})
+
 test('signing out leaves no copy of the sign-in, not even in a damaged file that was kept', () => {
   const directory = mkdtempSync(join(tmpdir(), 'manga-settings-'))
   const secret = 'QUJDREVGR0hJSktMTU5PUA=='
