@@ -16,6 +16,8 @@
 
 /* From the rail to the edge of the window: the frame of the other pages is taken back. */
 .home { --in: var(--s5); --out: clamp(20px, 2.4cqw, 44px); container-type: inline-size; overflow-x: clip; margin: calc(var(--s6) * -1) calc(clamp(20px, 3vw, 44px) * -1) 0 calc(var(--s5) * -1); }
+/* The heights follow the width. Without a place kept for it, a scroll bar that comes makes the page shorter, and so goes again. */
+html:has(.home) { scrollbar-gutter: stable; }
 .home:has(> .hero) { padding-block-start: var(--s6); }
 .home > :is(.hero, .following) { margin-inline: var(--in) var(--out); }
 .home > .following { margin-block-start: var(--s6); }

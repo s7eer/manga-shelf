@@ -122,6 +122,16 @@ for (const [width, height] of [[1280, 720], [1000, 700], [820, 700]]) {
   })
   ok(over.wide <= 0 && over.inside && !over.resume, `at ${width} x ${height} nothing runs out of the page or lies on something else (${JSON.stringify(over)})`)
 }
+// The heights follow the width: a scroll bar that comes and goes must not set the page trembling.
+await page.evaluate(() => { document.querySelector('.library').style.display = 'none' })
+let trembling = []
+for (let height = 420; height <= 900; height += 24) {
+  await app.evaluate(({ BrowserWindow }, tall) => BrowserWindow.getAllWindows()[0].setContentSize(1300, tall), height)
+  const seen = await page.evaluate(async () => { const all = new Set(); for (let turn = 0; turn < 9; turn++) { await new Promise((next) => requestAnimationFrame(next)); if (turn > 3) all.add(`${document.documentElement.clientWidth} ${document.querySelector('.lead').getBoundingClientRect().height}`) } return all.size })
+  if (seen > 1) trembling.push(height)
+}
+ok(trembling.length === 0, `the page stands still at every height of the window${trembling.length ? `, not at ${trembling.join(', ')}` : ''}`)
+await page.evaluate(() => { document.querySelector('.library').style.display = '' })
 await size(1600, 1000)
 await page.focus('#resume'); await page.keyboard.press('Tab'); await page.keyboard.press('Tab')
 ok(await page.evaluate(() => document.activeElement.matches('.tile, .hero-book')), 'the keyboard goes from the book to the wall')
