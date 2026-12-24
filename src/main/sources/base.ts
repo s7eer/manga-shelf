@@ -70,6 +70,8 @@ export interface SourceConnector {
 
 /** Nothing for this long is a timeout; as long as something arrives, a request may take its time. */
 const DEFAULT_TIMEOUT_MS = 20_000
+/** A page that has not begun to answer after this long is asked for a second time beside the first. Slow sites need two or three seconds. */
+const ASK_AGAIN_MS = 6000
 const DEFAULT_MIN_INTERVAL_MS = 350
 const DEFAULT_IMAGE_CONCURRENCY = 4
 const DEFAULT_MAX_RETRIES = 2
@@ -248,7 +250,7 @@ export abstract class BaseConnector implements SourceConnector {
           timer = setTimeout(() => controller.abort(), this.timeoutMs)
         }
         try {
-          const response = await this.fetcher(target, {
+          const response = await this.firstAnswer(target, {
             signal: controller.signal,
             ...init,
             headers: { ...this.greeting(), ...init.headers }
@@ -273,6 +275,33 @@ export abstract class BaseConnector implements SourceConnector {
       }
     }
     throw lastError instanceof LookupError ? lastError : new LookupError(classifyError(lastError))
+  }
+
+  /**
+   * Some requests simply get lost. One without an answer is sent a second time beside the first, and whichever answers
+   * first is taken: a page of the site is never held up for the whole timeout, nor the ones that wait behind it.
+   */
+  private firstAnswer(url: string, init: Parameters<SourceFetcher>[1]): Promise<Response> {
+    if (init.method === 'POST') return this.fetcher(url, init)
+    return new Promise((resolve, reject) => {
+      const asked: AbortController[] = []
+      let failed = 0
+      const ask = (): void => {
+        const mine = new AbortController()
+        asked.push(mine)
+        this.fetcher(url, { ...init, signal: AbortSignal.any([init.signal, mine.signal]) }).then((response) => {
+          clearTimeout(second)
+          for (const other of asked) if (other !== mine) other.abort()
+          resolve(response)
+        }, (error: unknown) => {
+          if (++failed < asked.length) return
+          clearTimeout(second)
+          reject(error)
+        })
+      }
+      const second = setTimeout(ask, ASK_AGAIN_MS)
+      ask()
+    })
   }
 
   /** The address is on one of the site's own hosts, so another of them can stand in for it. A picture elsewhere stays where it is. */
