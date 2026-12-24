@@ -16,6 +16,8 @@ for (const folder of [USER_DATA, DOWNLOADS]) { rmSync(folder, { recursive: true,
 /** Grey noise cannot be packed, so a page is as heavy as a real one: about 700 KB. */
 const scan = drawPng(700, 1000, () => { const light = 130 + Math.floor(Math.random() * 110); return [light, light, light] })
 const cover = drawPng(480, 720, (x, y) => [40 + y / 6, 60, 120])
+/** A page of a strip, as tall as ten windows. */
+const tall = drawPng(700, 9000, (x, y) => [200, 90 + y / 90, 160])
 const huge = drawPng(3000, 4400, (x, y) => [180, 60 + x / 40, 40])
 const PAGES = 12
 const works = ['Alpha', 'Bravo', 'Charlie', 'Delta', 'Echo', 'Foxtrot', 'Golf', 'Hotel'].map((name) => ({ slug: `silver-${name.toLowerCase()}`, title: `Silver ${name}` }))
@@ -47,7 +49,7 @@ const server = createServer((request, response) => {
     if (wrong?.what === 'silent') return
     if (wrong?.what === 'words') return html('Too many requests')
     if (wrong?.what === 'gone') { response.writeHead(404); return response.end() }
-    const whole = kind === 'scans' ? scan : /webp/.test(path) ? hugeWebp : /huge|6400/.test(path) ? huge : cover
+    const whole = kind === 'scans' ? (slug === 'silver-foxtrot' ? tall : scan) : /webp/.test(path) ? hugeWebp : /huge|6400/.test(path) ? huge : cover
     const from = Number(/bytes=(\d+)-/.exec(note.range ?? '')?.[1] ?? 0)
     const bytes = whole.subarray(from)
     response.writeHead(from ? 206 : 200, { 'content-type': /webp/.test(path) ? 'image/webp' : 'image/png', 'content-length': bytes.length, etag: '"same"', ...(from ? { 'content-range': `bytes ${from}-${whole.length - 1}/${whole.length}` } : {}) })
@@ -214,6 +216,29 @@ trouble.clear()
 await page.click('[data-testid=page-failed] .reader-control')
 ok(await whole('1,2') !== null && await spread() === '1,2', 'the words on the page itself can be pressed too, without turning it')
 await leave()
+
+/* ---------- a strip ---------- */
+await page.keyboard.press('Escape')
+trouble.set('/scans/silver-foxtrot/chapter-1/1.png', { what: 'gone', stays: true })
+await page.click('.work:has-text("Silver Foxtrot")')
+await openChapter(1)
+await page.waitForSelector('.strip-chapter [data-testid=page-failed]')
+await nap(400)
+/** Of the words on pages that did not load: how many can be read in the window. */
+const readable = () => page.locator('.strip-chapter .page-failed').evaluateAll((all) => all.filter((words) => { const { top, bottom } = words.getBoundingClientRect(); return top > 0 && bottom < innerHeight }).length)
+ok(await readable() === 1, 'on a page as tall as ten windows the words stand in the window')
+await page.mouse.move(600, 400)
+for (let turn = 0; turn < 6; turn++) { await page.mouse.wheel(0, 500); await nap(60) }
+await nap(300)
+ok(await readable() === 1, 'and stay there while the strip moves')
+await shot(page, 'site-pictures-strip')
+trouble.clear()
+await page.locator('.strip-chapter .page-failed .reader-control').first().click()
+ok(await page.waitForFunction(() => document.querySelector('.strip-chapter .source-reader-image')?.naturalHeight === 9000, null, { timeout: 6000 }).then(() => true, () => false), 'pressing them brings the page')
+await leave()
+await page.keyboard.press('Escape')
+await page.click('.work:has-text("Silver Alpha")')
+await page.waitForSelector('.source-chapter-open')
 
 /* ---------- the second visit ---------- */
 await nap(500)

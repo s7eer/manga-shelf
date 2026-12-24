@@ -22,6 +22,8 @@
    the top as it arrives. On a long strip the words stay in view. */
 .page-waiting { position: absolute; inset: 0; display: grid; align-items: start; justify-items: center; background: var(--surface); }
 .page-waiting > * { position: sticky; top: 50%; margin-block: min(45%, 40vh) var(--s6); }
+/* "hidden" would hold what is on the sheet to the middle of the page; this lets it keep to the middle of the window. */
+.source-reader .page-button { overflow: clip; }
 .page-number { color: var(--edge); font: 400 var(--t-title)/1 var(--display); }
 .page-failed { display: grid; justify-items: center; gap: var(--s3); color: var(--soft); font: 600 var(--t-body)/1.35 var(--font); }
 .source-reader .reader-stage.is-loading { opacity: 1; }
