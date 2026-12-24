@@ -17,5 +17,5 @@ interface Props extends Omit<ImgHTMLAttributes<HTMLImageElement>, 'src' | 'alt' 
 }
 
 export const SitePicture = ({ url, size = 'card', ...rest }: Props) => (
-  <img ref={(element) => () => letGoOf(element)} src={webImageSrc(url, COVER[size])} alt="" draggable={false} decoding="async" {...rest} />
+  <img ref={(element) => () => letGoOf(element)} src={webImageSrc(url, COVER[size])} alt="" draggable={false} {...rest} />
 )

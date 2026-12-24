@@ -1,6 +1,6 @@
 /** Puts the pictures of sites (web-pictures.ts) into the app: where they are kept, who asks the sites, and what the window may say. */
 import { join } from 'node:path'
-import type { IpcMain } from 'electron'
+import { net, type IpcMain } from 'electron'
 import type { PictureSize } from '../shared/sources'
 import { shrinkPicture } from './cover-image'
 import { PageLists } from './page-lists'
@@ -23,7 +23,8 @@ export function registerWebPictures(ipcMain: IpcMain, options: { userData: strin
     nameOf: (url) => service.pictureName(url),
     onSize: options.tellSize,
     shrink: shrinkPicture,
-    backoffMs: options.backoffMs
+    backoffMs: options.backoffMs,
+    online: () => net.isOnline()
   })
   service.pictures = pictures
   service.lists = new PageLists(join(options.userData, 'web-chapters'))

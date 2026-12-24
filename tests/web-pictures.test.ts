@@ -280,6 +280,24 @@ describe('a site that does not answer', () => {
     expect(again.seen.done).toBe(true)
   })
 
+  it('is not asked again and again without a network, and the pages after it are tried again at the next turn', async () => {
+    let online = false
+    const pictures = make({ online: () => online })
+    const page = watch(await pictures.response(at('1.jpg')))
+    pictures.want([at('1.jpg')], [at('2.jpg')])
+    await settle()
+    site.last('1.jpg').fails('net::ERR_INTERNET_DISCONNECTED')
+    await settle()
+    expect(page.seen.failed).toBe(true)
+    site.last('2.jpg').fails('net::ERR_INTERNET_DISCONNECTED')
+    await pass(5000)
+    expect(site.paths).toEqual(['1.jpg', '2.jpg'])
+    online = true
+    pictures.want([], [at('2.jpg'), at('3.jpg')])
+    await settle()
+    expect(site.paths).toEqual(['1.jpg', '2.jpg', '2.jpg', '3.jpg'])
+  })
+
   it('may take its time as long as something arrives', async () => {
     const pictures = make()
     const page = watch(await pictures.response(at('1.jpg')))

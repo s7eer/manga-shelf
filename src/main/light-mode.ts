@@ -23,12 +23,12 @@ function pretended(app: App): Machine | null {
 
 export function registerLightMode(app: App, ipcMain: IpcMain, setting: { get(): LightChoice; set(choice: LightChoice): void }): void {
   const machine: Machine = pretended(app) ?? { processors: cpus().length, memoryGB: totalmem() / 1024 ** 3, card: null }
-  // A few milliseconds, long before the window asks.
-  if (machine.card === null) void hasCard(app).then((card) => { machine.card = card })
+  // Usually known long before the window asks; it asks a second time for the case that it was not.
+  const looked = machine.card === null ? hasCard(app).then((card) => { machine.card = card }) : Promise.resolve()
   const now = (): LightMode => lightMode(setting.get(), machine)
 
   ipcMain.on('light-mode:now', (event) => { event.returnValue = now().on })
-  ipcMain.handle('light-mode:get', now)
+  ipcMain.handle('light-mode:get', () => looked.then(now))
   ipcMain.handle('light-mode:set', (_event, choice: unknown) => {
     if (!isLightChoice(choice)) throw new Error('Invalid light mode')
     setting.set(choice)

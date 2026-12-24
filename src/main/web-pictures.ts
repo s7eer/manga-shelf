@@ -64,6 +64,8 @@ export interface WebPicturesOptions {
   shrink?(bytes: Uint8Array, width: number): Uint8Array | null
   /** First pause after an error of the site; it doubles each time. */
   backoffMs?: number
+  /** False when this computer has no network at all: then nothing is tried again and again. */
+  online?(): boolean
 }
 
 /** Someone a picture is handed to while it arrives. */
@@ -120,6 +122,8 @@ export class WebPictures {
   private readonly jobs = new Map<string, Job>()
   /** The reader's list by name: what is on screen (0), then what comes after it (1, 2, 3 ...). */
   private wanted = new Map<string, number>()
+  /** Pictures of the list that did not come although they may be there: they are tried again with the next list. */
+  private readonly missed = new Set<string>()
   /** Hosts that asked for patience: nothing before `until`, and one picture at a time before `gentle`. */
   private readonly patience = new Map<string, { until: number; gentle: number }>()
   private order = 0
@@ -197,7 +201,8 @@ export class WebPictures {
         this.leave(job)
       }
     }
-    for (const [name, url] of urls) if (!before.has(name) && !this.jobs.has(name)) void this.bring(name, url)
+    for (const [name, url] of urls) if ((!before.has(name) || this.missed.has(name)) && !this.jobs.has(name)) void this.bring(name, url)
+    this.missed.clear()
     this.pump()
   }
 
@@ -449,7 +454,9 @@ export class WebPictures {
     for (const control of job.requests) control.abort()
     job.requests.clear()
     const code = classifyError(error)
-    if (error instanceof Refused || code === 'human-check' || job.tries >= MOST_REQUESTS) {
+    const final = error instanceof Refused || code === 'human-check'
+    if (final || job.tries >= MOST_REQUESTS || (code === 'offline' && this.options.online?.() === false)) {
+      if (!final && job.listed) this.missed.add(job.name)
       this.fail(job, error)
       return
     }

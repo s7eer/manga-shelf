@@ -8,7 +8,11 @@ export const isLight = (): boolean => root?.hasAttribute('data-light') ?? false
 
 /** Before the first picture is drawn, so nothing changes on screen. */
 export function startLight(): void {
-  root?.toggleAttribute('data-light', window.mangaShelf?.startsLight?.() === true)
+  const { mangaShelf } = window
+  if (!mangaShelf) return
+  root?.toggleAttribute('data-light', mangaShelf.startsLight())
+  // On a slow start the PC had not been looked at to the end yet.
+  void mangaShelf.getLightMode().then(({ on }) => root?.toggleAttribute('data-light', on)).catch(() => {})
 }
 
 export async function chooseLight(choice: LightChoice): Promise<LightMode> {
