@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useLibrary, hasBackend } from './state/library'
-import { useWebShelfUpdates } from './state/web-library'
+import { useWebShelfUpdates } from './state/follow-checks'
+import { useSavedDownloads } from './state/saved-downloads'
+import { useEarlierQuestion } from './library/chapter-marks'
+import { useKinds } from './library/useKinds'
 import { isReading, useNav } from './state/nav'
 import { clearMotion, DOOR, play, prefersReducedMotion } from './state/motion'
 import { LibraryView } from './views/LibraryView'
@@ -27,6 +30,9 @@ export function App() {
   const { entry, stack, transition, back, home, navigate, replace } = useNav()
   const updates = useUpdates()
   useWebShelfUpdates()
+  useSavedDownloads()
+  useKinds()
+  useEarlierQuestion()
   const [adding, setAdding] = useState(false)
   const [reviewSeriesId, setReviewSeriesId] = useState<string | null>(null)
   const [aniListSeriesId, setAniListSeriesId] = useState<string | null>(null)

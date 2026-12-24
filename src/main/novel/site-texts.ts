@@ -1,0 +1,149 @@
+/**
+ * Texts of novel chapters that were read on a site, kept so that a chapter opens
+ * again at once and without a connection. Two folders: `read` is limited and
+ * forgets what was not opened for longest; `saved` holds downloaded chapters and
+ * is never cleaned by itself. A file that cannot be read counts as missing.
+ */
+import { createHash } from 'node:crypto'
+import { promises as fsp } from 'node:fs'
+import { join } from 'node:path'
+import { NOVEL_LIMITS, type NovelBlock, type NovelMark, type NovelText } from '../../shared/novel'
+import type { SourceChapter } from '../../shared/sources'
+import type { KeptList } from '../sources/base'
+
+/** About two thousand chapters. */
+const READ_BYTES = 60 * 1024 * 1024
+const LISTS_BYTES = 20 * 1024 * 1024
+
+const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
+const isText = (value: unknown): value is string => typeof value === 'string' && value.length > 0 && value.length <= NOVEL_LIMITS.blockChars
+
+function readBlock(raw: unknown): NovelBlock | null {
+  if (!isObject(raw)) return null
+  if (raw.k === 'break') return { k: 'break' }
+  if (raw.k === 'h') return isText(raw.t) ? { k: 'h', t: raw.t } : null
+  if (raw.k === 'img') {
+    if (typeof raw.src !== 'string' || !/^manga:\/\/(?:web|novel)\//.test(raw.src)) return null
+    const size = (value: unknown): number | undefined => (typeof value === 'number' && value > 0 && value < 100_000 ? value : undefined)
+    return { k: 'img', src: raw.src, ...(typeof raw.alt === 'string' ? { alt: raw.alt } : {}), ...(size(raw.w) ? { w: size(raw.w) } : {}), ...(size(raw.h) ? { h: size(raw.h) } : {}) }
+  }
+  if ((raw.k !== 'p' && raw.k !== 'quote') || !isText(raw.t)) return null
+  const { length } = raw.t
+  const marks = Array.isArray(raw.m) ? raw.m.filter((mark): mark is NovelMark => Array.isArray(mark) && mark.length === 3
+    && Number.isInteger(mark[0]) && Number.isInteger(mark[1]) && mark[0] >= 0 && mark[0] < mark[1] && mark[1] <= length && (mark[2] === 'b' || mark[2] === 'i')) : []
+  return { k: raw.k, t: raw.t, ...(marks.length ? { m: marks } : {}) }
+}
+
+/** A chapter's text from a file of ours, or null when anything about it is wrong. */
+export function readNovelText(raw: unknown): NovelText | null {
+  if (!isObject(raw) || typeof raw.title !== 'string' || !Array.isArray(raw.blocks) || raw.blocks.length > NOVEL_LIMITS.blocksPerChapter) return null
+  const blocks = raw.blocks.map(readBlock)
+  if (!blocks.length || blocks.includes(null)) return null
+  return { title: raw.title, blocks: blocks as NovelBlock[], lang: typeof raw.lang === 'string' ? raw.lang : null, dir: raw.dir === 'rtl' ? 'rtl' : 'ltr' }
+}
+
+/** Small JSON files named by a hash of an address: nothing a site says goes into a file name. */
+class KeptFolder {
+  private bytes = -1
+  private queue: Promise<unknown> = Promise.resolve()
+
+  constructor(private readonly folder: string, private readonly capBytes: number | null) {}
+
+  private path(address: string): string {
+    return join(this.folder, `${createHash('sha1').update(address).digest('hex')}.json`)
+  }
+
+  async get(address: string): Promise<unknown> {
+    const file = this.path(address)
+    try {
+      const value: unknown = JSON.parse(await fsp.readFile(file, 'utf8'))
+      // Used now: the last to be forgotten.
+      if (this.capBytes !== null) void fsp.utimes(file, new Date(), new Date()).catch(() => undefined)
+      return value
+    } catch {
+      return null
+    }
+  }
+
+  async has(address: string): Promise<boolean> {
+    return (await fsp.stat(this.path(address)).catch(() => null))?.isFile() === true
+  }
+
+  /** Never throws: a full drive must not stop anybody from reading. */
+  set(address: string, value: unknown): Promise<void> {
+    const work = this.queue.then(async () => {
+      const file = this.path(address)
+      const text = JSON.stringify(value)
+      await fsp.mkdir(this.folder, { recursive: true })
+      await fsp.writeFile(`${file}.tmp`, text, 'utf8')
+      await fsp.rename(`${file}.tmp`, file)
+      await this.clean(Buffer.byteLength(text))
+    }).catch((error) => console.error('A chapter could not be kept', error))
+    this.queue = work
+    return work
+  }
+
+  private async clean(added: number): Promise<void> {
+    if (this.capBytes === null) return
+    if (this.bytes >= 0) this.bytes += added
+    if (this.bytes >= 0 && this.bytes <= this.capBytes) return
+    const names = await fsp.readdir(this.folder)
+    const files = (await Promise.all(names.map(async (name) => {
+      const stat = await fsp.stat(join(this.folder, name)).catch(() => null)
+      return stat ? { name, size: stat.size, used: stat.mtimeMs } : null
+    }))).filter((file) => file !== null).sort((a, b) => a.used - b.used)
+    this.bytes = files.reduce((sum, file) => sum + file.size, 0)
+    // Down to nine tenths, so this does not run again for the next chapter.
+    for (const file of files) {
+      if (this.bytes <= this.capBytes * 0.9 && this.bytes <= this.capBytes) break
+      await fsp.rm(join(this.folder, file.name), { force: true })
+      this.bytes -= file.size
+    }
+  }
+}
+
+export class SiteTexts {
+  private readonly read: KeptFolder
+  private readonly saved: KeptFolder
+  private readonly lists: KeptFolder
+
+  constructor(directory: string, limits: { readBytes?: number } = {}) {
+    this.read = new KeptFolder(join(directory, 'read'), limits.readBytes ?? READ_BYTES)
+    this.saved = new KeptFolder(join(directory, 'saved'), null)
+    this.lists = new KeptFolder(join(directory, 'lists'), LISTS_BYTES)
+  }
+
+  async get(url: string): Promise<NovelText | null> {
+    return readNovelText(await this.saved.get(url)) ?? readNovelText(await this.read.get(url))
+  }
+
+  keep(url: string, text: NovelText): Promise<void> {
+    return this.read.set(url, text)
+  }
+
+  pin(url: string, text: NovelText): Promise<void> {
+    return this.saved.set(url, text)
+  }
+
+  isSaved(url: string): Promise<boolean> {
+    return this.saved.has(url)
+  }
+
+  /** A work's whole chapter list as it was last seen (long lists take many requests). */
+  async list(workUrl: string): Promise<KeptList | null> {
+    const raw = await this.lists.get(workUrl)
+    if (!isObject(raw) || !Array.isArray(raw.chapters)) return null
+    const chapters = raw.chapters.flatMap((item): SourceChapter[] => {
+      if (!isObject(item) || typeof item.url !== 'string' || !/^https?:\/\//i.test(item.url) || typeof item.title !== 'string') return []
+      return [{
+        url: item.url, title: item.title, number: typeof item.number === 'number' && Number.isFinite(item.number) ? item.number : null,
+        dateText: typeof item.dateText === 'string' ? item.dateText : null, ...(typeof item.volume === 'string' ? { volume: item.volume } : {})
+      }]
+    })
+    return chapters.length ? { chapters, total: typeof raw.total === 'number' && Number.isInteger(raw.total) ? raw.total : chapters.length } : null
+  }
+
+  keepList(workUrl: string, list: KeptList): Promise<void> {
+    return this.lists.set(workUrl, { version: 1, ...list })
+  }
+}

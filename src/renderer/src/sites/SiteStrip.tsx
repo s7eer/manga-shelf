@@ -7,7 +7,7 @@ import { loadPage } from './site-pages'
 import { useSiteArt } from './site-art'
 
 interface Props {
-  /** Every site, and the ones of the chosen language. */
+  /** Every site, and the ones of the chosen group. */
   sources: SourceInfo[]
   shown: SourceInfo[]
   active: SourceId | null
@@ -27,12 +27,12 @@ export function SiteStrip({ sources, shown, active, onChoose, onAdd }: Props) {
   }, [active, shown.length])
   return (
     <div className="strip" ref={strip} role="group" aria-label="Sites" {...drag}>
-      {shown.map((source) => (
-        <button key={source.id} type="button" className="panel" data-testid="source-tab" data-focus-key={`site-${source.id}`} aria-pressed={source.id === active} title={source.name} onClick={() => onChoose(source.id)}>
+      {shown.map((source, index) => (
+        <button key={source.id} type="button" className={`panel${source.novels && index > 0 && !shown[index - 1].novels ? ' starts-group' : ''}`} data-testid="source-tab" data-focus-key={`site-${source.id}`} aria-pressed={source.id === active} title={source.name} onClick={() => onChoose(source.id)}>
           <span className="panel-art" aria-hidden="true">
             {art[source.id]?.pictures.map((picture, index) => <img key={index} src={picture} alt="" draggable={false} />)}
           </span>
-          <span className="panel-label"><bdi>{shortName(source.name)}</bdi><small>{LANGUAGE_NAME[source.language]}</small></span>
+          <span className="panel-label"><bdi>{shortName(source.name)}</bdi><small>{source.novels && 'Novels · '}{LANGUAGE_NAME[source.language]}</small></span>
         </button>
       ))}
       <button type="button" className="panel is-add" data-testid="add-site" aria-label="Add a site" onClick={onAdd}>

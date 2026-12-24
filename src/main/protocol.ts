@@ -286,7 +286,7 @@ export function installProtocol(options: ProtocolOptions): void {
           'Content-Type': upstream.headers.get('content-type') ?? 'image/jpeg',
           ...(length ? { 'Content-Length': length } : {}),
           // An address on a site never gets another picture: the window may show it again without asking.
-          'Cache-Control': 'max-age=31536000, immutable'
+          'Cache-Control': upstream.headers.get('cache-control') ?? 'max-age=31536000, immutable'
         }
         return new Response(upstream.body, { status: 200, headers })
       } catch {

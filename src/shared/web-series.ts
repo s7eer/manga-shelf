@@ -1,5 +1,5 @@
+import { orderChapters, orderOf, type OrderedChapter, type OrderOptions } from './chapter-order'
 import type { SourceChapter, SourceId, SourceMangaDetails } from './sources'
-import { textHash } from './text-hash'
 import type { Chapter, Series } from './types'
 
 /**
@@ -17,65 +17,81 @@ export interface WebOrigin {
   shelved: boolean
   /** When the chapter list was last fetched (ms). */
   checkedAt: number
+  /** The site says it is finished: looked at rarely. */
+  completed?: boolean
 }
 
 /** Series the reader put (or left) on the shelf: everything but works that were only opened. */
 export const isShelved = (series: Pick<Series, 'web'>): boolean => !series.web || series.web.shelved
 
-/** The site's list as oldest-first, sorted by chapter number; specials follow the chapter before them. */
-export function oldestFirst(chapters: SourceChapter[]): SourceChapter[] {
-  const numbered = chapters.filter((chapter) => chapter.number !== null)
-  const siteIsNewestFirst = numbered.length >= 2 && numbered[0].number! > numbered[numbered.length - 1].number!
-  const chronological = siteIsNewestFirst ? [...chapters].reverse() : [...chapters]
+/** The site's list as oldest-first (see chapter-order.ts). */
+export const oldestFirst = (chapters: SourceChapter[]): SourceChapter[] => orderOf(chapters).map((entry) => entry.chapter)
 
-  let anchor = Number.NEGATIVE_INFINITY
-  const keyed = chronological.map((chapter, index) => {
-    if (chapter.number !== null) anchor = chapter.number
-    return { chapter, key: chapter.number ?? anchor, special: chapter.number === null ? 1 : 0, index }
-  })
-  keyed.sort((a, b) =>
-    (a.key < b.key ? -1 : a.key > b.key ? 1 : 0) || a.special - b.special || a.index - b.index)
-  return keyed.map((entry) => entry.chapter)
+/** How the library calls a site's chapter: by its number, or by the site's words where the number is not enough. */
+const labelOf = ({ chapter, shared }: OrderedChapter, novel: boolean): string => {
+  const title = chapter.title.trim()
+  if (chapter.number === null) return title || 'Special chapter'
+  return (shared || novel) && title ? title : `Chapter ${chapter.number}`
 }
 
-/** The stable key of a site's chapter: its number, or its address for a special. */
-export const webChapterKey = (chapter: Pick<SourceChapter, 'number' | 'url'>): string =>
-  chapter.number !== null ? String(chapter.number) : `special-${textHash(chapter.url)}`
-
-/** A site's chapters as library chapters, oldest first. A number listed twice (two translations) counts once. */
-export function webChapters(chapters: SourceChapter[]): Chapter[] {
-  const seen = new Set<string>()
-  return oldestFirst(chapters).flatMap((chapter) => {
-    const key = webChapterKey(chapter)
-    if (seen.has(key)) return []
-    seen.add(key)
-    return [{
-      key,
-      number: chapter.number ?? Number.NaN,
-      label: chapter.number !== null ? `Chapter ${chapter.number}` : chapter.title.trim() || 'Special chapter',
-      file: chapter.url,
-      variants: []
-    }]
-  })
+/** A site's chapters as library chapters, oldest first. A chapter listed twice (two uploads) counts once. */
+export function webChapters(chapters: SourceChapter[], options: OrderOptions = {}): Chapter[] {
+  const { novel = false } = options
+  return orderChapters(chapters, options).map((entry) => ({
+    key: entry.key,
+    number: entry.chapter.number ?? Number.NaN,
+    label: labelOf(entry, novel),
+    file: entry.chapter.url,
+    ...(novel ? { kind: 'text' as const } : {}),
+    variants: []
+  }))
 }
+
+/** What the library learned about a chapter and the site does not know: it outlives a fresh list. */
+const keepKnown = (chapter: Chapter, known: Chapter | undefined): Chapter => (!known ? chapter : {
+  ...chapter,
+  variants: known.variants,
+  ...(known.pageCount ? { pageCount: known.pageCount } : {}),
+  ...(known.widePages ? { widePages: known.widePages } : {}),
+  // Saved on disk: the same address, so the same pages.
+  ...(known.absolutePath && known.file === chapter.file ? { absolutePath: known.absolutePath, kind: known.kind } : {})
+})
+
+/** A site that suddenly has more new chapters than old ones had shown only a part of its list. */
+const TOO_MANY = 10
 
 /**
- * The chapter list after a fresh look at the site: page counts are kept, and
- * chapters that were not there before are named. A list that lost most of its
- * chapters is a site in trouble, not news: the old one stays.
+ * The chapter list after a fresh look at the site: page counts, saved files and
+ * keys are kept. `added` names what is new: what came after the last chapter known
+ * before. Older ones that were missing are filled in without calling them new. A list
+ * that lost most of its chapters is a site in trouble, not news: the old one stays.
  */
-export function mergeWebChapters(old: Chapter[], fresh: SourceChapter[]): { chapters: Chapter[]; added: string[] } {
-  const next = webChapters(fresh)
-  if (!next.length || next.length < old.length / 2) return { chapters: old, added: [] }
+export function mergeWebChapters(old: Chapter[], fresh: SourceChapter[], options: { novel?: boolean } = {}): { chapters: Chapter[]; added: string[] } {
+  const next = webChapters(fresh, { ...options, known: new Map(old.map((chapter) => [chapter.file, chapter.key])) })
+  // A site with many languages is read in one of them now: its list is shorter for a good reason.
+  const shrunk = next.length < old.length / 2 && !fresh.some((chapter) => chapter.language)
+  if (!next.length || shrunk) return { chapters: old, added: [] }
   const before = new Map(old.map((chapter) => [chapter.key, chapter]))
-  return {
-    chapters: next.map((chapter) => {
-      const known = before.get(chapter.key)
-      return known?.pageCount ? { ...chapter, pageCount: known.pageCount } : chapter
-    }),
-    added: old.length ? next.filter((chapter) => !before.has(chapter.key)).map((chapter) => chapter.key) : []
+  let chapters = next.map((chapter) => keepKnown(chapter, before.get(chapter.key)))
+  // A chapter on disk stays, also when the site has taken it down.
+  const listed = new Set(chapters.map((chapter) => chapter.key))
+  const kept = old.filter((chapter) => chapter.absolutePath && !listed.has(chapter.key))
+  for (const chapter of kept) {
+    const at = chapters.findIndex((other) => other.number > chapter.number)
+    chapters = at < 0 ? [...chapters, chapter] : [...chapters.slice(0, at), chapter, ...chapters.slice(at)]
   }
+  // An extra can stand behind the newest chapter for good: the last known chapter with a number counts, if there is one.
+  const lastKnown = (test: (chapter: Chapter) => boolean): number => chapters.reduce((top, chapter, index) => (before.has(chapter.key) && test(chapter) ? index : top), -1)
+  const last = Math.max(lastKnown((chapter) => Number.isFinite(chapter.number)), 0) || lastKnown(() => true)
+  const added = old.length ? chapters.slice(last + 1).flatMap((chapter) => (before.has(chapter.key) ? [] : [chapter.key])) : []
+  return { chapters, added: added.length > TOO_MANY && added.length > old.length ? [] : added }
 }
+
+/** The library's chapters the way the site lists them (the newest first), for when it cannot be asked. */
+export const siteChapters = (series: Pick<Series, 'chapters'>): SourceChapter[] =>
+  series.chapters.map((chapter): SourceChapter => ({
+    url: chapter.file, title: chapter.label, number: Number.isFinite(chapter.number) ? chapter.number : null, dateText: null
+  })).reverse()
 
 /** Is there anything new to save about this work? (Chapter lists are compared by address.) */
 export const sameChapters = (a: Chapter[], b: Chapter[]): boolean =>
@@ -100,15 +116,16 @@ export function lookupTitle(series: Pick<Series, 'title' | 'web'>): string {
 
 /**
  * Chapter numbers to judge a volume split by. Sites often miss chapters, so a
- * web work counts as complete up to its last one.
+ * web work counts as complete up to its last one, and so does every work whose
+ * volumes go by number.
  */
-export function lookupNumbers(series: Pick<Series, 'chapters' | 'web'>): number[] {
+export function lookupNumbers(series: Pick<Series, 'chapters' | 'web'>, byNumber = !!series.web): number[] {
   const numbers = series.chapters.map((chapter) => chapter.number)
-  if (!series.web) return numbers
+  if (!byNumber) return numbers
   const whole = numbers.filter((number) => Number.isInteger(number) && number >= 0)
   const last = whole.reduce((top, number) => Math.max(top, number), 0)
   return last >= 1 ? Array.from({ length: Math.min(last, 5000) }, (_, index) => index + 1) : numbers
 }
 
 /** What the library keeps of a work's page. */
-export type WebWorkInfo = Pick<SourceMangaDetails, 'sourceId' | 'url' | 'title' | 'thumbnail' | 'chapters'>
+export type WebWorkInfo = Pick<SourceMangaDetails, 'sourceId' | 'url' | 'title' | 'thumbnail' | 'chapters' | 'kind' | 'status'>

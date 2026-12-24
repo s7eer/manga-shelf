@@ -53,6 +53,28 @@ describe('pages', () => {
   })
 })
 
+describe('names on real sites', () => {
+  const row = (slug: string, text: string): string => `<li><a href="/comic/tower/${slug}/">${text}</a><span>3 days ago</span></li>`
+  it('leaves the season in the name of a chapter, also when only its address says it', () => {
+    const slugs = ['s2-chapter-2', 's2-chapter-1', 's1-chapter-2', 's1-chapter-1']
+    const named = findChapters(`<h1>Tower</h1><ul>${slugs.map((slug) => row(slug, slug.replace('s', 'S').replace('-chapter-', ' - Chapter '))).join('')}</ul>`, 'https://a.com/comic/tower/')
+    expect(named.map((chapter) => chapter.title)).toEqual(['S2 - Chapter 2', 'S2 - Chapter 1', 'S1 - Chapter 2', 'S1 - Chapter 1'])
+    const plain = findChapters(`<h1>Tower</h1><ul>${slugs.map((slug) => row(slug, `Chapter ${slug.slice(-1)}`)).join('')}</ul>`, 'https://a.com/comic/tower/')
+    expect(plain.map((chapter) => chapter.title)).toEqual(['S2 - Chapter 2', 'S2 - Chapter 1', 'S1 - Chapter 2', 'S1 - Chapter 1'])
+  })
+  it('keeps the first chapter when a "Start reading" button links to it too', () => {
+    // The rows say "chapter", the button and the addresses do not.
+    const html = `<h1>Tower</h1><a href="/tower/1">Start here</a><ul>${[1, 2, 3, 4].map((number) => `<li><a href="/tower/${number}"><span class="badge">…</span><span class="sr-only">Chapter ${['one', 'two', 'three', 'four'][number - 1]}</span> <span>${number}</span>: <span>Name ${'abcd'[number - 1]}</span></a></li>`).join('')}</ul>`
+    expect(findChapters(html, 'https://a.com/tower').map((chapter) => [chapter.number, chapter.title])).toEqual([[1, 'Chapter 1 - Name a'], [2, 'Chapter 2 - Name b'], [3, 'Chapter 3 - Name c'], [4, 'Chapter 4 - Name d']])
+    const worded = `<h1>Tower</h1><a href="/tower/1">Start here</a><ul>${[1, 2, 3, 4].map((number) => `<li><a href="/tower/${number}">Chapter ${number}</a></li>`).join('')}</ul>`
+    expect(findChapters(worded, 'https://a.com/tower')).toHaveLength(4)
+  })
+  it('does not take a rating and a state for the name of a work', () => {
+    const card = (slug: string, title: string): string => `<article><a href="/manga/${slug}/"><img src="/c/${slug}.webp" alt="${title}"><div> 9.0 </div><div><span>مستمر</span></div></a><h3><a href="/manga/${slug}/">${title}</a></h3></article>`
+    expect(findWorks(`<main>${card('silver-road', 'Silver Road')}${card('grey-hill', 'Grey Hill')}${card('blue-door', 'Blue Door')}</main>`, 'https://a.com/?s=x')?.works.map((work) => work.title)).toEqual(['Silver Road', 'Grey Hill', 'Blue Door'])
+  })
+})
+
 describe('details', () => {
   it('takes the cover named after the work when the page declares none', () =>
     expect(findDetails('<a href="/manga/x"><img src="/x.jpg" alt="Solo Two spin-off"></a><img src="/own.jpg" alt="Solo Two cover"><h1>Solo Two</h1>', 'https://a.com/manga/solo-two').cover).toBe('https://a.com/own.jpg'))

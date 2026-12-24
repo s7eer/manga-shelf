@@ -22,6 +22,8 @@ export interface SiteRecipe {
   home?: string
   /** First {n} (some sites count from 0). Absent = 1. */
   firstPage?: number
+  /** Its chapters are text. */
+  novels?: true
 }
 
 export interface SiteDefinition {
@@ -56,6 +58,8 @@ export interface SiteCheck {
   /** Median width of the sample chapter's page images, in pixels. */
   pageWidth?: number
   samplePages?: number
+  /** A site of novels: the sample chapter is text. */
+  novels?: boolean
   /** The sample work's chapter list has real gaps: the site may show only part of it. */
   gaps?: boolean
 }

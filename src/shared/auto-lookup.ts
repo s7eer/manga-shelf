@@ -71,7 +71,7 @@ export function chooseVolumeSplit(
   knownMap: number[] | null,
   wikiSplit: number[] | null,
   chapterNumbers: readonly number[],
-  /** A work read from a site: its volumes go by chapter number, so Wikipedia may know fewer or more chapters. */
+  /** Volumes that go by chapter number: Wikipedia may know fewer or more chapters. */
   numbered = false
 ): OnlineSplit | null {
   if (knownMap?.length) return { volumeMap: [...knownMap], source: 'known' }
@@ -88,19 +88,37 @@ export function chooseVolumeSplit(
   return null
 }
 
+interface ExistingSplit {
+  volumeMap?: number[] | null
+  volumeMapSource?: VolumeMapSource
+  volumesByNumber?: boolean
+  web?: unknown
+  chapters?: readonly { number: number }[]
+}
+
+/** How many chapters a split speaks of. */
+const reachOf = (volumeMap: readonly number[]): number => volumeMap.reduce((sum, size) => sum + size, 0)
+
+/**
+ * fewer were there: a downloader brings them one by one, and a series goes on.
+ */
+export function splitOutgrown({ volumeMap, volumeMapSource, volumesByNumber, web, chapters = [] }: ExistingSplit): boolean {
+  const whole = chapters.filter(({ number }) => Number.isInteger(number) && number > 0)
+  return reachOf(volumeMap) < (web || volumesByNumber ? whole.reduce((last, { number }) => Math.max(last, number), 0) : whole.length)
+}
+
 /**
  * True when an automatic lookup may apply its split. A map the reader edited by
- * hand is never touched, and an existing different split (built-in, Wikipedia or
- * and the recorded source stay accurate.
+ * hand is never touched, nor is the built-in one. Another split found online only
+ * gives way when the chapters have outgrown it and the new one reaches further; an
+ * identical split may be re-applied so the notice and the recorded source stay accurate.
  */
-export function mayReplaceVolumeSplit(
-  existing: { volumeMap?: number[] | null; volumeMapSource?: VolumeMapSource },
-  next: { volumeMap: number[]; source: SplitSource } | null
-): boolean {
+export function mayReplaceVolumeSplit(existing: ExistingSplit, next: { volumeMap: number[]; source: SplitSource } | null): boolean {
   if (!next) return false
   if (existing.volumeMapSource === 'manual') return false
   if (!existing.volumeMap?.length) return true
   return JSON.stringify(existing.volumeMap) === JSON.stringify(next.volumeMap)
+    || (splitOutgrown(existing) && reachOf(next.volumeMap) > reachOf(existing.volumeMap))
 }
 
 /**
@@ -140,7 +158,7 @@ export function chooseCandidate(
   knownMap?: number[] | null
   /** Split parsed from Wikipedia, when one was found. */
   wikiSplit?: number[] | null
-  /** A work read from a site (volumes go by chapter number). */
+  /** Volumes go by chapter number (see numbersTell in volumes.ts). */
   numbered?: boolean
 }
 

@@ -81,7 +81,7 @@ function DownloadsSummary({ jobs }: { jobs: SourceDownloadJobState[] }) {
 
 /** The downloads list: every chapter download, grouped by work, active work first. */
 export function SourceDownloadsPanel() {
-  const { jobs, panelOpen, setPanelOpen, cancel } = useSourceDownloads()
+  const { jobs, panelOpen, setPanelOpen, cancel, retry } = useSourceDownloads()
   const { sources } = useSourceList()
   const { navigate } = useNav()
   const close = () => setPanelOpen(false)
@@ -107,6 +107,7 @@ export function SourceDownloadsPanel() {
                 sourceName={sourceNameOf(group.sourceId)}
                 queuePositions={queuePositions}
                 onCancel={(id) => void cancel(id)}
+                onRetry={(ids) => void retry(ids)}
               />
             ))}
           </div>

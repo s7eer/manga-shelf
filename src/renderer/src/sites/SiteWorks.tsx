@@ -1,6 +1,7 @@
 /** What one site has: its newest works, or what it found. */
 import type { ReactNode } from 'react'
-import type { SourceInfo } from '../../../shared/sources'
+import { agoText } from '../../../shared/new-chapters'
+import type { SourceInfo, SourceMangaSummary } from '../../../shared/sources'
 import { WorkBones, WorkCard } from '../components/WorkCard'
 import { useNav } from '../state/nav'
 import { planGrid } from './grid-plan'
@@ -11,6 +12,19 @@ import { useWidth } from './useWidth'
 
 /** Works on a site's page, as far as is known before it answers. */
 const USUAL_PAGE = 20
+
+/** The newest chapter and how long it has been there, as far as the site's list says. */
+function LatestChapter({ work }: { work: SourceMangaSummary }) {
+  const latest = work.latestChapter?.trim()
+  if (!latest && !work.latestAt) return null
+  return (
+    <span className="work-line">
+      {latest && <bdi>{/^\d+(?:\.\d+)?$/.test(latest) ? `Chapter ${latest}` : latest}</bdi>}
+      {latest && work.latestAt && <> &#183; </>}
+      {work.latestAt && agoText(work.latestAt, Date.now())}
+    </span>
+  )
+}
 
 interface Props {
   site: SourceInfo
@@ -38,14 +52,14 @@ export function SiteWorks({ site, query, reading, options, onClear }: Props) {
         {pages && pages.items.length > 0 && (
           <div className="works" style={{ '--cols': plan.columns } as React.CSSProperties}>
             {pages.items.slice(0, plan.shown).map((item, index) => {
-              const mine = reading.of(item.title)
+              const mine = reading.of(item.title, item.kind === 'novel')
               return (
                 <WorkCard
                   key={item.url} title={item.title} thumbnail={item.thumbnail} first={plan.large && index === 0}
                   focusKey={`source-${item.sourceId}-${item.url}`}
                   mark={mine && <span className="mark is-here">{mine.chapter.label}</span>}
                   onOpen={() => navigate({ name: 'source-manga', sourceId: item.sourceId, url: item.url })}
-                />
+                ><LatestChapter work={item} /></WorkCard>
               )
             })}
           </div>

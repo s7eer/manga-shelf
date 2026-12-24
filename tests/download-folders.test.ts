@@ -12,6 +12,9 @@ import {
   matchDownloadSeries,
   normalizeAliases,
   normalizeDownloadFolders,
+  REMOVED_WORK,
+  wasRemoved,
+  workKey,
   type DownloadSeriesRef
 } from '../src/shared/download-folders'
 import { detectDownloadLayout } from '../src/main/download-watch'
@@ -99,8 +102,31 @@ describe('matching downloads to library series', () => {
     expect(matchDownloadSeries('Tokyo Ghoul', library, { tokyoghoul: 'missing' })).toEqual({ kind: 'exact', seriesId: 'tg' })
   })
 
-  it('uses a single similar title without asking', () => {
-    expect(matchDownloadSeries('Frieren', library)).toEqual({ kind: 'similar', seriesId: 'frieren' })
+  it('asks about a title that is only similar, even when there is just one', () => {
+    expect(matchDownloadSeries('Frieren', library)).toEqual({ kind: 'ambiguous', candidates: [library[3]], similar: true })
+  })
+
+  it('never puts another work into a series whose name is part of its own', () => {
+    // Real titles beside a real library: each of them was poured into the series on the right.
+    const shelf: DownloadSeriesRef[] = ['Tokyo Ghoul:re', "JoJo's Bizarre Adventure - Part 8 - Jojolion", 'Jujutsu Kaisen', 'Berserk'].map((title, index) => ({ id: `s${index}`, title, rootPath: `F:\\Manga\\${index}` }))
+    for (const name of ['Tokyo Ghoul', 'Tokyo Ghoul Redrawn', 'Jujutsu Kaisen 0', 'Jujutsu Kaisen Modulo', 'Berserk of Gluttony', "JoJo's Bizarre Adventure"]) {
+      expect(matchDownloadSeries(name, shelf), name).toMatchObject({ kind: 'ambiguous', similar: true })
+    }
+    expect(matchDownloadSeries('JUJUTSU KAISEN', shelf)).toEqual({ kind: 'exact', seriesId: 's2' })
+  })
+
+  it('compares names in every script', () => {
+    const shelf: DownloadSeriesRef[] = [{ id: 'a', title: 'طريق الفضّة', rootPath: 'F:\\a' }, { id: 'b', title: 'هجوم العمالقة 2', rootPath: 'F:\\b' }]
+    expect(matchDownloadSeries('طريق الفضة', shelf)).toEqual({ kind: 'exact', seriesId: 'a' })
+    // Both used to be "2".
+    expect(matchDownloadSeries('قاتل الشياطين 2', shelf)).toEqual({ kind: 'none' })
+    expect(workKey('The Tōkyō Ghoul:re')).toBe('tokyoghoulre')
+  })
+
+  it('remembers a work that was removed from the library', () => {
+    expect(wasRemoved('Gone Road', { goneroad: REMOVED_WORK })).toBe(true)
+    expect(wasRemoved('Gone Road', { goneroad: 'some-series' })).toBe(false)
+    expect(matchDownloadSeries('Gone Road', library, { goneroad: REMOVED_WORK })).toEqual({ kind: 'none' })
   })
 
   it('asks when several series could match', () => {

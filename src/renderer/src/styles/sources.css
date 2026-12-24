@@ -13,6 +13,24 @@
 .sites-languages { margin-bottom: var(--s3); }
 .works-more { display: flex; justify-content: center; margin-top: var(--s6); }
 
+/* Sites for novels stand apart at the end of the strip. */
+.panel.starts-group { margin-inline-start: var(--s4); }
+
+/* New chapters, by day. */
+.news-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); }
+.news-day { display: grid; justify-items: start; gap: var(--s2); }
+.news-day h4 { margin: 0; }
+.news-day + .news-day { margin-block-start: var(--s5); }
+.news-day .rows { width: 100%; }
+.news-day .row > .mark { flex: none; margin-inline-start: auto; }
+.news-day .row.is-seen strong { color: var(--soft); font-weight: 500; }
+
+/* The line under a work's name: its newest chapter. */
+.work-line { overflow: hidden; margin-block-start: calc(var(--s1) * -1); color: var(--muted); font: 500 var(--t-small)/1.35 var(--font); text-overflow: ellipsis; white-space: nowrap; }
+.work:has(> .work-name:dir(rtl)) .work-line { text-align: end; }
+.work.is-first .work-line { position: absolute; z-index: 1; inset: auto var(--s4) var(--s4); color: var(--soft); }
+.work.is-first:has(.work-line) .work-name { bottom: calc(var(--s4) + var(--s5)); }
+
 /* The work that was looked for, with every place it can be read. */
 .best { display: flex; align-items: center; gap: var(--s6); padding: var(--s5); background: var(--surface); border-radius: var(--r-frame); }
 .best > .work-cover { flex: none; width: 190px; }

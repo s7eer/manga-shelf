@@ -18,6 +18,8 @@ export interface SiteManagerOptions {
   isPublicHost: (host: string) => Promise<boolean>
   /** Hosts of the built-in connectors, which need no adding. */
   builtInHosts: string[]
+  /** A site has another address now. */
+  moved?: (id: string, baseUrl: string) => void
 }
 
 const bare = (url: string): string => new URL(url).hostname.replace(/^www\./, '')
@@ -92,7 +94,9 @@ export class SiteManager {
   /** The site moved: same id, so follows and downloads stay with it. */
   move(id: string, found: SiteDefinition): void {
     const site = this.active().find((entry) => entry.id === id)
-    if (site) this.add({ ...site, baseUrl: found.baseUrl, recipe: found.recipe })
+    if (!site) return
+    this.add({ ...site, baseUrl: found.baseUrl, recipe: found.recipe })
+    this.options.moved?.(id, found.baseUrl)
   }
 
   remove(id: string): void {

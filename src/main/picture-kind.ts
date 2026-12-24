@@ -8,7 +8,10 @@ export const PICTURE_TYPES: Record<PictureKind, string> = {
   jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', gif: 'image/gif', avif: 'image/avif'
 }
 
-/** As many first bytes as `pictureKind` needs. */
+/** The ending a file of each kind gets. */
+export const PICTURE_ENDINGS: Record<PictureKind, string> = { jpeg: '.jpg', png: '.png', webp: '.webp', gif: '.gif', avif: '.avif' }
+
+/** As many first bytes as `pictureKind` needs to know every kind. */
 export const KIND_BYTES = 12
 /** Some programs write a little more after the end of a picture. */
 const AFTER_END = 4096
@@ -19,12 +22,11 @@ const u32 = (bytes: Uint8Array, at: number): number => ((bytes[at] << 24) | (byt
 
 /** The kind of picture these first bytes begin; null for anything else. */
 export function pictureKind(bytes: Uint8Array): PictureKind | null {
-  if (bytes.length < KIND_BYTES) return null
   if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'jpeg'
   if (bytes[0] === 0x89 && says(bytes, 1, 'PNG')) return 'png'
   if (says(bytes, 0, 'RIFF') && says(bytes, 8, 'WEBP')) return 'webp'
   if (says(bytes, 0, 'GIF8')) return 'gif'
-  if (says(bytes, 4, 'ftypavif') || says(bytes, 4, 'ftypavis') || says(bytes, 4, 'ftypmif1')) return 'avif'
+  if (['avif', 'avis', 'mif1', 'msf1'].some((brand) => says(bytes, 4, `ftyp${brand}`))) return 'avif'
   return null
 }
 

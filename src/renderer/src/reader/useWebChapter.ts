@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { SourceChapter, SourceId, SourceMangaDetails } from '../../../shared/sources'
-import { hasBackend } from '../state/library'
+import { siteChapters } from '../../../shared/web-series'
+import { hasBackend, useLibrary } from '../state/library'
 import { pagesAhead } from './chapter-ahead'
 
 /** Some sites hand out picture addresses that stop working after a while. */
@@ -98,7 +99,8 @@ export interface WebWork {
 /**
  * The work's title and chapter list, for the reader's header and chapter
  * navigation. The main process caches it briefly, so this is usually free when
- * arriving from the work page. A failure only hides chapter navigation.
+ * arriving from the work page. Until the site answers, and when it cannot (a saved
+ * chapter read without a connection), the chapters the library knows stand in.
  */
 export function useWebWork(sourceId: SourceId, mangaUrl: string): WebWork {
   const [work, setWork] = useState<WebWork>({ details: null, title: null, chapters: null })
@@ -111,9 +113,11 @@ export function useWebWork(sourceId: SourceId, mangaUrl: string): WebWork {
         if (!cancelled && result.ok) setWork({ details: result.value, title: result.value.title, chapters: result.value.chapters })
       })
       .catch(() => {
-        // Chapter navigation stays hidden; reading still works.
+        // What the library knows stays; reading still works.
       })
     return () => { cancelled = true }
   }, [sourceId, mangaUrl])
-  return work
+  const kept = useLibrary().library.series.find((entry) => entry.web?.url === mangaUrl)
+  const known = useMemo(() => (kept ? siteChapters(kept) : null), [kept?.chapters]) // eslint-disable-line react-hooks/exhaustive-deps
+  return work.details?.url === mangaUrl || !kept ? work : { details: null, title: kept.title, chapters: known }
 }

@@ -1,0 +1,42 @@
+/* The library part of Home. Its cards are the shared works of parts.css: whole covers, the name once, one line. */
+.library-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3) var(--s4); margin-block: var(--s6) var(--s5); }
+/* While only some of the works are shown the page keeps its height, so the field does not jump away under the hand. */
+.library.is-narrowed { min-height: 100vh; }
+.library-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3) var(--s4); margin-inline-start: auto; }
+.library-find { width: 280px; min-height: 40px; }
+.has-menu::after { content: '▾'; color: var(--muted); font-size: var(--t-small); }
+.library-filters { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3) var(--s5); margin-block-end: var(--s5); }
+.kind-tabs small, .library-shelves small { font: 500 var(--t-small)/1 var(--font); opacity: .65; }
+
+/* Shelves that fill themselves: a quiet second choice beside the tabs. */
+.library-shelves { display: flex; flex-wrap: wrap; gap: var(--s1) var(--s4); }
+.library-shelves button { padding: var(--s2) 0; background: none; border: 0; border-block-end: 2px solid var(--clear); color: var(--muted); font: 600 var(--t-note)/1.2 var(--font); transition: color var(--quick), border-color var(--quick); }
+.library-shelves button:hover { color: var(--text); }
+.library-shelves button[aria-pressed="true"] { border-block-end-color: var(--text); color: var(--text); }
+
+/* A work on the shelf. */
+.series-card-wrap { display: flex; flex-direction: column; gap: var(--s2); min-width: 0; }
+.series-card > .mark.is-new { background: var(--bg); }
+.series-card > .card-site { inset: var(--s2) var(--s2) auto auto; display: grid; padding: var(--s1); background: var(--bg); }
+.card-line { display: flex; gap: var(--s2); min-width: 0; margin-block-start: calc(var(--s1) * -1); color: var(--muted); font: 500 var(--t-small)/1.35 var(--font); }
+.card-kind { flex: none; color: var(--soft); }
+/* An Arabic name stands at the right of its cover, and so does the line under it. */
+.series-card:has(> .card-name:dir(rtl)) .card-line { justify-content: flex-end; }
+.card-meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.card-missing { color: var(--red); font: 600 var(--t-small)/1.35 var(--font); }
+.add-card { display: grid; align-self: start; align-content: center; justify-items: center; gap: var(--s2); aspect-ratio: 2 / 3; padding: var(--s4); background: none; border: 1px dashed var(--dim); border-radius: var(--r-press); color: var(--text); text-align: center; transition: background var(--quick), border-color var(--quick); }
+.add-card:hover { background: var(--surface); border-color: var(--text); }
+.add-icon { font: 400 var(--t-title)/1 var(--font); }
+.add-card strong { font-size: var(--t-body); }
+.add-card small { color: var(--muted); font-size: var(--t-small); }
+.works + .source-state { margin-block-start: 0; }
+
+/* A small menu at a button or at the mouse (components/PopMenu.tsx). */
+.pop-menu { inset: auto; margin: 0; min-width: 190px; max-width: 300px; padding: var(--s1); background: var(--surface); border: 1px solid var(--edge); border-radius: var(--r-hold); box-shadow: 0 10px 30px var(--shadow); color: var(--text); }
+.pop-menu button { display: flex; align-items: center; gap: var(--s2); width: 100%; min-height: 38px; padding: var(--s2) var(--s3); background: none; border: 0; border-radius: var(--r-press); color: var(--soft); font: 600 var(--t-plate)/1.2 var(--font); text-align: start; }
+.pop-menu button:hover, .pop-menu button:focus-visible { background: var(--raised); color: var(--text); }
+.pop-menu button:focus-visible { outline: 0; }
+.pop-menu [role="menuitemradio"]::before { content: ''; width: 14px; color: var(--text); }
+.pop-menu [aria-checked="true"] { color: var(--text); }
+.pop-menu [aria-checked="true"]::before { content: '✓'; }
+.pop-menu p { padding: var(--s2) var(--s3); border-block-start: 1px solid var(--line); color: var(--muted); font-size: var(--t-small); }

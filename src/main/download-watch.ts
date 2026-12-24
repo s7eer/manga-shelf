@@ -1,14 +1,14 @@
 import { promises as fsp, type Dirent } from 'node:fs'
 import { join, resolve } from 'node:path'
-import type {
-  DownloadChapter,
-  DownloadFolder,
-  DownloadFolderStatus,
-  DownloadLayout,
-  DownloadSeriesEvent,
-  DownloadSource
+import {
+  workKey,
+  type DownloadChapter,
+  type DownloadFolder,
+  type DownloadFolderStatus,
+  type DownloadLayout,
+  type DownloadSeriesEvent,
+  type DownloadSource
 } from '../shared/download-folders'
-import { normalizeTitle } from '../shared/online'
 import { isPageName } from '../shared/scan-rules'
 import { scanDownloadFolder, type SeriesScan } from './download-scan'
 import { watchFolder, type FolderWatch } from './folder-watch'
@@ -171,7 +171,7 @@ export class DownloadWatcher {
   /** Re-read one downloaded series; used by "Rescan folder" for flat download series. */
   async scanSource(source: DownloadSource): Promise<DownloadChapter[]> {
     const groups = await scanDownloadFolder(source.folder, source.layout).catch(() => [])
-    const nameOf = (name: string): string => (source.layout === 'flat' ? normalizeTitle(name) || name.toLowerCase() : name.toLowerCase())
+    const nameOf = (name: string): string => (source.layout === 'flat' ? workKey(name) || name.toLowerCase() : name.toLowerCase())
     return groups.filter((group) => group.layout === source.layout && nameOf(group.name) === nameOf(source.name)).flatMap((group) => group.chapters)
   }
 

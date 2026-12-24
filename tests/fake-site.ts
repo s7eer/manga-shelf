@@ -11,7 +11,7 @@ const layout = (title: string, body: string): string => `<!doctype html><html la
 const card = (work: { slug: string; title: string }): string => `<div class="card"><a href="/comic/${work.slug}/"><img class="lazy" src="/blank.gif" data-src="/covers/${work.slug}.png" alt="Cover of ${work.title}"></a>
 <h3><a href="/comic/${work.slug}/">${work.title}</a></h3><a href="/comic/${work.slug}/chapter-${CHAPTERS}/">Chapter ${CHAPTERS}</a></div>`
 
-export interface FakeSiteOptions { pages?: number; chapters?: boolean; humanCheck?: boolean; genre?: string }
+export interface FakeSiteOptions { pages?: number; chapters?: boolean; humanCheck?: boolean; genre?: string; novels?: boolean }
 
 /** What the site answers at a path; null = 404. */
 export function fakeSitePage(path: string, options: FakeSiteOptions = {}): { type: string; body: string | Buffer } | null {
@@ -28,6 +28,10 @@ export function fakeSitePage(path: string, options: FakeSiteOptions = {}): { typ
   const [, , slug, chapter] = url.pathname.split('/')
   const work = WORKS.find((entry) => entry.slug === slug)
   if (!work || !url.pathname.startsWith('/comic/')) return null
+  if (chapter && options.novels) {
+    const lines = Array.from({ length: 40 }, (_, index) => `<p>Line ${index + 1} of ${chapter} tells how the silver road went on past the harbour and into the hills.</p>`).join('')
+    return html(`${work.title} ${chapter}`, `<style>.zz{position:absolute;left:-9999px}</style><h1>${work.title} ${chapter}</h1><div class="text-left">${lines}<p class="zz">Stolen from Fake Site.</p></div><div class="comments"><p>${'Thank you for the chapter. '.repeat(200)}</p></div>`)
+  }
   if (chapter) {
     const images = Array.from({ length: options.pages ?? 8 }, (_, index) => `<div class="page"><img src="/scans/${slug}/${chapter}/${index + 1}.png"></div>`).join('')
     return html(`${work.title} ${chapter}`, `<h1>${work.title}</h1><div class="reader main sidebar-hidden">${images}</div><div class="related">${WORKS.slice(0, 5).map(card).join('')}</div>`)

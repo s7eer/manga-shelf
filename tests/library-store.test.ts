@@ -6,7 +6,8 @@ import {
   LibraryEmptySaveError,
   LibraryStore,
   LibraryUnreadableError,
-  LibraryValidationError
+  LibraryValidationError,
+  normalizeLibrary
 } from '../src/main/library-store'
 import { StaleGenerationError, MAX_GENERATION } from '../src/main/fs-safe'
 import { emptyLibrary, type Library } from '../src/shared/types'
@@ -106,6 +107,26 @@ describe('library store durability', () => {
       expect(readLibrary(store.file).progress.s1.page).toBe(7)
       expect(readLibrary(`${store.file}.bak`).series[0].title).toBe('First')
       expect(readdirSync(directory).some((name) => name.endsWith('.tmp'))).toBe(false)
+    } finally {
+      rmSync(directory, { recursive: true, force: true })
+    }
+  })
+
+  it('keeps what a work is, when chapters last arrived and what AniList says of it, and drops what it does not know', async () => {
+    const directory = temporaryDirectory()
+    try {
+      const store = new LibraryStore(directory)
+      const library = libraryWith('Solo Leveling')
+      const more = { country: 'KR', bannerUrl: null, color: '#112233', strip: true, alike: [{ id: 7, title: 'Tower of God', country: 'KR', coverUrl: null }] }
+      const anilist = { id: 5, title: 'Solo Leveling', romaji: null, english: null, native: null, synonyms: [], description: null, genres: [], tags: [], staff: [], startYear: null, status: null, chapters: null, volumes: null, averageScore: null, siteUrl: 'https://anilist.co/manga/5', coverUrl: null, updatedAt: 1, confidence: 100, more }
+      Object.assign(library.series[0], { workKind: { kind: 'manhwa', from: 'you' }, chaptersAt: 1234, askedEarlier: true, anilist })
+      await store.save(library)
+      expect(store.load().library.series[0]).toMatchObject({ workKind: { kind: 'manhwa', from: 'you' }, chaptersAt: 1234, askedEarlier: true, anilist: { more } })
+      const strange = libraryWith('Strange')
+      Object.assign(strange.series[0], { workKind: { kind: 'film', from: 'you' }, chaptersAt: 'soon', askedEarlier: 'yes', surprise: 1 })
+      await store.save(strange)
+      const loaded = store.load().library.series[0]
+      for (const field of ['workKind', 'chaptersAt', 'askedEarlier', 'surprise']) expect(field in loaded).toBe(false)
     } finally {
       rmSync(directory, { recursive: true, force: true })
     }
@@ -727,4 +748,17 @@ describe('library store durability', () => {
       rmSync(directory, { recursive: true, force: true })
     }
   })
+})
+
+it('new chapters and what is known of followed works are kept; anything odd among them is dropped', () => {
+  const library = normalizeLibrary({
+    version: 1, series: [],
+    followed: [{ ...followed, seen: ['abc1', 5, '../x'], checkedAt: 7, completed: 'yes', kind: 'novel' }, { ...followed, url: `${followed.url}b/`, kind: 'radio' }],
+    news: [entry, { ...entry, url: 'file:///c:/x' }, { ...entry, url: `${followed.url}3/`, opened: true, strange: 1 }, null, 'x']
+  })
+  expect(library.followed).toEqual([{ ...followed, seen: ['abc1'], checkedAt: 7, kind: 'novel' }, { ...followed, url: `${followed.url}b/` }])
+  expect(library.news.map((item) => [item.title, item.opened])).toEqual([['Chapter 2', undefined], ['Chapter 2', true]])
+  expect(library.news[1]).not.toHaveProperty('strange')
+  // A library from before opens unchanged.
+  expect(normalizeLibrary({ version: 1, series: [], followed: [followed] })).toMatchObject({ followed: [followed], news: [] })
 })

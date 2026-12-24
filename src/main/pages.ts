@@ -129,19 +129,20 @@ async function readHead(path: string, bytes: number): Promise<Buffer> {
   }
 }
 
+/** How large the picture in a file is, as its first bytes say it; null when they do not. */
+export async function pictureFileSize(path: string): Promise<{ width: number; height: number } | null> {
+  const head = await readHead(path, HEAD_BYTES)
+  const size = imageSize(head) ?? (head.length === HEAD_BYTES ? imageSize(await readHead(path, HEAD_BYTES_RETRY)) : null)
+  return size && { width: size.width, height: size.height }
+}
+
 async function listFolder(folder: string): Promise<PageList> {
   const names = await folderImages(folder)
   if (!names.length) throw new Error('This folder has no pages (no JPG, PNG, WebP, GIF or AVIF images).')
   const pages = await mapLimited(names, CONCURRENCY, async (name): Promise<ImagePage> => {
     const path = join(folder, name)
     try {
-      let head = await readHead(path, HEAD_BYTES)
-      let dimensions = imageSize(head)
-      if (!dimensions && head.length === HEAD_BYTES) {
-        head = await readHead(path, HEAD_BYTES_RETRY)
-        dimensions = imageSize(head)
-      }
-      return { url: imagePageUrl(path), ...(dimensions && { width: dimensions.width, height: dimensions.height }) }
+      return { url: imagePageUrl(path), ...await pictureFileSize(path) }
     } catch {
       // Unreadable file: still a page; the reader shows a "could not show this page" sheet.
       return { url: imagePageUrl(path) }

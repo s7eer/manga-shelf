@@ -1,5 +1,6 @@
 /** One search over every site: each work once, the best match large with every place it can be read. */
 import { useEffect, useRef, useState } from 'react'
+import { nextUpWords } from '../../../shared/next-up'
 import type { SourceInfo } from '../../../shared/sources'
 import { WorkBones, WorkCard, WorkCover } from '../components/WorkCard'
 import type { AllSitesSearch } from '../state/all-sites'
@@ -32,6 +33,7 @@ function BestMatch({ work, mine, nameOf, focus }: { work: FoundWork; mine: Readi
       <WorkCover title={work.title} thumbnail={work.thumbnail} />
       <div>
         <h3 id="best-title" dir="auto">{work.title}</h3>
+        {work.novel && <span className="mark">Novel</span>}
         <p>{count === 1 ? 'On one of your sites:' : `On ${count} of your sites. Pick where to read it:`}</p>
         <div className="best-places">
           {work.places.map((place) => (
@@ -41,7 +43,7 @@ function BestMatch({ work, mine, nameOf, focus }: { work: FoundWork; mine: Readi
             </button>
           ))}
         </div>
-        {mine && <button type="button" className="button" data-focus-key="found-resume" onClick={() => navigate(readRoute(mine.series, mine.chapter.key, mine.progress.page, mine.progress.variant))}>Resume {mine.chapter.label.replace(/^Chapter/, 'chapter')}</button>}
+        {mine && <button type="button" className="button" data-focus-key="found-resume" onClick={() => navigate(readRoute(mine.series, mine.next.chapter.key, mine.next.page, mine.next.variant))}>{nextUpWords(mine.next)}</button>}
       </div>
     </section>
   )
@@ -73,7 +75,7 @@ export function FoundWorks({ found, sources, reading, onClear }: Props) {
 
   return (
     <div ref={box}>
-      {best && <BestMatch work={best} mine={reading.of(best.title)} nameOf={nameOf} focus={moved && best.key === choice} />}
+      {best && <BestMatch work={best} mine={reading.of(best.title, best.novel)} nameOf={nameOf} focus={moved && best.key === choice} />}
       <section className="section" aria-labelledby="others-title">
         <div className="section-top">
           <h3 id="others-title">{best ? 'Also found' : results.length ? 'Nothing is called that. The sites offered these:' : <>{waiting && 'Looking for '}<q dir="auto">{query}</q></>}</h3>
@@ -87,6 +89,7 @@ export function FoundWorks({ found, sources, reading, onClear }: Props) {
             {others.map((work) => (
               <WorkCard key={work.key} title={work.title} thumbnail={work.thumbnail} focusKey={`found-${work.key}`} testId="found-work" onOpen={() => open(work)}>
                 <span className="marks">
+                  {work.novel && <span className="mark">Novel</span>}
                   {work.places.slice(0, NAMED).map((place) => <span key={place.sourceId} className="mark"><bdi>{nameOf(place.sourceId)}</bdi></span>)}
                   {work.places.length > NAMED && <span className="mark">+{work.places.length - NAMED}</span>}
                 </span>
