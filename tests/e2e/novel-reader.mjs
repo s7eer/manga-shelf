@@ -113,7 +113,9 @@ try {
   ok(await page.evaluate(() => { const box = document.querySelector('.novel-zoom img').getBoundingClientRect(); return box.height === innerHeight }), 'a press shows a picture over the whole window')
   await page.keyboard.press('Escape')
   await page.waitForTimeout(150)
-  ok(await page.locator('.novel-zoom').count() === 0 && await page.locator('#novel').count() === 1, 'and Escape puts it back')
+  await page.keyboard.press('Space')
+  await page.waitForTimeout(500)
+  ok(await page.locator('.novel-zoom').count() === 0 && await page.locator('#novel').count() === 1, 'and Escape puts it back, and the keys to the text')
   await press('Home')
 
   /* ---------- keys, bars, percent ---------- */
@@ -133,6 +135,45 @@ try {
   ok((await page.textContent('[data-testid=novel-percent]')) === '100%', 'End is the end of the chapter')
   await press('Home')
   ok((await page.textContent('[data-testid=novel-percent]')) === '0%' && await page.evaluate(() => document.querySelector('.novel-viewport').scrollTop) === 0, 'Home is its beginning')
+
+  // Keys that are held, and the wheel where a mouse comes to rest.
+  const scrolled = () => page.evaluate(() => document.querySelector('.novel-viewport').scrollTop)
+  await page.keyboard.press('ArrowDown')
+  await still()
+  const tap = await scrolled()
+  ok(tap > 80 && tap < 220, `Down moves on by a few lines (${tap} px)`)
+  await page.keyboard.down('ArrowDown')
+  await page.waitForTimeout(500)
+  for (let i = 0; i < 10; i++) { await page.keyboard.down('ArrowDown'); await page.waitForTimeout(30) }
+  await page.keyboard.up('ArrowDown')
+  await still()
+  const ran = await scrolled() - tap
+  ok(ran > 450 && ran < 2200, `held down, it goes on at an even pace (${ran} px)`)
+  await page.waitForTimeout(300)
+  ok(await scrolled() === tap + ran, 'and stops when it is let go of')
+  await press('Home')
+  await page.keyboard.down('Space')
+  for (let i = 0; i < 20; i++) { await page.keyboard.down('Space'); await page.waitForTimeout(20) }
+  await page.keyboard.up('Space')
+  await still()
+  const held = await scrolled()
+  ok(held > 800 && held < 3000, `Space held down does not run away (${held} px)`)
+  await bars()
+  await page.mouse.wheel(0, 300)
+  await still()
+  ok(near(await scrolled(), held + 300, 3), 'the wheel scrolls over the bars too')
+  const letters = () => page.evaluate(() => parseFloat(getComputedStyle(document.querySelector('.novel-chunk p')).fontSize))
+  const usual = await letters()
+  await page.keyboard.down('Control')
+  await page.mouse.wheel(0, -120)
+  await page.waitForTimeout(150)
+  const larger = await letters()
+  await page.mouse.wheel(0, 120)
+  await page.waitForTimeout(150)
+  await page.keyboard.up('Control')
+  ok(larger > usual && await letters() === usual, 'Ctrl and the wheel change the letters')
+  await page.mouse.move(800, 500)
+  await press('Home')
 
   /* ---------- the place holds ---------- */
   await wheel(400, 11)
