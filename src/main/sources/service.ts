@@ -22,7 +22,7 @@ import type {
 import { isPornTitle, isPornWork } from '../content-filter'
 import type { PageLists } from '../page-lists'
 import { PICTURE_TYPES, pictureKind } from '../picture-kind'
-import type { WebPictures } from '../web-pictures'
+import { RANK, type WebPictures } from '../web-pictures'
 import type { SourceConnector } from './base'
 import { picturesIn } from './novel-text'
 
@@ -337,10 +337,13 @@ export class SourceService {
     return this.connectorForHost(url)?.pictureName?.(url) ?? url
   }
 
-  /** One image (cover or chapter page): from a saved chapter, or fetched through the site's connector. `rank` = its place in the line. */
+  /**
+   * One image (cover or chapter page): from a saved chapter, or fetched through the site's connector. `rank` = its place
+   * in the line. A download never takes the page from the chapter it is about to replace.
+   */
   async fetchImageBytes(url: string, rank?: number): Promise<{ bytes: Uint8Array; contentType: string } | null> {
     if (!/^https?:\/\//i.test(url)) return null
-    const here = await this.saved?.picture(url)
+    const here = rank === RANK.download ? null : await this.saved?.picture(url)
     if (here) return here
     if (this.pictures) return this.pictures.bytes(url, rank)
     const connector = this.connectorForHost(url)

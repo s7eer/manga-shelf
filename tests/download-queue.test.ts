@@ -8,7 +8,7 @@ import { SavedChapters } from '../src/main/saved-chapters'
 import { chapterFolderName, downloadProblem, SourceDownloadManager, type SourceDownloadManagerOptions } from '../src/main/source-downloads'
 import { SourceService } from '../src/main/sources/service'
 import { readDownloadRequest } from '../src/main/source-download-ipc'
-import { NoPicture } from '../src/main/web-pictures'
+import { NoPicture, RANK } from '../src/main/web-pictures'
 import { parseDownloadChapterName } from '../src/shared/scan-rules'
 import type { SourceDownloadRequest } from '../src/shared/sources'
 
@@ -234,7 +234,9 @@ describe('the chapters on disk', () => {
     expect(service.webImageHosts()).toContain('img.site.test')
     const picture = await service.webImageResponse(pagesOf(`${WORK}/5`)[1])
     expect([picture!.status, picture!.headers.get('content-type'), (await picture!.arrayBuffer()).byteLength]).toEqual([200, 'image/jpeg', 4])
-    // Downloading it again asks the site, not the disk.
+    // Downloading it again asks the site, not the disk: for the pages, and for each of them.
+    expect((await service.fetchImageBytes(pagesOf(`${WORK}/5`)[1]))?.bytes).toHaveLength(4)
+    expect(await service.fetchImageBytes(pagesOf(`${WORK}/5`)[1], RANK.download)).toBeNull()
     expect(await service.chapterPages('3asq', `${WORK}/5`, { fresh: true })).toMatchObject({ ok: false })
   })
   it('count only while their folder is there and whole', async () => {
