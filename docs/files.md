@@ -40,7 +40,7 @@ Chapters at the top, in volume or season folders, a colour edition in a folder o
 | an edition | it holds the same chapters once more, and is called like one ("Color", "Arabic", `isEditionName`) or holds a good part of the series |
 | a work of its own | anything else: two folders that both begin at chapter 1, another title in the names, "One Punch Man S2" beside "Naruto", books beside comics |
 
-A work is handed on by the folder it begins in ("MangaDex (EN)\\Naruto"), so a folder with nothing but one folder in it is looked through at any depth. A series that is in the library
+A work is handed on by the folder it begins in ("MangaDex (EN)\Naruto"), so a folder with nothing but one folder in it is looked through at any depth. A series that is in the library
 is only its own chapters when it is looked at again; the other works in its folder are never taken in.
 
 In a **download folder** (`main/download-scan.ts`) series folders and loose files are both read. It can be somebody's ordinary Downloads folder: a group only counts when a name shows a chapter,
@@ -59,7 +59,7 @@ a loose PDF or ZIP needs a word for it ("One Piece - Chapter 1100.pdf"), and nam
 
 ## Adding (`components/AddDialog.tsx`, `main/add-files.ts`)
 A folder, files, or a drop anywhere on the window. A folder with many series offers each, and what lies loose beside them under its own name: a one-shot, volumes of another manga, a novel.
-Books of several titles in one folder are several novels. "Berserk\\Arabic" is offered as "Berserk (Arabic)" and looked up online as Berserk (`lookupTitle`). Auto-import does the same with each new folder.
+Books of several titles in one folder are several novels. "Berserk\Arabic" is offered as "Berserk (Arabic)" and looked up online as Berserk (`lookupTitle`). Auto-import does the same with each new folder.
 A work of the same name can take the new chapters instead (`withMoreChapters`): what it has already gets the new file as another edition, and the notice has an Undo.
 Whether something is in the library is seen by where its files lie, for all works at once (`placesOf`). Files that cannot be opened are always named.
 Chosen files are a series of exactly these files, saved with `downloadSource.layout = 'flat'`. Their folder is never watched or scanned for it: whoever looks
