@@ -266,3 +266,29 @@ describe('a series of books', () => {
     expect(scan.skipped).toEqual(['The Novel.epub'])
   })
 })
+
+describe('a text file for each chapter', () => {
+  const words = 'كلام القصة هنا. '
+  const lay = (name: string, files: Record<string, number>): string => {
+    const at = join(dir, name)
+    mkdirSync(at)
+    for (const [file, times] of Object.entries(files)) writeFileSync(join(at, file), words.repeat(times))
+    return at
+  }
+  const says = async (folder: string) => { const scan = await scanFolder(folder); return { chapters: scan.chapters.map((chapter) => `${chapter.number} ${chapter.label}`), volumes: scan.suggestedVolumeMap, left: scan.skipped } }
+
+  it('is a novel without volumes, however short the chapters are', async () => {
+    expect(await says(lay('Short ones', { 'Chapter 1.txt': 20, 'Chapter 2.txt': 30, 'Chapter 10.txt': 40, 'readme.txt': 5 }))).toEqual({ chapters: ['1 Chapter 1', '2 Chapter 2', '10 Chapter 10'], volumes: null, left: undefined })
+    expect(await says(lay('My Novel', { 'My Novel - Chapter 1 - Storm.txt': 200, 'My Novel - Chapter 2.txt': 200, '03.txt': 200 }))).toEqual({ chapters: ['1 Chapter 1 - Storm', '2 Chapter 2', '3 Chapter 3'], volumes: null, left: undefined })
+  })
+
+  it('in Arabic too, with the prologue in front', async () => {
+    expect(await says(lay('طريق', { 'الفصل ٢.txt': 200, 'الفصل ١.txt': 20, 'المقدمة.txt': 20, 'الفصل الثالث.txt': 200 }))).toEqual({ chapters: ['0.01 المقدمة', '1 الفصل 1', '2 الفصل 2', '3 الفصل الثالث'], volumes: null, left: undefined })
+  })
+
+  it('leaves nothing out without a word', async () => {
+    expect((await says(lay('With a scrap', { 'Overlord v01.txt': 300, 'Overlord v02.txt': 300, 'something.txt': 5 }))).left).toEqual(['something.txt'])
+    // Short texts are all there is: then they are the book.
+    expect((await says(lay('Poems', { 'Sea.txt': 5, 'Sky.txt': 5 }))).chapters).toEqual(['1 Sea', '2 Sky'])
+  })
+})

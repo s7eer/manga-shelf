@@ -37,6 +37,7 @@ In a **download folder** (`main/download-scan.ts`) series folders and loose file
 - `blocks.ts` turns XHTML into `NovelBlock`s in one pass; nothing else of a book reaches the window. Notes on another page come under the text.
 - `txt.ts`: UTF-8, UTF-16, windows-1256; chapters by headings in Arabic, English and Japanese, or even parts; paragraphs by line or by blank line.
 - `files.ts`: a book is a volume, chapter ids come from the place in the book or the heading, so they stay when the file grows.
+  A text file for each chapter is a novel without volumes, its chapters named after the files. Beside books, a short text without a number is a note: the dialog names it as left out.
 - `shared/chapter-list.ts`: a new or longer book takes its place by volume, the numbers run on, and a cover stays with its book (`joinBooks`, `volumesOfBooks`).
 - Pictures: `manga://novel/<book>/<name inside>`, only pictures, only books that may be read. Covers are kept as custom covers when the novel is added.
 

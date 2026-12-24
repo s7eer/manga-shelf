@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { promises as fsp } from 'node:fs'
 import { basename, join, resolve } from 'node:path'
 import type { Readable } from 'node:stream'
-import { readChapterName } from '../../shared/chapter-name'
+import { plainName, PROLOGUE, readChapterName } from '../../shared/chapter-name'
 import { NOVEL_LIMITS, type NovelText } from '../../shared/novel'
 import { BOOK_FILE, isPageName, naturalCompare } from '../../shared/scan-rules'
 import type { ScannedChapter, ScanResult } from '../../shared/types'
@@ -48,19 +48,25 @@ const read = async (path: string): Promise<Book> => (/\.epub$/i.test(path)
   ? { kind: 'epub', book: await openEpub(path) }
   : { kind: 'txt', book: openTxt(await fsp.readFile(path)) })
 
-/** Leave out what lies beside books but is none. What a person chose by hand is always one. */
-async function booksAmong(root: string, names: string[], chosen: boolean): Promise<string[]> {
-  if (chosen) return names
+/**
+ * Books, and the texts beside them that are none. What a person chose by hand
+ * is always a book, and so is a short text that says which chapter it is, or
+ * when there is nothing else.
+ */
+async function booksAmong(root: string, names: string[], chosen: boolean): Promise<{ books: string[]; left: string[] }> {
+  if (chosen) return { books: names, left: [] }
   const books: string[] = []
+  const short: string[] = []
   for (const name of names) {
     if (!BOOK_FILE.test(name)) continue
-    if (/\.txt$/i.test(name)) {
-      const size = await fsp.stat(join(root, name)).then((stat) => stat.size, () => 0)
-      if (size < SMALLEST_TXT || NOTE.test(basename(name))) continue
-    }
-    books.push(name)
+    const text = /\.txt$/i.test(name)
+    if (text && NOTE.test(basename(name))) continue
+    const read = readChapterName(basename(name))
+    const isShort = text && read.number === null && read.volume === null && !PROLOGUE.test(basename(name))
+      && await fsp.stat(join(root, name)).then((stat) => stat.size, () => 0) < SMALLEST_TXT
+    ;(isShort ? short : books).push(name)
   }
-  return books
+  return books.length ? { books, left: short } : { books: short, left: [] }
 }
 
 export interface BookScan extends ScanResult {
@@ -80,7 +86,8 @@ export async function scanBooks(root: string, names: string[], series = basename
   const comics: string[] = []
   const problems: BookScan['problems'] = []
   const books: { file: string; volume: number | null; book: Book }[] = []
-  for (const file of await booksAmong(root, names, chosen)) {
+  const among = await booksAmong(root, names, chosen)
+  for (const file of among.books) {
     try {
       const book = await openBook(join(root, file))
       if (book.kind === 'epub' && book.book.comic) { comics.push(file); continue }
@@ -90,12 +97,14 @@ export async function scanBooks(root: string, names: string[], series = basename
     }
   }
   books.sort((a, b) => (a.volume ?? Infinity) - (b.volume ?? Infinity) || naturalCompare(a.file, b.file))
-  const { chapters, counts } = numbered(books)
+  const { chapters, counts } = numbered(books, series)
+  const skipped = [...problems.map((problem) => problem.file), ...among.left]
   return {
     rootPath: resolve(root), folderName: series, chapters, comics, problems, title: titleOf(books.map((entry) => entry.book)),
-    suggestedVolumeMap: books.length > 1 ? counts : null,
+    // A file for each chapter is a novel without volumes.
+    suggestedVolumeMap: chapters.length > books.length && books.length > 1 ? counts : null,
     suggestedKind: 'novel',
-    ...(problems.length ? { skipped: problems.map((problem) => problem.file) } : {})
+    ...(skipped.length ? { skipped } : {})
   }
 }
 
@@ -112,17 +121,36 @@ function titleOf(books: Book[]): string | null {
 /** "Overlord v03.epub", "الجزء الثاني.txt", or what the book says of itself. */
 function volumeOf(file: string, book: Book, series: string): number | null {
   const read = readChapterName(basename(file), series)
-  return read.volume ?? read.number ?? (book.kind === 'epub' ? book.book.series?.part ?? null : null)
+  return read.volume ?? read.number ?? (book.kind === 'epub' ? book.book.series?.part : null) ?? (PROLOGUE.test(basename(file)) ? 0 : null)
+}
+
+/** What a file is called that holds one chapter without a heading: "My Novel - Chapter 12 - Storm.txt" is "Chapter 12 - Storm". */
+function titleOfFile(file: string, series: string): string {
+  const name = plainName(basename(file))
+  const read = readChapterName(name, series)
+  if (read.volume !== null && read.number === null) return `Volume ${read.volume}`
+  return [plainName(series), read.title].reduce((rest, title) => {
+    const without = title && rest.toLowerCase().startsWith(title.toLowerCase()) ? rest.slice(title.length).replace(/^[\s\-–—:.,]+/, '') : rest
+    return without || rest
+  }, name)
 }
 
 /**
  * Chapters of all books in a row. A novel that counts its chapters itself, from
  * the first book to the last, keeps its numbers; others are counted here.
  */
-function numbered(books: { file: string; volume: number | null; book: Book }[]): { chapters: ScannedChapter[]; counts: number[] } {
-  const all = books.flatMap(({ file, book }, index) => book.book.chapters.map(({ id, title }) => ({ file, index, id, title, own: ownNumber(title) })))
+function numbered(books: { file: string; volume: number | null; book: Book }[], series: string): { chapters: ScannedChapter[]; counts: number[] } {
+  const all = books.flatMap(({ file, book: { book } }, index) => {
+    const alone = book.chapters.length === 1 && (books.length > 1 || readChapterName(basename(file), series).said)
+    return book.chapters.map(({ id, title: heading }) => {
+      const title = heading || (alone ? titleOfFile(file, series) : '')
+      return { file, index, id, title, own: ownNumber(title) }
+    })
+  })
   const own = all.filter((chapter) => chapter.own !== null)
-  const counting = own.length >= all.length * 0.8 && own.every((chapter, index) => index === 0 || chapter.own! > own[index - 1].own!)
+  // A prologue has no number and says nothing about that.
+  const counted = all.filter((chapter) => chapter.own !== null || !PROLOGUE.test(chapter.title))
+  const counting = own.length > 0 && own.length >= counted.length * 0.8 && own.every((chapter, index) => index === 0 || chapter.own! > own[index - 1].own!)
   const volumes = books.map((entry) => entry.volume)
   const keys = new Set<string>()
   const counts = books.map(() => 0)
