@@ -13,6 +13,7 @@ import {
   normalizeAliases,
   normalizeDownloadFolders,
   REMOVED_WORK,
+  takesDownloads,
   wasRemoved,
   workKey,
   type DownloadSeriesRef
@@ -142,6 +143,15 @@ describe('matching downloads to library series', () => {
   it('reports nothing when the library has no similar series', () => {
     expect(matchDownloadSeries('Berserk', library)).toEqual({ kind: 'none' })
     expect(matchDownloadSeries('', library)).toEqual({ kind: 'none' })
+  })
+})
+
+describe('which series downloaded chapters can join', () => {
+  const chapters = (kind: 'text' | 'zip') => [{ key: '1', number: 1, label: 'Chapter 1', file: 'a', kind, variants: [] }]
+  it('files of a manga, and neither its novel nor the same work on a site', () => {
+    expect(takesDownloads({ chapters: chapters('zip') })).toBe(true)
+    expect(takesDownloads({ chapters: chapters('text') })).toBe(false)
+    expect(takesDownloads({ chapters: chapters('zip'), web: { sourceId: '3asq', url: 'https://site.test/a', thumbnail: null, shelved: true, checkedAt: 1 } })).toBe(false)
   })
 })
 

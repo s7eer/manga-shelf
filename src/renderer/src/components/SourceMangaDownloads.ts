@@ -5,7 +5,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { SourceChapter, SourceDownloadJobState, SourceDownloadRequest, SourceMangaDetails } from '../../../shared/sources'
 import { orderOf } from '../../../shared/chapter-order'
-import { matchDownloadSeries } from '../../../shared/download-folders'
+import { matchDownloadSeries, takesDownloads } from '../../../shared/download-folders'
 import { hasBackend, useLibrary } from '../state/library'
 import { useSourceDownloads } from '../state/source-downloads'
 import { showNotice } from './Notices'
@@ -66,7 +66,7 @@ export function useQueueChapters(details: SourceMangaDetails | null) {
    */
   const belongsTo = useCallback(async (work: SourceMangaDetails): Promise<string | undefined> => {
     if (!series.current.some((entry) => entry.web?.url === work.url)) {
-      const folders = series.current.filter((entry) => !entry.web)
+      const folders = series.current.filter(takesDownloads)
       const { downloadMappings } = await window.mangaShelf.getSettings()
       const match = matchDownloadSeries(work.title, folders, downloadMappings ?? {})
       if (work.kind !== 'novel' && (match.kind === 'exact' || match.kind === 'mapped')) return undefined

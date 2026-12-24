@@ -11,8 +11,9 @@
  *
  * Files are only ever read; nothing here writes, moves or renames anything.
  */
+import { isNovel } from './kinds'
 import type { SavedChapter } from './sources'
-import type { ChapterKind, ScannedChapter } from './types'
+import type { ChapterKind, ScannedChapter, Series } from './types'
 
 // The name rules live with the other scan rules (scan-rules.ts) and are re-exported
 // here so callers of the download feature have one import.
@@ -121,6 +122,12 @@ export const workKey = (name: string): string =>
 
 const namesOf = (series: DownloadSeriesRef): string[] =>
   [series.title, ...(series.aliases ?? [])].map(workKey).filter(Boolean)
+
+/**
+ * Can downloaded chapters join this series? They are pictures in files: they never mix with a work that is
+ * read from its site, nor with a novel, which often has the very name of its manga.
+ */
+export const takesDownloads = (series: Pick<Series, 'web' | 'workKind' | 'chapters'>): boolean => !series.web && !isNovel(series)
 
 /** What stands in the remembered choices for a work the user removed from the library. */
 export const REMOVED_WORK = '-'

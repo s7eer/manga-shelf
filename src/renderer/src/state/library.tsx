@@ -11,7 +11,7 @@ import type {
   DownloadSeriesEvent,
   DownloadSource
 } from '../../../shared/download-folders'
-import { matchDownloadSeries, normalizeAliases, REMOVED_WORK, wasRemoved } from '../../../shared/download-folders'
+import { matchDownloadSeries, normalizeAliases, REMOVED_WORK, takesDownloads, wasRemoved } from '../../../shared/download-folders'
 import { chaptersFrom, filesOf, moveOut, placeDownloads } from '../../../shared/download-import'
 import { ArrivalNotes } from '../../../shared/arrivals'
 import { knownVolumeMap } from '../../../shared/known-series'
@@ -1206,8 +1206,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     if (event.initial && wasRemoved(event.name, mappings)) return
     const match = matchDownloadSeries(
       event.name,
-      // Downloads are files: they never mix with a work that is read from its site.
-      latest.current.series.filter((series) => !series.web).map((series) => ({
+      latest.current.series.filter(takesDownloads).map((series) => ({
         id: series.id,
         title: series.title,
         aliases: series.aliases,
