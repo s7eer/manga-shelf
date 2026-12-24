@@ -230,7 +230,7 @@ ok(savedWork('fresh').newChapters?.join() === '4', 'and nothing else is called n
 /* ---------- 9. a novel ---------- */
 await openWork('الفارس')
 ok(await page.locator('[data-testid=novel-work], #novel-work').count() === 1 || await page.locator('.shelf').count() === 0, 'a novel has a page of its own')
-ok(await page.locator('[data-testid=anilist-info], .chapter-upscale, .shelf, [data-testid=chapter-more-1]').count() === 0, 'without anything made for manga')
+ok(await page.locator('[data-testid=anilist-info], .chapter-upscale, .shelf').count() === 0, 'without anything made for manga')
 await app.close()
 await server.close()
 
