@@ -101,6 +101,8 @@ export interface Series {
   spreadOffset: boolean
   readingDirection: ReadingDirection
   chapters: Chapter[]
+  /** Chapters whose files are gone, perhaps only for now: what belongs to them waits here (see away-chapters.ts). */
+  away?: Chapter[]
   /** External edition folders, scanned on add/rescan. Absent in older libraries. */
   editions?: EditionFolder[]
   /** Other names this series is known by (used to match downloads and online lookups). */
@@ -229,14 +231,18 @@ export interface LibraryCopy {
   savedAt: number
   works: number
   chapters: number
-  /** From minutes ago, from before a day's first change, from before an update, or from before going back to a copy. */
-  why: 'recent' | 'day' | 'update' | 'replaced'
+  /** From minutes ago, from before a day's first change, from before an update, from before going back to a copy, or put aside as unreadable. */
+  why: 'recent' | 'day' | 'update' | 'replaced' | 'aside'
+  /** This one was put in place, and nothing has changed since. */
+  open?: true
 }
 
 export interface LibraryRecoveryInfo {
   blocked: true
   /** The library is whole, but a newer Manga Shelf saved it: only the update can open it. */
   newer?: true
+  /** There are older copies that can be opened, but none so near that it was taken without a question. */
+  olderCopies?: true
   /** Folder holding the damaged files (inside userData). */
   folder: string
   /** A complete sentence the recovery screen can show as-is. */

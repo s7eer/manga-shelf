@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef } from 'react'
 import { flushSync } from 'react-dom'
 import type { Series } from '../../../shared/types'
+import { beforeLastSave } from '../state/last-words'
 import { useLibrary } from '../state/library'
 import type { ColumnControls } from './useColumn'
 import type { Flow, Item } from './useFlow'
@@ -49,13 +50,11 @@ export function useKeepPlace({ series, flow, column, item, spoken }: Options): v
     return () => window.clearTimeout(timer)
   }, [reading.key, reading.n, spoken?.n])
   useEffect(() => {
-    // Before the library writes itself for the last time.
-    const leaving = (): void => flushSync(() => now.current())
+    const closing = beforeLastSave(() => flushSync(() => now.current()))
     const hidden = (): void => { if (document.hidden) now.current() }
-    window.addEventListener('beforeunload', leaving, true)
     document.addEventListener('visibilitychange', hidden)
     return () => {
-      window.removeEventListener('beforeunload', leaving, true)
+      closing()
       document.removeEventListener('visibilitychange', hidden)
       now.current()
     }

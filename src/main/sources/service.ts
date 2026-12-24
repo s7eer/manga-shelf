@@ -11,7 +11,7 @@
  */
 import { classifyError, LookupError } from '../lookup'
 import type { NovelText } from '../../shared/novel'
-import { lookupFailure, type LookupErrorCode, type LookupResult } from '../../shared/online'
+import { siteFailure, type LookupResult } from '../../shared/online'
 import type {
   KnownSize,
   SourceChapterPages,
@@ -56,16 +56,6 @@ export interface SourceServiceOptions {
   saved?: SavedPages
   /** Texts of novel chapters that were read or downloaded. */
   texts?: KeptTexts
-}
-
-/** The usual words are about looking up a title; on a site the same failures mean something else. */
-const SITE_WORDS: Partial<Record<LookupErrorCode, string>> = {
-  offline: 'The site could not be reached. Check your internet connection and try again.',
-  'not-found': 'The site does not have this any more.'
-}
-const siteFailure = <T>(code: LookupErrorCode): LookupResult<T> => {
-  const message = SITE_WORDS[code]
-  return message ? { ok: false, error: code, message } : lookupFailure(code)
 }
 
 /** What the service needs of the saved chapters (main/saved-chapters.ts). */

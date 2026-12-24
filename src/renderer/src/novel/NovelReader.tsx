@@ -7,6 +7,7 @@ import { useReaderSpace } from '../reader/useReaderSpace'
 import { useShortcutHelp } from '../reader/useShortcutHelp'
 import { readSet, useLibrary } from '../state/library'
 import { useNav, type Route } from '../state/nav'
+import { asksSomething } from '../translate/useTranslation'
 import { novelArabic } from './arabic'
 import { placeOf } from './column'
 import { novelSections } from './contents'
@@ -57,7 +58,7 @@ export function NovelReader({ series, route, fullscreen, setFullscreen }: Props)
   const contentsButton = useRef<HTMLButtonElement>(null)
   const [picture, setPicture] = useState<{ src: string; alt: string } | null>(null)
   const speaking = useRef(false)
-  const { helpOpen, helpButtonRef, openHelp, hideHelp, restoreHelpFocus } = useShortcutHelp()
+  const { helpOpen, helpButtonRef, openHelp, hideHelp } = useShortcutHelp()
 
   /* ---------- the look of the page ---------- */
   const faces = useMemo(bookFaces, [])
@@ -170,7 +171,10 @@ export function NovelReader({ series, route, fullscreen, setFullscreen }: Props)
     contents: () => setContents(true), find: () => setFinding(true), openHelp,
     escape: () => {
       if (finding) setFinding(false)
+      // What went wrong with the voice stands open by itself: closing it ends reading aloud.
+      else if (voice.on && voice.trouble) voice.stop()
       else if (bars.panel) bars.setPanel(null)
+      else if (asksSomething(arabic)) arabic.dismiss()
       else if (fullscreen) setFullscreen(false)
       else back()
     }
@@ -270,7 +274,8 @@ export function NovelReader({ series, route, fullscreen, setFullscreen }: Props)
       <NovelContents open={contents} onClose={() => setContents(false)} title={series.title} sections={sections} chapters={series.chapters}
         current={reading.key} note={`${reading.percent}%`} read={read} fresh={fresh} onOpen={(key) => column.jump(placeOf(key, 1))} />
       <PictureView picture={picture} onClose={() => setPicture(null)} />
-      <ShortcutHelp open={helpOpen} rtl={rtl} groups={novelShortcuts(rtl)} footnote={NOVEL_MOUSE} onClose={hideHelp} returnFocus={restoreHelpFocus} />
+      {/* The browser gives the focus back to where it was: to the text, so that Space reads on. */}
+      <ShortcutHelp open={helpOpen} rtl={rtl} groups={novelShortcuts(rtl)} footnote={NOVEL_MOUSE} onClose={hideHelp} returnFocus={() => {}} />
     </div>
   )
 }

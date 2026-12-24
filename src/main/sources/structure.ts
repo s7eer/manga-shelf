@@ -7,7 +7,7 @@
  */
 import { seasonOf } from '../../shared/chapter-order'
 import { chapterNumberFromTitle, coverSrcsetUrl, isRealImageUrl, largestSrcsetUrl, statedSize } from './base'
-import { byTag, closest, countBelow, findAll, firstText, parseHtml, textOf, walk, type HtmlElement } from './html-tree'
+import { byTag, closest, countBelow, findAll, firstBelow, firstText, parseHtml, textOf, type HtmlElement } from './html-tree'
 import { imageAddresses } from './script-images'
 import type { SourceChapter, SourceMangaStatus } from '../../shared/sources'
 
@@ -72,13 +72,12 @@ const DECORATION = /(?:logo|avatar|favicon|banner|emoji|gravatar|sprite|placehol
 function coverNear(link: HtmlElement, base: string): string | null {
   const inside = (node: HtmlElement): string | null => {
     let cover: string | null = null
-    walk(node, (element) => {
-      if (cover) return false
+    firstBelow(node, (element) => {
       if (element.tag === 'img') {
         const url = imageUrl(element, base, true)
         if (url && !DECORATION.test(url)) cover = url
       } else cover = backgroundUrl(element, base)
-      return !cover
+      return cover !== null
     })
     return cover
   }
@@ -92,8 +91,8 @@ const isTitle = (text: string): boolean => text.length >= 2 && text.length <= 16
 
 /** Every title a link offers, best first: a heading in it, its title, its own text, the picture's alt. */
 function titlesOf(link: HtmlElement): string[] {
-  const heading = findAll(link, (element) => /^h[1-6]$/.test(element.tag) || /(?:^|[\s_-])(?:title|name)(?:$|[\s_-])/i.test(element.attrs.class ?? ''))[0]
-  const image = byTag(link, 'img')[0]
+  const heading = firstBelow(link, (element) => /^h[1-6]$/.test(element.tag) || /(?:^|[\s_-])(?:title|name)(?:$|[\s_-])/i.test(element.attrs.class ?? ''))
+  const image = firstBelow(link, (element) => element.tag === 'img')
   const own = firstText(link, ENOUGH)
   return [heading ? firstText(heading, ENOUGH) : '', link.attrs.title ?? '', own.length <= 90 ? own : '', image?.attrs.alt ?? '', image?.attrs.title ?? '', link.attrs['aria-label'] ?? '']
     .map((text) => cleanTitle(text.slice(0, ENOUGH))).filter(isTitle)

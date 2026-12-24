@@ -1,4 +1,4 @@
-import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
@@ -123,6 +123,25 @@ describe('SiteManager', () => {
     expect(readdirSync(dir).some((name) => name.startsWith('c.json.corrupt-'))).toBe(true)
     writeFileSync(file, JSON.stringify({ sites: [{ id: 'custom:x.com', name: 'n', baseUrl: 'https://x y', recipe: { works: 'a/*' } }] }))
     expect(new SiteStore(file).get().sites).toEqual([])
+  })
+  it('keeps what a later version noted about a site, until that is learned anew', () => {
+    const file = join(dir, 'later.json')
+    const recipe = { render: [], works: 'manga/*', list: null, search: null }
+    const site = { id: 'custom:a.com', name: 'A', baseUrl: 'https://a.com', language: 'ja', mood: 'new', recipe: { ...recipe, pagesFrom: 'api' } }
+    const strange = { id: 'custom:feed.com', name: 'Feed', feed: 'https://feed.com/rss' }
+    writeFileSync(file, JSON.stringify({ version: 1, sites: [strange, site], hidden: [], order: ['custom:a.com'] }))
+    const saved = () => JSON.parse(readFileSync(file, 'utf8'))
+    const store = new SiteStore(file)
+    expect(store.get().sites.map((entry) => entry.id)).toEqual(['custom:a.com'])
+    store.save({ ...store.get(), hidden: ['custom:b.com'] })
+    expect(saved()).toEqual({ version: 1, sites: [strange, site], hidden: ['custom:b.com'], order: ['custom:a.com'] })
+    // Another name, and a site that was checked again: its new recipe has nothing of the old one.
+    const again = new SiteStore(file)
+    const [known] = again.get().sites
+    again.save({ ...again.get(), sites: [{ ...known, name: 'B', recipe: { ...known.recipe, works: 'series/*' } }] })
+    expect(saved().sites).toEqual([strange, { ...site, name: 'B', recipe: { ...recipe, works: 'series/*' } }])
+    again.save({ ...again.get(), sites: [] })
+    expect(saved().sites).toEqual([strange])
   })
   it('every ready-made site has a valid, unique identity', () => {
     expect(new Set(SITE_CATALOG.map((site) => site.id)).size).toBe(SITE_CATALOG.length)

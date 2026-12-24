@@ -33,6 +33,7 @@ interface Options {
 export function useReadAloud({ voice, column, viewport, named, version, arabic }: Options): ReadAloud {
   const [away, setAway] = useState(false)
   const { at, on, state } = voice
+  const silent = voice.trouble?.reason === 'no-voice'
 
   const lit = useCallback((): Range | null => {
     const page = column.column()
@@ -42,7 +43,8 @@ export function useReadAloud({ voice, column, viewport, named, version, arabic }
   const follow = useCallback((force: boolean): void => {
     const root = viewport.current
     let range = lit()
-    if (!at || !root) return
+    // Without a voice nothing is read, so the page stays where it is.
+    if (!at || !root || silent) return
     if (!range) {
       // Its paragraph is not on the page: the person is far away, or asks to be brought there.
       if (!force) { setAway(true); return }
@@ -56,7 +58,7 @@ export function useReadAloud({ voice, column, viewport, named, version, arabic }
     if (away && !force && (box.bottom < 0 || box.top > height)) return
     setAway(false)
     if (box.top < height * 0.1 || box.bottom > height * 0.72) column.by(box.top - height * 0.3, true)
-  }, [viewport, lit, at, away, column])
+  }, [viewport, lit, at, away, column, silent])
 
   useEffect(() => { follow(false) }, [at?.key, at?.n, at?.start, at?.end]) // eslint-disable-line react-hooks/exhaustive-deps
   // Paragraphs that were drawn anew, or came back onto the page, have to be lit anew.

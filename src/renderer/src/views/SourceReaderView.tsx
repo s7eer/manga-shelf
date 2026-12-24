@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } fr
 import { buildSteps, stepCounter, stepIndexForPage, type Step } from '../../../shared/spreads'
 import type { SourceId } from '../../../shared/sources'
 import type { ReaderMode } from '../../../shared/types'
+import { partName } from '../library/work-facts'
 import { hasBackend, useLibrary, volumesOf } from '../state/library'
 import { useNav } from '../state/nav'
 import { libraryChapter } from '../state/web-library'
@@ -38,7 +39,7 @@ import { useWebPageSizes } from '../reader/useWebPageSizes'
 import { useWebWorkPrefs, type WebWorkPrefs } from '../reader/useWebWorkPrefs'
 import { TranslatedLayer } from '../translate/TranslatedLayer'
 import { translationStore } from '../translate/store'
-import { useTranslation } from '../translate/useTranslation'
+import { asksSomething, useTranslation } from '../translate/useTranslation'
 import { useTranslationAhead } from '../translate/useTranslationAhead'
 import { chapterLabel, nextChapter, previousChapter } from '../reader/webChapters'
 import { chapterName } from '../reader/chapter-name'
@@ -372,8 +373,15 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, fullscr
   useReaderKeys({
     rtl: onLeft, fullscreen, lastPage: Math.max(1, pageCount),
     turn: (delta) => void turn(delta), advance, scroll: downwards ? { hold: (delta) => strip.current?.hold(delta), release: () => strip.current?.release() } : spreadWindow,
-    goChapter: (delta) => { if (delta > 0 ? next : previous) goChapter(delta); else if (chapters) showNotice(delta > 0 ? 'This is the latest chapter.' : 'This is the first chapter.') }, toggleChapters: () => { if (chapters) toggleChapters(!chaptersOpen) }, goToPage, zoomBy, resetZoom, toggleFullscreen, setFullscreen,
-    toggleEnhance: enhance.toggle, toggleTranslation: translation.press, toggleBookmark: toggleCurrentBookmark, openHelp, back
+    goChapter: (delta) => { if (delta > 0 ? next : previous) goChapter(delta); else if (chapters) showNotice(delta > 0 ? 'This is the newest chapter.' : 'This is the first chapter.') }, toggleChapters: () => { if (chapters) toggleChapters(!chaptersOpen) }, goToPage, zoomBy, resetZoom, toggleFullscreen, setFullscreen,
+    toggleEnhance: enhance.toggle, toggleTranslation: translation.press, toggleBookmark: toggleCurrentBookmark, openHelp,
+    closeOpen: () => {
+      if (chrome.panel) setPanel(null)
+      else if (asksSomething(translation)) translation.dismiss()
+      else return false
+      return true
+    },
+    back
   })
 
   // Leaving the reader ends fullscreen.
@@ -388,7 +396,7 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, fullscr
       return list ? { sourceUrl: url!, pageCount: list.length, webImages: list } : pageReader
     },
     name: `${work.title ?? ''}, ${label}`,
-    cover: series && volume ? { seriesId: series.id, volume: volume.number } : null,
+    cover: series && volume ? { seriesId: series.id, volume: volume.number, called: partName(series, volume).long } : null,
     isBookmarked: (p) => bookmarkPages.includes(p),
     onBookmark: seriesId && savedKey ? (p) => toggleBookmark(seriesId, savedKey, p, null) : undefined
   })

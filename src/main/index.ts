@@ -18,7 +18,7 @@ import { friendlyError, listPages } from './pages'
 import { scanChosen, withCovers } from './add-files'
 import { AutoImporter } from './auto-import'
 import { watchFolder, type FolderWatch } from './folder-watch'
-import { FolderLookout, foldersAway } from './folder-lookout'
+import { FolderLookout } from './folder-lookout'
 import { detectDownloadLayout, DownloadWatcher } from './download-watch'
 import { OnlineLookup, classifyError } from './lookup'
 import { fixtureFetcher } from './lookup-fixtures'
@@ -418,8 +418,7 @@ function focusMainWindow(): void {
 async function missingSeriesFor(library: Library): Promise<string[]> {
   const own = library.series.filter((series) => !series.web)
   // The shelf does not wait longer than this for a share that is asleep: the lookout tells when it has answered.
-  const away = await foldersAway(own.map((series) => series.rootPath), 3000)
-  folderLookout.lookFor(away)
+  const away = await folderLookout.missing(own.map((series) => series.rootPath), 3000)
   return own.filter((series) => away.has(series.rootPath)).map((series) => series.id)
 }
 

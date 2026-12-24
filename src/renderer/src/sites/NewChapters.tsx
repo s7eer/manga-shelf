@@ -77,7 +77,7 @@ export function NewChapters({ sources }: { sources: SourceInfo[] }) {
                 </span>
                 <span className="row-words">
                   <strong dir="auto">{row.workTitle}</strong>
-                  <small><bdi>{newsLabel(row)}</bdi></small>
+                  <small>{newsLabel(row)}</small>
                   <small>{opening === row.work ? 'Opening' : agoText(row.time, now)} &#183; <bdi>{nameOf(row.sourceId)}</bdi></small>
                 </span>
                 {row.waiting > 0 && <span className="mark is-new">{row.waiting} new</span>}

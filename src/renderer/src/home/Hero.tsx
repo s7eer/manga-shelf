@@ -85,7 +85,7 @@ export function Hero({ onAdd }: { onAdd: () => void }) {
       <div className="hero-content">
         <p className="eyebrow"><span className="status-dot" />{{ start: 'Start reading', resume: 'Continue reading', next: 'Up next', done: 'You have read every chapter here' }[step]}</p>
         <h1 id="hero-title"><SeriesTitle title={series.title} /></h1>
-        <p className="hero-details" id="hero-details">{chapter.label}{inVolume && <> &#183; Volume {inVolume.number}</>}</p>
+        <p className="hero-details" id="hero-details"><bdi>{chapter.label}</bdi>{inVolume && <> &#183; Volume {inVolume.number}</>}</p>
         <div className="hero-actions">
           <button type="button" className="button" id="resume" onClick={read('resume')} data-focus-key="resume">
             {action} <span aria-hidden="true">&#8594;</span>

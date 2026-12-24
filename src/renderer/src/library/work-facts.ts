@@ -1,4 +1,5 @@
 /** What the library knows about each work: said on its card, sorted and filtered by. Pure, no React. */
+import { apart } from '../../../shared/apart'
 import { kindOf, type WorkKind } from '../../../shared/kinds'
 import { nextUp, partRead } from '../../../shared/next-up'
 import type { Library, Series } from '../../../shared/types'
@@ -45,6 +46,12 @@ export function partName(series: Series, volume: Volume): { short: string; long:
   if (named) return { short: String(volume.number), long: `Volume ${volume.number}` }
   const long = chapterRangeLabel(volume)
   return { short: long.replace(/^Chapters? /, ''), long }
+}
+
+/** "Volume 3" beside a chapter's name. Null for a webtoon: "Chapters 11–20" next to "Chapter 12" would say nothing. */
+export const volumeWords = (series: Series, volume: Volume | undefined): string | null => {
+  const { long } = volume ? partName(series, volume) : { long: '' }
+  return long.startsWith('Volume') ? long : null
 }
 
 interface Lasting {
@@ -97,7 +104,7 @@ export function factsOf(series: Series, library: Pick<Library, 'progress' | 'rea
   return {
     ...facts, state: 'reading',
     along: (at + inside) / total,
-    line: last && chapter.label === `Chapter ${chapter.number}` ? `${chapter.label} of ${Math.floor(last)}` : `${chapter.label} · ${at + 1} of ${total}`
+    line: last && chapter.label === `Chapter ${chapter.number}` ? `${chapter.label} of ${Math.floor(last)}` : `${apart(chapter.label)} · ${at + 1} of ${total}`
   }
 }
 
