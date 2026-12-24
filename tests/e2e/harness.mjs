@@ -50,7 +50,7 @@ export const shot = (page, name) => page.screenshot({ path: resolve(SHOTS, `${na
 
 /** Home from anywhere: the reader covers the rail, so leave it first the way a person would. */
 export async function goHome(page) {
-  for (let step = 0; step < 4 && await page.locator('#reader, #source-reader').count(); step++) {
+  for (let step = 0; step < 4 && await page.locator('#reader, #source-reader, #novel').count(); step++) {
     await page.click('[data-back]')
     await page.waitForTimeout(250)
   }

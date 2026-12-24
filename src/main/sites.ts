@@ -4,6 +4,7 @@
  */
 import { SITE_CATALOG } from '../shared/site-catalog'
 import type { SiteCheck, SiteDefinition, SiteStep, SiteStepState } from '../shared/sites'
+import { isHomeName } from './address-guard'
 import { SiteStore } from './site-store'
 import { AddedSiteConnector, type AddedSiteOptions } from './sources/added-site'
 import { checkSite, siteOrigin } from './sources/detect-site'
@@ -17,6 +18,8 @@ export interface SiteManagerOptions {
   isPublicHost: (host: string) => Promise<boolean>
   /** Hosts of the built-in connectors, which need no adding. */
   builtInHosts: string[]
+  /** A site has another address now. */
+  moved?: (id: string, baseUrl: string) => void
 }
 
 const bare = (url: string): string => new URL(url).hostname.replace(/^www\./, '')
@@ -39,6 +42,11 @@ export class SiteManager {
 
   private register(site: SiteDefinition): void {
     this.options.service.setConnector(new AddedSiteConnector(site, this.options.connector))
+  }
+
+  /** Sites that lie at home on purpose: their own address says so. A public name that leads home is not one of them. */
+  homeSites(): string[] {
+    return this.store.get().sites.flatMap(({ baseUrl }) => (isHomeName(new URL(baseUrl).hostname) ? [new URL(baseUrl).origin] : []))
   }
 
   /** Ready-made sites the reader removed, to offer them again. */
@@ -86,7 +94,9 @@ export class SiteManager {
   /** The site moved: same id, so follows and downloads stay with it. */
   move(id: string, found: SiteDefinition): void {
     const site = this.active().find((entry) => entry.id === id)
-    if (site) this.add({ ...site, baseUrl: found.baseUrl, recipe: found.recipe })
+    if (!site) return
+    this.add({ ...site, baseUrl: found.baseUrl, recipe: found.recipe })
+    this.options.moved?.(id, found.baseUrl)
   }
 
   remove(id: string): void {

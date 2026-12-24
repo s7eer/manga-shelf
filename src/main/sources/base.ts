@@ -12,7 +12,10 @@
  * file so every connector shares them. No Electron imports, so the whole file
  * is unit-testable with a fake fetch.
  */
+import type { NovelText } from '../../shared/novel'
 import { classifyError, LookupError } from '../lookup'
+import { decodeEntities } from '../novel/xhtml'
+import { textUpTo } from '../read-up-to'
 import type {
   SourceChapter,
   SourceChapterPages,
@@ -33,7 +36,7 @@ export interface SourceConnectorOptions {
   mirrors?: string[]
   /** Override the browser-like default User-Agent (some APIs answer Cloudflare challenges to it). */
   userAgent?: string
-  /** Per-request timeout. */
+  /** A request that hears nothing for this long is given up. */
   timeoutMs?: number
   /** Minimum gap between HTML request starts (default 350 ms ≈ 3 requests/second). */
   minIntervalMs?: number
@@ -43,9 +46,35 @@ export interface SourceConnectorOptions {
   maxRetries?: number
   /** First backoff pause; doubles each retry. */
   backoffMs?: number
+  /** Long chapter lists as they were last seen, for sites that give them a few rows at a time. */
+  lists?: KeptLists
   /** Test seams. */
   now?: () => number
   sleep?: (ms: number, signal?: AbortSignal) => Promise<void>
+}
+
+/** Chapter lists kept on disk (main/novel/site-texts.ts). */
+export interface KeptLists {
+  list(workUrl: string): Promise<KeptList | null>
+  keepList(workUrl: string, list: KeptList): Promise<void>
+}
+
+export interface KeptList {
+  chapters: SourceChapter[]
+  /** How many chapters the site said there are when the whole list was read. */
+  total: number
+}
+
+/**
+ * The first rows of a list joined to the list from last time, or null when that is
+ * not enough. A site may count a chapter it does not show, so what has to match is
+ * the difference between its count and the rows, not the count itself.
+ */
+export function joinKept(first: SourceChapter[], kept: KeptList | null | undefined, total: number): SourceChapter[] | null {
+  if (!kept || total <= 0) return null
+  const seen = new Set<string>()
+  const chapters = [...first, ...kept.chapters].filter((chapter) => !seen.has(chapter.url) && seen.add(chapter.url))
+  return total - chapters.length === kept.total - kept.chapters.length ? chapters : null
 }
 
 /** What every web source connector implements. */
@@ -60,11 +89,22 @@ export interface SourceConnector {
   search(query: string): Promise<SourceListing>
   details(mangaUrl: string): Promise<SourceMangaDetails>
   chapterPages(chapterUrl: string): Promise<SourceChapterPages>
+  /** Sites of novels: the text of one chapter. */
+  novelChapter?(chapterUrl: string): Promise<NovelText>
+  /** The works that changed last with the time of their newest chapter, when the first page of the catalog is not that. */
+  newest?(): Promise<SourceListing>
   /** Optional: download one image through this connector's plumbing. */
   fetchImage?(url: string): Promise<{ bytes: Uint8Array; contentType: string }>
+  /** Optional: one request for an image, answered as it arrives. web-pictures.ts decides which goes first and when to ask again. */
+  openImage?(url: string, request: { signal: AbortSignal; headers?: Record<string, string> }): Promise<Response>
+  /** Optional: what names an image whose address changes from visit to visit. */
+  pictureName?(url: string): string
 }
 
+/** Nothing for this long is a timeout; as long as something arrives, a request may take its time. */
 const DEFAULT_TIMEOUT_MS = 20_000
+/** A page that has not begun to answer after this long is asked for a second time beside the first. Slow sites need two or three seconds. */
+const ASK_AGAIN_MS = 6000
 const DEFAULT_MIN_INTERVAL_MS = 350
 const DEFAULT_IMAGE_CONCURRENCY = 4
 const DEFAULT_MAX_RETRIES = 2
@@ -135,10 +175,20 @@ export abstract class BaseConnector implements SourceConnector {
 
   /** GET a page and return its text body (capped). */
   protected get(url: string): Promise<string> {
-    return this.run(url, {}, async (response) => {
-      const text = await response.text()
-      return text.length > MAX_HTML ? text.slice(0, MAX_HTML) : text
-    })
+    return this.run(url, {}, (response) => textUpTo(response, MAX_HTML))
+  }
+
+  /** The pages of one long list, a few at a time and in their order: such a list can have fifty. */
+  protected async getTogether(urls: string[], atOnce = 3): Promise<string[]> {
+    const answers = new Array<string>(urls.length)
+    let next = 0
+    const worker = async (): Promise<void> => {
+      for (let index = next++; index < urls.length; index = next++) {
+        answers[index] = await this.attempt(urls[index], {}, (response) => textUpTo(response, MAX_HTML))
+      }
+    }
+    await Promise.all(Array.from({ length: Math.min(atOnce, urls.length) }, worker))
+    return answers
   }
 
   /** POST a form-encoded body (empty by default) and return the response text body (capped). */
@@ -146,10 +196,7 @@ export abstract class BaseConnector implements SourceConnector {
     return this.run(
       url,
       { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(form).toString() },
-      async (response) => {
-        const text = await response.text()
-        return text.length > MAX_HTML ? text.slice(0, MAX_HTML) : text
-      }
+      (response) => textUpTo(response, MAX_HTML)
     )
   }
 
@@ -161,20 +208,29 @@ export abstract class BaseConnector implements SourceConnector {
   async fetchImage(url: string): Promise<{ bytes: Uint8Array; contentType: string }> {
     await this.acquireImageSlot()
     try {
-      return await this.attempt(url, {}, async (response) => {
-        const bytes = new Uint8Array(await response.arrayBuffer())
-        if (bytes.length > MAX_IMAGE) throw new LookupError('server')
-        return { bytes, contentType: response.headers.get('content-type') ?? '' }
-      })
+      return await this.attempt(url, {}, async (response, heard) => ({
+        bytes: await readBytes(response, MAX_IMAGE, heard),
+        contentType: response.headers.get('content-type') ?? ''
+      }))
     } finally {
       this.releaseImageSlot()
     }
   }
 
+  openImage(url: string, { signal, headers }: { signal: AbortSignal; headers?: Record<string, string> }): Promise<Response> {
+    // A site that moved to another of its addresses has its pictures there too.
+    return this.fetcher(this.isOwn(url) ? this.rebase(url) : url, { signal, headers: { ...this.greeting(), ...headers } })
+  }
+
+  private greeting(): Record<string, string> {
+    return { 'User-Agent': this.userAgent, 'Accept-Language': 'ar,en;q=0.8' }
+  }
+
   /** One HTML request at a time, with `minIntervalMs` between starts. */
   private withSlot<T>(work: () => Promise<T>): Promise<T> {
     const run = this.chain.then(async () => {
-      const waitMs = this.lastStart + this.minIntervalMs - this.now()
+      // Never longer than the gap itself: a clock that was set back in between would stop the site for hours.
+      const waitMs = Math.min(this.minIntervalMs, this.lastStart + this.minIntervalMs - this.now())
       if (waitMs > 0) await this.pause(waitMs)
       this.lastStart = this.now()
       return work()
@@ -221,7 +277,7 @@ export abstract class BaseConnector implements SourceConnector {
   private async attempt<T>(
     url: string,
     init: { method?: string; headers?: Record<string, string>; body?: string },
-    handle: (response: Response) => Promise<T>
+    handle: (response: Response, heard: () => void) => Promise<T>
   ): Promise<T> {
     let target = url
     let lastError: unknown
@@ -229,39 +285,69 @@ export abstract class BaseConnector implements SourceConnector {
       if (attempt > 0) await this.pause(this.backoffMs * 2 ** (attempt - 1))
       try {
         const controller = new AbortController()
-        const timer = setTimeout(() => controller.abort(), this.timeoutMs)
+        let timer = setTimeout(() => controller.abort(), this.timeoutMs)
+        const heard = (): void => {
+          clearTimeout(timer)
+          timer = setTimeout(() => controller.abort(), this.timeoutMs)
+        }
         try {
-          const response = await this.fetcher(target, {
+          const response = await this.firstAnswer(target, {
             signal: controller.signal,
             ...init,
-            headers: { 'User-Agent': this.userAgent, 'Accept-Language': 'ar,en;q=0.8', ...init.headers }
+            headers: { ...this.greeting(), ...init.headers }
           })
           if (response.status === 404) throw new LookupError('not-found')
           if (response.status === 429 || response.status >= 500) throw new LookupError('rate-limited')
           if (!response.ok) throw new LookupError('server')
-          return await handle(response)
+          return await handle(response, heard)
         } finally {
           clearTimeout(timer)
         }
       } catch (error) {
         lastError = error
         if (error instanceof LookupError) {
-          if (error.code === 'cancelled' || error.code === 'not-found') throw error
+          if (error.code === 'cancelled' || error.code === 'not-found' || error.code === 'human-check') throw error
           // Mirror rotation only helps when the host itself is unreachable.
-          if ((error.code === 'offline' || error.code === 'timeout') && this.advanceMirror()) {
-            target = this.rebase(target)
-            continue
-          }
+          if ((error.code === 'offline' || error.code === 'timeout') && this.isOwn(target) && this.advanceMirror()) target = this.rebase(target)
           continue
         }
         const code = classifyError(error)
-        if ((code === 'offline' || code === 'timeout') && this.advanceMirror()) {
-          target = this.rebase(target)
-          continue
-        }
+        if ((code === 'offline' || code === 'timeout') && this.isOwn(target) && this.advanceMirror()) target = this.rebase(target)
       }
     }
     throw lastError instanceof LookupError ? lastError : new LookupError(classifyError(lastError))
+  }
+
+  /**
+   * Some requests simply get lost. One without an answer is sent a second time beside the first, and whichever answers
+   * first is taken: a page of the site is never held up for the whole timeout, nor the ones that wait behind it.
+   */
+  private firstAnswer(url: string, init: Parameters<SourceFetcher>[1]): Promise<Response> {
+    if (init.method === 'POST') return this.fetcher(url, init)
+    return new Promise((resolve, reject) => {
+      const asked: AbortController[] = []
+      let failed = 0
+      const ask = (): void => {
+        const mine = new AbortController()
+        asked.push(mine)
+        this.fetcher(url, { ...init, signal: AbortSignal.any([init.signal, mine.signal]) }).then((response) => {
+          clearTimeout(second)
+          for (const other of asked) if (other !== mine) other.abort()
+          resolve(response)
+        }, (error: unknown) => {
+          if (++failed < asked.length) return
+          clearTimeout(second)
+          reject(error)
+        })
+      }
+      const second = setTimeout(ask, ASK_AGAIN_MS)
+      ask()
+    })
+  }
+
+  /** The address is on one of the site's own hosts, so another of them can stand in for it. A picture elsewhere stays where it is. */
+  private isOwn(url: string): boolean {
+    return this.bases.length > 1 && this.bases.some((base) => base !== '' && url.startsWith(`${base}/`))
   }
 
   private advanceMirror(): boolean {
@@ -281,26 +367,29 @@ export abstract class BaseConnector implements SourceConnector {
   }
 }
 
-/** Decode the named/numeric HTML entities that appear in titles and text. */
-export function decodeHtmlEntities(text: string): string {
-  return text
-    .replace(/&#x([0-9a-f]+);/gi, (_, hex: string) => safeCodePoint(parseInt(hex, 16)))
-    .replace(/&#(\d+);/g, (_, dec: string) => safeCodePoint(Number(dec)))
-    .replace(/&nbsp;/gi, ' ')
-    .replace(/&lt;/gi, '<')
-    .replace(/&gt;/gi, '>')
-    .replace(/&quot;/gi, '"')
-    .replace(/&#0*39;/g, "'")
-    .replace(/&apos;/gi, "'")
-    .replace(/&amp;/gi, '&')
+/** An answer's bytes, counted while they arrive: one that is far too large (or unpacks to that) is stopped, not stored. */
+async function readBytes(response: Response, most: number, heard: () => void): Promise<Uint8Array> {
+  const chunks: Uint8Array[] = []
+  let size = 0
+  const reader = response.body?.getReader()
+  for (let part = await reader?.read(); part && !part.done; part = await reader?.read()) {
+    heard()
+    chunks.push(part.value)
+    size += part.value.length
+    if (size > most) {
+      void reader?.cancel().catch(() => {})
+      throw new LookupError('server')
+    }
+  }
+  return new Uint8Array(Buffer.concat(chunks))
 }
 
-const safeCodePoint = (value: number): string =>
-  Number.isFinite(value) && value >= 0 && value <= 0x10ffff ? String.fromCodePoint(value) : ''
+/** The characters behind the codes in titles and text ("&hellip;", "&#8217;"); a space that must not break is a space. */
+export const decodeHtmlEntities = (text: string): string => decodeEntities(text).replace(/\u00a0/g, ' ')
 
-/** Remove tags and collapse whitespace; entities are decoded first. */
+/** Remove tags and collapse whitespace; entities are decoded first. A tag never holds a "<": that keeps broken pages quick. */
 export function stripTags(html: string): string {
-  return decodeHtmlEntities(html.replace(/<[^>]*>/g, ' ')).replace(/\s+/g, ' ').trim()
+  return decodeHtmlEntities(html.replace(/<[^<>]*>/g, ' ')).replace(/\s+/g, ' ').trim()
 }
 
 /**
@@ -342,17 +431,41 @@ export function isRealImageUrl(url: string): boolean {
   return /^https?:\/\//i.test(url) && !/dflazy\.jpg|placeholder|data:/i.test(url)
 }
 
-/** The largest candidate of an srcset list ("url 525w" entries), or null. */
-export function largestSrcsetUrl(srcset: string): string | null {
-  let best: { url: string; width: number } | null = null
-  for (const part of srcset.split(',')) {
+/** The candidates of an srcset list ("url 525w" entries), narrowest first. */
+function srcsetCandidates(srcset: string): { url: string; width: number }[] {
+  return srcset.split(',').flatMap((part) => {
     const [url, descriptor] = part.trim().split(/\s+/)
-    if (!url || !isRealImageUrl(url)) continue
-    const width = Number(/(\d+)w/.exec(descriptor ?? '')?.[1] ?? 0)
-    if (!best || width > best.width) best = { url, width }
-  }
-  return best?.url ?? null
+    return url && isRealImageUrl(url) ? [{ url, width: Number(/(\d+)w/.exec(descriptor ?? '')?.[1] ?? 0) }] : []
+  }).sort((a, b) => a.width - b.width)
 }
+
+/** The largest candidate of an srcset list, or null. For the pages of a chapter. */
+export const largestSrcsetUrl = (srcset: string): string | null => srcsetCandidates(srcset).pop()?.url ?? null
+
+/** Twice the widest ordinary card, and still sharp on the large first one. */
+const COVER_WIDTH = 480
+/** An untouched original: megabytes for a picture as large as a hand. A small one looks better than the wait. */
+const HUGE_COVER = 1600
+const SMALL_COVER = 300
+
+/** The candidate for a cover: the smallest that is wide enough, or the largest there is. */
+export function coverSrcsetUrl(srcset: string): string | null {
+  const all = srcsetCandidates(srcset)
+  const largest = all[all.length - 1]
+  const fits = all.find((entry) => entry.width >= COVER_WIDTH) ?? largest
+  const below = all.filter((entry) => entry.width >= SMALL_COVER && entry.width < COVER_WIDTH).pop()
+  return (fits && fits.width > HUGE_COVER && below ? below : fits)?.url ?? null
+}
+
+/** The size an <img> states for itself; null when it does not. */
+export function statedSize(width: string | null | undefined, height: string | null | undefined): { width: number; height: number } | null {
+  const size = { width: Number(width), height: Number(height) }
+  // Placeholders are tiny.
+  return size.width >= 50 && size.height >= 50 && size.width < 30_000 && size.height < 100_000 ? size : null
+}
+
+/** Only when the site says something about its pages at all. */
+export const pageSizes = (sizes: SourceChapterPages['sizes']): Pick<SourceChapterPages, 'sizes'> => (sizes?.some((size) => size) ? { sizes } : {})
 
 /** Chapter type guard for callers that receive unknown data. */
 export const isSourceChapter = (value: unknown): value is SourceChapter =>

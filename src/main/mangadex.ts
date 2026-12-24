@@ -111,7 +111,8 @@ export class MangaDexClient {
   /** One request at a time, with `minIntervalMs` between starts (the MangaDex limit). */
   private withSlot<T>(work: () => Promise<T>, signal?: AbortSignal): Promise<T> {
     const run = this.chain.then(async () => {
-      const waitMs = this.lastStart + this.minIntervalMs - this.now()
+      // Never longer than the gap itself: a clock that was set back in between would hold every request for hours.
+      const waitMs = Math.min(this.minIntervalMs, this.lastStart + this.minIntervalMs - this.now())
       if (waitMs > 0) await this.pause(waitMs, signal)
       if (signal?.aborted) throw new LookupError('cancelled')
       this.lastStart = this.now()

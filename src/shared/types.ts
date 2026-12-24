@@ -7,9 +7,13 @@ import type { ComicVineStatus, CoverDownloadProgress, CoverDownloadResult, Looku
 import type { MangaDexSharpenInput, MangaDexSharpenResult, MangaDexFillInput, MangaDexFillResult, MangaDexSplitFound, MangaDexSplitInput } from './mangadex'
 import type { SourceApi, FollowedWork } from './sources'
 import type { SiteApi } from './sites'
+import type { NewChapter } from './new-chapters'
 import type { WebOrigin } from './web-series'
 import type { KnownKind, WorkKind } from './kinds'
+import type { LightChoice, LightMode } from './light-mode'
+import type { WorkView } from './work-view'
 import type { NovelRef, NovelText, NovelTranslateReply, NovelTranslateRequest, NovelTranslation } from './novel'
+import type { KnownName } from './translate'
 import type {
   DownloadChapter,
   DownloadFolder,
@@ -55,6 +59,8 @@ export interface Chapter {
    * to the series rootPath.
    */
   absolutePath?: string
+  /** The volume its site puts it in, in the site's own words (novels). */
+  volume?: string
   variants: Variant[]
   pageCount?: number
   widePages?: number[]
@@ -64,7 +70,7 @@ export interface Chapter {
 export interface EditionFolder {
   /** Shown on the reader's edition switch, e.g. "Color". */
   name: string
-  /** Absolute path of the folder holding ch<key> folders or ch<key>.pdf/.cbz/.zip files. */
+  /** Absolute path of the folder holding ch<key> folders or files (ch12.pdf, ch12.cbr). */
   path: string
 }
 
@@ -95,6 +101,8 @@ export interface Series {
   spreadOffset: boolean
   readingDirection: ReadingDirection
   chapters: Chapter[]
+  /** Chapters whose files are gone, perhaps only for now: what belongs to them waits here (see away-chapters.ts). */
+  away?: Chapter[]
   /** External edition folders, scanned on add/rescan. Absent in older libraries. */
   editions?: EditionFolder[]
   /** Other names this series is known by (used to match downloads and online lookups). */
@@ -118,6 +126,8 @@ export interface Series {
   web?: WebOrigin
   /** Manga, manhwa, novel...: what it is and who said so. Absent = not known yet (see kinds.ts). */
   workKind?: KnownKind
+  /** How the reader shows this work, as far as it was chosen for it (see work-view.ts). */
+  view?: WorkView
 }
 
 export interface CoverCandidate {
@@ -129,6 +139,11 @@ export interface CoverCandidate {
 export interface Progress {
   chapterKey: string
   page: number
+  /**
+   * How far down that page reading stopped, 0 to 1, in a chapter that is read downwards: one picture of a
+   * strip can be forty windows long. Absent = the top of the page.
+   */
+  share?: number
   /** null = the main file, otherwise a Variant name. */
   variant: string | null
   updatedAt: number
@@ -161,6 +176,8 @@ export interface Library {
   readerPrefs: ReaderPrefs
   /** Works followed from web sources, most recently followed first. */
   followed: FollowedWork[]
+  /** New chapters of followed works and of works on the shelf that are read on a site, for two weeks (see new-chapters.ts). */
+  news: NewChapter[]
 }
 
 /** Result of scanning a folder (no cached metadata yet). */
@@ -184,6 +201,12 @@ export interface ScanResult {
   suggestedVolumeMap: number[] | null
   /** What the files themselves say: an e-book is a novel. */
   suggestedKind?: WorkKind
+  /** Files in the folder that look like chapters or books but cannot be opened, by name. */
+  skipped?: string[]
+  /** Made of single files: their folder holds other things too, so it is never scanned as a whole. */
+  loose?: boolean
+  /** Covers taken out of books and stored already: volume number → file name (as Series.customCovers). */
+  covers?: Record<string, string>
 }
 
 export interface LoadResult {
@@ -201,8 +224,25 @@ export interface LoadResult {
   recovery?: LibraryRecoveryInfo
 }
 
+/** An older copy of the library, as the list in Settings shows it. */
+export interface LibraryCopy {
+  id: string
+  /** When the library was saved like this (ms). */
+  savedAt: number
+  works: number
+  chapters: number
+  /** From minutes ago, from before a day's first change, from before an update, from before going back to a copy, or put aside as unreadable. */
+  why: 'recent' | 'day' | 'update' | 'replaced' | 'aside'
+  /** This one was put in place, and nothing has changed since. */
+  open?: true
+}
+
 export interface LibraryRecoveryInfo {
   blocked: true
+  /** The library is whole, but a newer Manga Shelf saved it: only the update can open it. */
+  newer?: true
+  /** There are older copies that can be opened, but none so near that it was taken without a question. */
+  olderCopies?: true
   /** Folder holding the damaged files (inside userData). */
   folder: string
   /** A complete sentence the recovery screen can show as-is. */
@@ -255,6 +295,8 @@ export interface AppSettings {
   translate?: TranslatePrefs
   /** The screen height pages are upscaled for. Absent = the screen the app is on. */
   upscaleFor?: ScreenHeight
+  /** Leave out shadows, blur and movement, and do less ahead of time. Absent = the app decides by the PC (light-mode.ts). */
+  lightMode?: 'on' | 'off'
   /** AniList application client id (from anilist.co/settings/developer). Not a secret. */
   anilistClientId?: string
   /** The connected AniList account, remembered so Settings can show it without a request. */
@@ -286,6 +328,8 @@ export interface ImagePage {
 
 export interface PageList {
   pages: ImagePage[]
+  /** Only counted: the archive was not unpacked for this, so the sizes of its pages are not known. */
+  packed?: boolean
 }
 
 export type UpscalerModel = 'realesr-animevideov3' | 'realesrgan-x4plus-anime'
@@ -467,6 +511,10 @@ export interface MangaShelfApi extends SourceApi, SiteApi {
   pickFolder(purpose?: 'edition'): Promise<string | null>
   /** editions: configured edition folders to include in this scan (read-only). */
   scanFolder(path: string, editions?: EditionFolder[]): Promise<ScanResult>
+  /** Let the person choose single comics and books; their paths go to scanChosen. */
+  pickFiles(): Promise<string[]>
+  /** What chosen or dropped files and folders hold, each work as a scan of its own. */
+  scanChosen(paths: string[], editions?: EditionFolder[]): Promise<ScanResult[]>
   /** Read-only check that configured edition folders are present; never throws for a missing folder. */
   checkEditionFolders(editions: EditionFolder[]): Promise<EditionFolderStatus[]>
   loadLibrary(): Promise<LoadResult>
@@ -480,6 +528,10 @@ export interface MangaShelfApi extends SourceApi, SiteApi {
   useRecoveryBackup(): Promise<void>
   /** Legacy empty library: accept the empty shelf (writes the intentional-empty marker). */
   keepEmptyLibrary(): Promise<void>
+  /** Older copies of the library, the newest first. */
+  listLibraryCopies(): Promise<LibraryCopy[]>
+  /** Put an older copy in place of the library; what is there now is kept as a copy. Load the library again afterwards. */
+  goBackToLibraryCopy(id: string): Promise<void>
   /** Open userData in Explorer so the user can inspect the kept files. */
   openLibraryFolder(): Promise<void>
   /** The quit-time save failed and the window stays open; show the save-error notice. */
@@ -489,6 +541,10 @@ export interface MangaShelfApi extends SourceApi, SiteApi {
   onFullscreenChange(listener: (on: boolean) => void): () => void
   getSettings(): Promise<AppSettings>
   setGpuAcceleration(on: boolean): Promise<AppSettings>
+  /** Whether light mode is on, answered at once: the window asks before it draws anything. */
+  startsLight(): boolean
+  getLightMode(): Promise<LightMode>
+  setLightMode(choice: LightChoice): Promise<LightMode>
   /** Turn the automatic online lookup for newly imported series on or off. */
   setAutoLookupOnline(on: boolean): Promise<AppSettings>
   getUpdateStatus(): Promise<UpdateSnapshot>
@@ -508,8 +564,8 @@ export interface MangaShelfApi extends SourceApi, SiteApi {
   removeCover(name: string): Promise<void>
   /** Absolute path of a dropped file (drag and drop). */
   pathForFile(file: File): string
-  /** Pages of a CBZ/ZIP archive or an image folder (absolute path), in reading order. */
-  listPages(kind: 'zip' | 'images', path: string): Promise<PageList>
+  /** Pages of an archive or an image folder (absolute path), in reading order. `quietly`: never unpack anything for it. */
+  listPages(kind: 'zip' | 'images', path: string, quietly?: boolean): Promise<PageList>
   /** Ask for an auto-import folder; resolves to the saved settings, or null when cancelled. */
   pickAutoImportFolder(): Promise<AppSettings | null>
   /** Turn auto-import off (null) or point it at a folder. */
@@ -590,8 +646,6 @@ export interface MangaShelfApi extends SourceApi, SiteApi {
   onAniListSync(listener: (state: AniListSyncState) => void): () => void
 
   getUpscalerStatus(): Promise<UpscalerStatus>
-  /** Resolves when the whole job finishes (or is cancelled). Progress arrives via onUpscaleProgress. */
-  startUpscale(job: UpscaleJob): Promise<UpscaleJobResult>
   cancelUpscale(id: string): Promise<boolean>
   onUpscaleProgress(listener: (progress: UpscaleProgress) => void): () => void
 
@@ -640,14 +694,23 @@ export interface MangaShelfApi extends SourceApi, SiteApi {
   /** The last pages read of a work, as Home shows them. */
   loadOpenBook(seriesId: string): Promise<OpenBookPages | null>
   saveOpenBook(seriesId: string, pages: OpenBookPages): Promise<void>
+  /** The picture of a page, from the reader's menu: onto the clipboard (PNG or JPEG)... */
+  copyPicture(picture: Uint8Array): Promise<void>
+  /** ...into a file the person chooses (null when they changed their mind)... */
+  savePicture(name: string, picture: Uint8Array): Promise<string | null>
+  /** ...or as the cover of a volume: the name it is stored under in userData/covers. */
+  coverFromPicture(seriesId: string, volume: number, picture: Uint8Array): Promise<string>
   /* Novels (see novel.ts). */
-  /** Let the person choose book files (.epub, .txt); each becomes a scan like a folder's. */
-  pickNovelFiles(): Promise<ScanResult[]>
   readNovelChapter(ref: NovelRef): Promise<LookupResult<NovelText>>
   translateNovel(request: NovelTranslateRequest): Promise<NovelTranslateReply>
   cancelNovelTranslation(): void
   loadNovelTranslation(key: string): Promise<NovelTranslation | null>
   saveNovelTranslation(key: string, translation: NovelTranslation): Promise<void>
+  /** The names book of a work (shared by its manga and its novel), and correcting a name in it; null takes it out. */
+  getWorkNames(work: string): Promise<KnownName[]>
+  setWorkName(work: string, name: string, arabic: string | null): Promise<KnownName[]>
+  /** Open the page of the Windows settings where voices for reading aloud are added. */
+  openSpeechSettings(): void
   loadTranslationSample(): Promise<TranslationSample | null>
   saveTranslationSample(sample: TranslationSample): Promise<void>
 }
@@ -659,5 +722,6 @@ export const emptyLibrary = (): Library => ({
   read: {},
   bookmarks: {},
   readerPrefs: { mode: 'spread', fit: 'height', zoom: 1 },
-  followed: []
+  followed: [],
+  news: []
 })

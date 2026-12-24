@@ -1,8 +1,10 @@
 import { useSyncExternalStore } from 'react'
+import { isLight } from './light'
 
 const query = typeof window !== 'undefined' ? window.matchMedia('(prefers-reduced-motion: reduce)') : null
 
-export const prefersReducedMotion = (): boolean => !!query?.matches
+/** The person asked Windows for less movement, or the PC has little to spare for it. */
+export const prefersReducedMotion = (): boolean => !!query?.matches || isLight()
 
 export function useReducedMotion(): boolean {
   return useSyncExternalStore(

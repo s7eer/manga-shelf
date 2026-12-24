@@ -11,8 +11,10 @@
  *
  * Files are only ever read; nothing here writes, moves or renames anything.
  */
-import { normalizeTitle } from './online'
-import type { ChapterKind } from './types'
+import { isNovel } from './kinds'
+import { seriesTitleFromDownloadFile } from './scan-rules'
+import type { SavedChapter } from './sources'
+import type { ChapterKind, ScannedChapter, Series } from './types'
 
 // The name rules live with the other scan rules (scan-rules.ts) and are re-exported
 // here so callers of the download feature have one import.
@@ -43,10 +45,17 @@ export interface DownloadChapter {
   /** Absolute path of the chapter file or image folder. */
   path: string
   kind: ChapterKind
+  /** NaN when the name has none ("Extra", "Oneshot"). */
   number: number
-  /** Stable chapter key used by the library ("12", "12.5"). */
+  /** Stable chapter key used by the library ("12", "12.5", "Extra"). */
   key: string
   label: string
+  /** Other editions of it in the same folder ("ch12-color.cbz"). */
+  variants?: ScannedChapter['variants']
+  /** When it came into this folder (ms). */
+  arrivedAt?: number
+  /** Set when this app downloaded it from a work on a site: it belongs to that work. */
+  saved?: SavedChapter
 }
 
 /** Sent to the renderer when complete, stable chapters appear. */
@@ -59,7 +68,7 @@ export interface DownloadSeriesEvent {
   /** The folder that represents the series: its subfolder, or the download root for flat files. */
   seriesPath: string
   chapters: DownloadChapter[]
-  /** True for the first sweep after the folder was linked (do not announce old files as new). */
+  /** True for what lay there when the folder was looked at first (do not announce old files as new). */
   initial: boolean
 }
 
@@ -95,34 +104,93 @@ export interface DownloadSeriesRef {
 export type DownloadMatch =
   /** The user chose this series before. */
   | { kind: 'mapped'; seriesId: string }
-  /** The normalized title or an alias is exactly this series. */
+  /** The title or an alias is exactly this series. */
   | { kind: 'exact'; seriesId: string }
-  /** One series title contains the other (or the reverse). */
-  | { kind: 'similar'; seriesId: string }
-  /** Several plausible series: ask the user once. */
-  | { kind: 'ambiguous'; candidates: DownloadSeriesRef[] }
+  /**
+   * Ask the user once. `similar` = the names are only alike ("Tokyo Ghoul" and
+   * "Tokyo Ghoul:re"), so it is more likely a work of its own.
+   */
+  | { kind: 'ambiguous'; candidates: DownloadSeriesRef[]; similar?: true }
   /** Nothing in the library looks like this series. */
   | { kind: 'none' }
 
+/**
+ * A name for comparing works: letters and digits of every script, without case,
+ * accents, signs or a leading "the". normalizeTitle (online.ts) keeps a to z
+ * only, which made "2" of two different Arabic titles that end in 2. For Latin
+ * titles both give the same, so choices remembered earlier stay valid.
+ */
+export const workKey = (name: string): string =>
+  name.normalize('NFKD').toLowerCase().replace(/[\p{M}\u0640]+/gu, '').replace(/^the\s+/, '').replace(/[^\p{L}\p{N}]+/gu, '')
+
+const plainPath = (path: string): string => path.replace(/[\\/]+/g, '\\').replace(/\\$/, '').toLowerCase()
+const samePath = (a: string, b: string): boolean => plainPath(a) === plainPath(b)
+
 const namesOf = (series: DownloadSeriesRef): string[] =>
-  [series.title, ...(series.aliases ?? [])].map(normalizeTitle).filter(Boolean)
+  [series.title, ...(series.aliases ?? [])].map(workKey).filter(Boolean)
+
+/**
+ * Can downloaded chapters join this series? They are pictures in files: they never mix with a work that is
+ * read from its site, nor with a novel, which often has the very name of its manga.
+ */
+export const takesDownloads = (series: Pick<Series, 'web' | 'workKind' | 'chapters'>): boolean => !series.web && !isNovel(series)
+
+/** What stands in the remembered choices for a work the user removed from the library, with the time after it. (Ids of series never begin with it.) */
+export const REMOVED_WORK = '-'
+export const removedNow = (now = Date.now()): string => `${REMOVED_WORK}${now}`
+
+/** True when the user removed this work. */
+export const wasRemoved = (name: string, mappings: Readonly<Record<string, string>> = {}): boolean =>
+  mappings[workKey(name)]?.startsWith(REMOVED_WORK) === true
+
+/**
+ * What the download folders call this series: by the name it was made from, and by
+ * those of the downloaded chapters that joined it. Under these it is remembered as removed.
+ */
+export function downloadNamesOf(series: Pick<Series, 'chapters' | 'downloadSource'>, folders: readonly { path: string }[]): string[] {
+  const source = series.downloadSource
+  const names = source && folders.some((folder) => samePath(folder.path, source.folder)) ? [source.name] : []
+  for (const { absolutePath, variants } of series.chapters) for (const path of [absolutePath, ...variants.map((variant) => variant.absolutePath)]) {
+    const root = path && folders.map((folder) => plainPath(folder.path)).find((folder) => plainPath(path).startsWith(`${folder}\\`))
+    if (!root) continue
+    // "Series\Chapter 12", or "Series - Ch 12.cbz" beside others. "Chapter 12.cbz" says nothing: then the folder is the series.
+    const [file, above] = path.split(/[\\/]+/).slice(root.split('\\').length).reverse()
+    names.push(above ?? (seriesTitleFromDownloadFile(file) || root.slice(root.lastIndexOf('\\') + 1)))
+  }
+  return [...new Set(names.filter(Boolean))]
+}
+
+/**
+ * The chapters of an event that count. The files of a work that was removed stay on
+ * disk, and must neither bring it back at the next start nor pour into another work
+ * of its name. What was downloaded after that counts, also when the app was closed then.
+ */
+export function arrivedSinceRemoval(event: DownloadSeriesEvent, mappings: Readonly<Record<string, string>> = {}): DownloadChapter[] {
+  if (!wasRemoved(event.name, mappings)) return event.chapters
+  const removedAt = Number(mappings[workKey(event.name)].slice(REMOVED_WORK.length)) || Number.POSITIVE_INFINITY
+  return event.chapters.filter((chapter) => (chapter.arrivedAt ?? 0) > removedAt)
+}
 
 /**
  * Match a downloader series name to a library series.
- * A remembered mapping wins, then an exact normalized title/alias, then a single
- * title that contains the other. More than one such title is ambiguous and must
- * be asked once; the answer is remembered in settings.
+ * Only a remembered choice, the series' own `folder` or the very same name acts
+ * alone. A name that merely contains the other one is asked about once; the
+ * answer is remembered.
  */
 export function matchDownloadSeries(
   name: string,
   series: readonly DownloadSeriesRef[],
-  mappings: Readonly<Record<string, string>> = {}
+  mappings: Readonly<Record<string, string>> = {},
+  folder?: string
 ): DownloadMatch {
-  const key = normalizeTitle(name)
+  const key = workKey(name)
   if (!key) return { kind: 'none' }
   const byId = new Map(series.map((item) => [item.id, item]))
   const mapped = mappings[key]
   if (mapped && byId.has(mapped)) return { kind: 'mapped', seriesId: mapped }
+  // Added by hand from this very folder: it is this work, whatever it is called now.
+  const own = folder ? series.filter((item) => samePath(item.rootPath, folder)) : []
+  if (own.length === 1) return { kind: 'exact', seriesId: own[0].id }
 
   const exact = series.filter((item) => namesOf(item).includes(key))
   if (exact.length === 1) return { kind: 'exact', seriesId: exact[0].id }
@@ -131,9 +199,7 @@ export function matchDownloadSeries(
   // "tokyoghoulrev2" contains "tokyoghoulre": a very short key would match half the shelf.
   if (key.length < 4) return { kind: 'none' }
   const similar = series.filter((item) => namesOf(item).some((other) => other.length >= 4 && (other.includes(key) || key.includes(other))))
-  if (similar.length === 1) return { kind: 'similar', seriesId: similar[0].id }
-  if (similar.length > 1) return { kind: 'ambiguous', candidates: similar.slice(0, 8) }
-  return { kind: 'none' }
+  return similar.length ? { kind: 'ambiguous', candidates: similar.slice(0, 8), similar: true } : { kind: 'none' }
 }
 
 /** Keep only well-formed download folder records; malformed ones are dropped. */

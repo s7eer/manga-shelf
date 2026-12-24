@@ -12,6 +12,11 @@ import {
   matchDownloadSeries,
   normalizeAliases,
   normalizeDownloadFolders,
+  REMOVED_WORK,
+  removedNow,
+  takesDownloads,
+  wasRemoved,
+  workKey,
   type DownloadSeriesRef
 } from '../src/shared/download-folders'
 import { detectDownloadLayout } from '../src/main/download-watch'
@@ -99,8 +104,41 @@ describe('matching downloads to library series', () => {
     expect(matchDownloadSeries('Tokyo Ghoul', library, { tokyoghoul: 'missing' })).toEqual({ kind: 'exact', seriesId: 'tg' })
   })
 
-  it('uses a single similar title without asking', () => {
-    expect(matchDownloadSeries('Frieren', library)).toEqual({ kind: 'similar', seriesId: 'frieren' })
+  it('asks about a title that is only similar, even when there is just one', () => {
+    expect(matchDownloadSeries('Frieren', library)).toEqual({ kind: 'ambiguous', candidates: [library[3]], similar: true })
+  })
+
+  it('never puts another work into a series whose name is part of its own', () => {
+    // Real titles beside a real library: each of them was poured into the series on the right.
+    const shelf: DownloadSeriesRef[] = ['Tokyo Ghoul:re', "JoJo's Bizarre Adventure - Part 8 - Jojolion", 'Jujutsu Kaisen', 'Berserk'].map((title, index) => ({ id: `s${index}`, title, rootPath: `F:\\Manga\\${index}` }))
+    for (const name of ['Tokyo Ghoul', 'Tokyo Ghoul Redrawn', 'Jujutsu Kaisen 0', 'Jujutsu Kaisen Modulo', 'Berserk of Gluttony', "JoJo's Bizarre Adventure"]) {
+      expect(matchDownloadSeries(name, shelf), name).toMatchObject({ kind: 'ambiguous', similar: true })
+    }
+    expect(matchDownloadSeries('JUJUTSU KAISEN', shelf)).toEqual({ kind: 'exact', seriesId: 's2' })
+  })
+
+  it('compares names in every script', () => {
+    const shelf: DownloadSeriesRef[] = [{ id: 'a', title: 'طريق الفضّة', rootPath: 'F:\\a' }, { id: 'b', title: 'هجوم العمالقة 2', rootPath: 'F:\\b' }]
+    expect(matchDownloadSeries('طريق الفضة', shelf)).toEqual({ kind: 'exact', seriesId: 'a' })
+    // Both used to be "2".
+    expect(matchDownloadSeries('قاتل الشياطين 2', shelf)).toEqual({ kind: 'none' })
+    expect(workKey('The Tōkyō Ghoul:re')).toBe('tokyoghoulre')
+  })
+
+  it('remembers a work that was removed from the library', () => {
+    expect(wasRemoved('Gone Road', { goneroad: REMOVED_WORK })).toBe(true)
+    expect(wasRemoved('Gone Road', { goneroad: removedNow() })).toBe(true)
+    expect(wasRemoved('Gone Road', { goneroad: 'some-series' })).toBe(false)
+    expect(matchDownloadSeries('Gone Road', library, { goneroad: removedNow() })).toEqual({ kind: 'none' })
+  })
+
+  it('knows a series by its own folder, whatever it is called now', () => {
+    const shelf: DownloadSeriesRef[] = [{ id: 'jojo', title: 'Jojolion', rootPath: 'E:/Comics/JoJo Part 8 - Jojolion/' }, { id: 'aot', title: 'هجوم العمالقة', rootPath: 'E:\\Comics\\Shingeki no Kyojin' }]
+    expect(matchDownloadSeries('JoJo Part 8 - Jojolion', shelf)).toMatchObject({ kind: 'ambiguous' })
+    expect(matchDownloadSeries('JoJo Part 8 - Jojolion', shelf, {}, 'E:\\Comics\\JoJo Part 8 - Jojolion')).toEqual({ kind: 'exact', seriesId: 'jojo' })
+    expect(matchDownloadSeries('Shingeki no Kyojin', shelf, {}, 'e:\\comics\\shingeki no kyojin')).toEqual({ kind: 'exact', seriesId: 'aot' })
+    // An answer that was given counts more.
+    expect(matchDownloadSeries('Shingeki no Kyojin', shelf, { shingekinokyojin: 'jojo' }, 'E:\\Comics\\Shingeki no Kyojin')).toEqual({ kind: 'mapped', seriesId: 'jojo' })
   })
 
   it('asks when several series could match', () => {
@@ -116,6 +154,15 @@ describe('matching downloads to library series', () => {
   it('reports nothing when the library has no similar series', () => {
     expect(matchDownloadSeries('Berserk', library)).toEqual({ kind: 'none' })
     expect(matchDownloadSeries('', library)).toEqual({ kind: 'none' })
+  })
+})
+
+describe('which series downloaded chapters can join', () => {
+  const chapters = (kind: 'text' | 'zip') => [{ key: '1', number: 1, label: 'Chapter 1', file: 'a', kind, variants: [] }]
+  it('files of a manga, and neither its novel nor the same work on a site', () => {
+    expect(takesDownloads({ chapters: chapters('zip') })).toBe(true)
+    expect(takesDownloads({ chapters: chapters('text') })).toBe(false)
+    expect(takesDownloads({ chapters: chapters('zip'), web: { sourceId: '3asq', url: 'https://site.test/a', thumbnail: null, shelved: true, checkedAt: 1 } })).toBe(false)
   })
 })
 

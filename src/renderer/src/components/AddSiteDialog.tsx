@@ -11,7 +11,7 @@ const STEPS: Array<{ id: SiteStep; label: string }> = [
   { id: 'works', label: 'Titles and covers' },
   { id: 'search', label: 'Search' },
   { id: 'chapters', label: 'Chapters' },
-  { id: 'pages', label: 'Pages' }
+  { id: 'pages', label: 'Pages, or the text of a novel' }
 ]
 
 const PROBLEMS: Record<SiteProblem, string> = {
@@ -22,7 +22,7 @@ const PROBLEMS: Record<SiteProblem, string> = {
   'porn-site': 'This site is mostly pornography, so it can’t be added.',
   'no-works': 'Manga Shelf couldn’t find any manga on this site.',
   'no-chapters': 'Manga Shelf found the titles but not their chapters.',
-  'no-pages': 'Manga Shelf couldn’t get the pages of a chapter. They may be locked, or the site may be for novels.'
+  'no-pages': 'Manga Shelf couldn’t get the pages or the text of a chapter. They may be locked.'
 }
 
 const NOTES: Partial<Record<SiteStepState, string>> = { missing: 'Not available', failed: 'Failed' }
@@ -102,12 +102,18 @@ function AddSiteForm({ moving, onClose, onAdded }: { moving: SiteInfo | null; on
     return (
       <div className="site-ready" data-testid="site-ready">
         <p className="dialog-note">
-          {result.site!.recipe.search || result.site!.recipe.index ? 'Search, chapters and pages all work.' : 'Chapters and pages work. This site has no search that Manga Shelf can use.'}
+          {result.site!.recipe.search || result.site!.recipe.index
+            ? `Search, chapters and ${result.novels ? 'their text' : 'pages'} all work.`
+            : `Chapters and ${result.novels ? 'their text' : 'pages'} work. This site has no search that Manga Shelf can use.`}
         </p>
         {result.covers.length > 0 && <div className="site-covers" aria-hidden="true">{result.covers.map((cover) => <img key={cover.slice(-40)} src={cover} alt="" />)}</div>}
-        <p className="site-quality" data-testid="site-quality">
-          Page quality: <strong>{qualityLabel(width)}</strong> ({width} pixels wide).{width < 1000 && ' Enhance in the reader makes these sharper.'}
-        </p>
+        {result.novels
+          ? <p className="site-quality" data-testid="site-novels">This is a site for <strong>novels</strong>. Its chapters are text and open in the reader for novels.</p>
+          : (
+            <p className="site-quality" data-testid="site-quality">
+              Page quality: <strong>{qualityLabel(width)}</strong> ({width} pixels wide).{width < 1000 && ' Enhance in the reader makes these sharper.'}
+            </p>
+          )}
         {result.gaps && <p className="site-quality" data-testid="site-gaps">Some chapters are missing from its lists, so this site may be incomplete.</p>}
         {!moving && (
           <label className="add-label">Name

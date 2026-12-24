@@ -23,21 +23,6 @@ export function newsAmong(series: Pick<Series, 'rootPath' | 'addedAt'>, arrived:
   return arrived.filter((chapter) => !(firstDay && inOwnFolder(series, chapter.absolutePath))).map((chapter) => chapter.key)
 }
 
-/** A site that suddenly has more new chapters than old ones had shown only a part of its list. */
-const TOO_MANY = 10
-
-/**
- * What a site added to a work: only chapters after the last one that was known.
- * One that turns up in the middle was missing before; the story did not go on.
- */
-export function newsAtTheEnd(chapters: readonly Pick<Chapter, 'key'>[], added: readonly string[]): string[] {
-  const fresh = new Set(added)
-  let from = chapters.length
-  while (from > 0 && fresh.has(chapters[from - 1].key)) from--
-  const news = chapters.slice(from).map((chapter) => chapter.key)
-  return news.length > TOO_MANY && news.length > from ? [] : news
-}
-
 /** The series with these chapters marked new, in reading order. */
 export function withNews(series: Series, keys: readonly string[], now = Date.now()): Series {
   if (!keys.length) return series

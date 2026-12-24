@@ -71,7 +71,8 @@ const text = async (selector) => ((await page.locator(selector).first().textCont
 const card = (title) => page.locator('.series-card', { hasText: title })
 const openWork = async (title) => { await goHome(page); await card(title).click(); await page.waitForSelector('#shelf-title') }
 const menu = (label) => page.locator('.pop-menu button', { hasText: new RegExp(`^${label}$`) })
-const pageShown = () => page.waitForFunction(() => document.querySelector('#spread .page-host canvas'), null, { timeout: 20000 })
+/** A page is on screen: of a book, or of a strip, as a manhwa opens by itself. */
+const pageShown = () => page.waitForFunction(() => document.querySelector('#spread .page-host canvas, .vpage img'), null, { timeout: 20000 })
 const leaveReader = async () => { await page.keyboard.press('Escape'); await page.waitForSelector('#chapters') }
 
 /* ---------- 1. what is new, and what a work is ---------- */
@@ -229,7 +230,7 @@ ok(savedWork('fresh').newChapters?.join() === '4', 'and nothing else is called n
 /* ---------- 9. a novel ---------- */
 await openWork('الفارس')
 ok(await page.locator('[data-testid=novel-work], #novel-work').count() === 1 || await page.locator('.shelf').count() === 0, 'a novel has a page of its own')
-ok(await page.locator('[data-testid=anilist-info], .chapter-upscale, .shelf, [data-testid=chapter-more-1]').count() === 0, 'without anything made for manga')
+ok(await page.locator('[data-testid=anilist-info], .chapter-upscale, .shelf').count() === 0, 'without anything made for manga')
 await app.close()
 await server.close()
 

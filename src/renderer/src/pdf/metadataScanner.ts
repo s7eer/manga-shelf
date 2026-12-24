@@ -2,7 +2,7 @@ import type { Chapter, ChapterKind, Series } from '../../../shared/types'
 import { isWide } from '../../../shared/spreads'
 import type { ChapterMeta } from '../state/library'
 import { openDocument } from './documents'
-import { chapterSourceUrl, fetchImagePages, imagePageSize, isImageSource } from './sources'
+import { chapterSourceUrl, fetchPageList, imagePageSize, isImageSource } from './sources'
 import { pageRenderer } from './renderer'
 
 /** Matches LibraryActions.setChapterMeta minus the seriesId. */
@@ -28,6 +28,8 @@ interface ScanJob {
 
 /** How long to wait before asking the page renderer again whether it is busy. */
 const PAUSE_MS = 250
+/** A chapter that could not be read is left alone for this long: views ask again with every change of the library. */
+const FAILED_MS = 60_000
 
 /**
  * Module-level state on purpose: React StrictMode runs mount effects twice, and
@@ -40,6 +42,8 @@ let running = false
 const queue: ScanJob[] = []
 const scheduled = new Map<string, ScanJob>()
 const completed = new Set<string>()
+/** When a chapter could not be read (damaged, locked, not there). */
+const failed = new Map<string, number>()
 
 const sleep = (ms: number): Promise<void> =>
   new Promise((resolve) => window.setTimeout(resolve, ms))
@@ -130,12 +134,14 @@ async function scanTarget(job: ScanJob, target: ScanTarget): Promise<boolean> {
   }
 }
 
-/** CBZ/ZIP and image folders: the page list from the main process already holds most sizes. */
+/** Archives and image folders: the page list from the main process already holds most sizes. */
 async function scanImageTarget(job: ScanJob, target: ScanTarget, url: string): Promise<boolean> {
-  const pages = await fetchImagePages(url)
+  const { pages, packed } = await fetchPageList(url, true)
   if (!isCurrent(job)) return false
   const pageCount = pages.length
   job.save(job.chapter.key, target.variant, { pageCount })
+  // Unpacking ten volumes to know which pages are wide would keep a small PC busy: the reader finds out when it opens them.
+  if (packed) return true
   const widePages: number[] = []
   for (let page = 1; page <= pageCount; page++) {
     const info = pages[page - 1]
@@ -162,7 +168,10 @@ async function scanChapter(job: ScanJob): Promise<void> {
   for (const target of targets) {
     if (!isCurrent(job)) return
     const done = await scanTarget(job, target)
-    if (!done) return
+    if (!done) {
+      if (isCurrent(job)) failed.set(job.id, Date.now())
+      return
+    }
   }
   if (!isCurrent(job)) return
   completed.add(job.id)
@@ -211,8 +220,10 @@ export function queueMetadataScan(series: Series, chapters: Chapter[], save: Met
   if (series.web) return
   let added = false
   for (const chapter of chapters) {
+    // A chapter of a novel is text: it has no pages to count.
+    if (chapter.kind === 'text') continue
     const id = scanId(series, chapter)
-    if (scheduled.has(id) || completed.has(id)) continue
+    if (scheduled.has(id) || completed.has(id) || Date.now() - (failed.get(id) ?? 0) < FAILED_MS) continue
     if (!targetsFor(chapter).length) {
       // Everything is cached already: nothing to open.
       completed.add(id)

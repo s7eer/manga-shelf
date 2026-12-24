@@ -2,10 +2,11 @@ import { describe, expect, it } from 'vitest'
 import { betterKind, isNovel, kindFromCountry, kindFromLanguage, kindFromPage, kindFromSite, kindFromWords, kindOf, readKnownKind, readsAsStrip } from '../src/shared/kinds'
 import { directionOf, splitNovelFile } from '../src/shared/novel'
 import { readNovelRef } from '../src/main/novel-ipc'
+import type { Series } from '../src/shared/types'
+
+const chapter = (kind?: 'text') => ({ key: '1', number: 1, label: 'Chapter 1', file: 'a', kind, variants: [] })
 
 describe('what a work is', () => {
-  const chapter = (kind?: 'text') => ({ key: '1', number: 1, label: 'Chapter 1', file: 'a', kind, variants: [] })
-
   it('is manga until somebody says otherwise, and a novel as soon as it is made of text', () => {
     expect(kindOf({ chapters: [chapter()] })).toBe('manga')
     expect(kindOf({ chapters: [chapter()], workKind: { kind: 'manhwa', from: 'anilist' } })).toBe('manhwa')
@@ -56,10 +57,12 @@ describe('how a kind becomes known', () => {
     expect([kindFromLanguage('ja'), kindFromLanguage('ko'), kindFromLanguage('zh-hk'), kindFromLanguage('en'), kindFromLanguage(undefined)]).toEqual(['manga', 'manhwa', 'manhua', 'comic', null])
   })
 
-  it('opens as a strip what is drawn as one: the pictures decide before the name', () => {
-    expect(readsAsStrip('manhwa')).toBe(true)
-    expect(readsAsStrip('manhua', [{ width: 1125, height: 1600 }])).toBe(false)
-    expect(readsAsStrip('manga', [{ width: 1080, height: 1600 }, { width: 1080, height: 51998 }])).toBe(true)
+  it('opens as a strip what is drawn as one: a manhwa, or what the readers of AniList say', () => {
+    const more = (strip: boolean) => ({ more: { country: 'CN', bannerUrl: null, color: null, strip, alike: [] } }) as unknown as Series['anilist']
+    expect(readsAsStrip({ chapters: [chapter()], workKind: { kind: 'manhwa', from: 'site' } })).toBe(true)
+    expect(readsAsStrip({ chapters: [chapter()], workKind: { kind: 'manhua', from: 'anilist' }, anilist: more(false) })).toBe(false)
+    expect(readsAsStrip({ chapters: [chapter()], workKind: { kind: 'manhua', from: 'anilist' }, anilist: more(true) })).toBe(true)
+    expect(readsAsStrip({ chapters: [chapter()] })).toBe(false)
   })
 })
 

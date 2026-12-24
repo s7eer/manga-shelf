@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -451,6 +451,36 @@ describe('AniList service: cache, covers and progress sync', () => {
     expect(mutations).toEqual([{ mediaId: 30013, progress: 2, status: 'CURRENT' }])
     expect(online.getSyncState().pending).toBe(0)
     online.quit()
+  })
+
+  it('does not run wild or wait for months when the clock was wrong', async () => {
+    const DAY = 24 * 60 * 60_000
+    for (const days of [1, 30, 400]) {
+      const directory = tempDir()
+      const entry = { seriesId: 'series-1', mediaId: 30013, progress: 3, status: 'CURRENT', accountId: 7, attempts: 1, nextAt: Date.now() + days * DAY }
+      writeFileSync(join(directory, 'anilist-sync.json'), JSON.stringify({ version: 1, accountId: 7, queue: [entry], synced: {}, lastError: 'offline', lastSyncedAt: null }))
+      const mutations: Record<string, unknown>[] = []
+      const service = new AniListService({ directory, client: client(fakeFetch({ onMutation: (variables) => mutations.push(variables) })), getToken: () => 'fake-token', getAccountId: () => 7 })
+      await service.flush()
+      expect(mutations, `${days} days ahead`).toHaveLength(1)
+      service.quit()
+    }
+  })
+
+  it('does not try again every second while nobody is connected', async () => {
+    const directory = tempDir()
+    let token: string | null = null
+    let asked = 0
+    const service = new AniListService({ directory, client: client(fakeFetch()), getToken: () => { asked++; return token }, getAccountId: () => 7, debounceMs: 5 })
+    service.queueProgress({ seriesId: 'series-1', mediaId: 30013, chapterNumbers: [1, 2], readKeys: ['1'], totalChapters: 9 })
+    await new Promise((done) => setTimeout(done, 2300))
+    expect(asked).toBe(1)
+    // Connecting again sends it at once.
+    token = 'fake-token'
+    service.setAccount(7)
+    await new Promise((done) => setTimeout(done, 200))
+    expect(service.getSyncState().pending).toBe(0)
+    service.quit()
   })
 
   it('drops the queue on disconnect and stops without a token', async () => {

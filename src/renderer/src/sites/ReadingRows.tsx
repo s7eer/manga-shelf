@@ -8,6 +8,7 @@ import { sourceName, webImageSrc } from '../state/sources'
 import type { SourceInfo } from '../../../shared/sources'
 import { shortName } from './names'
 import type { Reading } from './reading'
+import { COVER } from '../components/SitePicture'
 
 const MOST = 6
 
@@ -22,11 +23,11 @@ export function ReadingRows({ reading, sources }: { reading: Reading[]; sources:
         {shown.slice(0, MOST).map(({ series, next }) => (
           <button key={series.id} type="button" className="row" data-focus-key={`reading-${series.id}`} onClick={() => navigate(goOnRoute(series, next))}>
             <span className="row-cover" aria-hidden="true">
-              {series.web?.thumbnail && <img src={webImageSrc(series.web.thumbnail)} alt="" draggable={false} onError={(event) => { event.currentTarget.hidden = true }} />}
+              {series.web?.thumbnail && <img src={webImageSrc(series.web.thumbnail, COVER.card)} alt="" draggable={false} onError={(event) => { event.currentTarget.hidden = true }} />}
             </span>
             <span className="row-words">
               <strong dir="auto">{series.title}</strong>
-              <small><span dir="auto">{placeWords(next)}</span> &#183; <bdi>{shortName(sourceName(sources, series.web!.sourceId))}</bdi></small>
+              <small>{placeWords(next)} &#183; <bdi>{shortName(sourceName(sources, series.web!.sourceId))}</bdi></small>
             </span>
           </button>
         ))}

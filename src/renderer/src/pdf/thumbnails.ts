@@ -2,7 +2,7 @@ import { useEffect, useState, useSyncExternalStore, type RefObject } from 'react
 import type { Chapter, Series } from '../../../shared/types'
 import type { Volume } from '../../../shared/volumes'
 import { documentPool, openDocument, type OpenedDocument } from './documents'
-import { chapterSourceUrl, imagePages, isImageSource, renderImagePage } from './sources'
+import { chapterSourceUrl, fetchPageList, isImageSource, renderImagePage } from './sources'
 
 /** Width of a cover thumbnail. */
 export const THUMB_WIDTH = 480
@@ -69,9 +69,10 @@ export function ensureThumbnail(series: Series, chapter: Chapter): Promise<strin
       return thumbUrl(name)
     }
     if (isImageSource(url)) {
-      // CBZ/ZIP and image folders: page 1 decoded straight to the thumbnail width.
-      onPageCount?.(series.id, chapter.key, (await imagePages(url)).length)
-      return save(await renderImagePage(url, 1, THUMB_WIDTH, { maxEdge: 4096, placeholderOnError: false }))
+      // Archives and image folders: page 1 decoded straight to the thumbnail width. A packed archive is not unpacked for it.
+      const { pages } = await fetchPageList(url, true)
+      onPageCount?.(series.id, chapter.key, pages.length)
+      return save(await renderImagePage(url, 1, THUMB_WIDTH, { maxEdge: 4096, placeholderOnError: false, pages }))
     }
     const render = async (doc: OpenedDocument['doc']): Promise<string> => {
       onPageCount?.(series.id, chapter.key, doc.numPages)
@@ -129,9 +130,9 @@ export function useThumbnail(
   ref?: RefObject<Element | null>
 ): string | null {
   useThumbVersion()
-  // A web work is not on disk: the site's own cover stands in for page 1.
+  // A web work is not on disk: the site's own cover stands in for page 1. A novel has no page 1 to draw.
   const web = series?.web
-  const name = series && chapter && !web ? thumbName(series.id, chapter) : null
+  const name = series && chapter && !web && chapter.kind !== 'text' ? thumbName(series.id, chapter) : null
   const [visible, setVisible] = useState(!ref)
 
   useEffect(() => {
@@ -153,7 +154,7 @@ export function useThumbnail(
     void ensureThumbnail(series, chapter)
   }, [visible, series, chapter, name])
 
-  if (web) return web.thumbnail && chapter ? `manga://web/${encodeURIComponent(web.thumbnail)}` : null
+  if (web) return web.thumbnail && chapter ? `manga://web/${encodeURIComponent(web.thumbnail)}?w=720` : null
   return name && known.has(name) ? thumbUrl(name) : null
 }
 

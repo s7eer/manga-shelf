@@ -14,7 +14,10 @@ interface Props {
 export function OtherSites({ sourceId, title, chapter }: Props) {
   const { sources } = useSourceList()
   const { navigate, replace } = useNav()
-  const { places, state, look } = useOtherSites(sources, sourceId, title, chapter)
+  // A novel is looked for among novels, a manga among manga: they often have the same name.
+  const novel = !!sources.find((source) => source.id === sourceId)?.novels
+  const { places, state, look } = useOtherSites(sources.filter((source) => !!source.novels === novel), sourceId, title, chapter)
+  if (sources.length > 0 && !sources.some((source) => source.id !== sourceId && !!source.novels === novel && source.hasSearch)) return null
   if (state === 'idle') {
     return <button type="button" className="reader-control" data-testid="other-sites" onClick={() => void look()}>{chapter === null ? 'Find on other sites' : `Find chapter ${chapter} on another site`}</button>
   }

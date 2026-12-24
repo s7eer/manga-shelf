@@ -3,6 +3,7 @@ import type { SourceId, SourceInfo } from '../../../shared/sources'
 import { AddSiteDialog } from '../components/AddSiteDialog'
 import { SiteMenu } from '../components/SiteMenu'
 import { FoundWorks } from '../sites/FoundWorks'
+import { NewChapters } from '../sites/NewChapters'
 import { LANGUAGE_NAME } from '../sites/names'
 import { useReading } from '../sites/reading'
 import { ReadingRows } from '../sites/ReadingRows'
@@ -14,12 +15,15 @@ import { useAllSitesSearch } from '../state/all-sites'
 import { hasBackend, useLibrary } from '../state/library'
 import { useSourceList } from '../state/sources'
 
-type Language = SourceInfo['language']
-const LANGUAGES: Language[] = ['ar', 'en', 'multi']
+/** Which sites the strip shows: those in one language, or the ones for novels. */
+type Group = SourceInfo['language'] | 'novels'
+const GROUPS: Group[] = ['ar', 'en', 'multi', 'novels']
+const GROUP_NAME: Record<Group, string> = { ...LANGUAGE_NAME, novels: 'Novels' }
+const isIn = (group: Group | null) => (source: SourceInfo): boolean => !group || (group === 'novels' ? !!source.novels : source.language === group)
 
-interface Shown { site: SourceId | null; language: Language | null; query: string; scope: Scope }
+interface Shown { site: SourceId | null; group: Group | null; query: string; scope: Scope }
 /** What was on screen last. Opening a work and coming back lands on the same site and search. */
-let last: Shown = { site: null, language: null, query: '', scope: 'all' }
+let last: Shown = { site: null, group: null, query: '', scope: 'all' }
 
 /** Sites: pick one to see what is new on it, or search all of them at once. */
 export function SourcesView({ initialSourceId }: { initialSourceId?: SourceId }) {
@@ -27,15 +31,16 @@ export function SourcesView({ initialSourceId }: { initialSourceId?: SourceId })
   const { moveFollowedSite } = useLibrary()
   const reading = useReading()
   const found = useAllSitesSearch(sources)
-  const [shown, setShown] = useState<Shown>(() => (initialSourceId && initialSourceId !== last.site ? { ...last, site: initialSourceId, language: null, query: '' } : last))
+  const [shown, setShown] = useState<Shown>(() => (initialSourceId && initialSourceId !== last.site ? { ...last, site: initialSourceId, group: null, query: '' } : last))
   const [adding, setAdding] = useState<'new' | 'move' | null>(null)
   /** Bumped when a site was moved, so its works are fetched from the new address. */
   const [moves, setMoves] = useState(0)
   const change = (next: Partial<Shown>) => setShown((old) => ({ ...old, ...next }))
   useEffect(() => { last = shown }, [shown])
 
-  const ofLanguage = (language: Language | null) => sources.filter((source) => !language || source.language === language)
-  const strip = ofLanguage(shown.language)
+  // Sites for novels have their place at the end of the strip.
+  const ofGroup = (group: Group | null) => sources.filter(isIn(group)).sort((a, b) => Number(!!a.novels) - Number(!!b.novels))
+  const strip = ofGroup(shown.group)
   const active = sources.find((source) => source.id === shown.site) ?? null
 
   // Pick the first site when none was chosen yet, or when the one on screen was removed.
@@ -44,7 +49,7 @@ export function SourcesView({ initialSourceId }: { initialSourceId?: SourceId })
   useEffect(() => {
     const before = listed.current
     listed.current = new Set(sources.map((source) => source.id))
-    if (sources.length > 0 && (!shown.site || (before.has(shown.site) && !listed.current.has(shown.site)))) change({ site: sources[0].id, language: null, query: '' })
+    if (sources.length > 0 && (!shown.site || (before.has(shown.site) && !listed.current.has(shown.site)))) change({ site: sources[0].id, group: null, query: '' })
   }, [shown.site, sources])
 
   if (!hasBackend()) return <p className="boot-status">Sources need the desktop app.</p>
@@ -55,7 +60,7 @@ export function SourcesView({ initialSourceId }: { initialSourceId?: SourceId })
     window.scrollTo(0, 0)
   }
   const choose = (site: SourceId) => change({ site, query: '', scope: sources.find((source) => source.id === site)?.hasSearch ? shown.scope : 'all' })
-  const languages = LANGUAGES.filter((language) => sources.some((source) => source.language === language))
+  const groups = GROUPS.filter((group) => sources.some(isIn(group)))
   const everywhere = shown.scope === 'all' && !!shown.query
 
   return (
@@ -67,21 +72,22 @@ export function SourcesView({ initialSourceId }: { initialSourceId?: SourceId })
 
       {everywhere ? <FoundWorks found={found} sources={sources} reading={reading} onClear={() => search('', 'all')} /> : (
         <>
-          {languages.length > 1 && (
-            <div className="switcher sites-languages" role="group" aria-label="Language">
-              {[null, ...languages].map((language) => (
+          {groups.length > 1 && (
+            <div className="switcher sites-languages" role="group" aria-label="Which sites">
+              {[null, ...groups].map((group) => (
                 <button
-                  key={language ?? 'all'} type="button" aria-pressed={shown.language === language}
+                  key={group ?? 'all'} type="button" aria-pressed={shown.group === group}
                   onClick={() => {
-                    const next = ofLanguage(language)
-                    if (next.some((source) => source.id === shown.site)) change({ language })
-                    else change({ language, site: next[0].id, query: '' })
+                    const next = ofGroup(group)
+                    if (next.some((source) => source.id === shown.site)) change({ group })
+                    else change({ group, site: next[0].id, query: '' })
                   }}
-                >{language ? LANGUAGE_NAME[language] : 'All'}</button>
+                >{group ? GROUP_NAME[group] : 'All'}</button>
               ))}
             </div>
           )}
           <SiteStrip sources={sources} shown={strip} active={shown.site} onChoose={choose} onAdd={() => setAdding('new')} />
+          {!shown.query && <NewChapters sources={sources} />}
           {!shown.query && <ReadingRows reading={reading.onSites} sources={sources} />}
           {active && (
             <SiteWorks
@@ -99,7 +105,7 @@ export function SourcesView({ initialSourceId }: { initialSourceId?: SourceId })
         onAdded={(site) => {
           forgetSite(site.id as SourceId)
           if (adding === 'move' && active) { forgetSite(active.id); moveFollowedSite(active.id, site.baseUrl); setMoves((old) => old + 1) }
-          else change({ site: site.id as SourceId, language: null, query: '' })
+          else change({ site: site.id as SourceId, group: null, query: '' })
         }}
       />
     </>

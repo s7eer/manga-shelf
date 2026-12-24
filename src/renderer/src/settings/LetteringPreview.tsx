@@ -9,8 +9,9 @@ export function LetteringPreview({ font, size }: Lettering) {
   const [sample, setSample] = useState<SamplePage | null>(null)
   useEffect(() => {
     let gone = false
-    void samplePage().then((page) => { if (!gone) setSample(page) })
-    return () => { gone = true }
+    // Once the settings themselves are there: lettering a page takes a moment of the window's own time.
+    const calm = window.requestIdleCallback(() => void samplePage().then((page) => { if (!gone) setSample(page) }), { timeout: 1000 })
+    return () => { gone = true; window.cancelIdleCallback(calm) }
   }, [])
 
   useEffect(() => {

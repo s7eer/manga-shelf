@@ -1,70 +1,48 @@
 /**
- * "Download all": queue every chapter of a work that is not already queued,
- * downloading, or saved — oldest first. Many chapters ask for an inline
- * confirmation before anything is queued.
+ * "Download" on a work's page: the next ten chapters, everything from the reading
+ * place on, or all of it. Chapters that are saved or queued are not offered again;
+ * those the library has in a folder of its own only by a choice that says so.
  */
-import { useMemo, useState } from 'react'
+import { useMemo, useRef } from 'react'
 import type { SourceChapter } from '../../../shared/sources'
+import { downloadChoices } from '../sites/download-choices'
 import { useChapterJobs } from './SourceMangaDownloads'
 
-/** Above this many chapters, ask before queuing. */
-const CONFIRM_ABOVE = 10
-
-interface DownloadAllProps {
+interface DownloadMenuProps {
   /** Every chapter, oldest-first. */
   ascending: SourceChapter[]
-  downloadMany(chapters: SourceChapter[], onProgress: (done: number) => void): Promise<number>
+  /** Address of the first chapter that is still to be read; null = nothing was read. */
+  start: string | null
+  saved: ReadonlySet<string>
+  /** Chapters the library has in a folder of the same name. */
+  inFolder: ReadonlySet<string>
+  download(chapters: SourceChapter[]): Promise<void>
 }
 
-export function SourceMangaDownloadAll({ ascending, downloadMany }: DownloadAllProps) {
+export function SourceMangaDownloadMenu({ ascending, start, saved, inFolder, download }: DownloadMenuProps) {
   const jobs = useChapterJobs()
-  const [confirming, setConfirming] = useState(false)
-  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null)
-  const pending = useMemo(
-    () => ascending.filter((chapter) => {
-      const status = jobs.get(chapter.url)?.status
-      return !status || status === 'error'
-    }),
-    [ascending, jobs]
-  )
+  const menu = useRef<HTMLDetailsElement>(null)
+  const choices = useMemo(() => downloadChoices(ascending, start, (url) => {
+    const job = jobs.get(url)
+    return saved.has(url) || job?.status === 'queued' || job?.status === 'running' || (job?.status === 'done' && !job.workUrl)
+  }, inFolder), [ascending, start, saved, inFolder, jobs])
 
   if (ascending.length === 0) return null
-  const allSaved = pending.length === 0 && ascending.every((chapter) => jobs.get(chapter.url)?.status === 'done')
-
-  const start = async () => {
-    setConfirming(false)
-    const batch = pending
-    setProgress({ done: 0, total: batch.length })
-    await downloadMany(batch, (done) => setProgress({ done, total: batch.length }))
-    setProgress(null)
-  }
-
-  if (progress) {
-    return (
-      <button type="button" className="reader-control" disabled>
-        Queuing {progress.done}/{progress.total}…
-      </button>
-    )
-  }
-  if (confirming) {
-    return (
-      <span className="source-confirm" role="group" aria-label="Confirm download all">
-        <span className="source-confirm-text">Queue {pending.length} chapters?</span>
-        <button type="button" className="reader-control small is-accent" onClick={() => void start()}>Download</button>
-        <button type="button" className="reader-control small" onClick={() => setConfirming(false)}>Cancel</button>
-      </span>
-    )
+  if (!choices.length) {
+    const all = ascending.every((chapter) => saved.has(chapter.url) || jobs.get(chapter.url)?.status === 'done')
+    return <button type="button" className="reader-control" disabled title={all ? 'Every chapter is on this computer' : 'Every chapter is saved or on its way'}>{all ? 'All saved' : 'All queued'}</button>
   }
   return (
-    <button
-      type="button"
-      className="reader-control"
-      disabled={pending.length === 0}
-      title={pending.length === 0 ? (allSaved ? 'Every chapter is downloaded' : 'Every chapter is downloaded or queued') : `Download ${pending.length} chapters`}
-      onClick={() => (pending.length > CONFIRM_ABOVE ? setConfirming(true) : void start())}
-    >
-      <span aria-hidden="true">↓</span>
-      {pending.length === 0 ? (allSaved ? 'All downloaded' : 'All queued') : pending.length === ascending.length ? 'Download all' : `Download ${pending.length} more`}
-    </button>
+    <details className="more-menu" ref={menu} data-testid="download-menu">
+      <summary className="reader-control">Download</summary>
+      <div className="more-items">
+        {choices.map((choice) => (
+          <button
+            key={choice.id} type="button" className="reader-control" data-testid={`download-${choice.id}`}
+            onClick={() => { menu.current?.removeAttribute('open'); void download(choice.chapters) }}
+          >{choice.label}</button>
+        ))}
+      </div>
+    </details>
   )
 }

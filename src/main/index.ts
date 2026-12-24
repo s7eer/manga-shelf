@@ -1,22 +1,28 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, net, safeStorage, screen, session, shell } from 'electron'
 import { randomUUID } from 'node:crypto'
-import { promises as fsp, watch, type FSWatcher } from 'node:fs'
+import { promises as fsp } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve, sep } from 'node:path'
 import { installProtocol, registerScheme } from './protocol'
-import { LibraryStore, parseStoredLibrary, prepareLibraryForSave, directoryExists } from './library-store'
+import { LibraryStore, parseStoredLibrary, prepareLibraryForSave } from './library-store'
+import { dataFolderProblem } from './data-folder'
 import { cleanupStorage } from './fs-safe'
 import { isValidSettingsText, mostlyVisible, SettingsStore } from './settings-store'
 import { scanEditionFolder, scanFolder } from './scanner'
 import { normalizeEditionFolders, editionEntryKey } from '../shared/editions'
 import { ThumbnailStore } from './thumbnails'
 import { CoverStore } from './covers'
-import { listPages } from './pages'
+import { setUnpackFolder } from './archive'
+import { readBookChapter } from './novel/files'
+import { friendlyError, listPages } from './pages'
+import { scanChosen, withCovers } from './add-files'
 import { AutoImporter } from './auto-import'
+import { watchFolder, type FolderWatch } from './folder-watch'
+import { FolderLookout } from './folder-lookout'
 import { detectDownloadLayout, DownloadWatcher } from './download-watch'
 import { OnlineLookup, classifyError } from './lookup'
 import { fixtureFetcher } from './lookup-fixtures'
-import { lookupFailure, normalizeTitle, plausibleComicVineKey, type ComicVineStatus, type LookupResult, type OnlineSearch } from '../shared/online'
+import { lookupFailure, plausibleComicVineKey, type ComicVineStatus, type LookupResult, type OnlineSearch } from '../shared/online'
 import { ANILIST_GRAPHQL, ANILIST_MIN_INTERVAL_MS, anilistAuthorizeUrl, type AniListProgressInput, type AniListQuery, type AniListStatus } from '../shared/anilist'
 import { AniListClient, AniListService } from './anilist'
 import { MangaDexClient, MangaDexService } from './mangadex'
@@ -24,15 +30,22 @@ import { createSourceConnectors } from './sources'
 import { SourceService } from './sources/service'
 import { PageBrowser } from './sources/page-browser'
 import { SiteManager } from './sites'
-import { isPublicHost, registerSiteIpc } from './site-ipc'
+import { registerSiteIpc } from './site-ipc'
+import { SiteNetwork } from './site-network'
 import { SourceDownloadManager } from './source-downloads'
-import type { SourceId } from '../shared/sources'
+import { registerLightMode } from './light-mode'
+import { registerWebPictures } from './web-pictures-ipc'
+import { RANK } from './web-pictures'
+import { SavedChapters } from './saved-chapters'
+import { SiteTexts } from './novel/site-texts'
+import { registerDownloadIpc } from './source-download-ipc'
 import { MANGADEX_MIN_INTERVAL_MS, type MangaDexFillInput, type MangaDexSplitInput } from '../shared/mangadex'
 import { isPathInside, resolveUpscalerLocation, UpscalerEngine } from './upscaler'
 import { UpscaleJobManager } from './upscale-jobs'
 import { EnhanceCache } from './enhance-cache'
 import { prepareCover } from './cover-image'
 import { OpenBookStore } from './open-book'
+import { registerPagePictures } from './page-picture'
 import { registerTranslation } from './translate-ipc'
 import { registerNovelIpc } from './novel-ipc'
 import { DEFAULT_TRANSLATE_PREFS } from '../shared/translate-prefs'
@@ -45,6 +58,8 @@ import type {
   EditionFolder,
   EditionFolderStatus,
   Library,
+  ScanResult,
+  UpscaleJobState,
   UpscalePdfPageRequest,
   UpscalePdfPageResult,
   UpscaleSettings,
@@ -84,11 +99,7 @@ const externalLinksEnabled = process.env.MANGA_SHELF_OPEN_EXTERNAL !== 'off' || 
 const fakeSite = app.isPackaged ? undefined : process.env.MANGA_SHELF_FAKE_SITE || undefined
 
 /** Requests of the web sources. MANGA_SHELF_SOURCES_OFF keeps offline suites and an offline launch off the network. */
-const siteFetch = async (url: string, init: RequestInit): Promise<Response> => {
-  if (fakeSite && /(?:^|-)fake-site\.com$/.test(new URL(url).hostname)) return net.fetch(url.replace(/^https:\/\/[^/]+/, fakeSite), { method: init.method, body: init.body, signal: init.signal, cache: 'no-store' })
-  if (process.env.MANGA_SHELF_SOURCES_OFF === '1') throw new TypeError('fetch failed', { cause: { code: 'ENOTFOUND' } })
-  return net.fetch(url, { ...init, cache: 'no-store' })
-}
+const siteNetwork = new SiteNetwork({ fakeSite, offline: process.env.MANGA_SHELF_SOURCES_OFF === '1', homeSites: () => siteManager?.homeSites() ?? [] })
 
 function envNumber(name: string, fallback: number): number {
   const raw = process.env[name]
@@ -129,8 +140,24 @@ let anilistClient: AniListClient
 let mangaDex: MangaDexService
 let sourceService: SourceService
 let siteManager: SiteManager
-const pageBrowser = new PageBrowser()
+const pageBrowser = new PageBrowser(siteNetwork.guard.allows)
 let sourceDownloads: SourceDownloadManager
+/** Chapters downloaded from works on sites: which are on disk, and to which work they belong. */
+let savedChapters: SavedChapters
+let siteTexts: SiteTexts
+/** A downloaded chapter of a work on a site that was upscaled is read from its better pages. */
+const notedUpscales = new Set<string>()
+function noteUpscaled(jobs: UpscaleJobState[]): void {
+  const fresh = jobs.filter((job) => job.status === 'done' && !notedUpscales.has(job.id))
+  if (!fresh.length) return
+  const { series } = store.load().library
+  for (const job of fresh) {
+    notedUpscales.add(job.id)
+    const work = series.find((entry) => entry.id === job.seriesId)
+    const chapter = work?.web && work.chapters.find((entry) => entry.key === job.chapterKey)
+    if (chapter) savedChapters.upscaled(chapter.file, job.outputDir)
+  }
+}
 const downloads = new Map<string, AbortController>()
 let upscaler: UpscalerEngine
 let upscaleJobs: UpscaleJobManager
@@ -152,7 +179,9 @@ let saveFailureDialogOpen = false
 const allowedRoots = new Set<string>()
 /** Root folders of the series in the library (allowedRoots also holds folders scanned but not added). */
 const libraryRoots = new Set<string>()
-const rootWatchers = new Map<string, { watcher: FSWatcher; rootPath: string; timer?: NodeJS.Timeout }>()
+const rootWatchers = new Map<string, { watcher: FolderWatch; rootPath: string; timer?: NodeJS.Timeout }>()
+/** The library whose folders are watched, and those folders, whether they are there or not. */
+let watched: { library: Library; roots: Map<string, string> } | null = null
 
 const rootKey = (path: string) => {
   const full = resolve(path).toLowerCase()
@@ -223,35 +252,37 @@ const trackRoots = (library: Library) => {
     rootWatchers.delete(key)
   }
   if (!watchFolders) return
+  watched = { library, roots }
   for (const [key, rootPath] of roots) {
-    if (rootWatchers.has(key)) continue
-    try {
-      const watcher = watch(rootPath, { recursive: false, persistent: false }, () => {
-        const tracked = rootWatchers.get(key)
-        if (!tracked) return
-        clearTimeout(tracked.timer)
-        tracked.timer = setTimeout(() => {
-          tracked.timer = undefined
-          if (mainWindow && !mainWindow.isDestroyed()) {
-            mainWindow.webContents.send('library:folder-changed', tracked.rootPath)
-          }
-        }, 1500)
-      })
-      watcher.on('error', (error) => {
-        const tracked = rootWatchers.get(key)
-        if (tracked?.watcher === watcher) {
-          clearTimeout(tracked.timer)
-          rootWatchers.delete(key)
-        }
-        watcher.close()
-        console.error('Folder watch failed', rootPath, error)
-      })
-      rootWatchers.set(key, { watcher, rootPath })
-    } catch (error) {
-      console.error('Could not watch folder', rootPath, error)
+    // This runs with every save: a folder that is not there is left to the lookout.
+    if (rootWatchers.has(key) || folderLookout.isAway(rootPath)) continue
+    const tell = () => {
+      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('library:folder-changed', rootPath)
     }
+    const watcher = watchFolder(rootPath, () => {
+      const tracked = rootWatchers.get(key)
+      if (!tracked) return
+      clearTimeout(tracked.timer)
+      tracked.timer = setTimeout(tell, 1500)
+    }, () => {
+      // The folder is gone: the shelf looks at it once and marks the series.
+      clearTimeout(rootWatchers.get(key)?.timer)
+      rootWatchers.delete(key)
+      tell()
+      folderLookout.lookFor([rootPath])
+    })
+    rootWatchers.set(key, { watcher, rootPath })
   }
 }
+/** A drive that is plugged in after the start, or comes back, is noticed here: nothing can watch a folder that is not there. */
+const folderLookout: FolderLookout = new FolderLookout({
+  wanted: (folder) => !!watched?.roots.has(rootKey(folder)),
+  found: (folders) => {
+    if (watched) trackRoots(watched.library)
+    for (const rootPath of folders) if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('library:folder-changed', rootPath)
+  },
+  everyMs: envNumber('MANGA_SHELF_LOOK_AGAIN_MS', 15_000)
+})
 const isAllowedFile = (path: string) => {
   const full = resolve(path).toLowerCase()
   for (const root of allowedRoots) if (full.startsWith(root)) return true
@@ -260,7 +291,7 @@ const isAllowedFile = (path: string) => {
 
 const autoImporter = new AutoImporter({
   isInLibrary: (path) => libraryRoots.has(rootKey(path)),
-  scan: scanFolder,
+  scan: async (path) => withCovers(await scanFolder(path), covers),
   known: () => settings.get().autoImportKnown ?? [],
   saveKnown: (names) => {
     try { settings.setAutoImportKnown(names) } catch (error) { console.error('Saving auto-import state failed', error) }
@@ -299,13 +330,9 @@ async function setWebDownloadFolder(folder: string | null) {
   }
   settings.setWebDownloadFolder(folder)
   if (folder) {
-    const configured = (settings.get().downloadFolders ?? []).some(
-      (item) => resolve(item.path).toLowerCase() === folder.toLowerCase()
-    )
-    if (!configured) {
-      const layout = await detectDownloadLayout(folder)
-      settings.addDownloadFolder({ path: folder, layout })
-    }
+    // The app writes <Series>/<Chapter> folders here, whatever else lies in it: guessing from a
+    // few numbered PDFs made "flat files" of it, and no downloaded chapter ever arrived.
+    settings.addDownloadFolder({ path: folder, layout: 'series' })
     allowedRoots.add(rootKey(folder))
     restartDownloadWatcher()
   }
@@ -322,7 +349,16 @@ function createDownloadWatcher(): DownloadWatcher {
     onSeries: (event) => {
       allowedRoots.add(rootKey(event.folder))
       allowedRoots.add(rootKey(event.seriesPath))
-      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('download:series', event)
+      // What this app saved itself says which work on a site it belongs to. Notes are looked for in its own
+      // folder only: opening one more file for every chapter of a large library would slow each start.
+      const own = settings.get().webDownloadFolder
+      const mine = !!own && isPathInside(resolve(own), event.seriesPath)
+      void Promise.all(event.chapters.map(async (chapter) => {
+        const saved = chapter.kind === 'images' ? savedChapters.of(chapter.path) ?? (mine ? await savedChapters.learn(chapter.path) : null) : null
+        return saved && !saved.joined ? { ...chapter, saved } : chapter
+      })).then((chapters) => {
+        if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('download:series', { ...event, chapters })
+      })
     },
     onFolders: (statuses) => {
       if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('download:folders', statuses)
@@ -380,9 +416,10 @@ function focusMainWindow(): void {
 
 /** Root paths that are missing now; the shelf marks those series instead of showing a raw 404. */
 async function missingSeriesFor(library: Library): Promise<string[]> {
-  const checks = await Promise.all(library.series.map(async (series) =>
-    series.web || (await directoryExists(series.rootPath)) ? null : series.id))
-  return checks.filter((id): id is string => id !== null)
+  const own = library.series.filter((series) => !series.web)
+  // The shelf does not wait longer than this for a share that is asleep: the lookout tells when it has answered.
+  const away = await folderLookout.missing(own.map((series) => series.rootPath), 3000)
+  return own.filter((series) => away.has(series.rootPath)).map((series) => series.id)
 }
 
 /** A disconnected network share must return control to the dialog instead of freezing it. */
@@ -664,6 +701,31 @@ function upscaleSettings(): Promise<UpscaleSettings> {
   }))
 }
 
+/** Let the person choose single files: comics and books alike. */
+async function pickFiles(): Promise<string[]> {
+  if (process.env.MANGA_SHELF_PICK_FILES) return process.env.MANGA_SHELF_PICK_FILES.split('|')
+  const comics = { name: 'Comics', extensions: ['cbz', 'cbr', 'cb7', 'cbt', 'pdf', 'zip', 'rar', '7z', 'tar'] }
+  const novels = { name: 'Novels', extensions: ['epub', 'txt'] }
+  const all = { name: 'Comics and novels', extensions: [...comics.extensions, ...novels.extensions] }
+  const options: Electron.OpenDialogOptions = {
+    title: 'Choose comics or books', properties: ['openFile', 'multiSelections'], filters: [all, comics, novels]
+  }
+  const result = mainWindow ? await dialog.showOpenDialog(mainWindow, options) : await dialog.showOpenDialog(options)
+  return result.canceled ? [] : result.filePaths
+}
+
+/** Look at chosen or dropped files and folders. What was found may be read from now on. */
+async function scanForAdding(paths: string[], editions: EditionFolder[] = []): Promise<ScanResult[]> {
+  try {
+    const scans = await withTimeout(scanChosen(paths, covers, editions), 60_000, 'These files are taking too long to respond. Check that the drive is connected and try again.')
+    for (const scan of scans) if (scan.chapters.length) allowedRoots.add(rootKey(scan.rootPath))
+    for (const edition of editions) allowedRoots.add(rootKey(edition.path))
+    return scans
+  } catch (error) {
+    throw new Error(describeError(error))
+  }
+}
+
 function registerIpc({ updates, openRelease }: UpdateRuntime): void {
   ipcMain.handle('settings:get', () => settings.get())
   ipcMain.handle('settings:set-gpu', (_event, on: unknown) => {
@@ -715,7 +777,7 @@ function registerIpc({ updates, openRelease }: UpdateRuntime): void {
     const editions = normalizeEditionFolders(rawEditions)
     try {
       const result = await withTimeout(
-        scanFolder(path, editions),
+        scanFolder(path, editions).then((scan) => withCovers(scan, covers)),
         30000,
         'That folder is taking too long to respond. Check that the drive is connected and try again.'
       )
@@ -725,6 +787,12 @@ function registerIpc({ updates, openRelease }: UpdateRuntime): void {
     } catch (error) {
       throw new Error(describeError(error))
     }
+  })
+
+  ipcMain.handle('dialog:pick-files', pickFiles)
+  ipcMain.handle('library:scan-chosen', (_event, paths: unknown, editions: unknown) => {
+    if (!Array.isArray(paths) || paths.length > 5000 || !paths.every((path) => typeof path === 'string' && path)) throw new Error('No files were given.')
+    return scanForAdding(paths, normalizeEditionFolders(editions))
   })
 
   ipcMain.handle('library:edition-status', async (_event, rawEditions: unknown): Promise<EditionFolderStatus[]> => {
@@ -744,11 +812,11 @@ function registerIpc({ updates, openRelease }: UpdateRuntime): void {
     }))
   })
 
-  ipcMain.handle('pages:list', async (_event, kind: unknown, path: unknown) => {
+  ipcMain.handle('pages:list', async (_event, kind: unknown, path: unknown, quietly: unknown) => {
     if ((kind !== 'zip' && kind !== 'images') || typeof path !== 'string' || !path) throw new Error('Bad page request')
     const full = resolve(path)
     if (!isAllowedFile(full)) throw new Error('This chapter is not in your library.')
-    return listPages(kind, full)
+    return listPages(kind, full, quietly === true)
   })
 
   ipcMain.handle('settings:pick-auto-import', async () => {
@@ -807,9 +875,7 @@ function registerIpc({ updates, openRelease }: UpdateRuntime): void {
     if (typeof name !== 'string' || !name.trim() || typeof seriesId !== 'string' || !seriesId) {
       throw new Error('Bad download mapping.')
     }
-    const key = normalizeTitle(name)
-    if (!key) throw new Error('Bad download mapping.')
-    return settings.setDownloadMapping(key, seriesId)
+    return settings.setDownloadMapping(name, seriesId)
   })
   ipcMain.handle('download:clear-mappings', () => settings.clearDownloadMappings())
   ipcMain.handle('download:scan-series', async (_event, raw: unknown) => {
@@ -831,14 +897,16 @@ function registerIpc({ updates, openRelease }: UpdateRuntime): void {
 
   ipcMain.handle('library:load', async () => {
     try {
-      const loaded = store.load()
+      const loaded = store.loadForWindow()
+      // First what is missing, then what is watched: a share that is gone is not asked again for every work on it.
+      const missingSeries = await missingSeriesFor(loaded.library)
       trackRoots(loaded.library)
       sourceService.noteFollowed(loaded.library.followed)
       return {
         library: loaded.library,
         thumbnails: thumbnails.list(),
-        missingSeries: await missingSeriesFor(loaded.library),
-        notice: loaded.notice,
+        missingSeries,
+        notice: [loaded.notice, settings.takeNotice()].filter(Boolean).join(' ') || undefined,
         recovery: loaded.recovery
       }
     } catch (error) {
@@ -913,6 +981,19 @@ function registerIpc({ updates, openRelease }: UpdateRuntime): void {
     }
   })
 
+  ipcMain.handle('library:copies', () => store.listCopies())
+  ipcMain.handle('library:go-back', (_event, id: unknown) => {
+    if (typeof id !== 'string') throw new Error('No copy was chosen.')
+    try {
+      trackRoots(store.goBackTo(id))
+      // What could not be saved when the window was closed belongs to the library before this one.
+      pendingFinalSave = null
+      finalSaveError = null
+    } catch (error) {
+      throw new Error(describeError(error))
+    }
+  })
+
   ipcMain.handle('library:open-folder', async () => {
     const error = await shell.openPath(store.directory)
     if (error) throw new Error(error)
@@ -982,7 +1063,6 @@ function registerIpc({ updates, openRelease }: UpdateRuntime): void {
   })
 
   ipcMain.handle('upscaler:status', () => upscaler.detectUpscaler())
-  ipcMain.handle('upscale:start', (_event, job: unknown) => upscaler.start(job))
   ipcMain.handle('upscale:cancel', (_event, id: unknown) => (typeof id === 'string' ? upscaleJobs.cancel(id) : false))
 
   /* Chapter upscaling: queue, settings, PDF page bridge. */
@@ -1452,7 +1532,7 @@ function registerSourceIpc(): void {
     guard(async () => {
       const target = typeof url === 'string' ? url.trim() : ''
       if (!target) return { ok: false, error: 'not-found', message: 'No chapter was given to open.' } satisfies LookupResult<never>
-      return sourceService.chapterPages(typeof raw === 'string' ? raw : '', target)
+      return sourceService.chapterPages(typeof raw === 'string' ? raw : '', target, { atOnce: true })
     })
   )
 
@@ -1464,32 +1544,7 @@ function registerSourceIpc(): void {
     })
   )
 
-  // Chapter downloads: the manager writes pages into the chosen download folder,
-  // where the download watcher imports them into the library like any download.
-  ipcMain.handle('source:download-chapter', (_event, request: unknown) => {
-    const input = request && typeof request === 'object' && !Array.isArray(request) ? request as Record<string, unknown> : {}
-    const text = (key: string): string => (typeof input[key] === 'string' ? (input[key] as string).trim() : '')
-    const sourceId = text('sourceId')
-    const chapterUrl = text('chapterUrl')
-    const seriesTitle = text('seriesTitle')
-    if (!sourceId || !chapterUrl || !seriesTitle) throw new Error('This chapter could not be downloaded.')
-    const number = typeof input.number === 'number' && Number.isFinite(input.number) ? input.number : null
-    const maxRealNumber = typeof input.maxRealNumber === 'number' && Number.isFinite(input.maxRealNumber) ? input.maxRealNumber : 0
-    return sourceDownloads.enqueue({
-      sourceId: sourceId as SourceId,
-      seriesTitle,
-      chapterTitle: text('chapterTitle'),
-      chapterUrl,
-      number,
-      maxRealNumber
-    })
-  })
-
-  ipcMain.handle('source:download-list', () => sourceDownloads.list())
-
-  ipcMain.handle('source:download-cancel', (_event, id: unknown) =>
-    typeof id === 'string' ? sourceDownloads.cancel(id) : false
-  )
+  registerDownloadIpc(ipcMain, { downloads: () => sourceDownloads, saved: () => savedChapters, newest: (id) => guard(() => sourceService.newest(id)) })
 
   ipcMain.handle('settings:pick-web-download-folder', async () => {
     let folder: string | null = process.env.MANGA_SHELF_PICK_WEB_DOWNLOAD || null
@@ -1505,7 +1560,9 @@ function registerSourceIpc(): void {
 const hasInstanceLock = app.requestSingleInstanceLock()
 
 if (!hasInstanceLock) {
-  // A second shortcut click belongs to the window that is already open.
+  // A second shortcut click belongs to the window that is already open. The lock also fails when nothing can be written at all.
+  const problem = dataFolderProblem(userDataPath)
+  if (problem) dialog.showErrorBox('Manga Shelf cannot open', problem)
   app.quit()
 } else {
   app.on('second-instance', () => focusMainWindow())
@@ -1542,7 +1599,8 @@ if (!hasInstanceLock) {
       } catch (error) {
         console.error('Could not clean up old storage files', error)
       }
-      store = new LibraryStore(userData)
+      registerLightMode(app, ipcMain, { get: () => settings.get().lightMode ?? 'auto', set: (choice) => { settings.setLightMode(choice === 'auto' ? undefined : choice) } })
+      store = new LibraryStore(userData, { appVersion: app.getVersion() })
       thumbnails = new ThumbnailStore(join(userData, 'thumbnails'))
       covers = new CoverStore(join(userData, 'covers'))
       // Test hook: answer online lookups from recorded files instead of the network.
@@ -1606,29 +1664,43 @@ if (!hasInstanceLock) {
       // Web source connectors (browse/read from sites such as 3asq).
       // MANGA_SHELF_SOURCES_OFF keeps offline suites and an offline launch off the network.
       const siteOptions = {
-        fetch: siteFetch,
+        fetch: siteNetwork.fetch,
         minIntervalMs: envNumber('MANGA_SHELF_SOURCES_MIN_INTERVAL_MS', 350),
         backoffMs: envNumber('MANGA_SHELF_SOURCES_BACKOFF_MS', 1500),
         timeoutMs: envNumber('MANGA_SHELF_SOURCES_TIMEOUT_MS', 20_000)
       }
-      sourceService = new SourceService({ connectors: createSourceConnectors(siteOptions) })
+      savedChapters = new SavedChapters(userData)
+      siteTexts = new SiteTexts(join(userData, 'novel-texts'))
+      sourceService = new SourceService({ connectors: createSourceConnectors({ ...siteOptions, lists: siteTexts }), saved: savedChapters, texts: siteTexts })
+      const tell = (channel: string) => (news: unknown): void => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, news) }
+      registerWebPictures(ipcMain, {
+        userData, service: sourceService, backoffMs: siteOptions.backoffMs,
+        tellSize: tell('sources:picture-size'), tellPages: tell('sources:pages-changed')
+      })
       siteManager = new SiteManager({
         file: join(userData, 'sites.json'),
         service: sourceService,
         connector: { ...siteOptions, maxRetries: 1, ...(process.env.MANGA_SHELF_SOURCES_OFF === '1' ? {} : { render: pageBrowser.render }) },
-        isPublicHost: fakeSite ? async () => true : isPublicHost,
-        builtInHosts: ['3asq.online', '3asq.org', '3asq.com', 'weebcentral.com', 'mangadex.org', 'azorafly.com']
+        isPublicHost: fakeSite ? async () => true : (host) => siteNetwork.guard.allows(`https://${host}`),
+        moved: (id, baseUrl) => savedChapters.move(id, baseUrl),
+        builtInHosts: ['3asq.online', '3asq.org', '3asq.com', 'weebcentral.com', 'mangadex.org', 'azorafly.com', 'kolnovel.com', 'rewayat.club']
       })
-      // Chapter downloads from web sources: pages are written into the chosen
-      // download folder, where the download watcher imports them like any download.
+      // Chapter downloads from web sources: whole chapters in the chosen download folder,
+      // which belong to the work they came from.
       sourceDownloads = new SourceDownloadManager({
         directory: userData,
         getRoot: () => settings.get().webDownloadFolder ?? null,
+        saved: savedChapters,
+        discard: (folder) => shell.trashItem(folder),
+        // A novel's chapter is text: the app keeps it itself.
+        saveText: (sourceId, chapterUrl) => (sourceService.isNovelSite(sourceId)
+          ? sourceService.novelChapter(sourceId, chapterUrl, { pin: true })
+          : null),
         chapterPages: async (sourceId, chapterUrl) => {
-          const result = await sourceService.chapterPages(sourceId, chapterUrl)
-          return result.ok ? { ok: true, images: result.value.images } : { ok: false, message: result.message }
+          const result = await sourceService.chapterPages(sourceId, chapterUrl, { fresh: true })
+          return result.ok ? { ok: true, images: result.value.images } : result
         },
-        fetchImage: (url) => sourceService.fetchImageBytes(url),
+        fetchImage: (url) => sourceService.fetchImageBytes(url, RANK.download),
         onJobs: (jobs) => {
           for (const win of BrowserWindow.getAllWindows()) {
             if (!win.isDestroyed()) win.webContents.send('source:download-event', jobs)
@@ -1668,13 +1740,16 @@ if (!hasInstanceLock) {
         getModel: upscaleModelConfig,
         engine: upscaler,
         requestPdfPage: requestRendererPdfPage,
+        trash: (path) => shell.trashItem(path),
         onJobs: (jobs) => {
           for (const win of BrowserWindow.getAllWindows()) {
             if (!win.isDestroyed()) win.webContents.send('upscale:jobs', jobs)
           }
+          noteUpscaled(jobs)
         },
         delayMs: Number(process.env.MANGA_SHELF_UPSCALE_DELAY_MS) || 0
       })
+      setUnpackFolder(join(userData, 'unpacked'))
       // Resume unfinished chapters; PDF jobs wait for the renderer's upscale:ready.
       upscaleJobs.startProcessing()
       // Resume queued web-source chapter downloads.
@@ -1698,19 +1773,30 @@ if (!hasInstanceLock) {
       const openBook = new OpenBookStore(join(userData, 'open-book'))
       ipcMain.handle('open-book:load', (_event, seriesId: unknown) => openBook.load(seriesId))
       ipcMain.handle('open-book:save', (_event, seriesId: unknown, pages: unknown) => openBook.save(seriesId, pages))
+      registerPagePictures(ipcMain, { covers: () => covers, window: () => mainWindow })
       const fakeAi = { claude: process.env.MANGA_SHELF_FAKE_CLAUDE, chatgpt: process.env.MANGA_SHELF_FAKE_CODEX }
       // Novels: each part is filled in by its own module (novel/files.ts, SourceService, novel/translate.ts).
-      const notYet = { ok: false, error: 'not-found', message: 'Novels cannot be opened yet.' } as const
       registerNovelIpc(ipcMain, () => ({
-        pickFiles: async () => [],
-        readFile: async () => notYet,
-        readSite: async () => notYet,
-        translate: async () => ({ ok: false, reason: 'failed', message: notYet.message }),
-        cancel: () => {},
-        loadTranslation: async () => null,
-        saveTranslation: async () => {}
+        readFile: async (path, id) => {
+          const book = resolve(path)
+          if (!isAllowedFile(book)) return { ok: false, error: 'not-found', message: 'This book is not in your library.' }
+          try {
+            const text = await readBookChapter(book, id)
+            return text ? { ok: true, value: text } : { ok: false, error: 'not-found', message: 'This chapter is no longer in the book. Rescan the series to find its chapters again.' }
+          } catch (error) {
+            return { ok: false, error: 'not-found', message: friendlyError(error).message }
+          }
+        },
+        readSite: (sourceId, url) => sourceService.novelChapter(sourceId, url),
+        translate: (request) => translation.novels.translate(request),
+        cancel: () => translation.novels.cancel(),
+        loadTranslation: (key) => translation.novels.load(key),
+        saveTranslation: (key, value) => translation.novels.save(key, value),
+        names: (work) => translation.novels.namesOf(work),
+        setName: (work, name, arabic) => translation.novels.setName(work, name, arabic),
+        openSpeechSettings: () => { if (externalLinksEnabled) void shell.openExternal('ms-settings:speech').catch((error) => console.error('The speech settings could not be opened', error)) }
       }))
-      stopTranslation = registerTranslation({
+      const translation = registerTranslation({
         userData,
         isAllowedFile,
         prefs: {
@@ -1720,6 +1806,7 @@ if (!hasInstanceLock) {
         choice: { get: () => settings.get().translator ?? null, set: (id) => { settings.setTranslator(id) } },
         fakes: !app.isPackaged && (fakeAi.claude || fakeAi.chatgpt) ? fakeAi : undefined
       })
+      stopTranslation = translation.stop
       // The renderer loads the library (and registers its roots) through library:load,
       // so a temporarily locked library.json shows the retry screen instead of blocking startup.
 
@@ -1731,7 +1818,7 @@ if (!hasInstanceLock) {
         contentSecurityPolicy: CSP,
         isAllowedFile,
         // manga://web/ proxies one image from a web source through its connector.
-        fetchWebImage: (url) => sourceService.webImageResponse(url),
+        fetchWebImage: (url, wanted) => sourceService.webImageResponse(url, wanted),
         webImageHosts: () => sourceService.webImageHosts()
       })
 
@@ -1768,6 +1855,7 @@ if (!hasInstanceLock) {
   })
 
   app.on('before-quit', () => {
+    folderLookout.stop()
     enhance?.cancel()
     stopTranslation?.()
     anilist?.quit()

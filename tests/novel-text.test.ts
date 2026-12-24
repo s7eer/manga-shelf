@@ -1,0 +1,121 @@
+import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterAll, describe, expect, it } from 'vitest'
+import { chapterText, findText, hiddenNames, picturesIn } from '../src/main/sources/novel-text'
+import { byTag, findAll, parseHtml } from '../src/main/sources/html-tree'
+import { readNovelText, SiteTexts } from '../src/main/novel/site-texts'
+import type { NovelText } from '../src/shared/novel'
+
+/* Every sentence here is made up for the test. */
+const read = (body: string, head = '', title = 'Chapter 1'): NovelText | null => {
+  const html = `<html><head>${head}</head><body><div id="text">${body}</div></body></html>`
+  return chapterText(html, findAll(parseHtml(html), (element) => element.attrs.id === 'text')[0], title, { url: 'https://site.test/', isNotice: (line) => /site\.test/.test(line) })
+}
+const lines = (text: NovelText | null) => text?.blocks.map((block) => ('t' in block ? `${block.k}: ${block.t}` : block.k))
+
+describe('the text of a chapter', () => {
+  it('becomes plain paragraphs, with bold and italic kept', () => {
+    const text = read('<p>The <b>red</b> kite <i>rose <b>high</b></i>.</p><p>&quot;Look&quot;,&nbsp;he said.<br>She did.</p>')
+    expect(text?.blocks).toEqual([
+      { k: 'p', t: 'The red kite rose high.', m: [[4, 7, 'b'], [13, 22, 'i'], [18, 22, 'b']] },
+      { k: 'p', t: '"Look", he said.' }, { k: 'p', t: 'She did.' }
+    ])
+  })
+  it('keeps headings, quotes, pauses and illustrations', () => {
+    const text = read('<h2>Part one</h2><p>A door.</p><p>***</p><hr><blockquote><p>A letter.</p></blockquote><p><img src="/pictures/door.jpg" width="600" height="800" alt="A door"></p><img class="emoji" src="/e.png"><p>• • •</p>')
+    expect(lines(text)).toEqual(['h: Part one', 'p: A door.', 'break', 'quote: A letter.', 'img'])
+    expect(picturesIn(text!)).toEqual(['https://site.test/pictures/door.jpg'])
+  })
+  it('has no scripts, adverts, buttons, comments or lines of the site about itself', () => {
+    const text = read('<script>steal()</script><p>One.</p><div class="ads-box"><p>Buy a boat</p></div><ins class="adsbygoogle">Ad</ins><p>Read this on site.test for free!</p><div id="comments"><p>First!</p></div><form><button>Send</button></form><p onclick="x()">Two.</p><iframe src="https://evil.test"></iframe>')
+    expect(lines(text)).toEqual(['p: One.', 'p: Two.'])
+    expect(JSON.stringify(text)).not.toMatch(/<|steal|evil/)
+  })
+  it('reads right to left when its letters do', () => {
+    expect(read('<p>كان البحر هادئًا في ذلك الصباح.</p>')).toMatchObject({ dir: 'rtl', lang: 'ar' })
+    expect(read('<p>The sea was calm.</p>')).toMatchObject({ dir: 'ltr' })
+  })
+  it('does not say the title twice, and is null without any text', () => {
+    expect(lines(read('<p>The Kite</p><p>It rose.</p>', '', 'Chapter 1: The Kite'))).toEqual(['p: It rose.'])
+    expect(read('<p> </p><script>1</script>')).toBeNull()
+  })
+})
+
+describe('sentences that only a program sees', () => {
+  const decoys = '<p>One.</p><p class="xq7">Stolen from us.</p><p>Two <span class="zz">copied</span>words.</p><p style="position:absolute;left:-9999px">Hidden.</p><p hidden>Also.</p><p>Three.</p>'
+  it('are left out, however the page hides them', () => {
+    const style = '<style>.xq7,.other{height:0.1px;overflow:hidden;position:fixed;opacity:0;text-indent:-99999px;bottom:-99999px}\n p .zz { font-size : 0 } </style>'
+    expect(lines(read(decoys, style))).toEqual(['p: One.', 'p: Two words.', 'p: Three.'])
+  })
+  it('are found by their rules, not by rules about printing, small windows or the mouse', () => {
+    const names = hiddenNames('<style>/* .a{display:none} */ .b{display:none!important} #c .d{visibility:hidden} .e:hover{opacity:0} @media print{.f{display:none}} .g{opacity:0.5} .h{height:0;overflow:hidden} .i{height:0} .j{clip-path:inset(50%)}</style><style media="print">.k{display:none}</style>')
+    expect([...names.classes].sort()).toEqual(['b', 'd', 'h', 'j'])
+  })
+  it('a page of styles that never end is read in no time', () => {
+    const start = performance.now()
+    hiddenNames('<style media="screen">'.repeat(12_000))
+    hiddenNames(`<style>${'/* .a{'.repeat(40_000)}</style>`)
+    expect(performance.now() - start).toBeLessThan(500)
+  })
+  it('a rule that would hide nearly everything is about something else', () => {
+    const style = '<style>.fade{opacity:0}</style>'
+    expect(lines(read('<div class="fade"><p>One long sentence.</p><p>Two.</p></div><p>Hi.</p>', style))).toHaveLength(3)
+  })
+  it('a long notice that is put between the lines again and again is left out, a refrain stays', () => {
+    const notice = (code: string) => `<blockquote>This work belongs to its translators. If you read it anywhere else, it was taken without their leave (${code}).</blockquote>`
+    const long = (name: string) => `<p>${name} ${'went on along the shore until the lights of the town were small behind her. '.repeat(3)}</p>`
+    const text = lines(read(`${long('Ana')}${notice('a81')}<p>Row, row.</p>${long('Bea')}${notice('x02')}<p>Row, row.</p>${long('Cleo')}${notice('77q')}<p>Row, row.</p>`))
+    expect(text?.map((line) => line.slice(0, 9))).toEqual(['p: Ana we', 'p: Row, r', 'p: Bea we', 'p: Row, r', 'p: Cleo w', 'p: Row, r'])
+    // Nearly all of a chapter is never a notice.
+    expect(lines(read(`<p>One.</p>${notice('a')}${notice('b')}${notice('c')}`))).toHaveLength(4)
+  })
+  it('zero-width letters inside words are taken out', () => {
+    expect(lines(read('<p>K\u200bi\u2060te \u202eflew\u202c.</p>'))).toEqual(['p: Kite flew.'])
+  })
+})
+
+describe('finding the text of an unknown page', () => {
+  const story = Array.from({ length: 12 }, (_, index) => `<p>Sentence number ${index} tells of a kite that rose above the harbour and did not come down again.</p>`).join('')
+  it('takes the box with the most running text, not a menu or the comments', () => {
+    const html = `<nav>${'<a href="/x">Menu entry with words</a>'.repeat(60)}</nav><div class="wrap"><div class="body">${story}</div><div class="comments">${'<p>I liked it very much, thank you for the chapter, see you next week.</p>'.repeat(40)}</div></div>`
+    expect(byTag(findText(html)!, 'p')).toHaveLength(12)
+  })
+  it('also in an element the site made up', () => expect(byTag(findText(`<div class="reading"><story-fold class="x1">${story}</story-fold><script>${'x'.repeat(9000)}</script></div>`)!, 'p')).toHaveLength(12))
+  it('finds nothing on a page of pictures', () => {
+    expect(findText(`<div>${'<p><img src="/1.jpg"></p>'.repeat(20)}</div><p>Next chapter</p>`)).toBeNull()
+  })
+})
+
+describe('texts kept on disk', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'manga-shelf-texts-'))
+  afterAll(() => rmSync(dir, { recursive: true, force: true }))
+  const text = (words: string): NovelText => ({ title: 'T', blocks: [{ k: 'p', t: words, m: [[0, 1, 'b']] }, { k: 'break' }], lang: null, dir: 'ltr' })
+
+  it('open again without the site, and nothing of the address is in a file name', async () => {
+    const texts = new SiteTexts(dir)
+    await texts.keep('https://site.test/a?x=../../b', text('Hello.'))
+    expect(await new SiteTexts(dir).get('https://site.test/a?x=../../b')).toEqual(text('Hello.'))
+    expect(await texts.get('https://site.test/other')).toBeNull()
+    expect(readdirSync(join(dir, 'read')).every((name) => /^[0-9a-f]{40}\.json$/.test(name))).toBe(true)
+  })
+  it('forgets the ones read longest ago, never the downloaded ones', async () => {
+    const texts = new SiteTexts(join(dir, 'small'), { readBytes: 3000 })
+    await texts.pin('https://site.test/saved', text('Saved.'))
+    for (let index = 0; index < 12; index++) { await texts.keep(`https://site.test/${index}`, text('x'.repeat(500))); await new Promise((done) => setTimeout(done, 5)) }
+    expect(await texts.get('https://site.test/0')).toBeNull()
+    expect(await texts.get('https://site.test/11')).not.toBeNull()
+    expect(await texts.isSaved('https://site.test/saved')).toBe(true)
+    expect(await texts.isSaved('https://site.test/11')).toBe(false)
+    expect(await texts.get('https://site.test/saved')).toEqual(text('Saved.'))
+  })
+  it('takes nothing on trust from a changed file', async () => {
+    expect(readNovelText({ title: 'T', blocks: [{ k: 'p', t: 'a' }, { k: 'script', t: 'b' }] })).toBeNull()
+    expect(readNovelText({ title: 'T', blocks: [{ k: 'img', src: 'https://evil.test/x.png' }] })).toBeNull()
+    expect(readNovelText({ title: 'T', blocks: [{ k: 'p', t: 'abc', m: [[0, 9, 'b'], [0, 2, 'x'], [1, 2, 'i']] }] })?.blocks).toEqual([{ k: 'p', t: 'abc', m: [[1, 2, 'i']] }])
+    const texts = new SiteTexts(dir)
+    await texts.keep('https://site.test/broken', text('x'))
+    for (const name of readdirSync(join(dir, 'read'))) writeFileSync(join(dir, 'read', name), '{"half')
+    expect(await texts.get('https://site.test/broken')).toBeNull()
+  })
+})

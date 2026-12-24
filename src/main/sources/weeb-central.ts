@@ -3,6 +3,10 @@
  * small HTML fragments for everything dynamic.
  *
  * How the site works (verified against the live site, December 2026):
+ *  - Newest:    GET /latest-updates/{n} — a fragment of 32 <article>s, the work that
+ *               changed last first: a /series/{id}/{slug} link with the cover, a
+ *               /chapters/{id} link with the title, the chapter's name and a
+ *               <time datetime>. This is what "New on Weeb Central" shows.
  *  - Catalog:   GET /search/data?display_mode=Minimal+Display&limit=32&offset={n}
  *               — an HTML fragment of <article> cards; each card has an
  *               <a href="https://weebcentral.com/series/{id}/{slug}"> whose
@@ -10,7 +14,7 @@
  *               answers up to 32 cards; the connector shows a 20-item window
  *               (offset steps by 20) so every source pages the same size. Past
  *               the end of the catalog the site answers with an empty alert
- *               fragment.
+ *               fragment. Only used when the newest list shows nothing.
  *  - Search:    GET /search/data?text={query}&display_mode=Minimal+Display&limit=32&offset=0
  *               — the same card markup.
  *  - Details:   GET /series/{id}/{slug} — <h1> title, og:image cover, and
@@ -29,6 +33,7 @@
  * (temp.compsci88.com) at a path derived from the series id, so catalog items
  * can carry a cover without a second request per item.
  */
+import { latestTimes } from '../../shared/release-time'
 import { LookupError } from '../lookup'
 import {
   allText,
@@ -39,6 +44,7 @@ import {
   isRealImageUrl,
   stripTags
 } from './base'
+import { withCountedNames } from './counted-names'
 import type {
   SourceChapter,
   SourceChapterPages,
@@ -81,8 +87,18 @@ export class WeebCentralConnector extends BaseConnector {
     return this.base || WEEB_CENTRAL_BASE
   }
 
+  /** The works that changed last; the plain catalog when that list is empty. */
   async browse(page: number): Promise<SourceListing> {
     const safePage = Number.isFinite(page) && page >= 1 ? Math.floor(page) : 1
+    const html = await this.get(`${this.origin}/latest-updates/${safePage}`).catch((error) => {
+      if (error instanceof LookupError && error.code === 'not-found') return ''
+      throw error
+    })
+    const newest = this.parseNewest(html, safePage)
+    return newest.items.length > 0 ? newest : this.catalog(safePage)
+  }
+
+  private async catalog(safePage: number): Promise<SourceListing> {
     const url = `${this.origin}/search/data?display_mode=Minimal+Display&limit=${ENDPOINT_LIMIT}&offset=${(safePage - 1) * PAGE_SIZE}`
     const html = await this.get(url)
     return this.parseCards(html, safePage)
@@ -158,7 +174,30 @@ export class WeebCentralConnector extends BaseConnector {
    */
   private async allChapters(seriesId: string): Promise<SourceChapter[]> {
     const html = await this.get(`${this.origin}/series/${seriesId}/full-chapter-list`)
-    return this.parseChapterRows(html)
+    return withCountedNames(this.parseChapterRows(html))
+  }
+
+  /** The newest list: a work that brought several chapters is there several times, and counts once. */
+  private parseNewest(html: string, page: number): SourceListing {
+    const items = new Map<string, SourceMangaSummary>()
+    let cards = 0
+    for (const [card] of html.matchAll(/<article\b[\s\S]*?<\/article>/g)) {
+      const link = /href="([^"]*\/series\/([^"/]+)\/[^"]*)"/.exec(card)
+      const target = link && absoluteUrl(link[1].trim(), this.origin)
+      const title = firstText(card, /<article[^>]*\bdata-tip="([^"]+)"/) ?? firstText(card, /<img[^>]*\balt="([^"]+?)(?: cover)?"/)
+      if (!link || !target || !title) continue
+      cards++
+      if (items.has(link[2])) continue
+      items.set(link[2], {
+        sourceId: 'weeb-central',
+        url: target,
+        title,
+        thumbnail: `${COVER_FALLBACK_PREFIX}${link[2]}.jpg`,
+        latestChapter: firstText(card, /<span[^>]*>\s*([^<]{1,80}?)\s*<\/span>/),
+        ...latestTimes(firstText(card, /<time[^>]*datetime="([^"]+)"/), this.now())
+      })
+    }
+    return { items: [...items.values()], hasMore: cards >= PAGE_SIZE, page }
   }
 
   /** Every chapter row in document order (the site lists them newest-first). */

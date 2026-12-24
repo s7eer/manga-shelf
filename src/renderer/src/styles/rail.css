@@ -53,6 +53,8 @@
 .rail-badge.is-busy { color: var(--text); }
 .rail-badge.is-failed { color: var(--red); }
 .rail-badge.is-done { color: var(--leaf); }
+/* On the white plate of the section on screen. */
+.rail-item[aria-current="page"] .rail-badge { color: inherit; }
 
 @media (max-width: 1000px) { .rail-item { width: 74px; } }
 @media (max-height: 640px) {

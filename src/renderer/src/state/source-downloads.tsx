@@ -18,7 +18,10 @@ interface SourceDownloadsContextValue {
   busyFor(chapterUrl: string): boolean
   panelOpen: boolean
   setPanelOpen(open: boolean): void
-  cancel(id: string): Promise<void>
+  /** Cancel what waits or runs, or clear failed ones away. */
+  cancel(ids: string[]): Promise<void>
+  /** Try failed downloads again. */
+  retry(ids: string[]): Promise<void>
 }
 
 const SourceDownloadsContext = createContext<SourceDownloadsContextValue | null>(null)
@@ -34,11 +37,19 @@ export function SourceDownloadsProvider({ children }: { children: ReactNode }) {
     return off
   }, [])
 
-  const cancel = useCallback(async (id: string) => {
+  const cancel = useCallback(async (ids: string[]) => {
     try {
-      await window.mangaShelf.cancelSourceDownload(id)
+      await window.mangaShelf.cancelSourceDownloads(ids)
     } catch (error) {
       console.warn('Could not cancel the download', error)
+    }
+  }, [])
+
+  const retry = useCallback(async (ids: string[]) => {
+    try {
+      await window.mangaShelf.retrySourceDownloads(ids)
+    } catch (error) {
+      console.warn('Could not try the download again', error)
     }
   }, [])
 
@@ -49,8 +60,8 @@ export function SourceDownloadsProvider({ children }: { children: ReactNode }) {
   )
 
   const value = useMemo<SourceDownloadsContextValue>(
-    () => ({ jobs, active, busyFor, panelOpen, setPanelOpen, cancel }),
-    [jobs, active, busyFor, panelOpen, cancel]
+    () => ({ jobs, active, busyFor, panelOpen, setPanelOpen, cancel, retry }),
+    [jobs, active, busyFor, panelOpen, cancel, retry]
   )
   return <SourceDownloadsContext.Provider value={value}>{children}</SourceDownloadsContext.Provider>
 }

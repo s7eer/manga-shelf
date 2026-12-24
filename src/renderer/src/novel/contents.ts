@@ -1,0 +1,82 @@
+import { splitNovelFile } from '../../../shared/novel'
+import type { Chapter, Series } from '../../../shared/types'
+import { seriesVolumes } from '../../../shared/volumes'
+import { fold } from './search'
+
+/** The contents of a novel: its chapters by volume, or by hundreds where there are no volumes. */
+export interface Section {
+  id: string
+  /** Null when everything is in one section: then it needs no name. */
+  name: string | null
+  /** The volume it is, or is a part of. */
+  volume: string | null
+  chapters: Chapter[]
+}
+
+const HUNDRED = 100
+/** More chapters than this in one go are cut into hundreds. */
+const MOST_ROWS = 150
+
+const bookOf = (chapter: Chapter): string => splitNovelFile(chapter.file)?.name ?? ''
+/** "Mushoku Tensei - Volume 03.epub" says which volume it is; any other book goes by its file's name. */
+function ofBook(file: string): { name: string; volume: string | null } {
+  const name = file.replace(/\.(epub|txt)$/i, '').split(/[\\/]/).pop()!.trim()
+  const said = /(?:\bvol(?:ume)?|\bv|المجلد|الجزء)[\s._-]*0*(\d{1,3})(?!\d)/i.exec(name)
+  const volume = said ? `Volume ${said[1]}` : null
+  return { name: volume ?? name, volume }
+}
+
+/** By the volumes its site names. A chapter without one (an extra) stays with the chapters before it. */
+function bySite(chapters: Chapter[]): Omit<Section, 'id'>[] {
+  const sections: Omit<Section, 'id'>[] = []
+  for (const chapter of chapters) {
+    const last = sections[sections.length - 1]
+    if (last && (!chapter.volume || chapter.volume === last.volume)) last.chapters.push(chapter)
+    else sections.push({ name: chapter.volume ?? null, volume: chapter.volume ?? null, chapters: [chapter] })
+  }
+  // An extra before the first volume belongs to it.
+  if (sections.length > 1 && !sections[0].volume) sections[1].chapters.unshift(...sections.shift()!.chapters)
+  return sections
+}
+
+const numberName = (chapter: Chapter): string => (Number.isFinite(chapter.number) ? String(chapter.number) : chapter.label)
+const rangeName = (chapters: Chapter[]): string => `Chapters ${numberName(chapters[0])}–${numberName(chapters[chapters.length - 1])}`
+
+export function novelSections(series: Pick<Series, 'chapters' | 'web' | 'volumeMap'>): Section[] {
+  const { chapters } = series
+  if (!chapters.length) return []
+  const books = new Set(series.web ? [] : chapters.map(bookOf))
+  let sections: Omit<Section, 'id'>[]
+  // A file for each chapter says nothing of volumes.
+  if (books.size > 1 && books.size < chapters.length) {
+    // One file for each volume. A book keeps its chapters together, whatever their numbers are.
+    const byBook = new Map<string, Chapter[]>()
+    for (const chapter of chapters) {
+      const list = byBook.get(bookOf(chapter))
+      if (list) list.push(chapter)
+      else byBook.set(bookOf(chapter), [chapter])
+    }
+    sections = [...byBook].map(([file, list]) => ({ ...ofBook(file), chapters: list }))
+  } else if (new Set(chapters.flatMap((chapter) => chapter.volume ?? [])).size > 1) {
+    sections = bySite(chapters)
+  } else if (series.volumeMap?.length) {
+    sections = seriesVolumes(series).map((volume) => ({ name: `Volume ${volume.number}`, volume: `Volume ${volume.number}`, chapters: volume.chapters }))
+  } else sections = [{ name: null, volume: null, chapters }]
+  return sections.flatMap(({ name, volume, chapters: list }) => {
+    if (list.length <= MOST_ROWS) return [{ name, volume, chapters: list }]
+    return Array.from({ length: Math.ceil(list.length / HUNDRED) }, (_, index) => {
+      const part = list.slice(index * HUNDRED, (index + 1) * HUNDRED)
+      return { name: name ? `${name} · ${rangeName(part)}` : rangeName(part), volume, chapters: part }
+    })
+  }).map((section, index) => ({ ...section, id: String(index) }))
+}
+
+/** Chapters whose name or number has the words that were typed. */
+export function findChapters(chapters: readonly Chapter[], query: string): Chapter[] {
+  const wanted = fold(query).trim()
+  if (!wanted) return []
+  const number = /^\d+(\.\d+)?$/.test(wanted) ? Number(wanted) : null
+  const found = chapters.filter((chapter) => fold(chapter.label).includes(wanted) || (number !== null && chapter.number === number))
+  // The very number that was typed comes before the chapters that only have it in them.
+  return number === null ? found : [...found.filter((chapter) => chapter.number === number), ...found.filter((chapter) => chapter.number !== number)]
+}

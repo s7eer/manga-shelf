@@ -163,8 +163,9 @@ img { display: block; }
 .end-card .micro { color: var(--panel-dark); }
 .end-card:hover:not(:disabled) .end-title { color: var(--black); }
 
-.vertical-pages { display: grid; justify-items: center; gap: var(--s3); padding-block: var(--s2) var(--s5); }
-.vertical-pages .vpage { aspect-ratio: auto; border-radius: var(--r-press); flex: none; overflow: hidden; }
+/* Chapters read downwards: strip-math.ts says where every page lies, down to the pixel. */
+.vertical-pages { position: relative; }
+.vertical-pages .vpage { position: absolute; inset-inline: 0; margin-inline: auto; aspect-ratio: auto; border-radius: var(--r-press); overflow: hidden; }
 .vertical-end { display: grid; justify-items: center; gap: var(--s3); padding: var(--s6) var(--s4) var(--s7); }
 .reader-message { margin: auto; color: var(--red); max-width: 520px; text-align: center; }
 
@@ -338,17 +339,6 @@ img { display: block; }
 }
 .download-folder-row .folder-row { align-items: center; }
 .download-folder-row .folder-path { flex: 1; }
-.download-match-list { display: flex; flex-direction: column; gap: var(--s2); }
-.download-match-choice {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 2px;
-  text-align: start;
-  width: 100%;
-}
-.download-match-choice.is-chosen { border-color: var(--text); background: var(--raised); }
-.download-match-choice .folder-path { max-width: 100%; }
 .missing-folder {
   display: flex;
   flex-wrap: wrap;

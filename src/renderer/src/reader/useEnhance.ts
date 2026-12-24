@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
-import { needsEnhance, planPaged, planVertical, requestPages, type EnhancePlan } from '../../../shared/enhance'
+import { canEnhance, needsEnhance, planPaged, planVertical, requestPages, type EnhancePlan } from '../../../shared/enhance'
 import { stepIndexForPage, type Step } from '../../../shared/spreads'
-import type { FitMode, ReaderMode, UpscalerStatus } from '../../../shared/types'
+import type { UpscalerStatus } from '../../../shared/types'
+import type { PageView } from '../../../shared/work-view'
 import { showNotice } from '../components/Notices'
 import { getPageSize, peekPageSize } from '../pdf/renderer'
 import { friendlyMessage } from '../pdf/sources'
 import { hasBackend } from '../state/library'
+import { isLight } from '../state/light'
 import { enhanceStore, nextGeneration } from './enhance'
-import { verticalBox, type Layout } from './layout'
+import { downwardBox, type Layout } from './layout'
 import { pixelWidth } from './PageCanvas'
 import type { ChapterInfo } from './useChapter'
 
@@ -17,15 +19,13 @@ interface Options {
   info: ChapterInfo | null
   /** False while the chapter shows an error: nothing to enhance. */
   active: boolean
-  mode: ReaderMode
+  view: PageView
   steps: Step[]
   stepIndex: number
   /** Current page in vertical mode. */
   pos: number
   layoutFor: (step: Step) => Layout
   available: { width: number; height: number }
-  fit: FitMode
-  zoom: number
   /** Bumps when more page sizes are known. */
   sizeTick: number
 }
@@ -48,7 +48,8 @@ let knownStatus: UpscalerStatus | null = null
  * process for the pages on screen plus a short look-ahead whenever the reader
  * moves, zooms or resizes. Pages shown at or below their native size are skipped.
  */
-export function useEnhance({ info, active, mode, steps, stepIndex, pos, layoutFor, available, fit, zoom, sizeTick }: Options): EnhanceState {
+export function useEnhance({ info, active, view, steps, stepIndex, pos, layoutFor, available, sizeTick }: Options): EnhanceState {
+  const { mode } = view
   const [on, setOn] = useState(false)
   const [status, setStatus] = useState<UpscalerStatus | null>(knownStatus)
   /** Bumps when this hook measured pages whose size was not known yet. */
@@ -65,7 +66,7 @@ export function useEnhance({ info, active, mode, steps, stepIndex, pos, layoutFo
     }
     let cancelled = false
     void window.mangaShelf.getSettings()
-      .then((settings) => { if (!cancelled) setOn(settings.enhanceWhileReading === true) })
+      .then((settings) => { if (!cancelled) setOn(settings.enhanceWhileReading === true && !isLight()) })
       .catch(() => {})
     if (!knownStatus) {
       void window.mangaShelf.getUpscalerStatus()
@@ -119,7 +120,7 @@ export function useEnhance({ info, active, mode, steps, stepIndex, pos, layoutFo
     const size = peekPageSize(info.url, page)
     if (!size) return false
     let cssWidth: number | undefined
-    if (mode === 'vertical') cssWidth = verticalBox(size, available, fit, zoom).width
+    if (mode === 'vertical') cssWidth = downwardBox(size, available, view).width
     else {
       const step = steps[stepIndexForPage(steps, page)]
       cssWidth = step ? layoutFor(step).boxes.find((box) => box.page === page)?.width : undefined
@@ -127,13 +128,18 @@ export function useEnhance({ info, active, mode, steps, stepIndex, pos, layoutFo
     return cssWidth !== undefined && needsEnhance(size.width, pixelWidth(cssWidth))
     // sizeTick, measured: page sizes arrive over time.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [info, mode, steps, layoutFor, available, fit, zoom, sizeTick, measured])
+  }, [info, view, steps, layoutFor, available, sizeTick, measured])
+  const possible = useCallback((page: number): boolean => {
+    const size = info && peekPageSize(info.url, page)
+    return !!size && canEnhance(size)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [info, sizeTick, measured])
 
   useEffect(() => {
     if (!ready || !info) return
     const sourceUrl = info.url
     const timer = window.setTimeout(() => {
-      const { pages, visibleCount } = requestPages(plan, (page) => needs(page) && enhanceStore.wants(sourceUrl, page))
+      const { pages, visibleCount } = requestPages(plan, (page) => needs(page) && possible(page) && enhanceStore.wants(sourceUrl, page))
       if (!pages.length) return
       enhanceStore.markPending(sourceUrl, pages)
       window.mangaShelf.requestEnhance({ generation: generation.current, sourceUrl, pages, visibleCount })
@@ -144,7 +150,7 @@ export function useEnhance({ info, active, mode, steps, stepIndex, pos, layoutFo
         })
     }, REQUEST_DELAY_MS)
     return () => window.clearTimeout(timer)
-  }, [ready, info, plan, needs, epoch])
+  }, [ready, info, plan, needs, possible, epoch])
 
   const toggle = useCallback(() => {
     if (!hasBackend()) return
@@ -170,12 +176,12 @@ export function useEnhance({ info, active, mode, steps, stepIndex, pos, layoutFo
     if (plan.visible.some((page) => !peekPageSize(info.url, page))) return null
     const visible = plan.visible.filter(needs)
     if (!visible.length) return 'native'
-    const states = visible.map((page) => enhanceStore.get(info.url, page))
+    const states = visible.filter(possible).map((page) => enhanceStore.get(info.url, page))
     if (states.some((entry) => !entry || entry.status === 'pending' || (entry.status === 'ready' && !entry.image))) return 'enhancing'
     return states.some((entry) => entry?.status === 'ready') ? 'enhanced' : 'original'
     // version: re-evaluate when any page's state changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ready, info, plan, needs, version])
+  }, [ready, info, plan, needs, possible, version])
 
   return { on, status, chip, toggle }
 }

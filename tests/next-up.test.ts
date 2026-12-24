@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { nextUp, nextUpWords } from '../src/shared/next-up'
+import { nextUp, nextUpWords, pageWords, partRead, placeWords } from '../src/shared/next-up'
 import type { Chapter, Progress } from '../src/shared/types'
 
 const chapter = (key: string, more: Partial<Chapter> = {}): Chapter => ({ key, number: Number(key), label: `Chapter ${key}`, file: key, variants: [], pageCount: 12, ...more })
@@ -32,6 +32,20 @@ describe('what comes next in a work', () => {
     const colour = chapter('1', { variants: [{ name: 'color', file: 'c', pageCount: 30 }] })
     expect(next(at('1', 12, 'color'), ['1'], [colour, chapter('2')])).toEqual(['resume', '1', 12])
     expect(next(at('1', 30, 'color'), ['1'], [colour, chapter('2')])).toEqual(['next', '2', 1])
+  })
+
+  it('goes by how far down a picture reading came, where a chapter is a few long pictures', () => {
+    const strip = [chapter('1', { pageCount: 2 }), chapter('2', { pageCount: 1 })]
+    // Read before, and now read again: the first window of its last picture is not its end.
+    expect(next({ ...at('1', 2), share: 0.1 }, ['1'], strip)).toEqual(['resume', '1', 2])
+    expect(next({ ...at('1', 2), share: 0.97 }, ['1'], strip)).toEqual(['next', '2', 1])
+    expect(next({ ...at('2', 1), share: 0.02 }, ['1', '2'], strip)).toEqual(['resume', '2', 1])
+    const up = nextUp({ chapters: strip }, { ...at('1', 1), share: 0.5 }, new Set())!
+    expect([partRead(up, 2), pageWords(up), placeWords(up)]).toEqual([0.25, '25% read', 'Chapter 1 · 25% read'])
+    // Of many pages each one counts, read downwards or not.
+    const pages = nextUp({ chapters }, { ...at('2', 5), share: 0.5 }, new Set())!
+    expect([partRead(pages, 12), pageWords(pages), placeWords(pages)]).toEqual([4.5 / 12, 'Page 5 of 12', 'Chapter 2 · Page 5'])
+    expect(partRead(at('2', 6), 12)).toBe(0.5)
   })
 
   it('starts at the beginning, or after what was marked as read by hand', () => {

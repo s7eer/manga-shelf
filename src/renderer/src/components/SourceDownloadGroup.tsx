@@ -1,7 +1,7 @@
 /**
  * One work in the downloads panel: a heading with the work's title, source and
  * chapter count, then one row per chapter with its status, page progress, the
- * failure reason, and Cancel for chapters that are queued or downloading.
+ * failure reason with Retry, and Cancel for chapters that are queued or downloading.
  */
 import { useState } from 'react'
 import type { SourceDownloadJobState } from '../../../shared/sources'
@@ -25,11 +25,10 @@ function detailText(job: SourceDownloadJobState, queuePosition: number | undefin
   if (job.status === 'running') {
     return job.pagesTotal
       ? `${job.pagesDone} / ${job.pagesTotal} pages · ${jobPercent(job) ?? 0}%`
-      : 'Getting the page list…'
+      : 'Getting the chapter…'
   }
   if (job.status === 'done') return job.pagesTotal ? `${job.pagesTotal} pages saved` : 'Saved'
-  const where = job.pagesTotal ? `Stopped at page ${Math.min(job.pagesDone + 1, job.pagesTotal)} of ${job.pagesTotal}` : 'Not downloaded'
-  return `${where} · download it again from the work's page`
+  return job.pagesTotal ? `${job.pagesDone} of ${job.pagesTotal} pages are here` : 'Not downloaded'
 }
 
 /** The last two parts of a folder path ("Series\Chapter 12"), each isolated so Arabic names keep their order. */
@@ -48,10 +47,11 @@ function FolderTail({ folder }: { folder: string }) {
   )
 }
 
-function DownloadRow({ job, queuePosition, onCancel }: {
+function DownloadRow({ job, queuePosition, onCancel, onRetry }: {
   job: SourceDownloadJobState
   queuePosition: number | undefined
-  onCancel: (id: string) => void
+  onCancel: (ids: string[]) => void
+  onRetry: (ids: string[]) => void
 }) {
   const percent = jobPercent(job)
   const showBar = job.status === 'running' || (job.status === 'error' && percent !== null && percent > 0)
@@ -68,10 +68,16 @@ function DownloadRow({ job, queuePosition, onCancel }: {
           className="dl-cancel"
           data-testid={`source-download-cancel-${job.id}`}
           aria-label={`Cancel ${job.chapterTitle || 'chapter'} download`}
-          onClick={() => onCancel(job.id)}
+          onClick={() => onCancel([job.id])}
         >
           <span aria-hidden="true">&#215;</span> Cancel
         </button>
+      )}
+      {job.status === 'error' && (
+        <span className="dl-failed-actions">
+          <button type="button" className="reader-control small" data-testid={`source-download-retry-${job.id}`} aria-label={`Try ${job.chapterTitle || 'the chapter'} again`} onClick={() => onRetry([job.id])}>Retry</button>
+          <button type="button" className="dl-cancel" aria-label={`Remove ${job.chapterTitle || 'the chapter'} from the list`} onClick={() => onCancel([job.id])}>Remove</button>
+        </span>
       )}
       {showBar && (
         <span
@@ -97,12 +103,13 @@ function DownloadRow({ job, queuePosition, onCancel }: {
   )
 }
 
-export function SourceDownloadGroup({ group, sourceName, queuePositions, onCancel }: {
+export function SourceDownloadGroup({ group, sourceName, queuePositions, onCancel, onRetry }: {
   group: DownloadGroup
   sourceName: string
   /** 1-based place in the whole queue for every queued job. */
   queuePositions: Map<string, number>
-  onCancel: (id: string) => void
+  onCancel: (ids: string[]) => void
+  onRetry: (ids: string[]) => void
 }) {
   const [showAllDone, setShowAllDone] = useState(false)
   const { counts, jobs } = group
@@ -110,6 +117,7 @@ export function SourceDownloadGroup({ group, sourceName, queuePositions, onCance
   const hiddenDone = showAllDone ? 0 : Math.max(0, doneJobs.length - DONE_VISIBLE)
   const hidden = new Set(hiddenDone ? doneJobs.slice(DONE_VISIBLE).map((job) => job.id) : [])
   const queued = jobs.filter((job) => job.status === 'queued')
+  const failed = jobs.filter((job) => job.status === 'error')
   return (
     <section className="dl-group" aria-label={group.seriesTitle}>
       <header className="dl-group-head">
@@ -119,15 +127,25 @@ export function SourceDownloadGroup({ group, sourceName, queuePositions, onCance
             <span dir="auto">{sourceName}</span> · {counts.done} of {jobs.length} {jobs.length === 1 ? 'chapter' : 'chapters'} done
           </span>
         </span>
+        {failed.length > 1 && (
+          <>
+            <button type="button" className="dl-group-cancel" data-testid="source-download-retry-all" onClick={() => onRetry(failed.map((job) => job.id))}>
+              Retry {failed.length} failed
+            </button>
+            <button type="button" className="dl-group-cancel" data-testid="source-download-remove-all" onClick={() => onCancel(failed.map((job) => job.id))}>
+              Remove {failed.length} failed
+            </button>
+          </>
+        )}
         {queued.length > 1 && (
-          <button type="button" className="dl-group-cancel" onClick={() => queued.forEach((job) => onCancel(job.id))}>
+          <button type="button" className="dl-group-cancel" onClick={() => onCancel(queued.map((job) => job.id))}>
             Cancel {queued.length} queued
           </button>
         )}
       </header>
       <ul className="dl-jobs">
         {jobs.filter((job) => !hidden.has(job.id)).map((job) => (
-          <DownloadRow key={job.id} job={job} queuePosition={queuePositions.get(job.id)} onCancel={onCancel} />
+          <DownloadRow key={job.id} job={job} queuePosition={queuePositions.get(job.id)} onCancel={onCancel} onRetry={onRetry} />
         ))}
       </ul>
       {doneJobs.length > DONE_VISIBLE && (

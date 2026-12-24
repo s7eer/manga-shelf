@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
-import { DOWNLOAD_LAYOUT_LABELS, type DownloadFolderStatus } from '../../../shared/download-folders'
+import { DOWNLOAD_LAYOUT_LABELS, wasRemoved, type DownloadFolderStatus } from '../../../shared/download-folders'
 import type { AppSettings } from '../../../shared/types'
 import { hasBackend, useLibrary } from '../state/library'
+import { LibraryCopies } from './LibraryCopies'
 import { Item, SaveError, SwitchItem, useSaving } from './parts'
 
 /** Where manga comes from: watched folders, and looking series up online. */
@@ -21,11 +22,11 @@ export function LibraryPane() {
   }, [save, refresh])
 
   const off = !settings || saving
-  const learned = Object.keys(settings?.downloadMappings ?? {}).length
+  const learned = Object.keys(settings?.downloadMappings ?? {}).filter((name) => !wasRemoved(name, settings?.downloadMappings)).length
   return (
     <div>
       <h2>Library</h2>
-      <p className="set-lead">Where your manga comes from. Your files are only read, never moved or changed.</p>
+      <p className="set-lead">Where your manga and novels come from. Your files are only read, never moved or changed.</p>
       <SaveError error={error} />
       <Item title="Auto-import folder" text="New series folders that appear here are added to your library." testId="auto-import" side={<>
         {settings?.autoImportFolder && (
@@ -85,6 +86,7 @@ export function LibraryPane() {
           </p>
         )}
       </Item>
+      <LibraryCopies />
     </div>
   )
 }

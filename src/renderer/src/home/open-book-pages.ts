@@ -3,10 +3,10 @@ import type { ChapterTranslation } from '../../../shared/translate'
 import type { TranslatePrefs } from '../../../shared/translate-prefs'
 import type { Chapter, Progress, Series } from '../../../shared/types'
 import { textHash } from '../../../shared/text-hash'
+import { chapterPageCount } from '../../../shared/variants'
 import { documentPool, openDocument, type OpenedDocument } from '../pdf/documents'
 import { imagePages, isImageSource } from '../pdf/sources'
 import { chapterSource, preferredVariant } from '../reader/useChapter'
-import { chapterPageCount } from '../state/library'
 import { webImageSrc } from '../state/sources'
 import { letterPage } from '../translate/letter-page'
 import { translationStore } from '../translate/store'
@@ -126,7 +126,7 @@ async function withSource<T>(series: Series, chapter: Chapter, variant: string |
   if (series.web) {
     const reply = await window.mangaShelf.sourceChapterPages(series.web.sourceId, chapter.file)
     if (!reply.ok) throw new Error(reply.message)
-    return work(fromUrls(reply.value.images.map(webImageSrc)))
+    return work(fromUrls(reply.value.images.map((url) => webImageSrc(url))))
   }
   const { url } = chapterSource(series, chapter, variant)
   if (isImageSource(url)) return work(fromUrls((await imagePages(url)).map((page) => page.url)))
