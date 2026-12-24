@@ -376,7 +376,7 @@ part('pdf', async () => {
 /* ---------- from a site ---------- */
 const NAMES = { 1: 'فالكونيا', 2: 'خيال', 3: 'المحارب الذي لا يموت أبداً مهما طال الطريق وابتعدت النهاية عنه', 4: 'Rain', 5: '' }
 const scans = {
-  'river-b': Object.fromEntries(range(1, 6).map((n) => [n, [...STRIP, ...STRIP]])),
+  ...Object.fromEntries(['river-b', 'river-e'].map((slug) => [slug, Object.fromEntries(range(1, 6).map((n) => [n, [...STRIP, ...STRIP]]))])),
   'paper-c': Object.fromEntries(range(1, 9).map((n) => [n, BOOK])),
   'notice-d': { 1: [[800, 2392], ...range(1, 9).map(() => [800, 1160])], 2: BOOK }
 }
@@ -387,7 +387,7 @@ const server = createServer((request, response) => {
   const png = (picture) => { response.writeHead(200, { 'content-type': 'image/png' }); response.end(picture) }
   if (pathname.startsWith('/covers/')) return png(grey(200, 300))
   const scan = /^\/scans\/([\w-]+)\/(\d+)\/(\d+)\.png$/.exec(pathname)
-  if (scan) return void setTimeout(() => png(grey(...scans[scan[1]][scan[2]][scan[3] - 1])), scan[1] === 'river-b' ? 400 : 60)
+  if (scan) return void setTimeout(() => png(grey(...scans[scan[1]][scan[2]][scan[3] - 1])), scan[1].startsWith('river') ? 400 : 60)
   const [, , slug, chapter] = pathname.split('/')
   if (pathname === '/') return html([...Object.keys(scans), ...range(1, 9).map((n) => `other-${n}`)].map((work) => `<div><a href="/comic/${work}/"><img src="/covers/${work}.png" alt="${work}"></a><h3><a href="/comic/${work}/">${work}</a></h3></div>`).join(''))
   if (!scans[slug]) { response.writeHead(404); return response.end() }
@@ -410,53 +410,76 @@ async function visit(slug, chapter) {
   return opened
 }
 
-part('up', async () => {
-  const { page } = await visit('river-b', 5)
+/** On every frame: the shape of each picture in the window against its own, and whether a box waits for its real height. */
+const watch = (page) => page.evaluate(() => {
+  window.__bent = []
+  window.__waited = 0
+  const root = document.querySelector('.reader-viewport')
+  const tick = () => {
+    const view = root.getBoundingClientRect()
+    if (root.querySelector('.vpage-sheet[style*="height"]')) window.__waited++
+    for (const image of root.querySelectorAll('.vpage img.source-reader-image')) {
+      if (!image.complete || !image.naturalWidth) continue
+      const { top, bottom, width, height } = image.getBoundingClientRect()
+      if (bottom < view.top + 20 || top > view.bottom - 20) continue
+      const own = image.naturalHeight / image.naturalWidth
+      const stretch = getComputedStyle(image).objectFit === 'fill' ? height / width / own : 1
+      if (Math.abs(stretch - 1) > 0.02) window.__bent.push(`${image.closest('[data-chapter]').getAttribute('aria-label')} page ${image.dataset.page} x${stretch.toFixed(2)}`)
+    }
+    requestAnimationFrame(tick)
+  }
+  tick()
+})
+const bent = async (page, label) => {
+  const frames = await page.evaluate(() => window.__bent.splice(0))
+  ok(!frames.length, `${label} (${frames.length} frames${frames.length ? `: ${[...new Set(frames)].slice(0, 4).join('; ')}` : ''})`)
+}
+/** What lies on the reading line: the picture, and how far above its foot the line is, in the picture's own rows. */
+const onLine = (page) => page.evaluate(() => {
+  const root = document.querySelector('.reader-viewport')
+  const y = root.getBoundingClientRect().top + root.clientHeight * 0.35
+  for (const image of document.querySelectorAll('.vpage img.source-reader-image')) {
+    const box = image.closest('.vpage').getBoundingClientRect(), at = image.getBoundingClientRect()
+    if (box.top <= y && box.bottom > y && image.naturalWidth) return { page: `${image.closest('[data-chapter]').getAttribute('aria-label')}, page ${image.dataset.page}`, foot: (at.bottom - y) * image.naturalWidth / at.width }
+  }
+  return null
+})
+const strip = async (slug, chapter) => {
+  const { page } = await visit(slug, chapter)
   await page.waitForSelector('.vertical-pages.is-strip', { timeout: 15000 })
   await shown(page)
   await settled(page, 900)
   await page.mouse.move(750, 420)
   await wheel(page, 3)
   await settled(page, 600)
-  // On every frame: the shape of each picture in the window against its own, and whether what is read jumps.
-  await page.evaluate(() => {
-    window.__bent = []
-    const root = document.querySelector('.reader-viewport')
-    const tick = () => {
-      const view = root.getBoundingClientRect()
-      for (const image of root.querySelectorAll('.vpage img.source-reader-image')) {
-        if (!image.complete || !image.naturalWidth) continue
-        const { top, bottom, width, height } = image.getBoundingClientRect()
-        const drawn = getComputedStyle(image).objectFit === 'fill' ? height / width : image.naturalHeight / image.naturalWidth
-        if (bottom < view.top + 20 || top > view.bottom - 20) continue
-        const stretch = drawn / (image.naturalHeight / image.naturalWidth)
-        if (Math.abs(stretch - 1) > 0.02) window.__bent.push(`${image.closest('[data-chapter]').getAttribute('aria-label')} page ${image.dataset.page} x${stretch.toFixed(2)}`)
-      }
-      window.__watch = requestAnimationFrame(tick)
-    }
-    tick()
-  })
-  const bent = async (label) => {
-    const frames = await page.evaluate(() => window.__bent.splice(0))
-    ok(!frames.length, `${label} (${frames.length} frames${frames.length ? `: ${[...new Set(frames)].slice(0, 4).join('; ')}` : ''})`)
-  }
+  await watch(page)
+  return page
+}
+
+// Up into chapters whose pictures are still on their way, and nobody knows how high they are.
+part('up', async () => {
+  let page = await strip('river-b', 5)
   await page.keyboard.down('ArrowUp')
   await nap(6500)
   await shot(page, 'reader-care-up')
   await page.keyboard.up('ArrowUp')
   await settled(page, 900)
-  await bent('pictures keep their shape while Up is held through pages that are still loading')
+  await bent(page, 'pictures keep their shape while Up is held through pages that are still loading')
   ok(['Chapter 3', 'Chapter 4'].includes((await look(page)).title), `it went up into the chapters before (${(await look(page)).title})`)
-  for (let burst = 0; burst < 10; burst++) { await wheel(page, -5, 60); await nap(150) }
+  await running.close()
+  page = await strip('river-e', 5)
+  await wheel(page, -110, 40)
   await shot(page, 'reader-care-up-wheel')
-  const line = () => page.evaluate(() => { const root = document.querySelector('.reader-viewport'); const y = root.getBoundingClientRect().top + root.clientHeight * 0.35; for (const image of document.querySelectorAll('.vpage img.source-reader-image')) { const box = image.closest('.vpage').getBoundingClientRect(); const at = image.getBoundingClientRect(); if (box.top <= y && box.bottom > y) return { page: `${image.closest('[data-chapter]').getAttribute('aria-label')} ${image.dataset.page}`, row: image.naturalWidth ? (y - at.top) * image.naturalWidth / at.width : null, foot: image.naturalWidth ? (at.bottom - y) * image.naturalWidth / at.width : null } } return null })
-  // The wheel's last movement ends by itself; then what waited is laid anew, and what is read stays where it is.
-  let moving = await line(), seen = 0
-  for (let i = 0; i < 60; i++) { await nap(16); const now = await line(); if (moving && now && moving.page === now.page && moving.foot === now.foot) { if (++seen > 2) break } else seen = 0; moving = now }
+  // The wheel's last movement ends by itself. A moment later what waited is laid anew, and what is read stays where it is.
+  let moving = null, same = 0
+  for (let i = 0; i < 60 && same < 3; i++) { await nap(12); const now = await onLine(page); same = now && moving?.page === now.page && moving.foot === now.foot ? same + 1 : 0; moving = now }
+  const waited = await page.evaluate(() => !!document.querySelector('.vpage-sheet[style*="height"]'))
   await settled(page, 900)
-  const rests = await line()
-  ok(moving?.foot != null && rests && moving.page === rests.page && Math.abs(moving.foot - rests.foot) < 3, `what is on the reading line stays when the pages above get their own height (${moving?.page}, ${moving?.foot?.toFixed(0)} and ${rests?.foot?.toFixed(0)} from its foot)`)
-  await bent('and while the wheel goes up')
+  const rests = await onLine(page)
+  ok(await page.evaluate(() => window.__waited) > 20, `pages above wait with their height while the wheel moves (${await page.evaluate(() => window.__waited)} frames)`)
+  await bent(page, 'and show their pictures in their own shape')
+  ok(waited && moving && rests?.page === moving.page && Math.abs(moving.foot - rests.foot) < 3, `when they get it, what is read stays on its line (${moving?.page}, ${moving?.foot.toFixed(0)} and ${rests?.foot.toFixed(0)} rows above its foot)`)
+  ok(await page.evaluate(() => !document.querySelector('.vpage-sheet[style*="height"]')), 'and none waits any more')
 })
 
 part('site', async () => {
