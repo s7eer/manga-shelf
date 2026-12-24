@@ -32,6 +32,9 @@
   white-space: pre-line;
 }
 .novel-chapter :is(h2, h3, p, blockquote):dir(rtl) { --novel-face: var(--novel-arabic-scale); font-family: var(--novel-arabic); }
+/* A name or a line in other letters stays on the side where the chapter's lines begin. */
+.novel-chapter[dir="rtl"] :is(.novel-guest, .novel-head > *) { text-align: right; }
+.novel-chapter[dir="ltr"] :is(.novel-guest, .novel-head > *) { text-align: left; }
 .novel-said, .novel-chapter strong { color: var(--novel-say); }
 .novel-chapter strong { font-weight: 700; }
 /* Arabic has no slanted letters: what is set in italics is only said more clearly. */

@@ -76,7 +76,7 @@ export function NovelReader({ series, route, fullscreen, setFullscreen }: Props)
     viewport, flow, layout,
     start: useMemo(() => placeOf(route.chapterKey, route.paragraph), []), // eslint-disable-line react-hooks/exhaustive-deps
     // The bars leave while reading on, and come back when going back.
-    onTravel: (way) => { if (way > 0 && !chrome.viewOpen) chrome.hide(); else if (way < 0 && chrome.quiet) chrome.toggle() },
+    onTravel: (way) => { if (way > 0 && !chrome.viewOpen && !voiceOpen) chrome.hide(); else if (way < 0 && chrome.quiet) chrome.toggle() },
     onWords: (words) => { if (words === null || speaking.current) paceNow.current?.forget(); else paceNow.current?.moved(words, performance.now()) },
     onEnd: (key) => markRead(series.id, key)
   })
@@ -137,7 +137,7 @@ export function NovelReader({ series, route, fullscreen, setFullscreen }: Props)
     const inView = box.bottom > 0 && box.top < height
     if (away && !inView && !force) return
     setAway(false)
-    if (box.top < height * 0.1 || box.bottom > height * 0.72) column.by(box.top - height * 0.3)
+    if (box.top < height * 0.1 || box.bottom > height * 0.72) column.by(box.top - height * 0.3, true)
   }, [column, voice.at, away])
   useEffect(() => { follow(false) }, [voice.at?.key, voice.at?.n, voice.at?.start, voice.at?.end]) // eslint-disable-line react-hooks/exhaustive-deps
   // Paragraphs that are drawn anew have to be lit anew.
@@ -172,7 +172,7 @@ export function NovelReader({ series, route, fullscreen, setFullscreen }: Props)
     // The voice may be further down the page. A chapter whose end was seen is finished: what comes next is the next one.
     if (voice.at?.key === place.key && voice.at.n > 0) page = voice.at.n
     else if (reading.key === place.key && reading.percent >= 100) page = laid.paragraphs.length
-    setProgress(series.id, { chapterKey: place.key, page, variant: null })
+    setProgress(series.id, { chapterKey: place.key, page: Math.max(1, page), variant: null })
   }, [column, flow, series.id, setProgress, voice.at, reading])
   const keepNow = useRef(keep)
   keepNow.current = keep
@@ -206,7 +206,8 @@ export function NovelReader({ series, route, fullscreen, setFullscreen }: Props)
   const toEdge = (edge: 'start' | 'end'): void => {
     const laid = flow.laidOf(reading.key)
     if (edge === 'start' || !laid) column.jump(placeOf(reading.key, 1))
-    else column.jump({ key: reading.key, n: laid.paragraphs.length, part: 1, gap: 0 }, space.height * 0.6)
+    // A chapter may be a single picture without a paragraph.
+    else column.jump({ key: reading.key, n: Math.max(1, laid.paragraphs.length), part: 1, gap: 0 }, space.height * 0.6)
   }
   const seek = (percent: number): void => {
     const laid = flow.laidOf(reading.key)

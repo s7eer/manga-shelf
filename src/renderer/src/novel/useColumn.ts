@@ -50,8 +50,8 @@ export interface ColumnControls {
   place(): Place
   /** Go to a place, also in a chapter that is not open yet. `y` is its height in the window. */
   jump(place: Place, y?: number): void
-  /** Scroll smoothly by so many pixels. */
-  by(distance: number): void
+  /** Scroll smoothly by so many pixels more, or `exactly` so many from where the page is now. */
+  by(distance: number, exactly?: boolean): void
   /** A window of text on or back, with a line or two seen twice. */
   screen(way: 1 | -1, line: number): void
   column(): Column | null
@@ -163,6 +163,8 @@ export function useColumn({ viewport, flow, start, layout, onTravel, onWords, on
     const laid = latest.current.flow.laidOf(place.key)
     if (!laid || !column()?.article(place.key)) {
       wanted.current = { place, y }
+      // The bars speak of the chapter that was asked for, also while it is on its way or cannot be read.
+      setReading({ key: place.key, n: place.n, percent: 0, left: 0 })
       latest.current.flow.open(place.key)
       return
     }
@@ -231,11 +233,12 @@ export function useColumn({ viewport, flow, start, layout, onTravel, onWords, on
     }
   }, [viewport, column, correct, look])
 
-  const by = useCallback((distance: number) => {
+  const by = useCallback((distance: number, exactly = false) => {
     const root = viewport.current
     if (!root) return
     if (distance < 0 && root.scrollTop < root.clientHeight) latest.current.flow.before()
-    glideRef.current?.by(distance)
+    if (exactly) glideRef.current?.to(distance)
+    else glideRef.current?.by(distance)
   }, [viewport])
 
   const drawnOf = useCallback((item: Item): Drawn | undefined => {

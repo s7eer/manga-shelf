@@ -1,5 +1,5 @@
 import { memo, useState } from 'react'
-import type { NovelBlock } from '../../../shared/novel'
+import { directionOf, type NovelBlock } from '../../../shared/novel'
 import type { ChapterArabic } from './arabic'
 import type { Drawn } from './column'
 import { runs, wholeMarks } from './inline'
@@ -100,9 +100,15 @@ function Block({ block, n, arabic, dir, translated, onPicture }: { block: NovelB
   const text = arabic ?? block.t
   const marks = block.k === 'h' ? undefined : arabic === undefined ? block.m : wholeMarks(block.t, block.m, arabic)
   const Tag = block.k === 'h' ? 'h3' : block.k === 'quote' ? 'blockquote' : 'p'
+  /*
+   * A paragraph that waits for its translation runs its own way. So does a line in other letters ("LEVEL UP!"
+   * in an Arabic chapter), or its signs would stand on the wrong side; it stays on the side of the others.
+   */
+  const waits = translated && arabic === undefined
+  const own = waits ? dir : /\p{L}/u.test(text) ? directionOf(text) : undefined
+  const guest = !waits && own !== undefined && own !== (translated ? 'rtl' : dir)
   return (
-    // Where only part of the chapter is translated, each paragraph runs its own way.
-    <Tag data-n={n} dir={translated ? (arabic === undefined ? dir : 'rtl') : undefined} lang={translated && arabic !== undefined ? 'ar' : undefined}>
+    <Tag data-n={n} className={guest ? 'novel-guest' : undefined} dir={translated || guest ? own : undefined} lang={translated && arabic !== undefined ? 'ar' : undefined}>
       {runs(text, marks).map((run, index) => {
         const inner = run.said ? <span className="novel-said">{run.text}</span> : run.text
         const slanted = run.italic ? <em>{inner}</em> : inner

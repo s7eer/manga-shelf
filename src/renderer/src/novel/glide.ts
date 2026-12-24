@@ -16,10 +16,16 @@ export class Glide {
 
   get moving(): boolean { return this.frame !== 0 }
 
+  /** So many pixels more, on top of what is still to go. Turning round drops what was left the other way. */
   by(distance: number): void {
-    if (prefersReducedMotion()) { this.root.scrollTop += distance; return }
-    // Turning round drops what was left the other way.
-    this.left = Math.sign(distance) === Math.sign(this.left) ? this.left + distance : distance
+    this.to(Math.sign(distance) === Math.sign(this.left) ? this.left + distance : distance)
+  }
+
+  /** So many pixels from where the page is now. */
+  to(distance: number): void {
+    // A window that is not seen draws no frames: what is read aloud there is followed all the same.
+    if (prefersReducedMotion() || document.hidden) { this.stop(); this.root.scrollTop += distance; return }
+    this.left = distance
     if (this.frame) return
     this.last = performance.now()
     this.rest = 0

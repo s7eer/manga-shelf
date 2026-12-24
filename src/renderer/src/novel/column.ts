@@ -89,7 +89,8 @@ export class Column {
     const index = chunkOf(laid, n)
     const { first, last } = laid.chunks[index]
     const box = article.getElementsByClassName('novel-chunk')[index]?.getBoundingClientRect()
-    return box ? box.top + (Math.max(0, n - first + part) / (last - first + 1)) * box.height : null
+    // A saved place may lie behind the end of a text that became shorter.
+    return box ? box.top + Math.min(1, Math.max(0, n - first + part) / (last - first + 1)) * box.height : null
   }
 
   /** Scroll so that a place is at height `y`. */
