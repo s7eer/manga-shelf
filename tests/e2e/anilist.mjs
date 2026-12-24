@@ -83,7 +83,8 @@ ok(genres.includes('Action') && genres.includes('Horror'), `genres: ${genres.joi
 ok(await page.locator('[data-testid=anilist-link]').count() === 1, 'the AniList link is shown')
 await shot(page, 'anilist-detail')
 
-await page.waitForTimeout(700)
+// A new series is saved when nothing changes for a moment, and the pages of its chapters are still being counted.
+await waitFor(() => existsSync(join(USER_DATA, 'library.json')) && readJson(USER_DATA, 'library.json').series.some((entry) => entry.anilist))
 let library = readJson(USER_DATA, 'library.json')
 let series = library.series.find((entry) => entry.title === 'Tokyo Ghoul:re')
 ok(series?.anilist?.id === 30013 && series.anilist.genres.includes('Action'), 'library.json stores the AniList metadata')
