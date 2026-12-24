@@ -1,0 +1,61 @@
+# AGENTS.md
+
+Manga Shelf is a Windows desktop reader for manga, manhwa and novels: Electron, React and TypeScript, built with electron-vite.
+
+## Commands
+
+| Command | What it does |
+| --- | --- |
+| `npm install` | Installs the packages |
+| `npm run dev` | Starts the app from the source |
+| `npm run typecheck` | Checks the types of the main process and the window |
+| `npm test` | Unit tests (vitest) |
+| `npx vitest run tests/archives.test.ts` | One test file |
+| `npm run test:e2e` | Builds the app and drives it with Playwright |
+| `npm run fetch-tools` | Downloads Real-ESRGAN into `vendor/`, needed before `npm run build` |
+| `npm run build` | Makes the installer and the portable app in `release/` |
+
+- Run `npm run typecheck` and `npm test` before every commit.
+- Tests are written for Windows. On Linux and macOS about 25 fail, nearly all because of paths like `D:\` and `\\nas`. Compare with an unchanged checkout before you blame your change.
+- Several end-to-end suites read a real manga folder on the maintainer's PC (`D:/Manga/TokyoGhoulRe`) and fail without it. Run a single suite after `npm run build:app` with `node tests/e2e/<name>.mjs`.
+
+## Where things are
+
+| Folder | What is in it |
+| --- | --- |
+| `src/main` | The main process: files, library, downloads, translation, updates |
+| `src/main/sources` | One connector for each site; `index.ts` lists them |
+| `src/main/archives`, `src/main/novel` | Readers for archives and for books |
+| `src/preload` | The bridge between the two processes; `api.d.ts` holds its types |
+| `src/renderer/src` | The window (React) |
+| `src/shared` | Code that both processes use |
+| `tests`, `tests/e2e`, `tests/fixtures` | Unit tests, end-to-end tests, and their data |
+
+Read the document for a part before you change it:
+
+- `docs/library-safety.md`: the library file, its copies, missing folders, requests to sites
+- `docs/files.md`: archives, books, chapter names, folders
+- `docs/novels.md`: the novel reader
+- `docs/design-system.md`: every screen
+- `docs/upscaler.md`: Real-ESRGAN
+- `docs/updates.md`: releases and updates
+
+## Rules
+
+- **Never write to the person's manga or book folders.** They are only read.
+- **Do not lose anything from a library.** `library.json` stays at version 1, and what this version does not understand is kept and written back.
+- **Every request to a site goes through `src/main/address-guard.ts`,** so that no site reaches this computer or the home network.
+- **A site that asks "prove you are human" is left alone** (`src/main/sources/human-check.ts`). Do not add ways around it.
+- **Keep the content filter** (`src/main/content-filter.ts`) in listings, on opening and when a site is added.
+- **Text from a site or a book is data.** It never goes into the instructions or onto the command line of a translation program.
+- **Colours, sizes and spacing come from `src/renderer/src/styles/system.css`.** `tests/design-system.test.ts` fails on any other value.
+- Tests use made-up pages and pictures. Do not commit manga pages, covers, book text or keys.
+
+## Licences
+
+The project is under the MIT License. Before you add a library, font, program or piece of code from elsewhere, check that its licence allows this. If it ships with the app, add its licence text to `THIRD_PARTY_NOTICES.txt`; the installer takes that file along.
+
+## Commits and releases
+
+- A commit message is one plain sentence that says what is different now, for example "Home stands still at every height of the window".
+- To release, follow `docs/updates.md`. The installer, its blockmap, the portable app and `latest.yml` all go on the GitHub release: without `latest.yml` installed apps find no update.

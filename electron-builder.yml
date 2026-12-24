@@ -7,6 +7,11 @@ files:
   - out/**/*
   - package.json
 extraResources:
+  # The licences of what the app ships with ask for their text to go along.
+  - from: LICENSE
+    to: licenses/LICENSE.txt
+  - from: THIRD_PARTY_NOTICES.txt
+    to: licenses/THIRD_PARTY_NOTICES.txt
   # Real-ESRGAN ncnn Vulkan build fetched by `npm run fetch-tools` (never committed).
   - from: vendor/realesrgan
     to: realesrgan

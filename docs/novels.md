@@ -1,7 +1,7 @@
 # Novels: reading, Arabic, reading aloud
 
 A novel is a series whose chapters have `kind: 'text'` (`src/shared/novel.ts`). Its text comes as `NovelText` from a book file or a site
-(see `docs/files.md` and `docs/web-sources-handoff.md`); from there on everything is in `src/renderer/src/novel/`.
+(see `docs/files.md` and `src/main/sources/`); from there on everything is in `src/renderer/src/novel/`.
 
 ## The page (`NovelReader.tsx`)
 - One column. Chapters follow each other in it (`useFlow.ts`): the next one is fetched before its end comes into view, the one before joins above
@@ -29,7 +29,7 @@ A novel is a series whose chapters have `kind: 'text'` (`src/shared/novel.ts`). 
 - Lit words (find, the sentence being read) use the CSS highlight API: the paragraphs themselves are never drawn again for it.
 
 ## Arabic (`arabic.ts`, `src/main/novel/translate.ts`)
-- The same programs, sign-in, choice, notes and names book as for manga (`docs/translation.md`). One request after the other: a first part of about 600
+- The same programs, sign-in, choice, notes and names book as for manga (`src/main/translate.ts`). One request after the other: a first part of about 600
   words, then about 1,200, from the paragraph on screen on, each with the names and the six Arabic paragraphs before it.
 - Every paragraph goes and comes back with its number. An answer that leaves one out is asked for once more, then it is a plain error.
 - The text of a book is data: it goes through standard input as JSON, never into the instructions or onto a command line.
