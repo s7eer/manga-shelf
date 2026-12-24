@@ -1,4 +1,4 @@
-import { useRef } from 'react'
+import { useRef, useState } from 'react'
 import type { Library, Series } from '../../../shared/types'
 import { nextUp, placeWords, type NextUp } from '../../../shared/next-up'
 import { currentResume, readSet, useLibrary } from '../state/library'
@@ -34,6 +34,8 @@ function RecentItem({ series, next }: RecentEntry) {
   const { removeSeries } = useLibrary()
   const ref = useRef<HTMLButtonElement>(null)
   const coverUrl = useVolumeCover(series, volumesOf(series)[0], ref)
+  /** A cover whose site does not answer leaves its plain place, not the sign of a broken picture. */
+  const [broken, setBroken] = useState<string | null>(null)
   const open = () => navigate(goOnRoute(series, next), { focusKey: `recent-${series.id}` })
   return (
     <div className="recent-entry">
@@ -45,7 +47,7 @@ function RecentItem({ series, next }: RecentEntry) {
       onClick={open}
     >
       <span className="recent-cover" aria-hidden="true">
-        {coverUrl && <img src={coverUrl} alt="" draggable={false} />}
+        {coverUrl && broken !== coverUrl && <img src={coverUrl} alt="" draggable={false} onError={() => setBroken(coverUrl)} />}
       </span>
       <span className="recent-info">
         <span className="recent-name"><SeriesTitle title={series.title} /></span>

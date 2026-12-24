@@ -786,7 +786,7 @@ export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { ser
         {confirmRemove && (
           <p className="dialog-note">
             This removes the series and its reading history (progress, read marks, bookmarks).
-            {series.web ? 'Nothing changes on the site.' : 'Your PDF files are not touched.'} This cannot be undone.
+            {series.web ? 'Nothing changes on the site.' : 'Your files are not touched.'} This cannot be undone.
           </p>
         )}
         <div className="settings-actions">
