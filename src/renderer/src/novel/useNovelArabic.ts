@@ -59,13 +59,17 @@ export function useNovelArabic({ flow, item, series, work, n, percent }: Options
   }, [])
 
   const starts = useRef(0)
+  /** Somebody wanted the chapter made again, and has to sign in first. */
+  const wantsAgain = useRef(false)
   const start = useCallback(async (afresh = false) => {
     if (!item || !laid || already || !hasBackend()) return
     const turn = ++starts.current
     novelArabic.clearFailure(item.id)
     setOpen('working')
     const now = await ask()
-    if (now.states[now.chosen] !== 'ready') { setOpen('setup'); return }
+    const ready = now.states[now.chosen] === 'ready'
+    wantsAgain.current = afresh && !ready
+    if (!ready) { setOpen('setup'); return }
     novelArabic.show(true)
     const job = { ref: item.ref, laid, work, chapter: item.chapter.label, translator: now.chosen }
     await (afresh ? novelArabic.again(job) : novelArabic.translate(job))
@@ -127,7 +131,7 @@ export function useNovelArabic({ flow, item, series, work, n, percent }: Options
     press,
     stop: () => { novelArabic.stop(); setOpen(null) },
     again: () => { void start(true) },
-    recheck: () => { void start() },
+    recheck: () => { void start(wantsAgain.current) },
     // Only the choice changes; nothing is sent until the reader asks for it.
     choose: (id: TranslatorId) => {
       void window.mangaShelf.chooseTranslator(id).then(() => {

@@ -75,8 +75,9 @@ export interface ColumnControls {
  * `correct` moves the page by as much as it was moved. Scrolling in between does
  * not matter, as both are measured in the text and not in the window. The
  * browser's own anchoring is off (novel.css), so nothing is corrected twice.
- * One thing the browser does all the same: when the text gets shorter it pulls
- * the page to the new end, before anybody is asked. `stood` is where it was.
+ * One thing the browser does all the same: when the text gets shorter, or the
+ * window lower, it pulls the page to the new end before anybody is asked.
+ * `stood` is where the page was before that.
  */
 export function useColumn({ viewport, flow, start, layout, onScrolled, onWords, onEnd, needed }: Options): ColumnControls {
   const [drawn, setDrawnState] = useState<ReadonlyMap<string, Drawn>>(() => new Map())
@@ -85,8 +86,8 @@ export function useColumn({ viewport, flow, start, layout, onScrolled, onWords, 
   const [reading, setReading] = useState<Reading>({ key: start.key, n: start.n, percent: 0, left: 0 })
   const heights = useRef(new Map<string, number>())
   const mark = useRef<{ place: Place; top: number; line: number } | null>(null)
-  /** How far the page was scrolled when it was last looked at. */
-  const stood = useRef(0)
+  /** How far the page was scrolled when it was last looked at, and how tall the window was. */
+  const stood = useRef({ top: 0, height: 0 })
   /** Where to go as soon as the text of the chapter is there. `met`: until then its name is shown, and how things stand. */
   const wanted = useRef<{ place: Place; y: number; met: boolean } | null>({ place: start, y: LINE, met: false })
   const columnRef = useRef<Column | null>(null)
@@ -110,10 +111,10 @@ export function useColumn({ viewport, flow, start, layout, onScrolled, onWords, 
     return root && y !== undefined && y !== null ? y + root.scrollTop : null
   }, [viewport, column])
 
-  /** Where the page stood is behind its end by now: nobody scrolled it, the browser pulled it along. */
+  /** Nobody scrolled the page, the browser pulled it: where it stood is behind its end by now, or the window has another height. */
   const pulled = useCallback((root: HTMLElement): boolean => {
-    const end = root.scrollHeight - root.clientHeight
-    return stood.current > end + 1 && root.scrollTop >= end - 1
+    const { top, height } = stood.current
+    return height !== root.clientHeight || top > root.scrollHeight - height + 1
   }, [])
 
   const correct = useCallback(() => {
@@ -124,10 +125,10 @@ export function useColumn({ viewport, flow, start, layout, onScrolled, onWords, 
       const by = top - mark.current.top
       mark.current.top = top
       mark.current.line += by
-      const wants = (pulled(root) ? stood.current : root.scrollTop) + by
+      const wants = (pulled(root) ? stood.current.top : root.scrollTop) + by
       if (Math.abs(wants - root.scrollTop) >= 0.5) root.scrollTop = wants
     }
-    stood.current = root.scrollTop
+    stood.current = { top: root.scrollTop, height: root.clientHeight }
   }, [viewport, topOf, pulled])
 
   /** Look at the page after it moved: the place, what has to be drawn, and which chapters are needed. */
@@ -233,7 +234,7 @@ export function useColumn({ viewport, flow, start, layout, onScrolled, onWords, 
     let idle = 0
     const onScroll = (): void => {
       // Where a hand scrolled it. (`look` puts it back when the browser pulled it.)
-      if (!pulled(root)) stood.current = root.scrollTop
+      if (!pulled(root)) stood.current.top = root.scrollTop
       cancelAnimationFrame(frame)
       frame = requestAnimationFrame(() => look())
       window.clearTimeout(idle)
