@@ -618,9 +618,14 @@ export function pickAniListMedia(
   return best
 }
 
-/** Search words for AniList: "TokyoGhoulRe" → "Tokyo Ghoul Re". */
-export const anilistSearchTerm = (title: string): string =>
-  title.replace(/[_.]+/g, ' ').replace(/([a-z])([A-Z])/g, '$1 $2').replace(/\s+/g, ' ').trim().slice(0, 100)
+/**
+ * Search words for AniList: "TokyoGhoulRe" → "Tokyo Ghoul Re". Only a name in one piece is taken apart: AniList knows
+ * nothing called "Jo Jo's Bizarre Adventure".
+ */
+export function anilistSearchTerm(title: string): string {
+  const words = title.replace(/[_.]+/g, ' ').replace(/\s+/g, ' ').trim()
+  return (words.includes(' ') ? words : words.replace(/([a-z])([A-Z])/g, '$1 $2')).slice(0, 100)
+}
 
 /* ---------- reading progress ---------- */
 
