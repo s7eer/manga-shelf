@@ -469,6 +469,8 @@ const serializeLibrary = (library: Library, generation: number, intentionalEmpty
 }
 
 const WHY: Record<CopyFile['kind'], LibraryCopy['why']> = { recent: 'recent', day: 'day', version: 'update', replaced: 'replaced' }
+/** When one state was kept for several reasons, the last of these says most about it. */
+const TELLING: LibraryCopy['why'][] = ['recent', 'day', 'update', 'replaced']
 
 const describeAge = (ageMs: number): string => {
   const minutes = Math.floor(ageMs / 60_000)
@@ -951,8 +953,7 @@ export class LibraryStore {
       const copy = { id: file.name, savedAt, works: works.length, chapters: works.reduce((sum, series) => sum + series.chapters.length, 0), why: WHY[file.kind], state }
       const same = listed.findIndex((other) => other.state === state)
       if (same < 0) listed.push(copy)
-      // "Before an update" says more about a state than that it is from some minutes ago.
-      else if (copy.why !== 'recent') listed[same] = copy
+      else if (TELLING.indexOf(copy.why) > TELLING.indexOf(listed[same].why)) listed[same] = copy
     }
     try {
       this.current()

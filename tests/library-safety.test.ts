@@ -266,6 +266,8 @@ describe('going back to an older copy', () => {
 
   it('puts the copy in place and keeps the present state as a copy of its own', async () => {
     const { dir, store } = await setup()
+    // This version has just opened the library for the first time: the same state is kept twice.
+    writeFileSync(join(dir, 'library.before-1.9.4.json'), readFileSync(join(dir, 'library.json')))
     const present = readFileSync(join(dir, 'library.json'), 'utf8')
     const copy = store.listCopies().find((entry) => entry.works === 2)!
     const waiting = store.save(library(series('late')))
