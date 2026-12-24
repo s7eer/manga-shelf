@@ -1600,7 +1600,7 @@ if (!hasInstanceLock) {
       } catch (error) {
         console.error('Could not clean up old storage files', error)
       }
-      registerLightMode(app, ipcMain, { get: () => settings.get().lightMode ?? 'auto', set: (choice) => { settings.setLightMode(choice === 'auto' ? undefined : choice) } })
+      registerLightMode(app, ipcMain, { get: () => settings.get().lightMode ?? 'auto', smooth: () => settings.get().gpuAcceleration, set: (choice) => { settings.setLightMode(choice === 'auto' ? undefined : choice) } })
       store = new LibraryStore(userData, { appVersion: app.getVersion() })
       thumbnails = new ThumbnailStore(join(userData, 'thumbnails'))
       covers = new CoverStore(join(userData, 'covers'))

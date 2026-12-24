@@ -4,7 +4,6 @@ import type { UpscalerStatus } from '../../../shared/types'
 import { showNotice } from '../components/Notices'
 import { friendlyMessage } from '../pdf/sources'
 import { hasBackend } from '../state/library'
-import { isLight } from '../state/light'
 import { webImageSrc } from '../state/sources'
 import { enhanceStore, nextGeneration } from './enhance'
 import type { EnhanceChip } from './useEnhance'
@@ -83,7 +82,7 @@ export function useWebEnhance({ chapterUrl, images, pages: visiblePages, imageFo
     }
     let cancelled = false
     void window.mangaShelf.getSettings()
-      .then((settings) => { if (!cancelled) setOn(settings.enhanceWhileReading === true && !isLight()) })
+      .then((settings) => { if (!cancelled) setOn(settings.enhanceWhileReading === true && settings.lightMode !== 'on') })
       .catch(() => {})
     if (!knownStatus) {
       void window.mangaShelf.getUpscalerStatus()
