@@ -188,6 +188,13 @@ try {
   await page.waitForTimeout(150)
   await page.keyboard.up('Control')
   ok(larger > usual && await letters() === usual, 'Ctrl and the wheel change the letters')
+  await page.keyboard.press('?')
+  await page.waitForSelector('#reader-help[open]')
+  await page.keyboard.press('Escape')
+  await page.waitForTimeout(150)
+  const beside = await scrolled()
+  await press('Space')
+  ok(await page.locator('#reader-help[open]').count() === 0 && await scrolled() > beside + 300, 'after the sheet of keys Space reads on')
   await page.mouse.move(800, 500)
   await press('Home')
 
