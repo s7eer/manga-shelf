@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { agoText, currentNews, newsByDay, newsLabel, waitingNews, watchedWorks, type NewsDay, type NewsRow } from '../../../shared/new-chapters'
 import type { SourceInfo } from '../../../shared/sources'
 import { plural } from '../components/common'
+import { COVER } from '../components/SitePicture'
 import { useFollowChecks } from '../state/follow-checks'
 import { useLibrary } from '../state/library'
 import { useNav } from '../state/nav'
@@ -72,7 +73,7 @@ export function NewChapters({ sources }: { sources: SourceInfo[] }) {
                 aria-busy={opening === row.work} disabled={opening !== null} onClick={() => void open(row)}
               >
                 <span className="row-cover" aria-hidden="true">
-                  {row.thumbnail && <img src={webImageSrc(row.thumbnail)} alt="" draggable={false} loading="lazy" onError={(event) => { event.currentTarget.hidden = true }} />}
+                  {row.thumbnail && <img src={webImageSrc(row.thumbnail, COVER.card)} alt="" draggable={false} loading="lazy" onError={(event) => { event.currentTarget.hidden = true }} />}
                 </span>
                 <span className="row-words">
                   <strong dir="auto">{row.workTitle}</strong>
