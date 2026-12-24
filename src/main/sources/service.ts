@@ -10,6 +10,7 @@
  * No Electron imports; unit-testable with fake connectors.
  */
 import { classifyError, LookupError } from '../lookup'
+import type { NovelText } from '../../shared/novel'
 import { lookupFailure, type LookupResult } from '../../shared/online'
 import type {
   SourceChapterPages,
@@ -29,6 +30,24 @@ export interface SourceServiceOptions {
   cacheTtlMs?: number
   /** Upper bound on cached entries; the oldest are dropped first. */
   maxCacheEntries?: number
+  /** Chapters on disk: their pages and pictures come from there, with or without a connection. */
+  saved?: SavedPages
+  /** Texts of novel chapters that were read or downloaded. */
+  texts?: KeptTexts
+}
+
+/** What the service needs of the saved chapters (main/saved-chapters.ts). */
+export interface SavedPages {
+  pages(chapterUrl: string): Promise<string[] | null>
+  picture(url: string): Promise<{ bytes: Uint8Array; contentType: string } | null>
+}
+
+/** What the service needs of the kept novel texts (main/novel/kept-texts.ts). */
+export interface KeptTexts {
+  get(url: string): Promise<NovelText | null>
+  keep(url: string, text: NovelText): Promise<void>
+  /** Kept until the user removes it: a downloaded chapter. */
+  pin(url: string, text: NovelText): Promise<void>
 }
 
 export class SourceService {
@@ -38,8 +57,14 @@ export class SourceService {
   private readonly cache = new Map<string, { at: number; value: SourceMangaDetails }>()
   /** Image hosts seen in a site's own answers, so its pictures load through that site. */
   private readonly imageHosts = new Map<string, SourceConnector>()
+  private readonly saved: SavedPages | undefined
+  private readonly texts: KeptTexts | undefined
+  /** Hosts of the pictures of saved chapters: their site may be gone, or not have been asked yet. */
+  private readonly savedHosts = new Set<string>()
 
   constructor(options: SourceServiceOptions) {
+    this.saved = options.saved
+    this.texts = options.texts
     this.connectors = new Map(options.connectors.map((connector) => [connector.info.id, connector]))
     this.cacheTtlMs = options.cacheTtlMs ?? DEFAULT_CACHE_TTL_MS
     this.maxCacheEntries = options.maxCacheEntries ?? DEFAULT_MAX_CACHE_ENTRIES
@@ -131,7 +156,37 @@ export class SourceService {
     return result
   }
 
-  async chapterPages(sourceId: string, chapterUrl: string): Promise<LookupResult<SourceChapterPages>> {
+  /** What a site lists as changed last: its own newest list, or the first page of its catalog. */
+  async newest(sourceId: string): Promise<LookupResult<SourceListing>> {
+    const connector = this.connector(sourceId)
+    if (!connector) return lookupFailure('not-found')
+    return this.run(async () => this.clean(await (connector.newest?.() ?? connector.browse(1))))
+  }
+
+  isNovelSite(sourceId: string): boolean {
+    return this.connector(sourceId)?.info.novels === true
+  }
+
+  /** The text of a novel's chapter: the copy on this PC first, then the site. */
+  async novelChapter(sourceId: string, chapterUrl: string, options: { pin?: boolean } = {}): Promise<LookupResult<NovelText>> {
+    const here = await this.texts?.get(chapterUrl)
+    if (here) {
+      if (options.pin) await this.texts?.pin(chapterUrl, here)
+      return { ok: true, value: here }
+    }
+    const connector = this.connector(sourceId)
+    if (!connector?.novelChapter) return lookupFailure('not-found')
+    return this.run(async () => {
+      const text = await connector.novelChapter!(chapterUrl)
+      await (options.pin ? this.texts?.pin(chapterUrl, text) : this.texts?.keep(chapterUrl, text))
+      return text
+    })
+  }
+
+  /** A chapter on disk answers first; `fresh` asks the site all the same (it is being downloaded again). */
+  async chapterPages(sourceId: string, chapterUrl: string, fresh = false): Promise<LookupResult<SourceChapterPages>> {
+    const saved = fresh ? null : await this.savedPages(chapterUrl)
+    if (saved) return { ok: true, value: { chapterUrl, images: saved } }
     const connector = this.connector(sourceId)
     if (!connector) return lookupFailure('not-found')
     return this.run(async () => {
@@ -141,9 +196,18 @@ export class SourceService {
     })
   }
 
-  /** One image (cover or chapter page) fetched through the site's connector. */
+  private async savedPages(chapterUrl: string): Promise<string[] | null> {
+    const pages = await this.saved?.pages(chapterUrl)
+    if (!pages?.length) return null
+    for (const page of pages) try { this.savedHosts.add(new URL(page).hostname) } catch { /* not an address */ }
+    return pages
+  }
+
+  /** One image (cover or chapter page): from a saved chapter, or fetched through the site's connector. */
   async fetchImageBytes(url: string): Promise<{ bytes: Uint8Array; contentType: string } | null> {
     if (!/^https?:\/\//i.test(url)) return null
+    const here = await this.saved?.picture(url)
+    if (here) return here
     const connector = this.connectorForHost(url)
     if (!connector?.fetchImage) return null
     return connector.fetchImage(url)
@@ -167,6 +231,8 @@ export class SourceService {
    * Null when no site answers with pages.
    */
   async findChapterPages(chapterUrl: string): Promise<string[] | null> {
+    const saved = await this.savedPages(chapterUrl)
+    if (saved) return saved
     let host = ''
     try {
       host = new URL(chapterUrl).hostname
@@ -195,7 +261,7 @@ export class SourceService {
 
   /** Hostname suffixes whose images the app may proxy through manga://web/. */
   webImageHosts(): string[] {
-    const hosts = new Set<string>(this.imageHosts.keys())
+    const hosts = new Set<string>([...this.imageHosts.keys(), ...this.savedHosts])
     for (const connector of this.connectors.values()) {
       for (const host of connector.imageHostSuffixes) hosts.add(host)
     }
@@ -204,6 +270,8 @@ export class SourceService {
 
   /** Fetch one remote image as a Response, for the manga://web/ protocol host. */
   async webImageResponse(url: string): Promise<Response> {
+    const here = await this.saved?.picture(url)
+    if (here) return new Response(here.bytes, { status: 200, headers: { 'Content-Type': here.contentType } })
     const connector = this.connectorForHost(url)
     if (!connector?.fetchImage) throw new LookupError('not-found')
     const { bytes, contentType } = await connector.fetchImage(url)

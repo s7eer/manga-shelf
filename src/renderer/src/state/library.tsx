@@ -2,7 +2,8 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import type { Bookmark, Chapter, Library, LibraryRecoveryInfo, Progress, ReaderPrefs, ReadingDirection, ScanResult, Series, Variant } from '../../../shared/types'
 import { emptyLibrary } from '../../../shared/types'
 import type { AniListMetadata } from '../../../shared/anilist'
-import type { FollowedWork } from '../../../shared/sources'
+import type { FollowedWork, SavedChapter } from '../../../shared/sources'
+import { addNews, newsOf, type NewChapter } from '../../../shared/new-chapters'
 import type { VolumeMapSource } from '../../../shared/online'
 import type {
   DownloadChapter,
@@ -10,14 +11,16 @@ import type {
   DownloadSeriesEvent,
   DownloadSource
 } from '../../../shared/download-folders'
-import { matchDownloadSeries, normalizeAliases } from '../../../shared/download-folders'
+import { matchDownloadSeries, normalizeAliases, REMOVED_WORK, wasRemoved } from '../../../shared/download-folders'
+import { chaptersFrom, filesOf, moveOut, placeDownloads } from '../../../shared/download-import'
+import { ArrivalNotes } from '../../../shared/arrivals'
 import { knownVolumeMap } from '../../../shared/known-series'
 import { mergeVariantLists, withUpscaledVariant } from '../../../shared/variants'
 import { showNotice, type NoticeAction } from '../components/Notices'
 import { presentError } from '../../../shared/errors'
 import { seriesVolumes, volumesWithoutCover, type Volume } from '../../../shared/volumes'
 import { betterKind, isNovel, type KnownKind } from '../../../shared/kinds'
-import { isShelved, lookupNumbers, lookupTitle, mergeWebChapters, nameFromUrl, sameChapters, type WebWorkInfo } from '../../../shared/web-series'
+import { isShelved, lookupNumbers, lookupTitle, mergeWebChapters, nameFromUrl, oldestFirst, sameChapters, type WebWorkInfo } from '../../../shared/web-series'
 import { setKnownThumbnails, setPageCountListener, clearFailedThumbnails } from '../pdf/thumbnails'
 import { openOnlineReview } from './online-review'
 import { openAniListPicker } from './anilist-picker'
@@ -37,7 +40,7 @@ export interface AddSeriesOptions {
   volumeMapSource?: VolumeMapSource
 }
 
-/** A downloaded series name that could mean more than one library series. */
+/** A downloaded series name that is like one in the library, or stands there twice. */
 export interface DownloadMatchRequest {
   name: string
   folder: string
@@ -45,13 +48,23 @@ export interface DownloadMatchRequest {
   /** True for the first sweep after linking the folder. */
   initial: boolean
   candidates: { id: string; title: string; rootPath: string }[]
+  /** The names are only alike: it is more likely a work of its own. */
+  similar: boolean
+  /** The series that holds chapters of it now (they were put there without asking, before 1.9.4). */
+  inside: string | null
 }
 
 export interface LibraryActions {
   /** customCovers: covers already stored in userData/covers (online lookup), volume → file name. */
   addSeries(scan: ScanResult, title: string, volumeMap: number[] | null, customCovers?: Record<string, string>, options?: AddSeriesOptions): Series
-  /** Add complete chapters from a download folder; returns how many were new. Never moves any file. */
-  addDownloadedChapters(seriesId: string, chapters: DownloadChapter[]): number
+  /** Add complete chapters from a download folder. A second copy of a chapter becomes an edition of it. Never moves any file. */
+  addDownloadedChapters(seriesId: string, chapters: DownloadChapter[]): { added: number; editions: number }
+  /**
+   * Chapters downloaded from a work read on a site: the same chapters, now also on disk.
+   * The work goes on the shelf. Returns how many were not known as saved, or null when
+   * the work is not in the library.
+   */
+  attachSaved(workUrl: string, saved: SavedChapter[]): { id: string; added: number } | null
   /** The reader opened a downloaded chapter: it is no longer marked new. */
   markChapterSeen(seriesId: string, chapterKey: string): void
   updateSeries(id: string, patch: Partial<Omit<Series, 'id'>>): void
@@ -100,6 +113,10 @@ export interface LibraryActions {
   followWork(work: Omit<FollowedWork, 'followedAt'>): void
   /** Stop following the work at this URL (no-op when it is not followed). */
   unfollowWork(url: string): void
+  /** The chapters of works on sites were looked at: when, what was new, and what a followed work has now. */
+  noteLooks(looks: { url: string; seen?: string[]; completed?: boolean }[], found: NewChapter[]): void
+  /** New chapters that were opened, or that the user knows about. */
+  openNews(chapterUrls: readonly string[]): void
   /** A site moved: what is followed there points at its new address. */
   moveFollowedSite(sourceId: string, baseUrl: string): void
 }
@@ -459,6 +476,8 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
 
   /** Queues the automatic lookup of a series (set below, once the queue exists). */
   const startLookup = useRef<(seriesId: string) => void>(() => {})
+  /** Its downloaded files stay on disk and must not bring it back at the next start (set below). */
+  const rememberRemoved = useRef<(seriesId: string) => void>(() => {})
 
   const actions = useMemo<LibraryActions>(() => ({
     addSeries(scan, title, volumeMap, customCovers, options) {
@@ -483,36 +502,37 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     },
     addDownloadedChapters(seriesId, chapters) {
       const series = latest.current.series.find((item) => item.id === seriesId)
-      if (!series || !chapters.length) return 0
-      const present = new Set(series.chapters.map((chapter) => chapter.key))
-      const additions: Chapter[] = []
-      for (const item of chapters) {
-        if (present.has(item.key) || !Number.isFinite(item.number)) continue
-        present.add(item.key)
-        additions.push({
-          key: item.key,
-          number: item.number,
-          label: item.label || `Chapter ${item.key}`,
-          file: item.name,
-          kind: item.kind,
-          absolutePath: item.path,
-          variants: []
-        })
-      }
-      if (!additions.length) return 0
+      const nothing = { added: 0, editions: 0 }
+      if (!series || !chapters.length) return nothing
+      const placed = placeDownloads(series, chapters)
+      if (!placed.added.length && !placed.editions.length) return nothing
       mapSeries(seriesId, (current) => {
-        // Chapter order drives volume grouping; keep it like a folder scan.
-        const merged = [...current.chapters, ...additions].sort((a, b) => {
-          const an = Number.isFinite(a.number) ? a.number : Number.POSITIVE_INFINITY
-          const bn = Number.isFinite(b.number) ? b.number : Number.POSITIVE_INFINITY
-          return an - bn || a.file.localeCompare(b.file)
-        })
-        const newChapters = [...new Set([...(current.newChapters ?? []), ...additions.map((chapter) => chapter.key)])]
+        const { chapters: merged, added } = placeDownloads(current, chapters)
+        const newChapters = [...new Set([...(current.newChapters ?? []), ...added])]
         newChapters.sort((a, b) => (Number(a) || 0) - (Number(b) || 0))
-        return { ...current, chapters: merged, newChapters }
+        return { ...current, chapters: merged, ...(newChapters.length ? { newChapters } : {}) }
       })
       clearFailedThumbnails()
-      return additions.length
+      return { added: placed.added.length, editions: placed.editions.length }
+    },
+    attachSaved(workUrl, saved) {
+      const series = latest.current.series.find((item) => item.web?.url === workUrl)
+      if (!series) return null
+      const folders = new Map(saved.flatMap((entry) => (entry.folder ? [[entry.chapterUrl, entry.folder]] : [])))
+      const fresh = series.chapters.filter((chapter) => folders.has(chapter.file) && chapter.absolutePath !== folders.get(chapter.file))
+      const shelve = !series.web!.shelved
+      if (fresh.length || shelve) {
+        mapSeries(series.id, (current) => ({
+          ...current,
+          chapters: current.chapters.map((chapter) => {
+            const folder = folders.get(chapter.file)
+            return folder ? { ...chapter, absolutePath: folder, kind: 'images' as const } : chapter
+          }),
+          ...(shelve ? { addedAt: Date.now(), web: { ...current.web!, shelved: true } } : {})
+        }))
+        if (shelve) startLookup.current(series.id)
+      }
+      return { id: series.id, added: fresh.length }
     },
     markChapterSeen(seriesId, chapterKey) {
       const series = latest.current.series.find((item) => item.id === seriesId)
@@ -566,6 +586,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       // empty one. The flag is consumed once the empty snapshot is saved.
       if (latest.current.series.length <= 1) allowEmptySave.current = true
       if (hasBackend()) void window.mangaShelf.cancelAniListProgress(id).catch(() => undefined)
+      rememberRemoved.current(id)
       update((lib) => {
         const progress = { ...lib.progress }
         const read = { ...lib.read }
@@ -805,7 +826,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     },
     saveWebWork(work, prefs) {
       const found = latest.current.series.find((series) => series.web?.url === work.url)
-      const merged = mergeWebChapters(found?.chapters ?? [], work.chapters)
+      const merged = mergeWebChapters(found?.chapters ?? [], work.chapters, { novel: work.kind === 'novel' })
       if (!found) {
         const alias = nameFromUrl(work.url)
         const series: Series = {
@@ -813,7 +834,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
           spreadOffset: prefs?.spreadOffset ?? false, readingDirection: prefs?.readingDirection ?? 'rtl',
           chapters: merged.chapters, addedAt: Date.now(),
           ...(alias && alias.toLowerCase() !== work.title.toLowerCase() ? { aliases: [alias] } : {}),
-          web: { sourceId: work.sourceId, url: work.url, thumbnail: work.thumbnail, shelved: false, checkedAt: Date.now() }
+          web: { sourceId: work.sourceId, url: work.url, thumbnail: work.thumbnail, shelved: false, checkedAt: Date.now(), ...(work.status === 'completed' ? { completed: true } : {}) }
         }
         // Seen by the next call even before React has rendered this one.
         latest.current = { ...latest.current, series: [...latest.current.series, series] }
@@ -827,9 +848,15 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
           ...series,
           chapters: same ? series.chapters : merged.chapters,
           ...(fresh.length ? { newChapters: fresh } : {}),
-          web: { ...series.web!, thumbnail: work.thumbnail ?? series.web!.thumbnail, checkedAt: Date.now() }
+          web: { ...series.web!, thumbnail: work.thumbnail ?? series.web!.thumbnail, checkedAt: Date.now(), completed: work.status === 'completed' || undefined }
         }
       })
+      if (found.web!.shelved && merged.added.length) {
+        const added = new Set(merged.added)
+        const fresh = new Set(merged.chapters.filter((chapter) => added.has(chapter.key)).map((chapter) => chapter.file))
+        const now = Date.now()
+        update((lib) => ({ ...lib, news: addNews(lib.news, newsOf(work, oldestFirst(work.chapters).filter((chapter) => fresh.has(chapter.url)), now), now) }))
+      }
       return { id: found.id, added: merged.added.length }
     },
     shelveWebWork(id) {
@@ -848,11 +875,36 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         return { ...lib, followed: lib.followed.filter((entry) => entry.url !== url) }
       })
     },
+    noteLooks(looks, found) {
+      const now = Date.now()
+      const byUrl = new Map(looks.map((look) => [look.url, look]))
+      update((lib) => ({
+        ...lib,
+        followed: lib.followed.map((entry) => {
+          const look = byUrl.get(entry.url)
+          if (!look) return entry
+          const { completed: _completed, ...rest } = entry
+          const completed = look.completed ?? entry.completed
+          return { ...rest, checkedAt: now, ...(look.seen ? { seen: look.seen } : {}), ...(completed ? { completed: true as const } : {}) }
+        }),
+        series: looks.length && lib.series.some((series) => series.web && byUrl.has(series.web.url))
+          ? lib.series.map((series) => (series.web && byUrl.has(series.web.url) ? { ...series, web: { ...series.web, checkedAt: now } } : series))
+          : lib.series,
+        news: found.length ? addNews(lib.news, found, now) : lib.news
+      }))
+    },
+    openNews(chapterUrls) {
+      const opened = new Set(chapterUrls)
+      if (!latest.current.news.some((entry) => !entry.opened && opened.has(entry.url))) return
+      update((lib) => ({ ...lib, news: lib.news.map((entry) => (opened.has(entry.url) && !entry.opened ? { ...entry, opened: true as const } : entry)) }))
+    },
     moveFollowedSite(sourceId, baseUrl) {
       const move = (url: string): string => { try { const at = new URL(url); return `${new URL(baseUrl).origin}${at.pathname}${at.search}` } catch { return url } }
       update((lib) => ({
         ...lib,
-        followed: lib.followed.map((entry) => (entry.sourceId === sourceId ? { ...entry, url: move(entry.url) } : entry)),
+        // Its chapters have new addresses too, so what was seen of them is looked at anew.
+        followed: lib.followed.map((entry) => (entry.sourceId === sourceId ? { ...entry, url: move(entry.url), seen: undefined, checkedAt: undefined } : entry)),
+        news: lib.news.map((entry) => (entry.sourceId === sourceId ? { ...entry, work: move(entry.work), url: move(entry.url) } : entry)),
         series: lib.series.map((series) => (series.web?.sourceId === sourceId ? {
           ...series, rootPath: move(series.rootPath), web: { ...series.web, url: move(series.web.url) },
           chapters: series.chapters.map((chapter) => ({ ...chapter, file: move(chapter.file) }))
@@ -1040,15 +1092,8 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         rootPath: event.seriesPath,
         folderName: event.name,
         suggestedVolumeMap: knownVolumeMap(event.name),
-        chapters: event.chapters.map((chapter) => ({
-          key: chapter.key,
-          number: chapter.number,
-          label: chapter.label,
-          file: chapter.name,
-          ...(chapter.kind !== 'pdf' ? { kind: chapter.kind } : {}),
-          ...(event.layout === 'flat' ? { absolutePath: chapter.path } : {}),
-          variants: []
-        }))
+        // Two files with one number become a chapter with a second edition.
+        chapters: placeDownloads({ rootPath: event.seriesPath, chapters: [] }, event.chapters).chapters
       }
     }
     return addImportedSeries(scan, {
@@ -1057,10 +1102,42 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     })
   }, [addImportedSeries])
 
-  const applyDownloadSeries = useCallback(async (event: DownloadSeriesEvent): Promise<void> => {
-    if (!hasBackend() || !event.chapters.length) return
+  const arrivals = useRef(new ArrivalNotes())
+  /** "3 new chapters in …", gathered when a downloader writes one after the other. */
+  const tellArrivals = useCallback((seriesId: string, count: number): void => {
+    const say = (total: number): void => {
+      const title = latest.current.series.find((series) => series.id === seriesId)?.title
+      if (title && total > 0) showNotice(`${total} new chapter${total === 1 ? '' : 's'} in ${title}`, [{ label: 'Open', run: () => requestOpenSeries(seriesId) }])
+    }
+    const answer = arrivals.current.arrived(seriesId, count, Date.now())
+    if ('tell' in answer) say(answer.tell)
+    else window.setTimeout(() => say(arrivals.current.due(seriesId, Date.now())), answer.wait)
+  }, [])
+
+  rememberRemoved.current = (seriesId) => {
+    const series = latest.current.series.find((entry) => entry.id === seriesId)
+    if (!series || !hasBackend()) return
+    const folderAbove = (path: string): string => path.split(/[\\/]+/).filter(Boolean).slice(0, -1).pop() ?? ''
+    const names = series.downloadSource ? [series.downloadSource.name]
+      : [...new Set(series.chapters.flatMap((chapter) => (series.web && chapter.absolutePath ? [folderAbove(chapter.absolutePath)] : [])))]
+    if (series.downloadSource) handledImportRoots.current.delete(`download:${series.downloadSource.folder.toLowerCase()}:${series.downloadSource.name.toLowerCase()}`)
+    for (const name of names.filter(Boolean)) void window.mangaShelf.setDownloadMapping(name, REMOVED_WORK).catch((error) => console.error('The removal could not be remembered', error))
+  }
+
+  const applyDownloadSeries = useCallback(async (arrived: DownloadSeriesEvent): Promise<void> => {
+    if (!hasBackend() || !arrived.chapters.length) return
+    // What this app saved from a site is a chapter of the work it came from, not of another series.
+    const attached = new Set<string>()
+    for (const workUrl of new Set(arrived.chapters.flatMap((chapter) => chapter.saved?.workUrl ?? []))) {
+      const own = arrived.chapters.filter((chapter) => chapter.saved?.workUrl === workUrl)
+      if (actions.attachSaved(workUrl, own.map((chapter) => chapter.saved!))) for (const chapter of own) attached.add(chapter.path)
+    }
+    const event = { ...arrived, chapters: arrived.chapters.filter((chapter) => !attached.has(chapter.path)) }
+    if (!event.chapters.length) return
     const settings = await window.mangaShelf.getSettings().catch(() => null)
     const mappings = settings?.downloadMappings ?? {}
+    // Removed from the library: its old files stay out, a new download brings it back.
+    if (event.initial && wasRemoved(event.name, mappings)) return
     const match = matchDownloadSeries(
       event.name,
       // Downloads are files: they never mix with a work that is read from its site.
@@ -1072,57 +1149,63 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       })),
       mappings
     )
+    const remember = (seriesId: string): void => {
+      void window.mangaShelf.setDownloadMapping(event.name, seriesId).catch((error) => {
+        console.error('The download mapping could not be saved', error)
+      })
+    }
 
     let seriesId: string | null = null
-    let remember = false
     if (match.kind === 'ambiguous') {
+      const belongs = filesOf(event)
+      const inside = latest.current.series.find((series) => match.candidates.some((candidate) => candidate.id === series.id) && chaptersFrom(series, belongs).length > 0)
       const choice = await askDownloadMatch({
         name: event.name,
         folder: event.folder,
         chapterCount: event.chapters.length,
         initial: event.initial,
-        candidates: match.candidates.map(({ id, title, rootPath }) => ({ id, title, rootPath }))
+        candidates: match.candidates.map(({ id, title, rootPath }) => ({ id, title, rootPath })),
+        similar: match.similar === true,
+        inside: inside?.title ?? null
       })
-      if (choice === null) return
-      if (choice !== 'new') {
-        seriesId = choice
-        remember = true
+      if (choice === null) {
+        showNotice(`“${event.name}” was not added. You are asked again the next time Manga Shelf starts.`, [
+          { label: 'Choose now', run: () => { downloadQueue.current.push(event); void runQueueAgain.current() } }
+        ])
+        return
       }
+      if (choice === 'new') {
+        const created = await addDownloadedSeries(event)
+        if (!created) return
+        remember(created.id)
+        // Some of its chapters were put into the other series before anybody was asked: they come along.
+        if (inside) update((lib) => moveOut(lib, inside.id, created.id, belongs))
+        return
+      }
+      seriesId = choice
+      remember(choice)
+      const chosen = latest.current.series.find((series) => series.id === choice)
+      if (chosen) actions.updateSeries(choice, { aliases: normalizeAliases([...(chosen.aliases ?? []), event.name]) })
     } else if (match.kind !== 'none') {
       seriesId = match.seriesId
     }
 
+    let created = false
     if (!seriesId) {
-      const created = await addDownloadedSeries(event)
-      // An existing series with the same download source (but an edited title) still
-      // receives the new chapters; a freshly created one already scanned them.
-      if (created && !event.initial) {
-        const added = actions.addDownloadedChapters(created.id, event.chapters)
-        if (added > 0) {
-          showNotice(`${added} new chapter${added === 1 ? '' : 's'} in ${created.title}`, [
-            { label: 'Open', run: () => requestOpenSeries(created.id) }
-          ])
-        }
-      }
-      return
+      const series = await addDownloadedSeries(event)
+      if (!series) return
+      seriesId = series.id
+      created = true
+      if (wasRemoved(event.name, mappings)) remember(series.id)
     }
-
-    const before = latest.current.series.find((series) => series.id === seriesId)
-    if (!before) return
-    const added = actions.addDownloadedChapters(seriesId, event.chapters)
-    if (remember) {
-      void window.mangaShelf.setDownloadMapping(event.name, seriesId).catch((error) => {
-        console.error('The download mapping could not be saved', error)
-      })
-      actions.updateSeries(seriesId, { aliases: normalizeAliases([...(before.aliases ?? []), event.name]) })
+    // A series that was just made has these chapters already; one with the same source but another title gets them here.
+    const { added, editions } = actions.addDownloadedChapters(seriesId, event.chapters)
+    if (added > 0 && !(created && event.initial)) tellArrivals(seriesId, added)
+    if (editions > 0 && !event.initial) {
+      const title = latest.current.series.find((series) => series.id === seriesId)?.title ?? event.name
+      showNotice(`${editions === 1 ? 'A chapter' : `${editions} chapters`} of ${title} ${editions === 1 ? 'was' : 'were'} there already. The new ${editions === 1 ? 'copy is kept as an edition of it' : 'copies are kept as editions of them'}.`)
     }
-    if (added > 0) {
-      const title = latest.current.series.find((series) => series.id === seriesId)?.title ?? before.title
-      showNotice(`${added} new chapter${added === 1 ? '' : 's'} in ${title}`, [
-        { label: 'Open', run: () => requestOpenSeries(seriesId!) }
-      ])
-    }
-  }, [actions, addDownloadedSeries, askDownloadMatch])
+  }, [actions, addDownloadedSeries, askDownloadMatch, tellArrivals, update])
 
   const runDownloadQueue = useCallback(async (): Promise<void> => {
     if (downloadRunning.current) return
@@ -1142,6 +1225,9 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       if (downloadQueue.current.length) void runDownloadQueue()
     }
   }, [applyDownloadSeries])
+
+  const runQueueAgain = useRef<() => Promise<void>>(async () => {})
+  runQueueAgain.current = runDownloadQueue
 
   const handleDownloadSeries = useCallback((event: DownloadSeriesEvent): void => {
     downloadQueue.current.push(event)

@@ -32,7 +32,7 @@ import type { NovelText, NovelTranslateReply, NovelTranslation } from '../shared
 import type { TranslatePrefs } from '../shared/translate-prefs'
 import type { ChapterTranslation, TranslateReply, TranslationSample, TranslatorStatus } from '../shared/translate'
 import type { SiteCheck, SiteInfo, SiteStep, SiteStepState } from '../shared/sites'
-import type { SourceInfo, SourceListing, SourceMangaDetails, SourceChapterPages, SourceDownloadJobState, SourceDownloadRequest } from '../shared/sources'
+import type { SavedChapter, SourceInfo, SourceListing, SourceMangaDetails, SourceChapterPages, SourceDownloadJobState, SourceDownloadRequest } from '../shared/sources'
 
 const api: MangaShelfApi = {
   pickFolder: (purpose) => ipcRenderer.invoke('dialog:pick-folder', purpose) as Promise<string | null>,
@@ -240,6 +240,10 @@ const api: MangaShelfApi = {
   sourceImage: (url) => ipcRenderer.invoke('sources:image', url) as Promise<LookupResult<string>>,
   downloadSourceChapter: (request: SourceDownloadRequest) =>
     ipcRenderer.invoke('source:download-chapter', request) as Promise<SourceDownloadJobState>,
+  downloadSourceChapters: (requests) => ipcRenderer.invoke('source:download-chapters', requests) as Promise<number>,
+  retrySourceDownloads: (ids) => ipcRenderer.invoke('source:download-retry', ids) as Promise<number>,
+  savedChapters: (workUrl) => ipcRenderer.invoke('source:saved-chapters', workUrl) as Promise<SavedChapter[]>,
+  newestOnSource: (sourceId) => ipcRenderer.invoke('sources:newest', sourceId) as Promise<LookupResult<SourceListing>>,
   listSourceDownloads: () => ipcRenderer.invoke('source:download-list') as Promise<SourceDownloadJobState[]>,
   cancelSourceDownload: (id: string) => ipcRenderer.invoke('source:download-cancel', id) as Promise<boolean>,
   pickWebDownloadFolder: () => ipcRenderer.invoke('settings:pick-web-download-folder') as Promise<AppSettings>,

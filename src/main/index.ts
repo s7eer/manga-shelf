@@ -16,7 +16,7 @@ import { AutoImporter } from './auto-import'
 import { detectDownloadLayout, DownloadWatcher } from './download-watch'
 import { OnlineLookup, classifyError } from './lookup'
 import { fixtureFetcher } from './lookup-fixtures'
-import { lookupFailure, normalizeTitle, plausibleComicVineKey, type ComicVineStatus, type LookupResult, type OnlineSearch } from '../shared/online'
+import { lookupFailure, plausibleComicVineKey, type ComicVineStatus, type LookupResult, type OnlineSearch } from '../shared/online'
 import { ANILIST_GRAPHQL, ANILIST_MIN_INTERVAL_MS, anilistAuthorizeUrl, type AniListProgressInput, type AniListQuery, type AniListStatus } from '../shared/anilist'
 import { AniListClient, AniListService } from './anilist'
 import { MangaDexClient, MangaDexService } from './mangadex'
@@ -26,7 +26,9 @@ import { PageBrowser } from './sources/page-browser'
 import { SiteManager } from './sites'
 import { isPublicHost, registerSiteIpc } from './site-ipc'
 import { SourceDownloadManager } from './source-downloads'
-import type { SourceId } from '../shared/sources'
+import { SavedChapters } from './saved-chapters'
+import { SiteTexts } from './novel/site-texts'
+import { registerDownloadIpc } from './source-download-ipc'
 import { MANGADEX_MIN_INTERVAL_MS, type MangaDexFillInput, type MangaDexSplitInput } from '../shared/mangadex'
 import { isPathInside, resolveUpscalerLocation, UpscalerEngine } from './upscaler'
 import { UpscaleJobManager } from './upscale-jobs'
@@ -131,6 +133,9 @@ let sourceService: SourceService
 let siteManager: SiteManager
 const pageBrowser = new PageBrowser()
 let sourceDownloads: SourceDownloadManager
+/** Chapters downloaded from works on sites: which are on disk, and to which work they belong. */
+let savedChapters: SavedChapters
+let siteTexts: SiteTexts
 const downloads = new Map<string, AbortController>()
 let upscaler: UpscalerEngine
 let upscaleJobs: UpscaleJobManager
@@ -299,13 +304,9 @@ async function setWebDownloadFolder(folder: string | null) {
   }
   settings.setWebDownloadFolder(folder)
   if (folder) {
-    const configured = (settings.get().downloadFolders ?? []).some(
-      (item) => resolve(item.path).toLowerCase() === folder.toLowerCase()
-    )
-    if (!configured) {
-      const layout = await detectDownloadLayout(folder)
-      settings.addDownloadFolder({ path: folder, layout })
-    }
+    // The app writes <Series>/<Chapter> folders here, whatever else lies in it: guessing from a
+    // few numbered PDFs made "flat files" of it, and no downloaded chapter ever arrived.
+    settings.addDownloadFolder({ path: folder, layout: 'series' })
     allowedRoots.add(rootKey(folder))
     restartDownloadWatcher()
   }
@@ -322,7 +323,13 @@ function createDownloadWatcher(): DownloadWatcher {
     onSeries: (event) => {
       allowedRoots.add(rootKey(event.folder))
       allowedRoots.add(rootKey(event.seriesPath))
-      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('download:series', event)
+      // What this app saved itself says which work on a site it belongs to.
+      void Promise.all(event.chapters.map(async (chapter) => {
+        const saved = chapter.kind === 'images' ? await savedChapters.learn(chapter.path) : null
+        return saved ? { ...chapter, saved } : chapter
+      })).then((chapters) => {
+        if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('download:series', { ...event, chapters })
+      })
     },
     onFolders: (statuses) => {
       if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('download:folders', statuses)
@@ -807,9 +814,7 @@ function registerIpc({ updates, openRelease }: UpdateRuntime): void {
     if (typeof name !== 'string' || !name.trim() || typeof seriesId !== 'string' || !seriesId) {
       throw new Error('Bad download mapping.')
     }
-    const key = normalizeTitle(name)
-    if (!key) throw new Error('Bad download mapping.')
-    return settings.setDownloadMapping(key, seriesId)
+    return settings.setDownloadMapping(name, seriesId)
   })
   ipcMain.handle('download:clear-mappings', () => settings.clearDownloadMappings())
   ipcMain.handle('download:scan-series', async (_event, raw: unknown) => {
@@ -1459,32 +1464,7 @@ function registerSourceIpc(): void {
     })
   )
 
-  // Chapter downloads: the manager writes pages into the chosen download folder,
-  // where the download watcher imports them into the library like any download.
-  ipcMain.handle('source:download-chapter', (_event, request: unknown) => {
-    const input = request && typeof request === 'object' && !Array.isArray(request) ? request as Record<string, unknown> : {}
-    const text = (key: string): string => (typeof input[key] === 'string' ? (input[key] as string).trim() : '')
-    const sourceId = text('sourceId')
-    const chapterUrl = text('chapterUrl')
-    const seriesTitle = text('seriesTitle')
-    if (!sourceId || !chapterUrl || !seriesTitle) throw new Error('This chapter could not be downloaded.')
-    const number = typeof input.number === 'number' && Number.isFinite(input.number) ? input.number : null
-    const maxRealNumber = typeof input.maxRealNumber === 'number' && Number.isFinite(input.maxRealNumber) ? input.maxRealNumber : 0
-    return sourceDownloads.enqueue({
-      sourceId: sourceId as SourceId,
-      seriesTitle,
-      chapterTitle: text('chapterTitle'),
-      chapterUrl,
-      number,
-      maxRealNumber
-    })
-  })
-
-  ipcMain.handle('source:download-list', () => sourceDownloads.list())
-
-  ipcMain.handle('source:download-cancel', (_event, id: unknown) =>
-    typeof id === 'string' ? sourceDownloads.cancel(id) : false
-  )
+  registerDownloadIpc(ipcMain, { downloads: () => sourceDownloads, saved: () => savedChapters, newest: (id) => guard(() => sourceService.newest(id)) })
 
   ipcMain.handle('settings:pick-web-download-folder', async () => {
     let folder: string | null = process.env.MANGA_SHELF_PICK_WEB_DOWNLOAD || null
@@ -1606,22 +1586,31 @@ if (!hasInstanceLock) {
         backoffMs: envNumber('MANGA_SHELF_SOURCES_BACKOFF_MS', 1500),
         timeoutMs: envNumber('MANGA_SHELF_SOURCES_TIMEOUT_MS', 20_000)
       }
-      sourceService = new SourceService({ connectors: createSourceConnectors(siteOptions) })
+      savedChapters = new SavedChapters(userData)
+      siteTexts = new SiteTexts(join(userData, 'novel-texts'))
+      sourceService = new SourceService({ connectors: createSourceConnectors({ ...siteOptions, lists: siteTexts }), saved: savedChapters, texts: siteTexts })
       siteManager = new SiteManager({
         file: join(userData, 'sites.json'),
         service: sourceService,
         connector: { ...siteOptions, maxRetries: 1, ...(process.env.MANGA_SHELF_SOURCES_OFF === '1' ? {} : { render: pageBrowser.render }) },
         isPublicHost: fakeSite ? async () => true : isPublicHost,
-        builtInHosts: ['3asq.online', '3asq.org', '3asq.com', 'weebcentral.com', 'mangadex.org', 'azorafly.com']
+        moved: (id, baseUrl) => savedChapters.move(id, baseUrl),
+        builtInHosts: ['3asq.online', '3asq.org', '3asq.com', 'weebcentral.com', 'mangadex.org', 'azorafly.com', 'kolnovel.com', 'rewayat.club']
       })
-      // Chapter downloads from web sources: pages are written into the chosen
-      // download folder, where the download watcher imports them like any download.
+      // Chapter downloads from web sources: whole chapters in the chosen download folder,
+      // which belong to the work they came from.
       sourceDownloads = new SourceDownloadManager({
         directory: userData,
         getRoot: () => settings.get().webDownloadFolder ?? null,
+        saved: savedChapters,
+        discard: (folder) => shell.trashItem(folder),
+        // A novel's chapter is text: the app keeps it itself.
+        saveText: (sourceId, chapterUrl) => (sourceService.isNovelSite(sourceId)
+          ? sourceService.novelChapter(sourceId, chapterUrl, { pin: true })
+          : null),
         chapterPages: async (sourceId, chapterUrl) => {
-          const result = await sourceService.chapterPages(sourceId, chapterUrl)
-          return result.ok ? { ok: true, images: result.value.images } : { ok: false, message: result.message }
+          const result = await sourceService.chapterPages(sourceId, chapterUrl, true)
+          return result.ok ? { ok: true, images: result.value.images } : result
         },
         fetchImage: (url) => sourceService.fetchImageBytes(url),
         onJobs: (jobs) => {
@@ -1699,7 +1688,7 @@ if (!hasInstanceLock) {
       registerNovelIpc(ipcMain, () => ({
         pickFiles: async () => [],
         readFile: async () => notYet,
-        readSite: async () => notYet,
+        readSite: (sourceId, url) => sourceService.novelChapter(sourceId, url),
         translate: async () => ({ ok: false, reason: 'failed', message: notYet.message }),
         cancel: () => {},
         loadTranslation: async () => null,

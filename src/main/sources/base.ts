@@ -12,6 +12,7 @@
  * file so every connector shares them. No Electron imports, so the whole file
  * is unit-testable with a fake fetch.
  */
+import type { NovelText } from '../../shared/novel'
 import { classifyError, LookupError } from '../lookup'
 import type {
   SourceChapter,
@@ -43,9 +44,17 @@ export interface SourceConnectorOptions {
   maxRetries?: number
   /** First backoff pause; doubles each retry. */
   backoffMs?: number
+  /** Long chapter lists as they were last seen, for sites that give them a few rows at a time. */
+  lists?: KeptLists
   /** Test seams. */
   now?: () => number
   sleep?: (ms: number, signal?: AbortSignal) => Promise<void>
+}
+
+/** Chapter lists kept on disk (main/novel/site-texts.ts). */
+export interface KeptLists {
+  list(workUrl: string): Promise<SourceChapter[] | null>
+  keepList(workUrl: string, chapters: SourceChapter[]): Promise<void>
 }
 
 /** What every web source connector implements. */
@@ -60,6 +69,10 @@ export interface SourceConnector {
   search(query: string): Promise<SourceListing>
   details(mangaUrl: string): Promise<SourceMangaDetails>
   chapterPages(chapterUrl: string): Promise<SourceChapterPages>
+  /** Sites of novels: the text of one chapter. */
+  novelChapter?(chapterUrl: string): Promise<NovelText>
+  /** The works that changed last with the time of their newest chapter, when the first page of the catalog is not that. */
+  newest?(): Promise<SourceListing>
   /** Optional: download one image through this connector's plumbing. */
   fetchImage?(url: string): Promise<{ bytes: Uint8Array; contentType: string }>
 }
@@ -139,6 +152,19 @@ export abstract class BaseConnector implements SourceConnector {
       const text = await response.text()
       return text.length > MAX_HTML ? text.slice(0, MAX_HTML) : text
     })
+  }
+
+  /** The pages of one long list, a few at a time and in their order: such a list can have fifty. */
+  protected async getTogether(urls: string[], atOnce = 3): Promise<string[]> {
+    const answers = new Array<string>(urls.length)
+    let next = 0
+    const worker = async (): Promise<void> => {
+      for (let index = next++; index < urls.length; index = next++) {
+        answers[index] = await this.attempt(urls[index], {}, async (response) => (await response.text()).slice(0, MAX_HTML))
+      }
+    }
+    await Promise.all(Array.from({ length: Math.min(atOnce, urls.length) }, worker))
+    return answers
   }
 
   /** POST a form-encoded body (empty by default) and return the response text body (capped). */
@@ -246,7 +272,7 @@ export abstract class BaseConnector implements SourceConnector {
       } catch (error) {
         lastError = error
         if (error instanceof LookupError) {
-          if (error.code === 'cancelled' || error.code === 'not-found') throw error
+          if (error.code === 'cancelled' || error.code === 'not-found' || error.code === 'human-check') throw error
           // Mirror rotation only helps when the host itself is unreachable.
           if ((error.code === 'offline' || error.code === 'timeout') && this.advanceMirror()) {
             target = this.rebase(target)
