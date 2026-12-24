@@ -12,6 +12,8 @@ import type {
 } from '../../../shared/download-folders'
 import { matchDownloadSeries, normalizeAliases } from '../../../shared/download-folders'
 import { knownVolumeMap } from '../../../shared/known-series'
+import { keepChapterKeys } from '../../../shared/chapter-list'
+import { inReadingOrder } from '../../../shared/scan-rules'
 import { mergeVariantLists, withUpscaledVariant } from '../../../shared/variants'
 import { showNotice, type NoticeAction } from '../components/Notices'
 import { presentError } from '../../../shared/errors'
@@ -162,7 +164,8 @@ export interface RescanOptions {
 }
 
 /** Merge a fresh scan with cached page metadata, matching by file name (or external path). */
-function mergeChapters(old: Chapter[], scan: ScanResult, options: RescanOptions = {}): Chapter[] {
+function mergeChapters(old: Chapter[], found: ScanResult, options: RescanOptions = {}): Chapter[] {
+  const scan = { ...found, chapters: keepChapterKeys(old, found.chapters) }
   const byFile = new Map<string, { pageCount?: number; widePages?: number[] }>()
   const byExternal = new Map<string, { pageCount?: number; widePages?: number[] }>()
   for (const chapter of old) {
@@ -205,12 +208,7 @@ function mergeChapters(old: Chapter[], scan: ScanResult, options: RescanOptions 
     chapter.absolutePath
     && !scan.chapters.some((scanned) => scanned.key === chapter.key || scanned.file === chapter.file)
   )
-  if (!external.length) return merged
-  return [...merged, ...external].sort((a, b) => {
-    const an = Number.isFinite(a.number) ? a.number : Number.POSITIVE_INFINITY
-    const bn = Number.isFinite(b.number) ? b.number : Number.POSITIVE_INFINITY
-    return an - bn || a.file.localeCompare(b.file)
-  })
+  return external.length ? inReadingOrder([...merged, ...external], scan.folderName) : merged
 }
 
 export function LibraryProvider({ children }: { children: ReactNode }) {
@@ -487,7 +485,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       const present = new Set(series.chapters.map((chapter) => chapter.key))
       const additions: Chapter[] = []
       for (const item of chapters) {
-        if (present.has(item.key) || !Number.isFinite(item.number)) continue
+        if (present.has(item.key)) continue
         present.add(item.key)
         additions.push({
           key: item.key,
@@ -496,17 +494,13 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
           file: item.name,
           kind: item.kind,
           absolutePath: item.path,
-          variants: []
+          variants: item.variants ?? []
         })
       }
       if (!additions.length) return 0
       mapSeries(seriesId, (current) => {
         // Chapter order drives volume grouping; keep it like a folder scan.
-        const merged = [...current.chapters, ...additions].sort((a, b) => {
-          const an = Number.isFinite(a.number) ? a.number : Number.POSITIVE_INFINITY
-          const bn = Number.isFinite(b.number) ? b.number : Number.POSITIVE_INFINITY
-          return an - bn || a.file.localeCompare(b.file)
-        })
+        const merged = inReadingOrder([...current.chapters, ...additions], current.title)
         const newChapters = [...new Set([...(current.newChapters ?? []), ...additions.map((chapter) => chapter.key)])]
         newChapters.sort((a, b) => (Number(a) || 0) - (Number(b) || 0))
         return { ...current, chapters: merged, newChapters }

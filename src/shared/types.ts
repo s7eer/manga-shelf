@@ -175,6 +175,8 @@ export interface ScanResult {
   suggestedVolumeMap: number[] | null
   /** What the files themselves say: an e-book is a novel. */
   suggestedKind?: WorkKind
+  /** Files in the folder that look like chapters or books but cannot be opened, by name. */
+  skipped?: string[]
 }
 
 export interface LoadResult {

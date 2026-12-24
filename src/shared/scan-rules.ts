@@ -1,17 +1,21 @@
+import { FILE_ENDING, isWholeVolume, PROLOGUE, readChapterName, type ChapterName } from './chapter-name'
 import type { ChapterKind, ScannedChapter } from './types'
 
 /** ch12.pdf, ch31.5.pdf, ch37-color.pdf */
 export const CHAPTER_FILE = /^ch(\d+(?:\.\d+)?)(?:-(.+))?\.pdf$/i
 /** The same rule applied to a name stem (file name without extension, or a folder name). */
 export const CHAPTER_STEM = /^ch(\d+(?:\.\d+)?)(?:-(.+))?$/i
-/**
- * "Chapter 12", "Vol.03 Ch.025", "c012": a number right after a chapter word.
- * Only used for archives and folders, so PDF keys stay exactly as before.
- */
-const CHAPTER_WORD = /(?:^|[^a-z])(?:chapter|chap|ch|c)[\s._#-]*(\d+(?:\.\d+)?)/i
 
 /** Image files a folder or archive chapter can contain. */
 export const IMAGE_FILE = /\.(?:jpe?g|png|webp|gif|avif)$/i
+/** Archives of pictures. What is inside is judged by the first bytes, never by the name (main/archive.ts). */
+export const ARCHIVE_FILE = /\.(?:cbz|zip|cbr|rar|cb7|7z|cbt|tar)$/i
+/** Archives that hold a comic for certain; a .zip or .rar can be anything. */
+export const COMIC_ARCHIVE = /\.cb[zr7t]$/i
+/** Books made of text: novels. */
+export const BOOK_FILE = /\.(?:epub|txt)$/i
+/** Books and comics that cannot be opened, so that they are named instead of passed over. */
+const UNREADABLE_FILE = /\.(?:mobi|azw3?|kfx|fb2|lit|djvu?|cba|ace|docx?|rtf|odt|r\d\d|(?:7z|zip|rar)\.\d{3})$/i
 
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
 export const naturalCompare = (a: string, b: string): number => collator.compare(a, b)
@@ -20,20 +24,24 @@ export const formatNumber = (n: number): string => (Number.isInteger(n) ? String
 
 /** A chapter candidate found in a series folder. */
 export interface ChapterEntry {
-  /** File or folder name. */
+  /** File or folder name; with the folder before it when it lies one deeper ("Volume 1\\Chapter 2"). */
   name: string
   kind: ChapterKind
+  /** Set for a folder that holds the same chapters once more: its name is the edition's. */
+  edition?: string
 }
 
-/** 'pdf' for .pdf, 'zip' for .cbz/.zip, otherwise null (not a chapter file). */
+/** 'pdf' for .pdf, 'zip' for an archive of pictures, otherwise null (not a chapter file). */
 export function chapterKindOfFile(name: string): ChapterKind | null {
   if (/\.pdf$/i.test(name)) return 'pdf'
-  if (/\.(?:cbz|zip)$/i.test(name)) return 'zip'
-  return null
+  return ARCHIVE_FILE.test(name) ? 'zip' : null
 }
 
-const stemOf = (entry: ChapterEntry): string =>
-  entry.kind === 'images' ? entry.name : entry.name.replace(/\.(?:pdf|cbz|zip)$/i, '')
+/** A comic or a book in a format Manga Shelf cannot open. */
+export const isUnreadableFile = (name: string): boolean => UNREADABLE_FILE.test(name) && !isIgnoredDownloadName(name)
+
+const leafOf = (path: string): string => path.slice(Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\')) + 1)
+const withoutEnding = (name: string, kind: ChapterKind): string => (kind === 'images' ? name : name.replace(FILE_ENDING, ''))
 
 /** Process PDFs first so a PDF stays the main file when another format has the same number. */
 const KIND_ORDER: Record<ChapterKind, number> = { pdf: 0, zip: 1, images: 2, text: 3 }
@@ -45,42 +53,112 @@ const formatVariantName = (entry: ChapterEntry): string =>
 /** Only non-PDF entries record their kind, so PDF chapters look exactly as before. */
 const kindField = (kind: ChapterKind): { kind?: ChapterKind } => (kind === 'pdf' ? {} : { kind })
 
+/** Names that were read before: a download folder is looked at every ten seconds, with the same names in it. */
+const known = new Map<string, ChapterName>()
+const KNOWN_MAX = 20_000
+
+/** A name together with the season and volume that the folders around it say. */
+function readPath(path: string, kind: ChapterKind | undefined, series: string): ChapterName {
+  const id = `${kind === 'images'}\n${series}\n${path}`
+  const before = known.get(id)
+  if (before) return before
+  const parts = path.split(/[\\/]/)
+  const read = readChapterName(withoutEnding(parts.pop()!, kind ?? 'pdf'), series)
+  for (const folder of parts.reverse()) {
+    const around = readChapterName(folder, series)
+    read.season ??= around.season
+    if (!isWholeVolume(read)) read.volume ??= around.volume
+  }
+  if (known.size >= KNOWN_MAX) known.clear()
+  known.set(id, read)
+  return read
+}
+
+interface Placed {
+  read: ChapterName
+  /** The number it is sorted by; NaN when it has none. */
+  number: number
+  name: string
+}
+
 /**
- * Turn a list of file names into ordered chapters. PDF, CBZ and ZIP files count;
+ * The order chapters are read in: a prologue, then season by season and number
+ * by number, then what has no number, by name. Volumes only count when each of
+ * them starts again at chapter 1.
+ */
+function readingOrder(all: Placed[]): (a: Placed, b: Placed) => number {
+  const seasons = new Set(all.map(({ read }) => read.season ?? 1)).size > 1
+  const volumes = volumesRestart(all)
+  const rank = ({ read, number, name }: Placed): number[] => [
+    Number.isNaN(number) && PROLOGUE.test(leafOf(name).replace(/[[(][^\])]*[\])]/g, '')) ? 0 : 1,
+    seasons ? read.season ?? (Number.isNaN(number) ? Infinity : 1) : 0,
+    volumes ? read.volume ?? Infinity : 0,
+    Number.isNaN(number) ? Infinity : number,
+    isWholeVolume(read) ? -1 : read.part ?? 0
+  ]
+  const ranks = new Map(all.map((entry) => [entry, rank(entry)]))
+  return (a, b) => {
+    const x = ranks.get(a)!, y = ranks.get(b)!
+    for (let i = 0; i < x.length; i++) if (x[i] !== y[i]) return x[i] < y[i] ? -1 : 1
+    return naturalCompare(a.name, b.name)
+  }
+}
+
+/** True when two volumes both have a chapter 3: the chapters are counted anew in each. */
+function volumesRestart(all: Placed[]): boolean {
+  const seen = new Map<string, number>()
+  return all.some(({ read, number }) => {
+    if (read.volume === null || read.number === null || Number.isNaN(number)) return false
+    const id = `${read.season}|${number}|${read.part}`
+    const volume = seen.get(id)
+    seen.set(id, volume ?? read.volume)
+    return volume !== undefined && volume !== read.volume
+  })
+}
+
+/** Chapters of a library in reading order. The numbers they have stay as they are; only season and volume are read from their names. */
+export function inReadingOrder<T extends { file: string; number: number; kind?: ChapterKind }>(chapters: T[], series = ''): T[] {
+  const placed = chapters.map((chapter) => ({
+    chapter, name: chapter.file, number: chapter.number,
+    // A novel's chapters are numbered through the whole work; their names are the names of books.
+    read: readPath(chapter.kind === 'text' ? '' : chapter.file, chapter.kind, series)
+  }))
+  return placed.sort(readingOrder(placed)).map((entry) => entry.chapter)
+}
+
+/** The second piece of chapter 12 stands between 12 and 13: 12.2; from the tenth on 12.91, 12.92. */
+const pieceNumber = (number: number, part: number): number =>
+  Number((number + (part < 10 ? part / 10 : 0.9 + (part - 9) / 100)).toFixed(3))
+
+/**
+ * Turn a list of file names into ordered chapters. PDF files and archives count;
  * everything else is ignored.
  */
-export function parseChapterFiles(fileNames: string[]): ScannedChapter[] {
+export function parseChapterFiles(fileNames: string[], series = ''): ScannedChapter[] {
   const entries: ChapterEntry[] = []
   for (const name of fileNames) {
     const kind = chapterKindOfFile(name)
     if (kind) entries.push({ name, kind })
   }
-  return parseChapterEntries(entries)
+  return parseChapterEntries(entries, series)
 }
 
 /**
- * Turn chapter files and folders into ordered chapters.
- * Names whose stem matches CHAPTER_STEM use the number (float) and optional variant suffix.
- * Other names fall back to the number after a chapter word (archives and folders
- * only), then the first number in the name, then natural sort.
+ * Turn chapter files and folders into ordered chapters. Names such as ch12 and
+ * ch12-color follow the app's own rule: the second is an edition of the first.
+ * All others are read by readChapterName. Nothing is left out: a number that is
+ * taken, or none at all, makes a chapter under its own name.
  */
-export function parseChapterEntries(input: ChapterEntry[]): ScannedChapter[] {
+export function parseChapterEntries(input: ChapterEntry[], series = ''): ScannedChapter[] {
   const entries = [...input].sort((a, b) => KIND_ORDER[a.kind] - KIND_ORDER[b.kind])
   const byKey = new Map<string, ScannedChapter>()
   const pendingVariants: { key: string; number: number; name: string; entry: ChapterEntry }[] = []
   const duplicates: { key: string; entry: ChapterEntry }[] = []
-  const fallback: { entry: ChapterEntry; stem: string; number: number }[] = []
+  const others: ChapterEntry[] = []
 
   for (const entry of entries) {
-    const stem = stemOf(entry)
-    const match = CHAPTER_STEM.exec(stem)
-    if (!match) {
-      const word = entry.kind === 'pdf' ? null : CHAPTER_WORD.exec(stem)
-      const first = word ? null : /\d+(?:\.\d+)?/.exec(stem)
-      const number = word ? Number(word[1]) : first ? Number(first[0]) : Number.NaN
-      fallback.push({ entry, stem, number })
-      continue
-    }
+    const match = /[\\/]/.test(entry.name) ? null : CHAPTER_STEM.exec(withoutEnding(entry.name, entry.kind))
+    if (!match) { others.push(entry); continue }
     const number = Number(match[1])
     const key = formatNumber(number)
     if (match[2]) {
@@ -88,13 +166,17 @@ export function parseChapterEntries(input: ChapterEntry[]): ScannedChapter[] {
     } else if (!byKey.has(key)) {
       byKey.set(key, { key, number, label: `Chapter ${key}`, file: entry.name, ...kindField(entry.kind), variants: [] })
     } else if (entry.kind !== 'pdf') {
-      // (A second PDF with the same number is ignored, as it always was.)
       duplicates.push({ key, entry })
+    } else {
+      others.push(entry) // ch05.pdf beside ch5.pdf
     }
   }
 
-  const addVariant = (chapter: ScannedChapter, name: string, entry: ChapterEntry) => {
-    if (chapter.variants.some((v) => v.name.toLowerCase() === name.toLowerCase())) return
+  const addVariant = (chapter: ScannedChapter, wanted: string, entry: ChapterEntry) => {
+    let name = wanted
+    const taken = (label: string) => chapter.variants.some((v) => v.name.toLowerCase() === label.toLowerCase())
+    if (taken(name)) name = `${wanted} ${formatVariantName(entry)}`
+    for (let i = 2; taken(name); i++) name = `${wanted} ${i}`
     chapter.variants.push({ name, file: entry.name, ...kindField(entry.kind) })
   }
 
@@ -118,25 +200,67 @@ export function parseChapterEntries(input: ChapterEntry[]): ScannedChapter[] {
   // ch12.pdf and ch12.cbz: the second format becomes a "cbz" edition of chapter 12.
   for (const { key, entry } of duplicates) addVariant(byKey.get(key)!, formatVariantName(entry), entry)
 
-  fallback.sort((a, b) => naturalCompare(a.entry.name, b.entry.name))
-  for (const item of fallback) {
-    const { stem } = item
-    let key = Number.isNaN(item.number) ? stem : formatNumber(item.number)
-    if (byKey.has(key)) key = stem
+  readNamed(others, series, byKey, addVariant)
+  for (const chapter of byKey.values()) chapter.variants.sort((a, b) => naturalCompare(a.name, b.name))
+  return inReadingOrder([...byKey.values()], series)
+}
+
+/** The chapters that do not follow the app's own naming, added to `byKey`. */
+function readNamed(
+  entries: ChapterEntry[],
+  series: string,
+  byKey: Map<string, ScannedChapter>,
+  addVariant: (chapter: ScannedChapter, name: string, entry: ChapterEntry) => void
+): void {
+  const all = entries.map((entry) => {
+    const read = readPath(entry.name, entry.kind, series)
+    return { entry, read, name: entry.name, number: read.number ?? (isWholeVolume(read) ? read.volume! : Number.NaN) }
+  })
+  // "Special 3" is no chapter 3, unless there are only specials.
+  if (byKey.size || all.some(({ read }) => read.number !== null && !read.special)) {
+    for (const item of all) if (item.read.special) item.number = Number.NaN
+  }
+  const seasons = new Set(all.map(({ read }) => read.season ?? 1)).size > 1
+  const volumes = volumesRestart(all)
+  const place = ({ read, number }: Placed): string => `${read.season ?? 1}|${volumes ? read.volume : ''}|${isWholeVolume(read)}|${number}`
+  const labels = new Set([...byKey.values()].map((chapter) => chapter.label))
+  const first = new Map<string, ScannedChapter>()
+  const editions = all.filter(({ entry }) => entry.edition)
+
+  all.sort(readingOrder(all))
+  // Chapters first, so that "Volume 1" never takes the plain key of chapter 1.
+  for (const item of [...all.filter(({ read }) => !isWholeVolume(read)), ...all.filter(({ read }) => isWholeVolume(read))]) {
+    if (editions.includes(item)) continue
+    const { entry, read } = item
+    const stem = withoutEnding(leafOf(entry.name), entry.kind)
+    const numbered = !Number.isNaN(item.number)
+    const before = numbered ? first.get(place(item)) : undefined
+    const number = before && read.part !== null ? pieceNumber(item.number, read.part) : item.number
+
+    let key = numbered ? formatNumber(number) : stem
+    if (byKey.has(key)) key = withoutEnding(entry.name, entry.kind).replace(/\\/g, '/')
     let unique = key
     for (let i = 2; byKey.has(unique); i++) unique = `${key}~${i}`
-    const label = Number.isNaN(item.number) || unique !== formatNumber(item.number) ? stem : `Chapter ${key}`
-    byKey.set(unique, { key: unique, number: item.number, label, file: item.entry.name, ...kindField(item.entry.kind), variants: [] })
+
+    const spoken = isWholeVolume(read) ? `Volume ${formatNumber(item.number)}`
+      : `Chapter ${formatNumber(item.number)}${read.piece ? (read.piece.length > 1 ? ` ${read.piece}` : read.piece) : ''}`
+    const around = seasons && read.season ? `Season ${read.season} ` : volumes && read.volume ? `Volume ${read.volume} ` : ''
+    const label = numbered && !labels.has(around + spoken) ? around + spoken : stem
+    labels.add(label)
+    const chapter: ScannedChapter = { key: unique, number, label, file: entry.name, ...kindField(entry.kind), variants: [] }
+    byKey.set(unique, chapter)
+    if (numbered && !before) first.set(place(item), chapter)
   }
 
-  for (const chapter of byKey.values()) chapter.variants.sort((a, b) => naturalCompare(a.name, b.name))
-
-  return [...byKey.values()].sort((a, b) => {
-    const an = Number.isNaN(a.number) ? Infinity : a.number
-    const bn = Number.isNaN(b.number) ? Infinity : b.number
-    if (an !== bn) return an - bn
-    return naturalCompare(a.file, b.file)
-  })
+  // A folder with the same chapters again: each is another edition of the one it repeats.
+  for (const item of editions) {
+    const base = first.get(place(item)) ?? byKey.get(formatNumber(item.number))
+    if (base) addVariant(base, item.entry.edition!, item.entry)
+    else {
+      const stem = withoutEnding(item.entry.name, item.entry.kind).replace(/\\/g, '/')
+      byKey.set(stem, { key: stem, number: item.number, label: withoutEnding(leafOf(item.entry.name), item.entry.kind), file: item.entry.name, ...kindField(item.entry.kind), variants: [] })
+    }
+  }
 }
 
 /* ---------- names written by manga downloaders (HakuNeko, Mihon, Suwayomi, …) ---------- */
@@ -154,70 +278,35 @@ export function isIgnoredDownloadName(name: string): boolean {
   if (SKIPPED_DOWNLOAD_FILE.test(name)) return true
   if (PARTIAL_EXTENSION.test(name)) return true
   // "Chapter 12.part.cbz" too: look at the stem as well as the whole name.
-  const stem = name.replace(/\.(?:pdf|cbz|zip)$/i, '')
+  const stem = name.replace(FILE_ENDING, '')
   if (PARTIAL_EXTENSION.test(stem)) return true
   return /(?:^|[\s._-])(?:incomplete|unconfirmed)$/i.test(stem)
 }
 
-/** Bracket tags such as [Group], [English], (Digital) or (v2). */
-const BRACKET_TAGS = /[[(][^\])]*[\])]/g
-const withoutTags = (text: string): string => text.replace(BRACKET_TAGS, ' ').replace(/\s+/g, ' ').trim()
-
-const DOWNLOAD_NUMBER = String.raw`(\d{1,4}(?:\.\d+)?)`
-const VOL_CHAPTER = new RegExp(
-  String.raw`(?:^|[\s._-])vol(?:ume)?[.\s_-]*\d+[\s._-]*(?:chapter|chap|ch|c)[.\s_#:-]*${DOWNLOAD_NUMBER}`,
-  'i'
-)
-const DOWNLOAD_CHAPTER = new RegExp(String.raw`(?:^|[\s._\-[(])(?:chapter|chap|ch|c)[.\s_#:-]*${DOWNLOAD_NUMBER}`, 'i')
-const HASH_NUMBER = new RegExp(String.raw`(?:^|[\s._\-[(])#\s*${DOWNLOAD_NUMBER}(?=$|[\s._\-)\]])`, 'i')
-const PURE_NUMBER = new RegExp(String.raw`^\s*${DOWNLOAD_NUMBER}\s*$`)
-/** "Series - 012" (the form many flat downloaders use). */
-const DASH_NUMBER = new RegExp(String.raw`(?:^|\s)[-\u2013\u2014]\s*${DOWNLOAD_NUMBER}(?=$|[\s._\-[(])`)
-
-const MAX_DOWNLOAD_CHAPTER = 5000
+/** The highest number that is taken for a chapter's: beyond it a number is an id or a date. */
+const MAX_DOWNLOAD_CHAPTER = 20_000
 
 /**
- * The chapter number in a downloader file or folder name:
- * "Ch. 12" / "Chapter 12.5" / "Vol.03 Ch.012" / "#12" / "[Group] Chapter 7 [English]" /
- * a plain "012" folder. Returns null for anything else (including a bare "Vol.03").
+ * The chapter number in a downloader file or folder name: "Ch. 12", "#12",
+ * "الفصل ١٢", "[Group] Chapter 7 [English]", a plain "012" folder. Null for
+ * everything without a number of its own ("Extra", "Vol.03", "Artbook 2020").
  */
 export function parseDownloadChapterName(name: string): { number: number; key: string } | null {
   if (isIgnoredDownloadName(name)) return null
-  const stem = name.replace(/\.(?:pdf|cbz|zip)$/i, '')
-  const text = withoutTags(stem)
-  if (!text) return null
-  for (const pattern of [VOL_CHAPTER, DOWNLOAD_CHAPTER, HASH_NUMBER, PURE_NUMBER, DASH_NUMBER]) {
-    const match = pattern.exec(text)
-    if (!match) continue
-    const number = Number(match[1])
-    if (!Number.isFinite(number) || number <= 0 || number > MAX_DOWNLOAD_CHAPTER) return null
-    return { number, key: formatNumber(number) }
-  }
-  return null
+  const { number, special } = readChapterName(name)
+  if (number === null || special || number > MAX_DOWNLOAD_CHAPTER) return null
+  return { number, key: formatNumber(number) }
 }
-
-/** Where the chapter marker starts in a flat file name (prose before it is the series name). */
-const CHAPTER_MARKER = new RegExp(
-  String.raw`(?:^|[\s._\-])(?:[-\u2013\u2014]\s*)?(?:(?:vol(?:ume)?[.\s_-]*\d+[\s._-]*)?(?:chapter|chap|ch|c)[.\s_#:-]*\d+(?:\.\d+)?|#\s*\d+(?:\.\d+)?|\d+(?:\.\d+)?(?=\s*$))`,
-  'i'
-)
 
 /**
  * The series name inside a flat downloader file name:
  * "Tokyo Ghoul - Ch 12.cbz" → "Tokyo Ghoul",
  * "[Group] Tokyo Ghoul - Chapter 012 (v2) [English].cbz" → "Tokyo Ghoul".
- * Falls back to the cleaned stem when no chapter marker is found.
+ * Empty when the name has only the chapter ("Chapter 12.cbz").
  */
-export function seriesTitleFromDownloadFile(name: string): string {
-  const stem = name.replace(/\.(?:pdf|cbz|zip)$/i, '')
-  const text = stem.replace(BRACKET_TAGS, ' ').replace(/\s+/g, ' ').trim()
-  const match = CHAPTER_MARKER.exec(text)
-  const cut = match ? text.slice(0, match.index) : text
-  const cleaned = cut.replace(/[\s._\-\u2013\u2014]+$/g, '').trim()
-  return (cleaned || text).replace(/[._]+/g, ' ').replace(/\s+/g, ' ').trim()
-}
+export const seriesTitleFromDownloadFile = (name: string): string => readChapterName(name).title
 
-/** True when the name is a chapter file (PDF/CBZ/ZIP) with a usable number. */
+/** True when the name is a chapter file (PDF or archive) with a usable number. */
 export function isDownloadChapterFile(name: string): boolean {
   return !!chapterKindOfFile(name) && parseDownloadChapterName(name) !== null
 }
@@ -225,7 +314,7 @@ export function isDownloadChapterFile(name: string): boolean {
 /** Human label for a variant name: "color" → "Color", "cbz" → "CBZ". */
 export const variantLabel = (name: string): string => {
   if (/^colou?r$/i.test(name)) return 'Color'
-  if (/^(?:cbz|zip|pdf)$/i.test(name)) return name.toUpperCase()
+  if (/^(?:pdf|cbz|zip|cbr|rar|cb7|7z|cbt|tar)$/i.test(name)) return name.toUpperCase()
   return name.charAt(0).toUpperCase() + name.slice(1)
 }
 
