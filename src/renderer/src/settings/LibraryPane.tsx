@@ -26,7 +26,7 @@ export function LibraryPane() {
   return (
     <div>
       <h2>Library</h2>
-      <p className="set-lead">Where your manga comes from. Your files are only read, never moved or changed.</p>
+      <p className="set-lead">Where your manga and novels come from. Your files are only read, never moved or changed.</p>
       <SaveError error={error} />
       <Item title="Auto-import folder" text="New series folders that appear here are added to your library." testId="auto-import" side={<>
         {settings?.autoImportFolder && (

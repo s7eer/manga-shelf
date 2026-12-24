@@ -12,6 +12,7 @@ import { useKindTabs } from '../library/KindTabs'
 import { useLibrary } from '../state/library'
 import { useNav } from '../state/nav'
 import { useNetworkReturn } from '../state/network'
+import { shortName } from '../sites/names'
 import { sourceName, useFollow, useSourceList } from '../state/sources'
 import { pad, SeriesTitle } from './common'
 import { SitePicture } from './SitePicture'
@@ -96,7 +97,7 @@ function FollowingCard({ work, sourceName, fresh }: { work: FollowedWork; source
         {fresh > 0 && <span className="mark is-new">{fresh} new</span>}
         <span className="following-info">
           <span className="recent-name following-name" dir="auto"><SeriesTitle title={work.title} /></span>
-          <span className="following-source" dir="auto">{sourceName}</span>
+          <span className="following-source" dir="auto">{shortName(sourceName)}</span>
         </span>
       </button>
       <UnfollowButton work={work} />

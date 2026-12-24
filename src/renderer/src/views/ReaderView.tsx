@@ -5,6 +5,7 @@ import { variantLabel } from '../../../shared/scan-rules'
 import { chapterPageCount } from '../../../shared/variants'
 import { presentError } from '../../../shared/errors'
 import { useLibrary, volumesOf, type ChapterMeta } from '../state/library'
+import { partName, volumeWords } from '../library/work-facts'
 import { useUpscaling } from '../state/upscaling'
 import { useNav, type Route } from '../state/nav'
 import { isLight } from '../state/light'
@@ -120,7 +121,7 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
   const rtl = direction === 'rtl'
   /** The side "on" is on, for the dock and the arrow keys. A strip has no direction: there it is the right one. */
   const onLeft = rtl && !asStrip
-  const endCard = endCardWords(rtl, nextChapter?.label ?? null, nextVolume && nextVolume !== volume ? `Volume ${nextVolume.number} · ` : '')
+  const endCard = endCardWords(rtl, nextChapter?.label ?? null, series && nextVolume && nextVolume !== volume && volumeWords(series, nextVolume) ? `${volumeWords(series, nextVolume)} · ` : '')
   const offset = series?.spreadOffset ?? false
 
   const saveMeta = useCallback(
@@ -500,17 +501,18 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
       return { sourceUrl: chapterSource(series, entry, edition).url, pageCount: chapterPageCount(entry, edition) ?? 1 }
     },
     name: `${series?.title ?? ''}, ${chapter?.label ?? ''}`,
-    cover: series && volume ? { seriesId: series.id, volume: volume.number } : null,
+    cover: series && volume ? { seriesId: series.id, volume: volume.number, called: partName(series, volume).long } : null,
     isBookmarked: (page) => chapterBookmarkPages.includes(page),
     onBookmark: series && info ? (page) => toggleBookmark(series.id, chapterKey, page, variant) : undefined
   })
   const read = series ? library.read[series.id] : undefined
   const panelChapters = useMemo<PanelChapter[]>(() => {
     const done = new Set(read)
-    return volumes.flatMap(({ number, chapters: inVolume }) => inVolume.map(({ key, label }) => ({
-      id: key, label, read: done.has(key), group: volumes.length > 1 ? `Volume ${number}` : undefined
-    })))
-  }, [volumes, read])
+    return volumes.flatMap((part) => {
+      const group = series && volumes.length > 1 ? partName(series, part).long : undefined
+      return part.chapters.map(({ key, label }) => ({ id: key, label, read: done.has(key), group }))
+    })
+  }, [volumes, read]) // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!series || !chapter) {
     return <p className="micro">This chapter is no longer in your library.</p>
@@ -550,7 +552,7 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
         backId="reader-back" backLabel={backLabel} onBack={back}
         titleId="reader-title"
         title={<>{chapter.label}{variant && <span className="title-variant"> &#183; {variantLabel(variant)}</span>}</>}
-        detail={<><span id="reader-series"><SeriesTitle title={series.title} /></span>{volume ? ` · Volume ${volume.number}` : ''}</>}
+        detail={<><span id="reader-series"><SeriesTitle title={series.title} /></span>{volumeWords(series, volume) && ` · ${volumeWords(series, volume)}`}</>}
         hintId="reader-hint" hint={hint}
         chapters={{ open: chaptersOpen, buttonRef: chaptersButton, onToggle: () => toggleChapters(!chaptersOpen) }}
         fullscreen={fullscreen} onFullscreen={toggleFullscreen}

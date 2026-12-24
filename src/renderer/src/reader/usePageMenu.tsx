@@ -1,4 +1,5 @@
 import { useCallback, useState, type MouseEvent, type ReactNode, type RefObject } from 'react'
+import { inSentence } from '../../../shared/next-up'
 import type { MenuItem } from '../components/menu-item'
 import { showNotice } from '../components/Notices'
 import { PopMenu } from '../components/PopMenu'
@@ -19,8 +20,8 @@ interface Options {
   page: number
   /** What a saved picture is called, without its page. */
   name: string
-  /** The volume whose cover it can become. */
-  cover: { seriesId: string; volume: number } | null
+  /** The part of the shelf whose cover it can become, and what that is called there. */
+  cover: { seriesId: string; volume: number; called: string } | null
   isBookmarked(page: number): boolean
   onBookmark?(page: number): void
 }
@@ -79,10 +80,10 @@ export function usePageMenu(options: Options): { menu: ReactNode; onContextMenu(
         const picture = strip ? await encode(await compose(seen), 'image/jpeg') : await wholePage(whole)
         return await window.mangaShelf.savePicture(`${name}, page ${page}`, picture) ? 'Saved.' : null
       }) },
-      ...(cover ? [{ testId: 'page-cover', label: `Use as cover of volume ${cover.volume}`, run: attempt(async () => {
-        const { seriesId, volume } = cover
+      ...(cover ? [{ testId: 'page-cover', label: `Use as cover of ${inSentence(cover.called)}`, run: attempt(async () => {
+        const { seriesId, volume, called } = cover
         setCustomCover(seriesId, volume, await window.mangaShelf.coverFromPicture(seriesId, volume, await encode(await compose(seen), 'image/jpeg')))
-        return `This is the cover of volume ${volume} now.`
+        return `This is the cover of ${inSentence(called)} now.`
       }) }] : []),
       ...(onBookmark ? [{ testId: 'page-bookmark', label: isBookmarked(page) ? 'Remove bookmark' : 'Bookmark this page', run: () => onBookmark(page) }] : [])
     ]

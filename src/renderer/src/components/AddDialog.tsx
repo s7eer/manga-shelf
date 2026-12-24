@@ -130,7 +130,7 @@ export function AddDialog({ open, onOpen, onClose }: { open: boolean; onOpen: ()
     const series = addSeries(scan, name, map, scan.covers ?? online?.covers, options)
     onClose()
     // Under another tab, or far down a large library, it would not be seen.
-    showNotice(`Added: ${series.title}`, [{ label: 'Open', run: () => requestOpenSeries(series.id) }])
+    showNotice(`${series.title} is in your library.`, [{ label: 'Open', run: () => requestOpenSeries(series.id) }])
     // AniList metadata is independent of the ComicVine review: fill it in quietly.
     if (!novel) void refreshAniList(series.id)
   }

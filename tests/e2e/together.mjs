@@ -123,6 +123,7 @@ const misfits = () => page.evaluate(() => {
 const seen = []
 /** A screen in the usual window and in a small one: photographed, and nothing may be cut off. */
 const look = async (name) => {
+  await page.waitForTimeout(500)
   await shot(page, `together-${name}`)
   await size(1100, 700)
   await page.waitForTimeout(350)
@@ -186,7 +187,7 @@ try {
 
   /* ---------- 2. books from files ---------- */
   await addFiles(HARBOUR, 'The Quiet Harbour')
-  ok(/^Added: The Quiet Harbour/.test(await words('[data-testid=notice]')), `the app says what was added: ${await words('[data-testid=notice]')}`)
+  ok(/^The Quiet Harbour is in your library\./.test(await words('[data-testid=notice]')), `the app says what was added: ${await words('[data-testid=notice] .notice-text')}`)
   await goHome(page)
   await drag([WINTER])
   await finishAdding('رسائل الشتاء')

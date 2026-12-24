@@ -48,8 +48,8 @@ export function nextUp({ chapters }: Work, place: Progress | undefined, read: Re
   return at < chapters.length - 1 ? open(chapters[at + 1], 'next') : open(chapters[at], 'done')
 }
 
-/** "chapter 12" and "volume 3" inside a sentence; a name of its own ("Extra: Rain") stays as it is. */
-export const inSentence = (label: string): string => label.replace(/^(Chapter|Volume)(?= \d)/, (word) => word.toLowerCase())
+/** "chapter 12", "chapters 1–10" and "volume 3" inside a sentence; a name of its own ("Extra: Rain") stays as it is. */
+export const inSentence = (label: string): string => label.replace(/^(Chapters?|Volume)(?= \d)/, (word) => word.toLowerCase())
 
 /** What fits on a button. The full name of a long one belongs in the list of chapters. */
 const LONG_NAME = 24

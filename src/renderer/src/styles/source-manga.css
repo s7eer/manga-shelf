@@ -153,6 +153,8 @@
 .source-follow-icon { font-size: var(--t-body); line-height: 1; color: var(--text); }
 .source-follow.is-following { color: var(--leaf); border-color: var(--leaf); background: var(--bg); }
 .source-follow.is-following .source-follow-icon { color: var(--leaf); }
+/* It is on, and says so in green: the white plate is for the next step, and green on white cannot be read. */
+.source-follow.is-following::before, .source-follow.is-following:hover:not(:disabled)::before { background: var(--raised); }
 .source-follow.is-following:hover { color: var(--text); border-color: var(--dim); }
 
 .source-hero + .source-state { margin-top: var(--s5); }

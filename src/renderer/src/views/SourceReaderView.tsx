@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } fr
 import { buildSteps, stepCounter, stepIndexForPage, type Step } from '../../../shared/spreads'
 import type { SourceId } from '../../../shared/sources'
 import type { ReaderMode } from '../../../shared/types'
+import { partName } from '../library/work-facts'
 import { hasBackend, useLibrary, volumesOf } from '../state/library'
 import { useNav } from '../state/nav'
 import { libraryChapter } from '../state/web-library'
@@ -395,7 +396,7 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, fullscr
       return list ? { sourceUrl: url!, pageCount: list.length, webImages: list } : pageReader
     },
     name: `${work.title ?? ''}, ${label}`,
-    cover: series && volume ? { seriesId: series.id, volume: volume.number } : null,
+    cover: series && volume ? { seriesId: series.id, volume: volume.number, called: partName(series, volume).long } : null,
     isBookmarked: (p) => bookmarkPages.includes(p),
     onBookmark: seriesId && savedKey ? (p) => toggleBookmark(seriesId, savedKey, p, null) : undefined
   })

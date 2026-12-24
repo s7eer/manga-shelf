@@ -2,6 +2,7 @@
  * New chapters of the works that are followed or on the shelf: what counts as new,
  * what is kept, and how it is shown by day. Pure rules, no network and no React.
  */
+import { apart } from './apart'
 import { orderOf } from './chapter-order'
 import { releaseTime } from './release-time'
 import { isSourceId, type SourceChapter, type SourceId } from './sources'
@@ -169,11 +170,12 @@ export function currentNews(library: Pick<Library, 'news' | 'followed' | 'series
 export const waitingNews = (list: readonly NewChapter[], now: number): number =>
   list.filter((entry) => !entry.opened && newsDay(entry, now) !== null).length
 
-/** "Chapter 101", or "Chapter 101 to Chapter 104" for several. */
+/** "Chapter 101", or "Chapter 101 and 3 more" for several. */
 export const newsLabel = (row: NewsRow): string => {
   const waiting = row.chapters.filter((entry) => !entry.opened)
   const shown = waiting.length ? waiting : row.chapters
-  return shown.length === 1 ? shown[0].title : `${shown[0].title} and ${shown.length - 1} more`
+  const first = apart(shown[0].title)
+  return shown.length === 1 ? first : `${first} and ${shown.length - 1} more`
 }
 
 /** "4 hours ago", as shown beside a chapter. */

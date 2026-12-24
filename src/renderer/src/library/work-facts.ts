@@ -48,6 +48,12 @@ export function partName(series: Series, volume: Volume): { short: string; long:
   return { short: long.replace(/^Chapters? /, ''), long }
 }
 
+/** "Volume 3" beside a chapter's name. Null for a webtoon: "Chapters 11–20" next to "Chapter 12" would say nothing. */
+export const volumeWords = (series: Series, volume: Volume | undefined): string | null => {
+  const { long } = volume ? partName(series, volume) : { long: '' }
+  return long.startsWith('Volume') ? long : null
+}
+
 interface Lasting {
   volumes: number | null
   /** How many of its files are whole volumes. */

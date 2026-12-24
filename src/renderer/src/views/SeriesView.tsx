@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { isNovel } from '../../../shared/kinds'
-import { nextUp, nextUpWords, type NextUp } from '../../../shared/next-up'
+import { inSentence, nextUp, nextUpWords, type NextUp } from '../../../shared/next-up'
 import { chapterRangeLabel, type Volume } from '../../../shared/volumes'
 import type { Series } from '../../../shared/types'
 import { UPSCALED_VARIANT_NAME } from '../../../shared/variants'
@@ -154,7 +154,7 @@ function SeriesPage({ series, volumeNumber }: { series: Series; volumeNumber?: n
                   <button type="button" className="reader-control" onClick={() => { menu.current?.removeAttribute('open'); setCustomCover(series.id, volume.number, null) }}>{series.web ? 'Use the site’s cover' : 'Use page 1'}</button>
                 )}
                 <button type="button" className="reader-control" id="mark-volume" onClick={() => { menu.current?.removeAttribute('open'); mark(volume.chapters.map((chapter) => chapter.key), !partRead) }}>
-                  Mark {part!.long.replace(/^./, (first) => first.toLowerCase())} as {partRead ? 'unread' : 'read'}
+                  Mark {inSentence(part!.long)} as {partRead ? 'unread' : 'read'}
                 </button>
                 {!series.web && !novel && <>
                 <button type="button" className="reader-control" id="upscale-volume" onClick={() => void upscaleVolume()} title="Upscale every chapter in this volume into a separate edition">
