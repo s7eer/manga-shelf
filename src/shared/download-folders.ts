@@ -12,6 +12,7 @@
  * Files are only ever read; nothing here writes, moves or renames anything.
  */
 import { isNovel } from './kinds'
+import { seriesTitleFromDownloadFile } from './scan-rules'
 import type { SavedChapter } from './sources'
 import type { ChapterKind, ScannedChapter, Series } from './types'
 
@@ -122,6 +123,9 @@ export type DownloadMatch =
 export const workKey = (name: string): string =>
   name.normalize('NFKD').toLowerCase().replace(/[\p{M}\u0640]+/gu, '').replace(/^the\s+/, '').replace(/[^\p{L}\p{N}]+/gu, '')
 
+const plainPath = (path: string): string => path.replace(/[\\/]+/g, '\\').replace(/\\$/, '').toLowerCase()
+const samePath = (a: string, b: string): boolean => plainPath(a) === plainPath(b)
+
 const namesOf = (series: DownloadSeriesRef): string[] =>
   [series.title, ...(series.aliases ?? [])].map(workKey).filter(Boolean)
 
@@ -140,6 +144,23 @@ export const wasRemoved = (name: string, mappings: Readonly<Record<string, strin
   mappings[workKey(name)]?.startsWith(REMOVED_WORK) === true
 
 /**
+ * What the download folders call this series: by the name it was made from, and by
+ * those of the downloaded chapters that joined it. Under these it is remembered as removed.
+ */
+export function downloadNamesOf(series: Pick<Series, 'chapters' | 'downloadSource'>, folders: readonly { path: string }[]): string[] {
+  const source = series.downloadSource
+  const names = source && folders.some((folder) => samePath(folder.path, source.folder)) ? [source.name] : []
+  for (const { absolutePath, variants } of series.chapters) for (const path of [absolutePath, ...variants.map((variant) => variant.absolutePath)]) {
+    const root = path && folders.map((folder) => plainPath(folder.path)).find((folder) => plainPath(path).startsWith(`${folder}\\`))
+    if (!root) continue
+    // "Series\Chapter 12", or "Series - Ch 12.cbz" beside others. "Chapter 12.cbz" says nothing: then the folder is the series.
+    const [file, above] = path.split(/[\\/]+/).slice(root.split('\\').length).reverse()
+    names.push(above ?? (seriesTitleFromDownloadFile(file) || root.slice(root.lastIndexOf('\\') + 1)))
+  }
+  return [...new Set(names.filter(Boolean))]
+}
+
+/**
  * The chapters of an event that count. The files of a work that was removed stay on
  * disk, and must neither bring it back at the next start nor pour into another work
  * of its name. What was downloaded after that counts, also when the app was closed then.
@@ -148,11 +169,6 @@ export function arrivedSinceRemoval(event: DownloadSeriesEvent, mappings: Readon
   if (!event.initial || !wasRemoved(event.name, mappings)) return event.chapters
   const removedAt = Number(mappings[workKey(event.name)].slice(REMOVED_WORK.length)) || Number.POSITIVE_INFINITY
   return event.chapters.filter((chapter) => (chapter.arrivedAt ?? 0) > removedAt)
-}
-
-const samePath = (a: string, b: string): boolean => {
-  const plain = (path: string): string => path.replace(/[\\/]+/g, '\\').replace(/\\$/, '').toLowerCase()
-  return plain(a) === plain(b)
 }
 
 /**

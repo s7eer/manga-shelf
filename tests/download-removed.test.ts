@@ -3,7 +3,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { DownloadWatcher } from '../src/main/download-watch'
-import { arrivedSinceRemoval, REMOVED_WORK, removedNow, type DownloadChapter, type DownloadSeriesEvent } from '../src/shared/download-folders'
+import { arrivedSinceRemoval, downloadNamesOf, REMOVED_WORK, removedNow, type DownloadChapter, type DownloadSeriesEvent } from '../src/shared/download-folders'
+import type { Chapter, Series } from '../src/shared/types'
 
 let dir: string
 beforeAll(() => { dir = mkdtempSync(join(tmpdir(), 'manga-removed-')) })
@@ -47,6 +48,25 @@ describe('what lay in a download folder at the start is told as such', () => {
     for (let i = 0; i < 40 && !told.length; i++) await wait(100)
     watcher.stop()
     expect(Math.abs(told[0].chapters[0].arrivedAt! - Date.now())).toBeLessThan(60_000)
+  })
+})
+
+describe('the names a removed series has in the download folders', () => {
+  const folders = [{ path: 'D:\\dl' }, { path: 'E:\\Phone' }]
+  const series = (chapters: Partial<Chapter>[], extra: Partial<Series> = {}) => ({ chapters: chapters.map((chapter) => ({ key: '1', number: 1, label: '', file: 'x', variants: [], ...chapter })), ...extra })
+
+  it('a series that was made from a download', () => {
+    expect(downloadNamesOf(series([{}], { downloadSource: { folder: 'd:/dl/', layout: 'series', name: 'Silver Road' } }), folders)).toEqual(['Silver Road'])
+    // Files that were chosen one by one lie in any folder.
+    expect(downloadNamesOf(series([{}], { downloadSource: { folder: 'C:\\Manga', layout: 'flat', name: 'Silver Road' } }), folders)).toEqual([])
+  })
+  it('a folder of one\'s own, or a work of a site, that downloaded chapters have joined', () => {
+    const joined = series([{}, { absolutePath: 'D:\\dl\\Choujin X\\Chapter 94' }, { absolutePath: 'E:\\Phone\\MangaDex (EN)\\Choujin-X\\Ch. 95' }])
+    expect(downloadNamesOf(joined, folders)).toEqual(['Choujin X', 'Choujin-X'])
+    // Also when they only became editions, and for files that lie side by side.
+    expect(downloadNamesOf(series([{ variants: [{ name: 'copy', file: 'x', absolutePath: 'D:\\dl\\Choujin X\\Chapter 1' }, { name: 'upscaled', file: 'x', absolutePath: 'F:\\Upscaled\\Choujin X\\Chapter 1' }] }]), folders)).toEqual(['Choujin X'])
+    expect(downloadNamesOf(series([{ absolutePath: 'D:\\dl\\Copper Gate - Ch 12.cbz' }]), folders)).toEqual(['Copper Gate'])
+    expect(downloadNamesOf(series([{ absolutePath: 'D:\\dl2\\Choujin X\\Chapter 94' }]), folders)).toEqual([])
   })
 })
 

@@ -11,7 +11,7 @@ import type {
   DownloadSeriesEvent,
   DownloadSource
 } from '../../../shared/download-folders'
-import { arrivedSinceRemoval, matchDownloadSeries, normalizeAliases, removedNow, takesDownloads, wasRemoved } from '../../../shared/download-folders'
+import { arrivedSinceRemoval, downloadNamesOf, matchDownloadSeries, normalizeAliases, removedNow, takesDownloads, wasRemoved } from '../../../shared/download-folders'
 import { chaptersFrom, filesOf, moveOut, placeDownloads } from '../../../shared/download-import'
 import { ArrivalNotes } from '../../../shared/arrivals'
 import { knownVolumeMap } from '../../../shared/known-series'
@@ -31,7 +31,6 @@ import { setKnownThumbnails, setPageCountListener, clearFailedThumbnails } from 
 import { openOnlineReview } from './online-review'
 import { openAniListPicker } from './anilist-picker'
 import { requestOpenSeries } from './open-series'
-import { isDownloadFolder } from './scan-work'
 import { sharpenCovers } from './sharp-covers'
 import { runSeriesOnline, folderNameOf, type OnlinePipelineContext, type OnlinePipelineResult } from './online-pipeline'
 import { useVolumeChecks } from './volume-checks'
@@ -1185,12 +1184,9 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   rememberRemoved.current = (seriesId) => {
     const series = latest.current.series.find((entry) => entry.id === seriesId)
     if (!series || !hasBackend()) return
-    const folderAbove = (path: string): string => path.split(/[\\/]+/).filter(Boolean).slice(0, -1).pop() ?? ''
     const remember = async (): Promise<void> => {
-      const source = series.downloadSource
-      const names = !source ? series.chapters.flatMap((chapter) => (series.web && chapter.absolutePath ? [folderAbove(chapter.absolutePath)] : []))
-        : await isDownloadFolder(source.folder) ? [source.name] : []
-      for (const name of new Set(names.filter(Boolean))) await window.mangaShelf.setDownloadMapping(name, removedNow())
+      const names = downloadNamesOf(series, await window.mangaShelf.getDownloadFolders())
+      for (const name of names) await window.mangaShelf.setDownloadMapping(name, removedNow())
     }
     if (series.downloadSource) handledImportRoots.current.delete(`download:${series.downloadSource.folder.toLowerCase()}:${series.downloadSource.name.toLowerCase()}`)
     void remember().catch((error) => console.error('The removal could not be remembered', error))

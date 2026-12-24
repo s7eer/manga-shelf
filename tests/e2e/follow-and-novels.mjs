@@ -307,4 +307,88 @@ ok(await page.evaluate(() => document.querySelector('.source-reader-image')?.nat
 await page.waitForTimeout(500)
 await shot(page, 'follow-8-offline-reader')
 await app.close()
+
+/* ---------- 6. a work the library has as a folder, a question that was closed, and works that were removed ---------- */
+silent = false
+const SECOND = resolve(ROOT, '.tmp/follow-userdata-2')
+const SHELF = resolve(ROOT, '.tmp/follow-shelf')
+const ARRIVALS = resolve(ROOT, '.tmp/follow-arrivals')
+for (const folder of [SECOND, SHELF, ARRIVALS]) { rmSync(folder, { recursive: true, force: true }); mkdirSync(folder, { recursive: true }) }
+const put = (root, work, number, pages = 2) => { const at = resolve(root, work, `Chapter ${number}`); mkdirSync(at, { recursive: true }); for (let page = 1; page <= pages; page++) writeFileSync(resolve(at, `00${page}.png`), scan) }
+const foldersOf = (work) => (existsSync(resolve(ARRIVALS, work)) ? readdirSync(resolve(ARRIVALS, work)).filter((name) => !name.startsWith('.')).sort().join() : '')
+const shelfNow = () => JSON.parse(readFileSync(resolve(SECOND, 'library.json'), 'utf8')).series.map((series) => `${series.title}: ${series.chapters.map((chapter) => chapter.key + chapter.variants.map((variant) => `+${variant.name}`).join('')).join()}`).sort().join(' | ')
+const settles = (wanted, ms) => until(() => { try { return shelfNow() === wanted } catch { return false } }, ms)
+put(SHELF, 'Silver Kilo', 1)
+put(SHELF, 'Silver Kilo', 2)
+writeFileSync(resolve(SECOND, 'sites.json'), readFileSync(resolve(USER_DATA, 'sites.json')))
+writeFileSync(resolve(SECOND, 'settings.json'), JSON.stringify({ gpuAcceleration: false, autoLookupOnline: false, webDownloadFolder: ARRIVALS, downloadFolders: [{ path: ARRIVALS, layout: 'series' }] }))
+writeFileSync(resolve(SECOND, 'library.json'), JSON.stringify({
+  version: 1, seriesCount: 1, progress: {}, read: {}, bookmarks: {}, followed: [], readerPrefs: { mode: 'spread', fit: 'height', zoom: 1 },
+  series: [{ id: 'kilo-1', title: 'Silver Kilo', rootPath: resolve(SHELF, 'Silver Kilo'), volumeMap: null, spreadOffset: false, readingDirection: 'rtl', addedAt: 1, chapters: [1, 2].map((number) => ({ key: String(number), number, label: `Chapter ${number}`, file: `Chapter ${number}`, kind: 'images', variants: [] })) }]
+}))
+const quick = { ...env, MANGA_SHELF_DOWNLOAD_DEBOUNCE: '150', MANGA_SHELF_DOWNLOAD_POLL: '400', MANGA_SHELF_DOWNLOAD_STABLE_MS: '900' }
+;({ app, page } = await launchApp({ userData: SECOND, env: quick }))
+await openSites(page)
+await chooseSite(page, 'My Site')
+await openWork(page, 'Silver Kilo')
+await until(async () => await page.locator('.source-chapter-dl.is-done').count() === 2, 5000)
+ok(await page.locator('.source-chapter-dl.is-done').count() === 2, 'the page of a work knows the chapters the library has in a folder of its name')
+await page.click('[data-testid=download-menu] > summary')
+ok(/^All that are missing \(2\)$/.test(await words(page, '[data-testid=download-all]')) && /^All 4, also those you have$/.test(await words(page, '[data-testid=download-again]')), 'Download offers what is missing, and all of it only by name')
+await shot(page, 'follow-10-same-name')
+await page.click('[data-testid=download-all]')
+await settles('Silver Kilo: 1,2,3,4')
+ok(shelfNow() === 'Silver Kilo: 1,2,3,4' && foldersOf('Silver Kilo') === 'Chapter 3,Chapter 4', `they join that series, and nothing is there twice (${shelfNow()} / ${foldersOf('Silver Kilo')})`)
+await until(async () => await page.locator('.source-chapter-dl.is-done').count() === 4, 5000)
+ok(await page.locator('.source-chapter-dl.is-done').count() === 4, 'and the page knows them all')
+
+/* another program writes a work whose name is only alike */
+const question = page.locator('#download-match-dialog[open]')
+put(ARRIVALS, 'Silver Kilo Returns', 1)
+await question.waitFor({ timeout: 15000 })
+await page.keyboard.press('Escape')
+put(ARRIVALS, 'Silver Kilo Returns', 2)
+await page.waitForTimeout(3500)
+ok(await question.count() === 0, 'a question that was closed does not come back with the next chapter')
+await page.click('[data-testid=notice] button:has-text("Choose now")')
+await question.waitFor({ timeout: 5000 })
+ok(/2 complete chapters are waiting/.test(await words(page, '#download-match-dialog')), '"Choose now" brings it back, with the chapter that came since')
+await page.click('[data-testid=download-match-confirm]')
+await settles('Silver Kilo Returns: 1,2 | Silver Kilo: 1,2,3,4')
+ok(shelfNow() === 'Silver Kilo Returns: 1,2 | Silver Kilo: 1,2,3,4', `a new work is a work of its own (${shelfNow()})`)
+
+/* both kinds of works are removed, one of them in the middle of its downloads */
+const remove = async (title) => {
+  await goHome(page)
+  await page.locator('.series-card').filter({ has: page.getByText(title, { exact: true }) }).first().click()
+  await page.click('[data-focus-key=series-settings]')
+  await page.click('button:has-text("Remove from library")')
+  await page.click('.settings-actions .reader-control.danger')
+}
+await openSites(page)
+await openWork(page, 'Silver Lima')
+slow = 300
+await page.click('[data-testid=download-menu] > summary')
+await page.click('[data-testid=download-all]')
+await until(() => foldersOf('Silver Lima').includes('Chapter 1'))
+await remove('Silver Lima')
+await remove('Silver Kilo Returns')
+await page.waitForTimeout(4000)
+slow = 0
+ok(shelfNow() === 'Silver Kilo: 1,2,3,4' && !foldersOf('Silver Lima').includes('Chapter 4'), `what is removed is gone, and its downloads stop (${shelfNow()} / ${foldersOf('Silver Lima')})`)
+await app.close()
+;({ app, page } = await launchApp({ userData: SECOND, env: quick }))
+await page.waitForSelector('.series-card')
+await page.waitForTimeout(5000)
+ok(shelfNow() === 'Silver Kilo: 1,2,3,4', `it stays away after the next start (${shelfNow()})`)
+await shot(page, 'follow-11-removed')
+await app.close()
+put(ARRIVALS, 'Silver Kilo Returns', 3)
+;({ app, page } = await launchApp({ userData: SECOND, env: quick }))
+await page.waitForSelector('.series-card')
+await question.waitFor({ timeout: 8000 }).catch(() => {})
+if (await page.locator('#download-match-dialog[open]').count()) await page.click('[data-testid=download-match-confirm]')
+await settles('Silver Kilo Returns: 1,2,3 | Silver Kilo: 1,2,3,4')
+ok(shelfNow() === 'Silver Kilo Returns: 1,2,3 | Silver Kilo: 1,2,3,4', `a chapter that came while the app was closed brings a removed work back (${shelfNow()})`)
+await app.close()
 server.close()
