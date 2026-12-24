@@ -1,4 +1,16 @@
 import { nativeImage } from 'electron'
+import { imageSize } from '../shared/image-size'
+
+/** Opening a picture takes four bytes for each dot. This is the largest cover seen on a site (6400 x 9188). */
+const MOST_DOTS = 60_000_000
+
+/** A copy of a JPEG or PNG no wider than `width`; null when it cannot be opened (Electron's own reader knows no WebP). */
+export function shrinkPicture(bytes: Uint8Array, width: number): Uint8Array | null {
+  const size = imageSize(bytes)
+  if (!size || size.width * size.height > MOST_DOTS) return null
+  const image = nativeImage.createFromBuffer(Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength))
+  return image.isEmpty() ? null : new Uint8Array(image.resize({ width, quality: 'better' }).toJPEG(86))
+}
 
 /** Wide enough for the largest place a cover is shown (the picture at the top of Home). */
 const COVER_WIDTH = 1400

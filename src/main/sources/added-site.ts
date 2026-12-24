@@ -4,7 +4,7 @@
  * many image hosts answer an empty picture without it.
  */
 import { LookupError } from '../lookup'
-import { BaseConnector, type SourceConnectorOptions } from './base'
+import { BaseConnector, pageSizes, type SourceConnectorOptions } from './base'
 import { chapterListPages, findChapters, findDetails, findWorks, isHumanCheck, missingChapters, readPages } from './structure'
 import type { PagePurpose, SiteDefinition } from '../../shared/sites'
 import type { SourceChapter, SourceChapterPages, SourceInfo, SourceListing, SourceMangaDetails, SourceMangaSummary } from '../../shared/sources'
@@ -149,10 +149,11 @@ export class AddedSiteConnector extends BaseConnector {
 
   async chapterPages(chapterUrl: string): Promise<SourceChapterPages> {
     const found = readPages(await this.page(chapterUrl, 'chapter'), chapterUrl)
-    if (!this.render || this.site.recipe.render.includes('chapter') || (!found.partial && found.images.length >= 3)) return { chapterUrl, images: found.images }
+    if (!this.render || this.site.recipe.render.includes('chapter') || (!found.partial && found.images.length >= 3)) return { chapterUrl, images: found.images, ...pageSizes(found.sizes) }
     // Some images load only while reading: let the hidden browser read to the end.
-    const complete = readPages(await this.page(chapterUrl, 'chapter', true), chapterUrl).images
-    return { chapterUrl, images: complete.length > found.images.length ? complete : found.images }
+    const complete = readPages(await this.page(chapterUrl, 'chapter', true), chapterUrl)
+    const { images, sizes } = complete.images.length > found.images.length ? complete : found
+    return { chapterUrl, images, ...pageSizes(sizes) }
   }
 
   /** Holes in a work's list, for the check. */

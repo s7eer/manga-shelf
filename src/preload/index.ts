@@ -32,7 +32,7 @@ import type { NovelText, NovelTranslateReply, NovelTranslation } from '../shared
 import type { TranslatePrefs } from '../shared/translate-prefs'
 import type { ChapterTranslation, TranslateReply, TranslationSample, TranslatorStatus } from '../shared/translate'
 import type { SiteCheck, SiteInfo, SiteStep, SiteStepState } from '../shared/sites'
-import type { SourceInfo, SourceListing, SourceMangaDetails, SourceChapterPages, SourceDownloadJobState, SourceDownloadRequest } from '../shared/sources'
+import type { PictureSize, SourceInfo, SourceListing, SourceMangaDetails, SourceChapterPages, SourceDownloadJobState, SourceDownloadRequest } from '../shared/sources'
 
 const api: MangaShelfApi = {
   pickFolder: (purpose) => ipcRenderer.invoke('dialog:pick-folder', purpose) as Promise<string | null>,
@@ -218,8 +218,8 @@ const api: MangaShelfApi = {
   searchSource: (sourceId, query) =>
     ipcRenderer.invoke('sources:search', sourceId, query) as Promise<LookupResult<SourceListing>>,
   sourceManga: (sourceId, url) => ipcRenderer.invoke('sources:manga', sourceId, url) as Promise<LookupResult<SourceMangaDetails>>,
-  sourceChapterPages: (sourceId, chapterUrl) =>
-    ipcRenderer.invoke('sources:chapter-pages', sourceId, chapterUrl) as Promise<LookupResult<SourceChapterPages>>,
+  sourceChapterPages: (sourceId, chapterUrl, fresh) =>
+    ipcRenderer.invoke('sources:chapter-pages', sourceId, chapterUrl, fresh) as Promise<LookupResult<SourceChapterPages>>,
   checkSite: (address) => ipcRenderer.invoke('sites:check', address) as Promise<SiteCheck>,
   onSiteCheckStep: (listener) => {
     const handler = (_event: unknown, step: SiteStep, state: SiteStepState) => listener(step, state)
@@ -238,6 +238,14 @@ const api: MangaShelfApi = {
     return () => ipcRenderer.removeListener('sites:changed', handler)
   },
   sourceImage: (url) => ipcRenderer.invoke('sources:image', url) as Promise<LookupResult<string>>,
+  wantPictures: (now, next) => ipcRenderer.send('sources:want-pictures', now, next),
+  onPictureSize: (listener) => {
+    const handler = (_event: unknown, size: PictureSize) => listener(size)
+    ipcRenderer.on('sources:picture-size', handler)
+    return () => ipcRenderer.removeListener('sources:picture-size', handler)
+  },
+  getSitePictureStats: () => ipcRenderer.invoke('sources:picture-stats') as Promise<EnhanceCacheStats>,
+  clearSitePictures: () => ipcRenderer.invoke('sources:clear-pictures') as Promise<EnhanceCacheStats>,
   downloadSourceChapter: (request: SourceDownloadRequest) =>
     ipcRenderer.invoke('source:download-chapter', request) as Promise<SourceDownloadJobState>,
   listSourceDownloads: () => ipcRenderer.invoke('source:download-list') as Promise<SourceDownloadJobState[]>,

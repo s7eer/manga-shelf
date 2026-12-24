@@ -26,6 +26,8 @@ import { PageBrowser } from './sources/page-browser'
 import { SiteManager } from './sites'
 import { isPublicHost, registerSiteIpc } from './site-ipc'
 import { SourceDownloadManager } from './source-downloads'
+import { registerWebPictures } from './web-pictures-ipc'
+import { RANK } from './web-pictures'
 import type { SourceId } from '../shared/sources'
 import { MANGADEX_MIN_INTERVAL_MS, type MangaDexFillInput, type MangaDexSplitInput } from '../shared/mangadex'
 import { isPathInside, resolveUpscalerLocation, UpscalerEngine } from './upscaler'
@@ -85,7 +87,11 @@ const fakeSite = app.isPackaged ? undefined : process.env.MANGA_SHELF_FAKE_SITE 
 
 /** Requests of the web sources. MANGA_SHELF_SOURCES_OFF keeps offline suites and an offline launch off the network. */
 const siteFetch = async (url: string, init: RequestInit): Promise<Response> => {
-  if (fakeSite && /(?:^|-)fake-site\.com$/.test(new URL(url).hostname)) return net.fetch(url.replace(/^https:\/\/[^/]+/, fakeSite), { method: init.method, body: init.body, signal: init.signal, cache: 'no-store' })
+  if (fakeSite && /(?:^|-)fake-site\.com$/.test(new URL(url).hostname)) {
+    // The site's own greeting names an address this computer does not have; only what asks for the rest of a picture goes along.
+    const rest = Object.fromEntries(Object.entries(init.headers ?? {}).filter(([name]) => /^(?:if-)?range$/i.test(name)))
+    return net.fetch(url.replace(/^https:\/\/[^/]+/, fakeSite), { method: init.method, body: init.body, signal: init.signal, headers: rest, cache: 'no-store' })
+  }
   if (process.env.MANGA_SHELF_SOURCES_OFF === '1') throw new TypeError('fetch failed', { cause: { code: 'ENOTFOUND' } })
   return net.fetch(url, { ...init, cache: 'no-store' })
 }
@@ -1443,11 +1449,11 @@ function registerSourceIpc(): void {
     })
   )
 
-  ipcMain.handle('sources:chapter-pages', (_event, raw: unknown, url: unknown) =>
+  ipcMain.handle('sources:chapter-pages', (_event, raw: unknown, url: unknown, fresh: unknown) =>
     guard(async () => {
       const target = typeof url === 'string' ? url.trim() : ''
       if (!target) return { ok: false, error: 'not-found', message: 'No chapter was given to open.' } satisfies LookupResult<never>
-      return sourceService.chapterPages(typeof raw === 'string' ? raw : '', target)
+      return sourceService.chapterPages(typeof raw === 'string' ? raw : '', target, fresh === true)
     })
   )
 
@@ -1607,6 +1613,10 @@ if (!hasInstanceLock) {
         timeoutMs: envNumber('MANGA_SHELF_SOURCES_TIMEOUT_MS', 20_000)
       }
       sourceService = new SourceService({ connectors: createSourceConnectors(siteOptions) })
+      registerWebPictures(ipcMain, {
+        userData, service: sourceService, backoffMs: siteOptions.backoffMs,
+        tellSize: (size) => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('sources:picture-size', size) }
+      })
       siteManager = new SiteManager({
         file: join(userData, 'sites.json'),
         service: sourceService,
@@ -1623,7 +1633,7 @@ if (!hasInstanceLock) {
           const result = await sourceService.chapterPages(sourceId, chapterUrl)
           return result.ok ? { ok: true, images: result.value.images } : { ok: false, message: result.message }
         },
-        fetchImage: (url) => sourceService.fetchImageBytes(url),
+        fetchImage: (url) => sourceService.fetchImageBytes(url, RANK.download),
         onJobs: (jobs) => {
           for (const win of BrowserWindow.getAllWindows()) {
             if (!win.isDestroyed()) win.webContents.send('source:download-event', jobs)
@@ -1726,7 +1736,7 @@ if (!hasInstanceLock) {
         contentSecurityPolicy: CSP,
         isAllowedFile,
         // manga://web/ proxies one image from a web source through its connector.
-        fetchWebImage: (url) => sourceService.webImageResponse(url),
+        fetchWebImage: (url, wanted) => sourceService.webImageResponse(url, wanted),
         webImageHosts: () => sourceService.webImageHosts()
       })
 

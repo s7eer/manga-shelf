@@ -2,8 +2,8 @@
  * SourceService: the app-facing layer over connectors.
  *
  *  - Wraps every call in a LookupResult so the renderer never sees a throw.
- *  - Keeps a short-lived in-memory cache of manga details (opening the same
- *    work twice within the TTL should not hit the site twice).
+ *  - Keeps a short-lived in-memory cache of manga details and of chapters' page
+ *    lists (opening the same one twice within the TTL should not hit the site twice).
  *  - Routes image downloads to the connector whose site hosts the URL, so
  *    referer-sensitive images still go through working plumbing.
  *
@@ -18,10 +18,14 @@ import type {
   SourceMangaDetails
 } from '../../shared/sources'
 import { isPornTitle, isPornWork } from '../content-filter'
+import type { WebPictures } from '../web-pictures'
 import type { SourceConnector } from './base'
 
 const DEFAULT_CACHE_TTL_MS = 5 * 60_000
 const DEFAULT_MAX_CACHE_ENTRIES = 50
+/** Some sites hand out page addresses that stop working after a quarter of an hour. */
+const PAGES_TTL_MS = 10 * 60_000
+const MAX_PAGE_LISTS = 20
 
 export interface SourceServiceOptions {
   connectors: SourceConnector[]
@@ -36,6 +40,9 @@ export class SourceService {
   private readonly cacheTtlMs: number
   private readonly maxCacheEntries: number
   private readonly cache = new Map<string, { at: number; value: SourceMangaDetails }>()
+  private readonly pageLists = new Map<string, { at: number; value: SourceChapterPages }>()
+  /** Fetches and keeps the pictures (web-pictures.ts). Without it each one is fetched anew, as the unit tests do. */
+  pictures: WebPictures | null = null
   /** Image hosts seen in a site's own answers, so its pictures load through that site. */
   private readonly imageHosts = new Map<string, SourceConnector>()
 
@@ -55,7 +62,7 @@ export class SourceService {
     const old = this.connectors.get(id)
     this.connectors.delete(id)
     for (const [host, connector] of this.imageHosts) if (connector === old) this.imageHosts.delete(host)
-    for (const key of this.cache.keys()) if (key.startsWith(`${id}:`)) this.cache.delete(key)
+    for (const kept of [this.cache, this.pageLists]) for (const key of kept.keys()) if (key.startsWith(`${id}:`)) kept.delete(key)
   }
 
   /** Followed works show their covers before anything else was asked of their site. */
@@ -131,19 +138,39 @@ export class SourceService {
     return result
   }
 
-  async chapterPages(sourceId: string, chapterUrl: string): Promise<LookupResult<SourceChapterPages>> {
+  /** `fresh`: ask the site even when the list is known, because its pages did not load. */
+  async chapterPages(sourceId: string, chapterUrl: string, fresh = false): Promise<LookupResult<SourceChapterPages>> {
     const connector = this.connector(sourceId)
     if (!connector) return lookupFailure('not-found')
+    const key = `${sourceId}:${chapterUrl}`
+    const known = this.pageLists.get(key)
+    if (known && !fresh && Date.now() - known.at < PAGES_TTL_MS) return { ok: true, value: known.value }
     return this.run(async () => {
       const pages = await connector.chapterPages(chapterUrl)
       this.noteImages(connector, pages.images)
+      this.pageLists.delete(key)
+      if (pages.images.length) this.pageLists.set(key, { at: Date.now(), value: pages })
+      if (this.pageLists.size > MAX_PAGE_LISTS) this.pageLists.delete(this.pageLists.keys().next().value!)
       return pages
     })
   }
 
-  /** One image (cover or chapter page) fetched through the site's connector. */
-  async fetchImageBytes(url: string): Promise<{ bytes: Uint8Array; contentType: string } | null> {
+  /** One request for an image, sent the way its site wants it. */
+  openImage(url: string, request: { signal: AbortSignal; headers?: Record<string, string> }): Promise<Response> {
+    const connector = this.connectorForHost(url)
+    if (!connector?.openImage) return Promise.reject(new LookupError('not-found'))
+    return connector.openImage(url, request)
+  }
+
+  /** What names an image, even when its site hands it out under another address each time. */
+  pictureName(url: string): string {
+    return this.connectorForHost(url)?.pictureName?.(url) ?? url
+  }
+
+  /** One image (cover or chapter page) fetched through the site's connector. `rank` = its place in the line. */
+  async fetchImageBytes(url: string, rank?: number): Promise<{ bytes: Uint8Array; contentType: string } | null> {
     if (!/^https?:\/\//i.test(url)) return null
+    if (this.pictures) return this.pictures.bytes(url, rank)
     const connector = this.connectorForHost(url)
     if (!connector?.fetchImage) return null
     return connector.fetchImage(url)
@@ -202,8 +229,13 @@ export class SourceService {
     return [...hosts]
   }
 
-  /** Fetch one remote image as a Response, for the manga://web/ protocol host. */
-  async webImageResponse(url: string): Promise<Response> {
+  /**
+   * One remote image as a Response, for the manga://web/ protocol host. `mayAsk` is false for a host no site has named
+   * yet (after a restart): then only a picture that was fetched before is given, else null.
+   */
+  async webImageResponse(url: string, options: { width?: number; mayAsk?: boolean } = {}): Promise<Response | null> {
+    if (this.pictures) return this.pictures.response(url, options)
+    if (options.mayAsk === false) return null
     const connector = this.connectorForHost(url)
     if (!connector?.fetchImage) throw new LookupError('not-found')
     const { bytes, contentType } = await connector.fetchImage(url)
@@ -226,6 +258,9 @@ export class SourceService {
       }
       const known = this.imageHosts.get(host)
       if (known) return known
+      for (const connector of this.connectors.values()) {
+        if (connector.imageHostSuffixes.some((suffix) => host === suffix || host.endsWith(`.${suffix}`))) return connector
+      }
     } catch {
       /* fall through to the first connector */
     }

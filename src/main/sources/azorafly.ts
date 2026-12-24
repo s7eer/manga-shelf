@@ -39,6 +39,8 @@ import {
   decodeHtmlEntities,
   firstText,
   isRealImageUrl,
+  pageSizes,
+  statedSize,
   type SourceConnectorOptions
 } from './base'
 import type {
@@ -177,9 +179,12 @@ export class AzoraConnector extends BaseConnector {
     // link. Page files are named with plain numbers ("1.jpg"), which separates
     // them from covers and site art (uuid names).
     const candidates: string[] = []
+    const stated = new Map<string, ReturnType<typeof statedSize>>()
     for (const match of html.matchAll(/<img[^>]*>/g)) {
-      const src = attr(match[0], 'src')
-      if (src) candidates.push(src.trim())
+      const src = attr(match[0], 'src')?.trim()
+      if (!src) continue
+      candidates.push(src)
+      stated.set(src, statedSize(attr(match[0], 'width'), attr(match[0], 'height')))
     }
     for (const match of html.matchAll(/<link[^>]*>/g)) {
       const tag = match[0]
@@ -200,7 +205,7 @@ export class AzoraConnector extends BaseConnector {
         images.push(url)
       }
     }
-    return { chapterUrl, images }
+    return { chapterUrl, images, ...pageSizes(images.map((url) => stated.get(url) ?? null)) }
   }
 
   /**
