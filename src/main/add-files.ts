@@ -89,8 +89,9 @@ function titleOfFolder(scan: ScanResult): string {
   if (!isEditionName(own)) return own
   const titles = readNames(filesIn(scan).map((name) => ({ name, kind: 'text' }))).map((read) => read.title)
   const said = titles.every((title) => sameTitle(title, titles[0])) ? titles[0] : ''
+  if (said && (isFormName(own) || sameTitle(said, own))) return said
   const work = said || basename(dirname(scan.rootPath))
-  return said && isFormName(own) ? said : work ? `${work} (${own})` : own
+  return work ? `${work} (${own})` : own
 }
 
 /** The files and picture folders a scan is made of, by their names in its folder. */
