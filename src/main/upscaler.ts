@@ -189,6 +189,18 @@ export function isPathInside(directory: string, candidate: string): boolean {
  */
 export const isPlainPath = (path: string): boolean => /^[\x20-\x7e]+$/.test(path)
 
+/** What a crash left behind in the app's own place for temporary pages: folders with our names that nothing has touched for a day. */
+async function clearOldFolders(root: string): Promise<void> {
+  const yesterday = Date.now() - 24 * 60 * 60_000
+  for (const name of await fsp.readdir(root).catch(() => [] as string[])) {
+    if (!/^(?:pages|probe)-[A-Za-z0-9]{6}$/.test(name)) continue
+    const folder = join(root, name)
+    // lstat: a link with such a name is not ours, and nothing is deleted through it.
+    const stat = await fsp.lstat(folder).catch(() => null)
+    if (stat?.isDirectory() && stat.mtimeMs < yesterday) await fsp.rm(folder, { recursive: true, force: true }).catch(() => {})
+  }
+}
+
 /** Moves a finished page, also to another drive; it appears under its name only when it is whole. */
 async function movePage(from: string, to: string): Promise<void> {
   try {
@@ -533,6 +545,7 @@ export class UpscalerEngine {
   private cachedStatus: UpscalerStatus | null = null
   private cachedAt = 0
   private detecting: Promise<UpscalerStatus> | null = null
+  private readonly cleared = new Set<string>()
 
   constructor(options: UpscalerEngineOptions) {
     this.executable = options.executable
@@ -613,6 +626,8 @@ export class UpscalerEngine {
     for (const root of roots) {
       try {
         await fsp.mkdir(root, { recursive: true })
+        if (!this.cleared.has(root)) await clearOldFolders(root)
+        this.cleared.add(root)
         return await fsp.mkdtemp(join(root, 'pages-'))
       } catch (error) {
         last = error

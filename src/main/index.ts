@@ -4,7 +4,7 @@ import { promises as fsp } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve, sep } from 'node:path'
 import { installProtocol, registerScheme } from './protocol'
-import { LibraryStore, parseStoredLibrary, prepareLibraryForSave, directoryExists } from './library-store'
+import { LibraryStore, parseStoredLibrary, prepareLibraryForSave } from './library-store'
 import { dataFolderProblem } from './data-folder'
 import { cleanupStorage } from './fs-safe'
 import { isValidSettingsText, mostlyVisible, SettingsStore } from './settings-store'
@@ -15,7 +15,7 @@ import { CoverStore } from './covers'
 import { listPages } from './pages'
 import { AutoImporter } from './auto-import'
 import { watchFolder, type FolderWatch } from './folder-watch'
-import { FolderLookout } from './folder-lookout'
+import { FolderLookout, foldersAway } from './folder-lookout'
 import { detectDownloadLayout, DownloadWatcher } from './download-watch'
 import { OnlineLookup, classifyError } from './lookup'
 import { fixtureFetcher } from './lookup-fixtures'
@@ -154,7 +154,7 @@ const allowedRoots = new Set<string>()
 const libraryRoots = new Set<string>()
 const rootWatchers = new Map<string, { watcher: FolderWatch; rootPath: string; timer?: NodeJS.Timeout }>()
 /** The library whose folders are watched, and those folders, whether they are there or not. */
-let tracked: { library: Library; roots: Map<string, string> } | null = null
+let watched: { library: Library; roots: Map<string, string> } | null = null
 
 const rootKey = (path: string) => {
   const full = resolve(path).toLowerCase()
@@ -225,8 +225,10 @@ const trackRoots = (library: Library) => {
     rootWatchers.delete(key)
   }
   if (!watchFolders) return
+  watched = { library, roots }
   for (const [key, rootPath] of roots) {
-    if (rootWatchers.has(key)) continue
+    // This runs with every save: a folder that is not there is left to the lookout.
+    if (rootWatchers.has(key) || folderLookout.isAway(rootPath)) continue
     const tell = () => {
       if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('library:folder-changed', rootPath)
     }
@@ -240,18 +242,16 @@ const trackRoots = (library: Library) => {
       clearTimeout(rootWatchers.get(key)?.timer)
       rootWatchers.delete(key)
       tell()
-      folderLookout.watch()
+      folderLookout.lookFor([rootPath])
     })
-    if (watcher) rootWatchers.set(key, { watcher, rootPath })
+    rootWatchers.set(key, { watcher, rootPath })
   }
-  tracked = { library, roots }
-  folderLookout.watch()
 }
-/** A drive that is plugged in after the start, or comes back, is noticed here: nothing else can watch a folder that is not there. */
+/** A drive that is plugged in after the start, or comes back, is noticed here: nothing can watch a folder that is not there. */
 const folderLookout: FolderLookout = new FolderLookout({
-  unwatched: () => [...(tracked?.roots ?? [])].filter(([key]) => !rootWatchers.has(key)).map(([, rootPath]) => rootPath),
-  changed: (folders) => {
-    if (tracked) trackRoots(tracked.library)
+  wanted: (folder) => !!watched?.roots.has(rootKey(folder)),
+  found: (folders) => {
+    if (watched) trackRoots(watched.library)
     for (const rootPath of folders) if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('library:folder-changed', rootPath)
   },
   everyMs: envNumber('MANGA_SHELF_LOOK_AGAIN_MS', 15_000)
@@ -384,9 +384,11 @@ function focusMainWindow(): void {
 
 /** Root paths that are missing now; the shelf marks those series instead of showing a raw 404. */
 async function missingSeriesFor(library: Library): Promise<string[]> {
-  const checks = await Promise.all(library.series.map(async (series) =>
-    series.web || (await directoryExists(series.rootPath)) ? null : series.id))
-  return checks.filter((id): id is string => id !== null)
+  const own = library.series.filter((series) => !series.web)
+  // The shelf does not wait longer than this for a share that is asleep: the lookout tells when it has answered.
+  const away = await foldersAway(own.map((series) => series.rootPath), 3000)
+  folderLookout.lookFor(away)
+  return own.filter((series) => away.has(series.rootPath)).map((series) => series.id)
 }
 
 /** A disconnected network share must return control to the dialog instead of freezing it. */
@@ -835,13 +837,15 @@ function registerIpc({ updates, openRelease }: UpdateRuntime): void {
 
   ipcMain.handle('library:load', async () => {
     try {
-      const loaded = store.load()
+      const loaded = store.loadForWindow()
+      // First what is missing, then what is watched: a share that is gone is not asked again for every work on it.
+      const missingSeries = await missingSeriesFor(loaded.library)
       trackRoots(loaded.library)
       sourceService.noteFollowed(loaded.library.followed)
       return {
         library: loaded.library,
         thumbnails: thumbnails.list(),
-        missingSeries: await missingSeriesFor(loaded.library),
+        missingSeries,
         notice: [loaded.notice, settings.takeNotice()].filter(Boolean).join(' ') || undefined,
         recovery: loaded.recovery
       }
@@ -922,6 +926,9 @@ function registerIpc({ updates, openRelease }: UpdateRuntime): void {
     if (typeof id !== 'string') throw new Error('No copy was chosen.')
     try {
       trackRoots(store.goBackTo(id))
+      // What could not be saved when the window was closed belongs to the library before this one.
+      pendingFinalSave = null
+      finalSaveError = null
     } catch (error) {
       throw new Error(describeError(error))
     }

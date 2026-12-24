@@ -292,7 +292,8 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       return () => { cancelled = true }
     }
 
-    blocked.current = false
+    // What changes until the library has arrived belongs to the one before it.
+    blocked.current = true
     void window.mangaShelf.loadLibrary().then(({ library: loaded, thumbnails, missingSeries: missing, notice, recovery: blockedRecovery }) => {
       if (cancelled) return
       setKnownThumbnails(thumbnails)
@@ -409,9 +410,18 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       await sleep(50)
     }
     if (!blocked.current && savedRevision.current !== revision.current) throw new Error('Your latest changes could not be saved, so nothing was changed.')
-    await window.mangaShelf.goBackToLibraryCopy(id)
+    const wasBlocked = blocked.current
+    blocked.current = true
+    try {
+      await window.mangaShelf.goBackToLibraryCopy(id)
+    } catch (error) {
+      blocked.current = wasBlocked
+      flush()
+      throw error
+    }
     finishRecoveryChoice()
-  }, [runSave, finishRecoveryChoice])
+    blocked.current = true
+  }, [runSave, flush, finishRecoveryChoice])
 
   // The quit-time save failed and the user chose to keep the app open. Make
   // the in-window save-error notice visible so Retry is one click away.

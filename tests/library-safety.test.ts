@@ -273,9 +273,11 @@ describe('going back to an older copy', () => {
     const waiting = store.save(library(series('late')))
     store.goBackTo(copy.id)
     await waiting
-    // The window has not loaded it yet: what it still holds must not be written over it.
-    await expect(store.save(library(series('late')))).rejects.toThrow(/older copy/)
+    // The window has not loaded it yet: what it still holds must not be written over it,
+    // also when somebody else (the enlarging queue) reads the library in between.
     store.load()
+    await expect(store.save(library(series('late')))).rejects.toThrow(/older copy/)
+    store.loadForWindow()
     const now = new LibraryStore(dir).load().library
     expect(now.series.map((entry) => entry.id)).toEqual(['s1', 's2'])
     expect(now.read.s1).toEqual(['1', '2'])
@@ -283,7 +285,7 @@ describe('going back to an older copy', () => {
     // The way back is in the same list.
     const back = store.listCopies().find((entry) => entry.why === 'replaced')!
     store.goBackTo(back.id)
-    expect(store.load().library.series.map((entry) => entry.id)).toEqual(['s3'])
+    expect(store.loadForWindow().library.series.map((entry) => entry.id)).toEqual(['s3'])
     // And saving goes on.
     await store.save(library(series('s3'), series('s4')))
     expect(saved(dir).series).toHaveLength(2)
