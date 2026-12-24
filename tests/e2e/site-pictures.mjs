@@ -1,7 +1,7 @@
 // Pictures from a site that is slow, silent, broken or far too generous: what the reader sees, and what the site is asked
 // for. A made-up site on this computer answers as fake-site.com and notes every request.
 import { createServer } from 'node:http'
-import { mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { drawPng } from './fixtures.mjs'
 import { launchApp, openSettings, ROOT, shot } from './harness.mjs'
@@ -30,7 +30,7 @@ let hugeWebp = Buffer.alloc(0)
 let unreachable = false
 
 let asked = []
-/** What goes wrong with a picture: 'silent', 'words' (a web page instead), 'gone', 'half' (the line breaks). Once, unless it stays. */
+/** What goes wrong with a picture: 'silent', 'words' (a web page instead), 'gone', 'half' (the line breaks), 'late' (after 2.5 s). Once, unless it stays. */
 const trouble = new Map()
 /** Bytes sent every 25 ms; 0 = all at once. */
 let pace = 0
@@ -65,7 +65,7 @@ const server = createServer((request, response) => {
       note.end = Date.now()
       response.end()
     }
-    return step()
+    return wrong?.what === 'late' ? setTimeout(step, 2500) : step()
   }
   if (path === '/') return html(works.map((work) => `<div><a href="/comic/${work.slug}/"><img ${coverOf(work)} alt="${work.title}"></a><h3><a href="/comic/${work.slug}/">${work.title}</a></h3></div>`).join(''))
   const work = works.find((entry) => entry.slug === slug)
@@ -78,7 +78,8 @@ const definition = { id: 'custom:fake-site.com', name: 'Fake Site', baseUrl: 'ht
 writeFileSync(resolve(USER_DATA, 'sites.json'), JSON.stringify({ version: 1, sites: [definition], hidden: [] }))
 const env = {
   MANGA_SHELF_FAKE_SITE: `http://127.0.0.1:${server.address().port}`, MANGA_SHELF_SOURCES_OFF: '1', MANGA_SHELF_SOURCES_MIN_INTERVAL_MS: '0',
-  MANGA_SHELF_SOURCES_BACKOFF_MS: '200', MANGA_SHELF_PICK_WEB_DOWNLOAD: DOWNLOADS, MANGA_SHELF_MACHINE: '16 32 card'
+  MANGA_SHELF_SOURCES_BACKOFF_MS: '200', MANGA_SHELF_PICK_WEB_DOWNLOAD: DOWNLOADS, MANGA_SHELF_MACHINE: '16 32 card',
+  MANGA_SHELF_FAKE_CLAUDE: resolve(ROOT, 'tests/fixtures/fake-claude.mjs'), ANTHROPIC_API_KEY: 'must-not-be-used'
 }
 
 /* ---------- the app ---------- */
@@ -173,6 +174,41 @@ await nap(1500)
 ok(asked.length === after && pictures('chapter-6/').every(({ end }) => end !== null), 'a chapter that was left is not fetched any further')
 pace = 0
 
+/* ---------- going somewhere else while a turn waits ---------- */
+const slideTo = (number) => page.evaluate((to) => { const input = document.querySelector('.page-scrubber-input'); input.value = String(to); input.dispatchEvent(new Event('input', { bubbles: true })); input.dispatchEvent(new Event('change', { bubbles: true })) }, number)
+await page.keyboard.press('Escape')
+for (const chapter of [1, 2]) for (const number of [3, 4]) trouble.set(`/scans/silver-golf/chapter-${chapter}/${number}.png`, { what: 'late', stays: true })
+await page.click('.work:has-text("Silver Golf")')
+await openChapter(1)
+await whole('1,2')
+await page.keyboard.press('ArrowLeft')
+await nap(400)
+await slideTo(11)
+ok(await whole('11,12') !== null, 'the slider goes to page 11 while a turn waits for its pages')
+const onwards = Date.now()
+await page.keyboard.press('ArrowRight')
+ok(await whole('9,10', 1500) !== null, `and the next turn goes from there at once (${Date.now() - onwards} ms)`)
+await nap(4500)
+ok(await spread() === '9,10', `the turn that waited does not take the reader back (${await spread()})`)
+await leave()
+await openChapter(2)
+await whole('1,2')
+await page.keyboard.press('ArrowLeft')
+await nap(400)
+await page.keyboard.press('n')
+await page.waitForFunction(() => document.querySelector('#source-reader-title')?.textContent === 'Chapter 3')
+await whole('1,2')
+await nap(4500)
+ok(await spread() === '1,2', `nor does it turn pages in the chapter that was opened meanwhile (${await spread()})`)
+const place = Object.values(JSON.parse(readFileSync(resolve(USER_DATA, 'library.json'), 'utf8')).progress).sort((a, b) => b.updatedAt - a.updatedAt)[0]
+ok(place?.chapterKey === '3' && place.page === 2, `and the place that is kept is the one on screen (chapter ${place?.chapterKey}, page ${place?.page})`)
+trouble.clear()
+await leave()
+await page.keyboard.press('Escape')
+await page.click('.work:has-text("Silver Alpha")')
+await page.waitForSelector('.source-chapter-open')
+asked = []
+
 /* ---------- trouble ---------- */
 trouble.set('/scans/silver-alpha/chapter-8/3.png', { what: 'silent' })
 await openChapter(8)
@@ -180,6 +216,10 @@ await whole('1,2')
 await page.keyboard.press('ArrowLeft')
 const silent = await whole('3,4')
 ok(silent > 1000 && silent < 5000 && pictures('chapter-8/3.png').length === 2, `a picture the site never answers for is asked for again by itself (${silent} ms)`)
+/** The rest of the chapter comes in while the person looks at the page. */
+const cameIn = () => new Set(pictures('chapter-8/').filter(({ end, dropped }) => end && !dropped).map(({ path }) => path)).size
+for (let turn = 0; turn < 60 && cameIn() < PAGES; turn++) await nap(100)
+ok(cameIn() === PAGES, `and the pages after it come in meanwhile (${cameIn()} of ${PAGES})`)
 await leave()
 
 trouble.set('/scans/silver-alpha/chapter-3/1.png', { what: 'half' })
@@ -212,6 +252,14 @@ await leave()
 trouble.set('/scans/silver-alpha/chapter-7/1.png', { what: 'gone', stays: true })
 await openChapter(7)
 await page.waitForSelector('[data-testid=page-failed]')
+await page.locator('#spread .page-button[data-page="1"]').click({ button: 'right' })
+await page.click('[data-testid=page-copy]')
+const notice = await page.waitForSelector('.notice', { timeout: 5000 }).then((element) => element.textContent(), () => null)
+ok(notice === 'This page could not be loaded.', `copying a page that is not there says so in plain words: ${notice}`)
+await page.click('#translate')
+const note = await page.waitForSelector('.translate-note:has-text("Try again")', { timeout: 8000 }).then((element) => element.textContent(), () => null)
+ok(/^Page 1 could not be loaded\./.test(note ?? ''), `and so does translating it: ${note}`)
+await page.click('.translate-note button:has-text("Close")')
 trouble.clear()
 await page.click('[data-testid=page-failed] .reader-control')
 ok(await whole('1,2') !== null && await spread() === '1,2', 'the words on the page itself can be pressed too, without turning it')
@@ -276,6 +324,16 @@ await page.click('[data-testid=topbar-browse]')
 await page.click('[data-testid=site-reading] .row:has-text("Silver Alpha")')
 const alone = await whole('1,2')
 ok(alone !== null, `a chapter that was opened before can be read while its site cannot be reached (${alone} ms)`)
+await page.waitForTimeout(700)
+await app.close()
+const weeksAgo = Date.now() / 1000 - 21 * 86_400
+for (const name of readdirSync(resolve(USER_DATA, 'web-chapters'))) utimesSync(resolve(USER_DATA, 'web-chapters', name), weeksAgo, weeksAgo)
+;({ app, page } = await launchApp({ userData: USER_DATA, env }))
+page.on('pageerror', (error) => errors.push(error.message))
+await page.click('[data-testid=topbar-browse]')
+await page.click('[data-testid=site-reading] .row:has-text("Silver Alpha")')
+const weeksLater = await whole('1,2')
+ok(weeksLater !== null, `also three weeks later (${weeksLater} ms)`)
 unreachable = false
 await page.keyboard.press('Escape')
 
@@ -300,6 +358,13 @@ ok(await isLight(), 'light mode turns itself on for four processors, 8 GB and no
 await openSite()
 await page.waitForSelector('.work-cover img')
 ok(await page.evaluate(() => getComputedStyle(document.querySelector('.work-cover')).boxShadow) === 'none', 'without shadows')
+ok(await page.evaluate(() => {
+  const book = document.body.appendChild(Object.assign(document.createElement('div'), { className: 'book' }))
+  book.style.setProperty('--turn', '6')
+  const { animationDelay } = getComputedStyle(book)
+  book.remove()
+  return animationDelay
+}) === '0s', 'the volumes of a shelf do not come in one after another')
 await page.click('.work:has-text("Silver Alpha")')
 await openChapter(2)
 await whole('1,2')
@@ -317,6 +382,35 @@ ok(off && !(await isLight()), 'it can be turned off')
 await app.close()
 ;({ app, page } = await launchApp({ userData: USER_DATA, env: { ...env, MANGA_SHELF_MACHINE: '4 8 none' } }))
 ok(!(await isLight()), 'and stays off after a restart')
+
+/* ---------- what the person chose before ---------- */
+/** Settings as somebody left them, and the app on a PC where light mode turns itself on. */
+const choose = async (change) => {
+  await app.close()
+  const settings = { ...JSON.parse(readFileSync(resolve(USER_DATA, 'settings.json'), 'utf8')), lightMode: undefined, ...change }
+  for (const copy of ['', '.bak', '.bak2', '.bak3']) writeFileSync(resolve(USER_DATA, `settings.json${copy}`), JSON.stringify(settings))
+  ;({ app, page } = await launchApp({ userData: USER_DATA, env: { ...env, MANGA_SHELF_MACHINE: '8 8 card' } }))
+  page.on('pageerror', (error) => errors.push(error.message))
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+}
+const enhanceIsOn = async () => {
+  await openSite()
+  await page.click('.work:has-text("Silver Alpha")')
+  await openChapter(2)
+  await whole('1,2')
+  await nap(500)
+  return page.getAttribute('#web-enhance-toggle', 'aria-pressed')
+}
+await choose({ enhanceWhileReading: true })
+ok(await isLight() && await enhanceIsOn() === 'true', 'light mode that turned itself on leaves Enhance as the person left it')
+await choose({ enhanceWhileReading: true, lightMode: 'on' })
+ok(await isLight() && await enhanceIsOn() === 'false', 'turned on by hand it waits for the button')
+await choose({ enhanceWhileReading: false, gpuAcceleration: true })
+ok(!(await isLight()), 'and it does not turn itself on for somebody who wants smooth animations')
+await openSettings(page, 'reading')
+ok(/It is off, because you turned on Smooth animations/.test(await page.textContent('[data-testid=light-why]')), `it says why: ${await page.textContent('[data-testid=light-why]')}`)
+await page.getByRole('switch', { name: /Smooth animations/ }).click()
+ok(await page.waitForFunction(() => /It is on, because this PC has 8 processors/.test(document.querySelector('[data-testid=light-why]').textContent), null, { timeout: 3000 }).then(() => true, () => false) && await isLight(), 'and turns itself on when they are turned off again')
 await app.close()
 server.close()
 ok(errors.length === 0, `no errors on the page${errors.length ? `: ${errors.join(' | ')}` : ''}`)

@@ -62,4 +62,5 @@ which asks for a fitting size and stops loading when it leaves the page.
 
 On a PC with little to spare the root element carries `data-light` and `styles/light.css` takes away soft shadows, filters and
 movement. It works by itself for everything that uses `--quick`, `--move` and `--settle` and for every `box-shadow`; a line
-drawn with `box-shadow` has to be named there to stay. Movement made in code asks `prefersReducedMotion()`.
+drawn with `box-shadow` has to be named there to stay. Movement made in code asks `prefersReducedMotion()`, scrolling to
+something takes `scrollBehavior()`. Settings calls it "For slower PCs": "light" would promise white pages.
