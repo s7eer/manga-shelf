@@ -77,7 +77,7 @@ export type Side = 'left' | 'right'
 
 /** What is printed on the pages of a spread, for a snapshot of it. */
 export interface Printed {
-  canvasFor(page: number): HTMLCanvasElement | HTMLImageElement | undefined
+  canvasFor(page: number): HTMLCanvasElement | HTMLImageElement | ImageBitmap | undefined
   /** Pictures laid over the page (its translation). */
   overlayFor?(page: number): Patch[] | undefined
   /** The words on the end card, from top to bottom. */
@@ -118,16 +118,19 @@ export function composeHalf(layout: Layout, side: Side, size: { width: number; h
   if (!ctx) return canvas
   ctx.scale(ratio, ratio)
   const paper = getComputedStyle(document.documentElement).getPropertyValue('--paper-light')
+  const waiting = getComputedStyle(document.documentElement).getPropertyValue('--surface')
   // The fold is the right edge of the left side, and the left edge of the right side.
   let x = (side === 'left' ? size.width : 0) - layout.width / 2
   const y = (size.height - layout.height) / 2
   for (const box of layout.boxes) {
     if (x < size.width && x + box.width > 0) {
-      ctx.fillStyle = paper
+      const source = box.kind === 'page' && box.page ? canvasFor(box.page) : undefined
+      // A page that is still on its way is the same quiet sheet on the leaf as under it.
+      const here = !!source && !(source instanceof HTMLImageElement && !source.complete)
+      ctx.fillStyle = box.kind === 'page' && !here ? waiting : paper
       ctx.fillRect(x, y, box.width, box.height)
       if (box.kind === 'page' && box.page) {
-        const source = canvasFor(box.page)
-        if (source && source.width) ctx.drawImage(source, x, y, box.width, box.height)
+        if (here && source.width) ctx.drawImage(source, x, y, box.width, box.height)
         const patches = overlayFor?.(box.page)
         if (patches) drawPatches(ctx, patches, x, y, box.width, box.height)
       } else drawEndCard(ctx, x, y, box.width, box.height, end)

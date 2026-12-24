@@ -160,11 +160,18 @@ describe('the line', () => {
     expect(site.paths.slice(early + 5)).toEqual(['6.jpg'])
   })
 
-  it('takes six covers together, as a browser does', async () => {
-    const pictures = make()
-    for (let n = 1; n <= 9; n++) watch(await pictures.response(at(`c${n}.jpg`)))
-    await settle()
-    expect(site.asked).toHaveLength(6)
+  it('takes eight covers together, in the order they were asked for', async () => {
+    // The disk is asked first whether it has them, and answers in any order.
+    const slow = (name: string): number => (name.endsWith('c1.jpg') ? 50 : 0)
+    const pictures = make({ store: { read: (name) => new Promise((resolve) => setTimeout(() => resolve(null), slow(name))), head: async () => null, write: async () => {} } })
+    const answers = Promise.all(Array.from({ length: 10 }, async (_, n) => watch(await pictures.response(at(`c${n + 1}.jpg`)))))
+    await pass(10)
+    expect(site.asked).toHaveLength(8)
+    await pass(50)
+    await answers
+    // The first one is late, and still goes before the ninth.
+    await site.last('c2.jpg').gives(jpeg(10, 10, 100))
+    expect(site.paths[8]).toBe('c1.jpg')
   })
 
   it('lets the next pages join one by one when the page on screen takes long', async () => {

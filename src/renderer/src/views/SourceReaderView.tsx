@@ -192,7 +192,7 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, fullscr
   const prefetch = sizes.prefetch
   useEffect(() => {
     if (!images || !steps.length) return
-    if (mode === 'vertical') prefetch([...range(currentPage, Math.min(pageCount, currentPage + STRIP_AHEAD)), ...(currentPage > 1 ? [currentPage - 1] : [])], 2)
+    if (mode === 'vertical') prefetch([...range(currentPage, Math.min(pageCount, currentPage + STRIP_AHEAD)), ...(currentPage > 1 ? [currentPage - 1] : [])])
     else prefetch([0, 1, 2, -1, 3, 4].flatMap((k) => steps[stepIndex + k]?.pages ?? []), steps[stepIndex]?.pages.length)
   }, [images, steps, stepIndex, mode, currentPage, pageCount, prefetch])
 
@@ -247,8 +247,8 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, fullscr
         const side: 'left' | 'right' = (delta > 0) === rtl ? 'left' : 'right'
         // The turn shows exactly what the pages show: the enhanced copy when there is one, and the translation.
         setFlip(makeFlip(++flipId.current, side,
-          { layout, overlayFor: translatedFor, canvasFor: (p) => enhancedFor(p) ?? elements.current.get(p), end: endCard },
-          { layout: newLayout, overlayFor: translatedFor, canvasFor: (p) => enhancedFor(p) ?? loaded.get(p), end: endCard }))
+          { layout, overlayFor: translatedFor, canvasFor: (p) => enhancedFor(p) ?? sizes.drawn(p) ?? elements.current.get(p), end: endCard },
+          { layout: newLayout, overlayFor: translatedFor, canvasFor: (p) => enhancedFor(p) ?? sizes.drawn(p) ?? loaded.get(p), end: endCard }))
       }
       setPos(newPos)
     } finally {

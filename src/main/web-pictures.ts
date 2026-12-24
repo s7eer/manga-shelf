@@ -22,10 +22,11 @@ import type { PictureStore, StoredPicture } from './picture-store'
 export const RANK = { cover: 500, enhance: 600, download: 900 } as const
 
 /**
- * How many pictures of one host may be on their way when one more starts. Pages follow each other: the fewer share the
- * line, the sooner the nearest is whole. Covers are small and wanted all at once; a browser takes six of them too.
+ * Pictures of one host on their way together. Pages follow each other: the fewer share the line, the sooner the nearest
+ * is whole. Covers are small and wanted all at once, and a browser asks today's sites for more than this. (On a site
+ * with the older HTTP/1.1, Chromium itself never opens more than six connections.)
  */
-const TOGETHER = { pages: 3, covers: 6, downloads: 4 } as const
+const TOGETHER = { pages: 3, covers: 8, downloads: 4 } as const
 /** While a page on screen is on its way, one more picture may join it each time this long has passed. */
 const JOIN_MS = 2000
 /** A picture that sent nothing for this long is not using the line, so the next one may go. */
@@ -136,13 +137,15 @@ export class WebPictures {
    */
   async response(url: string, { width = 0, mayAsk = true }: { width?: number; mayAsk?: boolean } = {}): Promise<Response | null> {
     const name = this.nameOf(url)
+    // The disk answers in any order; the line goes by who asked first.
+    const order = ++this.order
     const kept = (width ? await this.options.store.read(smallName(name, width)) : null) ?? await this.options.store.read(name)
     if (kept) {
       const { bytes, contentType } = this.fitting(name, kept, width)
       return new Response(bytes as Uint8Array<ArrayBuffer>, { status: 200, headers: { 'Content-Type': contentType, 'Content-Length': String(bytes.length) } })
     }
     if (!mayAsk) return null
-    const job = this.job(url, name, RANK.cover)
+    const job = this.job(url, name, RANK.cover, order)
     job.keep = true
     let reader: Reader
     // That a window has left is only told through its stream, so it gets one before the first byte is here.
@@ -226,7 +229,7 @@ export class WebPictures {
 
   private sizeOf = (job: Job | undefined): Size => (job?.sized && job.chunks.length ? dots(job.chunks[0]) : null)
 
-  private job(url: string, name: string, rank: number): Job {
+  private job(url: string, name: string, rank: number, order = ++this.order): Job {
     const place = this.wanted.get(name) ?? rank
     const known = this.jobs.get(name)
     if (known) {
@@ -237,7 +240,7 @@ export class WebPictures {
     const whole = new Promise<StoredPicture>((resolve, reject) => { settle = (picture, error) => (picture ? resolve(picture) : reject(error)) })
     whole.catch(() => {})
     const job: Job = {
-      name, url, host: hostOf(url), rank: place, order: ++this.order, listed: false, readers: new Set(), takers: 0, keep: false, done: false,
+      name, url, host: hostOf(url), rank: place, order, listed: false, readers: new Set(), takers: 0, keep: false, done: false,
       chunks: [], size: 0, total: null, tag: null, kind: null, width: 0, sized: false,
       requests: new Set(), tries: 0, begun: 0, heard: 0, notBefore: 0, whole, settle
     }

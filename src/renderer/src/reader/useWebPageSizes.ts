@@ -3,6 +3,7 @@ import { isWide } from '../../../shared/spreads'
 import type { PageSize } from '../pdf/renderer'
 import { hasBackend } from '../state/library'
 import { isLight } from '../state/light'
+import { prefersReducedMotion } from '../state/motion'
 import { webImageSrc } from '../state/sources'
 import { TALL } from '../translate/pages'
 import { imagesAhead } from './chapter-ahead'
@@ -11,13 +12,21 @@ import { leavePictures, wantPictures } from './picture-line'
 /** Pictures opened ahead of the ones on screen. The rest of what is wanted waits on the disk, where it takes no memory. */
 const OPEN_AHEAD = 6
 const OPEN_AHEAD_LIGHT = 2
+/** Pages drawn for the turn after the ones on screen: the next two spreads. */
+const DRAWN_AHEAD = 4
 /** A turn waits this long for pictures that have begun to arrive: from then on the page itself shows how far they are. */
 const ARRIVING_MS = 700
 
 interface Load {
+  url: string
   image: HTMLImageElement
   /** The picture, opened and ready to draw; null when it did not come. */
   ready: Promise<HTMLImageElement | null>
+  /** The page as large as the window, for the turning leaf; and that it was asked for. */
+  drawn?: ImageBitmap
+  asked?: true
+  /** Let go of. */
+  gone?: true
 }
 
 interface Store {
@@ -40,6 +49,8 @@ export interface WebPageSizes {
   learn(page: number, image: HTMLImageElement): void
   /** Wait for a page's picture; null when it failed, or when it takes longer than this and the page will fill in place. */
   load(page: number, timeoutMs?: number): Promise<HTMLImageElement | null>
+  /** A page drawn ahead for the turn, when it is ready. */
+  drawn(page: number): ImageBitmap | undefined
   /**
    * The pages to have ready, the most important first; the first `shown` of them are on screen. They are fetched in this
    * order. Pages that are not named any more are let go of.
@@ -60,16 +71,42 @@ function openPicture(url: string): Load {
     image.onerror = () => resolve(null)
   })
   image.src = webImageSrc(url)
-  return { image, ready }
+  return { url, image, ready }
+}
+
+let drawing: Promise<unknown> = Promise.resolve()
+
+/**
+ * Draw a page ahead, one after another. A turning leaf is painted on the window's own thread, and painting it from the
+ * site's picture (four million dots and more) would unpack that picture there first. Made this way, it is unpacked beside it.
+ */
+function drawAhead(load: Load): void {
+  if (load.asked) return
+  load.asked = true
+  // Only a page that is here gets into the line: one that never comes must not hold up the others.
+  void load.ready.then((image) => {
+    if (!image || image.naturalHeight > image.naturalWidth * TALL) return
+    drawing = drawing.then(async () => {
+      if (load.gone) return
+      const response = await fetch(webImageSrc(load.url))
+      const height = Math.min(image.naturalHeight, Math.round(window.innerHeight * Math.min(2, window.devicePixelRatio || 1)))
+      const drawn = await createImageBitmap(await response.blob(), { resizeHeight: height, resizeQuality: 'medium' })
+      if (load.gone) drawn.close()
+      else load.drawn = drawn
+    }).catch(() => { /* The leaf is painted from the picture itself. */ })
+  })
 }
 
 /** One size for every page can mean that the site only looked at the first one. Which pages are double ones is then not known yet. */
 const tellsPagesApart = (stated: Map<number, PageSize>): boolean => new Set([...stated.values()].map(({ width, height }) => width / height)).size > 1
 
 /** Without an address a picture stops loading, and what was opened of it can go. */
-function letGo({ image }: Load): void {
-  image.onload = image.onerror = null
-  image.src = ''
+function letGo(load: Load): void {
+  load.gone = true
+  load.drawn?.close()
+  load.drawn = undefined
+  load.image.onload = load.image.onerror = null
+  load.image.src = ''
 }
 
 /**
@@ -84,7 +121,7 @@ export function useWebPageSizes(images: string[] | null): WebPageSizes {
       // Let go of when this chapter was left before.
       if (!image.naturalWidth) continue
       fresh.sizes.set(page, { width: image.naturalWidth, height: image.naturalHeight })
-      fresh.loads.set(page, { image, ready: Promise.resolve(image) })
+      fresh.loads.set(page, { url: images![page - 1], image, ready: Promise.resolve(image) })
     }
     return fresh
   }, [images])
@@ -183,7 +220,12 @@ export function useWebPageSizes(images: string[] | null): WebPageSizes {
       letGo(load)
     }
     for (const page of held) void open(page)
+    if (!prefersReducedMotion()) for (const page of pages.slice(0, shown + DRAWN_AHEAD)) {
+      const load = store.loads.get(page)
+      if (load) drawAhead(load)
+    }
   }, [store, images, open])
+  const drawn = useCallback((page: number) => store.loads.get(page)?.drawn, [store])
 
   const sizeOf = useCallback((page: number) => store.sizes.get(page) ?? store.stated.get(page), [store])
 
@@ -201,5 +243,5 @@ export function useWebPageSizes(images: string[] | null): WebPageSizes {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [store, tick])
 
-  return { tick, sizeOf, wide, learn, load, prefetch }
+  return { tick, sizeOf, wide, learn, load, drawn, prefetch }
 }

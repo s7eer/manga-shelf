@@ -4,13 +4,7 @@ import { useWebShelfUpdates } from './state/web-library'
 import { isReading, useNav } from './state/nav'
 import { clearMotion, DOOR, play, prefersReducedMotion } from './state/motion'
 import { LibraryView } from './views/LibraryView'
-import { SeriesView } from './views/SeriesView'
-import { ReaderView } from './views/ReaderView'
-import { SettingsView } from './views/SettingsView'
-import { SourcesView } from './views/SourcesView'
-import { SourceMangaView } from './views/SourceMangaView'
-import { SourceReaderView } from './views/SourceReaderView'
-import { NovelView } from './views/NovelView'
+import { fetchViews, NovelView, ReaderView, SeriesView, SettingsView, SourceMangaView, SourceReaderView, SourcesView } from './views/later'
 import { AddDialog, OnlineReviewDialog, AniListPickerDialog } from './components/Dialogs'
 import { BooksIcon } from './components/common'
 import { DownloadMatchDialog } from './components/DownloadMatchDialog'
@@ -54,6 +48,8 @@ export function App() {
     if (hasBackend()) void window.mangaShelf.setFullscreen(on).then(setFullscreenState)
     else setFullscreenState(on)
   }, [])
+
+  useEffect(() => { if (ready) return fetchViews() }, [ready])
 
   // Restore scroll and focus, then play the view transition.
   useLayoutEffect(() => {

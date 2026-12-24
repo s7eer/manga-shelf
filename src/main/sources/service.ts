@@ -19,13 +19,16 @@ import type {
   SourceMangaDetails
 } from '../../shared/sources'
 import { isPornTitle, isPornWork } from '../content-filter'
+import type { PageLists } from '../page-lists'
 import type { WebPictures } from '../web-pictures'
 import type { SourceConnector } from './base'
 
 const DEFAULT_CACHE_TTL_MS = 5 * 60_000
 const DEFAULT_MAX_CACHE_ENTRIES = 50
-/** Some sites hand out page addresses that stop working after a quarter of an hour. */
+/** A chapter's page list is as good as new for this long. */
 const PAGES_TTL_MS = 10 * 60_000
+/** One from the last days opens the chapter at once, while the site is asked whether anything has changed. */
+const PAGES_KNOWN_MS = 14 * 24 * 60 * 60_000
 const MAX_PAGE_LISTS = 20
 /** A page that is missing from a list younger than this is really missing. */
 const RENEW_AFTER_MS = 60_000
@@ -59,6 +62,8 @@ export class SourceService {
   private readonly renewing = new Map<PageList, Promise<void>>()
   /** Fetches and keeps the pictures (web-pictures.ts). Without it each one is fetched anew, as the unit tests do. */
   pictures: WebPictures | null = null
+  /** Page lists from earlier days (page-lists.ts). */
+  lists: PageLists | null = null
   /** Image hosts seen in a site's own answers, so its pictures load through that site. */
   private readonly imageHosts = new Map<string, SourceConnector>()
 
@@ -154,20 +159,45 @@ export class SourceService {
     return result
   }
 
-  async chapterPages(sourceId: string, chapterUrl: string): Promise<LookupResult<SourceChapterPages>> {
+  /** `atOnce`: a list from earlier days will do, for someone who wants to read now. A download asks the site. */
+  async chapterPages(sourceId: string, chapterUrl: string, atOnce = false): Promise<LookupResult<SourceChapterPages>> {
     const connector = this.connector(sourceId)
     if (!connector) return lookupFailure('not-found')
     const key = `${sourceId}:${chapterUrl}`
+    if (atOnce && !this.pageLists.has(key)) {
+      const kept = await this.lists?.read(chapterUrl)
+      if (kept) this.keepList(key, { ...kept, connector })
+    }
     const known = this.pageLists.get(key)
-    if (known && Date.now() - known.at < PAGES_TTL_MS) return { ok: true, value: known.value }
-    return this.run(async () => {
+    const age = known ? Date.now() - known.at : Infinity
+    if (known && age < PAGES_TTL_MS) return { ok: true, value: known.value }
+    const asked = this.run(async () => {
       const value = await connector.chapterPages(chapterUrl)
-      this.noteImages(connector, value.images)
-      this.pageLists.delete(key)
       // A chapter without pages may be locked for now: it is asked for again.
-      if (value.images.length) this.pageLists.set(key, { at: Date.now(), connector, value })
-      if (this.pageLists.size > MAX_PAGE_LISTS) this.pageLists.delete(this.pageLists.keys().next().value!)
+      if (value.images.length) {
+        this.keepList(key, { at: Date.now(), connector, value })
+        void this.lists?.write(value)
+      }
       return value
+    })
+    return known && atOnce && age < PAGES_KNOWN_MS ? { ok: true, value: known.value } : asked
+  }
+
+  /** Remember a chapter's addresses. Pages that are still wanted under an older address are found at the new one. */
+  private keepList(key: string, list: PageList): void {
+    const old = this.pageLists.get(key)?.value.images ?? []
+    const { images } = list.value
+    this.noteImages(list.connector, images)
+    this.pageLists.delete(key)
+    this.pageLists.set(key, list)
+    if (this.pageLists.size > MAX_PAGE_LISTS) this.pageLists.delete(this.pageLists.keys().next().value!)
+    // With another number of pages it is no longer clear which one is which.
+    if (old.length !== images.length) return
+    if (this.moved.size > MOST_MOVED) this.moved.clear()
+    old.forEach((address, index) => {
+      if (address === images[index]) return
+      for (const [from, to] of this.moved) if (to === address) this.moved.set(from, images[index])
+      this.moved.set(address, images[index])
     })
   }
 
@@ -196,16 +226,9 @@ export class SourceService {
     const entry = [...this.pageLists].find(([, list]) => list.value.images.includes(address))
     if (!entry || Date.now() - entry[1].at < after) return
     const [key, list] = entry
-    const running = this.renewing.get(list) ?? list.connector.chapterPages(list.value.chapterUrl).then((value) => {
-      this.pageLists.set(key, { ...list, at: Date.now(), value: value.images.length ? value : list.value })
-      if (value.images.length !== list.value.images.length) return
-      this.noteImages(list.connector, value.images)
-      if (this.moved.size > MOST_MOVED) this.moved.clear()
-      list.value.images.forEach((old, index) => {
-        for (const [from, to] of this.moved) if (to === old) this.moved.set(from, value.images[index])
-        if (old !== value.images[index]) this.moved.set(old, value.images[index])
-      })
-    }).catch(() => {}).finally(() => { this.renewing.delete(list) })
+    const running = this.renewing.get(list) ?? list.connector.chapterPages(list.value.chapterUrl)
+      .then((value) => this.keepList(key, { ...list, at: Date.now(), value: value.images.length ? value : list.value }))
+      .catch(() => {}).finally(() => { this.renewing.delete(list) })
     this.renewing.set(list, running)
     await running
   }

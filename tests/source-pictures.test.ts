@@ -1,5 +1,9 @@
 /** What the sites' own code knows about pictures: which cover to take, page sizes, addresses that change. */
+import { mkdtempSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { PageLists } from '../src/main/page-lists'
 import { AzoraConnector } from '../src/main/sources/azorafly'
 import { BaseConnector, coverSrcsetUrl, largestSrcsetUrl, statedSize, type SourceFetcher } from '../src/main/sources/base'
 import { MangaDexConnector } from '../src/main/sources/mangadex'
@@ -115,6 +119,40 @@ describe('page addresses', () => {
     await service.chapterPages('mangadex', 'https://a.test/c/1')
     vi.advanceTimersByTime(6000)
     expect((await open('https://pictures.test/t1/1.jpg')).status).toBe(200)
+  })
+
+  it('are kept for the next days: the chapter opens at once, without a connection too, and the site is asked meanwhile', async () => {
+    vi.useRealTimers()
+    const directory = mkdtempSync(join(tmpdir(), 'web-chapters-'))
+    try {
+      const first = setUp(async () => answer(''))
+      first.service.lists = new PageLists(directory)
+      await first.service.chapterPages('mangadex', 'https://a.test/c/1')
+      await vi.waitFor(() => expect(readdirSync(directory).filter((name) => name.endsWith('.json'))).toHaveLength(1))
+      const [file] = readdirSync(directory)
+      const yesterday = Date.now() / 1000 - 86_400
+      utimesSync(join(directory, file), yesterday, yesterday)
+
+      const later = setUp(async (url) => new Response('x', { status: url.includes('/t1/') ? 403 : 200 }))
+      later.site.asked = 1
+      later.service.lists = new PageLists(directory)
+      const known = await later.service.chapterPages('mangadex', 'https://a.test/c/1', true)
+      expect(known.ok && known.value.images[0]).toBe('https://pictures.test/t1/1.jpg')
+      await vi.waitFor(() => expect(later.site.asked).toBe(2))
+      // The window still asks for yesterday's address.
+      await vi.waitFor(async () => expect((await later.open('https://pictures.test/t1/1.jpg')).status).toBe(200))
+
+      const offline = setUp(async () => answer(''))
+      offline.site.chapterPages = async () => { throw new TypeError('net::ERR_INTERNET_DISCONNECTED') }
+      offline.service.lists = new PageLists(directory)
+      expect((await offline.service.chapterPages('mangadex', 'https://a.test/c/1', true)).ok).toBe(true)
+      expect((await offline.service.chapterPages('mangadex', 'https://a.test/c/2', true)).ok).toBe(false)
+
+      writeFileSync(join(directory, file), '{"chapterUrl":"https://a.test/c/1","images":["file:///C:/x"]}')
+      expect(await new PageLists(directory).read('https://a.test/c/1')).toBeNull()
+    } finally {
+      rmSync(directory, { recursive: true, force: true })
+    }
   })
 
   it('come with the sizes the site stated', async () => {

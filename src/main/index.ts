@@ -1454,7 +1454,7 @@ function registerSourceIpc(): void {
     guard(async () => {
       const target = typeof url === 'string' ? url.trim() : ''
       if (!target) return { ok: false, error: 'not-found', message: 'No chapter was given to open.' } satisfies LookupResult<never>
-      return sourceService.chapterPages(typeof raw === 'string' ? raw : '', target)
+      return sourceService.chapterPages(typeof raw === 'string' ? raw : '', target, true)
     })
   )
 

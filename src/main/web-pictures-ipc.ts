@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import type { IpcMain } from 'electron'
 import type { PictureSize } from '../shared/sources'
 import { shrinkPicture } from './cover-image'
+import { PageLists } from './page-lists'
 import { PictureStore } from './picture-store'
 import type { SourceService } from './sources/service'
 import { WebPictures } from './web-pictures'
@@ -25,6 +26,7 @@ export function registerWebPictures(ipcMain: IpcMain, options: { userData: strin
     backoffMs: options.backoffMs
   })
   service.pictures = pictures
+  service.lists = new PageLists(join(options.userData, 'web-chapters'))
 
   ipcMain.on('sources:want-pictures', (_event, now: unknown, next: unknown) => pictures.want(addresses(now), addresses(next)))
   ipcMain.handle('sources:picture-sizes', (_event, urls: unknown) => service.pictureSizes(addresses(urls)))

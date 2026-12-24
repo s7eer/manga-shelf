@@ -3,7 +3,7 @@ import type { LightChoice, LightMode } from '../../../shared/light-mode'
 import type { EnhanceCacheStats } from '../../../shared/types'
 import { hasBackend } from '../state/library'
 import { chooseLight } from '../state/light'
-import { Choices, Item, SaveError, SwitchItem, useSaving, type Choice } from './parts'
+import { Item, SaveError, SwitchItem, useSaving } from './parts'
 
 function formatBytes(bytes: number): string {
   const megabytes = bytes / (1024 * 1024)
@@ -17,11 +17,7 @@ function describeCache(stats: EnhanceCacheStats, what: string): string {
   return `${formatBytes(stats.bytes)} of ${formatBytes(stats.capBytes)} · ${stats.count} ${what}${stats.count === 1 ? '' : 's'}`
 }
 
-const LIGHT: Choice<LightChoice>[] = [
-  { id: 'auto', name: 'Automatic', text: 'Decided by what this PC has', testId: 'light-auto' },
-  { id: 'on', name: 'On', text: 'Calm and quick', testId: 'light-on' },
-  { id: 'off', name: 'Off', text: 'Everything, always', testId: 'light-off' }
-]
+const LIGHT: [LightChoice, string][] = [['auto', 'Automatic'], ['on', 'On'], ['off', 'Off']]
 
 /** How pages move and look while reading. */
 export function ReadingPane() {
@@ -56,10 +52,15 @@ export function ReadingPane() {
           </div>
         )}
       </SwitchItem>
-      <Item title="Light mode" text="For a PC that has little to spare: leaves out shadows and movement, opens fewer pictures ahead, and enlarges pages only when you ask." testId="light-mode">
-        <Choices<LightChoice> label="Light mode" choices={LIGHT} columns={2} value={light?.choice ?? null} disabled={!light || saving}
-          onChoose={(choice) => void save(async () => { setLight(await chooseLight(choice)) })} />
-        <p className="set-path" role="status" data-testid="light-why">{light?.why ?? 'Looking at this PC…'}</p>
+      <Item title="Light mode" text="For a PC that has little to spare: no shadows and no movement, fewer pictures opened ahead, and pages are enlarged only when you ask." testId="light-mode" side={
+        <div className="switcher" role="group" aria-label="Light mode">
+          {LIGHT.map(([choice, name]) => (
+            <button key={choice} type="button" aria-pressed={light?.choice === choice} disabled={!light || saving} data-testid={`light-${choice}`}
+              onClick={() => void save(async () => { setLight(await chooseLight(choice)) })}>{name}</button>
+          ))}
+        </div>
+      }>
+        <p className="micro" role="status" data-testid="light-why">{light?.why ?? 'Looking at this PC…'}</p>
       </Item>
       <Item title="Pictures from sites" text="Pages and covers you have seen are kept, so they open at once next time. The oldest are removed automatically." testId="site-pictures" side={
         <button type="button" className="reader-control" data-testid="clear-site-pictures" disabled={saving || !pictures || pictures.count === 0}
