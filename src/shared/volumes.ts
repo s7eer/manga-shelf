@@ -62,9 +62,44 @@ export function buildNumberedVolumes(chapters: Chapter[], volumeMap: number[] | 
   return volumes
 }
 
+/** The scan calls a file that is a whole volume by that name: "Berserk v03.cbz" is "Volume 3". */
+const isWholeVolume = (chapter: Chapter): boolean => chapter.label === `Volume ${chapter.number}` && Number.isInteger(chapter.number) && chapter.number > 0
+
+/**
+ * A shelf of files that are whole volumes: each stands there under its own
+ * number. Loose chapters beside them ("Chapter 365") follow in tens, and what
+ * has no number stays with the volume before it. Null when there is no such file.
+ */
+export function buildWholeVolumes(chapters: Chapter[]): Volume[] | null {
+  if (!chapters.some(isWholeVolume)) return null
+  const volumes: Volume[] = []
+  let loose = 0
+  for (const chapter of chapters) {
+    const last = volumes[volumes.length - 1]
+    if (isWholeVolume(chapter) && !volumes.some((volume) => volume.number === chapter.number)) {
+      volumes.push({ number: chapter.number, chapters: [chapter] })
+      loose = 0
+    } else if (last && (loose > 0 ? loose < DEFAULT_VOLUME_SIZE || !Number.isInteger(chapter.number) : !Number.isInteger(chapter.number) || last.number === chapter.number)) {
+      last.chapters.push(chapter)
+      if (loose && Number.isInteger(chapter.number)) loose++
+    } else {
+      volumes.push({ number: Math.max(0, ...volumes.map((volume) => volume.number)) + 1, chapters: [chapter] })
+      loose = 1
+    }
+  }
+  return volumes
+}
+
 /** A series' volumes, with its own split or another one. */
-export const seriesVolumes = (series: Pick<Series, 'chapters' | 'web'> & { volumeMap?: number[] | null }, volumeMap = series.volumeMap ?? null): Volume[] =>
-  series.web ? buildNumberedVolumes(series.chapters, volumeMap) : buildVolumes(series.chapters, volumeMap)
+export function seriesVolumes(
+  series: Pick<Series, 'chapters' | 'web'> & { volumeMap?: number[] | null; volumeMapSource?: Series['volumeMapSource'] },
+  volumeMap = series.volumeMap ?? null
+): Volume[] {
+  if (series.web) return buildNumberedVolumes(series.chapters, volumeMap)
+  // A split found online counts chapters, and here there are none; one that the reader typed is kept.
+  const whole = series.volumeMapSource === 'manual' && volumeMap?.length ? null : buildWholeVolumes(series.chapters)
+  return whole ?? buildVolumes(series.chapters, volumeMap)
+}
 
 export const volumeOfChapter = (volumes: Volume[], key: string): Volume | undefined =>
   volumes.find((volume) => volume.chapters.some((chapter) => chapter.key === key))
@@ -85,7 +120,9 @@ export function chapterRangeLabel(volume: Volume): string {
   const first = volume.chapters[0]
   const last = volume.chapters[volume.chapters.length - 1]
   if (!first) return ''
-  const name = (c: Chapter) => (Number.isNaN(c.number) ? c.label : c.key)
+  if (volume.chapters.every(isWholeVolume)) return 'The whole volume'
+  // A chapter's key can be its file's name; its number is what a person reads.
+  const name = (c: Chapter) => (Number.isNaN(c.number) ? c.label : String(c.number))
   return first === last ? `Chapter ${name(first)}` : `Chapters ${name(first)}–${name(last)}`
 }
 

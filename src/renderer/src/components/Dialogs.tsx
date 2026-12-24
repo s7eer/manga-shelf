@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import type { EditionFolder, EditionFolderStatus, Series } from '../../../shared/types'
+import { withMoreChapters } from '../../../shared/chapter-list'
 import { normalizeAliases } from '../../../shared/download-folders'
 import { knownVolumeMap } from '../../../shared/known-series'
 import { defaultEditionName, normalizeEditionFolders } from '../../../shared/editions'
@@ -74,6 +75,9 @@ export function OnlineReviewDialog({ seriesId, open, onClose }: { seriesId: stri
     </Modal>
   )
 }
+
+const isDownloadFolder = async (folder: string): Promise<boolean> =>
+  (await window.mangaShelf.getDownloadFolders()).some((entry) => entry.path.toLowerCase() === folder.toLowerCase())
 
 export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { series: Series; open: boolean; onClose: () => void; onRemoved: () => void }) {
   const refreshWeb = useWebRefresh()
@@ -251,6 +255,11 @@ export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { ser
     }
     setMessage('Scanning…')
     try {
+      if (series.downloadSource?.layout === 'flat' && !(await isDownloadFolder(series.downloadSource.folder))) {
+        const { added, removed } = await rescanFiles(series)
+        setMessage(added || removed ? `${plural(added, 'new chapter')}, ${removed} removed.` : 'No changes found.')
+        return
+      }
       if (series.downloadSource) {
         // Flat download series share their root with other series; scan only this source.
         const found = await window.mangaShelf.rescanDownloadSeries(series.downloadSource)
@@ -269,6 +278,17 @@ export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { ser
       setError(presentError(e).message)
       markSeriesMissing(series.id, true)
     }
+  }
+
+  /** A work made of files that were chosen one by one: look at these files again, never at the rest of their folder. */
+  const rescanFiles = async (work: Series): Promise<{ added: number; removed: number }> => {
+    const files = [...new Set(work.chapters.flatMap((chapter) => chapter.absolutePath ?? []))]
+    const found = (await window.mangaShelf.scanChosen(files)).filter((scan) => scan.chapters.length)
+    if (!found.length) throw new Error('These files can’t be found. Check that the drive is connected.')
+    const [first] = found
+    // The numbers of a novel run through all its books; several parts would each begin anew.
+    const chapters = found.length === 1 ? first.chapters : found.slice(1).reduce((all, scan) => withMoreChapters({ ...work, chapters: all }, scan).scan.chapters, first.chapters)
+    return rescanSeries(work.id, { ...first, chapters })
   }
 
   const coversFromFolder = async () => {
