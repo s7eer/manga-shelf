@@ -2,7 +2,8 @@ import type { NovelMark } from '../../../shared/novel'
 
 /**
  * A paragraph cut into runs that look the same: bold, italic, and what is said
- * aloud, which is drawn brighter than the telling around it.
+ * aloud, which is drawn brighter than the telling around it. The messages of a
+ * "system" in brackets, common in web novels, are a voice as well.
  */
 
 export interface Run {
@@ -13,7 +14,8 @@ export interface Run {
   said: boolean
 }
 
-const QUOTES: Record<string, string> = { '«': '»', '“': '”', '„': '“', '「': '」', '『': '』', '‹': '›', '"': '"' }
+const QUOTES: Record<string, string> = { '«': '»', '“': '”', '„': '“', '「': '」', '『': '』', '‹': '›', '"': '"', '[': ']', '【': '】' }
+const BRACKETS = '[【'
 
 /** From each opening mark to the one that closes it. A speech that goes on in the next paragraph has no closing mark. */
 export function speech(text: string): [start: number, end: number][] {
@@ -23,8 +25,14 @@ export function speech(text: string): [start: number, end: number][] {
     if (!close) continue
     const end = text.indexOf(close, at + 1)
     // An unclosed mark counts only at the start: elsewhere it is an inch, or a slip.
-    if (end < 0) { if (!found.length && at < 2 && text[at] !== '"') found.push([at, text.length]); break }
-    found.push([at, end + 1])
+    const bracket = BRACKETS.includes(text[at])
+    if (end < 0) {
+      if (bracket) continue
+      if (!found.length && at < 2 && text[at] !== '"') found.push([at, text.length])
+      break
+    }
+    // "[1]" is a note, not a voice.
+    if (!bracket || /\p{L}{2}/u.test(text.slice(at, end))) found.push([at, end + 1])
     at = end
   }
   return found

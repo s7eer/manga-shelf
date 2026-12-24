@@ -106,6 +106,16 @@ try {
   ok(look.picture === 2 && look.pause > 2, 'pictures and pauses are in their places')
   await shot(page, 'novel-page')
 
+  await page.evaluate(() => document.querySelector('.novel-picture').scrollIntoView())
+  await page.waitForTimeout(200)
+  await page.click('.novel-picture button')
+  await page.waitForSelector('.novel-zoom[open]')
+  ok(await page.evaluate(() => { const box = document.querySelector('.novel-zoom img').getBoundingClientRect(); return box.height === innerHeight }), 'a press shows a picture over the whole window')
+  await page.keyboard.press('Escape')
+  await page.waitForTimeout(150)
+  ok(await page.locator('.novel-zoom').count() === 0 && await page.locator('#novel').count() === 1, 'and Escape puts it back')
+  await press('Home')
+
   /* ---------- keys, bars, percent ---------- */
   const lastLine = () => page.evaluate(() => { const all = [...document.querySelectorAll('.novel-chunk p')].filter((entry) => entry.getBoundingClientRect().bottom <= innerHeight); return Number(all.at(-1).dataset.n) })
   await press('PageDown')

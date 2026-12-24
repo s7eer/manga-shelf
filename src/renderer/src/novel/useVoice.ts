@@ -92,7 +92,11 @@ export function useVoice({ flow, textOf, langOf, version }: Options): VoiceContr
   // A chapter it waited for, or a voice that was added.
   useEffect(() => { speaker.poke() }, [speaker, version, voices])
   // The voice belongs to the window and not to this page: it has to be told to end.
-  useEffect(() => () => { speaker.stop(); light('novel-spoken', []) }, [speaker])
+  useEffect(() => {
+    const end = (): void => { speaker.stop(); light('novel-spoken', []) }
+    window.addEventListener('pagehide', end)
+    return () => { window.removeEventListener('pagehide', end); end() }
+  }, [speaker])
   // The timer has done its work, or reading aloud was ended.
   useEffect(() => { if (status.state === 'off' || status.slept) setSleep(null) }, [status.state, status.slept])
 

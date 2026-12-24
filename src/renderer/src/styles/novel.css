@@ -71,6 +71,11 @@
 .novel-reader[data-speaking] .novel-chapter :is(p, h2, h3, blockquote) { cursor: pointer; }
 
 /* ---------- Bars and panels ---------- */
+/* The names in the bar stand in its middle at every width of the window. */
+.novel-reader .reader-heading > :is(h1, p) { line-height: inherit; }
+/* Chapters of novels have long names: the novel's own name gives way first. */
+.novel-reader .reader-heading > h1 { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.novel-reader .reader-heading > p { flex: 0 9 auto; }
 .novel-dock .reader-counter { min-width: 150px; font-weight: 500; color: var(--muted); }
 .novel-dock .reader-counter b { color: var(--text); }
 .novel-dock .page-scrubber { width: clamp(80px, 18vw, 280px); }
@@ -83,7 +88,7 @@
 .reader-option .seg button.novel-paper[data-paper="dark"]:not(:disabled) { background: var(--surface); color: var(--soft); }
 .reader-option .seg button.novel-paper[data-paper="sepia"]:not(:disabled) { background: var(--sepia); color: var(--sepia-ink); }
 .reader-option .seg button.novel-paper[data-paper="light"]:not(:disabled) { background: var(--paper-light); color: var(--shelf-edge); }
-.reader-option .seg button.novel-paper[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--text); }
+.reader-option .seg button.novel-paper[aria-pressed="true"] { outline: 2px solid var(--text); outline-offset: 1px; }
 .reader-option .seg button.novel-paper:hover { border-color: var(--muted); }
 
 .novel-voice-hint { color: var(--soft); font-size: var(--t-plate); line-height: 1.5; }

@@ -141,6 +141,10 @@ describe('what is drawn in a paragraph', () => {
     expect(speech('قال: «من أنت؟» ثم سكت.')).toEqual([[5, 14]])
     expect(speech('“It goes on in the next paragraph')).toEqual([[0, 33]])
     expect(speech('A 5" nail')).toEqual([])
+    // The messages of a game in a web novel are a voice too; the number of a note is not.
+    expect(speech('طنين! [السيد المحترم!]')).toEqual([[6, 22]])
+    expect(speech('He nodded [1]. “Yes.”')).toEqual([[15, 21]])
+    expect(speech('[An open one, “then” this')).toEqual([[14, 20]])
     expect(runs('He said "no" twice', [[0, 2, 'i']])).toEqual([
       { text: 'He', bold: false, italic: true, said: false }, { text: ' said ', bold: false, italic: false, said: false },
       { text: '"no"', bold: false, italic: false, said: true }, { text: ' twice', bold: false, italic: false, said: false }
