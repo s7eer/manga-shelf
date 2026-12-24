@@ -5,6 +5,7 @@ import type { AppSettings, WindowSettings } from '../shared/types'
 import { isTranslator } from '../shared/translate'
 import { readTranslatePrefs } from '../shared/translate-prefs'
 import { backupPaths, isMissingError, readTextWithRetry, writeTextDurablySync } from './fs-safe'
+import { CarriedFields, type Shape } from './library-carry'
 
 const defaults = (): AppSettings => ({ gpuAcceleration: false, autoLookupOnline: true, autoUpdate: true })
 
@@ -104,48 +105,23 @@ const tokenBlob = (raw: unknown): string | undefined => {
 }
 
 /**
- * Structural check for a settings file. Invalid window geometry is not damage
- * (it is dropped by normalizeSettings), but a non-object or wrongly typed
- * top-level field means the file must not be trusted.
+ * What the file holds and this version did not take over (settings of a newer version, and new words or
+ * shapes in those it knows) is kept as it is and written back, but never shown to the window: one of them
+ * could be a secret this version does not know. The sign-ins it knows have a place of their own.
  */
-function validSettings(raw: unknown): raw is Record<string, unknown> {
-  if (!isObject(raw)) return false
-  if (raw.gpuAcceleration !== undefined && typeof raw.gpuAcceleration !== 'boolean') return false
-  if (raw.autoImportFolder !== undefined && raw.autoImportFolder !== null && typeof raw.autoImportFolder !== 'string') return false
-  if (raw.autoImportKnown !== undefined && !Array.isArray(raw.autoImportKnown)) return false
-  if (raw.downloadFolders !== undefined && !Array.isArray(raw.downloadFolders)) return false
-  if (raw.downloadMappings !== undefined && !isObject(raw.downloadMappings)) return false
-  if (raw.upscaleOutputFolder !== undefined && typeof raw.upscaleOutputFolder !== 'string') return false
-  if (raw.upscaleModel !== undefined && typeof raw.upscaleModel !== 'string') return false
-  if (raw.enhanceWhileReading !== undefined && typeof raw.enhanceWhileReading !== 'boolean') return false
-  if (raw.comicVineKey !== undefined && typeof raw.comicVineKey !== 'string') return false
-  if (raw.anilistToken !== undefined && typeof raw.anilistToken !== 'string') return false
-  if (raw.anilistClientId !== undefined && typeof raw.anilistClientId !== 'string') return false
-  if (raw.anilistUserName !== undefined && typeof raw.anilistUserName !== 'string') return false
-  if (raw.anilistUserId !== undefined && typeof raw.anilistUserId !== 'number') return false
-  if (raw.window !== undefined && raw.window !== null && !isObject(raw.window)) return false
-  return true
-}
+const SHAPE: Shape = { names: () => ['settings'], skip: ['comicVineKey', 'anilistToken'] }
 
-/**
- * What the file holds and this version did not take over: settings of a newer version. Kept as they are
- * and written back, but never shown to the window: one of them could be a secret this version does not know.
- */
-function unknownSettings(raw: Record<string, unknown>, settings: AppSettings): Record<string, unknown> {
-  const rest = Object.entries(raw).filter(([name]) => !(name in settings) && name !== 'comicVineKey' && name !== 'anilistToken')
-  return JSON.stringify(rest).length > 256 * 1024 ? {} : Object.fromEntries(rest)
-}
-
-const parseSettings = (text: string): { settings: AppSettings; unknown: Record<string, unknown>; key?: string; token?: string } | null => {
+/** Null for what is no settings file at all. A single odd value is no damage: nobody should lose their folders and sign-ins over it. */
+const parseSettings = (text: string): { settings: AppSettings; carried: CarriedFields; key?: string; token?: string } | null => {
   let raw: unknown
   try {
     raw = JSON.parse(text)
   } catch {
     return null
   }
-  if (!validSettings(raw)) return null
+  if (!isObject(raw)) return null
   const settings = normalizeSettings(raw)
-  return { settings, unknown: unknownSettings(raw, settings), key: keyBlob(raw), token: tokenBlob(raw) }
+  return { settings, carried: new CarriedFields(raw, settings, undefined, SHAPE), key: keyBlob(raw), token: tokenBlob(raw) }
 }
 
 export const isValidSettingsText = (text: string): boolean => parseSettings(text) !== null
@@ -153,7 +129,7 @@ export const isValidSettingsText = (text: string): boolean => parseSettings(text
 interface SettingsBackup {
   text: string
   settings: AppSettings
-  unknown: Record<string, unknown>
+  carried: CarriedFields
   key?: string
   token?: string
 }
@@ -168,8 +144,8 @@ export class SettingsStore {
   private settings = defaults()
   private comicVineKey: string | undefined
   private anilistToken: string | undefined
-  /** Settings of a newer version, written back with every change. */
-  private unknown: Record<string, unknown> = {}
+  /** What a newer version put into the file, written back with every change. */
+  private carried = new CarriedFields()
   /** A transient read failure means the file must not be overwritten. */
   private blocked = false
   /** The file and every copy of it were damaged: everything is as at the first start. */
@@ -207,7 +183,7 @@ export class SettingsStore {
     }
 
     this.settings = parsed.settings
-    this.unknown = parsed.unknown
+    this.carried = parsed.carried
     this.comicVineKey = parsed.key
     this.anilistToken = parsed.token
     this.blocked = false
@@ -218,14 +194,14 @@ export class SettingsStore {
     const backup = this.loadBackup()
     if (backup) {
       this.settings = backup.settings
-      this.unknown = backup.unknown
+      this.carried = backup.carried
       this.comicVineKey = backup.key
       this.anilistToken = backup.token
       this.restore(backup.text)
       return this.get()
     }
     this.settings = defaults()
-    this.unknown = {}
+    this.carried = new CarriedFields()
     this.comicVineKey = undefined
     this.anilistToken = undefined
     return this.get()
@@ -493,9 +469,10 @@ export class SettingsStore {
     anilistToken: string | null = this.anilistToken ?? null
   ): AppSettings {
     if (this.blocked) throw new Error('Settings are temporarily unavailable because the settings file is in use.')
+    const whole = structuredClone(next)
+    this.carried.putBack(whole)
     const stored = {
-      ...this.unknown,
-      ...next,
+      ...whole,
       ...(comicVineKey ? { comicVineKey } : {}),
       ...(anilistToken ? { anilistToken } : {})
     }
