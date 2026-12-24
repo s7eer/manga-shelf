@@ -194,14 +194,18 @@ describe('a whole library with something wrong in its frame', () => {
     const dir = fresh()
     writeFileSync(join(dir, 'library.json'), text(5))
     writeFileSync(join(dir, 'library.before-1.10.0.json'), old)
+    // Also when somebody checks again, or starts the app once more.
+    for (let start = 0; start < 3; start++) {
+      const loaded = new LibraryStore(dir).load()
+      expect(loaded.recovery).toMatchObject({ blocked: true, olderCopies: true })
+      expect(loaded.library.series).toEqual([])
+    }
     const store = new LibraryStore(dir)
-    const loaded = store.load()
-    expect(loaded.recovery).toMatchObject({ blocked: true, olderCopies: true })
-    expect(loaded.library.series).toEqual([])
+    store.load()
     const [copy] = store.listCopies()
     store.goBackTo(copy.id)
     expect(store.loadForWindow().library.series.map((work) => work.id)).toEqual(['s1'])
-    expect(names(dir, 'library.json.corrupt')).toHaveLength(1)
+    expect(names(dir, 'library.replaced-').map((name) => readFileSync(join(dir, name), 'utf8'))).toEqual([text(5)])
   })
   it('still takes the state from a moment ago', () => {
     const dir = fresh()

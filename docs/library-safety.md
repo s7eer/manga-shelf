@@ -17,7 +17,7 @@ drive that is not there, a site that means no good.
 
 - A library that was cut off or lost is replaced by the newest copy that can be read, in the order of the table. What
   the person replaced on purpose is left out. One that is **whole** (every letter is there, but its frame makes no
-  sense) gives way only to the first three; anything older is offered on the recovery screen, never taken.
+  sense) gives way only to the first three. Otherwise it stays where it is, and the recovery screen offers the older ones.
 - Settings, Library, **Go back to an older copy** lists all of them (`src/renderer/src/settings/LibraryCopies.tsx`).
   A copy is chosen by the save it holds, not by its file name: the first three move on while the list is on the screen.
 - People look for the right day, one copy after the other. So going back does not move the first three on, and a copy

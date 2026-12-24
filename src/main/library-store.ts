@@ -694,12 +694,13 @@ export class LibraryStore {
         parsed = readStored(raw)
       } catch (error) {
         if (error instanceof NewerLibraryError) return this.newer()
-        console.error('library.json did not pass its schema check; keeping it aside', error)
-        this.quarantine()
-        // Every letter of it was there, so it was no accident of the disk that made it unreadable. The state from a
-        // moment ago may take its place; one of another day only when the person chooses it.
+        console.error('library.json did not pass its schema check', error)
+        // Every letter of it is there, so it was no accident of the disk that made it unreadable. The state from a moment
+        // ago may take its place; one of another day only when the person chooses it. Until then the file stays where it
+        // is: once it were gone, the next start would take what it finds.
         const isWhole = isObject(raw) && raw.version === 1
         const backup = this.loadBackup({ isWhole })
+        if (!isWhole || (backup && backup !== 'newer')) this.quarantine()
         if (backup) return this.recover(backup)
         return this.blocked('The library file was damaged, and no backup could be read.')
       }
