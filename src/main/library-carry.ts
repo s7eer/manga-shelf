@@ -6,8 +6,6 @@
  * to an older version costs nothing. It stays in the main process; the window
  * never sees it. What this version sets itself always stands.
  */
-import type { Library } from '../shared/types'
-
 type Fields = Record<string, unknown>
 
 /** Largest single field, and everything together: enough for lists and settings, too little to choke on. */
@@ -35,7 +33,7 @@ function lengthOf(value: unknown, most: number, depth = 0): number {
 }
 
 /** How one kind of record is built, and what tells it from the others of its kind. */
-interface Shape {
+export interface Shape {
   /**
    * What it goes by, the first name that fits. Names stay the same when a list is
    * sorted; `above` is the record it lies in.
@@ -91,12 +89,13 @@ export class CarriedFields {
   /**
    * `raw` is the file as it was parsed, `read` what this version made of it, and
    * `became` which entry of a list in the file is which entry of the library: one
-   * that is not in there could not be read.
+   * that is not in there could not be read. Another file than the library has
+   * another shape (site-store.ts).
    */
-  constructor(raw?: unknown, read?: Library, became?: ReadonlyMap<object, object>) {
+  constructor(raw?: unknown, read?: object, became?: ReadonlyMap<object, object>, private readonly shape: Shape = LIBRARY) {
     if (!isRecord(raw) || !read) return
     if (became) this.became = became
-    this.compare(LIBRARY, raw, read as unknown as Fields, '')
+    this.compare(shape, raw, read as Fields, '')
     // It holds the whole file once more: not needed after this.
     this.became = new Map()
   }
@@ -165,8 +164,8 @@ export class CarriedFields {
   }
 
   /** Adds everything to a library that is about to be written. */
-  putBack(library: Library): void {
-    if (this.size) this.complete(LIBRARY, library as unknown as Fields, '')
+  putBack(library: object): void {
+    if (this.size) this.complete(this.shape, library as Fields, '')
   }
 
   private complete(shape: Shape, record: Fields, above: string): void {

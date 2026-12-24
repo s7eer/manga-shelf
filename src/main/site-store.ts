@@ -7,12 +7,16 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFil
 import { dirname } from 'node:path'
 import { isSourceId } from '../shared/sources'
 import type { PagePurpose, SiteDefinition, SiteRecipe } from '../shared/sites'
+import { CarriedFields, type Shape } from './library-carry'
 
 export interface StoredSites {
   sites: SiteDefinition[]
   /** Ready-made sites the reader removed. */
   hidden: string[]
 }
+
+/** What a later version notes about a site stays with it. A recipe is one value: learned anew, nothing of the old one belongs to it. */
+const SHAPE: Shape = { names: () => ['sites'], list: { sites: { names: (site) => [`site ${String(site.id)}`] } }, skip: ['version'] }
 
 const PURPOSES: PagePurpose[] = ['list', 'search', 'work', 'chapter']
 const text = (value: unknown, max: number): string | null => (typeof value === 'string' && value.trim() && value.length <= max ? value.trim() : null)
@@ -49,18 +53,22 @@ export function normalizeSite(raw: unknown): SiteDefinition | null {
   }
 }
 
-export function normalizeSites(raw: unknown): StoredSites {
+/** `became` notes which entry of the file is which site. */
+export function normalizeSites(raw: unknown, became = new Map<object, object>()): StoredSites {
   const item = raw && typeof raw === 'object' ? raw as Record<string, unknown> : {}
   const sites: SiteDefinition[] = []
   for (const value of Array.isArray(item.sites) ? item.sites : []) {
     const site = normalizeSite(value)
-    if (site && !sites.some((other) => other.id === site.id)) sites.push(site)
+    if (!site || sites.some((other) => other.id === site.id)) continue
+    sites.push(site)
+    became.set(value as object, site)
   }
   return { sites, hidden: (Array.isArray(item.hidden) ? item.hidden : []).filter((id): id is string => isSourceId(id)) }
 }
 
 export class SiteStore {
   private data: StoredSites
+  private carried = new CarriedFields()
 
   constructor(private readonly file: string) {
     const main = this.read(file)
@@ -71,7 +79,12 @@ export class SiteStore {
 
   private read(file: string): StoredSites | null {
     try {
-      return existsSync(file) ? normalizeSites(JSON.parse(readFileSync(file, 'utf8'))) : null
+      if (!existsSync(file)) return null
+      const raw: unknown = JSON.parse(readFileSync(file, 'utf8'))
+      const became = new Map<object, object>()
+      const stored = normalizeSites(raw, became)
+      this.carried = new CarriedFields(raw, stored, became, SHAPE)
+      return stored
     } catch {
       return null
     }
@@ -84,7 +97,9 @@ export class SiteStore {
   save(next: StoredSites): void {
     mkdirSync(dirname(this.file), { recursive: true })
     const temp = `${this.file}.${process.pid}.tmp`
-    writeFileSync(temp, JSON.stringify({ version: 1, ...next }, null, 1), 'utf8')
+    const whole = structuredClone(next)
+    this.carried.putBack(whole)
+    writeFileSync(temp, JSON.stringify({ version: 1, ...whole }, null, 1), 'utf8')
     if (existsSync(this.file)) copyFileSync(this.file, `${this.file}.bak`)
     renameSync(temp, this.file)
     this.data = next
