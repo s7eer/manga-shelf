@@ -469,7 +469,7 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
   useReaderKeys({
     rtl: onLeft, fullscreen, lastPage: info?.pageCount ?? 1,
     turn: (delta) => void turn(delta), advance, scroll: downwards ? { hold: (delta) => strip.current?.hold(delta), release: () => strip.current?.release() } : spreadWindow,
-    goChapter: (delta) => goChapter(delta), toggleChapters: () => toggleChapters(!chaptersOpen),
+    goChapter: (delta) => { if (delta > 0 ? nextChapter : prevChapter) goChapter(delta); else showNotice(delta > 0 ? 'This is the last chapter.' : 'This is the first chapter.') }, toggleChapters: () => toggleChapters(!chaptersOpen),
     goToPage, zoomBy, resetZoom, toggleFullscreen, setFullscreen,
     toggleEnhance: enhance.toggle, toggleTranslation: translation.press, toggleBookmark: toggleCurrentBookmark, openHelp, back
   })

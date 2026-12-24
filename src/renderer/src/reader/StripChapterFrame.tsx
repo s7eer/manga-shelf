@@ -26,7 +26,7 @@ export function StripChapterFrame({ slot, label, error, onRetry, children }: Pro
       {head > 0 && <h2 className="strip-name" style={{ top: box.top, height: head }}><span>{label}</span></h2>}
       {!box.pages.length && (
         <div className="strip-waiting" style={{ top: box.top + head, height: box.bottom - box.top - head }} role={error ? 'alert' : 'status'}>
-          <p>{error ?? `Opening ${label}…`}</p>
+          <p>{error ? `${label} did not open. ${error}` : `Opening ${label}…`}</p>
           {error && <button type="button" className="reader-control small" onClick={onRetry}>Try again</button>}
         </div>
       )}

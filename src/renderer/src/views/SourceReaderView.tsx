@@ -373,7 +373,7 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, fullscr
   useReaderKeys({
     rtl: onLeft, fullscreen, lastPage: Math.max(1, pageCount),
     turn: (delta) => void turn(delta), advance, scroll: downwards ? { hold: (delta) => strip.current?.hold(delta), release: () => strip.current?.release() } : spreadWindow,
-    goChapter: (delta) => goChapter(delta), toggleChapters: () => { if (chapters) toggleChapters(!chaptersOpen) }, goToPage, zoomBy, resetZoom, toggleFullscreen, setFullscreen,
+    goChapter: (delta) => { if (delta > 0 ? next : previous) goChapter(delta); else if (chapters) showNotice(delta > 0 ? 'This is the latest chapter.' : 'This is the first chapter.') }, toggleChapters: () => { if (chapters) toggleChapters(!chaptersOpen) }, goToPage, zoomBy, resetZoom, toggleFullscreen, setFullscreen,
     toggleEnhance: enhance.toggle, toggleTranslation: translation.press, toggleBookmark: toggleCurrentBookmark, openHelp, back
   })
 
