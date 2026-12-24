@@ -1,0 +1,71 @@
+import { describe, expect, it } from 'vitest'
+import { ArrivalNotes } from '../src/shared/arrivals'
+import { chaptersFrom, filesOf, moveOut, placeDownloads } from '../src/shared/download-import'
+import type { DownloadChapter } from '../src/shared/download-folders'
+import { emptyLibrary, type Chapter, type Library, type Series } from '../src/shared/types'
+
+const ROOT = 'F:\\Downloads'
+const file = (series: string, name: string, number: number): DownloadChapter => ({ name, path: `${ROOT}\\${series}\\${name}`, kind: 'images', number, key: String(number), label: `Chapter ${number}` })
+const chapter = (key: string, patch: Partial<Chapter> = {}): Chapter => ({ key, number: Number(key), label: `Chapter ${key}`, file: `Chapter ${key}`, variants: [], ...patch })
+const series = (id: string, chapters: Chapter[], patch: Partial<Series> = {}): Series => ({
+  id, title: id, rootPath: `${ROOT}\\${id}`, volumeMap: null, spreadOffset: false, readingDirection: 'rtl', chapters, addedAt: 1, ...patch
+}) as Series
+
+describe('putting downloaded chapters into a series', () => {
+  it('adds new ones in order and leaves alone what is there', () => {
+    const placed = placeDownloads(series('Work', [chapter('1'), chapter('3')]), [file('Work', 'Chapter 2', 2), file('Work', 'Chapter 1', 1), file('Work', 'Chapter 10', 10)])
+    expect(placed.chapters.map((entry) => entry.key)).toEqual(['1', '2', '3', '10'])
+    expect([placed.added, placed.editions]).toEqual([['2', '10'], []])
+  })
+  it('keeps a second file of a chapter as an edition of it, never drops it', () => {
+    const first = placeDownloads(series('Work', [chapter('1')]), [file('Work', '[Team] Chapter 1 [Arabic].cbz', 1), file('Work', 'Chapter 1 again.cbz', 1)])
+    expect(first.editions).toEqual(['1', '1'])
+    expect(first.chapters[0].variants.map((variant) => variant.name)).toEqual(['Arabic', 'copy'])
+    // The same files once more change nothing.
+    const again = placeDownloads(series('Work', first.chapters), [file('Work', '[Team] Chapter 1 [Arabic].cbz', 1), file('Work', 'Chapter 1 again.cbz', 1)])
+    expect([again.added, again.editions]).toEqual([[], []])
+    expect(again.chapters).toBe(first.chapters)
+  })
+})
+
+describe('a work that was poured into another one before 1.9.4', () => {
+  const inside = filesOf({ folder: ROOT, layout: 'series', name: 'Tokyo Ghoul', seriesPath: `${ROOT}\\Tokyo Ghoul` })
+  const mixed = series('Tokyo Ghoul re', [chapter('1'), chapter('144', { file: 'Chapter 144', absolutePath: `${ROOT}\\Tokyo Ghoul\\Chapter 144` }), chapter('145', { file: 'Chapter 145', absolutePath: `${ROOT}\\Tokyo Ghoul\\Chapter 145` })], { newChapters: ['145'] })
+  const own = series('Tokyo Ghoul', [chapter('144'), chapter('145')])
+  const library: Library = {
+    ...emptyLibrary(), series: [mixed, own], read: { [mixed.id]: ['1', '144'] },
+    progress: { [mixed.id]: { chapterKey: '145', page: 7, variant: null, updatedAt: 5 } },
+    bookmarks: { [mixed.id]: [{ chapterKey: '144', page: 3, variant: null, createdAt: 1 }, { chapterKey: '1', page: 2, variant: null, createdAt: 1 }] as never }
+  }
+
+  it('its chapters are known by where their files lie', () => {
+    expect(chaptersFrom(mixed, inside).map((entry) => entry.key)).toEqual(['144', '145'])
+    expect(chaptersFrom(own, inside)).toEqual([])
+    const flat = filesOf({ folder: ROOT, layout: 'flat', name: 'Tokyo Ghoul', seriesPath: ROOT })
+    expect(flat(`${ROOT}\\Tokyo Ghoul - Ch 5.cbz`)).toBe(true)
+    expect(flat(`${ROOT}\\Tokyo Ghoul re - Ch 5.cbz`)).toBe(false)
+  })
+  it('leave with their marks, place and bookmarks', () => {
+    const after = moveOut(library, mixed.id, own.id, inside)
+    expect(after.series[0].chapters.map((entry) => entry.key)).toEqual(['1'])
+    expect(after.series[0].newChapters).toBeUndefined()
+    expect(after.read).toMatchObject({ [mixed.id]: ['1'], [own.id]: ['144'] })
+    expect(after.progress).toEqual({ [own.id]: { chapterKey: '145', page: 7, variant: null, updatedAt: 5 } })
+    expect(after.bookmarks[own.id]).toHaveLength(1)
+    expect(after.bookmarks[mixed.id]).toHaveLength(1)
+  })
+  it('a series without any of its files is left as it is', () => expect(moveOut(library, own.id, mixed.id, inside)).toBe(library))
+})
+
+describe('telling what arrived', () => {
+  it('says the first three at once and gathers the rest', () => {
+    const notes = new ArrivalNotes()
+    expect([0, 1, 2].map((at) => notes.arrived('a', 1, at * 1000))).toEqual([{ tell: 1 }, { tell: 1 }, { tell: 1 }])
+    const waits = [3, 4, 5].map((at) => notes.arrived('a', 1, at * 1000))
+    expect(waits.every((answer) => 'wait' in answer)).toBe(true)
+    expect(notes.arrived('b', 2, 5000)).toEqual({ tell: 2 })
+    expect(notes.due('a', 62_000)).toBe(3)
+    // Asked once for each chapter that waited: told only once.
+    expect(notes.due('a', 63_000)).toBe(0)
+  })
+})

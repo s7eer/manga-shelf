@@ -3,8 +3,10 @@
  * the site's recipe. Images are asked for with the site as referer, because
  * many image hosts answer an empty picture without it.
  */
+import type { NovelText } from '../../shared/novel'
 import { LookupError } from '../lookup'
 import { BaseConnector, type SourceConnectorOptions } from './base'
+import { textOnPage } from './novel-text'
 import { chapterListPages, findChapters, findDetails, findWorks, isHumanCheck, missingChapters, readPages } from './structure'
 import type { PagePurpose, SiteDefinition } from '../../shared/sites'
 import type { SourceChapter, SourceChapterPages, SourceInfo, SourceListing, SourceMangaDetails, SourceMangaSummary } from '../../shared/sources'
@@ -37,7 +39,7 @@ export class AddedSiteConnector extends BaseConnector {
         return response
       }
     })
-    this.info = { id: site.id, name: site.name, baseUrl: base, language: site.language, hasSearch: site.recipe.search !== null || !!site.recipe.index, added: true }
+    this.info = { id: site.id, name: site.name, baseUrl: base, language: site.language, hasSearch: site.recipe.search !== null || !!site.recipe.index, added: true, ...(site.recipe.novels ? { novels: true } : {}) }
     this.imageHostSuffixes = [new URL(base).hostname.replace(/^www\./, '')]
     this.render = options.render
   }
@@ -83,7 +85,7 @@ export class AddedSiteConnector extends BaseConnector {
 
   private summaries(html: string, url: string): SourceMangaSummary[] {
     return (findWorks(html, url, this.site.recipe.works)?.works ?? []).map((work) => ({
-      sourceId: this.info.id, url: work.url, title: work.title, thumbnail: work.cover, latestChapter: null
+      sourceId: this.info.id, url: work.url, title: work.title, thumbnail: work.cover, latestChapter: null, ...this.kind
     }))
   }
 
@@ -95,8 +97,18 @@ export class AddedSiteConnector extends BaseConnector {
     return {
       sourceId: this.info.id, url: mangaUrl, title: found.title, thumbnail: found.cover,
       latestChapter: chapters[0]?.title ?? null, description: found.description, author: found.author,
-      artist: null, genres: found.genres, status: found.status, chapters
+      artist: null, genres: found.genres, status: found.status, chapters, ...this.kind
     }
+  }
+
+  private get kind(): { kind?: 'novel' } {
+    return this.site.recipe.novels ? { kind: 'novel' } : {}
+  }
+
+  async novelChapter(chapterUrl: string): Promise<NovelText> {
+    const text = textOnPage(await this.page(chapterUrl, 'chapter'), chapterUrl)
+    if (!text) throw new LookupError('locked')
+    return text
   }
 
   /** The whole chapter list: what the page shows, its further pages, or Madara's separate request. */

@@ -6,9 +6,8 @@
  * is not asked for at all. Rules and limits are in shared/new-chapters.ts.
  */
 import { useCallback, useEffect, useRef, useSyncExternalStore } from 'react'
-import { isDue, newsOf, newSince, seenMarks, settleByList, type WatchedWork } from '../../../shared/new-chapters'
+import { isDue, newsOf, newSince, seenMarks, settleByList, watchedWorks, type WatchedWork } from '../../../shared/new-chapters'
 import type { SourceId, SourceMangaDetails } from '../../../shared/sources'
-import type { Library } from '../../../shared/types'
 import { showNotice } from '../components/Notices'
 import { hasBackend, useLibrary } from './library'
 import { isReading, useNav } from './nav'
@@ -43,26 +42,6 @@ const change = (next: Partial<FollowChecks>): void => {
 }
 
 const sleep = (ms: number): Promise<void> => new Promise((done) => { window.setTimeout(done, ms) })
-
-/** Every work that is watched, once: followed ones, and works on the shelf that are read on a site. */
-export function watchedWorks(library: Library): WatchedWork[] {
-  const works = new Map<string, WatchedWork>()
-  for (const entry of library.followed) {
-    works.set(entry.url, { sourceId: entry.sourceId, url: entry.url, checkedAt: entry.checkedAt ?? 0, completed: entry.completed === true, touchedAt: entry.followedAt })
-  }
-  for (const series of library.series) {
-    const known = series.web && works.get(series.web.url)
-    if (!series.web || (!series.web.shelved && !known)) continue
-    const read = library.progress[series.id]?.updatedAt ?? 0
-    works.set(series.web.url, {
-      sourceId: series.web.sourceId, url: series.web.url,
-      // A followed work that is only read has a list of its own to compare with.
-      checkedAt: series.web.shelved ? Math.min(series.web.checkedAt, known?.checkedAt ?? Infinity) : known!.checkedAt,
-      completed: series.web.completed ?? known?.completed ?? false, touchedAt: Math.max(read, series.addedAt, known?.touchedAt ?? 0)
-    })
-  }
-  return [...works.values()]
-}
 
 /**
  * Keeps what a work's page says, when the work is in the library or followed: its

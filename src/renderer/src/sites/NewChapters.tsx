@@ -1,9 +1,9 @@
 /** What came out since the last look: the works that are followed or on the shelf, by day. */
 import { useState } from 'react'
-import { newsByDay, newsLabel, agoText, waitingNews, type NewsDay, type NewsRow } from '../../../shared/new-chapters'
+import { agoText, newsByDay, newsLabel, waitingNews, watchedWorks, type NewsDay, type NewsRow } from '../../../shared/new-chapters'
 import type { SourceInfo } from '../../../shared/sources'
 import { plural } from '../components/common'
-import { useFollowChecks, watchedWorks } from '../state/follow-checks'
+import { useFollowChecks } from '../state/follow-checks'
 import { useLibrary } from '../state/library'
 import { useNav } from '../state/nav'
 import { sourceName, webImageSrc } from '../state/sources'

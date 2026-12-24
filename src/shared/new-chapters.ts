@@ -6,6 +6,7 @@ import { orderOf } from './chapter-order'
 import { releaseTime } from './release-time'
 import { isSourceId, type SourceChapter, type SourceId } from './sources'
 import { textHash } from './text-hash'
+import type { Library } from './types'
 
 /** A chapter that was not there when its work was looked at before. */
 export interface NewChapter {
@@ -191,6 +192,26 @@ export interface WatchedWork {
   completed: boolean
   /** When the user last did something with it: followed, shelved or read. */
   touchedAt: number
+}
+
+/** Every work that is watched, once: followed ones, and works on the shelf that are read on a site. */
+export function watchedWorks(library: Library): WatchedWork[] {
+  const works = new Map<string, WatchedWork>()
+  for (const entry of library.followed) {
+    works.set(entry.url, { sourceId: entry.sourceId, url: entry.url, checkedAt: entry.checkedAt ?? 0, completed: entry.completed === true, touchedAt: entry.followedAt })
+  }
+  for (const series of library.series) {
+    const known = series.web && works.get(series.web.url)
+    if (!series.web || (!series.web.shelved && !known)) continue
+    const read = library.progress[series.id]?.updatedAt ?? 0
+    works.set(series.web.url, {
+      sourceId: series.web.sourceId, url: series.web.url,
+      // A followed work that is only read has a list of its own to compare with.
+      checkedAt: series.web.shelved ? Math.min(series.web.checkedAt, known?.checkedAt ?? Infinity) : known!.checkedAt,
+      completed: series.web.completed ?? known?.completed ?? false, touchedAt: Math.max(read, series.addedAt, known?.touchedAt ?? 0)
+    })
+  }
+  return [...works.values()]
 }
 
 export const checkEvery = (work: WatchedWork, now: number): number =>

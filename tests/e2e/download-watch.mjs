@@ -241,7 +241,6 @@ ok(!!flat8 && flat8.absolutePath?.toLowerCase() === join(FLAT, 'Tokyo Ghoul re -
 writeFileSync(join(FLAT, 'Tokyo Ghoul re - Ch. 9.cbz'), cbz(2))
 library = await waitLibrary((lib) => !!found(lib, A_TITLE, '9'), 25000, 'flat chapter 9')
 ok(!!found(library, A_TITLE, '9'), 'a new flat file is added while the app runs')
-ok(await waitNotice(page, /new chapter in Tokyo Ghoul:re/), 'a flat download notifies too')
 
 writeFileSync(join(FLAT, 'Berserk - Ch. 1.cbz'), cbz(2))
 library = await waitLibrary((lib) => !!lib.series.find((s) => s.title === 'Berserk'), 25000, 'the new Berserk series')
@@ -253,15 +252,20 @@ ok(!!found(library, 'Berserk', '1') && found(library, 'Berserk', '1').absolutePa
 writeFileSync(join(FLAT, 'Berserk - Ch. 2.cbz'), cbz(2))
 library = await waitLibrary((lib) => !!found(lib, 'Berserk', '2'), 25000, 'flat chapter 2 for the new series')
 ok(!!found(library, 'Berserk', '2'), 'the next flat chapter joins the same new series')
+ok(await waitNotice(page, /1 new chapter in Berserk/), 'a flat download notifies too')
 ok(!!found(library, A_TITLE, '8') && !found(library, B_TITLE, '2'), 'flat files are routed by the series name')
 await shot(page, 'download-watch-flat')
 
 // Two chapters at once: one notification for the pair.
+writeFileSync(join(FLAT, 'Berserk - Ch. 3.cbz'), cbz(2))
+writeFileSync(join(FLAT, 'Berserk - Ch. 4.cbz'), cbz(2))
+library = await waitLibrary((lib) => !!found(lib, 'Berserk', '3') && !!found(lib, 'Berserk', '4'), 25000, 'two chapters at once')
+ok(!!found(library, 'Berserk', '3') && !!found(library, 'Berserk', '4'), 'two chapters dropped together are both added')
+ok(await waitNotice(page, /2 new chapters in Berserk/, 15000), 'one notification covers both new chapters')
+// The other series got many chapters in a short time: they are told together, not one by one.
 writeFileSync(join(DL, 'Tokyo Ghoul re', 'Ch. 10.cbz'), cbz(2))
-writeFileSync(join(DL, 'Tokyo Ghoul re', 'Ch. 11.cbz'), cbz(2))
-library = await waitLibrary((lib) => !!found(lib, A_TITLE, '10') && !!found(lib, A_TITLE, '11'), 25000, 'two chapters at once')
-ok(!!found(library, A_TITLE, '10') && !!found(library, A_TITLE, '11'), 'two chapters dropped together are both added')
-ok(await waitNotice(page, /2 new chapters in Tokyo Ghoul:re/, 15000), 'one notification covers both new chapters')
+library = await waitLibrary((lib) => !!found(lib, A_TITLE, '10'), 25000, 'chapter 10')
+ok(await page.locator('[data-testid=notice]').filter({ hasText: 'new chapter in Tokyo Ghoul:re' }).count() <= 3, 'a downloader that writes one chapter after the other does not bring a message for each')
 
 // ---------- 9) An unknown series-folder download is created by auto-import, then grows.
 const CLAYMORE = join(DL, 'Claymore')

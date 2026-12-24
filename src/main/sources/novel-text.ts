@@ -202,6 +202,18 @@ export function chapterText(html: string, holder: HtmlElement, title: string, op
   return { title, blocks, lang: dir === 'rtl' ? 'ar' : null, dir }
 }
 
+/** The chapter on a page of a site the app knows nothing about; null when there is no longer text on it. */
+export function textOnPage(html: string, url: string): NovelText | null {
+  const holder = findText(html)
+  if (!holder) return null
+  const heading = byTag(parseHtml(html), 'h1').map(textOf).find((text) => text.length > 1 && text.length < 200)
+  const title = heading ?? decodeHtmlEntities(/<title[^>]*>([^<]{1,200})/i.exec(html)?.[1] ?? '').split(/\s+[|–—]\s+/)[0].trim()
+  return chapterText(html, holder, title, { url })
+}
+
+/** Letters of a text, to tell a chapter from a few words about one. */
+export const lengthOf = (text: NovelText): number => lettersIn(text.blocks)
+
 /** The element of an unknown page that holds the most running text: paragraphs directly in it, not menus or comments. */
 export function findText(html: string): HtmlElement | null {
   const root = parseHtml(html)

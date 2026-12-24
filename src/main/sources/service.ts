@@ -20,6 +20,7 @@ import type {
 } from '../../shared/sources'
 import { isPornTitle, isPornWork } from '../content-filter'
 import type { SourceConnector } from './base'
+import { picturesIn } from './novel-text'
 
 const DEFAULT_CACHE_TTL_MS = 5 * 60_000
 const DEFAULT_MAX_CACHE_ENTRIES = 50
@@ -169,15 +170,17 @@ export class SourceService {
 
   /** The text of a novel's chapter: the copy on this PC first, then the site. */
   async novelChapter(sourceId: string, chapterUrl: string, options: { pin?: boolean } = {}): Promise<LookupResult<NovelText>> {
+    const connector = this.connector(sourceId)
     const here = await this.texts?.get(chapterUrl)
     if (here) {
+      if (connector) this.noteImages(connector, picturesIn(here))
       if (options.pin) await this.texts?.pin(chapterUrl, here)
       return { ok: true, value: here }
     }
-    const connector = this.connector(sourceId)
     if (!connector?.novelChapter) return lookupFailure('not-found')
     return this.run(async () => {
       const text = await connector.novelChapter!(chapterUrl)
+      this.noteImages(connector, picturesIn(text))
       await (options.pin ? this.texts?.pin(chapterUrl, text) : this.texts?.keep(chapterUrl, text))
       return text
     })
