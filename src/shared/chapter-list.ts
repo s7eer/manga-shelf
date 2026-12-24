@@ -1,23 +1,53 @@
 import { FILE_ENDING } from './chapter-name'
+import { workKey } from './download-folders'
 import { splitNovelFile } from './novel'
 import { inReadingOrder } from './scan-rules'
 import type { Chapter, ScannedChapter, ScanResult, Series } from './types'
 import { variantSourcePath } from './variants'
 
-/** One spelling for a place on disk. The chapters of a book lie in one file, and `file` tells them apart. */
-const fileOf = (chapter: { file: string; absolutePath?: string }): string => `${chapter.absolutePath ?? ''}|${chapter.file}`.replace(/\//g, '\\').toLowerCase()
+interface Placed {
+  key: string
+  number: number
+  file: string
+  absolutePath?: string
+  kind?: Chapter['kind']
+}
+
+/** The file a chapter lies in, and which chapter of it: only a book holds several ("#" can stand in any other name). */
+const partsOf = ({ file, kind }: Pick<Placed, 'file' | 'kind'>): { name: string; id: string } => (kind === 'text' ? splitNovelFile(file) : null) ?? { name: file, id: '' }
+
+const clean = (path: string): string => path.replace(/\//g, '\\').toLowerCase()
+
+/** Where a chapter lies: in full, or as seen from `root` when it lies in there. */
+function placeOf(root: string, chapter: Pick<Placed, 'file' | 'absolutePath' | 'kind'>): string {
+  if (!chapter.absolutePath) return clean(chapter.file)
+  const folder = `${clean(root).replace(/\\+$/, '')}\\`
+  const path = clean(chapter.absolutePath)
+  const { id } = partsOf(chapter)
+  return `${folder.length > 1 && path.startsWith(folder) ? path.slice(folder.length) : path}${id && `#${id.toLowerCase()}`}`
+}
 
 /**
- * A fresh scan of a folder, under the keys the library already uses. Reading
- * places, read marks and bookmarks hang on a chapter's key, so a file keeps the
- * key it has, also when its name is understood better than before. A new file
- * whose key is taken goes by its own name, so it is never dropped.
+ * A fresh scan of the folder `root`, under the keys the library already uses.
+ * Reading places, read marks and bookmarks hang on a chapter's key, so a file
+ * keeps the key it has, also when its name is understood better than before, and
+ * however the library came to know it (downloaded chapters carry their whole
+ * path). A new file whose key is taken goes by its own name, so it is never dropped.
  */
-export function keepChapterKeys(old: readonly Pick<Chapter, 'key' | 'file' | 'absolutePath'>[], fresh: ScannedChapter[]): ScannedChapter[] {
-  const before = new Map(old.map((chapter) => [fileOf(chapter), chapter.key]))
-  const taken = new Set(fresh.flatMap((chapter) => before.get(fileOf(chapter)) ?? []))
-  return fresh.map((chapter) => {
-    let key = before.get(fileOf(chapter))
+export function keepChapterKeys(old: readonly Pick<Chapter, 'key' | 'file' | 'absolutePath' | 'kind'>[], fresh: ScannedChapter[], root = ''): ScannedChapter[] {
+  const byPlace = new Map(old.map((chapter) => [placeOf(root, chapter), chapter.key]))
+  const keys = fresh.map((chapter) => byPlace.get(placeOf(root, chapter)))
+  const taken = new Set(keys)
+  // The work was moved, or a file from elsewhere was laid into its folder: then the name of the file has to do.
+  const byName = new Map(old.map((chapter) => [clean(chapter.file), chapter.key]))
+  fresh.forEach((chapter, index) => {
+    const known = byName.get(clean(chapter.file))
+    if (keys[index] !== undefined || known === undefined || taken.has(known)) return
+    keys[index] = known
+    taken.add(known)
+  })
+  return fresh.map((chapter, index) => {
+    let key = keys[index]
     if (key === undefined) {
       const name = chapter.file.replace(FILE_ENDING, '').replace(/\\/g, '/')
       key = taken.has(chapter.key) ? name : chapter.key
@@ -30,18 +60,11 @@ export function keepChapterKeys(old: readonly Pick<Chapter, 'key' | 'file' | 'ab
 
 /* ---------- novels: every book is a volume ---------- */
 
-interface Placed {
-  key: string
-  number: number
-  file: string
-  absolutePath?: string
-}
-
 /** The chapters of each book by where the book lies, in the order of the list. */
 function byBook<T extends Placed>(root: string, chapters: readonly T[]): Map<string, T[]> {
   const books = new Map<string, T[]>()
   for (const chapter of chapters) {
-    const book = variantSourcePath(root, splitNovelFile(chapter.file)?.name ?? chapter.file, chapter.absolutePath).replace(/\//g, '\\').toLowerCase()
+    const book = clean(variantSourcePath(root, partsOf(chapter).name, chapter.absolutePath))
     const known = books.get(book)
     if (known) known.push(chapter)
     else books.set(book, [chapter])
@@ -65,9 +88,10 @@ function joined<T extends Placed>(old: Map<string, T[]>, fresh: Map<string, T[]>
  * A fresh look at a novel's folder, together with its books that lie elsewhere:
  * that look does not see them, so they stay. Books gone from the folder go.
  */
-export function joinBooks<T extends Placed>(root: string, old: readonly T[], found: readonly T[]): T[] {
+export function joinBooks<T extends Placed>(root: string, old: readonly T[], found: T[]): T[] {
   const fresh = byBook(root, found)
-  return joined(new Map([...byBook(root, old)].filter(([book, chapters]) => fresh.has(book) || chapters[0].absolutePath)), fresh)
+  const before = [...byBook(root, old)].filter(([book, chapters]) => fresh.has(book) || chapters[0].absolutePath)
+  return before.every(([book]) => fresh.has(book)) ? found : joined(new Map(before), fresh)
 }
 
 /**
@@ -95,15 +119,19 @@ export function volumesOfBooks(
  * ones, as a scan the series can be brought up to date with.
  */
 export function withMoreChapters(series: Pick<Series, 'title' | 'rootPath' | 'chapters'>, more: ScanResult): { scan: ScanResult; added: number } {
-  const place = (root: string, chapter: Placed): string => `${variantSourcePath(root, chapter.file, chapter.absolutePath)}|${chapter.file}`.toLowerCase()
-  const there = new Set(series.chapters.map((chapter) => place(series.rootPath, chapter)))
-  // Files that lie outside the series' own folder say where they are.
-  const outside = (chapter: ScannedChapter): ScannedChapter => ({
-    ...chapter,
-    absolutePath: chapter.absolutePath ?? variantSourcePath(more.rootPath, chapter.file),
-    variants: chapter.variants.map((variant) => ({ ...variant, absolutePath: variant.absolutePath ?? variantSourcePath(more.rootPath, variant.file) }))
-  })
-  const fresh = more.chapters.filter((chapter) => !there.has(place(more.rootPath, chapter)))
+  const whole = (root: string, chapter: Placed): string => placeOf('', { ...chapter, absolutePath: variantSourcePath(root, partsOf(chapter).name, chapter.absolutePath) })
+  const there = new Set(series.chapters.map((chapter) => whole(series.rootPath, chapter)))
+  const names = new Set(series.chapters.map((chapter) => clean(chapter.file)))
+  // Files that lie outside the series' own folder say where they are. A name that is there already gets that of its folder in front ("Colour\\ch1.cbz").
+  const outside = (chapter: ScannedChapter): ScannedChapter => {
+    const absolutePath = chapter.absolutePath ?? variantSourcePath(more.rootPath, chapter.file)
+    const folder = absolutePath.split(/[\\/]/).at(-2) ?? ''
+    let file = chapter.file
+    for (let i = 1; names.has(clean(file)); i++) file = `${folder}${i > 1 ? ` ${i}` : ''}\\${chapter.file}`
+    names.add(clean(file))
+    return { ...chapter, file, absolutePath, variants: chapter.variants.map((variant) => ({ ...variant, absolutePath: variant.absolutePath ?? variantSourcePath(more.rootPath, variant.file) })) }
+  }
+  const fresh = more.chapters.filter((chapter) => !there.has(whole(more.rootPath, chapter)))
   const scan: ScanResult = { rootPath: series.rootPath, folderName: series.title, chapters: [], suggestedVolumeMap: null }
   if (more.suggestedKind !== 'novel') {
     return { scan: { ...scan, chapters: inReadingOrder([...series.chapters, ...fresh.map(outside)], series.title) }, added: fresh.length }
@@ -112,7 +140,7 @@ export function withMoreChapters(series: Pick<Series, 'title' | 'rootPath' | 'ch
   const chosen = byBook(more.rootPath, more.chapters)
   for (const [book, chapters] of chosen) {
     // A book the series has is named as it was: its chapters are known by that.
-    const path = own.has(book) ? own.get(book)![0].absolutePath : chapters[0].absolutePath ?? variantSourcePath(more.rootPath, splitNovelFile(chapters[0].file)?.name ?? chapters[0].file)
+    const path = own.has(book) ? own.get(book)![0].absolutePath : chapters[0].absolutePath ?? variantSourcePath(more.rootPath, partsOf(chapters[0]).name)
     chosen.set(book, chapters.map((chapter) => ({ ...chapter, absolutePath: path })))
   }
   const chapters = joined(own, chosen)
@@ -124,8 +152,5 @@ export function withMoreChapters(series: Pick<Series, 'title' | 'rootPath' | 'ch
   return { scan: { ...scan, chapters, suggestedKind: 'novel', covers: Object.fromEntries(covers) }, added: fresh.length }
 }
 
-/** Two names of one work: only letters and digits count, of any alphabet. */
-export function sameTitle(a: string, b: string): boolean {
-  const plain = (title: string): string => title.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '')
-  return plain(a) !== '' && plain(a) === plain(b)
-}
+/** Two names of one work (see workKey). A name of nothing but signs is like no other. */
+export const sameTitle = (a: string, b: string): boolean => workKey(a) !== '' && workKey(a) === workKey(b)

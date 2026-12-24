@@ -60,6 +60,12 @@ export async function scanEditionFolder(folder: string): Promise<EditionFolderSc
  * variants. What cannot be opened is named in `skipped`. Never writes inside
  * any folder.
  */
+/** Chapters together with their other versions from the edition folders the person named. */
+export async function withEditions(chapters: ScannedChapter[], editions: EditionFolder[]): Promise<ScannedChapter[]> {
+  const scans = await Promise.all(editions.map(async (edition) => ({ ...await scanEditionFolder(edition.path), name: edition.name })))
+  return applyEditionVariants(chapters, scans.filter((scan) => scan.exists))
+}
+
 export async function scanFolder(path: string, editions: EditionFolder[] = []): Promise<ScanResult> {
   const rootPath = resolve(path)
   const stat = await fsp.stat(rootPath)
@@ -70,14 +76,6 @@ export async function scanFolder(path: string, editions: EditionFolder[] = []): 
   // An edition folder the person named lies inside the series: it is read below, under their name for it.
   const named = configured.map((edition) => resolve(edition.path).toLowerCase() + '\\')
   const entries = found.entries.filter((entry) => !named.some((folder) => `${resolve(rootPath, entry.name).toLowerCase()}\\`.startsWith(folder)))
-
-  const editionScans: EditionScan[] = []
-  if (configured.length) {
-    const scans = await Promise.all(configured.map((edition) => scanEditionFolder(edition.path)))
-    scans.forEach((scan, i) => {
-      if (scan.exists) editionScans.push({ name: configured[i].name, path: scan.path, entries: scan.entries })
-    })
-  }
 
   // A folder of books is a novel. Beside comics, only books that are comics themselves belong to the series.
   const books = found.pictures || !found.books.length ? null
@@ -91,7 +89,7 @@ export async function scanFolder(path: string, editions: EditionFolder[] = []): 
   return {
     rootPath,
     folderName,
-    chapters: applyEditionVariants(chapters, editionScans),
+    chapters: await withEditions(chapters, configured),
     suggestedVolumeMap: knownVolumeMap(folderName),
     ...(found.unreadable.length ? { skipped: found.unreadable } : {})
   }

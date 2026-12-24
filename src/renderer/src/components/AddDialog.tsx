@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { sameTitle, withMoreChapters } from '../../../shared/chapter-list'
 import { knownVolumeMap } from '../../../shared/known-series'
 import { isNovel } from '../../../shared/kinds'
+import { isLoose } from '../../../shared/loose-files'
 import { presentError } from '../../../shared/errors'
 import type { ScanResult, Series } from '../../../shared/types'
 import { hasBackend, useLibrary, type AddSeriesOptions } from '../state/library'
@@ -50,16 +51,20 @@ export function AddDialog({ open, onOpen, onClose }: { open: boolean; onOpen: ()
   const [coverPrefix, setCoverPrefix] = useState('')
   const titleRef = useRef<HTMLInputElement>(null)
   const dropped = useRef<string[] | null>(null)
+  /** Only the last look counts: a slow one can end after the dialog was closed, or other files were chosen. */
+  const turn = useRef(0)
   const works = useRef(library.series)
   works.current = library.series
 
   const look = useCallback(async (paths: string[]) => {
     if (!paths.length) return
+    const mine = ++turn.current
     setError('')
     setReviewing(false)
     setBusy(true)
     try {
       const found = await window.mangaShelf.scanChosen(paths)
+      if (mine !== turn.current) return
       const full = found.filter((scan) => scan.chapters.length > 0)
       const fresh = full.filter((scan) => !isHere(scan, works.current))
       setScans(fresh)
@@ -71,15 +76,17 @@ export function AddDialog({ open, onOpen, onClose }: { open: boolean; onOpen: ()
       } else if (full.length) setError(full[0].loose ? 'These files are already in your library.' : 'That folder is already in your library.')
       else setError(reasonFor(found))
     } catch (e) {
+      if (mine !== turn.current) return
       setScans([])
       setError(presentError(e).message)
     } finally {
-      setBusy(false)
+      if (mine === turn.current) setBusy(false)
     }
   }, [])
 
   useEffect(() => {
     if (!open) return
+    turn.current++
     setScans([]); setTitle(''); setError(''); setBusy(false); setReviewing(false)
     setFindOnline(navigator.onLine)
     setCoverPrefix(`new-${crypto.randomUUID().slice(0, 8)}`)
@@ -119,11 +126,7 @@ export function AddDialog({ open, onOpen, onClose }: { open: boolean; onOpen: ()
     if (!scan) return
     const name = title.trim() || scan.folderName
     const map = online?.volumeMap ?? defaultMap(name)
-    const options: AddSeriesOptions = {
-      ...(map ? { volumeMapSource: online?.volumeMap ? online.volumeMapSource ?? 'manual' : 'known' } : {}),
-      // Its folder holds other things too: only these files belong to the series.
-      ...(scan.loose ? { downloadSource: { folder: scan.rootPath, layout: 'flat', name: scan.folderName } } : {})
-    }
+    const options: AddSeriesOptions = map ? { volumeMapSource: online?.volumeMap ? online.volumeMapSource ?? 'manual' : 'known' } : {}
     const series = addSeries(scan, name, map, scan.covers ?? online?.covers, options)
     onClose()
     // AniList metadata is independent of the ComicVine review: fill it in quietly.
@@ -237,7 +240,7 @@ export function AddDialog({ open, onOpen, onClose }: { open: boolean; onOpen: ()
 
 /** Is there nothing in this scan that the library does not have? */
 function isHere(scan: ScanResult, works: Series[]): boolean {
-  if (!scan.loose) return works.some((series) => series.rootPath.toLowerCase() === scan.rootPath.toLowerCase() && series.downloadSource?.layout !== 'flat')
+  if (!scan.loose) return works.some((series) => !isLoose(series) && series.rootPath.toLowerCase() === scan.rootPath.toLowerCase())
   return works.some((series) => !series.web && withMoreChapters(series, scan).added === 0)
 }
 

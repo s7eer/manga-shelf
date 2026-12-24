@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import type { EditionFolder, EditionFolderStatus, Series } from '../../../shared/types'
-import { withMoreChapters } from '../../../shared/chapter-list'
 import { normalizeAliases } from '../../../shared/download-folders'
+import { isLoose } from '../../../shared/loose-files'
 import { knownVolumeMap } from '../../../shared/known-series'
 import { defaultEditionName, normalizeEditionFolders } from '../../../shared/editions'
 import { presentError } from '../../../shared/errors'
@@ -22,6 +22,7 @@ import { plural } from './common'
 import { DialogHead, Modal } from './Modal'
 import { OnlineReview, type OnlineApply } from './OnlineReview'
 import { lookupNumbers, lookupTitle } from '../../../shared/web-series'
+import { scanWork } from '../state/scan-work'
 import { useWebRefresh } from '../state/web-library'
 import { openAniListPicker } from '../state/anilist-picker'
 
@@ -232,7 +233,7 @@ export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { ser
       setError('')
       setMessage('Scanning edition folders…')
       try {
-        const scan = await window.mangaShelf.scanFolder(series.rootPath, cleaned)
+        const scan = await scanWork(series, cleaned)
         rescanSeries(series.id, scan, {
           dropVariantNames: [...previous.map((edition) => edition.name), ...cleaned.map((edition) => edition.name)]
         })
@@ -256,19 +257,14 @@ export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { ser
     }
     setMessage('Scanning…')
     try {
-      if (series.downloadSource?.layout === 'flat' && !(await isDownloadFolder(series.downloadSource.folder))) {
-        const { added, removed } = await rescanFiles(series)
-        setMessage(added || removed ? `${plural(added, 'new chapter')}, ${removed} removed.` : 'No changes found.')
-        return
-      }
-      if (series.downloadSource) {
+      if (series.downloadSource && !(isLoose(series) && !(await isDownloadFolder(series.downloadSource.folder)))) {
         // Flat download series share their root with other series; scan only this source.
         const found = await window.mangaShelf.rescanDownloadSeries(series.downloadSource)
         const { added, editions } = addDownloadedChapters(series.id, found)
         setMessage(added + editions ? `${plural(added + editions, 'new file')}.` : 'No changes found.')
         return
       }
-      const scan = await window.mangaShelf.scanFolder(series.rootPath, series.editions ?? [])
+      const scan = await scanWork(series)
       const { added, removed } = rescanSeries(series.id, scan, {
         dropVariantNames: (series.editions ?? []).map((edition) => edition.name)
       })
@@ -279,15 +275,6 @@ export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { ser
       setError(presentError(e).message)
       markSeriesMissing(series.id, true)
     }
-  }
-
-  /** A work made of files that were chosen one by one: look at these files again, never at the rest of their folder. */
-  const rescanFiles = async (work: Series): Promise<{ added: number; removed: number }> => {
-    const files = [...new Set(work.chapters.flatMap((chapter) => chapter.absolutePath ?? []))]
-    const found = (await window.mangaShelf.scanChosen(files)).filter((scan) => scan.chapters.length)
-    if (!found.length) throw new Error('These files can’t be found. Check that the drive is connected.')
-    // Files of other names were added to it later: they are found as works of their own.
-    return rescanSeries(work.id, found.slice(1).reduce((all, more) => withMoreChapters({ ...work, chapters: all.chapters }, more).scan, found[0]))
   }
 
   const coversFromFolder = async () => {
@@ -521,9 +508,9 @@ export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { ser
             placeholder="Other names, separated by commas" onChange={(e) => setAliasesText(e.target.value)} />
           <span className="micro">Used to match downloads to this series (for example the name a downloader uses).</span>
         </label>
-        {series.downloadSource && (
+        {series.downloadSource && series.downloadSource.folder !== series.rootPath && (
           <p className="micro" data-testid="download-source-note">
-            Files in <span className="folder-path" title={series.downloadSource.folder}>{series.downloadSource.folder}</span>
+            Downloaded from <span className="folder-path" title={series.downloadSource.folder}>{series.downloadSource.folder}</span>
           </p>
         )}
         {!novel && <><label className="add-label">

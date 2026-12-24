@@ -41,6 +41,33 @@ describe('reading order', () => {
   })
 })
 
+describe('a chapter is known by where it lies', () => {
+  const keys = (old: Chapter[], files: string[], root = 'F:\\Manga\\Mob'): string[] => keepChapterKeys(old, parseChapterFiles(files), root).map((item) => `${item.file}=${item.key}`)
+
+  it('also when it was downloaded into the folder of its series, under a key of an earlier version', () => {
+    const old = [chapter('100', 'Mob Psycho 100 - 001.cbz', { absolutePath: 'F:/Manga/Mob/Mob Psycho 100 - 001.cbz' }), chapter('7', 'Chapter #7.cbz', { absolutePath: 'f:\\manga\\mob\\Chapter #7.cbz' })]
+    expect(keys(old, ['Mob Psycho 100 - 001.cbz', 'Mob Psycho 100 - 002.cbz', 'Chapter #7.cbz'])).toEqual(['Mob Psycho 100 - 001.cbz=100', 'Mob Psycho 100 - 002.cbz=2', 'Chapter #7.cbz=7'])
+  })
+
+  it('and by its name when the work was moved, or the file was laid into its folder', () => {
+    const old = [chapter('100', 'Mob Psycho 100 - 001.cbz', { absolutePath: 'D:\\Downloads\\Mob\\Mob Psycho 100 - 001.cbz' })]
+    expect(keys(old, ['Mob Psycho 100 - 001.cbz'])).toEqual(['Mob Psycho 100 - 001.cbz=100'])
+  })
+
+  it('so that a chapter of the same name from another folder is a chapter of its own', () => {
+    const series = { title: 'Mob', rootPath: 'F:\\Manga\\Mob', chapters: [chapter('1', 'ch1.cbz'), chapter('2', 'Chapter #2.cbz')] }
+    const more: ScanResult = { rootPath: 'D:\\Colour', folderName: 'Colour', chapters: parseChapterFiles(['ch1.cbz', 'ch3.cbz']), suggestedVolumeMap: null }
+    const { scan, added } = withMoreChapters(series, more)
+    expect(added).toBe(2)
+    const joined = keepChapterKeys(series.chapters, scan.chapters, series.rootPath)
+    expect(joined.map((item) => [item.key, item.file, item.absolutePath])).toEqual([
+      ['1', 'ch1.cbz', undefined], ['Colour/ch1', 'Colour\\ch1.cbz', 'D:\\Colour\\ch1.cbz'], ['2', 'Chapter #2.cbz', undefined], ['3', 'ch3.cbz', 'D:\\Colour\\ch3.cbz']
+    ])
+    // Chosen again from the folder of the series itself, nothing is new.
+    expect(withMoreChapters(series, { ...more, rootPath: 'F:\\Manga\\Mob', chapters: parseChapterFiles(['ch1.cbz', 'Chapter #2.cbz']).map((item) => ({ ...item, absolutePath: `F:\\Manga\\Mob\\${item.file}` })) }).added).toBe(0)
+  })
+})
+
 describe('more files for a series', () => {
   const scan = (root: string, files: string[], extra: Partial<ScanResult> = {}): ScanResult => ({ rootPath: root, folderName: 'x', chapters: parseChapterFiles(files), suggestedVolumeMap: null, ...extra })
   const series = { title: 'Berserk', rootPath: 'F:\\Manga\\Berserk', volumeMap: null, chapters: [chapter('1', 'ch1.pdf'), chapter('3', 'ch3.pdf', { pageCount: 20 })] }
@@ -105,6 +132,12 @@ describe('the books of a novel', () => {
     const elsewhere = { absolutePath: 'D:\\New\\Overlord v03.epub' }
     const old = [...book(1), ...book(2, 3, 4), ...book(3, 3, 7, elsewhere)]
     expect(row(joinBooks('F:\\Books', old, book(1)))).toBe('1=v1-c1 2=v1-c2 3=v1-c3 7=v3-c1 8=v3-c2 9=v3-c3')
+    // A new book goes where the folder's own order puts it, when nothing lies elsewhere.
+    const unnamed = (name: string): Chapter[] => [{ key: `${name}-1`, number: 1, label: name, file: `${name}.txt#1`, kind: 'text', variants: [] }]
+    expect(row(joinBooks('F:\\Books', [...unnamed('b'), ...unnamed('d')], [...unnamed('a'), ...unnamed('b'), ...unnamed('d')]))).toBe('1=a-1 1=b-1 1=d-1')
+    // Two books of one name in two folders are two books.
+    const twin = { absolutePath: 'E:\\Old\\Overlord v01.epub' }
+    expect(joinBooks('F:\\Books', [...book(1), ...book(1, 3, 4, twin)], book(1)).map((item) => item.absolutePath ?? 'own')).toEqual(['own', 'own', 'own', twin.absolutePath, twin.absolutePath, twin.absolutePath])
     // The same file with other chapters in it: none of the old ones is left beside them.
     const other = book(3, 2, 1, elsewhere).map((item) => ({ ...item, key: `${item.key}x`, file: `${item.file}x` }))
     expect(row(joinBooks('D:\\New', book(3, 3, 1, elsewhere), other))).toBe('1=v3-c1x 2=v3-c2x')

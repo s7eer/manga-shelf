@@ -16,6 +16,7 @@ import { chaptersFrom, filesOf, moveOut, placeDownloads } from '../../../shared/
 import { ArrivalNotes } from '../../../shared/arrivals'
 import { knownVolumeMap } from '../../../shared/known-series'
 import { joinBooks, keepChapterKeys, volumesOfBooks } from '../../../shared/chapter-list'
+import { isLoose, looseSource } from '../../../shared/loose-files'
 import { inReadingOrder } from '../../../shared/scan-rules'
 import { mergeVariantLists, withUpscaledVariant } from '../../../shared/variants'
 import { showNotice, type NoticeAction } from '../components/Notices'
@@ -192,7 +193,7 @@ export interface RescanOptions {
 
 /** Merge a fresh scan with cached page metadata, matching by file name (or external path). */
 function mergeChapters(old: Chapter[], found: ScanResult, options: RescanOptions = {}): Chapter[] {
-  const scan = { ...found, chapters: keepChapterKeys(old, found.chapters) }
+  const scan = { ...found, chapters: keepChapterKeys(old, found.chapters, found.rootPath) }
   const byFile = new Map<string, { pageCount?: number; widePages?: number[] }>()
   const byExternal = new Map<string, { pageCount?: number; widePages?: number[] }>()
   /** The chapter itself: by its file, or by its number when the file was renamed. */
@@ -234,12 +235,12 @@ function mergeChapters(old: Chapter[], found: ScanResult, options: RescanOptions
       variants: kept
     }
   })
+  if (scan.suggestedKind === 'novel') return joinBooks(scan.rootPath, old, merged)
   // Downloaded chapters live outside the series folder, so a scan of that folder
   // cannot see them. Keep them; only the download watcher adds or changes them.
   const scannedKeys = new Set(scan.chapters.map((chapter) => chapter.key))
   const external = old.filter((chapter) => chapter.absolutePath && !scannedKeys.has(chapter.key) && !scannedFiles.has(chapter.file))
   if (!external.length) return merged
-  if (scan.suggestedKind === 'novel') return joinBooks(scan.rootPath, old, merged)
   return inReadingOrder([...merged, ...external], scan.folderName)
 }
 
@@ -521,6 +522,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   const actions = useMemo<LibraryActions>(() => ({
     addSeries(scan, title, volumeMap, customCovers, options) {
       const aliases = normalizeAliases(options?.aliases)
+      const source = options?.downloadSource ?? looseSource(scan)
       const series: Series = {
         id: newId(title),
         title: title.trim() || scan.folderName,
@@ -532,7 +534,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         addedAt: Date.now(),
         ...(volumeMap && options?.volumeMapSource ? { volumeMapSource: options.volumeMapSource } : {}),
         ...(aliases.length ? { aliases } : {}),
-        ...(options?.downloadSource ? { downloadSource: { ...options.downloadSource } } : {}),
+        ...(source ? { downloadSource: { ...source } } : {}),
         ...(customCovers && Object.keys(customCovers).length ? { customCovers: { ...customCovers } } : {}),
         ...(scan.suggestedKind ? { workKind: { kind: scan.suggestedKind, from: 'file' as const } } : {})
       }
@@ -597,8 +599,8 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         ...(options?.dropVariantNames ?? [])
       ]
       mapSeries(id, (series) => withChapters(series, mergeChapters(series.chapters, scan, { dropVariantNames })))
-      if (before && scan.suggestedKind === 'novel') mapSeries(id, (series) => ({ ...series, ...volumesOfBooks(before, series.chapters, scan) }))
       markSeriesMissing(id, false)
+      if (before && scan.suggestedKind === 'novel') mapSeries(id, (series) => ({ ...series, ...volumesOfBooks(before, series.chapters, scan) }))
       clearFailedThumbnails()
       return {
         added: [...newFiles].filter((f) => !oldFiles.has(f)).length,
@@ -609,6 +611,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       mapSeries(id, (series) => ({
         ...series,
         rootPath: scan.rootPath,
+        ...(isLoose(series) ? { downloadSource: { ...series.downloadSource!, folder: scan.rootPath } } : {}),
         chapters: mergeChapters(series.chapters, scan, {
           dropVariantNames: (series.editions ?? []).map((edition) => edition.name)
         })
@@ -1085,11 +1088,11 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   const addImportedSeries = useCallback(async (scan: ScanResult, options: ImportOptions = {}): Promise<Series | null> => {
     const key = options.importKey ?? scan.rootPath.toLowerCase()
     if (!scan.chapters.length || handledImportRoots.current.has(key)) return null
-    const source = options.downloadSource
+    const source = options.downloadSource ?? looseSource(scan)
     const sameSeries = (series: Series): boolean => source
       ? series.downloadSource?.folder.toLowerCase() === source.folder.toLowerCase()
         && series.downloadSource.name.toLowerCase() === source.name.toLowerCase()
-      : series.rootPath.toLowerCase() === scan.rootPath.toLowerCase()
+      : !isLoose(series) && series.rootPath.toLowerCase() === scan.rootPath.toLowerCase()
     const existing = latest.current.series.find(sameSeries)
     if (existing) return existing
     handledImportRoots.current.add(key)
@@ -1131,7 +1134,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     const importKey = scan.loose ? `${scan.rootPath}|${scan.folderName}`.toLowerCase() : scan.rootPath.toLowerCase()
     // It may have been added and removed before; the person asks for it now.
     handledImportRoots.current.delete(importKey)
-    return addImportedSeries(scan, scan.loose ? { importKey, downloadSource: { folder: scan.rootPath, layout: 'flat', name: scan.folderName } } : { importKey })
+    return addImportedSeries(scan, { importKey })
   }, [addImportedSeries])
 
   const handleAutoImport = useCallback((scan: ScanResult): void => {
@@ -1379,11 +1382,12 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!hasBackend()) return
     return window.mangaShelf.onFolderChanged((rootPath) => {
-      const matches = latest.current.series.filter((series) => series.rootPath.toLowerCase() === rootPath.toLowerCase())
+      const isThere = (series: Series): boolean => !isLoose(series) && series.rootPath.toLowerCase() === rootPath.toLowerCase()
+      const matches = latest.current.series.filter(isThere)
       if (!matches.length) return
       void window.mangaShelf.scanFolder(rootPath, matches[0]?.editions ?? []).then((scan) => {
         for (const series of latest.current.series) {
-          if (series.rootPath.toLowerCase() === rootPath.toLowerCase()) actions.rescanSeries(series.id, scan)
+          if (isThere(series)) actions.rescanSeries(series.id, scan)
         }
       }).catch((error) => {
         console.error('Automatic folder rescan failed', rootPath, error)

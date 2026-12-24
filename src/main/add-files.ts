@@ -5,11 +5,11 @@ import { readChapterName } from '../shared/chapter-name'
 import { knownVolumeMap } from '../shared/known-series'
 import { splitNovelFile } from '../shared/novel'
 import { BOOK_FILE, chapterKindOfFile, isPageName, naturalCompare, parseChapterEntries, type ChapterEntry } from '../shared/scan-rules'
-import type { ScanResult } from '../shared/types'
+import type { EditionFolder, ScanResult } from '../shared/types'
 import type { CoverStore } from './covers'
 import { readChapterFolder } from './chapter-folder'
 import { bookCover, scanBooks } from './novel/files'
-import { scanFolder } from './scanner'
+import { scanFolder, withEditions } from './scanner'
 
 /**
  * What a person chose or dropped on the window, as works to add: a folder of
@@ -22,7 +22,7 @@ const MOST_WORKS = 300
 /** Works that are looked at together. */
 const AT_ONCE = 4
 
-export async function scanChosen(paths: readonly string[], covers: Pick<CoverStore, 'importBytes'>): Promise<ScanResult[]> {
+export async function scanChosen(paths: readonly string[], covers: Pick<CoverStore, 'importBytes'>, editions: EditionFolder[] = []): Promise<ScanResult[]> {
   const files: string[] = []
   const scans: ScanResult[] = []
   const pictures = new Set<string>()
@@ -36,7 +36,7 @@ export async function scanChosen(paths: readonly string[], covers: Pick<CoverSto
   }
   for (const folder of pictures) scans.push(await scanFolder(folder))
   scans.push(...await scanFiles(files))
-  return Promise.all(scans.map((scan) => withCovers(scan, covers)))
+  return Promise.all(scans.map(async (scan) => withCovers(editions.length ? { ...scan, chapters: await withEditions(scan.chapters, editions) } : scan, covers)))
 }
 
 /** The series in a folder: the folder itself, or each folder inside it that is a work of its own. */

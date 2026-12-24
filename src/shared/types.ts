@@ -506,7 +506,7 @@ export interface MangaShelfApi extends SourceApi, SiteApi {
   /** Let the person choose single comics and books; their paths go to scanChosen. */
   pickFiles(): Promise<string[]>
   /** What chosen or dropped files and folders hold, each work as a scan of its own. */
-  scanChosen(paths: string[]): Promise<ScanResult[]>
+  scanChosen(paths: string[], editions?: EditionFolder[]): Promise<ScanResult[]>
   /** Read-only check that configured edition folders are present; never throws for a missing folder. */
   checkEditionFolders(editions: EditionFolder[]): Promise<EditionFolderStatus[]>
   loadLibrary(): Promise<LoadResult>
