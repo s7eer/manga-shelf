@@ -93,6 +93,8 @@ describe('a folder with many series offers each one', () => {
     expect(await counts(lay('Berserk', [...three('English'), ...three('Arabic'), ...three('Raw')]))).toEqual({ 'Berserk (English)': 3, 'Berserk (Arabic)': 3, 'Berserk (Raw)': 3 })
     expect(await counts(lay('Manga', [...three('Berserk/عربي'), ...three('Berserk/English'), ...three('Naruto')]))).toEqual({ 'Berserk (عربي)': 3, 'Berserk (English)': 3, Naruto: 3 })
     expect(await counts(lay('Overlord', [...three('Manga'), 'Light Novel/Overlord v01.txt', 'Light Novel/Overlord v02.txt']))).toEqual({ 'Overlord (Manga)': 3, Overlord: 2 })
+    // Words that are both: a film called "Raw", and "It".
+    expect(await counts(lay('E-books', ['Raw/Raw.txt', 'It/It.txt', 'Dune/Dune.txt']))).toEqual({ Raw: 1, It: 1, Dune: 1 })
     expect(await counts(lay('Stuff', ['Novels/Overlord v01.txt', 'Novels/Dune.txt', ...three('Manga/Naruto'), ...three('Manga/Bleach')]))).toEqual({ Overlord: 1, Dune: 1, Naruto: 3, Bleach: 3 })
     expect(['Berserk (Arabic)', 'Berserk (1989)', 'Overlord (Light Novel)'].map((title) => lookupTitle({ title }))).toEqual(['Berserk', 'Berserk (1989)', 'Overlord'])
   })
