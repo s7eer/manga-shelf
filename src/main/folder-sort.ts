@@ -69,15 +69,15 @@ function goOn(folders: Said[]): boolean {
 
 /** The folders that only sort the chapters of the work called `around`: "Volume 2", "الموسم الثاني", "Chapters 1-50", "001-050", "Extras". */
 function sortingFolders(inside: InnerFolder[], around: string): Set<InnerFolder> {
-  const read = inside.map((folder) => ({ folder, plain: withoutBrackets(plainName(folder.name)), ...readChapterName(folder.name, around) }))
-  const named = read.filter(({ season, volume, said, plain }) => season !== null || volume !== null || said || PLAIN.test(plain) || RANGE.test(plain))
-  const plain = named.filter((folder) => !folder.title || PLAIN.test(folder.plain))
+  const read = inside.map((folder) => ({ folder, words: withoutBrackets(plainName(folder.name)), ...readChapterName(folder.name, around) }))
+  const named = read.filter(({ season, volume, said, words }) => season !== null || volume !== null || said || PLAIN.test(words) || RANGE.test(words))
+  const untitled = named.filter(({ title, words }) => !title || PLAIN.test(words))
   // "Naruto v01" and "Naruto v02" are volumes of one work when nothing else lies beside them. Beside "Bleach" both are works.
-  const titled = named.filter((folder) => !plain.includes(folder))
-  const sorting = titled.length > 1 && named.length === read.length && titled.every(({ title }) => sameTitle(title, titled[0].title)) ? named : plain
+  const titled = named.filter((folder) => !untitled.includes(folder))
+  const sorting = titled.length > 1 && named.length === read.length && titled.every(({ title }) => sameTitle(title, titled[0].title)) ? named : untitled
   // A bare number can be a title ("86", "1984"). It sorts when it stands alone, or in a row of them.
-  const numbered = read.filter((folder) => NUMBER.test(folder.plain)).sort((a, b) => Number(a.plain) - Number(b.plain))
-  const inRow = numbered.every((folder, index) => Number(folder.plain) === (index ? Number(numbered[index - 1].plain) + 1 : Math.min(1, Number(folder.plain))))
+  const numbered = read.filter(({ words }) => NUMBER.test(words)).sort((a, b) => Number(a.words) - Number(b.words))
+  const inRow = numbered.every(({ words }, index) => Number(words) === (index ? Number(numbered[index - 1].words) + 1 : Math.min(1, Number(words))))
   if (numbered.length > 1 ? inRow || !overlap(numbered.map(({ folder }) => saidBy([folder]))) : read.length === sorting.length + 1) sorting.push(...numbered)
   return new Set(sorting.map(({ folder }) => folder))
 }
