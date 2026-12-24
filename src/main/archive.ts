@@ -5,12 +5,12 @@ import { join } from 'node:path'
 import { isPageName } from '../shared/scan-rules'
 import { plainNumber, RAR_MAGIC, readRar, writePlainCopy, type RarArchive, type RarFile } from './archives/rar'
 import { readAt, type PackedFile } from './archives/read-at'
-import { isLocked, MAX_BLOCK, readSevenZip, SEVEN_ZIP_MAGIC, storedBlock, unpackedSize, unpackSevenZip, type SevenZip } from './archives/seven-zip'
+import { isLocked, MAX_BLOCK, readSevenZip, SEVEN_ZIP_MAGIC, storedBlock, unpackedSize, unpackFile, unpackSevenZip, type SevenZip } from './archives/seven-zip'
 import { canOpenRar, tarToZip } from './archives/system-tar'
 import { isTarHeader, readTar } from './archives/tar-file'
 import { UnpackedChapters } from './archives/unpacked'
 import { epubPictures } from './novel/epub'
-import { readZipDirectory, ZipError, type ZipEntry } from './zip'
+import { readEntry, readZipDirectory, ZipError, type ZipEntry } from './zip'
 
 /**
  * Opens a comic archive of any kind and lists its files like those of a ZIP, so
@@ -86,6 +86,22 @@ export async function readArchive(path: string, unpack = true): Promise<ArchiveC
   return { entries: await readZipDirectory(path), packed: false }
 }
 
+/**
+ * One page of an archive that has to be unpacked, without the rest of it. The
+ * shelf wants a cover from each volume: unpacking them all for that would write
+ * gigabytes, and push out the chapters that are being read.
+ */
+export async function unpackPage(path: string, name: string): Promise<Buffer> {
+  const file = await fsp.open(path, 'r')
+  try {
+    const page = kindOfArchive(await readAt(file, 0, 512)) === 'rar' ? await rarPage(file, name) : await sevenZipPage(file, name)
+    if (!page) throw new ZipError(DAMAGED)
+    return page
+  } finally {
+    await file.close().catch(() => {})
+  }
+}
+
 /** False when these entries point into an unpacked file that was cleared away since. Marks it as used otherwise. */
 export async function stillUnpacked(entries: ZipEntry[]): Promise<boolean> {
   const file = entries.find((entry) => entry.file)?.file
@@ -116,23 +132,45 @@ async function stampOf(file: FileHandle): Promise<string> {
 
 /* ---------- RAR ---------- */
 
-async function openRar(path: string, file: FileHandle, unpack: boolean): Promise<ArchiveContents> {
+async function rarPages(file: FileHandle): Promise<{ archive: RarArchive; pages: RarFile[] }> {
   const archive = await readRar(file)
   const pages = pagesOf(archive.files.filter((entry) => !entry.directory))
   if (archive.locked || pages.some((page) => page.encrypted)) throw new ZipError(LOCKED)
   if (archive.volume || pages.some((page) => page.split)) throw new ZipError(PART_OF_SET)
+  return { archive, pages }
+}
+
+/** What the program needs to give these pages. In an archive packed as one block that is every file up to the last of them. */
+function neededFor(archive: RarArchive, pages: RarFile[]): RarFile[] {
+  if (archive.version === 4 && archive.solid) {
+    throw new ZipError('This CBR is packed as one block, which Windows cannot open. Save it as CBZ and it will work.')
+  }
+  const last = pages[pages.length - 1]
+  return (archive.solid ? archive.files.slice(0, archive.files.indexOf(last) + 1).filter((entry) => !entry.directory) : pages).filter((entry) => entry.whole)
+}
+
+async function rarPage(file: FileHandle, name: string): Promise<Buffer | null> {
+  const { archive, pages } = await rarPages(file)
+  const page = pages.find((entry) => entry.name === name)
+  if (!page?.whole) return null
+  const keep = neededFor(archive, [page])
+  return unpacked().aside(checkSize(keep), async (target) => {
+    await unpackRar(file, archive, keep, target)
+    const wanted = plainNumber(keep.indexOf(page))
+    const entry = (await readZipDirectory(target)).find((found) => found.name === wanted)
+    return entry && entry.size === page.size ? readEntry(target, entry) : null
+  })
+}
+
+async function openRar(path: string, file: FileHandle, unpack: boolean): Promise<ArchiveContents> {
+  const { archive, pages } = await rarPages(file)
   if (pages.every((page) => page.stored)) {
     return { entries: pages.map((page) => (page.whole && page.packed === page.size ? lying(page, page.data) : lost(page))), packed: false }
   }
   const total = checkSize(pages)
   const stamp = await stampOf(file)
   if (!unpack && !(await unpacked().find(path, stamp))) return namesOnly(pages)
-  if (archive.version === 4 && archive.solid) {
-    throw new ZipError('This CBR is packed as one block, which Windows cannot open. Save it as CBZ and it will work.')
-  }
-  // One block for all: every file up to the last page has to stay. Otherwise only the pages are given to the program.
-  const last = pages[pages.length - 1]
-  const keep = (archive.solid ? archive.files.slice(0, archive.files.indexOf(last) + 1).filter((entry) => !entry.directory) : pages).filter((entry) => entry.whole)
+  const keep = neededFor(archive, pages)
   const result = await unpacked().get(path, stamp, total, (target) => unpackRar(file, archive, keep, target))
   const found = new Map((await readZipDirectory(result)).map((entry) => [entry.name, entry]))
   return {
@@ -171,6 +209,13 @@ async function unpackRar(file: FileHandle, archive: RarArchive, keep: RarFile[],
 }
 
 /* ---------- 7z ---------- */
+
+async function sevenZipPage(file: FileHandle, name: string): Promise<Buffer | null> {
+  const archive = await readSevenZip(file)
+  if (isLocked(archive)) throw new ZipError(LOCKED)
+  const page = pagesOf(archive.files).find((entry) => entry.name === name)
+  return page ? unpackFile(file, archive, page) : null
+}
 
 async function openSevenZip(path: string, file: FileHandle, unpack: boolean): Promise<ArchiveContents> {
   const archive = await readSevenZip(file)

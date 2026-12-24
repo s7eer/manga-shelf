@@ -191,17 +191,22 @@ function readStreams(r: Reader): Streams {
   return s
 }
 
-/** One block unpacked: every file in it is a slice of the result. */
-async function unpackBlock(file: FileHandle, archive: Pick<SevenZip, 'packSizes' | 'packStart'>, block: Block): Promise<Unpacked> {
+/**
+ * One block unpacked: every file in it is a slice of the result. With `wanted`
+ * only its first bytes: they need nothing of what comes behind them.
+ */
+async function unpackBlock(file: FileHandle, archive: Pick<SevenZip, 'packSizes' | 'packStart'>, block: Block, wanted = Infinity): Promise<Unpacked> {
   if (block.coders.some((coder) => coder.id === ENCRYPTED)) throw new ZipError(LOCKED)
   if (block.packs !== 1) throw new ZipError('This CB7 is packed in a way Manga Shelf cannot open. Save it as CBZ and it will work.')
   const start = archive.packStart + archive.packSizes.slice(0, block.firstPack).reduce((sum, size) => sum + size, 0)
   const packed = archive.packSizes[block.firstPack]
   if (packed > MAX_BLOCK || block.sizes.some((size) => size > MAX_BLOCK)) throw new ZipError(TOO_LARGE)
-  const bytes = await readAt(file, start, packed)
+  // LZMA never makes data more than a little longer, so this much holds the wanted beginning.
+  const alone = block.coders.length === 1 && (block.coders[0].id === LZMA || block.coders[0].id === LZMA2) && wanted < block.sizes[0]
+  const bytes = await readAt(file, start, alone ? Math.min(packed, Math.ceil(wanted * 1.05) + 1024 * 1024) : packed)
   let result: Unpacked = { data: bytes, whole: bytes.length }
   for (const [index, coder] of block.coders.entries()) {
-    const size = block.sizes[index]
+    const size = alone ? wanted : block.sizes[index]
     if (coder.id === COPY) continue
     if (coder.id === LZMA2) result = await decodeLzma2(result.data, size)
     else if (coder.id === LZMA) result = await decodeLzma(result.data, coder.props, size)
@@ -299,6 +304,12 @@ export async function unpackSevenZip(file: FileHandle, archive: SevenZip, blocks
     // Behind the damage nothing may be found in the wrong place.
     if (whole < wholeSize(archive.blocks[index])) return
   }
+}
+
+/** One file alone, or null when it is damaged. What lies behind it in its block is left packed. */
+export async function unpackFile(file: FileHandle, archive: SevenZip, { block, offset, size }: SevenZipFile): Promise<Buffer | null> {
+  const { data, whole } = await unpackBlock(file, archive, archive.blocks[block], offset + size)
+  return offset + size <= whole ? Buffer.from(data.subarray(offset, offset + size)) : null
 }
 
 export const unpackedSize = (archive: SevenZip, index: number): number => wholeSize(archive.blocks[index])

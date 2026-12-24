@@ -6,7 +6,7 @@ import { COVER_NAME } from './covers'
 import { ENHANCE_FILE } from './enhance-cache'
 import { IMAGE_FILE, PAGED_FILE } from '../shared/scan-rules'
 import { bookPicture } from './novel/files'
-import { archivePages } from './pages'
+import { archivePages, pageAlone } from './pages'
 import { openEntryStream } from './zip'
 import { decodePath, parseRange } from './safe-path'
 
@@ -125,6 +125,13 @@ async function serveZipEntry(request: Request, archive: string, index: number): 
   }
 }
 
+async function servePageAlone(archive: string, index: number): Promise<Response> {
+  const page = await pageAlone(archive, index).catch(() => null)
+  if (!page) return new Response('Not found', { status: 404, headers: CORS })
+  const headers = { ...CORS, 'Content-Type': MIME[extname(page.name).toLowerCase()] ?? 'application/octet-stream', 'Cache-Control': 'no-cache' }
+  return new Response(new Uint8Array(page.bytes), { status: 200, headers })
+}
+
 /** Serve one picture that lies inside a book. */
 async function serveBookPicture(request: Request, book: string, encoded: string): Promise<Response> {
   try {
@@ -195,14 +202,14 @@ export function installProtocol(options: ProtocolOptions): void {
     }
 
     if (url.host === 'zip') {
-      // manga://zip/<encodeURIComponent(archive path)>/<page index>
+      // manga://zip/<encodeURIComponent(archive path)>/<page index>; "?alone" gives a page of a packed archive without unpacking the rest.
       const match = /^\/([^/]+)\/(\d{1,7})$/.exec(url.pathname)
       const archive = match ? decodePath(match[1]) : null
       if (!match || !archive) return new Response('Bad path', { status: 400, headers: CORS })
       if (!PAGED_FILE.test(archive) || !options.isAllowedFile(archive)) {
         return new Response('Forbidden', { status: 403, headers: CORS })
       }
-      return serveZipEntry(request, archive, Number(match[2]))
+      return url.search === '?alone' ? servePageAlone(archive, Number(match[2])) : serveZipEntry(request, archive, Number(match[2]))
     }
 
     if (url.host === 'img') {

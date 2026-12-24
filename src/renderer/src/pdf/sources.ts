@@ -171,9 +171,9 @@ export async function renderImagePage(
   url: string,
   page: number,
   pixelWidth: number,
-  options: { maxEdge: number; placeholderOnError: boolean }
+  options: { maxEdge: number; placeholderOnError: boolean; pages?: ImagePage[] }
 ): Promise<HTMLCanvasElement> {
-  const pages = await imagePages(url)
+  const pages = options.pages ?? (await imagePages(url))
   const info = pages[page - 1]
   if (!info) throw new Error(`Page ${page} does not exist`)
   let size: PageSize | null = info.width && info.height ? { width: info.width, height: info.height } : measured.get(info.url) ?? null

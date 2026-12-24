@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { promises as fsp } from 'node:fs'
 import { basename, join } from 'node:path'
 import { LruIndex } from '../enhance-cache'
@@ -87,6 +87,18 @@ export class UnpackedChapters {
     const { size } = await fsp.stat(path)
     await this.remove(this.index.add(name, size, Date.now()))
     return path
+  }
+
+  /** A place to work in for a moment: nothing of it is kept. */
+  async aside<T>(expected: number, work: (target: string) => Promise<T>): Promise<T> {
+    await this.init()
+    await this.room(expected)
+    const target = join(this.directory, `${randomUUID()}.part`)
+    try {
+      return await work(target)
+    } finally {
+      await fsp.rm(target, { force: true }).catch(() => {})
+    }
   }
 
   /** Twice the size is needed for a moment: the copy that is unpacked, and the result. */

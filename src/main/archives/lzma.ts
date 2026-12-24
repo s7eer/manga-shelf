@@ -283,6 +283,7 @@ export function decodeLzma(input: Uint8Array, props: Uint8Array, size: number): 
   })
 }
 
+/** `size` may be less than there is: then only the beginning is unpacked. */
 export function decodeLzma2(input: Uint8Array, size: number): Promise<Unpacked> {
   const data = new Uint8Array(size)
   const decoder = new Decoder(input, data)
@@ -296,7 +297,7 @@ export function decodeLzma2(input: Uint8Array, size: number): Promise<Unpacked> 
         const length = ((input[at] << 8) | input[at + 1]) + 1
         at += 2
         if (control === 1) decoder.resetDictionary()
-        decoder.copy(input.subarray(at, at + length))
+        decoder.copy(input.subarray(at, at + Math.min(length, size - decoder.outPos)))
         at += length
         continue
       }
@@ -308,8 +309,7 @@ export function decodeLzma2(input: Uint8Array, size: number): Promise<Unpacked> 
       if (reset >= 2) decoder.setProps(input[at++])
       if (reset >= 1) decoder.resetState()
       decoder.startRange(at, at + packed)
-      const end = decoder.outPos + unpacked
-      if (end > size) throw new LzmaError('More data than announced.')
+      const end = Math.min(size, decoder.outPos + unpacked)
       while (decoder.outPos < end) {
         decoder.run(Math.min(end, decoder.outPos + STEP))
         await pause()

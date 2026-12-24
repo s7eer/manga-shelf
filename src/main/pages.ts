@@ -3,8 +3,8 @@ import { join, resolve } from 'node:path'
 import { imageSize } from '../shared/image-size'
 import { isPageName, naturalCompare, PAGED_FILE } from '../shared/scan-rules'
 import type { ImagePage, PageList } from '../shared/types'
-import { readArchive, stillUnpacked } from './archive'
-import { openArchive, readEntryHead, unsupportedReason, ZipError, type ZipEntry } from './zip'
+import { readArchive, stillUnpacked, unpackPage } from './archive'
+import { openArchive, readEntry, readEntryHead, unsupportedReason, ZipError, type ZipEntry } from './zip'
 
 /** Pages of archives (CBZ, CBR, CB7, CBT) and image folders (read-only). */
 
@@ -82,10 +82,18 @@ async function pagesOfArchive(path: string, unpack: boolean): Promise<ArchivePag
 /** The image entries of an archive in reading order (cached per file version). */
 export const archivePages = async (path: string): Promise<ZipEntry[]> => (await pagesOfArchive(path, true)).entries
 
+/** One page by its number, from 0, without unpacking the others: for covers. Null when there is no such page. */
+export async function pageAlone(path: string, index: number): Promise<{ name: string; bytes: Buffer } | null> {
+  const { entries, packed } = await pagesOfArchive(path, false)
+  const entry = entries[index]
+  if (!entry) return null
+  return { name: entry.name, bytes: packed ? await unpackPage(path, entry.name) : await readEntry(path, entry) }
+}
+
 async function listArchive(path: string, unpack: boolean): Promise<PageList> {
   const { entries, packed } = await pagesOfArchive(path, unpack)
   if (!entries.length) throw new ZipError('This archive has no pages (no JPG, PNG, WebP, GIF or AVIF images).')
-  if (packed) return { pages: entries.map((_, index) => ({ url: zipPageUrl(path, index) })), packed }
+  if (packed) return { pages: entries.map((_, index) => ({ url: `${zipPageUrl(path, index)}?alone` })), packed }
   const { handle, size } = await openArchive(entries.find((entry) => entry.file)?.file ?? path)
   try {
     const pages = await mapLimited(entries, CONCURRENCY, async (entry, index): Promise<ImagePage> => {

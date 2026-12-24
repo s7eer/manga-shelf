@@ -5,7 +5,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { kindOfArchive, readArchive, setUnpackFolder } from '../src/main/archive'
 import { canOpenRar, tarToZip } from '../src/main/archives/system-tar'
 import { UnpackedChapters } from '../src/main/archives/unpacked'
-import { archivePages, listPages } from '../src/main/pages'
+import { archivePages, listPages, pageAlone } from '../src/main/pages'
 import { scanFolder } from '../src/main/scanner'
 import { readEntry } from '../src/main/zip'
 import { make7z, makePlain7z, makeRar4, makeRar5, makeTar, type ArchiveFile } from './fixtures/archives'
@@ -164,6 +164,54 @@ describe('7z (CB7) and tar (CBT)', () => {
     const path = put('chapter.cbt', makeTar([{ name: '1.png', data: page(1) }, { name: long, data: page(2) }, { name: 'info.xml', data: Buffer.from('<x/>') }]))
     expect((await widths(path)).sort()).toEqual([10, 20])
     expect(kept()).toEqual([])
+  })
+})
+
+describe('a cover from a packed archive', () => {
+  /** The page alone, and nothing left in the folder of unpacked chapters. */
+  const cover = async (path: string, index = 0): Promise<Buffer | undefined> => {
+    const bytes = (await pageAlone(path, index))?.bytes
+    expect(kept()).toEqual([])
+    return bytes
+  }
+
+  it.skipIf(!windows)('RAR: is one page, and the rest stays packed', async () => {
+    // By name the first page is the second file.
+    const names = ['ج/صفحة ٢.png', 'ج/صفحة ١.png', 'ج/صفحة ٣.png']
+    for (const make of [makeRar4, makeRar5]) {
+      const path = put(`cover-${make.name}.cbr`, make(files(names, { packed: true })))
+      expect((await cover(path))?.equals(page(2))).toBe(true)
+      expect((await cover(path, 2))?.equals(page(3))).toBe(true)
+      expect(await cover(path, 3)).toBeUndefined()
+    }
+    // Packed as one block: the files before it are needed, those behind it are not.
+    const block = files(['1.png', '2.png', '3.png'], { packed: true, solid: true })
+    expect((await cover(put('cover-block.cbr', makeRar5([{ name: 'a.txt', data: Buffer.from('first'), packed: true }, ...block], { solid: true })), 1))?.equals(page(2))).toBe(true)
+  })
+
+  for (const method of ['deflate', 'lzma1', 'lzma2'] as const) {
+    it.skipIf(!windows)(`7z, ${method}: is one page, and the rest stays packed`, async (context) => {
+      const at = join(dir, `cover-${method}`)
+      mkdirSync(at, { recursive: true })
+      // Large enough that a page ends in the middle of a packed piece.
+      const large = (n: number): Buffer => Buffer.concat([page(n), Buffer.from(Array.from({ length: 300_000 }, (_, i) => (i * 7919 * n + (i * i) % 251) & 255))])
+      for (const n of [1, 2, 3]) writeFileSync(join(at, `${n}.png`), large(n))
+      const path = join(dir, `cover-${method}.cb7`)
+      if (!make7z(at, path, method)) return context.skip()
+      for (const n of [1, 2, 3]) expect((await cover(path, n - 1))?.equals(large(n))).toBe(true)
+    })
+  }
+
+  it('7z: comes from our own reader too, and from what is unpacked already', async () => {
+    const path = put('cover-own.cb7', makePlain7z(files(['ص ٢.png', 'ص ١.png'])))
+    expect((await cover(path))?.equals(page(2))).toBe(true)
+    await listPages('zip', path)
+    expect((await pageAlone(path, 1))?.bytes.equals(page(1))).toBe(true)
+    expect(kept()).toHaveLength(1)
+  })
+
+  it('is refused like the whole archive when it is locked', async () => {
+    await expect(pageAlone(put('cover-locked.cbr', makeRar5(files(['1.png'], { encrypted: true, packed: true }))), 0)).rejects.toThrow(/locked with a password/)
   })
 })
 
