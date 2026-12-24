@@ -1,5 +1,6 @@
 import type { FitMode, ReadingDirection } from '../../../shared/types'
 import type { Step } from '../../../shared/spreads'
+import { STRIP_WIDTH, type PageView } from '../../../shared/work-view'
 import type { PageSize } from '../pdf/renderer'
 import { drawPatches, type Patch } from '../translate/overlay'
 
@@ -59,18 +60,21 @@ export function computeLayout({ step, sizeOf, available, fit, zoom, direction }:
 
 /** A page this much taller than wide is a strip of a scroll comic; whole-page height would make it a thread. */
 const STRIP_ASPECT = 1 / 2.2
-const STRIP_WIDTH = 800
 
-/** Size of one page in vertical (continuous) mode. */
-export function verticalBox(size: PageSize, available: { width: number; height: number }, fit: FitMode, zoom: number) {
+/** Size of one page when a chapter is read downwards: the width of the strip, or a page as the fit says. */
+export function downwardBox(
+  size: PageSize, available: { width: number; height: number },
+  { strip, stripWidth, fit, zoom }: Pick<PageView, 'strip' | 'stripWidth' | 'fit' | 'zoom'>
+): { width: number; height: number } {
   const aspect = size.width / size.height
   let width: number
-  if (fit === 'width') width = available.width * zoom
+  if (strip) width = Math.min(available.width, stripWidth)
+  else if (fit === 'width') width = available.width * zoom
   else if (fit === 'original') width = size.width * zoom
   else if (aspect < STRIP_ASPECT) width = Math.min(available.width, STRIP_WIDTH) * zoom
   else width = available.height * zoom * aspect
   width = Math.max(40, Math.round(width))
-  return { width, height: Math.round(width / aspect) }
+  return { width, height: Math.max(1, Math.round(width / aspect)) }
 }
 
 export type Side = 'left' | 'right'

@@ -72,6 +72,32 @@ describe('library store durability', () => {
     }
   })
 
+  it('keeps how far down a page reading stopped, and the view of a work', async () => {
+    const directory = temporaryDirectory()
+    try {
+      const store = new LibraryStore(directory)
+      const library = libraryWith('Lookism', 3)
+      library.progress.s1.share = 0.43745
+      library.series[0].view = { mode: 'vertical', strip: true, stripWidth: 968 }
+      await store.save(library)
+      const loaded = store.load().library
+      expect(loaded.progress.s1).toEqual({ chapterKey: '1', page: 3, share: 0.43745, variant: null, updatedAt: 1 })
+      expect(loaded.series[0].view).toEqual({ mode: 'vertical', strip: true, stripWidth: 968 })
+      // What makes no sense is left out; the place itself and the work stay.
+      const odd = JSON.parse(readFileSync(store.file, 'utf8'))
+      for (const share of [-1, 0, 7, '0.5', null]) {
+        odd.progress.s1.share = share
+        odd.series[0].view = { mode: 'sideways', zoom: 'large' }
+        writeFileSync(store.file, JSON.stringify(odd))
+        const read = store.load().library
+        expect(read.progress.s1).toEqual({ chapterKey: '1', page: 3, variant: null, updatedAt: 1 })
+        expect(read.series[0]).not.toHaveProperty('view')
+      }
+    } finally {
+      rmSync(directory, { recursive: true, force: true })
+    }
+  })
+
   it('writes atomically and keeps the previous copy as .bak', async () => {    const directory = temporaryDirectory()
     try {
       const store = new LibraryStore(directory)

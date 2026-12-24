@@ -47,5 +47,6 @@ something new, add it to `system.css` with a name that says what it is for, then
 | State | `.source-state` | nothing here, did not work |
 | Bone | `.bone` | the shape of what is loading |
 | Strip | `.strip` > `.panel` | choosing one of several places by its picture |
+| Menu | `.page-menu` | what can be done with the page under the mouse |
 
 A work card is `components/WorkCard.tsx`; do not draw another one.

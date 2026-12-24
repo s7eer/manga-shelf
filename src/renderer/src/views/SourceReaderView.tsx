@@ -1,28 +1,38 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
 import { buildSteps, stepCounter, stepIndexForPage, type Step } from '../../../shared/spreads'
 import type { SourceId } from '../../../shared/sources'
-import { hasBackend, useLibrary } from '../state/library'
+import type { ReaderMode } from '../../../shared/types'
+import { hasBackend, useLibrary, volumesOf } from '../state/library'
 import { useNav } from '../state/nav'
 import { libraryChapter } from '../state/web-library'
 import { prefersReducedMotion } from '../state/motion'
 import { computeLayout, stageStyle, type Layout } from '../reader/layout'
 import { FlipLeaf, makeFlip, type FlipSpec } from '../reader/FlipLeaf'
-import { VerticalPages, type VerticalApi } from '../reader/VerticalPages'
+import { ChapterStrip, type StripApi, type StripStart } from '../reader/ChapterStrip'
+import { ChapterPanel, type PanelChapter } from '../reader/ChapterPanel'
+import { SiteChapter } from '../reader/SiteChapter'
+import { StripPercent, StripSlider } from '../reader/StripSlider'
+import { Through } from '../reader/through'
+import { roundShare, type Place } from '../reader/strip-math'
 import { PageScrubber } from '../reader/PageScrubber'
 import { ReaderBar } from '../reader/ReaderBar'
 import { ReaderDock } from '../reader/ReaderDock'
-import { Option, ReaderTools } from '../reader/ReaderTools'
+import { ReaderTools } from '../reader/ReaderTools'
 import { clickZone, useReaderChrome } from '../reader/useReaderChrome'
 import { EndCard, endCardWords } from '../reader/EndCard'
 import { WebPageImage } from '../reader/WebPageImage'
 import { enhanceStore } from '../reader/enhance'
 import { useSwipe } from '../reader/useSwipe'
+import { useWheelTurn } from '../reader/useWheelTurn'
+import { usePageMenu } from '../reader/usePageMenu'
+import { useSpreadWindow } from '../reader/useSpreadWindow'
+import { useWorkView, zoomOf } from '../reader/useWorkView'
 import { useAnchoredZoom } from '../reader/useAnchoredZoom'
 import { useReaderKeys } from '../reader/useReaderKeys'
 import { useReaderSpace } from '../reader/useReaderSpace'
 import { useShortcutHelp } from '../reader/useShortcutHelp'
 import { useWebEnhance } from '../reader/useWebEnhance'
-import { useWebChapter, useWebWork } from '../reader/useWebChapter'
+import { keptList, useWebChapter, useWebWork } from '../reader/useWebChapter'
 import { fetchChapterAhead } from '../reader/chapter-ahead'
 import { useWebPageSizes } from '../reader/useWebPageSizes'
 import { useWebWorkPrefs, type WebWorkPrefs } from '../reader/useWebWorkPrefs'
@@ -31,7 +41,10 @@ import { translationStore } from '../translate/store'
 import { useTranslation } from '../translate/useTranslation'
 import { useTranslationAhead } from '../translate/useTranslationAhead'
 import { chapterLabel, nextChapter, previousChapter } from '../reader/webChapters'
+import { chapterName } from '../reader/chapter-name'
+import { oldestFirst, webChapterKey } from '../../../shared/web-series'
 import { SeriesTitle } from '../components/common'
+import { showNotice } from '../components/Notices'
 import { OtherSites } from '../components/OtherSites'
 import { ShortcutHelp } from '../components/ShortcutHelp'
 
@@ -47,30 +60,34 @@ interface SourceReaderProps {
 
 /** A turn waits this long for the next pages' images, then turns anyway and lets them load in place. */
 const TURN_WAIT_MS = 4000
-
-const range = (from: number, to: number): number[] => {
-  const pages: number[] = []
-  if (from <= to) for (let page = from; page <= to; page++) pages.push(page)
-  else for (let page = from; page >= to; page--) pages.push(page)
-  return pages
-}
+/** The place in a strip is kept once it has rested this long. */
+const KEEP_PLACE_MS = 900
 
 /**
  * Read one chapter of a web source the way a library chapter is read: the same
  * toolbar, layouts (spread, single page, vertical scroll), fit and zoom, reading
  * direction, page scrubber, keyboard shortcuts, fullscreen, page-turn animation,
  * end-of-chapter card and Enhance. Pages are the site's images through the
- * manga://web/ proxy; their sizes are learned as they load.
+ * manga://web/ proxy; their sizes are learned as they load. A strip opens as one
+ * by itself, and its next chapter follows below.
  */
 export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, fullscreen, setFullscreen }: SourceReaderProps) {
   const { library, setReaderPrefs, saveWebWork, updateSeries, setProgress, markRead, markChapterSeen, setChapterMeta, toggleBookmark } = useLibrary()
   /** The work as the library remembers it (from the first chapter that opened). */
   const series = library.series.find((entry) => entry.web?.url === mangaUrl)
   const { back, replace, stack } = useNav()
-  const { mode, fit, zoom } = library.readerPrefs
+  const viewportRef = useRef<HTMLDivElement>(null)
+  const available = useReaderSpace(viewportRef)
+  const { view, change: changeView, unsure, judge, begin } = useWorkView(series)
+  const { mode, fit } = view
+  const downwards = mode === 'vertical'
+  const asStrip = downwards && view.strip
+  const { zoom, most: mostZoom, patch: zoomPatch } = zoomOf(view, available.width)
   const [storedPrefs, storePrefs] = useWebWorkPrefs(mangaUrl)
   const direction = series?.readingDirection ?? storedPrefs.direction
   const rtl = direction === 'rtl'
+  /** The side "on" is on, for the dock and the arrow keys. A strip has no direction: there it is the right one. */
+  const onLeft = rtl && !asStrip
   const offset = series?.spreadOffset ?? storedPrefs.offset
   const setWorkPrefs = (patch: Partial<WebWorkPrefs>) => {
     storePrefs(patch)
@@ -80,17 +97,25 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, fullscr
   const { images, error, retry } = useWebChapter(sourceId, chapterUrl)
   const work = useWebWork(sourceId, mangaUrl)
   const pageCount = images?.length ?? 0
-  const sizes = useWebPageSizes(images)
+  // A strip loads the pages of its chapters itself.
+  const sizes = useWebPageSizes(downwards ? null : images)
 
   /** Anchor page. -1 = last page (resolved once the page count is known); pageCount + 1 = end card. */
   const [pos, setPos] = useState(page === -1 ? -1 : Math.max(1, page))
+  /** Where a chapter that is read downwards opens: exactly where it was left. */
+  const [stripStart, setStripStart] = useState<StripStart>(() => {
+    const left = series && library.progress[series.id]
+    const same = left?.page === page && series?.chapters.find((entry) => entry.key === left.chapterKey)?.file === chapterUrl
+    return { chapter: chapterUrl, page: page === -1 ? -1 : Math.max(1, page), share: same ? left.share : undefined }
+  })
   const [flip, setFlip] = useState<FlipSpec | null>(null)
   const [pending, setPending] = useState(false)
-  const [failed, setFailed] = useState<number[]>([])
+  /** Pages whose picture did not load, by chapter: in a strip there are two of them at times. */
+  const [failures, setFailures] = useState<{ chapter: string; page: number }[]>([])
   const [retryToken, setRetryToken] = useState(0)
-  const viewportRef = useRef<HTMLDivElement>(null)
-  const verticalApi = useRef<VerticalApi>(null)
-  const elements = useRef(new Map<number, HTMLImageElement>())
+  const strip = useRef<StripApi>(null)
+  const [through] = useState(() => new Through())
+  const elements = useRef(new Map<string, HTMLImageElement>())
   const busy = useRef(false)
   const flipId = useRef(0)
 
@@ -108,6 +133,11 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, fullscr
     if (pos === -1) setPos(pageCount)
     else if (pos > pageCount + 1) setPos(pageCount)
   }, [images, pos, pageCount])
+
+  // A strip opens as one by itself, as soon as the first pictures show that it is one.
+  useEffect(() => {
+    if (unsure && images && !downwards) judge(images.map((_, index) => sizes.sizeOf(index + 1)))
+  }, [unsure, images, downwards, judge, sizes])
 
   const steps = useMemo<Step[]>(
     () => (images ? buildSteps(pageCount, sizes.wide, { mode: mode === 'single' ? 'single' : 'spread', offset }) : []),
@@ -132,19 +162,64 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, fullscr
     setChapterMeta(seriesId, savedKey, null, { pageCount })
   }, [seriesId, savedKey, opened, pageCount, markChapterSeen, setChapterMeta])
   // The highest page on screen; the end card counts as the last page.
-  const reachedPage = mode === 'vertical' ? currentPage : step?.pages.length ? Math.max(...step.pages) : currentPage
-  const finished = opened && mode !== 'vertical' && !!step && (step.end || step.pages.includes(pageCount))
+  const reachedPage = downwards ? currentPage : step?.pages.length ? Math.max(...step.pages) : currentPage
+  const finished = opened && !downwards && !!step && (step.end || step.pages.includes(pageCount))
   useEffect(() => {
-    if (!seriesId || !savedKey || !opened || pos === -1) return
+    if (!seriesId || !savedKey || !opened || pos === -1 || downwards) return
     setProgress(seriesId, { chapterKey: savedKey, page: reachedPage, variant: null })
     if (finished) markRead(seriesId, savedKey)
-  }, [seriesId, savedKey, opened, reachedPage, finished, pos, setProgress, markRead])
+  }, [seriesId, savedKey, opened, reachedPage, finished, pos, downwards, setProgress, markRead])
+
+  /* ---------- the place in a strip ---------- */
+  const keyOf = (url: string): string | undefined => libraryChapter(series, chapters?.find((entry) => entry.url === url))?.key
+  const placeInStrip = useRef<Place | null>(null)
+  /** The last of them, for coming back to the strip from another view of the same page. */
+  const leftStrip = useRef<Place | null>(null)
+  const placeTimer = useRef(0)
+  /** Chapters read to their end before the work was in the library. */
+  const ended = useRef(new Set<string>())
+  const keepPlace = useRef(() => {})
+  keepPlace.current = () => {
+    window.clearTimeout(placeTimer.current)
+    const at = placeInStrip.current
+    const key = at && keyOf(at.chapter)
+    // The work's own page may still be on its way: the place is kept as soon as it is in the library.
+    if (!seriesId || !at || !key) return
+    placeInStrip.current = null
+    const share = roundShare(at.share)
+    setProgress(seriesId, { chapterKey: key, page: at.page, variant: null, ...(share ? { share } : {}) })
+  }
+  useEffect(() => () => keepPlace.current(), [])
+  // In another view the pages say themselves where reading is.
+  useEffect(() => {
+    if (downwards) return
+    window.clearTimeout(placeTimer.current)
+    placeInStrip.current = null
+  }, [downwards])
+  const markEnded = (url: string) => {
+    const key = keyOf(url)
+    if (seriesId && key) markRead(seriesId, key)
+    else ended.current.add(url)
+  }
+  useEffect(() => {
+    if (!seriesId || !chapters) return
+    const waiting = [...ended.current]
+    ended.current.clear()
+    waiting.forEach(markEnded)
+    keepPlace.current()
+  }, [seriesId, chapters]) // eslint-disable-line react-hooks/exhaustive-deps
+  const onPlace = (at: Place, resting: boolean) => {
+    if (at.chapter !== chapterUrl) replace({ name: 'source-reader', sourceId, mangaUrl, chapterUrl: at.chapter, page: at.page })
+    setPos(at.page)
+    placeInStrip.current = leftStrip.current = at
+    window.clearTimeout(placeTimer.current)
+    if (resting) placeTimer.current = window.setTimeout(() => keepPlace.current(), KEEP_PLACE_MS)
+  }
   const bookmarks = (seriesId && library.bookmarks[seriesId]) || []
   const bookmarkPages = bookmarks.filter((entry) => entry.chapterKey === savedKey).map((entry) => entry.page)
   const toggleCurrentBookmark = seriesId && savedKey ? () => toggleBookmark(seriesId, savedKey, reachedPage, null) : undefined
 
-  /* ---------- space and layout ---------- */
-  const available = useReaderSpace(viewportRef)
+  /* ---------- layout ---------- */
   const layoutFor = useCallback(
     (s: Step): Layout => computeLayout({ step: s, sizeOf: sizes.sizeOf, available, fit, zoom, direction }),
     // sizes.tick: page sizes arrive over time (sizeOf reads them live).
@@ -154,31 +229,31 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, fullscr
   const layout = step ? layoutFor(step) : null
 
   /* ---------- page images ---------- */
-  const register = useCallback((p: number, element: HTMLImageElement | null) => {
-    if (element) elements.current.set(p, element)
-    else if (elements.current.get(p)?.isConnected === false) elements.current.delete(p)
+  const register = useCallback((chapter: string, p: number, element: HTMLImageElement | null) => {
+    const key = `${chapter}#${p}`
+    if (element) elements.current.set(key, element)
+    else if (elements.current.get(key)?.isConnected === false) elements.current.delete(key)
   }, [])
-  const imageFor = useCallback((p: number) => elements.current.get(p) ?? null, [])
-  const visiblePages = !images ? [] : mode === 'vertical' ? [currentPage] : step?.pages ?? []
+  const imageFor = useCallback((p: number) => elements.current.get(`${chapterUrl}#${p}`) ?? null, [chapterUrl])
+  const visiblePages = !images ? [] : downwards ? [currentPage, currentPage + 1].filter((p) => p <= pageCount) : step?.pages ?? []
   const enhance = useWebEnhance({
     chapterUrl, images, pages: visiblePages, imageFor,
-    layoutKey: `${mode}:${fit}:${zoom}:${available.width}x${available.height}:${sizes.tick}`
+    layoutKey: `${mode}:${fit}:${zoom}:${view.strip}:${available.width}x${available.height}:${sizes.tick}`
   })
-  const onImageLoad = useCallback((p: number, image: HTMLImageElement) => {
-    sizes.learn(p, image)
-    setFailed((old) => (old.includes(p) ? old.filter((item) => item !== p) : old))
+  const onImageLoad = (chapter: string, p: number) => {
+    setFailures((old) => (old.some((item) => item.chapter === chapter && item.page === p) ? old.filter((item) => item.chapter !== chapter || item.page !== p) : old))
     enhance.judge()
-  }, [sizes, enhance])
-  const onImageError = useCallback((p: number) => {
-    setFailed((old) => (old.includes(p) ? old : [...old, p].sort((a, b) => a - b)))
-  }, [])
+  }
+  const onImageError = (chapter: string, p: number) =>
+    setFailures((old) => (old.some((item) => item.chapter === chapter && item.page === p) ? old : [...old, { chapter, page: p }]))
+  const failed = failures.filter((item) => item.chapter === chapterUrl).map((item) => item.page).sort((a, b) => a - b)
   const retryPages = useCallback(() => {
-    setFailed([])
+    setFailures([])
     setRetryToken((value) => value + 1)
   }, [])
   const pageReader = useMemo(() => (images ? { sourceUrl: chapterUrl, pageCount: images.length, webImages: images } : null), [images, chapterUrl])
   const translation = useTranslation(error ? null : pageReader, work.title ?? '', currentChapter ? chapterLabel(currentChapter) : '', currentPage)
-  useTranslationAhead(error || mode === 'vertical' ? null : pageReader, [steps[stepIndex + 1], steps[stepIndex + 2], steps[stepIndex - 1]].flatMap((s) => s?.pages ?? []))
+  useTranslationAhead(error || downwards ? null : pageReader, [steps[stepIndex + 1], steps[stepIndex + 2], steps[stepIndex - 1]].flatMap((s) => s?.pages ?? []))
   const translatedFor = useCallback((p: number) => (translationStore.showing() ? translationStore.overlay(chapterUrl, p) : undefined), [chapterUrl])
   /** What a page shows right now: its enhanced copy when one is on screen. */
   const enhancedFor = useCallback(
@@ -187,46 +262,46 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, fullscr
   )
 
   // Learn the sizes of the pages around the one on screen (and load them, so the
-  // next turn is instant). Vertical mode lays out every page, so it learns them all.
+  // next turn is instant). A strip does both itself.
   const prefetch = sizes.prefetch
   useEffect(() => {
-    if (!images || !steps.length) return
-    if (mode === 'vertical') {
-      prefetch([...range(currentPage, pageCount), ...range(currentPage - 1, 1)])
-    } else {
-      prefetch([0, 1, 2, -1, 3].flatMap((k) => steps[stepIndex + k]?.pages ?? []))
-    }
-  }, [images, steps, stepIndex, mode, currentPage, pageCount, prefetch])
+    if (images && steps.length && !downwards) prefetch([0, 1, 2, -1, 3].flatMap((k) => steps[stepIndex + k]?.pages ?? []))
+  }, [images, steps, stepIndex, downwards, prefetch])
 
-  // The next chapter, once this one is nearly read.
-  const nearEnd = opened && (mode === 'vertical' ? currentPage >= pageCount - 2 : stepIndex >= steps.length - 3)
+  // The next chapter, once this one is nearly read. In a strip it opens below by itself.
+  const nearEnd = opened && !downwards && stepIndex >= steps.length - 3
   const nextUrl = next?.url
   useEffect(() => { if (nearEnd && nextUrl) fetchChapterAhead(sourceId, nextUrl) }, [nearEnd, nextUrl, sourceId])
 
   /* ---------- navigation ---------- */
+  const openChapter = useCallback((url: string, at = 1) => {
+    setFlip(null)
+    setFailures([])
+    setRetryToken(0)
+    setPos(at)
+    setStripStart({ chapter: url, page: at })
+    replace({ name: 'source-reader', sourceId, mangaUrl, chapterUrl: url, page: at })
+  }, [replace, sourceId, mangaUrl])
   const goChapter = useCallback((delta: 1 | -1, where: 'first' | 'last' = 'first') => {
     const target = delta > 0 ? next : previous
-    if (!target) return
-    setFlip(null)
-    setFailed([])
-    setRetryToken(0)
-    setPos(where === 'last' ? -1 : 1)
-    replace({ name: 'source-reader', sourceId, mangaUrl, chapterUrl: target.url, page: where === 'last' ? -1 : 1 })
-    viewportRef.current?.scrollTo({ top: 0, left: 0 })
-  }, [next, previous, replace, sourceId, mangaUrl])
+    if (target) openChapter(target.url, where === 'last' ? -1 : 1)
+  }, [next, previous, openChapter])
 
-  const canNext = error ? !!next : !!images && (stepIndex < steps.length - 1 || !!next)
-  const canPrev = error ? !!previous : !!images && (stepIndex > 0 || !!previous)
+  const canNext = error ? !!next : !!images && (downwards || stepIndex < steps.length - 1 || !!next)
+  const canPrev = error ? !!previous : !!images && (downwards || stepIndex > 0 || !!previous)
 
   const chrome = useReaderChrome(!!error)
-  const { hide: hideChrome } = chrome
-  const turn = useCallback(async (delta: 1 | -1, keepControls = false) => {
+  const { hide: hideChrome, setPanel } = chrome
+  const spreadWindow = useSpreadWindow({ viewport: viewportRef, layout: downwards ? null : layout, available, rtl, spread: `${chapterUrl}|${stepIndex}|${mode}` })
+  const turn = useCallback(async (delta: 1 | -1, keepControls = false, atEnd = false) => {
     if (busy.current || flip) return
     if (!keepControls) hideChrome()
     // A chapter that could not be opened still lets the reader move to a good one.
     if (error) { goChapter(delta); return }
+    if (downwards) { strip.current?.step(delta); return }
     if (!images) return
-    if (mode === 'vertical') { verticalApi.current?.go(delta); return }
+    begin()
+    spreadWindow.openAt(atEnd ? 'end' : 'start')
     const target = stepIndex + delta
     if (target < 0) { goChapter(-1, 'last'); return }
     if (target >= steps.length) { goChapter(1); return }
@@ -249,7 +324,7 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, fullscr
         const side: 'left' | 'right' = (delta > 0) === rtl ? 'left' : 'right'
         // The turn shows exactly what the pages show: the enhanced copy when there is one, and the translation.
         setFlip(makeFlip(++flipId.current, side,
-          { layout, overlayFor: translatedFor, canvasFor: (p) => enhancedFor(p) ?? elements.current.get(p), end: endCard },
+          { layout, overlayFor: translatedFor, canvasFor: (p) => enhancedFor(p) ?? imageFor(p) ?? undefined, end: endCard },
           { layout: newLayout, overlayFor: translatedFor, canvasFor: (p) => enhancedFor(p) ?? loaded.get(p), end: endCard }))
       }
       setPos(newPos)
@@ -258,34 +333,74 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, fullscr
       setPending(false)
       busy.current = false
     }
-  }, [error, images, flip, mode, stepIndex, steps, pageCount, goChapter, sizes, layout, layoutFor, rtl, enhancedFor, translatedFor, pageReader, hideChrome])
+  }, [error, images, flip, downwards, begin, spreadWindow, stepIndex, steps, pageCount, goChapter, sizes, layout, layoutFor, rtl, enhancedFor, translatedFor, imageFor, pageReader, hideChrome])
+  /** Space and the wheel: the rest of a spread larger than the window first, then the next one. */
+  const advance = useCallback((delta: 1 | -1) => {
+    if (!downwards && !error && !flip && spreadWindow.advance(delta)) { hideChrome(); return }
+    void turn(delta, false, delta < 0)
+  }, [downwards, error, flip, spreadWindow, hideChrome, turn])
 
   const goToPage = useCallback((target: number) => {
     if (!images) return
     setFlip(null)
-    if (mode === 'vertical') verticalApi.current?.goTo(target)
-    else setPos(Math.min(pageCount, Math.max(1, target)))
-  }, [images, mode, pageCount])
+    if (downwards) { strip.current?.goTo(target >= pageCount ? -1 : target); return }
+    begin()
+    spreadWindow.toStart()
+    setPos(Math.min(pageCount, Math.max(1, target)))
+  }, [images, downwards, begin, spreadWindow, pageCount])
 
-  const onVerticalPage = useCallback((p: number) => setPos(p), [])
-  const onLastPageSeen = useCallback(() => { if (seriesId && savedKey && opened) markRead(seriesId, savedKey) }, [seriesId, savedKey, opened, markRead])
-  const setZoom = useCallback((value: number) => setReaderPrefs({ zoom: value }), [setReaderPrefs])
-  const { zoomBy, zoomTo } = useAnchoredZoom({ viewport: viewportRef, zoom, setZoom })
+  /** Zooming moves the page under the mouse: that is not scrolling, and the controls stay. */
+  const zoomedAt = useRef(0)
+  const setZoom = (value: number) => {
+    zoomedAt.current = performance.now()
+    changeView(zoomPatch(value))
+  }
+  const { zoomBy, zoomTo } = useAnchoredZoom({ viewport: viewportRef, zoom, most: mostZoom, setZoom })
   const resetZoom = useCallback(() => zoomTo(1), [zoomTo])
 
-  useSwipe({ target: viewportRef, enabled: mode !== 'vertical', rtl, onTurn: (delta) => void turn(delta) })
+  useSwipe({ target: viewportRef, enabled: !downwards, rtl, onTurn: (delta) => void turn(delta) })
+  useWheelTurn({ viewport: viewportRef, turns: !downwards, onTurn: advance })
   const toggleFullscreen = useCallback(() => { hideChrome(); setFullscreen(!fullscreen) }, [fullscreen, setFullscreen, hideChrome])
 
   /* ---------- keyboard shortcut help and keys ---------- */
   const { helpOpen, helpButtonRef, openHelp, hideHelp, restoreHelpFocus } = useShortcutHelp()
+  const chaptersButton = useRef<HTMLButtonElement>(null)
+  const chaptersOpen = chrome.panel === 'chapters'
+  const toggleChapters = useCallback((open: boolean) => {
+    setPanel(open ? 'chapters' : null)
+    if (!open) chaptersButton.current?.focus({ preventScroll: true })
+  }, [setPanel])
   useReaderKeys({
-    rtl, fullscreen, lastPage: Math.max(1, pageCount),
-    turn: (delta) => void turn(delta), goToPage, zoomBy, resetZoom, toggleFullscreen, setFullscreen,
+    rtl: onLeft, fullscreen, lastPage: Math.max(1, pageCount),
+    turn: (delta) => void turn(delta), advance, scroll: downwards ? { hold: (delta) => strip.current?.hold(delta), release: () => strip.current?.release() } : spreadWindow,
+    goChapter: (delta) => { if (delta > 0 ? next : previous) goChapter(delta); else if (chapters) showNotice(delta > 0 ? 'This is the latest chapter.' : 'This is the first chapter.') }, toggleChapters: () => { if (chapters) toggleChapters(!chaptersOpen) }, goToPage, zoomBy, resetZoom, toggleFullscreen, setFullscreen,
     toggleEnhance: enhance.toggle, toggleTranslation: translation.press, toggleBookmark: toggleCurrentBookmark, openHelp, back
   })
 
   // Leaving the reader ends fullscreen.
   useEffect(() => () => setFullscreen(false), [setFullscreen])
+
+  const label = currentChapter ? chapterLabel(currentChapter) : 'Chapter'
+  const volume = useMemo(() => (series && savedKey ? volumesOf(series).find((entry) => entry.chapters.some(({ key }) => key === savedKey)) : undefined), [series, savedKey])
+  const { menu, onContextMenu } = usePageMenu({
+    viewport: viewportRef, strip: asStrip, enhanced: enhance.on, page: reachedPage,
+    readerOf: (url) => {
+      const list = url === null || url === chapterUrl ? null : keptList(url)
+      return list ? { sourceUrl: url!, pageCount: list.length, webImages: list } : pageReader
+    },
+    name: `${work.title ?? ''}, ${label}`,
+    cover: series && volume ? { seriesId: series.id, volume: volume.number } : null,
+    isBookmarked: (p) => bookmarkPages.includes(p),
+    onBookmark: seriesId && savedKey ? (p) => toggleBookmark(seriesId, savedKey, p, null) : undefined
+  })
+  const readKeys = seriesId ? library.read[seriesId] : undefined
+  const panelChapters = useMemo<PanelChapter[]>(() => {
+    const done = new Set(readKeys)
+    return oldestFirst(chapters ?? []).map((entry) => {
+      const label = chapterLabel(entry)
+      return { id: entry.url, label, detail: chapterName(entry, label) ?? undefined, read: done.has(webChapterKey(entry)) }
+    })
+  }, [chapters, readKeys])
 
   if (!hasBackend()) return <p className="boot-status">Sources need the desktop app.</p>
 
@@ -294,61 +409,81 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, fullscr
     : previousEntry?.name === 'shelf' && series ? series.title
     : previousEntry?.name === 'library' ? 'Library' : 'Back'
   // The site's title adds something only when it is more than the chapter number.
-  const siteTitle = currentChapter && currentChapter.number != null && /[^\d\s.:\-–]/.test(currentChapter.title)
-    ? currentChapter.title.trim() : ''
-  const hint = rtl ? 'Read right to left · ← next · → previous' : 'Read left to right → next · ← previous'
+  const siteTitle = currentChapter && chapterName(currentChapter, label)
+  const hint = downwards ? 'Read downwards · Space goes on · Shift and Space go back' : rtl ? 'Read right to left · ← next · → previous' : 'Read left to right → next · ← previous'
   const counter = error ? 'Could not open this chapter' : !images || !step ? 'Loading…'
-    : mode === 'vertical' ? (pos > pageCount ? 'End of chapter' : `Page ${currentPage} of ${pageCount}`)
+    : asStrip ? <StripPercent through={through} chapter={label} />
+    : downwards ? `Page ${currentPage} of ${pageCount}`
     : stepCounter(step, pageCount)
-  const scrubberPage = mode === 'vertical' ? currentPage
+  const { readerPrefs } = library
+  const likeAll = readerPrefs.mode === mode && readerPrefs.fit === fit && readerPrefs.zoom === view.zoom
+  const chooseMode = (value: ReaderMode) => {
+    setFlip(null)
+    if (value === 'vertical' && !downwards) {
+      const left = leftStrip.current
+      setStripStart({ chapter: chapterUrl, page: currentPage, share: left?.chapter === chapterUrl && left.page === currentPage ? left.share : undefined })
+    }
+    if (value !== 'vertical') keepPlace.current()
+    changeView({ mode: value })
+  }
+  const scrubberPage = downwards ? currentPage
     : step && step.pages.length ? Math.max(...step.pages) : currentPage
 
   /** Outer thirds turn, the middle shows or hides the controls. Keyboard clicks have no place: they follow the page's side. */
   const onPageClick = (event: MouseEvent<HTMLElement>, side?: 'left' | 'right') => {
     const zone = event.detail === 0 && side ? side : clickZone(event.clientX, window.innerWidth)
-    if (zone === 'middle' || mode === 'vertical') chrome.toggle()
+    if (zone === 'middle' || downwards) chrome.toggle()
     else void turn((zone === 'left') === rtl ? 1 : -1)
   }
 
-  const pageImage = (p: number) => images && pageReader && <>
+  const picture = (chapter: string, p: number, imageUrl: string, learn: (page: number, image: HTMLImageElement) => void) => (
     <WebPageImage
-      chapterUrl={chapterUrl} page={p} imageUrl={images[p - 1]} enhance={enhance.on} retryToken={retryToken}
-      register={register} onLoad={onImageLoad} onError={onImageError}
+      chapterUrl={chapter} page={p} imageUrl={imageUrl} enhance={enhance.on} retryToken={retryToken}
+      register={(at, element) => register(chapter, at, element)}
+      onLoad={(at, image) => { learn(at, image); onImageLoad(chapter, at) }} onError={(at) => onImageError(chapter, at)}
     />
+  )
+  const pageImage = (p: number) => images && pageReader && <>
+    {picture(chapterUrl, p, images[p - 1], sizes.learn)}
     <TranslatedLayer reader={pageReader} page={p} />
   </>
 
   return (
-    <div className={`reader source-reader${fullscreen ? ' is-fullscreen' : ''}${chrome.quiet ? ' is-quiet' : ''}`}>
+    <div className={`reader source-reader${fullscreen ? ' is-fullscreen' : ''}${chrome.quiet ? ' is-quiet' : ''}`} onContextMenu={onContextMenu}>
       <ReaderBar
         backId="source-reader-back" backLabel={backLabel} onBack={back}
-        titleId="source-reader-title" title={currentChapter ? chapterLabel(currentChapter) : 'Chapter'}
+        titleId="source-reader-title" title={label}
         detail={<>
           {work.title && <span id="source-reader-work"><SeriesTitle title={work.title} /></span>}
           {/* The site's own chapter title (often Arabic), isolated from the line's direction. */}
           {siteTitle && <> &#183; <bdi>{siteTitle}</bdi></>}
         </>}
         hintId="source-reader-hint" hint={hint}
+        chapters={chapters ? { open: chaptersOpen, buttonRef: chaptersButton, onToggle: () => toggleChapters(!chaptersOpen) } : undefined}
         fullscreen={fullscreen} onFullscreen={toggleFullscreen}
         bookmarked={bookmarkPages.includes(reachedPage)} onBookmark={toggleCurrentBookmark}
         helpOpen={helpOpen} helpButtonRef={helpButtonRef} onHelp={openHelp}
       />
+      {chaptersOpen && (
+        <ChapterPanel chapters={panelChapters} current={chapterUrl} previous={previous?.url ?? null} next={next?.url ?? null}
+          onOpen={(url) => { hideChrome(); openChapter(url) }} onClose={() => toggleChapters(false)} />
+      )}
 
       {!error && failed.length > 0 && (
         <div className="reader-warning" role="alert" data-testid="reader-render-error">
           <span>{failed.length === 1 ? `Page ${failed[0]} did not load.` : `${failed.length} pages did not load.`}</span>
           <button type="button" className="reader-control small" id="reader-retry-render" onClick={retryPages}>Try again</button>
-          <button type="button" className="reader-control small" onClick={() => setFailed([])}>Dismiss</button>
+          <button type="button" className="reader-control small" onClick={() => setFailures([])}>Dismiss</button>
         </div>
       )}
 
       <div
         className={`reader-viewport source-reader-stage mode-${mode}`}
         ref={viewportRef}
-        onClick={(event) => { if (event.target === event.currentTarget || (mode === 'vertical' && !(event.target as Element).closest('button'))) onPageClick(event) }}
-        style={{ touchAction: mode !== 'vertical' && layout && layout.width <= available.width ? 'pan-y pinch-zoom' : undefined }}
+        onClick={(event) => { if (event.target === event.currentTarget || (downwards && !(event.target as Element).closest('button'))) onPageClick(event) }}
+        style={{ touchAction: !downwards && layout && layout.width <= available.width ? 'pan-y pinch-zoom' : undefined }}
         role="group"
-        aria-label={mode === 'vertical' ? 'Manga pages' : 'Manga spread'}
+        aria-label={downwards ? 'Manga pages' : 'Manga spread'}
         aria-describedby="source-reader-hint"
       >
         {error && (
@@ -362,21 +497,24 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, fullscr
             {work.title && currentChapter?.number != null && <OtherSites sourceId={sourceId} title={work.title} chapter={currentChapter.number} />}
           </div>
         )}
-        {!error && images && mode === 'vertical' && (
-          <VerticalPages
-            info={{ url: chapterUrl, pageCount, wide: sizes.wide }}
-            sizeOf={sizes.sizeOf} sizeTick={sizes.tick} available={available} fit={fit} zoom={zoom}
-            retryToken={retryToken}
-            startPage={Math.min(pageCount, Math.max(1, pos === -1 ? pageCount : pos))}
-            viewport={viewportRef} apiRef={verticalApi} nextLabel={nextLabel}
-            lastNote={chapters ? 'This is the newest chapter on the site.' : 'End of chapter.'}
-            onPage={onVerticalPage} onLastPageSeen={onLastPageSeen} onNextChapter={() => goChapter(1)}
-            onPreviousChapter={() => goChapter(-1, 'last')}
-            onPageError={() => {}}
-            renderPage={(p) => pageImage(p)}
+        {!error && downwards && (
+          <ChapterStrip
+            start={stripStart} viewport={viewportRef} apiRef={strip} available={available} view={view}
+            nextOf={(url) => (chapters && nextChapter(chapters, url)?.url) ?? null}
+            previousOf={(url) => (chapters && previousChapter(chapters, url)?.url) ?? null}
+            onPlace={onPlace} onThrough={through.set} onRead={markEnded}
+            onScrolled={(by) => { if (performance.now() - zoomedAt.current > 300) chrome.scrolled(by) }}
+            onBefore={() => goChapter(-1, 'last')}
+            end={<><p className="eyebrow">End of chapter</p><p className="micro">{chapters ? 'This is the newest chapter on the site.' : 'End of chapter.'}</p></>}
+            renderChapter={(slot) => {
+              const entry = chapters?.find((item) => item.url === slot.id)
+              const number = entry ? chapterLabel(entry) : 'Chapter'
+              const name = entry && chapterName(entry, number)
+              return <SiteChapter key={slot.id} slot={slot} sourceId={sourceId} label={name ? `${number} · ${name}` : number} onSizes={judge} picture={picture} />
+            }}
           />
         )}
-        {!error && mode !== 'vertical' && (
+        {!error && !downwards && (
           images && layout && step ? (
             <div className="reader-stage" id="spread" style={stageStyle(layout)} data-pages={step.pages.join(',')}>
               {layout.boxes.map((box, index) => {
@@ -393,7 +531,7 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, fullscr
                 const label = `Page ${box.page}`
                 const action = forward === null ? 'click a side to turn' : forward ? 'next spread' : 'previous spread'
                 return (
-                  <button key={box.page} type="button" className={`page-button source-reader-page${solo}${edge}`}
+                  <button key={box.page} type="button" data-page={box.page} className={`page-button source-reader-page${solo}${edge}`}
                     style={{ width: box.width, height: box.height }}
                     aria-label={`${label}, ${action}`}
                     onClick={(event) => onPageClick(event, count > 1 && index > 0 ? 'right' : 'left')}>
@@ -413,29 +551,27 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, fullscr
       </div>
 
       <ReaderDock
-        rtl={rtl} canNext={canNext} canPrev={canPrev} onTurn={(delta) => void turn(delta, true)}
-        mode={mode} onMode={(value) => { setFlip(null); setReaderPrefs({ mode: value }) }}
-        counter={`${counter}${pending ? ' · loading' : ''}${failed.length ? ' · page error' : ''}`}
-        scrubber={images && !error && (
-          <PageScrubber pageCount={pageCount} currentPage={scrubberPage} rtl={rtl} bookmarkedPages={bookmarkPages} onSeek={goToPage} />
+        rtl={onLeft} canNext={canNext} canPrev={canPrev} onTurn={(delta) => void turn(delta, true)}
+        mode={mode} onMode={chooseMode}
+        counter={<>{counter}{pending && ' · loading'}{failed.length > 0 && ' · page error'}</>} counting={asStrip}
+        scrubber={images && !error && (asStrip
+          ? <StripSlider through={through} onSeek={(value) => strip.current?.goThrough(value)} />
+          : <PageScrubber pageCount={pageCount} currentPage={scrubberPage} rtl={rtl} bookmarkedPages={bookmarkPages} onSeek={goToPage} />
         )}
         chip={enhance.chip} enhanceOn={enhance.on} enhanceStatus={enhance.status} onEnhance={enhance.toggle} enhanceId="web-enhance-toggle" translation={translation}
-        viewOpen={chrome.viewOpen} onView={chrome.setViewOpen}
+        viewOpen={chrome.panel === 'view'} onView={(open) => setPanel(open ? 'view' : null)}
       >
         <ReaderTools
-          open={chrome.viewOpen} mode={mode} fit={fit} zoom={zoom} rtl={rtl} offset={offset}
-          onFit={(value) => setReaderPrefs({ fit: value })} onZoom={zoomBy} onZoomReset={resetZoom}
+          open={chrome.panel === 'view'} view={{ ...view, stripWidth: Math.min(view.stripWidth, available.width) }} zoom={zoom} rtl={rtl} offset={offset}
+          onFit={(value) => changeView({ fit: value })} onZoom={zoomBy} onZoomReset={resetZoom} onStrip={(value) => changeView({ strip: value, mode })}
+          onUseForAll={likeAll || asStrip ? undefined : () => { setReaderPrefs({ mode, fit, zoom: view.zoom }); showNotice('Works you have not set yourself open like this from now on.') }}
           onDirection={(value) => setWorkPrefs({ direction: value ? 'rtl' : 'ltr' })} onOffset={() => setWorkPrefs({ offset: !offset })}
           more={<>{translation.donePages > 0 && !translation.working && <button type="button" className="reader-control small" id="translate-again" onClick={translation.again} title="Throws this chapter's translation away and makes a new one.">Translate this chapter again</button>}<a className="reader-control small" id="source-reader-open-site" href={chapterUrl} target="_blank" rel="noreferrer">Open this chapter on the site</a></>}
-        >
-          <Option label="Chapter">
-            <button type="button" id="source-prev-chapter" disabled={!previous} title={previous ? chapterLabel(previous) : 'This is the first chapter'} onClick={() => goChapter(-1)}>Previous chapter</button>
-            <button type="button" id="source-next-chapter" disabled={!next} title={next ? chapterLabel(next) : 'This is the latest chapter'} onClick={() => goChapter(1)}>Next chapter</button>
-          </Option>
-        </ReaderTools>
+        />
       </ReaderDock>
 
-      <ShortcutHelp open={helpOpen} rtl={rtl} onClose={hideHelp} returnFocus={restoreHelpFocus} />
+      {menu}
+      <ShortcutHelp open={helpOpen} rtl={onLeft} downwards={downwards} onClose={hideHelp} returnFocus={restoreHelpFocus} />
     </div>
   )
 }

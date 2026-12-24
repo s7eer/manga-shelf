@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
-import { needsEnhance, planPaged, planVertical, requestPages, type EnhancePlan } from '../../../shared/enhance'
+import { canEnhance, needsEnhance, planPaged, planVertical, requestPages, type EnhancePlan } from '../../../shared/enhance'
 import { stepIndexForPage, type Step } from '../../../shared/spreads'
-import type { FitMode, ReaderMode, UpscalerStatus } from '../../../shared/types'
+import type { UpscalerStatus } from '../../../shared/types'
+import type { PageView } from '../../../shared/work-view'
 import { showNotice } from '../components/Notices'
 import { getPageSize, peekPageSize } from '../pdf/renderer'
 import { friendlyMessage } from '../pdf/sources'
 import { hasBackend } from '../state/library'
 import { enhanceStore, nextGeneration } from './enhance'
-import { verticalBox, type Layout } from './layout'
+import { downwardBox, type Layout } from './layout'
 import { pixelWidth } from './PageCanvas'
 import type { ChapterInfo } from './useChapter'
 
@@ -17,15 +18,13 @@ interface Options {
   info: ChapterInfo | null
   /** False while the chapter shows an error: nothing to enhance. */
   active: boolean
-  mode: ReaderMode
+  view: PageView
   steps: Step[]
   stepIndex: number
   /** Current page in vertical mode. */
   pos: number
   layoutFor: (step: Step) => Layout
   available: { width: number; height: number }
-  fit: FitMode
-  zoom: number
   /** Bumps when more page sizes are known. */
   sizeTick: number
 }
@@ -48,7 +47,8 @@ let knownStatus: UpscalerStatus | null = null
  * process for the pages on screen plus a short look-ahead whenever the reader
  * moves, zooms or resizes. Pages shown at or below their native size are skipped.
  */
-export function useEnhance({ info, active, mode, steps, stepIndex, pos, layoutFor, available, fit, zoom, sizeTick }: Options): EnhanceState {
+export function useEnhance({ info, active, view, steps, stepIndex, pos, layoutFor, available, sizeTick }: Options): EnhanceState {
+  const { mode } = view
   const [on, setOn] = useState(false)
   const [status, setStatus] = useState<UpscalerStatus | null>(knownStatus)
   /** Bumps when this hook measured pages whose size was not known yet. */
@@ -117,9 +117,9 @@ export function useEnhance({ info, active, mode, steps, stepIndex, pos, layoutFo
   const needs = useCallback((page: number): boolean => {
     if (!info) return false
     const size = peekPageSize(info.url, page)
-    if (!size) return false
+    if (!size || !canEnhance(size)) return false
     let cssWidth: number | undefined
-    if (mode === 'vertical') cssWidth = verticalBox(size, available, fit, zoom).width
+    if (mode === 'vertical') cssWidth = downwardBox(size, available, view).width
     else {
       const step = steps[stepIndexForPage(steps, page)]
       cssWidth = step ? layoutFor(step).boxes.find((box) => box.page === page)?.width : undefined
@@ -127,7 +127,7 @@ export function useEnhance({ info, active, mode, steps, stepIndex, pos, layoutFo
     return cssWidth !== undefined && needsEnhance(size.width, pixelWidth(cssWidth))
     // sizeTick, measured: page sizes arrive over time.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [info, mode, steps, layoutFor, available, fit, zoom, sizeTick, measured])
+  }, [info, view, steps, layoutFor, available, sizeTick, measured])
 
   useEffect(() => {
     if (!ready || !info) return
