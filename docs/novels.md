@@ -35,8 +35,8 @@ A novel is a series whose chapters have `kind: 'text'` (`src/shared/novel.ts`). 
 - An end without a beginning (sound off) stops the reading instead of racing through the book.
 
 ## Tests
-`tests/novel-reader`, `novel-voice`, `novel-translate`, and `tests/e2e/novel-reader.mjs` with voices that only report. `MANGA_SHELF_FAKE_NOVEL` names a folder of
-JSON files (`NovelText`) that stands in for books and sites, in development builds only (`src/main/novel/fake.ts`).
+`tests/novel-reader`, `novel-voice`, `novel-translate`, and `tests/e2e/novel-reader.mjs` with voices that only report. Its books are real
+EPUB files, written from blocks by `tests/e2e/novel-fixtures.mjs`; the Arabic comes from a stand-in for Claude Code (`tests/fixtures/fake-novel.mjs`).
 
 ## Not built
 Emphasis inside a translated paragraph, a dictionary, notes, one list of all bookmarks, translated chapter names in the contents.

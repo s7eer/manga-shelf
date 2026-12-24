@@ -48,7 +48,6 @@ import { OpenBookStore } from './open-book'
 import { registerPagePictures } from './page-picture'
 import { registerTranslation } from './translate-ipc'
 import { registerNovelIpc } from './novel-ipc'
-import { fakeNovels } from './novel/fake'
 import { DEFAULT_TRANSLATE_PREFS } from '../shared/translate-prefs'
 import { isScreen, screenClass, type ScreenHeight } from '../shared/upscale-size'
 import { EnhanceManager } from './enhance'
@@ -1796,9 +1795,7 @@ if (!hasInstanceLock) {
         saveTranslation: (key, value) => translation.novels.save(key, value),
         names: (work) => translation.novels.namesOf(work),
         setName: (work, name, arabic) => translation.novels.setName(work, name, arabic),
-        openSpeechSettings: () => { if (externalLinksEnabled) void shell.openExternal('ms-settings:speech').catch((error) => console.error('The speech settings could not be opened', error)) },
-        // Test hook (development builds only): a folder of chapters stands in for books and sites.
-        ...(app.isPackaged ? {} : fakeNovels(process.env.MANGA_SHELF_FAKE_NOVEL))
+        openSpeechSettings: () => { if (externalLinksEnabled) void shell.openExternal('ms-settings:speech').catch((error) => console.error('The speech settings could not be opened', error)) }
       }))
       const translation = registerTranslation({
         userData,
