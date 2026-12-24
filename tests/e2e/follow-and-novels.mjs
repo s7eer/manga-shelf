@@ -373,7 +373,8 @@ const remove = async (title) => {
 }
 await openSites(page)
 await openWork(page, 'Silver Lima')
-slow = 300
+// Slow enough for the clicks below on a busy PC: the fourth chapter comes after about five seconds.
+slow = 600
 await page.click('[data-testid=download-menu]')
 await page.click('[data-testid=download-all]')
 await until(() => foldersOf('Silver Lima').includes('Chapter 1'))
