@@ -23,12 +23,14 @@ import {
   normalizeAniListMetadata,
   parseAniListEntry,
   parseAniListMediaBody,
+  parseAniListMoreBody,
   parseAniListSearchBody,
   parseAniListViewer,
   scoreAniListCandidate,
   toAniListMetadata,
   type AniListMedia,
   type AniListMetadata,
+  type AniListMore,
   type AniListProgressInput,
   type AniListQuery,
   type AniListSearchResult,
@@ -50,6 +52,15 @@ const USER_AGENT = 'MangaShelf/1.0'
 const MAX_JSON = 8 * 1024 * 1024
 const MAX_IMAGE = 15 * 1024 * 1024
 
+/** What AniListMore holds. Eight recommendations are what a row on Home has room for. */
+const MORE_FIELDS = `
+  countryOfOrigin
+  bannerImage
+  recommendations(perPage: 8, sort: RATING_DESC) {
+    nodes { mediaRecommendation { id type format countryOfOrigin title { romaji english } coverImage { large } } }
+  }
+`
+
 const MEDIA_FIELDS = `
   id
   title { romaji english native }
@@ -62,10 +73,11 @@ const MEDIA_FIELDS = `
   volumes
   averageScore
   siteUrl
-  coverImage { extraLarge large medium }
+  coverImage { extraLarge large medium color }
   genres
   tags { name rank isMediaSpoiler }
   staff(perPage: 6, sort: RELEVANCE) { edges { role node { name { full } } } }
+  ${MORE_FIELDS}
 `
 
 export const ANILIST_SEARCH_QUERY = `query ($search: String) {
@@ -77,6 +89,14 @@ export const ANILIST_SEARCH_QUERY = `query ($search: String) {
 export const ANILIST_MEDIA_QUERY = `query ($id: Int) {
   Media(id: $id, type: MANGA) { ${MEDIA_FIELDS} }
 }`
+
+/** Entries that are known already, ten at a time, for what an older version did not ask. */
+export const ANILIST_MORE_QUERY = `query ($ids: [Int]) {
+  Page(page: 1, perPage: 10) {
+    media(id_in: $ids, type: MANGA) { id coverImage { color } tags { name rank } ${MORE_FIELDS} }
+  }
+}`
+const MORE_AT_ONCE = 10
 
 export const ANILIST_ENTRY_QUERY = `query ($id: Int) {
   Media(id: $id) { id mediaListEntry { progress status } }
@@ -295,6 +315,11 @@ export class AniListClient {
   async media(id: number, signal?: AbortSignal): Promise<AniListMedia | null> {
     const data = await this.query<{ Media?: unknown }>(ANILIST_MEDIA_QUERY, { id }, null, signal)
     return parseAniListMediaBody({ data })
+  }
+
+  /** What is new about up to ten entries that are known by their id. */
+  async more(ids: number[], signal?: AbortSignal): Promise<Map<number, AniListMore>> {
+    return parseAniListMoreBody({ data: await this.query(ANILIST_MORE_QUERY, { ids: ids.slice(0, MORE_AT_ONCE) }, null, signal) })
   }
 
   async testToken(token: string, signal?: AbortSignal): Promise<AniListAccount> {
@@ -731,6 +756,31 @@ export class AniListService {
     } catch (error) {
       return lookupFailure(classifyError(error))
     }
+  }
+
+  /**
+   * Where works come from that were looked up before the app asked for it, and what else
+   * AniListMore holds. Ten in a request; what an entry does not say comes back empty, so
+   * it is asked once. What arrived before a failure is kept.
+   */
+  async more(ids: number[]): Promise<LookupResult<Record<string, AniListMore>>> {
+    const found: Record<string, AniListMore> = {}
+    try {
+      for (let at = 0; at < ids.length; at += MORE_AT_ONCE) {
+        const asked = ids.slice(at, at + MORE_AT_ONCE)
+        const answers = await this.client.more(asked)
+        for (const id of asked) {
+          const more = answers.get(id) ?? { country: null, bannerUrl: null, color: null, strip: false, alike: [] }
+          found[String(id)] = more
+          const kept = this.cache.byId[String(id)]
+          if (kept) kept.metadata = { ...kept.metadata, more }
+        }
+      }
+    } catch (error) {
+      if (!Object.keys(found).length) return lookupFailure(classifyError(error))
+    }
+    if (Object.keys(found).length) this.persistCache()
+    return { ok: true, value: found }
   }
 
   private rememberChoice(input: AniListQuery, metadata: AniListMetadata): void {

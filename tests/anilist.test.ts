@@ -140,6 +140,27 @@ describe('AniList response parsing', () => {
     })
   })
 
+  it('takes where a work comes from, its key art and what its readers also liked, bounded and checked', () => {
+    const recommended = (id: number, more: Record<string, unknown> = {}) => ({
+      mediaRecommendation: { id, type: 'MANGA', format: 'MANGA', countryOfOrigin: 'JP', title: { romaji: `Work ${id}`, english: null }, coverImage: { large: `https://s4.anilist.co/${id}.jpg` }, ...more }
+    })
+    const [parsed] = parseAniListSearchBody({ data: { Page: { media: [mediaNode({
+      countryOfOrigin: 'KR', bannerImage: 'https://s4.anilist.co/banner.jpg', coverImage: { extraLarge: 'https://s4.anilist.co/c.jpg', color: '#E4A15D' },
+      tags: [{ name: 'Long Strip', rank: 66 }],
+      recommendations: { nodes: [recommended(1), recommended(1), recommended(2, { type: 'ANIME' }), recommended(3, { format: 'NOVEL' }), { mediaRecommendation: null }, null,
+        ...Array.from({ length: 20 }, (_, index) => recommended(10 + index, { countryOfOrigin: 'Korea', coverImage: { large: 'javascript:alert(1)' } }))] }
+    })] } } })
+    expect(parsed.more).toMatchObject({ country: 'KR', bannerUrl: 'https://s4.anilist.co/banner.jpg', color: '#e4a15d', strip: true })
+    expect(parsed.more?.alike).toHaveLength(8)
+    expect(parsed.more?.alike[0]).toEqual({ id: 1, title: 'Work 1', country: 'JP', coverUrl: 'https://s4.anilist.co/1.jpg' })
+    expect(parsed.more?.alike[1]).toEqual({ id: 10, title: 'Work 10', country: null, coverUrl: null })
+    // It is kept on a series and read back the same; an answer that was not asked for it has none.
+    const metadata = toAniListMetadata(parsed, 100, 5)
+    expect(normalizeAniListMetadata(structuredClone(metadata))).toEqual(metadata)
+    expect(normalizeAniListMetadata({ ...metadata, more: { country: 7, alike: 'no', color: 'red', bannerUrl: 'file:///c' } })?.more).toEqual({ country: null, bannerUrl: null, color: null, strip: false, alike: [] })
+    expect(parseAniListSearchBody({ data: { Page: { media: [mediaNode()] } } })[0].more).toBeUndefined()
+  })
+
   it('rejects junk and keeps a safe AniList URL fallback', () => {
     expect(parseAniListSearchBody(null)).toEqual([])
     expect(parseAniListMediaBody({ data: { Media: null } })).toBeNull()
@@ -319,6 +340,19 @@ describe('AniList service: cache, covers and progress sync', () => {
     const again = await service.lookup({ ...query, hasCustomCovers: true })
     expect(again.ok && again.value.match?.id).toBe(30013)
     expect(count.requests).toBe(before)
+  })
+
+  it('asks once, ten in a request, where works come from that were looked up before', async () => {
+    const directory = tempDir()
+    const count = { requests: 0, mutations: 0 }
+    const known = fakeFetch({ count, media: [mediaNode({ id: 1, countryOfOrigin: 'KR' }), mediaNode({ id: 12, countryOfOrigin: 'CN' })] })
+    const service = new AniListService({ directory, client: client(known), debounceMs: 999_999 })
+    const found = await service.more(Array.from({ length: 12 }, (_, index) => index + 1))
+    expect(count.requests).toBe(2)
+    expect(found.ok && [found.value['1'].country, found.value['2'].country, found.value['12'].country]).toEqual(['KR', null, 'CN'])
+    const offline = new AniListService({ directory, client: client(fakeFetch({ fail: 'offline' })), debounceMs: 999_999 })
+    expect(await offline.more([1])).toMatchObject({ ok: false, error: 'offline' })
+    expect(await offline.more([])).toEqual({ ok: true, value: {} })
   })
 
   it('keeps old data silently when the refresh is offline', async () => {

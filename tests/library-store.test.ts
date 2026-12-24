@@ -70,6 +70,26 @@ describe('library store durability', () => {
     }
   })
 
+  it('keeps what a work is, when chapters last arrived and what AniList says of it, and drops what it does not know', async () => {
+    const directory = temporaryDirectory()
+    try {
+      const store = new LibraryStore(directory)
+      const library = libraryWith('Solo Leveling')
+      const more = { country: 'KR', bannerUrl: null, color: '#112233', strip: true, alike: [{ id: 7, title: 'Tower of God', country: 'KR', coverUrl: null }] }
+      const anilist = { id: 5, title: 'Solo Leveling', romaji: null, english: null, native: null, synonyms: [], description: null, genres: [], tags: [], staff: [], startYear: null, status: null, chapters: null, volumes: null, averageScore: null, siteUrl: 'https://anilist.co/manga/5', coverUrl: null, updatedAt: 1, confidence: 100, more }
+      Object.assign(library.series[0], { workKind: { kind: 'manhwa', from: 'you' }, chaptersAt: 1234, askedEarlier: true, anilist })
+      await store.save(library)
+      expect(store.load().library.series[0]).toMatchObject({ workKind: { kind: 'manhwa', from: 'you' }, chaptersAt: 1234, askedEarlier: true, anilist: { more } })
+      const strange = libraryWith('Strange')
+      Object.assign(strange.series[0], { workKind: { kind: 'film', from: 'you' }, chaptersAt: 'soon', askedEarlier: 'yes', surprise: 1 })
+      await store.save(strange)
+      const loaded = store.load().library.series[0]
+      for (const field of ['workKind', 'chaptersAt', 'askedEarlier', 'surprise']) expect(field in loaded).toBe(false)
+    } finally {
+      rmSync(directory, { recursive: true, force: true })
+    }
+  })
+
   it('writes atomically and keeps the previous copy as .bak', async () => {    const directory = temporaryDirectory()
     try {
       const store = new LibraryStore(directory)

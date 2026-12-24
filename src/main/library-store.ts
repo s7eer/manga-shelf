@@ -106,6 +106,7 @@ function normalizeSeries(raw: unknown, report?: NormalizationReport): Series | n
   const newChapters = Array.isArray(raw.newChapters)
     ? [...new Set(raw.newChapters.filter((key): key is string => typeof key === 'string' && key.length > 0))].slice(0, 5000)
     : []
+  const chaptersAt = num(raw.chaptersAt)
   return {
     id: raw.id,
     title: str(raw.title, 'Untitled'),
@@ -120,6 +121,8 @@ function normalizeSeries(raw: unknown, report?: NormalizationReport): Series | n
     ...(editions.length ? { editions } : {}),
     ...(aliases.length ? { aliases } : {}),
     ...(newChapters.length ? { newChapters } : {}),
+    ...(chaptersAt !== undefined ? { chaptersAt } : {}),
+    ...(raw.askedEarlier === true ? { askedEarlier: true } : {}),
     ...(downloadSource ? { downloadSource } : {}),
     ...(workKind ? { workKind } : {}),
     addedAt: num(raw.addedAt) ?? Date.now(),

@@ -111,4 +111,4 @@ export function lookupNumbers(series: Pick<Series, 'chapters' | 'web'>): number[
 }
 
 /** What the library keeps of a work's page. */
-export type WebWorkInfo = Pick<SourceMangaDetails, 'sourceId' | 'url' | 'title' | 'thumbnail' | 'chapters'>
+export type WebWorkInfo = Pick<SourceMangaDetails, 'sourceId' | 'url' | 'title' | 'thumbnail' | 'chapters' | 'kind'>

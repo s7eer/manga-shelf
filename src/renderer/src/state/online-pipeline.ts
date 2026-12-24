@@ -7,6 +7,7 @@
  * was, with a friendly "Review online info" path instead of a half-applied result.
  */
 import { decideOnlineInfo, mayReplaceVolumeSplit, wholeChapterCount } from '../../../shared/auto-lookup'
+import { kindFromLanguage, type KnownKind } from '../../../shared/kinds'
 import { knownVolumeMap } from '../../../shared/known-series'
 import type { AniListMetadata, AniListSearchResult } from '../../../shared/anilist'
 import type { MangaDexFillResult, MangaDexSplitFound } from '../../../shared/mangadex'
@@ -20,6 +21,8 @@ export interface OnlinePipelineContext {
   getSeries(seriesId: string): Series | undefined
   /** Apply covers, a split and/or AniList metadata in one library update; returns an undo function. */
   applyOnlineInfo(seriesId: string, info: { volumeMap?: number[]; volumeMapSource?: VolumeMapSource; covers?: Record<string, string>; anilist?: AniListMetadata }): () => void
+  /** The answers also tell what kind of work it is. */
+  learnKind(seriesId: string, fresh: KnownKind): void
 }
 
 export interface OnlinePipelineResult {
@@ -93,6 +96,7 @@ export async function runSeriesOnline(
   // When neither the built-in map nor a confident Wikipedia split applies, ask
   // MangaDex's aggregate endpoint. A split the reader edited is never replaced.
   let mangaDexSplit: number[] | null = null
+  let language: string | undefined
   if (!knownMap && !wikiConfident && !series.volumeMap?.length && series.volumeMapSource !== 'manual') {
     const found = await attempt<LookupResult<MangaDexSplitFound | null>>(
       () => window.mangaShelf.findVolumeSplit({
@@ -105,7 +109,10 @@ export async function runSeriesOnline(
       }),
       failed()
     )
-    if (found.ok && found.value) mangaDexSplit = found.value.volumeMap
+    if (found.ok && found.value) {
+      mangaDexSplit = found.value.volumeMap
+      language = found.value.language
+    }
   }
 
   const decision = decideOnlineInfo({
@@ -201,7 +208,10 @@ export async function runSeriesOnline(
       volumes: missing
     }), failed())
     if (filler.ok && Object.keys(filler.value.covers).length) covers = { ...covers, ...filler.value.covers }
+    if (filler.ok) language ??= filler.value.language
   }
+  const kind = kindFromLanguage(language)
+  if (kind) context.learnKind(series.id, { kind, from: 'mangadex' })
 
   const hasCovers = Object.keys(covers).length > 0
   let applied = !!volumeMap || hasCovers || !!anilist

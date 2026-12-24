@@ -31,6 +31,28 @@ export interface AniListStaff {
   role: string
 }
 
+/** A work that readers of another one recommend beside it. */
+export interface AniListAlike {
+  id: number
+  title: string
+  country: string | null
+  coverUrl: string | null
+}
+
+/** What is asked for since the library sorts by kind. Information fetched before that has none of it. */
+export interface AniListMore {
+  /** Where the work comes from: "JP", "KR", "CN", "TW"... */
+  country: string | null
+  /** Its wide key art. */
+  bannerUrl: string | null
+  /** The main colour of its cover, "#e4a15d". */
+  color: string | null
+  /** AniList's readers call it a long strip: it is read downwards. */
+  strip: boolean
+  /** What its readers also liked, the most recommended first. */
+  alike: AniListAlike[]
+}
+
 /** One manga entry as returned by AniList (before it is stored on a series). */
 export interface AniListMedia {
   id: number
@@ -53,6 +75,7 @@ export interface AniListMedia {
   siteUrl: string
   coverUrl: string | null
   format: string
+  more?: AniListMore
 }
 
 /** Metadata stored on a series and cached in userData. */
@@ -82,6 +105,7 @@ export interface AniListMetadata {
   manual?: boolean
   /** Per-series switch: never send this series' progress to AniList. */
   noSync?: boolean
+  more?: AniListMore
 }
 
 /** What the automatic lookup returns for a title (a match only when it is certain). */
@@ -282,6 +306,69 @@ const cleanStaff = (value: unknown): AniListStaff[] => {
   return staff
 }
 
+/** A two-letter country, or null. */
+const asCountry = (value: unknown): string | null => (typeof value === 'string' && /^[A-Z]{2}$/.test(value) ? value : null)
+const asColor = (value: unknown): string | null => (typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value) ? value.toLowerCase() : null)
+const MOST_ALIKE = 8
+
+const cleanAlike = (raw: readonly unknown[]): AniListAlike[] => {
+  const seen = new Set<number>()
+  return raw.flatMap((value): AniListAlike[] => {
+    const item = record(value)
+    const id = asInteger(item?.id, 1, 2_000_000_000)
+    const title = asText(item?.title, 200)
+    if (!id || !title || seen.has(id)) return []
+    seen.add(id)
+    return [{ id, title, country: asCountry(item?.country), coverUrl: httpsUrl(item?.coverUrl) }]
+  }).slice(0, MOST_ALIKE)
+}
+
+/** From a GraphQL media node; undefined when the question did not ask for it. */
+export function parseAniListMore(raw: unknown): AniListMore | undefined {
+  const node = record(raw)
+  if (!node || !('countryOfOrigin' in node)) return undefined
+  const tags = Array.isArray(node.tags) ? node.tags.map(record) : []
+  const nodes = record(node.recommendations)?.nodes
+  return {
+    country: asCountry(node.countryOfOrigin),
+    bannerUrl: httpsUrl(node.bannerImage),
+    color: asColor(record(node.coverImage)?.color),
+    strip: tags.some((tag) => tag?.name === 'Long Strip' && Number(tag.rank) >= 50),
+    alike: cleanAlike((Array.isArray(nodes) ? nodes : []).map((entry) => {
+      const media = record(record(entry)?.mediaRecommendation)
+      const title = record(media?.title)
+      return media?.type === 'MANGA' && media.format !== 'NOVEL'
+        ? { id: media.id, title: asText(title?.english) ?? title?.romaji, country: media.countryOfOrigin, coverUrl: record(media.coverImage)?.large }
+        : null
+    }))
+  }
+}
+
+/** The same, read back from disk: anything malformed is dropped. */
+function normalizeMore(raw: unknown): AniListMore | undefined {
+  const value = record(raw)
+  return value ? {
+    country: asCountry(value.country),
+    bannerUrl: httpsUrl(value.bannerUrl),
+    color: asColor(value.color),
+    strip: value.strip === true,
+    alike: cleanAlike(Array.isArray(value.alike) ? value.alike : [])
+  } : undefined
+}
+const moreField = (more: AniListMore | undefined): { more?: AniListMore } => (more ? { more } : {})
+
+/** Several entries by id (see ANILIST_MORE_QUERY): id → what is known about it now. */
+export function parseAniListMoreBody(body: unknown): Map<number, AniListMore> {
+  const media = record(record(record(body)?.data)?.Page)?.media
+  const found = new Map<number, AniListMore>()
+  for (const node of Array.isArray(media) ? media : []) {
+    const id = asInteger(record(node)?.id, 1, 2_000_000_000)
+    const more = parseAniListMore(node)
+    if (id && more) found.set(id, more)
+  }
+  return found
+}
+
 /** One media node from a GraphQL response, or null when it is not a usable manga entry. */
 export function parseAniListMediaNode(raw: unknown): AniListMedia | null {
   const node = record(raw)
@@ -322,7 +409,8 @@ export function parseAniListMediaNode(raw: unknown): AniListMedia | null {
     averageScore: asInteger(node.averageScore, 0, 100),
     siteUrl: httpsUrl(node.siteUrl) ?? `https://anilist.co/manga/${id}`,
     coverUrl: httpsUrl(cover.extraLarge) ?? httpsUrl(cover.large) ?? httpsUrl(cover.medium),
-    format: format || 'MANGA'
+    format: format || 'MANGA',
+    ...moreField(parseAniListMore(node))
   }
 }
 
@@ -378,7 +466,8 @@ export function toAniListMetadata(media: AniListMedia, confidence: number, now =
     siteUrl: media.siteUrl,
     coverUrl: media.coverUrl,
     updatedAt: now,
-    confidence: Math.max(0, Math.min(100, Math.round(confidence)))
+    confidence: Math.max(0, Math.min(100, Math.round(confidence))),
+    ...moreField(media.more)
   }
 }
 
@@ -418,7 +507,8 @@ export function normalizeAniListMetadata(raw: unknown): AniListMetadata | null {
     updatedAt: asInteger(value.updatedAt, 0, Number.MAX_SAFE_INTEGER) ?? 0,
     confidence: asInteger(value.confidence, 0, 100) ?? 0,
     ...(value.manual === true ? { manual: true } : {}),
-    ...(value.noSync === true ? { noSync: true } : {})
+    ...(value.noSync === true ? { noSync: true } : {}),
+    ...moreField(normalizeMore(value.more))
   }
 }
 
@@ -441,7 +531,8 @@ export const mediaFromMetadata = (metadata: AniListMetadata): AniListMedia => ({
   averageScore: metadata.averageScore,
   siteUrl: metadata.siteUrl,
   coverUrl: metadata.coverUrl,
-  format: 'MANGA'
+  format: 'MANGA',
+  ...moreField(metadata.more)
 })
 
 /* ---------- title matching ---------- */

@@ -34,6 +34,8 @@ export interface MangaDexManga {
   /** attributes.links.al: the AniList id the MangaDex entry links to. */
   anilistId: number | null
   year: number | null
+  /** The language it was written in ("ja", "ko", "zh-hk"). Absent in answers kept by older versions. */
+  language?: string
 }
 
 /** One cover entry as returned by GET /cover. */
@@ -105,6 +107,8 @@ export interface MangaDexSplitFound {
   chapters: number
   mangaId: string
   mangaTitle: string
+  /** The language the work was written in, which tells its kind. */
+  language?: string
 }
 
 /** One volume of GET /manga/{id}/aggregate, reduced to its chapter numbers. */
@@ -122,6 +126,8 @@ export interface MangaDexFillResult {
   covers: Record<string, string>
   /** Missing volumes the service could not find or download. */
   failed: number
+  /** The language the work was written in, which tells its kind. */
+  language?: string
 }
 
 /** Display title of a MangaDex title object: English first, then Japanese, then any. */
@@ -161,6 +167,10 @@ export function mangaDexAniListId(links: unknown): number | null {
   return Number.isSafeInteger(id) && id > 0 ? id : null
 }
 
+/** "ja", "ko", "zh-hk"; nothing for anything else. */
+export const mangaDexLanguage = (value: unknown): { language?: string } =>
+  (typeof value === 'string' && /^[a-z]{2}(?:-[a-z]{2})?$/.test(value) ? { language: value } : {})
+
 /** Normalize one /manga entry (also used when reading the cache). */
 export function normalizeMangaDexManga(raw: unknown): MangaDexManga | null {
   const item = record(raw)
@@ -179,7 +189,8 @@ export function normalizeMangaDexManga(raw: unknown): MangaDexManga | null {
     title: title.slice(0, 200),
     altTitles: altTitles.map((name) => name.slice(0, 200)).slice(0, 20),
     anilistId: mangaDexAniListId(attributes.links),
-    year: Number.isInteger(year) && year > 1800 && year < 3000 ? year : null
+    year: Number.isInteger(year) && year > 1800 && year < 3000 ? year : null,
+    ...mangaDexLanguage(attributes.originalLanguage)
   }
 }
 
