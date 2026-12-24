@@ -10,7 +10,7 @@ import type {
 } from '../shared/download-folders'
 import { sameTitle } from '../shared/chapter-list'
 import { isPageName } from '../shared/scan-rules'
-import { scanDownloadFolder, type SeriesScan } from './download-scan'
+import { scanDownloadFolder, type KnownTitle, type SeriesScan } from './download-scan'
 import { watchFolder, type FolderWatch } from './folder-watch'
 
 export { detectDownloadLayout } from './download-scan'
@@ -51,6 +51,8 @@ interface FolderState {
 
 export interface DownloadWatcherOptions {
   getFolders(): DownloadFolder[]
+  /** Knows the titles of the library: loose files of those need no word for "chapter" in their name. */
+  isInLibrary?: KnownTitle
   onSeries(event: DownloadSeriesEvent): void
   onFolders?(statuses: DownloadFolderStatus[]): void
   /** A folder linked while empty got content: remember its real layout. */
@@ -170,7 +172,7 @@ export class DownloadWatcher {
 
   /** Re-read one downloaded series; used by "Rescan folder" for flat download series. */
   async scanSource(source: DownloadSource): Promise<DownloadChapter[]> {
-    const groups = await scanDownloadFolder(source.folder, source.layout).catch(() => [])
+    const groups = await scanDownloadFolder(source.folder, source.layout, undefined, this.options.isInLibrary).catch(() => [])
     const isIt = (name: string): boolean => name.toLowerCase() === source.name.toLowerCase() || (source.layout === 'flat' && sameTitle(name, source.name))
     return groups.filter((group) => group.layout === source.layout && isIt(group.name)).flatMap((group) => group.chapters)
   }
@@ -228,7 +230,7 @@ export class DownloadWatcher {
         groups = await scanDownloadFolder(state.folder.path, state.folder.layout, (series, path) =>
           // A chapter folder that was reported before is trusted: looking into every
           // one again on each sweep would be slow on a large or a network folder.
-          state.reported.has(`images:${join(state.folder.path, series, path).toLowerCase()}`))
+          state.reported.has(`images:${join(state.folder.path, series, path).toLowerCase()}`), this.options.isInLibrary)
         if (!state.exists) this.watchRoot(state)
       } catch {
         this.setStatus(state, undefined)

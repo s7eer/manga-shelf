@@ -44,7 +44,8 @@ A work is handed on by the folder it begins in ("MangaDex (EN)\Naruto"), so a fo
 is only its own chapters when it is looked at again; the other works in its folder are never taken in.
 
 In a **download folder** (`main/download-scan.ts`) series folders and loose files are both read. It can be somebody's ordinary Downloads folder: a group only counts when a name shows a chapter,
-a loose PDF or ZIP needs a word for it ("One Piece - Chapter 1100.pdf"), and names that begin like papers of studies ("Lecture", "EE330") never count.
+a loose PDF or ZIP needs a word for it ("One Piece - Chapter 1100.pdf") or a series of its title in the library ("One Piece - 1101.pdf"), and names that begin like papers of studies
+("Lecture", "EE330") never count.
 `folder-watch.ts` ends a watch whose folder is gone: Windows repeats that event 280,000 times a second.
 
 ## Books (`main/novel/`)

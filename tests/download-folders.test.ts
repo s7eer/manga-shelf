@@ -125,10 +125,10 @@ describe('the Downloads folder of a student', () => {
   afterAll(() => rmSync(root, { recursive: true, force: true }))
   let count = 0
   /** What is taken for manga of these files: the works, each with its files. A name ending in "/" is a folder with a picture in it. */
-  async function taken(files: string[]): Promise<Record<string, string[]>> {
+  async function taken(files: string[], library: string[] = []): Promise<Record<string, string[]>> {
     const at = join(root, String(++count))
     for (const file of files) { const path = join(at, file.endsWith('/') ? `${file}001.jpg` : file); mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, 'x') }
-    return Object.fromEntries((await scanDownloadFolder(at, 'series')).map((group) => [group.name, group.chapters.map((chapter) => chapter.name)]))
+    return Object.fromEntries((await scanDownloadFolder(at, 'series', undefined, (title) => library.includes(title))).map((group) => [group.name, group.chapters.map((chapter) => chapter.name)]))
   }
 
   it('is not turned into manga: homework, bills, scans, backups', async () => {
@@ -139,6 +139,12 @@ describe('the Downloads folder of a student', () => {
       'EE330 Chapter 3.pdf', 'EE 330 Ch 5.pdf', 'MATH-204 Chapter 2.pdf', 'Physics Chapter 7 Solutions.pdf', 'Lecture - Chapter 3.pdf', 'Chapter 3.pdf', 'ملخص الفصل 3.pdf',
       'Slides/Lecture 01.pdf', 'Slides/Lecture 02.pdf', 'Slides/Signals - 03.pdf', 'EE330/Chapter 1.pdf', 'EE330/Chapter 2.pdf', 'Lab 01/report.pdf', 'Photos/001.jpg'
     ])).toEqual({})
+  })
+
+  it('still gives the next chapters of a series that is in the library, however short their names are', async () => {
+    const files = ['One Piece - 1051.pdf', 'One Piece #1052.pdf', 'JJK 237.pdf', 'JJK238.zip', 'Naruto - 5.pdf', 'Homework 03.pdf', '012.pdf']
+    expect(await taken(files)).toEqual({})
+    expect(await taken(files, ['One Piece', 'JJK', 'Homework'])).toEqual({ 'One Piece': ['One Piece - 1051.pdf', 'One Piece #1052.pdf'], JJK: ['JJK 237.pdf', 'JJK238.zip'] })
   })
 
   it('still gives every comic that says so', async () => {

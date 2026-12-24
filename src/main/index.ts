@@ -42,6 +42,7 @@ import { DEFAULT_TRANSLATE_PREFS } from '../shared/translate-prefs'
 import { isScreen, screenClass, type ScreenHeight } from '../shared/upscale-size'
 import { EnhanceManager } from './enhance'
 import { describeError } from '../shared/errors'
+import { nameKey } from '../shared/title-key'
 import { createUpdateRuntime, type UpdateRuntime } from './update-runtime'
 import { isPortable } from './updates'
 import type {
@@ -156,6 +157,8 @@ let saveFailureDialogOpen = false
 const allowedRoots = new Set<string>()
 /** Root folders of the series in the library (allowedRoots also holds folders scanned but not added). */
 const libraryRoots = new Set<string>()
+/** Titles of the series in the library, for loose files in a download folder that say nothing but a title and a number. */
+const libraryTitles = new Set<string>()
 const rootWatchers = new Map<string, { watcher: FSWatcher; rootPath: string; timer?: NodeJS.Timeout }>()
 
 const rootKey = (path: string) => {
@@ -185,12 +188,14 @@ const trackRoots = (library: Library) => {
   const downloadRoots = new Set((settings.get().downloadFolders ?? []).map((folder) => rootKey(folder.path)))
   allowedRoots.clear()
   libraryRoots.clear()
+  libraryTitles.clear()
   for (const series of library.series) {
     // A work read from a site has no folder to allow or watch.
     if (series.web) continue
     const key = rootKey(series.rootPath)
     allowedRoots.add(key)
     libraryRoots.add(key)
+    for (const name of [series.title, ...(series.aliases ?? [])]) libraryTitles.add(nameKey(name))
     // Download folders belong to the download watcher: watching a series folder
     // inside one as a library folder could swallow the "new chapter" notification,
     // and a flat series shares its root with every other flat series.
@@ -324,6 +329,7 @@ async function setWebDownloadFolder(folder: string | null) {
 function createDownloadWatcher(): DownloadWatcher {
   return new DownloadWatcher({
     getFolders: () => settings.get().downloadFolders ?? [],
+    isInLibrary: (title) => libraryTitles.has(nameKey(title)),
     onSeries: (event) => {
       allowedRoots.add(rootKey(event.folder))
       allowedRoots.add(rootKey(event.seriesPath))

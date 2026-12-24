@@ -443,6 +443,8 @@ for (const season of [1, 2]) for (const n of [1, 2]) put(join(DOWNLOADS, 'Tower'
 put(join(DOWNLOADS, 'Tower', 'Side Story.cbz'), one(GREEN))
 for (const name of ['invoice #12.pdf', 'Homework 03.pdf', 'Homework 04.pdf', 'EE330 HW 01.pdf', 'EE330 Chapter 3.pdf', 'Lecture 05.pdf', 'scan_0001.pdf', 'Slides/Lecture 01.pdf', 'Slides/Signals - 03.pdf']) put(join(DOWNLOADS, name), '%PDF-1.4 not a manga')
 put(join(DOWNLOADS, 'backup-001.zip'), makeZip(pages(['1.png'], [RED])))
+// Gamma is in the library: then a title and a number are enough.
+put(join(DOWNLOADS, 'Gamma - 3.zip'), makeZip(pages(['1.png'], [RED])))
 await setEnv('MANGA_SHELF_PICK_DOWNLOAD', DOWNLOADS)
 await openSettings(page, 'library')
 await page.click('[data-testid=choose-download-folder]')
@@ -452,6 +454,8 @@ ok(seriesNamed(lib, 'Tower')?.chapters.map((c) => c.label).join() === 'Season 1 
 await page.waitForTimeout(2500)
 const strange = library().series.filter((s) => s.rootPath.startsWith(DOWNLOADS) && !['هجوم العمالقة', 'Tower'].includes(s.title)).map((s) => s.title)
 ok(!strange.length, `bills, homework, slides and a backup in the same folder are not taken for manga (${strange.join() || 'none'})`)
+lib = await waitLibrary((l) => seriesNamed(l, 'Gamma')?.chapters.length === 3, 'the loose chapter of Gamma')
+ok(seriesNamed(lib, 'Gamma').chapters.map((c) => c.label).join() === 'Chapter 1,Chapter 2,Chapter 3', `a loose file joins the series of its name: ${seriesNamed(lib, 'Gamma').chapters.map((c) => c.label).join()}`)
 put(join(DOWNLOADS, 'Tower', 'S2 - Episode 3.cbr'), makeRar5(pages(['1.png'], [RED], { packed: true })))
 lib = await waitLibrary((l) => seriesNamed(l, 'Tower')?.chapters.length === 6, 'the new chapter')
 ok(seriesNamed(lib, 'Tower')?.chapters[4]?.number === 3 && seriesNamed(lib, 'Tower').chapters.length === 6, `a new CBR joins its season: ${seriesNamed(lib, 'Tower')?.chapters.map((c) => c.label).join()}`)
