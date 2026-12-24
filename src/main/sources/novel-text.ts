@@ -1,0 +1,216 @@
+/**
+ * The text of a novel's chapter out of a page: paragraphs, headings, quotes,
+ * pauses and pictures, and nothing else. No tag of a stranger gets further.
+ *
+ * Novel sites put more into a chapter than the story: adverts, share buttons, and
+ * sentences that only a program sees, hidden with a class whose rule moves them
+ * off the page. What a reader of the site would not see is left out here too.
+ */
+import { directionOf, NOVEL_LIMITS, type NovelBlock, type NovelMark, type NovelText } from '../../shared/novel'
+import { decodeHtmlEntities, isRealImageUrl } from './base'
+import { byTag, findAll, parseHtml, textOf, type HtmlElement } from './html-tree'
+
+/* ---------- what the page hides ---------- */
+
+const HIDING: RegExp[] = [
+  /display\s*:\s*none/i,
+  /visibility\s*:\s*hidden/i,
+  /(?:^|[;\s])opacity\s*:\s*0(?:\.0+)?\s*(?:!important\s*)?(?:;|$)/i,
+  /font-size\s*:\s*0(?:\.0+)?(?:px|em|rem|%)?\s*(?:!important\s*)?(?:;|$)/i,
+  /(?:text-indent|left|right|top|bottom|margin-(?:left|top))\s*:\s*-\d{3,}/i,
+  /clip-path\s*:\s*inset\(\s*(?:50|100)%/i,
+  /(?:^|[;\s])clip\s*:\s*rect\(\s*0/i,
+  /transform\s*:\s*scale\(\s*0\s*\)/i
+]
+/** A box without any height that also cuts off what sticks out. */
+const FLAT = /(?:^|[;\s])(?:max-)?height\s*:\s*(?:0(?:\.\d+)?|\.\d+)(?:px)?\s*(?:!important\s*)?(?:;|$)/i
+const hides = (rules: string): boolean => HIDING.some((rule) => rule.test(rules)) || (FLAT.test(rules) && /overflow\s*:\s*hidden/i.test(rules))
+
+export interface HiddenNames {
+  classes: Set<string>
+  ids: Set<string>
+}
+
+/** Classes and ids that the page's own styles make invisible on a screen. */
+export function hiddenNames(html: string): HiddenNames {
+  const names: HiddenNames = { classes: new Set(), ids: new Set() }
+  for (const style of html.matchAll(/<style\b([^>]*)>([\s\S]*?)<\/style>/gi)) {
+    if (/media\s*=\s*["']?print/i.test(style[1])) continue
+    const css = style[2].replace(/\/\*[\s\S]*?\*\//g, '')
+    // Rules inside @media count for some windows only: those are left alone.
+    let depth = 0
+    let start = 0
+    let selector = ''
+    for (let at = 0; at < css.length; at++) {
+      if (css[at] === '{') {
+        if (depth === 0) selector = css.slice(start, at).trim()
+        depth++
+        start = at + 1
+      } else if (css[at] === '}') {
+        depth = Math.max(0, depth - 1)
+        if (depth === 0 && !selector.startsWith('@') && hides(css.slice(start, at))) {
+          for (const part of selector.split(',')) {
+            // ".a .b" and "p.b" hide what is called b; ":hover" and the like are about a moment.
+            const last = part.trim().split(/[\s>+~]+/).pop() ?? ''
+            if (last.includes(':')) continue
+            for (const [, name] of last.matchAll(/\.([\w-]+)/g)) names.classes.add(name)
+            for (const [, name] of last.matchAll(/#([\w-]+)/g)) names.ids.add(name)
+          }
+        }
+        start = at + 1
+      }
+    }
+  }
+  return names
+}
+
+function isHidden(element: HtmlElement, names: HiddenNames): boolean {
+  const { attrs } = element
+  if ('hidden' in attrs || attrs['aria-hidden'] === 'true' || (attrs.style && hides(attrs.style))) return true
+  if (attrs.id && names.ids.has(attrs.id)) return true
+  return (attrs.class ?? '').split(/\s+/).some((name) => names.classes.has(name))
+}
+
+/* ---------- blocks ---------- */
+
+/** Never part of a story. */
+const NOT_TEXT = new Set(['script', 'style', 'noscript', 'template', 'iframe', 'object', 'embed', 'form', 'button', 'input', 'select', 'textarea', 'nav', 'aside', 'footer', 'svg', 'ins', 'audio', 'video', 'canvas', 'title', 'link', 'meta'])
+const AROUND = /(?:^|[\s_-])(?:ads?|advert\w*|adsbygoogle|sponsor\w*|share|sharing|social|related|comments?|donat\w*|rating|toolbar|breadcrumbs?|code-block)(?=$|[\s_-])/i
+const STARTS_LINE = new Set(['p', 'div', 'section', 'article', 'main', 'header', 'figure', 'figcaption', 'center', 'ul', 'ol', 'li', 'dl', 'dt', 'dd', 'table', 'tbody', 'thead', 'tr', 'td', 'th', 'pre', 'details', 'summary', 'address'])
+const HEADING = /^h[1-6]$/
+/** "***", "———", "•••", "◇◇◇", "* * *": a pause between scenes. */
+const PAUSE = /^[\s*＊=\-–—―_~～•·●○◆◇◈■□★☆✦✧❖⁂#+.…]{3,}$/u
+// eslint-disable-next-line no-control-regex
+const UNSEEN = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u00ad\u061c\u200b\u200e\u200f\u202a-\u202e\u2060-\u2069\ufeff\ufff9-\ufffb]/g
+
+const clean = (text: string): string => decodeHtmlEntities(text).replace(UNSEEN, '').replace(/\s+/g, ' ')
+
+interface Line {
+  text: string
+  marks: NovelMark[]
+}
+
+export interface TextOptions {
+  /** Address of the page, for pictures with a short address. */
+  url: string
+  names?: HiddenNames
+  /** Lines that are the site speaking about itself, not the story. */
+  isNotice?: (line: string) => boolean
+}
+
+/** The blocks of the chapter inside `root`. */
+export function blocksOf(root: HtmlElement, { url, names = { classes: new Set(), ids: new Set() }, isNotice = () => false }: TextOptions): NovelBlock[] {
+  const blocks: NovelBlock[] = []
+  let line: Line = { text: '', marks: [] }
+  let quote = 0
+
+  const flush = (heading = false): void => {
+    const start = line.text.length - line.text.trimStart().length
+    const text = line.text.trim()
+    const marks = line.marks.map(([from, to, style]): NovelMark => [Math.max(0, from - start), Math.min(text.length, to - start), style]).filter(([from, to]) => to > from)
+    line = { text: '', marks: [] }
+    if (!text || blocks.length >= NOVEL_LIMITS.blocksPerChapter) return
+    if (PAUSE.test(text)) {
+      if (blocks.length && blocks[blocks.length - 1].k !== 'break') blocks.push({ k: 'break' })
+      return
+    }
+    if (isNotice(text)) return
+    if (heading) { blocks.push({ k: 'h', t: text.slice(0, NOVEL_LIMITS.blockChars) }); return }
+    // A line longer than any paragraph is cut into pieces, never dropped.
+    for (let at = 0; at < text.length; at += NOVEL_LIMITS.blockChars) {
+      const piece = text.slice(at, at + NOVEL_LIMITS.blockChars)
+      const own = marks.map(([from, to, style]): NovelMark => [Math.max(0, from - at), Math.min(piece.length, to - at), style]).filter(([from, to]) => to > from)
+      blocks.push({ k: quote ? 'quote' : 'p', t: piece, ...(own.length ? { m: own } : {}) })
+    }
+  }
+
+  const add = (raw: string, styles: Set<'b' | 'i'>): void => {
+    let text = clean(raw)
+    if (!line.text || line.text.endsWith(' ')) text = text.replace(/^ /, '')
+    if (!text) return
+    const from = line.text.length
+    line.text += text
+    for (const style of styles) {
+      const last = [...line.marks].reverse().find((mark) => mark[2] === style)
+      if (last && last[1] >= from) last[1] = line.text.length
+      else line.marks.push([from, line.text.length, style])
+    }
+  }
+
+  const visit = (element: HtmlElement, styles: Set<'b' | 'i'>): void => {
+    for (const child of element.children) {
+      if (typeof child === 'string') { add(child, styles); continue }
+      const { tag, attrs } = child
+      if (NOT_TEXT.has(tag) || isHidden(child, names)) continue
+      if (AROUND.test(`${attrs.class ?? ''} ${attrs.id ?? ''}`)) continue
+      if (tag === 'br') { flush(); continue }
+      if (tag === 'hr') {
+        flush()
+        if (blocks.length && blocks[blocks.length - 1].k !== 'break') blocks.push({ k: 'break' })
+        continue
+      }
+      if (tag === 'img') {
+        const picture = pictureOf(child, url)
+        if (picture) { flush(); blocks.push(picture) }
+        continue
+      }
+      if (HEADING.test(tag)) { flush(); visit(child, styles); flush(true); continue }
+      if (tag === 'blockquote') { flush(); quote++; visit(child, styles); flush(); quote--; continue }
+      const style = tag === 'b' || tag === 'strong' ? 'b' : tag === 'i' || tag === 'em' || tag === 'cite' ? 'i' : null
+      if (STARTS_LINE.has(tag)) flush()
+      visit(child, style ? new Set([...styles, style]) : styles)
+      if (STARTS_LINE.has(tag)) flush()
+    }
+  }
+  visit(root, new Set())
+  flush()
+  while (blocks[blocks.length - 1]?.k === 'break') blocks.pop()
+  return blocks
+}
+
+function pictureOf(image: HtmlElement, pageUrl: string): NovelBlock | null {
+  const { attrs } = image
+  const address = (attrs['data-src'] ?? attrs['data-lazy-src'] ?? attrs.src ?? '').trim()
+  let url: string
+  try { url = new URL(address, pageUrl).href } catch { return null }
+  const [w, h] = [Number(attrs.width) || 0, Number(attrs.height) || 0]
+  // Smileys, counters and logos are no illustrations.
+  if (!isRealImageUrl(url) || (w > 0 && w < 100) || (h > 0 && h < 100) || /emoji|smil|avatar|logo|banner|icon|spinner|loading/i.test(new URL(url).pathname + (attrs.class ?? ''))) return null
+  return { k: 'img', src: `manga://web/${encodeURIComponent(url)}`, ...(attrs.alt ? { alt: clean(attrs.alt).trim().slice(0, 300) } : {}), ...(w && h ? { w, h } : {}) }
+}
+
+/** The pictures of a text by their address on the site. */
+export const picturesIn = (text: NovelText): string[] =>
+  text.blocks.flatMap((block) => (block.k === 'img' && block.src.startsWith('manga://web/') ? [decodeURIComponent(block.src.slice('manga://web/'.length))] : []))
+
+const lettersIn = (blocks: NovelBlock[]): number => blocks.reduce((sum, block) => sum + ('t' in block ? block.t.length : 0), 0)
+
+/** A chapter from the element that holds it. Null when there is no text in it. */
+export function chapterText(html: string, holder: HtmlElement, title: string, options: TextOptions): NovelText | null {
+  const names = options.names ?? hiddenNames(html)
+  let blocks = blocksOf(holder, { ...options, names })
+  // Rules that would hide nearly all of a chapter are about something else (a page that fades in).
+  const all = blocksOf(holder, { ...options, names: undefined })
+  if (lettersIn(blocks) < lettersIn(all) / 5) blocks = all
+  // The title printed once more above the text.
+  const same = (text: string): string => text.replace(/[^\p{L}\p{N}]+/gu, '').toLowerCase()
+  const first = blocks[0]
+  if (first && 't' in first && first.t.length < 200 && title && same(title).endsWith(same(first.t)) && same(first.t)) blocks = blocks.slice(1)
+  if (!lettersIn(blocks) && !blocks.some((block) => block.k === 'img')) return null
+  const sample = blocks.flatMap((block) => ('t' in block ? [block.t] : [])).slice(0, 40).join(' ')
+  const dir = directionOf(sample)
+  return { title, blocks, lang: dir === 'rtl' ? 'ar' : null, dir }
+}
+
+/** The element of an unknown page that holds the most running text: paragraphs directly in it, not menus or comments. */
+export function findText(html: string): HtmlElement | null {
+  const root = parseHtml(html)
+  let best: { element: HtmlElement; letters: number } | null = null
+  for (const element of findAll(root, (node) => /^(?:div|article|section|main|td)$/.test(node.tag))) {
+    if (AROUND.test(`${element.attrs.class ?? ''} ${element.attrs.id ?? ''}`)) continue
+    // Text of its own paragraphs and lines, not of boxes further inside.
+    const letters = element.children.reduce((sum, child) => sum + (typeof child === 'string' ? child.trim().length : /^(?:p|span|br|em|strong|i|b|blockquote)$/.test(child.tag) ? textOf(child).length : 0), 0)
+    if (letters > (best?.letters ?? 0)) best = { element, letters }
+  }
+  return best && best.letters >= 600 && byTag(best.element, 'a').reduce((sum, link) => sum + textOf(link).length, 0) < best.letters / 3 ? best.element : null
+}
