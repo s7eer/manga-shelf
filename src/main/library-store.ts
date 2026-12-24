@@ -1,16 +1,18 @@
-import { existsSync, mkdirSync, readdirSync, renameSync, statSync, promises as fsp } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, renameSync, statSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { CarriedFields } from './library-carry'
 import { isLibraryFile, LibraryCopies, type CopyFile } from './library-copies'
+import { splitNovelFile } from '../shared/novel'
+import { chapterKindOfFile } from '../shared/scan-rules'
+import type { SourceId } from '../shared/sources'
+import type { LibraryCopy } from '../shared/types'
+import { isShelved } from '../shared/web-series'
 import { normalizeAliases } from '../shared/download-folders'
 import { normalizeEditionFolders } from '../shared/editions'
 import { normalizeAniListMetadata } from '../shared/anilist'
 import { readKnownKind } from '../shared/kinds'
-import { splitNovelFile } from '../shared/novel'
-import { chapterKindOfFile } from '../shared/scan-rules'
-import { emptyLibrary, type Bookmark, type Chapter, type ChapterKind, type Library, type LibraryCopy, type LibraryRecoveryInfo, type Series, type Variant } from '../shared/types'
-import { isSourceId, type FollowedWork, type SourceId } from '../shared/sources'
-import { isShelved } from '../shared/web-series'
+import { emptyLibrary, type Bookmark, type Chapter, type ChapterKind, type Library, type LibraryRecoveryInfo, type Series, type Variant } from '../shared/types'
+import { isSourceId, type FollowedWork } from '../shared/sources'
 import {
   backupPaths,
   isMissingError,
@@ -592,8 +594,13 @@ export class LibraryStore {
     }
   }
 
-  load(): LoadedLibrary {
+  /** The window works with this library from now on, so what it saves belongs to it. */
+  loadForWindow(): LoadedLibrary {
     this.replaced = false
+    return this.load()
+  }
+
+  load(): LoadedLibrary {
     this.recoveryInfo = null
     this.pendingEmptyChoice = null
     let mainText: string | null = null
@@ -1059,23 +1066,5 @@ export class LibraryStore {
       }
       throw error
     }
-  }
-}
-
-/** True when a directory exists and can be opened (used to mark disconnected series). */
-export async function directoryExists(path: string, timeoutMs = 5000): Promise<boolean> {
-  let timer: NodeJS.Timeout | undefined
-  try {
-    const stat = await Promise.race([
-      fsp.stat(path),
-      new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(new Error('Folder check timed out')), timeoutMs)
-      })
-    ])
-    return stat.isDirectory()
-  } catch {
-    return false
-  } finally {
-    clearTimeout(timer)
   }
 }

@@ -112,6 +112,7 @@ if (!only || only === 3) {
   ok(saved(folder).series.length === 1, 'and nothing has happened until then')
   await page.click('[data-testid=library-copy-confirm]')
   await page.waitForSelector('[data-testid=notice]')
+  ok(/as it was on Sunday, December 20, 2026/.test(words(await page.textContent('[data-testid=notice]'))), `it says what happened: "${words(await page.textContent('[data-testid=notice]'))}"`)
   await goHome(page)
   await page.waitForSelector('.series-card >> nth=1')
   ok(await page.locator('.series-card').count() === 2, 'both works of that day are on the shelf again')

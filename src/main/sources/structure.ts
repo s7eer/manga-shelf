@@ -6,7 +6,7 @@
  * Pure functions over an HTML string; no network, no Electron.
  */
 import { chapterNumberFromTitle, isRealImageUrl, largestSrcsetUrl } from './base'
-import { byTag, closest, countBelow, findAll, parseHtml, textOf, walk, type HtmlElement } from './html-tree'
+import { byTag, closest, countBelow, findAll, firstText, parseHtml, textOf, walk, type HtmlElement } from './html-tree'
 import { imageAddresses } from './script-images'
 import type { SourceChapter, SourceMangaStatus } from '../../shared/sources'
 
@@ -91,8 +91,8 @@ const isTitle = (text: string): boolean => text.length >= 2 && text.length <= 16
 function titlesOf(link: HtmlElement): string[] {
   const heading = findAll(link, (element) => /^h[1-6]$/.test(element.tag) || /(?:^|[\s_-])(?:title|name)(?:$|[\s_-])/i.test(element.attrs.class ?? ''))[0]
   const image = byTag(link, 'img')[0]
-  const own = textOf(link, ENOUGH)
-  return [heading ? textOf(heading, ENOUGH) : '', link.attrs.title ?? '', own.length <= 90 ? own : '', image?.attrs.alt ?? '', image?.attrs.title ?? '', link.attrs['aria-label'] ?? '']
+  const own = firstText(link, ENOUGH)
+  return [heading ? firstText(heading, ENOUGH) : '', link.attrs.title ?? '', own.length <= 90 ? own : '', image?.attrs.alt ?? '', image?.attrs.title ?? '', link.attrs['aria-label'] ?? '']
     .map((text) => cleanTitle(text.slice(0, ENOUGH))).filter(isTitle)
 }
 
@@ -190,7 +190,7 @@ export function findChapters(html: string, pageUrl: string, workUrl = pageUrl): 
     if (!url || bareHost(url.host) !== bareHost(work.host)) continue
     const path = url.pathname.replace(/\/$/, '')
     if (path === workPath || path === '' || others.has(path.slice(0, path.lastIndexOf('/')))) continue
-    const text = toLatinDigits([textOf(link, ENOUGH), link.attrs.title ?? ''].find((value) => value.length > 0) ?? '').slice(0, ENOUGH)
+    const text = toLatinDigits([textSeen(link), link.attrs.title ?? ''].find((value) => value.length > 0) ?? '').slice(0, ENOUGH)
     const number = chapterNumber(text, url, work)
     const inside = path.startsWith(`${workPath}/`)
     const related = (slug.length > 3 && decodeURIComponent(path).includes(decodeURIComponent(slug))) || ids.some((id) => segmentsOf(url).some((segment) => segment === id || segment.startsWith(`${id}-`)))
@@ -218,6 +218,10 @@ export function findChapters(html: string, pageUrl: string, workUrl = pageUrl): 
   const own = [...found.values()].filter((entry) => entry.rank === top).map((entry) => entry.chapter)
   return withDataChapters(root, own)
 }
+
+/** What a person sees of a link: words for screen readers say a row's number once more. */
+const textSeen = (link: HtmlElement): string =>
+  firstText(link, ENOUGH, (child) => /(?:^|\s)(?:sr-only|visually-hidden|screen-reader-text)(?=\s|$)/.test(child.attrs.class ?? '')) || firstText(link, ENOUGH)
 
 const BUTTON_WORDS = /^(?:(?:start|begin|continue|read)\b[\s\S]{0,24}|(?:ابدأ|اقرأ|إقرأ|قراءة|تابع|أكمل)[\s\S]{0,24}|(?:first|last|latest|newest|أول|آخر|اخر|أحدث)[\s\S]{0,16})$/i
 const LABELS = /(?:^|\s)(?:مجاني[ةه]?|مدفوع[ةه]?|جديد[ةه]?|free|new|hot|premium|locked|مشاهدة|views?|\d+(?:[.,]\d+)?[KMk]?\s*(?:views?|مشاهدة)|لم يُ?قرأ|unread)(?=\s|$)/gi
@@ -268,7 +272,7 @@ function withDataChapters(root: HtmlElement, shown: SourceChapter[]): SourceChap
 function dateBeside(link: HtmlElement, linksBelow: Map<HtmlElement, number>): string | null {
   for (let node = link.parent, depth = 0; node && depth < 3; node = node.parent, depth++) {
     if ((linksBelow.get(node) ?? 0) > 2) return null
-    const date = DATE.exec(textOf(node, ENOUGH).slice(0, ENOUGH))
+    const date = DATE.exec(firstText(node, ENOUGH).slice(0, ENOUGH))
     if (date) return date[0].trim()
   }
   return null
@@ -438,7 +442,7 @@ function workTitleOf(root: HtmlElement, workUrl: string): string {
     .replace(/\s+(?:مترجم[ةه]?|بالعربية|أون ?لاين|اون ?لاين|online(?: free)?|manga online)$/i, '').trim()
   const og = metaOf(root, 'og:title') ?? ''
   const page = textOf({ ...root, children: byTag(root, 'title').map((element) => String(element.children[0] ?? '')) })
-  const names = [...[...byTag(root, 'h1'), ...byTag(root, 'h2').slice(0, 6)].map((heading) => textOf(heading, ENOUGH)), ...[og, page].map((text) => text.slice(0, ENOUGH).split(/\s+[|\-–—•]\s+/)[0])]
+  const names = [...[...byTag(root, 'h1'), ...byTag(root, 'h2').slice(0, 6)].map((heading) => firstText(heading, ENOUGH)), ...[og, page].map((text) => text.slice(0, ENOUGH).split(/\s+[|\-–—•]\s+/)[0])]
     .map((text) => text.replace(/\s+/g, ' ').trim()).filter((text) => text.length > 1 && text.length < 160 && !/^(?:summary|synopsis|description|chapters?|latest.{0,20}|manga info|related.{0,20}|you may.{0,20}|القصة|الملخص|الوصف|الفصول|قائمة الفصول|.{0,12}chapter list)$/i.test(text))
   const words = new Set(titleFromUrl(workUrl).toLowerCase().split(' ').filter((word) => word.length > 1))
   const score = (text: string): number => {
@@ -467,7 +471,7 @@ function ownGenres(root: HtmlElement): string[] {
   }
   const small = [...groups].filter(([, links]) => links.length <= 20)
   const own = small.find(([holder]) => /genres?-content/.test(holder.attrs.class ?? '')) ?? small.find(([, links]) => links[0].index > heading) ?? small[0]
-  return unique((own?.[1] ?? []).map((link) => textOf(link, ENOUGH)).filter((text) => text.length > 1 && text.length < 30)).slice(0, 20)
+  return unique((own?.[1] ?? []).map((link) => firstText(link, ENOUGH)).filter((text) => text.length > 1 && text.length < 30)).slice(0, 20)
 }
 
 /** Without og:image: the picture named after the work that is not a link to another one. */
@@ -488,12 +492,12 @@ export function findDetails(html: string, pageUrl: string): FoundDetails {
   const cover = resolveUrl(metaOf(root, 'og:image') ?? undefined, pageUrl)?.href ?? ownCover(root, pageUrl, title)
   const genres = ownGenres(root)
   const summary = findAll(root, (element) => /(?:^|[\s_-])(?:summary__content|synopsis|description|entry-content|story|summary)(?:$|[\s_-])/i.test(`${element.attrs.class ?? ''} ${element.attrs.itemprop ?? ''} ${element.attrs.id ?? ''}`))
-    .map((element) => textOf(element, 3000)).find((text) => text.length > 40 && text.length < 3000)
+    .map((element) => firstText(element, 3000)).find((text) => text.length > 40 && text.length < 3000)
   const description = summary ?? metaOf(root, 'og:description') ?? metaOf(root, 'description')
-  const near = /(?:status|الحالة|حالة)[\s:]{0,4}(?:العمل|القصة|المانجا)?[\s:]{0,4}([\p{L}]+)/iu.exec(textOf(root, 60_000).slice(0, 60_000))?.[1] ?? ''
+  const near = /(?:status|الحالة|حالة)[\s:]{0,4}(?:العمل|القصة|المانجا)?[\s:]{0,4}([\p{L}]+)/iu.exec(firstText(root, 60_000).slice(0, 60_000))?.[1] ?? ''
   const status: SourceMangaStatus = /ongoing|مستمر|publishing|releasing|جاري/i.test(near) ? 'ongoing' : /complet|مكتمل|finished|منتهي/i.test(near) ? 'completed' : 'unknown'
   const author = /(?:author|المؤلف|الكاتب)[\s:(s)]{0,5}/i.test(html)
-    ? byTag(root, 'a').filter((link) => /author/i.test(link.attrs.href ?? '')).map((link) => textOf(link, ENOUGH)).find((text) => text.length > 1 && text.length < 60) ?? null
+    ? byTag(root, 'a').filter((link) => /author/i.test(link.attrs.href ?? '')).map((link) => firstText(link, ENOUGH)).find((text) => text.length > 1 && text.length < 60) ?? null
     : null
   return { title, cover, description, author, genres, status }
 }

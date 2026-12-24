@@ -212,7 +212,7 @@ export function App() {
           )}
         </div>
       )}
-      <AddDialog open={adding} onClose={() => setAdding(false)} />
+      <AddDialog open={adding} onOpen={() => setAdding(true)} onClose={() => setAdding(false)} />
       <UpscaleJobsPanel />
       <SourceDownloadsPanel />
       <OnlineReviewDialog seriesId={reviewSeriesId} open={!!reviewSeriesId} onClose={() => setReviewSeriesId(null)} />

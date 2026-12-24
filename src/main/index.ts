@@ -4,7 +4,7 @@ import { promises as fsp } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve, sep } from 'node:path'
 import { installProtocol, registerScheme } from './protocol'
-import { LibraryStore, parseStoredLibrary, prepareLibraryForSave, directoryExists } from './library-store'
+import { LibraryStore, parseStoredLibrary, prepareLibraryForSave } from './library-store'
 import { dataFolderProblem } from './data-folder'
 import { cleanupStorage } from './fs-safe'
 import { isValidSettingsText, mostlyVisible, SettingsStore } from './settings-store'
@@ -12,10 +12,13 @@ import { scanEditionFolder, scanFolder } from './scanner'
 import { normalizeEditionFolders, editionEntryKey } from '../shared/editions'
 import { ThumbnailStore } from './thumbnails'
 import { CoverStore } from './covers'
-import { listPages } from './pages'
+import { setUnpackFolder } from './archive'
+import { readBookChapter } from './novel/files'
+import { friendlyError, listPages } from './pages'
+import { scanChosen, withCovers } from './add-files'
 import { AutoImporter } from './auto-import'
 import { watchFolder, type FolderWatch } from './folder-watch'
-import { FolderLookout } from './folder-lookout'
+import { FolderLookout, foldersAway } from './folder-lookout'
 import { detectDownloadLayout, DownloadWatcher } from './download-watch'
 import { OnlineLookup, classifyError } from './lookup'
 import { fixtureFetcher } from './lookup-fixtures'
@@ -37,6 +40,7 @@ import { prepareCover } from './cover-image'
 import { OpenBookStore } from './open-book'
 import { registerTranslation } from './translate-ipc'
 import { registerNovelIpc } from './novel-ipc'
+import { fakeNovels } from './novel/fake'
 import { DEFAULT_TRANSLATE_PREFS } from '../shared/translate-prefs'
 import { isScreen, screenClass, type ScreenHeight } from '../shared/upscale-size'
 import { EnhanceManager } from './enhance'
@@ -47,6 +51,7 @@ import type {
   EditionFolder,
   EditionFolderStatus,
   Library,
+  ScanResult,
   UpscalePdfPageRequest,
   UpscalePdfPageResult,
   UpscaleSettings,
@@ -151,7 +156,7 @@ const allowedRoots = new Set<string>()
 const libraryRoots = new Set<string>()
 const rootWatchers = new Map<string, { watcher: FolderWatch; rootPath: string; timer?: NodeJS.Timeout }>()
 /** The library whose folders are watched, and those folders, whether they are there or not. */
-let tracked: { library: Library; roots: Map<string, string> } | null = null
+let watched: { library: Library; roots: Map<string, string> } | null = null
 
 const rootKey = (path: string) => {
   const full = resolve(path).toLowerCase()
@@ -222,8 +227,10 @@ const trackRoots = (library: Library) => {
     rootWatchers.delete(key)
   }
   if (!watchFolders) return
+  watched = { library, roots }
   for (const [key, rootPath] of roots) {
-    if (rootWatchers.has(key)) continue
+    // This runs with every save: a folder that is not there is left to the lookout.
+    if (rootWatchers.has(key) || folderLookout.isAway(rootPath)) continue
     const tell = () => {
       if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('library:folder-changed', rootPath)
     }
@@ -237,18 +244,16 @@ const trackRoots = (library: Library) => {
       clearTimeout(rootWatchers.get(key)?.timer)
       rootWatchers.delete(key)
       tell()
-      folderLookout.watch()
+      folderLookout.lookFor([rootPath])
     })
-    if (watcher) rootWatchers.set(key, { watcher, rootPath })
+    rootWatchers.set(key, { watcher, rootPath })
   }
-  tracked = { library, roots }
-  folderLookout.watch()
 }
-/** A drive that is plugged in after the start, or comes back, is noticed here: nothing else can watch a folder that is not there. */
+/** A drive that is plugged in after the start, or comes back, is noticed here: nothing can watch a folder that is not there. */
 const folderLookout: FolderLookout = new FolderLookout({
-  unwatched: () => [...(tracked?.roots ?? [])].filter(([key]) => !rootWatchers.has(key)).map(([, rootPath]) => rootPath),
-  changed: (folders) => {
-    if (tracked) trackRoots(tracked.library)
+  wanted: (folder) => !!watched?.roots.has(rootKey(folder)),
+  found: (folders) => {
+    if (watched) trackRoots(watched.library)
     for (const rootPath of folders) if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('library:folder-changed', rootPath)
   },
   everyMs: envNumber('MANGA_SHELF_LOOK_AGAIN_MS', 15_000)
@@ -261,7 +266,7 @@ const isAllowedFile = (path: string) => {
 
 const autoImporter = new AutoImporter({
   isInLibrary: (path) => libraryRoots.has(rootKey(path)),
-  scan: scanFolder,
+  scan: async (path) => withCovers(await scanFolder(path), covers),
   known: () => settings.get().autoImportKnown ?? [],
   saveKnown: (names) => {
     try { settings.setAutoImportKnown(names) } catch (error) { console.error('Saving auto-import state failed', error) }
@@ -381,9 +386,11 @@ function focusMainWindow(): void {
 
 /** Root paths that are missing now; the shelf marks those series instead of showing a raw 404. */
 async function missingSeriesFor(library: Library): Promise<string[]> {
-  const checks = await Promise.all(library.series.map(async (series) =>
-    series.web || (await directoryExists(series.rootPath)) ? null : series.id))
-  return checks.filter((id): id is string => id !== null)
+  const own = library.series.filter((series) => !series.web)
+  // The shelf does not wait longer than this for a share that is asleep: the lookout tells when it has answered.
+  const away = await foldersAway(own.map((series) => series.rootPath), 3000)
+  folderLookout.lookFor(away)
+  return own.filter((series) => away.has(series.rootPath)).map((series) => series.id)
 }
 
 /** A disconnected network share must return control to the dialog instead of freezing it. */
@@ -665,6 +672,31 @@ function upscaleSettings(): Promise<UpscaleSettings> {
   }))
 }
 
+/** Let the person choose single files. The first filter of the two is the one that is set. */
+async function pickFiles(first: 'comics' | 'novels'): Promise<string[]> {
+  if (process.env.MANGA_SHELF_PICK_FILES) return process.env.MANGA_SHELF_PICK_FILES.split('|')
+  const comics = { name: 'Comics', extensions: ['cbz', 'cbr', 'cb7', 'cbt', 'pdf', 'zip', 'rar', '7z', 'tar'] }
+  const novels = { name: 'Novels', extensions: ['epub', 'txt'] }
+  const all = { name: 'Comics and novels', extensions: [...comics.extensions, ...novels.extensions] }
+  const options: Electron.OpenDialogOptions = {
+    title: 'Choose comics or books', properties: ['openFile', 'multiSelections'],
+    filters: first === 'novels' ? [novels, all] : [all, comics, novels]
+  }
+  const result = mainWindow ? await dialog.showOpenDialog(mainWindow, options) : await dialog.showOpenDialog(options)
+  return result.canceled ? [] : result.filePaths
+}
+
+/** Look at chosen or dropped files and folders. What was found may be read from now on. */
+async function scanForAdding(paths: string[]): Promise<ScanResult[]> {
+  try {
+    const scans = await withTimeout(scanChosen(paths, covers), 60_000, 'These files are taking too long to respond. Check that the drive is connected and try again.')
+    for (const scan of scans) if (scan.chapters.length) allowedRoots.add(rootKey(scan.rootPath))
+    return scans
+  } catch (error) {
+    throw new Error(describeError(error))
+  }
+}
+
 function registerIpc({ updates, openRelease }: UpdateRuntime): void {
   ipcMain.handle('settings:get', () => settings.get())
   ipcMain.handle('settings:set-gpu', (_event, on: unknown) => {
@@ -716,7 +748,7 @@ function registerIpc({ updates, openRelease }: UpdateRuntime): void {
     const editions = normalizeEditionFolders(rawEditions)
     try {
       const result = await withTimeout(
-        scanFolder(path, editions),
+        scanFolder(path, editions).then((scan) => withCovers(scan, covers)),
         30000,
         'That folder is taking too long to respond. Check that the drive is connected and try again.'
       )
@@ -726,6 +758,12 @@ function registerIpc({ updates, openRelease }: UpdateRuntime): void {
     } catch (error) {
       throw new Error(describeError(error))
     }
+  })
+
+  ipcMain.handle('dialog:pick-files', () => pickFiles('comics'))
+  ipcMain.handle('library:scan-chosen', (_event, paths: unknown) => {
+    if (!Array.isArray(paths) || paths.length > 5000 || !paths.every((path) => typeof path === 'string' && path)) throw new Error('No files were given.')
+    return scanForAdding(paths)
   })
 
   ipcMain.handle('library:edition-status', async (_event, rawEditions: unknown): Promise<EditionFolderStatus[]> => {
@@ -745,11 +783,11 @@ function registerIpc({ updates, openRelease }: UpdateRuntime): void {
     }))
   })
 
-  ipcMain.handle('pages:list', async (_event, kind: unknown, path: unknown) => {
+  ipcMain.handle('pages:list', async (_event, kind: unknown, path: unknown, quietly: unknown) => {
     if ((kind !== 'zip' && kind !== 'images') || typeof path !== 'string' || !path) throw new Error('Bad page request')
     const full = resolve(path)
     if (!isAllowedFile(full)) throw new Error('This chapter is not in your library.')
-    return listPages(kind, full)
+    return listPages(kind, full, quietly === true)
   })
 
   ipcMain.handle('settings:pick-auto-import', async () => {
@@ -832,13 +870,15 @@ function registerIpc({ updates, openRelease }: UpdateRuntime): void {
 
   ipcMain.handle('library:load', async () => {
     try {
-      const loaded = store.load()
+      const loaded = store.loadForWindow()
+      // First what is missing, then what is watched: a share that is gone is not asked again for every work on it.
+      const missingSeries = await missingSeriesFor(loaded.library)
       trackRoots(loaded.library)
       sourceService.noteFollowed(loaded.library.followed)
       return {
         library: loaded.library,
         thumbnails: thumbnails.list(),
-        missingSeries: await missingSeriesFor(loaded.library),
+        missingSeries,
         notice: [loaded.notice, settings.takeNotice()].filter(Boolean).join(' ') || undefined,
         recovery: loaded.recovery
       }
@@ -919,6 +959,9 @@ function registerIpc({ updates, openRelease }: UpdateRuntime): void {
     if (typeof id !== 'string') throw new Error('No copy was chosen.')
     try {
       trackRoots(store.goBackTo(id))
+      // What could not be saved when the window was closed belongs to the library before this one.
+      pendingFinalSave = null
+      finalSaveError = null
     } catch (error) {
       throw new Error(describeError(error))
     }
@@ -1655,6 +1698,7 @@ if (!hasInstanceLock) {
         },
         delayMs: Number(process.env.MANGA_SHELF_UPSCALE_DELAY_MS) || 0
       })
+      setUnpackFolder(join(userData, 'unpacked'))
       // Resume unfinished chapters; PDF jobs wait for the renderer's upscale:ready.
       upscaleJobs.startProcessing()
       // Resume queued web-source chapter downloads.
@@ -1682,15 +1726,29 @@ if (!hasInstanceLock) {
       // Novels: each part is filled in by its own module (novel/files.ts, SourceService, novel/translate.ts).
       const notYet = { ok: false, error: 'not-found', message: 'Novels cannot be opened yet.' } as const
       registerNovelIpc(ipcMain, () => ({
-        pickFiles: async () => [],
-        readFile: async () => notYet,
+        pickFiles: async () => scanForAdding(await pickFiles('novels')),
+        readFile: async (path, id) => {
+          const book = resolve(path)
+          if (!isAllowedFile(book)) return { ok: false, error: 'not-found', message: 'This book is not in your library.' }
+          try {
+            const text = await readBookChapter(book, id)
+            return text ? { ok: true, value: text } : { ok: false, error: 'not-found', message: 'This chapter is no longer in the book. Rescan the series to find its chapters again.' }
+          } catch (error) {
+            return { ok: false, error: 'not-found', message: friendlyError(error).message }
+          }
+        },
         readSite: async () => notYet,
-        translate: async () => ({ ok: false, reason: 'failed', message: notYet.message }),
-        cancel: () => {},
-        loadTranslation: async () => null,
-        saveTranslation: async () => {}
+        translate: (request) => translation.novels.translate(request),
+        cancel: () => translation.novels.cancel(),
+        loadTranslation: (key) => translation.novels.load(key),
+        saveTranslation: (key, value) => translation.novels.save(key, value),
+        names: (work) => translation.novels.namesOf(work),
+        setName: (work, name, arabic) => translation.novels.setName(work, name, arabic),
+        openSpeechSettings: () => { if (externalLinksEnabled) void shell.openExternal('ms-settings:speech').catch((error) => console.error('The speech settings could not be opened', error)) },
+        // Test hook (development builds only): a folder of chapters stands in for books and sites.
+        ...(app.isPackaged ? {} : fakeNovels(process.env.MANGA_SHELF_FAKE_NOVEL))
       }))
-      stopTranslation = registerTranslation({
+      const translation = registerTranslation({
         userData,
         isAllowedFile,
         prefs: {
@@ -1700,6 +1758,7 @@ if (!hasInstanceLock) {
         choice: { get: () => settings.get().translator ?? null, set: (id) => { settings.setTranslator(id) } },
         fakes: !app.isPackaged && (fakeAi.claude || fakeAi.chatgpt) ? fakeAi : undefined
       })
+      stopTranslation = translation.stop
       // The renderer loads the library (and registers its roots) through library:load,
       // so a temporarily locked library.json shows the retry screen instead of blocking startup.
 

@@ -182,6 +182,42 @@ export function isPathInside(directory: string, candidate: string): boolean {
   return rel.length > 0 && !rel.startsWith('..') && !isAbsolute(rel)
 }
 
+/**
+ * The tool dies (0xC0000409) when the *folder* it writes to has letters outside
+ * Windows' old code page: a work called رواية or 漫画, or a user name in Arabic.
+ * It reads from such folders, and starts in them, without trouble.
+ */
+export const isPlainPath = (path: string): boolean => /^[\x20-\x7e]+$/.test(path)
+
+/** What a crash left behind in the app's own place for temporary pages: folders with our names that nothing has touched for a day. */
+async function clearOldFolders(root: string): Promise<void> {
+  const yesterday = Date.now() - 24 * 60 * 60_000
+  for (const name of await fsp.readdir(root).catch(() => [] as string[])) {
+    if (!/^(?:pages|probe)-[A-Za-z0-9]{6}$/.test(name)) continue
+    const folder = join(root, name)
+    // lstat: a link with such a name is not ours, and nothing is deleted through it.
+    const stat = await fsp.lstat(folder).catch(() => null)
+    if (stat?.isDirectory() && stat.mtimeMs < yesterday) await fsp.rm(folder, { recursive: true, force: true }).catch(() => {})
+  }
+}
+
+/** Moves a finished page, also to another drive; it appears under its name only when it is whole. */
+async function movePage(from: string, to: string): Promise<void> {
+  try {
+    await fsp.rename(from, to)
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'EXDEV') throw error
+    const partial = `${to}.partial`
+    try {
+      await fsp.copyFile(from, partial)
+      await fsp.rename(partial, to)
+    } finally {
+      await fsp.rm(partial, { force: true }).catch(() => {})
+    }
+    await fsp.rm(from, { force: true }).catch(() => {})
+  }
+}
+
 export interface UpscalerLocation {
   directory: string
   executable: string
@@ -509,6 +545,7 @@ export class UpscalerEngine {
   private cachedStatus: UpscalerStatus | null = null
   private cachedAt = 0
   private detecting: Promise<UpscalerStatus> | null = null
+  private readonly cleared = new Set<string>()
 
   constructor(options: UpscalerEngineOptions) {
     this.executable = options.executable
@@ -554,11 +591,9 @@ export class UpscalerEngine {
       }
     }
 
-    const scratchBase = this.tempDir
     let scratch: string | null = null
     try {
-      await fsp.mkdir(scratchBase, { recursive: true })
-      scratch = await fsp.mkdtemp(join(scratchBase, 'probe-'))
+      scratch = await this.plainFolder()
       const input = join(scratch, 'probe.png')
       const output = join(scratch, 'probe-out.png')
       await fsp.writeFile(input, encodePng(16, 16, (x, y) => [x * 16, y * 16, (x + y) * 8]))
@@ -582,6 +617,23 @@ export class UpscalerEngine {
     } finally {
       if (scratch) await fsp.rm(scratch, { recursive: true, force: true }).catch(() => {})
     }
+  }
+
+  /** A new folder the tool can write to: among the app's temporary files, or in the one folder of every PC whose name is plain. */
+  private async plainFolder(): Promise<string> {
+    const roots = [this.tempDir, join(process.env.PUBLIC ?? 'C:\\Users\\Public', 'Manga Shelf')].filter(isPlainPath)
+    let last: unknown = new Error('no folder with a plain name')
+    for (const root of roots) {
+      try {
+        await fsp.mkdir(root, { recursive: true })
+        if (!this.cleared.has(root)) await clearOldFolders(root)
+        this.cleared.add(root)
+        return await fsp.mkdtemp(join(root, 'pages-'))
+      } catch (error) {
+        last = error
+      }
+    }
+    throw last
   }
 
   private args(input: string, output: string, model: UpscalerModel, scale: UpscalerScale, format?: 'png' | 'jpg' | 'webp'): string[] {
@@ -750,8 +802,20 @@ export class UpscalerEngine {
   }
 
   private async runJob(job: ActiveJob): Promise<UpscaleJobResult> {
+    if (isPlainPath(job.prepared.outputDir)) return this.runPages(job, job.prepared.outputDir)
+    // Pages are made in a plain folder and moved from there. Without one the tool is tried as it is, and says itself what is wrong.
+    const plain = await this.plainFolder().catch(() => null)
+    try {
+      return await this.runPages(job, plain ?? job.prepared.outputDir)
+    } finally {
+      if (plain) await fsp.rm(plain, { recursive: true, force: true }).catch(() => {})
+    }
+  }
+
+  /** `workDir` is where the tool writes; every page moves to its place in the output folder when it is whole. */
+  private async runPages(job: ActiveJob, workDir: string): Promise<UpscaleJobResult> {
     const { prepared } = job
-    const files = prepared.files
+    const files = prepared.files.map((file) => ({ ...file, temp: join(workDir, basename(file.temp)) }))
     const results: UpscaleFileResult[] = []
     const isCancelled = () => job.cancelRequested || job.controller.signal.aborted
     const final = (phase: 'done' | 'cancelled' | 'failed', progress: number, error?: string): UpscaleJobResult => {
@@ -787,7 +851,7 @@ export class UpscalerEngine {
 
     // Reader pages share one tool run (the model loads once); anything it did not
     // write goes through the normal one-page-at-a-time path below.
-    const batched = prepared.interactive && files.length > 1 && files.every((file) => file.scale === prepared.scale) ? await this.runBatch(job) : new Set<number>()
+    const batched = prepared.interactive && files.length > 1 && files.every((file) => file.scale === prepared.scale) ? await this.runBatch(job, workDir) : new Set<number>()
 
     for (let index = 0; index < files.length; index++) {
       if (isCancelled()) break
@@ -881,7 +945,7 @@ export class UpscalerEngine {
 
       if (!error) {
         try {
-          await fsp.rename(file.temp, file.target)
+          await movePage(file.temp, file.target)
         } catch (renameError) {
           error = `Could not save the upscaled page: ${messageOf(renameError)}`
         }
@@ -921,17 +985,17 @@ export class UpscalerEngine {
   }
 
   /**
-   * Folder mode: copy the pages into a scratch folder inside the output folder,
+   * Folder mode: copy the pages into a scratch folder inside the work folder,
    * run the tool once for all of them, and publish every page it wrote.
    * Returns the indexes that are done. Never throws.
    */
-  private async runBatch(job: ActiveJob): Promise<Set<number>> {
+  private async runBatch(job: ActiveJob, workDir: string): Promise<Set<number>> {
     const { prepared } = job
     const files = prepared.files
     const done = new Set<number>()
     const format = files[0].format
     if (files.some((file) => file.format !== format)) return done
-    const stage = join(prepared.outputDir, `.manga-shelf-batch-${process.pid}-${prepared.id}`)
+    const stage = join(workDir, `.manga-shelf-batch-${process.pid}-${prepared.id}`)
     const inputDir = join(stage, 'in')
     const outputDir = join(stage, 'out')
     const isCancelled = () => job.cancelRequested || job.controller.signal.aborted
@@ -971,7 +1035,7 @@ export class UpscalerEngine {
         const stat = await fsp.stat(written).catch(() => null)
         if (!stat?.isFile() || stat.size === 0) continue
         try {
-          await fsp.rename(written, files[index].target)
+          await movePage(written, files[index].target)
         } catch {
           continue
         }

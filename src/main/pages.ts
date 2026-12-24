@@ -1,11 +1,12 @@
 import { promises as fsp } from 'node:fs'
-import { extname, join, resolve } from 'node:path'
+import { join, resolve } from 'node:path'
 import { imageSize } from '../shared/image-size'
-import { isPageName, naturalCompare } from '../shared/scan-rules'
+import { isPageName, naturalCompare, PAGED_FILE } from '../shared/scan-rules'
 import type { ImagePage, PageList } from '../shared/types'
-import { openArchive, readEntryHead, readZipDirectory, unsupportedReason, ZipError, type ZipEntry } from './zip'
+import { readArchive, stillUnpacked, unpackPage } from './archive'
+import { openArchive, readEntry, readEntryHead, unsupportedReason, ZipError, type ZipEntry } from './zip'
 
-/** Pages of CBZ/ZIP archives and image folders (read-only). */
+/** Pages of archives (CBZ, CBR, CB7, CBT) and image folders (read-only). */
 
 const HEAD_BYTES = 64 * 1024
 /** JPEGs with a big EXIF block (embedded thumbnails) put the frame header later. */
@@ -46,6 +47,8 @@ interface ArchivePages {
   stamp: string
   /** Image entries in reading order; the page URL index points into this list. */
   entries: ZipEntry[]
+  /** Only the names are known: the archive was not unpacked, because nobody reads it yet. */
+  packed: boolean
 }
 
 const archiveCache = new Map<string, ArchivePages>()
@@ -57,30 +60,41 @@ async function stampOf(path: string): Promise<string> {
   return `${stat.size}:${stat.mtimeMs}`
 }
 
-/** The image entries of an archive in reading order (cached per file version). */
-export async function archivePages(path: string): Promise<ZipEntry[]> {
+async function pagesOfArchive(path: string, unpack: boolean): Promise<ArchivePages> {
   const key = resolve(path).toLowerCase()
   const stamp = await stampOf(path)
   const cached = archiveCache.get(key)
-  if (cached && cached.stamp === stamp) {
+  if (cached && cached.stamp === stamp && (!unpack || !cached.packed) && await stillUnpacked(cached.entries)) {
     archiveCache.delete(key)
     archiveCache.set(key, cached)
-    return cached.entries
+    return cached
   }
-  const all = await readZipDirectory(path)
+  const { entries: all, packed, ordered } = await readArchive(path, unpack)
   const images = all.filter((entry) => isPageName(entry.name))
   const readable = images.filter((entry) => !unsupportedReason(entry))
   if (images.length && !readable.length) throw new ZipError(unsupportedReason(images[0])!)
-  const entries = readable.sort((a, b) => naturalCompare(a.name, b.name))
-  archiveCache.set(key, { stamp, entries })
+  const found: ArchivePages = { stamp, packed, entries: ordered ? readable : readable.sort((a, b) => naturalCompare(a.name, b.name)) }
+  archiveCache.set(key, found)
   while (archiveCache.size > ARCHIVE_CACHE_SIZE) archiveCache.delete(archiveCache.keys().next().value as string)
-  return entries
+  return found
 }
 
-async function listArchive(path: string): Promise<PageList> {
-  const entries = await archivePages(path)
+/** The image entries of an archive in reading order (cached per file version). */
+export const archivePages = async (path: string): Promise<ZipEntry[]> => (await pagesOfArchive(path, true)).entries
+
+/** One page by its number, from 0, without unpacking the others: for covers. Null when there is no such page. */
+export async function pageAlone(path: string, index: number): Promise<{ name: string; bytes: Buffer } | null> {
+  const { entries, packed } = await pagesOfArchive(path, false)
+  const entry = entries[index]
+  if (!entry) return null
+  return { name: entry.name, bytes: packed ? await unpackPage(path, entry.name) : await readEntry(path, entry) }
+}
+
+async function listArchive(path: string, unpack: boolean): Promise<PageList> {
+  const { entries, packed } = await pagesOfArchive(path, unpack)
   if (!entries.length) throw new ZipError('This archive has no pages (no JPG, PNG, WebP, GIF or AVIF images).')
-  const { handle, size } = await openArchive(path)
+  if (packed) return { pages: entries.map((_, index) => ({ url: `${zipPageUrl(path, index)}?alone` })), packed }
+  const { handle, size } = await openArchive(entries.find((entry) => entry.file)?.file ?? path)
   try {
     const pages = await mapLimited(entries, CONCURRENCY, async (entry, index): Promise<ImagePage> => {
       let dimensions = imageSize(await readEntryHead(handle, size, entry, HEAD_BYTES))
@@ -136,11 +150,15 @@ async function listFolder(folder: string): Promise<PageList> {
   return { pages }
 }
 
-export async function listPages(kind: 'zip' | 'images', path: string): Promise<PageList> {
+/**
+ * `quietly` is for work in the background, such as counting pages on the shelf:
+ * an archive that would have to be unpacked for it is left packed.
+ */
+export async function listPages(kind: 'zip' | 'images', path: string, quietly = false): Promise<PageList> {
   try {
     if (kind === 'zip') {
-      if (!/^\.(cbz|zip)$/i.test(extname(path))) throw new Error('This is not a CBZ or ZIP file.')
-      return await listArchive(path)
+      if (!PAGED_FILE.test(path)) throw new Error('This is not a comic archive.')
+      return await listArchive(path, !quietly)
     }
     return await listFolder(path)
   } catch (error) {

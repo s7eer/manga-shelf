@@ -8,7 +8,9 @@ import type { AiCommand } from './ai-program'
 import { ClaudeCode, findClaude } from './claude-code'
 import { Codex, findCodex } from './codex'
 import { parseEnhanceSource } from './enhance'
+import { NovelTranslator } from './novel/translate'
 import { Translator } from './translate'
+import { WorkNames } from './work-names'
 
 export interface TranslateIpcOptions {
   userData: string
@@ -19,8 +21,11 @@ export interface TranslateIpcOptions {
   fakes?: Partial<Record<TranslatorId, string>>
 }
 
-/** Set up chapter translation and its channels. Returns what stops it when the app closes. */
-export function registerTranslation(options: TranslateIpcOptions): () => void {
+/**
+ * Set up translation: the channels for chapters of pages, and the translator for novels, which uses the
+ * same programs, choice and names (its channels are in novel-ipc.ts). `stop` ends it when the app closes.
+ */
+export function registerTranslation(options: TranslateIpcOptions): { stop(): void; novels: NovelTranslator } {
   const directory = join(options.userData, 'translations')
   mkdirSync(directory, { recursive: true })
   const { fakes } = options
@@ -34,8 +39,10 @@ export function registerTranslation(options: TranslateIpcOptions): () => void {
     claude: new ClaudeCode(locate('claude', () => findClaude()), directory),
     chatgpt: new Codex(locate('chatgpt', () => findCodex()), directory)
   }
+  const names = new WorkNames(join(directory, 'names'))
   const translator = new Translator({
     directory,
+    names,
     engines,
     choice: options.choice,
     prefs: options.prefs,
@@ -57,5 +64,8 @@ export function registerTranslation(options: TranslateIpcOptions): () => void {
   ipcMain.handle('translate:load-sample', () => translator.loadSample())
   ipcMain.handle('translate:save-sample', (_event, sample: unknown) => translator.saveSample(sample))
   ipcMain.on('translate:cancel', () => translator.cancel())
-  return () => { for (const engine of Object.values(engines)) engine.stopAll() }
+  return {
+    stop: () => { for (const engine of Object.values(engines)) engine.stopAll() },
+    novels: new NovelTranslator({ directory: join(directory, 'novels'), engines, names, choice: options.choice, notes: () => options.prefs.get().notes })
+  }
 }

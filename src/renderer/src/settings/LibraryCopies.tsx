@@ -28,7 +28,8 @@ export function LibraryCopyList() {
 
   const goBack = (copy: LibraryCopy) => save(async () => {
     await goBackToCopy(copy.id)
-    showNotice(`Your library is as it was on ${dayOf(copy.savedAt)}. What you had before is in the list of copies.`)
+    // The list of a work is as old as the copy: nothing reads its folder before something changes there.
+    showNotice(`Your library is as it was on ${dayOf(copy.savedAt)}. “Rescan folder” finds chapters that came since then. What you had before is in the list of copies.`)
   })
 
   return (

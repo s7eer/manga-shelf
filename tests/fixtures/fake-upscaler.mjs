@@ -9,7 +9,7 @@
 //   MANGA_SHELF_FAKE_UPSCALER_LOG       append one JSON line per run (start, end, pages)
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { basename, extname, join } from 'node:path'
+import { basename, dirname, extname, join } from 'node:path'
 
 const args = process.argv.slice(2)
 const flag = (name) => {
@@ -31,6 +31,9 @@ const forcedFailure = !!failFile && existsSync(failFile)
 const extraDelay = Number(process.env.MANGA_SHELF_FAKE_UPSCALER_DELAY_MS) || 0
 const isFolder = statSync(input).isDirectory()
 const folderInputs = isFolder ? readdirSync(input).filter((name) => /\.(png|jpe?g|webp)$/i.test(name)).sort() : []
+
+// Like the real tool it dies when the folder it writes to has letters outside Windows' old code page.
+if (/[^\x00-\xff]/.test(isFolder ? output : dirname(output))) process.exit(9)
 
 const log = (extra) => {
   const file = process.env.MANGA_SHELF_FAKE_UPSCALER_LOG

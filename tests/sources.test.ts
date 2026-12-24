@@ -218,11 +218,11 @@ describe('scanner rules for archives and folders', () => {
     expect(variantLabel('cbz')).toBe('CBZ')
   })
 
-  it('leaves PDF-only listings unchanged (no kind, same keys)', () => {
+  it('reads PDF names like all others and gives them no kind', () => {
     const chapters = parseChapterFiles(['Vol 1 Chapter 5.pdf', 'ch2.pdf', 'ch2-color.pdf', 'ch2b.pdf'])
-    expect(chapters.map((c) => c.key)).toEqual(['1', '2', 'ch2b'])
+    expect(chapters.map((c) => [c.key, c.label])).toEqual([['2', 'Chapter 2'], ['ch2b', 'Chapter 2B'], ['5', 'Chapter 5']])
     expect(chapters.every((c) => !('kind' in c))).toBe(true)
-    expect(chapters[1].variants).toEqual([{ name: 'color', file: 'ch2-color.pdf' }])
+    expect(chapters[0].variants).toEqual([{ name: 'color', file: 'ch2-color.pdf' }])
   })
 
   it('recognises page names', () => {

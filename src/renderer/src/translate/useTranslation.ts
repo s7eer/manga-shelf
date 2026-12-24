@@ -12,6 +12,8 @@ export interface TranslationControls {
   working: boolean
   donePages: number
   pageCount: number
+  /** How far it is, in words of its own (novels have no pages). */
+  progress?: string
   /** What the note above the dock says; null when it is closed. */
   note: 'setup' | 'working' | 'busy' | 'failed' | null
   message: string

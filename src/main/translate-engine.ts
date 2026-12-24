@@ -1,11 +1,19 @@
 import { readAnswer, readNames, type TranslateReply, type TranslatorState } from '../shared/translate'
-import type { Question } from './translate-prompt'
+import type { Question, TextQuestion } from './translate-prompt'
+
+/** Why there is no translation, in words for the reader. */
+export type Refusal = Extract<TranslateReply, { ok: false }>
 
 /** One AI program that can translate pages. */
 export interface Engine {
   state(): Promise<TranslatorState>
   ask(question: Question, timeoutMs: number, signal: AbortSignal): Promise<TranslateReply>
   stopAll(): void
+}
+
+/** The same program for a question in words (novels). `read` makes something of the answer, or null when there was none. */
+export interface TextEngine {
+  askText<T>(question: TextQuestion, read: (answer: unknown) => T | null, timeoutMs: number, signal: AbortSignal): Promise<T | Refusal>
 }
 
 /** A model's answer (an object, or its JSON text) as a reply. Null when it is not an answer. */

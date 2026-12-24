@@ -285,6 +285,28 @@ describe('upscaler engine with a fake executable', () => {
     expect(existsSync(join(outputDir, 'page-1.png'))).toBe(true)
   })
 
+  it.each([['one page after the other', false], ['several pages in one run', true]])('writes into folders with Arabic and Japanese names: %s', async (_name, interactive) => {
+    const publicDir = join(root, 'public')
+    const before = process.env.PUBLIC
+    process.env.PUBLIC = publicDir
+    try {
+      const inputs = ['صفحة 1.png', 'page-2.png'].map((name) => join(root, 'رواية', name))
+      mkdirSync(join(root, 'رواية'), { recursive: true })
+      for (const input of inputs) writeFileSync(input, encodePng(8, 8, () => [1, 2, 3]))
+      const folder = join(root, '漫画', 'الفصل 1')
+      // The temporary folder of somebody whose Windows user name is Arabic.
+      const engine = makeEngine([], { tempDir: join(root, 'مستخدم', 'temp') })
+      expect((await engine.detectUpscaler()).available).toBe(true)
+      const result = await engine.start({ id: 'arabic', inputs, outputDir: folder, format: 'jpg', interactive })
+      expect(result.files.map((file) => file.ok)).toEqual([true, true])
+      expect(readdirSync(folder).sort()).toEqual(['page-2.jpg', 'صفحة 1.jpg'])
+      expect(readdirSync(join(publicDir, 'Manga Shelf'))).toEqual([])
+    } finally {
+      if (before === undefined) delete process.env.PUBLIC
+      else process.env.PUBLIC = before
+    }
+  })
+
   it('kills the active process and removes the partial output on cancel', async () => {
     const events: UpscaleProgress[] = []
     const slow = makePage('slow-page.png')

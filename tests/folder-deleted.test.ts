@@ -1,0 +1,49 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterAll, describe, expect, it } from 'vitest'
+import { AutoImporter } from '../src/main/auto-import'
+import { DownloadWatcher } from '../src/main/download-watch'
+import { scanFolder } from '../src/main/scanner'
+
+/**
+ * Windows keeps telling a watcher that its folder is gone, about 280 000 times a second. The app answered each
+ * time by starting its short wait anew: the wait never ended, nothing was read again, and one processor core was
+ * busy until the app was closed (98 % measured in the main process).
+ */
+const base = mkdtempSync(join(tmpdir(), 'manga-shelf-deleted-'))
+afterAll(() => rmSync(base, { recursive: true, force: true }))
+const wait = (ms: number) => new Promise((done) => setTimeout(done, ms))
+const chapter = (root: string, series: string, n: number): void => { const folder = join(root, series, `Chapter ${n}`); mkdirSync(folder, { recursive: true }); writeFileSync(join(folder, '001.jpg'), 'x') }
+const busy = async (ms: number): Promise<number> => { const from = process.cpuUsage(); await wait(ms); const used = process.cpuUsage(from); return (used.user + used.system) / 1000 / ms }
+
+describe.skipIf(process.platform !== 'win32')('a watched folder that is deleted', () => {
+  it('is noticed, costs nothing, and is read again when it comes back', async () => {
+    const root = join(base, 'downloads'); const seen: string[] = []; const states: boolean[] = []
+    chapter(root, 'Copper Road', 1)
+    const watcher = new DownloadWatcher({ getFolders: () => [{ path: root, layout: 'series' }], onSeries: (event) => seen.push(...event.chapters.map((item) => item.name)), onFolders: ([status]) => states.push(status.exists), debounceMs: 50, stableMs: 200, pollMs: 150 })
+    try {
+      watcher.start(); await wait(1000)
+      expect(seen).toEqual(['Chapter 1'])
+      rmSync(root, { recursive: true, force: true })
+      const load = await busy(1500)
+      expect(states.at(-1)).toBe(false)
+      expect(load).toBeLessThan(0.3)
+      chapter(root, 'Copper Road', 2); await wait(1500)
+      expect(seen).toEqual(['Chapter 1', 'Chapter 2'])
+    } finally { watcher.stop() }
+  })
+
+  it('does not stop the auto-import folder', async () => {
+    const root = join(base, 'auto'); const seen: string[] = []; let known: string[] = []
+    chapter(root, 'One', 1)
+    const importer = new AutoImporter({ isInLibrary: () => false, scan: scanFolder, known: () => known, saveKnown: (names) => { known = names }, onImport: (scan) => seen.push(scan.folderName), debounceMs: 50, pollMs: 150 })
+    try {
+      importer.start(root); await wait(700)
+      expect(seen).toEqual(['One'])
+      rmSync(root, { recursive: true, force: true }); await wait(700)
+      chapter(root, 'Two', 1); await wait(1200)
+      expect(seen).toEqual(['One', 'Two'])
+    } finally { importer.stop() }
+  })
+})

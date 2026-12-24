@@ -32,6 +32,7 @@ describe('a broken page is read quickly', () => {
     ['a list handed over that never ends', 'ts_reader.run({'.repeat(60_000)],
     ['a title full of spaces', `<meta property="og:title" content="a${' '.repeat(200_000)}b"><h1>x</h1>`],
     ['thousands of pictures in one box', `<div>${Array.from({ length: 20_000 }, (_, index) => `<img src="https://c.com/1/${index}.jpg">`).join('')}</div>`],
+    ['chapters whose links are never closed', Array.from({ length: 12_000 }, (_, index) => `<a href="/manga/one-piece/chapter-${index}/"><span class="sr-only">Chapter</span> ${index}`).join('')],
     ['summaries within summaries', `${'<div class="summary">'.repeat(500)}${'word '.repeat(200_000)}`]
   ])('%s', (_name, html) => {
     expect(took(() => readEverything(html))).toBeLessThan(QUICK)
@@ -67,6 +68,14 @@ describe('what a broken page still gives', () => {
     const root = parseHtml(`<p>${'İ'.repeat(50)}</p><script>let a = 1</script><p>after</p>`)
     expect(byTag(root, 'script')[0].children).toEqual(['let a = 1'])
     expect(byTag(root, 'p')).toHaveLength(2)
+  })
+  it('several texts at once are whole, not cut by their place in the list', () => {
+    expect(byTag(parseHtml('<h1>One Piece</h1><h1>Two Pieces</h1>'), 'h1').map(textOf)).toEqual(['One Piece', 'Two Pieces'])
+  })
+  it('words for screen readers are no part of a chapter, unless there are no others', () => {
+    const row = (number: number, inside: string) => `<li><a href="/manga/one-piece/chapter-${number}/">${inside}</a></li>`
+    const rows = `<ul>${row(3, '<span class="sr-only">Chapter 3 of 3</span>Chapter 3')}${row(2, '<span class="visually-hidden">Row 9</span>Chapter 2')}${row(1, '<span class="sr-only">Chapter 1</span>')}</ul>`
+    expect(findChapters(rows, WORK).map((chapter) => [chapter.number, chapter.title])).toEqual([[3, 'Chapter 3'], [2, 'Chapter 2'], [1, 'Chapter 1']])
   })
   it('a name after a long indentation is still the name', () => {
     const rows = [2, 1].map((number) => `<li><a href="/manga/one-piece/chapter-${number}/">\n${' '.repeat(900)}Chapter ${number}\n${' '.repeat(900)}3 days ago</a></li>`).join('')

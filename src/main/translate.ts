@@ -16,6 +16,8 @@ const MAX_SAVED_BYTES = 8 * 1024 * 1024
 export interface TranslatorOptions {
   /** Folder of saved translations (in userData). Manga folders are never written to. */
   directory: string
+  /** The names book of every work, when it is shared (with novels). */
+  names?: WorkNames
   engines: Record<TranslatorId, Engine>
   /** The reader's choice, kept in the settings. Null until there is one. */
   choice: { get(): TranslatorId | null; set(id: TranslatorId): void }
@@ -30,7 +32,7 @@ export class Translator {
   private readonly names: WorkNames
 
   constructor(private readonly options: TranslatorOptions) {
-    this.names = new WorkNames(join(options.directory, 'names'))
+    this.names = options.names ?? new WorkNames(join(options.directory, 'names'))
   }
 
   async status(): Promise<TranslatorStatus> {

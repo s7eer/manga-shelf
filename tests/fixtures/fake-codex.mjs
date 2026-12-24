@@ -1,5 +1,6 @@
 // Stands in for Codex in tests: `login status` and one translation answer, without any network.
 import { appendFileSync, existsSync, readFileSync } from 'node:fs'
+import { answerNovel } from './fake-novel.mjs'
 const { FAKE_CODEX_SIGNED_OUT: signedOut, FAKE_CODEX_LIMIT: limit, FAKE_CODEX_LOG: log } = process.env
 const args = process.argv.slice(2)
 const say = (event) => console.log(JSON.stringify(event))
@@ -19,6 +20,11 @@ if (args[0] === 'login') {
   let input = ''
   for await (const chunk of process.stdin) input += chunk
   const images = args.flatMap((arg, index) => (arg === '-i' ? [args[index + 1]] : []))
+  const novel = images.length ? null : await answerNovel(input, args)
+  if (novel) {
+    say({ type: 'item.completed', item: { type: 'agent_message', text: JSON.stringify(novel) } })
+    process.exit(0)
+  }
   const sizes = images.map((file) => sizeOf(readFileSync(file)))
   const schema = JSON.parse(readFileSync(args[args.indexOf('--output-schema') + 1], 'utf8'))
   const instructions = readFileSync(JSON.parse(args.find((arg) => arg.startsWith('model_instructions_file=')).slice(24)), 'utf8')

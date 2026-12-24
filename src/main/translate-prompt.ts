@@ -9,6 +9,15 @@ export interface Question extends Pick<TranslateRequest, 'title' | 'tiles' | 'co
   notes: string
 }
 
+/** A question in words, answered in the shape of `schema` (novels, see novel/prompt.ts). */
+export interface TextQuestion {
+  /** Ours alone, as it goes on a command line: never a book's text. */
+  system: string
+  schema: object
+  /** What is asked, with the text itself: it goes through standard input. */
+  message: string
+}
+
 /** The model asked for. Claude Code falls back to its current Sonnet when the plan does not have it. */
 export const TRANSLATE_MODEL = 'claude-opus-5-6'
 export const TRANSLATE_FALLBACK = 'sonnet'
@@ -92,12 +101,17 @@ export const chatgptMessage = (question: Question): string =>
   `The attached images are pages 1 to ${question.tiles.length}, in order. ${instruction(question)}`
 
 /** One question, no tools, none of the person's own instructions or servers, nothing kept in their history. */
-export const claudeArgs = (wording: Wording): string[] => [
+export const claudeTextArgs = ({ system, schema }: Pick<TextQuestion, 'system' | 'schema'>): string[] => [
   '-p', '--model', TRANSLATE_MODEL, '--fallback-model', TRANSLATE_FALLBACK, '--effort', 'low',
   '--tools', '', '--strict-mcp-config', '--disable-slash-commands', '--setting-sources', '', '--no-session-persistence',
-  '--system-prompt', claudePrompt(wording), '--json-schema', JSON.stringify(ANSWER_SCHEMA),
+  '--system-prompt', system, '--json-schema', JSON.stringify(schema),
   '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose'
 ]
+export const claudeArgs = (wording: Wording): string[] => claudeTextArgs({ system: claudePrompt(wording), schema: ANSWER_SCHEMA })
+
+/** The one message for Claude Code when there are no pages. */
+export const claudeText = ({ message }: Pick<TextQuestion, 'message'>): string =>
+  `${JSON.stringify({ type: 'user', message: { role: 'user', content: [{ type: 'text', text: message }] } })}\n`
 
 /**
  * Everything Codex adds for programming work is left out: its tools and texts

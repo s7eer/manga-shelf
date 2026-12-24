@@ -75,27 +75,74 @@ export const novelRefKey = (ref: NovelRef): string =>
 
 /* ---------- translation ---------- */
 
-/** Paragraphs sent in one request, so a chapter arrives in readable parts. */
+/** What one request may hold: a chapter is translated in readable parts (see novel/parts.ts in the reader). */
+export const NOVEL_PART = {
+  /** Words of the first part, so there is something to read soon, and of every part after it. */
+  firstWords: 600,
+  words: 1200,
+  paragraphs: 80,
+  /** Characters accepted in one request: a single paragraph may be this long. */
+  chars: 60_000,
+  /** Arabic paragraphs before a part that are sent along, for the tone and who is speaking. */
+  before: 6
+} as const
+
+/** Paragraphs sent in one request. The names of the work are added in the main process, which keeps them. */
 export interface NovelTranslateRequest {
   translator: TranslatorId
   /** The work, so its names stay the same in every chapter. */
   work: string
+  /** The chapter (novelRefKey): the names it brings are known to be from it. */
+  chapter: string
+  /** Work and chapter name, as a hint. */
   title: string
   /** Paragraph texts in order. */
   paragraphs: string[]
-  names: KnownName[]
   /** The last paragraphs before these, already in Arabic. */
   before: string[]
 }
 
 export type NovelTranslateReply =
+  /** `names`: every name of the work that was sent along or came back. */
   | { ok: true; paragraphs: string[]; names: KnownName[] }
   | { ok: false; reason: 'not-installed' | 'signed-out' | 'limit' | 'busy' | 'cancelled' | 'failed'; message: string }
 
-/** Kept per chapter: Arabic by paragraph number. Paragraphs not translated yet are missing. */
+/** Kept per chapter: Arabic by paragraph number (0 is the chapter's name). Paragraphs not translated yet are missing. */
 export interface NovelTranslation {
   version: 1
   /** Paragraphs of the chapter when it was translated: another count means the text changed. */
   count: number
   paragraphs: Record<string, string>
+  /** A mark (textHash) of each paragraph's original: a site may change a text without changing its length. */
+  marks?: Record<string, string>
+  /** The names in this chapter as they were written in it, so a name corrected later is corrected here too. */
+  names?: Record<string, string>
+}
+
+/** Text of a model or a file that is safe to show: no control or direction characters, single spaces, lines kept. */
+export function cleanParagraph(value: unknown): string {
+  if (typeof value !== 'string') return ''
+  return value.replace(/\r\n?/g, '\n')
+    // eslint-disable-next-line no-control-regex
+    .replace(/[\u0000-\u0009\u000b-\u001f\u007f\u200b\u200e\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff]+/g, ' ')
+    .replace(/[ \u00a0]+/g, ' ').replace(/ ?\n ?/g, '\n').replace(/\n{2,}/g, '\n').trim()
+}
+
+const textRecord = (value: unknown, key: RegExp, most: number): Record<string, string> =>
+  Object.fromEntries(Object.entries(value && typeof value === 'object' && !Array.isArray(value) ? value : {})
+    .filter((entry): entry is [string, string] => key.test(entry[0]) && typeof entry[1] === 'string' && entry[1] !== '' && entry[1].length <= most))
+
+/** A kept translation, checked. Null when it is not one. */
+export function readNovelTranslation(value: unknown): NovelTranslation | null {
+  const raw = value as Partial<NovelTranslation> | null
+  if (!raw || typeof raw !== 'object' || raw.version !== 1 || !Number.isInteger(raw.count) || raw.count! < 1 || raw.count! > NOVEL_LIMITS.blocksPerChapter) return null
+  const numbered = (entries: Record<string, string>): Record<string, string> =>
+    Object.fromEntries(Object.entries(entries).filter(([number]) => Number(number) <= raw.count!))
+  return {
+    version: 1,
+    count: raw.count!,
+    paragraphs: numbered(textRecord(raw.paragraphs, /^\d{1,5}$/, NOVEL_LIMITS.blockChars * 2)),
+    marks: numbered(textRecord(raw.marks, /^\d{1,5}$/, 20)),
+    names: textRecord(raw.names, /^.{1,60}$/, 60)
+  }
 }

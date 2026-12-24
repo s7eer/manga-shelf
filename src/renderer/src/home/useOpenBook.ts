@@ -56,7 +56,8 @@ export function useOpenBook(resume: ResumeInfo | null): OpenBook | null | undefi
   const [book, setBook] = useState<OpenBook | null | undefined>(() => (shown && shown.seriesId === seriesId && place ? shown.book : undefined))
 
   useEffect(() => {
-    if (!resume || !seriesId || !place || !hasBackend()) { setBook(null); return }
+    // A novel has no pages to show: its cover stands there closed.
+    if (!resume || !seriesId || !place || !hasBackend() || resume.chapter.kind === 'text') { setBook(null); return }
     let gone = false
     if (shown?.seriesId !== seriesId) setBook(undefined)
     void (async () => {

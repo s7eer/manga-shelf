@@ -45,6 +45,8 @@
   --paper-warm: #f6f4ee;
   --page-edge: #eae4d9;
   --page-line: #cdc4b4;
+  --sepia: #efe5d0;            /* a novel's warm paper, and the ink on it */
+  --sepia-ink: #54432f;
   --board: #1c1f26;            /* a book's hard cover, where it shows past the pages */
   --panel-ink: #22252b;
   --panel-mid: #8b909a;

@@ -77,6 +77,11 @@ only called inside the main process.)
   finished pages alone. A queued job is dropped immediately.
 - Only one upscaler process runs at a time over all jobs; additional jobs wait
   in a queue.
+- The tool dies (exit code 0xC0000409) when the *folder it writes to* has letters
+  outside Windows' old code page: a work called رواية or 漫画, or an Arabic user
+  name in the path. Reading from such folders is fine. The engine then lets it
+  write into a plain folder (the temp folder, or `C:\Users\Public\Manga Shelf`)
+  and moves each finished page, also to another drive.
 
 ## Progress shape
 

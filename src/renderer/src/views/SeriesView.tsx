@@ -20,6 +20,7 @@ import { showNotice } from '../components/Notices'
 import { SeriesAbout } from '../components/SeriesAbout'
 import { VolumeChapters } from '../components/VolumeChapters'
 import { VolumeShelf } from '../components/VolumeShelf'
+import { NovelWork } from '../novel/NovelWork'
 
 /** The volume to choose on arrival: where reading stopped, else the first unfinished one. */
 function startVolume(volumes: Volume[], progress: Progress | undefined, read: Set<string>): Volume | undefined {
@@ -32,6 +33,8 @@ export function SeriesView({ seriesId, volumeNumber }: { seriesId: string; volum
   const { library } = useLibrary()
   const series = library.series.find((entry) => entry.id === seriesId)
   if (!series) return <p className="micro">This series is no longer in your library.</p>
+  // A work made of text has a page of its own.
+  if (series.chapters.some((chapter) => chapter.kind === 'text')) return <NovelWork seriesId={series.id} />
   return <SeriesPage series={series} volumeNumber={volumeNumber} />
 }
 

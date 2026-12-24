@@ -2,6 +2,7 @@ import type { IpcMain } from 'electron'
 import { isSourceId } from '../shared/sources'
 import { lookupFailure, type LookupResult } from '../shared/online'
 import type { NovelRef, NovelText, NovelTranslateReply, NovelTranslation } from '../shared/novel'
+import type { KnownName } from '../shared/translate'
 import type { ScanResult } from '../shared/types'
 import { classifyError } from './lookup'
 
@@ -19,6 +20,11 @@ export interface NovelParts {
   cancel(): void
   loadTranslation(key: string): Promise<NovelTranslation | null>
   saveTranslation(key: string, value: unknown): Promise<void>
+  /** The names book of a work: read it, and correct a name (null takes it out). */
+  names(work: unknown): Promise<KnownName[]>
+  setName(work: unknown, name: unknown, arabic: unknown): Promise<KnownName[]>
+  /** Opens the page of the Windows settings where voices are added, and nothing else. */
+  openSpeechSettings(): void
 }
 
 const TEXT_MAX = 4000
@@ -51,4 +57,8 @@ export function registerNovelIpc(ipcMain: IpcMain, parts: () => NovelParts): voi
   ipcMain.handle('novel:translation-save', async (_event, key: unknown, value: unknown) => {
     if (isText(key)) await parts().saveTranslation(key, value)
   })
+  ipcMain.handle('novel:names', (_event, work: unknown) => parts().names(work))
+  ipcMain.handle('novel:name-set', (_event, work: unknown, name: unknown, arabic: unknown) => parts().setName(work, name, arabic))
+  // No address comes from the page: this channel opens one place only.
+  ipcMain.on('novel:speech-settings', () => parts().openSpeechSettings())
 }
