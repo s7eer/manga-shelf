@@ -62,6 +62,11 @@ describe('sentences that only a program sees', () => {
     const style = '<style>.fade{opacity:0}</style>'
     expect(lines(read('<div class="fade"><p>One long sentence.</p><p>Two.</p></div><p>Hi.</p>', style))).toHaveLength(3)
   })
+  it('a long notice that is put between the lines again and again is left out, a refrain stays', () => {
+    const notice = (code: string) => `<blockquote>This work belongs to its translators. If you read it anywhere else, it was taken without their leave (${code}).</blockquote>`
+    const text = lines(read(`<p>One.</p>${notice('a81')}<p>Row, row.</p><p>Two.</p>${notice('x02')}<p>Row, row.</p><p>Three.</p>${notice('77q')}<p>Row, row.</p>`))
+    expect(text).toEqual(['p: One.', 'p: Row, row.', 'p: Two.', 'p: Row, row.', 'p: Three.', 'p: Row, row.'])
+  })
   it('zero-width letters inside words are taken out', () => {
     expect(lines(read('<p>K\u200bi\u2060te \u202eflew\u202c.</p>'))).toEqual(['p: Kite flew.'])
   })
@@ -73,6 +78,7 @@ describe('finding the text of an unknown page', () => {
     const html = `<nav>${'<a href="/x">Menu entry with words</a>'.repeat(60)}</nav><div class="wrap"><div class="body">${story}</div><div class="comments">${'<p>I liked it very much, thank you for the chapter, see you next week.</p>'.repeat(40)}</div></div>`
     expect(byTag(findText(html)!, 'p')).toHaveLength(12)
   })
+  it('also in an element the site made up', () => expect(byTag(findText(`<div class="reading"><story-fold class="x1">${story}</story-fold><script>${'x'.repeat(9000)}</script></div>`)!, 'p')).toHaveLength(12))
   it('finds nothing on a page of pictures', () => {
     expect(findText(`<div>${'<p><img src="/1.jpg"></p>'.repeat(20)}</div><p>Next chapter</p>`)).toBeNull()
   })

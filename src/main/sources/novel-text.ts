@@ -196,6 +196,17 @@ function pictureOf(image: HtmlElement, pageUrl: string): NovelBlock | null {
 export const picturesIn = (text: NovelText): string[] =>
   text.blocks.flatMap((block) => (block.k === 'img' && block.src.startsWith('manga://web/') ? [decodeURIComponent(block.src.slice('manga://web/'.length))] : []))
 
+/**
+ * A long paragraph that begins three times with the same words is the site's notice
+ * between the lines, not the story. Some carry a code that differs each time.
+ */
+function withoutNotices(blocks: NovelBlock[]): NovelBlock[] {
+  const start = (block: NovelBlock): string => ('t' in block && block.t.length >= 80 ? block.t.slice(0, 60) : '')
+  const times = new Map<string, number>()
+  for (const block of blocks) times.set(start(block), (times.get(start(block)) ?? 0) + 1)
+  return blocks.filter((block) => !start(block) || times.get(start(block))! < 3)
+}
+
 const lettersIn = (blocks: NovelBlock[]): number => blocks.reduce((sum, block) => sum + ('t' in block ? block.t.length : 0), 0)
 
 /** A chapter from the element that holds it. Null when there is no text in it. */
@@ -205,6 +216,7 @@ export function chapterText(html: string, holder: HtmlElement, title: string, op
   // Rules that would hide nearly all of a chapter are about something else (a page that fades in).
   const all = blocksOf(holder, { ...options, names: undefined })
   if (lettersIn(blocks) < lettersIn(all) / 5) blocks = all
+  blocks = withoutNotices(blocks)
   // The title printed once more above the text.
   const same = (text: string): string => text.replace(/[^\p{L}\p{N}]+/gu, '').toLowerCase()
   const first = blocks[0]
@@ -231,7 +243,8 @@ export const lengthOf = (text: NovelText): number => lettersIn(text.blocks)
 export function findText(html: string): HtmlElement | null {
   const root = parseHtml(html)
   let best: { element: HtmlElement; letters: number } | null = null
-  for (const element of findAll(root, (node) => /^(?:div|article|section|main|td)$/.test(node.tag))) {
+  // Some sites wrap the text in an element of their own ("<story-fold>").
+  for (const element of findAll(root, (node) => /^(?:div|article|section|main|td|[a-z]+-[a-z-]+)$/.test(node.tag))) {
     if (AROUND.test(`${element.attrs.class ?? ''} ${element.attrs.id ?? ''}`)) continue
     // Text of its own paragraphs and lines, not of boxes further inside.
     const letters = element.children.reduce((sum, child) => sum + (typeof child === 'string' ? child.trim().length : /^(?:p|span|br|em|strong|i|b|blockquote)$/.test(child.tag) ? textOf(child).length : 0), 0)
