@@ -11,6 +11,7 @@ import { scanEditionFolder, scanFolder } from './scanner'
 import { normalizeEditionFolders, editionEntryKey } from '../shared/editions'
 import { ThumbnailStore } from './thumbnails'
 import { CoverStore } from './covers'
+import { setUnpackFolder } from './archive'
 import { listPages } from './pages'
 import { AutoImporter } from './auto-import'
 import { watchFolder, type FolderWatch } from './folder-watch'
@@ -735,11 +736,11 @@ function registerIpc({ updates, openRelease }: UpdateRuntime): void {
     }))
   })
 
-  ipcMain.handle('pages:list', async (_event, kind: unknown, path: unknown) => {
+  ipcMain.handle('pages:list', async (_event, kind: unknown, path: unknown, quietly: unknown) => {
     if ((kind !== 'zip' && kind !== 'images') || typeof path !== 'string' || !path) throw new Error('Bad page request')
     const full = resolve(path)
     if (!isAllowedFile(full)) throw new Error('This chapter is not in your library.')
-    return listPages(kind, full)
+    return listPages(kind, full, quietly === true)
   })
 
   ipcMain.handle('settings:pick-auto-import', async () => {
@@ -1665,6 +1666,7 @@ if (!hasInstanceLock) {
       upscaleJobs.startProcessing()
       // Resume queued web-source chapter downloads.
       sourceDownloads.startProcessing()
+      setUnpackFolder(join(userData, 'unpacked'))
       enhanceCache = new EnhanceCache({ directory: join(userData, 'enhance-cache') })
       void enhanceCache.init().catch((error) => console.error('The enhance cache could not be prepared', error))
       enhance = new EnhanceManager({

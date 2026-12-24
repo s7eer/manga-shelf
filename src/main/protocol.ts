@@ -4,7 +4,7 @@ import { Readable } from 'node:stream'
 import { protocol } from 'electron'
 import { COVER_NAME } from './covers'
 import { ENHANCE_FILE } from './enhance-cache'
-import { IMAGE_FILE } from '../shared/scan-rules'
+import { ARCHIVE_FILE, IMAGE_FILE } from '../shared/scan-rules'
 import { archivePages } from './pages'
 import { openEntryStream } from './zip'
 import { decodePath, parseRange } from './safe-path'
@@ -87,7 +87,7 @@ function isAllowedWebUrl(url: string, hostSuffixes: string[]): boolean {
 
 const toWeb = (stream: NodeJS.ReadableStream) => Readable.toWeb(stream as Readable) as ReadableStream<Uint8Array>
 
-/** Serve one page of a CBZ/ZIP archive: manga://zip/<encoded archive path>/<page index>. */
+/** Serve one page of an archive: manga://zip/<encoded archive path>/<page index>. */
 async function serveZipEntry(request: Request, archive: string, index: number): Promise<Response> {
   let entries
   try {
@@ -183,7 +183,7 @@ export function installProtocol(options: ProtocolOptions): void {
       const match = /^\/([^/]+)\/(\d{1,7})$/.exec(url.pathname)
       const archive = match ? decodePath(match[1]) : null
       if (!match || !archive) return new Response('Bad path', { status: 400, headers: CORS })
-      if (!/^\.(cbz|zip)$/i.test(extname(archive)) || !options.isAllowedFile(archive)) {
+      if (!ARCHIVE_FILE.test(archive) || !options.isAllowedFile(archive)) {
         return new Response('Forbidden', { status: 403, headers: CORS })
       }
       return serveZipEntry(request, archive, Number(match[2]))

@@ -279,6 +279,8 @@ export interface ImagePage {
 
 export interface PageList {
   pages: ImagePage[]
+  /** Only counted: the archive was not unpacked for this, so the sizes of its pages are not known. */
+  packed?: boolean
 }
 
 export type UpscalerModel = 'realesr-animevideov3' | 'realesrgan-x4plus-anime'
@@ -501,8 +503,8 @@ export interface MangaShelfApi extends SourceApi, SiteApi {
   removeCover(name: string): Promise<void>
   /** Absolute path of a dropped file (drag and drop). */
   pathForFile(file: File): string
-  /** Pages of a CBZ/ZIP archive or an image folder (absolute path), in reading order. */
-  listPages(kind: 'zip' | 'images', path: string): Promise<PageList>
+  /** Pages of an archive or an image folder (absolute path), in reading order. `quietly`: never unpack anything for it. */
+  listPages(kind: 'zip' | 'images', path: string, quietly?: boolean): Promise<PageList>
   /** Ask for an auto-import folder; resolves to the saved settings, or null when cancelled. */
   pickAutoImportFolder(): Promise<AppSettings | null>
   /** Turn auto-import off (null) or point it at a folder. */

@@ -2,7 +2,7 @@ import type { Chapter, ChapterKind, Series } from '../../../shared/types'
 import { isWide } from '../../../shared/spreads'
 import type { ChapterMeta } from '../state/library'
 import { openDocument } from './documents'
-import { chapterSourceUrl, fetchImagePages, imagePageSize, isImageSource } from './sources'
+import { chapterSourceUrl, fetchPageList, imagePageSize, isImageSource } from './sources'
 import { pageRenderer } from './renderer'
 
 /** Matches LibraryActions.setChapterMeta minus the seriesId. */
@@ -130,12 +130,14 @@ async function scanTarget(job: ScanJob, target: ScanTarget): Promise<boolean> {
   }
 }
 
-/** CBZ/ZIP and image folders: the page list from the main process already holds most sizes. */
+/** Archives and image folders: the page list from the main process already holds most sizes. */
 async function scanImageTarget(job: ScanJob, target: ScanTarget, url: string): Promise<boolean> {
-  const pages = await fetchImagePages(url)
+  const { pages, packed } = await fetchPageList(url, true)
   if (!isCurrent(job)) return false
   const pageCount = pages.length
   job.save(job.chapter.key, target.variant, { pageCount })
+  // Unpacking ten volumes to know which pages are wide would keep a small PC busy: the reader finds out when it opens them.
+  if (packed) return true
   const widePages: number[] = []
   for (let page = 1; page <= pageCount; page++) {
     const info = pages[page - 1]
