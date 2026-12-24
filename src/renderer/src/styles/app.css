@@ -235,6 +235,8 @@ img { display: block; }
   gap: var(--s2);
   pointer-events: none;
 }
+/* Over a page that is being read they stand above the reader's own controls. */
+.shell:has(#reader, #source-reader, #novel) .notices { inset-block-end: 90px; }
 .notice {
   margin: 0;
   max-width: min(420px, calc(100vw - 36px));

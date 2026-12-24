@@ -3,13 +3,7 @@
  * the browser's own popover: it lies over everything, and a press elsewhere closes it.
  */
 import { useEffect, useLayoutEffect, useRef, type KeyboardEvent, type ReactNode } from 'react'
-
-export interface MenuItem {
-  label: string
-  run(): void
-  /** One of several, and whether it is the one that counts. */
-  checked?: boolean
-}
+import type { MenuItem } from './menu-item'
 
 /** Where a menu opens: at a point, or below a button. */
 export type MenuPlace = { x: number; y: number } | { below: DOMRect }
@@ -36,8 +30,11 @@ export function PopMenu({ label, at, items, note, onClose }: Props) {
     const back = document.activeElement
     menu.showPopover()
     const { width, height } = menu.getBoundingClientRect()
-    const [x, y, above] = 'below' in at ? [at.below.right - width, at.below.bottom + 4, at.below.top - 4] : [at.x, at.y, at.y]
-    menu.style.left = `${Math.max(EDGE, Math.min(x, window.innerWidth - width - EDGE))}px`
+    const fits = (x: number): boolean => x + width + EDGE <= window.innerWidth
+    const [x, y, above] = 'below' in at
+      ? [fits(at.below.left) ? at.below.left : at.below.right - width, at.below.bottom + 4, at.below.top - 4]
+      : [fits(at.x) ? at.x : at.x - width, at.y, at.y]
+    menu.style.left = `${Math.max(EDGE, x)}px`
     menu.style.top = `${y + height + EDGE > window.innerHeight ? Math.max(EDGE, above - height) : y}px`
     ;(menu.querySelector<HTMLElement>('[aria-checked="true"]') ?? menu.querySelector<HTMLElement>('button'))?.focus({ preventScroll: true })
     return () => { if (back instanceof HTMLElement && (document.activeElement === document.body || menu.contains(document.activeElement))) back.focus({ preventScroll: true }) }
