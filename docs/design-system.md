@@ -66,7 +66,7 @@ drawn with `box-shadow` has to be named there to stay. Movement made in code ask
 something takes `scrollBehavior()`. Settings calls it "For slower PCs": "light" would promise white pages.
 
 ## Home, the front page of the day
-Chosen by the owner on 2026-12-24 out of three clickable designs. Two rules set everything on it:
+Chosen on 2026-12-24 out of three clickable designs. Two rules set everything on it:
 
 - **What can be read now stands large; what is still ahead is a line in the list.**
 - **A number to look through is a chapter that is open to its reader; a solid white one is not yet.**
