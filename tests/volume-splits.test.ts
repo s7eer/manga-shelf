@@ -98,7 +98,8 @@ describe('a split that the chapters have outgrown', () => {
 describe('looking the volumes up again', () => {
   afterEach(() => vi.unstubAllGlobals())
 
-  function look(series: Series, options?: { volumesOnly: boolean }, wiki: number[] | null = null) {
+  /** `called`: the name of Wikipedia's list; the work's own when nothing else is said. */
+  function look(series: Series, options?: { volumesOnly: boolean }, wiki: number[] | null = null, called = series.title) {
     const applied: Applied[] = []
     const lookupAniList = vi.fn(async () => ({ ok: true, value: { match: null, candidates: [] } }))
     const listOnlineVolumes = vi.fn(async () => ({ ok: true, value: [1, 2] }))
@@ -108,7 +109,7 @@ describe('looking the volumes up again', () => {
     })
     const findMissingCovers = vi.fn(async ({ volumes }: { volumes: number[] }) => ({ ok: true, value: { mangaId: 'm', mangaTitle: 'JoJolion', covers: Object.fromEntries(volumes.map((volume) => [volume, `v${volume}.jpg`])), failed: 0 } }))
     vi.stubGlobal('window', { mangaShelf: {
-      searchOnline: async () => ({ hasKey: true, candidates: { ok: true, value: [{ id: 1, name: 'JoJolion', issueCount: 5, startYear: 2011, publisher: null, thumbnail: null }] }, split: { ok: true, value: wiki && { volumeMap: wiki, pageTitle: 'List', url: '' } } }),
+      searchOnline: async () => ({ hasKey: true, candidates: { ok: true, value: [{ id: 1, name: 'JoJolion', issueCount: 5, startYear: 2011, publisher: null, thumbnail: null }] }, split: { ok: true, value: wiki && { volumeMap: wiki, source: 'List', names: [called] } } }),
       lookupAniList, listOnlineVolumes, findVolumeSplit, findMissingCovers
     } })
     return runSeriesOnline(series.id, { getSeries: () => series, applyOnlineInfo: (_, info) => { applied.push(info); return () => undefined }, learnKind: () => undefined }, options).then((result) => ({ result, applied, lookupAniList, listOnlineVolumes, findVolumeSplit, findMissingCovers }))
@@ -136,6 +137,19 @@ describe('looking the volumes up again', () => {
       const alone = await look(work(range(1, 30), { title: 'Unlisted', volumeMap: [3], volumeMapSource: 'mangadex' }), { volumesOnly: true }, list)
       expect(alone.applied[0]).toMatchObject({ volumeMap: list, volumeMapSource: 'wikipedia', volumesByNumber: true })
     } finally { VOLUMES.pop() }
+  })
+  it('leaves a spin-off without volumes when only the list of its parent is there', async () => {
+    // Attack on Titan: 34 volumes, 139 chapters. Before the Fall: 63 chapters of its own.
+    const parent = [4, 5, 4, 5, 3, ...Array.from({ length: 28 }, () => 4), 6]
+    const spinOff = work(range(1, 63), { title: 'Attack on Titan: Before the Fall' })
+    const taken = await look(spinOff, { volumesOnly: true }, parent, 'Attack on Titan')
+    expect([taken.applied, taken.result.volumeMap]).toEqual([[], null])
+    // A list that counts exactly these chapters is this work's, whatever it is called.
+    const exact = await look(work(range(1, 63), { title: 'Kimetsu' }), { volumesOnly: true }, [30, 33], 'Demon Slayer')
+    expect(exact.applied[0]).toMatchObject({ volumeMap: [30, 33], volumeMapSource: 'wikipedia' })
+    // Any name the work goes by will do, such as the one AniList gives it.
+    const named = work(range(1, 63), { title: 'Shingeki no Kyojin', anilist: { title: 'Attack on Titan', synonyms: [] } as unknown as Series['anilist'] })
+    expect((await look(named, { volumesOnly: true }, parent, 'Attack on Titan')).applied[0]).toMatchObject({ volumeMap: parent })
   })
   it('settles a new series for good with its first chapters', async () => {
     const { applied } = await look(work(range(1, 2)))

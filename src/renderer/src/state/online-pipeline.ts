@@ -6,7 +6,7 @@
  * library to apply the covers and the split together. A failure leaves the series as it
  * was, with a friendly "Review online info" path instead of a half-applied result.
  */
-import { decideOnlineInfo, mayReplaceVolumeSplit, splitOutgrown, wholeChapterCount } from '../../../shared/auto-lookup'
+import { decideOnlineInfo, mayReplaceVolumeSplit, nameMatches, splitOutgrown, wholeChapterCount } from '../../../shared/auto-lookup'
 import { kindFromLanguage, type KnownKind } from '../../../shared/kinds'
 import { knownVolumeMap } from '../../../shared/known-series'
 import type { AniListMetadata, AniListSearchResult } from '../../../shared/anilist'
@@ -15,6 +15,7 @@ import type { CoverDownloadResult, LookupErrorCode, LookupResult, OnlineSearch, 
 import type { Series } from '../../../shared/types'
 import { numbersTell, seriesVolumes } from '../../../shared/volumes'
 import { lookupNumbers, lookupTitle } from '../../../shared/web-series'
+import { namesOf } from '../library/work-facts'
 
 export interface OnlinePipelineContext {
   /** The current series (it may have been removed or changed since it was queued). */
@@ -82,7 +83,8 @@ export async function runSeriesOnline(
     split: failed('server')
   })
   const candidates = search.candidates?.ok ? search.candidates.value : []
-  const wikiSplit = search.split.ok ? search.split.value?.volumeMap ?? null : null
+  const wiki = search.split.ok ? search.split.value : null
+  const wikiSplit = wiki?.volumeMap ?? null
   const errors: LookupErrorCode[] = []
   if (!search.split.ok) errors.push(search.split.error)
   if (search.candidates && !search.candidates.ok) errors.push(search.candidates.error)
@@ -128,7 +130,8 @@ export async function runSeriesOnline(
     knownMap,
     wikiSplit,
     mangaDexSplit,
-    numbered
+    numbered,
+    ownList: !!wiki?.names.some((name) => nameMatches(name, folderName, ...namesOf(series)))
   })
   const candidateSplit = decision.splitConfident && decision.volumeMap && decision.splitSource
     ? { volumeMap: decision.volumeMap, source: decision.splitSource }

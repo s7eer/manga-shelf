@@ -68,9 +68,9 @@ describe('volume splits for a work read from a site', () => {
   })
   it('may come from a Wikipedia list a little shorter or longer than the site', () => {
     const numbers = Array.from({ length: 100 }, (_, index) => index + 1)
-    expect(chooseVolumeSplit(null, [45, 45], numbers, null, true)?.source).toBe('wikipedia')
+    expect(chooseVolumeSplit(null, [45, 45], numbers, null, true, true)?.source).toBe('wikipedia')
     expect(chooseVolumeSplit(null, [45, 45], numbers)).toBeNull()
-    expect(chooseVolumeSplit(null, [30, 30], numbers, null, true)).toBeNull()
+    expect(chooseVolumeSplit(null, [30, 30], numbers, null, true, true)).toBeNull()
   })
   it('follow a long Wikipedia list to its parts', () => {
     const page = "Intro {{:List of Bleach chapters (1–187)}} text {{:List of Bleach chapters (188–423)}} [[List of One Piece chapters (1–186)|x]]"

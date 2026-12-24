@@ -49,6 +49,8 @@ export interface VolumeSplitFound {
   volumeMap: number[]
   /** Wikipedia page title the split came from. */
   source: string
+  /** What the list is called there. A spin-off is found on the page of its parent, whose list is not its own. */
+  names: string[]
 }
 
 export interface OnlineSearch {
