@@ -42,9 +42,9 @@ function mangaEntry(overrides: Record<string, unknown> = {}) {
       year: 1997,
       lastChapter: '1100',
       tags: [
-        { attributes: { type: 'genre', name: { en: 'Action' } } },
-        { attributes: { type: 'genre', name: { en: 'Adventure' } } },
-        { attributes: { type: 'theme', name: { en: 'Sea' } } }
+        { attributes: { group: 'genre', name: { en: 'Action' } } },
+        { attributes: { group: 'genre', name: { en: 'Adventure' } } },
+        { attributes: { group: 'theme', name: { en: 'Sea' } } }
       ]
     },
     relationships: [
@@ -148,7 +148,7 @@ describe('MangaDex details', () => {
                   {
                     id: 'older-id',
                     type: 'chapter',
-                    attributes: { title: { en: 'Special' }, chapter: '1099.5', volume: null, publishAt: '2026-11-01T00:00:00+00:00' }
+                    attributes: { title: 'Special', chapter: '1099.5', volume: null, publishAt: '2026-11-01T00:00:00+00:00' }
                   }
                 ]
               }
@@ -173,7 +173,7 @@ describe('MangaDex details', () => {
       number: 1100,
       dateText: '2026-12-15'
     })
-    expect(details.chapters[1]).toMatchObject({ title: 'Special', number: 1099.5, dateText: '2026-11-01' })
+    expect(details.chapters[1]).toMatchObject({ title: 'Chapter 1099.5 - Special', number: 1099.5, dateText: '2026-11-01' })
     expect(details.latestChapter).toBe('Volume 103 - Chapter 1100')
     expect(seen.some((request) => request.url.includes('/feed?limit=100'))).toBe(true)
   })
@@ -214,6 +214,50 @@ describe('MangaDex details', () => {
   it('a non-title URL fails with not-found', async () => {
     const connector = new MangaDexConnector(connectorOptions(fakeFetch([])))
     await expect(connector.details('https://mangadex.org/browse')).rejects.toMatchObject({ code: 'not-found' })
+  })
+})
+
+describe('MangaDex, a site with every language', () => {
+  const languages = new Map<string, string>()
+  const upload = (index: number, chapter: string, language: string, title: string | null, team = 'team-a') => {
+    const id = `00000000-0000-4000-8000-${String(index).padStart(12, '0')}`
+    languages.set(`https://mangadex.org/chapter/${id}`, language)
+    return { id, type: 'chapter', attributes: { chapter, volume: '1', translatedLanguage: language, externalUrl: null, publishAt: '2024-01-01T00:00:00+00:00', readableAt: `2024-01-01T0${index % 10}:00:00+00:00`, title }, relationships: [{ id: team, type: 'scanlation_group' }, { id: MANGA_ID, type: 'manga' }] }
+  }
+  type Upload = ReturnType<typeof upload>
+  /** The site filters by language when it is asked to. */
+  const site = (feed: Upload[], available?: string[]) => new MangaDexConnector({ minIntervalMs: 0, fetch: async (url) => {
+    const at = new URL(url)
+    const asked = at.searchParams.getAll('translatedLanguage[]')
+    const data = asked.length ? feed.filter((item) => asked.includes(item.attributes.translatedLanguage)) : feed
+    if (at.pathname.endsWith('/feed') || at.pathname === '/chapter') return Response.json({ result: 'ok', data, total: data.length })
+    return Response.json({ result: 'ok', data: { id: MANGA_ID, attributes: { title: { en: 'Work' }, originalLanguage: 'ko', tags: [], ...(available ? { availableTranslatedLanguages: available } : {}) }, relationships: [] } })
+  } })
+  const work = `https://mangadex.org/title/${MANGA_ID}`
+
+  it('reads a work in one language, with the names of its chapters', async () => {
+    const details = await site([upload(8, '3', 'en', 'Night'), upload(7, '3', 'ar', null), upload(6, '2', 'ru', 'Ночь'), upload(5, '2', 'en', 'The Mark'), upload(3, '1', 'en', 'Dawn'), upload(2, '1', 'bg', 'x')]).details(work)
+    expect(details.chapters.map((chapter) => chapter.title)).toEqual(['Chapter 3 - Night', 'Chapter 2 - The Mark', 'Chapter 1 - Dawn'])
+    expect(new Set(details.chapters.map((chapter) => languages.get(chapter.url)))).toEqual(new Set(['en']))
+    expect(details).toMatchObject({ language: 'en', kind: 'manhwa' })
+  })
+  it('takes Arabic when it has at least half of the chapters', async () => {
+    const details = await site([upload(9, '4', 'en', null), upload(8, '3', 'en', null), upload(7, '2', 'ar', null), upload(6, '2', 'en', null), upload(5, '1', 'ar', null), upload(4, '1', 'en', null)]).details(work)
+    expect(details.language).toBe('ar')
+    expect(details.chapters).toHaveLength(2)
+  })
+  it('falls back to what there is', async () => {
+    const details = await site([upload(2, '2', 'fr', null), upload(1, '1', 'fr', null), upload(3, '1', 'it', null)], ['fr', 'it']).details(work)
+    expect(details.language).toBe('fr')
+    expect(details.chapters).toHaveLength(2)
+  })
+  it('counts a chapter that two teams uploaded once, by the team with more chapters', async () => {
+    const details = await site([upload(5, '2', 'en', 'B did it', 'b'), upload(4, '2', 'en', 'A did it', 'a'), upload(3, '1', 'en', null, 'a')]).details(work)
+    expect(details.chapters.map((chapter) => chapter.title)).toEqual(['Chapter 2 - A did it', 'Volume 1 - Chapter 1'])
+  })
+  it('names the works that changed last, with the time', async () => {
+    const { items } = await site([upload(5, '2', 'en', null), upload(4, '1', 'en', null)]).newest()
+    expect(items).toMatchObject([{ url: work, latestAt: Date.parse('2024-01-01T05:00:00Z'), latestChapter: 'Volume 1 - Chapter 2' }])
   })
 })
 
