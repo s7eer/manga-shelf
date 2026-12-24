@@ -41,7 +41,7 @@ export function normalizeSite(raw: unknown): SiteDefinition | null {
   const recipe = normalizeRecipe(item.recipe)
   const name = text(item.name, 60)
   const baseUrl = text(item.baseUrl, 300)
-  if (!recipe || !name || !baseUrl || !isSourceId(item.id) || !item.id.startsWith('custom:') || !/^https?:\/\/[^/]+$/.test(baseUrl)) return null
+  if (!recipe || !name || !baseUrl || !isSourceId(item.id) || !item.id.startsWith('custom:') || !/^https?:\/\/[^/]+$/.test(baseUrl) || !URL.canParse(baseUrl)) return null
   return {
     id: item.id as SiteDefinition['id'], name, baseUrl,
     language: item.language === 'ar' || item.language === 'multi' ? item.language : 'en', recipe

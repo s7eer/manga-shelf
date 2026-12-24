@@ -24,7 +24,8 @@ import { createSourceConnectors } from './sources'
 import { SourceService } from './sources/service'
 import { PageBrowser } from './sources/page-browser'
 import { SiteManager } from './sites'
-import { isPublicHost, registerSiteIpc } from './site-ipc'
+import { registerSiteIpc } from './site-ipc'
+import { SiteNetwork } from './site-network'
 import { SourceDownloadManager } from './source-downloads'
 import type { SourceId } from '../shared/sources'
 import { MANGADEX_MIN_INTERVAL_MS, type MangaDexFillInput, type MangaDexSplitInput } from '../shared/mangadex'
@@ -84,11 +85,7 @@ const externalLinksEnabled = process.env.MANGA_SHELF_OPEN_EXTERNAL !== 'off' || 
 const fakeSite = app.isPackaged ? undefined : process.env.MANGA_SHELF_FAKE_SITE || undefined
 
 /** Requests of the web sources. MANGA_SHELF_SOURCES_OFF keeps offline suites and an offline launch off the network. */
-const siteFetch = async (url: string, init: RequestInit): Promise<Response> => {
-  if (fakeSite && /(?:^|-)fake-site\.com$/.test(new URL(url).hostname)) return net.fetch(url.replace(/^https:\/\/[^/]+/, fakeSite), { method: init.method, body: init.body, signal: init.signal, cache: 'no-store' })
-  if (process.env.MANGA_SHELF_SOURCES_OFF === '1') throw new TypeError('fetch failed', { cause: { code: 'ENOTFOUND' } })
-  return net.fetch(url, { ...init, cache: 'no-store' })
-}
+const siteNetwork = new SiteNetwork({ fakeSite, offline: process.env.MANGA_SHELF_SOURCES_OFF === '1', homeSites: () => siteManager?.homeSites() ?? [] })
 
 function envNumber(name: string, fallback: number): number {
   const raw = process.env[name]
@@ -129,7 +126,7 @@ let anilistClient: AniListClient
 let mangaDex: MangaDexService
 let sourceService: SourceService
 let siteManager: SiteManager
-const pageBrowser = new PageBrowser()
+const pageBrowser = new PageBrowser(siteNetwork.guard.allows)
 let sourceDownloads: SourceDownloadManager
 const downloads = new Map<string, AbortController>()
 let upscaler: UpscalerEngine
@@ -1601,7 +1598,7 @@ if (!hasInstanceLock) {
       // Web source connectors (browse/read from sites such as 3asq).
       // MANGA_SHELF_SOURCES_OFF keeps offline suites and an offline launch off the network.
       const siteOptions = {
-        fetch: siteFetch,
+        fetch: siteNetwork.fetch,
         minIntervalMs: envNumber('MANGA_SHELF_SOURCES_MIN_INTERVAL_MS', 350),
         backoffMs: envNumber('MANGA_SHELF_SOURCES_BACKOFF_MS', 1500),
         timeoutMs: envNumber('MANGA_SHELF_SOURCES_TIMEOUT_MS', 20_000)
@@ -1611,7 +1608,7 @@ if (!hasInstanceLock) {
         file: join(userData, 'sites.json'),
         service: sourceService,
         connector: { ...siteOptions, maxRetries: 1, ...(process.env.MANGA_SHELF_SOURCES_OFF === '1' ? {} : { render: pageBrowser.render }) },
-        isPublicHost: fakeSite ? async () => true : isPublicHost,
+        isPublicHost: fakeSite ? async () => true : (host) => siteNetwork.guard.allows(`https://${host}`),
         builtInHosts: ['3asq.online', '3asq.org', '3asq.com', 'weebcentral.com', 'mangadex.org', 'azorafly.com']
       })
       // Chapter downloads from web sources: pages are written into the chosen
