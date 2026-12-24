@@ -175,7 +175,7 @@ export function findAll(node: HtmlElement, test: (element: HtmlElement) => boole
 export const byTag = (node: HtmlElement, tag: string): HtmlElement[] => findAll(node, (element) => element.tag === tag)
 
 /** So many elements of one link or row are looked at. Real ones have a few dozen; one that was never closed holds the rest of the page. */
-const ENOUGH_ELEMENTS = 2000
+const ENOUGH_ELEMENTS = 500
 
 /** The first element below `node` that passes, in document order. */
 export function firstBelow(node: HtmlElement, test: (element: HtmlElement) => boolean): HtmlElement | null {
@@ -215,7 +215,7 @@ export const textOf = (node: HtmlElement): string => firstText(node, Number.POSI
 export function firstText(node: HtmlElement, enough: number, isHidden: (element: HtmlElement) => boolean = () => false): string {
   const parts: string[] = []
   let length = 0
-  let left = Math.max(ENOUGH_ELEMENTS, enough * 4)
+  let left = Math.max(ENOUGH_ELEMENTS, enough * 2)
   const collect = (element: HtmlElement) => {
     for (const child of element.children) {
       if (length > enough || --left < 0) return

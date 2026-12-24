@@ -202,6 +202,16 @@ if (!only || only === 3) {
     await until(() => saved(folder).series[0].chapters.length === 3)
   })
   ok(chosen === 8, `the copy that was chosen is the one that comes, although the copies have moved on (${chosen} works)`)
+  await openSettings(page, 'library')
+  await page.click('[data-testid=show-library-copies]')
+  await page.locator('[data-testid=library-copy]').filter({ hasText: 'December 21, 2026' }).locator('[data-testid=library-copy-choose]').click()
+  rmSync(join(folder, 'library.day-2026-12-21.json'))
+  await page.click('[data-testid=library-copy-confirm]')
+  await page.waitForSelector('[data-testid=library-copies-list] [role=alert]')
+  await sleep(300)
+  await shot(page, 'safety-copy-is-gone')
+  const list = words(await page.textContent('[data-testid=library-copies-list]'))
+  ok(/That copy is no longer there\. Your library was not changed\./.test(list) && !/December 21/.test(list) && saved(folder).series.length === 8, 'a copy that is gone by then is not replaced by another: the window says so and shows what is left')
   await app.close()
 }
 
