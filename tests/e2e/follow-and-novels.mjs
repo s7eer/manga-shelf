@@ -203,6 +203,8 @@ await openWork(page, 'Silver Hotel')
 broken = '/scans/silver-hotel/chapter-2/3.png'
 await page.click('[data-testid=download-menu] > summary')
 ok(/All 4 chapters/.test(await words(page, '[data-testid=download-all]')), 'Download offers the whole work with its number of chapters')
+ok(await page.evaluate(() => { const item = document.querySelector('[data-testid=download-all]'); const box = item.getBoundingClientRect(); return item.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height - 4)) }), 'and the menu lies over everything around it')
+await shot(page, 'follow-2-menu')
 await page.click('[data-testid=download-all]')
 await until(async () => await page.locator('.source-chapter-dl.is-done').count() === 3 && await page.locator('.source-chapter-dl.is-error').count() === 1)
 ok(await page.locator('.source-chapter-dl.is-done').count() === 3 && await page.locator('.source-chapter-dl.is-error').count() === 1, 'three chapters are saved, and the one with a page that is no picture is not')
