@@ -152,13 +152,13 @@ button.reader-box:hover { background: var(--edge); }
 .chapter-panel .field { flex: none; min-height: 40px; }
 .chapter-panel ol { margin: 0; padding: 0; overflow: auto; list-style: none; scrollbar-color: var(--dim) transparent; }
 .chapter-panel > p { color: var(--muted); font-size: var(--t-plate); }
-.panel-group { position: sticky; top: 0; padding: var(--s2) var(--s3); background: var(--surface); color: var(--muted); font: 600 var(--t-small)/1.35 var(--font); }
-.panel-chapter { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); width: 100%; min-height: 38px; padding: var(--s2) var(--s3); background: none; border: 0; border-radius: var(--r-press); color: var(--soft); font: 500 var(--t-plate)/1.35 var(--font); text-align: start; }
+.panel-group { position: sticky; top: 0; padding: var(--s2) var(--s4); background: var(--surface); color: var(--muted); font: 600 var(--t-small)/1.35 var(--font); }
+.panel-chapter { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); width: 100%; min-height: 38px; padding: var(--s2) var(--s3); background: none; border: 0; border-inline-start: 3px solid transparent; border-radius: var(--r-press); color: var(--soft); font: 500 var(--t-plate)/1.35 var(--font); text-align: start; }
 .panel-chapter > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .panel-chapter small { margin-inline-start: var(--s2); color: var(--muted); font-size: var(--t-note); }
 .panel-chapter:hover { background: var(--wash-strong); color: var(--text); }
 .panel-chapter:focus-visible { outline-offset: -2px; }
-.panel-chapter[aria-current] { color: var(--text); font-weight: 700; box-shadow: inset 3px 0 0 var(--red); }
+.panel-chapter[aria-current] { border-inline-start-color: var(--red); color: var(--text); font-weight: 700; }
 
 /* ---------- The menu of a page ---------- */
 .page-menu { position: absolute; z-index: 6; display: grid; min-width: 210px; padding: var(--s1); background: var(--sheet); border-radius: var(--r-hold); box-shadow: 0 16px 50px var(--shadow); }
