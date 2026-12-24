@@ -47,13 +47,13 @@ let knownStatus: UpscalerStatus | null = null
 
 /** The visible pages whose images have loaded, with how wide they are shown in device pixels. */
 function measure(pages: number[], imageFor: (page: number) => HTMLImageElement | null) {
-  const shown: { page: number; natural: number; display: number; enlarged: boolean }[] = []
+  const shown: { page: number; natural: number; display: number; enlarged: boolean; possible: boolean }[] = []
   for (const page of pages) {
     const img = imageFor(page)
     if (!img || !img.complete || !img.naturalWidth) continue
     const natural = img.naturalWidth
     const display = img.getBoundingClientRect().width * (window.devicePixelRatio || 1)
-    shown.push({ page, natural, display, enlarged: needsEnhance(natural, display) && canEnhance({ width: natural, height: img.naturalHeight }) })
+    shown.push({ page, natural, display, enlarged: needsEnhance(natural, display), possible: canEnhance({ width: natural, height: img.naturalHeight }) })
   }
   return shown
 }
@@ -145,7 +145,7 @@ export function useWebEnhance({ chapterUrl, images, pages: visiblePages, imageFo
     let widest = 0
     for (const item of shown) {
       widest = Math.max(widest, item.display)
-      if (!item.enlarged) continue
+      if (!item.enlarged || !item.possible) continue
       anyNeeds = true
       if (enhanceStore.wants(chapterUrl, item.page)) wanted.push(item.page)
     }
@@ -229,7 +229,7 @@ export function useWebEnhance({ chapterUrl, images, pages: visiblePages, imageFo
     if (shown.length < pages.length) return null
     const enlarged = shown.filter((item) => item.enlarged)
     if (!enlarged.length) return 'native'
-    const states = enlarged.map((item) => enhanceStore.get(chapterUrl, item.page))
+    const states = enlarged.filter((item) => item.possible).map((item) => enhanceStore.get(chapterUrl, item.page))
     if (states.some((entry) => !entry || entry.status === 'pending' || (entry.status === 'ready' && !entry.image))) return 'enhancing'
     return states.some((entry) => entry?.status === 'ready') ? 'enhanced' : 'original'
     // version: re-evaluate when any page's state changes; sizeTick/measureTick: images load over time.
