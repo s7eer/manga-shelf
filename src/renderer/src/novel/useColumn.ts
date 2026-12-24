@@ -14,8 +14,6 @@ const AROUND = 3
 /** Chapters further away than this many windows are let go of. */
 const FAR = 3
 const IDLE_MS = 250
-/** So many pixels on or back make the bars leave or return. */
-const TRAVEL = 48
 
 /** Where reading is, for the bars. */
 export interface Reading {
@@ -34,8 +32,8 @@ interface Options {
   start: Place
   /** Changes with everything that makes the text run differently: letters, column, language. */
   layout: string
-  /** The person read on (1) or went back (-1) by a few lines. */
-  onTravel(way: 1 | -1): void
+  /** The text itself moved in the window, on (more than 0) or back; not what happens above it. */
+  onScrolled(by: number): void
   /** Words read since the last look; null after a jump. */
   onWords(words: number | null): void
   /** The end of a chapter was on screen, or was scrolled past. */
@@ -66,7 +64,7 @@ export interface ColumnControls {
  * not matter, as both are measured in the text and not in the window. The
  * browser's own anchoring is off (novel.css), so nothing is corrected twice.
  */
-export function useColumn({ viewport, flow, start, layout, onTravel, onWords, onEnd }: Options): ColumnControls {
+export function useColumn({ viewport, flow, start, layout, onScrolled, onWords, onEnd }: Options): ColumnControls {
   const [drawn, setDrawnState] = useState<ReadonlyMap<string, Drawn>>(() => new Map())
   const drawnNow = useRef(drawn)
   const setDrawn = useCallback((next: ReadonlyMap<string, Drawn>) => { drawnNow.current = next; setDrawnState(next) }, [])
@@ -77,10 +75,9 @@ export function useColumn({ viewport, flow, start, layout, onTravel, onWords, on
   const wanted = useRef<{ place: Place; y: number } | null>({ place: start, y: LINE })
   const columnRef = useRef<Column | null>(null)
   const glideRef = useRef<Glide | null>(null)
-  const travel = useRef(0)
   const read = useRef<{ key: string; words: number; all: number } | null>(null)
-  const latest = useRef({ flow, onTravel, onWords, onEnd })
-  latest.current = { flow, onTravel, onWords, onEnd }
+  const latest = useRef({ flow, onScrolled, onWords, onEnd })
+  latest.current = { flow, onScrolled, onWords, onEnd }
 
   // Heights that were measured with other letters say nothing any more.
   const measuredFor = useRef(layout)
@@ -114,7 +111,7 @@ export function useColumn({ viewport, flow, start, layout, onTravel, onWords, on
     const page = column()
     if (!root || !page || wanted.current) return
     correct()
-    const { flow: now, onTravel: travelled, onWords: words, onEnd: ended } = latest.current
+    const { flow: now, onScrolled: scrolled, onWords: words, onEnd: ended } = latest.current
     const height = root.clientHeight
     const before = jumped ? null : mark.current
     const place = page.at(LINE)
@@ -125,9 +122,7 @@ export function useColumn({ viewport, flow, start, layout, onTravel, onWords, on
 
     // How far the text itself moved: `correct` took out what chapters coming and going above it did.
     const moved = before ? line - before.line : 0
-    if (!before || Math.sign(moved) !== Math.sign(travel.current)) travel.current = 0
-    travel.current += moved
-    if (Math.abs(travel.current) > TRAVEL) { travelled(travel.current > 0 ? 1 : -1); travel.current = 0 }
+    if (moved) scrolled(moved)
     if (moved < 0 && root.scrollTop < height) now.before()
 
     const laid = now.laidOf(place.key)

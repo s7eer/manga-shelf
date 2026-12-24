@@ -126,7 +126,8 @@ function Work({ series }: { series: Series }) {
           {chapters.length > 8 && (
             <label className="field novel-search">
               <Icon name="find" size={18} />
-              <input type="search" dir="auto" value={query} placeholder="Find a chapter" aria-label="Find a chapter" data-testid="chapter-search" onChange={(event) => setQuery(event.target.value)} />
+              <input type="search" dir="auto" value={query} placeholder="Find a chapter" aria-label="Find a chapter" data-testid="chapter-search" onChange={(event) => setQuery(event.target.value)}
+                onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.closest('section')?.querySelector<HTMLElement>('[data-testid=found-chapters] .chapter-button')?.click() }} />
             </label>
           )}
         </div>

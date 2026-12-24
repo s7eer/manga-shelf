@@ -70,7 +70,7 @@ export function useNovelKeys(actions: NovelKeyActions): void {
     const listener = (event: KeyboardEvent): void => {
       const a = latest.current
       if (event.defaultPrevented || document.querySelector('dialog[open]')) return
-      const target = event.target as HTMLElement | null
+      const target = event.target instanceof Element ? event.target : null
       if (target && /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)) return
       if (event.altKey || event.metaKey) return
       const act = (run: () => void): void => { event.preventDefault(); run() }

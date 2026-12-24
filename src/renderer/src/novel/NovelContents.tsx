@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ComponentProps } from 'react'
+import { useEffect, useMemo, useRef, useState, type ComponentProps, type KeyboardEvent } from 'react'
 import { Icon } from '../components/icons'
 import { SeriesTitle } from '../components/common'
 import { ChapterSections } from './ChapterSections'
@@ -28,6 +28,19 @@ export function NovelContents({ open, title, onClose, onOpen, ...lists }: Props)
   useEffect(() => {
     if (open) ref.current?.querySelector('[aria-current]')?.scrollIntoView({ block: 'center' })
   }, [open])
+  const onKeyDown = (event: KeyboardEvent<HTMLElement>): void => {
+    const typing = event.target instanceof HTMLInputElement
+    if (event.key.toLowerCase() === 'c' && !typing && !event.ctrlKey) { event.preventDefault(); ref.current?.close(); return }
+    const rows = [...(ref.current?.querySelectorAll<HTMLElement>('.chapter-button, .novel-section > summary') ?? [])]
+    // Enter in the field opens the first chapter that was found.
+    if (event.key === 'Enter' && typing && query.trim()) { event.preventDefault(); rows[0]?.click(); return }
+    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
+    event.preventDefault()
+    const at = rows.indexOf(document.activeElement as HTMLElement)
+    // From the field the first step goes to the chapter being read, which is in view.
+    const here = rows.findIndex((row) => row.hasAttribute('aria-current'))
+    rows[at < 0 ? Math.max(0, here) : Math.min(rows.length - 1, Math.max(0, at + (event.key === 'ArrowDown' ? 1 : -1)))]?.focus()
+  }
   const count = lists.chapters.length
   const words = useMemo(() => `${count} ${count === 1 ? 'chapter' : 'chapters'}`, [count])
   return (
@@ -35,7 +48,7 @@ export function NovelContents({ open, title, onClose, onOpen, ...lists }: Props)
       onClose={(event) => { if (event.target === event.currentTarget) onClose() }}
       onClick={(event) => { if (event.target === event.currentTarget) ref.current?.close() }}>
       {open && (
-        <div className="novel-drawer-inner series-page">
+        <div className="novel-drawer-inner series-page" onKeyDown={onKeyDown}>
           <div className="dialog-head">
             <h2 id="novel-contents-title"><SeriesTitle title={title} /></h2>
             <button type="button" className="icon-button" aria-label="Close the contents" onClick={() => ref.current?.close()}>&#215;</button>

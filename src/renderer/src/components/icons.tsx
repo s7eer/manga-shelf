@@ -1,7 +1,6 @@
 /** Line icons drawn on a 24-unit grid; they take the colour of the text around them. */
 const PATHS = {
   home: 'M4 11 12 4l8 7v9h-5v-6H9v6H4z',
-  contents: 'M5 6h2M10 6h9M5 12h2M10 12h9M5 18h2M10 18h6',
   find: 'M10.500 4.500a6 6 0 1 0 0 12 6 6 0 0 0 0-12zM15 15l5 5',
   voice: 'M4 10v4h3l5 4V6L7 10zM15.500 9c1.300 1.700 1.300 4.300 0 6M18 6.500c2.600 3.200 2.600 7.800 0 11',
   pause: 'M8 5v14M16 5v14',
@@ -14,6 +13,7 @@ const PATHS = {
   single: 'M7 4h10v16H7z',
   scroll: 'M7 3h10v7H7zM7 13h10v8H7z',
   bookmark: 'M7 4h10v16l-5-4-5 4z',
+  list: 'M4 7h16M4 12h16M4 17h10',
   fullscreen: 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5',
   play: 'M8 5l11 7-11 7z',
   check: 'M5 12l5 5 9-10',

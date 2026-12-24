@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Icon } from '../components/icons'
 import { TranslateNote } from '../translate/TranslateNote'
+import type { NovelPanel } from './useBars'
 import type { NovelArabicControls } from './useNovelArabic'
 
 interface Props {
@@ -12,7 +13,6 @@ interface Props {
   previous: string | null
   next: string | null
   onChapter(step: 1 | -1): void
-  onContents(): void
   finding: boolean
   onFind(): void
   speaking: boolean
@@ -22,7 +22,7 @@ interface Props {
   voiceNote: ReactNode
   arabic: NovelArabicControls
   /** Which panel is open over the bar. */
-  panel: 'look' | 'voice' | null
+  panel: NovelPanel | null
   onLook(): void
   children: ReactNode
 }
@@ -46,7 +46,6 @@ export function NovelDock(props: Props) {
   return (
     <div className="reader-bottom novel-dock">
       {chapter(rtl ? 1 : -1)}
-      <button type="button" className="dock-button" id="novel-contents" title="Contents (C)" aria-haspopup="dialog" onClick={props.onContents}><Icon name="contents" /><span className="sr-only">Contents</span></button>
       <button type="button" className="dock-button" id="novel-find" title="Find in this chapter (Ctrl+F)" aria-pressed={props.finding} onClick={props.onFind}><Icon name="find" /><span className="sr-only">Find in this chapter</span></button>
       <div className="reader-center">
         {props.voiceKeys ?? <Seek percent={props.percent} rtl={rtl} onSeek={props.onSeek} />}

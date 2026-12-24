@@ -4,7 +4,6 @@ import type { Series } from '../../../shared/types'
 import { ShortcutHelp } from '../components/ShortcutHelp'
 import { cssVars, SeriesTitle } from '../components/common'
 import { ReaderBar } from '../reader/ReaderBar'
-import { useReaderChrome } from '../reader/useReaderChrome'
 import { useReaderSpace } from '../reader/useReaderSpace'
 import { useShortcutHelp } from '../reader/useShortcutHelp'
 import { readSet, useLibrary } from '../state/library'
@@ -25,6 +24,7 @@ import { PictureView } from './PictureView'
 import { COLUMN_WIDTH, DEFAULT_PREFS, SIZES, type NovelPrefs } from './prefs'
 import type { Hit } from './search'
 import { forgetTexts } from './texts'
+import { useBars, type NovelPanel } from './useBars'
 import { LINE, useColumn } from './useColumn'
 import { useFlow } from './useFlow'
 import { useNovelArabic } from './useNovelArabic'
@@ -54,13 +54,12 @@ export function NovelReader({ series, route, fullscreen, setFullscreen }: Props)
   const { back, stack } = useNav()
   const prefs = useNovelPrefs()
   const viewport = useRef<HTMLDivElement>(null)
-  const chrome = useReaderChrome(false)
+  const bars = useBars()
   const flow = useFlow(series, route.chapterKey)
   const space = useReaderSpace(viewport)
   const [contents, setContents] = useState(false)
   const [finding, setFinding] = useState(false)
-  /** Which options are open over the bar; the bar stays on screen as long as some are (chrome.viewOpen). */
-  const [options, setOptions] = useState<'look' | 'voice'>('look')
+  const contentsButton = useRef<HTMLButtonElement>(null)
   const [picture, setPicture] = useState<{ src: string; alt: string } | null>(null)
   const speaking = useRef(false)
   const { helpOpen, helpButtonRef, openHelp, hideHelp, restoreHelpFocus } = useShortcutHelp()
@@ -76,8 +75,7 @@ export function NovelReader({ series, route, fullscreen, setFullscreen }: Props)
   const column = useColumn({
     viewport, flow, layout,
     start: useMemo(() => placeOf(route.chapterKey, route.paragraph), []), // eslint-disable-line react-hooks/exhaustive-deps
-    // The bars leave while reading on, and come back when going back.
-    onTravel: (way) => { if (way > 0 && !chrome.viewOpen) chrome.hide(); else if (way < 0 && chrome.quiet) chrome.toggle() },
+    onScrolled: bars.scrolled,
     onWords: (words) => { if (words === null || speaking.current) paceNow.current?.forget(); else paceNow.current?.moved(words, performance.now()) },
     onEnd: (key) => markRead(series.id, key)
   })
@@ -155,10 +153,10 @@ export function NovelReader({ series, route, fullscreen, setFullscreen }: Props)
     return () => { root.removeEventListener('wheel', leave); root.removeEventListener('touchmove', leave) }
   }, [voice.on])
   const startVoice = (): void => {
-    if (voice.on) { voice.stop(); if (options === 'voice') chrome.setViewOpen(false); return }
+    bars.setPanel(null)
+    if (voice.on) { voice.stop(); return }
     const place = column.place()
     voice.start(place.key, place.start && textOf(place.key, 0) ? 0 : place.n)
-    chrome.setViewOpen(false)
   }
   // The other language: the voice goes on with the same paragraph in it.
   useEffect(() => { if (voice.on && voice.at && voice.state === 'playing') voice.start(voice.at.key, voice.at.n) }, [arabic.shown]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -232,8 +230,8 @@ export function NovelReader({ series, route, fullscreen, setFullscreen }: Props)
   const mark = (): void => { if (flow.laidOf(reading.key)) toggleBookmark(series.id, reading.key, reading.n, null) }
   const toggleFullscreen = useCallback(() => setFullscreen(!fullscreen), [fullscreen, setFullscreen])
   // Trouble with the voice is said at once; its options only when they are asked for.
-  const panel = chrome.viewOpen && (options === 'look' || voice.on) ? options : voice.on && voice.trouble ? 'voice' as const : null
-  const toggleOptions = (which: 'look' | 'voice'): void => { chrome.setViewOpen(panel !== which); setOptions(which) }
+  const panel: NovelPanel | null = bars.panel === 'voice' && !voice.on ? null : bars.panel ?? (voice.on && voice.trouble ? 'voice' : null)
+  const togglePanel = (which: NovelPanel): void => bars.setPanel(panel === which ? null : which)
 
   useNovelKeys({
     rtl, speaking: voice.on,
@@ -243,7 +241,7 @@ export function NovelReader({ series, route, fullscreen, setFullscreen }: Props)
     contents: () => setContents(true), find: () => setFinding(true), openHelp,
     escape: () => {
       if (finding) setFinding(false)
-      else if (chrome.viewOpen) chrome.setViewOpen(false)
+      else if (bars.panel) bars.setPanel(null)
       else if (fullscreen) setFullscreen(false)
       else back()
     }
@@ -263,7 +261,7 @@ export function NovelReader({ series, route, fullscreen, setFullscreen }: Props)
       const key = found?.paragraph.closest<HTMLElement>('[data-chapter]')?.dataset.chapter
       if (found && key) { setAway(false); voice.start(key, Number(found.paragraph.dataset.n), found.letter); return }
     }
-    chrome.toggle()
+    bars.toggle()
   }
 
   /* ---------- finding ---------- */
@@ -294,7 +292,7 @@ export function NovelReader({ series, route, fullscreen, setFullscreen }: Props)
   const previousEntry = stack[stack.length - 2]?.route
   const backLabel = previousEntry?.name === 'shelf' ? series.title : previousEntry?.name === 'source-manga' ? 'the work' : 'Library'
   return (
-    <div className={`reader novel-reader${fullscreen ? ' is-fullscreen' : ''}${chrome.quiet ? ' is-quiet' : ''}`} data-paper={prefs.paper} data-speaking={voice.on || undefined} onPointerUp={backToText}
+    <div className={`reader novel-reader${fullscreen ? ' is-fullscreen' : ''}${bars.quiet ? ' is-quiet' : ''}`} data-paper={prefs.paper} data-speaking={voice.on || undefined} onPointerUp={backToText}
       style={cssVars({
         '--novel-size': `${prefs.size}px`, '--novel-line': prefs.line, '--novel-column': `${Math.round(width)}px`,
         '--novel-latin': faces.latin.family, '--novel-arabic': faces.arabic.family, '--novel-arabic-scale': faces.arabic.scale
@@ -304,6 +302,7 @@ export function NovelReader({ series, route, fullscreen, setFullscreen }: Props)
         titleId="novel-title" title={<bdi>{item?.chapter.label ?? ''}</bdi>} detail={<SeriesTitle title={series.title} />}
         hintId="reader-hint" hint="Scroll to read. The next chapter follows under this one."
         fullscreen={fullscreen} onFullscreen={toggleFullscreen}
+        chapters={{ open: contents, buttonRef: contentsButton, onToggle: () => setContents(true) }}
         bookmarked={bookmarked} onBookmark={mark}
         helpOpen={helpOpen} helpButtonRef={helpButtonRef} onHelp={openHelp}
       />
@@ -328,16 +327,16 @@ export function NovelReader({ series, route, fullscreen, setFullscreen }: Props)
       <NovelDock
         rtl={rtl} percent={reading.percent} left={item?.laid ? timeLeft(reading.left, pace.wordsPerMinute) : ''} onSeek={seek}
         previous={flow.beside(reading.key, -1)?.label ?? null} next={flow.beside(reading.key, 1)?.label ?? null} onChapter={goChapter}
-        onContents={() => setContents(true)} finding={finding} onFind={() => setFinding((on) => !on)}
+        finding={finding} onFind={() => setFinding((on) => !on)}
         voiceKeys={voice.on && !voice.trouble ? <VoiceKeys voice={voice} /> : null}
         voiceNote={voice.on && away ? <button type="button" className="link-button" onClick={() => follow(true)}>Go to the sentence</button> : voice.on ? voiceSays(voice) : null}
-        speaking={voice.on} onVoice={() => { if (voice.on) toggleOptions('voice'); else startVoice() }}
-        arabic={arabic} panel={panel} onLook={() => toggleOptions('look')}
+        speaking={voice.on} onVoice={() => { if (voice.on) togglePanel('voice'); else startVoice() }}
+        arabic={arabic} panel={panel} onLook={() => togglePanel('look')}
       >
         <NovelLook open={panel === 'look'} prefs={prefs} onChange={(change: Partial<NovelPrefs>) => setNovelPrefs(change)} onSize={size}
           arabic={arabic.donePages > 0 && !arabic.already ? arabic.shown : null} onArabic={arabic.show}
           more={arabic.donePages > 0 && !arabic.working && (
-            <button type="button" className="reader-control small" id="translate-again" onClick={() => { chrome.setViewOpen(false); arabic.again() }} title="Throws this chapter's translation away and makes a new one.">Translate this chapter again</button>
+            <button type="button" className="reader-control small" id="translate-again" onClick={() => { bars.setPanel(null); arabic.again() }} title="Throws this chapter's translation away and makes a new one.">Translate this chapter again</button>
           )} />
         {panel === 'voice' && <VoicePanel voice={voice} />}
       </NovelDock>

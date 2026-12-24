@@ -220,7 +220,7 @@ try {
   await page.fill('[data-testid=contents-search]', '4')
   await page.waitForSelector('[data-testid=found-chapters]')
   ok(await page.locator('#novel-contents-dialog .chapter-row').count() === 1, 'the contents are searched as one types')
-  await page.click('#novel-contents-dialog [data-chapter="4"]')
+  await page.keyboard.press('Enter')
   await page.waitForFunction(() => document.querySelector('#novel-title').textContent === 'الفصل 4')
   await still()
   ok(await page.evaluate(() => document.querySelector('.novel-chapter[data-chapter="4"]').getBoundingClientRect().top) === 0, 'and open the chapter at its beginning')
