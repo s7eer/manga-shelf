@@ -12,6 +12,7 @@ const path = resolve(userData, 'library.json')
 const setState = (page, mode) => {
   const l = JSON.parse(readFileSync(path, 'utf8'))
   l.readerPrefs = { mode, fit: 'height', zoom: 1 }
+  delete l.series[0].view // the suites before this one chose a view for it
   l.progress[l.series[0].id] = { chapterKey: '37', page, variant: null, updatedAt: Date.now() }
   writeFileSync(path, JSON.stringify(l, null, 1))
 }
