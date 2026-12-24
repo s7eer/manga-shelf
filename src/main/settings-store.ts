@@ -1,5 +1,5 @@
-import { existsSync, renameSync } from 'node:fs'
-import { join } from 'node:path'
+import { existsSync, readdirSync, renameSync } from 'node:fs'
+import { basename, dirname, join } from 'node:path'
 import { normalizeDownloadFolders, type DownloadFolder } from '../shared/download-folders'
 import { normalizeTitle } from '../shared/online'
 import type { AppSettings, WindowSettings } from '../shared/types'
@@ -127,7 +127,16 @@ function validSettings(raw: unknown): raw is Record<string, unknown> {
   return true
 }
 
-const parseSettings = (text: string): { settings: AppSettings; key?: string; token?: string } | null => {
+/**
+ * What the file holds and this version did not take over: settings of a newer version. Kept as they are
+ * and written back, but never shown to the window: one of them could be a secret this version does not know.
+ */
+function unknownSettings(raw: Record<string, unknown>, settings: AppSettings): Record<string, unknown> {
+  const rest = Object.entries(raw).filter(([name]) => !(name in settings) && name !== 'comicVineKey' && name !== 'anilistToken')
+  return JSON.stringify(rest).length > 256 * 1024 ? {} : Object.fromEntries(rest)
+}
+
+const parseSettings = (text: string): { settings: AppSettings; unknown: Record<string, unknown>; key?: string; token?: string } | null => {
   let raw: unknown
   try {
     raw = JSON.parse(text)
@@ -135,7 +144,8 @@ const parseSettings = (text: string): { settings: AppSettings; key?: string; tok
     return null
   }
   if (!validSettings(raw)) return null
-  return { settings: normalizeSettings(raw), key: keyBlob(raw), token: tokenBlob(raw) }
+  const settings = normalizeSettings(raw)
+  return { settings, unknown: unknownSettings(raw, settings), key: keyBlob(raw), token: tokenBlob(raw) }
 }
 
 export const isValidSettingsText = (text: string): boolean => parseSettings(text) !== null
@@ -143,6 +153,7 @@ export const isValidSettingsText = (text: string): boolean => parseSettings(text
 interface SettingsBackup {
   text: string
   settings: AppSettings
+  unknown: Record<string, unknown>
   key?: string
   token?: string
 }
@@ -157,8 +168,12 @@ export class SettingsStore {
   private settings = defaults()
   private comicVineKey: string | undefined
   private anilistToken: string | undefined
+  /** Settings of a newer version, written back with every change. */
+  private unknown: Record<string, unknown> = {}
   /** A transient read failure means the file must not be overwritten. */
   private blocked = false
+  /** The file and every copy of it were damaged: everything is as at the first start. */
+  private lost = false
 
   constructor(directory: string) {
     this.file = join(directory, 'settings.json')
@@ -181,20 +196,18 @@ export class SettingsStore {
       return this.get()
     }
 
-    if (text.trim() === '') {
-      // A zero-length file is a power-cut artefact; prefer the previous copy.
-      this.quarantine()
-      return this.recoverFromBackup()
-    }
-
-    const parsed = parseSettings(text)
+    const parsed = text.trim() === '' ? null : parseSettings(text)
     if (!parsed) {
+      // Also a zero-length file, which a power cut leaves behind: the previous copy is better.
       console.error('settings.json was damaged; keeping it aside')
       this.quarantine()
-      return this.recoverFromBackup()
+      const recovered = this.recoverFromBackup()
+      this.lost = !existsSync(this.file)
+      return recovered
     }
 
     this.settings = parsed.settings
+    this.unknown = parsed.unknown
     this.comicVineKey = parsed.key
     this.anilistToken = parsed.token
     this.blocked = false
@@ -205,15 +218,24 @@ export class SettingsStore {
     const backup = this.loadBackup()
     if (backup) {
       this.settings = backup.settings
+      this.unknown = backup.unknown
       this.comicVineKey = backup.key
       this.anilistToken = backup.token
       this.restore(backup.text)
       return this.get()
     }
     this.settings = defaults()
+    this.unknown = {}
     this.comicVineKey = undefined
     this.anilistToken = undefined
     return this.get()
+  }
+
+  /** What the person should hear about their settings, once. */
+  takeNotice(): string | undefined {
+    if (!this.lost) return undefined
+    this.lost = false
+    return 'Your settings were damaged and are back to how they were at first. Choose your folders again in Settings, Library.'
   }
 
   get(): AppSettings {
@@ -357,6 +379,7 @@ export class SettingsStore {
   setComicVineKeyBlob(blob: string | null): void {
     if (blob !== null && !keyBlob({ comicVineKey: blob })) throw new Error('Invalid key data')
     this.save(this.settings, blob)
+    if (blob === null) this.forgetInCopies('comicVineKey')
   }
 
   hasAniListToken(): boolean {
@@ -371,6 +394,23 @@ export class SettingsStore {
   setAniListTokenBlob(blob: string | null): void {
     if (blob !== null && !tokenBlob({ anilistToken: blob })) throw new Error('Invalid AniList login data')
     this.save(this.settings, this.comicVineKey ?? null, blob)
+    if (blob === null) this.forgetInCopies('anilistToken')
+  }
+
+  /** Signing out means everywhere: the older copies of this file still hold what was signed in with. */
+  private forgetInCopies(name: 'anilistToken' | 'comicVineKey'): void {
+    const own = basename(this.file)
+    for (const copy of readdirSync(dirname(this.file)).filter((file) => file.startsWith(`${own}.`) && !file.endsWith('.tmp'))) {
+      const path = join(dirname(this.file), copy)
+      try {
+        const text = readTextWithRetry(path)
+        // By its text, not its structure: a damaged copy that was kept aside holds it as well.
+        const clean = text.replace(new RegExp(`("${name}"\\s*:\\s*")[^"]*`, 'g'), '$1')
+        if (clean !== text) writeTextDurablySync(path, clean, { backup: false })
+      } catch (error) {
+        console.error('A copy of the settings could not be cleared of a sign-in', path, error)
+      }
+    }
   }
 
   /** Client id of the reader's AniList app; digits only. null removes it. */
@@ -449,6 +489,7 @@ export class SettingsStore {
   ): AppSettings {
     if (this.blocked) throw new Error('Settings are temporarily unavailable because the settings file is in use.')
     const stored = {
+      ...this.unknown,
       ...next,
       ...(comicVineKey ? { comicVineKey } : {}),
       ...(anilistToken ? { anilistToken } : {})

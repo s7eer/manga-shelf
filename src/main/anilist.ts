@@ -155,7 +155,8 @@ export class AniListClient {
   /** Serialize requests and keep `minIntervalMs` between starts (the AniList rate limit). */
   private withSlot<T>(work: () => Promise<T>, signal?: AbortSignal): Promise<T> {
     const run = this.chain.then(async () => {
-      const waitMs = this.lastStart + this.minIntervalMs - this.now()
+      // Never longer than the gap itself: a clock that was set back in between would hold every request for hours.
+      const waitMs = Math.min(this.minIntervalMs, this.lastStart + this.minIntervalMs - this.now())
       if (waitMs > 0) await this.pause(waitMs, signal)
       if (signal?.aborted) throw new LookupError('cancelled')
       this.lastStart = this.now()
@@ -405,6 +406,9 @@ export interface AniListServiceOptions {
   onError?: (error: unknown) => void
 }
 
+/** The longest pause before an unsent update is tried again. */
+const LONGEST_WAIT_MS = 30 * 60 * 1000
+
 /** AniList lookups and the optional progress queue. */
 export class AniListService {
   readonly provider = ANILIST_PROVIDER
@@ -591,7 +595,11 @@ export class AniListService {
 
   /** A connected account changed (or null on disconnect). Queue entries for another account are dropped. */
   setAccount(accountId: number | null): void {
-    if (this.sync.accountId === accountId) return
+    if (this.sync.accountId === accountId) {
+      // Connected again with the same account: what was waiting for it can go.
+      if (accountId !== null) void this.flush()
+      return
+    }
     this.sync.accountId = accountId
     if (accountId === null) {
       // Disconnect: never send the old queue to a later account. Synced progress is
@@ -784,10 +792,11 @@ export class AniListService {
 
   private schedule(ms: number): void {
     if (this.timer) clearTimeout(this.timer)
+    // A timer of more than 24 days fires at once, and would do so again and again.
     this.timer = setTimeout(() => {
       this.timer = undefined
       void this.flush()
-    }, Math.max(0, ms))
+    }, Math.min(LONGEST_WAIT_MS, Math.max(0, ms)))
     this.timer.unref?.()
   }
 
@@ -802,7 +811,7 @@ export class AniListService {
   }
 
   private backoff(attempts: number): number {
-    return Math.min(30 * 60 * 1000, this.retryBaseMs * 2 ** Math.max(0, attempts - 1))
+    return Math.min(LONGEST_WAIT_MS, this.retryBaseMs * 2 ** Math.max(0, attempts - 1))
   }
 
   /** Send every due queue entry. Safe to call often; only one run happens at a time. */
@@ -813,8 +822,9 @@ export class AniListService {
     try {
       for (;;) {
         const now = this.now()
+        // No pause is ever longer than the longest one: a time beyond it was written while the clock was wrong.
         const due = this.sync.queue
-          .filter((entry) => entry.nextAt <= now)
+          .filter((entry) => entry.nextAt <= now || entry.nextAt > now + LONGEST_WAIT_MS)
           .sort((a, b) => a.nextAt - b.nextAt)[0]
         if (!due) {
           const waiting = [...this.sync.queue].sort((a, b) => a.nextAt - b.nextAt)[0]
@@ -827,6 +837,8 @@ export class AniListService {
           this.sync.lastError = 'unauthorized'
           this.persistSync()
           this.emit()
+          // Nothing changes until the person connects again: without this it was tried, and written down, every second.
+          nextWait = LONGEST_WAIT_MS
           break
         }
         const accountId = this.getAccountId()

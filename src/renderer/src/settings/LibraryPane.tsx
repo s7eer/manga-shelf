@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { DOWNLOAD_LAYOUT_LABELS, type DownloadFolderStatus } from '../../../shared/download-folders'
 import type { AppSettings } from '../../../shared/types'
 import { hasBackend, useLibrary } from '../state/library'
+import { LibraryCopies } from './LibraryCopies'
 import { Item, SaveError, SwitchItem, useSaving } from './parts'
 
 /** Where manga comes from: watched folders, and looking series up online. */
@@ -85,6 +86,7 @@ export function LibraryPane() {
           </p>
         )}
       </Item>
+      <LibraryCopies />
     </div>
   )
 }

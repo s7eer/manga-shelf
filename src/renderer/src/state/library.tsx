@@ -16,6 +16,7 @@ import { mergeVariantLists, withUpscaledVariant } from '../../../shared/variants
 import { showNotice, type NoticeAction } from '../components/Notices'
 import { presentError } from '../../../shared/errors'
 import { seriesVolumes, volumesWithoutCover, type Volume } from '../../../shared/volumes'
+import { betterKind, isNovel, type KnownKind } from '../../../shared/kinds'
 import { isShelved, lookupNumbers, lookupTitle, mergeWebChapters, nameFromUrl, sameChapters, type WebWorkInfo } from '../../../shared/web-series'
 import { setKnownThumbnails, setPageCountListener, clearFailedThumbnails } from '../pdf/thumbnails'
 import { openOnlineReview } from './online-review'
@@ -54,6 +55,8 @@ export interface LibraryActions {
   /** The reader opened a downloaded chapter: it is no longer marked new. */
   markChapterSeen(seriesId: string, chapterKey: string): void
   updateSeries(id: string, patch: Partial<Omit<Series, 'id'>>): void
+  /** Somebody or something says what this work is; the surer answer stays (see kinds.ts). */
+  learnKind(id: string, fresh: KnownKind): void
   rescanSeries(id: string, scan: ScanResult, options?: RescanOptions): { added: number; removed: number }
   /** Point a series whose folder moved at a fresh scan (same chapter files are merged). */
   relocateSeries(id: string, scan: ScanResult): void
@@ -129,6 +132,8 @@ interface LibraryContextValue extends LibraryActions {
   useRecoveryBackup(): Promise<void>
   /** Legacy empty library: accept the empty shelf. */
   keepEmptyLibrary(): Promise<void>
+  /** Put an older copy of the library in its place. What is open now is saved first and kept as a copy. */
+  goBackToCopy(id: string): Promise<void>
   openLibraryFolder(): void
   missingSeries: ReadonlySet<string>
   /** Progress of "Find online info for all series", or the last summary (null before it runs). */
@@ -162,6 +167,9 @@ export interface RescanOptions {
 function mergeChapters(old: Chapter[], scan: ScanResult, options: RescanOptions = {}): Chapter[] {
   const byFile = new Map<string, { pageCount?: number; widePages?: number[] }>()
   const byExternal = new Map<string, { pageCount?: number; widePages?: number[] }>()
+  /** The chapter itself: by its file, or by its number when the file was renamed. */
+  const chapterByFile = new Map(old.map((chapter) => [chapter.file, chapter]))
+  const chapterByKey = new Map(old.map((chapter) => [chapter.key, chapter]))
   for (const chapter of old) {
     byFile.set(chapter.file, chapter)
     for (const variant of chapter.variants) {
@@ -170,6 +178,7 @@ function mergeChapters(old: Chapter[], scan: ScanResult, options: RescanOptions 
     }
   }
   const drop = new Set((options.dropVariantNames ?? []).map((name) => name.trim().toLowerCase()).filter(Boolean))
+  const scannedFiles = new Set(scan.chapters.map((chapter) => chapter.file))
   const merged = scan.chapters.map((chapter) => {
     const cached = byFile.get(chapter.file)
     const variants = chapter.variants.map((variant): Variant => {
@@ -183,7 +192,8 @@ function mergeChapters(old: Chapter[], scan: ScanResult, options: RescanOptions 
     // Editions outside the series root (upscaled chapters, configured edition folders)
     // are not all visible to a folder scan. Dropping a configured label that the scan
     // did not find is what makes a disconnected edition fall back to the main file.
-    const oldChapter = old.find((item) => item.file === chapter.file)
+    const renamed = chapterByKey.get(chapter.key)
+    const oldChapter = chapterByFile.get(chapter.file) ?? (renamed && !scannedFiles.has(renamed.file) ? renamed : undefined)
     const kept = mergeVariantLists(variants, oldChapter?.variants).filter((variant) => {
       const label = variant.name.toLowerCase()
       if (!drop.has(label)) return true
@@ -191,17 +201,15 @@ function mergeChapters(old: Chapter[], scan: ScanResult, options: RescanOptions 
     })
     return {
       ...chapter,
-      pageCount: cached?.pageCount,
-      widePages: cached?.widePages,
+      pageCount: (cached ?? oldChapter)?.pageCount,
+      widePages: (cached ?? oldChapter)?.widePages,
       variants: kept
     }
   })
   // Downloaded chapters live outside the series folder, so a scan of that folder
   // cannot see them. Keep them; only the download watcher adds or changes them.
-  const external = old.filter((chapter) =>
-    chapter.absolutePath
-    && !scan.chapters.some((scanned) => scanned.key === chapter.key || scanned.file === chapter.file)
-  )
+  const scannedKeys = new Set(scan.chapters.map((chapter) => chapter.key))
+  const external = old.filter((chapter) => chapter.absolutePath && !scannedKeys.has(chapter.key) && !scannedFiles.has(chapter.file))
   if (!external.length) return merged
   return [...merged, ...external].sort((a, b) => {
     const an = Number.isFinite(a.number) ? a.number : Number.POSITIVE_INFINITY
@@ -395,6 +403,16 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     void runSave()
   }, [runSave])
 
+  const goBackToCopy = useCallback(async (id: string) => {
+    for (let tries = 0; tries < 100 && !blocked.current && savedRevision.current !== revision.current; tries++) {
+      void runSave()
+      await sleep(50)
+    }
+    if (!blocked.current && savedRevision.current !== revision.current) throw new Error('Your latest changes could not be saved, so nothing was changed.')
+    await window.mangaShelf.goBackToLibraryCopy(id)
+    finishRecoveryChoice()
+  }, [runSave, finishRecoveryChoice])
+
   // The quit-time save failed and the user chose to keep the app open. Make
   // the in-window save-error notice visible so Retry is one click away.
   useEffect(() => {
@@ -472,7 +490,8 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         ...(volumeMap && options?.volumeMapSource ? { volumeMapSource: options.volumeMapSource } : {}),
         ...(aliases.length ? { aliases } : {}),
         ...(options?.downloadSource ? { downloadSource: { ...options.downloadSource } } : {}),
-        ...(customCovers && Object.keys(customCovers).length ? { customCovers: { ...customCovers } } : {})
+        ...(customCovers && Object.keys(customCovers).length ? { customCovers: { ...customCovers } } : {}),
+        ...(scan.suggestedKind ? { workKind: { kind: scan.suggestedKind, from: 'file' as const } } : {})
       }
       update((lib) => ({ ...lib, series: [...lib.series, series] }))
       return series
@@ -524,8 +543,20 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     updateSeries(id, patch) {
       mapSeries(id, (series) => ({ ...series, ...patch }))
     },
+    learnKind(id, fresh) {
+      mapSeries(id, (series) => {
+        const workKind = betterKind(series.workKind, fresh)
+        return workKind === series.workKind || (workKind?.kind === series.workKind?.kind && workKind?.from === series.workKind?.from) ? series : { ...series, workKind }
+      })
+    },
     rescanSeries(id, scan, options) {
       const before = latest.current.series.find((s) => s.id === id)
+      // A folder that is empty all of a sudden is a drive or a copy in trouble: its chapters, their
+      // places and enlarged editions stay, and the work says that its folder is not there.
+      if (!scan.chapters.length && before?.chapters.some((chapter) => !chapter.absolutePath)) {
+        markSeriesMissing(id, true)
+        return { added: 0, removed: 0 }
+      }
       const oldFiles = new Set(before?.chapters.map((c) => c.file) ?? [])
       const newFiles = new Set(scan.chapters.map((c) => c.file))
       const dropVariantNames = [
@@ -697,6 +728,8 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       const series = latest.current.series.find((entry) => entry.id === seriesId)
       if (!series) return { applied: false, message: 'This series is no longer in your library.' }
       if (!hasBackend()) return { applied: false, message: 'AniList looks up online, which needs the desktop app.' }
+      // A novel often has the title of its manga: AniList would answer with the wrong work.
+      if (isNovel(series)) return { applied: false, message: 'AniList is only asked about manga.' }
       const folderName = folderNameOf(series.rootPath)
       const hasCustomCovers = !!series.customCovers && Object.keys(series.customCovers).length > 0
       let result
@@ -752,7 +785,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       if (!hasBackend()) return
       for (const series of latest.current.series) {
         const metadata = series.anilist
-        if (!metadata || metadata.noSync) continue
+        if (!metadata || metadata.noSync || isNovel(series)) continue
         const readKeys = latest.current.read[series.id] ?? []
         if (!readKeys.length) continue
         void window.mangaShelf.queueAniListProgress({
@@ -864,7 +897,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     for (const series of library.series) {
       const metadata = series.anilist
       if (!metadata) continue
-      if (metadata.noSync) {
+      if (metadata.noSync || isNovel(series)) {
         anilistSignatures.current.delete(series.id)
         continue
       }
@@ -927,7 +960,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
           await sleep(50)
           series = latest.current.series.find((entry) => entry.id === seriesId)
         }
-        if (!series) continue
+        if (!series || isNovel(series)) continue
         const result = await exclusiveLookup(() => runSeriesOnline(seriesId, pipelineContext))
         const current = latest.current.series.find((entry) => entry.id === seriesId)
         if (!current) continue // removed while looking it up
@@ -1261,6 +1294,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     startEmptyLibrary,
     useRecoveryBackup,
     keepEmptyLibrary,
+    goBackToCopy,
     openLibraryFolder,
     missingSeries,
     bulkLookup,
@@ -1268,7 +1302,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     downloadMatch,
     resolveDownloadMatch,
     ...actions
-  }), [library, ready, loadError, retryLoad, saveError, retrySave, storageNotice, recovery, startEmptyLibrary, useRecoveryBackup, keepEmptyLibrary, openLibraryFolder, missingSeries, bulkLookup, findOnlineInfoForAll, downloadMatch, resolveDownloadMatch, actions])
+  }), [library, ready, loadError, retryLoad, saveError, retrySave, storageNotice, recovery, startEmptyLibrary, useRecoveryBackup, keepEmptyLibrary, goBackToCopy, openLibraryFolder, missingSeries, bulkLookup, findOnlineInfoForAll, downloadMatch, resolveDownloadMatch, actions])
   return <LibraryContext.Provider value={value}>{children}</LibraryContext.Provider>
 }
 

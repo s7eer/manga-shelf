@@ -1,0 +1,72 @@
+import { useEffect, useState } from 'react'
+import type { LibraryCopy } from '../../../shared/types'
+import { plural } from '../components/common'
+import { showNotice } from '../components/Notices'
+import { hasBackend, useLibrary } from '../state/library'
+import { Item, SaveError, useSaving } from './parts'
+
+const WHY: Record<LibraryCopy['why'], string> = {
+  recent: 'a little earlier',
+  day: 'before that day’s changes',
+  update: 'before an update',
+  replaced: 'before you went back to a copy'
+}
+
+const count = (number: number, word: string): string => plural(number, word).replace(/^\d+/, number.toLocaleString('en-US'))
+const dayOf = (at: number): string => new Date(at).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })
+const timeOf = (at: number): string => new Date(at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
+
+/** The older copies of the library. Choosing one asks first; what is there now is kept as a copy. */
+export function LibraryCopyList() {
+  const { goBackToCopy } = useLibrary()
+  const [copies, setCopies] = useState<LibraryCopy[] | null>(null)
+  const [chosen, setChosen] = useState<string | null>(null)
+  const { saving, error, save } = useSaving()
+  useEffect(() => {
+    if (hasBackend()) void save(async () => setCopies(await window.mangaShelf.listLibraryCopies()))
+  }, [save])
+
+  const goBack = (copy: LibraryCopy) => save(async () => {
+    await goBackToCopy(copy.id)
+    showNotice(`Your library is as it was on ${dayOf(copy.savedAt)}. What you had before is in the list of copies.`)
+  })
+
+  return (
+    <div className="set-copies" data-testid="library-copies-list">
+      {copies === null && !error && <p className="micro" role="status">Looking for copies&#8230;</p>}
+      {copies?.length === 0 && <p className="micro">There is no older copy yet. The first one is made the next time something changes.</p>}
+      {copies?.map((copy) => (
+        <div className="set-folder" key={copy.id} data-testid="library-copy" data-why={copy.why}>
+          <div>
+            <p className="set-copy-day">{dayOf(copy.savedAt)}, {timeOf(copy.savedAt)}</p>
+            <p className="micro">{count(copy.works, 'work')} &#183; {count(copy.chapters, 'chapter')} &#183; {WHY[copy.why]}</p>
+          </div>
+          {chosen !== copy.id
+            ? <button type="button" className="reader-control small" disabled={saving} data-testid="library-copy-choose" onClick={() => setChosen(copy.id)}>Go back to this</button>
+            : (
+              <div className="set-confirm" role="group" aria-label="Confirm going back to this copy">
+                <p>Your shelf, reading places and marks will be as they were then. What you have now is kept as a copy, so you can come back. Your manga files are not touched.</p>
+                <div className="set-check">
+                  <button type="button" className="button" disabled={saving} data-testid="library-copy-confirm" onClick={() => void goBack(copy)}>{saving ? 'Going back…' : 'Go back'}</button>
+                  <button type="button" className="reader-control" disabled={saving} onClick={() => setChosen(null)}>Cancel</button>
+                </div>
+              </div>
+            )}
+        </div>
+      ))}
+      <SaveError error={error} />
+    </div>
+  )
+}
+
+/** The place of the copies in Settings, Library. They are read only when somebody wants to see them. */
+export function LibraryCopies() {
+  const [open, setOpen] = useState(false)
+  return (
+    <Item title="Go back to an older copy" testId="library-copies"
+      text="Manga Shelf keeps copies of your library: one for each of the last days, and one from before each update. They help when something was removed by mistake or a list looks wrong."
+      side={<button type="button" className="reader-control" disabled={!hasBackend()} aria-expanded={open} data-testid="show-library-copies" onClick={() => setOpen(!open)}>{open ? 'Hide copies' : 'Show copies'}</button>}>
+      {open && <LibraryCopyList />}
+    </Item>
+  )
+}

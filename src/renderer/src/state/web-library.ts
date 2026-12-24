@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef } from 'react'
 import type { SourceChapter } from '../../../shared/sources'
 import type { Chapter, Series } from '../../../shared/types'
+import { isNovel } from '../../../shared/kinds'
 import { webChapterKey } from '../../../shared/web-series'
 import type { Route } from './nav'
 import { hasBackend, useLibrary } from './library'
@@ -13,8 +14,9 @@ const GAP_MS = 1_500
 const STALE_MS = 6 * 60 * 60_000
 const STALE_ON_OPEN_MS = 10 * 60_000
 
-/** Where a chapter of any series opens: the reader for files, or the reader for sites. */
+/** Where a chapter of any series opens: the reader for files, the reader for sites, or the one for novels. */
 export function readRoute(series: Series, chapterKey: string, page: number, variant: string | null): Route {
+  if (isNovel(series)) return { name: 'novel', seriesId: series.id, chapterKey, paragraph: page }
   const chapter = series.web && series.chapters.find((entry) => entry.key === chapterKey)
   return series.web && chapter
     ? { name: 'source-reader', sourceId: series.web.sourceId, mangaUrl: series.web.url, chapterUrl: chapter.file, page }

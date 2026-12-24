@@ -12,6 +12,12 @@ export type Route =
   | { name: 'settings'; section?: SettingsSection }
   | { name: 'source-manga'; sourceId: SourceId; url: string }
   | { name: 'source-reader'; sourceId: SourceId; mangaUrl: string; chapterUrl: string; page: number }
+  /** A novel's chapter, from a file or a site; `paragraph` starts at 1 (kept in Progress.page). */
+  | { name: 'novel'; seriesId: string; chapterKey: string; paragraph: number }
+
+/** A page of its own over the whole window: it handles Escape and full screen itself. */
+export const isReading = (route: Route): boolean =>
+  route.name === 'reader' || route.name === 'source-reader' || route.name === 'novel'
 
 export interface Entry {
   id: number

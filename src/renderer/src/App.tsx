@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useLibrary, hasBackend } from './state/library'
 import { useWebShelfUpdates } from './state/web-library'
-import { useNav } from './state/nav'
+import { isReading, useNav } from './state/nav'
 import { clearMotion, DOOR, play, prefersReducedMotion } from './state/motion'
 import { LibraryView } from './views/LibraryView'
 import { SeriesView } from './views/SeriesView'
@@ -10,6 +10,7 @@ import { SettingsView } from './views/SettingsView'
 import { SourcesView } from './views/SourcesView'
 import { SourceMangaView } from './views/SourceMangaView'
 import { SourceReaderView } from './views/SourceReaderView'
+import { NovelView } from './views/NovelView'
 import { AddDialog, OnlineReviewDialog, AniListPickerDialog } from './components/Dialogs'
 import { BooksIcon } from './components/common'
 import { DownloadMatchDialog } from './components/DownloadMatchDialog'
@@ -68,7 +69,7 @@ export function App() {
       if (firstRender.current) { firstRender.current = false; return }
       if (prefersReducedMotion()) return
       // The reader is fixed to the window; a moving ancestor would drag it along.
-      if (entry.route.name === 'reader' || entry.route.name === 'source-reader') {
+      if (isReading(entry.route)) {
         play(section, [{ opacity: 0 }, { opacity: 1 }], { duration: 160 })
         return
       }
@@ -87,7 +88,7 @@ export function App() {
   // Esc goes back (the reader handles its own keys).
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || event.defaultPrevented || entry.route.name === 'reader' || entry.route.name === 'source-reader') return
+      if (event.key !== 'Escape' || event.defaultPrevented || isReading(entry.route)) return
       if (document.querySelector('dialog[open]')) return
       if (stack.length > 1) { event.preventDefault(); back() }
     }
@@ -137,6 +138,7 @@ export function App() {
       fullscreen={fullscreen} setFullscreen={setFullscreen}
     />
   )
+  else if (route.name === 'novel') view = <NovelView key={entry.id} route={route} fullscreen={fullscreen} setFullscreen={setFullscreen} />
   else view = <ReaderView key={entry.id} route={route} fullscreen={fullscreen} setFullscreen={setFullscreen} />
 
   const backLabel = route.name === 'source-manga' ? 'Sites' : 'Library'
@@ -157,7 +159,7 @@ export function App() {
     (updateStatus.kind === 'ready' || updateStatus.kind === 'available') && !updateStatus.dismissed
 
   return (
-    <div className={`shell${fullscreen && (route.name === 'reader' || route.name === 'source-reader') ? ' is-fullscreen' : ''}`}>
+    <div className={`shell${fullscreen && isReading(route) ? ' is-fullscreen' : ''}`}>
       <Rail
         section={inSources ? 'sources' : route.name === 'settings' ? 'settings' : 'library'}
         onLogo={() => {

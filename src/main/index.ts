@@ -1,10 +1,11 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, net, safeStorage, screen, session, shell } from 'electron'
 import { randomUUID } from 'node:crypto'
-import { promises as fsp, watch, type FSWatcher } from 'node:fs'
+import { promises as fsp } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve, sep } from 'node:path'
 import { installProtocol, registerScheme } from './protocol'
 import { LibraryStore, parseStoredLibrary, prepareLibraryForSave, directoryExists } from './library-store'
+import { dataFolderProblem } from './data-folder'
 import { cleanupStorage } from './fs-safe'
 import { isValidSettingsText, mostlyVisible, SettingsStore } from './settings-store'
 import { scanEditionFolder, scanFolder } from './scanner'
@@ -13,6 +14,8 @@ import { ThumbnailStore } from './thumbnails'
 import { CoverStore } from './covers'
 import { listPages } from './pages'
 import { AutoImporter } from './auto-import'
+import { watchFolder, type FolderWatch } from './folder-watch'
+import { FolderLookout } from './folder-lookout'
 import { detectDownloadLayout, DownloadWatcher } from './download-watch'
 import { OnlineLookup, classifyError } from './lookup'
 import { fixtureFetcher } from './lookup-fixtures'
@@ -23,7 +26,8 @@ import { createSourceConnectors } from './sources'
 import { SourceService } from './sources/service'
 import { PageBrowser } from './sources/page-browser'
 import { SiteManager } from './sites'
-import { isPublicHost, registerSiteIpc } from './site-ipc'
+import { registerSiteIpc } from './site-ipc'
+import { SiteNetwork } from './site-network'
 import { SourceDownloadManager } from './source-downloads'
 import type { SourceId } from '../shared/sources'
 import { isPathInside, resolveUpscalerLocation, UpscalerEngine } from './upscaler'
@@ -32,6 +36,7 @@ import { EnhanceCache } from './enhance-cache'
 import { prepareCover } from './cover-image'
 import { OpenBookStore } from './open-book'
 import { registerTranslation } from './translate-ipc'
+import { registerNovelIpc } from './novel-ipc'
 import { DEFAULT_TRANSLATE_PREFS } from '../shared/translate-prefs'
 import { isScreen, screenClass, type ScreenHeight } from '../shared/upscale-size'
 import { EnhanceManager } from './enhance'
@@ -81,11 +86,7 @@ const externalLinksEnabled = process.env.MANGA_SHELF_OPEN_EXTERNAL !== 'off' || 
 const fakeSite = app.isPackaged ? undefined : process.env.MANGA_SHELF_FAKE_SITE || undefined
 
 /** Requests of the web sources. MANGA_SHELF_SOURCES_OFF keeps offline suites and an offline launch off the network. */
-const siteFetch = async (url: string, init: RequestInit): Promise<Response> => {
-  if (fakeSite && /(?:^|-)fake-site\.com$/.test(new URL(url).hostname)) return net.fetch(url.replace(/^https:\/\/[^/]+/, fakeSite), { method: init.method, body: init.body, signal: init.signal, cache: 'no-store' })
-  if (process.env.MANGA_SHELF_SOURCES_OFF === '1') throw new TypeError('fetch failed', { cause: { code: 'ENOTFOUND' } })
-  return net.fetch(url, { ...init, cache: 'no-store' })
-}
+const siteNetwork = new SiteNetwork({ fakeSite, offline: process.env.MANGA_SHELF_SOURCES_OFF === '1', homeSites: () => siteManager?.homeSites() ?? [] })
 
 function envNumber(name: string, fallback: number): number {
   const raw = process.env[name]
@@ -125,7 +126,7 @@ let anilist: AniListService
 let anilistClient: AniListClient
 let sourceService: SourceService
 let siteManager: SiteManager
-const pageBrowser = new PageBrowser()
+const pageBrowser = new PageBrowser(siteNetwork.guard.allows)
 let sourceDownloads: SourceDownloadManager
 const downloads = new Map<string, AbortController>()
 let upscaler: UpscalerEngine
@@ -148,7 +149,9 @@ let saveFailureDialogOpen = false
 const allowedRoots = new Set<string>()
 /** Root folders of the series in the library (allowedRoots also holds folders scanned but not added). */
 const libraryRoots = new Set<string>()
-const rootWatchers = new Map<string, { watcher: FSWatcher; rootPath: string; timer?: NodeJS.Timeout }>()
+const rootWatchers = new Map<string, { watcher: FolderWatch; rootPath: string; timer?: NodeJS.Timeout }>()
+/** The library whose folders are watched, and those folders, whether they are there or not. */
+let tracked: { library: Library; roots: Map<string, string> } | null = null
 
 const rootKey = (path: string) => {
   const full = resolve(path).toLowerCase()
@@ -221,33 +224,35 @@ const trackRoots = (library: Library) => {
   if (!watchFolders) return
   for (const [key, rootPath] of roots) {
     if (rootWatchers.has(key)) continue
-    try {
-      const watcher = watch(rootPath, { recursive: false, persistent: false }, () => {
-        const tracked = rootWatchers.get(key)
-        if (!tracked) return
-        clearTimeout(tracked.timer)
-        tracked.timer = setTimeout(() => {
-          tracked.timer = undefined
-          if (mainWindow && !mainWindow.isDestroyed()) {
-            mainWindow.webContents.send('library:folder-changed', tracked.rootPath)
-          }
-        }, 1500)
-      })
-      watcher.on('error', (error) => {
-        const tracked = rootWatchers.get(key)
-        if (tracked?.watcher === watcher) {
-          clearTimeout(tracked.timer)
-          rootWatchers.delete(key)
-        }
-        watcher.close()
-        console.error('Folder watch failed', rootPath, error)
-      })
-      rootWatchers.set(key, { watcher, rootPath })
-    } catch (error) {
-      console.error('Could not watch folder', rootPath, error)
+    const tell = () => {
+      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('library:folder-changed', rootPath)
     }
+    const watcher = watchFolder(rootPath, () => {
+      const tracked = rootWatchers.get(key)
+      if (!tracked) return
+      clearTimeout(tracked.timer)
+      tracked.timer = setTimeout(tell, 1500)
+    }, () => {
+      // The folder is gone: the shelf looks at it once and marks the series.
+      clearTimeout(rootWatchers.get(key)?.timer)
+      rootWatchers.delete(key)
+      tell()
+      folderLookout.watch()
+    })
+    if (watcher) rootWatchers.set(key, { watcher, rootPath })
   }
+  tracked = { library, roots }
+  folderLookout.watch()
 }
+/** A drive that is plugged in after the start, or comes back, is noticed here: nothing else can watch a folder that is not there. */
+const folderLookout: FolderLookout = new FolderLookout({
+  unwatched: () => [...(tracked?.roots ?? [])].filter(([key]) => !rootWatchers.has(key)).map(([, rootPath]) => rootPath),
+  changed: (folders) => {
+    if (tracked) trackRoots(tracked.library)
+    for (const rootPath of folders) if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('library:folder-changed', rootPath)
+  },
+  everyMs: envNumber('MANGA_SHELF_LOOK_AGAIN_MS', 15_000)
+})
 const isAllowedFile = (path: string) => {
   const full = resolve(path).toLowerCase()
   for (const root of allowedRoots) if (full.startsWith(root)) return true
@@ -834,7 +839,7 @@ function registerIpc({ updates, openRelease }: UpdateRuntime): void {
         library: loaded.library,
         thumbnails: thumbnails.list(),
         missingSeries: await missingSeriesFor(loaded.library),
-        notice: loaded.notice,
+        notice: [loaded.notice, settings.takeNotice()].filter(Boolean).join(' ') || undefined,
         recovery: loaded.recovery
       }
     } catch (error) {
@@ -909,6 +914,16 @@ function registerIpc({ updates, openRelease }: UpdateRuntime): void {
     }
   })
 
+  ipcMain.handle('library:copies', () => store.listCopies())
+  ipcMain.handle('library:go-back', (_event, id: unknown) => {
+    if (typeof id !== 'string') throw new Error('No copy was chosen.')
+    try {
+      trackRoots(store.goBackTo(id))
+    } catch (error) {
+      throw new Error(describeError(error))
+    }
+  })
+
   ipcMain.handle('library:open-folder', async () => {
     const error = await shell.openPath(store.directory)
     if (error) throw new Error(error)
@@ -977,7 +992,6 @@ function registerIpc({ updates, openRelease }: UpdateRuntime): void {
   })
 
   ipcMain.handle('upscaler:status', () => upscaler.detectUpscaler())
-  ipcMain.handle('upscale:start', (_event, job: unknown) => upscaler.start(job))
   ipcMain.handle('upscale:cancel', (_event, id: unknown) => (typeof id === 'string' ? upscaleJobs.cancel(id) : false))
 
   /* Chapter upscaling: queue, settings, PDF page bridge. */
@@ -1480,7 +1494,9 @@ function registerSourceIpc(): void {
 const hasInstanceLock = app.requestSingleInstanceLock()
 
 if (!hasInstanceLock) {
-  // A second shortcut click belongs to the window that is already open.
+  // A second shortcut click belongs to the window that is already open. The lock also fails when nothing can be written at all.
+  const problem = dataFolderProblem(userDataPath)
+  if (problem) dialog.showErrorBox('Manga Shelf cannot open', problem)
   app.quit()
 } else {
   app.on('second-instance', () => focusMainWindow())
@@ -1517,7 +1533,7 @@ if (!hasInstanceLock) {
       } catch (error) {
         console.error('Could not clean up old storage files', error)
       }
-      store = new LibraryStore(userData)
+      store = new LibraryStore(userData, { appVersion: app.getVersion() })
       thumbnails = new ThumbnailStore(join(userData, 'thumbnails'))
       covers = new CoverStore(join(userData, 'covers'))
       // Test hook: answer online lookups from recorded files instead of the network.
@@ -1570,7 +1586,7 @@ if (!hasInstanceLock) {
       })
       // MANGA_SHELF_SOURCES_OFF keeps offline suites and an offline launch off the network.
       const siteOptions = {
-        fetch: siteFetch,
+        fetch: siteNetwork.fetch,
         minIntervalMs: envNumber('MANGA_SHELF_SOURCES_MIN_INTERVAL_MS', 350),
         backoffMs: envNumber('MANGA_SHELF_SOURCES_BACKOFF_MS', 1500),
         timeoutMs: envNumber('MANGA_SHELF_SOURCES_TIMEOUT_MS', 20_000)
@@ -1580,7 +1596,7 @@ if (!hasInstanceLock) {
         file: join(userData, 'sites.json'),
         service: sourceService,
         connector: { ...siteOptions, maxRetries: 1, ...(process.env.MANGA_SHELF_SOURCES_OFF === '1' ? {} : { render: pageBrowser.render }) },
-        isPublicHost: fakeSite ? async () => true : isPublicHost,
+        isPublicHost: fakeSite ? async () => true : (host) => siteNetwork.guard.allows(`https://${host}`),
       })
       // Chapter downloads from web sources: pages are written into the chosen
       // download folder, where the download watcher imports them like any download.
@@ -1631,6 +1647,7 @@ if (!hasInstanceLock) {
         getModel: upscaleModelConfig,
         engine: upscaler,
         requestPdfPage: requestRendererPdfPage,
+        trash: (path) => shell.trashItem(path),
         onJobs: (jobs) => {
           for (const win of BrowserWindow.getAllWindows()) {
             if (!win.isDestroyed()) win.webContents.send('upscale:jobs', jobs)
@@ -1662,6 +1679,17 @@ if (!hasInstanceLock) {
       ipcMain.handle('open-book:load', (_event, seriesId: unknown) => openBook.load(seriesId))
       ipcMain.handle('open-book:save', (_event, seriesId: unknown, pages: unknown) => openBook.save(seriesId, pages))
       const fakeAi = { claude: process.env.MANGA_SHELF_FAKE_CLAUDE, chatgpt: process.env.MANGA_SHELF_FAKE_CODEX }
+      // Novels: each part is filled in by its own module (novel/files.ts, SourceService, novel/translate.ts).
+      const notYet = { ok: false, error: 'not-found', message: 'Novels cannot be opened yet.' } as const
+      registerNovelIpc(ipcMain, () => ({
+        pickFiles: async () => [],
+        readFile: async () => notYet,
+        readSite: async () => notYet,
+        translate: async () => ({ ok: false, reason: 'failed', message: notYet.message }),
+        cancel: () => {},
+        loadTranslation: async () => null,
+        saveTranslation: async () => {}
+      }))
       stopTranslation = registerTranslation({
         userData,
         isAllowedFile,
@@ -1720,6 +1748,7 @@ if (!hasInstanceLock) {
   })
 
   app.on('before-quit', () => {
+    folderLookout.stop()
     enhance?.cancel()
     stopTranslation?.()
     anilist?.quit()

@@ -40,7 +40,8 @@ function statusText(status: UpdateStatus): string {
   }
 }
 
-function UpdateAction({ status }: { status: UpdateStatus }) {
+/** `next`: it is what the screen is for, not one offer among others. */
+function UpdateAction({ status, next = false }: { status: UpdateStatus; next?: boolean }) {
   if (status.kind !== 'ready' && status.kind !== 'available') return null
   const act = () => {
     const work = status.kind === 'ready' ? window.mangaShelf.restartForUpdate() : window.mangaShelf.openUpdateRelease()
@@ -49,9 +50,25 @@ function UpdateAction({ status }: { status: UpdateStatus }) {
       : 'Could not open the release page. Try again in a moment.'))
   }
   return (
-    <button type="button" className="reader-control small" onClick={act}>
+    <button type="button" className={next ? 'button' : 'reader-control small'} onClick={act}>
       {status.kind === 'ready' ? 'Restart now' : 'Open release page'}
     </button>
+  )
+}
+
+/** For somebody who cannot go on without the update: one button that gets it, and what is happening. */
+export function UpdateNeeded({ status }: { status: UpdateStatus }) {
+  const busy = status.kind === 'checking' || status.kind === 'downloading'
+  const there = status.kind === 'ready' || status.kind === 'available'
+  const text = status.kind === 'up-to-date' ? 'No newer version was found. Try again later.' : status.kind === 'idle' ? '' : statusText(status)
+  return (
+    <div className="fatal-actions" data-testid="update-needed">
+      {there ? <UpdateAction status={status} next /> : (
+        <button type="button" className="button" id="get-update" disabled={busy || status.kind === 'disabled'}
+          onClick={() => { void window.mangaShelf.checkForUpdate().catch(() => showNotice('Could not check for updates. Try again in a moment.')) }}>Get the update</button>
+      )}
+      <p className="fatal-text" role="status">{text}</p>
+    </div>
   )
 }
 

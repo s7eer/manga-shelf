@@ -13,6 +13,18 @@ extraResources:
     # The tool's sample pictures and video are not needed.
     filter: ['**/*', '!input*.jpg', '!*.mp4', '!vcomp140d.dll']
 asar: true
+# Switches inside the exe. They close the ways for another program to run its own code under Manga Shelf's
+# name: started as plain Node, with NODE_OPTIONS or --inspect, or with an app.asar that was changed.
+# Playwright's electron.launch needs --inspect, so the packaged app is tested over the window's own debugging
+# port instead (tests/e2e/packaged-smoke.mjs).
+electronFuses:
+  runAsNode: false
+  enableNodeOptionsEnvironmentVariable: false
+  enableNodeCliInspectArguments: false
+  onlyLoadAppFromAsar: true
+  enableEmbeddedAsarIntegrityValidation: true
+  grantFileProtocolExtraPrivileges: false
+  enableCookieEncryption: true
 publish:
   provider: github
   owner: s7eer

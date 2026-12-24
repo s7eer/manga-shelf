@@ -10,12 +10,11 @@ import type {
   EnhanceReply,
   EnhanceRequest,
   Library,
+  LibraryCopy,
   LoadResult,
   MangaShelfApi,
   PageList,
   ScanResult,
-  UpscaleJob,
-  UpscaleJobResult,
   UpscaleJobState,
   UpscalePdfPageRequest,
   UpscaleProgress,
@@ -27,6 +26,7 @@ import type { DownloadChapter, DownloadFolderStatus, DownloadSeriesEvent, Downlo
 import type { ComicVineStatus, CoverDownloadProgress, CoverDownloadResult, LookupResult, OnlineSearch } from '../shared/online'
 import type { AniListProgressInput, AniListQuery, AniListSearchResult, AniListStatus, AniListSyncState } from '../shared/anilist'
 import type { OpenBookPages } from '../shared/open-book'
+import type { NovelText, NovelTranslateReply, NovelTranslation } from '../shared/novel'
 import type { TranslatePrefs } from '../shared/translate-prefs'
 import type { ChapterTranslation, TranslateReply, TranslationSample, TranslatorStatus } from '../shared/translate'
 import type { SiteCheck, SiteInfo, SiteStep, SiteStepState } from '../shared/sites'
@@ -46,6 +46,8 @@ const api: MangaShelfApi = {
   startEmptyLibrary: () => ipcRenderer.invoke('library:start-empty') as Promise<string>,
   useRecoveryBackup: () => ipcRenderer.invoke('library:use-recovery-backup') as Promise<void>,
   keepEmptyLibrary: () => ipcRenderer.invoke('library:keep-empty') as Promise<void>,
+  listLibraryCopies: () => ipcRenderer.invoke('library:copies') as Promise<LibraryCopy[]>,
+  goBackToLibraryCopy: (id) => ipcRenderer.invoke('library:go-back', id) as Promise<void>,
   openLibraryFolder: () => ipcRenderer.invoke('library:open-folder') as Promise<void>,
   onFinalSaveFailed: (listener) => {
     const handler = (_event: unknown, message: string) => listener(message)
@@ -144,7 +146,6 @@ const api: MangaShelfApi = {
     return () => ipcRenderer.removeListener('anilist:sync', handler)
   },
   getUpscalerStatus: () => ipcRenderer.invoke('upscaler:status') as Promise<UpscalerStatus>,
-  startUpscale: (job: UpscaleJob) => ipcRenderer.invoke('upscale:start', job) as Promise<UpscaleJobResult>,
   cancelUpscale: (id: string) => ipcRenderer.invoke('upscale:cancel', id) as Promise<boolean>,
   onUpscaleProgress: (listener) => {
     const handler = (_event: unknown, progress: UpscaleProgress) => listener(progress)
@@ -197,6 +198,12 @@ const api: MangaShelfApi = {
   cancelTranslation: () => ipcRenderer.send('translate:cancel'),
   loadOpenBook: (seriesId) => ipcRenderer.invoke('open-book:load', seriesId) as Promise<OpenBookPages | null>,
   saveOpenBook: (seriesId, pages) => ipcRenderer.invoke('open-book:save', seriesId, pages) as Promise<void>,
+  pickNovelFiles: () => ipcRenderer.invoke('novel:pick') as Promise<ScanResult[]>,
+  readNovelChapter: (ref) => ipcRenderer.invoke('novel:chapter', ref) as Promise<LookupResult<NovelText>>,
+  translateNovel: (request) => ipcRenderer.invoke('novel:translate', request) as Promise<NovelTranslateReply>,
+  cancelNovelTranslation: () => ipcRenderer.send('novel:translate-cancel'),
+  loadNovelTranslation: (key) => ipcRenderer.invoke('novel:translation-load', key) as Promise<NovelTranslation | null>,
+  saveNovelTranslation: (key, translation) => ipcRenderer.invoke('novel:translation-save', key, translation) as Promise<void>,
   loadTranslationSample: () => ipcRenderer.invoke('translate:load-sample') as Promise<TranslationSample | null>,
   saveTranslationSample: (sample) => ipcRenderer.invoke('translate:save-sample', sample) as Promise<void>,
   listSources: () => ipcRenderer.invoke('sources:list') as Promise<SourceInfo[]>,

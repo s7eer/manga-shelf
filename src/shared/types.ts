@@ -7,6 +7,8 @@ import type { ComicVineStatus, CoverDownloadProgress, CoverDownloadResult, Looku
 import type { SourceApi, FollowedWork } from './sources'
 import type { SiteApi } from './sites'
 import type { WebOrigin } from './web-series'
+import type { KnownKind, WorkKind } from './kinds'
+import type { NovelRef, NovelText, NovelTranslateReply, NovelTranslateRequest, NovelTranslation } from './novel'
 import type {
   DownloadChapter,
   DownloadFolder,
@@ -18,8 +20,8 @@ import type {
 export type ReadingDirection = 'rtl' | 'ltr'
 export type ReaderMode = 'spread' | 'single' | 'vertical'
 export type FitMode = 'height' | 'width' | 'original'
-/** How a chapter is stored: a PDF file, a CBZ/ZIP archive of images, or a folder of images. */
-export type ChapterKind = 'pdf' | 'zip' | 'images'
+/** How a chapter is stored: a PDF file, an archive of images, a folder of images, or text (a novel: see novel.ts). */
+export type ChapterKind = 'pdf' | 'zip' | 'images' | 'text'
 
 /** An alternate file for the same chapter (e.g. a colour edition). */
 export interface Variant {
@@ -104,6 +106,8 @@ export interface Series {
   anilist?: AniListMetadata
   /** Read straight from a site: rootPath and every chapter's `file` are web addresses. */
   web?: WebOrigin
+  /** Manga, manhwa, novel...: what it is and who said so. Absent = not known yet (see kinds.ts). */
+  workKind?: KnownKind
 }
 
 export interface CoverCandidate {
@@ -168,6 +172,8 @@ export interface ScanResult {
   chapters: ScannedChapter[]
   /** A known default volume map for this folder, if any. */
   suggestedVolumeMap: number[] | null
+  /** What the files themselves say: an e-book is a novel. */
+  suggestedKind?: WorkKind
 }
 
 export interface LoadResult {
@@ -185,8 +191,21 @@ export interface LoadResult {
   recovery?: LibraryRecoveryInfo
 }
 
+/** An older copy of the library, as the list in Settings shows it. */
+export interface LibraryCopy {
+  id: string
+  /** When the library was saved like this (ms). */
+  savedAt: number
+  works: number
+  chapters: number
+  /** From minutes ago, from before a day's first change, from before an update, or from before going back to a copy. */
+  why: 'recent' | 'day' | 'update' | 'replaced'
+}
+
 export interface LibraryRecoveryInfo {
   blocked: true
+  /** The library is whole, but a newer Manga Shelf saved it: only the update can open it. */
+  newer?: true
   /** Folder holding the damaged files (inside userData). */
   folder: string
   /** A complete sentence the recovery screen can show as-is. */
@@ -464,6 +483,10 @@ export interface MangaShelfApi extends SourceApi, SiteApi {
   useRecoveryBackup(): Promise<void>
   /** Legacy empty library: accept the empty shelf (writes the intentional-empty marker). */
   keepEmptyLibrary(): Promise<void>
+  /** Older copies of the library, the newest first. */
+  listLibraryCopies(): Promise<LibraryCopy[]>
+  /** Put an older copy in place of the library; what is there now is kept as a copy. Load the library again afterwards. */
+  goBackToLibraryCopy(id: string): Promise<void>
   /** Open userData in Explorer so the user can inspect the kept files. */
   openLibraryFolder(): Promise<void>
   /** The quit-time save failed and the window stays open; show the save-error notice. */
@@ -566,8 +589,6 @@ export interface MangaShelfApi extends SourceApi, SiteApi {
   onAniListSync(listener: (state: AniListSyncState) => void): () => void
 
   getUpscalerStatus(): Promise<UpscalerStatus>
-  /** Resolves when the whole job finishes (or is cancelled). Progress arrives via onUpscaleProgress. */
-  startUpscale(job: UpscaleJob): Promise<UpscaleJobResult>
   cancelUpscale(id: string): Promise<boolean>
   onUpscaleProgress(listener: (progress: UpscaleProgress) => void): () => void
 
@@ -616,6 +637,14 @@ export interface MangaShelfApi extends SourceApi, SiteApi {
   /** The last pages read of a work, as Home shows them. */
   loadOpenBook(seriesId: string): Promise<OpenBookPages | null>
   saveOpenBook(seriesId: string, pages: OpenBookPages): Promise<void>
+  /* Novels (see novel.ts). */
+  /** Let the person choose book files (.epub, .txt); each becomes a scan like a folder's. */
+  pickNovelFiles(): Promise<ScanResult[]>
+  readNovelChapter(ref: NovelRef): Promise<LookupResult<NovelText>>
+  translateNovel(request: NovelTranslateRequest): Promise<NovelTranslateReply>
+  cancelNovelTranslation(): void
+  loadNovelTranslation(key: string): Promise<NovelTranslation | null>
+  saveNovelTranslation(key: string, translation: NovelTranslation): Promise<void>
   loadTranslationSample(): Promise<TranslationSample | null>
   saveTranslationSample(sample: TranslationSample): Promise<void>
 }

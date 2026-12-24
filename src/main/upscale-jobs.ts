@@ -17,6 +17,7 @@ import { readEntry } from './zip'
 import { imageSize } from '../shared/image-size'
 import { factorFor, isScreen, type ScreenHeight } from '../shared/upscale-size'
 import { isPathInside } from './upscaler'
+import { chooseFolder, freeFolder, isFree, isOwnFolder, isResultFolder, workFolderOf } from './upscale-folders'
 
 /**
  * Chapter upscaling queue: finds the source chapter in the library, extracts
@@ -78,6 +79,8 @@ export interface UpscaleJobManagerOptions {
   requestPdfPage?: (request: UpscalePdfPageRequest) => Promise<{ pageCount: number; png: Uint8Array }>
   onJobs?: (jobs: UpscaleJobState[]) => void
   onProgress?: (progress: UpscaleProgress) => void
+  /** Moves the older edition of a chapter to the Recycle Bin. Without it, or when it fails, the older one stays beside the new one. */
+  trash?: (path: string) => Promise<void>
   /** free space of the volume holding a folder. */
   freeBytes?: (path: string) => Promise<number>
   /** Test/automation hook: wait before a job starts. */
@@ -117,7 +120,7 @@ export function planUpscaleFolders(
   const root = resolve(outputRoot)
   const seriesDir = join(root, safeFolderName(seriesTitle, 'Series'))
   const outputDir = join(seriesDir, safeFolderName(chapterLabel, `Chapter ${chapterKey}`))
-  const workDir = join(seriesDir, '.upscaling', jobId)
+  const workDir = workFolderOf(outputDir, jobId)
   return {
     outputRoot: root,
     seriesDir,
@@ -175,9 +178,8 @@ export function normalizeUpscaleJobs(raw: unknown): StoredUpscaleJob[] {
     const sourcePath = text('sourcePath')
     const outputRoot = text('outputRoot')
     const outputDir = text('outputDir')
-    const workDir = text('workDir')
     if (!seriesId || !chapterKey || !seriesTitle || !chapterLabel) continue
-    if (!isAbsolute(sourcePath) || !isAbsolute(outputRoot) || !isAbsolute(outputDir) || !isAbsolute(workDir)) continue
+    if (!isAbsolute(sourcePath) || !isAbsolute(outputRoot) || !isAbsolute(outputDir) || !isResultFolder(outputRoot, outputDir)) continue
     const kind = item.sourceKind === 'images' || item.sourceKind === 'zip' ? item.sourceKind : 'pdf'
     const model: UpscalerModel = item.model === 'realesrgan-x4plus-anime' ? 'realesrgan-x4plus-anime' : 'realesr-animevideov3'
     const rawScale = num('scale')
@@ -209,7 +211,8 @@ export function normalizeUpscaleJobs(raw: unknown): StoredUpscaleJob[] {
       sourcePageCount: status === 'done' ? pageCount ?? sourcePageCount : sourcePageCount,
       outputRoot,
       outputDir,
-      workDir,
+      // Everything in this folder is deleted when the job ends: worked out here, never taken from the file.
+      workDir: workFolderOf(outputDir, id),
       model,
       scale,
       ...(isScreen(item.screen) && { screen: item.screen }),
@@ -439,7 +442,11 @@ export class UpscaleJobManager {
     )
 
     const id = randomUUID()
-    const plan = planUpscaleFolders(outputRoot, series.title, chapter.label, chapter.key, id)
+    const outputDir = await chooseFolder(library, {
+      outputRoot, seriesId, chapterKey,
+      seriesName: safeFolderName(series.title, 'Series'), chapterName: safeFolderName(chapter.label, `Chapter ${chapter.key}`),
+      waiting: this.jobs.filter((job) => job.status !== 'failed')
+    })
     const stamp = this.now()
     const job: StoredUpscaleJob = {
       id,
@@ -451,8 +458,8 @@ export class UpscaleJobManager {
       sourcePath,
       sourcePageCount: pageCount,
       outputRoot,
-      outputDir: plan.outputDir,
-      workDir: plan.workDir,
+      outputDir,
+      workDir: workFolderOf(outputDir, id),
       model,
       scale,
       ...(screen && { screen }),
@@ -693,7 +700,7 @@ export class UpscaleJobManager {
       }
       // A cancel that arrives just before the finished folder is published still wins.
       if (controller.signal.aborted || this.cancelRequested.has(job.id)) throw new CancelledError()
-      await replaceDirectory(plan.engineOutputDir, job.outputDir)
+      await this.publish(job, plan.engineOutputDir)
       job.status = 'done'
       job.stage = undefined
       job.pageCount = inputs.length
@@ -734,6 +741,21 @@ export class UpscaleJobManager {
       this.persistNow()
       this.broadcastNow()
     }
+  }
+
+  /** Puts the finished pages in their place. Only an older edition of the same chapter makes room for them. */
+  private async publish(job: StoredUpscaleJob, pages: string): Promise<void> {
+    const { trash, readLibrary } = this.options
+    if (trash && !(await isFree(job.outputDir))) {
+      try {
+        if (isOwnFolder(readLibrary(), job.outputDir, job)) await trash(job.outputDir)
+      } catch (error) {
+        console.error('The older enlarged pages could not be moved to the Recycle Bin', error)
+      }
+    }
+    job.outputDir = await freeFolder(job.outputDir)
+    await fsp.rmdir(job.outputDir).catch(() => {}) // An empty folder would stand in the way.
+    await fsp.rename(pages, job.outputDir)
   }
 
   private async extractPages(
@@ -913,12 +935,6 @@ function describeJobError(error: unknown): string {
   if (code === 'EBUSY') return 'This file is in use by another program. Try again in a moment.'
   if (error instanceof Error && error.message) return error.message
   return messageOf(error)
-}
-
-/** Replace the final edition folder with the finished work output. */
-async function replaceDirectory(source: string, target: string): Promise<void> {
-  await fsp.rm(target, { recursive: true, force: true })
-  await fsp.rename(source, target)
 }
 
 /** Remove a job's scratch folder (and the now-empty hidden parent). */
