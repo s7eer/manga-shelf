@@ -6,6 +6,7 @@ export interface FoundWork {
   key: string
   title: string
   thumbnail: string | null
+  novel: boolean
   /** Where it was found, in the order the sites are listed. */
   places: SourceMangaSummary[]
 }
@@ -28,9 +29,10 @@ export function mergeResults(query: string, order: SourceId[], answers: Partial<
     const answer = answers[id]
     if (!answer || 'failed' in answer) continue
     answer.items.forEach((item, index) => {
-      const key = nameKey(item.title) || item.url
+      // The novel and the manga of one name are two works.
+      const key = `${nameKey(item.title) || item.url}${item.kind === 'novel' ? ' novel' : ''}`
       const work = works.get(key)
-      if (!work) works.set(key, { key, title: item.title, thumbnail: item.thumbnail, places: [item], rank: relevance(item.title, query), at: index })
+      if (!work) works.set(key, { key, title: item.title, thumbnail: item.thumbnail, novel: item.kind === 'novel', places: [item], rank: relevance(item.title, query), at: index })
       else if (!work.places.some((place) => place.sourceId === item.sourceId)) {
         work.places.push(item)
         work.thumbnail ??= item.thumbnail

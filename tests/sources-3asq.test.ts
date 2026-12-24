@@ -141,6 +141,24 @@ const CHAPTER_HTML = `
 <img src="https://3asq.online/wp-content/uploads/WP-manga/data/manga_1/aaa/p-01.png" class="wp-manga-chapter-img" alt="duplicate">
 </div></body>`
 
+describe('3asq newest chapters', () => {
+  /** A card as the site prints it (seen in December 2026): a team's badge first, then the work's own link. */
+  const card = (badge: string) => `<div class="page-item-detail manga"><div class="item-thumb"><a href="https://3asq.online/manga/silver-road/" title="Silver Road"><img data-src="https://3asq.online/wp-content/uploads/silver-175x238.jpg"></a></div>
+    <div class="item-summary"><div class="post-title font-title"><h3 class="h5">${badge}<a href="https://3asq.online/manga/silver-road/">Silver Road</a></h3></div>
+    <div class="list-chapter"><div class="chapter-item "><span class="chapter font-meta"><a href="https://3asq.online/manga/silver-road/15/" class="btn-link"> 15 </a></span><span class="post-on font-meta"><span class="timediff"><i>منذ 5 ساعات</i></span><span class="views"><i></i> 18</span></span></div>
+    <div class="chapter-item "><span class="chapter font-meta"><a href="https://3asq.online/manga/silver-road/14/" class="btn-link"> 14 </a></span><span class="post-on font-meta"><span class="timediff"><i>18 ديسمبر، 2026</i></span></span></div></div></div></div>`
+  const now = Date.parse('2026-12-24T00:00:00Z')
+  const newest = async (html: string) => (await new ThreeAsqConnector({ fetch: async (url) => new Response(url.endsWith('/manga/') ? html : ''), minIntervalMs: 0, backoffMs: 0, now: () => now }).browse(1)).items
+
+  it('are read with their time', async () => {
+    expect(await newest(card(''))).toMatchObject([{ title: 'Silver Road', latestChapter: 'Chapter 15', latestAt: now - 5 * 3_600_000 }])
+  })
+  it('a badge of a team does not hide the work', async () => {
+    const items = await newest(card('<a href="https://as-scans.net/" target="_self"><span class="manga-title-badges custom"><span class="text">AS SCANS</span></span></a>'))
+    expect(items.map((item) => item.url)).toEqual(['https://3asq.online/manga/silver-road/'])
+  })
+})
+
 describe('3asq browse', () => {
   it('parses catalog items with titles, urls and the largest cover variant', async () => {
     const connector = new ThreeAsqConnector(connectorOptions(fakeFetch([{ match: /\/manga\/$/, body: CATALOG_HTML }])))
@@ -346,6 +364,12 @@ describe('3asq resilience', () => {
 })
 
 describe('SourceService', () => {
+  it('says what went wrong on a site, not what it would mean for a title that is looked up', async () => {
+    const service = new SourceService({ connectors: [new ThreeAsqConnector(connectorOptions(fakeFetch([])))] })
+    // Everything there answers "404".
+    expect(await service.chapterPages('3asq', 'https://3asq.online/manga/silver-road/9/')).toEqual({ ok: false, error: 'not-found', message: 'The site does not have this page any more.' })
+    expect(await service.details('nobody' as never, 'https://site.test/')).toMatchObject({ ok: false, message: 'The site does not have this page any more.' })
+  })
   const minimalDetails = {
     sourceId: '3asq' as const,
     url: 'https://3asq.online/manga/one-piece/',

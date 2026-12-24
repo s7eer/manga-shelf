@@ -1,6 +1,6 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
 import {
   isDownloadChapterFile,
@@ -12,8 +12,14 @@ import {
   matchDownloadSeries,
   normalizeAliases,
   normalizeDownloadFolders,
+  REMOVED_WORK,
+  removedNow,
+  takesDownloads,
+  wasRemoved,
+  workKey,
   type DownloadSeriesRef
 } from '../src/shared/download-folders'
+import { scanDownloadFolder } from '../src/main/download-scan'
 import { detectDownloadLayout } from '../src/main/download-watch'
 
 describe('download chapter names', () => {
@@ -99,8 +105,41 @@ describe('matching downloads to library series', () => {
     expect(matchDownloadSeries('Tokyo Ghoul', library, { tokyoghoul: 'missing' })).toEqual({ kind: 'exact', seriesId: 'tg' })
   })
 
-  it('uses a single similar title without asking', () => {
-    expect(matchDownloadSeries('Frieren', library)).toEqual({ kind: 'similar', seriesId: 'frieren' })
+  it('asks about a title that is only similar, even when there is just one', () => {
+    expect(matchDownloadSeries('Frieren', library)).toEqual({ kind: 'ambiguous', candidates: [library[3]], similar: true })
+  })
+
+  it('never puts another work into a series whose name is part of its own', () => {
+    // Real titles beside a real library: each of them was poured into the series on the right.
+    const shelf: DownloadSeriesRef[] = ['Tokyo Ghoul:re', "JoJo's Bizarre Adventure - Part 8 - Jojolion", 'Jujutsu Kaisen', 'Berserk'].map((title, index) => ({ id: `s${index}`, title, rootPath: `F:\\Manga\\${index}` }))
+    for (const name of ['Tokyo Ghoul', 'Tokyo Ghoul Redrawn', 'Jujutsu Kaisen 0', 'Jujutsu Kaisen Modulo', 'Berserk of Gluttony', "JoJo's Bizarre Adventure"]) {
+      expect(matchDownloadSeries(name, shelf), name).toMatchObject({ kind: 'ambiguous', similar: true })
+    }
+    expect(matchDownloadSeries('JUJUTSU KAISEN', shelf)).toEqual({ kind: 'exact', seriesId: 's2' })
+  })
+
+  it('compares names in every script', () => {
+    const shelf: DownloadSeriesRef[] = [{ id: 'a', title: 'طريق الفضّة', rootPath: 'F:\\a' }, { id: 'b', title: 'هجوم العمالقة 2', rootPath: 'F:\\b' }]
+    expect(matchDownloadSeries('طريق الفضة', shelf)).toEqual({ kind: 'exact', seriesId: 'a' })
+    // Both used to be "2".
+    expect(matchDownloadSeries('قاتل الشياطين 2', shelf)).toEqual({ kind: 'none' })
+    expect(workKey('The Tōkyō Ghoul:re')).toBe('tokyoghoulre')
+  })
+
+  it('remembers a work that was removed from the library', () => {
+    expect(wasRemoved('Gone Road', { goneroad: REMOVED_WORK })).toBe(true)
+    expect(wasRemoved('Gone Road', { goneroad: removedNow() })).toBe(true)
+    expect(wasRemoved('Gone Road', { goneroad: 'some-series' })).toBe(false)
+    expect(matchDownloadSeries('Gone Road', library, { goneroad: removedNow() })).toEqual({ kind: 'none' })
+  })
+
+  it('knows a series by its own folder, whatever it is called now', () => {
+    const shelf: DownloadSeriesRef[] = [{ id: 'jojo', title: 'Jojolion', rootPath: 'E:/Comics/JoJo Part 8 - Jojolion/' }, { id: 'aot', title: 'هجوم العمالقة', rootPath: 'E:\\Comics\\Shingeki no Kyojin' }]
+    expect(matchDownloadSeries('JoJo Part 8 - Jojolion', shelf)).toMatchObject({ kind: 'ambiguous' })
+    expect(matchDownloadSeries('JoJo Part 8 - Jojolion', shelf, {}, 'E:\\Comics\\JoJo Part 8 - Jojolion')).toEqual({ kind: 'exact', seriesId: 'jojo' })
+    expect(matchDownloadSeries('Shingeki no Kyojin', shelf, {}, 'e:\\comics\\shingeki no kyojin')).toEqual({ kind: 'exact', seriesId: 'aot' })
+    // An answer that was given counts more.
+    expect(matchDownloadSeries('Shingeki no Kyojin', shelf, { shingekinokyojin: 'jojo' }, 'E:\\Comics\\Shingeki no Kyojin')).toEqual({ kind: 'mapped', seriesId: 'jojo' })
   })
 
   it('asks when several series could match', () => {
@@ -116,6 +155,54 @@ describe('matching downloads to library series', () => {
   it('reports nothing when the library has no similar series', () => {
     expect(matchDownloadSeries('Berserk', library)).toEqual({ kind: 'none' })
     expect(matchDownloadSeries('', library)).toEqual({ kind: 'none' })
+  })
+})
+
+describe('which series downloaded chapters can join', () => {
+  const chapters = (kind: 'text' | 'zip') => [{ key: '1', number: 1, label: 'Chapter 1', file: 'a', kind, variants: [] }]
+  it('files of a manga, and neither its novel nor the same work on a site', () => {
+    expect(takesDownloads({ chapters: chapters('zip') })).toBe(true)
+    expect(takesDownloads({ chapters: chapters('text') })).toBe(false)
+    expect(takesDownloads({ chapters: chapters('zip'), web: { sourceId: '3asq', url: 'https://site.test/a', thumbnail: null, shelved: true, checkedAt: 1 } })).toBe(false)
+  })
+})
+
+describe('the Downloads folder of a student', () => {
+  const root = mkdtempSync(join(tmpdir(), 'manga-shelf-student-'))
+  afterAll(() => rmSync(root, { recursive: true, force: true }))
+  let count = 0
+  /** What is taken for manga of these files: the works, each with its files. A name ending in "/" is a folder with a picture in it. */
+  async function taken(files: string[], library: string[] = []): Promise<Record<string, string[]>> {
+    const at = join(root, String(++count))
+    for (const file of files) { const path = join(at, file.endsWith('/') ? `${file}001.jpg` : file); mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, 'x') }
+    return Object.fromEntries((await scanDownloadFolder(at, 'series', undefined, (title) => library.includes(title))).map((group) => [group.name, group.chapters.map((chapter) => chapter.name)]))
+  }
+
+  it('is not turned into manga: homework, bills, scans, backups', async () => {
+    expect(await taken([
+      'Homework 3.pdf', 'Homework 03.pdf', 'Homework 04.pdf', 'EE330 HW 01.pdf', 'EE330 Homework 5.pdf', 'Lecture 05.pdf', 'Lec-05.pdf', 'EE330 - 3.pdf', 'EE330 - 03.pdf',
+      'Invoice-0042.pdf', 'Invoice 2024-0042.pdf', 'Bill #12.pdf', 'Report_001.pdf', 'scan0001.pdf', 'scan_0001.pdf', 'CV.pdf', 'الواجب 03.pdf', 'محاضرة 5.pdf',
+      'IMG_0001.zip', 'backup-001.zip', 'takeout-20241201T000000Z-001.zip', 'project v02.zip', 'University Physics Volume 3.pdf', 'archive-003.7z', 'photos 012.rar',
+      'EE330 Chapter 3.pdf', 'EE 330 Ch 5.pdf', 'MATH-204 Chapter 2.pdf', 'Physics Chapter 7 Solutions.pdf', 'Lecture - Chapter 3.pdf', 'Chapter 3.pdf', 'ملخص الفصل 3.pdf',
+      'Slides/Lecture 01.pdf', 'Slides/Lecture 02.pdf', 'Slides/Signals - 03.pdf', 'EE330/Chapter 1.pdf', 'EE330/Chapter 2.pdf', 'Lab 01/report.pdf', 'Photos/001.jpg'
+    ])).toEqual({})
+  })
+
+  it('still gives the next chapters of a series that is in the library, however short their names are', async () => {
+    const files = ['One Piece - 1051.pdf', 'One Piece #1052.pdf', 'JJK 237.pdf', 'JJK238.zip', 'Naruto - 5.pdf', 'Homework 03.pdf', '012.pdf']
+    expect(await taken(files)).toEqual({})
+    expect(await taken(files, ['One Piece', 'JJK', 'Homework'])).toEqual({ 'One Piece': ['One Piece - 1051.pdf', 'One Piece #1052.pdf'], JJK: ['JJK 237.pdf', 'JJK238.zip'] })
+  })
+
+  it('still gives every comic that says so', async () => {
+    expect(await taken([
+      'Naruto 003.cbz', 'Berserk v01.cbr', 'One Piece - Chapter 1100.pdf', 'One Piece - Ch 1101.zip', 'ون بيس الفصل 1100.pdf', 'JJK Ch 236.pdf', 'Tower of God S2 Ep. 12.rar',
+      'Vagabond/Vagabond - 012.pdf', 'Vagabond/Vagabond - 013.pdf', 'Frieren/001.pdf', 'Frieren/002.pdf', 'Monster/Chapter 1/', 'Pluto/Pluto v01.pdf'
+    ])).toEqual({
+      Vagabond: ['Vagabond - 012.pdf', 'Vagabond - 013.pdf'], Frieren: ['001.pdf', '002.pdf'], Monster: ['Chapter 1'], Pluto: ['Pluto v01.pdf'],
+      Naruto: ['Naruto 003.cbz'], Berserk: ['Berserk v01.cbr'], 'One Piece': ['One Piece - Chapter 1100.pdf', 'One Piece - Ch 1101.zip'], 'ون بيس': ['ون بيس الفصل 1100.pdf'],
+      JJK: ['JJK Ch 236.pdf'], 'Tower of God': ['Tower of God S2 Ep. 12.rar']
+    })
   })
 })
 

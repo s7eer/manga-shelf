@@ -75,7 +75,7 @@ await step('إضافة مانجا', async () => {
 })
 
 await step('المكتبة', async () => {
-  await page.waitForSelector('.series-card .cover-art', { timeout: 20000 }).catch(() => {})
+  await page.waitForSelector('.series-card-wrap .cover-art', { timeout: 20000 }).catch(() => {})
   await say('انضافت السلسلة، والغلاف انرسم من أول صفحة في أول فصل.', 3000)
   const box = await page.locator('.series-card').boundingBox()
   await say('لاحظ إمالة البطاقة الثلاثية الأبعاد مع حركة الماوس.', 800)
@@ -196,7 +196,7 @@ await step('إعادة التشغيل', async () => {
   await bringToFront()
   await page.waitForSelector('#hero-details')
   await page.waitForSelector('.hero-cover', { timeout: 15000 }).catch(() => {})
-  const hero = `${await page.textContent('#hero-details')} · ${await page.textContent('#hero-page')}`
+  const hero = `${await page.textContent('#hero-details')}, ${await page.textContent('#hero-page')}`
   await say(`بعد إعادة الفتح: ${hero} ✓`, 3500)
   check(hero === 'Chapter 37 · Volume 4 · Page 6 of 19', `بعد إعادة التشغيل: ${hero}`)
   await page.click('#resume'); await rendered()

@@ -25,9 +25,9 @@ describe('the open book on Home', () => {
   })
   it('keeps only the works read last', async () => {
     const store = new OpenBookStore(directory)
-    for (let n = 0; n < 14; n++) await store.save(`work ${n}`, pages)
-    expect(readdirSync(directory)).toHaveLength(12)
-    expect(await store.load('work 13')).toEqual(pages)
+    for (let n = 0; n < 26; n++) await store.save(`work ${n}`, pages)
+    expect(readdirSync(directory)).toHaveLength(24)
+    expect(await store.load('work 25')).toEqual(pages)
   })
   it('refuses what is not a page, and survives a damaged file', async () => {
     const store = new OpenBookStore(directory)

@@ -4,20 +4,6 @@ html { background: var(--bg); }
 body { min-height: 100vh; }
 img { display: block; }
 
-/* Real cover art replaces the prototype's canvas art. */
-.cover .cover-art {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  z-index: -1;
-  user-select: none;
-}
-.cover .cover-art { object-position: center 20%; }
-
-/* Library */
-.shelf-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s4); }
 .reader-control.small { min-height: 34px; padding: var(--s1) var(--s3); font-size: var(--t-note); }
 
 /* Dialogs share the prototype's #add-dialog look. */
@@ -177,8 +163,9 @@ img { display: block; }
 .end-card .micro { color: var(--panel-dark); }
 .end-card:hover:not(:disabled) .end-title { color: var(--black); }
 
-.vertical-pages { display: grid; justify-items: center; gap: var(--s3); padding-block: var(--s2) var(--s5); }
-.vertical-pages .vpage { aspect-ratio: auto; border-radius: var(--r-press); flex: none; overflow: hidden; }
+/* Chapters read downwards: strip-math.ts says where every page lies, down to the pixel. */
+.vertical-pages { position: relative; }
+.vertical-pages .vpage { position: absolute; inset-inline: 0; margin-inline: auto; aspect-ratio: auto; border-radius: var(--r-press); overflow: hidden; }
 .vertical-end { display: grid; justify-items: center; gap: var(--s3); padding: var(--s6) var(--s4) var(--s7); }
 .reader-message { margin: auto; color: var(--red); max-width: 520px; text-align: center; }
 
@@ -192,8 +179,8 @@ img { display: block; }
 .shell:has(#reader) .footer { display: none; }
 
 /* First run: the empty-library hero explains the three steps. */
-.hero-welcome { align-items: center; }
 .welcome-steps {
+  align-self: center;
   list-style: none;
   margin: 0 clamp(18px, 3.5vw, 44px) 0 auto;
   padding: 0;
@@ -225,7 +212,7 @@ img { display: block; }
 .welcome-steps strong { display: block; color: var(--text); font-size: var(--t-plate); margin-block-end: 2px; }
 @media (max-width: 780px) {
   .hero-welcome { flex-direction: column; align-items: stretch; }
-  .welcome-steps { width: auto; margin: 0 clamp(18px, 3.5vw, 44px) var(--s5); }
+  .welcome-steps { align-self: stretch; width: auto; margin: 0 clamp(18px, 3.5vw, 44px) var(--s5); }
 }
 
 /* Arabic and other right-to-left titles: no letter-spacing (it breaks joined letters),
@@ -236,7 +223,7 @@ img { display: block; }
   font-family: 'Readex Pro', 'Segoe UI', Tahoma, sans-serif;
   unicode-bidi: isolate;
 }
-.cover-name .script-rtl, .hero h1 .script-rtl, .section-title .script-rtl { font-weight: 700; }
+.hero h1 .script-rtl, .section-title .script-rtl { font-weight: 700; }
 /* Non-blocking notices (auto-import). */
 .notices {
   position: fixed;
@@ -249,6 +236,8 @@ img { display: block; }
   gap: var(--s2);
   pointer-events: none;
 }
+/* Over a page that is being read they stand above the reader's own controls. */
+.shell:has(#reader, #source-reader, #novel) .notices { inset-block-end: 90px; }
 .notice {
   margin: 0;
   max-width: min(420px, calc(100vw - 36px));
@@ -332,25 +321,7 @@ img { display: block; }
 .app-notice > span { flex: 1; min-width: 180px; }
 .app-notice-error { border-color: var(--rose); color: var(--text); }
 
-/* A series whose folder moved, or a drive that is unplugged. */
-.series-card-wrap { display: flex; flex-direction: column; gap: var(--s2); min-width: 0; }
-.series-card-wrap .series-card { flex: 1; }
-.card-missing {
-  display: inline-block;
-  margin-block-start: var(--s2);
-  color: var(--red);
-  font: 600 var(--t-small)/1.35 var(--font);
-}
-/* New chapters that arrived from a download folder. */
-.card-new {
-  display: inline-block;
-  margin: var(--s1) var(--s2) 0 0;
-  padding: 1px var(--s1);
-  border: 1px solid var(--leaf);
-  border-radius: var(--r-press);
-  color: var(--leaf);
-  font: 700 var(--t-small)/1.35 var(--font);
-}
+/* New chapters. */
 .chapter-new {
   padding: 0 var(--s1);
   border: 1px solid var(--leaf);
@@ -368,17 +339,6 @@ img { display: block; }
 }
 .download-folder-row .folder-row { align-items: center; }
 .download-folder-row .folder-path { flex: 1; }
-.download-match-list { display: flex; flex-direction: column; gap: var(--s2); }
-.download-match-choice {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 2px;
-  text-align: start;
-  width: 100%;
-}
-.download-match-choice.is-chosen { border-color: var(--text); background: var(--raised); }
-.download-match-choice .folder-path { max-width: 100%; }
 .missing-folder {
   display: flex;
   flex-wrap: wrap;

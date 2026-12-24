@@ -1,0 +1,57 @@
+# Novels: reading, Arabic, reading aloud
+
+A novel is a series whose chapters have `kind: 'text'` (`src/shared/novel.ts`). Its text comes as `NovelText` from a book file or a site
+(see `docs/files.md` and `docs/web-sources-handoff.md`); from there on everything is in `src/renderer/src/novel/`.
+
+## The page (`NovelReader.tsx`)
+- One column. Chapters follow each other in it (`useFlow.ts`): the next one is fetched before its end comes into view, the one before joins above
+  when somebody scrolls back, and one more than three windows away is let go of.
+- **The place** is the paragraph at a line under the top bar, saved as `Progress.page`. `useColumn.ts` holds it there whatever happens above it: larger
+  letters, the other language, a part of a translation, a picture, a chapter that comes or goes. It measures in the text and not in the window, so
+  scrolling at the same time does no harm. The browser's own scroll anchoring is off for this container: do not turn it on, things would move twice.
+  One thing the browser does all the same: when the text gets shorter than the place is deep (the chapter above is let go of, smaller letters), it pulls
+  the page to the new end before anybody is asked. `stood` in `useColumn.ts` remembers where the page was, and the correction starts from there.
+  Every save writes the whole library, so the place goes in at most every eight seconds, and once more when the window closes. For that last time it is
+  said through `state/last-words.ts`: a `beforeunload` listener of the reader runs after the library's own, which has written the file by then.
+- **A chapter that is not there yet** (N, the contents, Resume): the page goes to its name at once, with bones or the reason why it did not come, and to
+  the place itself as soon as the text arrives. Whoever scrolled or went elsewhere meanwhile is left alone. Going to a chapter that failed asks for it
+  again; one above the page that failed is asked for again after 20 seconds at the earliest. What is saved until then is the last place in a chapter that opened.
+- A chapter of nothing but pictures counts them as its paragraphs (`laid.ts`), so it has a place and an end like any other.
+- A chapter is cut into groups of 40 paragraphs (`laid.ts`). In long chapters only the groups near the window are drawn, the others are empty boxes of
+  their height. A chapter whose end was on screen is saved at its last paragraph, so "Resume" goes on with the next one (`useKeepPlace.ts`).
+- The contents go by book file, by the volumes a site names (`Chapter.volume`), by a known split, or by hundreds (`contents.ts`).
+- A held arrow runs at an even pace and a held Space goes on step by step (`glide.ts`); every other key does its work once, however long it is held.
+  The listeners for the wheel are passive on purpose: one that is not would make every turn of it wait for the window's thread.
+- Paper, letters, lines and column are one choice for every novel, kept in this window's storage (`usePrefs.ts`), not in the library file.
+  `faces.ts` takes the first good Naskh face that Windows has and sets it so large that an alef is as tall as in Times New Roman.
+- What people say, and the messages of a "system" in brackets, is drawn brighter than the telling (`inline.ts`).
+- Time left goes by the person's own pace (`pace.ts`), learned from whole minutes of reading, one for each writing direction.
+- Lit words (find, the sentence being read) use the CSS highlight API: the paragraphs themselves are never drawn again for it.
+
+## Arabic (`arabic.ts`, `src/main/novel/translate.ts`)
+- The same programs, sign-in, choice, notes and names book as for manga (`docs/translation.md`). One request after the other: a first part of about 600
+  words, then about 1,200, from the paragraph on screen on, each with the names and the six Arabic paragraphs before it.
+- Every paragraph goes and comes back with its number. An answer that leaves one out is asked for once more, then it is a plain error.
+- The text of a book is data: it goes through standard input as JSON, never into the instructions or onto a command line.
+- A chapter with more than 4,000 words to go is only kept that far ahead of the reader (`parts.ts`). The next chapter is prepared once half of this one
+  was read in Arabic: one chapter, never while another is under way, not after something went wrong.
+- Kept in `userData/translations/novels`, one file for each chapter, with a mark of every original paragraph: when a site changes its text, the
+  paragraphs that stayed keep their Arabic and only the others are asked for.
+- Names are shown on the novel's page (`NamesBook.tsx`). A correction by hand stays, and chapters translated before are shown with it (`respell.ts`).
+  The book holds 3,000 names; a request only carries those its part is about (`namesIn` in `work-names.ts`), for a manga the first 150. It goes by the
+  work's title: another title in Series settings takes the names along.
+
+## Reading aloud (`speaker.ts`, `useVoice.ts`, `useReadAloud.ts`)
+- The window's own `speechSynthesis`, sentence by sentence, in the language the paragraph is shown in. `speaker.ts` knows neither page nor browser and is tested alone.
+- Windows "reads" a text without a fitting voice in no time and reports no error, so a voice is looked for first. The list of voices is read when the
+  app starts: after adding one in Windows the app has to be restarted. `novel:speech-settings` opens that page of the settings and nothing else.
+- An end without a beginning (sound off) stops the reading instead of racing through the book.
+- Another chapter from the contents, N or P takes the voice along (`Speaker.go`), also when that chapter is still on its way; while paused it only moves.
+  Moving about inside the text leaves the voice where it is. The chapter it reads in is never let go of.
+
+## Tests
+`tests/novel-reader`, `novel-voice`, `novel-translate`, and `tests/e2e/novel-reader.mjs` with voices that only report. Its books are real
+EPUB files, written from blocks by `tests/e2e/novel-fixtures.mjs`; the Arabic comes from a stand-in for Claude Code (`tests/fixtures/fake-novel.mjs`).
+
+## Not built
+Emphasis inside a translated paragraph, a dictionary, notes, one list of all bookmarks, translated chapter names in the contents.

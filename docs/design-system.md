@@ -17,6 +17,11 @@ something new, add it to `system.css` with a name that says what it is for, then
 - **White is the next step.** One white button on a screen: what most people came to do.
 - **Covers carry the colour.** The app itself stays black, grey and white.
 - **Say what it does.** Buttons are verbs. An error says what happened and gives the way out.
+- **One name for one thing.** A part of a work is called by `partName` everywhere (shelf, readers, menus): a webtoon has "Chapters 11–20" and no volumes.
+  What somebody put in by hand "is in your library"; what came by itself was "Added". Both have a button that opens it.
+- **Names keep their side.** An Arabic name inside an English line goes in `<bdi>`, or through `apart` (`shared/apart.ts`) where the line is one piece of text.
+  Without it the numbers behind the name jump to its other side.
+- **Escape closes what is open first**: a menu, the options, a note that asks for something. Then it leaves fullscreen, then the reader.
 
 ## Values
 
@@ -41,11 +46,41 @@ something new, add it to `system.css` with a name that says what it is for, then
 | Switch | `.switch` | on and off |
 | Field | `.field` | typing one line, with what belongs to it at its end |
 | Mark | `.mark` (`.is-new`, `.is-here`) | a word on or beside a work |
-| Work | `.works` > `.work` (`.is-first` = four places large) | a cover and its name |
+| Work | `.works` > `.work` (`.is-first` = four places large) | a cover and its name; `.work-blank` stands in while there is no picture, with `.is-printed` and the whole name when none will come |
 | Row | `.row` | a work in a line |
 | Section | `.section`, `.section-top` | a heading, with something at its end |
 | State | `.source-state` | nothing here, did not work |
 | Bone | `.bone` | the shape of what is loading |
-| Strip | `.strip` > `.panel` | choosing one of several places by its picture |
+| Waiting page | `.page-waiting` | a page of the reader that is on its way: a dark sheet with its number, or why it did not come |
+| Menu | `components/MenuButton.tsx`, `components/PopMenu.tsx` | a few choices at a button, or where the right mouse button was pressed: a chapter, a page of the reader. There is no other kind of menu |
+| Strip | `.strip` > `.panel` | choosing one of several places by its picture; `.is-add` at its end stays in view |
 
-A work card is `components/WorkCard.tsx`; do not draw another one.
+A work card is `components/WorkCard.tsx`; do not draw another one. A cover from a site is `components/SitePicture.tsx`,
+which asks for a fitting size and stops loading when it leaves the page.
+
+## Light mode
+
+On a PC with little to spare the root element carries `data-light` and `styles/light.css` takes away soft shadows, filters and
+movement. It works by itself for everything that uses `--quick`, `--move` and `--settle` and for every `box-shadow`; a line
+drawn with `box-shadow` has to be named there to stay. Movement made in code asks `prefersReducedMotion()`, scrolling to
+something takes `scrollBehavior()`. Settings calls it "For slower PCs": "light" would promise white pages.
+
+## Home, the front page of the day
+Chosen on 2026-12-24 out of three clickable designs. Two rules set everything on it:
+
+- **What can be read now stands large; what is still ahead is a line in the list.**
+- **A number to look through is a chapter that is open to its reader; a solid white one is not yet.**
+
+| Part | Where | What to know |
+|---|---|---|
+| The book in front | `home/Lead.tsx` | The name is set as large as the window allows (`setName`), the picture begins just past it, and its face stands in the gap before the book. A novel, or a work that was not started, shows its closed book. |
+| The wall | `home/Wall.tsx` | `wallOf` shares out the space; `sideOf` puts the number on the side where no face is. Two numbers never stand side by side (`sidesOf`): 848 and 73 were read as 84,873, so the right book shows its picture first. A new chapter that can be read now comes first. |
+| What came out | `home/home-news.ts` | Seven days, one line for each work, from sites and from folders. A press goes on from the reader's own place, so it spoils nothing. |
+| The library | `library/LibraryShelf.tsx`, `components/SeriesCard.tsx` | In the order "Last read" the books share one floor, large to small. The cover goes on reading and opens at the reader's page (`home/page-inside.ts`), the name leads to the work. |
+
+**Pictures** (`home/key-art.ts`): AniList's wide key art, or the cover where there is none. Works AniList was never matched with are asked for
+by name, once a week, only for their picture; nothing is linked and no progress is sent. "Look up new series online" switches it off. Where a
+face is was set by eye for a few pictures and is looked for in all others (`home/looks.ts`); both are kept in the window's storage.
+
+**Sizes and days** are pure functions in `home/day-page.ts`, tested in `tests/home-page.test.ts`; the page itself in `tests/e2e/home-page.mjs`.
+In light mode nothing moves: the black is gone at once, and covers stay closed.

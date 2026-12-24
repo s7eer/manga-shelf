@@ -19,7 +19,9 @@ interface Props {
   onTurn(delta: 1 | -1): void
   mode: ReaderMode
   onMode(mode: ReaderMode): void
-  counter: string
+  counter: ReactNode
+  /** The counter changes all the time in a strip: a screen reader is not told each time. */
+  counting?: boolean
   scrubber: ReactNode
   chip: EnhanceChip | null
   enhanceOn: boolean
@@ -37,6 +39,7 @@ interface Props {
 /** The bar floating over the foot of the page: turn, layout, place in the chapter, Enhance, page view. */
 export function ReaderDock(props: Props) {
   const { rtl, translation } = props
+  const downwards = props.mode === 'vertical'
   const enhanceReady = props.enhanceStatus?.available === true
   const enhanceNote = !props.enhanceStatus
     ? 'Checking the upscaler…'
@@ -44,13 +47,13 @@ export function ReaderDock(props: Props) {
       ? 'Sharpens the pages you read with AI when they are shown larger than their own size.'
       : props.enhanceStatus.reason ?? 'Enhance needs a Vulkan graphics card.'
   const next = (
-    <button type="button" className="dock-button" id="next" title="Next page" disabled={!props.canNext} onClick={() => props.onTurn(1)}>
-      {rtl && <span aria-hidden="true">&#8592;</span>}<span className="dock-word"> Next </span>{!rtl && <span aria-hidden="true">&#8594;</span>}
+    <button type="button" className="dock-button" id="next" title={downwards ? 'Scroll down' : 'Next page'} disabled={!props.canNext} onClick={() => props.onTurn(1)}>
+      {rtl && <span aria-hidden="true">{downwards ? '↓' : '←'}</span>}<span className="dock-word"> Next </span>{!rtl && <span aria-hidden="true">{downwards ? '↓' : '→'}</span>}
     </button>
   )
   const previous = (
-    <button type="button" className="dock-button" id="previous" title="Previous page" disabled={!props.canPrev} onClick={() => props.onTurn(-1)}>
-      {!rtl && <span aria-hidden="true">&#8592;</span>}<span className="dock-word"> Previous </span>{rtl && <span aria-hidden="true">&#8594;</span>}
+    <button type="button" className="dock-button" id="previous" title={downwards ? 'Scroll up' : 'Previous page'} disabled={!props.canPrev} onClick={() => props.onTurn(-1)}>
+      {!rtl && <span aria-hidden="true">{downwards ? '↑' : '←'}</span>}<span className="dock-word"> Previous </span>{rtl && <span aria-hidden="true">{downwards ? '↑' : '→'}</span>}
     </button>
   )
   return (
@@ -65,7 +68,7 @@ export function ReaderDock(props: Props) {
       </div>
       <div className="reader-center">
         {props.scrubber}
-        <p className="reader-counter" id="counter" aria-live="polite">{props.counter}</p>
+        <p className="reader-counter" id="counter" aria-live={props.counting ? 'off' : 'polite'}>{props.counter}</p>
         {props.chip && <EnhanceStatusChip chip={props.chip} />}
       </div>
       <button type="button" className="dock-button enhance-toggle" id={props.enhanceId ?? 'enhance-toggle'} aria-pressed={props.enhanceOn && enhanceReady}

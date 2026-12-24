@@ -21,6 +21,7 @@
   --red: #ee4248;              /* your place, what is on, what went wrong */
   --red-soft: #ff8a8e;         /* red as words on a dark plate */
   --on-red: #ffffff;
+  --white: #ffffff;            /* light laid into a dark picture */
   --rose: #a32c33;
   --maroon: #3a1317;
   --leaf: #7fd1a0;             /* new, ready */
@@ -45,6 +46,8 @@
   --paper-warm: #f6f4ee;
   --page-edge: #eae4d9;
   --page-line: #cdc4b4;
+  --sepia: #efe5d0;            /* a novel's warm paper, and the ink on it */
+  --sepia-ink: #54432f;
   --board: #1c1f26;            /* a book's hard cover, where it shows past the pages */
   --panel-ink: #22252b;
   --panel-mid: #8b909a;
@@ -65,7 +68,11 @@
   --t-name: 17px;              /* a setting, a work in a list */
   --t-head: 24px;              /* a section */
   --t-title: clamp(30px, 3.4vw, 52px);   /* a page */
-  --t-hero: clamp(38px, 4.2vw, 90px);    /* the work on Home */
+  --t-hero: clamp(38px, 4.2vw, 90px);    /* the welcome on Home */
+  --t-date: clamp(22px, 1.6vw, 40px);    /* the day Home is from, and larger where the name leaves room */
+  --t-date-large: clamp(26px, 2.3vw, 58px);
+  --t-day: clamp(16px, 1.05vw, 26px);    /* the days of new chapters */
+  --t-shelf: clamp(30px, 3.6vw, 96px);   /* the name of the library */
   --t-cover: clamp(26px, 3vw, 40px);     /* printed on a cover */
 
   /* ---- Space ---- */
@@ -88,6 +95,7 @@
   --quick: .15s;               /* colour */
   --move: .35s;                /* things that shift */
   --settle: .6s;               /* pages and books */
+  --beat: 70ms;                /* between one thing and the next, where several arrive */
 
   /* One angle runs through the app: plates, primary buttons and panels lean by it. Text never does. */
   --lean: -9.6deg;

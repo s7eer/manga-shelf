@@ -6,7 +6,8 @@ import {
   LibraryEmptySaveError,
   LibraryStore,
   LibraryUnreadableError,
-  LibraryValidationError
+  LibraryValidationError,
+  normalizeLibrary
 } from '../src/main/library-store'
 import { StaleGenerationError, MAX_GENERATION } from '../src/main/fs-safe'
 import { emptyLibrary, type Library } from '../src/shared/types'
@@ -33,6 +34,8 @@ const fsError = (code: string): NodeJS.ErrnoException => Object.assign(new Error
 
 const backupNames = (directory: string) =>
   readdirSync(directory).filter((name) => name.startsWith('library.json.bak')).sort()
+/** The rolling copies move on with every save, for the tests of the rolling itself (they wait ten minutes otherwise). */
+const everySave = { copyEveryMs: 0 }
 
 describe('library store durability', () => {
   it('loads the pre-updater library.json with progress, bookmarks, and reader preferences intact', () => {
@@ -70,6 +73,32 @@ describe('library store durability', () => {
     }
   })
 
+  it('keeps how far down a page reading stopped, and the view of a work', async () => {
+    const directory = temporaryDirectory()
+    try {
+      const store = new LibraryStore(directory)
+      const library = libraryWith('Lookism', 3)
+      library.progress.s1.share = 0.43745
+      library.series[0].view = { mode: 'vertical', strip: true, stripWidth: 968 }
+      await store.save(library)
+      const loaded = store.load().library
+      expect(loaded.progress.s1).toEqual({ chapterKey: '1', page: 3, share: 0.43745, variant: null, updatedAt: 1 })
+      expect(loaded.series[0].view).toEqual({ mode: 'vertical', strip: true, stripWidth: 968 })
+      // What makes no sense is left out; the place itself and the work stay.
+      const odd = JSON.parse(readFileSync(store.file, 'utf8'))
+      for (const share of [-1, 0, 7, '0.5', null]) {
+        odd.progress.s1.share = share
+        odd.series[0].view = { mode: 'sideways', zoom: 'large' }
+        writeFileSync(store.file, JSON.stringify(odd))
+        const read = store.load().library
+        expect(read.progress.s1).toEqual({ chapterKey: '1', page: 3, variant: null, updatedAt: 1 })
+        expect(read.series[0]).not.toHaveProperty('view')
+      }
+    } finally {
+      rmSync(directory, { recursive: true, force: true })
+    }
+  })
+
   it('writes atomically and keeps the previous copy as .bak', async () => {    const directory = temporaryDirectory()
     try {
       const store = new LibraryStore(directory)
@@ -80,6 +109,26 @@ describe('library store durability', () => {
       expect(readLibrary(store.file).progress.s1.page).toBe(7)
       expect(readLibrary(`${store.file}.bak`).series[0].title).toBe('First')
       expect(readdirSync(directory).some((name) => name.endsWith('.tmp'))).toBe(false)
+    } finally {
+      rmSync(directory, { recursive: true, force: true })
+    }
+  })
+
+  it('keeps what a work is, when chapters last arrived and what AniList says of it, and drops what it does not know', async () => {
+    const directory = temporaryDirectory()
+    try {
+      const store = new LibraryStore(directory)
+      const library = libraryWith('Solo Leveling')
+      const more = { country: 'KR', bannerUrl: null, color: '#112233', strip: true, alike: [{ id: 7, title: 'Tower of God', country: 'KR', coverUrl: null }] }
+      const anilist = { id: 5, title: 'Solo Leveling', romaji: null, english: null, native: null, synonyms: [], description: null, genres: [], tags: [], staff: [], startYear: null, status: null, chapters: null, volumes: null, averageScore: null, siteUrl: 'https://anilist.co/manga/5', coverUrl: null, updatedAt: 1, confidence: 100, more }
+      Object.assign(library.series[0], { workKind: { kind: 'manhwa', from: 'you' }, chaptersAt: 1234, askedEarlier: true, anilist })
+      await store.save(library)
+      expect(store.load().library.series[0]).toMatchObject({ workKind: { kind: 'manhwa', from: 'you' }, chaptersAt: 1234, askedEarlier: true, anilist: { more } })
+      const strange = libraryWith('Strange')
+      Object.assign(strange.series[0], { workKind: { kind: 'film', from: 'you' }, chaptersAt: 'soon', askedEarlier: 'yes', surprise: 1 })
+      await store.save(strange)
+      const loaded = store.load().library.series[0]
+      for (const field of ['workKind', 'chaptersAt', 'askedEarlier', 'surprise']) expect(field in loaded).toBe(false)
     } finally {
       rmSync(directory, { recursive: true, force: true })
     }
@@ -443,7 +492,7 @@ describe('library store durability', () => {
   it('blocks when the main file and every backup are corrupt, and preserves all of them', async () => {
     const directory = temporaryDirectory()
     try {
-      const store = new LibraryStore(directory)
+      const store = new LibraryStore(directory, everySave)
       await store.save(libraryWith('First'))
       await store.save(libraryWith('Second'))
       await store.save(libraryWith('Third'))
@@ -452,6 +501,7 @@ describe('library store durability', () => {
 
       writeFileSync(store.file, '{"version":1,"series":')
       for (const name of backupNames(directory)) writeFileSync(join(directory, name), '{"version":1,"series":')
+      for (const name of readdirSync(directory).filter((file) => file.startsWith('library.day-'))) writeFileSync(join(directory, name), '{"version":1,"series":')
 
       const loaded = store.load()
       expect(loaded.recovery?.blocked).toBe(true)
@@ -477,7 +527,8 @@ describe('library store durability', () => {
         const loaded = new LibraryStore(directory).load()
         expect(loaded.recovery?.blocked).toBe(true)
         expect(loaded.library.series).toHaveLength(0)
-        expect(existsSync(join(directory, 'library.json'))).toBe(false)
+        // A whole library stays where it is until the person has chosen; anything else is put aside.
+        expect(existsSync(join(directory, 'library.json'))).toBe(text !== '{}')
       } finally {
         rmSync(directory, { recursive: true, force: true })
       }
@@ -529,7 +580,7 @@ describe('library store durability', () => {
   it('keeps exactly three verified backup generations', async () => {
     const directory = temporaryDirectory()
     try {
-      const store = new LibraryStore(directory)
+      const store = new LibraryStore(directory, everySave)
       for (const title of ['First', 'Second', 'Third', 'Fourth']) await store.save(libraryWith(title))
       expect(backupNames(directory)).toEqual(['library.json.bak', 'library.json.bak2', 'library.json.bak3'])
       expect(readLibrary(`${store.file}.bak`).series[0].title).toBe('Third')
@@ -610,6 +661,7 @@ describe('library store durability', () => {
     try {
       let failBackup = false
       const store: LibraryStore = new LibraryStore(directory, {
+        ...everySave,
         writeOptions: {
           io: {
             open: (path, flags) => {
@@ -699,4 +751,19 @@ describe('library store durability', () => {
       rmSync(directory, { recursive: true, force: true })
     }
   })
+})
+
+it('new chapters and what is known of followed works are kept; anything odd among them is dropped', () => {
+  const followed = { sourceId: '3asq', url: 'https://3asq.org/manga/a/', title: 'A', thumbnail: null, followedAt: 5 }
+  const entry = { sourceId: '3asq', work: followed.url, workTitle: 'A', thumbnail: null, url: `${followed.url}2/`, title: 'Chapter 2', seenAt: Date.now() }
+  const library = normalizeLibrary({
+    version: 1, series: [],
+    followed: [{ ...followed, seen: ['abc1', 5, '../x'], checkedAt: 7, completed: 'yes', kind: 'novel' }, { ...followed, url: `${followed.url}b/`, kind: 'radio' }],
+    news: [entry, { ...entry, url: 'file:///c:/x' }, { ...entry, url: `${followed.url}3/`, opened: true, strange: 1 }, null, 'x']
+  })
+  expect(library.followed).toEqual([{ ...followed, seen: ['abc1'], checkedAt: 7, kind: 'novel' }, { ...followed, url: `${followed.url}b/` }])
+  expect(library.news.map((item) => [item.title, item.opened])).toEqual([['Chapter 2', undefined], ['Chapter 2', true]])
+  expect(library.news[1]).not.toHaveProperty('strange')
+  // A library from before opens unchanged.
+  expect(normalizeLibrary({ version: 1, series: [], followed: [followed] })).toMatchObject({ followed: [followed], news: [] })
 })

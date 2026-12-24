@@ -16,7 +16,7 @@ interface Notice {
 
 const NOTICE_MS = 6000
 /** Actionable notices (Undo, Review online info) stay long enough to be used. */
-const ACTION_NOTICE_MS = 12_000
+export const ACTION_NOTICE_MS = 12_000
 let nextId = 1
 const listeners = new Set<(notice: Notice) => void>()
 
@@ -26,7 +26,8 @@ export function showNotice(text: string, actions: NoticeAction[] = []): void {
     id: nextId++,
     text,
     actions: list,
-    duration: list.length ? ACTION_NOTICE_MS : NOTICE_MS
+    // Two or three sentences stay long enough to be read.
+    duration: list.length ? ACTION_NOTICE_MS : Math.max(NOTICE_MS, text.length * 55)
   }
   for (const listener of listeners) listener(notice)
 }

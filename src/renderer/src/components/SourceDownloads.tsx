@@ -68,7 +68,7 @@ function DownloadsSummary({ jobs }: { jobs: SourceDownloadJobState[] }) {
     ['running', `${counts.running} downloading`],
     ['queued', `${counts.queued} queued`],
     ['error', `${counts.error} failed`],
-    ['done', `${counts.done} done`]
+    ['done', `${counts.done} saved`]
   ]
   return (
     <ul className="dl-summary" aria-label="Download summary">
@@ -81,18 +81,21 @@ function DownloadsSummary({ jobs }: { jobs: SourceDownloadJobState[] }) {
 
 /** The downloads list: every chapter download, grouped by work, active work first. */
 export function SourceDownloadsPanel() {
-  const { jobs, panelOpen, setPanelOpen, cancel } = useSourceDownloads()
+  const { jobs, panelOpen, setPanelOpen, cancel, retry } = useSourceDownloads()
   const { sources } = useSourceList()
   const { navigate } = useNav()
   const close = () => setPanelOpen(false)
   const sourceNameOf = (id: string): string => sourceName(sources, id)
+  const isNovelSite = (id: string): boolean => sources.find((source) => source.id === id)?.novels === true
   // The manager runs queued jobs oldest first, so list order is queue order.
   const queuePositions = new Map(jobs.filter((job) => job.status === 'queued').map((job, index) => [job.id, index + 1]))
   return (
     <Modal open={panelOpen} onClose={close} labelledBy="source-downloads-title" id="source-downloads-dialog">
       <DialogHead id="source-downloads-title" title="Downloads" onClose={close} />
       <p className="dialog-note">
-        Downloaded chapters are saved in your download folder and appear in your library automatically.
+        {jobs.length > 0 && jobs.every((job) => isNovelSite(job.sourceId))
+          ? 'Manga Shelf keeps the text of these chapters itself. They open without a connection.'
+          : 'Downloaded chapters are saved in your download folder and appear in your library automatically.'}
       </p>
       {jobs.length === 0 ? (
         <EmptyDownloads onBrowse={() => { close(); navigate({ name: 'sources' }) }} />
@@ -106,7 +109,8 @@ export function SourceDownloadsPanel() {
                 group={group}
                 sourceName={sourceNameOf(group.sourceId)}
                 queuePositions={queuePositions}
-                onCancel={(id) => void cancel(id)}
+                onCancel={(ids) => void cancel(ids)}
+                onRetry={(ids) => void retry(ids)}
               />
             ))}
           </div>

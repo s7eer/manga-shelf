@@ -84,13 +84,14 @@ export function UpscalingProvider({ children }: { children: ReactNode }) {
     }
   }, [jobs, ready, applyUpscaledEdition])
 
-  // Pause the GPU job while pages are being rendered for the reader.
+  // Pause the GPU job while pages are being rendered for the reader. Without a job nothing is looked at.
+  const working = jobs.some((job) => job.status === 'queued' || job.status === 'running' || job.status === 'paused')
   useEffect(() => {
-    if (!hasBackend()) return
+    if (!hasBackend() || !working) return
     const timer = window.setInterval(reportReading, 250)
     reportReading()
     return () => window.clearInterval(timer)
-  }, [reportReading])
+  }, [reportReading, working])
 
   /* ---------- PDF page extraction ---------- */
   useEffect(() => {

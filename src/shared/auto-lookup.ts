@@ -64,18 +64,22 @@ export function issueCountMatches(
 
 /**
  * The split to trust, in priority order: the built-in map from known-series.ts
- * always counts, a Wikipedia split counts only when its chapter total equals the
+ * always counts, a Wikipedia split counts when its chapter total equals the
  * folder's whole-number chapter count, and a MangaDex split counts when it was
  * built for this folder (the main process already rejected partial or unordered
- * answers). Returns null when none is trustworthy.
+ * answers). Where volumes go by chapter number, a list of Wikipedia may know more
+ * or fewer chapters, but then it has to carry the work's own name: a spin-off is
+ * found on the page of its parent. Returns null when none is trustworthy.
  */
 export function chooseVolumeSplit(
   knownMap: number[] | null,
   wikiSplit: number[] | null,
   chapterNumbers: readonly number[],
   mangaDexSplit: number[] | null = null,
-  /** A work read from a site: its volumes go by chapter number, so Wikipedia may know fewer or more chapters. */
-  numbered = false
+  /** Volumes that go by chapter number. */
+  numbered = false,
+  /** Wikipedia's list is called like the work (see `nameMatches`). */
+  ownList = false
 ): OnlineSplit | null {
   if (knownMap?.length) return { volumeMap: [...knownMap], source: 'known' }
   if (wikiSplit?.length) {
@@ -85,27 +89,46 @@ export function chooseVolumeSplit(
   }
   if (mangaDexSplit?.length) return { volumeMap: [...mangaDexSplit], source: 'mangadex' }
   // The newest chapters are not in a volume yet; a list that misses more than those counts differently from the site.
-  const uncollected = numbered && wikiSplit?.length ? wholeChapterCount(chapterNumbers) - wikiSplit.reduce((sum, size) => sum + size, 0) : Infinity
+  const uncollected = numbered && ownList && wikiSplit?.length ? wholeChapterCount(chapterNumbers) - wikiSplit.reduce((sum, size) => sum + size, 0) : Infinity
   if (wikiSplit?.length && uncollected <= Math.min(40, wholeChapterCount(chapterNumbers) * 0.15)) {
     return { volumeMap: [...wikiSplit], source: 'wikipedia' }
   }
   return null
 }
 
+interface ExistingSplit {
+  volumeMap?: number[] | null
+  volumeMapSource?: VolumeMapSource
+  volumesByNumber?: boolean
+  web?: unknown
+  chapters?: readonly { number: number }[]
+}
+
+/** How many chapters a split speaks of. */
+const reachOf = (volumeMap: readonly number[]): number => volumeMap.reduce((sum, size) => sum + size, 0)
+
+/**
+ * A split from Wikipedia or MangaDex that ends before the chapters do. It was made when
+ * fewer were there: a downloader brings them one by one, and a series goes on.
+ */
+export function splitOutgrown({ volumeMap, volumeMapSource, volumesByNumber, web, chapters = [] }: ExistingSplit): boolean {
+  if (!volumeMap?.length || (volumeMapSource !== 'wikipedia' && volumeMapSource !== 'mangadex')) return false
+  const whole = chapters.filter(({ number }) => Number.isInteger(number) && number > 0)
+  return reachOf(volumeMap) < (web || volumesByNumber ? whole.reduce((last, { number }) => Math.max(last, number), 0) : whole.length)
+}
+
 /**
  * True when an automatic lookup may apply its split. A map the reader edited by
- * hand is never touched, and an existing different split (built-in, Wikipedia or
- * MangaDex) is never replaced; an identical split may be re-applied so the notice
- * and the recorded source stay accurate.
+ * hand is never touched, nor is the built-in one. Another split found online only
+ * gives way when the chapters have outgrown it and the new one reaches further; an
+ * identical split may be re-applied so the notice and the recorded source stay accurate.
  */
-export function mayReplaceVolumeSplit(
-  existing: { volumeMap?: number[] | null; volumeMapSource?: VolumeMapSource },
-  next: { volumeMap: number[]; source: SplitSource } | null
-): boolean {
+export function mayReplaceVolumeSplit(existing: ExistingSplit, next: { volumeMap: number[]; source: SplitSource } | null): boolean {
   if (!next) return false
   if (existing.volumeMapSource === 'manual') return false
   if (!existing.volumeMap?.length) return true
   return JSON.stringify(existing.volumeMap) === JSON.stringify(next.volumeMap)
+    || (splitOutgrown(existing) && reachOf(next.volumeMap) > reachOf(existing.volumeMap))
 }
 
 /**
@@ -147,8 +170,10 @@ export function chooseCandidate(
   wikiSplit?: number[] | null
   /** Split built from MangaDex's aggregate endpoint, when one was found. */
   mangaDexSplit?: number[] | null
-  /** A work read from a site (volumes go by chapter number). */
+  /** Volumes go by chapter number (see numbersTell in volumes.ts). */
   numbered?: boolean
+  /** Wikipedia's list carries the work's own name. */
+  ownList?: boolean
 }
 
 /** Decide which online results, if any, may be applied without asking the reader. */
@@ -158,7 +183,8 @@ export function decideOnlineInfo(input: OnlineDecisionInput): OnlineDecision {
     input.wikiSplit ?? null,
     input.chapterNumbers,
     input.mangaDexSplit ?? null,
-    input.numbered
+    input.numbered,
+    input.ownList
   )
   const candidate = chooseCandidate(
     input.candidates,

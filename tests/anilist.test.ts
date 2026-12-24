@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -7,7 +7,9 @@ import {
   allChaptersRead,
   anilistCacheFresh,
   anilistProgressStatus,
+  anilistSearchTerm,
   anilistSyncTarget,
+  isOngoing,
   highestFinishedWholeChapter,
   normalizeAniListMetadata,
   parseAniListEntry,
@@ -140,6 +142,27 @@ describe('AniList response parsing', () => {
     })
   })
 
+  it('takes where a work comes from, its key art and what its readers also liked, bounded and checked', () => {
+    const recommended = (id: number, more: Record<string, unknown> = {}) => ({
+      mediaRecommendation: { id, type: 'MANGA', format: 'MANGA', countryOfOrigin: 'JP', title: { romaji: `Work ${id}`, english: null }, coverImage: { large: `https://s4.anilist.co/${id}.jpg` }, ...more }
+    })
+    const [parsed] = parseAniListSearchBody({ data: { Page: { media: [mediaNode({
+      countryOfOrigin: 'KR', bannerImage: 'https://s4.anilist.co/banner.jpg', coverImage: { extraLarge: 'https://s4.anilist.co/c.jpg', color: '#E4A15D' },
+      tags: [{ name: 'Long Strip', rank: 66 }],
+      recommendations: { nodes: [recommended(1), recommended(1), recommended(2, { type: 'ANIME' }), recommended(3, { format: 'NOVEL' }), { mediaRecommendation: null }, null,
+        ...Array.from({ length: 20 }, (_, index) => recommended(10 + index, { countryOfOrigin: 'Korea', coverImage: { large: 'javascript:alert(1)' } }))] }
+    })] } } })
+    expect(parsed.more).toMatchObject({ country: 'KR', bannerUrl: 'https://s4.anilist.co/banner.jpg', color: '#e4a15d', strip: true })
+    expect(parsed.more?.alike).toHaveLength(8)
+    expect(parsed.more?.alike[0]).toEqual({ id: 1, title: 'Work 1', country: 'JP', coverUrl: 'https://s4.anilist.co/1.jpg' })
+    expect(parsed.more?.alike[1]).toEqual({ id: 10, title: 'Work 10', country: null, coverUrl: null })
+    // It is kept on a series and read back the same; an answer that was not asked for it has none.
+    const metadata = toAniListMetadata(parsed, 100, 5)
+    expect(normalizeAniListMetadata(structuredClone(metadata))).toEqual(metadata)
+    expect(normalizeAniListMetadata({ ...metadata, more: { country: 7, alike: 'no', color: 'red', bannerUrl: 'file:///c' } })?.more).toEqual({ country: null, bannerUrl: null, color: null, strip: false, alike: [] })
+    expect(parseAniListSearchBody({ data: { Page: { media: [mediaNode()] } } })[0].more).toBeUndefined()
+  })
+
   it('rejects junk and keeps a safe AniList URL fallback', () => {
     expect(parseAniListSearchBody(null)).toEqual([])
     expect(parseAniListMediaBody({ data: { Media: null } })).toBeNull()
@@ -222,6 +245,13 @@ describe('finished chapters to AniList progress', () => {
     expect(allChaptersRead([1, 2.5], ['1', '2.5'])).toBe(true)
     expect(anilistSyncTarget({ seriesId: 's', mediaId: 1, chapterNumbers: [1, 2], readKeys: ['1', '2'], totalChapters: 2 }))
       .toEqual({ progress: 2, status: 'COMPLETED' })
+  })
+
+  it('does not call a story read that still goes on: who is up to date is not done', () => {
+    const upToDate = { seriesId: 's', mediaId: 1, chapterNumbers: [1, 2], readKeys: ['1', '2'], totalChapters: null }
+    expect(anilistSyncTarget({ ...upToDate, ongoing: true })).toEqual({ progress: 2, status: 'CURRENT' })
+    expect(anilistSyncTarget(upToDate)).toEqual({ progress: 2, status: 'COMPLETED' })
+    expect(['RELEASING', 'HIATUS', 'NOT_YET_RELEASED', 'FINISHED', 'CANCELLED', null].filter(isOngoing)).toEqual(['RELEASING', 'HIATUS', 'NOT_YET_RELEASED'])
   })
 
   it('knows when the weekly cache is fresh', () => {
@@ -319,6 +349,19 @@ describe('AniList service: cache, covers and progress sync', () => {
     const again = await service.lookup({ ...query, hasCustomCovers: true })
     expect(again.ok && again.value.match?.id).toBe(30013)
     expect(count.requests).toBe(before)
+  })
+
+  it('asks once, ten in a request, where works come from that were looked up before', async () => {
+    const directory = tempDir()
+    const count = { requests: 0, mutations: 0 }
+    const known = fakeFetch({ count, media: [mediaNode({ id: 1, countryOfOrigin: 'KR' }), mediaNode({ id: 12, countryOfOrigin: 'CN' })] })
+    const service = new AniListService({ directory, client: client(known), debounceMs: 999_999 })
+    const found = await service.more(Array.from({ length: 12 }, (_, index) => index + 1))
+    expect(count.requests).toBe(2)
+    expect(found.ok && [found.value['1'].country, found.value['2'].country, found.value['12'].country]).toEqual(['KR', null, 'CN'])
+    const offline = new AniListService({ directory, client: client(fakeFetch({ fail: 'offline' })), debounceMs: 999_999 })
+    expect(await offline.more([1])).toMatchObject({ ok: false, error: 'offline' })
+    expect(await offline.more([])).toEqual({ ok: true, value: {} })
   })
 
   it('keeps old data silently when the refresh is offline', async () => {
@@ -419,6 +462,36 @@ describe('AniList service: cache, covers and progress sync', () => {
     online.quit()
   })
 
+  it('does not run wild or wait for months when the clock was wrong', async () => {
+    const DAY = 24 * 60 * 60_000
+    for (const days of [1, 30, 400]) {
+      const directory = tempDir()
+      const entry = { seriesId: 'series-1', mediaId: 30013, progress: 3, status: 'CURRENT', accountId: 7, attempts: 1, nextAt: Date.now() + days * DAY }
+      writeFileSync(join(directory, 'anilist-sync.json'), JSON.stringify({ version: 1, accountId: 7, queue: [entry], synced: {}, lastError: 'offline', lastSyncedAt: null }))
+      const mutations: Record<string, unknown>[] = []
+      const service = new AniListService({ directory, client: client(fakeFetch({ onMutation: (variables) => mutations.push(variables) })), getToken: () => 'fake-token', getAccountId: () => 7 })
+      await service.flush()
+      expect(mutations, `${days} days ahead`).toHaveLength(1)
+      service.quit()
+    }
+  })
+
+  it('does not try again every second while nobody is connected', async () => {
+    const directory = tempDir()
+    let token: string | null = null
+    let asked = 0
+    const service = new AniListService({ directory, client: client(fakeFetch()), getToken: () => { asked++; return token }, getAccountId: () => 7, debounceMs: 5 })
+    service.queueProgress({ seriesId: 'series-1', mediaId: 30013, chapterNumbers: [1, 2], readKeys: ['1'], totalChapters: 9 })
+    await new Promise((done) => setTimeout(done, 2300))
+    expect(asked).toBe(1)
+    // Connecting again sends it at once.
+    token = 'fake-token'
+    service.setAccount(7)
+    await new Promise((done) => setTimeout(done, 200))
+    expect(service.getSyncState().pending).toBe(0)
+    service.quit()
+  })
+
   it('drops the queue on disconnect and stops without a token', async () => {
     const directory = tempDir()
     const service = new AniListService({
@@ -433,5 +506,13 @@ describe('AniList service: cache, covers and progress sync', () => {
     expect(service.getSyncState().pending).toBe(0)
     expect(service.getSyncState().lastError).toBeNull()
     service.quit()
+  })
+})
+
+describe('search words for AniList', () => {
+  it('takes a name in one piece apart, and leaves "JoJo\'s" alone', () => {
+    expect(anilistSearchTerm('TokyoGhoulRe')).toBe('Tokyo Ghoul Re')
+    expect(anilistSearchTerm("JoJo's Bizarre Adventure - Part 8 - Jojolion")).toBe("JoJo's Bizarre Adventure - Part 8 - Jojolion")
+    expect(anilistSearchTerm('Chainsaw_Man')).toBe('Chainsaw Man')
   })
 })

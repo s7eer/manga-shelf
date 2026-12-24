@@ -1,15 +1,13 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useLibrary, hasBackend } from './state/library'
-import { useWebShelfUpdates } from './state/web-library'
-import { useNav } from './state/nav'
-import { clearMotion, DOOR, play, prefersReducedMotion } from './state/motion'
+import { useWebShelfUpdates } from './state/follow-checks'
+import { useSavedDownloads } from './state/saved-downloads'
+import { useEarlierQuestion } from './library/chapter-marks'
+import { useKinds } from './library/useKinds'
+import { isReading, useNav } from './state/nav'
+import { clearMotion, DOOR, play, prefersReducedMotion, scrollBehavior } from './state/motion'
 import { LibraryView } from './views/LibraryView'
-import { SeriesView } from './views/SeriesView'
-import { ReaderView } from './views/ReaderView'
-import { SettingsView } from './views/SettingsView'
-import { SourcesView } from './views/SourcesView'
-import { SourceMangaView } from './views/SourceMangaView'
-import { SourceReaderView } from './views/SourceReaderView'
+import { fetchViews, NovelView, ReaderView, SeriesView, SettingsView, SourceMangaView, SourceReaderView, SourcesView } from './views/later'
 import { AddDialog, OnlineReviewDialog, AniListPickerDialog } from './components/Dialogs'
 import { BooksIcon } from './components/common'
 import { DownloadMatchDialog } from './components/DownloadMatchDialog'
@@ -32,6 +30,9 @@ export function App() {
   const { entry, stack, transition, back, home, navigate, replace } = useNav()
   const updates = useUpdates()
   useWebShelfUpdates()
+  useSavedDownloads()
+  useKinds()
+  useEarlierQuestion()
   const [adding, setAdding] = useState(false)
   const [reviewSeriesId, setReviewSeriesId] = useState<string | null>(null)
   const [aniListSeriesId, setAniListSeriesId] = useState<string | null>(null)
@@ -54,6 +55,8 @@ export function App() {
     else setFullscreenState(on)
   }, [])
 
+  useEffect(() => { if (ready) return fetchViews() }, [ready])
+
   // Restore scroll and focus, then play the view transition.
   useLayoutEffect(() => {
     if (!ready) return
@@ -68,7 +71,7 @@ export function App() {
       if (firstRender.current) { firstRender.current = false; return }
       if (prefersReducedMotion()) return
       // The reader is fixed to the window; a moving ancestor would drag it along.
-      if (entry.route.name === 'reader' || entry.route.name === 'source-reader') {
+      if (isReading(entry.route)) {
         play(section, [{ opacity: 0 }, { opacity: 1 }], { duration: 160 })
         return
       }
@@ -87,13 +90,24 @@ export function App() {
   // Esc goes back (the reader handles its own keys).
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || event.defaultPrevented || entry.route.name === 'reader' || entry.route.name === 'source-reader') return
+      if (event.key !== 'Escape' || event.defaultPrevented || isReading(entry.route)) return
       if (document.querySelector('dialog[open]')) return
       if (stack.length > 1) { event.preventDefault(); back() }
     }
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)
   }, [entry.route.name, stack.length, back])
+
+  // So does the back button of the mouse, on every page and in the reader.
+  useEffect(() => {
+    const onButton = (event: MouseEvent) => {
+      if (event.button !== 3 || document.querySelector('dialog[open]')) return
+      event.preventDefault()
+      if (stack.length > 1) back()
+    }
+    window.addEventListener('mouseup', onButton)
+    return () => window.removeEventListener('mouseup', onButton)
+  }, [stack.length, back])
 
   const route = entry.route
   const viewName = route.name
@@ -137,6 +151,7 @@ export function App() {
       fullscreen={fullscreen} setFullscreen={setFullscreen}
     />
   )
+  else if (route.name === 'novel') view = <NovelView key={entry.id} route={route} fullscreen={fullscreen} setFullscreen={setFullscreen} />
   else view = <ReaderView key={entry.id} route={route} fullscreen={fullscreen} setFullscreen={setFullscreen} />
 
   const backLabel = route.name === 'source-manga' ? 'Sites' : 'Library'
@@ -157,12 +172,12 @@ export function App() {
     (updateStatus.kind === 'ready' || updateStatus.kind === 'available') && !updateStatus.dismissed
 
   return (
-    <div className={`shell${fullscreen && (route.name === 'reader' || route.name === 'source-reader') ? ' is-fullscreen' : ''}`}>
+    <div className={`shell${fullscreen && isReading(route) ? ' is-fullscreen' : ''}`}>
       <Rail
         section={inSources ? 'sources' : route.name === 'settings' ? 'settings' : 'library'}
         onLogo={() => {
           if (stack.length > 1) home()
-          else window.scrollTo({ top: 0, behavior: prefersReducedMotion() ? 'auto' : 'smooth' })
+          else window.scrollTo({ top: 0, behavior: scrollBehavior() })
         }}
         onLibrary={() => { if (stack.length > 1) home() }}
         onBrowse={openBrowse}
@@ -210,7 +225,7 @@ export function App() {
           )}
         </div>
       )}
-      <AddDialog open={adding} onClose={() => setAdding(false)} />
+      <AddDialog open={adding} onOpen={() => setAdding(true)} onClose={() => setAdding(false)} />
       <UpscaleJobsPanel />
       <SourceDownloadsPanel />
       <OnlineReviewDialog seriesId={reviewSeriesId} open={!!reviewSeriesId} onClose={() => setReviewSeriesId(null)} />

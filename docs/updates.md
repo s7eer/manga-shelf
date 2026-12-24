@@ -29,6 +29,22 @@ This project ships unsigned Windows binaries. `win.verifyUpdateCodeSignature: fa
 
 The updater checks the installer's SHA-512 against the manifest. With Authenticode verification disabled, someone who can replace both the manifest and the installer can provide their own matching checksum. The HTTPS feed and the account allowed to publish releases are part of the trust boundary. Restrict publishing access to the people who build the app.
 
+## The packaged app
+
+`electronFuses` in `electron-builder.yml` turns off what only developers need: starting the exe as plain Node, `NODE_OPTIONS`, `--inspect`, and loading anything but an unchanged `app.asar`. Another program on the PC can then no longer run its own code under Manga Shelf's name.
+
+Playwright's `electron.launch` attaches through `--inspect`, so it cannot start the packaged app any more. `tests/e2e/packaged-smoke.mjs` starts the exe like a person does, with `--remote-debugging-port`, and looks at its window over CDP: the shelf opens, a page of an archive and a page of a PDF are drawn, there are no errors, and the switches are really off. It brings its own books and user data.
+
+```powershell
+npx.cmd electron-vite build
+npx.cmd electron-builder --win dir --publish never
+node tests/e2e/packaged-smoke.mjs            # or: node tests/e2e/packaged-smoke.mjs "C:\path\to\Manga Shelf.exe"
+```
+
+Package from a checkout with its own `node_modules`. In a worktree whose `node_modules` is a link to another one, npm does not see through the link, electron-builder says `cannot find path for dependency`, leaves those packages out, and the app does not start.
+
+Only what the main process loads while running (`electron-updater`, `js-yaml`) is listed under `dependencies` and lands in `app.asar`. React, pdf.js and the fonts are bundled into the window by `electron-vite build`, so they are `devDependencies`: 7 MB instead of 62.
+
 ## Local verification
 
 Build the app with `npx electron-vite build` and run `node tests/e2e/auto-update.mjs` on Windows. The suite uses isolated user data, a loopback server, and a fake installer payload. Electron downloads and validates the payload. The test records the requested install and restart modes in a file.

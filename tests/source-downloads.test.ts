@@ -9,7 +9,6 @@ import { join } from 'node:path'
 import {
   SourceDownloadManager,
   chapterFolderName,
-  extensionForContentType,
   normalizeDownloadJobs
 } from '../src/main/source-downloads'
 import { parseDownloadChapterName } from '../src/shared/scan-rules'
@@ -54,16 +53,6 @@ describe('chapterFolderName', () => {
     const name = chapterFolderName('Chapter 5: "Greeting" <v2>', 5, 5)
     expect(name).not.toMatch(/[<>:"/\\|?*]/)
     expect(parseDownloadChapterName(name)).toEqual({ number: 5, key: '5' })
-  })
-})
-
-describe('extensionForContentType', () => {
-  it('maps image content types to page extensions', () => {
-    expect(extensionForContentType('image/jpeg')).toBe('.jpg')
-    expect(extensionForContentType('image/png; charset=utf-8')).toBe('.png')
-    expect(extensionForContentType('image/webp')).toBe('.webp')
-    expect(extensionForContentType('image/gif')).toBe('.gif')
-    expect(extensionForContentType('application/octet-stream')).toBe('.jpg')
   })
 })
 
@@ -193,7 +182,7 @@ describe('SourceDownloadManager', () => {
         fetchImage: async () => jpeg
       })
       const job = await manager.enqueue(request)
-      expect(manager.cancel(job.id)).toBe(true)
+      expect(manager.cancel([job.id])).toBe(1)
       expect(manager.list()).toHaveLength(0)
     } finally {
       rmSync(dir, { recursive: true, force: true })
@@ -216,7 +205,7 @@ describe('SourceDownloadManager', () => {
           await new Promise((resolve) => setTimeout(resolve, 10))
           inFlight--
           const index = Number(url.slice('https://img/'.length, -4))
-          return { bytes: new Uint8Array([0xff, 0xd8, index]), contentType: 'image/jpeg' }
+          return { bytes: new Uint8Array([0xff, 0xd8, 0xff, index]), contentType: 'image/jpeg' }
         }
       })
       manager.startProcessing()
@@ -229,7 +218,7 @@ describe('SourceDownloadManager', () => {
       expect(maxInFlight).toBeGreaterThan(1)
       const folder = done.folder!
       expect(readdirSync(folder).sort()).toEqual(['001.jpg', '002.jpg', '003.jpg', '004.jpg', '005.jpg', '006.jpg'])
-      expect(readFileSync(join(folder, '003.jpg'))).toEqual(Buffer.from([0xff, 0xd8, 3]))
+      expect(readFileSync(join(folder, '003.jpg'))).toEqual(Buffer.from([0xff, 0xd8, 0xff, 3]))
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }

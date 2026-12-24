@@ -12,6 +12,8 @@ export interface TranslationControls {
   working: boolean
   donePages: number
   pageCount: number
+  /** How far it is, in words of its own (novels have no pages). */
+  progress?: string
   /** What the note above the dock says; null when it is closed. */
   note: 'setup' | 'working' | 'busy' | 'failed' | null
   message: string
@@ -28,6 +30,9 @@ export interface TranslationControls {
   choose(id: TranslatorId): void
   dismiss(): void
 }
+
+/** The note waits for an answer or tells what went wrong: Esc closes it before it leaves the reader. How far a translation is only stands there. */
+export const asksSomething = ({ note }: Pick<TranslationControls, 'note'>): boolean => note !== null && note !== 'working'
 
 /** The reader's Translate button and its note, for one open chapter. */
 export function useTranslation(reader: PageReader | null, work: string, chapterName: string, currentPage: number): TranslationControls {

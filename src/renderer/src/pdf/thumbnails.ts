@@ -2,7 +2,7 @@ import { useEffect, useState, useSyncExternalStore, type RefObject } from 'react
 import type { Chapter, Series } from '../../../shared/types'
 import type { Volume } from '../../../shared/volumes'
 import { documentPool, openDocument, type OpenedDocument } from './documents'
-import { chapterSourceUrl, imagePages, isImageSource, renderImagePage } from './sources'
+import { chapterSourceUrl, fetchPageList, isImageSource, renderImagePage } from './sources'
 
 /** Width of a cover thumbnail. */
 export const THUMB_WIDTH = 480
@@ -69,9 +69,10 @@ export function ensureThumbnail(series: Series, chapter: Chapter): Promise<strin
       return thumbUrl(name)
     }
     if (isImageSource(url)) {
-      // CBZ/ZIP and image folders: page 1 decoded straight to the thumbnail width.
-      onPageCount?.(series.id, chapter.key, (await imagePages(url)).length)
-      return save(await renderImagePage(url, 1, THUMB_WIDTH, { maxEdge: 4096, placeholderOnError: false }))
+      // Archives and image folders: page 1 decoded straight to the thumbnail width. A packed archive is not unpacked for it.
+      const { pages } = await fetchPageList(url, true)
+      onPageCount?.(series.id, chapter.key, pages.length)
+      return save(await renderImagePage(url, 1, THUMB_WIDTH, { maxEdge: 4096, placeholderOnError: false, pages }))
     }
     const render = async (doc: OpenedDocument['doc']): Promise<string> => {
       onPageCount?.(series.id, chapter.key, doc.numPages)
@@ -129,9 +130,9 @@ export function useThumbnail(
   ref?: RefObject<Element | null>
 ): string | null {
   useThumbVersion()
-  // A web work is not on disk: the site's own cover stands in for page 1.
+  // A web work is not on disk: the site's own cover stands in for page 1. A novel has no page 1 to draw.
   const web = series?.web
-  const name = series && chapter && !web ? thumbName(series.id, chapter) : null
+  const name = series && chapter && !web && chapter.kind !== 'text' ? thumbName(series.id, chapter) : null
   const [visible, setVisible] = useState(!ref)
 
   useEffect(() => {
@@ -153,11 +154,68 @@ export function useThumbnail(
     void ensureThumbnail(series, chapter)
   }, [visible, series, chapter, name])
 
-  if (web) return web.thumbnail && chapter ? `manga://web/${encodeURIComponent(web.thumbnail)}` : null
+  if (web) return web.thumbnail && chapter ? `manga://web/${encodeURIComponent(web.thumbnail)}?w=720` : null
   return name && known.has(name) ? thumbUrl(name) : null
 }
 
 export const customCoverUrl = (name: string): string => `manga://cover/${encodeURIComponent(name)}`
+
+/** A cover file wider than this is far larger than any card. */
+const CARD_COVER_MAX = 640
+/** Making small copies waits until the page has been calm for a while. */
+const SHRINK_AFTER_MS = 5000
+const smallCopy = (cover: string): string => `${cover}.webp`
+/** Covers that are to be made small, or could not be. */
+const shrinking = new Set<string>()
+
+async function shrink(cover: string): Promise<void> {
+  const bitmap = await createImageBitmap(await (await fetch(customCoverUrl(cover))).blob())
+  try {
+    const canvas = new OffscreenCanvas(THUMB_WIDTH, Math.round(bitmap.height * THUMB_WIDTH / bitmap.width))
+    const context = canvas.getContext('2d')!
+    context.imageSmoothingQuality = 'high'
+    context.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
+    const blob = await canvas.convertToBlob({ type: 'image/webp', quality: 0.86 })
+    await window.mangaShelf.saveThumbnail(smallCopy(cover), new Uint8Array(await blob.arrayBuffer()))
+    known.add(smallCopy(cover))
+  } finally {
+    bitmap.close()
+  }
+}
+
+/**
+ * Covers can be 1400 pixels wide (see sharp-covers.ts), and sixty of those on a page
+ * take a weak PC seconds to draw. When a card has loaded one, a copy as wide as a
+ * thumbnail is made: once, one after the other, and used from the next visit on.
+ */
+export function coverLoaded(series: Series, width: number): void {
+  const cover = firstCover(series)
+  if (!cover || width <= CARD_COVER_MAX || shrinking.has(cover) || !window.mangaShelf?.saveThumbnail) return
+  shrinking.add(cover)
+  window.setTimeout(() => {
+    chain = chain.then(() => shrink(cover)).catch((error) => console.warn('A small copy of a cover could not be made', cover, error))
+  }, SHRINK_AFTER_MS)
+}
+
+/** The cover file of a work's first volume. */
+function firstCover({ customCovers }: Series): string | undefined {
+  const volume = Object.keys(customCovers ?? {}).map(Number).sort((a, b) => a - b)[0]
+  return volume === undefined ? undefined : customCovers![String(volume)]
+}
+
+/**
+ * The picture that stands for a work on its card: the cover of its first volume, in a
+ * size that suits a card, or the one its site shows. Null while there is none, and for a book without a cover.
+ */
+export function useWorkCover(series: Series, ref: RefObject<Element | null>): string | null {
+  const cover = firstCover(series)
+  const first = series.chapters[0]
+  const drawn = useThumbnail(series, cover || (first?.kind === 'text' && !series.web) ? undefined : first, ref)
+  // Decided when the card appears: a picture is not swapped under somebody's eyes.
+  const [shrunk] = useState(() => (cover && known.has(smallCopy(cover)) ? cover : null))
+  if (!cover) return drawn
+  return cover === shrunk ? thumbUrl(smallCopy(cover)) : customCoverUrl(cover)
+}
 
 /**
  * Cover for a volume: the user's custom image if one is set, otherwise page 1 of

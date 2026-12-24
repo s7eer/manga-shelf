@@ -4,8 +4,9 @@ import { Readable } from 'node:stream'
 import { protocol } from 'electron'
 import { COVER_NAME } from './covers'
 import { ENHANCE_FILE } from './enhance-cache'
-import { IMAGE_FILE } from '../shared/scan-rules'
-import { archivePages } from './pages'
+import { IMAGE_FILE, PAGED_FILE } from '../shared/scan-rules'
+import { bookPicture } from './novel/files'
+import { archivePages, pageAlone } from './pages'
 import { openEntryStream } from './zip'
 import { decodePath, parseRange } from './safe-path'
 
@@ -60,10 +61,10 @@ export interface ProtocolOptions {
   /** Only files under these roots may be served. */
   isAllowedFile(path: string): boolean
   /**
-   * Fetch one remote image for the manga://web/ host. Absent = the host is off.
-   * Only URLs whose hostname ends with one of webImageHosts are proxied.
+   * One remote image for the manga://web/ host. Absent = the host is off. Sites are only asked for URLs whose
+   * hostname ends with one of webImageHosts (`mayAsk`); for any other, a picture that is kept already is given, or null.
    */
-  fetchWebImage?: (url: string) => Promise<Response>
+  fetchWebImage?: (url: string, options: { width: number; mayAsk: boolean }) => Promise<Response | null>
   webImageHosts?: () => string[]
 }
 
@@ -87,7 +88,7 @@ function isAllowedWebUrl(url: string, hostSuffixes: string[]): boolean {
 
 const toWeb = (stream: NodeJS.ReadableStream) => Readable.toWeb(stream as Readable) as ReadableStream<Uint8Array>
 
-/** Serve one page of a CBZ/ZIP archive: manga://zip/<encoded archive path>/<page index>. */
+/** Serve one page of an archive: manga://zip/<encoded archive path>/<page index>. */
 async function serveZipEntry(request: Request, archive: string, index: number): Promise<Response> {
   let entries
   try {
@@ -121,6 +122,28 @@ async function serveZipEntry(request: Request, archive: string, index: number): 
     return new Response(head ? null : toWeb(await openEntryStream(archive, entry)), { status: 200, headers })
   } catch {
     return new Response('Unreadable entry', { status: 404, headers: CORS })
+  }
+}
+
+async function servePageAlone(archive: string, index: number): Promise<Response> {
+  const page = await pageAlone(archive, index).catch(() => null)
+  if (!page) return new Response('Not found', { status: 404, headers: CORS })
+  const headers = { ...CORS, 'Content-Type': MIME[extname(page.name).toLowerCase()] ?? 'application/octet-stream', 'Cache-Control': 'no-cache' }
+  return new Response(new Uint8Array(page.bytes), { status: 200, headers })
+}
+
+/** Serve one picture that lies inside a book. */
+async function serveBookPicture(request: Request, book: string, encoded: string): Promise<Response> {
+  try {
+    const name = decodeURIComponent(encoded)
+    const picture = await bookPicture(book, name)
+    if (!picture) return new Response('Not found', { status: 404, headers: CORS })
+    const headers = { ...CORS, 'Content-Type': MIME[extname(name).toLowerCase()] ?? 'application/octet-stream', 'Content-Length': String(picture.size), 'Cache-Control': 'no-cache' }
+    if (request.method !== 'HEAD') return new Response(toWeb(picture.stream), { status: 200, headers })
+    picture.stream.destroy()
+    return new Response(null, { status: 200, headers })
+  } catch {
+    return new Response('Unreadable book', { status: 404, headers: CORS })
   }
 }
 
@@ -179,14 +202,14 @@ export function installProtocol(options: ProtocolOptions): void {
     }
 
     if (url.host === 'zip') {
-      // manga://zip/<encodeURIComponent(archive path)>/<page index>
+      // manga://zip/<encodeURIComponent(archive path)>/<page index>; "?alone" gives a page of a packed archive without unpacking the rest.
       const match = /^\/([^/]+)\/(\d{1,7})$/.exec(url.pathname)
       const archive = match ? decodePath(match[1]) : null
       if (!match || !archive) return new Response('Bad path', { status: 400, headers: CORS })
-      if (!/^\.(cbz|zip)$/i.test(extname(archive)) || !options.isAllowedFile(archive)) {
+      if (!PAGED_FILE.test(archive) || !options.isAllowedFile(archive)) {
         return new Response('Forbidden', { status: 403, headers: CORS })
       }
-      return serveZipEntry(request, archive, Number(match[2]))
+      return url.search === '?alone' ? servePageAlone(archive, Number(match[2])) : serveZipEntry(request, archive, Number(match[2]))
     }
 
     if (url.host === 'img') {
@@ -196,6 +219,15 @@ export function installProtocol(options: ProtocolOptions): void {
       if (!path) return new Response('Bad path', { status: 400, headers: CORS })
       if (!IMAGE_FILE.test(path) || !options.isAllowedFile(path)) return new Response('Forbidden', { status: 403, headers: CORS })
       return serveFile(request, path)
+    }
+
+    if (url.host === 'novel') {
+      // manga://novel/<encodeURIComponent(book path)>/<encodeURIComponent(name inside the book)> — only pictures of EPUB files.
+      const match = /^\/([^/]+)\/([^/]+)$/.exec(url.pathname)
+      const book = match ? decodePath(match[1]) : null
+      if (!match || !book) return new Response('Bad path', { status: 400, headers: CORS })
+      if (!/\.epub$/i.test(book) || !options.isAllowedFile(book)) return new Response('Forbidden', { status: 403, headers: CORS })
+      return serveBookPicture(request, book, match[2])
     }
 
     if (url.host === 'thumb') {
@@ -233,26 +265,30 @@ export function installProtocol(options: ProtocolOptions): void {
     }
 
     if (url.host === 'web') {
-      // manga://web/<encodeURIComponent(remote image url)> — proxies one image from
-      // a web source through the main process, so the renderer never talks to the site.
+      // manga://web/<encodeURIComponent(remote image url)>[?w=<width it is shown at>] — proxies one image
+      // from a web source through the main process, so the renderer never talks to the site.
       let target: string
       try {
         target = decodeURIComponent(url.pathname.slice(1))
       } catch {
         return new Response('Bad path', { status: 400, headers: CORS })
       }
-      if (!options.fetchWebImage || !isAllowedWebUrl(target, options.webImageHosts?.() ?? [])) {
-        return new Response('Forbidden', { status: 403, headers: CORS })
-      }
+      const width = /^\d{2,4}$/.test(url.searchParams.get('w') ?? '') ? Number(url.searchParams.get('w')) : 0
+      const mayAsk = isAllowedWebUrl(target, options.webImageHosts?.() ?? [])
+      if (!options.fetchWebImage || request.method === 'HEAD') return new Response('Forbidden', { status: 403, headers: CORS })
       try {
-        const upstream = await options.fetchWebImage(target)
+        const upstream = await options.fetchWebImage(target, { width, mayAsk })
+        if (!upstream) return new Response('Forbidden', { status: 403, headers: CORS })
         if (!upstream.ok) return new Response('Upstream error', { status: 502, headers: CORS })
+        const length = upstream.headers.get('content-length')
         const headers: Record<string, string> = {
           ...CORS,
           'Content-Type': upstream.headers.get('content-type') ?? 'image/jpeg',
-          'Cache-Control': 'no-cache'
+          ...(length ? { 'Content-Length': length } : {}),
+          // An address on a site never gets another picture: the window may show it again without asking.
+          'Cache-Control': upstream.headers.get('cache-control') ?? 'max-age=31536000, immutable'
         }
-        return new Response(request.method === 'HEAD' ? null : upstream.body, { status: 200, headers })
+        return new Response(upstream.body, { status: 200, headers })
       } catch {
         return new Response('Fetch failed', { status: 502, headers: CORS })
       }

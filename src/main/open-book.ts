@@ -3,8 +3,8 @@ import { promises as fsp } from 'node:fs'
 import { join } from 'node:path'
 import { readOpenBook, type OpenBookPages } from '../shared/open-book'
 
-/** Works whose last pages are kept. Home shows one; the rest are there when it changes. */
-const KEPT = 12
+/** Works whose last pages are kept: the one that lies open on Home, and those under the covers of its library. */
+const KEPT = 24
 
 /**
  * The last pages read of each work, kept as small pictures so Home shows them at

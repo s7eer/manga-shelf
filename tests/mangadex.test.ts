@@ -35,7 +35,8 @@ const MANGA = {
     title: { en: 'Tokyo Ghoul:re', ja: '東京喰種:re' },
     altTitles: [{ en: 'Tokyo Ghoul Re' }, { ja: '東京喰種:re' }],
     links: { al: '30013' },
-    year: 2014
+    year: 2014,
+    originalLanguage: 'ja'
   }
 }
 
@@ -62,6 +63,10 @@ describe('MangaDex response mapping', () => {
     })
     expect(mangas[0].altTitles).toEqual(expect.arrayContaining(['Tokyo Ghoul Re', '東京喰種:re']))
     expect(mangas[1]).toMatchObject({ title: 'Tokyo Ghoul', anilistId: null, year: 2011 })
+    // The language it was written in tells manga from manhwa; anything but a language is left out.
+    expect([mangas[0].language, mangas[1].language]).toEqual(['ja', undefined])
+    const [strange] = mapMangaDexSearch({ data: [{ ...MANGA, attributes: { ...MANGA.attributes, originalLanguage: '<b>ko' } }] })
+    expect('language' in strange).toBe(false)
     expect(mapMangaDexSearch(null)).toEqual([])
   })
 
@@ -401,6 +406,7 @@ describe('MangaDex cover fill', () => {
     expect(result.ok).toBe(true)
     if (!result.ok) return
     expect(result.value.mangaId).toBe(MANGA.id)
+    expect(result.value.language).toBe('ja')
     expect(Object.keys(result.value.covers)).toEqual(['2', '3'])
     expect(result.value.failed).toBe(1)
     expect(result.value.covers['2']).toMatch(/^series-1_v2_[0-9a-f]{10}\.png$/)

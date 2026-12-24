@@ -13,15 +13,19 @@ interface Props {
   hint: ReactNode
   fullscreen: boolean
   onFullscreen(): void
+  /** The list of chapters; the button is hidden without one. */
+  chapters?: { open: boolean; buttonRef: RefObject<HTMLButtonElement | null>; onToggle(): void }
   /** Bookmarks (library only); the button is hidden without a handler. */
   bookmarked?: boolean
+  /** What B marks: a page, unless it is said. */
+  marks?: string
   onBookmark?(): void
   helpOpen: boolean
   helpButtonRef: RefObject<HTMLButtonElement | null>
   onHelp(): void
 }
 
-/** The strip over the top of the page: back, what is open, bookmark, fullscreen and the shortcut sheet. */
+/** The bar over the top of the page: back, what is open, its chapters, bookmark, fullscreen and the shortcut sheet. */
 export function ReaderBar(props: Props) {
   return (
     <header className="reader-chrome">
@@ -32,10 +36,16 @@ export function ReaderBar(props: Props) {
         <h1 id={props.titleId}>{props.title}</h1>
         <p>{props.detail}</p>
       </div>
+      {props.chapters && (
+        <button ref={props.chapters.buttonRef} type="button" className="reader-box" id="reader-chapters" title="Chapters (C)"
+          aria-haspopup="dialog" aria-controls="reader-chapter-list" aria-expanded={props.chapters.open} onClick={props.chapters.onToggle}>
+          <Icon name="list" /><span className="sr-only">Chapters</span>
+        </button>
+      )}
       <p className="sr-only" id={props.hintId}>{props.hint}</p>
       <span className="reader-gap" />
       {props.onBookmark && (
-        <button type="button" className="reader-box" id="bookmark" aria-pressed={props.bookmarked ?? false} title="Bookmark this page (B)" onClick={props.onBookmark}>
+        <button type="button" className="reader-box" id="bookmark" aria-pressed={props.bookmarked ?? false} title={`Bookmark this ${props.marks ?? 'page'} (B)`} onClick={props.onBookmark}>
           <Icon name="bookmark" /><span className="sr-only">Bookmark</span>
         </button>
       )}

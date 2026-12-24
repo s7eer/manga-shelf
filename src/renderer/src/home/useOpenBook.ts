@@ -1,7 +1,10 @@
 import { useEffect, useState } from 'react'
+import { readsAsStrip } from '../../../shared/kinds'
 import type { OpenBookPages } from '../../../shared/open-book'
 import { DEFAULT_TRANSLATE_PREFS } from '../../../shared/translate-prefs'
-import { chapterPageCount, hasBackend, useLibrary, type ResumeInfo } from '../state/library'
+import { chapterPageCount } from '../../../shared/variants'
+import { pageView } from '../../../shared/work-view'
+import { hasBackend, useLibrary, type ResumeInfo } from '../state/library'
 import { makeOpenBook, openBookKey, savedTranslation, type OpenBookSource } from './open-book-pages'
 
 export interface OpenBook {
@@ -33,7 +36,8 @@ function show(seriesId: string, pages: OpenBookPages): OpenBook {
   return book
 }
 
-async function sourceOf({ series, chapter, progress }: ResumeInfo, facing: boolean): Promise<OpenBookSource> {
+/** What is needed to make the pictures of one place in a work. */
+export async function sourceOf({ series, chapter, progress }: Pick<ResumeInfo, 'series' | 'chapter' | 'progress'>, facing: boolean): Promise<OpenBookSource> {
   const { variant } = progress!
   const [prefs, translation] = await Promise.all([
     window.mangaShelf.getTranslatePrefs().catch(() => DEFAULT_TRANSLATE_PREFS),
@@ -49,14 +53,16 @@ async function sourceOf({ series, chapter, progress }: ResumeInfo, facing: boole
  */
 export function useOpenBook(resume: ResumeInfo | null): OpenBook | null | undefined {
   const { library } = useLibrary()
-  const facing = library.readerPrefs.mode === 'spread'
+  // Each work has a view of its own: a strip is never read two pages at a time.
+  const facing = !!resume && pageView(resume.series.view, library.readerPrefs, readsAsStrip(resume.series)).mode === 'spread'
   const seriesId = resume?.series.id
   const progress = resume?.progress
   const place = progress && `${progress.chapterKey}|${progress.page}|${progress.variant ?? ''}|${facing}`
   const [book, setBook] = useState<OpenBook | null | undefined>(() => (shown && shown.seriesId === seriesId && place ? shown.book : undefined))
 
   useEffect(() => {
-    if (!resume || !seriesId || !place || !hasBackend()) { setBook(null); return }
+    // A novel has no pages to show: its cover stands there closed.
+    if (!resume || !seriesId || !place || !hasBackend() || resume.chapter.kind === 'text') { setBook(null); return }
     let gone = false
     if (shown?.seriesId !== seriesId) setBook(undefined)
     void (async () => {

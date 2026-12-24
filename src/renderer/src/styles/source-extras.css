@@ -45,6 +45,7 @@
 }
 .following-card-wrap:hover, .following-card-wrap:focus-within { transform: translateY(-3px); }
 
+.following-card > .mark { position: absolute; z-index: 1; inset: var(--s2) auto auto var(--s2); background: var(--bg); }
 /* Beats the generic .recent-item row look (kept on the button for the tests). */
 .following .following-card {
   display: flex;
@@ -257,7 +258,8 @@
   color: var(--soft);
   font: 600 var(--t-small)/1.35 var(--font);
 }
-.dl-group-cancel:hover { color: var(--red); }
+.dl-group-cancel:hover { color: var(--text); }
+.dl-failed-actions { display: flex; align-items: center; gap: var(--s2); }
 .dl-more { display: block; width: 100%; padding: var(--s2) var(--s3); text-align: start; border-block-start: 1px solid var(--line); color: var(--muted); }
 .dl-more:hover { color: var(--text); background: var(--raised); }
 

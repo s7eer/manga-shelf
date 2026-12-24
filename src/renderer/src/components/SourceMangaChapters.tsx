@@ -5,8 +5,8 @@
  */
 import { memo, useMemo, useState } from 'react'
 import type { SourceChapter, SourceDownloadJobState } from '../../../shared/sources'
-import { webChapterKey } from '../../../shared/web-series'
 import { cssVars, plural } from './common'
+import type { MenuPlace } from './PopMenu'
 import { chapterDate, chapterLabel, orderChapters, type ChapterOrder } from './SourceMangaOrder'
 import { useChapterJobs } from './SourceMangaDownloads'
 
@@ -16,18 +16,21 @@ let sessionOrder: ChapterOrder = 'oldest'
 interface ChaptersProps {
   /** Every chapter, oldest-first. */
   ascending: SourceChapter[]
-  /** Library keys of the chapters read to the end, and the address of the one being read. */
+  /** Addresses of the chapters read to the end, of the one being read, and of those on disk. */
   read: ReadonlySet<string>
   current: string | null
+  saved: ReadonlySet<string>
   onOpen(chapter: SourceChapter): void
   onDownload(chapter: SourceChapter): void
+  /** A right click on a chapter: what else can be done with it, once the work is in the library. */
+  onMore?(chapter: SourceChapter, at: MenuPlace): void
 }
 
-export function SourceMangaChapters({ ascending, read, current, onOpen, onDownload }: ChaptersProps) {
+export function SourceMangaChapters({ ascending, read, current, saved, onOpen, onDownload, onMore }: ChaptersProps) {
   const [order, setOrderState] = useState<ChapterOrder>(sessionOrder)
   const jobs = useChapterJobs()
   const chapters = useMemo(() => orderChapters(ascending, order), [ascending, order])
-  const saved = useMemo(() => ascending.filter((chapter) => jobs.get(chapter.url)?.status === 'done').length, [ascending, jobs])
+  const onDisk = useMemo(() => ascending.filter((chapter) => saved.has(chapter.url)).length, [ascending, saved])
   const setOrder = (next: ChapterOrder) => {
     sessionOrder = next
     setOrderState(next)
@@ -38,7 +41,7 @@ export function SourceMangaChapters({ ascending, read, current, onOpen, onDownlo
       <div className="chapter-head source-chapter-head">
         <div className="source-chapter-heading">
           <h2 id="source-chapters-title">Chapters</h2>
-          <span className="micro">{plural(ascending.length, 'chapter')}{saved > 0 && <> &#183; {saved} saved</>}</span>
+          <span className="micro">{plural(ascending.length, 'chapter')}{onDisk > 0 && <> &#183; {onDisk} saved</>}</span>
         </div>
         {ascending.length > 1 && (
           <div className="seg source-order" role="group" aria-label="Chapter order">
@@ -62,18 +65,21 @@ export function SourceMangaChapters({ ascending, read, current, onOpen, onDownlo
           <ol className="source-chapter-list">
             {chapters.map((chapter) => {
               const job = jobs.get(chapter.url)
+              const busy = job?.status === 'queued' || job?.status === 'running'
               return (
                 <ChapterRow
                   key={chapter.url}
                   chapter={chapter}
-                  isRead={read.has(webChapterKey(chapter))}
+                  isRead={read.has(chapter.url)}
                   isCurrent={current === chapter.url}
-                  status={job?.status ?? null}
+                  // A saved chapter whose folder was deleted since is not saved any more, whatever the list of downloads says.
+                  status={saved.has(chapter.url) && !busy ? 'done' : job?.status === 'done' && job.workUrl ? null : job?.status ?? null}
                   pagesDone={job?.pagesDone ?? 0}
                   pagesTotal={job?.pagesTotal ?? null}
                   error={job?.error ?? null}
                   onOpen={onOpen}
                   onDownload={onDownload}
+                  onMore={onMore}
                 />
               )
             })}
@@ -93,14 +99,19 @@ interface RowProps {
   error: string | null
   onOpen(chapter: SourceChapter): void
   onDownload(chapter: SourceChapter): void
+  onMore?(chapter: SourceChapter, at: MenuPlace): void
 }
 
 /** One chapter: open it in the web reader, or download it. Memoised — lists run to hundreds of rows. */
-const ChapterRow = memo(function ChapterRow({ chapter, isRead, isCurrent, status, pagesDone, pagesTotal, error, onOpen, onDownload }: RowProps) {
+const ChapterRow = memo(function ChapterRow({ chapter, isRead, isCurrent, status, pagesDone, pagesTotal, error, onOpen, onDownload, onMore }: RowProps) {
   const label = chapterLabel(chapter)
   const date = chapterDate(chapter.dateText)
   return (
-    <li className={`source-chapter${isRead ? ' is-read' : ''}${isCurrent ? ' is-current' : ''}`}>
+    <li className={`source-chapter${isRead ? ' is-read' : ''}${isCurrent ? ' is-current' : ''}`} onContextMenu={onMore && ((event) => {
+      event.preventDefault()
+      // The menu key on the keyboard sends no place of its own.
+      onMore(chapter, event.button === 2 ? { x: event.clientX, y: event.clientY } : { below: event.currentTarget.getBoundingClientRect() })
+    })}>
       <button type="button" className="source-chapter-open" onClick={() => onOpen(chapter)}>
         <span className="source-chapter-name" dir="auto">{label}{isRead && <b className="chapter-check" aria-label="read">&#10003;</b>}</span>
         {date && <span className="source-chapter-date" dir="auto">{date}</span>}
@@ -137,13 +148,13 @@ function DownloadControl({ label, status, pagesDone, pagesTotal, error, onClick 
     title = 'Waiting in the download queue'
   } else if (status === 'running') {
     text = pagesTotal ? `${pagesDone}/${pagesTotal}` : 'Starting'
-    title = pagesTotal ? `Downloading — ${pagesDone} of ${pagesTotal} pages` : 'Downloading…'
+    title = pagesTotal ? `Downloading, ${pagesDone} of ${pagesTotal} pages` : 'Downloading'
   } else if (status === 'done') {
     text = 'Saved'
-    title = 'Downloaded to your library — click to download again'
+    title = 'Saved on this computer. Press to download it again'
   } else if (status === 'error') {
     text = 'Retry'
-    title = `The download failed${error ? `: ${error}` : ''} — click to try again`
+    title = `The download failed${error ? `: ${error.replace(/\.$/, '')}` : ''}. Press to try again`
   } else {
     text = ''
     title = 'Download this chapter'

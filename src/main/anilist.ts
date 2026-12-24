@@ -23,12 +23,14 @@ import {
   normalizeAniListMetadata,
   parseAniListEntry,
   parseAniListMediaBody,
+  parseAniListMoreBody,
   parseAniListSearchBody,
   parseAniListViewer,
   scoreAniListCandidate,
   toAniListMetadata,
   type AniListMedia,
   type AniListMetadata,
+  type AniListMore,
   type AniListProgressInput,
   type AniListQuery,
   type AniListSearchResult,
@@ -50,6 +52,15 @@ const USER_AGENT = 'MangaShelf/1.0'
 const MAX_JSON = 8 * 1024 * 1024
 const MAX_IMAGE = 15 * 1024 * 1024
 
+/** What AniListMore holds. Eight recommendations are what a row on Home has room for. */
+const MORE_FIELDS = `
+  countryOfOrigin
+  bannerImage
+  recommendations(perPage: 8, sort: RATING_DESC) {
+    nodes { mediaRecommendation { id type format countryOfOrigin title { romaji english } coverImage { large } } }
+  }
+`
+
 const MEDIA_FIELDS = `
   id
   title { romaji english native }
@@ -62,10 +73,11 @@ const MEDIA_FIELDS = `
   volumes
   averageScore
   siteUrl
-  coverImage { extraLarge large medium }
+  coverImage { extraLarge large medium color }
   genres
   tags { name rank isMediaSpoiler }
   staff(perPage: 6, sort: RELEVANCE) { edges { role node { name { full } } } }
+  ${MORE_FIELDS}
 `
 
 export const ANILIST_SEARCH_QUERY = `query ($search: String) {
@@ -77,6 +89,14 @@ export const ANILIST_SEARCH_QUERY = `query ($search: String) {
 export const ANILIST_MEDIA_QUERY = `query ($id: Int) {
   Media(id: $id, type: MANGA) { ${MEDIA_FIELDS} }
 }`
+
+/** Entries that are known already, ten at a time, for what an older version did not ask. */
+export const ANILIST_MORE_QUERY = `query ($ids: [Int]) {
+  Page(page: 1, perPage: 10) {
+    media(id_in: $ids, type: MANGA) { id coverImage { color } tags { name rank } ${MORE_FIELDS} }
+  }
+}`
+const MORE_AT_ONCE = 10
 
 export const ANILIST_ENTRY_QUERY = `query ($id: Int) {
   Media(id: $id) { id mediaListEntry { progress status } }
@@ -155,7 +175,8 @@ export class AniListClient {
   /** Serialize requests and keep `minIntervalMs` between starts (the AniList rate limit). */
   private withSlot<T>(work: () => Promise<T>, signal?: AbortSignal): Promise<T> {
     const run = this.chain.then(async () => {
-      const waitMs = this.lastStart + this.minIntervalMs - this.now()
+      // Never longer than the gap itself: a clock that was set back in between would hold every request for hours.
+      const waitMs = Math.min(this.minIntervalMs, this.lastStart + this.minIntervalMs - this.now())
       if (waitMs > 0) await this.pause(waitMs, signal)
       if (signal?.aborted) throw new LookupError('cancelled')
       this.lastStart = this.now()
@@ -297,6 +318,11 @@ export class AniListClient {
     return parseAniListMediaBody({ data })
   }
 
+  /** What is new about up to ten entries that are known by their id. */
+  async more(ids: number[], signal?: AbortSignal): Promise<Map<number, AniListMore>> {
+    return parseAniListMoreBody({ data: await this.query(ANILIST_MORE_QUERY, { ids: ids.slice(0, MORE_AT_ONCE) }, null, signal) })
+  }
+
   async testToken(token: string, signal?: AbortSignal): Promise<AniListAccount> {
     const data = await this.query<{ Viewer?: unknown }>(ANILIST_VIEWER_QUERY, {}, token, signal)
     const account = parseAniListViewer({ data })
@@ -404,6 +430,9 @@ export interface AniListServiceOptions {
   onSync?: (state: AniListSyncState) => void
   onError?: (error: unknown) => void
 }
+
+/** The longest pause before an unsent update is tried again. */
+const LONGEST_WAIT_MS = 30 * 60 * 1000
 
 /** AniList lookups and the optional progress queue. */
 export class AniListService {
@@ -591,7 +620,11 @@ export class AniListService {
 
   /** A connected account changed (or null on disconnect). Queue entries for another account are dropped. */
   setAccount(accountId: number | null): void {
-    if (this.sync.accountId === accountId) return
+    if (this.sync.accountId === accountId) {
+      // Connected again with the same account: what was waiting for it can go.
+      if (accountId !== null) void this.flush()
+      return
+    }
     this.sync.accountId = accountId
     if (accountId === null) {
       // Disconnect: never send the old queue to a later account. Synced progress is
@@ -659,7 +692,9 @@ export class AniListService {
     const key = this.titleKey(input.title, input.folderName)
     const now = this.now()
     const cachedTitle = this.cache.byTitle[key]
-    if (!input.force && cachedTitle && anilistCacheFresh(cachedTitle.fetchedAt, now)) {
+    // That nothing was found is believed for a day, not for a week: AniList learns new names, and so does the search.
+    const believed = cachedTitle && (cachedTitle.ids.length > 0 || now - cachedTitle.fetchedAt < 24 * 60 * 60_000)
+    if (!input.force && cachedTitle && believed && anilistCacheFresh(cachedTitle.fetchedAt, now)) {
       const result = await this.cachedResult(cachedTitle.bestId, cachedTitle.ids, input, true, true)
       return { ok: true, value: result }
     }
@@ -733,6 +768,31 @@ export class AniListService {
     }
   }
 
+  /**
+   * Where works come from that were looked up before the app asked for it, and what else
+   * AniListMore holds. Ten in a request; what an entry does not say comes back empty, so
+   * it is asked once. What arrived before a failure is kept.
+   */
+  async more(ids: number[]): Promise<LookupResult<Record<string, AniListMore>>> {
+    const found: Record<string, AniListMore> = {}
+    try {
+      for (let at = 0; at < ids.length; at += MORE_AT_ONCE) {
+        const asked = ids.slice(at, at + MORE_AT_ONCE)
+        const answers = await this.client.more(asked)
+        for (const id of asked) {
+          const more = answers.get(id) ?? { country: null, bannerUrl: null, color: null, strip: false, alike: [] }
+          found[String(id)] = more
+          const kept = this.cache.byId[String(id)]
+          if (kept) kept.metadata = { ...kept.metadata, more }
+        }
+      }
+    } catch (error) {
+      if (!Object.keys(found).length) return lookupFailure(classifyError(error))
+    }
+    if (Object.keys(found).length) this.persistCache()
+    return { ok: true, value: found }
+  }
+
   private rememberChoice(input: AniListQuery, metadata: AniListMetadata): void {
     const now = this.now()
     this.cache.byId[String(metadata.id)] = { fetchedAt: now, metadata }
@@ -784,10 +844,11 @@ export class AniListService {
 
   private schedule(ms: number): void {
     if (this.timer) clearTimeout(this.timer)
+    // A timer of more than 24 days fires at once, and would do so again and again.
     this.timer = setTimeout(() => {
       this.timer = undefined
       void this.flush()
-    }, Math.max(0, ms))
+    }, Math.min(LONGEST_WAIT_MS, Math.max(0, ms)))
     this.timer.unref?.()
   }
 
@@ -802,7 +863,7 @@ export class AniListService {
   }
 
   private backoff(attempts: number): number {
-    return Math.min(30 * 60 * 1000, this.retryBaseMs * 2 ** Math.max(0, attempts - 1))
+    return Math.min(LONGEST_WAIT_MS, this.retryBaseMs * 2 ** Math.max(0, attempts - 1))
   }
 
   /** Send every due queue entry. Safe to call often; only one run happens at a time. */
@@ -813,8 +874,9 @@ export class AniListService {
     try {
       for (;;) {
         const now = this.now()
+        // No pause is ever longer than the longest one: a time beyond it was written while the clock was wrong.
         const due = this.sync.queue
-          .filter((entry) => entry.nextAt <= now)
+          .filter((entry) => entry.nextAt <= now || entry.nextAt > now + LONGEST_WAIT_MS)
           .sort((a, b) => a.nextAt - b.nextAt)[0]
         if (!due) {
           const waiting = [...this.sync.queue].sort((a, b) => a.nextAt - b.nextAt)[0]
@@ -827,6 +889,8 @@ export class AniListService {
           this.sync.lastError = 'unauthorized'
           this.persistSync()
           this.emit()
+          // Nothing changes until the person connects again: without this it was tried, and written down, every second.
+          nextWait = LONGEST_WAIT_MS
           break
         }
         const accountId = this.getAccountId()

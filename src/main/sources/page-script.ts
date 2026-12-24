@@ -5,8 +5,11 @@
  */
 import type { PagePurpose } from '../../shared/sites'
 
+/** Longest page that is handed over; the connectors read no more of a page either. */
+export const MAX_PAGE_LETTERS = 12 * 1024 * 1024
+
 /** Plain JavaScript text: it runs in the site's page, never in the app. */
-const FINISH_PAGE = String.raw`function finishPage(purpose) {
+const FINISH_PAGE = String.raw`function finishPage(purpose, longest) {
   const pause = (ms) => new Promise((done) => setTimeout(done, ms))
   const size = () => document.links.length + document.images.length
   const settle = async (rounds, needed) => {
@@ -41,7 +44,7 @@ const FINISH_PAGE = String.raw`function finishPage(purpose) {
     const note = () => {
       for (const image of Array.from(document.images)) {
         const url = image.currentSrc || image.src
-        if (!/^https?:/.test(url) || image.naturalWidth < 400 || image.naturalHeight < 300) continue
+        if (!/^https?:/.test(url) || url.length > 4000 || image.naturalWidth < 400 || image.naturalHeight < 300) continue
         if (image.closest('header, footer, nav, aside')) continue
         if (!seen.has(url)) seen.set(url, image.getBoundingClientRect().top + window.scrollY)
       }
@@ -58,7 +61,7 @@ const FINISH_PAGE = String.raw`function finishPage(purpose) {
       if (y > bottom) { still++; y = Math.max(0, bottom); await pause(250) } else still = 0
     }
     note()
-    return [...seen].sort((a, b) => a[1] - b[1]).map((entry) => entry[0])
+    return [...seen].sort((a, b) => a[1] - b[1]).slice(0, 2000).map((entry) => entry[0])
   }
   return (async () => {
     await pause(1200)
@@ -67,9 +70,9 @@ const FINISH_PAGE = String.raw`function finishPage(purpose) {
     if (purpose === 'work') { await openMore(); await settle(8, 6) }
     const pages = purpose === 'chapter' ? await readToEnd() : []
     const list = pages.length >= 3 ? '<script>ts_reader.run(' + JSON.stringify({ sources: [{ images: pages }] }) + ');</' + 'script>' : ''
-    return document.documentElement.outerHTML + list
+    return document.documentElement.outerHTML.slice(0, longest - list.length) + list
   })()
 }`
 
 /** The expression to evaluate in the page; resolves with its finished HTML. */
-export const pageScript = (purpose: PagePurpose): string => `(${FINISH_PAGE})(${JSON.stringify(purpose)})`
+export const pageScript = (purpose: PagePurpose): string => `(${FINISH_PAGE})(${JSON.stringify(purpose)}, ${MAX_PAGE_LETTERS})`

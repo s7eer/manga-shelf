@@ -2,8 +2,9 @@
 // Checks the automatic split for an imported series without Wikipedia data (the
 // Choujin X case: 17 books, not 7 default guesses), the "Volumes: from MangaDex"
 // source, that a hand-edited split is never replaced, the Series settings action
-// (old vs new counts, apply, Undo), smart add, and a quiet offline answer.
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+// (old vs new counts, apply, Undo), smart add, a quiet offline answer, and that a
+// split made when only the first chapters were there repairs itself after a start.
+import { cpSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { launchApp, ROOT, shot, goHome, openSettings } from './harness.mjs'
 import { makePng, makeZip } from './fixtures.mjs'
@@ -14,6 +15,7 @@ const sleep = (ms) => new Promise((done) => setTimeout(done, ms))
 const BASE = resolve(ROOT, '.tmp/mangadex-volumes')
 const USER_DATA = join(BASE, 'userdata')
 const OFFLINE_DATA = join(BASE, 'offline-userdata')
+const FROZEN_DATA = join(BASE, 'frozen-userdata')
 const IMPORT = join(BASE, 'import')
 const STAGING = join(BASE, 'staging')
 const SMART = join(BASE, 'smart', 'Choujin Smart')
@@ -102,7 +104,7 @@ let library = await waitLibrary(savedLibrary, (lib) => lib.series?.some((series)
 let series = library?.series.find((entry) => entry.title === 'Choujin X')
 ok(JSON.stringify(series?.volumeMap) === JSON.stringify([6, 6, 6]),
   `library.json has the MangaDex split, not 7 guessed volumes (${JSON.stringify(series?.volumeMap)})`)
-ok(series?.volumeMapSource === 'mangadex', `the split source is recorded (${series?.volumeMapSource})`)
+ok(series?.volumeMapSource === 'mangadex' && series.volumesByNumber === true, `the split source is recorded, and that it goes by chapter number (${series?.volumeMapSource})`)
 ok(series?.chapters.length === 21, `all 21 chapter files are present (${series?.chapters.length})`)
 
 await page.click('.series-card:has-text("Choujin X")')
@@ -121,8 +123,13 @@ await page.keyboard.press('Escape')
 await page.waitForTimeout(300)
 
 // ---------- 2) A split edited by hand is never replaced by the bulk lookup.
-await page.click('button:has-text("Series settings")')
-await page.fill('#settings-dialog textarea', '5, 5, 5, 5')
+/** Opens Series settings and types a split, once the field shows the one there is. */
+const typeSplit = async (shown, typed) => {
+  await page.click('button:has-text("Series settings")')
+  await page.waitForFunction((value) => document.querySelector('#settings-dialog')?.open && document.querySelector('#settings-dialog textarea')?.value === value, shown, { timeout: 10000 })
+  await page.fill('#settings-dialog textarea', typed)
+}
+await typeSplit('6, 6, 6', '5, 5, 5, 5')
 await page.click('#settings-dialog button[type=submit]')
 await page.waitForFunction(() => !document.querySelector('#settings-dialog')?.open, null, { timeout: 10000 })
 library = await waitLibrary(savedLibrary, (lib) => JSON.stringify(lib.series.find((entry) => entry.title === 'Choujin X')?.volumeMap) === '[5,5,5,5]')
@@ -139,8 +146,7 @@ ok(JSON.stringify(series?.volumeMap) === JSON.stringify([5, 5, 5, 5]) && series?
   `the bulk lookup left the edited split alone (${JSON.stringify(series?.volumeMap)}, ${series?.volumeMapSource})`)
 
 // ---------- 3) Series settings action: counts, apply, Undo.
-await page.click('button:has-text("Series settings")')
-await page.fill('#settings-dialog textarea', '')
+await typeSplit('5, 5, 5, 5', '')
 await page.click('#settings-dialog button[type=submit]')
 await page.waitForFunction(() => !document.querySelector('#settings-dialog')?.open, null, { timeout: 10000 })
 ok(await page.locator('.book').count() === 2, `the default guess made 2 volumes (${await page.locator('.book').count()})`)
@@ -214,6 +220,14 @@ await app.close()
 await page.click('#add')
 await page.click('[data-testid=choose-folder]')
 await page.waitForSelector('[data-testid=scan-summary]', { timeout: 15000 })
+// A spin-off: Wikipedia only finds the list of its parent.
+await page.fill('input[name=title]', 'Tokyo Ghoul Jack')
+await page.click('#add-dialog button[type=submit]')
+await waitText(page, '[data-testid=split-source]', /List of Tokyo Ghoul chapters/, 30000)
+ok(/another name/.test(await text(page, '[data-testid=online-review]')) && !(await page.isChecked('[data-testid=use-split]')), 'a list that is called like another work is shown, and not chosen')
+await sleep(500)
+await shot(page, 'mangadex-volumes-spinoff')
+await page.locator('.review-actions button', { hasText: 'Back' }).click()
 await page.fill('input[name=title]', 'Choujin Quiet')
 await page.uncheck('[data-testid=find-online]')
 await page.click('#add-dialog button[type=submit]')
@@ -234,6 +248,35 @@ ok(await page.locator('[data-testid=error-fallback]').count() === 0, 'offline sh
 await shot(page, 'mangadex-volumes-offline')
 server.setOffline(false)
 await page.keyboard.press('Escape')
+await app.close()
+
+// ---------- 6) The app was there when the first two chapters arrived, kept [2] and guessed the rest.
+{
+  const old = savedLibrary()
+  old.series = old.series.filter((entry) => entry.title === 'Choujin X').map(({ volumesByNumber: _, ...entry }) => ({ ...entry, volumeMap: [2], volumeMapSource: 'mangadex' }))
+  delete old.seriesCount
+  mkdirSync(FROZEN_DATA, { recursive: true })
+  cpSync(join(USER_DATA, 'covers'), join(FROZEN_DATA, 'covers'), { recursive: true })
+  writeFileSync(join(FROZEN_DATA, 'library.json'), JSON.stringify(old))
+}
+const frozenLibrary = () => JSON.parse(readFileSync(join(FROZEN_DATA, 'library.json'), 'utf8'))
+;({ app, page } = await launchApp({ userData: FROZEN_DATA, env: { ...onlineEnv, MANGA_SHELF_PICK_AUTO_IMPORT: '' } }))
+// Series settings is open meanwhile, and only the title is changed there.
+await page.click('.series-card:has-text("Choujin X")')
+await page.click('button:has-text("Series settings")')
+ok(await waitNotice(page, /The chapters of Choujin X now stand in their real volumes/), `an old split repairs itself after the start: ${(await page.locator('[data-testid=notice]').allTextContents()).join(' | ')}`)
+library = await waitLibrary(frozenLibrary, (lib) => JSON.stringify(lib.series[0]?.volumeMap) === '[6,6,6]')
+ok(library.series[0].volumesByNumber === true && library.series[0].chapters.length === 21, 'by chapter number, and every chapter stays')
+ok((await inputValue(page, '#settings-dialog textarea')) === '6, 6, 6', 'the settings that are open show it at once')
+await page.fill('#settings-dialog input[type=text] >> nth=0', 'Choujin X by me')
+await page.click('#settings-dialog button[type=submit]')
+library = await waitLibrary(frozenLibrary, (lib) => lib.series[0]?.title === 'Choujin X by me')
+ok(library.series[0].volumeMapSource === 'mangadex' && JSON.stringify(library.series[0].volumeMap) === '[6,6,6]', 'and Save does not bring the old split back')
+await action(page, 'real volumes', 'Undo').click()
+library = await waitLibrary(frozenLibrary, (lib) => JSON.stringify(lib.series[0]?.volumeMap) === '[2]')
+ok(library.series[0].volumeMapSource === 'mangadex' && !('volumesByNumber' in library.series[0]), 'Undo brings the old split back')
+const again = await page.evaluate(() => Object.values(JSON.parse(localStorage.getItem('manga-shelf:volume-checks') ?? '{}')))
+ok(again.length === 1 && again[0] > Date.now() * 100, 'and the app does not try it again')
 await app.close()
 
 await server.close()

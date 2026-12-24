@@ -1,25 +1,40 @@
 /** The chosen volume's chapters, and its bookmarks. */
-import type { Progress, Series } from '../../../shared/types'
+import { useState } from 'react'
+import { pageWords, type NextUp } from '../../../shared/next-up'
+import type { Series } from '../../../shared/types'
 import type { Volume } from '../../../shared/volumes'
 import { variantLabel } from '../../../shared/scan-rules'
 import { UPSCALED_VARIANT_NAME } from '../../../shared/variants'
+import { useMarking } from '../library/chapter-marks'
+import { markEntries } from '../library/mark-entries'
 import { hasBackend, readSet, useLibrary } from '../state/library'
 import { useUpscaling } from '../state/upscaling'
 import { plural } from './common'
+import { Icon } from './icons'
+import { PopMenu, type MenuPlace } from './PopMenu'
 
 interface Props {
   series: Series
   volume: Volume
-  /** The reading position, when it is in this volume. */
-  bookmark: Progress | null
+  /** What comes next in the work, when it is in this volume: the page reading stopped at, or the chapter after it. */
+  next: NextUp | null
+  /** Its files can be enlarged. */
+  upscaling: boolean
   openChapter(chapterKey: string, page: number, variant: string | null, focusKey: string): void
   upscaleChapter(chapterKey: string): Promise<void>
 }
 
-export function VolumeChapters({ series, volume, bookmark, openChapter, upscaleChapter }: Props) {
+export function VolumeChapters({ series, volume, next, upscaling, openChapter, upscaleChapter }: Props) {
   const { library, removeBookmark } = useLibrary()
   const { busyFor } = useUpscaling()
+  const mark = useMarking(series.id)
+  const [menu, setMenu] = useState<{ key: string; at: MenuPlace } | null>(null)
+  /** By its key: page counts come in and files are added while the menu is open. */
+  const chosen = menu && series.chapters.find((chapter) => chapter.key === menu.key)
   const read = readSet(library, series.id)
+  const place = library.progress[series.id]
+  /** The edition a chapter was read in last, also when it was finished. */
+  const editionOf = (key: string): string | null => (place?.chapterKey === key ? place.variant : series.preferredVariants?.[key] ?? null)
   const newChapters = new Set(series.newChapters ?? [])
   const chapterOrder = new Map(volume.chapters.map((chapter, index) => [chapter.key, index]))
   const volumeBookmarks = [...(library.bookmarks[series.id] ?? [])]
@@ -29,19 +44,26 @@ export function VolumeChapters({ series, volume, bookmark, openChapter, upscaleC
     <>
         <ol className="chapters" id="chapters">
           {volume.chapters.map((chapter) => {
-            const active = bookmark?.chapterKey === chapter.key
+            const active = next?.chapter.key === chapter.key
+            /** Reading stopped inside it; otherwise it is only the next one. */
+            const inside = active && next.step === 'resume'
             const isRead = read.has(chapter.key)
             const isNew = newChapters.has(chapter.key)
             const focusKey = `chapter-${chapter.key}`
             return (
-              <li key={chapter.key} className={`chapter-row${active ? ' is-active' : ''}${isRead ? ' is-read' : ''}`}>
+              <li key={chapter.key} className={`chapter-row${active ? ' is-active' : ''}${isRead ? ' is-read' : ''}`}
+                onContextMenu={(event) => {
+                  event.preventDefault()
+                  // The menu key on the keyboard sends no place of its own.
+                  setMenu({ key: chapter.key, at: event.button === 2 ? { x: event.clientX, y: event.clientY } : { below: event.currentTarget.getBoundingClientRect() } })
+                }}>
                 <button
                   type="button"
                   className="chapter-button"
                   data-chapter={chapter.key}
                   data-focus-key={focusKey}
-                  aria-label={`${chapter.label}${chapter.pageCount ? `, ${chapter.pageCount} pages` : ''}${isRead ? ', read' : ''}${active ? ', resume here' : ''}`}
-                  onClick={() => openChapter(chapter.key, active ? bookmark!.page : 1, active ? bookmark!.variant : (series.preferredVariants?.[chapter.key] ?? null), focusKey)}
+                  aria-label={`${chapter.label}${chapter.pageCount ? `, ${chapter.pageCount} pages` : ''}${isRead ? ', read' : ''}${inside ? ', resume here' : active ? ', next' : ''}`}
+                  onClick={() => openChapter(chapter.key, inside ? next.page : 1, editionOf(chapter.key), focusKey)}
                 >
                   <span className="chapter-label">
                     {chapter.label}
@@ -50,11 +72,11 @@ export function VolumeChapters({ series, volume, bookmark, openChapter, upscaleC
                   </span>
                   <span className="chapter-end" aria-hidden="true">
                     {active
-                      ? <span className="chapter-pages">Page {bookmark!.page}{chapter.pageCount ? ` of ${chapter.pageCount}` : ''}</span>
+                      ? <span className="chapter-pages">{inside ? pageWords(next) : 'Next'}</span>
                       : chapter.pageCount ? <span className="chapter-pages">{chapter.pageCount} pages</span> : null}
                   </span>
                 </button>
-                {hasBackend() && !series.web && (
+                {hasBackend() && upscaling && chapter.kind !== 'text' && (!series.web || chapter.absolutePath) && (
                   <button
                     type="button"
                     className="chapter-upscale"
@@ -76,15 +98,24 @@ export function VolumeChapters({ series, volume, bookmark, openChapter, upscaleC
                     className="chapter-variant"
                     data-focus-key={`${focusKey}-${variant.name}`}
                     aria-label={`${chapter.label}, ${variantLabel(variant.name)} version`}
-                    onClick={() => openChapter(chapter.key, active && bookmark!.variant === variant.name ? bookmark!.page : 1, variant.name, `${focusKey}-${variant.name}`)}
+                    onClick={() => openChapter(chapter.key, inside && next.variant === variant.name ? next.page : 1, variant.name, `${focusKey}-${variant.name}`)}
                   >
                     {variantLabel(variant.name)}
                   </button>
                 ))}
+                <button
+                  type="button" className="chapter-more" data-testid={`chapter-more-${chapter.key}`} data-focus-key={`${focusKey}-more`}
+                  aria-haspopup="menu" aria-expanded={menu?.key === chapter.key} aria-label={`More for ${chapter.label}`}
+                  onClick={(event) => {
+                    const at = { below: event.currentTarget.getBoundingClientRect() }
+                    setMenu((open) => (open?.key === chapter.key ? null : { key: chapter.key, at }))
+                  }}
+                ><Icon name="more" size={18} /></button>
               </li>
             )
           })}
         </ol>
+        {menu && chosen && <PopMenu label={chosen.label} at={menu.at} items={markEntries(series, chosen, read, mark)} onClose={() => setMenu(null)} />}
         {volumeBookmarks.length > 0 && (
           <section aria-labelledby="bookmarks-heading">
             <div className="chapter-head">

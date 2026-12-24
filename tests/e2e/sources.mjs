@@ -73,8 +73,8 @@ await page.uncheck('[data-testid=find-online]') // offline add; smart-add.mjs co
 await page.click('#add-dialog button[type=submit]')
 await page.waitForSelector('.card-meta')
 ok((await page.textContent('.card-meta')).includes('3 chapters'), `card: ${await page.textContent('.card-meta')}`)
-await page.waitForSelector('.series-card .cover-art', { timeout: 15000 }).catch(() => {})
-ok(await page.locator('.series-card .cover-art').count() > 0, 'cover generated from page 1 of the CBZ')
+await page.waitForSelector('.series-card-wrap .cover-art', { timeout: 15000 }).catch(() => {})
+ok(await page.locator('.series-card-wrap .cover-art').count() > 0, 'cover generated from page 1 of the CBZ')
 
 const waitRendered = () => page.waitForFunction(() => {
   const stage = document.querySelector('#spread')
@@ -166,7 +166,7 @@ writeFileSync(join(drop, 'ch1.cbz'), makeZip([{ name: '1.png', data: makePng(600
 renameSync(drop, join(INBOX, 'Drop Series'))
 await page.waitForSelector('[data-testid=notice]', { timeout: 15000 }).catch(() => {})
 const notice = await page.locator('[data-testid=notice]').allTextContents()
-ok(notice.includes('Added: Drop Series'), `notice: ${JSON.stringify(notice)}`)
+ok(notice.some((text) => text.startsWith('Added: Drop Series')), `notice: ${JSON.stringify(notice)}`)
 await page.waitForTimeout(600)
 const cards = await page.locator('.series-card').count()
 ok(cards === 2, `library has the dropped series (${cards} cards)`)

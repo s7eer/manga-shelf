@@ -1,0 +1,64 @@
+import type { IpcMain } from 'electron'
+import { isSourceId } from '../shared/sources'
+import { siteFailure, type LookupResult } from '../shared/online'
+import type { NovelRef, NovelText, NovelTranslateReply, NovelTranslation } from '../shared/novel'
+import type { KnownName } from '../shared/translate'
+import { classifyError } from './lookup'
+
+/**
+ * The channels for novels. What the page sends is checked here once; the work is
+ * done by the parts given in `parts`: book files (novel/files.ts), sites
+ * (SourceService) and translation (novel/translate.ts).
+ */
+export interface NovelParts {
+  /** Path and id were checked to be text; whether the path may be read is checked by the part itself. */
+  readFile(path: string, id: string): Promise<LookupResult<NovelText>>
+  readSite(sourceId: string, url: string): Promise<LookupResult<NovelText>>
+  translate(request: unknown): Promise<NovelTranslateReply>
+  cancel(): void
+  loadTranslation(key: string): Promise<NovelTranslation | null>
+  saveTranslation(key: string, value: unknown): Promise<void>
+  /** The names book of a work: read it, and correct a name (null takes it out). */
+  names(work: unknown): Promise<KnownName[]>
+  setName(work: unknown, name: unknown, arabic: unknown): Promise<KnownName[]>
+  /** The work has another title from now on: its names go along. */
+  carryNames(from: unknown, to: unknown): Promise<void>
+  /** Opens the page of the Windows settings where voices are added, and nothing else. */
+  openSpeechSettings(): void
+}
+
+const TEXT_MAX = 4000
+const isText = (value: unknown): value is string => typeof value === 'string' && value.length > 0 && value.length <= TEXT_MAX
+
+/** A chapter address from the page, or null. */
+export function readNovelRef(raw: unknown): NovelRef | null {
+  if (typeof raw !== 'object' || raw === null) return null
+  const ref = raw as Record<string, unknown>
+  if (ref.from === 'file' && isText(ref.path) && isText(ref.id)) return { from: 'file', path: ref.path, id: ref.id }
+  if (ref.from === 'site' && isSourceId(ref.sourceId) && isText(ref.url)) return { from: 'site', sourceId: ref.sourceId, url: ref.url }
+  return null
+}
+
+export function registerNovelIpc(ipcMain: IpcMain, parts: () => NovelParts): void {
+  ipcMain.handle('novel:chapter', async (_event, raw: unknown): Promise<LookupResult<NovelText>> => {
+    const ref = readNovelRef(raw)
+    if (!ref) return { ok: false, error: 'not-found', message: 'No chapter was given to open.' }
+    try {
+      return await (ref.from === 'file' ? parts().readFile(ref.path, ref.id) : parts().readSite(ref.sourceId, ref.url))
+    } catch (error) {
+      console.error('A novel chapter could not be read', error)
+      return siteFailure(classifyError(error))
+    }
+  })
+  ipcMain.handle('novel:translate', (_event, request: unknown) => parts().translate(request))
+  ipcMain.on('novel:translate-cancel', () => parts().cancel())
+  ipcMain.handle('novel:translation-load', (_event, key: unknown) => (isText(key) ? parts().loadTranslation(key) : null))
+  ipcMain.handle('novel:translation-save', async (_event, key: unknown, value: unknown) => {
+    if (isText(key)) await parts().saveTranslation(key, value)
+  })
+  ipcMain.handle('novel:names', (_event, work: unknown) => parts().names(work))
+  ipcMain.handle('novel:name-set', (_event, work: unknown, name: unknown, arabic: unknown) => parts().setName(work, name, arabic))
+  ipcMain.handle('novel:names-carry', (_event, from: unknown, to: unknown) => parts().carryNames(from, to))
+  // No address comes from the page: this channel opens one place only.
+  ipcMain.on('novel:speech-settings', () => parts().openSpeechSettings())
+}

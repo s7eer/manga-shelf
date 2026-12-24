@@ -1,3 +1,4 @@
+import { FILE_ENDING, readChapterName } from './chapter-name'
 import { CHAPTER_STEM, formatNumber, naturalCompare } from './scan-rules'
 import { variantSourcePath } from './variants'
 import type { ChapterKind, EditionFolder, ScannedChapter, Variant } from './types'
@@ -5,8 +6,8 @@ import type { ChapterKind, EditionFolder, ScannedChapter, Variant } from './type
 /**
  * Edition folders: separate, user-chosen folders that hold another version of
  * the same chapters (for example a colour edition produced by another tool).
- * They are only read. A chapter matches when the folder contains a `ch<key>`
- * subfolder of images or a `ch<key>.pdf` / `.cbz` / `.zip` file.
+ * They are only read. A chapter matches when the folder contains a subfolder of
+ * images or a file with its number: `ch12`, `ch12.cbr`, `Chapter 12.pdf`.
  */
 
 export const DEFAULT_EDITION_NAME = 'Color'
@@ -27,7 +28,22 @@ export interface EditionScan {
   entries: EditionEntry[]
 }
 
-const KIND_ORDER: Record<ChapterKind, number> = { pdf: 0, zip: 1, images: 2 }
+const KIND_ORDER: Record<ChapterKind, number> = { pdf: 0, zip: 1, images: 2, text: 3 }
+
+const only = (...names: string[]): RegExp => new RegExp(`^(?:${names.join('|')})$`, 'iu')
+/** "Novel", "Manga": the form a work has. */
+const FORM_NAME = only('(?:light |web )?novels?|books?|[lw]n|manga|manhwa|manhua|webtoons?|comics?|(?:ال)?رواي(?:[ةه]|ات)|(?:ال)?كتب|(?:ال)?مانج[اةه]|(?:ال)?مانهوا')
+/** A language, colours, the way it was made. */
+const VERSION_NAME = only(
+  'english|eng?|arabic|ara?|japanese|jpn?|ja|korean|kor?|kr|chinese|cn|zh|french|fr|spanish|es|german|de|italian|portuguese|pt(?:-br)?|br|turkish|tr|russian|ru|indonesian',
+  '(?:ال)?عربي(?:[ةه])?|(?:ال)?[إا]نجليزي(?:[ةه])?|(?:ال)?ياباني(?:[ةه])?|(?:ال)?كوري(?:[ةه])?|مترجم(?:[ةه])?|(?:ال)?ملون(?:[ةه])?|خام',
+  '(?:full |digital |digitally |official )?colou?r(?:ed|s)?(?: (?:edition|version|comics?|manga))?|b&?w|black (?:and|&) white|h[dq]|digital|raws?|scans?|official|fan(?:made)?|translat(?:ed|ions?)|original|clean(?:ed)?|upscaled|enhanced|compressed',
+  'cb[zr7]|zip|rar|pdf|epub|images?|pictures?|(?:ال)?صور'
+)
+const plainFolder = (name: string): string => name.replace(/[\s_]+/g, ' ').trim()
+export const isFormName = (name: string): boolean => FORM_NAME.test(plainFolder(name))
+/** Is a folder called like a version of the work around it, and not like a work: "Arabic", "Color", "Raw", "Novel"? */
+export const isEditionName = (name: string): boolean => VERSION_NAME.test(plainFolder(name)) || isFormName(name)
 
 /** Drop malformed edition records instead of losing the series that holds them. */
 export function normalizeEditionFolders(raw: unknown): EditionFolder[] {
@@ -63,19 +79,19 @@ export function defaultEditionName(existing: { name: string }[]): string {
 /**
  * The chapter key an edition entry provides, or null when its name is not a
  * chapter name. `ch12.pdf`, `ch31.5.cbz` and `ch7` (folder) all match; an
- * optional suffix (`ch12-color.pdf`) matches the same chapter too.
+ * optional suffix (`ch12-color.pdf`) matches the same chapter too. Names of
+ * other programs count when they say "chapter" and leave no doubt which one.
  */
 export function editionEntryKey(name: string): string | null {
-  const stem = name.replace(/\.(?:pdf|cbz|zip)$/i, '')
+  const stem = name.replace(FILE_ENDING, '')
   const match = CHAPTER_STEM.exec(stem)
-  if (!match) return null
-  const number = Number(match[1])
-  return Number.isFinite(number) ? formatNumber(number) : null
+  if (match) return formatNumber(Number(match[1]))
+  const { said, number, season, part, piece, special } = readChapterName(stem)
+  return said && number !== null && season === null && part === null && piece === null && !special ? formatNumber(number) : null
 }
 
 const isExactName = (name: string): boolean => {
-  const stem = name.replace(/\.(?:pdf|cbz|zip)$/i, '')
-  const match = CHAPTER_STEM.exec(stem)
+  const match = CHAPTER_STEM.exec(name.replace(FILE_ENDING, ''))
   return !!match && !match[2]
 }
 

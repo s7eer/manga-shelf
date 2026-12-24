@@ -11,7 +11,7 @@ import {
   humanizeTitle, lookupFailure, type IssueCover, type LookupErrorCode, type LookupResult,
   type OnlineCandidate, type VolumeSplitFound
 } from '../shared/online'
-import { chapterListParts, parseVolumeSplit, rankChapterPages } from '../shared/wiki-volumes'
+import { chapterListParts, rankChapterPages, readVolumeList } from '../shared/wiki-volumes'
 import { imageExtension, type CoverStore } from './covers'
 
 export type Fetcher = (url: string, init: { signal: AbortSignal; headers: Record<string, string> }) => Promise<Response>
@@ -67,7 +67,7 @@ class Throttle {
 
   run<T>(task: () => Promise<T>, signal?: AbortSignal): Promise<T> {
     const next = this.chain.then(async () => {
-      const wait = this.last + this.delayMs - Date.now()
+      const wait = Math.min(this.delayMs, this.last + this.delayMs - Date.now())
       if (wait > 0) await sleep(wait, signal)
       if (signal?.aborted) throw new LookupError('cancelled')
       try {
@@ -291,8 +291,8 @@ export class OnlineLookup {
           if (this.imageDelayMs) await new Promise((resolve) => setTimeout(resolve, 600))
           parts.push(await this.wikitext(part, signal) ?? '')
         }
-        const volumeMap = parseVolumeSplit(parts.length ? parts.join('\n') : wikitext, title)
-        if (volumeMap) return { ok: true, value: { volumeMap, source: page } }
+        const list = readVolumeList(parts.length ? parts.join('\n') : wikitext, title, page)
+        if (list) return { ok: true, value: { ...list, source: page } }
       }
       return { ok: true, value: null }
     } catch (error) {

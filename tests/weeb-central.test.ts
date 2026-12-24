@@ -135,14 +135,57 @@ ${pageImg('https://scans-hot.planeptune.us/manga/Bleach/0686.5-002.png', 2)}
 ${pageImg('https://scans-hot.planeptune.us/manga/Bleach/0686.5-001.png', 1)}
 </section>`
 
-describe('Weeb Central browse', () => {
+/** One entry of the newest list: the work, its last chapter and the time. */
+const newestCard = (id: string, slug: string, title: string, chapter: string, time: string) => `
+<article class="bg-base-100 hover:bg-base-300 flex items-center gap-4 tooltip tooltip-bottom" data-tip="${title}">
+  <a class="aspect-square overflow-hidden" href="/series/${id}/${slug}"><picture><img src="https://temp.compsci88.com/cover/fallback/${id}.jpg" alt="${title} cover"></picture></a>
+  <a class="min-w-0 flex flex-col" href="/chapters/${id}-${chapter.replace(/\D/g, '')}">
+    <div class="flex"><div class="flex-1 truncate font-semibold text-lg">${title}</div></div>
+    <div class="flex"><img src="/static/images/icon-ongoing.svg" alt=""><span>${chapter}</span></div>
+    <div class="flex"><img src="/static/images/icon-clock.svg" alt=""><time class="text-datetime" datetime="${time}">${time}</time></div>
+  </a>
+</article>`
+
+describe('Weeb Central newest', () => {
+  it('shows what changed last, each work once, with its chapter and time', async () => {
+    const seen: SeenRequest[] = []
+    const body = [newestCard('ID1', 'Silver', 'Silver &amp; Sons', 'Chapter 36.1', '2026-12-23T22:55:46.757Z'), newestCard('ID2', 'Copper', 'Copper Road', 'Mission 9', '2026-12-23T22:51:13.417Z'), newestCard('ID1', 'Silver', 'Silver &amp; Sons', 'Chapter 36', '2026-12-23T22:50:00.000Z')].join('')
+    const connector = new WeebCentralConnector({ ...connectorOptions(fakeFetch([{ match: /\/latest-updates\/1$/, body }], seen)), now: () => Date.parse('2026-12-24T00:00:00Z') })
+    const listing = await connector.browse(1)
+    expect(seen).toHaveLength(1)
+    expect(listing.items).toEqual([
+      { sourceId: 'weeb-central', url: 'https://weebcentral.com/series/ID1/Silver', title: 'Silver & Sons', thumbnail: 'https://temp.compsci88.com/cover/fallback/ID1.jpg', latestChapter: 'Chapter 36.1', latestAt: Date.parse('2026-12-23T22:55:46.757Z') },
+      { sourceId: 'weeb-central', url: 'https://weebcentral.com/series/ID2/Copper', title: 'Copper Road', thumbnail: 'https://temp.compsci88.com/cover/fallback/ID2.jpg', latestChapter: 'Mission 9', latestAt: Date.parse('2026-12-23T22:51:13.417Z') }
+    ])
+  })
+})
+
+describe('Weeb Central chapters that count in their own way', () => {
+  const details = async (titles: string[]) => {
+    const rows = titles.map((title, index) => chapterRow(`ID${titles.length - index}`, title, '2024-09-07T17:04:15.717Z')).join('')
+    return new WeebCentralConnector(connectorOptions(fakeFetch([{ match: /full-chapter-list/, body: rows }, { match: /\/series\//, body: SERIES_HTML }]))).details('https://weebcentral.com/series/ABC/Work')
+  }
+  const down = (word: string, from: number) => Array.from({ length: from }, (_, index) => `${word}${from - index}`)
+  for (const word of ['# ', 'Mission ', 'Battle ', 'Volume ']) {
+    it(`reads "${word}12" as number 12`, async () => {
+      const { chapters } = await details(down(word, 12))
+      expect(chapters.map((chapter) => chapter.number)).toEqual(Array.from({ length: 12 }, (_, index) => 12 - index))
+    })
+  }
+  it('leaves specials beside numbered chapters alone', async () => {
+    const { chapters } = await details(['Chapter 2', 'Chapter 1', 'Prologue 2', 'Prologue 1', 'Volume 6'])
+    expect(chapters.map((chapter) => chapter.number)).toEqual([2, 1, null, null, null])
+  })
+})
+
+describe('Weeb Central catalog, when the newest list is empty', () => {
   it('parses catalog cards with titles, urls and derived covers', async () => {
     const seen: SeenRequest[] = []
     const connector = new WeebCentralConnector(
       connectorOptions(fakeFetch([{ match: /\/search\/data\?/, body: CARDS_HTML }], seen))
     )
     const listing = await connector.browse(1)
-    expect(seen[0].url).toBe('https://weebcentral.com/search/data?display_mode=Minimal+Display&limit=32&offset=0')
+    expect(seen.at(-1)!.url).toBe('https://weebcentral.com/search/data?display_mode=Minimal+Display&limit=32&offset=0')
     expect(listing.page).toBe(1)
     expect(listing.hasMore).toBe(false)
     expect(listing.items).toHaveLength(2)
@@ -162,7 +205,7 @@ describe('Weeb Central browse', () => {
       connectorOptions(fakeFetch([{ match: /offset=20/, body: CARDS_HTML }], seen))
     )
     const listing = await connector.browse(2)
-    expect(seen[0].url).toContain('offset=20')
+    expect(seen.at(-1)!.url).toContain('offset=20')
     expect(listing.items).toHaveLength(2)
   })
 
@@ -303,7 +346,7 @@ describe('Weeb Central resilience', () => {
     )
     const listing = await connector.browse(1)
     expect(listing.items).toHaveLength(2)
-    expect(seen).toHaveLength(2)
+    expect(seen.filter((request) => request.url.includes('/search/data'))).toHaveLength(2)
   })
 
   it('a 404 fails fast with not-found', async () => {

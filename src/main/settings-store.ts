@@ -1,11 +1,11 @@
-import { existsSync, renameSync } from 'node:fs'
-import { join } from 'node:path'
-import { normalizeDownloadFolders, type DownloadFolder } from '../shared/download-folders'
-import { normalizeTitle } from '../shared/online'
+import { existsSync, readdirSync, renameSync } from 'node:fs'
+import { basename, dirname, join } from 'node:path'
+import { normalizeDownloadFolders, wasRemoved, workKey, type DownloadFolder } from '../shared/download-folders'
 import type { AppSettings, WindowSettings } from '../shared/types'
 import { isTranslator } from '../shared/translate'
 import { readTranslatePrefs } from '../shared/translate-prefs'
 import { backupPaths, isMissingError, readTextWithRetry, writeTextDurablySync } from './fs-safe'
+import { CarriedFields, type Shape } from './library-carry'
 
 const defaults = (): AppSettings => ({ gpuAcceleration: false, autoLookupOnline: true, autoUpdate: true })
 
@@ -69,6 +69,7 @@ function normalizeSettings(raw: unknown): AppSettings {
     settings.upscaleModel = value.upscaleModel
   }
   if (value.enhanceWhileReading === true) settings.enhanceWhileReading = true
+  if (value.lightMode === 'on' || value.lightMode === 'off') settings.lightMode = value.lightMode
   if (isTranslator(value.translator)) settings.translator = value.translator
   if (isObject(value.translate)) settings.translate = readTranslatePrefs(value.translate)
   if (value.upscaleFor === 1080 || value.upscaleFor === 1440 || value.upscaleFor === 2160) settings.upscaleFor = value.upscaleFor
@@ -104,38 +105,23 @@ const tokenBlob = (raw: unknown): string | undefined => {
 }
 
 /**
- * Structural check for a settings file. Invalid window geometry is not damage
- * (it is dropped by normalizeSettings), but a non-object or wrongly typed
- * top-level field means the file must not be trusted.
+ * What the file holds and this version did not take over (settings of a newer version, and new words or
+ * shapes in those it knows) is kept as it is and written back, but never shown to the window: one of them
+ * could be a secret this version does not know. The sign-ins it knows have a place of their own.
  */
-function validSettings(raw: unknown): raw is Record<string, unknown> {
-  if (!isObject(raw)) return false
-  if (raw.gpuAcceleration !== undefined && typeof raw.gpuAcceleration !== 'boolean') return false
-  if (raw.autoImportFolder !== undefined && raw.autoImportFolder !== null && typeof raw.autoImportFolder !== 'string') return false
-  if (raw.autoImportKnown !== undefined && !Array.isArray(raw.autoImportKnown)) return false
-  if (raw.downloadFolders !== undefined && !Array.isArray(raw.downloadFolders)) return false
-  if (raw.downloadMappings !== undefined && !isObject(raw.downloadMappings)) return false
-  if (raw.upscaleOutputFolder !== undefined && typeof raw.upscaleOutputFolder !== 'string') return false
-  if (raw.upscaleModel !== undefined && typeof raw.upscaleModel !== 'string') return false
-  if (raw.enhanceWhileReading !== undefined && typeof raw.enhanceWhileReading !== 'boolean') return false
-  if (raw.comicVineKey !== undefined && typeof raw.comicVineKey !== 'string') return false
-  if (raw.anilistToken !== undefined && typeof raw.anilistToken !== 'string') return false
-  if (raw.anilistClientId !== undefined && typeof raw.anilistClientId !== 'string') return false
-  if (raw.anilistUserName !== undefined && typeof raw.anilistUserName !== 'string') return false
-  if (raw.anilistUserId !== undefined && typeof raw.anilistUserId !== 'number') return false
-  if (raw.window !== undefined && raw.window !== null && !isObject(raw.window)) return false
-  return true
-}
+const SHAPE: Shape = { names: () => ['settings'], skip: ['comicVineKey', 'anilistToken'] }
 
-const parseSettings = (text: string): { settings: AppSettings; key?: string; token?: string } | null => {
+/** Null for what is no settings file at all. A single odd value is no damage: nobody should lose their folders and sign-ins over it. */
+const parseSettings = (text: string): { settings: AppSettings; carried: CarriedFields; key?: string; token?: string } | null => {
   let raw: unknown
   try {
     raw = JSON.parse(text)
   } catch {
     return null
   }
-  if (!validSettings(raw)) return null
-  return { settings: normalizeSettings(raw), key: keyBlob(raw), token: tokenBlob(raw) }
+  if (!isObject(raw)) return null
+  const settings = normalizeSettings(raw)
+  return { settings, carried: new CarriedFields(raw, settings, undefined, SHAPE), key: keyBlob(raw), token: tokenBlob(raw) }
 }
 
 export const isValidSettingsText = (text: string): boolean => parseSettings(text) !== null
@@ -143,6 +129,7 @@ export const isValidSettingsText = (text: string): boolean => parseSettings(text
 interface SettingsBackup {
   text: string
   settings: AppSettings
+  carried: CarriedFields
   key?: string
   token?: string
 }
@@ -157,8 +144,12 @@ export class SettingsStore {
   private settings = defaults()
   private comicVineKey: string | undefined
   private anilistToken: string | undefined
+  /** What a newer version put into the file, written back with every change. */
+  private carried = new CarriedFields()
   /** A transient read failure means the file must not be overwritten. */
   private blocked = false
+  /** The file and every copy of it were damaged: everything is as at the first start. */
+  private lost = false
 
   constructor(directory: string) {
     this.file = join(directory, 'settings.json')
@@ -181,20 +172,18 @@ export class SettingsStore {
       return this.get()
     }
 
-    if (text.trim() === '') {
-      // A zero-length file is a power-cut artefact; prefer the previous copy.
-      this.quarantine()
-      return this.recoverFromBackup()
-    }
-
-    const parsed = parseSettings(text)
+    const parsed = text.trim() === '' ? null : parseSettings(text)
     if (!parsed) {
+      // Also a zero-length file, which a power cut leaves behind: the previous copy is better.
       console.error('settings.json was damaged; keeping it aside')
       this.quarantine()
-      return this.recoverFromBackup()
+      const recovered = this.recoverFromBackup()
+      this.lost = !existsSync(this.file)
+      return recovered
     }
 
     this.settings = parsed.settings
+    this.carried = parsed.carried
     this.comicVineKey = parsed.key
     this.anilistToken = parsed.token
     this.blocked = false
@@ -205,15 +194,24 @@ export class SettingsStore {
     const backup = this.loadBackup()
     if (backup) {
       this.settings = backup.settings
+      this.carried = backup.carried
       this.comicVineKey = backup.key
       this.anilistToken = backup.token
       this.restore(backup.text)
       return this.get()
     }
     this.settings = defaults()
+    this.carried = new CarriedFields()
     this.comicVineKey = undefined
     this.anilistToken = undefined
     return this.get()
+  }
+
+  /** What the person should hear about their settings, once. */
+  takeNotice(): string | undefined {
+    if (!this.lost) return undefined
+    this.lost = false
+    return 'Your settings were damaged and are back to how they were at first. Choose your folders again in Settings, Library.'
   }
 
   get(): AppSettings {
@@ -263,6 +261,11 @@ export class SettingsStore {
     delete next.upscaleFor
     if (height) next.upscaleFor = height
     return this.save(next)
+  }
+
+  /** Absent = the app decides by the PC. */
+  setLightMode(lightMode: AppSettings['lightMode']): AppSettings {
+    return this.save({ ...this.settings, lightMode })
   }
 
   /** Which AI account translates chapters. */
@@ -324,16 +327,16 @@ export class SettingsStore {
     return this.save(next)
   }
 
-  /** Forget every remembered download choice (the user wants to be asked again). */
+  /** Forget every remembered download choice (the user wants to be asked again). Works that were removed stay out. */
   clearDownloadMappings(): AppSettings {
-    const next: AppSettings = { ...this.settings }
-    delete next.downloadMappings
-    return this.save(next)
+    const { downloadMappings = {}, ...next }: AppSettings = this.settings
+    const removed = Object.fromEntries(Object.entries(downloadMappings).filter(([name]) => wasRemoved(name, downloadMappings)))
+    return this.save({ ...next, ...(Object.keys(removed).length ? { downloadMappings: removed } : {}) })
   }
 
   /** Remember an ambiguous download → library choice. */
   setDownloadMapping(name: string, seriesId: string): AppSettings {
-    const key = normalizeTitle(name)
+    const key = workKey(name)
     if (!key || !seriesId) return this.get()
     return this.save({
       ...this.settings,
@@ -357,6 +360,7 @@ export class SettingsStore {
   setComicVineKeyBlob(blob: string | null): void {
     if (blob !== null && !keyBlob({ comicVineKey: blob })) throw new Error('Invalid key data')
     this.save(this.settings, blob)
+    if (blob === null) this.forgetInCopies('comicVineKey')
   }
 
   hasAniListToken(): boolean {
@@ -371,6 +375,23 @@ export class SettingsStore {
   setAniListTokenBlob(blob: string | null): void {
     if (blob !== null && !tokenBlob({ anilistToken: blob })) throw new Error('Invalid AniList login data')
     this.save(this.settings, this.comicVineKey ?? null, blob)
+    if (blob === null) this.forgetInCopies('anilistToken')
+  }
+
+  /** Signing out means everywhere: the older copies of this file still hold what was signed in with. */
+  private forgetInCopies(name: 'anilistToken' | 'comicVineKey'): void {
+    const own = basename(this.file)
+    for (const copy of readdirSync(dirname(this.file)).filter((file) => file.startsWith(`${own}.`) && !file.endsWith('.tmp'))) {
+      const path = join(dirname(this.file), copy)
+      try {
+        const text = readTextWithRetry(path)
+        // By its text, not its structure: a damaged copy that was kept aside holds it as well.
+        const clean = text.replace(new RegExp(`("${name}"\\s*:\\s*")[^"]*`, 'g'), '$1')
+        if (clean !== text) writeTextDurablySync(path, clean, { backup: false })
+      } catch (error) {
+        console.error('A copy of the settings could not be cleared of a sign-in', path, error)
+      }
+    }
   }
 
   /** Client id of the reader's AniList app; digits only. null removes it. */
@@ -448,8 +469,10 @@ export class SettingsStore {
     anilistToken: string | null = this.anilistToken ?? null
   ): AppSettings {
     if (this.blocked) throw new Error('Settings are temporarily unavailable because the settings file is in use.')
+    const whole = structuredClone(next)
+    this.carried.putBack(whole)
     const stored = {
-      ...next,
+      ...whole,
       ...(comicVineKey ? { comicVineKey } : {}),
       ...(anilistToken ? { anilistToken } : {})
     }
