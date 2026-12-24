@@ -44,7 +44,7 @@ import { clickZone, useReaderChrome } from '../reader/useReaderChrome'
 import { EndCard, endCardWords } from '../reader/EndCard'
 import { TranslatedLayer } from '../translate/TranslatedLayer'
 import { translationStore } from '../translate/store'
-import { useTranslation } from '../translate/useTranslation'
+import { asksSomething, useTranslation } from '../translate/useTranslation'
 import { useTranslationAhead } from '../translate/useTranslationAhead'
 import { useReaderKeys } from '../reader/useReaderKeys'
 import { useReaderSpace } from '../reader/useReaderSpace'
@@ -473,7 +473,14 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
     turn: (delta) => void turn(delta), advance, scroll: downwards ? { hold: (delta) => strip.current?.hold(delta), release: () => strip.current?.release() } : spreadWindow,
     goChapter: (delta) => { if (delta > 0 ? nextChapter : prevChapter) goChapter(delta); else showNotice(delta > 0 ? 'This is the last chapter.' : 'This is the first chapter.') }, toggleChapters: () => toggleChapters(!chaptersOpen),
     goToPage, zoomBy, resetZoom, toggleFullscreen, setFullscreen,
-    toggleEnhance: enhance.toggle, toggleTranslation: translation.press, toggleBookmark: toggleCurrentBookmark, openHelp, back
+    toggleEnhance: enhance.toggle, toggleTranslation: translation.press, toggleBookmark: toggleCurrentBookmark, openHelp,
+    closeOpen: () => {
+      if (chrome.panel) setPanel(null)
+      else if (asksSomething(translation)) translation.dismiss()
+      else return false
+      return true
+    },
+    back
   })
 
   // Leaving the reader ends fullscreen and releases rendered pages, open PDFs and page lists.

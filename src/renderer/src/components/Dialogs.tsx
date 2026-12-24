@@ -643,7 +643,7 @@ export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { ser
         {error && <p className="dialog-error" role="alert">{error}</p>}
         {confirmRemove && (
           <p className="dialog-note">
-            This removes the series and its reading history (progress, read marks, bookmarks).
+            This removes the series and its reading history (progress, read marks, bookmarks).{' '}
             {series.web ? 'Nothing changes on the site.' : 'Your files are not touched.'} This cannot be undone.
           </p>
         )}

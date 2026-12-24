@@ -1,4 +1,5 @@
 /** What the library knows about each work: said on its card, sorted and filtered by. Pure, no React. */
+import { apart } from '../../../shared/apart'
 import { kindOf, type WorkKind } from '../../../shared/kinds'
 import { nextUp, partRead } from '../../../shared/next-up'
 import type { Library, Series } from '../../../shared/types'
@@ -97,7 +98,7 @@ export function factsOf(series: Series, library: Pick<Library, 'progress' | 'rea
   return {
     ...facts, state: 'reading',
     along: (at + inside) / total,
-    line: last && chapter.label === `Chapter ${chapter.number}` ? `${chapter.label} of ${Math.floor(last)}` : `${chapter.label} · ${at + 1} of ${total}`
+    line: last && chapter.label === `Chapter ${chapter.number}` ? `${chapter.label} of ${Math.floor(last)}` : `${apart(chapter.label)} · ${at + 1} of ${total}`
   }
 }
 

@@ -7,6 +7,7 @@ import { useReaderSpace } from '../reader/useReaderSpace'
 import { useShortcutHelp } from '../reader/useShortcutHelp'
 import { readSet, useLibrary } from '../state/library'
 import { useNav, type Route } from '../state/nav'
+import { asksSomething } from '../translate/useTranslation'
 import { novelArabic } from './arabic'
 import { placeOf } from './column'
 import { novelSections } from './contents'
@@ -170,7 +171,10 @@ export function NovelReader({ series, route, fullscreen, setFullscreen }: Props)
     contents: () => setContents(true), find: () => setFinding(true), openHelp,
     escape: () => {
       if (finding) setFinding(false)
+      // What went wrong with the voice stands open by itself: closing it ends reading aloud.
+      else if (voice.on && voice.trouble) voice.stop()
       else if (bars.panel) bars.setPanel(null)
+      else if (asksSomething(arabic)) arabic.dismiss()
       else if (fullscreen) setFullscreen(false)
       else back()
     }

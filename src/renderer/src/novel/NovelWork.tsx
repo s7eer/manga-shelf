@@ -50,12 +50,11 @@ function useDetails(series: Series): SourceMangaDetails | null {
 const LONG_TEXT = 320
 
 function Work({ series }: { series: Series }) {
-  const { library, removeSeries, removeBookmark, shelveWebWork, missingSeries } = useLibrary()
+  const { library, removeBookmark, shelveWebWork, missingSeries } = useLibrary()
   const { navigate, home } = useNav()
   const { sources } = useSourceList()
   const [query, setQuery] = useState('')
   const [settings, setSettings] = useState(false)
-  const [removing, setRemoving] = useState(false)
   const [more, setMore] = useState(false)
   const [menu, setMenu] = useState<{ key: string; at: MenuPlace } | null>(null)
   const mark = useMarking(series.id)
@@ -110,17 +109,7 @@ function Work({ series }: { series: Series }) {
             {!isShelved(series) && <button type="button" className="reader-control" id="source-to-library" onClick={shelve}>+ Add to library</button>}
             {series.web && <button type="button" className="reader-control" data-focus-key="site-page" onClick={() => navigate({ name: 'source-manga', sourceId: series.web!.sourceId, url: series.web!.url })}>Site page</button>}
             <button type="button" className="reader-control" data-focus-key="series-settings" onClick={() => setSettings(true)}>Series settings</button>
-            <button type="button" className="reader-control" id="remove-novel" aria-expanded={removing} onClick={() => setRemoving((on) => !on)}>Remove</button>
           </div>
-          {removing && (
-            <div className="missing-folder" role="alert">
-              <p className="missing-folder-text">This takes the novel, your place in it and its bookmarks out of the library.{series.web ? '' : ' The book itself stays where it is.'}</p>
-              <div className="missing-folder-actions">
-                <button type="button" className="reader-control small danger" data-testid="remove-novel-yes" onClick={() => { home(); removeSeries(series.id) }}>Remove it</button>
-                <button type="button" className="reader-control small" onClick={() => setRemoving(false)}>Keep it</button>
-              </div>
-            </div>
-          )}
           {description && (
             <div className="novel-about">
               <p dir="auto">{more || description.length <= LONG_TEXT ? description : `${description.slice(0, LONG_TEXT).trimEnd()}…`}</p>
@@ -181,7 +170,7 @@ function Cover({ cover, title }: { cover: string | null; title: string }) {
     <span className="work-cover novel-cover" aria-hidden="true">
       {cover && broken !== cover
         ? <img src={cover} alt="" draggable={false} onError={() => setBroken(cover)} />
-        : <span className="work-blank" dir="auto"><SeriesTitle title={title} /></span>}
+        : <span className="work-blank is-printed" dir="auto"><SeriesTitle title={title} /></span>}
     </span>
   )
 }

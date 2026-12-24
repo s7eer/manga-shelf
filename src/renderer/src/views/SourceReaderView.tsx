@@ -38,7 +38,7 @@ import { useWebPageSizes } from '../reader/useWebPageSizes'
 import { useWebWorkPrefs, type WebWorkPrefs } from '../reader/useWebWorkPrefs'
 import { TranslatedLayer } from '../translate/TranslatedLayer'
 import { translationStore } from '../translate/store'
-import { useTranslation } from '../translate/useTranslation'
+import { asksSomething, useTranslation } from '../translate/useTranslation'
 import { useTranslationAhead } from '../translate/useTranslationAhead'
 import { chapterLabel, nextChapter, previousChapter } from '../reader/webChapters'
 import { chapterName } from '../reader/chapter-name'
@@ -372,8 +372,15 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, fullscr
   useReaderKeys({
     rtl: onLeft, fullscreen, lastPage: Math.max(1, pageCount),
     turn: (delta) => void turn(delta), advance, scroll: downwards ? { hold: (delta) => strip.current?.hold(delta), release: () => strip.current?.release() } : spreadWindow,
-    goChapter: (delta) => { if (delta > 0 ? next : previous) goChapter(delta); else if (chapters) showNotice(delta > 0 ? 'This is the latest chapter.' : 'This is the first chapter.') }, toggleChapters: () => { if (chapters) toggleChapters(!chaptersOpen) }, goToPage, zoomBy, resetZoom, toggleFullscreen, setFullscreen,
-    toggleEnhance: enhance.toggle, toggleTranslation: translation.press, toggleBookmark: toggleCurrentBookmark, openHelp, back
+    goChapter: (delta) => { if (delta > 0 ? next : previous) goChapter(delta); else if (chapters) showNotice(delta > 0 ? 'This is the newest chapter.' : 'This is the first chapter.') }, toggleChapters: () => { if (chapters) toggleChapters(!chaptersOpen) }, goToPage, zoomBy, resetZoom, toggleFullscreen, setFullscreen,
+    toggleEnhance: enhance.toggle, toggleTranslation: translation.press, toggleBookmark: toggleCurrentBookmark, openHelp,
+    closeOpen: () => {
+      if (chrome.panel) setPanel(null)
+      else if (asksSomething(translation)) translation.dismiss()
+      else return false
+      return true
+    },
+    back
   })
 
   // Leaving the reader ends fullscreen.

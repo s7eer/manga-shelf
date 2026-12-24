@@ -38,6 +38,8 @@
 .work-cover { position: relative; display: block; aspect-ratio: 2 / 3; overflow: hidden; border-radius: var(--r-press); background: var(--raised); box-shadow: 0 10px 22px var(--shade); transition: transform var(--move) var(--ease), box-shadow var(--move) var(--ease); }
 .work-cover img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .work-blank { display: grid; place-items: center; height: 100%; background: linear-gradient(160deg, var(--deep-ash), var(--raised) 70%); color: var(--muted); font: 400 var(--t-title)/1 var(--display); }
+/* No picture will come: the name is printed on it. */
+.work-blank.is-printed { align-content: center; padding: var(--s4); color: var(--text); font-size: var(--t-head); line-height: 1.2; text-align: center; overflow-wrap: anywhere; }
 .work:hover .work-cover { transform: translateY(-6px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)); transition-duration: var(--quick); box-shadow: 0 22px 34px var(--shadow); }
 .work-name { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; font: 600 var(--t-plate)/1.35 var(--font); }
 .work > .mark { position: absolute; z-index: 1; inset: var(--s2) auto auto var(--s2); max-width: calc(100% - 16px); }

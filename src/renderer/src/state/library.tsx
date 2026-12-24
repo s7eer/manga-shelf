@@ -28,6 +28,7 @@ import { withChapters, withHonestNews, withNews, withoutNews } from '../../../sh
 import { markChapters, unmarkChapters } from '../../../shared/marks'
 import { isShelved, lookupNumbers, lookupTitle, mergeWebChapters, nameFromUrl, oldestFirst, sameChapters, type WebWorkInfo } from '../../../shared/web-series'
 import { setKnownThumbnails, setPageCountListener, clearFailedThumbnails } from '../pdf/thumbnails'
+import { sayLastWords } from './last-words'
 import { openOnlineReview } from './online-review'
 import { openAniListPicker } from './anilist-picker'
 import { requestOpenSeries } from './open-series'
@@ -462,6 +463,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     const unload = (event: BeforeUnloadEvent) => {
+      sayLastWords()
       window.clearTimeout(timer.current)
       window.clearTimeout(retryTimer.current)
       if (!hasBackend() || blocked.current) return
@@ -1122,7 +1124,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     )
     // A novel is not looked up: its books say what there is to know.
     if (!autoLookup || isNovel(series)) {
-      showNotice(`Added: ${series.title}`)
+      showNotice(`Added: ${series.title}`, [{ label: 'Open', run: () => requestOpenSeries(series.id) }])
       return series
     }
     autoQueue.current.push(series.id)

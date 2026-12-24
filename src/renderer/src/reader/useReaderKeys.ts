@@ -28,6 +28,8 @@ export interface ReaderKeyActions {
   /** Space and Page Down: the rest of what is on screen first, then on. */
   advance(direction: 1 | -1): void
   openHelp(): void
+  /** Esc: close what is open over the page. False when nothing is. */
+  closeOpen(): boolean
   back(): void
 }
 
@@ -35,8 +37,8 @@ export interface ReaderKeyActions {
  * The reader's keyboard shortcuts (listed in ShortcutHelp): Left and Right follow the
  * reading direction, Up and Down scroll while held, PageUp/PageDown/Space go on, Home/End jump,
  * N, P and C other chapters, F fullscreen, B bookmark, E enhance, T translate, +/-/0 zoom (with or
- * without Ctrl), ? help, Esc leaves fullscreen and then the reader. Ignored while a dialog is open
- * or a text field has focus.
+ * without Ctrl), ? help, Esc closes what is open over the page, then leaves fullscreen, then the reader.
+ * Ignored while a dialog is open or a text field has focus.
  */
 export function useReaderKeys(actions: ReaderKeyActions): void {
   const latest = useRef(actions)
@@ -93,6 +95,7 @@ export function useReaderKeys(actions: ReaderKeyActions): void {
         case '?': event.preventDefault(); return a.openHelp()
         case 'Escape':
           event.preventDefault()
+          if (event.repeat || a.closeOpen()) return
           if (a.fullscreen) a.setFullscreen(false)
           else a.back()
           return

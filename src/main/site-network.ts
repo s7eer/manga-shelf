@@ -36,8 +36,8 @@ export class SiteNetwork {
   fetch = async (url: string, init: RequestInit): Promise<Response> => {
     const { fakeSite, offline } = this.options
     const { hostname } = new URL(url)
-    // The built-in sites of novels are played by the same test server, each under its name.
-    const named = /^(?:kolnovel\.com|(?:api\.)?rewayat\.club|novel-fake-site\.com)$/.test(hostname)
+    // Some built-in sites are played by the same test server, each under its name.
+    const named = /^(?:3asq\.online|kolnovel\.com|(?:api\.)?rewayat\.club|novel-fake-site\.com)$/.test(hostname)
     if (fakeSite && (named || /(?:^|-)fake-site\.com$/.test(hostname))) {
       // The site's own greeting names an address this computer does not have; only what asks for the rest of a picture goes along.
       const headers = Object.fromEntries(Object.entries(init.headers ?? {}).filter(([name]) => /^(?:if-)?range$/i.test(name)))

@@ -121,7 +121,6 @@
 
 /* ---------- A novel's own page ---------- */
 .novel-work-head { display: grid; grid-template-columns: clamp(130px, 15vw, 210px) minmax(0, 1fr); gap: clamp(20px, 3vw, 40px); align-items: start; }
-.novel-cover .work-blank { align-content: center; padding: var(--s4); color: var(--text); font-size: var(--t-head); line-height: 1.2; text-align: center; overflow-wrap: anywhere; }
 .novel-work-words { display: grid; justify-items: start; gap: var(--s4); min-width: 0; }
 .novel-work .series-meta { margin: 0; }
 .novel-far { display: grid; gap: var(--s2); width: min(460px, 100%); color: var(--soft); font-size: var(--t-plate); }
