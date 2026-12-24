@@ -8,7 +8,6 @@ import { presentError } from '../../../shared/errors'
 import { useMarking } from '../library/chapter-marks'
 import { KindPicker } from '../library/KindPicker'
 import { partName, sizeOfWork } from '../library/work-facts'
-import { NovelWork } from '../novel/NovelWork'
 import { hasBackend, isVolumeFinished, readSet, useLibrary, volumesOf } from '../state/library'
 import { useUpscaling } from '../state/upscaling'
 import { useNav } from '../state/nav'
@@ -26,6 +25,7 @@ import { showNotice } from '../components/Notices'
 import { SeriesAbout } from '../components/SeriesAbout'
 import { VolumeChapters } from '../components/VolumeChapters'
 import { VolumeShelf } from '../components/VolumeShelf'
+import { NovelWork } from '../novel/NovelWork'
 
 /** The volume to choose on arrival: where reading goes on, else the first unfinished one. */
 function startVolume(volumes: Volume[], next: NextUp | null, read: Set<string>): Volume | undefined {
@@ -43,11 +43,12 @@ function readAction(series: Series, volume: Volume, here: NextUp | null, read: R
   return { ...start, words: whole ? `Read ${long.toLowerCase()}` : chapter === series.chapters[0] ? 'Start reading' : nextUpWords(start) }
 }
 
-/** One series: its shelf, and the chapters of the chosen volume. A work made of text has a page of its own. */
+/** One series: its shelf, and the chapters of the chosen volume. */
 export function SeriesView({ seriesId, volumeNumber }: { seriesId: string; volumeNumber?: number }) {
   const { library } = useLibrary()
   const series = library.series.find((entry) => entry.id === seriesId)
   if (!series) return <p className="micro">This series is no longer in your library.</p>
+  // A work made of text has a page of its own.
   if (series.chapters.some((chapter) => chapter.kind === 'text')) return <NovelWork seriesId={series.id} />
   return <SeriesPage series={series} volumeNumber={volumeNumber} />
 }
