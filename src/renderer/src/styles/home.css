@@ -1,0 +1,258 @@
+/*
+ * Home, the front page of the day. What can be read now stands large, what is still ahead is a line in the list.
+ * Sizes in cqw follow the width of the page beside the rail; home/day-page.ts works out the rest and hands it down.
+ */
+
+/* Lengths that are worked out once and handed down as they are: the columns of the wall, and for one picture its width
+   and height (w, h), the size of the digits (f) and where the black ends at its foot (e). */
+@property --lead-h { syntax: '<length>'; inherits: true; initial-value: 0px; }
+@property --left { syntax: '<length>'; inherits: true; initial-value: 0px; }
+@property --right { syntax: '<length>'; inherits: true; initial-value: 0px; }
+@property --pair { syntax: '<length>'; inherits: true; initial-value: 0px; }
+@property --w { syntax: '<length>'; inherits: true; initial-value: 0px; }
+@property --h { syntax: '<length>'; inherits: true; initial-value: 0px; }
+@property --f { syntax: '<length>'; inherits: true; initial-value: 0px; }
+@property --e { syntax: '<length>'; inherits: true; initial-value: 0px; }
+
+/* From the rail to the edge of the window: the frame of the other pages is taken back. */
+.home { --in: var(--s5); --out: clamp(20px, 2.4cqw, 44px); container-type: inline-size; overflow-x: clip; margin: calc(var(--s6) * -1) calc(clamp(20px, 3vw, 44px) * -1) 0 calc(var(--s5) * -1); }
+/* The heights follow the width. Without a place kept for it, a scroll bar that comes makes the page shorter, and so goes again. */
+html:has(.home) { scrollbar-gutter: stable; }
+.home:has(> .hero) { padding-block-start: var(--s6); }
+.home > :is(.hero, .following) { margin-inline: var(--in) var(--out); }
+.home > .following { margin-block-start: var(--s6); }
+/* On a very wide window the pictures have grown, so the words grow with them. */
+@media (min-width: 2200px) { .home { --t-note: 15px; --t-plate: 17px; --t-body: 18px; --t-name: 21px; --t-head: 32px; } }
+
+/* Your place is a red stroke, on everything that has one. A green one: this came after you closed the book. */
+.ticks { --thick: 5px; display: flex; align-items: end; gap: calc(var(--thick) * .6); height: 22px; }
+.ticks i { flex: none; width: var(--thick); height: 12px; background: var(--dim); opacity: .7; transform: skewX(var(--lean)); }
+.ticks .is-read { background: var(--text); opacity: 1; }
+.ticks .is-here { height: 22px; background: var(--red); opacity: 1; }
+/* The same in one piece: every stroke in grey, over them as many white ones as lie behind, then the red one. */
+.strokes { --all: calc(var(--n, 1) * 1.6 - .6); position: relative; display: block; height: 16px; }
+.strokes[style]::before {
+  content: '';
+  position: absolute;
+  inset: 50% 0 0;
+  background:
+    repeating-linear-gradient(90deg, var(--text) 0 calc(62.5% / max(var(--at), 1)), transparent 0 calc(100% / max(var(--at), 1))) 0 0 / calc(var(--at) * 160% / var(--all)) 100% no-repeat,
+    repeating-linear-gradient(90deg, color-mix(in srgb, var(--dim) 70%, var(--bg)) 0 calc(100% / var(--all)), transparent 0 calc(160% / var(--all)));
+  transform: skewX(var(--lean));
+}
+.strokes[style]::after { content: ''; position: absolute; inset: 0 auto 0 calc(var(--at) * 160% / var(--all)); width: calc(100% / var(--all)); background: var(--red); transform: skewX(var(--lean)); }
+.fresh { display: inline-block; width: 4px; height: 12px; margin-inline-end: var(--s2); background: var(--leaf); transform: skewX(var(--lean)); vertical-align: -1px; }
+
+/* ---------- The work being read ---------- */
+.lead { --page-h: calc(var(--lead-h) * 1.08); --page-w: calc(var(--page-h) * .67); position: relative; z-index: 1; height: var(--lead-h); }
+/* The page's black runs into the picture with the app's one angle: .169 is its slope. Where it begins, home/Lead.tsx says. */
+.lead-art { position: absolute; inset: 0; overflow: hidden; clip-path: polygon(calc(var(--edge-x, 50%) + var(--lead-h) * .169) 0, 100% 0, 100% 100%, var(--edge-x, 50%) 100%); background: var(--panel); }
+.lead-art img { position: absolute; left: var(--art-x); top: var(--art-y); width: var(--art-w); height: auto; max-width: none; user-select: none; }
+
+.lead-words { position: relative; z-index: 2; display: flex; flex-direction: column; align-items: start; height: 100%; width: 50%; padding: calc(var(--lead-h) * .055) 0 0 var(--in); pointer-events: none; }
+.lead-words button { pointer-events: auto; }
+.lead-day { margin-block-end: auto; color: var(--soft); font-size: var(--t-name); line-height: 1; }
+.lead-day b { margin-inline-end: var(--s1); color: var(--text); font: 400 var(--t-date)/1 var(--display); }
+.is-one-line .lead-day b { font-size: var(--t-date-large); }
+.lead-name { margin-inline-start: -.031em; font: 400 var(--t-hero)/1 var(--display); letter-spacing: -.012em; white-space: nowrap; }
+.lead-name span { display: block; }
+/* Arabic letters are joined, and their tails hang far below the line. */
+.lead-name:dir(rtl) { margin-inline-start: 0; font-weight: 700; line-height: 1.35; letter-spacing: 0; }
+.lead-words .ticks { --thick: calc(var(--name-w) / (var(--n, 1) * 1.6 - .6)); flex: none; margin-block: calc(var(--lead-h) * .035) calc(var(--lead-h) * .05); }
+.lead-go { display: flex; align-items: center; gap: var(--s5); max-width: calc(var(--edge-x, 500px) - var(--in) + var(--s5)); }
+.lead-go .button { flex: none; white-space: nowrap; }
+.lead-go p { min-width: 0; color: var(--muted); font-size: var(--t-note); line-height: 1.45; white-space: nowrap; }
+.lead-go :is(b, #hero-when) { display: block; overflow: hidden; text-overflow: ellipsis; }
+.lead-go b { color: var(--text); font-size: var(--t-body); font-weight: 600; }
+
+/* ---------- The open book ---------- */
+.hero-book { position: absolute; z-index: 1; inset-block: 0; left: calc(79.4% - var(--page-w)); width: calc(var(--page-w) * 2); padding: 0; border: 0; background: none; perspective: calc(var(--lead-h) * 4); perspective-origin: 50% 20%; }
+.hero-book:focus-visible { outline: none; }
+.hero-book:focus-visible .hero-book-board { outline: 3px solid var(--text); outline-offset: 3px; }
+.hero-book-body { position: absolute; inset: 50% auto auto 50%; width: 0; height: 0; transform-style: preserve-3d; transform: translateY(calc(var(--lead-h) * .125)) rotateX(calc(28deg + var(--lean-y, 0) * 4deg)) rotateZ(calc(-7deg + var(--lean-x, 0) * 3deg)); transition: transform var(--move) var(--ease); }
+.hero-book-board, .hero-book-block, .hero-leaf { position: absolute; }
+.hero-book-board { top: calc(var(--page-h) / -2 - 9px); left: calc(var(--page-w) * -1 - 14px); width: calc(var(--page-w) * 2 + 28px); height: calc(var(--page-h) + 18px); background: var(--board); border-radius: var(--r-press); transform: translateZ(-28px); box-shadow: 0 26px 46px 6px var(--shadow); }
+.hero-book-block, .hero-leaf { top: calc(var(--page-h) / -2); width: var(--page-w); height: var(--page-h); overflow: hidden; }
+.hero-book-block { background: repeating-linear-gradient(0deg, var(--page-edge) 0 1px, var(--page-line) 1px 2px); }
+.hero-leaf { background: var(--paper-warm); }
+.hero-leaf img { display: block; width: 100%; height: 100%; object-fit: cover; user-select: none; transform: scale(1.06); }
+/* The fold: each page sinks into shadow towards the middle. The one below also lies in the shadow of the leaf over it. */
+.hero-leaf::after { content: ''; position: absolute; inset: 0; background: linear-gradient(90deg, var(--shade), color-mix(in srgb, var(--shade) 34%, transparent) 7%, transparent 18%); }
+.hero-leaf.is-below::after { background: linear-gradient(90deg, var(--shade), color-mix(in srgb, var(--shade) 34%, transparent) 50%, transparent 82%); }
+/* Read right to left, the page before is on the right and the one read last on the left. */
+.is-near { left: 0; transform-origin: 0 50%; }
+.is-far { right: 0; transform-origin: 100% 50%; }
+.hero-leaf.is-near { transform: rotateY(-7deg); }
+.hero-leaf.is-far { transform: rotateY(6deg); }
+.hero-book-block.is-near { transform: translateZ(-13px) rotateY(-5deg); }
+.hero-book-block.is-far { transform: translateZ(-13px) rotateY(5deg); }
+.hero-leaf.is-turning { transform: rotateY(8deg); transition: transform var(--settle) var(--ease); }
+.hero-leaf.is-far::after { scale: -1 1; }
+.is-ltr .is-near { left: auto; right: 0; transform-origin: 100% 50%; }
+.is-ltr .is-far { right: auto; left: 0; transform-origin: 0 50%; }
+.is-ltr .hero-leaf.is-near { transform: rotateY(7deg); }
+.is-ltr .hero-leaf.is-far { transform: rotateY(-6deg); }
+.is-ltr .hero-book-block.is-near { transform: translateZ(-13px) rotateY(5deg); }
+.is-ltr .hero-book-block.is-far { transform: translateZ(-13px) rotateY(-5deg); }
+.is-ltr .hero-leaf.is-turning { transform: rotateY(-8deg); }
+.is-ltr .hero-leaf.is-near::after { scale: -1 1; }
+.is-ltr .hero-leaf.is-far::after { scale: none; }
+/* The closed one: a novel, or a work that was not started yet. It turns towards the mouse like those on the shelf. */
+.lead .hero-cover { --book: calc(var(--lead-h) * .72); --shape: 1.5; position: absolute; z-index: 1; left: calc(79.4% - var(--book) / 2); top: calc(var(--lead-h) * .1); margin: 0; }
+.lead .hero-cover .book-label { display: none; }
+
+/* ---------- The wall: the other books, and what came out ---------- */
+.wall {
+  --gap: var(--s4);
+  --content: calc(100cqw - var(--in) - var(--out));
+  --between: var(--gap);
+  --left: calc((var(--content) - var(--between)) * .62);
+  --right: calc(var(--content) - var(--between) - var(--left));
+  --pair: calc(var(--left) - var(--gap));
+  --row: calc(var(--s3) + .35cqw);
+  position: relative;
+  z-index: 2;                 /* above the shadow of the book */
+  display: grid;
+  grid-template-columns: var(--left) var(--right);
+  gap: var(--s5) var(--between);
+  margin: 0;
+  padding: calc(var(--s5) + .4cqw) var(--out) 0 var(--in);
+  pointer-events: none;       /* the foot of the book hangs in here and has to stay within reach */
+}
+.wall button { pointer-events: auto; }
+.wall-left, .wall-right { display: flex; flex-direction: column; gap: var(--row); min-width: 0; }
+/* The foot of the book hangs in here. What stands beside starts under it. */
+.wall-right { margin-block-start: calc(var(--lead-h) * .262); }
+/* The list begins with numbers, and the books beside it may end with one: they are kept apart. */
+.wall.has-news { --between: calc(var(--s6) + .6cqw); }
+.wall.has-no-books { grid-template-columns: var(--left); }
+.has-no-books .wall-right { margin: 0; }
+.pair { display: flex; gap: var(--gap); }
+
+/* A picture, and the page's black leaning into it. In the black the number is cut out: through it you see the same picture. */
+.pic {
+  --slant: calc(var(--h) * .169);
+  --bw: calc(max(var(--w), var(--ar) * var(--h)) * var(--zoom, 1));
+  --bh: calc(var(--bw) / var(--ar));
+  --mid: calc((var(--e) + var(--slant) / 2 + var(--w)) / 2);
+  --x: clamp(var(--w) - var(--bw), var(--mid) - var(--fx) * var(--bw), 0px);
+  --y: clamp(var(--h) - var(--bh), var(--h) / 2 - var(--fy) * var(--bh), 0px);
+  position: relative;
+  display: block;
+  width: var(--w);
+  height: var(--h);
+  overflow: hidden;
+  border-radius: 0 var(--r-press) var(--r-press) 0;     /* the black has no corners */
+}
+.is-flipped .pic { border-radius: var(--r-press) 0 0 var(--r-press); --mid: calc((var(--w) - var(--e) - var(--slant) / 2) / 2); }
+/* Nothing of the picture lies under the black while it rests there: its edge would shine through as a hairline. */
+.pic-art { position: absolute; inset: 0; background: linear-gradient(160deg, var(--deep-ash), var(--raised) 70%); clip-path: polygon(calc(var(--e) + var(--slant)) 0, 100% 0, 100% 100%, var(--e) 100%); }
+.is-flipped .pic-art { clip-path: polygon(0 0, calc(100% - var(--e)) 0, calc(100% - var(--e) - var(--slant)) 100%, 0 100%); }
+.has-no-number .pic-art { clip-path: none; }
+.pic img { position: absolute; left: var(--x); top: var(--y); width: var(--bw); height: var(--bh); max-width: none; user-select: none; }
+.pic-dark { position: absolute; inset: 0; }
+.pic-dark::before { content: ''; position: absolute; inset: -1px auto -1px -30%; width: calc(30% + var(--e)); background: var(--bg); transform: skewX(var(--lean)); transform-origin: 0 100%; }
+.is-flipped .pic-dark::before { inset: -1px -30% -1px auto; transform-origin: 100% 0; }
+.pic-no { position: absolute; inset: 0; color: var(--soft); font: 400 var(--f)/calc(2 * var(--h) - .872 * var(--f)) var(--display); text-indent: calc(var(--f) * -.031); white-space: nowrap; }     /* its foot stands on the foot of the picture */
+.is-there .pic-no {
+  /* What is black in the picture takes some of the work's own colour, then a dark picture gets more light. */
+  --lift: linear-gradient(color-mix(in srgb, var(--own) 20%, var(--black)) 0 0);
+  --light: linear-gradient(color-mix(in srgb, var(--white) var(--dodge), var(--black)) 0 0);
+  background: var(--light), var(--lift), var(--art) var(--x) var(--y) / var(--bw) var(--bh) no-repeat;
+  background-blend-mode: color-dodge, screen, normal;
+  background-clip: text;
+  color: var(--clear);
+}
+.is-flipped .pic-no { inset-inline-end: calc(var(--f) * -.031); text-align: end; text-indent: 0; }
+
+.wall .recent-entry { display: block; flex: none; width: calc(var(--u) * var(--wide)); }
+.tile { --w: calc(var(--u) * var(--wide)); --h: calc(var(--u) * var(--high)); --f: calc(var(--u) * var(--size)); --e: calc(var(--f) * var(--em) + var(--u) * .016); display: block; width: var(--w); padding: 0; background: none; border: 0; border-radius: var(--r-press); text-align: start; }
+.has-no-number { --e: 0px; }
+.tile:focus-visible { outline: none; }
+.tile:focus-visible .pic { outline: 2px solid var(--text); outline-offset: 3px; }
+/* The strokes end where the number ends, the words begin where the picture begins. */
+.cap { display: grid; grid-template-columns: var(--e) minmax(0, 1fr); padding-block-start: calc(var(--s2) + .1cqw); white-space: nowrap; }
+.is-flipped .cap { grid-template-columns: minmax(0, 1fr) calc(var(--e) - var(--u) * .016); }
+.cap .strokes { width: calc(var(--f) * var(--em)); height: 18px; }
+.is-flipped .strokes { order: 3; }
+.cap-words { display: grid; min-width: 0; }
+.is-flipped .cap-words { padding-inline-end: var(--s3); }
+.cap :is(strong, small) { overflow: hidden; text-overflow: ellipsis; }
+.cap strong { font: 400 var(--t-name)/1.25 var(--display); }
+.cap strong:dir(rtl) { font-weight: 700; line-height: 1.5; text-align: start; }
+.cap small { color: var(--soft); font-size: var(--t-note); line-height: 1.35; }
+.is-large .cap { grid-template-columns: var(--e) minmax(0, 1fr) auto; align-items: baseline; }
+.is-large.is-flipped .cap { grid-template-columns: minmax(0, 1fr) auto calc(var(--e) - var(--u) * .016 + var(--s4)); }
+.is-large.is-flipped .strokes { margin-inline-start: var(--s4); }
+.is-large .cap-words { display: flex; align-items: baseline; gap: var(--s3); }
+.is-large .cap strong { flex: 0 1 auto; min-width: 0; font-size: var(--t-date); }
+.is-large .cap-words small { flex: 0 0 auto; max-width: 55%; font-size: var(--t-body); }
+.is-large .cap .cap-when { padding-inline-start: var(--s4); color: var(--muted); }
+/* A work that is only read on its site can leave Home. */
+.wall .recent-remove { z-index: 1; }
+
+/* ---------- What came out, by day ---------- */
+.came-top { display: flex; align-items: baseline; justify-content: space-between; gap: var(--s4); margin-block-end: calc(var(--row) * -1 + var(--s2)); }
+.came-top h2 { font: 700 var(--t-name)/1.3 var(--font); }
+.came-top p { color: var(--soft); font-size: var(--t-note); }
+.came-list { --no: calc(var(--right) * .135); --nos: calc(var(--no) * var(--em) + var(--right) * .028); --words: max(var(--right) * .255, 152px); flex: 1; display: flex; flex-direction: column; gap: var(--s2); }
+.came-list:is([data-n="1"], [data-n="2"]) { --no: calc(var(--right) * .115); }
+.came-list:is([data-n="4"], [data-n="5"]) { --no: calc(var(--right) * .086); }
+.came { container-type: size; position: relative; flex: calc(var(--fresh) * 10) 1 0; min-height: 54px; display: grid; grid-template-columns: var(--nos) var(--words); align-items: center; padding: 0; background: none; border: 0; border-radius: var(--r-press); text-align: start; }
+/* Here the picture only fills what the words leave free. */
+.came .pic { --w: 100cqw; --h: 100cqh; --e: calc(var(--nos) + var(--words)); --bw: calc(max(var(--w) - var(--e), var(--ar) * var(--h)) * var(--zoom)); --x: clamp(var(--w) - var(--bw), var(--mid) - var(--fx) * var(--bw), var(--e)); position: absolute; inset: 0; }
+.came-no { position: relative; font: 400 calc(var(--no) * var(--fresh))/1 var(--display); text-indent: -.031em; }
+.came-words { position: relative; display: grid; min-width: 0; white-space: nowrap; }
+.came-words > * { overflow: hidden; text-overflow: ellipsis; }
+.came-day { line-height: 1.2; }
+.came-day b { font: 400 var(--t-day)/1.2 var(--display); }
+.came-words small { color: var(--muted); font-size: var(--t-note); line-height: 1.3; }
+.came-day small { margin-inline-start: var(--s2); }
+.came-words strong { font-size: var(--t-body); font-weight: 600; line-height: 1.35; text-align: start; }
+.came:active { transform: translateY(1px); }
+.came-more { justify-self: start; align-self: start; padding: 0; background: none; border: 0; border-radius: var(--r-press); color: var(--muted); font: 600 var(--t-note)/1.2 var(--font); transition: color var(--quick); }
+.came-more:hover { color: var(--text); }
+
+/* ---------- Movement ---------- */
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  /* Reaching for the book, or for Resume, lifts the page read last, and the one that comes next shows under it. */
+  .lead:has(#resume:hover, .hero-book:hover, #resume:focus-visible, .hero-book:focus-visible) .is-turning { transform: rotateY(64deg); }
+  .lead:has(#resume:hover, .hero-book:hover, #resume:focus-visible, .hero-book:focus-visible) .is-ltr .is-turning { transform: rotateY(-64deg); }
+  /* The black draws back with its number, and the picture is seen whole. */
+  .tile .pic-dark { transition: transform var(--settle) var(--ease); will-change: transform; }     /* kept as a layer: drawing the number anew costs 60 times as much */
+  .tile .pic-art { transition: clip-path 0s var(--settle); }
+  .tile:is(:hover, :focus-visible) .pic-art { clip-path: inset(0); transition-delay: 0s; }
+  .tile:is(:hover, :focus-visible) .pic-dark { transform: translateX(calc(-1 * (var(--e) + var(--slant) + 4px))); }
+  .tile.is-flipped:is(:hover, :focus-visible) .pic-dark { transform: translateX(calc(var(--e) + var(--slant) + 4px)); }
+  /* In the list the picture slides along to its other end. */
+  .came img { transition: transform var(--settle) var(--ease); }
+  .came:is(:hover, :focus-visible) img { transform: translateX(calc(clamp(var(--w) - var(--bw), var(--mid) - var(--far) * var(--bw), var(--e)) - var(--x))); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  /* On arrival the page falls into place, and the black runs into every picture and brings its number along. */
+  .hero-leaf.is-turning { animation: leaf-falls var(--settle) var(--ease) backwards; }
+  @keyframes leaf-falls { from { transform: rotateY(64deg); } }
+  .is-ltr .hero-leaf.is-turning { animation-name: leaf-falls-left; }
+  @keyframes leaf-falls-left { from { transform: rotateY(-64deg); } }
+  .lead-art img, .is-there .pic-art img { animation: art-comes var(--move) backwards; }
+  @keyframes art-comes { from { opacity: 0; } }
+  .tile .pic-dark { animation: number-in var(--settle) var(--ease) calc(var(--turn) * var(--beat)) backwards; }
+  @keyframes number-in { from { transform: translateX(calc(-1 * (var(--e) + var(--slant)))); } }
+  .tile.is-flipped .pic-dark { animation-name: number-in-flipped; }
+  @keyframes number-in-flipped { from { transform: translateX(calc(var(--e) + var(--slant))); } }
+  .tile .pic-art { animation: art-whole calc(var(--settle) + var(--turn) * var(--beat)) backwards; }
+  @keyframes art-whole { from, to { clip-path: inset(0); } }
+}
+/* Nothing may move: the black is simply gone. */
+@media (prefers-reduced-motion: reduce) {
+  .tile:is(:hover, :focus-visible) .pic-dark { visibility: hidden; }
+  .tile:is(:hover, :focus-visible) .pic-art { clip-path: none; }
+  .came:hover strong { text-decoration: underline; text-underline-offset: 3px; }
+}
+
+/* A narrow window: the words need the width, so what came out stands under the books. */
+@media (max-width: 860px) {
+  .wall { grid-template-columns: var(--content); --left: var(--content); --right: var(--content); }
+  .wall-right { margin-block-start: 0; }
+  .lead-day { display: none; }
+}

@@ -7,6 +7,7 @@ import {
   allChaptersRead,
   anilistCacheFresh,
   anilistProgressStatus,
+  anilistSearchTerm,
   anilistSyncTarget,
   isOngoing,
   highestFinishedWholeChapter,
@@ -505,5 +506,13 @@ describe('AniList service: cache, covers and progress sync', () => {
     expect(service.getSyncState().pending).toBe(0)
     expect(service.getSyncState().lastError).toBeNull()
     service.quit()
+  })
+})
+
+describe('search words for AniList', () => {
+  it('takes a name in one piece apart, and leaves "JoJo\'s" alone', () => {
+    expect(anilistSearchTerm('TokyoGhoulRe')).toBe('Tokyo Ghoul Re')
+    expect(anilistSearchTerm("JoJo's Bizarre Adventure - Part 8 - Jojolion")).toBe("JoJo's Bizarre Adventure - Part 8 - Jojolion")
+    expect(anilistSearchTerm('Chainsaw_Man')).toBe('Chainsaw Man')
   })
 })

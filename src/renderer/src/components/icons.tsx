@@ -14,6 +14,7 @@ const PATHS = {
   scroll: 'M7 3h10v7H7zM7 13h10v8H7z',
   bookmark: 'M7 4h10v16l-5-4-5 4z',
   list: 'M4 7h16M4 12h16M4 17h10',
+  plus: 'M12 5v14M5 12h14',
   fullscreen: 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5',
   play: 'M8 5l11 7-11 7z',
   check: 'M5 12l5 5 9-10',

@@ -1,6 +1,6 @@
 /**
- * "Your library": every work with its whole cover. A handful of works is only a
- * shelf; the more there are, the more there is to find them with.
+ * "Your library": every book once, with its whole cover. By when they were read they share one floor, large to small;
+ * in any other order they are all the same. The more there are, the more there is to find them with.
  */
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import { isShelved } from '../../../shared/web-series'
@@ -9,10 +9,10 @@ import { Icon } from '../components/icons'
 import { MenuButton } from '../components/MenuButton'
 import { SeriesCard } from '../components/SeriesCard'
 import { keyName } from '../reader/key-name'
-import { useWidth } from '../sites/useWidth'
+import { daysAgo, frontRow, hasCorner, nearness } from '../home/day-page'
 import { useLibrary } from '../state/library'
 import { sourceName, useSourceList } from '../state/sources'
-import { countShelves, isOn, kindThatExists, shelfColumns, SHELF_NAMES, SORT_NAMES, SORTS, sortWorks } from './arrange-works'
+import { countShelves, isOn, kindThatExists, SHELF_NAMES, SORT_NAMES, SORTS, sortWorks } from './arrange-works'
 import { findWorks } from './find-works'
 import { KindTabs } from './KindTabs'
 import { useLibraryChoice, type LibraryChoice } from './library-choice'
@@ -22,10 +22,10 @@ import { factsOf, namesOf } from './work-facts'
 const A_HANDFUL = 8
 
 /**
- * When the app starts, the covers that fit a large window come with the page and the rest right after it,
- * so a big library does not hold the window up. Coming back from a work everything is there at once, in its place.
+ * When the app starts, the first covers come with the page and the rest right after it: the library begins at the foot of
+ * the window, and should not hold up what stands above it. Coming back from a work everything is there at once, in its place.
  */
-const FIRST_COVERS = 16
+const FIRST_COVERS = 4
 let shownBefore = false
 
 interface PartProps {
@@ -65,12 +65,12 @@ function SortButton({ choice, change }: PartProps) {
   )
 }
 
-export function LibraryShelf({ onAdd }: { onAdd(): void }) {
+/** `width` = of the whole page beside the rail. */
+export function LibraryShelf({ onAdd, now, width }: { onAdd(): void; now: number; width: number }) {
   const { library, missingSeries } = useLibrary()
   const { sources } = useSourceList()
   const [choice, change] = useLibraryChoice()
   const [finding, setFinding] = useState(false)
-  const [grid, width] = useWidth<HTMLDivElement>()
 
   const works = useMemo(
     () => library.series.filter(isShelved).map((series) => factsOf(series, library)),
@@ -81,6 +81,7 @@ export function LibraryShelf({ onAdd }: { onAdd(): void }) {
 
   // Typing stays quick on a slow PC: the covers follow when there is time.
   const query = useDeferredValue(choice.query)
+  const searchedFor = query !== ''
   const found = useMemo(() => findWorks(sortWorks(works, choice.sort), query, (work) => namesOf(work.series)), [works, choice.sort, query])
   const chosenKind = kindThatExists(works, choice.kind)
   const ofKind = useMemo(() => (chosenKind ? works.filter((work) => work.kind === chosenKind) : works), [works, chosenKind])
@@ -110,8 +111,29 @@ export function LibraryShelf({ onAdd }: { onAdd(): void }) {
 
   const parts = { choice, change }
   const mixed = works.some((work) => work.kind !== works[0].kind)
+  // What was read last stands in front, large to small. A choice or a search is looked through, so there every book is the same.
+  const inOrder = choice.sort === 'read' && !searchedFor && !kind && !shelf
+  const near = inOrder ? shown.map((work) => nearness(work.readAt ? daysAgo(work.readAt, now) : Infinity)) : []
+  const front = inOrder ? frontRow(near, width) : 0
+  const whole = front === shown.length && !many
+  // The name of the row stands in the corner that the small covers leave free.
+  const corner = whole && !mixed && !searching && hasCorner([...near, 0.5], width * 0.96, Math.min(96, Math.max(30, window.innerWidth * 0.036)))
+  const card = (work: (typeof covers)[number], size: number | null) => (
+    <SeriesCard
+      key={work.series.id} work={work} near={size} showKind={mixed} missing={missingSeries.has(work.series.id)} now={now}
+      site={work.series.web && sources.length > 0 ? sourceName(sources, work.series.web.sourceId) : null}
+    />
+  )
+  const add = !many && !query && (
+    <div className="tome is-add">
+      <button type="button" className="tome-book add-card" id="add" onClick={onAdd} data-focus-key="add">
+        <span className="tome-cover"><Icon name="plus" size={28} /></span>
+        <span className="tome-words"><strong>Add</strong><small>Folders, CBZ, CBR, PDF, or books</small></span>
+      </button>
+    </div>
+  )
   return (
-    <section className={`library${choice.query || kind || shelf ? ' is-narrowed' : ''}`} aria-labelledby="library-title">
+    <section className={`library${choice.query || kind || shelf ? ' is-narrowed' : ''}${corner ? ' has-corner' : ''}`} aria-labelledby="library-title">
       <div className="library-head">
         <h2 className="section-title" id="library-title">Your library</h2>
         <span className="micro" id="series-count">{pad(works.length)} series</span>
@@ -137,20 +159,9 @@ export function LibraryShelf({ onAdd }: { onAdd(): void }) {
           )}
         </div>
       )}
-      <div className="works" id="collection" ref={grid} style={{ '--cols': shelfColumns(works.length + (many ? 0 : 1), width) } as React.CSSProperties}>
-        {covers.map((work) => (
-          <SeriesCard
-            key={work.series.id} work={work} showKind={mixed} missing={missingSeries.has(work.series.id)}
-            site={work.series.web && sources.length > 0 ? sourceName(sources, work.series.web.sourceId) : null}
-          />
-        ))}
-        {!many && !query && (
-          <button type="button" className="add-card" id="add" onClick={onAdd} data-focus-key="add">
-            <span className="add-icon" aria-hidden="true">+</span>
-            <strong>Add</strong>
-            <small>Folders, CBZ, CBR, PDF, or books</small>
-          </button>
-        )}
+      <div id="collection">
+        {(front > 0 || whole) && <div className="tomes">{covers.slice(0, front).map((work, at) => card(work, near[at]))}{whole && add}</div>}
+        {!whole && (front < shown.length || add) && <div className={`tomes is-rest${front ? '' : ' is-all'}`}>{covers.slice(front).map((work) => card(work, null))}{add}</div>}
       </div>
       {works.length > 0 && shown.length === 0 && (
         <div className="source-state" role="status">

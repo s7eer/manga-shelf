@@ -36,7 +36,8 @@ function show(seriesId: string, pages: OpenBookPages): OpenBook {
   return book
 }
 
-async function sourceOf({ series, chapter, progress }: ResumeInfo, facing: boolean): Promise<OpenBookSource> {
+/** What is needed to make the pictures of one place in a work. */
+export async function sourceOf({ series, chapter, progress }: Pick<ResumeInfo, 'series' | 'chapter' | 'progress'>, facing: boolean): Promise<OpenBookSource> {
   const { variant } = progress!
   const [prefs, translation] = await Promise.all([
     window.mangaShelf.getTranslatePrefs().catch(() => DEFAULT_TRANSLATE_PREFS),

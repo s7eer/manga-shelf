@@ -24,6 +24,7 @@ const RIGHT = ['1: 1-5', '2: 6-9', '3: 10-13', '4: 14-18', '5: 19-22']
 const split = (chapters: Chapter[], numbered: boolean): number[] | null =>
 
 describe('the volumes of a series that is still arriving', () => {
+  // A real JoJolion was looked up when 2 of its 110 chapters had arrived, and kept [2]: 103 chapters stood in the wrong volume.
   for (const first of [1, 2, 3, 7, 12, 22]) {
     it(`are right when they were looked up with ${first} of 22 chapters`, () => {
       expect(shelf(work(range(1, 22), { volumeMap: split(range(1, first), true), volumesByNumber: true }))).toEqual(RIGHT)

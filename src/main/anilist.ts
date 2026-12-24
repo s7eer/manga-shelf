@@ -692,7 +692,9 @@ export class AniListService {
     const key = this.titleKey(input.title, input.folderName)
     const now = this.now()
     const cachedTitle = this.cache.byTitle[key]
-    if (!input.force && cachedTitle && anilistCacheFresh(cachedTitle.fetchedAt, now)) {
+    // That nothing was found is believed for a day, not for a week: AniList learns new names, and so does the search.
+    const believed = cachedTitle && (cachedTitle.ids.length > 0 || now - cachedTitle.fetchedAt < 24 * 60 * 60_000)
+    if (!input.force && cachedTitle && believed && anilistCacheFresh(cachedTitle.fetchedAt, now)) {
       const result = await this.cachedResult(cachedTitle.bestId, cachedTitle.ids, input, true, true)
       return { ok: true, value: result }
     }

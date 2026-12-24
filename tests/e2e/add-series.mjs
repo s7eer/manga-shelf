@@ -16,7 +16,7 @@ await page.uncheck('[data-testid=find-online]') // offline add; tests/e2e/smart-
 await page.click('#add-dialog button[type=submit]')
 await page.waitForTimeout(500)
 ok(await page.textContent('.card-meta') === '16 volumes · 180 chapters', `card: ${await page.textContent('.card-meta')}`)
-await page.waitForSelector('.series-card .cover-art', { timeout: 15000 }).catch(() => console.log('no card cover yet'))
+await page.waitForSelector('.series-card-wrap .cover-art', { timeout: 15000 }).catch(() => console.log('no card cover yet'))
 await page.waitForTimeout(400)
 await shot(page, 'app-library-added')
 await page.click('.series-card')
