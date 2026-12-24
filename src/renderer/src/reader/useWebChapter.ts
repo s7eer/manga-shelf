@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { SourceChapter, SourceId, SourceMangaDetails } from '../../../shared/sources'
 import { hasBackend } from '../state/library'
-import { useNewerPages } from './newer-pages'
 import { pagesAhead } from './chapter-ahead'
+import { useNewerPages } from './newer-pages'
 
 export interface WebChapterState {
   /** The chapter's page image URLs in reading order; null while loading or after an error. */
