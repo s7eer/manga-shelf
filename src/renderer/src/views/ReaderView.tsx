@@ -24,13 +24,14 @@ import { ChapterPanel, type PanelChapter } from '../reader/ChapterPanel'
 import { FileChapter } from '../reader/FileChapter'
 import { StripPercent, StripSlider } from '../reader/StripSlider'
 import { Through } from '../reader/through'
-import { roundShare, shareLeft, type Place } from '../reader/strip-math'
+import { shareLeft, type Place } from '../reader/strip-math'
 import { PageScrubber } from '../reader/PageScrubber'
 import { useSwipe } from '../reader/useSwipe'
 import { useWheelTurn } from '../reader/useWheelTurn'
 import { usePageMenu } from '../reader/usePageMenu'
 import { useSpreadWindow } from '../reader/useSpreadWindow'
 import { useWorkView, zoomOf } from '../reader/useWorkView'
+import { useStripPlace } from '../reader/useStripPlace'
 import { useAnchoredZoom } from '../reader/useAnchoredZoom'
 import { useEnhance } from '../reader/useEnhance'
 import { EnhancedLayer } from '../reader/EnhancedLayer'
@@ -292,27 +293,14 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
   /** Editions picked in this sitting; another chapter shows the one last chosen for it. */
   const editions = useRef(new Map([[route.chapterKey, variant]]))
   const editionOf = (key: string): string | null => editions.current.get(key) ?? (editions.current.has(key) ? null : preferredVariant(series, key))
-  const placeInStrip = useRef<Place | null>(null)
-  /** The last of them, for coming back to the strip from another view of the same page. */
-  const leftStrip = useRef<Place | null>(null)
-  const placeTimer = useRef(0)
-  /** A strip reports places only from chapters that have opened, so nothing false is written here. */
-  const keepPlace = useRef(() => {})
-  keepPlace.current = () => {
-    window.clearTimeout(placeTimer.current)
-    const at = placeInStrip.current
-    placeInStrip.current = null
-    if (!series || !at) return
-    const share = roundShare(at.share)
-    setProgress(series.id, { chapterKey: at.chapter, page: at.page, variant: editionOf(at.chapter), ...(share ? { share } : {}) })
-  }
-  useEffect(() => () => keepPlace.current(), [])
-  // In another view the pages say themselves where reading is.
-  useEffect(() => {
-    if (downwards) return
-    window.clearTimeout(placeTimer.current)
-    placeInStrip.current = null
-  }, [downwards])
+  const place = useStripPlace({
+    strip, downwards,
+    // A strip tells places only of chapters that have opened, so nothing false is written here.
+    save: (key, at) => {
+      if (series) setProgress(series.id, { chapterKey: key, variant: editionOf(key), ...at })
+      return !!series
+    }
+  })
   const onPlace = (at: Place, resting: boolean) => {
     if (at.chapter !== chapterKey) {
       setChapterKey(at.chapter)
@@ -320,9 +308,7 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
       setRenderError(null)
     }
     setPos(at.page)
-    placeInStrip.current = leftStrip.current = at
-    window.clearTimeout(placeTimer.current)
-    if (resting) placeTimer.current = window.setTimeout(() => keepPlace.current(), KEEP_PLACE_MS)
+    place.tell(at, resting)
   }
 
   const retryChapter = useCallback(() => {
@@ -532,10 +518,9 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
     setFlip(null)
     if (value === 'vertical' && !downwards) {
       const page = Math.min(info?.pageCount ?? 1, Math.max(1, pos))
-      const left = leftStrip.current
-      setStripStart({ chapter: chapterKey, page, share: left?.chapter === chapterKey && left.page === page ? left.share : undefined })
+      setStripStart({ chapter: chapterKey, page, share: place.shareOf(chapterKey, page) })
     }
-    if (value !== 'vertical') keepPlace.current()
+    if (value !== 'vertical') place.keep()
     changeView({ mode: value })
   }
 

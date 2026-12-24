@@ -14,7 +14,7 @@ import { ChapterPanel, type PanelChapter } from '../reader/ChapterPanel'
 import { SiteChapter } from '../reader/SiteChapter'
 import { StripPercent, StripSlider } from '../reader/StripSlider'
 import { Through } from '../reader/through'
-import { roundShare, shareLeft, type Place } from '../reader/strip-math'
+import { shareLeft, type Place } from '../reader/strip-math'
 import { PageScrubber } from '../reader/PageScrubber'
 import { ReaderBar } from '../reader/ReaderBar'
 import { ReaderDock } from '../reader/ReaderDock'
@@ -27,6 +27,7 @@ import { useSwipe } from '../reader/useSwipe'
 import { useWheelTurn } from '../reader/useWheelTurn'
 import { usePageMenu } from '../reader/usePageMenu'
 import { useSpreadWindow } from '../reader/useSpreadWindow'
+import { useStripPlace } from '../reader/useStripPlace'
 import { useWorkView, zoomOf } from '../reader/useWorkView'
 import { useAnchoredZoom } from '../reader/useAnchoredZoom'
 import { useReaderKeys } from '../reader/useReaderKeys'
@@ -61,8 +62,6 @@ interface SourceReaderProps {
 
 /** A turn waits this long for the next pages' images, then turns anyway and lets them load in place. */
 const TURN_WAIT_MS = 4000
-/** The place in a strip is kept once it has rested this long. */
-const KEEP_PLACE_MS = 900
 
 /**
  * Read one chapter of a web source the way a library chapter is read: the same
@@ -173,30 +172,17 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, fullscr
 
   /* ---------- the place in a strip ---------- */
   const keyOf = (url: string): string | undefined => libraryChapter(series, chapters?.find((entry) => entry.url === url))?.key
-  const placeInStrip = useRef<Place | null>(null)
-  /** The last of them, for coming back to the strip from another view of the same page. */
-  const leftStrip = useRef<Place | null>(null)
-  const placeTimer = useRef(0)
+  const place = useStripPlace({
+    strip, downwards,
+    save: (url, at) => {
+      const key = keyOf(url)
+      // The work's own page may still be on its way: the place is kept as soon as it is in the library.
+      if (seriesId && key) setProgress(seriesId, { chapterKey: key, variant: null, ...at })
+      return !!seriesId && !!key
+    }
+  })
   /** Chapters read to their end before the work was in the library. */
   const ended = useRef(new Set<string>())
-  const keepPlace = useRef(() => {})
-  keepPlace.current = () => {
-    window.clearTimeout(placeTimer.current)
-    const at = placeInStrip.current
-    const key = at && keyOf(at.chapter)
-    // The work's own page may still be on its way: the place is kept as soon as it is in the library.
-    if (!seriesId || !at || !key) return
-    placeInStrip.current = null
-    const share = roundShare(at.share)
-    setProgress(seriesId, { chapterKey: key, page: at.page, variant: null, ...(share ? { share } : {}) })
-  }
-  useEffect(() => () => keepPlace.current(), [])
-  // In another view the pages say themselves where reading is.
-  useEffect(() => {
-    if (downwards) return
-    window.clearTimeout(placeTimer.current)
-    placeInStrip.current = null
-  }, [downwards])
   const markEnded = (url: string) => {
     const key = keyOf(url)
     if (seriesId && key) markRead(seriesId, key)
@@ -207,14 +193,12 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, fullscr
     const waiting = [...ended.current]
     ended.current.clear()
     waiting.forEach(markEnded)
-    keepPlace.current()
+    place.keep()
   }, [seriesId, chapters]) // eslint-disable-line react-hooks/exhaustive-deps
   const onPlace = (at: Place, resting: boolean) => {
     if (at.chapter !== chapterUrl) replace({ name: 'source-reader', sourceId, mangaUrl, chapterUrl: at.chapter, page: at.page })
     setPos(at.page)
-    placeInStrip.current = leftStrip.current = at
-    window.clearTimeout(placeTimer.current)
-    if (resting) placeTimer.current = window.setTimeout(() => keepPlace.current(), KEEP_PLACE_MS)
+    place.tell(at, resting)
   }
   const bookmarks = (seriesId && library.bookmarks[seriesId]) || []
   const bookmarkPages = bookmarks.filter((entry) => entry.chapterKey === savedKey).map((entry) => entry.page)
@@ -429,11 +413,8 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, fullscr
   const likeAll = readerPrefs.mode === mode && readerPrefs.fit === fit && readerPrefs.zoom === view.zoom
   const chooseMode = (value: ReaderMode) => {
     setFlip(null)
-    if (value === 'vertical' && !downwards) {
-      const left = leftStrip.current
-      setStripStart({ chapter: chapterUrl, page: currentPage, share: left?.chapter === chapterUrl && left.page === currentPage ? left.share : undefined })
-    }
-    if (value !== 'vertical') keepPlace.current()
+    if (value === 'vertical' && !downwards) setStripStart({ chapter: chapterUrl, page: currentPage, share: place.shareOf(chapterUrl, currentPage) })
+    if (value !== 'vertical') place.keep()
     changeView({ mode: value })
   }
   const scrubberPage = downwards ? currentPage

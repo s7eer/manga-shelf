@@ -27,6 +27,8 @@ export interface StripApi {
   goTo(page: number): void
   /** To that much of the chapter being read, 0 to 1. */
   goThrough(through: number): void
+  /** The place this very moment, also while it moves. */
+  place(): Place | null
 }
 
 /** What the strip gives a chapter: where its pages lie, and which part of the strip is worth drawing. */
@@ -337,7 +339,8 @@ export function ChapterStrip(props: Props) {
       const top = topThrough(chapter, through, root.clientHeight)
       const place = placeAt(layout, top + root.clientHeight * READING_LINE)
       jump(through > 0 && place ? { place, line: READING_LINE, past: 0 } : anchorOf(chapter.id, 1))
-    }
+    },
+    place: () => told.current && placeNow(hold.current, told.current.page)
   }))
   const onBeforeTop = () => latest.current.onBefore()
 
