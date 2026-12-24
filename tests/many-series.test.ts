@@ -1,0 +1,162 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
+import { afterAll, describe, expect, it } from 'vitest'
+import { scanChosen } from '../src/main/add-files'
+import { scanDownloadFolder } from '../src/main/download-scan'
+import { scanFolder } from '../src/main/scanner'
+import type { ScannedChapter } from '../src/shared/types'
+
+/** What a person gets who chooses the folder in which all their manga lie, or one series sorted in folders of its own. */
+
+const root = mkdtempSync(join(tmpdir(), 'manga-shelf-many-'))
+afterAll(() => rmSync(root, { recursive: true, force: true }))
+let count = 0
+
+/** A folder `name` with these files; a name ending in "/" is a folder with two pictures in it. */
+function lay(name: string, files: string[]): string {
+  const at = join(root, `case-${++count}`, name)
+  for (const file of files.flatMap((entry) => (entry.endsWith('/') ? [`${entry}001.jpg`, `${entry}002.jpg`] : [entry]))) {
+    const path = join(at, file)
+    mkdirSync(dirname(path), { recursive: true })
+    writeFileSync(path, /\.txt$/.test(file) ? 'words and words '.repeat(400) : 'x')
+  }
+  return at
+}
+const range = (from: number, to: number): number[] => Array.from({ length: to - from + 1 }, (_, i) => from + i)
+/** Three chapters called "Chapter 1.cbz" and so on, as most programs write them: the name of the work is only on the folder. */
+const three = (series: string): string[] => range(1, 3).map((n) => `${series}/Chapter ${n}.cbz`)
+const line = ({ label, variants }: ScannedChapter): string => `${label}${variants.length ? ` +${variants.map((variant) => variant.name).join('+')}` : ''}`
+const noCovers = { importBytes: async () => '' }
+/** The works that are offered, each with its chapters: "Naruto" with "Chapter 1", ... */
+async function offered(at: string): Promise<Record<string, string[]>> {
+  const scans = await scanChosen([at], noCovers)
+  expect(new Set(scans.map((scan) => scan.folderName)).size).toBe(scans.length)
+  return Object.fromEntries(scans.map((scan) => [scan.folderName, scan.chapters.map(line)]))
+}
+const counts = async (at: string): Promise<Record<string, number>> => Object.fromEntries(Object.entries(await offered(at)).map(([name, chapters]) => [name, chapters.length]))
+const SHELF = { Naruto: 3, Bleach: 3, 'One Piece': 3 }
+const shelf = [...three('Naruto'), ...three('Bleach'), ...three('One Piece')]
+
+describe('a folder with many series offers each one', () => {
+  it.each<[string, string[], Record<string, number>]>([
+    ['nothing else in it', [], {}],
+    ['a PDF that is no manga', ['invoice.pdf'], { invoice: 1 }],
+    ['a ZIP', ['fonts.zip'], { fonts: 1 }],
+    ['homework with a number', ['Homework 3.pdf'], { Homework: 1 }],
+    ['a one-shot as a folder of pictures', ['Look Back/'], { 'Look Back': 1 }],
+    ['two one-shots', ['Look Back/', 'Goodbye Eri.cbz'], { 'Look Back': 1, 'Goodbye Eri': 1 }],
+    ['volumes of another manga', ['Akira v01.cbz', 'Akira v02.cbz'], { Akira: 2 }],
+    ['a novel', ['Some Novel.txt'], { 'Some Novel': 1 }],
+    ['a second season', three('One Punch Man S2'), { 'One Punch Man S2': 3 }],
+    ['both seasons', [...three('One Punch Man S1'), ...three('One Punch Man S2')], { 'One Punch Man S1': 3, 'One Punch Man S2': 3 }],
+    ['a name with a volume', three('Berserk Deluxe Vol 1'), { 'Berserk Deluxe Vol 1': 3 }],
+    ['a name that is a number', three('86'), { 86: 3 }],
+    ['names with numbers in them', [...three('Mob Psycho 100'), ...three('20th Century Boys')], { 'Mob Psycho 100': 3, '20th Century Boys': 3 }],
+    ['a name that begins like an extra', three('Bonus Stage'), { 'Bonus Stage': 3 }]
+  ])('with %s beside them', async (_what, files, more) => {
+    const at = lay('Manga', [...shelf, ...files])
+    expect(await counts(at)).toEqual({ ...SHELF, ...more })
+  })
+
+  it('also when there are only two of them, and one is called like a season', async () => {
+    expect(await counts(lay('Manga', [...three('Overlord Season 2'), ...three('Naruto')]))).toEqual({ 'Overlord Season 2': 3, Naruto: 3 })
+    expect(await counts(lay('Manga', [...three('Naruto'), 'One Piece 1100.cbz']))).toEqual({ Naruto: 3, 'One Piece': 1 })
+    expect(await counts(lay('Manga', ['Naruto/Chapter 1.cbz', 'Bleach/Chapter 2.cbz']))).toEqual({ Naruto: 1, Bleach: 1 })
+    expect(await counts(lay('Manga', ['Naruto/Naruto v01.cbz', 'Naruto/Naruto v02.cbz', 'Bleach/Bleach v03.cbz', 'Bleach/Bleach v04.cbz']))).toEqual({ Naruto: 2, Bleach: 2 })
+  })
+
+  it('and each by the folder it lies in, however deep', async () => {
+    const site = (name: string, series: string): string[] => three(`${name}/${series}`)
+    const mihon = [...site('MangaDex (EN)', 'Naruto'), ...site('MangaDex (EN)', 'Bleach'), ...site('3asq (AR)', 'Berserk')]
+    expect(await counts(lay('downloads', mihon))).toEqual({ Naruto: 3, Bleach: 3, Berserk: 3 })
+    expect(await counts(lay('downloads', [...site('MangaDex (EN)', 'Naruto'), ...site('3asq (AR)', 'Berserk')]))).toEqual({ Naruto: 3, Berserk: 3 })
+    expect(await counts(lay('downloads', site('MangaDex (EN)', 'Naruto')))).toEqual({ Naruto: 3 })
+    // An archive that was unpacked into a folder of its own name.
+    expect(await counts(lay('Manga', [...three('Naruto/Naruto'), ...three('Bleach')]))).toEqual({ Naruto: 3, Bleach: 3 })
+    expect(await counts(lay('New folder', three('Naruto/Naruto')))).toEqual({ Naruto: 3 })
+    // Suwayomi: downloads/mangas/<site>/<series>/<chapter>/001.jpg
+    expect(await counts(lay('downloads', range(1, 3).map((n) => `mangas/MangaDex (EN)/Naruto/Ch.${n}/`)))).toEqual({ Naruto: 3 })
+    const [scan] = await scanChosen([lay('downloads', site('MangaDex (EN)', 'Naruto'))], noCovers)
+    expect(scan.rootPath).toBe(join(root, `case-${count}`, 'downloads', 'MangaDex (EN)', 'Naruto'))
+    expect(scan.chapters[0].file).toBe('Chapter 1.cbz')
+  })
+
+  it('reads them the same way in a linked download folder', async () => {
+    const at = lay('Downloads', [...shelf, ...three('MangaDex (EN)/Berserk'), ...three('One Punch Man S2'), 'invoice.pdf'])
+    const groups = await scanDownloadFolder(at, 'series')
+    expect(Object.fromEntries(groups.map((group) => [group.name, group.chapters.length]))).toEqual({ ...SHELF, Berserk: 3, 'One Punch Man S2': 3 })
+  })
+})
+
+describe('a folder of books', () => {
+  it('is as many novels as there are titles in it', async () => {
+    expect(await counts(lay('E-books', ['Overlord v01.txt', 'Overlord v02.txt', 'Mushoku Tensei v01.txt', 'Dune.txt', 'The Hobbit.txt']))).toEqual({ Overlord: 2, 'Mushoku Tensei': 1, Dune: 1, 'The Hobbit': 1 })
+    expect(await counts(lay('Novels', ['Mushoku Tensei v01.txt', 'Overlord/Overlord v01.txt', 'Overlord/Overlord v02.txt']))).toEqual({ 'Mushoku Tensei': 1, Overlord: 2 })
+  })
+
+  it('is one novel when it is called like it, or its files only say the volume or the chapter', async () => {
+    expect(await counts(lay('Overlord', ['Overlord v01.txt', 'Overlord v02.txt', 'Side Story.txt']))).toEqual({ Overlord: 3 })
+    expect(await counts(lay('Overlord', ['01 The Undead King.txt', '02 The Dark Warrior.txt']))).toEqual({ Overlord: 2 })
+    expect(await counts(lay('My Novel', ['Prologue.txt', 'Chapter 1.txt', 'Chapter 2.txt', 'The End.txt']))).toEqual({ 'My Novel': 4 })
+    expect(await counts(lay('Light novels', ['Overlord v01.txt', 'Overlord v02.txt']))).toEqual({ 'Light novels': 2 })
+  })
+
+  it('keeps a book beside its cover, as Calibre lays them down', async () => {
+    const book = (author: string, title: string): string[] => [`${author}/${title}/${title.replace(/ \(\d+\)$/, '')} - ${author}.txt`, `${author}/${title}/cover.jpg`, `${author}/${title}/metadata.opf`]
+    expect(await counts(lay('Calibre Library', [...book('Frank Herbert', 'Dune (1)'), ...book('Kugane Maruyama', 'Overlord, Vol. 1 (2)'), ...book('Kugane Maruyama', 'Overlord, Vol. 2 (3)')]))).toEqual({ 'Dune (1)': 1, 'Kugane Maruyama': 2 })
+    // Many pictures with a word from their makers are a chapter.
+    expect((await scanFolder(lay('Chapter 12', ['001.jpg', '002.jpg', '003.jpg', '004.jpg', 'credits.txt']))).chapters.map((chapter) => chapter.kind)).toEqual(['images'])
+  })
+
+  it('and a manga in folders beside the books of a novel is a work of its own', async () => {
+    expect(await counts(lay('Overlord', ['Overlord v01.txt', 'Overlord v02.txt', ...three('Side Manga')]))).toEqual({ Overlord: 2, 'Side Manga': 3 })
+  })
+})
+
+describe('volumes of several manga side by side', () => {
+  it('are works by their titles; files that only have names are chapters of one', async () => {
+    expect(await counts(lay('Volumes', ['Naruto v01.cbz', 'Naruto v02.cbz', 'Bleach v01.cbz', 'Akira v01.cbz']))).toEqual({ Naruto: 2, Bleach: 1, Akira: 1 })
+    expect(await counts(lay('Oneshots', ['Look Back.cbz', 'Goodbye Eri.cbz', 'Fire Punch v01.cbz']))).toEqual({ Oneshots: 3 })
+    expect(await counts(lay('Naruto', ['Naruto v01.cbz', 'Naruto v02.cbz', 'Naruto Gaiden v01.cbz']))).toEqual({ Naruto: 3 })
+    expect(await counts(lay('Spy x Family', ['Mission 1.cbz', 'Mission 2.cbz', 'Short Mission 1.cbz']))).toEqual({ 'Spy x Family': 3 })
+  })
+})
+
+describe('a work that is in the library keeps to itself', () => {
+  it('when other series lie in folders beside its files', async () => {
+    const at = lay('Oneshots', ['Look Back.cbz', 'Goodbye Eri.cbz', ...three('Naruto'), ...three('Bleach')])
+    expect((await scanFolder(at)).chapters.map(line)).toEqual(['Goodbye Eri', 'Look Back'])
+  })
+
+  it('and when one of them is called like a season', async () => {
+    const at = lay('Shelf', ['Look Back.cbz', ...three('One Punch Man S2'), ...three('Naruto')])
+    expect((await scanFolder(at)).chapters.map(line)).toEqual(['Look Back'])
+  })
+})
+
+describe('one series sorted in folders stays one series', () => {
+  const same = (count: number): string[] => range(1, count).map((n) => `Chapter ${n}`)
+  it.each<[string, string, string[], string[]]>([
+    ['volumes', 'Berserk', ['Volume 1/Chapter 1.cbz', 'Volume 1/Chapter 2.cbz', 'Volume 2/Chapter 3.cbz'], same(3)],
+    ['volumes with the name in front', 'Berserk (1989)', ['Berserk v01/Chapter 1.cbz', 'Berserk v02/Chapter 2.cbz'], same(2)],
+    ['volumes of a work in a folder of another name', 'New folder', ['Berserk v01/Chapter 1.cbz', 'Berserk v02/Chapter 2.cbz'], same(2)],
+    ['a single volume', 'Berserk', ['Berserk v01/Chapter 1.cbz', 'Berserk v01/Chapter 2.cbz'], same(2)],
+    ['numbers', 'Berserk', ['1/Chapter 1.cbz', '1/Chapter 2.cbz', '2/Chapter 3.cbz'], same(3)],
+    ['ranges', 'Berserk', ['001-002/Chapter 1.cbz', '001-002/Chapter 2.cbz', '003-004/Chapter 3.cbz'], same(3)],
+    ['arcs that count on', 'Berserk', ['Golden Age/Chapter 1.cbz', 'Golden Age/Chapter 2.cbz', 'Conviction/Chapter 3.cbz'], same(3)],
+    ['new chapters at the top, old ones in a folder', 'Berserk', ['Chapter 4.cbz', 'Chapter 5.cbz', ...three('Old')], same(5)],
+    ['a folder that is only called "Chapters"', 'Berserk', ['Extra.cbz', ...three('Chapters')], [...same(3), 'Extra']],
+    ['extras', 'Berserk', ['Chapter 1.cbz', 'Extras/Extra 1.cbz', 'Extras/Art.cbz'], ['Chapter 1', 'Art', 'Extra 1']],
+    ['a colour edition', 'Berserk', [...range(1, 3).map((n) => `Chapter ${n}.cbz`), ...three('Color')], ['Chapter 1 +Color', 'Chapter 2 +Color', 'Chapter 3 +Color']],
+    ['two more languages', 'Berserk', [...range(1, 2).map((n) => `Chapter ${n}.cbz`), 'AR/1.cbz', 'AR/2.cbz', 'JP/1.cbz', 'JP/2.cbz'], ['Chapter 1 +AR+JP', 'Chapter 2 +AR+JP']],
+    ['an edition of volumes', 'Berserk', ['Berserk v01.cbz', 'Berserk v02.cbz', 'Color/Berserk v01.cbz', 'Color/Berserk v02.cbz'], ['Volume 1 +Color', 'Volume 2 +Color']],
+    ['volumes and an edition in a folder', 'Berserk', ['Volume 1/Chapter 1.cbz', 'Volume 2/Chapter 2.cbz', 'Color/Chapter 1.cbz', 'Color/Chapter 2.cbz'], ['Chapter 1 +Color', 'Chapter 2 +Color']],
+    ['chapters in the folder of a program inside each volume', 'Berserk', ['Volume 1/scans/Chapter 1.cbz', 'Volume 2/scans/Chapter 2.cbz'], same(2)],
+    ['one series, seasons that start again', 'Tower of God', ['Tower of God S1/Ep 1.cbz', 'Tower of God S1/Ep 2.cbz', 'Tower of God S2/Ep 1.cbz'], ['Season 1 Chapter 1', 'Season 1 Chapter 2', 'Season 2 Chapter 1']]
+  ])('%s', async (_what, name, files, chapters) => {
+    const at = lay(name, files)
+    expect(await offered(at)).toEqual({ [name]: chapters })
+    expect((await scanFolder(at)).chapters.map(line)).toEqual(chapters)
+  })
+})

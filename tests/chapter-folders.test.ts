@@ -48,6 +48,14 @@ describe('whole folders', () => {
     expect((await scanFolder(series(['001.jpg', '002.jpg']).folder)).chapters).toHaveLength(1)
   })
 
+  it('takes a chapter that is called incomplete, but nothing that is still being written', async () => {
+    const files = ['.5 Prologue.cbz', 'Chapter 1.cbz', 'Chapter 2 - Incomplete.cbz', 'Chapter 3.cbz']
+    const at = series([...files, 'Chapter 4.cbz.part', 'Chapter 5.part/', '._Chapter 1.cbz'])
+    expect((await names(at.folder)).sort()).toEqual(files)
+    // Where files still arrive, that word is written by the program that brings them.
+    expect((await watched(at.downloads)).sort()).toEqual(['Chapter 1.cbz', 'Chapter 3.cbz'])
+  })
+
   it('keeps the parts of one chapter apart', async () => {
     const files = ['Chapter 12 Part 1.cbz', 'Chapter 12 Part 2.cbz', 'Chapter 13.cbz']
     const at = series(files)

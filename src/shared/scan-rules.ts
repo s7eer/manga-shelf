@@ -283,9 +283,9 @@ const PARTIAL_EXTENSION = /\.(?:part|partial|tmp|temp|crdownload|download|opdown
 const SKIPPED_DOWNLOAD_FILE = /^(?:\$recycle\.bin|system volume information|__macosx|thumbs\.db|desktop\.ini|\.ds_store)$/i
 
 /**
- * Files and folders that must never be treated as a chapter: hidden/system
- * entries, macOS resource forks, and anything a downloader or browser writes
- * while the file is still incomplete (.part, .tmp, .crdownload, .!qB, …).
+ * Files and folders in a download folder that must never be treated as a chapter:
+ * hidden/system entries, macOS resource forks, and anything a downloader or browser
+ * writes while the file is still incomplete (.part, .tmp, .crdownload, .!qB, …).
  */
 export function isIgnoredDownloadName(name: string): boolean {
   if (!name || name.startsWith('.')) return true
@@ -296,6 +296,12 @@ export function isIgnoredDownloadName(name: string): boolean {
   if (PARTIAL_EXTENSION.test(stem)) return true
   return /(?:^|[\s._-])(?:incomplete|unconfirmed)$/i.test(stem)
 }
+
+/**
+ * Files that are never chapters, wherever they lie: what Windows and macOS leave behind, and what a program is still
+ * writing. In a folder of the reader's own everything else counts, also "Chapter 2 - Incomplete.cbz".
+ */
+export const isNeverChapter = (name: string): boolean => name.startsWith('._') || SKIPPED_DOWNLOAD_FILE.test(name) || PARTIAL_EXTENSION.test(name)
 
 /** The highest number that is taken for a chapter's: beyond it a number is an id or a date. */
 const MAX_DOWNLOAD_CHAPTER = 20_000

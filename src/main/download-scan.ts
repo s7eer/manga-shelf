@@ -15,7 +15,7 @@ import { drives } from './drives'
  *
  * A download folder can also be somebody's ordinary Downloads folder, so a
  * group only counts when one of its names shows that it is a comic:
- * "Homework 3.pdf" does not, "Chapter 3" and every .cbz do.
+ * "Homework 03.pdf" does not, "Naruto - Chapter 3" and every .cbz do.
  */
 export interface SeriesScan {
   name: string
@@ -28,6 +28,15 @@ export interface SeriesScan {
 /** True for a chapter folder that was reported before; its pictures need not be looked at again. */
 export type KnownFolder = (series: string, path: string) => boolean
 
+/** Papers of studies and offices: the word stands where the title of a manga would. */
+const PAPER = /(?<!\p{L})(?:home ?works?|hw|assignments?|lectures?|lec|slides?|syllabus|midterms?|quiz(?:zes)?|exams?|summary|worksheets?|textbooks?|invoices?|receipts?|reports?|(?:ال)?(?:واجب(?:ات)?|محاضر(?:[ةه]|ات)|ملخص(?:ات)?|اختبار(?:ات)?|تمارين|شرائح|مذكر[ةه]|فاتور[ةه]))(?!\p{L})/iu
+/** The number of a course: "EE330", "MATH 204". */
+const COURSE = /^\p{Lu}{2,4}[\s-]?\d{3}(?!\d)/u
+const CHAPTER_OF_A_TEXTBOOK = /(?:chapter|ch|فصل)[\s.]*\d+\s+(?:solutions?|slides?|summary|notes|exercises|problems|answers|review|حلول|ملخص|تمارين)(?!\p{L})/iu
+const isPaper = (title: string): boolean => PAPER.test(title) || COURSE.test(title)
+/** What can only be a comic: pictures in folders, and archives made for them. A PDF or ZIP can be anything. */
+const isComicForSure = ({ name, kind }: ChapterEntry): boolean => kind === 'images' || COMIC_ARCHIVE.test(name)
+
 /** The name alone shows a chapter: "Chapter 3", "#12", "S2E5", "012", "Series - 012", "Vol. 3", "Oneshot". */
 function namesChapter(name: string, kind: ChapterKind): boolean {
   if (COMIC_ARCHIVE.test(name)) return true
@@ -37,11 +46,11 @@ function namesChapter(name: string, kind: ChapterKind): boolean {
   return /^\d{1,4}(?:\.\d+)?$/.test(plain) || /[-–—]\s*\d{1,4}(?:\.\d+)?(?=$|[\s._\-[(])/.test(plain) || (kind === 'images' && /one-?shot/i.test(plain))
 }
 
-/** The same for a single file at the top, where PDFs and ZIPs of any kind lie: a "#12" or "- 3" can be a bill or homework. */
+/** The same for a single file at the top, where bills and homework lie as well: a PDF or ZIP has to say of what it is a chapter. A "#12" or "- 003" can be anything. */
 function namesChapterAlone(name: string): boolean {
   if (COMIC_ARCHIVE.test(name)) return true
-  const read = readChapterName(name)
-  return read.number !== null && !!read.title && ((read.said && !/#/.test(name)) || /(?<!\d)0\d{1,3}(?!\d)/.test(plainName(name)))
+  const { said, title } = readChapterName(name)
+  return said && !!title && !/#/.test(name) && !isPaper(title) && !CHAPTER_OF_A_TEXTBOOK.test(plainName(name))
 }
 
 function chaptersOf(folder: string, series: string, entries: ChapterEntry[]): DownloadChapter[] {
@@ -59,13 +68,14 @@ function chaptersOf(folder: string, series: string, entries: ChapterEntry[]): Do
 /** One folder of a series, and the series in the folders inside it ("MangaDex (EN)/Berserk/Ch. 1"). */
 async function seriesIn(root: string, path: string, layout: DownloadLayout, known: KnownFolder, inner = false): Promise<SeriesScan[]> {
   const folder = join(root, path)
-  const found = await readChapterFolder(folder, (chapter) => known(path, chapter)).catch(() => null)
+  const found = await readChapterFolder(folder, { known: (chapter) => known(path, chapter), ignore: isIgnoredDownloadName }).catch(() => null)
   if (!found) return []
   const name = basename(path)
   const groups: SeriesScan[] = []
   // Deeper down, and in a folder of loose files, only what is a comic beyond doubt.
-  const entries = inner || layout === 'flat' ? found.entries.filter((entry) => entry.kind === 'images' || COMIC_ARCHIVE.test(entry.name)) : found.entries
-  if (entries.some((entry) => namesChapter(basename(entry.name), entry.kind))) {
+  const entries = inner || layout === 'flat' ? found.entries.filter(isComicForSure) : found.entries
+  const papers = isPaper(name) || entries.some((entry) => !isComicForSure(entry) && isPaper(readChapterName(basename(entry.name)).title))
+  if (entries.some((entry) => (!papers || isComicForSure(entry)) && namesChapter(basename(entry.name), entry.kind))) {
     groups.push({ name, seriesPath: folder, layout: 'series', chapters: chaptersOf(folder, name, entries) })
   }
   if (!inner) for (const work of found.works) groups.push(...await seriesIn(root, join(path, work), layout, known, true))
@@ -101,7 +111,7 @@ export async function scanDownloadFolder(folder: string, layout: DownloadLayout,
       const found = await seriesIn(root, entry.name, layout, known)
       if (found.length) groups.push(...found)
       // "Berserk - Chapter 12/001.jpg": a chapter folder without a folder for its series.
-      else if (readChapterName(entry.name).said && (await readChapterFolder(join(root, entry.name)).catch(() => null))?.pictures) loose.push({ name: entry.name, kind: 'images' })
+      else if (readChapterName(entry.name).said && (await readChapterFolder(join(root, entry.name), { ignore: isIgnoredDownloadName }).catch(() => null))?.pictures) loose.push({ name: entry.name, kind: 'images' })
     }
   }
   return [...groups, ...looseChapters(root, loose)]

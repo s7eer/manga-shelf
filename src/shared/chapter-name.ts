@@ -65,7 +65,8 @@ export function plainName(name: string): string {
     .replace(/_/g, ' ').replace(/\s+/g, ' ').trim()
 }
 
-const withoutBrackets = (text: string): string => text.replace(/[[(【{][^\])】}]*[\])】}]/g, ' ').replace(/\s+/g, ' ').trim()
+/** Without what stands in brackets: a group, a language, a date. */
+export const withoutBrackets = (text: string): string => text.replace(/[[(【{][^\])】}]*[\])】}]/g, ' ').replace(/\s+/g, ' ').trim()
 const tidyTitle = (text: string): string =>
   withoutBrackets(text).replace(/[._]+/g, ' ').replace(/[\s\-–—:,]+$/, '').replace(/^[\s\-–—:,]+/, '').replace(/\s+/g, ' ').trim()
 
