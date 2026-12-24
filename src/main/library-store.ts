@@ -7,6 +7,7 @@ import { chapterKindOfFile } from '../shared/scan-rules'
 import type { SourceId } from '../shared/sources'
 import type { LibraryCopy } from '../shared/types'
 import { isShelved } from '../shared/web-series'
+import { MOST_AWAY } from '../shared/away-chapters'
 import { normalizeAliases } from '../shared/download-folders'
 import { normalizeEditionFolders } from '../shared/editions'
 import { normalizeAniListMetadata } from '../shared/anilist'
@@ -141,6 +142,7 @@ function normalizeSeries(raw: unknown, report?: NormalizationReport): Series | n
     ? [...new Set(raw.newChapters.filter((key): key is string => typeof key === 'string' && key.length > 0))].slice(0, 5000)
     : []
   const chaptersAt = num(raw.chaptersAt)
+  const away = Array.isArray(raw.away) ? raw.away.map((chapter) => normalizeChapter(chapter, report)).filter((c): c is Chapter => !!c).slice(0, MOST_AWAY) : []
   return noted<Series>(report, raw, {
     id: raw.id,
     title: str(raw.title, 'Untitled'),
@@ -153,6 +155,7 @@ function normalizeSeries(raw: unknown, report?: NormalizationReport): Series | n
     chapters: Array.isArray(raw.chapters)
       ? raw.chapters.map((chapter) => normalizeChapter(chapter, report)).filter((c): c is Chapter => !!c)
       : [],
+    ...(away.length ? { away } : {}),
     ...(editions.length ? { editions } : {}),
     ...(aliases.length ? { aliases } : {}),
     ...(newChapters.length ? { newChapters } : {}),

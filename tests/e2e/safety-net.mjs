@@ -3,7 +3,7 @@
 // node safety-net.mjs [number]: only that part.
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
+import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { join, resolve } from 'node:path'
 import electronPath from 'electron'
@@ -238,6 +238,32 @@ if (!only || only === 4) {
   ok(!!(await until(async () => !(await missing('Mine')))), 'when the files are back, so is the work')
   await until(() => saved(folder).series[0].chapters.some((chapter) => chapter.file === 'Chapter 2.cbz'))
   ok(state() === '5 chapters, 5 enlarged, 5 counted', `with everything it had, also the renamed chapter: ${state()}`)
+  // Two files go, and come back later: until then the work has three chapters.
+  for (const file of ['ch4.cbz', 'ch5.cbz']) renameSync(join(books, file), join(aside, file))
+  await until(() => saved(folder).series[0].chapters.length === 3)
+  ok(state() === '3 chapters, 3 enlarged, 3 counted', `a chapter whose file is gone leaves the list: ${state()}`)
+  for (const file of readdirSync(aside)) renameSync(join(aside, file), join(books, file))
+  await until(() => saved(folder).series[0].chapters.length === 5)
+  ok(state() === '5 chapters, 5 enlarged, 5 counted' && !saved(folder).series[0].newChapters, `and has everything again when the file returns: ${state()}`)
+  // The whole folder is moved away and copied back, a file after the other.
+  cpSync(books, `${books}-moved`, { recursive: true })
+  rmSync(books, { recursive: true, force: true })
+  ok(!!(await until(() => missing('Mine'))), 'a folder that is moved to another drive is noticed')
+  mkdirSync(books)
+  const lengths = new Set()
+  for (const file of readdirSync(`${books}-moved`).sort()) { copyFileSync(join(`${books}-moved`, file), join(books, file)); await sleep(1900); lengths.add(saved(folder).series[0].chapters.length) }
+  ok(!!(await until(async () => !(await missing('Mine')))), 'it is back as soon as its last file is there')
+  await sleep(600)
+  ok(state() === '5 chapters, 5 enlarged, 5 counted' && [...lengths].join() === '5', `and lost nothing while it was filled: ${state()}`)
+  await card('Mine').click()
+  for (const file of readdirSync(books)) renameSync(join(books, file), join(aside, file))
+  await page.click('[data-focus-key=series-settings]')
+  await page.click('[data-testid=rescan-series]')
+  ok(!!(await until(async () => /empty now, so its chapters were kept/.test(words(await page.textContent('dialog[open]'))))), '“Rescan folder” says that an empty folder keeps its chapters')
+  await page.keyboard.press('Escape')
+  await goHome(page)
+  for (const file of readdirSync(aside)) renameSync(join(aside, file), join(books, file))
+  await until(async () => !(await missing('Mine')))
   rmSync(books, { recursive: true, force: true })
   ok(!!(await until(() => missing('Mine'))), 'a deleted folder is noticed')
   const from = await app.evaluate(() => process.cpuUsage())

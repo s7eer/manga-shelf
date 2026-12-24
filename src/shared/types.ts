@@ -101,6 +101,8 @@ export interface Series {
   spreadOffset: boolean
   readingDirection: ReadingDirection
   chapters: Chapter[]
+  /** Chapters whose files are gone, perhaps only for now: what belongs to them waits here (see away-chapters.ts). */
+  away?: Chapter[]
   /** External edition folders, scanned on add/rescan. Absent in older libraries. */
   editions?: EditionFolder[]
   /** Other names this series is known by (used to match downloads and online lookups). */
