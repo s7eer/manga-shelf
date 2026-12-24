@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import type { Bookmark, Chapter, Library, LibraryRecoveryInfo, Progress, ReaderPrefs, ReadingDirection, ScanResult, Series, Variant } from '../../../shared/types'
 import { emptyLibrary } from '../../../shared/types'
 import type { AniListMetadata } from '../../../shared/anilist'
-import type { FollowedWork, SavedChapter } from '../../../shared/sources'
+import type { FollowedWork, SavedChapter, SourceDownloadJobState } from '../../../shared/sources'
 import { addNews, newsOf, type NewChapter } from '../../../shared/new-chapters'
 import type { VolumeMapSource } from '../../../shared/online'
 import type {
@@ -274,6 +274,8 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   const downloadChoice = useRef<((choice: string | 'new' | null) => void) | null>(null)
   const downloadQueue = useRef<DownloadSeriesEvent[]>([])
   const downloadRunning = useRef(false)
+  /** Downloads whose question was closed: they, and what arrives of them later, wait for "Choose now" or the next start. */
+  const unanswered = useRef(new Map<string, DownloadSeriesEvent>())
   const unavailableDownloadFolders = useRef(new Set<string>())
 
   /** Ask once which library series a downloaded series belongs to. */
@@ -1192,6 +1194,12 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     }
     if (series.downloadSource) handledImportRoots.current.delete(`download:${series.downloadSource.folder.toLowerCase()}:${series.downloadSource.name.toLowerCase()}`)
     void remember().catch((error) => console.error('The removal could not be remembered', error))
+    // What still waits to be downloaded of it would bring it back in a moment.
+    const isOf = (job: SourceDownloadJobState): boolean => (job.joins ? matchDownloadSeries(job.seriesTitle, [series]).kind === 'exact' : !!series.web && job.workUrl === series.web.url)
+    void window.mangaShelf.listSourceDownloads().then((jobs) => {
+      const waiting = jobs.filter((job) => (job.status === 'queued' || job.status === 'running') && isOf(job))
+      return waiting.length ? window.mangaShelf.cancelSourceDownloads(waiting.map((job) => job.id)) : 0
+    }).catch((error) => console.error('Its downloads could not be stopped', error))
   }
 
   const applyDownloadSeries = useCallback(async (arrived: DownloadSeriesEvent): Promise<void> => {
@@ -1228,6 +1236,13 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
 
     let seriesId: string | null = null
     if (match.kind === 'ambiguous') {
+      // Closed before in this session: a downloader that goes on writing must not bring the question back with every chapter.
+      const question = `${event.seriesPath}|${event.name}`.toLowerCase()
+      const closed = unanswered.current.get(question)
+      if (closed) {
+        unanswered.current.set(question, { ...whole, chapters: [...closed.chapters, ...whole.chapters], initial: closed.initial && whole.initial })
+        return
+      }
       const belongs = filesOf(event)
       const inside = latest.current.series.find((series) => match.candidates.some((candidate) => candidate.id === series.id) && chaptersFrom(series, belongs).length > 0)
       const choice = await askDownloadMatch({
@@ -1240,8 +1255,15 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         inside: inside?.title ?? null
       })
       if (choice === null) {
+        unanswered.current.set(question, whole)
         showNotice(`“${event.name}” was not added. You are asked again the next time Manga Shelf starts.`, [
-          { label: 'Choose now', run: () => { downloadQueue.current.push(event); void runQueueAgain.current() } }
+          { label: 'Choose now', run: () => {
+            const waiting = unanswered.current.get(question)
+            if (!waiting) return
+            unanswered.current.delete(question)
+            downloadQueue.current.push(waiting)
+            void runQueueAgain.current()
+          } }
         ])
         return
       }

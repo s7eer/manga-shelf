@@ -231,11 +231,20 @@ export const checkEvery = (work: WatchedWork, now: number): number =>
 /** A last look that lies ahead comes from a clock that was set back: it says nothing. */
 export const isDue = (work: WatchedWork, now: number): boolean => work.checkedAt > now + HOUR || now - work.checkedAt >= checkEvery(work, now)
 
+/** A list can leave a work out, or know it under a new address: its own page is read once in this time all the same. */
+const PAGE_MS = 7 * DAY
+
 /**
  * What a site's own list of newest chapters settles without asking for a work's
  * page. `quiet` works have nothing new; the others have to be asked for.
+ * `pageReadAt` says when a work's own page was read last.
  */
-export function settleByList(works: readonly WatchedWork[], listing: readonly { url: string; latestAt?: number; latestBy?: number }[]): { quiet: WatchedWork[]; ask: WatchedWork[] } {
+export function settleByList(
+  works: readonly WatchedWork[],
+  listing: readonly { url: string; latestAt?: number; latestBy?: number }[],
+  pageReadAt: (url: string) => number = () => Number.POSITIVE_INFINITY,
+  now = Date.now()
+): { quiet: WatchedWork[]; ask: WatchedWork[] } {
   // "18 December" can be the evening of that day: only the latest moment it can mean proves that nothing came since.
   const timed = listing.flatMap(({ url, latestAt, latestBy = latestAt }) => (latestBy === undefined ? [] : [{ url, by: latestBy }]))
   // Without times on (nearly) every entry the list proves nothing.
@@ -249,7 +258,7 @@ export function settleByList(works: readonly WatchedWork[], listing: readonly { 
   for (const work of works) {
     const at = newest.get(bareAddress(work.url))
     const nothing = at !== undefined ? at + HOUR < work.checkedAt : reaches < work.checkedAt
-    ;(nothing ? quiet : ask).push(work)
+    ;(nothing && now - pageReadAt(work.url) < PAGE_MS ? quiet : ask).push(work)
   }
   return { quiet, ask }
 }

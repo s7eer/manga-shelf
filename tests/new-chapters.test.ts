@@ -162,6 +162,14 @@ describe('looking gently', () => {
     }
   })
   it('a last look that lies ahead does not stop the looking', () => expect(isDue(work({ checkedAt: NOW + 400 * DAY }), NOW)).toBe(true))
+  it('however quiet the list says a work is, its own page has the last word once a week', () => {
+    const listing = Array.from({ length: 20 }, (_, index) => ({ url: `https://site.test/w${index}/`, latestAt: NOW - index * HOUR }))
+    // The site gave this work a new address: under the old one it is never on the list.
+    const moved = work({ url: 'https://site.test/old-address/' })
+    expect(settleByList([moved], listing, () => NOW - 2 * DAY, NOW).quiet).toHaveLength(1)
+    expect(settleByList([moved], listing, () => NOW - 8 * DAY, NOW).ask).toHaveLength(1)
+    expect(settleByList([moved], listing, () => 0, NOW).ask).toHaveLength(1)
+  })
   it('a list without times proves nothing', () => {
     expect(settleByList([work()], [{ url: 'https://site.test/a/' }, { url: 'https://site.test/b/' }]).ask).toHaveLength(1)
   })
