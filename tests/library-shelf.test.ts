@@ -102,6 +102,15 @@ describe('the menu of a chapter', () => {
     expect(offers(3, ['1', '2', '3'])).toEqual(['Mark as unread: 3-'])
     expect(offers(2, ['1', '2', '3', '4'])).toEqual(['Mark as unread: 2-', 'Mark as unread from here on: 2345-'])
   })
+  it('means the same chapter when a page count or a look at the folder has replaced it since the menu opened', () => {
+    const calls: string[][] = []
+    const opened = series.chapters[2]
+    const items = markEntries(work('A', { chapters: chapters(6) }), opened, new Set(), (keys) => calls.push([...keys]))
+    items.find(({ label }) => label === 'Mark as read up to here')!.run()
+    expect(calls).toEqual([['1', '2', '3']])
+    // Its file was deleted meanwhile: there is nothing left to mark.
+    expect(markEntries(work('A', { chapters: chapters(2) }), opened, new Set(), () => undefined)).toEqual([])
+  })
 })
 
 describe('the order of the library', () => {

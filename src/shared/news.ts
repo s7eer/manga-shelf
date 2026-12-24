@@ -23,16 +23,28 @@ export function newsAmong(series: Pick<Series, 'rootPath' | 'addedAt'>, arrived:
   return arrived.filter((chapter) => !(firstDay && inOwnFolder(series, chapter.absolutePath))).map((chapter) => chapter.key)
 }
 
-/** The series with these chapters marked new, in reading order. */
+/** How many chapters are new. A mark stays while its chapter's file is away, and counts again when it is back. */
+export function newCount({ chapters, newChapters }: Pick<Series, 'chapters' | 'newChapters'>): number {
+  if (!newChapters?.length) return 0
+  const marked = new Set(newChapters)
+  return chapters.filter(({ key }) => marked.has(key)).length
+}
+
+/** The series with these chapters marked new, in reading order; marks of chapters that are away stand at the end. */
 export function withNews(series: Series, keys: readonly string[], now = Date.now()): Series {
   if (!keys.length) return series
   const marked = new Set([...(series.newChapters ?? []), ...keys])
-  return { ...series, newChapters: series.chapters.flatMap(({ key }) => (marked.has(key) ? [key] : [])), chaptersAt: now }
+  const here = series.chapters.flatMap(({ key }) => (marked.delete(key) ? [key] : []))
+  return { ...series, newChapters: [...here, ...marked], chaptersAt: now }
 }
 
-/** The series with a fresh list of chapters. Those that were not there before, under any name, are marked when they are news. */
+/**
+ * The series with a fresh list of chapters. Those that were not there before, under any name, are marked
+ * when they are news. One that was only away (see away-chapters.ts) is none: a folder whose files are
+ * replaced by better ones fills one by one, and called the whole work new.
+ */
 export function withChapters(series: Series, chapters: Chapter[], now = Date.now()): Series {
-  const known = new Set(series.chapters.flatMap(({ key, file }) => [key, file]))
+  const known = new Set([...series.chapters, ...(series.away ?? [])].flatMap(({ key, file }) => [key, file]))
   const arrived = chapters.filter(({ key, file }) => !known.has(key) && !known.has(file))
   return withNews({ ...series, chapters }, newsAmong(series, arrived, now), now)
 }
@@ -44,6 +56,10 @@ export function withoutNews(series: Series, keys: ReadonlySet<string>): Series {
   const left = newChapters.filter((key) => !keys.has(key))
   return left.length ? { ...rest, newChapters: left } : rest
 }
+
+/** What was read is never new, wherever it comes from. */
+export const withoutReadNews = (series: Series, read: readonly string[] = []): Series =>
+  series.newChapters && read.length ? withoutNews(series, new Set(read)) : series
 
 /**
  * Marks without `chaptersAt` were made by 1.9.3 or before. They came with the
@@ -61,7 +77,9 @@ export function withHonestNews(library: Library): Library {
   let changed = false
   const series = library.series.map((entry) => {
     if (!entry.newChapters?.length) return entry
-    const next = withoutNews(entry, new Set(fromFirstImport(entry) ? entry.newChapters : library.read[entry.id] ?? []))
+    const known = new Set([...entry.chapters, ...(entry.away ?? [])].map(({ key }) => key))
+    const empty = fromFirstImport(entry) ? entry.newChapters : entry.newChapters.filter((key) => !known.has(key))
+    const next = withoutReadNews(withoutNews(entry, new Set(empty)), library.read[entry.id])
     changed ||= next !== entry
     return next
   })

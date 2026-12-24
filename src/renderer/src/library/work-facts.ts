@@ -1,6 +1,7 @@
 /** What the library knows about each work: said on its card, sorted and filtered by. Pure, no React. */
 import { apart } from '../../../shared/apart'
 import { kindOf, type WorkKind } from '../../../shared/kinds'
+import { newCount } from '../../../shared/news'
 import { nextUp, partRead } from '../../../shared/next-up'
 import type { Library, Series } from '../../../shared/types'
 import { chapterPageCount } from '../../../shared/variants'
@@ -91,7 +92,7 @@ export function factsOf(series: Series, library: Pick<Library, 'progress' | 'rea
   const total = series.chapters.length
   const done = total > 0 && series.chapters.every((chapter) => read.has(chapter.key))
   const facts = {
-    series, kind: kindOf(series), kindKnown: series.workKind !== undefined || series.chapters[0]?.kind === 'text', news: series.newChapters?.length ?? 0,
+    series, kind: kindOf(series), kindKnown: series.workKind !== undefined || series.chapters[0]?.kind === 'text', news: newCount(series),
     readAt: place?.updatedAt ?? 0, newestAt: series.chaptersAt ?? series.addedAt
   }
   const { last, books } = lastingOf(series)
