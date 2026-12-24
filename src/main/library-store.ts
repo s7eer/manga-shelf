@@ -1,11 +1,20 @@
-import { existsSync, mkdirSync, readdirSync, renameSync, statSync, promises as fsp } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, renameSync, statSync } from 'node:fs'
 import { basename, join } from 'node:path'
+import { CarriedFields } from './library-carry'
+import { isLibraryFile, LibraryCopies, type CopyFile } from './library-copies'
+import { splitNovelFile } from '../shared/novel'
+import { chapterKindOfFile } from '../shared/scan-rules'
+import type { SourceId } from '../shared/sources'
+import type { LibraryCopy } from '../shared/types'
+import { isShelved } from '../shared/web-series'
 import { normalizeAliases } from '../shared/download-folders'
 import { normalizeEditionFolders } from '../shared/editions'
 import { normalizeAniListMetadata } from '../shared/anilist'
-import { readKnownKind } from '../shared/kinds'
+import { isWorkKind, readKnownKind } from '../shared/kinds'
+import { readWorkView } from '../shared/work-view'
 import { emptyLibrary, type Bookmark, type Chapter, type ChapterKind, type Library, type LibraryRecoveryInfo, type Series, type Variant } from '../shared/types'
 import { isSourceId, type FollowedWork } from '../shared/sources'
+import { readNews, readSeen } from '../shared/new-chapters'
 import {
   backupPaths,
   isMissingError,
@@ -34,9 +43,24 @@ const reportWarning = (report: NormalizationReport | undefined, message: string)
   report?.warnings.push(message)
 }
 
-/** Only non-PDF kinds are stored; a missing kind means 'pdf' (older libraries). */
-const kindField = (value: unknown): { kind?: ChapterKind } =>
-  value === 'zip' || value === 'images' || value === 'text' ? { kind: value } : {}
+/** What the name of a file says it is; null for a web address and for names that say nothing. */
+function kindFromName(file: string): ChapterKind | null {
+  if (/^https?:\/\//i.test(file)) return null
+  return /\.(?:epub|txt)$/i.test(splitNovelFile(file)?.name ?? '') ? 'text' : chapterKindOfFile(file)
+}
+
+/**
+ * Only non-PDF kinds are stored; a missing kind means 'pdf' (older libraries).
+ * A visit to an older version removes the kinds it does not know: those are
+ * learned again from the file's name.
+ */
+const kindField = (value: unknown, file: string): { kind?: ChapterKind } => {
+  const kind = value === 'zip' || value === 'images' || value === 'text' ? value : kindFromName(file)
+  return kind && kind !== 'pdf' ? { kind } : {}
+}
+
+/** Also a site that only a newer version knows: here it counts like one that was removed, and what was read there stays. */
+const isSiteName = (value: unknown): value is SourceId => isSourceId(value) || (typeof value === 'string' && /^[a-z0-9][a-z0-9-]{1,40}$/.test(value))
 
 function normalizeVariant(raw: unknown, report?: NormalizationReport): Variant | null {
   if (!isObject(raw) || typeof raw.name !== 'string' || typeof raw.file !== 'string') {
@@ -46,7 +70,7 @@ function normalizeVariant(raw: unknown, report?: NormalizationReport): Variant |
   return {
     name: raw.name,
     file: raw.file,
-    ...kindField(raw.kind),
+    ...kindField(raw.kind, raw.file),
     pageCount: num(raw.pageCount),
     widePages: numList(raw.widePages),
     ...(typeof raw.absolutePath === 'string' && raw.absolutePath ? { absolutePath: raw.absolutePath } : {})
@@ -63,7 +87,7 @@ function normalizeChapter(raw: unknown, report?: NormalizationReport): Chapter |
     number: num(raw.number) ?? Number.NaN,
     label: str(raw.label, raw.key),
     file: raw.file,
-    ...kindField(raw.kind),
+    ...kindField(raw.kind, raw.file),
     ...(typeof raw.absolutePath === 'string' && raw.absolutePath ? { absolutePath: raw.absolutePath } : {}),
     variants: Array.isArray(raw.variants)
       ? raw.variants.map((variant) => normalizeVariant(variant, report)).filter((v): v is Variant => !!v)
@@ -103,15 +127,18 @@ function normalizeSeries(raw: unknown, report?: NormalizationReport): Series | n
     : undefined
   if (raw.volumeMapSource !== undefined && !volumeMapSource) reportWarning(report, 'the volume split source was unknown')
   const workKind = readKnownKind(raw.workKind)
+  const view = readWorkView(raw.view)
   const newChapters = Array.isArray(raw.newChapters)
     ? [...new Set(raw.newChapters.filter((key): key is string => typeof key === 'string' && key.length > 0))].slice(0, 5000)
     : []
+  const chaptersAt = num(raw.chaptersAt)
   return {
     id: raw.id,
     title: str(raw.title, 'Untitled'),
     rootPath: raw.rootPath,
     volumeMap: numList(raw.volumeMap) ?? null,
     ...(volumeMapSource ? { volumeMapSource } : {}),
+    ...(raw.volumesByNumber === true ? { volumesByNumber: true } : {}),
     spreadOffset: raw.spreadOffset === true,
     readingDirection: raw.readingDirection === 'ltr' ? 'ltr' : 'rtl',
     chapters: Array.isArray(raw.chapters)
@@ -120,8 +147,11 @@ function normalizeSeries(raw: unknown, report?: NormalizationReport): Series | n
     ...(editions.length ? { editions } : {}),
     ...(aliases.length ? { aliases } : {}),
     ...(newChapters.length ? { newChapters } : {}),
+    ...(chaptersAt !== undefined ? { chaptersAt } : {}),
+    ...(raw.askedEarlier === true ? { askedEarlier: true } : {}),
     ...(downloadSource ? { downloadSource } : {}),
     ...(workKind ? { workKind } : {}),
+    ...(view ? { view } : {}),
     addedAt: num(raw.addedAt) ?? Date.now(),
     preferredVariants: isObject(raw.preferredVariants)
       ? Object.fromEntries(Object.entries(raw.preferredVariants).filter((e): e is [string, string] => typeof e[1] === 'string'))
@@ -137,7 +167,7 @@ function normalizeSeries(raw: unknown, report?: NormalizationReport): Series | n
 /** Where a web work comes from. Without a site and an address the series cannot be read. */
 function normalizeWebOrigin(raw: unknown, report?: NormalizationReport): Pick<Series, 'web'> {
   if (raw === undefined) return {}
-  if (!isObject(raw) || !isSourceId(raw.sourceId) || !nonEmptyString(raw.url) || !/^https?:\/\//i.test(raw.url)) {
+  if (!isObject(raw) || !isSiteName(raw.sourceId) || !nonEmptyString(raw.url) || !/^https?:\/\//i.test(raw.url)) {
     reportWarning(report, 'the site of a web series was incomplete')
     return {}
   }
@@ -147,7 +177,8 @@ function normalizeWebOrigin(raw: unknown, report?: NormalizationReport): Pick<Se
       url: raw.url,
       thumbnail: nonEmptyString(raw.thumbnail) ? raw.thumbnail : null,
       shelved: raw.shelved === true,
-      checkedAt: num(raw.checkedAt) ?? 0
+      checkedAt: num(raw.checkedAt) ?? 0,
+      ...(raw.completed === true ? { completed: true } : {})
     }
   }
 }
@@ -194,9 +225,11 @@ export function normalizeLibrary(raw: unknown, report?: NormalizationReport): Li
         reportWarning(report, `reading progress for "${id}" was incomplete`)
         continue
       }
+      const share = num(value.share)
       library.progress[id] = {
         chapterKey: value.chapterKey,
         page: Math.max(1, Math.round(num(value.page) ?? 1)),
+        ...(share !== undefined && share > 0 && share <= 1 ? { share } : {}),
         variant: typeof value.variant === 'string' ? value.variant : null,
         updatedAt: num(value.updatedAt) ?? 0
       }
@@ -239,18 +272,24 @@ export function normalizeLibrary(raw: unknown, report?: NormalizationReport): Li
       if (followed) library.followed.push(followed)
     }
   }
+  library.news = readNews(raw.news)
   return library
 }
 
 /** A followed work needs a known source, a url and a title; anything else is skipped with a warning. */
 function normalizeFollowedWork(raw: unknown, report?: NormalizationReport): FollowedWork | null {
-  if (!isObject(raw) || !isSourceId(raw.sourceId) || !nonEmptyString(raw.url) || !nonEmptyString(raw.title)) {
+  if (!isObject(raw) || !isSiteName(raw.sourceId) || !nonEmptyString(raw.url) || !nonEmptyString(raw.title)) {
     reportWarning(report, 'a followed work was incomplete and was skipped')
     return null
   }
   const thumbnail = nonEmptyString(raw.thumbnail) ? raw.thumbnail : null
   const followedAt = num(raw.followedAt) ?? 0
-  return { sourceId: raw.sourceId, url: raw.url, title: raw.title, thumbnail, followedAt }
+  const seen = readSeen(raw.seen)
+  const checkedAt = num(raw.checkedAt)
+  return {
+    sourceId: raw.sourceId, url: raw.url, title: raw.title, ...(isWorkKind(raw.kind) ? { kind: raw.kind } : {}), thumbnail, followedAt,
+    ...(seen?.length ? { seen } : {}), ...(checkedAt ? { checkedAt } : {}), ...(raw.completed === true ? { completed: true as const } : {})
+  }
 }
 
 /* ---------- persistence schema validation ---------- */
@@ -266,7 +305,7 @@ export interface StoredLibrary {
   warnings: string[]
 }
 
-export type LibraryInspection = { ok: true; value: StoredLibrary } | { ok: false; reason: string }
+export type LibraryInspection = { ok: true; value: StoredLibrary } | { ok: false; reason: string; newer?: boolean }
 
 const fail = (reason: string): LibraryInspection => ({ ok: false, reason })
 
@@ -277,6 +316,9 @@ const fail = (reason: string): LibraryInspection => ({ ok: false, reason })
  */
 export function inspectStoredLibrary(raw: unknown): LibraryInspection {
   if (!isObject(raw)) return fail('the top level is not an object')
+  if (typeof raw.version === 'number' && Number.isInteger(raw.version) && raw.version > 1) {
+    return { ok: false, reason: 'a newer Manga Shelf saved it', newer: true }
+  }
   if (raw.version !== 1) return fail('the version is missing or unknown')
   if (!Array.isArray(raw.series)) return fail('the series list is missing')
 
@@ -365,12 +407,21 @@ export function inspectStoredLibrary(raw: unknown): LibraryInspection {
   }
 }
 
-export function parseStoredLibrary(text: string): StoredLibrary {
-  const raw: unknown = JSON.parse(text)
-  const inspected = inspectStoredLibrary(raw)
-  if (!inspected.ok) throw new Error(`This is not a valid Manga Shelf library: ${inspected.reason}.`)
-  return inspected.value
+/** The file is whole, but only a newer version can read it. It is never moved aside or replaced. */
+export class NewerLibraryError extends Error {
+  constructor() {
+    super('This library was saved by a newer Manga Shelf, so this version does not change it.')
+    this.name = 'NewerLibraryError'
+  }
 }
+
+function readStored(raw: unknown): StoredLibrary {
+  const inspected = inspectStoredLibrary(raw)
+  if (inspected.ok) return inspected.value
+  throw inspected.newer ? new NewerLibraryError() : new Error(`This is not a valid Manga Shelf library: ${inspected.reason}.`)
+}
+
+export const parseStoredLibrary = (text: string): StoredLibrary => readStored(JSON.parse(text))
 
 /** A save may never write a structurally invalid library. */
 export class LibraryValidationError extends Error {
@@ -425,16 +476,20 @@ const nextGeneration = (current: number): number => {
   return isSafeGeneration(next) ? next : Math.max(1, Math.min(Date.now(), MAX_GENERATION - 1))
 }
 
-const serializeLibrary = (library: Library, generation: number, intentionalEmpty: boolean): string => {
+const serializeLibrary = (library: Library, generation: number, intentionalEmpty: boolean, savedAt = Date.now()): string => {
   const payload: Record<string, unknown> = {
     ...library,
     generation,
-    savedAt: Date.now(),
+    savedAt,
     seriesCount: library.series.length
   }
   if (library.series.length === 0 && intentionalEmpty) payload.intentionalEmpty = true
   return JSON.stringify(payload, null, 1)
 }
+
+const WHY: Record<CopyFile['kind'], LibraryCopy['why']> = { recent: 'recent', day: 'day', version: 'update', replaced: 'replaced' }
+/** When one state was kept for several reasons, the last of these says most about it. */
+const TELLING: LibraryCopy['why'][] = ['recent', 'day', 'update', 'replaced']
 
 const describeAge = (ageMs: number): string => {
   const minutes = Math.floor(ageMs / 60_000)
@@ -447,7 +502,8 @@ const describeAge = (ageMs: number): string => {
 }
 
 const describeBackupDate = (ageMs: number): string =>
-  new Date(Date.now() - ageMs).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })
+  // The sentence around it is English: an Arabic Windows would put its own digits and calendar into it.
+  new Date(Date.now() - ageMs).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' })
 
 /** A non-blocking, human-readable summary of entries normalization had to skip. */
 const warningNotice = (warnings: string[]): string | undefined => {
@@ -486,7 +542,14 @@ export interface LibraryStoreOptions {
   wait?: (ms: number) => void
   /** Test seam: extra durable-write options (io, beforeRename, afterRename). */
   writeOptions?: Partial<DurableWriteOptions>
+  /** This version of the app: before it opens a library for the first time, a copy of it is kept. */
+  appVersion?: string
+  /** How far apart the rolling copies are at least (default ten minutes). */
+  copyEveryMs?: number
+  now?: () => number
 }
+
+const COPY_EVERY_MS = 10 * 60_000
 
 export interface LibrarySaveOptions {
   /** The renderer explicitly removed the last series; an empty payload may replace a non-empty library. */
@@ -505,6 +568,11 @@ interface BackupCandidate {
  * backup generations. One commit protocol serves the async and quit-time
  * saves; saves carry a monotonic generation so an older snapshot can never
  * land after a newer one.
+ *
+ * The rolling copies move on at most every ten minutes: they are there for the
+ * mistake that is noticed a little later, not for the last page turn (the main
+ * file itself is replaced in one step and read back). Copies from further back
+ * are in library-copies.ts.
  */
 export class LibraryStore {
   readonly file: string
@@ -518,10 +586,18 @@ export class LibraryStore {
   private recoveryInfo: LibraryRecoveryInfo | null = null
   /** Legacy unmarked empty main: the user must choose between its backup and keeping it empty. */
   private pendingEmptyChoice: { backup: BackupCandidate | null } | null = null
+  /** What a newer version put into the file, given back with every save. */
+  private carried = new CarriedFields()
+  private readonly copies: LibraryCopies
+  /** An older copy was put in place: the window still holds the library from before, and may only save again once it has loaded this one. */
+  private replaced = false
+  /** What the main file was last seen to hold, so a page turn does not read the whole library again to count it. */
+  private seen: { text: string; series: number; generation: number; savedAt?: number } | null = null
 
   constructor(directory: string, private readonly options: LibraryStoreOptions = {}) {
     this.directory = directory
     this.file = join(directory, 'library.json')
+    this.copies = new LibraryCopies(directory, (text) => this.isValidText(text), options.now)
   }
 
   private read(path: string): string {
@@ -535,6 +611,12 @@ export class LibraryStore {
     } catch {
       return false
     }
+  }
+
+  /** The window works with this library from now on, so what it saves belongs to it. */
+  loadForWindow(): LoadedLibrary {
+    this.replaced = false
+    return this.load()
   }
 
   load(): LoadedLibrary {
@@ -561,10 +643,13 @@ export class LibraryStore {
         return this.blocked('The library file was empty, and no backup could be read.')
       }
 
+      let raw: unknown
       let parsed: StoredLibrary
       try {
-        parsed = parseStoredLibrary(mainText)
+        raw = JSON.parse(mainText)
+        parsed = readStored(raw)
       } catch (error) {
+        if (error instanceof NewerLibraryError) return this.newer()
         console.error('library.json did not pass its schema check; keeping it aside', error)
         this.quarantine()
         const backup = this.loadBackup()
@@ -578,10 +663,13 @@ export class LibraryStore {
       // library, but never silently replace it either way.
       if (parsed.library.series.length === 0 && !parsed.intentionalEmpty) {
         this.generation = Math.max(this.generation, parsed.generation)
-        const backup = this.loadBackup()
-        return this.emptyChoice(backup && backup.parsed.library.series.length > 0 ? backup : null)
+        const backup = this.loadBackup((stored) => stored.library.series.length > 0)
+        return this.emptyChoice(backup === 'newer' ? null : backup)
       }
 
+      this.carried = new CarriedFields(raw, parsed.library)
+      const { appVersion } = this.options
+      if (appVersion && parsed.library.series.length) this.copies.keepBeforeVersion(mainText, appVersion)
       return this.accept(parsed)
     }
 
@@ -593,11 +681,11 @@ export class LibraryStore {
     return this.accept({ library: emptyLibrary(), generation: 0, intentionalEmpty: false, seriesCount: 0, warnings: [] })
   }
 
-  /** True when anything named library.json* exists (a previous run initialised the library). */
+  /** True when the main file or any copy of it exists (a previous run initialised the library). */
   private hasLibraryArtifacts(): boolean {
     const base = basename(this.file)
     try {
-      return readdirSync(this.directory).some((name) => name === base || name.startsWith(`${base}.`))
+      return readdirSync(this.directory).some((name) => isLibraryFile(name, base))
     } catch (error) {
       if (isMissingError(error)) return false
       return true
@@ -619,9 +707,14 @@ export class LibraryStore {
     }
   }
 
-  /** Newest validated backup first: .bak, .bak2, .bak3. */
-  private loadBackup(): BackupCandidate | null {
-    for (const path of backupPaths(this.file, 3)) {
+  /**
+   * Newest validated backup first: .bak, .bak2, .bak3, then the copies of the last days and
+   * versions. What the person replaced on purpose is not among them. 'newer' when the newest
+   * one can only be read by a newer version: older data must not quietly take its place.
+   */
+  private loadBackup(fits: (stored: StoredLibrary) => boolean = () => true): BackupCandidate | 'newer' | null {
+    const further = this.copies.files().filter((file) => file.kind === 'day' || file.kind === 'version').map((file) => file.path)
+    for (const path of [...backupPaths(this.file, 3), ...further]) {
       let text: string
       try {
         text = this.read(path)
@@ -635,9 +728,11 @@ export class LibraryStore {
       try {
         parsed = parseStoredLibrary(text)
       } catch (error) {
+        if (error instanceof NewerLibraryError) return 'newer'
         console.error('A library backup did not pass its schema check', path, error)
         continue
       }
+      if (!fits(parsed)) continue
       let mtimeMs = Date.now()
       try {
         mtimeMs = statSync(path).mtimeMs
@@ -660,8 +755,10 @@ export class LibraryStore {
     return { library: parsed.library, recovered: false, ...(notice ? { notice } : {}) }
   }
 
-  private recover(backup: BackupCandidate): LoadedLibrary {
+  private recover(backup: BackupCandidate | 'newer'): LoadedLibrary {
+    if (backup === 'newer') return this.newer()
     this.restore(backup.text)
+    this.carried = new CarriedFields(JSON.parse(backup.text), backup.parsed.library)
     this.state = 'ready'
     this.recoveryInfo = null
     this.pendingEmptyChoice = null
@@ -712,6 +809,19 @@ export class LibraryStore {
     return { library: emptyLibrary(), recovered: false, recovery: this.recoveryInfo }
   }
 
+  /** The file is fine, this version is too old for it. It stays where it is until the update is there. */
+  private newer(): LoadedLibrary {
+    this.state = 'blocked'
+    this.pendingEmptyChoice = null
+    this.recoveryInfo = {
+      blocked: true,
+      newer: true,
+      folder: this.directory,
+      message: 'This library was saved by a newer Manga Shelf. Nothing is wrong with it, and it has not been changed: this version is only too old to open it.'
+    }
+    return { library: emptyLibrary(), recovered: false, recovery: this.recoveryInfo }
+  }
+
   private restore(text: string): void {
     try {
       writeTextDurablySync(this.file, text, {
@@ -726,45 +836,68 @@ export class LibraryStore {
   }
 
   private ensureReadyForSave(): void {
+    if (this.replaced) throw new LibrarySaveBlockedError('An older copy of your library was put in place. This change belongs to the one before it.')
     if (this.state === 'unloaded') this.load()
     if (this.state === 'ready') return
     if (this.state === 'unreadable') {
       throw new LibrarySaveBlockedError('Your library could not be read, so it was not changed. Close any program using it, then try again.')
     }
-    throw new LibrarySaveBlockedError()
+    throw new LibrarySaveBlockedError(this.recoveryInfo?.newer ? new NewerLibraryError().message : undefined)
   }
 
-  /** The series count currently on disk, or the last known good count. */
-  private currentSeriesCount(): number {
+  /** The library on disk as text, and how many series it has (the last known good count when it cannot be read). */
+  private current(): { text: string | null; series: number } {
     let text: string
     try {
       text = this.read(this.file)
     } catch (error) {
-      if (isMissingError(error)) return this.lastSeriesCount ?? 0
+      if (isMissingError(error)) return { text: null, series: this.lastSeriesCount ?? 0 }
       throw new LibrarySaveBlockedError('Your library could not be read, so this save was not written.')
     }
+    if (this.seen?.text === text) return { text, series: this.seen.series }
     try {
-      return parseStoredLibrary(text).library.series.length
+      const { seriesCount, generation, savedAt } = parseStoredLibrary(text)
+      this.seen = { text, series: seriesCount, generation, savedAt }
+      return { text, series: seriesCount }
+    } catch (error) {
+      if (error instanceof NewerLibraryError) throw new LibrarySaveBlockedError(error.message)
+      return { text: null, series: this.lastSeriesCount ?? 0 }
+    }
+  }
+
+  private generationOf = (text: string): number | undefined => (this.seen?.text === text ? this.seen.generation : readGeneration(text))
+
+  /** Time for the rolling copies to move on? Always before works are taken out: that is the copy people look for. */
+  private copiesDue(shrinks: boolean): boolean {
+    try {
+      const age = (this.options.now?.() ?? Date.now()) - statSync(backupPaths(this.file, 3)[0]).mtimeMs
+      // A copy from "the future": the clock was set back since.
+      return shrinks || age < -60_000 || age >= (this.options.copyEveryMs ?? COPY_EVERY_MS)
     } catch {
-      return this.lastSeriesCount ?? 0
+      return true
     }
   }
 
   private commit(library: Library, generation: number, allowEmpty: boolean, sequence: number): void {
-    const previousSeries = this.currentSeriesCount()
+    const previous = this.current()
     const empty = library.series.length === 0
-    if (empty && !allowEmpty && previousSeries > 0) throw new LibraryEmptySaveError(previousSeries)
+    if (empty && !allowEmpty && previous.series > 0) throw new LibraryEmptySaveError(previous.series)
+    if (previous.text !== null && previous.series > 0) this.copies.keepDay(previous.text)
 
-    const text = serializeLibrary(library, generation, empty)
+    this.carried.putBack(library)
+    const savedAt = Date.now()
+    const text = serializeLibrary(library, generation, empty, savedAt)
     const result = writeTextDurablySync(this.file, text, {
       ...this.options.writeOptions,
       generation,
-      readGeneration,
+      readGeneration: this.generationOf,
       validate: this.isValidText,
       shouldWrite: () => sequence === this.writeSequence,
+      backup: this.copiesDue(library.series.length < previous.series),
       backupGenerations: 3
     })
     if (!result.wrote) return // superseded by a newer save; never claim it landed
+    this.seen = { text, series: library.series.length, generation, savedAt }
     this.lastSeriesCount = library.series.length
     this.state = 'ready'
   }
@@ -832,12 +965,75 @@ export class LibraryStore {
     return this.recover(backup)
   }
 
+  /** Older copies of the library that can be opened, the newest first. The same state is listed once. */
+  listCopies(): LibraryCopy[] {
+    const listed: (LibraryCopy & { state: string })[] = []
+    for (const file of this.copies.files()) {
+      const stored = this.readCopy(file.name)
+      const works = stored?.library.series.filter(isShelved) ?? []
+      if (!stored || !works.length) continue
+      const savedAt = stored.savedAt ?? file.writtenAt
+      const state = `${stored.generation} ${savedAt}`
+      const copy = { id: file.name, savedAt, works: works.length, chapters: works.reduce((sum, series) => sum + series.chapters.length, 0), why: WHY[file.kind], state }
+      const same = listed.findIndex((other) => other.state === state)
+      if (same < 0) listed.push(copy)
+      else if (TELLING.indexOf(copy.why) > TELLING.indexOf(listed[same].why)) listed[same] = copy
+    }
+    try {
+      this.current()
+    } catch { /* A library of a newer version: every copy that can be opened is worth listing. */ }
+    const present = this.seen && `${this.seen.generation} ${this.seen.savedAt}`
+    return listed.filter((copy) => copy.state !== present).sort((a, b) => b.savedAt - a.savedAt).map(({ state: _state, ...copy }) => copy)
+  }
+
+  private readCopy(name: string): StoredLibrary | null {
+    const text = this.copies.read(name)
+    try {
+      return text === null ? null : parseStoredLibrary(text)
+    } catch {
+      return null
+    }
+  }
+
+  /**
+   * Go back to an older copy. What is there now is kept as a copy first, byte for
+   * byte; when that fails nothing is changed. Nothing is saved after it until the
+   * library has been loaded again.
+   */
+  goBackTo(id: string): Library {
+    const text = this.copies.read(id)
+    const stored = this.readCopy(id)
+    if (text === null || !stored?.library.series.length) throw new Error('That copy can no longer be read. Your library was not changed.')
+    if (this.state === 'unloaded') this.load()
+    if (this.state === 'unreadable') throw new LibraryUnreadableError()
+    const present = existsSync(this.file) ? this.read(this.file) : null
+    if (present !== null) this.copies.keepReplaced(present)
+
+    // Saves that were still waiting belong to the library that is being replaced.
+    this.writeSequence++
+    const carried = new CarriedFields(JSON.parse(text), stored.library)
+    carried.putBack(stored.library)
+    this.generation = nextGeneration(Math.max(this.generation, stored.generation, present === null ? 0 : readGeneration(present) ?? 0))
+    writeTextDurablySync(this.file, serializeLibrary(stored.library, this.generation, false), {
+      ...this.options.writeOptions,
+      validate: this.isValidText,
+      backupGenerations: 3
+    })
+    this.carried = carried
+    this.replaced = true
+    this.state = 'ready'
+    this.recoveryInfo = null
+    this.pendingEmptyChoice = null
+    this.lastSeriesCount = stored.library.series.length
+    return stored.library
+  }
+
   /**
    * Explicit user choice from the blocking recovery screen: keep every damaged
    * file in a dated folder inside userData, then start a new empty library.
    */
   startEmpty(): string {
-    if (!this.recoveryInfo) throw new LibrarySaveBlockedError('The library is not in a damaged state.')
+    if (!this.recoveryInfo || this.recoveryInfo.newer) throw new LibrarySaveBlockedError('The library is not in a damaged state.')
     const folder = join(this.directory, `library-damaged-${Date.now()}`)
     const base = basename(this.file)
     const moved: { from: string; to: string }[] = []
@@ -864,6 +1060,7 @@ export class LibraryStore {
     this.pendingEmptyChoice = null
     this.lastSeriesCount = 0
     this.generation = 0
+    this.carried = new CarriedFields()
     try {
       const text = serializeLibrary(emptyLibrary(), 1, true)
       writeTextDurablySync(this.file, text, {
@@ -888,23 +1085,5 @@ export class LibraryStore {
       }
       throw error
     }
-  }
-}
-
-/** True when a directory exists and can be opened (used to mark disconnected series). */
-export async function directoryExists(path: string, timeoutMs = 5000): Promise<boolean> {
-  let timer: NodeJS.Timeout | undefined
-  try {
-    const stat = await Promise.race([
-      fsp.stat(path),
-      new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(new Error('Folder check timed out')), timeoutMs)
-      })
-    ])
-    return stat.isDirectory()
-  } catch {
-    return false
-  } finally {
-    clearTimeout(timer)
   }
 }

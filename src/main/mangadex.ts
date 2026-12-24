@@ -21,6 +21,7 @@ import {
   MANGADEX_UPLOADS,
   chooseCoverPerVolume,
   chooseMangaDexVolumeSplit,
+  mangaDexLanguage,
   mapMangaDexAggregate,
   mapMangaDexCovers,
   mapMangaDexSearch,
@@ -110,7 +111,8 @@ export class MangaDexClient {
   /** One request at a time, with `minIntervalMs` between starts (the MangaDex limit). */
   private withSlot<T>(work: () => Promise<T>, signal?: AbortSignal): Promise<T> {
     const run = this.chain.then(async () => {
-      const waitMs = this.lastStart + this.minIntervalMs - this.now()
+      // Never longer than the gap itself: a clock that was set back in between would hold every request for hours.
+      const waitMs = Math.min(this.minIntervalMs, this.lastStart + this.minIntervalMs - this.now())
       if (waitMs > 0) await this.pause(waitMs, signal)
       if (signal?.aborted) throw new LookupError('cancelled')
       this.lastStart = this.now()
@@ -505,7 +507,8 @@ export class MangaDexService {
           volumes: split.volumes,
           chapters: split.chapters,
           mangaId: match.manga.id,
-          mangaTitle: match.manga.title
+          mangaTitle: match.manga.title,
+          ...mangaDexLanguage(match.manga.language)
         }
       }
     } catch (error) {
@@ -624,7 +627,8 @@ export class MangaDexService {
           mangaId: match.manga.id,
           mangaTitle: match.manga.title,
           covers: stored,
-          failed
+          failed,
+          ...mangaDexLanguage(match.manga.language)
         }
       }
     } catch (error) {
@@ -649,7 +653,8 @@ function pickMangaDexMangaFromCache(raw: unknown): MangaDexManga | null {
     title: title.slice(0, 200),
     altTitles: altTitles.map((name) => name.slice(0, 200)).slice(0, 20),
     anilistId: Number.isSafeInteger(anilistId) && anilistId > 0 ? anilistId : null,
-    year: Number.isInteger(year) && year > 1800 && year < 3000 ? year : null
+    year: Number.isInteger(year) && year > 1800 && year < 3000 ? year : null,
+    ...mangaDexLanguage(item.language)
   }
 }
 

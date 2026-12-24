@@ -1,0 +1,297 @@
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, describe, expect, it } from 'vitest'
+import { LookupError } from '../src/main/lookup'
+import { PICTURE_ENDINGS, pictureKind } from '../src/main/picture-kind'
+import { SavedChapters } from '../src/main/saved-chapters'
+import { chapterFolderName, downloadProblem, SourceDownloadManager, type SourceDownloadManagerOptions } from '../src/main/source-downloads'
+import { SourceService } from '../src/main/sources/service'
+import { readDownloadRequest } from '../src/main/source-download-ipc'
+import { parseDownloadChapterName } from '../src/shared/scan-rules'
+import type { SourceDownloadRequest } from '../src/shared/sources'
+
+const dirs: string[] = []
+afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }) })
+const folder = (): string => { const dir = mkdtempSync(join(tmpdir(), 'manga-queue-')); dirs.push(dir); return dir }
+const until = async (check: () => boolean, ms = 3000): Promise<void> => {
+  for (const end = Date.now() + ms; !check();) {
+    if (Date.now() > end) throw new Error('waited too long')
+    await new Promise((done) => setTimeout(done, 5))
+  }
+}
+
+const WORK = 'https://site.test/work/a'
+const jpeg = (mark = 1) => ({ bytes: new Uint8Array([0xff, 0xd8, 0xff, mark]), contentType: 'image/jpeg' })
+const page = { bytes: new TextEncoder().encode('<html>Too many requests</html>'), contentType: 'image/jpeg' }
+const request = (number: number | null, extra: Partial<SourceDownloadRequest> = {}): SourceDownloadRequest => ({
+  sourceId: '3asq', seriesTitle: 'Work', chapterTitle: `Chapter ${number}`, chapterUrl: `${WORK}/${number}`, number, maxRealNumber: 200, workUrl: WORK, ...extra
+})
+const pagesOf = (url: string, count = 4): string[] => Array.from({ length: count }, (_, index) => `${url.replace('site.test', 'img.site.test')}/${index + 1}.jpg`)
+
+function queue(options: Partial<SourceDownloadManagerOptions> & { dir?: string } = {}) {
+  const dir = options.dir ?? folder()
+  const saved = new SavedChapters(dir)
+  const discarded: string[] = []
+  const manager = new SourceDownloadManager({
+    directory: dir, getRoot: () => join(dir, 'root'), saved,
+    chapterPages: async (_id, url) => ({ ok: true, images: pagesOf(url) }),
+    fetchImage: async () => jpeg(),
+    discard: async (path) => { discarded.push(path); rmSync(path, { recursive: true }) },
+    ...options
+  })
+  manager.startProcessing()
+  const settled = () => until(() => manager.list().every((job) => job.status === 'done' || job.status === 'error'))
+  return { dir, saved, manager, discarded, settled, series: join(dir, 'root', 'Work') }
+}
+
+describe('a chapter arrives whole or not at all', () => {
+  it('a web page in place of a picture stops it, and the folder never appears', async () => {
+    let broken = true
+    const asked: string[] = []
+    const at = queue({ fetchImage: async (url) => { asked.push(url); return broken && url.endsWith('/3.jpg') ? page : jpeg() } })
+    await at.manager.enqueue(request(5))
+    await at.settled()
+    expect(at.manager.list()[0]).toMatchObject({ status: 'error', pagesTotal: 4 })
+    expect(at.manager.list()[0].error).toMatch(/something else than a picture for page 3/)
+    expect(readdirSync(at.series).every((name) => name.startsWith('.part-'))).toBe(true)
+    // Trying again asks only for what is missing.
+    broken = false
+    asked.length = 0
+    expect(at.manager.retry([at.manager.list()[0].id])).toBe(1)
+    await at.settled()
+    expect(at.manager.list()).toHaveLength(1)
+    expect(at.manager.list()[0].status).toBe('done')
+    expect(readdirSync(join(at.series, 'Chapter 5')).sort()).toEqual(['.manga-shelf.json', '001.jpg', '002.jpg', '003.jpg', '004.jpg'])
+    expect(asked.length).toBeLessThan(4)
+    expect(readdirSync(at.series)).toEqual(['Chapter 5'])
+  })
+  it('goes on where it stopped after the app was closed, also when the site hands out new addresses', async () => {
+    const dir = folder()
+    let release = (): void => {}
+    const held = new Promise<void>((done) => { release = done })
+    const first = queue({ dir, fetchImage: async (url) => { if (/\/[34]\.jpg/.test(url)) await held; return jpeg() } })
+    await first.manager.enqueue(request(7))
+    await until(() => first.manager.list()[0].pagesDone === 2)
+    first.manager.quit()
+    release()
+    expect(JSON.parse(readFileSync(join(dir, 'source-downloads.json'), 'utf8')).jobs[0].status).toBe('queued')
+    await new Promise((done) => setTimeout(done, 50))
+    const asked: string[] = []
+    const second = queue({
+      dir, fetchImage: async (url) => { asked.push(url); return jpeg() },
+      // The same files on another server, as MangaDex does it.
+      chapterPages: async (_id, url) => ({ ok: true, images: pagesOf(url).map((image) => image.replace('https://img.site.test', 'https://other.site.test/token-2')) })
+    })
+    await second.settled()
+    expect(second.manager.list()[0].status).toBe('done')
+    expect(asked.length).toBeLessThanOrEqual(2)
+    expect(readdirSync(join(second.series, 'Chapter 7')).filter((name) => name.endsWith('.jpg'))).toHaveLength(4)
+  })
+  it('pages of two different lists are never mixed', async () => {
+    let version = 'old'
+    const at = queue({
+      chapterPages: async () => ({ ok: true, images: ['a', 'b', 'c'].map((name) => `https://img.site.test/${version}/${name}.jpg`) }),
+      fetchImage: async (url) => (url.includes('old/c') ? null : jpeg(url.includes('new') ? 2 : 1))
+    })
+    await at.manager.enqueue(request(1))
+    await at.settled()
+    version = 'new'
+    at.manager.retry([at.manager.list()[0].id])
+    await at.settled()
+    for (const name of ['001.jpg', '002.jpg', '003.jpg']) expect([...readFileSync(join(at.series, 'Chapter 1', name))]).toEqual([0xff, 0xd8, 0xff, 2])
+  })
+  it('the name of a file follows what it really is', async () => {
+    const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0])
+    const at = queue({ fetchImage: async () => ({ bytes: png, contentType: 'image/jpeg' }) })
+    await at.manager.enqueue(request(1))
+    await at.settled()
+    expect(readdirSync(join(at.series, 'Chapter 1')).filter((name) => !name.startsWith('.'))[0]).toBe('001.png')
+    expect(PICTURE_ENDINGS[pictureKind(new TextEncoder().encode('RIFF1234WEBPxxxx'))!]).toBe('.webp')
+    expect(pictureKind(page.bytes)).toBeNull()
+  })
+})
+
+describe('what is on disk already', () => {
+  it('cancelling a second download leaves the finished chapter alone', async () => {
+    let slow = false
+    const at = queue({ fetchImage: async () => { if (slow) await new Promise((done) => setTimeout(done, 40)); return jpeg() } })
+    await at.manager.enqueue(request(1))
+    await at.settled()
+    slow = true
+    const again = await at.manager.enqueue(request(1))
+    await until(() => at.manager.list().some((job) => job.id === again.id && job.status === 'running'))
+    at.manager.cancel(again.id)
+    await until(() => !at.manager.list().some((job) => job.id === again.id))
+    await until(() => readdirSync(at.series).length === 1)
+    expect(readdirSync(join(at.series, 'Chapter 1')).filter((name) => name.endsWith('.jpg'))).toHaveLength(4)
+  })
+  it('a new download replaces its own older copy through the Recycle Bin, and nothing else', async () => {
+    const at = queue()
+    await at.manager.enqueue(request(1))
+    await at.settled()
+    await at.manager.enqueue(request(1))
+    await at.settled()
+    expect(at.discarded).toEqual([join(at.series, 'Chapter 1')])
+    // Another chapter with the same name, and a folder the person made, both stay.
+    await at.manager.enqueue(request(1, { chapterUrl: `${WORK}/other-upload` }))
+    mkdirSync(join(at.series, 'Chapter 9'))
+    writeFileSync(join(at.series, 'Chapter 9', 'mine.txt'), 'x')
+    await at.manager.enqueue(request(9))
+    await at.settled()
+    expect(readdirSync(at.series).sort()).toEqual(['Chapter 1', 'Chapter 1 (2)', 'Chapter 9', 'Chapter 9 (2)'])
+    expect(readdirSync(join(at.series, 'Chapter 9'))).toEqual(['mine.txt'])
+    expect(at.discarded).toHaveLength(1)
+  })
+  it('two works whose long names begin alike get two folders', async () => {
+    const long = 'The very long name of a work that goes on and on until nobody remembers how it began'
+    const at = queue()
+    await at.manager.enqueue(request(1, { seriesTitle: `${long}: First Part` }))
+    await at.manager.enqueue(request(1, { seriesTitle: `${long}: Second Part`, workUrl: `${WORK}-2`, chapterUrl: `${WORK}-2/1` }))
+    await at.settled()
+    expect(readdirSync(join(at.dir, 'root'))).toHaveLength(2)
+  })
+})
+
+describe('many chapters', () => {
+  it('are written and announced once, not once for each', async () => {
+    let told = 0
+    const at = queue({ onJobs: () => { told++ }, chapterPages: () => new Promise(() => {}) })
+    told = 0
+    expect(at.manager.enqueueAll(Array.from({ length: 800 }, (_, index) => request(index + 1)))).toBe(800)
+    expect(told).toBeLessThan(4)
+    expect(at.manager.enqueueAll([request(1), request(2)])).toBe(0)
+    expect(at.manager.list()).toHaveLength(800)
+  })
+  it('a site that is down is left alone after three, and all of them can be tried again', async () => {
+    let down = true
+    let asked = 0
+    const at = queue({ chapterPages: async (_id, url) => { asked++; return down ? { ok: false, message: 'The site did not answer.', error: 'offline' } : { ok: true, images: pagesOf(url) } } })
+    at.manager.enqueueAll(Array.from({ length: 60 }, (_, index) => request(index + 1)))
+    await at.settled()
+    expect(asked).toBe(3)
+    // None of them left the list without a word.
+    expect(at.manager.list()).toHaveLength(60)
+    expect(at.manager.list()[59].error).toMatch(/Not tried/)
+    down = false
+    expect(at.manager.retry(at.manager.list().map((job) => job.id))).toBe(60)
+    await at.settled()
+    expect(readdirSync(at.series)).toHaveLength(60)
+    // The list keeps the last thirty; the disk knows them all.
+    expect(at.manager.list()).toHaveLength(30)
+    expect(await at.saved.list(WORK)).toHaveLength(60)
+  })
+  it('a locked chapter is no reason to stop', async () => {
+    const at = queue({ chapterPages: async (_id, url) => (Number(url.split('/').pop()) <= 4 ? { ok: true, images: [] } : { ok: true, images: pagesOf(url) }) })
+    at.manager.enqueueAll([1, 2, 3, 4, 5].map((number) => request(number)))
+    await at.settled()
+    expect(at.manager.list().map((job) => job.status)).toEqual(['error', 'error', 'error', 'error', 'done'])
+  })
+})
+
+describe('what a chapter folder is called', () => {
+  it.each([
+    ['828 - 1 & 2', 828, /^Chapter 828 - 1 & 2$/], ['12 - 3 أيام', 12, /^Chapter 12 - 3/], ['Chapter 83 - Vol2 Ch3', 83, /^Chapter 83\b/],
+    ['0B - A name', 0, /^Chapter 0 - 0B - A name$/], ['Chapter 1044', 1044, /^Chapter 1044$/], ['الفصل 7', 7, /^Chapter 7 - الفصل 7$|^الفصل 7$/]
+  ])('%s', (title, number, expected) => {
+    const name = chapterFolderName(title, number, 1100)
+    expect(name).toMatch(expected)
+    // The download folder has to read the same chapter in it.
+    expect(parseDownloadChapterName(name)?.number).toBe(number)
+  })
+  it('an extra stands right after the chapter it came with', () => {
+    const name = chapterFolderName('Side story', null, 200, 12)
+    const number = Number(/^Chapter ([\d.]+) - Side story$/.exec(name)?.[1])
+    expect(number).toBeGreaterThan(12)
+    expect(number).toBeLessThan(12.5)
+  })
+})
+
+describe('what went wrong is a sentence', () => {
+  it.each([
+    [new LookupError('offline'), /connection/], [new LookupError('human-check'), /prove they are human/], [Object.assign(new Error('x'), { code: 'ENOSPC' }), /drive.*full/],
+    [Object.assign(new Error('ENOENT: no such file'), { code: 'ENOENT' }), /download folder is not there/], [new Error('boom'), /Try again/]
+  ])('%s', (error, expected) => expect(downloadProblem(error)).toMatch(expected))
+})
+
+describe('the chapters on disk', () => {
+  it('are read from there, with their addresses, also when the site is gone', async () => {
+    const at = queue()
+    await at.manager.enqueue(request(5))
+    await at.settled()
+    // Another start of the app, without the site.
+    const saved = new SavedChapters(at.dir)
+    const service = new SourceService({ connectors: [], saved })
+    const pages = await service.chapterPages('3asq', `${WORK}/5`)
+    expect(pages).toEqual({ ok: true, value: { chapterUrl: `${WORK}/5`, images: pagesOf(`${WORK}/5`) } })
+    expect(service.webImageHosts()).toContain('img.site.test')
+    const picture = await service.webImageResponse(pagesOf(`${WORK}/5`)[1])
+    expect([picture!.status, picture!.headers.get('content-type'), (await picture!.arrayBuffer()).byteLength]).toEqual([200, 'image/jpeg', 4])
+    // Downloading it again asks the site, not the disk.
+    expect(await service.chapterPages('3asq', `${WORK}/5`, { fresh: true })).toMatchObject({ ok: false })
+  })
+  it('count only while their folder is there and whole', async () => {
+    const at = queue()
+    at.manager.enqueueAll([request(1), request(2)])
+    await at.settled()
+    rmSync(join(at.series, 'Chapter 1'), { recursive: true })
+    expect((await at.saved.list()).map((entry) => entry.chapterUrl)).toEqual([`${WORK}/2`])
+    rmSync(join(at.series, 'Chapter 2', '003.jpg'))
+    expect(await at.saved.pages(`${WORK}/2`)).toBeNull()
+  })
+  it('are read from their upscaled pages once those are there, and from the first ones when they are gone', async () => {
+    const at = queue()
+    await at.manager.enqueue(request(4))
+    await at.settled()
+    const better = join(at.dir, 'upscaled')
+    mkdirSync(better)
+    for (const name of ['001.jpg', '002.jpg', '003.jpg']) writeFileSync(join(better, name), Buffer.from([0xff, 0xd8, 0xff, 9]))
+    at.saved.upscaled(`${WORK}/4`, better)
+    const saved = new SavedChapters(at.dir)
+    const second = async (): Promise<number> => { const pages = await saved.pages(`${WORK}/4`); return (await saved.picture(pages![1]))!.bytes[3] }
+    // One page is missing, so the whole chapter stays as it was.
+    expect(await second()).toBe(1)
+    writeFileSync(join(better, '004.jpg'), Buffer.from([0xff, 0xd8, 0xff, 9]))
+    expect(await second()).toBe(9)
+    rmSync(better, { recursive: true })
+    expect(await second()).toBe(1)
+  })
+  it('are known again on another computer by the note in their folder', async () => {
+    const at = queue()
+    await at.manager.enqueue(request(3))
+    await at.settled()
+    const fresh = new SavedChapters(folder())
+    expect(await fresh.learn(join(at.series, 'Chapter 3'))).toEqual({ sourceId: '3asq', workUrl: WORK, chapterUrl: `${WORK}/3`, folder: join(at.series, 'Chapter 3') })
+    expect(await fresh.learn(at.dir)).toBeNull()
+  })
+  it('go along when their site moves', async () => {
+    const at = queue()
+    await at.manager.enqueue(request(3))
+    await at.settled()
+    at.saved.move('3asq', 'https://new.test/')
+    expect(await at.saved.list('https://new.test/work/a')).toHaveLength(1)
+    expect(await at.saved.pages('https://new.test/work/a/3')).toHaveLength(4)
+  })
+})
+
+describe('a novel', () => {
+  it('keeps its text without any folder', async () => {
+    const texts: string[] = []
+    const at = queue({ getRoot: () => null, saveText: (_id, url) => { texts.push(url); return Promise.resolve({ ok: true }) } })
+    await at.manager.enqueue(request(1))
+    await at.settled()
+    expect(at.manager.list()[0]).toMatchObject({ status: 'done', folder: null })
+    expect(texts).toEqual([`${WORK}/1`])
+    expect(await at.saved.list(WORK)).toEqual([{ sourceId: '3asq', workUrl: WORK, chapterUrl: `${WORK}/1`, folder: null }])
+    expect(existsSync(join(at.dir, 'root'))).toBe(false)
+  })
+})
+
+describe('what the window may ask for', () => {
+  it('only whole requests for known sites get through', () => {
+    expect(readDownloadRequest(request(1))).toEqual(request(1))
+    expect(readDownloadRequest({ ...request(null), after: 4 })).toMatchObject({ number: null, after: 4 })
+    for (const bad of [null, [], {}, { ...request(1), sourceId: '../x' }, { ...request(1), chapterUrl: 'file:///c:/x' }, { ...request(1), seriesTitle: '' }]) expect(readDownloadRequest(bad)).toBeNull()
+    expect(readDownloadRequest({ ...request(1), workUrl: 'javascript:1' })).not.toHaveProperty('workUrl')
+  })
+})

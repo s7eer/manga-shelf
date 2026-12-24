@@ -137,6 +137,8 @@ async function moveWithRetry(from, to) {
   for (const name of ['library.json.bak', 'library.json.bak2', 'library.json.bak3']) {
     writeFileSync(join(userData, name), damaged)
   }
+  // The copies of the last days would bring it back as well (tests/library-safety.test.ts).
+  for (const name of readdirSync(userData).filter((file) => /^library\.(?:day|before)-/.test(file))) writeFileSync(join(userData, name), damaged)
 
   ;({ app, page } = await launchApp({ userData }))
   await page.waitForSelector('#library-recovery', { timeout: 20000 })

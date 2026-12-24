@@ -1,12 +1,12 @@
 import { promises as fsp, type Dirent } from 'node:fs'
 import { basename, join, resolve } from 'node:path'
-import { chapterKindOfFile, isPageName, parseChapterEntries, type ChapterEntry } from '../shared/scan-rules'
+import { chapterKindOfFile, isPageName, parseChapterEntries } from '../shared/scan-rules'
 import { applyEditionVariants, normalizeEditionFolders, type EditionEntry, type EditionScan } from '../shared/editions'
 import { knownVolumeMap } from '../shared/known-series'
-import type { EditionFolder, ScanResult } from '../shared/types'
-
-/** Folders that are never chapters (Windows system folders, macOS resource forks, hidden ones). */
-const SKIPPED_FOLDER = /^(?:\$recycle\.bin|system volume information|__macosx|\..*)$/i
+import { splitNovelFile } from '../shared/novel'
+import type { EditionFolder, ScannedChapter, ScanResult } from '../shared/types'
+import { readChapterFolder, SKIPPED_FOLDER } from './chapter-folder'
+import { scanBooks } from './novel/files'
 
 /** True when `folder` directly contains at least one page image. Unreadable folders count as empty. */
 async function hasImages(folder: string): Promise<boolean> {
@@ -54,39 +54,54 @@ export async function scanEditionFolder(folder: string): Promise<EditionFolderSc
 }
 
 /**
- * Read-only scan of a series folder. Chapters are PDF, CBZ and ZIP files, and
- * subfolders that contain images. Configured edition folders are read too and
- * their matching chapters become variants. Never writes inside any folder.
+ * Read-only scan of a series folder: PDF files, archives and picture folders,
+ * also inside folders for volumes and seasons, or the pictures of one chapter.
+ * Configured edition folders are read too and their matching chapters become
+ * variants. What cannot be opened is named in `skipped`. Never writes inside
+ * any folder.
  */
+/** Chapters together with their other versions from the edition folders the person named. */
+export async function withEditions(chapters: ScannedChapter[], editions: EditionFolder[]): Promise<ScannedChapter[]> {
+  const scans = await Promise.all(editions.map(async (edition) => ({ ...await scanEditionFolder(edition.path), name: edition.name })))
+  return applyEditionVariants(chapters, scans.filter((scan) => scan.exists))
+}
+
 export async function scanFolder(path: string, editions: EditionFolder[] = []): Promise<ScanResult> {
   const rootPath = resolve(path)
   const stat = await fsp.stat(rootPath)
   if (!stat.isDirectory()) throw new Error(`Not a folder: ${rootPath}`)
-  const entries = await fsp.readdir(rootPath, { withFileTypes: true })
-  const chapters: ChapterEntry[] = []
-  for (const entry of entries) {
-    if (!entry.isFile()) continue
-    const kind = chapterKindOfFile(entry.name)
-    if (kind) chapters.push({ name: entry.name, kind })
-  }
-  const folders = entries.filter((entry) => entry.isDirectory() && !SKIPPED_FOLDER.test(entry.name)).map((entry) => entry.name)
-  const withImages = await Promise.all(folders.map((name) => hasImages(join(rootPath, name))))
-  folders.forEach((name, i) => { if (withImages[i]) chapters.push({ name, kind: 'images' }) })
-
-  const configured = normalizeEditionFolders(editions)
-  const editionScans: EditionScan[] = []
-  if (configured.length) {
-    const scans = await Promise.all(configured.map((edition) => scanEditionFolder(edition.path)))
-    scans.forEach((scan, i) => {
-      if (scan.exists) editionScans.push({ name: configured[i].name, path: scan.path, entries: scan.entries })
-    })
-  }
-
   const folderName = basename(rootPath)
+  const configured = normalizeEditionFolders(editions)
+  const found = await readChapterFolder(rootPath)
+  // An edition folder the person named lies inside the series: it is read below, under their name for it.
+  const named = configured.map((edition) => resolve(edition.path).toLowerCase() + '\\')
+  const entries = found.entries.filter((entry) => !named.some((folder) => `${resolve(rootPath, entry.name).toLowerCase()}\\`.startsWith(folder)))
+
+  // A folder of books is a novel. Beside comics, only books that are comics themselves belong to the series.
+  const books = found.pictures || !found.books.length ? null
+    : await scanBooks(rootPath, entries.length ? found.books.filter((name) => /\.epub$/i.test(name)) : found.books, folderName)
+  if (books?.chapters.length && !entries.length) return withoutNotes({ ...books, skipped: [...(books.skipped ?? []), ...books.comics, ...found.unreadable] })
+  if (books) {
+    entries.push(...books.comics.map((name) => ({ name, kind: 'zip' as const })))
+    found.unreadable.push(...books.problems.map((problem) => problem.file), ...new Set(books.chapters.map((chapter) => splitNovelFile(chapter.file)!.name)))
+  }
+  const chapters = found.pictures ? [ownPictures(rootPath)] : parseChapterEntries(entries, folderName)
   return {
     rootPath,
     folderName,
-    chapters: applyEditionVariants(parseChapterEntries(chapters), editionScans),
-    suggestedVolumeMap: knownVolumeMap(folderName)
+    chapters: await withEditions(chapters, configured),
+    suggestedVolumeMap: knownVolumeMap(folderName),
+    ...(found.unreadable.length ? { skipped: found.unreadable } : {})
   }
+}
+
+/** Only what a scan result is made of, and `skipped` only when there is something in it. */
+function withoutNotes({ rootPath, folderName, chapters, suggestedVolumeMap, suggestedKind, skipped = [] }: ScanResult): ScanResult {
+  return { rootPath, folderName, chapters, suggestedVolumeMap, suggestedKind, ...(skipped.length ? { skipped } : {}) }
+}
+
+/** A folder that is one chapter: its pictures lie in it. */
+function ownPictures(rootPath: string): ScannedChapter {
+  const [chapter] = parseChapterEntries([{ name: basename(rootPath), kind: 'images' }])
+  return { ...chapter, absolutePath: rootPath }
 }

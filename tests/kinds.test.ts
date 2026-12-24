@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { betterKind, isNovel, kindFromCountry, kindFromLanguage, kindFromSite, kindFromWords, kindOf, readKnownKind, readsAsStrip } from '../src/shared/kinds'
+import { betterKind, isNovel, kindFromCountry, kindFromLanguage, kindFromPage, kindFromSite, kindFromWords, kindOf, readKnownKind, readsAsStrip } from '../src/shared/kinds'
 import { directionOf, splitNovelFile } from '../src/shared/novel'
 import { readNovelRef } from '../src/main/novel-ipc'
 
@@ -41,6 +41,13 @@ describe('how a kind becomes known', () => {
     expect(kindFromSite('manga')).toBeNull()
     expect(kindFromSite('manhwa')).toEqual({ kind: 'manhwa', from: 'site' })
     expect(betterKind(undefined, kindFromSite('manga'))).toBeUndefined()
+  })
+
+  it('believes MangaDex, which says the language a work was written in', () => {
+    expect(kindFromPage({ sourceId: 'mangadex', kind: 'manga' })).toEqual({ kind: 'manga', from: 'mangadex' })
+    expect(kindFromPage({ sourceId: '3asq', kind: 'manga' })).toBeNull()
+    expect(kindFromPage({ sourceId: '3asq', kind: 'manhua' })).toEqual({ kind: 'manhua', from: 'site' })
+    expect(kindFromPage({ sourceId: 'mangadex' })).toBeNull()
   })
 
   it('knows countries and languages', () => {

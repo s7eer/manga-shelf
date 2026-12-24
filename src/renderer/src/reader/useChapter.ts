@@ -15,6 +15,11 @@ export interface ChapterInfo {
   opened: boolean
 }
 
+/** Chapters that opened in this sitting, by source: one that scrolls in, or is gone back to, is there in the first frame. */
+const openedNow = new Map<string, ChapterInfo>()
+/** Leaving the reader closes its files. */
+export const forgetOpened = (): void => openedNow.clear()
+
 /** The edition last chosen for a chapter, if that chapter still has it; null = main file. */
 export function preferredVariant(series: Series | undefined, chapterKey: string): string | null {
   const name = series?.preferredVariants?.[chapterKey]
@@ -54,15 +59,24 @@ export function useChapterInfo(
   const retry = useCallback(() => {
     if (!url) return
     // Forget the failed source first, then rerun the effect.
+    openedNow.delete(url)
     void invalidateSource(url)
     setError(null)
     setAttempt((value) => value + 1)
   }, [url])
 
   useEffect(() => {
+    if (!info?.opened) return
+    openedNow.delete(info.url)
+    openedNow.set(info.url, info)
+  }, [info])
+
+  useEffect(() => {
     if (!series || !chapter || !source) return
     let cancelled = false
     setError(null)
+    const known = openedNow.get(source.url)
+    if (known?.complete) { setInfo(known); return }
     if (source.pageCount && source.widePages) {
       // Cached metadata: show the layout, but do not report progress as opened
       // until the file itself has opened successfully (H2).
@@ -110,5 +124,5 @@ export function useChapterInfo(
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [url, attempt])
 
-  return { info: info && info.url === url ? info : null, error, retry }
+  return { info: info && info.url === url ? info : (url && openedNow.get(url)) || null, error, retry }
 }

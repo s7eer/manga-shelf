@@ -1,16 +1,13 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useLibrary, hasBackend } from './state/library'
-import { useWebShelfUpdates } from './state/web-library'
+import { useWebShelfUpdates } from './state/follow-checks'
+import { useSavedDownloads } from './state/saved-downloads'
+import { useEarlierQuestion } from './library/chapter-marks'
+import { useKinds } from './library/useKinds'
 import { isReading, useNav } from './state/nav'
 import { clearMotion, DOOR, play, prefersReducedMotion } from './state/motion'
 import { LibraryView } from './views/LibraryView'
-import { SeriesView } from './views/SeriesView'
-import { ReaderView } from './views/ReaderView'
-import { SettingsView } from './views/SettingsView'
-import { SourcesView } from './views/SourcesView'
-import { SourceMangaView } from './views/SourceMangaView'
-import { SourceReaderView } from './views/SourceReaderView'
-import { NovelView } from './views/NovelView'
+import { fetchViews, NovelView, ReaderView, SeriesView, SettingsView, SourceMangaView, SourceReaderView, SourcesView } from './views/later'
 import { AddDialog, OnlineReviewDialog, AniListPickerDialog } from './components/Dialogs'
 import { BooksIcon } from './components/common'
 import { DownloadMatchDialog } from './components/DownloadMatchDialog'
@@ -33,6 +30,9 @@ export function App() {
   const { entry, stack, transition, back, home, navigate, replace } = useNav()
   const updates = useUpdates()
   useWebShelfUpdates()
+  useSavedDownloads()
+  useKinds()
+  useEarlierQuestion()
   const [adding, setAdding] = useState(false)
   const [reviewSeriesId, setReviewSeriesId] = useState<string | null>(null)
   const [aniListSeriesId, setAniListSeriesId] = useState<string | null>(null)
@@ -54,6 +54,8 @@ export function App() {
     if (hasBackend()) void window.mangaShelf.setFullscreen(on).then(setFullscreenState)
     else setFullscreenState(on)
   }, [])
+
+  useEffect(() => { if (ready) return fetchViews() }, [ready])
 
   // Restore scroll and focus, then play the view transition.
   useLayoutEffect(() => {
@@ -95,6 +97,17 @@ export function App() {
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)
   }, [entry.route.name, stack.length, back])
+
+  // So does the back button of the mouse, on every page and in the reader.
+  useEffect(() => {
+    const onButton = (event: MouseEvent) => {
+      if (event.button !== 3 || document.querySelector('dialog[open]')) return
+      event.preventDefault()
+      if (stack.length > 1) back()
+    }
+    window.addEventListener('mouseup', onButton)
+    return () => window.removeEventListener('mouseup', onButton)
+  }, [stack.length, back])
 
   const route = entry.route
   const viewName = route.name
@@ -212,7 +225,7 @@ export function App() {
           )}
         </div>
       )}
-      <AddDialog open={adding} onClose={() => setAdding(false)} />
+      <AddDialog open={adding} onOpen={() => setAdding(true)} onClose={() => setAdding(false)} />
       <UpscaleJobsPanel />
       <SourceDownloadsPanel />
       <OnlineReviewDialog seriesId={reviewSeriesId} open={!!reviewSeriesId} onClose={() => setReviewSeriesId(null)} />

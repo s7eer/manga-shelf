@@ -1,11 +1,11 @@
-import type { ChapterKind, ImagePage } from '../../../shared/types'
+import type { ChapterKind, ImagePage, PageList } from '../../../shared/types'
 import { variantSourcePath } from '../../../shared/variants'
 import { documentPool } from './documents'
 
 /**
  * Page sources: one URL per chapter file, whatever its format.
  *   pdf     manga://file/<encoded file path>    (pdf.js, see documents.ts)
- *   zip     manga://zip/<encoded archive path>  (pages: manga://zip/<archive>/<index>)
+ *   zip     manga://zip/<encoded archive path>  (pages: manga://zip/<archive>/<index>; CBZ, CBR, CB7 and CBT alike)
  *   images  manga://img/<encoded folder path>   (pages: manga://img/<image path>)
  * The source URL is the key the renderer, its caches and the reader use; for
  * image sources the page list (with each page's size) comes from the main process.
@@ -17,7 +17,7 @@ export interface PageSize {
 }
 
 /** Refuse to decode images above this many pixels (a 12000 × 12500 scan); they would exhaust memory. */
-const MAX_PIXELS = 150_000_000
+export const MAX_PIXELS = 150_000_000
 /** Image sources whose page list stays cached (current + next chapter, plus thumbnails). */
 const IMAGE_SOURCES = 4
 /** Used for a page whose size cannot be read at all. */
@@ -51,14 +51,14 @@ const imageSources = new Map<string, Promise<ImagePage[]>>()
 let onImageSourceEvict: ((url: string) => void) | null = null
 export const setImageSourceEvictListener = (listener: (url: string) => void) => { onImageSourceEvict = listener }
 
-/** Ask the main process for the pages (without caching). */
-export async function fetchImagePages(url: string): Promise<ImagePage[]> {
+/** Ask the main process for the pages (without caching). `quietly`: an archive that would have to be unpacked is only counted. */
+export async function fetchPageList(url: string, quietly = false): Promise<PageList> {
   const kind = sourceKindOf(url)
   if (kind === 'pdf') throw new Error('Not an image chapter')
   try {
-    const { pages } = await window.mangaShelf.listPages(kind, sourcePath(url))
-    if (!pages.length) throw new Error('This chapter has no pages.')
-    return pages
+    const list = await window.mangaShelf.listPages(kind, sourcePath(url), quietly)
+    if (!list.pages.length) throw new Error('This chapter has no pages.')
+    return list
   } catch (error) {
     throw new Error(friendlyMessage(error))
   }
@@ -72,7 +72,7 @@ export function imagePages(url: string): Promise<ImagePage[]> {
     imageSources.set(url, promise)
     return promise
   }
-  promise = fetchImagePages(url)
+  promise = fetchPageList(url).then((list) => list.pages)
   imageSources.set(url, promise)
   promise.catch(() => { if (imageSources.get(url) === promise) imageSources.delete(url) })
   while (imageSources.size > IMAGE_SOURCES) {
@@ -171,9 +171,9 @@ export async function renderImagePage(
   url: string,
   page: number,
   pixelWidth: number,
-  options: { maxEdge: number; placeholderOnError: boolean }
+  options: { maxEdge: number; placeholderOnError: boolean; pages?: ImagePage[] }
 ): Promise<HTMLCanvasElement> {
-  const pages = await imagePages(url)
+  const pages = options.pages ?? (await imagePages(url))
   const info = pages[page - 1]
   if (!info) throw new Error(`Page ${page} does not exist`)
   let size: PageSize | null = info.width && info.height ? { width: info.width, height: info.height } : measured.get(info.url) ?? null

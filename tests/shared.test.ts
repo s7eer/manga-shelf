@@ -1,7 +1,7 @@
 import { existsSync, readdirSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { parseChapterFiles } from '../src/shared/scan-rules'
-import { buildVolumes, chapterRangeLabel } from '../src/shared/volumes'
+import { buildVolumes, chapterRangeLabel, seriesVolumes } from '../src/shared/volumes'
 import { buildSteps, stepCounter, stepIndexForPage } from '../src/shared/spreads'
 import { knownVolumeMap } from '../src/shared/known-series'
 import type { Chapter } from '../src/shared/types'
@@ -68,6 +68,27 @@ describe('volumes', () => {
     const volumes = buildVolumes(chapters, null)
     expect(volumes).toHaveLength(18)
     expect(volumes[3].chapters.map((c) => c.key)).toContain('31.5')
+  })
+})
+
+describe('files that are whole volumes', () => {
+  const shelf = (names: string[], extra = {}) => seriesVolumes({ chapters: toChapters(names), ...extra }).map((volume) => `${volume.number}: ${volume.chapters.map((c) => c.label).join(', ')}`)
+
+  it('stand on the shelf under their own numbers', () => {
+    const names = ['Berserk v03 (Digital).cbz', 'Berserk v04.cbr', 'Berserk v10.cbz']
+    expect(shelf(names)).toEqual(['3: Volume 3', '4: Volume 4', '10: Volume 10'])
+    // A split found online counts chapters: it says nothing here. One the reader typed is theirs.
+    expect(shelf(names, { volumeMap: [2, 5], volumeMapSource: 'mangadex' })).toEqual(['3: Volume 3', '4: Volume 4', '10: Volume 10'])
+    expect(shelf(names, { volumeMap: [2, 5], volumeMapSource: 'manual' })).toEqual(['1: Volume 3, Volume 4', '2: Volume 10'])
+    expect(chapterRangeLabel(seriesVolumes({ chapters: toChapters(names) })[0])).toBe('The whole volume')
+  })
+
+  it('are followed by loose chapters, and keep extras and second copies beside them', () => {
+    const chapters = Array.from({ length: 12 }, (_, i) => `Chapter ${365 + i}.cbz`)
+    expect(shelf(['Berserk v01.cbz', 'Berserk v02.cbz', '[B] Berserk v02.cbz', ...chapters])).toEqual([
+      '1: Volume 1', '2: Volume 2, Berserk v02', `3: ${chapters.slice(0, 10).map((name) => name.slice(0, -4)).join(', ')}`, '4: Chapter 375, Chapter 376'
+    ])
+    expect(shelf(['Volume 1.cbz', 'Volume 2.cbz', 'Artbook.cbz'])).toEqual(['1: Volume 1', '2: Volume 2, Artbook'])
   })
 })
 

@@ -4,35 +4,29 @@
  * image, blurred, is the details panel's backdrop.
  */
 import { useState } from 'react'
+import { useNetworkReturn } from '../state/network'
 import { webImageSrc } from '../state/sources'
 import { SeriesTitle } from './common'
+import { Glow } from './Glow'
+import { COVER, SitePicture } from './SitePicture'
 
 /** A remote cover; the work's title on the app's maroon cover colour shows until it loads, or when it cannot. */
 export function SourceMangaCover({ thumbnail, title }: { thumbnail: string | null; title: string }) {
   const [state, setState] = useState<'loading' | 'loaded' | 'failed'>('loading')
+  useNetworkReturn(state === 'failed', () => setState('loading'))
   return (
     <span className={`source-cover${state === 'loaded' ? ' is-loaded' : ''}`} aria-hidden="true">
       <span className="source-cover-name"><SeriesTitle title={title} /></span>
       {thumbnail && state !== 'failed' && (
-        <img
-          src={webImageSrc(thumbnail)}
-          alt=""
-          draggable={false}
-          onLoad={() => setState('loaded')}
-          onError={() => setState('failed')}
-        />
+        <SitePicture url={thumbnail} size="large" onLoad={() => setState('loaded')} onError={() => setState('failed')} />
       )}
     </span>
   )
 }
 
-/** A blurred, darkened copy of the cover behind the details panel; nothing when there is no cover. */
-export function SourceMangaBackdrop({ thumbnail }: { thumbnail: string | null }) {
-  const [failed, setFailed] = useState(false)
-  if (!thumbnail || failed) return <span className="source-hero-backdrop" aria-hidden="true" />
-  return (
-    <span className="source-hero-backdrop" aria-hidden="true">
-      <img src={webImageSrc(thumbnail)} alt="" draggable={false} onError={() => setFailed(true)} />
-    </span>
-  )
-}
+/** The colours of the cover, softly, behind the details panel; nothing when there is no cover. */
+export const SourceMangaBackdrop = ({ thumbnail }: { thumbnail: string | null }) => (
+  <span className="source-hero-backdrop" aria-hidden="true">
+    <Glow image={thumbnail && webImageSrc(thumbnail, COVER.large)} />
+  </span>
+)

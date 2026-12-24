@@ -1,7 +1,4 @@
-import { getDocument, GlobalWorkerOptions, PDFDataRangeTransport, type PDFDocumentLoadingTask, type PDFDocumentProxy } from 'pdfjs-dist'
-import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
-
-GlobalWorkerOptions.workerSrc = workerUrl
+import type { PDFDocumentLoadingTask, PDFDocumentProxy } from 'pdfjs-dist'
 
 const CHUNK = 1 << 20 // ~1 MB range chunks
 const MAX_IMAGE_BYTES = 4096 * 4096 * 4
@@ -62,46 +59,6 @@ interface OpenDocumentOptions {
   onFailure?: (error: FileUnavailableError) => void
 }
 
-/**
- * pdf.js only issues HTTP Range requests for http(s) URLs, so for manga:// we
- * hand it a range transport that fetches the bytes it asks for (206 responses).
- */
-class MangaRangeTransport extends PDFDataRangeTransport {
-  private aborted = false
-  /** Bytes handed to pdf.js so far (it keeps every loaded chunk). */
-  loaded: number
-  constructor(
-    private readonly url: string,
-    length: number,
-    initial: Uint8Array,
-    private readonly onFailure: (error: unknown) => void
-  ) {
-    super(length, initial)
-    this.loaded = initial.byteLength
-  }
-
-  requestDataRange(begin: number, end: number): void {
-    fetchRange(this.url, begin, end - 1)
-      .then((response) => response.arrayBuffer())
-      .then((buffer) => {
-        if (this.aborted) return
-        this.loaded += buffer.byteLength
-        this.onDataRange(begin, new Uint8Array(buffer))
-      })
-      .catch((error) => {
-        if (this.aborted) return
-        this.aborted = true
-        // pdf.js has no onDataError hook in this version: the caller destroys the
-        // loading task so every pending page/render promise is rejected.
-        this.onFailure(error)
-      })
-  }
-
-  abort(): void {
-    this.aborted = true
-  }
-}
-
 export interface OpenedDocument {
   url: string
   doc: PDFDocumentProxy
@@ -116,7 +73,7 @@ interface PoolEntry {
 }
 
 export async function openDocument(url: string, options: OpenDocumentOptions = {}): Promise<OpenedDocument> {
-  const first = await fetchRange(url, 0, CHUNK - 1)
+  const [first, { getDocument, MangaRangeTransport }] = await Promise.all([fetchRange(url, 0, CHUNK - 1), import('./pdfjs')])
   const total = Number(/\/(\d+)\s*$/.exec(first.headers.get('Content-Range') ?? '')?.[1] ?? first.headers.get('Content-Length'))
   const initial = new Uint8Array(await first.arrayBuffer())
   const common = {
@@ -157,7 +114,7 @@ export async function openDocument(url: string, options: OpenDocumentOptions = {
     rejectOnFailure?.(failure)
   }
 
-  const range = new MangaRangeTransport(url, total, initial, fail)
+  const range = new MangaRangeTransport((begin, end) => fetchRange(url, begin, end), total, initial, fail)
   loadingTask = getDocument({
     range,
     rangeChunkSize: CHUNK,

@@ -1,11 +1,14 @@
 import { useRef, type PointerEvent } from 'react'
+import { nextUp, nextUpWords, pageWords } from '../../../shared/next-up'
+import { volumeOfChapter } from '../../../shared/volumes'
 import { SeriesTitle } from '../components/common'
 import { tiltBook } from '../components/shelf-motion'
+import { hasRealVolumes } from '../library/work-facts'
+import { goOnRoute, workRoute } from '../library/work-route'
 import { useVolumeCover } from '../pdf/thumbnails'
-import { chapterPageCount, currentResume, useLibrary } from '../state/library'
+import { chapterPageCount, currentResume, readSet, useLibrary, volumesOf } from '../state/library'
 import { prefersReducedMotion } from '../state/motion'
 import { useNav } from '../state/nav'
-import { readRoute } from '../state/web-library'
 import { HeroBook } from './HeroBook'
 import { HeroCover, HeroGlow } from './HeroPicture'
 import { useOpenBook } from './useOpenBook'
@@ -40,7 +43,7 @@ export function Hero({ onAdd }: { onAdd: () => void }) {
         <div className="hero-content">
           <p className="eyebrow"><span className="status-dot" />Welcome</p>
           <h1 id="hero-title">Manga <span className="accent">Shelf</span></h1>
-          <p className="hero-details">Your manga, on a shelf. Pick the folder where your chapters are and start reading.</p>
+          <p className="hero-details">Your manga and novels, on a shelf. Pick the folder where your chapters are, or drop it here, and start reading.</p>
           <div className="hero-actions">
             <button type="button" className="button" onClick={onAdd} data-focus-key="hero-add">
               Add your first manga <span aria-hidden="true">&#8594;</span>
@@ -48,7 +51,7 @@ export function Hero({ onAdd }: { onAdd: () => void }) {
           </div>
         </div>
         <ol className="welcome-steps" aria-label="How it works">
-          <li><b>1</b><span><strong>Choose a folder</strong>One folder per series, with a file per chapter.</span></li>
+          <li><b>1</b><span><strong>Choose folders or files</strong>One folder per series, or single files.</span></li>
           <li><b>2</b><span><strong>It sorts itself</strong>Chapters are ordered and grouped into volumes.</span></li>
           <li><b>3</b><span><strong>Read</strong>Your place is saved; Resume brings you back.</span></li>
         </ol>
@@ -56,15 +59,14 @@ export function Hero({ onAdd }: { onAdd: () => void }) {
     )
   }
 
-  const { series, chapter, volume, progress } = resume
-  const total = chapterPageCount(chapter, progress?.variant ?? null)
-  const page = progress?.page ?? 1
-  const read = (focusKey: string) => () => navigate(readRoute(series, chapter.key, page, progress?.variant ?? null), { focusKey })
-  /** The work's own page: its shelf, or the site's page for a work that is only read there. */
-  const openWork = () => navigate(
-    series.web && !series.web.shelved ? { name: 'source-manga', sourceId: series.web.sourceId, url: series.web.url } : { name: 'shelf', seriesId: series.id },
-    { focusKey: 'hero-cover' }
-  )
+  const { series, volume, progress } = resume
+  // The banner's book stays open where reading stopped; its words and its button say what comes next.
+  const next = nextUp(series, progress ?? undefined, readSet(library, series.id)) ?? { chapter: resume.chapter, page: 1, variant: null, step: 'start' as const }
+  const { chapter, page, variant, step } = next
+  const total = chapterPageCount(chapter, variant)
+  const inVolume = hasRealVolumes(series) ? volumeOfChapter(volumesOf(series), chapter.key) : undefined
+  const read = (focusKey: string) => () => navigate(goOnRoute(series, next), { focusKey })
+  const action = { start: 'Start reading', resume: 'Resume reading', next: nextUpWords(next), done: 'All chapters' }[step]
   // Written straight to the element: a render per mouse move would make the book stutter.
   const lean = (event: PointerEvent<HTMLDivElement>) => {
     if (event.pointerType === 'touch' || prefersReducedMotion()) return
@@ -76,26 +78,28 @@ export function Hero({ onAdd }: { onAdd: () => void }) {
   return (
     <div className={`hero is-reading${series.title.length > LONG_TITLE ? ' has-long-title' : ''}`} onPointerMove={lean}>
       <div className="hero-art" ref={artRef}><HeroGlow url={coverUrl} /></div>
-      {book && <HeroBook key={series.id} book={book} rtl={series.readingDirection !== 'ltr'} label={`Go on reading ${series.title} at page ${page}`} onOpen={read('hero-book')} />}
+      {book && <HeroBook key={series.id} book={book} rtl={series.readingDirection !== 'ltr'} label={step === 'resume' ? `Go on reading ${series.title}, ${pageWords(next, total).toLowerCase()}` : `${series.title}: ${action}`} onOpen={read('hero-book')} />}
       <div className="hero-content">
-        <p className="eyebrow"><span className="status-dot" />{progress ? 'Continue reading' : 'Start reading'}</p>
+        <p className="eyebrow"><span className="status-dot" />{{ start: 'Start reading', resume: 'Continue reading', next: 'Up next', done: 'You have read every chapter here' }[step]}</p>
         <h1 id="hero-title"><SeriesTitle title={series.title} /></h1>
-        <p className="hero-details" id="hero-details">{chapter.label} &#183; Volume {volume.number}</p>
+        <p className="hero-details" id="hero-details">{chapter.label}{inVolume && <> &#183; Volume {inVolume.number}</>}</p>
         <div className="hero-actions">
           <button type="button" className="button" id="resume" onClick={read('resume')} data-focus-key="resume">
-            {progress ? 'Resume reading' : 'Start reading'} <span aria-hidden="true">&#8594;</span>
+            {action} <span aria-hidden="true">&#8594;</span>
           </button>
           <div className="hero-progress">
-            {progress && total ? <PageTicks page={page} total={total} /> : null}
-            <span className="micro" id="hero-page">
-              {progress ? (total ? `Page ${page} of ${total}` : `Page ${page}`) : 'Not started'}
-            </span>
+            {step === 'resume' && total && chapter.kind !== 'text' ? <PageTicks page={page} total={total} /> : null}
+            {step !== 'done' && (
+              <span className="micro" id="hero-page">
+                {step === 'resume' ? pageWords(next, total) : step === 'next' && total && chapter.kind !== 'text' ? `${total} pages` : 'Not started'}
+              </span>
+            )}
           </div>
         </div>
       </div>
       {/* A work that was not started yet, or whose pages cannot be reached: the closed book. */}
       {book === null && (
-        <button type="button" className="book hero-cover" aria-label={`Open ${series.title}`} data-focus-key="hero-cover" onClick={openWork} onPointerMove={tiltBook}>
+        <button type="button" className="book hero-cover" aria-label={`Open ${series.title}`} data-focus-key="hero-cover" onClick={() => navigate(workRoute(series), { focusKey: 'hero-cover' })} onPointerMove={tiltBook}>
           <span className="book-body" aria-hidden="true">
             <span className="book-pages" />
             <span className="book-spine" style={coverUrl ? { backgroundImage: `url("${coverUrl}")` } : undefined} />

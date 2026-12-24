@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, test } from 'vitest'
 import { mostlyVisible, SettingsStore } from '../src/main/settings-store'
+import { matchDownloadSeries, REMOVED_WORK, wasRemoved } from '../src/shared/download-folders'
 
 test('settings load with defaults and survive atomic updates', () => {
   const directory = mkdtempSync(join(tmpdir(), 'manga-settings-'))
@@ -21,6 +22,29 @@ test('settings load with defaults and survive atomic updates', () => {
     expect(JSON.parse(readFileSync(store.file, 'utf8')).gpuAcceleration).toBe(true)
     // The backup is the previous good copy.
     expect(JSON.parse(readFileSync(`${store.file}.bak`, 'utf8'))).toEqual({ gpuAcceleration: true, autoLookupOnline: true, autoUpdate: true })
+  } finally {
+    rmSync(directory, { recursive: true, force: true })
+  }
+})
+
+test('a choice for a downloaded work is remembered under its whole name, in any script', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'manga-settings-'))
+  try {
+    const store = new SettingsStore(directory)
+    store.load()
+    store.setDownloadMapping('طريق الفضة 2', 'silver')
+    store.setDownloadMapping('مدينة الضباب 2', 'fog')
+    store.setDownloadMapping('Tokyo Ghoul:re', 're')
+    const { downloadMappings } = new SettingsStore(directory).load()
+    const library = [{ id: 'silver', title: 'a', rootPath: '' }, { id: 'fog', title: 'b', rootPath: '' }, { id: 're', title: 'c', rootPath: '' }]
+    const to = (name: string) => matchDownloadSeries(name, library, downloadMappings)
+    // Only the "2" of both names used to count, so the second choice replaced the first.
+    expect(to('طريق الفضة 2')).toEqual({ kind: 'mapped', seriesId: 'silver' })
+    expect(to('مدينة الضباب 2')).toEqual({ kind: 'mapped', seriesId: 'fog' })
+    expect(to('tokyo ghoul re')).toEqual({ kind: 'mapped', seriesId: 're' })
+    store.setDownloadMapping('Silver Road', REMOVED_WORK)
+    expect(wasRemoved('silver road', store.get().downloadMappings)).toBe(true)
+    expect(to('Silver Road')).toEqual({ kind: 'none' })
   } finally {
     rmSync(directory, { recursive: true, force: true })
   }
@@ -222,6 +246,68 @@ test('translation choices and the screen to upscale for survive a restart, and n
     const odd = new SettingsStore(directory).load()
     expect(odd.translate).toEqual({ style: 'balanced', notes: '', font: 'baloo', size: 'medium' })
     expect(odd.upscaleFor).toBeUndefined()
+  } finally {
+    rmSync(directory, { recursive: true, force: true })
+  }
+})
+
+test('settings of a newer version stay in the file, and are never shown to the window', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'manga-settings-'))
+  try {
+    writeFileSync(join(directory, 'settings.json'), JSON.stringify({ gpuAcceleration: true, lightMode: 'auto', secretOfTomorrow: 'QUJDREVGR0g=', voice: { rate: 2 } }))
+    const store = new SettingsStore(directory)
+    expect(store.load()).toEqual({ gpuAcceleration: true, autoLookupOnline: true, autoUpdate: true, window: undefined })
+    store.setAutoLookupOnline(false)
+    expect(JSON.stringify(store.get())).not.toContain('QUJDREVGR0g=')
+    expect(JSON.parse(readFileSync(store.file, 'utf8'))).toMatchObject({ autoLookupOnline: false, lightMode: 'auto', secretOfTomorrow: 'QUJDREVGR0g=', voice: { rate: 2 } })
+  } finally {
+    rmSync(directory, { recursive: true, force: true })
+  }
+})
+
+test('signing out leaves no copy of the sign-in, not even in a damaged file that was kept', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'manga-settings-'))
+  const secret = 'QUJDREVGR0hJSktMTU5PUA=='
+  try {
+    writeFileSync(join(directory, 'settings.json.corrupt-1700000000000'), `{"anilistToken": "${secret}", "gpuAcc`)
+    const store = new SettingsStore(directory)
+    store.load()
+    store.setAniListTokenBlob(secret)
+    store.setAniListAccount('me', 5)
+    store.setGpuAcceleration(true)
+    const holding = () => readdirSync(directory).filter((name) => readFileSync(join(directory, name), 'utf8').includes(secret))
+    expect(holding().length).toBeGreaterThan(2)
+    store.setAniListTokenBlob(null)
+    store.setAniListAccount(null, null)
+    expect(holding()).toEqual([])
+    // The copies are still good for everything else.
+    writeFileSync(store.file, 'damaged')
+    expect(new SettingsStore(directory).load().gpuAcceleration).toBe(true)
+  } finally {
+    rmSync(directory, { recursive: true, force: true })
+  }
+})
+
+test('says so once when the settings and every copy of them are damaged', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'manga-settings-'))
+  try {
+    for (const name of ['settings.json', 'settings.json.bak', 'settings.json.bak2']) writeFileSync(join(directory, name), '{"gpuAcc')
+    const store = new SettingsStore(directory)
+    expect(store.load().gpuAcceleration).toBe(false)
+    expect(store.takeNotice()).toMatch(/settings were damaged/i)
+    expect(store.takeNotice()).toBeUndefined()
+    expect(readdirSync(directory).some((name) => name.startsWith('settings.json.corrupt-'))).toBe(true)
+    // Neither the first start nor a recovered file is worth a word.
+    const other = mkdtempSync(join(tmpdir(), 'manga-settings-'))
+    const first = new SettingsStore(other)
+    first.load()
+    expect(first.takeNotice()).toBeUndefined()
+    first.setGpuAcceleration(true)
+    writeFileSync(first.file, '')
+    const second = new SettingsStore(other)
+    expect(second.load().gpuAcceleration).toBe(true)
+    expect(second.takeNotice()).toBeUndefined()
+    rmSync(other, { recursive: true, force: true })
   } finally {
     rmSync(directory, { recursive: true, force: true })
   }

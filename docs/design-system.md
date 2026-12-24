@@ -46,6 +46,16 @@ something new, add it to `system.css` with a name that says what it is for, then
 | Section | `.section`, `.section-top` | a heading, with something at its end |
 | State | `.source-state` | nothing here, did not work |
 | Bone | `.bone` | the shape of what is loading |
+| Waiting page | `.page-waiting` | a page of the reader that is on its way: a dark sheet with its number, or why it did not come |
+| Menu | `components/PopMenu.tsx` | a few choices at a button, or where the right mouse button was pressed |
 | Strip | `.strip` > `.panel` | choosing one of several places by its picture |
+| Menu | `.page-menu` | what can be done with the page under the mouse |
 
-A work card is `components/WorkCard.tsx`; do not draw another one.
+A work card is `components/WorkCard.tsx`; do not draw another one. A cover from a site is `components/SitePicture.tsx`,
+which asks for a fitting size and stops loading when it leaves the page.
+
+## Light mode
+
+On a PC with little to spare the root element carries `data-light` and `styles/light.css` takes away soft shadows, filters and
+movement. It works by itself for everything that uses `--quick`, `--move` and `--settle` and for every `box-shadow`; a line
+drawn with `box-shadow` has to be named there to stay. Movement made in code asks `prefersReducedMotion()`.

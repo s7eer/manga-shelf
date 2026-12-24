@@ -1,24 +1,35 @@
-/** What is being read, by name: a work is the same work on every site and in the library. */
+/** What is being read, by name: a work is the same work on every site and in the library. A novel is not its manga. */
 import { useMemo } from 'react'
+import { isNovel } from '../../../shared/kinds'
 import type { Chapter, Progress, Series } from '../../../shared/types'
+import { nextUp, type NextUp } from '../../../shared/next-up'
 import { nameKey } from '../../../shared/title-key'
 import { useLibrary } from '../state/library'
 
-export interface Reading { series: Series; chapter: Chapter; progress: Progress }
+export interface Reading {
+  series: Series
+  chapter: Chapter
+  progress: Progress
+  /** Where reading goes on: there, or in the chapter after it. */
+  next: NextUp
+}
 
-export function useReading(): { of(title: string): Reading | undefined; onSites: Reading[] } {
+const workName = (title: string, novel: boolean): string => `${nameKey(title)}${novel ? ' novel' : ''}`
+
+export function useReading(): { of(title: string, novel?: boolean): Reading | undefined; onSites: Reading[] } {
   const { library } = useLibrary()
   return useMemo(() => {
     const all = library.series.flatMap((series): Reading[] => {
       const progress = library.progress[series.id]
       const chapter = progress && series.chapters.find((entry) => entry.key === progress.chapterKey)
-      return chapter ? [{ series, chapter, progress }] : []
+      const next = chapter && nextUp(series, progress, new Set(library.read[series.id]))
+      return next ? [{ series, chapter, progress, next }] : []
     }).sort((a, b) => b.progress.updatedAt - a.progress.updatedAt)
     const byName = new Map<string, Reading>()
     for (const entry of all) {
-      const key = nameKey(entry.series.title)
+      const key = nameKey(entry.series.title) && workName(entry.series.title, isNovel(entry.series))
       if (key && !byName.has(key)) byName.set(key, entry)
     }
-    return { of: (title: string) => byName.get(nameKey(title)), onSites: all.filter((entry) => entry.series.web) }
-  }, [library.series, library.progress])
+    return { of: (title: string, novel = false) => byName.get(workName(title, novel)), onSites: all.filter((entry) => entry.series.web) }
+  }, [library.series, library.progress, library.read])
 }

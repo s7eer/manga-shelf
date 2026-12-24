@@ -19,6 +19,7 @@ export type LookupErrorCode =
   | 'no-client-id'
   | 'human-check'
   | 'porn'
+  | 'locked'
 
 export type LookupResult<T> = { ok: true; value: T } | { ok: false; error: LookupErrorCode; message: string }
 
@@ -89,7 +90,8 @@ const MESSAGES: Record<LookupErrorCode, string> = {
   unauthorized: 'AniList did not accept the saved login. Connect AniList again in Settings.',
   'no-client-id': 'Add your AniList app client ID in Settings first — it only takes a minute.',
   'human-check': 'This site asks visitors to prove they are human, so Manga Shelf can’t read it. Open it in your browser instead.',
-  porn: 'This work is pornographic, so Manga Shelf doesn’t open it.'
+  porn: 'This work is pornographic, so Manga Shelf doesn’t open it.',
+  locked: 'This chapter is locked on its site. It may need an account there, or open later.'
 }
 
 export const lookupMessage = (code: LookupErrorCode): string => MESSAGES[code]

@@ -19,6 +19,8 @@ interface SourceDownloadsContextValue {
   panelOpen: boolean
   setPanelOpen(open: boolean): void
   cancel(id: string): Promise<void>
+  /** Try failed downloads again. */
+  retry(ids: string[]): Promise<void>
 }
 
 const SourceDownloadsContext = createContext<SourceDownloadsContextValue | null>(null)
@@ -42,6 +44,14 @@ export function SourceDownloadsProvider({ children }: { children: ReactNode }) {
     }
   }, [])
 
+  const retry = useCallback(async (ids: string[]) => {
+    try {
+      await window.mangaShelf.retrySourceDownloads(ids)
+    } catch (error) {
+      console.warn('Could not try the download again', error)
+    }
+  }, [])
+
   const active = useMemo(() => jobs.filter(isActiveSourceDownload), [jobs])
   const busyFor = useCallback(
     (chapterUrl: string) => jobs.some((job) => job.chapterUrl === chapterUrl && isActiveSourceDownload(job)),
@@ -49,8 +59,8 @@ export function SourceDownloadsProvider({ children }: { children: ReactNode }) {
   )
 
   const value = useMemo<SourceDownloadsContextValue>(
-    () => ({ jobs, active, busyFor, panelOpen, setPanelOpen, cancel }),
-    [jobs, active, busyFor, panelOpen, cancel]
+    () => ({ jobs, active, busyFor, panelOpen, setPanelOpen, cancel, retry }),
+    [jobs, active, busyFor, panelOpen, cancel, retry]
   )
   return <SourceDownloadsContext.Provider value={value}>{children}</SourceDownloadsContext.Provider>
 }

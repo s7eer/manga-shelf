@@ -15,6 +15,11 @@ export const KIND_NAMES: Record<WorkKind, string> = {
   manga: 'Manga', manhwa: 'Manhwa', manhua: 'Manhua', comic: 'Comics', novel: 'Novels'
 }
 
+/** One work's kind in a word: on its card, and where the person chooses it. */
+export const KIND_WORD: Record<WorkKind, string> = {
+  manga: 'Manga', manhwa: 'Manhwa', manhua: 'Manhua', comic: 'Comic', novel: 'Novel'
+}
+
 /**
  * Who said so, the surest first: the person, the file itself (an e-book is a
  * novel), the site it is read from, AniList, MangaDex, or the look of its pages.
@@ -81,6 +86,10 @@ export const kindFromWords = (label: string): WorkKind | null => WORDS.find(([wo
  */
 export const kindFromSite = (kind: WorkKind | null | undefined): KnownKind | null =>
   kind && kind !== 'manga' ? { kind, from: 'site' } : null
+
+/** The same for a work's page on a site. MangaDex says the language a work was written in, so its "manga" does count. */
+export const kindFromPage = (page: { sourceId: string; kind?: WorkKind }): KnownKind | null =>
+  page.sourceId === 'mangadex' && page.kind ? { kind: page.kind, from: 'mangadex' } : kindFromSite(page.kind)
 
 /** AniList: countryOfOrigin and format. */
 export function kindFromCountry(country: string | null | undefined, format?: string | null): WorkKind | null {

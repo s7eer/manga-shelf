@@ -1,0 +1,31 @@
+/* ---------- Light mode ----------
+   For a PC that has little to spare (shared/light-mode.ts decides, Settings can too). Without a graphics card every
+   blurred shadow, filter and moving thing is worked out by the processor, over and over while something moves near it.
+   What tells something stays: words, colours, thin outlines, and small marks that show that work is going on.
+   Loaded last. */
+
+/* Every ordinary movement takes one of these three lengths. The code asks isLight() for the ones it makes itself. */
+:root[data-light] { --quick: 0s; --move: 0s; --settle: 0s; }
+
+/* No soft shadows. The named ones draw a thin line, not a shadow. */
+[data-light] :not(.mark, .panel, .book-spine, .page-scrubber-tick, .source-state) { box-shadow: none !important; }
+[data-light] :is(.cover-name, .following-fallback, .source-cover-name) { text-shadow: none; }
+[data-light] .panel-art img { filter: none; opacity: .45; }
+[data-light] .panel[aria-pressed="true"] .panel-art img { opacity: 1; }
+
+/* A cover under the mouse gets a line around it, and stays flat. */
+[data-light] :is(.work:hover .work-cover, .book:hover .book-body, .series-card:hover) { transform: none; }
+[data-light] :is(.work:hover .work-cover, .book:hover .book-cover) { outline: 2px solid var(--muted); }
+[data-light] :is(.book:hover + .book, .book:has(+ .book:hover)) { translate: none; }
+[data-light] :is(.book-glare, .book:hover .book-pages, .book:hover .book-spine) { visibility: hidden; }
+/* The open book on Home lies still. */
+[data-light] .hero-leaf.is-turning { transform: rotateY(8deg) !important; }
+[data-light] .is-ltr .hero-leaf.is-turning { transform: rotateY(-8deg) !important; }
+
+/* What is loading keeps its shape without a shine running over it. */
+[data-light] :is(.bone, .skeleton-block, .skeleton-line) { animation: none; background: var(--raised); }
+[data-light] :is(.enhance-chip, .dl-status, .translate-button)::before,
+[data-light] .translate-button::after { animation: none; }
+[data-light] .dl-bar.is-indeterminate > span { animation: none; width: 100%; opacity: .45; }
+/* A small wheel goes on turning, in steps. */
+[data-light] :is(.spinner, .site-step-mark) { animation-timing-function: steps(8); }

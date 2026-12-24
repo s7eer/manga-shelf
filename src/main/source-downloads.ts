@@ -1,23 +1,37 @@
 /**
  * Chapter download queue for web sources. Each job fetches the chapter's page
  * images through the source's connector and writes them as a plain image-folder
- * chapter — <root>/<Series>/<Chapter N - title>/001.jpg, … — so the existing
- * download watcher imports it into the library exactly like any other download.
+ * chapter: <root>/<Series>/<Chapter N - title>/001.jpg, …
+ *
+ * A chapter appears whole or not at all. Its pages are collected in a hidden
+ * folder beside it (<Series>/.part-<job>), each one is checked to be a picture,
+ * and only then the folder gets its name. A failed or interrupted download keeps
+ * that folder, so trying again fetches only what is missing. A folder the app did
+ * not make is never written into and never deleted.
  *
  * The queue lives in userData so the downloads list survives a restart; a job
- * that was running when the app closed is resumed as queued (every page is
- * rewritten, which is harmless).
+ * that was running when the app closed goes on where it stopped.
  */
 import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync, promises as fsp } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { isSourceId, type SourceDownloadJobState, type SourceDownloadRequest, type SourceId } from '../shared/sources'
-import { formatNumber, parseDownloadChapterName } from '../shared/scan-rules'
+import { readChapterName } from '../shared/chapter-name'
+import { formatNumber, parseDownloadChapterName, sortPageNames } from '../shared/scan-rules'
+import { textHash } from '../shared/text-hash'
+import type { LookupErrorCode } from '../shared/online'
+import { LookupError } from './lookup'
+import { PICTURE_ENDINGS, pictureKind } from './picture-kind'
+import { NOTE, notedPages, type ChapterNote, type SavedChapters } from './saved-chapters'
 import { safeFolderName } from './upscale-jobs'
 
 const JOBS_VERSION = 1
-/** Finished and failed jobs kept in the list. */
-const MAX_JOBS = 30
+/** Finished jobs kept in the list (what is on disk is known by saved-chapters.ts). */
+const MAX_DONE = 30
+/** Failed ones wait to be tried again: far more than anybody looks at, but not without end. */
+const MAX_FAILED = 1000
+/** After this many chapters of a site failed one after the other for the site's own reasons, it is left alone. */
+const PATIENCE = 3
 const MAX_PAGES = 2000
 /** Chapter pages download this many at a time; files keep their fixed names. */
 const DOWNLOAD_CONCURRENCY = 4
@@ -29,6 +43,10 @@ export interface StoredSourceDownloadJob extends SourceDownloadJobState {
   number: number | null
   /** Largest real chapter number of the work; specials get numbers above it. */
   maxRealNumber: number
+  /** Number of the chapter a special comes after. */
+  after?: number
+  /** The hidden folder with the pages that arrived so far. */
+  part?: string
 }
 
 export interface SourceDownloadManagerOptions {
@@ -38,10 +56,16 @@ export interface SourceDownloadManagerOptions {
   getRoot: () => string | null
   /** Image URLs of a chapter, in reading order. */
   chapterPages: (sourceId: SourceId, chapterUrl: string) => Promise<
-    { ok: true; images: string[] } | { ok: false; message: string }
+    { ok: true; images: string[] } | { ok: false; message: string; error?: LookupErrorCode }
   >
   /** One image through its connector; null when the host is unknown. May throw. */
   fetchImage: (url: string) => Promise<{ bytes: Uint8Array; contentType: string } | null>
+  /** The text of a novel's chapter, kept by the app itself; absent for a site of pictures. */
+  saveText?: (sourceId: SourceId, chapterUrl: string) => Promise<{ ok: true } | { ok: false; message: string; error?: LookupErrorCode }> | null
+  /** The list of chapters on disk: finished ones are added to it. */
+  saved?: SavedChapters
+  /** Moves an older copy of a chapter out of the way (the Recycle Bin). */
+  discard?: (folder: string) => Promise<void>
   onJobs?: (jobs: SourceDownloadJobState[]) => void
 }
 
@@ -50,6 +74,17 @@ class CancelledError extends Error {
     super('The download was cancelled.')
   }
 }
+
+/** The site did not hand out the chapter, and said why. */
+class RefusedError extends Error {
+  constructor(message: string, readonly code: LookupErrorCode | undefined) {
+    super(message)
+  }
+}
+
+/** The site is down, busy or closed to the app: the next chapter would fare no better. */
+const siteInTrouble = (error: unknown): boolean =>
+  (error instanceof LookupError || error instanceof RefusedError) && ['offline', 'timeout', 'rate-limited', 'human-check', 'server'].includes(error.code ?? '')
 
 /* ------------------------------------------------------------------ */
 /* Pure helpers (unit-tested)                                         */
@@ -63,43 +98,60 @@ export function smallHash(text: string): number {
   return hash
 }
 
-const EXTENSION_FOR_MIME: Record<string, string> = {
-  'image/jpeg': '.jpg',
-  'image/png': '.png',
-  'image/webp': '.webp',
-  'image/gif': '.gif',
-  'image/avif': '.avif'
-}
-
-/** A page file extension for a content type; anything else is written as .jpg. */
-export function extensionForContentType(contentType: string): string {
-  const mime = contentType.split(';')[0].trim().toLowerCase()
-  return EXTENSION_FOR_MIME[mime] ?? '.jpg'
-}
-
 /**
  * The folder name for a downloaded chapter. It must parse with
  * parseDownloadChapterName so the download watcher recognises it:
- *  - a title that already parses ("Chapter 1044") is used as-is;
- *  - a numbered chapter becomes "Chapter 354 - title" (a leading copy of the
- *    number in the title is dropped);
- *  - a special chapter (no number on the site) gets a stable synthetic number
- *    just above every real chapter number, so it never collides with one.
+ *  - a title that says the chapter's own number ("Chapter 1044") is used as-is;
+ *  - any other numbered chapter becomes "Chapter 354 - title" (a leading copy of
+ *    the number is dropped). "828 - 1 & 2" is chapter 828, not chapter 1;
+ *  - a special chapter (no number on the site) gets a stable number just above
+ *    the chapter it comes `after`, or above every real chapter when that is not
+ *    known, so it never collides with one.
  */
-export function chapterFolderName(chapterTitle: string, number: number | null, maxRealNumber: number): string {
+export function chapterFolderName(chapterTitle: string, number: number | null, maxRealNumber: number, after?: number): string {
   const title = chapterTitle.replace(ILLEGAL_FOLDER_CHARS, ' ').replace(/\s+/g, ' ').trim()
-  if (title && parseDownloadChapterName(title) !== null) return title.slice(0, 150).replace(/[. ]+$/, '')
+  const cut = (name: string): string => name.slice(0, 150).replace(/[. ]+$/, '')
+  // A title is only used as it is when it says "Chapter" itself, with the number the site gives.
+  const said = readChapterName(title)
+  if (said.said && !said.special && said.number !== null && (number === null || said.number === number)) return cut(title)
   let suffix = title
-  if (number != null && number > 0) {
-    // Drop a leading copy of the number ("354 - مشروع" -> "مشروع").
-    const leading = new RegExp(String.raw`^\s*${String(number).replace(/\./g, '\\.')}\s*[-–—]?\s*`)
+  if (number != null && number >= 0) {
+    // Drop a leading copy of the number ("354 - مشروع" -> "مشروع"); "0B - …" keeps its letter.
+    const leading = new RegExp(String.raw`^\s*${String(number).replace(/\./g, '\\.')}(?![\p{L}\p{N}])\s*[-–—]?\s*`, 'u')
     suffix = title.replace(leading, '').trim()
-    const name = `Chapter ${formatNumber(number)}${suffix ? ` - ${suffix}` : ''}`
-    return name.slice(0, 150).replace(/[. ]+$/, '')
+    const name = cut(`Chapter ${formatNumber(number)}${suffix ? ` - ${suffix}` : ''}`)
+    // "Chapter 83 - Vol2 Ch3" would be read as chapter 3: then the number stands alone.
+    const read = parseDownloadChapterName(name)
+    return read && read.number !== number ? `Chapter ${formatNumber(number)}` : name
   }
-  const synthetic = maxRealNumber + (smallHash(chapterTitle) % 400 + 1) / 1000
-  const name = `Chapter ${formatNumber(synthetic)}${suffix ? ` - ${suffix}` : ''}`
-  return name.slice(0, 150).replace(/[. ]+$/, '')
+  const synthetic = (after ?? maxRealNumber) + (smallHash(chapterTitle) % 400 + 1) / 1000
+  return cut(`Chapter ${formatNumber(Number(synthetic.toFixed(3)))}${suffix ? ` - ${suffix}` : ''}`)
+}
+
+/** What went wrong, in words for a person. */
+export function downloadProblem(error: unknown): string {
+  if (error instanceof LookupError) {
+    switch (error.code) {
+      case 'offline': return 'The connection broke off.'
+      case 'timeout': return 'The site took too long to answer.'
+      case 'not-found': return 'A page of this chapter is gone from the site.'
+      case 'rate-limited': return 'The site asked for a pause. Try again in a few minutes.'
+      case 'human-check': return 'The site asks visitors to prove they are human, so its chapters cannot be downloaded.'
+      case 'locked': return 'This chapter is locked on its site.'
+      default: return 'The site had a problem answering.'
+    }
+  }
+  const code = (error as NodeJS.ErrnoException | null)?.code
+  if (code === 'ENOSPC') return 'The drive with your download folder is full.'
+  if (code === 'EACCES' || code === 'EPERM' || code === 'EROFS') return 'Manga Shelf may not write into your download folder.'
+  if (code === 'ENOENT') return 'Your download folder is not there. Reconnect its drive or choose another folder.'
+  return error instanceof Error && /\s/.test(error.message) ? error.message : 'The download stopped. Try again.'
+}
+
+/** The same page under another address: MangaDex hands out a new server and token every time. */
+const samePicture = (a: string, b: string): boolean => {
+  const tail = (url: string): string => { try { return new URL(url).pathname.split('/').slice(-2).join('/') } catch { return url } }
+  return a === b || tail(a) === tail(b)
 }
 
 /** Accept anything and return only well-formed jobs; a running job resumes as queued. */
@@ -126,7 +178,7 @@ export function normalizeDownloadJobs(raw: unknown): StoredSourceDownloadJob[] {
     if (!seriesTitle || !chapterUrl) continue
     const rawStatus = item.status
     if (rawStatus !== 'queued' && rawStatus !== 'running' && rawStatus !== 'done' && rawStatus !== 'error') continue
-    // A job interrupted by a restart starts over from page 1.
+    // A job interrupted by a restart is queued again; the pages it has are still in its folder.
     const resumed = rawStatus === 'running'
     const status = resumed ? 'queued' : rawStatus
     const now = Date.now()
@@ -139,6 +191,10 @@ export function normalizeDownloadJobs(raw: unknown): StoredSourceDownloadJob[] {
       chapterUrl,
       number: typeof item.number === 'number' && Number.isFinite(item.number) ? item.number : null,
       maxRealNumber: num('maxRealNumber') ?? 0,
+      ...(num('after') !== undefined ? { after: num('after') } : {}),
+      ...(/^https?:\/\//i.test(text('workUrl')) ? { workUrl: text('workUrl') } : {}),
+      // Only a folder of this very job: a changed file must not make the app delete another one.
+      ...(text('part').endsWith(`.part-${id}`) ? { part: text('part') } : {}),
       pagesTotal: resumed ? null : num('pagesTotal') ?? null,
       pagesDone: resumed ? 0 : Math.max(0, Math.round(num('pagesDone') ?? 0)),
       folder: status === 'done' ? text('folder') || null : null,
@@ -151,12 +207,11 @@ export function normalizeDownloadJobs(raw: unknown): StoredSourceDownloadJob[] {
   return trimFinished(jobs)
 }
 
-/** Keep the newest MAX_JOBS finished or failed jobs; waiting and running ones are never dropped. */
+/** Keep the newest finished jobs, and failed ones until somebody tried them again; waiting and running ones are never dropped. */
 function trimFinished(jobs: StoredSourceDownloadJob[]): StoredSourceDownloadJob[] {
-  const terminal = jobs.filter((job) => job.status === 'done' || job.status === 'error')
-  if (terminal.length <= MAX_JOBS) return jobs
-  const remove = new Set(terminal.slice(0, terminal.length - MAX_JOBS).map((job) => job.id))
-  return jobs.filter((job) => !remove.has(job.id))
+  const oldest = (status: 'done' | 'error', most: number): string[] => jobs.filter((job) => job.status === status).slice(0, -most).map((job) => job.id)
+  const remove = new Set([...oldest('done', MAX_DONE), ...oldest('error', MAX_FAILED)])
+  return remove.size ? jobs.filter((job) => !remove.has(job.id)) : jobs
 }
 
 function publicJob(job: StoredSourceDownloadJob): SourceDownloadJobState {
@@ -170,9 +225,24 @@ function publicJob(job: StoredSourceDownloadJob): SourceDownloadJobState {
     pagesTotal: job.pagesTotal,
     pagesDone: job.pagesDone,
     folder: job.folder,
+    ...(job.workUrl ? { workUrl: job.workUrl } : {}),
     error: job.error,
     createdAt: job.createdAt,
     updatedAt: job.updatedAt
+  }
+}
+
+const pause = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms))
+
+/** Windows holds a fresh file for a moment (virus scanner, indexer): a rename is tried a few times. */
+async function renamePatiently(from: string, to: string): Promise<void> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await fsp.rename(from, to)
+    } catch (error) {
+      if (attempt >= 5) throw error
+      await pause(150 * (attempt + 1))
+    }
   }
 }
 
@@ -186,9 +256,11 @@ export class SourceDownloadManager {
   private active: StoredSourceDownloadJob | null = null
   private processing = false
   private started = false
+  private quitting = false
   private readonly cancelRequested = new Set<string>()
+  /** Chapters of a site that failed one after the other because of the site. */
+  private readonly troubles = new Map<SourceId, number>()
   private readonly controllers = new Map<string, AbortController>()
-  private persistTimer: NodeJS.Timeout | undefined
   private broadcastTimer: NodeJS.Timeout | undefined
 
   constructor(options: SourceDownloadManagerOptions) {
@@ -226,11 +298,27 @@ export class SourceDownloadManager {
 
   /** Queue one chapter. A queued/running duplicate of the same chapter is not added twice. */
   async enqueue(request: SourceDownloadRequest): Promise<SourceDownloadJobState> {
+    const { job } = this.add(request)
+    this.changed()
+    return publicJob(job)
+  }
+
+  /** Queue many chapters in one go (the list is written and sent once); answers how many wait now that did not before. */
+  enqueueAll(requests: SourceDownloadRequest[]): number {
+    const added = requests.filter((request) => this.add(request).fresh).length
+    if (added > 0) this.changed()
+    return added
+  }
+
+  private add(request: SourceDownloadRequest): { job: StoredSourceDownloadJob; fresh: boolean } {
     if (!request.chapterUrl || !/^https?:\/\//i.test(request.chapterUrl)) throw new Error('This chapter could not be found.')
-    const existing = this.jobs.find(
-      (job) => job.chapterUrl === request.chapterUrl && (job.status === 'queued' || job.status === 'running')
-    )
-    if (existing) return publicJob(existing)
+    const existing = this.jobs.find((job) => job.chapterUrl === request.chapterUrl && job.status !== 'done')
+    if (existing) {
+      // One line for each chapter: what failed before is tried again, not listed twice.
+      const failed = existing.status === 'error'
+      if (failed) this.again(existing)
+      return { job: existing, fresh: failed }
+    }
     const stamp = Date.now()
     const job: StoredSourceDownloadJob = {
       id: randomUUID(),
@@ -240,6 +328,8 @@ export class SourceDownloadManager {
       chapterUrl: request.chapterUrl,
       number: request.number,
       maxRealNumber: Math.max(0, request.maxRealNumber),
+      ...(request.after !== undefined ? { after: request.after } : {}),
+      ...(request.workUrl ? { workUrl: request.workUrl } : {}),
       status: 'queued',
       pagesTotal: null,
       pagesDone: 0,
@@ -249,29 +339,71 @@ export class SourceDownloadManager {
       updatedAt: stamp
     }
     this.jobs.push(job)
+    return { job, fresh: true }
+  }
+
+  /** The list changed: tidy it, keep it, show it, and go on with the next chapter. */
+  private changed(): void {
     this.trim()
     this.persistNow()
     this.broadcastNow()
     this.pump()
-    return publicJob(job)
   }
 
-  /** Cancel a queued or running job; a running job removes its partial folder. */
+  private again(job: StoredSourceDownloadJob): void {
+    this.troubles.delete(job.sourceId)
+    job.status = 'queued'
+    job.error = null
+    job.updatedAt = Date.now()
+  }
+
+  /** Try failed downloads again; the pages that arrived are kept. Answers how many wait now. */
+  retry(ids: readonly string[]): number {
+    const wanted = new Set(ids)
+    const failed = this.jobs.filter((job) => job.status === 'error' && wanted.has(job.id))
+    for (const job of failed) this.again(job)
+    if (failed.length) this.changed()
+    return failed.length
+  }
+
+  /**
+   * A site that is down, or that wants a pause, is not asked for a hundred more
+   * chapters: those say so, and are there to be tried again.
+   */
+  private leaveAlone(sourceId: SourceId): void {
+    this.troubles.delete(sourceId)
+    for (const job of this.jobs) {
+      if (job.sourceId !== sourceId || job.status !== 'queued') continue
+      job.status = 'error'
+      job.error = `Not tried: the ${PATIENCE} chapters before it failed too.`
+      job.updatedAt = Date.now()
+    }
+  }
+
+  /** Cancel a queued or running job, or drop a failed one; the pages collected so far are removed. */
   cancel(id: string): boolean {
     const job = this.jobs.find((item) => item.id === id)
-    if (!job || job.status === 'done' || job.status === 'error') return false
-    this.cancelRequested.add(id)
-    this.controllers.get(id)?.abort()
-    if (this.active?.id !== id) {
-      this.jobs = this.jobs.filter((item) => item.id !== id)
-      this.persistNow()
-      this.broadcastNow()
+    if (!job || job.status === 'done') return false
+    if (this.active?.id === id) {
+      this.cancelRequested.add(id)
+      this.controllers.get(id)?.abort()
+      return true
     }
+    this.jobs = this.jobs.filter((item) => item.id !== id)
+    this.dropPart(job)
+    this.persistNow()
+    this.broadcastNow()
     return true
   }
 
-  /** App is quitting: stop the active page and leave the job queued so the next launch resumes it. */
+  /** Remove the hidden folder of a job. Never anything else. */
+  private dropPart(job: StoredSourceDownloadJob): void {
+    if (job.part?.endsWith(`.part-${job.id}`)) void fsp.rm(job.part, { recursive: true, force: true }).catch(() => undefined)
+  }
+
+  /** App is quitting: stop the active page and leave the job queued so the next launch goes on with it. */
   quit(): void {
+    this.quitting = true
     for (const controller of this.controllers.values()) controller.abort()
     if (this.active && this.active.status === 'running') {
       this.active.status = 'queued'
@@ -283,11 +415,13 @@ export class SourceDownloadManager {
   }
 
   private trim(): void {
-    this.jobs = trimFinished(this.jobs)
+    const kept = trimFinished(this.jobs)
+    if (kept.length < this.jobs.length) for (const job of this.jobs) if (!kept.includes(job)) this.dropPart(job)
+    this.jobs = kept
   }
 
   private pump(): void {
-    if (!this.started || this.processing || this.active) return
+    if (!this.started || this.quitting || this.processing || this.active) return
     const next = this.jobs.find((job) => job.status === 'queued')
     if (!next) return
     this.active = next
@@ -297,8 +431,6 @@ export class SourceDownloadManager {
       .finally(() => {
         this.active = null
         this.processing = false
-        this.persistNow()
-        this.broadcastNow()
         this.pump()
       })
   }
@@ -306,107 +438,172 @@ export class SourceDownloadManager {
   private async run(job: StoredSourceDownloadJob): Promise<void> {
     const controller = new AbortController()
     this.controllers.set(job.id, controller)
-    let chapterDir: string | null = null
-    let removed = false
     try {
       job.status = 'running'
       job.error = null
       job.pagesDone = 0
-      job.updatedAt = Date.now()
-      this.persistNow()
-      this.broadcastNow()
-
-      const root = this.options.getRoot()
-      if (!root) throw new Error('Choose a download folder first (Settings → Web downloads).')
-      const result = await this.options.chapterPages(job.sourceId, job.chapterUrl)
-      if (controller.signal.aborted) throw new CancelledError()
-      if (!result.ok) throw new Error(result.message)
-      const images = result.images.slice(0, MAX_PAGES)
-      if (!images.length) throw new Error('This chapter has no pages.')
-      job.pagesTotal = images.length
+      job.pagesTotal = null
       job.updatedAt = Date.now()
       this.broadcastNow()
 
-      chapterDir = join(
-        resolve(root),
-        safeFolderName(job.seriesTitle, 'Series'),
-        chapterFolderName(job.chapterTitle, job.number, job.maxRealNumber)
-      )
-      const folder = chapterDir
-      await fsp.mkdir(folder, { recursive: true })
-
-      // Pages download a few at a time (the connector's image pool caps the
-      // real parallelism); each file keeps its fixed index name, so the folder
-      // ends up identical to a serial download, just faster.
-      let nextIndex = 0
-      let failure: Error | null = null
-      const worker = async (): Promise<void> => {
-        while (!failure) {
-          const index = nextIndex++
-          if (index >= images.length) return
-          if (controller.signal.aborted) throw new CancelledError()
-          const image = await this.options.fetchImage(images[index])
-          if (!image || !image.bytes.length) {
-            failure = new Error(`Page ${index + 1} could not be downloaded.`)
-            return
-          }
-          const target = join(folder, `${String(index + 1).padStart(3, '0')}${extensionForContentType(image.contentType)}`)
-          await fsp.writeFile(target, image.bytes)
-          job.pagesDone++
-          job.updatedAt = Date.now()
-          this.scheduleBroadcast()
-          this.schedulePersist()
-        }
-      }
-      const results = await Promise.allSettled(
-        Array.from({ length: Math.min(DOWNLOAD_CONCURRENCY, images.length) }, worker)
-      )
-      const rejected = results.find((result) => result.status === 'rejected')
-      if (rejected) throw rejected.reason
-      if (failure) throw failure
-      if (controller.signal.aborted) throw new CancelledError()
-
-      job.status = 'done'
-      job.folder = chapterDir
-      job.pagesDone = images.length
-      job.pagesTotal = images.length
-      job.updatedAt = Date.now()
-    } catch (error) {
-      if (error instanceof CancelledError) {
-        removed = true
+      const text = this.options.saveText?.(job.sourceId, job.chapterUrl)
+      if (text) {
+        const result = await text
+        if (controller.signal.aborted) throw new CancelledError()
+        if (!result.ok) throw new RefusedError(result.message, result.error)
+        job.folder = null
       } else {
+        job.folder = await this.savePages(job, controller.signal)
+        delete job.part
+      }
+      job.status = 'done'
+      this.troubles.delete(job.sourceId)
+      if (job.workUrl) this.options.saved?.add({ sourceId: job.sourceId, workUrl: job.workUrl, chapterUrl: job.chapterUrl, folder: job.folder })
+    } catch (error) {
+      if (!(error instanceof CancelledError)) {
         job.status = 'error'
-        job.error = error instanceof Error ? error.message : String(error)
-        job.updatedAt = Date.now()
+        job.error = downloadProblem(error)
+        const failed = siteInTrouble(error) ? (this.troubles.get(job.sourceId) ?? 0) + 1 : 0
+        this.troubles.set(job.sourceId, failed)
+        if (failed >= PATIENCE) this.leaveAlone(job.sourceId)
       }
     } finally {
+      job.updatedAt = Date.now()
       this.controllers.delete(job.id)
-      if (this.cancelRequested.delete(job.id) && job.status !== 'done') removed = true
-      if (removed) {
+      if (this.cancelRequested.delete(job.id) && job.status !== 'done') {
         this.jobs = this.jobs.filter((item) => item.id !== job.id)
-        if (chapterDir) await fsp.rm(chapterDir, { recursive: true, force: true }).catch(() => {})
+        this.dropPart(job)
+      } else if (job.status === 'running') {
+        // Stopped because the app is closing: the next start goes on with it.
+        job.status = 'queued'
       }
+      this.trim()
       this.persistNow()
       this.broadcastNow()
     }
   }
 
-  private schedulePersist(): void {
-    clearTimeout(this.persistTimer)
-    this.persistTimer = setTimeout(() => {
-      this.persistTimer = undefined
-      this.persistNow()
-    }, 500)
-    this.persistTimer.unref?.()
+  /** Collect a chapter's pages in the hidden folder, then give it its name. Answers with the folder. */
+  private async savePages(job: StoredSourceDownloadJob, signal: AbortSignal): Promise<string> {
+    const root = this.options.getRoot()
+    if (!root) throw new Error('Choose a download folder first (Settings → Web downloads).')
+    this.options.saved?.close(job.chapterUrl)
+    const result = await this.options.chapterPages(job.sourceId, job.chapterUrl)
+    if (signal.aborted) throw new CancelledError()
+    if (!result.ok) throw new RefusedError(result.message, result.error)
+    const images = result.images.slice(0, MAX_PAGES)
+    if (!images.length) throw new Error('This chapter has no pages. It may be locked on the site.')
+    job.pagesTotal = images.length
+    job.updatedAt = Date.now()
+    this.broadcastNow()
+
+    // Made again when it was deleted. When its whole drive is away, this fails and says so.
+    await fsp.mkdir(resolve(root), { recursive: true })
+    const series = this.seriesFolder(resolve(root), job)
+    const part = job.part && resolve(job.part, '..') === series ? job.part : join(series, `.part-${job.id}`)
+    job.part = part
+    const have = await this.keptPages(part, images)
+    if (!have.size) await fsp.rm(part, { recursive: true, force: true })
+    await fsp.mkdir(part, { recursive: true })
+    const note: ChapterNote = { version: 1, sourceId: job.sourceId, workUrl: job.workUrl ?? '', workTitle: job.seriesTitle, chapterUrl: job.chapterUrl, chapterTitle: job.chapterTitle, pages: images }
+    await fsp.writeFile(join(part, NOTE), JSON.stringify(note), 'utf8')
+    this.persistNow()
+    job.pagesDone = have.size
+
+    // Pages download a few at a time (the connector's image pool caps the real
+    // parallelism); each file keeps its fixed index name, so the order is right.
+    let nextIndex = 0
+    let failure: unknown = null
+    const worker = async (): Promise<void> => {
+      while (failure === null) {
+        const index = nextIndex++
+        if (index >= images.length) return
+        if (have.has(index)) continue
+        if (signal.aborted) throw new CancelledError()
+        try {
+          await this.savePage(images[index], index, part)
+        } catch (error) {
+          failure ??= error
+          return
+        }
+        job.pagesDone++
+        job.updatedAt = Date.now()
+        this.scheduleBroadcast()
+      }
+    }
+    const results = await Promise.allSettled(Array.from({ length: Math.min(DOWNLOAD_CONCURRENCY, images.length) }, worker))
+    if (signal.aborted) throw new CancelledError()
+    const rejected = results.find((entry) => entry.status === 'rejected')
+    if (rejected) throw rejected.reason
+    if (failure !== null) throw failure
+
+    // Without a work to belong to, the chapter is a plain folder of pictures.
+    if (!job.workUrl) await fsp.rm(join(part, NOTE), { force: true })
+    const { folder, older } = this.finalFolder(series, job)
+    if (older) await this.discard(folder)
+    await renamePatiently(part, folder)
+    job.pagesDone = images.length
+    return folder
+  }
+
+  private async savePage(url: string, index: number, part: string): Promise<void> {
+    const image = await this.options.fetchImage(url)
+    if (!image || !image.bytes.length) throw new Error(`Page ${index + 1} could not be downloaded.`)
+    const kind = pictureKind(image.bytes)
+    if (!kind) throw new Error(`The site sent something else than a picture for page ${index + 1}. It may want a pause; try again in a few minutes.`)
+    const target = join(part, `${String(index + 1).padStart(3, '0')}${PICTURE_ENDINGS[kind]}`)
+    // Written under another name first: a page that was cut off never counts as one that is here.
+    await fsp.writeFile(`${target}.tmp`, image.bytes)
+    await fsp.rename(`${target}.tmp`, target)
+  }
+
+  /** The pages of an earlier try that are whole and still belong to this list of pages. */
+  private async keptPages(part: string, images: string[]): Promise<Set<number>> {
+    const have = new Set<number>()
+    const pages = await notedPages(part)
+    if (pages.length !== images.length || !pages.every((page, index) => samePicture(page, images[index]))) return have
+    const names = await fsp.readdir(part).catch(() => [] as string[])
+    for (const name of sortPageNames(names, (entry) => entry)) {
+      const match = /^(\d{3,})\.(?:jpg|png|webp|gif|avif)$/.exec(name)
+      if (match) have.add(Number(match[1]) - 1)
+    }
+    return have
+  }
+
+  /** The folder of the work. Two works never share one, also when their long names begin alike. */
+  private seriesFolder(root: string, job: StoredSourceDownloadJob): string {
+    const name = safeFolderName(job.seriesTitle, 'Series')
+    const folder = join(root, name)
+    if (!job.workUrl || !this.options.saved?.otherWorkIn(folder, job.workUrl)) return folder
+    return join(root, `${name.slice(0, 70).trim()} ${textHash(job.workUrl).slice(0, 4)}`)
+  }
+
+  /** The chapter's folder, and whether an older copy the app made itself is in it. */
+  private finalFolder(series: string, job: StoredSourceDownloadJob): { folder: string; older: boolean } {
+    const name = chapterFolderName(job.chapterTitle, job.number, job.maxRealNumber, job.after)
+    const mine = (folder: string): boolean => this.options.saved?.of(folder)?.chapterUrl === job.chapterUrl
+      || this.jobs.some((other) => other.id !== job.id && other.chapterUrl === job.chapterUrl && other.folder === folder)
+    for (let copy = 1; ; copy++) {
+      const folder = join(series, copy === 1 ? name : `${name} (${copy})`)
+      if (!existsSync(folder)) return { folder, older: false }
+      if (mine(folder)) return { folder, older: true }
+    }
+  }
+
+  private async discard(folder: string): Promise<void> {
+    try {
+      if (this.options.discard) return await this.options.discard(folder)
+    } catch (error) {
+      console.error('The older copy of a chapter could not be moved to the Recycle Bin', error)
+    }
+    await fsp.rm(folder, { recursive: true, force: true })
   }
 
   private persistNow(): void {
-    clearTimeout(this.persistTimer)
-    this.persistTimer = undefined
     try {
       mkdirSync(resolve(this.file, '..'), { recursive: true })
       const temp = `${this.file}.${process.pid}.tmp`
-      writeFileSync(temp, JSON.stringify({ version: JOBS_VERSION, jobs: this.jobs }, null, 1), 'utf8')
+      writeFileSync(temp, JSON.stringify({ version: JOBS_VERSION, jobs: this.jobs }), 'utf8')
       renameSync(temp, this.file)
     } catch (error) {
       try {
@@ -420,10 +617,11 @@ export class SourceDownloadManager {
 
   private scheduleBroadcast(): void {
     if (this.broadcastTimer) return
+    // The whole list is sent each time: a queue of a thousand chapters is sent about once a second.
     this.broadcastTimer = setTimeout(() => {
       this.broadcastTimer = undefined
       this.broadcastNow()
-    }, 120)
+    }, Math.min(1500, 120 + this.jobs.length))
     this.broadcastTimer.unref?.()
   }
 

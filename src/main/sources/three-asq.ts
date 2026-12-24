@@ -5,8 +5,10 @@
  *  - Catalog:   GET /manga/ (page 1) or /manga/page/{n}/ — the archive lists
  *               ~10 works per page (verified December 2026), each item has a
  *               <div class="post-title"> with an <a> to the work, and a
- *               <picture>/<source srcset> cover above it. Browse merges two
- *               site pages so every source shows the same 20 per UI page.
+ *               <picture>/<source srcset> cover above it. Below the title are the
+ *               two newest chapters with their time (.list-chapter). A team's badge
+ *               can stand in the title block before the work's own link. Browse merges
+ *               two site pages so every source shows the same 20 per UI page.
  *  - Search:    GET /?s={query}&post_type=wp-manga — same item markup.
  *  - Details:   GET /manga/{slug}/ — <h1> title, og:image cover, .genres-content,
  *               .summary__content description, .post-status items (الحالة).
@@ -21,15 +23,18 @@
  * The site rotates domains (3asq.online / .org / .com); all three serve the same
  * paths, so they are passed to BaseConnector as mirrors.
  */
+import { releaseTime } from '../../shared/release-time'
 import { LookupError } from '../lookup'
 import {
   allText,
   attr,
   BaseConnector,
   chapterNumberFromTitle,
+  coverSrcsetUrl,
   firstText,
   isRealImageUrl,
-  largestSrcsetUrl,
+  pageSizes,
+  statedSize,
   stripTags,
   type SourceConnectorOptions
 } from './base'
@@ -148,6 +153,7 @@ export class ThreeAsqConnector extends BaseConnector {
   async chapterPages(chapterUrl: string): Promise<SourceChapterPages> {
     const html = await this.get(chapterUrl)
     const images: string[] = []
+    const sizes: ReturnType<typeof statedSize>[] = []
     const seen = new Set<string>()
     for (const match of html.matchAll(/<img[^>]*>/g)) {
       const tag = match[0]
@@ -156,8 +162,9 @@ export class ThreeAsqConnector extends BaseConnector {
       if (!isRealImageUrl(url) || seen.has(url)) continue
       seen.add(url)
       images.push(url)
+      sizes.push(statedSize(attr(tag, 'width'), attr(tag, 'height')))
     }
-    return { chapterUrl, images }
+    return { chapterUrl, images, ...pageSizes(sizes) }
   }
 
   /**
@@ -213,45 +220,52 @@ export class ThreeAsqConnector extends BaseConnector {
   /** Catalog/search items: a post-title block with a link to the work. */
   private parseArchive(html: string, page: number): SourceListing {
     const items: SourceMangaSummary[] = []
-    for (const block of html.matchAll(/<div class="post-title[^"]*">([\s\S]*?)<\/div>/g)) {
-      const link = /<a href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/.exec(block[1])
-      if (!link) continue
-      const href = link[1].trim()
-      let path: string
-      try {
-        path = new URL(href, this.base || undefined).pathname
-      } catch {
-        continue
-      }
-      const segments = path.replace(/\/+$/, '').split('/')
-      // Work pages are /manga/{slug}/ — not the catalog root or its pagination.
-      if (segments.length !== 3 || segments[1] !== 'manga' || segments[2] === 'page') continue
-      const title = stripTags(link[2])
-      if (!title) continue
+    const blocks = [...html.matchAll(/<div class="post-title[^"]*">([\s\S]*?)<\/div>/g)]
+    blocks.forEach((block, index) => {
+      // Work pages are /manga/{slug}/ — not a team's badge, the catalog root or its pagination.
+      const link = [...block[1].matchAll(/<a href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/g)].find((candidate) => {
+        const slug = mangaSlug(this.absolute(candidate[1].trim()))
+        return slug !== null && slug !== 'page' && stripTags(candidate[2])
+      })
+      if (!link) return
+      const start = block.index + block[0].length
       items.push({
         sourceId: '3asq',
-        url: href,
-        title,
-        thumbnail: this.coverBefore(html, block.index ?? 0),
-        latestChapter: null
+        url: link[1].trim(),
+        title: stripTags(link[2]),
+        thumbnail: this.coverBefore(html, block.index),
+        ...this.latestIn(html.slice(start, Math.min(blocks[index + 1]?.index ?? html.length, start + 4000)))
       })
-    }
+    })
     return { items, hasMore: /<link rel="next"/.test(html), page }
+  }
+
+  private absolute(href: string): string {
+    try { return new URL(href, this.base || undefined).href } catch { return href }
+  }
+
+  /** The newest chapter under a title and when it came out ("15", "منذ 5 ساعات"). */
+  private latestIn(card: string): Pick<SourceMangaSummary, 'latestChapter' | 'latestAt'> {
+    const row = /<div class="chapter-item[^"]*"[^>]*>([\s\S]*?)(?=<div class="chapter-item|$)/.exec(card)?.[1] ?? ''
+    const name = stripTags(/<a [^>]*href="[^"]*\/manga\/[^"]+"[^>]*>([\s\S]*?)<\/a>/.exec(row)?.[1] ?? '')
+    const latestAt = releaseTime(stripTags(/class="(?:timediff|post-on)[^"]*"[^>]*>([\s\S]*?)<\/span>/.exec(row)?.[1] ?? ''), this.now())
+    return { latestChapter: name ? (/^\d+(?:\.\d+)?$/.test(name) ? `Chapter ${name}` : name) : null, ...(latestAt ? { latestAt } : {}) }
   }
 
   /**
    * The cover sits right above each title block, inside a <picture> with an
    * srcset of sized variants (the <img> src itself is the dflazy.jpg
-   * placeholder). Take the largest real variant from the nearest srcset, or
-   * fall back to the nearest real src/data-src.
+   * placeholder). Take the variant that fits a card from the nearest srcset
+   * (the largest can be the untouched original of 6400 pixels), or fall back
+   * to the nearest real src/data-src.
    */
   private coverBefore(html: string, index: number): string | null {
     const window = html.slice(Math.max(0, index - 3000), index)
     const srcsets = [...window.matchAll(/srcset="([^"]+)"/g)]
     const lastSrcset = srcsets[srcsets.length - 1]?.[1]
     if (lastSrcset) {
-      const largest = largestSrcsetUrl(lastSrcset)
-      if (largest) return largest
+      const cover = coverSrcsetUrl(lastSrcset)
+      if (cover) return cover
     }
     const sources = [...window.matchAll(/(?:data-src|src)="([^"]+)"/g)]
     for (let i = sources.length - 1; i >= 0; i--) {

@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
@@ -7,7 +7,7 @@ import { checkSite, siteOrigin } from '../src/main/sources/detect-site'
 import { SourceService } from '../src/main/sources/service'
 import { SiteManager } from '../src/main/sites'
 import { SiteStore } from '../src/main/site-store'
-import { isPrivateAddress } from '../src/main/site-ipc'
+import { isPrivateAddress } from '../src/main/address-guard'
 import { SITE_CATALOG } from '../src/shared/site-catalog'
 import { isSourceId } from '../src/shared/sources'
 import { fakeSiteFetch, WORKS } from './fake-site'
@@ -64,6 +64,24 @@ describe('checkSite', () => {
     expect(found.site).toBeUndefined()
   })
   it('takes a site of mature works', async () => expect((await checkSite('fake-site.com', options({ genre: 'Mature' }))).ok).toBe(true))
+  it('recognises a site of novels, and reads its text', async () => {
+    const found = await checkSite('fake-site.com', options({ novels: true }))
+    expect(found).toMatchObject({ ok: true, novels: true, site: { recipe: { novels: true } } })
+    expect(found.pageWidth).toBeUndefined()
+    const site = new AddedSiteConnector(found.site!, options({ novels: true }))
+    expect(site.info.novels).toBe(true)
+    expect((await site.browse(1)).items[0].kind).toBe('novel')
+    const details = await site.details((await site.browse(1)).items[0].url)
+    expect(details.kind).toBe('novel')
+    const text = await site.novelChapter(details.chapters[29].url)
+    expect(text.blocks).toHaveLength(40)
+    expect(text.blocks[0]).toEqual({ k: 'p', t: 'Line 1 of chapter-1 tells how the silver road went on past the harbour and into the hills.' })
+    // A site of pictures stays one, and the recipe survives the file it is kept in.
+    expect((await checkSite('fake-site.com', options())).site!.recipe.novels).toBeUndefined()
+    const file = join(dir, 'novel-sites.json')
+    new SiteStore(file).save({ sites: [found.site!], hidden: [] })
+    expect(new SiteStore(file).get().sites[0].recipe.novels).toBe(true)
+  })
   it('says when a site does not answer', async () => expect((await checkSite('gone.com', options())).problem).toBe('unreachable'))
 })
 
@@ -101,6 +119,10 @@ describe('SiteManager', () => {
     expect(new SiteStore(file).get()).toEqual({ sites: [], hidden: ['custom:lavascans.com'] })
     writeFileSync(file, '{broken')
     expect(new SiteStore(file).get()).toEqual({ sites: [], hidden: [] })
+    // What could not be read is kept aside, not written over.
+    expect(readdirSync(dir).some((name) => name.startsWith('c.json.corrupt-'))).toBe(true)
+    writeFileSync(file, JSON.stringify({ sites: [{ id: 'custom:x.com', name: 'n', baseUrl: 'https://x y', recipe: { works: 'a/*' } }] }))
+    expect(new SiteStore(file).get().sites).toEqual([])
   })
   it('every ready-made site has a valid, unique identity', () => {
     expect(new Set(SITE_CATALOG.map((site) => site.id)).size).toBe(SITE_CATALOG.length)

@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
-import type { EditionFolder, EditionFolderStatus, ScanResult, Series } from '../../../shared/types'
+import { useEffect, useState, type FormEvent } from 'react'
+import type { EditionFolder, EditionFolderStatus, Series } from '../../../shared/types'
 import { normalizeAliases } from '../../../shared/download-folders'
+import { isLoose } from '../../../shared/loose-files'
 import { knownVolumeMap } from '../../../shared/known-series'
 import { defaultEditionName, normalizeEditionFolders } from '../../../shared/editions'
 import { presentError } from '../../../shared/errors'
-import { parseVolumeMap, seriesVolumes, volumesWithoutCover } from '../../../shared/volumes'
+import { numbersTell, parseVolumeMap, seriesVolumes, volumesWithoutCover } from '../../../shared/volumes'
 import type { MangaDexSplitFound } from '../../../shared/mangadex'
 import {
   anilistFacts,
@@ -14,158 +15,19 @@ import {
   type AniListMedia,
   type AniListQuery
 } from '../../../shared/anilist'
+import { isNovel } from '../../../shared/kinds'
 import { hasBackend, useLibrary, volumesOf } from '../state/library'
 import { showNotice } from './Notices'
 import { plural } from './common'
-import { ErrorBoundary } from './ErrorBoundary'
+import { DialogHead, Modal } from './Modal'
 import { OnlineReview, type OnlineApply } from './OnlineReview'
 import { lookupNumbers, lookupTitle } from '../../../shared/web-series'
+import { scanWork } from '../state/scan-work'
 import { useWebRefresh } from '../state/web-library'
 import { openAniListPicker } from '../state/anilist-picker'
 
-export function Modal({ open, onClose, labelledBy, id, children }: { open: boolean; onClose: () => void; labelledBy: string; id: string; children: ReactNode }) {
-  const ref = useRef<HTMLDialogElement>(null)
-  useEffect(() => {
-    const dialog = ref.current
-    if (!dialog) return
-    if (open && !dialog.open) dialog.showModal()
-    if (!open && dialog.open) dialog.close()
-  }, [open])
-  return (
-    // A nested dialog's close event also reaches parent handlers through React: only react to our own.
-    <dialog ref={ref} id={id} className="app-dialog" aria-labelledby={labelledBy} onClose={(event) => { if (event.target === event.currentTarget) onClose() }}>
-      {open && <ErrorBoundary>{children}</ErrorBoundary>}
-    </dialog>
-  )
-}
-
-export function DialogHead({ id, title, onClose }: { id: string; title: string; onClose: () => void }) {
-  return (
-    <div className="dialog-head">
-      <h2 id={id}>{title}</h2>
-      <button type="button" className="icon-button" aria-label="Close" onClick={onClose}>&#215;</button>
-    </div>
-  )
-}
-
-const describeScan = (scan: ScanResult): string => {
-  const variants = scan.chapters.reduce((n, c) => n + c.variants.length, 0)
-  const base = `${plural(scan.chapters.length, 'chapter')} found`
-  return variants ? `${base} · ${plural(variants, 'extra version')}` : base
-}
-
-export function AddDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const { library, addSeries, refreshAniList } = useLibrary()
-  const [scan, setScan] = useState<ScanResult | null>(null)
-  const [title, setTitle] = useState('')
-  const [error, setError] = useState('')
-  const [busy, setBusy] = useState(false)
-  const [findOnline, setFindOnline] = useState(true)
-  const [reviewing, setReviewing] = useState(false)
-  const [coverPrefix, setCoverPrefix] = useState('')
-  const titleRef = useRef<HTMLInputElement>(null)
-
-  useEffect(() => {
-    if (!open) return
-    setScan(null); setTitle(''); setError(''); setBusy(false); setReviewing(false)
-    setFindOnline(navigator.onLine)
-    setCoverPrefix(`new-${crypto.randomUUID().slice(0, 8)}`)
-  }, [open])
-
-  const choose = async () => {
-    if (!hasBackend()) { setError('Folders can only be chosen in the desktop app.'); return }
-    setError('')
-    try {
-      const path = await window.mangaShelf.pickFolder()
-      if (!path) return
-      setBusy(true)
-      const result = await window.mangaShelf.scanFolder(path)
-      if (library.series.some((s) => s.rootPath.toLowerCase() === result.rootPath.toLowerCase())) {
-        setError('That folder is already in your library.')
-        setScan(null)
-        return
-      }
-      if (!result.chapters.length) {
-        setError('No chapters were found in that folder (PDF, CBZ or ZIP files, or folders of images).')
-        setScan(null)
-        return
-      }
-      setScan(result)
-      setTitle(result.folderName)
-      requestAnimationFrame(() => titleRef.current?.select())
-    } catch (e) {
-      setError(presentError(e).message)
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  const defaultMap = (name: string) => scan?.suggestedVolumeMap ?? knownVolumeMap(name)
-
-  const add = (online?: OnlineApply) => {
-    if (!scan) return
-    const name = title.trim() || scan.folderName
-    const map = online?.volumeMap ?? defaultMap(name)
-    const source = online?.volumeMap
-      ? online.volumeMapSource ?? 'manual'
-      : (map ? 'known' as const : undefined)
-    const series = addSeries(scan, name, map, online?.covers, source ? { volumeMapSource: source } : undefined)
-    onClose()
-    // AniList metadata is independent of the ComicVine review: fill it in quietly.
-    void refreshAniList(series.id)
-  }
-
-  const submit = (event: FormEvent) => {
-    event.preventDefault()
-    if (!scan) return
-    if (!title.trim()) { titleRef.current?.focus(); return }
-    if (findOnline && hasBackend()) setReviewing(true)
-    else add()
-  }
-
-  if (reviewing && scan) {
-    return (
-      <Modal open={open} onClose={onClose} labelledBy="add-title" id="add-dialog">
-        <DialogHead id="add-title" title="Add manga" onClose={onClose} />
-        <OnlineReview mode="add" title={title.trim()} chapters={scan.chapters} currentMap={defaultMap(title.trim())}
-          knownMap={knownVolumeMap(title.trim(), scan.folderName)} coverPrefix={coverPrefix}
-          folderName={scan.folderName} onApply={add} onSkip={() => add()} onBack={() => setReviewing(false)} />
-      </Modal>
-    )
-  }
-
-  return (
-    <Modal open={open} onClose={onClose} labelledBy="add-title" id="add-dialog">
-      <form onSubmit={submit}>
-        <DialogHead id="add-title" title="Add manga" onClose={onClose} />
-        <p className="dialog-note">Pick a folder of chapters (PDF, CBZ or ZIP files, or folders of images). Your files are only read, never changed.</p>
-        <div className="add-label">
-          <span>Folder</span>
-          <div className="folder-row">
-            <button type="button" className="reader-control" onClick={choose} disabled={busy} data-testid="choose-folder">
-              Choose folder&#8230;
-            </button>
-            <span className="folder-path" title={scan?.rootPath}>{busy ? 'Scanning…' : scan?.rootPath ?? 'No folder chosen'}</span>
-          </div>
-          {scan && <span className="micro" data-testid="scan-summary">{describeScan(scan)}</span>}
-        </div>
-        <label className="add-label">
-          Series title
-          <input ref={titleRef} name="title" type="text" maxLength={80} required autoComplete="off" value={title}
-            disabled={!scan} onChange={(e) => setTitle(e.target.value)} />
-        </label>
-        {scan && (
-          <label className="check settings-row">
-            <input type="checkbox" checked={findOnline} onChange={(e) => setFindOnline(e.target.checked)} data-testid="find-online" />
-            Find covers &amp; volumes online
-          </label>
-        )}
-        {error && <p className="dialog-error" role="alert">{error}</p>}
-        <button type="submit" className="button" disabled={!scan || busy}>{scan && findOnline ? 'Next' : 'Add to library'}</button>
-      </form>
-    </Modal>
-  )
-}
+export { AddDialog } from './AddDialog'
+export { DialogHead, Modal } from './Modal'
 
 /**
  * The online review panel opened from a notice ("Review online info") for a series that
@@ -215,6 +77,9 @@ export function OnlineReviewDialog({ seriesId, open, onClose }: { seriesId: stri
     </Modal>
   )
 }
+
+const isDownloadFolder = async (folder: string): Promise<boolean> =>
+  (await window.mangaShelf.getDownloadFolders()).some((entry) => entry.path.toLowerCase() === folder.toLowerCase())
 
 export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { series: Series; open: boolean; onClose: () => void; onRemoved: () => void }) {
   const refreshWeb = useWebRefresh()
@@ -341,7 +206,7 @@ export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { ser
     event.preventDefault()
     let volumeMap: number[] | null
     try {
-      volumeMap = parseVolumeMap(mapText, !!series.web)
+      volumeMap = parseVolumeMap(mapText, !!(series.web || series.volumesByNumber))
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
       return
@@ -368,7 +233,7 @@ export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { ser
       setError('')
       setMessage('Scanning edition folders…')
       try {
-        const scan = await window.mangaShelf.scanFolder(series.rootPath, cleaned)
+        const scan = await scanWork(series, cleaned)
         rescanSeries(series.id, scan, {
           dropVariantNames: [...previous.map((edition) => edition.name), ...cleaned.map((edition) => edition.name)]
         })
@@ -392,14 +257,14 @@ export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { ser
     }
     setMessage('Scanning…')
     try {
-      if (series.downloadSource) {
+      if (series.downloadSource && !(isLoose(series) && !(await isDownloadFolder(series.downloadSource.folder)))) {
         // Flat download series share their root with other series; scan only this source.
         const found = await window.mangaShelf.rescanDownloadSeries(series.downloadSource)
-        const added = addDownloadedChapters(series.id, found)
-        setMessage(added ? `${plural(added, 'new file')}.` : 'No changes found.')
+        const { added, editions } = addDownloadedChapters(series.id, found)
+        setMessage(added + editions ? `${plural(added + editions, 'new file')}.` : 'No changes found.')
         return
       }
-      const scan = await window.mangaShelf.scanFolder(series.rootPath, series.editions ?? [])
+      const scan = await scanWork(series)
       const { added, removed } = rescanSeries(series.id, scan, {
         dropVariantNames: (series.editions ?? []).map((edition) => edition.name)
       })
@@ -482,6 +347,7 @@ export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { ser
     if (volumeMap) {
       updateSeries(series.id, {
         volumeMap,
+        volumesByNumber: undefined,
         ...(volumeMapSource ? { volumeMapSource } : {})
       })
       setMapText(volumeMap.join(', '))
@@ -500,11 +366,12 @@ export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { ser
   }
 
   let currentMap: number[] | null = series.volumeMap
-  try { currentMap = parseVolumeMap(mapText, !!series.web) } catch { /* keep the saved map */ }
+  try { currentMap = parseVolumeMap(mapText, !!(series.web || series.volumesByNumber)) } catch { /* keep the saved map */ }
 
   const seriesFolder = (): string =>
     series.downloadSource?.name ?? series.rootPath.split(/[\\/]/).filter(Boolean).pop() ?? ''
 
+  const volumesByNumber = numbersTell(series)
   /** Ask MangaDex for a split and show the old and new volume counts before applying. */
   const proposeVolumeSplit = async () => {
     if (!hasBackend() || splitBusy) return
@@ -518,8 +385,8 @@ export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { ser
         folderName: seriesFolder(),
         ...(series.aliases?.length ? { aliases: series.aliases } : {}),
         ...(series.anilist?.id ? { anilistId: series.anilist.id } : {}),
-        chapterNumbers: lookupNumbers(series),
-        ...(series.web ? { numbered: true } : {})
+        chapterNumbers: lookupNumbers(series, volumesByNumber),
+        ...(volumesByNumber ? { numbered: true } : {})
       })
       if (!result.ok) {
         setSplitMessage(result.error === 'not-found'
@@ -535,7 +402,7 @@ export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { ser
       setSplitProposal({
         split: result.value,
         oldVolumes: seriesVolumes(series, currentMap).length,
-        newVolumes: seriesVolumes(series, result.value.volumeMap).length
+        newVolumes: seriesVolumes({ ...series, volumesByNumber }, result.value.volumeMap).length
       })
     } catch (e) {
       setSplitMessage(presentError(e).message)
@@ -553,12 +420,7 @@ export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { ser
     try {
       const volumeMap = [...proposal.split.volumeMap]
       let covers: Record<string, string> = {}
-      const missing = volumesWithoutCover({
-        chapters: series.chapters,
-        volumeMap,
-        customCovers: series.customCovers,
-        web: series.web
-      }).map((volume) => volume.number)
+      const missing = volumesWithoutCover({ ...series, volumeMap, volumesByNumber }).map((volume) => volume.number)
       if (missing.length) {
         const filled = await window.mangaShelf.findMissingCovers({
           seriesId: series.id,
@@ -570,7 +432,7 @@ export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { ser
         }).catch(() => null)
         if (filled?.ok) covers = filled.value.covers
       }
-      const undo = applyOnlineInfo(series.id, { volumeMap, volumeMapSource: 'mangadex', covers })
+      const undo = applyOnlineInfo(series.id, { volumeMap, volumeMapSource: 'mangadex', volumesByNumber, covers })
       setMapText(volumeMap.join(', '))
       setSplitProposal(null)
       const coverCount = Object.keys(covers).length
@@ -619,6 +481,8 @@ export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { ser
     if (noSync && hasBackend()) void window.mangaShelf.cancelAniListProgress(series.id)
   }
 
+  /** Volumes, covers by volume, other editions and AniList are made for manga. */
+  const novel = isNovel(series)
   const aniList = series.anilist
   const aniListFacts = aniList ? anilistFacts(aniList) : []
   const aniListAuthor = aniList ? anilistAuthorLine(aniList) : null
@@ -644,12 +508,12 @@ export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { ser
             placeholder="Other names, separated by commas" onChange={(e) => setAliasesText(e.target.value)} />
           <span className="micro">Used to match downloads to this series (for example the name a downloader uses).</span>
         </label>
-        {series.downloadSource && (
+        {series.downloadSource && series.downloadSource.folder !== series.rootPath && (
           <p className="micro" data-testid="download-source-note">
             Downloaded from <span className="folder-path" title={series.downloadSource.folder}>{series.downloadSource.folder}</span>
           </p>
         )}
-        <label className="add-label">
+        {!novel && <><label className="add-label">
           Chapters per volume
           <textarea rows={2} value={mapText} placeholder="Empty = 10 chapters per volume" onChange={(e) => setMapText(e.target.value)} />
           <span className="micro">Whole-number chapters only; extras like 31.5 join the volume of 31.</span>
@@ -663,7 +527,7 @@ export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { ser
               data-testid="update-volume-split">{splitBusy ? 'Checking MangaDex…' : 'Update volume split'}</button>
           )}
         </div>
-        {volumeSourceText && <p className="micro" data-testid="volume-source">{volumeSourceText}</p>}
+        {volumeSourceText && <p className="micro" data-testid="volume-source">{volumeSourceText}</p>}</>}
         {splitProposal && (
           <div className="volume-split-proposal" data-testid="volume-split-proposal">
             <p className="micro">
@@ -679,16 +543,16 @@ export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { ser
           </div>
         )}
         {splitMessage && <p className="micro" role="status" data-testid="volume-split-message">{splitMessage}</p>}
-        <fieldset className="settings-row">
+        {!series.chapters.some((chapter) => chapter.kind === 'text') && <fieldset className="settings-row">
           <legend className="sr-only">Reading options</legend>
           <label className="check"><input type="checkbox" checked={offset} onChange={(e) => setOffset(e.target.checked)} /> Offset spreads by one</label>
           <label className="check"><input type="checkbox" checked={direction === 'ltr'} onChange={(e) => setDirection(e.target.checked ? 'ltr' : 'rtl')} /> Left to right</label>
-        </fieldset>
-        {!series.web && <fieldset className="edition-settings" data-testid="edition-settings">
+        </fieldset>}
+        {!series.web && !novel && <fieldset className="edition-settings" data-testid="edition-settings">
           <legend>Edition folders</legend>
           <p className="micro">
             Another version of the same chapters (for example a colour edition). Each chapter is matched by
-            its number: a <code>ch1</code> folder, or <code>ch1.pdf</code>, <code>ch1.cbz</code> or <code>ch1.zip</code>.
+            its number: a <code>ch1</code> folder, or <code>ch1.pdf</code>, <code>ch1.cbz</code> or <code>ch1.cbr</code>.
             Files are only read, never changed.
           </p>
           {editions.length === 0 && <p className="micro">No edition folders added.</p>}
@@ -736,7 +600,7 @@ export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { ser
             )}
           </div>
         </fieldset>}
-        {hasBackend() && (
+        {hasBackend() && !novel && (
           <fieldset className="anilist-settings" data-testid="anilist-settings">
             <legend>AniList</legend>
             {aniList ? (
@@ -768,10 +632,12 @@ export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { ser
         )}
         <div className="settings-row">
           <button type="button" className="reader-control" onClick={rescan} data-testid="rescan-series">{series.web ? 'Check for new chapters' : 'Rescan folder'}</button>
+          {!novel && <>
           <button type="button" className="reader-control" onClick={coversFromFolder} data-testid="covers-from-folder">Covers from folder&#8230;</button>
           <button type="button" className="reader-control" onClick={() => void findMissingCovers()} disabled={coverBusy}
             data-testid="find-missing-covers">{coverBusy ? 'Looking for covers…' : 'Find missing covers…'}</button>
-          {hasBackend() && (
+          </>}
+          {hasBackend() && !novel && (
             <button type="button" className="reader-control" onClick={() => { setMessage(''); setError(''); setOnline(true) }} data-testid="find-online-series">Find online&#8230;</button>
           )}
           <span className="micro" aria-live="polite">{message}</span>
@@ -781,7 +647,7 @@ export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { ser
         {confirmRemove && (
           <p className="dialog-note">
             This removes the series and its reading history (progress, read marks, bookmarks).
-            {series.web ? 'Nothing changes on the site.' : 'Your PDF files are not touched.'} This cannot be undone.
+            {series.web ? 'Nothing changes on the site.' : 'Your files are not touched.'} This cannot be undone.
           </p>
         )}
         <div className="settings-actions">

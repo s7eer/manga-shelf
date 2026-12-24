@@ -19,6 +19,10 @@ export interface ZipEntry {
   size: number
   /** Offset of the local file header. */
   localOffset: number
+  /** Where the bytes really lie, when that is not the archive itself (an unpacked CBR, see archive.ts). */
+  file?: string
+  /** Offset of the bytes, when it is known without a local header (RAR, 7z and tar). */
+  dataStart?: number
 }
 
 /** A problem with the archive itself; the message is safe to show to people. */
@@ -153,6 +157,10 @@ export function unsupportedReason(entry: ZipEntry): string | null {
 
 /** Absolute offset of the entry's compressed data (after its local header). */
 async function dataOffset(handle: Handle, entry: ZipEntry, fileSize: number): Promise<number> {
+  if (entry.dataStart !== undefined) {
+    if (entry.dataStart + entry.compressedSize > fileSize) throw new ZipError(DAMAGED)
+    return entry.dataStart
+  }
   const header = await readAt(handle, entry.localOffset, 30)
   if (header.length < 30 || header.readUInt32LE(0) !== SIG_LOCAL) throw new ZipError(DAMAGED)
   const start = entry.localOffset + 30 + header.readUInt16LE(26) + header.readUInt16LE(28)
@@ -168,7 +176,7 @@ export interface EntryLocation {
 export async function locateEntry(path: string, entry: ZipEntry): Promise<EntryLocation> {
   const reason = unsupportedReason(entry)
   if (reason) throw new ZipError(reason)
-  const handle = await fsp.open(path, 'r')
+  const handle = await fsp.open(entry.file ?? path, 'r')
   try {
     const { size } = await handle.stat()
     return { start: await dataOffset(handle, entry, size) }
@@ -196,8 +204,9 @@ function limitTo(limit: number): Transform {
  * archive, a file that disappeared) end the returned stream with an error; they
  * never throw out of band.
  */
-export async function openEntryStream(path: string, entry: ZipEntry, range?: { start: number; end: number }): Promise<Readable> {
-  const { start } = await locateEntry(path, entry)
+export async function openEntryStream(archive: string, entry: ZipEntry, range?: { start: number; end: number }): Promise<Readable> {
+  const { start } = await locateEntry(archive, entry)
+  const path = entry.file ?? archive
   if (entry.method === 0) {
     const from = start + (range?.start ?? 0)
     const to = start + (range ? range.end : entry.size - 1)

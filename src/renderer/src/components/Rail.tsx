@@ -1,4 +1,8 @@
+import { useMemo } from 'react'
+import { currentNews, waitingNews } from '../../../shared/new-chapters'
+import { useLibrary } from '../state/library'
 import { Icon } from './icons'
+import { newsBadge } from './rail-badges'
 import { RailItem } from './RailItem'
 import { SourceDownloadsItem } from './SourceDownloads'
 import { UpscaleItem } from './UpscaleJobs'
@@ -13,6 +17,9 @@ interface RailProps {
 
 /** The app's side rail: sections at the top, running work and settings at the foot. */
 export function Rail({ section, onLogo, onLibrary, onBrowse, onSettings }: RailProps) {
+  const { library } = useLibrary()
+  // Not worked out anew for every page that is turned.
+  const waiting = useMemo(() => waitingNews(currentNews(library), Date.now()), [library.news, library.followed, library.series]) // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <header className="rail">
       <button type="button" className="rail-logo" id="home" aria-label="Manga Shelf, go to the library" onClick={onLogo}>
@@ -20,7 +27,10 @@ export function Rail({ section, onLogo, onLibrary, onBrowse, onSettings }: RailP
       </button>
       <nav className="rail-nav" aria-label="Sections">
         <RailItem icon="home" label="Home" current={section === 'library'} onClick={onLibrary} />
-        <RailItem icon="globe" label="Sites" current={section === 'sources'} onClick={onBrowse} testId="topbar-browse" />
+        <RailItem
+          icon="globe" label="Sites" current={section === 'sources'} onClick={onBrowse} testId="topbar-browse"
+          badge={newsBadge(waiting)} badgeTestId="news-badge" title={waiting ? `${waiting} new chapter${waiting === 1 ? '' : 's'}` : undefined}
+        />
         <SourceDownloadsItem />
       </nav>
       <div className="rail-foot">

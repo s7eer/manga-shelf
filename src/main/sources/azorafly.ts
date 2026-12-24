@@ -31,6 +31,7 @@
  * The sibling domain azoramanga.net (Madara) answers a Cloudflare challenge
  * (403) on every page but the home page, so it is not used as a mirror.
  */
+import { releaseTime } from '../../shared/release-time'
 import { LookupError } from '../lookup'
 import {
   allText,
@@ -39,6 +40,8 @@ import {
   decodeHtmlEntities,
   firstText,
   isRealImageUrl,
+  pageSizes,
+  statedSize,
   type SourceConnectorOptions
 } from './base'
 import type {
@@ -61,6 +64,7 @@ const PAGE_SIZE = 20
 interface ApiChapterPreview {
   number?: unknown
   title?: unknown
+  createdAt?: unknown
 }
 
 export class AzoraConnector extends BaseConnector {
@@ -123,13 +127,15 @@ export class AzoraConnector extends BaseConnector {
     const title = typeof record.postTitle === 'string' ? decodeHtmlEntities(record.postTitle).trim() : ''
     if (!slug || !title) return null
     const chapters = Array.isArray(record.chapters) ? record.chapters : []
-    const latest = chapters[0]
+    const latest = chapters[0] as ApiChapterPreview | undefined
+    const latestAt = typeof latest?.createdAt === 'string' ? releaseTime(latest.createdAt, this.now()) : null
     return {
       sourceId: 'azorafly',
       url: `${this.base}/series/${slug}`,
       title,
       thumbnail: typeof record.featuredImage === 'string' && record.featuredImage.trim() ? record.featuredImage.trim() : null,
-      latestChapter: latest && typeof latest === 'object' ? chapterLabel(latest as ApiChapterPreview) : null
+      latestChapter: latest && typeof latest === 'object' ? chapterLabel(latest) : null,
+      ...(latestAt ? { latestAt } : {})
     }
   }
 
@@ -177,9 +183,12 @@ export class AzoraConnector extends BaseConnector {
     // link. Page files are named with plain numbers ("1.jpg"), which separates
     // them from covers and site art (uuid names).
     const candidates: string[] = []
+    const stated = new Map<string, ReturnType<typeof statedSize>>()
     for (const match of html.matchAll(/<img[^>]*>/g)) {
-      const src = attr(match[0], 'src')
-      if (src) candidates.push(src.trim())
+      const src = attr(match[0], 'src')?.trim()
+      if (!src) continue
+      candidates.push(src)
+      stated.set(src, statedSize(attr(match[0], 'width'), attr(match[0], 'height')))
     }
     for (const match of html.matchAll(/<link[^>]*>/g)) {
       const tag = match[0]
@@ -200,7 +209,7 @@ export class AzoraConnector extends BaseConnector {
         images.push(url)
       }
     }
-    return { chapterUrl, images }
+    return { chapterUrl, images, ...pageSizes(images.map((url) => stated.get(url) ?? null)) }
   }
 
   /**

@@ -31,7 +31,8 @@ export function normalizeRecipe(raw: unknown): SiteRecipe | null {
     search: search?.includes('{q}') ? search : null,
     ...(text(item.index, 300) ? { index: text(item.index, 300)! } : {}),
     ...(text(item.home, 100) ? { home: text(item.home, 100)! } : {}),
-    ...(typeof item.firstPage === 'number' && Number.isInteger(item.firstPage) ? { firstPage: item.firstPage } : {})
+    ...(typeof item.firstPage === 'number' && Number.isInteger(item.firstPage) ? { firstPage: item.firstPage } : {}),
+    ...(item.novels === true ? { novels: true as const } : {})
   }
 }
 
@@ -41,7 +42,7 @@ export function normalizeSite(raw: unknown): SiteDefinition | null {
   const recipe = normalizeRecipe(item.recipe)
   const name = text(item.name, 60)
   const baseUrl = text(item.baseUrl, 300)
-  if (!recipe || !name || !baseUrl || !isSourceId(item.id) || !item.id.startsWith('custom:') || !/^https?:\/\/[^/]+$/.test(baseUrl)) return null
+  if (!recipe || !name || !baseUrl || !isSourceId(item.id) || !item.id.startsWith('custom:') || !/^https?:\/\/[^/]+$/.test(baseUrl) || !URL.canParse(baseUrl)) return null
   return {
     id: item.id as SiteDefinition['id'], name, baseUrl,
     language: item.language === 'ar' || item.language === 'multi' ? item.language : 'en', recipe
@@ -62,7 +63,10 @@ export class SiteStore {
   private data: StoredSites
 
   constructor(private readonly file: string) {
-    this.data = this.read(file) ?? this.read(`${file}.bak`) ?? { sites: [], hidden: [] }
+    const main = this.read(file)
+    // A file that cannot be read is kept: the next save would write over it.
+    if (!main && existsSync(file)) try { renameSync(file, `${file}.corrupt-${Date.now()}`) } catch { /* in use: then it stays where it is */ }
+    this.data = main ?? this.read(`${file}.bak`) ?? { sites: [], hidden: [] }
   }
 
   private read(file: string): StoredSites | null {
