@@ -23,13 +23,13 @@ export function DownloadMatchDialog({ request, onChoose }: { request: DownloadMa
     <button
       key={id}
       type="button"
-      className={`reader-control download-match-choice${selected === id ? ' is-chosen' : ''}`}
+      className="set-choice"
       aria-pressed={selected === id}
       data-testid={testId}
       onClick={() => setSelected(id)}
     >
-      <strong dir="auto">{title}</strong>
-      <span className="micro folder-path" title={detail}>{detail}</span>
+      <b dir="auto">{title}</b>
+      <small title={detail}>{detail}</small>
     </button>
   )
   return (
@@ -47,12 +47,12 @@ export function DownloadMatchDialog({ request, onChoose }: { request: DownloadMa
               Some of its chapters are in <strong dir="auto">{request.inside}</strong> now. If it is a new work, they move out, with what you read of them.
             </p>
           )}
-          <div className="download-match-list" role="group" aria-label={`Library series for ${request.name}`}>
+          <div className="set-choices" role="group" aria-label={`Library series for ${request.name}`}>
             {request.similar && choice(NEW, 'A new work', 'It gets a place of its own in your library', 'download-match-new')}
             {request.candidates.map((candidate) => choice(candidate.id, candidate.title, candidate.rootPath, 'download-match-choice'))}
             {!request.similar && choice(NEW, 'A new work', 'It gets a place of its own in your library', 'download-match-new')}
           </div>
-          <p className="micro">
+          <p className="dialog-note">
             {request.chapterCount === 1 ? '1 complete chapter is waiting.' : `${request.chapterCount} complete chapters are waiting.`}
           </p>
           <div className="settings-actions">
