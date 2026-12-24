@@ -47,6 +47,7 @@ import type {
   EditionFolder,
   EditionFolderStatus,
   Library,
+  UpscaleJobState,
   UpscalePdfPageRequest,
   UpscalePdfPageResult,
   UpscaleSettings,
@@ -139,6 +140,19 @@ let sourceDownloads: SourceDownloadManager
 /** Chapters downloaded from works on sites: which are on disk, and to which work they belong. */
 let savedChapters: SavedChapters
 let siteTexts: SiteTexts
+/** A downloaded chapter of a work on a site that was upscaled is read from its better pages. */
+const notedUpscales = new Set<string>()
+function noteUpscaled(jobs: UpscaleJobState[]): void {
+  const fresh = jobs.filter((job) => job.status === 'done' && !notedUpscales.has(job.id))
+  if (!fresh.length) return
+  const { series } = store.load().library
+  for (const job of fresh) {
+    notedUpscales.add(job.id)
+    const work = series.find((entry) => entry.id === job.seriesId)
+    const chapter = work?.web && work.chapters.find((entry) => entry.key === job.chapterKey)
+    if (chapter) savedChapters.upscaled(chapter.file, job.outputDir)
+  }
+}
 const downloads = new Map<string, AbortController>()
 let upscaler: UpscalerEngine
 let upscaleJobs: UpscaleJobManager
@@ -1659,6 +1673,7 @@ if (!hasInstanceLock) {
           for (const win of BrowserWindow.getAllWindows()) {
             if (!win.isDestroyed()) win.webContents.send('upscale:jobs', jobs)
           }
+          noteUpscaled(jobs)
         },
         delayMs: Number(process.env.MANGA_SHELF_UPSCALE_DELAY_MS) || 0
       })

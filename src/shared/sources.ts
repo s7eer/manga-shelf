@@ -158,6 +158,8 @@ export interface SourceDownloadRequest {
 
 /** A chapter that was downloaded from a work read on a site: the same chapter, now also offline. */
 export interface SavedChapter {
+  /** An upscaled edition of its pages, which is read in their place. */
+  better?: string
   sourceId: SourceId
   workUrl: string
   chapterUrl: string

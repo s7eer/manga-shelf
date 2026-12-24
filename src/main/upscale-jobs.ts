@@ -376,7 +376,7 @@ export class UpscaleJobManager {
     if (!series) throw new Error('This series is no longer in your library.')
     const chapter = series.chapters.find((item) => item.key === chapterKey)
     if (!chapter) throw new Error('This chapter is no longer in your library.')
-    if (series.web) throw new Error('Chapters read from a site cannot be upscaled as a file. Turn on Enhance in the reader instead.')
+    if (series.web && !chapter.absolutePath) throw new Error('Only a chapter that was downloaded can be upscaled. Turn on Enhance in the reader instead.')
 
     const active = this.jobs.find(
       (job) => job.seriesId === seriesId && job.chapterKey === chapterKey && (job.status === 'queued' || job.status === 'running')

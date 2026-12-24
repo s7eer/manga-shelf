@@ -85,7 +85,10 @@ export class SavedChapters {
       for (const entry of raw.chapters) {
         if (!isObject(entry) || !isSourceId(entry.sourceId) || !isAddress(entry.workUrl) || !isAddress(entry.chapterUrl)) continue
         if (entry.folder !== null && (typeof entry.folder !== 'string' || !entry.folder)) continue
-        this.put({ sourceId: entry.sourceId, workUrl: entry.workUrl, chapterUrl: entry.chapterUrl, folder: entry.folder })
+        this.put({
+          sourceId: entry.sourceId, workUrl: entry.workUrl, chapterUrl: entry.chapterUrl, folder: entry.folder,
+          ...(typeof entry.better === 'string' && entry.better ? { better: entry.better } : {})
+        })
       }
       return true
     } catch {
@@ -117,6 +120,12 @@ export class SavedChapters {
     this.put(entry)
     this.close(entry.chapterUrl)
     this.save()
+  }
+
+  /** Its pages were upscaled into this folder. */
+  upscaled(chapterUrl: string, better: string): void {
+    const entry = this.entries.get(chapterUrl)
+    if (entry?.folder && entry.better !== better) this.add({ ...entry, better })
   }
 
   /** Is this folder one the app made for a chapter of a site? */
@@ -158,12 +167,19 @@ export class SavedChapters {
     const opened = this.open.find((chapter) => chapter.url === chapterUrl)
     const folder = this.entries.get(chapterUrl)?.folder
     if (!folder) return null
-    const files = await fsp.readdir(folder).then((names) => sortPageNames(names.filter(isPageName), (name) => name)).catch(() => null)
+    const filesIn = (path: string): Promise<string[] | null> =>
+      fsp.readdir(path).then((names) => sortPageNames(names.filter(isPageName), (name) => name).map((name) => join(path, name))).catch(() => null)
+    let files = await filesIn(folder)
     const note = files?.length ? await readNote(folder) : null
     // Pages were taken out, or the note is gone: the site is asked instead. (The site may have moved: its host does not count.)
     if (!files || !note || pathOf(note.chapterUrl) !== pathOf(chapterUrl) || note.pages.length !== files.length) return null
+    const { better } = this.entries.get(chapterUrl)!
+    const upscaled = better ? await filesIn(better) : null
+    // Only when every page is there: it may have been deleted, or some pages failed.
+    if (upscaled?.length === files.length) files = upscaled
     if (opened) this.close(chapterUrl)
-    note.pages.forEach((page, index) => this.pictures.set(page, join(folder, files[index])))
+    const paths = files
+    note.pages.forEach((page, index) => this.pictures.set(page, paths[index]))
     this.open.push({ url: chapterUrl, pages: note.pages })
     while (this.open.length > OPEN_CHAPTERS) this.close(this.open[0].url)
     return note.pages

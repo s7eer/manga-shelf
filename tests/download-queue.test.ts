@@ -233,6 +233,23 @@ describe('the chapters on disk', () => {
     rmSync(join(at.series, 'Chapter 2', '003.jpg'))
     expect(await at.saved.pages(`${WORK}/2`)).toBeNull()
   })
+  it('are read from their upscaled pages once those are there, and from the first ones when they are gone', async () => {
+    const at = queue()
+    await at.manager.enqueue(request(4))
+    await at.settled()
+    const better = join(at.dir, 'upscaled')
+    mkdirSync(better)
+    for (const name of ['001.jpg', '002.jpg', '003.jpg']) writeFileSync(join(better, name), Buffer.from([0xff, 0xd8, 0xff, 9]))
+    at.saved.upscaled(`${WORK}/4`, better)
+    const saved = new SavedChapters(at.dir)
+    const second = async (): Promise<number> => { const pages = await saved.pages(`${WORK}/4`); return (await saved.picture(pages![1]))!.bytes[3] }
+    // One page is missing, so the whole chapter stays as it was.
+    expect(await second()).toBe(1)
+    writeFileSync(join(better, '004.jpg'), Buffer.from([0xff, 0xd8, 0xff, 9]))
+    expect(await second()).toBe(9)
+    rmSync(better, { recursive: true })
+    expect(await second()).toBe(1)
+  })
   it('are known again on another computer by the note in their folder', async () => {
     const at = queue()
     await at.manager.enqueue(request(3))
