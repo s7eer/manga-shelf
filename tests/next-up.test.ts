@@ -52,5 +52,9 @@ describe('what comes next in a work', () => {
     expect(words(at('1', 12), ['1'])).toBe('Read chapter 2')
     expect(words(at('4', 12), ['4'])).toBe('Read chapter 4 again')
     expect(words(undefined, [], [chapter('x', { label: 'Extra: Rain' })])).toBe('Read Extra: Rain')
+    // A long name of a chapter belongs in the list.
+    const long = 'شكراً لك يا عمي بارتولوميو كوما'
+    expect(words(undefined, [], [chapter('1100', { label: `1100 - ${long}` })])).toBe('Read chapter 1100')
+    expect(words(at('x', 3), [], [chapter('x', { label: long, number: Number.NaN })])).toBe('Resume reading')
   })
 })

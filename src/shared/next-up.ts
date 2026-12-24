@@ -41,14 +41,25 @@ export function nextUp({ chapters }: Work, place: Progress | undefined, read: Re
 /** "chapter 12" inside a sentence; a name of its own ("Extra: Rain") stays as it is. */
 export const inSentence = (label: string): string => label.replace(/^Chapter(?= \d)/, 'chapter')
 
+/** What fits on a button. The full name of a long one belongs in the list of chapters. */
+const LONG_NAME = 24
+const inShort = ({ number, label }: Chapter): string | null =>
+  label.length <= LONG_NAME ? inSentence(label) : Number.isFinite(number) ? `chapter ${number}` : null
+
 /** The place in a line of a list: "Chapter 3 · Page 12", "Chapter 4 is next". */
 export const placeWords = ({ chapter, page, step }: NextUp): string =>
   step === 'resume' ? `${chapter.label} · ${chapter.kind === 'text' ? pageWords({ chapter, page }) : `Page ${page}`}`
     : step === 'done' ? `${chapter.label} · finished` : `${chapter.label} is next`
 
 /** The words of the button that goes there. */
-export const nextUpWords = ({ step, chapter }: NextUp): string =>
-  step === 'resume' ? `Resume ${inSentence(chapter.label)}` : step === 'done' ? `Read ${inSentence(chapter.label)} again` : `Read ${inSentence(chapter.label)}`
+export function nextUpWords({ step, chapter }: NextUp): string {
+  const name = inShort(chapter)
+  switch (step) {
+    case 'resume': return `Resume ${name ?? 'reading'}`
+    case 'done': return `Read ${name ?? 'the last chapter'} again`
+    default: return `Read ${name ?? (step === 'next' ? 'the next chapter' : 'the first chapter')}`
+  }
+}
 
 /** Where in the chapter: "Page 12 of 20", or the share of a novel's chapter, whose place is a paragraph nobody counts. */
 export function pageWords({ chapter, page }: Pick<NextUp, 'chapter' | 'page'>, total = chapter.pageCount): string {
