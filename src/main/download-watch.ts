@@ -242,7 +242,8 @@ export class DownloadWatcher {
       state.firstSweep = false
       const events: DownloadSeriesEvent[] = []
       for (const group of groups) {
-        const ready: DownloadChapter[] = []
+        const ready: { id: string; since: number; chapter: DownloadChapter }[] = []
+        let unfinished = false
         for (const chapter of group.chapters) {
           const id = `${chapter.kind}:${chapter.path.toLowerCase()}`
           present.add(id)
@@ -252,16 +253,18 @@ export class DownloadWatcher {
           const pending = state.pending.get(id)
           if (!pending || pending.fingerprint !== fingerprint) {
             state.pending.set(id, { fingerprint, since: now })
-            continue
-          }
-          if (now - pending.since < this.stableMs) continue
+            unfinished = true
+          } else if (now - pending.since < this.stableMs) unfinished = true
+          else ready.push({ id, since: pending.since, chapter })
+        }
+        // What arrives together is told together: finished chapters wait for one that is
+        // still being written, but not longer than they waited for themselves.
+        if (!ready.length || (unfinished && ready.every(({ since }) => now - since < this.stableMs * 2))) continue
+        for (const { id } of ready) {
           state.pending.delete(id)
           state.reported.add(id)
-          ready.push(chapter)
         }
-        if (ready.length) {
-          events.push({ folder: state.folder.path, layout: group.layout, name: group.name, seriesPath: group.seriesPath, chapters: ready, initial })
-        }
+        events.push({ folder: state.folder.path, layout: group.layout, name: group.name, seriesPath: group.seriesPath, chapters: ready.map(({ chapter }) => chapter), initial })
       }
       // Forget candidates that vanished while they were being written.
       for (const id of [...state.pending.keys()]) {
