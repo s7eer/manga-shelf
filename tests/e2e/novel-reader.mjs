@@ -741,6 +741,14 @@ try {
   await press('n')
   await page.waitForSelector('.novel-chapter[data-chapter="3"] .novel-trouble')
   ok(near(await topOf('3'), 0) && await barTitle() === label(3) && await times(3) === 2, 'N asks once more for a chapter that did not come, and shows why it is not there')
+  // While the window changes its height, the browser moves the page by itself.
+  const tops = []
+  for (const size of [[1100, 700], [1600, 1000]]) {
+    await app.evaluate(({ BrowserWindow }, [width, height]) => BrowserWindow.getAllWindows()[0].setContentSize(width, height), size)
+    await page.waitForTimeout(300)
+    tops.push(await topOf('3'))
+  }
+  ok(tops.every((y) => near(y, 0)), `its name stays on top in a lower window, and in the usual one again (${tops})`)
   await openWork('site')
   await page.waitForTimeout(300)
   const kept = (await page.evaluate(() => window.mangaShelf.loadLibrary())).library.progress.site

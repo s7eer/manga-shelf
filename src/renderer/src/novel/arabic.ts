@@ -41,7 +41,7 @@ const NOTHING: ChapterArabic = { lines: {}, edition: 0, done: 0, need: 0, workin
 /** How often a resting chapter looks where the reader is. */
 const LOOK_MS = 1500
 
-export class NovelArabic {
+class NovelArabic {
   private chapters = new Map<string, ChapterArabic>()
   private kept = new Map<string, NovelTranslation>()
   private listeners = new Set<() => void>()
