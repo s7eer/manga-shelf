@@ -543,8 +543,8 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         ...(options?.dropVariantNames ?? [])
       ]
       mapSeries(id, (series) => ({ ...series, chapters: mergeChapters(series.chapters, scan, { dropVariantNames }) }))
-      if (before && scan.suggestedKind === 'novel') mapSeries(id, (series) => ({ ...series, ...volumesOfBooks(before, series.chapters, scan) }))
       markSeriesMissing(id, false)
+      if (before && scan.suggestedKind === 'novel') mapSeries(id, (series) => ({ ...series, ...volumesOfBooks(before, series.chapters, scan) }))
       clearFailedThumbnails()
       return {
         added: [...newFiles].filter((f) => !oldFiles.has(f)).length,

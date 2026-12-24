@@ -1,10 +1,10 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import type { EditionFolder, EditionFolderStatus, Series } from '../../../shared/types'
 import { normalizeAliases } from '../../../shared/download-folders'
+import { isLoose } from '../../../shared/loose-files'
 import { knownVolumeMap } from '../../../shared/known-series'
 import { defaultEditionName, normalizeEditionFolders } from '../../../shared/editions'
 import { presentError } from '../../../shared/errors'
-import { isLoose } from '../../../shared/loose-files'
 import { parseVolumeMap, seriesVolumes, volumesWithoutCover } from '../../../shared/volumes'
 import type { MangaDexSplitFound } from '../../../shared/mangadex'
 import {
@@ -548,7 +548,7 @@ export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { ser
           <label className="check"><input type="checkbox" checked={offset} onChange={(e) => setOffset(e.target.checked)} /> Offset spreads by one</label>
           <label className="check"><input type="checkbox" checked={direction === 'ltr'} onChange={(e) => setDirection(e.target.checked ? 'ltr' : 'rtl')} /> Left to right</label>
         </fieldset>
-        {!series.web && (!isLoose(series) || editions.length > 0) && <fieldset className="edition-settings" data-testid="edition-settings">
+        {!series.web && <fieldset className="edition-settings" data-testid="edition-settings">
           <legend>Edition folders</legend>
           <p className="micro">
             Another version of the same chapters (for example a colour edition). Each chapter is matched by

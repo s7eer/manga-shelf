@@ -8,7 +8,7 @@ import type { EditionFolder, ScanResult, Series } from '../../../shared/types'
  */
 export async function scanWork(series: Series, editions: EditionFolder[] = series.editions ?? [], movedTo?: string): Promise<ScanResult> {
   if (!isLoose(series)) return window.mangaShelf.scanFolder(movedTo ?? series.rootPath, editions)
-  const scan = asOneScan(series, await window.mangaShelf.scanChosen(filesOfWork(series, movedTo)))
+  const scan = asOneScan(series, await window.mangaShelf.scanChosen(filesOfWork(series, movedTo), editions))
   if (!scan) throw new Error(movedTo ? 'These chapters are not in that folder.' : 'These files can’t be found. Check that the drive is connected.')
   return scan
 }

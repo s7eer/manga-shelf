@@ -683,10 +683,11 @@ async function pickFiles(first: 'comics' | 'novels'): Promise<string[]> {
 }
 
 /** Look at chosen or dropped files and folders. What was found may be read from now on. */
-async function scanForAdding(paths: string[]): Promise<ScanResult[]> {
+async function scanForAdding(paths: string[], editions: EditionFolder[] = []): Promise<ScanResult[]> {
   try {
-    const scans = await withTimeout(scanChosen(paths, covers), 60_000, 'These files are taking too long to respond. Check that the drive is connected and try again.')
+    const scans = await withTimeout(scanChosen(paths, covers, editions), 60_000, 'These files are taking too long to respond. Check that the drive is connected and try again.')
     for (const scan of scans) if (scan.chapters.length) allowedRoots.add(rootKey(scan.rootPath))
+    for (const edition of editions) allowedRoots.add(rootKey(edition.path))
     return scans
   } catch (error) {
     throw new Error(describeError(error))
@@ -757,9 +758,9 @@ function registerIpc({ updates, openRelease }: UpdateRuntime): void {
   })
 
   ipcMain.handle('dialog:pick-files', () => pickFiles('comics'))
-  ipcMain.handle('library:scan-chosen', (_event, paths: unknown) => {
+  ipcMain.handle('library:scan-chosen', (_event, paths: unknown, editions: unknown) => {
     if (!Array.isArray(paths) || paths.length > 5000 || !paths.every((path) => typeof path === 'string' && path)) throw new Error('No files were given.')
-    return scanForAdding(paths)
+    return scanForAdding(paths, normalizeEditionFolders(editions))
   })
 
   ipcMain.handle('library:edition-status', async (_event, rawEditions: unknown): Promise<EditionFolderStatus[]> => {

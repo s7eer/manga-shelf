@@ -29,6 +29,12 @@ it('a work of chosen files is looked at again without the rest of its folder', a
   const again = asOneScan(series, await scanChosen(filesOfWork(series), noCovers))
   expect(again?.chapters.map((chapter) => chapter.number)).toEqual([1100, 1101])
 
+  // Another edition of them can lie in a folder of its own, as for every work.
+  mkdirSync(join(dir, 'Colour'))
+  for (const name of ['Chapter 1100.cbr', 'Chapter 5.cbz']) writeFileSync(join(dir, 'Colour', name), 'x')
+  const [coloured] = await scanChosen(filesOfWork(series), noCovers, [{ name: 'Color', path: join(dir, 'Colour') }])
+  expect(coloured.chapters.map((chapter) => chapter.variants)).toEqual([[{ name: 'Color', file: 'Chapter 1100.cbr', kind: 'zip', absolutePath: join(dir, 'Colour', 'Chapter 1100.cbr') }], []])
+
   // Files of another name that joined it later come along.
   const [naruto] = await scanChosen([join(at, 'Naruto 700.cbz')], noCovers)
   const both = { ...series, chapters: withMoreChapters(series, naruto).scan.chapters as Chapter[] }
