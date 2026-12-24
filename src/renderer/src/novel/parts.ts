@@ -9,6 +9,29 @@ import { countWords } from './laid'
 /** A pause drawn with signs, or a number alone, reads the same in Arabic. */
 export const needsTranslating = (text: string): boolean => /\p{L}/u.test(text)
 
+/**
+ * A long chapter, a whole book in one file even, is translated this many words ahead of the reader and
+ * no further: what nobody comes to read costs nothing of their plan. A chapter with less than this left
+ * is finished in one go.
+ */
+export const AHEAD_WORDS = 4000
+
+/** Is enough ready for now? `at` is the paragraph on screen. */
+export function enoughFor(texts: readonly string[], done: (n: number) => boolean, at: number): boolean {
+  let missing = 0
+  let ready = 0
+  let open = true
+  for (let n = 0; n < texts.length; n++) {
+    if (!texts[n] || !needsTranslating(texts[n])) continue
+    if (!done(n)) {
+      missing += countWords(texts[n])
+      if (n >= at) open = false
+    } else if (n >= at && open) ready += countWords(texts[n])
+  }
+  // `open` still: everything from here to the end is there, and only a long way before it something is not.
+  return missing > AHEAD_WORDS && (ready >= AHEAD_WORDS || open)
+}
+
 /** What is left over after a part is taken along when it would be less than this much of a part. */
 const TAIL = 0.3
 

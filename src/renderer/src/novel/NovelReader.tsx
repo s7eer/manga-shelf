@@ -83,7 +83,7 @@ export function NovelReader({ series, route, fullscreen, setFullscreen }: Props)
   const item = flow.items.find((entry) => entry.chapter.key === reading.key) ?? flow.items[0]
 
   /* ---------- Arabic ---------- */
-  const arabic = useNovelArabic({ flow, item, series, work: series.title, from: () => column.place().n, percent: reading.percent })
+  const arabic = useNovelArabic({ flow, item, series, work: series.title, n: reading.n, percent: reading.percent })
   const rtl = arabic.visible || item?.laid?.text.dir === 'rtl'
   const pace = useMemo(() => {
     const way = rtl ? 'rtl' : 'ltr'

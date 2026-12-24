@@ -21,12 +21,15 @@ writeChapters(NOVELS, {
   ...Object.fromEntries([1, 2, 3, 4, 5].map((n) => [`ar${n}`, storyChapter({ number: n, count: n === 4 ? 12 : 90, arabic: true, pictures: n === 1 })])),
   ...Object.fromEntries([1, 2, 3].map((n) => [`en${n}`, storyChapter({ number: n, count: n === 1 ? 180 : 60 })])),
   long1: { ...storyChapter({ number: 1, count: LONG, arabic: true }), title: 'طويل' },
-  long2: storyChapter({ number: 2, count: 40, arabic: true })
+  long2: storyChapter({ number: 2, count: 40, arabic: true }),
+  book: storyChapter({ number: 1, count: 700 })
 })
 const label = (n) => `الفصل ${n}`
 writeLibrary(DATA, [
   novelSeries({ id: 'gulf', title: 'منارة الخليج', folder: NOVELS, chapters: [1, 2, 3, 4, 5].map((n) => ({ id: `ar${n}`, label: label(n) })), newChapters: ['5'] }),
   novelSeries({ id: 'light', title: 'The Lighthouse', folder: NOVELS, chapters: [1, 2, 3].map((n) => ({ id: `en${n}`, label: `Chapter ${n}` })) }),
+  // A whole book in one chapter, about 14,000 words.
+  novelSeries({ id: 'whole', title: 'One Long Night', folder: NOVELS, chapters: [{ id: 'book', label: 'Chapter 1' }] }),
   // 5,000 chapters in the list; the first is a chapter of 20,000 paragraphs, the third one is missing.
   novelSeries({ id: 'endless', title: 'Endless', folder: NOVELS, chapters: numbers(5000).map((n) => ({ id: n <= 2 ? `long${n}` : `gone${n}`, label: n <= 2 ? label(n) : `Chapter ${n}: Somewhere` })) })
 ])
@@ -325,10 +328,33 @@ try {
   await page.waitForTimeout(700)
   ok(asked().length === ahead, 'only one chapter ahead, and not before half of this one is read')
 
+  // A very long chapter is translated some way ahead of the reader, and no further.
+  await openChapter('whole', '1')
+  let count = asked().length
+  const words = () => asked().slice(count).reduce((sum, part) => sum + part.paragraphs, 0)
+  await page.keyboard.press('t')
+  await page.waitForFunction(() => document.querySelector('.novel-chapter .novel-title').lang === 'ar' || document.querySelector('.novel-chunk p')?.lang === 'ar', null, { timeout: 15_000 })
+  await page.waitForFunction(() => !document.querySelector('#translate.is-working'), null, { timeout: 30_000 })
+  const some = words()
+  await page.waitForTimeout(2500)
+  ok(some > 150 && some < 400 && words() === some, `a chapter as long as a book is translated only some way ahead (${some} of 700 paragraphs)`)
+  await press('t')
+  ok((await page.evaluate(() => document.querySelector('.novel-chunk p').textContent)).startsWith('The sea'), 'and T still switches to the original')
+  await press('t')
+  await page.keyboard.press('PageDown')
+  await press('PageDown', 9)
+  for (let i = 0; i < 80 && words() === some; i++) await page.waitForTimeout(100)
+  ok(words() > some, 'reading on brings the next part')
+  await openWork('whole')
+  await page.waitForTimeout(2500)
+  const left = words()
+  await page.waitForTimeout(2500)
+  ok(words() === left && left < 700, 'and leaving the reader ends it')
+
   // An answer that leaves something out is asked for again, once.
   await openChapter('light', '3')
   writeFileSync(SHORT, '1')
-  let count = asked().length
+  count = asked().length
   await page.keyboard.press('t')
   await page.waitForFunction(() => document.querySelector('.novel-chapter[data-chapter="3"] .novel-title')?.textContent.startsWith('الفصل 3'), null, { timeout: 15_000 })
   ok(asked().length === count + 2 && asked().at(-1).again, 'an answer with a paragraph missing is asked for once more')
@@ -414,6 +440,30 @@ try {
   await page.click('[data-testid=speech-settings]')
   await page.waitForTimeout(200)
   ok((await app.evaluate(() => globalThis.__opened)).join() === 'ms-settings:speech', 'and opens the page of the Windows settings where voices are added')
+  // The voice for a language is remembered.
+  await openWork('light')
+  await voices(['en', 'en-GB', 'ar'])
+  await page.click('[data-testid=novel-work] [data-chapter="2"]')
+  await drawn()
+  if (await page.getAttribute('#translate', 'aria-pressed') === 'true') await page.keyboard.press('t')
+  await still()
+  await page.keyboard.press('r')
+  await page.waitForTimeout(150)
+  ok((await heard()).at(-1).voice === 'en' && (await heard()).at(-1).text.startsWith('Chapter 2'), 'an English text is read by an English voice')
+  await bars()
+  await page.click('#novel-voice')
+  await page.click('#novel-voice-panel button:has-text("Hazel")')
+  await page.waitForTimeout(100)
+  await page.keyboard.press('r')
+  await openWork('light')
+  await page.click('[data-testid=novel-work] [data-chapter="2"]')
+  await drawn()
+  await still()
+  await page.keyboard.press('r')
+  await page.waitForTimeout(150)
+  ok((await heard()).at(-1).voice === 'en-GB', 'the voice that was chosen for a language is remembered')
+  await page.keyboard.press('r')
+  await page.keyboard.press('t')
   await openWork('gulf')
   await voices(['en', 'ar'])
   await page.click('[data-testid=novel-work] [data-chapter="4"]')

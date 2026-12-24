@@ -5,7 +5,7 @@ import { findChapters, novelSections } from '../src/renderer/src/novel/contents'
 import { runs, speech, wholeMarks } from '../src/renderer/src/novel/inline'
 import { chunkOf, countWords, guessHeight, layOut, share, wordsBefore } from '../src/renderer/src/novel/laid'
 import { Pace, timeLeft } from '../src/renderer/src/novel/pace'
-import { needsTranslating, nextPart } from '../src/renderer/src/novel/parts'
+import { AHEAD_WORDS, enoughFor, needsTranslating, nextPart } from '../src/renderer/src/novel/parts'
 import { DEFAULT_PREFS, readNovelPrefs } from '../src/renderer/src/novel/prefs'
 import { MOST_HITS, find, fold } from '../src/renderer/src/novel/search'
 import { languageOf, sentencesOf } from '../src/renderer/src/novel/sentences'
@@ -184,6 +184,22 @@ describe('parts of a chapter for translation', () => {
     expect([...parts.flat()].sort((a, b) => a - b)).toEqual(Array.from({ length: 51 }, (_, index) => index))
     // A part never jumps over text that is translated already.
     for (const part of parts) expect(part[part.length - 1] - part[0]).toBe(part.length - 1)
+  })
+  it('keeps a long chapter some way ahead of the reader, and finishes one that is not long', () => {
+    const list = texts(200)
+    const after = (at: number, from: number, to: number) => enoughFor(list, (n) => n >= from && n < to, at)
+    expect(AHEAD_WORDS).toBe(4000)
+    expect(after(1, 0, 30)).toBe(false)
+    expect(after(1, 0, 41)).toBe(true)
+    // The reader came nearer, or went somewhere else.
+    expect(after(20, 0, 41)).toBe(false)
+    expect(after(120, 0, 41)).toBe(false)
+    // Less than that is missing: it is finished.
+    expect(after(1, 0, 165)).toBe(false)
+    // Begun in the middle and there to the end: the long way before it is not needed.
+    expect(after(100, 100, 201)).toBe(true)
+    expect(after(50, 100, 201)).toBe(false)
+    expect(enoughFor(texts(30), () => false, 1)).toBe(false)
   })
   it('leaves out what needs no translation, and takes one endless paragraph alone', () => {
     expect(needsTranslating('* * *')).toBe(false)

@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
 import { novelRefKey } from '../../../shared/novel'
 import type { TranslatorId, TranslatorState, TranslatorStatus } from '../../../shared/translate'
 import { hasBackend } from '../state/library'
 import type { TranslationControls } from '../translate/useTranslation'
 import { novelArabic, type ChapterArabic } from './arabic'
+import { needsTranslating } from './parts'
 import { novelRefOf, readChapter } from './texts'
 import type { Flow, Item } from './useFlow'
 
@@ -26,13 +27,13 @@ interface Options {
   item: Item | undefined
   series: Parameters<typeof novelRefOf>[0]
   work: string
-  /** The paragraph on screen. */
-  from(): number
+  /** The paragraph on screen, and how far through the chapter that is. */
+  n: number
   percent: number
 }
 
 /** The Translate button of the novel reader and its note, for the chapter that is being read, and the chapter after it. */
-export function useNovelArabic({ flow, item, series, work, from, percent }: Options): NovelArabicControls {
+export function useNovelArabic({ flow, item, series, work, n, percent }: Options): NovelArabicControls {
   useSyncExternalStore(novelArabic.subscribe, novelArabic.version)
   const shown = novelArabic.showing()
   const chapter = novelArabic.chapter(item?.id)
@@ -40,8 +41,9 @@ export function useNovelArabic({ flow, item, series, work, from, percent }: Opti
   const already = laid?.lang === 'ar'
   const [status, setStatus] = useState<TranslatorStatus | null>(null)
   const [open, setOpen] = useState<'setup' | 'working' | null>(null)
-  const place = useRef(from)
-  place.current = from
+
+  useEffect(() => { if (item) novelArabic.reading(item.id, n) }, [item?.id, n]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => novelArabic.leave(), [])
 
   // Kept translations of every chapter that is on the page.
   const here = flow.items.filter((entry) => entry.laid).map((entry) => entry.id).join('|')
@@ -63,7 +65,7 @@ export function useNovelArabic({ flow, item, series, work, from, percent }: Opti
     const now = await ask()
     if (now.states[now.chosen] !== 'ready') { setOpen('setup'); return }
     novelArabic.show(true)
-    await novelArabic.translate({ ref: item.ref, laid, work, chapter: item.chapter.label, translator: now.chosen, from: () => place.current() })
+    await novelArabic.translate({ ref: item.ref, laid, work, chapter: item.chapter.label, translator: now.chosen })
     setOpen((note) => (note === 'working' ? null : note))
   }, [item?.id, laid, already, work, ask]) // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -75,7 +77,8 @@ export function useNovelArabic({ flow, item, series, work, from, percent }: Opti
    * else is being translated, and not after something went wrong. It never asks for a program to be set up.
    */
   const next = item && flow.beside(item.chapter.key, 1)
-  const ahead = visible && complete && percent >= AHEAD_FROM && next ? next.key : null
+  const toTheEnd = visible && percent >= AHEAD_FROM && !!laid && (complete || laid.paragraphs.every((text, index) => index + 1 < n || chapter.lines[index + 1] !== undefined || !needsTranslating(text)))
+  const ahead = toTheEnd && next ? next.key : null
   const busy = novelArabic.busy()
   useEffect(() => {
     if (!ahead || !next || busy || !hasBackend()) return
@@ -89,18 +92,19 @@ export function useNovelArabic({ flow, item, series, work, from, percent }: Opti
       if (gone || novelArabic.busy() || known.failure || (known.need > 0 && known.done >= known.need)) return
       const now = status ?? await ask()
       if (gone || now.states[now.chosen] !== 'ready' || novelArabic.busy()) return
-      await novelArabic.translate({ ref, laid: text, work, chapter: next.label, translator: now.chosen, from: () => 1 })
+      await novelArabic.translate({ ref, laid: text, work, chapter: next.label, translator: now.chosen })
     })()
     return () => { gone = true }
   }, [ahead, busy]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const press = useCallback(() => {
     if (already) return
-    if (chapter.working) setOpen((now) => (now ? null : 'working'))
-    else if (complete) novelArabic.show(!shown)
+    // A long chapter that is far enough ahead is as good as finished: the button is between the two languages.
+    if (chapter.working && !chapter.resting) setOpen((now) => (now ? null : 'working'))
+    else if (complete || chapter.resting) novelArabic.show(!shown)
     // Nothing yet, or a translation that was stopped: go on with what is missing.
     else void start()
-  }, [already, chapter.working, complete, shown, start])
+  }, [already, chapter.working, chapter.resting, complete, shown, start])
 
   const failure = chapter.working ? null : chapter.failure
   const needsSetup = failure?.reason === 'signed-out' || failure?.reason === 'not-installed'
@@ -109,7 +113,7 @@ export function useNovelArabic({ flow, item, series, work, from, percent }: Opti
     already, shown, complete, visible,
     of: (entry) => (shown && entry.laid?.lang !== 'ar' ? novelArabic.chapter(entry.id) : null),
     show: (on) => novelArabic.show(on),
-    working: chapter.working, donePages: chapter.done, pageCount: chapter.need,
+    working: chapter.working && !chapter.resting, donePages: chapter.done, pageCount: chapter.need,
     progress: chapter.done ? `${done}% of the chapter is ready. The rest follows while you read.` : 'The first part appears in a moment. You can keep reading.',
     note: open === 'setup' ? 'setup' : needsSetup ? 'setup' : failure ? 'failed' : open === 'working' ? 'working' : null,
     message: failure?.message ?? '',

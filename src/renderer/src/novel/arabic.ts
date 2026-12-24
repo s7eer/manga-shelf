@@ -5,7 +5,7 @@ import { friendlyMessage } from '../pdf/sources'
 import { hasBackend } from '../state/library'
 import { before, match, numbered } from './arabic-text'
 import type { Laid } from './laid'
-import { needsTranslating, nextPart } from './parts'
+import { enoughFor, needsTranslating, nextPart } from './parts'
 import { respell } from './respell'
 
 /**
@@ -21,7 +21,10 @@ export interface ChapterArabic {
   /** Paragraphs that have their translation, of those that need one. */
   done: number
   need: number
+  /** Being translated, or waiting for its turn. */
   working: boolean
+  /** Far enough ahead of the reader: it goes on when they come nearer. */
+  resting: boolean
   failure: Extract<NovelTranslateReply, { ok: false }> | null
 }
 
@@ -32,11 +35,11 @@ export interface TranslateJob {
   work: string
   chapter: string
   translator: TranslatorId
-  /** The paragraph on screen, asked before every part: the translation follows the reader. */
-  from(): number
 }
 
-const NOTHING: ChapterArabic = { lines: {}, edition: 0, done: 0, need: 0, working: false, failure: null }
+const NOTHING: ChapterArabic = { lines: {}, edition: 0, done: 0, need: 0, working: false, resting: false, failure: null }
+/** How often a resting chapter looks where the reader is. */
+const LOOK_MS = 1500
 
 class NovelArabic {
   private chapters = new Map<string, ChapterArabic>()
@@ -46,6 +49,9 @@ class NovelArabic {
   private waiting: TranslateJob | null = null
   private shown = true
   private changes = 0
+  /** The paragraph on screen, by chapter, and whether somebody is reading at all. */
+  private places = new Map<string, number>()
+  private reader = false
 
   subscribe = (listener: () => void): (() => void) => {
     this.listeners.add(listener)
@@ -64,7 +70,19 @@ class NovelArabic {
     this.notify()
   }
 
-  busy = (): boolean => this.job !== null
+  /** Something is being translated, and not only resting. */
+  busy = (): boolean => this.job !== null && !this.chapter(this.job.id).resting
+
+  /** The reader is at a paragraph of a chapter: the translation follows them. */
+  reading(id: string, n: number): void {
+    this.reader = true
+    this.places.set(id, n)
+  }
+
+  /** The reader was closed: what is under way goes a little further and ends. */
+  leave(): void {
+    this.reader = false
+  }
 
   /** Look for the kept translation of a chapter that was just opened, with names corrected since. */
   async open(ref: NovelRef, laid: Laid, work: string): Promise<void> {
@@ -123,17 +141,25 @@ class NovelArabic {
     if (this.chapter(id).failure) this.update(id, { failure: null })
   }
 
-  private async run({ ref, laid, work, chapter, translator, from }: TranslateJob): Promise<void> {
+  private async run({ ref, laid, work, chapter, translator }: TranslateJob): Promise<void> {
     const id = novelRefKey(ref)
     const job = (this.job = { id, stopped: false })
     const texts = numbered(laid)
     const lines: Record<number, string> = { ...this.chapter(id).lines }
     const names: Record<string, string> = { ...this.kept.get(id)?.names }
     let failure: ChapterArabic['failure'] = null
-    this.count(id, texts, lines, { working: true, failure: null })
+    this.count(id, texts, lines, { working: true, resting: false, failure: null })
     try {
       for (let first = true; !job.stopped && !this.waiting; first = false) {
-        const part = nextPart(texts, (n) => lines[n] !== undefined, from(), first)
+        const done = (n: number): boolean => lines[n] !== undefined
+        const at = (): number => this.places.get(id) ?? 1
+        while (enoughFor(texts, done, at()) && this.reader && !job.stopped && !this.waiting) {
+          if (!this.chapter(id).resting) this.update(id, { resting: true })
+          await new Promise((resolve) => window.setTimeout(resolve, LOOK_MS))
+        }
+        if (job.stopped || this.waiting || enoughFor(texts, done, at())) break
+        if (this.chapter(id).resting) this.update(id, { resting: false })
+        const part = nextPart(texts, done, at(), first)
         if (!part) break
         const originals = part.map((n) => texts[n])
         const reply = await window.mangaShelf.translateNovel({
@@ -158,7 +184,7 @@ class NovelArabic {
       failure = { ok: false, reason: 'failed', message: friendlyMessage(error) }
     } finally {
       this.job = null
-      this.update(id, { working: false, failure })
+      this.update(id, { working: false, resting: false, failure })
       // A limit or a missing sign-in stops the chapter that was to follow as well.
       if (failure && this.waiting) {
         this.update(novelRefKey(this.waiting.ref), { working: false, failure })
