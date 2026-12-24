@@ -30,7 +30,7 @@ import { NoPicture } from './web-pictures'
 const JOBS_VERSION = 2
 /** Finished jobs kept in the list (what is on disk is known by saved-chapters.ts). Failed ones all stay, to be tried again. */
 const MAX_DONE = 30
-/** After this many chapters of a site failed one after the other for the site's own reasons, it is left alone. */
+/** After this many chapters of a site failed one after the other for the same kind of reason, it is left alone. */
 const PATIENCE = 3
 const MAX_PAGES = 2000
 /** Chapter pages download this many at a time; files keep their fixed names. */
@@ -91,9 +91,15 @@ class RefusedError extends Error {
   }
 }
 
-/** The site is down, busy or closed to the app: the next chapter would fare no better. */
-const siteInTrouble = (error: unknown): boolean =>
-  (error instanceof LookupError || error instanceof RefusedError) && ['offline', 'timeout', 'rate-limited', 'human-check', 'server'].includes(error.code ?? '')
+/** What the drive says when a file could not be written: "ENOSPC", "EPERM". */
+const driveProblem = (error: unknown): string | null => {
+  const code = (error as NodeJS.ErrnoException | null)?.code
+  return typeof code === 'string' && /^E[A-Z]+$/.test(code) ? code : null
+}
+
+/** The site is down, busy or closed to the app, or the drive takes nothing: the next chapter would fare no better. */
+const nextWouldFail = (error: unknown): boolean => driveProblem(error) !== null ||
+  ((error instanceof LookupError || error instanceof RefusedError) && ['offline', 'timeout', 'rate-limited', 'human-check', 'server'].includes(error.code ?? ''))
 
 /* ------------------------------------------------------------------ */
 /* Pure helpers (unit-tested)                                         */
@@ -150,10 +156,13 @@ export function downloadProblem(error: unknown): string {
       default: return 'The site had a problem answering.'
     }
   }
-  const code = (error as NodeJS.ErrnoException | null)?.code
-  if (code === 'ENOSPC') return 'The drive with your download folder is full.'
-  if (code === 'EACCES' || code === 'EPERM' || code === 'EROFS') return 'Manga Shelf may not write into your download folder.'
-  if (code === 'ENOENT') return 'Your download folder is not there. Reconnect its drive or choose another folder.'
+  switch (driveProblem(error)) {
+    case null: break
+    case 'ENOSPC': return 'The drive with your downloads is full.'
+    case 'EACCES': case 'EPERM': case 'EROFS': return 'Manga Shelf may not write into your download folder.'
+    case 'ENOENT': return 'Your download folder is not there. Reconnect its drive or choose another folder.'
+    default: return 'This chapter could not be written to the drive. Try again.'
+  }
   return error instanceof Error && /\s/.test(error.message) ? error.message : 'The download stopped. Try again.'
 }
 
@@ -304,7 +313,7 @@ export class SourceDownloadManager {
   private started = false
   private quitting = false
   private readonly cancelRequested = new Set<string>()
-  /** Chapters of a site that failed one after the other because of the site. */
+  /** Chapters of a site that failed one after the other because of the site, or of the drive. */
   private readonly troubles = new Map<SourceId, number>()
   private readonly controllers = new Map<string, AbortController>()
   private broadcastTimer: NodeJS.Timeout | undefined
@@ -414,7 +423,8 @@ export class SourceDownloadManager {
 
   /**
    * A site that is down, or that wants a pause, is not asked for a hundred more
-   * chapters: those say so, and are there to be tried again.
+   * chapters, and neither is one whose chapters cannot be written: those say so,
+   * and are there to be tried again.
    */
   private leaveAlone(sourceId: SourceId): void {
     this.troubles.delete(sourceId)
@@ -515,7 +525,7 @@ export class SourceDownloadManager {
       if (!(error instanceof CancelledError)) {
         job.status = 'error'
         job.error = downloadProblem(error)
-        const failed = siteInTrouble(error) ? (this.troubles.get(job.sourceId) ?? 0) + 1 : 0
+        const failed = nextWouldFail(error) ? (this.troubles.get(job.sourceId) ?? 0) + 1 : 0
         this.troubles.set(job.sourceId, failed)
         if (failed >= PATIENCE) this.leaveAlone(job.sourceId)
       }

@@ -152,6 +152,18 @@ describe('chapters of a novel', () => {
   })
 })
 
+describe('a novel that counts anew in every volume', () => {
+  const row = (volume: number | null, number: number): SourceChapter => ({ ...chapter(`الفصل ${number}`, number, `v${volume}c${number}`), ...(volume ? { volume: `المجلد ${volume}` } : {}) })
+  const read = (list: SourceChapter[], novel = true): string[] => orderChapters(list, { novel }).map((entry) => /v(\d|null)c\d+/.exec(entry.chapter.url)![0])
+  it('is read volume after volume', () => {
+    expect(read([2, 1].flatMap((volume) => [3, 2, 1].map((number) => row(volume, number))))).toEqual(['v1c1', 'v1c2', 'v1c3', 'v2c1', 'v2c2', 'v2c3'])
+  })
+  it('and one that counts on stays in the order of its numbers', () => {
+    // A chapter that stands under the wrong volume stays where its number says.
+    expect(read([row(2, 5), row(1, 4), row(2, 3), row(1, 2), row(1, 1)])).toEqual(['v1c1', 'v1c2', 'v2c3', 'v1c4', 'v2c5'])
+  })
+})
+
 describe('what a volume says of its chapters', () => {
   const volume = (...numbers: number[]) => ({ number: 1, chapters: numbers.map((number, index) => ({ key: `${number}~${index}`, number, label: Number.isNaN(number) ? 'Side story' : `Chapter ${number}`, file: String(index), variants: [] })) }) as never
   it('never shows how the app keeps them apart', () => {

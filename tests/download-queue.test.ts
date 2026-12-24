@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { LookupError } from '../src/main/lookup'
 import { PICTURE_ENDINGS, pictureKind } from '../src/main/picture-kind'
+import { SiteTexts } from '../src/main/novel/site-texts'
 import { SavedChapters } from '../src/main/saved-chapters'
 import { chapterFolderName, downloadProblem, normalizeDownloadJobs, SourceDownloadManager, type SourceDownloadManagerOptions } from '../src/main/source-downloads'
 import { SourceService } from '../src/main/sources/service'
@@ -405,6 +406,26 @@ describe('a novel', () => {
     expect(texts).toEqual([`${WORK}/1`])
     expect(await at.saved.list(WORK)).toEqual([{ sourceId: '3asq', workUrl: WORK, chapterUrl: `${WORK}/1`, folder: null }])
     expect(existsSync(join(at.dir, 'root'))).toBe(false)
+  })
+  it('is not called saved when its text could not be written', async () => {
+    const dir = folder()
+    mkdirSync(join(dir, 'novel-texts'))
+    // Nothing can be written there, as on a drive that is full.
+    writeFileSync(join(dir, 'novel-texts', 'saved'), '')
+    const texts = new SiteTexts(join(dir, 'novel-texts'))
+    let asked = 0
+    const connector = { info: { id: 'kolnovel', name: 'K', baseUrl: 'https://kolnovel.com', language: 'ar', hasSearch: true, novels: true }, imageHostSuffixes: [], novelChapter: async () => { asked++; return { title: 'T', blocks: [{ k: 'p', t: 'Hello.' }], lang: null, dir: 'ltr' } } }
+    const service = new SourceService({ connectors: [connector as never], texts })
+    const at = queue({ dir, saveText: (id, url) => service.novelChapter(id, url, { pin: true }) })
+    at.manager.enqueueAll(Array.from({ length: 9 }, (_, index) => request(index + 1, { sourceId: 'kolnovel' })))
+    await at.settled()
+    expect(at.manager.list().map((job) => job.status)).toEqual(Array(9).fill('error'))
+    expect(at.manager.list()[0].error).toBe('This chapter could not be written to the drive. Try again.')
+    // The site is not asked for the other six in vain.
+    expect(asked).toBe(3)
+    expect(await at.saved.list(WORK)).toEqual([])
+    // Only reading it goes on as if nothing had happened.
+    expect(await service.novelChapter('kolnovel', `${WORK}/1`)).toMatchObject({ ok: true })
   })
 })
 
