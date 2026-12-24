@@ -1,5 +1,6 @@
 /** One search over every site: each work once, the best match large with every place it can be read. */
 import { useEffect, useRef, useState } from 'react'
+import { nextUpWords } from '../../../shared/next-up'
 import type { SourceInfo } from '../../../shared/sources'
 import { WorkBones, WorkCard, WorkCover } from '../components/WorkCard'
 import type { AllSitesSearch } from '../state/all-sites'
@@ -41,7 +42,7 @@ function BestMatch({ work, mine, nameOf, focus }: { work: FoundWork; mine: Readi
             </button>
           ))}
         </div>
-        {mine && <button type="button" className="button" data-focus-key="found-resume" onClick={() => navigate(readRoute(mine.series, mine.chapter.key, mine.progress.page, mine.progress.variant))}>Resume {mine.chapter.label.replace(/^Chapter/, 'chapter')}</button>}
+        {mine && <button type="button" className="button" data-focus-key="found-resume" onClick={() => navigate(readRoute(mine.series, mine.next.chapter.key, mine.next.page, mine.next.variant))}>{nextUpWords(mine.next)}</button>}
       </div>
     </section>
   )

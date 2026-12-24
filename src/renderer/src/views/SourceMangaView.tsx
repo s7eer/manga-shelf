@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { nextUp, nextUpWords } from '../../../shared/next-up'
 import type { SourceChapter, SourceId, SourceMangaDetails } from '../../../shared/sources'
 import { hasBackend, useLibrary } from '../state/library'
 import { showNotice } from '../components/Notices'
 import { useNav } from '../state/nav'
 import { useFollow, useSourceList } from '../state/sources'
+import { readRoute } from '../state/web-library'
 import { SourceMangaHeader } from '../components/SourceMangaHeader'
 import { SourceMangaChapters } from '../components/SourceMangaChapters'
 import { SourceMangaDownloadAll } from '../components/SourceMangaDownloadAll'
@@ -54,13 +56,13 @@ export function SourceMangaView({ sourceId, url }: { sourceId: SourceId; url: st
 
   const { library, saveWebWork, shelveWebWork } = useLibrary()
   const series = library.series.find((entry) => entry.web?.url === url)
-  const progress = series && library.progress[series.id]
-  const resume = progress && series.chapters.find((chapter) => chapter.key === progress.chapterKey)
   const read = useMemo(() => new Set(series ? library.read[series.id] : []), [series?.id, library.read]) // eslint-disable-line react-hooks/exhaustive-deps
+  const next = series ? nextUp(series, library.progress[series.id], read) : null
+  /** Where reading goes on, once it has begun. */
+  const resume = next && next.step !== 'start' ? next : null
   const openChapter = useCallback((chapter: SourceChapter) => {
-    const page = resume?.file === chapter.url ? progress!.page : 1
-    navigate({ name: 'source-reader', sourceId, mangaUrl: url, chapterUrl: chapter.url, page })
-  }, [navigate, sourceId, url, resume?.file, progress?.page]) // eslint-disable-line react-hooks/exhaustive-deps
+    navigate({ name: 'source-reader', sourceId, mangaUrl: url, chapterUrl: chapter.url, page: resume?.chapter.file === chapter.url ? resume.page : 1 })
+  }, [navigate, sourceId, url, resume?.chapter.file, resume?.page]) // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!hasBackend()) return <p className="boot-status">Sources need the desktop app.</p>
   if (loading) return <SourceMangaSkeleton />
@@ -90,7 +92,7 @@ export function SourceMangaView({ sourceId, url }: { sourceId: SourceId; url: st
 
   const toggleFollow = () => {
     if (followed) unfollow(url)
-    else follow({ sourceId, url, title: details.title, thumbnail: details.thumbnail })
+    else follow({ sourceId, url, title: details.title, thumbnail: details.thumbnail, ...(details.kind ? { kind: details.kind } : {}) })
   }
 
   return (
@@ -101,9 +103,9 @@ export function SourceMangaView({ sourceId, url }: { sourceId: SourceId; url: st
         sourceName={source?.name ?? sourceId}
         actions={(
           <>
-            {resume ? (
-              <button type="button" className="button" id="source-resume" onClick={() => navigate({ name: 'source-reader', sourceId, mangaUrl: url, chapterUrl: resume.file, page: progress!.page })}>
-                Resume {resume.label.toLowerCase()} <span aria-hidden="true">&#8594;</span>
+            {series && resume ? (
+              <button type="button" className="button" id="source-resume" onClick={() => navigate(readRoute(series, resume.chapter.key, resume.page, resume.variant))}>
+                {nextUpWords(resume)} <span aria-hidden="true">&#8594;</span>
               </button>
             ) : first && (
               <button type="button" className="button" onClick={() => openChapter(first)}>
@@ -134,7 +136,7 @@ export function SourceMangaView({ sourceId, url }: { sourceId: SourceId; url: st
           </>
         )}
       />
-      <SourceMangaChapters ascending={ascending} read={read} current={resume?.file ?? null} onOpen={openChapter} onDownload={downloadOne} />
+      <SourceMangaChapters ascending={ascending} read={read} current={resume?.chapter.file ?? null} onOpen={openChapter} onDownload={downloadOne} />
     </div>
   )
 }

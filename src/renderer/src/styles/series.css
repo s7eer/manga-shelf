@@ -16,7 +16,8 @@
 .series-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: var(--s4) var(--s6); }
 .series-name { min-width: 0; flex: 1 1 380px; }
 .series-page .section-title { font-size: var(--t-title); }
-.series-meta { margin-block-start: var(--s2); color: var(--soft); }
+.series-facts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s4); margin-block-start: var(--s4); }
+.series-meta { color: var(--soft); }
 .series-page .detail-actions { gap: var(--s4); }
 .series-page .missing-folder { margin-block-start: var(--s4); }
 
@@ -39,8 +40,13 @@
 .series-page .chapter-upscale:hover:not(:disabled), .series-page .chapter-variant:hover { background: var(--shelf-edge); color: var(--text); }
 /* Hidden until wanted, and then over the page count instead of squeezing the row. */
 .series-page .chapter-row { position: relative; }
-.series-page .chapter-upscale { position: absolute; inset-inline-end: 0; inset-block: 0; margin-block: auto; height: 28px; }
+.series-page .chapter-upscale { position: absolute; inset-inline-end: 28px; inset-block: 0; margin-block: auto; height: 28px; }
 .series-page .chapter-row:has(.chapter-variant) .chapter-upscale { position: static; }
+/* What else can be done with a chapter: the same menu as a right click. */
+.series-page .chapter-more { flex: none; display: grid; place-items: center; width: 40px; padding: 0; background: none; border: 0; border-radius: var(--r-press); color: var(--dim); transition: color var(--quick); }
+.series-page .chapter-more:hover, .series-page .chapter-more[aria-expanded="true"], .series-page .chapter-row:hover .chapter-more { color: var(--soft); }
+.series-page .chapter-row.is-active .chapter-more { color: var(--shelf-edge); }
+.series-page .chapter-row .chapter-button { padding-inline-end: 0; }
 .series-page .bookmark-remove { width: 44px; border: 0; color: var(--muted); font-size: var(--t-name); }
 .series-page .chapter-head { margin-block: var(--s6) var(--s3); border: 0; padding: 0; }
 .series-page .anilist-info { max-width: 78ch; margin-block-start: var(--s7); }

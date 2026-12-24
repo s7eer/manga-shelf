@@ -10,7 +10,7 @@ import { isShelved } from '../shared/web-series'
 import { normalizeAliases } from '../shared/download-folders'
 import { normalizeEditionFolders } from '../shared/editions'
 import { normalizeAniListMetadata } from '../shared/anilist'
-import { readKnownKind } from '../shared/kinds'
+import { isWorkKind, readKnownKind } from '../shared/kinds'
 import { readWorkView } from '../shared/work-view'
 import { emptyLibrary, type Bookmark, type Chapter, type ChapterKind, type Library, type LibraryRecoveryInfo, type Series, type Variant } from '../shared/types'
 import { isSourceId, type FollowedWork } from '../shared/sources'
@@ -130,12 +130,14 @@ function normalizeSeries(raw: unknown, report?: NormalizationReport): Series | n
   const newChapters = Array.isArray(raw.newChapters)
     ? [...new Set(raw.newChapters.filter((key): key is string => typeof key === 'string' && key.length > 0))].slice(0, 5000)
     : []
+  const chaptersAt = num(raw.chaptersAt)
   return {
     id: raw.id,
     title: str(raw.title, 'Untitled'),
     rootPath: raw.rootPath,
     volumeMap: numList(raw.volumeMap) ?? null,
     ...(volumeMapSource ? { volumeMapSource } : {}),
+    ...(raw.volumesByNumber === true ? { volumesByNumber: true } : {}),
     spreadOffset: raw.spreadOffset === true,
     readingDirection: raw.readingDirection === 'ltr' ? 'ltr' : 'rtl',
     chapters: Array.isArray(raw.chapters)
@@ -144,6 +146,8 @@ function normalizeSeries(raw: unknown, report?: NormalizationReport): Series | n
     ...(editions.length ? { editions } : {}),
     ...(aliases.length ? { aliases } : {}),
     ...(newChapters.length ? { newChapters } : {}),
+    ...(chaptersAt !== undefined ? { chaptersAt } : {}),
+    ...(raw.askedEarlier === true ? { askedEarlier: true } : {}),
     ...(downloadSource ? { downloadSource } : {}),
     ...(workKind ? { workKind } : {}),
     ...(view ? { view } : {}),
@@ -277,7 +281,7 @@ function normalizeFollowedWork(raw: unknown, report?: NormalizationReport): Foll
   }
   const thumbnail = nonEmptyString(raw.thumbnail) ? raw.thumbnail : null
   const followedAt = num(raw.followedAt) ?? 0
-  return { sourceId: raw.sourceId, url: raw.url, title: raw.title, thumbnail, followedAt }
+  return { sourceId: raw.sourceId, url: raw.url, title: raw.title, ...(isWorkKind(raw.kind) ? { kind: raw.kind } : {}), thumbnail, followedAt }
 }
 
 /* ---------- persistence schema validation ---------- */

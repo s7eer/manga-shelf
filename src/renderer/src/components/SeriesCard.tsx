@@ -1,60 +1,58 @@
-import { useRef, type PointerEvent } from 'react'
-import type { Series } from '../../../shared/types'
-import { useLibrary, volumesOf } from '../state/library'
+/** A work on the shelf: its whole cover, its name, one line about it and how far along it is. */
+import { memo, useRef, useState } from 'react'
+import { KIND_WORD } from '../../../shared/kinds'
+import type { WorkFacts } from '../library/work-facts'
+import { coverLoaded, useWorkCover } from '../pdf/thumbnails'
 import { useNav } from '../state/nav'
-import { prefersReducedMotion } from '../state/motion'
-import { Cover, plural } from './common'
+import { cssVars } from './common'
 import { Icon } from './icons'
-import { sourceName, useSourceList } from '../state/sources'
 import { MissingFolder } from './MissingFolder'
+import { WorkCard } from './WorkCard'
 
-export function SeriesCard({ series }: { series: Series }) {
+interface Props {
+  work: WorkFacts
+  /** Say what kind of work it is: only worth a word where there are several kinds. */
+  showKind: boolean
+  /** The site it is read from. */
+  site: string | null
+  missing: boolean
+}
+
+function ShelfCover({ work }: { work: WorkFacts }) {
+  const ref = useRef<HTMLSpanElement>(null)
+  const url = useWorkCover(work.series, ref)
+  const [broken, setBroken] = useState<string | null>(null)
+  return (
+    <span className="work-cover" aria-hidden="true" ref={ref}>
+      {url && url !== broken
+        ? <img className="cover-art" src={url} alt="" draggable={false} loading="lazy" decoding="async"
+            onLoad={(event) => coverLoaded(work.series, event.currentTarget.naturalWidth)} onError={() => setBroken(url)} />
+        : <span className="work-blank">{work.series.title.trim().charAt(0).toUpperCase()}</span>}
+      {work.along > 0 && <span className="book-read" style={cssVars({ '--read': `${Math.round(work.along * 100)}%` })} />}
+    </span>
+  )
+}
+
+/** Memoised: a search or a tab moves sixty of them around, and none of them changes. */
+export const SeriesCard = memo(function SeriesCard({ work, showKind, site, missing }: Props) {
   const { navigate } = useNav()
-  const { missingSeries } = useLibrary()
-  const ref = useRef<HTMLButtonElement>(null)
-  const { sources } = useSourceList()
-  const volumes = volumesOf(series)
-  const missing = missingSeries.has(series.id)
-  const newCount = series.newChapters?.length ?? 0
-
-  const tilt = (event: PointerEvent<HTMLButtonElement>) => {
-    const button = ref.current
-    if (!button || event.pointerType !== 'mouse' || prefersReducedMotion()) return
-    const box = button.getBoundingClientRect()
-    button.style.setProperty('--rx', `${(0.5 - (event.clientY - box.top) / box.height) * 12}deg`)
-    button.style.setProperty('--ry', `${((event.clientX - box.left) / box.width - 0.5) * 13}deg`)
-  }
-  const reset = () => {
-    ref.current?.style.removeProperty('--rx')
-    ref.current?.style.removeProperty('--ry')
-  }
-
+  const { series, news } = work
   return (
     <div className={`series-card-wrap${missing ? ' is-missing' : ''}`}>
-      <button
-        ref={ref}
-        type="button"
-        className="series-card"
-        data-focus-key={`series-${series.id}`}
-        onClick={() => navigate({ name: 'shelf', seriesId: series.id })}
-        onPointerMove={tilt}
-        onPointerLeave={reset}
+      <WorkCard
+        title={series.title} className="series-card" focusKey={`series-${series.id}`}
+        cover={<ShelfCover work={work} />}
+        mark={news > 0 && <span className="mark is-new" data-testid="card-new">{news} new</span>}
+        onOpen={() => navigate({ name: 'shelf', seriesId: series.id })}
       >
-        {volumes[0] && <Cover series={series} volume={volumes[0]} kind="card" />}
-        <span className="card-details">
-          <span>
-            <strong className="card-name">{series.title}</strong>
-            <span className="card-meta">
-              {plural(volumes.length, 'volume')} &#183; {plural(series.chapters.length, 'chapter')}
-            </span>
-            {series.web && sources.length > 0 && <span className="card-site" dir="auto"><Icon name="globe" size={13} />{sourceName(sources, series.web.sourceId)}</span>}
-            {newCount > 0 && <span className="card-new" data-testid="card-new">{newCount} new</span>}
-            {missing && <span className="card-missing">Folder not found</span>}
-          </span>
-          <span className="card-arrow" aria-hidden="true">&#8599;</span>
+        <span className="card-line">
+          {showKind && work.kindKnown && <span className="card-kind">{KIND_WORD[work.kind]}</span>}
+          <span className="card-meta">{work.line}</span>
         </span>
-      </button>
+        {site && <span className="mark card-site" title={`Read from ${site}`}><Icon name="globe" size={13} /><span className="sr-only">read from {site}</span></span>}
+        {missing && <span className="card-missing">Folder not found</span>}
+      </WorkCard>
       {missing && <MissingFolder series={series} compact />}
     </div>
   )
-}
+})

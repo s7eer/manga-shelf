@@ -81,7 +81,7 @@ ok(/Silver Alpha/.test(await page.textContent('.recent-row')), 'the work read be
 
 // 2) On the shelf: volumes with covers and the site's cover, read online.
 await openWork('Silver Alpha')
-ok(/Resume chapter 12/.test(await page.textContent('#source-resume')), 'the work page offers to resume')
+ok(/Read chapter 13/.test(await page.textContent('#source-resume')), 'chapter 12 was read to its last page: the work page offers the next one')
 ok(await page.locator('.source-chapter.is-read').count() === 1, 'and marks the chapter that was read')
 await page.click('#source-to-library')
 await page.waitForFunction(() => /Open in library/.test(document.querySelector('#source-to-library')?.textContent ?? ''))

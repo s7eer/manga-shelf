@@ -1252,6 +1252,11 @@ function registerAniListIpc(): void {
     return anilist.choose(query, mediaId)
   }))
 
+  ipcMain.handle('anilist:more', (_event, raw) => guard(async () => {
+    const ids = Array.isArray(raw) ? raw.filter((id): id is number => Number.isSafeInteger(id) && id > 0).slice(0, 500) : []
+    return anilist.more(ids)
+  }))
+
   ipcMain.handle('anilist:status', () => aniListStatus())
 
   ipcMain.handle('anilist:client-id', (_event, raw) => {

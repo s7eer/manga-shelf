@@ -5,7 +5,7 @@ import { normalizeAliases } from '../../../shared/download-folders'
 import { knownVolumeMap } from '../../../shared/known-series'
 import { defaultEditionName, normalizeEditionFolders } from '../../../shared/editions'
 import { presentError } from '../../../shared/errors'
-import { parseVolumeMap, seriesVolumes, volumesWithoutCover } from '../../../shared/volumes'
+import { numbersTell, parseVolumeMap, seriesVolumes, volumesWithoutCover } from '../../../shared/volumes'
 import type { MangaDexSplitFound } from '../../../shared/mangadex'
 import {
   anilistFacts,
@@ -15,6 +15,7 @@ import {
   type AniListMedia,
   type AniListQuery
 } from '../../../shared/anilist'
+import { isNovel } from '../../../shared/kinds'
 import { hasBackend, useLibrary, volumesOf } from '../state/library'
 import { showNotice } from './Notices'
 import { plural } from './common'
@@ -204,7 +205,7 @@ export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { ser
     event.preventDefault()
     let volumeMap: number[] | null
     try {
-      volumeMap = parseVolumeMap(mapText, !!series.web)
+      volumeMap = parseVolumeMap(mapText, !!(series.web || series.volumesByNumber))
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
       return
@@ -359,6 +360,7 @@ export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { ser
     if (volumeMap) {
       updateSeries(series.id, {
         volumeMap,
+        volumesByNumber: undefined,
         ...(volumeMapSource ? { volumeMapSource } : {})
       })
       setMapText(volumeMap.join(', '))
@@ -377,11 +379,12 @@ export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { ser
   }
 
   let currentMap: number[] | null = series.volumeMap
-  try { currentMap = parseVolumeMap(mapText, !!series.web) } catch { /* keep the saved map */ }
+  try { currentMap = parseVolumeMap(mapText, !!(series.web || series.volumesByNumber)) } catch { /* keep the saved map */ }
 
   const seriesFolder = (): string =>
     series.downloadSource?.name ?? series.rootPath.split(/[\\/]/).filter(Boolean).pop() ?? ''
 
+  const volumesByNumber = numbersTell(series)
   /** Ask MangaDex for a split and show the old and new volume counts before applying. */
   const proposeVolumeSplit = async () => {
     if (!hasBackend() || splitBusy) return
@@ -395,8 +398,8 @@ export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { ser
         folderName: seriesFolder(),
         ...(series.aliases?.length ? { aliases: series.aliases } : {}),
         ...(series.anilist?.id ? { anilistId: series.anilist.id } : {}),
-        chapterNumbers: lookupNumbers(series),
-        ...(series.web ? { numbered: true } : {})
+        chapterNumbers: lookupNumbers(series, volumesByNumber),
+        ...(volumesByNumber ? { numbered: true } : {})
       })
       if (!result.ok) {
         setSplitMessage(result.error === 'not-found'
@@ -412,7 +415,7 @@ export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { ser
       setSplitProposal({
         split: result.value,
         oldVolumes: seriesVolumes(series, currentMap).length,
-        newVolumes: seriesVolumes(series, result.value.volumeMap).length
+        newVolumes: seriesVolumes({ ...series, volumesByNumber }, result.value.volumeMap).length
       })
     } catch (e) {
       setSplitMessage(presentError(e).message)
@@ -430,12 +433,7 @@ export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { ser
     try {
       const volumeMap = [...proposal.split.volumeMap]
       let covers: Record<string, string> = {}
-      const missing = volumesWithoutCover({
-        chapters: series.chapters,
-        volumeMap,
-        customCovers: series.customCovers,
-        web: series.web
-      }).map((volume) => volume.number)
+      const missing = volumesWithoutCover({ ...series, volumeMap, volumesByNumber }).map((volume) => volume.number)
       if (missing.length) {
         const filled = await window.mangaShelf.findMissingCovers({
           seriesId: series.id,
@@ -447,7 +445,7 @@ export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { ser
         }).catch(() => null)
         if (filled?.ok) covers = filled.value.covers
       }
-      const undo = applyOnlineInfo(series.id, { volumeMap, volumeMapSource: 'mangadex', covers })
+      const undo = applyOnlineInfo(series.id, { volumeMap, volumeMapSource: 'mangadex', volumesByNumber, covers })
       setMapText(volumeMap.join(', '))
       setSplitProposal(null)
       const coverCount = Object.keys(covers).length
@@ -496,6 +494,8 @@ export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { ser
     if (noSync && hasBackend()) void window.mangaShelf.cancelAniListProgress(series.id)
   }
 
+  /** Volumes, covers by volume, other editions and AniList are made for manga. */
+  const novel = isNovel(series)
   const aniList = series.anilist
   const aniListFacts = aniList ? anilistFacts(aniList) : []
   const aniListAuthor = aniList ? anilistAuthorLine(aniList) : null
@@ -526,7 +526,7 @@ export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { ser
             Files in <span className="folder-path" title={series.downloadSource.folder}>{series.downloadSource.folder}</span>
           </p>
         )}
-        <label className="add-label">
+        {!novel && <><label className="add-label">
           Chapters per volume
           <textarea rows={2} value={mapText} placeholder="Empty = 10 chapters per volume" onChange={(e) => setMapText(e.target.value)} />
           <span className="micro">Whole-number chapters only; extras like 31.5 join the volume of 31.</span>
@@ -540,7 +540,7 @@ export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { ser
               data-testid="update-volume-split">{splitBusy ? 'Checking MangaDex…' : 'Update volume split'}</button>
           )}
         </div>
-        {volumeSourceText && <p className="micro" data-testid="volume-source">{volumeSourceText}</p>}
+        {volumeSourceText && <p className="micro" data-testid="volume-source">{volumeSourceText}</p>}</>}
         {splitProposal && (
           <div className="volume-split-proposal" data-testid="volume-split-proposal">
             <p className="micro">
@@ -556,12 +556,12 @@ export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { ser
           </div>
         )}
         {splitMessage && <p className="micro" role="status" data-testid="volume-split-message">{splitMessage}</p>}
-        <fieldset className="settings-row">
+        {!series.chapters.some((chapter) => chapter.kind === 'text') && <fieldset className="settings-row">
           <legend className="sr-only">Reading options</legend>
           <label className="check"><input type="checkbox" checked={offset} onChange={(e) => setOffset(e.target.checked)} /> Offset spreads by one</label>
           <label className="check"><input type="checkbox" checked={direction === 'ltr'} onChange={(e) => setDirection(e.target.checked ? 'ltr' : 'rtl')} /> Left to right</label>
-        </fieldset>
-        {!series.web && <fieldset className="edition-settings" data-testid="edition-settings">
+        </fieldset>}
+        {!series.web && !novel && <fieldset className="edition-settings" data-testid="edition-settings">
           <legend>Edition folders</legend>
           <p className="micro">
             Another version of the same chapters (for example a colour edition). Each chapter is matched by
@@ -613,7 +613,7 @@ export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { ser
             )}
           </div>
         </fieldset>}
-        {hasBackend() && (
+        {hasBackend() && !novel && (
           <fieldset className="anilist-settings" data-testid="anilist-settings">
             <legend>AniList</legend>
             {aniList ? (
@@ -645,10 +645,12 @@ export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { ser
         )}
         <div className="settings-row">
           <button type="button" className="reader-control" onClick={rescan} data-testid="rescan-series">{series.web ? 'Check for new chapters' : 'Rescan folder'}</button>
+          {!novel && <>
           <button type="button" className="reader-control" onClick={coversFromFolder} data-testid="covers-from-folder">Covers from folder&#8230;</button>
           <button type="button" className="reader-control" onClick={() => void findMissingCovers()} disabled={coverBusy}
             data-testid="find-missing-covers">{coverBusy ? 'Looking for covers…' : 'Find missing covers…'}</button>
-          {hasBackend() && (
+          </>}
+          {hasBackend() && !novel && (
             <button type="button" className="reader-control" onClick={() => { setMessage(''); setError(''); setOnline(true) }} data-testid="find-online-series">Find online&#8230;</button>
           )}
           <span className="micro" aria-live="polite">{message}</span>

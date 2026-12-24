@@ -2,7 +2,7 @@ import type { OpenBookPages } from './open-book'
 import type { TranslatePrefs } from './translate-prefs'
 import type { ScreenHeight } from './upscale-size'
 import type { TranslationSample, ChapterTranslation, TranslateReply, TranslateRequest, TranslationKey, TranslatorId, TranslatorStatus } from './translate'
-import type { AniListMetadata, AniListProgressInput, AniListQuery, AniListSearchResult, AniListStatus, AniListSyncState } from './anilist'
+import type { AniListMetadata, AniListMore, AniListProgressInput, AniListQuery, AniListSearchResult, AniListStatus, AniListSyncState } from './anilist'
 import type { ComicVineStatus, CoverDownloadProgress, CoverDownloadResult, LookupResult, OnlineSearch, VolumeMapSource } from './online'
 import type { MangaDexSharpenInput, MangaDexSharpenResult, MangaDexFillInput, MangaDexFillResult, MangaDexSplitFound, MangaDexSplitInput } from './mangadex'
 import type { SourceApi, FollowedWork } from './sources'
@@ -90,6 +90,11 @@ export interface Series {
    * non-null map is treated as the reader's own split and never replaced.
    */
   volumeMapSource?: VolumeMapSource
+  /**
+   * The split goes by chapter number ("volume 2 is chapters 6 to 9"), as it always does for a work
+   * from a site: it stays right while chapters arrive or are missing. Absent = chapters are counted.
+   */
+  volumesByNumber?: boolean
   spreadOffset: boolean
   readingDirection: ReadingDirection
   chapters: Chapter[]
@@ -97,8 +102,12 @@ export interface Series {
   editions?: EditionFolder[]
   /** Other names this series is known by (used to match downloads and online lookups). */
   aliases?: string[]
-  /** Chapter keys that arrived from a download folder and were not opened yet. */
+  /** Chapter keys that arrived after the work itself and were not opened yet (see news.ts). */
   newChapters?: string[]
+  /** When the last of them arrived (ms). Absent = nothing did, or 1.9.3 or an older version marked them. */
+  chaptersAt?: number
+  /** "Mark the chapters before this one as read?" was offered: it is asked once for each work. */
+  askedEarlier?: boolean
   /** Set when the series itself was created from a download folder. */
   downloadSource?: DownloadSource
   addedAt: number
@@ -607,6 +616,8 @@ export interface MangaShelfApi extends SourceApi, SiteApi {
   lookupAniList(query: AniListQuery): Promise<LookupResult<AniListSearchResult>>
   /** Use the entry the reader picked in the "Choose the right AniList entry" dialog. */
   chooseAniListEntry(query: AniListQuery, mediaId: number): Promise<LookupResult<AniListSearchResult>>
+  /** Country, key art, colour and recommendations of entries that were looked up before these were asked for, by id. */
+  getAniListMore(ids: number[]): Promise<LookupResult<Record<string, AniListMore>>>
   getAniListStatus(): Promise<AniListStatus>
   /** The client id of the reader's AniList app (digits only, not a secret). */
   saveAniListClientId(clientId: string): Promise<LookupResult<AniListStatus>>

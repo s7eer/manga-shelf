@@ -106,6 +106,8 @@ export interface FollowedWork {
   /** Canonical URL of the work on its site. */
   url: string
   title: string
+  /** What its site said it is when it was followed. A work that was read knows better (Series.workKind). */
+  kind?: WorkKind
   /** Cover image URL captured at follow time; null when the site had none. */
   thumbnail: string | null
   /** When the user started following it (ms since epoch). */

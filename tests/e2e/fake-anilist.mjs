@@ -25,6 +25,7 @@ const media = (overrides = {}) => ({
   volumes: 16,
   averageScore: 84,
   siteUrl: 'https://anilist.co/manga/30013',
+  countryOfOrigin: 'JP',
   coverImage: { extraLarge: '/cover/30013.png', large: '/cover/30013.png' },
   genres: ['Action', 'Horror', 'Psychological'],
   tags: [
@@ -62,14 +63,16 @@ const json = (res, body, status = 200) => {
   res.end(bytes)
 }
 
-export async function startFakeAniList() {
+/** `countries`: where works come from that are asked for by their id (id → "KR"). */
+export async function startFakeAniList({ countries = {} } = {}) {
   let offline = false
   let remoteProgress = 0
   const requests = []
   const mutations = []
 
   const server = createServer((req, res) => {
-    requests.push({ method: req.method, url: req.url })
+    const asked = { method: req.method, url: req.url }
+    requests.push(asked)
     if (offline) {
       req.socket.destroy()
       return
@@ -92,6 +95,7 @@ export async function startFakeAniList() {
       try { body = JSON.parse(raw) } catch { return json(res, { errors: [{ message: 'Bad JSON' }] }, 400) }
       const query = String(body.query ?? '')
       const variables = body.variables ?? {}
+      asked.ids = variables.ids
       if (query.includes('SaveMediaListEntry')) {
         mutations.push({ mediaId: variables.mediaId, progress: variables.progress, status: variables.status })
         remoteProgress = Math.max(remoteProgress, Number(variables.progress) || 0)
@@ -102,6 +106,9 @@ export async function startFakeAniList() {
       }
       if (query.includes('mediaListEntry')) {
         return json(res, { data: { Media: { id: variables.id, mediaListEntry: { progress: remoteProgress, status: 'CURRENT' } } } })
+      }
+      if (query.includes('id_in')) {
+        return json(res, { data: { Page: { media: (variables.ids ?? []).filter((id) => countries[id]).map((id) => ({ id, countryOfOrigin: countries[id], bannerImage: null, coverImage: { color: null }, tags: [], recommendations: { nodes: [] } })) } } })
       }
       if (query.includes('Page(')) {
         const candidates = resultsFor(variables.search).map((item) => ({

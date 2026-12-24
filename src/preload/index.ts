@@ -25,7 +25,7 @@ import type {
 import type { DownloadChapter, DownloadFolderStatus, DownloadSeriesEvent, DownloadSource } from '../shared/download-folders'
 import type { ComicVineStatus, CoverDownloadProgress, CoverDownloadResult, LookupResult, OnlineSearch } from '../shared/online'
 import type { MangaDexSharpenInput, MangaDexSharpenResult, MangaDexFillInput, MangaDexFillResult, MangaDexSplitFound, MangaDexSplitInput } from '../shared/mangadex'
-import type { AniListProgressInput, AniListQuery, AniListSearchResult, AniListStatus, AniListSyncState } from '../shared/anilist'
+import type { AniListMore, AniListProgressInput, AniListQuery, AniListSearchResult, AniListStatus, AniListSyncState } from '../shared/anilist'
 import type { LightMode } from '../shared/light-mode'
 import type { OpenBookPages } from '../shared/open-book'
 import type { NovelText, NovelTranslateReply, NovelTranslation } from '../shared/novel'
@@ -145,6 +145,7 @@ const api: MangaShelfApi = {
   lookupAniList: (query: AniListQuery) => ipcRenderer.invoke('anilist:lookup', query) as Promise<LookupResult<AniListSearchResult>>,
   chooseAniListEntry: (query: AniListQuery, mediaId: number) =>
     ipcRenderer.invoke('anilist:choose', query, mediaId) as Promise<LookupResult<AniListSearchResult>>,
+  getAniListMore: (ids) => ipcRenderer.invoke('anilist:more', ids) as Promise<LookupResult<Record<string, AniListMore>>>,
   getAniListStatus: () => ipcRenderer.invoke('anilist:status') as Promise<AniListStatus>,
   saveAniListClientId: (clientId) => ipcRenderer.invoke('anilist:client-id', clientId) as Promise<LookupResult<AniListStatus>>,
   connectAniList: (token) => ipcRenderer.invoke('anilist:connect', token) as Promise<LookupResult<AniListStatus>>,

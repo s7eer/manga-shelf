@@ -18,7 +18,10 @@ import { mergeVariantLists, withUpscaledVariant } from '../../../shared/variants
 import { showNotice, type NoticeAction } from '../components/Notices'
 import { presentError } from '../../../shared/errors'
 import { seriesVolumes, volumesWithoutCover, type Volume } from '../../../shared/volumes'
-import { betterKind, isNovel, type KnownKind } from '../../../shared/kinds'
+import { betterKind, isNovel, kindFromPage, type KnownKind } from '../../../shared/kinds'
+import { splitOutgrown } from '../../../shared/auto-lookup'
+import { newsAtTheEnd, withChapters, withHonestNews, withNews, withoutNews } from '../../../shared/news'
+import { markChapters, unmarkChapters } from '../../../shared/marks'
 import { isShelved, lookupNumbers, lookupTitle, mergeWebChapters, nameFromUrl, sameChapters, type WebWorkInfo } from '../../../shared/web-series'
 import { setKnownThumbnails, setPageCountListener, clearFailedThumbnails } from '../pdf/thumbnails'
 import { openOnlineReview } from './online-review'
@@ -26,6 +29,7 @@ import { openAniListPicker } from './anilist-picker'
 import { requestOpenSeries } from './open-series'
 import { sharpenCovers } from './sharp-covers'
 import { runSeriesOnline, folderNameOf, type OnlinePipelineContext, type OnlinePipelineResult } from './online-pipeline'
+import { useVolumeChecks } from './volume-checks'
 
 export interface ChapterMeta {
   pageCount?: number
@@ -65,6 +69,8 @@ export interface LibraryActions {
   removeSeries(id: string): void
   setProgress(seriesId: string, progress: Omit<Progress, 'updatedAt'>): void
   markRead(seriesId: string, chapterKey: string): void
+  /** Mark chapters as read, or as not read, by hand; the place moves along (see marks.ts). Returns an undo. */
+  setRead(seriesId: string, chapterKeys: readonly string[], read: boolean): () => void
   setChapterMeta(seriesId: string, chapterKey: string, variant: string | null, meta: ChapterMeta): void
   /** Add or replace the "Upscaled" edition of a chapter (a finished job). */
   applyUpscaledEdition(seriesId: string, chapterKey: string, outputDir: string, pageCount?: number, widePages?: number[]): void
@@ -79,7 +85,7 @@ export interface LibraryActions {
    * that restores the previous map, its source and covers (used by the automatic
    * lookup notice and "Update volume split").
    */
-  applyOnlineInfo(seriesId: string, info: { volumeMap?: number[]; volumeMapSource?: VolumeMapSource; covers?: Record<string, string>; anilist?: AniListMetadata }): () => void
+  applyOnlineInfo(seriesId: string, info: { volumeMap?: number[]; volumeMapSource?: VolumeMapSource; volumesByNumber?: boolean; covers?: Record<string, string>; anilist?: AniListMetadata }): () => void
   /** Store AniList metadata (and its cover only when the reader has none). */
   applyAniListInfo(seriesId: string, metadata: AniListMetadata, cover?: { volume: number; name: string } | null): void
   /**
@@ -296,8 +302,9 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
 
     // What changes until the library has arrived belongs to the one before it.
     blocked.current = true
-    void window.mangaShelf.loadLibrary().then(({ library: loaded, thumbnails, missingSeries: missing, notice, recovery: blockedRecovery }) => {
+    void window.mangaShelf.loadLibrary().then(({ library: stored, thumbnails, missingSeries: missing, notice, recovery: blockedRecovery }) => {
       if (cancelled) return
+      const loaded = withHonestNews(stored)
       setKnownThumbnails(thumbnails)
       latest.current = loaded
       setLibrary(loaded)
@@ -481,8 +488,13 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     })
   }, [])
 
+  /** A change that changes nothing leaves the library as it is, so nothing is saved or drawn again. */
   const mapSeries = useCallback((id: string, fn: (series: Series) => Series) =>
-    update((lib) => ({ ...lib, series: lib.series.map((s) => (s.id === id ? fn(s) : s)) })), [update])
+    update((lib) => {
+      const at = lib.series.findIndex((series) => series.id === id)
+      const next = at < 0 ? undefined : fn(lib.series[at])
+      return next && next !== lib.series[at] ? { ...lib, series: lib.series.with(at, next) } : lib
+    }), [update])
 
   /** Queues the automatic lookup of a series (set below, once the queue exists). */
   const startLookup = useRef<(seriesId: string) => void>(() => {})
@@ -529,10 +541,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       if (!additions.length) return 0
       mapSeries(seriesId, (current) => {
         // Chapter order drives volume grouping; keep it like a folder scan.
-        const merged = inReadingOrder([...current.chapters, ...additions], current.title)
-        const newChapters = [...new Set([...(current.newChapters ?? []), ...additions.map((chapter) => chapter.key)])]
-        newChapters.sort((a, b) => (Number(a) || 0) - (Number(b) || 0))
-        return { ...current, chapters: merged, newChapters }
+        return withChapters(current, inReadingOrder([...current.chapters, ...additions], current.title))
       })
       clearFailedThumbnails()
       return additions.length
@@ -540,13 +549,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     markChapterSeen(seriesId, chapterKey) {
       const series = latest.current.series.find((item) => item.id === seriesId)
       if (!series?.newChapters?.includes(chapterKey)) return
-      mapSeries(seriesId, (current) => {
-        const newChapters = (current.newChapters ?? []).filter((key) => key !== chapterKey)
-        const next: Series = { ...current }
-        if (newChapters.length) next.newChapters = newChapters
-        else delete next.newChapters
-        return next
-      })
+      mapSeries(seriesId, (current) => withoutNews(current, new Set([chapterKey])))
     },
     updateSeries(id, patch) {
       mapSeries(id, (series) => ({ ...series, ...patch }))
@@ -571,7 +574,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         ...(before?.editions ?? []).map((edition) => edition.name),
         ...(options?.dropVariantNames ?? [])
       ]
-      mapSeries(id, (series) => ({ ...series, chapters: mergeChapters(series.chapters, scan, { dropVariantNames }) }))
+      mapSeries(id, (series) => withChapters(series, mergeChapters(series.chapters, scan, { dropVariantNames })))
       if (before && scan.suggestedKind === 'novel') mapSeries(id, (series) => ({ ...series, ...volumesOfBooks(before, series.chapters, scan) }))
       markSeriesMissing(id, false)
       clearFailedThumbnails()
@@ -622,6 +625,13 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         if (keys.includes(chapterKey)) return lib
         return { ...lib, read: { ...lib.read, [seriesId]: [...keys, chapterKey] } }
       })
+    },
+    setRead(seriesId, chapterKeys, read) {
+      const before = latest.current
+      const after = markChapters(before, seriesId, chapterKeys, read)
+      if (after === before) return () => undefined
+      update((lib) => (lib === before ? after : markChapters(lib, seriesId, chapterKeys, read)))
+      return () => update((lib) => unmarkChapters(lib, seriesId, before, after))
     },
     setChapterMeta(seriesId, chapterKey, variant, meta) {
       update((lib) => {
@@ -697,6 +707,8 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         if (info.volumeMap) {
           next.volumeMap = [...info.volumeMap]
           if (info.volumeMapSource) next.volumeMapSource = info.volumeMapSource
+          if (info.volumesByNumber && !series.web) next.volumesByNumber = true
+          else delete next.volumesByNumber
         }
         if (Object.keys(nextCovers).length) next.customCovers = nextCovers
         if (info.anilist) next.anilist = { ...info.anilist }
@@ -716,6 +728,8 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
           const next: Series = { ...series, volumeMap: previousMap }
           if (previousSource) next.volumeMapSource = previousSource
           else delete next.volumeMapSource
+          if (before.volumesByNumber) next.volumesByNumber = true
+          else delete next.volumesByNumber
           if (previousAniList) next.anilist = previousAniList
           else delete next.anilist
           if (Object.keys(currentCovers).length) next.customCovers = currentCovers
@@ -836,6 +850,8 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     saveWebWork(work, prefs) {
       const found = latest.current.series.find((series) => series.web?.url === work.url)
       const merged = mergeWebChapters(found?.chapters ?? [], work.chapters)
+      const news = newsAtTheEnd(merged.chapters, merged.added)
+      const kind = kindFromPage(work)
       if (!found) {
         const alias = nameFromUrl(work.url)
         const series: Series = {
@@ -843,7 +859,8 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
           spreadOffset: prefs?.spreadOffset ?? false, readingDirection: prefs?.readingDirection ?? 'rtl',
           chapters: merged.chapters, addedAt: Date.now(),
           ...(alias && alias.toLowerCase() !== work.title.toLowerCase() ? { aliases: [alias] } : {}),
-          web: { sourceId: work.sourceId, url: work.url, thumbnail: work.thumbnail, shelved: false, checkedAt: Date.now() }
+          web: { sourceId: work.sourceId, url: work.url, thumbnail: work.thumbnail, shelved: false, checkedAt: Date.now() },
+          ...(kind ? { workKind: kind } : {})
         }
         // Seen by the next call even before React has rendered this one.
         latest.current = { ...latest.current, series: [...latest.current.series, series] }
@@ -852,15 +869,15 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       }
       mapSeries(found.id, (series) => {
         const same = sameChapters(series.chapters, merged.chapters)
-        const fresh = series.web!.shelved ? [...new Set([...(series.newChapters ?? []), ...merged.added])] : []
-        return {
+        const workKind = betterKind(series.workKind, kind)
+        return withNews({
           ...series,
           chapters: same ? series.chapters : merged.chapters,
-          ...(fresh.length ? { newChapters: fresh } : {}),
+          ...(workKind ? { workKind } : {}),
           web: { ...series.web!, thumbnail: work.thumbnail ?? series.web!.thumbnail, checkedAt: Date.now() }
-        }
+        }, series.web!.shelved ? news : [])
       })
-      return { id: found.id, added: merged.added.length }
+      return { id: found.id, added: news.length }
     },
     shelveWebWork(id) {
       mapSeries(id, (series) => (series.web && !series.web.shelved ? { ...series, addedAt: Date.now(), web: { ...series.web, shelved: true } } : series))
@@ -894,7 +911,8 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
 
   const pipelineContext = useMemo<OnlinePipelineContext>(() => ({
     getSeries: (seriesId) => latest.current.series.find((series) => series.id === seriesId),
-    applyOnlineInfo: actions.applyOnlineInfo
+    applyOnlineInfo: actions.applyOnlineInfo,
+    learnKind: actions.learnKind
   }), [actions])
 
   /**
@@ -1210,7 +1228,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   const findOnlineInfoForAll = useCallback((): void => {
     if (!hasBackend() || bulkRunning.current) return
     const needsSplit = (series: Series): boolean =>
-      (!series.volumeMap || series.volumeMap.length === 0) && series.volumeMapSource !== 'manual'
+      (!series.volumeMap?.length && series.volumeMapSource !== 'manual') || splitOutgrown(series)
     const targets = latest.current.series.filter((series) =>
       isShelved(series) && series.chapters.length > 0 && (volumesWithoutCover(series).length > 0 || needsSplit(series))
     )
@@ -1263,6 +1281,8 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       }
     })()
   }, [exclusiveLookup, pipelineContext])
+
+  useVolumeChecks(ready, latest, (seriesId) => exclusiveLookup(() => runSeriesOnline(seriesId, pipelineContext, { volumesOnly: true })))
 
   useEffect(() => {
     setPageCountListener((seriesId, chapterKey, pageCount) => actions.setChapterMeta(seriesId, chapterKey, null, { pageCount }))
