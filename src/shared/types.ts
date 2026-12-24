@@ -1,7 +1,7 @@
 import type { OpenBookPages } from './open-book'
 import type { TranslatePrefs } from './translate-prefs'
 import type { ScreenHeight } from './upscale-size'
-import type { KnownName, TranslationSample, ChapterTranslation, TranslateReply, TranslateRequest, TranslationKey, TranslatorId, TranslatorStatus } from './translate'
+import type { TranslationSample, ChapterTranslation, TranslateReply, TranslateRequest, TranslationKey, TranslatorId, TranslatorStatus } from './translate'
 import type { AniListMetadata, AniListProgressInput, AniListQuery, AniListSearchResult, AniListStatus, AniListSyncState } from './anilist'
 import type { ComicVineStatus, CoverDownloadProgress, CoverDownloadResult, LookupResult, OnlineSearch, VolumeMapSource } from './online'
 import type { MangaDexSharpenInput, MangaDexSharpenResult, MangaDexFillInput, MangaDexFillResult, MangaDexSplitFound, MangaDexSplitInput } from './mangadex'
@@ -10,6 +10,7 @@ import type { SiteApi } from './sites'
 import type { WebOrigin } from './web-series'
 import type { KnownKind, WorkKind } from './kinds'
 import type { NovelRef, NovelText, NovelTranslateReply, NovelTranslateRequest, NovelTranslation } from './novel'
+import type { KnownName } from './translate'
 import type {
   DownloadChapter,
   DownloadFolder,
