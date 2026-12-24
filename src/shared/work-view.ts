@@ -63,8 +63,9 @@ interface Shape {
 const TALL = 2
 /** No page of a book and no notice of a scan group is this long: nothing else has to be seen. */
 const ENDLESS = 6
-/** Pictures to look at before the shapes are believed. */
+/** Pictures to look at before the shapes are believed; more of them while only one is tall, for a chapter often begins with a group's notice. */
 const ENOUGH = 3
+const ENOUGH_FOR_ONE = 6
 
 /**
  * What the shapes of a chapter's pictures say: one strip (true), pages (false), or that too few are known
@@ -73,7 +74,9 @@ const ENOUGH = 3
  */
 export function stripFromShapes(shapes: readonly (Shape | undefined)[]): boolean | null {
   const lengths = shapes.flatMap((shape) => (shape && shape.width > 0 && shape.height > 0 ? [shape.height / shape.width] : []))
-  if (lengths.length < Math.min(ENOUGH, shapes.length) || !lengths.length) return lengths.some((length) => length > ENDLESS) || null
+  const tall = lengths.filter((length) => length > TALL)
+  const enough = Math.min(tall.length === 1 ? ENOUGH_FOR_ONE : ENOUGH, shapes.length)
+  if (lengths.length < enough || !lengths.length) return lengths.some((length) => length > ENDLESS) || null
   const sum = (some: number[]): number => some.reduce((total, length) => total + length, 0)
-  return sum(lengths.filter((length) => length > TALL)) * 2 >= sum(lengths)
+  return sum(tall) * 2 >= sum(lengths)
 }

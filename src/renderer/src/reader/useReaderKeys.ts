@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react'
+import { keyName } from './key-name'
 
 /** Space held down goes on step by step, not as fast as the keyboard repeats it. */
 const STEP_AGAIN_MS = 320
@@ -7,10 +8,9 @@ const STEP_AGAIN_MS = 320
 export interface ReaderKeyActions {
   rtl: boolean
   fullscreen: boolean
-  /** The last page of the chapter, for End. */
-  lastPage: number
   turn(delta: 1 | -1): void
   goToPage(page: number): void
+  goToEnd(): void
   zoomBy(factor: number): void
   resetZoom(): void
   toggleFullscreen(): void
@@ -69,7 +69,7 @@ export function useReaderKeys(actions: ReaderKeyActions): void {
       const hold = (direction: 1 | -1) => { event.preventDefault(); if (!event.repeat) a.scroll.hold(direction) }
       /** Held down, these would run through all chapters. */
       const once = (act: () => void) => { event.preventDefault(); if (!event.repeat) act() }
-      switch (event.key) {
+      switch (keyName(event)) {
         case 'ArrowLeft': return a.rtl ? next() : prev()
         case 'ArrowRight': return a.rtl ? prev() : next()
         case 'ArrowDown': return hold(1)
@@ -78,7 +78,7 @@ export function useReaderKeys(actions: ReaderKeyActions): void {
         case 'PageUp': return on(-1)
         case ' ': return on(event.shiftKey ? -1 : 1)
         case 'Home': event.preventDefault(); return a.goToPage(1)
-        case 'End': event.preventDefault(); return a.goToPage(a.lastPage)
+        case 'End': event.preventDefault(); return a.goToEnd()
         case 'f': case 'F': event.preventDefault(); return a.toggleFullscreen()
         case 'b': case 'B':
           if (!a.toggleBookmark) return

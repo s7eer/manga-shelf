@@ -21,6 +21,8 @@ export interface ChapterName {
   said: boolean
   /** What stands before all of that: the title of the work, when the name has it. */
   title: string
+  /** The numbers no word explains, each with what stands before it: which of them counts is often seen only beside other names (chapter-counter.ts). */
+  plain: { value: number; before: string }[]
 }
 
 /** File endings a chapter or a book can have; the name is read without them. */
@@ -43,10 +45,13 @@ const CHAPTER_IN_WORDS = new RegExp(String.raw`(?<!\p{L})(?:ال)?(?:فصل|حل
 
 const SEASON = /(?<![\p{L}\p{N}])(?:(?:season|saison|temporada|staffel|сезон|(?:ال)?موسم|시즌)[\s.:]*(\d{1,2})|s(\d{1,2}))(?=$|[^\p{L}\p{N}]|\s?e\d|\s?ep)|(?<!\d)(\d{1,2})(?:st|nd|rd|th)\s+season(?!\p{L})/iu
 const SEASON_IN_WORDS = /(?<!\p{L})(?:ال)?موسم\s+(?=\p{L})/u
-const VOLUME = new RegExp(String.raw`(?<!\p{L})(?:(?:volumen?|volumes?|vols?|tome|tomo|band|том|(?:ال)?مجلد|(?:ال)?جزء)${GAP}|v)(\d{1,3})(?:\s?-\s?\d{1,3})?(?=$|[^\p{L}\p{N}]|c)|第\s*(\d{1,3})\s*[巻卷]|(?<!\d)(\d{1,3})\s*권`, 'iu')
+/** "Vol 1-3" and "Volumes 1 - 3" are three volumes; "Vol. 1 - 12" is chapter 12 of the first. */
+const VOLUME = new RegExp(String.raw`(?<!\p{L})(?:volumes|vols)${GAP}(\d{1,3})\s?-\s?\d{1,3}(?!\d)|(?<!\p{L})(?:(?:volumen?|volumes?|vols?|tome|tomo|band|том|(?:ال)?مجلد|(?:ال)?جزء)${GAP}|v)(\d{1,3})(?:-\d{1,3})?(?=$|[^\p{L}\p{N}]|c)|第\s*(\d{1,3})\s*[巻卷]|(?<!\d)(\d{1,3})\s*권`, 'iu')
 const VOLUME_IN_WORDS = /(?<!\p{L})(?:ال)?(?:مجلد|جزء)\s+(?=\p{L})/u
 
 const SPECIAL = /(?<!\p{L})(?:specials?|extras?|bonus|omake|side ?stor(?:y|ies)|prologue|epilogue|خاص[ةه]?|إضافي[ةه]?|اضافي[ةه]?)(?!\p{L})/iu
+/** What may stand between such a word and its number: "Special Episode 2". In "Special A - Ch 12" the word belongs to the title. */
+const SPECIAL_COUNT = /^(?:[\s\p{P}]|chapters?|episodes?|stor(?:y|ies)|editions?|comics?|parts?|issue|chap|ch|eps?|no|فصل|حلق[ةه])*$/iu
 /** Things that lie beside chapters; a number in their name is a year or a count. */
 const NOT_A_CHAPTER = /(?<!\p{L})(?:art ?book|fan ?book|data ?book|guide ?book|illustrations?|notice|calendar|one-?shots?|ون شوت)(?!\p{L})/iu
 /** Before the first chapter. */
@@ -65,7 +70,8 @@ export function plainName(name: string): string {
     .replace(/_/g, ' ').replace(/\s+/g, ' ').trim()
 }
 
-const withoutBrackets = (text: string): string => text.replace(/[[(【{][^\])】}]*[\])】}]/g, ' ').replace(/\s+/g, ' ').trim()
+/** Without what stands in brackets: a group, a language, a date. */
+export const withoutBrackets = (text: string): string => text.replace(/[[(【{][^\])】}]*[\])】}]/g, ' ').replace(/\s+/g, ' ').trim()
 const tidyTitle = (text: string): string =>
   withoutBrackets(text).replace(/[._]+/g, ' ').replace(/[\s\-–—:,]+$/, '').replace(/^[\s\-–—:,]+/, '').replace(/\s+/g, ' ').trim()
 
@@ -105,63 +111,100 @@ function chapterIn(text: string): { value: number; index: number; end: number } 
   return said ? numberAfter(text, /(?!)/, CHAPTER_IN_WORDS) : null
 }
 
-/** A number that no word explains: "012", "354 - Title", "One Piece 1100 (Digital)". */
-function bareNumber(text: string): { value: number; index: number; end: number } | null {
-  const numbers = [...text.matchAll(/(?<![\p{L}\p{N}]|\d\.)(\d{1,5}(?:\.\d{1,3})?)(?![\p{L}\p{N}%])/gu)]
+interface Place { value: number; index: number; end: number }
+
+/** The numbers that no word explains, in order: "7" and "12" in "7 Seeds 12". A year behind a title is a date, when there is another number. */
+function plainNumbers(text: string): Place[] {
+  const all = [...text.matchAll(/(?<![\p{L}\p{N}]|\d\.)(\d{1,5}(?:\.\d{1,3})?)(?![\p{L}\p{N}%])/gu)].map((match): Place => ({ value: Number(match[1]), index: match.index, end: match.index + match[0].length }))
+  const others = /\p{L}/u.test(text) ? all.filter((place) => !isYear(text, place)) : all
+  return others.length ? others : all
+}
+const isYear = (text: string, { index, end }: Place): boolean => /^(?:19[5-9]|20\d)\d$/.test(text.slice(index, end))
+
+/** Which of them counts the chapters, when only this one name is known: "012", "354 - Title", "One Piece 1100 (Digital)". */
+function likelyNumber(text: string, numbers: Place[]): Place | null {
   if (!numbers.length) return null
-  const at = (match: RegExpMatchArray) => ({ value: Number(match[1]), index: match.index!, end: match.index! + match[0].length })
   // "012" was written by a program that counts chapters; then "3 - Title" at the start; then the last number of all.
-  const padded = numbers.filter((match) => /^0\d/.test(match[1])).pop()
-  if (padded) return at(padded)
-  const first = numbers[0]
-  if (!text.slice(0, first.index).trim() && /^\s*[-–—:]\s/.test(text.slice(first.index! + first[0].length))) return at(first)
+  const padded = numbers.filter(({ index }) => /^0\d/.test(text.slice(index))).pop()
+  if (padded) return padded
+  const [first] = numbers
+  if (!text.slice(0, first.index).trim() && /^\s*[-–—:]\s/.test(text.slice(first.end))) return first
   const last = numbers[numbers.length - 1]
-  // A year behind a title is a date, not chapter 2020.
-  if (/^(?:19[5-9]|20)\d\d?$/.test(last[1]) && last[1].length === 4 && /\p{L}/u.test(text)) {
-    const other = numbers.filter((match) => !/^(?:19|20)\d\d$/.test(match[1])).pop()
-    return other ? at(other) : null
-  }
-  return at(last)
+  return isYear(text, last) && /\p{L}/u.test(text) ? null : last
 }
 
-/** `series` is the name of the folder the file lies in, when it is the series' own. */
-export function readChapterName(name: string, series = ''): ChapterName {
+/** Digits that are glued to letters: "JJK12", "12ar", "ناروتو12". They count when there is nothing else, but not sizes and the signs a program put behind the name. */
+function gluedNumber(text: string): Place | null {
+  const plain = text.replace(/\s(?=[a-f]*\d)(?=\d*[a-f])[\da-f]{6}$/, (sign) => ' '.repeat(sign.length))
+  const match = [...plain.matchAll(/(?<![\d.])(\d{1,4}(?:\.\d{1,2})?)(?![\d%])(?!(?:p|px|dpi|k|[kmg]b)(?!\p{L}))/giu)]
+    .filter(({ 0: digits, index }) => /\p{L}$/u.test(plain.slice(0, index)) || /^\p{L}/u.test(plain.slice(index + digits.length))).pop()
+  return match ? { value: Number(match[1]), index: match.index, end: match.index + match[0].length } : null
+}
+
+/** A name taken apart, before it is decided which number counts. */
+interface Parts {
+  whole: string
+  /** Without what stands in brackets, unless the only number is there: "One Piece [1100]". */
+  text: string
+  chapter: Place | null
+  chapterInAll: Place | null
+  season: Place | null
+  volume: Place | null
+  /** The text without dates, versions, the season and the volume. Everything stands where it was. */
+  body: string
+  numbers: Place[]
+}
+
+function takeApart(name: string, series: string): Parts {
   const whole = withoutSeries(plainName(name), series)
   const outside = withoutBrackets(whole)
-  // What stands in brackets is a group or a date, unless the number is only there: "One Piece [1100]".
   const text = /\d/.test(outside) || !/\d/.test(whole) ? outside : whole.replace(/[[\](){}【】]/g, ' ')
-  const result: ChapterName = { number: null, season: null, volume: null, part: null, piece: null, special: false, said: false, title: '' }
-
   const chapter = chapterIn(text)
-  const chapterInAll = chapterIn(whole)
   // "Chapter 200 [Season 1 End]" is not in season 1: only what comes before the number counts.
   const chapterAt = chapter?.index ?? Infinity
   const seasonHere = numberAfter(text, SEASON, SEASON_IN_WORDS)
   const season = seasonHere && seasonHere.index < chapterAt ? seasonHere : null
-  const inBrackets = season ? null : numberAfter(whole, SEASON, SEASON_IN_WORDS)
-  result.season = season?.value ?? (inBrackets && inBrackets.index < (chapterInAll?.index ?? Infinity) ? inBrackets.value : null)
   const volumeHere = numberAfter(text, VOLUME, VOLUME_IN_WORDS)
-  // "012v2" is a second version, not volume 2.
-  const volume = volumeHere && volumeHere.index < chapterAt && !/\d\s?$/.test(text.slice(0, volumeHere.index)) ? volumeHere : null
-  result.volume = volume?.value ?? null
-
-  let found = chapter
-  let body = text
-  if (!found && !NOT_A_CHAPTER.test(text)) {
+  // "012v2" is a second version, not volume 2; "Mob Psycho 100 v02" is a volume.
+  const isVersion = volumeHere && /\d\s?$/.test(text.slice(0, volumeHere.index)) && /^v[1-9]$/i.test(text.slice(volumeHere.index, volumeHere.end))
+  const volume = volumeHere && volumeHere.index < chapterAt && !isVersion ? volumeHere : null
+  let body = ''
+  let numbers: Place[] = []
+  if (!chapter && !NOT_A_CHAPTER.test(text)) {
     // Blanks of the same length keep every place in the text where it was.
     const blank = (match: string) => ' '.repeat(match.length)
-    body = text.replace(DATE, blank).replace(/(?<=\d)\s?v\d{1,2}(?!\d)/gi, blank).replace(/(?<=\d)-\d{2,}(?!\d)/g, blank)
+    body = text.replace(DATE, blank).replace(/(?<=\d)\s?v\d{1,2}(?!\d)/gi, blank).replace(/(?<=\d)-\d+(?!\d)/g, blank).replace(/(?<=\d)\s(?:of|من)\s\d{1,4}(?!\d)/giu, blank)
     for (const known of [season, volume]) if (known) body = body.slice(0, known.index) + ' '.repeat(known.end - known.index) + body.slice(known.end)
     // "Berserk 364 Part 2"
     const pieces = body.replace(/(?<=\d)[\s\-–—,([]+(?:part|pt|(?:ال)?جزء)[\s.]*\d{1,2}(?!\d)/giu, blank)
-    found = bareNumber(pieces) ?? bareNumber(body)
-    if (!found) {
-      // "0B - The Brand": chapter 0, piece B.
-      const lettered = /^\s*(\d{1,4})(?=[a-z](?![\p{L}\p{N}]))/iu.exec(body)
-      if (lettered) found = { value: Number(lettered[1]), index: lettered[0].length - lettered[1].length, end: lettered[0].length }
-    }
+    numbers = plainNumbers(pieces)
+    if (!numbers.length) numbers = plainNumbers(body)
+    // "Mob Psycho 100 v01": what stands before the volume belongs to the title, unless a program wrote it ("012") or nothing is in front of it.
+    if (volume) numbers = numbers.filter(({ index }) => index > volume.index || /^0\d/.test(body.slice(index)) || !/[\p{L}\p{N}]/u.test(body.slice(0, index)))
   }
-  result.said = chapter !== null
+  return { whole, text, chapter, chapterInAll: chapterIn(whole), season, volume, body, numbers }
+}
+
+/**
+ * `series` is the name of the folder the file lies in, when it is the series' own.
+ * `counter` says which of the numbers without a word counts the chapters, when the
+ * names beside this one have shown it.
+ */
+export function readChapterName(name: string, series = '', counter?: number): ChapterName {
+  const { whole, text, chapter, chapterInAll, season, volume, body, numbers } = takeApart(name, series)
+  const result: ChapterName = {
+    number: null, season: null, volume: volume?.value ?? null, part: null, piece: null, special: false, said: chapter !== null, title: '',
+    plain: numbers.map(({ value, index }) => ({ value, before: body.slice(0, index).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '') }))
+  }
+  const inBrackets = season ? null : numberAfter(whole, SEASON, SEASON_IN_WORDS)
+  result.season = season?.value ?? (inBrackets && inBrackets.index < (chapterInAll?.index ?? Infinity) ? inBrackets.value : null)
+
+  let found = chapter ?? (counter === undefined ? null : numbers[counter]) ?? likelyNumber(body, numbers)
+  if (!found && !volume && body) {
+    // "0B - The Brand": chapter 0, piece B.
+    const lettered = /^\s*(\d{1,4})(?=[a-z](?![\p{L}\p{N}]))/iu.exec(body)
+    found = lettered ? { value: Number(lettered[1]), index: lettered[0].length - lettered[1].length, end: lettered[0].length } : gluedNumber(body)
+  }
   if (found) {
     result.number = found.value
     // "Chapter 12 (Part 2)": what stands in brackets counts here.
@@ -174,8 +217,8 @@ export function readChapterName(name: string, series = ''): ChapterName {
     else if (letter) { result.piece = letter[1].toUpperCase(); result.part = result.piece.charCodeAt(0) - 64 }
   }
   const special = SPECIAL.exec(text)
-  result.special = !!special && special.index < (found ? found.end : Infinity)
-  const start = Math.min(chapterAt, found?.index ?? Infinity, season?.index ?? Infinity, volume?.index ?? Infinity, special?.index ?? Infinity)
+  result.special = !!special && (!found || (special.index < found.end && SPECIAL_COUNT.test(text.slice(special.index + special[0].length, found.index))))
+  const start = Math.min(found?.index ?? Infinity, season?.index ?? Infinity, volume?.index ?? Infinity, result.special ? special!.index : Infinity)
   result.title = tidyTitle(Number.isFinite(start) ? text.slice(0, start) : text)
   return result
 }

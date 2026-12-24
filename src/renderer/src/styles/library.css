@@ -5,6 +5,7 @@
 .library-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3) var(--s4); margin-inline-start: auto; }
 .library-find { width: 280px; min-height: 40px; }
 .has-menu::after { content: '▾'; color: var(--muted); font-size: var(--t-small); }
+.has-menu[aria-expanded="true"]::after { content: '▴'; }
 .library-filters { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3) var(--s5); margin-block-end: var(--s5); }
 .kind-tabs small, .library-shelves small { font: 500 var(--t-small)/1 var(--font); opacity: .65; }
 
@@ -36,6 +37,7 @@
 .pop-menu button { display: flex; align-items: center; gap: var(--s2); width: 100%; min-height: 38px; padding: var(--s2) var(--s3); background: none; border: 0; border-radius: var(--r-press); color: var(--soft); font: 600 var(--t-plate)/1.2 var(--font); text-align: start; }
 .pop-menu button:hover, .pop-menu button:focus-visible { background: var(--raised); color: var(--text); }
 .pop-menu button:focus-visible { outline: 0; }
+.pop-menu .is-danger, .pop-menu .is-danger:hover, .pop-menu .is-danger:focus-visible { color: var(--red); }
 .pop-menu [role="menuitemradio"]::before { content: ''; width: 14px; color: var(--text); }
 .pop-menu [aria-checked="true"] { color: var(--text); }
 .pop-menu [aria-checked="true"]::before { content: '✓'; }

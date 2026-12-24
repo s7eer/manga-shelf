@@ -2,6 +2,7 @@ import { promises as fsp } from 'node:fs'
 import { join, resolve } from 'node:path'
 import type { ScanResult } from '../shared/types'
 import { SKIPPED_FOLDER } from './chapter-folder'
+import { drives } from './drives'
 import { watchFolder, type FolderWatch } from './folder-watch'
 
 export interface AutoImportOptions {
@@ -90,6 +91,7 @@ export class AutoImporter {
     this.running = true
     try {
       let names: string[]
+      if (!(await drives.isThere(folder))) return
       try {
         const entries = await fsp.readdir(folder, { withFileTypes: true })
         names = entries.filter((entry) => entry.isDirectory() && !SKIPPED_FOLDER.test(entry.name)).map((entry) => entry.name)

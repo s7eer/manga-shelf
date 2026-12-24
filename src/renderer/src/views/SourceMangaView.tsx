@@ -10,7 +10,10 @@ import { showNotice } from '../components/Notices'
 import { useNav } from '../state/nav'
 import { useFollow, useSourceList } from '../state/sources'
 import { useNoteWork } from '../state/follow-checks'
-import { useOpenWebChapter } from '../state/web-library'
+import { libraryChapter, useOpenWebChapter } from '../state/web-library'
+import { useMarking } from '../library/chapter-marks'
+import { markEntries } from '../library/mark-entries'
+import { PopMenu, type MenuPlace } from '../components/PopMenu'
 import { SourceMangaHeader } from '../components/SourceMangaHeader'
 import { SourceMangaChapters } from '../components/SourceMangaChapters'
 import { SourceMangaDownloadMenu } from '../components/SourceMangaDownloadAll'
@@ -89,6 +92,11 @@ export function SourceMangaView({ sourceId, url }: { sourceId: SourceId; url: st
     return at < 0 ? null : (ascending.slice(at).find((chapter) => !read.has(chapter.url)) ?? ascending[ascending.length - 1]).url
   }, [ascending, resume?.chapter.file, read])
   const openWebChapter = useOpenWebChapter()
+  const mark = useMarking(series?.id ?? '')
+  const [menu, setMenu] = useState<{ url: string; at: MenuPlace } | null>(null)
+  const openMenu = useCallback((chapter: SourceChapter, at: MenuPlace) => setMenu({ url: chapter.url, at }), [])
+  /** By its address: a look for new chapters may have brought a new list since the menu opened. */
+  const marked = menu && series ? libraryChapter(series, ascending.find((chapter) => chapter.url === menu.url)) : undefined
   const openChapter = useCallback((chapter: SourceChapter) => {
     if (work) openWebChapter(work, chapter.url, resume?.chapter.file === chapter.url ? resume.page : 1)
   }, [openWebChapter, work, resume?.chapter.file, resume?.page]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -181,7 +189,8 @@ export function SourceMangaView({ sourceId, url }: { sourceId: SourceId; url: st
           <button type="button" className="reader-control" onClick={() => setAttempt((value) => value + 1)}>Try again</button>
         </div>
       )}
-      <SourceMangaChapters ascending={ascending} read={read} current={resume?.chapter.file ?? null} saved={onDisk} onOpen={openChapter} onDownload={downloadOne} />
+      <SourceMangaChapters ascending={ascending} read={read} current={resume?.chapter.file ?? null} saved={onDisk} onOpen={openChapter} onDownload={downloadOne} onMore={series && openMenu} />
+      {series && menu && marked && <PopMenu label={marked.label} at={menu.at} items={markEntries(series, marked, new Set(library.read[series.id]), mark)} onClose={() => setMenu(null)} />}
     </div>
   )
 }

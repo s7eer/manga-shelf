@@ -114,12 +114,16 @@ button.reader-box:hover { background: var(--edge); }
 .reader-switch > span::after { content: ''; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: var(--on-red); transition: left var(--quick); }
 .reader-switch[aria-checked="true"] > span { background: var(--red); }
 .reader-switch[aria-checked="true"] > span::after { left: 23px; }
-.reader-more { display: grid; padding-block-start: var(--s4); border-block-start: 1px solid var(--wash-strong); }
+.reader-more { display: grid; gap: var(--s2); padding-block-start: var(--s4); border-block-start: 1px solid var(--wash-strong); }
 
 /* ---------- A strip ---------- */
 /* While a piece is on its way the strip stays dark: white boxes would flash past. */
 .reader .vertical-pages.is-strip .vpage { background: var(--panel); }
+.vpage-sheet { position: absolute; inset: 0; }
 .is-strip .source-reader-image { object-fit: fill; }
+/* Nobody knows yet how high the box has to be: the picture keeps its shape, and hangs on the edge that stays where it is. */
+.is-strip .vpage-sheet[data-hangs] > .source-reader-image { height: auto; }
+.is-strip .vpage-sheet[data-hangs="foot"] > .source-reader-image { top: auto; }
 /* Between two chapters: a thin line on both sides of the next one's name. */
 .strip-name, .strip-waiting { position: absolute; inset-inline: 0; width: min(100% - 48px, 800px); margin-inline: auto; }
 .strip-name { display: flex; align-items: center; gap: var(--s4); color: var(--soft); font: 600 var(--t-plate)/1.35 var(--font); }
@@ -150,12 +154,15 @@ button.reader-box:hover { background: var(--edge); }
 .chapter-panel .seg button:disabled { color: var(--dim); }
 .chapter-panel .seg small { display: block; color: var(--muted); font: 500 var(--t-small)/1.35 var(--font); }
 .chapter-panel .field { flex: none; min-height: 40px; }
-.chapter-panel ol { margin: 0; padding: 0; overflow: auto; list-style: none; scrollbar-color: var(--dim) transparent; }
+/* Relative: a word for screen readers in a row far down would otherwise lie outside the list and make the reader itself scroll. */
+.chapter-panel ol { position: relative; margin: 0; padding: 0; overflow: auto; list-style: none; scrollbar-color: var(--dim) transparent; }
 .chapter-panel > p { color: var(--muted); font-size: var(--t-plate); }
 .panel-group { position: sticky; top: 0; padding: var(--s2) var(--s4); background: var(--surface); color: var(--muted); font: 600 var(--t-small)/1.35 var(--font); }
 .panel-chapter { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); width: 100%; min-height: 38px; padding: var(--s2) var(--s3); background: none; border: 0; border-inline-start: 3px solid transparent; border-radius: var(--r-press); color: var(--soft); font: 500 var(--t-plate)/1.35 var(--font); text-align: start; }
-.panel-chapter > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.panel-chapter small { margin-inline-start: var(--s2); color: var(--muted); font-size: var(--t-note); }
+.panel-chapter > span { display: flex; align-items: baseline; gap: var(--s2); min-width: 0; }
+.panel-chapter > span > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.panel-chapter > span > :first-child { flex: none; max-width: 100%; }
+.panel-chapter small { color: var(--muted); font-size: var(--t-note); }
 .panel-chapter:hover { background: var(--wash-strong); color: var(--text); }
 .panel-chapter:focus-visible { outline-offset: -2px; }
 .panel-chapter[aria-current] { border-inline-start-color: var(--red); color: var(--text); font-weight: 700; }

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { giveKeysBack } from './slider-keys'
 import { usePercent, type Through } from './through'
 
 /** The slider counts in thousandths of the chapter. */
@@ -7,7 +8,7 @@ const STEP = 5
 
 /** The number beside the slider. */
 export function StripPercent({ through, chapter }: { through: Through; chapter: string }) {
-  return <>{usePercent(through)}<span aria-hidden="true"> %</span><span className="sr-only"> percent of {chapter}</span></>
+  return <>{usePercent(through)}<span aria-hidden="true">%</span><span className="sr-only"> percent of {chapter}</span></>
 }
 
 /** The slider of a strip. Its pictures are of any length, so it counts how much has gone by and not pages. It goes there when it is let go. */
@@ -30,8 +31,10 @@ export function StripSlider({ through, onSeek }: { through: Through; onSeek(thro
     element.addEventListener('input', onInput)
     element.addEventListener('change', onChange)
     const stop = through.subscribe(follow)
+    const keep = giveKeysBack(element)
     return () => {
       stop()
+      keep()
       element.removeEventListener('input', onInput)
       element.removeEventListener('change', onChange)
     }
@@ -39,7 +42,7 @@ export function StripSlider({ through, onSeek }: { through: Through; onSeek(thro
 
   return (
     <div className={`page-scrubber${draft !== null ? ' is-dragging' : ''}`}>
-      <span className="page-scrubber-label" aria-hidden={draft === null}>{draft ?? percent} %</span>
+      <span className="page-scrubber-label" aria-hidden={draft === null}>{draft ?? percent}%</span>
       <div className="page-scrubber-track">
         <input ref={input} className="page-scrubber-input" type="range" min={0} max={WHOLE} step={STEP} defaultValue={0}
           aria-label="How far into the chapter" aria-valuetext={`${draft ?? percent} percent`} />

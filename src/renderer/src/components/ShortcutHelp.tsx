@@ -15,8 +15,8 @@ function shortcutGroups(rtl: boolean, bookmarks: boolean, downwards: boolean): G
   const [on, back] = rtl ? ['←', '→'] : ['→', '←']
   const pages: Shortcut[] = downwards ? [
     { keys: ['↓', '↑'], label: 'Scroll while held' },
-    { keys: ['Space'], label: 'On by most of a window' },
-    { keys: ['Shift', 'Space'], label: 'Back by most of a window' },
+    { keys: ['Space'], label: 'Down, almost a whole window' },
+    { keys: ['Shift', 'Space'], label: 'Up, almost a whole window' },
     { keys: ['PageDown', 'PageUp'], label: 'The same' },
     { keys: [on, back], label: 'The same' },
     { keys: ['Home'], label: 'Start of the chapter' },

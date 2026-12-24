@@ -4,7 +4,7 @@ import { chapterPageCount } from '../../../shared/variants'
 import { volumeOfChapter } from '../../../shared/volumes'
 import { SeriesTitle } from '../components/common'
 import { tiltBook } from '../components/shelf-motion'
-import { realVolume } from '../library/work-facts'
+import { realVolume, volumeWords } from '../library/work-facts'
 import { goOnRoute, workRoute } from '../library/work-route'
 import { useVolumeCover } from '../pdf/thumbnails'
 import { currentResume, readSet, useLibrary, volumesOf } from '../state/library'
@@ -107,7 +107,7 @@ export function Hero({ onAdd }: { onAdd: () => void }) {
             <span className="book-pages" />
             <span className="book-spine" style={coverUrl ? { backgroundImage: `url("${coverUrl}")` } : undefined} />
             <span className="book-cover">
-              {coverUrl ? <HeroCover url={coverUrl} /> : <span className="book-blank"><SeriesTitle title={series.title} /><b>{volume.number}</b></span>}
+              {coverUrl ? <HeroCover url={coverUrl} /> : <span className="book-blank"><SeriesTitle title={series.title} />{volumeWords(series, volume) && <b>{volume.number}</b>}</span>}
               <span className="book-glare" />
             </span>
           </span>

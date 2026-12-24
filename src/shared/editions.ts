@@ -30,6 +30,21 @@ export interface EditionScan {
 
 const KIND_ORDER: Record<ChapterKind, number> = { pdf: 0, zip: 1, images: 2, text: 3 }
 
+const only = (...names: string[]): RegExp => new RegExp(`^(?:${names.join('|')})$`, 'iu')
+/** "Novel", "Manga": the form a work has. */
+const FORM_NAME = only('(?:light |web )?novels?|books?|[lw]n|manga|manhwa|manhua|webtoons?|comics?|(?:ال)?رواي(?:[ةه]|ات)|(?:ال)?كتب|(?:ال)?مانج[اةه]|(?:ال)?مانهوا')
+/** A language, colours, the way it was made. */
+const VERSION_NAME = only(
+  'english|eng?|arabic|ara?|japanese|jpn?|ja|korean|kor?|kr|chinese|cn|zh|french|fr|spanish|es|german|de|italian|it|portuguese|pt(?:-br)?|br|turkish|tr|russian|ru|indonesian|id',
+  '(?:ال)?عربي(?:[ةه])?|(?:ال)?[إا]نجليزي(?:[ةه])?|(?:ال)?ياباني(?:[ةه])?|(?:ال)?كوري(?:[ةه])?|مترجم(?:[ةه])?|(?:ال)?ملون(?:[ةه])?|خام',
+  '(?:full )?colou?r(?:ed|s)?|b&?w|black (?:and|&) white|h[dq]|digital|raws?|scans?|official|fan(?:made)?|translat(?:ed|ions?)|original|clean(?:ed)?|upscaled|enhanced|compressed',
+  'cb[zr7]|zip|rar|pdf|epub|images?|pictures?|(?:ال)?صور'
+)
+const plainFolder = (name: string): string => name.replace(/[\s_]+/g, ' ').trim()
+export const isFormName = (name: string): boolean => FORM_NAME.test(plainFolder(name))
+/** Is a folder called like a version of the work around it, and not like a work: "Arabic", "Color", "Raw", "Novel"? */
+export const isEditionName = (name: string): boolean => VERSION_NAME.test(plainFolder(name)) || isFormName(name)
+
 /** Drop malformed edition records instead of losing the series that holds them. */
 export function normalizeEditionFolders(raw: unknown): EditionFolder[] {
   if (!Array.isArray(raw)) return []

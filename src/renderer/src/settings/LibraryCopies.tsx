@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { LibraryCopy } from '../../../shared/types'
 import { plural } from '../components/common'
 import { showNotice } from '../components/Notices'
@@ -27,6 +27,9 @@ export function LibraryCopyList() {
   useEffect(() => {
     if (hasBackend()) void save(look)
   }, [save, look])
+  // The reason stands above the list, and the row that was pressed can be far below.
+  const reason = useRef<HTMLDivElement>(null)
+  useEffect(() => { if (error) reason.current?.scrollIntoView({ block: 'center' }) }, [error])
 
   const goBack = (copy: LibraryCopy) => save(async () => {
     try {
@@ -43,7 +46,7 @@ export function LibraryCopyList() {
 
   return (
     <div className="set-copies" data-testid="library-copies-list">
-      <SaveError error={error} />
+      <div ref={reason}><SaveError error={error} /></div>
       {copies === null && !error && <p className="micro" role="status">Looking for copies&#8230;</p>}
       {copies?.length === 0 && <p className="micro">There is no older copy yet. The first one is made the next time something changes.</p>}
       {copies?.map((copy) => (
@@ -52,7 +55,7 @@ export function LibraryCopyList() {
             <p className="set-copy-day">{dayOf(copy.savedAt)}, {timeOf(copy.savedAt)}</p>
             <p className="micro">{count(copy.works, 'work')} &#183; {count(copy.chapters, 'chapter')} &#183; {WHY[copy.why]}</p>
           </div>
-          {copy.open ? <p className="micro" data-testid="library-copy-open">Open now</p> : chosen !== copy.id
+          {copy.open ? <p className="micro set-copy-open" data-testid="library-copy-open">Open now</p> : chosen !== copy.id
             ? <button type="button" className="reader-control small" disabled={saving} data-testid="library-copy-choose" onClick={() => setChosen(copy.id)}>Go back to this</button>
             : (
               <div className="set-confirm" role="group" aria-label="Confirm going back to this copy">

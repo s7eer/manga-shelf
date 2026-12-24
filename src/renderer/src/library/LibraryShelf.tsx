@@ -6,8 +6,9 @@ import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } f
 import { isShelved } from '../../../shared/web-series'
 import { pad } from '../components/common'
 import { Icon } from '../components/icons'
-import { PopMenu, type MenuPlace } from '../components/PopMenu'
+import { MenuButton } from '../components/MenuButton'
 import { SeriesCard } from '../components/SeriesCard'
+import { keyName } from '../reader/key-name'
 import { useWidth } from '../sites/useWidth'
 import { useLibrary } from '../state/library'
 import { sourceName, useSourceList } from '../state/sources'
@@ -56,19 +57,11 @@ function FindField({ choice, change, open, onClose }: PartProps & { open: boolea
 }
 
 function SortButton({ choice, change }: PartProps) {
-  const [menu, setMenu] = useState<MenuPlace | null>(null)
   return (
-    <>
-      <button
-        type="button" className="reader-control has-menu" id="library-sort" data-focus-key="library-sort" aria-haspopup="menu" aria-expanded={menu !== null}
-        aria-label={`Order: ${SORT_NAMES[choice.sort]}`}
-        onClick={(event) => { const at = { below: event.currentTarget.getBoundingClientRect() }; setMenu((open) => (open ? null : at)) }}
-      >{SORT_NAMES[choice.sort]}</button>
-      {menu && (
-        <PopMenu label="Order of the library" at={menu} onClose={() => setMenu(null)}
-          items={SORTS.map((sort) => ({ label: SORT_NAMES[sort], checked: sort === choice.sort, run: () => change({ sort }) }))} />
-      )}
-    </>
+    <MenuButton
+      label="Order of the library" id="library-sort" focusKey="library-sort" says={`Order: ${SORT_NAMES[choice.sort]}`}
+      items={SORTS.map((sort) => ({ label: SORT_NAMES[sort], checked: sort === choice.sort, run: () => change({ sort }) }))}
+    >{SORT_NAMES[choice.sort]}</MenuButton>
   )
 }
 
@@ -107,7 +100,7 @@ export function LibraryShelf({ onAdd }: { onAdd(): void }) {
   const find = useCallback(() => { setFinding(true); document.querySelector<HTMLInputElement>('#library-search')?.focus() }, [])
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'f' || document.querySelector('dialog[open]')) return
+      if (!(event.ctrlKey || event.metaKey) || keyName(event).toLowerCase() !== 'f' || document.querySelector('dialog[open]')) return
       event.preventDefault()
       find()
     }

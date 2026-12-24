@@ -68,7 +68,7 @@ function DownloadsSummary({ jobs }: { jobs: SourceDownloadJobState[] }) {
     ['running', `${counts.running} downloading`],
     ['queued', `${counts.queued} queued`],
     ['error', `${counts.error} failed`],
-    ['done', `${counts.done} done`]
+    ['done', `${counts.done} saved`]
   ]
   return (
     <ul className="dl-summary" aria-label="Download summary">

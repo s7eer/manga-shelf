@@ -15,7 +15,7 @@ const DONE_VISIBLE = 3
 const STATUS_LABEL: Record<DownloadStatus, string> = {
   queued: 'Queued',
   running: 'Downloading',
-  done: 'Done',
+  done: 'Saved',
   error: 'Failed'
 }
 
@@ -124,7 +124,7 @@ export function SourceDownloadGroup({ group, sourceName, queuePositions, onCance
         <span className="dl-group-title">
           <strong dir="auto"><SeriesTitle title={group.seriesTitle} /></strong>
           <span className="dl-group-meta">
-            <span dir="auto">{sourceName}</span> · {counts.done} of {jobs.length} {jobs.length === 1 ? 'chapter' : 'chapters'} done
+            <span dir="auto">{sourceName}</span> · {counts.done} of {jobs.length} {jobs.length === 1 ? 'chapter' : 'chapters'} saved
           </span>
         </span>
         {failed.length > 1 && (

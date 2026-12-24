@@ -5,6 +5,7 @@ import {
 } from '../src/renderer/src/reader/strip-math'
 import { nextStop, spreadStops } from '../src/renderer/src/reader/spread-stops'
 import { chapterName } from '../src/renderer/src/reader/chapter-name'
+import { keyName } from '../src/renderer/src/reader/key-name'
 
 const STRIP: StripMeasures = { gap: 0, above: 0, head: 100, waiting: 400 }
 const PAGES: StripMeasures = { gap: 12, above: 8, head: 100, waiting: 400 }
@@ -76,6 +77,18 @@ describe('what stays put', () => {
     // A place that was asked for means the real page: it moves with it.
     const come = layoutStrip([{ id: 'a', sizes: sizes(3000, 20_000, 1000) }], STRIP)
     expect(windowTop(come, keepSeen(anchorOf('a', 2, 0.5), guessed, come), height, 0)).toBeCloseTo(13_000 - height * READING_LINE, 6)
+  })
+  it('a page that hung on its foot grows upwards: going up, what was seen of it stays', () => {
+    const guessed = layoutStrip([{ id: 'a', sizes: [{ width: 800, height: 1000, hangs: 'foot', own: 2600 }, { width: 800, height: 900 }] }], STRIP)
+    const come = layoutStrip([{ id: 'a', sizes: sizes(2600, 900) }], STRIP)
+    // The reading line is 300 px above the foot of the first picture, before and after.
+    const seen = anchorAt(guessed, at(700 - height * READING_LINE), all)!
+    expect(windowTop(come, keepSeen(seen, guessed, come), height, 0)).toBeCloseTo(2300 - height * READING_LINE, 6)
+    // Shorter than it was guessed, with the line above the picture: its foot stays all the same.
+    const short = layoutStrip([{ id: 'a', sizes: sizes(200, 900) }, { id: 'b', sizes: sizes(900) }], STRIP)
+    const line = keepSeen(seen, guessed, short)
+    expect(line.place.share).toBe(0)
+    expect(topOf(short, line.place)! + line.past).toBeCloseTo(-100, 6)
   })
   it('knows the very start and the very end', () => {
     expect(anchorAt(layout, at(0), all)).toEqual(anchorOf('a', 1))
@@ -176,5 +189,19 @@ describe('what a site calls a chapter besides its number', () => {
     for (const title of ['Chapter 12', '12', 'Ch. 12', '#12', '12.5', 'الفصل ١٢']) expect(name(title)).toBeNull()
     expect(name('Extra', null, 'Extra')).toBeNull()
     expect(name('S2 - Chapter 5', 5, 'S2 - Chapter 5')).toBeNull()
+  })
+})
+
+describe('keys', () => {
+  it('are the same ones with the Arabic layout on', () => {
+    expect(keyName({ key: 'n', code: 'KeyN' })).toBe('n')
+    expect(keyName({ key: 'ى', code: 'KeyN' })).toBe('n')
+    expect(keyName({ key: 'لا', code: 'KeyB' })).toBe('b')
+    expect(keyName({ key: '؟', code: 'Slash' })).toBe('?')
+  })
+  it('go by their letter where the layout has Latin letters in other places', () => {
+    expect(keyName({ key: 'a', code: 'KeyQ' })).toBe('a')
+    expect(keyName({ key: 'ArrowLeft', code: 'ArrowLeft' })).toBe('ArrowLeft')
+    expect(keyName({ key: ' ', code: 'Space' })).toBe(' ')
   })
 })

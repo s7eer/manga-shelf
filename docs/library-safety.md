@@ -46,15 +46,17 @@ This version is the old one for every later version, and nobody can repair it af
 - 1.9.3 and older drop what they do not know and call a new word in `readingDirection` or `volumeMapSource` damage. A
   chapter without a kind learns it from its file name (`kindFromName` in `library-store.ts`), so a new kind of file must
   be recognised there.
-- `sites.json` follows the same rule (`site-store.ts`).
+- `settings.json` and `sites.json` follow the same rule (`settings-store.ts`, `site-store.ts`).
 
 ## Folders that are not there
 
 - Nothing in the main process may wait for a folder without `await`. Windows takes twenty seconds to answer for a
   share that is switched off, and the same process serves the pages: `watchFolder` asks before it watches, and
   `src/main/folder-lookout.ts` looks for missing folders every 15 seconds.
-- Even with `await` a question holds one of four threads until it is answered, and those four read the pages. So ask for
-  folders only through the lookout: one question for each drive, none twice, one drive and two shares at a time.
+- Even with `await` a question holds one of four threads until it is answered, and those four read the pages. Works,
+  auto-import and downloads on one computer that is switched off stopped every page for 18 seconds, once a minute. So
+  whatever looks at a folder by itself asks `drives.isThere(folder)` first (`src/main/drives.ts`): one question for
+  everybody who wants to know, and only a few drives at a time.
 - A folder that suddenly holds no chapters counts as missing. Its list, reading places and enlarged pages stay.
 - Files are matched by name first, then by chapter number, so a renamed chapter keeps what belongs to it.
 - A chapter whose file is gone leaves the list, but what belongs to it waits in `series.away`
@@ -75,6 +77,6 @@ This version is the old one for every later version, and nobody can repair it af
 
 ## Tests
 
-`tests/library-safety.test.ts`, `library-store.test.ts`, `away-chapters.test.ts`, `folder-lookout.test.ts`, `address-guard.test.ts`,
+`tests/library-safety.test.ts`, `library-store.test.ts`, `away-chapters.test.ts`, `drives.test.ts`, `folder-lookout.test.ts`, `address-guard.test.ts`,
 `broken-pages.test.ts`, `upscale-safety.test.ts`, and in the real app `tests/e2e/safety-net.mjs`,
 `hidden-browser.mjs` and `hardening.mjs`.
