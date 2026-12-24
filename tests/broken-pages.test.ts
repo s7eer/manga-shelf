@@ -33,6 +33,9 @@ describe('a broken page is read quickly', () => {
     ['a title full of spaces', `<meta property="og:title" content="a${' '.repeat(200_000)}b"><h1>x</h1>`],
     ['thousands of pictures in one box', `<div>${Array.from({ length: 20_000 }, (_, index) => `<img src="https://c.com/1/${index}.jpg">`).join('')}</div>`],
     ['chapters whose links are never closed', Array.from({ length: 12_000 }, (_, index) => `<a href="/manga/one-piece/chapter-${index}/"><span class="sr-only">Chapter</span> ${index}`).join('')],
+    ['works whose links are never closed', Array.from({ length: 60_000 }, (_, index) => `<a href="/manga/work-${index}/">`).join('')],
+    ['the same with a picture and a name in each', Array.from({ length: 30_000 }, (_, index) => `<a href="/manga/work-${index}/"><img src="/c/${index}.jpg"><h3>Work ${index}</h3>`).join('')],
+    ['pictures in boxes that are never closed', Array.from({ length: 50_000 }, (_, index) => `<div><img src="/p/${index}.jpg">`).join('')],
     ['summaries within summaries', `${'<div class="summary">'.repeat(500)}${'word '.repeat(200_000)}`]
   ])('%s', (_name, html) => {
     expect(took(() => readEverything(html))).toBeLessThan(QUICK)

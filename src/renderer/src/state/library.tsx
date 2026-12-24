@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import type { Bookmark, Chapter, Library, LibraryRecoveryInfo, Progress, ReaderPrefs, ReadingDirection, ScanResult, Series, Variant } from '../../../shared/types'
 import { emptyLibrary } from '../../../shared/types'
 import type { AniListMetadata } from '../../../shared/anilist'
+import { rememberAway } from '../../../shared/away-chapters'
 import type { FollowedWork, SavedChapter } from '../../../shared/sources'
 import { addNews, newsOf, type NewChapter } from '../../../shared/new-chapters'
 import type { VolumeMapSource } from '../../../shared/online'
@@ -79,7 +80,8 @@ export interface LibraryActions {
   updateSeries(id: string, patch: Partial<Omit<Series, 'id'>>): void
   /** Somebody or something says what this work is; the surer answer stays (see kinds.ts). */
   learnKind(id: string, fresh: KnownKind): void
-  rescanSeries(id: string, scan: ScanResult, options?: RescanOptions): { added: number; removed: number }
+  /** `kept`: the folder is empty all of a sudden, so its chapters stayed. */
+  rescanSeries(id: string, scan: ScanResult, options?: RescanOptions): { added: number; removed: number; kept?: true }
   /** Point a series whose folder moved at a fresh scan (same chapter files are merged). */
   relocateSeries(id: string, scan: ScanResult): void
   removeSeries(id: string): void
@@ -180,6 +182,8 @@ const LibraryContext = createContext<LibraryContextValue | null>(null)
 /** Space between automatic lookups: ComicVine rate-limits fast clients. */
 const AUTO_LOOKUP_GAP_MS = 1200
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => { window.setTimeout(resolve, ms) })
+/** A folder that comes back is filled file by file. Longer than this without a new one: that is all there is. */
+const FILLING_MS = 8000
 
 export const hasBackend = (): boolean => typeof window !== 'undefined' && !!window.mangaShelf
 
@@ -593,7 +597,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       // places and enlarged editions stay, and the work says that its folder is not there.
       if (!scan.chapters.length && before?.chapters.some((chapter) => !chapter.absolutePath)) {
         markSeriesMissing(id, true)
-        return { added: 0, removed: 0 }
+        return { added: 0, removed: 0, kept: true }
       }
       const oldFiles = new Set(before?.chapters.map((c) => c.file) ?? [])
       const newFiles = new Set(withoutEditions(before?.chapters ?? [], scan.chapters, scan.rootPath).map((c) => c.file))
@@ -601,7 +605,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         ...(before?.editions ?? []).map((edition) => edition.name),
         ...(options?.dropVariantNames ?? [])
       ]
-      mapSeries(id, (series) => withChapters(series, mergeChapters(series.chapters, scan, { dropVariantNames })))
+      mapSeries(id, (series) => rememberAway(series, (known) => withChapters(known, mergeChapters(known.chapters, scan, { dropVariantNames }))))
       markSeriesMissing(id, false)
       if (before && scan.suggestedKind === 'novel') mapSeries(id, (series) => ({ ...series, ...volumesOfBooks(before, series.chapters, scan) }))
       clearFailedThumbnails()
@@ -611,14 +615,14 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       }
     },
     relocateSeries(id, scan) {
-      mapSeries(id, (series) => ({
-        ...series,
+      mapSeries(id, (series) => rememberAway(series, (known) => ({
+        ...known,
         rootPath: scan.rootPath,
         ...(isLoose(series) ? { downloadSource: { ...series.downloadSource!, folder: scan.rootPath } } : {}),
-        chapters: mergeChapters(series.chapters, scan, {
+        chapters: mergeChapters(known.chapters, scan, {
           dropVariantNames: (series.editions ?? []).map((edition) => edition.name)
         })
-      }))
+      })))
       markSeriesMissing(id, false)
       clearFailedThumbnails()
     },
@@ -1385,13 +1389,29 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     return () => setPageCountListener(null)
   }, [actions])
 
+  const missingNow = useRef(missingSeries)
+  missingNow.current = missingSeries
   useEffect(() => {
     if (!hasBackend()) return
-    return window.mangaShelf.onFolderChanged((rootPath) => {
-      const isThere = (series: Series): boolean => !isLoose(series) && series.rootPath.toLowerCase() === rootPath.toLowerCase()
+    /** Folders that are being filled again: what the last look found, and the next look. */
+    const filling = new Map<string, { files: string; next: number }>()
+    const look = (rootPath: string): void => {
+      const key = rootPath.toLowerCase()
+      const isThere = (series: Series): boolean => !isLoose(series) && series.rootPath.toLowerCase() === key
       const matches = latest.current.series.filter(isThere)
+      window.clearTimeout(filling.get(key)?.next)
       if (!matches.length) return
       void window.mangaShelf.scanFolder(rootPath, matches[0]?.editions ?? []).then((scan) => {
+        // A work that was not found keeps its whole list while its files come back one by one.
+        const files = new Set(scan.chapters.map((chapter) => chapter.file))
+        const found = [...files].join('|')
+        const isPart = found !== '' && latest.current.series.some((series) => isThere(series) && missingNow.current.has(series.id)
+          && series.chapters.some((chapter) => !chapter.absolutePath && !files.has(chapter.file)))
+        if (isPart && filling.get(key)?.files !== found) {
+          filling.set(key, { files: found, next: window.setTimeout(() => look(rootPath), FILLING_MS) })
+          return
+        }
+        filling.delete(key)
         for (const series of latest.current.series) {
           if (isThere(series)) actions.rescanSeries(series.id, scan)
         }
@@ -1399,7 +1419,12 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         console.error('Automatic folder rescan failed', rootPath, error)
         for (const series of matches) actions.markSeriesMissing(series.id, true)
       })
-    })
+    }
+    const off = window.mangaShelf.onFolderChanged(look)
+    return () => {
+      off()
+      for (const { next } of filling.values()) window.clearTimeout(next)
+    }
   }, [actions])
 
   // Auto-import and download folders start once the library is loaded.

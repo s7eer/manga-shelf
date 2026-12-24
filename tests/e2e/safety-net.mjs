@@ -3,7 +3,7 @@
 // node safety-net.mjs [number]: only that part.
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
+import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { join, resolve } from 'node:path'
 import electronPath from 'electron'
@@ -87,6 +87,41 @@ if (!only || only === 2) {
   const copies = names(folder, 'library.json.bak').map((name) => saved(folder, name).progress['mine-1']?.page ?? 0)
   ok(copies.length === 1 && copies[0] === 0, `four page turns did not push the older state out of the copies (${copies.join(', ')})`)
   ok(names(folder, 'library.day-').length === 1, 'the day has its own copy')
+}
+
+/* 2b) New words in fields this version knows are no damage, and nothing weeks old takes the place of a whole library. */
+if (!only || only === 2) {
+  const works = [work('one-1', 'Old Work', join(TMP, 'words-one'), 3), work('two-1', 'Work of this month', join(TMP, 'words-two'), 5, { volumeMap: [3, 2], volumeMapSource: 'oracle', readingDirection: 'vertical' })]
+  works[1].chapters.splice(1, 0, { key: '1.5', number: 1.5, label: 'Announced', announced: '2027-01-01' })
+  const now = library(works, { generation: 900, savedAt: Date.now() - 60_000, progress: { 'two-1': { chapterKey: '4', page: 5, variant: null, updatedAt: Date.now() } } })
+  const old = library(works.slice(0, 1), { generation: 12, savedAt: Date.now() - 20 * 86_400_000 })
+  const folder = userData('words', { 'library.json': now, 'library.json.bak': now, 'library.before-1.0.0.json': old })
+  let { app, page } = await launchApp({ userData: folder })
+  await page.waitForSelector('.series-card >> nth=1')
+  ok(await page.locator('.series-card').count() === 2 && names(folder, 'library.json.corrupt').length === 0, 'a library with words of a later version opens, with all its works')
+  await page.locator('.series-card').filter({ hasText: 'Old Work' }).click()
+  await page.click('[data-chapter="1"]')
+  await page.waitForSelector('#spread .page-host canvas')
+  for (let turn = 0; turn < 2; turn++) { await page.keyboard.press('ArrowLeft'); await sleep(400) }
+  await until(() => saved(folder).progress['one-1']?.page > 1)
+  await app.close()
+  const second = saved(folder).series[1]
+  ok(second.volumeMapSource === 'oracle' && second.readingDirection === 'vertical' && second.chapters[1].announced === '2027-01-01', 'and they are all still there after reading')
+
+  const broken = userData('frame', { 'library.json': { ...library(works), seriesCount: 9 }, 'library.before-1.0.0.json': old })
+  ;({ app, page } = await launchApp({ userData: broken }))
+  await page.waitForSelector('#library-recovery')
+  await page.click('#recovery-check-again')
+  await sleep(600)
+  ok(await page.locator('.series-card').count() === 0 && saved(broken).seriesCount === 9, 'a library that cannot be used is not replaced by one that is weeks old')
+  await page.click('#recovery-older-copy')
+  await page.waitForSelector('[data-testid=library-copy]')
+  await shot(page, 'safety-damaged-older-copies')
+  await page.click('[data-testid=library-copy-choose]')
+  await page.click('[data-testid=library-copy-confirm]')
+  await page.waitForSelector('.series-card')
+  ok(saved(broken).series.length === 1, 'the person can choose that')
+  await app.close()
 }
 
 /* 3) Go back to an older copy: a list, a question, and the present state kept. */
@@ -205,6 +240,32 @@ if (!only || only === 4) {
   ok(!!(await until(async () => !(await missing('Mine')))), 'when the files are back, so is the work')
   await until(() => saved(folder).series[0].chapters.some((chapter) => chapter.file === 'Chapter 2.cbz'))
   ok(state() === '5 chapters, 5 enlarged, 5 counted', `with everything it had, also the renamed chapter: ${state()}`)
+  // Two files go, and come back later: until then the work has three chapters.
+  for (const file of ['ch4.cbz', 'ch5.cbz']) renameSync(join(books, file), join(aside, file))
+  await until(() => saved(folder).series[0].chapters.length === 3)
+  ok(state() === '3 chapters, 3 enlarged, 3 counted', `a chapter whose file is gone leaves the list: ${state()}`)
+  for (const file of readdirSync(aside)) renameSync(join(aside, file), join(books, file))
+  await until(() => saved(folder).series[0].chapters.length === 5)
+  ok(state() === '5 chapters, 5 enlarged, 5 counted' && !saved(folder).series[0].newChapters, `and has everything again when the file returns: ${state()}`)
+  // The whole folder is moved away and copied back, a file after the other.
+  cpSync(books, `${books}-moved`, { recursive: true })
+  rmSync(books, { recursive: true, force: true })
+  ok(!!(await until(() => missing('Mine'))), 'a folder that is moved to another drive is noticed')
+  mkdirSync(books)
+  const lengths = new Set()
+  for (const file of readdirSync(`${books}-moved`).sort()) { copyFileSync(join(`${books}-moved`, file), join(books, file)); await sleep(1900); lengths.add(saved(folder).series[0].chapters.length) }
+  ok(!!(await until(async () => !(await missing('Mine')))), 'it is back as soon as its last file is there')
+  await sleep(600)
+  ok(state() === '5 chapters, 5 enlarged, 5 counted' && [...lengths].join() === '5', `and lost nothing while it was filled: ${state()}`)
+  await card('Mine').click()
+  for (const file of readdirSync(books)) renameSync(join(books, file), join(aside, file))
+  await page.click('[data-focus-key=series-settings]')
+  await page.click('[data-testid=rescan-series]')
+  ok(!!(await until(async () => /empty now, so its chapters were kept/.test(words(await page.textContent('dialog[open]'))))), '“Rescan folder” says that an empty folder keeps its chapters')
+  await page.keyboard.press('Escape')
+  await goHome(page)
+  for (const file of readdirSync(aside)) renameSync(join(aside, file), join(books, file))
+  await until(async () => !(await missing('Mine')))
   rmSync(books, { recursive: true, force: true })
   ok(!!(await until(() => missing('Mine'))), 'a deleted folder is noticed')
   const from = await app.evaluate(() => process.cpuUsage())

@@ -527,7 +527,8 @@ describe('library store durability', () => {
         const loaded = new LibraryStore(directory).load()
         expect(loaded.recovery?.blocked).toBe(true)
         expect(loaded.library.series).toHaveLength(0)
-        expect(existsSync(join(directory, 'library.json'))).toBe(false)
+        // A whole library stays where it is until the person has chosen; anything else is put aside.
+        expect(existsSync(join(directory, 'library.json'))).toBe(text !== '{}')
       } finally {
         rmSync(directory, { recursive: true, force: true })
       }

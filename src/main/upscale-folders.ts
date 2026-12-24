@@ -19,7 +19,7 @@ const keyOf = (path: string): string => resolve(path).toLowerCase()
 function knownFolders(library: Library): Map<string, ChapterRef[]> {
   const known = new Map<string, ChapterRef[]>()
   for (const series of library.series) {
-    for (const chapter of series.chapters) {
+    for (const chapter of [...series.chapters, ...(series.away ?? [])]) {
       const path = chapter.variants.find((variant) => variant.name === UPSCALED_VARIANT_NAME)?.absolutePath
       if (path) known.set(keyOf(path), [...(known.get(keyOf(path)) ?? []), { seriesId: series.id, chapterKey: chapter.key }])
     }

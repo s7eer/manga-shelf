@@ -262,10 +262,11 @@ export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { ser
         return
       }
       const scan = await scanWork(series)
-      const { added, removed } = rescanSeries(series.id, scan, {
+      const { added, removed, kept } = rescanSeries(series.id, scan, {
         dropVariantNames: (series.editions ?? []).map((edition) => edition.name)
       })
-      setMessage(added || removed ? `${plural(added, 'new file')}, ${removed} removed.` : 'No changes found.')
+      if (kept) setMessage('This folder is empty now, so its chapters were kept as they are. Put the files back, or choose their new folder on the page of this work.')
+      else setMessage(added || removed ? `${plural(added, 'new file')}, ${removed} removed.` : 'No changes found.')
       void refreshEditionStatus(series.editions ?? [])
     } catch (e) {
       setMessage('')

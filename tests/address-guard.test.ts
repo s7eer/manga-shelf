@@ -8,7 +8,8 @@ import type { SiteDefinition } from '../src/shared/sites'
 const names: Record<string, string[]> = {
   'some-site.com': ['93.184.216.34', '2606:2800:220:1::1'], 'cdn.some-site.com': ['93.184.216.35'],
   '127.0.0.1.nip.io': ['127.0.0.1'], 'half.com': ['93.184.216.34', '192.168.1.1'], 'router.lan': ['192.168.1.1'], localhost: ['127.0.0.1', '::1'],
-  'vpn-says.com': ['198.18.0.7'], 'nas.local': ['192.168.1.9']
+  'vpn-says.com': ['198.18.0.7'], 'vpn-says-both.com': ['198.18.0.7', 'fc00::7'], 'vpn-says-new.com': ['fc00::3f:9'], 'nas.local': ['192.168.1.9'],
+  'program-on-this-pc.com': ['fdfe:dcba:9876::1']
 }
 const asked: string[] = []
 const resolve = async (host: string): Promise<string[]> => { asked.push(host); if (!names[host]) throw new Error('ERR_NAME_NOT_RESOLVED'); return names[host] }
@@ -17,11 +18,12 @@ const guard = (allowed: string[] = []) => new AddressGuard({ resolve, allowed: (
 describe('addresses at home', () => {
   it('are known in every way of writing them', () => {
     for (const home of ['127.0.0.1', '10.1.2.3', '172.16.0.1', '172.31.255.255', '192.168.0.9', '169.254.169.254', '100.100.100.100', '0.0.0.0', '224.0.0.1', '255.255.255.255',
-      '::', '::1', 'fd00::1', 'fe80::1', 'fe80::1%12', 'ff02::1', '::ffff:10.0.0.1', '::ffff:7f00:1', '::127.0.0.1', '64:ff9b::192.168.1.1']) expect(isPrivateAddress(home), home).toBe(true)
+      '::', '::1', 'fd00::1', 'fc00:4000::1', 'fe80::1', 'fe80::1%12', 'ff02::1', '::ffff:10.0.0.1', '::ffff:7f00:1', '::127.0.0.1', '64:ff9b::192.168.1.1',
+      '64:ff9b:1::c0a8:101', '::ffff:0:192.168.1.1', '2002:c0a8:101::1', 'nonsense']) expect(isPrivateAddress(home), home).toBe(true)
   })
   it('are never taken for a site on the internet, and the other way round', () => {
-    // 198.18.x.x is what some VPN programs answer for every name: sites must go on working there.
-    for (const open of ['8.8.8.8', '172.32.0.1', '100.128.0.1', '198.18.0.7', '2606:4700::1', '64:ff9b::8.8.8.8', '::ffff:8.8.8.8']) expect(isPrivateAddress(open), open).toBe(false)
+    // 198.18.x.x and fc00::x are what some VPN programs answer for every name: sites must go on working there.
+    for (const open of ['8.8.8.8', '172.32.0.1', '100.128.0.1', '198.18.0.7', 'fc00::7', '2606:4700::1', '64:ff9b::8.8.8.8', '::ffff:8.8.8.8', '2002:808:808::1']) expect(isPrivateAddress(open), open).toBe(false)
   })
   it('can be seen in a name', () => {
     expect(['192.168.1.5', '[::1]', 'nas', 'nas.local', 'router.lan'].every(isHomeName)).toBe(true)
@@ -33,6 +35,11 @@ describe('where a request may go', () => {
   it('goes by the address behind the name', async () => {
     for (const fine of ['https://some-site.com/a.jpg', 'https://cdn.some-site.com:8443/a.jpg', 'wss://some-site.com/live', 'https://vpn-says.com/', 'https://no-such-name.com/']) expect(await guard().allows(fine), fine).toBe(true)
     for (const not of ['http://127.0.0.1.nip.io/reboot', 'https://half.com/x', 'http://localhost/x', 'http://router.lan/', 'http://192.168.1.1/', 'http://127.0.0.1:8080/x', 'http://2130706433/', 'http://[::ffff:127.0.0.1]/', 'ws://localhost:9000/', 'file:///C:/x', 'manga://app/index.html', 'nonsense']) expect(await guard().allows(not), not).toBe(false)
+  })
+  it('goes on behind a VPN that makes up an address for every name, but not to the VPN itself', async () => {
+    for (const fine of ['https://vpn-says.com/', 'https://vpn-says-both.com/a.jpg', 'https://vpn-says-new.com/']) expect(await guard().allows(fine), fine).toBe(true)
+    // Written down in a page, these are the program on this computer: a site is always called by its name.
+    for (const not of ['http://198.18.0.1:9090/restart', 'http://[fc00::1]:9090/', 'http://[::ffff:198.18.0.1]/', 'https://program-on-this-pc.com/']) expect(await guard().allows(not), not).toBe(false)
   })
   it('lets a site that lies at home on purpose through, and only that one', async () => {
     const home = guard(['http://192.168.1.5:4567'])
