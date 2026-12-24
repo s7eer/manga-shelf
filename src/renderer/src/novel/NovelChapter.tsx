@@ -4,6 +4,7 @@ import type { ChapterArabic } from './arabic'
 import type { Drawn } from './column'
 import { runs, wholeMarks } from './inline'
 import { guessHeight, type Chunk, type Laid, type Metrics } from './laid'
+import { needsTranslating } from './parts'
 import type { Item } from './useFlow'
 
 interface Props {
@@ -103,8 +104,9 @@ function Block({ block, n, arabic, dir, translated, onPicture }: { block: NovelB
   /*
    * A paragraph that waits for its translation runs its own way. So does a line in other letters ("LEVEL UP!"
    * in an Arabic chapter), or its signs would stand on the wrong side; it stays on the side of the others.
+   * A line of nothing but signs ("...") waits for nothing and goes with the lines around it.
    */
-  const waits = translated && arabic === undefined
+  const waits = translated && arabic === undefined && needsTranslating(text)
   const own = waits ? dir : /\p{L}/u.test(text) ? directionOf(text) : undefined
   const guest = !waits && own !== undefined && own !== (translated ? 'rtl' : dir)
   return (

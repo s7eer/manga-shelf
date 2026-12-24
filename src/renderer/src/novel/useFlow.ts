@@ -26,19 +26,22 @@ export interface Flow {
   more(): void
   /** Put the chapter before the first one above it, as soon as its text is here. */
   before(): void
-  /** Show this chapter instead of those that are open, unless it is one of them. */
+  /** Show this chapter instead of those that are open, unless it is one of them. One that did not come is asked for again. */
   open(key: string): void
   /** Let go of chapters that are far away. */
   release(far: (key: string) => boolean): void
   retry(key: string): void
 }
 
+/** A chapter above that did not come is asked for again after this long, and not with every turn of the wheel. */
+const AGAIN_MS = 20_000
+
 /** The chapters that follow each other in the column. There is always at least one. */
 export function useFlow(series: Series, first: string): Flow {
   const [keys, setKeys] = useState<string[]>([first])
   const [, changed] = useReducer((count: number) => count + 1, 0)
   const held = useRef(new Map<string, Laid>())
-  const errors = useRef(new Map<string, string>())
+  const errors = useRef(new Map<string, { message: string; at: number }>())
   const asking = useRef(new Set<string>())
   const order = useMemo(() => new Map(series.chapters.map((chapter, index) => [chapter.key, index])), [series.chapters])
   const latest = useRef({ series, keys, order })
@@ -53,7 +56,7 @@ export function useFlow(series: Series, first: string): Flow {
     asking.current.add(key)
     errors.current.delete(key)
     void readChapter(novelRefOf(work, chapter), chapter.label)
-      .then((laid) => { held.current.set(key, laid) }, (error) => { errors.current.set(key, friendlyMessage(error)) })
+      .then((laid) => { held.current.set(key, laid) }, (error) => { errors.current.set(key, { message: friendlyMessage(error), at: performance.now() }) })
       .finally(() => { asking.current.delete(key); then?.(); changed() })
   }, [])
 
@@ -79,14 +82,16 @@ export function useFlow(series: Series, first: string): Flow {
     before: () => {
       const top = latest.current.keys[0]
       const previous = beside(top, -1)
-      if (previous) load(previous.key, () => {
+      const failed = previous && errors.current.get(previous.key)
+      if (previous && (!failed || performance.now() - failed.at > AGAIN_MS)) load(previous.key, () => {
         // A chapter that cannot be read is left out here; the contents still lead to it and say why.
         if (held.current.has(previous.key)) setKeys((now) => (now[0] === top ? [previous.key, ...now] : now))
       })
     },
     open: (key: string) => {
-      errors.current.delete(key)
+      load(key)
       setKeys((now) => (now.includes(key) ? now : [key]))
+      changed()
     },
     release: (far: (key: string) => boolean) => {
       const { keys: all } = latest.current
@@ -103,7 +108,7 @@ export function useFlow(series: Series, first: string): Flow {
     const chapter = series.chapters[order.get(key) ?? -1]
     if (!chapter) return []
     const ref = novelRefOf(series, chapter)
-    return [{ chapter, ref, id: novelRefKey(ref), laid: held.current.get(key) ?? null, error: errors.current.get(key) ?? null }]
+    return [{ chapter, ref, id: novelRefKey(ref), laid: held.current.get(key) ?? null, error: errors.current.get(key)?.message ?? null }]
   })
   return { ...actions, items }
 }

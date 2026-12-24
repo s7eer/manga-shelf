@@ -111,11 +111,12 @@ export function sortFolders(top: Pick<InnerFolder, 'entries' | 'books'>, inside:
     return sorted
   }
   for (const { folder, said } of strangers) {
+    // Four chapters beside eleven hundred, called "Episode A", are a story of their own; called "Color" they are what is done of an edition.
     const twice = shared(said, own)
     const isText = !folder.entries.length
     // Books and comics are never one work, and a second set of the same books is a translation: a work as well.
     if (isText !== ofText || (isText && twice) || isAnother(folder, said, own, around)) sorted.works.push(folder)
-    else if (twice && twice >= said.numbers.size / 2) sorted.editions.push(folder)
+    else if (twice && twice >= said.numbers.size / 2 && (isEditionName(folder.name) || said.numbers.size >= own.numbers.size / 5)) sorted.editions.push(folder)
     else if (twice || strangers.some((other) => other.folder !== folder && shared(said, other.said))) sorted.works.push(folder)
     else sorted.parts.push(folder)
   }

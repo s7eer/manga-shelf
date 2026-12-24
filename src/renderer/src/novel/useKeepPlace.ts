@@ -27,7 +27,9 @@ interface Options {
 export function useKeepPlace({ series, flow, column, item, spoken }: Options): void {
   const { setProgress, markChapterSeen, setChapterMeta } = useLibrary()
   const { reading } = column
-  const keep = useCallback((): void => {
+  /** The last place in a chapter that is open: it is the one that counts while another is on its way, or cannot be read. */
+  const last = useRef<{ chapterKey: string; page: number } | null>(null)
+  const note = useCallback((): void => {
     const place = column.place()
     // Never for a chapter that did not open: a book that was moved must not turn page 200 into page 1.
     const laid = flow.laidOf(place.key)
@@ -38,11 +40,16 @@ export function useKeepPlace({ series, flow, column, item, spoken }: Options): v
     if (spoken?.key === place.key && spoken.n > 0) page = spoken.n
     // A chapter whose end was seen is finished: going on begins with the next one.
     else if (reading.key === place.key && reading.percent >= 100) page = laid.paragraphs.length
-    setProgress(series.id, { chapterKey: place.key, page: Math.max(1, page), variant: null })
-  }, [column, flow, series.id, setProgress, spoken, reading])
+    last.current = { chapterKey: place.key, page: Math.max(1, page) }
+  }, [column, flow, spoken, reading])
+  const keep = useCallback((): void => {
+    note()
+    if (last.current) setProgress(series.id, { ...last.current, variant: null })
+  }, [note, series.id, setProgress])
   const now = useRef(keep)
   now.current = keep
 
+  useEffect(note, [reading.key, reading.n, reading.percent, spoken?.n]) // eslint-disable-line react-hooks/exhaustive-deps
   const kept = useRef(0)
   useEffect(() => {
     // Every change of the place writes the whole library file, which a weak PC feels: not more often than this.

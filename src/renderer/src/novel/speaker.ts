@@ -29,6 +29,8 @@ export interface Mouth {
 export interface Script {
   /** The sentence after or before one; null when there is none, 'wait' while its chapter is on its way. */
   beside(spoken: Spoken, step: 1 | -1): Spoken | null | 'wait'
+  /** The first sentence from the beginning of a chapter on. */
+  first(chapter: string): Spoken | null | 'wait'
   text(spoken: Spoken): string
   /** Language it is spoken in ("ar"). */
   lang(spoken: Spoken): string
@@ -67,6 +69,8 @@ export class Speaker {
   private sleepAt = Infinity
   /** The timer ended it while the next chapter was still on its way: going on begins there. */
   private over = false
+  /** The chapter it was sent to, while that one is still on its way. */
+  private sentTo: string | null = null
 
   constructor(
     private readonly mouth: Mouth,
@@ -93,7 +97,8 @@ export class Speaker {
   resume(): void {
     const { at, state } = this.status
     if (!at || state !== 'paused') return
-    if (this.over) { this.over = false; this.onward() } else this.say(at)
+    if (this.sentTo) this.enter(this.sentTo)
+    else if (this.over) { this.over = false; this.onward() } else this.say(at)
   }
 
   toggle(): void {
@@ -108,12 +113,32 @@ export class Speaker {
     const next = this.script.beside(at, step)
     if (next === 'wait' || !next) return
     this.over = false
+    this.sentTo = null
     if (state === 'paused') this.tell({ at: next })
     else this.say(next)
   }
 
+  /** To the beginning of another chapter, also of one that is still on its way. While paused it only moves. */
+  go(chapter: string): void {
+    const { state } = this.status
+    if (state === 'off') return
+    this.over = false
+    if (state !== 'paused') { this.enter(chapter); return }
+    const first = this.script.first(chapter)
+    this.sentTo = first === 'wait' ? chapter : null
+    if (first && first !== 'wait') this.tell({ at: first })
+  }
+
+  private enter(chapter: string): void {
+    const first = this.script.first(chapter)
+    if (first === 'wait') { this.sentTo = chapter; this.quiet(); this.tell({ state: 'waiting', slept: false }) }
+    else if (first) this.say(first)
+    else this.stop()
+  }
+
   stop(): void {
     this.quiet()
+    this.sentTo = null
     this.sleep = null
     this.sleepAt = Infinity
     this.tell({ state: 'off', at: null, trouble: null, slept: false })
@@ -121,7 +146,8 @@ export class Speaker {
 
   /** The next chapter arrived, or a voice was added: go on where it could not. */
   poke(): void {
-    if (this.status.state === 'waiting') this.onward()
+    if (this.sentTo) this.go(this.sentTo)
+    else if (this.status.state === 'waiting') this.onward()
     else if (this.status.trouble?.reason === 'no-voice' && this.status.at && this.script.voice(this.status.trouble.lang)) this.say(this.status.at)
   }
 
@@ -154,6 +180,7 @@ export class Speaker {
 
   private say(spoken: Spoken): void {
     this.quiet()
+    this.sentTo = null
     const lang = this.script.lang(spoken)
     const voice = this.script.voice(lang)
     // Without a voice Windows "reads" a text in no time and reports no error.

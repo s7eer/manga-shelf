@@ -23,6 +23,7 @@ function make({ arrived = true, voices = [NAAYF] as Voice[], silent = false } = 
       if (step > 0 && key === '1') { if (world.arrived) return sentence('2', 1); world.asked++; return 'wait' }
       return step < 0 && key === '2' ? sentence('1', 3) : null
     },
+    first: (key) => (key !== '2' || world.arrived ? sentence(key, 1) : 'wait'),
     text: ({ key, n }) => `${key}.${n}`,
     lang: () => 'ar',
     voice: (lang) => voicesFor(lang, world.voices)[0] ?? null
