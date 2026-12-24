@@ -11,7 +11,7 @@
  */
 import { classifyError, LookupError } from '../lookup'
 import type { NovelText } from '../../shared/novel'
-import { lookupFailure, type LookupResult } from '../../shared/online'
+import { siteFailure, type LookupResult } from '../../shared/online'
 import type {
   KnownSize,
   SourceChapterPages,
@@ -151,7 +151,7 @@ export class SourceService {
 
   async browse(sourceId: string, page: number): Promise<LookupResult<SourceListing>> {
     const connector = this.connector(sourceId)
-    if (!connector) return lookupFailure('not-found')
+    if (!connector) return siteFailure('not-found')
     return this.run(async () => {
       const listing = this.clean(await connector.browse(page))
       this.noteImages(connector, listing.items.map((item) => item.thumbnail))
@@ -161,7 +161,7 @@ export class SourceService {
 
   async search(sourceId: string, query: string): Promise<LookupResult<SourceListing>> {
     const connector = this.connector(sourceId)
-    if (!connector) return lookupFailure('not-found')
+    if (!connector) return siteFailure('not-found')
     return this.run(async () => {
       const listing = this.clean(await connector.search(query))
       this.noteImages(connector, listing.items.map((item) => item.thumbnail))
@@ -171,7 +171,7 @@ export class SourceService {
 
   async details(sourceId: string, url: string): Promise<LookupResult<SourceMangaDetails>> {
     const connector = this.connector(sourceId)
-    if (!connector) return lookupFailure('not-found')
+    if (!connector) return siteFailure('not-found')
     const key = `${sourceId}:${url}`
     const cached = this.cache.get(key)
     if (cached && Date.now() - cached.at < this.cacheTtlMs) return { ok: true, value: cached.value }
@@ -195,7 +195,7 @@ export class SourceService {
   /** What a site lists as changed last: its own newest list, or the first page of its catalog. */
   async newest(sourceId: string): Promise<LookupResult<SourceListing>> {
     const connector = this.connector(sourceId)
-    if (!connector) return lookupFailure('not-found')
+    if (!connector) return siteFailure('not-found')
     return this.run(async () => this.clean(await (connector.newest?.() ?? connector.browse(1))))
   }
 
@@ -212,7 +212,7 @@ export class SourceService {
       if (options.pin) await this.texts?.pin(chapterUrl, here)
       return { ok: true, value: here }
     }
-    if (!connector?.novelChapter) return lookupFailure('not-found')
+    if (!connector?.novelChapter) return siteFailure('not-found')
     return this.run(async () => {
       const text = await connector.novelChapter!(chapterUrl)
       this.noteImages(connector, picturesIn(text))
@@ -229,7 +229,7 @@ export class SourceService {
     const saved = fresh ? null : await this.savedPages(chapterUrl)
     if (saved) return { ok: true, value: { chapterUrl, images: saved } }
     const connector = this.connector(sourceId)
-    if (!connector) return lookupFailure('not-found')
+    if (!connector) return siteFailure('not-found')
     const key = `${sourceId}:${chapterUrl}`
     if (atOnce && !this.pageLists.has(key)) {
       const kept = await this.lists?.read(chapterUrl)
@@ -353,7 +353,7 @@ export class SourceService {
 
   /** One image (cover or chapter page) as a data: URL, fetched through the site's connector. */
   async imageData(url: string): Promise<LookupResult<string>> {
-    if (!/^https?:\/\//i.test(url)) return lookupFailure('not-found')
+    if (!/^https?:\/\//i.test(url)) return siteFailure('not-found')
     return this.run(async () => {
       const bytes = await this.fetchImageBytes(url)
       if (!bytes) throw new LookupError('not-found')
@@ -456,7 +456,7 @@ export class SourceService {
     try {
       return { ok: true, value: await work() }
     } catch (error) {
-      return lookupFailure(classifyError(error))
+      return siteFailure(classifyError(error))
     }
   }
 }

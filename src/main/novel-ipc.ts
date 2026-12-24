@@ -1,6 +1,6 @@
 import type { IpcMain } from 'electron'
 import { isSourceId } from '../shared/sources'
-import { lookupFailure, type LookupResult } from '../shared/online'
+import { siteFailure, type LookupResult } from '../shared/online'
 import type { NovelRef, NovelText, NovelTranslateReply, NovelTranslation } from '../shared/novel'
 import type { KnownName } from '../shared/translate'
 import { classifyError } from './lookup'
@@ -45,7 +45,7 @@ export function registerNovelIpc(ipcMain: IpcMain, parts: () => NovelParts): voi
       return await (ref.from === 'file' ? parts().readFile(ref.path, ref.id) : parts().readSite(ref.sourceId, ref.url))
     } catch (error) {
       console.error('A novel chapter could not be read', error)
-      return lookupFailure(classifyError(error))
+      return siteFailure(classifyError(error))
     }
   })
   ipcMain.handle('novel:translate', (_event, request: unknown) => parts().translate(request))

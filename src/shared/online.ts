@@ -98,6 +98,13 @@ export const lookupMessage = (code: LookupErrorCode): string => MESSAGES[code]
 
 export const lookupFailure = <T>(error: LookupErrorCode): LookupResult<T> => ({ ok: false, error, message: MESSAGES[error] })
 
+/** The sentences above speak of looking a title up. Somebody who wants to read on a site has asked for something else. */
+const AT_A_SITE: Partial<Record<LookupErrorCode, string>> = {
+  offline: 'There is no connection to the internet. What you have read or saved before still opens.',
+  'not-found': 'The site does not have this page any more.'
+}
+export const siteFailure = <T>(error: LookupErrorCode): LookupResult<T> => ({ ok: false, error, message: AT_A_SITE[error] ?? MESSAGES[error] })
+
 /** "tokyoghoulre", for comparing titles. */
 export const normalizeTitle = (text: string): string =>
   text.normalize('NFKD').toLowerCase().replace(/[̀-ͯ]/g, '').replace(/^the\s+/, '').replace(/[^a-z0-9]/g, '')
