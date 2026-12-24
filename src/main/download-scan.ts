@@ -58,7 +58,7 @@ function chaptersOf(folder: string, series: string, entries: ChapterEntry[]): Do
 /** One folder of a series, and the series in the folders inside it ("MangaDex (EN)/Berserk/Ch. 1"). */
 async function seriesIn(root: string, path: string, layout: DownloadLayout, known: KnownFolder, inner = false): Promise<SeriesScan[]> {
   const folder = join(root, path)
-  const found = await readChapterFolder(folder, (chapter) => known(path, chapter)).catch(() => null)
+  const found = await readChapterFolder(folder, { known: (chapter) => known(path, chapter), ignore: isIgnoredDownloadName }).catch(() => null)
   if (!found) return []
   const name = basename(path)
   const groups: SeriesScan[] = []
@@ -99,7 +99,7 @@ export async function scanDownloadFolder(folder: string, layout: DownloadLayout,
       const found = await seriesIn(root, entry.name, layout, known)
       if (found.length) groups.push(...found)
       // "Berserk - Chapter 12/001.jpg": a chapter folder without a folder for its series.
-      else if (readChapterName(entry.name).said && (await readChapterFolder(join(root, entry.name)).catch(() => null))?.pictures) loose.push({ name: entry.name, kind: 'images' })
+      else if (readChapterName(entry.name).said && (await readChapterFolder(join(root, entry.name), { ignore: isIgnoredDownloadName }).catch(() => null))?.pictures) loose.push({ name: entry.name, kind: 'images' })
     }
   }
   return [...groups, ...looseChapters(root, loose)]

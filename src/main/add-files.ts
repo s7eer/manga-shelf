@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto'
 import { promises as fsp } from 'node:fs'
 import { basename, dirname, join, resolve } from 'node:path'
-import { readChapterName } from '../shared/chapter-name'
+import { sameTitle } from '../shared/chapter-list'
+import { isWholeVolume, readChapterName } from '../shared/chapter-name'
 import { knownVolumeMap } from '../shared/known-series'
 import { splitNovelFile } from '../shared/novel'
 import { BOOK_FILE, chapterKindOfFile, isPageName, naturalCompare, parseChapterEntries, type ChapterEntry } from '../shared/scan-rules'
@@ -39,7 +40,7 @@ export async function scanChosen(paths: readonly string[], covers: Pick<CoverSto
   return Promise.all(scans.map(async (scan) => withCovers(editions.length ? { ...scan, chapters: await withEditions(scan.chapters, editions) } : scan, covers)))
 }
 
-/** The series in a folder: the folder itself, or each folder inside it that is a work of its own. */
+/** The works in a folder: the folder itself, the folders inside that are works of their own, and what lies loose beside those. */
 async function scanWorks(folder: string): Promise<ScanResult[]> {
   const own = await scanFolder(folder)
   const { works } = await readChapterFolder(folder)
@@ -49,9 +50,46 @@ async function scanWorks(folder: string): Promise<ScanResult[]> {
     inside.push(...await Promise.all(names.slice(at, at + AT_ONCE).map((name) => scanFolder(join(folder, name)).catch(() => null))).then((found) => found.filter((scan) => scan !== null)))
   }
   const full = inside.filter((scan) => scan.chapters.length > 0)
-  if (own.chapters.length) return [own, ...full]
   // Nothing at all: the empty answer still says which files cannot be opened.
-  return full.length ? full : [own]
+  if (!own.chapters.length) return full.length ? full : [own]
+  return [...(isOneWork(own, full.length > 0) ? [own] : await scanSideBySide(own)), ...full]
+}
+
+/** The files and picture folders a scan is made of, by their names in its folder. */
+const filesIn = (scan: ScanResult): string[] => [...new Set(scan.chapters.flatMap((chapter) =>
+  (chapter.kind === 'text' ? [splitNovelFile(chapter.file)!.name] : [chapter.file, ...chapter.variants.flatMap((variant) => (variant.absolutePath ? [] : [variant.file]))])))]
+
+/**
+ * Are the files of a folder one work, or several that lie side by side? A work
+ * is called like its folder, or its files only say the chapter. With series in
+ * folders beside them everything else is a work under its own name; without any,
+ * two titles that both have a volume 1 tell it, and books that are called differently.
+ */
+function isOneWork(scan: ScanResult, besideWorks: boolean): boolean {
+  const files = filesIn(scan)
+  if (scan.chapters[0].absolutePath === scan.rootPath || files.some((file) => /[\\/]/.test(file))) return true
+  const read = files.map((file) => readChapterName(file))
+  const own = read.filter(({ title }) => !title).length
+  if (own >= files.length / 2 || read.some(({ title }) => sameTitle(title, scan.folderName))) return true
+  if (besideWorks) return false
+  if (scan.suggestedKind === 'novel') return new Set(read.map(({ title }) => title.toLowerCase())).size < 2
+  const titles = new Map<string, string>()
+  return !read.some((name) => {
+    if (!name.said && !isWholeVolume(name)) return false
+    const place = `${name.season}|${name.number ?? `v${name.volume}`}`
+    const known = titles.get(place)
+    titles.set(place, known ?? name.title)
+    return known !== undefined && !sameTitle(known, name.title)
+  })
+}
+
+/** What lies loose in a folder, as works by their own names: a folder of pictures is one, files go by their titles. */
+async function scanSideBySide(scan: ScanResult): Promise<ScanResult[]> {
+  const paths = filesIn(scan).map((file) => join(scan.rootPath, file))
+  const pictures = new Set(scan.chapters.flatMap((chapter) => [chapter, ...chapter.variants]).filter((entry) => entry.kind === 'images').map((entry) => join(scan.rootPath, entry.file)))
+  const works = [...await Promise.all([...pictures].map((path) => scanFolder(path))), ...await scanFiles(paths.filter((path) => !pictures.has(path)))]
+  if (scan.skipped?.length && works.length) works[0] = { ...works[0], skipped: [...(works[0].skipped ?? []), ...scan.skipped] }
+  return works.sort((a, b) => naturalCompare(a.folderName, b.folderName))
 }
 
 /** Single files. Comics go together when their names carry the same title, books when they lie in one folder. */

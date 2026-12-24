@@ -1,14 +1,14 @@
 import { promises as fsp, type Dirent } from 'node:fs'
-import { join } from 'node:path'
-import { readChapterName } from '../shared/chapter-name'
-import { BOOK_FILE, chapterKindOfFile, isIgnoredDownloadName, isPageName, isUnreadableFile, type ChapterEntry } from '../shared/scan-rules'
+import { basename, join } from 'node:path'
+import { BOOK_FILE, chapterKindOfFile, isNeverChapter, isPageName, isUnreadableFile, type ChapterEntry } from '../shared/scan-rules'
+import { sortFolders, type InnerFolder } from './folder-sort'
 
 /**
  * What a folder holds, the way people keep their chapters: files and picture
  * folders at the top, volumes and seasons as folders with the chapters in
- * them, a colour edition in a folder of its own, or only the pictures of one
- * chapter. Used by the scan, the download folders and auto-import alike.
- * Folders are only read.
+ * them, a colour edition in a folder of its own, only the pictures of one
+ * chapter, or many series side by side. Used by the scan, the download folders
+ * and auto-import alike. Folders are only read.
  */
 export interface ChapterFolder {
   entries: ChapterEntry[]
@@ -16,48 +16,29 @@ export interface ChapterFolder {
   pictures: boolean
   /** Books made of text (.epub, .txt), by name. */
   books: string[]
-  /** Folders inside that are works of their own. */
+  /** Works of their own, by the folder each of them begins in ("MangaDex (EN)\\Naruto"). */
   works: string[]
   /** Files that look like comics or books and cannot be opened. */
   unreadable: string[]
+  /** Set when there is nothing here but one folder further in ("Naruto\\Naruto"): the work begins there. */
+  core?: string
+}
+
+export interface FolderRules {
+  /** Names chapter folders that were looked into before, so a folder that is read again and again does not open every one of them each time. */
+  known?(path: string): boolean
+  /** Names that are passed over. Where files still arrive there are more of them. */
+  ignore?(name: string): boolean
 }
 
 /** Folders that are never chapters (Windows system folders, macOS resource forks, hidden ones). */
 export const SKIPPED_FOLDER = /^(?:\$recycle\.bin|system volume information|__macosx|\..*)$/i
-/** Series, season, volume: deeper than that nobody keeps chapters. */
-const DEEPEST = 3
+/** Site, series, volume, chapter: deeper than that nobody keeps them. */
+const DEEPEST = 4
 
 const EMPTY: ChapterFolder = { entries: [], pictures: false, books: [], works: [], unreadable: [] }
 
-/** Season and number of the chapters, to see whether two folders hold the same ones. */
-const numbersOf = (entries: ChapterEntry[]): Set<string> => {
-  const numbers = new Set<string>()
-  for (const { name } of entries) {
-    const parts = name.split(/[\\/]/).map((part) => readChapterName(part))
-    const { number, special } = parts[parts.length - 1]
-    if (number !== null && !special) numbers.add(`${parts.reduce<number | null>((season, part) => part.season ?? season, null) ?? 1}|${number}`)
-  }
-  return numbers
-}
-const shared = (a: Set<string>, b: Set<string>): number => [...a].filter((id) => b.has(id)).length
-
-/** "Volume 2", "Season 1", "الموسم الثاني", "Chapters 1-50", "001-050": a folder that sorts chapters. */
-function sortsChapters(name: string): boolean {
-  const read = readChapterName(name)
-  return read.season !== null || read.volume !== null || read.said || /^[\d\s.\-–~]+$/.test(name)
-}
-
-/** 1, 2, 3 in one folder and 4, 5, 6 in the next: one series, whatever the folders are called. */
-function goOn(groups: Set<string>[]): boolean {
-  const all = groups.flatMap((group) => [...group]).map((id) => Number(id.split('|')[1])).sort((a, b) => a - b)
-  return groups.every((group) => group.size > 0) && new Set(all).size === all.length && all.every((number, index) => index === 0 || number - all[index - 1] <= 1)
-}
-
-/**
- * `known` names chapter folders that were looked into before, so a folder that
- * is read again and again does not open every one of them each time.
- */
-export async function readChapterFolder(folder: string, known: (path: string) => boolean = () => false, depth = 0): Promise<ChapterFolder> {
+export async function readChapterFolder(folder: string, { known = () => false, ignore = isNeverChapter }: FolderRules = {}, depth = 0): Promise<ChapterFolder> {
   let list: Dirent[]
   try {
     list = await fsp.readdir(folder, { withFileTypes: true })
@@ -69,7 +50,7 @@ export async function readChapterFolder(folder: string, known: (path: string) =>
   let pictures = 0
   const folders: string[] = []
   for (const entry of list) {
-    if (isIgnoredDownloadName(entry.name)) continue
+    if (ignore(entry.name)) continue
     if (entry.isDirectory()) {
       if (!SKIPPED_FOLDER.test(entry.name)) folders.push(entry.name)
     } else if (entry.isFile()) {
@@ -81,45 +62,42 @@ export async function readChapterFolder(folder: string, known: (path: string) =>
     }
   }
 
-  const inside: { name: string; entries: ChapterEntry[]; books: string[] }[] = []
+  const inside: InnerFolder[] = []
   await Promise.all(folders.map(async (name) => {
     if (known(name)) { found.entries.push({ name, kind: 'images' }); return }
-    const look = depth < DEEPEST ? await readChapterFolder(join(folder, name), (path) => known(join(name, path)), depth + 1) : EMPTY
+    const look = depth < DEEPEST ? await readChapterFolder(join(folder, name), { known: (path) => known(join(name, path)), ignore }, depth + 1) : EMPTY
+    const unreadable = look.unreadable.map((file) => join(name, file))
     if (look.pictures) found.entries.push({ name, kind: 'images' })
-    else if (look.entries.length || look.books.length) {
-      inside.push({ name, entries: look.entries.map((entry) => ({ ...entry, name: join(name, entry.name) })), books: look.books.map((book) => join(name, book)) })
-    }
+    if (look.entries.length || look.books.length) {
+      inside.push({
+        name, unreadable, work: look.core ? join(name, look.core) : name,
+        entries: look.entries.map((entry) => ({ ...entry, name: join(name, entry.name) })), books: look.books.map((book) => join(name, book))
+      })
+    } else found.unreadable.push(...unreadable)
     found.works.push(...look.works.map((work) => join(name, work)))
-    found.unreadable.push(...look.unreadable.map((file) => join(name, file)))
   }))
   inside.sort((a, b) => (a.name < b.name ? -1 : 1))
 
-  // The pictures are the chapter, unless they lie beside chapters like covers do.
-  const beside = found.entries.length + inside.length
-  found.pictures = pictures > 0 && (beside === 0 || (depth > 0 && pictures > 2 && pictures > beside * 2))
-  if (found.pictures) return { ...found, entries: [], books: [], works: [] }
-  sortInside(found, inside, depth)
+  if (isOneChapter(found, inside, pictures, depth)) return { ...EMPTY, pictures: true, unreadable: found.unreadable }
+  const nothingHere = !found.entries.length && !found.books.length && !found.works.length
+  const { parts, editions, works } = sortFolders(found, inside, basename(folder), found.works.length > 0)
+  if (depth > 0 && nothingHere && inside.length === 1 && works.length) {
+    // Whether this is a wrapper of a work or a volume with the folder of a program in it is seen from outside.
+    parts.push(...works.splice(0))
+    found.core = inside[0].work
+  }
+  for (const part of [...parts, ...editions]) {
+    found.entries.push(...(editions.includes(part) ? part.entries.map((entry) => ({ ...entry, edition: part.name })) : part.entries))
+    found.books.push(...part.books)
+    found.unreadable.push(...part.unreadable)
+  }
+  found.works.push(...works.map(({ work }) => work))
   return found
 }
 
-/** Which folders inside hold more chapters of this series, which another edition, and which are works of their own. */
-function sortInside(found: ChapterFolder, inside: { name: string; entries: ChapterEntry[]; books: string[] }[], depth: number): void {
-  const take = (group: (typeof inside)[number], edition?: string) => {
-    found.entries.push(...group.entries.map((entry) => (edition ? { ...entry, edition } : entry)))
-    found.books.push(...group.books)
-  }
-  const strangers = inside.filter(({ name }) => !sortsChapters(name))
-  for (const group of inside) if (!strangers.includes(group)) take(group)
-  if (found.entries.length || found.books.length) {
-    const own = numbersOf(found.entries)
-    for (const group of strangers) {
-      const theirs = numbersOf(group.entries)
-      const twice = shared(theirs, own)
-      if (!twice) { take(group); theirs.forEach((id) => own.add(id)) }
-      else if (twice >= theirs.size / 2) take(group, group.name)
-      else found.works.push(group.name)
-    }
-  } else if ((depth > 0 && strangers.length === 1) || (strangers.length > 1 && !found.works.length && goOn(strangers.map((group) => numbersOf(group.entries))))) {
-    for (const group of strangers) take(group)
-  } else found.works.push(...strangers.map((group) => group.name))
+/** Pictures are a chapter, unless they lie beside chapters or a book like covers do. A text beside many pictures is a note of the people who made them. */
+function isOneChapter(found: ChapterFolder, inside: InnerFolder[], pictures: number, depth: number): boolean {
+  if (!pictures || found.books.some((name) => pictures < 3 || /\.epub$/i.test(name))) return false
+  const beside = found.entries.length + found.works.length + inside.reduce((sum, { entries, books }) => sum + entries.length + books.length, 0)
+  return beside === 0 || (depth > 0 && pictures > 2 && pictures > beside * 2)
 }
