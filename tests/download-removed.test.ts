@@ -1,4 +1,4 @@
-import { appendFileSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
+import { appendFileSync, mkdirSync, mkdtempSync, renameSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
@@ -51,6 +51,33 @@ describe('what lay in a download folder at the start is told as such', () => {
   })
 })
 
+describe('when a chapter came into the folder while the app is open', () => {
+  it('is when it was written, or, for one that was moved here, when it was seen', async () => {
+    const root = join(dir, 'open')
+    const old = join(dir, 'elsewhere')
+    mkdirSync(root)
+    mkdirSync(old)
+    writeFileSync(join(old, 'Chapter 2.cbz'), 'x')
+    const told: DownloadSeriesEvent[] = []
+    // Slow to look, as the app is with a folder inside the download folder.
+    const watcher = new DownloadWatcher({ getFolders: () => [{ path: root, layout: 'series' }], onSeries: (event) => told.push(event), debounceMs: 300, stableMs: 200, pollMs: 600, justNowMs: 1500 })
+    watcher.start()
+    await wait(1700)
+    mkdirSync(join(root, 'Work'))
+    const before = Date.now()
+    writeFileSync(join(root, 'Work', 'Chapter 1.cbz'), 'x')
+    const written = Date.now()
+    renameSync(join(old, 'Chapter 2.cbz'), join(root, 'Work', 'Chapter 2.cbz'))
+    for (let i = 0; i < 60 && told.flatMap((event) => event.chapters).length < 2; i++) await wait(100)
+    watcher.stop()
+    const at = (name: string): number => told.flatMap((event) => event.chapters).find((entry) => entry.name === name)!.arrivedAt!
+    expect(at('Chapter 1.cbz')).toBeGreaterThanOrEqual(before - 20)
+    expect(at('Chapter 1.cbz')).toBeLessThanOrEqual(written + 20)
+    // Its own dates are from before; it came here after the other one was written.
+    expect(at('Chapter 2.cbz')).toBeGreaterThan(written)
+  })
+})
+
 describe('the names a removed series has in the download folders', () => {
   const folders = [{ path: 'D:\\dl' }, { path: 'E:\\Phone' }]
   const series = (chapters: Partial<Chapter>[], extra: Partial<Series> = {}) => ({ chapters: chapters.map((chapter) => ({ key: '1', number: 1, label: '', file: 'x', variants: [], ...chapter })), ...extra })
@@ -83,8 +110,9 @@ describe('a work that was removed from the library', () => {
   })
   it('comes back with what was downloaded later, also while the app was closed', () => {
     expect(names(arrivedSinceRemoval(event(true, at('1', 1000), at('3', 9000)), removed))).toEqual(['3'])
-    // While the app is open, everything that is told has just arrived.
-    expect(names(arrivedSinceRemoval(event(false, at('1', 1000)), removed))).toEqual(['1'])
+    expect(names(arrivedSinceRemoval(event(false, at('3', 9000)), removed))).toEqual(['3'])
+    // It was finished a moment before the removal, and is only told now.
+    expect(names(arrivedSinceRemoval(event(false, at('2', 4999)), removed))).toEqual([])
   })
   it('without a time of its removal, or of a chapter, nothing that lay there comes back', () => {
     expect(arrivedSinceRemoval(event(true, at('1', 9000)), { goneroad: REMOVED_WORK })).toEqual([])

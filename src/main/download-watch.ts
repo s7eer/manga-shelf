@@ -33,10 +33,10 @@ interface PendingChapter {
   initial: boolean
 }
 
-/** What a chapter's files look like now (compared from look to look), and when they came here. */
+/** What a chapter's files look like now (compared from look to look), and when they were written or put here. */
 interface ChapterState {
   fingerprint: string
-  arrivedAt: number
+  writtenAt: number
 }
 
 interface FolderState {
@@ -69,6 +69,8 @@ export interface DownloadWatcherOptions {
   stableMs?: number
   /** Full sweep interval; also reconnects a folder when fs.watch is unavailable. */
   pollMs?: number
+  /** A file written this shortly before it was first seen came when it was written. */
+  justNowMs?: number
 }
 
 const envNumber = (name: string): number | undefined => {
@@ -97,7 +99,7 @@ async function folderImages(folder: string): Promise<{ names: string[]; bytes: n
 async function fileState(path: string): Promise<ChapterState | null> {
   const stat = await fsp.stat(path).catch(() => null)
   if (!stat || !stat.isFile()) return null
-  return { fingerprint: `${stat.size}:${Math.round(stat.mtimeMs)}`, arrivedAt: Math.max(stat.mtimeMs, stat.birthtimeMs) }
+  return { fingerprint: `${stat.size}:${Math.round(stat.mtimeMs)}`, writtenAt: Math.max(stat.mtimeMs, stat.birthtimeMs) }
 }
 
 const statusOf = (path: string, layout: DownloadLayout, counts?: { series: number; chapters: number }): DownloadFolderStatus => ({
@@ -263,7 +265,7 @@ export class DownloadWatcher {
             state.pending.set(id, { fingerprint: files.fingerprint, since: now, initial })
             unfinished = true
           } else if (now - pending.since < this.stableMs) unfinished = true
-          else ready.push({ id, since: pending.since, initial: pending.initial, chapter: { ...chapter, arrivedAt: files.arrivedAt } })
+          else ready.push({ id, since: pending.since, initial: pending.initial, chapter: { ...chapter, arrivedAt: this.arrival(files, pending) } })
         }
         // What arrives together is told together: finished chapters wait for one that is
         // still being written, but not longer than they waited for themselves.
@@ -294,6 +296,11 @@ export class DownloadWatcher {
         this.schedule(state, 0)
       }
     }
+  }
+
+  /** When a chapter came here: when it was written, unless it was moved here with older dates while the app was looking. */
+  private arrival(files: ChapterState, { since, initial }: PendingChapter): number {
+    return initial || since - files.writtenAt < (this.options.justNowMs ?? 60_000) ? files.writtenAt : since
   }
 
   /** A folder linked while it was empty, or used differently since: remember how it is written now. */
@@ -341,7 +348,7 @@ async function folderState(path: string): Promise<ChapterState | null> {
     const stat = await fsp.stat(path).catch(() => null)
     return {
       fingerprint: `${images.names.length}:${images.bytes}:${Math.round(images.latest)}:${Math.round(stat?.mtimeMs ?? 0)}`,
-      arrivedAt: Math.max(images.latest, stat?.birthtimeMs ?? 0)
+      writtenAt: Math.max(images.latest, stat?.birthtimeMs ?? 0)
     }
   } catch {
     return null

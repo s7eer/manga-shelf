@@ -166,7 +166,7 @@ export function downloadNamesOf(series: Pick<Series, 'chapters' | 'downloadSourc
  * of its name. What was downloaded after that counts, also when the app was closed then.
  */
 export function arrivedSinceRemoval(event: DownloadSeriesEvent, mappings: Readonly<Record<string, string>> = {}): DownloadChapter[] {
-  if (!event.initial || !wasRemoved(event.name, mappings)) return event.chapters
+  if (!wasRemoved(event.name, mappings)) return event.chapters
   const removedAt = Number(mappings[workKey(event.name)].slice(REMOVED_WORK.length)) || Number.POSITIVE_INFINITY
   return event.chapters.filter((chapter) => (chapter.arrivedAt ?? 0) > removedAt)
 }
