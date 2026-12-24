@@ -3,6 +3,7 @@
 // folder with seasons, and an old library whose keys must stay. Every file is made here, under .tmp/more-files.
 import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
+import { crc32, deflateSync } from 'node:zlib'
 import { launchApp, ROOT, shot, goHome, openSettings } from './harness.mjs'
 import { makePng, makeZip } from './fixtures.mjs'
 import { makePlain7z, makeRar4, makeRar5, makeTar } from '../fixtures/archives.ts'
@@ -49,6 +50,26 @@ put(join(ROAD, 'Volume 2', 'Chapter 5.cbz'), makeZip(pages(['1.png'], [GOLD])))
 put(join(ROAD, 'الفصل ٦', '1.png'), makePng(400, 600, RED))
 put(join(ROAD, 'Chapter 7.rar'), makeRar4(pages(['1.png', '2.png'], [RED, BLUE], { packed: true })))
 put(join(ROAD, 'Chapter 8.cbr'), makeRar5(pages(['1.png'], [RED], { packed: true, encrypted: true })))
+/** A page with a white panel and rows of dark letters: pages without any are never sent to a translator. */
+const letters = (ground) => {
+  const [width, height] = [600, 860]
+  const line = width * 3 + 1
+  const rows = Buffer.alloc(line * height, ground)
+  for (let y = 0; y < height; y++) {
+    rows[y * line] = 0
+    if (y > 200 && y < 420) for (let x = 100; x < 500; x++) {
+      const ink = y > 270 && y < 330 && x > 200 && x < 400 && x % 12 < 5 && y % 20 < 13
+      rows.fill(ink ? 10 : 255, y * line + 1 + x * 3, y * line + 4 + x * 3)
+    }
+  }
+  const data = Buffer.concat([Buffer.from('IDAT'), deflateSync(rows)])
+  const [size, sum] = [Buffer.alloc(4), Buffer.alloc(4)]
+  size.writeUInt32BE(data.length - 4)
+  sum.writeUInt32BE(crc32(data))
+  const frame = makePng(width, height, [0, 0, 0])
+  return Buffer.concat([frame.subarray(0, 33), size, data, sum, frame.subarray(-12)])
+}
+put(join(ROAD, 'Chapter 10.cbr'), makeRar5([210, 200].map((ground, index) => ({ name: `ص ${index + 1}.png`, data: letters(ground), packed: true }))))
 put(join(ROAD, 'Extra.cbz'), makeZip(pages(['1.png'], [GREEN])))
 put(join(ROAD, 'Chapter 9.mobi'), 'a book for another reader')
 const before = snapshot(SHELF)
@@ -82,18 +103,18 @@ await openAdd()
 await shot(page, 'more-files-add-empty')
 await page.click('[data-testid=choose-folder]')
 await page.waitForSelector('[data-testid=scan-summary]')
-ok(await summary() === '9 chapters found', `every format, the volume folder, the Arabic name and the extra are found: "${await summary()}"`)
+ok(await summary() === '10 chapters found', `every format, the volume folder, the Arabic name and the extra are found: "${await summary()}"`)
 ok(/^1 file left out: Chapter 9\.mobi\.$/.test(await page.textContent('[data-testid=scan-skipped]')), `what cannot be opened is named: "${await page.textContent('[data-testid=scan-skipped]')}"`)
 await page.uncheck('[data-testid=find-online]')
 await shot(page, 'more-files-add-found')
 await page.click('#add-dialog button[type=submit]')
-let lib = await waitLibrary((l) => seriesNamed(l, 'Silver Road')?.chapters.length === 9, 'the series')
-ok(seriesNamed(lib, 'Silver Road').chapters.map((c) => c.label).join(', ') === 'Chapter 1, Chapter 2, Chapter 3, Chapter 4, Chapter 5, Chapter 6, Chapter 7, Chapter 8, Extra', `in order: ${seriesNamed(lib, 'Silver Road').chapters.map((c) => c.label).join(', ')}`)
+let lib = await waitLibrary((l) => seriesNamed(l, 'Silver Road')?.chapters.length === 10, 'the series')
+ok(seriesNamed(lib, 'Silver Road').chapters.map((c) => c.label).join(', ') === 'Chapter 1, Chapter 2, Chapter 3, Chapter 4, Chapter 5, Chapter 6, Chapter 7, Chapter 8, Chapter 10, Extra', `in order: ${seriesNamed(lib, 'Silver Road').chapters.map((c) => c.label).join(', ')}`)
 await page.waitForSelector('.series-card .cover-art', { timeout: 15000 }).catch(() => {})
 ok(await page.locator('.series-card .cover-art').count() > 0, 'the cover is page 1 of the CBR')
 await page.locator('.series-card', { hasText: 'Silver Road' }).first().click() // its own page counts the pages
-await waitLibrary((l) => seriesNamed(l, 'Silver Road').chapters.filter((c) => c.pageCount).length === 8, 'page counts of all that can be opened')
-ok(seriesNamed(library(), 'Silver Road').chapters.map((c) => c.pageCount ?? 0).join() === '3,2,3,2,1,1,2,0,1' && unpackedNow() === 0, `the cover and all page counts are there, and nothing was unpacked for them (${seriesNamed(library(), 'Silver Road').chapters.map((c) => c.pageCount ?? 0).join()}; ${unpackedNow()})`)
+await waitLibrary((l) => seriesNamed(l, 'Silver Road').chapters.filter((c) => c.pageCount).length === 9, 'page counts of all that can be opened')
+ok(seriesNamed(library(), 'Silver Road').chapters.map((c) => c.pageCount ?? 0).join() === '3,2,3,2,1,1,2,0,2,1' && unpackedNow() === 0, `the cover and all page counts are there, and nothing was unpacked for them (${seriesNamed(library(), 'Silver Road').chapters.map((c) => c.pageCount ?? 0).join()}; ${unpackedNow()})`)
 
 const waitRendered = () => page.waitForFunction(() => {
   const boxes = [...(document.querySelector('#spread')?.querySelectorAll('.page-button:not(.end-card)') ?? [])]
@@ -126,11 +147,6 @@ await page.waitForFunction(() => { const boxes = [...document.querySelectorAll('
 ok(await page.locator('#spread .page-enhance[data-state="ready"] img').count() === 2, 'Enhance sharpens the pages of a packed CBR')
 await page.keyboard.press('e')
 await page.waitForFunction(() => document.querySelector('#enhance-toggle')?.getAttribute('aria-pressed') === 'false')
-// So does a translation. A script plays the translator: nothing is sent anywhere.
-await page.click('#translate')
-const lettered = await page.waitForFunction(() => { const layers = [...document.querySelectorAll('#spread .page-translate')]; return layers.length > 0 && layers.every((layer) => layer.dataset.state === 'ready' && layer.querySelector('canvas')) }, null, { timeout: 20000 }).then(() => true, () => false)
-await shot(page, 'more-files-translated')
-ok(lettered, 'and they can be translated')
 await page.keyboard.press('ArrowLeft')
 await page.waitForTimeout(500)
 await waitRendered().catch(() => {})
@@ -142,6 +158,14 @@ for (const [key, name, expected] of [['2', 'a CBR that is really a ZIP', [GREEN,
   shown = await colors().catch(() => [])
   ok(shown.length === expected.length && expected.every((color) => shown.some((s) => near(s.color, color))), `${name} opens (${JSON.stringify(shown.map((s) => s.color))})`)
 }
+// Translation works on them too. A script plays the translator: nothing is sent anywhere.
+await openChapter('10')
+await waitRendered().catch(() => {})
+await page.click('#translate')
+const lettered = await page.waitForFunction(() => { const layers = [...document.querySelectorAll('#spread .page-translate')]; return layers.length > 0 && layers.every((layer) => layer.dataset.state === 'ready' && layer.querySelector('canvas')) }, null, { timeout: 20000 }).then(() => true, () => false)
+await page.waitForTimeout(400)
+await shot(page, 'more-files-translated')
+ok(lettered, 'the pages of a packed CBR can be translated')
 await openChapter('8')
 await page.waitForSelector('[data-testid=reader-error]', { timeout: 15000 }).catch(() => {})
 ok(/locked with a password/.test(await page.textContent('[data-testid=reader-error]').catch(() => '')), `a locked archive says so: ${await page.textContent('[data-testid=reader-error]').catch(() => '')}`)
