@@ -38,10 +38,10 @@ await app.close()
 // 2) Restart: hero and resume.
 ;({ app, page } = await launchApp({}))
 await page.waitForSelector('#hero-details')
-const hero = `${await page.textContent('#hero-details')} · ${await page.textContent('#hero-page')}`
-ok(hero === 'Chapter 37 · Volume 4 · Page 6 of 19', `hero after restart: "${hero}"`)
+const hero = `${await page.textContent('#hero-details')}, ${await page.textContent('#hero-page')}`
+ok(hero === 'Chapter 37, page 6 of 19', `hero after restart: "${hero}"`)
 const openBook = await page.waitForSelector('#hero-book .is-turning img', { timeout: 15000 }).then(() => true).catch(() => false)
-ok(openBook && await page.locator('#hero-book .hero-leaf:not(.is-below) img').count() === 2, 'the banner is a book lying open at the last two pages that were read')
+ok(openBook && await page.locator('#hero-book .hero-leaf:not(.is-below) img').count() === 2, 'in front lies the book, open at the last two pages that were read')
 /** A page as 24 x 36 greys, to tell pages apart; `apart` is how much two of them differ (0 to 255). */
 const greys = (selector) => page.evaluate((from) => {
   const canvas = Object.assign(document.createElement('canvas'), { width: 24, height: 36 })

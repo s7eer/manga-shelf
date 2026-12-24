@@ -110,8 +110,8 @@ await shot(page, 'more-files-add-found')
 await page.click('#add-dialog button[type=submit]')
 let lib = await waitLibrary((l) => seriesNamed(l, 'Silver Road')?.chapters.length === 10, 'the series')
 ok(seriesNamed(lib, 'Silver Road').chapters.map((c) => c.label).join(', ') === 'Chapter 1, Chapter 2, Chapter 3, Chapter 4, Chapter 5, Chapter 6, Chapter 7, Chapter 8, Chapter 10, Extra', `in order: ${seriesNamed(lib, 'Silver Road').chapters.map((c) => c.label).join(', ')}`)
-await page.waitForSelector('.series-card .cover-art', { timeout: 15000 }).catch(() => {})
-ok(await page.locator('.series-card .cover-art').count() > 0, 'the cover is page 1 of the CBR')
+await page.waitForSelector('.series-card-wrap .cover-art', { timeout: 15000 }).catch(() => {})
+ok(await page.locator('.series-card-wrap .cover-art').count() > 0, 'the cover is page 1 of the CBR')
 await page.locator('.series-card', { hasText: 'Silver Road' }).first().click() // its own page counts the pages
 await waitLibrary((l) => seriesNamed(l, 'Silver Road').chapters.filter((c) => c.pageCount).length === 9, 'page counts of all that can be opened')
 ok(seriesNamed(library(), 'Silver Road').chapters.map((c) => c.pageCount ?? 0).join() === '3,2,3,2,1,1,2,0,2,1' && unpackedNow() === 0, `the cover and all page counts are there, and nothing was unpacked for them (${seriesNamed(library(), 'Silver Road').chapters.map((c) => c.pageCount ?? 0).join()}; ${unpackedNow()})`)
@@ -369,8 +369,8 @@ ok(['Alpha', 'Gamma', 'Delta', 'Look Back'].every((name) => seriesNamed(lib, nam
 ok(seriesNamed(lib, 'Alpha').chapters.every((c) => !c.variants.length) && seriesNamed(lib, 'Delta').rootPath === join(MANY, 'MangaDex (EN)', 'Delta'), 'each has only its own chapters')
 // Covers are made for cards that are in sight.
 await page.locator('.series-card', { hasText: 'Look Back' }).first().scrollIntoViewIfNeeded()
-await page.waitForSelector('.series-card:has-text("Look Back") .cover-art', { timeout: 10000 }).catch(() => {})
-ok(await page.locator('.series-card', { hasText: 'Look Back' }).locator('.cover-art').count() === 1, 'a one-shot whose folder is the work itself has its cover at once')
+await page.waitForSelector('.series-card-wrap:has-text("Look Back") .cover-art', { timeout: 10000 }).catch(() => {})
+ok(await page.locator('.series-card-wrap', { hasText: 'Look Back' }).locator('.cover-art').count() === 1, 'a one-shot whose folder is the work itself has its cover at once')
 await size(1600, 1000)
 
 // ---- the same series from another folder: known chapters get another version, new ones join, and it can be undone

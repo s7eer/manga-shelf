@@ -77,7 +77,7 @@ await page.locator('.source-chapter-open:has-text("Chapter 1")').first().click()
 await pageShown(1)
 await page.waitForTimeout(400)
 await goHome(page)
-ok(/Silver Alpha/.test(await page.textContent('.recent-row')), 'the work read before is under "Recently read"')
+ok(/Silver Alpha/.test(await page.textContent('.wall')), 'the work read before stands under it, with its number')
 
 // 2) On the shelf: volumes with covers and the site's cover, read online.
 await openWork('Silver Alpha')

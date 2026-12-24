@@ -35,25 +35,3 @@ const ORDER: Record<Sort, (a: WorkFacts, b: WorkFacts) => number> = {
   added: (a, b) => b.series.addedAt - a.series.addedAt
 }
 export const sortWorks = (works: readonly WorkFacts[], sort: Sort): WorkFacts[] => [...works].sort(ORDER[sort])
-
-/** A cover on the shelf is never narrower or wider than this, gap included. */
-const NARROW = 172
-const WIDE = 252
-
-/**
- * Columns for so many covers: as many as fit, unless one or two fewer fill the last
- * row better. A few works stand larger. It follows from all the works there are, so
- * the covers keep their size while a search or a tab leaves some of them out.
- */
-export function shelfColumns(covers: number, width: number): number {
-  const most = Math.max(2, Math.floor(width / NARROW))
-  const least = Math.min(most, Math.max(2, Math.ceil(width / WIDE)))
-  if (covers <= least) return least
-  let best = most
-  let fewest = Infinity
-  for (let columns = most; columns >= least; columns--) {
-    const empty = (columns - (covers % columns)) % columns
-    if (empty < fewest) { fewest = empty; best = columns }
-  }
-  return best
-}

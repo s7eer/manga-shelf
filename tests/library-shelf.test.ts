@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { countKinds, countShelves, isOn, kindThatExists, shelfColumns, sortWorks } from '../src/renderer/src/library/arrange-works'
+import { countKinds, countShelves, isOn, kindThatExists, sortWorks } from '../src/renderer/src/library/arrange-works'
 import { findWorks, foldName, mistakesToStart, soundOf } from '../src/renderer/src/library/find-works'
 import { markEntries } from '../src/renderer/src/library/mark-entries'
 import { factsOf, namesOf, partName, realVolume, sizeOfWork } from '../src/renderer/src/library/work-facts'
@@ -140,17 +140,6 @@ describe('the order of the library', () => {
     expect(order('newest')).toBe('ZBCA')
     expect(order('name')).toBe('BACZ')
     expect(order('added')).toBe('ZBCA')
-  })
-})
-
-describe('columns of covers', () => {
-  it('lets a few works fill the row, and keeps the last row of many as full as it can be', () => {
-    expect(shelfColumns(6, 1444)).toBe(6)
-    expect(shelfColumns(2, 1444)).toBe(6)
-    expect(shelfColumns(14, 1444)).toBe(7)
-    expect(shelfColumns(60, 1444)).toBe(6)
-    expect(shelfColumns(64, 1444)).toBe(8)
-    expect(shelfColumns(20, 340)).toBe(2)
   })
 })
 

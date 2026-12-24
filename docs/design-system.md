@@ -64,3 +64,23 @@ On a PC with little to spare the root element carries `data-light` and `styles/l
 movement. It works by itself for everything that uses `--quick`, `--move` and `--settle` and for every `box-shadow`; a line
 drawn with `box-shadow` has to be named there to stay. Movement made in code asks `prefersReducedMotion()`, scrolling to
 something takes `scrollBehavior()`. Settings calls it "For slower PCs": "light" would promise white pages.
+
+## Home, the front page of the day
+Chosen by the owner on 2026-12-24 out of three clickable designs. Two rules set everything on it:
+
+- **What can be read now stands large; what is still ahead is a line in the list.**
+- **A number to look through is a chapter that is open to its reader; a solid white one is not yet.**
+
+| Part | Where | What to know |
+|---|---|---|
+| The book in front | `home/Lead.tsx` | The name is set as large as the window allows (`setName`), the picture begins just past it, and its face stands in the gap before the book. A novel, or a work that was not started, shows its closed book. |
+| The wall | `home/Wall.tsx` | `wallOf` shares out the space; `sideOf` puts the number on the side where no face is. A new chapter that can be read now comes first. |
+| What came out | `home/home-news.ts` | Seven days, one line for each work, from sites and from folders. A press goes on from the reader's own place, so it spoils nothing. |
+| The library | `library/LibraryShelf.tsx`, `components/SeriesCard.tsx` | In the order "Last read" the books share one floor, large to small. The cover goes on reading and opens at the reader's page (`home/page-inside.ts`), the name leads to the work. |
+
+**Pictures** (`home/key-art.ts`): AniList's wide key art, or the cover where there is none. Works AniList was never matched with are asked for
+by name, once a week, only for their picture; nothing is linked and no progress is sent. "Look up new series online" switches it off. Where a
+face is was set by eye for a few pictures and is looked for in all others (`home/looks.ts`); both are kept in the window's storage.
+
+**Sizes and days** are pure functions in `home/day-page.ts`, tested in `tests/home-page.test.ts`; the page itself in `tests/e2e/home-page.mjs`.
+In light mode nothing moves: the black is gone at once, and covers stay closed.

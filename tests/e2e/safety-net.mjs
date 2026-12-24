@@ -267,7 +267,7 @@ if (!only || only === 4) {
   ok(!!(await until(async () => !(await missing('Mine')))), 'it is back as soon as its last file is there')
   await sleep(600)
   ok(state() === '5 chapters, 5 enlarged, 5 counted' && [...lengths].join() === '5', `and lost nothing while it was filled: ${state()}`)
-  await card('Mine').click()
+  await card('Mine').locator('.series-card').click()
   for (const file of readdirSync(books)) renameSync(join(books, file), join(aside, file))
   await page.click('[data-focus-key=series-settings]')
   await page.click('[data-testid=rescan-series]')

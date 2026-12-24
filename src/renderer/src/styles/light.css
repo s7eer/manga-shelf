@@ -17,13 +17,20 @@
 [data-light] .panel[aria-pressed="true"] .panel-art img { opacity: 1; }
 
 /* A cover under the mouse gets a line around it, and stays flat. */
-[data-light] :is(.work:hover .work-cover, .book:hover .book-body, .series-card:hover) { transform: none; }
+[data-light] :is(.work:hover .work-cover, .book:hover .book-body) { transform: none; }
 [data-light] :is(.work:hover .work-cover, .book:hover .book-cover) { outline: 2px solid var(--muted); }
 [data-light] :is(.book:hover + .book, .book:has(+ .book:hover)) { translate: none; }
 [data-light] :is(.book-glare, .book:hover .book-pages, .book:hover .book-spine) { visibility: hidden; }
 /* The open book on Home lies still. */
 [data-light] .hero-leaf.is-turning { transform: rotateY(8deg) !important; }
 [data-light] .is-ltr .hero-leaf.is-turning { transform: rotateY(-8deg) !important; }
+/* The black over a picture is gone at once, and a cover stays closed with a line around it. */
+[data-light] .tile .pic-dark { will-change: auto; }
+[data-light] .tile:is(:hover, :focus-visible) .pic-dark { transform: none; visibility: hidden; }
+[data-light] .tome .tome-book:is(:hover, :focus-visible) .tome-cover { transform: none; }
+[data-light] .tome:not(.is-add) .tome-book:hover .tome-cover { outline: 2px solid var(--muted); }
+[data-light] .tome .tome-book:is(:hover, :focus-visible) .tome-cover::after { opacity: 0; }
+[data-light] .came:hover img { transform: none; }
 
 /* What is loading keeps its shape without a shine running over it. */
 [data-light] :is(.bone, .skeleton-block, .skeleton-line) { animation: none; background: var(--raised); }

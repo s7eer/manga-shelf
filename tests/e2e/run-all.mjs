@@ -5,7 +5,7 @@ import { spawnSync } from 'node:child_process'
 import { resolve } from 'node:path'
 
 const here = import.meta.dirname
-const scripts = ['add-series', 'reader-ch1', 'progress', 'reader-extras', 'reader-polish', 'vertical-resume', 'flip-flicker', 'page-turn', 'live-enhance', 'translate', 'web-library', 'settings', 'auto-update', 'covers', 'sources', 'edition-folders', 'download-watch', 'upscale-feature', 'smart-add', 'anilist', 'mangadex-covers', 'mangadex-volumes', 'automation', 'hardening', 'add-site', 'safety-net', 'hidden-browser', 'more-files', 'novel-reader', 'reader-strip', 'reader-care', 'site-pictures', 'library-kinds', 'follow-and-novels', 'together', 'memory-stress', 'taskmanager-memory']
+const scripts = ['add-series', 'reader-ch1', 'progress', 'reader-extras', 'reader-polish', 'vertical-resume', 'flip-flicker', 'page-turn', 'live-enhance', 'translate', 'web-library', 'settings', 'auto-update', 'covers', 'sources', 'edition-folders', 'download-watch', 'upscale-feature', 'smart-add', 'anilist', 'mangadex-covers', 'mangadex-volumes', 'automation', 'hardening', 'add-site', 'safety-net', 'hidden-browser', 'more-files', 'novel-reader', 'reader-strip', 'reader-care', 'site-pictures', 'library-kinds', 'home-page', 'follow-and-novels', 'together', 'memory-stress', 'taskmanager-memory']
 if (process.argv.includes('--packaged')) scripts.push('packaged-smoke')
 
 const failed = []
