@@ -172,7 +172,7 @@ describe('page addresses', () => {
         service.lists = lists
         const news: string[][] = []
         service.onPagesChanged = ({ images }) => news.push(images)
-        const known = await service.chapterPages('mangadex', chapterUrl, true)
+        const known = await service.chapterPages('mangadex', chapterUrl, { atOnce: true })
         expect(known.ok && known.value.images).toHaveLength(before)
         // Enhance and translation name a page by its number: they wait for the same list the reader is about to show.
         const enhance = service.findChapterPages(chapterUrl)
