@@ -173,7 +173,9 @@ describe('parts of a chapter for translation', () => {
     const parts = all(texts(50))
     expect(parts.flat()).toEqual(Array.from({ length: 51 }, (_, index) => index))
     expect(parts[0].length).toBeLessThanOrEqual(8)
-    for (const part of parts.slice(1)) expect(part.length >= 10 && part.length <= 16, String(part.length)).toBe(true)
+    for (const part of parts.slice(1, -1)) expect(part.length >= 10 && part.length <= 16, String(part.length)).toBe(true)
+    // No crumbs at the end: they would cost a request of their own.
+    expect(parts.at(-1)!.length).toBeGreaterThan(3)
   })
   it('starts at the paragraph being read and comes back for what is before it', () => {
     const parts = all(texts(50), 30)

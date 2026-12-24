@@ -1,10 +1,8 @@
-import { useSyncExternalStore } from 'react'
 import { USUAL_PACE } from './pace'
 
 /**
  * How the person likes to read novels: paper, letters, column, the voice, and how fast they read. One
- * look for every novel, as eyes do not change with the book. Kept in this window's storage and not in
- * the library file: an older version of the app would drop it there.
+ * look for every novel, as eyes do not change with the book. (usePrefs.ts keeps them.)
  */
 
 export const PAPERS = ['black', 'dark', 'sepia', 'light'] as const
@@ -36,8 +34,6 @@ export interface NovelPrefs {
 
 export const DEFAULT_PREFS: NovelPrefs = { paper: 'black', size: 22, line: 1.8, column: 'medium', speed: 1, voices: {}, pace: { ...USUAL_PACE } }
 
-const KEY = 'manga-shelf.novel'
-
 const oneOf = <T,>(list: readonly T[], value: unknown, fallback: T): T => (list.includes(value as T) ? (value as T) : fallback)
 const within = (value: unknown, least: number, most: number, fallback: number): number =>
   (typeof value === 'number' && Number.isFinite(value) ? Math.min(most, Math.max(least, value)) : fallback)
@@ -57,30 +53,3 @@ export function readNovelPrefs(value: unknown): NovelPrefs {
     pace: { rtl: Math.round(within(pace.rtl, 40, 900, USUAL_PACE.rtl)), ltr: Math.round(within(pace.ltr, 40, 900, USUAL_PACE.ltr)) }
   }
 }
-
-let current: NovelPrefs | null = null
-const listeners = new Set<() => void>()
-
-export function novelPrefs(): NovelPrefs {
-  if (!current) {
-    let saved: unknown = null
-    try { saved = JSON.parse(window.localStorage.getItem(KEY) ?? 'null') } catch { /* the usual look */ }
-    current = readNovelPrefs(saved)
-  }
-  return current
-}
-
-export function setNovelPrefs(change: Partial<NovelPrefs>): void {
-  current = readNovelPrefs({ ...novelPrefs(), ...change })
-  try {
-    window.localStorage.setItem(KEY, JSON.stringify(current))
-  } catch { /* It still holds for this visit. */ }
-  for (const listener of listeners) listener()
-}
-
-const subscribe = (listener: () => void): (() => void) => {
-  listeners.add(listener)
-  return () => listeners.delete(listener)
-}
-
-export const useNovelPrefs = (): NovelPrefs => useSyncExternalStore(subscribe, novelPrefs)
