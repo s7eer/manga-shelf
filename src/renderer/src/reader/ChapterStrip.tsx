@@ -142,9 +142,9 @@ export function ChapterStrip(props: Props) {
   }
   if (opened !== start) {
     setOpened(start)
+    begun.current = new Set(start.page === -1 ? [] : [start.chapter])
     if (!ids.includes(start.chapter)) setIds([start.chapter])
     jump(anchorOf(start.chapter, start.page, start.share))
-    begun.current = new Set(start.page === -1 ? [] : [start.chapter])
   }
 
   const frame = `${view.strip}|${view.stripWidth}|${view.fit}|${view.zoom}|${available.width}x${available.height}`
@@ -241,8 +241,6 @@ export function ChapterStrip(props: Props) {
   }
   const centreNow = useRef(centre)
 
-  // Pages above came, went or changed their size, or the window did: the place being read stays where it was.
-  const last = ids[ids.length - 1]
   /** Near the top, and somebody wants to go up: the chapter before comes in above. */
   const bringBefore = () => {
     const root = viewport.current
@@ -251,6 +249,8 @@ export function ChapterStrip(props: Props) {
     if (before) setIds((old) => (old[0] === first.id ? [before, ...old] : old))
   }
 
+  // Pages above came, went or changed their size, or the window did: the place being read stays where it was.
+  const last = ids[ids.length - 1]
   const next = nextOf(last)
   useLayoutEffect(() => {
     const root = viewport.current
@@ -296,13 +296,13 @@ export function ChapterStrip(props: Props) {
     }
     // The wheel and the mouse are stronger than a step or a held key.
     const takeOver = () => glide.stop()
-    root.addEventListener('scroll', onScroll, { passive: true })
-    root.addEventListener('wheel', onWheel, { passive: true })
     const onWheel = (event: WheelEvent) => {
       takeOver()
       // At the very top nothing moves, so no scroll event says that somebody wants to go up.
       if (event.deltaY < 0 && !event.ctrlKey) bringBefore()
     }
+    root.addEventListener('scroll', onScroll, { passive: true })
+    root.addEventListener('wheel', onWheel, { passive: true })
     root.addEventListener('pointerdown', takeOver)
     return () => {
       window.clearTimeout(restTimer.current)

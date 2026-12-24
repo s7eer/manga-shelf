@@ -31,8 +31,8 @@ import { useSwipe } from '../reader/useSwipe'
 import { useWheelTurn } from '../reader/useWheelTurn'
 import { usePageMenu } from '../reader/usePageMenu'
 import { useSpreadWindow } from '../reader/useSpreadWindow'
-import { useWorkView, zoomOf } from '../reader/useWorkView'
 import { useStripPlace } from '../reader/useStripPlace'
+import { useWorkView, zoomOf } from '../reader/useWorkView'
 import { useAnchoredZoom } from '../reader/useAnchoredZoom'
 import { useEnhance } from '../reader/useEnhance'
 import { EnhancedLayer } from '../reader/EnhancedLayer'
@@ -340,14 +340,14 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
   const canPrev = error ? !!prevChapter : !!info && (downwards || stepIndex > 0 || !!prevChapter)
 
   const chrome = useReaderChrome(!!error)
-  const { hide: hideChrome, setPanel } = chrome
+  const { hide: hideChrome, stay: keepChrome, setPanel } = chrome
   const spreadWindow = useSpreadWindow({ viewport: viewportRef, layout: downwards || deciding ? null : layout, available, rtl, spread: `${info?.url}|${stepIndex}|${mode}` })
   const turn = useCallback(async (delta: 1 | -1, keepControls = false, atEnd = false) => {
     if (busy.current || flip) return
     if (!keepControls) hideChrome()
     // A chapter that could not be opened still lets the reader move to a good one.
     if (error) { goChapter(delta); return }
-    if (downwards) { strip.current?.step(delta); return }
+    if (downwards) { if (keepControls) keepChrome(); strip.current?.step(delta); return }
     if (!info || deciding) return
     begin()
     spreadWindow.openAt(atEnd ? 'end' : 'start')
@@ -390,7 +390,7 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
       setPending(false)
       busy.current = false
     }
-  }, [info, error, flip, downwards, deciding, begin, spreadWindow, stepIndex, steps, goChapter, layoutFor, layout, rtl, enhancedFor, translatedFor, pageReader, hideChrome])
+  }, [info, error, flip, downwards, deciding, begin, spreadWindow, stepIndex, steps, goChapter, layoutFor, layout, rtl, enhancedFor, translatedFor, pageReader, hideChrome, keepChrome])
   /** Space and the wheel: the rest of a spread larger than the window first, then the next one. */
   const advance = useCallback((delta: 1 | -1) => {
     if (!downwards && !error && !flip && spreadWindow.advance(delta)) { hideChrome(); return }
@@ -405,13 +405,11 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
     spreadWindow.toStart()
     setPos(Math.min(info.pageCount, Math.max(1, page)))
   }, [info, downwards, begin, spreadWindow])
-
-  /** Zooming moves the page under the mouse: that is not scrolling, and the controls stay. */
-  const zoomedAt = useRef(0)
   /** Read downwards, the end of a chapter is the foot of its last page and not the top of it. */
   const goToEnd = () => { if (downwards) strip.current?.goTo(-1); else goToPage(info?.pageCount ?? 1) }
+
   const setZoom = (value: number) => {
-    zoomedAt.current = performance.now()
+    keepChrome()
     changeView(zoomPatch(value))
   }
   const { zoomBy, zoomTo } = useAnchoredZoom({ viewport: viewportRef, zoom, most: mostZoom, setZoom })
@@ -590,7 +588,7 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
             nextOf={(key) => chapters[chapters.findIndex((entry) => entry.key === key) + 1]?.key ?? null}
             previousOf={(key) => chapters[chapters.findIndex((entry) => entry.key === key) - 1]?.key ?? null}
             onPlace={onPlace} onThrough={through.set} onRead={(key) => markRead(series.id, key)}
-            onScrolled={(by) => { if (performance.now() - zoomedAt.current > 300) chrome.scrolled(by) }}
+            onScrolled={chrome.scrolled}
             onBefore={() => goChapter(-1, 'last')}
             end={<><p className="eyebrow">End of chapter</p><p className="micro">You reached the end of the series.</p></>}
             renderChapter={(slot) => (
@@ -654,7 +652,7 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
           open={chrome.panel === 'view'} view={{ ...view, stripWidth: Math.min(view.stripWidth, available.width) }} zoom={zoom} rtl={rtl} offset={offset}
           variants={chapter.variants.map((v) => v.name)} variant={variant} onVariant={chooseVariant}
           onFit={(value) => changeView({ fit: value })} onZoom={zoomBy} onZoomReset={resetZoom} onStrip={(value) => changeView({ strip: value, mode })}
-          onUseForAll={likeAll || asStrip ? undefined : () => { setReaderPrefs({ mode, fit, zoom: view.zoom }); showNotice('Works you have not set yourself open like this from now on.') }}
+          onUseForAll={likeAll || asStrip ? undefined : () => { setReaderPrefs({ mode, fit, zoom: view.zoom }); showNotice('From now on other works open like this, except those you changed yourself.') }}
           onDirection={(value) => updateSeries(series.id, { readingDirection: value ? 'rtl' : 'ltr' })}
           onOffset={() => updateSeries(series.id, { spreadOffset: !offset })}
           more={<>

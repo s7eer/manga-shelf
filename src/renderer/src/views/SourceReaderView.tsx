@@ -217,7 +217,7 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, fullscr
   const register = useCallback((chapter: string, p: number, element: HTMLImageElement | null) => {
     const key = `${chapter}#${p}`
     if (element) elements.current.set(key, element)
-    else if (elements.current.get(key)?.isConnected === false) elements.current.delete(key)
+    else elements.current.delete(key)
   }, [])
   const imageFor = useCallback((p: number) => elements.current.get(`${chapterUrl}#${p}`) ?? null, [chapterUrl])
   const visiblePages = !images ? [] : downwards ? [currentPage, currentPage + 1].filter((p) => p <= pageCount) : step?.pages ?? []
@@ -275,14 +275,14 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, fullscr
   const canPrev = error ? !!previous : !!images && (downwards || stepIndex > 0 || !!previous)
 
   const chrome = useReaderChrome(!!error)
-  const { hide: hideChrome, setPanel } = chrome
+  const { hide: hideChrome, stay: keepChrome, setPanel } = chrome
   const spreadWindow = useSpreadWindow({ viewport: viewportRef, layout: downwards ? null : layout, available, rtl, spread: `${chapterUrl}|${stepIndex}|${mode}` })
   const turn = useCallback(async (delta: 1 | -1, keepControls = false, atEnd = false) => {
     if (busy.current || flip) return
     if (!keepControls) hideChrome()
     // A chapter that could not be opened still lets the reader move to a good one.
     if (error) { goChapter(delta); return }
-    if (downwards) { strip.current?.step(delta); return }
+    if (downwards) { if (keepControls) keepChrome(); strip.current?.step(delta); return }
     if (!images) return
     begin()
     spreadWindow.openAt(atEnd ? 'end' : 'start')
@@ -317,7 +317,7 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, fullscr
       setPending(false)
       busy.current = false
     }
-  }, [error, images, flip, downwards, begin, spreadWindow, stepIndex, steps, pageCount, goChapter, sizes, layout, layoutFor, rtl, enhancedFor, translatedFor, imageFor, pageReader, hideChrome])
+  }, [error, images, flip, downwards, begin, spreadWindow, stepIndex, steps, pageCount, goChapter, sizes, layout, layoutFor, rtl, enhancedFor, translatedFor, imageFor, pageReader, hideChrome, keepChrome])
   /** Space and the wheel: the rest of a spread larger than the window first, then the next one. */
   const advance = useCallback((delta: 1 | -1) => {
     if (!downwards && !error && !flip && spreadWindow.advance(delta)) { hideChrome(); return }
@@ -335,10 +335,8 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, fullscr
   /** Read downwards, the end of a chapter is the foot of its last page and not the top of it. */
   const goToEnd = () => { if (downwards) strip.current?.goTo(-1); else goToPage(Math.max(1, pageCount)) }
 
-  /** Zooming moves the page under the mouse: that is not scrolling, and the controls stay. */
-  const zoomedAt = useRef(0)
   const setZoom = (value: number) => {
-    zoomedAt.current = performance.now()
+    keepChrome()
     changeView(zoomPatch(value))
   }
   const { zoomBy, zoomTo } = useAnchoredZoom({ viewport: viewportRef, zoom, most: mostZoom, setZoom })
@@ -503,7 +501,7 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, fullscr
             nextOf={(url) => (chapters && nextChapter(chapters, url)?.url) ?? null}
             previousOf={(url) => (chapters && previousChapter(chapters, url)?.url) ?? null}
             onPlace={onPlace} onThrough={through.set} onRead={markEnded}
-            onScrolled={(by) => { if (performance.now() - zoomedAt.current > 300) chrome.scrolled(by) }}
+            onScrolled={chrome.scrolled}
             onBefore={() => goChapter(-1, 'last')}
             end={<><p className="eyebrow">End of chapter</p><p className="micro">{chapters ? 'This is the newest chapter on the site.' : 'End of chapter.'}</p></>}
             renderChapter={(slot) => {
@@ -564,7 +562,7 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, fullscr
         <ReaderTools
           open={chrome.panel === 'view'} view={{ ...view, stripWidth: Math.min(view.stripWidth, available.width) }} zoom={zoom} rtl={rtl} offset={offset}
           onFit={(value) => changeView({ fit: value })} onZoom={zoomBy} onZoomReset={resetZoom} onStrip={(value) => changeView({ strip: value, mode })}
-          onUseForAll={likeAll || asStrip ? undefined : () => { setReaderPrefs({ mode, fit, zoom: view.zoom }); showNotice('Works you have not set yourself open like this from now on.') }}
+          onUseForAll={likeAll || asStrip ? undefined : () => { setReaderPrefs({ mode, fit, zoom: view.zoom }); showNotice('From now on other works open like this, except those you changed yourself.') }}
           onDirection={(value) => setWorkPrefs({ direction: value ? 'rtl' : 'ltr' })} onOffset={() => setWorkPrefs({ offset: !offset })}
           more={<>{translation.donePages > 0 && !translation.working && <button type="button" className="reader-control small" id="translate-again" onClick={translation.again} title="Throws this chapter's translation away and makes a new one.">Translate this chapter again</button>}<a className="reader-control small" id="source-reader-open-site" href={chapterUrl} target="_blank" rel="noreferrer">Open this chapter on the site</a></>}
         />

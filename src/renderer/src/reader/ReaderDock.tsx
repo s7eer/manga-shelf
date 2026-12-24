@@ -47,12 +47,12 @@ export function ReaderDock(props: Props) {
       ? 'Sharpens the pages you read with AI when they are shown larger than their own size.'
       : props.enhanceStatus.reason ?? 'Enhance needs a Vulkan graphics card.'
   const next = (
-    <button type="button" className="dock-button" id="next" title={downwards ? 'On, down' : 'Next page'} disabled={!props.canNext} onClick={() => props.onTurn(1)}>
+    <button type="button" className="dock-button" id="next" title={downwards ? 'Scroll down' : 'Next page'} disabled={!props.canNext} onClick={() => props.onTurn(1)}>
       {rtl && <span aria-hidden="true">{downwards ? '↓' : '←'}</span>}<span className="dock-word"> Next </span>{!rtl && <span aria-hidden="true">{downwards ? '↓' : '→'}</span>}
     </button>
   )
   const previous = (
-    <button type="button" className="dock-button" id="previous" title={downwards ? 'Back, up' : 'Previous page'} disabled={!props.canPrev} onClick={() => props.onTurn(-1)}>
+    <button type="button" className="dock-button" id="previous" title={downwards ? 'Scroll up' : 'Previous page'} disabled={!props.canPrev} onClick={() => props.onTurn(-1)}>
       {!rtl && <span aria-hidden="true">{downwards ? '↑' : '←'}</span>}<span className="dock-word"> Previous </span>{rtl && <span aria-hidden="true">{downwards ? '↑' : '→'}</span>}
     </button>
   )

@@ -6,6 +6,8 @@ const BOTTOM_ZONE = 120
 /** Scrolled so far in one direction, the controls leave (down) or come back (up). */
 const SCROLL_AWAY = 24
 const SCROLL_BACK = 90
+/** A step of the strip, or a new width, moves the page for less than this. */
+const BY_CONTROLS_MS = 500
 
 /** What can be open over the page; only one at a time. */
 export type ReaderPanel = 'view' | 'chapters'
@@ -20,6 +22,8 @@ export interface ReaderChrome {
   setPanel(panel: ReaderPanel | null): void
   /** A strip was scrolled this far, down or up. */
   scrolled(by: number): void
+  /** A button or the zoom moves the strip now: that is not reading on, and the controls stay under the mouse. */
+  stay(): void
 }
 
 /**
@@ -67,12 +71,15 @@ export function useReaderChrome(pinned: boolean): ReaderChrome {
     if (state.current.panel) setPanel(null)
     else setQuiet((value) => !value)
   }, [])
+  const steadyUntil = useRef(0)
+  const stay = useCallback(() => { steadyUntil.current = performance.now() + BY_CONTROLS_MS }, [])
   const scrolled = useCallback((by: number) => {
+    if (performance.now() < steadyUntil.current) return
     way.current = Math.sign(by) === Math.sign(way.current) ? way.current + by : by
     if (way.current > SCROLL_AWAY && (!state.current.quiet || state.current.panel) && !peeking.current) hide()
     else if (way.current < -SCROLL_BACK && state.current.quiet) { peeking.current = false; setQuiet(false) }
   }, [hide])
-  return { quiet: quiet && !pinned && !panel, panel, hide, toggle, setPanel, scrolled }
+  return { quiet: quiet && !pinned && !panel, panel, hide, toggle, setPanel, scrolled, stay }
 }
 
 /** What a click on the page means: its outer thirds turn, the middle one shows or hides the controls. */
