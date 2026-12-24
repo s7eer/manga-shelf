@@ -33,7 +33,7 @@ export function SourceMangaView({ sourceId, url }: { sourceId: SourceId; url: st
   const { sources } = useSourceList()
   const [details, setDetails] = useState<SourceMangaDetails | null>(null)
   const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<{ code: string; message: string } | null>(null)
   const [attempt, setAttempt] = useState(0)
   const noteWork = useNoteWork()
 
@@ -51,13 +51,13 @@ export function SourceMangaView({ sourceId, url }: { sourceId: SourceId; url: st
           noteWork(result.value)
         } else {
           setDetails(null)
-          setError(result.message)
+          setError({ code: result.error, message: result.message })
         }
       })
       .catch((cause) => {
         if (cancelled) return
         setDetails(null)
-        setError(cause instanceof Error ? cause.message : 'The source could not be reached.')
+        setError({ code: 'offline', message: cause instanceof Error ? cause.message : 'The source could not be reached.' })
       })
       .finally(() => {
         if (!cancelled) setLoading(false)
@@ -100,7 +100,7 @@ export function SourceMangaView({ sourceId, url }: { sourceId: SourceId; url: st
         <h1 className="sr-only" id="source-manga-title">This work could not be opened</h1>
         <div className="source-state" role="alert">
           <p className="source-state-title">This work could not be opened</p>
-          <p className="source-state-text">{error ?? 'The site sent nothing back.'}</p>
+          <p className="source-state-text">{error?.message ?? 'The site sent nothing back.'}</p>
           <button type="button" className="reader-control" onClick={() => setAttempt((value) => value + 1)}>Try again</button>
         </div>
       </>
@@ -170,7 +170,12 @@ export function SourceMangaView({ sourceId, url }: { sourceId: SourceId; url: st
       {kept && !details && (
         <div className="source-state" role="alert" data-testid="site-silent">
           <p className="source-state-title">The site did not answer</p>
-          <p className="source-state-text">{error} These chapters are the ones your library knows{saved.size > 0 ? '; the saved ones can be read now' : ''}.</p>
+          <p className="source-state-text">
+            {error && error.code !== 'offline' && error.code !== 'timeout' && `${error.message} `}
+            {saved.size > 0
+              ? `${saved.size === 1 ? 'The saved chapter' : `The ${saved.size} saved chapters`} can be read now, the others when it answers again.`
+              : 'These are the chapters your library knows. They open when the site answers again.'}
+          </p>
           <button type="button" className="reader-control" onClick={() => setAttempt((value) => value + 1)}>Try again</button>
         </div>
       )}

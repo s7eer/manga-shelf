@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { chapterRangeLabel } from '../src/shared/volumes'
 import { orderChapters } from '../src/shared/chapter-order'
 import { mergeWebChapters, webChapters } from '../src/shared/web-series'
 import { buildNumberedVolumes } from '../src/shared/volumes'
@@ -91,5 +92,16 @@ describe('chapters of a novel', () => {
     // A third one in front changes nobody's key.
     const after = webChapters([...list, chapter('Prologue', 0, 'v0')], { novel: true })
     expect(keys(after).slice(1)).toEqual(keys(before))
+  })
+})
+
+describe('what a volume says of its chapters', () => {
+  const volume = (...numbers: number[]) => ({ number: 1, chapters: numbers.map((number, index) => ({ key: `${number}~${index}`, number, label: Number.isNaN(number) ? 'Side story' : `Chapter ${number}`, file: String(index), variants: [] })) }) as never
+  it('never shows how the app keeps them apart', () => {
+    expect(chapterRangeLabel(volume(1, 2, 3))).toBe('Chapters 1–3')
+    // The beginning of a work that its site lists as 0A to 0P.
+    expect(chapterRangeLabel(volume(0, 0, 0))).toBe('3 chapters')
+    expect(chapterRangeLabel(volume(NaN, 4, 5, NaN))).toBe('Chapters 4–5')
+    expect([chapterRangeLabel(volume(7)), chapterRangeLabel(volume(NaN)), chapterRangeLabel(volume())]).toEqual(['Chapter 7', 'Side story', ''])
   })
 })
