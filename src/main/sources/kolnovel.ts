@@ -19,7 +19,7 @@
  *               number at its end stays. /?p={number} always leads to it, so that is
  *               the address used here. The text is in #kol_content.
  */
-import { releaseTime } from '../../shared/release-time'
+import { latestTimes, releaseTime } from '../../shared/release-time'
 import type { NovelText } from '../../shared/novel'
 import type { SourceChapter, SourceChapterPages, SourceInfo, SourceListing, SourceMangaDetails, SourceMangaStatus, SourceMangaSummary } from '../../shared/sources'
 import { LookupError } from '../lookup'
@@ -76,10 +76,9 @@ export class KolnovelConnector extends BaseConnector {
       if (!url || !title || items.has(url)) continue
       const row = /<li class="kol-ledger__chapter\b[\s\S]*?<\/li>/.exec(entry)?.[0] ?? ''
       const number = latin(stripTags(/kol-ledger__chapter-num\b[^>]*>([\s\S]*?)<\/span>/.exec(row)?.[1] ?? '')).replace(/^#/, '')
-      const latestAt = releaseTime(attr(tagWith(row, 'kol-ledger__chapter-time'), 'datetime'), this.now())
       items.set(url, {
         sourceId: 'kolnovel', url, title, thumbnail: this.cover(entry), kind: 'novel',
-        latestChapter: number ? `الفصل ${number}` : null, ...(latestAt ? { latestAt } : {})
+        latestChapter: number ? `الفصل ${number}` : null, ...latestTimes(attr(tagWith(row, 'kol-ledger__chapter-time'), 'datetime'), this.now())
       })
     }
     return { items: [...items.values()], hasMore: true, page: 1 }

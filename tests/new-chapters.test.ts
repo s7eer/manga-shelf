@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { addNews, agoText, currentNews, isDue, newsByDay, newsDay, newsLabel, newSince, readNews, readSeen, seenMarks, settleByList, waitingNews, type NewChapter, type WatchedWork } from '../src/shared/new-chapters'
-import { releaseTime } from '../src/shared/release-time'
+import { ThreeAsqConnector } from '../src/main/sources/three-asq'
+import { latestTimes, releaseTime } from '../src/shared/release-time'
 import type { SourceChapter } from '../src/shared/sources'
 
 const HOUR = 3_600_000
@@ -20,6 +21,18 @@ describe('when a chapter came out', () => {
   ]
   for (const [words, time] of cases) it(`"${words}"`, () => expect(releaseTime(words, NOW)).toBe(time))
   it('never lies ahead', () => expect(releaseTime('2027-01-01', NOW)).toBe(NOW))
+
+  it('a listing also says how late it can have been', () => {
+    const late = (words: string): number | null => { const { latestAt, latestBy } = latestTimes(words, NOW); return latestAt === undefined ? null : ((latestBy ?? latestAt) - latestAt) / HOUR }
+    // A moment is a moment.
+    expect([late('2026-12-23T22:55:46.757Z'), late('2026-12-23T22:55:46+03:00')]).toEqual([0, 0])
+    // Sites round: "2 days" can be a day and a half.
+    expect([late('منذ 4 ساعات'), late('منذ يومين'), late('3 weeks ago')]).toEqual([0.5, 12, 84])
+    // A date: until the end of that day, wherever on earth the site counts its days. The same for a time without its zone.
+    expect([late('18 ديسمبر، 2026'), late('2026-12-18'), late('2026-12-18T10:00:00')]).toEqual([26, 26, 14])
+    // Never later than now, and nothing when the words say nothing.
+    expect([late('24 ديسمبر، 2026'), late('just now'), late('قريبا')]).toEqual([3.5, 0, null])
+  })
 })
 
 describe('what is new on a followed work', () => {
@@ -114,6 +127,39 @@ describe('looking gently', () => {
     // Not on the list, last looked at a day ago: the list goes back 15 hours, so the work has to be asked for.
     expect(settleByList([work({ url: 'https://site.test/elsewhere/', checkedAt: NOW - DAY })], listing).ask).toHaveLength(1)
     expect(settleByList([work({ url: 'https://site.test/elsewhere/', checkedAt: NOW - 6 * HOUR })], listing).quiet).toHaveLength(1)
+  })
+  it('a day is not a moment: a chapter that came out on the evening after the last look is asked for', () => {
+    const day = latestTimes('18 ديسمبر، 2026', NOW)
+    const evening = new Date(2026, 11, 18, 19).getTime()
+    const others = Array.from({ length: 6 }, (_, index) => ({ url: `https://site.test/o${index}/`, ...(index < 3 ? { latestAt: NOW - index * HOUR } : day) }))
+    const listed = [...others, { url: 'https://site.test/w/', ...day }]
+    expect(settleByList([work({ checkedAt: evening })], listed).ask).toHaveLength(1)
+    // The same for a work that is not on the list any more, which goes back to that day.
+    expect(settleByList([work({ checkedAt: evening })], others).ask).toHaveLength(1)
+    // Two days later nothing of that day can be missing.
+    expect(settleByList([work({ checkedAt: evening + 2 * DAY })], listed).quiet).toHaveLength(1)
+  })
+  it('a weekly series of 3asq is found by somebody who opens the app on that evening every week', async () => {
+    const friday = (week: number, hour: number): number => new Date(2026, 10, 27 + week * 7, hour).getTime()
+    const months = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر']
+    /** As the site writes it: hours, then days, then the date. */
+    const words = (time: number, now: number): string => {
+      const hours = (now - time) / HOUR
+      if (hours < 24) return `منذ ${Math.round(hours)} ساعات`
+      if (hours < 72) return hours < 36 ? 'منذ يوم واحد' : 'منذ يومين'
+      const date = new Date(time)
+      return `${date.getDate()} ${months[date.getMonth()]}، ${date.getFullYear()}`
+    }
+    const card = (slug: string, text: string): string => `<div class="post-title"><h3 class="h5"><a href="https://3asq.online/manga/${slug}/">${slug}</a></h3></div><div class="list-chapter"><div class="chapter-item"><span class="chapter font-meta"><a href="https://3asq.online/manga/${slug}/9/" class="btn-link"> 9 </a></span><span class="post-on font-meta">${text}</span></div></div>`
+    for (const week of [1, 2, 3, 4]) {
+      const now = friday(week, 18)
+      const html = [...Array.from({ length: 9 }, (_, index) => card(`daily-${index}`, words(now - (index * 14 + 3) * HOUR, now))), card('weekly', words(friday(week - 1, 21), now))].join('')
+      const site = new ThreeAsqConnector({ fetch: async (url) => new Response(url.endsWith('/manga/') ? html : ''), minIntervalMs: 0, backoffMs: 0, now: () => now })
+      const { items } = await site.browse(1)
+      expect(items).toHaveLength(10)
+      const { ask } = settleByList([work({ url: 'https://3asq.online/manga/weekly/', checkedAt: friday(week - 1, 18) })], items)
+      expect(ask, `week ${week}: "${words(friday(week - 1, 21), now)}"`).toHaveLength(1)
+    }
   })
   it('a last look that lies ahead does not stop the looking', () => expect(isDue(work({ checkedAt: NOW + 400 * DAY }), NOW)).toBe(true))
   it('a list without times proves nothing', () => {

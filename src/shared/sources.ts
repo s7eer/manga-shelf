@@ -48,6 +48,8 @@ export interface SourceMangaSummary {
   latestChapter: string | null
   /** When that chapter came out (ms), when the listing says so. */
   latestAt?: number
+  /** The latest it can have been, where the listing only says "2 days ago" or names the day. */
+  latestBy?: number
   /** What the site says it is, when it says so. */
   kind?: WorkKind
 }

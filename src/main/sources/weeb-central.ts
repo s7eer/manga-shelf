@@ -33,7 +33,7 @@
  * (temp.compsci88.com) at a path derived from the series id, so catalog items
  * can carry a cover without a second request per item.
  */
-import { releaseTime } from '../../shared/release-time'
+import { latestTimes } from '../../shared/release-time'
 import { LookupError } from '../lookup'
 import {
   allText,
@@ -188,14 +188,13 @@ export class WeebCentralConnector extends BaseConnector {
       if (!link || !target || !title) continue
       cards++
       if (items.has(link[2])) continue
-      const latestAt = releaseTime(firstText(card, /<time[^>]*datetime="([^"]+)"/), this.now())
       items.set(link[2], {
         sourceId: 'weeb-central',
         url: target,
         title,
         thumbnail: `${COVER_FALLBACK_PREFIX}${link[2]}.jpg`,
         latestChapter: firstText(card, /<span[^>]*>\s*([^<]{1,80}?)\s*<\/span>/),
-        ...(latestAt ? { latestAt } : {})
+        ...latestTimes(firstText(card, /<time[^>]*datetime="([^"]+)"/), this.now())
       })
     }
     return { items: [...items.values()], hasMore: cards >= PAGE_SIZE, page }

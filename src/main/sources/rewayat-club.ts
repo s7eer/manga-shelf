@@ -15,7 +15,7 @@
  */
 import type { NovelText } from '../../shared/novel'
 import type { SourceChapter, SourceChapterPages, SourceInfo, SourceListing, SourceMangaDetails, SourceMangaStatus, SourceMangaSummary } from '../../shared/sources'
-import { releaseTime } from '../../shared/release-time'
+import { latestTimes } from '../../shared/release-time'
 import { LookupError } from '../lookup'
 import { BaseConnector, isRealImageUrl, joinKept, stripTags, type KeptLists, type SourceConnectorOptions } from './base'
 import { parseHtml } from './html-tree'
@@ -68,8 +68,7 @@ export class RewayatClubConnector extends BaseConnector {
     for (const entry of list(answer.results)) {
       const work = this.summary(record(entry.novel))
       if (!work || items.has(work.url)) continue
-      const latestAt = releaseTime(text(entry.date), this.now())
-      items.set(work.url, { ...work, latestChapter: typeof entry.number === 'number' ? `الفصل ${entry.number}` : null, ...(latestAt ? { latestAt } : {}) })
+      items.set(work.url, { ...work, latestChapter: typeof entry.number === 'number' ? `الفصل ${entry.number}` : null, ...latestTimes(text(entry.date), this.now()) })
     }
     return { items: [...items.values()], hasMore: true, page: 1 }
   }
