@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { newsAmong, newsAtTheEnd, withChapters, withHonestNews, withNews, withoutNews } from '../src/shared/news'
+import { newsAmong, withChapters, withHonestNews, withNews, withoutNews } from '../src/shared/news'
 import { markChapters, unmarkChapters } from '../src/shared/marks'
 import { emptyLibrary, type Chapter, type Library, type Series } from '../src/shared/types'
 
@@ -43,19 +43,6 @@ describe('which chapters are new', () => {
     const renamed = [chapter(1, { key: '1~2' }), chapter(2, { file: 'new name.cbz' }), chapter(3)]
     expect(withChapters(old, renamed, 5 * DAY)).toMatchObject({ newChapters: ['3'], chaptersAt: 5 * DAY })
     expect(withChapters(old, renamed.slice(0, 2), 5 * DAY).newChapters).toBeUndefined()
-  })
-
-  it('counts on a site only what came after the last chapter that was known', () => {
-    const list = ['0A', '0B', '1', '2', '3', '4'].map((key) => ({ key }))
-    expect(newsAtTheEnd(list, ['4'])).toEqual(['4'])
-    // The beginning of the story turned up later: missing before, not new.
-    expect(newsAtTheEnd(list, ['0B'])).toEqual([])
-    expect(newsAtTheEnd(list, ['0B', '3', '4'])).toEqual(['3', '4'])
-    // 20 chapters were shown at first, and now all 220: the list was cut short.
-    const long = numbers(1, 220).map((key) => ({ key: String(key) }))
-    expect(newsAtTheEnd(long, keys(21, 220))).toEqual([])
-    // A young work with one chapter does get two more.
-    expect(newsAtTheEnd(long.slice(0, 3), ['2', '3'])).toEqual(['2', '3'])
   })
 })
 

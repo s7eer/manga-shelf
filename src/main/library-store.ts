@@ -14,6 +14,7 @@ import { isWorkKind, readKnownKind } from '../shared/kinds'
 import { readWorkView } from '../shared/work-view'
 import { emptyLibrary, type Bookmark, type Chapter, type ChapterKind, type Library, type LibraryRecoveryInfo, type Series, type Variant } from '../shared/types'
 import { isSourceId, type FollowedWork } from '../shared/sources'
+import { readNews, readSeen } from '../shared/new-chapters'
 import {
   backupPaths,
   isMissingError,
@@ -176,7 +177,8 @@ function normalizeWebOrigin(raw: unknown, report?: NormalizationReport): Pick<Se
       url: raw.url,
       thumbnail: nonEmptyString(raw.thumbnail) ? raw.thumbnail : null,
       shelved: raw.shelved === true,
-      checkedAt: num(raw.checkedAt) ?? 0
+      checkedAt: num(raw.checkedAt) ?? 0,
+      ...(raw.completed === true ? { completed: true } : {})
     }
   }
 }
@@ -270,6 +272,7 @@ export function normalizeLibrary(raw: unknown, report?: NormalizationReport): Li
       if (followed) library.followed.push(followed)
     }
   }
+  library.news = readNews(raw.news)
   return library
 }
 
@@ -281,7 +284,12 @@ function normalizeFollowedWork(raw: unknown, report?: NormalizationReport): Foll
   }
   const thumbnail = nonEmptyString(raw.thumbnail) ? raw.thumbnail : null
   const followedAt = num(raw.followedAt) ?? 0
-  return { sourceId: raw.sourceId, url: raw.url, title: raw.title, ...(isWorkKind(raw.kind) ? { kind: raw.kind } : {}), thumbnail, followedAt }
+  const seen = readSeen(raw.seen)
+  const checkedAt = num(raw.checkedAt)
+  return {
+    sourceId: raw.sourceId, url: raw.url, title: raw.title, ...(isWorkKind(raw.kind) ? { kind: raw.kind } : {}), thumbnail, followedAt,
+    ...(seen?.length ? { seen } : {}), ...(checkedAt ? { checkedAt } : {}), ...(raw.completed === true ? { completed: true as const } : {})
+  }
 }
 
 /* ---------- persistence schema validation ---------- */

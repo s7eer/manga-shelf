@@ -5,6 +5,7 @@
  *  - pages are the largest run of images that link nowhere.
  * Pure functions over an HTML string; no network, no Electron.
  */
+import { seasonOf } from '../../shared/chapter-order'
 import { chapterNumberFromTitle, coverSrcsetUrl, isRealImageUrl, largestSrcsetUrl, statedSize } from './base'
 import { byTag, closest, countBelow, findAll, firstText, parseHtml, textOf, walk, type HtmlElement } from './html-tree'
 import { imageAddresses } from './script-images'
@@ -85,7 +86,9 @@ function coverNear(link: HtmlElement, base: string): string | null {
 }
 
 const cleanTitle = (text: string): string => text.replace(/\s+/g, ' ').replace(/^(?:غلاف|cover(?: of| image of| image)?|poster|thumb(?:nail)?)\s*[:\-–]?\s+/i, '').replace(/\s+(?:cover|poster|غلاف)$/i, '').trim().replace(/^(.{3,})\s+\1$/, '$1')
-const isTitle = (text: string): boolean => text.length >= 2 && text.length <= 160 && !/^(?:[\d.,%+★☆\s]+|read|more|new|hot|thumb|cover|image|اقرأ|المزيد|جديد|قراءة|التفاصيل|مانجا|مانهوا|manga|manhwa|manhua|ongoing|completed|مستمر[ةه]?|مكتمل[ةه]?)$/i.test(text) && !new RegExp(`^${CHAPTER_WORD.source}`, 'i').test(text)
+/** Ratings, states and buttons ("9.0 مستمر"), also several of them together: no name of a work. */
+const NO_NAME = /^(?:[\d.,%+★☆\s]|read|more|new|hot|thumb|cover|image|اقرأ|المزيد|جديد|قراءة|التفاصيل|مانجا|مانهوا|manga|manhwa|manhua|ongoing|completed|مستمر[ةه]?|مكتمل[ةه]?)+$/i
+const isTitle = (text: string): boolean => text.length >= 2 && text.length <= 160 && !NO_NAME.test(text) && !new RegExp(`^${CHAPTER_WORD.source}`, 'i').test(text)
 
 /** Every title a link offers, best first: a heading in it, its title, its own text, the picture's alt. */
 function titlesOf(link: HtmlElement): string[] {
@@ -202,15 +205,16 @@ export function findChapters(html: string, pageUrl: string, workUrl = pageUrl): 
     const dateText = DATE.exec(text)?.[0].trim() ?? dateBeside(link, linksBelow)
     const chapter: SourceChapter = {
       url: url.href,
-      title: chapterTitle(text, number, workTitle),
+      title: withSeason(chapterTitle(text, number, workTitle), number, text, path),
       number,
       dateText
     }
     const key = url.href.replace(/\/$/, '')
     const old = found.get(key)
-    // The same chapter linked twice ("Read first" and its row): the row's own words win.
+    // The same chapter linked twice ("Read first" and its row): the row's own words win, and with them its rank.
     if (!old) found.set(key, { chapter, rank, family: linkPattern(url) ?? '' })
-    else if (!old.chapter.dateText && (dateText || old.chapter.title.length < chapter.title.length)) found.set(key, { ...old, chapter })
+    else if (!old.chapter.dateText && (dateText || old.chapter.title.length < chapter.title.length)) found.set(key, { ...old, chapter, rank: Math.max(rank, old.rank) })
+    else old.rank = Math.max(rank, old.rank)
   }
   if (!found.size) return []
   // Other works' "latest chapters" in a side column rank lower than this work's own.
@@ -229,7 +233,7 @@ const LABELS = /(?:^|\s)(?:مجاني[ةه]?|مدفوع[ةه]?|جديد[ةه]?|f
 /** A chapter's words without its date, labels, the work's own name or a "Start reading" button. */
 function chapterTitle(text: string, number: number | null, workTitle: string): string {
   const fallback = number !== null ? `Chapter ${number}` : 'Chapter'
-  let title = text.replace(/(?:السبت|الأحد|الاثنين|الإثنين|الثلاثاء|الأربعاء|الخميس|الجمعة)[،,]?\s*(?=\d)/g, '').replace(DATE, ' ').replace(LABELS, ' ').replace(/\s+/g, ' ').trim()
+  let title = text.replace(/^[^\p{L}\p{N}#([«"'“]+/u, '').replace(/(?:السبت|الأحد|الاثنين|الإثنين|الثلاثاء|الأربعاء|الخميس|الجمعة)[،,]?\s*(?=\d)/g, '').replace(DATE, ' ').replace(LABELS, ' ').replace(/\s+/g, ' ').trim()
   if (workTitle.length > 3 && title.toLowerCase().startsWith(workTitle.toLowerCase())) title = title.slice(workTitle.length).replace(/^[\s:–-]+/, '')
   if (number !== null && BUTTON_WORDS.test(title)) return fallback
   if (number === null) return title.length > 0 && title.length <= 120 && /\p{L}/u.test(title) ? title : fallback
@@ -239,6 +243,13 @@ function chapterTitle(text: string, number: number | null, workTitle: string): s
     .replace(new RegExp(`^\\s*${String(number).replace('.', '\\.')}(?![\\d.])`), ' ')
     .replace(/(?:^|\s)[\d.,:]+(?=\s|$)/g, ' ').replace(/^[\s:.–-]+|[\s:.–-]+$/g, '').replace(/\s+/g, ' ')
   return name.length <= 100 && (name.match(/\p{L}/gu)?.length ?? 0) >= 3 && !/^(?:chapter|الفصل|فصل|ago)$/i.test(name) ? `${fallback} - ${name}` : fallback
+}
+
+/** "S2 - Chapter 5": webtoons count anew in every season, so its name has to say which one. */
+function withSeason(title: string, number: number | null, text: string, path: string): string {
+  const season = seasonOf(text) ?? (Number(/[/_-]s(?:eason)?[-_]?0*(\d{1,2})[-_/]+(?:chapter|chap|ch|ep|episode)/i.exec(path)?.[1]) || null)
+  if (number === null || season === null || seasonOf(title) !== null) return title
+  return `S${season} - ${title}`
 }
 
 /**

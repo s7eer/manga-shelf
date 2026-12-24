@@ -136,7 +136,7 @@ describe('page addresses', () => {
       const later = setUp(async (url) => new Response('x', { status: url.includes('/t1/') ? 403 : 200 }))
       later.site.asked = 1
       later.service.lists = new PageLists(directory)
-      const known = await later.service.chapterPages('mangadex', 'https://a.test/c/1', true)
+      const known = await later.service.chapterPages('mangadex', 'https://a.test/c/1', { atOnce: true })
       expect(known.ok && known.value.images[0]).toBe('https://pictures.test/t1/1.jpg')
       await vi.waitFor(() => expect(later.site.asked).toBe(2))
       // The window still asks for yesterday's address.
@@ -145,8 +145,8 @@ describe('page addresses', () => {
       const offline = setUp(async () => answer(''))
       offline.site.chapterPages = async () => { throw new TypeError('net::ERR_INTERNET_DISCONNECTED') }
       offline.service.lists = new PageLists(directory)
-      expect((await offline.service.chapterPages('mangadex', 'https://a.test/c/1', true)).ok).toBe(true)
-      expect((await offline.service.chapterPages('mangadex', 'https://a.test/c/2', true)).ok).toBe(false)
+      expect((await offline.service.chapterPages('mangadex', 'https://a.test/c/1', { atOnce: true })).ok).toBe(true)
+      expect((await offline.service.chapterPages('mangadex', 'https://a.test/c/2', { atOnce: true })).ok).toBe(false)
 
       writeFileSync(join(directory, file), '{"chapterUrl":"https://a.test/c/1","images":["file:///C:/x"]}')
       expect(await new PageLists(directory).read('https://a.test/c/1')).toBeNull()

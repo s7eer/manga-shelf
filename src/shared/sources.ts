@@ -11,7 +11,7 @@ import type { LookupResult } from './online'
 import type { AppSettings, EnhanceCacheStats } from './types'
 
 /** The sites with a connector of their own. Add to this list when one ships. */
-export const BUILT_IN_SOURCES = ['3asq', 'weeb-central', 'mangadex', 'azorafly'] as const
+export const BUILT_IN_SOURCES = ['3asq', 'weeb-central', 'mangadex', 'azorafly', 'kolnovel', 'rewayat-club'] as const
 
 /** A built-in site, or a site read through its recipe (see sites.ts): custom:<host>. */
 export type SourceId = (typeof BUILT_IN_SOURCES)[number] | `custom:${string}`
@@ -46,6 +46,8 @@ export interface SourceMangaSummary {
   thumbnail: string | null
   /** Latest chapter label when the listing shows one; null otherwise. */
   latestChapter: string | null
+  /** When that chapter came out (ms), when the listing says so. */
+  latestAt?: number
   /** What the site says it is, when it says so. */
   kind?: WorkKind
 }
@@ -59,7 +61,9 @@ export interface SourceMangaDetails extends SourceMangaSummary {
   artist: string | null
   genres: string[]
   status: SourceMangaStatus
-  /** Chapters in the order the site lists them (newest-first on Madara sites). */
+  /** The language its chapters are read in here, on a site with many ("ar", "en"). */
+  language?: string
+  /** Chapters, the newest first. Reading order is made by chapter-order.ts. */
   chapters: SourceChapter[]
 }
 
@@ -72,6 +76,10 @@ export interface SourceChapter {
   number: number | null
   /** Release text as shown on the site ("منذ يوم واحد"), when present. */
   dateText: string | null
+  /** The volume or part it stands in, as the site calls it (novels). */
+  volume?: string
+  /** Its language, on a site with many. */
+  language?: string
 }
 
 /** Page image URLs of one chapter, in reading order. */
@@ -112,6 +120,12 @@ export interface FollowedWork {
   thumbnail: string | null
   /** When the user started following it (ms since epoch). */
   followedAt: number
+  /** Its newest chapters at the last look (see new-chapters.ts): what is not among them is new. */
+  seen?: string[]
+  /** When its chapters were last looked at. */
+  checkedAt?: number
+  /** The site says it is finished: looked at rarely. */
+  completed?: true
 }
 
 /** One chapter download in the queue, shown in the downloads list. */
@@ -128,8 +142,10 @@ export interface SourceDownloadJobState {
   /** Total pages of the chapter; null until the site reports them. */
   pagesTotal: number | null
   pagesDone: number
-  /** Folder the finished chapter was written to (done jobs only). */
+  /** Folder the finished chapter was written to (done jobs only; a novel's text is kept by the app). */
   folder: string | null
+  /** The work's page on its site: the chapter belongs to that work in the library. */
+  workUrl?: string
   error: string | null
   createdAt: number
   updatedAt: number
@@ -145,6 +161,21 @@ export interface SourceDownloadRequest {
   number: number | null
   /** Largest real chapter number of the work (specials are numbered above it). */
   maxRealNumber: number
+  /** The work's page on its site. */
+  workUrl?: string
+  /** Number of the chapter a special comes after, so that its folder stands there too. */
+  after?: number
+}
+
+/** A chapter that was downloaded from a work read on a site: the same chapter, now also offline. */
+export interface SavedChapter {
+  /** An upscaled edition of its pages, which is read in their place. */
+  better?: string
+  sourceId: SourceId
+  workUrl: string
+  chapterUrl: string
+  /** Where its pages are; null for a novel's chapter, whose text the app keeps itself. */
+  folder: string | null
 }
 
 /** The renderer-facing surface for web sources (merged into MangaShelfApi). */
@@ -174,6 +205,14 @@ export interface SourceApi {
   clearSitePictures(): Promise<EnhanceCacheStats>
   /** Queue one chapter download; a queued/running duplicate is not added twice. */
   downloadSourceChapter(request: SourceDownloadRequest): Promise<SourceDownloadJobState>
+  /** Queue many chapters of one work in one go; answers how many were added. */
+  downloadSourceChapters(requests: SourceDownloadRequest[]): Promise<number>
+  /** Try failed downloads again; pages that arrived are kept. Answers how many wait now. */
+  retrySourceDownloads(ids: string[]): Promise<number>
+  /** Downloaded chapters that are on disk now: of one work, or of all. */
+  savedChapters(workUrl?: string): Promise<SavedChapter[]>
+  /** What the sites list as changed last: one or two requests for many works. */
+  newestOnSource(sourceId: SourceId): Promise<LookupResult<SourceListing>>
   /** Every job in the downloads list, oldest first. */
   listSourceDownloads(): Promise<SourceDownloadJobState[]>
   /** Cancel a queued or running download. */

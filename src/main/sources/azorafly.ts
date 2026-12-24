@@ -31,6 +31,7 @@
  * The sibling domain azoramanga.net (Madara) answers a Cloudflare challenge
  * (403) on every page but the home page, so it is not used as a mirror.
  */
+import { releaseTime } from '../../shared/release-time'
 import { LookupError } from '../lookup'
 import {
   allText,
@@ -63,6 +64,7 @@ const PAGE_SIZE = 20
 interface ApiChapterPreview {
   number?: unknown
   title?: unknown
+  createdAt?: unknown
 }
 
 export class AzoraConnector extends BaseConnector {
@@ -125,13 +127,15 @@ export class AzoraConnector extends BaseConnector {
     const title = typeof record.postTitle === 'string' ? decodeHtmlEntities(record.postTitle).trim() : ''
     if (!slug || !title) return null
     const chapters = Array.isArray(record.chapters) ? record.chapters : []
-    const latest = chapters[0]
+    const latest = chapters[0] as ApiChapterPreview | undefined
+    const latestAt = typeof latest?.createdAt === 'string' ? releaseTime(latest.createdAt, this.now()) : null
     return {
       sourceId: 'azorafly',
       url: `${this.base}/series/${slug}`,
       title,
       thumbnail: typeof record.featuredImage === 'string' && record.featuredImage.trim() ? record.featuredImage.trim() : null,
-      latestChapter: latest && typeof latest === 'object' ? chapterLabel(latest as ApiChapterPreview) : null
+      latestChapter: latest && typeof latest === 'object' ? chapterLabel(latest) : null,
+      ...(latestAt ? { latestAt } : {})
     }
   }
 

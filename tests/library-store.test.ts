@@ -6,7 +6,8 @@ import {
   LibraryEmptySaveError,
   LibraryStore,
   LibraryUnreadableError,
-  LibraryValidationError
+  LibraryValidationError,
+  normalizeLibrary
 } from '../src/main/library-store'
 import { StaleGenerationError, MAX_GENERATION } from '../src/main/fs-safe'
 import { emptyLibrary, type Library } from '../src/shared/types'
@@ -749,4 +750,19 @@ describe('library store durability', () => {
       rmSync(directory, { recursive: true, force: true })
     }
   })
+})
+
+it('new chapters and what is known of followed works are kept; anything odd among them is dropped', () => {
+  const followed = { sourceId: '3asq', url: 'https://3asq.org/manga/a/', title: 'A', thumbnail: null, followedAt: 5 }
+  const entry = { sourceId: '3asq', work: followed.url, workTitle: 'A', thumbnail: null, url: `${followed.url}2/`, title: 'Chapter 2', seenAt: Date.now() }
+  const library = normalizeLibrary({
+    version: 1, series: [],
+    followed: [{ ...followed, seen: ['abc1', 5, '../x'], checkedAt: 7, completed: 'yes', kind: 'novel' }, { ...followed, url: `${followed.url}b/`, kind: 'radio' }],
+    news: [entry, { ...entry, url: 'file:///c:/x' }, { ...entry, url: `${followed.url}3/`, opened: true, strange: 1 }, null, 'x']
+  })
+  expect(library.followed).toEqual([{ ...followed, seen: ['abc1'], checkedAt: 7, kind: 'novel' }, { ...followed, url: `${followed.url}b/` }])
+  expect(library.news.map((item) => [item.title, item.opened])).toEqual([['Chapter 2', undefined], ['Chapter 2', true]])
+  expect(library.news[1]).not.toHaveProperty('strange')
+  // A library from before opens unchanged.
+  expect(normalizeLibrary({ version: 1, series: [], followed: [followed] })).toMatchObject({ followed: [followed], news: [] })
 })

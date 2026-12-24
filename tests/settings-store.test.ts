@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, test } from 'vitest'
 import { mostlyVisible, SettingsStore } from '../src/main/settings-store'
+import { matchDownloadSeries, REMOVED_WORK, wasRemoved } from '../src/shared/download-folders'
 
 test('settings load with defaults and survive atomic updates', () => {
   const directory = mkdtempSync(join(tmpdir(), 'manga-settings-'))
@@ -21,6 +22,29 @@ test('settings load with defaults and survive atomic updates', () => {
     expect(JSON.parse(readFileSync(store.file, 'utf8')).gpuAcceleration).toBe(true)
     // The backup is the previous good copy.
     expect(JSON.parse(readFileSync(`${store.file}.bak`, 'utf8'))).toEqual({ gpuAcceleration: true, autoLookupOnline: true, autoUpdate: true })
+  } finally {
+    rmSync(directory, { recursive: true, force: true })
+  }
+})
+
+test('a choice for a downloaded work is remembered under its whole name, in any script', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'manga-settings-'))
+  try {
+    const store = new SettingsStore(directory)
+    store.load()
+    store.setDownloadMapping('طريق الفضة 2', 'silver')
+    store.setDownloadMapping('مدينة الضباب 2', 'fog')
+    store.setDownloadMapping('Tokyo Ghoul:re', 're')
+    const { downloadMappings } = new SettingsStore(directory).load()
+    const library = [{ id: 'silver', title: 'a', rootPath: '' }, { id: 'fog', title: 'b', rootPath: '' }, { id: 're', title: 'c', rootPath: '' }]
+    const to = (name: string) => matchDownloadSeries(name, library, downloadMappings)
+    // Only the "2" of both names used to count, so the second choice replaced the first.
+    expect(to('طريق الفضة 2')).toEqual({ kind: 'mapped', seriesId: 'silver' })
+    expect(to('مدينة الضباب 2')).toEqual({ kind: 'mapped', seriesId: 'fog' })
+    expect(to('tokyo ghoul re')).toEqual({ kind: 'mapped', seriesId: 're' })
+    store.setDownloadMapping('Silver Road', REMOVED_WORK)
+    expect(wasRemoved('silver road', store.get().downloadMappings)).toBe(true)
+    expect(to('Silver Road')).toEqual({ kind: 'none' })
   } finally {
     rmSync(directory, { recursive: true, force: true })
   }

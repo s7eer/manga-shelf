@@ -10,6 +10,7 @@
  * No Electron imports; unit-testable with fake connectors.
  */
 import { classifyError, LookupError } from '../lookup'
+import type { NovelText } from '../../shared/novel'
 import { lookupFailure, type LookupResult } from '../../shared/online'
 import type {
   KnownSize,
@@ -20,8 +21,10 @@ import type {
 } from '../../shared/sources'
 import { isPornTitle, isPornWork } from '../content-filter'
 import type { PageLists } from '../page-lists'
+import { PICTURE_TYPES, pictureKind } from '../picture-kind'
 import type { WebPictures } from '../web-pictures'
 import type { SourceConnector } from './base'
+import { picturesIn } from './novel-text'
 
 const DEFAULT_CACHE_TTL_MS = 5 * 60_000
 const DEFAULT_MAX_CACHE_ENTRIES = 50
@@ -49,6 +52,27 @@ export interface SourceServiceOptions {
   cacheTtlMs?: number
   /** Upper bound on cached entries; the oldest are dropped first. */
   maxCacheEntries?: number
+  /** Chapters on disk: their pages and pictures come from there, with or without a connection. */
+  saved?: SavedPages
+  /** Texts of novel chapters that were read or downloaded. */
+  texts?: KeptTexts
+}
+
+/** What the service needs of the saved chapters (main/saved-chapters.ts). */
+export interface SavedPages {
+  pages(chapterUrl: string): Promise<string[] | null>
+  picture(url: string): Promise<{ bytes: Uint8Array; contentType: string } | null>
+  /** Is this the address of a picture that lies here? */
+  has(url: string): boolean
+  size(url: string): Promise<{ width: number; height: number } | null>
+}
+
+/** What the service needs of the kept novel texts (main/novel/kept-texts.ts). */
+export interface KeptTexts {
+  get(url: string): Promise<NovelText | null>
+  keep(url: string, text: NovelText): Promise<void>
+  /** Kept until the user removes it: a downloaded chapter. */
+  pin(url: string, text: NovelText): Promise<void>
 }
 
 export class SourceService {
@@ -66,8 +90,14 @@ export class SourceService {
   lists: PageLists | null = null
   /** Image hosts seen in a site's own answers, so its pictures load through that site. */
   private readonly imageHosts = new Map<string, SourceConnector>()
+  private readonly saved: SavedPages | undefined
+  private readonly texts: KeptTexts | undefined
+  /** Hosts of the pictures of saved chapters: their site may be gone, or not have been asked yet. */
+  private readonly savedHosts = new Set<string>()
 
   constructor(options: SourceServiceOptions) {
+    this.saved = options.saved
+    this.texts = options.texts
     this.connectors = new Map(options.connectors.map((connector) => [connector.info.id, connector]))
     this.cacheTtlMs = options.cacheTtlMs ?? DEFAULT_CACHE_TTL_MS
     this.maxCacheEntries = options.maxCacheEntries ?? DEFAULT_MAX_CACHE_ENTRIES
@@ -159,8 +189,42 @@ export class SourceService {
     return result
   }
 
-  /** `atOnce`: a list from earlier days will do, for someone who wants to read now. A download asks the site. */
-  async chapterPages(sourceId: string, chapterUrl: string, atOnce = false): Promise<LookupResult<SourceChapterPages>> {
+  /** What a site lists as changed last: its own newest list, or the first page of its catalog. */
+  async newest(sourceId: string): Promise<LookupResult<SourceListing>> {
+    const connector = this.connector(sourceId)
+    if (!connector) return lookupFailure('not-found')
+    return this.run(async () => this.clean(await (connector.newest?.() ?? connector.browse(1))))
+  }
+
+  isNovelSite(sourceId: string): boolean {
+    return this.connector(sourceId)?.info.novels === true
+  }
+
+  /** The text of a novel's chapter: the copy on this PC first, then the site. */
+  async novelChapter(sourceId: string, chapterUrl: string, options: { pin?: boolean } = {}): Promise<LookupResult<NovelText>> {
+    const connector = this.connector(sourceId)
+    const here = await this.texts?.get(chapterUrl)
+    if (here) {
+      if (connector) this.noteImages(connector, picturesIn(here))
+      if (options.pin) await this.texts?.pin(chapterUrl, here)
+      return { ok: true, value: here }
+    }
+    if (!connector?.novelChapter) return lookupFailure('not-found')
+    return this.run(async () => {
+      const text = await connector.novelChapter!(chapterUrl)
+      this.noteImages(connector, picturesIn(text))
+      await (options.pin ? this.texts?.pin(chapterUrl, text) : this.texts?.keep(chapterUrl, text))
+      return text
+    })
+  }
+
+  /**
+   * A chapter's pages. A chapter on disk answers first, with or without a connection. `atOnce`: a list from earlier days
+   * will do, for someone who wants to read now. `fresh`: the chapter is being downloaded, so the copy on disk does not count.
+   */
+  async chapterPages(sourceId: string, chapterUrl: string, { atOnce = false, fresh = false }: { atOnce?: boolean; fresh?: boolean } = {}): Promise<LookupResult<SourceChapterPages>> {
+    const saved = fresh ? null : await this.savedPages(chapterUrl)
+    if (saved) return { ok: true, value: { chapterUrl, images: saved } }
     const connector = this.connector(sourceId)
     if (!connector) return lookupFailure('not-found')
     const key = `${sourceId}:${chapterUrl}`
@@ -201,6 +265,13 @@ export class SourceService {
     })
   }
 
+  private async savedPages(chapterUrl: string): Promise<string[] | null> {
+    const pages = await this.saved?.pages(chapterUrl)
+    if (!pages?.length) return null
+    for (const page of pages) try { this.savedHosts.add(new URL(page).hostname) } catch { /* not an address */ }
+    return pages
+  }
+
   /**
    * One request for an image, sent the way its site wants it. When the address of a page has stopped working (MangaDex
    * gives out another server every quarter of an hour), the chapter is asked for again and the page taken from where it is now.
@@ -233,8 +304,14 @@ export class SourceService {
     await running
   }
 
+  /** Of these pictures, the ones that have to come from their site: the pages of a saved chapter are here. */
+  notSaved(urls: string[]): string[] {
+    return urls.filter((url) => !this.saved?.has(url))
+  }
+
   /** What is known about the size of these images without asking a site: from the ones that are here, else from what their chapter's page says. */
   async pictureSizes(urls: string[]): Promise<KnownSize[]> {
+    if (urls.some((url) => this.saved?.has(url))) return Promise.all(urls.map((url) => this.saved!.size(url)))
     const known = await this.pictures?.sizes(urls) ?? urls.map(() => null)
     const list = [...this.pageLists.values()].find(({ value }) => value.sizes && value.images[0] === urls[0])?.value
     const stated = new Map(list?.images.map((url, index) => [url, list.sizes![index]]))
@@ -249,9 +326,11 @@ export class SourceService {
     return this.connectorForHost(url)?.pictureName?.(url) ?? url
   }
 
-  /** One image (cover or chapter page) fetched through the site's connector. `rank` = its place in the line. */
+  /** One image (cover or chapter page): from a saved chapter, or fetched through the site's connector. `rank` = its place in the line. */
   async fetchImageBytes(url: string, rank?: number): Promise<{ bytes: Uint8Array; contentType: string } | null> {
     if (!/^https?:\/\//i.test(url)) return null
+    const here = await this.saved?.picture(url)
+    if (here) return here
     if (this.pictures) return this.pictures.bytes(url, rank)
     const connector = this.connectorForHost(url)
     if (!connector?.fetchImage) return null
@@ -276,6 +355,8 @@ export class SourceService {
    * Null when no site answers with pages.
    */
   async findChapterPages(chapterUrl: string): Promise<string[] | null> {
+    const saved = await this.savedPages(chapterUrl)
+    if (saved) return saved
     let host = ''
     try {
       host = new URL(chapterUrl).hostname
@@ -305,7 +386,7 @@ export class SourceService {
 
   /** Hostname suffixes whose images the app may proxy through manga://web/. */
   webImageHosts(): string[] {
-    const hosts = new Set<string>(this.imageHosts.keys())
+    const hosts = new Set<string>([...this.imageHosts.keys(), ...this.savedHosts])
     for (const connector of this.connectors.values()) {
       for (const host of connector.imageHostSuffixes) hosts.add(host)
     }
@@ -317,6 +398,9 @@ export class SourceService {
    * yet (after a restart): then only a picture that was fetched before is given, else null.
    */
   async webImageResponse(url: string, options: { width?: number; mayAsk?: boolean } = {}): Promise<Response | null> {
+    const here = await this.saved?.picture(url)
+    // A saved page may become a better one (upscaled), so the window asks for it again.
+    if (here) return new Response(here.bytes, { status: 200, headers: { 'Content-Type': here.contentType, 'Content-Length': String(here.bytes.length), 'Cache-Control': 'no-cache' } })
     if (this.pictures) return this.pictures.response(url, options)
     if (options.mayAsk === false) return null
     const connector = this.connectorForHost(url)
@@ -369,11 +453,8 @@ function hostMatches(baseUrl: string, host: string): boolean {
   }
 }
 
-/** Guess an image MIME type from magic bytes when the server sends none. */
+/** The type of an image by its own bytes, when the server sends none. */
 function sniffMime(bytes: Uint8Array): string {
-  if (bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) return 'image/png'
-  if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'image/jpeg'
-  if (bytes[0] === 0x47 && bytes[1] === 0x49 && bytes[2] === 0x46) return 'image/gif'
-  if (bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46) return 'image/webp'
-  return 'application/octet-stream'
+  const kind = pictureKind(bytes)
+  return kind ? PICTURE_TYPES[kind] : 'application/octet-stream'
 }

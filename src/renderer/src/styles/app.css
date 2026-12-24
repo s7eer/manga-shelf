@@ -339,17 +339,6 @@ img { display: block; }
 }
 .download-folder-row .folder-row { align-items: center; }
 .download-folder-row .folder-path { flex: 1; }
-.download-match-list { display: flex; flex-direction: column; gap: var(--s2); }
-.download-match-choice {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 2px;
-  text-align: start;
-  width: 100%;
-}
-.download-match-choice.is-chosen { border-color: var(--text); background: var(--raised); }
-.download-match-choice .folder-path { max-width: 100%; }
 .missing-folder {
   display: flex;
   flex-wrap: wrap;

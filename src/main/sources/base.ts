@@ -12,6 +12,7 @@
  * file so every connector shares them. No Electron imports, so the whole file
  * is unit-testable with a fake fetch.
  */
+import type { NovelText } from '../../shared/novel'
 import { classifyError, LookupError } from '../lookup'
 import { textUpTo } from '../read-up-to'
 import type {
@@ -44,9 +45,35 @@ export interface SourceConnectorOptions {
   maxRetries?: number
   /** First backoff pause; doubles each retry. */
   backoffMs?: number
+  /** Long chapter lists as they were last seen, for sites that give them a few rows at a time. */
+  lists?: KeptLists
   /** Test seams. */
   now?: () => number
   sleep?: (ms: number, signal?: AbortSignal) => Promise<void>
+}
+
+/** Chapter lists kept on disk (main/novel/site-texts.ts). */
+export interface KeptLists {
+  list(workUrl: string): Promise<KeptList | null>
+  keepList(workUrl: string, list: KeptList): Promise<void>
+}
+
+export interface KeptList {
+  chapters: SourceChapter[]
+  /** How many chapters the site said there are when the whole list was read. */
+  total: number
+}
+
+/**
+ * The first rows of a list joined to the list from last time, or null when that is
+ * not enough. A site may count a chapter it does not show, so what has to match is
+ * the difference between its count and the rows, not the count itself.
+ */
+export function joinKept(first: SourceChapter[], kept: KeptList | null | undefined, total: number): SourceChapter[] | null {
+  if (!kept || total <= 0) return null
+  const seen = new Set<string>()
+  const chapters = [...first, ...kept.chapters].filter((chapter) => !seen.has(chapter.url) && seen.add(chapter.url))
+  return total - chapters.length === kept.total - kept.chapters.length ? chapters : null
 }
 
 /** What every web source connector implements. */
@@ -61,6 +88,10 @@ export interface SourceConnector {
   search(query: string): Promise<SourceListing>
   details(mangaUrl: string): Promise<SourceMangaDetails>
   chapterPages(chapterUrl: string): Promise<SourceChapterPages>
+  /** Sites of novels: the text of one chapter. */
+  novelChapter?(chapterUrl: string): Promise<NovelText>
+  /** The works that changed last with the time of their newest chapter, when the first page of the catalog is not that. */
+  newest?(): Promise<SourceListing>
   /** Optional: download one image through this connector's plumbing. */
   fetchImage?(url: string): Promise<{ bytes: Uint8Array; contentType: string }>
   /** Optional: one request for an image, answered as it arrives. web-pictures.ts decides which goes first and when to ask again. */
@@ -144,6 +175,19 @@ export abstract class BaseConnector implements SourceConnector {
   /** GET a page and return its text body (capped). */
   protected get(url: string): Promise<string> {
     return this.run(url, {}, (response) => textUpTo(response, MAX_HTML))
+  }
+
+  /** The pages of one long list, a few at a time and in their order: such a list can have fifty. */
+  protected async getTogether(urls: string[], atOnce = 3): Promise<string[]> {
+    const answers = new Array<string>(urls.length)
+    let next = 0
+    const worker = async (): Promise<void> => {
+      for (let index = next++; index < urls.length; index = next++) {
+        answers[index] = await this.attempt(urls[index], {}, (response) => textUpTo(response, MAX_HTML))
+      }
+    }
+    await Promise.all(Array.from({ length: Math.min(atOnce, urls.length) }, worker))
+    return answers
   }
 
   /** POST a form-encoded body (empty by default) and return the response text body (capped). */
@@ -261,7 +305,7 @@ export abstract class BaseConnector implements SourceConnector {
       } catch (error) {
         lastError = error
         if (error instanceof LookupError) {
-          if (error.code === 'cancelled' || error.code === 'not-found') throw error
+          if (error.code === 'cancelled' || error.code === 'not-found' || error.code === 'human-check') throw error
           // Mirror rotation only helps when the host itself is unreachable.
           if ((error.code === 'offline' || error.code === 'timeout') && this.isOwn(target) && this.advanceMirror()) target = this.rebase(target)
           continue

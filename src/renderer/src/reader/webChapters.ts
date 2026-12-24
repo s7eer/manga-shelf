@@ -1,43 +1,18 @@
+import { neighbour } from '../../../shared/chapter-order'
 import type { SourceChapter } from '../../../shared/sources'
 
-/**
- * Chapter order for the web reader. Sites list chapters newest-first and
- * sometimes out of order, so "next" prefers the chapter numbers (skipping
- * duplicate numbers from other translation groups) and falls back to the
- * site's list order for special chapters without a number.
- */
+/** The chapter after this one, in the order the work page and the library show (shared/chapter-order.ts). */
+export const nextChapter = (chapters: SourceChapter[], currentUrl: string): SourceChapter | null => neighbour(chapters, currentUrl, 1)
 
-/** The next chapter after this one, preferring numeric order over list order. */
-export function nextChapter(chapters: SourceChapter[], currentUrl: string): SourceChapter | null {
-  const index = chapters.findIndex((chapter) => chapter.url === currentUrl)
-  if (index < 0) return null
-  const current = chapters[index]
-  if (current.number != null) {
-    const candidates = chapters
-      .filter((chapter) => chapter.number != null && chapter.number > current.number!)
-      .sort((a, b) => a.number! - b.number!)
-    if (candidates.length > 0) return candidates[0]
-  }
-  // Fall back to the site's order: the list is newest-first, so "next" is one earlier in the list.
-  return chapters[index - 1] ?? null
-}
+/** The chapter before this one. */
+export const previousChapter = (chapters: SourceChapter[], currentUrl: string): SourceChapter | null => neighbour(chapters, currentUrl, -1)
 
-/** The chapter before this one, same ordering rules as nextChapter. */
-export function previousChapter(chapters: SourceChapter[], currentUrl: string): SourceChapter | null {
-  const index = chapters.findIndex((chapter) => chapter.url === currentUrl)
-  if (index < 0) return null
-  const current = chapters[index]
-  if (current.number != null) {
-    const candidates = chapters
-      .filter((chapter) => chapter.number != null && chapter.number < current.number!)
-      .sort((a, b) => b.number! - a.number!)
-    if (candidates.length > 0) return candidates[0]
-  }
-  return chapters[index + 1] ?? null
-}
+/** A title that begins with a season or a lettered number: the number alone would name several chapters. */
+const MORE_THAN_A_NUMBER = /^[\s\-–[(]*(?:s(?:eason)?\s*\d{1,2}(?!\d)|الموسم\s|\d+[a-z](?![\p{L}\p{N}]))/iu
 
-/** A short label for a chapter ("Chapter 354"), falling back to its title for specials. */
+/** A short label for a chapter ("Chapter 354"); its title when that says more ("S2 - Chapter 5", "0B - …") or it has no number. */
 export function chapterLabel(chapter: SourceChapter): string {
-  if (chapter.number == null) return chapter.title.trim() || 'Special chapter'
-  return `Chapter ${chapter.number}`
+  const title = chapter.title.trim()
+  if (chapter.number == null) return title || 'Special chapter'
+  return MORE_THAN_A_NUMBER.test(title) ? title : `Chapter ${chapter.number}`
 }

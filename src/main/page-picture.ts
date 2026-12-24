@@ -4,6 +4,7 @@ import { app, clipboard, ClipboardItem, dialog, type BrowserWindow, type IpcMain
 import { describeError } from '../shared/errors'
 import { imageSize } from '../shared/image-size'
 import type { CoverStore } from './covers'
+import { PICTURE_ENDINGS } from './picture-kind'
 import { safeFolderName } from './upscale-jobs'
 
 /**
@@ -13,12 +14,11 @@ import { safeFolderName } from './upscale-jobs'
 
 /** A page as a PNG at twice its size stays far below this. */
 const MAX_BYTES = 120 * 1024 * 1024
-const ENDINGS = { png: '.png', jpeg: '.jpg', gif: '.gif', webp: '.webp', avif: '.avif' } as const
 
 function pictureOf(raw: unknown): { bytes: Uint8Array; ending: string } {
   const kind = raw instanceof Uint8Array && raw.length <= MAX_BYTES ? imageSize(raw)?.type : undefined
   if (!kind) throw new Error('This page has no picture that can be used.')
-  return { bytes: raw as Uint8Array, ending: ENDINGS[kind] }
+  return { bytes: raw as Uint8Array, ending: PICTURE_ENDINGS[kind] }
 }
 
 /** Test hook (development builds only): a folder that stands in for the clipboard and the save window. */
@@ -29,7 +29,7 @@ export function registerPagePictures(ipcMain: IpcMain, parts: { covers(): CoverS
     const { bytes, ending } = pictureOf(raw)
     const folder = standIn()
     if (folder) return fsp.writeFile(join(folder, `copied${ending}`), bytes)
-    if (ending !== ENDINGS.png) throw new Error('Only a PNG can be copied.')
+    if (ending !== PICTURE_ENDINGS.png) throw new Error('Only a PNG can be copied.')
     await clipboard.write([new ClipboardItem({ 'image/png': new Blob([bytes as Uint8Array<ArrayBuffer>], { type: 'image/png' }) })])
   })
 

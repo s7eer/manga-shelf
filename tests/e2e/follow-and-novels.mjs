@@ -1,0 +1,307 @@
+// Following that follows, downloads that belong to their work, and sites of novels. Everything is played by a
+// server on this computer: a manga site (fake-site.com) and the two novel sites in their own markup, with made-up works.
+import { createServer } from 'node:http'
+import { deflateSync, crc32 } from 'node:zlib'
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { launchApp, ROOT, shot, goHome } from './harness.mjs'
+
+const ok = (value, label) => { console.log(`${value ? 'PASS' : 'FAIL'}  ${label}`); if (!value) process.exitCode = 1 }
+const USER_DATA = resolve(ROOT, '.tmp/follow-userdata')
+const DOWNLOADS = resolve(ROOT, '.tmp/follow-downloads')
+rmSync(DOWNLOADS, { recursive: true, force: true })
+mkdirSync(DOWNLOADS, { recursive: true })
+const HOUR = 60 * 60_000
+
+/* ---------- pictures ---------- */
+const png = (width, height, [r, g, b]) => {
+  const chunk = (type, data) => { const body = Buffer.concat([Buffer.from(type), data]); const out = Buffer.alloc(body.length + 8); out.writeUInt32BE(data.length); body.copy(out, 4); out.writeUInt32BE(crc32(body), body.length + 4); return out }
+  const head = Buffer.alloc(13); head.writeUInt32BE(width); head.writeUInt32BE(height, 4); head[8] = 8; head[9] = 2
+  const row = Buffer.alloc(width * 3 + 1); for (let x = 0; x < width; x++) row.set([r, g, b], 1 + x * 3)
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', head), chunk('IDAT', deflateSync(Buffer.concat(Array(height).fill(row)))), chunk('IEND', Buffer.alloc(0))])
+}
+const COLOURS = [[96, 52, 60], [44, 72, 92], [88, 80, 48], [58, 84, 62], [84, 58, 92], [110, 74, 44], [52, 52, 70]]
+const covers = COLOURS.map((colour) => png(200, 300, colour))
+const scan = png(1100, 1600, [235, 235, 230])
+
+/* ---------- the manga site ---------- */
+const names = 'Alpha Bravo Charlie Delta Echo Foxtrot Golf Hotel India Juliett Kilo Lima Mike November'.split(' ')
+const works = names.map((name, index) => ({ slug: `silver-${name.toLowerCase()}`, title: `Silver ${name}`, cover: index % 7, chapters: 4 }))
+const workOf = (slug) => works.find((entry) => entry.slug === slug)
+const card = ({ slug, title }) => `<div><a href="/comic/${slug}/"><img src="/covers/${slug}.png" alt="${title}"></a><h3><a href="/comic/${slug}/">${title}</a></h3></div>`
+
+/* ---------- the novel sites ---------- */
+const KOL = 'https://kolnovel.com'
+const novelNames = ['طريق الفضة', 'مدينة الضباب', 'حارس الميناء', 'رسائل الشتاء', 'سفينة الرمل', 'ظل الجبل']
+const day = (index) => new Date(Date.UTC(2026, 6, 1 + index)).toISOString()
+let novelChapters = 40
+const kolRow = (number) => `<li class="kol-series-chapter" data-ID="${5000 + number}" data-chapter-id="${5000 + number}"><a class="kol-series-chapter__link" href="${KOL}/abc${number}z-${5000 + number}/"><span class="kol-series-chapter__number" data-kol-chapter-number="${number}"><span>${number}</span></span><span class="kol-series-chapter__title-copy" title="x">باب ${number}</span><span class="kol-series-chapter__meta"><span class="kol-series-chapter__volume">المجلد ${Math.ceil(number / 20)}</span><time class="kol-series-chapter__date" datetime="${day(number)}">x</time></span></a></li>`
+const kolRows = (page) => Array.from({ length: novelChapters }, (_, index) => novelChapters - index).slice((page - 1) * 24, page * 24).map(kolRow).join('')
+const kolEntry = (title, index) => `<article class="kol-ledger__entry" data-series-id="${index}"><a class="kol-ledger__cover" href="${KOL}/series/novel-${index}/"><img src="${KOL}/wp-content/uploads/${index}-103x150.png"></a><h3><a class="kol-ledger__entry-title-link" href="${KOL}/series/novel-${index}/">${title}</a></h3><ul><li class="kol-ledger__chapter"><span class="kol-ledger__chapter-num">#${index ? 12 + index : novelChapters}</span><time class="kol-ledger__chapter-time" datetime="${new Date(Date.now() - (index + 1) * HOUR).toISOString()}">x</time></li></ul></article>`
+const kolnovel = (url) => {
+  if (url.searchParams.has('p')) {
+    const number = Number(url.searchParams.get('p')) - 5000
+    return `<style>.q8x{opacity:0;position:fixed;font-size:0}</style><h1 class="kol-chapter-context__title kol-chapter-masthead__title">باب ${number}</h1><span class="kol-chapter-context__number" data-chapter-number="${number}"></span>
+      <div class="kln"><p>حمل التطبيق</p></div><div id="kol_content" class="epcontent entry-content"><p>كان الميناء هادئًا حين وصل الرجل في الفصل ${number}.<br>“من هناك؟”</p><p class="q8x">هذه الجملة مسروقة.</p><p>—————</p>${'<p>مشى ببطء بين الصناديق، يعد خطواته واحدة بعد أخرى، ولم يسمع سوى صوت الماء.</p>'.repeat(30)}</div>`
+  }
+  if (url.pathname === '/') return novelNames.map(kolEntry).join('')
+  if (url.pathname.endsWith('admin-ajax.php')) return JSON.stringify({ success: true, data: { html: kolRows(Number(url.searchParams.get('page'))) } })
+  if (url.pathname === '/series/') return url.searchParams.get('paged') === '1' ? novelNames.map((title, index) => `<article class="kol-series-archive__item"><a href="${KOL}/series/novel-${index}/"><img src="${KOL}/wp-content/uploads/${index}-205x300.png"></a><h3><a href="${KOL}/series/novel-${index}/">${title}</a></h3></article>`).join('') : ''
+  const index = Number(/^\/series\/novel-(\d)\/$/.exec(url.pathname)?.[1] ?? NaN)
+  if (Number.isNaN(index)) return null
+  return `<h1 class="kol-series-dossier__title">${novelNames[index]}</h1><p class="kol-series-dossier__byline"><a href="${KOL}/writer/x/">كاتب ما</a></p><div class="kol-series-dossier__cover-frame"><img src="${KOL}/wp-content/uploads/${index}-205x300.png"></div><div class="kol-series-dossier__ledger-status"><dt>الحالة</dt><dd>مستمرة</dd></div>
+    <div class="kol-series-dossier__prose"><p>قصة رجل يصل إلى ميناء بعيد ويبحث عن طريق العودة.</p></div><p class="kol-series-dossier__genres"><a>مغامرة</a></p><span class="kol-series-toc__total"><b>${novelChapters}</b> فصل</span><div class="kol-series-editorial__chapter-index" data-kol-series-id="7" data-kol-volume-nonce="n"><ul>${kolRows(1)}</ul></div>`
+}
+const rewayat = (url) => {
+  const novel = (index) => ({ arabic: `حكاية ${index}`, english: `Tale ${index}`, slug: `tale-${index}`, about: 'حكاية.', poster_url: null, num_chapters: 30, genre: [], get_novel_status: 'مكتملة' })
+  if (url.pathname === '/api/chapters/weekly/list/') return JSON.stringify({ results: Array.from({ length: 8 }, (_, index) => ({ number: 30, title: 'x', date: new Date(Date.now() - index * HOUR).toISOString(), novel: novel(index) })) })
+  if (url.pathname === '/api/novels/') return JSON.stringify({ results: [], next: null })
+  return null
+}
+
+/** A site of novels the app knows nothing about. */
+const unknown = (url) => {
+  const page = (body) => `<html lang="ar"><head><meta property="og:site_name" content="Harbour Novels"></head><body>${body}</body></html>`
+  const [, , slug, chapter] = url.pathname.split('/')
+  const list = Array.from({ length: 12 }, (_, index) => ({ slug: `harbour-${'abcdefghijkl'[index]}`, title: `Harbour ${'Alpha Bravo Charlie Delta Echo Foxtrot Golf Hotel India Juliett Kilo Lima'.split(' ')[index]}` }))
+  const query = url.searchParams.get('s')?.toLowerCase()
+  if (url.pathname === '/') return page(list.filter((work) => !query || work.title.toLowerCase().includes(query)).map((work) => `<div><a href="/novel/${work.slug}/"><img src="/covers/${work.slug}.png" alt="${work.title}"></a><h3><a href="/novel/${work.slug}/">${work.title}</a></h3></div>`).join(''))
+  const work = list.find((entry) => entry.slug === slug)
+  if (!work) return null
+  if (chapter) return page(`<h1>${work.title}</h1><div class="body">${Array.from({ length: 30 }, (_, index) => `<p>On day ${index + 1} the boat came in with the evening tide, and nobody on the quay said a word to the man at the oars.</p>`).join('')}</div>`)
+  return page(`<div><img src="/covers/${slug}.png" alt="${work.title}"><h1>${work.title}</h1></div><ul>${[4, 3, 2, 1].map((number) => `<li><a href="/novel/${slug}/chapter-${number}/">Chapter ${number}</a></li>`).join('')}</ul>`)
+}
+
+/* ---------- the server ---------- */
+const seen = []
+const busy = { now: 0, most: 0 }
+let silent = false
+/** Pages that answer with a web page instead of a picture, and how long every page takes. */
+let broken = ''
+let slow = 0
+const server = createServer(async (request, response) => {
+  const named = /^\/@([^/]+)(\/.*)$/.exec(request.url)
+  const host = named?.[1] ?? 'fake-site.com'
+  const url = new URL(named?.[2] ?? request.url, `https://${host}`)
+  seen.push(`${host}${url.pathname}${url.search}`)
+  if (silent) return request.socket.destroy()
+  const send = (type, body, status = 200) => { response.writeHead(status, { 'content-type': type }); response.end(body) }
+  if (/\/covers\/|\/wp-content\/uploads\//.test(url.pathname)) return send('image/png', covers[(workOf(url.pathname.split('/').pop().replace('.png', ''))?.cover ?? (Number(url.pathname.split('/').pop()[0]) || 0)) % 7])
+  if (url.pathname.startsWith('/scans/')) {
+    if (slow) await new Promise((done) => setTimeout(done, slow))
+    return url.pathname === broken ? send('text/html', '<h1>Too many requests</h1>') : send('image/png', scan)
+  }
+  busy.most = Math.max(busy.most, ++busy.now)
+  await new Promise((done) => setTimeout(done, 30))
+  busy.now--
+  const answer = host === 'kolnovel.com' ? kolnovel(url) : host === 'api.rewayat.club' ? rewayat(url) : host === 'novel-fake-site.com' ? unknown(url) : manga(url)
+  if (answer === null) return send('text/html', 'gone', 404)
+  return send(answer.startsWith('{') ? 'application/json' : 'text/html; charset=utf-8', answer)
+})
+function manga(url) {
+  const page = (body) => `<html><head><meta property="og:site_name" content="Fake Site"></head><body>${body}</body></html>`
+  const [, , slug, chapter] = url.pathname.split('/')
+  const query = url.searchParams.get('s')?.toLowerCase()
+  if (url.pathname === '/') return page(works.filter((work) => !query || work.title.toLowerCase().includes(query)).map(card).join(''))
+  const work = workOf(slug)
+  if (!work) return null
+  if (chapter) return page(`<h1>${work.title}</h1><div>${[1, 2, 3, 4, 5, 6].map((number) => `<p><img src="/scans/${slug}/${chapter}/${number}.png"></p>`).join('')}</div>`)
+  return page(`<div><img src="/covers/${slug}.png" alt="${work.title}"><h1>${work.title}</h1></div><ul>${Array.from({ length: work.chapters }, (_, index) => work.chapters - index).map((number) => `<li><a href="/comic/${slug}/chapter-${number}/">Chapter ${number}</a></li>`).join('')}</ul>`)
+}
+await new Promise((done) => server.listen(0, '127.0.0.1', done))
+const env = { MANGA_SHELF_FAKE_SITE: `http://127.0.0.1:${server.address().port}`, MANGA_SHELF_SOURCES_OFF: '1', MANGA_SHELF_SOURCES_MIN_INTERVAL_MS: '0', MANGA_SHELF_SOURCES_BACKOFF_MS: '0', MANGA_SHELF_PICK_WEB_DOWNLOAD: DOWNLOADS }
+
+/* ---------- helpers ---------- */
+const openSites = async (page) => { await goHome(page); await page.click('[data-testid=topbar-browse]'); await page.waitForSelector('[data-testid=add-site]') }
+const chooseSite = async (page, name) => { await page.click(`[data-testid=source-tab]:has-text("${name}")`); await page.waitForSelector(`[data-testid=source-tab][aria-pressed=true]:has-text("${name}")`); await page.locator('.work').first().waitFor() }
+const openWork = async (page, title) => { await page.click(`.work:has-text("${title}")`); await page.locator('.source-chapter-open').first().waitFor() }
+const words = async (page, selector) => (await page.locator(selector).first().textContent()).replace(/\s+/g, ' ').trim()
+const library = () => JSON.parse(readFileSync(resolve(USER_DATA, 'library.json'), 'utf8'))
+/** Pretend the last look at every work was some time ago (and what was found then, too). */
+const longAgo = (looked, found = 0) => {
+  const lib = library()
+  for (const work of lib.followed) work.checkedAt -= looked
+  for (const series of lib.series) if (series.web) series.web.checkedAt -= looked
+  lib.news = lib.news.map((entry) => ({ ...entry, seenAt: entry.seenAt - found }))
+  writeFileSync(resolve(USER_DATA, 'library.json'), JSON.stringify(lib))
+}
+const until = async (check, ms = 20_000) => { for (const end = Date.now() + ms; Date.now() < end;) { if (await check()) return true; await new Promise((done) => setTimeout(done, 100)) } return false }
+
+/* ---------- 1. follow, add to the library, and look again ---------- */
+let { app, page } = await launchApp({ userData: USER_DATA, fresh: true, env })
+await openSites(page)
+await page.click('[data-testid=add-site]')
+await page.fill('[data-testid=site-address]', 'fake-site.com')
+await page.click('[data-testid=site-check]')
+await page.waitForSelector('[data-testid=site-ready]', { timeout: 30000 })
+await page.fill('[data-testid=site-name]', 'My Site')
+await page.click('[data-testid=site-accept]')
+await page.waitForSelector('[data-testid=source-tab][aria-pressed=true]:has-text("My Site")')
+await page.locator('.work').first().waitFor()
+ok(await page.locator('[data-testid=new-chapters]').count() === 0, 'without a followed work the Sites page has no list of new chapters')
+await openWork(page, 'Silver Golf')
+await page.locator('.source-follow').click()
+await page.waitForFunction(() => document.querySelector('.source-follow')?.textContent?.includes('Following'))
+await openSites(page)
+await openWork(page, 'Silver Alpha')
+await page.click('#source-to-library')
+await openSites(page)
+ok(/2 works are looked at every six hours/.test(await words(page, '[data-testid=new-chapters]')), 'both the followed work and the one on the shelf are watched')
+ok(await page.locator('[data-testid=news-badge]').count() === 0, 'nothing is new yet, so the rail says nothing')
+await page.waitForTimeout(800)
+await app.close()
+
+longAgo(7 * HOUR)
+workOf('silver-golf').chapters = 6
+workOf('silver-alpha').chapters = 5
+busy.most = 0
+;({ app, page } = await launchApp({ userData: USER_DATA, env }))
+await page.waitForSelector('[data-testid=news-badge]', { timeout: 30000 })
+await page.waitForFunction(() => /3 new/.test(document.querySelector('[data-testid=news-badge]')?.textContent ?? ''), null, { timeout: 15000 }).catch(() => {})
+ok(await words(page, '[data-testid=news-badge]') === '3 new', `after the start the rail counts what came: ${await words(page, '[data-testid=news-badge]')}`)
+ok(busy.most === 1, `a site is asked one thing at a time (${busy.most} at once)`)
+ok(await words(page, '.following-card .mark') === '2 new', 'the followed cover on Home counts its own')
+await shot(page, 'follow-0-home')
+await openSites(page)
+const today = page.locator('[data-testid=new-chapters] [data-day=today]')
+ok(await today.locator('[data-testid=news-row]').count() === 2, 'the Sites page has both works under Today')
+ok(/Silver Golf.*Chapter 5 and 1 more.*My Site.*2 new/.test((await today.locator('[data-testid=news-row]:has-text("Silver Golf")').textContent()).replace(/\s+/g, ' ')), 'the followed work names its two new chapters')
+await chooseSite(page, 'My Site')
+await shot(page, 'follow-1-new')
+await page.click('[data-testid=news-row]:has-text("Silver Golf")')
+await page.waitForFunction(() => document.querySelector('.source-reader-image')?.naturalWidth === 1100)
+ok(await page.locator('#source-reader').count() === 1 && seen.some((entry) => /silver-golf\/chapter-5\/$/.test(entry)), 'a press opens the first of them')
+await openSites(page)
+ok(await words(page, '[data-testid=news-badge]') === '2 new', 'an opened chapter is not new any more')
+await page.waitForTimeout(800)
+await app.close()
+
+/* ---------- 2. by day, and "Check now" ---------- */
+longAgo(2 * HOUR, 25 * HOUR)
+workOf('silver-golf').chapters = 7
+seen.length = 0
+;({ app, page } = await launchApp({ userData: USER_DATA, env }))
+await page.waitForTimeout(10_000)
+ok(!seen.some((entry) => /silver-golf|silver-alpha/.test(entry) && !/covers/.test(entry)), 'two hours after the last look nothing is asked by itself')
+await openSites(page)
+ok(await page.locator('[data-day=yesterday] [data-testid=news-row]').count() === 2, 'what was found the day before stands under Yesterday')
+await page.click('[data-testid=check-now]')
+await page.waitForSelector('[data-day=today] [data-testid=news-row]', { timeout: 15000 })
+ok(/Silver Golf.*Chapter 7/.test((await page.textContent('[data-day=today]')).replace(/\s+/g, ' ')), '"Check now" finds the chapter that came since')
+await page.waitForFunction(() => /^Looked/.test(document.querySelector('[data-testid=news-status]')?.textContent ?? ''), null, { timeout: 15000 }).catch(() => {})
+ok(/Looked just now/.test(await words(page, '[data-testid=news-status]')), `and says when it looked: ${await words(page, '[data-testid=news-status]')}`)
+await shot(page, 'follow-2-days')
+await page.click('[data-testid=new-chapters] button:has-text("Mark all as seen")')
+ok(await page.locator('[data-testid=news-badge]').count() === 0, '"Mark all as seen" empties the badge')
+ok(await page.locator('[data-testid=news-row]').count() === 0 && /You have seen everything new/.test(await words(page, '[data-testid=new-chapters]')), 'and the list makes room')
+await page.click('[data-testid=new-chapters] button:has-text("Show this week")')
+ok(await page.locator('[data-testid=news-row]').count() === 3, 'until it is asked for again')
+
+/* ---------- 3. downloads belong to their work ---------- */
+await chooseSite(page, 'My Site')
+await openWork(page, 'Silver Hotel')
+broken = '/scans/silver-hotel/chapter-2/3.png'
+await page.click('[data-testid=download-menu] > summary')
+ok(/All 4 chapters/.test(await words(page, '[data-testid=download-all]')), 'Download offers the whole work with its number of chapters')
+await page.click('[data-testid=download-all]')
+await until(async () => await page.locator('.source-chapter-dl.is-done').count() === 3 && await page.locator('.source-chapter-dl.is-error').count() === 1)
+ok(await page.locator('.source-chapter-dl.is-done').count() === 3 && await page.locator('.source-chapter-dl.is-error').count() === 1, 'three chapters are saved, and the one with a page that is no picture is not')
+const folder = resolve(DOWNLOADS, 'Silver Hotel')
+ok(readdirSync(folder).filter((name) => !name.startsWith('.')).sort().join() === 'Chapter 1,Chapter 3,Chapter 4', `a half chapter is not in the folder: ${readdirSync(folder)}`)
+await shot(page, 'follow-3-work')
+await page.click('.rail-item:has-text("Downloads")')
+await page.waitForSelector('#source-downloads-dialog[open]')
+ok(/something else than a picture for page 3/.test(await words(page, '.dl-error')), `the reason is a sentence: ${await words(page, '.dl-error')}`)
+await shot(page, 'follow-4-failed')
+broken = ''
+seen.length = 0
+await page.click('[data-testid^=source-download-retry-]')
+await until(() => existsSync(resolve(folder, 'Chapter 2')))
+ok(existsSync(resolve(folder, 'Chapter 2')) && seen.filter((entry) => /scans\/silver-hotel\/chapter-2/.test(entry)).length < 6, `Retry fetches only the pages that were missing (${seen.filter((entry) => /scans\/silver-hotel\/chapter-2/.test(entry)).length} of 6)`)
+await page.keyboard.press('Escape')
+await page.waitForTimeout(1500)
+await page.locator('.source-chapter-open:has-text("Chapter 3")').click()
+await page.waitForFunction(() => document.querySelector('.source-reader-image')?.naturalWidth === 1100)
+await page.keyboard.press('End')
+await page.waitForTimeout(800)
+await goHome(page)
+await page.waitForSelector('.series-card:has-text("Silver Hotel")')
+ok(await page.locator('.series-card:has-text("Silver Hotel")').count() === 1, 'the work is on the shelf once')
+
+/* closed in the middle */
+await openSites(page)
+await chooseSite(page, 'My Site')
+await openWork(page, 'Silver India')
+slow = 400
+await page.click('[data-testid=download-menu] > summary')
+await page.click('[data-testid=download-all]')
+await page.waitForTimeout(1500)
+await app.close()
+slow = 0
+;({ app, page } = await launchApp({ userData: USER_DATA, env }))
+await until(() => existsSync(resolve(DOWNLOADS, 'Silver India', 'Chapter 4')))
+ok(['Chapter 1', 'Chapter 2', 'Chapter 3', 'Chapter 4'].every((name) => existsSync(resolve(DOWNLOADS, 'Silver India', name)) && readdirSync(resolve(DOWNLOADS, 'Silver India', name)).filter((file) => file.endsWith('.png')).length === 6), 'closed in the middle, the downloads go on at the next start until all are whole')
+await page.waitForTimeout(1500)
+ok(await page.locator('.series-card').count() === 3, `three works on the shelf, none of them twice (${await page.locator('.series-card').count()})`)
+
+/* ---------- 4. novels ---------- */
+await openSites(page)
+await page.click('.sites-languages button:has-text("Novels")')
+const novelSites = await page.locator('[data-testid=source-tab]').allTextContents()
+ok(novelSites.length === 2 && novelSites.every((name) => /Novels/.test(name)), `sites for novels have a place of their own: ${novelSites}`)
+await chooseSite(page, 'Kolnovel')
+await until(async () => await page.locator('.work').count() === 6)
+ok(/الفصل 40 · 1 hour ago/.test(await words(page, '.work .work-line')), `the newest chapter and its time stand under a work: ${await words(page, '.work .work-line')}`)
+await page.locator('#works-title').scrollIntoViewIfNeeded()
+await page.evaluate(() => document.querySelector('#works-title').scrollIntoView())
+await shot(page, 'follow-5-novels')
+await openWork(page, 'طريق الفضة')
+ok(await page.locator('.source-chapter-open').count() === 40, 'a novel has all its chapters')
+ok(/باب 1$/.test(await words(page, '.source-chapter-name')), `the first one first: ${await words(page, '.source-chapter-name')}`)
+await shot(page, 'follow-6-novel')
+await page.click('.source-follow')
+await page.click('#source-to-library')
+const chapterText = (index) => page.evaluate((id) => window.mangaShelf.readNovelChapter({ from: 'site', sourceId: 'kolnovel', url: `https://kolnovel.com/?p=${id}` }), 5000 + index)
+const text = await chapterText(2)
+const story = JSON.stringify(text)
+ok(text.ok && text.value.dir === 'rtl' && text.value.blocks.length > 20, `a chapter opens as text (${text.ok && text.value.blocks.length} paragraphs)`)
+ok(!/مسروقة|حمل التطبيق|</.test(story), 'without the hidden sentence, the advert, or any HTML')
+await page.locator('[data-testid=source-download]').first().click()
+await until(async () => await page.locator('.source-chapter-dl.is-done').count() === 1)
+ok(await page.locator('.source-chapter-dl.is-done').count() === 1, 'a chapter of a novel can be saved')
+await page.locator('.source-chapter-open').nth(2).click()
+await page.waitForTimeout(700)
+ok(await page.locator('.source-chapter-open').count() === 0 && await page.locator('#source-reader').count() === 0, 'a chapter opens in the reader for novels, not in the one for pictures')
+await openSites(page)
+await page.click('[data-testid=add-site]')
+await page.fill('[data-testid=site-address]', 'novel-fake-site.com')
+await page.click('[data-testid=site-check]')
+await page.waitForSelector('[data-testid=site-ready], [data-testid=site-problem]', { timeout: 60000 })
+ok(/This is a site for novels/.test(await words(page, '#add-site-dialog')), 'adding a site recognises one for novels and says so')
+await shot(page, 'follow-9-add-novels')
+await page.click('[data-testid=site-accept]')
+await page.waitForSelector('[data-testid=source-tab][aria-pressed=true]:has-text("Harbour Novels")')
+ok(/Novels · /.test(await words(page, '[data-testid=source-tab][aria-pressed=true]')), 'it joins the sites for novels')
+await page.waitForTimeout(800)
+await app.close()
+
+/* ---------- 5. without a connection ---------- */
+silent = true
+;({ app, page } = await launchApp({ userData: USER_DATA, env }))
+const kept = await page.evaluate(() => Promise.all([5001, 5002, 5020].map((id) => window.mangaShelf.readNovelChapter({ from: 'site', sourceId: 'kolnovel', url: `https://kolnovel.com/?p=${id}` }))))
+ok(kept[0].ok && kept[1].ok && !kept[2].ok, 'without a connection the saved chapter and the one read before open again, another one does not')
+await openSites(page)
+await goHome(page)
+await page.click('.series-card:has-text("Silver Hotel")')
+await page.waitForSelector('#shelf-count, .series-meta')
+seen.length = 0
+await page.evaluate(() => { window.__pages = 0 })
+await page.locator('[data-testid^=chapter-], .chapter-open, .chapter-row button').first().waitFor({ timeout: 5000 }).catch(() => {})
+await shot(page, 'follow-7-offline-shelf')
+await page.locator('button:has-text("Chapter 1"), button:has-text("Resume")').first().click()
+await page.waitForFunction(() => document.querySelector('.source-reader-image')?.naturalWidth === 1100, null, { timeout: 15000 }).catch(() => {})
+ok(await page.evaluate(() => document.querySelector('.source-reader-image')?.naturalWidth === 1100), 'a saved chapter of a manga is read from the disk')
+await page.waitForTimeout(500)
+await shot(page, 'follow-8-offline-reader')
+await app.close()
+server.close()

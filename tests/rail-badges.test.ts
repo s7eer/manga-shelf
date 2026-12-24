@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { downloadsBadge, upscaleBadge } from '../src/renderer/src/components/rail-badges'
+import { downloadsBadge, newsBadge, upscaleBadge } from '../src/renderer/src/components/rail-badges'
 import type { SourceDownloadJobState } from '../src/shared/sources'
 import type { UpscaleJobState } from '../src/shared/types'
 
@@ -28,6 +28,11 @@ describe('downloadsBadge', () => {
     expect(downloadsBadge(jobs, NOW)).toEqual({ text: '1 saved', tone: 'done' })
     expect(downloadsBadge(jobs, NOW + 61_000)).toBeNull()
   })
+})
+
+describe('newsBadge', () => {
+  it('counts what waits, and stays short', () =>
+    expect([0, 1, 99, 250].map((count) => newsBadge(count)?.text ?? null)).toEqual([null, '1 new', '99 new', '99+ new']))
 })
 
 describe('upscaleBadge', () => {

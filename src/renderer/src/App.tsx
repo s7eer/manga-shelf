@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useLibrary, hasBackend } from './state/library'
-import { useWebShelfUpdates } from './state/web-library'
+import { useWebShelfUpdates } from './state/follow-checks'
+import { useSavedDownloads } from './state/saved-downloads'
 import { useEarlierQuestion } from './library/chapter-marks'
 import { useKinds } from './library/useKinds'
 import { isReading, useNav } from './state/nav'
@@ -29,6 +30,7 @@ export function App() {
   const { entry, stack, transition, back, home, navigate, replace } = useNav()
   const updates = useUpdates()
   useWebShelfUpdates()
+  useSavedDownloads()
   useKinds()
   useEarlierQuestion()
   const [adding, setAdding] = useState(false)

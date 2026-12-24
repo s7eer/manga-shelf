@@ -31,7 +31,8 @@ export function normalizeRecipe(raw: unknown): SiteRecipe | null {
     search: search?.includes('{q}') ? search : null,
     ...(text(item.index, 300) ? { index: text(item.index, 300)! } : {}),
     ...(text(item.home, 100) ? { home: text(item.home, 100)! } : {}),
-    ...(typeof item.firstPage === 'number' && Number.isInteger(item.firstPage) ? { firstPage: item.firstPage } : {})
+    ...(typeof item.firstPage === 'number' && Number.isInteger(item.firstPage) ? { firstPage: item.firstPage } : {}),
+    ...(item.novels === true ? { novels: true as const } : {})
   }
 }
 

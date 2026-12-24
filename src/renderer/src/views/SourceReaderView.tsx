@@ -42,7 +42,7 @@ import { useTranslation } from '../translate/useTranslation'
 import { useTranslationAhead } from '../translate/useTranslationAhead'
 import { chapterLabel, nextChapter, previousChapter } from '../reader/webChapters'
 import { chapterName } from '../reader/chapter-name'
-import { oldestFirst, webChapterKey } from '../../../shared/web-series'
+import { oldestFirst } from '../../../shared/web-series'
 import { SeriesTitle } from '../components/common'
 import { showNotice } from '../components/Notices'
 import { OtherSites } from '../components/OtherSites'
@@ -393,13 +393,16 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, fullscr
     onBookmark: seriesId && savedKey ? (p) => toggleBookmark(seriesId, savedKey, p, null) : undefined
   })
   const readKeys = seriesId ? library.read[seriesId] : undefined
+  const known = series?.chapters
   const panelChapters = useMemo<PanelChapter[]>(() => {
     const done = new Set(readKeys)
+    // By address: a number alone does not name a chapter (shared/chapter-order.ts).
+    const read = new Set(known?.flatMap((chapter) => (done.has(chapter.key) ? [chapter.file] : [])))
     return oldestFirst(chapters ?? []).map((entry) => {
       const label = chapterLabel(entry)
-      return { id: entry.url, label, detail: chapterName(entry, label) ?? undefined, read: done.has(webChapterKey(entry)) }
+      return { id: entry.url, label, detail: chapterName(entry, label) ?? undefined, read: read.has(entry.url) }
     })
-  }, [chapters, readKeys])
+  }, [chapters, known, readKeys])
 
   if (!hasBackend()) return <p className="boot-status">Sources need the desktop app.</p>
 

@@ -1,4 +1,4 @@
-/** The short status shown under Downloads and Upscaling in the side rail. Pure functions, no React. */
+/** The short status shown under Sites, Downloads and Upscaling in the side rail. Pure functions, no React. */
 import type { SourceDownloadJobState } from '../../../shared/sources'
 import type { UpscaleJobState } from '../../../shared/types'
 import { jobPercent } from './source-download-groups'
@@ -23,6 +23,9 @@ export function downloadsBadge(jobs: SourceDownloadJobState[], now: number): Rai
   const saved = jobs.filter((job) => job.status === 'done' && job.updatedAt > now - FINISHED_NOTE_MS).length
   return saved ? { text: `${saved} saved`, tone: 'done' } : null
 }
+
+/** New chapters that wait to be opened. */
+export const newsBadge = (waiting: number): RailBadge | null => (waiting > 0 ? { text: `${waiting > 99 ? '99+' : waiting} new`, tone: 'done' } : null)
 
 export function upscaleBadge(jobs: UpscaleJobState[]): RailBadge | null {
   const running = jobs.find((job) => job.status === 'running' || job.status === 'paused')

@@ -74,7 +74,7 @@ export function VolumeChapters({ series, volume, next, upscaling, openChapter, u
                       : chapter.pageCount ? <span className="chapter-pages">{chapter.pageCount} pages</span> : null}
                   </span>
                 </button>
-                {hasBackend() && upscaling && chapter.kind !== 'text' && (
+                {hasBackend() && upscaling && chapter.kind !== 'text' && (!series.web || chapter.absolutePath) && (
                   <button
                     type="button"
                     className="chapter-upscale"

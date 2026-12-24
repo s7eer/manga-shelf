@@ -16,6 +16,10 @@ describe('search over all sites', () => {
     })
     expect(found.map((work) => [work.title, work.places.length, work.thumbnail])).toEqual([['One Piece', 2, 'https://b.com/c.jpg'], ['One Piece Party', 1, null]])
   })
+  it('a novel and the manga of the same name are two works', () => {
+    const found = mergeResults('one piece', order, { '3asq': { items: [item('3asq', 'One Piece')] }, azorafly: { items: [{ ...item('azorafly', 'One Piece'), kind: 'novel' }] } })
+    expect(found.map((work) => [work.novel, work.places.length])).toEqual([[false, 1], [true, 1]])
+  })
   it('drops what a site answers to everything, unless it is all there is', () => {
     const answers = { '3asq': { items: [item('3asq', 'Newest Work')] }, 'custom:b.com': { items: [item('custom:b.com', 'Berserk')] } }
     expect(mergeResults('berserk', order, answers).map((work) => work.title)).toEqual(['Berserk'])

@@ -31,7 +31,7 @@ export function registerWebPictures(ipcMain: IpcMain, options: { userData: strin
   service.pictures = pictures
   service.lists = new PageLists(join(options.userData, 'web-chapters'))
 
-  ipcMain.on('sources:want-pictures', (_event, now: unknown, next: unknown) => pictures.want(addresses(now), addresses(next)))
+  ipcMain.on('sources:want-pictures', (_event, now: unknown, next: unknown) => pictures.want(service.notSaved(addresses(now)), service.notSaved(addresses(next))))
   ipcMain.on('sources:keep-smaller', (_event, url: unknown, width: unknown, bytes: unknown) => {
     const [address] = addresses([url])
     if (address && typeof width === 'number' && width >= 100 && width <= 2000 && bytes instanceof Uint8Array && bytes.length <= MOST_SMALL) void pictures.keepSmaller(address, width, bytes)
