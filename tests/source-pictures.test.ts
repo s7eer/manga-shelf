@@ -29,6 +29,31 @@ describe('the cover that is taken', () => {
 
   it('is no lazy placeholder', () => expect(coverSrcsetUrl('https://a.test/dflazy.jpg 900w')).toBeNull())
 
+  it('is found in a list whose addresses hold commas themselves', () => {
+    // Cloudflare's own resizing, on many sites.
+    const sized = (width: number): string => `https://a.test/cdn-cgi/image/width=${width},quality=80/cover.jpg`
+    for (const between of [', ', ',', ' ,\n  ']) {
+      expect(coverSrcsetUrl(`${sized(300)} 300w${between}${sized(600)} 600w${between}${sized(6000)} 6000w`)).toBe(sized(600))
+      expect(largestSrcsetUrl(`${sized(300)} 300w${between}${sized(600)} 600w`)).toBe(sized(600))
+    }
+    expect(largestSrcsetUrl('https://a.test/1.jpg, https://a.test/2.jpg 2x')).toBe('https://a.test/2.jpg')
+    expect(largestSrcsetUrl('https://a.test/only.jpg')).toBe('https://a.test/only.jpg')
+    expect(largestSrcsetUrl(' , ,')).toBeNull()
+  })
+
+  it('is found among addresses without their site as well', () => {
+    const sized = (width: number): string => `/_next/image?url=%2Fcover.webp&w=${width}&q=75`
+    const image = `<img src="${sized(1920)}" srcset="${[384, 480, 1920].map((width) => `${sized(width)} ${width}w`).join(', ')}">`
+    const list = Array.from({ length: 4 }, (_, n) => `<div><a href="/series/${n}/">${image}<h3>Work ${n}</h3></a></div>`).join('')
+    expect(findWorks(list, 'https://a.test/browse')?.works[0].cover).toBe(`https://a.test${sized(480)}`)
+  })
+
+  it('is the next one an image offers when the first is only a stand-in', () => {
+    const cover = (image: string): string | null | undefined => findWorks(Array.from({ length: 4 }, (_, n) => `<div><a href="/manga/work-${n}/"><img ${image}></a><a href="/manga/work-${n}/">Work ${n}</a></div>`).join(''), 'https://a.test/')?.works[0].cover
+    expect(cover('srcset="https://a.test/img/blank.png 1w" data-src="https://a.test/up/c.jpg"')).toBe('https://a.test/up/c.jpg')
+    expect(cover('data-srcset="https://a.test/loading.gif 480w" src="https://a.test/up/c.jpg"')).toBe('https://a.test/up/c.jpg')
+  })
+
   it('is also the fitting one on an added site, while pages stay the largest', () => {
     const picture = `<img data-src="https://a.test/small-175.jpg" data-srcset="${srcset(175, 480, 6400)}">`
     const list = Array.from({ length: 4 }, (_, n) => `<div><a href="/manga/work-${n}/">${picture}</a><a href="/manga/work-${n}/">Work ${n}</a></div>`).join('')

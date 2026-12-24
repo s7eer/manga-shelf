@@ -431,11 +431,14 @@ export function isRealImageUrl(url: string): boolean {
   return /^https?:\/\//i.test(url) && !/dflazy\.jpg|placeholder|data:/i.test(url)
 }
 
-/** The candidates of an srcset list ("url 525w" entries), narrowest first. */
-function srcsetCandidates(srcset: string): { url: string; width: number }[] {
-  return srcset.split(',').flatMap((part) => {
-    const [url, descriptor] = part.trim().split(/\s+/)
-    return url && isRealImageUrl(url) ? [{ url, width: Number(/(\d+)w/.exec(descriptor ?? '')?.[1] ?? 0) }] : []
+/**
+ * The candidates of an srcset list ("url 525w" entries), narrowest first. An address may hold commas itself
+ * ("width=300,quality=80/cover.jpg"): an entry ends at the comma behind its width, or at the one the address ends with.
+ */
+function srcsetCandidates(srcset: string, page?: string): { url: string; width: number }[] {
+  return [...srcset.matchAll(/([^\s,]\S*[^\s,]|[^\s,])(?:\s+([^,]*)|,|$)/g)].flatMap(([, address, size]) => {
+    const url = page && URL.canParse(address, page) ? new URL(address, page).href : address
+    return isRealImageUrl(url) ? [{ url, width: Number(/(\d+)w/.exec(size ?? '')?.[1] ?? 0) }] : []
   }).sort((a, b) => a.width - b.width)
 }
 
@@ -448,9 +451,9 @@ const COVER_WIDTH = 480
 const HUGE_COVER = 1600
 const SMALL_COVER = 300
 
-/** The candidate for a cover: the smallest that is wide enough, or the largest there is. */
-export function coverSrcsetUrl(srcset: string): string | null {
-  const all = srcsetCandidates(srcset)
+/** The candidate for a cover: the smallest that is wide enough, or the largest there is. `page` is where the list stands, for addresses without their site. */
+export function coverSrcsetUrl(srcset: string, page?: string): string | null {
+  const all = srcsetCandidates(srcset, page)
   const largest = all[all.length - 1]
   const fits = all.find((entry) => entry.width >= COVER_WIDTH) ?? largest
   const below = all.filter((entry) => entry.width >= SMALL_COVER && entry.width < COVER_WIDTH).pop()
