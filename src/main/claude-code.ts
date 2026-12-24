@@ -3,8 +3,8 @@ import { homedir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import type { TranslateReply, TranslatorState } from '../shared/translate'
 import { AiProgram, jsonLines, type AiCommand, type AiRun } from './ai-program'
-import { claudeArgs, claudeMessage, type Question } from './translate-prompt'
-import { replyFrom, type Engine } from './translate-engine'
+import { claudeArgs, claudeMessage, claudeText, claudeTextArgs, type Question, type TextQuestion } from './translate-prompt'
+import { replyFrom, type Engine, type Refusal, type TextEngine } from './translate-engine'
 
 /** Translating with the person's own Claude Code, used as it is. */
 
@@ -32,7 +32,9 @@ export function claudeEnv(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessE
     !/^(ANTHROPIC_|CLAUDE)/i.test(key) || key.toUpperCase() === 'CLAUDE_CONFIG_DIR'))
 }
 
-export class ClaudeCode implements Engine {
+const NOT_INSTALLED: Refusal = { ok: false, reason: 'not-installed', message: 'Claude Code is not installed on this computer.' }
+
+export class ClaudeCode implements Engine, TextEngine {
   private readonly program: AiProgram
 
   constructor(locate: () => AiCommand | null, cwd: string) {
@@ -50,26 +52,35 @@ export class ClaudeCode implements Engine {
   }
 
   async ask(question: Question, timeoutMs: number, signal: AbortSignal): Promise<TranslateReply> {
-    if (!this.program.installed()) return { ok: false, reason: 'not-installed', message: 'Claude Code is not installed on this computer.' }
+    if (!this.program.installed()) return NOT_INSTALLED
     return readClaudeRun(await this.program.run(claudeArgs(question), claudeMessage(question), timeoutMs, signal), question)
+  }
+
+  async askText<T>(question: TextQuestion, read: (answer: unknown) => T | null, timeoutMs: number, signal: AbortSignal): Promise<T | Refusal> {
+    if (!this.program.installed()) return NOT_INSTALLED
+    return readClaude(await this.program.run(claudeTextArgs(question), claudeText(question), timeoutMs, signal), read)
   }
 
   stopAll(): void { this.program.stopAll() }
 }
 
+/** The pages of a finished run, or why there are none. */
+export const readClaudeRun = (run: AiRun, question: Pick<Question, 'tiles'>): TranslateReply =>
+  readClaude(run, (answer) => replyFrom(answer, question.tiles))
+
 /** What a finished run says: the answer, or why there is none. */
-export function readClaudeRun(run: AiRun, question: Pick<Question, 'tiles'>): TranslateReply {
+export function readClaude<T>(run: AiRun, read: (answer: unknown) => T | null): T | Refusal {
   if (run.cancelled) return { ok: false, reason: 'cancelled', message: 'Translation stopped.' }
   const events = jsonLines(run.stdout)
   const result = events.find((event) => event.type === 'result')
   if (result && result.is_error !== true) {
-    const reply = replyFrom(result.structured_output || result.result, question.tiles)
+    const reply = read(result.structured_output || result.result)
     if (reply) return reply
   }
   const said = `${typeof result?.result === 'string' ? result.result : ''} ${run.stderr}`
   const limited = events.some((event) => event.type === 'rate_limit_event' && (event.rate_limit_info as { status?: unknown } | undefined)?.status === 'rejected')
   if (/log ?in|logged out|sign in|authenticat|401/i.test(said)) return { ok: false, reason: 'signed-out', message: 'Claude Code is not signed in.' }
-  if (limited || /limit reached|usage limit|rate limit|429/i.test(said)) return { ok: false, reason: 'limit', message: 'Your Claude usage limit is reached for now. The pages already translated are kept.' }
+  if (limited || /limit reached|usage limit|rate limit|429/i.test(said)) return { ok: false, reason: 'limit', message: 'Your Claude usage limit is reached for now. What is already translated is kept.' }
   if (/timed out/.test(run.stderr)) return { ok: false, reason: 'failed', message: 'Claude took too long to answer. Try again.' }
   return { ok: false, reason: 'failed', message: 'Claude did not return a translation. Try again.' }
 }

@@ -4,6 +4,9 @@ import { join } from 'node:path'
 import { NAMES_KEPT, readNames, type KnownName } from '../shared/translate'
 import { nameKey } from '../shared/title-key'
 
+/** In place of the chapter: a name the person wrote or corrected. */
+const BY_HAND = 'you'
+
 interface SavedName extends KnownName {
   /** The chapter that brought it, so making that chapter again starts afresh. */
   from: string
@@ -35,6 +38,22 @@ export class WorkNames {
         return true
       })
       return fresh.length ? [...saved, ...fresh.map((entry) => ({ ...entry, from }))].slice(0, NAMES_KEPT) : saved
+    })
+  }
+
+  /**
+   * The person corrects a name, adds one, or takes one out (null). What they wrote stays,
+   * also when the chapter that brought the name is translated again.
+   */
+  set(work: string, name: string, arabic: string | null): Promise<void> {
+    const key = nameKey(name)
+    if (!key) return Promise.resolve()
+    return this.change(work, (saved) => {
+      const at = saved.findIndex((entry) => nameKey(entry.name) === key)
+      if (arabic === null) return at < 0 ? saved : saved.filter((_entry, index) => index !== at)
+      if (at >= 0) return saved.map((entry, index) => (index === at ? { ...entry, arabic, from: BY_HAND } : entry))
+      // Theirs goes first: a full book gives up its oldest found name, never one they wrote.
+      return [{ name, arabic, from: BY_HAND }, ...saved].slice(0, NAMES_KEPT)
     })
   }
 

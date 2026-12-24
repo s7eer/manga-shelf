@@ -1,7 +1,7 @@
 import type { OpenBookPages } from './open-book'
 import type { TranslatePrefs } from './translate-prefs'
 import type { ScreenHeight } from './upscale-size'
-import type { TranslationSample, ChapterTranslation, TranslateReply, TranslateRequest, TranslationKey, TranslatorId, TranslatorStatus } from './translate'
+import type { KnownName, TranslationSample, ChapterTranslation, TranslateReply, TranslateRequest, TranslationKey, TranslatorId, TranslatorStatus } from './translate'
 import type { AniListMetadata, AniListProgressInput, AniListQuery, AniListSearchResult, AniListStatus, AniListSyncState } from './anilist'
 import type { ComicVineStatus, CoverDownloadProgress, CoverDownloadResult, LookupResult, OnlineSearch, VolumeMapSource } from './online'
 import type { MangaDexSharpenInput, MangaDexSharpenResult, MangaDexFillInput, MangaDexFillResult, MangaDexSplitFound, MangaDexSplitInput } from './mangadex'
@@ -637,6 +637,11 @@ export interface MangaShelfApi extends SourceApi, SiteApi {
   cancelNovelTranslation(): void
   loadNovelTranslation(key: string): Promise<NovelTranslation | null>
   saveNovelTranslation(key: string, translation: NovelTranslation): Promise<void>
+  /** The names book of a work (shared by its manga and its novel), and correcting a name in it; null takes it out. */
+  getWorkNames(work: string): Promise<KnownName[]>
+  setWorkName(work: string, name: string, arabic: string | null): Promise<KnownName[]>
+  /** Open the page of the Windows settings where voices for reading aloud are added. */
+  openSpeechSettings(): void
   loadTranslationSample(): Promise<TranslationSample | null>
   saveTranslationSample(sample: TranslationSample): Promise<void>
 }
