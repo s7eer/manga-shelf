@@ -1,10 +1,17 @@
-import { withoutNews } from './news'
+import { withMarks, withoutNews, withoutReadNews } from './news'
 import type { Chapter, Library, Progress } from './types'
 
 /** Marking chapters as read, or not read, by hand. Pure: the library state applies the result. */
 
+/** Places that marks have set, and nobody reading: only these are taken back with them. */
+const setByMarks = new WeakSet<Progress>()
+
 /** A place in another chapter, last read when the old one was. */
-const moved = ({ updatedAt }: Progress, chapter: Chapter, page: number): Progress => ({ chapterKey: chapter.key, page, variant: null, updatedAt })
+function moved({ updatedAt }: Progress, chapter: Chapter, page: number): Progress {
+  const place = { chapterKey: chapter.key, page, variant: null, updatedAt }
+  setByMarks.add(place)
+  return place
+}
 
 /**
  * The library with these chapters marked. The place moves along when it lies among
@@ -33,17 +40,27 @@ export function markChapters(library: Library, seriesId: string, keys: readonly 
   }
 }
 
-/** Take marks back: `before` and `after` are the library on either side of them. A page read since then stays. */
+const without = (keys: readonly string[] = [], others: readonly string[] = []): string[] => {
+  const out = new Set(others)
+  return keys.filter((key) => !out.has(key))
+}
+
+/**
+ * Take marks back: `before` and `after` are the library on either side of them. Only what they
+ * changed goes back. A chapter that was finished or arrived since then stays as it is, and two
+ * markings can be taken back in any order.
+ */
 export function unmarkChapters(library: Library, seriesId: string, before: Library, after: Library): Library {
-  const read = { ...library.read }
-  if (before.read[seriesId]) read[seriesId] = before.read[seriesId]
-  else delete read[seriesId]
-  const news = before.series.find((entry) => entry.id === seriesId)?.newChapters
+  const [old, marked, now] = [before, after, library].map((state) => state.read[seriesId] ?? [])
+  const left = without(now, without(marked, old))
+  const list = [...left, ...without(without(old, marked), left)]
+  const { [seriesId]: _, ...others } = library.read
+  const [oldNews, news] = [before, after].map((state) => state.series.find((entry) => entry.id === seriesId)?.newChapters)
+  const place = before.progress[seriesId]
   return {
     ...library,
-    read,
-    ...(library.progress[seriesId] === after.progress[seriesId] && before.progress[seriesId]
-      ? { progress: { ...library.progress, [seriesId]: before.progress[seriesId] } } : {}),
-    series: library.series.map((entry) => (entry.id === seriesId && news ? { ...entry, newChapters: news } : entry))
+    read: list.length ? { ...others, [seriesId]: list } : others,
+    ...(place && place !== after.progress[seriesId] && setByMarks.has(library.progress[seriesId]) ? { progress: { ...library.progress, [seriesId]: place } } : {}),
+    series: library.series.map((entry) => (entry.id === seriesId ? withoutReadNews(withMarks(entry, without(oldNews, news)), list) : entry))
   }
 }
