@@ -18,9 +18,12 @@ rmSync(BASE, { recursive: true, force: true })
 /** As long as a chapter can be (NOVEL_LIMITS.blocksPerChapter), with the pauses between its paragraphs. */
 const LONG = 18_600
 const numbers = (count) => Array.from({ length: count }, (_, index) => index + 1)
+/** Web novels are full of lines without a single letter. */
+const withSigns = (chapter) => { chapter.blocks[5] = { k: 'p', t: '“…”' }; return chapter }
 writeChapters(NOVELS, {
   ...Object.fromEntries([1, 2, 3, 4, 5].map((n) => [`ar${n}`, storyChapter({ number: n, count: n === 4 ? 12 : 90, arabic: true, pictures: n === 1 })])),
-  ...Object.fromEntries([1, 2, 3].map((n) => [`en${n}`, storyChapter({ number: n, count: n === 1 ? 180 : 60 })])),
+  ...Object.fromEntries([1, 2].map((n) => [`en${n}`, storyChapter({ number: n, count: n === 1 ? 180 : 60 })])),
+  en3: withSigns(storyChapter({ number: 3 })),
   long1: { ...storyChapter({ number: 1, count: LONG, arabic: true }), title: 'طويل' },
   long2: storyChapter({ number: 2, count: 40, arabic: true }),
   book: storyChapter({ number: 1, count: 700 })
@@ -86,6 +89,30 @@ const barTitle = () => page.textContent('#novel-title')
 const bars = async () => { await page.mouse.move(800, 500); await page.mouse.move(800, 985); await page.waitForTimeout(250) }
 const near = (a, b, room = 2) => Math.abs(a - b) <= room
 const wheel = async (distance, steps = 1) => { await page.mouse.move(800, 500); for (let i = 0; i < steps; i++) { await page.mouse.wheel(0, distance); await page.waitForTimeout(40) } await still() }
+/** Until the line is well inside a paragraph: between two of them the size of the letters decides which one is on top. */
+const inside = async () => { for (let i = 0, { part } = await top(); i < 20 && !(part > 0.15 && part < 0.85); i++) { await wheel(24); ({ part } = await top()) } }
+/**
+ * Reads on step by step like a person, with a look at the place when the text has come to rest and once more when chapters far
+ * above were let go of. Gives back where the text went back, or moved, by itself.
+ */
+const readOn = async (steps, on) => {
+  // Between two chapters there is no paragraph at the line: that is behind the last one.
+  const order = ({ key, n }) => Number(key) * 100_000 + (n || 99_999)
+  const jumps = []
+  let last = await top()
+  let most = 0
+  for (let i = 0; i < steps; i++) {
+    await on()
+    const moved = await top()
+    const before = await page.locator('.novel-chapter').count()
+    await page.waitForTimeout(450)
+    const rested = await top()
+    if (await page.locator('.novel-chapter').count() < before) most++
+    if (order(moved) < order(last) || order(rested) !== order(moved) || (rested.n && !near(rested.y, moved.y))) jumps.push(`${last.key}/${last.n} -> ${moved.key}/${moved.n} -> ${rested.key}/${rested.n}`)
+    last = rested
+  }
+  return { jumps, last, letGo: most }
+}
 
 try {
   await launch()
@@ -289,9 +316,19 @@ try {
   await page.waitForSelector('.novel-chapter[data-chapter="1"]')
   await wheel(-300, 6)
   ok((await top()).key === '1' && await page.evaluate(() => { cancelAnimationFrame(window.__watch); return window.__jumps }) === 0, 'scrolling back up, the chapter before is there again and the text does not jump')
-  await page.keyboard.press('Escape')
-  await page.waitForSelector('[data-testid=novel-work]')
-  ok(await page.locator('[data-testid=novel-work] .chapter-row.is-read [data-chapter="1"]').count() === 1, 'a chapter that was read to its end is marked')
+  // Window by window from the end of one chapter through the next two.
+  await openChapter('light', '1')
+  await press('End')
+  let walk = await readOn(14, () => press('Space'))
+  const jumped = () => (walk.jumps.length ? `, ${walk.jumps.length} jumps: ${walk.jumps[0]}` : '')
+  ok(walk.jumps.length === 0 && walk.last.key === '3' && walk.last.n > 50 && walk.letGo >= 1, `read on with Space through two more chapters, the text never goes back (at ${walk.last.key}/${walk.last.n}, ${walk.letGo} let go of${jumped()})`)
+  await openChapter('gulf', '1')
+  await press('End')
+  walk = await readOn(9, () => wheel(120, 6))
+  ok(walk.jumps.length === 0 && walk.last.key === '2' && walk.letGo >= 1, `nor with the wheel (at ${walk.last.key}/${walk.last.n}, ${walk.letGo} let go of${jumped()})`)
+  await openWork('light')
+  ok(await page.locator('[data-testid=novel-work] .chapter-row.is-read').count() === 3, 'every chapter that was read to its end is marked')
+  await openWork('gulf')
   ok(await page.locator('#bookmarks .chapter-row').count() === 1, 'B keeps a bookmark')
   await page.click('#bookmarks .bookmark-remove')
   ok(await page.locator('#bookmarks').count() === 0, 'and it can be removed')
@@ -359,6 +396,18 @@ try {
   await page.keyboard.press('+')
   await holds('a larger letter in the middle of it')
   await page.keyboard.press('0')
+  // Under a chapter that shrinks by more than there is left to read below.
+  await press('n')
+  await wheel(-300, 2)
+  await page.waitForSelector('.novel-chapter[data-chapter="1"]')
+  await wheel(400, 5)
+  await inside()
+  place = await top()
+  for (let i = 0; i < 3; i++) await page.keyboard.press('-')
+  ok(place.key === '2', 'the long chapter stands above the next one')
+  await holds('smaller letters under a very long chapter')
+  await page.keyboard.press('0')
+  await holds('and the usual ones again')
   since = Date.now()
   await page.keyboard.press('c')
   await page.waitForSelector('#novel-contents-dialog[open] .chapter-row')
@@ -372,7 +421,7 @@ try {
   await shot(page, 'novel-trouble')
   await page.keyboard.press('Escape')
   await page.waitForTimeout(400)
-  ok((await page.evaluate(() => window.mangaShelf.loadLibrary())).library.progress.endless.chapterKey === '1', 'and never takes the place of the last one that opened')
+  ok((await page.evaluate(() => window.mangaShelf.loadLibrary())).library.progress.endless.chapterKey === '2', 'and never takes the place of the last one that opened')
 
   /* ---------- Arabic ---------- */
   await openChapter('light', '1')
@@ -428,6 +477,15 @@ try {
   await press('PageDown', 9)
   for (let i = 0; i < 80 && words() === some; i++) await page.waitForTimeout(100)
   ok(words() > some, 'reading on brings the next part')
+  await page.waitForFunction(() => !document.querySelector('#translate.is-working'), null, { timeout: 30_000 })
+  const resting = asked().length
+  await bars()
+  await page.click('#reader-view')
+  await page.click('#translate-again')
+  await page.waitForSelector('#translate-note[data-note=working]', { timeout: 3000 })
+  for (let i = 0; i < 50 && asked().length < resting + 2; i++) await page.waitForTimeout(100)
+  ok(asked().length >= resting + 2 && asked()[resting].before.length === 0, 'such a chapter can be translated again, from the paragraph on screen on')
+  count = resting
   await openWork('whole')
   await page.waitForTimeout(2500)
   const left = words()
@@ -458,6 +516,13 @@ try {
   await page.click('#translate-note button:has-text("Try again")')
   await page.waitForFunction(() => document.querySelector('.novel-chapter[data-chapter="3"] .novel-title')?.textContent.startsWith('الفصل 3') && !document.querySelector('#translate.is-working'), null, { timeout: 15_000 })
   ok(true, 'and trying again later goes on')
+  const signs = await page.evaluate(() => {
+    const edge = (paragraph) => { const range = document.createRange(); range.selectNodeContents(paragraph); return Math.round(range.getBoundingClientRect().right) }
+    const all = [...document.querySelectorAll('.novel-chapter[data-chapter="3"] .novel-chunk p')]
+    const line = all.find((paragraph) => paragraph.textContent === '“…”')
+    return line && { its: edge(line), others: edge(all[all.indexOf(line) + 1]) }
+  })
+  ok(signs && near(signs.its, signs.others, 12), `a line of nothing but signs begins where the Arabic lines begin (${signs?.its} and ${signs?.others})`)
 
   // Names: shown on the novel's page, corrected there, and corrected in what was translated before.
   await openWork('light')
@@ -471,6 +536,15 @@ try {
   await page.click('[data-testid=novel-work] [data-chapter="1"]')
   await page.waitForFunction(() => document.querySelector('.novel-chunk [data-n="3"]')?.textContent.includes('صعد سليم'), null, { timeout: 8000 })
   ok(true, 'a name corrected there is corrected in chapters that were translated before')
+  const spelled = (name) => page.evaluate((wanted) => [...document.querySelectorAll('.novel-chapter[data-chapter="1"] [data-n]')].filter((entry) => entry.textContent.includes(wanted)).length, name)
+  await press('End')
+  await page.waitForSelector('[data-chapter="2"] .novel-chunk')
+  await page.waitForTimeout(300)
+  const joined = [await spelled('سليم'), await spelled('سالم')]
+  await openChapter('light', '1')
+  await page.waitForTimeout(300)
+  const reopened = [await spelled('سليم'), await spelled('سالم')]
+  ok(joined[0] > 0 && joined[1] === 0 && reopened[0] > 0 && reopened[1] === 0, `and stays corrected when the next chapter joins, and when it is opened again (${joined} and ${reopened})`)
 
   // Kept on disk.
   const sent = asked().length
@@ -601,6 +675,23 @@ try {
   await page.keyboard.press('r')
   await page.waitForTimeout(150)
   ok(await page.locator('[data-testid=voice-keys]').count() === 0 && await page.evaluate(() => window.__now === null && !CSS.highlights.has('novel-spoken')), 'R ends it')
+  // Whoever picks another chapter wants to hear that one.
+  await page.keyboard.press('r')
+  await finish(2)
+  await page.keyboard.press('c')
+  await page.click('#novel-contents-dialog [data-chapter="2"]')
+  await page.waitForFunction(() => document.querySelector('.novel-chapter[data-chapter="2"] .novel-chunk'))
+  await page.waitForTimeout(150)
+  ok((await heard()).at(-1).text.startsWith('الفصل 2') && await page.getAttribute('[data-testid=voice-keys]', 'data-state') === 'playing', 'another chapter from the contents is read aloud from its beginning')
+  await finish(1)
+  await page.keyboard.press('Space')
+  await press('n')
+  const spokenBefore = (await heard()).length
+  ok(await page.getAttribute('[data-testid=voice-keys]', 'data-state') === 'paused' && (await spoken())?.text.startsWith('الفصل 3'), 'while it is paused, N only takes the voice along')
+  await page.keyboard.press('Space')
+  await page.waitForTimeout(80)
+  ok((await heard()).length === spokenBefore + 1 && (await heard()).at(-1).text.startsWith('الفصل 3'), 'and Space goes on there')
+  await page.keyboard.press('r')
   await page.evaluate(() => { document.querySelector('.novel-viewport').scrollTop = 0 })
 
   /* ---------- a novel that is read on a site ---------- */
@@ -618,6 +709,80 @@ try {
   await page.click('#read')
   await page.waitForSelector('.novel-trouble')
   ok(await barTitle() === 'الفصل 3' && await page.locator('.novel-trouble button').count() === 2, `a site that cannot be reached says so (${(await page.textContent('.novel-trouble p')).trim()})`)
+
+  /* ---------- a site that is slow, or does not answer ---------- */
+  /** Answers in place of the site, by chapter: `fail`, or after `delay` ms. They change at any time. */
+  const site = (answers) => app.evaluate(({ ipcMain }, [how, texts]) => {
+    globalThis.__site = how
+    if (globalThis.__asked) return
+    globalThis.__asked = []
+    ipcMain.removeHandler('novel:chapter')
+    ipcMain.handle('novel:chapter', async (_event, { url }) => {
+      const number = Number(url.at(-1))
+      globalThis.__asked.push(number)
+      await new Promise((resolve) => setTimeout(resolve, globalThis.__site[number]?.delay ?? 50))
+      return globalThis.__site[number]?.fail ? { ok: false, error: 'offline', message: 'The site did not answer.' } : { ok: true, value: texts[number] }
+    })
+  }, [answers, Object.fromEntries([1, 2, 3, 4].map((n) => [n, storyChapter({ number: n, count: 40, arabic: true })]))])
+  const times = (number) => app.evaluate((_electron, wanted) => globalThis.__asked.filter((one) => one === wanted).length, number)
+  const openOn = async (key) => {
+    await openWork('site')
+    await page.evaluate(() => { for (const section of document.querySelectorAll('.novel-section')) section.open = true })
+    await page.click(`[data-testid=novel-work] [data-chapter="${key}"]`)
+    await drawn()
+    await still()
+  }
+  const topOf = (key) => page.evaluate((wanted) => Math.round(document.querySelector(`.novel-chapter[data-chapter="${wanted}"]`)?.getBoundingClientRect().top ?? NaN), key)
+  await site({ 3: { fail: true } })
+  await openOn('2')
+  await press('End')
+  await page.waitForSelector('.novel-chapter[data-chapter="3"] .novel-trouble')
+  const end = await top()
+  await press('n')
+  await page.waitForSelector('.novel-chapter[data-chapter="3"] .novel-trouble')
+  ok(near(await topOf('3'), 0) && await barTitle() === label(3) && await times(3) === 2, 'N asks once more for a chapter that did not come, and shows why it is not there')
+  // While the window changes its height, the browser moves the page by itself.
+  const tops = []
+  for (const size of [[1100, 700], [1600, 1000]]) {
+    await app.evaluate(({ BrowserWindow }, [width, height]) => BrowserWindow.getAllWindows()[0].setContentSize(width, height), size)
+    await page.waitForTimeout(300)
+    tops.push(await topOf('3'))
+  }
+  ok(tops.every((y) => near(y, 0)), `its name stays on top in a lower window, and in the usual one again (${tops})`)
+  await openWork('site')
+  await page.waitForTimeout(300)
+  const kept = (await page.evaluate(() => window.mangaShelf.loadLibrary())).library.progress.site
+  ok(kept?.chapterKey === '2' && kept.page === 40 && end.key === '2', `and leaving there keeps the end of the chapter before (${kept?.chapterKey}/${kept?.page})`)
+  await openOn('2')
+  await press('End')
+  await page.waitForSelector('.novel-chapter[data-chapter="3"] .novel-trouble')
+  await site({ 4: { delay: 2500 } })
+  await press('n')
+  await page.waitForSelector('.novel-chapter[data-chapter="3"] .novel-chunk [data-n]')
+  await still()
+  ok(near(await topOf('3'), 0), 'when the site answers again, N opens it')
+  await press('p')
+  await press('PageDown')
+  ok(await barTitle() === label(2) && /[1-9]/.test(await page.textContent('[data-testid=novel-percent]')), 'and the bars go along with the reader back to the chapter before')
+  // A chapter that takes its time, and somebody who thinks better of it.
+  await openOn('3')
+  await press('End')
+  await press('n')
+  ok(near(await topOf('4'), 0) && await page.locator('.novel-chapter[data-chapter="4"] .novel-wait').count() === 1, 'a chapter that is slow shows its name at once')
+  await press('p')
+  await press('PageDown')
+  place = await top()
+  await page.waitForSelector('.novel-chapter[data-chapter="4"] .novel-chunk', { timeout: 6000 })
+  await holds('a slow chapter that arrives after somebody went back')
+  await press('n')
+  ok(near(await topOf('4'), 0) && (await top()).key === '4', 'and N opens it then')
+  // The chapter before does not answer: it is not asked for with every turn of the wheel.
+  await site({ 2: { fail: true } })
+  await page.evaluate(() => window.mangaShelf.loadLibrary())
+  await openOn('3')
+  const wanted = await times(2)
+  for (let i = 0; i < 8; i++) { await wheel(-240); await wheel(120) }
+  ok(await times(2) - wanted === 1, `a chapter above that does not answer is asked for once, not with every turn of the wheel (${await times(2) - wanted})`)
 
   /* ---------- taking a novel out ---------- */
   await openWork('endless')

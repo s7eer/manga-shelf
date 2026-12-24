@@ -77,9 +77,49 @@ export const NAMES: Name[] = [
   ...n('no number', [
     ['Extra', 'none'], ['Extras', 'none'], ['Omake', 'none'], ['Afterword', 'none'], ['Artbook 2020', 'none'], ['Volume Extras', 'none'], ['Vol.30 Omake', 'none'], ['Pilot', 'none'], ['One-shot', 'none'], ['Colored Edition', 'none'], ['Databook 1', 'none']
   ]),
+  // Digits that are glued to letters, volumes behind a title with a number, ranges and halves without a word.
+  ...n('glued and short', [
+    ['JJK12', 12], ['JJK012', 12], ['JJK12.5', 12.5], ['JJK12_final', 12], ['12JJK', 12], ['12th chapter', 12], ['12ar', 12], ['TokyoGhoulRe12', 12], ['ناروتو12', 12], ['ف12', 12], ['ف 12', 12], ['3asq12', 12],
+    ['Prologue_3fa94c', 'none'], ['The Black Swordsman_09bd1e', 'none'], ['Mob Psycho 100 v01', 'volume:1'], ['No.6 v01', 'volume:1'], ['Ranma 1-2 v05', 'volume:5'], ['Ranma ½ v05', 'volume:5'], ['Naruto 012 v02', 12],
+    ['Vol. 1 - 12', 12], ['v2 - 12', 12], ['v01 - 012', 12], ['Vol 1-3', 'volume:1'], ['Volumes 1 - 3', 'volume:1'], ['Christmas 2020', 'none'], ['Jujutsu 3 of 12', 3], ['12-5', 12.5], ['6-9', 6], ['10-15', 10], ['001-010', 1]
+  ]),
+  // Titles with a word in them that also marks extras.
+  ...n('titles like extras', [
+    ['Special A - Ch 12', 12], ['Bonus Stage - Ch 12', 12], ['Prologue of Love - Ch 12', 12], ['Special A 12', 12], ['Special Chapter 2', 2], ['Extra - 5', 5], ['Special_ Chapter 3', 3]
+  ]),
   // Very long names and names Windows had to change.
   ...n('long and odd', [
     [`I Was Reincarnated as the 7th Prince so I Can Take My Time Perfecting My Magical Ability - Chapter 12 - ${'A Very Long Chapter Title That Goes On '.repeat(3).trim()}`, 12],
     ['Re_Zero - Chapter 12', 12], ['Re꞉Zero Chapter 12', 12], ['Chapter 12 – “What？”', 12], ['Chapter\u00a012', 12], ['  Chapter 12  ', 12], ['Chapter 12.', 12], ['Chapter １２', 12], ['100% Chapter 3', 3], ['Chapter 3 - 100 Girlfriends', 3], ['Chapter 3 - Year 2049', 3], ['3 - Year 2049', 3], ['The 100 Girlfriends 12', 12], ['Chapter 12 Part 2', 12.2], ['Chapter 12 (Part 2)', 12.2], ['Chapter 12 pt.2', 12.2], ['Chapter 12 - Part 1', 12.1], ['Part 5 Chapter 12', 12], ['JoJo Part 8 - 012', 12], ['Act 3', 3], ['Stage 12', 12], ['Mission 45', 45], ['Mission_ 45', 45], ['File 12', 12], ['Page.12', 12], ['Night 12', 12], ['Round 12', 12], ['Case 12', 12], ['Quest 12', 12], ['Story 12', 12], ['Scene 12', 12], ['Track 12', 12], ['Lesson 12', 12], ['Phase 12', 12], ['No.12', 12], ['Room 12', 12]
   ])
+]
+
+/** Whole folders: which number counts is often seen only beside the other names. The files stand in the order a person reads them. */
+export interface NamedFolder { what: string; folder: string; files: string[]; numbers: number[] }
+const count = (length: number, name: (n: number) => string, number = (n: number): number => n): Pick<NamedFolder, 'files' | 'numbers'> => {
+  const all = Array.from({ length }, (_, index) => index + 1)
+  return { files: all.map(name), numbers: all.map(number) }
+}
+export const FOLDERS: NamedFolder[] = [
+  { what: 'titles with a number in them', folder: 'Night Train', files: ['1 Departure.cbz', '2 Agent 47.cbz', '3 Room 101.cbz', '4 The End of the Line.cbz', '5 Home.cbz'], numbers: [1, 2, 3, 4, 5] },
+  { what: 'a dot behind the number', folder: 'Hotel', ...count(12, (n) => `${n}. Room ${n + 200}.cbz`) },
+  { what: 'titles that end in a number each', folder: 'Nights', ...count(5, (n) => `${n} Night of ${n + 20}.cbz`) },
+  { what: 'an agent called 007', folder: 'Agents', files: ['08 Paris.cbz', '09 Rome.cbz', '10 Agent 007.cbz'], numbers: [8, 9, 10] },
+  { what: 'a series that begins with a number', folder: 'Comics', ...count(12, (n) => `7 Seeds ${n}.cbz`) },
+  { what: 'such a series with chapter titles', folder: 'Comics', files: ['100 Bullets 1 - The 3 Men.cbz', '100 Bullets 2 - Agent 47.cbz', '100 Bullets 3 - Home.cbz'], numbers: [1, 2, 3] },
+  { what: 'a series called like its folder', folder: '20 Century', ...count(5, (n) => `20 Century ${n}.cbz`) },
+  { what: 'a series that ends in a number', folder: 'Mob', ...count(12, (n) => `Mob Psycho 100 ${n}.cbz`) },
+  { what: 'the part of the series in front', folder: 'JoJo', ...count(12, (n) => `JoJo Part 4 ${n}.pdf`) },
+  { what: 'years in front', folder: 'Batman', ...count(5, (n) => `${2015 + n} Batman ${n}.cbz`) },
+  { what: 'sizes behind', folder: 'Berserk', ...count(5, (n) => `Berserk ${n} 1200x1800.pdf`) },
+  { what: 'one of twelve', folder: 'Jujutsu', ...count(12, (n) => `Jujutsu ${n} of 12.cbz`) },
+  { what: 'letters glued to it', folder: 'Kaisen', ...count(24, (n) => `JJK${n}.pdf`) },
+  { what: 'Arabic letters glued to it', folder: 'مانجا', ...count(12, (n) => `ناروتو${n}.pdf`) },
+  { what: 'a language glued to it', folder: 'Jujutsu', ...count(12, (n) => `${n}ar.pdf`) },
+  { what: 'halves with a dash', folder: 'Berserk', files: ['12.cbz', '12-5.cbz', '13.cbz'], numbers: [12, 12.5, 13] },
+  { what: 'small ranges', folder: 'Berserk', files: ['1-5.pdf', '6-9.pdf', '10-15.pdf'], numbers: [1, 6, 10] },
+  { what: 'volume and chapter with a dash', folder: 'Berserk', files: ['1-1.cbz', '1-2.cbz', '1-10.cbz', '2-1.cbz', '2-2.cbz'], numbers: [1, 1, 1, 2, 2] },
+  { what: 'a volume in front, no word for the chapter', folder: 'Naruto', files: ['Vol. 1 - 1.cbz', 'Vol. 1 - 2.cbz', 'Vol. 2 - 3.cbz', 'Vol. 2 - 4.cbz'], numbers: [1, 2, 3, 4] },
+  { what: 'the same chapter in two formats', folder: 'Night Train', files: ['1 Departure.cbz', '1 Departure.pdf', '2 Agent 47.cbz', '2 Agent 47.pdf', '3 Home.cbz', '3 Home.pdf'], numbers: [1, 1, 2, 2, 3, 3] },
+  { what: 'two ways of naming in one folder', folder: 'Berserk', files: ['1.pdf', '2.pdf', '3.pdf', 'Chapter 4.cbz', 'Ch.5.cbr', 'Berserk 6.zip'], numbers: [1, 2, 3, 4, 5, 6] }
 ]

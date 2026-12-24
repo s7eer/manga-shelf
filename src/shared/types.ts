@@ -203,6 +203,8 @@ export interface ScanResult {
   suggestedKind?: WorkKind
   /** Files in the folder that look like chapters or books but cannot be opened, by name. */
   skipped?: string[]
+  /** How many folders inside were not looked at, because there are too many. */
+  beyond?: number
   /** Made of single files: their folder holds other things too, so it is never scanned as a whole. */
   loose?: boolean
   /** Covers taken out of books and stored already: volume number → file name (as Series.customCovers). */
@@ -709,6 +711,8 @@ export interface MangaShelfApi extends SourceApi, SiteApi {
   /** The names book of a work (shared by its manga and its novel), and correcting a name in it; null takes it out. */
   getWorkNames(work: string): Promise<KnownName[]>
   setWorkName(work: string, name: string, arabic: string | null): Promise<KnownName[]>
+  /** A work got another title: the names in its book go along. */
+  carryWorkNames(from: string, to: string): Promise<void>
   /** Open the page of the Windows settings where voices for reading aloud are added. */
   openSpeechSettings(): void
   loadTranslationSample(): Promise<TranslationSample | null>

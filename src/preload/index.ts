@@ -222,6 +222,7 @@ const api: MangaShelfApi = {
   saveNovelTranslation: (key, translation) => ipcRenderer.invoke('novel:translation-save', key, translation) as Promise<void>,
   getWorkNames: (work) => ipcRenderer.invoke('novel:names', work) as Promise<KnownName[]>,
   setWorkName: (work, name, arabic) => ipcRenderer.invoke('novel:name-set', work, name, arabic) as Promise<KnownName[]>,
+  carryWorkNames: (from, to) => ipcRenderer.invoke('novel:names-carry', from, to) as Promise<void>,
   openSpeechSettings: () => ipcRenderer.send('novel:speech-settings'),
   loadTranslationSample: () => ipcRenderer.invoke('translate:load-sample') as Promise<TranslationSample | null>,
   saveTranslationSample: (sample) => ipcRenderer.invoke('translate:save-sample', sample) as Promise<void>,

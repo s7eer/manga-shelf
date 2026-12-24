@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ComponentProps, type KeyboardEvent } from 'react'
 import { Icon } from '../components/icons'
 import { SeriesTitle } from '../components/common'
+import { keyName } from '../reader/key-name'
 import { ChapterSections } from './ChapterSections'
 
 type Lists = Omit<ComponentProps<typeof ChapterSections>, 'query'>
@@ -30,7 +31,7 @@ export function NovelContents({ open, title, onClose, onOpen, ...lists }: Props)
   }, [open])
   const onKeyDown = (event: KeyboardEvent<HTMLElement>): void => {
     const typing = event.target instanceof HTMLInputElement
-    if (event.key.toLowerCase() === 'c' && !typing && !event.ctrlKey) { event.preventDefault(); ref.current?.close(); return }
+    if (keyName(event).toLowerCase() === 'c' && !typing && !event.ctrlKey) { event.preventDefault(); ref.current?.close(); return }
     const rows = [...(ref.current?.querySelectorAll<HTMLElement>('.chapter-button, .novel-section > summary') ?? [])]
     // Enter in the field opens the first chapter that was found.
     if (event.key === 'Enter' && typing && query.trim()) { event.preventDefault(); rows[0]?.click(); return }

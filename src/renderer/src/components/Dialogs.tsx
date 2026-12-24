@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import type { EditionFolder, EditionFolderStatus, Series } from '../../../shared/types'
 import { normalizeAliases } from '../../../shared/download-folders'
 import { isLoose } from '../../../shared/loose-files'
@@ -132,6 +132,16 @@ export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { ser
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open])
 
+  // The volumes may be looked up anew while the dialog is open. The field follows until somebody types in it:
+  // saved as it was, the old split would come back as one that was typed.
+  const savedMap = series.volumeMap?.join(', ') ?? ''
+  const shownMap = useRef(savedMap)
+  useEffect(() => {
+    const before = shownMap.current
+    shownMap.current = savedMap
+    setMapText((text) => (text === before ? savedMap : text))
+  }, [savedMap])
+
   // A disconnected edition folder must be visible without waiting for a rescan.
   useEffect(() => {
     if (!open) return
@@ -217,6 +227,8 @@ export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { ser
     const editionsChanged = JSON.stringify(cleaned) !== JSON.stringify(previous)
     const aliases = normalizeAliases(aliasesText.split(',')).filter((alias) => alias.toLowerCase() !== title.trim().toLowerCase())
     const mapChanged = JSON.stringify(volumeMap) !== JSON.stringify(series.volumeMap)
+    // Before the new title is shown: how names are written in Arabic is kept under the title.
+    if (title.trim() && title.trim() !== series.title && hasBackend()) await window.mangaShelf.carryWorkNames(series.title, title.trim()).catch(() => undefined)
     updateSeries(series.id, {
       title: title.trim() || series.title,
       volumeMap,

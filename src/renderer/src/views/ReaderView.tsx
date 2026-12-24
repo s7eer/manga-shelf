@@ -83,6 +83,11 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
     const same = left?.chapterKey === route.chapterKey && left.variant === variant
     return { chapter: route.chapterKey, page: Math.max(1, route.page), share: same ? shareLeft(left, route.page) : undefined }
   })
+  /**
+   * Chapters that are read from their start, or from where they were opened: their end makes them read. One that was
+   * entered at its end, on the way back, was only looked into. AniList is told of it, and never takes a chapter back.
+   */
+  const [begun] = useState(() => new Set([route.chapterKey]))
   const [sizeTick, setSizeTick] = useState(0)
   const [flip, setFlip] = useState<FlipSpec | null>(null)
   const [renderError, setRenderError] = useState<string | null>(null)
@@ -283,14 +288,17 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
   }, [info, stepIndex, steps, layoutFor, mode, deciding, nextChapter?.key])
 
   /* ---------- progress and read marks ---------- */
+  /** On the way to the last page: which one that is, is known in a moment. */
+  const toItsEnd = pos === -1
   useEffect(() => {
     // Never record progress for a chapter whose file has not actually opened:
     // a deleted/locked file must not replace "Chapter 4, page 40" with page 1.
-    if (!series || !info || !info.opened || error || !step || downwards || deciding) return
+    if (!series || !info || !info.opened || error || !step || downwards || deciding || toItsEnd) return
     const page = step.pages.length ? Math.max(...step.pages) : info.pageCount
     setProgress(series.id, { chapterKey, page, variant })
-    if (step.end || step.pages.includes(info.pageCount)) markRead(series.id, chapterKey)
-  }, [series?.id, info, step, chapterKey, variant, downwards, deciding, error]) // eslint-disable-line react-hooks/exhaustive-deps
+    if (step === steps[0]) begun.add(chapterKey)
+    if (begun.has(chapterKey) && (step.end || step.pages.includes(info.pageCount))) markRead(series.id, chapterKey)
+  }, [series?.id, info, step, chapterKey, variant, downwards, deciding, error, toItsEnd]) // eslint-disable-line react-hooks/exhaustive-deps
 
   /* ---------- the place in a strip ---------- */
   /** Editions picked in this sitting; another chapter shows the one last chosen for it. */
@@ -330,6 +338,8 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
     setVariant(editionOf(key))
     setPos(page)
     setStripStart({ chapter: key, page })
+    begun.clear()
+    if (page !== -1) begun.add(key)
   }, [series]) // eslint-disable-line react-hooks/exhaustive-deps
   const goChapter = useCallback((delta: 1 | -1, where: 'first' | 'last' = 'first') => {
     const target = chapters[chapterIndex + delta]
@@ -588,7 +598,7 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
             start={stripStart} viewport={viewportRef} apiRef={strip} available={available} view={view}
             nextOf={(key) => chapters[chapters.findIndex((entry) => entry.key === key) + 1]?.key ?? null}
             previousOf={(key) => chapters[chapters.findIndex((entry) => entry.key === key) - 1]?.key ?? null}
-            onPlace={onPlace} onThrough={through.set} onRead={(key) => markRead(series.id, key)}
+            onPlace={onPlace} onThrough={through.set} begun={begun} onRead={(key) => markRead(series.id, key)}
             onScrolled={chrome.scrolled}
             onBefore={() => goChapter(-1, 'last')}
             end={<><p className="eyebrow">End of chapter</p><p className="micro">You reached the end of the series.</p></>}

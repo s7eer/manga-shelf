@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { novelRefKey } from '../../../shared/novel'
 import type { TranslatorId, TranslatorState, TranslatorStatus } from '../../../shared/translate'
 import { hasBackend } from '../state/library'
@@ -58,15 +58,23 @@ export function useNovelArabic({ flow, item, series, work, n, percent }: Options
     return now
   }, [])
 
-  const start = useCallback(async () => {
+  const starts = useRef(0)
+  /** Somebody wanted the chapter made again, and has to sign in first. */
+  const wantsAgain = useRef(false)
+  const start = useCallback(async (afresh = false) => {
     if (!item || !laid || already || !hasBackend()) return
+    const turn = ++starts.current
     novelArabic.clearFailure(item.id)
     setOpen('working')
     const now = await ask()
-    if (now.states[now.chosen] !== 'ready') { setOpen('setup'); return }
+    const ready = now.states[now.chosen] === 'ready'
+    wantsAgain.current = afresh && !ready
+    if (!ready) { setOpen('setup'); return }
     novelArabic.show(true)
-    await novelArabic.translate({ ref: item.ref, laid, work, chapter: item.chapter.label, translator: now.chosen })
-    setOpen((note) => (note === 'working' ? null : note))
+    const job = { ref: item.ref, laid, work, chapter: item.chapter.label, translator: now.chosen }
+    await (afresh ? novelArabic.again(job) : novelArabic.translate(job))
+    // Made again, the chapter ends the start before this one, whose note this is not.
+    if (turn === starts.current) setOpen((note) => (note === 'working' ? null : note))
   }, [item?.id, laid, already, work, ask]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const complete = chapter.need > 0 && chapter.done >= chapter.need
@@ -122,8 +130,8 @@ export function useNovelArabic({ flow, item, series, work, n, percent }: Options
     status: status && needsSetup ? { ...status, states: { ...status.states, [status.chosen]: failure!.reason as TranslatorState } } : status,
     press,
     stop: () => { novelArabic.stop(); setOpen(null) },
-    again: () => { if (item && laid) { novelArabic.forget(item.ref, laid); void start() } },
-    recheck: () => { void start() },
+    again: () => { void start(true) },
+    recheck: () => { void start(wantsAgain.current) },
     // Only the choice changes; nothing is sent until the reader asks for it.
     choose: (id: TranslatorId) => {
       void window.mangaShelf.chooseTranslator(id).then(() => {

@@ -10,6 +10,8 @@ export interface ReadAloud {
   toSentence(): void
   /** The person is moving through the text by hand. */
   leave(): void
+  /** The person went to another chapter: they want to hear that one. */
+  toChapter(key: string): void
   step(step: 1 | -1): void
   /** From the paragraph on top, or stop. */
   toggle(): void
@@ -85,6 +87,13 @@ export function useReadAloud({ voice, column, viewport, named, version, arabic }
     away: on && away,
     toSentence: () => follow(true),
     leave: () => setAway(true),
+    toChapter(key) {
+      if (!on) return
+      setAway(false)
+      // What went wrong with the voice was about the text they left.
+      if (voice.trouble) voice.stop()
+      else voice.go(key)
+    },
     step(step) { setAway(false); voice.step(step) },
     toggle() {
       if (on) { voice.stop(); return }

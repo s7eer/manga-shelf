@@ -26,6 +26,8 @@
 .hero h1 { font: 400 var(--t-title)/1 var(--display); letter-spacing: -.012em; margin-block: var(--s3) var(--s3); text-wrap: balance; overflow-wrap: anywhere; }
 .hero.is-reading h1 { font-size: var(--t-hero); }
 .hero.has-long-title h1 { font-size: var(--t-title); }
+/* The tails of Arabic letters hang far below the line, into the words under the title. */
+.hero h1 .script-rtl { line-height: 1.35; }
 .accent { color: inherit; }
 .hero-details { color: var(--soft); font-size: var(--t-plate); }
 .hero-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3) var(--s5); margin-block-start: var(--s5); }

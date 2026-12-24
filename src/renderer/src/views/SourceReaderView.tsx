@@ -109,6 +109,11 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, fullscr
     const same = !!left && series?.chapters.find((entry) => entry.key === left.chapterKey)?.file === chapterUrl
     return { chapter: chapterUrl, page: page === -1 ? -1 : Math.max(1, page), share: same ? shareLeft(left, page) : undefined }
   })
+  /**
+   * Chapters that are read from their start, or from where they were opened: their end makes them read. One that was
+   * entered at its end, on the way back, was only looked into. AniList is told of it, and never takes a chapter back.
+   */
+  const [begun] = useState(() => new Set(page === -1 ? [] : [chapterUrl]))
   const [flip, setFlip] = useState<FlipSpec | null>(null)
   /** Pages whose picture did not load, by chapter: in a strip there are two of them at times. */
   const [failures, setFailures] = useState<{ chapter: string; page: number }[]>([])
@@ -167,8 +172,9 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, fullscr
   useEffect(() => {
     if (!seriesId || !savedKey || !opened || pos === -1 || downwards) return
     setProgress(seriesId, { chapterKey: savedKey, page: reachedPage, variant: null })
-    if (finished) markRead(seriesId, savedKey)
-  }, [seriesId, savedKey, opened, reachedPage, finished, pos, downwards, setProgress, markRead])
+    if (stepIndex === 0) begun.add(chapterUrl)
+    if (finished && begun.has(chapterUrl)) markRead(seriesId, savedKey)
+  }, [seriesId, savedKey, chapterUrl, opened, reachedPage, stepIndex, finished, pos, downwards, begun, setProgress, markRead])
 
   /* ---------- the place in a strip ---------- */
   const keyOf = (url: string): string | undefined => libraryChapter(series, chapters?.find((entry) => entry.url === url))?.key
@@ -264,8 +270,10 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, fullscr
     setRetryToken(0)
     setPos(at)
     setStripStart({ chapter: url, page: at })
+    begun.clear()
+    if (at !== -1) begun.add(url)
     replace({ name: 'source-reader', sourceId, mangaUrl, chapterUrl: url, page: at })
-  }, [replace, sourceId, mangaUrl])
+  }, [begun, replace, sourceId, mangaUrl])
   const goChapter = useCallback((delta: 1 | -1, where: 'first' | 'last' = 'first') => {
     const target = delta > 0 ? next : previous
     if (target) openChapter(target.url, where === 'last' ? -1 : 1)
@@ -499,7 +507,7 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, fullscr
             start={stripStart} viewport={viewportRef} apiRef={strip} available={available} view={view}
             nextOf={(url) => (chapters && nextChapter(chapters, url)?.url) ?? null}
             previousOf={(url) => (chapters && previousChapter(chapters, url)?.url) ?? null}
-            onPlace={onPlace} onThrough={through.set} onRead={markEnded}
+            onPlace={onPlace} onThrough={through.set} begun={begun} onRead={markEnded}
             onScrolled={chrome.scrolled}
             onBefore={() => goChapter(-1, 'last')}
             end={<><p className="eyebrow">End of chapter</p><p className="micro">{chapters ? 'This is the newest chapter on the site.' : 'End of chapter.'}</p></>}

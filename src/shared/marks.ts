@@ -51,6 +51,7 @@ const without = (keys: readonly string[] = [], others: readonly string[] = []): 
  * markings can be taken back in any order.
  */
 export function unmarkChapters(library: Library, seriesId: string, before: Library, after: Library): Library {
+  if (!library.series.some(({ id }) => id === seriesId)) return library
   const [old, marked, now] = [before, after, library].map((state) => state.read[seriesId] ?? [])
   const left = without(now, without(marked, old))
   const list = [...left, ...without(without(old, marked), left)]

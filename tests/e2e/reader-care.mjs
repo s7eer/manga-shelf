@@ -125,6 +125,44 @@ part('marks', async () => {
   ok(before.title === 'Chapter 10' && library.read.join() === '9', `a chapter left with N before its end is not read (${library.read.join()})`)
 })
 
+part('back', async () => {
+  const { page, kept } = await open([work('book', 'Real Book', 3, BOOK), work('peek', 'Peek', 3, STRIP)], { at: { chapterKey: '2' } })
+  const on = async (chapter, pages) => { await page.waitForFunction(([title, wanted]) => document.querySelector('#reader-title')?.textContent === title && document.querySelector('#spread')?.dataset.pages === wanted && !document.querySelector('.flip-leaf'), [`Chapter ${chapter}`, pages], { timeout: 8000 }); await nap(250) }
+  await on(2, '1,2')
+  await page.mouse.move(750, 420)
+  await wheel(page, -1)
+  await on(1, '9')
+  let library = await kept()
+  ok(library.progress.chapterKey === '1' && library.read.length === 0, `one notch back from the first pages shows the end of the chapter before, and that is not reading it (${library.read.join()})`)
+  await page.keyboard.press('ArrowLeft')
+  await on(2, '1,2')
+  ok((await kept()).read.length === 0, 'nor is going on from there')
+  await page.keyboard.press('p')
+  await on(1, '1,2')
+  for (const pages of ['3,4', '5,6', '7,8', '9']) { await wheel(page, 1); await on(1, pages) }
+  library = await kept()
+  ok(library.read.join() === '1', `turned from its first pages to its last it is read (${library.read.join()})`)
+  // Begun in the strip and finished in pages.
+  await page.keyboard.press('Escape')
+  await page.click('#home')
+  await page.click('.series-card:has-text("Peek")')
+  await page.click('[data-chapter="1"]')
+  await page.waitForSelector('.vertical-pages.is-strip')
+  await shown(page)
+  await page.keyboard.press('End')
+  await settled(page)
+  await wheel(page, 14)
+  await settled(page)
+  ok((await look(page)).title === 'Chapter 2', 'a strip goes on into chapter 2')
+  await page.click('button[title="Spread"]')
+  await page.waitForSelector('#spread')
+  await shown(page)
+  await page.keyboard.press('End')
+  await nap(500)
+  library = await kept('peek')
+  ok(library.read.join() === '1,2', `begun in the strip and ended in pages, chapter 2 is read as well (${library.read.join()})`)
+})
+
 /* ---------- going somewhere else while a turn waits for its pages ---------- */
 part('jump', async () => {
   const { page, kept } = await open([work('jump', 'Jump', 3, BOOK)], { at: { chapterKey: '1' } })
@@ -399,7 +437,7 @@ part('pdf', async () => {
 /* ---------- from a site ---------- */
 const NAMES = { 1: 'فالكونيا', 2: 'خيال', 3: 'المحارب الذي لا يموت أبداً مهما طال الطريق وابتعدت النهاية عنه', 4: 'Rain', 5: '' }
 const scans = {
-  'river-b': Object.fromEntries(range(1, 6).map((n) => [n, [...STRIP, ...STRIP]])),
+  ...Object.fromEntries(['river-b', 'river-e'].map((slug) => [slug, Object.fromEntries(range(1, 6).map((n) => [n, [...STRIP, ...STRIP]]))])),
   'paper-c': Object.fromEntries(range(1, 9).map((n) => [n, BOOK])),
   'notice-d': { 1: [[800, 2392], ...range(1, 9).map(() => [800, 1160])], 2: BOOK }
 }
@@ -410,10 +448,11 @@ const server = createServer((request, response) => {
   const png = (picture) => { response.writeHead(200, { 'content-type': 'image/png' }); response.end(picture) }
   if (pathname.startsWith('/covers/')) return png(grey(200, 300))
   const scan = /^\/scans\/([\w-]+)\/(\d+)\/(\d+)\.png$/.exec(pathname)
-  if (scan) return void setTimeout(() => png(grey(...scans[scan[1]][scan[2]][scan[3] - 1])), scan[1] === 'river-b' ? 400 : 60)
+  if (scan) return void setTimeout(() => png(grey(...scans[scan[1]][scan[2]][scan[3] - 1])), scan[1].startsWith('river') ? 400 : 60)
   const [, , slug, chapter] = pathname.split('/')
   if (pathname === '/') return html([...Object.keys(scans), ...range(1, 9).map((n) => `other-${n}`)].map((work) => `<div><a href="/comic/${work}/"><img src="/covers/${work}.png" alt="${work}"></a><h3><a href="/comic/${work}/">${work}</a></h3></div>`).join(''))
   if (!scans[slug]) { response.writeHead(404); return response.end() }
+  if (!chapter && server.slow) return void setTimeout(() => response.destroy(), server.slow)
   if (chapter) return html(`<h1>${slug}</h1><div>${scans[slug][chapter.replace('chapter-', '')].map((_, index) => `<p><img src="/scans/${slug}/${chapter.replace('chapter-', '')}/${index + 1}.png"></p>`).join('')}</div>`)
   return html(`<div><img src="/covers/${slug}.png" alt="${slug}"><h1>${slug}</h1></div><ul>${Object.keys(scans[slug]).reverse().map((n) => `<li><a href="/comic/${slug}/chapter-${n}/">Chapter ${n}${slug === 'paper-c' && NAMES[n] ? ` - ${NAMES[n]}` : ''}</a></li>`).join('')}</ul>`)
 })
@@ -433,53 +472,76 @@ async function visit(slug, chapter) {
   return opened
 }
 
-part('up', async () => {
-  const { page } = await visit('river-b', 5)
+/** On every frame: the shape of each picture in the window against its own, and whether a box waits for its real height. */
+const watch = (page) => page.evaluate(() => {
+  window.__bent = []
+  window.__waited = 0
+  const root = document.querySelector('.reader-viewport')
+  const tick = () => {
+    const view = root.getBoundingClientRect()
+    if (root.querySelector('.vpage-sheet[style*="height"]')) window.__waited++
+    for (const image of root.querySelectorAll('.vpage img.source-reader-image')) {
+      if (!image.complete || !image.naturalWidth) continue
+      const { top, bottom, width, height } = image.getBoundingClientRect()
+      if (bottom < view.top + 20 || top > view.bottom - 20) continue
+      const own = image.naturalHeight / image.naturalWidth
+      const stretch = getComputedStyle(image).objectFit === 'fill' ? height / width / own : 1
+      if (Math.abs(stretch - 1) > 0.02) window.__bent.push(`${image.closest('[data-chapter]').getAttribute('aria-label')} page ${image.dataset.page} x${stretch.toFixed(2)}`)
+    }
+    requestAnimationFrame(tick)
+  }
+  tick()
+})
+const bent = async (page, label) => {
+  const frames = await page.evaluate(() => window.__bent.splice(0))
+  ok(!frames.length, `${label} (${frames.length} frames${frames.length ? `: ${[...new Set(frames)].slice(0, 4).join('; ')}` : ''})`)
+}
+/** What lies on the reading line: the picture, and how far above its foot the line is, in the picture's own rows. */
+const onLine = (page) => page.evaluate(() => {
+  const root = document.querySelector('.reader-viewport')
+  const y = root.getBoundingClientRect().top + root.clientHeight * 0.35
+  for (const image of document.querySelectorAll('.vpage img.source-reader-image')) {
+    const box = image.closest('.vpage').getBoundingClientRect(), at = image.getBoundingClientRect()
+    if (box.top <= y && box.bottom > y && image.naturalWidth) return { page: `${image.closest('[data-chapter]').getAttribute('aria-label')}, page ${image.dataset.page}`, foot: (at.bottom - y) * image.naturalWidth / at.width }
+  }
+  return null
+})
+const strip = async (slug, chapter) => {
+  const { page } = await visit(slug, chapter)
   await page.waitForSelector('.vertical-pages.is-strip', { timeout: 15000 })
   await shown(page)
   await settled(page, 900)
   await page.mouse.move(750, 420)
   await wheel(page, 3)
   await settled(page, 600)
-  // On every frame: the shape of each picture in the window against its own, and whether what is read jumps.
-  await page.evaluate(() => {
-    window.__bent = []
-    const root = document.querySelector('.reader-viewport')
-    const tick = () => {
-      const view = root.getBoundingClientRect()
-      for (const image of root.querySelectorAll('.vpage img.source-reader-image')) {
-        if (!image.complete || !image.naturalWidth) continue
-        const { top, bottom, width, height } = image.getBoundingClientRect()
-        const drawn = getComputedStyle(image).objectFit === 'fill' ? height / width : image.naturalHeight / image.naturalWidth
-        if (bottom < view.top + 20 || top > view.bottom - 20) continue
-        const stretch = drawn / (image.naturalHeight / image.naturalWidth)
-        if (Math.abs(stretch - 1) > 0.02) window.__bent.push(`${image.closest('[data-chapter]').getAttribute('aria-label')} page ${image.dataset.page} x${stretch.toFixed(2)}`)
-      }
-      window.__watch = requestAnimationFrame(tick)
-    }
-    tick()
-  })
-  const bent = async (label) => {
-    const frames = await page.evaluate(() => window.__bent.splice(0))
-    ok(!frames.length, `${label} (${frames.length} frames${frames.length ? `: ${[...new Set(frames)].slice(0, 4).join('; ')}` : ''})`)
-  }
+  await watch(page)
+  return page
+}
+
+// Up into chapters whose pictures are still on their way, and nobody knows how high they are.
+part('up', async () => {
+  let page = await strip('river-b', 5)
   await page.keyboard.down('ArrowUp')
   await nap(6500)
   await shot(page, 'reader-care-up')
   await page.keyboard.up('ArrowUp')
   await settled(page, 900)
-  await bent('pictures keep their shape while Up is held through pages that are still loading')
+  await bent(page, 'pictures keep their shape while Up is held through pages that are still loading')
   ok(['Chapter 3', 'Chapter 4'].includes((await look(page)).title), `it went up into the chapters before (${(await look(page)).title})`)
-  for (let burst = 0; burst < 10; burst++) { await wheel(page, -5, 60); await nap(150) }
+  await running.close()
+  page = await strip('river-e', 5)
+  await wheel(page, -110, 40)
   await shot(page, 'reader-care-up-wheel')
-  const line = () => page.evaluate(() => { const root = document.querySelector('.reader-viewport'); const y = root.getBoundingClientRect().top + root.clientHeight * 0.35; for (const image of document.querySelectorAll('.vpage img.source-reader-image')) { const box = image.closest('.vpage').getBoundingClientRect(); const at = image.getBoundingClientRect(); if (box.top <= y && box.bottom > y) return { page: `${image.closest('[data-chapter]').getAttribute('aria-label')} ${image.dataset.page}`, row: image.naturalWidth ? (y - at.top) * image.naturalWidth / at.width : null, foot: image.naturalWidth ? (at.bottom - y) * image.naturalWidth / at.width : null } } return null })
-  // The wheel's last movement ends by itself; then what waited is laid anew, and what is read stays where it is.
-  let moving = await line(), seen = 0
-  for (let i = 0; i < 60; i++) { await nap(16); const now = await line(); if (moving && now && moving.page === now.page && moving.foot === now.foot) { if (++seen > 2) break } else seen = 0; moving = now }
+  // The wheel's last movement ends by itself. A moment later what waited is laid anew, and what is read stays where it is.
+  let moving = null, same = 0
+  for (let i = 0; i < 60 && same < 3; i++) { await nap(12); const now = await onLine(page); same = now && moving?.page === now.page && moving.foot === now.foot ? same + 1 : 0; moving = now }
+  const waited = await page.evaluate(() => !!document.querySelector('.vpage-sheet[style*="height"]'))
   await settled(page, 900)
-  const rests = await line()
-  ok(moving?.foot != null && rests && moving.page === rests.page && Math.abs(moving.foot - rests.foot) < 3, `what is on the reading line stays when the pages above get their own height (${moving?.page}, ${moving?.foot?.toFixed(0)} and ${rests?.foot?.toFixed(0)} from its foot)`)
-  await bent('and while the wheel goes up')
+  const rests = await onLine(page)
+  ok(await page.evaluate(() => window.__waited) > 20, `pages above wait with their height while the wheel moves (${await page.evaluate(() => window.__waited)} frames)`)
+  await bent(page, 'and show their pictures in their own shape')
+  ok(waited && moving && rests?.page === moving.page && Math.abs(moving.foot - rests.foot) < 3, `when they get it, what is read stays on its line (${moving?.page}, ${moving?.foot.toFixed(0)} and ${rests?.foot.toFixed(0)} rows above its foot)`)
+  ok(await page.evaluate(() => !document.querySelector('.vpage-sheet[style*="height"]')), 'and none waits any more')
 })
 
 part('site', async () => {
@@ -524,6 +586,21 @@ part('site', async () => {
   ok(Object.values(file().progress)[0].chapterKey === '3', 'Try again opens that chapter')
 })
 
+part('slow', async () => {
+  const address = 'https://fake-site.com/comic/paper-c/'
+  const known = {
+    id: 'paper', title: 'Paper', rootPath: address, volumeMap: null, spreadOffset: false, readingDirection: 'rtl', addedAt: Date.now(),
+    web: { sourceId: 'custom:fake-site.com', url: address, thumbnail: null, shelved: true, checkedAt: Date.now() },
+    chapters: range(1, 9).map((n) => ({ key: String(n), number: n, label: `Chapter ${n}`, file: `${address}chapter-${n}/`, variants: [] }))
+  }
+  server.slow = 9000
+  const { page } = await open([known], { at: { chapterKey: '2' }, ...site })
+  ok(await page.locator('#reader-chapters').count() === 1, 'while the site is slow to list its chapters, the list the library has is there')
+  await page.keyboard.press('n')
+  await page.waitForFunction(() => document.querySelector('#source-reader-title')?.textContent === 'Chapter 3', null, { timeout: 3000 }).catch(() => {})
+  ok((await look(page)).title === 'Chapter 3', 'and N goes on by it')
+})
+
 part('notice', async () => {
   const { page, file } = await visit('notice-d', 1)
   await shown(page)
@@ -537,6 +614,7 @@ for (const [name, run] of parts) {
   if (wanted.length && !wanted.includes(name)) continue
   try { await run() } catch (error) { ok(false, `${name} stopped: ${String(error.message).split('\n').slice(0, 3).join(' ')}`) }
   server.down = false
+  server.slow = 0
   await running?.close().catch(() => {})
   running = null
 }

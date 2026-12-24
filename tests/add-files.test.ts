@@ -37,15 +37,24 @@ describe('chosen folders', () => {
     const root = lay(['Berserk/ch1.cbz', 'Berserk/ch2.cbz', 'Naruto/Chapter 1/', 'Naruto/Chapter 2/', 'Novels/Overlord v01.txt'])
     writeFileSync(join(root, 'Novels', 'Overlord v01.txt'), 'words and words '.repeat(400))
     expect(says(await scanChosen([join(root, 'Berserk')], covers))).toEqual([['Berserk', ['Chapter 1', 'Chapter 2'], 'comic']])
-    expect(says(await scanChosen([root], covers))).toEqual([['Berserk', ['Chapter 1', 'Chapter 2'], 'comic'], ['Naruto', ['Chapter 1', 'Chapter 2'], 'comic'], ['Novels', ['The whole book'], 'novel']])
+    expect(says(await scanChosen([root], covers))).toEqual([['Berserk', ['Chapter 1', 'Chapter 2'], 'comic'], ['Naruto', ['Chapter 1', 'Chapter 2'], 'comic'], ['Overlord', ['The whole book'], 'novel']])
     const wrapped = lay(['Berserk (from the net)/Berserk/ch1.cbz', 'Berserk (from the net)/Berserk/ch2.cbz'])
     const [scan] = await scanChosen([join(wrapped, 'Berserk (from the net)')], covers)
     expect([scan.folderName, scan.rootPath, scan.chapters[0].file, scan.loose]).toEqual(['Berserk', join(wrapped, 'Berserk (from the net)', 'Berserk'), 'ch1.cbz', undefined])
   })
 
+  it('a novel beside the manga of the same story is offered too', async () => {
+    const root = lay({ 'Overlord/Chapter 1.cbz': 'x', 'Overlord/Chapter 2.cbz': 'x', 'Overlord/Overlord LN v01.epub': book('Overlord, Vol. 1'), 'Overlord/Overlord LN v02.epub': book('Overlord, Vol. 2'), 'Overlord/other.mobi': 'x' })
+    const scans = await scanChosen([join(root, 'Overlord')], covers)
+    expect(says(scans)).toEqual([['Overlord', ['Chapter 1', 'Chapter 2'], 'comic'], ['Overlord LN', Array(2).fill(['Chapter 1', 'Chapter 2', 'Chapter 3']).flat(), 'novel']])
+    expect(scans.flatMap((scan) => scan.skipped ?? [])).toEqual(['other.mobi'])
+    // Looked at alone, as after a change in it, the folder is the manga.
+    expect((await scanFolder(join(root, 'Overlord'))).chapters).toHaveLength(2)
+  })
+
   it('says what is in a folder that has nothing to read', async () => {
-    const [scan] = await scanChosen([lay(['a.mobi', 'b.azw3'])], covers)
-    expect([scan.chapters.length, scan.skipped?.sort()]).toEqual([0, ['a.mobi', 'b.azw3']])
+    const [scan] = await scanChosen([lay(['a.mobi', 'b.azw3', 'Chapter 1.tar.gz', 'notes.html'])], covers)
+    expect([scan.chapters.length, scan.skipped?.sort()]).toEqual([0, ['Chapter 1.tar.gz', 'a.mobi', 'b.azw3']])
   })
 })
 
@@ -57,6 +66,12 @@ describe('chosen files', () => {
     expect(scans.every((scan) => scan.loose && scan.rootPath === root)).toBe(true)
     expect(scans[0].chapters[0].absolutePath).toBe(join(root, 'One Piece 1100.cbz'))
     expect(scans[0].skipped).toEqual(['song.mp3'])
+  })
+
+  it('belong together when only the number in front differs, or the letters it is glued to are the same', async () => {
+    const root = lay(['1 Departure.cbz', '2 Agent 47.cbz', '3 Room 101.cbz', 'JJK1.pdf', 'JJK2.pdf', 'JJK10.pdf'])
+    const scans = await scanChosen(['1 Departure.cbz', '2 Agent 47.cbz', '3 Room 101.cbz', 'JJK1.pdf', 'JJK2.pdf', 'JJK10.pdf'].map((name) => join(root, name)), covers)
+    expect(says(scans)).toEqual([[`case-${count}`, ['Chapter 1', 'Chapter 2', 'Chapter 3'], 'comic'], ['JJK', ['Chapter 1', 'Chapter 2', 'Chapter 10'], 'comic']])
   })
 
   it('books become a novel with a volume for each, their covers kept', async () => {
@@ -78,6 +93,18 @@ describe('chosen files', () => {
     const [scan] = await scanChosen([join(root, 'Some Chapter 7', '001.png'), join(root, 'Some Chapter 7', '002.png')], covers)
     expect([scan.chapters.length, scan.chapters[0].kind, scan.chapters[0].absolutePath, scan.chapters[0].number]).toEqual([1, 'images', join(root, 'Some Chapter 7'), 7])
   })
+})
+
+it('auto-import brings every series of a folder that holds several, each once', async () => {
+  const inbox = lay(['MangaDex (EN)/Naruto/Chapter 1.cbz', 'MangaDex (EN)/Bleach/Chapter 1.cbz', 'Berserk/Berserk/Chapter 1.cbz', 'Plain/Chapter 1.cbz'])
+  const seen: string[] = []
+  let known: string[] = []
+  const importer = new AutoImporter({ isInLibrary: () => false, scan: (path) => scanChosen([path], covers), known: () => known, saveKnown: (names) => { known = names }, onImport: (scan) => seen.push(scan.folderName), debounceMs: 60_000, pollMs: 3_600_000 })
+  importer.start(inbox)
+  await importer.sweep()
+  await importer.sweep()
+  importer.stop()
+  expect(seen.sort()).toEqual(['Berserk', 'Bleach', 'Naruto', 'Plain'])
 })
 
 it('auto-import waits until a folder of loose pictures stays the same', async () => {

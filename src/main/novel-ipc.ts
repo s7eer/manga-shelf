@@ -21,6 +21,8 @@ export interface NovelParts {
   /** The names book of a work: read it, and correct a name (null takes it out). */
   names(work: unknown): Promise<KnownName[]>
   setName(work: unknown, name: unknown, arabic: unknown): Promise<KnownName[]>
+  /** The work has another title from now on: its names go along. */
+  carryNames(from: unknown, to: unknown): Promise<void>
   /** Opens the page of the Windows settings where voices are added, and nothing else. */
   openSpeechSettings(): void
 }
@@ -56,6 +58,7 @@ export function registerNovelIpc(ipcMain: IpcMain, parts: () => NovelParts): voi
   })
   ipcMain.handle('novel:names', (_event, work: unknown) => parts().names(work))
   ipcMain.handle('novel:name-set', (_event, work: unknown, name: unknown, arabic: unknown) => parts().setName(work, name, arabic))
+  ipcMain.handle('novel:names-carry', (_event, from: unknown, to: unknown) => parts().carryNames(from, to))
   // No address comes from the page: this channel opens one place only.
   ipcMain.on('novel:speech-settings', () => parts().openSpeechSettings())
 }

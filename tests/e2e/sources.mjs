@@ -166,7 +166,7 @@ writeFileSync(join(drop, 'ch1.cbz'), makeZip([{ name: '1.png', data: makePng(600
 renameSync(drop, join(INBOX, 'Drop Series'))
 await page.waitForSelector('[data-testid=notice]', { timeout: 15000 }).catch(() => {})
 const notice = await page.locator('[data-testid=notice]').allTextContents()
-ok(notice.includes('Added: Drop Series'), `notice: ${JSON.stringify(notice)}`)
+ok(notice.some((text) => text.startsWith('Added: Drop Series')), `notice: ${JSON.stringify(notice)}`)
 await page.waitForTimeout(600)
 const cards = await page.locator('.series-card').count()
 ok(cards === 2, `library has the dropped series (${cards} cards)`)

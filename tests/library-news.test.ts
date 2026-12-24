@@ -174,6 +174,9 @@ describe('marking chapters by hand', () => {
     // The marked chapter was read to its end meanwhile, page by page: that is no mark of ours to take back twice.
     const cleared = markChapters(library, 'work', ['2'], false)
     expect(unmarkChapters(cleared, 'work', library, cleared).read).toEqual(library.read)
+    // The work itself was removed meanwhile.
+    const without = { ...cleared, series: [], read: {} }
+    expect(unmarkChapters(without, 'work', library, cleared)).toBe(without)
   })
 
   it('can be taken back twice, whichever notice is pressed first', () => {

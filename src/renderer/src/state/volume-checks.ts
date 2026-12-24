@@ -2,6 +2,7 @@
  * Volumes that were settled too early are looked up again. A downloader brings a series chapter by
  * chapter, and versions up to 1.9.3 kept the split that fitted the first two. Quiet: once after the
  * start, a few works, each once a week, and never where the person typed the volumes or took a change back.
+ * A start without a network is no look at all: the next one asks.
  */
 import { useEffect, useRef, type RefObject } from 'react'
 import { splitOutgrown } from '../../../shared/auto-lookup'
@@ -32,6 +33,11 @@ function askAgain(seriesId: string, at: number): void {
   try { localStorage.setItem(KEY, JSON.stringify({ ...readChecks(), [seriesId]: at })) } catch { /* it is asked again next time */ }
 }
 
+/** Nobody answers at the moment, and nobody will for the next work. */
+const NO_ANSWER: ReadonlySet<OnlinePipelineResult['reviewCode']> = new Set(['offline', 'timeout', 'rate-limited'])
+/** Was a work really looked up, so that it can rest for a week? */
+export const wasAnswered = ({ volumeMap, reviewCode }: Pick<OnlinePipelineResult, 'volumeMap' | 'reviewCode'>): boolean => volumeMap !== null || !NO_ANSWER.has(reviewCode)
+
 /** What is known of its volumes ends before its chapters do, or it is a manga and nothing is known at all. */
 export const volumesUnsettled = (series: Series): boolean =>
   isShelved(series) && numbersTell(series)
@@ -53,8 +59,10 @@ export function useVolumeChecks(ready: boolean, library: RefObject<Library>, loo
       const settled: { title: string; takeBack(): void }[] = []
       for (const { id, title } of due) {
         if (gone || !library.current.series.some((series) => series.id === id)) continue
+        const result = await latestLook.current(id)
+        if (!wasAnswered(result)) break
         askAgain(id, Date.now() + AGAIN_MS)
-        const { volumeMap, undo } = await latestLook.current(id)
+        const { volumeMap, undo } = result
         if (volumeMap) settled.push({ title, takeBack: () => { undo?.(); askAgain(id, Number.MAX_SAFE_INTEGER) } })
       }
       if (gone || !settled.length) return
