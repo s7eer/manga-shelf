@@ -41,6 +41,33 @@ describe('reading order', () => {
   })
 })
 
+describe('a chapter is known by where it lies', () => {
+  const keys = (old: Chapter[], files: string[], root = 'F:\\Manga\\Mob'): string[] => keepChapterKeys(old, parseChapterFiles(files), root).map((item) => `${item.file}=${item.key}`)
+
+  it('also when it was downloaded into the folder of its series, under a key of an earlier version', () => {
+    const old = [chapter('100', 'Mob Psycho 100 - 001.cbz', { absolutePath: 'F:/Manga/Mob/Mob Psycho 100 - 001.cbz' }), chapter('7', 'Chapter #7.cbz', { absolutePath: 'f:\\manga\\mob\\Chapter #7.cbz' })]
+    expect(keys(old, ['Mob Psycho 100 - 001.cbz', 'Mob Psycho 100 - 002.cbz', 'Chapter #7.cbz'])).toEqual(['Mob Psycho 100 - 001.cbz=100', 'Mob Psycho 100 - 002.cbz=2', 'Chapter #7.cbz=7'])
+  })
+
+  it('and by its name when the work was moved, or the file was laid into its folder', () => {
+    const old = [chapter('100', 'Mob Psycho 100 - 001.cbz', { absolutePath: 'D:\\Downloads\\Mob\\Mob Psycho 100 - 001.cbz' })]
+    expect(keys(old, ['Mob Psycho 100 - 001.cbz'])).toEqual(['Mob Psycho 100 - 001.cbz=100'])
+  })
+
+  it('so that a chapter of the same name from another folder is a chapter of its own', () => {
+    const series = { title: 'Mob', rootPath: 'F:\\Manga\\Mob', chapters: [chapter('1', 'ch1.cbz'), chapter('2', 'Chapter #2.cbz')] }
+    const more: ScanResult = { rootPath: 'D:\\Colour', folderName: 'Colour', chapters: parseChapterFiles(['ch1.cbz', 'ch3.cbz']), suggestedVolumeMap: null }
+    const { scan, added } = withMoreChapters(series, more)
+    expect(added).toBe(2)
+    const joined = keepChapterKeys(series.chapters, scan.chapters, series.rootPath)
+    expect(joined.map((item) => [item.key, item.file, item.absolutePath])).toEqual([
+      ['1', 'ch1.cbz', undefined], ['Colour/ch1', 'Colour\\ch1.cbz', 'D:\\Colour\\ch1.cbz'], ['2', 'Chapter #2.cbz', undefined], ['3', 'ch3.cbz', 'D:\\Colour\\ch3.cbz']
+    ])
+    // Chosen again from the folder of the series itself, nothing is new.
+    expect(withMoreChapters(series, { ...more, rootPath: 'F:\\Manga\\Mob', chapters: parseChapterFiles(['ch1.cbz', 'Chapter #2.cbz']).map((item) => ({ ...item, absolutePath: `F:\\Manga\\Mob\\${item.file}` })) }).added).toBe(0)
+  })
+})
+
 describe('more files for a series', () => {
   const scan = (root: string, files: string[], extra: Partial<ScanResult> = {}): ScanResult => ({ rootPath: root, folderName: 'x', chapters: parseChapterFiles(files), suggestedVolumeMap: null, ...extra })
   const series = { title: 'Berserk', rootPath: 'F:\\Manga\\Berserk', volumeMap: null, chapters: [chapter('1', 'ch1.pdf'), chapter('3', 'ch3.pdf', { pageCount: 20 })] }

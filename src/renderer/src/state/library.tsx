@@ -15,7 +15,7 @@ import { knownVolumeMap } from '../../../shared/known-series'
 import { joinBooks, keepChapterKeys, volumesOfBooks } from '../../../shared/chapter-list'
 import { isLoose, looseSource } from '../../../shared/loose-files'
 import { inReadingOrder } from '../../../shared/scan-rules'
-import { mergeVariantLists, withUpscaledVariant } from '../../../shared/variants'
+import { mergeVariantLists, variantSourcePath, withUpscaledVariant } from '../../../shared/variants'
 import { showNotice, type NoticeAction } from '../components/Notices'
 import { presentError } from '../../../shared/errors'
 import { seriesVolumes, volumesWithoutCover, type Volume } from '../../../shared/volumes'
@@ -168,7 +168,7 @@ export interface RescanOptions {
 
 /** Merge a fresh scan with cached page metadata, matching by file name (or external path). */
 function mergeChapters(old: Chapter[], found: ScanResult, options: RescanOptions = {}): Chapter[] {
-  const scan = { ...found, chapters: keepChapterKeys(old, found.chapters) }
+  const scan = { ...found, chapters: keepChapterKeys(old, found.chapters, found.rootPath) }
   const byFile = new Map<string, { pageCount?: number; widePages?: number[] }>()
   const byExternal = new Map<string, { pageCount?: number; widePages?: number[] }>()
   for (const chapter of old) {
@@ -489,9 +489,11 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       const series = latest.current.series.find((item) => item.id === seriesId)
       if (!series || !chapters.length) return 0
       const present = new Set(series.chapters.map((chapter) => chapter.key))
+      // A file that is there may stand under a key an earlier version gave it.
+      const files = new Set(series.chapters.map((chapter) => variantSourcePath(series.rootPath, chapter.file, chapter.absolutePath).toLowerCase()))
       const additions: Chapter[] = []
       for (const item of chapters) {
-        if (present.has(item.key)) continue
+        if (present.has(item.key) || files.has(item.path.toLowerCase())) continue
         present.add(item.key)
         additions.push({
           key: item.key,
