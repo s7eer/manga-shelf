@@ -29,7 +29,8 @@ export function useEarlierQuestion(): void {
       const earlier = work.chapters.slice(0, Math.max(0, at)).map(({ key }) => key)
       if (earlier.length < LATE || read[work.id]?.some((key) => earlier.includes(key))) continue
       updateSeries(work.id, { askedEarlier: true })
-      showNotice(`Did you read the ${earlier.length} chapters before ${inSentence(work.chapters[at].label)} already?`, [{
+      // The work is named: the note may still be there when the next book is open.
+      showNotice(`${work.title}: did you read the ${earlier.length} chapters before ${inSentence(work.chapters[at].label)} already?`, [{
         label: 'Mark them as read',
         run: () => showNotice(`${earlier.length} chapters marked as read.`, [{ label: 'Undo', run: setRead(work.id, earlier, true) }])
       }])
