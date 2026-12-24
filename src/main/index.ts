@@ -257,7 +257,8 @@ const trackRoots = (library: Library) => {
   }
 }
 const isAllowedFile = (path: string) => {
-  const full = resolve(path).toLowerCase()
+  // With the separator behind it: a folder of pictures that is a work itself is allowed as well as what lies in it.
+  const full = rootKey(path)
   for (const root of allowedRoots) if (full.startsWith(root)) return true
   return false
 }

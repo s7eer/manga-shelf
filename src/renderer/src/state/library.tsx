@@ -553,7 +553,8 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       clearFailedThumbnails()
       return {
         added: [...newFiles].filter((f) => !oldFiles.has(f)).length,
-        removed: [...oldFiles].filter((f) => !newFiles.has(f)).length
+        // Chapters that lie in other folders are not seen by this look, and stay.
+        removed: (before?.chapters ?? []).filter((c) => !c.absolutePath && !newFiles.has(c.file)).length
       }
     },
     relocateSeries(id, scan) {

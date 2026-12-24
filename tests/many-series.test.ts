@@ -131,7 +131,9 @@ describe('a folder of books', () => {
 describe('volumes of several manga side by side', () => {
   it('are works by their titles; files that only have names are chapters of one', async () => {
     expect(await counts(lay('Volumes', ['Naruto v01.cbz', 'Naruto v02.cbz', 'Bleach v01.cbz', 'Akira v01.cbz']))).toEqual({ Naruto: 2, Bleach: 1, Akira: 1 })
+    expect(await counts(lay('Telegram', ['Naruto - Chapter 700.pdf', 'Bleach - Chapter 1.pdf', 'Bleach - Chapter 2.pdf']))).toEqual({ Naruto: 1, Bleach: 2 })
     expect(await counts(lay('Oneshots', ['Look Back.cbz', 'Goodbye Eri.cbz', 'Fire Punch v01.cbz']))).toEqual({ Oneshots: 3 })
+    expect(await counts(lay('Kaisen', ['JJK - Chapter 1.cbz', 'Jujutsu Kaisen - Chapter 2.cbz', 'JJK - Chapter 3.cbz']))).toEqual({ Kaisen: 3 })
     expect(await counts(lay('Naruto', ['Naruto v01.cbz', 'Naruto v02.cbz', 'Naruto Gaiden v01.cbz']))).toEqual({ Naruto: 3 })
     expect(await counts(lay('Spy x Family', ['Mission 1.cbz', 'Mission 2.cbz', 'Short Mission 1.cbz']))).toEqual({ 'Spy x Family': 3 })
   })

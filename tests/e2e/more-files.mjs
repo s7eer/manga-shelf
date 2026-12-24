@@ -367,6 +367,9 @@ await page.click('#add-dialog button[type=submit]')
 lib = await waitLibrary((l) => ['Alpha', 'Gamma', 'Delta', 'Look Back'].every((name) => seriesNamed(l, name)), 'four of the eight')
 ok(['Alpha', 'Gamma', 'Delta', 'Look Back'].every((name) => seriesNamed(lib, name)) && !['Beta', 'invoice', 'One Punch S2', 'many'].some((name) => seriesNamed(lib, name)), 'the chosen ones are added, the others are not')
 ok(seriesNamed(lib, 'Alpha').chapters.every((c) => !c.variants.length) && seriesNamed(lib, 'Delta').rootPath === join(MANY, 'MangaDex (EN)', 'Delta'), 'each has only its own chapters')
+await goHome(page)
+await page.waitForSelector('.series-card:has-text("Look Back") .cover-art', { timeout: 10000 }).catch(() => {})
+ok(await page.locator('.series-card', { hasText: 'Look Back' }).locator('.cover-art').count() === 1, 'a one-shot whose folder is the work itself has its cover at once')
 await size(1600, 1000)
 
 // ---- the same series from another folder: known chapters get another version, new ones join, and it can be undone

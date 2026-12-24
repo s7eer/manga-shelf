@@ -81,7 +81,6 @@ export function AddDialog({ open, onOpen, onClose }: { open: boolean; onOpen: ()
       setAsNew(false)
       if (fresh.length) {
         setTitle(fresh[0].folderName)
-        requestAnimationFrame(() => titleRef.current?.select())
       } else if (full.length) setError(full[0].loose ? 'These files are already in your library.' : 'That folder is already in your library.')
       else setError(reasonFor(found))
     } catch (e) {
@@ -104,6 +103,14 @@ export function AddDialog({ open, onOpen, onClose }: { open: boolean; onOpen: ()
     dropped.current = null
     if (paths) void look(paths)
   }, [open, look])
+
+  // The buttons are off while files are looked at, which takes the focus from them. What was found gets it, or the buttons again.
+  useEffect(() => {
+    const dialog = document.querySelector('#add-dialog')
+    if (busy || !dialog || dialog.contains(document.activeElement)) return
+    if (scans.length === 1) titleRef.current?.select()
+    dialog.querySelector<HTMLElement>(scans.length === 1 ? 'input[name=title]' : scans.length ? '.add-works input' : '.add-choices button')?.focus()
+  }, [busy, scans])
 
   const onDrop = useCallback((paths: string[]) => {
     if (open) { void look(paths); return }
