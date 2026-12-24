@@ -43,6 +43,15 @@ describe('chosen folders', () => {
     expect([scan.folderName, scan.rootPath, scan.chapters[0].file, scan.loose]).toEqual(['Berserk', join(wrapped, 'Berserk (from the net)', 'Berserk'), 'ch1.cbz', undefined])
   })
 
+  it('a novel beside the manga of the same story is offered too', async () => {
+    const root = lay({ 'Overlord/Chapter 1.cbz': 'x', 'Overlord/Chapter 2.cbz': 'x', 'Overlord/Overlord LN v01.epub': book('Overlord, Vol. 1'), 'Overlord/Overlord LN v02.epub': book('Overlord, Vol. 2'), 'Overlord/other.mobi': 'x' })
+    const scans = await scanChosen([join(root, 'Overlord')], covers)
+    expect(says(scans)).toEqual([['Overlord', ['Chapter 1', 'Chapter 2'], 'comic'], ['Overlord LN', Array(2).fill(['Chapter 1', 'Chapter 2', 'Chapter 3']).flat(), 'novel']])
+    expect(scans.flatMap((scan) => scan.skipped ?? [])).toEqual(['other.mobi'])
+    // Looked at alone, as after a change in it, the folder is the manga.
+    expect((await scanFolder(join(root, 'Overlord'))).chapters).toHaveLength(2)
+  })
+
   it('says what is in a folder that has nothing to read', async () => {
     const [scan] = await scanChosen([lay(['a.mobi', 'b.azw3'])], covers)
     expect([scan.chapters.length, scan.skipped?.sort()]).toEqual([0, ['a.mobi', 'b.azw3']])
@@ -84,6 +93,18 @@ describe('chosen files', () => {
     const [scan] = await scanChosen([join(root, 'Some Chapter 7', '001.png'), join(root, 'Some Chapter 7', '002.png')], covers)
     expect([scan.chapters.length, scan.chapters[0].kind, scan.chapters[0].absolutePath, scan.chapters[0].number]).toEqual([1, 'images', join(root, 'Some Chapter 7'), 7])
   })
+})
+
+it('auto-import brings every series of a folder that holds several, each once', async () => {
+  const inbox = lay(['MangaDex (EN)/Naruto/Chapter 1.cbz', 'MangaDex (EN)/Bleach/Chapter 1.cbz', 'Berserk/Berserk/Chapter 1.cbz', 'Plain/Chapter 1.cbz'])
+  const seen: string[] = []
+  let known: string[] = []
+  const importer = new AutoImporter({ isInLibrary: () => false, scan: (path) => scanChosen([path], covers), known: () => known, saveKnown: (names) => { known = names }, onImport: (scan) => seen.push(scan.folderName), debounceMs: 60_000, pollMs: 3_600_000 })
+  importer.start(inbox)
+  await importer.sweep()
+  await importer.sweep()
+  importer.stop()
+  expect(seen.sort()).toEqual(['Berserk', 'Bleach', 'Naruto', 'Plain'])
 })
 
 it('auto-import waits until a folder of loose pictures stays the same', async () => {

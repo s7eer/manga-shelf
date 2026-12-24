@@ -227,6 +227,8 @@ export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { ser
     const editionsChanged = JSON.stringify(cleaned) !== JSON.stringify(previous)
     const aliases = normalizeAliases(aliasesText.split(',')).filter((alias) => alias.toLowerCase() !== title.trim().toLowerCase())
     const mapChanged = JSON.stringify(volumeMap) !== JSON.stringify(series.volumeMap)
+    // Before the new title is shown: how names are written in Arabic is kept under the title.
+    if (title.trim() && title.trim() !== series.title && hasBackend()) await window.mangaShelf.carryWorkNames(series.title, title.trim()).catch(() => undefined)
     updateSeries(series.id, {
       title: title.trim() || series.title,
       volumeMap,

@@ -21,6 +21,8 @@ export interface VoiceControls extends SpeakerStatus {
   stop(): void
   toggle(): void
   step(step: 1 | -1): void
+  /** On from the beginning of another chapter, as soon as it is there. */
+  go(key: string): void
   setSpeed(speed: Speed): void
   setVoice(voice: Voice): void
   setSleep(sleep: Sleep): void
@@ -80,6 +82,10 @@ export function useVoice({ flow, textOf, langOf, version }: Options): VoiceContr
         now.more()
         return 'wait'
       },
+      first(key) {
+        const laid = latest.current.flow.laidOf(key)
+        return laid ? nearest(key, 0, 1) ?? script.beside({ key, n: laid.paragraphs.length, start: 0, end: 0 }, 1) : 'wait'
+      },
       text: (spoken) => latest.current.textOf(spoken.key, spoken.n)?.slice(spoken.start, spoken.end) ?? '',
       lang: (spoken) => latest.current.langOf(spoken.key, spoken.n),
       voice: pick
@@ -114,6 +120,7 @@ export function useVoice({ flow, textOf, langOf, version }: Options): VoiceContr
     stop: () => speaker.stop(),
     toggle: () => speaker.toggle(),
     step: (step) => speaker.step(step),
+    go: (key) => speaker.go(key),
     setSpeed: (speed) => setNovelPrefs({ speed }),
     setVoice(voice) {
       const chosen = { ...prefs.voices, [lang]: voice.voiceURI }

@@ -8,6 +8,7 @@ export interface NovelQuestion {
   paragraphs: string[]
   /** Arabic paragraphs just before these. */
   before: string[]
+  /** Those the paragraphs are about, as far as they are known. */
   names: KnownName[]
   /** The reader's own instructions, or nothing. */
   notes: string

@@ -66,30 +66,61 @@ export function decodeTxt(bytes: Uint8Array): string {
 
 /* ---------- chapters ---------- */
 
-const NUMBER = String.raw`(?:[\d\u0660-\u0669\u06f0-\u06f9]{1,4}(?:[.,]\d{1,2})?|[ivxlcdm]{1,7}(?![a-z]))`
-const ENGLISH_NUMBER = String.raw`(?:${NUMBER}|(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|the)\b)`
+const DIGITS = String.raw`[\d\u0660-\u0669\u06f0-\u06f9]{1,4}(?:[.,]\d{1,2})?`
+const ROMAN = String.raw`(?=[ivxlc])(?:xc|xl|l?x{0,4})(?:ix|iv|v?i{0,4})(?![a-z])`
+const ENGLISH_NUMBER = String.raw`(?:(${DIGITS})|${ROMAN}|(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|the)\b(?:-[a-z]+)?)`
 /** "Chapter 12: Title", "Part One", "Vol. 3". */
-const ENGLISH_HEADING = new RegExp(String.raw`^(?:chapter|chap\.?|ch\.|part|book|volume|vol\.|episode|ep\.|act)\s*#?\s*${ENGLISH_NUMBER}`, 'i')
+const ENGLISH_HEADING = new RegExp(String.raw`^(?:chapter|chap\.?|ch\.?|part|book|volume|vol\.|episode|ep\.|act)\s*#?\s*${ENGLISH_NUMBER}`, 'i')
 /** "Prologue", "Epilogue: Home", "Extra 2". */
 const ENGLISH_NAMED = /^(?:(?:prologue|epilogue)(?!\p{L}).{0,60}|(?:interlude|intermission|afterword|foreword|preface|introduction|side story|extra|special)(?:\s+\d+)?(?:\s*[:\-–—].{0,60})?)$/iu
 /** "الفصل ١٢: العودة", "الفصل الثاني عشر", "الجزء الأول", "المقدمة". */
-const ARABIC_HEADING = new RegExp(String.raw`^(?:ال)?(?:فصل|جزء|باب|حلق[ةه]|مجلد|كتاب)\s*(?:رقم)?\s*[:\-–]?\s*(${NUMBER})?`)
+const ARABIC_HEADING = new RegExp(String.raw`^(?:ال)?(?:(فصل|حلق[ةه])|جزء|باب|مجلد|كتاب)\s*(?:رقم)?\s*[:\-–]?\s*(${DIGITS})?`)
 const ARABIC_NAMED = /^(?:ال)?(?:مقدم[ةه]|تمهيد|خاتم[ةه]|توطئ[ةه]|استهلال|فصل (?:إضافي|اضافي|خاص|تمهيدي))(?:\s*[:\-–].{0,60})?$/
 const HAN_HEADING = new RegExp(`^第\\s*(?:\\d{1,4}|${HAN_NUMBER})\\s*[章話话回節节].{0,60}$`)
-const BARE_NUMBER = /^[\s#*=\-–—.]*[\d\u0660-\u0669\u06f0-\u06f9]{1,4}[\s#*=\-–—.):]*$/
+const BARE_NUMBER = new RegExp(String.raw`^[\s#*=\-–—.([]*${DIGITS}[\s#*=\-–—.):\]]*$`)
+/** "3. The Bay". Lists look like that too, so these only count when they go up one by one. */
+const NUMBERED_TITLE = new RegExp(String.raw`^${DIGITS}\s*[.):\-–—]\s+\S.{0,60}$`)
+const SENTENCE_END = /[.!?؟…:؛"”»')\]。！？」』*]$/
 const LONGEST_HEADING = 90
 /** A heading has text behind it. A list of headings without any is the contents page. */
 const SHORTEST_CHAPTER = 250
 
-function isHeading(line: string): boolean {
+/** Is `line` a heading? `before` is the line above it. */
+function isHeading(line: string, before: string): boolean {
   if (line.length > LONGEST_HEADING) return false
   const text = line.replace(/^[\s#*=\-–—_~[\]「【]+/, '').replace(/[\s#*=\-–—_~」】]+$/, '')
+  return HAN_HEADING.test(text) || ARABIC_NAMED.test(text) || isArabicHeading(text) || isEnglishHeading(text, before)
+}
+
+/** "الجزء الأكبر من الناس" begins like a heading; a number has to follow. A "باب" is a door as well, so nothing long may stand behind its number. */
+function isArabicHeading(text: string): boolean {
+  const match = ARABIC_HEADING.exec(text)
+  if (!match || /[.؟!]$/.test(text)) return false
+  const rest = text.slice(match[0].length)
+  const spelled = match[2] === undefined ? arabicNumberAt(rest)?.length : 0
+  if (spelled === undefined) return false
+  const title = rest.slice(spelled).trim()
+  return match[1] !== undefined || /^[:\-–—،(]/.test(title) || title.split(' ').length <= 3
+}
+
+/**
+ * A heading in a text that is broken after every seventy letters must not be
+ * mixed up with a line that happens to begin with "part I believed him" or
+ * "Chapter 12 of the first volume".
+ */
+function isEnglishHeading(text: string, before: string): boolean {
+  if (before.length > 40 && !SENTENCE_END.test(before)) return false
+  const capital = /^\p{Lu}/u.test(text)
+  if (ENGLISH_NAMED.test(text)) return capital || !/\s/.test(text)
+  const match = ENGLISH_HEADING.exec(text)
+  if (!match) return false
+  const digits = match[1] !== undefined
+  const rest = text.slice(match[0].length)
+  // "chapter 12", "Part II: The Road"
+  if (/^\s*(?:[:\-–—|]|[.)]?$)/.test(rest)) return capital || digits
   // "Part one of the plan was easy." is a sentence.
   const sentence = /[.!?؟،,]$/.test(text) && text.split(' ').length > 4
-  if (HAN_HEADING.test(text) || ARABIC_NAMED.test(text) || (!sentence && (ENGLISH_HEADING.test(text) || ENGLISH_NAMED.test(text)))) return true
-  const arabic = ARABIC_HEADING.exec(text)
-  // "الجزء الأكبر من الناس" begins like a heading; a number has to follow.
-  return !!arabic && (arabic[1] !== undefined || arabicNumberAt(text.slice(arabic[0].length)) !== null) && !/[.؟!]$/.test(text)
+  return capital && !sentence && (digits || /^[.)]?\s+\p{Lu}/u.test(rest))
 }
 
 interface TextLine {
@@ -111,15 +142,17 @@ function linesOf(text: string): TextLine[] {
 
 const tidyTitle = (line: string): string => line.replace(/^[\s#*=\-–—_~]+|[\s#*=\-–—_~]+$/g, '').replace(/\s+/g, ' ')
 
+/** Lines that begin with a number, with a blank line above each, when they count up one by one. */
+function countedLines(lines: TextLine[], kind: RegExp): TextLine[] | null {
+  const found = lines.filter((line, index) => kind.test(line.text) && !lines[index - 1]?.text)
+  const values = found.map((line) => parseInt(line.text.replace(/[\u0660-\u0669\u06f0-\u06f9]/g, (digit) => String(digit.charCodeAt(0) % 16)).replace(/^\D+/, ''), 10))
+  return found.length >= 3 && values.every((value, index) => index === 0 || value === values[index - 1] + 1) ? found : null
+}
+
 function chaptersOf(text: string): TxtChapter[] {
   const lines = linesOf(text)
-  let heads = lines.filter((line) => line.text && isHeading(line.text))
-  if (heads.length < 2) {
-    // Only numbers, each alone on its line and counting up.
-    const numbers = lines.filter((line, index) => BARE_NUMBER.test(line.text) && (index === 0 || !lines[index - 1].text))
-    const values = numbers.map((line) => Number(line.text.normalize('NFKC').replace(/[\u0660-\u0669]/g, (digit) => String(digit.charCodeAt(0) - 0x660)).replace(/\D/g, '')))
-    if (numbers.length >= 3 && values.every((value, index) => index === 0 || value === values[index - 1] + 1)) heads = numbers
-  }
+  let heads = lines.filter((line, index) => line.text && isHeading(line.text, lines[index - 1]?.text ?? ''))
+  if (heads.length < 2) heads = countedLines(lines, BARE_NUMBER) ?? countedLines(lines, NUMBERED_TITLE) ?? heads
   const real = heads.filter((head, index) => (heads[index + 1]?.start ?? text.length) - head.start > SHORTEST_CHAPTER)
   if (real.length >= 2) {
     const chapters = real.map((head, index): TxtChapter => ({ id: '', title: tidyTitle(head.text), start: head.start, end: real[index + 1]?.start ?? text.length }))
@@ -164,14 +197,14 @@ function evenParts(text: string): TxtChapter[] {
 }
 
 export function openTxt(bytes: Uint8Array): TxtBook {
-  const text = decodeTxt(bytes).replace(/^\ufeff/, '').replace(/\r\n?|[\u0085\u2028\u2029]/g, '\n').replace(/[ \t\u00a0\u3000]+\n/g, '\n')
+  // Blanks before the end of a line go line by line: a pattern that looks for them takes minutes on a file full of blanks.
+  const text = decodeTxt(bytes).replace(/^\ufeff/, '').replace(/\r\n?|[\u0085\u2028\u2029]/g, '\n').split('\n').map((line) => line.trimEnd()).join('\n')
   return { text, chapters: chaptersOf(text) }
 }
 
 /* ---------- paragraphs ---------- */
 
 const PAUSE = /^(?:[*•·◇◆○●□■☆★※⁂~\-–—_=#]\s*){1,40}$/u
-const SENTENCE_END = /[.!?؟…:؛"”»')\]。！？」』*]$/
 
 /**
  * Some files keep a paragraph on one line, others break it after every 70

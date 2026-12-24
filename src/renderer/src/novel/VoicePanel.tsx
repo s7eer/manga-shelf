@@ -12,7 +12,7 @@ const SLEEPS: { value: Sleep; label: string }[] = [
 
 /** What the voice is doing, when that is not simply reading. */
 export const voiceSays = ({ state, slept, trouble }: VoiceControls): string | null =>
-  trouble ? null : state === 'waiting' ? 'Waiting for the next chapter' : slept ? 'Stopped by the timer' : state === 'paused' ? 'Paused' : null
+  trouble ? null : state === 'waiting' ? 'Waiting for the chapter' : slept ? 'Stopped by the timer' : state === 'paused' ? 'Paused' : null
 
 /** The voice's own keys, in the bar in place of the slider: back, pause, on, stop. */
 export function VoiceKeys({ voice }: { voice: VoiceControls }) {

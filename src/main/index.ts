@@ -52,6 +52,7 @@ import { DEFAULT_TRANSLATE_PREFS } from '../shared/translate-prefs'
 import { isScreen, screenClass, type ScreenHeight } from '../shared/upscale-size'
 import { EnhanceManager } from './enhance'
 import { describeError } from '../shared/errors'
+import { nameKey } from '../shared/title-key'
 import { createUpdateRuntime, type UpdateRuntime } from './update-runtime'
 import { isPortable } from './updates'
 import type {
@@ -176,6 +177,8 @@ let finalSaveError: unknown = null
 /** Set only after the user explicitly chose "Quit without saving". */
 let quitWithoutSaving = false
 let saveFailureDialogOpen = false
+/** Titles of the series in the library, for loose files in a download folder that say nothing but a title and a number. */
+const libraryTitles = new Set<string>()
 const allowedRoots = new Set<string>()
 /** Root folders of the series in the library (allowedRoots also holds folders scanned but not added). */
 const libraryRoots = new Set<string>()
@@ -210,12 +213,14 @@ const trackRoots = (library: Library) => {
   const downloadRoots = new Set((settings.get().downloadFolders ?? []).map((folder) => rootKey(folder.path)))
   allowedRoots.clear()
   libraryRoots.clear()
+  libraryTitles.clear()
   for (const series of library.series) {
     // A work read from a site has no folder to allow or watch.
     if (series.web) continue
     const key = rootKey(series.rootPath)
     allowedRoots.add(key)
     libraryRoots.add(key)
+    for (const name of [series.title, ...(series.aliases ?? [])]) libraryTitles.add(nameKey(name))
     // Download folders belong to the download watcher: watching a series folder
     // inside one as a library folder could swallow the "new chapter" notification,
     // and a flat series shares its root with every other flat series.
@@ -284,14 +289,15 @@ const folderLookout: FolderLookout = new FolderLookout({
   everyMs: envNumber('MANGA_SHELF_LOOK_AGAIN_MS', 15_000)
 })
 const isAllowedFile = (path: string) => {
-  const full = resolve(path).toLowerCase()
+  // With the separator behind it: a folder of pictures that is a work itself is allowed as well as what lies in it.
+  const full = rootKey(path)
   for (const root of allowedRoots) if (full.startsWith(root)) return true
   return false
 }
 
 const autoImporter = new AutoImporter({
   isInLibrary: (path) => libraryRoots.has(rootKey(path)),
-  scan: async (path) => withCovers(await scanFolder(path), covers),
+  scan: (path) => scanChosen([path], covers),
   known: () => settings.get().autoImportKnown ?? [],
   saveKnown: (names) => {
     try { settings.setAutoImportKnown(names) } catch (error) { console.error('Saving auto-import state failed', error) }
@@ -346,6 +352,7 @@ async function setWebDownloadFolder(folder: string | null) {
 function createDownloadWatcher(): DownloadWatcher {
   return new DownloadWatcher({
     getFolders: () => settings.get().downloadFolders ?? [],
+    isInLibrary: (title) => libraryTitles.has(nameKey(title)),
     onSeries: (event) => {
       allowedRoots.add(rootKey(event.folder))
       allowedRoots.add(rootKey(event.seriesPath))
@@ -1795,6 +1802,7 @@ if (!hasInstanceLock) {
         saveTranslation: (key, value) => translation.novels.save(key, value),
         names: (work) => translation.novels.namesOf(work),
         setName: (work, name, arabic) => translation.novels.setName(work, name, arabic),
+        carryNames: (from, to) => translation.novels.carryNames(from, to),
         openSpeechSettings: () => { if (externalLinksEnabled) void shell.openExternal('ms-settings:speech').catch((error) => console.error('The speech settings could not be opened', error)) }
       }))
       const translation = registerTranslation({
