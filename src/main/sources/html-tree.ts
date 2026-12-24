@@ -187,11 +187,14 @@ export function countBelow(root: HtmlElement, tag: string): Map<HtmlElement, num
   return counts
 }
 
+/** Visible text: scripts and styles are left out, entities decoded, whitespace collapsed. */
+export const textOf = (node: HtmlElement): string => firstText(node, Number.POSITIVE_INFINITY)
+
 /**
- * Visible text: scripts and styles are left out, entities decoded, whitespace
- * collapsed. With `enough`, reading stops after about that many letters.
+ * The beginning of the text: reading stops after about `enough` letters. In a
+ * page with tags that were never closed, one link can hold all that follows.
  */
-export function textOf(node: HtmlElement, enough = Number.POSITIVE_INFINITY): string {
+export function firstText(node: HtmlElement, enough: number, isHidden: (element: HtmlElement) => boolean = () => false): string {
   const parts: string[] = []
   let length = 0
   const collect = (element: HtmlElement) => {
@@ -202,7 +205,7 @@ export function textOf(node: HtmlElement, enough = Number.POSITIVE_INFINITY): st
         const words = child.slice(0, enough * 20).replace(/\s+/g, ' ')
         parts.push(words.slice(0, enough + 1))
         length += words === ' ' ? 0 : words.length
-      } else if (!RAW.has(child.tag)) { parts.push(' '); collect(child); parts.push(' ') }
+      } else if (!RAW.has(child.tag) && !isHidden(child)) { parts.push(' '); collect(child); parts.push(' ') }
     }
   }
   collect(node)
