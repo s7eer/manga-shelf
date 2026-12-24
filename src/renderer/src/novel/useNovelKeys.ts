@@ -1,12 +1,19 @@
 import { useEffect, useRef } from 'react'
 import type { Group } from '../components/ShortcutHelp'
 
+/** Space held down goes on step by step, not as fast as the keyboard repeats it. */
+const STEP_AGAIN_MS = 320
+/** With Ctrl the wheel changes the letters by a step for each notch; a touchpad says the same in small pieces. */
+const NOTCH = 100
+
 export interface NovelKeyActions {
   /** The way the text runs, for the arrows to the side. */
   rtl: boolean
   /** Reading aloud is on: Space and the side arrows belong to the voice. */
   speaking: boolean
-  lines(way: 1 | -1): void
+  /** Up or down is pressed, or still held (`again`), until `rest`. */
+  run(way: 1 | -1, again: boolean): void
+  rest(): void
   screen(way: 1 | -1): void
   toEdge(edge: 'start' | 'end'): void
   chapter(step: 1 | -1): void
@@ -32,7 +39,7 @@ export const novelShortcuts = (rtl: boolean): Group[] => [
       { keys: ['Space'], label: 'A window further' },
       { keys: ['Shift', 'Space'], label: 'A window back' },
       { keys: [rtl ? '←' : '→', rtl ? '→' : '←'], label: 'A window further, or back' },
-      { keys: ['↓', '↑'], label: 'A few lines further, or back' },
+      { keys: ['↓', '↑'], label: 'A few lines, or on while held' },
       { keys: ['Home', 'End'], label: 'Start and end of the chapter' },
       { keys: ['N', 'P'], label: 'Next and previous chapter' },
       { keys: ['C'], label: 'Contents' },
@@ -50,7 +57,7 @@ export const novelShortcuts = (rtl: boolean): Group[] => [
   {
     title: 'View and tools',
     items: [
-      { keys: ['+', '−'], label: 'Larger and smaller letters' },
+      { keys: ['+', '−'], label: 'Larger and smaller letters, as with Ctrl and the wheel' },
       { keys: ['0'], label: 'Usual letter size' },
       { keys: ['T'], label: 'Translate, or show the original' },
       { keys: ['B'], label: 'Bookmark this paragraph' },
@@ -67,6 +74,8 @@ export function useNovelKeys(actions: NovelKeyActions): void {
   latest.current = actions
 
   useEffect(() => {
+    let stepped = 0
+    let turned = 0
     const listener = (event: KeyboardEvent): void => {
       const a = latest.current
       if (event.defaultPrevented || document.querySelector('dialog[open]')) return
@@ -84,15 +93,21 @@ export function useNovelKeys(actions: NovelKeyActions): void {
       }
       // A button that has focus is pressed with Space, as everywhere.
       if (key === ' ' && target?.closest('button, a, summary') && !event.repeat && target.matches(':focus-visible')) return
-      const side = (way: 1 | -1): void => act(() => (a.speaking ? a.sentence(way) : a.screen(way)))
+      const step = (run: () => void): void => act(() => {
+        if (event.repeat && event.timeStamp - stepped < STEP_AGAIN_MS) return
+        stepped = event.timeStamp
+        run()
+      })
+      const screen = (way: 1 | -1): void => step(() => a.screen(way))
+      const side = (way: 1 | -1): void => step(() => (a.speaking ? a.sentence(way) : a.screen(way)))
+      if (key === 'arrowdown' || key === 'arrowup') return act(() => a.run(key === 'arrowdown' ? 1 : -1, event.repeat))
+      if (key === ' ' && !a.speaking) return screen(event.shiftKey ? -1 : 1)
+      if (key === 'pagedown' || key === 'pageup') return screen(key === 'pagedown' ? 1 : -1)
+      if (key === 'arrowleft' || key === 'arrowright') return side((key === 'arrowleft') === a.rtl ? 1 : -1)
+      // Everything else happens once, however long its key is held.
+      if (event.repeat) return
       switch (key) {
-        case ' ': return act(() => (a.speaking ? a.pauseVoice() : a.screen(event.shiftKey ? -1 : 1)))
-        case 'arrowleft': return side(a.rtl ? 1 : -1)
-        case 'arrowright': return side(a.rtl ? -1 : 1)
-        case 'arrowdown': return act(() => a.lines(1))
-        case 'arrowup': return act(() => a.lines(-1))
-        case 'pagedown': return act(() => a.screen(1))
-        case 'pageup': return act(() => a.screen(-1))
+        case ' ': return act(a.pauseVoice)
         case 'home': return act(() => a.toEdge('start'))
         case 'end': return act(() => a.toEdge('end'))
         case 'n': return act(() => a.chapter(1))
@@ -107,7 +122,25 @@ export function useNovelKeys(actions: NovelKeyActions): void {
         case 'escape': return act(a.escape)
       }
     }
+    const rest = (): void => latest.current.rest()
+    const onKeyUp = (event: KeyboardEvent): void => { if (event.key === 'ArrowDown' || event.key === 'ArrowUp') rest() }
+    const onWheel = (event: WheelEvent): void => {
+      if (!event.ctrlKey || document.querySelector('dialog[open]')) return
+      turned = Math.sign(turned) === Math.sign(event.deltaY) ? turned + event.deltaY : event.deltaY
+      if (Math.abs(turned) < NOTCH) return
+      latest.current.size(turned < 0 ? 1 : -1)
+      turned = 0
+    }
     document.addEventListener('keydown', listener)
-    return () => document.removeEventListener('keydown', listener)
+    document.addEventListener('keyup', onKeyUp)
+    document.addEventListener('wheel', onWheel, { passive: true })
+    // Another window took the keyboard: it will not tell when the key is let go of.
+    window.addEventListener('blur', rest)
+    return () => {
+      document.removeEventListener('keydown', listener)
+      document.removeEventListener('keyup', onKeyUp)
+      document.removeEventListener('wheel', onWheel)
+      window.removeEventListener('blur', rest)
+    }
   }, [])
 }

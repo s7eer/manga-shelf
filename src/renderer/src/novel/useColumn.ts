@@ -15,6 +15,13 @@ const AROUND = 3
 const FAR = 3
 const IDLE_MS = 250
 
+/**
+ * Does the wheel move the text here? Also over the bars, where a mouse that called them comes to rest.
+ * Options and lists scroll themselves, and with Ctrl it changes the letters.
+ */
+export const movesText = (event: WheelEvent): boolean =>
+  !event.ctrlKey && !(event.target as Element).closest('.reader-tools, .translate-note, .novel-find, dialog')
+
 /** Where reading is, for the bars. */
 export interface Reading {
   key: string
@@ -50,6 +57,9 @@ export interface ColumnControls {
   jump(place: Place, y?: number): void
   /** Scroll smoothly by so many pixels more, or `exactly` so many from where the page is now. */
   by(distance: number, exactly?: boolean): void
+  /** Move for as long as a key is held; `least` is how far a tap goes. */
+  hold(way: 1 | -1, least: number, again: boolean): void
+  release(): void
   /** A window of text on or back, with a line or two seen twice. */
   screen(way: 1 | -1, line: number): void
   column(): Column | null
@@ -206,7 +216,9 @@ export function useColumn({ viewport, flow, start, layout, onScrolled, onWords, 
     }
     // A hand on the wheel or the page is in charge at once. At the very top there is nothing to scroll, but there is a chapter before.
     const onWheel = (event: WheelEvent): void => {
+      if (!movesText(event)) return
       glide.stop()
+      if (!root.contains(event.target as Node)) root.scrollBy({ top: event.deltaY })
       if (event.deltaY < 0 && root.scrollTop < root.clientHeight) latest.current.flow.before()
     }
     const onPress = (): void => glide.stop()
@@ -214,8 +226,9 @@ export function useColumn({ viewport, flow, start, layout, onScrolled, onWords, 
     const sizes = new ResizeObserver(() => { correct(); onScroll() })
     if (root.firstElementChild) sizes.observe(root.firstElementChild)
     sizes.observe(root)
+    const reader = root.parentElement ?? root
     root.addEventListener('scroll', onScroll, { passive: true })
-    root.addEventListener('wheel', onWheel, { passive: true })
+    reader.addEventListener('wheel', onWheel, { passive: true })
     root.addEventListener('pointerdown', onPress, { passive: true })
     return () => {
       glide.stop()
@@ -223,18 +236,23 @@ export function useColumn({ viewport, flow, start, layout, onScrolled, onWords, 
       cancelAnimationFrame(frame)
       window.clearTimeout(idle)
       root.removeEventListener('scroll', onScroll)
-      root.removeEventListener('wheel', onWheel)
+      reader.removeEventListener('wheel', onWheel)
       root.removeEventListener('pointerdown', onPress)
     }
   }, [viewport, column, correct, look])
 
-  const by = useCallback((distance: number, exactly = false) => {
+  /** Near the top and on the way up: the chapter before is wanted. */
+  const askBefore = useCallback((way: number) => {
     const root = viewport.current
-    if (!root) return
-    if (distance < 0 && root.scrollTop < root.clientHeight) latest.current.flow.before()
+    if (way < 0 && root && root.scrollTop < root.clientHeight) latest.current.flow.before()
+  }, [viewport])
+  const by = useCallback((distance: number, exactly = false) => {
+    askBefore(distance)
     if (exactly) glideRef.current?.to(distance)
     else glideRef.current?.by(distance)
-  }, [viewport])
+  }, [askBefore])
+  const hold = useCallback((way: 1 | -1, least: number, again: boolean) => { askBefore(way); glideRef.current?.hold(way, least, again) }, [askBefore])
+  const release = useCallback(() => glideRef.current?.release(), [])
 
   const drawnOf = useCallback((item: Item): Drawn | undefined => {
     const known = drawn.get(item.chapter.key)
@@ -252,11 +270,11 @@ export function useColumn({ viewport, flow, start, layout, onScrolled, onWords, 
   }, [drawn])
 
   return useMemo(() => ({
-    drawnOf, heights: heights.current, reading, jump, by, column,
+    drawnOf, heights: heights.current, reading, jump, by, hold, release, column,
     place: () => mark.current?.place ?? wanted.current?.place ?? placeOf(reading.key, reading.n),
     screen: (way: 1 | -1, line: number) => {
       const height = viewport.current?.clientHeight ?? 0
       by(way * Math.max(line, height - Math.max(72, line * 2.2)))
     }
-  }), [drawnOf, reading, jump, by, column, viewport])
+  }), [drawnOf, reading, jump, by, hold, release, column, viewport])
 }

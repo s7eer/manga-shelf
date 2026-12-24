@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent, type PointerEvent } from 'react'
-import { flushSync } from 'react-dom'
 import type { Series } from '../../../shared/types'
 import { ShortcutHelp } from '../components/ShortcutHelp'
 import { cssVars, SeriesTitle } from '../components/common'
@@ -11,7 +10,6 @@ import { useNav, type Route } from '../state/nav'
 import { novelArabic } from './arabic'
 import { placeOf } from './column'
 import { novelSections } from './contents'
-import { letterAt } from './dom-text'
 import { bookFaces } from './faces'
 import { wordsBefore, type Metrics } from './laid'
 import { NovelChapter } from './NovelChapter'
@@ -27,19 +25,16 @@ import { forgetTexts } from './texts'
 import { useBars, type NovelPanel } from './useBars'
 import { LINE, useColumn } from './useColumn'
 import { useFlow } from './useFlow'
+import { useKeepPlace } from './useKeepPlace'
 import { useNovelArabic } from './useNovelArabic'
 import { novelShortcuts, useNovelKeys } from './useNovelKeys'
 import { novelPrefs, setNovelPrefs, useNovelPrefs } from './usePrefs'
-import { lightSpoken, useVoice } from './useVoice'
+import { useReadAloud } from './useReadAloud'
+import { useVoice } from './useVoice'
 import { VoiceKeys, VoicePanel, voiceSays } from './VoicePanel'
 
 /** Room beside the column in a narrow window. */
 const SIDE = 28
-/** The place is kept when the page has been still for this long, but only so often, and always when the reader is left. */
-const REST_MS = 700
-const EVERY_MS = 8000
-/** With more than this share of the window above the first paragraph, there is a picture in view. */
-const PICTURE_IN_VIEW = 0.35
 
 interface Props {
   series: Series
@@ -50,7 +45,7 @@ interface Props {
 
 /** The reader for novels: one column of text that runs on from chapter to chapter. */
 export function NovelReader({ series, route, fullscreen, setFullscreen }: Props) {
-  const { library, setProgress, markRead, markChapterSeen, setChapterMeta, toggleBookmark } = useLibrary()
+  const { library, markRead, toggleBookmark } = useLibrary()
   const { back, stack } = useNav()
   const prefs = useNovelPrefs()
   const viewport = useRef<HTMLDivElement>(null)
@@ -115,85 +110,15 @@ export function NovelReader({ series, route, fullscreen, setFullscreen }: Props)
   const arrived = `${translated}|${flow.items.map((entry) => entry.chapter.key + (entry.laid ? '+' : '')).join('|')}`
   const voice = useVoice({ flow, textOf, langOf, version: arrived })
   speaking.current = voice.state === 'playing'
-  /** The person scrolled somewhere else: the page stays there until the voice is in view again. */
-  const [away, setAway] = useState(false)
-  const follow = useCallback((force: boolean): void => {
-    const page = column.column()
-    const root = viewport.current
-    if (!voice.at) { lightSpoken(null); return }
-    if (!page || !root) return
-    const element = (key: string, n: number): HTMLElement | null => (n === 0 ? page.article(key)?.querySelector<HTMLElement>('.novel-title') ?? null : page.element(key, n))
-    let range = lightSpoken(voice.at, element)
-    if (!range && !force) { setAway(true); return }
-    if (!range) {
-      column.jump({ key: voice.at.key, n: Math.max(1, voice.at.n), part: 0, gap: 0 }, root.clientHeight * 0.3)
-      range = lightSpoken(voice.at, element)
-      setAway(false)
-      return
-    }
-    const box = range.getBoundingClientRect()
-    const height = root.clientHeight
-    const inView = box.bottom > 0 && box.top < height
-    if (away && !inView && !force) return
-    setAway(false)
-    if (box.top < height * 0.1 || box.bottom > height * 0.72) column.by(box.top - height * 0.3, true)
-  }, [column, voice.at, away])
-  useEffect(() => { follow(false) }, [voice.at?.key, voice.at?.n, voice.at?.start, voice.at?.end]) // eslint-disable-line react-hooks/exhaustive-deps
-  // Paragraphs that are drawn anew have to be lit anew.
-  useEffect(() => {
-    const page = column.column()
-    if (voice.at && page) lightSpoken(voice.at, (key, n) => (n === 0 ? page.article(key)?.querySelector<HTMLElement>('.novel-title') ?? null : page.element(key, n)))
-  }, [column.drawnOf, translated]) // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => {
-    const root = viewport.current
-    if (!root || !voice.on) return
-    const leave = (): void => setAway(true)
-    root.addEventListener('wheel', leave, { passive: true })
-    root.addEventListener('touchmove', leave, { passive: true })
-    return () => { root.removeEventListener('wheel', leave); root.removeEventListener('touchmove', leave) }
-  }, [voice.on])
-  const startVoice = (): void => {
-    bars.setPanel(null)
-    if (voice.on) { voice.stop(); return }
-    const place = column.place()
-    voice.start(place.key, place.start && textOf(place.key, 0) ? 0 : place.n)
-  }
-  // The other language: the voice goes on with the same paragraph in it.
-  useEffect(() => { if (voice.on && voice.at && voice.state === 'playing') voice.start(voice.at.key, voice.at.n) }, [arabic.shown]) // eslint-disable-line react-hooks/exhaustive-deps
+  const aloud = useReadAloud({ voice, column, viewport, named: (key) => textOf(key, 0) !== null, version: arrived, arabic: arabic.shown })
+  const toggleVoice = (): void => { bars.setPanel(null); aloud.toggle() }
 
-  /* ---------- keeping the place ---------- */
-  const keep = useCallback((): void => {
-    const place = column.place()
-    // Never for a chapter that did not open: a book that was moved must not turn page 200 into page 1.
-    const laid = flow.laidOf(place.key)
-    if (!laid) return
-    let page = place.gap > window.innerHeight * PICTURE_IN_VIEW && place.n > 1 ? place.n - 1 : place.n
-    // The voice may be further down the page. A chapter whose end was seen is finished: what comes next is the next one.
-    if (voice.at?.key === place.key && voice.at.n > 0) page = voice.at.n
-    else if (reading.key === place.key && reading.percent >= 100) page = laid.paragraphs.length
-    setProgress(series.id, { chapterKey: place.key, page: Math.max(1, page), variant: null })
-  }, [column, flow, series.id, setProgress, voice.at, reading])
-  const keepNow = useRef(keep)
-  keepNow.current = keep
-  const kept = useRef(0)
+  useKeepPlace({ series, flow, column, item, spoken: voice.at })
   useEffect(() => {
-    // Every change of the place writes the whole library file, which a weak PC feels: not more often than this.
-    const timer = window.setTimeout(() => { kept.current = performance.now(); keepNow.current() }, Math.max(REST_MS, kept.current + EVERY_MS - performance.now()))
-    return () => window.clearTimeout(timer)
-  }, [reading.key, reading.n, voice.at?.n])
-  useEffect(() => {
-    // Before the library writes itself for the last time.
-    const leaving = (): void => flushSync(() => keepNow.current())
-    const away = (): void => { if (document.hidden) { pace.forget(); keepNow.current() } }
-    window.addEventListener('beforeunload', leaving, true)
-    document.addEventListener('visibilitychange', away)
-    return () => { window.removeEventListener('beforeunload', leaving, true); document.removeEventListener('visibilitychange', away) }
-  }, [pace])
-  useEffect(() => () => { keepNow.current(); setFullscreen(false); forgetTexts() }, [setFullscreen])
-  const here = item?.laid ? item.chapter.key : null
-  useEffect(() => { if (here) markChapterSeen(series.id, here) }, [here, series.id, markChapterSeen])
-  const count = item?.laid?.paragraphs.length
-  useEffect(() => { if (here && count) setChapterMeta(series.id, here, null, { pageCount: count }) }, [here, count, series.id, setChapterMeta])
+    const hidden = (): void => { if (document.hidden) paceNow.current?.forget() }
+    document.addEventListener('visibilitychange', hidden)
+    return () => { document.removeEventListener('visibilitychange', hidden); setFullscreen(false); forgetTexts() }
+  }, [setFullscreen])
 
   /* ---------- going places ---------- */
   // The keys belong to the text, also right after the reader opened.
@@ -213,8 +138,11 @@ export function NovelReader({ series, route, fullscreen, setFullscreen }: Props)
     if (!laid?.paragraphs.length) return
     if (percent <= 0) { toEdge('start'); return }
     if (percent >= 100) { toEdge('end'); return }
-    // Percent leave out the last window, which has nothing below it: close enough for a slider.
-    const target = (laid.words[laid.words.length - 1] * percent) / 100
+    // The percent leave out the words in the window, so its last one is 100: the slider counts the same way.
+    const all = laid.words[laid.words.length - 1]
+    const [first, last] = [LINE, space.height].map((y) => column.column()?.at(y))
+    const inWindow = first?.key !== reading.key ? 0 : (last?.key === reading.key ? wordsBefore(laid, last.n, last.part) : all) - wordsBefore(laid, first.n, first.part)
+    const target = (Math.max(0, all - inWindow) * percent) / 100
     let n = 1
     for (let low = 1, high = laid.paragraphs.length; low <= high;) {
       const middle = (low + high) >> 1
@@ -235,9 +163,9 @@ export function NovelReader({ series, route, fullscreen, setFullscreen }: Props)
 
   useNovelKeys({
     rtl, speaking: voice.on,
-    lines: (way) => column.by(way * line * 3), screen: (way) => { if (voice.on) setAway(true); column.screen(way, line) }, toEdge, chapter: goChapter, size,
-    toggleFullscreen, toggleTranslation: arabic.press, toggleBookmark: mark, toggleVoice: startVoice,
-    pauseVoice: voice.toggle, sentence: (step) => { setAway(false); voice.step(step) },
+    run: (way, again) => { aloud.leave(); column.hold(way, line * 3, again) }, rest: column.release,
+    screen: (way) => { aloud.leave(); column.screen(way, line) }, toEdge, chapter: goChapter, size,
+    toggleFullscreen, toggleTranslation: arabic.press, toggleBookmark: mark, toggleVoice, pauseVoice: voice.toggle, sentence: aloud.step,
     contents: () => setContents(true), find: () => setFinding(true), openHelp,
     escape: () => {
       if (finding) setFinding(false)
@@ -247,21 +175,19 @@ export function NovelReader({ series, route, fullscreen, setFullscreen }: Props)
     }
   })
 
-  /** The mouse pressed a button or let go of the slider: the keys go back to the text, so Space reads on or pauses. */
-  const backToText = (event: PointerEvent<HTMLElement>): void => {
-    if (!(event.target as Element).closest('.reader-chrome button, .reader-bottom button, .reader-bottom input')) return
-    window.setTimeout(() => { if (!document.querySelector('dialog[open]')) viewport.current?.focus({ preventScroll: true }) }, 0)
+  /** The mouse never takes the keys away from the text: after a press on a button Space reads on, or pauses, and does not press it again. */
+  const keepFocus = (event: MouseEvent<HTMLElement>): void => {
+    if ((event.target as Element).closest('.reader-chrome button, .reader-bottom button, .novel-picture button')) event.preventDefault()
+  }
+  /** The slider needs the focus while it is dragged, and gives it back. */
+  const giveBack = (event: PointerEvent<HTMLElement>): void => {
+    if ((event.target as Element).closest('.reader-bottom input')) window.setTimeout(() => viewport.current?.focus({ preventScroll: true }), 0)
   }
 
   /** A press on the text: from that sentence on while reading aloud, else it shows or hides the bars. */
   const onPress = (event: MouseEvent<HTMLElement>): void => {
     if ((event.target as Element).closest('button, a, input, summary') || window.getSelection()?.toString()) return
-    if (voice.on) {
-      const found = letterAt(event.clientX, event.clientY)
-      const key = found?.paragraph.closest<HTMLElement>('[data-chapter]')?.dataset.chapter
-      if (found && key) { setAway(false); voice.start(key, Number(found.paragraph.dataset.n), found.letter); return }
-    }
-    bars.toggle()
+    if (!voice.on || !aloud.from(event.clientX, event.clientY)) bars.toggle()
   }
 
   /* ---------- finding ---------- */
@@ -290,9 +216,9 @@ export function NovelReader({ series, route, fullscreen, setFullscreen }: Props)
   const onPicture = useCallback((src: string, alt: string) => setPicture({ src, alt }), [])
 
   const previousEntry = stack[stack.length - 2]?.route
-  const backLabel = previousEntry?.name === 'shelf' ? series.title : previousEntry?.name === 'source-manga' ? 'the work' : 'Library'
+  const backLabel = previousEntry?.name === 'shelf' || previousEntry?.name === 'source-manga' ? series.title : 'Library'
   return (
-    <div className={`reader novel-reader${fullscreen ? ' is-fullscreen' : ''}${bars.quiet ? ' is-quiet' : ''}`} data-paper={prefs.paper} data-speaking={voice.on || undefined} onPointerUp={backToText}
+    <div className={`reader novel-reader${fullscreen ? ' is-fullscreen' : ''}${bars.quiet ? ' is-quiet' : ''}`} data-paper={prefs.paper} data-speaking={voice.on || undefined} onMouseDown={keepFocus} onPointerUp={giveBack}
       style={cssVars({
         '--novel-size': `${prefs.size}px`, '--novel-line': prefs.line, '--novel-column': `${Math.round(width)}px`,
         '--novel-latin': faces.latin.family, '--novel-arabic': faces.arabic.family, '--novel-arabic-scale': faces.arabic.scale
@@ -329,8 +255,8 @@ export function NovelReader({ series, route, fullscreen, setFullscreen }: Props)
         previous={flow.beside(reading.key, -1)?.label ?? null} next={flow.beside(reading.key, 1)?.label ?? null} onChapter={goChapter}
         finding={finding} onFind={() => setFinding((on) => !on)}
         voiceKeys={voice.on && !voice.trouble ? <VoiceKeys voice={voice} /> : null}
-        voiceNote={voice.on && away ? <button type="button" className="link-button" onClick={() => follow(true)}>Go to the sentence</button> : voice.on ? voiceSays(voice) : null}
-        speaking={voice.on} onVoice={() => { if (voice.on) togglePanel('voice'); else startVoice() }}
+        voiceNote={aloud.away ? <button type="button" className="link-button" onClick={aloud.toSentence}>Go to the sentence</button> : voice.on ? voiceSays(voice) : null}
+        speaking={voice.on} onVoice={() => { if (voice.on) togglePanel('voice'); else toggleVoice() }}
         arabic={arabic} panel={panel} onLook={() => togglePanel('look')}
       >
         <NovelLook open={panel === 'look'} prefs={prefs} onChange={(change: Partial<NovelPrefs>) => setNovelPrefs(change)} onSize={size}
