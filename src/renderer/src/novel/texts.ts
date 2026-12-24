@@ -20,9 +20,6 @@ export function novelRefOf(series: Pick<Series, 'rootPath' | 'web'>, chapter: Pi
   return { from: 'file', path: variantSourcePath(series.rootPath, name, chapter.absolutePath), id }
 }
 
-/** A chapter laid out, when it is here already. */
-export const chapterHere = (ref: NovelRef): Laid | null => texts.get(novelRefKey(ref))?.laid ?? null
-
 export function readChapter(ref: NovelRef, name: string): Promise<Laid> {
   const key = novelRefKey(ref)
   const known = texts.get(key)
