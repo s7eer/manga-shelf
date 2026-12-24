@@ -327,11 +327,13 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, fullscr
   const goToPage = useCallback((target: number) => {
     if (!images) return
     setFlip(null)
-    if (downwards) { strip.current?.goTo(target >= pageCount ? -1 : target); return }
+    if (downwards) { strip.current?.goTo(target); return }
     begin()
     spreadWindow.toStart()
     setPos(Math.min(pageCount, Math.max(1, target)))
   }, [images, downwards, begin, spreadWindow, pageCount])
+  /** Read downwards, the end of a chapter is the foot of its last page and not the top of it. */
+  const goToEnd = () => { if (downwards) strip.current?.goTo(-1); else goToPage(Math.max(1, pageCount)) }
 
   /** Zooming moves the page under the mouse: that is not scrolling, and the controls stay. */
   const zoomedAt = useRef(0)
@@ -355,9 +357,9 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, fullscr
     if (!open) chaptersButton.current?.focus({ preventScroll: true })
   }, [setPanel])
   useReaderKeys({
-    rtl: onLeft, fullscreen, lastPage: Math.max(1, pageCount),
+    rtl: onLeft, fullscreen,
     turn: (delta) => void turn(delta), advance, scroll: downwards ? { hold: (delta) => strip.current?.hold(delta), release: () => strip.current?.release() } : spreadWindow,
-    goChapter: (delta) => { if (delta > 0 ? next : previous) goChapter(delta); else if (chapters) showNotice(delta > 0 ? 'This is the newest chapter.' : 'This is the first chapter.') }, toggleChapters: () => { if (chapters) toggleChapters(!chaptersOpen) }, goToPage, zoomBy, resetZoom, toggleFullscreen, setFullscreen,
+    goChapter: (delta) => { if (delta > 0 ? next : previous) goChapter(delta); else if (chapters) showNotice(delta > 0 ? 'This is the newest chapter.' : 'This is the first chapter.') }, toggleChapters: () => { if (chapters) toggleChapters(!chaptersOpen) }, goToPage, goToEnd, zoomBy, resetZoom, toggleFullscreen, setFullscreen,
     toggleEnhance: enhance.toggle, toggleTranslation: translation.press, toggleBookmark: toggleCurrentBookmark, openHelp,
     closeOpen: () => {
       if (chrome.panel) setPanel(null)

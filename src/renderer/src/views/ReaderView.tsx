@@ -397,7 +397,7 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
   const goToPage = useCallback((page: number) => {
     if (!info) return
     setFlip(null)
-    if (downwards) { strip.current?.goTo(page >= info.pageCount ? -1 : page); return }
+    if (downwards) { strip.current?.goTo(page); return }
     begin()
     spreadWindow.toStart()
     setPos(Math.min(info.pageCount, Math.max(1, page)))
@@ -405,6 +405,8 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
 
   /** Zooming moves the page under the mouse: that is not scrolling, and the controls stay. */
   const zoomedAt = useRef(0)
+  /** Read downwards, the end of a chapter is the foot of its last page and not the top of it. */
+  const goToEnd = () => { if (downwards) strip.current?.goTo(-1); else goToPage(info?.pageCount ?? 1) }
   const setZoom = (value: number) => {
     zoomedAt.current = performance.now()
     changeView(zoomPatch(value))
@@ -456,10 +458,10 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
     if (!open) chaptersButton.current?.focus({ preventScroll: true })
   }, [setPanel])
   useReaderKeys({
-    rtl: onLeft, fullscreen, lastPage: info?.pageCount ?? 1,
+    rtl: onLeft, fullscreen,
     turn: (delta) => void turn(delta), advance, scroll: downwards ? { hold: (delta) => strip.current?.hold(delta), release: () => strip.current?.release() } : spreadWindow,
     goChapter: (delta) => { if (delta > 0 ? nextChapter : prevChapter) goChapter(delta); else showNotice(delta > 0 ? 'This is the last chapter.' : 'This is the first chapter.') }, toggleChapters: () => toggleChapters(!chaptersOpen),
-    goToPage, zoomBy, resetZoom, toggleFullscreen, setFullscreen,
+    goToPage, goToEnd, zoomBy, resetZoom, toggleFullscreen, setFullscreen,
     toggleEnhance: enhance.toggle, toggleTranslation: translation.press, toggleBookmark: toggleCurrentBookmark, openHelp,
     closeOpen: () => {
       if (chrome.panel) setPanel(null)

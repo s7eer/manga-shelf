@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { giveKeysBack } from './slider-keys'
 import { usePercent, type Through } from './through'
 
 /** The slider counts in thousandths of the chapter. */
@@ -30,8 +31,10 @@ export function StripSlider({ through, onSeek }: { through: Through; onSeek(thro
     element.addEventListener('input', onInput)
     element.addEventListener('change', onChange)
     const stop = through.subscribe(follow)
+    const keep = giveKeysBack(element)
     return () => {
       stop()
+      keep()
       element.removeEventListener('input', onInput)
       element.removeEventListener('change', onChange)
     }

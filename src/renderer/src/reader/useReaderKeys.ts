@@ -8,10 +8,9 @@ const STEP_AGAIN_MS = 320
 export interface ReaderKeyActions {
   rtl: boolean
   fullscreen: boolean
-  /** The last page of the chapter, for End. */
-  lastPage: number
   turn(delta: 1 | -1): void
   goToPage(page: number): void
+  goToEnd(): void
   zoomBy(factor: number): void
   resetZoom(): void
   toggleFullscreen(): void
@@ -79,7 +78,7 @@ export function useReaderKeys(actions: ReaderKeyActions): void {
         case 'PageUp': return on(-1)
         case ' ': return on(event.shiftKey ? -1 : 1)
         case 'Home': event.preventDefault(); return a.goToPage(1)
-        case 'End': event.preventDefault(); return a.goToPage(a.lastPage)
+        case 'End': event.preventDefault(); return a.goToEnd()
         case 'f': case 'F': event.preventDefault(); return a.toggleFullscreen()
         case 'b': case 'B':
           if (!a.toggleBookmark) return
