@@ -1,0 +1,100 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { scanChosen } from '../src/main/add-files'
+import { AutoImporter } from '../src/main/auto-import'
+import { scanFolder } from '../src/main/scanner'
+import type { ScanResult } from '../src/shared/types'
+import { makePng, makeZip } from './fixtures'
+import { epubFiles, story, type BookOptions } from './fixtures/books'
+
+let dir: string
+let count = 0
+const stored: string[] = []
+const covers = { importBytes: async (prefix: string, volume: number, bytes: Uint8Array) => { const name = `${prefix}_v${volume}_${bytes.length}.png`; stored.push(name); return name } }
+beforeAll(() => { dir = mkdtempSync(join(tmpdir(), 'manga-add-')) })
+afterAll(() => rmSync(dir, { recursive: true, force: true }))
+
+/** Files by their path; a name that ends in "/" is a folder with a picture in it. */
+function lay(files: Record<string, Buffer | string> | string[]): string {
+  const root = join(dir, `case-${++count}`)
+  for (const [name, bytes] of Array.isArray(files) ? files.map((file) => [file, 'x'] as const) : Object.entries(files)) {
+    const path = join(root, name.endsWith('/') ? `${name}001.png` : name)
+    mkdirSync(dirname(path), { recursive: true })
+    writeFileSync(path, bytes)
+  }
+  return root
+}
+const book = (title: string, extra: Partial<BookOptions> = {}): Buffer => makeZip(epubFiles({
+  title, pages: [1, 2, 3].map((n) => ({ file: `${n}.xhtml`, html: story(n) })), contents: [1, 2, 3].map((n) => [`Chapter ${n}`, `${n}.xhtml`]),
+  cover: 'c.png', pictures: [{ file: 'c.png', data: makePng(30, 45) }], ...extra
+}))
+const says = (scans: ScanResult[]) => scans.map((scan) => [scan.folderName, scan.chapters.map((chapter) => chapter.label), scan.suggestedKind ?? 'comic'])
+
+describe('chosen folders', () => {
+  it('one series is one work; a folder of series gives each of them; a wrapper is looked through', async () => {
+    const root = lay(['Berserk/ch1.cbz', 'Berserk/ch2.cbz', 'Naruto/Chapter 1/', 'Naruto/Chapter 2/', 'Novels/Overlord v01.txt'])
+    writeFileSync(join(root, 'Novels', 'Overlord v01.txt'), 'words and words '.repeat(400))
+    expect(says(await scanChosen([join(root, 'Berserk')], covers))).toEqual([['Berserk', ['Chapter 1', 'Chapter 2'], 'comic']])
+    expect(says(await scanChosen([root], covers))).toEqual([['Berserk', ['Chapter 1', 'Chapter 2'], 'comic'], ['Naruto', ['Chapter 1', 'Chapter 2'], 'comic'], ['Novels', ['The whole book'], 'novel']])
+    const wrapped = lay(['Berserk (from the net)/Berserk/ch1.cbz', 'Berserk (from the net)/Berserk/ch2.cbz'])
+    const [scan] = await scanChosen([join(wrapped, 'Berserk (from the net)')], covers)
+    expect([scan.folderName, scan.rootPath, scan.chapters[0].file, scan.loose]).toEqual(['Berserk', join(wrapped, 'Berserk (from the net)', 'Berserk'), 'ch1.cbz', undefined])
+  })
+
+  it('says what is in a folder that has nothing to read', async () => {
+    const [scan] = await scanChosen([lay(['a.mobi', 'b.azw3'])], covers)
+    expect([scan.chapters.length, scan.skipped?.sort()]).toEqual([0, ['a.mobi', 'b.azw3']])
+  })
+})
+
+describe('chosen files', () => {
+  it('are works by their titles, and only these files', async () => {
+    const root = lay(['One Piece 1100.cbz', 'One Piece 1101.cbr', 'Chapter 5.cbz', 'Chapter 6.pdf', 'invoice.pdf', 'song.mp3'])
+    const scans = await scanChosen(['One Piece 1100.cbz', 'One Piece 1101.cbr', 'Chapter 5.cbz', 'Chapter 6.pdf', 'song.mp3', 'gone.cbz'].map((name) => join(root, name)), covers)
+    expect(says(scans)).toEqual([['One Piece', ['Chapter 1100', 'Chapter 1101'], 'comic'], [`case-${count}`, ['Chapter 5', 'Chapter 6'], 'comic']])
+    expect(scans.every((scan) => scan.loose && scan.rootPath === root)).toBe(true)
+    expect(scans[0].chapters[0].absolutePath).toBe(join(root, 'One Piece 1100.cbz'))
+    expect(scans[0].skipped).toEqual(['song.mp3'])
+  })
+
+  it('books become a novel with a volume for each, their covers kept', async () => {
+    const root = lay({ 'Overlord v01.epub': book('Overlord, Vol. 1 (light novel)'), 'Overlord v02.epub': book('Overlord 2'), '9781.epub': book('The Silver Road'), 'Note.txt': 'short' })
+    const scans = await scanChosen(['Overlord v02.epub', 'Overlord v01.epub', '9781.epub', 'Note.txt'].map((name) => join(root, name)), covers)
+    expect(scans.map((scan) => [scan.folderName, scan.chapters.length, scan.suggestedVolumeMap])).toEqual([['Overlord', 6, [3, 3]], ['The Silver Road', 3, null], ['Note', 1, null]])
+    expect(scans[0].chapters[0]).toMatchObject({ kind: 'text', absolutePath: join(root, 'Overlord v01.epub'), number: 1 })
+    expect(scans[0].chapters[0].file).toMatch(/^Overlord v01\.epub#[a-f0-9]{10}$/)
+    expect(Object.keys(scans[0].covers ?? {})).toEqual(['1', '2'])
+    expect(scans[2].covers).toBeUndefined()
+    // Chosen once more, nothing is stored twice.
+    const names = new Set(stored)
+    await scanChosen([join(root, 'Overlord v01.epub'), join(root, 'Overlord v02.epub')], covers)
+    expect(new Set(stored)).toEqual(names)
+  })
+
+  it('a few pages of a chapter mean its folder', async () => {
+    const root = lay(['Some Chapter 7/', 'Some Chapter 7/002.png'])
+    const [scan] = await scanChosen([join(root, 'Some Chapter 7', '001.png'), join(root, 'Some Chapter 7', '002.png')], covers)
+    expect([scan.chapters.length, scan.chapters[0].kind, scan.chapters[0].absolutePath, scan.chapters[0].number]).toEqual([1, 'images', join(root, 'Some Chapter 7'), 7])
+  })
+})
+
+it('auto-import waits until a folder of loose pictures stays the same', async () => {
+  const inbox = lay(['Growing/cover.png'])
+  const seen: string[] = []
+  let known: string[] = []
+  const importer = new AutoImporter({ isInLibrary: () => false, scan: scanFolder, known: () => known, saveKnown: (names) => { known = names }, onImport: (scan) => seen.push(`${scan.folderName}: ${scan.chapters.map((chapter) => chapter.kind)}`), debounceMs: 60_000, pollMs: 3_600_000 })
+  importer.start(inbox)
+  await importer.sweep()
+  expect(seen).toEqual([])
+  writeFileSync(join(inbox, 'Growing', 'ch1.cbz'), 'x')
+  await importer.sweep()
+  expect(seen).toEqual(['Growing: zip'])
+  mkdirSync(join(inbox, 'Oneshot'))
+  for (const n of [1, 2, 3]) writeFileSync(join(inbox, 'Oneshot', `${n}.png`), 'x')
+  await importer.sweep()
+  await importer.sweep()
+  expect(seen).toEqual(['Growing: zip', 'Oneshot: images'])
+  importer.stop()
+})

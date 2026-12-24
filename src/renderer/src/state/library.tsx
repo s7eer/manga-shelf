@@ -12,6 +12,8 @@ import type {
 } from '../../../shared/download-folders'
 import { matchDownloadSeries, normalizeAliases } from '../../../shared/download-folders'
 import { knownVolumeMap } from '../../../shared/known-series'
+import { joinBooks, keepChapterKeys, volumesOfBooks } from '../../../shared/chapter-list'
+import { inReadingOrder } from '../../../shared/scan-rules'
 import { mergeVariantLists, withUpscaledVariant } from '../../../shared/variants'
 import { showNotice, type NoticeAction } from '../components/Notices'
 import { presentError } from '../../../shared/errors'
@@ -139,6 +141,8 @@ interface LibraryContextValue extends LibraryActions {
   /** Progress of "Find online info for all series", or the last summary (null before it runs). */
   bulkLookup: BulkLookupProgress | null
   findOnlineInfoForAll(): void
+  /** Add a work that was found on disk, the way auto-import does: with a notice, and its volumes and covers looked up. */
+  importSeries(scan: ScanResult): Promise<Series | null>
   /** Set when a downloaded series could match more than one library series. */
   downloadMatch: DownloadMatchRequest | null
   /** The user picked a series, chose "new", or dismissed the dialog (null). */
@@ -164,7 +168,8 @@ export interface RescanOptions {
 }
 
 /** Merge a fresh scan with cached page metadata, matching by file name (or external path). */
-function mergeChapters(old: Chapter[], scan: ScanResult, options: RescanOptions = {}): Chapter[] {
+function mergeChapters(old: Chapter[], found: ScanResult, options: RescanOptions = {}): Chapter[] {
+  const scan = { ...found, chapters: keepChapterKeys(old, found.chapters) }
   const byFile = new Map<string, { pageCount?: number; widePages?: number[] }>()
   const byExternal = new Map<string, { pageCount?: number; widePages?: number[] }>()
   /** The chapter itself: by its file, or by its number when the file was renamed. */
@@ -211,11 +216,8 @@ function mergeChapters(old: Chapter[], scan: ScanResult, options: RescanOptions 
   const scannedKeys = new Set(scan.chapters.map((chapter) => chapter.key))
   const external = old.filter((chapter) => chapter.absolutePath && !scannedKeys.has(chapter.key) && !scannedFiles.has(chapter.file))
   if (!external.length) return merged
-  return [...merged, ...external].sort((a, b) => {
-    const an = Number.isFinite(a.number) ? a.number : Number.POSITIVE_INFINITY
-    const bn = Number.isFinite(b.number) ? b.number : Number.POSITIVE_INFINITY
-    return an - bn || a.file.localeCompare(b.file)
-  })
+  if (scan.suggestedKind === 'novel') return joinBooks(scan.rootPath, old, merged)
+  return inReadingOrder([...merged, ...external], scan.folderName)
 }
 
 export function LibraryProvider({ children }: { children: ReactNode }) {
@@ -512,7 +514,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       const present = new Set(series.chapters.map((chapter) => chapter.key))
       const additions: Chapter[] = []
       for (const item of chapters) {
-        if (present.has(item.key) || !Number.isFinite(item.number)) continue
+        if (present.has(item.key)) continue
         present.add(item.key)
         additions.push({
           key: item.key,
@@ -521,17 +523,13 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
           file: item.name,
           kind: item.kind,
           absolutePath: item.path,
-          variants: []
+          variants: item.variants ?? []
         })
       }
       if (!additions.length) return 0
       mapSeries(seriesId, (current) => {
         // Chapter order drives volume grouping; keep it like a folder scan.
-        const merged = [...current.chapters, ...additions].sort((a, b) => {
-          const an = Number.isFinite(a.number) ? a.number : Number.POSITIVE_INFINITY
-          const bn = Number.isFinite(b.number) ? b.number : Number.POSITIVE_INFINITY
-          return an - bn || a.file.localeCompare(b.file)
-        })
+        const merged = inReadingOrder([...current.chapters, ...additions], current.title)
         const newChapters = [...new Set([...(current.newChapters ?? []), ...additions.map((chapter) => chapter.key)])]
         newChapters.sort((a, b) => (Number(a) || 0) - (Number(b) || 0))
         return { ...current, chapters: merged, newChapters }
@@ -574,6 +572,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         ...(options?.dropVariantNames ?? [])
       ]
       mapSeries(id, (series) => ({ ...series, chapters: mergeChapters(series.chapters, scan, { dropVariantNames }) }))
+      if (before && scan.suggestedKind === 'novel') mapSeries(id, (series) => ({ ...series, ...volumesOfBooks(before, series.chapters, scan) }))
       markSeriesMissing(id, false)
       clearFailedThumbnails()
       return {
@@ -1039,14 +1038,15 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       scan,
       scan.folderName,
       defaultMap,
-      undefined,
+      scan.covers,
       {
         downloadSource: source,
         aliases: source ? [source.name] : [],
         ...(defaultMap ? { volumeMapSource: 'known' as const } : {})
       }
     )
-    if (!autoLookup) {
+    // A novel is not looked up: its books say what there is to know.
+    if (!autoLookup || isNovel(series)) {
       showNotice(`Added: ${series.title}`)
       return series
     }
@@ -1054,6 +1054,14 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     void runAutoQueue()
     return series
   }, [actions, runAutoQueue])
+
+  /** Single files share their folder with other works, so each goes by its name too. */
+  const importSeries = useCallback((scan: ScanResult): Promise<Series | null> => {
+    const importKey = scan.loose ? `${scan.rootPath}|${scan.folderName}`.toLowerCase() : scan.rootPath.toLowerCase()
+    // It may have been added and removed before; the person asks for it now.
+    handledImportRoots.current.delete(importKey)
+    return addImportedSeries(scan, scan.loose ? { importKey, downloadSource: { folder: scan.rootPath, layout: 'flat', name: scan.folderName } } : { importKey })
+  }, [addImportedSeries])
 
   const handleAutoImport = useCallback((scan: ScanResult): void => {
     void addImportedSeries(scan)
@@ -1309,10 +1317,11 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     missingSeries,
     bulkLookup,
     findOnlineInfoForAll,
+    importSeries,
     downloadMatch,
     resolveDownloadMatch,
     ...actions
-  }), [library, ready, loadError, retryLoad, saveError, retrySave, storageNotice, recovery, startEmptyLibrary, useRecoveryBackup, keepEmptyLibrary, goBackToCopy, openLibraryFolder, missingSeries, bulkLookup, findOnlineInfoForAll, downloadMatch, resolveDownloadMatch, actions])
+  }), [library, ready, loadError, retryLoad, saveError, retrySave, storageNotice, recovery, startEmptyLibrary, useRecoveryBackup, keepEmptyLibrary, goBackToCopy, openLibraryFolder, missingSeries, bulkLookup, findOnlineInfoForAll, importSeries, downloadMatch, resolveDownloadMatch, actions])
   return <LibraryContext.Provider value={value}>{children}</LibraryContext.Provider>
 }
 

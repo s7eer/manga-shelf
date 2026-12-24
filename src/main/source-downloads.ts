@@ -12,7 +12,8 @@ import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync, promises as fsp } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { isSourceId, type SourceDownloadJobState, type SourceDownloadRequest, type SourceId } from '../shared/sources'
-import { formatNumber, parseDownloadChapterName } from '../shared/scan-rules'
+import { readChapterName } from '../shared/chapter-name'
+import { formatNumber } from '../shared/scan-rules'
 import { safeFolderName } from './upscale-jobs'
 
 const JOBS_VERSION = 1
@@ -88,7 +89,9 @@ export function extensionForContentType(contentType: string): string {
  */
 export function chapterFolderName(chapterTitle: string, number: number | null, maxRealNumber: number): string {
   const title = chapterTitle.replace(ILLEGAL_FOLDER_CHARS, ' ').replace(/\s+/g, ' ').trim()
-  if (title && parseDownloadChapterName(title) !== null) return title.slice(0, 150).replace(/[. ]+$/, '')
+  // A title is only used as it is when it says "Chapter" itself, with the number the site gives.
+  const said = readChapterName(title)
+  if (said.said && !said.special && said.number !== null && (number === null || said.number === number)) return title.slice(0, 150).replace(/[. ]+$/, '')
   let suffix = title
   if (number != null && number > 0) {
     // Drop a leading copy of the number ("354 - مشروع" -> "مشروع").

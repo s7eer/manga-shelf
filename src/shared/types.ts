@@ -64,7 +64,7 @@ export interface Chapter {
 export interface EditionFolder {
   /** Shown on the reader's edition switch, e.g. "Color". */
   name: string
-  /** Absolute path of the folder holding ch<key> folders or ch<key>.pdf/.cbz/.zip files. */
+  /** Absolute path of the folder holding ch<key> folders or files (ch12.pdf, ch12.cbr). */
   path: string
 }
 
@@ -175,6 +175,12 @@ export interface ScanResult {
   suggestedVolumeMap: number[] | null
   /** What the files themselves say: an e-book is a novel. */
   suggestedKind?: WorkKind
+  /** Files in the folder that look like chapters or books but cannot be opened, by name. */
+  skipped?: string[]
+  /** Made of single files: their folder holds other things too, so it is never scanned as a whole. */
+  loose?: boolean
+  /** Covers taken out of books and stored already: volume number → file name (as Series.customCovers). */
+  covers?: Record<string, string>
 }
 
 export interface LoadResult {
@@ -290,6 +296,8 @@ export interface ImagePage {
 
 export interface PageList {
   pages: ImagePage[]
+  /** Only counted: the archive was not unpacked for this, so the sizes of its pages are not known. */
+  packed?: boolean
 }
 
 export type UpscalerModel = 'realesr-animevideov3' | 'realesrgan-x4plus-anime'
@@ -471,6 +479,10 @@ export interface MangaShelfApi extends SourceApi, SiteApi {
   pickFolder(purpose?: 'edition'): Promise<string | null>
   /** editions: configured edition folders to include in this scan (read-only). */
   scanFolder(path: string, editions?: EditionFolder[]): Promise<ScanResult>
+  /** Let the person choose single comics and books; their paths go to scanChosen. */
+  pickFiles(): Promise<string[]>
+  /** What chosen or dropped files and folders hold, each work as a scan of its own. */
+  scanChosen(paths: string[]): Promise<ScanResult[]>
   /** Read-only check that configured edition folders are present; never throws for a missing folder. */
   checkEditionFolders(editions: EditionFolder[]): Promise<EditionFolderStatus[]>
   loadLibrary(): Promise<LoadResult>
@@ -516,8 +528,8 @@ export interface MangaShelfApi extends SourceApi, SiteApi {
   removeCover(name: string): Promise<void>
   /** Absolute path of a dropped file (drag and drop). */
   pathForFile(file: File): string
-  /** Pages of a CBZ/ZIP archive or an image folder (absolute path), in reading order. */
-  listPages(kind: 'zip' | 'images', path: string): Promise<PageList>
+  /** Pages of an archive or an image folder (absolute path), in reading order. `quietly`: never unpack anything for it. */
+  listPages(kind: 'zip' | 'images', path: string, quietly?: boolean): Promise<PageList>
   /** Ask for an auto-import folder; resolves to the saved settings, or null when cancelled. */
   pickAutoImportFolder(): Promise<AppSettings | null>
   /** Turn auto-import off (null) or point it at a folder. */

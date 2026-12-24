@@ -36,8 +36,14 @@ describe('edition matching', () => {
     expect(editionEntryKey('ch7.cbz')).toBe('7')
     expect(editionEntryKey('CH12.PDF')).toBe('12')
     expect(editionEntryKey('ch12-color.pdf')).toBe('12')
-    expect(editionEntryKey('Chapter 3')).toBeNull()
+    expect(editionEntryKey('ch12.cbr')).toBe('12')
     expect(editionEntryKey('notes.txt')).toBeNull()
+  })
+
+  it('reads the names of other programs, unless it is in doubt which chapter they mean', () => {
+    expect(['Chapter 3', 'Vol. 2 Ch. 12.5.cb7', 'الفصل ١٢.cbz'].map(editionEntryKey)).toEqual(['3', '12.5', '12'])
+    expect(['Season 2 Chapter 3', 'Chapter 12 Part 2', 'Page 12', '12.cbz'].map(editionEntryKey)).toEqual([null, null, null, null])
+    expect(findEditionEntry('1', entries('Chapter 1.cbz', 'ch1.cbz'))?.name).toBe('ch1.cbz')
   })
 
   it('prefers an exact name, then PDF, ZIP and images', () => {
