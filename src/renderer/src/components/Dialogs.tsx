@@ -395,8 +395,8 @@ export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { ser
       if (series.downloadSource) {
         // Flat download series share their root with other series; scan only this source.
         const found = await window.mangaShelf.rescanDownloadSeries(series.downloadSource)
-        const added = addDownloadedChapters(series.id, found)
-        setMessage(added ? `${plural(added, 'new file')}.` : 'No changes found.')
+        const { added, editions } = addDownloadedChapters(series.id, found)
+        setMessage(added + editions ? `${plural(added + editions, 'new file')}.` : 'No changes found.')
         return
       }
       const scan = await window.mangaShelf.scanFolder(series.rootPath, series.editions ?? [])

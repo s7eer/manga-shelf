@@ -11,7 +11,7 @@
  *
  * Files are only ever read; nothing here writes, moves or renames anything.
  */
-import { normalizeTitle } from './online'
+import type { SavedChapter } from './sources'
 import type { ChapterKind } from './types'
 
 // The name rules live with the other scan rules (scan-rules.ts) and are re-exported
@@ -47,6 +47,8 @@ export interface DownloadChapter {
   /** Stable chapter key used by the library ("12", "12.5"). */
   key: string
   label: string
+  /** Set when this app downloaded it from a work on a site: it belongs to that work. */
+  saved?: SavedChapter
 }
 
 /** Sent to the renderer when complete, stable chapters appear. */
@@ -95,30 +97,46 @@ export interface DownloadSeriesRef {
 export type DownloadMatch =
   /** The user chose this series before. */
   | { kind: 'mapped'; seriesId: string }
-  /** The normalized title or an alias is exactly this series. */
+  /** The title or an alias is exactly this series. */
   | { kind: 'exact'; seriesId: string }
-  /** One series title contains the other (or the reverse). */
-  | { kind: 'similar'; seriesId: string }
-  /** Several plausible series: ask the user once. */
-  | { kind: 'ambiguous'; candidates: DownloadSeriesRef[] }
+  /**
+   * Ask the user once. `similar` = the names are only alike ("Tokyo Ghoul" and
+   * "Tokyo Ghoul:re"), so it is more likely a work of its own.
+   */
+  | { kind: 'ambiguous'; candidates: DownloadSeriesRef[]; similar?: true }
   /** Nothing in the library looks like this series. */
   | { kind: 'none' }
 
+/**
+ * A name for comparing works: letters and digits of every script, without case,
+ * accents, signs or a leading "the". normalizeTitle (online.ts) keeps a to z
+ * only, which made "2" of two different Arabic titles that end in 2. For Latin
+ * titles both give the same, so choices remembered earlier stay valid.
+ */
+export const workKey = (name: string): string =>
+  name.normalize('NFKD').toLowerCase().replace(/[\p{M}\u0640]+/gu, '').replace(/^the\s+/, '').replace(/[^\p{L}\p{N}]+/gu, '')
+
 const namesOf = (series: DownloadSeriesRef): string[] =>
-  [series.title, ...(series.aliases ?? [])].map(normalizeTitle).filter(Boolean)
+  [series.title, ...(series.aliases ?? [])].map(workKey).filter(Boolean)
+
+/** What stands in the remembered choices for a work the user removed from the library. */
+export const REMOVED_WORK = '-'
+
+/** True when the user removed this work: its old files must not bring it back at the next start. */
+export const wasRemoved = (name: string, mappings: Readonly<Record<string, string>> = {}): boolean =>
+  mappings[workKey(name)] === REMOVED_WORK
 
 /**
  * Match a downloader series name to a library series.
- * A remembered mapping wins, then an exact normalized title/alias, then a single
- * title that contains the other. More than one such title is ambiguous and must
- * be asked once; the answer is remembered in settings.
+ * Only a remembered choice or the very same name acts alone. A name that merely
+ * contains the other one is asked about once; the answer is remembered.
  */
 export function matchDownloadSeries(
   name: string,
   series: readonly DownloadSeriesRef[],
   mappings: Readonly<Record<string, string>> = {}
 ): DownloadMatch {
-  const key = normalizeTitle(name)
+  const key = workKey(name)
   if (!key) return { kind: 'none' }
   const byId = new Map(series.map((item) => [item.id, item]))
   const mapped = mappings[key]
@@ -131,9 +149,7 @@ export function matchDownloadSeries(
   // "tokyoghoulrev2" contains "tokyoghoulre": a very short key would match half the shelf.
   if (key.length < 4) return { kind: 'none' }
   const similar = series.filter((item) => namesOf(item).some((other) => other.length >= 4 && (other.includes(key) || key.includes(other))))
-  if (similar.length === 1) return { kind: 'similar', seriesId: similar[0].id }
-  if (similar.length > 1) return { kind: 'ambiguous', candidates: similar.slice(0, 8) }
-  return { kind: 'none' }
+  return similar.length ? { kind: 'ambiguous', candidates: similar.slice(0, 8), similar: true } : { kind: 'none' }
 }
 
 /** Keep only well-formed download folder records; malformed ones are dropped. */

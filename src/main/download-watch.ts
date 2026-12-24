@@ -5,6 +5,7 @@ import {
   isIgnoredDownloadName,
   parseDownloadChapterName,
   seriesTitleFromDownloadFile,
+  workKey,
   type DownloadChapter,
   type DownloadFolder,
   type DownloadFolderStatus,
@@ -12,7 +13,6 @@ import {
   type DownloadSeriesEvent,
   type DownloadSource
 } from '../shared/download-folders'
-import { normalizeTitle } from '../shared/online'
 import { chapterKindOfFile, isPageName } from '../shared/scan-rules'
 
 /**
@@ -224,9 +224,9 @@ export class DownloadWatcher {
     const groups = source.layout === 'series'
       ? await scanSeriesFolder(folder, source.name)
       : await scanFlatFolder(folder)
-    const key = source.layout === 'flat' ? normalizeTitle(source.name) : source.name.toLowerCase()
+    const key = source.layout === 'flat' ? workKey(source.name) : source.name.toLowerCase()
     const found = groups.find((group) =>
-      (source.layout === 'flat' ? normalizeTitle(group.name) : group.name.toLowerCase()) === key
+      (source.layout === 'flat' ? workKey(group.name) : group.name.toLowerCase()) === key
     )
     return found?.chapters ?? []
   }

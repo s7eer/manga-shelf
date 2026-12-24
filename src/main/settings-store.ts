@@ -1,7 +1,6 @@
 import { existsSync, renameSync } from 'node:fs'
 import { join } from 'node:path'
-import { normalizeDownloadFolders, type DownloadFolder } from '../shared/download-folders'
-import { normalizeTitle } from '../shared/online'
+import { normalizeDownloadFolders, workKey, type DownloadFolder } from '../shared/download-folders'
 import type { AppSettings, WindowSettings } from '../shared/types'
 import { isTranslator } from '../shared/translate'
 import { readTranslatePrefs } from '../shared/translate-prefs'
@@ -333,7 +332,7 @@ export class SettingsStore {
 
   /** Remember an ambiguous download → library choice. */
   setDownloadMapping(name: string, seriesId: string): AppSettings {
-    const key = normalizeTitle(name)
+    const key = workKey(name)
     if (!key || !seriesId) return this.get()
     return this.save({
       ...this.settings,
