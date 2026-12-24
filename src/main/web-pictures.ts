@@ -151,10 +151,11 @@ export class WebPictures {
   /** Hosts that asked for patience: nothing before `until`, and one picture at a time before `gentle`. */
   private readonly patience = new Map<string, { until: number; gentle: number }>()
   /**
-   * The latest of all requests that each host has answered, and when it answered last. A silent request that went out
-   * before that one is stuck; one that went out after it may only be waiting for its turn, and that since the last answer.
+   * The latest of all requests that each host has answered, when it answered last, and how long it took. A silent request
+   * that went out before that one is stuck; one that went out after it may only be waiting for its turn, and that since the
+   * last answer.
    */
-  private readonly answers = new Map<string, { turn: number; at: number }>()
+  private readonly answers = new Map<string, { turn: number; at: number; took: number }>()
   private order = 0
   private turns = 0
   private timer: NodeJS.Timeout | undefined
@@ -356,16 +357,22 @@ export class WebPictures {
   private watch(): void {
     const now = clock()
     const moving = new Map<string, number>()
-    for (const { host, requests, heard } of this.jobs.values()) if (requests.size && now - heard < SILENT_MS) moving.set(host, (moving.get(host) ?? 0) + 1)
+    const newest = new Map<string, number>()
+    for (const { host, requests, heard, turn } of this.jobs.values()) if (requests.size) {
+      if (now - heard < SILENT_MS) moving.set(host, (moving.get(host) ?? 0) + 1)
+      newest.set(host, Math.max(newest.get(host) ?? 0, turn))
+    }
     for (const job of [...this.jobs.values()]) {
       if (!job.requests.size) continue
       // The line is full: a silent one may only be waiting for its turn, so its time does not run.
       if (job.rank > 0 && (moving.get(job.host) ?? 0) >= CONNECTIONS) job.heard = Math.max(job.heard, now - SILENT_MS)
-      const answer = this.answers.get(job.host) ?? { turn: 0, at: 0 }
+      const answer = this.answers.get(job.host) ?? { turn: 0, at: 0, took: Infinity }
       const lately = Math.max(job.heard, answer.at)
       const quiet = now - (job.turn > answer.turn ? lately : job.heard)
       const over = job.rank === 0 ? quiet > ON_SCREEN_MS : now - lately > UNSEEN_MS
-      if (over || now - job.begun > LONGEST_MS) this.again(job, new LookupError('timeout'))
+      if (over || now - job.begun > LONGEST_MS) this.again(job, new LookupError('timeout'), true)
+      // A quick site has fallen silent altogether. These may hold all connections to it (HTTP/1.1) while others wait for one: they step back.
+      else if (job.rank > 0 && answer.took < ASK_AGAIN_MS && now - lately > ONCE_MORE_MS && job.turn < newest.get(job.host)!) this.again(job, new LookupError('timeout'))
       else if (job.tries < MOST_REQUESTS && quiet > Math.max(ASK_AGAIN_MS, job.beside * ONCE_MORE_MS)
         && (job.rank === 0 || job.requests.size > 1 || !this.full(job.host, 1))) this.askBeside(job)
     }
@@ -404,12 +411,13 @@ export class WebPictures {
   /** Read one answer to its end. False: another request was faster, or nobody wants the picture any more. */
   private async receive(job: Job, control: AbortController, turn: number): Promise<boolean> {
     const from = job.size
+    const asked = clock()
     const response = await this.options.open(job.url, {
       signal: control.signal,
       headers: from && job.tag ? { Range: `bytes=${from}-`, 'If-Range': job.tag } : {}
     })
     if (!job.requests.has(control)) return false
-    this.answers.set(job.host, { turn: Math.max(turn, this.answers.get(job.host)?.turn ?? 0), at: clock() })
+    this.answers.set(job.host, { turn: Math.max(turn, this.answers.get(job.host)?.turn ?? 0), at: clock(), took: clock() - asked })
     // Nothing comes after what is here, or the site counts differently: from the beginning, then.
     if (response.status === 416) {
       job.tag = null
@@ -528,13 +536,12 @@ export class WebPictures {
   }
 
   /** It did not come: ask once more after a pause, or give it up. */
-  private again(job: Job, error: unknown): void {
+  private again(job: Job, error: unknown, over = false): void {
     for (const control of job.requests) control.abort()
     job.requests.clear()
     const code = classifyError(error)
     const final = error instanceof Refused || code === 'human-check'
-    // Silence has had its time and its other requests already.
-    if (final || code === 'timeout' || job.tries >= MOST_REQUESTS || (code === 'offline' && this.options.online?.() === false)) {
+    if (final || over || job.tries >= MOST_REQUESTS || (code === 'offline' && this.options.online?.() === false)) {
       if (!final && job.listed) this.missed.add(job.name)
       this.fail(job, error)
       return
