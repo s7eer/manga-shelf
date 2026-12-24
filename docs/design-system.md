@@ -48,6 +48,7 @@ something new, add it to `system.css` with a name that says what it is for, then
 | Bone | `.bone` | the shape of what is loading |
 | Waiting page | `.page-waiting` | a page of the reader that is on its way: a dark sheet with its number, or why it did not come |
 | Strip | `.strip` > `.panel` | choosing one of several places by its picture |
+| Menu | `.page-menu` | what can be done with the page under the mouse |
 
 A work card is `components/WorkCard.tsx`; do not draw another one. A cover from a site is `components/SitePicture.tsx`,
 which asks for a fitting size and stops loading when it leaves the page.

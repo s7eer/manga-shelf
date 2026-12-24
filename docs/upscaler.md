@@ -39,57 +39,20 @@ extra resource. `resolveUpscalerLocation()` picks:
 
 ## Renderer API
 
-The preload bridge exposes four methods on `window.mangaShelf`
-(types in `src/shared/types.ts`):
+The preload bridge exposes these on `window.mangaShelf` (types in `src/shared/types.ts`):
 
 ```ts
-getUpscalerStatus(): Promise<UpscalerStatus>
-startUpscale(job: UpscaleJob): Promise<UpscaleJobResult>
-cancelUpscale(id: string): Promise<boolean>
-onUpscaleProgress(listener: (progress: UpscaleProgress) => void): () => void
+getUpscalerStatus(): Promise<UpscalerStatus>            // { available, gpuName } or the reason why not
+startChapterUpscale(seriesId, chapterKey): Promise<UpscaleJobState>
+retryUpscale(id): Promise<UpscaleJobState>
+cancelUpscale(id): Promise<boolean>                     // false if the job already ended
+onUpscaleJobs(listener), onUpscaleProgress(listener)    // both return a function that stops listening
 ```
 
-Typical use:
-
-```ts
-const status = await window.mangaShelf.getUpscalerStatus()
-if (!status.available) {
-  showMessage(status.reason) // e.g. "No Vulkan GPU was found…"
-  return
-}
-console.log(`Using ${status.gpuName ?? 'the Vulkan GPU'}`)
-
-const job = {
-  id: crypto.randomUUID(),
-  inputs: pageFiles, // absolute image paths, in reading order
-  outputDir: 'D:\\Enlarged\\A work\\ch1',
-  model: 'realesr-animevideov3' as const, // default; x2 for manga
-  scale: 2 as const                         // default
-}
-
-const unsubscribe = window.mangaShelf.onUpscaleProgress((progress) => {
-  if (progress.id !== job.id) return // other windows/jobs may report here
-  updateBar(progress.fileIndex, progress.fileCount, progress.fileProgress, progress.progress)
-  if (progress.phase === 'file-error') showPageError(progress.file, progress.error)
-})
-
-const result = await window.mangaShelf.startUpscale(job)
-unsubscribe()
-
-if (result.cancelled) showCancelled()
-else if (result.error) showFailure(result.error) // every page failed
-else showDone(result.files.filter((file) => file.ok).length)
-```
-
-To cancel (for example from a Cancel button):
-
-```ts
-await window.mangaShelf.cancelUpscale(job.id) // false if the job already ended
-```
-
-`startUpscale` resolves after the **whole** job, not after the first page.
-Progress is delivered through `onUpscaleProgress`; always unsubscribe when the
-view unmounts.
+The window names a chapter, never a folder: where pages are read from and written to is worked out in the main
+process. (Until 1.9.3 there was also `startUpscale(job)` with an output folder of the caller's choice. Nothing in
+the window used it, and it could write pictures anywhere, so it is gone. `UpscalerEngine.start(job)` below is
+only called inside the main process.)
 
 ## Job rules
 
@@ -114,6 +77,11 @@ view unmounts.
   finished pages alone. A queued job is dropped immediately.
 - Only one upscaler process runs at a time over all jobs; additional jobs wait
   in a queue.
+- The tool dies (exit code 0xC0000409) when the *folder it writes to* has letters
+  outside Windows' old code page: a work called رواية or 漫画, or an Arabic user
+  name in the path. Reading from such folders is fine. The engine then lets it
+  write into a plain folder (the temp folder, or `C:\Users\Public\Manga Shelf`)
+  and moves each finished page, also to another drive.
 
 ## Progress shape
 
@@ -159,8 +127,17 @@ needs the downloaded tool and a Vulkan GPU.
   `<output folder>/<Series>/<Chapter>/`. The default output folder is
   `Manga Shelf Upscaled` next to the user's Pictures folder; Settings can
   change it. It is never inside a manga folder. Jobs write into a hidden
-  `.upscaling/<job id>` scratch folder and only replace the final edition
-  folder when every page succeeded, so cancelling leaves no partial edition.
+  `.upscaling/<job id>` scratch folder beside the result and publish it only
+  when every page succeeded, so cancelling leaves no partial edition.
+- **Whose folder it is** (`src/main/upscale-folders.ts`). The output folder may
+  hold anything, so a folder counts as a chapter's own only when the library
+  says so. A `<Series>` folder that is not known to be this work's gets a twin
+  with the end of the series id (`Berserk (a1b2c3)`): two works of one title,
+  or other scans that already lie there, never mix. Making a chapter again
+  moves its older edition to the Recycle Bin; where that is not possible the
+  new one is put beside it (`Chapter 1 (2)`). The scratch folder is worked out
+  from the result folder and never read from the saved queue, and a saved job
+  whose result does not lie at `<output>/<Series>/<Chapter>` is dropped.
 - **Edition.** A finished chapter is added to `library.json` as an image-folder
   variant named `upscaled` (label "Upscaled") with `absolutePath` set. Variants
   without `absolutePath` keep the historical `series.rootPath + file` layout;

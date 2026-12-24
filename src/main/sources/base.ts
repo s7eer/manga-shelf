@@ -13,6 +13,7 @@
  * is unit-testable with a fake fetch.
  */
 import { classifyError, LookupError } from '../lookup'
+import { textUpTo } from '../read-up-to'
 import type {
   SourceChapter,
   SourceChapterPages,
@@ -142,10 +143,7 @@ export abstract class BaseConnector implements SourceConnector {
 
   /** GET a page and return its text body (capped). */
   protected get(url: string): Promise<string> {
-    return this.run(url, {}, async (response) => {
-      const text = await response.text()
-      return text.length > MAX_HTML ? text.slice(0, MAX_HTML) : text
-    })
+    return this.run(url, {}, (response) => textUpTo(response, MAX_HTML))
   }
 
   /** POST a form-encoded body (empty by default) and return the response text body (capped). */
@@ -153,10 +151,7 @@ export abstract class BaseConnector implements SourceConnector {
     return this.run(
       url,
       { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(form).toString() },
-      async (response) => {
-        const text = await response.text()
-        return text.length > MAX_HTML ? text.slice(0, MAX_HTML) : text
-      }
+      (response) => textUpTo(response, MAX_HTML)
     )
   }
 
@@ -189,7 +184,8 @@ export abstract class BaseConnector implements SourceConnector {
   /** One HTML request at a time, with `minIntervalMs` between starts. */
   private withSlot<T>(work: () => Promise<T>): Promise<T> {
     const run = this.chain.then(async () => {
-      const waitMs = this.lastStart + this.minIntervalMs - this.now()
+      // Never longer than the gap itself: a clock that was set back in between would stop the site for hours.
+      const waitMs = Math.min(this.minIntervalMs, this.lastStart + this.minIntervalMs - this.now())
       if (waitMs > 0) await this.pause(waitMs)
       this.lastStart = this.now()
       return work()
@@ -360,9 +356,9 @@ export function decodeHtmlEntities(text: string): string {
 const safeCodePoint = (value: number): string =>
   Number.isFinite(value) && value >= 0 && value <= 0x10ffff ? String.fromCodePoint(value) : ''
 
-/** Remove tags and collapse whitespace; entities are decoded first. */
+/** Remove tags and collapse whitespace; entities are decoded first. A tag never holds a "<": that keeps broken pages quick. */
 export function stripTags(html: string): string {
-  return decodeHtmlEntities(html.replace(/<[^>]*>/g, ' ')).replace(/\s+/g, ' ').trim()
+  return decodeHtmlEntities(html.replace(/<[^<>]*>/g, ' ')).replace(/\s+/g, ' ').trim()
 }
 
 /**

@@ -1,3 +1,4 @@
+import { FILE_ENDING, readChapterName } from './chapter-name'
 import { CHAPTER_STEM, formatNumber, naturalCompare } from './scan-rules'
 import { variantSourcePath } from './variants'
 import type { ChapterKind, EditionFolder, ScannedChapter, Variant } from './types'
@@ -5,8 +6,8 @@ import type { ChapterKind, EditionFolder, ScannedChapter, Variant } from './type
 /**
  * Edition folders: separate, user-chosen folders that hold another version of
  * the same chapters (for example a colour edition produced by another tool).
- * They are only read. A chapter matches when the folder contains a `ch<key>`
- * subfolder of images or a `ch<key>.pdf` / `.cbz` / `.zip` file.
+ * They are only read. A chapter matches when the folder contains a subfolder of
+ * images or a file with its number: `ch12`, `ch12.cbr`, `Chapter 12.pdf`.
  */
 
 export const DEFAULT_EDITION_NAME = 'Color'
@@ -63,19 +64,19 @@ export function defaultEditionName(existing: { name: string }[]): string {
 /**
  * The chapter key an edition entry provides, or null when its name is not a
  * chapter name. `ch12.pdf`, `ch31.5.cbz` and `ch7` (folder) all match; an
- * optional suffix (`ch12-color.pdf`) matches the same chapter too.
+ * optional suffix (`ch12-color.pdf`) matches the same chapter too. Names of
+ * other programs count when they say "chapter" and leave no doubt which one.
  */
 export function editionEntryKey(name: string): string | null {
-  const stem = name.replace(/\.(?:pdf|cbz|zip)$/i, '')
+  const stem = name.replace(FILE_ENDING, '')
   const match = CHAPTER_STEM.exec(stem)
-  if (!match) return null
-  const number = Number(match[1])
-  return Number.isFinite(number) ? formatNumber(number) : null
+  if (match) return formatNumber(Number(match[1]))
+  const { said, number, season, part, piece, special } = readChapterName(stem)
+  return said && number !== null && season === null && part === null && piece === null && !special ? formatNumber(number) : null
 }
 
 const isExactName = (name: string): boolean => {
-  const stem = name.replace(/\.(?:pdf|cbz|zip)$/i, '')
-  const match = CHAPTER_STEM.exec(stem)
+  const match = CHAPTER_STEM.exec(name.replace(FILE_ENDING, ''))
   return !!match && !match[2]
 }
 

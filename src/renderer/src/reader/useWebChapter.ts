@@ -4,6 +4,44 @@ import { hasBackend } from '../state/library'
 import { pagesAhead } from './chapter-ahead'
 import { useNewerPages } from './newer-pages'
 
+/** Some sites hand out picture addresses that stop working after a while. */
+const KEEP_MS = 10 * 60_000
+const KEPT = 6
+
+interface PageList {
+  at: number
+  pages: Promise<string[]>
+  /** The same, once it has come. */
+  list: string[] | null
+}
+
+/** Page lists asked for a moment ago: in a strip the chapter being read and the reader around it both need one. */
+const lists = new Map<string, PageList>()
+
+export const keptList = (chapterUrl: string): string[] | null => {
+  const kept = lists.get(chapterUrl)
+  return pagesAhead(chapterUrl) ?? (kept?.list && Date.now() - kept.at < KEEP_MS ? kept.list : null)
+}
+
+/** The addresses of a chapter's pages. Asked for once, however many ask at the same time; a failure is not kept. */
+function pageList(sourceId: SourceId, chapterUrl: string, again: boolean): Promise<string[]> {
+  const kept = lists.get(chapterUrl)
+  if (kept && !again && Date.now() - kept.at < KEEP_MS) return kept.pages
+  const entry: PageList = {
+    at: Date.now(), list: null,
+    pages: window.mangaShelf.sourceChapterPages(sourceId, chapterUrl).then((reply) => {
+      if (!reply.ok) throw new Error(reply.message)
+      if (!reply.value.images.length) throw new Error('This chapter has no pages. It may be locked on the site.')
+      return (entry.list = reply.value.images)
+    })
+  }
+  entry.pages.catch(() => { if (lists.get(chapterUrl) === entry) lists.delete(chapterUrl) })
+  lists.delete(chapterUrl)
+  lists.set(chapterUrl, entry)
+  if (lists.size > KEPT) lists.delete(lists.keys().next().value as string)
+  return entry.pages
+}
+
 export interface WebChapterState {
   /** The chapter's page image URLs in reading order; null while loading or after an error. */
   images: string[] | null
@@ -18,23 +56,19 @@ export function useWebChapter(sourceId: SourceId, chapterUrl: string): WebChapte
   const [images, setImages] = useState<{ url: string; list: string[] } | null>(null)
   const [error, setError] = useState<{ url: string; message: string } | null>(null)
   const [loading, setLoading] = useState(true)
-  const [attempt, setAttempt] = useState(0)
+  const [tries, setTries] = useState({ url: chapterUrl, count: 0 })
+  const attempt = tries.url === chapterUrl ? tries.count : 0
 
   useEffect(() => {
     if (!hasBackend()) return
     let cancelled = false
-    const known = attempt === 0 ? pagesAhead(chapterUrl) : null
+    const known = attempt === 0 ? keptList(chapterUrl) : null
     setLoading(!known)
     setError(null)
     setImages(known && { url: chapterUrl, list: known })
     if (known) return
-    window.mangaShelf
-      .sourceChapterPages(sourceId, chapterUrl)
-      .then((result) => {
-        if (cancelled) return
-        if (result.ok && result.value.images.length > 0) setImages({ url: chapterUrl, list: result.value.images })
-        else setError({ url: chapterUrl, message: result.ok ? 'This chapter has no pages. It may be locked on the site.' : result.message })
-      })
+    pageList(sourceId, chapterUrl, attempt > 0)
+      .then((list) => { if (!cancelled) setImages({ url: chapterUrl, list }) })
       .catch((cause) => {
         if (!cancelled) setError({ url: chapterUrl, message: cause instanceof Error ? cause.message : 'The source could not be reached.' })
       })
@@ -44,9 +78,9 @@ export function useWebChapter(sourceId: SourceId, chapterUrl: string): WebChapte
     return () => { cancelled = true }
   }, [sourceId, chapterUrl, attempt])
 
-  const retry = useCallback(() => setAttempt((value) => value + 1), [])
-  // A chapter that was fetched ahead is there in the first frame.
-  const current = images?.url === chapterUrl ? images.list : attempt === 0 ? pagesAhead(chapterUrl) : null
+  const retry = useCallback(() => setTries(({ url, count }) => ({ url: chapterUrl, count: url === chapterUrl ? count + 1 : 1 })), [chapterUrl])
+  // A chapter that was fetched ahead, or is in the strip already, is there in the first frame.
+  const current = images?.url === chapterUrl ? images.list : attempt === 0 ? keptList(chapterUrl) : null
   return {
     images: useNewerPages(chapterUrl, current),
     error: error?.url === chapterUrl ? error.message : null,

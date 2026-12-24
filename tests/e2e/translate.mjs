@@ -49,7 +49,10 @@ for (const [chapter, pages] of [['Chapter 1', 6], ['Chapter 2', 30]]) {
 const listing = () => ['Chapter 1', 'Chapter 2'].flatMap((name) => readdirSync(join(SERIES, name)).map((file) => { const s = statSync(join(SERIES, name, file)); return `${file}|${s.size}|${s.mtimeMs}` })).join()
 const before = listing()
 const asked = (log = LOG) => (existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n').map((line) => JSON.parse(line)) : [])
+const PICTURES = join(BASE, 'pictures')
+mkdirSync(PICTURES)
 const env = {
+  MANGA_SHELF_PICTURES_TO: PICTURES,
   MANGA_SHELF_FAKE_CLAUDE: resolve(ROOT, 'tests/fixtures/fake-claude.mjs'),
   FAKE_CLAUDE_SIGNED_OUT: OUT, FAKE_CLAUDE_LIMIT: LIMIT, FAKE_CLAUDE_LOG: LOG, ANTHROPIC_API_KEY: 'must-not-be-used',
   MANGA_SHELF_FAKE_CODEX: resolve(ROOT, 'tests/fixtures/fake-codex.mjs'),
@@ -106,6 +109,30 @@ try {
   ok(asked()[0].key === null, 'an API key in the environment is never passed on')
   ok(await page.getAttribute('#translate', 'aria-pressed') === 'true', 'the button is on')
   await shot(page, 'translate-page')
+
+  // Copying a page takes the lettering along while it shows, and leaves it out when the original does.
+  const copy = async () => {
+    rmSync(join(PICTURES, 'copied.png'), { force: true })
+    await page.locator('#spread .page-button').last().click({ button: 'right' })
+    await page.click('[data-testid=page-copy]')
+    for (let i = 0; i < 100 && !existsSync(join(PICTURES, 'copied.png')); i++) await page.waitForTimeout(100)
+    await page.waitForTimeout(200)
+    /** The share of dark dots where the fake translation puts its line, and where the drawing has its own. */
+    return app.evaluate(({ nativeImage }, path) => {
+      const image = nativeImage.createFromPath(path)
+      const { width, height } = image.getSize()
+      const pixels = image.toBitmap()
+      let dark = 0, all = 0
+      for (let y = Math.round(height * 0.3); y < height * 0.4; y++) for (let x = Math.round(width * 0.3); x < width * 0.7; x++) { all++; if (pixels[(y * width + x) * 4] < 90) dark++ }
+      return { size: `${width}x${height}`, shape: width / height, dark: dark / all }
+    }, join(PICTURES, 'copied.png'))
+  }
+  const withLetters = await copy()
+  await page.keyboard.press('t')
+  const original = await copy()
+  await page.keyboard.press('t')
+  await lettered(page)
+  ok(Math.abs(withLetters.shape - 600 / 860) < 0.01 && Math.abs(withLetters.dark - original.dark) > 0.02, `a copied page has the translation on it while it shows (${JSON.stringify([withLetters, original])})`)
 
   // The next pages are lettered before they are turned to: no frame shows them untranslated.
   await page.waitForTimeout(1500)

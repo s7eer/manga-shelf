@@ -18,6 +18,12 @@ const CONCURRENCY = 2
 
 export const quantize = (pixels: number): number => Math.max(32, Math.ceil(pixels / 32) * 32)
 
+/** A page too long for one bitmap is drawn in pieces of the same height, counted from the top. */
+export interface PagePiece {
+  index: number
+  of: number
+}
+
 interface Task {
   key: string
   priority: number
@@ -90,8 +96,8 @@ class PageRenderer {
   private running = 0
   private generation = 0
 
-  private key(url: string, page: number, pixelWidth: number) {
-    return `${url}#${page}@${pixelWidth}`
+  private key(url: string, page: number, pixelWidth: number, piece?: PagePiece) {
+    return `${url}#${page}${piece ? `/${piece.index}of${piece.of}` : ''}@${pixelWidth}`
   }
 
   /**
@@ -104,8 +110,8 @@ class PageRenderer {
   }
 
   /** A cached canvas for this page at exactly this width, if any. */
-  peek(url: string, page: number, pixelWidth: number): HTMLCanvasElement | undefined {
-    const key = this.key(url, page, quantize(pixelWidth))
+  peek(url: string, page: number, pixelWidth: number, piece?: PagePiece): HTMLCanvasElement | undefined {
+    const key = this.key(url, page, quantize(pixelWidth), piece)
     const canvas = this.cache.get(key)
     if (canvas) {
       this.cache.delete(key)
@@ -115,17 +121,18 @@ class PageRenderer {
   }
 
   /** Any cached rendering of this page (used as a placeholder while re-rendering). */
-  peekAny(url: string, page: number): HTMLCanvasElement | undefined {
-    const prefix = `${url}#${page}@`
+  peekAny(url: string, page: number, piece?: PagePiece): HTMLCanvasElement | undefined {
+    const prefix = this.key(url, page, 0, piece).slice(0, -1)
     let found: HTMLCanvasElement | undefined
     for (const [key, canvas] of this.cache) if (key.startsWith(prefix)) found = canvas
     return found
   }
 
-  render(url: string, page: number, pixelWidth: number, options: { priority?: number; prefetch?: boolean } = {}): Promise<HTMLCanvasElement> {
+  render(url: string, page: number, pixelWidth: number, options: { priority?: number; prefetch?: boolean; piece?: PagePiece } = {}): Promise<HTMLCanvasElement> {
     const width = quantize(pixelWidth)
-    const key = this.key(url, page, width)
-    const cached = this.peek(url, page, width)
+    const { piece } = options
+    const key = this.key(url, page, width, piece)
+    const cached = this.peek(url, page, width, piece)
     if (cached) return Promise.resolve(cached)
     const pending = this.inflight.get(key)
     if (pending) {
@@ -142,7 +149,7 @@ class PageRenderer {
         priority: options.priority ?? 0,
         prefetch: options.prefetch ?? false,
         generation: this.generation,
-        run: () => this.draw(url, page, width),
+        run: () => this.draw(url, page, width, piece),
         resolve,
         reject
       })
@@ -250,7 +257,7 @@ class PageRenderer {
     this.releaseIfUnused(canvas)
   }
 
-  private async draw(url: string, pageNumber: number, pixelWidth: number): Promise<HTMLCanvasElement> {
+  private async draw(url: string, pageNumber: number, pixelWidth: number, piece: PagePiece = { index: 0, of: 1 }): Promise<HTMLCanvasElement> {
     if (isImageSource(url)) return renderImagePage(url, pageNumber, pixelWidth, { maxEdge: MAX_EDGE, placeholderOnError: true })
     // Leased for the whole render, so a background recycle cannot destroy this document mid-paint.
     return documentPool.withDocument(url, async (doc) => {
@@ -258,11 +265,12 @@ class PageRenderer {
       try {
         const base = page.getViewport({ scale: 1 })
         let scale = pixelWidth / base.width
-        scale = Math.min(scale, MAX_EDGE / Math.max(base.width, base.height))
-        const viewport = page.getViewport({ scale })
+        scale = Math.min(scale, MAX_EDGE / Math.max(base.width, base.height / piece.of))
+        const height = Math.max(1, Math.round(base.height * scale / piece.of))
+        const viewport = page.getViewport({ scale, offsetY: -height * piece.index })
         const canvas = document.createElement('canvas')
         canvas.width = Math.max(1, Math.round(viewport.width))
-        canvas.height = Math.max(1, Math.round(viewport.height))
+        canvas.height = height
         canvas.className = 'page-canvas'
         canvas.setAttribute('aria-hidden', 'true')
         // A CPU-backed context keeps big scans out of GPU memory.

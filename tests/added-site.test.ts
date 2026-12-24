@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
@@ -7,7 +7,7 @@ import { checkSite, siteOrigin } from '../src/main/sources/detect-site'
 import { SourceService } from '../src/main/sources/service'
 import { SiteManager } from '../src/main/sites'
 import { SiteStore } from '../src/main/site-store'
-import { isPrivateAddress } from '../src/main/site-ipc'
+import { isPrivateAddress } from '../src/main/address-guard'
 import { SITE_CATALOG } from '../src/shared/site-catalog'
 import { isSourceId } from '../src/shared/sources'
 import { fakeSiteFetch, WORKS } from './fake-site'
@@ -101,6 +101,10 @@ describe('SiteManager', () => {
     expect(new SiteStore(file).get()).toEqual({ sites: [], hidden: ['custom:lavascans.com'] })
     writeFileSync(file, '{broken')
     expect(new SiteStore(file).get()).toEqual({ sites: [], hidden: [] })
+    // What could not be read is kept aside, not written over.
+    expect(readdirSync(dir).some((name) => name.startsWith('c.json.corrupt-'))).toBe(true)
+    writeFileSync(file, JSON.stringify({ sites: [{ id: 'custom:x.com', name: 'n', baseUrl: 'https://x y', recipe: { works: 'a/*' } }] }))
+    expect(new SiteStore(file).get().sites).toEqual([])
   })
   it('every ready-made site has a valid, unique identity', () => {
     expect(new Set(SITE_CATALOG.map((site) => site.id)).size).toBe(SITE_CATALOG.length)

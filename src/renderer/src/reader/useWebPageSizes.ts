@@ -47,6 +47,8 @@ export interface WebPageSizes {
   /** Bumped whenever a page's size becomes known. */
   tick: number
   sizeOf(page: number): PageSize | undefined
+  /** The size of every page as far as it is certain: what its picture says, or a site that tells its pages apart. */
+  certain(): (PageSize | undefined)[]
   /** Pages known to be wider than tall (shown alone in spread mode). */
   wide: Set<number>
   /** Record the size of a page image that loaded on screen. */
@@ -57,9 +59,9 @@ export interface WebPageSizes {
   drawn(page: number): ImageBitmap | undefined
   /**
    * The pages to have ready, the most important first; the first `shown` of them are on screen. They are fetched in this
-   * order. Pages that are not named any more are let go of. `leaves`: pages turn here, so the next ones are drawn for it.
+   * order. Pages that are not named any more are let go of.
    */
-  prefetch(pages: number[], shown?: number, leaves?: boolean): void
+  prefetch(pages: number[], shown?: number): void
 }
 
 function openPicture(url: string): Load {
@@ -108,7 +110,7 @@ function drawAhead(load: Load): void {
   })
 }
 
-/** One size for every page can mean that the site only looked at the first one. Which pages are double ones is then not known yet. */
+/** One size for every page can mean that the site only looked at the first one. Which pages are double ones, or pieces of a strip, is then not known yet. */
 const tellsPagesApart = (stated: Map<number, PageSize>): boolean => new Set([...stated.values()].map(({ width, height }) => width / height)).size > 1
 
 /** Without an address a picture stops loading, and what was opened of it can go. */
@@ -124,8 +126,9 @@ function letGo(load: Load): void {
  * Page sizes of a web chapter, and the pictures around the page being read. The main process knows sizes from an earlier
  * visit, from what the site says about its pages, and from a picture's first bytes, so boxes have their shape before the
  * pictures are there. Pictures arrive in the order of `prefetch` and are kept on disk; only a few are held open here.
+ * `turns`: the pages are turned here, so the next ones are drawn ahead for the leaf.
  */
-export function useWebPageSizes(images: string[] | null): WebPageSizes {
+export function useWebPageSizes(images: string[] | null, turns = true): WebPageSizes {
   const store = useMemo<Store>(() => {
     const fresh: Store = { sizes: new Map(), stated: new Map(), loads: new Map(), waiting: new Set() }
     for (const [page, image] of imagesAhead(images)) {
@@ -222,7 +225,7 @@ export function useWebPageSizes(images: string[] | null): WebPageSizes {
     }
   }, [store, open])
 
-  const prefetch = useCallback((pages: number[], shown = 1, leaves = false) => {
+  const prefetch = useCallback((pages: number[], shown = 1) => {
     if (!images) return
     const addresses = (some: number[]): string[] => some.flatMap((page) => images[page - 1] ?? [])
     wantPictures(store, addresses(pages.slice(0, shown)), addresses(pages.slice(shown)))
@@ -231,30 +234,32 @@ export function useWebPageSizes(images: string[] | null): WebPageSizes {
       store.loads.delete(page)
       letGo(load)
     }
-    const draws = leaves && !prefersReducedMotion()
     held.forEach((page, index) => {
       const load = open(page)
       if (load && index < shown + UNPACKED_AHEAD) void unpack(load)
-      if (load && draws && index < shown + DRAWN_AHEAD) drawAhead(load)
+      if (load && turns && index < shown + DRAWN_AHEAD && !prefersReducedMotion()) drawAhead(load)
     })
-  }, [store, images, open])
+  }, [store, images, open, turns])
   const drawn = useCallback((page: number) => store.loads.get(page)?.drawn, [store])
 
   const sizeOf = useCallback((page: number) => store.sizes.get(page) ?? store.stated.get(page), [store])
+  const certain = useCallback(() => {
+    const stated = tellsPagesApart(store.stated) ? store.stated : null
+    return (images ?? []).map((_, index) => store.sizes.get(index + 1) ?? stated?.get(index + 1))
+  }, [store, images])
 
   // The same Set object while its members stay the same, so spreads are not rebuilt on every size.
   const lastWide = useRef<Set<number>>(new Set())
   const wide = useMemo(() => {
     const result = new Set<number>()
-    const all = new Map([...(tellsPagesApart(store.stated) ? store.stated : []), ...store.sizes])
-    for (const [page, size] of all) if (isWide(size.width, size.height)) result.add(page)
+    certain().forEach((size, index) => { if (size && isWide(size.width, size.height)) result.add(index + 1) })
     const previous = lastWide.current
     if (previous.size === result.size && [...result].every((page) => previous.has(page))) return previous
     lastWide.current = result
     return result
     // tick: the sizes map is mutated in place; re-read it when it grows.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [store, tick])
+  }, [certain, tick])
 
-  return { tick, sizeOf, wide, learn, load, drawn, prefetch }
+  return { tick, sizeOf, certain, wide, learn, load, drawn, prefetch }
 }

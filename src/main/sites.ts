@@ -4,6 +4,7 @@
  */
 import { SITE_CATALOG } from '../shared/site-catalog'
 import type { SiteCheck, SiteDefinition, SiteStep, SiteStepState } from '../shared/sites'
+import { isHomeName } from './address-guard'
 import { SiteStore } from './site-store'
 import { AddedSiteConnector, type AddedSiteOptions } from './sources/added-site'
 import { checkSite, siteOrigin } from './sources/detect-site'
@@ -39,6 +40,11 @@ export class SiteManager {
 
   private register(site: SiteDefinition): void {
     this.options.service.setConnector(new AddedSiteConnector(site, this.options.connector))
+  }
+
+  /** Sites that lie at home on purpose: their own address says so. A public name that leads home is not one of them. */
+  homeSites(): string[] {
+    return this.store.get().sites.flatMap(({ baseUrl }) => (isHomeName(new URL(baseUrl).hostname) ? [new URL(baseUrl).origin] : []))
   }
 
   /** Ready-made sites the reader removed, to offer them again. */

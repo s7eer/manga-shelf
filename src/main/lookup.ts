@@ -67,7 +67,7 @@ class Throttle {
 
   run<T>(task: () => Promise<T>, signal?: AbortSignal): Promise<T> {
     const next = this.chain.then(async () => {
-      const wait = this.last + this.delayMs - Date.now()
+      const wait = Math.min(this.delayMs, this.last + this.delayMs - Date.now())
       if (wait > 0) await sleep(wait, signal)
       if (signal?.aborted) throw new LookupError('cancelled')
       try {

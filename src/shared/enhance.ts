@@ -15,6 +15,15 @@ export const ENHANCE_LOOKAHEAD_PAGES = 3
 /** Shown at least this much larger than native before the upscaler is worth running. */
 export const ENHANCE_MIN_GAIN = 1.05
 
+/** An enhanced page is a JPEG, which cannot be taller than this. */
+const TALLEST_JPEG = 65_000
+/** Pixels of the largest page worth enhancing: more than a double page has. Its copy has four times as many. */
+const MOST_PIXELS = 12_000_000
+
+/** Can this page be enhanced at all? A long piece of a strip cannot: twice its size is no picture any more. */
+export const canEnhance = ({ width, height }: { width: number; height: number }): boolean =>
+  height * ENHANCE_SCALE <= TALLEST_JPEG && width * height <= MOST_PIXELS
+
 export interface EnhancePlan {
   /** Pages on screen, in reading order. */
   visible: number[]

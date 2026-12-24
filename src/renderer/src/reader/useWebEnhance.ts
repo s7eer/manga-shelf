@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
-import { ENHANCE_LOOKAHEAD_PAGES, needsEnhance } from '../../../shared/enhance'
+import { ENHANCE_LOOKAHEAD_PAGES, canEnhance, needsEnhance } from '../../../shared/enhance'
 import type { UpscalerStatus } from '../../../shared/types'
 import { showNotice } from '../components/Notices'
 import { friendlyMessage } from '../pdf/sources'
@@ -47,11 +47,13 @@ let knownStatus: UpscalerStatus | null = null
 
 /** The visible pages whose images have loaded, with how wide they are shown in device pixels. */
 function measure(pages: number[], imageFor: (page: number) => HTMLImageElement | null) {
-  const shown: { page: number; natural: number; display: number }[] = []
+  const shown: { page: number; natural: number; display: number; enlarged: boolean }[] = []
   for (const page of pages) {
     const img = imageFor(page)
     if (!img || !img.complete || !img.naturalWidth) continue
-    shown.push({ page, natural: img.naturalWidth, display: img.getBoundingClientRect().width * (window.devicePixelRatio || 1) })
+    const natural = img.naturalWidth
+    const display = img.getBoundingClientRect().width * (window.devicePixelRatio || 1)
+    shown.push({ page, natural, display, enlarged: needsEnhance(natural, display) && canEnhance({ width: natural, height: img.naturalHeight }) })
   }
   return shown
 }
@@ -127,7 +129,8 @@ export function useWebEnhance({ chapterUrl, images, pages: visiblePages, imageFo
       image.decoding = 'async'
       image.alt = ''
       image.src = webImageSrc(images[page - 1])
-      image.onload = () => learnSize(page, image.naturalWidth)
+      // A piece too long to enhance counts as wide enough: it is never asked for.
+      image.onload = () => learnSize(page, canEnhance({ width: image.naturalWidth, height: image.naturalHeight }) ? image.naturalWidth : Infinity)
       image.onerror = () => undefined
     }
   }, [images, learnSize])
@@ -142,7 +145,7 @@ export function useWebEnhance({ chapterUrl, images, pages: visiblePages, imageFo
     let widest = 0
     for (const item of shown) {
       widest = Math.max(widest, item.display)
-      if (!needsEnhance(item.natural, item.display)) continue
+      if (!item.enlarged) continue
       anyNeeds = true
       if (enhanceStore.wants(chapterUrl, item.page)) wanted.push(item.page)
     }
@@ -224,7 +227,7 @@ export function useWebEnhance({ chapterUrl, images, pages: visiblePages, imageFo
     const shown = measure(pages, lookup.current)
     // Still loading: "Full detail" would be a guess.
     if (shown.length < pages.length) return null
-    const enlarged = shown.filter((item) => needsEnhance(item.natural, item.display))
+    const enlarged = shown.filter((item) => item.enlarged)
     if (!enlarged.length) return 'native'
     const states = enlarged.map((item) => enhanceStore.get(chapterUrl, item.page))
     if (states.some((entry) => !entry || entry.status === 'pending' || (entry.status === 'ready' && !entry.image))) return 'enhancing'
