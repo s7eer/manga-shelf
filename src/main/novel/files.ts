@@ -69,6 +69,14 @@ async function booksAmong(root: string, names: string[], chosen: boolean): Promi
   return books.length ? { books, left: short } : { books: short, left: [] }
 }
 
+/** Beside comics a text is mostly a word from the people who made them. A novel is longer than any of those. */
+const SHORTEST_NOVEL = 20_000
+/** The files among `names` that are books for certain, although comics lie beside them. */
+export async function booksBeside(root: string, names: string[]): Promise<string[]> {
+  const sizes = await Promise.all(names.map((name) => fsp.stat(join(root, name)).then((stat) => stat.size, () => 0)))
+  return names.filter((name, index) => /\.epub$/i.test(name) || (sizes[index] >= SHORTEST_NOVEL && !NOTE.test(basename(name))))
+}
+
 export interface BookScan extends ScanResult {
   /** The name the books give the work; null when they do not say. */
   title: string | null

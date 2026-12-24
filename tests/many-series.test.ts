@@ -20,7 +20,7 @@ function lay(name: string, files: string[]): string {
   for (const file of files.flatMap((entry) => (entry.endsWith('/') ? [`${entry}001.jpg`, `${entry}002.jpg`] : [entry]))) {
     const path = join(at, file)
     mkdirSync(dirname(path), { recursive: true })
-    writeFileSync(path, /\.txt$/.test(file) ? 'words and words '.repeat(400) : 'x')
+    writeFileSync(path, /\.txt$/.test(file) ? 'words and words '.repeat(/credits/.test(file) ? 20 : 1400) : 'x')
   }
   return at
 }
@@ -49,6 +49,7 @@ describe('a folder with many series offers each one', () => {
     ['two one-shots', ['Look Back/', 'Goodbye Eri.cbz'], { 'Look Back': 1, 'Goodbye Eri': 1 }],
     ['volumes of another manga', ['Akira v01.cbz', 'Akira v02.cbz'], { Akira: 2 }],
     ['a novel', ['Some Novel.txt'], { 'Some Novel': 1 }],
+    ['a novel, a one-shot and a word from its makers', ['Some Novel.txt', 'Look Back/', 'credits.txt'], { 'Some Novel': 1, 'Look Back': 1 }],
     ['a second season', three('One Punch Man S2'), { 'One Punch Man S2': 3 }],
     ['both seasons', [...three('One Punch Man S1'), ...three('One Punch Man S2')], { 'One Punch Man S1': 3, 'One Punch Man S2': 3 }],
     ['a name with a volume', three('Berserk Deluxe Vol 1'), { 'Berserk Deluxe Vol 1': 3 }],
@@ -81,6 +82,11 @@ describe('a folder with many series offers each one', () => {
     const [scan] = await scanChosen([lay('downloads', site('MangaDex (EN)', 'Naruto'))], noCovers)
     expect(scan.rootPath).toBe(join(root, `case-${count}`, 'downloads', 'MangaDex (EN)', 'Naruto'))
     expect(scan.chapters[0].file).toBe('Chapter 1.cbz')
+  })
+
+  it('in the order of their names, wherever they lie', async () => {
+    const scans = await scanChosen([lay('Manga', ['Look Back/', 'Zatch.cbz', ...three('MangaDex (EN)/One Piece'), ...three('Naruto'), ...three('Berserk/English'), ...three('Berserk/Arabic')])], noCovers)
+    expect(scans.map((scan) => scan.folderName)).toEqual(['Berserk (Arabic)', 'Berserk (English)', 'Look Back', 'Naruto', 'One Piece', 'Zatch'])
   })
 
   it('and never calls a work by a language or a form', async () => {
