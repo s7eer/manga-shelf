@@ -659,6 +659,18 @@ describe('covers', () => {
     expect(card.seen.size).toBe(300)
   })
 
+  it('that are far too wide are handed over whole, also when there is no smaller copy', async () => {
+    const pictures = make()
+    const [huge, fine] = await Promise.all(['huge.webp', 'fine.jpg'].map(async (path) => watch(await pictures.response(at(path), { width: 480 }))))
+    await settle()
+    for (const [path, width] of [['huge.webp', 3000], ['fine.jpg', 900]] as const) site.last(path).answer().send(jpeg(width, 4000, 6000).subarray(0, 4000))
+    await settle()
+    expect([huge.seen.size, fine.seen.size]).toEqual([0, 4000])
+    site.last('huge.webp').send(jpeg(3000, 4000, 6000).subarray(4000)).end()
+    await settle()
+    expect(huge.seen).toMatchObject({ size: 6000, done: true })
+  })
+
   it('of an ordinary size, or of a kind that cannot be opened here, come as they are', async () => {
     const pictures = make({ shrink: () => null })
     const pages = await Promise.all(['fine.jpg', 'odd.jpg'].map(async (path) => watch(await pictures.response(at(path), { width: 480 }))))

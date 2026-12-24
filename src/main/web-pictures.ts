@@ -489,9 +489,12 @@ export class WebPictures {
 
   /* ---------- handing over ---------- */
 
-  /** Give someone what arrived since the last time. One who will get a smaller copy waits for the whole picture. */
+  /**
+   * Give someone what arrived since the last time. One who shows a far too large picture small waits for all of it: there
+   * may be a smaller copy, and the window would open the whole of it again with every part.
+   */
   private feed(job: Job, reader: Reader): void {
-    if (!job.kind || (reader.width && (!job.sized || this.shrinks(job.kind, job.width, reader.width)))) return
+    if (!job.kind || (reader.width && (!job.sized || job.width > reader.width * 2))) return
     let start = 0
     for (const chunk of job.chunks) {
       if (start + chunk.length > reader.given) reader.controller.enqueue(chunk.subarray(Math.max(0, reader.given - start)))

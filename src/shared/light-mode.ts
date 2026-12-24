@@ -37,8 +37,10 @@ function describe({ processors, memoryGB, card }: Machine): string {
   return `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`
 }
 
-export function lightMode(choice: LightChoice, machine: Machine): LightMode {
+/** `smooth`: the person turned on Smooth animations, and would miss them. By itself light mode never takes back a choice. */
+export function lightMode(choice: LightChoice, machine: Machine, smooth = false): LightMode {
   const light = needsLight(machine)
-  if (choice !== 'auto') return { choice, on: choice === 'on', why: `You turned it ${choice}. By itself it would be ${light ? 'on' : 'off'} here.` }
+  if (choice !== 'auto') return { choice, on: choice === 'on', why: `You turned it ${choice}. By itself it would be ${light && !smooth ? 'on' : 'off'} here.` }
+  if (light && smooth) return { choice, on: false, why: 'It is off, because you turned on Smooth animations.' }
   return { choice, on: light, why: light ? `It is on, because this PC has ${describe(machine)}.` : `It is off, because this PC has enough: ${describe(machine)}.` }
 }

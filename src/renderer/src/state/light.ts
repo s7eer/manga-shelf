@@ -12,7 +12,14 @@ export function startLight(): void {
   if (!mangaShelf) return
   root?.toggleAttribute('data-light', mangaShelf.startsLight())
   // On a slow start the PC had not been looked at to the end yet.
-  void mangaShelf.getLightMode().then(({ on }) => root?.toggleAttribute('data-light', on)).catch(() => {})
+  void lightNow().catch(() => {})
+}
+
+/** What is decided now, by the PC and by the other settings. The window follows. */
+export async function lightNow(): Promise<LightMode> {
+  const mode = await window.mangaShelf.getLightMode()
+  root?.toggleAttribute('data-light', mode.on)
+  return mode
 }
 
 export async function chooseLight(choice: LightChoice): Promise<LightMode> {
