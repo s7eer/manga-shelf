@@ -364,6 +364,12 @@ describe('3asq resilience', () => {
 })
 
 describe('SourceService', () => {
+  it('says what went wrong on a site, not what it would mean for a title that is looked up', async () => {
+    const service = new SourceService({ connectors: [new ThreeAsqConnector(connectorOptions(fakeFetch([])))] })
+    // Everything there answers "404".
+    expect(await service.chapterPages('3asq', 'https://3asq.online/manga/silver-road/9/')).toEqual({ ok: false, error: 'not-found', message: 'The site does not have this page any more.' })
+    expect(await service.details('nobody' as never, 'https://site.test/')).toMatchObject({ ok: false, message: 'The site does not have this page any more.' })
+  })
   const minimalDetails = {
     sourceId: '3asq' as const,
     url: 'https://3asq.online/manga/one-piece/',
