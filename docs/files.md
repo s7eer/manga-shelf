@@ -17,7 +17,8 @@ Everything here only reads. The folders of manga and books are never written to.
 - `tar.exe` leaves out pages with Arabic or Japanese names and crashes on them. So `archives/rar.ts` reads the headers itself and gives it a
   copy with numbers for names. It only turns one open file into another (never a path from the archive, no shell), with a limit for size and time.
 - Refused in words: passwords, one part of a set, a RAR 4 packed as one block (Windows cannot), PPMd and BZip2 in 7z, more than 4 GB or 5,000 pages.
-- `listPages(…, quietly)` counts pages without unpacking, for the shelf.
+- **The shelf unpacks nothing.** `listPages(…, quietly)` counts pages by their names, and a cover asks for `manga://zip/…/0?alone`: that page only
+  (59 ms instead of 0.9 s and 144 MB for a volume of 120 pages). A whole archive is unpacked when somebody reads, enlarges or translates it.
 
 ## Names (`shared/chapter-name.ts`)
 One reader for files, folders and lists: number, season, volume, part, special. `tests/fixtures/chapter-names.ts` holds 308 real names; add one there when a
@@ -36,10 +37,12 @@ In a **download folder** (`main/download-scan.ts`) series folders and loose file
 - `blocks.ts` turns XHTML into `NovelBlock`s in one pass; nothing else of a book reaches the window. Notes on another page come under the text.
 - `txt.ts`: UTF-8, UTF-16, windows-1256; chapters by headings in Arabic, English and Japanese, or even parts; paragraphs by line or by blank line.
 - `files.ts`: a book is a volume, chapter ids come from the place in the book or the heading, so they stay when the file grows.
+- `shared/chapter-list.ts`: a new or longer book takes its place by volume, the numbers run on, and a cover stays with its book (`joinBooks`, `volumesOfBooks`).
 - Pictures: `manga://novel/<book>/<name inside>`, only pictures, only books that may be read. Covers are kept as custom covers when the novel is added.
 
 ## Adding (`components/AddDialog.tsx`, `main/add-files.ts`)
-A folder, files, or a drop anywhere on the window. A folder with many series offers each. Chosen files are a series of exactly these files: it is saved with
-`downloadSource.layout = 'flat'`, so its folder is neither watched nor scanned. A work of the same name can take the new chapters instead.
+A folder, files, or a drop anywhere on the window. A folder with many series offers each. A work of the same name can take the new chapters instead.
+Chosen files are a series of exactly these files, saved with `downloadSource.layout = 'flat'`. Their folder is never watched or scanned for it: whoever looks
+at a work again goes through `state/scan-work.ts`, which knows the difference (`shared/loose-files.ts`).
 
 Tests: `tests/archives`, `chapter-*`, `novel-files`, `add-files`, `folder-deleted`, and `tests/e2e/more-files.mjs`, which makes its own files (`tests/fixtures/archives.ts`, `books.ts`).
