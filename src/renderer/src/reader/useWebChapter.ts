@@ -8,6 +8,8 @@ import { useNewerPages } from './newer-pages'
 /** Some sites hand out picture addresses that stop working after a while. */
 const KEEP_MS = 10 * 60_000
 const KEPT = 6
+/** The general words speak of adding a manga. */
+const OFFLINE = 'The site could not be reached. Check your internet connection and try again.'
 
 interface PageList {
   at: number
@@ -31,7 +33,7 @@ function pageList(sourceId: SourceId, chapterUrl: string, again: boolean): Promi
   const entry: PageList = {
     at: Date.now(), list: null,
     pages: window.mangaShelf.sourceChapterPages(sourceId, chapterUrl).then((reply) => {
-      if (!reply.ok) throw new Error(reply.message)
+      if (!reply.ok) throw new Error(reply.error === 'offline' ? OFFLINE : reply.message)
       if (!reply.value.images.length) throw new Error('This chapter has no pages. It may be locked on the site.')
       return (entry.list = reply.value.images)
     })

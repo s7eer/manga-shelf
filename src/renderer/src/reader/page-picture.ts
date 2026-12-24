@@ -1,5 +1,5 @@
 import { imagePages, isImageSource } from '../pdf/sources'
-import { pageRenderer } from '../pdf/renderer'
+import { MAX_EDGE, getPageSize, pageRenderer } from '../pdf/renderer'
 import { webImageSrc } from '../state/sources'
 import { drawPatches } from '../translate/overlay'
 import type { PageReader } from '../translate/page-image'
@@ -45,23 +45,49 @@ async function bytesOf(address: string): Promise<Blob> {
 const lettered = ({ reader, page }: Pick<Piece, 'reader' | 'page'>): boolean =>
   translationStore.showing() && !!translationStore.chapter(reader.sourceUrl).doc?.pages[page]?.length
 
+/** A picture to draw from: a whole page, or one of several parts of the same height that a long PDF page is drawn in. */
+interface Opened {
+  image: CanvasImageSource
+  width: number
+  height: number
+  index: number
+  of: number
+  piece: Piece
+  close(): void
+}
+
+/** A PDF page, or what is wanted of it. All of a long one on one bitmap would be a thread, so it comes in parts. */
+async function openPdf(piece: Piece): Promise<Opened[]> {
+  const { reader: { sourceUrl }, page, from, to } = piece
+  const size = await getPageSize(sourceUrl, page)
+  const tall = size.height / size.width
+  const width = Math.min(PDF_WIDTH, Math.max(1, LONGEST / (tall * (to - from))))
+  const of = Math.ceil(width * tall / MAX_EDGE)
+  const opened: Opened[] = []
+  for (let index = Math.floor(from * of); index < Math.min(of, Math.ceil(to * of)); index++) {
+    const image = await pageRenderer.render(sourceUrl, page, width, { priority: 0, ...(of > 1 ? { piece: { index, of } } : {}) })
+    opened.push({ image, width: image.width, height: image.height, index, of, close: () => {}, piece: { ...piece, from: Math.max(from, index / of), to: Math.min(to, (index + 1) / of) } })
+  }
+  return opened
+}
+
 /** The pieces under each other on one canvas, at the size of their own pictures. */
 export async function compose(pieces: Piece[]): Promise<HTMLCanvasElement> {
   await Promise.all(pieces.filter(lettered).map(({ reader, page }) => translationStore.ready(reader, [page], LETTERING_PATIENCE_MS)))
-  const opened: { image: CanvasImageSource; width: number; height: number; close(): void; piece: Piece }[] = []
+  const opened: Opened[] = []
   try {
     for (const piece of pieces) {
       const address = await addressOf(piece)
       if (address) {
         const bitmap = await createImageBitmap(await bytesOf(address))
-        opened.push({ image: bitmap, width: bitmap.width, height: bitmap.height, close: () => bitmap.close(), piece })
-      } else {
-        const drawn = await pageRenderer.render(piece.reader.sourceUrl, piece.page, PDF_WIDTH, { priority: 0 })
-        opened.push({ image: drawn, width: drawn.width, height: drawn.height, close: () => {}, piece })
-      }
+        opened.push({ image: bitmap, width: bitmap.width, height: bitmap.height, index: 0, of: 1, close: () => bitmap.close(), piece })
+      } else opened.push(...await openPdf(piece))
     }
     const widest = Math.max(...opened.map(({ width }) => width))
-    const parts = opened.map((entry) => ({ ...entry, whole: entry.height * widest / entry.width, shown: entry.height * widest / entry.width * (entry.piece.to - entry.piece.from) }))
+    const parts = opened.map((entry) => {
+      const whole = entry.height * entry.of * widest / entry.width
+      return { ...entry, whole, shown: whole * (entry.piece.to - entry.piece.from) }
+    })
     const height = parts.reduce((sum, { shown }) => sum + shown, 0)
     const finer = pieces.some(lettered) ? Math.max(1, Math.min(2, LETTERED_HEIGHT / height)) : 1
     const scale = Math.min(finer, LONGEST / Math.max(widest, height))
@@ -74,8 +100,11 @@ export async function compose(pieces: Piece[]): Promise<HTMLCanvasElement> {
     ctx.fillRect(0, 0, canvas.width, canvas.height)
     ctx.imageSmoothingQuality = 'high'
     let y = 0
-    for (const { image, width, height, whole, shown, piece } of parts) {
-      ctx.drawImage(image, 0, height * piece.from, width, height * (piece.to - piece.from), 0, y * scale, canvas.width, shown * scale)
+    for (const { image, width, height, index, of, whole, shown, piece } of parts) {
+      // Whole dots at both ends: a joint between two dots would let the white below shine through.
+      const top = Math.round(y * scale)
+      const foot = Math.round((y + shown) * scale)
+      ctx.drawImage(image, 0, height * (piece.from * of - index), width, height * of * (piece.to - piece.from), 0, top, canvas.width, foot - top)
       const patches = translationStore.showing() ? translationStore.overlay(piece.reader.sourceUrl, piece.page) : undefined
       if (patches) {
         ctx.save()

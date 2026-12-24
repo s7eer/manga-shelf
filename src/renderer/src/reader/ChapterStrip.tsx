@@ -5,7 +5,7 @@ import { Glide } from './glide'
 import { DEFAULT_SIZE, downwardBox } from './layout'
 import {
   READING_LINE, anchorAt, anchorOf, keepSeen, layoutStrip, placeAt, stepFrom, throughChapter, topThrough, windowTop,
-  type Anchor, type Place, type Size, type StripChapter, type StripLayout, type StripMeasures
+  type Anchor, type Laid, type Place, type StripChapter, type StripLayout, type StripMeasures
 } from './strip-math'
 
 /** Where to go. A new object is a new jump, also to a chapter that is in the strip already. */
@@ -27,6 +27,8 @@ export interface StripApi {
   goTo(page: number): void
   /** To that much of the chapter being read, 0 to 1. */
   goThrough(through: number): void
+  /** The place this very moment, also while it moves. */
+  place(): Place | null
 }
 
 /** What the strip gives a chapter: where its pages lie, and which part of the strip is worth drawing. */
@@ -127,7 +129,9 @@ export function ChapterStrip(props: Props) {
   /** The page last told to the reader view. */
   const told = useRef<Place | null>(null)
   const read = useRef(new Set<string>())
-  const boxes = useRef<{ frame: string; of: Map<string, Size[]>; waiting: boolean }>({ frame: '', of: new Map(), waiting: false })
+  /** Chapters that are read from their start, or from where they were opened. One that came in above is only passed. */
+  const begun = useRef(new Set(start.page === -1 ? [] : [start.chapter]))
+  const boxes = useRef<{ frame: string; of: Map<string, Laid[]>; waiting: boolean }>({ frame: '', of: new Map(), waiting: false })
 
   /** Go there at once. */
   const jump = (anchor: Anchor) => {
@@ -138,6 +142,7 @@ export function ChapterStrip(props: Props) {
   }
   if (opened !== start) {
     setOpened(start)
+    begun.current = new Set(start.page === -1 ? [] : [start.chapter])
     if (!ids.includes(start.chapter)) setIds([start.chapter])
     jump(anchorOf(start.chapter, start.page, start.share))
   }
@@ -147,20 +152,22 @@ export function ChapterStrip(props: Props) {
     const before = boxes.current.frame === frame ? boxes.current.of : null
     const { chapter, page } = hold.current.place
     const reading = ids.indexOf(chapter)
-    const of = new Map<string, Size[]>()
+    const of = new Map<string, Laid[]>()
     let waiting = false
     const chapters = ids.map((id, index) => {
       const sizes = known.get(id)
       if (!sizes) return { id, sizes: null }
       const usual = usualSize(sizes)
       const old = before?.get(id)
-      const laid = sizes.map((size, at): Size => {
+      const laid = sizes.map((size, at): Laid => {
         const box = downwardBox(size ?? usual, available, view)
-        // While the window moves, what lies above keeps its height: a correction would end the movement.
-        const kept = moving.current && (index < reading || (index === reading && at + 1 < page)) ? old?.[at] : undefined
-        if (!kept || kept.height === box.height) return box
+        const was = old?.[at]
+        const above = index < reading || (index === reading && at + 1 < page)
+        const hangs = above || (index === reading && at + 1 === page && was?.hangs === 'foot') ? 'foot' : 'head'
+        // While the wheel moves the window, what hangs on its foot keeps its height: a correction would end the movement.
+        if (!moving.current || glide.moving || hangs === 'head' || !was || was.height === box.height) return size ? box : { ...box, hangs }
         waiting = true
-        return kept
+        return { width: was.width, height: was.height, hangs, ...(size && was.width === box.width ? { own: box.height } : {}) }
       })
       of.set(id, laid)
       return { id, sizes: laid }
@@ -219,7 +226,9 @@ export function ChapterStrip(props: Props) {
 
     for (const { id, bottom, pages } of layout.chapters) {
       const sizes = known.get(id)
-      if (read.current.has(id) || !pages.length || top + height * (1 + NEARLY) < bottom) continue
+      if (read.current.has(id) || !pages.length) continue
+      if (top <= pages[0].top) begun.current.add(id)
+      if (!begun.current.has(id) || top + height * (1 + NEARLY) < bottom) continue
       // An end that is only guessed at, because its pictures have not come yet, was not read.
       if (!sizes?.[sizes.length - 1] || (id === place.chapter && !sizes[page - 1])) continue
       read.current.add(id)
@@ -231,6 +240,14 @@ export function ChapterStrip(props: Props) {
     if (next) setIds((old) => (old.includes(next) ? old : [...old, next]))
   }
   const centreNow = useRef(centre)
+
+  /** Near the top, and somebody wants to go up: the chapter before comes in above. */
+  const bringBefore = () => {
+    const root = viewport.current
+    const first = now.current.layout.chapters[0]
+    const before = root && root.scrollTop < root.clientHeight * COME_BACK && first?.pages.length ? latest.current.previousOf(first.id) : null
+    if (before) setIds((old) => (old[0] === first.id ? [before, ...old] : old))
+  }
 
   // Pages above came, went or changed their size, or the window did: the place being read stays where it was.
   const last = ids[ids.length - 1]
@@ -272,26 +289,29 @@ export function ChapterStrip(props: Props) {
         moving.current = true
         latest.current.onScrolled(top - lastTop.current)
         restSoon()
-        const first = now.current.layout.chapters[0]
-        const before = top < lastTop.current && top < root.clientHeight * COME_BACK && first?.pages.length ? latest.current.previousOf(first.id) : null
-        if (before) setIds((old) => (old[0] === first.id ? [before, ...old] : old))
+        if (top < lastTop.current) bringBefore()
       }
       lastTop.current = top
       look(centreNow.current)
     }
     // The wheel and the mouse are stronger than a step or a held key.
     const takeOver = () => glide.stop()
+    const onWheel = (event: WheelEvent) => {
+      takeOver()
+      // At the very top nothing moves, so no scroll event says that somebody wants to go up.
+      if (event.deltaY < 0 && !event.ctrlKey) bringBefore()
+    }
     root.addEventListener('scroll', onScroll, { passive: true })
-    root.addEventListener('wheel', takeOver, { passive: true })
+    root.addEventListener('wheel', onWheel, { passive: true })
     root.addEventListener('pointerdown', takeOver)
     return () => {
       window.clearTimeout(restTimer.current)
       root.removeEventListener('scroll', onScroll)
-      root.removeEventListener('wheel', takeOver)
+      root.removeEventListener('wheel', onWheel)
       root.removeEventListener('pointerdown', takeOver)
       glide.stop()
     }
-    // rest and look read everything through refs.
+    // rest, look and bringBefore read everything through refs.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [viewport, glide])
 
@@ -305,7 +325,10 @@ export function ChapterStrip(props: Props) {
       if (direction < 0 && from <= 1) onBeforeTop()
       else glide.to({ top: stepFrom(now.current.layout, from, root.clientHeight, direction, view.strip, measures.above) })
     },
-    hold: (direction) => glide.hold(direction),
+    hold(direction) {
+      if (direction < 0) bringBefore()
+      glide.hold(direction)
+    },
     release: () => glide.release(),
     goTo: (page) => jump(anchorOf(hold.current.place.chapter, page)),
     goThrough(through) {
@@ -316,7 +339,8 @@ export function ChapterStrip(props: Props) {
       const top = topThrough(chapter, through, root.clientHeight)
       const place = placeAt(layout, top + root.clientHeight * READING_LINE)
       jump(through > 0 && place ? { place, line: READING_LINE, past: 0 } : anchorOf(chapter.id, 1))
-    }
+    },
+    place: () => told.current && placeNow(hold.current, told.current.page)
   }))
   const onBeforeTop = () => latest.current.onBefore()
 

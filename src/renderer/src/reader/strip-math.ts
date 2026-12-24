@@ -18,7 +18,18 @@ export interface Place {
   share: number
 }
 
-export interface StripPage extends Size {
+/** The box of a page. */
+export interface Laid extends Size {
+  /**
+   * The box does not have its picture's height: that is not known yet, or may not change right now. The picture then
+   * hangs on the edge of the box that stays where it is, on its foot above the place being read and on its head below it.
+   */
+  hangs?: 'head' | 'foot'
+  /** The height the picture has, when it is known already. */
+  own?: number
+}
+
+export interface StripPage extends Laid {
   top: number
 }
 
@@ -49,7 +60,7 @@ export interface StripMeasures {
 const between = (value: number): number => Math.min(1, Math.max(0, value))
 
 /** Lay chapters under each other. `sizes` is null for a chapter that is still being opened. */
-export function layoutStrip(chapters: readonly { id: string; sizes: readonly Size[] | null }[], { gap, above, head, waiting }: StripMeasures): StripLayout {
+export function layoutStrip(chapters: readonly { id: string; sizes: readonly Laid[] | null }[], { gap, above, head, waiting }: StripMeasures): StripLayout {
   let y = 0
   const laid = chapters.map(({ id, sizes }, index): StripChapter => {
     const top = y
@@ -148,13 +159,14 @@ export function anchorAt(layout: StripLayout, { top, height, furthest }: WindowA
 
 /**
  * The page being read turned out longer or shorter than it was laid (its picture has just come): what was seen
- * of it stays in the window, and it grows downwards. Only a place that was asked for is a share of the real page.
+ * of it stays in the window, and it grows downwards, or upwards when it hung on its foot. Only a place that was
+ * asked for is a share of the real page.
  */
 export function keepSeen(anchor: Anchor, before: StripLayout, after: StripLayout): Anchor {
   const was = pageOf(before, anchor.place)
   const is = pageOf(after, anchor.place)
   if (anchor.asked || !was || !is || was.height === is.height) return anchor
-  const down = was.height * anchor.place.share
+  const down = was.height * anchor.place.share + (was.hangs === 'foot' ? is.height - was.height : 0)
   const share = between(down / is.height)
   return { ...anchor, place: { ...anchor.place, share }, past: anchor.past + down - share * is.height }
 }
