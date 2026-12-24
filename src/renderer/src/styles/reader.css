@@ -160,11 +160,6 @@ button.reader-box:hover { background: var(--edge); }
 .panel-chapter:focus-visible { outline-offset: -2px; }
 .panel-chapter[aria-current] { border-inline-start-color: var(--red); color: var(--text); font-weight: 700; }
 
-/* ---------- The menu of a page ---------- */
-.page-menu { position: absolute; z-index: 6; display: grid; min-width: 210px; padding: var(--s1); background: var(--sheet); border-radius: var(--r-hold); box-shadow: 0 16px 50px var(--shadow); }
-.page-menu button { padding: var(--s2) var(--s3); background: none; border: 0; border-radius: var(--r-press); color: var(--text); font: 500 var(--t-plate)/1.35 var(--font); text-align: start; }
-.page-menu button:hover, .page-menu button:focus-visible { background: var(--wash-strong); outline: none; }
-
 /* ---------- Trouble ---------- */
 .reader .reader-warning { position: absolute; z-index: 3; top: 76px; left: 50%; transform: translateX(-50%); width: min(560px, calc(100vw - 40px)); margin: 0; }
 .reader-viewport:has(.reader-error) { display: grid; place-items: center; }

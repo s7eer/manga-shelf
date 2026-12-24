@@ -1,9 +1,10 @@
 import { useCallback, useState, type MouseEvent, type ReactNode, type RefObject } from 'react'
+import type { MenuItem } from '../components/menu-item'
 import { showNotice } from '../components/Notices'
+import { PopMenu } from '../components/PopMenu'
 import { friendlyMessage } from '../pdf/sources'
 import { hasBackend, useLibrary } from '../state/library'
 import type { PageReader } from '../translate/page-image'
-import { PageMenu, type PageMenuItem } from './PageMenu'
 import { compose, encode, wholePage, type Piece } from './page-picture'
 
 interface Options {
@@ -59,7 +60,7 @@ export function usePageMenu(options: Options): { menu: ReactNode; onContextMenu(
   }
 
   const close = useCallback(() => setOpen(null), [])
-  const items = (page: number, chapter: string | null): PageMenuItem[] => {
+  const items = (page: number, chapter: string | null): MenuItem[] => {
     const root = viewport.current
     const reader = readerOf(chapter)
     if (!root || !reader) return []
@@ -70,22 +71,23 @@ export function usePageMenu(options: Options): { menu: ReactNode; onContextMenu(
       void work().then((done) => { if (done) showNotice(done) }).catch((error) => showNotice(friendlyMessage(error)))
     }
     return [
-      { id: 'copy', label: strip ? 'Copy this part' : 'Copy picture', run: attempt(async () => {
+      { testId: 'page-copy', label: strip ? 'Copy this part' : 'Copy picture', run: attempt(async () => {
         await window.mangaShelf.copyPicture(await encode(await compose(seen), 'image/png'))
         return 'Copied.'
       }) },
-      { id: 'save', label: strip ? 'Save this part…' : 'Save picture…', run: attempt(async () => {
+      { testId: 'page-save', label: strip ? 'Save this part…' : 'Save picture…', run: attempt(async () => {
         const picture = strip ? await encode(await compose(seen), 'image/jpeg') : await wholePage(whole)
         return await window.mangaShelf.savePicture(`${name}, page ${page}`, picture) ? 'Saved.' : null
       }) },
-      ...(cover ? [{ id: 'cover', label: `Use as cover of volume ${cover.volume}`, run: attempt(async () => {
+      ...(cover ? [{ testId: 'page-cover', label: `Use as cover of volume ${cover.volume}`, run: attempt(async () => {
         const { seriesId, volume } = cover
         setCustomCover(seriesId, volume, await window.mangaShelf.coverFromPicture(seriesId, volume, await encode(await compose(seen), 'image/jpeg')))
         return `This is the cover of volume ${volume} now.`
       }) }] : []),
-      ...(onBookmark ? [{ id: 'bookmark', label: isBookmarked(page) ? 'Remove bookmark' : 'Bookmark this page', run: () => onBookmark(page) }] : [])
+      ...(onBookmark ? [{ testId: 'page-bookmark', label: isBookmarked(page) ? 'Remove bookmark' : 'Bookmark this page', run: () => onBookmark(page) }] : [])
     ]
   }
 
-  return { menu: open && <PageMenu at={open.at} items={items(open.page, open.chapter)} onClose={close} />, onContextMenu }
+  const choices = open ? items(open.page, open.chapter) : []
+  return { menu: open && choices.length > 0 && <PopMenu label="This page" at={open.at} items={choices} onClose={close} />, onContextMenu }
 }

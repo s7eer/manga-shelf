@@ -4,4 +4,6 @@ export interface MenuItem {
   run(): void
   /** One of several, and whether it is the one that counts. */
   checked?: boolean
+  /** What tests call it. */
+  testId?: string
 }
