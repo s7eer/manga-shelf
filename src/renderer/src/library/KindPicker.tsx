@@ -21,7 +21,7 @@ export function KindPicker({ series }: { series: Series }) {
       <button
         type="button" className="reader-control small has-menu" data-testid="kind" data-focus-key="kind" aria-haspopup="menu" aria-expanded={menu !== null}
         aria-label={kind ? `${KIND_WORD[kind]}. Change what this work is` : 'Say what kind of work this is'}
-        onClick={(event) => setMenu({ below: event.currentTarget.getBoundingClientRect() })}
+        onClick={(event) => { const at = { below: event.currentTarget.getBoundingClientRect() }; setMenu((open) => (open ? null : at)) }}
       >{kind ? KIND_WORD[kind] : 'What is it?'}</button>
       {menu && (
         <PopMenu label="What this work is" at={menu} onClose={() => setMenu(null)}

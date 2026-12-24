@@ -1,7 +1,7 @@
 /** The chosen volume's chapters, and its bookmarks. */
 import { useState } from 'react'
 import { pageWords, type NextUp } from '../../../shared/next-up'
-import type { Chapter, Series } from '../../../shared/types'
+import type { Series } from '../../../shared/types'
 import type { Volume } from '../../../shared/volumes'
 import { variantLabel } from '../../../shared/scan-rules'
 import { UPSCALED_VARIANT_NAME } from '../../../shared/variants'
@@ -28,7 +28,9 @@ export function VolumeChapters({ series, volume, next, upscaling, openChapter, u
   const { library, removeBookmark } = useLibrary()
   const { busyFor } = useUpscaling()
   const mark = useMarking(series.id)
-  const [menu, setMenu] = useState<{ chapter: Chapter; at: MenuPlace } | null>(null)
+  const [menu, setMenu] = useState<{ key: string; at: MenuPlace } | null>(null)
+  /** By its key: page counts come in and files are added while the menu is open. */
+  const chosen = menu && series.chapters.find((chapter) => chapter.key === menu.key)
   const read = readSet(library, series.id)
   const place = library.progress[series.id]
   /** The edition a chapter was read in last, also when it was finished. */
@@ -53,7 +55,7 @@ export function VolumeChapters({ series, volume, next, upscaling, openChapter, u
                 onContextMenu={(event) => {
                   event.preventDefault()
                   // The menu key on the keyboard sends no place of its own.
-                  setMenu({ chapter, at: event.button === 2 ? { x: event.clientX, y: event.clientY } : { below: event.currentTarget.getBoundingClientRect() } })
+                  setMenu({ key: chapter.key, at: event.button === 2 ? { x: event.clientX, y: event.clientY } : { below: event.currentTarget.getBoundingClientRect() } })
                 }}>
                 <button
                   type="button"
@@ -103,14 +105,17 @@ export function VolumeChapters({ series, volume, next, upscaling, openChapter, u
                 ))}
                 <button
                   type="button" className="chapter-more" data-testid={`chapter-more-${chapter.key}`} data-focus-key={`${focusKey}-more`}
-                  aria-haspopup="menu" aria-expanded={menu?.chapter === chapter} aria-label={`More for ${chapter.label}`}
-                  onClick={(event) => setMenu({ chapter, at: { below: event.currentTarget.getBoundingClientRect() } })}
+                  aria-haspopup="menu" aria-expanded={menu?.key === chapter.key} aria-label={`More for ${chapter.label}`}
+                  onClick={(event) => {
+                    const at = { below: event.currentTarget.getBoundingClientRect() }
+                    setMenu((open) => (open?.key === chapter.key ? null : { key: chapter.key, at }))
+                  }}
                 ><Icon name="more" size={18} /></button>
               </li>
             )
           })}
         </ol>
-        {menu && <PopMenu label={menu.chapter.label} at={menu.at} items={markEntries(series, menu.chapter, read, mark)} onClose={() => setMenu(null)} />}
+        {menu && chosen && <PopMenu label={chosen.label} at={menu.at} items={markEntries(series, chosen, read, mark)} onClose={() => setMenu(null)} />}
         {volumeBookmarks.length > 0 && (
           <section aria-labelledby="bookmarks-heading">
             <div className="chapter-head">

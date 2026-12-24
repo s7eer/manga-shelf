@@ -61,7 +61,8 @@ function SortButton({ choice, change }: PartProps) {
     <>
       <button
         type="button" className="reader-control has-menu" id="library-sort" data-focus-key="library-sort" aria-haspopup="menu" aria-expanded={menu !== null}
-        aria-label={`Order: ${SORT_NAMES[choice.sort]}`} onClick={(event) => setMenu({ below: event.currentTarget.getBoundingClientRect() })}
+        aria-label={`Order: ${SORT_NAMES[choice.sort]}`}
+        onClick={(event) => { const at = { below: event.currentTarget.getBoundingClientRect() }; setMenu((open) => (open ? null : at)) }}
       >{SORT_NAMES[choice.sort]}</button>
       {menu && (
         <PopMenu label="Order of the library" at={menu} onClose={() => setMenu(null)}
