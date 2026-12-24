@@ -300,6 +300,8 @@ export function ChapterStrip(props: Props) {
       const root = viewport.current
       if (!root) return
       const from = glide.goal().top
+      // Two steps ahead of what is seen is enough, however fast the key repeats.
+      if (Math.abs(from - root.scrollTop) > root.clientHeight * 2) return
       if (direction < 0 && from <= 1) onBeforeTop()
       else glide.to({ top: stepFrom(now.current.layout, from, root.clientHeight, direction, view.strip, measures.above) })
     },

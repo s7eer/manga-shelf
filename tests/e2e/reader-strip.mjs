@@ -151,6 +151,14 @@ await settled(page)
 const stopped = await look(page)
 await nap(300)
 ok(further.top > running.top + 80 && running.top > now.top + 200 && stopped.top === (await look(page)).top, `Down scrolls smoothly while it is held, and stops (${[now.top, running.top, further.top, stopped.top].map(Math.round).join(', ')})`)
+// Held, Space goes on step by step. Every "down" after the first is a repeat, as from a real keyboard.
+const held = { top: (await look(page)).top, from: Date.now() }
+for (let i = 0; i < 20; i++) { await page.keyboard.down('Space'); await nap(30) }
+await page.keyboard.up('Space')
+const time = Date.now() - held.from
+await settled(page)
+const went = ((await look(page)).top - held.top) / (now.height * 0.85)
+ok(went >= 1.9 && went <= time / 320 + 1.1, `Space held down for ${time} ms goes on ${went.toFixed(1)} steps, not twenty`)
 await page.mouse.move(750, 5)
 await page.waitForFunction(() => !document.querySelector('.reader')?.classList.contains('is-quiet'))
 ok(true, 'the mouse at the edge brings the controls back')

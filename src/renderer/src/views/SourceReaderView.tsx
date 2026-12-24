@@ -13,7 +13,7 @@ import { ChapterPanel, type PanelChapter } from '../reader/ChapterPanel'
 import { SiteChapter } from '../reader/SiteChapter'
 import { StripPercent, StripSlider } from '../reader/StripSlider'
 import { Through } from '../reader/through'
-import { roundShare, type Place } from '../reader/strip-math'
+import { roundShare, shareLeft, type Place } from '../reader/strip-math'
 import { PageScrubber } from '../reader/PageScrubber'
 import { ReaderBar } from '../reader/ReaderBar'
 import { ReaderDock } from '../reader/ReaderDock'
@@ -105,8 +105,8 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, fullscr
   /** Where a chapter that is read downwards opens: exactly where it was left. */
   const [stripStart, setStripStart] = useState<StripStart>(() => {
     const left = series && library.progress[series.id]
-    const same = left?.page === page && series?.chapters.find((entry) => entry.key === left.chapterKey)?.file === chapterUrl
-    return { chapter: chapterUrl, page: page === -1 ? -1 : Math.max(1, page), share: same ? left.share : undefined }
+    const same = !!left && series?.chapters.find((entry) => entry.key === left.chapterKey)?.file === chapterUrl
+    return { chapter: chapterUrl, page: page === -1 ? -1 : Math.max(1, page), share: same ? shareLeft(left, page) : undefined }
   })
   const [flip, setFlip] = useState<FlipSpec | null>(null)
   const [pending, setPending] = useState(false)

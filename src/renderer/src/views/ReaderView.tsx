@@ -22,7 +22,7 @@ import { ChapterPanel, type PanelChapter } from '../reader/ChapterPanel'
 import { FileChapter } from '../reader/FileChapter'
 import { StripPercent, StripSlider } from '../reader/StripSlider'
 import { Through } from '../reader/through'
-import { roundShare, type Place } from '../reader/strip-math'
+import { roundShare, shareLeft, type Place } from '../reader/strip-math'
 import { PageScrubber } from '../reader/PageScrubber'
 import { useSwipe } from '../reader/useSwipe'
 import { useWheelTurn } from '../reader/useWheelTurn'
@@ -77,8 +77,8 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
   /** Where a chapter that is read downwards opens: exactly where it was left. */
   const [stripStart, setStripStart] = useState<StripStart>(() => {
     const left = library.progress[route.seriesId]
-    const same = left?.chapterKey === route.chapterKey && left.page === route.page && left.variant === variant
-    return { chapter: route.chapterKey, page: Math.max(1, route.page), share: same ? left.share : undefined }
+    const same = left?.chapterKey === route.chapterKey && left.variant === variant
+    return { chapter: route.chapterKey, page: Math.max(1, route.page), share: same ? shareLeft(left, route.page) : undefined }
   })
   const [sizeTick, setSizeTick] = useState(0)
   const [flip, setFlip] = useState<FlipSpec | null>(null)
