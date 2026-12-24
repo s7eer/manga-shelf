@@ -198,13 +198,15 @@ export const picturesIn = (text: NovelText): string[] =>
 
 /**
  * A long paragraph that begins three times with the same words is the site's notice
- * between the lines, not the story. Some carry a code that differs each time.
+ * between the lines, not the story. Some carry a code that differs each time. When
+ * hardly anything else is there, it is the story after all.
  */
 function withoutNotices(blocks: NovelBlock[]): NovelBlock[] {
   const start = (block: NovelBlock): string => ('t' in block && block.t.length >= 80 ? block.t.slice(0, 60) : '')
   const times = new Map<string, number>()
   for (const block of blocks) times.set(start(block), (times.get(start(block)) ?? 0) + 1)
-  return blocks.filter((block) => !start(block) || times.get(start(block))! < 3)
+  const rest = blocks.filter((block) => !start(block) || times.get(start(block))! < 3)
+  return lettersIn(rest) > lettersIn(blocks) / 2 ? rest : blocks
 }
 
 const lettersIn = (blocks: NovelBlock[]): number => blocks.reduce((sum, block) => sum + ('t' in block ? block.t.length : 0), 0)

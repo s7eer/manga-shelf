@@ -64,8 +64,11 @@ describe('sentences that only a program sees', () => {
   })
   it('a long notice that is put between the lines again and again is left out, a refrain stays', () => {
     const notice = (code: string) => `<blockquote>This work belongs to its translators. If you read it anywhere else, it was taken without their leave (${code}).</blockquote>`
-    const text = lines(read(`<p>One.</p>${notice('a81')}<p>Row, row.</p><p>Two.</p>${notice('x02')}<p>Row, row.</p><p>Three.</p>${notice('77q')}<p>Row, row.</p>`))
-    expect(text).toEqual(['p: One.', 'p: Row, row.', 'p: Two.', 'p: Row, row.', 'p: Three.', 'p: Row, row.'])
+    const long = (name: string) => `<p>${name} ${'went on along the shore until the lights of the town were small behind her. '.repeat(3)}</p>`
+    const text = lines(read(`${long('Ana')}${notice('a81')}<p>Row, row.</p>${long('Bea')}${notice('x02')}<p>Row, row.</p>${long('Cleo')}${notice('77q')}<p>Row, row.</p>`))
+    expect(text?.map((line) => line.slice(0, 9))).toEqual(['p: Ana we', 'p: Row, r', 'p: Bea we', 'p: Row, r', 'p: Cleo w', 'p: Row, r'])
+    // Nearly all of a chapter is never a notice.
+    expect(lines(read(`<p>One.</p>${notice('a')}${notice('b')}${notice('c')}`))).toHaveLength(4)
   })
   it('zero-width letters inside words are taken out', () => {
     expect(lines(read('<p>K\u200bi\u2060te \u202eflew\u202c.</p>'))).toEqual(['p: Kite flew.'])

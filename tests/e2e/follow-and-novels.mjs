@@ -68,7 +68,7 @@ const unknown = (url) => {
   if (url.pathname === '/') return page(list.filter((work) => !query || work.title.toLowerCase().includes(query)).map((work) => `<div><a href="/novel/${work.slug}/"><img src="/covers/${work.slug}.png" alt="${work.title}"></a><h3><a href="/novel/${work.slug}/">${work.title}</a></h3></div>`).join(''))
   const work = list.find((entry) => entry.slug === slug)
   if (!work) return null
-  if (chapter) return page(`<h1>${work.title}</h1><div class="body">${'<p>The boat came in with the evening tide, and nobody on the quay said a word to the man at the oars.</p>'.repeat(30)}</div>`)
+  if (chapter) return page(`<h1>${work.title}</h1><div class="body">${Array.from({ length: 30 }, (_, index) => `<p>On day ${index + 1} the boat came in with the evening tide, and nobody on the quay said a word to the man at the oars.</p>`).join('')}</div>`)
   return page(`<div><img src="/covers/${slug}.png" alt="${work.title}"><h1>${work.title}</h1></div><ul>${[4, 3, 2, 1].map((number) => `<li><a href="/novel/${slug}/chapter-${number}/">Chapter ${number}</a></li>`).join('')}</ul>`)
 }
 
