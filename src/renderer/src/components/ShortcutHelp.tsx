@@ -61,8 +61,9 @@ interface Props {
   rtl: boolean
   /** List the bookmark key (the web reader has no bookmarks). Default true. */
   bookmarks?: boolean
-  /** The keys of another reader (novels), in place of those for pages. */
+  /** The keys of another reader (novels), in place of those for pages, and what is said under them. */
   groups?: Group[]
+  footnote?: string
   /** The chapter is read downwards: the keys scroll instead of turning pages. */
   downwards?: boolean
   onClose(): void
@@ -71,7 +72,7 @@ interface Props {
 }
 
 /** Accessible keyboard-shortcut sheet for the reader. */
-export function ShortcutHelp({ open, rtl, bookmarks = true, downwards = false, groups, onClose, returnFocus }: Props) {
+export function ShortcutHelp({ open, rtl, bookmarks = true, downwards = false, groups, footnote, onClose, returnFocus }: Props) {
   const ref = useRef<HTMLDialogElement>(null)
 
   useEffect(() => {
@@ -115,7 +116,7 @@ export function ShortcutHelp({ open, rtl, bookmarks = true, downwards = false, g
           </section>
         ))}
       </div>
-      <p className="shortcut-footnote">Zoom keys work with or without Ctrl. The mouse: the wheel {downwards ? 'scrolls' : 'turns pages'}, Ctrl with the wheel zooms, a right click on a page opens its menu, and the back button leaves the reader.</p>
+      <p className="shortcut-footnote">{footnote ?? `Zoom keys work with or without Ctrl. The mouse: the wheel ${downwards ? 'scrolls' : 'turns pages'}, Ctrl with the wheel zooms, a right click on a page opens its menu, and the back button leaves the reader.`}</p>
     </dialog>
   )
 }

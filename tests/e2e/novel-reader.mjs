@@ -30,6 +30,12 @@ writeLibrary(DATA, [
   novelSeries({ id: 'light', title: 'The Lighthouse', folder: NOVELS, chapters: [1, 2, 3].map((n) => ({ id: `en${n}`, label: `Chapter ${n}` })) }),
   // A whole book in one chapter, about 14,000 words.
   novelSeries({ id: 'whole', title: 'One Long Night', folder: NOVELS, chapters: [{ id: 'book', label: 'Chapter 1' }] }),
+  // Read on a site, which names the volumes.
+  {
+    ...novelSeries({ id: 'site', title: 'حارس البحر', folder: 'https://kolnovel.com/series/guard/', chapters: [] }),
+    web: { sourceId: 'kolnovel', url: 'https://kolnovel.com/series/guard/', thumbnail: null, shelved: true, checkedAt: Date.now() },
+    chapters: [1, 2, 3, 4].map((n) => ({ key: String(n), number: n, label: label(n), file: `https://kolnovel.com/ar${n}`, kind: 'text', variants: [], volume: n < 3 ? 'المجلد 1' : 'المجلد 2' }))
+  },
   // 5,000 chapters in the list; the first is a chapter of 20,000 paragraphs, the third one is missing.
   novelSeries({ id: 'endless', title: 'Endless', folder: NOVELS, chapters: numbers(5000).map((n) => ({ id: n <= 2 ? `long${n}` : `gone${n}`, label: n <= 2 ? label(n) : `Chapter ${n}: Somewhere` })) })
 ])
@@ -158,6 +164,14 @@ try {
   await still()
   const held = await scrolled()
   ok(held > 800 && held < 3000, `Space held down does not run away (${held} px)`)
+  const marked = () => page.getAttribute('#bookmark', 'aria-pressed')
+  const unmarked = await marked()
+  await page.keyboard.down('b')
+  for (let i = 0; i < 3; i++) await page.keyboard.down('b')
+  await page.keyboard.up('b')
+  await page.waitForTimeout(150)
+  ok(await marked() !== unmarked, 'any other key does its work once, however long it is held')
+  await page.keyboard.press('b')
   await bars()
   await page.mouse.wheel(0, 300)
   await still()
@@ -209,6 +223,15 @@ try {
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1600, 1000))
   await page.waitForTimeout(300)
   await holds('the larger window again')
+  const grown = await page.evaluate(() => {
+    const picture = [...document.querySelectorAll('.novel-picture img')].filter((entry) => entry.getBoundingClientRect().bottom < 0).at(-1)
+    if (picture) picture.style.height = `${picture.getBoundingClientRect().height + 400}px`
+    return !!picture
+  })
+  ok(grown, 'there is a picture above the place')
+  await holds('a picture above it that gets its size late')
+  await page.evaluate(() => { for (const picture of document.querySelectorAll('.novel-picture img')) picture.style.height = '' })
+  await holds('and one that shrinks')
 
   // Leaving and coming back.
   place = await top()
@@ -570,6 +593,22 @@ try {
   await page.waitForTimeout(150)
   ok(await page.locator('[data-testid=voice-keys]').count() === 0 && await page.evaluate(() => window.__now === null && !CSS.highlights.has('novel-spoken')), 'R ends it')
   await page.evaluate(() => { document.querySelector('.novel-viewport').scrollTop = 0 })
+
+  /* ---------- a novel that is read on a site ---------- */
+  await openWork('site')
+  ok((await page.locator('.novel-section summary bdi').allTextContents()).join() === 'المجلد 1,المجلد 2' && (await page.textContent('#shelf-count')).includes('2 volumes'), 'its chapters stand under the volumes the site names')
+  await page.locator('.novel-section summary').nth(1).click()
+  await page.click('[data-testid=novel-work] [data-chapter="3"]', { button: 'right' })
+  await page.click('[role=menu] button:has-text("Mark as read up to here")')
+  await page.waitForTimeout(150)
+  ok(await page.locator('.novel-sections .chapter-row.is-read').count() === 3 && (await page.textContent('#read')).includes('4'), 'a right click marks chapters as read, and the next one is offered')
+  await page.click('[data-testid=chapter-more-3]')
+  await page.click('[role=menu] button:has-text("Mark as unread")')
+  await page.waitForTimeout(150)
+  ok(await page.locator('.novel-sections .chapter-row.is-read').count() === 2, 'the button beside a chapter does the same')
+  await page.click('#read')
+  await drawn()
+  ok(await barTitle() === 'الفصل 3' && (await page.textContent('.novel-chunk p')).length > 10, 'and it opens in the reader')
 
   /* ---------- taking a novel out ---------- */
   await openWork('endless')

@@ -59,6 +59,8 @@ export interface Chapter {
    * to the series rootPath.
    */
   absolutePath?: string
+  /** The volume its site puts it in, in the site's own words (novels). */
+  volume?: string
   variants: Variant[]
   pageCount?: number
   widePages?: number[]

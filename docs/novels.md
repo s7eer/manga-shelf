@@ -10,7 +10,10 @@ A novel is a series whose chapters have `kind: 'text'` (`src/shared/novel.ts`). 
   letters, the other language, a part of a translation, a picture, a chapter that comes or goes. It measures in the text and not in the window, so
   scrolling at the same time does no harm. The browser's own scroll anchoring is off for this container: do not turn it on, things would move twice.
 - A chapter is cut into groups of 40 paragraphs (`laid.ts`). In long chapters only the groups near the window are drawn, the others are empty boxes of
-  their height. A chapter whose end was on screen is saved at its last paragraph, so "Resume" goes on with the next one.
+  their height. A chapter whose end was on screen is saved at its last paragraph, so "Resume" goes on with the next one (`useKeepPlace.ts`).
+- The contents go by book file, by the volumes a site names (`Chapter.volume`), by a known split, or by hundreds (`contents.ts`).
+- A held arrow runs at an even pace and a held Space goes on step by step (`glide.ts`); every other key does its work once, however long it is held.
+  The listeners for the wheel are passive on purpose: one that is not would make every turn of it wait for the window's thread.
 - Paper, letters, lines and column are one choice for every novel, kept in this window's storage (`usePrefs.ts`), not in the library file.
   `faces.ts` takes the first good Naskh face that Windows has and sets it so large that an alef is as tall as in Times New Roman.
 - What people say, and the messages of a "system" in brackets, is drawn brighter than the telling (`inline.ts`).
@@ -28,7 +31,7 @@ A novel is a series whose chapters have `kind: 'text'` (`src/shared/novel.ts`). 
   paragraphs that stayed keep their Arabic and only the others are asked for.
 - Names are shown on the novel's page (`NamesBook.tsx`). A correction by hand stays, and chapters translated before are shown with it (`respell.ts`).
 
-## Reading aloud (`speaker.ts`, `useVoice.ts`)
+## Reading aloud (`speaker.ts`, `useVoice.ts`, `useReadAloud.ts`)
 - The window's own `speechSynthesis`, sentence by sentence, in the language the paragraph is shown in. `speaker.ts` knows neither page nor browser and is tested alone.
 - Windows "reads" a text without a fitting voice in no time and reports no error, so a voice is looked for first. The list of voices is read when the
   app starts: after adding one in Windows the app has to be restarted. `novel:speech-settings` opens that page of the settings and nothing else.

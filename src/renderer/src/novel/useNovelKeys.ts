@@ -57,7 +57,7 @@ export const novelShortcuts = (rtl: boolean): Group[] => [
   {
     title: 'View and tools',
     items: [
-      { keys: ['+', '−'], label: 'Larger and smaller letters, as with Ctrl and the wheel' },
+      { keys: ['+', '−'], label: 'Larger and smaller letters' },
       { keys: ['0'], label: 'Usual letter size' },
       { keys: ['T'], label: 'Translate, or show the original' },
       { keys: ['B'], label: 'Bookmark this paragraph' },
@@ -67,6 +67,8 @@ export const novelShortcuts = (rtl: boolean): Group[] => [
     ]
   }
 ]
+
+export const NOVEL_MOUSE = 'The mouse: a press on the text shows or hides the bars, or reads aloud from there. Ctrl with the wheel changes the letters, and the back button leaves the reader.'
 
 /** Ignored while a dialog is open or a text field has focus, like the keys of the other readers. */
 export function useNovelKeys(actions: NovelKeyActions): void {
@@ -83,16 +85,18 @@ export function useNovelKeys(actions: NovelKeyActions): void {
       if (target && /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)) return
       if (event.altKey || event.metaKey) return
       const act = (run: () => void): void => { event.preventDefault(); run() }
+      /** However long the key is held. (Its repeats are not left to the browser, which would scroll with some of them.) */
+      const once = (run: () => void): void => act(() => { if (!event.repeat) run() })
       const key = event.key.toLowerCase()
       if (key === '+' || key === '=') return act(() => a.size(1))
       if (key === '-' || key === '_') return act(() => a.size(-1))
       if (key === '0') return act(() => a.size(0))
       if (event.ctrlKey) {
-        if (key === 'f') act(a.find)
+        if (key === 'f') once(a.find)
         return
       }
       // A button that has focus is pressed with Space, as everywhere.
-      if (key === ' ' && target?.closest('button, a, summary') && !event.repeat && target.matches(':focus-visible')) return
+      if (key === ' ' && target?.closest('button, a, summary') && target.matches(':focus-visible')) return
       const step = (run: () => void): void => act(() => {
         if (event.repeat && event.timeStamp - stepped < STEP_AGAIN_MS) return
         stepped = event.timeStamp
@@ -104,22 +108,20 @@ export function useNovelKeys(actions: NovelKeyActions): void {
       if (key === ' ' && !a.speaking) return screen(event.shiftKey ? -1 : 1)
       if (key === 'pagedown' || key === 'pageup') return screen(key === 'pagedown' ? 1 : -1)
       if (key === 'arrowleft' || key === 'arrowright') return side((key === 'arrowleft') === a.rtl ? 1 : -1)
-      // Everything else happens once, however long its key is held.
-      if (event.repeat) return
       switch (key) {
-        case ' ': return act(a.pauseVoice)
-        case 'home': return act(() => a.toEdge('start'))
-        case 'end': return act(() => a.toEdge('end'))
-        case 'n': return act(() => a.chapter(1))
-        case 'p': return act(() => a.chapter(-1))
-        case 'c': return act(a.contents)
-        case '/': case 'f3': return act(a.find)
-        case 'r': return act(a.toggleVoice)
-        case 't': return act(a.toggleTranslation)
-        case 'b': return act(a.toggleBookmark)
-        case 'f': return act(a.toggleFullscreen)
-        case '?': return act(a.openHelp)
-        case 'escape': return act(a.escape)
+        case ' ': return once(a.pauseVoice)
+        case 'home': return once(() => a.toEdge('start'))
+        case 'end': return once(() => a.toEdge('end'))
+        case 'n': return once(() => a.chapter(1))
+        case 'p': return once(() => a.chapter(-1))
+        case 'c': return once(a.contents)
+        case '/': case 'f3': return once(a.find)
+        case 'r': return once(a.toggleVoice)
+        case 't': return once(a.toggleTranslation)
+        case 'b': return once(a.toggleBookmark)
+        case 'f': return once(a.toggleFullscreen)
+        case '?': return once(a.openHelp)
+        case 'escape': return once(a.escape)
       }
     }
     const rest = (): void => latest.current.rest()

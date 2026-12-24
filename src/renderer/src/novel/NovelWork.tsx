@@ -9,7 +9,10 @@ import { Glow } from '../components/Glow'
 import { Icon } from '../components/icons'
 import { MissingFolder } from '../components/MissingFolder'
 import { showNotice } from '../components/Notices'
+import { PopMenu, type MenuPlace } from '../components/PopMenu'
 import { COVER } from '../components/SitePicture'
+import { useMarking } from '../library/chapter-marks'
+import { markEntries } from '../library/mark-entries'
 import { customCoverUrl } from '../pdf/thumbnails'
 import { hasBackend, readSet, useLibrary } from '../state/library'
 import { useNav } from '../state/nav'
@@ -26,14 +29,19 @@ export function NovelWork({ seriesId }: { seriesId: string }) {
   return series ? <Work series={series} /> : <p className="micro">This novel is no longer in your library.</p>
 }
 
-/** What its site says about a novel that is read there. The app keeps the answer for a while, so this is usually free. */
+/** What its site says about a novel that is read there, after a look for new chapters: the app has the answer then, and asks once. */
 function useDetails(series: Series): SourceMangaDetails | null {
   const [details, setDetails] = useState<SourceMangaDetails | null>(null)
+  const refresh = useWebRefresh()
   const { web } = series
   useEffect(() => {
     if (!web || !hasBackend()) return
     let gone = false
-    void window.mangaShelf.sourceManga(web.sourceId, web.url).then((result) => { if (!gone && result.ok) setDetails(result.value) }).catch(() => {})
+    void refresh(series).then(async (looked) => {
+      // Nobody answered: asking again would only wait as long once more.
+      const result = looked === null || gone ? null : await window.mangaShelf.sourceManga(web.sourceId, web.url)
+      if (!gone && result?.ok) setDetails(result.value)
+    }).catch(() => {})
     return () => { gone = true }
   }, [web?.sourceId, web?.url]) // eslint-disable-line react-hooks/exhaustive-deps
   return details
@@ -49,9 +57,9 @@ function Work({ series }: { series: Series }) {
   const [settings, setSettings] = useState(false)
   const [removing, setRemoving] = useState(false)
   const [more, setMore] = useState(false)
+  const [menu, setMenu] = useState<{ key: string; at: MenuPlace } | null>(null)
+  const mark = useMarking(series.id)
   const details = useDetails(series)
-  const refresh = useWebRefresh()
-  useEffect(() => { void refresh(series) }, [series.id, refresh]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const { chapters } = series
   const read = useMemo(() => readSet(library, series.id), [library.read[series.id]]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -64,7 +72,9 @@ function Work({ series }: { series: Series }) {
   const within = next?.step === 'resume' && next.chapter.pageCount ? Math.min(1, next.page / next.chapter.pageCount) : next?.step === 'done' ? 1 : 0
   const percent = chapters.length ? Math.round(((at + within) / chapters.length) * 100) : 0
   const cover = series.customCovers?.['1'] ? customCoverUrl(series.customCovers['1']) : series.web?.thumbnail ? webImageSrc(series.web.thumbnail, COVER.large) : null
-  const volumes = sections.filter((section) => section.name?.startsWith('Volume')).length
+  /** By its key: a look for new chapters may have brought a new list since the menu opened. */
+  const chosen = menu && chapters.find((chapter) => chapter.key === menu.key)
+  const volumes = new Set(sections.flatMap((section) => section.volume ?? [])).size
   const bookmarks = (library.bookmarks[series.id] ?? []).flatMap((entry) => {
     const chapter = chapters.find((one) => one.key === entry.chapterKey)
     return chapter ? [{ entry, chapter }] : []
@@ -134,8 +144,9 @@ function Work({ series }: { series: Series }) {
         </div>
         {chapters.length
           ? <ChapterSections sections={sections} chapters={chapters} query={query} current={started && next ? next.chapter.key : null} note={next?.step === 'resume' ? pageWords(next) : null}
-            read={read} fresh={fresh} onOpen={(key) => open(key, next?.step === 'resume' && key === next.chapter.key ? next.page : 1, `chapter-${key}`)} />
+            read={read} fresh={fresh} onMore={({ key }, place) => setMenu({ key, at: place })} onOpen={(key) => open(key, next?.step === 'resume' && key === next.chapter.key ? next.page : 1, `chapter-${key}`)} />
           : <p className="micro">This novel has no chapters yet.</p>}
+        {menu && chosen && <PopMenu label={chosen.label} at={menu.at} items={markEntries(series, chosen, read, mark)} onClose={() => setMenu(null)} />}
       </section>
 
       {bookmarks.length > 0 && (
