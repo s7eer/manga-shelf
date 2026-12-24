@@ -45,6 +45,8 @@ interface Options {
   onWords(words: number | null): void
   /** The end of a chapter was on screen, or was scrolled past. */
   onEnd(key: string): void
+  /** A chapter that stays on the page however far away it is: the voice is reading in it. */
+  needed(key: string): boolean
 }
 
 export interface ColumnControls {
@@ -73,21 +75,25 @@ export interface ColumnControls {
  * `correct` moves the page by as much as it was moved. Scrolling in between does
  * not matter, as both are measured in the text and not in the window. The
  * browser's own anchoring is off (novel.css), so nothing is corrected twice.
+ * One thing the browser does all the same: when the text gets shorter it pulls
+ * the page to the new end, before anybody is asked. `stood` is where it was.
  */
-export function useColumn({ viewport, flow, start, layout, onScrolled, onWords, onEnd }: Options): ColumnControls {
+export function useColumn({ viewport, flow, start, layout, onScrolled, onWords, onEnd, needed }: Options): ColumnControls {
   const [drawn, setDrawnState] = useState<ReadonlyMap<string, Drawn>>(() => new Map())
   const drawnNow = useRef(drawn)
   const setDrawn = useCallback((next: ReadonlyMap<string, Drawn>) => { drawnNow.current = next; setDrawnState(next) }, [])
   const [reading, setReading] = useState<Reading>({ key: start.key, n: start.n, percent: 0, left: 0 })
   const heights = useRef(new Map<string, number>())
   const mark = useRef<{ place: Place; top: number; line: number } | null>(null)
-  /** Where to go as soon as the chapter is on the page. */
-  const wanted = useRef<{ place: Place; y: number } | null>({ place: start, y: LINE })
+  /** How far the page was scrolled when it was last looked at. */
+  const stood = useRef(0)
+  /** Where to go as soon as the text of the chapter is there. `met`: until then its name is shown, and how things stand. */
+  const wanted = useRef<{ place: Place; y: number; met: boolean } | null>({ place: start, y: LINE, met: false })
   const columnRef = useRef<Column | null>(null)
   const glideRef = useRef<Glide | null>(null)
   const read = useRef<{ key: string; words: number; all: number } | null>(null)
-  const latest = useRef({ flow, onScrolled, onWords, onEnd })
-  latest.current = { flow, onScrolled, onWords, onEnd }
+  const latest = useRef({ flow, onScrolled, onWords, onEnd, needed })
+  latest.current = { flow, onScrolled, onWords, onEnd, needed }
 
   // Heights that were measured with other letters say nothing any more.
   const measuredFor = useRef(layout)
@@ -104,22 +110,30 @@ export function useColumn({ viewport, flow, start, layout, onScrolled, onWords, 
     return root && y !== undefined && y !== null ? y + root.scrollTop : null
   }, [viewport, column])
 
+  /** The page stands at its end and further up than before: nobody scrolled it there, the end came nearer. */
+  const pulled = useCallback((root: HTMLElement): boolean =>
+    root.scrollTop < stood.current && root.scrollTop >= root.scrollHeight - root.clientHeight - 1, [])
+
   const correct = useCallback(() => {
     const root = viewport.current
-    if (!root || !mark.current) return
-    const top = topOf(mark.current.place)
-    if (top === null) return
-    const by = top - mark.current.top
-    mark.current.top = top
-    mark.current.line += by
-    if (Math.abs(by) >= 0.5) root.scrollTop += by
-  }, [viewport, topOf])
+    if (!root) return
+    const top = mark.current && topOf(mark.current.place)
+    if (mark.current && top !== null) {
+      const by = top - mark.current.top
+      mark.current.top = top
+      mark.current.line += by
+      const wants = (pulled(root) ? stood.current : root.scrollTop) + by
+      if (Math.abs(wants - root.scrollTop) >= 0.5) root.scrollTop = wants
+    }
+    stood.current = root.scrollTop
+  }, [viewport, topOf, pulled])
 
   /** Look at the page after it moved: the place, what has to be drawn, and which chapters are needed. */
   const look = useCallback((jumped = false) => {
     const root = viewport.current
     const page = column()
-    if (!root || !page || wanted.current) return
+    const target = wanted.current
+    if (!root || !page || (target && !target.met)) return
     correct()
     const { flow: now, onScrolled: scrolled, onWords: words, onEnd: ended } = latest.current
     const height = root.clientHeight
@@ -129,6 +143,8 @@ export function useColumn({ viewport, flow, start, layout, onScrolled, onWords, 
     if (!place || top === null) return
     const line = root.scrollTop + LINE
     mark.current = { place, top, line }
+    // Whoever reads somewhere else by now is not pulled away when the chapter arrives.
+    if (target && target.place.key !== place.key) wanted.current = null
 
     // How far the text itself moved: `correct` took out what chapters coming and going above it did.
     const moved = before ? line - before.line : 0
@@ -163,16 +179,30 @@ export function useColumn({ viewport, flow, start, layout, onScrolled, onWords, 
     if (end < height * REACH) now.more()
   }, [viewport, column, correct, topOf, setDrawn])
 
+  /** To the place that is wanted; as long as its text is missing, to the name of its chapter. */
+  const arrive = useCallback((text: boolean) => {
+    const target = wanted.current
+    if (!target) return
+    if (text) wanted.current = null
+    else target.met = true
+    column()?.goTo(text ? target.place : placeOf(target.place.key, 1), target.y)
+    mark.current = null
+    look(true)
+  }, [column, look])
+
   const jump = useCallback((place: Place, y = LINE) => {
     glideRef.current?.stop()
     const laid = latest.current.flow.laidOf(place.key)
-    if (!laid || !column()?.article(place.key)) {
-      wanted.current = { place, y }
+    const there = !!column()?.article(place.key)
+    if (!laid || !there) {
+      wanted.current = { place, y, met: false }
       // The bars speak of the chapter that was asked for, also while it is on its way or cannot be read.
       setReading({ key: place.key, n: place.n, percent: 0, left: 0 })
       latest.current.flow.open(place.key)
+      if (there) arrive(false)
       return
     }
+    wanted.current = null
     if (!place.start && !column()!.element(place.key, place.n)) {
       const at = chunkOf(laid, place.n)
       column()!.measure(heights.current)
@@ -181,19 +211,16 @@ export function useColumn({ viewport, flow, start, layout, onScrolled, onWords, 
     column()!.goTo(place, y)
     mark.current = null
     look(true)
-  }, [column, look, setDrawn])
+  }, [column, look, arrive, setDrawn])
 
   // After every change of the page: first the jump that was waiting for it, else the place is held.
   const signature = flow.items.map((item) => `${item.chapter.key}${item.laid ? '+' : item.error ? '!' : ''}`).join('|')
   useLayoutEffect(() => {
     const target = wanted.current
-    if (!target) { correct(); return }
+    const item = target && flow.items.find((entry) => entry.chapter.key === target.place.key)
     // A chapter that could not be read keeps its place waiting for another try.
-    if (!flow.items.some((entry) => entry.chapter.key === target.place.key && entry.laid)) return
-    wanted.current = null
-    column()?.goTo(target.place, target.y)
-    mark.current = null
-    look(true)
+    if (target && item && (item.laid || !target.met)) arrive(!!item.laid)
+    else correct()
   }, [signature, layout, drawn]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
@@ -203,14 +230,17 @@ export function useColumn({ viewport, flow, start, layout, onScrolled, onWords, 
     let frame = 0
     let idle = 0
     const onScroll = (): void => {
+      // Where a hand scrolled it. (`look` puts it back when the browser pulled it.)
+      if (!pulled(root)) stood.current = root.scrollTop
       cancelAnimationFrame(frame)
       frame = requestAnimationFrame(() => look())
       window.clearTimeout(idle)
       idle = window.setTimeout(() => {
         const height = root.clientHeight
-        latest.current.flow.release((key) => {
+        const { flow: now, needed: stays } = latest.current
+        now.release((key) => {
           const box = column()?.article(key)?.getBoundingClientRect()
-          return !!box && (box.bottom < -FAR * height || box.top > (FAR + 2) * height)
+          return !!box && !stays(key) && (box.bottom < -FAR * height || box.top > (FAR + 2) * height)
         })
       }, IDLE_MS)
     }
@@ -239,7 +269,7 @@ export function useColumn({ viewport, flow, start, layout, onScrolled, onWords, 
       reader.removeEventListener('wheel', onWheel)
       root.removeEventListener('pointerdown', onPress)
     }
-  }, [viewport, column, correct, look])
+  }, [viewport, column, correct, pulled, look])
 
   /** Near the top and on the way up: the chapter before is wanted. */
   const askBefore = useCallback((way: number) => {

@@ -57,7 +57,8 @@ export function NovelReader({ series, route, fullscreen, setFullscreen }: Props)
   const [finding, setFinding] = useState(false)
   const contentsButton = useRef<HTMLButtonElement>(null)
   const [picture, setPicture] = useState<{ src: string; alt: string } | null>(null)
-  const speaking = useRef(false)
+  /** What the voice is doing, for what is set up before it: reading, and in which chapter. */
+  const speaking = useRef<{ now: boolean; key: string | null }>({ now: false, key: null })
   const { helpOpen, helpButtonRef, openHelp, hideHelp } = useShortcutHelp()
 
   /* ---------- the look of the page ---------- */
@@ -72,8 +73,9 @@ export function NovelReader({ series, route, fullscreen, setFullscreen }: Props)
     viewport, flow, layout,
     start: useMemo(() => placeOf(route.chapterKey, route.paragraph), []), // eslint-disable-line react-hooks/exhaustive-deps
     onScrolled: bars.scrolled,
-    onWords: (words) => { if (words === null || speaking.current) paceNow.current?.forget(); else paceNow.current?.moved(words, performance.now()) },
-    onEnd: (key) => markRead(series.id, key)
+    onWords: (words) => { if (words === null || speaking.current.now) paceNow.current?.forget(); else paceNow.current?.moved(words, performance.now()) },
+    onEnd: (key) => markRead(series.id, key),
+    needed: (key) => key === speaking.current.key
   })
   const { reading } = column
   const item = flow.items.find((entry) => entry.chapter.key === reading.key) ?? flow.items[0]
@@ -110,7 +112,7 @@ export function NovelReader({ series, route, fullscreen, setFullscreen }: Props)
   /* ---------- reading aloud ---------- */
   const arrived = `${translated}|${flow.items.map((entry) => entry.chapter.key + (entry.laid ? '+' : '')).join('|')}`
   const voice = useVoice({ flow, textOf, langOf, version: arrived })
-  speaking.current = voice.state === 'playing'
+  speaking.current = { now: voice.state === 'playing', key: voice.at?.key ?? null }
   const aloud = useReadAloud({ voice, column, viewport, named: (key) => textOf(key, 0) !== null, version: arrived, arabic: arabic.shown })
   const toggleVoice = (): void => { bars.setPanel(null); aloud.toggle() }
 
@@ -125,11 +127,14 @@ export function NovelReader({ series, route, fullscreen, setFullscreen }: Props)
   /* ---------- going places ---------- */
   // The keys belong to the text, also right after the reader opened.
   useEffect(() => { viewport.current?.focus({ preventScroll: true }) }, [])
+  /** To the beginning of a chapter; while it is read aloud, the voice goes along. */
+  const openChapter = (key: string): void => { column.jump(placeOf(key, 1)); aloud.toChapter(key) }
   const goChapter = (step: 1 | -1): void => {
     const target = flow.beside(reading.key, step)
-    if (target) column.jump(placeOf(target.key, 1))
+    if (target) openChapter(target.key)
   }
   const toEdge = (edge: 'start' | 'end'): void => {
+    aloud.leave()
     const laid = flow.laidOf(reading.key)
     if (edge === 'start' || !laid) column.jump(placeOf(reading.key, 1))
     // A chapter may be a single picture without a paragraph.
@@ -140,6 +145,7 @@ export function NovelReader({ series, route, fullscreen, setFullscreen }: Props)
     if (!laid?.paragraphs.length) return
     if (percent <= 0) { toEdge('start'); return }
     if (percent >= 100) { toEdge('end'); return }
+    aloud.leave()
     // The percent leave out the words in the window, so its last one is 100: the slider counts the same way.
     const all = laid.words[laid.words.length - 1]
     const [first, last] = [LINE, space.height].map((y) => column.column()?.at(y))
@@ -205,6 +211,7 @@ export function NovelReader({ series, route, fullscreen, setFullscreen }: Props)
   const goToHit = useCallback((hit: Hit): void => {
     const page = column.column()
     if (!page) return
+    aloud.leave()
     const height = viewport.current?.clientHeight ?? 0
     const box = page.element(reading.key, hit.n)?.getBoundingClientRect()
     if (!box || box.top < LINE || box.bottom > height * 0.8) column.jump({ key: reading.key, n: hit.n, part: 0, gap: 0 }, height * 0.3)
@@ -217,7 +224,9 @@ export function NovelReader({ series, route, fullscreen, setFullscreen }: Props)
   const read = useMemo(() => readSet(library, series.id), [library.read[series.id]]) // eslint-disable-line react-hooks/exhaustive-deps
   const fresh = useMemo(() => new Set(series.newChapters ?? []), [series.newChapters])
   const onRetry = useCallback((key: string) => flow.retry(key), [flow.retry]) // eslint-disable-line react-hooks/exhaustive-deps
-  const onSkip = useCallback((key: string) => { const next = flow.beside(key, 1); if (next) column.jump(placeOf(next.key, 1)) }, [flow.beside, column.jump]) // eslint-disable-line react-hooks/exhaustive-deps
+  const skip = useRef(openChapter)
+  skip.current = openChapter
+  const onSkip = useCallback((key: string) => { const next = flow.beside(key, 1); if (next) skip.current(next.key) }, [flow.beside]) // eslint-disable-line react-hooks/exhaustive-deps
   const onPicture = useCallback((src: string, alt: string) => setPicture({ src, alt }), [])
 
   const previousEntry = stack[stack.length - 2]?.route
@@ -272,7 +281,7 @@ export function NovelReader({ series, route, fullscreen, setFullscreen }: Props)
         {panel === 'voice' && <VoicePanel voice={voice} />}
       </NovelDock>
       <NovelContents open={contents} onClose={() => setContents(false)} title={series.title} sections={sections} chapters={series.chapters}
-        current={reading.key} note={`${reading.percent}%`} read={read} fresh={fresh} onOpen={(key) => column.jump(placeOf(key, 1))} />
+        current={reading.key} note={`${reading.percent}%`} read={read} fresh={fresh} onOpen={openChapter} />
       <PictureView picture={picture} onClose={() => setPicture(null)} />
       {/* The browser gives the focus back to where it was: to the text, so that Space reads on. */}
       <ShortcutHelp open={helpOpen} rtl={rtl} groups={novelShortcuts(rtl)} footnote={NOVEL_MOUSE} onClose={hideHelp} returnFocus={() => {}} />

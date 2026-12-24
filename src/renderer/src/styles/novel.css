@@ -16,6 +16,8 @@
 /* Flow roots: the heights of the groups add up, so an empty box can stand for one that is not drawn. */
 .novel-chapter, .novel-chunk { display: flow-root; }
 .novel-chapter + .novel-chapter { margin-block-start: 12vh; }
+/* On its way, or not to be read: with the room under the last chapter it still reaches the top of the window. */
+.novel-chapter[aria-busy] { min-height: 66vh; }
 .novel-chapter + .novel-chapter::before { content: ''; display: block; width: min(100% - 56px, var(--novel-column)); height: 1px; margin-inline: auto; background: var(--novel-rule); }
 .novel-head, .novel-chunk > *, .novel-last, .novel-wait, .novel-trouble, .novel-missing { width: min(100% - 56px, var(--novel-column)); margin-inline: auto; }
 
