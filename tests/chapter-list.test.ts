@@ -54,6 +54,16 @@ describe('a chapter is known by where it lies', () => {
     expect(keys(old, ['Mob Psycho 100 - 001.cbz'])).toEqual(['Mob Psycho 100 - 001.cbz=100'])
   })
 
+  it('and goes on as an edition when its number turns up in the folder of the series', () => {
+    const old = [chapter('1', 'ch1.cbz'), chapter('5', 'Chapter 5.cbz', { kind: 'zip', absolutePath: 'D:\\Colour\\Chapter 5.cbz' }), chapter('6', 'Chapter 6.cbz', { kind: 'zip', absolutePath: 'D:\\Colour\\Chapter 6.cbz' })]
+    const fresh = keepChapterKeys(old, parseChapterFiles(['ch1.cbz', 'ch5.cbz', 'Chapter 6.cbz']), 'F:\\Manga\\Mob')
+    expect(fresh.map((item) => [item.key, item.variants])).toEqual([
+      ['1', []], ['5', [{ name: 'Colour', file: 'Chapter 5.cbz', kind: 'zip', absolutePath: 'D:\\Colour\\Chapter 5.cbz' }]],
+      // The very same name: that file was moved here.
+      ['6', []]
+    ])
+  })
+
   it('so that a chapter of the same name from another folder is a chapter of its own', () => {
     const series = { title: 'Mob', rootPath: 'F:\\Manga\\Mob', chapters: [chapter('1', 'ch1.cbz'), chapter('2', 'Chapter #2.cbz')] }
     const more: ScanResult = { rootPath: 'D:\\Colour', folderName: 'Colour', chapters: parseChapterFiles(['ch1.cbz', 'ch3.cbz']), suggestedVolumeMap: null }
