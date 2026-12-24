@@ -18,7 +18,7 @@ export const COMIC_ARCHIVE = /\.cb[zr7t]$/i
 /** Books made of text: novels. */
 export const BOOK_FILE = /\.(?:epub|txt)$/i
 /** Books and comics that cannot be opened, so that they are named instead of passed over. */
-const UNREADABLE_FILE = /\.(?:mobi|azw3?|kfx|fb2|lit|djvu?|cba|ace|docx?|rtf|odt|r\d\d|(?:7z|zip|rar)\.\d{3})$/i
+const UNREADABLE_FILE = /\.(?:mobi|azw3?|kfx|fb2|lit|djvu?|cba|ace|lzh|docx?|rtf|odt|xps|tgz|tar\.(?:gz|bz2|xz|zst)|r\d\d|(?:7z|zip|rar)\.\d{3})$/i
 
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
 export const naturalCompare = (a: string, b: string): number => collator.compare(a, b)

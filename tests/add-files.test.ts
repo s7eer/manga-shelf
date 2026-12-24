@@ -53,8 +53,8 @@ describe('chosen folders', () => {
   })
 
   it('says what is in a folder that has nothing to read', async () => {
-    const [scan] = await scanChosen([lay(['a.mobi', 'b.azw3'])], covers)
-    expect([scan.chapters.length, scan.skipped?.sort()]).toEqual([0, ['a.mobi', 'b.azw3']])
+    const [scan] = await scanChosen([lay(['a.mobi', 'b.azw3', 'Chapter 1.tar.gz', 'notes.html'])], covers)
+    expect([scan.chapters.length, scan.skipped?.sort()]).toEqual([0, ['Chapter 1.tar.gz', 'a.mobi', 'b.azw3']])
   })
 })
 
