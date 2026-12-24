@@ -125,6 +125,29 @@ part('marks', async () => {
   ok(before.title === 'Chapter 10' && library.read.join() === '9', `a chapter left with N before its end is not read (${library.read.join()})`)
 })
 
+/* ---------- going somewhere else while a turn waits for its pages ---------- */
+part('jump', async () => {
+  const { page, kept } = await open([work('jump', 'Jump', 3, BOOK)], { at: { chapterKey: '1' } })
+  /** Keys pressed so quickly that the pages of the turn cannot be drawn in between. */
+  const press = (...keys) => page.evaluate((all) => { for (const key of all) document.body.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })) }, keys)
+  await press('ArrowLeft', 'End')
+  await nap(1200)
+  ok((await look(page)).spread === '9', `End pressed while a turn waits goes to the end and stays there (${(await look(page)).spread})`)
+  await press('ArrowRight', 'Home')
+  await nap(1200)
+  ok((await look(page)).spread === '1,2', `and Home to the start (${(await look(page)).spread})`)
+  await press('ArrowLeft', 'n')
+  await nap(1200)
+  const now = await look(page)
+  ok(now.title === 'Chapter 2' && now.spread === '1,2', `N opens the next chapter on its first pages (${now.title}, ${now.spread})`)
+  const { progress } = await kept()
+  ok(progress.chapterKey === '2' && progress.page === 2, `and that is the place that is kept (chapter ${progress.chapterKey}, page ${progress.page})`)
+  await press('ArrowLeft')
+  await shown(page)
+  await nap(600)
+  ok((await look(page)).spread === '3,4', 'a turn on its own turns as always')
+})
+
 /* ---------- a chapter of one picture ---------- */
 part('one', async () => {
   const { page, kept } = await open([work('one', 'One Picture', 3, [[800, 11_000]]), work('plain', 'Plain Book', 2, BOOK)], { at: { chapterKey: '2' } })

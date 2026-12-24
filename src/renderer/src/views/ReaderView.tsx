@@ -31,6 +31,7 @@ import { useSwipe } from '../reader/useSwipe'
 import { useWheelTurn } from '../reader/useWheelTurn'
 import { usePageMenu } from '../reader/usePageMenu'
 import { useSpreadWindow } from '../reader/useSpreadWindow'
+import { useWaitingTurn } from '../reader/useWaitingTurn'
 import { useStripPlace } from '../reader/useStripPlace'
 import { useWorkView, zoomOf } from '../reader/useWorkView'
 import { useAnchoredZoom } from '../reader/useAnchoredZoom'
@@ -84,13 +85,11 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
   })
   const [sizeTick, setSizeTick] = useState(0)
   const [flip, setFlip] = useState<FlipSpec | null>(null)
-  const [pending, setPending] = useState(false)
   const [renderError, setRenderError] = useState<string | null>(null)
   const [renderEpoch, setRenderEpoch] = useState(0)
   const viewportRef = useRef<HTMLDivElement>(null)
   const strip = useRef<StripApi>(null)
   const [through] = useState(() => new Through())
-  const busy = useRef(false)
   const flipId = useRef(0)
 
   // Opening a chapter is seeing it: the "new" mark from the download folder goes away.
@@ -114,6 +113,7 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
   const available = useReaderSpace(viewportRef)
   const { view, change: changeView, unsure, judge, begin } = useWorkView(series)
   const { mode, fit } = view
+  const { busy, pending, startWaiting } = useWaitingTurn(`${chapterKey}|${variant}|${pos}|${mode}`)
   const downwards = mode === 'vertical'
   const asStrip = downwards && view.strip
   const { zoom, most: mostZoom, patch: zoomPatch } = zoomOf(view, available.width)
@@ -343,21 +343,19 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
   const { hide: hideChrome, stay: keepChrome, setPanel } = chrome
   const spreadWindow = useSpreadWindow({ viewport: viewportRef, layout: downwards || deciding ? null : layout, available, rtl, spread: `${info?.url}|${stepIndex}|${mode}` })
   const turn = useCallback(async (delta: 1 | -1, keepControls = false, atEnd = false) => {
-    if (busy.current || flip) return
+    if (busy() || flip) return
     if (!keepControls) hideChrome()
     // A chapter that could not be opened still lets the reader move to a good one.
     if (error) { goChapter(delta); return }
     if (downwards) { if (keepControls) keepChrome(); strip.current?.step(delta); return }
     if (!info || deciding) return
     begin()
-    spreadWindow.openAt(atEnd ? 'end' : 'start')
+    const nextOpens = () => spreadWindow.openAt(atEnd ? 'end' : 'start')
     const target = stepIndex + delta
-    if (target < 0) { goChapter(-1, 'last'); return }
-    if (target >= steps.length) { goChapter(1); return }
+    if (target < 0 || target >= steps.length) { nextOpens(); goChapter(delta, delta < 0 ? 'last' : 'first'); return }
     const nextStep = steps[target]
     const newPos = nextStep.pages.length ? nextStep.pages[0] : info.pageCount + 1
-    busy.current = true
-    const slow = window.setTimeout(() => setPending(true), 150)
+    const wait = startWaiting()
     try {
       for (const page of nextStep.pages) await getPageSize(info.url, page)
       const newLayout = layoutFor(nextStep)
@@ -368,6 +366,8 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
         }),
         pageReader && translationStore.ready(pageReader, nextStep.pages)
       ])
+      // Whoever went somewhere else meanwhile stays there.
+      if (!wait.still()) return
       if (layout && !prefersReducedMotion()) {
         const side: 'left' | 'right' = (delta > 0) === rtl ? 'left' : 'right'
         const oldCanvas = (page: number) => {
@@ -380,17 +380,18 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
           { layout, overlayFor, canvasFor: (page) => enhancedFor(info.url, page) ?? oldCanvas(page), end: endCard },
           { layout: newLayout, overlayFor, canvasFor: (page) => enhancedFor(info.url, page) ?? rendered.get(page), end: endCard }))
       }
+      nextOpens()
       setPos(newPos)
       setRenderError(null)
     } catch (e) {
+      if (!wait.still()) return
       if (!(e instanceof RenderingCancelledException)) setRenderError(presentError(e).message)
+      nextOpens()
       setPos(newPos)
     } finally {
-      window.clearTimeout(slow)
-      setPending(false)
-      busy.current = false
+      wait.end()
     }
-  }, [info, error, flip, downwards, deciding, begin, spreadWindow, stepIndex, steps, goChapter, layoutFor, layout, rtl, enhancedFor, translatedFor, pageReader, hideChrome, keepChrome])
+  }, [busy, startWaiting, info, error, flip, downwards, deciding, begin, spreadWindow, stepIndex, steps, goChapter, layoutFor, layout, rtl, enhancedFor, translatedFor, pageReader, hideChrome, keepChrome])
   /** Space and the wheel: the rest of a spread larger than the window first, then the next one. */
   const advance = useCallback((delta: 1 | -1) => {
     if (!downwards && !error && !flip && spreadWindow.advance(delta)) { hideChrome(); return }

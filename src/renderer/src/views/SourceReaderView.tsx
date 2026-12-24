@@ -27,6 +27,7 @@ import { useSwipe } from '../reader/useSwipe'
 import { useWheelTurn } from '../reader/useWheelTurn'
 import { usePageMenu } from '../reader/usePageMenu'
 import { useSpreadWindow } from '../reader/useSpreadWindow'
+import { useWaitingTurn } from '../reader/useWaitingTurn'
 import { useStripPlace } from '../reader/useStripPlace'
 import { useWorkView, zoomOf } from '../reader/useWorkView'
 import { useAnchoredZoom } from '../reader/useAnchoredZoom'
@@ -109,14 +110,13 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, fullscr
     return { chapter: chapterUrl, page: page === -1 ? -1 : Math.max(1, page), share: same ? shareLeft(left, page) : undefined }
   })
   const [flip, setFlip] = useState<FlipSpec | null>(null)
-  const [pending, setPending] = useState(false)
   /** Pages whose picture did not load, by chapter: in a strip there are two of them at times. */
   const [failures, setFailures] = useState<{ chapter: string; page: number }[]>([])
   const [retryToken, setRetryToken] = useState(0)
   const strip = useRef<StripApi>(null)
   const [through] = useState(() => new Through())
   const elements = useRef(new Map<string, HTMLImageElement>())
-  const busy = useRef(false)
+  const { busy, pending, startWaiting } = useWaitingTurn(`${chapterUrl}|${pos}|${mode}`)
   const flipId = useRef(0)
 
   const chapters = work.chapters
@@ -278,21 +278,19 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, fullscr
   const { hide: hideChrome, stay: keepChrome, setPanel } = chrome
   const spreadWindow = useSpreadWindow({ viewport: viewportRef, layout: downwards ? null : layout, available, rtl, spread: `${chapterUrl}|${stepIndex}|${mode}` })
   const turn = useCallback(async (delta: 1 | -1, keepControls = false, atEnd = false) => {
-    if (busy.current || flip) return
+    if (busy() || flip) return
     if (!keepControls) hideChrome()
     // A chapter that could not be opened still lets the reader move to a good one.
     if (error) { goChapter(delta); return }
     if (downwards) { if (keepControls) keepChrome(); strip.current?.step(delta); return }
     if (!images) return
     begin()
-    spreadWindow.openAt(atEnd ? 'end' : 'start')
+    const nextOpens = () => spreadWindow.openAt(atEnd ? 'end' : 'start')
     const target = stepIndex + delta
-    if (target < 0) { goChapter(-1, 'last'); return }
-    if (target >= steps.length) { goChapter(1); return }
+    if (target < 0 || target >= steps.length) { nextOpens(); goChapter(delta, delta < 0 ? 'last' : 'first'); return }
     const nextStep = steps[target]
     const newPos = nextStep.pages.length ? nextStep.pages[0] : pageCount + 1
-    busy.current = true
-    const slow = window.setTimeout(() => setPending(true), 150)
+    const wait = startWaiting()
     try {
       // Wait for the next pages' images, so the turn never lands on blank paper.
       const loaded = new Map<number, HTMLImageElement>()
@@ -303,6 +301,8 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, fullscr
         }),
         pageReader && translationStore.ready(pageReader, nextStep.pages)
       ])
+      // Whoever went somewhere else meanwhile stays there.
+      if (!wait.still()) return
       if (layout && !prefersReducedMotion()) {
         const newLayout = layoutFor(nextStep)
         const side: 'left' | 'right' = (delta > 0) === rtl ? 'left' : 'right'
@@ -311,13 +311,12 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, fullscr
           { layout, overlayFor: translatedFor, canvasFor: (p) => enhancedFor(p) ?? sizes.drawn(p) ?? imageFor(p) ?? undefined, end: endCard },
           { layout: newLayout, overlayFor: translatedFor, canvasFor: (p) => enhancedFor(p) ?? sizes.drawn(p) ?? loaded.get(p), end: endCard }))
       }
+      nextOpens()
       setPos(newPos)
     } finally {
-      window.clearTimeout(slow)
-      setPending(false)
-      busy.current = false
+      wait.end()
     }
-  }, [error, images, flip, downwards, begin, spreadWindow, stepIndex, steps, pageCount, goChapter, sizes, layout, layoutFor, rtl, enhancedFor, translatedFor, imageFor, pageReader, hideChrome, keepChrome])
+  }, [busy, startWaiting, error, images, flip, downwards, begin, spreadWindow, stepIndex, steps, pageCount, goChapter, sizes, layout, layoutFor, rtl, enhancedFor, translatedFor, imageFor, pageReader, hideChrome, keepChrome])
   /** Space and the wheel: the rest of a spread larger than the window first, then the next one. */
   const advance = useCallback((delta: 1 | -1) => {
     if (!downwards && !error && !flip && spreadWindow.advance(delta)) { hideChrome(); return }
