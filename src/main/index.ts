@@ -703,15 +703,14 @@ function upscaleSettings(): Promise<UpscaleSettings> {
   }))
 }
 
-/** Let the person choose single files. The first filter of the two is the one that is set. */
-async function pickFiles(first: 'comics' | 'novels'): Promise<string[]> {
+/** Let the person choose single files: comics and books alike. */
+async function pickFiles(): Promise<string[]> {
   if (process.env.MANGA_SHELF_PICK_FILES) return process.env.MANGA_SHELF_PICK_FILES.split('|')
   const comics = { name: 'Comics', extensions: ['cbz', 'cbr', 'cb7', 'cbt', 'pdf', 'zip', 'rar', '7z', 'tar'] }
   const novels = { name: 'Novels', extensions: ['epub', 'txt'] }
   const all = { name: 'Comics and novels', extensions: [...comics.extensions, ...novels.extensions] }
   const options: Electron.OpenDialogOptions = {
-    title: 'Choose comics or books', properties: ['openFile', 'multiSelections'],
-    filters: first === 'novels' ? [novels, all] : [all, comics, novels]
+    title: 'Choose comics or books', properties: ['openFile', 'multiSelections'], filters: [all, comics, novels]
   }
   const result = mainWindow ? await dialog.showOpenDialog(mainWindow, options) : await dialog.showOpenDialog(options)
   return result.canceled ? [] : result.filePaths
@@ -792,7 +791,7 @@ function registerIpc({ updates, openRelease }: UpdateRuntime): void {
     }
   })
 
-  ipcMain.handle('dialog:pick-files', () => pickFiles('comics'))
+  ipcMain.handle('dialog:pick-files', pickFiles)
   ipcMain.handle('library:scan-chosen', (_event, paths: unknown, editions: unknown) => {
     if (!Array.isArray(paths) || paths.length > 5000 || !paths.every((path) => typeof path === 'string' && path)) throw new Error('No files were given.')
     return scanForAdding(paths, normalizeEditionFolders(editions))
@@ -1780,7 +1779,6 @@ if (!hasInstanceLock) {
       const fakeAi = { claude: process.env.MANGA_SHELF_FAKE_CLAUDE, chatgpt: process.env.MANGA_SHELF_FAKE_CODEX }
       // Novels: each part is filled in by its own module (novel/files.ts, SourceService, novel/translate.ts).
       registerNovelIpc(ipcMain, () => ({
-        pickFiles: async () => scanForAdding(await pickFiles('novels')),
         readFile: async (path, id) => {
           const book = resolve(path)
           if (!isAllowedFile(book)) return { ok: false, error: 'not-found', message: 'This book is not in your library.' }

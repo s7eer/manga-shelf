@@ -205,9 +205,7 @@ export interface SourceApi {
   /** Pictures of sites kept on this computer. */
   getSitePictureStats(): Promise<EnhanceCacheStats>
   clearSitePictures(): Promise<EnhanceCacheStats>
-  /** Queue one chapter download; a queued/running duplicate is not added twice. */
-  downloadSourceChapter(request: SourceDownloadRequest): Promise<SourceDownloadJobState>
-  /** Queue many chapters of one work in one go; answers how many were added. */
+  /** Queue chapters of one work in one go; answers how many were added. One that waits or runs already is not added twice. */
   downloadSourceChapters(requests: SourceDownloadRequest[]): Promise<number>
   /** Try failed downloads again; pages that arrived are kept. Answers how many wait now. */
   retrySourceDownloads(ids: string[]): Promise<number>

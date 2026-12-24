@@ -29,7 +29,7 @@
 .add-icon { font: 400 var(--t-title)/1 var(--font); }
 .add-card strong { font-size: var(--t-body); }
 .add-card small { color: var(--muted); font-size: var(--t-small); }
-.works + .source-state { margin-block-start: 0; }
+.library .works + .source-state { margin-block-start: 0; }
 
 /* A small menu at a button or at the mouse (components/PopMenu.tsx). */
 .pop-menu { inset: auto; margin: 0; min-width: 190px; max-width: 300px; padding: var(--s1); background: var(--surface); border: 1px solid var(--edge); border-radius: var(--r-hold); box-shadow: 0 10px 30px var(--shadow); color: var(--text); }
