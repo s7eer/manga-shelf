@@ -30,7 +30,7 @@ const DEFAULT_CACHE_TTL_MS = 5 * 60_000
 const DEFAULT_MAX_CACHE_ENTRIES = 50
 /** A chapter's page list is as good as new for this long. */
 const PAGES_TTL_MS = 10 * 60_000
-/** One from the last days opens the chapter at once, while the site is asked whether anything has changed. */
+/** One from the last days opens the chapter at once, while the site is asked whether anything has changed. An older one does so when pictures of it are here. */
 const PAGES_KNOWN_MS = 14 * 24 * 60 * 60_000
 const MAX_PAGE_LISTS = 20
 /** A page that is missing from a list younger than this is really missing. */
@@ -239,11 +239,16 @@ export class SourceService {
     const age = known ? Date.now() - known.at : Infinity
     if (known && age < PAGES_TTL_MS) return { ok: true, value: known.value }
     const asked = this.askPages(key, connector, chapterUrl)
-    if (!known || !atOnce || age >= PAGES_KNOWN_MS) return asked
+    if (!known || !atOnce) return asked
+    if (age >= PAGES_KNOWN_MS && !(await this.anyHere(known.value.images))) return asked
     void asked.then((fresh) => {
       if (fresh.ok && fresh.value.images.length && fresh.value.images.length !== known.value.images.length) this.onPagesChanged?.(fresh.value)
     })
     return { ok: true, value: known.value }
+  }
+
+  private async anyHere(pictures: string[]): Promise<boolean> {
+    return !!(await this.pictures?.sizes(pictures))?.some((size) => size)
   }
 
   private askPages(key: string, connector: SourceConnector, chapterUrl: string): Promise<LookupResult<SourceChapterPages>> {

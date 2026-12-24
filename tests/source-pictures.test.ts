@@ -10,6 +10,7 @@ import { MangaDexConnector } from '../src/main/sources/mangadex'
 import { SourceService } from '../src/main/sources/service'
 import { findWorks, readPages } from '../src/main/sources/structure'
 import { ThreeAsqConnector } from '../src/main/sources/three-asq'
+import type { WebPictures } from '../src/main/web-pictures'
 import type { SourceInfo, SourceListing } from '../src/shared/sources'
 
 const answer = (body: string): Response => new Response(body, { status: 200, headers: { 'content-type': 'text/html' } })
@@ -175,6 +176,29 @@ describe('page addresses', () => {
 
       writeFileSync(join(directory, file), '{"chapterUrl":"https://a.test/c/1","images":["file:///C:/x"]}')
       expect(await new PageLists(directory).read('https://a.test/c/1')).toBeNull()
+    } finally {
+      rmSync(directory, { recursive: true, force: true })
+    }
+  })
+
+  it('still open their chapter weeks later when pictures of it are here, whatever became of its site', async () => {
+    vi.useRealTimers()
+    const directory = mkdtempSync(join(tmpdir(), 'web-chapters-'))
+    try {
+      const chapterUrl = 'https://a.test/c/1'
+      const lists = new PageLists(directory)
+      await lists.write({ chapterUrl, images: ['https://pictures.test/t1/1.jpg', 'https://pictures.test/t1/2.jpg'] })
+      const weeksAgo = Date.now() / 1000 - 21 * 86_400
+      for (const name of readdirSync(directory)) utimesSync(join(directory, name), weeksAgo, weeksAgo)
+      for (const here of [true, false]) {
+        const { service, site } = setUp(async () => answer(''))
+        site.chapterPages = async () => { throw new TypeError('net::ERR_INTERNET_DISCONNECTED') }
+        service.lists = lists
+        service.pictures = { sizes: async (urls: string[]) => urls.map((_, index) => (here && index === 1 ? { width: 800, height: 1200 } : null)) } as unknown as WebPictures
+        expect((await service.chapterPages('mangadex', chapterUrl, { atOnce: true })).ok).toBe(here)
+        // A download asks the site, always.
+        expect((await service.chapterPages('mangadex', chapterUrl, { fresh: true })).ok).toBe(false)
+      }
     } finally {
       rmSync(directory, { recursive: true, force: true })
     }
