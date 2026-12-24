@@ -1,6 +1,10 @@
 /** Line icons drawn on a 24-unit grid; they take the colour of the text around them. */
 const PATHS = {
   home: 'M4 11 12 4l8 7v9h-5v-6H9v6H4z',
+  contents: 'M5 6h2M10 6h9M5 12h2M10 12h9M5 18h2M10 18h6',
+  find: 'M10.500 4.500a6 6 0 1 0 0 12 6 6 0 0 0 0-12zM15 15l5 5',
+  voice: 'M4 10v4h3l5 4V6L7 10zM15.500 9c1.300 1.700 1.300 4.300 0 6M18 6.500c2.600 3.200 2.600 7.800 0 11',
+  pause: 'M8 5v14M16 5v14',
   books: 'M5 4h4v16H5zM10 4h4v16h-4zM15.5 5l3.6-.9 3 14.6-3.7.9z',
   globe: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18',
   download: 'M12 4v11M7 11l5 5 5-5M5 20h14',

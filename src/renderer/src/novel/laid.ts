@@ -1,4 +1,5 @@
 import { isParagraph, type NovelBlock, type NovelText } from '../../../shared/novel'
+import { languageOf } from './sentences'
 
 /**
  * A chapter ready to be laid out. Its blocks are cut into groups that are put on the page and taken off
@@ -6,6 +7,8 @@ import { isParagraph, type NovelBlock, type NovelText } from '../../../shared/no
  */
 export interface Laid {
   text: NovelText
+  /** The language it is in ("en"), by its letters. */
+  lang: string
   /** What is printed over the chapter: its own heading when it has one, else the name it goes by. */
   title: string
   /** The title is paragraph 1 of the text. If not, it is paragraph 0 for the translation. */
@@ -73,7 +76,7 @@ export function layOut(text: NovelText, name: string): Laid {
     if (open.length >= CHUNK_BLOCKS || chars >= CHUNK_CHARS) close()
   }
   close()
-  return { text, title: titled ? paragraphs[0] : text.title.trim() || name, titled, paragraphs, words, chunks }
+  return { text, lang: languageOf(paragraphs.slice(0, 40).join(' '), text.lang), title: titled ? paragraphs[0] : text.title.trim() || name, titled, paragraphs, words, chunks }
 }
 
 /** The chunk that holds a paragraph. */
