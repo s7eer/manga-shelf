@@ -125,6 +125,44 @@ part('marks', async () => {
   ok(before.title === 'Chapter 10' && library.read.join() === '9', `a chapter left with N before its end is not read (${library.read.join()})`)
 })
 
+part('back', async () => {
+  const { page, kept } = await open([work('book', 'Real Book', 3, BOOK), work('peek', 'Peek', 3, STRIP)], { at: { chapterKey: '2' } })
+  const on = async (chapter, pages) => { await page.waitForFunction(([title, wanted]) => document.querySelector('#reader-title')?.textContent === title && document.querySelector('#spread')?.dataset.pages === wanted && !document.querySelector('.flip-leaf'), [`Chapter ${chapter}`, pages], { timeout: 8000 }); await nap(250) }
+  await on(2, '1,2')
+  await page.mouse.move(750, 420)
+  await wheel(page, -1)
+  await on(1, '9')
+  let library = await kept()
+  ok(library.progress.chapterKey === '1' && library.read.length === 0, `one notch back from the first pages shows the end of the chapter before, and that is not reading it (${library.read.join()})`)
+  await page.keyboard.press('ArrowLeft')
+  await on(2, '1,2')
+  ok((await kept()).read.length === 0, 'nor is going on from there')
+  await page.keyboard.press('p')
+  await on(1, '1,2')
+  for (const pages of ['3,4', '5,6', '7,8', '9']) { await wheel(page, 1); await on(1, pages) }
+  library = await kept()
+  ok(library.read.join() === '1', `turned from its first pages to its last it is read (${library.read.join()})`)
+  // Begun in the strip and finished in pages.
+  await page.keyboard.press('Escape')
+  await page.click('#home')
+  await page.click('.series-card:has-text("Peek")')
+  await page.click('[data-chapter="1"]')
+  await page.waitForSelector('.vertical-pages.is-strip')
+  await shown(page)
+  await page.keyboard.press('End')
+  await settled(page)
+  await wheel(page, 14)
+  await settled(page)
+  ok((await look(page)).title === 'Chapter 2', 'a strip goes on into chapter 2')
+  await page.click('button[title="Spread"]')
+  await page.waitForSelector('#spread')
+  await shown(page)
+  await page.keyboard.press('End')
+  await nap(500)
+  library = await kept('peek')
+  ok(library.read.join() === '1,2', `begun in the strip and ended in pages, chapter 2 is read as well (${library.read.join()})`)
+})
+
 /* ---------- a chapter of one picture ---------- */
 part('one', async () => {
   const { page, kept } = await open([work('one', 'One Picture', 3, [[800, 11_000]]), work('plain', 'Plain Book', 2, BOOK)], { at: { chapterKey: '2' } })
