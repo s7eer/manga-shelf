@@ -164,14 +164,15 @@ export const newsLabel = (row: NewsRow): string => {
   return shown.length === 1 ? shown[0].title : `${shown[0].title} and ${shown.length - 1} more`
 }
 
-/** "4 hours ago", as shown beside a new chapter. */
+/** "4 hours ago", as shown beside a chapter. */
 export function agoText(time: number, now: number): string {
   const minutes = Math.max(0, Math.floor((now - time) / 60_000))
   const say = (count: number, unit: string) => `${count} ${unit}${count === 1 ? '' : 's'} ago`
   if (minutes < 1) return 'just now'
   if (minutes < 60) return say(minutes, 'minute')
   if (minutes < 24 * 60) return say(Math.floor(minutes / 60), 'hour')
-  return say(Math.floor(minutes / (24 * 60)), 'day')
+  const days = Math.floor(minutes / (24 * 60))
+  return days < 60 ? say(days, 'day') : days < 730 ? say(Math.floor(days / 30), 'month') : say(Math.floor(days / 365), 'year')
 }
 
 /* ---------- when a work is looked at ---------- */

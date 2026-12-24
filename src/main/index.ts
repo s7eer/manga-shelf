@@ -87,7 +87,10 @@ const fakeSite = app.isPackaged ? undefined : process.env.MANGA_SHELF_FAKE_SITE 
 
 /** Requests of the web sources. MANGA_SHELF_SOURCES_OFF keeps offline suites and an offline launch off the network. */
 const siteFetch = async (url: string, init: RequestInit): Promise<Response> => {
-  if (fakeSite && /(?:^|-)fake-site\.com$/.test(new URL(url).hostname)) return net.fetch(url.replace(/^https:\/\/[^/]+/, fakeSite), { method: init.method, body: init.body, signal: init.signal, cache: 'no-store' })
+  const { hostname } = new URL(url)
+  // The built-in sites of novels are played by the same test server, each under its name.
+  const named = /^(?:kolnovel\.com|(?:api\.)?rewayat\.club)$/.test(hostname)
+  if (fakeSite && (named || /(?:^|-)fake-site\.com$/.test(hostname))) return net.fetch(url.replace(/^https:\/\/[^/]+/, named ? `${fakeSite}/@${hostname}` : fakeSite), { method: init.method, body: init.body, signal: init.signal, cache: 'no-store' })
   if (process.env.MANGA_SHELF_SOURCES_OFF === '1') throw new TypeError('fetch failed', { cause: { code: 'ENOTFOUND' } })
   return net.fetch(url, { ...init, cache: 'no-store' })
 }

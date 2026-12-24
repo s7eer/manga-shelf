@@ -161,15 +161,16 @@ export function useWebShelfUpdates(): void {
   const { library, ready, openNews } = useLibrary()
   const { entry, navigate } = useNav()
   const run = useCheckRound()
-  const reading = useRef(false)
-  reading.current = isReading(entry.route)
+  /** On the Sites page the list itself says it; in the middle of a chapter nobody wants to know. */
+  const quiet = useRef(false)
+  quiet.current = isReading(entry.route) || entry.route.name === 'sources'
 
   useEffect(() => {
     if (!ready || !hasBackend()) return
     const round = async (): Promise<void> => {
       const before = state.endedAt
       await run(false)
-      if (state.endedAt === before || !state.found || reading.current) return
+      if (state.endedAt === before || !state.found || quiet.current) return
       showNotice(`${state.found} new chapter${state.found === 1 ? '' : 's'} on your sites`, [{ label: 'Show', run: () => navigate({ name: 'sources' }) }])
     }
     const first = window.setTimeout(() => void round(), START_MS)
