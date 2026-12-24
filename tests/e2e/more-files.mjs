@@ -1,7 +1,7 @@
 // More file formats and chapters that are never lost: CBR, CB7 and CBT beside CBZ, chapters in volume folders and
 // with Arabic names, books (EPUB, TXT) as novels, dropping files on the window, several series at once, a download
 // folder with seasons, and an old library whose keys must stay. Every file is made here, under .tmp/more-files.
-import { mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { launchApp, ROOT, shot, goHome, openSettings } from './harness.mjs'
 import { makePng, makeZip } from './fixtures.mjs'
@@ -53,7 +53,20 @@ put(join(ROAD, 'Extra.cbz'), makeZip(pages(['1.png'], [GREEN])))
 put(join(ROAD, 'Chapter 9.mobi'), 'a book for another reader')
 const before = snapshot(SHELF)
 
-const { app, page } = await launchApp({ fresh: true, userData: USER, pick: ROAD, env: { MANGA_SHELF_LOOKUP_FAIL: '1', MANGA_SHELF_DOWNLOAD_DEBOUNCE: '150', MANGA_SHELF_DOWNLOAD_POLL: '400', MANGA_SHELF_DOWNLOAD_STABLE_MS: '800' } })
+// A script stands in for the tool that enlarges pages; what it makes goes into a folder of this test.
+const MODELS = join(BASE, 'fake-models')
+for (const factor of [2, 3, 4]) for (const ending of ['param', 'bin']) put(join(MODELS, `realesr-animevideov3-x${factor}.${ending}`), '')
+const INBOX = join(BASE, 'inbox')
+const LARGE = join(BASE, 'enlarged')
+for (const dir of [INBOX, LARGE]) mkdirSync(dir, { recursive: true })
+const env = {
+  MANGA_SHELF_LOOKUP_FAIL: '1', MANGA_SHELF_DOWNLOAD_DEBOUNCE: '150', MANGA_SHELF_DOWNLOAD_POLL: '400', MANGA_SHELF_DOWNLOAD_STABLE_MS: '800',
+  MANGA_SHELF_FAKE_UPSCALER: resolve(ROOT, 'tests/fixtures/fake-upscaler.mjs'), MANGA_SHELF_FAKE_UPSCALER_MODELS: MODELS, MANGA_SHELF_PICK_UPSCALE: LARGE,
+  MANGA_SHELF_PICK_AUTO_IMPORT: INBOX, MANGA_SHELF_AUTO_IMPORT_DEBOUNCE: '300'
+}
+const { app, page } = await launchApp({ fresh: true, userData: USER, pick: ROAD, env })
+/** How many archives are unpacked now. */
+const unpackedNow = () => { try { return readdirSync(join(USER, 'unpacked')).filter((name) => name.endsWith('.bin')).length } catch { return 0 } }
 const errors = []
 page.on('pageerror', (error) => errors.push(error.message))
 const size = (width, height) => app.evaluate(({ BrowserWindow }, [w, h]) => BrowserWindow.getAllWindows()[0].setContentSize(w, h), [width, height])
@@ -77,6 +90,9 @@ let lib = await waitLibrary((l) => seriesNamed(l, 'Silver Road')?.chapters.lengt
 ok(seriesNamed(lib, 'Silver Road').chapters.map((c) => c.label).join(', ') === 'Chapter 1, Chapter 2, Chapter 3, Chapter 4, Chapter 5, Chapter 6, Chapter 7, Chapter 8, Extra', `in order: ${seriesNamed(lib, 'Silver Road').chapters.map((c) => c.label).join(', ')}`)
 await page.waitForSelector('.series-card .cover-art', { timeout: 15000 }).catch(() => {})
 ok(await page.locator('.series-card .cover-art').count() > 0, 'the cover is page 1 of the CBR')
+await page.locator('.series-card', { hasText: 'Silver Road' }).first().click() // its own page counts the pages
+await waitLibrary((l) => seriesNamed(l, 'Silver Road').chapters.filter((c) => c.pageCount).length === 8, 'page counts of all that can be opened')
+ok(seriesNamed(library(), 'Silver Road').chapters.map((c) => c.pageCount ?? 0).join() === '3,2,3,2,1,1,2,0,1' && unpackedNow() === 0, `the cover and all page counts are there, and nothing was unpacked for them (${seriesNamed(library(), 'Silver Road').chapters.map((c) => c.pageCount ?? 0).join()}; ${unpackedNow()})`)
 
 const waitRendered = () => page.waitForFunction(() => {
   const boxes = [...(document.querySelector('#spread')?.querySelectorAll('.page-button:not(.end-card)') ?? [])]
@@ -102,6 +118,13 @@ let shown = await colors()
 ok((await page.textContent('#counter')).includes('of 3'), `a packed CBR with Arabic page names opens: ${await page.textContent('#counter')}`)
 ok(shown.some((s) => near(s.color, GREEN)) && shown.some((s) => near(s.color, RED)) && !shown.some((s) => near(s.color, BLUE)), `its pages come in the order of their names: ${JSON.stringify(shown)}`)
 await shot(page, 'more-files-cbr')
+// Enhance works on its pages like on any other.
+await page.waitForSelector('#enhance-toggle:not([disabled])', { timeout: 20000 })
+await page.keyboard.press('e')
+await page.waitForFunction(() => { const boxes = [...document.querySelectorAll('#spread .page-button:not(.end-card)')]; return boxes.length > 0 && boxes.every((box) => box.querySelector('.page-enhance[data-state="ready"] img')) }, null, { timeout: 30000 }).catch(() => {})
+ok(await page.locator('#spread .page-enhance[data-state="ready"] img').count() === 2, 'Enhance sharpens the pages of a packed CBR')
+await page.keyboard.press('e')
+await page.waitForFunction(() => document.querySelector('#enhance-toggle')?.getAttribute('aria-pressed') === 'false')
 await page.keyboard.press('ArrowLeft')
 await page.waitForTimeout(500)
 await waitRendered().catch(() => {})
@@ -123,6 +146,12 @@ lib = library()
 ok(seriesNamed(lib, 'Silver Road').chapters[0].widePages?.join() === '3', 'page count and wide pages of the CBR are known')
 const unpacked = readdirSync(join(USER, 'unpacked'))
 ok(unpacked.length > 0 && unpacked.every((name) => /^[a-f0-9]{40}\.bin$/.test(name)), `unpacked chapters lie in the app's own folder, under numbers (${unpacked.length})`)
+// A whole chapter enlarged: every page of the CB7 arrives.
+await page.evaluate(() => window.mangaShelf.pickUpscaleOutputFolder())
+await page.evaluate(([id, key]) => window.mangaShelf.startChapterUpscale(id, key), [seriesNamed(lib, 'Silver Road').id, '3'])
+lib = await waitLibrary((l) => seriesNamed(l, 'Silver Road').chapters[2].variants.length === 1, 'the enlarged edition', 60000)
+const larger = seriesNamed(lib, 'Silver Road').chapters[2].variants[0]
+ok(larger?.absolutePath?.startsWith(LARGE) && readdirSync(larger.absolutePath).filter((name) => /\.(?:png|jpe?g|webp)$/i.test(name)).length === 3, `a CB7 can be enlarged as a whole chapter (${larger?.name}: ${larger?.absolutePath && readdirSync(larger.absolutePath).join(', ')})`)
 ok(snapshot(SHELF) === before, 'nothing in the folder of the manga was written')
 
 // ---- the pages as an address: only what is allowed
@@ -208,6 +237,46 @@ const arabic = await readChapter(road.chapters[1].absolutePath, road.chapters[1]
 ok(road.chapters.map((c) => c.label).join() === 'الفصل 1,الفصل 2,الفصل 3' && arabic.value?.dir === 'rtl' && /الفقرة 1 من الفصل 2/.test(arabic.value?.blocks[1]?.t), `old Arabic letters are read right: ${JSON.stringify(arabic.value?.blocks.slice(0, 2))}`)
 ok(snapshot(BOOKS) === booksBefore, 'no book was written to')
 
+// ---- look again: these files and no others, also when one of them grew
+const rescan = async (title) => {
+  await goHome(page)
+  await page.locator('.series-card', { hasText: title }).first().click()
+  await page.click('[data-focus-key=series-settings]')
+  await page.click('[data-testid=rescan-series]')
+  await page.waitForFunction(() => /found|new|removed|can.t/i.test(document.querySelector('#settings-dialog [aria-live=polite]')?.textContent ?? '') || document.querySelector('#settings-dialog .dialog-error'), null, { timeout: 15000 }).catch(() => {})
+  const said = await page.textContent('#settings-dialog [aria-live=polite]').catch(() => '')
+  await page.keyboard.press('Escape')
+  await page.waitForTimeout(700)
+  return said
+}
+const chaptersOf = (title) => seriesNamed(library(), title).chapters
+let said = await rescan('Overlord')
+ok(said === 'No changes found.' && chaptersOf('Overlord').length === 9, `chosen books looked at again: "${said}", ${chaptersOf('Overlord').length} chapters, and not the other book in their folder`)
+const keysBefore = chaptersOf('Overlord').map((c) => c.key)
+const longer = makeZip(epubFiles({
+  title: 'Overlord, Vol. 2', version: 2, cover: 'images/cover.png', pictures: [{ file: 'images/cover.png', data: makePng(300, 450, GOLD) }],
+  pages: [{ file: 'cover.xhtml', html: '<img src="images/cover.png"/>' }, ...[1, 2, 3, 4].map((n) => ({ file: `c ${n}.xhtml`, html: `<h1>Chapter ${n}</h1>${story(n)}` }))],
+  contents: [['Cover', 'cover.xhtml'], ...[1, 2, 3, 4].map((n) => [`Chapter ${n}: Night ${n}`, `c%20${n}.xhtml`])]
+}))
+put(join(BOOKS, 'Overlord v02.epub'), longer)
+said = await rescan('Overlord')
+overlord = seriesNamed(library(), 'Overlord')
+ok(overlord.chapters.length === 10 && overlord.volumeMap.join() === '3,4,3' && overlord.chapters.map((c) => c.number).join() === '1,2,3,4,5,6,7,8,9,10', `a longer second book: its new chapter stands in its place (${said}; ${overlord.volumeMap}; ${overlord.chapters.map((c) => c.number).join()})`)
+ok(keysBefore.every((key) => overlord.chapters.some((c) => c.key === key)), 'and every chapter is known by the key it had')
+// The whole folder is a work of its own. When something changes in it, the chosen books beside it stay as they are.
+await setEnv('MANGA_SHELF_PICK', BOOKS)
+await openAdd()
+await page.click('[data-testid=choose-folder]')
+await page.waitForSelector('[data-testid=scan-summary]')
+await page.fill('input[name=title]', 'The whole folder')
+await page.click('#add-dialog button[type=submit]')
+lib = await waitLibrary((l) => !!seriesNamed(l, 'The whole folder'), 'the folder of books')
+const inFolder = seriesNamed(lib, 'The whole folder').chapters.length
+put(join(BOOKS, 'New Story.txt'), [1, 2].map((n) => `Chapter ${n}\n\n${'Some more words for this story. '.repeat(60)}\n\n`).join(''))
+lib = await waitLibrary((l) => seriesNamed(l, 'The whole folder').chapters.length === inFolder + 2, 'the new book in the folder')
+await page.waitForTimeout(700)
+ok(inFolder === 13 && seriesNamed(library(), 'The whole folder').chapters.length === 15 && chaptersOf('Overlord').length === 10, `a new book in the folder reaches the work of the folder (${inFolder} then ${seriesNamed(library(), 'The whole folder').chapters.length}), not the books chosen from it (${chaptersOf('Overlord').length})`)
+
 // ---- a folder with many series
 const MANY = join(BASE, 'many')
 for (const name of ['Alpha', 'Beta', 'Gamma']) for (const n of [1, 2]) put(join(MANY, name, `ch${n}.cbz`), makeZip(pages(['1.png'], [BLUE])))
@@ -227,6 +296,22 @@ await page.click('#add-dialog button[type=submit]')
 lib = await waitLibrary((l) => !!seriesNamed(l, 'Alpha') && !!seriesNamed(l, 'Gamma'), 'two of the three')
 ok(!!seriesNamed(lib, 'Alpha') && !!seriesNamed(lib, 'Gamma') && !seriesNamed(lib, 'Beta'), 'the chosen ones are added, the other is not')
 await size(1600, 1000)
+
+// ---- auto-import: folders of the new kinds come in by themselves, and one more book joins its novel
+await openSettings(page, 'library')
+await page.click('[data-testid=choose-auto-import]')
+await page.waitForFunction((path) => document.querySelector('[data-testid=auto-import-path]')?.textContent?.includes(path), 'inbox', { timeout: 15000 }).catch(() => {})
+const arrive = (name, files) => { for (const [file, bytes] of files) put(join(BASE, 'staging', name, file), bytes); renameSync(join(BASE, 'staging', name), join(INBOX, name)) }
+arrive('Night Walk', [['Chapter 1.cbr', makeRar5(pages(['1.png', '2.png'], [RED, BLUE], { packed: true }))], ['Chapter 2.cb7', makePlain7z(pages(['1.png'], [GOLD]))]])
+arrive('Moon Tales', [['Moon Tales v01.epub', novel(1)], ['Moon Tales v02.epub', novel(2)]])
+lib = await waitLibrary((l) => seriesNamed(l, 'Night Walk') && seriesNamed(l, 'Moon Tales'), 'the auto-import', 30000)
+ok(seriesNamed(lib, 'Night Walk')?.chapters.map((c) => c.file).join() === 'Chapter 1.cbr,Chapter 2.cb7', `CBR and CB7 come in by themselves: ${seriesNamed(lib, 'Night Walk')?.chapters.map((c) => c.file).join()}`)
+let moon = seriesNamed(lib, 'Moon Tales')
+ok(moon?.workKind?.kind === 'novel' && moon.chapters.length === 6 && moon.volumeMap?.join() === '3,3' && Object.keys(moon.customCovers ?? {}).join() === '1,2', `so do books, as a novel with covers (${JSON.stringify([moon?.workKind?.kind, moon?.chapters.length, moon?.volumeMap, Object.keys(moon?.customCovers ?? {})])})`)
+put(join(INBOX, 'Moon Tales', 'Moon Tales v03.epub'), novel(3))
+lib = await waitLibrary((l) => seriesNamed(l, 'Moon Tales')?.chapters.length === 9, 'the third book in the folder', 30000)
+moon = seriesNamed(lib, 'Moon Tales')
+ok(moon.volumeMap?.join() === '3,3,3' && Object.keys(moon.customCovers).join() === '1,2,3', `a third book laid into its folder is a third volume with its cover (${moon.volumeMap}, covers ${Object.keys(moon.customCovers)})`)
 
 // ---- a download folder: Arabic names, two seasons, no number at all
 const DOWNLOADS = join(BASE, 'downloads')
@@ -248,6 +333,19 @@ ok(seriesNamed(lib, 'Tower')?.chapters[4]?.number === 3 && seriesNamed(lib, 'Tow
 
 ok(errors.length === 0, `no page errors (${errors.join('; ')})`)
 await app.close()
+
+// ---- after a restart everything is there, and may still be read
+const kept1 = library()
+const again = await launchApp({ userData: USER, env })
+await again.page.waitForSelector('.series-card')
+await again.page.waitForTimeout(1200)
+const kept2 = library()
+ok(kept1.series.every((series) => { const now = kept2.series.find((s) => s.id === series.id); return now && now.chapters.map((c) => `${c.key}|${c.file}|${c.kind}`).join() === series.chapters.map((c) => `${c.key}|${c.file}|${c.kind}`).join() }), `all ${kept1.series.length} works and their chapters are the same after a restart`)
+const reread = await again.page.evaluate(([path, id]) => window.mangaShelf.readNovelChapter({ from: 'file', path, id }), [overlord.chapters[8].absolutePath, overlord.chapters[8].file.split('#').pop()])
+ok(reread.ok && reread.value.blocks.length > 5, 'a chosen book is still open to the app after a restart')
+const spread = await again.page.evaluate(async (url) => { const reply = await fetch(url); return { status: reply.status, bytes: (await reply.arrayBuffer()).byteLength } }, `manga://zip/${encodeURIComponent(join(ROAD, 'Chapter 1.cbr'))}/0`)
+ok(spread.status === 200 && spread.bytes === makePng(400, 600, GREEN).length, `and so is a page of the CBR (${JSON.stringify(spread)})`)
+await again.app.close()
 
 // ---- an old library: the keys stay, the numbers become right
 const OLD = join(BASE, 'old', 'Mob Psycho 100')

@@ -2,6 +2,7 @@ import { useState } from 'react'
 import type { Series } from '../../../shared/types'
 import { presentError } from '../../../shared/errors'
 import { hasBackend, useLibrary } from '../state/library'
+import { scanWork } from '../state/scan-work'
 
 /**
  * Shown on a series card, its shelf and its detail page when the folder has
@@ -19,7 +20,7 @@ export function MissingFolder({ series, compact = false }: { series: Series; com
       const path = await window.mangaShelf.pickFolder()
       if (!path) return
       setBusy(true)
-      const scan = await window.mangaShelf.scanFolder(path, series.editions ?? [])
+      const scan = await scanWork(series, undefined, path)
       if (!scan.chapters.length) {
         setError('No chapters were found in that folder.')
         return

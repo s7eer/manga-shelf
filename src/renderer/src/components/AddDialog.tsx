@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { sameTitle, withMoreChapters } from '../../../shared/chapter-list'
 import { knownVolumeMap } from '../../../shared/known-series'
 import { isNovel } from '../../../shared/kinds'
+import { isLoose } from '../../../shared/loose-files'
 import { presentError } from '../../../shared/errors'
 import type { ScanResult, Series } from '../../../shared/types'
 import { hasBackend, useLibrary, type AddSeriesOptions } from '../state/library'
@@ -119,11 +120,7 @@ export function AddDialog({ open, onOpen, onClose }: { open: boolean; onOpen: ()
     if (!scan) return
     const name = title.trim() || scan.folderName
     const map = online?.volumeMap ?? defaultMap(name)
-    const options: AddSeriesOptions = {
-      ...(map ? { volumeMapSource: online?.volumeMap ? online.volumeMapSource ?? 'manual' : 'known' } : {}),
-      // Its folder holds other things too: only these files belong to the series.
-      ...(scan.loose ? { downloadSource: { folder: scan.rootPath, layout: 'flat', name: scan.folderName } } : {})
-    }
+    const options: AddSeriesOptions = map ? { volumeMapSource: online?.volumeMap ? online.volumeMapSource ?? 'manual' : 'known' } : {}
     const series = addSeries(scan, name, map, scan.covers ?? online?.covers, options)
     onClose()
     // AniList metadata is independent of the ComicVine review: fill it in quietly.
@@ -237,7 +234,7 @@ export function AddDialog({ open, onOpen, onClose }: { open: boolean; onOpen: ()
 
 /** Is there nothing in this scan that the library does not have? */
 function isHere(scan: ScanResult, works: Series[]): boolean {
-  if (!scan.loose) return works.some((series) => series.rootPath.toLowerCase() === scan.rootPath.toLowerCase() && series.downloadSource?.layout !== 'flat')
+  if (!scan.loose) return works.some((series) => !isLoose(series) && series.rootPath.toLowerCase() === scan.rootPath.toLowerCase())
   return works.some((series) => !series.web && withMoreChapters(series, scan).added === 0)
 }
 
