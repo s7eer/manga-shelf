@@ -149,6 +149,8 @@ export interface AniListProgressInput {
   readKeys: string[]
   /** The entry's chapter total from AniList, when known. */
   totalChapters: number | null
+  /** Its story goes on: who has read every chapter there is, is up to date and not done. */
+  ongoing?: boolean
 }
 
 export interface AniListSyncState {
@@ -185,6 +187,9 @@ const STATUS_LABELS: Record<string, string> = {
   CANCELLED: 'Cancelled',
   HIATUS: 'On hiatus'
 }
+
+/** Will there be more chapters? */
+export const isOngoing = (status: string | null): boolean => status === 'RELEASING' || status === 'HIATUS' || status === 'NOT_YET_RELEASED'
 
 export const anilistStatusLabel = (status: string | null): string | null =>
   status ? STATUS_LABELS[status.toUpperCase()] ?? status.toLowerCase().replace(/_/g, ' ') : null
@@ -643,16 +648,17 @@ export const allChaptersRead = (chapterNumbers: readonly number[], readKeys: rea
 
 /**
  * The list status to send: COMPLETED once the AniList chapter total is reached
- * (or the whole local folder is read and the totals agree), otherwise CURRENT.
+ * (or the whole local folder of a finished story is read and no total is known), otherwise CURRENT.
  */
 export function anilistProgressStatus(
   progress: number,
   totalChapters: number | null,
   chapterNumbers: readonly number[] = [],
-  readKeys: readonly string[] = []
+  readKeys: readonly string[] = [],
+  ongoing = false
 ): 'CURRENT' | 'COMPLETED' {
   if (totalChapters && progress >= totalChapters) return 'COMPLETED'
-  if (totalChapters === null && allChaptersRead(chapterNumbers, readKeys)) return 'COMPLETED'
+  if (totalChapters === null && !ongoing && allChaptersRead(chapterNumbers, readKeys)) return 'COMPLETED'
   return 'CURRENT'
 }
 
@@ -662,7 +668,7 @@ export function anilistSyncTarget(input: AniListProgressInput): { progress: numb
   if (progress < 1) return null
   return {
     progress,
-    status: anilistProgressStatus(progress, input.totalChapters, input.chapterNumbers, input.readKeys)
+    status: anilistProgressStatus(progress, input.totalChapters, input.chapterNumbers, input.readKeys, input.ongoing)
   }
 }
 

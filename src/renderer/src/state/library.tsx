@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { Bookmark, Chapter, Library, LibraryRecoveryInfo, Progress, ReaderPrefs, ReadingDirection, ScanResult, Series, Variant } from '../../../shared/types'
 import { emptyLibrary } from '../../../shared/types'
-import type { AniListMetadata } from '../../../shared/anilist'
+import { isOngoing, type AniListMetadata, type AniListProgressInput } from '../../../shared/anilist'
 import { rememberAway } from '../../../shared/away-chapters'
 import type { FollowedWork, SavedChapter, SourceDownloadJobState } from '../../../shared/sources'
 import { addNews, newsOf, type NewChapter } from '../../../shared/new-chapters'
@@ -20,7 +20,7 @@ import { joinBooks, keepChapterKeys, volumesOfBooks, withoutEditions } from '../
 import { isLoose, looseSource } from '../../../shared/loose-files'
 import { inReadingOrder } from '../../../shared/scan-rules'
 import { mergeVariantLists, withUpscaledVariant } from '../../../shared/variants'
-import { showNotice, type NoticeAction } from '../components/Notices'
+import { ACTION_NOTICE_MS, showNotice, type NoticeAction } from '../components/Notices'
 import { presentError } from '../../../shared/errors'
 import { seriesVolumes, volumesWithoutCover, type Volume } from '../../../shared/volumes'
 import { betterKind, isNovel, kindFromPage, type KnownKind } from '../../../shared/kinds'
@@ -86,7 +86,7 @@ export interface LibraryActions {
   removeSeries(id: string): void
   setProgress(seriesId: string, progress: Omit<Progress, 'updatedAt'>): void
   markRead(seriesId: string, chapterKey: string): void
-  /** Mark chapters as read, or as not read, by hand; the place moves along (see marks.ts). Returns an undo. */
+  /** Mark chapters as read, or as not read, by hand; the place moves along (see marks.ts). Returns an undo, good for as long as a notice stands. */
   setRead(seriesId: string, chapterKeys: readonly string[], read: boolean): () => void
   setChapterMeta(seriesId: string, chapterKey: string, variant: string | null, meta: ChapterMeta): void
   /** Add or replace the "Upscaled" edition of a chapter (a finished job). */
@@ -191,6 +191,11 @@ const newId = (title: string) => {
   return `${slug}-${crypto.randomUUID().slice(0, 6)}`
 }
 
+/** What AniList is told of a work. */
+const progressOf = (series: Series, { id, chapters, status }: AniListMetadata, readKeys: string[]): AniListProgressInput => ({
+  seriesId: series.id, mediaId: id, chapterNumbers: series.chapters.map((chapter) => chapter.number), readKeys, totalChapters: chapters, ongoing: isOngoing(status)
+})
+
 export interface RescanOptions {
   /** Edition labels whose old variants must be dropped when the fresh scan no longer finds them. */
   dropVariantNames?: string[]
@@ -274,6 +279,9 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   const lookupLock = useRef<Promise<unknown>>(Promise.resolve())
   /** Last read-list signature sent to AniList per series, so unchanged marks are not re-queued. */
   const anilistSignatures = useRef(new Map<string, string>())
+  /** Works that were marked by hand a moment ago, each with the timer that ends the wait (see setRead). */
+  const heldMarks = useRef(new Map<string, number>())
+  const [marksSettled, setMarksSettled] = useState(0)
   const [downloadMatch, setDownloadMatch] = useState<DownloadMatchRequest | null>(null)
   const downloadChoice = useRef<((choice: string | 'new' | null) => void) | null>(null)
   const downloadQueue = useRef<DownloadSeriesEvent[]>([])
@@ -664,6 +672,17 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       const before = latest.current
       const after = markChapters(before, seriesId, chapterKeys, read)
       if (after === before) return () => undefined
+      // AniList is never lowered, so it hears of marks only when their notice, and Undo with it, is gone.
+      window.clearTimeout(heldMarks.current.get(seriesId))
+      heldMarks.current.set(seriesId, window.setTimeout(() => {
+        heldMarks.current.delete(seriesId)
+        setMarksSettled((count) => count + 1)
+      }, ACTION_NOTICE_MS + 1000))
+      if (!read && hasBackend()) {
+        // What still waits to be sent may speak of chapters that are not read any more: it is put together anew.
+        anilistSignatures.current.delete(seriesId)
+        void window.mangaShelf.cancelAniListProgress(seriesId).catch(() => undefined)
+      }
       update((lib) => (lib === before ? after : markChapters(lib, seriesId, chapterKeys, read)))
       return () => update((lib) => unmarkChapters(lib, seriesId, before, after))
     },
@@ -844,14 +863,8 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         const metadata = series.anilist
         if (!metadata || metadata.noSync || isNovel(series)) continue
         const readKeys = latest.current.read[series.id] ?? []
-        if (!readKeys.length) continue
-        void window.mangaShelf.queueAniListProgress({
-          seriesId: series.id,
-          mediaId: metadata.id,
-          chapterNumbers: series.chapters.map((chapter) => chapter.number),
-          readKeys,
-          totalChapters: metadata.chapters
-        }).catch((error) => console.error('Queueing AniList progress failed', error))
+        if (!readKeys.length || heldMarks.current.has(series.id)) continue
+        void window.mangaShelf.queueAniListProgress(progressOf(series, metadata, readKeys)).catch((error) => console.error('Queueing AniList progress failed', error))
       }
     },
     toggleBookmark(seriesId, chapterKey, page, variant) {
@@ -997,19 +1010,13 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         continue
       }
       const readKeys = library.read[series.id] ?? []
-      if (!readKeys.length) continue
+      if (!readKeys.length || heldMarks.current.has(series.id)) continue
       const signature = `${metadata.id}|${[...readKeys].sort().join(',')}`
       if (anilistSignatures.current.get(series.id) === signature) continue
       anilistSignatures.current.set(series.id, signature)
-      void window.mangaShelf.queueAniListProgress({
-        seriesId: series.id,
-        mediaId: metadata.id,
-        chapterNumbers: series.chapters.map((chapter) => chapter.number),
-        readKeys,
-        totalChapters: metadata.chapters
-      }).catch((error) => console.error('Queueing AniList progress failed', error))
+      void window.mangaShelf.queueAniListProgress(progressOf(series, metadata, readKeys)).catch((error) => console.error('Queueing AniList progress failed', error))
     }
-  }, [library.series, library.read, ready])
+  }, [library.series, library.read, ready, marksSettled])
 
   /** Automatic lookups never overlap, however they were started. */
   const exclusiveLookup = useCallback(<T,>(task: () => Promise<T>): Promise<T> => {

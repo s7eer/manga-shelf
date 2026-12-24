@@ -16,7 +16,7 @@ interface Notice {
 
 const NOTICE_MS = 6000
 /** Actionable notices (Undo, Review online info) stay long enough to be used. */
-const ACTION_NOTICE_MS = 12_000
+export const ACTION_NOTICE_MS = 12_000
 let nextId = 1
 const listeners = new Set<(notice: Notice) => void>()
 
