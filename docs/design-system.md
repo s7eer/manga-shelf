@@ -52,7 +52,7 @@ something new, add it to `system.css` with a name that says what it is for, then
 | State | `.source-state` | nothing here, did not work |
 | Bone | `.bone` | the shape of what is loading |
 | Waiting page | `.page-waiting` | a page of the reader that is on its way: a dark sheet with its number, or why it did not come |
-| Menu | `components/PopMenu.tsx` | a few choices at a button, or where the right mouse button was pressed: a chapter, a page of the reader |
+| Menu | `components/MenuButton.tsx`, `components/PopMenu.tsx` | a few choices at a button, or where the right mouse button was pressed: a chapter, a page of the reader. There is no other kind of menu |
 | Strip | `.strip` > `.panel` | choosing one of several places by its picture; `.is-add` at its end stays in view |
 
 A work card is `components/WorkCard.tsx`; do not draw another one. A cover from a site is `components/SitePicture.tsx`,

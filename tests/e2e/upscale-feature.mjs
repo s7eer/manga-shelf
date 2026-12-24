@@ -133,10 +133,10 @@ try {
   await page.click('.book:nth-child(1)')
   // Chapter upscaling is de-emphasised: it lives in the volume page's More menu.
   await page.waitForSelector('#detail-more')
-  await page.click('#detail-more > summary')
-  await page.waitForSelector('#upscale-volume')
-  ok(await page.locator('#upscale-volume').count() === 1, 'the volume page has an "Upscale volume" entry under More')
-  await page.click('#detail-more > summary')
+  await page.click('#detail-more')
+  await page.waitForSelector('[data-testid=upscale-volume]')
+  ok(await page.locator('[data-testid=upscale-volume]').count() === 1, 'the volume page has an "Upscale volume" entry under More')
+  await page.click('#detail-more')
 
   const row3 = page.locator('.chapter-row').filter({ has: page.locator('[data-chapter="3"]') })
   await page.click('[data-testid=upscale-chapter-3]')

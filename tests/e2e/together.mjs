@@ -387,7 +387,7 @@ try {
   await openSites()
   await chooseSite('My Site')
   await openWork('Silver Road')
-  await page.click('[data-testid=download-menu] > summary')
+  await page.click('[data-testid=download-menu]')
   await page.click('[data-testid=download-all]')
   await until(async () => await page.locator('.source-chapter-dl.is-done').count() === 2, 30_000)
   await until(() => named('Silver Road'))
