@@ -85,16 +85,20 @@ export function LibraryShelf({ onAdd }: { onAdd(): void }) {
   const many = works.length > A_HANDFUL
   const searching = many || finding || choice.query !== ''
 
-  const kind = kindThatExists(works, choice.kind)
-  const ofKind = useMemo(() => (kind ? works.filter((work) => work.kind === kind) : works), [works, kind])
-  const shelves = many ? countShelves(ofKind) : []
-  const shelf = shelves.length > 1 && shelves.some(({ key }) => key === choice.shelf) ? choice.shelf : null
   // Typing stays quick on a slow PC: the covers follow when there is time.
   const query = useDeferredValue(choice.query)
-  const shown = useMemo(
-    () => findWorks(sortWorks(shelf ? ofKind.filter((work) => isOn(shelf, work)) : ofKind, choice.sort), query, (work) => namesOf(work.series)),
-    [ofKind, shelf, choice.sort, query]
+  const found = useMemo(() => findWorks(sortWorks(works, choice.sort), query, (work) => namesOf(work.series)), [works, choice.sort, query])
+  const chosenKind = kindThatExists(works, choice.kind)
+  const ofKind = useMemo(() => (chosenKind ? works.filter((work) => work.kind === chosenKind) : works), [works, chosenKind])
+  const shelves = many ? countShelves(ofKind) : []
+  const chosenShelf = shelves.length > 1 && shelves.some(({ key }) => key === choice.shelf) ? choice.shelf : null
+  const inPlace = useMemo(
+    () => (chosenKind || chosenShelf ? found.filter((work) => (!chosenKind || work.kind === chosenKind) && (!chosenShelf || isOn(chosenShelf, work))) : found),
+    [found, chosenKind, chosenShelf]
   )
+  // A search that finds nothing under the open tab looks through the whole library instead of saying "nothing".
+  const everywhere = query !== '' && inPlace.length === 0
+  const [kind, shelf, shown] = everywhere ? [null, null, found] : [chosenKind, chosenShelf, inPlace]
   const covers = useDeferredValue(shown, shownBefore ? shown : shown.slice(0, FIRST_COVERS))
   useEffect(() => { shownBefore = true }, [])
 

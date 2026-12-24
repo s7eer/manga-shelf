@@ -46,6 +46,7 @@ something new, add it to `system.css` with a name that says what it is for, then
 | Section | `.section`, `.section-top` | a heading, with something at its end |
 | State | `.source-state` | nothing here, did not work |
 | Bone | `.bone` | the shape of what is loading |
+| Menu | `components/PopMenu.tsx` | a few choices at a button, or where the right mouse button was pressed |
 | Strip | `.strip` > `.panel` | choosing one of several places by its picture |
 
 A work card is `components/WorkCard.tsx`; do not draw another one.

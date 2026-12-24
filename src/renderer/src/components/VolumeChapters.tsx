@@ -30,6 +30,9 @@ export function VolumeChapters({ series, volume, next, upscaling, openChapter, u
   const mark = useMarking(series.id)
   const [menu, setMenu] = useState<{ chapter: Chapter; at: MenuPlace } | null>(null)
   const read = readSet(library, series.id)
+  const place = library.progress[series.id]
+  /** The edition a chapter was read in last, also when it was finished. */
+  const editionOf = (key: string): string | null => (place?.chapterKey === key ? place.variant : series.preferredVariants?.[key] ?? null)
   const newChapters = new Set(series.newChapters ?? [])
   const chapterOrder = new Map(volume.chapters.map((chapter, index) => [chapter.key, index]))
   const volumeBookmarks = [...(library.bookmarks[series.id] ?? [])]
@@ -58,7 +61,7 @@ export function VolumeChapters({ series, volume, next, upscaling, openChapter, u
                   data-chapter={chapter.key}
                   data-focus-key={focusKey}
                   aria-label={`${chapter.label}${chapter.pageCount ? `, ${chapter.pageCount} pages` : ''}${isRead ? ', read' : ''}${inside ? ', resume here' : active ? ', next' : ''}`}
-                  onClick={() => openChapter(chapter.key, inside ? next.page : 1, inside ? next.variant : (series.preferredVariants?.[chapter.key] ?? null), focusKey)}
+                  onClick={() => openChapter(chapter.key, inside ? next.page : 1, editionOf(chapter.key), focusKey)}
                 >
                   <span className="chapter-label">
                     {chapter.label}
