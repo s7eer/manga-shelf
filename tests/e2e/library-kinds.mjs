@@ -71,7 +71,8 @@ const text = async (selector) => ((await page.locator(selector).first().textCont
 const card = (title) => page.locator('.series-card', { hasText: title })
 const openWork = async (title) => { await goHome(page); await card(title).click(); await page.waitForSelector('#shelf-title') }
 const menu = (label) => page.locator('.pop-menu button', { hasText: new RegExp(`^${label}$`) })
-const pageShown = () => page.waitForFunction(() => document.querySelector('#spread .page-host canvas'), null, { timeout: 20000 })
+/** A page is on screen: of a book, or of a strip, as a manhwa opens by itself. */
+const pageShown = () => page.waitForFunction(() => document.querySelector('#spread .page-host canvas, .vpage img'), null, { timeout: 20000 })
 const leaveReader = async () => { await page.keyboard.press('Escape'); await page.waitForSelector('#chapters') }
 
 /* ---------- 1. what is new, and what a work is ---------- */

@@ -27,7 +27,7 @@ export function storyChapter({ number, count = 60, arabic = false, title, pictur
 
 const plain = (text) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;')
 /** The page of a book that is read as these blocks. Its pictures are files beside it. */
-export function pageOf({ blocks }, pictures = new Map()) {
+function pageOf({ blocks }, pictures) {
   const marked = ({ t, m = [] }) => {
     let html = ''
     let at = 0

@@ -1,11 +1,10 @@
 // Reading novels end to end: the page and its place, chapters that follow each other, finding, contents, Arabic through a
 // FAKE Claude Code, the names book, and reading aloud with voices that only say when they begin and end (nothing is heard).
-// The books are real EPUB files, written by novel-fixtures.mjs; the site of one novel is played by a server on this computer.
+// The books are real EPUB files, written by novel-fixtures.mjs.
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { createServer } from 'node:http'
 import { join, resolve } from 'node:path'
 import { launchApp, ROOT, shot } from './harness.mjs'
-import { novelSeries, pageOf, storyChapter, writeChapters, writeLibrary } from './novel-fixtures.mjs'
+import { novelSeries, storyChapter, writeChapters, writeLibrary } from './novel-fixtures.mjs'
 
 const ok = (cond, label) => { console.log(`${cond ? 'PASS' : 'FAIL'}  ${label}`); if (!cond) process.exitCode = 1 }
 const BASE = resolve(ROOT, '.tmp/novel-reader')
@@ -19,9 +18,8 @@ rmSync(BASE, { recursive: true, force: true })
 /** As long as a chapter can be (NOVEL_LIMITS.blocksPerChapter), with the pauses between its paragraphs. */
 const LONG = 18_600
 const numbers = (count) => Array.from({ length: count }, (_, index) => index + 1)
-const gulf = Object.fromEntries([1, 2, 3, 4, 5].map((n) => [`ar${n}`, storyChapter({ number: n, count: n === 4 ? 12 : 90, arabic: true, pictures: n === 1 })]))
 writeChapters(NOVELS, {
-  ...gulf,
+  ...Object.fromEntries([1, 2, 3, 4, 5].map((n) => [`ar${n}`, storyChapter({ number: n, count: n === 4 ? 12 : 90, arabic: true, pictures: n === 1 })])),
   ...Object.fromEntries([1, 2, 3].map((n) => [`en${n}`, storyChapter({ number: n, count: n === 1 ? 180 : 60 })])),
   long1: { ...storyChapter({ number: 1, count: LONG, arabic: true }), title: 'طويل' },
   long2: storyChapter({ number: 2, count: 40, arabic: true }),
@@ -42,15 +40,7 @@ writeLibrary(DATA, [
   // 5,000 chapters in the list; the first is a chapter of 18,600 paragraphs, the third one is missing.
   novelSeries({ id: 'endless', title: 'Endless', folder: NOVELS, chapters: numbers(5000).map((n) => ({ id: n <= 2 ? `long${n}` : `gone${n}`, label: n <= 2 ? label(n) : `Chapter ${n}: Somewhere` })) })
 ])
-/** The site knows its chapters and nothing else, so nothing new is found there. */
-const site = createServer((request, response) => {
-  const text = gulf[/^\/@kolnovel\.com\/(ar\d)$/.exec(request.url)?.[1]]
-  response.writeHead(text ? 200 : 404, { 'content-type': 'text/html; charset=utf-8' })
-  response.end(text ? `<h1 class="kol-chapter-context__title">${text.title}</h1><div id="kol_content">${pageOf(text)}</div>` : 'gone')
-})
-await new Promise((done) => site.listen(0, '127.0.0.1', done))
 const env = {
-  MANGA_SHELF_FAKE_SITE: `http://127.0.0.1:${site.address().port}`, MANGA_SHELF_SOURCES_MIN_INTERVAL_MS: '0', MANGA_SHELF_SOURCES_BACKOFF_MS: '0',
   // The list of 5,000 chapters is made up: the folder must not be looked through again when a book in it changes.
   MANGA_SHELF_SOURCES_OFF: '1', MANGA_SHELF_WATCH: 'off',
   MANGA_SHELF_FAKE_CLAUDE: resolve(ROOT, 'tests/fixtures/fake-claude.mjs'), FAKE_CLAUDE_LIMIT: LIMIT, FAKE_NOVEL_LOG: LOG, FAKE_NOVEL_SHORT: SHORT, FAKE_NOVEL_DELAY: '700'
@@ -634,6 +624,5 @@ try {
   await shot(page, 'novel-reader-error').catch(() => {})
 } finally {
   await app.close().catch(() => {})
-  site.close()
 }
 ok(errors.length === 0, `no page errors (${errors.join('; ')})`)
