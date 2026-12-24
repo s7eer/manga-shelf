@@ -9,6 +9,8 @@ A novel is a series whose chapters have `kind: 'text'` (`src/shared/novel.ts`). 
 - **The place** is the paragraph at a line under the top bar, saved as `Progress.page`. `useColumn.ts` holds it there whatever happens above it: larger
   letters, the other language, a part of a translation, a picture, a chapter that comes or goes. It measures in the text and not in the window, so
   scrolling at the same time does no harm. The browser's own scroll anchoring is off for this container: do not turn it on, things would move twice.
+  Every save writes the whole library, so the place goes in at most every eight seconds, and once more when the window closes. For that last time it is
+  said through `state/last-words.ts`: a `beforeunload` listener of the reader runs after the library's own, which has written the file by then.
 - A chapter is cut into groups of 40 paragraphs (`laid.ts`). In long chapters only the groups near the window are drawn, the others are empty boxes of
   their height. A chapter whose end was on screen is saved at its last paragraph, so "Resume" goes on with the next one (`useKeepPlace.ts`).
 - The contents go by book file, by the volumes a site names (`Chapter.volume`), by a known split, or by hundreds (`contents.ts`).

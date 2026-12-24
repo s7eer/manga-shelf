@@ -17,6 +17,11 @@ something new, add it to `system.css` with a name that says what it is for, then
 - **White is the next step.** One white button on a screen: what most people came to do.
 - **Covers carry the colour.** The app itself stays black, grey and white.
 - **Say what it does.** Buttons are verbs. An error says what happened and gives the way out.
+- **One name for one thing.** A part of a work is called by `partName` everywhere (shelf, readers, menus): a webtoon has "Chapters 11–20" and no volumes.
+  What somebody put in by hand "is in your library"; what came by itself was "Added". Both have a button that opens it.
+- **Names keep their side.** An Arabic name inside an English line goes in `<bdi>`, or through `apart` (`shared/apart.ts`) where the line is one piece of text.
+  Without it the numbers behind the name jump to its other side.
+- **Escape closes what is open first**: a menu, the options, a note that asks for something. Then it leaves fullscreen, then the reader.
 
 ## Values
 
@@ -41,14 +46,14 @@ something new, add it to `system.css` with a name that says what it is for, then
 | Switch | `.switch` | on and off |
 | Field | `.field` | typing one line, with what belongs to it at its end |
 | Mark | `.mark` (`.is-new`, `.is-here`) | a word on or beside a work |
-| Work | `.works` > `.work` (`.is-first` = four places large) | a cover and its name |
+| Work | `.works` > `.work` (`.is-first` = four places large) | a cover and its name; `.work-blank` stands in while there is no picture, with `.is-printed` and the whole name when none will come |
 | Row | `.row` | a work in a line |
 | Section | `.section`, `.section-top` | a heading, with something at its end |
 | State | `.source-state` | nothing here, did not work |
 | Bone | `.bone` | the shape of what is loading |
 | Waiting page | `.page-waiting` | a page of the reader that is on its way: a dark sheet with its number, or why it did not come |
 | Menu | `components/PopMenu.tsx` | a few choices at a button, or where the right mouse button was pressed: a chapter, a page of the reader |
-| Strip | `.strip` > `.panel` | choosing one of several places by its picture |
+| Strip | `.strip` > `.panel` | choosing one of several places by its picture; `.is-add` at its end stays in view |
 
 A work card is `components/WorkCard.tsx`; do not draw another one. A cover from a site is `components/SitePicture.tsx`,
 which asks for a fitting size and stops loading when it leaves the page.

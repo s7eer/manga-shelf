@@ -179,8 +179,8 @@ img { display: block; }
 .shell:has(#reader) .footer { display: none; }
 
 /* First run: the empty-library hero explains the three steps. */
-.hero-welcome { align-items: center; }
 .welcome-steps {
+  align-self: center;
   list-style: none;
   margin: 0 clamp(18px, 3.5vw, 44px) 0 auto;
   padding: 0;
@@ -212,7 +212,7 @@ img { display: block; }
 .welcome-steps strong { display: block; color: var(--text); font-size: var(--t-plate); margin-block-end: 2px; }
 @media (max-width: 780px) {
   .hero-welcome { flex-direction: column; align-items: stretch; }
-  .welcome-steps { width: auto; margin: 0 clamp(18px, 3.5vw, 44px) var(--s5); }
+  .welcome-steps { align-self: stretch; width: auto; margin: 0 clamp(18px, 3.5vw, 44px) var(--s5); }
 }
 
 /* Arabic and other right-to-left titles: no letter-spacing (it breaks joined letters),

@@ -1,4 +1,5 @@
 import { useRef, type PointerEvent } from 'react'
+import { isNovel } from '../../../shared/kinds'
 import { countsPages, nextUp, nextUpWords, pageWords, partRead } from '../../../shared/next-up'
 import { chapterPageCount } from '../../../shared/variants'
 import { volumeOfChapter } from '../../../shared/volumes'
@@ -107,7 +108,7 @@ export function Hero({ onAdd }: { onAdd: () => void }) {
             <span className="book-pages" />
             <span className="book-spine" style={coverUrl ? { backgroundImage: `url("${coverUrl}")` } : undefined} />
             <span className="book-cover">
-              {coverUrl ? <HeroCover url={coverUrl} /> : <span className="book-blank"><SeriesTitle title={series.title} /><b>{volume.number}</b></span>}
+              {coverUrl ? <HeroCover url={coverUrl} /> : <span className="book-blank"><SeriesTitle title={series.title} />{(!isNovel(series) || hasRealVolumes(series)) && <b>{volume.number}</b>}</span>}
               <span className="book-glare" />
             </span>
           </span>
