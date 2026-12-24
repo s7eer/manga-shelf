@@ -92,8 +92,8 @@ export function LibraryView({ onAdd }: { onAdd: () => void }) {
         {shelf.map((series) => <SeriesCard key={series.id} series={series} />)}
         <button type="button" className="add-card" id="add" onClick={onAdd} data-focus-key="add">
           <span className="add-icon" aria-hidden="true">+</span>
-          <strong>Add manga</strong>
-          <small>Choose a folder of PDFs</small>
+          <strong>Add</strong>
+          <small>Folders, CBZ, CBR, PDF, or books</small>
         </button>
       </div>
     </>

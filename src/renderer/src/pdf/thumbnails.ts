@@ -129,9 +129,9 @@ export function useThumbnail(
   ref?: RefObject<Element | null>
 ): string | null {
   useThumbVersion()
-  // A web work is not on disk: the site's own cover stands in for page 1.
+  // A web work is not on disk: the site's own cover stands in for page 1. A novel has no page 1 to draw.
   const web = series?.web
-  const name = series && chapter && !web ? thumbName(series.id, chapter) : null
+  const name = series && chapter && !web && chapter.kind !== 'text' ? thumbName(series.id, chapter) : null
   const [visible, setVisible] = useState(!ref)
 
   useEffect(() => {

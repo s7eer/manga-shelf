@@ -139,6 +139,8 @@ interface LibraryContextValue extends LibraryActions {
   /** Progress of "Find online info for all series", or the last summary (null before it runs). */
   bulkLookup: BulkLookupProgress | null
   findOnlineInfoForAll(): void
+  /** Add a work that was found on disk, the way auto-import does: with a notice, and its volumes and covers looked up. */
+  importSeries(scan: ScanResult): Promise<Series | null>
   /** Set when a downloaded series could match more than one library series. */
   downloadMatch: DownloadMatchRequest | null
   /** The user picked a series, chose "new", or dismissed the dialog (null). */
@@ -1002,14 +1004,15 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       scan,
       scan.folderName,
       defaultMap,
-      undefined,
+      scan.covers,
       {
         downloadSource: source,
         aliases: source ? [source.name] : [],
         ...(defaultMap ? { volumeMapSource: 'known' as const } : {})
       }
     )
-    if (!autoLookup) {
+    // A novel is not looked up: its books say what there is to know.
+    if (!autoLookup || isNovel(series)) {
       showNotice(`Added: ${series.title}`)
       return series
     }
@@ -1017,6 +1020,14 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     void runAutoQueue()
     return series
   }, [actions, runAutoQueue])
+
+  /** Single files share their folder with other works, so each goes by its name too. */
+  const importSeries = useCallback((scan: ScanResult): Promise<Series | null> => {
+    const importKey = scan.loose ? `${scan.rootPath}|${scan.folderName}`.toLowerCase() : scan.rootPath.toLowerCase()
+    // It may have been added and removed before; the person asks for it now.
+    handledImportRoots.current.delete(importKey)
+    return addImportedSeries(scan, scan.loose ? { importKey, downloadSource: { folder: scan.rootPath, layout: 'flat', name: scan.folderName } } : { importKey })
+  }, [addImportedSeries])
 
   const handleAutoImport = useCallback((scan: ScanResult): void => {
     void addImportedSeries(scan)
@@ -1271,10 +1282,11 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     missingSeries,
     bulkLookup,
     findOnlineInfoForAll,
+    importSeries,
     downloadMatch,
     resolveDownloadMatch,
     ...actions
-  }), [library, ready, loadError, retryLoad, saveError, retrySave, storageNotice, recovery, startEmptyLibrary, useRecoveryBackup, keepEmptyLibrary, openLibraryFolder, missingSeries, bulkLookup, findOnlineInfoForAll, downloadMatch, resolveDownloadMatch, actions])
+  }), [library, ready, loadError, retryLoad, saveError, retrySave, storageNotice, recovery, startEmptyLibrary, useRecoveryBackup, keepEmptyLibrary, openLibraryFolder, missingSeries, bulkLookup, findOnlineInfoForAll, importSeries, downloadMatch, resolveDownloadMatch, actions])
   return <LibraryContext.Provider value={value}>{children}</LibraryContext.Provider>
 }
 

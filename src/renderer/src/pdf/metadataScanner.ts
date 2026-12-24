@@ -213,6 +213,8 @@ export function queueMetadataScan(series: Series, chapters: Chapter[], save: Met
   if (series.web) return
   let added = false
   for (const chapter of chapters) {
+    // A chapter of a novel is text: it has no pages to count.
+    if (chapter.kind === 'text') continue
     const id = scanId(series, chapter)
     if (scheduled.has(id) || completed.has(id)) continue
     if (!targetsFor(chapter).length) {

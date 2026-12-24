@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { keepChapterKeys } from '../src/shared/chapter-list'
+import { keepChapterKeys, sameTitle, withMoreChapters } from '../src/shared/chapter-list'
 import { inReadingOrder, parseChapterFiles } from '../src/shared/scan-rules'
-import type { Chapter } from '../src/shared/types'
+import type { Chapter, ScanResult } from '../src/shared/types'
 
 const chapter = (key: string, file: string, extra: Partial<Chapter> = {}): Chapter => ({ key, number: Number(key), label: `Chapter ${key}`, file, variants: [], ...extra })
 
@@ -38,5 +38,36 @@ describe('reading order', () => {
   it('leaves the chapters of a novel as they are numbered', () => {
     const list = [3, 1, 2].map((number) => ({ file: `Season 2 Vol ${4 - number}.epub#c${number}`, number, kind: 'text' as const }))
     expect(inReadingOrder(list).map((item) => item.number)).toEqual([1, 2, 3])
+  })
+})
+
+describe('more files for a series', () => {
+  const scan = (root: string, files: string[], extra: Partial<ScanResult> = {}): ScanResult => ({ rootPath: root, folderName: 'x', chapters: parseChapterFiles(files), suggestedVolumeMap: null, ...extra })
+  const series = { title: 'Berserk', rootPath: 'F:\\Manga\\Berserk', volumeMap: null, chapters: [chapter('1', 'ch1.pdf'), chapter('3', 'ch3.pdf', { pageCount: 20 })] }
+
+  it('join in their place, and keep what the series knows of its own', () => {
+    const { scan: joined, added } = withMoreChapters(series, scan('D:\\New', ['Chapter 2.cbz', 'Chapter 4.cbz']))
+    expect(added).toBe(2)
+    expect(joined.chapters.map((item) => [item.key, item.absolutePath])).toEqual([['1', undefined], ['2', 'D:\\New\\Chapter 2.cbz'], ['3', undefined], ['4', 'D:\\New\\Chapter 4.cbz']])
+    expect(keepChapterKeys(series.chapters, joined.chapters).map((item) => item.key)).toEqual(['1', '2', '3', '4'])
+  })
+
+  it('are not added twice', () => {
+    const once = withMoreChapters(series, scan('D:\\New', ['Chapter 2.cbz'])).scan
+    expect(withMoreChapters({ ...series, chapters: once.chapters }, scan('D:\\New', ['Chapter 2.cbz'])).added).toBe(0)
+  })
+
+  it('of a novel go on counting, with a volume for each book', () => {
+    const text = (file: string, number: number) => ({ key: `v${file}-${number}`, number, label: `Chapter ${number}`, file: `${file}.epub#${number}`, kind: 'text' as const, variants: [] })
+    const novel = { title: 'Overlord', rootPath: 'F:\\Books', volumeMap: null, chapters: [text('1', 1), text('1', 2)] }
+    const more: ScanResult = { ...scan('F:\\Books', []), chapters: [text('2', 1), text('2', 2), text('2', 3)], suggestedKind: 'novel' }
+    const { scan: joined, volumeMap, added } = withMoreChapters(novel, more)
+    expect([joined.chapters.map((item) => item.number), volumeMap, added]).toEqual([[1, 2, 3, 4, 5], [2, 3], 3])
+  })
+
+  it('belong to a work by its name, in any alphabet', () => {
+    expect(sameTitle('Tokyo Ghoul:re', 'tokyo ghoul re')).toBe(true)
+    expect(sameTitle('هجوم العمالقة 2', 'قاتل الشياطين 2')).toBe(false)
+    expect(sameTitle('???', '!!!')).toBe(false)
   })
 })
