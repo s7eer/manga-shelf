@@ -1,6 +1,6 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, net, safeStorage, screen, session, shell } from 'electron'
 import { randomUUID } from 'node:crypto'
-import { promises as fsp } from 'node:fs'
+import { promises as fsp, watch, type FSWatcher } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve, sep } from 'node:path'
 import { installProtocol, registerScheme } from './protocol'
@@ -16,7 +16,6 @@ import { readBookChapter } from './novel/files'
 import { friendlyError, listPages } from './pages'
 import { scanChosen, withCovers } from './add-files'
 import { AutoImporter } from './auto-import'
-import { watchFolder, type FolderWatch } from './folder-watch'
 import { detectDownloadLayout, DownloadWatcher } from './download-watch'
 import { OnlineLookup, classifyError } from './lookup'
 import { fixtureFetcher } from './lookup-fixtures'
@@ -157,7 +156,7 @@ let saveFailureDialogOpen = false
 const allowedRoots = new Set<string>()
 /** Root folders of the series in the library (allowedRoots also holds folders scanned but not added). */
 const libraryRoots = new Set<string>()
-const rootWatchers = new Map<string, { watcher: FolderWatch; rootPath: string; timer?: NodeJS.Timeout }>()
+const rootWatchers = new Map<string, { watcher: FSWatcher; rootPath: string; timer?: NodeJS.Timeout }>()
 
 const rootKey = (path: string) => {
   const full = resolve(path).toLowerCase()
@@ -230,21 +229,31 @@ const trackRoots = (library: Library) => {
   if (!watchFolders) return
   for (const [key, rootPath] of roots) {
     if (rootWatchers.has(key)) continue
-    const tell = () => {
-      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('library:folder-changed', rootPath)
+    try {
+      const watcher = watch(rootPath, { recursive: false, persistent: false }, () => {
+        const tracked = rootWatchers.get(key)
+        if (!tracked) return
+        clearTimeout(tracked.timer)
+        tracked.timer = setTimeout(() => {
+          tracked.timer = undefined
+          if (mainWindow && !mainWindow.isDestroyed()) {
+            mainWindow.webContents.send('library:folder-changed', tracked.rootPath)
+          }
+        }, 1500)
+      })
+      watcher.on('error', (error) => {
+        const tracked = rootWatchers.get(key)
+        if (tracked?.watcher === watcher) {
+          clearTimeout(tracked.timer)
+          rootWatchers.delete(key)
+        }
+        watcher.close()
+        console.error('Folder watch failed', rootPath, error)
+      })
+      rootWatchers.set(key, { watcher, rootPath })
+    } catch (error) {
+      console.error('Could not watch folder', rootPath, error)
     }
-    const watcher = watchFolder(rootPath, () => {
-      const tracked = rootWatchers.get(key)
-      if (!tracked) return
-      clearTimeout(tracked.timer)
-      tracked.timer = setTimeout(tell, 1500)
-    }, () => {
-      // The folder is gone: the shelf looks at it once and marks the series.
-      clearTimeout(rootWatchers.get(key)?.timer)
-      rootWatchers.delete(key)
-      tell()
-    })
-    if (watcher) rootWatchers.set(key, { watcher, rootPath })
   }
 }
 const isAllowedFile = (path: string) => {
@@ -1696,11 +1705,11 @@ if (!hasInstanceLock) {
         },
         delayMs: Number(process.env.MANGA_SHELF_UPSCALE_DELAY_MS) || 0
       })
+      setUnpackFolder(join(userData, 'unpacked'))
       // Resume unfinished chapters; PDF jobs wait for the renderer's upscale:ready.
       upscaleJobs.startProcessing()
       // Resume queued web-source chapter downloads.
       sourceDownloads.startProcessing()
-      setUnpackFolder(join(userData, 'unpacked'))
       enhanceCache = new EnhanceCache({ directory: join(userData, 'enhance-cache') })
       void enhanceCache.init().catch((error) => console.error('The enhance cache could not be prepared', error))
       enhance = new EnhanceManager({

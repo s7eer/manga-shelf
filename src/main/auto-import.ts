@@ -68,7 +68,7 @@ export class AutoImporter {
 
   private watchFolder(): void {
     if (!this.folder) return
-    // Null when it is missing or cannot be watched: the poll timer tries again.
+    // A folder that is not there ends its watch at once: the poll timer tries again.
     this.watcher = watchFolder(this.folder, () => this.schedule(), () => {
       this.watcher = null
       this.schedule(0)

@@ -210,7 +210,8 @@ function mergeChapters(old: Chapter[], found: ScanResult, options: RescanOptions
     chapter.absolutePath
     && !scan.chapters.some((scanned) => scanned.key === chapter.key || scanned.file === chapter.file)
   )
-  return external.length ? inReadingOrder([...merged, ...external], scan.folderName) : merged
+  if (!external.length) return merged
+  return inReadingOrder([...merged, ...external], scan.folderName)
 }
 
 export function LibraryProvider({ children }: { children: ReactNode }) {

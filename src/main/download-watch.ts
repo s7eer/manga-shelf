@@ -187,7 +187,7 @@ export class DownloadWatcher {
   }
 
   private watchRoot(state: FolderState): void {
-    // Null when it is missing or its drive does not support watching: the poll timer tries again.
+    // A folder that is not there ends its watch at once: the poll timer tries again.
     state.watcher ??= watchFolder(state.folder.path, () => this.schedule(state), () => {
       state.watcher = null
       this.schedule(state, 0)
