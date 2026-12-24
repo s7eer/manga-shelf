@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join, resolve, sep } from 'node:path'
 import { installProtocol, registerScheme } from './protocol'
 import { LibraryStore, parseStoredLibrary, prepareLibraryForSave, directoryExists } from './library-store'
+import { dataFolderProblem } from './data-folder'
 import { cleanupStorage } from './fs-safe'
 import { isValidSettingsText, mostlyVisible, SettingsStore } from './settings-store'
 import { scanEditionFolder, scanFolder } from './scanner'
@@ -1512,7 +1513,9 @@ function registerSourceIpc(): void {
 const hasInstanceLock = app.requestSingleInstanceLock()
 
 if (!hasInstanceLock) {
-  // A second shortcut click belongs to the window that is already open.
+  // A second shortcut click belongs to the window that is already open. The lock also fails when nothing can be written at all.
+  const problem = dataFolderProblem(userDataPath)
+  if (problem) dialog.showErrorBox('Manga Shelf cannot open', problem)
   app.quit()
 } else {
   app.on('second-instance', () => focusMainWindow())
