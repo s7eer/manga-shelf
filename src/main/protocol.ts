@@ -61,10 +61,10 @@ export interface ProtocolOptions {
   /** Only files under these roots may be served. */
   isAllowedFile(path: string): boolean
   /**
-   * Fetch one remote image for the manga://web/ host. Absent = the host is off.
-   * Only URLs whose hostname ends with one of webImageHosts are proxied.
+   * One remote image for the manga://web/ host. Absent = the host is off. Sites are only asked for URLs whose
+   * hostname ends with one of webImageHosts (`mayAsk`); for any other, a picture that is kept already is given, or null.
    */
-  fetchWebImage?: (url: string) => Promise<Response>
+  fetchWebImage?: (url: string, options: { width: number; mayAsk: boolean }) => Promise<Response | null>
   webImageHosts?: () => string[]
 }
 
@@ -265,26 +265,30 @@ export function installProtocol(options: ProtocolOptions): void {
     }
 
     if (url.host === 'web') {
-      // manga://web/<encodeURIComponent(remote image url)> — proxies one image from
-      // a web source through the main process, so the renderer never talks to the site.
+      // manga://web/<encodeURIComponent(remote image url)>[?w=<width it is shown at>] — proxies one image
+      // from a web source through the main process, so the renderer never talks to the site.
       let target: string
       try {
         target = decodeURIComponent(url.pathname.slice(1))
       } catch {
         return new Response('Bad path', { status: 400, headers: CORS })
       }
-      if (!options.fetchWebImage || !isAllowedWebUrl(target, options.webImageHosts?.() ?? [])) {
-        return new Response('Forbidden', { status: 403, headers: CORS })
-      }
+      const width = /^\d{2,4}$/.test(url.searchParams.get('w') ?? '') ? Number(url.searchParams.get('w')) : 0
+      const mayAsk = isAllowedWebUrl(target, options.webImageHosts?.() ?? [])
+      if (!options.fetchWebImage || request.method === 'HEAD') return new Response('Forbidden', { status: 403, headers: CORS })
       try {
-        const upstream = await options.fetchWebImage(target)
+        const upstream = await options.fetchWebImage(target, { width, mayAsk })
+        if (!upstream) return new Response('Forbidden', { status: 403, headers: CORS })
         if (!upstream.ok) return new Response('Upstream error', { status: 502, headers: CORS })
+        const length = upstream.headers.get('content-length')
         const headers: Record<string, string> = {
           ...CORS,
           'Content-Type': upstream.headers.get('content-type') ?? 'image/jpeg',
-          'Cache-Control': 'no-cache'
+          ...(length ? { 'Content-Length': length } : {}),
+          // An address on a site never gets another picture: the window may show it again without asking.
+          'Cache-Control': 'max-age=31536000, immutable'
         }
-        return new Response(request.method === 'HEAD' ? null : upstream.body, { status: 200, headers })
+        return new Response(upstream.body, { status: 200, headers })
       } catch {
         return new Response('Fetch failed', { status: 502, headers: CORS })
       }

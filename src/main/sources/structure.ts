@@ -5,7 +5,7 @@
  *  - pages are the largest run of images that link nowhere.
  * Pure functions over an HTML string; no network, no Electron.
  */
-import { chapterNumberFromTitle, isRealImageUrl, largestSrcsetUrl } from './base'
+import { chapterNumberFromTitle, coverSrcsetUrl, isRealImageUrl, largestSrcsetUrl, statedSize } from './base'
 import { byTag, closest, countBelow, findAll, firstText, parseHtml, textOf, walk, type HtmlElement } from './html-tree'
 import { imageAddresses } from './script-images'
 import type { SourceChapter, SourceMangaStatus } from '../../shared/sources'
@@ -44,12 +44,12 @@ export function linkPattern(url: URL): string | null {
   return segments.map((segment, index) => (index === segments.length - 1 ? '*' : isId(segment) ? '#' : segment)).join('/')
 }
 
-/** The best address of one image: lazy attributes first, then the largest srcset entry, then src. */
-export function imageUrl(image: HtmlElement, base: string): string | null {
+/** The best address of one image: lazy attributes first, then the largest srcset entry, then src. A cover is taken no larger than it is needed. */
+export function imageUrl(image: HtmlElement, base: string, cover = false): string | null {
   const { attrs } = image
   const srcset = attrs['data-srcset'] ?? attrs['data-lazy-srcset'] ?? attrs.srcset ?? ''
   const candidates = [
-    attrs['data-src'], attrs['data-lazy-src'], attrs['data-original'], attrs['data-url'], attrs['data-cfsrc'], attrs['data-full-url'],
+    cover ? coverSrcsetUrl(srcset) ?? undefined : undefined, attrs['data-src'], attrs['data-lazy-src'], attrs['data-original'], attrs['data-url'], attrs['data-cfsrc'], attrs['data-full-url'],
     srcset ? largestSrcsetUrl(srcset) ?? undefined : undefined, attrs.src
   ]
   for (const candidate of candidates) {
@@ -74,7 +74,7 @@ function coverNear(link: HtmlElement, base: string): string | null {
     walk(node, (element) => {
       if (cover) return false
       if (element.tag === 'img') {
-        const url = imageUrl(element, base)
+        const url = imageUrl(element, base, true)
         if (url && !DECORATION.test(url)) cover = url
       } else cover = backgroundUrl(element, base)
       return !cover
@@ -318,6 +318,8 @@ const ASIDE = /(?:^|\s)(?:[\w-]*[-_])?(?:sidebar|comments?|related|recommend\w*|
 
 export interface FoundPages {
   images: string[]
+  /** What each image says about its size, in the same order. */
+  sizes?: ReturnType<typeof statedSize>[]
   /** The page keeps places for more images than it shows: they load while reading. */
   partial: boolean
 }
@@ -345,9 +347,12 @@ export function readPages(html: string, pageUrl: string): FoundPages {
     asides.set(element, known)
     return known
   }
+  const stated = new Map<string, ReturnType<typeof statedSize>>()
+  const sized = (images: string[]): Pick<FoundPages, 'images' | 'sizes'> => ({ images, sizes: images.map((url) => stated.get(url) ?? null) })
   for (const image of byTag(root, 'img')) {
     const url = imageUrl(image, pageUrl)
     if (!url || DECORATION.test(new URL(url).pathname)) continue
+    stated.set(url, statedSize(image.attrs.width, image.attrs.height))
     const label = `${image.attrs.class ?? ''} ${image.attrs.id ?? ''}`
     if (/wp-manga-chapter-img/.test(label)) { marked.push(url); continue }
     // Pictures that lead to another page of the site are covers, not chapter pages.
@@ -364,7 +369,7 @@ export function readPages(html: string, pageUrl: string): FoundPages {
     while (shared?.parent && imagesBelow.get(shared) === 1) shared = shared.parent
     if (shared) addTo(groups, shared, url)
   }
-  if (marked.length) return { images: unique(marked), partial: false }
+  if (marked.length) return { ...sized(unique(marked)), partial: false }
   let best: string[] = []
   let holder: HtmlElement | null = null
   for (const [at, images] of groups) if (images.length > best.length) { best = images; holder = at }
@@ -376,7 +381,7 @@ export function readPages(html: string, pageUrl: string): FoundPages {
   const scripted = scriptImages(root)
   // A page that fills itself in later shows a few images but lists all of them in its data.
   const images = scripted.length > best.length && scripted.length >= 3 ? scripted : best
-  return { images, partial: places > images.length + 1 }
+  return { ...sized(images), partial: places > images.length + 1 }
 }
 
 const unique = (urls: string[]): string[] => [...new Set(urls.map((url) => url.trim()))]
@@ -478,7 +483,7 @@ function ownGenres(root: HtmlElement): string[] {
 function ownCover(root: HtmlElement, pageUrl: string, title: string | null): string | null {
   if (!title) return null
   for (const image of byTag(root, 'img')) {
-    const url = imageUrl(image, pageUrl)
+    const url = imageUrl(image, pageUrl, true)
     if (!url || DECORATION.test(new URL(url).pathname) || !cleanTitle(image.attrs.alt ?? '').toLowerCase().includes(title.toLowerCase())) continue
     const link = closest(image, (element) => element.tag === 'a')
     if (!link || resolveUrl(link.attrs.href, pageUrl)?.pathname === new URL(pageUrl).pathname) return url

@@ -17,7 +17,7 @@ interface Props {
   slot: StripSlot
   sourceId: SourceId
   label: string
-  /** The shapes of its pictures, as they become known. */
+  /** The shapes of its pictures, as they become certain. */
   onSizes(sizes: readonly (PageSize | undefined)[]): void
   /** The picture of one page, given its address. `learn` tells its size once it is there. */
   picture(chapterUrl: string, page: number, imageUrl: string, learn: (page: number, image: HTMLImageElement) => void): ReactNode
@@ -27,21 +27,19 @@ interface Props {
 export function SiteChapter({ slot, sourceId, label, onSizes, picture }: Props) {
   const { id: chapterUrl, report, near, box } = slot
   const { images, error, retry } = useWebChapter(sourceId, chapterUrl)
-  const { tick, sizeOf, learn, prefetch } = useWebPageSizes(images)
-  /** How many of them are in the window goes along: those come before everything else. */
-  const fetchAhead: (pages: number[], shown?: number) => void = prefetch
+  const { tick, sizeOf, certain, learn, prefetch } = useWebPageSizes(images, false)
   // tick: sizes arrive over time (sizeOf reads them live).
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const sizes = useMemo(() => images && images.map((_, index) => sizeOf(index + 1)), [images, sizeOf, tick])
   useLayoutEffect(() => {
     if (!sizes) return
     report(chapterUrl, sizes)
-    onSizes(sizes)
-  }, [sizes, chapterUrl, report, onSizes])
+    onSizes(certain())
+  }, [sizes, chapterUrl, report, certain, onSizes])
   const reader = useMemo(() => images && { sourceUrl: chapterUrl, pageCount: images.length, webImages: images }, [images, chapterUrl])
   useEffect(() => { if (reader) void translationStore.open(reader) }, [reader])
 
-  // The pages in the window first, then the ones below them, then the one before.
+  // The pages in the window first (their number goes along), then the ones below them, then the one before.
   const reaches = ({ top, bottom }: typeof near): [first: number, last: number] => [
     box.pages.findIndex((page) => page.top + page.height > top && page.top < bottom) + 1,
     box.pages.findLastIndex((page) => page.top + page.height > top && page.top < bottom) + 1
@@ -56,8 +54,8 @@ export function SiteChapter({ slot, sourceId, label, onSizes, picture }: Props) 
     if (!images || !first) return
     const start = from || first
     const wanted = [...Array.from({ length: until - start + 1 }, (_, index) => start + index), ...Array.from({ length: start - Math.max(1, first - 1) }, (_, index) => start - 1 - index)]
-    fetchAhead(wanted, from ? to - from + 1 : 0)
-  }, [images, first, from, to, until, fetchAhead])
+    prefetch(wanted, from ? to - from + 1 : 0)
+  }, [images, first, from, to, until, prefetch])
 
   return (
     <StripChapterFrame slot={slot} label={label} error={error} onRetry={retry}>

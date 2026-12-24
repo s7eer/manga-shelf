@@ -6,6 +6,7 @@ import { presentError } from '../../../shared/errors'
 import { chapterPageCount, useLibrary, volumesOf, type ChapterMeta } from '../state/library'
 import { useUpscaling } from '../state/upscaling'
 import { useNav, type Route } from '../state/nav'
+import { isLight } from '../state/light'
 import { prefersReducedMotion } from '../state/motion'
 import { closeAllSources, friendlyMessage, isImageSource, openSource } from '../pdf/sources'
 import { onDocumentFailure } from '../pdf/documents'
@@ -239,7 +240,7 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
     let cancelled = false
     pageRenderer.dropPrefetch()
     const timer = window.setTimeout(async () => {
-      for (const k of [1, 2, -1]) {
+      for (const k of isLight() ? [1] : [1, 2, -1]) {
         const s = steps[stepIndex + k]
         if (!s || cancelled) continue
         try {

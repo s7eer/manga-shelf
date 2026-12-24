@@ -136,7 +136,7 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, fullscr
 
   // A strip opens as one by itself, as soon as the first pictures show that it is one.
   useEffect(() => {
-    if (unsure && images && !downwards) judge(images.map((_, index) => sizes.sizeOf(index + 1)))
+    if (unsure && images && !downwards) judge(sizes.certain())
   }, [unsure, images, downwards, judge, sizes])
 
   const steps = useMemo<Step[]>(
@@ -261,11 +261,10 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, fullscr
     [enhance.on, chapterUrl]
   )
 
-  // Learn the sizes of the pages around the one on screen (and load them, so the
-  // next turn is instant). A strip does both itself.
+  // The pages on screen first, then the ones after them (so the next turn is instant) and the ones before. A strip asks for its own.
   const prefetch = sizes.prefetch
   useEffect(() => {
-    if (images && steps.length && !downwards) prefetch([0, 1, 2, -1, 3].flatMap((k) => steps[stepIndex + k]?.pages ?? []))
+    if (images && steps.length && !downwards) prefetch([0, 1, 2, -1, 3, 4].flatMap((k) => steps[stepIndex + k]?.pages ?? []), steps[stepIndex]?.pages.length)
   }, [images, steps, stepIndex, downwards, prefetch])
 
   // The next chapter, once this one is nearly read. In a strip it opens below by itself.
@@ -324,8 +323,8 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, fullscr
         const side: 'left' | 'right' = (delta > 0) === rtl ? 'left' : 'right'
         // The turn shows exactly what the pages show: the enhanced copy when there is one, and the translation.
         setFlip(makeFlip(++flipId.current, side,
-          { layout, overlayFor: translatedFor, canvasFor: (p) => enhancedFor(p) ?? imageFor(p) ?? undefined, end: endCard },
-          { layout: newLayout, overlayFor: translatedFor, canvasFor: (p) => enhancedFor(p) ?? loaded.get(p), end: endCard }))
+          { layout, overlayFor: translatedFor, canvasFor: (p) => enhancedFor(p) ?? sizes.drawn(p) ?? imageFor(p) ?? undefined, end: endCard },
+          { layout: newLayout, overlayFor: translatedFor, canvasFor: (p) => enhancedFor(p) ?? sizes.drawn(p) ?? loaded.get(p), end: endCard }))
       }
       setPos(newPos)
     } finally {

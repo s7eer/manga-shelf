@@ -8,7 +8,7 @@
  */
 import type { WorkKind } from './kinds'
 import type { LookupResult } from './online'
-import type { AppSettings } from './types'
+import type { AppSettings, EnhanceCacheStats } from './types'
 
 /** The sites with a connector of their own. Add to this list when one ships. */
 export const BUILT_IN_SOURCES = ['3asq', 'weeb-central', 'mangadex', 'azorafly'] as const
@@ -78,7 +78,18 @@ export interface SourceChapter {
 export interface SourceChapterPages {
   chapterUrl: string
   images: string[]
+  /** How large each page is according to the site, null where it does not say: room is kept for them before they arrive. */
+  sizes?: ({ width: number; height: number } | null)[]
 }
+
+/** How large a picture of a site is, told as soon as its first bytes are here. */
+export interface PictureSize {
+  url: string
+  width: number
+  height: number
+}
+
+export type KnownSize = { width: number; height: number; stated?: true } | null
 
 /** A page of browse/search results, with a pagination hint for the UI. */
 export interface SourceListing {
@@ -148,6 +159,17 @@ export interface SourceApi {
   sourceChapterPages(sourceId: SourceId, chapterUrl: string): Promise<LookupResult<SourceChapterPages>>
   /** One image (cover or page) fetched through the main process, as a data: URL. */
   sourceImage(url: string): Promise<LookupResult<string>>
+  /** The page pictures on screen, then the ones after them: they are fetched in this order, before all others. Two empty lists = the reader was left. */
+  wantPictures(now: string[], next: string[]): void
+  /** Hand over a smaller copy of a cover the main process cannot open itself (WebP, AVIF); it is shown from then on. */
+  keepSmallerPicture(url: string, width: number, bytes: Uint8Array): void
+  /** What is known about the size of these pictures without asking the site; `stated` = only the site says so. */
+  pictureSizes(urls: string[]): Promise<KnownSize[]>
+  /** The size of a wanted picture, as soon as it is known. */
+  onPictureSize(listener: (size: PictureSize) => void): () => void
+  /** Pictures of sites kept on this computer. */
+  getSitePictureStats(): Promise<EnhanceCacheStats>
+  clearSitePictures(): Promise<EnhanceCacheStats>
   /** Queue one chapter download; a queued/running duplicate is not added twice. */
   downloadSourceChapter(request: SourceDownloadRequest): Promise<SourceDownloadJobState>
   /** Every job in the downloads list, oldest first. */

@@ -1,3 +1,4 @@
+import { isLight } from '../state/light'
 import { documentPool, setPageRendererIdleProbe } from './documents'
 import { imagePageSize, imagePages, isImageSource, renderImagePage, setImageSourceEvictListener, type PageSize } from './sources'
 
@@ -9,6 +10,8 @@ export const MAX_EDGE = 4096
 const LRU_SIZE = 12
 /** …and at most this many bytes of bitmaps (high zoom on a big screen hits this first). */
 const LRU_BYTES = 160 * 1024 * 1024
+/** …half of that in light mode. */
+const LRU_BYTES_LIGHT = 80 * 1024 * 1024
 /** Never evict below this many pages (what is on screen plus the next spread). */
 const LRU_MIN = 4
 const CONCURRENCY = 2
@@ -239,7 +242,7 @@ class PageRenderer {
     this.cache.set(key, canvas)
     this.cachedCanvases.add(canvas)
     this.cacheBytes += bytesOf(canvas)
-    while (this.cache.size > LRU_MIN && (this.cache.size > LRU_SIZE || this.cacheBytes > LRU_BYTES)) {
+    while (this.cache.size > LRU_MIN && (this.cache.size > LRU_SIZE || this.cacheBytes > (isLight() ? LRU_BYTES_LIGHT : LRU_BYTES))) {
       this.evict(this.cache.keys().next().value as string)
     }
   }

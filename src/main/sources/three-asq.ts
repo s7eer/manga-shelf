@@ -27,9 +27,11 @@ import {
   attr,
   BaseConnector,
   chapterNumberFromTitle,
+  coverSrcsetUrl,
   firstText,
   isRealImageUrl,
-  largestSrcsetUrl,
+  pageSizes,
+  statedSize,
   stripTags,
   type SourceConnectorOptions
 } from './base'
@@ -148,6 +150,7 @@ export class ThreeAsqConnector extends BaseConnector {
   async chapterPages(chapterUrl: string): Promise<SourceChapterPages> {
     const html = await this.get(chapterUrl)
     const images: string[] = []
+    const sizes: ReturnType<typeof statedSize>[] = []
     const seen = new Set<string>()
     for (const match of html.matchAll(/<img[^>]*>/g)) {
       const tag = match[0]
@@ -156,8 +159,9 @@ export class ThreeAsqConnector extends BaseConnector {
       if (!isRealImageUrl(url) || seen.has(url)) continue
       seen.add(url)
       images.push(url)
+      sizes.push(statedSize(attr(tag, 'width'), attr(tag, 'height')))
     }
-    return { chapterUrl, images }
+    return { chapterUrl, images, ...pageSizes(sizes) }
   }
 
   /**
@@ -242,16 +246,17 @@ export class ThreeAsqConnector extends BaseConnector {
   /**
    * The cover sits right above each title block, inside a <picture> with an
    * srcset of sized variants (the <img> src itself is the dflazy.jpg
-   * placeholder). Take the largest real variant from the nearest srcset, or
-   * fall back to the nearest real src/data-src.
+   * placeholder). Take the variant that fits a card from the nearest srcset
+   * (the largest can be the untouched original of 6400 pixels), or fall back
+   * to the nearest real src/data-src.
    */
   private coverBefore(html: string, index: number): string | null {
     const window = html.slice(Math.max(0, index - 3000), index)
     const srcsets = [...window.matchAll(/srcset="([^"]+)"/g)]
     const lastSrcset = srcsets[srcsets.length - 1]?.[1]
     if (lastSrcset) {
-      const largest = largestSrcsetUrl(lastSrcset)
-      if (largest) return largest
+      const cover = coverSrcsetUrl(lastSrcset)
+      if (cover) return cover
     }
     const sources = [...window.matchAll(/(?:data-src|src)="([^"]+)"/g)]
     for (let i = sources.length - 1; i >= 0; i--) {

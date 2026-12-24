@@ -69,6 +69,7 @@ function normalizeSettings(raw: unknown): AppSettings {
     settings.upscaleModel = value.upscaleModel
   }
   if (value.enhanceWhileReading === true) settings.enhanceWhileReading = true
+  if (value.lightMode === 'on' || value.lightMode === 'off') settings.lightMode = value.lightMode
   if (isTranslator(value.translator)) settings.translator = value.translator
   if (isObject(value.translate)) settings.translate = readTranslatePrefs(value.translate)
   if (value.upscaleFor === 1080 || value.upscaleFor === 1440 || value.upscaleFor === 2160) settings.upscaleFor = value.upscaleFor
@@ -285,6 +286,11 @@ export class SettingsStore {
     delete next.upscaleFor
     if (height) next.upscaleFor = height
     return this.save(next)
+  }
+
+  /** Absent = the app decides by the PC. */
+  setLightMode(lightMode: AppSettings['lightMode']): AppSettings {
+    return this.save({ ...this.settings, lightMode })
   }
 
   /** Which AI account translates chapters. */

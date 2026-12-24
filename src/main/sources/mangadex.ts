@@ -189,6 +189,12 @@ export class MangaDexConnector extends BaseConnector {
     }
   }
 
+  /** A page comes from another server, under another address, each time its chapter is opened. From /data/ on it stays the same, and the file's own checksum is part of it. */
+  pictureName(url: string): string {
+    const page = /\/(data(?:-saver)?\/[0-9a-f]{16,}\/[^/?#]+)/.exec(url)?.[1]
+    return page ? `mangadex ${page}` : url
+  }
+
   async chapterPages(chapterUrl: string): Promise<SourceChapterPages> {
     const id = idFromUrl(chapterUrl, 'chapter')
     if (!id) throw new LookupError('not-found')

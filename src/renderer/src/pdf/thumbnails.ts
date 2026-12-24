@@ -154,7 +154,7 @@ export function useThumbnail(
     void ensureThumbnail(series, chapter)
   }, [visible, series, chapter, name])
 
-  if (web) return web.thumbnail && chapter ? `manga://web/${encodeURIComponent(web.thumbnail)}` : null
+  if (web) return web.thumbnail && chapter ? `manga://web/${encodeURIComponent(web.thumbnail)}?w=720` : null
   return name && known.has(name) ? thumbUrl(name) : null
 }
 

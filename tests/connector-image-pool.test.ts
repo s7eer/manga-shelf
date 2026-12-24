@@ -3,7 +3,7 @@
  * a minimum gap between starts, while image downloads (covers, chapter pages)
  * run a small parallel pool that skips the gap. No network.
  */
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { BaseConnector } from '../src/main/sources/base'
 import type { SourceFetcher } from '../src/main/sources/base'
 import type { SourceInfo, SourceListing } from '../src/shared/sources'
@@ -86,6 +86,29 @@ describe('connector request lanes', () => {
     // Each request starts at least the minimum gap after the previous one.
     expect(starts[1] - starts[0]).toBeGreaterThanOrEqual(25)
     expect(starts[2] - starts[1]).toBeGreaterThanOrEqual(25)
+  })
+
+  it('asks a second time for a page that gets no answer, and takes the first that comes', async () => {
+    vi.useFakeTimers()
+    try {
+      const stopped: number[] = []
+      let calls = 0
+      const fetcher: SourceFetcher = (_url, { signal }) => {
+        const call = ++calls
+        signal.addEventListener('abort', () => stopped.push(call))
+        return call === 1 ? new Promise(() => {}) : Promise.resolve(new Response('the page'))
+      }
+      const page = new TestConnector({ fetch: fetcher }).fetchPage()
+      await vi.advanceTimersByTimeAsync(5900)
+      expect(calls).toBe(1)
+      await vi.advanceTimersByTimeAsync(200)
+      expect(await page).toBe('the page')
+      expect(calls).toBe(2)
+      expect(stopped).toEqual([1])
+      expect(vi.getTimerCount()).toBe(0)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('retries and mirror-rotation still work on the image lane', async () => {
