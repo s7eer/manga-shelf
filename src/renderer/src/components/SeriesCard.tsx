@@ -2,7 +2,7 @@
 import { memo, useRef, useState } from 'react'
 import { KIND_WORD } from '../../../shared/kinds'
 import type { WorkFacts } from '../library/work-facts'
-import { useWorkCover } from '../pdf/thumbnails'
+import { coverLoaded, useWorkCover } from '../pdf/thumbnails'
 import { useNav } from '../state/nav'
 import { cssVars } from './common'
 import { Icon } from './icons'
@@ -25,7 +25,8 @@ function ShelfCover({ work }: { work: WorkFacts }) {
   return (
     <span className="work-cover" aria-hidden="true" ref={ref}>
       {url && url !== broken
-        ? <img className="cover-art" src={url} alt="" draggable={false} loading="lazy" decoding="async" onError={() => setBroken(url)} />
+        ? <img className="cover-art" src={url} alt="" draggable={false} loading="lazy" decoding="async"
+            onLoad={(event) => coverLoaded(work.series, event.currentTarget.naturalWidth)} onError={() => setBroken(url)} />
         : <span className="work-blank">{work.series.title.trim().charAt(0).toUpperCase()}</span>}
       {work.along > 0 && <span className="book-read" style={cssVars({ '--read': `${Math.round(work.along * 100)}%` })} />}
     </span>

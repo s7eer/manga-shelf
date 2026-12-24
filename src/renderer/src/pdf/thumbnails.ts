@@ -161,40 +161,45 @@ export const customCoverUrl = (name: string): string => `manga://cover/${encodeU
 
 /** A cover file wider than this is far larger than any card. */
 const CARD_COVER_MAX = 640
-/** Cover files that were looked at in this session and need no small copy. */
-const smallEnough = new Set<string>()
+/** Making small copies waits until the page has been calm for a while. */
+const SHRINK_AFTER_MS = 5000
 const smallCopy = (cover: string): string => `${cover}.webp`
+/** Covers that are to be made small, or could not be. */
+const shrinking = new Set<string>()
+
+async function shrink(cover: string): Promise<void> {
+  const bitmap = await createImageBitmap(await (await fetch(customCoverUrl(cover))).blob())
+  try {
+    const canvas = new OffscreenCanvas(THUMB_WIDTH, Math.round(bitmap.height * THUMB_WIDTH / bitmap.width))
+    const context = canvas.getContext('2d')!
+    context.imageSmoothingQuality = 'high'
+    context.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
+    const blob = await canvas.convertToBlob({ type: 'image/webp', quality: 0.86 })
+    await window.mangaShelf.saveThumbnail(smallCopy(cover), new Uint8Array(await blob.arrayBuffer()))
+    known.add(smallCopy(cover))
+  } finally {
+    bitmap.close()
+  }
+}
 
 /**
  * Covers can be 1400 pixels wide (see sharp-covers.ts), and sixty of those on a page
- * take a weak PC seconds to draw. A copy as wide as a thumbnail is made once, one at a
- * time after everything that is waiting, and is used from the next visit on.
+ * take a weak PC seconds to draw. When a card has loaded one, a copy as wide as a
+ * thumbnail is made: once, one after the other, and used from the next visit on.
  */
-function shrinkCover(cover: string): void {
-  const name = smallCopy(cover)
-  if (known.has(name) || smallEnough.has(cover) || pending.has(name) || !window.mangaShelf?.saveThumbnail) return
-  const job = chain.then(async () => {
-    const bitmap = await createImageBitmap(await (await fetch(customCoverUrl(cover))).blob())
-    try {
-      if (bitmap.width <= CARD_COVER_MAX) { smallEnough.add(cover); return null }
-      const canvas = new OffscreenCanvas(THUMB_WIDTH, Math.round(bitmap.height * THUMB_WIDTH / bitmap.width))
-      const context = canvas.getContext('2d')!
-      context.imageSmoothingQuality = 'high'
-      context.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
-      const blob = await canvas.convertToBlob({ type: 'image/webp', quality: 0.86 })
-      await window.mangaShelf.saveThumbnail(name, new Uint8Array(await blob.arrayBuffer()))
-      known.add(name)
-    } finally {
-      bitmap.close()
-    }
-    return null
-  }).catch((error) => {
-    console.warn('A small copy of a cover could not be made', cover, error)
-    smallEnough.add(cover)
-    return null
-  }).finally(() => pending.delete(name))
-  chain = job
-  pending.set(name, job)
+export function coverLoaded(series: Series, width: number): void {
+  const cover = firstCover(series)
+  if (!cover || width <= CARD_COVER_MAX || shrinking.has(cover) || !window.mangaShelf?.saveThumbnail) return
+  shrinking.add(cover)
+  window.setTimeout(() => {
+    chain = chain.then(() => shrink(cover)).catch((error) => console.warn('A small copy of a cover could not be made', cover, error))
+  }, SHRINK_AFTER_MS)
+}
+
+/** The cover file of a work's first volume. */
+function firstCover({ customCovers }: Series): string | undefined {
+  const volume = Object.keys(customCovers ?? {}).map(Number).sort((a, b) => a - b)[0]
+  return volume === undefined ? undefined : customCovers![String(volume)]
 }
 
 /**
@@ -202,23 +207,11 @@ function shrinkCover(cover: string): void {
  * size that suits a card. Null while there is none, and for a novel without a cover.
  */
 export function useWorkCover(series: Series, ref: RefObject<Element | null>): string | null {
-  const volume = Object.keys(series.customCovers ?? {}).map(Number).sort((a, b) => a - b)[0]
-  const cover = volume === undefined ? undefined : series.customCovers![String(volume)]
+  const cover = firstCover(series)
   const first = series.chapters[0]
   const drawn = useThumbnail(series, cover || first?.kind === 'text' ? undefined : first, ref)
   // Decided when the card appears: a picture is not swapped under somebody's eyes.
   const [shrunk] = useState(() => (cover && known.has(smallCopy(cover)) ? cover : null))
-  useEffect(() => {
-    const element = ref.current
-    if (!cover || !element) return
-    const observer = new IntersectionObserver((entries) => {
-      if (!entries.some((entry) => entry.isIntersecting)) return
-      observer.disconnect()
-      shrinkCover(cover)
-    })
-    observer.observe(element)
-    return () => observer.disconnect()
-  }, [cover, ref])
   if (!cover) return drawn
   return cover === shrunk ? thumbUrl(smallCopy(cover)) : customCoverUrl(cover)
 }
