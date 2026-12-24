@@ -137,6 +137,14 @@ describe('volumes of several manga side by side', () => {
   })
 })
 
+describe('a short folder beside a long series', () => {
+  it('is an edition when it is called like one, and a story of its own when not', async () => {
+    const long = range(1, 60).map((n) => `Chapter ${n}.cbz`)
+    const scans = await scanChosen([lay('One Piece', [...long, ...three('Digital Colored Comics'), ...three('Episode A')])], noCovers)
+    expect(scans.map((scan) => [scan.folderName, scan.chapters.length, scan.chapters.flatMap((chapter) => chapter.variants).length])).toEqual([['One Piece', 60, 3], ['Episode A', 3, 0]])
+  })
+})
+
 describe('a work that is in the library keeps to itself', () => {
   it('when other series lie in folders beside its files', async () => {
     const at = lay('Oneshots', ['Look Back.cbz', 'Goodbye Eri.cbz', ...three('Naruto'), ...three('Bleach')])
