@@ -3,8 +3,10 @@ import { basename, join, resolve } from 'node:path'
 import { chapterKindOfFile, isPageName, parseChapterEntries } from '../shared/scan-rules'
 import { applyEditionVariants, normalizeEditionFolders, type EditionEntry, type EditionScan } from '../shared/editions'
 import { knownVolumeMap } from '../shared/known-series'
+import { splitNovelFile } from '../shared/novel'
 import type { EditionFolder, ScannedChapter, ScanResult } from '../shared/types'
 import { readChapterFolder, SKIPPED_FOLDER } from './chapter-folder'
+import { scanBooks } from './novel/files'
 
 /** True when `folder` directly contains at least one page image. Unreadable folders count as empty. */
 async function hasImages(folder: string): Promise<boolean> {
@@ -77,6 +79,14 @@ export async function scanFolder(path: string, editions: EditionFolder[] = []): 
     })
   }
 
+  // A folder of books is a novel. Beside comics, only books that are comics themselves belong to the series.
+  const books = found.pictures || !found.books.length ? null
+    : await scanBooks(rootPath, entries.length ? found.books.filter((name) => /\.epub$/i.test(name)) : found.books, folderName)
+  if (books?.chapters.length && !entries.length) return withoutNotes({ ...books, skipped: [...(books.skipped ?? []), ...books.comics, ...found.unreadable] })
+  if (books) {
+    entries.push(...books.comics.map((name) => ({ name, kind: 'zip' as const })))
+    found.unreadable.push(...books.problems.map((problem) => problem.file), ...new Set(books.chapters.map((chapter) => splitNovelFile(chapter.file)!.name)))
+  }
   const chapters = found.pictures ? [ownPictures(rootPath)] : parseChapterEntries(entries, folderName)
   return {
     rootPath,
@@ -85,6 +95,11 @@ export async function scanFolder(path: string, editions: EditionFolder[] = []): 
     suggestedVolumeMap: knownVolumeMap(folderName),
     ...(found.unreadable.length ? { skipped: found.unreadable } : {})
   }
+}
+
+/** Only what a scan result is made of, and `skipped` only when there is something in it. */
+function withoutNotes({ rootPath, folderName, chapters, suggestedVolumeMap, suggestedKind, skipped = [] }: ScanResult): ScanResult {
+  return { rootPath, folderName, chapters, suggestedVolumeMap, suggestedKind, ...(skipped.length ? { skipped } : {}) }
 }
 
 /** A folder that is one chapter: its pictures lie in it. */

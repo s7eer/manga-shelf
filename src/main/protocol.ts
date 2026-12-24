@@ -4,7 +4,7 @@ import { Readable } from 'node:stream'
 import { protocol } from 'electron'
 import { COVER_NAME } from './covers'
 import { ENHANCE_FILE } from './enhance-cache'
-import { ARCHIVE_FILE, IMAGE_FILE } from '../shared/scan-rules'
+import { IMAGE_FILE, PAGED_FILE } from '../shared/scan-rules'
 import { archivePages } from './pages'
 import { openEntryStream } from './zip'
 import { decodePath, parseRange } from './safe-path'
@@ -183,7 +183,7 @@ export function installProtocol(options: ProtocolOptions): void {
       const match = /^\/([^/]+)\/(\d{1,7})$/.exec(url.pathname)
       const archive = match ? decodePath(match[1]) : null
       if (!match || !archive) return new Response('Bad path', { status: 400, headers: CORS })
-      if (!ARCHIVE_FILE.test(archive) || !options.isAllowedFile(archive)) {
+      if (!PAGED_FILE.test(archive) || !options.isAllowedFile(archive)) {
         return new Response('Forbidden', { status: 403, headers: CORS })
       }
       return serveZipEntry(request, archive, Number(match[2]))

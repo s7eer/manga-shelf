@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { promises as fsp } from 'node:fs'
 import { extname, join } from 'node:path'
 import { ENHANCE_MAX_PAGES, ENHANCE_MODEL, ENHANCE_SCALE } from '../shared/enhance'
-import { ARCHIVE_FILE } from '../shared/scan-rules'
+import { PAGED_FILE } from '../shared/scan-rules'
 import type {
   EnhanceEvent,
   EnhancePageResult,
@@ -68,7 +68,7 @@ export function parseEnhanceSource(url: unknown, isAllowedFile: (path: string) =
   if (!path || !isAllowedFile(path)) return null
   const kind: EnhanceSourceKind = match[1] === 'file' ? 'pdf' : match[1] === 'zip' ? 'zip' : 'images'
   if (kind === 'pdf' && extname(path).toLowerCase() !== '.pdf') return null
-  if (kind === 'zip' && !ARCHIVE_FILE.test(path)) return null
+  if (kind === 'zip' && !PAGED_FILE.test(path)) return null
   return { url, kind, path }
 }
 

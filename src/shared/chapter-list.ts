@@ -1,8 +1,8 @@
 import { FILE_ENDING } from './chapter-name'
 import type { Chapter, ScannedChapter } from './types'
 
-/** One spelling for a place on disk. */
-const fileOf = (chapter: { file: string; absolutePath?: string }): string => (chapter.absolutePath ?? chapter.file).replace(/\//g, '\\').toLowerCase()
+/** One spelling for a place on disk. The chapters of a book lie in one file, and `file` tells them apart. */
+const fileOf = (chapter: { file: string; absolutePath?: string }): string => `${chapter.absolutePath ?? ''}|${chapter.file}`.replace(/\//g, '\\').toLowerCase()
 
 /**
  * A fresh scan of a folder, under the keys the library already uses. Reading

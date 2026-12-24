@@ -1,7 +1,7 @@
 import { promises as fsp } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { imageSize } from '../shared/image-size'
-import { ARCHIVE_FILE, isPageName, naturalCompare } from '../shared/scan-rules'
+import { isPageName, naturalCompare, PAGED_FILE } from '../shared/scan-rules'
 import type { ImagePage, PageList } from '../shared/types'
 import { readArchive, stillUnpacked } from './archive'
 import { openArchive, readEntryHead, unsupportedReason, ZipError, type ZipEntry } from './zip'
@@ -69,11 +69,11 @@ async function pagesOfArchive(path: string, unpack: boolean): Promise<ArchivePag
     archiveCache.set(key, cached)
     return cached
   }
-  const { entries: all, packed } = await readArchive(path, unpack)
+  const { entries: all, packed, ordered } = await readArchive(path, unpack)
   const images = all.filter((entry) => isPageName(entry.name))
   const readable = images.filter((entry) => !unsupportedReason(entry))
   if (images.length && !readable.length) throw new ZipError(unsupportedReason(images[0])!)
-  const found: ArchivePages = { stamp, packed, entries: readable.sort((a, b) => naturalCompare(a.name, b.name)) }
+  const found: ArchivePages = { stamp, packed, entries: ordered ? readable : readable.sort((a, b) => naturalCompare(a.name, b.name)) }
   archiveCache.set(key, found)
   while (archiveCache.size > ARCHIVE_CACHE_SIZE) archiveCache.delete(archiveCache.keys().next().value as string)
   return found
@@ -149,7 +149,7 @@ async function listFolder(folder: string): Promise<PageList> {
 export async function listPages(kind: 'zip' | 'images', path: string, quietly = false): Promise<PageList> {
   try {
     if (kind === 'zip') {
-      if (!ARCHIVE_FILE.test(path)) throw new Error('This is not a comic archive.')
+      if (!PAGED_FILE.test(path)) throw new Error('This is not a comic archive.')
       return await listArchive(path, !quietly)
     }
     return await listFolder(path)

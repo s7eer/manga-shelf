@@ -10,6 +10,8 @@ export const CHAPTER_STEM = /^ch(\d+(?:\.\d+)?)(?:-(.+))?$/i
 export const IMAGE_FILE = /\.(?:jpe?g|png|webp|gif|avif)$/i
 /** Archives of pictures. What is inside is judged by the first bytes, never by the name (main/archive.ts). */
 export const ARCHIVE_FILE = /\.(?:cbz|zip|cbr|rar|cb7|7z|cbt|tar)$/i
+/** Everything that is opened page by page like an archive: also an EPUB whose pages are pictures. */
+export const PAGED_FILE = /\.(?:cbz|zip|cbr|rar|cb7|7z|cbt|tar|epub)$/i
 /** Archives that hold a comic for certain; a .zip or .rar can be anything. */
 export const COMIC_ARCHIVE = /\.cb[zr7t]$/i
 /** Books made of text: novels. */

@@ -9,6 +9,7 @@ import { isLocked, MAX_BLOCK, readSevenZip, SEVEN_ZIP_MAGIC, storedBlock, unpack
 import { canOpenRar, tarToZip } from './archives/system-tar'
 import { isTarHeader, readTar } from './archives/tar-file'
 import { UnpackedChapters } from './archives/unpacked'
+import { epubPictures } from './novel/epub'
 import { readZipDirectory, ZipError, type ZipEntry } from './zip'
 
 /**
@@ -29,6 +30,8 @@ export interface ArchiveContents {
   entries: ZipEntry[]
   /** Only the names are known: the archive has not been unpacked yet. */
   packed: boolean
+  /** The files are in reading order already; their names do not say it. */
+  ordered?: boolean
 }
 
 const LOCKED = 'This archive is locked with a password. Unpack it and add the folder.'
@@ -66,6 +69,8 @@ export function kindOfArchive(head: Buffer): Kind {
  * be unpacked only gives its names, which is enough to count pages.
  */
 export async function readArchive(path: string, unpack = true): Promise<ArchiveContents> {
+  // A manga sold as a book: its pages are pictures, in the order the book shows them.
+  if (/\.epub$/i.test(path)) return { entries: await epubPictures(path), packed: false, ordered: true }
   const file = await fsp.open(path, 'r')
   try {
     switch (kindOfArchive(await readAt(file, 0, 512))) {
