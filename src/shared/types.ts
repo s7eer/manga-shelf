@@ -9,6 +9,7 @@ import type { SourceApi, FollowedWork } from './sources'
 import type { SiteApi } from './sites'
 import type { WebOrigin } from './web-series'
 import type { KnownKind, WorkKind } from './kinds'
+import type { WorkView } from './work-view'
 import type { NovelRef, NovelText, NovelTranslateReply, NovelTranslateRequest, NovelTranslation } from './novel'
 import type {
   DownloadChapter,
@@ -109,6 +110,8 @@ export interface Series {
   web?: WebOrigin
   /** Manga, manhwa, novel...: what it is and who said so. Absent = not known yet (see kinds.ts). */
   workKind?: KnownKind
+  /** How the reader shows this work, as far as it was chosen for it (see work-view.ts). */
+  view?: WorkView
 }
 
 export interface CoverCandidate {
@@ -120,6 +123,11 @@ export interface CoverCandidate {
 export interface Progress {
   chapterKey: string
   page: number
+  /**
+   * How far down that page reading stopped, 0 to 1, in a chapter that is read downwards: one picture of a
+   * strip can be forty windows long. Absent = the top of the page.
+   */
+  share?: number
   /** null = the main file, otherwise a Variant name. */
   variant: string | null
   updatedAt: number

@@ -579,7 +579,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     setProgress(seriesId, progress) {
       update((lib) => {
         const old = lib.progress[seriesId]
-        if (old && old.chapterKey === progress.chapterKey && old.page === progress.page && old.variant === progress.variant) {
+        if (old && old.chapterKey === progress.chapterKey && old.page === progress.page && old.share === progress.share && old.variant === progress.variant) {
           // Still bump recency so the hero follows the series being read.
           if (Date.now() - old.updatedAt < 5000) return lib
         }

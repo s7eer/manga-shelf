@@ -4,6 +4,7 @@ import { normalizeAliases } from '../shared/download-folders'
 import { normalizeEditionFolders } from '../shared/editions'
 import { normalizeAniListMetadata } from '../shared/anilist'
 import { readKnownKind } from '../shared/kinds'
+import { readWorkView } from '../shared/work-view'
 import { emptyLibrary, type Bookmark, type Chapter, type ChapterKind, type Library, type LibraryRecoveryInfo, type Series, type Variant } from '../shared/types'
 import { isSourceId, type FollowedWork } from '../shared/sources'
 import {
@@ -103,6 +104,7 @@ function normalizeSeries(raw: unknown, report?: NormalizationReport): Series | n
     : undefined
   if (raw.volumeMapSource !== undefined && !volumeMapSource) reportWarning(report, 'the volume split source was unknown')
   const workKind = readKnownKind(raw.workKind)
+  const view = readWorkView(raw.view)
   const newChapters = Array.isArray(raw.newChapters)
     ? [...new Set(raw.newChapters.filter((key): key is string => typeof key === 'string' && key.length > 0))].slice(0, 5000)
     : []
@@ -122,6 +124,7 @@ function normalizeSeries(raw: unknown, report?: NormalizationReport): Series | n
     ...(newChapters.length ? { newChapters } : {}),
     ...(downloadSource ? { downloadSource } : {}),
     ...(workKind ? { workKind } : {}),
+    ...(view ? { view } : {}),
     addedAt: num(raw.addedAt) ?? Date.now(),
     preferredVariants: isObject(raw.preferredVariants)
       ? Object.fromEntries(Object.entries(raw.preferredVariants).filter((e): e is [string, string] => typeof e[1] === 'string'))
@@ -194,9 +197,11 @@ export function normalizeLibrary(raw: unknown, report?: NormalizationReport): Li
         reportWarning(report, `reading progress for "${id}" was incomplete`)
         continue
       }
+      const share = num(value.share)
       library.progress[id] = {
         chapterKey: value.chapterKey,
         page: Math.max(1, Math.round(num(value.page) ?? 1)),
+        ...(share !== undefined && share > 0 && share <= 1 ? { share } : {}),
         variant: typeof value.variant === 'string' ? value.variant : null,
         updatedAt: num(value.updatedAt) ?? 0
       }
