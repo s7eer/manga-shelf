@@ -374,17 +374,24 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, fullscr
   useEffect(() => () => setFullscreen(false), [setFullscreen])
 
   const label = currentChapter ? chapterLabel(currentChapter) : 'Chapter'
-  const volume = useMemo(() => (series && savedKey ? volumesOf(series).find((entry) => entry.chapters.some(({ key }) => key === savedKey)) : undefined), [series, savedKey])
+  const volumes = useMemo(() => (series ? volumesOf(series) : []), [series])
   const { menu, onContextMenu } = usePageMenu({
     viewport: viewportRef, strip: asStrip, enhanced: enhance.on, page: reachedPage,
     readerOf: (url) => {
       const list = url === null || url === chapterUrl ? null : keptList(url)
       return list ? { sourceUrl: url!, pageCount: list.length, webImages: list } : pageReader
     },
-    name: `${work.title ?? ''}, ${label}`,
-    cover: series && volume ? { seriesId: series.id, volume: volume.number, called: partName(series, volume).long } : null,
-    isBookmarked: (p) => bookmarkPages.includes(p),
-    onBookmark: seriesId && savedKey ? (p) => toggleBookmark(seriesId, savedKey, p, null) : undefined
+    nameOf: (url) => {
+      const entry = chapters?.find((item) => item.url === (url ?? chapterUrl))
+      return `${work.title ?? ''}, ${entry ? chapterLabel(entry) : label}`
+    },
+    coverOf: (url) => {
+      const key = keyOf(url ?? chapterUrl)
+      const part = volumes.find((item) => item.chapters.some((entry) => entry.key === key))
+      return series && part ? { seriesId: series.id, volume: part.number, called: partName(series, part).long } : null
+    },
+    isBookmarked: (p, url) => { const key = keyOf(url ?? chapterUrl); return bookmarks.some((item) => item.chapterKey === key && item.page === p) },
+    onBookmark: seriesId && savedKey ? (p, url) => { const key = keyOf(url ?? chapterUrl); if (key) toggleBookmark(seriesId, key, p, null) } : undefined
   })
   const readKeys = seriesId ? library.read[seriesId] : undefined
   const known = series?.chapters

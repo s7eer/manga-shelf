@@ -488,10 +488,13 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
       const edition = editionOf(entry.key)
       return { sourceUrl: chapterSource(series, entry, edition).url, pageCount: chapterPageCount(entry, edition) ?? 1 }
     },
-    name: `${series?.title ?? ''}, ${chapter?.label ?? ''}`,
-    cover: series && volume ? { seriesId: series.id, volume: volume.number, called: partName(series, volume).long } : null,
-    isBookmarked: (page) => chapterBookmarkPages.includes(page),
-    onBookmark: series && info ? (page) => toggleBookmark(series.id, chapterKey, page, variant) : undefined
+    nameOf: (key) => `${series?.title ?? ''}, ${chapters.find((item) => item.key === (key ?? chapterKey))?.label ?? ''}`,
+    coverOf: (key) => {
+      const part = volumes.find((item) => item.chapters.some((entry) => entry.key === (key ?? chapterKey)))
+      return series && part ? { seriesId: series.id, volume: part.number, called: partName(series, part).long } : null
+    },
+    isBookmarked: (page, key) => bookmarks.some((item) => item.chapterKey === (key ?? chapterKey) && item.page === page),
+    onBookmark: series && info ? (page, key) => toggleBookmark(series.id, key ?? chapterKey, page, key === null || key === chapterKey ? variant : editionOf(key)) : undefined
   })
   const read = series ? library.read[series.id] : undefined
   const panelChapters = useMemo<PanelChapter[]>(() => {
