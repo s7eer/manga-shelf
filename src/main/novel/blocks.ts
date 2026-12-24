@@ -96,8 +96,10 @@ export function blocksOf(html: string, options: BlockOptions): BookText {
   const anchors = new Map<string, number>()
   const notes: BookText['notes'] = []
   const line = new Line()
-  /** Open tags that matter, innermost last. */
+  /** Open tags that matter, innermost last, and how many there are of each: a page that closes none of its tags would be looked through again for every paragraph. */
   const inside: string[] = []
+  const open = new Map<string, number>()
+  const isIn = (name: string): boolean => (open.get(name) ?? 0) > 0
   const lists: { ordered: boolean; count: number }[] = []
   let hidden = 0
   let hiddenBy = ''
@@ -117,11 +119,11 @@ export function blocksOf(html: string, options: BlockOptions): BookText {
       if (blocks.length && blocks[blocks.length - 1].k !== 'break') put({ k: 'break' })
       return
     }
-    if (inside.some((name) => HEADINGS.has(name))) {
+    if ([...HEADINGS].some(isIn)) {
       for (const piece of pieces(text, [])) put({ k: 'h', t: piece.text })
       return
     }
-    const k = inside.includes('blockquote') || inside.includes('aside') ? 'quote' : 'p'
+    const k = isIn('blockquote') || isIn('aside') ? 'quote' : 'p'
     for (const piece of pieces(text, marks)) if (piece.text) put({ k, t: piece.text, ...(piece.marks.length ? { m: piece.marks } : {}) })
   }
 
@@ -149,8 +151,7 @@ export function blocksOf(html: string, options: BlockOptions): BookText {
         noteFrom = -1
       }
       if (PARAGRAPHS.has(name)) flush()
-      const at = inside.lastIndexOf(name)
-      if (at >= 0) inside.length = at
+      if (isIn(name)) for (const gone of inside.splice(inside.lastIndexOf(name))) open.set(gone, open.get(gone)! - 1)
       if (name === 'ol' || name === 'ul') lists.pop()
       continue
     }
@@ -174,7 +175,7 @@ export function blocksOf(html: string, options: BlockOptions): BookText {
       const style = STYLES[name]
       if (style) line.begin(style)
       if (name === 'ul' || name === 'ol') lists.push({ ordered: name === 'ol', count: Number(attrs.start) > 0 ? Number(attrs.start) - 1 : 0 })
-      if (name === 'li' && !inside.includes('nav')) {
+      if (name === 'li' && !isIn('nav')) {
         const list = lists[lists.length - 1]
         if (list) bullet = list.ordered ? `${++list.count}. ` : '• '
       }
@@ -184,7 +185,7 @@ export function blocksOf(html: string, options: BlockOptions): BookText {
         notes.push({ target: attrs.href, mark: '' })
         noteFrom = line.text.length
       }
-      if (PARAGRAPHS.has(name) || HEADINGS.has(name)) inside.push(name)
+      if (PARAGRAPHS.has(name)) { inside.push(name); open.set(name, (open.get(name) ?? 0) + 1) }
     }
   }
   flush()

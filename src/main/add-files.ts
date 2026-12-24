@@ -44,7 +44,7 @@ export async function scanChosen(paths: readonly string[], covers: Pick<CoverSto
 /** The works in a folder: the folder itself, the folders inside that are works of their own, and what lies loose beside those. */
 async function scanWorks(folder: string): Promise<ScanResult[]> {
   const own = await scanFolder(folder)
-  const { works } = await readChapterFolder(folder)
+  const { works, books } = await readChapterFolder(folder)
   const names = works.sort(naturalCompare).slice(0, MOST_WORKS)
   if (works.length > names.length) own.beyond = works.length - names.length
   const inside: ScanResult[] = []
@@ -52,6 +52,12 @@ async function scanWorks(folder: string): Promise<ScanResult[]> {
     const found = await Promise.all(names.slice(at, at + AT_ONCE).map((name) => scanFolder(join(folder, name)).then((scan) => asWorks(scan, false), () => [])))
     inside.push(...found.flat())
   }
+  // A novel beside comics can be read too, only not as one work with them.
+  const beside = own.suggestedKind === 'novel' ? [] : (own.skipped ?? []).filter((name) => /\.epub$/i.test(name) && books.includes(name))
+  const novels = own.chapters.length && beside.length ? (await scanFiles(beside.map((name) => join(folder, name)))).filter((scan) => scan.chapters.length) : []
+  const taken = new Set(novels.flatMap(filesIn))
+  if (taken.size) own.skipped = own.skipped!.filter((name) => !taken.has(name))
+  inside.unshift(...novels.map(({ skipped: _named, ...novel }) => novel))
   // An answer without chapters still says which files cannot be opened.
   if (!own.chapters.length) return inside.length && !own.skipped?.length && !own.beyond ? inside : [own, ...inside]
   return [...await asWorks(own, inside.length > 0), ...inside]

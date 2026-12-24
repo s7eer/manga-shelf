@@ -291,7 +291,7 @@ const isAllowedFile = (path: string) => {
 
 const autoImporter = new AutoImporter({
   isInLibrary: (path) => libraryRoots.has(rootKey(path)),
-  scan: async (path) => withCovers(await scanFolder(path), covers),
+  scan: (path) => scanChosen([path], covers),
   known: () => settings.get().autoImportKnown ?? [],
   saveKnown: (names) => {
     try { settings.setAutoImportKnown(names) } catch (error) { console.error('Saving auto-import state failed', error) }

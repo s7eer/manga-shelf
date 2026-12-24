@@ -37,7 +37,7 @@ const FORM_NAME = only('(?:light |web )?novels?|books?|[lw]n|manga|manhwa|manhua
 const VERSION_NAME = only(
   'english|eng?|arabic|ara?|japanese|jpn?|ja|korean|kor?|kr|chinese|cn|zh|french|fr|spanish|es|german|de|italian|it|portuguese|pt(?:-br)?|br|turkish|tr|russian|ru|indonesian|id',
   '(?:ال)?عربي(?:[ةه])?|(?:ال)?[إا]نجليزي(?:[ةه])?|(?:ال)?ياباني(?:[ةه])?|(?:ال)?كوري(?:[ةه])?|مترجم(?:[ةه])?|(?:ال)?ملون(?:[ةه])?|خام',
-  '(?:full )?colou?r(?:ed|s)?|b&?w|black (?:and|&) white|h[dq]|digital|raws?|scans?|official|fan(?:made)?|translat(?:ed|ions?)|original|clean(?:ed)?|upscaled|enhanced|compressed',
+  '(?:full |digital |digitally |official )?colou?r(?:ed|s)?(?: (?:edition|version|comics?|manga))?|b&?w|black (?:and|&) white|h[dq]|digital|raws?|scans?|official|fan(?:made)?|translat(?:ed|ions?)|original|clean(?:ed)?|upscaled|enhanced|compressed',
   'cb[zr7]|zip|rar|pdf|epub|images?|pictures?|(?:ال)?صور'
 )
 const plainFolder = (name: string): string => name.replace(/[\s_]+/g, ' ').trim()

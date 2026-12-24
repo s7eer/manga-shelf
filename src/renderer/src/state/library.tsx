@@ -254,6 +254,9 @@ function mergeChapters(old: Chapter[], found: ScanResult, options: RescanOptions
   return inReadingOrder([...merged, ...external], scan.folderName)
 }
 
+/** Single files share their folder with other works, so each work of them goes by its name too. */
+const importKeyOf = (scan: ScanResult): string => (scan.loose ? `${scan.rootPath}|${scan.folderName}` : scan.rootPath).toLowerCase()
+
 export function LibraryProvider({ children }: { children: ReactNode }) {
   const [library, setLibrary] = useState<Library>(emptyLibrary)
   const [ready, setReady] = useState(false)
@@ -1148,16 +1151,15 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     return series
   }, [actions, runAutoQueue])
 
-  /** Single files share their folder with other works, so each goes by its name too. */
   const importSeries = useCallback((scan: ScanResult): Promise<Series | null> => {
-    const importKey = scan.loose ? `${scan.rootPath}|${scan.folderName}`.toLowerCase() : scan.rootPath.toLowerCase()
+    const importKey = importKeyOf(scan)
     // It may have been added and removed before; the person asks for it now.
     handledImportRoots.current.delete(importKey)
     return addImportedSeries(scan, { importKey })
   }, [addImportedSeries])
 
   const handleAutoImport = useCallback((scan: ScanResult): void => {
-    void addImportedSeries(scan)
+    void addImportedSeries(scan, { importKey: importKeyOf(scan) })
   }, [addImportedSeries])
 
   /** Turn a downloaded series into a library series through the auto-import path. */
