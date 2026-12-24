@@ -71,7 +71,7 @@ export interface SavedPages {
 export interface KeptTexts {
   get(url: string): Promise<NovelText | null>
   keep(url: string, text: NovelText): Promise<void>
-  /** Kept until the user removes it: a downloaded chapter. */
+  /** Kept until the user removes it: a downloaded chapter. Fails when it cannot be written. */
   pin(url: string, text: NovelText): Promise<void>
 }
 
@@ -213,12 +213,12 @@ export class SourceService {
       return { ok: true, value: here }
     }
     if (!connector?.novelChapter) return siteFailure('not-found')
-    return this.run(async () => {
-      const text = await connector.novelChapter!(chapterUrl)
-      this.noteImages(connector, picturesIn(text))
-      await (options.pin ? this.texts?.pin(chapterUrl, text) : this.texts?.keep(chapterUrl, text))
-      return text
-    })
+    const answer = await this.run(() => connector.novelChapter!(chapterUrl))
+    if (answer.ok) {
+      this.noteImages(connector, picturesIn(answer.value))
+      await (options.pin ? this.texts?.pin(chapterUrl, answer.value) : this.texts?.keep(chapterUrl, answer.value))
+    }
+    return answer
   }
 
   /**

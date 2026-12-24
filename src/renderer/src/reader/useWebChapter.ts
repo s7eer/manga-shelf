@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { SourceChapter, SourceId, SourceMangaDetails } from '../../../shared/sources'
-import { siteChapters } from '../../../shared/web-series'
+import { readingList, siteChapters } from '../../../shared/web-series'
 import { hasBackend, useLibrary } from '../state/library'
 import { pagesAhead } from './chapter-ahead'
 import { useNewerPages } from './newer-pages'
@@ -101,7 +101,8 @@ export interface WebWork {
  * The work's title and chapter list, for the reader's header and chapter
  * navigation. The main process caches it briefly, so this is usually free when
  * arriving from the work page. Until the site answers, and when it cannot (a saved
- * chapter read without a connection), the chapters the library knows stand in.
+ * chapter read without a connection), the chapters the library knows stand in, and
+ * those the site does not list are read on through as well.
  */
 export function useWebWork(sourceId: SourceId, mangaUrl: string): WebWork {
   const [work, setWork] = useState<WebWork>({ details: null, title: null, chapters: null })
@@ -119,6 +120,7 @@ export function useWebWork(sourceId: SourceId, mangaUrl: string): WebWork {
     return () => { cancelled = true }
   }, [sourceId, mangaUrl])
   const kept = useLibrary().library.series.find((entry) => entry.web?.url === mangaUrl)
-  const known = useMemo(() => (kept ? siteChapters(kept) : null), [kept?.chapters]) // eslint-disable-line react-hooks/exhaustive-deps
-  return work.details?.url === mangaUrl || !kept ? work : { details: null, title: kept.title, chapters: known }
+  const listed = work.details?.url === mangaUrl ? work.chapters : null
+  const chapters = useMemo(() => (!kept ? work.chapters : listed ? readingList(listed, kept) : siteChapters(kept)), [kept?.chapters, listed, work.chapters]) // eslint-disable-line react-hooks/exhaustive-deps
+  return listed || !kept ? { ...work, chapters } : { details: null, title: kept.title, chapters }
 }

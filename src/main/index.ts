@@ -355,7 +355,7 @@ function createDownloadWatcher(): DownloadWatcher {
       const mine = !!own && isPathInside(resolve(own), event.seriesPath)
       void Promise.all(event.chapters.map(async (chapter) => {
         const saved = chapter.kind === 'images' ? savedChapters.of(chapter.path) ?? (mine ? await savedChapters.learn(chapter.path) : null) : null
-        return saved ? { ...chapter, saved } : chapter
+        return saved && !saved.joined ? { ...chapter, saved } : chapter
       })).then((chapters) => {
         if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('download:series', { ...event, chapters })
       })

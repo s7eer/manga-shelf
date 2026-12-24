@@ -16,10 +16,11 @@ export function readDownloadRequest(raw: unknown): SourceDownloadRequest | null 
   const sourceId = text('sourceId')
   if (!isSourceId(sourceId) || !/^https?:\/\//i.test(text('chapterUrl')) || !text('seriesTitle')) return null
   const after = number('after')
+  const workUrl = /^https?:\/\//i.test(text('workUrl')) ? text('workUrl') : null
   return {
     sourceId, seriesTitle: text('seriesTitle'), chapterTitle: text('chapterTitle'), chapterUrl: text('chapterUrl'),
     number: number('number'), maxRealNumber: number('maxRealNumber') ?? 0,
-    ...(/^https?:\/\//i.test(text('workUrl')) ? { workUrl: text('workUrl') } : {}),
+    ...(workUrl ? { workUrl, ...(input.joins === true ? { joins: true as const } : {}) } : {}),
     ...(after !== null ? { after } : {})
   }
 }
@@ -33,9 +34,9 @@ export function registerDownloadIpc(ipcMain: IpcMain, parts: {
   ipcMain.handle('source:download-chapters', (_event, raw: unknown) =>
     downloads().enqueueAll((Array.isArray(raw) ? raw : []).slice(0, MAX_AT_ONCE).flatMap((item) => readDownloadRequest(item) ?? [])))
   ipcMain.handle('source:download-list', () => downloads().list())
-  ipcMain.handle('source:download-cancel', (_event, id: unknown) => (typeof id === 'string' ? downloads().cancel(id) : false))
-  ipcMain.handle('source:download-retry', (_event, ids: unknown) =>
-    downloads().retry((Array.isArray(ids) ? ids : []).slice(0, MAX_AT_ONCE).filter((id): id is string => typeof id === 'string')))
+  const idsOf = (raw: unknown): string[] => (Array.isArray(raw) ? raw : []).filter((id): id is string => typeof id === 'string')
+  ipcMain.handle('source:download-cancel', (_event, ids: unknown) => downloads().cancel(idsOf(ids)))
+  ipcMain.handle('source:download-retry', (_event, ids: unknown) => downloads().retry(idsOf(ids)))
   ipcMain.handle('source:saved-chapters', (_event, workUrl: unknown) => saved().list(typeof workUrl === 'string' ? workUrl : undefined))
   ipcMain.handle('sources:newest', (_event, id: unknown) => parts.newest(typeof id === 'string' ? id : ''))
 }

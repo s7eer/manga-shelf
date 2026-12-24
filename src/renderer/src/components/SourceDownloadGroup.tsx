@@ -50,7 +50,7 @@ function FolderTail({ folder }: { folder: string }) {
 function DownloadRow({ job, queuePosition, onCancel, onRetry }: {
   job: SourceDownloadJobState
   queuePosition: number | undefined
-  onCancel: (id: string) => void
+  onCancel: (ids: string[]) => void
   onRetry: (ids: string[]) => void
 }) {
   const percent = jobPercent(job)
@@ -68,7 +68,7 @@ function DownloadRow({ job, queuePosition, onCancel, onRetry }: {
           className="dl-cancel"
           data-testid={`source-download-cancel-${job.id}`}
           aria-label={`Cancel ${job.chapterTitle || 'chapter'} download`}
-          onClick={() => onCancel(job.id)}
+          onClick={() => onCancel([job.id])}
         >
           <span aria-hidden="true">&#215;</span> Cancel
         </button>
@@ -76,7 +76,7 @@ function DownloadRow({ job, queuePosition, onCancel, onRetry }: {
       {job.status === 'error' && (
         <span className="dl-failed-actions">
           <button type="button" className="reader-control small" data-testid={`source-download-retry-${job.id}`} aria-label={`Try ${job.chapterTitle || 'the chapter'} again`} onClick={() => onRetry([job.id])}>Retry</button>
-          <button type="button" className="dl-cancel" aria-label={`Remove ${job.chapterTitle || 'the chapter'} from the list`} onClick={() => onCancel(job.id)}>Remove</button>
+          <button type="button" className="dl-cancel" aria-label={`Remove ${job.chapterTitle || 'the chapter'} from the list`} onClick={() => onCancel([job.id])}>Remove</button>
         </span>
       )}
       {showBar && (
@@ -108,7 +108,7 @@ export function SourceDownloadGroup({ group, sourceName, queuePositions, onCance
   sourceName: string
   /** 1-based place in the whole queue for every queued job. */
   queuePositions: Map<string, number>
-  onCancel: (id: string) => void
+  onCancel: (ids: string[]) => void
   onRetry: (ids: string[]) => void
 }) {
   const [showAllDone, setShowAllDone] = useState(false)
@@ -128,12 +128,17 @@ export function SourceDownloadGroup({ group, sourceName, queuePositions, onCance
           </span>
         </span>
         {failed.length > 1 && (
-          <button type="button" className="dl-group-cancel" data-testid="source-download-retry-all" onClick={() => onRetry(failed.map((job) => job.id))}>
-            Retry {failed.length} failed
-          </button>
+          <>
+            <button type="button" className="dl-group-cancel" data-testid="source-download-retry-all" onClick={() => onRetry(failed.map((job) => job.id))}>
+              Retry {failed.length} failed
+            </button>
+            <button type="button" className="dl-group-cancel" data-testid="source-download-remove-all" onClick={() => onCancel(failed.map((job) => job.id))}>
+              Remove {failed.length} failed
+            </button>
+          </>
         )}
         {queued.length > 1 && (
-          <button type="button" className="dl-group-cancel" onClick={() => queued.forEach((job) => onCancel(job.id))}>
+          <button type="button" className="dl-group-cancel" onClick={() => onCancel(queued.map((job) => job.id))}>
             Cancel {queued.length} queued
           </button>
         )}

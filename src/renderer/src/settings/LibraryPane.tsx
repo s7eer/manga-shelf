@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { DOWNLOAD_LAYOUT_LABELS, type DownloadFolderStatus } from '../../../shared/download-folders'
+import { DOWNLOAD_LAYOUT_LABELS, wasRemoved, type DownloadFolderStatus } from '../../../shared/download-folders'
 import type { AppSettings } from '../../../shared/types'
 import { hasBackend, useLibrary } from '../state/library'
 import { LibraryCopies } from './LibraryCopies'
@@ -22,7 +22,7 @@ export function LibraryPane() {
   }, [save, refresh])
 
   const off = !settings || saving
-  const learned = Object.keys(settings?.downloadMappings ?? {}).length
+  const learned = Object.keys(settings?.downloadMappings ?? {}).filter((name) => !wasRemoved(name, settings?.downloadMappings)).length
   return (
     <div>
       <h2>Library</h2>

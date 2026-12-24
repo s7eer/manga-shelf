@@ -13,6 +13,7 @@ import {
   normalizeAliases,
   normalizeDownloadFolders,
   REMOVED_WORK,
+  removedNow,
   takesDownloads,
   wasRemoved,
   workKey,
@@ -126,8 +127,18 @@ describe('matching downloads to library series', () => {
 
   it('remembers a work that was removed from the library', () => {
     expect(wasRemoved('Gone Road', { goneroad: REMOVED_WORK })).toBe(true)
+    expect(wasRemoved('Gone Road', { goneroad: removedNow() })).toBe(true)
     expect(wasRemoved('Gone Road', { goneroad: 'some-series' })).toBe(false)
-    expect(matchDownloadSeries('Gone Road', library, { goneroad: REMOVED_WORK })).toEqual({ kind: 'none' })
+    expect(matchDownloadSeries('Gone Road', library, { goneroad: removedNow() })).toEqual({ kind: 'none' })
+  })
+
+  it('knows a series by its own folder, whatever it is called now', () => {
+    const shelf: DownloadSeriesRef[] = [{ id: 'jojo', title: 'Jojolion', rootPath: 'E:/Comics/JoJo Part 8 - Jojolion/' }, { id: 'aot', title: 'هجوم العمالقة', rootPath: 'E:\\Comics\\Shingeki no Kyojin' }]
+    expect(matchDownloadSeries('JoJo Part 8 - Jojolion', shelf)).toMatchObject({ kind: 'ambiguous' })
+    expect(matchDownloadSeries('JoJo Part 8 - Jojolion', shelf, {}, 'E:\\Comics\\JoJo Part 8 - Jojolion')).toEqual({ kind: 'exact', seriesId: 'jojo' })
+    expect(matchDownloadSeries('Shingeki no Kyojin', shelf, {}, 'e:\\comics\\shingeki no kyojin')).toEqual({ kind: 'exact', seriesId: 'aot' })
+    // An answer that was given counts more.
+    expect(matchDownloadSeries('Shingeki no Kyojin', shelf, { shingekinokyojin: 'jojo' }, 'E:\\Comics\\Shingeki no Kyojin')).toEqual({ kind: 'mapped', seriesId: 'jojo' })
   })
 
   it('asks when several series could match', () => {

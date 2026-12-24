@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, test } from 'vitest'
 import { mostlyVisible, SettingsStore } from '../src/main/settings-store'
-import { matchDownloadSeries, REMOVED_WORK, wasRemoved } from '../src/shared/download-folders'
+import { matchDownloadSeries, removedNow, wasRemoved } from '../src/shared/download-folders'
 
 test('settings load with defaults and survive atomic updates', () => {
   const directory = mkdtempSync(join(tmpdir(), 'manga-settings-'))
@@ -42,9 +42,12 @@ test('a choice for a downloaded work is remembered under its whole name, in any 
     expect(to('طريق الفضة 2')).toEqual({ kind: 'mapped', seriesId: 'silver' })
     expect(to('مدينة الضباب 2')).toEqual({ kind: 'mapped', seriesId: 'fog' })
     expect(to('tokyo ghoul re')).toEqual({ kind: 'mapped', seriesId: 're' })
-    store.setDownloadMapping('Silver Road', REMOVED_WORK)
+    store.setDownloadMapping('Silver Road', removedNow())
     expect(wasRemoved('silver road', store.get().downloadMappings)).toBe(true)
     expect(to('Silver Road')).toEqual({ kind: 'none' })
+    // "Forget learned matches" is about the questions: what was removed stays out.
+    store.clearDownloadMappings()
+    expect(Object.keys(new SettingsStore(directory).load().downloadMappings ?? {})).toEqual(['silverroad'])
   } finally {
     rmSync(directory, { recursive: true, force: true })
   }

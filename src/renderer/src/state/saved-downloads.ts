@@ -24,7 +24,7 @@ export function useSavedDownloads(): void {
     if (!ready || !hasBackend()) return
     void window.mangaShelf.savedChapters().then((saved) => {
       const byWork = new Map<string, SavedChapter[]>()
-      for (const entry of saved) byWork.set(entry.workUrl, [...(byWork.get(entry.workUrl) ?? []), entry])
+      for (const entry of saved) if (!entry.joined) byWork.set(entry.workUrl, [...(byWork.get(entry.workUrl) ?? []), entry])
       for (const series of latest.current.series) {
         if (!series.web) continue
         const own = byWork.get(series.web.url) ?? []
@@ -45,7 +45,8 @@ export function useSavedDownloads(): void {
 
   useEffect(() => {
     if (!ready) return
-    const done = jobs.filter((job) => job.status === 'done' && job.workUrl)
+    // What joined a folder series is told by the download folder's watcher.
+    const done = jobs.filter((job) => job.status === 'done' && job.workUrl && !job.joins)
     if (!known.current) {
       // The first list: only what finished in this run is news. (The list is empty until the main process answered.)
       if (jobs.length) known.current = new Set(done.map((job) => job.id))

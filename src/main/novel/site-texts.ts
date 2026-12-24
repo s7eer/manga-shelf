@@ -69,7 +69,7 @@ class KeptFolder {
     return (await fsp.stat(this.path(address)).catch(() => null))?.isFile() === true
   }
 
-  /** Never throws: a full drive must not stop anybody from reading. */
+  /** One after the other, and whoever asked is told when it did not work. */
   set(address: string, value: unknown): Promise<void> {
     const work = this.queue.then(async () => {
       const file = this.path(address)
@@ -78,9 +78,14 @@ class KeptFolder {
       await fsp.writeFile(`${file}.tmp`, text, 'utf8')
       await fsp.rename(`${file}.tmp`, file)
       await this.clean(Buffer.byteLength(text))
-    }).catch((error) => console.error('A chapter could not be kept', error))
-    this.queue = work
+    })
+    this.queue = work.catch(() => undefined)
     return work
+  }
+
+  /** For what is only convenient to have: a full drive must not stop anybody from reading. */
+  try(address: string, value: unknown): Promise<void> {
+    return this.set(address, value).catch((error) => console.error('A chapter could not be kept', error))
   }
 
   private async clean(added: number): Promise<void> {
@@ -118,9 +123,10 @@ export class SiteTexts {
   }
 
   keep(url: string, text: NovelText): Promise<void> {
-    return this.read.set(url, text)
+    return this.read.try(url, text)
   }
 
+  /** Fails when it cannot be written: a chapter that is called saved has to be there. */
   pin(url: string, text: NovelText): Promise<void> {
     return this.saved.set(url, text)
   }
@@ -144,6 +150,6 @@ export class SiteTexts {
   }
 
   keepList(workUrl: string, list: KeptList): Promise<void> {
-    return this.lists.set(workUrl, { version: 1, ...list })
+    return this.lists.try(workUrl, { version: 1, ...list })
   }
 }

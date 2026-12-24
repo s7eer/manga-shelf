@@ -3,7 +3,7 @@ import type { Bookmark, Chapter, Library, LibraryRecoveryInfo, Progress, ReaderP
 import { emptyLibrary } from '../../../shared/types'
 import type { AniListMetadata } from '../../../shared/anilist'
 import { rememberAway } from '../../../shared/away-chapters'
-import type { FollowedWork, SavedChapter } from '../../../shared/sources'
+import type { FollowedWork, SavedChapter, SourceDownloadJobState } from '../../../shared/sources'
 import { addNews, newsOf, type NewChapter } from '../../../shared/new-chapters'
 import type { VolumeMapSource } from '../../../shared/online'
 import type {
@@ -12,7 +12,7 @@ import type {
   DownloadSeriesEvent,
   DownloadSource
 } from '../../../shared/download-folders'
-import { matchDownloadSeries, normalizeAliases, REMOVED_WORK, takesDownloads, wasRemoved } from '../../../shared/download-folders'
+import { arrivedSinceRemoval, downloadNamesOf, matchDownloadSeries, normalizeAliases, removedNow, takesDownloads, wasRemoved } from '../../../shared/download-folders'
 import { chaptersFrom, filesOf, moveOut, placeDownloads } from '../../../shared/download-import'
 import { ArrivalNotes } from '../../../shared/arrivals'
 import { knownVolumeMap } from '../../../shared/known-series'
@@ -33,7 +33,6 @@ import { sayLastWords } from './last-words'
 import { openOnlineReview } from './online-review'
 import { openAniListPicker } from './anilist-picker'
 import { requestOpenSeries } from './open-series'
-import { isDownloadFolder } from './scan-work'
 import { sharpenCovers } from './sharp-covers'
 import { runSeriesOnline, folderNameOf, type OnlinePipelineContext, type OnlinePipelineResult } from './online-pipeline'
 import { useVolumeChecks } from './volume-checks'
@@ -279,6 +278,8 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   const downloadChoice = useRef<((choice: string | 'new' | null) => void) | null>(null)
   const downloadQueue = useRef<DownloadSeriesEvent[]>([])
   const downloadRunning = useRef(false)
+  /** Downloads whose question was closed: they, and what arrives of them later, wait for "Choose now" or the next start. */
+  const unanswered = useRef(new Map<string, DownloadSeriesEvent>())
   const unavailableDownloadFolders = useRef(new Set<string>())
 
   /** Ask once which library series a downloaded series belongs to. */
@@ -882,7 +883,11 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     },
     saveWebWork(work, prefs) {
       const found = latest.current.series.find((series) => series.web?.url === work.url)
-      const merged = mergeWebChapters(found?.chapters ?? [], work.chapters, { novel: work.kind === 'novel' })
+      const { progress, bookmarks, read } = latest.current
+      const merged = mergeWebChapters(found?.chapters ?? [], work.chapters, {
+        novel: work.kind === 'novel',
+        ...(found ? { held: new Set([progress[found.id]?.chapterKey, ...(bookmarks[found.id] ?? []).map((entry) => entry.chapterKey)]), read: new Set(read[found.id]) } : {})
+      })
       const kind = kindFromPage(work)
       if (!found) {
         const alias = nameFromUrl(work.url)
@@ -1185,15 +1190,18 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   rememberRemoved.current = (seriesId) => {
     const series = latest.current.series.find((entry) => entry.id === seriesId)
     if (!series || !hasBackend()) return
-    const folderAbove = (path: string): string => path.split(/[\\/]+/).filter(Boolean).slice(0, -1).pop() ?? ''
     const remember = async (): Promise<void> => {
-      const source = series.downloadSource
-      const names = !source ? series.chapters.flatMap((chapter) => (series.web && chapter.absolutePath ? [folderAbove(chapter.absolutePath)] : []))
-        : await isDownloadFolder(source.folder) ? [source.name] : []
-      for (const name of new Set(names.filter(Boolean))) await window.mangaShelf.setDownloadMapping(name, REMOVED_WORK)
+      const names = downloadNamesOf(series, await window.mangaShelf.getDownloadFolders())
+      for (const name of names) await window.mangaShelf.setDownloadMapping(name, removedNow())
     }
     if (series.downloadSource) handledImportRoots.current.delete(`download:${series.downloadSource.folder.toLowerCase()}:${series.downloadSource.name.toLowerCase()}`)
     void remember().catch((error) => console.error('The removal could not be remembered', error))
+    // What still waits to be downloaded of it would bring it back in a moment.
+    const isOf = (job: SourceDownloadJobState): boolean => (job.joins ? matchDownloadSeries(job.seriesTitle, [series]).kind === 'exact' : !!series.web && job.workUrl === series.web.url)
+    void window.mangaShelf.listSourceDownloads().then((jobs) => {
+      const waiting = jobs.filter((job) => (job.status === 'queued' || job.status === 'running') && isOf(job))
+      return waiting.length ? window.mangaShelf.cancelSourceDownloads(waiting.map((job) => job.id)) : 0
+    }).catch((error) => console.error('Its downloads could not be stopped', error))
   }
 
   const applyDownloadSeries = useCallback(async (arrived: DownloadSeriesEvent): Promise<void> => {
@@ -1204,12 +1212,13 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       const own = arrived.chapters.filter((chapter) => chapter.saved?.workUrl === workUrl)
       if (actions.attachSaved(workUrl, own.map((chapter) => chapter.saved!))) for (const chapter of own) attached.add(chapter.path)
     }
-    const event = { ...arrived, chapters: arrived.chapters.filter((chapter) => !attached.has(chapter.path)) }
-    if (!event.chapters.length) return
+    const whole = { ...arrived, chapters: arrived.chapters.filter((chapter) => !attached.has(chapter.path)) }
+    if (!whole.chapters.length) return
     const settings = await window.mangaShelf.getSettings().catch(() => null)
     const mappings = settings?.downloadMappings ?? {}
     // Removed from the library: its old files stay out, a new download brings it back.
-    if (event.initial && wasRemoved(event.name, mappings)) return
+    const event = { ...whole, chapters: arrivedSinceRemoval(whole, mappings) }
+    if (!event.chapters.length) return
     const match = matchDownloadSeries(
       event.name,
       latest.current.series.filter(takesDownloads).map((series) => ({
@@ -1218,7 +1227,8 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         aliases: series.aliases,
         rootPath: series.rootPath
       })),
-      mappings
+      mappings,
+      event.layout === 'series' ? event.seriesPath : undefined
     )
     const remember = (seriesId: string): void => {
       void window.mangaShelf.setDownloadMapping(event.name, seriesId).catch((error) => {
@@ -1228,6 +1238,13 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
 
     let seriesId: string | null = null
     if (match.kind === 'ambiguous') {
+      // Closed before in this session: a downloader that goes on writing must not bring the question back with every chapter.
+      const question = `${event.seriesPath}|${event.name}`.toLowerCase()
+      const closed = unanswered.current.get(question)
+      if (closed) {
+        unanswered.current.set(question, { ...whole, chapters: [...closed.chapters, ...whole.chapters], initial: closed.initial && whole.initial })
+        return
+      }
       const belongs = filesOf(event)
       const inside = latest.current.series.find((series) => match.candidates.some((candidate) => candidate.id === series.id) && chaptersFrom(series, belongs).length > 0)
       const choice = await askDownloadMatch({
@@ -1240,13 +1257,20 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         inside: inside?.title ?? null
       })
       if (choice === null) {
+        unanswered.current.set(question, whole)
         showNotice(`“${event.name}” was not added. You are asked again the next time Manga Shelf starts.`, [
-          { label: 'Choose now', run: () => { downloadQueue.current.push(event); void runQueueAgain.current() } }
+          { label: 'Choose now', run: () => {
+            const waiting = unanswered.current.get(question)
+            if (!waiting) return
+            unanswered.current.delete(question)
+            downloadQueue.current.push(waiting)
+            void runQueueAgain.current()
+          } }
         ])
         return
       }
       if (choice === 'new') {
-        const created = await addDownloadedSeries(event)
+        const created = await addDownloadedSeries(whole)
         if (!created) return
         remember(created.id)
         // Some of its chapters were put into the other series before anybody was asked: they come along.
@@ -1263,7 +1287,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
 
     let created = false
     if (!seriesId) {
-      const series = await addDownloadedSeries(event)
+      const series = await addDownloadedSeries(whole)
       if (!series) return
       seriesId = series.id
       created = true

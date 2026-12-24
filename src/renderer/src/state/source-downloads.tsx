@@ -18,7 +18,8 @@ interface SourceDownloadsContextValue {
   busyFor(chapterUrl: string): boolean
   panelOpen: boolean
   setPanelOpen(open: boolean): void
-  cancel(id: string): Promise<void>
+  /** Cancel what waits or runs, or clear failed ones away. */
+  cancel(ids: string[]): Promise<void>
   /** Try failed downloads again. */
   retry(ids: string[]): Promise<void>
 }
@@ -36,9 +37,9 @@ export function SourceDownloadsProvider({ children }: { children: ReactNode }) {
     return off
   }, [])
 
-  const cancel = useCallback(async (id: string) => {
+  const cancel = useCallback(async (ids: string[]) => {
     try {
-      await window.mangaShelf.cancelSourceDownload(id)
+      await window.mangaShelf.cancelSourceDownloads(ids)
     } catch (error) {
       console.warn('Could not cancel the download', error)
     }

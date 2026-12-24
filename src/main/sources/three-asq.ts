@@ -23,7 +23,7 @@
  * The site rotates domains (3asq.online / .org / .com); all three serve the same
  * paths, so they are passed to BaseConnector as mirrors.
  */
-import { releaseTime } from '../../shared/release-time'
+import { latestTimes } from '../../shared/release-time'
 import { LookupError } from '../lookup'
 import {
   allText,
@@ -245,11 +245,11 @@ export class ThreeAsqConnector extends BaseConnector {
   }
 
   /** The newest chapter under a title and when it came out ("15", "منذ 5 ساعات"). */
-  private latestIn(card: string): Pick<SourceMangaSummary, 'latestChapter' | 'latestAt'> {
+  private latestIn(card: string): Pick<SourceMangaSummary, 'latestChapter' | 'latestAt' | 'latestBy'> {
     const row = /<div class="chapter-item[^"]*"[^>]*>([\s\S]*?)(?=<div class="chapter-item|$)/.exec(card)?.[1] ?? ''
     const name = stripTags(/<a [^>]*href="[^"]*\/manga\/[^"]+"[^>]*>([\s\S]*?)<\/a>/.exec(row)?.[1] ?? '')
-    const latestAt = releaseTime(stripTags(/class="(?:timediff|post-on)[^"]*"[^>]*>([\s\S]*?)<\/span>/.exec(row)?.[1] ?? ''), this.now())
-    return { latestChapter: name ? (/^\d+(?:\.\d+)?$/.test(name) ? `Chapter ${name}` : name) : null, ...(latestAt ? { latestAt } : {}) }
+    const time = stripTags(/class="(?:timediff|post-on)[^"]*"[^>]*>([\s\S]*?)<\/span>/.exec(row)?.[1] ?? '')
+    return { latestChapter: name ? (/^\d+(?:\.\d+)?$/.test(name) ? `Chapter ${name}` : name) : null, ...latestTimes(time, this.now()) }
   }
 
   /**

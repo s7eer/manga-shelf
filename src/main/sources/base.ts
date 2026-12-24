@@ -14,6 +14,7 @@
  */
 import type { NovelText } from '../../shared/novel'
 import { classifyError, LookupError } from '../lookup'
+import { decodeEntities } from '../novel/xhtml'
 import { textUpTo } from '../read-up-to'
 import type {
   SourceChapter,
@@ -383,22 +384,8 @@ async function readBytes(response: Response, most: number, heard: () => void): P
   return new Uint8Array(Buffer.concat(chunks))
 }
 
-/** Decode the named/numeric HTML entities that appear in titles and text. */
-export function decodeHtmlEntities(text: string): string {
-  return text
-    .replace(/&#x([0-9a-f]+);/gi, (_, hex: string) => safeCodePoint(parseInt(hex, 16)))
-    .replace(/&#(\d+);/g, (_, dec: string) => safeCodePoint(Number(dec)))
-    .replace(/&nbsp;/gi, ' ')
-    .replace(/&lt;/gi, '<')
-    .replace(/&gt;/gi, '>')
-    .replace(/&quot;/gi, '"')
-    .replace(/&#0*39;/g, "'")
-    .replace(/&apos;/gi, "'")
-    .replace(/&amp;/gi, '&')
-}
-
-const safeCodePoint = (value: number): string =>
-  Number.isFinite(value) && value >= 0 && value <= 0x10ffff ? String.fromCodePoint(value) : ''
+/** The characters behind the codes in titles and text ("&hellip;", "&#8217;"); a space that must not break is a space. */
+export const decodeHtmlEntities = (text: string): string => decodeEntities(text).replace(/\u00a0/g, ' ')
 
 /** Remove tags and collapse whitespace; entities are decoded first. A tag never holds a "<": that keeps broken pages quick. */
 export function stripTags(html: string): string {

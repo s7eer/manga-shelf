@@ -10,7 +10,7 @@
 import type { SourceChapter } from './sources'
 import { textHash } from './text-hash'
 
-type Listed = Pick<SourceChapter, 'url' | 'title' | 'number'>
+type Listed = Pick<SourceChapter, 'url' | 'title' | 'number' | 'volume'>
 
 export interface OrderedChapter<T extends Listed = SourceChapter> {
   chapter: T
@@ -53,9 +53,10 @@ function isNewestFirst(chapters: readonly Listed[]): boolean {
   return down >= up
 }
 
-/** The season of every chapter, or null when the numbers do not start anew. */
-function seasonsOf(chronological: readonly Listed[]): number[] | null {
-  const said = chronological.map((chapter) => seasonOf(chapter.title))
+/** The season of every chapter, or null when the numbers do not start anew. A novel can count anew in every volume its site names. */
+function seasonsOf(chronological: readonly Listed[], novel: boolean): number[] | null {
+  const volumeOf = ({ volume }: Listed): number | null => { const digits = novel && volume && /\d+/.exec(latinDigits(volume)); return digits ? Number(digits[0]) : null }
+  const said = chronological.map((chapter) => seasonOf(chapter.title) ?? volumeOf(chapter))
   const named = said.filter((season): season is number => season !== null)
   if (!named.length) return null
   const first = Math.min(...named)
@@ -82,7 +83,7 @@ export interface OrderOptions {
 /** Oldest first. A number listed twice with the same words (two uploads) counts once. */
 export function orderChapters<T extends Listed>(listed: readonly T[], { known, novel = false }: OrderOptions = {}): OrderedChapter<T>[] {
   const chronological = isNewestFirst(listed) ? [...listed].reverse() : [...listed]
-  const seasons = seasonsOf(chronological)
+  const seasons = seasonsOf(chronological, novel)
   const seen = new Set<string>()
   let anchor = Number.NEGATIVE_INFINITY
   const rows = chronological.flatMap((chapter, index) => {

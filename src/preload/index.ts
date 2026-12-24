@@ -270,7 +270,7 @@ const api: MangaShelfApi = {
   savedChapters: (workUrl) => ipcRenderer.invoke('source:saved-chapters', workUrl) as Promise<SavedChapter[]>,
   newestOnSource: (sourceId) => ipcRenderer.invoke('sources:newest', sourceId) as Promise<LookupResult<SourceListing>>,
   listSourceDownloads: () => ipcRenderer.invoke('source:download-list') as Promise<SourceDownloadJobState[]>,
-  cancelSourceDownload: (id: string) => ipcRenderer.invoke('source:download-cancel', id) as Promise<boolean>,
+  cancelSourceDownloads: (ids) => ipcRenderer.invoke('source:download-cancel', ids) as Promise<number>,
   pickWebDownloadFolder: () => ipcRenderer.invoke('settings:pick-web-download-folder') as Promise<AppSettings>,
   onSourceDownloadEvent: (listener) => {
     const handler = (_event: unknown, jobs: SourceDownloadJobState[]) => listener(jobs)

@@ -4,8 +4,10 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { SourceChapter, SourceDownloadJobState, SourceDownloadRequest, SourceMangaDetails } from '../../../shared/sources'
+import type { Series } from '../../../shared/types'
 import { orderOf } from '../../../shared/chapter-order'
 import { matchDownloadSeries, takesDownloads } from '../../../shared/download-folders'
+import { chaptersHere } from '../sites/download-choices'
 import { hasBackend, useLibrary } from '../state/library'
 import { useSourceDownloads } from '../state/source-downloads'
 import { showNotice } from './Notices'
@@ -42,6 +44,31 @@ export function useSavedChapters(workUrl: string): ReadonlySet<string> {
   return useMemo(() => new Set(answer.after === after ? answer.urls : [...answer.urls, ...finished.map((job) => job.chapterUrl)]), [answer, after, finished])
 }
 
+/**
+ * The folder series that a work's chapters join: the library has it under the very
+ * same name, and not from this site. A novel often has the name of its manga, and never joins it.
+ */
+function folderSeriesOf(work: SourceMangaDetails, series: readonly Series[], mappings: Record<string, string> = {}): Series | undefined {
+  if (work.kind === 'novel' || series.some((entry) => entry.web?.url === work.url)) return undefined
+  const match = matchDownloadSeries(work.title, series.filter(takesDownloads), mappings)
+  return match.kind === 'exact' || match.kind === 'mapped' ? series.find((entry) => entry.id === match.seriesId) : undefined
+}
+
+const NOTHING: ReadonlySet<string> = new Set()
+
+/** Addresses of the chapters the library has already in a folder series of the same name, wherever they came from. */
+export function useFolderChapters(work: SourceMangaDetails | null): ReadonlySet<string> {
+  const { library } = useLibrary()
+  const [mappings, setMappings] = useState<Record<string, string>>()
+  useEffect(() => {
+    if (hasBackend()) void window.mangaShelf.getSettings().then((settings) => setMappings(settings.downloadMappings)).catch(() => undefined)
+  }, [])
+  return useMemo(() => {
+    const folder = work && folderSeriesOf(work, library.series, mappings)
+    return folder ? chaptersHere(work.chapters, folder) : NOTHING
+  }, [work, library.series, mappings])
+}
+
 /** The download folder is chosen once and remembered; false when the user cancels the picker. */
 async function ensureDownloadFolder(): Promise<boolean> {
   const settings = await window.mangaShelf.getSettings()
@@ -60,19 +87,12 @@ export function useQueueChapters(details: SourceMangaDetails | null) {
   const series = useRef(library.series)
   series.current = library.series
 
-  /**
-   * The work's address, or none when the library has it as a folder under the very same
-   * name and not from this site: then the chapters go on joining that series, as before.
-   */
-  const belongsTo = useCallback(async (work: SourceMangaDetails): Promise<string | undefined> => {
-    if (!series.current.some((entry) => entry.web?.url === work.url)) {
-      const folders = series.current.filter(takesDownloads)
-      const { downloadMappings } = await window.mangaShelf.getSettings()
-      const match = matchDownloadSeries(work.title, folders, downloadMappings ?? {})
-      if (work.kind !== 'novel' && (match.kind === 'exact' || match.kind === 'mapped')) return undefined
-      saveWebWork(work)
-    }
-    return work.url
+  /** True when the chapters go on joining a folder series; otherwise they belong to the work itself, which the library has from now on. */
+  const joinsFolder = useCallback(async (work: SourceMangaDetails): Promise<boolean> => {
+    const { downloadMappings } = await window.mangaShelf.getSettings()
+    if (folderSeriesOf(work, series.current, downloadMappings)) return true
+    if (!series.current.some((entry) => entry.web?.url === work.url)) saveWebWork(work)
+    return false
   }, [saveWebWork])
 
   /** Queue the chapters, in the given order. */
@@ -81,7 +101,7 @@ export function useQueueChapters(details: SourceMangaDetails | null) {
     try {
       // The text of a novel is kept by the app itself: there is no folder to choose.
       if (details.kind !== 'novel' && !(await ensureDownloadFolder())) return
-      const workUrl = await belongsTo(details)
+      const joins = await joinsFolder(details)
       const order = orderOf(details.chapters).map((entry) => entry.chapter)
       const maxRealNumber = order.reduce((max, chapter) => Math.max(max, chapter.number ?? 0), 0)
       const before = new Map<string, number>()
@@ -92,8 +112,8 @@ export function useQueueChapters(details: SourceMangaDetails | null) {
       }
       const queued = await window.mangaShelf.downloadSourceChapters(chapters.map((chapter): SourceDownloadRequest => ({
         sourceId: details.sourceId, seriesTitle: details.title, chapterTitle: chapter.title, chapterUrl: chapter.url,
-        number: chapter.number, maxRealNumber,
-        ...(before.has(chapter.url) ? { after: before.get(chapter.url) } : {}), ...(workUrl ? { workUrl } : {})
+        number: chapter.number, maxRealNumber, workUrl: details.url, ...(joins ? { joins } : {}),
+        ...(before.has(chapter.url) ? { after: before.get(chapter.url) } : {})
       })))
       if (!queued) return
       showNotice(
@@ -103,7 +123,7 @@ export function useQueueChapters(details: SourceMangaDetails | null) {
     } catch (cause) {
       showNotice(cause instanceof Error ? cause.message : chapters.length === 1 ? 'The chapter could not be downloaded.' : 'The chapters could not be downloaded.')
     }
-  }, [details, belongsTo, setPanelOpen])
+  }, [details, joinsFolder, setPanelOpen])
 
   return { download, downloadOne: useCallback((chapter: SourceChapter) => void download([chapter]), [download]) }
 }

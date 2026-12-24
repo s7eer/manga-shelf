@@ -60,26 +60,68 @@ const keepKnown = (chapter: Chapter, known: Chapter | undefined): Chapter => (!k
 /** A site that suddenly has more new chapters than old ones had shown only a part of its list. */
 const TOO_MANY = 10
 
+export interface MergeOptions {
+  novel?: boolean
+  /** Keys of the chapters that hold the reader's place or a bookmark. */
+  held?: ReadonlySet<string>
+  /** Keys of the chapters that were read. */
+  read?: ReadonlySet<string>
+}
+
+/** Chapters of the library that the site's list lacks and that stay all the same. */
+function chaptersThatStay(old: Chapter[], listed: ReadonlySet<string>, oneLanguage: boolean, { held, read }: MergeOptions): Chapter[] {
+  let goesOn = false
+  return old.filter((chapter) => {
+    if (listed.has(chapter.key)) return (goesOn = false)
+    // The list is in one language and lacks it: the site still has it in another one. What was read
+    // there stays, and the way on from it, until the chosen language takes over.
+    if (oneLanguage && (held?.has(chapter.key) || read?.has(chapter.key))) goesOn = true
+    // Taken down by the site: on disk it can still be read, and nobody loses their place.
+    return goesOn || !!chapter.absolutePath || held?.has(chapter.key) === true
+  })
+}
+
+/** Puts chapters back where they stood: after the chapter they followed, but behind lower numbers that came since. */
+function putBack(chapters: Chapter[], old: Chapter[], staying: Chapter[]): Chapter[] {
+  if (!staying.length) return chapters
+  const stays = new Set(staying)
+  const listed = new Set(chapters.map((chapter) => chapter.key))
+  const known = new Set(old.map((chapter) => chapter.key))
+  const behind = new Map<string | null, Chapter[]>()
+  let anchor: string | null = null
+  for (const chapter of old) {
+    if (listed.has(chapter.key)) anchor = chapter.key
+    else if (stays.has(chapter)) behind.set(anchor, [...(behind.get(anchor) ?? []), chapter])
+  }
+  const all: Chapter[] = []
+  const waiting = [...(behind.get(null) ?? [])]
+  let last = Number.NEGATIVE_INFINITY
+  for (const chapter of chapters) {
+    // A chapter that was there before, or the first one of a new season, comes after everything that waits.
+    const after = known.has(chapter.key) || chapter.number < last
+    while (waiting.length && (after || Number.isNaN(waiting[0].number) || chapter.number > waiting[0].number)) all.push(waiting.shift()!)
+    all.push(chapter)
+    waiting.push(...(behind.get(chapter.key) ?? []))
+    if (Number.isFinite(chapter.number)) last = chapter.number
+  }
+  return [...all, ...waiting]
+}
+
 /**
  * The chapter list after a fresh look at the site: page counts, saved files and
- * keys are kept. `added` names what is new: what came after the last chapter known
- * before. Older ones that were missing are filled in without calling them new. A list
- * that lost most of its chapters is a site in trouble, not news: the old one stays.
+ * keys are kept, and so is the reader's place. `added` names what is new: what came
+ * after the last chapter known before. Older ones that were missing are filled in
+ * without calling them new. A list that lost most of its chapters is a site in
+ * trouble, not news: the old one stays.
  */
-export function mergeWebChapters(old: Chapter[], fresh: SourceChapter[], options: { novel?: boolean } = {}): { chapters: Chapter[]; added: string[] } {
-  const next = webChapters(fresh, { ...options, known: new Map(old.map((chapter) => [chapter.file, chapter.key])) })
+export function mergeWebChapters(old: Chapter[], fresh: SourceChapter[], options: MergeOptions = {}): { chapters: Chapter[]; added: string[] } {
+  const next = webChapters(fresh, { novel: options.novel, known: new Map(old.map((chapter) => [chapter.file, chapter.key])) })
   // A site with many languages is read in one of them now: its list is shorter for a good reason.
-  const shrunk = next.length < old.length / 2 && !fresh.some((chapter) => chapter.language)
-  if (!next.length || shrunk) return { chapters: old, added: [] }
+  const oneLanguage = fresh.some((chapter) => chapter.language)
+  if (!next.length || (next.length < old.length / 2 && !oneLanguage)) return { chapters: old, added: [] }
   const before = new Map(old.map((chapter) => [chapter.key, chapter]))
-  let chapters = next.map((chapter) => keepKnown(chapter, before.get(chapter.key)))
-  // A chapter on disk stays, also when the site has taken it down.
-  const listed = new Set(chapters.map((chapter) => chapter.key))
-  const kept = old.filter((chapter) => chapter.absolutePath && !listed.has(chapter.key))
-  for (const chapter of kept) {
-    const at = chapters.findIndex((other) => other.number > chapter.number)
-    chapters = at < 0 ? [...chapters, chapter] : [...chapters.slice(0, at), chapter, ...chapters.slice(at)]
-  }
+  const found = next.map((chapter) => keepKnown(chapter, before.get(chapter.key)))
+  const chapters = putBack(found, old, chaptersThatStay(old, new Set(found.map((chapter) => chapter.key)), oneLanguage, options))
   // An extra can stand behind the newest chapter for good: the last known chapter with a number counts, if there is one.
   const lastKnown = (test: (chapter: Chapter) => boolean): number => chapters.reduce((top, chapter, index) => (before.has(chapter.key) && test(chapter) ? index : top), -1)
   const last = Math.max(lastKnown((chapter) => Number.isFinite(chapter.number)), 0) || lastKnown(() => true)
@@ -92,6 +134,16 @@ export const siteChapters = (series: Pick<Series, 'chapters'>): SourceChapter[] 
   series.chapters.map((chapter): SourceChapter => ({
     url: chapter.file, title: chapter.label, number: Number.isFinite(chapter.number) ? chapter.number : null, dateText: null
   })).reverse()
+
+/**
+ * What the reader goes through: the site's list, and the library's chapters where
+ * those are more (saved before the site took them down, or read in another language
+ * than its list). Without this such a chapter would have no next one and no place.
+ */
+export function readingList(listed: SourceChapter[], series: Pick<Series, 'chapters'>): SourceChapter[] {
+  const known = new Map(listed.map((chapter) => [chapter.url, chapter]))
+  return series.chapters.every((chapter) => known.has(chapter.file)) ? listed : siteChapters(series).map((chapter) => known.get(chapter.url) ?? chapter)
+}
 
 /** Is there anything new to save about this work? (Chapter lists are compared by address.) */
 export const sameChapters = (a: Chapter[], b: Chapter[]): boolean =>
