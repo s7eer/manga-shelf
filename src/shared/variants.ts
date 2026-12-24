@@ -14,6 +14,10 @@ export function variantSourcePath(rootPath: string, file: string, absolutePath?:
   return `${root}\\${file}`
 }
 
+/** Pages of a chapter in this edition (null = the main file), when they were counted. */
+export const chapterPageCount = (chapter: Chapter, variant: string | null): number | undefined =>
+  variant ? chapter.variants.find(({ name }) => name === variant)?.pageCount : chapter.pageCount
+
 /** Last path segment, for display and for Variant.file. */
 export function folderNameOf(path: string): string {
   return path.split(/[\\/]+/).filter(Boolean).pop() ?? UPSCALED_VARIANT_NAME

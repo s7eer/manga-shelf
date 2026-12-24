@@ -695,8 +695,6 @@ export interface MangaShelfApi extends SourceApi, SiteApi {
   /** ...or as the cover of a volume: the name it is stored under in userData/covers. */
   coverFromPicture(seriesId: string, volume: number, picture: Uint8Array): Promise<string>
   /* Novels (see novel.ts). */
-  /** Let the person choose book files (.epub, .txt); each becomes a scan like a folder's. */
-  pickNovelFiles(): Promise<ScanResult[]>
   readNovelChapter(ref: NovelRef): Promise<LookupResult<NovelText>>
   translateNovel(request: NovelTranslateRequest): Promise<NovelTranslateReply>
   cancelNovelTranslation(): void

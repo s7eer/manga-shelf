@@ -9,7 +9,9 @@
 
 /* No soft shadows. The named ones draw a thin line, not a shadow. */
 [data-light] :not(.mark, .panel, .book-spine, .page-scrubber-tick, .source-state) { box-shadow: none !important; }
-[data-light] :is(.cover-name, .following-fallback, .source-cover-name) { text-shadow: none; }
+/* What floats over a page without a border keeps an edge. */
+[data-light] :is(.reader-bottom, .reader-tools, .translate-note, .novel-find) { outline: 1px solid var(--edge); }
+[data-light] :is(.following-fallback, .source-cover-name) { text-shadow: none; }
 [data-light] .panel-art img { filter: none; opacity: .45; }
 [data-light] .panel[aria-pressed="true"] .panel-art img { opacity: 1; }
 

@@ -62,7 +62,8 @@ for (const dir of [INBOX, LARGE]) mkdirSync(dir, { recursive: true })
 const env = {
   MANGA_SHELF_LOOKUP_FAIL: '1', MANGA_SHELF_DOWNLOAD_DEBOUNCE: '150', MANGA_SHELF_DOWNLOAD_POLL: '400', MANGA_SHELF_DOWNLOAD_STABLE_MS: '800',
   MANGA_SHELF_FAKE_UPSCALER: resolve(ROOT, 'tests/fixtures/fake-upscaler.mjs'), MANGA_SHELF_FAKE_UPSCALER_MODELS: MODELS, MANGA_SHELF_PICK_UPSCALE: LARGE,
-  MANGA_SHELF_PICK_AUTO_IMPORT: INBOX, MANGA_SHELF_AUTO_IMPORT_DEBOUNCE: '300'
+  MANGA_SHELF_PICK_AUTO_IMPORT: INBOX, MANGA_SHELF_AUTO_IMPORT_DEBOUNCE: '300',
+  MANGA_SHELF_FAKE_CLAUDE: resolve(ROOT, 'tests/fixtures/fake-claude.mjs'), FAKE_CLAUDE_LOG: join(BASE, 'asked.jsonl'), ANTHROPIC_API_KEY: 'must-not-be-used'
 }
 const { app, page } = await launchApp({ fresh: true, userData: USER, pick: ROAD, env })
 /** How many archives are unpacked now. */
@@ -82,7 +83,7 @@ await shot(page, 'more-files-add-empty')
 await page.click('[data-testid=choose-folder]')
 await page.waitForSelector('[data-testid=scan-summary]')
 ok(await summary() === '9 chapters found', `every format, the volume folder, the Arabic name and the extra are found: "${await summary()}"`)
-ok(/^1 file cannot be opened: Chapter 9\.mobi\.$/.test(await page.textContent('[data-testid=scan-skipped]')), `what cannot be opened is named: "${await page.textContent('[data-testid=scan-skipped]')}"`)
+ok(/^1 file left out: Chapter 9\.mobi\.$/.test(await page.textContent('[data-testid=scan-skipped]')), `what cannot be opened is named: "${await page.textContent('[data-testid=scan-skipped]')}"`)
 await page.uncheck('[data-testid=find-online]')
 await shot(page, 'more-files-add-found')
 await page.click('#add-dialog button[type=submit]')
@@ -125,6 +126,11 @@ await page.waitForFunction(() => { const boxes = [...document.querySelectorAll('
 ok(await page.locator('#spread .page-enhance[data-state="ready"] img').count() === 2, 'Enhance sharpens the pages of a packed CBR')
 await page.keyboard.press('e')
 await page.waitForFunction(() => document.querySelector('#enhance-toggle')?.getAttribute('aria-pressed') === 'false')
+// So does a translation. A script plays the translator: nothing is sent anywhere.
+await page.click('#translate')
+const lettered = await page.waitForFunction(() => { const layers = [...document.querySelectorAll('#spread .page-translate')]; return layers.length > 0 && layers.every((layer) => layer.dataset.state === 'ready' && layer.querySelector('canvas')) }, null, { timeout: 20000 }).then(() => true, () => false)
+await shot(page, 'more-files-translated')
+ok(lettered, 'and they can be translated')
 await page.keyboard.press('ArrowLeft')
 await page.waitForTimeout(500)
 await waitRendered().catch(() => {})
@@ -268,6 +274,8 @@ await setEnv('MANGA_SHELF_PICK', BOOKS)
 await openAdd()
 await page.click('[data-testid=choose-folder]')
 await page.waitForSelector('[data-testid=scan-summary]')
+// A short text without a number is taken for a note beside the books, and named.
+ok(await page.textContent('[data-testid=scan-skipped]') === '1 file left out: طريق الفضة.txt.', `what is left out is named: "${await page.textContent('[data-testid=scan-skipped]').catch(() => '')}"`)
 await page.fill('input[name=title]', 'The whole folder')
 await page.click('#add-dialog button[type=submit]')
 lib = await waitLibrary((l) => !!seriesNamed(l, 'The whole folder'), 'the folder of books')
@@ -275,7 +283,18 @@ const inFolder = seriesNamed(lib, 'The whole folder').chapters.length
 put(join(BOOKS, 'New Story.txt'), [1, 2].map((n) => `Chapter ${n}\n\n${'Some more words for this story. '.repeat(60)}\n\n`).join(''))
 lib = await waitLibrary((l) => seriesNamed(l, 'The whole folder').chapters.length === inFolder + 2, 'the new book in the folder')
 await page.waitForTimeout(700)
-ok(inFolder === 13 && seriesNamed(library(), 'The whole folder').chapters.length === 15 && chaptersOf('Overlord').length === 10, `a new book in the folder reaches the work of the folder (${inFolder} then ${seriesNamed(library(), 'The whole folder').chapters.length}), not the books chosen from it (${chaptersOf('Overlord').length})`)
+ok(inFolder === 10 && seriesNamed(library(), 'The whole folder').chapters.length === 12 && chaptersOf('Overlord').length === 10, `a new book in the folder reaches the work of the folder (${inFolder} then ${seriesNamed(library(), 'The whole folder').chapters.length}), not the books chosen from it (${chaptersOf('Overlord').length})`)
+
+// ---- a novel with a text file for each chapter
+const TALE = join(BASE, 'Night Tale')
+for (const [name, times] of [['Chapter 1.txt', 10], ['Chapter 2.txt', 12], ['Chapter 10.txt', 90], ['Prologue.txt', 5]]) put(join(TALE, name), 'A few words of this short chapter. '.repeat(times))
+await setEnv('MANGA_SHELF_PICK', TALE)
+await openAdd()
+await page.click('[data-testid=choose-folder]')
+await page.waitForSelector('[data-testid=scan-summary]')
+await page.click('#add-dialog button[type=submit]')
+lib = await waitLibrary((l) => !!seriesNamed(l, 'Night Tale'), 'the novel in single files')
+ok(seriesNamed(lib, 'Night Tale').chapters.map((c) => c.label).join() === 'Prologue,Chapter 1,Chapter 2,Chapter 10' && !seriesNamed(lib, 'Night Tale').volumeMap, `a text file for each chapter is one novel in order: ${seriesNamed(lib, 'Night Tale').chapters.map((c) => c.label).join()}`)
 
 // ---- a folder with many series
 const MANY = join(BASE, 'many')

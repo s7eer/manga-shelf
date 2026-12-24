@@ -103,6 +103,8 @@ export function volumesOfBooks(
 ): Pick<Series, 'volumeMap' | 'customCovers'> {
   if (before.volumeMapSource === 'manual') return { volumeMap: before.volumeMap, customCovers: before.customCovers }
   const books = [...byBook(before.rootPath, chapters)]
+  // A file for each chapter is a novel without volumes.
+  if (books.length === chapters.length) return { volumeMap: null, customCovers: before.customCovers ?? scan.covers }
   const old = [...byBook(before.rootPath, before.chapters).keys()]
   const found = [...byBook(scan.rootPath, scan.chapters).keys()]
   const customCovers: Record<string, string> = {}

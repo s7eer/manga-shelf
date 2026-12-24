@@ -30,11 +30,6 @@ export function registerDownloadIpc(ipcMain: IpcMain, parts: {
   newest(sourceId: string): Promise<LookupResult<SourceListing>>
 }): void {
   const { downloads, saved } = parts
-  ipcMain.handle('source:download-chapter', (_event, raw: unknown) => {
-    const request = readDownloadRequest(raw)
-    if (!request) throw new Error('This chapter could not be downloaded.')
-    return downloads().enqueue(request)
-  })
   ipcMain.handle('source:download-chapters', (_event, raw: unknown) =>
     downloads().enqueueAll((Array.isArray(raw) ? raw : []).slice(0, MAX_AT_ONCE).flatMap((item) => readDownloadRequest(item) ?? [])))
   ipcMain.handle('source:download-list', () => downloads().list())

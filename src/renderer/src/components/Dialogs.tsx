@@ -22,7 +22,7 @@ import { plural } from './common'
 import { DialogHead, Modal } from './Modal'
 import { OnlineReview, type OnlineApply } from './OnlineReview'
 import { lookupNumbers, lookupTitle } from '../../../shared/web-series'
-import { scanWork } from '../state/scan-work'
+import { isDownloadFolder, scanWork } from '../state/scan-work'
 import { useWebRefresh } from '../state/web-library'
 import { openAniListPicker } from '../state/anilist-picker'
 
@@ -77,9 +77,6 @@ export function OnlineReviewDialog({ seriesId, open, onClose }: { seriesId: stri
     </Modal>
   )
 }
-
-const isDownloadFolder = async (folder: string): Promise<boolean> =>
-  (await window.mangaShelf.getDownloadFolders()).some((entry) => entry.path.toLowerCase() === folder.toLowerCase())
 
 export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { series: Series; open: boolean; onClose: () => void; onRemoved: () => void }) {
   const refreshWeb = useWebRefresh()

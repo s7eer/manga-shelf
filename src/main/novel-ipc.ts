@@ -3,7 +3,6 @@ import { isSourceId } from '../shared/sources'
 import { lookupFailure, type LookupResult } from '../shared/online'
 import type { NovelRef, NovelText, NovelTranslateReply, NovelTranslation } from '../shared/novel'
 import type { KnownName } from '../shared/translate'
-import type { ScanResult } from '../shared/types'
 import { classifyError } from './lookup'
 
 /**
@@ -12,7 +11,6 @@ import { classifyError } from './lookup'
  * (SourceService) and translation (novel/translate.ts).
  */
 export interface NovelParts {
-  pickFiles(): Promise<ScanResult[]>
   /** Path and id were checked to be text; whether the path may be read is checked by the part itself. */
   readFile(path: string, id: string): Promise<LookupResult<NovelText>>
   readSite(sourceId: string, url: string): Promise<LookupResult<NovelText>>
@@ -40,7 +38,6 @@ export function readNovelRef(raw: unknown): NovelRef | null {
 }
 
 export function registerNovelIpc(ipcMain: IpcMain, parts: () => NovelParts): void {
-  ipcMain.handle('novel:pick', () => parts().pickFiles())
   ipcMain.handle('novel:chapter', async (_event, raw: unknown): Promise<LookupResult<NovelText>> => {
     const ref = readNovelRef(raw)
     if (!ref) return { ok: false, error: 'not-found', message: 'No chapter was given to open.' }

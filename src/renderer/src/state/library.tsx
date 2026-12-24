@@ -31,6 +31,7 @@ import { setKnownThumbnails, setPageCountListener, clearFailedThumbnails } from 
 import { openOnlineReview } from './online-review'
 import { openAniListPicker } from './anilist-picker'
 import { requestOpenSeries } from './open-series'
+import { isDownloadFolder } from './scan-work'
 import { sharpenCovers } from './sharp-covers'
 import { runSeriesOnline, folderNameOf, type OnlinePipelineContext, type OnlinePipelineResult } from './online-pipeline'
 import { useVolumeChecks } from './volume-checks'
@@ -1179,10 +1180,14 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     const series = latest.current.series.find((entry) => entry.id === seriesId)
     if (!series || !hasBackend()) return
     const folderAbove = (path: string): string => path.split(/[\\/]+/).filter(Boolean).slice(0, -1).pop() ?? ''
-    const names = series.downloadSource ? [series.downloadSource.name]
-      : [...new Set(series.chapters.flatMap((chapter) => (series.web && chapter.absolutePath ? [folderAbove(chapter.absolutePath)] : [])))]
+    const remember = async (): Promise<void> => {
+      const source = series.downloadSource
+      const names = !source ? series.chapters.flatMap((chapter) => (series.web && chapter.absolutePath ? [folderAbove(chapter.absolutePath)] : []))
+        : await isDownloadFolder(source.folder) ? [source.name] : []
+      for (const name of new Set(names.filter(Boolean))) await window.mangaShelf.setDownloadMapping(name, REMOVED_WORK)
+    }
     if (series.downloadSource) handledImportRoots.current.delete(`download:${series.downloadSource.folder.toLowerCase()}:${series.downloadSource.name.toLowerCase()}`)
-    for (const name of names.filter(Boolean)) void window.mangaShelf.setDownloadMapping(name, REMOVED_WORK).catch((error) => console.error('The removal could not be remembered', error))
+    void remember().catch((error) => console.error('The removal could not be remembered', error))
   }
 
   const applyDownloadSeries = useCallback(async (arrived: DownloadSeriesEvent): Promise<void> => {
@@ -1452,11 +1457,6 @@ export function readSet(library: Library, seriesId: string): Set<string> {
 
 export const isVolumeFinished = (volume: Volume, read: Set<string>): boolean =>
   volume.chapters.length > 0 && volume.chapters.every((chapter) => read.has(chapter.key))
-
-export function chapterPageCount(chapter: Chapter, variant: string | null): number | undefined {
-  if (!variant) return chapter.pageCount
-  return chapter.variants.find((v) => v.name === variant)?.pageCount
-}
 
 export interface ResumeInfo {
   series: Series

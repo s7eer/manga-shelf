@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { kindOf, readsAsStrip } from '../../../shared/kinds'
+import { readsAsStrip } from '../../../shared/kinds'
 import type { Series } from '../../../shared/types'
 import { STRIP_WIDTH, clampStripWidth, pageView, stripFromShapes, type PageView, type WorkView } from '../../../shared/work-view'
 import { clampZoom } from '../../../shared/gestures'
@@ -29,7 +29,7 @@ export function useWorkView(series: Series | undefined): WorkViewState {
   const [begun, setBegun] = useState<boolean | null>(null)
   const id = series?.id
   const own = series?.view ?? early
-  const byKind = !!series && readsAsStrip(kindOf(series))
+  const byKind = !!series && readsAsStrip(series)
   const looksLikeStrip = begun ?? (byKind || seen === true)
   const { readerPrefs } = library
   const view = useMemo(() => pageView(own, readerPrefs, looksLikeStrip), [own, readerPrefs, looksLikeStrip])

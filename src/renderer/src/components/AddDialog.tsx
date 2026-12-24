@@ -26,12 +26,12 @@ const describeScan = (scan: ScanResult): string => {
   ].filter(Boolean).join(' · ')
 }
 
-/** "3 files cannot be opened: a.mobi, b.azw3 and 1 more." Null when everything can. */
+/** "4 files left out: a.mobi, b.azw3, c.lit and 1 more." Null when everything is in. */
 function describeSkipped(scans: ScanResult[]): string | null {
   const names = scans.flatMap((scan) => scan.skipped ?? []).map((name) => name.split(/[\\/]/).pop()!)
   if (!names.length) return null
   const more = names.length > 3 ? ` and ${names.length - 3} more` : ''
-  return `${plural(names.length, 'file')} cannot be opened: ${names.slice(0, 3).join(', ')}${more}.`
+  return `${plural(names.length, 'file')} left out: ${names.slice(0, 3).join(', ')}${more}.`
 }
 
 const NOTHING = 'Nothing to read was found there. Comics can be folders of pictures, CBZ, CBR, CB7, CBT, ZIP or PDF; books EPUB or TXT.'

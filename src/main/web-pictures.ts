@@ -119,6 +119,13 @@ const clock = (): number => performance.now()
 /** Asking again would bring the same: it is gone, it is no picture, or one too large to open. */
 class Refused extends LookupError {}
 
+/** The site sent something else, mostly a page of words ("too many requests"). */
+export class NoPicture extends Refused {
+  constructor() {
+    super('server')
+  }
+}
+
 export class WebPictures {
   private readonly jobs = new Map<string, Job>()
   /** The reader's list by name: what is on screen (0), then what comes after it (1, 2, 3 ...). */
@@ -416,7 +423,7 @@ export class WebPictures {
     if (job.size < KIND_BYTES) return
     if (job.chunks.length > 1) job.chunks = [joined(job.chunks, job.size)]
     job.kind ??= pictureKind(job.chunks[0])
-    if (!job.kind) throw new Refused('server')
+    if (!job.kind) throw new NoPicture()
     const size = imageSize(job.chunks[0])
     job.sized = !!size || job.size > SIZE_WITHIN
     if (!size) return

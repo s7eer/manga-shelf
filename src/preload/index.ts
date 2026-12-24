@@ -32,7 +32,7 @@ import type { NovelText, NovelTranslateReply, NovelTranslation } from '../shared
 import type { TranslatePrefs } from '../shared/translate-prefs'
 import type { ChapterTranslation, KnownName, TranslateReply, TranslationSample, TranslatorStatus } from '../shared/translate'
 import type { SiteCheck, SiteInfo, SiteStep, SiteStepState } from '../shared/sites'
-import type { KnownSize, PictureSize, SavedChapter, SourceInfo, SourceListing, SourceMangaDetails, SourceChapterPages, SourceDownloadJobState, SourceDownloadRequest } from '../shared/sources'
+import type { KnownSize, PictureSize, SavedChapter, SourceInfo, SourceListing, SourceMangaDetails, SourceChapterPages, SourceDownloadJobState } from '../shared/sources'
 
 const api: MangaShelfApi = {
   pickFolder: (purpose) => ipcRenderer.invoke('dialog:pick-folder', purpose) as Promise<string | null>,
@@ -215,7 +215,6 @@ const api: MangaShelfApi = {
   copyPicture: (picture) => ipcRenderer.invoke('picture:copy', picture) as Promise<void>,
   savePicture: (name, picture) => ipcRenderer.invoke('picture:save', name, picture) as Promise<string | null>,
   coverFromPicture: (seriesId, volume, picture) => ipcRenderer.invoke('cover:from-picture', seriesId, volume, picture) as Promise<string>,
-  pickNovelFiles: () => ipcRenderer.invoke('novel:pick') as Promise<ScanResult[]>,
   readNovelChapter: (ref) => ipcRenderer.invoke('novel:chapter', ref) as Promise<LookupResult<NovelText>>,
   translateNovel: (request) => ipcRenderer.invoke('novel:translate', request) as Promise<NovelTranslateReply>,
   cancelNovelTranslation: () => ipcRenderer.send('novel:translate-cancel'),
@@ -266,8 +265,6 @@ const api: MangaShelfApi = {
   },
   getSitePictureStats: () => ipcRenderer.invoke('sources:picture-stats') as Promise<EnhanceCacheStats>,
   clearSitePictures: () => ipcRenderer.invoke('sources:clear-pictures') as Promise<EnhanceCacheStats>,
-  downloadSourceChapter: (request: SourceDownloadRequest) =>
-    ipcRenderer.invoke('source:download-chapter', request) as Promise<SourceDownloadJobState>,
   downloadSourceChapters: (requests) => ipcRenderer.invoke('source:download-chapters', requests) as Promise<number>,
   retrySourceDownloads: (ids) => ipcRenderer.invoke('source:download-retry', ids) as Promise<number>,
   savedChapters: (workUrl) => ipcRenderer.invoke('source:saved-chapters', workUrl) as Promise<SavedChapter[]>,

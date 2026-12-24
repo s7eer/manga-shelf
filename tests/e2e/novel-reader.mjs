@@ -1,6 +1,6 @@
 // Reading novels end to end: the page and its place, chapters that follow each other, finding, contents, Arabic through a
 // FAKE Claude Code, the names book, and reading aloud with voices that only say when they begin and end (nothing is heard).
-// Books and sites are stood in for by a folder of chapters (MANGA_SHELF_FAKE_NOVEL).
+// The books are real EPUB files, written by novel-fixtures.mjs.
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { launchApp, ROOT, shot } from './harness.mjs'
@@ -15,7 +15,8 @@ const SHORT = join(BASE, 'short')
 const LIMIT = join(BASE, 'limit')
 rmSync(BASE, { recursive: true, force: true })
 
-const LONG = 20_000
+/** As long as a chapter can be (NOVEL_LIMITS.blocksPerChapter), with the pauses between its paragraphs. */
+const LONG = 18_600
 const numbers = (count) => Array.from({ length: count }, (_, index) => index + 1)
 writeChapters(NOVELS, {
   ...Object.fromEntries([1, 2, 3, 4, 5].map((n) => [`ar${n}`, storyChapter({ number: n, count: n === 4 ? 12 : 90, arabic: true, pictures: n === 1 })])),
@@ -36,12 +37,12 @@ writeLibrary(DATA, [
     web: { sourceId: 'kolnovel', url: 'https://kolnovel.com/series/guard/', thumbnail: null, shelved: true, checkedAt: Date.now() },
     chapters: [1, 2, 3, 4].map((n) => ({ key: String(n), number: n, label: label(n), file: `https://kolnovel.com/ar${n}`, kind: 'text', variants: [], volume: n < 3 ? 'المجلد 1' : 'المجلد 2' }))
   },
-  // 5,000 chapters in the list; the first is a chapter of 20,000 paragraphs, the third one is missing.
+  // 5,000 chapters in the list; the first is a chapter of 18,600 paragraphs, the third one is missing.
   novelSeries({ id: 'endless', title: 'Endless', folder: NOVELS, chapters: numbers(5000).map((n) => ({ id: n <= 2 ? `long${n}` : `gone${n}`, label: n <= 2 ? label(n) : `Chapter ${n}: Somewhere` })) })
 ])
 const env = {
-  // The folder of the stand-in holds no books: it must not be looked through again when a chapter in it changes.
-  MANGA_SHELF_FAKE_NOVEL: NOVELS, MANGA_SHELF_SOURCES_OFF: '1', MANGA_SHELF_WATCH: 'off',
+  // The list of 5,000 chapters is made up: the folder must not be looked through again when a book in it changes.
+  MANGA_SHELF_SOURCES_OFF: '1', MANGA_SHELF_WATCH: 'off',
   MANGA_SHELF_FAKE_CLAUDE: resolve(ROOT, 'tests/fixtures/fake-claude.mjs'), FAKE_CLAUDE_LIMIT: LIMIT, FAKE_NOVEL_LOG: LOG, FAKE_NOVEL_SHORT: SHORT, FAKE_NOVEL_DELAY: '700'
 }
 const asked = () => (existsSync(LOG) ? readFileSync(LOG, 'utf8').trim().split('\n').filter(Boolean).map((line) => JSON.parse(line)) : [])
@@ -323,7 +324,7 @@ try {
   await page.keyboard.press('Escape')
   ok(await page.locator('.novel-find').count() === 0 && await page.evaluate(() => CSS.highlights.size) === 0 && await page.locator('#novel').count() === 1, 'Escape closes it and nothing stays lit')
 
-  /* ---------- a chapter of 20,000 paragraphs in a book of 5,000 chapters ---------- */
+  /* ---------- a chapter of 18,600 paragraphs in a book of 5,000 chapters ---------- */
   await openWork('endless')
   let since = Date.now()
   await page.click('[data-testid=novel-work] [data-chapter="1"]')
@@ -358,7 +359,7 @@ try {
   await page.fill('[data-testid=contents-search]', '4711')
   await page.click('#novel-contents-dialog [data-chapter="4711"]')
   await page.waitForSelector('.novel-trouble')
-  ok((await page.textContent('.novel-trouble')).includes('could not be read') && await page.locator('.novel-trouble button').count() === 2, 'a chapter that cannot be read says so, and offers another try and the next one')
+  ok((await page.textContent('.novel-trouble')).includes('no longer in the book') && await page.locator('.novel-trouble button').count() === 2, 'a chapter that cannot be read says so, and offers another try and the next one')
   ok((await page.textContent('[data-testid=novel-percent]')) === '0%' && (await page.getAttribute('#next', 'title')).includes('4712'), 'the bar speaks of that chapter and leads on from it')
   await shot(page, 'novel-trouble')
   await page.keyboard.press('Escape')
@@ -607,8 +608,8 @@ try {
   await page.waitForTimeout(150)
   ok(await page.locator('.novel-sections .chapter-row.is-read').count() === 2, 'the button beside a chapter does the same')
   await page.click('#read')
-  await drawn()
-  ok(await barTitle() === 'الفصل 3' && (await page.textContent('.novel-chunk p')).length > 10, 'and it opens in the reader')
+  await page.waitForSelector('.novel-trouble')
+  ok(await barTitle() === 'الفصل 3' && await page.locator('.novel-trouble button').count() === 2, `a site that cannot be reached says so (${(await page.textContent('.novel-trouble p')).trim()})`)
 
   /* ---------- taking a novel out ---------- */
   await openWork('endless')

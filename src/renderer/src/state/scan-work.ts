@@ -12,3 +12,7 @@ export async function scanWork(series: Series, editions: EditionFolder[] = serie
   if (!scan) throw new Error(movedTo ? 'These chapters are not in that folder.' : 'These files can’t be found. Check that the drive is connected.')
   return scan
 }
+
+/** Is this one of the folders the app watches for downloads? Files that were chosen one by one name a folder too, and that can be any. */
+export const isDownloadFolder = async (folder: string): Promise<boolean> =>
+  (await window.mangaShelf.getDownloadFolders()).some((entry) => entry.path.toLowerCase() === folder.toLowerCase())
