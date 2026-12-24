@@ -5,7 +5,7 @@ import type { Chapter, Progress, Series } from '../../../shared/types'
 import { textHash } from '../../../shared/text-hash'
 import { chapterPageCount } from '../../../shared/variants'
 import { documentPool, openDocument, type OpenedDocument } from '../pdf/documents'
-import { imagePages, isImageSource } from '../pdf/sources'
+import { imagePages, isImageSource, pageBitmap } from '../pdf/sources'
 import { chapterSource, preferredVariant } from '../reader/useChapter'
 import { webImageSrc } from '../state/sources'
 import { letterPage } from '../translate/letter-page'
@@ -58,9 +58,7 @@ interface Source { count: number; open(page: number): Promise<OpenedPage> }
 const fromUrls = (urls: string[]): Source => ({
   count: urls.length,
   async open(page) {
-    const response = await fetch(urls[page - 1])
-    if (!response.ok) throw new Error('This page could not be read.')
-    const bitmap = await createImageBitmap(await response.blob())
+    const bitmap = await pageBitmap(urls[page - 1])
     return { width: bitmap.width, height: bitmap.height, part: async (which) => cut(bitmap, bitmap.width, bitmap.height, which), close: () => bitmap.close() }
   }
 })

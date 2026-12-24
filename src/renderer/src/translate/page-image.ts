@@ -1,5 +1,5 @@
 import { TILE_MAX, type TranslateTile } from '../../../shared/translate'
-import { imagePages, isImageSource } from '../pdf/sources'
+import { imagePages, isImageSource, pageBitmap } from '../pdf/sources'
 import { pageRenderer } from '../pdf/renderer'
 import { webImageSrc } from '../state/sources'
 import { TALL, TALL_WIDTH, cutBelow, type Slice } from './pages'
@@ -32,9 +32,7 @@ async function picture(reader: PageReader, page: number): Promise<{ image: Image
   }
   const url = reader.webImages ? webImageSrc(reader.webImages[page - 1]) : (await imagePages(reader.sourceUrl))[page - 1]?.url
   if (!url) throw new Error(`Page ${page} does not exist.`)
-  const response = await fetch(url)
-  if (!response.ok) throw new Error(`Page ${page} could not be loaded.`)
-  const bitmap = await createImageBitmap(await response.blob())
+  const bitmap = await pageBitmap(url, `Page ${page} could not be loaded.`)
   return { image: bitmap, close: () => bitmap.close() }
 }
 
