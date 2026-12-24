@@ -86,13 +86,14 @@ export function volumesWithoutCover(series: {
   return seriesVolumes(series).filter((volume) => !covered.has(volume.number))
 }
 
-/** "Chapters 23–34" / "Chapter 7" */
+/** "Chapters 23–34" / "Chapter 7". Where one number stands for many ("0A" to "0P") only their count says something. */
 export function chapterRangeLabel(volume: Volume): string {
-  const first = volume.chapters[0]
-  const last = volume.chapters[volume.chapters.length - 1]
-  if (!first) return ''
-  const name = (c: Chapter) => (Number.isNaN(c.number) ? c.label : c.key)
-  return first === last ? `Chapter ${name(first)}` : `Chapters ${name(first)}–${name(last)}`
+  const { chapters } = volume
+  if (!chapters.length) return ''
+  const numbers = chapters.map((chapter) => chapter.number).filter((number) => !Number.isNaN(number))
+  if (chapters.length === 1) return numbers.length ? `Chapter ${numbers[0]}` : chapters[0].label
+  const [first, last] = [numbers[0], numbers[numbers.length - 1]]
+  return numbers.length > 1 && first < last ? `Chapters ${first}–${last}` : `${chapters.length} chapters`
 }
 
 /** Parse "10, 12, 12" into [10, 12, 12]; returns null for empty input. */
