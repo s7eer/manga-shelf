@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { joinBooks, keepChapterKeys, sameTitle, volumesOfBooks, withMoreChapters } from '../src/shared/chapter-list'
+import { joinBooks, keepChapterKeys, sameTitle, volumesOfBooks, withMoreChapters, withoutEditions } from '../src/shared/chapter-list'
 import { inReadingOrder, parseChapterFiles } from '../src/shared/scan-rules'
 import type { Chapter, ScanResult } from '../src/shared/types'
 
@@ -26,6 +26,18 @@ describe('keys of a library that exists', () => {
   it('go on when a file was renamed or converted', () => {
     const old = [chapter('5', 'Chapter 5.zip')]
     expect(keepChapterKeys(old, parseChapterFiles(['Chapter 005.cbz']))[0].key).toBe('5')
+  })
+})
+
+describe('a second copy of a chapter', () => {
+  const root = 'F:\\Downloads\\Work'
+  const old = [chapter('1', 'Chapter 1.cbz', { variants: [{ name: 'Group B', file: '[Group B] Chapter 1.cbz', kind: 'zip', absolutePath: `${root}\\[Group B] Chapter 1.cbz` }] })]
+  const files = (list: string[]): string[] => withoutEditions(old, parseChapterFiles(list), root).map((item) => item.file)
+  it('stays an edition of it when the folder is read again', () => {
+    expect(files(['Chapter 1.cbz', '[Group B] Chapter 1.cbz', 'Chapter 2.cbz'])).toEqual(['Chapter 1.cbz', 'Chapter 2.cbz'])
+  })
+  it('is the chapter once the first one is gone', () => {
+    expect(files(['[Group B] Chapter 1.cbz', 'Chapter 2.cbz'])).toEqual(['[Group B] Chapter 1.cbz', 'Chapter 2.cbz'])
   })
 })
 

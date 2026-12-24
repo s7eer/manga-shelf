@@ -15,7 +15,7 @@ import { matchDownloadSeries, normalizeAliases, REMOVED_WORK, takesDownloads, wa
 import { chaptersFrom, filesOf, moveOut, placeDownloads } from '../../../shared/download-import'
 import { ArrivalNotes } from '../../../shared/arrivals'
 import { knownVolumeMap } from '../../../shared/known-series'
-import { joinBooks, keepChapterKeys, volumesOfBooks } from '../../../shared/chapter-list'
+import { joinBooks, keepChapterKeys, volumesOfBooks, withoutEditions } from '../../../shared/chapter-list'
 import { isLoose, looseSource } from '../../../shared/loose-files'
 import { inReadingOrder } from '../../../shared/scan-rules'
 import { mergeVariantLists, withUpscaledVariant } from '../../../shared/variants'
@@ -194,7 +194,7 @@ export interface RescanOptions {
 
 /** Merge a fresh scan with cached page metadata, matching by file name (or external path). */
 function mergeChapters(old: Chapter[], found: ScanResult, options: RescanOptions = {}): Chapter[] {
-  const scan = { ...found, chapters: keepChapterKeys(old, found.chapters, found.rootPath) }
+  const scan = { ...found, chapters: keepChapterKeys(old, withoutEditions(old, found.chapters, found.rootPath), found.rootPath) }
   const byFile = new Map<string, { pageCount?: number; widePages?: number[] }>()
   const byExternal = new Map<string, { pageCount?: number; widePages?: number[] }>()
   /** The chapter itself: by its file, or by its number when the file was renamed. */
@@ -594,7 +594,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         return { added: 0, removed: 0 }
       }
       const oldFiles = new Set(before?.chapters.map((c) => c.file) ?? [])
-      const newFiles = new Set(scan.chapters.map((c) => c.file))
+      const newFiles = new Set(withoutEditions(before?.chapters ?? [], scan.chapters, scan.rootPath).map((c) => c.file))
       const dropVariantNames = [
         ...(before?.editions ?? []).map((edition) => edition.name),
         ...(options?.dropVariantNames ?? [])

@@ -58,6 +58,16 @@ export function keepChapterKeys(old: readonly Pick<Chapter, 'key' | 'file' | 'ab
   })
 }
 
+/**
+ * A second copy of a chapter ("[Group B] Chapter 1.cbz") came in as an edition of it (download-import.ts). When the
+ * folder is read again it stays one, as long as the chapter itself is still there.
+ */
+export function withoutEditions(old: readonly Pick<Chapter, 'file' | 'absolutePath' | 'kind' | 'variants'>[], fresh: ScannedChapter[], root: string): ScannedChapter[] {
+  const there = new Set(fresh.map((chapter) => placeOf(root, chapter)))
+  const copies = new Set(old.flatMap((chapter) => (there.has(placeOf(root, chapter)) ? chapter.variants.map((variant) => placeOf(root, variant)) : [])))
+  return copies.size ? fresh.filter((chapter) => !copies.has(placeOf(root, chapter))) : fresh
+}
+
 /* ---------- novels: every book is a volume ---------- */
 
 /** The chapters of each book by where the book lies, in the order of the list. */
