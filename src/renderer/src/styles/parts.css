@@ -42,6 +42,8 @@
 .work-blank.is-printed { align-content: center; padding: var(--s4); color: var(--text); font-size: var(--t-head); line-height: 1.2; text-align: center; overflow-wrap: anywhere; }
 .work:hover .work-cover { transform: translateY(-6px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)); transition-duration: var(--quick); box-shadow: 0 22px 34px var(--shadow); }
 .work-name { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; font: 600 var(--t-plate)/1.35 var(--font); }
+/* Room for the tails of Arabic letters, which were cut off; nothing around it moves. */
+.work-name, .card-meta { padding-block-end: 2px; margin-block-end: -2px; }
 .work > .mark { position: absolute; z-index: 1; inset: var(--s2) auto auto var(--s2); max-width: calc(100% - 16px); }
 .work.is-first, .bone-work.is-first { grid-area: span 2 / span 2; }
 .work.is-first .work-cover { flex: 1; aspect-ratio: auto; border-radius: var(--r-hold); }
