@@ -111,6 +111,8 @@ export const FOLDERS: NamedFolder[] = [
   { what: 'Arabic letters glued to it', folder: 'مانجا', ...count(12, (n) => `ناروتو${n}.pdf`) },
   { what: 'a language glued to it', folder: 'Jujutsu', ...count(12, (n) => `${n}ar.pdf`) },
   { what: 'halves with a dash', folder: 'Berserk', files: ['12.cbz', '12-5.cbz', '13.cbz'], numbers: [12, 12.5, 13] },
+  { what: 'halves of the first chapters, as sites write them', folder: 'Reborn', files: ['chapter-1.cbz', 'chapter-1-5.cbz', 'chapter-2.cbz', 'chapter-3.cbz', 'chapter-10.cbz', 'chapter-10-1.cbz'], numbers: [1, 1.5, 2, 3, 10, 10.1] },
+  { what: 'the same without a word', folder: 'Reborn', files: ['1.cbz', '1-5.cbz', '2.cbz', '3.cbz'], numbers: [1, 1.5, 2, 3] },
   { what: 'small ranges', folder: 'Berserk', files: ['1-5.pdf', '6-9.pdf', '10-15.pdf'], numbers: [1, 6, 10] },
   { what: 'volume and chapter with a dash', folder: 'Berserk', files: ['1-1.cbz', '1-2.cbz', '1-10.cbz', '2-1.cbz', '2-2.cbz'], numbers: [1, 1, 1, 2, 2] },
   { what: 'a volume in front, no word for the chapter', folder: 'Naruto', files: ['Vol. 1 - 1.cbz', 'Vol. 1 - 2.cbz', 'Vol. 2 - 3.cbz', 'Vol. 2 - 4.cbz'], numbers: [1, 2, 3, 4] },

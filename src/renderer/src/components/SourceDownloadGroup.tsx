@@ -19,8 +19,14 @@ const STATUS_LABEL: Record<DownloadStatus, string> = {
   error: 'Failed'
 }
 
+const WAITS_FOR: Record<NonNullable<SourceDownloadJobState['waitsFor']>, string> = {
+  answer: 'No answer from the site. It is tried again by itself.',
+  pause: 'The site asked for a pause. After it this goes on by itself.'
+}
+
 /** The small line under a chapter title. */
 function detailText(job: SourceDownloadJobState, queuePosition: number | undefined): string {
+  if (job.waitsFor) return WAITS_FOR[job.waitsFor]
   if (job.status === 'queued') return queuePosition === 1 ? 'Next in line' : `Waiting · #${queuePosition ?? '?'} in line`
   if (job.status === 'running') {
     return job.pagesTotal

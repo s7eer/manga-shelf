@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { countKinds, countShelves, isOn, kindThatExists, sortWorks } from '../src/renderer/src/library/arrange-works'
-import { findWorks, foldName, mistakesToStart, soundOf } from '../src/renderer/src/library/find-works'
+import { findWorks } from '../src/renderer/src/library/find-works'
+import { foldName, isInName, mistakesToStart, soundOf } from '../src/shared/typed-name'
 import { markEntries } from '../src/renderer/src/library/mark-entries'
 import { factsOf, namesOf, partName, realVolume, sizeOfWork } from '../src/renderer/src/library/work-facts'
 import { emptyLibrary, type Chapter, type Library, type Series } from '../src/shared/types'
@@ -201,8 +202,60 @@ describe('finding a work', () => {
     expect(hear('x')).toEqual(['Choujin X', 'Hunter x Hunter'])
   })
 
+  it('in a long list by the name that is really heard, and not by the most famous one that sounds a little like it', () => {
+    const famous = (title: string, ...synonyms: string[]) => work(title, { anilist: { title, synonyms } as unknown as Series['anilist'] })
+    const many = [famous('Attack on Titan', 'Útok titánů', 'Titaanien sota'), famous('The Fragrant Flower Blooms With Dignity'), famous('Made in Abyss'), famous('The Guy She Was Interested In', 'A pessoa em quem eu estava interessada não era homem'),
+      famous('One Piece'), famous('Welcome to Demon School! Iruma-kun'), famous('Lookism'), famous('Overgeared'), famous("So I'm a Spider, So What?"), famous('Chained Soldier', 'Slave of the Special Defenders'), famous('SSS-Class Revival Hunter'),
+      famous('Hunter x Hunter'), famous('Bocchi the Rock! Another Story'), famous('Solo Max-Level Newbie'), famous('Solo Leveling')]
+    const hear = (query: string) => findWorks(many, query, namesOf).map(({ title }) => title)
+    expect(hear('ون بيس')).toEqual(['One Piece'])
+    expect(hear('اوفرجيرد')).toEqual(['Overgeared'])
+    expect(hear('سبايدر')).toEqual(["So I'm a Spider, So What?"])
+    expect(hear('لوكيزم')).toEqual(['Lookism'])
+    expect(hear('هنتر')).toEqual(['Hunter x Hunter', 'SSS-Class Revival Hunter'])
+    expect(hear('سولو')).toEqual(['Solo Leveling', 'Solo Max-Level Newbie'])
+    // With a mistake it is still found, when nothing else is called that.
+    expect(hear('اوفرجيرت')).toContain('Overgeared')
+  })
+
+  const names = (list: [title: string, ...others: string[]][], query: string, fame?: Record<string, number>) => findWorks(list, query, (one) => one, fame && (([title]) => fame[title] ?? 0)).map(([title]) => title)
+  it('hears the long vowels that Arabic writes', () => {
+    expect(names([['Slam Dunk'], ['That Time I Got Reincarnated as a Slime']], 'سلايم')).toEqual(['That Time I Got Reincarnated as a Slime', 'Slam Dunk'])
+    expect(names([['Look Back'], ['Pick Me Up'], ['Martial Peak'], ['Hanma Baki']], 'باكي')[0]).toBe('Hanma Baki')
+    expect(names([['Look Back'], ['Pick Me Up'], ['Nano Machine'], ['BECK']], 'باكي')).toEqual(['Look Back'])
+    expect(names([['Kaiju No.8'], ['Tokyo Ghoul: Jack'], ["JoJo's Bizarre Adventure"]], 'جوجو')[0]).toBe("JoJo's Bizarre Adventure")
+    expect(names([['Kaiju No.8'], ['Kingdom']], 'كايجو رقم 8')).toEqual(['Kaiju No.8'])
+    expect(names([['One-Punch Man'], ['Chainsaw Man']], 'وان بنش مان')).toEqual(['One-Punch Man'])
+    expect(names([['[Oshi no Ko]'], ['Ao Ashi']], 'اوشي نو كو')).toEqual(['[Oshi no Ko]'])
+  })
+  it('takes a name that is heard as a whole before one that only holds the word', () => {
+    expect(names([['Boruto: Naruto Next Generations', 'بوروتو: ناروتو الجيل التالي'], ['Naruto Pilot'], ['Naruto']], 'ناروتو')[0]).toBe('Naruto')
+    expect(names([['Slam Dunk', 'سلام دانك'], ['Dandadan']], 'دان دا دان')[0]).toBe('Dandadan')
+  })
+  it('brings no strangers for a short word or for letters that only meet by chance', () => {
+    expect(names([['The Rising of the Shield Hero', 'Tate no Yuusha no Nariagari']], 'tbate')).toEqual([])
+    expect(names([['Attack on Titan', 'AoT'], ['Ao to Orange'], ['Komi Can’t Communicate', 'Komi - Nữ thần sợ giao tiếp']], 'aot')).toEqual(['Attack on Titan'])
+    expect(names([['Witch Hat Atelier', 'Ateliér špičatých klobouků'], ['All You Need Is Kill', 'All You Need Is Kill - Stačí jen zabíjet']], 'سبعة خطايا')).toEqual([])
+    expect(names([['Maid-sama!', 'Class President is a Maid!']], 'قهوة الصباح ٩٩')).toEqual([])
+    // Small mistakes in short words are found all the same.
+    expect(['one peice', 'tokyo gohul', 'vinland sagga', 'blech'].map((query) => names([['One Piece'], ['Tokyo Ghoul'], ['Vinland Saga'], ['Bleach']], query))).toEqual([['One Piece'], ['Tokyo Ghoul'], ['Vinland Saga'], ['Bleach']])
+  })
+  it('counts how famous a work is where that is known, but not more than its name', () => {
+    const readers = { 'Boku no Hero': 1241, 'My Hero Academia': 180_748, 'Hwasanjeonsaeng': 14_768, 'Return of the Blossoming Blade': 48_544, orange: 39_935, 'Ao to Orange': 60_000 }
+    expect(names([['Boku no Hero'], ['My Hero Academia', 'Boku no Hero Academia']], 'boku no hero', readers)[0]).toBe('My Hero Academia')
+    expect(names([['Hwasanjeonsaeng', 'Mount Hua Rebirth'], ['Return of the Blossoming Blade', 'Return of the Mount Hua Sect']], 'mount hua', readers)[0]).toBe('Return of the Blossoming Blade')
+    expect(names([['Ao to Orange'], ['orange']], 'orange', readers)[0]).toBe('orange')
+  })
+  it('does not mind a word for what it is behind the name', () => {
+    expect(['solo leveling manhwa', 'one piece novel', 'solo leveling chapter 180', 'solo leveling season 2', 'سولو ليفلينج مانهوا', 'ون بيس الفصل 1100'].map((query) => find(query)[0])).toEqual(['Solo Leveling', 'One Piece', 'Solo Leveling', 'Solo Leveling', 'Solo Leveling', 'One Piece'])
+    expect(names([['Manga'], ['The Novel’s Extra']], 'manga')).toEqual(['Manga'])
+    expect(names([['Manga'], ['The Novel’s Extra']], "the novel's extra")).toEqual(['The Novel’s Extra'])
+  })
+
   it('reads Arabic letters that are written in several ways as one', () => {
     expect(find('طريق الفضه')).toEqual(['طريق الفضة'])
+    // A Persian keyboard has a ی and a ک of its own.
+    expect(foldName('اوشی نو کو')).toBe(foldName('اوشي نو كو'))
     expect(foldName('أُسْطُورَة ١٢')).toBe('اسطوره 12')
   })
 
@@ -215,6 +268,18 @@ describe('finding a work', () => {
     expect(findWorks(two, 'tokyo ghoul', namesOf).map(({ title }) => title)).toEqual(['Tokyo Ghoul', 'Tokyo Ghoul:re', 'Ghost Tokyo Ghoul'])
   })
 
+  it('knows whether a name holds everything that was typed', () => {
+    expect(['هنتر', 'هجوم العمالقه', 'برج الاله', 'one pice'].map((typed, at) => isInName(typed, ['هنتر x هنتر', 'هجوم العمالقة', 'برج الإله', 'One Piece'][at]))).toEqual([true, true, true, true])
+    expect(['قهوة الصباح', 'قاتل الشياطين', '', '؟'].map((typed) => isInName(typed, 'قهوة و فانيليا، قاتل العفاريت'))).toEqual([false, false, false, false])
+  })
+  it('by a single sign, where one is a word', () => {
+    const cats = [work('月と猫'), work('Monthly Girls'), work('나무')]
+    expect(findWorks(cats, '猫', namesOf).map(({ title }) => title)).toEqual(['月と猫'])
+    expect(findWorks(cats, '무', namesOf).map(({ title }) => title)).toEqual(['나무'])
+    // One Latin letter still finds only names with a word that begins with it.
+    expect(findWorks(cats, 'g', namesOf).map(({ title }) => title)).toEqual(['Monthly Girls'])
+    expect(findWorks(cats, 'y', namesOf)).toEqual([])
+  })
   it('counts mistakes only up to where somebody has typed', () => {
     expect(mistakesToStart('bers', 'berserk')).toBe(0)
     expect(mistakesToStart('besr', 'berserk')).toBe(1)

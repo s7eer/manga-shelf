@@ -7,8 +7,12 @@ export const CHAPTER_FILE = /^ch(\d+(?:\.\d+)?)(?:-(.+))?\.pdf$/i
 /** The same rule applied to a name stem (file name without extension, or a folder name). */
 export const CHAPTER_STEM = /^ch(\d+(?:\.\d+)?)(?:-(.+))?$/i
 
-/** Image files a folder or archive chapter can contain. */
-export const IMAGE_FILE = /\.(?:jpe?g|png|webp|gif|avif)$/i
+/** Image files a folder or archive chapter can contain. ".jfif" and ".jpe" are ordinary JPEGs, as some browsers and programs save them. */
+export const IMAGE_FILE = /\.(?:jpe?g|jfif|jpe|png|webp|gif|avif|bmp)$/i
+/** Pictures that cannot be shown. A folder with nothing else in it is a chapter somebody would miss. */
+export const OTHER_PICTURE = /\.(?:tiff?|heic|heif|jxl|jp2|psd)$/i
+/** The ending of a picture as every program knows it. */
+export const plainEnding = (ending: string): string => (/^\.(?:jpe?g|jfif|jpe)$/i.test(ending) ? '.jpg' : ending.toLowerCase())
 /** Archives of pictures. What is inside is judged by the first bytes, never by the name (main/archive.ts). */
 export const ARCHIVE_FILE = /\.(?:cbz|zip|cbr|rar|cb7|7z|cbt|tar)$/i
 /** Everything that is opened page by page like an archive: also an EPUB whose pages are pictures. */
@@ -240,6 +244,11 @@ function readTogether(entries: ChapterEntry[], series: string): Named[] {
   for (const beside of folders.values()) {
     const counters = countersOf(beside.map(({ entry, read }) => ({ name: withoutEnding(entry.name, entry.kind), read })))
     beside.forEach((item, index) => { if (counters[index] !== undefined) item.read = readPath(item.name, item.entry.kind, series, counters[index]) })
+    for (const item of beside) {
+      const { number, half } = item.read
+      // Alone "chapter-1-5" is a range. Beside "chapter-1" it is what came between that one and the next.
+      if (half && beside.some(({ read }) => read.number === number && !read.half && !read.special)) item.read = { ...item.read, number: Number(`${number}.${half}`) }
+    }
     keepOrderOfNames(beside)
   }
   for (const item of all) item.number = item.read.number ?? (isWholeVolume(item.read) ? item.read.volume! : Number.NaN)

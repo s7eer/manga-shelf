@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { isNovel } from '../../../shared/kinds'
 import { newCount } from '../../../shared/news'
+import { isOfText } from '../../../shared/novel'
 import { inSentence, nextUp, nextUpWords, type NextUp } from '../../../shared/next-up'
 import { chapterRangeLabel, type Volume } from '../../../shared/volumes'
 import type { Series } from '../../../shared/types'
@@ -50,9 +51,11 @@ function readAction(series: Series, volume: Volume, here: NextUp | null, read: R
 export function SeriesView({ seriesId, volumeNumber }: { seriesId: string; volumeNumber?: number }) {
   const { library } = useLibrary()
   const series = library.series.find((entry) => entry.id === seriesId)
+  const folder = series && !series.web && hasBackend() ? series.rootPath : null
+  useEffect(() => { if (folder) window.mangaShelf.lookIntoFolder(folder) }, [folder])
   if (!series) return <p className="micro">This series is no longer in your library.</p>
   // A work made of text has a page of its own.
-  if (series.chapters.some((chapter) => chapter.kind === 'text')) return <NovelWork seriesId={series.id} />
+  if (isOfText(series)) return <NovelWork seriesId={series.id} />
   return <SeriesPage series={series} volumeNumber={volumeNumber} />
 }
 
@@ -91,9 +94,9 @@ function SeriesPage({ series, volumeNumber }: { series: Series; volumeNumber?: n
 
   /** Remember the volume on this history entry, so Back from the reader lands on it. */
   const choose = (number: number) => { setError(''); replace({ name: 'shelf', seriesId: series.id, volume: number }) }
-  const openChapter = (chapterKey: string, page: number, variant: string | null, focusKey: string) => {
+  const openChapter = (chapterKey: string, page: number, variant: string | null, focusKey: string, share?: number) => {
     if (volume) replace({ name: 'shelf', seriesId: series.id, volume: volume.number })
-    navigate(readRoute(series, chapterKey, page, variant), { focusKey })
+    navigate(readRoute(series, chapterKey, page, variant, share), { focusKey })
   }
 
   const guard = async (work: () => Promise<void>, describe: (cause: unknown) => string) => {

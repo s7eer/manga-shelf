@@ -1,7 +1,7 @@
-import { orderChapters, orderOf, type OrderedChapter, type OrderOptions } from './chapter-order'
+import { orderChapters, orderOf, unlocked, type OrderedChapter, type OrderOptions } from './chapter-order'
 import { isEditionName } from './editions'
 import type { SourceChapter, SourceId, SourceMangaDetails } from './sources'
-import type { Chapter, Series } from './types'
+import type { Chapter, Progress, Series } from './types'
 
 /**
  * A work read straight from a site, kept in the library like any other series.
@@ -20,10 +20,16 @@ export interface WebOrigin {
   checkedAt: number
   /** The site says it is finished: looked at rarely. */
   completed?: boolean
+  /** When it was taken off Home (ms). Its place, marks and bookmarks stay, and it is there again once it is read on. */
+  offHomeAt?: number
 }
 
 /** Series the reader put (or left) on the shelf: everything but works that were only opened. */
 export const isShelved = (series: Pick<Series, 'web'>): boolean => !series.web || series.web.shelved
+
+/** Taken off Home, and not read since. Only for works that are not on the shelf: those are removed in their settings. */
+export const isOffHome = (series: Pick<Series, 'web'>, place: Pick<Progress, 'updatedAt'> | undefined): boolean =>
+  !isShelved(series) && (series.web?.offHomeAt ?? 0) > (place?.updatedAt ?? 0)
 
 /** The site's list as oldest-first (see chapter-order.ts). */
 export const oldestFirst = (chapters: SourceChapter[]): SourceChapter[] => orderOf(chapters).map((entry) => entry.chapter)
@@ -36,7 +42,7 @@ const labelOf = ({ chapter, shared }: OrderedChapter, novel: boolean): string =>
 }
 
 /** A site's chapters as library chapters, oldest first. A chapter listed twice (two uploads) counts once. */
-export function webChapters(chapters: SourceChapter[], options: OrderOptions = {}): Chapter[] {
+export function webChapters(chapters: readonly SourceChapter[], options: OrderOptions = {}): Chapter[] {
   const { novel = false } = options
   return orderChapters(chapters, options).map((entry) => ({
     key: entry.key,
@@ -113,13 +119,14 @@ function putBack(chapters: Chapter[], old: Chapter[], staying: Chapter[]): Chapt
  * keys are kept, and so is the reader's place. `added` names what is new: what came
  * after the last chapter known before. Older ones that were missing are filled in
  * without calling them new. A list that lost most of its chapters is a site in
- * trouble, not news: the old one stays.
+ * trouble, not news: the old one stays. A locked chapter comes on the day it opens.
  */
 export function mergeWebChapters(old: Chapter[], fresh: SourceChapter[], options: MergeOptions = {}): { chapters: Chapter[]; added: string[] } {
-  const next = webChapters(fresh, { novel: options.novel, known: new Map(old.map((chapter) => [chapter.file, chapter.key])) })
+  const next = webChapters(unlocked(fresh), { novel: options.novel, known: new Map(old.map((chapter) => [chapter.file, chapter.key])) })
   // A site with many languages is read in one of them now: its list is shorter for a good reason.
   const oneLanguage = fresh.some((chapter) => chapter.language)
-  if (!next.length || (next.length < old.length / 2 && !oneLanguage)) return { chapters: old, added: [] }
+  const listed = next.length + fresh.filter((chapter) => chapter.locked).length
+  if (!next.length || (listed < old.length / 2 && !oneLanguage)) return { chapters: old, added: [] }
   const before = new Map(old.map((chapter) => [chapter.key, chapter]))
   const found = next.map((chapter) => keepKnown(chapter, before.get(chapter.key)))
   const chapters = putBack(found, old, chaptersThatStay(old, new Set(found.map((chapter) => chapter.key)), oneLanguage, options))

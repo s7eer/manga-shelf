@@ -133,8 +133,7 @@ export function useArt(series: Series | null, cover: string | null): Art | null 
 }
 
 /** The candidate that has one of the work's names. A name that only looks alike would hang a stranger's picture there. */
-function sameWork(series: Series, candidates: readonly AniListMedia[]): AniListMedia | AniListMetadata | null {
-  const names = namesOf(series)
+export function sameWork(names: readonly string[], candidates: readonly AniListMedia[]): AniListMedia | AniListMetadata | null {
   return candidates.find((media) => [media.title, media.romaji, media.english, media.native, ...media.synonyms].some((name) => !!name && nameMatches(name, ...names))) ?? null
 }
 
@@ -172,7 +171,7 @@ export function useMissingArt(works: readonly Series[]): void {
         const found = await window.mangaShelf.lookupAniList({ title: lookupTitle(series), chapterNumbers: lookupNumbers(series) }).catch(() => null)
         // No answer is no answer: asked again the next time.
         if (!found?.ok) return
-        const media = found.value.match ?? sameWork(series, found.value.candidates)
+        const media = found.value.match ?? sameWork(namesOf(series), found.value.candidates)
         const more = media && (media.more ?? await window.mangaShelf.getAniListMore([media.id]).then((answer) => (answer.ok ? answer.value[String(media.id)] : null), () => null))
         keep({ works: { [series.id]: { banner: more?.bannerUrl ?? null, at: Date.now() } } })
       }

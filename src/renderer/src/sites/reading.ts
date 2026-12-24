@@ -4,6 +4,7 @@ import { isNovel } from '../../../shared/kinds'
 import type { Chapter, Progress, Series } from '../../../shared/types'
 import { nextUp, type NextUp } from '../../../shared/next-up'
 import { nameKey } from '../../../shared/title-key'
+import { isOffHome } from '../../../shared/web-series'
 import { useLibrary } from '../state/library'
 
 export interface Reading {
@@ -30,6 +31,6 @@ export function useReading(): { of(title: string, novel?: boolean): Reading | un
       const key = nameKey(entry.series.title) && workName(entry.series.title, isNovel(entry.series))
       if (key && !byName.has(key)) byName.set(key, entry)
     }
-    return { of: (title: string, novel = false) => byName.get(workName(title, novel)), onSites: all.filter((entry) => entry.series.web) }
+    return { of: (title: string, novel = false) => byName.get(workName(title, novel)), onSites: all.filter((entry) => entry.series.web && !isOffHome(entry.series, entry.progress)) }
   }, [library.series, library.progress, library.read])
 }

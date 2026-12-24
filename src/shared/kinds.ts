@@ -68,13 +68,19 @@ export const readsAsStrip = (series: KindFields & Pick<Series, 'anilist'>): bool
 
 const WORDS: [RegExp, WorkKind][] = [
   [/\b(?:light|web)?[\s-]?novels?\b|رواي[ةه]|روايات/i, 'novel'],
-  [/\bmanhwa\b|\bwebtoons?\b|\bkorean?\b|مانهوا|ويب\s?تون|كوري/i, 'manhwa'],
+  [/\bmanhwa\b|\bwebtoons?\b|\bkorean?\b|مانهوا|ويب[\s-]?تون|كوري/i, 'manhwa'],
   [/\bmanhua\b|\bchinese\b|مانها(?!وا)|صيني/i, 'manhua'],
   [/\bmanga\b|\bjapanese\b|مانجا|مانغا|ياباني/i, 'manga']
 ]
 
 /** The kind named in a site's own label ("النوع: مانهوا", "Type: Manhua"), or null. */
 export const kindFromWords = (label: string): WorkKind | null => WORDS.find(([word]) => word.test(label))?.[1] ?? null
+
+/** The one kind of comic these words name; null when it is none or several, as in a menu. A manga of a novel is tagged as one too, so that word is passed over. */
+export function comicKindIn(words: string): WorkKind | null {
+  const named = WORDS.filter(([word, kind]) => kind !== 'novel' && word.test(words))
+  return named.length === 1 ? named[0][1] : null
+}
 
 /**
  * What a site's word is worth. Many sites write "manga" on everything, so that

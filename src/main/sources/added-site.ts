@@ -7,7 +7,7 @@ import type { NovelText } from '../../shared/novel'
 import { LookupError } from '../lookup'
 import { BaseConnector, pageSizes, type SourceConnectorOptions } from './base'
 import { textOnPage } from './novel-text'
-import { chapterListPages, findChapters, findDetails, findWorks, isHumanCheck, missingChapters, readPages } from './structure'
+import { chapterListPages, findChapters, findDetails, findWorks, isHumanCheck, leadsBack, missingChapters, readPages } from './structure'
 import type { PagePurpose, SiteDefinition } from '../../shared/sites'
 import type { SourceChapter, SourceChapterPages, SourceInfo, SourceListing, SourceMangaDetails, SourceMangaSummary } from '../../shared/sources'
 
@@ -19,11 +19,15 @@ export interface AddedSiteOptions extends SourceConnectorOptions {
 }
 
 const MAX_LIST_PAGES = 80
+/** Works shown at a time where a site has all of them on one page. */
+const AT_ONCE = 40
 
 export class AddedSiteConnector extends BaseConnector {
   readonly info: SourceInfo
   readonly imageHostSuffixes: string[]
   private readonly render?: PageRenderer
+  /** Chapters that were locked when their work was read last. */
+  private readonly locked = new Set<string>()
   constructor(readonly site: SiteDefinition, options: AddedSiteOptions) {
     const base = site.baseUrl.replace(/\/+$/, '')
     super({
@@ -54,18 +58,22 @@ export class AddedSiteConnector extends BaseConnector {
     return html
   }
 
-  listUrl(page: number): string | null {
-    const { list, firstPage = 1 } = this.site.recipe
-    if (!list) return page === 1 ? new URL(this.site.recipe.home ?? '/', `${this.base}/`).href : null
-    return new URL(list.replace('{n}', String(page - 1 + firstPage)), `${this.base}/`).href
+  private at(path: string): string {
+    return new URL(path, `${this.base}/`).href
   }
 
   async browse(page: number): Promise<SourceListing> {
     const wanted = Number.isFinite(page) && page >= 1 ? Math.floor(page) : 1
-    const url = this.listUrl(wanted)
-    if (!url) return { items: [], hasMore: false, page: wanted }
-    const items = this.summaries(await this.page(url, 'list'), url)
-    return { items, hasMore: this.site.recipe.list !== null && items.length >= 6, page: wanted }
+    const { list, home = '/', newest, firstPage = 1 } = this.site.recipe
+    if (list && !(newest && wanted === 1)) {
+      const url = this.at(list.replace('{n}', String(wanted - (newest ? 2 : 1) + firstPage)))
+      const items = this.summaries(await this.page(url, 'list'), url)
+      return { items, hasMore: items.length >= 6, page: wanted }
+    }
+    const html = await this.page(this.at(home), 'list')
+    const all = this.summaries(newest ? html.slice(Math.max(0, html.lastIndexOf(newest))) : html, this.at(home))
+    // The catalog goes on where the newest end; without one the rest of this page does.
+    return list ? { items: all, hasMore: true, page: 1 } : { items: all.slice((wanted - 1) * AT_ONCE, wanted * AT_ONCE), hasMore: all.length > wanted * AT_ONCE, page: wanted }
   }
 
   async search(query: string): Promise<SourceListing> {
@@ -84,8 +92,14 @@ export class AddedSiteConnector extends BaseConnector {
 
   private summaries(html: string, url: string): SourceMangaSummary[] {
     return (findWorks(html, url, this.site.recipe.works)?.works ?? []).map((work) => ({
-      sourceId: this.info.id, url: work.url, title: work.title, thumbnail: work.cover, latestChapter: null, ...this.kind
+      sourceId: this.info.id, url: work.url, title: work.title, thumbnail: this.fullCover(work.cover), latestChapter: null, ...this.kind
     }))
+  }
+
+  /** The cover a tiny copy was made of. A moving one stays tiny: the real one can have fifty megabytes. */
+  private fullCover(cover: string | null): string | null {
+    const { tiny } = this.site.recipe
+    return tiny && cover && !/\.gif(?:$|\?)/i.test(cover) ? cover.replace(`/${tiny}`, '/') : cover
   }
 
   async details(mangaUrl: string): Promise<SourceMangaDetails> {
@@ -93,10 +107,11 @@ export class AddedSiteConnector extends BaseConnector {
     const found = findDetails(html, mangaUrl)
     if (!found.title) throw new LookupError('not-found')
     const chapters = await this.allChapters(html, mangaUrl)
+    for (const chapter of chapters) if (chapter.locked) this.locked.add(chapter.url); else this.locked.delete(chapter.url)
     return {
       sourceId: this.info.id, url: mangaUrl, title: found.title, thumbnail: found.cover,
       latestChapter: chapters[0]?.title ?? null, description: found.description, author: found.author,
-      artist: null, genres: found.genres, status: found.status, chapters, ...this.kind
+      artist: null, genres: found.genres, status: found.status, chapters, ...(found.kind ? { kind: found.kind } : {}), ...this.kind
     }
   }
 
@@ -158,7 +173,9 @@ export class AddedSiteConnector extends BaseConnector {
   }
 
   async chapterPages(chapterUrl: string): Promise<SourceChapterPages> {
-    const found = readPages(await this.page(chapterUrl, 'chapter'), chapterUrl)
+    const html = await this.page(chapterUrl, 'chapter')
+    const found = readPages(html, chapterUrl)
+    if (this.locked.has(chapterUrl) && (!found.images.length || leadsBack(html, chapterUrl))) throw new LookupError('locked')
     if (!this.render || this.site.recipe.render.includes('chapter') || (!found.partial && found.images.length >= 3)) return { chapterUrl, images: found.images, ...pageSizes(found.sizes) }
     // Some images load only while reading: let the hidden browser read to the end.
     const complete = readPages(await this.page(chapterUrl, 'chapter', true), chapterUrl)

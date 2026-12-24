@@ -1,7 +1,7 @@
 /** The rules of the front page of the day: names, numbers, sizes, days and what is new. */
 import { describe, expect, it } from 'vitest'
 import type { Chapter, Library, Series } from '../src/shared/types'
-import { clockOf, closedAt, dayOf, daysAgo, frontRow, hasCorner, inkOf, nearness, setName, shortNumber, shortTitle, wallOf, widthOf } from '../src/renderer/src/home/day-page'
+import { clockOf, closedAt, coverShape, dayOf, daysAgo, frontRow, hasCorner, inkOf, nearness, printedName, setName, shortNumber, shortTitle, wallOf, widthOf } from '../src/renderer/src/home/day-page'
 import { sideOf, sidesOf } from '../src/renderer/src/home/framing'
 import { homeNews, isOpenNow } from '../src/renderer/src/home/home-news'
 import { lookByEye, lookFor } from '../src/renderer/src/home/looks'
@@ -29,6 +29,18 @@ describe('the name in front', () => {
     const long = setName('word '.repeat(40), 560, 190, 120)
     expect(long.lines.join(' ').endsWith('…')).toBe(true)
     expect(setName(' ', 560, 190, 120).lines).toHaveLength(1)
+  })
+  it('breaks a name without spaces between its words, and stands as large as one with them', () => {
+    const name = '月の下で猫と暮らすことになった元騎士の静かな日常と長い旅の記録について'
+    const set = setName(name, 475, 135, 97)
+    expect(set.lines.length).toBeGreaterThan(1)
+    expect(set.lines.join('')).toBe(name)
+    expect(set.size).toBeGreaterThan(20)
+    expect(set.wide).toBeLessThanOrEqual(475.5)
+    // Signs that close stay with what they close, and those that open go along with what follows.
+    for (const line of setName('転生したら「スライム」だった件、そして旅は続く。', 300, 200, 97).lines) expect(line).not.toMatch(/^[」、。]|「$/)
+    // Two scripts in one name: the space between them stays where it is not at the end of a line.
+    expect(setName('転スラ Silver Road', 900, 60, 50).lines).toEqual(['転スラ Silver Road'])
   })
   it('knows the part of a long story by its own name, and touches no other', () => {
     expect(shortTitle("JoJo's Bizarre Adventure - Part 8 - Jojolion")).toBe('Jojolion')
@@ -70,6 +82,19 @@ describe('two books on one line', () => {
       expect(left.flip && !right.flip, `faces at ${a} and ${b}`).toBe(false)
     }
   })
+  it('nor have three in a row, and a face is only covered where nothing else goes', () => {
+    for (let a = 5; a < 100; a += 10) for (let b = 5; b < 100; b += 10) for (let c = 5; c < 100; c += 10) {
+      const row = sidesOf(place(a, 0.58, 3), place(b, 0.42, 2), place(c, 0.6, 2)).map(({ flip }) => flip)
+      expect(row.some((flip, at) => flip && row[at + 1] === false), `faces at ${a}, ${b} and ${c}`).toBe(false)
+    }
+    // "73" and "48" were read as 7348: the left one can turn, the right one cannot.
+    const [left, right] = sidesOf({ seen: { x: 41, ratio: 4.75 }, size: { column: 'left', wide: 1, high: 0.2105, size: 0.287 }, black: 0.4565 }, { seen: { x: 85, ratio: 4.75 }, size: { column: 'right', wide: 1, high: 0.22, size: 0.288 }, black: 0.516 })
+    expect([left.flip, right.flip]).toEqual([false, false])
+  })
+  it('one without a number stands between two like a picture does', () => {
+    const row = sidesOf(place(20, 0.5, 3), { ...place(50, 0.4, 0), black: 0 }, place(80, 0.5, 2))
+    expect(row.map(({ flip }) => flip)).toEqual([sideOf({ x: 20, ratio: 4.75 }, 0.5, 0.168, 3 * 0.15 + 0.016).flip, sideOf({ x: 50, ratio: 4.75 }, 0.4, 0.168, 0).flip, sideOf({ x: 80, ratio: 4.75 }, 0.5, 0.168, 2 * 0.15 + 0.016).flip])
+  })
   it('the right one turns, and a book that is fine as it is stays', () => {
     expect(sidesOf(place(20, 0.58, 3), place(47, 0.42, 2)).map(({ flip }) => flip)).toEqual([true, true])
     expect(sidesOf(place(80, 0.58, 3), place(80, 0.42, 2)).map(({ flip }) => flip)).toEqual([false, false])
@@ -99,6 +124,23 @@ describe('the library', () => {
     expect(frontRow(Array(60).fill(0.5), 1500)).toBe(11)
     expect(frontRow([], 1500)).toBe(0)
   })
+  it('shows a cover in its own shape, but no double page and no piece of a strip', () => {
+    expect([coverShape(300, 450), coverShape(1127, 1600), coverShape(500, 900)].map((shape) => Number(shape.toFixed(2)))).toEqual([0.67, 0.7, 0.56])
+    expect(coverShape(900, 450)).toBe(0.8)
+    // The first picture of a manhwa was 15 covers high.
+    expect([coverShape(400, 6000), coverShape(400, 1700)]).toEqual([0.68, 0.68])
+  })
+  it('prints a name on a cover without a picture so that all of it is there, and no word is broken without need', () => {
+    for (const name of ['Overlord', "Omniscient Reader's Viewpoint", 'That Time I Got Reincarnated as a Slime', 'I Was Thrown Out of the Guild for Being Too Kind, So I Opened a Small Tea House at the End of the World', '月の下で猫と暮らすことになった元騎士の静かな日常']) {
+      const { size, lines } = printedName(name)
+      expect(lines.join(name.includes(' ') ? ' ' : ''), name).toBe(name)
+      expect(lines.length * size * 1.2, name).toBeLessThanOrEqual(1.47 - 0.1)
+      for (const line of lines) expect(widthOf(line) * size, line).toBeLessThanOrEqual(0.9)
+      expect(size, name).toBeGreaterThan(0.05)
+    }
+    // A name longer than a cover ends with a sign that there is more of it.
+    expect(printedName('word '.repeat(60)).lines.at(-1)).toMatch(/…$/)
+  })
   it('puts its name over the small covers only where it has room', () => {
     expect(hasCorner([1, 1, 0.5, 0.5, 0.5, 0.5], 1440, 56)).toBe(true)
     expect(hasCorner([1, 1, 1, 1, 0.5, 0.5, 0.5], 1440, 56)).toBe(false)
@@ -114,6 +156,11 @@ describe('days', () => {
     expect(closedAt(at(23, 22, 22), NOW)).toBe('You closed it yesterday at 22:22')
     expect(closedAt(at(21, 20, 45), NOW)).toBe('You closed it on Monday at 20:45')
     expect(closedAt(at(1, 9), NOW)).toBe('You closed it on 1 Dec')
+  })
+  it('say the year where a date could be taken for one of last month', () => {
+    const before = (days: number) => dayOf(NOW - days * 86_400_000, NOW)
+    expect([before(35), before(200), before(400)]).toEqual(['19 Nov', '7 Jun', '19 Nov 2025'])
+    expect(closedAt(NOW - 400 * 86_400_000, NOW)).toBe('You closed it on 19 Nov 2025')
   })
 })
 

@@ -18,8 +18,12 @@ export interface SiteRecipe {
   search: string | null
   /** One page that lists the whole catalog; searched by title when `search` is null. */
   index?: string
-  /** Path of the start page when it is not "/" ("/ar"). */
+  /** Path of the page that lists works when there is no `list`, or of the start page, where that is not "/" ("/ar", "/latest"). */
   home?: string
+  /** The words over the newest works on the start page, for a site whose catalog has another order. They come first, the catalog after them. */
+  newest?: string
+  /** What the file name of a tiny cover begins with; without it, it is the cover itself. */
+  tiny?: string
   /** First {n} (some sites count from 0). Absent = 1. */
   firstPage?: number
   /** Its chapters are text. */

@@ -31,11 +31,14 @@ import type { NovelArrival, NovelText, NovelTranslateReply, NovelTranslation } f
 import type { TranslatePrefs } from '../shared/translate-prefs'
 import type { ChapterTranslation, KnownName, TranslateReply, TranslationSample, TranslatorStatus } from '../shared/translate'
 import type { SiteCheck, SiteInfo, SiteStep, SiteStepState } from '../shared/sites'
+import type { CalendarSnapshot } from '../shared/calendar/api'
+import type { Reminder } from '../shared/calendar/reminders'
+import type { CalendarWork } from '../shared/calendar/work'
 import type { KnownSize, PictureSize, SavedChapter, SourceInfo, SourceListing, SourceMangaDetails, SourceChapterPages, SourceDownloadJobState } from '../shared/sources'
 
 const api: MangaShelfApi = {
   pickFolder: (purpose) => ipcRenderer.invoke('dialog:pick-folder', purpose) as Promise<string | null>,
-  scanFolder: (path, editions: EditionFolder[] = []) => ipcRenderer.invoke('library:scan', path, editions) as Promise<ScanResult>,
+  scanFolder: (path, editions: EditionFolder[] = [], novel = false) => ipcRenderer.invoke('library:scan', path, editions, novel) as Promise<ScanResult>,
   checkEditionFolders: (editions: EditionFolder[]) =>
     ipcRenderer.invoke('library:edition-status', editions) as Promise<EditionFolderStatus[]>,
   loadLibrary: () => ipcRenderer.invoke('library:load') as Promise<LoadResult>,
@@ -81,10 +84,11 @@ const api: MangaShelfApi = {
   openUpdateRelease: () => ipcRenderer.invoke('updates:open-release'),
   relaunch: () => ipcRenderer.send('app:relaunch'),
   onFolderChanged: (listener) => {
-    const handler = (_event: unknown, rootPath: string) => listener(rootPath)
+    const handler = (_event: unknown, rootPath: string, changed: string[]) => listener(rootPath, changed)
     ipcRenderer.on('library:folder-changed', handler)
     return () => ipcRenderer.removeListener('library:folder-changed', handler)
   },
+  lookIntoFolder: (rootPath) => ipcRenderer.send('library:look-into', rootPath),
   pickCoverImage: () => ipcRenderer.invoke('cover:pick-image') as Promise<string | null>,
   pickCoverFolder: () => ipcRenderer.invoke('cover:pick-folder') as Promise<string | null>,
   importCover: (seriesId, volume, path) => ipcRenderer.invoke('cover:import', seriesId, volume, path) as Promise<string>,
@@ -151,6 +155,30 @@ const api: MangaShelfApi = {
     const handler = (_event: unknown, state: AniListSyncState) => listener(state)
     ipcRenderer.on('anilist:sync', handler)
     return () => ipcRenderer.removeListener('anilist:sync', handler)
+  },
+  getCalendar: (own) => ipcRenderer.invoke('calendar:get', own) as Promise<CalendarSnapshot>,
+  lookAtCalendar: (wish) => ipcRenderer.invoke('calendar:look', wish) as Promise<void>,
+  onCalendar: (listener) => {
+    const handler = (_event: unknown, snapshot: CalendarSnapshot) => listener(snapshot)
+    ipcRenderer.on('calendar:changed', handler)
+    return () => ipcRenderer.removeListener('calendar:changed', handler)
+  },
+  getKnownWorks: () => ipcRenderer.invoke('calendar:known') as Promise<CalendarWork[]>,
+  findCalendarWorks: (words) => ipcRenderer.invoke('calendar:find', words) as Promise<LookupResult<number[]>>,
+  openCalendarPage: (url) => ipcRenderer.send('calendar:open-page', url),
+  getReminders: () => ipcRenderer.invoke('calendar:reminders') as Promise<Reminder[]>,
+  setReminder: (work, on) => ipcRenderer.invoke('calendar:remind', work, on) as Promise<Reminder[]>,
+  keepReminders: (changed) => ipcRenderer.invoke('calendar:keep-reminders', changed) as Promise<void>,
+  onReminders: (listener) => {
+    const handler = (_event: unknown, reminders: Reminder[]) => listener(reminders)
+    ipcRenderer.on('calendar:reminders-changed', handler)
+    return () => ipcRenderer.removeListener('calendar:reminders-changed', handler)
+  },
+  tellReminder: (news) => ipcRenderer.send('calendar:tell', news),
+  onReminderOpened: (listener) => {
+    const handler = (_event: unknown, ids: number[]) => listener(ids)
+    ipcRenderer.on('calendar:reminder-opened', handler)
+    return () => ipcRenderer.removeListener('calendar:reminder-opened', handler)
   },
   getUpscalerStatus: () => ipcRenderer.invoke('upscaler:status') as Promise<UpscalerStatus>,
   cancelUpscale: (id: string) => ipcRenderer.invoke('upscale:cancel', id) as Promise<boolean>,

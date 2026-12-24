@@ -13,6 +13,7 @@ import { SiteWorks } from '../sites/SiteWorks'
 import { forgetSite } from '../sites/site-pages'
 import { useAllSitesSearch } from '../state/all-sites'
 import { hasBackend, useLibrary } from '../state/library'
+import { useNav } from '../state/nav'
 import { useSourceList } from '../state/sources'
 
 /** Which sites the strip shows: those in one language, or the ones with novels. A site that has comics too shows its novels alone there. */
@@ -26,9 +27,10 @@ interface Shown { site: SourceId | null; group: Group | null; query: string; sco
 let last: Shown = { site: null, group: null, query: '', scope: 'all' }
 
 /** Sites: pick one to see what is new on it, or search all of them at once. */
-export function SourcesView({ initialSourceId }: { initialSourceId?: SourceId }) {
+export function SourcesView({ initialSourceId, find }: { initialSourceId?: SourceId; find?: string }) {
   const { sources } = useSourceList()
   const { moveFollowedSite } = useLibrary()
+  const { replace } = useNav()
   const reading = useReading()
   const found = useAllSitesSearch(sources)
   const [shown, setShown] = useState<Shown>(() => (initialSourceId && initialSourceId !== last.site ? { ...last, site: initialSourceId, group: null, query: '' } : last))
@@ -53,13 +55,20 @@ export function SourcesView({ initialSourceId }: { initialSourceId?: SourceId })
     if (sources.length > 0 && (!shown.site || (before.has(shown.site) && !listed.current.has(shown.site)))) change({ site: sources[0].id, group: null, query: '' })
   }, [shown.site, sources])
 
-  if (!hasBackend()) return <p className="boot-status">Sources need the desktop app.</p>
-
   const search = (query: string, scope: Scope) => {
     change({ query, scope })
     found.search(scope === 'all' ? query : '')
     window.scrollTo(0, 0)
   }
+  // Somebody came here with a name to look for. It is looked for once: coming back from a work, the page is as it was left.
+  useEffect(() => {
+    if (!find || !sources.length) return
+    replace({ name: 'sources' })
+    search(find, 'all')
+  }, [find, sources]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  if (!hasBackend()) return <p className="boot-status">Sources need the desktop app.</p>
+
   const choose = (site: SourceId) => change({ site, query: '', scope: sources.find((source) => source.id === site)?.hasSearch ? shown.scope : 'all' })
   const groups = GROUPS.filter((group) => sources.some(isIn(group)))
   const everywhere = shown.scope === 'all' && !!shown.query

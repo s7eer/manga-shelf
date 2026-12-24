@@ -3,6 +3,7 @@ import type { SourceChapter, SourceId, SourceMangaDetails } from '../../../share
 import type { Series } from '../../../shared/types'
 import { kindOf } from '../../../shared/kinds'
 import { nextUp, nextUpWords } from '../../../shared/next-up'
+import { unlocked } from '../../../shared/chapter-order'
 import { seenMarks } from '../../../shared/new-chapters'
 import { siteChapters } from '../../../shared/web-series'
 import { hasBackend, useLibrary } from '../state/library'
@@ -28,6 +29,15 @@ const fromLibrary = (series: Series): SourceMangaDetails => ({
   description: null, author: null, artist: null, genres: [], status: series.web!.completed ? 'completed' : 'unknown', chapters: siteChapters(series),
   kind: kindOf(series)
 })
+
+/** What is said over the chapters the library knows when their site will not give the work: it was taken down there, or the site was removed here. */
+const SILENT: Record<string, { title: string; others: string; chapters: string } | undefined> = {
+  'not-found': {
+    title: 'The site has no page for this work any more', others: '. The others may be on another site.',
+    chapters: 'These are the chapters your library knows. They may be on another site.'
+  },
+  'no-site': { title: 'Its site is missing here', others: '.', chapters: 'These are the chapters your library knows.' }
+}
 
 /** One work from a web source: details panel, follow toggle and its chapter list. */
 export function SourceMangaView({ sourceId, url }: { sourceId: SourceId; url: string }) {
@@ -75,6 +85,8 @@ export function SourceMangaView({ sourceId, url }: { sourceId: SourceId; url: st
   const kept = useMemo(() => (error && series?.chapters.length ? fromLibrary(series) : null), [error, series])
   const work = details ?? kept
   const ascending = useMemo(() => (work ? oldestFirst(work.chapters) : []), [work])
+  /** Without the ones the site keeps locked. */
+  const readable = useMemo(() => unlocked(ascending), [ascending])
   const saved = useSavedChapters(url)
   const inFolder = useFolderChapters(work)
   const onDisk = useMemo(() => (inFolder.size ? new Set([...saved, ...inFolder]) : saved), [saved, inFolder])
@@ -88,9 +100,9 @@ export function SourceMangaView({ sourceId, url }: { sourceId: SourceId; url: st
     return new Set(series?.chapters.flatMap((chapter) => (keys.has(chapter.key) ? [chapter.file] : [])))
   }, [series, library.read])
   const start = useMemo(() => {
-    const at = ascending.findIndex((chapter) => chapter.url === resume?.chapter.file)
-    return at < 0 ? null : (ascending.slice(at).find((chapter) => !read.has(chapter.url)) ?? ascending[ascending.length - 1]).url
-  }, [ascending, resume?.chapter.file, read])
+    const at = readable.findIndex((chapter) => chapter.url === resume?.chapter.file)
+    return at < 0 ? null : (readable.slice(at).find((chapter) => !read.has(chapter.url)) ?? readable[readable.length - 1]).url
+  }, [readable, resume?.chapter.file, read])
   const openWebChapter = useOpenWebChapter()
   const mark = useMarking(series?.id ?? '')
   const [menu, setMenu] = useState<{ url: string; at: MenuPlace } | null>(null)
@@ -111,7 +123,9 @@ export function SourceMangaView({ sourceId, url }: { sourceId: SourceId; url: st
         <div className="source-state" role="alert">
           <p className="source-state-title">This work could not be opened</p>
           <p className="source-state-text">{error?.message ?? 'The site sent nothing back.'}</p>
-          <button type="button" className="reader-control" onClick={() => setAttempt((value) => value + 1)}>Try again</button>
+          {error?.code === 'no-site'
+            ? <button type="button" className="reader-control" onClick={() => navigate({ name: 'sources' })}>Open Sites</button>
+            : <button type="button" className="reader-control" onClick={() => setAttempt((value) => value + 1)}>Try again</button>}
         </div>
       </>
     )
@@ -119,7 +133,7 @@ export function SourceMangaView({ sourceId, url }: { sourceId: SourceId; url: st
 
   const followed = isFollowed(url)
   const source = sources.find((item) => item.id === sourceId) ?? null
-  const first = ascending[0] ?? null
+  const first = readable[0] ?? null
   const novel = work.kind === 'novel'
 
   const toLibrary = () => {
@@ -169,7 +183,7 @@ export function SourceMangaView({ sourceId, url }: { sourceId: SourceId; url: st
               <span className="source-follow-icon" aria-hidden="true">{followed ? '✓' : '+'}</span>
               {followed ? 'Following' : 'Follow'}
             </button>
-            <SourceMangaDownloadMenu ascending={ascending} start={start} saved={saved} inFolder={inFolder} download={download} />
+            <SourceMangaDownloadMenu ascending={readable} start={start} saved={saved} inFolder={inFolder} download={download} />
             <a className="reader-control" href={url} target="_blank" rel="noreferrer">
               Open on the site <span aria-hidden="true">&#8599;</span>
             </a>
@@ -179,14 +193,16 @@ export function SourceMangaView({ sourceId, url }: { sourceId: SourceId; url: st
       />
       {kept && !details && (
         <div className="source-state" role="alert" data-testid="site-silent">
-          <p className="source-state-title">The site did not answer</p>
+          <p className="source-state-title">{SILENT[error!.code]?.title ?? 'The site did not answer'}</p>
           <p className="source-state-text">
-            {error && error.code !== 'offline' && error.code !== 'timeout' && `${error.message} `}
+            {error!.code !== 'offline' && error!.code !== 'timeout' && error!.code !== 'not-found' && `${error!.message} `}
             {saved.size > 0
-              ? `${saved.size === 1 ? 'The saved chapter' : `The ${saved.size} saved chapters`} can be read now, the others when it answers again.`
-              : 'These are the chapters your library knows. They open when the site answers again.'}
+              ? `${saved.size === 1 ? 'The saved chapter' : `The ${saved.size} saved chapters`} can be read now${SILENT[error!.code]?.others ?? ', the others when it answers again.'}`
+              : SILENT[error!.code]?.chapters ?? 'These are the chapters your library knows. They open when the site answers again.'}
           </p>
-          <button type="button" className="reader-control" onClick={() => setAttempt((value) => value + 1)}>Try again</button>
+          {error!.code === 'no-site'
+            ? <button type="button" className="reader-control" onClick={() => navigate({ name: 'sources' })}>Open Sites</button>
+            : <button type="button" className="reader-control" onClick={() => setAttempt((value) => value + 1)}>Try again</button>}
         </div>
       )}
       <SourceMangaChapters ascending={ascending} read={read} current={resume?.chapter.file ?? null} saved={onDisk} onOpen={openChapter} onDownload={downloadOne} onMore={series && openMenu} />

@@ -5,7 +5,7 @@ Everything here only reads. The folders of manga and books are never written to.
 ## What can be opened
 | Kind | Files | How |
 | --- | --- | --- |
-| Pictures | a folder of JPG, PNG, WebP, GIF, AVIF | `main/pages.ts` |
+| Pictures | a folder of JPG (also `.jfif`, `.jpe`), PNG, WebP, GIF, AVIF, BMP | `main/pages.ts` |
 | Archives | CBZ/ZIP, CBR/RAR, CB7/7Z, CBT/TAR | `main/archive.ts`; in the library all have `kind: 'zip'` |
 | PDF | PDF | pdf.js in the window |
 | Novels | EPUB 2 and 3, TXT | `main/novel/`; `kind: 'text'`, see `shared/novel.ts` |
@@ -17,6 +17,8 @@ Everything here only reads. The folders of manga and books are never written to.
 - `tar.exe` leaves out pages with Arabic or Japanese names and crashes on them. So `archives/rar.ts` reads the headers itself and gives it a
   copy with numbers for names. It only turns one open file into another (never a path from the archive, no shell), with a limit for size and time.
 - Refused in words: passwords, one part of a set, a RAR 4 packed as one block (Windows cannot), PPMd and BZip2 in 7z, more than 4 GB or 5,000 pages.
+- Said and not left out: an archive that holds archives has to be unpacked first, and a folder with nothing but TIFF, HEIC or PSD pictures is named among the files that could not be read (`OTHER_PICTURE`).
+  Enlarging takes JPG, PNG and WebP; the other pages go into the enlarged copy as they are.
 - **The shelf unpacks nothing.** `listPages(…, quietly)` counts pages by their names, and a cover asks for `manga://zip/…/0?alone`: that page only
   (59 ms instead of 0.9 s and 144 MB for a volume of 120 pages). A whole archive is unpacked when somebody reads, enlarges or translates it.
 
@@ -27,6 +29,7 @@ name is misread. `parseChapterEntries` makes chapters of a folder: a second "Cha
   what is the same up to a number, and differs in it, counts by that number (`shared/chapter-counter.ts`). Whoever needs numbers or titles of several files calls `readNames`, not `readChapterName`
   for each. If the numbers would still mix up the order the files have on the disk, the first number of each name counts, as in 1.9.3. `FOLDERS` in the same fixtures holds whole folders.
 - Digits glued to letters ("JJK12") count when there is nothing else.
+- "chapter-1-5" alone is a range. Beside a file of chapter 1 it is chapter 1.5, as sites write halves (`half`).
 - **Keys never change** in a library that exists: `keepChapterKeys` goes by the file, also when its number is read better than before.
 - Files named as whole volumes ("Berserk v03") stand on the shelf under their number (`buildWholeVolumes`).
 - Unfinished downloads: a download folder passes over "Chapter 2 - Incomplete.cbz" too (`isIgnoredDownloadName`), a folder of the person's own only ".part" and the like (`isNeverChapter`).
@@ -47,6 +50,21 @@ a loose PDF or ZIP needs a word for it ("One Piece - Chapter 1100.pdf") or a ser
 ("Lecture", "EE330") never count.
 `folder-watch.ts` ends a watch whose folder is gone: Windows repeats that event 280,000 times a second.
 
+## What changes on the disk
+- **The file has the last word on its pages.** They are counted once and kept with the library, so that a chapter opens at once (`shared/page-facts.ts`), but a folder can have been half
+  full when it was counted, and a file can be replaced by another of the same name. `useChapterInfo` compares as soon as the file has opened, a strip is only laid out from what the file says,
+  and page lists are asked for anew each time the reader opens.
+- A folder of pictures can still be filled while it is read: at its last page it is looked into once more (`whenWhole`). Only when nothing has come is that the end, and the chapter read.
+- The folder of a work is watched with everything in it (`folder-watch.ts`, `inside`). `folder-changes.ts` says which events mean a chapter, and gathers them: it tells after 1.5 seconds of quiet, and in a long
+  copy every 8 seconds, but never more often than a tenth of the time a look through that folder takes. The window gets the names of the files that changed, and counts their pages anew.
+- A watch only tells of what happens from then on. So `folder-round.ts` compares the names in every folder with the library once after the start, what was read last first (200 works take 0.3 s), and those of one work
+  when its page is opened: not every drive tells of changes. Only a folder that holds something else is read again. A file that is still there, but that this version would sort into another work, is no news.
+- A look that finds nothing new changes nothing: nothing is saved or drawn again.
+- Another folder for a work ("Choose folder…" where its own is not found, "Change folder…" in its settings) is asked about when it does not look like the right one (`shared/moved-work.ts`): it belongs to another
+  work, holds less than nine tenths of the chapters, or is called like neither the work nor its old folder. Files alone prove little, for half of all folders hold a "Chapter 1.cbz". Either way there is an Undo, and
+  chapters that are not there wait in `series.away`.
+- A novel in the library stays one: only books are looked for in its folder (`scanFolder(…, novel)`), whatever comic is put beside them.
+
 ## Books (`main/novel/`)
 - `epub.ts`: the spine is the text, the contents only name it, so a page they forget belongs to the chapter before it. Protected books are refused in words.
 - `blocks.ts` turns XHTML into `NovelBlock`s in one pass; nothing else of a book reaches the window. Notes on another page come under the text.
@@ -65,4 +83,5 @@ Whether something is in the library is seen by where its files lie, for all work
 Chosen files are a series of exactly these files, saved with `downloadSource.layout = 'flat'`. Their folder is never watched or scanned for it: whoever looks
 at a work again goes through `state/scan-work.ts`, which knows the difference (`shared/loose-files.ts`).
 
-Tests: `tests/archives`, `chapter-*`, `many-series`, `novel-files`, `add-files`, `folder-deleted`, and `tests/e2e/more-files.mjs`, which makes its own files (`tests/fixtures/archives.ts`, `books.ts`).
+Tests: `tests/archives`, `chapter-*`, `many-series`, `novel-files`, `add-files`, `folder-deleted`, `folder-changes`, `page-facts`, `moved-work`, `tests/e2e/more-files.mjs`, which makes its own files (`tests/fixtures/archives.ts`, `books.ts`),
+and `tests/e2e/folder-life.mjs` for what changes on the disk.

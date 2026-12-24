@@ -29,6 +29,8 @@ export interface StripApi {
   goThrough(through: number): void
   /** The place this very moment, also while it moves. */
   place(): Place | null
+  /** The same with half a window in heights of that page: a bookmark so near to it is on screen. */
+  here(): { place: Place; reach: number } | null
 }
 
 /** What the strip gives a chapter: where its pages lie, and which part of the strip is worth drawing. */
@@ -42,6 +44,8 @@ export interface StripSlot {
   shown: Stretch
   /** The sizes of its pages as far as they are known, once it has opened. */
   report(id: string, sizes: Sizes): void
+  /** It could not be opened, or is tried again. */
+  fail(id: string, failed: boolean): void
 }
 
 type Sizes = readonly (PageSize | undefined)[]
@@ -67,8 +71,8 @@ interface Props {
   onThrough(through: number): void
   /** Chapters that are read from their start, or from where they were opened. One that came in above is only passed. */
   begun: Set<string>
-  /** The end of a chapter that was begun is on screen. */
-  onRead(id: string): void
+  /** The end of a chapter that was begun is on screen. An answer of false: that was not its end, more pages have come. */
+  onRead(id: string): void | Promise<boolean>
   /** The reader scrolled this far, down or up. */
   onScrolled(by: number): void
   /** Going up from the very top. */
@@ -113,6 +117,8 @@ export function ChapterStrip(props: Props) {
   const [opened, setOpened] = useState(start)
   const [ids, setIds] = useState([start.chapter])
   const [known, setKnown] = useState<ReadonlyMap<string, Sizes>>(new Map())
+  /** Chapters that could not be opened. One of them does not end the strip. */
+  const [failed, setFailed] = useState<ReadonlySet<string>>(new Set())
   /** What is drawn lies around this. */
   const [centre, setCentre] = useState<Anchor>(() => anchorOf(start.chapter, start.page, start.share))
   /** Bumps when changes above the window that waited for it to rest can go in. */
@@ -177,7 +183,7 @@ export function ChapterStrip(props: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ids, known, frame, rested])
   /** The strip as it is on screen, for what happens between two renders. */
-  const now = useRef<{ layout: StripLayout; known: typeof known; frame: string }>({ layout, known, frame })
+  const now = useRef<{ layout: StripLayout; known: typeof known; failed: typeof failed; frame: string }>({ layout, known, failed, frame })
   const isKnown = (chapter: string, page: number): boolean => !!now.current.known.get(chapter)?.[page - 1]
   /** The place as it is told: down a page that has not come yet, nothing was read. */
   const placeNow = ({ place }: Anchor, page: number): Place => ({ ...place, page, share: isKnown(place.chapter, page) ? place.share : 0 })
@@ -232,11 +238,13 @@ export function ChapterStrip(props: Props) {
       // An end that is only guessed at, because its pictures have not come yet, was not read.
       if (!sizes?.[sizes.length - 1] || (id === place.chapter && !sizes[page - 1])) continue
       read.current.add(id)
-      latest.current.onRead(id)
+      void latest.current.onRead(id)?.then((whole) => { if (!whole) read.current.delete(id) })
     }
 
     const last = layout.chapters[layout.chapters.length - 1]
-    const next = last.pages.length && layout.height - top - height < height * NEXT_AHEAD ? latest.current.nextOf(last.id) : null
+    // Behind one that did not open it goes on as soon as that is seen, and not before: a site that is down would be asked for all the others.
+    const goesOn = last.pages.length ? layout.height - top - height < height * NEXT_AHEAD : now.current.failed.has(last.id) && last.top < top + height
+    const next = goesOn ? latest.current.nextOf(last.id) : null
     if (next) setIds((old) => (old.includes(next) ? old : [...old, next]))
   }
   const centreNow = useRef(centre)
@@ -245,7 +253,8 @@ export function ChapterStrip(props: Props) {
   const bringBefore = () => {
     const root = viewport.current
     const first = now.current.layout.chapters[0]
-    const before = root && root.scrollTop < root.clientHeight * COME_BACK && first?.pages.length ? latest.current.previousOf(first.id) : null
+    const isOpen = !!first && (first.pages.length > 0 || now.current.failed.has(first.id))
+    const before = root && root.scrollTop < root.clientHeight * COME_BACK && isOpen ? latest.current.previousOf(first.id) : null
     if (before) setIds((old) => (old[0] === first.id ? [before, ...old] : old))
   }
 
@@ -256,7 +265,7 @@ export function ChapterStrip(props: Props) {
     const root = viewport.current
     if (!root) return
     if (now.current.frame === frame) hold.current = keepSeen(hold.current, now.current.layout, layout)
-    now.current = { layout, known, frame }
+    now.current = { layout, known, failed, frame }
     centreNow.current = centre
     const wanted = windowTop(layout, hold.current, root.clientHeight, measures.above)
     if (wanted !== null && Math.abs(wanted - root.scrollTop) >= 0.5) {
@@ -268,7 +277,7 @@ export function ChapterStrip(props: Props) {
     lastTop.current = root.scrollTop
     look(centre)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [layout, centre, next])
+  }, [layout, centre, next, failed])
 
   // Left in the middle of a movement: the place is told while the reader view is still there to keep it.
   useLayoutEffect(() => () => {
@@ -340,11 +349,23 @@ export function ChapterStrip(props: Props) {
       const place = placeAt(layout, top + root.clientHeight * READING_LINE)
       jump(through > 0 && place ? { place, line: READING_LINE, past: 0 } : anchorOf(chapter.id, 1))
     },
-    place: () => told.current && placeNow(hold.current, told.current.page)
+    place: () => told.current && placeNow(hold.current, told.current.page),
+    here() {
+      const place = told.current && placeNow(hold.current, told.current.page)
+      const box = place && now.current.layout.chapters.find((entry) => entry.id === place.chapter)?.pages[place.page - 1]
+      return box && viewport.current ? { place, reach: viewport.current.clientHeight / 2 / Math.max(1, box.height) } : null
+    }
   }))
   const onBeforeTop = () => latest.current.onBefore()
 
   const report = useRef((id: string, sizes: Sizes) => setKnown((old) => (old.get(id) === sizes ? old : new Map(old).set(id, sizes))))
+  const fail = useRef((id: string, isBroken: boolean) => setFailed((old) => {
+    if (old.has(id) === isBroken) return old
+    const now = new Set(old)
+    if (isBroken) now.add(id)
+    else now.delete(id)
+    return now
+  }))
 
   const top = windowTop(layout, centre, available.height, measures.above) ?? 0
   const shown = { top, bottom: top + available.height }
@@ -359,7 +380,7 @@ export function ChapterStrip(props: Props) {
   return (
     <>
       <div className={`vertical-pages${view.strip ? ' is-strip' : ''}`} style={{ height: layout.height, minWidth: widest }}>
-        {layout.chapters.map((box, index) => renderChapter({ id: box.id, box, head: index ? measures.head : 0, near, shown, report: report.current }))}
+        {layout.chapters.map((box, index) => renderChapter({ id: box.id, box, head: index ? measures.head : 0, near, shown, report: report.current, fail: fail.current }))}
       </div>
       {!next && known.has(last) && <div className="vertical-end">{end}</div>}
     </>

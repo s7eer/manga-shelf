@@ -2,12 +2,13 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { useLibrary, hasBackend } from './state/library'
 import { useWebShelfUpdates } from './state/follow-checks'
 import { useSavedDownloads } from './state/saved-downloads'
+import { useReminderChecks } from './state/reminders'
 import { useEarlierQuestion } from './library/chapter-marks'
 import { useKinds } from './library/useKinds'
 import { isReading, useNav } from './state/nav'
 import { clearMotion, DOOR, play, prefersReducedMotion, scrollBehavior } from './state/motion'
 import { LibraryView } from './views/LibraryView'
-import { fetchViews, NovelView, ReaderView, SeriesView, SettingsView, SourceMangaView, SourceReaderView, SourcesView } from './views/later'
+import { CalendarView, fetchViews, NovelView, ReaderView, SeriesView, SettingsView, SourceMangaView, SourceReaderView, SourcesView } from './views/later'
 import { AddDialog, OnlineReviewDialog, AniListPickerDialog } from './components/Dialogs'
 import { BooksIcon } from './components/common'
 import { DownloadMatchDialog } from './components/DownloadMatchDialog'
@@ -31,6 +32,7 @@ export function App() {
   const updates = useUpdates()
   useWebShelfUpdates()
   useSavedDownloads()
+  useReminderChecks()
   useKinds()
   useEarlierQuestion()
   const [adding, setAdding] = useState(false)
@@ -140,14 +142,15 @@ export function App() {
   if (!ready) view = <p className="boot-status" role="status" aria-live="polite">Opening your library…</p>
   else if (route.name === 'library') view = <LibraryView onAdd={() => setAdding(true)} />
   else if (route.name === 'shelf') view = <SeriesView seriesId={route.seriesId} volumeNumber={route.volume} />
-  else if (route.name === 'sources') view = <SourcesView initialSourceId={route.sourceId} />
+  else if (route.name === 'sources') view = <SourcesView initialSourceId={route.sourceId} find={route.find} />
+  else if (route.name === 'calendar') view = <CalendarView />
   else if (route.name === 'settings') view = (
     <SettingsView section={route.section ?? 'translation'} updates={updates} onSection={(section) => { replace({ name: 'settings', section }); window.scrollTo(0, 0) }} />
   )
   else if (route.name === 'source-manga') view = <SourceMangaView sourceId={route.sourceId} url={route.url} />
   else if (route.name === 'source-reader') view = (
     <SourceReaderView
-      sourceId={route.sourceId} mangaUrl={route.mangaUrl} chapterUrl={route.chapterUrl} page={route.page}
+      sourceId={route.sourceId} mangaUrl={route.mangaUrl} chapterUrl={route.chapterUrl} page={route.page} share={route.share}
       fullscreen={fullscreen} setFullscreen={setFullscreen}
     />
   )
@@ -162,10 +165,10 @@ export function App() {
     if (stack.length > 1 && stack[stack.length - 2].route.name === 'sources') back()
     else navigate({ name: 'sources' })
   }
-  const openSettings = () => {
-    if (route.name === 'settings') return
-    if (stack.length > 1 && stack[stack.length - 2].route.name === 'settings') back()
-    else navigate({ name: 'settings' })
+  const openSection = (name: 'settings' | 'calendar') => {
+    if (route.name === name) return
+    if (stack.length > 1 && stack[stack.length - 2].route.name === name) back()
+    else navigate({ name })
   }
   const updateStatus = updates?.status
   const showUpdate = !fullscreen && updateStatus &&
@@ -174,14 +177,15 @@ export function App() {
   return (
     <div className={`shell${fullscreen && isReading(route) ? ' is-fullscreen' : ''}`}>
       <Rail
-        section={inSources ? 'sources' : route.name === 'settings' ? 'settings' : 'library'}
+        section={inSources ? 'sources' : route.name === 'settings' || route.name === 'calendar' ? route.name : 'library'}
         onLogo={() => {
           if (stack.length > 1) home()
           else window.scrollTo({ top: 0, behavior: scrollBehavior() })
         }}
         onLibrary={() => { if (stack.length > 1) home() }}
         onBrowse={openBrowse}
-        onSettings={openSettings}
+        onCalendar={() => openSection('calendar')}
+        onSettings={() => openSection('settings')}
       />
       <main id="scene">
         <section

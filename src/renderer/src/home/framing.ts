@@ -85,14 +85,24 @@ export function sideOf(seen: Seen, wide: number, high: number, black: number, fl
   return (flip === undefined ? alone(ways, seen.x) : flip ? ways.right : ways.left).side
 }
 
+interface InRow { seen: Seen; size: Size; black: number }
 /**
- * The sides of two books that stand beside each other, the left one first. Two numbers that touch are read as one: 848 and
- * 73 were "84,873". So where both would stand in the middle one of them turns: the one that loses less by it.
+ * The sides of books that stand beside one another, from left to right. Two numbers that touch are read as one: 848 and
+ * 73 were "84,873". So from some book on all show their picture first, and none before it: where that is, the least is
+ * lost of what may be a face. One without a number (`black` 0) parts the row like a picture.
  */
-export function sidesOf(left: { seen: Seen; size: Size; black: number }, right: { seen: Seen; size: Size; black: number }): [Side, Side] {
-  const [a, b] = [left, right].map(({ seen, size, black }) => { const ways = waysOf(seen, size.wide, size.high, black); return { ways, own: alone(ways, seen.x) } })
-  if (!a.own.side.flip || b.own.side.flip) return [a.own.side, b.own.side]
-  return a.ways.left.worth + b.own.worth > a.own.worth + b.ways.right.worth ? [a.ways.left.side, b.own.side] : [a.own.side, b.ways.right.side]
+export function sidesOf(...row: InRow[]): Side[] {
+  const books = row.map(({ seen, size, black }) => { const ways = waysOf(seen, size.wide, size.high, black); return { ways, own: alone(ways, seen.x) } })
+  const plain = row.findIndex(({ black }) => !black)
+  if (plain >= 0) return [...sidesOf(...row.slice(0, plain)), books[plain].own.side, ...sidesOf(...row.slice(plain + 1))]
+  const wayOf = ({ ways }: { ways: { left: Way; right: Way } }, flip: boolean): Way => (flip ? ways.right : ways.left)
+  let best = { loss: Infinity, from: 0 }
+  // Where two ways lose as little, the book on the right turns.
+  for (let from = 0; from <= books.length; from++) {
+    const loss = books.reduce((all, book, at) => { const way = wayOf(book, at >= from); return all + (way === book.own ? 0 : book.own.worth - way.worth + 0.002) }, 0)
+    if (loss < best.loss - 0.0001) best = { loss, from }
+  }
+  return books.map((book, at) => wayOf(book, at >= best.from).side)
 }
 
 /** The book in front begins here, in the width of the page. */

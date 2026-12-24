@@ -74,6 +74,8 @@
   --t-day: clamp(16px, 1.05vw, 26px);    /* the days of new chapters */
   --t-shelf: clamp(30px, 3.6vw, 96px);   /* the name of the library */
   --t-cover: clamp(26px, 3vw, 40px);     /* printed on a cover */
+  --t-number: clamp(76px, 9.4cqw, 134px);  /* the number of a day in the calendar */
+  --t-number-small: 100px;               /* the same in a dialog */
 
   /* ---- Space ---- */
   --s1: 4px;

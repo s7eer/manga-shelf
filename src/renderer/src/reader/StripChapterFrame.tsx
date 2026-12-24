@@ -1,4 +1,4 @@
-import { memo, type ReactNode } from 'react'
+import { memo, useEffect, type ReactNode } from 'react'
 import type { StripSlot } from './ChapterStrip'
 import type { StripPage } from './strip-math'
 
@@ -20,9 +20,14 @@ const Far = memo(function Far({ page, top, width, height }: { page: number } & S
 
 /** One chapter in the strip: the line with its name, and its pages where the strip has laid them. */
 export function StripChapterFrame({ slot, label, error, onRetry, children }: Props) {
-  const { box, head, near } = slot
+  const { id, box, head, near, fail } = slot
+  const failed = !!error
+  useEffect(() => {
+    fail(id, failed)
+    return () => fail(id, false)
+  }, [id, failed, fail])
   return (
-    <section className="strip-chapter" data-chapter={slot.id} aria-label={label}>
+    <section className="strip-chapter" data-chapter={id} aria-label={label}>
       {head > 0 && <h2 className="strip-name" style={{ top: box.top, height: head }}><span>{label}</span></h2>}
       {!box.pages.length && (
         <div className="strip-waiting" style={{ top: box.top + head, height: box.bottom - box.top - head }} role={error ? 'alert' : 'status'}>

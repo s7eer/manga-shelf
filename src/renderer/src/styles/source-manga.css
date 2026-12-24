@@ -215,7 +215,7 @@
 }
 .source-chapter-open:hover .source-chapter-date { color: var(--muted); }
 
-/* Per-chapter download: idle (quiet until the row is hovered), queued, running (fills), saved, failed. */
+/* Per-chapter download: idle (quiet until the row is hovered), queued, running (fills), saved, failed; or that the site keeps it locked. */
 .source-chapter-dl {
   flex: none;
   display: inline-flex;
@@ -246,6 +246,7 @@
 }
 .source-chapter-dl.is-done { color: var(--leaf); border-color: var(--clear); }
 .source-chapter-dl.is-error { color: var(--red); border-color: var(--rose); }
+.source-chapter-dl.is-locked, .source-chapter-dl.is-locked:hover { color: var(--muted); border-color: var(--clear); cursor: default; }
 
 /* ----- Loading skeleton ----- */
 .skeleton-block, .skeleton-line {

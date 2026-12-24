@@ -24,35 +24,81 @@ export const widthOf = (text: string): number =>
 /** The same without the empty edges, .031 before the first letter and about as much after the last: what the eye sees. */
 export const inkOf = (text: string): number => (isPlain(text) ? widthOf(text) - 0.062 : widthOf(text))
 
-/** Every way to break words into so many lines; the one with the shortest longest line wins. */
-function broken(words: readonly string[], lines: number): string[] {
-  if (lines === 1) return [words.join(' ')]
-  let best: { widest: number; way: string[] } | null = null
-  for (let i = 1; i <= words.length - lines + 1; i++) {
-    const way = [words.slice(0, i).join(' '), ...broken(words.slice(i), lines - 1)]
-    const widest = Math.max(...way.map(widthOf))
-    if (!best || widest < best.widest) best = { widest, way }
+/** A piece of a name that stays in one, and what stands between it and the next one: a space, or nothing in Japanese. */
+interface Word { text: string; after: '' | ' ' }
+/** Scripts that write their words without a space between them. */
+const UNSPACED = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}]/u
+/** Signs that open something go with what follows, all others with what they stand behind. */
+const OPENS = /^[\p{Ps}\p{Pi}]+$/u
+/** Where a name can be broken: at its spaces, and in a script without any between its words. */
+function wordsOf(name: string): Word[] {
+  return name.trim().split(/\s+/).flatMap((part): Word[] => {
+    if (!UNSPACED.test(part)) return [{ text: part, after: ' ' }]
+    const pieces: string[] = []
+    let opens = ''
+    for (const { segment, isWordLike } of new Intl.Segmenter('ja', { granularity: 'word' }).segment(part)) {
+      if (OPENS.test(segment)) opens += segment
+      else if (isWordLike || opens || !pieces.length) { pieces.push(opens + segment); opens = '' }
+      else pieces[pieces.length - 1] += segment
+    }
+    if (opens) pieces.push(opens)
+    return pieces.map((text, at) => ({ text, after: at < pieces.length - 1 ? '' : ' ' }))
+  })
+}
+const joined = (words: readonly Word[]): string => words.map(({ text, after }, at) => (at < words.length - 1 ? text + after : text)).join('')
+
+/** Breaks words into any number of lines, so that the longest one is as short as it can be. Each stretch of them is measured once. */
+function breaker(words: readonly Word[]): (lines: number) => string[] {
+  const widths = new Map<number, number>()
+  const wide = (from: number, to: number): number => {
+    const key = from * (words.length + 1) + to
+    let width = widths.get(key)
+    if (width === undefined) widths.set(key, width = widthOf(joined(words.slice(from, to))))
+    return width
   }
-  return best!.way
+  const ways = new Map<string, { widest: number; ends: number[] }>()
+  /** The best way to set everything from this word on. */
+  const from = (start: number, lines: number): { widest: number; ends: number[] } => {
+    if (lines === 1) return { widest: wide(start, words.length), ends: [words.length] }
+    const key = `${start} ${lines}`
+    let best = ways.get(key)
+    if (best) return best
+    for (let end = start + 1; end <= words.length - lines + 1; end++) {
+      const rest = from(end, lines - 1)
+      const widest = Math.max(wide(start, end), rest.widest)
+      if (!best || widest < best.widest) best = { widest, ends: [end, ...rest.ends] }
+    }
+    ways.set(key, best!)
+    return best!
+  }
+  return (lines) => from(0, lines).ends.map((end, at, ends) => joined(words.slice(at ? ends[at - 1] : 0, end)))
 }
 
 export interface SetName { size: number; lines: string[]; wide: number }
-/** More words than this are the name of a light novel: broken by hand they would take a while. */
+/** More words than this are the name of a light novel: all of them would only make the letters small. Pieces of a name without spaces are shorter. */
 const MOST_WORDS = 14
+const MOST_PIECES = 40
 /** The name in the largest letters that fit into `room` by `tall`: on one line, or on more where that makes it clearly bigger. */
-export function setName(name: string, room: number, tall: number, most: number): SetName {
-  const all = name.trim().split(/\s+/)
-  const words = all.length > MOST_WORDS ? [...all.slice(0, MOST_WORDS - 1), `${all[MOST_WORDS - 1]}…`] : all
+export function setName(name: string, room: number, tall: number, most: number, { lines: mostLines = 4, words: mostWords = MOST_WORDS } = {}): SetName {
+  const all = wordsOf(name)
+  const enough = all.some(({ after }) => !after) ? Math.max(mostWords, MOST_PIECES) : mostWords
+  const words = all.length > enough ? [...all.slice(0, enough - 1), { ...all[enough - 1], text: `${all[enough - 1].text}…` }] : all
+  const lined = breaker(words)
+  // Arabic letters need more height for their tails.
+  const high = isPlain(name) ? 1 : UNSPACED.test(name) ? 1.1 : 1.35
   let best: SetName = { size: 0, lines: [name], wide: 0 }
-  for (let count = 1; count <= Math.min(4, words.length); count++) {
-    const lines = broken(words, count)
-    // The letters stand a little closer than they are cut (see .lead-name). Arabic ones need more height for their tails.
+  for (let count = 1; count <= Math.min(mostLines, words.length); count++) {
+    const lines = lined(count)
+    // The letters stand a little closer than they are cut (see .lead-name).
     const widest = Math.max(...lines.map((line) => inkOf(line) - (isPlain(line) ? 0.012 * line.length : 0)))
-    const size = Math.min(most, room / widest, tall / count / (isPlain(name) ? 1 : 1.35))
+    const size = Math.min(most, room / widest, tall / count / high)
     if (size > best.size * 1.15) best = { size, lines, wide: size * widest }
   }
   return best
 }
+
+/** The name on a cover that has no picture: all of it, as large as the cover allows. In widths of the cover, so it is the same at every size. */
+export const printedName = (name: string): SetName => setName(name, 0.84, (1 / BOOK - 0.18) / 1.2, 0.125, { lines: 9, words: 24 })
 
 /** "JoJo's Bizarre Adventure - Part 8 - Jojolion" is known as "Jojolion". Any other name stays whole: what is cut off may be what tells two works apart. */
 export const shortTitle = (title: string): string => /[\s:][-–—:]?\s*Part \d+\s*[-–—:]\s*(\S.*)$/i.exec(title)?.[1] ?? title
@@ -105,6 +151,14 @@ export function wallOf<T extends { no: string | null }>(all: readonly T[], lines
 
 /* ---------- the library ---------- */
 
+/** The shape of a book: its width next to its height. */
+const BOOK = 0.68
+/** A cover as wide as this is a double page, and stands no wider than a book. */
+const WIDEST = 0.8
+/** One that is slimmer is no cover, but the first piece of a strip: its head is seen, in the shape of a book. */
+const SLIMMEST = 0.55
+export const coverShape = (width: number, height: number): number => (width / height < SLIMMEST ? BOOK : Math.min(WIDEST, width / height))
+
 /** The longer ago a book was put down, the smaller it stands. */
 export const nearness = (days: number): number => Math.max(0.5, 1 - 0.135 * Math.log2(Math.max(1, days)))
 
@@ -127,11 +181,13 @@ const startOfDay = (time: number): number => new Date(time).setHours(0, 0, 0, 0)
 export const daysAgo = (time: number, now: number): number => Math.max(0, Math.round((startOfDay(now) - startOfDay(time)) / 86_400_000))
 /** "22:22" */
 export const clockOf = (time: number): string => new Date(time).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
-/** "Today", "Yesterday", "Monday", and "13 Dec" for a week ago and more. */
+/** So long ago the same day of a later year could be meant. */
+const LONG_AGO = 330
+/** "Today", "Yesterday", "Monday", "13 Dec" for a week ago and more, and "13 Dec 2025" for about a year. */
 export function dayOf(time: number, now: number): string {
   const days = daysAgo(time, now)
   if (days < 2) return days ? 'Yesterday' : 'Today'
-  return new Date(time).toLocaleDateString('en-GB', days < 7 ? { weekday: 'long' } : { day: 'numeric', month: 'short' })
+  return new Date(time).toLocaleDateString('en-GB', days < 7 ? { weekday: 'long' } : { day: 'numeric', month: 'short', ...(days >= LONG_AGO ? { year: 'numeric' as const } : {}) })
 }
 /** "You closed it yesterday at 22:22" */
 export function closedAt(time: number, now: number): string {

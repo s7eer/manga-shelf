@@ -11,13 +11,13 @@ import { hasBackend, useLibrary } from './library'
 const STALE_ON_OPEN_MS = 10 * 60_000
 
 /** Where a chapter of any series opens: the reader for files, the reader for sites, or the one for novels. */
-export function readRoute(series: Series, chapterKey: string, page: number, variant: string | null): Route {
+export function readRoute(series: Series, chapterKey: string, page: number, variant: string | null, share?: number): Route {
   const chapter = series.chapters.find((entry) => entry.key === chapterKey)
   // By the chapter and not by the work: a novel scanned as pictures is read page by page.
   if (chapter?.kind === 'text') return { name: 'novel', seriesId: series.id, chapterKey, paragraph: page }
   return series.web && chapter
-    ? { name: 'source-reader', sourceId: series.web.sourceId, mangaUrl: series.web.url, chapterUrl: chapter.file, page }
-    : { name: 'reader', seriesId: series.id, chapterKey, page, variant }
+    ? { name: 'source-reader', sourceId: series.web.sourceId, mangaUrl: series.web.url, chapterUrl: chapter.file, page, share }
+    : { name: 'reader', seriesId: series.id, chapterKey, page, variant, share }
 }
 
 /**
@@ -40,9 +40,11 @@ export function useOpenWebChapter(): (work: SourceMangaDetails, chapterUrl: stri
     const known = latest.current.series.find((series) => series.web?.url === work.url)
     // One that was kept as a comic, before the app read the novels of its site, is noted anew as what it is.
     const here = known?.chapters.find((entry) => entry.file === chapterUrl && entry.kind === 'text')
-    const chapter = here ?? mergeWebChapters(known?.chapters ?? [], work.chapters, { novel: true }).chapters.find((entry) => entry.file === chapterUrl)
+    // A locked one that somebody wants to see all the same may have opened since; else the reader says that it is locked.
+    const asked = { ...work, chapters: work.chapters.map((entry) => (entry.locked && entry.url === chapterUrl ? { ...entry, locked: undefined } : entry)) }
+    const chapter = here ?? mergeWebChapters(known?.chapters ?? [], asked.chapters, { novel: true }).chapters.find((entry) => entry.file === chapterUrl)
     if (!chapter) return false
-    go({ name: 'novel', seriesId: here ? known!.id : saveWebWork(work).id, chapterKey: chapter.key, paragraph: page })
+    go({ name: 'novel', seriesId: here ? known!.id : saveWebWork(asked).id, chapterKey: chapter.key, paragraph: page })
     return true
   }, [navigate, replace, saveWebWork])
 }

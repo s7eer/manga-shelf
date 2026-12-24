@@ -2,12 +2,13 @@
 import { FollowingStrip } from '../components/FollowingStrip'
 import { Lead } from '../home/Lead'
 import { cssVars } from '../components/common'
+import { currentResume } from '../home/resume'
 import { useHomeSize } from '../home/useHomeSize'
 import { useNow } from '../home/useNow'
 import { Wall } from '../home/Wall'
 import { Welcome } from '../home/Welcome'
 import { LibraryShelf } from '../library/LibraryShelf'
-import { currentResume, useLibrary } from '../state/library'
+import { useLibrary } from '../state/library'
 
 export function LibraryView({ onAdd }: { onAdd: () => void }) {
   const { library } = useLibrary()

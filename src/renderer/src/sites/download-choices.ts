@@ -30,9 +30,9 @@ const named = (chapter: SourceChapter): string => (chapter.number !== null ? `ch
  * @param has true for a chapter that is saved, or on its way
  * @param elsewhere chapters the library has in a folder, from wherever: not missing, but another scan or language may be wanted
  */
-export function downloadChoices(ascending: SourceChapter[], start: string | null, has: (url: string) => boolean, elsewhere = NONE): DownloadChoice[] {
+export function downloadChoices(ascending: readonly SourceChapter[], start: string | null, has: (url: string) => boolean, elsewhere = NONE): DownloadChoice[] {
   const at = Math.max(0, start ? ascending.findIndex((chapter) => chapter.url === start) : 0)
-  const missing = (chapters: SourceChapter[]): SourceChapter[] => chapters.filter((chapter) => !has(chapter.url) && !elsewhere.has(chapter.url))
+  const missing = (chapters: readonly SourceChapter[]): SourceChapter[] => chapters.filter((chapter) => !has(chapter.url) && !elsewhere.has(chapter.url))
   const all = missing(ascending)
   const here = missing(ascending.slice(at))
   const choices: DownloadChoice[] = []

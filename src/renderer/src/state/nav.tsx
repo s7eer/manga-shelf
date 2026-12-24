@@ -7,11 +7,14 @@ export type Route =
   | { name: 'library' }
   /** One series; `volume` is the one pulled out of the shelf (absent = where reading stopped). */
   | { name: 'shelf'; seriesId: string; volume?: number }
-  | { name: 'reader'; seriesId: string; chapterKey: string; page: number; variant: string | null }
-  | { name: 'sources'; sourceId?: SourceId }
+  /** `share`: how far down the page, for a bookmark in a chapter that is read downwards. */
+  | { name: 'reader'; seriesId: string; chapterKey: string; page: number; variant: string | null; share?: number }
+  /** `find`: words to look for on every site at once. */
+  | { name: 'sources'; sourceId?: SourceId; find?: string }
+  | { name: 'calendar' }
   | { name: 'settings'; section?: SettingsSection }
   | { name: 'source-manga'; sourceId: SourceId; url: string }
-  | { name: 'source-reader'; sourceId: SourceId; mangaUrl: string; chapterUrl: string; page: number }
+  | { name: 'source-reader'; sourceId: SourceId; mangaUrl: string; chapterUrl: string; page: number; share?: number }
   /** A novel's chapter, from a file or a site; `paragraph` starts at 1 (kept in Progress.page). */
   | { name: 'novel'; seriesId: string; chapterKey: string; paragraph: number }
 

@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { promises as fsp } from 'node:fs'
 import { extname, join } from 'node:path'
 import { ENHANCE_MAX_PAGES, ENHANCE_MODEL, ENHANCE_SCALE } from '../shared/enhance'
-import { PAGED_FILE } from '../shared/scan-rules'
+import { PAGED_FILE, plainEnding } from '../shared/scan-rules'
 import type {
   EnhanceEvent,
   EnhancePageResult,
@@ -389,7 +389,7 @@ export class EnhanceManager {
         name: enhanceCacheName({ ...base, sourcePath: imagePath, size: stat.size, mtimeMs: stat.mtimeMs }),
         kind: 'images',
         imagePath,
-        extension: extname(name).toLowerCase()
+        extension: plainEnding(extname(name))
       }
     }
     const stat = await fsp.stat(source.path)
@@ -399,7 +399,7 @@ export class EnhanceManager {
       const entries = await archivePages(source.path)
       const entry = entries[page - 1]
       if (!entry) throw new Error(`Page ${page} does not exist.`)
-      return { name, kind: 'zip', entryIndex: page - 1, extension: extname(entry.name).toLowerCase() }
+      return { name, kind: 'zip', entryIndex: page - 1, extension: plainEnding(extname(entry.name)) }
     }
     return { name, kind: 'pdf', extension: '.png' }
   }

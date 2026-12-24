@@ -4,8 +4,9 @@ import type { OpenBookPages } from '../../../shared/open-book'
 import { DEFAULT_TRANSLATE_PREFS } from '../../../shared/translate-prefs'
 import { chapterPageCount } from '../../../shared/variants'
 import { pageView } from '../../../shared/work-view'
-import { hasBackend, useLibrary, type ResumeInfo } from '../state/library'
+import { hasBackend, useLibrary } from '../state/library'
 import { makeOpenBook, openBookKey, savedTranslation, type OpenBookSource } from './open-book-pages'
+import type { ResumeInfo } from './resume'
 
 export interface OpenBook {
   /** Picture addresses: the page read last, the one before it, and the one that lies under it (null = an empty sheet). */
@@ -69,6 +70,8 @@ export function useOpenBook(resume: ResumeInfo | null): OpenBook | null | undefi
       const [source, kept] = await Promise.all([sourceOf(resume, facing), window.mangaShelf.loadOpenBook(seriesId).catch(() => null)])
       if (gone) return
       if (kept) setBook(show(seriesId, kept))
+      // The chapter that was read last is gone with its file: what was kept of it still lies open, and never a page of the one that comes next.
+      if (resume.chapter.key !== resume.progress!.chapterKey) { if (!kept) setBook(null); return }
       if (kept?.key === openBookKey(source)) return
       try {
         const made = await makeOpenBook(source, (early) => { if (!gone) setBook(show(seriesId, early)) })

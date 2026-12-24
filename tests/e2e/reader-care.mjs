@@ -315,6 +315,87 @@ part('menu', async () => {
   await page.keyboard.press('Escape')
 })
 
+/** From the reader to the page of its work, wherever it was opened from. */
+const workPage = async (page, id) => {
+  await page.keyboard.press('Escape')
+  await page.waitForSelector('#home')
+  await page.click('#home')
+  await page.locator(`[data-focus-key="series-${id}"]`).first().click()
+  await page.waitForSelector('#chapters')
+}
+
+/* ---------- bookmarks inside a long picture ---------- */
+part('bookmarks', async () => {
+  const LONG = [[400, 6000], [400, 6000], [400, 6000]]
+  const { page, kept } = await open([work('long', 'Long', 3, LONG)], { at: { chapterKey: '1' } })
+  await page.mouse.move(750, 420)
+  const pressed = () => page.getAttribute('#bookmark', 'aria-pressed')
+  await wheel(page, 14)
+  await settled(page)
+  const first = await look(page)
+  await page.keyboard.press('b')
+  ok(await page.waitForFunction(() => document.querySelector('#bookmark')?.getAttribute('aria-pressed') === 'true', null, { timeout: 3000 }).then(() => true, () => false), `B marks the place, ${Math.round(first.on.share * 100)} % down the first picture`)
+  await wheel(page, 25)
+  await settled(page)
+  ok(await pressed() === 'false' && (await look(page)).on.page === 1, 'further down the same picture there is none')
+  const second = await look(page)
+  await page.keyboard.press('b')
+  let library = await kept()
+  ok(library.bookmarks.length === 2 && library.bookmarks.every((mark) => mark.page === 1), `so a second one can stand there (${library.bookmarks.map((mark) => `${mark.page}: ${mark.share}`).join(', ')})`)
+  await page.keyboard.press('End')
+  await settled(page)
+  await workPage(page, 'long')
+  await page.waitForSelector('#bookmarks')
+  const listed = (await page.locator('#bookmarks .chapter-label').allTextContents()).map((text) => text.trim())
+  ok(listed.length === 2 && listed.every((text) => /^Chapter 1 · \d+%$/.test(text)), `they are listed by how far into the chapter they are: ${listed.join(', ')}`)
+  for (const [index, place] of [[1, second], [0, first]]) {
+    await page.locator('#bookmarks .chapter-button').nth(index).click()
+    await shown(page)
+    await settled(page)
+    const now = await look(page)
+    ok(now.on.page === place.on.page && Math.abs(now.on.row - place.on.row) < 3, `and opens where it was made: ${place.on.row.toFixed(0)} and ${now.on.row.toFixed(0)} px down the picture`)
+    ok(await page.waitForFunction(() => document.querySelector('#bookmark')?.getAttribute('aria-pressed') === 'true', null, { timeout: 3000 }).then(() => true, () => false), 'with its bookmark set')
+    if (index) { await page.keyboard.press('Escape'); await page.waitForSelector('#bookmarks') }
+  }
+  await page.keyboard.press('b')
+  library = await kept()
+  ok(library.bookmarks.length === 1 && Math.abs(library.bookmarks[0].share - second.on.share) < 0.001, 'B there takes away only this one')
+})
+
+/* ---------- a chapter that cannot be opened ---------- */
+part('broken', async () => {
+  const tower = work('tower', 'Tower', 4, STRIP)
+  rmSync(join(tower.rootPath, 'Chapter 2'), { recursive: true })
+  writeFileSync(join(tower.rootPath, 'Chapter 2.cbz'), 'no archive')
+  tower.chapters[1] = { ...tower.chapters[1], file: 'Chapter 2.cbz', kind: 'zip' }
+  const { page, kept } = await open([tower], { at: { chapterKey: '1' } })
+  await page.mouse.move(750, 420)
+  let seen = false
+  for (let press = 0; press < 40 && (await look(page)).title !== 'Chapter 3'; press++) {
+    await page.keyboard.press('Space')
+    await settled(page, 120)
+    // Its words in the middle of the window, once: this is what a person meets.
+    const at = seen ? null : await page.evaluate(() => document.querySelector('.strip-waiting[role=alert]')?.getBoundingClientRect().top ?? null)
+    if (at !== null && at > 0 && at < 500) { seen = true; await shot(page, 'reader-care-broken') }
+  }
+  ok((await look(page)).title === 'Chapter 3', 'Space goes on behind a chapter that did not open')
+  const between = await page.locator('.strip-chapter[aria-label="Chapter 2"] .strip-waiting').textContent()
+  ok(/Chapter 2 did not open/.test(between), `which says so in its place: "${between}"`)
+  await settled(page, 1200)
+  const library = await kept()
+  ok(library.progress.chapterKey === '3' && library.read.join() === '1', `the place goes along, and only what was read is marked (chapter ${library.progress.chapterKey}, read ${library.read.join()})`)
+  await wheel(page, -60, 30)
+  await settled(page)
+  ok((await look(page)).title === 'Chapter 1', 'and the way back leads past it too')
+  await workPage(page, 'tower')
+  await page.locator('.chapter-button[data-chapter="1"]').click()
+  await shown(page)
+  await page.keyboard.press('n')
+  await page.waitForSelector('[data-testid=reader-error]')
+  await page.keyboard.press('n')
+  ok(await page.waitForFunction(() => document.querySelector('#reader-title')?.textContent === 'Chapter 3', null, { timeout: 5000 }).then(() => true, () => false), 'N leads past it as well')
+})
+
 /* ---------- keys ---------- */
 part('keys', async () => {
   const { page } = await open([work('peek', 'Peek', 12, STRIP), work('book', 'Real Book', 3, BOOK)], { at: { chapterKey: '5' } })
@@ -439,7 +520,8 @@ const NAMES = { 1: 'فالكونيا', 2: 'خيال', 3: 'المحارب الذ�
 const scans = {
   ...Object.fromEntries(['river-b', 'river-e'].map((slug) => [slug, Object.fromEntries(range(1, 6).map((n) => [n, [...STRIP, ...STRIP]]))])),
   'paper-c': Object.fromEntries(range(1, 9).map((n) => [n, BOOK])),
-  'notice-d': { 1: [[800, 2392], ...range(1, 9).map(() => [800, 1160])], 2: BOOK }
+  'notice-d': { 1: [[800, 2392], ...range(1, 9).map(() => [800, 1160])], 2: BOOK },
+  'tower-f': Object.fromEntries(range(1, 4).map((n) => [n, [[400, 6000], [400, 6000]]]))
 }
 const server = createServer((request, response) => {
   if (server.down) return request.socket.destroy()
@@ -453,6 +535,8 @@ const server = createServer((request, response) => {
   if (pathname === '/') return html([...Object.keys(scans), ...range(1, 9).map((n) => `other-${n}`)].map((work) => `<div><a href="/comic/${work}/"><img src="/covers/${work}.png" alt="${work}"></a><h3><a href="/comic/${work}/">${work}</a></h3></div>`).join(''))
   if (!scans[slug]) { response.writeHead(404); return response.end() }
   if (!chapter && server.slow) return void setTimeout(() => response.destroy(), server.slow)
+  // The second chapter of this one is broken on the site.
+  if (slug === 'tower-f' && chapter === 'chapter-2') { response.writeHead(500); return response.end() }
   if (chapter) return html(`<h1>${slug}</h1><div>${scans[slug][chapter.replace('chapter-', '')].map((_, index) => `<p><img src="/scans/${slug}/${chapter.replace('chapter-', '')}/${index + 1}.png"></p>`).join('')}</div>`)
   return html(`<div><img src="/covers/${slug}.png" alt="${slug}"><h1>${slug}</h1></div><ul>${Object.keys(scans[slug]).reverse().map((n) => `<li><a href="/comic/${slug}/chapter-${n}/">Chapter ${n}${slug === 'paper-c' && NAMES[n] ? ` - ${NAMES[n]}` : ''}</a></li>`).join('')}</ul>`)
 })
@@ -599,6 +683,46 @@ part('slow', async () => {
   await page.keyboard.press('n')
   await page.waitForFunction(() => document.querySelector('#source-reader-title')?.textContent === 'Chapter 3', null, { timeout: 3000 }).catch(() => {})
   ok((await look(page)).title === 'Chapter 3', 'and N goes on by it')
+})
+
+part('site-marks', async () => {
+  const { page, file } = await visit('tower-f', 1)
+  await page.waitForSelector('.vertical-pages.is-strip', { timeout: 15000 })
+  await shown(page)
+  await settled(page, 900)
+  await page.mouse.move(750, 420)
+  const pressed = (wanted) => page.waitForFunction((on) => document.querySelector('#bookmark')?.getAttribute('aria-pressed') === on, String(wanted), { timeout: 3000 }).then(() => true, () => false)
+  await wheel(page, 14)
+  await settled(page, 900)
+  const first = await look(page)
+  await page.keyboard.press('b')
+  ok(await pressed(true), `from a site too, B marks the place, ${Math.round(first.on.share * 100)} % down the first picture`)
+  await wheel(page, 25)
+  await settled(page, 900)
+  ok(await pressed(false), 'and further down the same picture there is none')
+  const second = await look(page)
+  await page.keyboard.press('b')
+  await nap(1500)
+  const [marks] = Object.values(file().bookmarks)
+  ok(marks?.length === 2 && marks.every((mark) => mark.page === first.on.page), `so a second one stands there (${marks?.map((mark) => `${mark.page}: ${mark.share}`).join(', ')})`)
+  for (let press = 0; press < 60 && (await look(page)).title !== 'Chapter 3'; press++) { await page.keyboard.press('Space'); await settled(page, 150) }
+  ok((await look(page)).title === 'Chapter 3', 'a chapter the site cannot give does not end the strip')
+  await nap(1500)
+  const library = file()
+  const [work] = library.series
+  const keyOf = (label) => work.chapters.find((chapter) => chapter.label === label)?.key
+  ok(library.progress[work.id].chapterKey === keyOf('Chapter 3') && library.read[work.id].join() === keyOf('Chapter 1'), `the place goes along, and only what was read is marked (${library.progress[work.id].chapterKey}, ${library.read[work.id].join()})`)
+  await page.keyboard.press('Escape')
+  await page.click('#source-to-library')
+  await page.waitForFunction(() => /Open in library/.test(document.querySelector('#source-to-library')?.textContent ?? ''))
+  await page.click('#source-to-library')
+  await page.waitForSelector('#bookmarks')
+  await page.locator('#bookmarks .chapter-button').nth(1).click()
+  await page.waitForSelector('.source-reader')
+  await shown(page)
+  await settled(page, 900)
+  const now = await look(page)
+  ok(now.on.page === second.on.page && Math.abs(now.on.row - second.on.row) < 3 && await pressed(true), `opened from the list it is where it was made: ${second.on.row.toFixed(0)} and ${now.on.row.toFixed(0)} px down the picture`)
 })
 
 part('notice', async () => {

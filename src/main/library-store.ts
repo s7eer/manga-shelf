@@ -1,5 +1,6 @@
-import { existsSync, mkdirSync, readdirSync, renameSync, statSync } from 'node:fs'
+import { existsSync, mkdirSync, promises as fsp, readdirSync, renameSync, statSync } from 'node:fs'
 import { basename, join } from 'node:path'
+import { coversNamedIn } from './covers'
 import { CarriedFields } from './library-carry'
 import { isLibraryFile, LibraryCopies, type CopyFile } from './library-copies'
 import { splitNovelFile } from '../shared/novel'
@@ -189,7 +190,8 @@ function normalizeWebOrigin(raw: unknown, report?: NormalizationReport): Pick<Se
       thumbnail: nonEmptyString(raw.thumbnail) ? raw.thumbnail : null,
       shelved: raw.shelved === true,
       checkedAt: num(raw.checkedAt) ?? 0,
-      ...(raw.completed === true ? { completed: true } : {})
+      ...(raw.completed === true ? { completed: true } : {}),
+      ...(num(raw.offHomeAt) ? { offHomeAt: num(raw.offHomeAt) } : {})
     }
   }
 }
@@ -214,10 +216,12 @@ function normalizeBookmark(raw: unknown, report?: NormalizationReport, seriesId 
     reportWarning(report, `bookmark "${raw.id}"${where} had an invalid page`)
     return null
   }
+  const share = num(raw.share)
   return noted(report, raw, {
     id: raw.id,
     chapterKey: raw.chapterKey,
     page: Math.round(page),
+    ...(share !== undefined && share > 0 && share <= 1 ? { share } : {}),
     variant: typeof raw.variant === 'string' && raw.variant !== '' ? raw.variant : null,
     createdAt: num(raw.createdAt) ?? 0
   })
@@ -1049,6 +1053,19 @@ export class LibraryStore {
     const open = present !== null && present === this.putBack?.text ? partsOfId(this.putBack.id).state : null
     return listed.filter((copy) => copy.state !== now).sort((a, b) => b.savedAt - a.savedAt)
       .map(({ state, ...copy }) => (state === open ? { ...copy, open: true as const } : copy))
+  }
+
+  /** Which of these covers stand in the library or in one of its copies. A file that is there and cannot be read may name all of them. */
+  async namesInUse(covers: readonly string[]): Promise<Set<string>> {
+    const found = new Set<string>()
+    for (const path of new Set([this.file, ...this.copies.files().map((file) => file.path)])) {
+      const text = await fsp.readFile(path, 'utf8').catch((error) => (isMissingError(error) ? '' : null))
+      if (text === null) return new Set(covers)
+      const named = coversNamedIn(text)
+      for (const name of covers) if (named.has(name)) found.add(name)
+      if (found.size === new Set(covers).size) break
+    }
+    return found
   }
 
   private readCopy(file: CopyFile): ReadCopy | null {

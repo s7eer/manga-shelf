@@ -74,9 +74,9 @@ Chosen on 2026-12-24 out of three clickable designs. Two rules set everything on
 | Part | Where | What to know |
 |---|---|---|
 | The book in front | `home/Lead.tsx` | The name is set as large as the window allows (`setName`), the picture begins just past it, and its face stands in the gap before the book. A novel, or a work that was not started, shows its closed book. |
-| The wall | `home/Wall.tsx` | `wallOf` shares out the space; `sideOf` puts the number on the side where the fewest faces would be covered. Two numbers never stand side by side (`sidesOf`): 848 and 73 were read as 84,873, so the book that loses less by it shows its picture on the other side. A new chapter that can be read now comes first. |
+| The wall | `home/Wall.tsx` | `wallOf` shares out the space; `sideOf` puts the number on the side where the fewest faces would be covered. Two numbers never stand side by side, also not across the two columns (`sidesOf` gets a whole row): 848 and 73 were read as 84,873, so from some book on all show their picture first. A new chapter that can be read now comes first. A name keeps its room before the place and the date do. |
 | What came out | `home/home-news.ts` | Seven days, one line for each work, from sites and from folders. A press goes on from the reader's own place, so it spoils nothing. |
-| The library | `library/LibraryShelf.tsx`, `components/SeriesCard.tsx` | In the order "Last read" the books share one floor, large to small. The cover goes on reading and opens at the reader's page (`home/page-inside.ts`), the name leads to the work. |
+| The library | `library/LibraryShelf.tsx`, `components/SeriesCard.tsx` | In the order "Last read" the books share one floor, large to small. The cover goes on reading and opens at the reader's page (`home/page-inside.ts`), the name leads to the work. A cover keeps its shape between 0.55 and 0.8 (`coverShape`): slimmer is a piece of a strip. On a novel without a picture the whole name is printed, in lines and letters worked out for its cover (`printedName`). |
 
 **Pictures** (`home/key-art.ts`): AniList's wide key art, or the cover where there is none. Works AniList was never matched with are asked for
 by name, once a week, only for their picture; nothing is linked and no progress is sent. "Look up new series online" switches it off.
@@ -97,5 +97,24 @@ of a digit decides how much of the work's own colour is laid over it, and all of
 bright picture keeps the light it had.
 
 **Sizes and days** are pure functions in `home/day-page.ts`, tested in `tests/home-page.test.ts`, faces, frames and light in `tests/home-pictures.test.ts`;
-the page itself in `tests/e2e/home-page.mjs`.
+the page itself in `tests/e2e/home-page.mjs`, and what its first design did not think of in `home-care.mjs`.
+
+**Room for the book**: its foot hangs a quarter of `--lead-h` below the first part, and whatever comes next begins under it: the right column of the wall, all of it in a narrow window, or the library where there is no wall. The words beside
+Resume end before its left edge (`--words-x`).
+
 In light mode nothing moves: the black is gone at once, and covers stay closed.
+
+## Calendar
+
+Home's rule carries over: **a number to look through is there, a solid white one still lies ahead.** Here the number is a day.
+What the sentences mean and who is asked stands in `docs/calendar.md`.
+
+| Part | Where | What to know |
+|---|---|---|
+| Yours | `calendar/OwnTile.tsx` | Drawn with the picture and the cut-out number of Home's wall (`.pic`, `useArt`). The strokes are the days from the last chapter to the next, the red one is today. Without a day there is no number and the picture is whole. A work that only has a bell is drawn the same and opens the dialog. |
+| A day | `calendar/DayRow.tsx`, `calendar/row-plan.ts` | The foot of the number and the feet of all covers share one floor, large to small: the reader's own first, then what an official page says, then what is only probable. `rowOf` makes the covers a little smaller before one hides behind "+1". Under the floor everything has the same height (`--under`). |
+| A work | `calendar/WorkDetails.tsx` | The same large over the results of a search and in the dialog of a pressed cover. It says where the day is known from, with a link. |
+| The bell | `calendar/RemindButton.tsx` | On the corner of a picture, or a plate with words. White while it is on. On covers it shows under the mouse. It is a switch called "Remind me of ..." whether it is on or off. |
+
+A sentence is made in one place, `shared/calendar/when.ts`: `text` is the whole of it, `short` what is left to say under the name of its day.
+"Next" on Home is what its reader opens next, so Home says "New chapter on Sunday 3 January".

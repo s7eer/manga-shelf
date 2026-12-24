@@ -252,7 +252,8 @@ export class OnlineLookup {
         onProgress(i + 1, todo.length)
       }
     } catch {
-      await Promise.all(Object.values(covers).map((name) => this.covers!.remove(name)))
+      // One of them can be the very file the work has already.
+      await Promise.all(Object.values(covers).map((name) => this.covers!.letGo(name)))
       return lookupFailure('cancelled')
     }
     if (!Object.keys(covers).length && lastError) return lookupFailure(lastError)

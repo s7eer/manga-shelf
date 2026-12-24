@@ -83,6 +83,23 @@ export function imagePages(url: string): Promise<ImagePage[]> {
   return promise
 }
 
+/** Archives and PDFs are whole when they can be opened at all; a folder can still be filled while it is read. */
+export const canGrow = (url: string): boolean => sourceKindOf(url) === 'images'
+
+/** Looks into an open folder of pictures once more. True when it holds other pages now: whoever opens it next gets those. */
+export async function hasOtherPages(url: string): Promise<boolean> {
+  const known = canGrow(url) ? imageSources.get(url) : undefined
+  if (!known) return false
+  const [before, now] = await Promise.all([known, fetchPageList(url).then((list) => list.pages)])
+  if (imageSources.get(url) !== known) return false
+  const isBeginning = before.every((page, index) => page.url === now[index]?.url)
+  if (isBeginning && before.length === now.length) return false
+  // Pages that came in between change the numbers of those behind them.
+  if (!isBeginning) onImageSourceEvict?.(url)
+  imageSources.set(url, Promise.resolve(now))
+  return true
+}
+
 /* ---------- format-independent entry points ---------- */
 
 /** Open a chapter file (or reuse it) and return its page count. */
@@ -92,9 +109,16 @@ export async function openSource(url: string): Promise<{ pageCount: number }> {
   return { pageCount: doc.numPages }
 }
 
+/** Forget which pages the image sources have, and how large those are: a file can have others the next time it is opened. */
+export function forgetPageLists(): void {
+  const urls = [...imageSources.keys()]
+  imageSources.clear()
+  for (const url of urls) onImageSourceEvict?.(url)
+}
+
 /** Close every open PDF and forget image page lists (leaving the reader). */
 export async function closeAllSources(): Promise<void> {
-  imageSources.clear()
+  forgetPageLists()
   await documentPool.destroyAll()
 }
 

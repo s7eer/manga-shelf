@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { addNews, agoText, currentNews, isDue, newsByDay, newsDay, newsLabel, newSince, readNews, readSeen, seenMarks, settleByList, waitingNews, type NewChapter, type WatchedWork } from '../src/shared/new-chapters'
+import { addNews, agoText, currentNews, isDue, lookedAt, newsByDay, newsDay, newsLabel, newSince, readNews, readSeen, seenMarks, settleByList, waitingNews, type NewChapter, type WatchedWork } from '../src/shared/new-chapters'
 import { latestTimes, releaseTime } from '../src/shared/release-time'
 import type { SourceChapter } from '../src/shared/sources'
 
@@ -61,6 +61,14 @@ describe('what is new on a followed work', () => {
     expect(newSince(moved, seenMarks(list(10, 1)), 0, NOW)).toEqual([])
   })
   it('remembers a bounded number of chapters', () => expect(seenMarks(list(3000, 1))).toHaveLength(40))
+  it('is still told after its site was in trouble and listed no chapter at all', () => {
+    const after = lookedAt(followed, { url: followed.url, seen: seenMarks([]), completed: false }, NOW)
+    expect(after).toEqual({ ...followed, checkedAt: NOW })
+    expect(newSince(list(11, 1), after.seen, 0, NOW).map((item) => item.number)).toEqual([11])
+    // A list that settled the work without its page says nothing about chapters, and nothing about its end.
+    expect(lookedAt({ ...after, completed: true }, { url: followed.url }, NOW + 1)).toEqual({ ...followed, checkedAt: NOW + 1, completed: true })
+    expect(lookedAt({ ...after, completed: true }, { url: followed.url, seen: seenMarks(list(11, 1)), completed: false, kind: 'novel' }, NOW)).toEqual({ ...followed, checkedAt: NOW, seen: seenMarks(list(11, 1)), kind: 'novel' })
+  })
 })
 
 describe('the list of new chapters', () => {

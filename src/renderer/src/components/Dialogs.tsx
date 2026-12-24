@@ -24,6 +24,8 @@ import { lookupNumbers, lookupTitle } from '../../../shared/web-series'
 import { isDownloadFolder, scanWork } from '../state/scan-work'
 import { useWebRefresh } from '../state/web-library'
 import { openAniListPicker } from '../state/anilist-picker'
+import { useMoveWork } from '../library/useMoveWork'
+import { MoveQuestion } from './MoveQuestion'
 
 export { AddDialog } from './AddDialog'
 export { DialogHead, Modal } from './Modal'
@@ -87,6 +89,7 @@ export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { ser
   const [direction, setDirection] = useState(series.readingDirection)
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
+  const move = useMoveWork(series)
   const [confirmRemove, setConfirmRemove] = useState(false)
   const [online, setOnline] = useState(false)
   const [aniListBusy, setAniListBusy] = useState(false)
@@ -113,6 +116,7 @@ export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { ser
     setDirection(series.readingDirection)
     setMessage('')
     setError('')
+    move.forget()
     setConfirmRemove(false)
     setOnline(false)
     setAniListBusy(false)
@@ -273,9 +277,10 @@ export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { ser
       }
       const scan = await scanWork(series)
       const { added, removed, kept } = rescanSeries(series.id, scan, {
-        dropVariantNames: (series.editions ?? []).map((edition) => edition.name)
+        dropVariantNames: (series.editions ?? []).map((edition) => edition.name),
+        changed: 'all'
       })
-      if (kept) setMessage('This folder is empty now, so its chapters were kept as they are. Put the files back, or choose their new folder on the page of this work.')
+      if (kept) setMessage('This folder is empty now, so its chapters were kept as they are. Put the files back, or press “Change folder…” to show where they are now.')
       else setMessage(added || removed ? `${plural(added, 'new file')}, ${removed} removed.` : 'No changes found.')
       void refreshEditionStatus(series.editions ?? [])
     } catch (e) {
@@ -627,6 +632,7 @@ export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { ser
         )}
         <div className="settings-row">
           <button type="button" className="reader-control" onClick={rescan} data-testid="rescan-series">{series.web ? 'Check for new chapters' : 'Rescan folder'}</button>
+          {!series.web && hasBackend() && <button type="button" className="reader-control" onClick={() => { setMessage(''); setError(''); void move.choose() }} disabled={move.busy} data-testid="change-folder">{move.busy ? 'Scanning…' : 'Change folder…'}</button>}
           {!novel && <>
           <button type="button" className="reader-control" onClick={coversFromFolder} data-testid="covers-from-folder">Covers from folder&#8230;</button>
           <button type="button" className="reader-control" onClick={() => void findMissingCovers()} disabled={coverBusy}
@@ -635,9 +641,10 @@ export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { ser
           {hasBackend() && !novel && (
             <button type="button" className="reader-control" onClick={() => { setMessage(''); setError(''); setOnline(true) }} data-testid="find-online-series">Find online&#8230;</button>
           )}
-          <span className="micro" aria-live="polite">{message}</span>
+          <span className="micro" aria-live="polite">{message || move.said}</span>
         </div>
-        {error && <p className="dialog-error" role="alert">{error}</p>}
+        <MoveQuestion series={series} move={move} />
+        {(error || move.error) && <p className="dialog-error" role="alert">{error || move.error}</p>}
         {confirmRemove && (
           <p className="dialog-note">
             This removes the series and its reading history (progress, read marks, bookmarks).{' '}

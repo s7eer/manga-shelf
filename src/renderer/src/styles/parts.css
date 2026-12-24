@@ -38,8 +38,10 @@
 .work-cover { position: relative; display: block; aspect-ratio: 2 / 3; overflow: hidden; border-radius: var(--r-press); background: var(--raised); box-shadow: 0 10px 22px var(--shade); transition: transform var(--move) var(--ease), box-shadow var(--move) var(--ease); }
 .work-cover img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .work-blank { display: grid; place-items: center; height: 100%; background: linear-gradient(160deg, var(--deep-ash), var(--raised) 70%); color: var(--muted); font: 400 var(--t-title)/1 var(--display); }
-/* No picture will come: the name is printed on it. */
-.work-blank.is-printed { align-content: center; padding: var(--s4); color: var(--text); font-size: var(--t-head); line-height: 1.2; text-align: center; overflow-wrap: anywhere; }
+/* No picture will come: the name is printed on it, in lines and letters that home/day-page.ts works out for a cover of any size. */
+.work-cover:has(> .is-printed) { container-type: inline-size; }
+.work-blank.is-printed { place-content: center; color: var(--text); font-size: calc(var(--printed) * 100cqw); line-height: 1.2; letter-spacing: -.012em; text-align: center; white-space: nowrap; }
+.work-blank.is-printed:dir(rtl) { line-height: 1.35; letter-spacing: 0; }
 .work:hover .work-cover { transform: translateY(-6px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)); transition-duration: var(--quick); box-shadow: 0 22px 34px var(--shadow); }
 .work-name { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; font: 600 var(--t-plate)/1.35 var(--font); }
 /* Room for the tails of Arabic letters, which were cut off; nothing around it moves. */

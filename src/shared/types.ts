@@ -6,6 +6,7 @@ import type { AniListMetadata, AniListMore, AniListProgressInput, AniListQuery, 
 import type { ComicVineStatus, CoverDownloadProgress, CoverDownloadResult, LookupResult, OnlineSearch, VolumeMapSource } from './online'
 import type { SourceApi, FollowedWork } from './sources'
 import type { SiteApi } from './sites'
+import type { CalendarApi } from './calendar/api'
 import type { NewChapter } from './new-chapters'
 import type { WebOrigin } from './web-series'
 import type { KnownKind, WorkKind } from './kinds'
@@ -153,6 +154,8 @@ export interface Bookmark {
   /** Chapter.key the bookmark points at. */
   chapterKey: string
   page: number
+  /** How far down that page, 0 to 1, in a chapter that is read downwards (see Progress). Absent = the top of the page. */
+  share?: number
   /** null = the main file, otherwise a Variant name. */
   variant: string | null
   createdAt: number
@@ -170,7 +173,7 @@ export interface Library {
   progress: Record<string, Progress>
   /** seriesId → chapter keys that were read to the last page. */
   read: Record<string, string[]>
-  /** seriesId → bookmarks in that series. One bookmark per chapter page. */
+  /** seriesId → bookmarks in that series. One for each page of a chapter, several on a picture that is many windows long (see bookmarks.ts). */
   bookmarks: Record<string, Bookmark[]>
   readerPrefs: ReaderPrefs
   /** Works followed from web sources, most recently followed first. */
@@ -216,6 +219,8 @@ export interface LoadResult {
   thumbnails: string[]
   /** Series ids whose root folder is missing or cannot be opened right now. */
   missingSeries: string[]
+  /** Cover files the library names that are not on the disk. */
+  missingCovers: string[]
   /** A short, non-blocking notice such as "recovered from a backup". */
   notice?: string
   /**
@@ -507,11 +512,11 @@ export interface EnhanceCacheStats {
   capBytes: number
 }
 
-export interface MangaShelfApi extends SourceApi, SiteApi {
+export interface MangaShelfApi extends SourceApi, SiteApi, CalendarApi {
   /** pickFolder('edition') uses the same picker; the label says it is for an edition folder. */
   pickFolder(purpose?: 'edition'): Promise<string | null>
-  /** editions: configured edition folders to include in this scan (read-only). */
-  scanFolder(path: string, editions?: EditionFolder[]): Promise<ScanResult>
+  /** editions: configured edition folders to include in this scan (read-only). novel: the work is one already, so only books are looked for. */
+  scanFolder(path: string, editions?: EditionFolder[], novel?: boolean): Promise<ScanResult>
   /** Let the person choose single comics and books; their paths go to scanChosen. */
   pickFiles(): Promise<string[]>
   /** What chosen or dropped files and folders hold, each work as a scan of its own. */
@@ -556,12 +561,16 @@ export interface MangaShelfApi extends SourceApi, SiteApi {
   restartForUpdate(): Promise<void>
   openUpdateRelease(): Promise<void>
   relaunch(): void
-  onFolderChanged(listener: (rootPath: string) => void): () => void
+  /** The folder of a work has to be read again. `changed`: files and chapter folders in it that are other ones now, as far as that is known. */
+  onFolderChanged(listener: (rootPath: string, changed: string[]) => void): () => void
+  /** A work is opened. When its folder holds other chapters than the library knows, onFolderChanged tells. */
+  lookIntoFolder(rootPath: string): void
   pickCoverImage(): Promise<string | null>
   pickCoverFolder(): Promise<string | null>
   /** Copy an image into userData/covers; returns the stored file name. */
   importCover(seriesId: string, volume: number, path: string): Promise<string>
   scanCoverFolder(path: string): Promise<CoverCandidate[]>
+  /** The library does not need this cover any more. The file goes once no copy of the library names it either. */
   removeCover(name: string): Promise<void>
   /** Absolute path of a dropped file (drag and drop). */
   pathForFile(file: File): string

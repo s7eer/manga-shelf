@@ -4,6 +4,8 @@ import { mkdirSync, rmSync } from 'node:fs'
 import { resolve } from 'node:path'
 
 export const ROOT = resolve(import.meta.dirname, '../..')
+/** The built app. Another folder with an older build in it (out/ and package.json) shows whether a new check fails there. */
+const APP = process.env.MANGA_SHELF_BUILT ? resolve(process.env.MANGA_SHELF_BUILT) : ROOT
 export const SHOTS = resolve(ROOT, '.tmp/shots')
 mkdirSync(SHOTS, { recursive: true })
 
@@ -14,13 +16,16 @@ export function cleanEnv(extra = {}) {
   return env
 }
 
+/** Goes before the app: its windows then open beside the screen and take no focus (quiet.cjs). MANGA_SHELF_TEST_VISIBLE=1 shows them. */
+export const QUIET = process.env.MANGA_SHELF_TEST_VISIBLE ? [] : ['-r', resolve(import.meta.dirname, 'quiet.cjs')]
+
 /** Launch the built app (out/) with an isolated userData folder. */
 export async function launchApp({ userData = resolve(ROOT, '.tmp/userdata'), fresh = false, pick, env = {} } = {}) {
   if (fresh) rmSync(userData, { recursive: true, force: true })
   mkdirSync(userData, { recursive: true })
   const app = await electron.launch({
     executablePath: electronPath,
-    args: [ROOT],
+    args: [...QUIET, APP],
     env: cleanEnv({
       MANGA_SHELF_USER_DATA: userData,
       // Every suite stays off the real AniList API unless it points at a fake server.
@@ -38,7 +43,7 @@ export async function launchApp({ userData = resolve(ROOT, '.tmp/userdata'), fre
 }
 
 export async function launchPrototype() {
-  const app = await electron.launch({ executablePath: electronPath, args: [resolve(ROOT, 'tests/e2e/prototype-main.cjs')], env: cleanEnv() })
+  const app = await electron.launch({ executablePath: electronPath, args: [...QUIET, resolve(ROOT, 'tests/e2e/prototype-main.cjs')], env: cleanEnv() })
   const page = await app.firstWindow()
   await page.waitForLoadState('load')
   return { app, page }

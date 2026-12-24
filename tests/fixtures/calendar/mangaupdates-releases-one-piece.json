@@ -1,0 +1,151 @@
+{
+ "total_hits": 2313,
+ "page": 1,
+ "per_page": 100,
+ "results": [
+  {
+   "record": {
+    "id": 1307237,
+    "title": "One Piece",
+    "volume": null,
+    "chapter": "1202",
+    "release_date": "2026-12-20"
+   }
+  },
+  {
+   "record": {
+    "id": 1301673,
+    "title": "One Piece",
+    "volume": null,
+    "chapter": "1201",
+    "release_date": "2026-12-06"
+   }
+  },
+  {
+   "record": {
+    "id": 1299020,
+    "title": "One Piece",
+    "volume": null,
+    "chapter": "1200",
+    "release_date": "2026-11-29"
+   }
+  },
+  {
+   "record": {
+    "id": 1296485,
+    "title": "One Piece",
+    "volume": null,
+    "chapter": "1199",
+    "release_date": "2026-11-22"
+   }
+  },
+  {
+   "record": {
+    "id": 1291024,
+    "title": "One Piece",
+    "volume": null,
+    "chapter": "1198",
+    "release_date": "2026-11-08"
+   }
+  },
+  {
+   "record": {
+    "id": 1288380,
+    "title": "One Piece",
+    "volume": null,
+    "chapter": "1197",
+    "release_date": "2026-11-01"
+   }
+  },
+  {
+   "record": {
+    "id": 1282932,
+    "title": "One Piece",
+    "volume": null,
+    "chapter": "1196",
+    "release_date": "2026-10-18"
+   }
+  },
+  {
+   "record": {
+    "id": 1280018,
+    "title": "One Piece",
+    "volume": null,
+    "chapter": "1195",
+    "release_date": "2026-10-11"
+   }
+  },
+  {
+   "record": {
+    "id": 1273757,
+    "title": "One Piece",
+    "volume": null,
+    "chapter": "1194",
+    "release_date": "2026-09-27"
+   }
+  },
+  {
+   "record": {
+    "id": 1268088,
+    "title": "One Piece",
+    "volume": null,
+    "chapter": "1193",
+    "release_date": "2026-09-13"
+   }
+  },
+  {
+   "record": {
+    "id": 1265701,
+    "title": "One Piece",
+    "volume": null,
+    "chapter": "1192",
+    "release_date": "2026-09-06"
+   }
+  },
+  {
+   "record": {
+    "id": 1260743,
+    "title": "One Piece",
+    "volume": null,
+    "chapter": "1191",
+    "release_date": "2026-08-23"
+   }
+  },
+  {
+   "record": {
+    "id": 1256398,
+    "title": "One Piece",
+    "volume": null,
+    "chapter": "1190",
+    "release_date": "2026-08-09"
+   }
+  },
+  {
+   "record": {
+    "id": 1251738,
+    "title": "One Piece",
+    "volume": null,
+    "chapter": "1189",
+    "release_date": "2026-07-26"
+   }
+  },
+  {
+   "record": {
+    "id": 1247120,
+    "title": "One Piece",
+    "volume": null,
+    "chapter": "1188",
+    "release_date": "2026-07-12"
+   }
+  },
+  {
+   "record": {
+    "id": 1244668,
+    "title": "One Piece",
+    "volume": null,
+    "chapter": "1187",
+    "release_date": "2026-07-05"
+   }
+  }
+ ]
+}

@@ -1,0 +1,94 @@
+{
+ "series_id": 55099564912,
+ "title": "One Piece",
+ "url": "https://www.mangaupdates.com/series/pb8uwds/one-piece",
+ "type": "Manga",
+ "year": "1997",
+ "status": "116 Volumes (Ongoing)  \n",
+ "completed": false,
+ "licensed": true,
+ "latest_chapter": 1202,
+ "last_updated": {
+  "timestamp": 1795481268,
+  "as_rfc3339": "2026-11-23T16:47:48-08:00",
+  "as_string": "November 23rd, 2026 4:47pm PST"
+ },
+ "publications": [
+  {
+   "publication_name": "Shuukan Shounen Jump",
+   "publisher_name": "Shueisha",
+   "publisher_id": 21785245567
+  }
+ ],
+ "associated": [
+  {
+   "title": "Đảo Hải Tặc"
+  },
+  {
+   "title": "Ван Пис"
+  },
+  {
+   "title": "Уан Пийс"
+  },
+  {
+   "title": "Վան Փիս"
+  },
+  {
+   "title": "וואן פיס"
+  },
+  {
+   "title": "وان بيس"
+  },
+  {
+   "title": "وان پیس"
+  },
+  {
+   "title": "वान पिस"
+  },
+  {
+   "title": "वान पीस"
+  },
+  {
+   "title": "ওয়ান পিস"
+  },
+  {
+   "title": "ஒன் பீஸ்"
+  },
+  {
+   "title": "วันพีซ"
+  },
+  {
+   "title": "ワンピース"
+  },
+  {
+   "title": "海賊王"
+  }
+ ],
+ "authors": [
+  {
+   "name": "ODA Eiichiro",
+   "type": "Author"
+  },
+  {
+   "name": "ODA Eiichiro",
+   "type": "Artist"
+  }
+ ],
+ "publishers": [
+  {
+   "publisher_name": "MANGA Plus",
+   "type": "English",
+   "notes": "1186 Chapters; Ongoing"
+  },
+  {
+   "publisher_name": "Shueisha",
+   "type": "Original",
+   "notes": ""
+  },
+  {
+   "publisher_name": "VIZ Media",
+   "type": "English",
+   "notes": "111 Volumes; Ongoing | 35 3-in-1 Omnibuses; Ongoing"
+  }
+ ]
+}

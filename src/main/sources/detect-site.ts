@@ -2,6 +2,7 @@
  * Works out how to read a site from nothing but its address, and proves it: a
  * site passes only when a real chapter gives real page images, or the text of a novel.
  */
+import { unlocked } from '../../shared/chapter-order'
 import { imageSize } from '../../shared/image-size'
 import type { SiteCheck, SiteDefinition, SiteProblem, SiteRecipe, SiteStep, SiteStepState } from '../../shared/sites'
 import type { SourceInfo, SourceMangaDetails } from '../../shared/sources'
@@ -22,8 +23,11 @@ function pageOrigin(html: string): string | null {
 
 export type StepListener = (step: SiteStep, state: SiteStepState) => void
 
+/** An address without the invisible marks that Arabic texts put around it. */
+const visible = (input: string): string => input.replace(/[\u00ad\u061c\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g, '').trim()
+
 export function siteOrigin(input: string): string | null {
-  const text = input.trim()
+  const text = visible(input)
   try {
     const url = new URL(/^[a-z][a-z\d+.-]*:/i.test(text) ? text : `https://${text}`)
     const host = url.hostname
@@ -52,7 +56,7 @@ const key = (url: string): string => url.replace(/\/$/, '')
 const median = (values: number[]): number => [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)] ?? 0
 
 const languagePath = (input: string): string | undefined =>
-  /^(?:https?:\/\/)?[^/]+(\/(?:ar|en|ar-[a-z]{2}))(?:[/?#]|$)/i.exec(input.trim())?.[1]
+  /^(?:https?:\/\/)?[^/]+(\/(?:ar|en|ar-[a-z]{2}))(?:[/?#]|$)/i.exec(visible(input))?.[1]
 
 /** Longest time spent looking for a site's catalog and search addresses. */
 const LIST_BUDGET_MS = 25_000
@@ -155,7 +159,8 @@ export async function checkSite(input: string, options: AddedSiteOptions, onStep
       if (details.genres.some(isPornGenre)) { refused++; continue }
       if (!chaptersSeen) { chaptersSeen = true; onStep('chapters', 'ok'); start('pages') }
       const { chapters } = details
-      const samples = [...new Set([chapters[chapters.length - 1], chapters[Math.floor(chapters.length / 2)]])]
+      const open = unlocked(chapters)
+      const samples = [...new Set([open[open.length - 1], open[Math.floor(open.length / 2)]])]
       const text = await isText(reader(), samples[0].url).catch(human(false))
       if (text) texts++
       else for (const chapter of samples) {

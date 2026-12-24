@@ -237,6 +237,12 @@ export function queueMetadataScan(series: Series, chapters: Chapter[], save: Met
   if (added) start()
 }
 
+/** What was read of these files may be out of date: they are looked into again when their work asks for it. */
+export function scanAgain(seriesId: string): void {
+  const own = JSON.stringify([seriesId]).replace(/\]$/, ',')
+  for (const seen of [completed, failed]) for (const id of seen.keys()) if (id.startsWith(own)) seen.delete(id)
+}
+
 /**
  * Abandon the current scan (e.g. the view changed). A document already open is
  * still destroyed by its `finally`; a later queue call restarts the scan even

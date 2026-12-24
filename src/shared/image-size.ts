@@ -1,12 +1,12 @@
 /**
  * Width and height of an image from the first bytes of its file, without decoding it.
- * Supports PNG, JPEG (honouring EXIF orientation), GIF, WebP and AVIF. Returns null when
+ * Supports PNG, JPEG (honouring EXIF orientation), GIF, WebP, AVIF and BMP. Returns null when
  * the bytes are not a supported image or the header lies beyond the given bytes.
  */
 export interface ImageSize {
   width: number
   height: number
-  type: 'png' | 'jpeg' | 'gif' | 'webp' | 'avif'
+  type: 'png' | 'jpeg' | 'gif' | 'webp' | 'avif' | 'bmp'
 }
 
 const ascii = (b: Uint8Array, at: number, length: number): string => {
@@ -34,6 +34,12 @@ export function imageSize(bytes: Uint8Array): ImageSize | null {
     if (bytes.length >= 4 && bytes[0] === 0xff && bytes[1] === 0xd8) return jpegSize(bytes)
     if (bytes.length >= 30 && ascii(bytes, 0, 4) === 'RIFF' && ascii(bytes, 8, 4) === 'WEBP') return webpSize(bytes)
     if (bytes.length >= 12 && ascii(bytes, 4, 4) === 'ftyp') return avifSize(bytes)
+    if (bytes.length >= 26 && ascii(bytes, 0, 2) === 'BM') {
+      // The oldest header has two short numbers; in all others the height is negative when the rows run from the top.
+      return u32le(bytes, 14) === 12
+        ? valid({ width: u16le(bytes, 18), height: u16le(bytes, 20), type: 'bmp' })
+        : valid({ width: u32le(bytes, 18) | 0, height: Math.abs(u32le(bytes, 22) | 0), type: 'bmp' })
+    }
   } catch {
     /* truncated or malformed header */
   }

@@ -32,11 +32,14 @@ export class SiteManager {
     for (const site of this.active()) this.register(site)
   }
 
-  /** Ready-made sites that are not hidden, with the reader's own changes, then the added ones. */
+  /** Ready-made sites that are not hidden, with the reader's own changes, then the added ones. One that did not move is read as this version reads it. */
   private active(): SiteDefinition[] {
     const { sites, hidden } = this.store.get()
     const own = new Map(sites.map((site) => [site.id, site]))
-    const ready = SITE_CATALOG.filter((site) => !hidden.includes(site.id)).map((site) => own.get(site.id) ?? site)
+    const ready = SITE_CATALOG.filter((site) => !hidden.includes(site.id)).map((site) => {
+      const mine = own.get(site.id)
+      return mine?.baseUrl === site.baseUrl ? { ...site, name: mine.name } : mine ?? site
+    })
     return [...ready, ...sites.filter((site) => !SITE_CATALOG.some((other) => other.id === site.id))]
   }
 

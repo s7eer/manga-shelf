@@ -1,4 +1,5 @@
 import { neighbour } from '../../../shared/chapter-order'
+export { endsLocked } from '../../../shared/chapter-order'
 import type { SourceChapter } from '../../../shared/sources'
 
 /** The chapter after this one, in the order the work page and the library show (shared/chapter-order.ts). */

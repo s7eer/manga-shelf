@@ -19,8 +19,8 @@ class TestConnector extends BaseConnector {
   readonly imageHostSuffixes = ['x.test']
 
   /** Exposes the serial HTML path for testing. */
-  fetchPage(): Promise<string> {
-    return this.get('https://x.test/page')
+  fetchPage(name = 'page'): Promise<string> {
+    return this.get(`https://x.test/${name}`)
   }
 
   async browse(): Promise<SourceListing> {
@@ -85,6 +85,43 @@ describe('connector request lanes', () => {
     // Each request starts at least the minimum gap after the previous one.
     expect(starts[1] - starts[0]).toBeGreaterThanOrEqual(25)
     expect(starts[2] - starts[1]).toBeGreaterThanOrEqual(25)
+  })
+
+  it('lets the next page go when one has been silent for a while, and none past one that is answering', async () => {
+    vi.useFakeTimers()
+    try {
+      const started: string[] = []
+      const body = (text: string, ms: number) => new ReadableStream<Uint8Array>({ start: (controller) => { setTimeout(() => { controller.enqueue(new TextEncoder().encode(text)); controller.close() }, ms) } })
+      const fetcher: SourceFetcher = (url, { signal }) => {
+        const name = url.split('/').pop()!
+        started.push(name)
+        if (name === 'hangs') return new Promise((_, reject) => { signal.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError'))) })
+        return Promise.resolve(name === 'busy' ? new Response('later', { status: 429 }) : new Response(body(name, name === 'large' ? 8000 : 0)))
+      }
+      const connector = new TestConnector({ fetch: fetcher })
+      // Somebody opened a work whose page never comes, went back and opened another one.
+      const hangs = connector.fetchPage('hangs').catch((error) => error.code)
+      const second = connector.fetchPage('large')
+      await vi.advanceTimersByTimeAsync(2500)
+      expect(started).toEqual(['hangs'])
+      await vi.advanceTimersByTimeAsync(700)
+      expect(started).toEqual(['hangs', 'large'])
+      // A large page on a slow line has the line to itself.
+      const third = connector.fetchPage('third')
+      await vi.advanceTimersByTimeAsync(7000)
+      expect(started.filter((name) => name !== 'hangs')).toEqual(['large'])
+      await vi.advanceTimersByTimeAsync(1500)
+      expect([await second, await third]).toEqual(['large', 'third'])
+      // Neither does anybody pass a site that asked for patience.
+      const busy = connector.fetchPage('busy').catch((error) => error.code)
+      const after = connector.fetchPage('after')
+      await vi.advanceTimersByTimeAsync(4000)
+      expect(started).not.toContain('after')
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect([await busy, await after, await hangs]).toEqual(['rate-limited', 'after', 'timeout'])
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('asks a second time for a page that gets no answer, and takes the first that comes', async () => {

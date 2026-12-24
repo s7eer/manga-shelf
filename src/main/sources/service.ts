@@ -19,6 +19,7 @@ import type {
   SourceListing,
   SourceMangaDetails
 } from '../../shared/sources'
+import type { Library } from '../../shared/types'
 import { isPornTitle, isPornWork } from '../content-filter'
 import type { PageLists } from '../page-lists'
 import { PICTURE_TYPES, pictureKind } from '../picture-kind'
@@ -127,9 +128,9 @@ export class SourceService {
     for (const kept of [this.cache, this.pageLists]) for (const key of kept.keys()) if (key.startsWith(`${id}:`)) kept.delete(key)
   }
 
-  /** Followed works show their covers before anything else was asked of their site. */
-  noteFollowed(works: Array<{ sourceId: string; thumbnail: string | null }>): void {
-    for (const work of works) {
+  /** Works of the library show their covers before anything else was asked of their site: a cover can lie on a host of its own. */
+  noteWorks({ followed, series }: Pick<Library, 'followed' | 'series'>): void {
+    for (const work of [...followed, ...series.flatMap((entry) => entry.web ?? [])]) {
       const connector = this.connector(work.sourceId)
       if (connector) this.noteImages(connector, [work.thumbnail])
     }
@@ -160,7 +161,7 @@ export class SourceService {
   /** One page of a site's works; `only` leaves the novels of a site that has both. */
   async browse(sourceId: string, page: number, only?: 'novel'): Promise<LookupResult<SourceListing>> {
     const connector = this.connector(sourceId)
-    if (!connector) return siteFailure('not-found')
+    if (!connector) return siteFailure('no-site')
     return this.run(async () => {
       const listing = this.clean(await connector.browse(page, connector.info.alsoNovels ? only : undefined))
       this.noteImages(connector, listing.items.map((item) => item.thumbnail))
@@ -170,7 +171,7 @@ export class SourceService {
 
   async search(sourceId: string, query: string, only?: 'novel'): Promise<LookupResult<SourceListing>> {
     const connector = this.connector(sourceId)
-    if (!connector) return siteFailure('not-found')
+    if (!connector) return siteFailure('no-site')
     return this.run(async () => {
       const listing = this.clean(await connector.search(query, connector.info.alsoNovels ? only : undefined))
       this.noteImages(connector, listing.items.map((item) => item.thumbnail))
@@ -180,7 +181,7 @@ export class SourceService {
 
   async details(sourceId: string, url: string): Promise<LookupResult<SourceMangaDetails>> {
     const connector = this.connector(sourceId)
-    if (!connector) return siteFailure('not-found')
+    if (!connector) return siteFailure('no-site')
     const key = `${sourceId}:${url}`
     const cached = this.cache.get(key)
     if (cached && Date.now() - cached.at < this.cacheTtlMs) return { ok: true, value: cached.value }
@@ -204,7 +205,7 @@ export class SourceService {
   /** What a site lists as changed last: its own newest list, or the first page of its catalog. */
   async newest(sourceId: string): Promise<LookupResult<SourceListing>> {
     const connector = this.connector(sourceId)
-    if (!connector) return siteFailure('not-found')
+    if (!connector) return siteFailure('no-site')
     return this.run(async () => this.clean(await (connector.newest?.() ?? connector.browse(1))))
   }
 
@@ -222,7 +223,7 @@ export class SourceService {
       if (options.pin) await this.texts?.pin(chapterUrl, here)
       return { ok: true, value: here }
     }
-    if (!connector?.novelChapter) return siteFailure('not-found')
+    if (!connector?.novelChapter) return siteFailure(connector ? 'not-found' : 'no-site')
     const answer = await this.run(() => connector.novelChapter!(chapterUrl))
     if (answer.ok) {
       this.noteImages(connector, picturesIn(answer.value))
@@ -239,7 +240,7 @@ export class SourceService {
     const saved = fresh ? null : await this.savedPages(chapterUrl)
     if (saved) return { ok: true, value: { chapterUrl, images: saved } }
     const connector = this.connector(sourceId)
-    if (!connector) return siteFailure('not-found')
+    if (!connector) return siteFailure('no-site')
     const key = `${sourceId}:${chapterUrl}`
     if (atOnce && !this.pageLists.has(key)) {
       const kept = await this.lists?.read(chapterUrl)

@@ -3,7 +3,8 @@
  * The same dialog gives a site its new address when it moved.
  */
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import type { SiteCheck, SiteInfo, SiteProblem, SiteStep, SiteStepState } from '../../../shared/sites'
+import type { SiteInfo, SiteProblem, SiteStep, SiteStepState } from '../../../shared/sites'
+import { forgetSiteCheck, startSiteCheck, stopSiteCheck, useSiteCheck } from '../state/site-check'
 import { DialogHead, Modal } from './Dialogs'
 
 const STEPS: Array<{ id: SiteStep; label: string }> = [
@@ -51,39 +52,26 @@ export function AddSiteDialog({ open, onClose, moving, onAdded }: Props) {
 }
 
 function AddSiteForm({ moving, onClose, onAdded }: { moving: SiteInfo | null; onClose(): void; onAdded(site: SiteInfo): void }) {
-  const [address, setAddress] = useState('')
+  const { steps, checking, result, broken, address: checked } = useSiteCheck(moving?.id ?? null)
+  const [address, setAddress] = useState(checked)
   const [name, setName] = useState('')
-  const [steps, setSteps] = useState<Partial<Record<SiteStep, SiteStepState>>>({})
-  const [checking, setChecking] = useState(false)
-  const [result, setResult] = useState<SiteCheck | null>(null)
-  const [error, setError] = useState('')
+  const [unsaved, setUnsaved] = useState(false)
+  const error = unsaved ? 'The site could not be saved. Try again.' : broken ? 'The check could not be finished. Try again.' : ''
   const [hidden, setHidden] = useState<SiteInfo[]>([])
   const alive = useRef(true)
 
   useEffect(() => {
     alive.current = true
-    const off = window.mangaShelf.onSiteCheckStep((step, state) => setSteps((old) => ({ ...old, [step]: state })))
     void window.mangaShelf.hiddenSites().then((list) => { if (alive.current) setHidden(list) }).catch(() => undefined)
-    return () => { alive.current = false; off() }
+    // What was found and not taken is not shown again; a check that still runs is.
+    return () => { alive.current = false; forgetSiteCheck() }
   }, [])
+  const found = result?.site?.name
+  useEffect(() => { if (found) setName(moving?.name ?? found) }, [found, moving?.name])
 
-  const check = async (event: FormEvent) => {
+  const check = (event: FormEvent) => {
     event.preventDefault()
-    if (!address.trim() || checking) return
-    setChecking(true)
-    setResult(null)
-    setError('')
-    setSteps({})
-    try {
-      const found = await window.mangaShelf.checkSite(address)
-      if (!alive.current) return
-      setResult(found)
-      if (found.site) setName(moving?.name ?? found.site.name)
-    } catch {
-      if (alive.current) setError('The check could not be finished. Try again.')
-    } finally {
-      if (alive.current) setChecking(false)
-    }
+    if (address.trim() && !checking) void startSiteCheck(moving?.id ?? null, address)
   }
 
   const accept = async () => {
@@ -92,7 +80,7 @@ function AddSiteForm({ moving, onClose, onAdded }: { moving: SiteInfo | null; on
       onAdded(site)
       onClose()
     } catch {
-      setError('The site could not be saved. Try again.')
+      setUnsaved(true)
     }
   }
 
@@ -123,7 +111,7 @@ function AddSiteForm({ moving, onClose, onAdded }: { moving: SiteInfo | null; on
         {error && <p className="dialog-error" role="alert">{error}</p>}
         <div className="site-actions">
           <button type="button" className="button" data-testid="site-accept" onClick={() => void accept()}>{moving ? 'Use this address' : 'Add site'}</button>
-          <button type="button" className="reader-control" onClick={() => { setResult(null); setSteps({}) }}>Back</button>
+          <button type="button" className="reader-control" onClick={() => forgetSiteCheck(address)}>Back</button>
         </div>
       </div>
     )
@@ -131,7 +119,7 @@ function AddSiteForm({ moving, onClose, onAdded }: { moving: SiteInfo | null; on
 
   const started = checking || Object.keys(steps).length > 0
   return (
-    <form onSubmit={(event) => void check(event)}>
+    <form onSubmit={check}>
       <p className="dialog-note">
         {moving ? 'Paste where the site lives now. What you follow there stays.' : 'Paste its address. Manga Shelf checks that it can really read it.'}
       </p>
@@ -158,6 +146,7 @@ function AddSiteForm({ moving, onClose, onAdded }: { moving: SiteInfo | null; on
       {error && <p className="dialog-error" role="alert">{error}</p>}
       <div className="site-actions">
         <button type="submit" className="button" disabled={checking || !address.trim()} data-testid="site-check">{checking ? 'Checking…' : 'Check site'}</button>
+        {checking && <button type="button" className="reader-control" data-testid="site-stop" onClick={stopSiteCheck}>Stop</button>}
         {result?.problem === 'human-check' && (
           <a className="reader-control" href={/^https?:/i.test(address) ? address : `https://${address}`} target="_blank" rel="noreferrer">Open in browser</a>
         )}

@@ -91,13 +91,17 @@ describe('online lookup with recorded responses', () => {
     expect(readdirSync(store.directory).sort()).toEqual(Object.values(result.value.covers).sort())
   })
 
-  it('removes downloaded covers when cancelled', async () => {
+  it('lets go of downloaded covers when cancelled, but not of one that is in use', async () => {
     const store = new CoverStore(tempDir())
     const online = new OnlineLookup({ fetch: fixtureFetcher(FIXTURES, { delayMs: 30 }), apiDelayMs: 0, imageDelayMs: 0 }, store)
     await online.issueCovers(KEY, 103466)
     const controller = new AbortController()
     const result = await online.downloadCovers(103466, 'new-abc123', [1, 2, 3, 4, 5, 6], (done) => { if (done === 2) controller.abort() }, controller.signal)
     expect(result).toMatchObject({ ok: false, error: 'cancelled' })
+    // The work can have had the very same picture before: then it is the same file.
+    await store.clear(async (names) => new Set(names.filter((name) => name.startsWith('new-abc123_v1_'))))
+    expect(readdirSync(store.directory).filter((name) => name.endsWith('.png'))).toEqual([expect.stringMatching(/^new-abc123_v1_/)])
+    await store.clear(async () => new Set())
     expect(readdirSync(store.directory)).toEqual([])
   })
 

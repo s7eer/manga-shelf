@@ -1,0 +1,85 @@
+{
+ "series_id": 42866050067,
+ "title": "Blue Lock",
+ "url": "https://www.mangaupdates.com/series/joxc7wz/blue-lock",
+ "type": "Manga",
+ "year": "2018",
+ "status": "40 Volumes (Ongoing)",
+ "completed": false,
+ "licensed": true,
+ "latest_chapter": 272,
+ "last_updated": {
+  "timestamp": 1797966481,
+  "as_rfc3339": "2026-12-22T11:08:01-08:00",
+  "as_string": "December 22nd, 2026 11:08am PST"
+ },
+ "publications": [
+  {
+   "publication_name": "Shuukan Shounen Magazine",
+   "publisher_name": "Kodansha",
+   "publisher_id": 52396899975
+  }
+ ],
+ "associated": [
+  {
+   "title": "Bluelock"
+  },
+  {
+   "title": "Mavi Hücre"
+  },
+  {
+   "title": "Tiền đạo số 1"
+  },
+  {
+   "title": "Блакітная вязьніца"
+  },
+  {
+   "title": "Синя тюрма"
+  },
+  {
+   "title": "Синяя Тюрьма"
+  },
+  {
+   "title": "القفل الارزق"
+  },
+  {
+   "title": "ขังดวลแข้ง"
+  },
+  {
+   "title": "ブルーロック"
+  },
+  {
+   "title": "블루 록"
+  },
+  {
+   "title": "ブルーロック"
+  }
+ ],
+ "authors": [
+  {
+   "name": "KANESHIRO Muneyuki",
+   "type": "Author"
+  },
+  {
+   "name": "NOMURA Yusuke",
+   "type": "Artist"
+  }
+ ],
+ "publishers": [
+  {
+   "publisher_name": "K Manga",
+   "type": "English",
+   "notes": "Simulpub"
+  },
+  {
+   "publisher_name": "Kodansha",
+   "type": "Original",
+   "notes": ""
+  },
+  {
+   "publisher_name": "Kodansha Manga",
+   "type": "English",
+   "notes": "40 Volumes - Ongoing; Digital | 36 Volumes - Ongoing; Print"
+  }
+ ]
+}

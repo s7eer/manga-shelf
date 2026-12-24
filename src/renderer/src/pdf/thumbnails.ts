@@ -21,6 +21,25 @@ export function setKnownThumbnails(names: string[]): void {
   notify()
 }
 
+/** Covers the library names that are not on the disk: the first page stands there in their place. */
+const lost = new Set<string>()
+export function setMissingCovers(names: readonly string[]): void {
+  lost.clear()
+  for (const name of names) lost.add(name)
+  notify()
+}
+/** These were stored just now, perhaps once more. */
+export function coversStored(names: Iterable<string>): void {
+  let found = false
+  for (const name of names) found = lost.delete(name) || found
+  if (found) notify()
+}
+/** The cover somebody or something set for a volume, as long as there is a file of it. */
+const coverOf = ({ customCovers }: Pick<Series, 'customCovers'>, volume: number): string | undefined => {
+  const name = customCovers?.[String(volume)]
+  return name && !lost.has(name) ? name : undefined
+}
+
 /** A reconnected drive or relocated folder may now render covers that failed earlier. */
 export function clearFailedThumbnails(): void {
   if (!failed.size) return
@@ -198,9 +217,12 @@ export function coverLoaded(series: Series, width: number): void {
 }
 
 /** The cover file of a work's first volume. */
-function firstCover({ customCovers }: Series): string | undefined {
-  const volume = Object.keys(customCovers ?? {}).map(Number).sort((a, b) => a - b)[0]
-  return volume === undefined ? undefined : customCovers![String(volume)]
+function firstCover(series: Series): string | undefined {
+  const volumes = Object.keys(series.customCovers ?? {}).map(Number).sort((a, b) => a - b)
+  for (const volume of volumes) {
+    const cover = coverOf(series, volume)
+    if (cover) return cover
+  }
 }
 
 /**
@@ -226,7 +248,7 @@ export function useVolumeCover(
   volume: Volume | undefined,
   ref?: RefObject<Element | null>
 ): string | null {
-  const custom = volume ? series?.customCovers?.[String(volume.number)] : undefined
+  const custom = series && volume ? coverOf(series, volume.number) : undefined
   const generated = useThumbnail(series, custom ? undefined : volume?.chapters[0], ref)
   return custom ? customCoverUrl(custom) : generated
 }

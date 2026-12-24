@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { nextUp, nextUpWords, pageWords, partRead, placeWords } from '../src/shared/next-up'
+import { besideChapter, nextUp, nextUpWords, pageWords, partRead, placeWords } from '../src/shared/next-up'
 import type { Chapter, Progress } from '../src/shared/types'
 
 const chapter = (key: string, more: Partial<Chapter> = {}): Chapter => ({ key, number: Number(key), label: `Chapter ${key}`, file: key, variants: [], pageCount: 12, ...more })
@@ -9,6 +9,24 @@ const next = (place: Progress | undefined, read: string[], list = chapters) => {
   const up = nextUp({ chapters: list }, place, new Set(read))
   return up && [up.step, up.chapter.key, up.page]
 }
+
+describe('the chapter before and after one', () => {
+  const work = (left: string[], away: string[]) => ({ title: 'Road', chapters: chapters.filter(({ key }) => left.includes(key)), away: chapters.filter(({ key }) => away.includes(key)) })
+  const both = (left: string[], away: string[], key: string) => ([-1, 1] as const).map((delta) => besideChapter(work(left, away), key, delta)?.key)
+
+  it('are its neighbours in the list', () => {
+    expect(both(['1', '2', '3'], [], '2')).toEqual(['1', '3'])
+    expect(both(['1', '2', '3'], [], '1')).toEqual([undefined, '2'])
+    expect(both(['1', '2', '3'], [], '3')).toEqual(['2', undefined])
+  })
+  it('stay the same once its file is gone, and are none for a chapter nobody knows', () => {
+    expect(both(['1', '3', '4'], ['2'], '2')).toEqual(['1', '3'])
+    expect(both(['2', '3'], ['1'], '1')).toEqual([undefined, '2'])
+    expect(both(['1', '2', '3'], ['4'], '4')).toEqual(['3', undefined])
+    expect(both(['1', '2', '3'], [], '4')).toEqual([undefined, undefined])
+    expect(both([], ['1'], '1')).toEqual([undefined, undefined])
+  })
+})
 
 describe('what comes next in a work', () => {
   it('goes back to the page reading stopped at', () => {
@@ -52,6 +70,22 @@ describe('what comes next in a work', () => {
     expect(next(undefined, [])).toEqual(['start', '1', 1])
     expect(next(undefined, ['1', '2'])).toEqual(['next', '3', 1])
     expect(next(at('gone', 3), ['1'])).toEqual(['next', '2', 1])
+  })
+
+  it('goes on after a chapter whose file is gone', () => {
+    // Read and deleted to make room, also together with everything before it.
+    const gone = (key: string) => chapter(key, { file: `Chapter ${key}.cbz` })
+    const after = (left: string[], away: string[], place: Progress, read: string[]) => {
+      const up = nextUp({ title: 'Road', chapters: left.map(gone), away: away.map(gone) }, place, new Set(read))
+      return up && [up.step, up.chapter.key, up.page]
+    }
+    expect(after(['1', '2', '4', '5'], ['3'], at('3', 12), ['1', '2', '3'])).toEqual(['next', '4', 1])
+    expect(after(['6', '7'], ['1', '2', '3', '4', '5'], at('5', 12), ['1', '2', '3', '4', '5'])).toEqual(['next', '6', 1])
+    // Left in the middle of it, or never finished one: the page is gone too, and what was read before is not offered again.
+    expect(after(['9', '10', '11'], ['8'], at('8', 4), [])).toEqual(['next', '9', 1])
+    expect(after(['1', '2', '10.5', '11'], ['10'], at('10', 2), ['1'])).toEqual(['next', '10.5', 1])
+    // Nothing comes after it.
+    expect(after(['1', '2'], ['3'], at('3', 12), ['1', '2', '3'])).toEqual(['done', '2', 1])
   })
 
   it('says so when nothing is left, and when there is nothing at all', () => {

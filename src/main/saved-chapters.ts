@@ -89,7 +89,8 @@ export class SavedChapters {
         this.put({
           sourceId: entry.sourceId, workUrl: entry.workUrl, chapterUrl: entry.chapterUrl, folder: entry.folder,
           ...(typeof entry.better === 'string' && entry.better ? { better: entry.better } : {}),
-          ...(entry.joined === true ? { joined: true as const } : {})
+          ...(entry.joined === true ? { joined: true as const } : {}),
+          ...(typeof entry.pageCount === 'number' && entry.pageCount > 0 ? { pageCount: entry.pageCount } : {})
         })
       }
       return true
@@ -167,24 +168,27 @@ export class SavedChapters {
   /** The pages of a saved chapter as the site names them, or null when it is not here (whole). */
   async pages(chapterUrl: string): Promise<string[] | null> {
     const opened = this.open.find((chapter) => chapter.url === chapterUrl)
-    const folder = this.entries.get(chapterUrl)?.folder
-    if (!folder) return null
+    const entry = this.entries.get(chapterUrl)
+    if (!entry?.folder) return null
+    const { folder, better, joined, pageCount } = entry
     const filesIn = (path: string): Promise<string[] | null> =>
       fsp.readdir(path).then((names) => sortPageNames(names.filter(isPageName), (name) => name).map((name) => join(path, name))).catch(() => null)
     let files = await filesIn(folder)
-    const note = files?.length ? await readNote(folder) : null
+    if (!files?.length) return null
+    const note = await readNote(folder)
+    // A chapter in a folder series has no note, and its pages have no addresses but these.
+    const pages = note ? note.pages : joined ? files.map((_, index) => `${chapterUrl}#${index + 1}`) : []
     // Pages were taken out, or the note is gone: the site is asked instead. (The site may have moved: its host does not count.)
-    if (!files || !note || pathOf(note.chapterUrl) !== pathOf(chapterUrl) || note.pages.length !== files.length) return null
-    const { better } = this.entries.get(chapterUrl)!
+    if (pages.length !== files.length || (note ? pathOf(note.chapterUrl) !== pathOf(chapterUrl) : files.length !== (pageCount ?? files.length))) return null
     const upscaled = better ? await filesIn(better) : null
     // Only when every page is there: it may have been deleted, or some pages failed.
     if (upscaled?.length === files.length) files = upscaled
     if (opened) this.close(chapterUrl)
     const paths = files
-    note.pages.forEach((page, index) => this.pictures.set(page, paths[index]))
-    this.open.push({ url: chapterUrl, pages: note.pages })
+    pages.forEach((page, index) => this.pictures.set(page, paths[index]))
+    this.open.push({ url: chapterUrl, pages })
     while (this.open.length > OPEN_CHAPTERS) this.close(this.open[0].url)
-    return note.pages
+    return pages
   }
 
   /** Forget its pictures: it is not open any more, or about to be downloaded again. */

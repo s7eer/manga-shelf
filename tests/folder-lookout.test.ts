@@ -112,10 +112,12 @@ describe('folders that are looked for', () => {
   })
 
   it('are found at once when they were only slow to answer', async () => {
-    const { look, found, lookFor } = lookout(new Set(['X:\\', 'X:\\Manga\\One']))
+    const { look, asked, found, lookFor } = lookout(new Set(['X:\\', 'X:\\Manga\\One']))
     lookFor('X:\\Manga\\One')
-    await wait(8)
+    // A timer of Windows may last 16 ms, however short it is. That it was asked once is what says "at once".
+    await wait(80)
     expect(found).toEqual([['X:\\Manga\\One']])
+    expect(asked).toEqual(['X:\\', 'X:\\Manga\\One'])
     look.stop()
   })
 
@@ -161,6 +163,8 @@ describe('watching a folder', () => {
     const gone = vi.fn()
     watchFolder(join(base, 'never'), nothing, gone)
     expect(gone).not.toHaveBeenCalled()
+    // On a busy PC a short timer comes late.
+    await vi.waitFor(() => expect(gone).toHaveBeenCalled(), 3000)
     await wait(60)
     expect(gone).toHaveBeenCalledTimes(1)
     const closed = vi.fn()

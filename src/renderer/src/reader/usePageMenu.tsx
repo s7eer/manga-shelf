@@ -7,6 +7,7 @@ import { friendlyMessage } from '../pdf/sources'
 import { hasBackend, useLibrary } from '../state/library'
 import type { PageReader } from '../translate/page-image'
 import { compose, encode, wholePage, type Piece } from './page-picture'
+import { roundShare } from './strip-math'
 
 interface Options {
   viewport: RefObject<HTMLElement | null>
@@ -25,8 +26,14 @@ interface Options {
   nameOf(chapter: string | null): string
   /** The part of the shelf whose cover it can become, and what that is called there. */
   coverOf(chapter: string | null): { seriesId: string; volume: number; called: string } | null
-  isBookmarked(page: number, chapter: string | null): boolean
-  onBookmark?(page: number, chapter: string | null): void
+  isBookmarked(page: number, chapter: string | null, at?: MarkAt): boolean
+  onBookmark?(page: number, chapter: string | null, at?: MarkAt): void
+}
+
+/** Read downwards: how far down the page the mouse is, and how much of the page half a window is. */
+interface MarkAt {
+  share: number
+  reach: number
 }
 
 /** What the window shows of the strip, from top to bottom. */
@@ -45,7 +52,7 @@ function inWindow(root: HTMLElement, readerOf: Options['readerOf'], enhanced: bo
 export function usePageMenu(options: Options): { menu: ReactNode; onContextMenu(event: MouseEvent): void } {
   const { viewport, strip, readerOf, enhanced, nameOf, coverOf, isBookmarked, onBookmark } = options
   const { setCustomCover } = useLibrary()
-  const [open, setOpen] = useState<{ at: { x: number; y: number }; page: number; chapter: string | null } | null>(null)
+  const [open, setOpen] = useState<{ at: { x: number; y: number }; page: number; chapter: string | null; mark?: MarkAt } | null>(null)
 
   const onContextMenu = (event: MouseEvent) => {
     const root = viewport.current
@@ -56,15 +63,17 @@ export function usePageMenu(options: Options): { menu: ReactNode; onContextMenu(
     // The menu key has no place of its own: the page being read, in the middle of the window.
     const byKey = event.clientX <= 0 && event.clientY <= 0
     if (!box && !byKey && target !== document.body && !root.contains(target)) return
+    const frame = box?.matches('.vpage') ? box.getBoundingClientRect() : null
     setOpen({
       at: byKey ? { x: window.innerWidth / 2, y: window.innerHeight / 3 } : { x: event.clientX, y: event.clientY },
       page: Number(box?.dataset.page) || options.page,
-      chapter: box?.closest<HTMLElement>('[data-chapter]')?.dataset.chapter ?? null
+      chapter: box?.closest<HTMLElement>('[data-chapter]')?.dataset.chapter ?? null,
+      ...(frame?.height ? { mark: { share: roundShare((event.clientY - frame.top) / frame.height), reach: root.clientHeight / 2 / frame.height } } : {})
     })
   }
 
   const close = useCallback(() => setOpen(null), [])
-  const items = (page: number, chapter: string | null): MenuItem[] => {
+  const items = (page: number, chapter: string | null, mark?: MarkAt): MenuItem[] => {
     const root = viewport.current
     const reader = readerOf(chapter)
     if (!root || !reader) return []
@@ -89,10 +98,10 @@ export function usePageMenu(options: Options): { menu: ReactNode; onContextMenu(
         setCustomCover(seriesId, volume, await window.mangaShelf.coverFromPicture(seriesId, volume, await encode(await compose(seen), 'image/jpeg')))
         return `This is the cover of ${inSentence(called)} now.`
       }) }] : []),
-      ...(onBookmark ? [{ testId: 'page-bookmark', label: isBookmarked(page, chapter) ? 'Remove bookmark' : 'Bookmark this page', run: () => onBookmark(page, chapter) }] : [])
+      ...(onBookmark ? [{ testId: 'page-bookmark', label: isBookmarked(page, chapter, mark) ? 'Remove bookmark' : 'Bookmark this page', run: () => onBookmark(page, chapter, mark) }] : [])
     ]
   }
 
-  const choices = open ? items(open.page, open.chapter) : []
+  const choices = open ? items(open.page, open.chapter, open.mark) : []
   return { menu: open && choices.length > 0 && <PopMenu label="This page" at={open.at} items={choices} onClose={close} />, onContextMenu }
 }

@@ -130,16 +130,31 @@ export function orderOf(chapters: readonly SourceChapter[]): OrderedChapter[] {
   return order
 }
 
-/** The chapter `step` places further on; null at the ends, or when the address is not in the list. */
-export function neighbour(chapters: readonly SourceChapter[], url: string, step: 1 | -1): SourceChapter | null {
+/** The chapters that can be read now. */
+export const unlocked = (chapters: readonly SourceChapter[]): readonly SourceChapter[] =>
+  (chapters.some((chapter) => chapter.locked) ? chapters.filter((chapter) => !chapter.locked) : chapters)
+
+/** The chapters after this one, or with -1 before it, the nearest first; none when the address is not in the list. */
+function beyond(chapters: readonly SourceChapter[], url: string, step: 1 | -1): SourceChapter[] {
   const order = orderOf(chapters)
   let at = order.findIndex((entry) => entry.chapter.url === url)
   if (at < 0) {
     // Another upload of a chapter that is in the list under a different address.
     const current = chapters.find((chapter) => chapter.url === url)
-    if (!current || current.number === null) return null
+    if (!current || current.number === null) return []
     at = order.findIndex((entry) => entry.chapter.number === current.number && wordsOf(entry.chapter.title) === wordsOf(current.title))
-    if (at < 0) return null
+    if (at < 0) return []
   }
-  return order[at + step]?.chapter ?? null
+  const rest = step > 0 ? order.slice(at + 1) : order.slice(0, at).reverse()
+  return rest.map((entry) => entry.chapter)
+}
+
+/** The next chapter (or with -1 the one before) that can be read; null at the ends, or when the address is not in the list. */
+export const neighbour = (chapters: readonly SourceChapter[], url: string, step: 1 | -1): SourceChapter | null =>
+  beyond(chapters, url, step).find((chapter) => !chapter.locked) ?? null
+
+/** This is the last chapter that can be read, though the site has more: they are locked. */
+export function endsLocked(chapters: readonly SourceChapter[], url: string): boolean {
+  const after = beyond(chapters, url, 1)
+  return after.length > 0 && after.every((chapter) => chapter.locked)
 }

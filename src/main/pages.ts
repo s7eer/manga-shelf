@@ -1,7 +1,7 @@
 import { promises as fsp } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { imageSize } from '../shared/image-size'
-import { isPageName, naturalCompare, PAGED_FILE } from '../shared/scan-rules'
+import { ARCHIVE_FILE, isPageName, naturalCompare, PAGED_FILE } from '../shared/scan-rules'
 import type { ImagePage, PageList } from '../shared/types'
 import { readArchive, stillUnpacked, unpackPage } from './archive'
 import { openArchive, readEntry, readEntryHead, unsupportedReason, ZipError, type ZipEntry } from './zip'
@@ -49,6 +49,8 @@ interface ArchivePages {
   entries: ZipEntry[]
   /** Only the names are known: the archive was not unpacked, because nobody reads it yet. */
   packed: boolean
+  /** Archives and PDFs that lie in this one: a whole series in one file. */
+  inside: number
 }
 
 const archiveCache = new Map<string, ArchivePages>()
@@ -73,7 +75,10 @@ async function pagesOfArchive(path: string, unpack: boolean): Promise<ArchivePag
   const images = all.filter((entry) => isPageName(entry.name))
   const readable = images.filter((entry) => !unsupportedReason(entry))
   if (images.length && !readable.length) throw new ZipError(unsupportedReason(images[0])!)
-  const found: ArchivePages = { stamp, packed, entries: ordered ? readable : readable.sort((a, b) => naturalCompare(a.name, b.name)) }
+  const found: ArchivePages = {
+    stamp, packed, entries: ordered ? readable : readable.sort((a, b) => naturalCompare(a.name, b.name)),
+    inside: all.filter(({ name }) => ARCHIVE_FILE.test(name) || /\.pdf$/i.test(name)).length
+  }
   archiveCache.set(key, found)
   while (archiveCache.size > ARCHIVE_CACHE_SIZE) archiveCache.delete(archiveCache.keys().next().value as string)
   return found
@@ -91,7 +96,8 @@ export async function pageAlone(path: string, index: number): Promise<{ name: st
 }
 
 async function listArchive(path: string, unpack: boolean): Promise<PageList> {
-  const { entries, packed } = await pagesOfArchive(path, unpack)
+  const { entries, packed, inside } = await pagesOfArchive(path, unpack)
+  if (!entries.length && inside) throw new ZipError(`This archive holds ${inside === 1 ? 'another file' : `${inside} other files`} with pages, and none itself. Unpack it into a folder, then add that folder.`)
   if (!entries.length) throw new ZipError('This archive has no pages (no JPG, PNG, WebP, GIF or AVIF images).')
   if (packed) return { pages: entries.map((_, index) => ({ url: `${zipPageUrl(path, index)}?alone` })), packed }
   const { handle, size } = await openArchive(entries.find((entry) => entry.file)?.file ?? path)

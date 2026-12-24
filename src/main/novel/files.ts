@@ -53,7 +53,7 @@ const read = async (path: string): Promise<Book> => (/\.epub$/i.test(path)
  * is always a book, and so is a short text that says which chapter it is, or
  * when there is nothing else.
  */
-async function booksAmong(root: string, names: string[], chosen: boolean): Promise<{ books: string[]; left: string[] }> {
+export async function booksAmong(root: string, names: string[], chosen: boolean): Promise<{ books: string[]; left: string[] }> {
   if (chosen) return { books: names, left: [] }
   const books: string[] = []
   const short: string[] = []

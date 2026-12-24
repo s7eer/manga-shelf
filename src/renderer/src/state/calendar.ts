@@ -1,0 +1,38 @@
+/** What the calendar knows, shared by its page, the reminders and Home. It is read from the disk first, and asked for by whoever needs it. */
+import { useSyncExternalStore } from 'react'
+import type { CalendarSnapshot, CalendarWish } from '../../../shared/calendar/api'
+import { hasBackend } from './library'
+
+let snapshot: CalendarSnapshot | null = null
+let listening = false
+const listeners = new Set<() => void>()
+const put = (next: CalendarSnapshot): void => { snapshot = next; for (const listener of listeners) listener() }
+
+function listen(): void {
+  if (listening || !hasBackend()) return
+  listening = true
+  window.mangaShelf.onCalendar(put)
+}
+
+/** What is known at this moment, also outside of a component. */
+export const calendarNow = (): CalendarSnapshot | null => snapshot
+
+/** Null until it was read once. */
+export const useCalendarSnapshot = (): CalendarSnapshot | null =>
+  useSyncExternalStore((listener) => { listen(); listeners.add(listener); return () => { listeners.delete(listener) } }, calendarNow)
+
+/** Read what is known of these works, from the disk alone. */
+export async function readCalendar(works: number[]): Promise<CalendarSnapshot | null> {
+  if (!hasBackend()) return null
+  listen()
+  const answer = await window.mangaShelf.getCalendar(works).catch(() => null)
+  if (answer) put(answer)
+  return answer
+}
+
+/** Ask for what is due. It arrives by itself. */
+export async function lookAtCalendar(wish: CalendarWish): Promise<void> {
+  if (!hasBackend()) return
+  listen()
+  await window.mangaShelf.lookAtCalendar(wish).catch(() => undefined)
+}

@@ -26,6 +26,9 @@ drive that is not there, a site that means no good.
   late change would be written over it.
 - A `replaced` file that only a newer version can read is never deleted.
 - Failing to make a copy never makes a save fail.
+- **Covers belong to the copies too.** One that is replaced is only let go of (`covers/replaced.json`), and deleted once neither the library nor any copy names it: looked at a minute after the last change of a
+  cover and after each start (`CoverStore.clear`, `LibraryStore.namesInUse`). A file that cannot be read may name them all. A cover whose file is gone all the same is page 1 on the shelf (`missingCovers`).
+- After going back the folders are looked through as after a start (`folder-round.ts`), so chapters that came later are found again.
 
 ## Adding something to the library
 
@@ -46,7 +49,8 @@ This version is the old one for every later version, and nobody can repair it af
 - 1.9.3 and older drop what they do not know and call a new word in `readingDirection` or `volumeMapSource` damage. A
   chapter without a kind learns it from its file name (`kindFromName` in `library-store.ts`), so a new kind of file must
   be recognised there.
-- `settings.json` and `sites.json` follow the same rule (`settings-store.ts`, `site-store.ts`).
+- `settings.json`, `sites.json` and `reminders.json` follow the same rule (`settings-store.ts`, `site-store.ts`, `calendar/reminder-store.ts`).
+  `calendar.json` is only a cache: it can be deleted, and nothing a person chose is in it.
 
 ## Folders that are not there
 
@@ -77,6 +81,6 @@ This version is the old one for every later version, and nobody can repair it af
 
 ## Tests
 
-`tests/library-safety.test.ts`, `library-store.test.ts`, `away-chapters.test.ts`, `drives.test.ts`, `folder-lookout.test.ts`, `address-guard.test.ts`,
+`tests/library-safety.test.ts`, `library-store.test.ts`, `cover-store.test.ts`, `away-chapters.test.ts`, `drives.test.ts`, `folder-lookout.test.ts`, `address-guard.test.ts`,
 `broken-pages.test.ts`, `upscale-safety.test.ts`, and in the real app `tests/e2e/safety-net.mjs`,
 `hidden-browser.mjs` and `hardening.mjs`.

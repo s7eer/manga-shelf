@@ -6,7 +6,7 @@ import { normalizeLibrary, prepareLibraryForSave } from '../src/main/library-sto
 import { buildNumberedVolumes, seriesVolumes, volumesWithoutCover } from '../src/shared/volumes'
 import { chooseVolumeSplit } from '../src/shared/auto-lookup'
 import { chapterListParts } from '../src/shared/wiki-volumes'
-import { isShelved, lookupNumbers, lookupTitle, mergeWebChapters, nameFromUrl, sameChapters, webChapters, withoutComicFindings } from '../src/shared/web-series'
+import { isOffHome, isShelved, lookupNumbers, lookupTitle, mergeWebChapters, nameFromUrl, sameChapters, webChapters, withoutComicFindings } from '../src/shared/web-series'
 
 const chapter = (number: number | null, url = `https://site.test/c/${number}`, title = `${number}`): SourceChapter => ({ url, title, number, dateText: null })
 const range = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, index) => chapter(from + index))
@@ -118,6 +118,17 @@ describe('the library file', () => {
     expect(loaded.chapters).toHaveLength(3)
     expect(isShelved(loaded)).toBe(true)
     expect(isShelved({ web: { ...loaded.web!, shelved: false } })).toBe(false)
+  })
+  it('a work that was taken off Home stays in the library, and comes back once it is read on', () => {
+    const web = { ...series([]).web!, shelved: false, offHomeAt: 500 }
+    expect(normalizeLibrary({ version: 1, series: [series([], { web })] }).series[0].web).toEqual(web)
+    expect(isOffHome({ web }, { updatedAt: 499 })).toBe(true)
+    expect(isOffHome({ web }, undefined)).toBe(true)
+    expect(isOffHome({ web }, { updatedAt: 501 })).toBe(false)
+    // On the shelf, or never taken off.
+    expect(isOffHome({ web: { ...web, shelved: true } }, { updatedAt: 1 })).toBe(false)
+    expect(isOffHome({ web: { ...web, offHomeAt: undefined } }, { updatedAt: 1 })).toBe(false)
+    expect(isOffHome({}, { updatedAt: 1 })).toBe(false)
   })
   it('drops an address that is not one', () => {
   })

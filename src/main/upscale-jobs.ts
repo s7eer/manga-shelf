@@ -15,6 +15,7 @@ import type {
 import { archivePages, folderImages } from './pages'
 import { readEntry } from './zip'
 import { imageSize } from '../shared/image-size'
+import { plainEnding } from '../shared/scan-rules'
 import { factorFor, isScreen, type ScreenHeight } from '../shared/upscale-size'
 import { isPathInside } from './upscaler'
 import { chooseFolder, freeFolder, isFree, isOwnFolder, isResultFolder, workFolderOf } from './upscale-folders'
@@ -35,7 +36,8 @@ const MEGABYTE = 1024 * 1024
 const DISK_RESERVE = 96 * MEGABYTE
 /** Conservative per-page estimate for extracted PDF PNGs plus the JPEG output. */
 const PDF_PAGE_BYTES = 6 * MEGABYTE
-const IMAGE_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.webp'])
+/** Pages the program can enlarge. All others (GIF, AVIF, BMP) go into the edition as they are, so that no page is missing in it. */
+const canEnlarge = (name: string): boolean => /^\.(?:png|jpg|webp)$/.test(plainEnding(extname(name)))
 
 export interface StoredUpscaleJob extends UpscaleJobState {
   /** Absolute path of the source PDF, CBZ/ZIP or image folder. */
@@ -263,12 +265,13 @@ function publicJob(job: StoredUpscaleJob): UpscaleJobState {
 const SCREEN_NAMES: Record<ScreenHeight, string> = { 1080: 'a Full HD screen', 1440: 'a 2K screen', 2160: 'a 4K screen' }
 const HEAD_BYTES = 256 * 1024
 
-/** How far each page of a job goes; a page whose size cannot be read goes by the job's own scale. */
+/** How far each page of a job goes, 1 for one that stays as it is; a page whose size cannot be read goes by the job's own scale. */
 async function pageFactors(job: StoredUpscaleJob, inputs: string[]): Promise<number[]> {
   const { screen } = job
-  if (!screen) return inputs.map(() => job.scale)
+  if (!screen) return inputs.map((input) => (canEnlarge(input) ? job.scale : 1))
   const factors: number[] = []
   for (const input of inputs) {
+    if (!canEnlarge(input)) { factors.push(1); continue }
     const handle = await fsp.open(input, 'r')
     try {
       const { buffer, bytesRead } = await handle.read(Buffer.alloc(HEAD_BYTES), 0, HEAD_BYTES, 0)
@@ -695,7 +698,7 @@ export class UpscaleJobManager {
       job.stage = 'saving'
       job.updatedAt = this.now()
       this.scheduleBroadcast()
-      // Pages that were sharp enough go into the edition as they are; never over another page.
+      // Pages that were sharp enough, or cannot be enlarged, go into the edition as they are; never over another page.
       for (const [index, input] of inputs.entries()) {
         if (factors[index] === 1) await fsp.copyFile(input, join(plan.engineOutputDir, basename(input)), constants.COPYFILE_EXCL)
       }
@@ -772,11 +775,11 @@ export class UpscaleJobManager {
   private async extractImageFolder(job: StoredUpscaleJob, signal: AbortSignal): Promise<string[]> {
     let names: string[]
     try {
-      names = (await folderImages(job.sourcePath)).filter((name) => IMAGE_EXTENSIONS.has(extname(name).toLowerCase()))
+      names = await folderImages(job.sourcePath)
     } catch (error) {
       throw new Error(describeJobError(error))
     }
-    if (!names.length) throw new Error('This chapter has no PNG, JPG or WebP pages to upscale.')
+    if (!names.some(canEnlarge)) throw new Error('This chapter has no PNG, JPG or WebP pages to upscale.')
     const inputs = names.map((name) => join(job.sourcePath, name))
     job.pageCount = inputs.length
     job.fileCount = inputs.length
@@ -796,11 +799,11 @@ export class UpscaleJobManager {
   private async extractArchive(job: StoredUpscaleJob, pagesDir: string, signal: AbortSignal): Promise<string[]> {
     let entries
     try {
-      entries = (await archivePages(job.sourcePath)).filter((entry) => IMAGE_EXTENSIONS.has(extname(entry.name).toLowerCase()))
+      entries = await archivePages(job.sourcePath)
     } catch (error) {
       throw new Error(describeJobError(error))
     }
-    if (!entries.length) throw new Error('This archive has no PNG, JPG or WebP pages to upscale.')
+    if (!entries.some(({ name }) => canEnlarge(name))) throw new Error('This archive has no PNG, JPG or WebP pages to upscale.')
     if (entries.length > MAX_PAGES) throw new Error(`This chapter is too long (the limit is ${MAX_PAGES} pages).`)
     job.pageCount = entries.length
     job.fileCount = entries.length
@@ -808,7 +811,7 @@ export class UpscaleJobManager {
     for (let index = 0; index < entries.length; index++) {
       if (signal.aborted) throw new CancelledError()
       const entry = entries[index]
-      const extension = extname(entry.name).toLowerCase()
+      const extension = plainEnding(extname(entry.name))
       const target = join(pagesDir, `page-${String(index + 1).padStart(4, '0')}${extension}`)
       try {
         const bytes = await readEntry(job.sourcePath, entry)

@@ -90,8 +90,12 @@ export function useQueueChapters(details: SourceMangaDetails | null) {
   /** True when the chapters go on joining a folder series; otherwise they belong to the work itself, which the library has from now on. */
   const joinsFolder = useCallback(async (work: SourceMangaDetails): Promise<boolean> => {
     const { downloadMappings } = await window.mangaShelf.getSettings()
-    if (folderSeriesOf(work, series.current, downloadMappings)) return true
-    if (!series.current.some((entry) => entry.web?.url === work.url)) saveWebWork(work)
+    const mine = series.current.find((entry) => entry.web?.url === work.url)
+    // Version 1.9.3 made a folder series of every download, also of a work that is read on its site. The others go there
+    // too, unless the work stands on the shelf itself: else it would be there twice.
+    const went = !!mine && !mine.web!.shelved && (await window.mangaShelf.savedChapters(work.url)).some((entry) => entry.joined)
+    if (folderSeriesOf(work, went ? series.current.filter((entry) => entry !== mine) : series.current, downloadMappings)) return true
+    if (!mine) saveWebWork(work)
     return false
   }, [saveWebWork])
 

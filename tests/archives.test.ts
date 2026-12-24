@@ -167,6 +167,23 @@ describe('7z (CB7) and tar (CBT)', () => {
   })
 })
 
+describe('an archive of archives', () => {
+  it('says that it has to be unpacked first, and not only that it has no pages', async () => {
+    const chapter = makeZip([{ name: '1.png', data: makePng(3, 4) }])
+    const nested = join(dir, 'Series.zip')
+    writeFileSync(nested, makeZip([{ name: 'Chapter 1.cbz', data: chapter }, { name: 'Chapter 2.cbz', data: chapter }, { name: 'read me.txt', data: Buffer.from('hi') }]))
+    await expect(listPages('zip', nested)).rejects.toThrow('This archive holds 2 other files with pages, and none itself. Unpack it into a folder, then add that folder.')
+    const words = join(dir, 'Words.zip')
+    writeFileSync(words, makeZip([{ name: 'read me.txt', data: Buffer.from('hi') }]))
+    await expect(listPages('zip', words)).rejects.toThrow('This archive has no pages')
+  })
+  it('counts pages with the endings browsers and old programs give them', async () => {
+    const mixed = join(dir, 'Mixed.cbz')
+    writeFileSync(mixed, makeZip(['1.png', '2.jfif', '3.jpe'].map((name) => ({ name, data: makePng(3, 4) }))))
+    expect((await listPages('zip', mixed)).pages).toHaveLength(3)
+  })
+})
+
 describe('a cover from a packed archive', () => {
   /** The page alone, and nothing left in the folder of unpacked chapters. */
   const cover = async (path: string, index = 0): Promise<Buffer | undefined> => {

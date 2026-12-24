@@ -21,7 +21,10 @@ const scan = png(1100, 1600)
 const works = 'Alpha Bravo Charlie Delta Echo Foxtrot Golf Hotel India Juliett Kilo Lima Mike November'.split(' ').map((name) => ({ slug: `silver-${name.toLowerCase()}`, title: `Silver ${name}` }))
 const card = ({ slug, title }) => `<div><a href="/comic/${slug}/"><img src="/covers/${slug}.png" alt="${title}"></a><h3><a href="/comic/${slug}/">${title}</a></h3></div>`
 let locked = false
-const server = createServer((request, response) => {
+/** How long the site takes for a page. */
+let slow = 0
+const server = createServer(async (request, response) => {
+  if (slow) await new Promise((done) => setTimeout(done, slow))
   const url = new URL(request.url, 'https://fake-site.com')
   const html = (body) => { response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); response.end(`<html><head><meta property="og:site_name" content="Fake Site"></head><body>${body}</body></html>`) }
   const image = (data) => { response.writeHead(200, { 'content-type': 'image/png' }); response.end(data) }
@@ -92,6 +95,36 @@ ok(/of 6/.test(await page.textContent('#counter')), `the reader shows the chapte
 // The same works on a second site: one search finds each once, with both places.
 await goHome(page)
 await openSites(page)
+// A check takes a minute or more on a real site. Closing the dialog does not stop it, and opening it again shows it.
+const dialog = () => page.evaluate(() => ({ address: document.querySelector('[data-testid=site-address]')?.value ?? null, steps: [...document.querySelectorAll('.site-step')].map((step) => step.dataset.state), button: document.querySelector('[data-testid=site-check]')?.textContent ?? null, ready: !!document.querySelector('[data-testid=site-ready]') }))
+slow = 250
+await page.click('[data-testid=add-site]')
+await page.fill('[data-testid=site-address]', 'second-fake-site.com')
+await page.click('[data-testid=site-check]')
+await page.waitForSelector('.site-step.is-ok')
+await close(page)
+await page.click('[data-testid=add-site]')
+await page.waitForTimeout(150)
+const again = await dialog()
+ok(again.address === 'second-fake-site.com' && again.steps[0] === 'ok' && again.button === 'Checking…', `opened again during a check, the dialog shows it: ${JSON.stringify(again)}`)
+await shot(page, 'add-site-checking')
+await page.click('[data-testid=site-stop]')
+await page.waitForTimeout(700)
+const stopped = await dialog()
+ok(stopped.address === 'second-fake-site.com' && stopped.steps.length === 0 && stopped.button === 'Check site', `stopped, it says nothing more: ${JSON.stringify(stopped)}`)
+await page.click('[data-testid=site-check]')
+await page.waitForSelector('.site-step.is-ok')
+await close(page)
+slow = 0
+await page.waitForTimeout(2500)
+await page.click('[data-testid=add-site]')
+await page.waitForSelector('[data-testid=site-ready]', { timeout: 15000 }).catch(() => {})
+ok((await dialog()).ready, `and what came of it, when it ended behind a closed dialog: ${JSON.stringify(await dialog())}`)
+await close(page)
+await page.click('[data-testid=add-site]')
+const fresh = await dialog()
+ok(fresh.address === '' && fresh.steps.length === 0 && !fresh.ready, `a result that was seen and not taken is gone the next time: ${JSON.stringify(fresh)}`)
+await close(page)
 await check(page, 'second-fake-site.com')
 await page.fill('[data-testid=site-name]', 'Second')
 await page.click('[data-testid=site-accept]')
@@ -135,5 +168,13 @@ ok(existsSync(resolve(USER_DATA, 'sites.json')) && JSON.parse(readFileSync(resol
 await goHome(page)
 await page.waitForSelector('.following-card')
 ok(/fake-site\.com \(removed\)/.test(await page.textContent('.following-source')), 'a followed work of a removed site says so')
+// The work was read there, so its chapters are known; its page says what is missing and leads to it.
+await page.evaluate(() => document.querySelector('.following-card button, .following-card')?.click())
+await page.waitForSelector('.source-state', { timeout: 15000 }).catch(() => {})
+const missing = ((await page.textContent('.source-state').catch(() => '')) ?? '').replace(/\s+/g, ' ')
+ok(/not among your sites/.test(missing) && /Open Sites/.test(missing) && !/did not answer|any more/.test(missing), `and so does its page: ${missing}`)
+await shot(page, 'removed-site')
+await page.click('.source-state button')
+ok(await page.locator('[data-testid=add-site]').count() === 1, 'with a way to the sites')
 await app.close()
 server.close()

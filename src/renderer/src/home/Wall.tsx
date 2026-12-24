@@ -5,8 +5,9 @@
 import { useMemo, useRef } from 'react'
 import { nextUp, type NextUp } from '../../../shared/next-up'
 import type { Library, Series } from '../../../shared/types'
-import { isShelved } from '../../../shared/web-series'
+import { isOffHome, isShelved } from '../../../shared/web-series'
 import { cssVars } from '../components/common'
+import { showNotice } from '../components/Notices'
 import { COVER } from '../components/SitePicture'
 import { goOnRoute, workRoute } from '../library/work-route'
 import { useWorkCover } from '../pdf/thumbnails'
@@ -14,7 +15,7 @@ import { readSet, useLibrary } from '../state/library'
 import { useNav, type Route } from '../state/nav'
 import { webImageSrc } from '../state/sources'
 import { APART, clockOf, dayOf, daysAgo, DIGIT, inkOf, shortNumber as numberOf, shortTitle, wallOf, type Size } from './day-page'
-import { sideOf, sidesOf, type Side } from './framing'
+import { sidesOf, type Side } from './framing'
 import { homeNews, isOpenNow, type HomeNews } from './home-news'
 import { useArt, useMissingArt, useSeen, type Art } from './key-art'
 import { lightFor } from './number-light'
@@ -31,7 +32,7 @@ const MOST_BOOKS = 9
 /** The works that were read last, without the one in front and without those that are read to their end. */
 function booksOf(library: Library, lead: string | undefined): Book[] {
   return library.series
-    .filter((series) => series.id !== lead && library.progress[series.id])
+    .filter((series) => series.id !== lead && library.progress[series.id] && !isOffHome(series, library.progress[series.id]))
     .sort((a, b) => library.progress[b.id].updatedAt - library.progress[a.id].updatedAt)
     .flatMap((series): Book[] => {
       const next = nextUp(series, library.progress[series.id], readSet(library, series.id))
@@ -55,7 +56,7 @@ function lightVars(art: Art | null, no: string | null, { wide, high, size }: Siz
 
 function Tile({ book, size, side, turn, now }: { book: Book; size: Size; side: Side; turn: number; now: number }) {
   const { navigate } = useNav()
-  const { removeSeries } = useLibrary()
+  const { takeOffHome } = useLibrary()
   const { series, next, no, news, readAt } = book
   const { zoom, flip, x, y } = side
   const ref = useRef<HTMLButtonElement>(null)
@@ -66,6 +67,10 @@ function Tile({ book, size, side, turn, now }: { book: Book; size: Size; side: S
   const came = news && <><Fresh />{`New ${daysAgo(news.time, now) < 2 ? dayOf(news.time, now).toLowerCase() : `on ${dayOf(news.time, now)}`}, ${clockOf(news.time)}`}</>
   const name = <strong dir="auto">{shortTitle(series.title)}</strong>
   const inside = `${place.inside.charAt(0).toUpperCase()}${place.inside.slice(1)}`
+  const takeOff = () => {
+    const undo = takeOffHome(series.id)
+    showNotice(`“${series.title}” is off Home. Your place in it is kept, and it comes back when you read on.`, [{ label: 'Undo', run: undo }])
+  }
   return (
     <div className="recent-entry" style={cssVars({ '--u': `var(--${size.column})`, '--wide': size.wide.toFixed(4) })}>
       <button
@@ -87,7 +92,7 @@ function Tile({ book, size, side, turn, now }: { book: Book; size: Size; side: S
         </span>
       </button>
       {!isShelved(series) && (
-        <button type="button" className="recent-remove" aria-label={`Remove ${series.title} from Home`} title="Remove from Home" onClick={() => removeSeries(series.id)}><span aria-hidden="true">&#215;</span></button>
+        <button type="button" className="recent-remove" aria-label={`Remove ${series.title} from Home`} title="Remove from Home" onClick={takeOff}><span aria-hidden="true">&#215;</span></button>
       )}
     </div>
   )
@@ -146,7 +151,7 @@ export function Wall({ lead, now }: { lead: Series; now: number }) {
 
   // A new chapter that can be read now comes first and large. Then the books, by when they were put down.
   const open = news.flatMap((entry): Book[] => {
-    if (!entry.series || entry.series.id === lead.id) return []
+    if (!entry.series || entry.series.id === lead.id || isOffHome(entry.series, library.progress[entry.series.id])) return []
     const next = nextUp(entry.series, library.progress[entry.series.id], readSet(library, entry.series.id))
     return next && next.step !== 'start' && isOpenNow(entry, next) ? [{ series: entry.series, next, readAt: library.progress[entry.series.id]?.updatedAt ?? 0, no: shortNo(next), news: entry }] : []
   })
@@ -162,16 +167,11 @@ export function Wall({ lead, now }: { lead: Series; now: number }) {
   const fresh = news.filter((entry) => entry.time > since).reduce((sum, entry) => sum + entry.count, 0)
   const wide = Math.max(0.6, ...list.map((entry) => (entry.no && entry.no.length <= 5 ? inkOf(entry.no) : 0) * freshness(daysAgo(entry.time, now))))
   // No two numbers stand side by side: the two books on one line, and what stands beside them in the other column.
-  const places = tiles.map(({ one, size }) => ({ one, size, seen: seen(one.series), black: one.no ? size.size * inkOf(one.no) + APART : 0 }))
-  const sides = new Map<Book, Side>(places.map((place) => [place.one, sideOf(place.seen, place.size.wide, place.size.high, place.black)]))
-  const of = (tile: { one: Book } | null | undefined) => places.find((place) => place.one === tile?.one)
-  for (const [left, right] of [[wall.pair[0], wall.pair[1]], [wall.first, wall.beside[0]]]) {
-    const [a, b] = [of(left), of(right)]
-    if (a?.black && b?.black) sidesOf(a, b).forEach((side, i) => sides.set([a, b][i].one, side))
+  const sides = new Map<Book, Side>()
+  for (const row of [[wall.first, wall.beside[0]], [...wall.pair, wall.beside[1]]]) {
+    const places = row.flatMap((tile) => (tile ? [{ ...tile, seen: seen(tile.one.series), black: tile.one.no ? tile.size.size * inkOf(tile.one.no) + APART : 0 }] : []))
+    sidesOf(...places).forEach((side, at) => sides.set(places[at].one, side))
   }
-  // The one before it stays as it is: it has made room for its own neighbour.
-  const [before, last] = [of(wall.pair.at(-1)), of(wall.beside[1])]
-  if (last?.black && before?.black && sides.get(before.one)!.flip) sides.set(last.one, sideOf(last.seen, last.size.wide, last.size.high, last.black, true))
   const draw = ({ one, size }: { one: Book; size: Size }) => <Tile key={one.series.id} book={one} size={size} side={sides.get(one)!} turn={tiles.findIndex((tile) => tile.one === one)} now={now} />
   return (
     <section className={`wall recent${wall.first ? '' : ' has-no-books'}${list.length ? ' has-news' : ''}`} aria-labelledby="wall-title">

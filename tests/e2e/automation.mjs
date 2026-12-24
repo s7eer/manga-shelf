@@ -101,7 +101,10 @@ await action(page, 'TokyoGhoulRe', 'Undo').click()
 await page.waitForTimeout(900)
 library = await savedLibrary(page, USER_DATA)
 ok(!library.series[0].customCovers || Object.keys(library.series[0].customCovers).length === 0, 'Undo removes the applied covers')
-ok(coverFiles(USER_DATA).length === 0, `Undo deletes the downloaded cover files (${coverFiles(USER_DATA).length} left)`)
+// The copy of the library from a moment ago still names that cover, and going back to it has to find it (docs/library-safety.md).
+const pictures = () => coverFiles(USER_DATA).filter((file) => file !== 'replaced.json')
+const letGo = () => (existsSync(join(USER_DATA, 'covers', 'replaced.json')) ? readJson(join(USER_DATA, 'covers'), 'replaced.json') : [])
+ok(pictures().length === 1 && letGo().join() === pictures().join(), `Undo lets go of the downloaded cover, which stays only as long as a copy of the library names it (${pictures().length} there, ${letGo().length} to go)`)
 ok(JSON.stringify(library.series[0].volumeMap) === JSON.stringify(EXPECTED), 'Undo restores the previous volume map')
 await shot(page, 'automation-undone')
 
@@ -136,6 +139,7 @@ await page.waitForTimeout(600)
 library = await savedLibrary(page, USER_DATA)
 const updated = library.series.find((series) => series.title === 'TokyoGhoulRe')
 ok(Object.keys(updated.customCovers ?? {}).length === 1, 'the bulk lookup applied covers to the series without covers')
+ok(pictures().includes(updated.customCovers['1']) && !letGo().includes(updated.customCovers['1']), 'and the cover it uses is not one of those that go')
 await app.close()
 
 // ---------- 4) Offline: added without errors, lookup failure leaves a review prompt.

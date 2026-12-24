@@ -72,7 +72,7 @@ export function LibraryPane() {
           )}
         </div>
       </Item>
-      <SwitchItem title="Look up new series online" text="Finds covers and volumes when a series is added." testId="auto-lookup-online"
+      <SwitchItem title="Look up new series online" text="Finds covers and volumes when a series is added, and the days in Calendar." testId="auto-lookup-online"
         checked={settings?.autoLookupOnline !== false} disabled={off}
         onChange={(on) => save(async () => { setSettings(await window.mangaShelf.setAutoLookupOnline(on)) })} />
       <Item title="Series without covers" testId="find-online-all" text="Looks up the series you already have. Certain matches are applied; the rest are left for you to review." side={

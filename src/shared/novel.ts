@@ -56,6 +56,9 @@ export function splitNovelFile(file: string): { name: string; id: string } | nul
   return at > 0 && at < file.length - 1 ? { name: file.slice(0, at), id: file.slice(at + 1) } : null
 }
 
+/** A work made of text, whatever its kind is said to be: a novel can also be scanned as pictures. */
+export const isOfText = ({ chapters }: { chapters: readonly { kind?: string }[] }): boolean => chapters.some(({ kind }) => kind === 'text')
+
 const RTL = /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFC]/g
 const LETTER = /\p{L}/gu
 

@@ -4,6 +4,7 @@
  * here took the reader of 1.9.3 between 2 and 90 seconds.
  */
 import { describe, expect, it } from 'vitest'
+import { PAGES, readPage, type PageId } from '../src/shared/calendar/pages'
 import { checkSite } from '../src/main/sources/detect-site'
 import { stripTags } from '../src/main/sources/base'
 import { byTag, parseHtml, textOf } from '../src/main/sources/html-tree'
@@ -39,6 +40,18 @@ describe('a broken page is read quickly', () => {
     ['summaries within summaries', `${'<div class="summary">'.repeat(500)}${'word '.repeat(200_000)}`]
   ])('%s', (_name, html) => {
     expect(took(() => readEverything(html))).toBeLessThan(QUICK)
+  })
+  it.each<[string, string]>([
+    ['tags that are never closed', '<h3>'.repeat(100_000)],
+    ['comments that are never closed', '<!--'.repeat(100_000)],
+    ['scripts that are never closed', '<script>'.repeat(100_000)],
+    ['the words before a day, over and over', '次号のジャンプ情報 '.repeat(20_000) + '1'.repeat(200_000)],
+    ['days without end', '1/4(月)発売 2027年 5・6'.repeat(20_000)],
+    ['magazines that are never closed', '<div id="アフタヌーン" class="barayomi-magazine x"><li class="barayomi-magazine-next">'.repeat(10_000)],
+    ['works without a day', '<h2 class="series-list-date-week monday">月曜日'.repeat(5_000) + 'series-list-title">a'.repeat(20_000)],
+    ['names without a day', '<h4>a</h4>'.repeat(20_000) + '<div class="future-episode">'.repeat(20_000)]
+  ])('also on the calendar: %s', (_name, html) => {
+    expect(took(() => { for (const id of Object.keys(PAGES) as PageId[]) readPage(id, html, '2026-12-24') })).toBeLessThan(QUICK * 2)
   })
   it('also where only text is wanted', () => expect(took(() => stripTags('<'.repeat(200_000)))).toBeLessThan(QUICK))
   it('also while a new site is looked at', async () => {

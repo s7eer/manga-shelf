@@ -1,4 +1,5 @@
 import { apart } from './apart'
+import { inReadingOrder } from './scan-rules'
 import type { Chapter, Progress, Series } from './types'
 import { chapterPageCount } from './variants'
 
@@ -16,7 +17,7 @@ export interface NextUp {
   step: 'start' | 'resume' | 'next' | 'done'
 }
 
-type Work = Pick<Series, 'chapters'>
+type Work = Pick<Series, 'chapters'> & Partial<Pick<Series, 'away' | 'title'>>
 
 /** Two pages lie open at a time, and a scrolled chapter ends with its last page half in view. */
 const NEARLY = 1
@@ -34,14 +35,35 @@ function leftAtTheEnd(chapter: Chapter, place: Progress, read: ReadonlySet<strin
   return pages === undefined || (place.page >= pages - NEARLY && (place.share === undefined || partRead(place, pages) >= MOST))
 }
 
+/** A chapter whose file is gone (see away-chapters.ts): the place of the one that comes after it, -1 when none does. */
+function afterGone({ chapters, away, title }: Work, key: string): number {
+  const gone = away?.find((chapter) => chapter.key === key)
+  if (!gone) return -1
+  const order = inReadingOrder([...chapters, gone], title)
+  return chapters.indexOf(order[order.indexOf(gone) + 1])
+}
+
+/** The chapter before or after this one, also when the file of this one was deleted while somebody reads it. */
+export function besideChapter(work: Work, key: string, delta: 1 | -1): Chapter | undefined {
+  const { chapters, away } = work
+  const at = chapters.findIndex((chapter) => chapter.key === key)
+  if (at >= 0) return chapters[at + delta]
+  if (!away?.some((chapter) => chapter.key === key)) return undefined
+  const after = afterGone(work, key)
+  return chapters[delta > 0 ? after : (after < 0 ? chapters.length : after) - 1]
+}
+
 /** `place` is where reading stopped, when it ever began. */
-export function nextUp({ chapters }: Work, place: Progress | undefined, read: ReadonlySet<string>): NextUp | null {
+export function nextUp(work: Work, place: Progress | undefined, read: ReadonlySet<string>): NextUp | null {
+  const { chapters } = work
   if (!chapters.length) return null
   const open = (chapter: Chapter, step: NextUp['step']): NextUp => ({ chapter, page: 1, variant: null, step })
   let at = place ? chapters.findIndex((chapter) => chapter.key === place.chapterKey) : -1
   if (place && at >= 0 && !leftAtTheEnd(chapters[at], place, read)) {
     return { chapter: chapters[at], page: place.page, ...(place.share === undefined ? {} : { share: place.share }), variant: place.variant, step: 'resume' }
   }
+  const after = place && at < 0 ? afterGone(work, place.chapterKey) : -1
+  if (after >= 0) return open(chapters[after], 'next')
   // Marked as read by hand, never opened here: go on after the furthest of them.
   if (at < 0) at = chapters.findLastIndex((chapter) => read.has(chapter.key))
   if (at < 0) return open(chapters[0], 'start')

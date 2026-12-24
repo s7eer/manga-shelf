@@ -5,7 +5,7 @@
 import { memo, useRef, useState } from 'react'
 import { KIND_WORD, readsAsStrip } from '../../../shared/kinds'
 import { nextUp, nextUpWords } from '../../../shared/next-up'
-import { dayOf } from '../home/day-page'
+import { coverShape, dayOf } from '../home/day-page'
 import { usePageInside } from '../home/page-inside'
 import { Strokes } from '../home/Ticks'
 import type { WorkFacts } from '../library/work-facts'
@@ -13,9 +13,10 @@ import { goOnRoute, workRoute } from '../library/work-route'
 import { coverLoaded, useWorkCover } from '../pdf/thumbnails'
 import { readSet, useLibrary } from '../state/library'
 import { useNav } from '../state/nav'
-import { cssVars, SeriesTitle } from './common'
+import { cssVars } from './common'
 import { Icon } from './icons'
 import { MissingFolder } from './MissingFolder'
+import { PrintedName } from './PrintedName'
 
 interface Props {
   work: WorkFacts
@@ -31,8 +32,6 @@ interface Props {
 
 /** The shape of each cover, so that coming back to Home moves nothing. */
 const shapes = new Map<string, number>()
-/** A cover as wide as this is a double page, and stands no wider than a book. */
-const WIDEST = 0.8
 
 function Cover({ work, onShape }: { work: WorkFacts; onShape(shape: number): void }) {
   const { series } = work
@@ -47,9 +46,9 @@ function Cover({ work, onShape }: { work: WorkFacts; onShape(shape: number): voi
         ? <img className="cover-art" src={url} alt="" draggable={false} loading="lazy" decoding="async" onError={() => setBroken(url)}
             onLoad={({ currentTarget: { naturalWidth, naturalHeight } }) => {
               coverLoaded(series, naturalWidth)
-              if (naturalHeight) onShape(Math.min(WIDEST, naturalWidth / naturalHeight))
+              if (naturalHeight) onShape(coverShape(naturalWidth, naturalHeight))
             }} />
-        : plain ? <span className="work-blank is-printed" dir="auto"><SeriesTitle title={series.title} /></span>
+        : plain ? <PrintedName title={series.title} />
         : <span className="work-blank">{series.title.trim().charAt(0).toUpperCase()}</span>}
     </span>
   )

@@ -1,7 +1,8 @@
 /**
  * The chapter list of a web-source work: a "Chapters" head with the count and an
  * Oldest/Newest toggle, then dense two-column rows like the library's volume
- * page, each with a download control that shows the chapter's queue state.
+ * page, each with a download control that shows the chapter's queue state, or a
+ * word that its site keeps it locked.
  */
 import { memo, useMemo, useState } from 'react'
 import type { SourceChapter, SourceDownloadJobState } from '../../../shared/sources'
@@ -31,6 +32,7 @@ export function SourceMangaChapters({ ascending, read, current, saved, onOpen, o
   const jobs = useChapterJobs()
   const chapters = useMemo(() => orderChapters(ascending, order), [ascending, order])
   const onDisk = useMemo(() => ascending.filter((chapter) => saved.has(chapter.url)).length, [ascending, saved])
+  const locked = useMemo(() => ascending.filter((chapter) => chapter.locked).length, [ascending])
   const setOrder = (next: ChapterOrder) => {
     sessionOrder = next
     setOrderState(next)
@@ -41,7 +43,7 @@ export function SourceMangaChapters({ ascending, read, current, saved, onOpen, o
       <div className="chapter-head source-chapter-head">
         <div className="source-chapter-heading">
           <h2 id="source-chapters-title">Chapters</h2>
-          <span className="micro">{plural(ascending.length, 'chapter')}{onDisk > 0 && <> &#183; {onDisk} saved</>}</span>
+          <span className="micro">{plural(ascending.length, 'chapter')}{onDisk > 0 && <> &#183; {onDisk} saved</>}{locked > 0 && <> &#183; {locked} locked</>}</span>
         </div>
         {ascending.length > 1 && (
           <div className="seg source-order" role="group" aria-label="Chapter order">
@@ -116,14 +118,18 @@ const ChapterRow = memo(function ChapterRow({ chapter, isRead, isCurrent, status
         <span className="source-chapter-name" dir="auto">{label}{isRead && <b className="chapter-check" aria-label="read">&#10003;</b>}</span>
         {date && <span className="source-chapter-date" dir="auto">{date}</span>}
       </button>
-      <DownloadControl
-        label={label}
-        status={status}
-        pagesDone={pagesDone}
-        pagesTotal={pagesTotal}
-        error={error}
-        onClick={() => onDownload(chapter)}
-      />
+      {chapter.locked && (status === null || status === 'error') ? (
+        <span className="source-chapter-dl is-locked" data-testid="chapter-locked" title="Locked on its site. It may open later.">Locked</span>
+      ) : (
+        <DownloadControl
+          label={label}
+          status={status}
+          pagesDone={pagesDone}
+          pagesTotal={pagesTotal}
+          error={error}
+          onClick={() => onDownload(chapter)}
+        />
+      )}
     </li>
   )
 })

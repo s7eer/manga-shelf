@@ -54,12 +54,15 @@ html:has(.home) { scrollbar-gutter: stable; }
 .lead-day { margin-block-end: auto; color: var(--soft); font-size: var(--t-name); line-height: 1; }
 .lead-day b { margin-inline-end: var(--s1); color: var(--text); font: 400 var(--t-date)/1 var(--display); }
 .is-one-line .lead-day b { font-size: var(--t-date-large); }
+/* When a new chapter comes. The line ends before the picture does. */
+.lead-day.has-coming { display: flex; align-items: baseline; gap: var(--s1); max-width: calc(var(--edge-x, 500px) + var(--lead-h) * .169 - var(--in) - var(--s5)); white-space: nowrap; }
+.lead-day small { overflow: hidden; min-width: 0; margin-inline-start: var(--s5); color: var(--muted); font-size: var(--t-note); line-height: 1.4; text-overflow: ellipsis; }
 .lead-name { margin-inline-start: -.031em; font: 400 var(--t-hero)/1 var(--display); letter-spacing: -.012em; white-space: nowrap; }
 .lead-name span { display: block; }
 /* Arabic letters are joined, and their tails hang far below the line. */
 .lead-name:dir(rtl) { margin-inline-start: 0; font-weight: 700; line-height: 1.35; letter-spacing: 0; }
 .lead-words .ticks { --thick: calc(var(--name-w) / (var(--n, 1) * 1.6 - .6)); flex: none; margin-block: calc(var(--lead-h) * .035) calc(var(--lead-h) * .05); }
-.lead-go { display: flex; align-items: center; gap: var(--s5); max-width: calc(var(--edge-x, 500px) - var(--in) + var(--s5)); }
+.lead-go { display: flex; align-items: center; gap: var(--s2) var(--s5); max-width: calc(var(--words-x, 500px) - var(--in)); }
 .lead-go .button { flex: none; white-space: nowrap; }
 .lead-go p { min-width: 0; color: var(--muted); font-size: var(--t-note); line-height: 1.45; white-space: nowrap; }
 .lead-go :is(b, #hero-when) { display: block; overflow: hidden; text-overflow: ellipsis; }
@@ -185,9 +188,10 @@ html:has(.home) { scrollbar-gutter: stable; }
 .is-large .cap { grid-template-columns: var(--e) minmax(0, 1fr) auto; align-items: baseline; }
 .is-large.is-flipped .cap { grid-template-columns: minmax(0, 1fr) auto calc(var(--e) - var(--u) * .016 + var(--s4)); }
 .is-large.is-flipped .strokes { margin-inline-start: var(--s4); }
-.is-large .cap-words { display: flex; align-items: baseline; gap: var(--s3); }
-.is-large .cap strong { flex: 0 1 auto; min-width: 0; font-size: var(--t-date); }
-.is-large .cap-words small { flex: 0 0 auto; max-width: 55%; font-size: var(--t-body); }
+/* The name comes first: where both have no room on one line, the place goes under it, as it does under the smaller ones. */
+.is-large .cap-words { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--s3); }
+.is-large .cap strong { max-width: 100%; font-size: var(--t-date); }
+.is-large .cap-words small { max-width: 100%; font-size: var(--t-body); }
 .is-large .cap .cap-when { padding-inline-start: var(--s4); color: var(--muted); }
 /* A work that is only read on its site can leave Home. */
 .wall .recent-remove { z-index: 1; }
@@ -198,7 +202,9 @@ html:has(.home) { scrollbar-gutter: stable; }
 .came-top p { color: var(--soft); font-size: var(--t-note); }
 .came-list { --no: calc(var(--right) * .135); --nos: calc(var(--no) * var(--em) + var(--right) * .028); --words: max(var(--right) * .255, 152px); flex: 1; display: flex; flex-direction: column; gap: var(--s2); }
 .came-list:is([data-n="1"], [data-n="2"]) { --no: calc(var(--right) * .115); }
-.came-list:is([data-n="4"], [data-n="5"]) { --no: calc(var(--right) * .086); }
+/* Few lines are higher, for their numbers are larger and a name may take two lines; in many of them it gets more of the width. */
+.came-list:is([data-n="1"], [data-n="2"], [data-n="3"]) .came { min-height: 80px; }
+.came-list:is([data-n="4"], [data-n="5"]) { --no: calc(var(--right) * .086); --words: max(var(--right) * .3, 190px); }
 .came { container-type: size; position: relative; flex: calc(var(--fresh) * 10) 1 0; min-height: 54px; display: grid; grid-template-columns: var(--nos) var(--words); align-items: center; padding: 0; background: none; border: 0; border-radius: var(--r-press); text-align: start; }
 /* Here the picture only fills what the words leave free. */
 .came .pic { --w: 100cqw; --h: 100cqh; --e: calc(var(--nos) + var(--words)); --bw: calc(max(var(--w) - var(--e), var(--ar) * var(--h)) * var(--zoom)); --x: clamp(var(--w) - var(--bw), var(--mid) - var(--fx) * var(--bw), var(--e)); position: absolute; inset: 0; }
@@ -210,6 +216,8 @@ html:has(.home) { scrollbar-gutter: stable; }
 .came-words small { color: var(--muted); font-size: var(--t-note); line-height: 1.3; }
 .came-day small { margin-inline-start: var(--s2); }
 .came-words strong { font-size: var(--t-body); font-weight: 600; line-height: 1.35; text-align: start; }
+/* Where few lines share the height, a long name takes two of them. */
+@container (min-height: 78px) { .came-words strong { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; white-space: normal; overflow-wrap: anywhere; } }
 .came:active { transform: translateY(1px); }
 .came-more { justify-self: start; align-self: start; padding: 0; background: none; border: 0; border-radius: var(--r-press); color: var(--muted); font: 600 var(--t-note)/1.2 var(--font); transition: color var(--quick); }
 .came-more:hover { color: var(--text); }
@@ -251,9 +259,16 @@ html:has(.home) { scrollbar-gutter: stable; }
   .came:hover strong { text-decoration: underline; text-underline-offset: 3px; }
 }
 
-/* A narrow window: the words need the width, so what came out stands under the books. */
+/* The name of the first picture needs the room more than its date, which stands in the library as well. */
+@media (max-width: 1000px) {
+  .is-large .cap .cap-when { display: none; }
+  .is-large .cap { grid-template-columns: var(--e) minmax(0, 1fr); }
+  .is-large.is-flipped .cap { grid-template-columns: minmax(0, 1fr) calc(var(--e) - var(--u) * .016 + var(--s4)); }
+}
+/* A narrow window: the words need the width, so what came out stands under the books, and all of it under the foot of the open one. */
 @media (max-width: 860px) {
-  .wall { grid-template-columns: var(--content); --left: var(--content); --right: var(--content); }
+  .wall { grid-template-columns: var(--content); --left: var(--content); --right: var(--content); padding-block-start: calc(var(--lead-h) * .262 + var(--s4)); }
   .wall-right { margin-block-start: 0; }
   .lead-day { display: none; }
+  .lead-go { flex-wrap: wrap; }
 }

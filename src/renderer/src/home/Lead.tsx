@@ -6,7 +6,7 @@ import { tiltBook } from '../components/shelf-motion'
 import { volumeWords } from '../library/work-facts'
 import { goOnRoute, workRoute } from '../library/work-route'
 import { useVolumeCover } from '../pdf/thumbnails'
-import { readSet, useLibrary, type ResumeInfo } from '../state/library'
+import { readSet, useLibrary } from '../state/library'
 import { prefersReducedMotion } from '../state/motion'
 import { useNav } from '../state/nav'
 import { closedAt, isPlain, setName, shortTitle, type SetName } from './day-page'
@@ -15,7 +15,9 @@ import { HeroBook } from './HeroBook'
 import './letters'
 import { HeroCover } from './HeroPicture'
 import { useArt, type Art } from './key-art'
+import { useNextChapter } from './next-chapter'
 import { placeOf } from './place'
+import type { ResumeInfo } from './resume'
 import { Ticks } from './Ticks'
 import type { HomeSize } from './useHomeSize'
 import { useOpenBook } from './useOpenBook'
@@ -25,6 +27,10 @@ const MOST_TICKS = 90
 
 /** What stands beside Resume needs this much room at least. */
 const LEAST_EDGE = 500
+/** The middle of the open book, in the width of the page, and half of the book next to the height of the first part (see .hero-book). Its board stands out a little further. */
+const BOOK_MIDDLE = 0.794
+const HALF_BOOK = 1.08 * 0.67
+const BOARD = 26
 
 /**
  * Sets the name as large as the window allows. Then the picture: its edge just past the name, and the face in the gap
@@ -35,7 +41,9 @@ function fit(title: string, art: Art | null, page: number, high: number): { name
   const name = setName(title, page * 0.376, tall, page * 0.077)
   const edge = Math.max(name.wide + page * 0.038, LEAST_EDGE)
   const px = (value: number) => `${value.toFixed(1)}px`
-  const vars: Record<string, string> = { '--edge-x': px(edge), '--name-w': px(name.wide) }
+  // In a small window the book comes further to the left than the picture does: the words end before it.
+  const words = Math.min(edge + 24, page * BOOK_MIDDLE - high * HALF_BOOK - BOARD)
+  const vars: Record<string, string> = { '--edge-x': px(edge), '--words-x': px(words), '--name-w': px(name.wide) }
   if (art) {
     const { left, top, wide } = behindBook(art, art.isCover, edge, page, high)
     Object.assign(vars, { '--art-x': px(left), '--art-w': px(wide), '--art-y': px(top) })
@@ -51,6 +59,7 @@ export function Lead({ resume, now, size }: { resume: ResumeInfo; now: number; s
   const coverUrl = useVolumeCover(series, volume, section)
   const art = useArt(series, coverUrl)
   const book = useOpenBook(resume)
+  const coming = useNextChapter(series, now)
   /** Arabic names are measured, and that needs their letters. */
   const [lettered, setLettered] = useState(0)
 
@@ -87,7 +96,7 @@ export function Lead({ resume, now, size }: { resume: ResumeInfo; now: number; s
     >
       <div className={`lead-art${art?.isCover ? ' is-cover' : ''}`} aria-hidden="true">{art && <img key={art.url} src={art.url} alt="" draggable={false} />}</div>
       <div className="lead-words">
-        <p className="lead-day"><b>{today.toLocaleDateString('en-GB', { weekday: 'long' })}</b> {today.toLocaleDateString('en-GB', { day: 'numeric', month: 'long' })}</p>
+        <p className={`lead-day${coming ? ' has-coming' : ''}`}><b>{today.toLocaleDateString('en-GB', { weekday: 'long' })}</b> {today.toLocaleDateString('en-GB', { day: 'numeric', month: 'long' })}{coming && <small id="hero-coming" title={coming.whole}>{coming.line}</small>}</p>
         <h1 className="lead-name" id="hero-title" dir="auto" title={title === series.title ? undefined : series.title} aria-label={series.title} style={{ fontSize: set.name.size }}>
           {set.name.lines.map((line, at) => <span key={at}>{line}{' '}</span>)}
         </h1>
@@ -98,7 +107,7 @@ export function Lead({ resume, now, size }: { resume: ResumeInfo; now: number; s
           </button>
           <p>
             <b><bdi id="hero-details">{place.chapter}</bdi>{step !== 'done' && <>, <span id="hero-page">{place.inside}</span></>}</b>
-            <span id="hero-when">{{ start: 'New on your shelf', resume: closed, next: closed && `Up next. ${closed}`, done: 'You have read every chapter here' }[step]}</span>
+            <span id="hero-when">{{ start: closed || 'New on your shelf', resume: closed, next: closed && `Up next. ${closed}`, done: 'You have read every chapter here' }[step]}</span>
           </p>
         </div>
       </div>

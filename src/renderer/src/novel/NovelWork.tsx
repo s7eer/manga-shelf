@@ -9,6 +9,7 @@ import { SeriesSettingsDialog } from '../components/Dialogs'
 import { Glow } from '../components/Glow'
 import { Icon } from '../components/icons'
 import { MissingFolder } from '../components/MissingFolder'
+import { PrintedName } from '../components/PrintedName'
 import { showNotice } from '../components/Notices'
 import { PopMenu, type MenuPlace } from '../components/PopMenu'
 import { COVER } from '../components/SitePicture'
@@ -171,7 +172,7 @@ function Cover({ cover, title }: { cover: string | null; title: string }) {
     <span className="work-cover novel-cover" aria-hidden="true">
       {cover && broken !== cover
         ? <img src={cover} alt="" draggable={false} onError={() => setBroken(cover)} />
-        : <span className="work-blank is-printed" dir="auto"><SeriesTitle title={title} /></span>}
+        : <PrintedName title={title} />}
     </span>
   )
 }

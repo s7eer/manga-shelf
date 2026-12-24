@@ -3,9 +3,10 @@
  * what is kept, and how it is shown by day. Pure rules, no network and no React.
  */
 import { apart } from './apart'
-import { orderOf } from './chapter-order'
+import { orderOf, unlocked } from './chapter-order'
+import type { WorkKind } from './kinds'
 import { releaseTime } from './release-time'
-import { isSourceId, type SourceChapter, type SourceId } from './sources'
+import { isSourceId, type FollowedWork, type SourceChapter, type SourceId } from './sources'
 import { textHash } from './text-hash'
 import type { Library } from './types'
 
@@ -62,9 +63,25 @@ export function readNews(raw: unknown): NewChapter[] {
 export const readSeen = (raw: unknown): string[] | undefined =>
   Array.isArray(raw) ? raw.filter((mark): mark is string => typeof mark === 'string' && /^[0-9a-z]{1,10}$/.test(mark)).slice(0, MAX_SEEN) : undefined
 
-/** Short marks of a work's newest chapters, the newest first. */
+/** Short marks of a work's newest chapters, the newest first. A locked one was not seen: it is news on the day it opens. */
 export const seenMarks = (chapters: readonly SourceChapter[]): string[] =>
-  orderOf(chapters).slice(-MAX_SEEN).reverse().map((entry) => textHash(entry.chapter.url))
+  orderOf(unlocked(chapters)).slice(-MAX_SEEN).reverse().map((entry) => textHash(entry.chapter.url))
+
+/** What a look at a work says: `seen` when its own page was read, nothing when the site's list settled it. */
+export interface Look {
+  url: string
+  seen?: string[]
+  completed?: boolean
+  kind?: WorkKind
+  /** Addresses of chapters that are locked now. Told as new by an earlier version, they are taken off the list until they open. */
+  locked?: string[]
+}
+
+/** A followed work after a look at it. A page without a single chapter is a site in trouble: what was seen before is kept, so that the next new chapter is still told. */
+export function lookedAt(entry: FollowedWork, look: Look, now: number): FollowedWork {
+  const { completed: before, ...rest } = entry
+  return { ...rest, checkedAt: now, ...(look.seen?.length ? { seen: look.seen } : {}), ...(look.kind ? { kind: look.kind } : {}), ...(look.completed ?? before ? { completed: true as const } : {}) }
+}
 
 /** How far back the first look at a work goes: longer ago is no news. */
 const FIRST_LOOK_MS = 7 * DAY
@@ -75,7 +92,7 @@ const FIRST_LOOK_MS = 7 * DAY
  * and only of the last days.
  */
 export function newSince(chapters: readonly SourceChapter[], seen: readonly string[] | undefined, since: number, now: number): SourceChapter[] {
-  const newestFirst = [...orderOf(chapters)].reverse().map((entry) => entry.chapter)
+  const newestFirst = [...orderOf(unlocked(chapters))].reverse().map((entry) => entry.chapter)
   if (seen?.length) {
     const known = new Set(seen)
     const isKnown = (chapter: SourceChapter): boolean => known.has(textHash(chapter.url))

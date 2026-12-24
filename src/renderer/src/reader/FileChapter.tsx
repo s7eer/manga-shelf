@@ -90,7 +90,8 @@ interface Props {
 export function FileChapter({ slot, series, variant, reading, enhance, retryToken, saveMeta, onPageError }: Props) {
   const chapter = series.chapters.find((entry) => entry.key === slot.id)
   const { info, error, retry } = useChapterInfo(series, chapter, variant, 1, saveMeta)
-  const url = info?.url
+  // Only what the file itself says is laid into the strip: with pages that were counted once, a chapter could end too soon and count as read.
+  const url = info?.opened ? info.url : undefined
   const count = info?.pageCount ?? 0
   const pages = usePages(url, count)
   const { id, report, near } = slot

@@ -43,7 +43,13 @@ writeFileSync(resolve(USER_DATA, 'library.json'), JSON.stringify({
 const freePort = () => new Promise((done) => { const server = createServer().listen(0, '127.0.0.1', () => { const { port } = server.address(); server.close(() => done(port)) }) })
 const answers = (port) => fetch(`http://127.0.0.1:${port}/json/version`).then((response) => response.ok, () => false)
 const [port, inspectPort] = [await freePort(), await freePort()]
-const app = spawn(EXE, [`--remote-debugging-port=${port}`, `--inspect=127.0.0.1:${inspectPort}`], { env, stdio: 'ignore' })
+const switches = [`--remote-debugging-port=${port}`, `--inspect=127.0.0.1:${inspectPort}`]
+// Beside the screen, out of sight of whoever works at this PC; MANGA_SHELF_TEST_VISIBLE=1 shows the window. A window that
+// nobody can see would otherwise be slowed down.
+const unseen = ['--disable-features=CalculateNativeWinOcclusion', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding']
+const app = process.env.MANGA_SHELF_TEST_VISIBLE
+  ? spawn(EXE, switches, { env, stdio: 'ignore' })
+  : spawn('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', resolve(import.meta.dirname, 'aside.ps1'), '-Exe', EXE, '-Arguments', [...switches, ...unseen].join(' ')], { env, stdio: 'ignore', windowsHide: true })
 const ended = new Promise((done) => app.once('exit', (code) => done(code)))
 process.on('exit', () => { if (app.exitCode === null) spawnSync('taskkill', ['/pid', String(app.pid), '/t', '/f'], { stdio: 'ignore' }) })
 

@@ -14,6 +14,7 @@ import {
   type UpscaleJobManagerOptions
 } from '../src/main/upscale-jobs'
 import { emptyLibrary, type Library } from '../src/shared/types'
+import { makeZip } from './fixtures'
 
 const MB = 1024 * 1024
 
@@ -244,6 +245,29 @@ describe('UpscaleJobManager', () => {
     const out = join(outputRoot, 'Test Series', 'Chapter 1')
     expect(readFileSync(join(out, '002.png')).equals(readFileSync(join(chapter, '002.png')))).toBe(true)
     expect(existsSync(join(out, '001.jpg')) && existsSync(join(out, '003.jpg'))).toBe(true)
+  })
+
+  it.each([['a folder', false], ['an archive', true]])('leaves no page of %s out: what the program cannot read goes in as it is', async (_what, packed) => {
+    const folder = join(seriesRoot, 'Chapter 1')
+    writeFileSync(join(folder, '001.jfif'), makePng(728, 1087))
+    writeFileSync(join(folder, '003.gif'), 'moving')
+    writeFileSync(join(folder, '004.bmp'), 'old')
+    rmSync(join(folder, '001.png'))
+    const names = ['001.jfif', '002.png', '003.gif', '004.bmp']
+    if (packed) writeFileSync(join(seriesRoot, 'Chapter 1.cbz'), makeZip(names.map((name) => ({ name, data: readFileSync(join(folder, name)) }))))
+    const library = makeLibrary(seriesRoot)
+    if (packed) Object.assign(library.series[0].chapters[0], { file: 'Chapter 1.cbz', kind: 'zip' })
+    let asked: string[] = []
+    const engine = fakeEngine()
+    const manager = makeManager({ ...engine, start: (raw) => { asked = (raw as { inputs: string[] }).inputs.map((input) => basename(input)); return engine.start(raw) } }, undefined, { readLibrary: () => library })
+    manager.startProcessing()
+    await manager.start('series-1', '1')
+    await manager.whenIdle()
+    expect(manager.list()[0]).toMatchObject({ status: 'done', pageCount: 4 })
+    expect(asked).toEqual(packed ? ['page-0001.jpg', 'page-0002.png'] : ['001.jfif', '002.png'])
+    const out = readdirSync(manager.list()[0].outputDir!).sort()
+    expect(out).toEqual(packed ? ['page-0001.jpg', 'page-0002.jpg', 'page-0003.gif', 'page-0004.bmp'] : ['001.jpg', '002.jpg', '003.gif', '004.bmp'])
+    expect(readFileSync(join(manager.list()[0].outputDir!, out[2]), 'utf8')).toBe('moving')
   })
 
   it('says so when every page is sharp enough already, and changes nothing', async () => {

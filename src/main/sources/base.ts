@@ -2,9 +2,11 @@
  * Shared plumbing for web source connectors (the "browse from sites" feature).
  *
  * and backoff when the site answers 429 or 5xx. HTML pages run one at a time
- * with a minimum gap between starts; image downloads (covers, chapter pages)
- * run a small parallel pool so a grid of covers never queues serially. Sites
- * network-level failure moves on to the next mirror and rewrites the origin.
+ * with a minimum gap between starts, but one that hangs does not hold up the
+ * others; image downloads (covers, chapter pages)
+ * run a small parallel pool so a grid of covers never queues serially. A site
+ * with several addresses takes a list of them: while the first cannot be
+ * reached, another one that answers stands in for it, and never for good.
  *
  * Node has no DOM here, so parsing is regex-based: small helpers, kept in this
  * file so every connector shares them. No Electron imports, so the whole file
@@ -30,7 +32,7 @@ export type SourceFetcher = (
 
 export interface SourceConnectorOptions {
   fetch: SourceFetcher
-  /** Mirror list; the first entry is the default base. Defaults to [info.baseUrl]. */
+  /** The site's addresses, its own first. Only ones that are the site's today: a name it gave up may belong to somebody else. */
   mirrors?: string[]
   /** Override the browser-like default User-Agent (some APIs answer Cloudflare challenges to it). */
   userAgent?: string
@@ -104,10 +106,14 @@ export interface SourceConnector {
 const DEFAULT_TIMEOUT_MS = 20_000
 /** A page that has not begun to answer after this long is asked for a second time beside the first. Slow sites need two or three seconds. */
 const ASK_AGAIN_MS = 6000
+/** And after this long the next page may go: nobody may be waiting for this one any more. */
+const SILENT_MS = 3000
 const DEFAULT_MIN_INTERVAL_MS = 350
 const DEFAULT_IMAGE_CONCURRENCY = 4
 const DEFAULT_MAX_RETRIES = 2
 const DEFAULT_BACKOFF_MS = 1500
+/** Another address stands in for the first one this long, then the first is looked for again. */
+const STAND_IN_MS = 5 * 60_000
 const MAX_HTML = 12 * 1024 * 1024
 const MAX_IMAGE = 15 * 1024 * 1024
 /** Browser-like UA: Madara sites behind Cloudflare answer better than a bot name. */
@@ -144,7 +150,8 @@ export abstract class BaseConnector implements SourceConnector {
   protected readonly userAgent: string
   protected readonly now: () => number
   protected readonly pause: (ms: number, signal?: AbortSignal) => Promise<void>
-  private baseIndex = 0
+  /** The address in use while the first cannot be reached, and until when. */
+  private standIn = { index: 0, until: Number.NEGATIVE_INFINITY }
   private chain: Promise<unknown> = Promise.resolve()
   private lastStart = Number.NEGATIVE_INFINITY
 
@@ -162,9 +169,9 @@ export abstract class BaseConnector implements SourceConnector {
     this.pause = options.sleep ?? wait
   }
 
-  /** The mirror currently in use (origin, no trailing slash). '' when unset. */
+  /** The site's address in use (origin, no trailing slash). '' when unset. */
   protected get base(): string {
-    return this.bases[this.baseIndex] ?? ''
+    return this.bases[this.now() < this.standIn.until ? this.standIn.index : 0] ?? ''
   }
 
   abstract browse(page: number, only?: 'novel'): Promise<SourceListing>
@@ -217,27 +224,28 @@ export abstract class BaseConnector implements SourceConnector {
   }
 
   openImage(url: string, { signal, headers }: { signal: AbortSignal; headers?: Record<string, string> }): Promise<Response> {
-    // A site that moved to another of its addresses has its pictures there too.
-    return this.fetcher(this.isOwn(url) ? this.rebase(url) : url, { signal, headers: { ...this.greeting(), ...headers } })
+    // A site that answers at another of its addresses has its pictures there too.
+    return this.fetcher(this.here(url), { signal, headers: { ...this.greeting(), ...headers } })
   }
 
   private greeting(): Record<string, string> {
     return { 'User-Agent': this.userAgent, 'Accept-Language': 'ar,en;q=0.8' }
   }
 
-  /** One HTML request at a time, with `minIntervalMs` between starts. */
-  private withSlot<T>(work: () => Promise<T>): Promise<T> {
+  /** One HTML request at a time, with `minIntervalMs` between starts. The next one goes when this one is through, or when its site has not `answered` for a while. */
+  private withSlot<T>(work: (answered: () => void) => Promise<T>): Promise<T> {
+    let next = (): void => {}
+    let silence: NodeJS.Timeout | undefined
+    const answered = (): void => clearTimeout(silence)
     const run = this.chain.then(async () => {
       // Never longer than the gap itself: a clock that was set back in between would stop the site for hours.
       const waitMs = Math.min(this.minIntervalMs, this.lastStart + this.minIntervalMs - this.now())
       if (waitMs > 0) await this.pause(waitMs)
       this.lastStart = this.now()
-      return work()
-    })
-    this.chain = run.then(
-      () => undefined,
-      () => undefined
-    )
+      silence = setTimeout(next, SILENT_MS)
+      return work(answered)
+    }).finally(() => { answered(); next() })
+    this.chain = new Promise<void>((resolve) => { next = resolve })
     return run
   }
 
@@ -247,7 +255,7 @@ export abstract class BaseConnector implements SourceConnector {
     init: { method?: string; headers?: Record<string, string>; body?: string },
     handle: (response: Response) => Promise<T>
   ): Promise<T> {
-    return this.withSlot(() => this.attempt(url, init, handle))
+    return this.withSlot((answered) => this.attempt(url, init, handle, answered))
   }
 
   /** Take one of the parallel image slots, waiting when the pool is full. */
@@ -269,16 +277,17 @@ export abstract class BaseConnector implements SourceConnector {
   }
 
   /**
-   * The request itself: retries with backoff on 429/5xx and mirror rotation on
-   * network failures. Callers decide the slotting (serial chain for HTML, the
-   * image pool for fetchImage).
+   * The request itself: retries with backoff on 429/5xx, and the site's next
+   * address when one cannot be reached. Callers decide the slotting (serial
+   * chain for HTML, the image pool for fetchImage).
    */
   private async attempt<T>(
     url: string,
     init: { method?: string; headers?: Record<string, string>; body?: string },
-    handle: (response: Response, heard: () => void) => Promise<T>
+    handle: (response: Response, heard: () => void) => Promise<T>,
+    answered = (): void => {}
   ): Promise<T> {
-    let target = url
+    let target = this.here(url)
     let lastError: unknown
     for (let attempt = 0; attempt <= this.maxRetries; attempt++) {
       if (attempt > 0) await this.pause(this.backoffMs * 2 ** (attempt - 1))
@@ -295,23 +304,22 @@ export abstract class BaseConnector implements SourceConnector {
             ...init,
             headers: { ...this.greeting(), ...init.headers }
           })
+          answered()
           if (response.status === 404) throw new LookupError('not-found')
           if (response.status === 429 || response.status >= 500) throw new LookupError('rate-limited')
           if (!response.ok) throw new LookupError('server')
-          return await handle(response, heard)
+          const answer = await handle(response, heard)
+          this.answeredAt(target)
+          return answer
         } finally {
           clearTimeout(timer)
         }
       } catch (error) {
         lastError = error
-        if (error instanceof LookupError) {
-          if (error.code === 'cancelled' || error.code === 'not-found' || error.code === 'human-check') throw error
-          // Mirror rotation only helps when the host itself is unreachable.
-          if ((error.code === 'offline' || error.code === 'timeout') && this.isOwn(target) && this.advanceMirror()) target = this.rebase(target)
-          continue
-        }
         const code = classifyError(error)
-        if ((code === 'offline' || code === 'timeout') && this.isOwn(target) && this.advanceMirror()) target = this.rebase(target)
+        if (code === 'cancelled' || code === 'not-found' || code === 'human-check') throw error
+        // Another address only helps when this one cannot be reached at all.
+        if (code === 'offline' || code === 'timeout') target = this.elsewhere(target)
       }
     }
     throw lastError instanceof LookupError ? lastError : new LookupError(classifyError(lastError))
@@ -344,25 +352,27 @@ export abstract class BaseConnector implements SourceConnector {
     })
   }
 
-  /** The address is on one of the site's own hosts, so another of them can stand in for it. A picture elsewhere stays where it is. */
-  private isOwn(url: string): boolean {
-    return this.bases.length > 1 && this.bases.some((base) => base !== '' && url.startsWith(`${base}/`))
+  /** Which of the site's addresses this page or picture lies at; -1 = at none of them, and there it stays. */
+  private addressOf(url: string): number {
+    return this.bases.findIndex((base) => base !== '' && url.startsWith(`${base}/`))
   }
 
-  private advanceMirror(): boolean {
-    if (this.baseIndex >= this.bases.length - 1) return false
-    this.baseIndex += 1
-    return true
+  /** The same page at the address in use. */
+  private here(url: string): string {
+    const at = this.addressOf(url)
+    return at < 0 ? url : this.base + url.slice(this.bases[at].length)
   }
 
-  private rebase(url: string): string {
-    try {
-      const current = new URL(url)
-      const next = new URL(this.bases[this.baseIndex])
-      return url.replace(current.origin, next.origin)
-    } catch {
-      return url
-    }
+  /** The same page at the next address, after the last one at the first again. */
+  private elsewhere(url: string): string {
+    const at = this.addressOf(url)
+    return at < 0 ? url : this.bases[(at + 1) % this.bases.length] + url.slice(this.bases[at].length)
+  }
+
+  /** Only an answer changes the address in use. A lost connection is no move: every address is silent then. */
+  private answeredAt(url: string): void {
+    const at = this.addressOf(url)
+    if (at >= 0 && this.bases[at] !== this.base) this.standIn = { index: at, until: this.now() + STAND_IN_MS }
   }
 }
 

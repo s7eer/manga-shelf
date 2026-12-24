@@ -13,6 +13,7 @@ import type {
   UpscalerScale,
   UpscalerStatus
 } from '../shared/types'
+import { plainEnding } from '../shared/scan-rules'
 
 export const UPSCALER_EXE = 'realesrgan-ncnn-vulkan.exe'
 export const DEFAULT_UPSCALER_MODEL: UpscalerModel = 'realesr-animevideov3'
@@ -314,13 +315,14 @@ export function validateUpscaleJob(raw: unknown): PreparedUpscaleJob {
     if (seenInputs.has(inputKey)) throw new Error(`${basename(input)} is listed twice.`)
     seenInputs.add(inputKey)
 
-    const extension = extname(input).toLowerCase()
+    const ending = extname(input)
+    const extension = plainEnding(ending)
     if (!IMAGE_EXTENSIONS.has(extension)) {
       throw new Error(`${basename(input)} is not a PNG, JPG or WebP image.`)
     }
     const format = job.format ?? formatFor(extension)
     const name = basename(input)
-    const outputName = job.format ? `${name.slice(0, name.length - extension.length)}.${format}` : name
+    const outputName = job.format ? `${name.slice(0, name.length - ending.length)}.${format}` : name
     if (seenNames.has(outputName.toLowerCase())) {
       throw new Error(`Two pages share the file name ${outputName}. Rename one, or upscale them in separate jobs.`)
     }
@@ -1005,7 +1007,7 @@ export class UpscalerEngine {
       await fsp.mkdir(outputDir, { recursive: true })
       const staged: number[] = []
       for (let index = 0; index < files.length; index++) {
-        const extension = extname(files[index].input).toLowerCase()
+        const extension = plainEnding(extname(files[index].input))
         try {
           await fsp.copyFile(files[index].input, join(inputDir, stagedName(index, files[index].input, extension)))
           staged.push(index)

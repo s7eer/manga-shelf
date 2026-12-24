@@ -6,8 +6,9 @@
  * Pure functions over an HTML string; no network, no Electron.
  */
 import { seasonOf } from '../../shared/chapter-order'
+import { comicKindIn, type WorkKind } from '../../shared/kinds'
 import { chapterNumberFromTitle, coverSrcsetUrl, isRealImageUrl, largestSrcsetUrl, statedSize } from './base'
-import { byTag, closest, countBelow, findAll, firstBelow, firstText, parseHtml, textOf, type HtmlElement } from './html-tree'
+import { byTag, closest, countBelow, findAll, firstBelow, firstText, parseHtml, textOf, walk, type HtmlElement } from './html-tree'
 import { imageAddresses } from './script-images'
 import type { SourceChapter, SourceMangaStatus } from '../../shared/sources'
 
@@ -86,12 +87,17 @@ const cleanTitle = (text: string): string => text.replace(/\s+/g, ' ').replace(/
 const NO_NAME = /^(?:[\d.,%+★☆\s]|read|more|new|hot|thumb|cover|image|اقرأ|المزيد|جديد|قراءة|التفاصيل|مانجا|مانهوا|manga|manhwa|manhua|ongoing|completed|مستمر[ةه]?|مكتمل[ةه]?)+$/i
 const isTitle = (text: string): boolean => text.length >= 2 && text.length <= 160 && !NO_NAME.test(text) && !new RegExp(`^${CHAPTER_WORD.source}`, 'i').test(text)
 
-/** Every title a link offers, best first: a heading in it, its title, its own text, the picture's alt. */
-function titlesOf(link: HtmlElement): string[] {
+const lettersOf = (text: string): string => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '')
+
+/** Every title a link offers, best first: words that are its address (a translation can stand under them), a heading in it, its title, its own text, the picture's alt. */
+function titlesOf(link: HtmlElement, address: string): string[] {
+  const lines = link.children.filter((child): child is HtmlElement => typeof child !== 'string')
+  const slug = lines.length > 1 && lines.length < 6 ? lettersOf(titleFromUrl(address)) : ''
+  const named = slug && lines.find((line) => lettersOf(firstText(line, ENOUGH)) === slug)
   const heading = firstBelow(link, (element) => /^h[1-6]$/.test(element.tag) || /(?:^|[\s_-])(?:title|name)(?:$|[\s_-])/i.test(element.attrs.class ?? ''))
   const image = firstBelow(link, (element) => element.tag === 'img')
   const own = firstText(link, ENOUGH)
-  return [heading ? firstText(heading, ENOUGH) : '', link.attrs.title ?? '', own.length <= 90 ? own : '', image?.attrs.alt ?? '', image?.attrs.title ?? '', link.attrs['aria-label'] ?? '']
+  return [named ? firstText(named, ENOUGH) : '', heading ? firstText(heading, ENOUGH) : '', link.attrs.title ?? '', own.length <= 90 ? own : '', image?.attrs.alt ?? '', image?.attrs.title ?? '', link.attrs['aria-label'] ?? '']
     .map((text) => cleanTitle(text.slice(0, ENOUGH))).filter(isTitle)
 }
 
@@ -105,7 +111,7 @@ const titleFromUrl = (url: string): string => {
 export function findWorks(html: string, pageUrl: string, pattern?: string): FoundWorks | null {
   const root = parseHtml(html)
   const page = new URL(pageUrl)
-  interface Entry { url: string; cover: string | null; titles: string[]; order: number }
+  interface Entry { url: string; cover: string | null; titles: string[]; order: number; link: HtmlElement }
   const families = new Map<string, Map<string, Entry>>()
   for (const link of byTag(root, 'a')) {
     const url = resolveUrl(link.attrs.href, pageUrl)
@@ -119,9 +125,9 @@ export function findWorks(html: string, pageUrl: string, pattern?: string): Foun
     const key = url.href.replace(/\/$/, '')
     const works = families.get(family) ?? new Map<string, Entry>()
     families.set(family, works)
-    const entry = works.get(key) ?? { url: url.href, cover: null, titles: [], order: link.index }
+    const entry = works.get(key) ?? { url: url.href, cover: null, titles: [], order: link.index, link }
     entry.cover ??= coverNear(link, pageUrl)
-    entry.titles.push(...titlesOf(link))
+    entry.titles.push(...titlesOf(link, url.href))
     works.set(key, entry)
   }
   let best: { family: string; works: Entry[]; score: number } | null = null
@@ -134,6 +140,7 @@ export function findWorks(html: string, pageUrl: string, pattern?: string): Foun
     if (list.length && (!best || score > best.score)) best = { family, works: covered.length >= 3 ? covered : list, score }
   }
   if (!best) return null
+  if (pattern && !best.works.some((entry) => entry.cover)) coversOfCards(best.works, pageUrl)
   return {
     pattern: best.family,
     works: best.works.sort((a, b) => a.order - b.order).map((entry) => ({
@@ -144,9 +151,21 @@ export function findWorks(html: string, pageUrl: string, pattern?: string): Foun
   }
 }
 
+/** On a list of chapters the picture leads to the chapter and only the name to the work: the picture of the card around it, then. */
+function coversOfCards(works: { cover: string | null; link: HtmlElement }[], base: string): void {
+  /** The one work whose link lies below an element; null when there are several. */
+  const owner = new Map<HtmlElement, HtmlElement | null>()
+  const around = (link: HtmlElement): HtmlElement[] => { const boxes: HtmlElement[] = []; for (let node = link.parent; node?.parent && boxes.length < 5; node = node.parent) boxes.push(node); return boxes }
+  for (const { link } of works) for (const box of around(link)) owner.set(box, owner.has(box) ? null : link)
+  for (const work of works) {
+    const card = around(work.link).filter((box) => owner.get(box) === work.link).pop()
+    if (card) work.cover = coverNear(card, base)
+  }
+}
+
 /* ---------- chapters ---------- */
 
-const DATE = /(?:منذ\s+[^|•·\n]{2,24}|قبل\s+[^|•·\n]{2,24}|(?:\d+|an?)\s*(?:second|minute|hour|day|week|month|year|sec|min|hr|mo|yr|[smhdwy])s?\s+ago|(?:yesterday|today|أمس|اليوم)|\d{4}[-/.]\d{1,2}[-/.]\d{1,2}|\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4}|(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?\s+\d{1,2},?\s+\d{4}|\d{1,2}\s+(?:يناير|فبراير|مارس|أبريل|ابريل|مايو|يونيو|يوليو|أغسطس|اغسطس|سبتمبر|أكتوبر|اكتوبر|نوفمبر|ديسمبر|January|February|March|April|May|June|July|August|September|October|November|December)[,،]?\s*\d{4})/i
+const DATE = /(?:منذ\s+[^|•·\n]{2,24}|قبل\s+[^|•·\n]{2,24}|just now|(?:\d+|an?(?:\s+few)?)\s*(?:second|minute|hour|day|week|month|year|sec|min|hr|mo|yr|[smhdwy])s?\s+ago|(?:yesterday|today|أمس|اليوم)|\d{4}[-/.]\d{1,2}[-/.]\d{1,2}|\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4}|(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?\s+\d{1,2},?\s+\d{4}|\d{1,2}\s+(?:يناير|فبراير|مارس|أبريل|ابريل|مايو|يونيو|يوليو|أغسطس|اغسطس|سبتمبر|أكتوبر|اكتوبر|نوفمبر|ديسمبر|January|February|March|April|May|June|July|August|September|October|November|December)[,،]?\s*\d{4})/i
 
 /** A chapter's number from its words ("الفصل 12.5", "Ch. 7"), then from its address. */
 export function chapterNumber(text: string, url: URL, workUrl: URL): number | null {
@@ -203,7 +222,8 @@ export function findChapters(html: string, pageUrl: string, workUrl = pageUrl): 
       url: url.href,
       title: withSeason(chapterTitle(text, number, workTitle), number, text, path),
       number,
-      dateText
+      dateText,
+      ...(isLocked(link, linksBelow) ? { locked: true as const } : {})
     }
     const key = url.href.replace(/\/$/, '')
     const old = found.get(key)
@@ -215,8 +235,31 @@ export function findChapters(html: string, pageUrl: string, workUrl = pageUrl): 
   if (!found.size) return []
   // Other works' "latest chapters" in a side column rank lower than this work's own.
   const top = Math.max(...[...found.values()].map((entry) => entry.rank))
-  const own = [...found.values()].filter((entry) => entry.rank === top).map((entry) => entry.chapter)
-  return withDataChapters(root, own)
+  let own = [...found.values()].filter((entry) => entry.rank === top).map((entry) => entry.chapter)
+  // A work that was renamed: its chapters are not called as its address is, but no other work has a whole list here.
+  const list = longestList([...found.values()].map((entry) => entry.chapter))
+  if (list.length >= 5 && list.length > own.length * 3) own = [...new Set([...own, ...list])]
+  // A lock on every row belongs to the looks of the page.
+  if (own.every((chapter) => chapter.locked)) for (const chapter of own) delete chapter.locked
+  return withDataChapters(root, withDataTimes(root, withClosedRows(root, own, linksBelow, workTitle)))
+}
+
+/** The largest family of chapters whose addresses differ only in their number. */
+function longestList(chapters: SourceChapter[]): SourceChapter[] {
+  const lists = new Map<string, SourceChapter[]>()
+  for (const chapter of chapters) addTo(lists, chapter.url.replace(/\d+(?:[.-]\d+)?(?=\D{0,8}$)/, '#'), chapter)
+  return [...lists.values()].reduce((longest, list) => (list.length > longest.length ? list : longest), [])
+}
+
+/** "ch-item locked", "fas fa-lock"; not "fa-lock-open" and not "unlocked". */
+const LOCK = /(?:^|[\s_-])lock(?:ed)?(?=\s|$)/i
+
+/** The row of a chapter has a lock: its site sells it, or opens it later. */
+function isLocked(link: HtmlElement, linksBelow: Map<HtmlElement, number>): boolean {
+  const hasLock = (element: HtmlElement): boolean => LOCK.test(element.attrs.class ?? '')
+  let row = link
+  for (let depth = 0; row.parent && depth < 3 && (linksBelow.get(row.parent) ?? 0) <= 2; depth++) row = row.parent
+  return hasLock(row) || firstBelow(row, hasLock) !== null
 }
 
 /** What a person sees of a link: words for screen readers say a row's number once more. */
@@ -225,6 +268,29 @@ const textSeen = (link: HtmlElement): string =>
 
 const BUTTON_WORDS = /^(?:(?:start|begin|continue|read)\b[\s\S]{0,24}|(?:ابدأ|اقرأ|إقرأ|قراءة|تابع|أكمل)[\s\S]{0,24}|(?:first|last|latest|newest|أول|آخر|اخر|أحدث)[\s\S]{0,16})$/i
 const LABELS = /(?:^|\s)(?:مجاني[ةه]?|مدفوع[ةه]?|جديد[ةه]?|free|new|hot|premium|locked|مشاهدة|views?|\d+(?:[.,]\d+)?[KMk]?\s*(?:views?|مشاهدة)|لم يُ?قرأ|unread)(?=\s|$)/gi
+
+/**
+ * page of the work. Such chapters are named by their rows, and their addresses follow from those of the others.
+ */
+function withClosedRows(root: HtmlElement, chapters: SourceChapter[], linksBelow: Map<HtmlElement, number>, workTitle: string): SourceChapter[] {
+  const example = chapters.find(({ url, number }) => number !== null && url.replace(/\/$/, '').endsWith(`/${number}`))
+  if (!example) return chapters
+  const closed = new Map<number, SourceChapter>()
+  for (const lock of findAll(root, (element) => LOCK.test(element.attrs.class ?? '')).slice(0, 500)) {
+    let row: HtmlElement | null = lock
+    for (let depth = 0; row && depth < 7 && (linksBelow.get(row) ?? 0) === 0; row = row.parent, depth++) {
+      const text = toLatinDigits(firstText(row, ENOUGH)).slice(0, ENOUGH)
+      const number = Number(new RegExp(`${CHAPTER_WORD.source}\\D{0,8}(\\d+(?:\\.\\d+)?)`, 'i').exec(text)?.[1] ?? Number.NaN)
+      if (!Number.isFinite(number)) continue
+      const url = example.url.replace(new RegExp(`/${String(example.number).replace('.', '\\.')}(/?)$`), `/${number}$1`)
+      closed.set(number, { url, title: chapterTitle(text, number, workTitle), number, dateText: DATE.exec(text)?.[0].trim() ?? null, locked: true })
+      break
+    }
+  }
+  if (!closed.size) return chapters
+  const listed = chapters.map((chapter) => closed.get(chapter.number ?? Number.NaN) ?? chapter)
+  return [...listed, ...[...closed.values()].filter((chapter) => !chapters.some(({ number }) => number === chapter.number))]
+}
 
 /** A chapter's words without its date, labels, the work's own name or a "Start reading" button. */
 function chapterTitle(text: string, number: number | null, workTitle: string): string {
@@ -235,7 +301,7 @@ function chapterTitle(text: string, number: number | null, workTitle: string): s
   if (number === null) return title.length > 0 && title.length <= 120 && /\p{L}/u.test(title) ? title : fallback
   // "#21 الفصل 21", "الفصل 44 الفصل 44": what is left once the number is said is the chapter's name.
   const name = title
-    .replace(new RegExp(`(?:#\\s*|(?:chapter|chap|episode|ch\\.?|ep\\.?|الفصل|فصل|الحلقة|رقم)\\s*(?:رقم)?\\s*[:#.]?\\s*)${String(number).replace('.', '[.,-]')}(?![\\d.])`, 'gi'), ' ')
+    .replace(new RegExp(`(?:#\\s*|(?:chapter|chap|episode|ch\\.?|ep\\.?|الفصل|فصل|الحلقة|رقم)\\s*(?:رقم)?\\s*[:#.]?\\s*)0*${String(number).replace('.', '[.,-]')}(?![\\d.])`, 'gi'), ' ')
     .replace(new RegExp(`^\\s*${String(number).replace('.', '\\.')}(?![\\d.])`), ' ')
     .replace(/(?:^|\s)[\d.,:]+(?=\s|$)/g, ' ').replace(/^[\s:.–-]+|[\s:.–-]+$/g, '').replace(/\s+/g, ' ')
   return name.length <= 100 && (name.match(/\p{L}/gu)?.length ?? 0) >= 3 && !/^(?:chapter|الفصل|فصل|ago)$/i.test(name) ? `${fallback} - ${name}` : fallback
@@ -243,7 +309,8 @@ function chapterTitle(text: string, number: number | null, workTitle: string): s
 
 /** "S2 - Chapter 5": webtoons count anew in every season, so its name has to say which one. */
 function withSeason(title: string, number: number | null, text: string, path: string): string {
-  const season = seasonOf(text) ?? (Number(/[/_-]s(?:eason)?[-_]?0*(\d{1,2})[-_/]+(?:chapter|chap|ch|ep|episode)/i.exec(path)?.[1]) || null)
+  // "Summer Mating Season" and "13 days ago" are no season 13.
+  const season = seasonOf(text.replace(DATE, ' | ')) ?? (Number(/[/_-]s(?:eason)?[-_]?0*(\d{1,2})[-_/]+(?:chapter|chap|ch|ep|episode)/i.exec(path)?.[1]) || null)
   if (number === null || season === null || seasonOf(title) !== null) return title
   return `S${season} - ${title}`
 }
@@ -273,6 +340,22 @@ function withDataChapters(root: HtmlElement, shown: SourceChapter[]): SourceChap
     return [...shown, ...more.map((value) => ({ url: `${before}${value}${end}`, title: `Chapter ${value.replace('-', '.')}`, number: Number(value.replace('-', '.')), dateText: null }))]
   }
   return shown
+}
+
+const NUMBER_IN_DATA = /"(?:chapter|number|chapter_number|chapterNumber)"\s*:\s*"?(\d+(?:\.\d+)?)"?\s*[,}]/
+const TIME_IN_DATA = /"(?:release_date|released_at|releasedAt|published_at|publishedAt|created_at|createdAt)"\s*:\s*(\d{10})\s*[,}]/
+
+/**
+ * The time of each chapter from the page's own data, when it names every one of them. A page that is made once and handed
+ */
+function withDataTimes(root: HtmlElement, chapters: SourceChapter[]): SourceChapter[] {
+  const times = new Map<number, string>()
+  for (const script of byTag(root, 'script')) for (const [object] of String(script.children[0] ?? '').matchAll(/\{[^{}]{0,2000}\}/g)) {
+    const number = NUMBER_IN_DATA.exec(object)?.[1]
+    const time = TIME_IN_DATA.exec(object)?.[1]
+    if (number && time) times.set(Number(number), new Date(Number(time) * 1000).toISOString())
+  }
+  return times.size && chapters.every(({ number }) => number !== null && times.has(number)) ? chapters.map((chapter) => ({ ...chapter, dateText: times.get(chapter.number!)! })) : chapters
 }
 
 /** A date printed next to a chapter link, in the same row. */
@@ -355,11 +438,13 @@ export function readPages(html: string, pageUrl: string): FoundPages {
     return known
   }
   const stated = new Map<string, ReturnType<typeof statedSize>>()
+  const hidden = new Set<string>()
   const sized = (images: string[]): Pick<FoundPages, 'images' | 'sizes'> => ({ images, sizes: images.map((url) => stated.get(url) ?? null) })
   for (const image of byTag(root, 'img')) {
     const url = imageUrl(image, pageUrl)
     if (!url || DECORATION.test(new URL(url).pathname)) continue
     stated.set(url, statedSize(image.attrs.width, image.attrs.height))
+    if (/display\s*:\s*none/i.test(image.attrs.style ?? '')) hidden.add(url)
     const label = `${image.attrs.class ?? ''} ${image.attrs.id ?? ''}`
     if (/wp-manga-chapter-img/.test(label)) { marked.push(url); continue }
     // Pictures that lead to another page of the site are covers, not chapter pages.
@@ -376,11 +461,11 @@ export function readPages(html: string, pageUrl: string): FoundPages {
     while (shared?.parent && imagesBelow.get(shared) === 1) shared = shared.parent
     if (shared) addTo(groups, shared, url)
   }
-  if (marked.length) return { ...sized(unique(marked)), partial: false }
+  if (marked.length) return { ...sized(shown(unique(marked), hidden)), partial: false }
   let best: string[] = []
   let holder: HtmlElement | null = null
   for (const [at, images] of groups) if (images.length > best.length) { best = images; holder = at }
-  best = unique(best)
+  best = shown(unique(best), hidden)
   // Rows of the same kind as the images' own, but still empty.
   const rows = holder ? holder.children.filter((child): child is HtmlElement => typeof child !== 'string' && child.tag !== 'img' && child.tag !== 'script') : []
   const kind = rows.find((row) => byTag(row, 'img').length > 0)
@@ -392,6 +477,12 @@ export function readPages(html: string, pageUrl: string): FoundPages {
 }
 
 const unique = (urls: string[]): string[] => [...new Set(urls.map((url) => url.trim()))]
+
+/** Without the pictures a site hides from its own readers (notes to those who copy it). Where most are hidden, it shows its pages one by one. */
+function shown(urls: string[], hidden: ReadonlySet<string>): string[] {
+  const open = urls.filter((url) => !hidden.has(url))
+  return open.length * 2 >= urls.length ? open : urls
+}
 
 const addTo = <K, V>(lists: Map<K, V[]>, key: K, value: V): void => {
   const list = lists.get(key)
@@ -437,6 +528,7 @@ export interface FoundDetails {
   author: string | null
   genres: string[]
   status: SourceMangaStatus
+  kind: WorkKind | null
 }
 
 export const metaOf = (root: HtmlElement, name: string): string | null => {
@@ -486,6 +578,32 @@ function ownGenres(root: HtmlElement): string[] {
   return unique((own?.[1] ?? []).map((link) => firstText(link, ENOUGH)).filter((text) => text.length > 1 && text.length < 30)).slice(0, 20)
 }
 
+/** "Type: Manhwa", "النوع: مانهوا كورية": the whole of a line, however its label and its word are wrapped. */
+const KIND_LINE = /^(?:type|النوع|نوع العمل)\s*[:：]?\s*(\S.{1,29})$/i
+
+/** What the page calls the work, in a line of its own or by one of its genres. */
+function ownKind(root: HtmlElement, genres: string[]): WorkKind | null {
+  let said: WorkKind | null = null
+  walk(root, (element) => {
+    if (said || element.tag === 'form' || element.tag === 'nav') return false
+    said = comicKindIn(KIND_LINE.exec(firstText(element, 60))?.[1] ?? '')
+  })
+  return said ?? comicKindIn(genres.join(', '))
+}
+
+/** Where a site writes the story, the surest name first: "summary" alone is the whole head of the page in a very common theme (Madara). */
+const STORY = ['summary__content', 'synopsis|description|entry-content|story', 'summary'].map((words) => new RegExp(`(?:^|[\\s_-])(?:${words})(?:$|[\\s_-])`, 'i'))
+
+function ownStory(root: HtmlElement): string | undefined {
+  const named = (element: HtmlElement): string => `${element.attrs.class ?? ''} ${element.attrs.itemprop ?? ''} ${element.attrs.id ?? ''}`
+  const places = findAll(root, (element) => STORY.some((name) => name.test(named(element))))
+  for (const name of STORY) {
+    const story = places.filter((element) => name.test(named(element))).map((element) => firstText(element, 3000)).find((text) => text.length > 40 && text.length < 3000)
+    if (story) return story.replace(/\s*(?:show more|read more|عرض المزيد|اقرأ المزيد)$/i, '')
+  }
+  return undefined
+}
+
 /** Without og:image: the picture named after the work that is not a link to another one. */
 function ownCover(root: HtmlElement, pageUrl: string, title: string | null): string | null {
   if (!title) return null
@@ -503,15 +621,13 @@ export function findDetails(html: string, pageUrl: string): FoundDetails {
   const title = workTitleOf(root, pageUrl) || null
   const cover = resolveUrl(metaOf(root, 'og:image') ?? undefined, pageUrl)?.href ?? ownCover(root, pageUrl, title)
   const genres = ownGenres(root)
-  const summary = findAll(root, (element) => /(?:^|[\s_-])(?:summary__content|synopsis|description|entry-content|story|summary)(?:$|[\s_-])/i.test(`${element.attrs.class ?? ''} ${element.attrs.itemprop ?? ''} ${element.attrs.id ?? ''}`))
-    .map((element) => firstText(element, 3000)).find((text) => text.length > 40 && text.length < 3000)
-  const description = summary ?? metaOf(root, 'og:description') ?? metaOf(root, 'description')
+  const description = ownStory(root) ?? metaOf(root, 'og:description') ?? metaOf(root, 'description')
   const near = /(?:status|الحالة|حالة)[\s:]{0,4}(?:العمل|القصة|المانجا)?[\s:]{0,4}([\p{L}]+)/iu.exec(firstText(root, 60_000).slice(0, 60_000))?.[1] ?? ''
   const status: SourceMangaStatus = /ongoing|مستمر|publishing|releasing|جاري/i.test(near) ? 'ongoing' : /complet|مكتمل|finished|منتهي/i.test(near) ? 'completed' : 'unknown'
   const author = /(?:author|المؤلف|الكاتب)[\s:(s)]{0,5}/i.test(html)
     ? byTag(root, 'a').filter((link) => /author/i.test(link.attrs.href ?? '')).map((link) => firstText(link, ENOUGH)).find((text) => text.length > 1 && text.length < 60) ?? null
     : null
-  return { title, cover, description, author, genres, status }
+  return { title, cover, description, author, genres, status, kind: ownKind(root, genres) }
 }
 
 /** A search form that sends one text field with GET: its address with {q} for the words. */
@@ -526,6 +642,14 @@ export function findSearchForm(html: string, pageUrl: string): string | null {
     return action.href.replace('QQQQ', '{q}')
   }
   return null
+}
+
+/** The page calls itself by an address above the one that was asked for: a site that sells a chapter sends its reader back to the work. */
+export function leadsBack(html: string, pageUrl: string): boolean {
+  const root = parseHtml(html.slice(0, 200_000))
+  const said = resolveUrl(byTag(root, 'link').find((link) => /^canonical$/i.test(link.attrs.rel ?? ''))?.attrs.href ?? metaOf(root, 'og:url') ?? undefined, pageUrl)
+  const path = (url: URL): string => url.pathname.replace(/\/$/, '')
+  return !!said && path(said) !== '' && path(new URL(pageUrl)).startsWith(`${path(said)}/`)
 }
 
 /** Text that only a "prove you are human" page shows. */

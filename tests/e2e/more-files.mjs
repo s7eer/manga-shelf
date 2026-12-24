@@ -257,6 +257,8 @@ await drag('dragOver', [join(BOOKS, 'طريق الفضة.txt')])
 await page.waitForSelector('[data-testid=drop-here]', { timeout: 5000 }).catch(() => {})
 ok(await page.locator('[data-testid=drop-here]').count() === 1, 'the window says that files can be dropped')
 await shot(page, 'more-files-drop')
+// Home may have moved under the mouse meanwhile. Windows tells of a mouse that rests, too, so a real drop always follows a last look.
+await drag('dragOver', [join(BOOKS, 'طريق الفضة.txt')])
 await drag('drop', [join(BOOKS, 'طريق الفضة.txt')])
 await page.waitForSelector('[data-testid=scan-summary]', { timeout: 10000 }).catch(() => {})
 ok(await page.inputValue('input[name=title]') === 'طريق الفضة' && await summary() === '3 chapters found', `a dropped text file is a novel: ${await summary().catch(() => '')}`)

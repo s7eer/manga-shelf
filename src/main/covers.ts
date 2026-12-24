@@ -1,8 +1,10 @@
 import { createHash } from 'node:crypto'
-import { mkdirSync, promises as fsp } from 'node:fs'
+import { mkdirSync, promises as fsp, readdirSync } from 'node:fs'
 import { extname, join, resolve } from 'node:path'
+import { plainEnding } from '../shared/scan-rules'
+import type { Library } from '../shared/types'
 
-const IMAGE_EXT = /\.(jpe?g|png|webp|gif|avif)$/i
+const IMAGE_EXT = /\.(jpe?g|jfif|jpe|png|webp|gif|avif)$/i
 export const COVER_NAME = /^[A-Za-z0-9_.-]+\.(jpe?g|png|webp|gif|avif)$/i
 const MAX_BYTES = 25 * 1024 * 1024
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
@@ -34,23 +36,92 @@ export function imageExtension(bytes: Uint8Array): '.jpg' | '.png' | '.webp' | '
   return null
 }
 
+/** How `store` names a cover. Any other name in a library is not one of these files. */
+const STORED = /[\w-]+_v\d+_[a-f0-9]{10}\.(?:jpg|png|webp|gif|avif)/
+/** Every cover a library file speaks of. */
+export const coversNamedIn = (text: string): Set<string> => new Set([...text.matchAll(new RegExp(`"(${STORED.source})"`, 'g'))].map(([, name]) => name))
+
+/** Covers that were let go of, by name; beside them, so that the list goes wherever they go. */
+const LET_GO = 'replaced.json'
+
 /**
  * Custom volume covers, copied into userData/covers. The originals the user picks
  * (and the manga folders) are only read, never changed.
+ *
+ * A cover that is replaced is not deleted: the copies of the library (library-copies.ts) name it, and somebody who goes
+ * back to one of them wants to see it. It is let go of, and cleared away once no library names it any more.
  */
 export class CoverStore {
+  /** Reads and writes of the list, one after the other. */
+  private work: Promise<unknown> = Promise.resolve()
+
   constructor(readonly directory: string) {
     mkdirSync(directory, { recursive: true })
+  }
+
+  /** Covers a library names and that are not on the disk. None when the folder cannot be read: then nobody can say. */
+  missingOf(library: Pick<Library, 'series'>): string[] {
+    let there: Set<string>
+    try {
+      there = new Set(readdirSync(this.directory))
+    } catch {
+      return []
+    }
+    return library.series.flatMap(({ customCovers }) => Object.values(customCovers ?? {})).filter((name) => !there.has(name))
+  }
+
+  private inTurn<T>(run: () => Promise<T>): Promise<T> {
+    const turn = this.work.then(run, run)
+    this.work = turn.catch(() => {})
+    return turn
+  }
+
+  private async letGoOf(): Promise<string[]> {
+    const text = await fsp.readFile(join(this.directory, LET_GO), 'utf8').catch(() => '[]')
+    try {
+      const names: unknown = JSON.parse(text)
+      return Array.isArray(names) ? names.filter((name): name is string => typeof name === 'string') : []
+    } catch {
+      return []
+    }
+  }
+
+  private async keepList(names: string[]): Promise<void> {
+    const target = join(this.directory, LET_GO)
+    if (!names.length) return void await fsp.unlink(target).catch(() => {})
+    await fsp.writeFile(`${target}.tmp`, JSON.stringify(names))
+    await fsp.rename(`${target}.tmp`, target)
+  }
+
+  /** The library does not need this cover any more. */
+  letGo(name: string): Promise<void> {
+    return this.inTurn(async () => {
+      const names = await this.letGoOf()
+      if (new RegExp(`^${STORED.source}$`).test(name) && !names.includes(name)) await this.keepList([...names, name])
+    })
+  }
+
+  /** Deletes the covers that were let go of and that `inUse` does not know any more, neither in the library nor in a copy of it. */
+  clear(inUse: (names: string[]) => Promise<Set<string>>): Promise<void> {
+    return this.inTurn(async () => {
+      const names = await this.letGoOf()
+      if (!names.length) return
+      const used = await inUse(names).catch((error) => { console.error('Old covers could not be cleared away', error); return null })
+      if (!used) return
+      for (const name of names) if (!used.has(name)) await this.remove(name)
+      const left = names.filter((name) => used.has(name))
+      if (left.length < names.length) await this.keepList(left)
+    })
   }
 
   async importImage(seriesId: string, volume: number, source: string): Promise<string> {
     if (!/^[A-Za-z0-9-]+$/.test(seriesId)) throw new Error('Invalid series')
     const path = resolve(source)
-    const ext = extname(path).toLowerCase()
+    const ext = plainEnding(extname(path))
     if (!IMAGE_EXT.test(ext)) throw new Error('Choose a JPG, PNG, WebP, GIF or AVIF image.')
     const stat = await fsp.stat(path)
     if (!stat.isFile() || stat.size === 0 || stat.size > MAX_BYTES) throw new Error('The image is empty or larger than 25 MB.')
-    return this.store(seriesId, volume, await fsp.readFile(path), ext === '.jpeg' ? '.jpg' : ext)
+    return this.store(seriesId, volume, await fsp.readFile(path), ext)
   }
 
   /** Store downloaded image bytes (the type is read from the bytes, never trusted from a URL). */
@@ -87,6 +158,11 @@ export class CoverStore {
     } finally {
       await fsp.unlink(temp).catch(() => {})
     }
+    // The same picture as one that was replaced before: it is wanted again.
+    await this.inTurn(async () => {
+      const names = await this.letGoOf()
+      if (names.includes(name)) await this.keepList(names.filter((other) => other !== name))
+    }).catch((error) => console.error('The list of old covers could not be changed', error))
     return name
   }
 
@@ -102,7 +178,7 @@ export class CoverStore {
     return [...byVolume.values()].sort((a, b) => a.volume - b.volume)
   }
 
-  async remove(name: string): Promise<void> {
+  private async remove(name: string): Promise<void> {
     if (!COVER_NAME.test(name)) return
     await fsp.unlink(join(this.directory, name)).catch(() => {})
   }

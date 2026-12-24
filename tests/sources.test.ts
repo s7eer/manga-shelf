@@ -46,6 +46,8 @@ describe('image header sizes', () => {
     gif.writeUInt16LE(321, 6)
     gif.writeUInt16LE(123, 8)
     expect(imageSize(gif)).toEqual({ width: 321, height: 123, type: 'gif' })
+    const bmp = Buffer.alloc(54); bmp.write('BM'); bmp.writeUInt32LE(40, 14); bmp.writeInt32LE(300, 18); bmp.writeInt32LE(-450, 22)
+    expect(imageSize(bmp)).toEqual({ width: 300, height: 450, type: 'bmp' })
   })
 
   it('reads JPEG frame headers and honours EXIF rotation', () => {
@@ -230,7 +232,9 @@ describe('scanner rules for archives and folders', () => {
     expect(isPageName('sub/002.avif')).toBe(true)
     expect(isPageName('__MACOSX/sub/._002.jpg')).toBe(false)
     expect(isPageName('Thumbs.db')).toBe(false)
-    expect(isPageName('page.bmp')).toBe(false)
+    expect(isPageName('page.jfif')).toBe(true)
+    expect(isPageName('page.bmp')).toBe(true)
+    expect(isPageName('page.tif')).toBe(false)
   })
 
   it('scans a series folder with archives, image folders and an Arabic name (read-only)', async () => {

@@ -8,15 +8,16 @@ import { SourceDownloadsItem } from './SourceDownloads'
 import { UpscaleItem } from './UpscaleJobs'
 
 interface RailProps {
-  section: 'library' | 'sources' | 'settings'
+  section: 'library' | 'sources' | 'calendar' | 'settings'
   onLogo(): void
   onLibrary(): void
   onBrowse(): void
+  onCalendar(): void
   onSettings(): void
 }
 
 /** The app's side rail: sections at the top, running work and settings at the foot. */
-export function Rail({ section, onLogo, onLibrary, onBrowse, onSettings }: RailProps) {
+export function Rail({ section, onLogo, onLibrary, onBrowse, onCalendar, onSettings }: RailProps) {
   const { library } = useLibrary()
   // Not worked out anew for every page that is turned.
   const waiting = useMemo(() => waitingNews(currentNews(library), Date.now()), [library.news, library.followed, library.series]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -31,6 +32,7 @@ export function Rail({ section, onLogo, onLibrary, onBrowse, onSettings }: RailP
           icon="globe" label="Sites" current={section === 'sources'} onClick={onBrowse} testId="topbar-browse"
           badge={newsBadge(waiting)} badgeTestId="news-badge" title={waiting ? `${waiting} new chapter${waiting === 1 ? '' : 's'}` : undefined}
         />
+        <RailItem icon="calendar" label="Calendar" current={section === 'calendar'} onClick={onCalendar} testId="topbar-calendar" />
         <SourceDownloadsItem />
       </nav>
       <div className="rail-foot">

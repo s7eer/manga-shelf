@@ -84,6 +84,8 @@ export interface SourceChapter {
   volume?: string
   /** Its language, on a site with many. */
   language?: string
+  /** The site sells it, or opens it for everybody later: it cannot be read now. */
+  locked?: true
 }
 
 /** Page image URLs of one chapter, in reading order. */
@@ -156,6 +158,8 @@ export interface SourceDownloadJobState {
   joins?: true
   /** The chapter of a novel: its text is kept by the app, and there is no folder. */
   novel?: true
+  /** The site does not answer, or asked for a pause: what waits for it goes on by itself. Said by the first of its chapters in the queue. */
+  waitsFor?: 'answer' | 'pause'
   error: string | null
   createdAt: number
   updatedAt: number
@@ -192,6 +196,8 @@ export interface SavedChapter {
   folder: string | null
   /** It became part of a folder series of the same name; only the work's page on the site has to know that it is here. */
   joined?: true
+  /** How many pages it has, for such a plain folder: no note in it says so. */
+  pageCount?: number
 }
 
 /** The renderer-facing surface for web sources (merged into MangaShelfApi). */

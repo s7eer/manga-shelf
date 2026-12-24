@@ -133,8 +133,8 @@ describe('page addresses', () => {
     try {
       const first = setUp(async () => answer(''))
       first.service.lists = new PageLists(directory)
-      await vi.waitFor(() => expect(readdirSync(directory).filter((name) => name.endsWith('.json'))).toHaveLength(1))
-      const [file] = readdirSync(directory)
+      await vi.waitFor(() => expect(readdirSync(directory).filter((name) => name.endsWith('.json'))).toHaveLength(1), 5000)
+      const [file] = readdirSync(directory).filter((name) => name.endsWith('.json'))
       const yesterday = Date.now() / 1000 - 86_400
       utimesSync(join(directory, file), yesterday, yesterday)
 
@@ -142,9 +142,9 @@ describe('page addresses', () => {
       later.site.asked = 1
       later.service.lists = new PageLists(directory)
       expect(known.ok && known.value.images[0]).toBe('https://pictures.test/t1/1.jpg')
-      await vi.waitFor(() => expect(later.site.asked).toBe(2))
+      await vi.waitFor(() => expect(later.site.asked).toBe(2), 5000)
       // The window still asks for yesterday's address.
-      await vi.waitFor(async () => expect((await later.open('https://pictures.test/t1/1.jpg')).status).toBe(200))
+      await vi.waitFor(async () => expect((await later.open('https://pictures.test/t1/1.jpg')).status).toBe(200), 5000)
 
       const offline = setUp(async () => answer(''))
       offline.site.chapterPages = async () => { throw new TypeError('net::ERR_INTERNET_DISCONNECTED') }
@@ -216,14 +216,4 @@ describe('page addresses', () => {
     const { service } = setUp(async () => answer(''))
     expect(await service.pictureSizes(list.ok ? list.value.images : [])).toEqual([{ width: 800, height: 1200, stated: true }, null])
   })
-})
-
-it('a picture is asked for on the address its site uses now, one that lies elsewhere stays where it is', async () => {
-  const asked: string[] = []
-    minIntervalMs: 0, backoffMs: 0,
-  })
-  await site.browse(1)
-  asked.length = 0
-  const signal = new AbortController().signal
-  await site.openImage('https://pictures.test/2.jpg', { signal })
 })

@@ -41,7 +41,7 @@ export function LibraryCopyList() {
       throw cause
     }
     // The shelf is as old as the copy, and so is the list of each work: nothing that came later is added again by itself.
-    showNotice(`Your library is as it was on ${dayOf(copy.savedAt)}. What you had before is in the list of copies. For what came later, “Rescan folder” finds newer chapters and “Add” brings back a work.`)
+    showNotice(`Your library is as it was on ${dayOf(copy.savedAt)}. What you had before is in the list of copies. Newer chapters in your folders come back by themselves, and “Add” brings back a work.`)
   })
 
   return (

@@ -6,11 +6,12 @@
  * is only asked for once a week. Rules and limits are in shared/new-chapters.ts.
  */
 import { useCallback, useEffect, useRef, useSyncExternalStore } from 'react'
-import { isDue, newsOf, newSince, seenMarks, settleByList, watchedWorks, type WatchedWork } from '../../../shared/new-chapters'
+import { currentNews, isDue, newsOf, newSince, seenMarks, settleByList, watchedWorks, type WatchedWork } from '../../../shared/new-chapters'
 import type { SourceId, SourceMangaDetails } from '../../../shared/sources'
 import { showNotice } from '../components/Notices'
 import { hasBackend, useLibrary } from './library'
 import { isReading, useNav } from './nav'
+import { isReminded } from './reminders'
 
 const START_MS = 8_000
 /** How often it is looked whether a work is due. Each work is due every six hours. */
@@ -82,7 +83,8 @@ export function useNoteWork(): (details: SourceMangaDetails) => number {
     notePage(details.url)
     // A work on the shelf notes its new chapters itself; one that is only followed is compared with what was there last time.
     const found = follow && !inLibrary?.web?.shelved ? newsOf(details, newSince(details.chapters, follow.seen, follow.followedAt, now), now) : []
-    noteLooks([{ url: details.url, seen: seenMarks(details.chapters), completed: details.status === 'completed', kind: details.kind }], found)
+    const locked = details.chapters.flatMap((chapter) => (chapter.locked ? [chapter.url] : []))
+    noteLooks([{ url: details.url, seen: seenMarks(details.chapters), completed: details.status === 'completed', kind: details.kind, locked }], found)
     return inLibrary?.web?.shelved ? added : found.length
   }, [saveWebWork, noteLooks])
 }
@@ -123,8 +125,8 @@ function useCheckRound(): (force: boolean) => Promise<void> {
     /** One work's page. False when the site did not answer. */
     const look = async (work: WatchedWork): Promise<boolean> => {
       const answer = await window.mangaShelf.sourceManga(work.sourceId, work.url).catch(() => null)
-      // "Not found" is an answer: the work is gone, and asking again every few minutes brings nothing.
-      if (!answer || (!answer.ok && answer.error !== 'not-found')) return false
+      // "Not found" is an answer: the work is gone, or its site was removed, and asking again every few minutes brings nothing.
+      if (!answer || (!answer.ok && answer.error !== 'not-found' && answer.error !== 'no-site')) return false
       if (answer.ok) answers.push(answer.value)
       else quiet.push(work.url)
       if (Date.now() - notedAt >= TOGETHER_MS) note()
@@ -178,6 +180,8 @@ export function useWebShelfUpdates(): void {
   const { library, ready, openNews } = useLibrary()
   const { entry, navigate } = useNav()
   const run = useCheckRound()
+  const latest = useRef(library)
+  latest.current = library
   /** On the Sites page the list itself says it; in the middle of a chapter nobody wants to know. */
   const quiet = useRef(false)
   quiet.current = isReading(entry.route) || entry.route.name === 'sources'
@@ -186,9 +190,14 @@ export function useWebShelfUpdates(): void {
     if (!ready || !hasBackend()) return
     const round = async (): Promise<void> => {
       const before = state.endedAt
+      const started = Date.now()
       await run(false)
-      if (state.endedAt === before || !state.found || quiet.current) return
-      showNotice(`${state.found} new chapter${state.found === 1 ? '' : 's'} on your sites`, [{ label: 'Show', run: () => navigate({ name: 'sources' }) }])
+      if (state.endedAt === before || !state.found) return
+      // The library has what was found a moment later. Works with a reminder are told by their name (state/reminders.ts).
+      await sleep(100)
+      const told = currentNews(latest.current).filter((entry) => entry.seenAt >= started && isReminded(entry.work, latest.current)).length
+      const found = state.found - told
+      if (found > 0 && !quiet.current) showNotice(`${found} new chapter${found === 1 ? '' : 's'} on your sites`, [{ label: 'Show', run: () => navigate({ name: 'sources' }) }])
     }
     const first = window.setTimeout(() => void round(), START_MS)
     const timer = window.setInterval(() => void round(), LOOK_MS)

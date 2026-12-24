@@ -305,6 +305,22 @@ describe('a series of books', () => {
     expect(scan.suggestedVolumeMap).toEqual([3, 2])
   })
 
+  it('a novel that is in the library stays one, whatever is put beside its books', async () => {
+    const at = folder('Overland')
+    const book = (volume: number) => put(at, `Overland v0${volume}.epub`, { title: `Overland ${volume}`, pages: [{ file: 'a.xhtml', html: `<h1>Chapter 1</h1>${story(volume)}` }], contents: [['Chapter 1', 'a.xhtml']] })
+    book(1); book(2)
+    const before = await scanFolder(at)
+    writeFileSync(join(at, 'Chapter 1.cbz'), makeZip([{ name: '1.png', data: makePng(3, 4) }]))
+    book(3)
+    const after = await scanFolder(at, [], true)
+    expect(after.suggestedKind).toBe('novel')
+    expect(after.chapters.map(({ key }) => key).slice(0, 2)).toEqual(before.chapters.map(({ key }) => key))
+    expect(after.chapters).toHaveLength(3)
+    // Its books are gone, and only the comic is left: that is not the novel.
+    for (const volume of [1, 2, 3]) rmSync(join(at, `Overland v0${volume}.epub`))
+    expect((await scanFolder(at, [], true)).chapters).toEqual([])
+    expect((await scanFolder(at)).chapters).toHaveLength(1)
+  })
   it('beside comics a novel is named, not mixed in', async () => {
     const at = folder('Both')
     writeFileSync(join(at, 'Chapter 1.cbz'), makeZip([{ name: '1.png', data: makePng(20, 30) }]))

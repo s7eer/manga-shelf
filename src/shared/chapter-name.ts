@@ -21,6 +21,8 @@ export interface ChapterName {
   said: boolean
   /** What stands before all of that: the title of the work, when the name has it. */
   title: string
+  /** The 5 of "chapter-1-5": chapters 1 to 5, or 1.5 where a file of chapter 1 lies beside it (scan-rules.ts). */
+  half?: number
   /** The numbers no word explains, each with what stands before it: which of them counts is often seen only beside other names (chapter-counter.ts). */
   plain: { value: number; before: string }[]
 }
@@ -212,6 +214,7 @@ export function readChapterName(name: string, series = '', counter?: number): Ch
     const half = Number.isInteger(found.value) ? /^-(\d)(?![\d.])/.exec(after) : null
     const part = PART_NEXT.exec(after)
     const letter = /^([a-z])(?![\p{L}\p{N}])/iu.exec(after)
+    if (half && Number(half[1]) > found.value) result.half = Number(half[1])
     if (half && Number(half[1]) > 0 && Number(half[1]) <= found.value) result.number = Number(`${found.value}.${half[1]}`) // "12-5"; "12-13" is a range
     else if (part) { result.part = Number(part[1]); result.piece = `Part ${result.part}` }
     else if (letter) { result.piece = letter[1].toUpperCase(); result.part = result.piece.charCodeAt(0) - 64 }

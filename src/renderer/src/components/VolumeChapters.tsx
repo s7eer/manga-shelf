@@ -1,5 +1,6 @@
 /** The chosen volume's chapters, and its bookmarks. */
 import { useState } from 'react'
+import { markWords } from '../../../shared/bookmarks'
 import { pageWords, type NextUp } from '../../../shared/next-up'
 import type { Series } from '../../../shared/types'
 import type { Volume } from '../../../shared/volumes'
@@ -20,7 +21,7 @@ interface Props {
   next: NextUp | null
   /** Its files can be enlarged. */
   upscaling: boolean
-  openChapter(chapterKey: string, page: number, variant: string | null, focusKey: string): void
+  openChapter(chapterKey: string, page: number, variant: string | null, focusKey: string, share?: number): void
   upscaleChapter(chapterKey: string): Promise<void>
 }
 
@@ -39,7 +40,7 @@ export function VolumeChapters({ series, volume, next, upscaling, openChapter, u
   const chapterOrder = new Map(volume.chapters.map((chapter, index) => [chapter.key, index]))
   const volumeBookmarks = [...(library.bookmarks[series.id] ?? [])]
     .filter((entry) => chapterOrder.has(entry.chapterKey))
-    .sort((a, b) => ((chapterOrder.get(a.chapterKey) ?? 0) - (chapterOrder.get(b.chapterKey) ?? 0)) || a.page - b.page)
+    .sort((a, b) => ((chapterOrder.get(a.chapterKey) ?? 0) - (chapterOrder.get(b.chapterKey) ?? 0)) || a.page - b.page || (a.share ?? 0) - (b.share ?? 0))
   return (
     <>
         <ol className="chapters" id="chapters">
@@ -129,24 +130,26 @@ export function VolumeChapters({ series, volume, next, upscaling, openChapter, u
                 const chapter = volume.chapters[index]
                 const variantName = entry.variant ? variantLabel(entry.variant) : null
                 const focusKey = `bookmark-${entry.id}`
+                const where = markWords(chapter, entry)
+                const said = where.replace(/^Page/, 'page')
                 return (
                   <li key={entry.id} className="chapter-row">
                     <button
                       type="button"
                       className="chapter-button"
                       data-focus-key={focusKey}
-                      aria-label={`${chapter.label}, page ${entry.page}${variantName ? `, ${variantName} edition` : ''}`}
-                      onClick={() => openChapter(entry.chapterKey, entry.page, entry.variant, focusKey)}
+                      aria-label={`${chapter.label}, ${said}${variantName ? `, ${variantName} edition` : ''}`}
+                      onClick={() => openChapter(entry.chapterKey, entry.page, entry.variant, focusKey, entry.share)}
                     >
                       <span className="chapter-label">
-                        {chapter.label} &#183; Page {entry.page}{variantName ? ` · ${variantName}` : ''}
+                        {chapter.label} &#183; {where}{variantName ? ` · ${variantName}` : ''}
                       </span>
                       <span className="chapter-end" aria-hidden="true"><span className="chapter-go">&#8594;</span></span>
                     </button>
                     <button
                       type="button"
                       className="bookmark-remove"
-                      aria-label={`Remove bookmark for ${chapter.label}, page ${entry.page}`}
+                      aria-label={`Remove bookmark for ${chapter.label}, ${said}`}
                       data-focus-key={`bookmark-remove-${entry.id}`}
                       onClick={() => removeBookmark(series.id, entry.id)}
                     >

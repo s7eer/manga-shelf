@@ -1,0 +1,80 @@
+/**
+ * The works somebody wants to be reminded of, in userData/reminders.json: a file of its own, so an older version that
+ * knows nothing of reminders cannot lose them with the library. What a later version adds to an entry is kept.
+ */
+import { existsSync, renameSync } from 'node:fs'
+import { join } from 'node:path'
+import { readReminder, type Reminder, type RemindOf } from '../../shared/calendar/reminders'
+import { backupPaths, isMissingError, readTextWithRetry, writeTextDurablySync } from '../fs-safe'
+import { CarriedFields, type Shape } from '../library-carry'
+
+const SHAPE: Shape = { names: () => ['reminders'], list: { works: { names: (work) => [`work ${String(work.id)}`] } }, skip: ['version'] }
+const MOST = 500
+
+interface Stored { works: Reminder[] }
+
+export class ReminderStore {
+  readonly file: string
+  private data: Stored | null = null
+  private carried = new CarriedFields()
+
+  constructor(directory: string, private readonly now: () => number = Date.now) {
+    this.file = join(directory, 'reminders.json')
+  }
+
+  list(): Reminder[] {
+    return (this.data ??= this.load()).works
+  }
+
+  private read(file: string): Stored | null {
+    try {
+      const raw = JSON.parse(readTextWithRetry(file)) as Record<string, unknown> | null
+      if (!raw || typeof raw !== 'object' || !Array.isArray(raw.works)) return null
+      const became = new Map<object, object>()
+      const works: Reminder[] = []
+      for (const entry of raw.works.slice(0, MOST)) {
+        const reminder = readReminder(entry)
+        if (!reminder || works.some(({ id }) => id === reminder.id)) continue
+        works.push(reminder)
+        became.set(entry as object, reminder)
+      }
+      const stored = { works }
+      this.carried = new CarriedFields(raw, stored, became, SHAPE)
+      return stored
+    } catch (error) {
+      if (!isMissingError(error)) console.error('The reminders could not be read from', file, error)
+      return null
+    }
+  }
+
+  private load(): Stored {
+    const main = this.read(this.file)
+    if (main) return main
+    // One that cannot be read is put aside: the next save would write over it.
+    if (existsSync(this.file)) try { renameSync(this.file, `${this.file}.corrupt-${this.now()}`) } catch { /* in use: then it stays where it is */ }
+    for (const copy of backupPaths(this.file)) { const older = this.read(copy); if (older) return older }
+    return { works: [] }
+  }
+
+  private save(works: Reminder[]): Reminder[] {
+    const whole = structuredClone({ works })
+    this.carried.putBack(whole)
+    writeTextDurablySync(this.file, JSON.stringify({ version: 1, ...whole }, null, 1))
+    this.data = { works }
+    return works
+  }
+
+  set(work: RemindOf, on: boolean): Reminder[] {
+    const others = this.list().filter(({ id }) => id !== work.id)
+    if (!on) return others.length === this.list().length ? this.list() : this.save(others)
+    const { last, ...of } = work
+    const reminder = this.list().some(({ id }) => id === work.id) ? null : readReminder({ ...of, since: this.now(), told: last ? [last] : [] })
+    return reminder && others.length < MOST ? this.save([reminder, ...others]) : this.list()
+  }
+
+  /** What was told and what is expected next. One that was switched off meanwhile stays off. Only a clock that stood ahead moves the time it was switched on. */
+  keep(changed: readonly Reminder[]): Reminder[] {
+    const news = new Map(changed.map((reminder) => [reminder.id, reminder]))
+    return this.save(this.list().map((old) => { const fresh = news.get(old.id); return fresh ? { ...fresh, id: old.id, since: Math.min(old.since, fresh.since) } : old }))
+  }
+}

@@ -35,7 +35,7 @@ async function startAdd(page, title) {
 // ---------- 1) Online, no key yet: the Wikipedia split is offered, covers need a key.
 let { app, page } = await launchApp({
   fresh: true, userData: USER_DATA, pick: FOLDER,
-  env: { MANGA_SHELF_LOOKUP_FIXTURES: FIXTURES, MANGA_SHELF_LOOKUP_DELAY_MS: '120' }
+  env: { MANGA_SHELF_LOOKUP_FIXTURES: FIXTURES, MANGA_SHELF_LOOKUP_DELAY_MS: '120', MANGA_SHELF_CLEAR_COVERS_MS: '200' }
 })
 await startAdd(page, 'Tokyo Ghoul:re')
 ok(await page.isChecked('[data-testid=find-online]'), '"Find covers & volumes online" is on by default')
@@ -95,7 +95,7 @@ ok(/Downloading covers \d+\/15/.test(progress), `progress shown: ${progress}`)
 await page.click('[data-testid=cancel-download]')
 await waitText(page, '#online-dialog [data-testid=review-message]', /Cancelled/)
 ok((await text(page, '#online-dialog [data-testid=review-message]')).includes('nothing was changed'), 'cancel says nothing was changed')
-await page.waitForTimeout(300)
+for (let tries = 0; tries < 30 && coverFiles(USER_DATA).length; tries++) await page.waitForTimeout(100)
 ok(coverFiles(USER_DATA).length === 0, `cancel removes downloaded files (${coverFiles(USER_DATA).length} left)`)
 library = await savedLibrary(page, USER_DATA)
 ok(!library.series[0].customCovers || !Object.keys(library.series[0].customCovers).length, 'cancel leaves the library unchanged')

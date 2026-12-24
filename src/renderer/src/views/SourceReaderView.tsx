@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
 import { buildSteps, stepCounter, stepIndexForPage, type Step } from '../../../shared/spreads'
 import type { SourceId } from '../../../shared/sources'
+import { bookmarkAt } from '../../../shared/bookmarks'
 import type { ReaderMode } from '../../../shared/types'
 import { partName } from '../library/work-facts'
 import { hasBackend, useLibrary, volumesOf } from '../state/library'
@@ -14,7 +15,7 @@ import { ChapterPanel, type PanelChapter } from '../reader/ChapterPanel'
 import { SiteChapter } from '../reader/SiteChapter'
 import { StripPercent, StripSlider } from '../reader/StripSlider'
 import { Through } from '../reader/through'
-import { shareLeft, type Place } from '../reader/strip-math'
+import { roundShare, shareLeft, type Place } from '../reader/strip-math'
 import { PageScrubber } from '../reader/PageScrubber'
 import { ReaderBar } from '../reader/ReaderBar'
 import { ReaderDock } from '../reader/ReaderDock'
@@ -44,7 +45,7 @@ import { TranslatedLayer } from '../translate/TranslatedLayer'
 import { translationStore } from '../translate/store'
 import { asksSomething, useTranslation } from '../translate/useTranslation'
 import { useTranslationAhead } from '../translate/useTranslationAhead'
-import { chapterLabel, nextChapter, previousChapter } from '../reader/webChapters'
+import { chapterLabel, endsLocked, nextChapter, previousChapter } from '../reader/webChapters'
 import { chapterName } from '../reader/chapter-name'
 import { oldestFirst } from '../../../shared/web-series'
 import { SeriesTitle } from '../components/common'
@@ -58,6 +59,8 @@ interface SourceReaderProps {
   chapterUrl: string
   /** Page to open at; -1 opens the last page (arriving backwards from the next chapter). */
   page: number
+  /** How far down that page, for a bookmark in a chapter that is read downwards. */
+  share?: number
   fullscreen: boolean
   setFullscreen(on: boolean): void
 }
@@ -73,7 +76,7 @@ const TURN_WAIT_MS = 4000
  * manga://web/ proxy; their sizes are learned as they load. A strip opens as one
  * by itself, and its next chapter follows below.
  */
-export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, fullscreen, setFullscreen }: SourceReaderProps) {
+export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, share, fullscreen, setFullscreen }: SourceReaderProps) {
   const { library, setReaderPrefs, saveWebWork, updateSeries, setProgress, markRead, markChapterSeen, setChapterMeta, toggleBookmark } = useLibrary()
   /** The work as the library remembers it (from the first chapter that opened). */
   const series = library.series.find((entry) => entry.web?.url === mangaUrl)
@@ -109,7 +112,7 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, fullscr
   const [stripStart, setStripStart] = useState<StripStart>(() => {
     const left = series && library.progress[series.id]
     const same = !!left && series?.chapters.find((entry) => entry.key === left.chapterKey)?.file === chapterUrl
-    return { chapter: chapterUrl, page: page === -1 ? -1 : Math.max(1, page), share: same ? shareLeft(left, page) : undefined }
+    return { chapter: chapterUrl, page: page === -1 ? -1 : Math.max(1, page), share: share ?? (same ? shareLeft(left, page) : undefined) }
   })
   /**
    * Chapters that are read from their start, or from where they were opened: their end makes them read. One that was
@@ -131,8 +134,9 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, fullscr
   const next = useMemo(() => (chapters ? nextChapter(chapters, chapterUrl) : null), [chapters, chapterUrl])
   const previous = useMemo(() => (chapters ? previousChapter(chapters, chapterUrl) : null), [chapters, chapterUrl])
   const nextLabel = next ? chapterLabel(next) : null
-  // An ongoing web work has no "end of series": the last chapter is just the newest one.
-  const endCard = endCardWords(rtl, nextLabel, '', chapters ? 'Latest chapter' : 'End of chapter')
+  // An ongoing web work has no "end of series": the last chapter is just the newest one, or the newest its site gives away.
+  const beforeLock = useMemo(() => !!chapters && endsLocked(chapters, chapterUrl), [chapters, chapterUrl])
+  const endCard = endCardWords(rtl, nextLabel, '', beforeLock ? 'The next one is locked' : chapters ? 'Latest chapter' : 'End of chapter')
 
   // Resolve "last page" and clamp once the page count is known.
   useEffect(() => {
@@ -206,11 +210,22 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, fullscr
   const onPlace = (at: Place, resting: boolean) => {
     if (at.chapter !== chapterUrl) replace({ name: 'source-reader', sourceId, mangaUrl, chapterUrl: at.chapter, page: at.page })
     setPos(at.page)
+    if (resting) setRested(strip.current?.here() ?? null)
     place.tell(at, resting)
   }
   const bookmarks = (seriesId && library.bookmarks[seriesId]) || []
   const bookmarkPages = bookmarks.filter((entry) => entry.chapterKey === savedKey).map((entry) => entry.page)
-  const toggleCurrentBookmark = seriesId && savedKey ? () => toggleBookmark(seriesId, savedKey, reachedPage, null) : undefined
+  /** Read downwards, where it came to rest last: a picture can be many windows long, and hold several bookmarks. */
+  const [rested, setRested] = useState<ReturnType<StripApi['here']>>(null)
+  const restedHere = downwards && rested?.place.chapter === chapterUrl ? rested : null
+  const bookmarked = !!savedKey && !!bookmarkAt(bookmarks, { chapterKey: savedKey, page: restedHere?.place.page ?? reachedPage, share: restedHere?.place.share }, restedHere?.reach)
+  const toggleCurrentBookmark = seriesId && savedKey ? () => {
+    const here = downwards ? strip.current?.here() : null
+    const key = here && keyOf(here.place.chapter)
+    if (!key) { toggleBookmark(seriesId, savedKey, reachedPage, null); return }
+    setRested(here)
+    toggleBookmark(seriesId, key, here.place.page, null, { share: roundShare(here.place.share), reach: here.reach })
+  } : undefined
 
   /* ---------- layout ---------- */
   const layoutFor = useCallback(
@@ -366,7 +381,7 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, fullscr
   useReaderKeys({
     rtl: onLeft, fullscreen,
     turn: (delta) => void turn(delta), advance, scroll: downwards ? { hold: (delta) => strip.current?.hold(delta), release: () => strip.current?.release() } : spreadWindow,
-    goChapter: (delta) => { if (delta > 0 ? next : previous) goChapter(delta); else if (chapters) showNotice(delta > 0 ? 'This is the newest chapter.' : 'This is the first chapter.') }, toggleChapters: () => { if (chapters) toggleChapters(!chaptersOpen) }, goToPage, goToEnd, zoomBy, resetZoom, toggleFullscreen, setFullscreen,
+    goChapter: (delta) => { if (delta > 0 ? next : previous) goChapter(delta); else if (chapters) showNotice(delta < 0 ? 'This is the first chapter.' : beforeLock ? 'The next chapter is locked on its site.' : 'This is the newest chapter.') }, toggleChapters: () => { if (chapters) toggleChapters(!chaptersOpen) }, goToPage, goToEnd, zoomBy, resetZoom, toggleFullscreen, setFullscreen,
     toggleEnhance: enhance.toggle, toggleTranslation: translation.press, toggleBookmark: toggleCurrentBookmark, openHelp,
     closeOpen: () => {
       if (chrome.panel) setPanel(null)
@@ -397,8 +412,8 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, fullscr
       const part = volumes.find((item) => item.chapters.some((entry) => entry.key === key))
       return series && part ? { seriesId: series.id, volume: part.number, called: partName(series, part).long } : null
     },
-    isBookmarked: (p, url) => { const key = keyOf(url ?? chapterUrl); return bookmarks.some((item) => item.chapterKey === key && item.page === p) },
-    onBookmark: seriesId && savedKey ? (p, url) => { const key = keyOf(url ?? chapterUrl); if (key) toggleBookmark(seriesId, key, p, null) } : undefined
+    isBookmarked: (p, url, at) => { const key = keyOf(url ?? chapterUrl); return !!key && !!bookmarkAt(bookmarks, { chapterKey: key, page: p, share: at?.share }, at?.reach) },
+    onBookmark: seriesId && savedKey ? (p, url, at) => { const key = keyOf(url ?? chapterUrl); if (key) toggleBookmark(seriesId, key, p, null, at) } : undefined
   })
   const readKeys = seriesId ? library.read[seriesId] : undefined
   const known = series?.chapters
@@ -406,11 +421,11 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, fullscr
     const done = new Set(readKeys)
     // By address: a number alone does not name a chapter (shared/chapter-order.ts).
     const read = new Set(known?.flatMap((chapter) => (done.has(chapter.key) ? [chapter.file] : [])))
-    return oldestFirst(chapters ?? []).map((entry) => {
+    return oldestFirst(chapters ?? []).filter((entry) => !entry.locked || entry.url === chapterUrl).map((entry) => {
       const label = chapterLabel(entry)
       return { id: entry.url, label, detail: chapterName(entry, label) ?? undefined, read: read.has(entry.url) }
     })
-  }, [chapters, known, readKeys])
+  }, [chapters, known, readKeys, chapterUrl])
 
   if (!hasBackend()) return <p className="boot-status">Sources need the desktop app.</p>
 
@@ -468,7 +483,7 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, fullscr
         hintId="source-reader-hint" hint={hint}
         chapters={chapters ? { open: chaptersOpen, buttonRef: chaptersButton, onToggle: () => toggleChapters(!chaptersOpen) } : undefined}
         fullscreen={fullscreen} onFullscreen={toggleFullscreen}
-        bookmarked={bookmarkPages.includes(reachedPage)} onBookmark={toggleCurrentBookmark}
+        bookmarked={bookmarked} onBookmark={toggleCurrentBookmark}
         helpOpen={helpOpen} helpButtonRef={helpButtonRef} onHelp={openHelp}
       />
       {chaptersOpen && (
@@ -512,7 +527,7 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, fullscr
             onPlace={onPlace} onThrough={through.set} begun={begun} onRead={markEnded}
             onScrolled={chrome.scrolled}
             onBefore={() => goChapter(-1, 'last')}
-            end={<><p className="eyebrow">End of chapter</p><p className="micro">{chapters ? 'This is the newest chapter on the site.' : 'End of chapter.'}</p></>}
+            end={<><p className="eyebrow">End of chapter</p><p className="micro">{beforeLock ? 'The next chapter is locked on its site. It may open later.' : chapters ? 'This is the newest chapter on the site.' : 'End of chapter.'}</p></>}
             renderChapter={(slot) => {
               const entry = chapters?.find((item) => item.url === slot.id)
               const number = entry ? chapterLabel(entry) : 'Chapter'

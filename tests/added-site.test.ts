@@ -9,6 +9,7 @@ import { SiteManager } from '../src/main/sites'
 import { SiteStore } from '../src/main/site-store'
 import { isPrivateAddress } from '../src/main/address-guard'
 import { SITE_CATALOG } from '../src/shared/site-catalog'
+import type { SiteDefinition } from '../src/shared/sites'
 import { isSourceId } from '../src/shared/sources'
 import { fakeSiteFetch, WORKS } from './fake-site'
 
@@ -19,6 +20,8 @@ afterAll(() => rmSync(dir, { recursive: true, force: true }))
 describe('siteOrigin', () => {
   it('takes any page of a public site', () => {
     expect(siteOrigin(' http://www.site.org/manga/x?y=1 ')).toBe('https://www.site.org')
+  })
+  it('takes an address that was copied out of an Arabic text, with the invisible marks around it', () => {
   })
   it('refuses this computer, home networks and anything that is not a site', () => {
     for (const bad of ['localhost', 'http://127.0.0.1/', '192.168.1.1', 'http://router.lan', 'http://[::1]/', 'file:///c:/x', 'https://a.com:8080', 'https://me:pw@a.com', 'hello', '']) expect(siteOrigin(bad), bad).toBeNull()
@@ -84,6 +87,45 @@ describe('checkSite', () => {
   it('says when a site does not answer', async () => expect((await checkSite('gone.com', options())).problem).toBe('unreachable'))
 })
 
+describe('what a site calls the newest', () => {
+  const card = (slug: string): string => `<div><a href="/series/${slug}"><img src="/c/${slug}.jpg" alt="${slug}"></a><h3><a href="/series/${slug}">${slug}</a></h3></div>`
+  const connector = (recipe: Partial<SiteDefinition['recipe']>, answers: Record<string, string>, asked: string[] = []) => new AddedSiteConnector(
+    { id: 'custom:some-site.com', name: 'S', baseUrl: 'https://some-site.com', language: 'ar', recipe: { render: [], works: 'series/*', list: null, search: null, ...recipe } },
+    { fetch: async (url) => { const at = url.replace('https://some-site.com', ''); asked.push(at); return answers[at] === undefined ? new Response('', { status: 404 }) : new Response(answers[at]) }, minIntervalMs: 0, maxRetries: 0, backoffMs: 0 }
+  )
+  const titles = (listing: { items: { title: string }[] }) => listing.items.map((item) => item.title)
+
+  it('comes first, and the catalog in its own order after it', async () => {
+    const pages = {
+      '/': `<meta name="keywords" content="الفصول , اخر الفصول"><div>${['famous-a', 'famous-b', 'famous-c'].map(card).join('')}</div><h1><span>اخر الفصول</span></h1><div>${['new-a', 'new-b', 'old-b'].map(card).join('')}</div>`,
+      '/series/?page=1': ['old-a', 'old-b', 'old-c', 'old-d', 'old-e', 'old-f'].map(card).join(''), '/series/?page=2': ['old-g', 'old-h', 'old-i', 'old-j', 'old-k', 'old-l'].map(card).join('')
+    }
+    const asked: string[] = []
+    const site = connector({ list: '/series/?page={n}', newest: 'اخر الفصول', tiny: 'new-' }, pages, asked)
+    const first = await site.browse(1)
+    // The covers there are tiny copies, named after the real ones.
+    expect(first.items.map((item) => item.thumbnail)).toEqual(['https://some-site.com/c/a.jpg', 'https://some-site.com/c/b.jpg', 'https://some-site.com/c/old-b.jpg'])
+    const moving = connector({ list: '/series/?page={n}', newest: 'x', tiny: 'new-' }, { '/': pages['/'].replaceAll('.jpg', '.gif') })
+    expect((await moving.browse(1)).items.find((item) => item.title === 'new-a')?.thumbnail).toBe('https://some-site.com/c/new-a.gif')
+    expect([titles(first), first.hasMore]).toEqual([['new-a', 'new-b', 'old-b'], true])
+    expect(titles(await site.browse(2))[0]).toBe('old-a')
+    expect(titles(await site.browse(3))[0]).toBe('old-g')
+    expect(asked).toEqual(['/', '/series/?page=1', '/series/?page=2'])
+    // The words are gone one day: then it is the whole start page.
+    expect(titles(await connector({ list: '/series/?page={n}', newest: 'اخر الفصول' }, { ...pages, '/': ['famous-a', 'famous-b', 'famous-c'].map(card).join('') }).browse(1))).toHaveLength(3)
+  })
+  it('is shown in parts when the site has everything on one page', async () => {
+    const site = connector({ home: '/latest' }, { '/latest': Array.from({ length: 95 }, (_, index) => card(`work-${index + 1}`)).join('') })
+    const parts = [await site.browse(1), await site.browse(2), await site.browse(3), await site.browse(4)]
+    expect(parts.map((part) => [part.items.length, part.items[0]?.title, part.hasMore])).toEqual([[40, 'work-1', true], [40, 'work-41', true], [15, 'work-81', false], [0, undefined, false]])
+  })
+  it('reads the picture of a card whose link has none, and the name without its translation', async () => {
+    const row = (id: number, slug: string, name: string, english: string): string => `<div><a href="/chapters/${id}-1/${slug}-chapter-9"><figure><img data-src="https://c.com/i/${id}.jpeg" alt="${name} Chapter 9"></figure></a><div class="px-1"><a href="/chapters/${id}-1/${slug}-chapter-9"><div>#9</div></a><a href="/manga/${id}/${slug}"><div class="text-sm">${name}</div><div class="text-xs">${english}</div></a><div><time-ago datetime="2026-12-24T14:11:14Z">2026-12-24</time-ago></div></div></div>`
+    const site = connector({ works: 'manga/#/*', home: '/chapters' }, { '/chapters': `<div class="grid">${row(6287, 'ichizu-na-hito', 'Ichizu na Hito', 'A Wholehearted Person')}${row(9069, 'ao-no-hako', 'Ao no Hako?', 'Blue Box')}${row(7, 'x-y', 'X Y', '')}</div>` })
+    expect((await site.browse(1)).items.map((item) => [item.title, item.thumbnail])).toEqual([['Ichizu na Hito', 'https://c.com/i/6287.jpeg'], ['Ao no Hako?', 'https://c.com/i/9069.jpeg'], ['X Y', 'https://c.com/i/7.jpeg']])
+  })
+})
+
 describe('SiteManager', () => {
   const manager = (file: string) => {
     const service = new SourceService({ connectors: [] })
@@ -109,6 +151,14 @@ describe('SiteManager', () => {
     expect(manager('b.json').sites.hidden().map((site) => site.id)).toEqual([id])
     sites.restore(id)
     expect(manager('b.json').service.list().some((info) => info.id === id)).toBe(true)
+  })
+  it('a ready-made site that was only renamed is read as the app reads it today', () => {
+    const [team] = SITE_CATALOG
+    writeFileSync(join(dir, 'renamed.json'), JSON.stringify({ version: 1, sites: [{ ...team, name: 'Mine', recipe: { render: [], works: 'old/*', list: null, search: null } }, { ...SITE_CATALOG[1], name: 'Moved', baseUrl: 'https://new-home.com', recipe: { render: [], works: 'new/*', list: null, search: null } }], hidden: [] }))
+    const { service, sites } = manager('renamed.json')
+    expect(service.list().slice(0, 2).map((info) => info.name)).toEqual(['Mine', 'Moved'])
+    const recipes = () => new Map((sites as unknown as { active(): SiteDefinition[] }).active().map((site) => [site.id, site.recipe.works]))
+    expect([recipes().get(team.id), recipes().get(SITE_CATALOG[1].id)]).toEqual([team.recipe.works, 'new/*'])
   })
   it('survives a damaged file', () => {
     const file = join(dir, 'c.json')

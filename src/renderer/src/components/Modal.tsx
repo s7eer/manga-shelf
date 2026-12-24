@@ -6,7 +6,11 @@ export function Modal({ open, onClose, labelledBy, id, children }: { open: boole
   useEffect(() => {
     const dialog = ref.current
     if (!dialog) return
-    if (open && !dialog.open) dialog.showModal()
+    if (open && !dialog.open) {
+      dialog.showModal()
+      // Of itself the browser begins with the first thing that can be pressed, and that may be a link to another place.
+      dialog.querySelector<HTMLElement>('[data-first-focus]')?.focus()
+    }
     if (!open && dialog.open) dialog.close()
   }, [open])
   return (

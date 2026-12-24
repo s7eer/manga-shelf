@@ -10,8 +10,8 @@ import { MenuButton } from './MenuButton'
 import { useChapterJobs } from './SourceMangaDownloads'
 
 interface DownloadMenuProps {
-  /** Every chapter, oldest-first. */
-  ascending: SourceChapter[]
+  /** Every chapter that can be read, oldest-first. */
+  ascending: readonly SourceChapter[]
   /** Address of the first chapter that is still to be read; null = nothing was read. */
   start: string | null
   saved: ReadonlySet<string>

@@ -1,0 +1,80 @@
+/**
+ * Keeps the windows of a test out of the way of whoever works at this PC: they open far beside the screen, take no focus
+ * and do not stand in the task bar. The app notices nothing: to it the window is where it put it, and in front.
+ * Loaded by harness.mjs before the app. MANGA_SHELF_TEST_VISIBLE=1 shows the windows again.
+ */
+const { app, BrowserWindow, dialog, Notification, screen } = require('electron')
+
+/** So far to the left no screen stands. */
+const AWAY = 30000
+// A window nobody can see is otherwise treated as covered, and its page is slowed down.
+app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion')
+app.commandLine.appendSwitch('disable-backgrounding-occluded-windows')
+app.commandLine.appendSwitch('disable-renderer-backgrounding')
+
+const own = {}
+const change = (name, make) => { own[name] = BrowserWindow.prototype[name]; BrowserWindow.prototype[name] = make(own[name]) }
+/** What is known of a window: its size before it was made large, and whether it is in front. */
+const states = new WeakMap()
+const stateOf = (win) => { if (!states.has(win)) states.set(win, { large: null, full: null, front: false }); return states.get(win) }
+const back = (bounds) => (bounds.x < -AWAY / 2 ? { ...bounds, x: bounds.x + AWAY } : bounds)
+const away = (bounds) => (typeof bounds.x === 'number' && bounds.x > -AWAY / 2 ? { ...bounds, x: bounds.x - AWAY } : bounds)
+
+for (const name of ['getBounds', 'getContentBounds']) change(name, (real) => function () { return back(real.call(this)) })
+change('getNormalBounds', (real) => function () { const { large, full } = stateOf(this); return back(full ?? large ?? real.call(this)) })
+change('getPosition', (real) => function () { const [x, y] = real.call(this); return [x < -AWAY / 2 ? x + AWAY : x, y] })
+for (const name of ['setBounds', 'setContentBounds']) change(name, (real) => function (bounds, ...rest) { return real.call(this, away(bounds), ...rest) })
+change('setPosition', (real) => function (x, y, ...rest) { return real.call(this, x > -AWAY / 2 ? x - AWAY : x, y, ...rest) })
+change('center', () => function () {
+  const { workArea } = screen.getPrimaryDisplay(), { width, height } = this.getBounds()
+  this.setPosition(Math.round(workArea.x + (workArea.width - width) / 2), Math.round(workArea.y + (workArea.height - height) / 2))
+})
+
+function toFront(win) {
+  const state = stateOf(win)
+  if (!state.front) { state.front = true; win.emit('focus') }
+}
+change('show', () => function () { own.setBounds.call(this, away(own.getBounds.call(this))); this.showInactive(); toFront(this) })
+change('focus', () => function () { toFront(this) })
+change('isFocused', () => function () { return this.isVisible() && !this.isMinimized() && stateOf(this).front })
+change('minimize', (real) => function () { real.call(this); const state = stateOf(this); if (state.front) { state.front = false; this.emit('blur') } })
+change('restore', (real) => function () { real.call(this); toFront(this) })
+
+/** Large and full screen are only sizes here: Windows would bring the window onto a screen for them. */
+const grow = (win, key, area, name) => {
+  const state = stateOf(win)
+  if (state[key]) return
+  state[key] = own.getBounds.call(win)
+  own.setBounds.call(win, away(area))
+  win.emit(name)
+}
+const shrink = (win, key, name) => {
+  const state = stateOf(win), before = state[key]
+  if (!before) return
+  state[key] = null
+  own.setBounds.call(win, away(before))
+  win.emit(name)
+}
+change('maximize', () => function () { grow(this, 'large', screen.getPrimaryDisplay().workArea, 'maximize') })
+change('unmaximize', () => function () { shrink(this, 'large', 'unmaximize') })
+change('isMaximized', () => function () { return !!stateOf(this).large })
+change('setFullScreen', () => function (on) {
+  if (on) grow(this, 'full', screen.getPrimaryDisplay().bounds, 'enter-full-screen'); else shrink(this, 'full', 'leave-full-screen')
+})
+change('isFullScreen', () => function () { return !!stateOf(this).full })
+BrowserWindow.getFocusedWindow = () => BrowserWindow.getAllWindows().find((win) => !win.isDestroyed() && win.isFocused()) ?? null
+
+app.on('browser-window-created', (_, win) => { win.setSkipTaskbar(true); own.setBounds.call(win, away(own.getBounds.call(win))) })
+/**
+ * A question or an error of the app itself is a window of Windows: it opens on the nearest screen, wherever the window of the
+ * app stands. Nobody is here to answer it, so it stays open for the app and is only written down. A suite that wants to
+ * answer one puts its own in this place.
+ */
+const written = (options) => { const { title, message, detail } = options.find((one) => one && typeof one === 'object' && 'message' in one) ?? { title: options[0], message: options[1] }; console.error(`[dialog] ${[title, message, detail].filter(Boolean).join(' | ')}`) }
+for (const name of ['showMessageBox', 'showCertificateTrustDialog']) dialog[name] = (...options) => { written(options); return new Promise(() => {}) }
+dialog.showErrorBox = (...options) => written(options)
+dialog.showMessageBoxSync = (...options) => { written(options); const { cancelId = 0 } = options.at(-1) ?? {}; return cancelId }
+for (const name of ['showOpenDialog', 'showSaveDialog']) dialog[name] = async (...options) => { written([{ title: name, message: options.at(-1)?.title ?? 'choose' }]); return { canceled: true, filePaths: [], filePath: '' } }
+for (const name of ['showOpenDialogSync', 'showSaveDialogSync']) dialog[name] = () => undefined
+// A notice of a test is no news for the person at the PC.
+Notification.prototype.show = function () { this.emit('show', { preventDefault() {} }) }

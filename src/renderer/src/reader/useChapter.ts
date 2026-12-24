@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { Chapter, Series } from '../../../shared/types'
+import { stillHolds } from '../../../shared/page-facts'
 import { isWide } from '../../../shared/spreads'
-import { chapterSourceUrl, friendlyMessage, invalidateSource, openSource } from '../pdf/sources'
+import { canGrow, chapterSourceUrl, friendlyMessage, hasOtherPages, imagePages, invalidateSource, isImageSource, openSource } from '../pdf/sources'
 import { getPageSize } from '../pdf/renderer'
 import type { ChapterMeta } from '../state/library'
 
@@ -19,6 +20,23 @@ export interface ChapterInfo {
 const openedNow = new Map<string, ChapterInfo>()
 /** Leaving the reader closes its files. */
 export const forgetOpened = (): void => openedNow.clear()
+
+/** Whoever shows a chapter, told when its file turned out to have other pages. */
+const showing = new Set<(url: string) => void>()
+
+/**
+ * The last page of a chapter is on screen: runs `finished`, unless that is not its end. A folder is looked into once more:
+ * when a downloader has put more pages into it since it was opened, they are shown, and this answers false.
+ */
+export async function whenWhole(url: string, finished: () => void): Promise<boolean> {
+  if (canGrow(url) && await hasOtherPages(url).catch(() => false)) {
+    openedNow.delete(url)
+    for (const tell of showing) tell(url)
+    return false
+  }
+  finished()
+  return true
+}
 
 /** The edition last chosen for a chapter, if that chapter still has it; null = main file. */
 export function preferredVariant(series: Series | undefined, chapterKey: string): string | null {
@@ -39,7 +57,8 @@ export function chapterSource(series: Series, chapter: Chapter, variant: string 
 
 /**
  * Opens a chapter (PDF, CBZ/ZIP or image folder) and works out its page count and wide pages.
- * Cached metadata makes this instant; otherwise the sizes of the pages up to
+ * What the library knows of them makes this instant, and is compared with the file as soon as that has opened:
+ * pages can have come or gone since they were counted. Otherwise the sizes of the pages up to
  * `firstPage` are read first so the reader can show them, and the rest
  * follow in the background (then get cached in the library).
  */
@@ -66,6 +85,13 @@ export function useChapterInfo(
   }, [url])
 
   useEffect(() => {
+    if (!url) return
+    const lookAgain = (changed: string) => { if (changed === url) setAttempt((value) => value + 1) }
+    showing.add(lookAgain)
+    return () => { showing.delete(lookAgain) }
+  }, [url])
+
+  useEffect(() => {
     if (!info?.opened) return
     openedNow.delete(info.url)
     openedNow.set(info.url, info)
@@ -77,23 +103,18 @@ export function useChapterInfo(
     setError(null)
     const known = openedNow.get(source.url)
     if (known?.complete) { setInfo(known); return }
-    if (source.pageCount && source.widePages) {
-      // Cached metadata: show the layout, but do not report progress as opened
-      // until the file itself has opened successfully (H2).
-      setInfo({ url: source.url, pageCount: source.pageCount, wide: new Set(source.widePages), complete: true, opened: false })
-      void openSource(source.url)
-        .then(() => {
-          if (!cancelled) setInfo((old) => (old && old.url === source.url ? { ...old, opened: true } : old))
-        })
-        .catch((e) => {
-          if (!cancelled) setError(friendlyMessage(e))
-        })
-      return () => { cancelled = true }
-    }
-    setInfo(null)
+    // Cached metadata: show the layout, but do not report progress as opened
+    // until the file itself has opened successfully (H2).
+    const counted: ChapterInfo | null = source.pageCount && source.widePages
+      ? { url: source.url, pageCount: source.pageCount, wide: new Set(source.widePages), complete: true, opened: false }
+      : null
+    setInfo(counted)
     ;(async () => {
       const { pageCount } = await openSource(source.url)
+      const pages = counted && isImageSource(source.url) ? await imagePages(source.url) : []
       if (cancelled) return
+      if (counted && stillHolds(source, pageCount, pages)) { setInfo({ ...counted, opened: true }); return }
+      setInfo(null)
       saveMeta(chapter.key, variant, { pageCount })
       const wide = new Set<number>()
       const target = firstPage < 1 ? pageCount : Math.min(pageCount, firstPage + 1)

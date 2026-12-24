@@ -24,6 +24,7 @@ function later<Props extends object>(load: () => Promise<ComponentType<Props>>):
 
 export const SeriesView = later(() => import('./SeriesView').then((file) => file.SeriesView))
 export const SourcesView = later(() => import('./SourcesView').then((file) => file.SourcesView))
+export const CalendarView = later(() => import('./CalendarView').then((file) => file.CalendarView))
 export const SourceMangaView = later(() => import('./SourceMangaView').then((file) => file.SourceMangaView))
 export const ReaderView = later(() => import('./ReaderView').then((file) => file.ReaderView))
 export const SourceReaderView = later(() => import('./SourceReaderView').then((file) => file.SourceReaderView))

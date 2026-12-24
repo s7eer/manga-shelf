@@ -1,6 +1,6 @@
 import { promises as fsp, type Dirent } from 'node:fs'
 import { basename, join } from 'node:path'
-import { BOOK_FILE, chapterKindOfFile, isNeverChapter, isPageName, isUnreadableFile, type ChapterEntry } from '../shared/scan-rules'
+import { BOOK_FILE, chapterKindOfFile, isNeverChapter, isPageName, isUnreadableFile, OTHER_PICTURE, type ChapterEntry } from '../shared/scan-rules'
 import { sortFolders, type InnerFolder } from './folder-sort'
 
 /**
@@ -47,6 +47,7 @@ export async function readChapterFolder(folder: string, { known = () => false, i
   }
   const found: ChapterFolder = { entries: [], pictures: false, books: [], works: [], unreadable: [] }
   let pictures = 0
+  let others = 0
   const folders: string[] = []
   for (const entry of list) {
     if (ignore(entry.name)) continue
@@ -56,6 +57,7 @@ export async function readChapterFolder(folder: string, { known = () => false, i
       const kind = chapterKindOfFile(entry.name)
       if (kind) found.entries.push({ name: entry.name, kind })
       else if (isPageName(entry.name)) pictures++
+      else if (OTHER_PICTURE.test(entry.name)) others++
       else if (BOOK_FILE.test(entry.name)) found.books.push(entry.name)
       else if (isUnreadableFile(entry.name)) found.unreadable.push(entry.name)
     }
@@ -65,7 +67,7 @@ export async function readChapterFolder(folder: string, { known = () => false, i
   await Promise.all(folders.map(async (name) => {
     if (known(name)) { found.entries.push({ name, kind: 'images' }); return }
     const look = depth < DEEPEST ? await readChapterFolder(join(folder, name), { known: (path) => known(join(name, path)), ignore }, depth + 1) : EMPTY
-    const unreadable = look.unreadable.map((file) => join(name, file))
+    const unreadable = look.unreadable.map((file) => (file ? join(name, file) : name))
     if (look.pictures) found.entries.push({ name, kind: 'images' })
     if (look.entries.length || look.books.length) {
       inside.push({
@@ -79,6 +81,8 @@ export async function readChapterFolder(folder: string, { known = () => false, i
 
   if (isOneChapter(found, inside, pictures, depth)) return { ...EMPTY, pictures: true, unreadable: found.unreadable }
   const nothingHere = !found.entries.length && !found.books.length && !found.works.length
+  // A chapter of pictures nobody can show here is named by its folder.
+  if (nothingHere && !inside.length && !pictures && others) found.unreadable.push(depth ? '' : basename(folder))
   const { parts, editions, works } = sortFolders(found, inside, basename(folder), found.works.length > 0)
   if (depth > 0 && nothingHere && inside.length === 1 && works.length) {
     // Whether this is a wrapper of a work or a volume with the folder of a program in it is seen from outside.

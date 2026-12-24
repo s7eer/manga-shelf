@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, net, safeStorage, screen, session, shell } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, Menu, net, Notification, safeStorage, screen, session, shell } from 'electron'
 import { randomUUID } from 'node:crypto'
 import { promises as fsp } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -18,7 +18,9 @@ import { friendlyError, listPages } from './pages'
 import { scanChosen, withCovers } from './add-files'
 import { AutoImporter } from './auto-import'
 import { watchFolder, type FolderWatch } from './folder-watch'
+import { Changes } from './folder-changes'
 import { FolderLookout } from './folder-lookout'
+import { FolderRound } from './folder-round'
 import { detectDownloadLayout, DownloadWatcher } from './download-watch'
 import { OnlineLookup, classifyError } from './lookup'
 import { fixtureFetcher } from './lookup-fixtures'
@@ -46,10 +48,18 @@ import { OpenBookStore } from './open-book'
 import { registerPagePictures } from './page-picture'
 import { registerTranslation } from './translate-ipc'
 import { registerNovelIpc } from './novel-ipc'
+import { UPDATES_HOST } from './calendar/ask-updates'
+import { PoliteAsker } from './calendar/asker'
+import { registerCalendar } from './calendar/ipc'
+import { ReminderStore } from './calendar/reminder-store'
+import { CalendarService } from './calendar/service'
+import { CalendarStore } from './calendar/store'
+import { calendarFetch } from './calendar/network'
 import { DEFAULT_TRANSLATE_PREFS } from '../shared/translate-prefs'
 import { isScreen, screenClass, type ScreenHeight } from '../shared/upscale-size'
 import { EnhanceManager } from './enhance'
 import { describeError } from '../shared/errors'
+import { isLoose } from '../shared/loose-files'
 import { nameKey } from '../shared/title-key'
 import { createUpdateRuntime, type UpdateRuntime } from './update-runtime'
 import { isPortable } from './updates'
@@ -143,6 +153,7 @@ let sourceDownloads: SourceDownloadManager
 /** Chapters downloaded from works on sites: which are on disk, and to which work they belong. */
 let savedChapters: SavedChapters
 let siteTexts: SiteTexts
+let calendar: CalendarService | undefined
 /** A downloaded chapter of a work on a site that was upscaled is read from its better pages. */
 const notedUpscales = new Set<string>()
 function noteUpscaled(jobs: UpscaleJobState[]): void {
@@ -179,7 +190,9 @@ const libraryTitles = new Set<string>()
 const allowedRoots = new Set<string>()
 /** Root folders of the series in the library (allowedRoots also holds folders scanned but not added). */
 const libraryRoots = new Set<string>()
-const rootWatchers = new Map<string, { watcher: FolderWatch; rootPath: string; timer?: NodeJS.Timeout }>()
+const rootWatchers = new Map<string, { watcher: FolderWatch; changes: Changes }>()
+/** How long the last look through each folder took (ms). */
+const lookTook = new Map<string, number>()
 /** The library whose folders are watched, and those folders, whether they are there or not. */
 let watched: { library: Library; roots: Map<string, string> } | null = null
 
@@ -204,6 +217,11 @@ const upscaleModelConfig = () => ({
     : { model: 'realesr-animevideov3' as const, scale: 2 as const }),
   screen: settings.get().upscaleFor ?? ownScreen()
 })
+
+/** The window reads this folder again. `changed`: which files and chapter folders in it, as far as that is known. */
+const tellFolder = (rootPath: string, changed: string[] = []) => {
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('library:folder-changed', rootPath, changed)
+}
 
 const trackRoots = (library: Library) => {
   const roots = new Map<string, string>()
@@ -249,7 +267,7 @@ const trackRoots = (library: Library) => {
   if (defaultUpscaleRoot) allowedRoots.add(rootKey(upscaleOutputRoot()))
   for (const [key, tracked] of rootWatchers) {
     if (roots.has(key)) continue
-    clearTimeout(tracked.timer)
+    tracked.changes.stop()
     tracked.watcher.close()
     rootWatchers.delete(key)
   }
@@ -258,22 +276,20 @@ const trackRoots = (library: Library) => {
   for (const [key, rootPath] of roots) {
     // This runs with every save: a folder that is not there is left to the lookout.
     if (rootWatchers.has(key) || folderLookout.isAway(rootPath)) continue
-    const tell = () => {
-      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('library:folder-changed', rootPath)
-    }
-    const watcher = watchFolder(rootPath, () => {
-      const tracked = rootWatchers.get(key)
-      if (!tracked) return
-      clearTimeout(tracked.timer)
-      tracked.timer = setTimeout(tell, 1500)
-    }, () => {
+    const changes = new Changes((parts) => {
+      // What lies in the folder of another work is told by the watch of that one.
+      const others = [...watched?.roots.keys() ?? []].filter((other) => other !== key && other.startsWith(key))
+      const own = parts.filter((part) => !others.some((other) => rootKey(join(rootPath, part)).startsWith(other)))
+      if (own.length) tellFolder(rootPath, own)
+    }, { lookTook: () => lookTook.get(key) ?? 0 })
+    const watcher = watchFolder(rootPath, (event, name) => changes.add(event, name), () => {
       // The folder is gone: the shelf looks at it once and marks the series.
-      clearTimeout(rootWatchers.get(key)?.timer)
+      changes.stop()
       rootWatchers.delete(key)
-      tell()
+      tellFolder(rootPath)
       folderLookout.lookFor([rootPath])
-    })
-    rootWatchers.set(key, { watcher, rootPath })
+    }, { inside: true })
+    rootWatchers.set(key, { watcher, changes })
   }
 }
 /** A drive that is plugged in after the start, or comes back, is noticed here: nothing can watch a folder that is not there. */
@@ -281,10 +297,39 @@ const folderLookout: FolderLookout = new FolderLookout({
   wanted: (folder) => !!watched?.roots.has(rootKey(folder)),
   found: (folders) => {
     if (watched) trackRoots(watched.library)
-    for (const rootPath of folders) if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('library:folder-changed', rootPath)
+    for (const rootPath of folders) tellFolder(rootPath)
   },
   everyMs: envNumber('MANGA_SHELF_LOOK_AGAIN_MS', 15_000)
 })
+/** What came into a folder while the app was closed is found here: after the start, and when a work is opened. */
+const folderRound = new FolderRound({
+  worksIn: (rootPath) => {
+    const key = rootKey(rootPath)
+    return watched?.roots.has(key) ? watched.library.series.filter((series) => !series.web && !isLoose(series) && rootKey(series.rootPath) === key) : []
+  },
+  tell: (rootPath) => tellFolder(rootPath)
+})
+let coverTimer: NodeJS.Timeout | undefined
+/** Some time after the start, and after the last cover was replaced: by then the library is saved, and no notice offers an Undo any more. */
+function clearCoversSoon(): void {
+  clearTimeout(coverTimer)
+  coverTimer = setTimeout(() => void covers.clear((names) => store.namesInUse(names)), envNumber('MANGA_SHELF_CLEAR_COVERS_MS', 60_000))
+  coverTimer.unref()
+}
+
+let firstRound: NodeJS.Timeout | undefined
+/** Once the window has drawn Home, folder after folder, what was read last first. */
+function goRoundFolders(): void {
+  clearTimeout(firstRound)
+  firstRound = setTimeout(() => {
+    if (!watched) return
+    const { library: { series, progress }, roots } = watched
+    const readAt = new Map<string, number>()
+    for (const { id, rootPath } of series) readAt.set(rootKey(rootPath), Math.max(readAt.get(rootKey(rootPath)) ?? 0, progress[id]?.updatedAt ?? 0))
+    void folderRound.go([...roots].sort(([a], [b]) => (readAt.get(b) ?? 0) - (readAt.get(a) ?? 0)).map(([, rootPath]) => rootPath))
+  }, envNumber('MANGA_SHELF_FIRST_ROUND_MS', 3000))
+  firstRound.unref()
+}
 const isAllowedFile = (path: string) => {
   // With the separator behind it: a folder of pictures that is a work itself is allowed as well as what lies in it.
   const full = rootKey(path)
@@ -776,15 +821,17 @@ function registerIpc({ updates, openRelease }: UpdateRuntime): void {
     }
   })
 
-  ipcMain.handle('library:scan', async (_event, path: unknown, rawEditions: unknown) => {
+  ipcMain.handle('library:scan', async (_event, path: unknown, rawEditions: unknown, novel: unknown) => {
     if (typeof path !== 'string' || !path) throw new Error('No folder given')
     const editions = normalizeEditionFolders(rawEditions)
+    const began = Date.now()
     try {
       const result = await withTimeout(
-        scanFolder(path, editions).then((scan) => withCovers(scan, covers)),
+        scanFolder(path, editions, novel === true).then((scan) => withCovers(scan, covers)),
         30000,
         'That folder is taking too long to respond. Check that the drive is connected and try again.'
       )
+      lookTook.set(rootKey(result.rootPath), Date.now() - began)
       allowedRoots.add(rootKey(result.rootPath))
       for (const edition of editions) allowedRoots.add(rootKey(edition.path))
       return result
@@ -840,6 +887,12 @@ function registerIpc({ updates, openRelease }: UpdateRuntime): void {
   ipcMain.on('auto-import:ready', () => {
     autoImporter.start(settings.get().autoImportFolder ?? null)
     restartDownloadWatcher()
+    goRoundFolders()
+    clearCoversSoon()
+  })
+  // The page of a work was opened. Not every drive tells of what happens on it.
+  ipcMain.on('library:look-into', (_event, rootPath: unknown) => {
+    if (typeof rootPath === 'string' && rootPath) void folderRound.look(rootPath)
   })
 
   /* Download folders. */
@@ -905,10 +958,12 @@ function registerIpc({ updates, openRelease }: UpdateRuntime): void {
       // First what is missing, then what is watched: a share that is gone is not asked again for every work on it.
       const missingSeries = await missingSeriesFor(loaded.library)
       trackRoots(loaded.library)
-      sourceService.noteFollowed(loaded.library.followed)
+      sourceService.noteWorks(loaded.library)
+      sourceDownloads.adopt(loaded.library.series.flatMap((series) => (series.web ? [{ url: series.web.url, chapters: series.chapters.map((chapter) => chapter.file) }] : [])))
       return {
         library: loaded.library,
         thumbnails: thumbnails.list(),
+        missingCovers: covers.missingOf(loaded.library),
         missingSeries,
         notice: [loaded.notice, settings.takeNotice()].filter(Boolean).join(' ') || undefined,
         recovery: loaded.recovery
@@ -924,7 +979,7 @@ function registerIpc({ updates, openRelease }: UpdateRuntime): void {
       // never be written over a good library.
       const library = prepareLibraryForSave(raw)
       trackRoots(library)
-      sourceService.noteFollowed(library.followed)
+      sourceService.noteWorks(library)
       await store.save(library, { allowEmpty: allowEmpty === true })
       // A successful normal save supersedes a payload kept for a failed
       // quit-time Retry, so the next close must not show a stale dialog.
@@ -1009,7 +1064,7 @@ function registerIpc({ updates, openRelease }: UpdateRuntime): void {
       const options: Electron.OpenDialogOptions = {
         title: 'Choose a cover image',
         properties: ['openFile'],
-        filters: [{ name: 'Images', extensions: ['jpg', 'jpeg', 'png', 'webp', 'gif', 'avif'] }]
+        filters: [{ name: 'Images', extensions: ['jpg', 'jpeg', 'jfif', 'png', 'webp', 'gif', 'avif'] }]
       }
       const result = mainWindow ? await dialog.showOpenDialog(mainWindow, options) : await dialog.showOpenDialog(options)
       return result.canceled || !result.filePaths[0] ? null : result.filePaths[0]
@@ -1047,7 +1102,11 @@ function registerIpc({ updates, openRelease }: UpdateRuntime): void {
       throw new Error(describeError(error))
     }
   })
-  ipcMain.handle('cover:remove', (_event, name: unknown) => (typeof name === 'string' ? covers.remove(name) : undefined))
+  ipcMain.handle('cover:remove', async (_event, name: unknown) => {
+    if (typeof name !== 'string') return
+    await covers.letGo(name)
+    clearCoversSoon()
+  })
 
   registerLookupIpc()
   registerAniListIpc()
@@ -1390,9 +1449,11 @@ function registerLookupIpc(): void {
     downloads.get(jobId)?.abort()
     downloads.set(jobId, controller)
     try {
-      return await lookup.downloadCovers(Number(volumeId), prefix, volumes as number[], (done, total) => {
+      const result = await lookup.downloadCovers(Number(volumeId), prefix, volumes as number[], (done, total) => {
         if (!event.sender.isDestroyed()) event.sender.send('lookup:progress', { jobId, done, total })
       }, controller.signal)
+      if (!result.ok) clearCoversSoon()
+      return result
     } finally {
       if (downloads.get(jobId) === controller) downloads.delete(jobId)
     }
@@ -1515,7 +1576,9 @@ function registerSourceIpc(): void {
     guard(async () => {
       const target = typeof url === 'string' ? url.trim() : ''
       if (!target) return { ok: false, error: 'not-found', message: 'No work was given to open.' } satisfies LookupResult<never>
-      return sourceService.details(typeof raw === 'string' ? raw : '', target)
+      const work = await sourceService.details(typeof raw === 'string' ? raw : '', target)
+      if (work.ok) sourceDownloads.adopt([{ url: work.value.url, chapters: work.value.chapters.map((chapter) => chapter.url) }])
+      return work
     })
   )
 
@@ -1642,6 +1705,19 @@ if (!hasInstanceLock) {
             : (url, init) => net.fetch(url, { ...init, cache: 'no-store' }),
         }),
       })
+      // The calendar: reads nothing and asks for nothing until the window wants to know something.
+      const tellWindow = (channel: string, news: unknown): void => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, news) }
+      calendar = new CalendarService({
+        store: new CalendarStore(userData),
+        aniList: anilistClient,
+        asker: new PoliteAsker({ fetch: calendarFetch({ fake: app.isPackaged ? undefined : process.env.MANGA_SHELF_CALENDAR_API, env: process.env, real: siteNetwork.fetch, local: net.fetch }), gapMs: (host) => envNumber('MANGA_SHELF_CALENDAR_GAP_MS', host === UPDATES_HOST ? 1100 : 2000) }),
+        allowed: () => settings.get().autoLookupOnline !== false,
+        tell: (snapshot) => tellWindow('calendar:changed', snapshot)
+      })
+      registerCalendar(ipcMain, {
+        service: calendar, reminders: new ReminderStore(userData), send: tellWindow, Notification, focus: focusMainWindow,
+        openPage: (url) => { if (externalLinksEnabled) void shell.openExternal(url).catch((error) => console.error('The page could not be opened', error)) }
+      })
       // MANGA_SHELF_SOURCES_OFF keeps offline suites and an offline launch off the network.
       const siteOptions = {
         fetch: siteNetwork.fetch,
@@ -1671,6 +1747,8 @@ if (!hasInstanceLock) {
         getRoot: () => settings.get().webDownloadFolder ?? null,
         saved: savedChapters,
         discard: (folder) => shell.trashItem(folder),
+        // Suites that shorten the pauses between requests shorten this one too.
+        restMs: Math.max(250, siteOptions.backoffMs * 10),
         // A novel's chapter is text: the app keeps it itself.
         saveText: (sourceId, chapterUrl, novel) => (novel || sourceService.isNovelSite(sourceId)
           ? sourceService.novelChapter(sourceId, chapterUrl, { pin: true })
@@ -1836,9 +1914,11 @@ if (!hasInstanceLock) {
 
   app.on('before-quit', () => {
     folderLookout.stop()
+    folderRound.stop()
     enhance?.cancel()
     stopTranslation?.()
     anilist?.quit()
+    calendar?.quit()
     upscaleJobs?.quit()
     sourceDownloads?.quit()
     upscaler?.cancelAll()

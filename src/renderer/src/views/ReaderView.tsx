@@ -1,8 +1,10 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
 import { buildSteps, isWide, stepCounter, stepIndexForPage, type Step } from '../../../shared/spreads'
 import type { ReaderMode } from '../../../shared/types'
+import { besideChapter } from '../../../shared/next-up'
 import { stripFromShapes } from '../../../shared/work-view'
 import { variantLabel } from '../../../shared/scan-rules'
+import { bookmarkAt } from '../../../shared/bookmarks'
 import { chapterPageCount } from '../../../shared/variants'
 import { presentError } from '../../../shared/errors'
 import { useLibrary, volumesOf, type ChapterMeta } from '../state/library'
@@ -11,7 +13,7 @@ import { useUpscaling } from '../state/upscaling'
 import { useNav, type Route } from '../state/nav'
 import { isLight } from '../state/light'
 import { prefersReducedMotion } from '../state/motion'
-import { closeAllSources, friendlyMessage, isImageSource, openSource } from '../pdf/sources'
+import { closeAllSources, forgetPageLists, friendlyMessage, isImageSource, openSource } from '../pdf/sources'
 import { onDocumentFailure } from '../pdf/documents'
 import { RenderingCancelledException } from 'pdfjs-dist'
 import { getPageSize, pageRenderer, peekPageSize } from '../pdf/renderer'
@@ -19,13 +21,13 @@ import { queueMetadataScan } from '../pdf/metadataScanner'
 import { computeLayout, stageStyle, type Layout } from '../reader/layout'
 import { PageCanvas, pixelWidth } from '../reader/PageCanvas'
 import { FlipLeaf, makeFlip, type FlipSpec } from '../reader/FlipLeaf'
-import { chapterSource, forgetOpened, preferredVariant, useChapterInfo, type ChapterInfo } from '../reader/useChapter'
+import { chapterSource, forgetOpened, preferredVariant, useChapterInfo, whenWhole, type ChapterInfo } from '../reader/useChapter'
 import { ChapterStrip, type StripApi, type StripStart } from '../reader/ChapterStrip'
 import { ChapterPanel, type PanelChapter } from '../reader/ChapterPanel'
 import { FileChapter } from '../reader/FileChapter'
 import { StripPercent, StripSlider } from '../reader/StripSlider'
 import { Through } from '../reader/through'
-import { shareLeft, type Place } from '../reader/strip-math'
+import { roundShare, shareLeft, type Place } from '../reader/strip-math'
 import { PageScrubber } from '../reader/PageScrubber'
 import { useSwipe } from '../reader/useSwipe'
 import { useWheelTurn } from '../reader/useWheelTurn'
@@ -81,7 +83,7 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
   const [stripStart, setStripStart] = useState<StripStart>(() => {
     const left = library.progress[route.seriesId]
     const same = left?.chapterKey === route.chapterKey && left.variant === variant
-    return { chapter: route.chapterKey, page: Math.max(1, route.page), share: same ? shareLeft(left, route.page) : undefined }
+    return { chapter: route.chapterKey, page: Math.max(1, route.page), share: route.share ?? (same ? shareLeft(left, route.page) : undefined) }
   })
   /**
    * Chapters that are read from their start, or from where they were opened: their end makes them read. One that was
@@ -96,6 +98,8 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
   const strip = useRef<StripApi>(null)
   const [through] = useState(() => new Through())
   const flipId = useRef(0)
+  // Home or a translation may have listed pages since the reader was left: each time it opens, files are looked at anew.
+  useState(forgetPageLists)
 
   // Opening a chapter is seeing it: the "new" mark from the download folder goes away.
   useEffect(() => {
@@ -103,10 +107,12 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
   }, [series, chapterKey, markChapterSeen])
 
   const chapters = series?.chapters ?? []
-  const chapterIndex = chapters.findIndex((c) => c.key === chapterKey)
-  const chapter = chapters[chapterIndex]
-  const nextChapter = chapters[chapterIndex + 1]
-  const prevChapter = chapterIndex > 0 ? chapters[chapterIndex - 1] : undefined
+  const chapter = chapters.find((c) => c.key === chapterKey)
+  /** Its file was deleted or moved while it was open. What the library knows of it waits, and so does the place in it. */
+  const gone = chapter ? undefined : series?.away?.find((c) => c.key === chapterKey)
+  const beside = (key: string, delta: 1 | -1) => series && besideChapter(series, key, delta)
+  const nextChapter = beside(chapterKey, 1)
+  const prevChapter = beside(chapterKey, -1)
   // A remembered edition can disappear when its folder is disconnected and the
   // series is rescanned: fall back to the main file instead of a dead source.
   useEffect(() => {
@@ -133,11 +139,12 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
     (key: string, v: string | null, meta: ChapterMeta) => { if (series) setChapterMeta(series.id, key, v, meta) },
     [series?.id, setChapterMeta] // eslint-disable-line react-hooks/exhaustive-deps
   )
-  const { info, error, retry } = useChapterInfo(series, chapter, variant, pos, saveMeta)
+  const { info, error: broken, retry } = useChapterInfo(series, chapter, variant, pos, saveMeta)
+  const error = gone ? 'This chapter can no longer be found. Was it moved or deleted?' : broken
 
   // A strip opens as one by itself. Until the shapes of the pictures have told, no page is shown: for files that is a moment.
   useEffect(() => {
-    if (!unsure || !info) return
+    if (!unsure || !info?.opened) return
     let gone = false
     const count = isImageSource(info.url) ? info.pageCount : Math.min(PDF_LOOK, info.pageCount)
     const pages = Array.from({ length: count }, (_, index) => index + 1)
@@ -150,7 +157,7 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
       if (!gone) judge(shapes())
     })().catch(() => { if (!gone) begin() })
     return () => { gone = true }
-  }, [unsure, info?.url]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [unsure, info?.url, info?.opened]) // eslint-disable-line react-hooks/exhaustive-deps
   const deciding = unsure && !downwards
 
   // A range request that fails after the chapter opened must surface immediately,
@@ -173,18 +180,23 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
     queueMetadataScan(series, following ? [...rest, following] : rest, saveMeta)
   }, [series?.id, hasInfo, volume?.number, chapterKey, saveMeta]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Resolve "last page" and clamp after the page count is known (e.g. variant switch).
+  // Resolve "last page" and clamp once the file has said how many pages it has: the library may have counted others.
+  const openedUrl = useRef('')
   useEffect(() => {
-    if (!info) return
-    if (pos === -1) setPos(info.pageCount)
-    else if (pos > info.pageCount + 1) setPos(info.pageCount)
+    if (!info?.opened) return
+    const justOpened = openedUrl.current !== info.url
+    openedUrl.current = info.url
+    // The card behind the last page is reached by turning, and never opened: there the file has lost pages.
+    if (pos === -1 || pos > info.pageCount + (justOpened ? 0 : 1)) setPos(info.pageCount)
   }, [info, pos])
+  // "Page 5 does not exist" was said while the reader still went by what the library had counted.
+  useLayoutEffect(() => setRenderError(null), [info?.pageCount])
 
   const steps = useMemo<Step[]>(
     () => (info ? buildSteps(info.pageCount, info.wide, { mode: mode === 'single' ? 'single' : 'spread', offset }) : []),
     [info, mode, offset]
   )
-  const stepIndex = info && steps.length ? (pos > info.pageCount ? steps.length - 1 : stepIndexForPage(steps, Math.max(1, pos))) : 0
+  const stepIndex = info && steps.length ? (pos > info.pageCount ? steps.length - 1 : stepIndexForPage(steps, pos === -1 ? info.pageCount : Math.max(1, pos))) : 0
   const step = steps[stepIndex]
 
   /* ---------- bookmarks ---------- */
@@ -196,15 +208,21 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
     : step && step.pages.length
       ? Math.max(...step.pages)
       : Math.min(info?.pageCount ?? 1, Math.max(1, pos))
-  const bookmarked = bookmarks.some((bookmark) => bookmark.chapterKey === chapterKey && bookmark.page === bookmarkPage)
+  /** Read downwards, where it came to rest last: a picture can be many windows long, and hold several bookmarks. */
+  const [rested, setRested] = useState<ReturnType<StripApi['here']>>(null)
+  const restedHere = downwards && rested?.place.chapter === chapterKey ? rested : null
+  const bookmarked = !!bookmarkAt(bookmarks, { chapterKey, page: restedHere?.place.page ?? bookmarkPage, share: restedHere?.place.share }, restedHere?.reach)
   const chapterBookmarkPages = useMemo(
     () => bookmarks.filter((bookmark) => bookmark.chapterKey === chapterKey).map((bookmark) => bookmark.page),
     [bookmarks, chapterKey]
   )
   const toggleCurrentBookmark = useCallback(() => {
     if (!series || !info) return
-    toggleBookmark(series.id, chapterKey, bookmarkPage, variant)
-  }, [series, info, chapterKey, bookmarkPage, variant, toggleBookmark])
+    const here = downwards ? strip.current?.here() : null
+    if (!here) { toggleBookmark(series.id, chapterKey, bookmarkPage, variant); return }
+    setRested(here)
+    toggleBookmark(series.id, here.place.chapter, here.place.page, here.place.chapter === chapterKey ? variant : editionOf(here.place.chapter), { share: roundShare(here.place.share), reach: here.reach })
+  }, [series, info, chapterKey, bookmarkPage, variant, downwards, toggleBookmark]) // eslint-disable-line react-hooks/exhaustive-deps
 
   /* ---------- pages on screen ---------- */
   const sizeOf = useCallback((page: number) => (info ? peekPageSize(info.url, page) : undefined), [info, sizeTick]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -269,8 +287,7 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
         const edition = preferredVariant(series, nextChapter.key)
         const { url } = chapterSource(series, nextChapter, edition)
         try {
-          await openSource(url)
-          const pageCount = chapterPageCount(nextChapter, edition) ?? 2
+          const { pageCount } = await openSource(url)
           const first = await Promise.all(Array.from({ length: Math.min(2, pageCount) }, (_, i) => getPageSize(url, i + 1)))
           if (cancelled) return
           const wide = first.flatMap((size, i) => (isWide(size.width, size.height) ? [i + 1] : []))
@@ -297,13 +314,18 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
     const page = step.pages.length ? Math.max(...step.pages) : info.pageCount
     setProgress(series.id, { chapterKey, page, variant })
     if (step === steps[0]) begun.add(chapterKey)
-    if (begun.has(chapterKey) && (step.end || step.pages.includes(info.pageCount))) markRead(series.id, chapterKey)
+    if (begun.has(chapterKey) && (step.end || step.pages.includes(info.pageCount))) void whenWhole(info.url, () => markRead(series.id, chapterKey))
   }, [series?.id, info, step, chapterKey, variant, downwards, deciding, error, toItsEnd]) // eslint-disable-line react-hooks/exhaustive-deps
 
   /* ---------- the place in a strip ---------- */
   /** Editions picked in this sitting; another chapter shows the one last chosen for it. */
   const editions = useRef(new Map([[route.chapterKey, variant]]))
   const editionOf = (key: string): string | null => editions.current.get(key) ?? (editions.current.has(key) ? null : preferredVariant(series, key))
+  /** The end of a chapter in the strip: it was read, unless its folder has got more pages. */
+  const readInStrip = (key: string) => {
+    const entry = chapters.find((item) => item.key === key)
+    if (series && entry) return whenWhole(chapterSource(series, entry, editionOf(key)).url, () => markRead(series.id, key))
+  }
   const place = useStripPlace({
     strip, downwards,
     // A strip tells places only of chapters that have opened, so nothing false is written here.
@@ -319,8 +341,14 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
       setRenderError(null)
     }
     setPos(at.page)
+    if (resting) setRested(strip.current?.here() ?? null)
     place.tell(at, resting)
   }
+  // The strip goes away while its chapter cannot be opened. It comes back where reading stopped, not where it was opened.
+  useEffect(() => {
+    const share = error && downwards ? place.shareOf(chapterKey, pos) : undefined
+    if (share !== undefined) setStripStart({ chapter: chapterKey, page: pos, share })
+  }, [error]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const retryChapter = useCallback(() => {
     setRenderError(null)
@@ -342,9 +370,9 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
     if (page !== -1) begun.add(key)
   }, [series]) // eslint-disable-line react-hooks/exhaustive-deps
   const goChapter = useCallback((delta: 1 | -1, where: 'first' | 'last' = 'first') => {
-    const target = chapters[chapterIndex + delta]
+    const target = delta > 0 ? nextChapter : prevChapter
     if (target) openChapter(target.key, where === 'last' ? -1 : 1)
-  }, [chapters, chapterIndex, openChapter])
+  }, [nextChapter, prevChapter, openChapter])
 
   const canNext = error ? !!nextChapter : !!info && (downwards || stepIndex < steps.length - 1 || !!nextChapter)
   const canPrev = error ? !!prevChapter : !!info && (downwards || stepIndex > 0 || !!prevChapter)
@@ -442,9 +470,9 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
   // it failed, so keep the chapter readable by falling back to the main file
   // instead of leaving the reader on an error panel.
   useEffect(() => {
-    if (!error || !variant) return
+    if (!broken || !variant) return
     chooseVariant(null)
-  }, [error, variant, chooseVariant])
+  }, [broken, variant, chooseVariant])
 
   const upscalingChapter = series ? busyFor(series.id, chapterKey) : false
   const upscaleChapter = useCallback(async () => {
@@ -505,8 +533,8 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
       const part = volumes.find((item) => item.chapters.some((entry) => entry.key === (key ?? chapterKey)))
       return series && part ? { seriesId: series.id, volume: part.number, called: partName(series, part).long } : null
     },
-    isBookmarked: (page, key) => bookmarks.some((item) => item.chapterKey === (key ?? chapterKey) && item.page === page),
-    onBookmark: series && info ? (page, key) => toggleBookmark(series.id, key ?? chapterKey, page, key === null || key === chapterKey ? variant : editionOf(key)) : undefined
+    isBookmarked: (page, key, at) => !!bookmarkAt(bookmarks, { chapterKey: key ?? chapterKey, page, share: at?.share }, at?.reach),
+    onBookmark: series && info ? (page, key, at) => toggleBookmark(series.id, key ?? chapterKey, page, key === null || key === chapterKey ? variant : editionOf(key), at) : undefined
   })
   const read = series ? library.read[series.id] : undefined
   const panelChapters = useMemo<PanelChapter[]>(() => {
@@ -517,8 +545,14 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
     })
   }, [volumes, read]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (!series || !chapter) {
-    return <p className="micro">This chapter is no longer in your library.</p>
+  const shownChapter = chapter ?? gone
+  if (!series || !shownChapter) {
+    return (
+      <div className="reader-error" role="alert">
+        <p className="reader-error-text">This chapter is no longer in your library.</p>
+        <button type="button" className="reader-control" onClick={back}>Back</button>
+      </div>
+    )
   }
 
   const previousEntry = stack[stack.length - 2]?.route
@@ -526,7 +560,7 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
   const nextLabel = nextChapter ? nextChapter.label : null
   const hint = downwards ? 'Read downwards · Space goes on · Shift and Space go back' : rtl ? 'Read right to left · ← next · → previous' : 'Read left to right → next · ← previous'
   const counter = error ? 'Could not open this chapter' : !info || !step || deciding ? 'Loading…'
-    : asStrip ? <StripPercent through={through} chapter={chapter.label} />
+    : asStrip ? <StripPercent through={through} chapter={shownChapter.label} />
     : downwards ? `Page ${Math.min(info.pageCount, Math.max(1, pos))} of ${info.pageCount}`
     : stepCounter(step, info.pageCount)
   const { readerPrefs } = library
@@ -553,7 +587,7 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
       <ReaderBar
         backId="reader-back" backLabel={backLabel} onBack={back}
         titleId="reader-title"
-        title={<>{chapter.label}{variant && <span className="title-variant"> &#183; {variantLabel(variant)}</span>}</>}
+        title={<>{shownChapter.label}{variant && <span className="title-variant"> &#183; {variantLabel(variant)}</span>}</>}
         detail={<><span id="reader-series"><SeriesTitle title={series.title} /></span>{volumeWords(series, volume) && ` · ${volumeWords(series, volume)}`}</>}
         hintId="reader-hint" hint={hint}
         chapters={{ open: chaptersOpen, buttonRef: chaptersButton, onToggle: () => toggleChapters(!chaptersOpen) }}
@@ -596,9 +630,9 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
         {!error && downwards && (
           <ChapterStrip
             start={stripStart} viewport={viewportRef} apiRef={strip} available={available} view={view}
-            nextOf={(key) => chapters[chapters.findIndex((entry) => entry.key === key) + 1]?.key ?? null}
-            previousOf={(key) => chapters[chapters.findIndex((entry) => entry.key === key) - 1]?.key ?? null}
-            onPlace={onPlace} onThrough={through.set} begun={begun} onRead={(key) => markRead(series.id, key)}
+            nextOf={(key) => beside(key, 1)?.key ?? null}
+            previousOf={(key) => beside(key, -1)?.key ?? null}
+            onPlace={onPlace} onThrough={through.set} begun={begun} onRead={readInStrip}
             onScrolled={chrome.scrolled}
             onBefore={() => goChapter(-1, 'last')}
             end={<><p className="eyebrow">End of chapter</p><p className="micro">You reached the end of the series.</p></>}
@@ -661,7 +695,7 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
       >
         <ReaderTools
           open={chrome.panel === 'view'} view={{ ...view, stripWidth: Math.min(view.stripWidth, available.width) }} zoom={zoom} rtl={rtl} offset={offset}
-          variants={chapter.variants.map((v) => v.name)} variant={variant} onVariant={chooseVariant}
+          variants={shownChapter.variants.map((v) => v.name)} variant={variant} onVariant={chooseVariant}
           onFit={(value) => changeView({ fit: value })} onZoom={zoomBy} onZoomReset={resetZoom} onStrip={(value) => changeView({ strip: value, mode })}
           onUseForAll={likeAll || asStrip ? undefined : () => { setReaderPrefs({ mode, fit, zoom: view.zoom }); showNotice('From now on other works open like this, except those you changed yourself.') }}
           onDirection={(value) => updateSeries(series.id, { readingDirection: value ? 'rtl' : 'ltr' })}

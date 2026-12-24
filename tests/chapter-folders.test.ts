@@ -48,6 +48,17 @@ describe('whole folders', () => {
     expect((await scanFolder(series(['001.jpg', '002.jpg']).folder)).chapters).toHaveLength(1)
   })
 
+  it('takes pages that a browser saved as .jfif, and names a chapter of pictures that nobody can show', async () => {
+    const at = series(['Chapter 1/1.png', 'Chapter 1/2.jfif', 'Chapter 2/1.jfif', 'Chapter 2/2.JPE', 'Chapter 3/1.bmp', 'Chapter 4/1.tif', 'Chapter 4/2.tif'])
+    const scan = await scanFolder(at.folder)
+    expect(scan.chapters.map((chapter) => chapter.file)).toEqual(['Chapter 1', 'Chapter 2', 'Chapter 3'])
+    expect(scan.skipped).toEqual(['Chapter 4'])
+    // A scan of the cover beside the chapters is no chapter that is missing.
+    writeFileSync(join(at.folder, 'cover.tif'), 'x')
+    expect((await scanFolder(at.folder)).skipped).toEqual(['Chapter 4'])
+    expect((await scanFolder(join(at.folder, 'Chapter 4'))).skipped).toEqual(['Chapter 4'])
+  })
+
   it('takes a chapter that is called incomplete, but nothing that is still being written', async () => {
     const files = ['.5 Prologue.cbz', 'Chapter 1.cbz', 'Chapter 2 - Incomplete.cbz', 'Chapter 3.cbz']
     const at = series([...files, 'Chapter 4.cbz.part', 'Chapter 5.part/', '._Chapter 1.cbz'])

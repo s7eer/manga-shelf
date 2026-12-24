@@ -18,7 +18,7 @@ const MAX_BYTES = 120 * 1024 * 1024
 function pictureOf(raw: unknown): { bytes: Uint8Array; ending: string } {
   const kind = raw instanceof Uint8Array && raw.length <= MAX_BYTES ? imageSize(raw)?.type : undefined
   if (!kind) throw new Error('This page has no picture that can be used.')
-  return { bytes: raw as Uint8Array, ending: PICTURE_ENDINGS[kind] }
+  return { bytes: raw as Uint8Array, ending: kind === 'bmp' ? '.bmp' : PICTURE_ENDINGS[kind] }
 }
 
 /** Test hook (development builds only): a folder that stands in for the clipboard and the save window. */

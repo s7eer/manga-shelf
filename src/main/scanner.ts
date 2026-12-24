@@ -66,7 +66,8 @@ export async function withEditions(chapters: ScannedChapter[], editions: Edition
   return applyEditionVariants(chapters, scans.filter((scan) => scan.exists))
 }
 
-export async function scanFolder(path: string, editions: EditionFolder[] = []): Promise<ScanResult> {
+/** `novel`: the work is one, and in the library. Only its books are looked for: a comic beside them is another work. */
+export async function scanFolder(path: string, editions: EditionFolder[] = [], novel = false): Promise<ScanResult> {
   const rootPath = resolve(path)
   const stat = await fsp.stat(rootPath)
   if (!stat.isDirectory()) throw new Error(`Not a folder: ${rootPath}`)
@@ -75,17 +76,17 @@ export async function scanFolder(path: string, editions: EditionFolder[] = []): 
   const found = await readChapterFolder(rootPath)
   // An edition folder the person named lies inside the series: it is read below, under their name for it.
   const named = configured.map((edition) => resolve(edition.path).toLowerCase() + '\\')
-  const entries = found.entries.filter((entry) => !named.some((folder) => `${resolve(rootPath, entry.name).toLowerCase()}\\`.startsWith(folder)))
+  const entries = novel ? [] : found.entries.filter((entry) => !named.some((folder) => `${resolve(rootPath, entry.name).toLowerCase()}\\`.startsWith(folder)))
 
   // A folder of books is a novel. Beside comics, only books that are comics themselves belong to the series.
   const books = found.pictures || !found.books.length ? null
     : await scanBooks(rootPath, entries.length ? found.books.filter((name) => /\.epub$/i.test(name)) : found.books, folderName)
   if (books?.chapters.length && !entries.length) return withoutNotes({ ...books, skipped: [...(books.skipped ?? []), ...books.comics, ...found.unreadable] })
-  if (books) {
+  if (books && !novel) {
     entries.push(...books.comics.map((name) => ({ name, kind: 'zip' as const })))
     found.unreadable.push(...books.problems.map((problem) => problem.file), ...new Set(books.chapters.map((chapter) => splitNovelFile(chapter.file)!.name)))
   }
-  const chapters = found.pictures ? [ownPictures(rootPath)] : parseChapterEntries(entries, folderName)
+  const chapters = found.pictures && !novel ? [ownPictures(rootPath)] : parseChapterEntries(entries, folderName)
   return {
     rootPath,
     folderName,

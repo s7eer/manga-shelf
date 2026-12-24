@@ -91,7 +91,7 @@ export function useOtherSites(sources: SourceInfo[], from: SourceId, title: stri
         const work = await window.mangaShelf.sourceManga(source.id, match.url)
         if (!work.ok || !work.value.chapters.length || run.current !== id) return
         const { chapters } = work.value
-        const same = chapter === null ? null : chapters.find((entry) => entry.number === chapter) ?? null
+        const same = chapter === null ? null : chapters.find((entry) => entry.number === chapter && !entry.locked) ?? null
         setPlaces((old) => [...old, { source, url: match.url, chapters, same }].sort((a, b) => Number(!!b.same) - Number(!!a.same) || b.chapters.length - a.chapters.length))
       } catch { /* this site did not answer; the others still count */ }
     }))

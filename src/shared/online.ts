@@ -11,6 +11,7 @@ export type LookupErrorCode =
   | 'no-key'
   | 'rate-limited'
   | 'not-found'
+  | 'no-site'
   | 'server'
   | 'cancelled'
   | 'no-secure-storage'
@@ -84,6 +85,7 @@ const MESSAGES: Record<LookupErrorCode, string> = {
   'no-key': 'Covers need a free ComicVine key. You can add one in Settings.',
   'rate-limited': 'The website asked us to slow down. Wait a few minutes and try again.',
   'not-found': 'Nothing was found online for this title. Try a shorter or English title.',
+  'no-site': 'This site is not among your sites. Add it in Sites, and its works open again.',
   server: 'The website had a problem answering. Try again later.',
   cancelled: 'Cancelled — nothing was changed.',
   'no-secure-storage': "This computer can't store the key securely, so it was not saved.",
