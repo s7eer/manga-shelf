@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { newCount } from '../../../shared/news'
 import { nextUp, nextUpWords, pageWords, partRead } from '../../../shared/next-up'
 import type { SourceMangaDetails } from '../../../shared/sources'
 import type { Series } from '../../../shared/types'
@@ -95,7 +96,7 @@ function Work({ series }: { series: Series }) {
           <p className="series-meta" id="shelf-count">
             {details?.author && <><bdi>{details.author}</bdi> &#183; </>}
             {volumes > 1 && <>{plural(volumes, 'volume')} &#183; </>}{plural(chapters.length, 'chapter')}
-            {fresh.size > 0 && <span className="shelf-new-count" data-testid="shelf-new-count"> &#183; {fresh.size} new</span>}
+            {newCount(series) > 0 && <span className="shelf-new-count" data-testid="shelf-new-count"> &#183; {newCount(series)} new</span>}
             {series.web && sources.length > 0 && <span data-testid="series-site"> &#183; read from <bdi>{sourceName(sources, series.web.sourceId)}</bdi></span>}
           </p>
           {started && next && (

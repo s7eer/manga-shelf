@@ -25,7 +25,7 @@ import { presentError } from '../../../shared/errors'
 import { seriesVolumes, volumesWithoutCover, type Volume } from '../../../shared/volumes'
 import { betterKind, isNovel, kindFromPage, type KnownKind } from '../../../shared/kinds'
 import { splitOutgrown } from '../../../shared/auto-lookup'
-import { withChapters, withHonestNews, withNews, withoutNews } from '../../../shared/news'
+import { withChapters, withHonestNews, withNews, withoutNews, withoutReadNews } from '../../../shared/news'
 import { markChapters, unmarkChapters } from '../../../shared/marks'
 import { isShelved, lookupNumbers, lookupTitle, mergeWebChapters, nameFromUrl, oldestFirst, sameChapters, type WebWorkInfo } from '../../../shared/web-series'
 import { setKnownThumbnails, setPageCountListener, clearFailedThumbnails } from '../pdf/thumbnails'
@@ -514,11 +514,11 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     })
   }, [])
 
-  /** A change that changes nothing leaves the library as it is, so nothing is saved or drawn again. */
+  /** A change that changes nothing leaves the library as it is, so nothing is saved or drawn again. What was read is never new. */
   const mapSeries = useCallback((id: string, fn: (series: Series) => Series) =>
     update((lib) => {
       const at = lib.series.findIndex((series) => series.id === id)
-      const next = at < 0 ? undefined : fn(lib.series[at])
+      const next = at < 0 ? undefined : withoutReadNews(fn(lib.series[at]), lib.read[id])
       return next && next !== lib.series[at] ? { ...lib, series: lib.series.with(at, next) } : lib
     }), [update])
 

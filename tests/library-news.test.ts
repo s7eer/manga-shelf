@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { newsAmong, withChapters, withHonestNews, withNews, withoutNews } from '../src/shared/news'
+import { rememberAway } from '../src/shared/away-chapters'
+import { newCount, newsAmong, withChapters, withHonestNews, withNews, withoutNews, withoutReadNews } from '../src/shared/news'
 import { markChapters, unmarkChapters } from '../src/shared/marks'
 import { emptyLibrary, type Chapter, type Library, type Series } from '../src/shared/types'
 
@@ -43,6 +44,52 @@ describe('which chapters are new', () => {
     const renamed = [chapter(1, { key: '1~2' }), chapter(2, { file: 'new name.cbz' }), chapter(3)]
     expect(withChapters(old, renamed, 5 * DAY)).toMatchObject({ newChapters: ['3'], chaptersAt: 5 * DAY })
     expect(withChapters(old, renamed.slice(0, 2), 5 * DAY).newChapters).toBeUndefined()
+  })
+})
+
+describe('chapters whose files were away for a while', () => {
+  const all = numbers(1, 12).map((number) => chapter(number))
+  const extra = chapter(Number.NaN, { key: 'Extra', label: 'Extra', file: 'Extra.cbz' })
+  /** The folder is looked at when these files lie in it, long after the work was added. */
+  const look = (work: Series, files: Chapter[]): Series => rememberAway(work, (known) => withChapters(known, files, 40 * DAY))
+
+  it('are no news when they come back, one by one or all at once', () => {
+    let now = series([...all, extra], { addedAt: 10 * DAY })
+    for (let count = 1; count <= 12; count++) now = look(now, all.slice(0, count))
+    now = look(now, [...all, extra])
+    expect([now.chapters.length, newCount(now), 'newChapters' in now]).toEqual([13, 0, false])
+    const moved = look(look(now, all.slice(8)), all)
+    expect(newCount(moved)).toBe(0)
+    // What comes after them is new, also while some are still away.
+    expect(look(look(now, all.slice(0, 5)), [...all.slice(0, 5), chapter(13)]).newChapters).toEqual(['13'])
+  })
+
+  it('are none either when a downloader brings them back', () => {
+    const half = look(series(all, { addedAt: 10 * DAY }), all.slice(0, 6))
+    expect(newCount(withChapters(half, [...half.chapters, ...numbers(7, 12).map(inFolder), inFolder(13)], 40 * DAY))).toBe(1)
+  })
+
+  it('count as new again only when nobody had opened them', () => {
+    const arrived = look(series(all, { addedAt: 10 * DAY }), [...all, chapter(13), chapter(14)])
+    expect(newCount(arrived)).toBe(2)
+    const gone = look(arrived, [...all, chapter(14)])
+    expect(newCount(gone)).toBe(1)
+    expect(newCount(look(gone, [...all, chapter(14), chapter(15)]))).toBe(2)
+    expect(newCount(look(gone, [...all, chapter(13), chapter(14)]))).toBe(2)
+    const opened = withoutNews(arrived, new Set(['13']))
+    expect(newCount(look(look(opened, all), [...all, chapter(13), chapter(14)]))).toBe(1)
+  })
+
+  it('leave no mark behind when nothing waits for them', () => {
+    const left = libraryOf(series(all, { newChapters: ['12', '30', '31'], chaptersAt: 9, away: [chapter(30)] }))
+    expect(newCount(left.series[0])).toBe(1)
+    expect(withHonestNews(left).series[0].newChapters).toEqual(['12', '30'])
+  })
+
+  it('are never new once they were read', () => {
+    const back = withChapters(series(all.slice(0, 3), { addedAt: 0 }), all, 40 * DAY)
+    expect(withoutReadNews(back, keys(1, 11)).newChapters).toEqual(['12'])
+    expect(withoutReadNews(back, [])).toBe(back)
   })
 })
 

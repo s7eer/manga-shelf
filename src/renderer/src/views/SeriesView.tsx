@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { isNovel } from '../../../shared/kinds'
+import { newCount } from '../../../shared/news'
 import { inSentence, nextUp, nextUpWords, type NextUp } from '../../../shared/next-up'
 import { chapterRangeLabel, type Volume } from '../../../shared/volumes'
 import type { Series } from '../../../shared/types'
@@ -80,7 +81,7 @@ function SeriesPage({ series, volumeNumber }: { series: Series; volumeNumber?: n
   const { sources } = useSourceList()
 
   const sharpening = useSharpCovers(series, volume?.number ?? 1)
-  const newCount = series.newChapters?.length ?? 0
+  const fresh = newCount(series)
   /** What comes next, when that is in the chosen volume. */
   const here = next && next.step !== 'start' && volume?.chapters.includes(next.chapter) ? next : null
   const action = volume && readAction(series, volume, here, read)
@@ -129,7 +130,7 @@ function SeriesPage({ series, volumeNumber }: { series: Series; volumeNumber?: n
             <KindPicker series={series} />
             <p className="series-meta" id="shelf-count">
               {sizeOfWork(series)}
-              {newCount > 0 && <span className="shelf-new-count" data-testid="shelf-new-count"> &#183; {newCount} new</span>}
+              {fresh > 0 && <span className="shelf-new-count" data-testid="shelf-new-count"> &#183; {fresh} new</span>}
               {series.web && sources.length > 0 && <span data-testid="series-site"> &#183; read from <bdi>{sourceName(sources, series.web.sourceId)}</bdi></span>}
               {sharpening && <span role="status" data-testid="sharpening"> &#183; getting full-size covers, {sharpening.done} of {sharpening.total}</span>}
             </p>

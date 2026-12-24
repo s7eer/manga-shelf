@@ -41,8 +41,7 @@
 /* Hidden until wanted, and then over the page count instead of squeezing the row. */
 .series-page .chapter-row { position: relative; }
 .series-page .chapter-upscale { position: absolute; inset-inline-end: 28px; inset-block: 0; margin-block: auto; height: 28px; }
-.series-page .chapter-row:has(.chapter-variant) .chapter-upscale { position: static; }
-.series-page .chapter-row:has(.chapter-upscale):not(:has(.chapter-variant)):is(:hover, :focus-within) .chapter-pages { opacity: 0; }
+.series-page .chapter-row:has(.chapter-upscale):is(:hover, :focus-within, :has(.chapter-upscale:disabled)) .chapter-pages { opacity: 0; }
 /* What else can be done with a chapter: the same menu as a right click. */
 .series-page .chapter-more { flex: none; display: grid; place-items: center; width: 40px; padding: 0; background: none; border: 0; border-radius: var(--r-press); color: var(--dim); transition: color var(--quick); }
 .series-page .chapter-more:hover, .series-page .chapter-more[aria-expanded="true"], .series-page .chapter-row:hover .chapter-more { color: var(--soft); }
@@ -52,8 +51,7 @@
 .series-page .chapter-row:has(.chapter-variant) .chapter-button { flex-direction: column; align-items: flex-start; justify-content: center; gap: 0; }
 .series-page .chapter-row:has(.chapter-variant) .chapter-pages { font-size: var(--t-small); }
 .series-page .chapter-row:has(.chapter-variant):not(.is-active) .chapter-pages { color: var(--muted); }
-.series-page .chapter-row:has(.chapter-variant) .chapter-upscale { position: absolute; inset: auto auto var(--s1) var(--s4); height: 20px; margin: 0; padding-block: 0; }
-.series-page .chapter-row:has(.chapter-variant):has(.chapter-upscale):is(:hover, :focus-within) .chapter-pages { opacity: 0; }
+.series-page .chapter-row:has(.chapter-variant) .chapter-upscale { inset: auto auto var(--s1) var(--s4); height: 20px; margin: 0; padding-block: 0; }
 .series-page .chapter-variant + .chapter-variant { margin-inline-start: calc(-1 * var(--s1)); }
 .series-page .chapters:has(.chapter-variant + .chapter-variant) { grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); }
 .series-page .bookmark-remove { width: 44px; border: 0; color: var(--muted); font-size: var(--t-name); }
