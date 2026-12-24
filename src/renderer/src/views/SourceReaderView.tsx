@@ -343,7 +343,7 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, fullscr
   const resetZoom = useCallback(() => zoomTo(1), [zoomTo])
 
   useSwipe({ target: viewportRef, enabled: !downwards, rtl, onTurn: (delta) => void turn(delta) })
-  useWheelTurn({ viewport: viewportRef, turns: !downwards, onTurn: advance })
+  useWheelTurn({ viewport: viewportRef, turns: !downwards && !error, onTurn: advance })
   const toggleFullscreen = useCallback(() => { hideChrome(); setFullscreen(!fullscreen) }, [fullscreen, setFullscreen, hideChrome])
 
   /* ---------- keyboard shortcut help and keys ---------- */

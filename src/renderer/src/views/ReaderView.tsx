@@ -444,7 +444,7 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
   }, [series, chapterKey, startChapter])
 
   useSwipe({ target: viewportRef, enabled: !downwards, rtl, onTurn: (delta) => void turn(delta) })
-  useWheelTurn({ viewport: viewportRef, turns: !downwards, onTurn: advance })
+  useWheelTurn({ viewport: viewportRef, turns: !downwards && !error, onTurn: advance })
   const toggleFullscreen = useCallback(() => { hideChrome(); setFullscreen(!fullscreen) }, [fullscreen, setFullscreen, hideChrome])
 
   /* ---------- keyboard shortcut help and keys ---------- */
