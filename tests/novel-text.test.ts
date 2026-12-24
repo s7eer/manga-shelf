@@ -52,6 +52,12 @@ describe('sentences that only a program sees', () => {
     const names = hiddenNames('<style>/* .a{display:none} */ .b{display:none!important} #c .d{visibility:hidden} .e:hover{opacity:0} @media print{.f{display:none}} .g{opacity:0.5} .h{height:0;overflow:hidden} .i{height:0} .j{clip-path:inset(50%)}</style><style media="print">.k{display:none}</style>')
     expect([...names.classes].sort()).toEqual(['b', 'd', 'h', 'j'])
   })
+  it('a page of styles that never end is read in no time', () => {
+    const start = performance.now()
+    hiddenNames('<style media="screen">'.repeat(12_000))
+    hiddenNames(`<style>${'/* .a{'.repeat(40_000)}</style>`)
+    expect(performance.now() - start).toBeLessThan(500)
+  })
   it('a rule that would hide nearly everything is about something else', () => {
     const style = '<style>.fade{opacity:0}</style>'
     expect(lines(read('<div class="fade"><p>One long sentence.</p><p>Two.</p></div><p>Hi.</p>', style))).toHaveLength(3)

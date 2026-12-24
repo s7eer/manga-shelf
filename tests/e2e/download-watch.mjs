@@ -257,8 +257,8 @@ ok(!!found(library, A_TITLE, '8') && !found(library, B_TITLE, '2'), 'flat files 
 await shot(page, 'download-watch-flat')
 
 // Two chapters at once: one notification for the pair.
-writeFileSync(join(FLAT, 'Berserk - Ch. 3.cbz'), cbz(2))
-writeFileSync(join(FLAT, 'Berserk - Ch. 4.cbz'), cbz(2))
+const pair = [cbz(2), cbz(2)]
+pair.forEach((file, index) => writeFileSync(join(FLAT, `Berserk - Ch. ${3 + index}.cbz`), file))
 library = await waitLibrary((lib) => !!found(lib, 'Berserk', '3') && !!found(lib, 'Berserk', '4'), 25000, 'two chapters at once')
 ok(!!found(library, 'Berserk', '3') && !!found(library, 'Berserk', '4'), 'two chapters dropped together are both added')
 ok(await waitNotice(page, /2 new chapters in Berserk/, 15000), 'one notification covers both new chapters')

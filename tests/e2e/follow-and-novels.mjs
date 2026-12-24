@@ -59,6 +59,19 @@ const rewayat = (url) => {
   return null
 }
 
+/** A site of novels the app knows nothing about. */
+const unknown = (url) => {
+  const page = (body) => `<html lang="ar"><head><meta property="og:site_name" content="Harbour Novels"></head><body>${body}</body></html>`
+  const [, , slug, chapter] = url.pathname.split('/')
+  const list = Array.from({ length: 12 }, (_, index) => ({ slug: `harbour-${'abcdefghijkl'[index]}`, title: `Harbour ${'Alpha Bravo Charlie Delta Echo Foxtrot Golf Hotel India Juliett Kilo Lima'.split(' ')[index]}` }))
+  const query = url.searchParams.get('s')?.toLowerCase()
+  if (url.pathname === '/') return page(list.filter((work) => !query || work.title.toLowerCase().includes(query)).map((work) => `<div><a href="/novel/${work.slug}/"><img src="/covers/${work.slug}.png" alt="${work.title}"></a><h3><a href="/novel/${work.slug}/">${work.title}</a></h3></div>`).join(''))
+  const work = list.find((entry) => entry.slug === slug)
+  if (!work) return null
+  if (chapter) return page(`<h1>${work.title}</h1><div class="body">${'<p>The boat came in with the evening tide, and nobody on the quay said a word to the man at the oars.</p>'.repeat(30)}</div>`)
+  return page(`<div><img src="/covers/${slug}.png" alt="${work.title}"><h1>${work.title}</h1></div><ul>${[4, 3, 2, 1].map((number) => `<li><a href="/novel/${slug}/chapter-${number}/">Chapter ${number}</a></li>`).join('')}</ul>`)
+}
+
 /* ---------- the server ---------- */
 const seen = []
 const busy = { now: 0, most: 0 }
@@ -73,7 +86,7 @@ const server = createServer(async (request, response) => {
   seen.push(`${host}${url.pathname}${url.search}`)
   if (silent) return request.socket.destroy()
   const send = (type, body, status = 200) => { response.writeHead(status, { 'content-type': type }); response.end(body) }
-  if (/\/covers\/|\/wp-content\/uploads\//.test(url.pathname)) return send('image/png', covers[(workOf(url.pathname.split('/').pop().replace('.png', ''))?.cover ?? Number(url.pathname.split('/').pop()[0])) % 7])
+  if (/\/covers\/|\/wp-content\/uploads\//.test(url.pathname)) return send('image/png', covers[(workOf(url.pathname.split('/').pop().replace('.png', ''))?.cover ?? (Number(url.pathname.split('/').pop()[0]) || 0)) % 7])
   if (url.pathname.startsWith('/scans/')) {
     if (slow) await new Promise((done) => setTimeout(done, slow))
     return url.pathname === broken ? send('text/html', '<h1>Too many requests</h1>') : send('image/png', scan)
@@ -81,7 +94,7 @@ const server = createServer(async (request, response) => {
   busy.most = Math.max(busy.most, ++busy.now)
   await new Promise((done) => setTimeout(done, 30))
   busy.now--
-  const answer = host === 'kolnovel.com' ? kolnovel(url) : host === 'api.rewayat.club' ? rewayat(url) : manga(url)
+  const answer = host === 'kolnovel.com' ? kolnovel(url) : host === 'api.rewayat.club' ? rewayat(url) : host === 'novel-fake-site.com' ? unknown(url) : manga(url)
   if (answer === null) return send('text/html', 'gone', 404)
   return send(answer.startsWith('{') ? 'application/json' : 'text/html; charset=utf-8', answer)
 })
@@ -257,6 +270,16 @@ ok(await page.locator('.source-chapter-dl.is-done').count() === 1, 'a chapter of
 await page.locator('.source-chapter-open').nth(2).click()
 await page.waitForTimeout(700)
 ok(await page.locator('.source-chapter-open').count() === 0 && await page.locator('#source-reader').count() === 0, 'a chapter opens in the reader for novels, not in the one for pictures')
+await openSites(page)
+await page.click('[data-testid=add-site]')
+await page.fill('[data-testid=site-address]', 'novel-fake-site.com')
+await page.click('[data-testid=site-check]')
+await page.waitForSelector('[data-testid=site-ready], [data-testid=site-problem]', { timeout: 60000 })
+ok(/This is a site for novels/.test(await words(page, '#add-site-dialog')), 'adding a site recognises one for novels and says so')
+await shot(page, 'follow-9-add-novels')
+await page.click('[data-testid=site-accept]')
+await page.waitForSelector('[data-testid=source-tab][aria-pressed=true]:has-text("Harbour Novels")')
+ok(/Novels · /.test(await words(page, '[data-testid=source-tab][aria-pressed=true]')), 'it joins the sites for novels')
 await page.waitForTimeout(800)
 await app.close()
 

@@ -31,12 +31,25 @@ export interface HiddenNames {
   ids: Set<string>
 }
 
+/** Rules without their comments, in one pass: a comment that never ends hides the rest, as in a browser. */
+function withoutComments(css: string): string {
+  let kept = ''
+  for (let at = 0; ;) {
+    const from = css.indexOf('/*', at)
+    if (from < 0) return kept + css.slice(at)
+    kept += css.slice(at, from)
+    const to = css.indexOf('*/', from + 2)
+    if (to < 0) return kept
+    at = to + 2
+  }
+}
+
 /** Classes and ids that the page's own styles make invisible on a screen. */
 export function hiddenNames(html: string): HiddenNames {
   const names: HiddenNames = { classes: new Set(), ids: new Set() }
-  for (const style of html.matchAll(/<style\b([^>]*)>([\s\S]*?)<\/style>/gi)) {
-    if (/media\s*=\s*["']?print/i.test(style[1])) continue
-    const css = style[2].replace(/\/\*[\s\S]*?\*\//g, '')
+  for (const style of byTag(parseHtml(html), 'style')) {
+    if (/^\s*print/i.test(style.attrs.media ?? '')) continue
+    const css = withoutComments(String(style.children[0] ?? ''))
     // Rules inside @media count for some windows only: those are left alone.
     let depth = 0
     let start = 0
