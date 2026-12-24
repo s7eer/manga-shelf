@@ -9,7 +9,7 @@ import { NOVEL_SCHEMA, novelPrompt, novelText, type NovelQuestion } from '../src
 import { NovelTranslator, readNovelAnswer, readNovelRequest } from '../src/main/novel/translate'
 import type { TextEngine } from '../src/main/translate-engine'
 import { claudeText, claudeTextArgs, type TextQuestion } from '../src/main/translate-prompt'
-import { WorkNames } from '../src/main/work-names'
+import { WorkNames, namesIn } from '../src/main/work-names'
 import { cleanParagraph, readNovelTranslation, type NovelTranslation } from '../src/shared/novel'
 import type { TranslateReply, TranslatorId } from '../src/shared/translate'
 
@@ -135,8 +135,8 @@ describe('the translator', () => {
     await translator.translate(request)
     expect(await translator.namesOf('Mushoku')).toEqual([{ name: 'Roxy', arabic: 'روكسي' }, { name: 'Eris', arabic: 'ايريس' }])
     expect(await translator.setName('Mushoku', 'eris', 'إيريس')).toContainEqual({ name: 'Eris', arabic: 'إيريس' })
-    await translator.translate({ ...request, chapter: 'site:x:https://a/2' })
-    expect(asked[1].message).toContain('"Eris":"إيريس"')
+    await translator.translate({ ...request, chapter: 'site:x:https://a/2', paragraphs: ['One.', 'ERIS drew her sword.', 'Three.'] })
+    expect(asked[1].message).toContain('{"Eris":"إيريس"}')
     expect(await translator.namesOf('Mushoku')).toContainEqual({ name: 'Eris', arabic: 'إيريس' })
     // Written by hand: translating a chapter again does not take it away.
     await names.drop('Mushoku', 'a manga chapter')
@@ -145,6 +145,44 @@ describe('the translator', () => {
     expect(await translator.setName('Mushoku', 'Eris', null)).toEqual([{ name: 'Ghislaine', arabic: 'غيلين' }])
     await expect(translator.setName('Mushoku', 'Eris', '')).rejects.toThrow('60 letters')
     await expect(translator.setName('Mushoku', 'x'.repeat(61), 'س')).rejects.toThrow()
+  })
+  it('keeps the names of a long novel, and sends only those a part is about', async () => {
+    const { translator, asked, names } = make([{ paragraphs: arabic(3), names: [] }])
+    // Six new names a chapter, for a hundred chapters.
+    for (let chapter = 1; chapter <= 100; chapter++) {
+      await names.add('Mushoku', `c${chapter}`, Array.from({ length: 6 }, (_, index) => ({ name: `Person${chapter}x${index}`, arabic: `شخص ${chapter}-${index}` })))
+    }
+    expect(await translator.namesOf('Mushoku')).toHaveLength(600)
+    await translator.setName('Mushoku', 'Person99x3', 'زيد')
+    await translator.translate({ ...request, paragraphs: ['Person100x5 laughed.', 'So did Person99x3.', '“Who?”'] })
+    expect(asked[0].message).toContain('{"Person99x3":"زيد","Person100x5":"شخص 100-5"}')
+    // A manga does not say who is on its pages: what the person wrote goes along first, then the main characters.
+    const most = await names.of('Mushoku', 150)
+    expect(most).toHaveLength(150)
+    expect(most.slice(0, 2).map(({ name }) => name)).toEqual(['Person99x3', 'Person1x0'])
+  })
+  it('takes the names along when the work gets another title', async () => {
+    const { translator, names } = make([])
+    await names.add('Mushoku', 'c1', [{ name: 'Eris', arabic: 'إيريس' }, { name: 'Roxy', arabic: 'روكسي' }])
+    await names.add('Jobless', 'c1', [{ name: 'Eris', arabic: 'ايريس' }])
+    await translator.carryNames('Mushoku', 'Jobless')
+    expect(await translator.namesOf('Jobless')).toEqual([{ name: 'Eris', arabic: 'ايريس' }, { name: 'Roxy', arabic: 'روكسي' }])
+    // Its manga may go by the old title.
+    expect(await translator.namesOf('Mushoku')).toHaveLength(2)
+    await translator.carryNames('MUSHOKU!', 'Mushoku')
+    await translator.carryNames('Nobody', 'Mushoku')
+    await translator.carryNames(7, 'Mushoku')
+    await translator.carryNames('Mushoku', '')
+    expect(await translator.namesOf('Mushoku')).toHaveLength(2)
+  })
+  it('finds a name in a text however it is written, or by one of its words', () => {
+    const list = ['Harun al-Rashid', 'The Black Tower', 'Sir Bors', 'Mira', '坂本'].map((name) => ({ name, arabic: name }))
+    const found = (text: string) => namesIn(text, list).map(({ name }) => name)
+    expect(found('“MIRA’s here,” said Harun.')).toEqual(['Mira', 'Harun al-Rashid'])
+    expect(found('坂本は笑った。')).toEqual(['坂本'])
+    // "The" and "Sir" are in every second line.
+    expect(found('The sir was late.')).toEqual([])
+    expect(namesIn('mira harun', list, 1).map(({ name }) => name)).toEqual(['Mira'])
   })
   it('keeps a chapter by its address, and only what is sound', async () => {
     const { translator, directory } = make([])

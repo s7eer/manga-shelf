@@ -40,6 +40,15 @@ describe('laying a chapter out', () => {
     // Pictures only: every group still knows which paragraph comes next.
     expect(layOut(text([...Array.from({ length: 41 }, (): NovelBlock => ({ k: 'img', src: 'x' })), p('End.')]), 'x').chunks.map(({ first, last }) => [first, last])).toEqual([[1, 1], [1, 1]])
   })
+  it('counts the pictures of a chapter that has nothing else, so there are places in it', () => {
+    const picture: NovelBlock = { k: 'img', src: 'x' }
+    const laid = layOut(text([{ k: 'h', t: 'Illustrations' }, picture, { k: 'break' }, picture]), 'x')
+    expect(laid).toMatchObject({ titled: true, paragraphs: ['Illustrations', '', ''], words: [0, 1, 41, 81] })
+    expect(laid.chunks[0].blocks.map(({ n }) => n)).toEqual([2, 0, 3])
+    expect(layOut(text([picture, picture]), 'x')).toMatchObject({ titled: false, words: [0, 40, 80] })
+    // Between paragraphs a picture has no number: the places in a book that is read already stay where they are.
+    expect(layOut(text([p('One.'), picture, p('Two.')]), 'x').chunks[0].blocks.map(({ n }) => n)).toEqual([1, 0, 2])
+  })
   it('counts words, also where they are written without spaces', () => {
     expect(countWords('«من أنت؟ وكيف دخلت؟»')).toBe(4)
     expect(countWords("Don't stop — now.")).toBe(3)

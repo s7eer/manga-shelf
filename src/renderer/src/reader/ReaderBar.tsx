@@ -17,6 +17,8 @@ interface Props {
   chapters?: { open: boolean; buttonRef: RefObject<HTMLButtonElement | null>; onToggle(): void }
   /** Bookmarks (library only); the button is hidden without a handler. */
   bookmarked?: boolean
+  /** What B marks: a page, unless it is said. */
+  marks?: string
   onBookmark?(): void
   helpOpen: boolean
   helpButtonRef: RefObject<HTMLButtonElement | null>
@@ -43,7 +45,7 @@ export function ReaderBar(props: Props) {
       <p className="sr-only" id={props.hintId}>{props.hint}</p>
       <span className="reader-gap" />
       {props.onBookmark && (
-        <button type="button" className="reader-box" id="bookmark" aria-pressed={props.bookmarked ?? false} title="Bookmark this page (B)" onClick={props.onBookmark}>
+        <button type="button" className="reader-box" id="bookmark" aria-pressed={props.bookmarked ?? false} title={`Bookmark this ${props.marks ?? 'page'} (B)`} onClick={props.onBookmark}>
           <Icon name="bookmark" /><span className="sr-only">Bookmark</span>
         </button>
       )}

@@ -1795,6 +1795,7 @@ if (!hasInstanceLock) {
         saveTranslation: (key, value) => translation.novels.save(key, value),
         names: (work) => translation.novels.namesOf(work),
         setName: (work, name, arabic) => translation.novels.setName(work, name, arabic),
+        carryNames: (from, to) => translation.novels.carryNames(from, to),
         openSpeechSettings: () => { if (externalLinksEnabled) void shell.openExternal('ms-settings:speech').catch((error) => console.error('The speech settings could not be opened', error)) }
       }))
       const translation = registerTranslation({

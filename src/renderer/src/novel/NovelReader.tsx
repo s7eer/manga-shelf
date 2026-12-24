@@ -243,7 +243,7 @@ export function NovelReader({ series, route, fullscreen, setFullscreen }: Props)
         hintId="reader-hint" hint="Scroll to read. The next chapter follows under this one."
         fullscreen={fullscreen} onFullscreen={toggleFullscreen}
         chapters={{ open: contents, buttonRef: contentsButton, onToggle: () => setContents(true) }}
-        bookmarked={bookmarked} onBookmark={mark}
+        bookmarked={bookmarked} marks="paragraph" onBookmark={mark}
         helpOpen={helpOpen} helpButtonRef={helpButtonRef} onHelp={openHelp}
       />
       {finding && item?.laid && (

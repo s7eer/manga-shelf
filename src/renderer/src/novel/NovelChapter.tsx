@@ -97,7 +97,7 @@ const NovelChunk = memo(function NovelChunk({ laid, chunk, lines, onPicture }: C
 
 function Block({ block, n, arabic, dir, translated, onPicture }: { block: NovelBlock; n: number; arabic?: string; dir: 'rtl' | 'ltr'; translated: boolean; onPicture(src: string, alt: string): void }) {
   if (block.k === 'break') return <hr className="novel-break" />
-  if (block.k === 'img') return <Picture src={block.src} alt={block.alt ?? ''} width={block.w} height={block.h} onOpen={onPicture} />
+  if (block.k === 'img') return <Picture n={n} src={block.src} alt={block.alt ?? ''} width={block.w} height={block.h} onOpen={onPicture} />
   const text = arabic ?? block.t
   const marks = block.k === 'h' ? undefined : arabic === undefined ? block.m : wholeMarks(block.t, block.m, arabic)
   const Tag = block.k === 'h' ? 'h3' : block.k === 'quote' ? 'blockquote' : 'p'
@@ -121,12 +121,12 @@ function Block({ block, n, arabic, dir, translated, onPicture }: { block: NovelB
 }
 
 /** A picture of the book in its place. Its room is kept free when its size is known; a press shows it over the whole window. */
-function Picture({ src, alt, width, height, onOpen }: { src: string; alt: string; width?: number; height?: number; onOpen(src: string, alt: string): void }) {
+function Picture({ n, src, alt, width, height, onOpen }: { n: number; src: string; alt: string; width?: number; height?: number; onOpen(src: string, alt: string): void }) {
   const [failed, setFailed] = useState(false)
-  if (failed) return <p className="novel-missing">{alt ? `Picture: ${alt}` : 'A picture of the book could not be shown.'}</p>
+  if (failed) return <p className="novel-missing" data-n={n || undefined}>{alt ? `Picture: ${alt}` : 'A picture of the book could not be shown.'}</p>
   const known = width && height ? { width: `min(100%, ${width}px, ${Math.round((92 * width) / height)}vh)`, aspectRatio: `${width} / ${height}` } : undefined
   return (
-    <figure className="novel-picture">
+    <figure className="novel-picture" data-n={n || undefined}>
       <button type="button" onClick={() => onOpen(src, alt)} aria-label={alt ? `Show the picture large: ${alt}` : 'Show the picture large'} style={known}>
         <img src={src} alt={alt} decoding="async" draggable={false} onError={() => setFailed(true)} />
       </button>

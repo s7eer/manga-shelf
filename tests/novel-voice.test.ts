@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { NovelTranslation } from '../src/shared/novel'
 import { textHash } from '../src/shared/text-hash'
-import { respell } from '../src/renderer/src/novel/respell'
+import { respell, respelled } from '../src/renderer/src/novel/respell'
 import { RATES, Speaker, voiceName, voicesFor, type Mouth, type Script, type SpeakerStatus, type Spoken, type Voice } from '../src/renderer/src/novel/speaker'
 
 const voice = (name: string, lang: string, localService = true): Voice => ({ name, lang, voiceURI: name, localService })
@@ -83,6 +83,46 @@ describe('reading aloud', () => {
     speaker.poke()
     expect(texts().at(-1)).toBe('2.1')
   })
+  it('goes to the chapter it is sent to, and waits for that one and no other', () => {
+    const { speaker, start, end, texts, last, world } = make({ arrived: false })
+    start()
+    speaker.go('2')
+    expect(last().state).toBe('waiting')
+    // What it was saying is cut off, and the chapter it left is over.
+    end()
+    speaker.poke()
+    expect(texts()).toEqual(['1.1'])
+    world.arrived = true
+    speaker.poke()
+    end()
+    expect(texts()).toEqual(['1.1', '2.1', '2.2'])
+    speaker.go('1')
+    expect(texts().at(-1)).toBe('1.1')
+    expect(last().state).toBe('playing')
+  })
+  it('only moves to another chapter while it is paused, and going on begins there', () => {
+    const { speaker, start, texts, last, world } = make()
+    start()
+    speaker.pause()
+    speaker.go('2')
+    expect(last()).toMatchObject({ state: 'paused', at: { key: '2', n: 1 } })
+    speaker.go('1')
+    world.arrived = false
+    speaker.go('2')
+    expect(last()).toMatchObject({ state: 'paused', at: { key: '1' } })
+    speaker.toggle()
+    expect(last().state).toBe('waiting')
+    speaker.toggle()
+    world.arrived = true
+    speaker.poke()
+    expect(last()).toMatchObject({ state: 'paused', at: { key: '2', n: 1 } })
+    expect(texts()).toEqual(['1.1'])
+    speaker.toggle()
+    expect(texts()).toEqual(['1.1', '2.1'])
+    speaker.stop()
+    speaker.go('1')
+    expect(last().state).toBe('off')
+  })
   it('says that there is no voice, and goes on once there is one', () => {
     const { speaker, start, texts, last, world } = make({ voices: [voice('Microsoft Zira - English (United States)', 'en-US')] })
     start()
@@ -156,6 +196,13 @@ describe('a name that was corrected', () => {
     expect(respell('المسالم وسالمة', 'سالم', 'سليم')).toBe('المسالم وسالمة')
     expect(respell('نص', 'س', 'ص')).toBe('نص')
     expect(respell('أ+ب ثم أ+ب', 'أ+ب', 'ج')).toBe('ج ثم ج')
+  })
+  it('stays corrected however often the chapter is looked at, and can be corrected again', () => {
+    const kept: NovelTranslation = { version: 1, count: 2, paragraphs: { 1: 'قال سالم.', 2: 'لا أحد.' }, names: { Salem: 'سالم' } }
+    const once = respelled(kept, [{ name: 'Salem', arabic: 'سليم' }, { name: 'Layan', arabic: 'ليان' }])
+    expect(once).toEqual({ ...kept, paragraphs: { 1: 'قال سليم.', 2: 'لا أحد.' }, names: { Salem: 'سليم' } })
+    expect(respelled(once, [{ name: 'Salem', arabic: 'سليم' }])).toEqual(once)
+    expect(respelled(once, [{ name: 'Salem', arabic: 'سلمان' }]).paragraphs[1]).toBe('قال سلمان.')
   })
 })
 

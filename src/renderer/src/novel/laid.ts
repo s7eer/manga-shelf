@@ -13,7 +13,7 @@ export interface Laid {
   title: string
   /** The title is paragraph 1 of the text. If not, it is paragraph 0 for the translation. */
   titled: boolean
-  /** Paragraph texts; paragraph 1 is at 0. */
+  /** Paragraph texts; paragraph 1 is at 0. In a chapter of nothing but pictures these are counted, as paragraphs without words. */
   paragraphs: string[]
   /** Words before each paragraph: `words[n - 1]` lie before paragraph n, the last entry is all of them. */
   words: number[]
@@ -22,7 +22,7 @@ export interface Laid {
 
 export interface Placed {
   block: NovelBlock
-  /** Paragraph number, or 0 for a picture or a pause. */
+  /** Paragraph number, or 0 for a pause, and for a picture between paragraphs. */
   n: number
 }
 
@@ -35,6 +35,8 @@ export interface Chunk {
 
 const CHUNK_BLOCKS = 40
 const CHUNK_CHARS = 9000
+/** A picture is looked at for as long as it takes to read so many words. */
+const PICTURE_WORDS = 40
 
 /** Chinese and Japanese run on without spaces: about this many of their letters are read like one word. */
 const LETTERS_PER_WORD = 1.7
@@ -50,6 +52,8 @@ export function countWords(text: string): number {
 export function layOut(text: NovelText, name: string): Laid {
   const { blocks } = text
   const titled = blocks[0]?.k === 'h'
+  // Many a light novel begins with its pictures: they are what is read there, and where a place can be.
+  const pictured = !blocks.some((block) => isParagraph(block) && block.k !== 'h')
   const paragraphs: string[] = []
   const words: number[] = [0]
   const chunks: Chunk[] = []
@@ -64,11 +68,12 @@ export function layOut(text: NovelText, name: string): Laid {
     from = paragraphs.length + 1
   }
   for (const [index, block] of blocks.entries()) {
-    const counted = isParagraph(block)
+    const said = isParagraph(block) ? block.t : null
+    const counted = said !== null || (pictured && block.k === 'img')
     if (counted) {
-      paragraphs.push(block.t)
-      words.push(words[words.length - 1] + countWords(block.t))
-      chars += block.t.length
+      paragraphs.push(said ?? '')
+      words.push(words[words.length - 1] + (said === null ? PICTURE_WORDS : countWords(said)))
+      chars += said?.length ?? 0
     }
     // The heading a chapter begins with is drawn as its title, over the chunks.
     if (index === 0 && titled) { from = 2; continue }

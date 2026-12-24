@@ -711,6 +711,8 @@ export interface MangaShelfApi extends SourceApi, SiteApi {
   /** The names book of a work (shared by its manga and its novel), and correcting a name in it; null takes it out. */
   getWorkNames(work: string): Promise<KnownName[]>
   setWorkName(work: string, name: string, arabic: string | null): Promise<KnownName[]>
+  /** A work got another title: the names in its book go along. */
+  carryWorkNames(from: string, to: string): Promise<void>
   /** Open the page of the Windows settings where voices for reading aloud are added. */
   openSpeechSettings(): void
   loadTranslationSample(): Promise<TranslationSample | null>
