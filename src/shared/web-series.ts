@@ -1,4 +1,5 @@
 import { orderChapters, orderOf, type OrderedChapter, type OrderOptions } from './chapter-order'
+import { isEditionName } from './editions'
 import type { SourceChapter, SourceId, SourceMangaDetails } from './sources'
 import type { Chapter, Series } from './types'
 
@@ -160,9 +161,13 @@ export function nameFromUrl(url: string): string | null {
   }
 }
 
-/** The title to look a series up by: a web work titled in Arabic is looked up by the name in its address. */
+/**
+ * The title to look a series up by: a web work titled in Arabic is looked up by the name in its address,
+ * and "Berserk (Arabic)" as Berserk.
+ */
 export function lookupTitle(series: Pick<Series, 'title' | 'web'>): string {
-  if (!series.web || /[a-z]{2}/i.test(series.title)) return series.title
+  if (!series.web) return series.title.replace(/\s+\(([^()]+)\)$/, (whole, name: string) => (isEditionName(name) ? '' : whole))
+  if (/[a-z]{2}/i.test(series.title)) return series.title
   return nameFromUrl(series.web.url) ?? series.title
 }
 

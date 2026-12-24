@@ -1,5 +1,6 @@
 /** The series' shelf: every volume's front cover, standing on a board, with the chosen one larger. */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type DragEvent } from 'react'
+import { IMAGE_FILE } from '../../../shared/scan-rules'
 import type { Series } from '../../../shared/types'
 import type { Volume } from '../../../shared/volumes'
 import { partName } from '../library/work-facts'
@@ -123,16 +124,19 @@ export function VolumeShelf({ series, volumes, chosen, here, onChoose, onDropCov
     box?.scrollBy({ left: direction * box.clientWidth * 0.75, behavior: 'smooth' })
   }
 
+  /** Pictures dropped on the chosen cover replace it. Anything else is for the window, which adds it to the library (DropToAdd). */
   const onDragOver = (event: DragEvent) => {
-    if (!onDropCover || !event.dataTransfer.types.includes('Files') || !(event.target as Element).closest('.is-chosen')) return
+    const picture = [...event.dataTransfer.items].some((item) => item.type.startsWith('image/'))
+    if (!onDropCover || !picture || !(event.target as Element).closest('.is-chosen')) return
     event.preventDefault()
     event.dataTransfer.dropEffect = 'copy'
   }
   const onDrop = (event: DragEvent) => {
-    if (!onDropCover || !(event.target as Element).closest('.is-chosen')) return
-    event.preventDefault()
     const file = event.dataTransfer.files[0]
-    if (file) onDropCover(file)
+    if (!onDropCover || !file || !(event.target as Element).closest('.is-chosen')) return
+    if (!file.type.startsWith('image/') && !IMAGE_FILE.test(file.name)) return
+    event.preventDefault()
+    onDropCover(file)
   }
 
   return (
