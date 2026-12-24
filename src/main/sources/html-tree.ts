@@ -174,6 +174,24 @@ export function findAll(node: HtmlElement, test: (element: HtmlElement) => boole
 
 export const byTag = (node: HtmlElement, tag: string): HtmlElement[] => findAll(node, (element) => element.tag === tag)
 
+/** So many elements of one link or row are looked at. Real ones have a few dozen; one that was never closed holds the rest of the page. */
+const ENOUGH_ELEMENTS = 2000
+
+/** The first element below `node` that passes, in document order. */
+export function firstBelow(node: HtmlElement, test: (element: HtmlElement) => boolean): HtmlElement | null {
+  let left = ENOUGH_ELEMENTS
+  const look = (at: HtmlElement): HtmlElement | null => {
+    for (const child of at.children) {
+      if (typeof child === 'string') continue
+      if (--left < 0) return null
+      const found = test(child) ? child : look(child)
+      if (found) return found
+    }
+    return null
+  }
+  return look(node)
+}
+
 /** How many elements of one kind lie below each element that has any: counted once, for the whole page. */
 export function countBelow(root: HtmlElement, tag: string): Map<HtmlElement, number> {
   const counts = new Map<HtmlElement, number>()
@@ -197,9 +215,10 @@ export const textOf = (node: HtmlElement): string => firstText(node, Number.POSI
 export function firstText(node: HtmlElement, enough: number, isHidden: (element: HtmlElement) => boolean = () => false): string {
   const parts: string[] = []
   let length = 0
+  let left = Math.max(ENOUGH_ELEMENTS, enough * 4)
   const collect = (element: HtmlElement) => {
     for (const child of element.children) {
-      if (length > enough) return
+      if (length > enough || --left < 0) return
       if (typeof child === 'string') {
         // Counted without the indentation: pages put hundreds of spaces before a chapter's name.
         const words = child.slice(0, enough * 20).replace(/\s+/g, ' ')
