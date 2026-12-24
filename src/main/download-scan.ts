@@ -5,6 +5,7 @@ import type { DownloadChapter, DownloadLayout } from '../shared/download-folders
 import { chapterKindOfFile, COMIC_ARCHIVE, isIgnoredDownloadName, parseChapterEntries, type ChapterEntry } from '../shared/scan-rules'
 import type { ChapterKind } from '../shared/types'
 import { readChapterFolder } from './chapter-folder'
+import { drives } from './drives'
 
 /**
  * What lies in a download folder, as series with their chapters. Downloaders
@@ -87,6 +88,7 @@ function looseChapters(root: string, entries: ChapterEntry[]): SeriesScan[] {
 /** Everything in a download folder. Throws when the folder itself cannot be read. */
 export async function scanDownloadFolder(folder: string, layout: DownloadLayout, known: KnownFolder = () => false): Promise<SeriesScan[]> {
   const root = resolve(folder)
+  if (!(await drives.isThere(root))) throw new Error('The drive of this download folder is not there.')
   const list: Dirent[] = await fsp.readdir(root, { withFileTypes: true })
   const loose: ChapterEntry[] = []
   const groups: SeriesScan[] = []
