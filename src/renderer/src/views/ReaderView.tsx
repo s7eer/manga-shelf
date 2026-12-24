@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
 import { buildSteps, isWide, stepCounter, stepIndexForPage, type Step } from '../../../shared/spreads'
 import type { ReaderMode } from '../../../shared/types'
+import { stripFromShapes } from '../../../shared/work-view'
 import { variantLabel } from '../../../shared/scan-rules'
 import { chapterPageCount } from '../../../shared/variants'
 import { presentError } from '../../../shared/errors'
@@ -60,10 +61,8 @@ interface Props {
   setFullscreen(on: boolean): void
 }
 
-/** Pages of a PDF whose size is read to tell a strip from a book. Pictures tell theirs all at once. */
-const PDF_LOOK = 3
-/** The place in a strip is kept once it has rested this long. */
-const KEEP_PLACE_MS = 900
+/** At most so many pages of a PDF have their size read to tell a strip from a book. Pictures tell theirs all at once. */
+const PDF_LOOK = 6
 
 export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
   const { library, setProgress, markRead, setChapterMeta, setReaderPrefs, updateSeries, toggleBookmark, markChapterSeen } = useLibrary()
@@ -138,8 +137,12 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
     const count = isImageSource(info.url) ? info.pageCount : Math.min(PDF_LOOK, info.pageCount)
     const pages = Array.from({ length: count }, (_, index) => index + 1)
     void (async () => {
-      for (const page of pages) await getPageSize(info.url, page)
-      if (!gone) judge(pages.map((page) => peekPageSize(info.url, page)))
+      const shapes = () => pages.map((page) => peekPageSize(info.url, page))
+      for (const page of pages) {
+        await getPageSize(info.url, page)
+        if (stripFromShapes(shapes()) !== null) break
+      }
+      if (!gone) judge(shapes())
     })().catch(() => { if (!gone) begin() })
     return () => { gone = true }
   }, [unsure, info?.url]) // eslint-disable-line react-hooks/exhaustive-deps
