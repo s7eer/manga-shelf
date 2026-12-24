@@ -1,6 +1,8 @@
-import { promises as fsp, watch, type FSWatcher } from 'node:fs'
+import { promises as fsp } from 'node:fs'
 import { join, resolve } from 'node:path'
 import type { ScanResult } from '../shared/types'
+import { SKIPPED_FOLDER } from './chapter-folder'
+import { watchFolder, type FolderWatch } from './folder-watch'
 
 export interface AutoImportOptions {
   /** True when a series with this root folder is already in the library. */
@@ -25,11 +27,13 @@ export interface AutoImportOptions {
  */
 export class AutoImporter {
   private folder: string | null = null
-  private watcher: FSWatcher | null = null
+  private watcher: FolderWatch | null = null
   private timer: NodeJS.Timeout | undefined
   private poll: NodeJS.Timeout | undefined
   private running = false
   private again = false
+  /** Folders with nothing but pictures so far: one chapter, or a series of which only the cover has been copied yet. */
+  private readonly onlyPictures = new Map<string, string>()
 
   constructor(private readonly options: AutoImportOptions) {}
 
@@ -63,19 +67,12 @@ export class AutoImporter {
   }
 
   private watchFolder(): void {
-    const folder = this.folder
-    if (!folder) return
-    try {
-      const watcher = watch(folder, { recursive: false, persistent: false }, () => this.schedule())
-      watcher.on('error', () => {
-        // The folder went away (drive unplugged, deleted): the poll timer watches again later.
-        watcher.close()
-        if (this.watcher === watcher) this.watcher = null
-      })
-      this.watcher = watcher
-    } catch {
+    if (!this.folder) return
+    // Null when it is missing or cannot be watched: the poll timer tries again.
+    this.watcher = watchFolder(this.folder, () => this.schedule(), () => {
       this.watcher = null
-    }
+      this.schedule(0)
+    })
   }
 
   private schedule(delay = this.options.debounceMs ?? 2000): void {
@@ -95,7 +92,7 @@ export class AutoImporter {
       let names: string[]
       try {
         const entries = await fsp.readdir(folder, { withFileTypes: true })
-        names = entries.filter((entry) => entry.isDirectory() && !/^(?:\$recycle\.bin|system volume information|\..*)$/i.test(entry.name)).map((entry) => entry.name)
+        names = entries.filter((entry) => entry.isDirectory() && !SKIPPED_FOLDER.test(entry.name)).map((entry) => entry.name)
       } catch {
         return // folder missing or unreadable; try again on the next poll
       }
@@ -114,7 +111,7 @@ export class AutoImporter {
         }
         try {
           const scan = await this.options.scan(path)
-          if (!scan.chapters.length) continue // maybe still copying
+          if (!scan.chapters.length || await this.stillFilling(path, key, scan)) continue // maybe still copying
           known.add(key)
           changed = true
           this.options.onImport(scan)
@@ -130,5 +127,16 @@ export class AutoImporter {
         this.schedule()
       }
     }
+  }
+
+  /** A folder that holds only pictures counts once two looks in a row found the same ones. */
+  private async stillFilling(path: string, key: string, scan: ScanResult): Promise<boolean> {
+    if (scan.chapters.length > 1 || scan.chapters[0].absolutePath !== scan.rootPath) return false
+    const names = (await fsp.readdir(path)).sort().join('|')
+    const same = this.onlyPictures.get(key) === names
+    this.onlyPictures.set(key, names)
+    if (same) { this.onlyPictures.delete(key); return false }
+    this.schedule()
+    return true
   }
 }

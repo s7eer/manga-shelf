@@ -1,19 +1,19 @@
-import { promises as fsp, watch, type Dirent, type FSWatcher } from 'node:fs'
+import { promises as fsp, type Dirent } from 'node:fs'
 import { join, resolve } from 'node:path'
-import {
-  isDownloadChapterFile,
-  isIgnoredDownloadName,
-  parseDownloadChapterName,
-  seriesTitleFromDownloadFile,
-  type DownloadChapter,
-  type DownloadFolder,
-  type DownloadFolderStatus,
-  type DownloadLayout,
-  type DownloadSeriesEvent,
-  type DownloadSource
+import type {
+  DownloadChapter,
+  DownloadFolder,
+  DownloadFolderStatus,
+  DownloadLayout,
+  DownloadSeriesEvent,
+  DownloadSource
 } from '../shared/download-folders'
 import { normalizeTitle } from '../shared/online'
-import { chapterKindOfFile, isPageName } from '../shared/scan-rules'
+import { isPageName } from '../shared/scan-rules'
+import { scanDownloadFolder, type SeriesScan } from './download-scan'
+import { watchFolder, type FolderWatch } from './folder-watch'
+
+export { detectDownloadLayout } from './download-scan'
 
 /**
  * Watches the user's download folders (read-only) and reports complete, stable
@@ -26,15 +26,6 @@ import { chapterKindOfFile, isPageName } from '../shared/scan-rules'
  * .!qB, …); those are ignored entirely.
  */
 
-/** Complete chapters found in one folder pass, grouped by downloaded series. */
-interface SeriesScan {
-  name: string
-  seriesPath: string
-  chapters: DownloadChapter[]
-  /** Chapters present in total (including already reported ones). */
-  present: number
-}
-
 interface PendingChapter {
   fingerprint: string
   since: number
@@ -42,7 +33,7 @@ interface PendingChapter {
 
 interface FolderState {
   folder: DownloadFolder
-  watcher: FSWatcher | null
+  watcher: FolderWatch | null
   timer?: NodeJS.Timeout
   poll?: NodeJS.Timeout
   stability?: NodeJS.Timeout
@@ -77,12 +68,6 @@ const envNumber = (name: string): number | undefined => {
   return Number.isFinite(value) && value >= 0 ? value : undefined
 }
 
-/** True when the folder directly contains at least one page image. */
-async function hasPageImages(folder: string): Promise<boolean> {
-  const entries = await fsp.readdir(folder, { withFileTypes: true }).catch(() => [] as Dirent[])
-  return entries.some((entry) => entry.isFile() && isPageName(entry.name))
-}
-
 /** Read page images directly inside a chapter folder (never writes). */
 async function folderImages(folder: string): Promise<{ names: string[]; bytes: number; latest: number }> {
   const entries = await fsp.readdir(folder, { withFileTypes: true }).catch(() => [] as Dirent[])
@@ -105,41 +90,6 @@ async function fileFingerprint(path: string): Promise<string | null> {
   const stat = await fsp.stat(path).catch(() => null)
   if (!stat || !stat.isFile()) return null
   return `${stat.size}:${Math.round(stat.mtimeMs)}`
-}
-
-/**
- * The layout preset for a folder: any subfolder holding chapters means the
- * HakuNeko-style "series folder" layout; only chapter files at the top means
- * "flat files". A missing or empty folder keeps the series preset.
- */
-export async function detectDownloadLayout(folder: string): Promise<DownloadLayout> {
-  const path = resolve(folder)
-  try {
-    const entries = await fsp.readdir(path, { withFileTypes: true })
-    let series = 0
-    let flat = 0
-    for (const entry of entries) {
-      if (isIgnoredDownloadName(entry.name)) continue
-      if (entry.isFile()) {
-        if (isDownloadChapterFile(entry.name)) flat++
-        continue
-      }
-      if (!entry.isDirectory()) continue
-      const children = await fsp.readdir(join(path, entry.name), { withFileTypes: true }).catch(() => [] as Dirent[])
-      const hasChapter = children.some((child) => {
-        if (isIgnoredDownloadName(child.name)) return false
-        if (child.isFile()) return isDownloadChapterFile(child.name)
-        if (!child.isDirectory()) return false
-        return parseDownloadChapterName(child.name) !== null
-      })
-      if (hasChapter) series++
-    }
-    if (series > 0 && series >= flat) return 'series'
-    if (flat > 0) return 'flat'
-    return 'series'
-  } catch {
-    return 'series'
-  }
 }
 
 const statusOf = (path: string, layout: DownloadLayout, counts?: { series: number; chapters: number }): DownloadFolderStatus => ({
@@ -220,15 +170,9 @@ export class DownloadWatcher {
 
   /** Re-read one downloaded series; used by "Rescan folder" for flat download series. */
   async scanSource(source: DownloadSource): Promise<DownloadChapter[]> {
-    const folder = resolve(source.folder)
-    const groups = source.layout === 'series'
-      ? await scanSeriesFolder(folder, source.name)
-      : await scanFlatFolder(folder)
-    const key = source.layout === 'flat' ? normalizeTitle(source.name) : source.name.toLowerCase()
-    const found = groups.find((group) =>
-      (source.layout === 'flat' ? normalizeTitle(group.name) : group.name.toLowerCase()) === key
-    )
-    return found?.chapters ?? []
+    const groups = await scanDownloadFolder(source.folder, source.layout).catch(() => [])
+    const nameOf = (name: string): string => (source.layout === 'flat' ? normalizeTitle(name) || name.toLowerCase() : name.toLowerCase())
+    return groups.filter((group) => group.layout === source.layout && nameOf(group.name) === nameOf(source.name)).flatMap((group) => group.chapters)
   }
 
   private dispose(state: FolderState): void {
@@ -243,18 +187,11 @@ export class DownloadWatcher {
   }
 
   private watchRoot(state: FolderState): void {
-    if (state.watcher) return
-    try {
-      const watcher = watch(state.folder.path, { persistent: false }, () => this.schedule(state))
-      watcher.on('error', () => {
-        watcher.close()
-        if (state.watcher === watcher) state.watcher = null
-      })
-      state.watcher = watcher
-    } catch {
-      // Missing, disconnected or a drive that does not support watching: the poll timer retries.
+    // Null when it is missing or its drive does not support watching: the poll timer tries again.
+    state.watcher ??= watchFolder(state.folder.path, () => this.schedule(state), () => {
       state.watcher = null
-    }
+      this.schedule(state, 0)
+    })
   }
 
   private schedule(state: FolderState, delay = this.debounceMs): void {
@@ -286,48 +223,28 @@ export class DownloadWatcher {
     }
     state.running = true
     try {
-      let entries: Dirent[]
+      let groups: SeriesScan[]
       try {
-        entries = await fsp.readdir(state.folder.path, { withFileTypes: true })
+        groups = await scanDownloadFolder(state.folder.path, state.folder.layout, (series, path) =>
+          // A chapter folder that was reported before is trusted: looking into every
+          // one again on each sweep would be slow on a large or a network folder.
+          state.reported.has(`images:${join(state.folder.path, series, path).toLowerCase()}`))
         if (!state.exists) this.watchRoot(state)
       } catch {
         this.setStatus(state, undefined)
         this.disposeWatchers(state)
         return
       }
-      const known = (seriesName: string, entryName: string, kind: string): boolean =>
-        state.reported.has(`${seriesName.toLowerCase()}|${kind}:${entryName.toLowerCase()}`)
-      let seriesGroups = state.folder.layout === 'series'
-        ? await scanSeriesFolder(state.folder.path, null, entries, known)
-        : await scanFlatFolder(state.folder.path, entries)
-      // A folder linked while it was empty has no detectable layout yet. When the
-      // remembered preset finds no chapters, look at the actual content once and
-      // adopt the other preset (HakuNeko folders vs flat files).
-      if (!seriesGroups.length) {
-        const detected = await detectDownloadLayout(state.folder.path)
-        if (detected !== state.folder.layout) {
-          state.folder.layout = detected
-          try {
-            this.options.onLayoutChange?.(state.folder.path, detected)
-          } catch (error) {
-            console.error('Could not save the detected download layout', error)
-          }
-          seriesGroups = detected === 'series'
-            ? await scanSeriesFolder(state.folder.path, null, entries)
-            : await scanFlatFolder(state.folder.path, entries)
-        }
-      }
+      this.adoptLayout(state, groups)
       const now = Date.now()
       const present = new Set<string>()
-      const ready = new Map<string, DownloadChapter[]>()
-      const groupInfo = new Map<string, SeriesScan>()
-      let chapterCount = 0
-      for (const group of seriesGroups) {
-        const groupKey = group.name.toLowerCase()
-        groupInfo.set(groupKey, group)
-        chapterCount += group.present
+      const initial = state.firstSweep
+      state.firstSweep = false
+      const events: DownloadSeriesEvent[] = []
+      for (const group of groups) {
+        const ready: DownloadChapter[] = []
         for (const chapter of group.chapters) {
-          const id = `${groupKey}|${chapterKeyOf(chapter)}`
+          const id = `${chapter.kind}:${chapter.path.toLowerCase()}`
           present.add(id)
           if (state.reported.has(id)) continue
           const fingerprint = chapter.kind === 'images' ? await folderFingerprint(chapter.path) : await fileFingerprint(chapter.path)
@@ -340,30 +257,18 @@ export class DownloadWatcher {
           if (now - pending.since < this.stableMs) continue
           state.pending.delete(id)
           state.reported.add(id)
-          const list = ready.get(groupKey) ?? []
-          list.push(chapter)
-          ready.set(groupKey, list)
+          ready.push(chapter)
+        }
+        if (ready.length) {
+          events.push({ folder: state.folder.path, layout: group.layout, name: group.name, seriesPath: group.seriesPath, chapters: ready, initial })
         }
       }
       // Forget candidates that vanished while they were being written.
       for (const id of [...state.pending.keys()]) {
         if (!present.has(id)) state.pending.delete(id)
       }
-      this.setStatus(state, { series: seriesGroups.length, chapters: chapterCount })
-      const initial = state.firstSweep
-      state.firstSweep = false
-      for (const [groupKey, chapters] of ready) {
-        const group = groupInfo.get(groupKey)
-        if (!group || !chapters.length) continue
-        this.options.onSeries({
-          folder: state.folder.path,
-          layout: state.folder.layout,
-          name: group.name,
-          seriesPath: group.seriesPath,
-          chapters,
-          initial
-        })
-      }
+      this.setStatus(state, { series: groups.length, chapters: groups.reduce((sum, group) => sum + group.chapters.length, 0) })
+      for (const event of events) this.options.onSeries(event)
       this.armStability(state)
     } catch (error) {
       console.error('Download folder sweep failed', state.folder.path, error)
@@ -373,6 +278,17 @@ export class DownloadWatcher {
         state.again = false
         this.schedule(state, 0)
       }
+    }
+  }
+
+  /** A folder linked while it was empty, or used differently since: remember how it is written now. */
+  private adoptLayout(state: FolderState, groups: SeriesScan[]): void {
+    if (!groups.length || groups.some((group) => group.layout === state.folder.layout)) return
+    state.folder.layout = groups[0].layout
+    try {
+      this.options.onLayoutChange?.(state.folder.path, state.folder.layout)
+    } catch (error) {
+      console.error('Could not save the detected download layout', error)
     }
   }
 
@@ -402,8 +318,6 @@ export class DownloadWatcher {
   }
 }
 
-const chapterKeyOf = (chapter: DownloadChapter): string => `${chapter.kind}:${chapter.name.toLowerCase()}`
-
 /** A chapter-folder fingerprint: image count, total bytes and latest write. */
 async function folderFingerprint(path: string): Promise<string | null> {
   try {
@@ -416,110 +330,8 @@ async function folderFingerprint(path: string): Promise<string | null> {
   }
 }
 
-/**
- * Chapters in a series folder:
- *   <root>/<Series>/<Chapter ...>/images
- *   <root>/<Series>/<chapter>.cbz | .zip | .pdf
- * A series folder without a readable chapter is skipped (it may still be copying).
- */
-async function scanSeriesFolder(
-  root: string,
-  onlyName: string | null,
-  rootEntries?: Dirent[],
-  known?: (seriesName: string, entryName: string, kind: string) => boolean
-): Promise<SeriesScan[]> {
-  let entries = rootEntries
-  if (!entries) entries = await fsp.readdir(root, { withFileTypes: true }).catch(() => [] as Dirent[])
-  const groups: SeriesScan[] = []
-  for (const entry of entries) {
-    if (!entry.isDirectory() || isIgnoredDownloadName(entry.name)) continue
-    if (onlyName && entry.name.toLowerCase() !== onlyName.toLowerCase()) continue
-    const seriesPath = join(root, entry.name)
-    const children = await fsp.readdir(seriesPath, { withFileTypes: true }).catch(() => [] as Dirent[])
-    const chapters: DownloadChapter[] = []
-    let present = 0
-    for (const child of children) {
-      if (isIgnoredDownloadName(child.name)) continue
-      if (child.isFile()) {
-        const kind = chapterKindOfFile(child.name)
-        const parsed = parseDownloadChapterName(child.name)
-        if (!kind || !parsed) continue
-        present++
-        chapters.push({
-          name: child.name,
-          path: join(seriesPath, child.name),
-          kind,
-          number: parsed.number,
-          key: parsed.key,
-          label: `Chapter ${parsed.key}`
-        })
-        continue
-      }
-      if (!child.isDirectory()) continue
-      const parsed = parseDownloadChapterName(child.name)
-      if (!parsed) continue
-      // A chapter folder that was reported before is trusted; reading every image
-      // again on each sweep would be slow on a large (or network) folder.
-      if (!known?.(entry.name, child.name, 'images') && !(await hasPageImages(join(seriesPath, child.name)))) {
-        continue // still being filled
-      }
-      present++
-      chapters.push({
-        name: child.name,
-        path: join(seriesPath, child.name),
-        kind: 'images',
-        number: parsed.number,
-        key: parsed.key,
-        label: `Chapter ${parsed.key}`
-      })
-    }
-    if (chapters.length) groups.push({ name: entry.name, seriesPath, chapters, present })
-  }
-  return groups
-}
-
-/** Chapters at the top of a flat folder: "<Series name> - Ch 12.cbz". */
-async function scanFlatFolder(root: string, entries?: Dirent[]): Promise<SeriesScan[]> {
-  if (!entries) entries = await fsp.readdir(root, { withFileTypes: true }).catch(() => [] as Dirent[])
-  const groups = new Map<string, SeriesScan>()
-  for (const entry of entries) {
-    if (!entry.isFile() || isIgnoredDownloadName(entry.name)) continue
-    const kind = chapterKindOfFile(entry.name)
-    const parsed = parseDownloadChapterName(entry.name)
-    if (!kind || !parsed) continue
-    const name = seriesTitleFromDownloadFile(entry.name)
-    if (!name) continue
-    const key = name.toLowerCase()
-    let group = groups.get(key)
-    if (!group) {
-      group = { name, seriesPath: root, chapters: [], present: 0 }
-      groups.set(key, group)
-    }
-    group.present++
-    group.chapters.push({
-      name: entry.name,
-      path: join(root, entry.name),
-      kind,
-      number: parsed.number,
-      key: parsed.key,
-      label: `Chapter ${parsed.key}`
-    })
-  }
-  return [...groups.values()]
-}
-
 /** Counts for Settings before the watcher owns a folder. */
 async function countChapters(path: string, layout: DownloadLayout): Promise<{ series: number; chapters: number } | null> {
-  try {
-    const stat = await fsp.stat(path)
-    if (!stat.isDirectory()) return null
-  } catch {
-    return null
-  }
-  const groups = layout === 'series' ? await scanSeriesFolder(path, null) : await scanFlatFolder(path)
-  return {
-    series: groups.filter((group) => group.chapters.length > 0).length,
-    chapters: groups.reduce((sum, group) => sum + group.present, 0)
-  }
+  const groups = await scanDownloadFolder(path, layout).catch(() => null)
+  return groups && { series: groups.length, chapters: groups.reduce((sum, group) => sum + group.chapters.length, 0) }
 }
-

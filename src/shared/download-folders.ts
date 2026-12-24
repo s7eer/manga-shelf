@@ -12,7 +12,7 @@
  * Files are only ever read; nothing here writes, moves or renames anything.
  */
 import { normalizeTitle } from './online'
-import type { ChapterKind } from './types'
+import type { ChapterKind, ScannedChapter } from './types'
 
 // The name rules live with the other scan rules (scan-rules.ts) and are re-exported
 // here so callers of the download feature have one import.
@@ -43,10 +43,13 @@ export interface DownloadChapter {
   /** Absolute path of the chapter file or image folder. */
   path: string
   kind: ChapterKind
+  /** NaN when the name has none ("Extra", "Oneshot"). */
   number: number
-  /** Stable chapter key used by the library ("12", "12.5"). */
+  /** Stable chapter key used by the library ("12", "12.5", "Extra"). */
   key: string
   label: string
+  /** Other editions of it in the same folder ("ch12-color.cbz"). */
+  variants?: ScannedChapter['variants']
 }
 
 /** Sent to the renderer when complete, stable chapters appear. */
