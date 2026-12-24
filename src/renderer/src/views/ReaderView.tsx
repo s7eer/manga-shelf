@@ -342,7 +342,7 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
   const chrome = useReaderChrome(!!error)
   const { hide: hideChrome, setPanel } = chrome
   const spreadWindow = useSpreadWindow({ viewport: viewportRef, layout: downwards || deciding ? null : layout, available, rtl, spread: `${info?.url}|${stepIndex}|${mode}` })
-  const turn = useCallback(async (delta: 1 | -1, keepControls = false) => {
+  const turn = useCallback(async (delta: 1 | -1, keepControls = false, atEnd = false) => {
     if (busy.current || flip) return
     if (!keepControls) hideChrome()
     // A chapter that could not be opened still lets the reader move to a good one.
@@ -350,6 +350,7 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
     if (downwards) { strip.current?.step(delta); return }
     if (!info || deciding) return
     begin()
+    spreadWindow.openAt(atEnd ? 'end' : 'start')
     const target = stepIndex + delta
     if (target < 0) { goChapter(-1, 'last'); return }
     if (target >= steps.length) { goChapter(1); return }
@@ -389,12 +390,11 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
       setPending(false)
       busy.current = false
     }
-  }, [info, error, flip, downwards, deciding, begin, stepIndex, steps, goChapter, layoutFor, layout, rtl, enhancedFor, translatedFor, pageReader, hideChrome])
+  }, [info, error, flip, downwards, deciding, begin, spreadWindow, stepIndex, steps, goChapter, layoutFor, layout, rtl, enhancedFor, translatedFor, pageReader, hideChrome])
   /** Space and the wheel: the rest of a spread larger than the window first, then the next one. */
   const advance = useCallback((delta: 1 | -1) => {
     if (!downwards && !error && !flip && spreadWindow.advance(delta)) { hideChrome(); return }
-    if (delta < 0) spreadWindow.openAtEnd()
-    void turn(delta)
+    void turn(delta, false, delta < 0)
   }, [downwards, error, flip, spreadWindow, hideChrome, turn])
 
   const goToPage = useCallback((page: number) => {
@@ -402,8 +402,9 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
     setFlip(null)
     if (downwards) { strip.current?.goTo(page >= info.pageCount ? -1 : page); return }
     begin()
+    spreadWindow.toStart()
     setPos(Math.min(info.pageCount, Math.max(1, page)))
-  }, [info, downwards, begin])
+  }, [info, downwards, begin, spreadWindow])
 
   /** Zooming moves the page under the mouse: that is not scrolling, and the controls stay. */
   const zoomedAt = useRef(0)
@@ -446,7 +447,7 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
   }, [series, chapterKey, startChapter])
 
   useSwipe({ target: viewportRef, enabled: !downwards, rtl, onTurn: (delta) => void turn(delta) })
-  useWheelTurn({ target: viewportRef, enabled: !downwards, onTurn: advance })
+  useWheelTurn({ viewport: viewportRef, turns: !downwards, onTurn: advance })
   const toggleFullscreen = useCallback(() => { hideChrome(); setFullscreen(!fullscreen) }, [fullscreen, setFullscreen, hideChrome])
 
   /* ---------- keyboard shortcut help and keys ---------- */

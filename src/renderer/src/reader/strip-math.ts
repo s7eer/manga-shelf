@@ -95,12 +95,15 @@ export function placeAt({ chapters }: StripLayout, y: number): Place | null {
   return { chapter: id, page: page + 1, share: height > 0 ? between((y - top) / height) : 0 }
 }
 
-/** Where a place is now. Null when its chapter is not in the strip, or not open yet. */
-export function topOf(layout: StripLayout, { chapter, page, share }: Place): number | null {
+function pageOf(layout: StripLayout, { chapter, page }: Place): StripPage | null {
   const pages = layout.chapters.find((entry) => entry.id === chapter)?.pages
-  if (!pages?.length) return null
-  const at = pages[Math.min(pages.length, Math.max(1, page)) - 1]
-  return at.top + at.height * between(share)
+  return pages?.length ? pages[Math.min(pages.length, Math.max(1, page)) - 1] : null
+}
+
+/** Where a place is now. Null when its chapter is not in the strip, or not open yet. */
+export function topOf(layout: StripLayout, place: Place): number | null {
+  const at = pageOf(layout, place)
+  return at && at.top + at.height * between(place.share)
 }
 
 /* ---------- what stays put ---------- */
@@ -110,8 +113,10 @@ export interface Anchor {
   place: Place
   /** How far down the window it is: 0 at the top, 1 at the bottom, or on the reading line. */
   line: number
-  /** Px past the place: between two chapters, or down a page whose size is not known yet. */
+  /** Px past the place: in the line between two chapters, for example. */
   past: number
+  /** Asked for, and not scrolled to: a share of the page then means the page as it really is. */
+  asked?: true
 }
 
 export interface WindowAt {
@@ -123,15 +128,12 @@ export interface WindowAt {
 
 /** Where to open: a page at the top of the window, a share of it on the reading line, or the end of the chapter (page -1). */
 export function anchorOf(chapter: string, page: number, share = 0): Anchor {
-  if (page === -1) return { place: { chapter, page: Infinity, share: 1 }, line: 1, past: 0 }
-  if (share >= 1) return { place: { chapter, page, share: 1 }, line: 1, past: 0 }
-  return { place: { chapter, page: Math.max(1, page), share }, line: share > 0 ? READING_LINE : 0, past: 0 }
+  if (page === -1) return { place: { chapter, page: Infinity, share: 1 }, line: 1, past: 0, asked: true }
+  if (share >= 1) return { place: { chapter, page, share: 1 }, line: 1, past: 0, asked: true }
+  return { place: { chapter, page: Math.max(1, page), share }, line: share > 0 ? READING_LINE : 0, past: 0, asked: true }
 }
 
-/**
- * What to hold on to where the window is now: what lies on the reading line, or the very start or end of the
- * strip. Down a page whose size is only guessed, px count and not shares: it grows downwards when it comes.
- */
+/** What to hold on to where the window is now: what lies on the reading line, or the very start or end of the strip. */
 export function anchorAt(layout: StripLayout, { top, height, furthest }: WindowAt, isKnown: (chapter: string, page: number) => boolean): Anchor | null {
   const first = layout.chapters[0]
   const last = layout.chapters[layout.chapters.length - 1]
@@ -140,9 +142,20 @@ export function anchorAt(layout: StripLayout, { top, height, furthest }: WindowA
   if (top >= furthest - 1 && last.pages.length && isKnown(last.id, last.pages.length)) return anchorOf(last.id, last.pages.length, 1)
   const y = top + height * READING_LINE
   const place = placeAt(layout, y)
-  if (!place) return null
-  const held = isKnown(place.chapter, place.page) ? place : { ...place, share: 0 }
-  return { place: held, line: READING_LINE, past: y - topOf(layout, held)! }
+  return place && { place, line: READING_LINE, past: y - topOf(layout, place)! }
+}
+
+/**
+ * The page being read turned out longer or shorter than it was laid (its picture has just come): what was seen
+ * of it stays in the window, and it grows downwards. Only a place that was asked for is a share of the real page.
+ */
+export function keepSeen(anchor: Anchor, before: StripLayout, after: StripLayout): Anchor {
+  const was = pageOf(before, anchor.place)
+  const is = pageOf(after, anchor.place)
+  if (anchor.asked || !was || !is || was.height === is.height) return anchor
+  const down = was.height * anchor.place.share
+  const share = between(down / is.height)
+  return { ...anchor, place: { ...anchor.place, share }, past: anchor.past + down - share * is.height }
 }
 
 /** Where the window has to be for an anchor to be in its place. Null while its chapter is being opened. */

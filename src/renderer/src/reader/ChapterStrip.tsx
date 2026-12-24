@@ -4,7 +4,7 @@ import type { PageSize } from '../pdf/renderer'
 import { Glide } from './glide'
 import { DEFAULT_SIZE, downwardBox } from './layout'
 import {
-  READING_LINE, anchorAt, anchorOf, layoutStrip, placeAt, stepFrom, throughChapter, topThrough, windowTop,
+  READING_LINE, anchorAt, anchorOf, keepSeen, layoutStrip, placeAt, stepFrom, throughChapter, topThrough, windowTop,
   type Anchor, type Place, type Size, type StripChapter, type StripLayout, type StripMeasures
 } from './strip-math'
 
@@ -35,12 +35,19 @@ export interface StripSlot {
   box: StripChapter
   /** Another chapter stands above it: its name is written between the two, in a line this high. */
   head: number
-  near: { top: number; bottom: number }
+  /** The part of the strip that is drawn, and the part of it that is in the window. */
+  near: Stretch
+  shown: Stretch
   /** The sizes of its pages as far as they are known, once it has opened. */
   report(id: string, sizes: Sizes): void
 }
 
 type Sizes = readonly (PageSize | undefined)[]
+
+interface Stretch {
+  top: number
+  bottom: number
+}
 
 interface Props {
   start: StripStart
@@ -164,7 +171,10 @@ export function ChapterStrip(props: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ids, known, frame, rested])
   /** The strip as it is on screen, for what happens between two renders. */
-  const now = useRef<{ layout: StripLayout; known: typeof known }>({ layout, known })
+  const now = useRef<{ layout: StripLayout; known: typeof known; frame: string }>({ layout, known, frame })
+  const isKnown = (chapter: string, page: number): boolean => !!now.current.known.get(chapter)?.[page - 1]
+  /** The place as it is told: down a page that has not come yet, nothing was read. */
+  const placeNow = ({ place }: Anchor, page: number): Place => ({ ...place, page, share: isKnown(place.chapter, page) ? place.share : 0 })
 
   /** The window has stopped: now what lies above may change, and the place is worth keeping. */
   const rest = () => {
@@ -178,7 +188,7 @@ export function ChapterStrip(props: Props) {
     }
     if (gone.size) setIds((old) => old.filter((id) => !gone.has(id)))
     if (boxes.current.waiting) setRested((value) => value + 1)
-    if (told.current) latest.current.onPlace({ ...hold.current.place, page: told.current.page }, true)
+    if (told.current) latest.current.onPlace(placeNow(hold.current, told.current.page), true)
   }
   const restSoon = () => {
     window.clearTimeout(restTimer.current)
@@ -201,7 +211,7 @@ export function ChapterStrip(props: Props) {
     if (!chapter?.pages.length) return
     const page = Math.min(chapter.pages.length, place.page)
     if (told.current?.chapter !== place.chapter || told.current.page !== page) {
-      told.current = { ...place, page }
+      told.current = placeNow(hold.current, page)
       latest.current.onPlace(told.current, false)
       restSoon()
     }
@@ -228,7 +238,8 @@ export function ChapterStrip(props: Props) {
   useLayoutEffect(() => {
     const root = viewport.current
     if (!root) return
-    now.current = { layout, known }
+    if (now.current.frame === frame) hold.current = keepSeen(hold.current, now.current.layout, layout)
+    now.current = { layout, known, frame }
     centreNow.current = centre
     const wanted = windowTop(layout, hold.current, root.clientHeight, measures.above)
     if (wanted !== null && Math.abs(wanted - root.scrollTop) >= 0.5) {
@@ -245,7 +256,6 @@ export function ChapterStrip(props: Props) {
   useEffect(() => {
     const root = viewport.current
     if (!root) return
-    const isKnown = (chapter: string, page: number): boolean => !!now.current.known.get(chapter)?.[page - 1]
     const onScroll = onMoved.current = () => {
       const top = root.scrollTop
       if (top === lastTop.current) return
@@ -303,13 +313,14 @@ export function ChapterStrip(props: Props) {
 
   const report = useRef((id: string, sizes: Sizes) => setKnown((old) => (old.get(id) === sizes ? old : new Map(old).set(id, sizes))))
 
-  const middle = windowTop(layout, centre, available.height, measures.above) ?? 0
-  const near = { top: middle - available.height * DRAWN.above, bottom: middle + available.height * DRAWN.below }
+  const top = windowTop(layout, centre, available.height, measures.above) ?? 0
+  const shown = { top, bottom: top + available.height }
+  const near = { top: top - available.height * DRAWN.above, bottom: top + available.height * DRAWN.below }
   const widest = layout.chapters.reduce((most, { pages }) => pages.reduce((width, page) => Math.max(width, page.width), most), 0)
   return (
     <>
       <div className={`vertical-pages${view.strip ? ' is-strip' : ''}`} style={{ height: layout.height, minWidth: widest }}>
-        {layout.chapters.map((box, index) => renderChapter({ id: box.id, box, head: index ? measures.head : 0, near, report: report.current }))}
+        {layout.chapters.map((box, index) => renderChapter({ id: box.id, box, head: index ? measures.head : 0, near, shown, report: report.current }))}
       </div>
       {!next && known.has(last) && <div className="vertical-end">{end}</div>}
     </>

@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import {
-  READING_LINE, anchorAt, anchorOf, layoutStrip, placeAt, roundShare, stepFrom, throughChapter, topOf, topThrough, windowTop,
+  READING_LINE, anchorAt, anchorOf, keepSeen, layoutStrip, placeAt, roundShare, stepFrom, throughChapter, topOf, topThrough, windowTop,
   type StripMeasures
 } from '../src/renderer/src/reader/strip-math'
 import { nextStop, spreadStops } from '../src/renderer/src/reader/spread-stops'
+import { chapterName } from '../src/renderer/src/reader/chapter-name'
 
 const STRIP: StripMeasures = { gap: 0, above: 0, head: 100, waiting: 400 }
 const PAGES: StripMeasures = { gap: 12, above: 8, head: 100, waiting: 400 }
@@ -65,17 +66,23 @@ describe('what stays put', () => {
     const top = windowTop(wider, anchor, 700, 0)!
     expect(placeAt(wider, top + 700 * READING_LINE)).toEqual(placeAt(layout, 5000 + height * READING_LINE))
   })
-  it('lets a page that is not here yet grow downwards', () => {
+  it('lets a page grow downwards when its picture comes, or be shorter than it was thought', () => {
     const guessed = layoutStrip([{ id: 'a', sizes: sizes(3000, 1000, 1000) }], STRIP)
-    const anchor = anchorAt(guessed, at(3100), (_chapter, page) => page === 1)!
-    expect(anchor.place).toEqual({ chapter: 'a', page: 2, share: 0 })
+    const seen = anchorAt(guessed, at(3100), all)!
+    for (const real of [20_000, 1200, 200]) {
+      const come = layoutStrip([{ id: 'a', sizes: sizes(3000, real, 5000) }], STRIP)
+      expect(windowTop(come, keepSeen(seen, guessed, come), height, 0)).toBeCloseTo(3100, 6)
+    }
+    // A place that was asked for means the real page: it moves with it.
     const come = layoutStrip([{ id: 'a', sizes: sizes(3000, 20_000, 1000) }], STRIP)
-    expect(windowTop(come, anchor, height, 0)).toBeCloseTo(3100, 6)
+    expect(windowTop(come, keepSeen(anchorOf('a', 2, 0.5), guessed, come), height, 0)).toBeCloseTo(13_000 - height * READING_LINE, 6)
   })
   it('knows the very start and the very end', () => {
     expect(anchorAt(layout, at(0), all)).toEqual(anchorOf('a', 1))
     const end = anchorAt(layout, at(layout.height - height, layout.height - height), all)!
     expect(end).toEqual(anchorOf('b', 2, 1))
+    // A last page that has not come yet has no end: its top half may be all there is to see.
+    expect(anchorAt(layout, at(layout.height - height, layout.height - height), () => false)!.line).toBe(READING_LINE)
     // More follows below: the end stays at the bottom of the window.
     const more = layoutStrip([{ id: 'a', sizes: sizes(3000, 5000, 900) }, { id: 'b', sizes: sizes(4000, 700) }, { id: 'c', sizes: sizes(900) }], STRIP)
     expect(windowTop(more, end, height, 0)).toBe(layout.height - height)
@@ -137,5 +144,20 @@ describe('a spread larger than the window', () => {
     expect(nextStop(stops, { left: 940, top: 0 }, 1)).toEqual({ left: 0, top: 0 })
     expect(nextStop(stops, { left: 0, top: 0 }, 1)).toBeNull()
     expect(nextStop(stops, { left: 1000, top: 0 }, -1)).toBeNull()
+  })
+})
+
+describe('what a site calls a chapter besides its number', () => {
+  const name = (title: string, number: number | null = 12, label = `Chapter ${number}`) => chapterName({ number, title }, label)
+  it('is what follows the number', () => {
+    expect(name('354 - مشروع الطريق', 354)).toBe('مشروع الطريق')
+    expect(name('Chapter 12: The Brand')).toBe('The Brand')
+    expect(name('الفصل 12 - البداية')).toBe('البداية')
+    expect(name('Volume 1 - Chapter 12 - The Brand')).toBe('Volume 1 - Chapter 12 - The Brand')
+  })
+  it('is nothing when the number says it all', () => {
+    for (const title of ['Chapter 12', '12', 'Ch. 12', '#12', '12.5', 'الفصل ١٢']) expect(name(title)).toBeNull()
+    expect(name('Extra', null, 'Extra')).toBeNull()
+    expect(name('S2 - Chapter 5', 5, 'S2 - Chapter 5')).toBeNull()
   })
 })

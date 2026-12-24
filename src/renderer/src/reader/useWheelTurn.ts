@@ -6,28 +6,41 @@ const NOTCH = 120
 const TOUCHPAD_PAUSE_MS = 450
 /** A pause this long begins a new movement. */
 const IDLE_MS = 200
+/** Lists and options that scroll themselves. */
+const OWN = '.chapter-panel, .reader-tools, .translate-note'
 
 interface Options {
-  target: RefObject<HTMLElement | null>
-  enabled: boolean
+  viewport: RefObject<HTMLElement | null>
+  /** The wheel turns pages; otherwise it only scrolls. */
+  turns: boolean
   /** Turn, or show the rest of a spread that is wider than the window. */
   onTurn(direction: 1 | -1): void
 }
 
-/** The wheel turns the page, one for each notch. A page zoomed in further than the window scrolls as before. */
-export function useWheelTurn({ target, enabled, onTurn }: Options): void {
+/**
+ * The wheel turns the page, one for each notch; a page zoomed in further than the window scrolls as before. It
+ * works everywhere in the reader: over the controls too, where a mouse that called them comes to rest.
+ */
+export function useWheelTurn({ viewport, turns, onTurn }: Options): void {
   const latest = useRef(onTurn)
   latest.current = onTurn
   useEffect(() => {
-    const element = target.current
-    if (!element || !enabled) return
+    const element = viewport.current
+    const reader = element?.parentElement
+    if (!element || !reader) return
     let sum = 0
     let last = -Infinity
     let pausedUntil = -Infinity
     const onWheel = (event: WheelEvent & { wheelDeltaY?: number }) => {
       // Ctrl zooms, and sideways movements belong to useSwipe.
       if (event.ctrlKey || Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return
-      if (element.scrollHeight > element.clientHeight + 1) return
+      const target = event.target as Element
+      const over = !element.contains(target)
+      if (over && target.closest(OWN)) return
+      if (!turns || element.scrollHeight > element.clientHeight + 1) {
+        if (over) element.scrollBy({ top: event.deltaY })
+        return
+      }
       event.preventDefault()
       const now = performance.now()
       const by = event.wheelDeltaY ? -event.wheelDeltaY : event.deltaY * 1.2
@@ -42,7 +55,7 @@ export function useWheelTurn({ target, enabled, onTurn }: Options): void {
       if (!mouse) pausedUntil = now + TOUCHPAD_PAUSE_MS
       latest.current(direction)
     }
-    element.addEventListener('wheel', onWheel, { passive: false })
-    return () => element.removeEventListener('wheel', onWheel)
-  }, [target, enabled])
+    reader.addEventListener('wheel', onWheel, { passive: false })
+    return () => reader.removeEventListener('wheel', onWheel)
+  }, [viewport, turns])
 }

@@ -41,6 +41,7 @@ import { translationStore } from '../translate/store'
 import { useTranslation } from '../translate/useTranslation'
 import { useTranslationAhead } from '../translate/useTranslationAhead'
 import { chapterLabel, nextChapter, previousChapter } from '../reader/webChapters'
+import { chapterName } from '../reader/chapter-name'
 import { oldestFirst, webChapterKey } from '../../../shared/web-series'
 import { SeriesTitle } from '../components/common'
 import { showNotice } from '../components/Notices'
@@ -284,7 +285,7 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, fullscr
   const chrome = useReaderChrome(!!error)
   const { hide: hideChrome, setPanel } = chrome
   const spreadWindow = useSpreadWindow({ viewport: viewportRef, layout: downwards ? null : layout, available, rtl, spread: `${chapterUrl}|${stepIndex}|${mode}` })
-  const turn = useCallback(async (delta: 1 | -1, keepControls = false) => {
+  const turn = useCallback(async (delta: 1 | -1, keepControls = false, atEnd = false) => {
     if (busy.current || flip) return
     if (!keepControls) hideChrome()
     // A chapter that could not be opened still lets the reader move to a good one.
@@ -292,6 +293,7 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, fullscr
     if (downwards) { strip.current?.step(delta); return }
     if (!images) return
     begin()
+    spreadWindow.openAt(atEnd ? 'end' : 'start')
     const target = stepIndex + delta
     if (target < 0) { goChapter(-1, 'last'); return }
     if (target >= steps.length) { goChapter(1); return }
@@ -323,12 +325,11 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, fullscr
       setPending(false)
       busy.current = false
     }
-  }, [error, images, flip, downwards, begin, stepIndex, steps, pageCount, goChapter, sizes, layout, layoutFor, rtl, enhancedFor, translatedFor, imageFor, pageReader, hideChrome])
+  }, [error, images, flip, downwards, begin, spreadWindow, stepIndex, steps, pageCount, goChapter, sizes, layout, layoutFor, rtl, enhancedFor, translatedFor, imageFor, pageReader, hideChrome])
   /** Space and the wheel: the rest of a spread larger than the window first, then the next one. */
   const advance = useCallback((delta: 1 | -1) => {
     if (!downwards && !error && !flip && spreadWindow.advance(delta)) { hideChrome(); return }
-    if (delta < 0) spreadWindow.openAtEnd()
-    void turn(delta)
+    void turn(delta, false, delta < 0)
   }, [downwards, error, flip, spreadWindow, hideChrome, turn])
 
   const goToPage = useCallback((target: number) => {
@@ -336,8 +337,9 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, fullscr
     setFlip(null)
     if (downwards) { strip.current?.goTo(target >= pageCount ? -1 : target); return }
     begin()
+    spreadWindow.toStart()
     setPos(Math.min(pageCount, Math.max(1, target)))
-  }, [images, downwards, begin, pageCount])
+  }, [images, downwards, begin, spreadWindow, pageCount])
 
   /** Zooming moves the page under the mouse: that is not scrolling, and the controls stay. */
   const zoomedAt = useRef(0)
@@ -349,7 +351,7 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, fullscr
   const resetZoom = useCallback(() => zoomTo(1), [zoomTo])
 
   useSwipe({ target: viewportRef, enabled: !downwards, rtl, onTurn: (delta) => void turn(delta) })
-  useWheelTurn({ target: viewportRef, enabled: !downwards, onTurn: advance })
+  useWheelTurn({ viewport: viewportRef, turns: !downwards, onTurn: advance })
   const toggleFullscreen = useCallback(() => { hideChrome(); setFullscreen(!fullscreen) }, [fullscreen, setFullscreen, hideChrome])
 
   /* ---------- keyboard shortcut help and keys ---------- */
@@ -387,8 +389,8 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, fullscr
   const panelChapters = useMemo<PanelChapter[]>(() => {
     const done = new Set(readKeys)
     return oldestFirst(chapters ?? []).map((entry) => {
-      const name = entry.title.trim()
-      return { id: entry.url, label: chapterLabel(entry), detail: entry.number !== null && /[^\d\s.:\-–]/.test(name) ? name : undefined, read: done.has(webChapterKey(entry)) }
+      const label = chapterLabel(entry)
+      return { id: entry.url, label, detail: chapterName(entry, label) ?? undefined, read: done.has(webChapterKey(entry)) }
     })
   }, [chapters, readKeys])
 
@@ -399,8 +401,7 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, fullscr
     : previousEntry?.name === 'shelf' && series ? series.title
     : previousEntry?.name === 'library' ? 'Library' : 'Back'
   // The site's title adds something only when it is more than the chapter number.
-  const siteTitle = currentChapter && currentChapter.number != null && /[^\d\s.:\-–]/.test(currentChapter.title)
-    ? currentChapter.title.trim() : ''
+  const siteTitle = currentChapter && chapterName(currentChapter, label)
   const hint = downwards ? 'Read downwards · Space goes on · Shift and Space go back' : rtl ? 'Read right to left · ← next · → previous' : 'Read left to right → next · ← previous'
   const counter = error ? 'Could not open this chapter' : !images || !step ? 'Loading…'
     : asStrip ? <StripPercent through={through} chapter={label} />

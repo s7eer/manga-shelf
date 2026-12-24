@@ -8,8 +8,10 @@ import { StripChapterFrame } from './StripChapterFrame'
 import { useWebChapter } from './useWebChapter'
 import { useWebPageSizes } from './useWebPageSizes'
 
-/** Pages fetched after the ones near the window: enough to read on, without loading a chapter that may be left. */
-const AHEAD = 5
+/** Windows fetched after the pages that are drawn, and at least and at most so many pages: enough to read on, without loading a chapter that may be left. */
+const AHEAD = 6
+const FEWEST = 2
+const MOST = 8
 
 interface Props {
   slot: StripSlot
@@ -26,6 +28,8 @@ export function SiteChapter({ slot, sourceId, label, onSizes, picture }: Props) 
   const { id: chapterUrl, report, near, box } = slot
   const { images, error, retry } = useWebChapter(sourceId, chapterUrl)
   const { tick, sizeOf, learn, prefetch } = useWebPageSizes(images)
+  /** How many of them are in the window goes along: those come before everything else. */
+  const fetchAhead: (pages: number[], shown?: number) => void = prefetch
   // tick: sizes arrive over time (sizeOf reads them live).
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const sizes = useMemo(() => images && images.map((_, index) => sizeOf(index + 1)), [images, sizeOf, tick])
@@ -37,14 +41,23 @@ export function SiteChapter({ slot, sourceId, label, onSizes, picture }: Props) 
   const reader = useMemo(() => images && { sourceUrl: chapterUrl, pageCount: images.length, webImages: images }, [images, chapterUrl])
   useEffect(() => { if (reader) void translationStore.open(reader) }, [reader])
 
-  // The pages near the window first, then the ones after them, then the one before.
-  const first = box.pages.findIndex((page) => page.top + page.height > near.top) + 1
-  const last = box.pages.findLastIndex((page) => page.top < near.bottom) + 1
+  // The pages in the window first, then the ones below them, then the one before.
+  const reaches = ({ top, bottom }: typeof near): [first: number, last: number] => [
+    box.pages.findIndex((page) => page.top + page.height > top && page.top < bottom) + 1,
+    box.pages.findLastIndex((page) => page.top + page.height > top && page.top < bottom) + 1
+  ]
+  const [first, last] = reaches(near)
+  const [from, to] = reaches(slot.shown)
+  const [, below] = reaches({ top: near.top, bottom: near.bottom + AHEAD * (slot.shown.bottom - slot.shown.top) })
+  // Before the first picture is there all heights are guessed.
+  const guessing = !sizes?.some(Boolean)
+  const until = Math.min(box.pages.length, Math.max(last + FEWEST, guessing ? 0 : Math.min(last + MOST, below)))
   useEffect(() => {
     if (!images || !first) return
-    const until = Math.min(images.length, Math.max(first, last) + AHEAD)
-    prefetch([...Array.from({ length: until - first + 1 }, (_, index) => first + index), ...(first > 1 ? [first - 1] : [])])
-  }, [images, first, last, prefetch])
+    const start = from || first
+    const wanted = [...Array.from({ length: until - start + 1 }, (_, index) => start + index), ...Array.from({ length: start - Math.max(1, first - 1) }, (_, index) => start - 1 - index)]
+    fetchAhead(wanted, from ? to - from + 1 : 0)
+  }, [images, first, from, to, until, fetchAhead])
 
   return (
     <StripChapterFrame slot={slot} label={label} error={error} onRetry={retry}>

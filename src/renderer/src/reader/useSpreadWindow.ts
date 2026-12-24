@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { Glide, type Spot } from './glide'
 import type { Layout } from './layout'
 import { nextStop, spreadStops } from './spread-stops'
@@ -16,8 +16,10 @@ interface Options {
 export interface SpreadWindow {
   /** Show more of a spread that is larger than the window. False when there is no more of it: turn the page. */
   advance(direction: 1 | -1): boolean
-  /** The next spread opens at its end: it is being read backwards. */
-  openAtEnd(): void
+  /** Which part the next spread opens on: its end when it is gone back to with Shift and Space. */
+  openAt(where: 'start' | 'end'): void
+  /** Back to the page that is read first, also when the spread stays the same. */
+  toStart(): void
   hold(direction: 1 | -1): void
   release(): void
 }
@@ -75,14 +77,23 @@ export function useSpreadWindow({ viewport, layout, available, rtl, spread }: Op
 
   const latest = useRef(stops)
   latest.current = stops
-  return {
-    advance: useCallback((direction) => {
+  return useMemo(() => ({
+    advance(direction) {
       const to = latest.current.length > 1 ? nextStop(latest.current, glide.goal(), direction) : null
       if (to) glide.to(to)
       return !!to
-    }, [glide]),
-    openAtEnd: useCallback(() => { next.current = 'end' }, []),
-    hold: useCallback((direction) => glide.hold(direction), [glide]),
-    release: useCallback(() => glide.release(), [glide])
-  }
+    },
+    openAt(where) { next.current = where },
+    toStart() {
+      next.current = 'start'
+      const [first] = latest.current
+      if (!first) return
+      glide.stop()
+      pinned.current = 'start'
+      viewport.current?.scrollTo(first)
+      placed.current = first
+    },
+    hold: (direction) => glide.hold(direction),
+    release: () => glide.release()
+  }), [viewport, glide])
 }
