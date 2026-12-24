@@ -7,6 +7,7 @@
 import { useEffect, useLayoutEffect, useState } from 'react'
 import type { FollowedWork } from '../../../shared/sources'
 import { useNav } from '../state/nav'
+import { useNetworkReturn } from '../state/network'
 import { sourceName, useFollow, useSourceList } from '../state/sources'
 import { pad, SeriesTitle } from './common'
 import { SitePicture } from './SitePicture'
@@ -38,6 +39,7 @@ function useGridColumns(): [(grid: HTMLUListElement | null) => void, number] {
 /** The cover, or the title set on a dark panel when there is no image or it fails to load. */
 function FollowingCover({ work }: { work: FollowedWork }) {
   const [failed, setFailed] = useState(false)
+  useNetworkReturn(failed, () => setFailed(false))
   const showImage = !!work.thumbnail && !failed
   return (
     <span className={`following-cover${showImage ? '' : ' is-fallback'}`} aria-hidden="true">

@@ -1,6 +1,7 @@
 /** A cover and its name: the one way a work is drawn in a grid. */
 import { useState, type PointerEvent, type ReactNode } from 'react'
 import { prefersReducedMotion } from '../state/motion'
+import { useNetworkReturn } from '../state/network'
 import { SitePicture } from './SitePicture'
 
 interface Props {
@@ -19,6 +20,7 @@ interface Props {
 
 export function WorkCover({ title, thumbnail, large = false }: { title: string; thumbnail: string | null; large?: boolean }) {
   const [broken, setBroken] = useState<string | null>(null)
+  useNetworkReturn(broken !== null, () => setBroken(null))
   return (
     <span className="work-cover" aria-hidden="true">
       {thumbnail && broken !== thumbnail

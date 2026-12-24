@@ -4,6 +4,7 @@
  * image, blurred, is the details panel's backdrop.
  */
 import { useState } from 'react'
+import { useNetworkReturn } from '../state/network'
 import { webImageSrc } from '../state/sources'
 import { SeriesTitle } from './common'
 import { Glow } from './Glow'
@@ -12,6 +13,7 @@ import { COVER, SitePicture } from './SitePicture'
 /** A remote cover; the work's title on the app's maroon cover colour shows until it loads, or when it cannot. */
 export function SourceMangaCover({ thumbnail, title }: { thumbnail: string | null; title: string }) {
   const [state, setState] = useState<'loading' | 'loaded' | 'failed'>('loading')
+  useNetworkReturn(state === 'failed', () => setState('loading'))
   return (
     <span className={`source-cover${state === 'loaded' ? ' is-loaded' : ''}`} aria-hidden="true">
       <span className="source-cover-name"><SeriesTitle title={title} /></span>

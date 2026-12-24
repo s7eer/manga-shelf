@@ -110,6 +110,9 @@ interface Job {
   settle(picture: StoredPicture | null, error?: unknown): void
 }
 
+/** Milliseconds that only go forward: the clock of a PC can be set back. */
+const clock = (): number => performance.now()
+
 /** Asking again would bring the same: it is gone, it is no picture, or one too large to open. */
 class Refused extends LookupError {}
 
@@ -139,7 +142,8 @@ export class WebPictures {
     const name = this.nameOf(url)
     // The disk answers in any order; the line goes by who asked first.
     const order = ++this.order
-    const kept = (width ? await this.options.store.read(smallName(name, width)) : null) ?? await this.options.store.read(name)
+    // One that is on its way is joined; between the disk and the line it would be missed.
+    const kept = this.jobs.has(name) ? null : (width ? await this.options.store.read(smallName(name, width)) : null) ?? await this.options.store.read(name)
     if (kept) {
       const { bytes, contentType } = this.fitting(name, kept, width)
       return new Response(bytes as Uint8Array<ArrayBuffer>, { status: 200, headers: { 'Content-Type': contentType, 'Content-Length': String(bytes.length) } })
@@ -167,7 +171,7 @@ export class WebPictures {
   /** For the enlarger and for downloads: the whole picture. A downloaded one gets a file of its own and is not kept here. */
   async bytes(url: string, rank: number = RANK.enhance): Promise<StoredPicture> {
     const name = this.nameOf(url)
-    const kept = await this.options.store.read(name)
+    const kept = this.jobs.has(name) ? null : await this.options.store.read(name)
     if (kept) return kept
     const job = this.job(url, name, rank)
     if (rank < RANK.download) job.keep = true
@@ -271,7 +275,7 @@ export class WebPictures {
   }
 
   private pumpHost(host: string, jobs: Job[]): void {
-    const now = Date.now()
+    const now = clock()
     const { until, gentle } = this.patience.get(host) ?? { until: 0, gentle: 0 }
     if (until > now) return
     const moving = jobs.filter((job) => job.requests.size && now - job.heard < SILENT_MS)
@@ -295,7 +299,7 @@ export class WebPictures {
 
   /** Four times a second while something is on its way: who has gone quiet? */
   private watch(): void {
-    const now = Date.now()
+    const now = clock()
     for (const job of [...this.jobs.values()]) {
       if (!job.requests.size) continue
       const quiet = now - job.heard
@@ -309,8 +313,8 @@ export class WebPictures {
   /** Send a request for a picture, or for the rest of it. */
   private ask(job: Job): void {
     const control = new AbortController()
-    if (!job.requests.size) job.heard = Date.now()
-    job.begun ||= Date.now()
+    if (!job.requests.size) job.heard = clock()
+    job.begun ||= clock()
     job.requests.add(control)
     job.tries++
     this.receive(job, control).then(
@@ -349,7 +353,7 @@ export class WebPictures {
         job.requests.delete(other)
         other.abort()
       }
-      job.heard = Date.now()
+      job.heard = clock()
       // A site that begins anew sends what is already here once more, and it has to be the same.
       const twice = value.subarray(0, Math.max(0, job.size - at))
       if (!sameBytes(job.chunks, at, twice)) throw new Refused('server')
@@ -366,7 +370,7 @@ export class WebPictures {
     if (status === 429 || (status === 503 && response.headers.has('retry-after'))) {
       const asked = Number(response.headers.get('retry-after')) * 1000
       const pause = Math.min(MOST_PAUSE_MS, asked > 0 ? asked : this.pauseAfter(job))
-      this.patience.set(job.host, { until: Date.now() + pause, gentle: Date.now() + GENTLE_MS })
+      this.patience.set(job.host, { until: clock() + pause, gentle: clock() + GENTLE_MS })
     }
     if (status === 429 || status >= 500) throw new LookupError('rate-limited')
     if (status === 404 || status === 410) throw new Refused('not-found')
@@ -449,7 +453,7 @@ export class WebPictures {
       this.fail(job, error)
       return
     }
-    job.notBefore = code === 'timeout' ? 0 : Date.now() + this.pauseAfter(job)
+    job.notBefore = code === 'timeout' ? 0 : clock() + this.pauseAfter(job)
     this.pump()
   }
 

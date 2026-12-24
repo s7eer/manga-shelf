@@ -125,6 +125,20 @@ describe('one picture for everybody who wants it', () => {
     expect(site.asked).toHaveLength(1)
   })
 
+  it('is not asked for again by someone who comes while it is being put on the disk', async () => {
+    let written = (): void => {}
+    const pictures = make({ store: { read: async (name) => kept.get(name) ?? null, head: async () => null, write: (name, bytes) => new Promise((resolve) => { written = () => { kept.set(name, { bytes, contentType: 'image/jpeg' }); resolve() } }) } })
+    watch(await pictures.response(at('1.jpg')))
+    await settle()
+    await site.last('1.jpg').gives(jpeg(10, 10, 100))
+    const second = pictures.response(at('1.jpg'))
+    written()
+    const page = watch(await second)
+    await settle()
+    expect(page.seen).toMatchObject({ size: 100, done: true })
+    expect(site.asked).toHaveLength(1)
+  })
+
   it('is not kept when it was only downloaded', async () => {
     const pictures = make()
     const file = pictures.bytes(at('1.jpg'), RANK.download)

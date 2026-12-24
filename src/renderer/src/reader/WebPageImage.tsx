@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type MouseEvent } from 'react'
 import { letGoOf } from '../components/SitePicture'
+import { useNetworkReturn } from '../state/network'
 import { webImageSrc } from '../state/sources'
 import { EnhancedLayer } from './EnhancedLayer'
 
@@ -41,12 +42,7 @@ function PagePicture({ chapterUrl, page, imageUrl, enhance, retryToken, register
 
   const first = useRef(retryToken)
   useEffect(() => { if (retryToken !== first.current) again.current() }, [retryToken])
-  useEffect(() => {
-    if (!failed) return
-    const online = () => again.current()
-    window.addEventListener('online', online)
-    return () => window.removeEventListener('online', online)
-  }, [failed])
+  useNetworkReturn(failed, () => again.current())
 
   // The box itself turns the page when it is pressed.
   const tryAgain = (event: MouseEvent) => {

@@ -9,9 +9,11 @@ import { TALL } from '../translate/pages'
 import { imagesAhead } from './chapter-ahead'
 import { leavePictures, wantPictures } from './picture-line'
 
-/** Pictures opened ahead of the ones on screen. The rest of what is wanted waits on the disk, where it takes no memory. */
-const OPEN_AHEAD = 6
-const OPEN_AHEAD_LIGHT = 2
+/** Pictures held here after the ones on screen. The rest of what is wanted waits on the disk, where it takes no memory. */
+const HELD_AHEAD = 6
+const HELD_AHEAD_LIGHT = 2
+/** Of those, how many are unpacked: the next spread. An unpacked page can take 18 MB. */
+const UNPACKED_AHEAD = 2
 /** Pages drawn for the turn after the ones on screen: the next two spreads. */
 const DRAWN_AHEAD = 4
 /** A turn waits this long for pictures that have begun to arrive: from then on the page itself shows how far they are. */
@@ -20,8 +22,10 @@ const ARRIVING_MS = 700
 interface Load {
   url: string
   image: HTMLImageElement
-  /** The picture, opened and ready to draw; null when it did not come. */
+  /** The picture, once all of it is here; null when it did not come. */
   ready: Promise<HTMLImageElement | null>
+  /** The same, unpacked: it is drawn the moment it is shown. */
+  unpacked?: Promise<HTMLImageElement | null>
   /** The page as large as the window, for the turning leaf; and that it was asked for. */
   drawn?: ImageBitmap
   asked?: true
@@ -63,15 +67,22 @@ function openPicture(url: string): Load {
   image.decoding = 'async'
   image.alt = ''
   const ready = new Promise<HTMLImageElement | null>((resolve) => {
-    image.onload = () => {
-      // The browser opens a long strip piece by piece as it comes into view; all of it at once would only fill the memory.
-      if (image.naturalHeight > image.naturalWidth * TALL) resolve(image)
-      else void image.decode().catch(() => undefined).then(() => resolve(image))
-    }
+    image.onload = () => resolve(image)
     image.onerror = () => resolve(null)
   })
   image.src = webImageSrc(url)
   return { url, image, ready }
+}
+
+/** The browser unpacks a long strip piece by piece as it comes into view; all of it at once would only fill the memory. */
+const isLong = (image: HTMLImageElement): boolean => image.naturalHeight > image.naturalWidth * TALL
+
+function unpack(load: Load): Promise<HTMLImageElement | null> {
+  load.unpacked ??= load.ready.then(async (image) => {
+    if (image && !isLong(image)) await image.decode().catch(() => undefined)
+    return image
+  })
+  return load.unpacked
 }
 
 let drawing: Promise<unknown> = Promise.resolve()
@@ -85,7 +96,7 @@ function drawAhead(load: Load): void {
   load.asked = true
   // Only a page that is here gets into the line: one that never comes must not hold up the others.
   void load.ready.then((image) => {
-    if (!image || image.naturalHeight > image.naturalWidth * TALL) return
+    if (!image || isLong(image)) return
     drawing = drawing.then(async () => {
       if (load.gone) return
       const response = await fetch(webImageSrc(load.url))
@@ -174,11 +185,11 @@ export function useWebPageSizes(images: string[] | null): WebPageSizes {
     record(page, image.naturalWidth, image.naturalHeight)
   }, [record])
 
-  const open = useCallback((page: number): Promise<HTMLImageElement | null> => {
+  const open = useCallback((page: number): Load | null => {
     const known = store.loads.get(page)
-    if (known) return known.ready
+    if (known) return known
     const url = images?.[page - 1]
-    if (!url) return Promise.resolve(null)
+    if (!url) return null
     const load = openPicture(url)
     store.loads.set(page, load)
     void load.ready.then((image) => {
@@ -186,7 +197,7 @@ export function useWebPageSizes(images: string[] | null): WebPageSizes {
       // One that failed may come on a later try.
       else if (store.loads.get(page) === load) store.loads.delete(page)
     })
-    return load.ready
+    return load
   }, [store, images, record])
 
   const load = useCallback(async (page: number, timeoutMs = 10000) => {
@@ -203,7 +214,8 @@ export function useWebPageSizes(images: string[] | null): WebPageSizes {
       store.waiting.add(check)
     })
     try {
-      return await Promise.race([open(page), patience])
+      const load = open(page)
+      return load && await Promise.race([unpack(load), patience])
     } finally {
       window.clearTimeout(timer)
       store.waiting.delete(check)
@@ -214,16 +226,16 @@ export function useWebPageSizes(images: string[] | null): WebPageSizes {
     if (!images) return
     const addresses = (some: number[]): string[] => some.flatMap((page) => images[page - 1] ?? [])
     wantPictures(store, addresses(pages.slice(0, shown)), addresses(pages.slice(shown)))
-    const held = new Set(pages.slice(0, shown + (isLight() ? OPEN_AHEAD_LIGHT : OPEN_AHEAD)))
-    for (const [page, load] of store.loads) if (!held.has(page)) {
+    const held = pages.slice(0, shown + (isLight() ? HELD_AHEAD_LIGHT : HELD_AHEAD))
+    for (const [page, load] of store.loads) if (!held.includes(page)) {
       store.loads.delete(page)
       letGo(load)
     }
-    for (const page of held) void open(page)
-    if (!prefersReducedMotion()) for (const page of pages.slice(0, shown + DRAWN_AHEAD)) {
-      const load = store.loads.get(page)
-      if (load) drawAhead(load)
-    }
+    held.forEach((page, index) => {
+      const load = open(page)
+      if (load && index < shown + UNPACKED_AHEAD) void unpack(load)
+      if (load && index < shown + DRAWN_AHEAD && !prefersReducedMotion()) drawAhead(load)
+    })
   }, [store, images, open])
   const drawn = useCallback((page: number) => store.loads.get(page)?.drawn, [store])
 
