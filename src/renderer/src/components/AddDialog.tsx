@@ -51,16 +51,20 @@ export function AddDialog({ open, onOpen, onClose }: { open: boolean; onOpen: ()
   const [coverPrefix, setCoverPrefix] = useState('')
   const titleRef = useRef<HTMLInputElement>(null)
   const dropped = useRef<string[] | null>(null)
+  /** Only the last look counts: a slow one can end after the dialog was closed, or other files were chosen. */
+  const turn = useRef(0)
   const works = useRef(library.series)
   works.current = library.series
 
   const look = useCallback(async (paths: string[]) => {
     if (!paths.length) return
+    const mine = ++turn.current
     setError('')
     setReviewing(false)
     setBusy(true)
     try {
       const found = await window.mangaShelf.scanChosen(paths)
+      if (mine !== turn.current) return
       const full = found.filter((scan) => scan.chapters.length > 0)
       const fresh = full.filter((scan) => !isHere(scan, works.current))
       setScans(fresh)
@@ -72,15 +76,17 @@ export function AddDialog({ open, onOpen, onClose }: { open: boolean; onOpen: ()
       } else if (full.length) setError(full[0].loose ? 'These files are already in your library.' : 'That folder is already in your library.')
       else setError(reasonFor(found))
     } catch (e) {
+      if (mine !== turn.current) return
       setScans([])
       setError(presentError(e).message)
     } finally {
-      setBusy(false)
+      if (mine === turn.current) setBusy(false)
     }
   }, [])
 
   useEffect(() => {
     if (!open) return
+    turn.current++
     setScans([]); setTitle(''); setError(''); setBusy(false); setReviewing(false)
     setFindOnline(navigator.onLine)
     setCoverPrefix(`new-${crypto.randomUUID().slice(0, 8)}`)
