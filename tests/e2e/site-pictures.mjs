@@ -408,6 +408,7 @@ ok(await isLight() && await enhanceIsOn() === 'false', 'turned on by hand it wai
 await choose({ enhanceWhileReading: false, gpuAcceleration: true })
 ok(!(await isLight()), 'and it does not turn itself on for somebody who wants smooth animations')
 await openSettings(page, 'reading')
+await page.waitForFunction(() => !/Looking at this PC/.test(document.querySelector('[data-testid=light-why]')?.textContent ?? 'Looking at this PC'), null, { timeout: 5000 })
 ok(/It is off, because you turned on Smooth animations/.test(await page.textContent('[data-testid=light-why]')), `it says why: ${await page.textContent('[data-testid=light-why]')}`)
 await page.getByRole('switch', { name: /Smooth animations/ }).click()
 ok(await page.waitForFunction(() => /It is on, because this PC has 8 processors/.test(document.querySelector('[data-testid=light-why]').textContent), null, { timeout: 3000 }).then(() => true, () => false) && await isLight(), 'and turns itself on when they are turned off again')
