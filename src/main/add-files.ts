@@ -3,6 +3,7 @@ import { promises as fsp } from 'node:fs'
 import { basename, dirname, join, resolve } from 'node:path'
 import { sameTitle } from '../shared/chapter-list'
 import { isWholeVolume } from '../shared/chapter-name'
+import { isEditionName, isFormName } from '../shared/editions'
 import { knownVolumeMap } from '../shared/known-series'
 import { splitNovelFile } from '../shared/novel'
 import { BOOK_FILE, chapterKindOfFile, isPageName, naturalCompare, parseChapterEntries, readNames, type ChapterEntry } from '../shared/scan-rules'
@@ -18,8 +19,8 @@ import { scanFolder, withEditions } from './scanner'
  * Files are only read.
  */
 
-/** A folder that holds more works than this is a drive, not a shelf. */
-const MOST_WORKS = 300
+/** A folder that holds more works than this is a drive, not a shelf. The rest is counted, so that it can be said. */
+const MOST_WORKS = 1000
 /** Works that are looked at together. */
 const AT_ONCE = 4
 
@@ -44,15 +45,32 @@ export async function scanChosen(paths: readonly string[], covers: Pick<CoverSto
 async function scanWorks(folder: string): Promise<ScanResult[]> {
   const own = await scanFolder(folder)
   const { works } = await readChapterFolder(folder)
-  const inside: ScanResult[] = []
   const names = works.sort(naturalCompare).slice(0, MOST_WORKS)
+  if (works.length > names.length) own.beyond = works.length - names.length
+  const inside: ScanResult[] = []
   for (let at = 0; at < names.length; at += AT_ONCE) {
-    inside.push(...await Promise.all(names.slice(at, at + AT_ONCE).map((name) => scanFolder(join(folder, name)).catch(() => null))).then((found) => found.filter((scan) => scan !== null)))
+    const found = await Promise.all(names.slice(at, at + AT_ONCE).map((name) => scanFolder(join(folder, name)).then((scan) => asWorks(scan, false), () => [])))
+    inside.push(...found.flat())
   }
-  const full = inside.filter((scan) => scan.chapters.length > 0)
-  // Nothing at all: the empty answer still says which files cannot be opened.
-  if (!own.chapters.length) return full.length ? full : [own]
-  return [...(isOneWork(own, full.length > 0) ? [own] : await scanSideBySide(own)), ...full]
+  // An answer without chapters still says which files cannot be opened.
+  if (!own.chapters.length) return inside.length && !own.skipped?.length && !own.beyond ? inside : [own, ...inside]
+  return [...await asWorks(own, inside.length > 0), ...inside]
+}
+
+/** One folder as what a person sees in it: a work under a name that says something, or several that lie side by side. */
+async function asWorks(scan: ScanResult, besideWorks: boolean): Promise<ScanResult[]> {
+  if (!scan.chapters.length) return scan.skipped?.length ? [scan] : []
+  return isOneWork(scan, besideWorks) ? [{ ...scan, folderName: titleOfFolder(scan) }] : scanSideBySide(scan)
+}
+
+/** "Berserk\\Arabic" is no work called "Arabic", but Berserk in Arabic; "Novels\\Overlord v01.epub" is Overlord. */
+function titleOfFolder(scan: ScanResult): string {
+  const own = scan.folderName
+  if (!isEditionName(own)) return own
+  const titles = readNames(filesIn(scan).map((name) => ({ name, kind: 'text' }))).map((read) => read.title)
+  const said = titles.every((title) => sameTitle(title, titles[0])) ? titles[0] : ''
+  const work = said || basename(dirname(scan.rootPath))
+  return said && isFormName(own) ? said : work ? `${work} (${own})` : own
 }
 
 /** The files and picture folders a scan is made of, by their names in its folder. */

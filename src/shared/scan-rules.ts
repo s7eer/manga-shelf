@@ -130,6 +130,18 @@ export function inReadingOrder<T extends { file: string; number: number; kind?: 
   return placed.sort(readingOrder(placed)).map((entry) => entry.chapter)
 }
 
+/**
+ * Which chapter a file's name speaks of: two files with the same `chapter` hold the
+ * same one, unless both name a volume and it is not the same. Null when the name
+ * has no number ("Extra").
+ */
+export function chapterOfName({ file, kind }: { file: string; kind?: ChapterKind }, series = ''): { chapter: string; volume: number | null } | null {
+  const read = readPath(file, kind, series)
+  const season = read.season ?? 1
+  if (isWholeVolume(read)) return { chapter: `${season}|volume ${read.volume}`, volume: read.volume }
+  return read.number === null ? null : { chapter: `${season}|${read.number}|${read.part}|${read.special}`, volume: read.volume }
+}
+
 /** The second piece of chapter 12 stands between 12 and 13: 12.2; from the tenth on 12.91, 12.92. */
 const pieceNumber = (number: number, part: number): number =>
   Number((number + (part < 10 ? part / 10 : 0.9 + (part - 9) / 100)).toFixed(3))

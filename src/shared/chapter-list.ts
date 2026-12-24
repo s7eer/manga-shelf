@@ -1,6 +1,6 @@
 import { FILE_ENDING } from './chapter-name'
 import { splitNovelFile } from './novel'
-import { inReadingOrder } from './scan-rules'
+import { chapterOfName, inReadingOrder } from './scan-rules'
 import type { Chapter, ScannedChapter, ScanResult, Series, Variant } from './types'
 import { folderNameOf, variantSourcePath } from './variants'
 
@@ -125,27 +125,75 @@ export function volumesOfBooks(
   return { volumeMap: sizes.length > 1 ? sizes : null, customCovers }
 }
 
+/** The place of a chapter's file on the disk, and for a book which chapter of it. */
+const wholePlace = (root: string, chapter: Pick<Placed, 'file' | 'absolutePath' | 'kind'>): string =>
+  placeOf('', { ...chapter, absolutePath: variantSourcePath(root, partsOf(chapter).name, chapter.absolutePath) })
+
+/** Where all chapters of these works lie, with their other editions. Made once, any number of scans can be compared with it. */
+export function placesOf(works: readonly Pick<Series, 'rootPath' | 'chapters'>[]): Set<string> {
+  return new Set(works.flatMap(({ rootPath, chapters }) => chapters.flatMap((chapter) => [chapter, ...chapter.variants].map((file) => wholePlace(rootPath, file)))))
+}
+/** Is there nothing in this scan that is not at one of these places? */
+export const isAllThere = (scan: ScanResult, places: ReadonlySet<string>): boolean => scan.chapters.every((chapter) => places.has(wholePlace(scan.rootPath, chapter)))
+
+/** Do two files hold the same chapter, by their number and by what their names say of season, part and volume? */
+function isSameChapter(a: ScannedChapter, b: ScannedChapter, series: string): boolean {
+  if (a.number !== b.number) return false
+  const one = chapterOfName(a, series)
+  const two = chapterOfName(b, series)
+  return !!one && !!two && one.chapter === two.chapter && (one.volume === null || two.volume === null || one.volume === two.volume)
+}
+
+/** A second file of a chapter that is there, as one more edition of it. */
+function withEdition(chapter: ScannedChapter, other: ScannedChapter, root: string): ScannedChapter {
+  const edition = editionOf(other, root)
+  const taken = new Set(chapter.variants.map((variant) => variant.name.toLowerCase()))
+  let name = edition.name
+  for (let count = 2; taken.has(name.toLowerCase()); count++) name = `${edition.name} ${count}`
+  return { ...chapter, variants: [...chapter.variants, { ...edition, name }, ...other.variants] }
+}
+
+export interface JoinedChapters {
+  scan: ScanResult
+  /** Chapters that are new in the series. */
+  added: number
+  /** Files of chapters it had already, kept as other editions of them. */
+  editions: number
+}
+
 /**
  * More files for a series that is there: its own chapters together with the new
- * ones, as a scan the series can be brought up to date with.
+ * ones, as a scan the series can be brought up to date with. A chapter that is
+ * there already gets the new file as another edition, as a scan of a folder does.
  */
-export function withMoreChapters(series: Pick<Series, 'title' | 'rootPath' | 'chapters'>, more: ScanResult): { scan: ScanResult; added: number } {
-  const whole = (root: string, chapter: Placed): string => placeOf('', { ...chapter, absolutePath: variantSourcePath(root, partsOf(chapter).name, chapter.absolutePath) })
-  const there = new Set(series.chapters.map((chapter) => whole(series.rootPath, chapter)))
+export function withMoreChapters(series: Pick<Series, 'title' | 'rootPath' | 'chapters'>, more: ScanResult): JoinedChapters {
+  const there = placesOf([series])
   const names = new Set(series.chapters.map((chapter) => clean(chapter.file)))
+  const whole = (chapter: ScannedChapter): ScannedChapter => ({
+    ...chapter, absolutePath: chapter.absolutePath ?? variantSourcePath(more.rootPath, chapter.file),
+    variants: chapter.variants.map((variant) => ({ ...variant, absolutePath: variant.absolutePath ?? variantSourcePath(more.rootPath, variant.file) }))
+  })
   // Files that lie outside the series' own folder say where they are. A name that is there already gets that of its folder in front ("Colour\\ch1.cbz").
-  const outside = (chapter: ScannedChapter): ScannedChapter => {
-    const absolutePath = chapter.absolutePath ?? variantSourcePath(more.rootPath, chapter.file)
-    const folder = absolutePath.split(/[\\/]/).at(-2) ?? ''
+  const named = (chapter: ScannedChapter): ScannedChapter => {
+    const folder = chapter.absolutePath!.split(/[\\/]/).at(-2) ?? ''
     let file = chapter.file
     for (let i = 1; names.has(clean(file)); i++) file = `${folder}${i > 1 ? ` ${i}` : ''}\\${chapter.file}`
     names.add(clean(file))
-    return { ...chapter, file, absolutePath, variants: chapter.variants.map((variant) => ({ ...variant, absolutePath: variant.absolutePath ?? variantSourcePath(more.rootPath, variant.file) })) }
+    return { ...chapter, file }
   }
-  const fresh = more.chapters.filter((chapter) => !there.has(whole(more.rootPath, chapter)))
+  const fresh = more.chapters.filter((chapter) => !there.has(wholePlace(more.rootPath, chapter)))
   const scan: ScanResult = { rootPath: series.rootPath, folderName: series.title, chapters: [], suggestedVolumeMap: null }
   if (more.suggestedKind !== 'novel') {
-    return { scan: { ...scan, chapters: inReadingOrder([...series.chapters, ...fresh.map(outside)], series.title) }, added: fresh.length }
+    const chapters: ScannedChapter[] = [...series.chapters]
+    const byNumber = new Map<number, number[]>()
+    chapters.forEach(({ number }, index) => byNumber.set(number, [...(byNumber.get(number) ?? []), index]))
+    const added: ScannedChapter[] = []
+    for (const chapter of fresh.map(whole)) {
+      const twin = byNumber.get(chapter.number)?.find((index) => isSameChapter(chapters[index], chapter, series.title))
+      if (twin === undefined) added.push(named(chapter))
+      else chapters[twin] = withEdition(chapters[twin], chapter, series.rootPath)
+    }
+    return { scan: { ...scan, chapters: inReadingOrder([...chapters, ...added], series.title) }, added: added.length, editions: fresh.length - added.length }
   }
   const own = byBook<ScannedChapter>(series.rootPath, series.chapters)
   const chosen = byBook(more.rootPath, more.chapters)
@@ -160,7 +208,7 @@ export function withMoreChapters(series: Pick<Series, 'title' | 'rootPath' | 'ch
     const cover = more.covers?.[String(index + 1)]
     return cover ? [[String(books.indexOf(book) + 1), cover]] : []
   })
-  return { scan: { ...scan, chapters, suggestedKind: 'novel', covers: Object.fromEntries(covers) }, added: fresh.length }
+  return { scan: { ...scan, chapters, suggestedKind: 'novel', covers: Object.fromEntries(covers) }, added: fresh.length, editions: 0 }
 }
 
 /** Two names of one work: only letters and digits count, of any alphabet. */

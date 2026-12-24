@@ -37,7 +37,7 @@ describe('chosen folders', () => {
     const root = lay(['Berserk/ch1.cbz', 'Berserk/ch2.cbz', 'Naruto/Chapter 1/', 'Naruto/Chapter 2/', 'Novels/Overlord v01.txt'])
     writeFileSync(join(root, 'Novels', 'Overlord v01.txt'), 'words and words '.repeat(400))
     expect(says(await scanChosen([join(root, 'Berserk')], covers))).toEqual([['Berserk', ['Chapter 1', 'Chapter 2'], 'comic']])
-    expect(says(await scanChosen([root], covers))).toEqual([['Berserk', ['Chapter 1', 'Chapter 2'], 'comic'], ['Naruto', ['Chapter 1', 'Chapter 2'], 'comic'], ['Novels', ['The whole book'], 'novel']])
+    expect(says(await scanChosen([root], covers))).toEqual([['Berserk', ['Chapter 1', 'Chapter 2'], 'comic'], ['Naruto', ['Chapter 1', 'Chapter 2'], 'comic'], ['Overlord', ['The whole book'], 'novel']])
     const wrapped = lay(['Berserk (from the net)/Berserk/ch1.cbz', 'Berserk (from the net)/Berserk/ch2.cbz'])
     const [scan] = await scanChosen([join(wrapped, 'Berserk (from the net)')], covers)
     expect([scan.folderName, scan.rootPath, scan.chapters[0].file, scan.loose]).toEqual(['Berserk', join(wrapped, 'Berserk (from the net)', 'Berserk'), 'ch1.cbz', undefined])

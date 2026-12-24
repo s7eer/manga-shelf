@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { joinBooks, keepChapterKeys, sameTitle, volumesOfBooks, withMoreChapters } from '../src/shared/chapter-list'
+import { isAllThere, joinBooks, keepChapterKeys, placesOf, sameTitle, volumesOfBooks, withMoreChapters } from '../src/shared/chapter-list'
 import { inReadingOrder, parseChapterFiles } from '../src/shared/scan-rules'
 import type { Chapter, ScanResult } from '../src/shared/types'
 
@@ -64,17 +64,20 @@ describe('a chapter is known by where it lies', () => {
     ])
   })
 
-  it('so that a chapter of the same name from another folder is a chapter of its own', () => {
+  it('so that a chapter of the same name from another folder is kept beside it, as an edition named after that folder', () => {
     const series = { title: 'Mob', rootPath: 'F:\\Manga\\Mob', chapters: [chapter('1', 'ch1.cbz'), chapter('2', 'Chapter #2.cbz')] }
     const more: ScanResult = { rootPath: 'D:\\Colour', folderName: 'Colour', chapters: parseChapterFiles(['ch1.cbz', 'ch3.cbz']), suggestedVolumeMap: null }
-    const { scan, added } = withMoreChapters(series, more)
-    expect(added).toBe(2)
+    const { scan, added, editions } = withMoreChapters(series, more)
+    expect([added, editions]).toEqual([1, 1])
     const joined = keepChapterKeys(series.chapters, scan.chapters, series.rootPath)
-    expect(joined.map((item) => [item.key, item.file, item.absolutePath])).toEqual([
-      ['1', 'ch1.cbz', undefined], ['Colour/ch1', 'Colour\\ch1.cbz', 'D:\\Colour\\ch1.cbz'], ['2', 'Chapter #2.cbz', undefined], ['3', 'ch3.cbz', 'D:\\Colour\\ch3.cbz']
-    ])
-    // Chosen again from the folder of the series itself, nothing is new.
-    expect(withMoreChapters(series, { ...more, rootPath: 'F:\\Manga\\Mob', chapters: parseChapterFiles(['ch1.cbz', 'Chapter #2.cbz']).map((item) => ({ ...item, absolutePath: `F:\\Manga\\Mob\\${item.file}` })) }).added).toBe(0)
+    expect(joined.map((item) => [item.key, item.file, item.absolutePath])).toEqual([['1', 'ch1.cbz', undefined], ['2', 'Chapter #2.cbz', undefined], ['3', 'ch3.cbz', 'D:\\Colour\\ch3.cbz']])
+    expect(joined[0].variants).toEqual([{ name: 'Colour', file: 'ch1.cbz', kind: 'zip', absolutePath: 'D:\\Colour\\ch1.cbz' }])
+    // Chosen again, from there or from the folder of the series itself, nothing is new.
+    const after = { ...series, chapters: joined as typeof series.chapters }
+    expect(withMoreChapters(after, more)).toMatchObject({ added: 0, editions: 0 })
+    const own = { ...more, rootPath: 'F:\\Manga\\Mob', chapters: parseChapterFiles(['ch1.cbz', 'Chapter #2.cbz']) }
+    expect(withMoreChapters(series, own)).toMatchObject({ added: 0, editions: 0 })
+    expect([more, own].map((scan) => [isAllThere(scan, placesOf([series])), isAllThere(scan, placesOf([after]))])).toEqual([[false, true], [true, true]])
   })
 })
 
@@ -87,6 +90,26 @@ describe('more files for a series', () => {
     expect(added).toBe(2)
     expect(joined.chapters.map((item) => [item.key, item.absolutePath])).toEqual([['1', undefined], ['2', 'D:\\New\\Chapter 2.cbz'], ['3', undefined], ['4', 'D:\\New\\Chapter 4.cbz']])
     expect(keepChapterKeys(series.chapters, joined.chapters).map((item) => item.key)).toEqual(['1', '2', '3', '4'])
+  })
+
+  it('that are the same chapters once more never stand in the list twice', () => {
+    const naruto = { title: 'Naruto', rootPath: 'F:\\Manga\\Naruto', chapters: parseChapterFiles(['Chapter 1.cbz', 'Chapter 2.cbz', 'S2 Chapter 1.cbz', 'Extra.cbz']).map((item) => chapter(item.key, item.file, item)) }
+    const { scan: joined, added, editions } = withMoreChapters(naruto, scan('D:\\Old PC\\Naruto', ['Chapter 1.cbz', 'Naruto 002.cbz', 'Chapter 3.cbz', 'S2 Ch 1.cbz', 'Extra.cbz']))
+    expect([added, editions]).toEqual([2, 3])
+    expect(joined.chapters.map((item) => [item.label, item.variants.map((variant) => [variant.name, variant.absolutePath])])).toEqual([
+      ['Chapter 1', [['copy', 'D:\\Old PC\\Naruto\\Chapter 1.cbz']]], ['Chapter 2', [['copy', 'D:\\Old PC\\Naruto\\Naruto 002.cbz']]], ['Chapter 3', []],
+      ['Season 2 Chapter 1', [['copy', 'D:\\Old PC\\Naruto\\S2 Ch 1.cbz']]], ['Extra', []], ['Extra', []]
+    ])
+  })
+
+  it('are compared with a large library at once', () => {
+    const works = Array.from({ length: 60 }, (_, work) => ({ rootPath: `F:\\Manga\\${work}`, chapters: parseChapterFiles(Array.from({ length: 500 }, (__, n) => `Chapter ${n + 1}.cbz`)).map((item) => chapter(item.key, item.file, item)) }))
+    const chosen = scan('D:\\New', Array.from({ length: 200 }, (_, n) => `Chapter ${n + 1}.cbz`))
+    const start = performance.now()
+    const places = placesOf(works)
+    for (let title = 0; title < 100; title++) expect(isAllThere(chosen, places)).toBe(false)
+    // One title alone took 0.26 s before, because all chapters of all works were put in order for it.
+    expect(performance.now() - start).toBeLessThan(1000)
   })
 
   it('are not added twice', () => {

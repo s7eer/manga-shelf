@@ -6,6 +6,7 @@ import { scanChosen } from '../src/main/add-files'
 import { scanDownloadFolder } from '../src/main/download-scan'
 import { scanFolder } from '../src/main/scanner'
 import type { ScannedChapter } from '../src/shared/types'
+import { lookupTitle } from '../src/shared/web-series'
 
 /** What a person gets who chooses the folder in which all their manga lie, or one series sorted in folders of its own. */
 
@@ -82,6 +83,19 @@ describe('a folder with many series offers each one', () => {
     expect(scan.chapters[0].file).toBe('Chapter 1.cbz')
   })
 
+  it('and never calls a work by a language or a form', async () => {
+    expect(await counts(lay('Berserk', [...three('English'), ...three('Arabic'), ...three('Raw')]))).toEqual({ 'Berserk (English)': 3, 'Berserk (Arabic)': 3, 'Berserk (Raw)': 3 })
+    expect(await counts(lay('Manga', [...three('Berserk/عربي'), ...three('Berserk/English'), ...three('Naruto')]))).toEqual({ 'Berserk (عربي)': 3, 'Berserk (English)': 3, Naruto: 3 })
+    expect(await counts(lay('Overlord', [...three('Manga'), 'Light Novel/Overlord v01.txt', 'Light Novel/Overlord v02.txt']))).toEqual({ 'Overlord (Manga)': 3, Overlord: 2 })
+    expect(await counts(lay('Stuff', ['Novels/Overlord v01.txt', 'Novels/Dune.txt', ...three('Manga/Naruto'), ...three('Manga/Bleach')]))).toEqual({ Overlord: 1, Dune: 1, Naruto: 3, Bleach: 3 })
+    expect(['Berserk (Arabic)', 'Berserk (1989)', 'Overlord (Light Novel)'].map((title) => lookupTitle({ title }))).toEqual(['Berserk', 'Berserk (1989)', 'Overlord'])
+  })
+
+  it('says how many it did not look at', async () => {
+    const scans = await scanChosen([lay('Drive', range(1, 1003).map((n) => `Series ${'abcdefghij'[n % 10]}${n}/Chapter 1.cbz`))], noCovers)
+    expect([scans.filter((scan) => scan.chapters.length).length, scans[0].beyond]).toEqual([1000, 3])
+  })
+
   it('reads them the same way in a linked download folder', async () => {
     const at = lay('Downloads', [...shelf, ...three('MangaDex (EN)/Berserk'), ...three('One Punch Man S2'), 'invoice.pdf'])
     const groups = await scanDownloadFolder(at, 'series')
@@ -99,7 +113,7 @@ describe('a folder of books', () => {
     expect(await counts(lay('Overlord', ['Overlord v01.txt', 'Overlord v02.txt', 'Side Story.txt']))).toEqual({ Overlord: 3 })
     expect(await counts(lay('Overlord', ['01 The Undead King.txt', '02 The Dark Warrior.txt']))).toEqual({ Overlord: 2 })
     expect(await counts(lay('My Novel', ['Prologue.txt', 'Chapter 1.txt', 'Chapter 2.txt', 'The End.txt']))).toEqual({ 'My Novel': 4 })
-    expect(await counts(lay('Light novels', ['Overlord v01.txt', 'Overlord v02.txt']))).toEqual({ 'Light novels': 2 })
+    expect(await counts(lay('Light novels', ['Overlord v01.txt', 'Overlord v02.txt']))).toEqual({ Overlord: 2 })
   })
 
   it('keeps a book beside its cover, as Calibre lays them down', async () => {
