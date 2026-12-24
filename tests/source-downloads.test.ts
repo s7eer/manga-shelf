@@ -182,7 +182,7 @@ describe('SourceDownloadManager', () => {
         fetchImage: async () => jpeg
       })
       const job = await manager.enqueue(request)
-      expect(manager.cancel(job.id)).toBe(true)
+      expect(manager.cancel([job.id])).toBe(1)
       expect(manager.list()).toHaveLength(0)
     } finally {
       rmSync(dir, { recursive: true, force: true })

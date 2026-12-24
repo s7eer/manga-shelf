@@ -88,7 +88,8 @@ export class SavedChapters {
         if (entry.folder !== null && (typeof entry.folder !== 'string' || !entry.folder)) continue
         this.put({
           sourceId: entry.sourceId, workUrl: entry.workUrl, chapterUrl: entry.chapterUrl, folder: entry.folder,
-          ...(typeof entry.better === 'string' && entry.better ? { better: entry.better } : {})
+          ...(typeof entry.better === 'string' && entry.better ? { better: entry.better } : {}),
+          ...(entry.joined === true ? { joined: true as const } : {})
         })
       }
       return true

@@ -15,7 +15,7 @@ import { SourceMangaHeader } from '../components/SourceMangaHeader'
 import { SourceMangaChapters } from '../components/SourceMangaChapters'
 import { SourceMangaDownloadMenu } from '../components/SourceMangaDownloadAll'
 import { SourceMangaSkeleton } from '../components/SourceMangaSkeleton'
-import { useQueueChapters, useSavedChapters } from '../components/SourceMangaDownloads'
+import { useFolderChapters, useQueueChapters, useSavedChapters } from '../components/SourceMangaDownloads'
 import { oldestFirst } from '../components/SourceMangaOrder'
 import { OtherSites } from '../components/OtherSites'
 
@@ -73,6 +73,8 @@ export function SourceMangaView({ sourceId, url }: { sourceId: SourceId; url: st
   const work = details ?? kept
   const ascending = useMemo(() => (work ? oldestFirst(work.chapters) : []), [work])
   const saved = useSavedChapters(url)
+  const inFolder = useFolderChapters(work)
+  const onDisk = useMemo(() => (inFolder.size ? new Set([...saved, ...inFolder]) : saved), [saved, inFolder])
   const { download, downloadOne } = useQueueChapters(work)
   const next = series ? nextUp(series, library.progress[series.id], new Set(library.read[series.id])) : null
   /** Where reading goes on, once it has begun. */
@@ -159,7 +161,7 @@ export function SourceMangaView({ sourceId, url }: { sourceId: SourceId; url: st
               <span className="source-follow-icon" aria-hidden="true">{followed ? '✓' : '+'}</span>
               {followed ? 'Following' : 'Follow'}
             </button>
-            <SourceMangaDownloadMenu ascending={ascending} start={start} saved={saved} download={download} />
+            <SourceMangaDownloadMenu ascending={ascending} start={start} saved={saved} inFolder={inFolder} download={download} />
             <a className="reader-control" href={url} target="_blank" rel="noreferrer">
               Open on the site <span aria-hidden="true">&#8599;</span>
             </a>
@@ -179,7 +181,7 @@ export function SourceMangaView({ sourceId, url }: { sourceId: SourceId; url: st
           <button type="button" className="reader-control" onClick={() => setAttempt((value) => value + 1)}>Try again</button>
         </div>
       )}
-      <SourceMangaChapters ascending={ascending} read={read} current={resume?.chapter.file ?? null} saved={saved} onOpen={openChapter} onDownload={downloadOne} />
+      <SourceMangaChapters ascending={ascending} read={read} current={resume?.chapter.file ?? null} saved={onDisk} onOpen={openChapter} onDownload={downloadOne} />
     </div>
   )
 }

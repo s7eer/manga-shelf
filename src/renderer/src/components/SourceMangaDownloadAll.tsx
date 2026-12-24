@@ -1,6 +1,7 @@
 /**
  * "Download" on a work's page: the next ten chapters, everything from the reading
- * place on, or all of it. Chapters that are saved or queued are not offered again.
+ * place on, or all of it. Chapters that are saved or queued are not offered again;
+ * those the library has in a folder of its own only by a choice that says so.
  */
 import { useMemo, useRef } from 'react'
 import type { SourceChapter } from '../../../shared/sources'
@@ -13,16 +14,18 @@ interface DownloadMenuProps {
   /** Address of the first chapter that is still to be read; null = nothing was read. */
   start: string | null
   saved: ReadonlySet<string>
+  /** Chapters the library has in a folder of the same name. */
+  inFolder: ReadonlySet<string>
   download(chapters: SourceChapter[]): Promise<void>
 }
 
-export function SourceMangaDownloadMenu({ ascending, start, saved, download }: DownloadMenuProps) {
+export function SourceMangaDownloadMenu({ ascending, start, saved, inFolder, download }: DownloadMenuProps) {
   const jobs = useChapterJobs()
   const menu = useRef<HTMLDetailsElement>(null)
   const choices = useMemo(() => downloadChoices(ascending, start, (url) => {
     const job = jobs.get(url)
     return saved.has(url) || job?.status === 'queued' || job?.status === 'running' || (job?.status === 'done' && !job.workUrl)
-  }), [ascending, start, saved, jobs])
+  }, inFolder), [ascending, start, saved, inFolder, jobs])
 
   if (ascending.length === 0) return null
   if (!choices.length) {

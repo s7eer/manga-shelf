@@ -26,11 +26,10 @@ import { NOTE, notedPages, type ChapterNote, type SavedChapters } from './saved-
 import { safeFolderName } from './upscale-jobs'
 import { NoPicture } from './web-pictures'
 
-const JOBS_VERSION = 1
-/** Finished jobs kept in the list (what is on disk is known by saved-chapters.ts). */
+/** Until version 1, pages were written straight into the chapter's own folder (see HalfChapter). */
+const JOBS_VERSION = 2
+/** Finished jobs kept in the list (what is on disk is known by saved-chapters.ts). Failed ones all stay, to be tried again. */
 const MAX_DONE = 30
-/** Failed ones wait to be tried again: far more than anybody looks at, but not without end. */
-const MAX_FAILED = 1000
 /** After this many chapters of a site failed one after the other for the site's own reasons, it is left alone. */
 const PATIENCE = 3
 const MAX_PAGES = 2000
@@ -48,6 +47,15 @@ export interface StoredSourceDownloadJob extends SourceDownloadJobState {
   after?: number
   /** The hidden folder with the pages that arrived so far. */
   part?: string
+  /** What version 1.9.3 left behind when this download failed or was interrupted. */
+  half?: HalfChapter
+}
+
+/** A chapter that version 1.9.3 began to write into its own folder: how many pages it says it saved, and when it was at work. */
+interface HalfChapter {
+  pages: number
+  from: number
+  to: number
 }
 
 export interface SourceDownloadManagerOptions {
@@ -164,6 +172,7 @@ export function normalizeDownloadJobs(raw: unknown): StoredSourceDownloadJob[] {
       : []
   const jobs: StoredSourceDownloadJob[] = []
   const seen = new Set<string>()
+  const old = !(typeof (raw as { version?: unknown } | null)?.version === 'number' && (raw as { version: number }).version >= 2)
   for (const value of list) {
     if (!value || typeof value !== 'object' || Array.isArray(value)) continue
     const item = value as Record<string, unknown>
@@ -184,6 +193,13 @@ export function normalizeDownloadJobs(raw: unknown): StoredSourceDownloadJob[] {
     const status = resumed ? 'queued' : rawStatus
     const now = Date.now()
     seen.add(id)
+    const half = status === 'done' ? undefined : old ? halfOf(num('pagesDone'), num('createdAt'), resumed ? now : num('updatedAt')) : readHalf(item.half)
+    // Version 1.9.3 listed a chapter once for every try.
+    const before = old && status === 'error' ? jobs.find((job) => job.chapterUrl === chapterUrl && job.status === 'error') : undefined
+    if (before) {
+      before.half = joinHalves(before.half, half)
+      continue
+    }
     jobs.push({
       id,
       sourceId,
@@ -193,9 +209,10 @@ export function normalizeDownloadJobs(raw: unknown): StoredSourceDownloadJob[] {
       number: typeof item.number === 'number' && Number.isFinite(item.number) ? item.number : null,
       maxRealNumber: num('maxRealNumber') ?? 0,
       ...(num('after') !== undefined ? { after: num('after') } : {}),
-      ...(/^https?:\/\//i.test(text('workUrl')) ? { workUrl: text('workUrl') } : {}),
+      ...(/^https?:\/\//i.test(text('workUrl')) ? { workUrl: text('workUrl'), ...(item.joins === true ? { joins: true as const } : {}) } : {}),
       // Only a folder of this very job: a changed file must not make the app delete another one.
       ...(text('part').endsWith(`.part-${id}`) ? { part: text('part') } : {}),
+      ...(half ? { half } : {}),
       pagesTotal: resumed ? null : num('pagesTotal') ?? null,
       pagesDone: resumed ? 0 : Math.max(0, Math.round(num('pagesDone') ?? 0)),
       folder: status === 'done' ? text('folder') || null : null,
@@ -208,10 +225,37 @@ export function normalizeDownloadJobs(raw: unknown): StoredSourceDownloadJob[] {
   return trimFinished(jobs)
 }
 
-/** Keep the newest finished jobs, and failed ones until somebody tried them again; waiting and running ones are never dropped. */
+/** What a job of version 1.9.3 left behind; one that never began left nothing. */
+const halfOf = (pages = 0, from = 0, to = 0): HalfChapter | undefined => (pages > 0 || to > from ? { pages, from, to } : undefined)
+
+function readHalf(raw: unknown): HalfChapter | undefined {
+  const { pages, from, to } = (raw ?? {}) as Partial<Record<keyof HalfChapter, unknown>>
+  return typeof pages === 'number' && typeof from === 'number' && typeof to === 'number' ? { pages, from, to } : undefined
+}
+
+/** Two tries of one chapter wrote into the same folder. */
+const joinHalves = (a: HalfChapter | undefined, b: HalfChapter | undefined): HalfChapter | undefined =>
+  (a && b ? { pages: Math.max(a.pages, b.pages), from: Math.min(a.from, b.from), to: Math.max(a.to, b.to) } : a ?? b)
+
+/**
+ * Is this folder nothing but the pages version 1.9.3 wrote for this job before it
+ * stopped? Another downloader calls its pages 001.jpg too, so the names prove
+ * nothing: there have to be as many as the job says it saved, or all of them were
+ * written while it was at work.
+ */
+async function isHalfChapter(folder: string, half: HalfChapter, pagesTotal: number): Promise<boolean> {
+  const names = await fsp.readdir(folder).catch(() => [] as string[])
+  if (!names.length || names.length >= pagesTotal) return false
+  if (!names.every((name) => Number(/^(\d{3,})\.(?:jpg|png|webp|gif|avif)$/.exec(name)?.[1] ?? Infinity) <= pagesTotal)) return false
+  if (names.length === half.pages) return true
+  const written = await Promise.all(names.map((name) => fsp.stat(join(folder, name)).then((stat) => stat.mtimeMs, () => 0)))
+  // Files and the list of downloads do not share a clock to the millisecond.
+  return written.every((time) => time >= half.from - 2000 && time <= half.to + 2000)
+}
+
+/** Keep the newest finished jobs; what waits, runs or failed is never dropped without a word. */
 function trimFinished(jobs: StoredSourceDownloadJob[]): StoredSourceDownloadJob[] {
-  const oldest = (status: 'done' | 'error', most: number): string[] => jobs.filter((job) => job.status === status).slice(0, -most).map((job) => job.id)
-  const remove = new Set([...oldest('done', MAX_DONE), ...oldest('error', MAX_FAILED)])
+  const remove = new Set(jobs.filter((job) => job.status === 'done').slice(0, -MAX_DONE).map((job) => job.id))
   return remove.size ? jobs.filter((job) => !remove.has(job.id)) : jobs
 }
 
@@ -227,6 +271,7 @@ function publicJob(job: StoredSourceDownloadJob): SourceDownloadJobState {
     pagesDone: job.pagesDone,
     folder: job.folder,
     ...(job.workUrl ? { workUrl: job.workUrl } : {}),
+    ...(job.joins ? { joins: true } : {}),
     error: job.error,
     createdAt: job.createdAt,
     updatedAt: job.updatedAt
@@ -330,7 +375,7 @@ export class SourceDownloadManager {
       number: request.number,
       maxRealNumber: Math.max(0, request.maxRealNumber),
       ...(request.after !== undefined ? { after: request.after } : {}),
-      ...(request.workUrl ? { workUrl: request.workUrl } : {}),
+      ...(request.workUrl ? { workUrl: request.workUrl, ...(request.joins ? { joins: true as const } : {}) } : {}),
       status: 'queued',
       pagesTotal: null,
       pagesDone: 0,
@@ -381,20 +426,23 @@ export class SourceDownloadManager {
     }
   }
 
-  /** Cancel a queued or running job, or drop a failed one; the pages collected so far are removed. */
-  cancel(id: string): boolean {
-    const job = this.jobs.find((item) => item.id === id)
-    if (!job || job.status === 'done') return false
-    if (this.active?.id === id) {
-      this.cancelRequested.add(id)
-      this.controllers.get(id)?.abort()
-      return true
+  /** Cancel queued or running jobs, or clear failed ones away; the pages collected so far are removed. Answers how many. */
+  cancel(ids: readonly string[]): number {
+    const wanted = new Set(ids)
+    const dropped = this.jobs.filter((job) => job.status !== 'done' && wanted.has(job.id))
+    const running = dropped.find((job) => job.id === this.active?.id)
+    if (running) {
+      this.cancelRequested.add(running.id)
+      this.controllers.get(running.id)?.abort()
     }
-    this.jobs = this.jobs.filter((item) => item.id !== id)
-    this.dropPart(job)
-    this.persistNow()
-    this.broadcastNow()
-    return true
+    const gone = new Set(dropped.filter((job) => job !== running))
+    if (gone.size) {
+      this.jobs = this.jobs.filter((job) => !gone.has(job))
+      for (const job of gone) this.dropPart(job)
+      this.persistNow()
+      this.broadcastNow()
+    }
+    return dropped.length
   }
 
   /** Remove the hidden folder of a job. Never anything else. */
@@ -458,8 +506,11 @@ export class SourceDownloadManager {
         delete job.part
       }
       job.status = 'done'
+      delete job.half
       this.troubles.delete(job.sourceId)
-      if (job.workUrl) this.options.saved?.add({ sourceId: job.sourceId, workUrl: job.workUrl, chapterUrl: job.chapterUrl, folder: job.folder })
+      if (job.workUrl) {
+        this.options.saved?.add({ sourceId: job.sourceId, workUrl: job.workUrl, chapterUrl: job.chapterUrl, folder: job.folder, ...(job.joins ? { joined: true as const } : {}) })
+      }
     } catch (error) {
       if (!(error instanceof CancelledError)) {
         job.status = 'error'
@@ -538,9 +589,9 @@ export class SourceDownloadManager {
     if (rejected) throw rejected.reason
     if (failure !== null) throw failure
 
-    // Without a work to belong to, the chapter is a plain folder of pictures.
-    if (!job.workUrl) await fsp.rm(join(part, NOTE), { force: true })
-    const { folder, older } = this.finalFolder(series, job)
+    // Without a work on its site to belong to, the chapter is a plain folder of pictures.
+    if (!job.workUrl || job.joins) await fsp.rm(join(part, NOTE), { force: true })
+    const { folder, older } = await this.finalFolder(series, job, images.length)
     if (older) await this.discard(folder)
     await renamePatiently(part, folder)
     job.pagesDone = images.length
@@ -576,12 +627,12 @@ export class SourceDownloadManager {
   private seriesFolder(root: string, job: StoredSourceDownloadJob): string {
     const name = safeFolderName(job.seriesTitle, 'Series')
     const folder = join(root, name)
-    if (!job.workUrl || !this.options.saved?.otherWorkIn(folder, job.workUrl)) return folder
+    if (!job.workUrl || job.joins || !this.options.saved?.otherWorkIn(folder, job.workUrl)) return folder
     return join(root, `${name.slice(0, 70).trim()} ${textHash(job.workUrl).slice(0, 4)}`)
   }
 
   /** The chapter's folder, and whether an older copy the app made itself is in it. */
-  private finalFolder(series: string, job: StoredSourceDownloadJob): { folder: string; older: boolean } {
+  private async finalFolder(series: string, job: StoredSourceDownloadJob, pagesTotal: number): Promise<{ folder: string; older: boolean }> {
     const name = chapterFolderName(job.chapterTitle, job.number, job.maxRealNumber, job.after)
     const mine = (folder: string): boolean => this.options.saved?.of(folder)?.chapterUrl === job.chapterUrl
       || this.jobs.some((other) => other.id !== job.id && other.chapterUrl === job.chapterUrl && other.folder === folder)
@@ -589,6 +640,18 @@ export class SourceDownloadManager {
       const folder = join(series, copy === 1 ? name : `${name} (${copy})`)
       if (!existsSync(folder)) return { folder, older: false }
       if (mine(folder)) return { folder, older: true }
+      const unknown = !this.options.saved?.of(folder) && !this.jobs.some((other) => other.folder === folder)
+      if (copy === 1 && job.half && unknown && await isHalfChapter(folder, job.half, pagesTotal) && await this.toBin(folder)) return { folder, older: false }
+    }
+  }
+
+  /** Into the Recycle Bin, or not at all. */
+  private async toBin(folder: string): Promise<boolean> {
+    try {
+      await this.options.discard!(folder)
+      return true
+    } catch {
+      return false
     }
   }
 
