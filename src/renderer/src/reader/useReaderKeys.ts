@@ -1,5 +1,8 @@
 import { useEffect, useRef } from 'react'
 
+/** Space held down goes on step by step, not as fast as the keyboard repeats it. */
+const STEP_AGAIN_MS = 320
+
 /** What the reader's keyboard shortcuts act on. Read fresh on every key press. */
 export interface ReaderKeyActions {
   rtl: boolean
@@ -40,6 +43,7 @@ export function useReaderKeys(actions: ReaderKeyActions): void {
   latest.current = actions
 
   useEffect(() => {
+    let stepped = 0
     const listener = (event: KeyboardEvent) => {
       const a = latest.current
       if (event.defaultPrevented || document.querySelector('dialog[open]')) return
@@ -54,7 +58,12 @@ export function useReaderKeys(actions: ReaderKeyActions): void {
       }
       const next = () => { event.preventDefault(); a.turn(1) }
       const prev = () => { event.preventDefault(); a.turn(-1) }
-      const on = (direction: 1 | -1) => { event.preventDefault(); a.advance(direction) }
+      const on = (direction: 1 | -1) => {
+        event.preventDefault()
+        if (event.repeat && event.timeStamp - stepped < STEP_AGAIN_MS) return
+        stepped = event.timeStamp
+        a.advance(direction)
+      }
       const hold = (direction: 1 | -1) => { event.preventDefault(); if (!event.repeat) a.scroll.hold(direction) }
       switch (event.key) {
         case 'ArrowLeft': return a.rtl ? next() : prev()
