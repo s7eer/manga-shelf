@@ -485,7 +485,10 @@ describe('a site of the older kind, that is asked by six connections at most', (
       const go = (): void => {
         if (signal.aborted) return
         this.out++
-        this.asked.push(new Asked(url, headers, signal, resolve, reject))
+        const asked = new Asked(url, headers, signal, resolve, reject)
+        this.asked.push(asked)
+        // One that is taken back gives its connection to the next.
+        signal.addEventListener('abort', () => { if (!(asked as Asked & { over?: true }).over) { this.out--; this.next() } })
       }
       signal.addEventListener('abort', () => reject(new DOMException('stopped', 'AbortError')))
       if (this.out < 6) go()
@@ -493,13 +496,37 @@ describe('a site of the older kind, that is asked by six connections at most', (
     })
     /** One picture has arrived, and its connection takes the next request. */
     async finish(asked: Asked, bytes: Uint8Array): Promise<void> {
+      Object.assign(asked, { over: true })
       asked.send(bytes).end()
       this.out--
       await settle()
-      for (let next = this.waiting.shift(); next && this.out < 6; next = this.waiting.shift()) next()
+      this.next()
       await settle()
     }
+    private next(): void { while (this.out < 6 && this.waiting.length) this.waiting.shift()!() }
   }
+
+  it('gets its connections back from pictures that hang, and only those are lost', async () => {
+    const old = new OldSite()
+    site = old
+    const pictures = make()
+    const came: number[] = []
+    const failed: number[] = []
+    const hang = [1, 2, 9, 12, 17, 30]
+    for (let n = 0; n < 40; n++) void pictures.bytes(at(`${n}.jpg`), RANK.cover).then(() => { came.push(n) }, () => { failed.push(n) })
+    // Everything else is answered at once.
+    for (let turn = 0; turn < 1000 && came.length + failed.length < 40; turn++) {
+      await pass(100)
+      for (const asked of old.asked) if (!asked.stopped && !(asked as Asked & { over?: true }).over && !hang.includes(Number(/(\d+)\.jpg/.exec(asked.url)![1]))) {
+        Object.assign(asked, { over: true })
+        asked.answer({ 'content-length': '200' })
+        await settle()
+        await old.finish(asked, jpeg(10, 10, 200))
+      }
+    }
+    expect(failed.sort((a, b) => a - b)).toEqual(hang)
+    expect(came).toHaveLength(34)
+  })
 
   it('is not taken for silent while its line is full, and no cover is given up or asked for twice', async () => {
     const old = new OldSite()
