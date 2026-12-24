@@ -5,6 +5,11 @@
   "description": "A desktop reader for manga, webtoons and novels, from your own files and from sites",
   "main": "out/main/index.js",
   "author": "Manga Shelf",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/s7eer/manga-shelf.git"
+  },
   "private": true,
   "scripts": {
     "dev": "electron-vite dev",

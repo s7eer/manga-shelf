@@ -1,6 +1,7 @@
 # Novels: reading, Arabic, reading aloud
 
 A novel is a series whose chapters have `kind: 'text'` (`src/shared/novel.ts`). Its text comes as `NovelText` from a book file or a site
+(see `docs/files.md` and `src/main/sources/`); from there on everything is in `src/renderer/src/novel/`.
 
 ## The page (`NovelReader.tsx`)
 - One column. Chapters follow each other in it (`useFlow.ts`): the next one is fetched before its end comes into view, the one before joins above
@@ -28,6 +29,7 @@ A novel is a series whose chapters have `kind: 'text'` (`src/shared/novel.ts`). 
 - Lit words (find, the sentence being read) use the CSS highlight API: the paragraphs themselves are never drawn again for it.
 
 ## Arabic (`arabic.ts`, `src/main/novel/translate.ts`)
+- The same programs, sign-in, choice, notes and names book as for manga (`src/main/translate.ts`). One request after the other, from the paragraph on
   screen on, each with the names, the six Arabic paragraphs before it, and about 250 words of what comes after it: "the captain" may only be called
   "she" there, and Arabic has to know it before. A part has about 1,800 words and up to 160 paragraphs (`NOVEL_PART`), so most chapters of web novels
   go whole and have no seam at all. Tried with 150 paragraphs and 2,900 words in one answer: nothing was left out, and the end was as good as the start.
