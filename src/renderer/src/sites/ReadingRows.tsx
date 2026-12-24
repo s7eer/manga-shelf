@@ -2,9 +2,9 @@
 import { kindOf } from '../../../shared/kinds'
 import { placeWords } from '../../../shared/next-up'
 import { useKindTabs } from '../library/KindTabs'
+import { goOnRoute } from '../library/work-route'
 import { useNav } from '../state/nav'
 import { sourceName, webImageSrc } from '../state/sources'
-import { readRoute } from '../state/web-library'
 import type { SourceInfo } from '../../../shared/sources'
 import { shortName } from './names'
 import type { Reading } from './reading'
@@ -20,7 +20,7 @@ export function ReadingRows({ reading, sources }: { reading: Reading[]; sources:
       <div className="section-top"><h3 id="reading-title">You are reading on sites</h3>{tabs}</div>
       <div className="rows">
         {shown.slice(0, MOST).map(({ series, next }) => (
-          <button key={series.id} type="button" className="row" data-focus-key={`reading-${series.id}`} onClick={() => navigate(readRoute(series, next.chapter.key, next.page, next.variant))}>
+          <button key={series.id} type="button" className="row" data-focus-key={`reading-${series.id}`} onClick={() => navigate(goOnRoute(series, next))}>
             <span className="row-cover" aria-hidden="true">
               {series.web?.thumbnail && <img src={webImageSrc(series.web.thumbnail)} alt="" draggable={false} onError={(event) => { event.currentTarget.hidden = true }} />}
             </span>

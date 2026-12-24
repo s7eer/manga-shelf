@@ -96,7 +96,7 @@ export interface Series {
   aliases?: string[]
   /** Chapter keys that arrived after the work itself and were not opened yet (see news.ts). */
   newChapters?: string[]
-  /** When the last of them arrived (ms). Absent = nothing did, or a version before 1.9.4 marked them. */
+  /** When the last of them arrived (ms). Absent = nothing did, or 1.9.3 or an older version marked them. */
   chaptersAt?: number
   /** "Mark the chapters before this one as read?" was offered: it is asked once for each work. */
   askedEarlier?: boolean

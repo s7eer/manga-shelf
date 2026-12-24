@@ -4,11 +4,11 @@ import { volumeOfChapter } from '../../../shared/volumes'
 import { SeriesTitle } from '../components/common'
 import { tiltBook } from '../components/shelf-motion'
 import { hasRealVolumes } from '../library/work-facts'
+import { goOnRoute, workRoute } from '../library/work-route'
 import { useVolumeCover } from '../pdf/thumbnails'
 import { chapterPageCount, currentResume, readSet, useLibrary, volumesOf } from '../state/library'
 import { prefersReducedMotion } from '../state/motion'
 import { useNav } from '../state/nav'
-import { readRoute } from '../state/web-library'
 import { HeroBook } from './HeroBook'
 import { HeroCover, HeroGlow } from './HeroPicture'
 import { useOpenBook } from './useOpenBook'
@@ -65,12 +65,7 @@ export function Hero({ onAdd }: { onAdd: () => void }) {
   const { chapter, page, variant, step } = next
   const total = chapterPageCount(chapter, variant)
   const inVolume = hasRealVolumes(series) ? volumeOfChapter(volumesOf(series), chapter.key) : undefined
-  /** The work's own page: its shelf, or the site's page for a work that is only read there. */
-  const openWork = (focusKey: string) => navigate(
-    series.web && !series.web.shelved ? { name: 'source-manga', sourceId: series.web.sourceId, url: series.web.url } : { name: 'shelf', seriesId: series.id },
-    { focusKey }
-  )
-  const read = (focusKey: string) => () => (step === 'done' ? openWork(focusKey) : navigate(readRoute(series, chapter.key, page, variant), { focusKey }))
+  const read = (focusKey: string) => () => navigate(goOnRoute(series, next), { focusKey })
   const action = { start: 'Start reading', resume: 'Resume reading', next: nextUpWords(next), done: 'All chapters' }[step]
   // Written straight to the element: a render per mouse move would make the book stutter.
   const lean = (event: PointerEvent<HTMLDivElement>) => {
@@ -104,7 +99,7 @@ export function Hero({ onAdd }: { onAdd: () => void }) {
       </div>
       {/* A work that was not started yet, or whose pages cannot be reached: the closed book. */}
       {book === null && (
-        <button type="button" className="book hero-cover" aria-label={`Open ${series.title}`} data-focus-key="hero-cover" onClick={() => openWork('hero-cover')} onPointerMove={tiltBook}>
+        <button type="button" className="book hero-cover" aria-label={`Open ${series.title}`} data-focus-key="hero-cover" onClick={() => navigate(workRoute(series), { focusKey: 'hero-cover' })} onPointerMove={tiltBook}>
           <span className="book-body" aria-hidden="true">
             <span className="book-pages" />
             <span className="book-spine" style={coverUrl ? { backgroundImage: `url("${coverUrl}")` } : undefined} />

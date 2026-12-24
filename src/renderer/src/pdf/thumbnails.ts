@@ -204,12 +204,12 @@ function firstCover({ customCovers }: Series): string | undefined {
 
 /**
  * The picture that stands for a work on its card: the cover of its first volume, in a
- * size that suits a card. Null while there is none, and for a novel without a cover.
+ * size that suits a card, or the one its site shows. Null while there is none, and for a book without a cover.
  */
 export function useWorkCover(series: Series, ref: RefObject<Element | null>): string | null {
   const cover = firstCover(series)
   const first = series.chapters[0]
-  const drawn = useThumbnail(series, cover || first?.kind === 'text' ? undefined : first, ref)
+  const drawn = useThumbnail(series, cover || (first?.kind === 'text' && !series.web) ? undefined : first, ref)
   // Decided when the card appears: a picture is not swapped under somebody's eyes.
   const [shrunk] = useState(() => (cover && known.has(smallCopy(cover)) ? cover : null))
   if (!cover) return drawn

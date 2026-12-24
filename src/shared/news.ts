@@ -45,6 +45,13 @@ export function withNews(series: Series, keys: readonly string[], now = Date.now
   return { ...series, newChapters: series.chapters.flatMap(({ key }) => (marked.has(key) ? [key] : [])), chaptersAt: now }
 }
 
+/** The series with a fresh list of chapters. Those that were not there before, under any name, are marked when they are news. */
+export function withChapters(series: Series, chapters: Chapter[], now = Date.now()): Series {
+  const known = new Set(series.chapters.flatMap(({ key, file }) => [key, file]))
+  const arrived = chapters.filter(({ key, file }) => !known.has(key) && !known.has(file))
+  return withNews({ ...series, chapters }, newsAmong(series, arrived, now), now)
+}
+
 /** The series without these marks: the chapters were opened, or marked as read. */
 export function withoutNews(series: Series, keys: ReadonlySet<string>): Series {
   if (!series.newChapters?.some((key) => keys.has(key))) return series

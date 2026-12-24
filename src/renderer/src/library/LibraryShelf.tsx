@@ -154,7 +154,7 @@ export function LibraryShelf({ onAdd }: { onAdd(): void }) {
           <button type="button" className="add-card" id="add" onClick={onAdd} data-focus-key="add">
             <span className="add-icon" aria-hidden="true">+</span>
             <strong>Add</strong>
-            <small>A folder of chapters: pictures, PDF, CBZ or ZIP</small>
+            <small>Folders, CBZ, CBR, PDF, or books</small>
           </button>
         )}
       </div>

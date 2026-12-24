@@ -17,7 +17,7 @@ import { showNotice, type NoticeAction } from '../components/Notices'
 import { presentError } from '../../../shared/errors'
 import { seriesVolumes, volumesWithoutCover, type Volume } from '../../../shared/volumes'
 import { betterKind, isNovel, kindFromPage, type KnownKind } from '../../../shared/kinds'
-import { newsAmong, newsAtTheEnd, withHonestNews, withNews, withoutNews } from '../../../shared/news'
+import { newsAtTheEnd, withChapters, withHonestNews, withNews, withoutNews } from '../../../shared/news'
 import { markChapters, unmarkChapters } from '../../../shared/marks'
 import { isShelved, lookupNumbers, lookupTitle, mergeWebChapters, nameFromUrl, sameChapters, type WebWorkInfo } from '../../../shared/web-series'
 import { setKnownThumbnails, setPageCountListener, clearFailedThumbnails } from '../pdf/thumbnails'
@@ -520,7 +520,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
           const bn = Number.isFinite(b.number) ? b.number : Number.POSITIVE_INFINITY
           return an - bn || a.file.localeCompare(b.file)
         })
-        return withNews({ ...current, chapters: merged }, newsAmong(current, additions))
+        return withChapters(current, merged)
       })
       clearFailedThumbnails()
       return additions.length
@@ -547,15 +547,13 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         markSeriesMissing(id, true)
         return { added: 0, removed: 0 }
       }
-      const known = new Set(before?.chapters.flatMap((c) => [c.key, c.file]) ?? [])
-      const arrived = scan.chapters.filter((chapter) => !known.has(chapter.key) && !known.has(chapter.file))
       const oldFiles = new Set(before?.chapters.map((c) => c.file) ?? [])
       const newFiles = new Set(scan.chapters.map((c) => c.file))
       const dropVariantNames = [
         ...(before?.editions ?? []).map((edition) => edition.name),
         ...(options?.dropVariantNames ?? [])
       ]
-      mapSeries(id, (series) => withNews({ ...series, chapters: mergeChapters(series.chapters, scan, { dropVariantNames }) }, newsAmong(series, arrived)))
+      mapSeries(id, (series) => withChapters(series, mergeChapters(series.chapters, scan, { dropVariantNames })))
       markSeriesMissing(id, false)
       clearFailedThumbnails()
       return {

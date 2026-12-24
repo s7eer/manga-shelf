@@ -41,7 +41,7 @@ describe('what comes next in a work', () => {
   })
 
   it('says so when nothing is left, and when there is nothing at all', () => {
-    expect(next(at('4', 12), ['1', '2', '3', '4'])).toEqual(['done', '4', 12])
+    expect(next(at('4', 12), ['1', '2', '3', '4'])).toEqual(['done', '4', 1])
     expect(next(undefined, ['4'])).toEqual(['done', '4', 1])
     expect(next(undefined, [], [])).toBeNull()
   })

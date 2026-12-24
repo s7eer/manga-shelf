@@ -8,7 +8,7 @@ export interface NextUp {
   chapter: Chapter
   page: number
   variant: string | null
-  /** start = nothing read yet; resume = in the middle of a chapter; next = the one after it; done = nothing is left. */
+  /** start = nothing read yet; resume = in the middle of a chapter; next = the one after it; done = nothing is left but the last one again. */
   step: 'start' | 'resume' | 'next' | 'done'
 }
 
@@ -27,16 +27,15 @@ function leftAtTheEnd(chapter: Chapter, place: Progress, read: ReadonlySet<strin
 /** `place` is where reading stopped, when it ever began. */
 export function nextUp({ chapters }: Work, place: Progress | undefined, read: ReadonlySet<string>): NextUp | null {
   if (!chapters.length) return null
-  const first = (chapter: Chapter, step: NextUp['step']): NextUp => ({ chapter, page: 1, variant: null, step })
+  const open = (chapter: Chapter, step: NextUp['step']): NextUp => ({ chapter, page: 1, variant: null, step })
   let at = place ? chapters.findIndex((chapter) => chapter.key === place.chapterKey) : -1
   if (place && at >= 0 && !leftAtTheEnd(chapters[at], place, read)) {
     return { chapter: chapters[at], page: place.page, variant: place.variant, step: 'resume' }
   }
   // Marked as read by hand, never opened here: go on after the furthest of them.
   if (at < 0) at = chapters.findLastIndex((chapter) => read.has(chapter.key))
-  if (at < 0) return first(chapters[0], 'start')
-  if (at < chapters.length - 1) return first(chapters[at + 1], 'next')
-  return { chapter: chapters[at], page: place?.chapterKey === chapters[at].key ? place.page : 1, variant: place?.variant ?? null, step: 'done' }
+  if (at < 0) return open(chapters[0], 'start')
+  return at < chapters.length - 1 ? open(chapters[at + 1], 'next') : open(chapters[at], 'done')
 }
 
 /** "chapter 12" inside a sentence; a name of its own ("Extra: Rain") stays as it is. */

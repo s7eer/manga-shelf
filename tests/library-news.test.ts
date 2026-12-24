@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { newsAmong, newsAtTheEnd, withHonestNews, withNews, withoutNews } from '../src/shared/news'
+import { newsAmong, newsAtTheEnd, withChapters, withHonestNews, withNews, withoutNews } from '../src/shared/news'
 import { markChapters, unmarkChapters } from '../src/shared/marks'
 import { emptyLibrary, type Chapter, type Library, type Series } from '../src/shared/types'
 
@@ -36,6 +36,13 @@ describe('which chapters are new', () => {
     expect('newChapters' in none).toBe(false)
     expect(withoutNews(none, new Set(['12']))).toBe(none)
     expect(withNews(marked, [], 6 * DAY)).toBe(marked)
+  })
+
+  it('knows a chapter again by its number or by its file', () => {
+    const old = series([chapter(1), chapter(2, { file: 'old name.cbz' })], { addedAt: 0 })
+    const renamed = [chapter(1, { key: '1~2' }), chapter(2, { file: 'new name.cbz' }), chapter(3)]
+    expect(withChapters(old, renamed, 5 * DAY)).toMatchObject({ newChapters: ['3'], chaptersAt: 5 * DAY })
+    expect(withChapters(old, renamed.slice(0, 2), 5 * DAY).newChapters).toBeUndefined()
   })
 
   it('counts on a site only what came after the last chapter that was known', () => {

@@ -3,12 +3,12 @@ import type { Library, Series } from '../../../shared/types'
 import { nextUp, placeWords, type NextUp } from '../../../shared/next-up'
 import { currentResume, readSet, useLibrary } from '../state/library'
 import { useNav } from '../state/nav'
-import { readRoute } from '../state/web-library'
 import { isShelved } from '../../../shared/web-series'
 import { useVolumeCover } from '../pdf/thumbnails'
 import { volumesOf } from '../state/library'
 import { Hero } from '../home/Hero'
 import { LibraryShelf } from '../library/LibraryShelf'
+import { goOnRoute } from '../library/work-route'
 import { FollowingStrip } from '../components/FollowingStrip'
 import { SeriesTitle } from '../components/common'
 
@@ -34,10 +34,7 @@ function RecentItem({ series, next }: RecentEntry) {
   const { removeSeries } = useLibrary()
   const ref = useRef<HTMLButtonElement>(null)
   const coverUrl = useVolumeCover(series, volumesOf(series)[0], ref)
-  const open = () => navigate(
-    readRoute(series, next.chapter.key, next.page, next.variant),
-    { focusKey: `recent-${series.id}` }
-  )
+  const open = () => navigate(goOnRoute(series, next), { focusKey: `recent-${series.id}` })
   return (
     <div className="recent-entry">
     <button
