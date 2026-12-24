@@ -70,6 +70,21 @@ describe('library store durability', () => {
     }
   })
 
+  it('writes atomically and keeps the previous copy as .bak', async () => {    const directory = temporaryDirectory()
+    try {
+      const store = new LibraryStore(directory)
+      await store.save(libraryWith('First', 3))
+      await store.save(libraryWith('Second', 7))
+
+      expect(readLibrary(store.file).series[0].title).toBe('Second')
+      expect(readLibrary(store.file).progress.s1.page).toBe(7)
+      expect(readLibrary(`${store.file}.bak`).series[0].title).toBe('First')
+      expect(readdirSync(directory).some((name) => name.endsWith('.tmp'))).toBe(false)
+    } finally {
+      rmSync(directory, { recursive: true, force: true })
+    }
+  })
+
   it('keeps what a work is, when chapters last arrived and what AniList says of it, and drops what it does not know', async () => {
     const directory = temporaryDirectory()
     try {
@@ -85,21 +100,6 @@ describe('library store durability', () => {
       await store.save(strange)
       const loaded = store.load().library.series[0]
       for (const field of ['workKind', 'chaptersAt', 'askedEarlier', 'surprise']) expect(field in loaded).toBe(false)
-    } finally {
-      rmSync(directory, { recursive: true, force: true })
-    }
-  })
-
-  it('writes atomically and keeps the previous copy as .bak', async () => {    const directory = temporaryDirectory()
-    try {
-      const store = new LibraryStore(directory)
-      await store.save(libraryWith('First', 3))
-      await store.save(libraryWith('Second', 7))
-
-      expect(readLibrary(store.file).series[0].title).toBe('Second')
-      expect(readLibrary(store.file).progress.s1.page).toBe(7)
-      expect(readLibrary(`${store.file}.bak`).series[0].title).toBe('First')
-      expect(readdirSync(directory).some((name) => name.endsWith('.tmp'))).toBe(false)
     } finally {
       rmSync(directory, { recursive: true, force: true })
     }
