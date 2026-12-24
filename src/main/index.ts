@@ -1615,9 +1615,10 @@ if (!hasInstanceLock) {
         timeoutMs: envNumber('MANGA_SHELF_SOURCES_TIMEOUT_MS', 20_000)
       }
       sourceService = new SourceService({ connectors: createSourceConnectors(siteOptions) })
+      const tell = (channel: string) => (news: unknown): void => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, news) }
       registerWebPictures(ipcMain, {
         userData, service: sourceService, backoffMs: siteOptions.backoffMs,
-        tellSize: (size) => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('sources:picture-size', size) }
+        tellSize: tell('sources:picture-size'), tellPages: tell('sources:pages-changed')
       })
       siteManager = new SiteManager({
         file: join(userData, 'sites.json'),

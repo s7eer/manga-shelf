@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { SourceChapter, SourceId, SourceMangaDetails } from '../../../shared/sources'
 import { hasBackend } from '../state/library'
+import { useNewerPages } from './newer-pages'
 import { pagesAhead } from './chapter-ahead'
 
 export interface WebChapterState {
@@ -47,7 +48,7 @@ export function useWebChapter(sourceId: SourceId, chapterUrl: string): WebChapte
   // A chapter that was fetched ahead is there in the first frame.
   const current = images?.url === chapterUrl ? images.list : attempt === 0 ? pagesAhead(chapterUrl) : null
   return {
-    images: current,
+    images: useNewerPages(chapterUrl, current),
     error: error?.url === chapterUrl ? error.message : null,
     loading: loading || (!current && error?.url !== chapterUrl),
     retry
