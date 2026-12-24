@@ -203,6 +203,8 @@ export interface ScanResult {
   suggestedKind?: WorkKind
   /** Files in the folder that look like chapters or books but cannot be opened, by name. */
   skipped?: string[]
+  /** How many folders inside were not looked at, because there are too many. */
+  beyond?: number
   /** Made of single files: their folder holds other things too, so it is never scanned as a whole. */
   loose?: boolean
   /** Covers taken out of books and stored already: volume number → file name (as Series.customCovers). */

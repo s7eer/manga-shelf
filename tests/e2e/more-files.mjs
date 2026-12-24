@@ -293,21 +293,39 @@ said = await rescan('Overlord')
 overlord = seriesNamed(library(), 'Overlord')
 ok(overlord.chapters.length === 10 && overlord.volumeMap.join() === '3,4,3' && overlord.chapters.map((c) => c.number).join() === '1,2,3,4,5,6,7,8,9,10', `a longer second book: its new chapter stands in its place (${said}; ${overlord.volumeMap}; ${overlord.chapters.map((c) => c.number).join()})`)
 ok(keysBefore.every((key) => overlord.chapters.some((c) => c.key === key)), 'and every chapter is known by the key it had')
-// The whole folder is a work of its own. When something changes in it, the chosen books beside it stay as they are.
+// The folder they lie in holds two novels, and the library has both already.
 await setEnv('MANGA_SHELF_PICK', BOOKS)
+await openAdd()
+await page.click('[data-testid=choose-folder]')
+await page.waitForSelector('#add-dialog .dialog-error')
+ok(/already in your library/.test(await page.textContent('#add-dialog .dialog-error')), `a folder with books of two novels is no novel of its own: ${await page.textContent('#add-dialog .dialog-error')}`)
+await page.keyboard.press('Escape')
+
+// ---- a novel in a folder of its own: when something changes in it, a book chosen from it alone stays as it is
+const HARBOUR = join(BASE, 'The Harbour')
+for (const volume of [1, 2]) put(join(HARBOUR, `The Harbour v0${volume}.epub`), novel(volume))
+put(join(HARBOUR, 'scrap.txt'), 'A few words that belong to nothing.')
+await setEnv('MANGA_SHELF_PICK_FILES', join(HARBOUR, 'The Harbour v01.epub'))
+await openAdd()
+await page.click('[data-testid=choose-files]')
+await page.waitForSelector('[data-testid=scan-summary]')
+await page.fill('input[name=title]', 'Only the first')
+await page.click('#add-dialog button[type=submit]')
+await waitLibrary((l) => !!seriesNamed(l, 'Only the first'), 'the single book')
+await setEnv('MANGA_SHELF_PICK', HARBOUR)
 await openAdd()
 await page.click('[data-testid=choose-folder]')
 await page.waitForSelector('[data-testid=scan-summary]')
 // A short text without a number is taken for a note beside the books, and named.
-ok(await page.textContent('[data-testid=scan-skipped]') === '1 file left out: طريق الفضة.txt.', `what is left out is named: "${await page.textContent('[data-testid=scan-skipped]').catch(() => '')}"`)
+ok(await page.textContent('[data-testid=scan-skipped]') === '1 file left out: scrap.txt.', `what is left out is named: "${await page.textContent('[data-testid=scan-skipped]').catch(() => '')}"`)
 await page.fill('input[name=title]', 'The whole folder')
 await page.click('#add-dialog button[type=submit]')
 lib = await waitLibrary((l) => !!seriesNamed(l, 'The whole folder'), 'the folder of books')
 const inFolder = seriesNamed(lib, 'The whole folder').chapters.length
-put(join(BOOKS, 'New Story.txt'), [1, 2].map((n) => `Chapter ${n}\n\n${'Some more words for this story. '.repeat(60)}\n\n`).join(''))
+put(join(HARBOUR, 'The Harbour v03.txt'), [1, 2].map((n) => `Chapter ${n}\n\n${'Some more words for this story. '.repeat(60)}\n\n`).join(''))
 lib = await waitLibrary((l) => seriesNamed(l, 'The whole folder').chapters.length === inFolder + 2, 'the new book in the folder')
 await page.waitForTimeout(700)
-ok(inFolder === 10 && seriesNamed(library(), 'The whole folder').chapters.length === 12 && chaptersOf('Overlord').length === 10, `a new book in the folder reaches the work of the folder (${inFolder} then ${seriesNamed(library(), 'The whole folder').chapters.length}), not the books chosen from it (${chaptersOf('Overlord').length})`)
+ok(inFolder === 6 && seriesNamed(library(), 'The whole folder').chapters.length === 8 && chaptersOf('Only the first').length === 3, `a new book in the folder reaches the work of the folder (${inFolder} then ${seriesNamed(library(), 'The whole folder').chapters.length}), not the book chosen from it (${chaptersOf('Only the first').length})`)
 
 // ---- a novel with a text file for each chapter
 const TALE = join(BASE, 'Night Tale')
@@ -320,25 +338,86 @@ await page.click('#add-dialog button[type=submit]')
 lib = await waitLibrary((l) => !!seriesNamed(l, 'Night Tale'), 'the novel in single files')
 ok(seriesNamed(lib, 'Night Tale').chapters.map((c) => c.label).join() === 'Prologue,Chapter 1,Chapter 2,Chapter 10' && !seriesNamed(lib, 'Night Tale').volumeMap, `a text file for each chapter is one novel in order: ${seriesNamed(lib, 'Night Tale').chapters.map((c) => c.label).join()}`)
 
-// ---- a folder with many series
+// ---- a folder with many series, and other things beside them: a bill, a one-shot, a second season, a series in the folder of a site
 const MANY = join(BASE, 'many')
-for (const name of ['Alpha', 'Beta', 'Gamma']) for (const n of [1, 2]) put(join(MANY, name, `ch${n}.cbz`), makeZip(pages(['1.png'], [BLUE])))
+for (const name of ['Alpha', 'Beta', 'Gamma', 'One Punch S2', 'MangaDex (EN)/Delta', 'قاتل الشياطين']) for (const n of [1, 2]) put(join(MANY, name, `Chapter ${n}.cbz`), makeZip(pages(['1.png'], [BLUE])))
+put(join(MANY, 'invoice.pdf'), '%PDF-1.4 not a manga')
+put(join(MANY, 'Look Back', '1.png'), makePng(400, 600, GOLD))
 await page.evaluate(() => window.mangaShelf.setAutoLookupOnline(false))
 await setEnv('MANGA_SHELF_PICK', MANY)
 await openAdd()
 await page.click('[data-testid=choose-folder]')
 await page.waitForSelector('[data-testid=works-found]')
-ok(await page.textContent('[data-testid=works-found]') === '3 works found', `a folder of series offers each of them: ${await page.textContent('[data-testid=works-found]')}`)
-await page.locator('.add-works .check', { hasText: 'Beta' }).locator('input').uncheck()
+const offered = (await page.locator('.add-works bdi').allTextContents()).sort().join(', ')
+ok(await page.textContent('[data-testid=works-found]') === '8 works found' && offered === 'Alpha, Beta, Delta, Gamma, Look Back, One Punch S2, invoice, قاتل الشياطين', `a folder of series offers each of them, whatever lies beside them: ${offered}`)
+for (const name of ['Beta', 'invoice', 'قاتل الشياطين', 'One Punch S2']) await page.locator('.add-works .check', { hasText: name }).locator('input').uncheck()
 await shot(page, 'more-files-add-several')
+/** From the check mark to the first letter of the name. */
+const gap = (name) => page.locator('.add-works .check', { hasText: name }).evaluate((label) => {
+  const range = document.createRange()
+  range.selectNodeContents(label.querySelector('bdi'))
+  return Math.round(range.getBoundingClientRect().left - label.querySelector('input').getBoundingClientRect().right)
+})
+ok(Math.abs(await gap('قاتل الشياطين') - await gap('Alpha')) <= 2, `an Arabic name stands beside its check mark like the others (${await gap('قاتل الشياطين')} and ${await gap('Alpha')} px)`)
 await size(1100, 700)
 await page.waitForTimeout(300)
 await shot(page, 'more-files-add-several-small')
-ok((await page.textContent('#add-dialog button[type=submit]')).trim() === 'Add 2 works', 'the button says how many')
+ok((await page.textContent('#add-dialog button[type=submit]')).trim() === 'Add 4 works', 'the button says how many')
 await page.click('#add-dialog button[type=submit]')
-lib = await waitLibrary((l) => !!seriesNamed(l, 'Alpha') && !!seriesNamed(l, 'Gamma'), 'two of the three')
-ok(!!seriesNamed(lib, 'Alpha') && !!seriesNamed(lib, 'Gamma') && !seriesNamed(lib, 'Beta'), 'the chosen ones are added, the other is not')
+lib = await waitLibrary((l) => ['Alpha', 'Gamma', 'Delta', 'Look Back'].every((name) => seriesNamed(l, name)), 'four of the eight')
+ok(['Alpha', 'Gamma', 'Delta', 'Look Back'].every((name) => seriesNamed(lib, name)) && !['Beta', 'invoice', 'One Punch S2', 'many'].some((name) => seriesNamed(lib, name)), 'the chosen ones are added, the others are not')
+ok(seriesNamed(lib, 'Alpha').chapters.every((c) => !c.variants.length) && seriesNamed(lib, 'Delta').rootPath === join(MANY, 'MangaDex (EN)', 'Delta'), 'each has only its own chapters')
+await goHome(page)
+await page.waitForSelector('.series-card:has-text("Look Back") .cover-art', { timeout: 10000 }).catch(() => {})
+ok(await page.locator('.series-card', { hasText: 'Look Back' }).locator('.cover-art').count() === 1, 'a one-shot whose folder is the work itself has its cover at once')
 await size(1600, 1000)
+
+// ---- the same series from another folder: known chapters get another version, new ones join, and it can be undone
+const OTHER = join(BASE, 'old pc', 'Alpha')
+for (const n of [1, 2, 3]) put(join(OTHER, `Alpha - 00${n}.cbz`), makeZip(pages(['1.png'], [RED])))
+await setEnv('MANGA_SHELF_PICK', OTHER)
+await openAdd()
+await page.click('[data-testid=choose-folder]')
+await page.waitForSelector('[data-testid=add-twin]')
+await page.click('#add-dialog button[type=submit]')
+lib = await waitLibrary((l) => seriesNamed(l, 'Alpha').chapters.length === 3, 'the third chapter')
+ok(seriesNamed(lib, 'Alpha').chapters.map((c) => `${c.label} +${c.variants.length}`).join() === 'Chapter 1 +1,Chapter 2 +1,Chapter 3 +0', `no chapter stands in the list twice: ${seriesNamed(lib, 'Alpha').chapters.map((c) => `${c.label} +${c.variants.length}`).join()}`)
+const told = await page.locator('[data-testid=notice]').last()
+ok(/1 chapter and 2 extra versions added to Alpha/.test(await told.textContent()), `the notice says what came in: ${await told.textContent()}`)
+await shot(page, 'more-files-joined')
+await told.getByRole('button', { name: 'Undo' }).click()
+lib = await waitLibrary((l) => seriesNamed(l, 'Alpha').chapters.length === 2, 'Undo')
+ok(seriesNamed(lib, 'Alpha').chapters.map((c) => `${c.file} +${c.variants.length}`).join() === 'Chapter 1.cbz +0,Chapter 2.cbz +0', `Undo takes them out again: ${seriesNamed(lib, 'Alpha').chapters.map((c) => `${c.file} +${c.variants.length}`).join()}`)
+
+// ---- files that are left out are named, also when another one is in the library already
+put(join(OTHER, 'Alpha - 004.mobi'), 'x')
+put(join(OTHER, 'Omega - 001.cbz'), makeZip(pages(['1.png'], [RED])))
+await setEnv('MANGA_SHELF_PICK_FILES', [join(MANY, 'Alpha', 'Chapter 1.cbz'), join(OTHER, 'Omega - 001.cbz'), join(OTHER, 'Alpha - 004.mobi')].join('|'))
+await openAdd()
+await page.click('[data-testid=choose-files]')
+await page.waitForSelector('[data-testid=scan-summary]')
+ok(await page.textContent('[data-testid=scan-skipped]').catch(() => '') === '1 file left out: Alpha - 004.mobi.' && await page.inputValue('input[name=title]') === 'Omega', `of three files one is there, one is new and one is named: "${await page.textContent('[data-testid=scan-skipped]').catch(() => '')}"`)
+await page.keyboard.press('Escape')
+
+// ---- a comic dropped on the large cover of a series is added; a picture is still its cover
+await goHome(page)
+await page.locator('.series-card', { hasText: 'Alpha' }).first().click()
+await page.waitForSelector('.book.is-chosen')
+await page.waitForTimeout(900)
+const dropOnCover = async (path) => {
+  const box = await page.locator('.book.is-chosen').boundingBox()
+  const at = (type) => cdp.send('Input.dispatchDragEvent', { type, x: Math.round(box.x + box.width / 2), y: Math.round(box.y + box.height / 2), data: { items: [], files: [path], dragOperationsMask: 1 } })
+  await at('dragEnter'); await at('dragOver'); await page.waitForTimeout(200); await at('drop')
+}
+await dropOnCover(join(OTHER, 'Omega - 001.cbz'))
+await page.waitForSelector('[data-testid=scan-summary]', { timeout: 8000 }).catch(() => {})
+ok(await page.locator('#add-dialog[open]').count() === 1 && await page.inputValue('input[name=title]').catch(() => '') === 'Omega', 'a comic dropped on a cover opens the dialog that adds it')
+await page.keyboard.press('Escape')
+put(join(BASE, 'art.png'), makePng(300, 450, GREEN))
+await page.waitForTimeout(300)
+await dropOnCover(join(BASE, 'art.png'))
+lib = await waitLibrary((l) => !!seriesNamed(l, 'Alpha').customCovers?.['1'], 'the dropped cover')
+ok(!!seriesNamed(lib, 'Alpha').customCovers?.['1'] && await page.locator('#add-dialog[open]').count() === 0, 'a picture dropped there becomes the cover')
 
 // ---- auto-import: folders of the new kinds come in by themselves, and one more book joins its novel
 await openSettings(page, 'library')
@@ -362,14 +441,21 @@ const one = (color) => makeZip(pages(['1.png', '2.png'], [color, GOLD]))
 for (const n of [1, 2, 3]) put(join(DOWNLOADS, 'هجوم العمالقة', `الفصل ${n}`, '001.png'), makePng(300, 450, RED))
 for (const season of [1, 2]) for (const n of [1, 2]) put(join(DOWNLOADS, 'Tower', `S${season} - Episode ${n}.cbz`), one(BLUE))
 put(join(DOWNLOADS, 'Tower', 'Side Story.cbz'), one(GREEN))
-put(join(DOWNLOADS, 'invoice #12.pdf'), '%PDF-1.4 not a manga')
+for (const name of ['invoice #12.pdf', 'Homework 03.pdf', 'Homework 04.pdf', 'EE330 HW 01.pdf', 'EE330 Chapter 3.pdf', 'Lecture 05.pdf', 'scan_0001.pdf', 'Slides/Lecture 01.pdf', 'Slides/Signals - 03.pdf']) put(join(DOWNLOADS, name), '%PDF-1.4 not a manga')
+put(join(DOWNLOADS, 'backup-001.zip'), makeZip(pages(['1.png'], [RED])))
+// Gamma is in the library: then a title and a number are enough.
+put(join(DOWNLOADS, 'Gamma - 3.zip'), makeZip(pages(['1.png'], [RED])))
 await setEnv('MANGA_SHELF_PICK_DOWNLOAD', DOWNLOADS)
 await openSettings(page, 'library')
 await page.click('[data-testid=choose-download-folder]')
 lib = await waitLibrary((l) => seriesNamed(l, 'هجوم العمالقة')?.chapters.length === 3 && seriesNamed(l, 'Tower')?.chapters.length === 5, 'the downloads', 30000)
 ok(seriesNamed(lib, 'هجوم العمالقة')?.chapters.map((c) => c.label).join() === 'Chapter 1,Chapter 2,Chapter 3', 'chapters with Arabic names come in from a download folder')
 ok(seriesNamed(lib, 'Tower')?.chapters.map((c) => c.label).join() === 'Season 1 Chapter 1,Season 1 Chapter 2,Season 2 Chapter 1,Season 2 Chapter 2,Side Story', `both seasons and the side story: ${seriesNamed(lib, 'Tower')?.chapters.map((c) => c.label).join()}`)
-ok(!lib.series.some((s) => /invoice/.test(s.title)), 'a bill in the same folder is not taken for a manga')
+await page.waitForTimeout(2500)
+const strange = library().series.filter((s) => s.rootPath.startsWith(DOWNLOADS) && !['هجوم العمالقة', 'Tower'].includes(s.title)).map((s) => s.title)
+ok(!strange.length, `bills, homework, slides and a backup in the same folder are not taken for manga (${strange.join() || 'none'})`)
+lib = await waitLibrary((l) => seriesNamed(l, 'Gamma')?.chapters.length === 3, 'the loose chapter of Gamma')
+ok(seriesNamed(lib, 'Gamma').chapters.map((c) => c.label).join() === 'Chapter 1,Chapter 2,Chapter 3', `a loose file joins the series of its name: ${seriesNamed(lib, 'Gamma').chapters.map((c) => c.label).join()}`)
 put(join(DOWNLOADS, 'Tower', 'S2 - Episode 3.cbr'), makeRar5(pages(['1.png'], [RED], { packed: true })))
 lib = await waitLibrary((l) => seriesNamed(l, 'Tower')?.chapters.length === 6, 'the new chapter')
 ok(seriesNamed(lib, 'Tower')?.chapters[4]?.number === 3 && seriesNamed(lib, 'Tower').chapters.length === 6, `a new CBR joins its season: ${seriesNamed(lib, 'Tower')?.chapters.map((c) => c.label).join()}`)
@@ -393,17 +479,23 @@ await again.app.close()
 // ---- an old library: the keys stay, the numbers become right
 const OLD = join(BASE, 'old', 'Mob Psycho 100')
 for (const n of [1, 2, 3]) put(join(OLD, `Mob Psycho 100 - 00${n}.cbz`), one(RED))
+// "2 Agent 47" is chapter 2, as 1.9.3 read it, also after a new chapter came in.
+const TRAIN = join(BASE, 'old', 'Night Train')
+const stops = ['1 Departure.cbz', '2 Agent 47.cbz', '3 Room 101.cbz', '4 The End of the Line - Incomplete.cbz']
+for (const name of stops) put(join(TRAIN, name), one(GOLD))
 const OLD_USER = join(BASE, 'old-userdata')
 mkdirSync(OLD_USER, { recursive: true })
 const chapter = (key, n, label) => ({ key, number: 100, label, file: `Mob Psycho 100 - 00${n}.cbz`, kind: 'zip', variants: [], pageCount: 2, widePages: [] })
 writeFileSync(join(OLD_USER, 'library.json'), JSON.stringify({
   version: 1,
-  series: [{ id: 'mob-1', title: 'Mob Psycho 100', rootPath: OLD, volumeMap: null, spreadOffset: false, readingDirection: 'rtl', addedAt: 1, chapters: [chapter('100', 1, 'Chapter 100'), chapter('Mob Psycho 100 - 002', 2, 'Mob Psycho 100 - 002')] }],
+  series: [{ id: 'mob-1', title: 'Mob Psycho 100', rootPath: OLD, volumeMap: null, spreadOffset: false, readingDirection: 'rtl', addedAt: 1, chapters: [chapter('100', 1, 'Chapter 100'), chapter('Mob Psycho 100 - 002', 2, 'Mob Psycho 100 - 002')] },
+    { id: 'train-1', title: 'Night Train', rootPath: TRAIN, volumeMap: null, spreadOffset: false, readingDirection: 'rtl', addedAt: 2, chapters: stops.map((file, index) => ({ key: String(index + 1), number: index + 1, label: `Chapter ${index + 1}`, file, kind: 'zip', variants: [], pageCount: 2, widePages: [] })) }],
   progress: { 'mob-1': { chapterKey: 'Mob Psycho 100 - 002', page: 2, variant: null, updatedAt: 5 } }, read: { 'mob-1': ['100'] }, bookmarks: {}, readerPrefs: { mode: 'spread', fit: 'height', zoom: 1 }, followed: []
 }))
 const old = await launchApp({ userData: OLD_USER })
 await old.page.waitForSelector('.series-card')
-await old.page.click('.series-card')
+put(join(TRAIN, '5 Home.cbz'), one(GOLD))
+await old.page.locator('.series-card', { hasText: 'Mob Psycho 100' }).first().click()
 await old.page.click('[data-focus-key=series-settings]')
 await old.page.click('[data-testid=rescan-series]')
 const end = Date.now() + 15000
@@ -411,4 +503,8 @@ let kept = null
 while (Date.now() < end) { kept = JSON.parse(readFileSync(join(OLD_USER, 'library.json'), 'utf8')); if (kept.series[0].chapters.length === 3) break; await sleep(200) }
 ok(kept.series[0].chapters.map((c) => `${c.key}=${c.number}`).join() === '100=1,Mob Psycho 100 - 002=2,3=3', `keys of an old library stay, their numbers are read right: ${kept.series[0].chapters.map((c) => `${c.key}=${c.number}`).join()}`)
 ok(kept.progress['mob-1']?.chapterKey === 'Mob Psycho 100 - 002' && kept.progress['mob-1'].page === 2 && kept.read['mob-1']?.join() === '100', 'the reading place and the read mark are where they were')
+const trainEnd = Date.now() + 15000
+let train = null
+while (Date.now() < trainEnd) { train = JSON.parse(readFileSync(join(OLD_USER, 'library.json'), 'utf8')).series.find((item) => item.id === 'train-1'); if (train.chapters.length === 5) break; await sleep(200) }
+ok(train.chapters.map((c) => `${c.key}=${c.number} ${c.file}`).join(' | ') === [...stops, '5 Home.cbz'].map((file, index) => `${index + 1}=${index + 1} ${file}`).join(' | '), `titles with numbers in them keep their order when a chapter comes in: ${train.chapters.map((c) => `${c.key}=${c.number}`).join()}`)
 await old.app.close()

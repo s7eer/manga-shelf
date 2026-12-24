@@ -6,6 +6,7 @@ import { scanChosen } from '../src/main/add-files'
 import { scanDownloadFolder } from '../src/main/download-scan'
 import { scanFolder } from '../src/main/scanner'
 import type { ScannedChapter } from '../src/shared/types'
+import { lookupTitle } from '../src/shared/web-series'
 
 /** What a person gets who chooses the folder in which all their manga lie, or one series sorted in folders of its own. */
 
@@ -19,7 +20,7 @@ function lay(name: string, files: string[]): string {
   for (const file of files.flatMap((entry) => (entry.endsWith('/') ? [`${entry}001.jpg`, `${entry}002.jpg`] : [entry]))) {
     const path = join(at, file)
     mkdirSync(dirname(path), { recursive: true })
-    writeFileSync(path, /\.txt$/.test(file) ? 'words and words '.repeat(400) : 'x')
+    writeFileSync(path, /\.txt$/.test(file) ? 'words and words '.repeat(/credits/.test(file) ? 20 : 1400) : 'x')
   }
   return at
 }
@@ -48,6 +49,7 @@ describe('a folder with many series offers each one', () => {
     ['two one-shots', ['Look Back/', 'Goodbye Eri.cbz'], { 'Look Back': 1, 'Goodbye Eri': 1 }],
     ['volumes of another manga', ['Akira v01.cbz', 'Akira v02.cbz'], { Akira: 2 }],
     ['a novel', ['Some Novel.txt'], { 'Some Novel': 1 }],
+    ['a novel, a one-shot and a word from its makers', ['Some Novel.txt', 'Look Back/', 'credits.txt'], { 'Some Novel': 1, 'Look Back': 1 }],
     ['a second season', three('One Punch Man S2'), { 'One Punch Man S2': 3 }],
     ['both seasons', [...three('One Punch Man S1'), ...three('One Punch Man S2')], { 'One Punch Man S1': 3, 'One Punch Man S2': 3 }],
     ['a name with a volume', three('Berserk Deluxe Vol 1'), { 'Berserk Deluxe Vol 1': 3 }],
@@ -82,6 +84,24 @@ describe('a folder with many series offers each one', () => {
     expect(scan.chapters[0].file).toBe('Chapter 1.cbz')
   })
 
+  it('in the order of their names, wherever they lie', async () => {
+    const scans = await scanChosen([lay('Manga', ['Look Back/', 'Zatch.cbz', ...three('MangaDex (EN)/One Piece'), ...three('Naruto'), ...three('Berserk/English'), ...three('Berserk/Arabic')])], noCovers)
+    expect(scans.map((scan) => scan.folderName)).toEqual(['Berserk (Arabic)', 'Berserk (English)', 'Look Back', 'Naruto', 'One Piece', 'Zatch'])
+  })
+
+  it('and never calls a work by a language or a form', async () => {
+    expect(await counts(lay('Berserk', [...three('English'), ...three('Arabic'), ...three('Raw')]))).toEqual({ 'Berserk (English)': 3, 'Berserk (Arabic)': 3, 'Berserk (Raw)': 3 })
+    expect(await counts(lay('Manga', [...three('Berserk/عربي'), ...three('Berserk/English'), ...three('Naruto')]))).toEqual({ 'Berserk (عربي)': 3, 'Berserk (English)': 3, Naruto: 3 })
+    expect(await counts(lay('Overlord', [...three('Manga'), 'Light Novel/Overlord v01.txt', 'Light Novel/Overlord v02.txt']))).toEqual({ 'Overlord (Manga)': 3, Overlord: 2 })
+    expect(await counts(lay('Stuff', ['Novels/Overlord v01.txt', 'Novels/Dune.txt', ...three('Manga/Naruto'), ...three('Manga/Bleach')]))).toEqual({ Overlord: 1, Dune: 1, Naruto: 3, Bleach: 3 })
+    expect(['Berserk (Arabic)', 'Berserk (1989)', 'Overlord (Light Novel)'].map((title) => lookupTitle({ title }))).toEqual(['Berserk', 'Berserk (1989)', 'Overlord'])
+  })
+
+  it('says how many it did not look at', async () => {
+    const scans = await scanChosen([lay('Drive', range(1, 1003).map((n) => `Series ${'abcdefghij'[n % 10]}${n}/Chapter 1.cbz`))], noCovers)
+    expect([scans.filter((scan) => scan.chapters.length).length, scans[0].beyond]).toEqual([1000, 3])
+  })
+
   it('reads them the same way in a linked download folder', async () => {
     const at = lay('Downloads', [...shelf, ...three('MangaDex (EN)/Berserk'), ...three('One Punch Man S2'), 'invoice.pdf'])
     const groups = await scanDownloadFolder(at, 'series')
@@ -99,7 +119,7 @@ describe('a folder of books', () => {
     expect(await counts(lay('Overlord', ['Overlord v01.txt', 'Overlord v02.txt', 'Side Story.txt']))).toEqual({ Overlord: 3 })
     expect(await counts(lay('Overlord', ['01 The Undead King.txt', '02 The Dark Warrior.txt']))).toEqual({ Overlord: 2 })
     expect(await counts(lay('My Novel', ['Prologue.txt', 'Chapter 1.txt', 'Chapter 2.txt', 'The End.txt']))).toEqual({ 'My Novel': 4 })
-    expect(await counts(lay('Light novels', ['Overlord v01.txt', 'Overlord v02.txt']))).toEqual({ 'Light novels': 2 })
+    expect(await counts(lay('Light novels', ['Overlord v01.txt', 'Overlord v02.txt']))).toEqual({ Overlord: 2 })
   })
 
   it('keeps a book beside its cover, as Calibre lays them down', async () => {
@@ -117,9 +137,19 @@ describe('a folder of books', () => {
 describe('volumes of several manga side by side', () => {
   it('are works by their titles; files that only have names are chapters of one', async () => {
     expect(await counts(lay('Volumes', ['Naruto v01.cbz', 'Naruto v02.cbz', 'Bleach v01.cbz', 'Akira v01.cbz']))).toEqual({ Naruto: 2, Bleach: 1, Akira: 1 })
+    expect(await counts(lay('Telegram', ['Naruto - Chapter 700.pdf', 'Bleach - Chapter 1.pdf', 'Bleach - Chapter 2.pdf']))).toEqual({ Naruto: 1, Bleach: 2 })
     expect(await counts(lay('Oneshots', ['Look Back.cbz', 'Goodbye Eri.cbz', 'Fire Punch v01.cbz']))).toEqual({ Oneshots: 3 })
+    expect(await counts(lay('Kaisen', ['JJK - Chapter 1.cbz', 'Jujutsu Kaisen - Chapter 2.cbz', 'JJK - Chapter 3.cbz']))).toEqual({ Kaisen: 3 })
     expect(await counts(lay('Naruto', ['Naruto v01.cbz', 'Naruto v02.cbz', 'Naruto Gaiden v01.cbz']))).toEqual({ Naruto: 3 })
     expect(await counts(lay('Spy x Family', ['Mission 1.cbz', 'Mission 2.cbz', 'Short Mission 1.cbz']))).toEqual({ 'Spy x Family': 3 })
+  })
+})
+
+describe('a short folder beside a long series', () => {
+  it('is an edition when it is called like one, and a story of its own when not', async () => {
+    const long = range(1, 60).map((n) => `Chapter ${n}.cbz`)
+    const scans = await scanChosen([lay('One Piece', [...long, ...three('Digital Colored Comics'), ...three('Episode A')])], noCovers)
+    expect(scans.map((scan) => [scan.folderName, scan.chapters.length, scan.chapters.flatMap((chapter) => chapter.variants).length])).toEqual([['One Piece', 60, 3], ['Episode A', 3, 0]])
   })
 })
 
@@ -139,6 +169,7 @@ describe('one series sorted in folders stays one series', () => {
   const same = (count: number): string[] => range(1, count).map((n) => `Chapter ${n}`)
   it.each<[string, string, string[], string[]]>([
     ['volumes', 'Berserk', ['Volume 1/Chapter 1.cbz', 'Volume 1/Chapter 2.cbz', 'Volume 2/Chapter 3.cbz'], same(3)],
+    ['volumes with chapters that only have names', 'Berserk', ['Volume 1/The Brand.cbz', 'Volume 1/Chapter 1.cbz', 'Volume 2/Astra.cbz'], ['Chapter 1', 'The Brand', 'Astra']],
     ['volumes with the name in front', 'Berserk (1989)', ['Berserk v01/Chapter 1.cbz', 'Berserk v02/Chapter 2.cbz'], same(2)],
     ['volumes of a work in a folder of another name', 'New folder', ['Berserk v01/Chapter 1.cbz', 'Berserk v02/Chapter 2.cbz'], same(2)],
     ['a single volume', 'Berserk', ['Berserk v01/Chapter 1.cbz', 'Berserk v01/Chapter 2.cbz'], same(2)],

@@ -5,10 +5,12 @@ import type { Chapter, Series } from '../src/shared/types'
 import { numbersTell, seriesVolumes } from '../src/shared/volumes'
 
 type Applied = { volumeMap?: number[]; volumeMapSource?: string; volumesByNumber?: boolean; covers?: Record<string, string> }
-type Look = (id: string, context: { getSeries(): Series; applyOnlineInfo(id: string, info: Applied): () => void; learnKind(): void }, options?: { volumesOnly: boolean }) => Promise<{ volumeMap: number[] | null }>
-/** It speaks to the window, and tests are type-checked without one: the name is not followed. */
-const PIPELINE: string = '../src/renderer/src/state/online-pipeline'
+interface Looked { volumeMap: number[] | null; reviewCode: string | null }
+type Look = (id: string, context: { getSeries(): Series; applyOnlineInfo(id: string, info: Applied): () => void; learnKind(): void }, options?: { volumesOnly: boolean }) => Promise<Looked>
+/** They speak to the window, and tests are type-checked without one: the names are not followed. */
+const [PIPELINE, CHECKS]: string[] = ['../src/renderer/src/state/online-pipeline', '../src/renderer/src/state/volume-checks']
 const { runSeriesOnline } = await import(PIPELINE) as { runSeriesOnline: Look }
+const { wasAnswered } = await import(CHECKS) as { wasAnswered(result: Looked): boolean }
 
 const chapter = (number: number, label = `Chapter ${number}`): Chapter => ({ key: String(number), number, label, file: `${number}.cbz`, variants: [] })
 const range = (from: number, to: number): Chapter[] => Array.from({ length: to - from + 1 }, (_, index) => chapter(from + index))
@@ -137,6 +139,19 @@ describe('looking the volumes up again', () => {
       const alone = await look(work(range(1, 30), { title: 'Unlisted', volumeMap: [3], volumeMapSource: 'mangadex' }), { volumesOnly: true }, list)
       expect(alone.applied[0]).toMatchObject({ volumeMap: list, volumeMapSource: 'wikipedia', volumesByNumber: true })
     } finally { VOLUMES.pop() }
+  })
+  it('counts as looked up only when somebody answered: a start without a network is asked again at the next one', async () => {
+    const offline = { ok: false, error: 'offline', message: '' }
+    const start = (split: unknown, found: unknown) => {
+      vi.stubGlobal('window', { mangaShelf: { searchOnline: async () => ({ hasKey: false, candidates: null, split }), findVolumeSplit: async () => found } })
+      return runSeriesOnline('jojolion', { getSeries: () => frozen(), applyOnlineInfo: () => () => undefined, learnKind: () => undefined }, { volumesOnly: true })
+    }
+    const nothing = { ok: true, value: null }
+    expect(wasAnswered(await start(offline, offline))).toBe(false)
+    expect(wasAnswered(await start(nothing, offline))).toBe(false)
+    expect(wasAnswered(await start(nothing, nothing))).toBe(true)
+    // A site that has a fault of its own is not asked at every start.
+    expect(wasAnswered(await start({ ok: false, error: 'server', message: '' }, nothing))).toBe(true)
   })
   it('leaves a spin-off without volumes when only the list of its parent is there', async () => {
     // Attack on Titan: 34 volumes, 139 chapters. Before the Fall: 63 chapters of its own.

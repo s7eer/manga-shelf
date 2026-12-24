@@ -103,6 +103,8 @@ export async function runSeriesOnline(
   // MangaDex's aggregate endpoint. A split the reader edited is never replaced, and
   // one that was found online only when the chapters have outgrown it.
   let mangaDexSplit: number[] | null = null
+  /** Somebody who was asked for the volumes did not answer. */
+  let unanswered = search.split.ok ? null : search.split.error
   let language: string | undefined
   if (!knownMap && !wikiConfident && (series.volumeMap?.length ? splitOutgrown(series) : series.volumeMapSource !== 'manual')) {
     const found = await attempt<LookupResult<MangaDexSplitFound | null>>(
@@ -120,6 +122,7 @@ export async function runSeriesOnline(
       mangaDexSplit = found.value.volumeMap
       language = found.value.language
     }
+    if (!found.ok) unanswered ??= found.error
   }
 
   const decision = decideOnlineInfo({
@@ -140,7 +143,7 @@ export async function runSeriesOnline(
   // The built-in split counts the files of a folder, extras aside.
   const volumesByNumber = numbered && decision.splitSource !== 'known'
   const same = JSON.stringify(volumeMap) === JSON.stringify(series.volumeMap) && volumesByNumber === !!(series.web || series.volumesByNumber)
-  if (volumesOnly && (!volumeMap || same)) return empty
+  if (volumesOnly && (!volumeMap || same)) return { ...empty, reviewCode: unanswered ?? 'not-confident' }
   /** The series as it stands on the shelf with a split. */
   const withSplit = (map: number[] | null): Series => ({ ...series, volumeMap: map, volumesByNumber: map === series.volumeMap ? series.volumesByNumber : volumesByNumber })
 

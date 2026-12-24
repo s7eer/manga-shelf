@@ -57,7 +57,7 @@ describe('the text of a page', () => {
     expect(cut.length).toBeGreaterThan(4)
     expect(cut.every((block) => 't' in block && block.t.length <= 20_000)).toBe(true)
     const started = performance.now()
-    for (const hostile of ['<a href="'.repeat(30_000), '<'.repeat(200_000), '<p '.repeat(60_000), '<script>'.repeat(30_000), '<!--'.repeat(60_000), `<b>${'<i>'.repeat(50_000)}x`]) blocks(hostile)
+    for (const hostile of ['<a href="'.repeat(30_000), '<'.repeat(200_000), '<p '.repeat(60_000), '<script>'.repeat(30_000), '<!--'.repeat(60_000), `<b>${'<i>'.repeat(50_000)}x`, '<blockquote>x'.repeat(60_000), '<p>x</q>'.repeat(60_000)]) blocks(hostile)
     expect(performance.now() - started).toBeLessThan(3000)
   })
 
@@ -129,6 +129,27 @@ describe('EPUB', () => {
     expect((await readAll(at, scan.chapters)).map((chapter) => chapter.dir)).toEqual(['ltr', 'rtl', 'ltr'])
   })
 
+  it('is quick on a book that was made to be slow', async () => {
+    const at = folder()
+    const pages = (html: string) => [1, 2, 3].map((n) => ({ file: `c${n}.xhtml`, html }))
+    put(at, 'headings.epub', { title: 'x', pages: pages('<h1>'.repeat(40_000)) })
+    put(at, 'titles.epub', { title: 'x', pages: pages('<title '.repeat(40_000)) })
+    const nav = epubFiles({ title: 'x', pages: pages(story(1)), contents: [['One', 'c1.xhtml']] })
+    writeFileSync(join(at, 'contents.epub'), makeZip(nav.map((file) => (/nav\.xhtml$/.test(file.name) ? { ...file, data: Buffer.from(`<html><body>${'<nav>'.repeat(40_000)}`) } : file))))
+    const started = performance.now()
+    const scan = await scanBooks(at, ['headings.epub', 'titles.epub', 'contents.epub'])
+    expect(scan.problems).toEqual([])
+    expect(performance.now() - started).toBeLessThan(3000)
+  })
+
+  it('takes the contents from the list that is the table of contents, not from the landmarks', async () => {
+    const at = folder()
+    const files = epubFiles({ title: 'Lists', pages: [1, 2, 3].map((n) => ({ file: `c${n}.xhtml`, html: story(n) })), contents: [1, 2, 3].map((n) => [`Night ${n}`, `c${n}.xhtml`]) })
+    writeFileSync(join(at, 'lists.epub'), makeZip(files.map((file) => (/nav\.xhtml$/.test(file.name)
+      ? { ...file, data: Buffer.from(file.data.toString().replace('<nav', '<nav epub:type="landmarks"><ol><li><a href="c2.xhtml">Start of Content</a></li></ol></nav><nav')) } : file))))
+    expect((await scanBooks(at, ['lists.epub'])).chapters.map((chapter) => chapter.label)).toEqual(['Night 1', 'Night 2', 'Night 3'])
+  })
+
   it('puts notes under the text that points to them', async () => {
     const at = folder()
     put(at, 'notes.epub', {
@@ -190,10 +211,37 @@ describe('TXT', () => {
   it('finds chapters by their headings, in several languages', () => {
     for (const headings of [
       ['Chapter 1', 'Chapter 2: The Ship', 'CHAPTER 3 - The Bay'], ['Prologue', 'Chapter One', 'Chapter Twenty-One', 'Epilogue'], ['=== Part I ===', '=== Part II ==='],
-      ['المقدمة', 'الفصل 12: العودة', 'الفصل ١٣', 'الفصل الرابع عشر', 'الخاتمة'], ['الجزء الأول', 'الباب الثاني'], ['第一章 始まり', '第12章 終わり'], ['1', '2', '3']
+      ['المقدمة', 'الفصل 12: العودة', 'الفصل ١٣', 'الفصل الرابع عشر', 'الخاتمة'], ['الجزء الأول', 'الباب الثاني'], ['第一章 始まり', '第12章 終わり'], ['1', '2', '3'],
+      ['chapter 1', 'chapter 2: the ship', 'chapter 3 - the bay'], ['CHAPTER I.', 'CHAPTER II.', 'CHAPTER IV. The Bay'], ['Part I', 'Part II The Road', 'Part III: home'], ['Chapter One The Beginning', 'Chapter Two. The End'],
+      ['Chapter 12: Who is the king of this land?', 'Chapter 13 The road to the harbour of the west'], ['Book the First', 'Book the Second'], ['Ch 1 - The Name', 'Ch. 2', 'Ch 3'],
+      ['1. The Ship', '2. The Bay', '3. Home of the 12'], ['(١)', '(٢)', '(٣)'], ['الجزء الأول من الرواية', 'الجزء الثاني: العودة'], ['الفصل الأول البداية التي لم يتوقعها أحد من أهل القرية', 'الفصل الثاني']
     ]) {
       expect(openTxt(Buffer.from(book(headings))).chapters.map((chapter) => chapter.title)).toEqual(headings.map((heading) => heading.replace(/=/g, '').trim()))
     }
+  })
+
+  it('never cuts a sentence, wherever a line of it ends', () => {
+    const prose = [
+      'I was not proud of the part I played in that business, and told him so when he asked, but he only laughed and said that every man has something in his cupboard.',
+      'She had the book I had lent her on the table, open at the same page as in the spring, and we both pretended not to see it while the tea was poured.',
+      'It was the second act I remembered best, when the old king comes down among his people, as you will find it told in Chapter 12 of the first volume, and in part two of the other.',
+      'For the greater part I believed him, and the prologue to the whole affair, which he told us at the door, was true to the last word. Part one of it I had seen myself.'
+    ]
+    const wrap = (text: string, width: number): string => text.split(' ').reduce<string[]>((lines, word) => { const line = `${lines[lines.length - 1]} ${word}`.trim(); if (line.length > width) lines.push(word); else lines[lines.length - 1] = line; return lines }, ['']).join('\n')
+    const names = ['CHAPTER 1', 'CHAPTER 2', 'CHAPTER 3']
+    for (let width = 50; width <= 90; width++) {
+      const text = names.map((name, index) => `${name}\n\n${[0, 1, 2, 3].map((k) => wrap([...prose.slice((k + index) % 4), ...prose.slice(0, (k + index) % 4)].join(' '), width)).join('\n\n')}`).join('\n\n\n')
+      expect([width, openTxt(Buffer.from(text)).chapters.map((chapter) => chapter.title)]).toEqual([width, names])
+    }
+    // A door is called like a chapter in Arabic.
+    const door = book(['الفصل 1', 'الفصل 2'], true).replaceAll('.\n', '.\nالباب الثاني على اليمين كان مغلقا منذ سنوات طويلة\n')
+    expect(openTxt(Buffer.from(door)).chapters.map((chapter) => chapter.title)).toEqual(['الفصل 1', 'الفصل 2'])
+  })
+
+  it('is quick on a file that was made to be slow', () => {
+    const started = performance.now()
+    openTxt(Buffer.from(`Chapter 1\n${' '.repeat(400_000)}x\n${'-'.repeat(400_000)}x\n${'\t '.repeat(200_000)}`))
+    expect(performance.now() - started).toBeLessThan(1000)
   })
 
   it('does not take the contents page or a sentence for chapters', () => {

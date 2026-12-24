@@ -28,22 +28,26 @@ export interface WorkFacts {
 
 const count = (many: number, word: string): string => `${many} ${word}${many === 1 ? '' : 's'}`
 
-/** Volumes, when the split is really known. Without one the shelf puts ten chapters in each, which says nothing about the books. */
-function knownVolumes(series: Series): number | null {
-  const covered = series.volumeMap?.reduce((sum, size) => sum + size, 0) ?? 0
+/**
+ * The last volume that is really known. The shelf puts what comes after it, or everything
+ * when there is no split, in tens, and those say nothing about the books.
+ */
+function lastKnownVolume(series: Series): number | null {
+  const sizes = (series.volumeMap ?? []).filter((size) => size > 0 || series.web || series.volumesByNumber)
+  const covered = sizes.reduce((sum, size) => sum + size, 0)
   const whole = series.chapters.filter((chapter) => Number.isInteger(chapter.number)).length
-  return covered > 0 && covered * 2 >= whole ? seriesVolumes(series).length : null
+  return covered > 0 && covered * 2 >= whole ? sizes.length : null
 }
-
-export const hasRealVolumes = (series: Series): boolean => lastingOf(series).volumes !== null
 
 /**
  * What a part of the shelf is called. Webtoons come in chapters and not in books: without
  * a known split the shelf puts ten of them together, and calls them just that. The same
- * goes for loose chapters that stand beside files of whole volumes.
+ * goes for the newest chapters of a manga, which no book holds yet, and for loose chapters
+ * that stand beside files of whole volumes.
  */
 export function partName(series: Series, volume: Volume): { short: string; long: string } {
-  const named = lastingOf(series).books ? volume.chapters.some(isVolumeFile) : hasRealVolumes(series) || kindOf(series) === 'manga'
+  const { books, known } = lastingOf(series)
+  const named = books ? volume.chapters.some(isVolumeFile) : known === null ? kindOf(series) === 'manga' : volume.number <= known
   if (named) return { short: String(volume.number), long: `Volume ${volume.number}` }
   const long = chapterRangeLabel(volume)
   return { short: long.replace(/^Chapters? /, ''), long }
@@ -55,7 +59,15 @@ export const volumeWords = (series: Series, volume: Volume | undefined): string 
   return long.startsWith('Volume') ? long : null
 }
 
+/** The volume a chapter is in, when it is really known. */
+export function realVolume(series: Series, volume: Volume | undefined): number | null {
+  const { known } = lastingOf(series)
+  return volume && known !== null && volume.number <= known ? volume.number : null
+}
+
 interface Lasting {
+  /** The last volume that is really known, and how many of the known ones are here. */
+  known: number | null
   volumes: number | null
   /** How many of its files are whole volumes. */
   books: number
@@ -65,18 +77,19 @@ interface Lasting {
 /** What only changes with the series itself. A library of 60 works has tens of thousands of chapters: they are counted once. */
 const lasting = new WeakMap<Series, Lasting>()
 function lastingOf(series: Series): Lasting {
-  let known = lasting.get(series)
-  if (!known) {
+  let facts = lasting.get(series)
+  if (!facts) {
     let last: number | null = 0
     for (const { number } of series.chapters) {
       if (Number.isNaN(number)) continue
       if (number < last) { last = null; break }
       last = number
     }
-    known = { volumes: knownVolumes(series), books: series.chapters.filter(isVolumeFile).length, last }
-    lasting.set(series, known)
+    const known = lastKnownVolume(series)
+    facts = { known, volumes: known === null ? null : seriesVolumes(series).filter((volume) => volume.number <= known).length, books: series.chapters.filter(isVolumeFile).length, last }
+    lasting.set(series, facts)
   }
-  return known
+  return facts
 }
 
 /** "16 volumes · 180 chapters": how large a work is. */

@@ -2,7 +2,7 @@ import { promises as fsp, type Dirent } from 'node:fs'
 import { basename, join, resolve } from 'node:path'
 import { isWholeVolume, plainName, readChapterName } from '../shared/chapter-name'
 import type { DownloadChapter, DownloadLayout } from '../shared/download-folders'
-import { chapterKindOfFile, COMIC_ARCHIVE, isIgnoredDownloadName, parseChapterEntries, type ChapterEntry } from '../shared/scan-rules'
+import { chapterKindOfFile, COMIC_ARCHIVE, isIgnoredDownloadName, parseChapterEntries, readNames, type ChapterEntry } from '../shared/scan-rules'
 import type { ChapterKind } from '../shared/types'
 import { readChapterFolder } from './chapter-folder'
 import { drives } from './drives'
@@ -27,6 +27,8 @@ export interface SeriesScan {
 
 /** True for a chapter folder that was reported before; its pictures need not be looked at again. */
 export type KnownFolder = (series: string, path: string) => boolean
+/** True for the title of a series in the library. */
+export type KnownTitle = (title: string) => boolean
 
 /** Papers of studies and offices: the word stands where the title of a manga would. */
 const PAPER = /(?<!\p{L})(?:home ?works?|hw|assignments?|lectures?|lec|slides?|syllabus|midterms?|quiz(?:zes)?|exams?|summary|worksheets?|textbooks?|invoices?|receipts?|reports?|(?:ال)?(?:واجب(?:ات)?|محاضر(?:[ةه]|ات)|ملخص(?:ات)?|اختبار(?:ات)?|تمارين|شرائح|مذكر[ةه]|فاتور[ةه]))(?!\p{L})/iu
@@ -51,6 +53,12 @@ function namesChapterAlone(name: string): boolean {
   if (COMIC_ARCHIVE.test(name)) return true
   const { said, title } = readChapterName(name)
   return said && !!title && !/#/.test(name) && !isPaper(title) && !CHAPTER_OF_A_TEXTBOOK.test(plainName(name))
+}
+
+/** Is a file a further chapter of a series that is in the library, by its title and any number? */
+function continuesOne(name: string, isInLibrary: KnownTitle): boolean {
+  const { number, title } = readChapterName(name)
+  return number !== null && !!title && !isPaper(title) && isInLibrary(title)
 }
 
 function chaptersOf(folder: string, series: string, entries: ChapterEntry[]): DownloadChapter[] {
@@ -85,9 +93,10 @@ async function seriesIn(root: string, path: string, layout: DownloadLayout, know
 /** Files, and picture folders, that lie at the top of the download folder. */
 function looseChapters(root: string, entries: ChapterEntry[]): SeriesScan[] {
   const groups = new Map<string, { name: string; entries: ChapterEntry[] }>()
-  for (const entry of entries) {
+  const names = readNames(entries)
+  for (const [index, entry] of entries.entries()) {
     // "Chapter 12.cbz" says nothing of the series: then the folder is the series.
-    const name = readChapterName(entry.name).title || basename(root)
+    const name = names[index].title || basename(root)
     const group = groups.get(name.toLowerCase()) ?? { name, entries: [] }
     group.entries.push(entry)
     groups.set(name.toLowerCase(), group)
@@ -95,8 +104,12 @@ function looseChapters(root: string, entries: ChapterEntry[]): SeriesScan[] {
   return [...groups.values()].map((group) => ({ name: group.name, seriesPath: root, layout: 'flat', chapters: chaptersOf(root, group.name, group.entries) }))
 }
 
-/** Everything in a download folder. Throws when the folder itself cannot be read. */
-export async function scanDownloadFolder(folder: string, layout: DownloadLayout, known: KnownFolder = () => false): Promise<SeriesScan[]> {
+/**
+ * Everything in a download folder. Throws when the folder itself cannot be read.
+ * `isInLibrary` knows the titles of the library: "One Piece - 1051.pdf" can be
+ * anything, but not when One Piece is there.
+ */
+export async function scanDownloadFolder(folder: string, layout: DownloadLayout, known: KnownFolder = () => false, isInLibrary: KnownTitle = () => false): Promise<SeriesScan[]> {
   const root = resolve(folder)
   if (!(await drives.isThere(root))) throw new Error('The drive of this download folder is not there.')
   const list: Dirent[] = await fsp.readdir(root, { withFileTypes: true })
@@ -106,7 +119,7 @@ export async function scanDownloadFolder(folder: string, layout: DownloadLayout,
     if (isIgnoredDownloadName(entry.name)) continue
     if (entry.isFile()) {
       const kind = chapterKindOfFile(entry.name)
-      if (kind && namesChapterAlone(entry.name)) loose.push({ name: entry.name, kind })
+      if (kind && (namesChapterAlone(entry.name) || continuesOne(entry.name, isInLibrary))) loose.push({ name: entry.name, kind })
     } else if (entry.isDirectory()) {
       const found = await seriesIn(root, entry.name, layout, known)
       if (found.length) groups.push(...found)

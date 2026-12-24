@@ -10,6 +10,7 @@ import { MangaDexConnector } from '../src/main/sources/mangadex'
 import { SourceService } from '../src/main/sources/service'
 import { findWorks, readPages } from '../src/main/sources/structure'
 import { ThreeAsqConnector } from '../src/main/sources/three-asq'
+import type { WebPictures } from '../src/main/web-pictures'
 import type { SourceInfo, SourceListing } from '../src/shared/sources'
 
 const answer = (body: string): Response => new Response(body, { status: 200, headers: { 'content-type': 'text/html' } })
@@ -28,6 +29,31 @@ describe('the cover that is taken', () => {
   })
 
   it('is no lazy placeholder', () => expect(coverSrcsetUrl('https://a.test/dflazy.jpg 900w')).toBeNull())
+
+  it('is found in a list whose addresses hold commas themselves', () => {
+    // Cloudflare's own resizing, on many sites.
+    const sized = (width: number): string => `https://a.test/cdn-cgi/image/width=${width},quality=80/cover.jpg`
+    for (const between of [', ', ',', ' ,\n  ']) {
+      expect(coverSrcsetUrl(`${sized(300)} 300w${between}${sized(600)} 600w${between}${sized(6000)} 6000w`)).toBe(sized(600))
+      expect(largestSrcsetUrl(`${sized(300)} 300w${between}${sized(600)} 600w`)).toBe(sized(600))
+    }
+    expect(largestSrcsetUrl('https://a.test/1.jpg, https://a.test/2.jpg 2x')).toBe('https://a.test/2.jpg')
+    expect(largestSrcsetUrl('https://a.test/only.jpg')).toBe('https://a.test/only.jpg')
+    expect(largestSrcsetUrl(' , ,')).toBeNull()
+  })
+
+  it('is found among addresses without their site as well', () => {
+    const sized = (width: number): string => `/_next/image?url=%2Fcover.webp&w=${width}&q=75`
+    const image = `<img src="${sized(1920)}" srcset="${[384, 480, 1920].map((width) => `${sized(width)} ${width}w`).join(', ')}">`
+    const list = Array.from({ length: 4 }, (_, n) => `<div><a href="/series/${n}/">${image}<h3>Work ${n}</h3></a></div>`).join('')
+    expect(findWorks(list, 'https://a.test/browse')?.works[0].cover).toBe(`https://a.test${sized(480)}`)
+  })
+
+  it('is the next one an image offers when the first is only a stand-in', () => {
+    const cover = (image: string): string | null | undefined => findWorks(Array.from({ length: 4 }, (_, n) => `<div><a href="/manga/work-${n}/"><img ${image}></a><a href="/manga/work-${n}/">Work ${n}</a></div>`).join(''), 'https://a.test/')?.works[0].cover
+    expect(cover('srcset="https://a.test/img/blank.png 1w" data-src="https://a.test/up/c.jpg"')).toBe('https://a.test/up/c.jpg')
+    expect(cover('data-srcset="https://a.test/loading.gif 480w" src="https://a.test/up/c.jpg"')).toBe('https://a.test/up/c.jpg')
+  })
 
   it('is also the fitting one on an added site, while pages stay the largest', () => {
     const picture = `<img data-src="https://a.test/small-175.jpg" data-srcset="${srcset(175, 480, 6400)}">`
@@ -155,6 +181,29 @@ describe('page addresses', () => {
     }
   })
 
+  it('still open their chapter weeks later when pictures of it are here, whatever became of its site', async () => {
+    vi.useRealTimers()
+    const directory = mkdtempSync(join(tmpdir(), 'web-chapters-'))
+    try {
+      const chapterUrl = 'https://a.test/c/1'
+      const lists = new PageLists(directory)
+      await lists.write({ chapterUrl, images: ['https://pictures.test/t1/1.jpg', 'https://pictures.test/t1/2.jpg'] })
+      const weeksAgo = Date.now() / 1000 - 21 * 86_400
+      for (const name of readdirSync(directory)) utimesSync(join(directory, name), weeksAgo, weeksAgo)
+      for (const here of [true, false]) {
+        const { service, site } = setUp(async () => answer(''))
+        site.chapterPages = async () => { throw new TypeError('net::ERR_INTERNET_DISCONNECTED') }
+        service.lists = lists
+        service.pictures = { sizes: async (urls: string[]) => urls.map((_, index) => (here && index === 1 ? { width: 800, height: 1200 } : null)) } as unknown as WebPictures
+        expect((await service.chapterPages('mangadex', chapterUrl, { atOnce: true })).ok).toBe(here)
+        // A download asks the site, always.
+        expect((await service.chapterPages('mangadex', chapterUrl, { fresh: true })).ok).toBe(false)
+      }
+    } finally {
+      rmSync(directory, { recursive: true, force: true })
+    }
+  })
+
   it('that are more by now follow a moment later, and count for Enhance as well', async () => {
     vi.useRealTimers()
     const directory = mkdtempSync(join(tmpdir(), 'web-chapters-'))
@@ -165,7 +214,8 @@ describe('page addresses', () => {
         const chapterUrl = `https://a.test/c/${chapter}`
         await lists.write({ chapterUrl, images: pages(before) })
         const yesterday = Date.now() / 1000 - 86_400
-        for (const name of readdirSync(directory)) utimesSync(join(directory, name), yesterday, yesterday)
+        // The list of the round before may still be on its way to the disk, under another name.
+        for (const name of readdirSync(directory).filter((file) => file.endsWith('.json'))) utimesSync(join(directory, name), yesterday, yesterday)
         const { service, site } = setUp(async () => answer(''))
         let giveAnswer = (): void => {}
         site.chapterPages = async () => { site.asked++; await new Promise<void>((resolve) => { giveAnswer = resolve }); return { chapterUrl, images: pages(now), sizes: [] } }

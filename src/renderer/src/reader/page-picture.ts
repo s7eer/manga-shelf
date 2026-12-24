@@ -1,4 +1,4 @@
-import { imagePages, isImageSource } from '../pdf/sources'
+import { imagePages, isImageSource, pageBitmap, pageBlob } from '../pdf/sources'
 import { MAX_EDGE, getPageSize, pageRenderer } from '../pdf/renderer'
 import { webImageSrc } from '../state/sources'
 import { drawPatches } from '../translate/overlay'
@@ -34,12 +34,6 @@ async function addressOf({ reader, page, enhanced }: Pick<Piece, 'reader' | 'pag
   if (copy?.status === 'ready' && copy.url) return copy.url
   if (reader.webImages) return webImageSrc(reader.webImages[page - 1])
   return isImageSource(reader.sourceUrl) ? (await imagePages(reader.sourceUrl))[page - 1]?.url ?? null : null
-}
-
-async function bytesOf(address: string): Promise<Blob> {
-  const response = await fetch(address)
-  if (!response.ok) throw new Error('This page could not be read.')
-  return response.blob()
 }
 
 const lettered = ({ reader, page }: Pick<Piece, 'reader' | 'page'>): boolean =>
@@ -79,7 +73,7 @@ export async function compose(pieces: Piece[]): Promise<HTMLCanvasElement> {
     for (const piece of pieces) {
       const address = await addressOf(piece)
       if (address) {
-        const bitmap = await createImageBitmap(await bytesOf(address))
+        const bitmap = await pageBitmap(address)
         opened.push({ image: bitmap, width: bitmap.width, height: bitmap.height, index: 0, of: 1, close: () => bitmap.close(), piece })
       } else opened.push(...await openPdf(piece))
     }
@@ -132,6 +126,6 @@ export async function encode(canvas: HTMLCanvasElement, type: 'image/png' | 'ima
 /** A page to save: its own file, byte for byte, unless a translation or an enhanced copy lies over it. */
 export async function wholePage(piece: Piece): Promise<Uint8Array> {
   const address = lettered(piece) ? null : await addressOf(piece)
-  if (address) return new Uint8Array(await (await bytesOf(address)).arrayBuffer())
+  if (address) return new Uint8Array(await (await pageBlob(address)).arrayBuffer())
   return encode(await compose([{ ...piece, from: 0, to: 1 }]), 'image/jpeg')
 }

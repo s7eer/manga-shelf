@@ -7,6 +7,8 @@
  *  - A picture is handed over while it arrives, so the top of a page shows long before its foot.
  *  - A site that says nothing for a few seconds is asked a second time beside the first request, and the one that
  *    answers first is taken. A picture that stops half way goes on from there. A slow one may take its time.
+ *  - A site that has more to do than it can is not asked for more and more, and the first request for a picture stays
+ *    for as long as the site may still come to it.
  *  - Whoever wants a picture that is on its way joins in: the page, the enlarger, the translator, a download.
  *  - Whole pictures are kept on disk (picture-store.ts), so the next visit asks the site for nothing.
  *
@@ -22,21 +24,31 @@ import type { PictureStore, StoredPicture } from './picture-store'
 export const RANK = { cover: 500, enhance: 600, download: 900 } as const
 
 /**
- * Pictures of one host on their way together. Pages follow each other: the fewer share the line, the sooner the nearest
- * is whole. Covers are small and wanted all at once, and a browser asks today's sites for more than this.
+ * Pictures of one host on their way together. Pages follow each other, a spread at a time: the fewer share the line, the
+ * sooner the nearest is whole. Covers are small and wanted all at once, and a browser asks today's sites for more than this.
  */
-const TOGETHER = { pages: 3, covers: 8, downloads: 4 } as const
+const TOGETHER = { pages: 2, covers: 8, downloads: 4 } as const
+/**
+ * Requests one host has not come to yet. A site that is up but overloaded has a queue of its own, and more of them would
+ * only make it longer. Pages on screen always go. A second request may be one more than this: when it gets through, the
+ * ones that went out before it are known to be stuck, and only the other limit counts them.
+ */
+const MOST_QUEUED = 12
+/** Requests to one host in all, however many are stuck. */
+const MOST_OPEN = 24
 /** To a site of the older kind (HTTP/1.1) Chromium lets only so many requests out at once; the others wait inside it and look silent. */
 const CONNECTIONS = 6
-/** While a page on screen is on its way, one more picture may join it each time this long has passed. */
-const JOIN_MS = 2000
 /** A picture that sent nothing for this long is not using the line, so the next one may go. */
 const SILENT_MS = 1500
 /** Nothing for this long: ask a second time beside the first. Sites answer within half a second. */
 const ASK_AGAIN_MS = 3000
-/** Nothing for this long: both are given up, and the picture is asked for anew. */
-const GIVE_UP_MS = 10_000
-/** Requests that brought nothing at all before a picture is given up. */
+/** And each time this long has passed, once more in place of the second. The first stays: a slow site comes to it before the others. */
+const ONCE_MORE_MS = 10_000
+/** Nothing for this long is the end of a page somebody is looking at. */
+const ON_SCREEN_MS = 20_000
+/** A picture nobody sees may wait for as long as its site answers at all: only when nothing came from there for this long, it is given up. */
+const UNSEEN_MS = 60_000
+/** Requests for a picture that bring nothing, no more than this. */
 const MOST_REQUESTS = 4
 /** Longest time for one picture, however slow the line is. */
 const LONGEST_MS = 5 * 60_000
@@ -105,6 +117,10 @@ interface Job {
   requests: Set<AbortController>
   /** Requests since the last byte. */
   tries: number
+  /** How often it was asked for again beside its first request. */
+  beside: number
+  /** Which one its first request was, of all that ever went out. */
+  turn: number
   begun: number
   /** When it was last heard of: its request went out, or a byte came. */
   heard: number
@@ -134,7 +150,13 @@ export class WebPictures {
   private readonly missed = new Set<string>()
   /** Hosts that asked for patience: nothing before `until`, and one picture at a time before `gentle`. */
   private readonly patience = new Map<string, { until: number; gentle: number }>()
+  /**
+   * The latest of all requests that each host has answered, and when it answered last. A silent request that went out
+   * before that one is stuck; one that went out after it may only be waiting for its turn, and that since the last answer.
+   */
+  private readonly answers = new Map<string, { turn: number; at: number }>()
   private order = 0
+  private turns = 0
   private timer: NodeJS.Timeout | undefined
   private readonly nameOf: (url: string) => string
   private readonly backoffMs: number
@@ -216,6 +238,8 @@ export class WebPictures {
 
   private list(job: Job, place: number): void {
     const news = !job.listed
+    // Somebody looks at it now: it is asked for once more, and has its time from here.
+    if (place === 0 && job.rank > 0) Object.assign(job, { tries: 0, beside: 0, heard: Math.max(job.heard, clock() - ASK_AGAIN_MS) })
     job.rank = place
     job.listed = true
     job.keep = true
@@ -266,7 +290,7 @@ export class WebPictures {
     const job: Job = {
       name, url, host: hostOf(url), rank: place, order, listed: false, readers: new Set(), takers: 0, keep: false, done: false,
       chunks: [], size: 0, total: null, tag: null, kind: null, width: 0, sized: false,
-      requests: new Set(), tries: 0, begun: 0, heard: 0, notBefore: 0, whole, settle
+      requests: new Set(), tries: 0, beside: 0, turn: 0, begun: 0, heard: 0, notBefore: 0, whole, settle
     }
     this.jobs.set(name, job)
     // Whoever asked says first what it is for.
@@ -294,27 +318,37 @@ export class WebPictures {
     }
   }
 
+  /** A host has enough to do; `more` = 1 for a second request. */
+  private full(host: string, more = 0): boolean {
+    const answered = this.answers.get(host)?.turn ?? 0
+    let queued = 0, open = 0
+    for (const job of this.jobs.values()) if (job.host === host) {
+      open += job.requests.size
+      if (job.turn > answered) queued += job.requests.size
+    }
+    return queued >= MOST_QUEUED + more || open >= MOST_OPEN + more
+  }
+
   private pumpHost(host: string, jobs: Job[]): void {
     const now = clock()
     const { until, gentle } = this.patience.get(host) ?? { until: 0, gentle: 0 }
     if (until > now) return
-    const moving = jobs.filter((job) => job.requests.size && now - job.heard < SILENT_MS)
-    const shown = moving.filter((job) => job.rank === 0)
-    let others = moving.length - shown.length
-    const silent = jobs.some((job) => job.requests.size && now - job.heard >= SILENT_MS)
+    const out = jobs.filter((job) => job.requests.size)
+    const moving = out.filter((job) => now - job.heard < SILENT_MS)
+    const silent = moving.length < out.length
+    let shown = moving.filter((job) => job.rank === 0).length
+    let others = moving.length - shown
     const waiting = jobs.filter((job) => !job.done && !job.requests.size && job.notBefore <= now).sort((a, b) => a.rank - b.rank || a.order - b.order)
     for (const job of waiting) {
-      if (gentle > now && shown.length + others > 0) return
-      if (job.rank === 0) {
-        this.ask(job)
-        shown.push(job)
-        continue
+      if (gentle > now && shown + others > 0) return
+      if (job.rank === 0) shown++
+      else {
+        // While a page on screen arrives nothing else uses its line; while it is silent, one other picture at a time may.
+        const together = out.some((page) => page.rank === 0) ? 1 : job.rank < RANK.cover ? TOGETHER.pages : job.rank < RANK.download ? TOGETHER.covers : TOGETHER.downloads
+        if (shown || others >= together || (silent && others >= CONNECTIONS) || this.full(host)) return
+        others++
       }
-      const together = job.rank < RANK.cover ? TOGETHER.pages : job.rank < RANK.download ? TOGETHER.covers : TOGETHER.downloads
-      const joining = shown.length ? Math.floor((now - Math.min(...shown.map((page) => page.begun))) / JOIN_MS) : Infinity
-      if (others >= Math.min(together, joining) || (silent && shown.length + others >= CONNECTIONS)) return
       this.ask(job)
-      others++
     }
   }
 
@@ -327,22 +361,37 @@ export class WebPictures {
       if (!job.requests.size) continue
       // The line is full: a silent one may only be waiting for its turn, so its time does not run.
       if (job.rank > 0 && (moving.get(job.host) ?? 0) >= CONNECTIONS) job.heard = Math.max(job.heard, now - SILENT_MS)
-      const quiet = now - job.heard
-      if (now - job.begun > LONGEST_MS) this.fail(job, new LookupError('timeout'))
-      else if (quiet > GIVE_UP_MS) this.again(job, new LookupError('timeout'))
-      else if (quiet > ASK_AGAIN_MS && job.requests.size === 1 && job.tries < MOST_REQUESTS) this.ask(job)
+      const answer = this.answers.get(job.host) ?? { turn: 0, at: 0 }
+      const lately = Math.max(job.heard, answer.at)
+      const quiet = now - (job.turn > answer.turn ? lately : job.heard)
+      const over = job.rank === 0 ? quiet > ON_SCREEN_MS : now - lately > UNSEEN_MS
+      if (over || now - job.begun > LONGEST_MS) this.again(job, new LookupError('timeout'))
+      else if (job.tries < MOST_REQUESTS && quiet > Math.max(ASK_AGAIN_MS, job.beside * ONCE_MORE_MS)
+        && (job.rank === 0 || job.requests.size > 1 || !this.full(job.host, 1))) this.askBeside(job)
     }
     this.pump()
+  }
+
+  /** Once more beside the first request, in place of the last one that was. */
+  private askBeside(job: Job): void {
+    const [, last] = job.requests
+    if (last) {
+      job.requests.delete(last)
+      last.abort()
+    }
+    job.beside++
+    this.ask(job)
   }
 
   /** Send a request for a picture, or for the rest of it. */
   private ask(job: Job): void {
     const control = new AbortController()
-    if (!job.requests.size) job.heard = clock()
+    const turn = ++this.turns
+    if (!job.requests.size) Object.assign(job, { heard: clock(), turn, beside: 0 })
     job.begun ||= clock()
     job.requests.add(control)
     job.tries++
-    this.receive(job, control).then(
+    this.receive(job, control, turn).then(
       (read) => { if (read) void this.arrived(job) },
       (error) => {
         control.abort()
@@ -353,13 +402,14 @@ export class WebPictures {
   }
 
   /** Read one answer to its end. False: another request was faster, or nobody wants the picture any more. */
-  private async receive(job: Job, control: AbortController): Promise<boolean> {
+  private async receive(job: Job, control: AbortController, turn: number): Promise<boolean> {
     const from = job.size
     const response = await this.options.open(job.url, {
       signal: control.signal,
       headers: from && job.tag ? { Range: `bytes=${from}-`, 'If-Range': job.tag } : {}
     })
     if (!job.requests.has(control)) return false
+    this.answers.set(job.host, { turn: Math.max(turn, this.answers.get(job.host)?.turn ?? 0), at: clock() })
     // Nothing comes after what is here, or the site counts differently: from the beginning, then.
     if (response.status === 416) {
       job.tag = null
@@ -412,7 +462,7 @@ export class WebPictures {
   private add(job: Job, fresh: Uint8Array): void {
     job.chunks.push(fresh)
     job.size += fresh.length
-    job.tries = 0
+    job.tries = job.beside = 0
     if (job.size > MOST_BYTES) throw new Refused('server')
     if (!job.sized) this.look(job)
     for (const reader of job.readers) this.feed(job, reader)
@@ -480,12 +530,13 @@ export class WebPictures {
     job.requests.clear()
     const code = classifyError(error)
     const final = error instanceof Refused || code === 'human-check'
-    if (final || job.tries >= MOST_REQUESTS || (code === 'offline' && this.options.online?.() === false)) {
+    // Silence has had its time and its other requests already.
+    if (final || code === 'timeout' || job.tries >= MOST_REQUESTS || (code === 'offline' && this.options.online?.() === false)) {
       if (!final && job.listed) this.missed.add(job.name)
       this.fail(job, error)
       return
     }
-    job.notBefore = code === 'timeout' ? 0 : clock() + this.pauseAfter(job)
+    job.notBefore = clock() + this.pauseAfter(job)
     this.pump()
   }
 

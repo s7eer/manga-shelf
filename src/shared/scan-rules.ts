@@ -1,3 +1,4 @@
+import { countersOf } from './chapter-counter'
 import { FILE_ENDING, isWholeVolume, PROLOGUE, readChapterName, type ChapterName } from './chapter-name'
 import type { ChapterKind, ScannedChapter } from './types'
 
@@ -17,7 +18,7 @@ export const COMIC_ARCHIVE = /\.cb[zr7t]$/i
 /** Books made of text: novels. */
 export const BOOK_FILE = /\.(?:epub|txt)$/i
 /** Books and comics that cannot be opened, so that they are named instead of passed over. */
-const UNREADABLE_FILE = /\.(?:mobi|azw3?|kfx|fb2|lit|djvu?|cba|ace|docx?|rtf|odt|r\d\d|(?:7z|zip|rar)\.\d{3})$/i
+const UNREADABLE_FILE = /\.(?:mobi|azw3?|kfx|fb2|lit|djvu?|cba|ace|lzh|docx?|rtf|odt|xps|tgz|tar\.(?:gz|bz2|xz|zst)|r\d\d|(?:7z|zip|rar)\.\d{3})$/i
 
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
 export const naturalCompare = (a: string, b: string): number => collator.compare(a, b)
@@ -59,17 +60,18 @@ const kindField = (kind: ChapterKind): { kind?: ChapterKind } => (kind === 'pdf'
 const known = new Map<string, ChapterName>()
 const KNOWN_MAX = 20_000
 
-/** A name together with the season and volume that the folders around it say. */
-function readPath(path: string, kind: ChapterKind | undefined, series: string): ChapterName {
-  const id = `${kind === 'images'}\n${series}\n${path}`
+/** A name together with the season and volume that the folders around it say. For `counter` see readChapterName. */
+function readPath(path: string, kind: ChapterKind | undefined, series: string, counter?: number): ChapterName {
+  const id = `${kind === 'images'}\n${counter ?? ''}\n${series}\n${path}`
   const before = known.get(id)
   if (before) return before
   const parts = path.split(/[\\/]/)
-  const read = readChapterName(withoutEnding(parts.pop()!, kind ?? 'pdf'), series)
+  const read = readChapterName(withoutEnding(parts.pop()!, kind ?? 'pdf'), series, counter)
   for (const folder of parts.reverse()) {
     const around = readChapterName(folder, series)
     read.season ??= around.season
-    if (!isWholeVolume(read)) read.volume ??= around.volume
+    // "Volume 1\\The Brand.cbz" is a chapter with a name, not volume 1.
+    if (read.number !== null || read.special) read.volume ??= around.volume
   }
   if (known.size >= KNOWN_MAX) known.clear()
   known.set(id, read)
@@ -219,6 +221,47 @@ export function parseChapterEntries(input: ChapterEntry[], series = ''): Scanned
   return inReadingOrder([...byKey.values()], series)
 }
 
+interface Named extends Placed {
+  entry: ChapterEntry
+}
+
+/** The files as their names are read beside the other names in the same folder. */
+function readTogether(entries: ChapterEntry[], series: string): Named[] {
+  const folders = new Map<string, Named[]>()
+  const all = entries.map((entry): Named => {
+    const read = readPath(entry.name, entry.kind, series)
+    const item = { entry, read, name: entry.name, number: Number.NaN }
+    const folder = entry.name.slice(0, -leafOf(entry.name).length)
+    const beside = folders.get(folder)
+    if (beside) beside.push(item)
+    else folders.set(folder, [item])
+    return item
+  })
+  for (const beside of folders.values()) {
+    const counters = countersOf(beside.map(({ entry, read }) => ({ name: withoutEnding(entry.name, entry.kind), read })))
+    beside.forEach((item, index) => { if (counters[index] !== undefined) item.read = readPath(item.name, item.entry.kind, series, counters[index]) })
+    keepOrderOfNames(beside)
+  }
+  for (const item of all) item.number = item.read.number ?? (isWholeVolume(item.read) ? item.read.volume! : Number.NaN)
+  return all
+}
+
+/** What the names of these files say, each read beside the others in its folder. A book is a file like any other here. */
+export const readNames = (entries: ChapterEntry[], series = ''): ChapterName[] => readTogether(entries, series).map(({ read }) => read)
+
+/**
+ * People number files so that they stand in order on the disk. When the numbers
+ * that were read would mix them up and the first number of each name would not
+ * ("1-1", "1-2", "2-1"), the first one counts.
+ */
+function keepOrderOfNames(files: Named[]): void {
+  const counted = files.filter(({ read }) => read.plain.length && read.number !== null && !read.special)
+    .map((item) => ({ item, stem: withoutEnding(item.name, item.entry.kind) })).sort((a, b) => naturalCompare(a.stem, b.stem)).map(({ item }) => item)
+  const rises = (numbers: number[]): boolean => numbers.every((number, index) => index === 0 || number >= numbers[index - 1])
+  if (rises(counted.map(({ read }) => read.number!)) || !rises(counted.map(({ read }) => read.plain[0].value))) return
+  for (const item of counted) item.read = { ...item.read, number: item.read.plain[0].value, part: null, piece: null }
+}
+
 /** The chapters that do not follow the app's own naming, added to `byKey`. */
 function readNamed(
   entries: ChapterEntry[],
@@ -226,10 +269,7 @@ function readNamed(
   byKey: Map<string, ScannedChapter>,
   addVariant: (chapter: ScannedChapter, name: string, entry: ChapterEntry) => void
 ): void {
-  const all = entries.map((entry) => {
-    const read = readPath(entry.name, entry.kind, series)
-    return { entry, read, name: entry.name, number: read.number ?? (isWholeVolume(read) ? read.volume! : Number.NaN) }
-  })
+  const all = readTogether(entries, series)
   // "Special 3" is no chapter 3, unless there are only specials.
   if (byKey.size || all.some(({ read }) => read.number !== null && !read.special)) {
     for (const item of all) if (item.read.special) item.number = Number.NaN

@@ -117,7 +117,7 @@ function SeriesPage({ series, volumeNumber }: { series: Series; volumeNumber?: n
       .filter((chapter) => !chapter.variants.some((variant) => variant.name === UPSCALED_VARIANT_NAME))
       .map((chapter) => chapter.key)
     if (todo.length) await startMany(series.id, todo)
-    else showNotice('Every chapter in this volume already has an upscaled edition.')
+    else showNotice('Every chapter here already has an upscaled edition.')
   }, friendlyMessage)
   const upscales = !series.web && !novel
   /** What can be done with the chosen part of the shelf. */
@@ -125,7 +125,7 @@ function SeriesPage({ series, volumeNumber }: { series: Series; volumeNumber?: n
     { label: 'Choose cover image…', run: () => void chooseCover() },
     ...(series.customCovers?.[String(number)] ? [{ label: series.web ? 'Use the site’s cover' : 'Use page 1', run: () => setCustomCover(series.id, number, null) }] : []),
     { testId: 'mark-volume', label: `Mark ${inSentence(part!.long)} as ${partRead ? 'unread' : 'read'}`, run: () => mark(chapters.map((chapter) => chapter.key), !partRead) },
-    ...(upscales ? [{ testId: 'upscale-volume', label: 'Upscale whole volume (slow)', run: () => void upscaleVolume() }] : [])
+    ...(upscales ? [{ testId: 'upscale-volume', label: part!.long.startsWith('Volume') ? 'Upscale whole volume (slow)' : 'Upscale these chapters (slow)', run: () => void upscaleVolume() }] : [])
   ]
 
   return (

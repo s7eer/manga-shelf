@@ -65,7 +65,9 @@ interface Props {
   onPlace(place: Place, resting: boolean): void
   /** How much of the chapter has gone by, on every frame that moved. */
   onThrough(through: number): void
-  /** The end of a chapter was on screen. */
+  /** Chapters that are read from their start, or from where they were opened. One that came in above is only passed. */
+  begun: Set<string>
+  /** The end of a chapter that was begun is on screen. */
   onRead(id: string): void
   /** The reader scrolled this far, down or up. */
   onScrolled(by: number): void
@@ -129,8 +131,6 @@ export function ChapterStrip(props: Props) {
   /** The page last told to the reader view. */
   const told = useRef<Place | null>(null)
   const read = useRef(new Set<string>())
-  /** Chapters that are read from their start, or from where they were opened. One that came in above is only passed. */
-  const begun = useRef(new Set(start.page === -1 ? [] : [start.chapter]))
   const boxes = useRef<{ frame: string; of: Map<string, Laid[]>; waiting: boolean }>({ frame: '', of: new Map(), waiting: false })
 
   /** Go there at once. */
@@ -142,7 +142,6 @@ export function ChapterStrip(props: Props) {
   }
   if (opened !== start) {
     setOpened(start)
-    begun.current = new Set(start.page === -1 ? [] : [start.chapter])
     if (!ids.includes(start.chapter)) setIds([start.chapter])
     jump(anchorOf(start.chapter, start.page, start.share))
   }
@@ -227,8 +226,9 @@ export function ChapterStrip(props: Props) {
     for (const { id, bottom, pages } of layout.chapters) {
       const sizes = known.get(id)
       if (read.current.has(id) || !pages.length) continue
-      if (top <= pages[0].top) begun.current.add(id)
-      if (!begun.current.has(id) || top + height * (1 + NEARLY) < bottom) continue
+      const { begun } = latest.current
+      if (top <= pages[0].top) begun.add(id)
+      if (!begun.has(id) || top + height * (1 + NEARLY) < bottom) continue
       // An end that is only guessed at, because its pictures have not come yet, was not read.
       if (!sizes?.[sizes.length - 1] || (id === place.chapter && !sizes[page - 1])) continue
       read.current.add(id)
