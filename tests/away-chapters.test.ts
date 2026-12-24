@@ -1,6 +1,9 @@
 /** What belongs to a chapter waits while its file is gone: a folder that is copied back fills file by file. */
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { inspectStoredLibrary, prepareLibraryForSave } from '../src/main/library-store'
+import { inspectStoredLibrary, LibraryStore, prepareLibraryForSave } from '../src/main/library-store'
 import { MOST_AWAY, rememberAway } from '../src/shared/away-chapters'
 import { keepChapterKeys } from '../src/shared/chapter-list'
 import { withChapters } from '../src/shared/news'
@@ -53,6 +56,25 @@ describe('a folder that is copied back', () => {
     if (!read.ok) throw new Error(read.reason)
     expect(read.value.library.series[0].away?.map((entry) => entry.key)).toEqual(['100', '4', '5'])
     expect(enlargedIn(look(read.value.library.series[0], files))).toHaveLength(5)
+  })
+})
+
+describe('what a later version added to a chapter', () => {
+  it('waits with it, also through a restart', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'manga-away-'))
+    try {
+      const file = join(dir, 'library.json')
+      const two = [chapter('1', 'ch1.cbz'), { ...chapter('2', 'ch2.cbz'), season: 4 }]
+      writeFileSync(file, JSON.stringify({ ...emptyLibrary(), series: [series(two)], seriesCount: 1 }))
+      for (const files of [['ch1.cbz'], ['ch1.cbz', 'ch2.cbz']]) {
+        const store = new LibraryStore(dir)
+        const { library } = store.load()
+        await store.save({ ...library, series: [look(library.series[0], files)] })
+      }
+      expect(JSON.parse(readFileSync(file, 'utf8')).series[0].chapters[1]).toMatchObject({ key: '2', season: 4, variants: [enlarged('2')] })
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
   })
 })
 
