@@ -65,7 +65,7 @@ interface Props {
   onPlace(place: Place, resting: boolean): void
   /** How much of the chapter has gone by, on every frame that moved. */
   onThrough(through: number): void
-  /** Chapters that are read from their start, or from where they were opened. Only passed is one that came in above. */
+  /** Chapters that are read from their start, or from where they were opened. One that came in above is only passed. */
   begun: Set<string>
   /** The end of a chapter that was begun is on screen. */
   onRead(id: string): void

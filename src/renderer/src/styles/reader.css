@@ -119,6 +119,7 @@ button.reader-box:hover { background: var(--edge); }
 /* ---------- A strip ---------- */
 /* While a piece is on its way the strip stays dark: white boxes would flash past. */
 .reader .vertical-pages.is-strip .vpage { background: var(--panel); }
+/* What lies on a page: its picture and the layers over it. */
 .vpage-sheet { position: absolute; inset: 0; }
 .is-strip .source-reader-image { object-fit: fill; }
 /* Nobody knows yet how high the box has to be: the picture keeps its shape, and hangs on the edge that stays where it is. */
