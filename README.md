@@ -1,6 +1,6 @@
 # Manga Shelf
 
-A Windows desktop reader for manga, manhwa and novels: your own files on a shelf, and web sites in the same app.
+A Windows desktop reader for manga, manhwa, manhua and novels: your own files on a shelf, and web sites in the same app.
 
 ## Download
 
@@ -26,7 +26,7 @@ Windows may say "Windows protected your PC", because the app is not signed: choo
 
 نزّل ملف `Manga-Shelf-Setup` من [صفحة التحميل](https://github.com/s7eer/manga-shelf/releases/latest) وشغّله. إذا طلعت رسالة زرقاء من ويندوز اضغط **More info** ثم **Run anyway**، لأن التطبيق ما عليه توقيع مدفوع.
 
-للترجمة إلى العربي تحتاج Claude Code على جهازك وتدخل فيه بحسابك، والتطبيق يوريك الخطوات.
+للترجمة إلى العربي تحتاج اشتراكك في Claude (عن طريق Claude Code) أو في ChatGPT من Plus وفوق (عن طريق Codex)، والتطبيق يوريك الخطوات.
 
 ## Building
 
