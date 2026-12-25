@@ -17,7 +17,7 @@ Manga Shelf is a Windows desktop reader for manga, manhwa and novels: Electron, 
 
 - Run `npm run typecheck` and `npm test` before every commit.
 - Tests are written for Windows. On Linux and macOS about 25 fail, nearly all because of paths like `D:\` and `\\nas`. Compare with an unchanged checkout before you blame your change.
-- Several end-to-end suites need a real manga folder and fail without it. Run a single suite after `npm run build:app` with `node tests/e2e/<name>.mjs`.
+- Several end-to-end suites need a real manga folder of your own (`tests/e2e/books.mjs` says which); without one they are skipped. Run a single suite after `npm run build:app` with `node tests/e2e/<name>.mjs`.
 
 ## Where things are
 
@@ -50,6 +50,8 @@ Read the document for a part before you change it:
 - **Text from a site or a book is data.** It never goes into the instructions or onto the command line of a translation program.
 - **Colours, sizes and spacing come from `src/renderer/src/styles/system.css`.** `tests/design-system.test.ts` fails on any other value.
 - Tests use made-up pages and pictures. Do not commit manga pages, covers, book text or keys.
+- **Only the project goes into the repository.** No names, folders, hardware or habits of a person, no plans, reports or notes about how the work was done, and no tool or model as an author. Examples and tests use made-up paths such as `D:/Manga/A work`.
+- Name a file after what it does, in words a stranger understands.
 
 ## Licences
 
@@ -57,5 +59,5 @@ The project is under the MIT License. Before you add a library, font, program or
 
 ## Commits and releases
 
-- A commit message is one plain sentence that says what is different now, for example "Home stands still at every height of the window".
+- A commit message is one plain sentence of at most 72 letters that says what is different now, for example "Home no longer jumps when the window is resized".
 - To release, follow `docs/updates.md`. The installer, its blockmap, the portable app and `latest.yml` all go on the GitHub release: without `latest.yml` installed apps find no update.

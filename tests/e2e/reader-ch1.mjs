@@ -1,5 +1,7 @@
 // ch1: time to first page, wide pages shown alone, memory while flipping all 43 pages; ch179 wide pages.
 import { launchApp, shot, goHome } from './harness.mjs'
+import { BOOKS, needed } from './books.mjs'
+needed(BOOKS)
 
 const { app, page } = await launchApp({}) // reuses the library from add-series.mjs
 const memory = async () => {

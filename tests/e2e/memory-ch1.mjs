@@ -1,5 +1,7 @@
 // Memory while flipping through all 43 pages of ch1 (sum over all Electron processes).
 import { launchApp } from './harness.mjs'
+import { BOOKS, needed } from './books.mjs'
+needed(BOOKS)
 
 const { app, page } = await launchApp({})
 const sample = async () => {

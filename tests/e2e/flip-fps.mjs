@@ -1,6 +1,8 @@
 // Frame rate during page flips (fullscreen) plus peak memory, to compare compositing modes.
 import { resolve } from 'node:path'
 import { launchApp, ROOT } from './harness.mjs'
+import { BOOKS, needed } from './books.mjs'
+needed(BOOKS)
 
 const { app, page } = await launchApp({})
 const rendered = () => page.waitForFunction(() => {

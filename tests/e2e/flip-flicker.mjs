@@ -2,6 +2,8 @@
 // 0° (front = old page) before it is removed, and the new spread may not show an empty page frame.
 // Runs after add-series (shares .tmp/userdata) like the other reader suites.
 import { launchApp } from './harness.mjs'
+import { BOOKS, needed } from './books.mjs'
+needed(BOOKS)
 
 const ok = (cond, label) => { console.log(`${cond ? 'PASS' : 'FAIL'}  ${label}`); if (!cond) process.exitCode = 1 }
 const rendered = (page) => page.waitForFunction(() => {

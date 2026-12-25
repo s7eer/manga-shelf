@@ -7,7 +7,7 @@ export interface Name { name: string; want: number | string; from: string }
 const n = (from: string, list: [string, number | string][]): Name[] => list.map(([name, want]) => ({ name, want, from }))
 
 export const NAMES: Name[] = [
-  // Folders of a real library.
+  // As a download program names them.
   ...n('HakuNeko and PDF', [
     ['ch1', 1], ['ch31.5', 31.5], ['ch37-color', 37], ['Chapter 1', 1], ['Chapter 41.1', 41.1], ['# 1', 1], ['# 110', 110]
   ]),

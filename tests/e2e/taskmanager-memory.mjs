@@ -3,6 +3,8 @@
 import { execFileSync } from 'node:child_process'
 import { resolve } from 'node:path'
 import { launchApp, ROOT } from './harness.mjs'
+import { BOOKS, needed } from './books.mjs'
+needed(BOOKS)
 
 const { app, page } = await launchApp({})
 const pids = async () => (await app.evaluate(({ app }) => app.getAppMetrics())).map((m) => m.pid)

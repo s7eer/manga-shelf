@@ -6,3 +6,4 @@ release
 test-results
 .tmp
 vendor/
+tests/e2e/local.json
