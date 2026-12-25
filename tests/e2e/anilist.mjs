@@ -6,9 +6,10 @@ import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync,
 import { join, resolve } from 'node:path'
 import { launchApp, ROOT, shot, goHome, openSettings } from './harness.mjs'
 import { startFakeAniList } from './fake-anilist.mjs'
+import { BOOKS, needed } from './books.mjs'
 
 const ok = (cond, label) => { console.log(`${cond ? 'PASS' : 'FAIL'}  ${label}`); if (!cond) process.exitCode = 1 }
-const SOURCE = 'D:/Manga/TokyoGhoulRe'
+const SOURCE = needed(BOOKS)
 const USER_DATA = resolve(ROOT, '.tmp/anilist-userdata')
 const SCRATCH = resolve(ROOT, '.tmp/anilist-scratch')
 const TOKEN = 'fake.anilist.token.for.the.end.to.end.test.1234567890'

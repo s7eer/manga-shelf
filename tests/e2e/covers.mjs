@@ -1,13 +1,11 @@
 // Custom covers: import a folder of official covers (vol01.jpg ...), a shelf of covers,
 // "Use page 1" reset, and choosing a single image. Uses the library from add-series.mjs.
-import { existsSync } from 'node:fs'
-import { homedir } from 'node:os'
-import { join } from 'node:path'
 import { launchApp, shot, goHome } from './harness.mjs'
+import { BOOKS, COVERS, needed } from './books.mjs'
 
 const ok = (cond, label) => { console.log(`${cond ? 'PASS' : 'FAIL'}  ${label}`); if (!cond) process.exitCode = 1 }
-const COVERS = join(homedir(), 'Pictures/Manga Shelf covers')
-if (!existsSync(COVERS)) { console.log('SKIP  no cover folder at', COVERS); process.exit(0) }
+needed(BOOKS)
+needed(COVERS, 'a folder of covers')
 
 const { app, page } = await launchApp({ env: { MANGA_SHELF_PICK_COVERS: COVERS, MANGA_SHELF_PICK_IMAGE: `${COVERS}/vol01.jpg` } })
 await page.click('.series-card')

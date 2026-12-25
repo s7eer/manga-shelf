@@ -2,6 +2,8 @@
 // lists the real reader keys, and closes with Esc while focus returns to the toolbar button.
 // Runs after add-series (shares .tmp/userdata) like the other reader suites.
 import { launchApp, shot } from './harness.mjs'
+import { BOOKS, needed } from './books.mjs'
+needed(BOOKS)
 
 const ok = (cond, label) => { console.log(`${cond ? 'PASS' : 'FAIL'}  ${label}`); if (!cond) process.exitCode = 1 }
 const rendered = (page) => page.waitForFunction(() => {

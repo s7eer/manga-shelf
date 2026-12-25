@@ -2,8 +2,9 @@
 import { launchApp } from './harness.mjs'
 import { resolve } from 'node:path'
 import { ROOT } from './harness.mjs'
+import { BOOKS, needed } from './books.mjs'
 
-const FOLDER = 'D:/Manga/TokyoGhoulRe'
+const FOLDER = needed(BOOKS)
 const USER_DATA = resolve(ROOT, '.tmp/demo-userdata')
 const wait = (ms) => new Promise((r) => setTimeout(r, ms))
 const results = []

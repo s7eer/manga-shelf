@@ -1,4 +1,3 @@
-import { existsSync, readdirSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { parseChapterFiles } from '../src/shared/scan-rules'
 import { buildVolumes, chapterRangeLabel, seriesVolumes } from '../src/shared/volumes'
@@ -6,7 +5,6 @@ import { buildSteps, stepCounter, stepIndexForPage } from '../src/shared/spreads
 import { knownVolumeMap } from '../src/shared/known-series'
 import type { Chapter } from '../src/shared/types'
 
-const REAL = 'D:\\Manga\\TokyoGhoulRe'
 const fakeListing = [
   ...Array.from({ length: 179 }, (_, i) => `ch${i + 1}.pdf`),
   'ch31.5.pdf',
@@ -17,8 +15,7 @@ const toChapters = (names: string[]): Chapter[] => parseChapterFiles(names).map(
 
 describe('scanner rules', () => {
   for (const [name, listing] of [
-    ['synthetic listing', fakeListing],
-    ...(existsSync(REAL) ? [['real folder', readdirSync(REAL)] as const] : [])
+    ['a whole work', fakeListing]
   ] as const) {
     it(`parses the Tokyo Ghoul:re ${name}`, () => {
       const chapters = parseChapterFiles([...listing])

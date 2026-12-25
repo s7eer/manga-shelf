@@ -7,9 +7,10 @@ import {
 } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { launchApp, ROOT, shot, openSettings } from './harness.mjs'
+import { BOOKS, needed } from './books.mjs'
 
 const ok = (cond, label) => { console.log(`${cond ? 'PASS' : 'FAIL'}  ${label}`); if (!cond) process.exitCode = 1 }
-const SOURCE = 'D:/Manga/TokyoGhoulRe'
+const SOURCE = needed(BOOKS)
 const FIXTURES = resolve(ROOT, 'tests/fixtures/lookup')
 const KEY = 'abcdef0123456789abcdef0123456789abcdef01'
 const EXPECTED = [10, 12, 12, 11, 11, 11, 11, 12, 11, 11, 11, 11, 11, 11, 11, 12]

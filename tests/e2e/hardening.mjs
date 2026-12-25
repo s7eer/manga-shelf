@@ -5,21 +5,18 @@ import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSy
 import { join, resolve } from 'node:path'
 import electronPath from 'electron'
 import { launchApp, ROOT, cleanEnv, goHome } from './harness.mjs'
+import { BOOKS, needed } from './books.mjs'
 
 const ok = (condition, label) => {
   console.log(`${condition ? 'PASS' : 'FAIL'}  ${label}`)
   if (!condition) process.exitCode = 1
 }
 
-const SOURCE = 'D:/Manga/TokyoGhoulRe'
+const SOURCE = needed(BOOKS)
 const TMP = resolve(ROOT, '.tmp/hardening')
 const source = (name) => join(SOURCE, name)
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms))
 
-if (!existsSync(source('ch42.pdf')) || !existsSync(source('ch23.pdf'))) {
-  console.log('SKIP  the real manga folder is not available at', SOURCE)
-  process.exit(0)
-}
 rmSync(TMP, { recursive: true, force: true })
 mkdirSync(TMP, { recursive: true })
 

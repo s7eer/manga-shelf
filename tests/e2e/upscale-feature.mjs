@@ -5,9 +5,10 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync,
 import { join, resolve } from 'node:path'
 import { launchApp, ROOT, openSettings } from './harness.mjs'
 import { makePng } from './fixtures.mjs'
+import { BOOKS, needed } from './books.mjs'
 
 const ok = (cond, label) => { console.log(`${cond ? 'PASS' : 'FAIL'}  ${label}`); if (!cond) process.exitCode = 1 }
-const SOURCE = 'D:/Manga/TokyoGhoulRe'
+const SOURCE = needed(BOOKS)
 const BASE = resolve(ROOT, '.tmp/upscale-feature')
 const SERIES = join(BASE, 'library', 'Upscale Test')
 const USER_DATA = join(BASE, 'userdata')

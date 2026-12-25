@@ -3,12 +3,13 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { launchApp, shot, ROOT, openSettings } from './harness.mjs'
+import { BOOKS, needed } from './books.mjs'
 
 const ok = (cond, label) => { console.log(`${cond ? 'PASS' : 'FAIL'}  ${label}`); if (!cond) process.exitCode = 1 }
 const keyFile = process.env.MANGA_SHELF_CV_KEY_FILE
 if (!keyFile) { console.log('SKIP  set MANGA_SHELF_CV_KEY_FILE'); process.exit(0) }
 const key = readFileSync(keyFile, 'utf8').trim()
-const { app, page } = await launchApp({ fresh: true, userData: resolve(ROOT, '.tmp/live-userdata'), pick: 'D:/Manga/TokyoGhoulRe' })
+const { app, page } = await launchApp({ fresh: true, userData: resolve(ROOT, '.tmp/live-userdata'), pick: needed(BOOKS) })
 await openSettings(page, 'accounts')
 const input = page.locator('dialog[open] input[type=password], dialog[open] input[name*=key i]').first()
 await input.fill(key)

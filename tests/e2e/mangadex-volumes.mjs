@@ -9,6 +9,7 @@ import { join, resolve } from 'node:path'
 import { launchApp, ROOT, shot, goHome, openSettings } from './harness.mjs'
 import { makePng, makeZip } from './fixtures.mjs'
 import { startFakeMangaDex } from './fake-mangadex.mjs'
+import { BOOKS, needed } from './books.mjs'
 
 const ok = (cond, label) => { console.log(`${cond ? 'PASS' : 'FAIL'}  ${label}`); if (!cond) process.exitCode = 1 }
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms))
@@ -60,10 +61,7 @@ function writeChapters(folder, numbers) {
   }
 }
 
-if (!existsSync('D:/Manga/TokyoGhoulRe')) {
-  console.log('SKIP  no manga folder at D:/Manga/TokyoGhoulRe')
-  process.exit(0)
-}
+needed(BOOKS)
 
 rmSync(BASE, { recursive: true, force: true })
 mkdirSync(IMPORT, { recursive: true })

@@ -17,7 +17,7 @@ Manga Shelf is a Windows desktop reader for manga, manhwa and novels: Electron, 
 
 - Run `npm run typecheck` and `npm test` before every commit.
 - Tests are written for Windows. On Linux and macOS about 25 fail, nearly all because of paths like `D:\` and `\\nas`. Compare with an unchanged checkout before you blame your change.
-- Several end-to-end suites read a real manga folder on the maintainer's PC (`D:/Manga/TokyoGhoulRe`) and fail without it. Run a single suite after `npm run build:app` with `node tests/e2e/<name>.mjs`.
+- Several end-to-end suites need a real manga folder of your own (`tests/e2e/books.mjs` says which); without one they are skipped. Run a single suite after `npm run build:app` with `node tests/e2e/<name>.mjs`.
 
 ## Where things are
 

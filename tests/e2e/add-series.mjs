@@ -1,7 +1,8 @@
 // Adds the real folder through the Add manga dialog, then checks the shelf and detail screens.
 import { launchApp, shot } from './harness.mjs'
+import { BOOKS, needed } from './books.mjs'
 
-const FOLDER = 'D:/Manga/TokyoGhoulRe'
+const FOLDER = needed(BOOKS)
 const { app, page } = await launchApp({ fresh: true, pick: FOLDER })
 await page.click('#add')
 await page.click('[data-testid=choose-folder]')

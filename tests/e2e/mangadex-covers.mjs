@@ -6,9 +6,10 @@ import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync,
 import { join, resolve } from 'node:path'
 import { launchApp, ROOT, shot, openSettings } from './harness.mjs'
 import { startFakeMangaDex } from './fake-mangadex.mjs'
+import { BOOKS, needed } from './books.mjs'
 
 const ok = (cond, label) => { console.log(`${cond ? 'PASS' : 'FAIL'}  ${label}`); if (!cond) process.exitCode = 1 }
-const SOURCE = 'D:/Manga/TokyoGhoulRe'
+const SOURCE = needed(BOOKS)
 const FIXTURES = resolve(ROOT, 'tests/fixtures/lookup')
 const WORK = resolve(ROOT, '.tmp/mangadex-covers')
 const USER_DATA = resolve(WORK, 'userdata')
@@ -23,11 +24,6 @@ const waitText = (page, selector, pattern, timeout = 20000) => page.waitForFunct
 const readJson = (name) => JSON.parse(readFileSync(join(USER_DATA, name), 'utf8'))
 const coverFiles = () => (existsSync(join(USER_DATA, 'covers')) ? readdirSync(join(USER_DATA, 'covers')) : [])
 const savedLibrary = async (page) => { await page.waitForTimeout(1000); return readJson('library.json') }
-
-if (!existsSync(SOURCE)) {
-  console.log('SKIP  no manga folder at', SOURCE)
-  process.exit(0)
-}
 
 // A lookup fixture set whose ComicVine volume lists only issue 1 (the real
 // ComicVine problem this feature fixes), and small scratch series folders.

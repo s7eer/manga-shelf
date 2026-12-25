@@ -1,6 +1,8 @@
 // Reader extras on ch37: page scrubber, "b" bookmarks in the volume list, remembered Color edition, touch swipe.
 // Runs after add-series (uses the shared .tmp/userdata) and cleans up its bookmark and edition choice.
 import { launchApp, shot, pageView } from './harness.mjs'
+import { BOOKS, needed } from './books.mjs'
+needed(BOOKS)
 
 const ok = (cond, label) => { console.log(`${cond ? 'PASS' : 'FAIL'}  ${label}`); if (!cond) process.exitCode = 1 }
 const rendered = (page) => page.waitForFunction(() => {

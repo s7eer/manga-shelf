@@ -3,6 +3,8 @@
 import { cpSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { launchApp, ROOT } from './harness.mjs'
+import { BOOKS, needed } from './books.mjs'
+needed(BOOKS)
 
 const userData = resolve(ROOT, '.tmp/vertical-resume')
 rmSync(userData, { recursive: true, force: true })

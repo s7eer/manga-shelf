@@ -2,6 +2,8 @@
 import { readdirSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { launchApp, shot, pageView, ROOT } from './harness.mjs'
+import { BOOKS, needed } from './books.mjs'
+needed(BOOKS)
 
 const ok = (cond, label) => { console.log(`${cond ? 'PASS' : 'FAIL'}  ${label}`); if (!cond) process.exitCode = 1 }
 const rendered = (page) => page.waitForFunction(() => {

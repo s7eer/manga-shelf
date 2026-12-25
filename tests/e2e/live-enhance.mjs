@@ -8,6 +8,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync,
 import { join, resolve } from 'node:path'
 import { launchApp, ROOT, shot, goHome, pageView, openSettings } from './harness.mjs'
 import { makePng } from './fixtures.mjs'
+import { BOOKS } from './books.mjs'
 
 const ok = (cond, label) => { console.log(`${cond ? 'PASS' : 'FAIL'}  ${label}`); if (!cond) process.exitCode = 1 }
 const BASE = resolve(ROOT, '.tmp/live-enhance')
@@ -20,7 +21,7 @@ const FAIL = join(BASE, 'fail-now')
 const LOG = join(BASE, 'runs.jsonl')
 const FAKE = resolve(ROOT, 'tests/fixtures/fake-upscaler.mjs')
 const DELAY_MS = 1200
-const SOURCE = 'D:/Manga/TokyoGhoulRe'
+const SOURCE = BOOKS
 
 const cached = () => (existsSync(CACHE) ? readdirSync(CACHE).filter((name) => /^[a-f0-9]{40}\.jpg$/.test(name)) : [])
 const runs = () => (existsSync(LOG) ? readFileSync(LOG, 'utf8').trim().split('\n').filter(Boolean).map((line) => JSON.parse(line)) : [])

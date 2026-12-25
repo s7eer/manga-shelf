@@ -2,6 +2,8 @@
 // Prints per-process private memory and the app's own counters.
 import { resolve } from 'node:path'
 import { launchApp, ROOT } from './harness.mjs'
+import { BOOKS, needed } from './books.mjs'
+needed(BOOKS)
 
 const { app, page } = await launchApp({})
 if (process.env.REDUCED) await page.emulateMedia({ reducedMotion: 'reduce' })
