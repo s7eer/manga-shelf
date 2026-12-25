@@ -5,7 +5,7 @@
 import { imageSize } from '../../shared/image-size'
 import type { SiteCheck, SiteDefinition, SiteProblem, SiteRecipe, SiteStep, SiteStepState } from '../../shared/sites'
 import type { SourceInfo, SourceMangaDetails } from '../../shared/sources'
-import { isPornGenre, isPornSite, isPornTitle } from '../content-filter'
+import { isExplicitGenre, isExplicitSite, isExplicitTitle } from '../content-filter'
 import { LookupError } from '../lookup'
 import { AddedSiteConnector, type AddedSiteOptions } from './added-site'
 import { byTag, parseHtml, textOf } from './html-tree'
@@ -126,7 +126,7 @@ export async function checkSite(input: string, options: AddedSiteOptions, onStep
     if (!found || found.works.length < MIN_WORKS) throw new Stop('no-works')
     recipe.works = found.pattern
     const works = found.works
-    if (isPornSite(start0.html) || tooMany(works.filter((work) => isPornTitle(work.title)).length, works.length)) throw new Stop('porn-site')
+    if (isExplicitSite(start0.html) || tooMany(works.filter((work) => isExplicitTitle(work.title)).length, works.length)) throw new Stop('explicit-site')
     recipe.list = await findList(reader(), recipe, base)
     covers.push(...works.flatMap((work) => (work.cover ? [work.cover] : [])).slice(0, 4))
     onStep('works', 'ok')
@@ -144,7 +144,7 @@ export async function checkSite(input: string, options: AddedSiteOptions, onStep
     let read = 0
     let refused = 0
     // A site mixes novels, locked and empty chapters: up to five works get a chance to show real pages.
-    for (const work of works.filter((entry) => !isPornTitle(entry.title)).slice(0, 5)) {
+    for (const work of works.filter((entry) => !isExplicitTitle(entry.title)).slice(0, 5)) {
       let details = await reader().details(work.url).catch(human<SourceMangaDetails | null>(null))
       if (!details?.chapters.length && options.render && !chaptersSeen && !recipe.render.includes('work')) {
         recipe.render.push('work')
@@ -154,7 +154,7 @@ export async function checkSite(input: string, options: AddedSiteOptions, onStep
       if (!details?.chapters.length) continue
       read++
       // Not proof of a readable site, but it counts towards what kind of site this is.
-      if (details.genres.some(isPornGenre)) { refused++; continue }
+      if (details.genres.some(isExplicitGenre)) { refused++; continue }
       if (!chaptersSeen) { chaptersSeen = true; onStep('chapters', 'ok'); start('pages') }
       const { chapters } = details
       const samples = [...new Set([chapters[chapters.length - 1], chapters[Math.floor(chapters.length / 2)]])]
@@ -166,7 +166,7 @@ export async function checkSite(input: string, options: AddedSiteOptions, onStep
       }
       if (sample || texts >= TEXT_WORKS) { gaps = missingChapters(chapters) > Math.max(4, chapters.length * 0.2); break }
     }
-    if (refused >= 3 && refused >= read / 2) throw new Stop('porn-site')
+    if (refused >= 3 && refused >= read / 2) throw new Stop('explicit-site')
     if (!chaptersSeen) throw new Stop('no-chapters')
     if (!sample && !texts) throw new Stop('no-pages')
     onStep('pages', 'ok')

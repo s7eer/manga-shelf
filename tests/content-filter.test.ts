@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { isPornGenre, isPornSite, isPornTitle, isPornWork } from '../src/main/content-filter'
+import { isExplicitGenre, isExplicitSite, isExplicitTitle, isExplicitWork } from '../src/main/content-filter'
 import { SourceService } from '../src/main/sources/service'
 import type { SourceConnector } from '../src/main/sources/base'
 
@@ -10,20 +10,20 @@ const KEEP = ['Berserk', 'Monster', 'Vagabond', 'Vinland Saga', 'Goblin Slayer',
   'Killing Stalking', 'Bastard', 'Sweet Home', 'Nana', 'Lookism', 'Solo Leveling', 'One Piece', 'Skip Beat!', 'Jujutsu Kaisen', 'Choujin X', 'JoJolion']
 
 describe('content filter', () => {
-  it('keeps mature classics', () => expect(KEEP.filter(isPornTitle)).toEqual([]))
+  it('keeps mature classics', () => expect(KEEP.filter(isExplicitTitle)).toEqual([]))
   it('never judges by an age mark', () => {
-    for (const genre of ['Adult', 'Mature', '18+', '+18', 'Ecchi', 'Seinen', 'Gore', 'Sexual Violence', 'Psychological', 'للكبار', 'Josei', 'Romance']) expect(isPornGenre(genre), genre).toBe(false)
-    expect(isPornWork({ title: 'Berserk', genres: ['Adult', 'Mature', 'Gore'] })).toBe(false)
+    for (const genre of ['Adult', 'Mature', '18+', '+18', 'Ecchi', 'Seinen', 'Gore', 'Sexual Violence', 'Psychological', 'للكبار', 'Josei', 'Romance']) expect(isExplicitGenre(genre), genre).toBe(false)
+    expect(isExplicitWork({ title: 'Berserk', genres: ['Adult', 'Mature', 'Gore'] })).toBe(false)
   })
-  it('refuses works made to be porn', () => {
-    for (const genre of ['Hentai', 'smut', 'Pornographic', 'هنتاي', 'إباحي']) expect(isPornGenre(genre), genre).toBe(true)
-    expect(isPornTitle('Secret Class')).toBe(true)
-    expect(isPornTitle('Secret Class (Uncensored) [Raw]')).toBe(true)
+  it('refuses explicit works', () => {
+    for (const genre of ['Hentai', 'smut', 'Pornographic', 'هنتاي', 'إباحي']) expect(isExplicitGenre(genre), genre).toBe(true)
+    expect(isExplicitTitle('Secret Class')).toBe(true)
+    expect(isExplicitTitle('Secret Class (Uncensored) [Raw]')).toBe(true)
   })
   it('reads what a site says about itself', () => {
-    expect(isPornSite('<title>Read Hentai Free</title>')).toBe(true)
-    expect(isPornSite('<meta name="rating" content="RTA-5042-1996-1400-1577-RTA">')).toBe(true)
-    expect(isPornSite('<title>Read manga online</title><a href="/genre/adult">Adult</a>')).toBe(false)
+    expect(isExplicitSite('<title>Read Hentai Free</title>')).toBe(true)
+    expect(isExplicitSite('<meta name="rating" content="RTA-5042-1996-1400-1577-RTA">')).toBe(true)
+    expect(isExplicitSite('<title>Read manga online</title><a href="/genre/adult">Adult</a>')).toBe(false)
   })
   it('cleans listings, refuses the work itself, and remembers it', async () => {
     const item = (title: string) => ({ sourceId: '3asq' as const, url: `https://x.com/${title}`, title, thumbnail: null, latestChapter: null })
@@ -37,7 +37,7 @@ describe('content filter', () => {
     const titles = async () => { const result = await service.browse('3asq', 1); return result.ok ? result.value.items.map((entry) => entry.title) : [] }
     expect(await titles()).toEqual(['Berserk', 'Quiet Name'])
     expect(await service.details('3asq', 'https://x.com/Berserk')).toMatchObject({ ok: true })
-    expect(await service.details('3asq', 'https://x.com/Quiet Name')).toMatchObject({ ok: false, error: 'porn' })
+    expect(await service.details('3asq', 'https://x.com/Quiet Name')).toMatchObject({ ok: false, error: 'explicit' })
     expect(await titles()).toEqual(['Berserk'])
   })
 })

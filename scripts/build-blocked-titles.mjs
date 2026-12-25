@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-// Builds src/main/data/porn-titles.json: works whose purpose is pornography, by MangaDex's own
-// "pornographic" rating. Violent and mature works (Berserk, Monster) are rated otherwise and stay.
-// Only short hashes of the names are stored. Run again now and then: node scripts/build-porn-list.mjs
+// Builds src/main/data/blocked-titles.json: the works to keep out, by MangaDex's own
+// strictest rating. Violent and mature works (Berserk, Monster) are rated otherwise and stay.
+// Only short hashes of the names are stored. Run again now and then: node scripts/build-blocked-titles.mjs
 import { createHash } from 'node:crypto'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -32,19 +32,19 @@ async function names(query, pages) {
 
 const rating = (...values) => values.map((value) => `contentRating%5B%5D=${value}`).join('&')
 const order = 'order%5BfollowedCount%5D=desc'
-const porn = []
+const found = []
 // Webtoons are asked for by language, so the many doujinshi do not crowd them out.
 for (const language of ['ko', 'zh', 'zh-hk', 'ja', 'en']) {
-  const found = await names(`${rating('pornographic')}&${order}&originalLanguage%5B%5D=${language}`, language === 'ja' ? 60 : PAGES)
+  const titles = await names(`${rating('pornographic')}&${order}&originalLanguage%5B%5D=${language}`, language === 'ja' ? 60 : PAGES)
   console.log(language, found.length)
-  porn.push(...found)
+  found.push(...titles)
 }
 const clean = await names(`${rating('safe', 'suggestive', 'erotica')}&${order}`, PAGES)
 console.log('ordinary works', clean.length)
 // A name shared with an ordinary work is never used against it.
 const keep = new Set(clean.flat())
-const hashes = [...new Set(porn.flat().filter((key) => !keep.has(key)).map(hash))].sort()
-const file = resolve(import.meta.dirname, '../src/main/data/porn-titles.json')
+const hashes = [...new Set(found.flat().filter((key) => !keep.has(key)).map(hash))].sort()
+const file = resolve(import.meta.dirname, '../src/main/data/blocked-titles.json')
 mkdirSync(resolve(file, '..'), { recursive: true })
-writeFileSync(file, JSON.stringify({ source: 'MangaDex contentRating=pornographic', built: new Date().toISOString().slice(0, 10), hashes: hashes.join('') }))
-console.log(`${porn.length} works, ${hashes.length} names, ${(hashes.length * 12 / 1024).toFixed(0)} KB`)
+writeFileSync(file, JSON.stringify({ source: 'MangaDex, its strictest rating', built: new Date().toISOString().slice(0, 10), hashes: hashes.join('') }))
+console.log(`${found.length} works, ${hashes.length} names, ${(hashes.length * 12 / 1024).toFixed(0)} KB`)

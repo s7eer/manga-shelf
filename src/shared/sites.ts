@@ -43,7 +43,7 @@ export type SiteProblem =
   | 'already-added'
   | 'unreachable'
   | 'human-check'
-  | 'porn-site'
+  | 'explicit-site'
   | 'no-works'
   | 'no-chapters'
   | 'no-pages'

@@ -19,7 +19,7 @@ import type {
   SourceListing,
   SourceMangaDetails
 } from '../../shared/sources'
-import { isPornTitle, isPornWork } from '../content-filter'
+import { isExplicitTitle, isExplicitWork } from '../content-filter'
 import type { PageLists } from '../page-lists'
 import { PICTURE_TYPES, pictureKind } from '../picture-kind'
 import { RANK, type WebPictures } from '../web-pictures'
@@ -135,11 +135,11 @@ export class SourceService {
     }
   }
 
-  /** Works whose own page turned out to be pornographic: gone from every later listing. */
+  /** Works whose own page turned out to be explicit: gone from every later listing. */
   private readonly refused = new Set<string>()
 
   private clean(listing: SourceListing): SourceListing {
-    return { ...listing, items: listing.items.filter((item) => !this.refused.has(item.url) && !isPornTitle(item.title)) }
+    return { ...listing, items: listing.items.filter((item) => !this.refused.has(item.url) && !isExplicitTitle(item.title)) }
   }
 
   private noteImages(connector: SourceConnector, urls: Array<string | null>): void {
@@ -185,9 +185,9 @@ export class SourceService {
     if (cached && Date.now() - cached.at < this.cacheTtlMs) return { ok: true, value: cached.value }
     const result = await this.run(async () => {
       const work = await connector.details(url)
-      if (!isPornWork(work)) return work
+      if (!isExplicitWork(work)) return work
       this.refused.add(url)
-      throw new LookupError('porn')
+      throw new LookupError('explicit')
     })
     if (result.ok) {
       this.noteImages(connector, [result.value.thumbnail])

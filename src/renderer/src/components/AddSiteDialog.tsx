@@ -19,7 +19,7 @@ const PROBLEMS: Record<SiteProblem, string> = {
   'already-added': 'You already have this site.',
   unreachable: 'The site didn’t answer. Check the address, or try again later.',
   'human-check': 'This site only lets people in after a “prove you are human” check, so Manga Shelf can’t read it.',
-  'porn-site': 'This site is mostly pornography, so it can’t be added.',
+  'explicit-site': 'This site is mostly sexually explicit works, so it can’t be added.',
   'no-works': 'Manga Shelf couldn’t find any manga on this site.',
   'no-chapters': 'Manga Shelf found the titles but not their chapters.',
   'no-pages': 'Manga Shelf couldn’t get the pages or the text of a chapter. They may be locked.'

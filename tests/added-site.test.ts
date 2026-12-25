@@ -57,7 +57,7 @@ describe('checkSite', () => {
     ['a human check', { humanCheck: true }, 'human-check'],
     ['no chapters', { chapters: false }, 'no-chapters'],
     ['chapters without real pages', { pages: 2 }, 'no-pages'],
-    ['a site of pornographic works', { genre: 'Smut' }, 'porn-site']
+    ['a site of explicit works', { genre: 'Smut' }, 'explicit-site']
   ])('stops and says why: %s', async (_name, site, problem) => {
     const found = await checkSite('fake-site.com', options(site))
     expect(found).toMatchObject({ ok: false, problem })
