@@ -10,7 +10,7 @@ import { announcements, checkReminder, saidOn, type Due, type Reminder, type Rem
 import { whenOf } from '../../../shared/calendar/when'
 import { nextUp } from '../../../shared/next-up'
 import type { Library } from '../../../shared/types'
-import { placesOf, type OwnWork } from '../calendar/own-works'
+import { pagesFor, type OwnWork } from '../calendar/own-works'
 import { ownWorksNow } from '../calendar/useOwnWorks'
 import { showNotice } from '../components/Notices'
 import { shortName } from '../sites/names'
@@ -58,11 +58,6 @@ export function useReminders(): { reminders: readonly Reminder[]; isOn(id: numbe
 }
 
 type Shelf = Pick<Library, 'series' | 'followed' | 'progress'>
-/** Where the chapters of a work with a bell are waited for, the page it was read on last first. */
-function pagesFor({ id, site }: Reminder, own: readonly OwnWork[], { progress }: Shelf): OwnWork[] {
-  const readAt = ({ series }: OwnWork): number => (series && progress[series.id]?.updatedAt) || 0
-  return placesOf(own, id, site).sort((a, b) => readAt(b) - readAt(a) || Number(b.site!.url === site) - Number(a.site!.url === site))
-}
 
 /** The pages of works with a bell. What is new there is told by it, so that nobody has to hear of it twice, and they are looked at more often. */
 export async function pagesWithBell(library: Shelf): Promise<ReadonlySet<string>> {

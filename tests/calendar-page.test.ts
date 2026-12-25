@@ -9,7 +9,7 @@ import type { Reminder } from '../src/shared/calendar/reminders'
 import { calendarPage, foldedYours, isWorthAsking, searchCalendar, tellApart } from '../src/renderer/src/calendar/calendar-days'
 import { GAP, rowOf } from '../src/renderer/src/calendar/row-plan'
 import { nextChapterWords } from '../src/renderer/src/home/next-chapter-words'
-import { fromMetadata, identified, ownWorks, placesOf, type OwnWork } from '../src/renderer/src/calendar/own-works'
+import { fromMetadata, identified, ownWorks, pagesFor, placesOf, type OwnWork } from '../src/renderer/src/calendar/own-works'
 
 const RIYADH = 'Asia/Riyadh'
 const NOW = Date.parse('2026-12-24T14:00:00+03:00')
@@ -147,6 +147,18 @@ describe('what a bell waits for', () => {
     expect(placesOf(own(null), 30013, ASQ)).toHaveLength(1)
     expect(placesOf(own(null), 30013)).toHaveLength(0)
     expect(placesOf(own(7), 30013, ASQ)).toHaveLength(0)
+  })
+  it('of two sites is the one it was read on last, and not one that was read while the clock of the PC stood ahead', () => {
+    const on = (id: string, url: string) => series(id, 'One Piece', { ...known, web: { ...web().web!, url } })
+    const read = (at: string) => ({ chapterKey: '1', page: 1, variant: null, updatedAt: Date.parse(at) })
+    const first = (progress: Library['progress'], site?: string) => {
+      const library = { series: [on('one', 'https://one.test/op/'), on('two', 'https://two.test/op/')], followed: [], progress }
+      return pagesFor({ id: 30013, ...(site ? { site } : {}) }, ownWorks(library), library).map(({ key }) => key)
+    }
+    expect(first({ one: read('2026-12-01'), two: read('2026-12-20') })).toEqual(['two', 'one'])
+    expect(first({ one: read('2036-01-01'), two: read('2026-12-20') })).toEqual(['two', 'one'])
+    expect(first({ one: read('2036-01-01') }, 'https://two.test/op/')).toEqual(['one', 'two'])
+    expect(first({}, 'https://two.test/op/')).toEqual(['two', 'one'])
   })
 })
 

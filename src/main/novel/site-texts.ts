@@ -146,7 +146,10 @@ export class SiteTexts {
         dateText: typeof item.dateText === 'string' ? item.dateText : null, ...(typeof item.volume === 'string' ? { volume: item.volume } : {})
       }]
     })
-    return chapters.length ? { chapters, total: typeof raw.total === 'number' && Number.isInteger(raw.total) ? raw.total : chapters.length } : null
+    return chapters.length ? {
+      chapters, total: typeof raw.total === 'number' && Number.isInteger(raw.total) ? raw.total : chapters.length,
+      ...(typeof raw.readAt === 'number' && Number.isFinite(raw.readAt) ? { readAt: raw.readAt } : {})
+    } : null
   }
 
   keepList(workUrl: string, list: KeptList): Promise<void> {

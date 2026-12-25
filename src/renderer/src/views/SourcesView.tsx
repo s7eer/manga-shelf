@@ -35,6 +35,8 @@ export function SourcesView({ initialSourceId, find }: { initialSourceId?: Sourc
   const found = useAllSitesSearch(sources)
   const [shown, setShown] = useState<Shown>(() => (initialSourceId && initialSourceId !== last.site ? { ...last, site: initialSourceId, group: null, query: '' } : last))
   const [adding, setAdding] = useState<'new' | 'move' | null>(null)
+  /** Where a site that has moved leads: this address is checked at once. */
+  const [leads, setLeads] = useState<string | null>(null)
   /** Bumped when a site was moved, so its works are fetched from the new address. */
   const [moves, setMoves] = useState(0)
   const change = (next: Partial<Shown>) => setShown((old) => ({ ...old, ...next }))
@@ -102,6 +104,7 @@ export function SourcesView({ initialSourceId, find }: { initialSourceId?: Sourc
           {active && (
             <SiteWorks
               key={`${active.id} ${moves}`} site={active} query={shown.query} onlyNovels={onlyNovels} reading={reading} onClear={() => search('', shown.scope)}
+              onMove={(address) => { setLeads(address); setAdding('move') }}
               options={active.added && <SiteMenu key={active.id} site={active} onMove={() => setAdding('move')} onRemoved={() => { forgetSite(active.id); change({ site: null }) }} />}
             />
           )}
@@ -111,7 +114,8 @@ export function SourcesView({ initialSourceId, find }: { initialSourceId?: Sourc
       <AddSiteDialog
         open={adding !== null}
         moving={adding === 'move' ? active : null}
-        onClose={() => setAdding(null)}
+        address={leads}
+        onClose={() => { setAdding(null); setLeads(null) }}
         onAdded={(site) => {
           forgetSite(site.id as SourceId)
           if (adding === 'move' && active) { forgetSite(active.id); moveFollowedSite(active.id, site.baseUrl); setMoves((old) => old + 1) }

@@ -1,0 +1,81 @@
+/**
+ * What else a work is called, as its site prints it beside the name: "Attack on
+ * Titan, SNK", "鬼滅の刃 (Japanese); 鬼灭之刃 (Chinese)". Only for finding a work: the
+ */
+import { nameKey } from '../../shared/title-key'
+import { closest, findAll, firstText, type HtmlElement } from './html-tree'
+import { workData } from './work-data'
+
+const MOST = 30
+const LONGEST = 200
+/** The words over the names, where they are part of the text. */
+const LABEL = /^\s*(?:(?:alternative|associated|other)(?:\s+(?:names?|titles?)(?:\(s\))?)?|أسماء أخرى|الأسماء الأخرى)\s*[:：]\s*/i
+const IN_LANGUAGE = /\s*[([]\s*(?:japanese|chinese|korean|english|arabic|romaji|thai|vietnamese|indonesian|russian|french|spanish|portuguese|german|italian|turkish)\s*[)\]]\s*$/i
+
+/** Names, each once, without the work's own. */
+export function uniqueNames(names: readonly string[], own: string): string[] {
+  const seen = new Set([nameKey(own), ''])
+  return names.flatMap((name) => {
+    const plain = name.replace(/\s+/g, ' ').replace(IN_LANGUAGE, '').trim()
+    const key = nameKey(plain)
+    if (plain.length > LONGEST || seen.has(key)) return []
+    seen.add(key)
+    return [plain]
+  }).slice(0, MOST)
+}
+
+/**
+ * The names in one line of text. A comma can belong to a name ("I, Alone, Level
+ * Up!"), and so can a slash ("Fate/stay night"): they only part names where nothing
+ * clearer does.
+ */
+export function splitNames(text: string, own: string): string[] {
+  const line = text.slice(0, 6000).replace(LABEL, '')
+  return uniqueNames(line.split(/[;؛|\n]/.test(line) ? /[;؛|\n]/ : /[,،、]|\s\/\s/), own)
+}
+
+/** For a summary or a work's page: nothing is said where there are none. */
+export const named = (names: string[]): { names?: string[] } => (names.length ? { names } : {})
+
+const hasClass = (element: HtmlElement, name: string): boolean => (element.attrs.class ?? '').split(/\s+/).includes(name)
+
+/**
+ * The other names in the cards of a search, by the link of their work. Every site
+ * with the theme Madara prints them there (`mg_alternative`). `workOf` finds the
+ * address of the work in the card around them.
+ */
+export function namesOnCards(root: HtmlElement, workOf: (card: HtmlElement) => string | null): Map<string, string> {
+  const found = new Map<string, string>()
+  for (const line of findAll(root, (element) => hasClass(element, 'mg_alternative'))) {
+    let work: string | null = null
+    closest(line.parent, (card) => (work = workOf(card)) !== null)
+    const words = findAll(line, (element) => hasClass(element, 'summary-content'))[0]
+    if (work && words) found.set(work, firstText(words, 6000))
+  }
+  return found
+}
+
+/** On the page of a work: a labelled line, the page's own data, or a list that is called by what it is. */
+export function namesOnPage(root: HtmlElement, own: string): string[] {
+  for (const { alternateName: said } of workData(root)) {
+    const names = Array.isArray(said) ? uniqueNames(said.filter((name) => typeof name === 'string'), own) : typeof said === 'string' ? splitNames(said, own) : []
+    if (names.length) return names
+  }
+  const label = findAll(root, (element) => /^h[1-6]$|^b$|^strong$/.test(element.tag) && /^(?:alternative|associated)(?:\s+(?:names?|titles?)(?:\(s\))?)?\s*:?$|^(?:ال)?أسماء (?:ال)?أخرى\s*:?$/i.test(firstText(element, 60)))[0]
+  // The label stands in a box of its own, or right before the names.
+  const line = label && closest(label.parent, (element) => firstText(element, 200).length > firstText(label, 60).length + 1)
+  if (line) {
+    const text = firstText(line, 6000).replace(firstText(label, 60), ' ')
+    const names = splitNames(text, own)
+    if (names.length) return names
+  }
+  const marked = findAll(root, (element) => /(?:^|[_\s-])alt(?:ernative)?-?(?:titles?|names?)(?:$|\s)/i.test(element.attrs.class ?? '') || /^alternative (?:titles?|names?)$/i.test(element.attrs['aria-label'] ?? ''))[0] ?? underHeading(root)
+  return marked ? splitNames(firstText(marked, 6000), own) : []
+}
+
+function underHeading(root: HtmlElement): HtmlElement | undefined {
+  const heading = findAll(root, (element) => element.tag === 'h1')[0]
+  const beside = heading?.parent?.children.filter((child): child is HtmlElement => typeof child !== 'string') ?? []
+  const next = beside[beside.indexOf(heading) + 1]
+  return next && /(?:^|[\s-])(?:secondary|subtitle)(?:$|\s)/i.test(next.attrs.class ?? '') && !findAll(next, (element) => element.tag === 'a').length ? next : undefined
+}

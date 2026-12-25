@@ -124,11 +124,11 @@ const codeOf = (error: unknown): LookupErrorCode | undefined => (error instanceo
 /** Nobody answered, or the site asked for a pause: that says nothing about the chapter. */
 const waitsFor = (error: unknown): WaitsFor | null => {
   const code = codeOf(error)
-  return code === 'offline' || code === 'timeout' ? 'answer' : code === 'rate-limited' ? 'pause' : null
+  return code === 'offline' || code === 'timeout' || code === 'down' ? 'answer' : code === 'rate-limited' ? 'pause' : null
 }
 
 /** The site is closed to the app, its pictures do not come, or the drive takes nothing: the next chapter would fare no better. */
-const nextWouldFail = (error: unknown): boolean => driveProblem(error) !== null || ['offline', 'timeout', 'rate-limited', 'human-check', 'server', 'no-site'].includes(codeOf(error) ?? '')
+const nextWouldFail = (error: unknown): boolean => driveProblem(error) !== null || ['offline', 'timeout', 'rate-limited', 'human-check', 'server', 'no-site', 'moved', 'down', 'refused'].includes(codeOf(error) ?? '')
 
 /* ------------------------------------------------------------------ */
 /* Pure helpers (unit-tested)                                         */
@@ -189,6 +189,9 @@ export function downloadProblem(error: unknown): string {
       case 'rate-limited': return 'The site asked for a pause. Try again in a few minutes.'
       case 'human-check': return 'The site asks visitors to prove they are human, so its chapters cannot be downloaded.'
       case 'locked': return 'This chapter is locked on its site.'
+      case 'moved': return 'The site has another address now. Give it the new one in Sites.'
+      case 'down': return 'The site is down or being repaired. Try again later.'
+      case 'refused': return 'The site does not let Manga Shelf have this chapter.'
       default: return 'The site had a problem answering.'
     }
   }

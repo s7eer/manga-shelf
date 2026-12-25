@@ -2,6 +2,7 @@ import { orderChapters, orderOf, unlocked, type OrderedChapter, type OrderOption
 import { isEditionName } from './editions'
 import { believable } from './last-read'
 import type { SourceChapter, SourceId, SourceMangaDetails } from './sources'
+import { strayNumbers } from './stray-numbers'
 import type { Chapter, Progress, Series } from './types'
 
 /**
@@ -127,7 +128,10 @@ function putBack(chapters: Chapter[], old: Chapter[], staying: Chapter[]): Chapt
  * trouble, not news: the old one stays. A locked chapter comes on the day it opens.
  */
 export function mergeWebChapters(old: Chapter[], fresh: SourceChapter[], options: MergeOptions = {}): { chapters: Chapter[]; added: string[] } {
-  const next = webChapters(unlocked(fresh), { novel: options.novel, known: new Map(old.map((chapter) => [chapter.file, chapter.key])) })
+  // Up to 1.9.5 a chapter with two translations stood there twice under one address: the key that holds the place, or was read, is the one that stays.
+  const worth = ({ key }: Chapter): number => (options.held?.has(key) ? 2 : options.read?.has(key) ? 1 : 0)
+  const known = new Map([...old].sort((a, b) => worth(a) - worth(b)).map((chapter) => [chapter.file, chapter.key]))
+  const next = webChapters(unlocked(fresh), { novel: options.novel, known })
   // A site with many languages is read in one of them now: its list is shorter for a good reason.
   const oneLanguage = fresh.some((chapter) => chapter.language)
   const listed = next.length + fresh.filter((chapter) => chapter.locked).length
@@ -135,9 +139,11 @@ export function mergeWebChapters(old: Chapter[], fresh: SourceChapter[], options
   const before = new Map(old.map((chapter) => [chapter.key, chapter]))
   const found = next.map((chapter) => keepKnown(chapter, before.get(chapter.key)))
   const chapters = putBack(found, old, chaptersThatStay(old, new Set(found.map((chapter) => chapter.key)), oneLanguage, options))
-  // An extra can stand behind the newest chapter for good: the last known chapter with a number counts, if there is one.
+  // An extra can stand behind the newest chapter for good, and so can a notice called chapter 3000: the last known chapter with a number of its own counts, if there is one.
+  const strays = new Set([...[...strayNumbers(fresh)].map((chapter) => chapter.url), ...[...strayNumbers(chapters)].map((chapter) => chapter.file)])
   const lastKnown = (test: (chapter: Chapter) => boolean): number => chapters.reduce((top, chapter, index) => (before.has(chapter.key) && test(chapter) ? index : top), -1)
-  const last = Math.max(lastKnown((chapter) => Number.isFinite(chapter.number)), 0) || lastKnown(() => true)
+  const counted = lastKnown((chapter) => Number.isFinite(chapter.number) && !strays.has(chapter.file))
+  const last = counted < 0 ? lastKnown(() => true) : counted
   const added = old.length && !options.partial ? chapters.slice(last + 1).flatMap((chapter) => (before.has(chapter.key) ? [] : [chapter.key])) : []
   return { chapters, added: added.length > TOO_MANY && added.length > old.length ? [] : added }
 }

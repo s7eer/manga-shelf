@@ -1,7 +1,8 @@
 /**
  * What the hidden browser runs in a site's page before handing over the HTML:
- * wait until the page stops changing, open the rest of a chapter list, or read
- * a chapter to its end so images that load on scroll are all named.
+ * wait until the page stops changing, open the rest of a chapter list (also one
+ * that shows twenty at a time and has a button for the next twenty), or read a
+ * chapter to its end so images that load on scroll are all named.
  */
 import type { PagePurpose } from '../../shared/sites'
 
@@ -33,6 +34,49 @@ const FINISH_PAGE = String.raw`function finishPage(purpose, longest) {
       await pause(700)
       if (document.links.length > before) { button.dataset.msUsed = '0'; misses = 0 } else misses++
     }
+  }
+  const turnPages = async () => {
+    const isChapter = (link) => /chapter|chap|episode|\bch\b|\bep\b|الفصل|فصل/i.test(link.getAttribute('href') + ' ' + link.innerText)
+    const chaptersIn = (box) => [...box.querySelectorAll('a[href]')].filter(isChapter)
+    const pressed = 'button, [role=button], a:not([href]), a[href^="#"]'
+    const isNext = (button) => {
+      if (/^(?:next(?: page)?|›|»|→|التالي|الصفحة التالية)$/i.test((button.getAttribute('aria-label') || button.innerText || '').trim())) return true
+      const open = [...(button.parentElement?.children ?? [])].find((one) => one.hasAttribute('aria-current') || /(?:^|[\s_-])(?:active|current|selected)(?:$|\s)/.test(one.className))
+      return !!open && /^\d+$/.test(open.innerText.trim()) && button.innerText.trim() === String(Number(open.innerText) + 1)
+    }
+    const findNext = () => {
+      for (const button of document.querySelectorAll(pressed)) {
+        if (!isNext(button) || button.disabled || button.getAttribute('aria-disabled') === 'true' || button.offsetParent === null) continue
+        // Whose pager is it? The nearest box around it with links in it has to hold chapters.
+        let box = button.parentElement
+        while (box && box.querySelectorAll('a[href]').length < 3) box = box.parentElement
+        const chapters = box ? chaptersIn(box) : []
+        if (chapters.length >= 3 && chapters.length * 2 >= box.querySelectorAll('a[href]').length) return { button, box }
+      }
+      return null
+    }
+    const rows = new Map()
+    const keep = (box) => {
+      for (const link of chaptersIn(box)) {
+        let row = link
+        while (row.parentElement !== box && row.parentElement.querySelectorAll('a[href]').length < 2) row = row.parentElement
+        if (!rows.has(link.href)) rows.set(link.href, row.outerHTML)
+      }
+    }
+    const first = (box) => chaptersIn(box)[0]?.href
+    const end = Date.now() + 30000
+    for (let next = findNext(); next && Date.now() < end; next = findNext()) {
+      const { button, box } = next
+      const before = first(box)
+      // While the next rows are on their way there may be none, and some pages put a new box in place of the old one.
+      const turned = () => !box.isConnected || (first(box) ?? before) !== before
+      keep(box)
+      button.click()
+      for (let waited = 0; waited < 5000 && !turned(); waited += 60) await pause(60)
+      if (!turned()) break
+      if (box.isConnected) keep(box)
+    }
+    return [...rows.values()].join('')
   }
   // Covers that load on scroll get their address only once they come into view.
   const skim = async () => {
@@ -68,8 +112,9 @@ const FINISH_PAGE = String.raw`function finishPage(purpose, longest) {
     await settle(purpose === 'chapter' ? 20 : 28, 12)
     if (purpose === 'list') { await skim(); await settle(8, 12) }
     if (purpose === 'work') { await openMore(); await settle(8, 6) }
+    const rows = purpose === 'work' ? await turnPages() : ''
     const pages = purpose === 'chapter' ? await readToEnd() : []
-    const list = pages.length >= 3 ? '<script>ts_reader.run(' + JSON.stringify({ sources: [{ images: pages }] }) + ');</' + 'script>' : ''
+    const list = rows ? '<div>' + rows + '</div>' : pages.length >= 3 ? '<script>ts_reader.run(' + JSON.stringify({ sources: [{ images: pages }] }) + ');</' + 'script>' : ''
     return document.documentElement.outerHTML.slice(0, longest - list.length) + list
   })()
 }`

@@ -10,7 +10,9 @@ import { forgetArt, rememberArt } from './site-art'
 
 const KEEP_MS = 10 * 60_000
 
-type Answer = { pages: SitePages } | { error: string }
+/** `shut`: the site was there, and keeps the app out. `movedTo`: it leads to this address now. */
+interface Trouble { error: string; shut: boolean; movedTo?: string }
+type Answer = { pages: SitePages } | Trouble
 
 const kept = new Map<string, SitePages>()
 /** Requests on their way, so the strip and the grid never ask a site for the same page twice. */
@@ -38,16 +40,16 @@ export function loadPage(site: SourceId, query = '', next = false, only?: Only):
   const running = asked.get(key)
   if (running) return running
   const page = next && old ? old.page + 1 : 1
-  const request = (query ? window.mangaShelf.searchSource(site, query, only) : window.mangaShelf.browseSource(site, page, only))
+  const request = (query ? window.mangaShelf.searchSource(site, query, only, page) : window.mangaShelf.browseSource(site, page, only))
     .then((result): Answer => {
-      if (!result.ok) return { error: result.message }
-      const pages = joinPages(page > 1 ? old : null, result.value.items, page, !query && result.value.hasMore, Date.now())
+      if (!result.ok) return { error: result.message, shut: result.error === 'human-check' || result.error === 'refused', movedTo: result.movedTo }
+      const pages = joinPages(page > 1 ? old : null, result.value.items, page, result.value.hasMore, Date.now())
       kept.set(key, pages)
       // The site's picture is of all it has, also while only its novels are looked at.
       if (!query && page === 1 && !only) void rememberArt(site, pages.items)
       return { pages }
     })
-    .catch((cause): Answer => ({ error: cause instanceof Error ? cause.message : 'The site could not be reached.' }))
+    .catch((cause): Answer => ({ error: cause instanceof Error ? cause.message : 'The site could not be reached.', shut: false }))
     .finally(() => asked.delete(key))
   asked.set(key, request)
   return request
@@ -56,8 +58,8 @@ export function loadPage(site: SourceId, query = '', next = false, only?: Only):
 /** What one site has: its newest works, or what it found for `query`. */
 export function useSitePages(site: SourceId | null, query: string, only?: Only) {
   const key = site && keyOf(site, query, only)
-  const [state, setState] = useState<{ key: string | null; pages: SitePages | null; error: string | null; busy: boolean }>(
-    () => ({ key, pages: key ? known(key) : null, error: null, busy: false }))
+  const [state, setState] = useState<{ key: string | null; pages: SitePages | null; trouble: Trouble | null; busy: boolean }>(
+    () => ({ key, pages: key ? known(key) : null, trouble: null, busy: false }))
   /** Counts the requests: only the last one may change the page. An answer can come before the next render does. */
   const run = useRef(0)
 
@@ -66,16 +68,16 @@ export function useSitePages(site: SourceId | null, query: string, only?: Only) 
     const mine = keyOf(site, query, only)
     const id = ++run.current
     const before = known(mine)
-    setState({ key: mine, pages: before, error: null, busy: next || !before })
+    setState({ key: mine, pages: before, trouble: null, busy: next || !before })
     if (before && !next) return
     const answer = await loadPage(site, query, next, only)
     if (run.current !== id) return
-    setState({ key: mine, busy: false, ...('pages' in answer ? { pages: answer.pages, error: null } : { pages: before, error: answer.error }) })
+    setState({ key: mine, busy: false, ...('pages' in answer ? { pages: answer.pages, trouble: null } : { pages: before, trouble: answer }) })
   }, [site, query, only])
 
   useEffect(() => { void load(false); return () => { run.current++ } }, [load])
 
   // Until the effect ran for a new site, the old site's works must not show under its name.
-  const now = state.key === key ? state : { key, pages: key ? known(key) : null, error: null, busy: true }
+  const now = state.key === key ? state : { key, pages: key ? known(key) : null, trouble: null, busy: true }
   return { ...now, showMore: () => void load(true), retry: () => void load(false) }
 }

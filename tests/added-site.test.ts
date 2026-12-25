@@ -84,6 +84,15 @@ describe('checkSite', () => {
     new SiteStore(file).save({ sites: [found.site!], hidden: [] })
     expect(new SiteStore(file).get().sites[0].recipe.novels).toBe(true)
   })
+  it.each([
+    ['every list begins in the middle: the site may only show the last chapters', () => 157, true],
+    ['one story was taken over from somebody else', (work: number) => (work === 0 ? 157 : 1), false],
+    ['no list begins late', () => 1, false],
+    ['a list begins with chapter 3', () => 3, false]
+  ])('looks where the lists begin: %s', async (_name, begins, gaps) => {
+    const found = await checkSite('fake-site.com', options({ begins }))
+    expect(found).toMatchObject({ ok: true, gaps })
+  })
   it('says when a site does not answer', async () => expect((await checkSite('gone.com', options())).problem).toBe('unreachable'))
 })
 
@@ -114,6 +123,36 @@ describe('what a site calls the newest', () => {
     // The words are gone one day: then it is the whole start page.
     expect(titles(await connector({ list: '/series/?page={n}', newest: 'اخر الفصول' }, { ...pages, '/': ['famous-a', 'famous-b', 'famous-c'].map(card).join('') }).browse(1))).toHaveLength(3)
   })
+  it('shows the cover that a small copy was cut out of, and the copy where the site has nothing else', async () => {
+    const uploads = 'https://some-site.com/wp-content/uploads/2026/06'
+    const small = (name: string, end = 'jpg'): string => `<div><a href="/series/${name}/"><img src="${uploads}/${name}-110x150.${end}" srcset="${uploads}/${name}-110x150.${end} 110w, ${uploads}/${name}-175x238.${end} 175w" alt="${name}"></a><h3><a href="/series/${name}/">${name}</a></h3></div>`
+    const wide = `<div><a href="/series/wide/"><img srcset="${uploads}/wide-350x476.jpg 350w" alt="wide"></a><h3><a href="/series/wide/">wide</a></h3></div>`
+    const asked: string[] = []
+    const letGo: string[] = []
+    const site = new AddedSiteConnector({ id: 'custom:some-site.com', name: 'Some', baseUrl: 'https://some-site.com', language: 'en', recipe: { render: [], works: 'series/*', list: '/?page={n}', search: null } }, { ...options(), backoffMs: 0, fetch: async (url) => {
+      asked.push(url)
+      if (url.includes('page=')) return new Response(['one', 'two', 'three', 'four'].map((name) => small(name)).join('') + small('moving', 'gif') + wide)
+      const lost = new ReadableStream({ cancel() { letGo.push(url) } })
+      return url.endsWith('/two.jpg') ? new Response(lost, { status: 404 }) : url.endsWith('/three.jpg') ? new Response('busy', { status: 503 }) : new Response('picture', { headers: { 'content-type': 'image/jpeg' } })
+    } })
+    const covers = (await site.browse(1)).items.map((item) => item.thumbnail)
+    expect(covers).toEqual([`${uploads}/one.jpg`, `${uploads}/two.jpg`, `${uploads}/three.jpg`, `${uploads}/four.jpg`, `${uploads}/moving-175x238.gif`, `${uploads}/wide-350x476.jpg`])
+    asked.length = 0
+    expect((await site.openImage(covers[0]!, { signal: new AbortController().signal })).status).toBe(200)
+    expect((await site.openImage(covers[1]!, { signal: new AbortController().signal })).status).toBe(200)
+    expect(letGo).toEqual([`${uploads}/two.jpg`])
+    expect((await site.fetchImage(covers[1]!)).contentType).toBe('image/jpeg')
+    // A site that is only busy still has it: the small copy would be kept in its place for good.
+    expect((await site.openImage(covers[2]!, { signal: new AbortController().signal })).status).toBe(503)
+    await expect(site.fetchImage(covers[2]!)).rejects.toMatchObject({ code: 'down' })
+    expect([...new Set(asked)]).toEqual([`${uploads}/one.jpg`, `${uploads}/two.jpg`, `${uploads}/two-175x238.jpg`, `${uploads}/three.jpg`])
+  })
+  it('lends its cover to the page of a work that has none', async () => {
+    const site = connector({ list: '/series/?page={n}' }, { '/series/?page=1': ['new-a', 'new-b', 'old-a', 'old-b', 'old-c', 'old-d'].map(card).join(''), '/series/new-a': '<h1>New A</h1>' })
+    expect((await site.details('https://some-site.com/series/new-a')).thumbnail).toBeNull()
+    await site.browse(1)
+    expect((await site.details('https://some-site.com/series/new-a')).thumbnail).toBe('https://some-site.com/c/new-a.jpg')
+  })
   it('is shown in parts when the site has everything on one page', async () => {
     const site = connector({ home: '/latest' }, { '/latest': Array.from({ length: 95 }, (_, index) => card(`work-${index + 1}`)).join('') })
     const parts = [await site.browse(1), await site.browse(2), await site.browse(3), await site.browse(4)]
@@ -142,6 +181,22 @@ describe('SiteManager', () => {
     expect(manager('a.json').service.list().at(-1)).toMatchObject({ id: 'custom:fake-site.com', name: 'Mine', baseUrl: 'https://new-home.com', added: true })
     sites.remove('custom:fake-site.com')
     expect(manager('a.json').service.list().some((info) => info.id === 'custom:fake-site.com')).toBe(false)
+  })
+  it('keeps what is known of a site that only changed its address', () => {
+    const { sites } = manager('moved.json')
+    const [ready] = SITE_CATALOG
+    const at = (recipe: Partial<SiteDefinition['recipe']>): SiteDefinition['recipe'] => {
+      sites.move(ready.id, { ...ready, baseUrl: 'https://new-home.com', recipe: { render: [], works: ready.recipe.works, list: ready.recipe.list, search: null, ...recipe } })
+      return (JSON.parse(readFileSync(join(dir, 'moved.json'), 'utf8')) as { sites: SiteDefinition[] }).sites.find((site) => site.id === ready.id)!.recipe
+    }
+    expect(at({})).toEqual(ready.recipe)
+    expect(at({ search: '/find?q={q}' })).toEqual({ ...ready.recipe, search: '/find?q={q}' })
+    const flame = SITE_CATALOG.find((site) => site.recipe.index)!
+    sites.move(flame.id, { ...flame, baseUrl: 'https://new-flame.com', recipe: { render: [], works: flame.recipe.works, list: null, search: null, index: undefined } })
+    expect((sites as unknown as { active(): SiteDefinition[] }).active().find((site) => site.id === flame.id)!.recipe).toEqual(flame.recipe)
+    // Another list or other addresses: it was built anew.
+    const anew = { render: [], works: 'title/*', list: '/all?page={n}', search: null }
+    expect(at(anew)).toEqual(anew)
   })
   it('hides a ready-made site and brings it back', () => {
     const { service, sites } = manager('b.json')

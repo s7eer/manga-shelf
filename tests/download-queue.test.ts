@@ -521,6 +521,15 @@ describe('without a connection', () => {
     await at.settled()
     expect(states(at)).toEqual(['done'])
   })
+  it('a site under repair is waited for like one that is silent', async () => {
+    let repair = true
+    const at = queue({ restMs: 5, chapterPages: async (_id, url) => (repair ? { ok: false, message: 'Down.', error: 'down' } : { ok: true, images: pagesOf(url) }) })
+    at.manager.enqueueAll(numbers(4))
+    await until(() => at.manager.list().some((job) => job.waitsFor === 'answer'))
+    repair = false
+    await at.settled()
+    expect(states(at)).toEqual(['done'])
+  })
   it('nobody has to wait for the end of a rest: a chapter that is asked for now is tried now', async () => {
     const at = shaky({ restMs: 60_000 })
     at.manager.enqueueAll(numbers(2))

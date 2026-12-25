@@ -3,7 +3,7 @@ import { createServer, type RequestListener } from 'node:http'
 import { app, BrowserWindow, session } from 'electron'
 import { AddressGuard } from '../../src/main/address-guard'
 import { PageBrowser } from '../../src/main/sources/page-browser'
-import { readPages } from '../../src/main/sources/structure'
+import { findChapters, readPages } from '../../src/main/sources/structure'
 import { makePng } from '../fixtures'
 
 const ok = (value: unknown, label: string): void => { console.log(`${value ? 'PASS' : 'FAIL'}  ${label}`); if (!value) process.exitCode = 1 }
@@ -31,6 +31,14 @@ void app.whenReady().then(async () => {
         if (at.startsWith('ws')) { try { new WebSocket(at) } catch {} } else fetch(at, { mode: 'no-cors' }).then(() => say('reached ' + at), () => {})
       }</script>`,
     clinging: "<script>addEventListener('pagehide', () => { while (true); }); addEventListener('beforeunload', () => { while (true); })</script>",
+    'title/road': `<h1>Road</h1><section><div id="rows"></div><nav class="pagination" id="pager"></nav></section>
+      <section><div id="talk"></div><button id="talk-next">Next</button></section>
+      <script>let at = 1, talk = 1; const all = 176, most = 9;
+      const draw = () => { document.getElementById('rows').innerHTML = Array.from({ length: 20 }, (_, i) => all - (at - 1) * 20 - i).filter((n) => n > 0).map((n) => '<div class="chapter"><a href="/title/road/chapter/' + (n * 7919).toString(36) + '"><img src="/flag.png"><span>Ch. ' + n + '</span></a><span class="time">' + n + ' days ago</span></div>').join(''); 
+        const from = Math.max(1, Math.min(at - 2, most - 4)); document.getElementById('pager').innerHTML = [0, 1, 2, 3, 4].map((n) => '<button' + (from + n === at ? ' aria-current="page"' : '') + '>' + (from + n) + '</button>').join('') + (from + 4 < most ? '<button aria-label="Next page"><i></i></button><button aria-label="Last page"></button>' : '');
+        document.querySelectorAll('#pager button').forEach((button) => { button.onclick = () => { const to = button.innerText ? Number(button.innerText) : button.ariaLabel === 'Next page' ? at + 1 : most; at = to; setTimeout(draw, 120) } }) };
+      const chat = () => { document.getElementById('talk').innerHTML = [1, 2, 3, 4].map((n) => '<a href="/u/' + talk + '-' + n + '">reader ' + n + '</a>').join('') };
+      document.getElementById('talk-next').onclick = () => { talk++; chat() }; draw(); chat()</script>`,
     chapter: `<div>${Array.from({ length: 6 }, (_, index) => `<div style="height:900px"><img data-late="/pages/${index + 1}.png" width="700"></div>`).join('')}</div>
       <script>new IntersectionObserver((seen) => seen.forEach((entry) => { if (entry.isIntersecting) entry.target.src = entry.target.dataset.late })).constructor;
       const eye = new IntersectionObserver((seen) => seen.forEach((entry) => { if (entry.isIntersecting && !entry.target.src) entry.target.src = entry.target.dataset.late }));
@@ -64,6 +72,13 @@ void app.whenReady().then(async () => {
   const chapter = await read('chapter', 'chapter')
   const images = readPages(chapter.html, `${site}/chapter`).images
   ok(images.length === 6 && images.every((image, index) => image === `${site}/pages/${index + 1}.png`), `pages that load while reading are all found, in order (${images.length} of 6)`)
+
+  const list = await read('title/road')
+  const chapters = findChapters(list.html, `${site}/title/road`)
+  const numbers = chapters.map((chapter) => chapter.number).sort((a, b) => a! - b!)
+  ok(numbers.length === 176 && numbers.every((number, index) => number === index + 1), `a list of chapters in pages behind buttons is read to its end (${numbers.length} of 176, ${list.seconds.toFixed(1)} s)`)
+  ok(chapters.find((chapter) => chapter.number === 3)?.dateText === '3 days ago', 'each with its own day')
+  ok(/href="\/u\/1-1"/.test(list.html), 'and nobody turns the pages of the comments')
 
   await read('busy')
   app.getAppMetrics()

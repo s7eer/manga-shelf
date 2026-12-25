@@ -4,7 +4,7 @@ import { nextUpWords } from '../../../shared/next-up'
 import type { SourceInfo } from '../../../shared/sources'
 import { WorkBones, WorkCard, WorkCover } from '../components/WorkCard'
 import type { AllSitesSearch } from '../state/all-sites'
-import { relevance, type FoundWork } from '../state/all-sites-merge'
+import type { FoundWork } from '../state/all-sites-merge'
 import { useNav } from '../state/nav'
 import { sourceName } from '../state/sources'
 import { readRoute } from '../state/web-library'
@@ -49,6 +49,25 @@ function BestMatch({ work, mine, nameOf, focus }: { work: FoundWork; mine: Readi
   )
 }
 
+/** Nothing to show. Is there no such work, or did nobody answer? */
+function NothingFound({ asked, silent, onAgain, onClear }: { asked: number; silent: string[]; onAgain(): void; onClear(): void }) {
+  const nobody = silent.length > 0 && silent.length >= asked
+  const named = silent.length > NAMED ? [...silent.slice(0, NAMED), `${silent.length - NAMED} more`] : silent
+  return (
+    <div className="source-state" role={silent.length ? 'alert' : undefined}>
+      <p className="source-state-title">{nobody ? 'No site answered' : silent.length ? 'Nothing found' : 'Nothing is called that'}</p>
+      <p className="source-state-text">
+        {nobody ? 'Without a connection, what you have read or saved before still opens.'
+          : silent.length ? `${new Intl.ListFormat('en-GB').format(named)} did not answer.` : 'Try its Japanese or English name.'}
+      </p>
+      <div className="source-state-buttons">
+        {silent.length > 0 && <button type="button" className="reader-control" data-testid="search-again" onClick={onAgain}>Try again</button>}
+        {!nobody && <button type="button" className="reader-control" onClick={onClear}>Clear the search</button>}
+      </div>
+    </div>
+  )
+}
+
 /** The work the reader picked from the others, kept for the way back from its page. */
 let picked: { query: string; key: string } | null = null
 
@@ -61,7 +80,7 @@ export function FoundWorks({ found, sources, reading, onClear }: Props) {
   const [box, width] = useWidth<HTMLDivElement>()
   const nameOf = (id: string) => shortName(sourceName(sources, id))
   const waiting = answered < asked
-  const best = results.find((work) => work.key === choice) ?? (results[0] && relevance(results[0].title, query) > 0 ? results[0] : null)
+  const best = results.find((work) => work.key === choice) ?? (results[0]?.rank > 0 ? results[0] : null)
   const others = results.filter((work) => work !== best)
   const { columns } = planGrid(others.length, others.length, width, false, false)
 
@@ -80,8 +99,8 @@ export function FoundWorks({ found, sources, reading, onClear }: Props) {
         <div className="section-top">
           <h3 id="others-title">{best ? 'Also found' : results.length ? 'Nothing is called that. The sites offered these:' : <>{waiting && 'Looking for '}<q dir="auto">{query}</q></>}</h3>
           <p className="micro" role="status" data-testid="found-status">
-            {waiting ? `${answered} of ${asked} sites answered` : `${had} of ${asked} sites had something`}
-            {failed.length > 0 && <> &#183; No answer from {failed.map((source) => nameOf(source.id)).join(', ')}</>}
+            {waiting ? `${answered - failed.length} of ${asked} sites answered` : failed.length === asked ? 'No site answered' : `${had} of ${asked} sites had something`}
+            {failed.length > 0 && (waiting || results.length > 0) && <> &#183; No answer from {failed.map((source) => nameOf(source.id)).join(', ')}</>}
           </p>
         </div>
         {others.length > 0 && (
@@ -99,13 +118,7 @@ export function FoundWorks({ found, sources, reading, onClear }: Props) {
         )}
         {results.length === 0 && waiting && <WorkBones count={columns} columns={columns} large={false} />}
         {best && others.length === 0 && !waiting && <p className="micro">No other work is named like this.</p>}
-        {results.length === 0 && !waiting && (
-          <div className="source-state">
-            <p className="source-state-title">Nothing is called that</p>
-            <p className="source-state-text">None of your sites has a work named like “{query}”. Try its Japanese or English name.</p>
-            <button type="button" className="reader-control" onClick={onClear}>Clear the search</button>
-          </div>
-        )}
+        {results.length === 0 && !waiting && <NothingFound asked={asked} silent={failed.map((source) => nameOf(source.id))} onAgain={() => found.search(query)} onClear={onClear} />}
       </section>
     </div>
   )

@@ -3,7 +3,7 @@ import { buildSteps, stepCounter, stepIndexForPage, type Step } from '../../../s
 import type { SourceId } from '../../../shared/sources'
 import { bookmarkAt } from '../../../shared/bookmarks'
 import type { ReaderMode } from '../../../shared/types'
-import { partName } from '../library/work-facts'
+import { namesOf, partName } from '../library/work-facts'
 import { hasBackend, useLibrary, volumesOf } from '../state/library'
 import { useNav } from '../state/nav'
 import { libraryChapter } from '../state/web-library'
@@ -40,6 +40,7 @@ import { keptList, useWebChapter, useWebWork } from '../reader/useWebChapter'
 import { useNovelInstead } from '../reader/useNovelInstead'
 import { fetchChapterAhead } from '../reader/chapter-ahead'
 import { useWebPageSizes } from '../reader/useWebPageSizes'
+import { failedWords, useMissingPages } from '../reader/useMissingPages'
 import { useWebWorkPrefs, type WebWorkPrefs } from '../reader/useWebWorkPrefs'
 import { TranslatedLayer } from '../translate/TranslatedLayer'
 import { translationStore } from '../translate/store'
@@ -255,6 +256,7 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, share, 
   const onImageError = (chapter: string, p: number) =>
     setFailures((old) => (old.some((item) => item.chapter === chapter && item.page === p) ? old : [...old, { chapter, page: p }]))
   const failed = failures.filter((item) => item.chapter === chapterUrl).map((item) => item.page).sort((a, b) => a - b)
+  const missing = useMissingPages(chapterUrl, failed.length > 0 ? images?.[failed[0] - 1] : undefined, retryToken)
   const retryPages = useCallback(() => {
     setFailures([])
     setRetryToken((value) => value + 1)
@@ -396,6 +398,8 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, share, 
   useEffect(() => () => setFullscreen(false), [setFullscreen])
 
   const label = currentChapter ? chapterLabel(currentChapter) : 'Chapter'
+  /** All the work is called: another site may know only one of its names. */
+  const names = [...(work.details?.names ?? []), ...(series ? namesOf(series) : [])]
   const volumes = useMemo(() => (series ? volumesOf(series) : []), [series])
   const { menu, onContextMenu } = usePageMenu({
     viewport: viewportRef, strip: asStrip, enhanced: enhance.on, page: reachedPage,
@@ -460,7 +464,7 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, share, 
 
   const picture = (chapter: string, p: number, imageUrl: string, learn: (page: number, image: HTMLImageElement) => void) => (
     <WebPageImage
-      chapterUrl={chapter} page={p} imageUrl={imageUrl} enhance={enhance.on} retryToken={retryToken}
+      chapterUrl={chapter} page={p} imageUrl={imageUrl} enhance={enhance.on} retryToken={retryToken} missing={missing && chapter === chapterUrl}
       register={(at, element) => register(chapter, at, element)}
       onLoad={(at, image) => { learn(at, image); onImageLoad(chapter, at) }} onError={(at) => onImageError(chapter, at)}
     />
@@ -492,10 +496,11 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, share, 
       )}
 
       {!error && failed.length > 0 && (
-        <div className="reader-warning" role="alert" data-testid="reader-render-error">
-          <span>{failed.length === 1 ? `Page ${failed[0]} did not load.` : `${failed.length} pages did not load.`}</span>
+        <div className="reader-warning" data-testid="reader-render-error">
+          <span role="alert">{failedWords(failed, missing)}</span>
           <button type="button" className="reader-control small" id="reader-retry-render" onClick={retryPages}>Try again</button>
           <button type="button" className="reader-control small" onClick={() => setFailures([])}>Dismiss</button>
+          {work.title && <OtherSites key={chapterUrl} sourceId={sourceId} title={work.title} names={names} chapter={currentChapter?.number ?? null} small />}
         </div>
       )}
 
@@ -516,7 +521,7 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, share, 
               <button type="button" className="button" id="reader-retry" onClick={retry}>Try again</button>
               <button type="button" className="reader-control" onClick={back}>Back</button>
             </div>
-            {work.title && currentChapter?.number != null && <OtherSites sourceId={sourceId} title={work.title} chapter={currentChapter.number} />}
+            {work.title && currentChapter?.number != null && <OtherSites sourceId={sourceId} title={work.title} names={names} chapter={currentChapter.number} />}
           </div>
         )}
         {!error && downwards && (

@@ -17,7 +17,8 @@ import { imageExtension, type CoverStore } from './covers'
 export type Fetcher = (url: string, init: { signal: AbortSignal; headers: Record<string, string> }) => Promise<Response>
 
 export class LookupError extends Error {
-  constructor(readonly code: LookupErrorCode) {
+  /** `movedTo`: where a site leads that has 'moved'. */
+  constructor(readonly code: LookupErrorCode, readonly movedTo?: string) {
     super(code)
   }
 }

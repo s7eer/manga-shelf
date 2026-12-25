@@ -54,6 +54,8 @@ export interface SourceMangaSummary {
   latestBy?: number
   /** What the site says it is, when it says so. */
   kind?: WorkKind
+  /** What else it is called there ("Attack on Titan", "進撃の巨人"), the English name first where the site says which it is. Only to find it by. */
+  names?: string[]
 }
 
 export type SourceMangaStatus = 'ongoing' | 'completed' | 'unknown'
@@ -217,7 +219,7 @@ export interface SourceApi {
   /** One page of a source's catalog (page 1 = the site's main listing). `only` leaves its novels, on a site that has both. */
   browseSource(sourceId: SourceId, page: number, only?: 'novel'): Promise<LookupResult<SourceListing>>
   /** Search a source for titles; `only` as above. */
-  searchSource(sourceId: SourceId, query: string, only?: 'novel'): Promise<LookupResult<SourceListing>>
+  searchSource(sourceId: SourceId, query: string, only?: 'novel', page?: number): Promise<LookupResult<SourceListing>>
   /** Full details (description, genres, status, chapters) of one work. */
   sourceManga(sourceId: SourceId, url: string): Promise<LookupResult<SourceMangaDetails>>
   /** Image URLs of one chapter's pages, in reading order. */

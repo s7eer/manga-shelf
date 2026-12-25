@@ -104,7 +104,23 @@ class Tokens {
   }
 }
 
+/** How long the tree of a page is kept. */
+const KEPT_MS = 1000
+let kept: { html: string; root: HtmlElement } | null = null
+let forget: NodeJS.Timeout | undefined
+
+/** The tree of a page. Its works, its chapters and its details are looked for one after the other: the page is taken apart once for all of them. */
 export function parseHtml(html: string): HtmlElement {
+  if (kept?.html !== html) {
+    kept = { html, root: treeOf(html) }
+    clearTimeout(forget)
+    forget = setTimeout(() => { kept = null }, KEPT_MS)
+    forget.unref?.()
+  }
+  return kept.root
+}
+
+function treeOf(html: string): HtmlElement {
   const root: HtmlElement = { tag: '#root', attrs: {}, parent: null, children: [], index: 0 }
   const tokens = new Tokens(html)
   let current = root

@@ -66,12 +66,3 @@ export function languageOf(text: string, said: string | null): string {
   if (most(/[\u0400-\u04ff]/g)) return ['uk', 'bg', 'sr'].includes(claimed) ? claimed : 'ru'
   return claimed && !['ar', 'fa', 'ur', 'he', 'ja', 'ko', 'zh', 'ru'].includes(claimed) && /^[a-z]{2,3}$/.test(claimed) ? claimed : 'en'
 }
-
-/** The name of a language in English, for "no Arabic voice". */
-export function languageName(lang: string): string {
-  try {
-    return new Intl.DisplayNames(['en'], { type: 'language' }).of(lang) ?? lang
-  } catch {
-    return lang
-  }
-}

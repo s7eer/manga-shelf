@@ -14,6 +14,7 @@ import { useNoteWork } from '../state/follow-checks'
 import { libraryChapter, useOpenWebChapter } from '../state/web-library'
 import { useMarking } from '../library/chapter-marks'
 import { markEntries } from '../library/mark-entries'
+import { namesOf } from '../library/work-facts'
 import { PopMenu, type MenuPlace } from '../components/PopMenu'
 import { SourceMangaHeader } from '../components/SourceMangaHeader'
 import { SourceMangaChapters } from '../components/SourceMangaChapters'
@@ -36,7 +37,10 @@ const SILENT: Record<string, { title: string; others: string; chapters: string }
     title: 'The site has no page for this work any more', others: '. The others may be on another site.',
     chapters: 'These are the chapters your library knows. They may be on another site.'
   },
-  'no-site': { title: 'Its site is missing here', others: '.', chapters: 'These are the chapters your library knows.' }
+  'no-site': { title: 'Its site is missing here', others: '.', chapters: 'These are the chapters your library knows.' },
+  refused: { title: 'The site keeps Manga Shelf out', others: '.', chapters: 'These are the chapters your library knows.' },
+  'human-check': { title: 'The site keeps Manga Shelf out', others: '.', chapters: 'These are the chapters your library knows.' },
+  moved: { title: 'Its site has moved', others: ', the others once the site has its new address.', chapters: 'These are the chapters your library knows.' }
 }
 
 /** One work from a web source: details panel, follow toggle and its chapter list. */
@@ -116,6 +120,9 @@ export function SourceMangaView({ sourceId, url }: { sourceId: SourceId; url: st
   if (!hasBackend()) return <p className="boot-status">Sources need the desktop app.</p>
   if (loading) return <SourceMangaSkeleton />
 
+  /** The site itself says where it has moved; one that is missing has no page there. */
+  const toSites = () => navigate(error?.code === 'moved' ? { name: 'sources', sourceId } : { name: 'sources' })
+
   if (!work) {
     return (
       <>
@@ -123,8 +130,8 @@ export function SourceMangaView({ sourceId, url }: { sourceId: SourceId; url: st
         <div className="source-state" role="alert">
           <p className="source-state-title">This work could not be opened</p>
           <p className="source-state-text">{error?.message ?? 'The site sent nothing back.'}</p>
-          {error?.code === 'no-site'
-            ? <button type="button" className="reader-control" onClick={() => navigate({ name: 'sources' })}>Open Sites</button>
+          {error?.code === 'no-site' || error?.code === 'moved'
+            ? <button type="button" className="reader-control" onClick={toSites}>Open Sites</button>
             : <button type="button" className="reader-control" onClick={() => setAttempt((value) => value + 1)}>Try again</button>}
         </div>
       </>
@@ -135,6 +142,8 @@ export function SourceMangaView({ sourceId, url }: { sourceId: SourceId; url: st
   const source = sources.find((item) => item.id === sourceId) ?? null
   const first = readable[0] ?? null
   const novel = work.kind === 'novel'
+  /** All it is called, by the site and in the library: another site may know only one of them. */
+  const names = [...(work.names ?? []), ...(series ? namesOf(series) : [])]
 
   const toLibrary = () => {
     if (series?.web?.shelved) { navigate({ name: 'shelf', seriesId: series.id }); return }
@@ -186,7 +195,7 @@ export function SourceMangaView({ sourceId, url }: { sourceId: SourceId; url: st
             <a className="reader-control" href={url} target="_blank" rel="noreferrer">
               Open on the site <span aria-hidden="true">&#8599;</span>
             </a>
-            <OtherSites sourceId={sourceId} title={work.title} chapter={null} novel={novel} />
+            <OtherSites sourceId={sourceId} title={work.title} names={names} chapter={null} novel={novel} />
           </>
         )}
       />
@@ -199,8 +208,8 @@ export function SourceMangaView({ sourceId, url }: { sourceId: SourceId; url: st
               ? `${saved.size === 1 ? 'The saved chapter' : `The ${saved.size} saved chapters`} can be read now${SILENT[error!.code]?.others ?? ', the others when it answers again.'}`
               : SILENT[error!.code]?.chapters ?? 'These are the chapters your library knows. They open when the site answers again.'}
           </p>
-          {error!.code === 'no-site'
-            ? <button type="button" className="reader-control" onClick={() => navigate({ name: 'sources' })}>Open Sites</button>
+          {error!.code === 'no-site' || error!.code === 'moved'
+            ? <button type="button" className="reader-control" onClick={toSites}>Open Sites</button>
             : <button type="button" className="reader-control" onClick={() => setAttempt((value) => value + 1)}>Try again</button>}
         </div>
       )}

@@ -4,7 +4,9 @@
  * actions (follow, read, open on the site, download all).
  */
 import { useState, type ReactNode } from 'react'
+import { languageName } from '../../../shared/languages'
 import type { SourceInfo, SourceMangaDetails } from '../../../shared/sources'
+import { LANGUAGE_NAME } from '../sites/names'
 import { SeriesTitle } from './common'
 import { SourceMangaBackdrop, SourceMangaCover } from './SourceMangaCover'
 
@@ -12,12 +14,6 @@ const STATUS_LABEL: Record<SourceMangaDetails['status'], string> = {
   ongoing: 'Ongoing',
   completed: 'Completed',
   unknown: 'Status unknown'
-}
-
-const LANGUAGE_LABEL: Record<SourceInfo['language'], string> = {
-  ar: 'Arabic',
-  en: 'English',
-  multi: 'Many languages'
 }
 
 /** Descriptions longer than this start clamped, with a More toggle. */
@@ -43,7 +39,8 @@ export function SourceMangaHeader({ details, source, sourceName, actions }: Head
         <Credits author={details.author} artist={details.artist} />
         <ul className="source-facts" aria-label="About this work">
           <li className={`source-status is-${details.status}`}>{STATUS_LABEL[details.status]}</li>
-          {source && <li className="source-fact">{LANGUAGE_LABEL[source.language]}</li>}
+          {/* A site with many languages is read in one of them. Where neither Arabic nor English is there, this is the only word about it. */}
+          {source && <li className="source-fact" data-testid="source-language">{source.language === 'multi' && details.language ? `Chapters in ${languageName(details.language)}` : LANGUAGE_NAME[source.language]}</li>}
           {/* Said where it is not plain from the site. */}
           {source?.alsoNovels && details.kind === 'novel' && <li className="source-fact" data-testid="source-kind">Novel</li>}
         </ul>

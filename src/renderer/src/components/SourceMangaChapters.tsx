@@ -33,6 +33,8 @@ export function SourceMangaChapters({ ascending, read, current, saved, onOpen, o
   const chapters = useMemo(() => orderChapters(ascending, order), [ascending, order])
   const onDisk = useMemo(() => ascending.filter((chapter) => saved.has(chapter.url)).length, [ascending, saved])
   const locked = useMemo(() => ascending.filter((chapter) => chapter.locked).length, [ascending])
+  /** The story has more before this one: the site took it over there, or does not show its beginning. */
+  const begins = useMemo(() => ascending.reduce((first, { number }) => (number === null ? first : Math.min(first, Math.floor(number))), Infinity), [ascending])
   const setOrder = (next: ChapterOrder) => {
     sessionOrder = next
     setOrderState(next)
@@ -43,7 +45,7 @@ export function SourceMangaChapters({ ascending, read, current, saved, onOpen, o
       <div className="chapter-head source-chapter-head">
         <div className="source-chapter-heading">
           <h2 id="source-chapters-title">Chapters</h2>
-          <span className="micro">{plural(ascending.length, 'chapter')}{onDisk > 0 && <> &#183; {onDisk} saved</>}{locked > 0 && <> &#183; {locked} locked</>}</span>
+          <span className="micro">{plural(ascending.length, 'chapter')}{onDisk > 0 && <> &#183; {onDisk} saved</>}{locked > 0 && <> &#183; {locked} locked</>}{begins > 1 && begins < Infinity && <> &#183; starts at chapter {begins}</>}</span>
         </div>
         {ascending.length > 1 && (
           <div className="seg source-order" role="group" aria-label="Chapter order">

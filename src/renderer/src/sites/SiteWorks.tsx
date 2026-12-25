@@ -37,11 +37,13 @@ interface Props {
   /** Beside the heading: the options of a site the reader added. */
   options: ReactNode
   onClear(): void
+  /** The site leads to another address now, and the reader wants to use that one. */
+  onMove(address: string): void
 }
 
-export function SiteWorks({ site, query, onlyNovels, reading, options, onClear }: Props) {
+export function SiteWorks({ site, query, onlyNovels, reading, options, onClear, onMove }: Props) {
   const { navigate } = useNav()
-  const { pages, error, busy, showMore, retry } = useSitePages(site.id, query, onlyNovels ? 'novel' : undefined)
+  const { pages, trouble, busy, showMore, retry } = useSitePages(site.id, query, onlyNovels ? 'novel' : undefined)
   const [box, width] = useWidth<HTMLDivElement>()
   const name = shortName(site.name)
   const work = onlyNovels ? 'novel' : 'work'
@@ -76,14 +78,23 @@ export function SiteWorks({ site, query, onlyNovels, reading, options, onClear }
             {query && <button type="button" className="reader-control" onClick={onClear}>Clear the search</button>}
           </div>
         )}
-        {error && (
+        {trouble?.movedTo ? (
+          <div className="source-state" role="alert" data-testid="site-moved">
+            <p className="source-state-title"><bdi>{name}</bdi> has moved</p>
+            <p className="source-state-text">Its address leads to <bdi>{new URL(trouble.movedTo).host}</bdi> now. What you follow stays.</p>
+            <button type="button" className="reader-control" data-testid="site-new-address" onClick={() => onMove(trouble.movedTo!)}>Check the new address</button>
+          </div>
+        ) : trouble && (
           <div className="source-state" role="alert">
-            <p className="source-state-title"><bdi>{name}</bdi> did not answer</p>
-            <p className="source-state-text">{error}</p>
-            <button type="button" className="reader-control" onClick={pages ? showMore : retry}>Try again</button>
+            <p className="source-state-title"><bdi>{name}</bdi> {trouble.shut ? 'keeps Manga Shelf out' : 'did not answer'}</p>
+            <p className="source-state-text">{trouble.error}</p>
+            <div className="source-state-buttons">
+              <button type="button" className="reader-control" onClick={pages ? showMore : retry}>Try again</button>
+              {trouble.shut && <a className="reader-control" href={site.baseUrl} target="_blank" rel="noreferrer">Open the site <span aria-hidden="true">&#8599;</span></a>}
+            </div>
           </div>
         )}
-        {pages?.more && !error && (
+        {pages?.more && !trouble && (
           <div className="works-more"><button type="button" className="reader-control" data-testid="show-more" disabled={busy} onClick={showMore}>{busy ? 'Loading more' : 'Show more'}</button></div>
         )}
       </div>

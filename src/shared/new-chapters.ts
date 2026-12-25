@@ -7,6 +7,7 @@ import { orderOf, unlocked } from './chapter-order'
 import type { WorkKind } from './kinds'
 import { releaseTime } from './release-time'
 import { isSourceId, type FollowedWork, type SourceChapter, type SourceId } from './sources'
+import { strayNumbers } from './stray-numbers'
 import { textHash } from './text-hash'
 import type { Library } from './types'
 
@@ -97,8 +98,9 @@ export function newSince(chapters: readonly SourceChapter[], seen: readonly stri
   if (seen?.length) {
     const known = new Set(seen)
     const isKnown = (chapter: SourceChapter): boolean => known.has(textHash(chapter.url))
-    // An extra can stand behind the newest chapter for good: only a known chapter with a number ends the new ones.
-    let end = newestFirst.findIndex((chapter) => isKnown(chapter) && chapter.number !== null)
+    // An extra can stand behind the newest chapter for good, and so can a notice called chapter 3000: only a known chapter with a number of its own ends the new ones.
+    const strays = strayNumbers(chapters, now)
+    let end = newestFirst.findIndex((chapter) => isKnown(chapter) && chapter.number !== null && !strays.has(chapter))
     if (end < 0) end = newestFirst.findIndex(isKnown)
     // None of them is known: the site gave every chapter a new address. That is a new start, not news.
     return end < 0 ? [] : newestFirst.slice(0, end).filter((chapter) => !isKnown(chapter)).slice(0, MAX_PER_LOOK).reverse()

@@ -8,10 +8,11 @@ import type { SiteCheck, SiteDefinition, SiteProblem, SiteRecipe, SiteStep, Site
 import type { SourceInfo, SourceMangaDetails } from '../../shared/sources'
 import { isExplicitGenre, isExplicitSite, isExplicitTitle } from '../content-filter'
 import { LookupError } from '../lookup'
+import { metaOf } from './about-work'
 import { AddedSiteConnector, type AddedSiteOptions } from './added-site'
 import { byTag, parseHtml, textOf } from './html-tree'
 import { lengthOf, textOnPage } from './novel-text'
-import { findPages, findSearchForm, findWorks, metaOf, missingChapters, type FoundWork, type FoundWorks } from './structure'
+import { beginsLate, findPages, findSearchForm, findWorks, missingChapters, type FoundWork, type FoundWorks } from './structure'
 
 /** The address a page gives for itself. Sites forward ("site.com" to "www.site.com", an old domain to a new one). */
 function pageOrigin(html: string): string | null {
@@ -87,13 +88,19 @@ export async function checkSite(input: string, options: AddedSiteOptions, onStep
   if (!origin) return { ok: false, problem: 'bad-address', covers: [] }
   const covers: string[] = []
   let running: SiteStep = 'open'
-  const start = (step: SiteStep) => { running = step; onStep(step, 'running') }
+  /** The site said no to a page of this step. */
+  let turnedAway = false
+  const start = (step: SiteStep) => { running = step; turnedAway = false; onStep(step, 'running') }
   const homePath = languagePath(input)
   const recipe: SiteRecipe = { render: [], works: '', list: null, search: null, ...(homePath ? { home: homePath } : {}) }
   let base = origin
   const reader = (): AddedSiteConnector =>
     new AddedSiteConnector({ id: `custom:${new URL(base).hostname.replace(/^www\./, '')}`, name: '', baseUrl: base, language: 'en', recipe }, options)
-  const human = <T>(fallback: T) => (error: unknown): T => { if (problemOf(error)) throw new Stop('human-check'); return fallback }
+  const human = <T>(fallback: T) => (error: unknown): T => {
+    if (problemOf(error)) throw new Stop('human-check')
+    turnedAway ||= error instanceof LookupError && error.code === 'refused'
+    return fallback
+  }
   /** Plain request first; the hidden browser only when that shows nothing. */
   const worksAt = async (url: string): Promise<{ html: string; found: FoundWorks | null }> => {
     let best: { html: string; found: FoundWorks | null } = { html: '', found: null }
@@ -113,7 +120,7 @@ export async function checkSite(input: string, options: AddedSiteOptions, onStep
     start('open')
     const homeUrl = new URL(homePath ?? '/', `${base}/`).href
     const start0 = await worksAt(homeUrl)
-    if (!start0.html) throw new Stop('unreachable')
+    if (!start0.html) throw new Stop(turnedAway ? 'refused' : 'unreachable')
     onStep('open', 'ok')
 
     start('works')
@@ -146,7 +153,8 @@ export async function checkSite(input: string, options: AddedSiteOptions, onStep
     let read = 0
     let refused = 0
     // A site mixes novels, locked and empty chapters: up to five works get a chance to show real pages.
-    for (const work of works.filter((entry) => !isExplicitTitle(entry.title)).slice(0, 5)) {
+    const samplesOf = works.filter((entry) => !isExplicitTitle(entry.title))
+    for (const work of samplesOf.slice(0, 5)) {
       let details = await reader().details(work.url).catch(human<SourceMangaDetails | null>(null))
       if (!details?.chapters.length && options.render && !chaptersSeen && !recipe.render.includes('work')) {
         recipe.render.push('work')
@@ -167,11 +175,14 @@ export async function checkSite(input: string, options: AddedSiteOptions, onStep
         sample = await tryChapter(reader(), chapter.url).catch(human(null))
         if (sample) break
       }
-      if (sample || texts >= TEXT_WORKS) { gaps = missingChapters(chapters) > Math.max(4, chapters.length * 0.2); break }
+      if (sample || texts >= TEXT_WORKS) {
+        gaps = missingChapters(chapters) > Math.max(4, chapters.length * 0.2) || (beginsLate(chapters) !== null && await allBeginLate(samplesOf.slice(samplesOf.indexOf(work) + 1), (url) => reader().details(url).catch(human(null))))
+        break
+      }
     }
     if (refused >= 3 && refused >= read / 2) throw new Stop('explicit-site')
-    if (!chaptersSeen) throw new Stop('no-chapters')
-    if (!sample && !texts) throw new Stop('no-pages')
+    if (!chaptersSeen) throw new Stop(turnedAway ? 'refused' : 'no-chapters')
+    if (!sample && !texts) throw new Stop(turnedAway ? 'refused' : 'no-pages')
     onStep('pages', 'ok')
     if (!sample) recipe.novels = true
 
@@ -184,6 +195,18 @@ export async function checkSite(input: string, options: AddedSiteOptions, onStep
     onStep(running, 'failed')
     return { ok: false, problem: error instanceof Stop ? error.problem : problemOf(error) ?? 'unreachable', covers }
   }
+}
+
+/** One list that begins in the middle says little: a story can have been taken over there. Do the next two begin late as well? */
+async function allBeginLate(works: FoundWork[], read: (url: string) => Promise<SourceMangaDetails | null>): Promise<boolean> {
+  let late = 0
+  for (const work of works.slice(0, 4)) {
+    const chapters = (await read(work.url))?.chapters ?? []
+    if (!chapters.length) continue
+    if (beginsLate(chapters) === null) return false
+    if (++late === 2) return true
+  }
+  return late > 0
 }
 
 /** A chapter that is a long text and hardly any pictures. */

@@ -20,6 +20,7 @@ const PROBLEMS: Record<SiteProblem, string> = {
   'already-added': 'You already have this site.',
   unreachable: 'The site didn’t answer. Check the address, or try again later.',
   'human-check': 'This site only lets people in after a “prove you are human” check, so Manga Shelf can’t read it.',
+  refused: 'This site turns programs like Manga Shelf away.',
   'explicit-site': 'This site is mostly sexually explicit works, so it can’t be added.',
   'no-works': 'Manga Shelf couldn’t find any manga on this site.',
   'no-chapters': 'Manga Shelf found the titles but not their chapters.',
@@ -38,22 +39,24 @@ interface Props {
   onClose(): void
   /** The site whose address changes; absent = add a new one. */
   moving?: SiteInfo | null
+  /** Its new address, where that is known: it is checked at once. */
+  address?: string | null
   onAdded(site: SiteInfo): void
 }
 
-export function AddSiteDialog({ open, onClose, moving, onAdded }: Props) {
+export function AddSiteDialog({ open, onClose, moving, address, onAdded }: Props) {
   const title = moving ? `New address for ${moving.name}` : 'Add a site'
   return (
     <Modal open={open} onClose={onClose} labelledBy="add-site-title" id="add-site-dialog">
       <DialogHead id="add-site-title" title={title} onClose={onClose} />
-      <AddSiteForm moving={moving ?? null} onClose={onClose} onAdded={onAdded} />
+      <AddSiteForm moving={moving ?? null} known={address ?? null} onClose={onClose} onAdded={onAdded} />
     </Modal>
   )
 }
 
-function AddSiteForm({ moving, onClose, onAdded }: { moving: SiteInfo | null; onClose(): void; onAdded(site: SiteInfo): void }) {
+function AddSiteForm({ moving, known, onClose, onAdded }: { moving: SiteInfo | null; known: string | null; onClose(): void; onAdded(site: SiteInfo): void }) {
   const { steps, checking, result, broken, address: checked } = useSiteCheck(moving?.id ?? null)
-  const [address, setAddress] = useState(checked)
+  const [address, setAddress] = useState(checked || known || '')
   const [name, setName] = useState('')
   const [unsaved, setUnsaved] = useState(false)
   const error = unsaved ? 'The site could not be saved. Try again.' : broken ? 'The check could not be finished. Try again.' : ''
@@ -66,6 +69,7 @@ function AddSiteForm({ moving, onClose, onAdded }: { moving: SiteInfo | null; on
     // What was found and not taken is not shown again; a check that still runs is.
     return () => { alive.current = false; forgetSiteCheck() }
   }, [])
+  useEffect(() => { if (known && !checking && !result) void startSiteCheck(moving?.id ?? null, known) }, []) // eslint-disable-line react-hooks/exhaustive-deps
   const found = result?.site?.name
   useEffect(() => { if (found) setName(moving?.name ?? found) }, [found, moving?.name])
 
@@ -145,7 +149,7 @@ function AddSiteForm({ moving, onClose, onAdded }: { moving: SiteInfo | null; on
       <div className="site-actions">
         <button type="submit" className="button" disabled={checking || !address.trim()} data-testid="site-check">{checking ? 'Checking…' : 'Check site'}</button>
         {checking && <button type="button" className="reader-control" data-testid="site-stop" onClick={stopSiteCheck}>Stop</button>}
-        {result?.problem === 'human-check' && (
+        {(result?.problem === 'human-check' || result?.problem === 'refused') && (
           <a className="reader-control" href={/^https?:/i.test(address) ? address : `https://${address}`} target="_blank" rel="noreferrer">Open in browser</a>
         )}
       </div>

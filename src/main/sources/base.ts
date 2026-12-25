@@ -13,9 +13,11 @@
  * is unit-testable with a fake fetch.
  */
 import type { NovelText } from '../../shared/novel'
+import type { LookupErrorCode } from '../../shared/online'
 import { classifyError, LookupError } from '../lookup'
 import { decodeEntities } from '../novel/xhtml'
 import { textUpTo } from '../read-up-to'
+import { hasNamed, wordings } from './search-words'
 import { withoutUnclosedTags } from './unclosed-tags'
 import type {
   SourceChapter,
@@ -64,6 +66,8 @@ export interface KeptList {
   chapters: SourceChapter[]
   /** How many chapters the site said there are when the whole list was read. */
   total: number
+  /** When the whole of it was read (ms), on a site that does not say how many there are. */
+  readAt?: number
 }
 
 /**
@@ -78,6 +82,18 @@ export function joinKept(first: SourceChapter[], kept: KeptList | null | undefin
   return total - chapters.length === kept.total - kept.chapters.length ? chapters : null
 }
 
+/**
+ * The same for a site that gives no count: below the first rows stands what stood there last time. Null when the
+ * oldest of these rows is not known, and with it nothing of what comes after them.
+ */
+export function joinBelow(first: SourceChapter[], kept: KeptList | null | undefined): SourceChapter[] | null {
+  const last = first[first.length - 1]?.url
+  const at = kept ? kept.chapters.findIndex((chapter) => chapter.url === last) : -1
+  if (at < 0) return null
+  const here = new Set(first.map((chapter) => chapter.url))
+  return [...first, ...kept!.chapters.slice(at + 1).filter((chapter) => !here.has(chapter.url))]
+}
+
 /** What every web source connector implements. */
 export interface SourceConnector {
   readonly info: SourceInfo
@@ -88,7 +104,8 @@ export interface SourceConnector {
   readonly imageHostSuffixes: string[]
   /** `only` is asked of a site that has comics and novels (`info.alsoNovels`): its novels alone. */
   browse(page: number, only?: 'novel'): Promise<SourceListing>
-  search(query: string, only?: 'novel'): Promise<SourceListing>
+  /** `page`: further ones are asked for one after the other, as long as the last had `hasMore`. */
+  search(query: string, only?: 'novel', page?: number): Promise<SourceListing>
   details(mangaUrl: string): Promise<SourceMangaDetails>
   chapterPages(chapterUrl: string): Promise<SourceChapterPages>
   /** Sites with novels: the text of one chapter. */
@@ -113,6 +130,8 @@ const DEFAULT_MIN_INTERVAL_MS = 350
 const DEFAULT_IMAGE_CONCURRENCY = 4
 const DEFAULT_MAX_RETRIES = 2
 const DEFAULT_BACKOFF_MS = 1500
+/** Searches whose words are kept for their further pages. */
+const MOST_WORDED = 200
 /** Another address stands in for the first one this long, then the first is looked for again. */
 const STAND_IN_MS = 5 * 60_000
 const MAX_HTML = 12 * 1024 * 1024
@@ -175,10 +194,36 @@ export abstract class BaseConnector implements SourceConnector {
     return this.bases[this.now() < this.standIn.until ? this.standIn.index : 0] ?? ''
   }
 
+  /** The words a site had an answer for, by what was typed. */
+  private readonly worded = new Map<string, string>()
+
   abstract browse(page: number, only?: 'novel'): Promise<SourceListing>
-  abstract search(query: string, only?: 'novel'): Promise<SourceListing>
+  abstract search(query: string, only?: 'novel', page?: number): Promise<SourceListing>
   abstract details(mangaUrl: string): Promise<SourceMangaDetails>
   abstract chapterPages(chapterUrl: string): Promise<SourceChapterPages>
+
+  /**
+   * A search for sites that compare letters: a name with signs in it that they do not find is written in another way
+   * (search-words.ts), at most three in all. Where none finds the name itself, the first answer with anything in it stands.
+   * Its further pages are asked for in the same words, and a page the site does not have is the end.
+   */
+  protected async byWording(query: string, page: number, ask: (words: string) => Promise<SourceListing>): Promise<SourceListing> {
+    const ways = wordings(query)
+    const end = { items: [], hasMore: false, page }
+    if (page > 1) {
+      const words = this.worded.get(query) ?? ways[0]
+      return !words ? end : ask(words).catch((error) => { if (error instanceof LookupError && error.code === 'not-found') return end; throw error })
+    }
+    let best: { words: string; listing: SourceListing } | null = null
+    for (const words of ways) {
+      const listing = await ask(words)
+      if (hasNamed(listing, query)) { best = { words, listing }; break }
+      if (!best?.listing.items.length) best = { words, listing }
+    }
+    if (this.worded.size > MOST_WORDED) this.worded.clear()
+    if (best) this.worded.set(query, best.words)
+    return best?.listing ?? end
+  }
 
   /** This connector reads its pages by patterns, which must not search for ends that never come (unclosed-tags.ts). */
   protected readonly byPattern: boolean = false
@@ -193,13 +238,13 @@ export abstract class BaseConnector implements SourceConnector {
     return this.run(url, {}, this.textOf)
   }
 
-  /** The pages of one long list, a few at a time and in their order: such a list can have fifty. */
-  protected async getTogether(urls: string[], atOnce = 3): Promise<string[]> {
+  /** The pages of one long list, a few at a time and in their order: such a list can have fifty. `form`: they are asked for with POST. */
+  protected async getTogether(urls: string[], atOnce = 3, form?: Record<string, string>): Promise<string[]> {
     const answers = new Array<string>(urls.length)
     let next = 0
     const worker = async (): Promise<void> => {
       for (let index = next++; index < urls.length; index = next++) {
-        answers[index] = await this.attempt(urls[index], {}, this.textOf)
+        answers[index] = await this.attempt(urls[index], form ? formInit(form) : {}, this.textOf)
       }
     }
     await Promise.all(Array.from({ length: Math.min(atOnce, urls.length) }, worker))
@@ -208,11 +253,7 @@ export abstract class BaseConnector implements SourceConnector {
 
   /** POST a form-encoded body (empty by default) and return the response text body (capped). */
   protected post(url: string, form: Record<string, string> = {}): Promise<string> {
-    return this.run(
-      url,
-      { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(form).toString() },
-      this.textOf
-    )
+    return this.run(url, formInit(form), this.textOf)
   }
 
   /**
@@ -314,9 +355,7 @@ export abstract class BaseConnector implements SourceConnector {
             headers: { ...this.greeting(), ...init.headers }
           })
           answered()
-          if (response.status === 404) throw new LookupError('not-found')
-          if (response.status === 429 || response.status >= 500) throw new LookupError('rate-limited')
-          if (!response.ok) throw new LookupError('server')
+          if (!response.ok) throw new LookupError(refusalOf(response.status))
           const answer = await handle(response, heard)
           this.answeredAt(target)
           return answer
@@ -326,7 +365,7 @@ export abstract class BaseConnector implements SourceConnector {
       } catch (error) {
         lastError = error
         const code = classifyError(error)
-        if (code === 'cancelled' || code === 'not-found' || code === 'human-check') throw error
+        if (FINAL.has(code)) throw error
         // Another address only helps when this one cannot be reached at all.
         if (code === 'offline' || code === 'timeout') target = this.elsewhere(target)
       }
@@ -384,6 +423,15 @@ export abstract class BaseConnector implements SourceConnector {
     if (at >= 0 && this.bases[at] !== this.base) this.standIn = { index: at, until: this.now() + STAND_IN_MS }
   }
 }
+
+/** What a site means by an answer that is no page. */
+const refusalOf = (status: number): LookupErrorCode =>
+  status === 404 || status === 410 ? 'not-found' : status === 429 ? 'rate-limited' : status >= 500 ? 'down' : status === 401 || status === 403 || status === 451 ? 'refused' : 'server'
+/** Asking once more would only bring the same answer, and a site that says no is not asked twice. */
+const FINAL: ReadonlySet<LookupErrorCode> = new Set(['cancelled', 'not-found', 'human-check', 'refused'])
+
+const formInit = (form: Record<string, string>): { method: string; headers: Record<string, string>; body: string } =>
+  ({ method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(form).toString() })
 
 /** An answer's bytes, counted while they arrive: one that is far too large (or unpacks to that) is stopped, not stored. */
 async function readBytes(response: Response, most: number, heard: () => void): Promise<Uint8Array> {

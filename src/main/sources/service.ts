@@ -169,11 +169,11 @@ export class SourceService {
     })
   }
 
-  async search(sourceId: string, query: string, only?: 'novel'): Promise<LookupResult<SourceListing>> {
+  async search(sourceId: string, query: string, only?: 'novel', page = 1): Promise<LookupResult<SourceListing>> {
     const connector = this.connector(sourceId)
     if (!connector) return siteFailure('no-site')
     return this.run(async () => {
-      const listing = this.clean(await connector.search(query, connector.info.alsoNovels ? only : undefined))
+      const listing = this.clean(await connector.search(query, connector.info.alsoNovels ? only : undefined, page >= 1 ? Math.floor(page) : 1))
       this.noteImages(connector, listing.items.map((item) => item.thumbnail))
       return listing
     })
@@ -472,7 +472,7 @@ export class SourceService {
     try {
       return { ok: true, value: await work() }
     } catch (error) {
-      return siteFailure(classifyError(error))
+      return siteFailure(classifyError(error), error instanceof LookupError ? error.movedTo : undefined)
     }
   }
 }

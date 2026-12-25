@@ -202,6 +202,31 @@ if (!only || only === 2) {
   const notice = await words(page, '.app-notice')
   ok(/sites you added was damaged/.test(notice) && /list of your downloads was damaged/.test(notice), `what an earlier version lost for good is said: "${notice}"`)
   await shot(page, 'mishaps-lost-lists')
+  // An update is ready as well, in the smallest window: what is said leads to Settings, and must not lie over it.
+  await openSettings(page, 'library')
+  await app.evaluate(({ BrowserWindow }) => {
+    const [win] = BrowserWindow.getAllWindows()
+    win.webContents.send('updates:status', { currentVersion: '1.0.0', automatic: true, status: { kind: 'ready', version: '1.0.1', dismissed: false } })
+    win.unmaximize()
+    win.setContentSize(720, 560)
+  })
+  await page.waitForSelector('[data-testid=update-banner]')
+  const free = () => page.evaluate(() => {
+    window.scrollTo(0, document.documentElement.scrollHeight)
+    const button = document.querySelector('[data-testid=topbar-settings]'), { x, y, width, height } = button.getBoundingClientRect()
+    const last = document.querySelector('[data-testid=library-copies]').getBoundingClientRect().bottom, over = document.querySelector('.app-notices').getBoundingClientRect().top
+    return { end: Math.round(over - last), button: button.contains(document.elementFromPoint(x + width / 2, y + height / 2)) }
+  })
+  ok(await until(async () => { const { end, button } = await free(); return end >= 0 && button }, 3000), `the end of the page and the button of Settings are free of it: ${JSON.stringify(await free())}`)
+  await shot(page, 'mishaps-lost-lists-small')
+  await page.click('[data-testid=find-online-all-button]')
+  await page.waitForSelector('[data-testid=notice]')
+  const boxes = await page.evaluate(() => ['.notices', '.app-notices'].map((one) => { const { top, bottom } = document.querySelector(one).getBoundingClientRect(); return [Math.round(top), Math.round(bottom)] }))
+  ok(boxes[0][1] <= boxes[1][0], `a note that passes stands above it: ${boxes.map((box) => box.join(' to ')).join(', ')}`)
+  await shot(page, 'mishaps-lost-lists-note')
+  await page.locator('.app-notice').last().locator('button').click()
+  await app.evaluate(({ BrowserWindow }) => { const [win] = BrowserWindow.getAllWindows(); win.webContents.send('updates:status', { currentVersion: '1.0.0', automatic: true, status: { kind: 'idle' } }); win.setContentSize(1366, 768) })
+  await goHome(page)
   ok(await open(1) && (!has7z || await open(2)), 'the archives open again')
   await goHome(page)
   ok(await until(async () => (await pictures(page)).length >= 3 && (await pictures(page)).every(Boolean)), `the pictures are made again: ${(await pictures(page)).join(', ')} wide`)

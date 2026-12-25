@@ -1576,11 +1576,11 @@ function registerSourceIpc(): void {
     guard(async () => sourceService.browse(typeof raw === 'string' ? raw : '', typeof page === 'number' ? page : 1, kindAsked(only)))
   )
 
-  ipcMain.handle('sources:search', (_event, raw: unknown, query: unknown, only: unknown) =>
+  ipcMain.handle('sources:search', (_event, raw: unknown, query: unknown, only: unknown, page: unknown) =>
     guard(async () => {
       const text = typeof query === 'string' ? query.trim() : ''
       if (!text) return { ok: false, error: 'not-found', message: 'Type something to search for.' } satisfies LookupResult<never>
-      return sourceService.search(typeof raw === 'string' ? raw : '', text, kindAsked(only))
+      return sourceService.search(typeof raw === 'string' ? raw : '', text, kindAsked(only), typeof page === 'number' ? page : 1)
     })
   )
 

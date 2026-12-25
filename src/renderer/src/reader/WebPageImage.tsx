@@ -12,6 +12,8 @@ interface Props {
   enhance: boolean
   /** Bump to try the pages again that did not load. The ones that did are left alone. */
   retryToken: number
+  /** The site said that it does not have the pages that failed. */
+  missing: boolean
   register(page: number, element: HTMLImageElement | null): void
   onLoad(page: number, image: HTMLImageElement): void
   onError(page: number): void
@@ -28,7 +30,7 @@ export function WebPageImage(props: Props) {
   return <PagePicture key={props.imageUrl} {...props} />
 }
 
-function PagePicture({ chapterUrl, page, imageUrl, enhance, retryToken, register, onLoad, onError }: Props) {
+function PagePicture({ chapterUrl, page, imageUrl, enhance, retryToken, missing, register, onLoad, onError }: Props) {
   /** Part of the address, so that the browser asks again; the main process never sees it. */
   const [attempt, setAttempt] = useState(0)
   const [state, setState] = useState<'waiting' | 'here' | 'failed'>('waiting')
@@ -55,7 +57,7 @@ function PagePicture({ chapterUrl, page, imageUrl, enhance, retryToken, register
       {state !== 'here' && (
         <span className="page-waiting" data-testid={failed ? 'page-failed' : undefined} aria-hidden="true">
           {failed
-            ? <span className="page-failed" onClick={tryAgain}>This page did not load<span className="reader-control small">Try again</span></span>
+            ? <span className="page-failed" onClick={tryAgain}>{missing ? 'This page is missing on the site' : 'This page did not load'}<span className="reader-control small">Try again</span></span>
             : <span className="page-number">{page}</span>}
         </span>
       )}

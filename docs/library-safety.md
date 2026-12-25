@@ -79,7 +79,7 @@ and so is one that the library has already. A work that was removed stays remove
 ## Clocks that stand wrong
 
 A time that lies ahead says nothing: such a work comes behind the others until it is opened again, and no day is named for it
-(`src/shared/last-read.ts`).
+(`src/shared/last-read.ts`). A bell that was switched on under such a clock counts from now on (`src/shared/calendar/reminders.ts`).
 
 ## Folders that are not there
 

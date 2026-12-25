@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { chapterListPages, findChapters, findDetails, findPages, findWorks, linkPattern, readPages } from '../src/main/sources/structure'
+import { orderOf } from '../src/shared/chapter-order'
 
 const page = 'https://site.com/manga/solo-2/'
 const chapters = (html: string, url = page) => findChapters(html, url).map((chapter) => [chapter.number, chapter.title, chapter.dateText])
@@ -74,6 +75,31 @@ describe('names on real sites', () => {
     const card = (number: number, title: string): string => `<div class="chapter-card"><a href="/series/SL/${number}"><div>الفصل ${number}</div><div>${title}</div><div><i></i><span>3 years ago</span></div></a></div>`
     expect(findChapters(`<h1>Solo Leveling</h1>${card(41, 'الفصل رقم  41')}${card(6, 'الفصل رقم  06')}${card(5, 'فتيان غيزارد')}${card(4, 'رقم 4')}`, 'https://a.com/series/SL').map((chapter) => chapter.title)).toEqual(['Chapter 41', 'Chapter 6', 'Chapter 5 - فتيان غيزارد', 'Chapter 4'])
   })
+  it('takes the name on a card and nothing of what stands around it', () => {
+    const card = (id: string, title: string, alt = title): string => `<a href="/manga/${id}"><div class="fold-cover"><picture><img src="/p/${id}.avif" alt="${alt}"></picture><div class="fold-tags"><span>Manhwa</span><span class="fold-rating">5.9</span><span>154.3K</span></div></div><p>${title}</p><time>10m ago</time></a>`
+    expect(findWorks(card('ii8o', 'The Eccentric Escort Warrior') + card('BCYH', 'I&#039;m Really Not a Magical Beast') + card('x3Kd', 'Pick Me Up'), 'https://a.com/')!.works.map((work) => work.title)).toEqual(['The Eccentric Escort Warrior', "I'm Really Not a Magical Beast", 'Pick Me Up'])
+    // The words on a picture can be less than the name.
+    expect(findWorks('<a href="/manga/a1"><img src="/a.jpg" alt="Road"><span>Road 2</span></a><a href="/manga/b2"><img src="/b.jpg" alt="Sea"><span>Sea of Stars</span></a>', 'https://a.com/')!.works.map((work) => work.title)).toEqual(['Road 2', 'Sea of Stars'])
+  })
+  it('finds a list whose addresses are made of signs, beside links that lie nearer to the work', () => {
+    const row = (number: number): string => `<div><a href="/read/b7K5/${'qwrtzplk'[number]}XxkW${'ABCDEFGH'[number]}"><span>Chapter ${number}</span><b>Thunder</b><i>28 minutes ago</i></a></div>`
+    const html = `<a href="/manga/b7K5/gallery"><img src="/x.jpg"><b>1/3</b></a><a href="/manga/b7K5/reviews">Reviews 12</a><a href="/read/b7K5/wXxkWB">Start reading</a><h1>X</h1>${[7, 6, 5, 4, 3, 2, 1].map(row).join('')}<aside><a href="/read/zzzz/aaa">Chapter 90</a></aside>`
+    expect(findChapters(html, 'https://a.com/manga/b7K5').map((chapter) => chapter.number)).toEqual([7, 6, 5, 4, 3, 2, 1])
+  })
+  it('leaves nothing of the volume before the number', () => {
+    const link = (number: number, text: string): string => `<div><a href="/title/x/chapter/${'abcdef'[number]}${number}"><span>${text}</span></a><span>3 days ago</span></div>`
+    expect(findChapters(`<h1>X</h1>${link(5, 'Volume 2 Chapter 5: The Bridge')}${link(4, 'Vol. 1 Ch. 4')}${link(3, 'المجلد 1 الفصل 3')}`, 'https://a.com/title/x').map((chapter) => chapter.title)).toEqual(['Chapter 5 - The Bridge', 'Chapter 4', 'Chapter 3'])
+    expect(findChapters(`<h1>X</h1>${link(5, 'Chapter 5 - Volume 3 End')}`, 'https://a.com/title/x')[0].title).toMatch(/^Chapter 5 - Volume/)
+  })
+  it('keeps the parts of a chapter apart', () => {
+    const link = (text: string, address: string): string => `<div><a href="/title/x/chapter/${address}">${text}</a><i>3 days ago</i></div>`
+    const parts = findChapters(`<h1>X</h1>${link('Chapter 6', '6')}${link('Chapter 5 Part 2', '5-b')}${link('Chapter 5 Part 1', '5-a')}${link('الفصل 4 الجزء 2', '4-b')}${link('الفصل 4 الجزء 1', '4-a')}`, 'https://a.com/title/x')
+    expect(orderOf(parts).map((entry) => entry.chapter.title)).toEqual(['Chapter 4 - الجزء 1', 'Chapter 4 - الجزء 2', 'Chapter 5 - Part 1', 'Chapter 5 - Part 2', 'Chapter 6'])
+  })
+  it('leaves nothing of a time that stands there twice, in long and in short', () => {
+    const row = '<div><a href="/title/x/chapter/61"><span>Chapter 61</span><b>Thunder</b><time><span>7 days ago</span><span>7d ago</span></time></a></div>'
+    expect(findChapters(`<h1>X</h1>${row}`, 'https://a.com/title/x')).toMatchObject([{ title: 'Chapter 61 - Thunder', dateText: '7 days ago' }])
+  })
   it('takes the time for a time, and never for a name or a season', () => {
     const link = (number: number, name: string, time: string): string => `<a href="/series/24/${'abcdef0123456789'.slice(number % 8)}${number}"><p>Chapter ${number}</p><p>${name}</p><p>${time}</p></a>`
     const found = findChapters(`<h1>Jungle Juice</h1><div>${link(227, 'Side Story - Grad Student (1)', 'a few seconds ago')}${link(226, 'Side Story - Summer Mating Season', '13 days ago')}${link(225, 'Sloth', 'just now')}</div>`, 'https://a.com/series/24')
@@ -111,9 +137,28 @@ describe('names on real sites', () => {
   })
 })
 
+describe('the state of a work in a badge without a label', () => {
+  const head = (before: string, after = '') => `<nav><a href="/status/completed">Completed</a></nav><div>${before}<h1>Solo Two</h1>${after}</div><p>A story.</p><aside><div class="card"><a href="/manga/x"><b>Other</b></a><span class="badge">Completed</span></div></aside>`
+  // The lines of the real sites, December 2026.
+  it.each([
+    ['a label still counts more', head('<span class="badge">Completed</span>', '<p>Status: Ongoing</p>'), 'ongoing'],
+    ['only another work has one', head(''), 'unknown'],
+    ['a word in the story is none', head('', '<p>The hero has completed his training.</p>'), 'unknown']
+  ])('%s', (_site, html, status) => expect(findDetails(html, 'https://a.com/manga/solo-two').status).toBe(status))
+  it('and what it is, where that is more than "manga"', () => {
+    const kind = (word: string) => findDetails(head(`<span class="badge">${word}</span>`), 'https://a.com/manga/solo-two').kind
+    expect(['Manhua', 'مانهوا', 'مانجا', 'Manga', '2025'].map(kind)).toEqual(['manhua', 'manhwa', null, null, null])
+  })
+})
+
 describe('details', () => {
   it('takes the cover named after the work when the page declares none', () =>
     expect(findDetails('<a href="/manga/x"><img src="/x.jpg" alt="Solo Two spin-off"></a><img src="/own.jpg" alt="Solo Two cover"><h1>Solo Two</h1>', 'https://a.com/manga/solo-two').cover).toBe('https://a.com/own.jpg'))
+  it('takes the cover that lies behind the page when its own place is empty', () => {
+    const html = '<div class="backdrop"><img alt="" src="/images/poster/3/84/384d.webp"></div><a href="/title/other"><img alt="" src="/images/poster/9/9.webp"></a><span class="poster-fallback" aria-label="Solo Two"></span><h1>Solo Two</h1><img alt="" src="/images/avatar/1.webp">'
+    expect(findDetails(html, 'https://a.com/title/solo-two').cover).toBe('https://a.com/images/poster/3/84/384d.webp')
+    expect(findDetails('<h1>Solo Two</h1><img alt="" src="/images/avatar/1.webp">', 'https://a.com/title/solo-two').cover).toBeNull()
+  })
   it('finds the title among site names and wrapped headings', () => {
     expect(findDetails('<h2>مناقشات القراء حول Solo Two</h2>', 'https://a.com/manga/solo-two').title).toBe('Solo Two')
     expect(findDetails('<h1>قاتل الآلهة</h1>', 'https://a.com/manga/god-killer').title).toBe('قاتل الآلهة')

@@ -7,12 +7,15 @@
  */
 import { seasonOf } from '../../shared/chapter-order'
 import { comicKindIn, type WorkKind } from '../../shared/kinds'
+import { metaOf, ownGenres, storyOf } from './about-work'
+import { badgesOf, kindIn, stateIn } from './badges'
 import { chapterNumberFromTitle, coverSrcsetUrl, isRealImageUrl, largestSrcsetUrl, statedSize } from './base'
 import { byTag, closest, countBelow, findAll, firstBelow, firstText, parseHtml, textOf, walk, type HtmlElement } from './html-tree'
+import { namesOnCards, namesOnPage, splitNames } from './other-names'
 import { imageAddresses } from './script-images'
 import type { SourceChapter, SourceMangaStatus } from '../../shared/sources'
 
-export interface FoundWork { url: string; title: string; cover: string | null }
+export interface FoundWork { url: string; title: string; cover: string | null; names?: string[] }
 export interface FoundWorks { pattern: string; works: FoundWork[] }
 
 /** Link families that are never works, whatever their pictures. */
@@ -89,7 +92,7 @@ const isTitle = (text: string): boolean => text.length >= 2 && text.length <= 16
 
 const lettersOf = (text: string): string => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '')
 
-/** Every title a link offers, best first: words that are its address (a translation can stand under them), a heading in it, its title, its own text, the picture's alt. */
+/** Every title a link offers, best first: words that are its address (a translation can stand under them), a heading in it, its title, a line that says what the picture is called, its own text, the picture's alt. */
 function titlesOf(link: HtmlElement, address: string): string[] {
   const lines = link.children.filter((child): child is HtmlElement => typeof child !== 'string')
   const slug = lines.length > 1 && lines.length < 6 ? lettersOf(titleFromUrl(address)) : ''
@@ -97,8 +100,20 @@ function titlesOf(link: HtmlElement, address: string): string[] {
   const heading = firstBelow(link, (element) => /^h[1-6]$/.test(element.tag) || /(?:^|[\s_-])(?:title|name)(?:$|[\s_-])/i.test(element.attrs.class ?? ''))
   const image = firstBelow(link, (element) => element.tag === 'img')
   const own = firstText(link, ENOUGH)
-  return [named ? firstText(named, ENOUGH) : '', heading ? firstText(heading, ENOUGH) : '', link.attrs.title ?? '', own.length <= 90 ? own : '', image?.attrs.alt ?? '', image?.attrs.title ?? '', link.attrs['aria-label'] ?? '']
+  const alt = image?.attrs.alt?.replace(/\s+/g, ' ').trim() ?? ''
+  // "Manhwa 5.9 154.3K The Eccentric Escort Warrior 10m ago": the name is one line of several.
+  const line = alt && own !== alt && own.includes(alt) && firstBelow(link, (element) => firstText(element, ENOUGH) === alt) ? alt : ''
+  return [named ? firstText(named, ENOUGH) : '', heading ? firstText(heading, ENOUGH) : '', link.attrs.title ?? '', line, own.length <= 90 ? own : '', image?.attrs.alt ?? '', image?.attrs.title ?? '', link.attrs['aria-label'] ?? '']
     .map((text) => cleanTitle(text.slice(0, ENOUGH))).filter(isTitle)
+}
+
+/** A page with more works than this is a whole catalog, or broken: other names are only looked for on the first ones. */
+const MOST_NAMED = 300
+
+function lineUnderName(link: HtmlElement, title: string): string {
+  const lines = link.children.filter((child): child is HtmlElement => typeof child !== 'string')
+  const own = lines.length === 2 && lettersOf(firstText(lines[0], ENOUGH)) === lettersOf(title) ? firstText(lines[1], ENOUGH) : ''
+  return isTitle(own) ? own : ''
 }
 
 /** Title from the address when a page shows none: "/manga/one-piece" is "One Piece". */
@@ -111,7 +126,7 @@ const titleFromUrl = (url: string): string => {
 export function findWorks(html: string, pageUrl: string, pattern?: string): FoundWorks | null {
   const root = parseHtml(html)
   const page = new URL(pageUrl)
-  interface Entry { url: string; cover: string | null; titles: string[]; order: number; link: HtmlElement }
+  interface Entry { url: string; cover: string | null; titles: string[]; order: number; link: HtmlElement; links: HtmlElement[] }
   const families = new Map<string, Map<string, Entry>>()
   for (const link of byTag(root, 'a')) {
     const url = resolveUrl(link.attrs.href, pageUrl)
@@ -125,9 +140,10 @@ export function findWorks(html: string, pageUrl: string, pattern?: string): Foun
     const key = url.href.replace(/\/$/, '')
     const works = families.get(family) ?? new Map<string, Entry>()
     families.set(family, works)
-    const entry = works.get(key) ?? { url: url.href, cover: null, titles: [], order: link.index, link }
+    const entry = works.get(key) ?? { url: url.href, cover: null, titles: [], order: link.index, link, links: [] }
     entry.cover ??= coverNear(link, pageUrl)
     entry.titles.push(...titlesOf(link, url.href))
+    entry.links.push(link)
     works.set(key, entry)
   }
   let best: { family: string; works: Entry[]; score: number } | null = null
@@ -141,13 +157,16 @@ export function findWorks(html: string, pageUrl: string, pattern?: string): Foun
   }
   if (!best) return null
   if (pattern && !best.works.some((entry) => entry.cover)) coversOfCards(best.works, pageUrl)
+  const { family } = best
+  const alsoCalled = namesOnCards(root, (card) => byTag(card, 'a').map((link) => resolveUrl(link.attrs.href, pageUrl)).find((url) => url && linkPattern(url) === family)?.pathname ?? null)
   return {
-    pattern: best.family,
-    works: best.works.sort((a, b) => a.order - b.order).map((entry) => ({
-      url: entry.url,
-      cover: entry.cover,
-      title: entry.titles[0] ?? titleFromUrl(entry.url)
-    }))
+    pattern: family,
+    works: best.works.sort((a, b) => a.order - b.order).map((entry, index) => {
+      const title = entry.titles[0] ?? titleFromUrl(entry.url)
+      const under = (): string | undefined => (index < MOST_NAMED ? entry.links.map((link) => lineUnderName(link, title)).find(Boolean) : undefined)
+      const names = splitNames(alsoCalled.get(new URL(entry.url).pathname) ?? under() ?? '', title)
+      return { url: entry.url, cover: entry.cover, title, ...(names.length ? { names } : {}) }
+    })
   }
 }
 
@@ -166,6 +185,8 @@ function coversOfCards(works: { cover: string | null; link: HtmlElement }[], bas
 /* ---------- chapters ---------- */
 
 const DATE = /(?:منذ\s+[^|•·\n]{2,24}|قبل\s+[^|•·\n]{2,24}|just now|(?:\d+|an?(?:\s+few)?)\s*(?:second|minute|hour|day|week|month|year|sec|min|hr|mo|yr|[smhdwy])s?\s+ago|(?:yesterday|today|أمس|اليوم)|\d{4}[-/.]\d{1,2}[-/.]\d{1,2}|\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4}|(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?\s+\d{1,2},?\s+\d{4}|\d{1,2}\s+(?:يناير|فبراير|مارس|أبريل|ابريل|مايو|يونيو|يوليو|أغسطس|اغسطس|سبتمبر|أكتوبر|اكتوبر|نوفمبر|ديسمبر|January|February|March|April|May|June|July|August|September|October|November|December)[,،]?\s*\d{4})/i
+/** All of them: some rows have the time twice, in long and in short. */
+const DATES = new RegExp(DATE.source, 'gi')
 
 /** A chapter's number from its words ("الفصل 12.5", "Ch. 7"), then from its address. */
 export function chapterNumber(text: string, url: URL, workUrl: URL): number | null {
@@ -192,8 +213,7 @@ export function findChapters(html: string, pageUrl: string, workUrl = pageUrl): 
   const workPath = work.pathname.replace(/\/$/, '')
   const slug = segmentsOf(work).filter((segment) => !isId(segment)).pop() ?? ''
   const ids = segmentsOf(work).filter(isId)
-  interface Entry { chapter: SourceChapter; rank: number; family: string }
-  const found = new Map<string, Entry>()
+  const found = new Map<string, ChapterLink>()
   const links = byTag(root, 'a')
   const linksBelow = countBelow(root, 'a')
   // Other works on the page ("You may also like") bring chapters of their own.
@@ -228,8 +248,8 @@ export function findChapters(html: string, pageUrl: string, workUrl = pageUrl): 
     const key = url.href.replace(/\/$/, '')
     const old = found.get(key)
     // The same chapter linked twice ("Read first" and its row): the row's own words win, and with them its rank.
-    if (!old) found.set(key, { chapter, rank, family: linkPattern(url) ?? '' })
-    else if (!old.chapter.dateText && (dateText || old.chapter.title.length < chapter.title.length)) found.set(key, { ...old, chapter, rank: Math.max(rank, old.rank) })
+    if (!old) found.set(key, { chapter, rank, worded, family: related ? linkPattern(url) ?? '' : '' })
+    else if (!old.chapter.dateText && (dateText || old.chapter.title.length < chapter.title.length)) found.set(key, { ...old, chapter, rank: Math.max(rank, old.rank), worded: worded || old.worded })
     else old.rank = Math.max(rank, old.rank)
   }
   if (!found.size) return []
@@ -237,17 +257,30 @@ export function findChapters(html: string, pageUrl: string, workUrl = pageUrl): 
   const top = Math.max(...[...found.values()].map((entry) => entry.rank))
   let own = [...found.values()].filter((entry) => entry.rank === top).map((entry) => entry.chapter)
   // A work that was renamed: its chapters are not called as its address is, but no other work has a whole list here.
-  const list = longestList([...found.values()].map((entry) => entry.chapter))
-  if (list.length >= 5 && list.length > own.length * 3) own = [...new Set([...own, ...list])]
+  // What lies nearer to the work and does not say that it is a chapter is its gallery ("1/3") or its reviews then.
+  const list = longestList([...found.values()])
+  if (list.length >= 5 && list.length > own.length * 3) own = [...found.values()].filter((entry) => list.includes(entry.chapter) || (entry.rank === top && entry.worded)).map((entry) => entry.chapter)
   // A lock on every row belongs to the looks of the page.
   if (own.every((chapter) => chapter.locked)) for (const chapter of own) delete chapter.locked
   return withDataChapters(root, withDataTimes(root, withClosedRows(root, own, linksBelow, workTitle)))
 }
 
-/** The largest family of chapters whose addresses differ only in their number. */
-function longestList(chapters: SourceChapter[]): SourceChapter[] {
+interface ChapterLink {
+  chapter: SourceChapter
+  rank: number
+  /** It says that it is a chapter, in its words or its address. */
+  worded: boolean
+  /** Where such links lie, when the work is named there: "read/b7K5/*". */
+  family: string
+}
+
+/** The largest family of chapters: their addresses differ only in their number, or they name the work and end in signs of their own. */
+function longestList(links: ChapterLink[]): SourceChapter[] {
   const lists = new Map<string, SourceChapter[]>()
-  for (const chapter of chapters) addTo(lists, chapter.url.replace(/\d+(?:[.-]\d+)?(?=\D{0,8}$)/, '#'), chapter)
+  for (const { chapter, worded, family } of links) {
+    addTo(lists, chapter.url.replace(/\d+(?:[.-]\d+)?(?=\D{0,8}$)/, '#'), chapter)
+    if (family && worded) addTo(lists, family, chapter)
+  }
   return [...lists.values()].reduce((longest, list) => (list.length > longest.length ? list : longest), [])
 }
 
@@ -292,25 +325,37 @@ function withClosedRows(root: HtmlElement, chapters: SourceChapter[], linksBelow
   return [...listed, ...[...closed.values()].filter((chapter) => !chapters.some(({ number }) => number === chapter.number))]
 }
 
+const SAID = /(?:#\s*|(?:chapter|chap|episode|ch\.?|ep\.?|الفصل|فصل|الحلقة|رقم)\s*(?:رقم)?\s*[:#.]?\s*)(\d+)([.,-]\d+)?(?!\d|\.\d)/gi
+const bareNumber = (digits: string): string => digits.replace(/^0+(?=\d)/, '')
+
+/** A chapter's words without its number where it is said: after "Chapter", "#" or "الفصل", and alone at the beginning. One pattern for all numbers: a list can have a thousand. */
+function withoutNumber(title: string, number: string): string {
+  const rest = title.replace(SAID, (all, whole: string, part = '') =>
+    (bareNumber(whole + part.replace(/^[,-]/, '.')) === number ? ' ' : bareNumber(whole) === number && !part.startsWith('.') ? ` ${part}` : all))
+  const first = /^\s*(\d+(?:\.\d+)?)(?!\d|\.\d)/.exec(rest)
+  return first?.[1] === number ? ` ${rest.slice(first[0].length)}` : rest
+}
+
+const ONLY_NUMBER = /^(?:(?:chapter|chap|episode|ch\.?|ep\.?|الفصل|فصل|الحلقة)\s*)?0*(\d+(?:\.\d+)?)$/i
+
 /** A chapter's words without its date, labels, the work's own name or a "Start reading" button. */
 function chapterTitle(text: string, number: number | null, workTitle: string): string {
   const fallback = number !== null ? `Chapter ${number}` : 'Chapter'
-  let title = text.replace(/^[^\p{L}\p{N}#([«"'“]+/u, '').replace(/(?:السبت|الأحد|الاثنين|الإثنين|الثلاثاء|الأربعاء|الخميس|الجمعة)[،,]?\s*(?=\d)/g, '').replace(DATE, ' ').replace(LABELS, ' ').replace(/\s+/g, ' ').trim()
+  let title = text.replace(/^[^\p{L}\p{N}#([«"'“]+/u, '').replace(/(?:السبت|الأحد|الاثنين|الإثنين|الثلاثاء|الأربعاء|الخميس|الجمعة)[،,]?\s*(?=\d)/g, '').replace(DATES, ' ').replace(LABELS, ' ').replace(/\s+/g, ' ').trim()
   if (workTitle.length > 3 && title.toLowerCase().startsWith(workTitle.toLowerCase())) title = title.slice(workTitle.length).replace(/^[\s:–-]+/, '')
-  if (number !== null && BUTTON_WORDS.test(title)) return fallback
+  // Most lists say nothing but the number, and some have a thousand of them.
+  if (number !== null && (Number(ONLY_NUMBER.exec(title)?.[1]) === number || BUTTON_WORDS.test(title))) return fallback
   if (number === null) return title.length > 0 && title.length <= 120 && /\p{L}/u.test(title) ? title : fallback
-  // "#21 الفصل 21", "الفصل 44 الفصل 44": what is left once the number is said is the chapter's name.
-  const name = title
-    .replace(new RegExp(`(?:#\\s*|(?:chapter|chap|episode|ch\\.?|ep\\.?|الفصل|فصل|الحلقة|رقم)\\s*(?:رقم)?\\s*[:#.]?\\s*)0*${String(number).replace('.', '[.,-]')}(?![\\d.])`, 'gi'), ' ')
-    .replace(new RegExp(`^\\s*${String(number).replace('.', '\\.')}(?![\\d.])`), ' ')
-    .replace(/(?:^|\s)[\d.,:]+(?=\s|$)/g, ' ').replace(/^[\s:.–-]+|[\s:.–-]+$/g, '').replace(/\s+/g, ' ')
+  // "Vol. 1 Ch. 4", "#21 الفصل 21", "الفصل 44 الفصل 44": what is left once the number is said is the chapter's name, with the number of its part.
+  const name = withoutNumber(title.replace(/^(?:vol(?:ume)?\.?|(?:ال)?مجلد)\s*\d+(?:\.\d+)?(?!\S)/i, ' '), String(number))
+    .replace(/(?<!\bpart|\bpt\.?|جزء)(?:^|\s)[\d.,:]+(?=\s|$)/gi, ' ').replace(/^[\s:.–-]+|[\s:.–-]+$/g, '').replace(/\s+/g, ' ')
   return name.length <= 100 && (name.match(/\p{L}/gu)?.length ?? 0) >= 3 && !/^(?:chapter|الفصل|فصل|ago)$/i.test(name) ? `${fallback} - ${name}` : fallback
 }
 
 /** "S2 - Chapter 5": webtoons count anew in every season, so its name has to say which one. */
 function withSeason(title: string, number: number | null, text: string, path: string): string {
   // "Summer Mating Season" and "13 days ago" are no season 13.
-  const season = seasonOf(text.replace(DATE, ' | ')) ?? (Number(/[/_-]s(?:eason)?[-_]?0*(\d{1,2})[-_/]+(?:chapter|chap|ch|ep|episode)/i.exec(path)?.[1]) || null)
+  const season = seasonOf(text.replace(DATES, ' | ')) ?? (Number(/[/_-]s(?:eason)?[-_]?0*(\d{1,2})[-_/]+(?:chapter|chap|ch|ep|episode)/i.exec(path)?.[1]) || null)
   if (number === null || season === null || seasonOf(title) !== null) return title
   return `S${season} - ${title}`
 }
@@ -399,6 +444,16 @@ export function missingChapters(chapters: SourceChapter[]): number {
   const whole = new Set(chapters.flatMap((chapter) => (chapter.number === null ? [] : [Math.floor(chapter.number)])))
   if (whole.size < 2) return 0
   return Math.max(...whole) - Math.min(...whole) + 1 - whole.size
+}
+
+/**
+ * The chapter a list begins with, when that is far from the beginning of a story. Null for a list that begins at the start.
+ * A site can have taken the story over there, or it shows only the last chapters of every work.
+ */
+export function beginsLate(chapters: SourceChapter[]): number | null {
+  const whole = chapters.flatMap((chapter) => (chapter.number === null ? [] : [Math.floor(chapter.number)]))
+  const first = whole.length ? Math.min(...whole) : 0
+  return first - 1 > Math.max(4, chapters.length * 0.2) ? first : null
 }
 
 /* ---------- pages ---------- */
@@ -529,11 +584,8 @@ export interface FoundDetails {
   genres: string[]
   status: SourceMangaStatus
   kind: WorkKind | null
-}
-
-export const metaOf = (root: HtmlElement, name: string): string | null => {
-  const meta = findAll(root, (element) => element.tag === 'meta' && (element.attrs.property === name || element.attrs.name === name))[0]
-  return meta?.attrs.content?.trim() || null
+  /** What else it is called. */
+  names: string[]
 }
 
 /**
@@ -559,25 +611,6 @@ function workTitleOf(root: HtmlElement, workUrl: string): string {
   return plain(bare)
 }
 
-const GENRE_LINK = /\/(?:[a-z]+-)?(?:genres?|tags?|categor(?:y|ies)|تصنيف[^/]*)\/|[?&](?:genres?|tags?|category)(?:\[\])?=/i
-
-/** The work's own genres: the first small group of genre links after its name. Menus list every genre there is. */
-function ownGenres(root: HtmlElement): string[] {
-  const heading = byTag(root, 'h1')[0]?.index ?? 0
-  const linksBelow = countBelow(root, 'a')
-  const groups = new Map<HtmlElement, HtmlElement[]>()
-  for (const link of byTag(root, 'a')) {
-    if (!GENRE_LINK.test(link.attrs.href ?? '')) continue
-    if (closest(link, (element) => /^(?:nav|footer|aside)$/.test(element.tag) || (/^(?:ul|ol|li)$/.test(element.tag) && /menu|nav/i.test(element.attrs.class ?? '')))) continue
-    let holder = link.parent
-    for (let depth = 0; holder?.parent && depth < 3 && linksBelow.get(holder) === 1; depth++) holder = holder.parent
-    if (holder) addTo(groups, holder, link)
-  }
-  const small = [...groups].filter(([, links]) => links.length <= 20)
-  const own = small.find(([holder]) => /genres?-content/.test(holder.attrs.class ?? '')) ?? small.find(([, links]) => links[0].index > heading) ?? small[0]
-  return unique((own?.[1] ?? []).map((link) => firstText(link, ENOUGH)).filter((text) => text.length > 1 && text.length < 30)).slice(0, 20)
-}
-
 /** "Type: Manhwa", "النوع: مانهوا كورية": the whole of a line, however its label and its word are wrapped. */
 const KIND_LINE = /^(?:type|النوع|نوع العمل)\s*[:：]?\s*(\S.{1,29})$/i
 
@@ -591,19 +624,6 @@ function ownKind(root: HtmlElement, genres: string[]): WorkKind | null {
   return said ?? comicKindIn(genres.join(', '))
 }
 
-/** Where a site writes the story, the surest name first: "summary" alone is the whole head of the page in a very common theme (Madara). */
-const STORY = ['summary__content', 'synopsis|description|entry-content|story', 'summary'].map((words) => new RegExp(`(?:^|[\\s_-])(?:${words})(?:$|[\\s_-])`, 'i'))
-
-function ownStory(root: HtmlElement): string | undefined {
-  const named = (element: HtmlElement): string => `${element.attrs.class ?? ''} ${element.attrs.itemprop ?? ''} ${element.attrs.id ?? ''}`
-  const places = findAll(root, (element) => STORY.some((name) => name.test(named(element))))
-  for (const name of STORY) {
-    const story = places.filter((element) => name.test(named(element))).map((element) => firstText(element, 3000)).find((text) => text.length > 40 && text.length < 3000)
-    if (story) return story.replace(/\s*(?:show more|read more|عرض المزيد|اقرأ المزيد)$/i, '')
-  }
-  return undefined
-}
-
 /** Without og:image: the picture named after the work that is not a link to another one. */
 function ownCover(root: HtmlElement, pageUrl: string, title: string | null): string | null {
   if (!title) return null
@@ -613,7 +633,8 @@ function ownCover(root: HtmlElement, pageUrl: string, title: string | null): str
     const link = closest(image, (element) => element.tag === 'a')
     if (!link || resolveUrl(link.attrs.href, pageUrl)?.pathname === new URL(pageUrl).pathname) return url
   }
-  return null
+  const behind = byTag(root, 'img').filter((image) => !image.attrs.alt && !closest(image, (element) => element.tag === 'a'))
+  return behind.map((image) => imageUrl(image, pageUrl, true)).find((url) => url && /\/(?:poster|cover)s?\//i.test(new URL(url).pathname)) ?? null
 }
 
 export function findDetails(html: string, pageUrl: string): FoundDetails {
@@ -621,13 +642,14 @@ export function findDetails(html: string, pageUrl: string): FoundDetails {
   const title = workTitleOf(root, pageUrl) || null
   const cover = resolveUrl(metaOf(root, 'og:image') ?? undefined, pageUrl)?.href ?? ownCover(root, pageUrl, title)
   const genres = ownGenres(root)
-  const description = ownStory(root) ?? metaOf(root, 'og:description') ?? metaOf(root, 'description')
+  const description = storyOf(root, title ?? '')
   const near = /(?:status|الحالة|حالة)[\s:]{0,4}(?:العمل|القصة|المانجا)?[\s:]{0,4}([\p{L}]+)/iu.exec(firstText(root, 60_000).slice(0, 60_000))?.[1] ?? ''
-  const status: SourceMangaStatus = /ongoing|مستمر|publishing|releasing|جاري/i.test(near) ? 'ongoing' : /complet|مكتمل|finished|منتهي/i.test(near) ? 'completed' : 'unknown'
+  const badges = badgesOf(root, title)
+  const status: SourceMangaStatus = /ongoing|مستمر|publishing|releasing|جاري/i.test(near) ? 'ongoing' : /complet|مكتمل|finished|منتهي/i.test(near) ? 'completed' : stateIn(badges)
   const author = /(?:author|المؤلف|الكاتب)[\s:(s)]{0,5}/i.test(html)
     ? byTag(root, 'a').filter((link) => /author/i.test(link.attrs.href ?? '')).map((link) => firstText(link, ENOUGH)).find((text) => text.length > 1 && text.length < 60) ?? null
     : null
-  return { title, cover, description, author, genres, status, kind: ownKind(root, genres) }
+  return { title, cover, description, author, genres, status, kind: ownKind(root, genres) ?? kindIn(badges), names: namesOnPage(root, title ?? '') }
 }
 
 /** A search form that sends one text field with GET: its address with {q} for the words. */
@@ -652,6 +674,9 @@ export function leadsBack(html: string, pageUrl: string): boolean {
   return !!said && path(said) !== '' && path(new URL(pageUrl)).startsWith(`${path(said)}/`)
 }
 
+/** The security service of a site has turned the app away. The page has nearly the title of a human check, and nothing to prove. */
+export const isTurnedAway = (html: string): boolean => html.length < 60_000 && /<title>[^<]*Cloudflare|cf-error-details/i.test(html) && /you have been blocked/i.test(html)
+
 /** Text that only a "prove you are human" page shows. */
-export const isHumanCheck = (html: string): boolean =>
+export const isHumanCheck = (html: string): boolean => !isTurnedAway(html) &&
   /<title>\s*(?:Just a moment|Attention Required|Checking your browser|لحظة)|cf-chl-|challenge-platform\/h\/|_cf_chl_opt|hcaptcha\.com\/1\/api|g-recaptcha-response/i.test(html.slice(0, 60_000)) && html.length < 60_000

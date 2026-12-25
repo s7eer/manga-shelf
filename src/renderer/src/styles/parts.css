@@ -101,3 +101,4 @@
 .source-state-title { font: 600 var(--t-name)/1.35 var(--font); }
 .source-state-text { max-width: 60ch; color: var(--muted); font-size: var(--t-plate); overflow-wrap: anywhere; }
 .source-state .reader-control { margin-top: var(--s2); }
+.source-state-buttons { display: flex; flex-wrap: wrap; gap: var(--s3); }

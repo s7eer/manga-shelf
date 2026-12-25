@@ -1,5 +1,6 @@
 import { apart } from './apart'
 import { inReadingOrder } from './scan-rules'
+import { strayNumbers } from './stray-numbers'
 import type { Chapter, Progress, Series } from './types'
 import { chapterPageCount } from './variants'
 
@@ -53,6 +54,39 @@ export function besideChapter(work: Work, key: string, delta: 1 | -1): Chapter |
   return chapters[delta > 0 ? after : (after < 0 ? chapters.length : after) - 1]
 }
 
+/** Numbers that are no place in the story, worked out once for each list. Where they count on (250, 251) the site only lacks the middle of it. */
+const strays = new WeakMap<readonly Chapter[], ReadonlySet<Chapter>>()
+function straysOf(chapters: readonly Chapter[]): ReadonlySet<Chapter> {
+  let found = strays.get(chapters)
+  if (!found) {
+    const far = [...strayNumbers(chapters)]
+    const countsOn = (chapter: Chapter): boolean => far.some((other) => other !== chapter && Math.abs(other.number - chapter.number) <= 1)
+    strays.set(chapters, found = new Set(far.filter((chapter) => !countsOn(chapter))))
+  }
+  return found
+}
+
+/**
+ * Where a work goes on after this chapter: the place of the one that follows, or -1 when nothing is left after `from`.
+ * A notice or a side story is no part of the count and is often read out of turn. From there the story goes on where it
+ * was left for it, and one that was read before is not offered again. (Marks are kept in the order they were made.)
+ */
+function following(chapters: readonly Chapter[], at: number, read: ReadonlySet<string>): { from: number; next: number } {
+  const above = straysOf(chapters)
+  const isExtra = (chapter: Chapter): boolean => !Number.isFinite(chapter.number) || above.has(chapter)
+  const marks = [...read]
+  const since = marks.indexOf(chapters[at].key)
+  let from = at
+  if (isExtra(chapters[at])) {
+    // One that stands behind all chapters for good is come to again and again: there the last chapter that was read counts.
+    const order = chapters.some((chapter, index) => index > at && !isExtra(chapter)) ? marks.slice(0, since) : marks
+    const places = new Map(chapters.flatMap((chapter, index) => (isExtra(chapter) ? [] : [[chapter.key, index]])))
+    from = places.get(order.findLast((key) => places.has(key)) ?? '') ?? at
+  }
+  const known = new Set(marks.slice(0, since + 1))
+  return { from, next: chapters.findIndex((chapter, index) => index > from && !(isExtra(chapter) && known.has(chapter.key))) }
+}
+
 /** `place` is where reading stopped, when it ever began. */
 export function nextUp(work: Work, place: Progress | undefined, read: ReadonlySet<string>): NextUp | null {
   const { chapters } = work
@@ -67,7 +101,9 @@ export function nextUp(work: Work, place: Progress | undefined, read: ReadonlySe
   // Marked as read by hand, never opened here: go on after the furthest of them.
   if (at < 0) at = chapters.findLastIndex((chapter) => read.has(chapter.key))
   if (at < 0) return open(chapters[0], 'start')
-  return at < chapters.length - 1 ? open(chapters[at + 1], 'next') : open(chapters[at], 'done')
+  const { from, next } = following(chapters, at, read)
+  if (next >= 0) return open(chapters[next], 'next')
+  return open(chapters[Number.isFinite(chapters[at].number) ? at : from], 'done')
 }
 
 /** "chapter 12", "chapters 1–10" and "volume 3" inside a sentence; a name of its own ("Extra: Rain") stays as it is. */

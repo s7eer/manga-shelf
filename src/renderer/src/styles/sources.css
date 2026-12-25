@@ -36,6 +36,9 @@
 .best > .work-cover { flex: none; width: 190px; }
 .best > div { min-width: 0; }
 .best h3 { font: 400 var(--t-title)/1 var(--display); overflow-wrap: anywhere; }
+/* Arabic letters reach further up and down than one line of the large face. */
+.best h3:dir(rtl) { font-weight: 700; line-height: 1.4; }
+.best h3 + .mark { margin-block-start: var(--s2); }
 .best p { margin-top: var(--s3); color: var(--muted); }
 .best-places { display: flex; flex-wrap: wrap; gap: var(--s3) var(--s4); margin-block: var(--s3) var(--s5); }
 

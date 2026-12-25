@@ -1,7 +1,7 @@
 import { Icon } from '../components/icons'
 import { Option } from '../reader/ReaderTools'
 import { SPEEDS } from './prefs'
-import { languageName } from './sentences'
+import { languageName } from '../../../shared/languages'
 import { voiceName, type Sleep } from './speaker'
 import { useNovelPrefs } from './usePrefs'
 import type { VoiceControls } from './useVoice'

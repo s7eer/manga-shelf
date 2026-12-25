@@ -11,7 +11,11 @@ const layout = (title: string, body: string): string => `<!doctype html><html la
 const card = (work: { slug: string; title: string }): string => `<div class="card"><a href="/comic/${work.slug}/"><img class="lazy" src="/blank.gif" data-src="/covers/${work.slug}.png" alt="Cover of ${work.title}"></a>
 <h3><a href="/comic/${work.slug}/">${work.title}</a></h3><a href="/comic/${work.slug}/chapter-${CHAPTERS}/">Chapter ${CHAPTERS}</a></div>`
 
-export interface FakeSiteOptions { pages?: number; chapters?: boolean; humanCheck?: boolean; genre?: string; novels?: boolean }
+export interface FakeSiteOptions {
+  pages?: number; chapters?: boolean; humanCheck?: boolean; genre?: string; novels?: boolean
+  /** The number of the oldest chapter in a work's list, by its place in the catalog. */
+  begins?: (work: number) => number
+}
 
 /** What the site answers at a path; null = 404. */
 export function fakeSitePage(path: string, options: FakeSiteOptions = {}): { type: string; body: string | Buffer } | null {
@@ -37,9 +41,10 @@ export function fakeSitePage(path: string, options: FakeSiteOptions = {}): { typ
     return html(`${work.title} ${chapter}`, `<h1>${work.title}</h1><div class="reader main sidebar-hidden">${images}</div><div class="related">${WORKS.slice(0, 5).map(card).join('')}</div>`)
   }
   const at = Number(url.searchParams.get('page') ?? 1)
-  const rows = options.chapters === false ? '' : Array.from({ length: 10 }, (_, index) => CHAPTERS - (at - 1) * 10 - index)
+  const from = (options.begins?.(WORKS.indexOf(work)) ?? 1) - 1
+  const rows = options.chapters === false ? '' : Array.from({ length: 10 }, (_, index) => from + CHAPTERS - (at - 1) * 10 - index)
     .map((number) => `<li><a href="/comic/${slug}/chapter-${number}/">Chapter ${number}</a><span>3 days ago</span></li>`).join('')
-  return html(work.title, `<h1>${work.title}</h1><p>Status: Ongoing</p>${options.genre ? `<div class="genres-content"><a href="/genre/x/">${options.genre}</a><a href="/genre/action/">Action</a></div>` : ''}${options.chapters === false ? '' : `<a href="/comic/${slug}/chapter-1/">Start reading</a>`}<ul class="list">${rows}</ul>
+  return html(work.title, `<h1>${work.title}</h1><p>Status: Ongoing</p>${options.genre ? `<div class="genres-content"><a href="/genre/x/">${options.genre}</a><a href="/genre/action/">Action</a></div>` : ''}${options.chapters === false ? '' : `<a href="/comic/${slug}/chapter-${from + 1}/">Start reading</a>`}<ul class="list">${rows}</ul>
 <nav>${[1, 2, 3].map((page) => `<a href="/comic/${slug}/?page=${page}">${page}</a>`).join('')}</nav><aside>${WORKS.slice(3, 7).filter((other) => other !== work).map(card).join('')}</aside>`)
 }
 

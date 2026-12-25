@@ -3,7 +3,7 @@
  * list, the ones the reader adds, and keeping the source service in step.
  */
 import { SITE_CATALOG } from '../shared/site-catalog'
-import type { SiteCheck, SiteDefinition, SiteStep, SiteStepState } from '../shared/sites'
+import type { SiteCheck, SiteDefinition, SiteRecipe, SiteStep, SiteStepState } from '../shared/sites'
 import { isHomeName } from './address-guard'
 import { SiteStore } from './site-store'
 import { AddedSiteConnector, type AddedSiteOptions } from './sources/added-site'
@@ -21,6 +21,10 @@ export interface SiteManagerOptions {
   /** A site has another address now. */
   moved?: (id: string, baseUrl: string) => void
 }
+
+/** A site that is built as before and only changed its address is read as before: the check does not find all that is known of it. */
+const keepKnown = (old: SiteRecipe, found: SiteRecipe): SiteRecipe =>
+  (old.works === found.works && old.list === found.list ? { ...old, ...found, search: found.search ?? old.search, index: found.index ?? old.index } : found)
 
 const bare = (url: string): string => new URL(url).hostname.replace(/^www\./, '')
 
@@ -103,7 +107,7 @@ export class SiteManager {
   move(id: string, found: SiteDefinition): void {
     const site = this.active().find((entry) => entry.id === id)
     if (!site) return
-    this.add({ ...site, baseUrl: found.baseUrl, recipe: found.recipe })
+    this.add({ ...site, baseUrl: found.baseUrl, recipe: keepKnown(site.recipe, found.recipe) })
     this.options.moved?.(id, found.baseUrl)
   }
 

@@ -460,7 +460,8 @@ export class WebPictures {
       const pause = Math.min(MOST_PAUSE_MS, asked > 0 ? asked : this.pauseAfter(job))
       this.patience.set(job.host, { until: clock() + pause, gentle: clock() + GENTLE_MS })
     }
-    if (status === 429 || status >= 500) throw new LookupError('rate-limited')
+    if (status === 429) throw new LookupError('rate-limited')
+    if (status >= 500) throw new LookupError('down')
     if (status === 404 || status === 410) throw new Refused('not-found')
     if (!response.ok || !response.body) throw new Refused('server')
   }

@@ -47,6 +47,7 @@ export type SiteProblem =
   | 'already-added'
   | 'unreachable'
   | 'human-check'
+  | 'refused'
   | 'explicit-site'
   | 'no-works'
   | 'no-chapters'

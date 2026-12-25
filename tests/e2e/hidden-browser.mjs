@@ -5,7 +5,7 @@ import { mkdirSync, rmSync } from 'node:fs'
 import { resolve } from 'node:path'
 import electronPath from 'electron'
 import { build } from 'vite'
-import { ROOT, cleanEnv } from './harness.mjs'
+import { QUIET, ROOT, cleanEnv } from './harness.mjs'
 
 const OUT = resolve(ROOT, '.tmp/hidden-browser')
 rmSync(OUT, { recursive: true, force: true })
@@ -18,7 +18,7 @@ await build({
     rollupOptions: { external: ['electron', /^node:/] }
   }
 })
-const child = spawn(electronPath, [resolve(OUT, 'main.cjs'), `--user-data-dir=${resolve(OUT, 'data')}`], { env: cleanEnv(), stdio: ['ignore', 'pipe', process.env.VERBOSE ? 'inherit' : 'ignore'] })
+const child = spawn(electronPath, [...QUIET, resolve(OUT, 'main.cjs'), `--user-data-dir=${resolve(OUT, 'data')}`], { env: cleanEnv(), stdio: ['ignore', 'pipe', process.env.VERBOSE ? 'inherit' : 'ignore'] })
 const stop = setTimeout(() => { console.log('FAIL  the hidden browser did not finish within two minutes'); child.kill() }, 120_000)
 child.stdout.setEncoding('utf8').on('data', (text) => process.stdout.write(text))
 child.on('close', (code) => { clearTimeout(stop); process.exitCode = code ? 1 : 0 })

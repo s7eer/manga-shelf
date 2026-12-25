@@ -21,8 +21,12 @@ export type LookupErrorCode =
   | 'human-check'
   | 'explicit'
   | 'locked'
+  | 'moved'
+  | 'down'
+  | 'refused'
 
-export type LookupResult<T> = { ok: true; value: T } | { ok: false; error: LookupErrorCode; message: string }
+/** `movedTo`: the address a site leads to now, when `error` is 'moved'. */
+export type LookupResult<T> = { ok: true; value: T } | { ok: false; error: LookupErrorCode; message: string; movedTo?: string }
 
 /** One ComicVine volume (a series run) offered in the candidate picker. */
 export interface OnlineCandidate {
@@ -94,7 +98,10 @@ const MESSAGES: Record<LookupErrorCode, string> = {
   'no-client-id': 'Add your AniList app client ID in Settings first — it only takes a minute.',
   'human-check': 'This site asks visitors to prove they are human, so Manga Shelf can’t read it. Open it in your browser instead.',
   explicit: 'This work is sexually explicit, so Manga Shelf doesn’t open it.',
-  locked: 'This chapter is locked on its site. It may need an account there, or open later.'
+  locked: 'This chapter is locked on its site. It may need an account there, or open later.',
+  moved: 'This site has another address now. Give it the new one in Sites: what you follow there stays.',
+  down: 'The site is down or being repaired at the moment. Try again later.',
+  refused: 'The site does not let Manga Shelf read this. It may still open in your browser.'
 }
 
 export const lookupMessage = (code: LookupErrorCode): string => MESSAGES[code]
@@ -106,7 +113,9 @@ const AT_A_SITE: Partial<Record<LookupErrorCode, string>> = {
   offline: 'The site could not be reached. Without a connection, what you have read or saved before still opens.',
   'not-found': 'The site does not have this page any more.'
 }
-export const siteFailure = <T>(error: LookupErrorCode): LookupResult<T> => ({ ok: false, error, message: AT_A_SITE[error] ?? MESSAGES[error] })
+export const siteFailure = <T>(error: LookupErrorCode, movedTo?: string): LookupResult<T> => (movedTo
+  ? { ok: false, error, message: `Its address leads to ${new URL(movedTo).host} now. Give it the new one in Sites: what you follow there stays.`, movedTo }
+  : { ok: false, error, message: AT_A_SITE[error] ?? MESSAGES[error] })
 
 /** "tokyoghoulre", for comparing titles. */
 export const normalizeTitle = (text: string): string =>

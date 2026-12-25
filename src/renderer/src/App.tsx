@@ -21,6 +21,15 @@ import { onOpenOnlineReview } from './state/online-review'
 import { onOpenAniListPicker } from './state/anilist-picker'
 import { onRequestOpenSeries } from './state/open-series'
 
+/** How high the lasting notices are (`--notices` in styles/app.css): the page ends above them, and passing ones stand above them. */
+function measureNotices(notices: HTMLDivElement | null): (() => void) | undefined {
+  const shell = notices?.parentElement
+  if (!shell) return
+  const watch = new ResizeObserver(() => shell.style.setProperty('--notices', `${notices.offsetHeight}px`))
+  watch.observe(notices)
+  return () => { watch.disconnect(); shell.style.removeProperty('--notices') }
+}
+
 export function App() {
   const {
     ready, loadError, retryLoad, saveError, retrySave, storageNotice, dismissNotice,
@@ -148,7 +157,8 @@ export function App() {
   )
   else if (route.name === 'source-manga') view = <SourceMangaView sourceId={route.sourceId} url={route.url} />
   else if (route.name === 'source-reader') view = (
-    <SourceReaderView
+    // Another site, or another work: nothing of the last one stays, neither the page nor the strip.
+    <SourceReaderView key={`${route.sourceId} ${route.mangaUrl}`}
       sourceId={route.sourceId} mangaUrl={route.mangaUrl} chapterUrl={route.chapterUrl} page={route.page} share={route.share}
       fullscreen={fullscreen} setFullscreen={setFullscreen}
     />
@@ -208,7 +218,7 @@ export function App() {
         </section>
       </main>
       {(saveError || storageNotice || showUpdate) && (
-        <div className="app-notices">
+        <div className="app-notices" ref={measureNotices}>
           {showUpdate && <UpdateBanner status={updateStatus} />}
           {saveError && (
             <div className="app-notice app-notice-error" role="status" aria-live="polite">

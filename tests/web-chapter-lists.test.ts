@@ -151,6 +151,20 @@ describe('chapters of a novel', () => {
   })
 })
 
+describe('a chapter with two translations under one address', () => {
+  const twice = [chapter('الفصل 2: ب', 2, '2'), chapter('الفصل 2: باء', 2, '2'), chapter('الفصل 1: أ', 1, '1'), chapter('الفصل 1: ألف', 1, '1')]
+  const once = [chapter('الفصل 3', 3, '3'), twice[0], twice[2]]
+  it('stood in a library of 1.9.5 twice, and keeps the key that was read or holds the place', () => {
+    const old = webChapters(twice, { novel: true })
+    expect(old).toHaveLength(4)
+    for (const [read, held] of [[old[0], old[2]], [old[1], old[3]]]) {
+      const { chapters, added } = mergeWebChapters(old, once, { novel: true, read: new Set([read.key]), held: new Set([held.key]) })
+      expect(keys(chapters)).toEqual([read.key, held.key, '3'])
+      expect(added).toEqual(['3'])
+    }
+  })
+})
+
 describe('a novel that counts anew in every volume', () => {
   const row = (volume: number | null, number: number): SourceChapter => ({ ...chapter(`الفصل ${number}`, number, `v${volume}c${number}`), ...(volume ? { volume: `المجلد ${volume}` } : {}) })
   const read = (list: SourceChapter[], novel = true): string[] => orderChapters(list, { novel }).map((entry) => /v(\d|null)c\d+/.exec(entry.chapter.url)![0])

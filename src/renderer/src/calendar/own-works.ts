@@ -1,7 +1,9 @@
 /** The person's own works as the calendar sees them: all their names, the site they are read on, and where a press on one leads. Pure, no React. */
 import type { AniListMetadata } from '../../../shared/anilist'
+import type { Reminder } from '../../../shared/calendar/reminders'
 import { allNames, type CalendarWork } from '../../../shared/calendar/work'
 import { isNovel } from '../../../shared/kinds'
+import { lastReadFirst } from '../../../shared/last-read'
 import type { SourceId } from '../../../shared/sources'
 import { nameKey } from '../../../shared/title-key'
 import type { Library, Series } from '../../../shared/types'
@@ -61,6 +63,12 @@ export function ownWorks(library: Pick<Library, 'series' | 'followed'>, named: R
  */
 export const placesOf = (own: readonly OwnWork[], id: number, page?: string): OwnWork[] =>
   own.filter((work) => work.watched && (work.id === id || (work.id === null && work.site!.url === page)))
+
+/** Where the chapters of a work with a bell are waited for, the page it was read on last first. */
+export function pagesFor({ id, site }: Pick<Reminder, 'id' | 'site'>, own: readonly OwnWork[], { progress }: Pick<Library, 'progress'>): OwnWork[] {
+  const readAt = ({ series }: OwnWork): number => (series && progress[series.id]?.updatedAt) || 0
+  return placesOf(own, id, site).sort((a, b) => lastReadFirst(readAt(a), readAt(b)) || Number(b.site!.url === site) - Number(a.site!.url === site))
+}
 
 /** What the library itself knows of a work from AniList: enough for one that is finished, without asking anybody. */
 export const fromMetadata = (info: AniListMetadata): CalendarWork => ({

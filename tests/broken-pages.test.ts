@@ -21,7 +21,8 @@ const readEverything = (html: string): void => {
   findWorks(html, 'https://some-site.com/'); findChapters(html, WORK); findDetails(html, WORK)
   readPages(html, `${WORK}chapter-1/`); chapterListPages(html, WORK); findSearchForm(html, WORK)
 }
-const took = (work: () => void): number => { const start = performance.now(); work(); return performance.now() - start }
+/** The time the processor needed, in ms: how long it took by the clock also says how busy the computer is with other things. */
+const took = (work: () => void): number => { const start = process.cpuUsage(); work(); const { user, system } = process.cpuUsage(start); return (user + system) / 1000 }
 /** Far above what any of these needs (a few ms), far below what they needed before. */
 const QUICK = 1500
 

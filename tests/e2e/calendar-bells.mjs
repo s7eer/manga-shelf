@@ -1,5 +1,6 @@
 // Bells of works that are read on a site: found by the name of the work, told when the chapter is there and once, seen after
-// the chapter that was open or the minimised window, and by the day again when the page is gone. The site is played here.
+// the chapter that was open or the minimised window, by the day again when the page is gone, and at the site again when the work
+// comes back by its downloaded chapters. The site is played here.
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { startFakeCalendar } from './fake-calendar.mjs'
@@ -41,8 +42,8 @@ const later = (hours = 0.4) => { const known = read('library.json'); for (const 
 
 const errors = []
 let app, page
-const start = async () => {
-  ;({ app, page } = await launchApp({ userData: DATA, env: { MANGA_SHELF_ANILIST_OFF: '', MANGA_SHELF_ANILIST_API: `${fake.url}/graphql`, MANGA_SHELF_ANILIST_MIN_INTERVAL_MS: '0', MANGA_SHELF_ANILIST_BACKOFF_MS: '10', MANGA_SHELF_CALENDAR_API: fake.url, MANGA_SHELF_CALENDAR_GAP_MS: '0', MANGA_SHELF_FAKE_SITE: fake.url, MANGA_SHELF_SOURCES_OFF: '1', MANGA_SHELF_SOURCES_MIN_INTERVAL_MS: '0', MANGA_SHELF_SOURCES_BACKOFF_MS: '0', MANGA_SHELF_WATCH: 'off', MANGA_SHELF_OPEN_EXTERNAL: 'off' } }))
+const start = async (more = {}) => {
+  ;({ app, page } = await launchApp({ userData: DATA, env: { MANGA_SHELF_ANILIST_OFF: '', MANGA_SHELF_ANILIST_API: `${fake.url}/graphql`, MANGA_SHELF_ANILIST_MIN_INTERVAL_MS: '0', MANGA_SHELF_ANILIST_BACKOFF_MS: '10', MANGA_SHELF_CALENDAR_API: fake.url, MANGA_SHELF_CALENDAR_GAP_MS: '0', MANGA_SHELF_FAKE_SITE: fake.url, MANGA_SHELF_SOURCES_OFF: '1', MANGA_SHELF_SOURCES_MIN_INTERVAL_MS: '0', MANGA_SHELF_SOURCES_BACKOFF_MS: '0', MANGA_SHELF_WATCH: 'off', MANGA_SHELF_OPEN_EXTERNAL: 'off', ...more } }))
   page.setDefaultTimeout(12_000)
   page.on('pageerror', (error) => errors.push(error.message))
   // What would stand in Windows' own corner.
@@ -112,6 +113,26 @@ await app.close()
 later(7); chapters = 7
 await start()
 ok(await until(async () => (await told()).some((one) => one.includes('Chapter 7 is here'))), `once the page is back the chapter counts: ${await told()}`)
+await app.close()
+
+/* ---------- the library no longer knows the work, and its downloaded chapters bring it back ---------- */
+const downloads = join(BASE, 'downloads')
+for (const n of [1, 2, 3]) {
+  const folder = join(downloads, 'Sword Bee', `Chapter ${n}`); mkdirSync(folder, { recursive: true })
+  writeFileSync(join(folder, '001.png'), makePng(300, 450, [60 * n, 90, 160]))
+}
+library([voyage]); chapters = 9
+const watched = { MANGA_SHELF_WATCH: '', MANGA_SHELF_PICK_WEB_DOWNLOAD: downloads, MANGA_SHELF_DOWNLOAD_POLL: '300', MANGA_SHELF_DOWNLOAD_STABLE_MS: '300' }
+const back = () => read('library.json').series.find(({ web }) => web?.url === SITE)?.chapters.length
+await start(watched)
+await page.evaluate(() => window.mangaShelf.pickWebDownloadFolder())
+ok(await until(() => back() === 3), 'a work that comes back by its downloaded chapters is the work of its site')
+await app.close()
+await start(watched)
+ok(await until(() => back() === 9) && await nap(2500).then(told).then((all) => all.length === 0), `its site fills in the rest, and the bell calls none of that new: ${await told()}`)
+await app.close()
+later(); chapters = 10
+await start(watched)
 ok(errors.length === 0, `no errors in the window ${errors.join(' | ')}`)
 await app.close()
 await fake.close()

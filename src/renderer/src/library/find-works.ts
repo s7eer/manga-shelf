@@ -4,6 +4,7 @@
  * finds Berserk), and small typing mistakes. Pure, no React.
  */
 
+import { workKey } from '../../../shared/title-key'
 import { foldName, isAlmost, misheard, mistakesToStart, nameAlone, soundOf, spellingOf } from '../../../shared/typed-name'
 
 const ARABIC = /\p{Script=Arabic}/u
@@ -152,4 +153,26 @@ export function findWorks<T>(works: readonly T[], query: string, namesOf: (work:
   const found = search(works, typed, namesOf, readersOf)
   const alone = nameAlone(query)
   return found.length || alone === typed.text ? found : search(works, prepare(alone), namesOf, readersOf)
+}
+
+/** A name is the beginning of what was typed ("Omniscient Reader" for "omniscient reader's viewpoint"): shorter than this it says nothing. */
+const TELLS = 8
+
+/**
+ * How well a work with these names answers what was typed, without knowing any other: 3 = that is its name, also as it is
+ * heard in Arabic letters; 2 = a name begins with it; 1 = it is in a name, or nearly so; 0 = this is something else.
+ */
+export function howNamed(query: string, names: readonly string[]): 0 | 1 | 2 | 3 {
+  const typed = prepare(query)
+  if (!typed.joined) return 0
+  const best = Math.max(0, ...names.map((name) => {
+    const { score } = matchName(typed, prepare(name))
+    // Little pictures count for more than other signs do.
+    return score === 100 && /\p{Emoji_Presentation}/u.test(name) && workKey(name) !== workKey(query) ? 90 : score
+  }))
+  if (best >= WHOLE) return 3
+  if (best >= 90) return 2
+  if (best >= SURE || names.some((name) => { const { text, joined } = prepare(name); return joined.length >= TELLS && typed.text.startsWith(`${text} `) })) return 1
+  const alone = nameAlone(query)
+  return alone === typed.text ? 0 : howNamed(alone, names)
 }

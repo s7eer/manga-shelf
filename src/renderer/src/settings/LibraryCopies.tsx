@@ -40,7 +40,6 @@ export function LibraryCopyList() {
       await look().catch(() => {})
       throw cause
     }
-    // The shelf is as old as the copy, and so is the list of each work: nothing that came later is added again by itself.
     showNotice(`Your library is as it was on ${dayOf(copy.savedAt)}.`)
   })
 

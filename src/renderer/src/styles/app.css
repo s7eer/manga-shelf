@@ -195,8 +195,9 @@ img { display: block; }
   gap: var(--s2);
   pointer-events: none;
 }
-/* Over a page that is being read they stand above the reader's own controls. */
-.shell:has(#reader, #source-reader, #novel) .notices { inset-block-end: 90px; }
+/* Above the lasting ones, whose buttons they would cover. Over a page that is being read above the reader's own controls, too. */
+.shell:has(> .app-notices) .notices { inset-block-end: calc(var(--notices, 0px) + 18px + var(--s2)); }
+.shell:has(#reader, #source-reader, #novel) .notices { inset-block-end: max(90px, calc(var(--notices, 0px) + 18px + var(--s2))); }
 .notice {
   margin: 0;
   max-width: min(420px, calc(100vw - 36px));
@@ -264,8 +265,12 @@ img { display: block; }
   display: grid;
   gap: var(--s2);
 }
-/* The end of a page can be scrolled clear of them. */
-.shell:has(> .app-notices):not(:has(#reader, #source-reader, #novel)) { padding-block-end: calc(var(--s7) * 3); }
+/* The end of a page can be scrolled clear of them, however many there are (measureNotices in App.tsx). */
+.shell:has(> .app-notices):not(:has(#reader, #source-reader, #novel)) { padding-block-end: calc(var(--notices, 0px) + 18px + var(--s5)); }
+/* In a narrow window they stand beside the rail: what they say may lead to one of its buttons. */
+@media (max-width: 900px) {
+  .shell:not(:has(#reader, #source-reader, #novel)) > .app-notices { left: calc(50% + var(--rail) / 2); width: min(100vw - var(--rail) - 36px, 680px); }
+}
 .app-notice {
   display: flex;
   flex-wrap: wrap;
