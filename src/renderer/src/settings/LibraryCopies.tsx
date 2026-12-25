@@ -41,14 +41,14 @@ export function LibraryCopyList() {
       throw cause
     }
     // The shelf is as old as the copy, and so is the list of each work: nothing that came later is added again by itself.
-    showNotice(`Your library is as it was on ${dayOf(copy.savedAt)}. What you had before is in the list of copies. Newer chapters in your folders come back by themselves, and “Add” brings back a work.`)
+    showNotice(`Your library is as it was on ${dayOf(copy.savedAt)}.`)
   })
 
   return (
     <div className="set-copies" data-testid="library-copies-list">
       <div ref={reason}><SaveError error={error} /></div>
       {copies === null && !error && <p className="micro" role="status">Looking for copies&#8230;</p>}
-      {copies?.length === 0 && <p className="micro">There is no older copy yet. The first one is made the next time something changes.</p>}
+      {copies?.length === 0 && <p className="micro">There is no older copy yet.</p>}
       {copies?.map((copy) => (
         <div className="set-folder" key={copy.id} data-testid="library-copy" data-why={copy.why}>
           <div>
@@ -59,7 +59,7 @@ export function LibraryCopyList() {
             ? <button type="button" className="reader-control small" disabled={saving} data-testid="library-copy-choose" onClick={() => setChosen(copy.id)}>Go back to this</button>
             : (
               <div className="set-confirm" role="group" aria-label="Confirm going back to this copy">
-                <p>Your shelf, reading places and marks will be as they were then. What you have now is kept as a copy for at least two weeks, so you can come back. Your manga files are not touched.</p>
+                <p>Your shelf, places and marks will be as they were then. What you have now is kept as a copy.</p>
                 <div className="set-check">
                   <button type="button" className="button" disabled={saving} data-testid="library-copy-confirm" onClick={() => void goBack(copy)}>{saving ? 'Going back…' : 'Go back'}</button>
                   <button type="button" className="reader-control" disabled={saving} onClick={() => setChosen(null)}>Cancel</button>
@@ -77,7 +77,7 @@ export function LibraryCopies() {
   const [open, setOpen] = useState(false)
   return (
     <Item title="Go back to an older copy" testId="library-copies"
-      text="Manga Shelf keeps copies of your library: one for each of the last days, and one from before each update. They help when something was removed by mistake or a list looks wrong."
+      text="For when something was removed by mistake."
       side={<button type="button" className="reader-control" disabled={!hasBackend()} aria-expanded={open} data-testid="show-library-copies" onClick={() => setOpen(!open)}>{open ? 'Hide copies' : 'Show copies'}</button>}>
       {open && <LibraryCopyList />}
     </Item>

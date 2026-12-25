@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { ArrivalNotes } from '../src/shared/arrivals'
-import { chaptersFrom, filesOf, moveOut, placeDownloads } from '../src/shared/download-import'
+import { chaptersFrom, filesOf, isFolderOfWork, moveOut, placeDownloads } from '../src/shared/download-import'
 import type { DownloadChapter } from '../src/shared/download-folders'
 import { emptyLibrary, type Chapter, type Library, type Series } from '../src/shared/types'
 
@@ -42,6 +42,22 @@ describe('putting downloaded chapters into a series', () => {
     const placed = placeDownloads(series('Work', [chapter('1')]), [extra, { ...file('Work', 'ch2.cbz', 2), variants: [{ name: 'color', file: 'ch2-color.cbz', absolutePath: `${ROOT}\\Work\\ch2-color.cbz` }] }])
     expect(placed.chapters.map((entry) => entry.key)).toEqual(['1', '2', 'Extra'])
     expect(placed.chapters[1].variants.map((variant) => variant.name)).toEqual(['color'])
+  })
+})
+
+describe('a folder whose notes speak of a work on a site', () => {
+  const here = [1, 2].map((number) => file('Silver Road', `Chapter ${number}`, number))
+  const asked = (works: Series[]): boolean => isFolderOfWork(works, `${ROOT}\\Silver Road`, here)
+  it('is left to the work of files that has it already, and to no other', () => {
+    expect(asked([])).toBe(false)
+    // Up to 1.9.5 a new PC made this of it.
+    expect(asked([series('Silver Road', [chapter('1')])])).toBe(true)
+    expect(asked([series('road', [], { rootPath: 'f:/downloads/silver road/' })])).toBe(true)
+    // Its chapters joined a series that lies elsewhere.
+    expect(asked([series('Other', [chapter('1', { absolutePath: `${ROOT}\\Silver Road\\Chapter 2` })])])).toBe(true)
+    expect(asked([series('Other', [chapter('1', { variants: [{ name: 'copy', file: 'Chapter 1', absolutePath: `${ROOT}\\Silver Road\\chapter 1` }] })])])).toBe(true)
+    // The same name in another place, and the work of the site itself.
+    expect(asked([series('Silver Road', [chapter('1')], { rootPath: 'D:\\Manga\\Silver Road' })])).toBe(false)
   })
 })
 

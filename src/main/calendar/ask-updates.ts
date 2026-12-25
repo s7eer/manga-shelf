@@ -23,6 +23,12 @@ async function json(asker: PoliteAsker, path: string, body?: unknown): Promise<u
   try { return JSON.parse(text) } catch { throw new LookupError('server') }
 }
 
+/** What a list has in its rows. No list at all, or rows of another kind, is not "there are none": its answers were changed, or somebody else answered in its place. */
+function isList(body: unknown, field: string): boolean {
+  const rows: unknown = (body as { results?: unknown } | null)?.results
+  return Array.isArray(rows) && (!rows.length || rows.some((row) => (row as { record?: Record<string, unknown> } | null)?.record?.[field] !== undefined))
+}
+
 export const entryOf = async (asker: PoliteAsker, id: number): Promise<SeriesRead | null> => readSeries(await json(asker, `/series/${id}`))
 
 /** The entry that is surely this work, or null. */
@@ -31,7 +37,9 @@ export async function findEntry(asker: PoliteAsker, work: CalendarWork): Promise
   const keys = new Set(wanted.names.map(nameKey).filter(Boolean))
   const seen = new Set<number>()
   for (const words of new Set([work.romaji ?? work.title, work.native ?? work.title])) {
-    const found = readSearch(await json(asker, '/series/search', { search: words.slice(0, 150), perpage: 10 })).filter(({ id, type }) => !seen.has(id) && !/novel/i.test(type))
+    const answer = await json(asker, '/series/search', { search: words.slice(0, 150), perpage: 10 })
+    if (!isList(answer, 'series_id')) throw new LookupError('server')
+    const found = readSearch(answer).filter(({ id, type }) => !seen.has(id) && !/novel/i.test(type))
     // The ones that are called like the work come first.
     found.sort((a, b) => Number(keys.has(nameKey(b.title))) - Number(keys.has(nameKey(a.title))))
     for (const { id } of found.slice(0, MOST_LOOKED_AT)) {
@@ -46,6 +54,7 @@ export async function findEntry(asker: PoliteAsker, work: CalendarWork): Promise
 /** The days on which its last chapters came, the newest first. Everything but manga is numbered by seasons. */
 export async function chapterDays(asker: PoliteAsker, id: number, country: string | null, today: Day): Promise<Day[]> {
   const body = await json(asker, '/releases/search', { search: String(id), search_type: 'series', perpage: ROWS, orderby: 'date', asc: 'desc' })
+  if (!isList(body, 'release_date')) throw new LookupError('server')
   return newDays(readReleases(body, !!country && country !== 'JP'), today).slice(0, KEPT_DAYS)
 }
 

@@ -90,7 +90,6 @@ describe('the first look', () => {
     expect([last.famous, last.asking, last.offline, last.silent, last.lookedAt !== null]).toEqual([[30013, 86848, 108556], null, false, [], true])
     expect(last.pages.issues.wsj.next).toBe('2027-01-04')
     expect(last.works.find(({ id }) => id === 86848)?.updates).toMatchObject({ url: 'https://www.mangaupdates.com/series/0udr4gz' })
-    expect(last.read).toHaveLength(21)
     // The famous works waited for their magazines: no day that was only counted was ever shown and moved again.
     expect(snapshots.filter(({ famous }) => famous.length).every(({ pages }) => pages.issues.wsj?.next === '2027-01-04')).toBe(true)
     expect(snapshots[0].asking).toEqual({ done: 0, total: 0 })
@@ -197,6 +196,14 @@ describe('when something does not answer', () => {
     await service.look({ works: [], famous: true, byHand: true })
     expect(asked).toEqual([])
   })
+  it('names AniList before the magazines, also when it was the last one to fail: only the first names are shown', async () => {
+    answer = () => new Response('<h1>Welcome to our hotel. Please sign in</h1>')
+    broken = () => new Promise((_, refuse) => { setTimeout(() => refuse(new LookupError('server')), 20) })
+    await calendar().look({ works: [], famous: true })
+    const { silent } = snapshots.at(-1)!
+    expect(silent.length).toBeGreaterThan(3)
+    expect(silent[0]).toBe('AniList')
+  })
   it('keeps the famous works when AniList sends something else than its list, and asks again', async () => {
     await calendar().look({ works: [], famous: true })
     for (const [wrong, name] of [[null, 'nothing'], [{ Page: { media: [{ id: 'x' }, 5] } }, 'junk'], [{ Page: { media: [] } }, 'an empty list'], [{ Page: { media: [FAMOUS[0]] } }, 'a third of it']] as const) {
@@ -209,6 +216,50 @@ describe('when something does not answer', () => {
       await service.look({ works: [], famous: true, byHand: true })
       expect([name, toAniList[0], snapshots.at(-1)?.famous.length, snapshots.at(-1)?.silent]).toEqual([name, 'famous 1', 3, []])
     }
+  })
+  it('keeps the chapters it knows when MangaUpdates answers with something else, or with nothing for every work', async () => {
+    await calendar().look({ works: [500_001], famous: true })
+    const known = () => Object.fromEntries(Object.entries(new CalendarStore(folder, () => now).get().updates).map(([id, { days }]) => [id, days.length]))
+    const before = known()
+    expect(Object.values(before).filter(Boolean).length).toBeGreaterThan(1)
+    // A field has another name, the rows are of another kind, or all of them are gone.
+    for (const changed of [{ releases: [] }, { results: [{ entry: { day: 5 } }] }, { results: [] }, null]) {
+      now += 9 * DAY; asked = []
+      answer = (url, body) => (url.endsWith('/releases/search') ? json(changed) : usual(url, body))
+      await calendar().look({ works: [500_001], famous: true })
+      expect(snapshots.at(-1)?.silent, JSON.stringify(changed)).toEqual(['MangaUpdates'])
+      expect(known()).toMatchObject(before)
+      // It is left alone after a few tries.
+      expect(asked.filter((url) => url.endsWith('/releases/search')).length).toBeLessThanOrEqual(3)
+    }
+  })
+  it('believes that one work alone lost its chapters there, and does not ask for them again and again', async () => {
+    await calendar().look({ works: [500_001], famous: true })
+    now += 9 * DAY; asked = []
+    answer = (url, body) => (url.endsWith('/releases/search') && body.search === '777' ? json({ results: [] }) : usual(url, body))
+    const service = calendar()
+    await service.look({ works: [500_001], famous: true })
+    expect(snapshots.at(-1)?.silent).toEqual([])
+    expect(service.snapshot().works.find(({ id }) => id === 500_001)?.updates?.days).toHaveLength(8)
+    asked = []
+    await service.look({ works: [500_001], famous: true })
+    expect(asked).toEqual([])
+  })
+  it("has the days of the person's own works on the first day while AniList is silent, and waits for it only once", async () => {
+    const own: CalendarWork = { id: 30013, title: 'One Piece', romaji: 'ONE PIECE', native: 'ONE PIECE', names: [], country: 'JP', status: 'RELEASING', chapters: null, begins: '1997', cover: null, popularity: 0, page: 'https://anilist.co/manga/30013' }
+    broken = () => { throw new LookupError('timeout') }
+    const service = calendar()
+    await service.look({ works: [30013], famous: true, known: [own] })
+    const last = snapshots.at(-1)!
+    expect(last).toMatchObject({ famous: [], silent: ['AniList'], works: [{ id: 30013, title: 'One Piece' }] })
+    expect(last.pages.issues.wsj.next).toBe('2027-01-04')
+    // Four questions waited a quarter of a minute each before.
+    expect(toAniList).toHaveLength(1)
+    // Once it answers its word counts, and everything else is asked for.
+    broken = () => undefined; toAniList = []
+    await service.look({ works: [30013], famous: true, byHand: true })
+    expect(toAniList.slice(0, 2)).toEqual(['ids 30013', 'famous 1'])
+    expect(snapshots.at(-1)).toMatchObject({ famous: [30013, 86848, 108556], silent: [] })
   })
   it('leaves a page alone that turns programs away', async () => {
     answer = (url, body) => (url.includes('weeklyshonenjump') ? new Response('no', { status: 403 }) : usual(url, body))
@@ -241,9 +292,9 @@ describe('when something does not answer', () => {
   })
   it('starts anew when its file is broken', async () => {
     writeFileSync(join(folder, 'calendar.json'), '{"version":1,"works":{"1":{"work":3}},"pages":{"jump":{"at":"x"},"evil":{"at":1,"triedAt":1,"read":null}}')
-    expect(calendar().snapshot([1])).toMatchObject({ works: [], famous: [], read: [] })
+    expect(calendar().snapshot([1])).toMatchObject({ works: [], famous: [], lookedAt: null })
     writeFileSync(join(folder, 'calendar.json'), JSON.stringify({ version: 1, works: { 1: { work: 3 } }, pages: { jump: { at: 'x' }, evil: { at: 1, triedAt: 1, read: null } } }))
-    expect(calendar().snapshot([1])).toMatchObject({ works: [], famous: [], read: [] })
+    expect(calendar().snapshot([1])).toMatchObject({ works: [], famous: [], lookedAt: null })
   })
 })
 
@@ -327,6 +378,7 @@ describe('what is due', () => {
     expect(isPageDue({ ...jump, at: monday - 2 * DAY, triedAt: monday - HOUR }, monday)).toBe(false)
     expect(isPageDue(undefined, START)).toBe(true)
   })
+  const work = (change: Partial<CalendarWork>): CalendarWork => ({ id: 1, title: 'x', romaji: null, native: null, names: [], country: 'JP', status: 'RELEASING', chapters: null, begins: null, cover: null, popularity: 0, page: '', ...change })
   const days = (last: string, ...gaps: number[]): string[] => gaps.reduce((list, gap) => [...list, addDays(list.at(-1)!, -gap)], [last])
   const updates = (change: Partial<StoredUpdates> = {}): StoredUpdates => ({ id: 1, magazines: [], resting: false, entryAt: START, days: days('2026-12-23', 7, 7, 7, 7, 7, 7), daysAt: START, triedAt: START, ...change })
   it('chapters again once the day they were expected on has come', () => {
@@ -334,8 +386,17 @@ describe('what is due', () => {
     expect(areDaysDue(updates({ days: ['2026-11-10'] }), START + 5 * DAY, false)).toBe(false)
     expect(areDaysDue(updates({ days: ['2026-11-10'] }), START + 5 * DAY, true)).toBe(true)
   })
+  it('chapters every six hours for a bell that has nobody else to go by: the work rests, or no day is known', () => {
+    // Hunter x Hunter came back, and its bell rang up to seven days later: AniList still said that it rests.
+    const rests = (own: boolean | 'bell', hours: number) => needsOf(work({ id: 30002, status: 'HIATUS', updates: { url: null, entry: true, magazines: [], resting: true, days: ['2026-07-09'], askedAt: START } }), updates({ id: 1, days: ['2026-07-09'], entryAt: START }), NO_PAGES, own, START + hours * HOUR)
+    expect([5, 7, 30].map((hours) => rests('bell', hours))).toEqual([[], ['days'], ['days']])
+    expect([7, 30].map((hours) => rests(true, hours))).toEqual([[], []])
+    // One whose day stands on the page of its magazine is told by that.
+    const pages = { issues: { wsj: { issue: '2026-12-21', next: '2027-01-04' } }, own: {} }
+    const printed = (hours: number) => needsOf(work({ id: 30013 }), updates({ id: 1, days: ['2026-12-20'], entryAt: START }), pages, 'bell', START + hours * HOUR)
+    expect([7, 21, 23].map(printed)).toEqual([[], [], ['days']])
+  })
   it('nothing for a work that is finished, and of a stranger only every two weeks', () => {
-    const work = (change: Partial<CalendarWork>): CalendarWork => ({ id: 1, title: 'x', romaji: null, native: null, names: [], country: 'JP', status: 'RELEASING', chapters: null, begins: null, cover: null, popularity: 0, page: '', ...change })
     expect(needsOf(work({ status: 'FINISHED' }), undefined, NO_PAGES, true, START)).toEqual([])
     expect(needsOf(work({}), undefined, NO_PAGES, true, START)).toEqual(['find', 'days'])
     expect(needsOf(work({}), updates({ id: null }), NO_PAGES, true, START + DAY)).toEqual([])

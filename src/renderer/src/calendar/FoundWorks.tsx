@@ -29,7 +29,7 @@ export function FoundOnCalendar({ words, entries, state, today, width, onOpen, o
   const nothing = !entries.length && state.kind !== 'asking'
   const apart = tellApart(entries)
   const say = {
-    typing: 'From what is known here. Not the one you meant?',
+    typing: entries.length ? 'Not the one?' : '',
     asking: 'Asking AniList', done: entries.length ? `${plural(entries.length, 'work')} found` : '',
     failed: ''
   }[state.kind]
@@ -37,8 +37,8 @@ export function FoundOnCalendar({ words, entries, state, today, width, onOpen, o
     <div className="cal-found" data-testid="cal-found">
       {best && <section className="best cal-best" aria-labelledby="cal-work-title" data-testid="cal-best"><WorkDetails entry={best} today={today} titleId="cal-work-title" apart={apart.get(best.key)} /></section>}
       <p className="micro" role="status" data-testid="cal-search-status">
-        {state.kind === 'failed' ? `AniList ${state.offline ? 'could not be reached' : 'did not answer'}, so this is only what is known here.` : say}
-        {(state.kind === 'failed' || state.kind === 'typing') && <> <button type="button" className="link-button" data-testid="ask-anilist" onClick={onAsk}>{state.kind === 'typing' ? 'Look through all of AniList' : 'Try again'}</button></>}
+        {state.kind === 'failed' ? `AniList ${state.offline ? 'could not be reached' : 'did not answer'}.` : say}
+        {(state.kind === 'failed' || (state.kind === 'typing' && entries.length > 0)) && <> <button type="button" className="link-button" data-testid="ask-anilist" onClick={onAsk}>{state.kind === 'typing' ? 'Search AniList' : 'Try again'}</button></>}
       </p>
       {others.length > 0 && (
         <section className="section" aria-label="Also found">
@@ -50,11 +50,10 @@ export function FoundOnCalendar({ words, entries, state, today, width, onOpen, o
       {!entries.length && state.kind === 'asking' && <WorkBones count={columns} columns={columns} large={false} />}
       {nothing && (
         <div className="source-state" data-testid="cal-nothing">
-          <p className="source-state-title">{state.kind === 'typing' ? 'Not among what is known here' : <>Nothing was found for “<bdi>{words}</bdi>”</>}</p>
-          <p className="source-state-text">{state.kind === 'typing'
-            ? <>Your library and the famous works have nothing named like “<bdi>{words}</bdi>”. AniList may know it.</>
-            : 'Try its English or Japanese name, or fewer words of it. Some works are not on AniList at all.'}</p>
-          {state.kind === 'typing' ? <button type="button" className="reader-control" onClick={onAsk}>Ask AniList</button> : <button type="button" className="reader-control" onClick={onClear}>Clear the search</button>}
+          {/* Until AniList has answered, only what is known here was looked through. */}
+          <p className="source-state-title">{state.kind === 'done' ? 'Nothing was found for' : 'Nothing here is called'} “<bdi>{words}</bdi>”</p>
+          {state.kind === 'done' && <p className="source-state-text">Try its English or Japanese name.</p>}
+          {state.kind === 'typing' ? <button type="button" className="reader-control" onClick={onAsk}>Search AniList</button> : <button type="button" className="reader-control" onClick={onClear}>Clear the search</button>}
         </div>
       )}
     </div>

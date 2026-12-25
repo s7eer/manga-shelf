@@ -586,7 +586,7 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, share, 
         <ReaderTools
           open={chrome.panel === 'view'} view={{ ...view, stripWidth: Math.min(view.stripWidth, available.width) }} zoom={zoom} rtl={rtl} offset={offset}
           onFit={(value) => changeView({ fit: value })} onZoom={zoomBy} onZoomReset={resetZoom} onStrip={(value) => changeView({ strip: value, mode })}
-          onUseForAll={likeAll || asStrip ? undefined : () => { setReaderPrefs({ mode, fit, zoom: view.zoom }); showNotice('From now on other works open like this, except those you changed yourself.') }}
+          onUseForAll={likeAll || asStrip ? undefined : () => { setReaderPrefs({ mode, fit, zoom: view.zoom }); showNotice('Other works open like this now.') }}
           onDirection={(value) => setWorkPrefs({ direction: value ? 'rtl' : 'ltr' })} onOffset={() => setWorkPrefs({ offset: !offset })}
           more={<>{translation.donePages > 0 && !translation.working && <button type="button" className="reader-control small" id="translate-again" onClick={translation.again} title="Throws this chapter's translation away and makes a new one.">Translate this chapter again</button>}<a className="reader-control small" id="source-reader-open-site" href={chapterUrl} target="_blank" rel="noreferrer">Open this chapter on the site</a></>}
         />

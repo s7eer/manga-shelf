@@ -139,7 +139,7 @@ export function SourceMangaView({ sourceId, url }: { sourceId: SourceId; url: st
   const toLibrary = () => {
     if (series?.web?.shelved) { navigate({ name: 'shelf', seriesId: series.id }); return }
     shelveWebWork(saveWebWork(work).id)
-    showNotice(`${work.title} is in your library.${novel ? '' : ' Looking for its volumes and covers…'}`)
+    showNotice(`${work.title} is in your library.`)
   }
 
   const toggleFollow = () => {
@@ -168,8 +168,7 @@ export function SourceMangaView({ sourceId, url }: { sourceId: SourceId; url: st
               </button>
             )}
             {ascending.length > 0 && (
-              <button type="button" className="reader-control" id="source-to-library" onClick={toLibrary}
-                title={series?.web?.shelved ? 'Open it on your shelf' : novel ? 'Put it on your shelf. New chapters are looked for by themselves.' : 'Put it on your shelf with volumes and covers. It is read online; nothing is downloaded.'}>
+              <button type="button" className="reader-control" id="source-to-library" onClick={toLibrary}>
                 {series?.web?.shelved ? 'Open in library' : '+ Add to library'}
               </button>
             )}
@@ -177,7 +176,7 @@ export function SourceMangaView({ sourceId, url }: { sourceId: SourceId; url: st
               type="button"
               className={`reader-control source-follow${followed ? ' is-following' : ''}`}
               aria-pressed={followed}
-              title={followed ? 'Stop following this work' : 'Look for new chapters, and show this work under “Currently following” in the library'}
+              title={followed ? 'Stop following this work' : 'Look for new chapters'}
               onClick={toggleFollow}
             >
               <span className="source-follow-icon" aria-hidden="true">{followed ? '✓' : '+'}</span>

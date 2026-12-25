@@ -54,12 +54,12 @@ export function NewChapters({ sources }: { sources: SourceInfo[] }) {
               : looked > 0 && Number.isFinite(looked) ? `Looked ${agoText(looked, now)}` : ''}
           </span>
           {waiting > 0 && <button type="button" className="reader-control small" onClick={() => openNews(news.map((entry) => entry.url))}>Mark all as seen</button>}
-          <button type="button" className="reader-control small" data-testid="check-now" disabled={checks.running || !watched.length} onClick={checks.checkNow}>Check now</button>
+          <button type="button" className="reader-control small" data-testid="check-now" title={plural(watched.length, 'work')} disabled={checks.running || !watched.length} onClick={checks.checkNow}>Check now</button>
         </div>
       </div>
       {waiting === 0 && !again && (
         <p className="micro">
-          {days.length ? 'You have seen everything new.' : 'Nothing new in the last days.'} {plural(watched.length, 'work')} {watched.length === 1 ? 'is' : 'are'} looked at every six hours while Manga Shelf is open.
+          {days.length ? 'You have seen everything new.' : 'Nothing new in the last days.'}
           {days.length > 0 && <> <button type="button" className="link-button" onClick={() => setAgain(true)}>Show this week</button></>}
         </p>
       )}

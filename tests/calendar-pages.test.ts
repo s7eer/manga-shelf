@@ -42,7 +42,7 @@ describe('official pages', () => {
     expect(issues.afternoon.last![nativeKey('KRAKEN MARE')]).toBe('2026-12-24')
   })
   it('the two Shonen Magazines: this issue, the next one, and all works that run in it, also the ones that rest', () => {
-    expect(read('smaga')?.issues).toEqual({ wsm: { issue: '2026-12-23', next: '2027-01-06', works: ['青のミブロ', 'ガチアクタ', '彼女、お借りします', 'はじめの一歩', 'ブルーロック'] } })
+    expect(read('smaga')?.issues).toEqual({ wsm: { issue: '2026-12-23', next: '2027-01-06', works: ['青のミブロ', 'ガチアクタ', '彼女、お借りします', 'はじめの一歩', 'ブルーロック'], absent: ['はじめの一歩', 'あひるの空', '戦隊大失格', 'ガチアクタ', '盤上のオリオン', 'りりむホリック', '千仙戦記'] } })
     expect(read('bmaga')?.issues.bessatsumagazine).toMatchObject({ issue: '2026-12-09', next: '2027-01-08' })
   })
   it('Weekly Shonen Champion and Big Comic Spirits: this issue is a double one', () => {
@@ -61,7 +61,7 @@ describe('official pages', () => {
   it('Square Enix and Kadokawa: the issue in the shops', () => {
     const issues = (['gfantasy', 'biggangan', 'gangan', 'youngace', 'compace'] as const).map((id) => read(id)?.issues[id].issue)
     expect(issues).toEqual(['2026-12-18', '2026-11-25', '2026-12-11', '2026-12-04', '2026-11-26'])
-    expect(read('joker')?.issues).toEqual({ joker: { issue: '2026-12-22', next: '2027-01-22' } })
+    expect(read('joker')?.issues).toEqual({ joker: { issue: '2026-12-22', next: '2027-01-22', absent: ['その後の一週間フレンズ', '怪人麗嬢', 'ヴァニタスの手記', '君の「ギザ歯」が見てみたい。', '履いてください、鷹峰さん', 'ラグナクリムゾン'] } })
   })
   it('Kurage Bunch: the next day of each work, which begins at noon there', () => expect(read('kurage')?.own[nativeKey('極主夫道')]).toEqual({ next: '2027-01-15', hour: 12 }))
   it('Ichijinsha: three magazines on one page', () => expect(read('ichijinsha')?.issues).toEqual({

@@ -17,6 +17,8 @@ something new, add it to `system.css` with a name that says what it is for, then
 - **White is the next step.** One white button on a screen: what most people came to do.
 - **Covers carry the colour.** The app itself stays black, grey and white.
 - **Say what it does.** Buttons are verbs. An error says what happened and gives the way out.
+- **Say no more than that.** No sentence that explains how something works, repeats its title, or reassures: "your files are only read" stands once, in Settings, Library.
+  Where a fact comes from is said once, in Settings, About. What is only good to know goes into the tooltip, or nowhere.
 - **One name for one thing.** A part of a work is called by `partName` everywhere (shelf, readers, menus): a webtoon has "Chapters 11–20" and no volumes.
   What somebody put in by hand "is in your library"; what came by itself was "Added". Both have a button that opens it.
 - **Names keep their side.** An Arabic name inside an English line goes in `<bdi>`, or through `apart` (`shared/apart.ts`) where the line is one piece of text.
@@ -113,7 +115,7 @@ What the sentences mean and who is asked stands in `docs/calendar.md`.
 |---|---|---|
 | Yours | `calendar/OwnTile.tsx` | Drawn with the picture and the cut-out number of Home's wall (`.pic`, `useArt`). The strokes are the days from the last chapter to the next, the red one is today. Without a day there is no number and the picture is whole. A work that only has a bell is drawn the same and opens the dialog. |
 | A day | `calendar/DayRow.tsx`, `calendar/row-plan.ts` | The foot of the number and the feet of all covers share one floor, large to small: the reader's own first, then what an official page says, then what is only probable. `rowOf` makes the covers a little smaller before one hides behind "+1". Under the floor everything has the same height (`--under`). |
-| A work | `calendar/WorkDetails.tsx` | The same large over the results of a search and in the dialog of a pressed cover. It says where the day is known from, with a link. |
+| A work | `calendar/WorkDetails.tsx` | The same large over the results of a search and in the dialog of a pressed cover. |
 | The bell | `calendar/RemindButton.tsx` | On the corner of a picture, or a plate with words. White while it is on. On covers it shows under the mouse. It is a switch called "Remind me of ..." whether it is on or off. |
 
 A sentence is made in one place, `shared/calendar/when.ts`: `text` is the whole of it, `short` what is left to say under the name of its day.

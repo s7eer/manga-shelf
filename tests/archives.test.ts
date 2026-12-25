@@ -1,7 +1,7 @@
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, promises as fsp, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { kindOfArchive, readArchive, setUnpackFolder } from '../src/main/archive'
 import { canOpenRar, tarToZip } from '../src/main/archives/system-tar'
 import { UnpackedChapters } from '../src/main/archives/unpacked'
@@ -271,24 +271,37 @@ describe('the folder of unpacked chapters', () => {
     writeFileSync(join(at, 'half.bin.part'), 'x')
     writeFileSync(join(at, 'foreign.txt'), 'x')
     const chapters = new UnpackedChapters(at, 2500)
+    const whole = async (): Promise<boolean> => true
     const make = (letter: string) => async (target: string) => writeFileSync(target, letter.repeat(1000))
     const tick = () => new Promise((done) => setTimeout(done, 5))
-    const a = await chapters.get('a.cbr', '1', 1000, make('a'))
+    const a = await chapters.get('a.cbr', '1', 1000, make('a'), whole)
     await tick()
-    await chapters.get('b.cbr', '1', 1000, make('b'))
+    await chapters.get('b.cbr', '1', 1000, make('b'), whole)
     await tick()
     expect(await chapters.inUse(a)).toBe(true)
     await tick()
-    await chapters.get('c.cbr', '1', 1000, make('c'))
-    expect([!!await chapters.find('a.cbr', '1'), !!await chapters.find('b.cbr', '1'), !!await chapters.find('c.cbr', '1')]).toEqual([true, false, true])
+    await chapters.get('c.cbr', '1', 1000, make('c'), whole)
+    expect([!!await chapters.find('a.cbr', '1', whole), !!await chapters.find('b.cbr', '1', whole), !!await chapters.find('c.cbr', '1', whole)]).toEqual([true, false, true])
     expect(readdirSync(at)).toHaveLength(2)
     // Another version of the same file is another chapter; and two at once are one piece of work.
     let made = 0
-    const twice = await Promise.all([1, 2].map(() => chapters.get('a.cbr', '2', 1000, async (target) => { made++; await new Promise((done) => setTimeout(done, 30)); writeFileSync(target, 'z') })))
+    const twice = await Promise.all([1, 2].map(() => chapters.get('a.cbr', '2', 1000, async (target) => { made++; await new Promise((done) => setTimeout(done, 30)); writeFileSync(target, 'z') }, whole)))
     expect([made, twice[0] === twice[1]]).toEqual([1, true])
     // A start later the folder is as it was.
     const next = new UnpackedChapters(at, 2500)
-    expect(await next.find('a.cbr', '2')).toBe(twice[0])
+    expect(await next.find('a.cbr', '2', whole)).toBe(twice[0])
+  })
+
+  it('waits for a virus scanner that looks at the new file', async () => {
+    const { rename } = fsp
+    let refusals = 2
+    const held = vi.spyOn(fsp, 'rename').mockImplementation(async (from, to) => { if (refusals-- > 0) throw Object.assign(new Error('EPERM'), { code: 'EPERM' }); return rename(from, to) })
+    try {
+      const path = await new UnpackedChapters(unpacked).get('a.cbr', '1', 10, async (target) => writeFileSync(target, 'pages'), async () => true)
+      expect(readFileSync(path, 'utf8')).toBe('pages')
+    } finally {
+      held.mockRestore()
+    }
   })
 
   it('makes a chapter again when its unpacked file was deleted', async () => {
@@ -298,6 +311,74 @@ describe('the folder of unpacked chapters', () => {
     rmSync(join(unpacked, kept()[0]))
     const pages = await archivePages(path)
     expect((await readEntry(path, pages[1])).equals(page(2))).toBe(true)
+  })
+
+  describe('after a power cut, which leaves files of the right size with zeros in them', () => {
+    const long = (n: number): Buffer => Buffer.concat([page(n), Buffer.alloc(9000, n)])
+    const three = [1, 2, 3].map((n) => ({ name: `${n}.png`, data: long(n), packed: true }))
+    const kinds: [string, () => string][] = [['RAR', () => put('cut.cbr', makeRar5(three))], ['7z', () => put('cut.cb7', makePlain7z(three))]]
+    /** The app is started anew, and the chapter opened: are its pages those of the archive? */
+    const opens = async (path: string): Promise<boolean[]> => {
+      setUnpackFolder(unpacked)
+      const { entries } = await readArchive(path)
+      return Promise.all(entries.map(async (entry) => (await readEntry(path, entry)).equals(long(Number(entry.name[0])))))
+    }
+    for (const [kind, make] of kinds) {
+      it.skipIf(!windows && kind === 'RAR').each([['in all of it', () => [0, 1e9]], ['from the middle on', (size: number) => [size / 2, size]], ['in its last 4 KB', (size: number) => [size - 4096, size]], ['in one page alone', (size: number) => [size * 0.4, size * 0.7]]] as const)(`${kind}: it is made again with zeros %s`, async (_where, part) => {
+        const path = make()
+        expect(await opens(path)).toEqual([true, true, true])
+        const file = join(unpacked, kept()[0])
+        const whole = readFileSync(file)
+        writeFileSync(file, Buffer.from(whole).fill(0, ...part(whole.length).map((at) => Math.min(whole.length, Math.floor(at)))))
+        // The shelf counts the pages of a chapter without unpacking it, and must not trust the file either.
+        setUnpackFolder(unpacked)
+        expect((await readArchive(path, false)).packed).toBe(true)
+        expect(await opens(path)).toEqual([true, true, true])
+        expect(readFileSync(join(unpacked, kept()[0])).equals(whole)).toBe(true)
+      })
+    }
+
+    it('a last page that ends in a plain area, which a WebP writes as hundreds of zeros, is no damage', async () => {
+      const path = put('plain.cb7', makePlain7z([...three.slice(0, 2), { name: '3.webp', data: Buffer.concat([long(3), Buffer.alloc(900)]) }]))
+      await readArchive(path)
+      setUnpackFolder(unpacked)
+      expect((await readArchive(path, false)).packed).toBe(false)
+    })
+
+    it('whoever looks at the damaged file for longer does not take the new one away', async () => {
+      await new UnpackedChapters(unpacked).get('a.cbr', '1', 10, async (target) => writeFileSync(target, 'old'), async () => true)
+      const chapters = new UnpackedChapters(unpacked)
+      const slowLook = () => { let say = (_whole: boolean): void => {}; const found = chapters.find('a.cbr', '1', () => new Promise((done) => { say = done })); return { found, say: () => say(false) } }
+      const looks = [slowLook(), slowLook()]
+      await new Promise((done) => setTimeout(done, 20))
+      let finish = (): void => {}
+      const making = chapters.get('a.cbr', '1', 10, async (target) => { await new Promise<void>((done) => { finish = done }); writeFileSync(target, 'new') }, async () => false)
+      await new Promise((done) => setTimeout(done, 20))
+      looks[0].say()
+      expect(await looks[0].found).toBeNull()
+      finish()
+      const path = await making
+      looks[1].say()
+      expect([await looks[1].found, readFileSync(path, 'utf8')]).toEqual([path, 'new'])
+    })
+
+    it('it is looked at once in a run, and one with a page of nothing is not made over and over', async () => {
+      const chapters = (): UnpackedChapters => new UnpackedChapters(unpacked)
+      let made = 0
+      let looked = 0
+      const get = (at: UnpackedChapters, isWhole: boolean) => at.get('a.cbr', '1', 10, async (target) => { made++; writeFileSync(target, 'pages') }, async () => { looked++; return isWhole })
+      const first = chapters()
+      for (let turn = 0; turn < 3; turn++) await get(first, false)
+      expect([made, looked]).toEqual([1, 0])
+      const second = chapters()
+      for (let turn = 0; turn < 3; turn++) await get(second, true)
+      expect([made, looked]).toEqual([1, 1])
+      const third = chapters()
+      // Two readers of one archive at the same time.
+      await Promise.all([get(third, false), get(third, false)])
+      await get(third, false)
+      expect([made, kept()]).toEqual([2, [expect.stringMatching(/^[a-f0-9]{40}\.bin$/)]])
+    })
   })
 })
 

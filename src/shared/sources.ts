@@ -198,6 +198,16 @@ export interface SavedChapter {
   joined?: true
   /** How many pages it has, for such a plain folder: no note in it says so. */
   pageCount?: number
+  /** Pages of it are damaged: it does not count as saved, and can be downloaded again. */
+  torn?: true
+}
+
+/** A work as the notes in its downloaded chapters tell it: these chapters, the newest first, and nothing else of its list. */
+export interface SavedWork {
+  sourceId: SourceId
+  url: string
+  title: string
+  chapters: SourceChapter[]
 }
 
 /** The renderer-facing surface for web sources (merged into MangaShelfApi). */
@@ -233,6 +243,8 @@ export interface SourceApi {
   retrySourceDownloads(ids: string[]): Promise<number>
   /** Downloaded chapters that are on disk now: of one work, or of all. */
   savedChapters(workUrl?: string): Promise<SavedChapter[]>
+  /** What their folders say of a work the library does not know (any more); null when they say nothing. */
+  savedWork(workUrl: string): Promise<SavedWork | null>
   /** What the sites list as changed last: one or two requests for many works. */
   newestOnSource(sourceId: SourceId): Promise<LookupResult<SourceListing>>
   /** Every job in the downloads list, oldest first. */

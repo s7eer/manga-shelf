@@ -7,6 +7,7 @@ import { PAGES } from '../../shared/calendar/pages'
 import { isDay } from '../../shared/calendar/days'
 import { readReminder } from '../../shared/calendar/reminders'
 import { isShopPage, SHOP } from '../../shared/calendar/shop'
+import { readKnownWork } from '../../shared/calendar/work'
 import { isWorkPage } from '../../shared/calendar/work-pages'
 import type { CalendarService } from './service'
 import type { ReminderStore } from './reminder-store'
@@ -31,7 +32,11 @@ const mayOpen = (url: string): boolean => isUpdatesPage(url) || url === SHOP.url
 export function registerCalendar(ipcMain: IpcMain, { service, reminders, send, Notification, focus, openPage }: Parts): void {
   ipcMain.handle('calendar:get', (_event, own: unknown): CalendarSnapshot => service.snapshot(numbers(own)))
   ipcMain.handle('calendar:look', (_event, raw: unknown) => {
-    const wish: CalendarWish = { works: numbers(isObject(raw) ? raw.works : null), famous: isObject(raw) && raw.famous === true, ...(isObject(raw) && raw.byHand === true ? { byHand: true } : {}) }
+    const said = isObject(raw) ? raw : {}
+    const wish: CalendarWish = {
+      works: numbers(said.works), famous: said.famous === true, ...(said.byHand === true ? { byHand: true } : {}), bells: reminders.list().map(({ id }) => id),
+      known: (Array.isArray(said.known) ? said.known : []).slice(0, 600).flatMap((work) => readKnownWork(work) ?? [])
+    }
     // What comes is told as it comes; the window does not wait.
     void service.look(wish).catch((error) => console.error('The calendar could not be asked for', error))
   })

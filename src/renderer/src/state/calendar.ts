@@ -16,10 +16,16 @@ function listen(): void {
 
 /** What is known at this moment, also outside of a component. */
 export const calendarNow = (): CalendarSnapshot | null => snapshot
+/** Hear of everything that comes, outside of a component. Answers how to stop that. */
+export function onCalendarNews(listener: () => void): () => void {
+  listen()
+  listeners.add(listener)
+  return () => { listeners.delete(listener) }
+}
 
 /** Null until it was read once. */
 export const useCalendarSnapshot = (): CalendarSnapshot | null =>
-  useSyncExternalStore((listener) => { listen(); listeners.add(listener); return () => { listeners.delete(listener) } }, calendarNow)
+  useSyncExternalStore(onCalendarNews, calendarNow)
 
 /** Read what is known of these works, from the disk alone. */
 export async function readCalendar(works: number[]): Promise<CalendarSnapshot | null> {

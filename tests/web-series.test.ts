@@ -29,6 +29,18 @@ describe('chapters of a site', () => {
     expect(merged.chapters.map((entry) => entry.pageCount)).toEqual([20, 20, 20, undefined, undefined])
     expect(mergeWebChapters([], range(1, 5)).added).toEqual([])
   })
+  it('of a work that came back by its folders are filled in by its site, and none of them is news', () => {
+    const notes = [chapter(5), chapter(null, 'https://site.test/extra', 'Side story'), chapter(2), chapter(1)]
+    const onDisk = webChapters(notes).map((entry) => ({ ...entry, absolutePath: `F:\\Downloads\\One\\${entry.label}`, kind: 'images' as const }))
+    const listed = [chapter(8), chapter(7), chapter(6), chapter(5), chapter(4), chapter(3), chapter(null, 'https://site.test/extra', 'Side story'), chapter(2), chapter(1)]
+    const { chapters, added } = mergeWebChapters(onDisk, listed, { partial: true })
+    expect(added).toEqual([])
+    expect(chapters.map((entry) => [entry.label, !!entry.absolutePath])).toEqual([['Chapter 1', true], ['Chapter 2', true], ['Side story', true], ...[3, 4, 5, 6, 7, 8].map((number) => [`Chapter ${number}`, number === 5])])
+    // Places and marks are kept by these.
+    for (const old of onDisk) expect(chapters.find((entry) => entry.file === old.file)?.key).toBe(old.key)
+    // From then on it is a work like any other.
+    expect(mergeWebChapters(chapters, [chapter(9), ...listed]).added).toEqual(['9'])
+  })
   it('survive a site in trouble', () => {
     const old = webChapters(range(1, 30))
     expect(mergeWebChapters(old, [])).toEqual({ chapters: old, added: [] })
@@ -125,10 +137,19 @@ describe('the library file', () => {
     expect(isOffHome({ web }, { updatedAt: 499 })).toBe(true)
     expect(isOffHome({ web }, undefined)).toBe(true)
     expect(isOffHome({ web }, { updatedAt: 501 })).toBe(false)
+    // Read, or taken off, while the clock stood ahead: that time says nothing.
+    const later = Date.now() + 3000 * 86_400_000
+    expect(isOffHome({ web }, { updatedAt: later })).toBe(true)
+    expect(isOffHome({ web: { ...web, offHomeAt: later } }, { updatedAt: 501 })).toBe(false)
     // On the shelf, or never taken off.
     expect(isOffHome({ web: { ...web, shelved: true } }, { updatedAt: 1 })).toBe(false)
     expect(isOffHome({ web: { ...web, offHomeAt: undefined } }, { updatedAt: 1 })).toBe(false)
     expect(isOffHome({}, { updatedAt: 1 })).toBe(false)
+  })
+  it('remembers that a work came back by its folders, until its site was asked', () => {
+    const web = { ...series([]).web!, checkedAt: 0, partial: true as const }
+    expect(normalizeLibrary({ version: 1, series: [series([], { web })] }).series[0].web).toEqual(web)
+    expect(normalizeLibrary({ version: 1, series: [series([], { web: { ...web, partial: 'x' as never } })] }).series[0].web).not.toHaveProperty('partial')
   })
   it('drops an address that is not one', () => {
   })

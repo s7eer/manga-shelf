@@ -38,7 +38,6 @@ interface Props {
 
 type Phase = 'searching' | 'review' | 'downloading'
 
-const sameMap = (a: number[] | null, b: number[] | null) => JSON.stringify(a) === JSON.stringify(b)
 const sum = (values: number[]) => values.reduce((n, v) => n + v, 0)
 
 const call = async <T,>(work: () => Promise<T>, fallback: T): Promise<T> => {
@@ -133,10 +132,7 @@ export function OnlineReview({ mode, title, chapters, currentMap, knownMap, cove
     setSplitText(prefill?.join(', ') ?? '')
     setUseSplit(!!prefill && !foreign)
     setSplitSource(prefill ? (knownMap ? 'known' : 'wikipedia') : null)
-    setSplitNote(foreign ? 'This list has another name, so it may belong to another work. Tick the box below only if it is the right one.'
-      : knownMap && wiki && !sameMap(knownMap, wiki)
-        ? 'Wikipedia lists a different split; the known split for this series is shown.'
-        : '')
+    setSplitNote(foreign ? 'This list has another name. Tick the box only if it is the right work.' : '')
     setUseCovers(false)
     setPhase('review')
     if (result.candidates?.ok && result.candidates.value[0]) choose(result.candidates.value[0].id)
@@ -266,7 +262,6 @@ export function OnlineReview({ mode, title, chapters, currentMap, knownMap, cove
               <p className="dialog-note" data-testid="covers-need-key">
                 Covers need a free ComicVine key.{' '}
                 <button type="button" className="link-button" onClick={() => window.mangaShelf.openComicVineSignup()}>Get a free key</button>
-                {' '}and add it in Settings. Until then, page 1 of each volume is used.
               </p>
             ) : search.candidates && !search.candidates.ok ? (
               <p className="review-warning" role="status" data-testid="covers-error">{search.candidates.message}</p>
@@ -317,6 +312,7 @@ export function OnlineReview({ mode, title, chapters, currentMap, knownMap, cove
               </p>
             ) : lookingUpSplit ? (
             ) : (
+              <p className="dialog-note" data-testid="split-missing">No chapter list was found. You can type one below.</p>
             )}
             {splitNote && <p className="micro">{splitNote}</p>}
             <textarea rows={2} value={splitText} data-testid="split-text" disabled={busy} aria-label="Chapters per volume"

@@ -37,6 +37,8 @@ export interface IssueRead {
   rhythm?: Rhythm
   /** The works of the magazine or of this issue, where the page names them. */
   works?: string[]
+  /** Works of the magazine that are not in the issue in the shops, where the page says so (absent.ts). */
+  absent?: string[]
   /** The last issue each work was in, where the page says it. */
   last?: Record<string, Day>
   /** The number of the issue on sale: its own page prints the next day (issue-pages.ts). */

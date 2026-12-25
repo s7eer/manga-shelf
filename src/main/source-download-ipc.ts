@@ -3,6 +3,7 @@ import type { IpcMain } from 'electron'
 import { isSourceId, type SourceDownloadRequest, type SourceListing } from '../shared/sources'
 import type { LookupResult } from '../shared/online'
 import type { SavedChapters } from './saved-chapters'
+import { workFromNotes } from './saved-works'
 import type { SourceDownloadManager } from './source-downloads'
 
 /** More chapters than any work has. */
@@ -39,5 +40,6 @@ export function registerDownloadIpc(ipcMain: IpcMain, parts: {
   ipcMain.handle('source:download-cancel', (_event, ids: unknown) => downloads().cancel(idsOf(ids)))
   ipcMain.handle('source:download-retry', (_event, ids: unknown) => downloads().retry(idsOf(ids)))
   ipcMain.handle('source:saved-chapters', (_event, workUrl: unknown) => saved().list(typeof workUrl === 'string' ? workUrl : undefined))
+  ipcMain.handle('source:saved-work', (_event, workUrl: unknown) => (typeof workUrl === 'string' ? workFromNotes(saved(), workUrl) : null))
   ipcMain.handle('sources:newest', (_event, id: unknown) => parts.newest(typeof id === 'string' ? id : ''))
 }

@@ -3,6 +3,7 @@
  * that work; and what came out, by day. A number to look through is a chapter that can be read now, a white one is still ahead.
  */
 import { useMemo, useRef } from 'react'
+import { believable, lastReadFirst } from '../../../shared/last-read'
 import { nextUp, type NextUp } from '../../../shared/next-up'
 import type { Library, Series } from '../../../shared/types'
 import { isOffHome, isShelved } from '../../../shared/web-series'
@@ -14,11 +15,11 @@ import { useWorkCover } from '../pdf/thumbnails'
 import { readSet, useLibrary } from '../state/library'
 import { useNav, type Route } from '../state/nav'
 import { webImageSrc } from '../state/sources'
-import { APART, clockOf, dayOf, daysAgo, DIGIT, inkOf, shortNumber as numberOf, shortTitle, wallOf, type Size } from './day-page'
+import { APART, clockOf, dayOf, daysAgo, inkOf, shortNumber as numberOf, shortTitle, wallOf, type Size } from './day-page'
 import { sidesOf, type Side } from './framing'
 import { homeNews, isOpenNow, type HomeNews } from './home-news'
-import { useArt, useMissingArt, useSeen, type Art } from './key-art'
-import { lightFor } from './number-light'
+import { useArt, useMissingArt, useSeen } from './key-art'
+import { artVars, lightVars } from './pic-vars'
 import { placeOf } from './place'
 import { Fresh, Strokes } from './Ticks'
 
@@ -33,7 +34,7 @@ const MOST_BOOKS = 9
 function booksOf(library: Library, lead: string | undefined): Book[] {
   return library.series
     .filter((series) => series.id !== lead && library.progress[series.id] && !isOffHome(series, library.progress[series.id]))
-    .sort((a, b) => library.progress[b.id].updatedAt - library.progress[a.id].updatedAt)
+    .sort((a, b) => lastReadFirst(library.progress[a.id].updatedAt, library.progress[b.id].updatedAt))
     .flatMap((series): Book[] => {
       const next = nextUp(series, library.progress[series.id], readSet(library, series.id))
       return next && next.step !== 'done' && next.step !== 'start' ? [{ series, next, readAt: library.progress[series.id].updatedAt, no: shortNo(next), news: null }] : []
@@ -42,17 +43,6 @@ function booksOf(library: Library, lead: string | undefined): Book[] {
 }
 /** In digits only so many letters can be told apart. */
 const shortNo = ({ chapter }: NextUp): string | null => { const no = numberOf(chapter); return no && no.length <= 7 ? no : null }
-
-const artVars = (art: Pick<Art, 'url' | 'ratio' | 'x' | 'y'> | null): Record<string, string | number> => (art
-  ? { '--art': `url("${art.url}")`, '--ar': art.ratio, '--fx': (art.x / 100).toFixed(3), '--fy': (art.y / 100).toFixed(3) }
-  : { '--ar': 4.75, '--fx': 0.5, '--fy': 0.5 })
-/** The light a number needs over its own piece of the picture. */
-function lightVars(art: Art | null, no: string | null, { wide, high, size }: Size, side: Side): Record<string, string> {
-  if (!art || !no) return {}
-  const digits = { count: no.length, wide: size * inkOf(no), high: size * DIGIT }
-  const { raise, dodge } = lightFor(art, art.ratio, side, wide, high, digits.wide + APART, digits)
-  return { '--raise': raise, '--dodge': `${dodge}%` }
-}
 
 function Tile({ book, size, side, turn, now }: { book: Book; size: Size; side: Side; turn: number; now: number }) {
   const { navigate } = useNav()
@@ -69,7 +59,7 @@ function Tile({ book, size, side, turn, now }: { book: Book; size: Size; side: S
   const inside = `${place.inside.charAt(0).toUpperCase()}${place.inside.slice(1)}`
   const takeOff = () => {
     const undo = takeOffHome(series.id)
-    showNotice(`“${series.title}” is off Home. Your place in it is kept, and it comes back when you read on.`, [{ label: 'Undo', run: undo }])
+    showNotice(`“${series.title}” is off Home.`, [{ label: 'Undo', run: undo }])
   }
   return (
     <div className="recent-entry" style={cssVars({ '--u': `var(--${size.column})`, '--wide': size.wide.toFixed(4) })}>
@@ -88,7 +78,7 @@ function Tile({ book, size, side, turn, now }: { book: Book; size: Size; side: S
             {name}
             <small>{came || (large || !no ? `${place.chapter}, ${place.inside}` : inside)}</small>
           </span>
-          {large && <small className="cap-when">{came ? '' : `${dayOf(readAt, now)}${daysAgo(readAt, now) < 7 ? `, ${clockOf(readAt)}` : ''}`}</small>}
+          {large && <small className="cap-when">{came || !believable(readAt, now) ? '' : `${dayOf(readAt, now)}${daysAgo(readAt, now) < 7 ? `, ${clockOf(readAt)}` : ''}`}</small>}
         </span>
       </button>
       {!isShelved(series) && (
@@ -146,7 +136,7 @@ export function Wall({ lead, now }: { lead: Series; now: number }) {
   const { navigate } = useNav()
   const news = useMemo(() => homeNews(library, now), [library.news, library.followed, library.series, library.progress, now]) // eslint-disable-line react-hooks/exhaustive-deps
   const books = useMemo(() => booksOf(library, lead.id), [library.series, library.progress, library.read, lead.id]) // eslint-disable-line react-hooks/exhaustive-deps
-  const since = library.progress[lead.id]?.updatedAt ?? 0
+  const since = believable(library.progress[lead.id]?.updatedAt ?? 0, now)
   const seen = useSeen()
 
   // A new chapter that can be read now comes first and large. Then the books, by when they were put down.

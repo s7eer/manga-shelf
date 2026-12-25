@@ -141,6 +141,10 @@ describe('the order of the library', () => {
     expect(order('name')).toBe('BACZ')
     expect(order('added')).toBe('ZBCA')
   })
+  it('a time of reading that lies ahead does not hold the front for years, and what was never read stays behind it', () => {
+    const wrong = facts(work('Wrong clock', { id: 'W', addedAt: 1 }), { progress: { W: place('1', 1, Date.now() + 3000 * 86_400_000) } })
+    expect(sortWorks([wrong, ...works], 'read').map(({ series }) => series.id).join('')).toBe('CAWZB')
+  })
 })
 
 describe('finding a work', () => {

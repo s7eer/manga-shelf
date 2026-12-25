@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from 'node:crypto'
+import { createHash } from 'node:crypto'
 import { promises as fsp } from 'node:fs'
 import { join } from 'node:path'
 import {
@@ -6,6 +6,7 @@ import {
   type ChapterTranslation, type TranslationSample, type TranslateReply, type TranslateRequest, type TranslationKey, type TranslatorId, type TranslatorState, type TranslatorStatus
 } from '../shared/translate'
 import { readTranslatePrefs, type TranslatePrefs } from '../shared/translate-prefs'
+import { writeFlushed } from './flushed'
 import type { Engine } from './translate-engine'
 import { WorkNames } from './work-names'
 
@@ -74,9 +75,7 @@ export class Translator {
     if (text.length > MAX_SAVED_BYTES) throw new Error('This translation is too large to save.')
     const file = await this.fileFor(key)
     await fsp.mkdir(this.options.directory, { recursive: true })
-    const temporary = `${file}.${randomUUID()}.tmp`
-    await fsp.writeFile(temporary, text, 'utf8')
-    await fsp.rename(temporary, file)
+    await writeFlushed(file, text)
   }
 
   /** The page the settings show the lettering on: a picture and its lines. */
@@ -95,7 +94,7 @@ export class Translator {
     const lines = readTranslation({ version: 1, pageCount: 1, pages: { 1: sample?.lines } }, 1)?.pages[1]
     if (!(sample?.jpeg instanceof Uint8Array) || sample.jpeg.length > TILE_MAX_BYTES || !lines?.length) throw new Error('Not a page.')
     await fsp.mkdir(this.options.directory, { recursive: true })
-    await fsp.writeFile(this.sampleFile(), JSON.stringify({ jpeg: Buffer.from(sample.jpeg).toString('base64'), lines }), 'utf8')
+    await writeFlushed(this.sampleFile(), JSON.stringify({ jpeg: Buffer.from(sample.jpeg).toString('base64'), lines }))
   }
 
   private sampleFile(): string {

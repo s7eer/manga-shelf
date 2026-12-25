@@ -188,7 +188,7 @@ await until(async () => await window.locator('.source-chapter-dl.is-done').count
 ok(await window.locator('.source-chapter-dl.is-done').count() === 1 && !existsSync(resolve(DOWNLOADS, 'Letters From The North')), 'a chapter is saved as text, without a folder of pictures')
 await window.click('.rail-item:has-text("Downloads")')
 await window.waitForSelector('#source-downloads-dialog[open]')
-ok(/Manga Shelf keeps the text of these chapters itself/.test(await words(window, '#source-downloads-dialog')), 'and the list of downloads says where it is')
+ok(/Letters From The North/.test(await words(window, '#source-downloads-dialog')), 'and the list of downloads has it')
 await window.keyboard.press('Escape')
 
 /* ---------- 6. its comics are what they were ---------- */

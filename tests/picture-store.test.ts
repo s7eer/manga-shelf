@@ -89,6 +89,12 @@ describe('pictures of sites on disk', () => {
     expect(readdirSync(join(directory, 'somebody'))).toEqual(['notes.txt'])
   })
 
+  it('are kept when they end in a plain area, which a WebP writes as hundreds of zeros', async () => {
+    const strip = Buffer.concat([Buffer.from('RIFF'), Buffer.from([0x98, 0x0f, 0, 0]), Buffer.from('WEBPVP8 '), Buffer.alloc(3000, 7), Buffer.alloc(984)])
+    await make().write('strip', strip)
+    expect((await make().read('strip'))?.bytes).toHaveLength(strip.length)
+  })
+
   it('do without a folder that cannot be written', async () => {
     writeFileSync(join(directory, 'file'), 'x')
     const store = new PictureStore({ directory: join(directory, 'file', 'inside'), freeBytes: async () => null })

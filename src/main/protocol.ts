@@ -4,6 +4,7 @@ import { Readable } from 'node:stream'
 import { protocol } from 'electron'
 import { COVER_NAME } from './covers'
 import { ENHANCE_FILE } from './enhance-cache'
+import { removeIfBlank } from './flushed'
 import { IMAGE_FILE, PAGED_FILE } from '../shared/scan-rules'
 import { bookPicture } from './novel/files'
 import { archivePages, pageAlone } from './pages'
@@ -184,6 +185,10 @@ export async function serveFile(request: Request, path: string, extraHeaders: Re
   return new Response(head ? null : toWeb(createReadStream(path)), { status: 200, headers })
 }
 
+/** A cover or a small picture of the app's own. One that a power cut left as zeros is not there: the window makes it again, or shows page 1 in its place. */
+const serveOwnPicture = async (request: Request, path: string): Promise<Response> =>
+  (await removeIfBlank(path) ? new Response('Not found', { status: 404, headers: CORS }) : serveFile(request, path))
+
 export function installProtocol(options: ProtocolOptions): void {
   protocol.handle(SCHEME, async (request) => {
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS })
@@ -241,7 +246,7 @@ export function installProtocol(options: ProtocolOptions): void {
         return new Response('Bad path', { status: 400, headers: CORS })
       }
       if (!/^[A-Za-z0-9_.-]+\.webp$/.test(name)) return new Response('Bad name', { status: 400, headers: CORS })
-      return serveFile(request, join(options.thumbnailDir, name))
+      return serveOwnPicture(request, join(options.thumbnailDir, name))
     }
 
     if (url.host === 'cover') {
@@ -252,7 +257,7 @@ export function installProtocol(options: ProtocolOptions): void {
         return new Response('Bad path', { status: 400, headers: CORS })
       }
       if (!COVER_NAME.test(name)) return new Response('Bad name', { status: 400, headers: CORS })
-      return serveFile(request, join(options.coverDir, name))
+      return serveOwnPicture(request, join(options.coverDir, name))
     }
 
     if (url.host === 'enhanced') {

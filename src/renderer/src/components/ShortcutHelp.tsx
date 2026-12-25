@@ -93,14 +93,12 @@ export function ShortcutHelp({ open, rtl, bookmarks = true, downwards = false, g
       id="reader-help"
       className="app-dialog shortcut-dialog"
       aria-labelledby="reader-help-title"
-      aria-describedby="reader-help-note"
       onClose={(event) => { if (event.target === event.currentTarget) closed() }}
     >
       <div className="dialog-head">
         <h2 id="reader-help-title">Keyboard shortcuts</h2>
         <button type="button" className="icon-button" aria-label="Close keyboard shortcuts" onClick={() => ref.current?.close()}>&#215;</button>
       </div>
-      <p className="dialog-note" id="reader-help-note">Reader keys at a glance. Shortcuts are ignored while a text field has focus.</p>
       <div className="shortcut-groups">
         {(groups ?? shortcutGroups(rtl, bookmarks, downwards)).map((group) => (
           <section className="shortcut-group" key={group.title} aria-labelledby={`reader-help-${group.title.replace(/\s+/g, '-').toLowerCase()}`}>
@@ -116,7 +114,7 @@ export function ShortcutHelp({ open, rtl, bookmarks = true, downwards = false, g
           </section>
         ))}
       </div>
-      <p className="shortcut-footnote">{footnote ?? `Zoom keys work with or without Ctrl. The mouse: the wheel ${downwards ? 'scrolls' : 'turns pages'}, Ctrl with the wheel zooms, a right click on a page opens its menu, and the back button leaves the reader.`}</p>
+      <p className="shortcut-footnote">{footnote ?? `Mouse: the wheel ${downwards ? 'scrolls' : 'turns pages'}, Ctrl with the wheel zooms, a right click opens the menu.`}</p>
     </dialog>
   )
 }

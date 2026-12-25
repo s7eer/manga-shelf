@@ -44,7 +44,7 @@ export function ReaderDock(props: Props) {
   const enhanceNote = !props.enhanceStatus
     ? 'Checking the upscaler…'
     : enhanceReady
-      ? 'Sharpens the pages you read with AI when they are shown larger than their own size.'
+      ? 'Make pages sharper'
       : props.enhanceStatus.reason ?? 'Enhance needs a Vulkan graphics card.'
   const next = (
     <button type="button" className="dock-button" id="next" title={downwards ? 'Scroll down' : 'Next page'} disabled={!props.canNext} onClick={() => props.onTurn(1)}>

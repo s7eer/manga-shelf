@@ -2,6 +2,9 @@ import { createHash } from 'node:crypto'
 import { promises as fsp } from 'node:fs'
 import { join } from 'node:path'
 import type { EnhanceCacheStats } from '../shared/types'
+import { readAt } from './archives/read-at'
+import { renamePatiently } from './flushed'
+import { AFTER_END, isWholePicture, KIND_BYTES, pictureKind } from './picture-kind'
 
 /**
  * Cache of enhanced pages in userData/enhance-cache. Every file is named after a
@@ -119,6 +122,18 @@ export class LruIndex {
   }
 }
 
+/** Both ends of the picture are there: a power cut leaves zeros from some point on, or in all of the file. */
+async function isWhole(path: string): Promise<boolean> {
+  const file = await fsp.open(path, 'r')
+  try {
+    const { size } = await file.stat()
+    const kind = pictureKind(await readAt(file, 0, KIND_BYTES))
+    return kind === 'jpeg' || kind === 'png' ? isWholePicture(await readAt(file, Math.max(0, size - AFTER_END), AFTER_END), kind) : kind !== null
+  } finally {
+    await file.close()
+  }
+}
+
 export interface EnhanceCacheOptions {
   directory: string
   capBytes?: number
@@ -129,6 +144,8 @@ export class EnhanceCache {
   readonly directory: string
   private readonly index: LruIndex
   private readonly now: () => number
+  /** Files that this run made, or looked at. */
+  private readonly trusted = new Set<string>()
   private ready: Promise<void> | null = null
 
   constructor(options: EnhanceCacheOptions) {
@@ -174,6 +191,14 @@ export class EnhanceCache {
     await this.init()
     if (!this.index.has(name)) return null
     const path = this.pathOf(name)
+    if (!this.trusted.has(name)) {
+      if (!(await isWhole(path).catch(() => false)) && !this.trusted.has(name)) {
+        this.index.remove(name)
+        await this.unlink([name])
+        return null
+      }
+      this.trusted.add(name)
+    }
     const now = this.now()
     this.index.touch(name, now)
     // Keep the LRU order across restarts; a failed touch only affects ordering.
@@ -191,7 +216,8 @@ export class EnhanceCache {
     const stat = await fsp.stat(file)
     if (!stat.isFile() || stat.size === 0) throw new Error('The enhanced page is empty.')
     await fsp.rm(target, { force: true }).catch(() => {})
-    await fsp.rename(file, target)
+    await renamePatiently(file, target)
+    this.trusted.add(name)
     await this.unlink(this.index.add(name, stat.size, this.now(), protect))
     return target
   }

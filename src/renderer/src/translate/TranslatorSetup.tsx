@@ -7,13 +7,13 @@ export const PROGRAMS: Record<TranslatorId, { program: string; site: string; sig
     program: 'Claude Code',
     site: 'https://code.claude.com/docs/en/setup',
     signIn: 'claude auth login',
-    needs: 'It is free to install; translating uses your own Claude plan.'
+    needs: 'Translating uses your own Claude plan.'
   },
   chatgpt: {
     program: 'Codex',
     site: 'https://github.com/openai/codex#quickstart',
     signIn: 'codex login',
-    needs: 'It is free to install; translating uses your own ChatGPT plan, which has to be Plus or higher.'
+    needs: 'Translating uses your own ChatGPT plan, Plus or higher.'
   }
 }
 
@@ -36,7 +36,7 @@ export function TranslatorSetup({ translator, state }: { translator: TranslatorI
           }}>{copied ? 'Copied' : 'Copy'}</button>
         </span>
       </li>
-      <li>Come back here and check again. Manga Shelf never sees your account or password.</li>
+      <li>Come back here and check again.</li>
     </ol>
   )
 }

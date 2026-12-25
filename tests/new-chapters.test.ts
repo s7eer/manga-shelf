@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { addNews, agoText, currentNews, isDue, lookedAt, newsByDay, newsDay, newsLabel, newSince, readNews, readSeen, seenMarks, settleByList, waitingNews, type NewChapter, type WatchedWork } from '../src/shared/new-chapters'
+import { addNews, agoText, currentNews, isDue, lookedAt, newsByDay, newsDay, newsLabel, newSince, readNews, readSeen, seenMarks, settleByList, waitingNews, watchedWorks, type NewChapter, type WatchedWork } from '../src/shared/new-chapters'
 import { latestTimes, releaseTime } from '../src/shared/release-time'
 import type { SourceChapter } from '../src/shared/sources'
 
@@ -113,6 +113,16 @@ describe('looking gently', () => {
     expect(isDue(work({ completed: true }), NOW)).toBe(false)
     expect(isDue(work({ completed: true, checkedAt: NOW - 8 * DAY }), NOW)).toBe(true)
     expect(isDue(work({ touchedAt: NOW - 90 * DAY }), NOW)).toBe(false)
+  })
+  it('is every hour for a work with a bell, however long ago it was opened, and at every start of the app', () => {
+    // A chapter was there since 18:00, the app was opened at 19:00, and the bell rang at midnight; for a work nobody had opened for ten weeks two days later.
+    const bell = (extra: Partial<WatchedWork> = {}): WatchedWork => work({ bell: true, ...extra })
+    for (const touchedAt of [NOW - DAY, NOW - 70 * DAY]) expect([50, 60].map((minutes) => isDue(bell({ touchedAt, checkedAt: NOW - minutes * 60_000 }), NOW))).toEqual([false, true])
+    expect([4, 5].map((minutes) => isDue(bell({ checkedAt: NOW - minutes * 60_000 }), NOW, true))).toEqual([false, true])
+    // The others are not asked for at every start.
+    expect(isDue(work({ checkedAt: NOW - 5 * HOUR }), NOW, true)).toBe(false)
+    expect([5, 6].map((hours) => isDue(bell({ completed: true, checkedAt: NOW - hours * HOUR }), NOW))).toEqual([false, true])
+    expect(watchedWorks({ series: [], progress: {}, followed: [followed('https://site.test/a/'), followed('https://site.test/b/')] }, new Set(['https://site.test/b/'])).map(({ bell: has }) => has)).toEqual([undefined, true])
   })
   it('one list of the site answers for many works', () => {
     const listing = Array.from({ length: 20 }, (_, index) => ({ url: `https://www.site.test/w${index}/`, latestAt: NOW - index * HOUR }))

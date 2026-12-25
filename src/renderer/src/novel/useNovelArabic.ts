@@ -122,7 +122,7 @@ export function useNovelArabic({ flow, item, series, work, n, percent }: Options
     of: (entry) => (shown && entry.laid?.lang !== 'ar' ? novelArabic.chapter(entry.id) : null),
     show: (on) => novelArabic.show(on),
     working: chapter.working && !chapter.resting, donePages: chapter.done, pageCount: chapter.need,
-    progress: chapter.done ? `${done}% of the chapter is ready. The rest follows while you read.` : 'The first part appears in a moment. You can keep reading.',
+    progress: chapter.done ? `${done}% of the chapter is ready.` : 'The first part appears in a moment.',
     note: open === 'setup' ? 'setup' : needsSetup ? 'setup' : failure ? 'failed' : open === 'working' ? 'working' : null,
     message: failure?.message ?? '',
     limited: failure?.reason === 'limit',

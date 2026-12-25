@@ -9,7 +9,7 @@ import type { Reminder } from '../src/shared/calendar/reminders'
 import { calendarPage, foldedYours, isWorthAsking, searchCalendar, tellApart } from '../src/renderer/src/calendar/calendar-days'
 import { GAP, rowOf } from '../src/renderer/src/calendar/row-plan'
 import { nextChapterWords } from '../src/renderer/src/home/next-chapter-words'
-import { fromMetadata, ownWorks, type OwnWork } from '../src/renderer/src/calendar/own-works'
+import { fromMetadata, identified, ownWorks, placesOf, type OwnWork } from '../src/renderer/src/calendar/own-works'
 
 const RIYADH = 'Asia/Riyadh'
 const NOW = Date.parse('2026-12-24T14:00:00+03:00')
@@ -20,9 +20,9 @@ const work = (id: number, title: string, change: Partial<CalendarWork> & { days?
 }
 const snapshot = (works: CalendarWork[], change: Partial<CalendarSnapshot> = {}): CalendarSnapshot => ({
   works, famous: works.filter(({ status }) => status === 'RELEASING').map(({ id }) => id), coming: works.filter(({ status }) => status === 'NOT_YET_RELEASED').map(({ id }) => id),
-  pages: { issues: { wsj: { issue: '2026-12-21', double: true, next: '2027-01-04' }, afternoon: { next: '2027-01-25' } }, own: {} }, asking: null, lookedAt: NOW, silent: [], offline: false, allowed: true, read: [], ...change
+  pages: { issues: { wsj: { issue: '2026-12-21', double: true, next: '2027-01-04' }, afternoon: { next: '2027-01-25' } }, own: {} }, asking: null, lookedAt: NOW, silent: [], offline: false, allowed: true, ...change
 })
-const own = (id: number | null, title: string, change: Partial<OwnWork> = {}): OwnWork => ({ key: `own-${title}`, title, names: [title], id, series: null, thumbnail: null, kept: true, site: null, route: { name: 'shelf', seriesId: 'x' }, ...change })
+const own = (id: number | null, title: string, change: Partial<OwnWork> = {}): OwnWork => ({ key: `own-${title}`, title, names: [title], id, series: null, thumbnail: null, kept: true, site: null, watched: false, route: { name: 'shelf', seriesId: 'x' }, ...change })
 
 const ONE_PIECE = work(30013, 'One Piece', { country: 'JP' })
 const KAGURABACHI = work(169355, 'Kagurabachi', { country: 'JP', popularity: 5000 })
@@ -51,7 +51,7 @@ describe("the calendar's page", () => {
     const known = snapshot([ONE_PIECE, quiet, work(5, 'Done', { status: 'FINISHED', chapters: 88 })], { famous: [30013] })
     const { yours, days } = calendarPage(known, [own(30013, 'One Piece', { kept: false })], [bell(800001, 'Quiet Garden'), bell(5, 'Done'), bell(900, 'Lost Work'), bell(30013, 'One Piece')], NOW, RIYADH)
     expect(yours.map(({ title, when }) => [title, when?.text])).toEqual([
-      ['Quiet Garden', 'Probably Sunday 27 December: it comes every week'], ['One Piece', 'Sunday 3 January, in Weekly Shonen Jump, if it takes no break'], ['Lost Work', 'Not looked up yet'], ['Done', 'Finished, 88 chapters']])
+      ['Quiet Garden', 'Probably Sunday 27 December'], ['One Piece', 'Sunday 3 January, in Weekly Shonen Jump, if it takes no break'], ['Lost Work', 'Not looked up yet'], ['Done', 'Finished, 88 chapters']])
     expect(yours.at(2)?.work?.cover).toBe('https://s4.anilist.co/a.jpg')
     // It has its place among the days, too.
     expect(days.map(({ day, entries }) => [day, ...entries.map(({ title }) => title)])).toEqual([['2026-12-24'], ['2026-12-27', 'Quiet Garden'], ['2027-01-03', 'One Piece']])
@@ -90,7 +90,7 @@ describe('a search in the calendar', () => {
     expect(find('chainsawman')).toEqual([])
   })
   it('asks once more where it knows only half: a break of one list, or no day at all', () => {
-    const ask = (change: Parameters<typeof work>[2]) => isWorthAsking({ key: '1', title: 'x', work: work(1, 'x', change), when: searchCalendar('x', { snapshot: snapshot([work(1, 'x', change)]), own: [], library: () => null, known: [], found: [] }, NOW, RIYADH)[0].when, own: null })
+    const ask = (change: Parameters<typeof work>[2]) => isWorthAsking({ key: '1', title: 'x', work: work(1, 'x', change), when: searchCalendar('x', { snapshot: snapshot([work(1, 'x', change)]), own: [], library: () => null, known: [], found: [] }, NOW, RIYADH)[0].when, own: null, site: null })
     const half = { url: null, entry: false, magazines: [], resting: false, askedAt: NOW, days: ['2026-10-01'] }
     // Return of the Blossoming Blade: AniList alone says that it rests. Martial Peak: nobody has asked yet whether it does.
     expect([ask({}), ask({ status: 'HIATUS' }), ask({ updates: half })]).toEqual([true, true, true])
@@ -115,6 +115,39 @@ describe("the person's own works", () => {
   })
   it('say what the library knows from AniList', () =>
     expect(fromMetadata({ id: 1, title: 'X', romaji: null, english: null, native: 'ク', synonyms: ['Y'], description: null, genres: [], tags: [], staff: [], startYear: 2014, status: 'FINISHED', chapters: 179, volumes: 16, averageScore: null, siteUrl: 's', coverUrl: null, updatedAt: 1, confidence: 100 })).toMatchObject({ id: 1, begins: '2014', chapters: 179, names: ['Y'] }))
+})
+
+describe('what a bell waits for', () => {
+  const series = (id: string, title: string, change: Partial<Series> = {}): Series => ({ id, title, rootPath: '', volumeMap: null, spreadOffset: false, readingDirection: 'rtl', chapters: [], addedAt: 1, ...change })
+  const known = { anilist: { id: 30013, title: 'One Piece', romaji: null, english: null, native: null, synonyms: [], status: 'RELEASING' } } as unknown as Partial<Series>
+  const bell: Reminder = { id: 30013, title: 'One Piece', cover: null, since: 1, told: [] }
+  /** What the page says of the bell, and what the bell goes by itself: both ask the same place. */
+    const own = identified(ownWorks({ series: [], followed: [], ...library }, new Map(), isThere), works)
+    const [entry] = calendarPage(snapshot(works), own, [bell], NOW, RIYADH).yours.filter(({ work: is }) => is?.id === 30013)
+    const [found] = searchCalendar('one piece', { snapshot: snapshot(works), own, library: () => null, known: [], found: [] }, NOW, RIYADH)
+    expect(found.site).toBe(entry.site)
+    expect(placesOf(own, 30013, bell.site).map(({ site }) => site?.url)).toEqual(entry.site ? [entry.site] : [])
+    return entry
+  }
+  it('is the chapter on the site also when the work was followed there after the bell was switched on, and is only known by its name', () =>
+    // The page said "You are told when the chapter is on your site", and the bell rang on the day of the magazine.
+    expect(of({ followed })).toMatchObject({ site: ASQ, own: { id: 30013 } }))
+  it('is the same for a work of files that is also on the shelf from a site', () => {
+    // The page said "You are told on the day", and on the day nothing was told.
+    expect(of({ series: [series('files', 'One Piece', known), series('site', 'One Piece', { ...known, ...web() })] })).toMatchObject({ site: ASQ, own: { key: 'files' } })
+  })
+  it('is the day again when the site was removed from the app, or the work was only opened there once', () => {
+    expect(of({ series: [series('site', 'One Piece', { ...known, ...web() })] }, () => false).site).toBeNull()
+    expect(of({ series: [series('files', 'One Piece', known), series('site', 'One Piece', { ...known, ...web(false) })] }).site).toBeNull()
+    expect(of({ followed }, () => false).site).toBeNull()
+    expect(of({}).site).toBeNull()
+  })
+  it('stays the page it was switched on with while nobody knows which work that is, and no longer when it is another one', () => {
+    const own = (id: number | null) => [{ ...ownWorks({ series: [series('site', 'ون بيس', web())], followed: [] })[0], id }]
+    expect(placesOf(own(null), 30013, ASQ)).toHaveLength(1)
+    expect(placesOf(own(null), 30013)).toHaveLength(0)
+    expect(placesOf(own(7), 30013, ASQ)).toHaveLength(0)
+  })
 })
 
 describe("Home's line for the work in front", () => {

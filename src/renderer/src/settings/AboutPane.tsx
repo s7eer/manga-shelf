@@ -1,0 +1,12 @@
+import { Item } from './parts'
+
+/** Whose the works are and where the calendar has its days from, once and in short: the pages themselves do not speak of it. */
+export function AboutPane() {
+  return (
+    <div>
+      <h2>About</h2>
+      <p className="set-lead">Works and covers belong to their authors and publishers.</p>
+      <Item title="Calendar" text="Names and covers are from AniList. The days of chapters are from MangaUpdates and the magazines." testId="about-calendar" />
+    </div>
+  )
+}

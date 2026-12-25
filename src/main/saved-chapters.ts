@@ -7,10 +7,12 @@
  * The reader asks for a site's chapter as always; when it is here, its pages and
  * pictures come from the folder, with or without a connection.
  */
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync, promises as fsp } from 'node:fs'
+import { promises as fsp } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { isSourceId, type SavedChapter, type SourceId } from '../shared/sources'
 import { isPageName, sortPageNames } from '../shared/scan-rules'
+import { isBlankFile } from './flushed'
+import { KeptFile } from './kept-file'
 import { pictureFileSize } from './pages'
 import { PICTURE_TYPES, pictureKind } from './picture-kind'
 
@@ -18,6 +20,8 @@ import { PICTURE_TYPES, pictureKind } from './picture-kind'
 export const NOTE = '.manga-shelf.json'
 /** Chapters whose picture addresses are kept in memory: the open one, the next, and a few more. */
 const OPEN_CHAPTERS = 6
+/** What is learned from the notes in folders comes many at a time, and is written together. */
+const LEARNED_MS = 1000
 
 export interface ChapterNote {
   version: 1
@@ -26,6 +30,8 @@ export interface ChapterNote {
   workTitle: string
   chapterUrl: string
   chapterTitle: string
+  /** The number its site gives it, null for one without. Notes up to version 1.9.5 do not say it. */
+  number?: number | null
   /** The pages' addresses on the site, in order: page 1 is the first file. */
   pages: string[]
 }
@@ -43,7 +49,8 @@ export async function readNote(folder: string): Promise<ChapterNote | null> {
     const text = (value: unknown): string => (typeof value === 'string' ? value : '')
     return {
       version: 1, sourceId: raw.sourceId, workUrl: raw.workUrl, workTitle: text(raw.workTitle),
-      chapterUrl: raw.chapterUrl, chapterTitle: text(raw.chapterTitle), pages: raw.pages.filter(isAddress)
+      chapterUrl: raw.chapterUrl, chapterTitle: text(raw.chapterTitle), pages: raw.pages.filter(isAddress),
+      ...(raw.number === null || (typeof raw.number === 'number' && Number.isFinite(raw.number)) ? { number: raw.number } : {})
     }
   } catch {
     return null
@@ -66,7 +73,8 @@ interface OpenChapter {
 }
 
 export class SavedChapters {
-  private readonly file: string
+  private readonly kept: KeptFile
+  private saving: NodeJS.Timeout | undefined
   private readonly entries = new Map<string, SavedChapter>()
   /** The same entries by their folder. */
   private readonly byFolder = new Map<string, SavedChapter>()
@@ -75,27 +83,18 @@ export class SavedChapters {
   private readonly pictures = new Map<string, string>()
 
   constructor(directory: string) {
-    this.file = join(directory, 'saved-chapters.json')
-    for (const source of [this.file, `${this.file}.bak`]) if (this.load(source)) break
-  }
-
-  private load(file: string): boolean {
-    try {
-      const raw: unknown = JSON.parse(readFileSync(file, 'utf8'))
-      if (!isObject(raw) || !Array.isArray(raw.chapters)) return false
-      for (const entry of raw.chapters) {
-        if (!isObject(entry) || !isSourceId(entry.sourceId) || !isAddress(entry.workUrl) || !isAddress(entry.chapterUrl)) continue
-        if (entry.folder !== null && (typeof entry.folder !== 'string' || !entry.folder)) continue
-        this.put({
-          sourceId: entry.sourceId, workUrl: entry.workUrl, chapterUrl: entry.chapterUrl, folder: entry.folder,
-          ...(typeof entry.better === 'string' && entry.better ? { better: entry.better } : {}),
-          ...(entry.joined === true ? { joined: true as const } : {}),
-          ...(typeof entry.pageCount === 'number' && entry.pageCount > 0 ? { pageCount: entry.pageCount } : {})
-        })
-      }
-      return true
-    } catch {
-      return false
+    this.kept = new KeptFile(join(directory, 'saved-chapters.json'), (raw) => isObject(raw) && Array.isArray(raw.chapters))
+    const { chapters } = (this.kept.readAtStart().raw ?? {}) as { chapters?: unknown[] }
+    for (const entry of chapters ?? []) {
+      if (!isObject(entry) || !isSourceId(entry.sourceId) || !isAddress(entry.workUrl) || !isAddress(entry.chapterUrl)) continue
+      if (entry.folder !== null && (typeof entry.folder !== 'string' || !entry.folder)) continue
+      this.put({
+        sourceId: entry.sourceId, workUrl: entry.workUrl, chapterUrl: entry.chapterUrl, folder: entry.folder,
+        ...(typeof entry.better === 'string' && entry.better ? { better: entry.better } : {}),
+        ...(entry.joined === true ? { joined: true as const } : {}),
+        ...(typeof entry.pageCount === 'number' && entry.pageCount > 0 ? { pageCount: entry.pageCount } : {}),
+        ...(entry.torn === true ? { torn: true as const } : {})
+      })
     }
   }
 
@@ -107,16 +106,20 @@ export class SavedChapters {
   }
 
   private save(): void {
+    clearTimeout(this.saving)
+    this.saving = undefined
     try {
-      mkdirSync(dirname(this.file), { recursive: true })
-      const temp = `${this.file}.${process.pid}.tmp`
-      writeFileSync(temp, JSON.stringify({ version: 1, chapters: [...this.entries.values()] }), 'utf8')
-      if (existsSync(this.file)) renameSync(this.file, `${this.file}.bak`)
-      renameSync(temp, this.file)
+      this.kept.write({ version: 1, chapters: [...this.entries.values()] })
     } catch (error) {
       // The notes in the folders still know; only finding them takes longer.
       console.error('The list of saved chapters could not be written', error)
     }
+  }
+
+  /** For what can be found again: many at once are written once. */
+  private saveSoon(): void {
+    this.saving ??= setTimeout(() => this.save(), LEARNED_MS)
+    this.saving.unref()
   }
 
   add(entry: SavedChapter): void {
@@ -140,9 +143,9 @@ export class SavedChapters {
     return this.entries.get(chapterUrl)
   }
 
-  /** What is on disk now, of one work or of all. Folders that were deleted are left out, and forgotten. */
+  /** What is on disk now, of one work or of all. Folders that were deleted are left out, and chapters that lost pages, so that they can be downloaded again. */
   async list(workUrl?: string): Promise<SavedChapter[]> {
-    const wanted = [...this.entries.values()].filter((entry) => !workUrl || entry.workUrl === workUrl)
+    const wanted = [...this.entries.values()].filter((entry) => !entry.torn && (!workUrl || entry.workUrl === workUrl))
     // A drive that is away for a moment is no reason to forget its chapters.
     const here = await Promise.all(wanted.map(async (entry) => (entry.folder === null || (await fsp.stat(entry.folder).catch(() => null))?.isDirectory() ? entry : null)))
     return here.filter((entry): entry is SavedChapter => entry !== null)
@@ -154,14 +157,18 @@ export class SavedChapters {
     return [...this.entries.values()].some((entry) => entry.workUrl !== workUrl && entry.folder?.toLowerCase().startsWith(inside))
   }
 
-  /** A folder with a note that the list does not know (another PC, a new userData): learn it. */
+  /** A folder with a note that the list does not know (another PC, a new userData): learn it. A second copy of a chapter answers with the first one. */
   async learn(folder: string): Promise<SavedChapter | null> {
     const known = this.of(folder)
     if (known) return known
     const note = await readNote(folder)
     if (!note) return null
+    const first = this.entries.get(note.chapterUrl)
+    if (first?.folder && (await fsp.stat(first.folder).catch(() => null))?.isDirectory()) return first
     const entry = { sourceId: note.sourceId, workUrl: note.workUrl, chapterUrl: note.chapterUrl, folder }
-    this.add(entry)
+    this.put(entry)
+    this.close(entry.chapterUrl)
+    this.saveSoon()
     return entry
   }
 
@@ -170,7 +177,7 @@ export class SavedChapters {
     const opened = this.open.find((chapter) => chapter.url === chapterUrl)
     const entry = this.entries.get(chapterUrl)
     if (!entry?.folder) return null
-    const { folder, better, joined, pageCount } = entry
+    const { folder, better, joined, pageCount, torn } = entry
     const filesIn = (path: string): Promise<string[] | null> =>
       fsp.readdir(path).then((names) => sortPageNames(names.filter(isPageName), (name) => name).map((name) => join(path, name))).catch(() => null)
     let files = await filesIn(folder)
@@ -183,6 +190,8 @@ export class SavedChapters {
     const upscaled = better ? await filesIn(better) : null
     // Only when every page is there: it may have been deleted, or some pages failed.
     if (upscaled?.length === files.length) files = upscaled
+    // Nothing of it is left: its site is asked. A chapter that lost some of its pages is still read from here.
+    if (torn && (await Promise.all(files.map(isBlankFile))).every(Boolean)) return null
     if (opened) this.close(chapterUrl)
     const paths = files
     pages.forEach((page, index) => this.pictures.set(page, paths[index]))
@@ -207,10 +216,26 @@ export class SavedChapters {
     try {
       const bytes = new Uint8Array(await fsp.readFile(file))
       const kind = pictureKind(bytes)
-      return kind ? { bytes, contentType: PICTURE_TYPES[kind] } : null
+      if (kind) return { bytes, contentType: PICTURE_TYPES[kind] }
+      return await this.tear(url, file) ? await this.picture(url) : null
     } catch {
       return null
     }
+  }
+
+  /**
+   * A page is no picture any more, as after a power cut. A damaged upscaled edition gives way to the pages it was made
+   * from (true). Otherwise the chapter does not count as saved until it was downloaded again.
+   */
+  private async tear(picture: string, file: string): Promise<boolean> {
+    const url = this.open.find(({ pages }) => pages.includes(picture))?.url ?? ''
+    const entry = this.entries.get(url)
+    if (!entry || entry.torn) return false
+    const { better, ...plain } = entry
+    const wasBetter = !!better && dirname(file) === better
+    this.put(wasBetter ? plain : { ...entry, torn: true })
+    this.save()
+    return wasBetter && !!(await this.pages(url))
   }
 
   /** True for the pictures of the saved chapters that were opened last: no site has to be asked for them. */

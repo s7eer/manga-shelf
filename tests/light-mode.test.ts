@@ -1,4 +1,4 @@
-/** When light mode turns itself on, and what it says about it. */
+/** When light mode turns itself on. */
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -14,15 +14,14 @@ describe('light mode', () => {
     [pc(8, 15.8), false], [pc(20, 31.8), false], [pc(16, 7.7), false], [pc(12, 16, false), false], [pc(8, 16, null), false]
   ])('%j: %s', (machine, light) => expect(needsLight(machine)).toBe(light))
 
-  it('says in one sentence what it decided and why', () => {
-    expect(lightMode('auto', pc(4, 7.9))).toEqual({ choice: 'auto', on: true, why: 'It is on, because this PC has 4 processors, 8 GB of memory and a graphics card.' })
-    expect(lightMode('auto', pc(20, 31.8, null)).why).toBe('It is off, because this PC has enough: 20 processors and 32 GB of memory.')
+  it('decides by the PC when nobody has chosen', () => {
+    expect(lightMode('auto', pc(4, 7.9))).toEqual({ choice: 'auto', on: true })
+    expect(lightMode('auto', pc(20, 31.8, null))).toEqual({ choice: 'auto', on: false })
   })
 
   it('does not turn itself on against somebody who asked for smooth animations', () => {
-    expect(lightMode('auto', pc(8, 7.9), true)).toEqual({ choice: 'auto', on: false, why: 'It is off, because you turned on Smooth animations.' })
-    expect(lightMode('auto', pc(20, 31.8), true).why).toMatch(/^It is off, because this PC has enough/)
-    expect(lightMode('on', pc(8, 7.9), true)).toEqual({ choice: 'on', on: true, why: 'You turned it on. By itself it would be off here.' })
+    expect(lightMode('auto', pc(8, 7.9), true)).toEqual({ choice: 'auto', on: false })
+    expect(lightMode('on', pc(8, 7.9), true)).toEqual({ choice: 'on', on: true })
   })
 
   it('is kept with the settings, and an unknown value is dropped', () => {
@@ -41,8 +40,8 @@ describe('light mode', () => {
     }
   })
 
-  it('does as it is told, and says what it would do by itself', () => {
-    expect(lightMode('off', pc(2, 4))).toEqual({ choice: 'off', on: false, why: 'You turned it off. By itself it would be on here.' })
+  it('does as it is told', () => {
+    expect(lightMode('off', pc(2, 4))).toEqual({ choice: 'off', on: false })
     expect(lightMode('on', pc(20, 32)).on).toBe(true)
   })
 })

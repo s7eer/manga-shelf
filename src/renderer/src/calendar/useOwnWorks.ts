@@ -1,30 +1,29 @@
 /** The person's own works, each with its AniList entry as soon as that is known. */
 import { useEffect, useMemo, useState } from 'react'
-import { nameKey } from '../../../shared/title-key'
+import type { CalendarWork } from '../../../shared/calendar/work'
 import { lookupNumbers, lookupTitle } from '../../../shared/web-series'
 import { sameWork } from '../home/key-art'
-import { useCalendarSnapshot } from '../state/calendar'
+import { calendarNow, useCalendarSnapshot } from '../state/calendar'
+import { isGone } from '../state/gone-pages'
 import { hasBackend, useLibrary } from '../state/library'
-import { byName, ownWorks, type OwnWork } from './own-works'
+import { isSiteThere, useSourceList } from '../state/sources'
+import { identified, ownWorks, type OwnWork } from './own-works'
+
+const NONE: readonly CalendarWork[] = []
 
 /** What AniList was asked for by name since the start, by the work's key. The main process keeps its answers for a week. */
 const named = new Map<string, number | null>()
 
-/** The works as they are known at this moment, also outside of a component. */
-export const ownWorksNow = (library: Parameters<typeof ownWorks>[0]): OwnWork[] => ownWorks(library, named)
+/** The works as they are known at this moment, also outside of a component: the page and the bells go by the same. */
+export const ownWorksNow = (library: Parameters<typeof ownWorks>[0]): OwnWork[] => identified(ownWorks(library, named, (site, page) => isSiteThere(site) && !isGone(page)), calendarNow()?.works ?? NONE)
 
 /** From the library, from the famous works by its name, or, with `ask`, from AniList itself, one after the other. */
 export function useOwnWorks(ask: boolean): OwnWork[] {
   const { library } = useLibrary()
   const known = useCalendarSnapshot()?.works
+  const { sources } = useSourceList()
   const [turn, again] = useState(0)
-  const works = useMemo(() => {
-    const names = byName(known ?? [])
-    return ownWorksNow(library).map((work) => {
-      const id = work.id ?? work.names.map((name) => names.get(nameKey(name))).find((found) => found !== undefined)
-      return id === undefined || id === work.id ? work : { ...work, id }
-    })
-  }, [library.series, library.followed, known, turn]) // eslint-disable-line react-hooks/exhaustive-deps
+  const works = useMemo(() => ownWorksNow(library), [library.series, library.followed, known, sources, turn]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const strangers = works.filter(({ key, id, kept }) => id === null && kept && !named.has(key))
   const waiting = strangers.map(({ key }) => key).join('\n')

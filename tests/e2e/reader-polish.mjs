@@ -45,7 +45,6 @@ for (const key of ['←', '→', 'PageDown', 'PageUp', 'Space', 'Shift', 'Home',
 }
 const headings = (await page.locator('#reader-help .shortcut-heading').allTextContents()).map((text) => text.trim())
 ok(headings.join(' / ') === 'Reading / View and tools', `shortcut groups: ${JSON.stringify(headings)}`)
-ok((await page.textContent('#reader-help-note')).includes('Shortcuts are ignored'), 'sheet explains when shortcuts are ignored')
 await shot(page, 'reader-help')
 
 // 4) Esc closes it, keeps the reader open, and returns focus to the toolbar button.

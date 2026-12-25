@@ -11,19 +11,25 @@
  *
  * The queue lives in userData so the downloads list survives a restart; a job
  * that was running when the app closed goes on where it stopped. While a site is
- * silent its chapters wait, and go on by themselves (site-rests.ts).
+ * silent its chapters wait, and go on by themselves (site-rests.ts). A power cut
+ * takes what is not on the drive yet, so the queue and the pages are sent there
+ * before they count (flushed.ts), and a page that was kept is looked at again.
  */
 import { randomUUID } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync, promises as fsp } from 'node:fs'
-import { join, resolve } from 'node:path'
+import { existsSync, promises as fsp } from 'node:fs'
+import { dirname, join, resolve } from 'node:path'
 import { isSourceId, type SavedChapter, type SourceDownloadJobState, type SourceDownloadRequest, type SourceId } from '../shared/sources'
 import { readChapterName } from '../shared/chapter-name'
-import { formatNumber, parseDownloadChapterName, sortPageNames } from '../shared/scan-rules'
+import { formatNumber, isPageName, parseDownloadChapterName } from '../shared/scan-rules'
 import { textHash } from '../shared/text-hash'
 import type { LookupErrorCode } from '../shared/online'
+import { drives } from './drives'
+import { flushFolder, isBlankFile, renamePatiently, writeFlushed } from './flushed'
+import { errorCode } from './fs-safe'
+import { KeptFile } from './kept-file'
 import { classifyError, LookupError } from './lookup'
-import { PICTURE_ENDINGS, pictureKind } from './picture-kind'
-import { NOTE, notedPages, type ChapterNote, type SavedChapters } from './saved-chapters'
+import { isWholePicture, PICTURE_ENDINGS, pictureKind } from './picture-kind'
+import { NOTE, notedPages, readNote, type ChapterNote, type SavedChapters } from './saved-chapters'
 import { SiteRests, type WaitsFor } from './site-rests'
 import { safeFolderName } from './upscale-jobs'
 import { NoPicture } from './web-pictures'
@@ -37,6 +43,8 @@ const PATIENCE = 3
 const MAX_PAGES = 2000
 /** Chapter pages download this many at a time; files keep their fixed names. */
 const DOWNLOAD_CONCURRENCY = 4
+/** A hidden folder that no list knows, and that nobody touched for this long, is a leftover. */
+const LEFT_ALONE_MS = 24 * 60 * 60_000
 
 export interface StoredSourceDownloadJob extends SourceDownloadJobState {
   /** Chapter URL on the site (dedupe key). */
@@ -95,6 +103,16 @@ class RefusedError extends Error {
   }
 }
 
+/** Another program holds a new file. The app may write in that folder, so the next chapter is tried. */
+class HeldError extends Error {
+  constructor() {
+    super('A virus scanner or another program is holding the new files. Try again.')
+  }
+}
+
+/** What was just written gets its name. */
+const giveName = (from: string, to: string): Promise<void> => renamePatiently(from, to).catch((error: unknown) => { throw /^E(?:PERM|ACCES|BUSY)$/.test(errorCode(error) ?? '') ? new HeldError() : error })
+
 /** What the drive says when a file could not be written: "ENOSPC", "EPERM". */
 const driveProblem = (error: unknown): string | null => {
   const code = (error as NodeJS.ErrnoException | null)?.code
@@ -152,6 +170,13 @@ export function chapterFolderName(chapterTitle: string, number: number | null, m
   }
   const synthetic = (after ?? maxRealNumber) + (smallHash(chapterTitle) % 400 + 1) / 1000
   return cut(`Chapter ${formatNumber(Number(synthetic.toFixed(3)))}${suffix ? ` - ${suffix}` : ''}`)
+}
+
+/** What the name of a chapter's folder says: its place among the others, and the number its site gave it; null when that number was made up (see above). */
+export function siteNumber(folderName: string, chapterTitle: string): { number: number | null; place: number } {
+  const place = parseDownloadChapterName(folderName)?.number
+  if (place === undefined) return { number: null, place: 0 }
+  return { number: Math.round((place % 1) * 1000) === smallHash(chapterTitle) % 400 + 1 ? null : place, place }
 }
 
 /** What went wrong, in words for a person. */
@@ -307,27 +332,27 @@ const savedAs = (job: StoredSourceDownloadJob, workUrl: string): SavedChapter =>
   ...(job.joins ? { joined: true as const, ...(job.pagesTotal ? { pageCount: job.pagesTotal } : {}) } : {})
 })
 
-const pause = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms))
+const isFolder = (path: string): Promise<boolean> => fsp.stat(path).then((stat) => stat.isDirectory(), () => false)
+const partOf = (job: Pick<StoredSourceDownloadJob, 'id'>): string => `.part-${job.id}`
 
-/** Windows holds a fresh file for a moment (virus scanner, indexer): a rename is tried a few times. */
-async function renamePatiently(from: string, to: string): Promise<void> {
-  for (let attempt = 0; ; attempt++) {
-    try {
-      return await fsp.rename(from, to)
-    } catch (error) {
-      if (attempt >= 5) throw error
-      await pause(150 * (attempt + 1))
-    }
-  }
+/** Nothing but zeros: what a power cut left of a chapter, up to version 1.9.5. */
+async function isBlankChapter(folder: string): Promise<boolean> {
+  const names = await fsp.readdir(folder).catch(() => [] as string[])
+  return names.length > 0 && (await Promise.all(names.map((name) => isBlankFile(join(folder, name))))).every(Boolean)
 }
 
 /* ------------------------------------------------------------------ */
 /* Manager                                                             */
 
 export class SourceDownloadManager {
-  readonly file: string
+  private readonly kept: KeptFile
   private readonly options: SourceDownloadManagerOptions
   private jobs: StoredSourceDownloadJob[]
+  private notice: string | undefined
+  /** Jobs of an earlier run: the app may have ended in the moment their chapter was finished. */
+  private readonly earlier: Set<string>
+  /** Folders of works that were looked through for what an older queue left. */
+  private readonly tidied = new Set<string>()
   private active: StoredSourceDownloadJob | null = null
   private processing = false
   private started = false
@@ -342,25 +367,19 @@ export class SourceDownloadManager {
 
   constructor(options: SourceDownloadManagerOptions) {
     this.options = options
-    this.file = join(options.directory, 'source-downloads.json')
+    this.kept = new KeptFile(join(options.directory, 'source-downloads.json'), (raw) => Array.isArray(raw) || Array.isArray((raw as { jobs?: unknown } | null)?.jobs))
     this.rests = new SiteRests(() => this.pump(), options.restMs)
-    this.jobs = this.load()
+    const { raw, lost } = this.kept.readAtStart()
+    this.jobs = normalizeDownloadJobs(raw)
+    this.earlier = new Set(this.jobs.filter((job) => job.status === 'queued').map((job) => job.id))
+    if (lost) this.notice = 'The list of your downloads was damaged and could not be restored. Finished chapters are still here.'
   }
 
-  private load(): StoredSourceDownloadJob[] {
-    if (!existsSync(this.file)) return []
-    try {
-      return normalizeDownloadJobs(JSON.parse(readFileSync(this.file, 'utf8')))
-    } catch (error) {
-      const aside = `${this.file}.corrupt-${Date.now()}`
-      try {
-        renameSync(this.file, aside)
-      } catch {
-        // Keep going with an empty queue.
-      }
-      console.error('source-downloads.json could not be read; moved to', aside, error)
-      return []
-    }
+  /** What the person should hear about the list, once. */
+  takeNotice(): string | undefined {
+    const { notice } = this
+    this.notice = undefined
+    return notice
   }
 
   /** Jobs for the downloads list, oldest first. The first that waits for a silent site says so. */
@@ -377,6 +396,15 @@ export class SourceDownloadManager {
   startProcessing(): void {
     this.started = true
     this.pump()
+    void this.nameAgain().catch((error) => console.error('Finished chapters could not be looked at', error))
+  }
+
+  /** A power cut can take back the last names Windows gave. Such a chapter is whole, on the list as done, and still in its hidden folder. */
+  private async nameAgain(): Promise<void> {
+    for (const job of this.jobs.filter(({ status }) => status === 'done')) {
+      const part = job.folder && join(dirname(job.folder), partOf(job))
+      if (part && await drives.isThere(part) && await isFolder(part) && !(await isFolder(job.folder!))) await renamePatiently(part, job.folder!)
+    }
   }
 
   /** Queue one chapter. A queued/running duplicate of the same chapter is not added twice. */
@@ -427,10 +455,10 @@ export class SourceDownloadManager {
     return { job, fresh: true }
   }
 
-  /** The list changed: tidy it, keep it, show it, and go on with the next chapter. */
+  /** Somebody changed the list: tidy it, keep it, show it, and go on with the next chapter. */
   private changed(): void {
     this.trim()
-    this.persistNow()
+    this.persistNow(true)
     this.broadcastNow()
     this.pump()
   }
@@ -500,7 +528,7 @@ export class SourceDownloadManager {
     if (gone.size) {
       this.jobs = this.jobs.filter((job) => !gone.has(job))
       for (const job of gone) this.dropPart(job)
-      this.persistNow()
+      this.persistNow(true)
       this.broadcastNow()
     }
     return dropped.length
@@ -508,7 +536,7 @@ export class SourceDownloadManager {
 
   /** Remove the hidden folder of a job. Never anything else. */
   private dropPart(job: StoredSourceDownloadJob): void {
-    if (job.part?.endsWith(`.part-${job.id}`)) void fsp.rm(job.part, { recursive: true, force: true }).catch(() => undefined)
+    if (job.part?.endsWith(partOf(job))) void fsp.rm(job.part, { recursive: true, force: true }).catch(() => undefined)
   }
 
   /** App is quitting: stop the active page and leave the job queued so the next launch goes on with it. */
@@ -558,7 +586,7 @@ export class SourceDownloadManager {
       this.broadcastNow()
 
       if (!(await this.saveText(job, controller.signal))) {
-        const folder = await this.savePages(job, controller.signal)
+        const folder = (this.earlier.delete(job.id) ? await this.finishedBefore(job) : null) ?? await this.savePages(job, controller.signal)
         if (folder === null) {
           // On a site with both kinds nobody had said so: a download from before the app read its novels.
           job.novel = true
@@ -622,6 +650,30 @@ export class SourceDownloadManager {
     return true
   }
 
+  /**
+   * The app ended in the moment this chapter got its name, and the list of downloads does not know it: then it is here.
+   * Only a folder counts that is younger than the job, for a chapter that is here can be wanted once more.
+   */
+  private async finishedBefore(job: StoredSourceDownloadJob): Promise<string | null> {
+    const root = this.options.getRoot()
+    const { saved } = this.options
+    const usual = root && join(this.seriesFolder(resolve(root), job), chapterFolderName(job.chapterTitle, job.number, job.maxRealNumber, job.after))
+    for (const folder of new Set([saved?.get(job.chapterUrl)?.folder, usual])) {
+      const made = folder ? await fsp.stat(folder).catch(() => null) : null
+      if (!folder || !made?.isDirectory() || made.birthtimeMs < job.createdAt || (await this.chapterIn(folder)) !== job.chapterUrl) continue
+      const { length } = (await fsp.readdir(folder)).filter(isPageName)
+      if (!length) continue
+      job.pagesTotal = job.pagesDone = length
+      return folder
+    }
+    return null
+  }
+
+  /** The address of the chapter this folder holds, as the list of saved ones or the note in it says. */
+  private async chapterIn(folder: string): Promise<string | undefined> {
+    return this.options.saved?.of(folder)?.chapterUrl ?? (await readNote(folder))?.chapterUrl
+  }
+
   /** Collect a chapter's pages in the hidden folder, then give it its name. Answers with the folder, or null when it is no chapter of pictures. */
   private async savePages(job: StoredSourceDownloadJob, signal: AbortSignal): Promise<string | null> {
     const root = this.options.getRoot()
@@ -641,13 +693,16 @@ export class SourceDownloadManager {
     // Made again when it was deleted. When its whole drive is away, this fails and says so.
     await fsp.mkdir(resolve(root), { recursive: true })
     const series = this.seriesFolder(resolve(root), job)
-    const part = job.part && resolve(job.part, '..') === series ? job.part : join(series, `.part-${job.id}`)
+    const part = job.part && resolve(job.part, '..') === series ? job.part : join(series, partOf(job))
+    // Its work has another folder by now: the one it began in is not gone on with.
+    if (part !== job.part) this.dropPart(job)
     job.part = part
+    await this.tidy(series)
     const have = await this.keptPages(part, images)
     if (!have.size) await fsp.rm(part, { recursive: true, force: true })
     await fsp.mkdir(part, { recursive: true })
-    const note: ChapterNote = { version: 1, sourceId: job.sourceId, workUrl: job.workUrl ?? '', workTitle: job.seriesTitle, chapterUrl: job.chapterUrl, chapterTitle: job.chapterTitle, pages: images }
-    await fsp.writeFile(join(part, NOTE), JSON.stringify(note), 'utf8')
+    const note: ChapterNote = { version: 1, sourceId: job.sourceId, workUrl: job.workUrl ?? '', workTitle: job.seriesTitle, chapterUrl: job.chapterUrl, chapterTitle: job.chapterTitle, number: job.number, pages: images }
+    await writeFlushed(join(part, NOTE), JSON.stringify(note))
     this.persistNow()
     job.pagesDone = have.size
 
@@ -680,9 +735,11 @@ export class SourceDownloadManager {
 
     // Without a work on its site to belong to, the chapter is a plain folder of pictures.
     if (!job.workUrl || job.joins) await fsp.rm(join(part, NOTE), { force: true })
+    await flushFolder(part)
+    if (signal.aborted) throw new CancelledError()
     const { folder, older } = await this.finalFolder(series, job, images.length)
     if (older) await this.discard(folder)
-    await renamePatiently(part, folder)
+    await giveName(part, folder)
     job.pagesDone = images.length
     return folder
   }
@@ -696,20 +753,35 @@ export class SourceDownloadManager {
     const target = join(part, `${String(index + 1).padStart(3, '0')}${PICTURE_ENDINGS[kind]}`)
     // Written under another name first: a page that was cut off never counts as one that is here.
     await fsp.writeFile(`${target}.tmp`, image.bytes)
-    await fsp.rename(`${target}.tmp`, target)
+    await giveName(`${target}.tmp`, target)
   }
 
-  /** The pages of an earlier try that are whole and still belong to this list of pages. */
+  /** The pages of an earlier try that are whole and still belong to this list of pages. What is not whole goes: a power cut leaves the names of pages, and zeros in them. */
   private async keptPages(part: string, images: string[]): Promise<Set<number>> {
     const have = new Set<number>()
     const pages = await notedPages(part)
     if (pages.length !== images.length || !pages.every((page, index) => samePicture(page, images[index]))) return have
-    const names = await fsp.readdir(part).catch(() => [] as string[])
-    for (const name of sortPageNames(names, (entry) => entry)) {
+    for (const name of await fsp.readdir(part).catch(() => [] as string[])) {
+      if (name === NOTE) continue
       const match = /^(\d{3,})\.(?:jpg|png|webp|gif|avif)$/.exec(name)
-      if (match) have.add(Number(match[1]) - 1)
+      const bytes = match && await fsp.readFile(join(part, name)).catch(() => null)
+      const kind = bytes && pictureKind(bytes)
+      if (kind && isWholePicture(bytes, kind)) have.add(Number(match[1]) - 1)
+      else await fsp.rm(join(part, name), { force: true })
     }
     return have
+  }
+
+  /** Hidden folders of downloads that no list knows any more, because it was lost once: nobody goes on with them. A second copy of the app may be at work in a fresh one. */
+  private async tidy(series: string): Promise<void> {
+    if (this.tidied.has(series)) return
+    this.tidied.add(series)
+    const known = new Set(this.jobs.map(partOf))
+    for (const name of await fsp.readdir(series).catch(() => [] as string[])) {
+      if (known.has(name) || !/^\.part-[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/.test(name)) continue
+      const touched = await fsp.stat(join(series, name)).then(({ mtimeMs }) => mtimeMs, () => Infinity)
+      if (Date.now() - touched > LEFT_ALONE_MS) await fsp.rm(join(series, name), { recursive: true, force: true }).catch(() => undefined)
+    }
   }
 
   /** The folder of the work. Two works never share one, also when their long names begin alike. */
@@ -723,14 +795,15 @@ export class SourceDownloadManager {
   /** The chapter's folder, and whether an older copy the app made itself is in it. */
   private async finalFolder(series: string, job: StoredSourceDownloadJob, pagesTotal: number): Promise<{ folder: string; older: boolean }> {
     const name = chapterFolderName(job.chapterTitle, job.number, job.maxRealNumber, job.after)
-    const mine = (folder: string): boolean => this.options.saved?.of(folder)?.chapterUrl === job.chapterUrl
+    const mine = async (folder: string): Promise<boolean> => (await this.chapterIn(folder)) === job.chapterUrl
       || this.jobs.some((other) => other.id !== job.id && other.chapterUrl === job.chapterUrl && other.folder === folder)
     for (let copy = 1; ; copy++) {
       const folder = join(series, copy === 1 ? name : `${name} (${copy})`)
       if (!existsSync(folder)) return { folder, older: false }
-      if (mine(folder)) return { folder, older: true }
+      if (await mine(folder)) return { folder, older: true }
       const unknown = !this.options.saved?.of(folder) && !this.jobs.some((other) => other.folder === folder)
-      if (copy === 1 && job.half && unknown && await isHalfChapter(folder, job.half, pagesTotal) && await this.toBin(folder)) return { folder, older: false }
+      const worthless = copy === 1 && unknown && ((job.half && await isHalfChapter(folder, job.half, pagesTotal)) || await isBlankChapter(folder))
+      if (worthless && await this.toBin(folder)) return { folder, older: false }
     }
   }
 
@@ -753,18 +826,11 @@ export class SourceDownloadManager {
     await fsp.rm(folder, { recursive: true, force: true })
   }
 
-  private persistNow(): void {
+  /** `asked`: somebody wanted this change, so the copy of the list has to know it as well. */
+  private persistNow(asked = false): void {
     try {
-      mkdirSync(resolve(this.file, '..'), { recursive: true })
-      const temp = `${this.file}.${process.pid}.tmp`
-      writeFileSync(temp, JSON.stringify({ version: JOBS_VERSION, jobs: this.jobs }), 'utf8')
-      renameSync(temp, this.file)
+      this.kept.write({ version: JOBS_VERSION, jobs: this.jobs }, asked)
     } catch (error) {
-      try {
-        unlinkSync(`${this.file}.${process.pid}.tmp`)
-      } catch {
-        // ignore
-      }
       console.error('Saving the source download queue failed', error)
     }
   }

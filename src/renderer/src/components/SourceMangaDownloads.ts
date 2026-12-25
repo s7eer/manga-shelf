@@ -121,7 +121,7 @@ export function useQueueChapters(details: SourceMangaDetails | null) {
       })))
       if (!queued) return
       showNotice(
-        queued === 1 ? `Downloading “${chapterLabel(chapters[0])}”. It joins your library when it finishes.` : `Downloading ${queued} chapters. They join your library as they finish.`,
+        queued === 1 ? `Downloading “${chapterLabel(chapters[0])}”` : `Downloading ${queued} chapters`,
         [{ label: 'Show', run: () => setPanelOpen(true) }]
       )
     } catch (cause) {

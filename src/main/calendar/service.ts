@@ -14,7 +14,6 @@ import { updatesPage } from '../../shared/calendar/mangaupdates'
 import { withCame } from '../../shared/calendar/came'
 import { nativeKey } from '../../shared/calendar/page-words'
 import { ONLY_PLACES, PAGES, readPage, type PageId } from '../../shared/calendar/pages'
-import { SHOP } from '../../shared/calendar/shop'
 import { allNames, type CalendarWork, type PagesFacts } from '../../shared/calendar/work'
 import { isWorkSite } from '../../shared/calendar/work-pages'
 import { lookupFailure, type LookupErrorCode, type LookupResult } from '../../shared/online'
@@ -72,6 +71,8 @@ export class CalendarService {
   private asking: { done: number; total: number } | null = null
   private answers = 0
   private unreachable = 0
+  /** AniList has let a question run out in this round: the next one would wait as long for nothing. */
+  private isMute = false
   private offline = false
   private isFirst = false
   /** Famous works whose own day is asked for the first time: until it is there they do not stand on another one. */
@@ -137,11 +138,12 @@ export class CalendarService {
     return needed
   }
 
-  /** Who did not answer: in the last look, and the pages that are missing for as long as a work on the calendar goes by them. */
+  /** Who did not answer, AniList first: in the last look, and the pages that are missing for as long as a work on the calendar goes by them. */
   private missing(): string[] {
     const { famous, pages } = this.options.store.get()
     const needed = this.pagesOf([...new Set([...this.own, ...famous.ids])].flatMap((id) => this.work(id) ?? []))
-    return [...new Set([...this.silent, ...[...needed.keys()].filter((id) => pages[id]?.last === 'silent' || pages[id]?.last === 'changed').map((id) => PAGES[id].name)])]
+    const names = new Set([...this.silent, ...[...needed.keys()].filter((id) => pages[id]?.last === 'silent' || pages[id]?.last === 'changed').map((id) => PAGES[id].name)])
+    return [...names].sort((a, b) => Number(b === 'AniList') - Number(a === 'AniList'))
   }
 
   /** The most famous works of any state: a search finds them while somebody types. Not in the snapshot, which is sent all the time. */
@@ -155,25 +157,8 @@ export class CalendarService {
     const { famous, coming, lookedAt } = this.options.store.get()
     return {
       works: [...new Set([...famous.ids, ...coming.ids, ...this.own])].flatMap((id) => this.work(id) ?? []),
-      famous: this.isFirst ? [] : famous.ids.filter((id) => !this.waiting.has(id)), coming: coming.ids, pages: this.pages(), asking: this.asking, lookedAt, silent: this.missing(), offline: this.offline, allowed: this.options.allowed(),
-      read: this.origins()
+      famous: this.isFirst ? [] : famous.ids.filter((id) => !this.waiting.has(id)), coming: coming.ids, pages: this.pages(), asking: this.asking, lookedAt, silent: this.missing(), offline: this.offline, allowed: this.options.allowed()
     }
-  }
-
-  /** Everybody who said something, each once, with the time of the last word. */
-  private origins(): CalendarSnapshot['read'] {
-    const { pages, shop, workPages } = this.options.store.get()
-    const at = new Map(Object.entries(pages).map(([id, page]) => [id, page.at]))
-    // The page of a single work belongs to its site.
-    for (const { read, at: time } of Object.values(workPages)) {
-      const site = read && (Object.keys(PAGES) as PageId[]).find((id) => isWorkSite(id) && new URL(PAGES[id].url).host === new URL(read.url).host)
-      if (site) at.set(site, Math.max(time, at.get(site) ?? 0))
-    }
-    const sold = Object.values(shop).flatMap(({ read, at: time }) => (read?.next ? [time] : []))
-    return [
-      ...(Object.keys(PAGES) as PageId[]).flatMap((id) => (at.get(id) ? [{ ...PAGES[id], at: at.get(id)! }] : [])),
-      ...(sold.length ? [{ ...SHOP, at: Math.max(...sold), isShop: true as const }] : [])
-    ]
   }
 
   private keepOwn(ids: readonly number[]): void {
@@ -196,10 +181,13 @@ export class CalendarService {
   look(wish: CalendarWish): Promise<void> {
     this.keepOwn(wish.works)
     if (!wish.byHand && !this.options.allowed()) { this.changed(true); return Promise.resolve() }
+    // As old as can be: AniList is asked about them all the same.
+    const { works } = this.options.store.get()
+    for (const work of wish.known ?? []) works[work.id] ??= { work, at: 0, usedAt: this.now() }
     // Somebody has just looked for these works: a look that is running makes room for them. The first one takes minutes.
     if (this.running && wish.byHand && !wish.famous) return (this.urgent = this.urgent.then(() => this.askAbout(wish)))
     const before = this.wish
-    this.wish = before ? { works: [...new Set([...wish.works, ...before.works])], famous: wish.famous || before.famous, byHand: wish.byHand || before.byHand } : wish
+    this.wish = before ? { works: [...new Set([...wish.works, ...before.works])], famous: wish.famous || before.famous, byHand: wish.byHand || before.byHand, bells: wish.bells ?? before.bells } : wish
     return (this.running ??= this.rounds().finally(() => { this.running = null }))
   }
 
@@ -227,6 +215,7 @@ export class CalendarService {
   private async round(wish: CalendarWish): Promise<void> {
     this.answers = 0
     this.unreachable = 0
+    this.isMute = false
     this.offline = false
     this.silent.clear()
     this.tried.clear()
@@ -235,9 +224,11 @@ export class CalendarService {
     this.isFirst = wish.famous && !this.options.store.get().famous.ids.length
     this.changed(true)
     try {
-      // What the person sees first comes first: their own works, then the famous ones with the pages of the magazines.
+      // What the person sees first comes first: their own works, then the famous ones with the pages of the magazines. Those of works that are known already do not wait for AniList.
+      const pages = this.askPages(wish)
+      pages.catch(() => undefined)
       await this.askOwn(wish)
-      await Promise.all([this.askFamous(wish), this.askPages(wish)])
+      await Promise.all([this.askFamous(wish), pages.then(() => this.askPages(wish))])
       await this.askPages(wish)
       if (this.isFirst) for (const id of idsDue(this.doors(wish), this.wanted(wish), this.pages())) this.waiting.add(id)
       this.isFirst = false
@@ -267,6 +258,7 @@ export class CalendarService {
       if (!wish.byHand && !this.options.allowed()) return undefined
       // Three places in a row that cannot be reached, and none that answered: there is no connection.
       if (this.answers === 0 && this.unreachable >= PATIENCE) return undefined
+      if (this.isMute && place === 'AniList') return undefined
       const value = await ask()
       this.answers++
       return value
@@ -274,6 +266,7 @@ export class CalendarService {
       const code = codeOf(error)
       if (code === 'cancelled') throw error
       if (code === 'offline') this.unreachable++
+      if (place === 'AniList' && (code === 'timeout' || code === 'rate-limited')) this.isMute = true
       this.silent.add(place)
       return undefined
     } finally {
@@ -419,44 +412,60 @@ export class CalendarService {
   }
 
   private async askUpdates(wish: CalendarWish, isUrgent = false): Promise<void> {
-    const own = new Set(wish.works)
+    const [own, bells] = [new Set(wish.works), new Set(wish.bells)]
     const needsNow = (id: number): Need[] => {
       const work = this.work(id)
-      return work ? needsOf(work, this.options.store.get().updates[id], this.pages(), own.has(id), this.now()) : []
+      return work ? needsOf(work, this.options.store.get().updates[id], this.pages(), own.has(id) && bells.has(id) ? 'bell' : own.has(id), this.now()) : []
     }
     // The ones whose own page is being asked come last: by then it may have said everything.
     const ids = this.wanted(wish).map(({ id }) => id).filter((id) => needsNow(id).length > 0).sort((a, b) => Number(this.waiting.has(a)) - Number(this.waiting.has(b)))
     this.expect(ids.reduce((sum, id) => sum + needsNow(id).length, 0))
     let failed = 0
     let asked = 0
-    for (const id of ids) {
-      // What one answer says can make the next question needless.
-      for (let needs = needsNow(id), last: Need | undefined; needs.length; needs = needsNow(id)) {
-        if (!isUrgent) await this.urgent
-        if (failed >= PATIENCE || asked >= MOST_QUESTIONS) return
-        const need = needs[0]
-        // The same question twice in a row: it was not answered.
-        if (need === last) break
-        last = need
-        asked++
-        failed = (await this.step(wish, 'MangaUpdates', () => this.askOf(id, need))) ? 0 : failed + 1
-        if (asked % 20 === 0) this.options.store.save()
+    /** Works that have no chapters there all of a sudden, and whether any other still has its own. */
+    const emptied: number[] = []
+    let isFine = false
+    const askAll = async (): Promise<void> => {
+      for (const id of ids) {
+        // What one answer says can make the next question needless.
+        for (let needs = needsNow(id), last: Need | undefined; needs.length; needs = needsNow(id)) {
+          if (!isUrgent) await this.urgent
+          if (failed >= PATIENCE || asked >= MOST_QUESTIONS) return
+          const need = needs[0]
+          // The same question twice in a row: it was not answered.
+          if (need === last) break
+          last = need
+          asked++
+          const said = await this.step(wish, 'MangaUpdates', () => this.askOf(id, need))
+          if (said === 'emptied') emptied.push(id)
+          if (said === 'days') isFine = true
+          failed = said && (said !== 'emptied' || isFine) ? 0 : failed + 1
+          if (asked % 20 === 0) this.options.store.save()
+        }
       }
     }
+    await askAll()
+    // What was known stays. One that lost its chapters alone was cleared there, or joined with another entry: it counts as asked. If it is so with all, the answers were changed.
+    if (isFine) for (const id of emptied) { const stored = this.options.store.get().updates[id]; if (stored) stored.daysAt = this.now() }
+    else if (emptied.length) this.silent.add('MangaUpdates')
   }
 
-  private async askOf(id: number, need: Need): Promise<true> {
+  /** `days`: its chapters are there. `emptied`: they were there before, and are not any more. */
+  private async askOf(id: number, need: Need): Promise<'entry' | 'days' | 'none' | 'emptied'> {
     const { updates } = this.options.store.get()
     const { asker } = this.options
     const work = this.work(id)!
     const number = updates[id]?.id ?? KNOWN_WORKS[id]?.[0]
     const keep = (change: Partial<StoredUpdates>): void => { updates[id] = { ...NO_UPDATES, ...updates[id], ...change, triedAt: this.now() } }
-    if (need === 'days' && number) keep({ id: number, days: await chapterDays(asker, number, work.country, new Date(this.now()).toISOString().slice(0, 10)), daysAt: this.now() })
-    else {
-      const entry = number ? await entryOf(asker, number) : await findEntry(asker, work)
-      keep(entry ? { id: entry.id, magazines: entry.magazines, resting: entry.resting, entryAt: this.now() } : { id: number ?? null, entryAt: this.now() })
+    if (need === 'days' && number) {
+      const days = await chapterDays(asker, number, work.country, new Date(this.now()).toISOString().slice(0, 10))
+      if (!days.length && updates[id]?.days.length) return 'emptied'
+      keep({ id: number, days, daysAt: this.now() })
+      return days.length ? 'days' : 'none'
     }
-    return true
+    const entry = number ? await entryOf(asker, number) : await findEntry(asker, work)
+    keep(entry ? { id: entry.id, magazines: entry.magazines, resting: entry.resting, entryAt: this.now() } : { id: number ?? null, entryAt: this.now() })
+    return 'entry'
   }
 
   /* ---------- a search ---------- */

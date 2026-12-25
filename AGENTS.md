@@ -33,7 +33,7 @@ Manga Shelf is a Windows desktop reader for manga, manhwa and novels: Electron, 
 
 Read the document for a part before you change it:
 
-- `docs/library-safety.md`: the library file, its copies, missing folders, requests to sites
+- `docs/library-safety.md`: the library file, its copies, power cuts, missing folders, requests to sites
 - `docs/files.md`: archives, books, chapter names, folders
 - `docs/novels.md`: the novel reader
 - `docs/design-system.md`: every screen

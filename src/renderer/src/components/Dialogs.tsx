@@ -25,6 +25,7 @@ import { isDownloadFolder, scanWork } from '../state/scan-work'
 import { useWebRefresh } from '../state/web-library'
 import { openAniListPicker } from '../state/anilist-picker'
 import { useMoveWork } from '../library/useMoveWork'
+import { withCoversHere } from '../pdf/thumbnails'
 import { MoveQuestion } from './MoveQuestion'
 
 export { AddDialog } from './AddDialog'
@@ -321,7 +322,7 @@ export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { ser
   const findMissingCovers = async () => {
     if (!hasBackend() || coverBusy) return
     setCoverMessage('')
-    const missing = volumesWithoutCover(series).map((volume) => volume.number)
+    const missing = volumesWithoutCover(withCoversHere(series)).map((volume) => volume.number)
     if (!missing.length) {
       setCoverMessage('No more covers found')
       return
@@ -427,7 +428,7 @@ export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { ser
     try {
       const volumeMap = [...proposal.split.volumeMap]
       let covers: Record<string, string> = {}
-      const missing = volumesWithoutCover({ ...series, volumeMap, volumesByNumber }).map((volume) => volume.number)
+      const missing = volumesWithoutCover({ ...withCoversHere(series), volumeMap, volumesByNumber }).map((volume) => volume.number)
       if (missing.length) {
         const filled = await window.mangaShelf.findMissingCovers({
           seriesId: series.id,
@@ -509,7 +510,6 @@ export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { ser
           Also known as
           <input type="text" maxLength={160} value={aliasesText} data-testid="series-aliases"
             placeholder="Other names, separated by commas" onChange={(e) => setAliasesText(e.target.value)} />
-          <span className="micro">Used to match downloads to this series (for example the name a downloader uses).</span>
         </label>
         {series.downloadSource && series.downloadSource.folder !== series.rootPath && (
           <p className="micro" data-testid="download-source-note">
@@ -519,7 +519,6 @@ export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { ser
         {!novel && <><label className="add-label">
           Chapters per volume
           <textarea rows={2} value={mapText} placeholder="Empty = 10 chapters per volume" onChange={(e) => setMapText(e.target.value)} />
-          <span className="micro">Whole-number chapters only; extras like 31.5 join the volume of 31.</span>
         </label>
         <div className="settings-row">
           {suggested && (
@@ -550,12 +549,7 @@ export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { ser
         </fieldset>}
         {!series.web && !novel && <fieldset className="edition-settings" data-testid="edition-settings">
           <legend>Edition folders</legend>
-          <p className="micro">
-            Another version of the same chapters (for example a colour edition). Each chapter is matched by
-            its number: a <code>ch1</code> folder, or <code>ch1.pdf</code>, <code>ch1.cbz</code> or <code>ch1.cbr</code>.
-            Files are only read, never changed.
-          </p>
-          {editions.length === 0 && <p className="micro">No edition folders added.</p>}
+          <p className="micro">Another version of the same chapters, for example in colour.</p>
           {editions.map((edition, index) => {
             const status = editionStatus[edition.path]
             return (
@@ -595,9 +589,6 @@ export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { ser
             >
               {addingEdition ? 'Choosing…' : 'Add edition folder…'}
             </button>
-            {editions.some((edition) => editionStatus[edition.path] && !editionStatus[edition.path].exists) && (
-              <span className="micro">Chapters without a matching file use the main chapter.</span>
-            )}
           </div>
         </fieldset>}
         {hasBackend() && !novel && (
@@ -754,7 +745,6 @@ export function AniListPickerDialog({ seriesId, open, onClose }: { seriesId: str
   return (
     <Modal open={open && !!series} onClose={onClose} labelledBy="anilist-picker-title" id="anilist-picker-dialog">
       <DialogHead id="anilist-picker-title" title={series ? `Choose AniList entry: ${series.title}` : 'Choose AniList entry'} onClose={onClose} />
-      <p className="dialog-note">Pick the entry that is this manga. Its synopsis, genres, authors and cover are used.</p>
       {message && <p className={busy ? 'micro' : 'dialog-error'} role="status" data-testid="anilist-picker-message">{message}</p>}
       <ul className="anilist-candidates" data-testid="anilist-candidates">
         {candidates.map((candidate) => (

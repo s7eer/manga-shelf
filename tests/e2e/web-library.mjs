@@ -111,7 +111,7 @@ const takeOff = async () => { await page.hover('.recent-entry:has-text("Silver B
 await takeOff()
 ok(await onHome('Silver Bravo') === 0, 'a work that was only read can be removed from Home')
 const told = page.locator('[data-testid=notice]:has-text("Silver Bravo")')
-ok(/“Silver Bravo” is off Home\. Your place in it is kept/.test(await told.textContent()), `and that is said: ${await told.textContent()}`)
+ok(/“Silver Bravo” is off Home/.test(await told.textContent()), `and that is said: ${await told.textContent()}`)
 await shot(page, 'web-library-off-home')
 await page.click('[data-testid=notice-action]:has-text("Undo")')
 await page.waitForSelector('.recent-entry:has-text("Silver Bravo")')

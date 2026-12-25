@@ -10,7 +10,8 @@ import { canOpenRar, tarToZip } from './archives/system-tar'
 import { isTarHeader, readTar } from './archives/tar-file'
 import { UnpackedChapters } from './archives/unpacked'
 import { epubPictures } from './novel/epub'
-import { readEntry, readZipDirectory, ZipError, type ZipEntry } from './zip'
+import { TORN_BYTES } from './picture-kind'
+import { openArchive, readEntry, readEntryHead, readZipDirectory, ZipError, type ZipEntry } from './zip'
 
 /**
  * Opens a comic archive of any kind and lists its files like those of a ZIP, so
@@ -124,6 +125,19 @@ function checkSize(pages: PackedFile[]): number {
   return total
 }
 
+const isBlank = (bytes: Buffer): boolean => bytes.every((byte) => byte === 0)
+/** The beginning of each page and the end of the file: a power cut leaves zeros from some point on, or in all of it. */
+async function isWholeCopy(path: string, pages: ZipEntry[]): Promise<boolean> {
+  const { handle, size } = await openArchive(path)
+  try {
+    if (isBlank(await readAt(handle, Math.max(0, size - TORN_BYTES), TORN_BYTES))) return false
+    for (const page of pages) if (page.size > 0 && (page.dataStart ?? 0) < size && isBlank(await readEntryHead(handle, size, page, 16))) return false
+    return true
+  } finally {
+    await handle.close()
+  }
+}
+
 /** Tells one version of a file from the next, like the page lists do. */
 async function stampOf(file: FileHandle): Promise<string> {
   const { size, mtimeMs } = await file.stat()
@@ -169,9 +183,10 @@ async function openRar(path: string, file: FileHandle, unpack: boolean): Promise
   }
   const total = checkSize(pages)
   const stamp = await stampOf(file)
-  if (!unpack && !(await unpacked().find(path, stamp))) return namesOnly(pages)
+  const isWhole = async (copy: string): Promise<boolean> => isWholeCopy(copy, await readZipDirectory(copy))
+  if (!unpack && !(await unpacked().find(path, stamp, isWhole))) return namesOnly(pages)
   const keep = neededFor(archive, pages)
-  const result = await unpacked().get(path, stamp, total, (target) => unpackRar(file, archive, keep, target))
+  const result = await unpacked().get(path, stamp, total, (target) => unpackRar(file, archive, keep, target), isWhole)
   const found = new Map((await readZipDirectory(result)).map((entry) => [entry.name, entry]))
   return {
     entries: pages.map((page) => {
@@ -230,19 +245,15 @@ async function openSevenZip(path: string, file: FileHandle, unpack: boolean): Pr
   checkSize(pages)
   const total = blocks.reduce((sum, block) => sum + unpackedSize(archive, block), 0)
   if (total > MAX_UNPACKED || blocks.some((block) => unpackedSize(archive, block) > MAX_BLOCK)) throw new ZipError(TOO_LARGE)
-  const stamp = await stampOf(file)
-  if (!unpack && !(await unpacked().find(path, stamp))) return namesOnly(pages)
-  const result = await unpacked().get(path, stamp, total, (target) => writeBlocks(file, archive, blocks, target))
-  const { size: written } = await fsp.stat(result)
   const starts = new Map<number, number>()
   blocks.reduce((at, block) => { starts.set(block, at); return at + unpackedSize(archive, block) }, 0)
-  return {
-    entries: pages.map((page) => {
-      const start = starts.get(page.block)! + page.offset
-      return start + page.size <= written ? lying(page, start, result) : lost(page)
-    }),
-    packed: false
-  }
+  const pagesIn = (copy: string): ZipEntry[] => pages.map((page) => lying(page, starts.get(page.block)! + page.offset, copy))
+  const stamp = await stampOf(file)
+  const isWhole = (copy: string): Promise<boolean> => isWholeCopy(copy, pagesIn(copy))
+  if (!unpack && !(await unpacked().find(path, stamp, isWhole))) return namesOnly(pages)
+  const result = await unpacked().get(path, stamp, total, (target) => writeBlocks(file, archive, blocks, target), isWhole)
+  const { size: written } = await fsp.stat(result)
+  return { entries: pagesIn(result).map((page) => (page.dataStart! + page.size <= written ? page : lost(page))), packed: false }
 }
 
 async function writeBlocks(file: FileHandle, archive: SevenZip, blocks: number[], target: string): Promise<void> {

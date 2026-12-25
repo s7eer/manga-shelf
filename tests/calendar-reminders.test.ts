@@ -4,37 +4,18 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { ReminderStore } from '../src/main/calendar/reminder-store'
-import { announcements, checkReminder, readReminder, type Arrival, type Reminder } from '../src/shared/calendar/reminders'
-import { addDays, type Day } from '../src/shared/calendar/days'
+import type { Arrival } from '../src/shared/calendar/arrivals'
+import { announcements, checkReminder, readReminder, type Reminder } from '../src/shared/calendar/reminders'
+import type { Day } from '../src/shared/calendar/days'
 import { whenOf, type When } from '../src/shared/calendar/when'
-import type { CalendarWork, PagesFacts } from '../src/shared/calendar/work'
+import type { PagesFacts } from '../src/shared/calendar/work'
+import { at, life, live, RIYADH, weekly, type Life } from './calendar-life'
 
-const RIYADH = 'Asia/Riyadh'
-const at = (time: string): number => Date.parse(`${time}:00+03:00`)
 const reminder: Reminder = { id: 30013, title: 'One Piece', cover: null, since: at('2026-12-24T14:00'), told: [] }
 const when = (change: Partial<When> = {}): When => ({
   state: 'day', sure: 'printed', at: at('2027-01-03T18:00'), day: '2027-01-03', or: null, there: '2027-01-04', place: { name: 'Weekly Shonen Jump', url: null }, source: null, text: '', short: '', last: null, updates: false, ...change
 })
 const check = (one: Reminder, fresh: When | null, now: string, arrivals: Arrival[] | null = null) => checkReminder(one, { whenAt: fresh && (() => fresh), askedAt: 0, arrivals }, at(now), RIYADH)
-
-/** A work and what the calendar knows of it, with the app's own rules for every moment. */
-interface Life { work: CalendarWork; pages: PagesFacts; askedAt?: number }
-const life = (change: Partial<CalendarWork>, days: Day[] | null = null, pages: PagesFacts = { issues: {}, own: {} }): Life => ({
-  work: { id: 999_999, title: 'A Work', romaji: null, native: '作品', names: [], country: 'JP', status: 'RELEASING', chapters: null, begins: '2020', cover: null, popularity: 1, page: '', ...change, updates: { url: null, entry: true, magazines: [], resting: false, askedAt: 0, days } }, pages
-})
-const weekly = (last: Day): Day[] => Array.from({ length: 8 }, (_, index) => addDays(last, -7 * index))
-/** The app is open at these times, and looks once a minute. What it tells, with the time. `lifeAt`: what is known then. */
-function live(one: Reminder, open: [from: string, to: string][], lifeAt: (now: number) => Life): { told: string[]; kept: Reminder } {
-  const told: string[] = []
-  let kept = one
-  for (const [from, to] of open) for (let now = at(from); now <= at(to); now += 60_000) {
-    const { work, pages, askedAt = 0 } = lifeAt(now)
-    const answer = checkReminder(kept, { whenAt: (moment) => whenOf(work, pages, moment, RIYADH), askedAt, arrivals: null }, now, RIYADH)
-    if (answer.due) told.push(`${new Date(now + 3 * 3_600_000).toISOString().slice(5, 16).replace('T', ' ')} ${answer.due.text}`)
-    kept = answer.kept
-  }
-  return { told, kept }
-}
 
 describe('a reminder', () => {
   it('keeps the day that is expected, and tells when it begins, once', () => {
@@ -44,8 +25,8 @@ describe('a reminder', () => {
     expect(check(first.kept, when(), '2026-12-25T14:00').kept).toBe(first.kept)
     expect(check(first.kept, when(), '2027-01-03T17:59').due).toBeNull()
     const told = check(first.kept, when(), '2027-01-03T18:00')
-    expect(told.due).toEqual({ id: 30013, title: 'One Piece', cover: null, text: 'Out today in Weekly Shonen Jump, if it took no break', today: true })
-    expect(told.kept).toEqual({ ...reminder, told: ['2027-01-03'] })
+    expect(told.due).toMatchObject({ id: 30013, title: 'One Piece', cover: null, text: 'Out today in Weekly Shonen Jump, if it took no break', today: true })
+    expect(told.kept).toEqual({ ...reminder, told: ['2027-01-03'], issue: '2027-01-03' })
     expect(check(told.kept, when(), '2027-01-03T18:01').due).toBeNull()
     // The next issue is another chapter.
     const later = check(told.kept, when({ at: at('2027-01-17T18:00'), day: '2027-01-17' }), '2027-01-04T10:00')
@@ -113,7 +94,7 @@ describe('a reminder', () => {
   it('tells of a new chapter where nobody names a day', () => {
     const open = when({ state: 'open', sure: null, at: null, day: null, place: null, last: '2027-01-06' })
     const told = check(reminder, open, '2027-01-07T10:00')
-    expect(told.due?.text).toBe('A new chapter is out. MangaUpdates noted it on 6 January')
+    expect(told.due?.text).toBe('A new chapter came out on 6 January')
     expect(check(told.kept, open, '2027-01-07T10:01').due).toBeNull()
     expect(check(reminder, { ...open, last: '2026-11-10' }, '2027-01-07T10:00').due).toBeNull()
   })
@@ -153,10 +134,10 @@ describe('a reminder, evening after evening', { timeout: 60_000 }, () => {
   const since: Reminder = { ...reminder, ...LOOKISM, since: at('2026-12-19T10:00') }
   const always: [string, string][] = [['2026-12-19T10:00', '2026-12-29T12:00']]
   it('tells of a chapter as soon as it is known to be out, early in the day or days before', () => {
-    expect(live(since, always, noted('2026-12-24', '2026-12-24T14:00')).told).toEqual(['12-24 14:00 A new chapter is out. MangaUpdates noted it today'])
-    expect(live(since, always, noted('2026-12-24', '2026-12-24T18:59')).told).toEqual(['12-24 18:59 A new chapter is out. MangaUpdates noted it today'])
-    expect(live(since, always, noted('2026-12-23', '2026-12-23T21:00')).told).toEqual(['12-23 21:00 A new chapter is out. MangaUpdates noted it today'])
-    expect(live(since, always, noted('2026-12-22', '2026-12-23T09:00')).told).toEqual(['12-23 09:00 A new chapter is out. MangaUpdates noted it on 22 December'])
+    expect(live(since, always, noted('2026-12-24', '2026-12-24T14:00')).told).toEqual(['12-24 14:00 A new chapter is out'])
+    expect(live(since, always, noted('2026-12-24', '2026-12-24T18:59')).told).toEqual(['12-24 18:59 A new chapter is out'])
+    expect(live(since, always, noted('2026-12-23', '2026-12-23T21:00')).told).toEqual(['12-23 21:00 A new chapter is out'])
+    expect(live(since, always, noted('2026-12-22', '2026-12-23T09:00')).told).toEqual(['12-23 09:00 A new chapter came out on 22 December'])
   })
   it('tells of it once when it was noted after its day had begun', () => {
     expect(live(since, always, noted('2026-12-24', '2026-12-24T21:00')).told).toEqual(['12-24 19:00 Probably out today'])
@@ -174,10 +155,10 @@ describe('a reminder, evening after evening', { timeout: 60_000 }, () => {
     const start = at('2026-12-26T10:00')
     const ask = (askedAt: number, isAsking: boolean, days: Day[]) => { const { work, pages } = life(LOOKISM, days); return checkReminder(kept, { whenAt: (moment) => whenOf(work, pages, moment, RIYADH), askedAt, isAsking, arrivals: null }, start, RIYADH) }
     // The app has just been opened: the answer is on its way.
-    expect(ask(at('2026-12-19T10:30'), true, weekly('2026-12-17'))).toEqual({ due: null, kept })
+    expect(ask(at('2026-12-19T10:30'), true, weekly('2026-12-17'))).toEqual({ due: null, kept, waits: true })
     // It took a break this week.
     expect(ask(start, false, weekly('2026-12-17'))).toMatchObject({ due: null, kept: { next: { day: '2026-12-31' } } })
-    expect(ask(start, false, weekly('2026-12-24')).due?.text).toBe('A new chapter is out. MangaUpdates noted it on 24 December')
+    expect(ask(start, false, weekly('2026-12-24')).due?.text).toBe('A new chapter came out on 24 December')
     // No answer comes: then what was expected is said as what it is.
     expect(ask(at('2026-12-19T10:30'), false, weekly('2026-12-17')).due?.text).toBe('Probably came out on Thursday 24 December')
   })
@@ -219,21 +200,27 @@ describe('the file they are kept in', () => {
   const work = { id: 30013, title: 'One Piece', cover: null }
 
   it('switches on and off, and is there after a new start', () => {
-    const store = new ReminderStore(folder, () => 1000)
-    expect(store.set(work, true)).toEqual([{ ...work, since: 1000, told: [] }])
+    const since = at('2026-12-24T14:00')
+    const store = new ReminderStore(folder, () => since)
+    expect(store.set(work, true)).toEqual([{ ...work, since, told: [] }])
     store.set(work, true)
     store.set({ id: 86848, title: 'Lookism', cover: null }, true)
     expect(new ReminderStore(folder).list().map(({ id }) => id)).toEqual([86848, 30013])
-    store.keep([{ ...work, since: 7000, told: ['2027-01-03'] }, { ...work, id: 5, since: 5, told: [] }])
+    store.keep([{ ...work, since: since + 7000, told: ['2027-01-03'] }, { ...work, id: 5, since, told: [] }])
     // What was told is kept; when it was switched on stays, and one that is switched off does not come back.
-    expect(new ReminderStore(folder).list()).toEqual([{ id: 86848, title: 'Lookism', cover: null, since: 1000, told: [] }, { ...work, since: 1000, told: ['2027-01-03'] }])
+    expect(new ReminderStore(folder).list()).toEqual([{ id: 86848, title: 'Lookism', cover: null, since, told: [] }, { ...work, since, told: ['2027-01-03'] }])
     expect(store.set(work, false).map(({ id }) => id)).toEqual([86848])
   })
   it('notes which chapter was out already when it was switched on, and puts a wrong clock right', () => {
-    const store = new ReminderStore(folder, () => 5000)
-    expect(store.set({ ...work, last: '2026-12-20' }, true)).toEqual([{ ...work, since: 5000, told: ['2026-12-20'] }])
-    store.keep([{ ...work, title: 'Another Name', since: 3000, told: [] }])
-    expect(new ReminderStore(folder).list()).toEqual([{ ...work, title: 'Another Name', since: 3000, told: [] }])
+    const [ahead, now] = [at('2029-12-23T10:00'), at('2026-12-24T14:00')]
+    const store = new ReminderStore(folder, () => ahead)
+    expect(store.set({ ...work, last: '2026-12-20' }, true)).toEqual([{ ...work, since: ahead, told: ['2026-12-20'] }])
+    store.keep([{ ...work, title: 'Another Name', since: now, told: [] }])
+    expect(new ReminderStore(folder).list()).toEqual([{ ...work, title: 'Another Name', since: now, told: [] }])
+    // Switched on while the battery of the PC was empty.
+    const early = new ReminderStore(folder, () => at('2020-01-01T03:00'))
+    early.set({ id: 86848, title: 'Lookism', cover: null }, true)
+    expect(early.keep([{ id: 86848, title: 'Lookism', cover: null, since: now, told: [] }])[0].since).toBe(now)
   })
   it('keeps what a later version wrote', () => {
     writeFileSync(file(), JSON.stringify({ version: 1, sound: 'bell', works: [{ ...work, since: 1000, told: [], colour: 'red' }, { shape: 'unknown' }] }))

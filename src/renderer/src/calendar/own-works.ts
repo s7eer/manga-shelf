@@ -19,37 +19,48 @@ export interface OwnWork {
   thumbnail: string | null
   /** On the shelf or followed. False = it was only opened once: a search finds it, "Yours" leaves it out. */
   kept: boolean
-  /** The site it is read on: there the chapter itself is what counts. */
+  /** The site it is read on. */
   site: { id: SourceId; url: string } | null
+  /** New chapters of it are looked for there: it is kept, and its page is still to be had. Then the chapter itself is what counts (placesOf). */
+  watched: boolean
   /** Its own page. */
   route: { name: 'shelf'; seriesId: string } | { name: 'source-manga'; sourceId: SourceId; url: string }
 }
 
 /**
- * The library and the followed works, without novels: those have no days, and the names of their manga. `named`: works
- * the library has no AniList entry for, and what a look at AniList found.
+ * The library and the followed works, without novels: those have no days, and the names of their manga. `named`: works the
+ * library has no AniList entry for, and what a look at AniList found. `isThere`: is this page of a site still to be had?
  */
-export function ownWorks(library: Pick<Library, 'series' | 'followed'>, named: ReadonlyMap<string, number | null> = new Map()): OwnWork[] {
+export function ownWorks(library: Pick<Library, 'series' | 'followed'>, named: ReadonlyMap<string, number | null> = new Map(), isThere: (site: SourceId, page: string) => boolean = () => true): OwnWork[] {
   const works = library.series.filter((series) => !isNovel(series)).map((series): OwnWork => {
     const { id, title, web } = series
     const kept = isShelved(series)
     return {
       key: id, title, names: namesOf(series), id: series.anilist?.id ?? named.get(id) ?? null, series, thumbnail: web?.thumbnail ?? null, kept, site: web ? { id: web.sourceId, url: web.url } : null,
+      watched: !!web && kept && isThere(web.sourceId, web.url),
       route: web && !kept ? { name: 'source-manga', sourceId: web.sourceId, url: web.url } : { name: 'shelf', seriesId: id }
     }
   })
   const pages = new Map(works.flatMap((work) => (work.site ? [[work.site.url, work] as const] : [])))
   for (const { url, sourceId, title, thumbnail, kind } of library.followed) {
     const known = pages.get(url)
-    if (known) { known.kept = true; continue }
+    if (known) { known.kept = true; known.watched = isThere(sourceId, url); continue }
     if (kind === 'novel') continue
     works.push({
       key: url, title, names: [title, nameFromUrl(url)].filter((name): name is string => !!name), id: named.get(url) ?? null, series: null,
-      thumbnail, kept: true, site: { id: sourceId, url }, route: { name: 'source-manga', sourceId, url }
+      thumbnail, kept: true, site: { id: sourceId, url }, watched: isThere(sourceId, url), route: { name: 'source-manga', sourceId, url }
     })
   }
   return works
 }
+
+/**
+ * The pages on sites where new chapters of this work are looked for. A bell waits for them, and the calendar says that it
+ * does: both ask here, so that neither promises what the other does not know. `page`: the one the bell was switched on
+ * with. It counts as long as nobody says that another work is read there.
+ */
+export const placesOf = (own: readonly OwnWork[], id: number, page?: string): OwnWork[] =>
+  own.filter((work) => work.watched && (work.id === id || (work.id === null && work.site!.url === page)))
 
 /** What the library itself knows of a work from AniList: enough for one that is finished, without asking anybody. */
 export const fromMetadata = (info: AniListMetadata): CalendarWork => ({
@@ -57,9 +68,21 @@ export const fromMetadata = (info: AniListMetadata): CalendarWork => ({
   begins: info.startYear ? String(info.startYear) : null, cover: info.coverUrl, popularity: 0, page: info.siteUrl
 })
 
-/** Works of the calendar by every name they have, for finding one of the person's own among them. */
-export function byName(works: readonly CalendarWork[]): Map<string, number> {
-  const names = new Map<string, number>()
-  for (const work of works) for (const name of allNames(work)) { const key = nameKey(name); if (key && !names.has(key)) names.set(key, work.id) }
+const byNames = new WeakMap<readonly CalendarWork[], Map<string, number>>()
+/** Works of the calendar by every name they have. Put together once for each list. */
+function byName(works: readonly CalendarWork[]): Map<string, number> {
+  let names = byNames.get(works)
+  if (!names) {
+    byNames.set(works, (names = new Map()))
+    for (const work of works) for (const name of allNames(work)) { const key = nameKey(name); if (key && !names.has(key)) names.set(key, work.id) }
+  }
   return names
+}
+/** The same works. Those the library has no number for get the one of the calendar's work that is called like them. */
+export function identified(works: readonly OwnWork[], known: readonly CalendarWork[]): OwnWork[] {
+  const names = byName(known)
+  return works.map((work) => {
+    const id = work.id ?? work.names.map((name) => names.get(nameKey(name))).find((found) => found !== undefined)
+    return id === undefined || id === work.id ? work : { ...work, id }
+  })
 }

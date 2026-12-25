@@ -172,48 +172,7 @@ img { display: block; }
 
 /* Fullscreen hides the app chrome. */
 .shell.is-fullscreen { padding: var(--s4) var(--s4) 0; }
-.shell.is-fullscreen .rail,
-.shell.is-fullscreen .footer { display: none; }
-
-/* Hide the footer under the reader so the pages get the space. */
-.shell:has(#reader) .footer { display: none; }
-
-/* First run: the empty-library hero explains the three steps. */
-.welcome-steps {
-  align-self: center;
-  list-style: none;
-  margin: 0 clamp(18px, 3.5vw, 44px) 0 auto;
-  padding: 0;
-  display: grid;
-  gap: var(--s3);
-  width: min(42%, 380px);
-}
-.welcome-steps li {
-  display: grid;
-  grid-template-columns: 34px 1fr;
-  gap: var(--s3);
-  align-items: start;
-  padding: var(--s3) var(--s4);
-  border: 1px solid var(--edge);
-  border-radius: var(--r-hold);
-  background: var(--shadow);
-}
-.welcome-steps b {
-  display: grid;
-  place-items: center;
-  width: 34px;
-  height: 34px;
-  border-radius: 50%;
-  background: var(--text);
-  color: var(--on-light);
-  font: 400 var(--t-name)/1 var(--display);
-}
-.welcome-steps span { color: var(--soft); font-size: var(--t-note); line-height: 1.4; }
-.welcome-steps strong { display: block; color: var(--text); font-size: var(--t-plate); margin-block-end: 2px; }
-@media (max-width: 780px) {
-  .hero-welcome { flex-direction: column; align-items: stretch; }
-  .welcome-steps { align-self: stretch; width: auto; margin: 0 clamp(18px, 3.5vw, 44px) var(--s5); }
-}
+.shell.is-fullscreen .rail { display: none; }
 
 /* Arabic and other right-to-left titles: no letter-spacing (it breaks joined letters),
    no uppercase, and a system font that has the glyphs. */
@@ -305,6 +264,8 @@ img { display: block; }
   display: grid;
   gap: var(--s2);
 }
+/* The end of a page can be scrolled clear of them. */
+.shell:has(> .app-notices):not(:has(#reader, #source-reader, #novel)) { padding-block-end: calc(var(--s7) * 3); }
 .app-notice {
   display: flex;
   flex-wrap: wrap;

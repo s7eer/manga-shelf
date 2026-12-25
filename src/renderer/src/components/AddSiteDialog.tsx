@@ -92,17 +92,17 @@ function AddSiteForm({ moving, onClose, onAdded }: { moving: SiteInfo | null; on
         <p className="dialog-note">
           {result.site!.recipe.search || result.site!.recipe.index
             ? `Search, chapters and ${result.novels ? 'their text' : 'pages'} all work.`
-            : `Chapters and ${result.novels ? 'their text' : 'pages'} work. This site has no search that Manga Shelf can use.`}
+            : `Chapters and ${result.novels ? 'their text' : 'pages'} work. It has no search.`}
         </p>
         {result.covers.length > 0 && <div className="site-covers" aria-hidden="true">{result.covers.map((cover) => <img key={cover.slice(-40)} src={cover} alt="" />)}</div>}
         {result.novels
-          ? <p className="site-quality" data-testid="site-novels">This is a site for <strong>novels</strong>. Its chapters are text and open in the reader for novels.</p>
+          ? <p className="site-quality" data-testid="site-novels">This is a site for <strong>novels</strong>.</p>
           : (
             <p className="site-quality" data-testid="site-quality">
-              Page quality: <strong>{qualityLabel(width)}</strong> ({width} pixels wide).{width < 1000 && ' Enhance in the reader makes these sharper.'}
+              Page quality: <strong>{qualityLabel(width)}</strong>
             </p>
           )}
-        {result.gaps && <p className="site-quality" data-testid="site-gaps">Some chapters are missing from its lists, so this site may be incomplete.</p>}
+        {result.gaps && <p className="site-quality" data-testid="site-gaps">Some chapters are missing from its lists.</p>}
         {!moving && (
           <label className="add-label">Name
             <input type="text" maxLength={60} dir="auto" value={name} data-testid="site-name" onChange={(event) => setName(event.target.value)} />
@@ -120,9 +120,7 @@ function AddSiteForm({ moving, onClose, onAdded }: { moving: SiteInfo | null; on
   const started = checking || Object.keys(steps).length > 0
   return (
     <form onSubmit={check}>
-      <p className="dialog-note">
-        {moving ? 'Paste where the site lives now. What you follow there stays.' : 'Paste its address. Manga Shelf checks that it can really read it.'}
-      </p>
+      {moving && <p className="dialog-note">What you follow there stays.</p>}
       <label className="add-label">Address
         <input type="text" inputMode="url" autoComplete="off" spellCheck={false} dir="ltr" autoFocus placeholder="https://" value={address}
           disabled={checking} data-testid="site-address" onChange={(event) => setAddress(event.target.value)} />

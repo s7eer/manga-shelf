@@ -10,7 +10,6 @@ import { clearMotion, DOOR, play, prefersReducedMotion, scrollBehavior } from '.
 import { LibraryView } from './views/LibraryView'
 import { CalendarView, fetchViews, NovelView, ReaderView, SeriesView, SettingsView, SourceMangaView, SourceReaderView, SourcesView } from './views/later'
 import { AddDialog, OnlineReviewDialog, AniListPickerDialog } from './components/Dialogs'
-import { BooksIcon } from './components/common'
 import { DownloadMatchDialog } from './components/DownloadMatchDialog'
 import { Rail } from './components/Rail'
 import { Notices } from './components/Notices'
@@ -208,10 +207,6 @@ export function App() {
           {view}
         </section>
       </main>
-      <footer className="footer">
-        <BooksIcon />
-        Reading straight from your folders &#8212; your files are never changed.
-      </footer>
       {(saveError || storageNotice || showUpdate) && (
         <div className="app-notices">
           {showUpdate && <UpdateBanner status={updateStatus} />}

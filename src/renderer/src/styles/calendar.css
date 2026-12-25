@@ -14,16 +14,16 @@ html:has(.cal) { scrollbar-gutter: stable; }
 .own-under { display: grid; grid-template-columns: var(--e) minmax(0, 1fr); padding-block-start: var(--s3); }
 .has-no-number > .own-under { grid-template-columns: minmax(0, 1fr); }
 .own-way { padding-inline-end: var(--s4); color: var(--muted); font-size: var(--t-small); line-height: 1.6; white-space: nowrap; }
-.own-name { display: block; overflow: hidden; width: 100%; padding: 0; background: none; border: 0; color: var(--text); font: 400 var(--t-name)/1.35 var(--display); text-align: start; text-overflow: ellipsis; white-space: nowrap; }
+.own-name { display: block; width: 100%; padding: 0; background: none; border: 0; color: var(--text); font: 400 var(--t-name)/1.35 var(--display); text-align: start; }
+/* As on Home, a long name takes a second line. */
+.own-name span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
 .own-name:hover { text-decoration: underline; text-underline-offset: 3px; }
 .own-name:dir(rtl) { font-weight: 700; }
 .own-words { min-width: 0; }
 .own-words > p { margin-block-start: 2px; color: var(--soft); font-size: var(--t-plate); line-height: 1.45; }
-/* A word of the sentence, or behind it. */
-.own-credit { color: inherit; font: inherit; text-decoration-color: var(--dim); }
-.own-credit:hover { color: var(--text); }
-.cal-note { display: flex; align-items: center; gap: var(--s2); }
-.cal-note svg { flex: none; }
+/* A sentence that leads to where it is known from. It looks like every other one. */
+.own-credit { color: inherit; font: inherit; text-align: start; text-decoration: none; }
+.own-credit:hover { color: var(--text); text-decoration: underline; text-decoration-color: var(--dim); }
 .cal-all { margin-block-start: var(--s5); }
 
 /* The switch that reminds: a bell on the corner of a picture, or a plate with words. White while it is on. */
@@ -73,8 +73,6 @@ html:has(.cal) { scrollbar-gutter: stable; }
 .best .cal-words h3 { margin-block: var(--s2) var(--s4); font-size: var(--t-date-large); line-height: 1.15; }
 .cal-words h3:dir(rtl) { font-weight: 700; line-height: 1.4; }
 .best .cal-when { margin: 0; color: var(--text); font: 600 var(--t-name)/1.45 var(--font); }
-.cal-origin { max-width: 62ch; margin-block-start: var(--s2); }
-.best .cal-origin p { margin: 0; font-size: var(--t-plate); line-height: 1.55; }
 .cal-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3) var(--s4); margin-block: var(--s5) var(--s3); }
 .best .cal-words > .micro { margin: 0; }
 .date-number { flex: none; display: grid; justify-items: start; gap: var(--s4); align-self: center; padding-inline-end: var(--s4); }
@@ -86,9 +84,9 @@ html:has(.cal) { scrollbar-gutter: stable; }
 .cal-best + .micro { margin-block-start: var(--s4); }
 .cal-best + .micro + .section { margin-block-start: var(--s5); }
 
-/* ---------- Where it is known from ---------- */
-:is(.cal-origin, .cal-origins) .link-button { display: inline; min-height: 0; padding: 0; color: inherit; font: inherit; text-align: start; text-decoration-color: var(--dim); }
-:is(.cal-origin, .cal-origins) .link-button:hover { color: var(--text); }
+/* ---------- How fresh it is ---------- */
+.cal-origins .link-button { display: inline; min-height: 0; padding: 0; color: inherit; font: inherit; text-align: start; text-decoration-color: var(--dim); }
+.cal-origins .link-button:hover { color: var(--text); }
 .cal-origins { display: grid; gap: var(--s1); margin-block-start: var(--s7); }
 .cal-origins [role="status"] .link-button { color: var(--text); }
 

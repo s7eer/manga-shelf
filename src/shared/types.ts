@@ -545,6 +545,7 @@ export interface MangaShelfApi extends SourceApi, SiteApi, CalendarApi {
   saveThumbnail(name: string, bytes: Uint8Array): Promise<string>
   setFullscreen(on: boolean): Promise<boolean>
   onFullscreenChange(listener: (on: boolean) => void): () => void
+  onMinimizedChange(listener: (minimized: boolean) => void): () => void
   getSettings(): Promise<AppSettings>
   setGpuAcceleration(on: boolean): Promise<AppSettings>
   /** Whether light mode is on, answered at once: the window asks before it draws anything. */

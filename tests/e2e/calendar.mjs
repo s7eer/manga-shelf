@@ -2,7 +2,7 @@
 // nobody answers. AniList, MangaUpdates and the magazines are played by a server here.
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { addDays, hereFrom, NEXT_ISSUE, OWN_DAY, SHOP_DAY, startFakeCalendar, tokyoToday } from './fake-calendar.mjs'
+import { addDays, hereFrom, LAST_ISSUE, localDay, NEXT_ISSUE, OWN_DAY, SHOP_DAY, startFakeCalendar, tokyoToday } from './fake-calendar.mjs'
 import { makePng, makeZip } from './fixtures.mjs'
 import { launchApp, ROOT, shot } from './harness.mjs'
 
@@ -22,6 +22,7 @@ const make = (id, title, more = {}) => {
 const series = [
   make('voyage', 'Grand Voyage', { aliases: ['الرحلة الكبرى'], ...about(30013, 'Grand Voyage', 'RELEASING') }),
   make('curse', 'Curse School', about(101517, 'Curse School', 'FINISHED', 271)),
+  make('copper', 'Copper Machine', about(120980, 'Copper Machine', 'RELEASING')),
   make('stranger', 'Nobody Knows It')
 ]
 const library = (news = []) => ({ version: 1, series, progress: { voyage: { chapterKey: '1', page: 2, variant: null, updatedAt: now - HOUR } }, read: {}, bookmarks: {}, readerPrefs: { mode: 'spread', fit: 'height', zoom: 1 }, followed: [], news, generation: 1, seriesCount: series.length })
@@ -49,7 +50,6 @@ const day = (iso) => page.locator(`[data-testid=cal-day][data-day="${iso}"]`)
 const reminders = () => JSON.parse(readFileSync(join(DATA, 'reminders.json'), 'utf8')).works
 const inWords = (iso) => new Date(`${iso}T12:00:00`).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' }).replace(',', '')
 const nextHere = hereFrom(NEXT_ISSUE)
-const localDay = (time) => { const at = new Date(time); return `${at.getFullYear()}-${String(at.getMonth() + 1).padStart(2, '0')}-${String(at.getDate()).padStart(2, '0')}` }
 
 /* ---------- the page ---------- */
 await start()
@@ -59,8 +59,12 @@ ok((await page.locator('.rail-nav .rail-label').allTextContents()).join(' ') ===
 await open()
 ok(await settled(), 'the famous works and their days come by themselves')
 ok(await until(async () => (await own('Grand Voyage').textContent()).includes(`${inWords(nextHere)}, in Weekly Shonen Jump, if it takes no break`)), `a day an official page prints, on this clock: ${await own('Grand Voyage').locator('[data-testid=own-when]').textContent()}`)
-ok(/^No fixed day\. MangaUpdates last noted a chapter on \d+ \w+( \d{4})?$/.test(await own('Black Sword').locator('[data-testid=own-when]').textContent()), 'a work that comes seldom gets no day, but the one of the chapter that was noted last')
-ok(await page.locator('[data-testid=own-work]').count() === 2, 'finished works and strangers are not among yours')
+ok(/^No fixed day\. Last translated on \d+ \w+( \d{4})?$/.test(await own('Black Sword').locator('[data-testid=own-when]').textContent()), 'a work that comes seldom gets no day, but the one of the chapter that was noted last')
+ok(await page.locator('[data-testid=own-work]').count() === 3, 'finished works and strangers are not among yours')
+/** What stands in a number: the picture one looks through it into, or nothing but its own white. */
+const inkOf = (title) => own(title).locator('.pic-no').evaluate((one) => { const { backgroundImage, color } = getComputedStyle(one); return { isPicture: backgroundImage.includes('url('), isClear: color === 'rgba(0, 0, 0, 0)' } })
+ok(await until(async () => (await inkOf('Copper Machine')).isPicture) && (await inkOf('Copper Machine')).isClear, `on the day itself one looks through its number into the picture: ${await own('Copper Machine').locator('[data-testid=own-when]').textContent()}`)
+ok(!(await inkOf('Grand Voyage')).isPicture && !(await inkOf('Grand Voyage')).isClear, 'a day that lies ahead is white')
 const days = await page.locator('[data-testid=cal-day]').evaluateAll((rows) => rows.map((row) => row.dataset.day))
 ok(days[0] === localDay(now) && days.length > 2 && [...days].sort().join() === days.join(), `the days stand in order, today first (${days.join(' ')})`)
 ok((await day(nextHere).locator('.work-name').allTextContents()).join() === 'Grand Voyage,Sword Bee' && await day(nextHere).locator('.mark').first().textContent() === 'Yours', 'on one day the own work stands first')
@@ -69,9 +73,9 @@ ok((await day(weekday).textContent()).includes('Its day on Shonen Jump+, perhaps
 const card = (title) => page.locator('[data-testid=cal-card]', { hasText: title })
 ok(await day(hereFrom(OWN_DAY)).count() === 1 && (await day(hereFrom(OWN_DAY)).textContent()).includes('On Shonen Jump+') && await card('Family Mission').count() === 1, `the page of a work prints its next day itself: ${(await card('Family Mission').textContent()).trim()}`)
 const likely = page.locator('[data-testid=cal-card]', { hasText: 'Tall Boys' })
-ok((await likely.textContent()).includes('Probably: it comes every week'), 'where only past chapters speak it says probably')
-ok((await day(hereFrom(SHOP_DAY)).textContent()).includes('In Weekly Shonen Magazine, says Fujisan') && (await page.locator('[data-testid=cal-silent]').getAttribute('title')).includes('Weekly Shonen Magazine'), 'a page that was rebuilt costs only its own days: the shop stands in, and is named')
-ok((await text('.cal-origins')).includes('it is from the magazine shop Fujisan'), 'the foot of the page names the shop too')
+ok((await likely.textContent()).includes('Probably'), 'where only past chapters speak it says probably')
+ok((await day(hereFrom(SHOP_DAY)).textContent()).includes('In Weekly Shonen Magazine') && (await page.locator('[data-testid=cal-silent]').getAttribute('title')).includes('Weekly Shonen Magazine'), 'a page that was rebuilt costs only its own days: the shop stands in')
+ok(!/AniList|MangaUpdates|Fujisan/.test(await text('.cal-origins')), 'the foot of the page says how fresh it is and names no sources: Settings does')
 ok(await page.locator('[data-testid=cal-card]', { hasText: 'Reader of Worlds' }).count() === 0, 'a famous work without a day is left out, not given one')
 ok((await page.locator('[data-testid=cal-card]', { hasText: 'Ninja Returns' }).textContent()).includes(`Begins in ${new Date().getFullYear() + 1}`), 'new works that have not begun are named with their year')
 await shot(page, 'calendar')
@@ -83,7 +87,7 @@ await page.click('[data-back]')
 await page.waitForSelector('#calendar-title')
 await page.locator('[data-testid=cal-card] .work', { hasText: 'Sword Bee' }).click()
 await page.waitForSelector('#calendar-work[open]')
-ok(await text('#calendar-work [data-testid=cal-when]') === `${inWords(nextHere)}, in Weekly Shonen Jump, if it takes no break` && (await text('#calendar-work')).includes('the page of Weekly Shonen Jump'), 'any other shows its sentence and where it is known from')
+ok(await text('#calendar-work [data-testid=cal-when]') === `${inWords(nextHere)}, in Weekly Shonen Jump, if it takes no break` && !/the page of|Fujisan|stands on/.test(await text('#calendar-work')), 'any other shows its sentence, and no word about where it is known from')
 ok(await page.evaluate(() => document.activeElement?.getAttribute('data-testid')) === 'find-on-sites', 'the next press is the way to read it, and not a link to a Japanese page')
 await shot(page, 'calendar-work')
 await page.click('[data-testid=find-on-sites]')
@@ -97,12 +101,13 @@ ok(await until(async () => await text('#cal-work-title') === 'Grand Voyage'), 'a
 await page.fill('#calendar-search', 'curse')
 ok(await until(async () => await text('[data-testid=cal-when]') === 'Finished, 271 chapters'), 'a finished one says so')
 await page.fill('#calendar-search', 'nobody')
-ok(await until(async () => await text('#cal-work-title') === 'Nobody Knows It') && (await text('[data-testid=cal-when]')).includes('AniList does not know this work'), 'and one AniList does not know, too')
+ok(await until(async () => await text('#cal-work-title') === 'Nobody Knows It') && await text('[data-testid=cal-when]') === 'No day is known', 'and one AniList does not know, too')
 ok(fake.state.asked.length === before, 'all that without asking anybody')
 await page.fill('#calendar-search', 'hunt and hunt')
 await page.keyboard.press('Enter')
 ok(await until(async () => await text('#cal-work-title') === 'Hunt and Hunt' && await text('[data-testid=cal-when]') === 'On a break'), 'Enter asks AniList for the others: one on a break')
 await page.fill('#calendar-search', 'zzzzz')
+ok(await until(async () => (await text('[data-testid=cal-nothing]')).startsWith('Nothing here is called “zzzzz”')), 'while typing it only says what it looked through')
 await page.keyboard.press('Enter')
 ok(await until(async () => (await text('[data-testid=cal-nothing]')).startsWith('Nothing was found for “zzzzz”')), 'a search that finds nothing says so')
 await page.fill('#calendar-search', 'stele alchemist')
@@ -136,9 +141,9 @@ ok(await until(() => reminders().length === 2 && reminders().find(({ id }) => id
 await app.close()
 // The day of one work passed while the app was closed, and of the other a chapter was found on its site.
 const kept = JSON.parse(readFileSync(join(DATA, 'reminders.json'), 'utf8'))
-const goneDay = localDay(now - 2 * DAY)
+const goneDay = hereFrom(LAST_ISSUE)
 for (const one of kept.works) one.since = now - 9 * DAY
-kept.works.find(({ id }) => id === 30013).next = { at: now - 2 * DAY, day: goneDay, sure: 'printed', place: 'Weekly Shonen Jump' }
+kept.works.find(({ id }) => id === 30013).next = { at: Date.parse(`${LAST_ISSUE}T00:00:00+09:00`), day: goneDay, sure: 'printed', place: 'Weekly Shonen Jump' }
 writeFileSync(join(DATA, 'reminders.json'), JSON.stringify(kept))
 fake.state.asked.length = 0
 await start()
@@ -153,6 +158,34 @@ await open()
 await settled()
 ok(await own('Grand Voyage').locator('[data-testid=remind]').getAttribute('aria-checked') === 'true', 'the switch is still on')
 ok(!fake.state.asked.some((one) => one.includes('shonenjump')), 'and the pages are not asked a second time on one day')
+await page.click('#home')
+await page.waitForSelector('#hero-coming')
+/** What is wrong with the line of Home on the longest day, with the longest sentence there is. */
+const wrongWithLine = () => page.evaluate(() => {
+  const [day, words, title, resume, book] = ['.lead-day', '#hero-coming', '#hero-title', '#resume', '.hero-book, .hero-cover'].map((one) => document.querySelector(one))
+  const box = (one) => one.getBoundingClientRect()
+  day.querySelector('b').textContent = 'Wednesday'
+  ;[...day.querySelectorAll('b')].at(-1).nextSibling.textContent = ' 30 September'
+  words.textContent = 'New chapter on Wednesday 30 September or a week later'
+  const range = document.createRange()
+  range.selectNodeContents(words)
+  const text = box(range), { fontSize, lineHeight } = getComputedStyle(title), stood = [box(title).top, box(resume).top].join()
+  const letters = box(title).top + (parseFloat(lineHeight) - parseFloat(fontSize) * 0.734) / 2
+  words.style.display = 'none'
+  const isStill = [box(title).top, box(resume).top].join() === stood
+  words.style.display = ''
+  return Object.entries({
+    'in several rows': new Set([...range.getClientRects()].map(({ top }) => Math.round(top))).size > 1, 'out of the window': text.top < 0, cut: words.scrollWidth > words.clientWidth,
+    'over the name': text.bottom > letters, 'over the book': text.right > box(book).left, 'moves the page when it comes': !isStill
+  }).flatMap(([what, isSo]) => (isSo ? [`${what} at ${innerWidth}`] : []))
+})
+const wrong = []
+for (const size of [[870, 640], [1000, 700], [1366, 728], [1680, 1000], [1920, 1040]]) {
+  await app.evaluate(({ BrowserWindow }, [wide, high]) => BrowserWindow.getAllWindows()[0].setContentSize(wide, high), size)
+  await page.waitForTimeout(500)
+  wrong.push(...await wrongWithLine())
+}
+ok(!wrong.length, `the line can be read in windows of every width ${wrong.join(', ')}`)
 await app.close()
 await start()
 await page.waitForTimeout(8000)
@@ -187,14 +220,15 @@ ok(await until(async () => (await text('[data-testid=cal-search-status]')).start
 await app.close()
 rmSync(join(DATA, 'calendar.json'))
 await start(); await open()
-ok(await until(async () => (await text('[data-testid=cal-empty]')).startsWith('Nothing could be read yet')), 'on the first day without a connection it explains itself')
+ok(await until(async () => (await text('[data-testid=cal-empty]')).startsWith('The famous works could not be read yet')), 'on the first day without a connection it explains itself')
+ok(/usual day of Weekly Shonen Jump/.test(await own('Grand Voyage').locator('[data-testid=own-when]').textContent()) && await page.locator('[data-testid=cal-day]').count() > 0, `and works of the library have their usual day all the same: ${await own('Grand Voyage').locator('[data-testid=own-when]').textContent()}`)
 await app.close()
 
 /* ---------- looking up is switched off ---------- */
 fake.state.offline = false; fake.state.asked.length = 0
 settings(false)
 await start(); await open()
-ok(await until(async () => (await text('[data-testid=cal-empty]')).startsWith('The calendar asks for nothing by itself')) && fake.state.asked.length === 0, 'with "Look up new series online" off it asks nobody')
+ok(await until(async () => (await text('[data-testid=cal-empty]')).startsWith('“Look up new series online” is off')) && fake.state.asked.length === 0, 'with "Look up new series online" off it asks nobody')
 await page.click('[data-testid=look-now]')
 ok(await until(() => page.locator('[data-testid=cal-day]').count()), 'until somebody presses the button')
 ok(errors.length === 0, `no errors in the window ${errors.join(' | ')}`)

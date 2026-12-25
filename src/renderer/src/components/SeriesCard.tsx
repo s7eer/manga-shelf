@@ -4,6 +4,7 @@
  */
 import { memo, useRef, useState } from 'react'
 import { KIND_WORD, readsAsStrip } from '../../../shared/kinds'
+import { believable } from '../../../shared/last-read'
 import { nextUp, nextUpWords } from '../../../shared/next-up'
 import { coverShape, dayOf } from '../home/day-page'
 import { usePageInside } from '../home/page-inside'
@@ -64,7 +65,8 @@ const SMALL = 0.62
 export const SeriesCard = memo(function SeriesCard({ work, near, showKind, site, missing, now }: Props) {
   const { navigate } = useNav()
   const { library } = useLibrary()
-  const { series, news, along, readAt } = work
+  const { series, news, along } = work
+  const readAt = believable(work.readAt, now)
   const [shape, setShape] = useState(() => shapes.get(series.id) ?? 0.68)
   const [page, reach] = usePageInside(series)
   const next = nextUp(series, library.progress[series.id], readSet(library, series.id))

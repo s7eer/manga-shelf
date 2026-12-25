@@ -4,11 +4,11 @@ import { ARABIC_NAMES } from '../../../shared/calendar/arabic-names'
 import { addDays, dayHere, daysBetween, type Day } from '../../../shared/calendar/days'
 import type { Reminder } from '../../../shared/calendar/reminders'
 import { whenOf, type When } from '../../../shared/calendar/when'
-import { allNames, type CalendarWork } from '../../../shared/calendar/work'
+import { allNames, NO_PAGES, type CalendarWork, type PagesFacts } from '../../../shared/calendar/work'
 import { KIND_WORD, kindFromCountry } from '../../../shared/kinds'
 import { foldName } from '../../../shared/typed-name'
 import { findWorks } from '../library/find-works'
-import type { OwnWork } from './own-works'
+import { placesOf, type OwnWork } from './own-works'
 
 export interface Entry {
   key: string
@@ -17,6 +17,8 @@ export interface Entry {
   work: CalendarWork | null
   when: When | null
   own: OwnWork | null
+  /** The page on a site its new chapters are looked for on: then its bell waits for them there. Null = the bell goes by the day. */
+  site: string | null
 }
 
 /** New works that fewer people wait for are strangers to nearly everybody. */
@@ -26,8 +28,8 @@ export const DAYS = 14
 /** Own works that stand as pictures before the rest folds behind "Show all". */
 const MOST_TILES = 6
 
-const entryOf = (work: CalendarWork, own: OwnWork | null, snapshot: CalendarSnapshot, now: number, zone?: string): Entry =>
-  ({ key: `${work.id}`, title: own?.title ?? work.title, work, when: whenOf(work, snapshot.pages, now, zone), own })
+const entryOf = (work: CalendarWork, is: OwnWork | null, own: readonly OwnWork[], pages: PagesFacts, now: number, zone?: string): Entry =>
+  ({ key: `${work.id}`, title: is?.title ?? work.title, work, when: whenOf(work, pages, now, zone), own: is, site: placesOf(own, work.id)[0]?.site?.url ?? null })
 
 /** The person's works first: kept ones, and the one that is read on if there are two of one work. */
 function ownById(own: readonly OwnWork[]): Map<number, OwnWork> {
@@ -63,7 +65,7 @@ export function calendarPage(snapshot: CalendarSnapshot, own: readonly OwnWork[]
   const bells = new Map(reminders.map((reminder) => [reminder.id, reminder]))
   const works = new Map([...reminders.map(fromReminder), ...snapshot.works].map((work) => [work.id, work]))
   const mine = ownById(own.filter(({ kept }) => kept))
-  const entries = [...new Set([...mine.keys(), ...bells.keys(), ...snapshot.famous])].flatMap((id) => { const work = works.get(id); return work ? [entryOf(work, mine.get(id) ?? null, snapshot, now, zone)] : [] })
+  const entries = [...new Set([...mine.keys(), ...bells.keys(), ...snapshot.famous])].flatMap((id) => { const work = works.get(id); return work ? [entryOf(work, mine.get(id) ?? null, own, snapshot.pages, now, zone)] : [] })
   // A bell that stands nowhere could never be switched off, so it also keeps the place of a work that is finished by now.
   const yours = entries.filter(({ own: is, work, when }) => bells.has(work!.id) || (is && ORDER[when!.state] < 5))
     .sort((a, b) => ORDER[a.when!.state] - ORDER[b.when!.state] || (a.when!.at ?? 0) - (b.when!.at ?? 0) || b.work!.popularity - a.work!.popularity)
@@ -76,7 +78,7 @@ export function calendarPage(snapshot: CalendarSnapshot, own: readonly OwnWork[]
   return {
     yours, days: [...days].map(([day, list]) => ({ day, entries: list })), later: dated.filter(({ when }) => when!.day! >= end),
     // One without so much as a year may never come.
-    coming: snapshot.coming.flatMap((id) => { const work = works.get(id); return work ? [entryOf(work, mine.get(id) ?? null, snapshot, now, zone)] : [] }).filter(({ work, when }) => work!.popularity >= AWAITED && when!.state === 'ahead' && when!.short !== when!.text)
+    coming: snapshot.coming.flatMap((id) => { const work = works.get(id); return work ? [entryOf(work, mine.get(id) ?? null, own, snapshot.pages, now, zone)] : [] }).filter(({ work, when }) => work!.popularity >= AWAITED && when!.state === 'ahead' && when!.short !== when!.text)
   }
 }
 
@@ -114,16 +116,15 @@ export interface SearchedIn {
 /** What answers a search: the person's works by all their names, whatever letters they are typed in, and the works the calendar knows. */
 export function searchCalendar(words: string, { snapshot, own, library, known, found }: SearchedIn, now: number, zone?: string): Entry[] {
   if (!foldName(words)) return []
-  const pages = snapshot ?? { works: [], pages: { issues: {}, own: {} } }
-  const works = new Map([...known, ...pages.works].map((work) => [work.id, work]))
+  const works = new Map([...known, ...snapshot?.works ?? []].map((work) => [work.id, work]))
   const mine = ownById(own)
-  const say = (work: CalendarWork, is: OwnWork | null): Entry => entryOf(work, is, pages as CalendarSnapshot, now, zone)
+  const say = (work: CalendarWork, is: OwnWork | null): Entry => entryOf(work, is, own, snapshot?.pages ?? NO_PAGES, now, zone)
   const seen = new Set<number>()
   const entries: Entry[] = []
   for (const one of own) {
     if (one.id !== null) { if (seen.has(one.id) || mine.get(one.id) !== one) continue; seen.add(one.id) }
     const work = (one.id !== null ? works.get(one.id) : null) ?? library(one)
-    entries.push(work ? say(work, one) : { key: one.key, title: one.title, work: null, when: null, own: one })
+    entries.push(work ? say(work, one) : { key: one.key, title: one.title, work: null, when: null, own: one, site: null })
   }
   // Of two that answer equally well the more famous one is meant.
   for (const work of [...works.values()].sort((a, b) => b.popularity - a.popularity)) if (!seen.has(work.id)) { seen.add(work.id); entries.push(say(work, null)) }

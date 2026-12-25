@@ -1,5 +1,5 @@
 /**
- * When a work's next chapter comes, in ONE plain sentence, with where that is known from and how sure it is. Pure.
+ * When a work's next chapter comes, in ONE plain sentence that says how sure it is. Pure.
  *
  * The surest first: a day the work's own site prints, the weekday a web magazine gives the work, the day an official page
  * prints for its magazine, the day a shop has for the issue, the usual day of the magazine, the rhythm of its past
@@ -12,7 +12,6 @@ import { magazineById, magazinesNamed, usualGap, type IssueRead, type Magazine }
 import { PAGES } from './pages'
 import { nativeKey } from './page-words'
 import { expectedAfter, isTooSeldom, leastGap, paceOf, usualBetween } from './rhythm'
-import { SHOP } from './shop'
 import { issueOf, magazinePage, ownFactsOf, type Source } from './sources'
 import type { CalendarWork, PagesFacts } from './work'
 
@@ -110,7 +109,7 @@ export function whenOf(work: CalendarWork, pages: PagesFacts, now: number, zone?
   const days = work.updates?.days ?? []
   const last = days[0] && daysBetween(days[0], today) <= LAST_COUNTS_DAYS ? days[0] : null
   // Not "the newest chapter": the work itself may be further than its translation.
-  const noted = last ? `MangaUpdates last noted a chapter on ${dateWords(last, today)}` : ''
+  const noted = last ? `Last translated on ${dateWords(last, today)}` : ''
   const without = (state: NoDay, text: string, updates = false): When =>
     ({ state, sure: null, at: null, day: null, or: null, there: null, place: null, source: null, text, short: text, last, updates })
 
@@ -169,19 +168,19 @@ export function whenOf(work: CalendarWork, pages: PagesFacts, now: number, zone?
   if (missing) return without('resting', `Not in ${place!.name} since ${dateWords(missing, today)}`)
   // Also by days of years ago: they say nothing about when it came last, but that it never came in every issue.
   const seldom = from && (from.seldom || (!KNOWN_WORKS[work.id] && !!rhythm && isTooSeldom(days, usualGap(rhythm))))
-  const next = from && !seldom ? issueOf(from.magazine, pages, now, zone) : null
+  const missed = from && key ? missedBy(key, pages.issues[from.magazine.id], now) : null
+  const next = from && !seldom ? issueOf(from.magazine, missed ? withoutIssue(pages, from.magazine) : pages, now, zone, !!missed) : null
   if (next) {
     return inJapan(next.day, next.fromShop ? 'shop' : next.printed ? 'printed' : 'usual', next.source, (day, out) => {
-      const rest = `if it ${out ? 'took' : 'takes'} no break`
-      if (next.fromShop) return { text: `${day}, in ${place!.name} according to the shop ${SHOP.name}, ${rest}`, short: `In ${place!.name}, says ${SHOP.name}` }
-      if (next.printed) return { text: `${day}, in ${place!.name}, ${rest}`, short: `In ${place!.name}` }
+      const rest = `if it ${out ? 'took' : 'takes'} no break${missed ? `. It was not in the issue of ${dateWords(dayHere(startInTokyo(missed), zone), today)}` : ''}`
+      if (next.fromShop || next.printed) return { text: `${day}, in ${place!.name}, ${rest}`, short: `In ${place!.name}` }
       // Nobody knows whether it came today or comes in a week.
       if (next.orLater) return { text: `${out ? 'Today' : day} or a week later, the usual day of ${place!.name}`, short: `Usual day of ${place!.name}, or a week later` }
       return { text: `${day}, the usual day of ${place!.name}, ${rest}`, short: `Usual day of ${place!.name}` }
     }, { or: next.orLater })
   }
   // Its magazine has a usual day, and that is a holiday there, now or a few days ago. Translations go by the magazine, so they know no better.
-  if (from && !seldom && rhythm) return { ...without('open', `No day known yet: the usual day of ${place!.name} falls on a day when no magazines come out in Japan`), place }
+  if (from && !seldom && rhythm) return { ...without('open', 'No day known yet'), place }
 
   // 4. The rhythm of its past chapters.
   const expected = expectedAfter(days, today)
@@ -189,11 +188,10 @@ export function whenOf(work: CalendarWork, pages: PagesFacts, now: number, zone?
     const at = morningInAmerica(expected.day)
     const day = dayHere(at, zone)
     const or = expected.or ? dayHere(morningInAmerica(expected.or), zone) : null
-    const why = expected.every === 'week' ? 'it comes every week' : 'it comes every week or two'
     return {
       state: 'day', sure: 'likely', at, day, or, there: null, place, source: null, last, updates: true,
-      text: `Probably ${lowerDay(day, today)}${or ? ', or a week later' : `: ${why}`}`,
-      short: or ? 'Probably, or a week later' : `Probably: ${why}`
+      text: `Probably ${lowerDay(day, today)}${or ? ', or a week later' : ''}`,
+      short: or ? 'Probably, or a week later' : 'Probably'
     }
   }
   if (!work.updates?.days && !from?.seldom) return without('unasked', 'Not looked up yet')
@@ -221,6 +219,17 @@ function lowerDay(day: Day, today: Day): string {
   const words = dayWords(day, today)
   return words === 'Today' || words === 'Tomorrow' ? lower(words) : words
 }
+
+/**
+ * The issue on sale, when its page says that this work is not in it. Only while the next one, which stands on the same page, is
+ * still to come: of the issue after that the page has said nothing yet.
+ */
+function missedBy(key: string, read: IssueRead | undefined, now: number): Day | null {
+  if (!read?.issue || !read.next || !read.absent?.some((name) => nativeKey(name) === key)) return null
+  return startInTokyo(read.issue) <= now && startInTokyo(read.next) > now ? read.issue : null
+}
+/** What was read, but for the issue on sale: on its first day it would be the next chapter's. */
+const withoutIssue = (pages: PagesFacts, { id }: Magazine): PagesFacts => ({ ...pages, issues: { ...pages.issues, [id]: { ...pages.issues[id], issue: undefined } } })
 
 /** Some pages list when each work was in the magazine last. One that was away for two issues and more has no day now. */
 function isMissing(last: Day | undefined, pages: PagesFacts, magazine: Magazine): Day | null {

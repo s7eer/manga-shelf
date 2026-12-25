@@ -69,7 +69,7 @@ export const novelShortcuts = (rtl: boolean): Group[] => [
   }
 ]
 
-export const NOVEL_MOUSE = 'The mouse: a press on the text shows or hides the bars, or reads aloud from there. Ctrl with the wheel changes the letters, and the back button leaves the reader.'
+export const NOVEL_MOUSE = 'Mouse: a press on the text shows or hides the bars, Ctrl with the wheel changes the letter size.'
 
 /** Ignored while a dialog is open or a text field has focus, like the keys of the other readers. */
 export function useNovelKeys(actions: NovelKeyActions): void {

@@ -1,5 +1,6 @@
-import { mkdirSync, promises as fsp, readdirSync } from 'node:fs'
+import { mkdirSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
+import { writeFlushed } from './flushed'
 
 const NAME = /^[A-Za-z0-9_.-]+\.webp$/
 const MAX_BYTES = 8 * 1024 * 1024
@@ -23,14 +24,7 @@ export class ThumbnailStore {
     if (!(bytes instanceof Uint8Array) || bytes.byteLength === 0 || bytes.byteLength > MAX_BYTES) {
       throw new Error('Invalid thumbnail data')
     }
-    const target = join(this.directory, name)
-    const temp = `${target}.${process.pid}.tmp`
-    try {
-      await fsp.writeFile(temp, bytes)
-      await fsp.rename(temp, target)
-    } finally {
-      await fsp.unlink(temp).catch(() => {})
-    }
+    await writeFlushed(join(this.directory, name), bytes)
     return `manga://thumb/${name}`
   }
 }

@@ -71,24 +71,26 @@ export function isDayDue(stored: Stored<{ next?: string | null }> | undefined, n
 /** The day of a moment where MangaUpdates counts. */
 const listDay = (moment: number): string => new Date(moment - 8 * HOUR).toISOString().slice(0, 10)
 
-export function areDaysDue(stored: StoredUpdates, now: number, often: boolean): boolean {
+/** `often`: every day, or as often as it may be asked. */
+export function areDaysDue(stored: StoredUpdates, now: number, often: boolean | 'always'): boolean {
   const age = now - stored.daysAt
   if (!stored.daysAt || age < 0) return true
   if (age < LEAST) return false
   // The day that was expected has come since: did the chapter?
   const expected = expectedAfter(stored.days, listDay(stored.daysAt))
   if (expected && morningInAmerica(expected.day) + 3 * HOUR <= now && morningInAmerica(expected.day) > stored.daysAt - DAY) return true
-  return age > (often ? ONCE_A_DAY : expected ? 4 * DAY : 7 * DAY)
+  return often === 'always' || age > (often ? ONCE_A_DAY : expected ? 4 * DAY : 7 * DAY)
 }
 
 /** What to ask MangaUpdates about a work: which entry it is, what stands there now, on which days its chapters came. */
 export type Need = 'find' | 'entry' | 'days'
 
 /**
- * For the person's own works everything is kept fresh. Of a famous one only what its sentence rests on: a work with a day
- * from its magazine needs no past chapters, but a word that it rests.
+ * For the person's own works everything is kept fresh, and most of all for one with a `bell`: when nobody names its day, or it
+ * rests, only MangaUpdates can tell that a chapter is there. Of a famous one only what its sentence rests on: a work with a
+ * day from its magazine needs no past chapters, but a word that it rests.
  */
-export function needsOf(work: CalendarWork, stored: StoredUpdates | undefined, pages: PagesFacts, own: boolean, now: number): Need[] {
+export function needsOf(work: CalendarWork, stored: StoredUpdates | undefined, pages: PagesFacts, own: boolean | 'bell', now: number): Need[] {
   if (work.status !== 'RELEASING' && !(own && work.status === 'HIATUS')) return []
   const isKnown = !!(stored?.id ?? KNOWN_WORKS[work.id]?.[0])
   if (!isKnown) return stored && now - stored.triedAt < REFUSED_KEEPS ? [] : ['find', 'days']
@@ -100,7 +102,8 @@ export function needsOf(work: CalendarWork, stored: StoredUpdates | undefined, p
   const isSoon = when.at !== null && when.at - now < 45 * DAY
   const needs: Need[] = []
   if (own ? now - facts.entryAt > 7 * DAY : (official || when.sure === 'weekday') && isSoon && now - facts.entryAt > 14 * DAY) needs.push('entry')
-  if ((own || !official || facts.resting) && areDaysDue(facts, now, own && work.status === 'RELEASING')) needs.push('days')
+  const often = own === 'bell' && when.at === null ? 'always' : own === 'bell' || (own && work.status === 'RELEASING')
+  if ((own || !official || facts.resting) && areDaysDue(facts, now, often)) needs.push('days')
   return needs
 }
 

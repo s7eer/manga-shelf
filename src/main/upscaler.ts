@@ -14,6 +14,7 @@ import type {
   UpscalerStatus
 } from '../shared/types'
 import { plainEnding } from '../shared/scan-rules'
+import { renamePatiently } from './flushed'
 
 export const UPSCALER_EXE = 'realesrgan-ncnn-vulkan.exe'
 export const DEFAULT_UPSCALER_MODEL: UpscalerModel = 'realesr-animevideov3'
@@ -205,13 +206,13 @@ async function clearOldFolders(root: string): Promise<void> {
 /** Moves a finished page, also to another drive; it appears under its name only when it is whole. */
 async function movePage(from: string, to: string): Promise<void> {
   try {
-    await fsp.rename(from, to)
+    await renamePatiently(from, to)
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'EXDEV') throw error
     const partial = `${to}.partial`
     try {
       await fsp.copyFile(from, partial)
-      await fsp.rename(partial, to)
+      await renamePatiently(partial, to)
     } finally {
       await fsp.rm(partial, { force: true }).catch(() => {})
     }

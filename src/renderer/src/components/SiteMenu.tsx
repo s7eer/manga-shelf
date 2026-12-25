@@ -19,7 +19,7 @@ export function SiteMenu({ site, onMove, onRemoved }: { site: SiteInfo; onMove()
         <DialogHead id="site-edit-title" title={asking === 'remove' ? `Remove ${site.name}?` : 'Rename site'} onClose={() => setAsking(null)} />
         {asking === 'remove' ? (
           <>
-            <p className="dialog-note">Chapters you downloaded stay in your library. You can add the site again later.</p>
+            <p className="dialog-note">Chapters you downloaded stay in your library.</p>
             <div className="site-actions">
               <button type="button" className="button" data-testid="site-remove-confirm" onClick={() => { void window.mangaShelf.removeSite(site.id).then(() => { setAsking(null); onRemoved() }) }}>Remove site</button>
               <button type="button" className="reader-control" onClick={() => setAsking(null)}>Keep it</button>

@@ -32,6 +32,11 @@ export class SiteManager {
     for (const site of this.active()) this.register(site)
   }
 
+  /** What the person should hear about their sites, once. */
+  takeNotice(): string | undefined {
+    return this.store.takeNotice()
+  }
+
   /** Ready-made sites that are not hidden, with the reader's own changes, then the added ones. One that did not move is read as this version reads it. */
   private active(): SiteDefinition[] {
     const { sites, hidden } = this.store.get()

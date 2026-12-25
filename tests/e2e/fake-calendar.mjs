@@ -5,8 +5,10 @@ import { drawPng } from './fixtures.mjs'
 const DAY = 86_400_000
 export const addDays = (day, count) => new Date(Date.parse(`${day}T00:00:00Z`) + count * DAY).toISOString().slice(0, 10)
 export const tokyoToday = () => new Date(Date.now() + 9 * 3_600_000).toISOString().slice(0, 10)
+/** The day of a moment on this computer's clock. */
+export const localDay = (time) => { const at = new Date(time); return `${at.getFullYear()}-${String(at.getMonth() + 1).padStart(2, '0')}-${String(at.getDate()).padStart(2, '0')}` }
 /** The day on this computer's clock when that day begins in Japan. */
-export const hereFrom = (day) => { const at = new Date(`${day}T00:00:00+09:00`); return `${at.getFullYear()}-${String(at.getMonth() + 1).padStart(2, '0')}-${String(at.getDate()).padStart(2, '0')}` }
+export const hereFrom = (day) => localDay(`${day}T00:00:00+09:00`)
 const kanji = (day) => '日月火水木金土'[new Date(`${day}T00:00:00Z`).getUTCDay()]
 const [month, date] = [(day) => Number(day.slice(5, 7)), (day) => Number(day.slice(8))]
 
@@ -14,6 +16,8 @@ const work = (id, english, native, more = {}) => ({
   id, title: { romaji: english, english, native }, synonyms: [], countryOfOrigin: 'JP', format: 'MANGA', status: 'RELEASING', chapters: null, popularity: 200_000 - (id % 1000), startDate: { year: 2020, month: 1, day: 6 },
   coverImage: { extraLarge: `https://s4.anilist.co/file/anilistcdn/media/manga/cover/large/${id}.png` }, siteUrl: `https://anilist.co/manga/${id}`, ...more
 })
+/** The issue of Weekly Shonen Jump that is on sale, and the next one. */
+export const LAST_ISSUE = addDays(tokyoToday(), -2)
 export const NEXT_ISSUE = addDays(tokyoToday(), 5)
 /** What the page of a work itself prints, and what the shop has registered for a magazine whose own page was rebuilt. */
 export const OWN_DAY = addDays(tokyoToday(), 9)
@@ -24,6 +28,7 @@ const WORKS = [
   work(132029, 'Ghost Trains', '幽霊列車'), work(86848, 'Tall Boys', '키 큰 소년들', { countryOfOrigin: 'KR' }), work(30002, 'Black Sword', '黒い剣'), work(119257, 'Reader of Worlds', '세계의 독자', { countryOfOrigin: 'KR' }),
   work(101517, 'Curse School', '呪いの学校', { status: 'FINISHED', chapters: 271 }), work(30026, 'Hunt and Hunt', '狩りと狩り', { status: 'HIATUS' }),
   work(30025, 'Steel Alchemist', '鋼の錬金術師', { status: 'FINISHED', chapters: 116 }), work(800_001, 'Quiet Garden', '静かな庭'),
+  work(120980, 'Copper Machine', '구리 기계', { countryOfOrigin: 'KR' }),
   work(900_001, 'Ninja Returns', '忍者', { status: 'NOT_YET_RELEASED', startDate: { year: new Date().getFullYear() + 1, month: null, day: null } })
 ]
 const FAMOUS = [30013, 106130, 108556, 169355, 132029, 86848, 30002, 119257]
@@ -33,10 +38,13 @@ const byId = (id) => WORKS.find((one) => one.id === id)
 
 const releases = (last, gap) => ({ results: Array.from({ length: 9 }, (_, index) => ({ record: { chapter: String(300 - index), release_date: addDays(last, -gap * index) } })) })
 const today = new Date().toISOString().slice(0, 10)
-/** By MangaUpdates' number: once a week, the last time four days ago; far apart; every week or two. */
-const DAYS = { 1837085795: releases(addDays(today, -4), 7), 51239621230: releases(addDays(today, -40), 100) }
+/** MangaUpdates writes American days: the one whose chapter came today on this computer's clock. */
+const here = [0, -1].map((ago) => addDays(localDay(Date.now()), ago)).find((day) => localDay(`${day}T16:00:00Z`) === localDay(Date.now()))
+/** By MangaUpdates' number: once a week, the last time four days ago; far apart; once a week, the last time today. */
+const DAYS = { 1837085795: releases(addDays(today, -4), 7), 51239621230: releases(addDays(today, -40), 100), 114563652: releases(here, 7) }
 
-export async function startFakeCalendar() {
+/** `others(url, method)`: what other sites answer, as text, or null for "not found". Undefined = that is none of them. */
+export async function startFakeCalendar(others = () => undefined) {
   /** `portal`: every page is the one of a hotel that wants a name first. `broken`: AniList answers, but with no list. */
   const state = { offline: false, rebuilt: false, portal: false, broken: false, asked: [] }
   const server = createServer(async (request, response) => {
@@ -58,6 +66,8 @@ export async function startFakeCalendar() {
       return
     }
     const host = /^\/@([^/]+)/.exec(path)?.[1]
+    const other = host && others(new URL(`https://${path.slice(2)}`), request.method)
+    if (other !== undefined) { if (other === null) response.statusCode = 404; send(other ?? 'gone'); return }
     state.asked.push(path.replace(/^\/@/, ''))
     if (state.portal && host !== 'api.mangaupdates.com') { send('<h1>Welcome to our hotel. Please sign in.</h1>'); return }
     if (host === 'api.mangaupdates.com') {
@@ -65,8 +75,7 @@ export async function startFakeCalendar() {
       else if (path.endsWith('/series/search')) json({ results: [] })
       else json({ series_id: Number(path.split('/').pop()), title: 'x', type: 'Manga', year: '2020', status: '3 Volumes (Ongoing)', associated: [], publications: [] })
     } else if (host === 'www.shonenjump.com') {
-      const issue = addDays(tokyoToday(), -2)
-      send(state.rebuilt ? '<h1>Welcome</h1>' : `<h1>今号の週刊少年ジャンプ</h1><p>${month(issue)}/${date(issue)}(${kanji(issue)})発売 2027年 3号</p><h1>次号のジャンプ情報</h1><p>2027年 4号 ${month(NEXT_ISSUE)}/${date(NEXT_ISSUE)}(${kanji(NEXT_ISSUE)})発売</p>`)
+      send(state.rebuilt ? '<h1>Welcome</h1>' : `<h1>今号の週刊少年ジャンプ</h1><p>${month(LAST_ISSUE)}/${date(LAST_ISSUE)}(${kanji(LAST_ISSUE)})発売 2027年 3号</p><h1>次号のジャンプ情報</h1><p>2027年 4号 ${month(NEXT_ISSUE)}/${date(NEXT_ISSUE)}(${kanji(NEXT_ISSUE)})発売</p>`)
     } else if (host === 'shonenjumpplus.com' && path.includes('/rss/series/')) {
       // Of one work the site answers with its newest chapter, whose page prints when the next comes. Of the other it does not: then the weekday has to do.
       if (path.endsWith('10834108156648240732')) send(`<rss><item><title>[1話]</title><link>https://shonenjumpplus.com/episode/1001</link><pubDate>${new Date(Date.parse(`${addDays(tokyoToday(), -5)}T00:00:00+09:00`)).toUTCString()}</pubDate></item></rss>`, 'application/xml')

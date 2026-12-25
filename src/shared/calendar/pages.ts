@@ -3,6 +3,7 @@
  * Pure. A page that was rebuilt gives null: then the magazine's usual rhythm stands in, and the sentence says so.
  * The samples in tests/fixtures/calendar are cut from the pages of 24 December 2026.
  */
+import { absentIn } from './absent'
 import { MAGAZINES } from './magazine-list'
 import type { IssueRead, Rhythm } from './magazines'
 import { isDay, type Day, type Weekday } from './days'
@@ -97,7 +98,8 @@ type Reader = (html: string, today: Day) => Partial<PageRead>
 
 /**
  * "今号の週刊少年マガジン 2026年12月23日(水)発売 ... 次号の週刊少年マガジン 週刊少年マガジン 6号 01月06日(水)発売予定!": the two Shonen
- * Magazines have a page each, built alike. Between the two days stand all works that run in it, also the ones that rest in this issue.
+ * Magazines have a page each, built alike. Between the two days stand all works that run in it, also the ones that rest in this
+ * issue: those are named in a sentence of their own.
  */
 const shonenMagazine = (id: string, name: string): Reader => (html, today) => {
   const words = wordsOf(html)
@@ -106,7 +108,8 @@ const shonenMagazine = (id: string, name: string): Reader => (html, today) => {
   const [day, ahead] = [now && nearDay(now[1], now[2], today, now[3]), next && nearDay(next[1], next[2], today, next[3])]
   const list = html.indexOf('連載作品一覧')
   const works = list < 0 ? [] : [...textsAfter(html.slice(list), '<div class="name">')].map(({ text }) => text).filter(Boolean)
-  return { issues: only(id, { ...(day ? { issue: day } : {}), ...(ahead ? { next: ahead } : {}), ...(works.length > 3 ? { works } : {}) }) }
+  const absent = now ? absentIn(words.slice(now.index).split(`次号の${name}`)[0]) : []
+  return { issues: only(id, { ...(day ? { issue: day } : {}), ...(ahead ? { next: ahead } : {}), ...(works.length > 3 ? { works } : {}), ...(absent.length ? { absent } : {}) }) }
 }
 
 const READERS: Record<PageId, Reader> = {
@@ -210,12 +213,14 @@ const READERS: Record<PageId, Reader> = {
     const now = /\d{4}年 ?vol\. ?\d{1,2} (\d{1,2})月(\d{1,2})日発売/i.exec(wordsOf(html))
     return { issues: only('biggangan', issue(now && nearDay(now[1], now[2], today))) }
   },
-  // "ガンガンJOKER 2027年1月号(12月22日発売) ... 次回予告 ガンガンJOKER 2027年2月号(1月22日発売)"
+  // "ガンガンJOKER 2027年1月号(12月22日発売) ... ※今月号の「ヴァニタスの手記」は休載いたします。次回予告 ガンガンJOKER 2027年2月号(1月22日発売)"
   joker(html, today) {
-    const [now, next] = [...wordsOf(html).matchAll(/(次回予告 )?ガンガンJOKER \d{4}年\d{1,2}月\S{0,8}号 ?\((\d{1,2})月(\d{1,2})日発売\)/g)]
+    const words = wordsOf(html)
+    const [now, next] = [...words.matchAll(/(次回予告 )?ガンガンJOKER \d{4}年\d{1,2}月\S{0,8}号 ?\((\d{1,2})月(\d{1,2})日発売\)/g)]
       .reduce<(RegExpExecArray | null)[]>((found, one) => { found[one[1] ? 1 : 0] ??= one; return found }, [null, null])
     const [day, ahead] = [now && nearDay(now[2], now[3], today), next && nearDay(next[2], next[3], today)]
-    return { issues: only('joker', { ...(day ? { issue: day } : {}), ...(ahead ? { next: ahead } : {}) }) }
+    const absent = now ? absentIn(words.slice(now.index).split('次回予告')[0]) : []
+    return { issues: only('joker', { ...(day ? { issue: day } : {}), ...(ahead ? { next: ahead } : {}), ...(absent.length ? { absent } : {}) }) }
   },
   // "少年ガンガン 1月号 12月11日発売!"
   gangan(html, today) {

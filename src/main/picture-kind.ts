@@ -14,7 +14,9 @@ export const PICTURE_ENDINGS: Record<PictureKind, string> = { jpeg: '.jpg', png:
 /** As many first bytes as `pictureKind` needs to know every kind. */
 export const KIND_BYTES = 12
 /** Some programs write a little more after the end of a picture. */
-const AFTER_END = 4096
+export const AFTER_END = 4096
+/** So many zeros at the end were never written, because the power went: Windows writes files in pieces of this size. A plain area at the end of a WebP is some hundred zeros. */
+export const TORN_BYTES = 4096
 
 const says = (bytes: Uint8Array, at: number, text: string): boolean =>
   bytes.length >= at + text.length && [...text].every((letter, index) => bytes[at + index] === letter.charCodeAt(0))
@@ -32,6 +34,7 @@ export function pictureKind(bytes: Uint8Array): PictureKind | null {
 
 /** The bytes run to the end of a picture of this kind: nothing was cut off on the way or on the disk. */
 export function isWholePicture(bytes: Uint8Array, kind: PictureKind): boolean {
+  if ((kind === 'webp' || kind === 'avif') && bytes.length > TORN_BYTES && bytes.subarray(-TORN_BYTES).every((byte) => byte === 0)) return false
   if (kind === 'webp') return bytes.length + 1 >= 8 + (((bytes[7] << 24) | (bytes[6] << 16) | (bytes[5] << 8) | bytes[4]) >>> 0)
   if (kind === 'avif') {
     // A row of boxes, each led by its own length; 0 means "to the end".

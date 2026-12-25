@@ -1,5 +1,4 @@
 /** One day: its number, and the covers of what comes on it standing on the same floor, large to small. */
-import { useState } from 'react'
 import { aheadWords, clockHere, dayHere, dayWords, monthName, weekdayName, type Day } from '../../../shared/calendar/days'
 import { cssVars, plural } from '../components/common'
 import { COVER } from '../components/SitePicture'
@@ -36,12 +35,23 @@ export function DayBones({ width, reading }: { width: number; reading: { done: n
   )
 }
 
-interface Props { day: Day; entries: Entry[]; now: number; width: number; onOpen(entry: Entry): void }
+interface Props {
+  day: Day
+  entries: Entry[]
+  now: number
+  width: number
+  /** The famous works are among them. Without AniList's list they are not. */
+  hasFamous: boolean
+  /** All of them are shown, not only one row. */
+  whole: boolean
+  onFold(): void
+  onOpen(entry: Entry): void
+}
 
-export function DayRow({ day, entries, now, width, onOpen }: Props) {
-  const [whole, setWhole] = useState(false)
+export function DayRow({ day, entries, now, width, hasFamous, whole, onFold, onOpen }: Props) {
   const { sizes, shown } = rowOf(entries.length, width, whole)
   const rest = entries.length - shown
+  const canFold = rest > 0 || (whole && rowOf(entries.length, width).shown < entries.length)
   const today = dayHere(now)
   const isToday = day === today
   /** What comes from Japan today is not there before this. The sites do not all begin at the same hour. */
@@ -60,9 +70,9 @@ export function DayRow({ day, entries, now, width, onOpen }: Props) {
       </h4>
       <div className="cal-shelf">
         {entries.slice(0, shown).map((entry, index) => <CalendarCard key={entry.key} entry={entry} line={entry.when!.short} onOpen={onOpen} size={sizes[index]} />)}
-        {!entries.length && <p className="cal-nothing">None of the famous works comes out today.</p>}
-        {(rest > 0 || whole) && (
-          <button type="button" className="cal-more" aria-expanded={whole} aria-label={whole ? 'Show fewer' : `Show ${plural(rest, 'more work')}`} onClick={() => setWhole(!whole)}>{whole ? 'Fewer' : <><b>+{rest}</b>more</>}</button>
+        {!entries.length && <p className="cal-nothing">None of {hasFamous ? 'the famous works' : 'your works'} comes out today.</p>}
+        {canFold && (
+          <button type="button" className="cal-more" aria-expanded={whole} aria-label={whole ? 'Show fewer' : `Show ${plural(rest, 'more work')}`} onClick={onFold}>{whole ? 'Fewer' : <><b>+{rest}</b>more</>}</button>
         )}
       </div>
     </section>

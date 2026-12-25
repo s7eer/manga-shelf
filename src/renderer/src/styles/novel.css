@@ -145,7 +145,6 @@
 
 /* ---------- Around the reader ---------- */
 #novel { min-height: 1px; }
-.shell:has(#novel) .footer { display: none; }
 /* Behind the text nothing can be reached with Tab, and nothing stands over a light page while it comes in. */
 .shell:has(#novel) .rail { visibility: hidden; }
 @media (max-width: 900px) {

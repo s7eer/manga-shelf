@@ -112,7 +112,11 @@ const clean = (text: string): string => decodeHtmlEntities(text).replace(UNSEEN,
 interface Line {
   text: string
   marks: NovelMark[]
+  /** Kept beside the text: a broken page makes one line of thousands of pieces, and searching it for each of them takes seconds. */
+  atSpace: boolean
+  last: { b?: NovelMark; i?: NovelMark }
 }
+const newLine = (): Line => ({ text: '', marks: [], atSpace: true, last: {} })
 
 export interface TextOptions {
   /** Address of the page, for pictures with a short address. */
@@ -125,14 +129,14 @@ export interface TextOptions {
 /** The blocks of the chapter inside `root`. */
 export function blocksOf(root: HtmlElement, { url, names = { classes: new Set(), ids: new Set() }, isNotice = () => false }: TextOptions): NovelBlock[] {
   const blocks: NovelBlock[] = []
-  let line: Line = { text: '', marks: [] }
+  let line = newLine()
   let quote = 0
 
   const flush = (heading = false): void => {
     const start = line.text.length - line.text.trimStart().length
     const text = line.text.trim()
     const marks = line.marks.map(([from, to, style]): NovelMark => [Math.max(0, from - start), Math.min(text.length, to - start), style]).filter(([from, to]) => to > from)
-    line = { text: '', marks: [] }
+    line = newLine()
     if (!text || blocks.length >= NOVEL_LIMITS.blocksPerChapter) return
     if (isPause(text)) {
       if (blocks.length && blocks[blocks.length - 1].k !== 'break') blocks.push({ k: 'break' })
@@ -150,14 +154,15 @@ export function blocksOf(root: HtmlElement, { url, names = { classes: new Set(),
 
   const add = (raw: string, styles: Set<'b' | 'i'>): void => {
     let text = clean(raw)
-    if (!line.text || line.text.endsWith(' ')) text = text.replace(/^ /, '')
+    if (line.atSpace) text = text.replace(/^ /, '')
     if (!text) return
     const from = line.text.length
     line.text += text
+    line.atSpace = text.endsWith(' ')
     for (const style of styles) {
-      const last = [...line.marks].reverse().find((mark) => mark[2] === style)
+      const last = line.last[style]
       if (last && last[1] >= from) last[1] = line.text.length
-      else line.marks.push([from, line.text.length, style])
+      else line.marks.push((line.last[style] = [from, line.text.length, style]))
     }
   }
 

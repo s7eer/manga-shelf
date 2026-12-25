@@ -1,5 +1,6 @@
 import { orderChapters, orderOf, unlocked, type OrderedChapter, type OrderOptions } from './chapter-order'
 import { isEditionName } from './editions'
+import { believable } from './last-read'
 import type { SourceChapter, SourceId, SourceMangaDetails } from './sources'
 import type { Chapter, Progress, Series } from './types'
 
@@ -22,6 +23,8 @@ export interface WebOrigin {
   completed?: boolean
   /** When it was taken off Home (ms). Its place, marks and bookmarks stay, and it is there again once it is read on. */
   offHomeAt?: number
+  /** The library learned of it by the notes in its folders (SavedWork): it has the chapters on disk, and never saw the site's list. */
+  partial?: true
 }
 
 /** Series the reader put (or left) on the shelf: everything but works that were only opened. */
@@ -29,7 +32,7 @@ export const isShelved = (series: Pick<Series, 'web'>): boolean => !series.web |
 
 /** Taken off Home, and not read since. Only for works that are not on the shelf: those are removed in their settings. */
 export const isOffHome = (series: Pick<Series, 'web'>, place: Pick<Progress, 'updatedAt'> | undefined): boolean =>
-  !isShelved(series) && (series.web?.offHomeAt ?? 0) > (place?.updatedAt ?? 0)
+  !isShelved(series) && believable(series.web?.offHomeAt ?? 0) > believable(place?.updatedAt ?? 0)
 
 /** The site's list as oldest-first (see chapter-order.ts). */
 export const oldestFirst = (chapters: SourceChapter[]): SourceChapter[] => orderOf(chapters).map((entry) => entry.chapter)
@@ -69,6 +72,8 @@ const TOO_MANY = 10
 
 export interface MergeOptions {
   novel?: boolean
+  /** The old list only had the chapters on disk (WebOrigin.partial): what the site has beside them is no news. */
+  partial?: boolean
   /** Keys of the chapters that hold the reader's place or a bookmark. */
   held?: ReadonlySet<string>
   /** Keys of the chapters that were read. */
@@ -133,7 +138,7 @@ export function mergeWebChapters(old: Chapter[], fresh: SourceChapter[], options
   // An extra can stand behind the newest chapter for good: the last known chapter with a number counts, if there is one.
   const lastKnown = (test: (chapter: Chapter) => boolean): number => chapters.reduce((top, chapter, index) => (before.has(chapter.key) && test(chapter) ? index : top), -1)
   const last = Math.max(lastKnown((chapter) => Number.isFinite(chapter.number)), 0) || lastKnown(() => true)
-  const added = old.length ? chapters.slice(last + 1).flatMap((chapter) => (before.has(chapter.key) ? [] : [chapter.key])) : []
+  const added = old.length && !options.partial ? chapters.slice(last + 1).flatMap((chapter) => (before.has(chapter.key) ? [] : [chapter.key])) : []
   return { chapters, added: added.length > TOO_MANY && added.length > old.length ? [] : added }
 }
 
@@ -203,5 +208,5 @@ export function lookupNumbers(series: Pick<Series, 'chapters' | 'web'>, byNumber
   return last >= 1 ? Array.from({ length: Math.min(last, 5000) }, (_, index) => index + 1) : numbers
 }
 
-/** What the library keeps of a work's page. */
-export type WebWorkInfo = Pick<SourceMangaDetails, 'sourceId' | 'url' | 'title' | 'thumbnail' | 'chapters' | 'kind' | 'status'>
+/** What the library keeps of a work's page; `partial`: only its folders spoke of it, not its site. */
+export type WebWorkInfo = Pick<SourceMangaDetails, 'sourceId' | 'url' | 'title' | 'thumbnail' | 'chapters' | 'kind' | 'status'> & Pick<WebOrigin, 'partial'>

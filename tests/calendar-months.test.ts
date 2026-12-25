@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { PoliteAsker } from '../src/main/calendar/asker'
 import { CalendarService } from '../src/main/calendar/service'
 import { CalendarStore } from '../src/main/calendar/store'
-import { addDays, dayHere, dayInTokyo, daysBetween, startInTokyo, WEEKDAYS, weekdayOf, type Day } from '../src/shared/calendar/days'
+import { addDays, dayHere, dayInTokyo, daysBetween, isRestWeek, startInTokyo, WEEKDAYS, weekdayOf, type Day } from '../src/shared/calendar/days'
 import { whenOf } from '../src/shared/calendar/when'
 
 const HOUR = 3_600_000
@@ -105,6 +105,22 @@ describe('half a year with the calendar', { timeout: 60_000 }, () => {
       expect(wrong).toEqual([])
       // And it did name one, every time.
       expect([...named.values()]).toEqual(PLACES.map(() => openings))
+    })
+    it(`has the issue of today when it is opened for the first time that evening, on the clock of ${zone}`, async () => {
+      const wrong: string[] = []
+      for (const place of ['youngjump', 'wsj', 'sunday', 'gfantasy'] satisfies Place[]) for (const issue of TRUTH[place].days.slice(0, -1)) for (const hours of [1, 6, 14]) {
+        now = startInTokyo(issue) + hours * HOUR
+        // Around New Year and in Golden Week, when magazines skip an issue, none is claimed that nobody names any more.
+        if (now < Date.parse('2026-12-24T11:00:00Z') || (hours > 9 && isRestWeek(issue))) continue
+        rmSync(folder, { recursive: true, force: true })
+        const service = calendar()
+        await service.look({ works: [TRUTH[place].id], famous: false })
+        const { works, pages } = service.snapshot()
+        const really = TRUTH[place].days.map((one) => dayHere(startInTokyo(one), zone)).find((one) => one >= dayHere(now, zone))
+        const { day: said, or, text } = whenOf(works[0], pages, now, zone)
+        if (said !== really && or !== really) wrong.push(`${new Date(now).toISOString()} ${place}: ${text}, really ${really}`)
+      }
+      expect(wrong).toEqual([])
     })
   }
 })

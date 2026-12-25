@@ -29,7 +29,8 @@ export interface NewChapter {
   novel?: true
 }
 
-const HOUR = 60 * 60_000
+const MINUTE = 60_000
+const HOUR = 60 * MINUTE
 const DAY = 24 * HOUR
 /** Kept in the library file: enough for "This week", never a growing pile. */
 const MAX_ENTRIES = 400
@@ -209,6 +210,8 @@ export function agoText(time: number, now: number): string {
 /* ---------- when a work is looked at ---------- */
 
 const USUAL_MS = 6 * HOUR
+/** Somebody asked to be told of its next chapter. */
+const BELL_MS = HOUR
 /** Finished on its site: a last extra chapter is all that can come. */
 const COMPLETED_MS = 7 * DAY
 /** Not opened for two months: still followed, but looked at every other day. */
@@ -222,10 +225,12 @@ export interface WatchedWork {
   completed: boolean
   /** When the user last did something with it: followed, shelved or read. */
   touchedAt: number
+  /** A bell waits for its next chapter. */
+  bell?: true
 }
 
-/** Every work that is watched, once: followed ones, and works on the shelf that are read on a site. */
-export function watchedWorks(library: Pick<Library, 'followed' | 'series' | 'progress'>): WatchedWork[] {
+/** Every work that is watched, once: followed ones, and works on the shelf that are read on a site. `bells`: the pages of those with a bell. */
+export function watchedWorks(library: Pick<Library, 'followed' | 'series' | 'progress'>, bells: ReadonlySet<string> = new Set()): WatchedWork[] {
   const works = new Map<string, WatchedWork>()
   for (const entry of library.followed) {
     works.set(entry.url, { sourceId: entry.sourceId, url: entry.url, checkedAt: entry.checkedAt ?? 0, completed: entry.completed === true, touchedAt: entry.followedAt })
@@ -241,14 +246,21 @@ export function watchedWorks(library: Pick<Library, 'followed' | 'series' | 'pro
       completed: series.web.completed ?? known?.completed ?? false, touchedAt: Math.max(read, series.addedAt, known?.touchedAt ?? 0)
     })
   }
-  return [...works.values()]
+  return [...works.values()].map((work) => (bells.has(work.url) ? { ...work, bell: true } : work))
 }
 
+/** With a bell it does not matter how long ago a work was opened, and one that is finished on its site has not said its last word. */
 export const checkEvery = (work: WatchedWork, now: number): number =>
-  work.completed ? COMPLETED_MS : now - work.touchedAt > UNTOUCHED_MS ? RARELY_MS : USUAL_MS
+  work.bell ? (work.completed ? USUAL_MS : BELL_MS) : work.completed ? COMPLETED_MS : now - work.touchedAt > UNTOUCHED_MS ? RARELY_MS : USUAL_MS
 
-/** A last look that lies ahead comes from a clock that was set back: it says nothing. */
-export const isDue = (work: WatchedWork, now: number): boolean => work.checkedAt > now + HOUR || now - work.checkedAt >= checkEvery(work, now)
+/** Read a moment ago: the main process keeps the page of a work as long. */
+export const JUST_NOW_MS = 5 * MINUTE
+/**
+ * A last look that lies ahead comes from a clock that was set back: it says nothing. `isStart`: the app was opened just now, and
+ * whoever has a bell is told what came in the meantime.
+ */
+export const isDue = (work: WatchedWork, now: number, isStart = false): boolean =>
+  work.checkedAt > now + HOUR || now - work.checkedAt >= (isStart && work.bell ? JUST_NOW_MS : checkEvery(work, now))
 
 /** A list can leave a work out, or know it under a new address: its own page is read once in this time all the same. */
 const PAGE_MS = 7 * DAY

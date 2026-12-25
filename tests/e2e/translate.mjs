@@ -230,7 +230,7 @@ try {
   ok(true, 'ChatGPT can be chosen, and its sign-in is explained')
   rmSync(CODEX_OUT)
   await page.click('[data-testid=translate-settings] button:has-text("Check again")')
-  await page.waitForFunction(() => /^Ready.*ChatGPT/.test(document.querySelector('[data-testid=translator-state]')?.textContent ?? ''))
+  await page.waitForSelector('[data-testid=translator-chatgpt][data-state=ready][aria-pressed=true]')
   ok(true, 'after signing in it is ready')
   await page.locator('[data-testid=translate-settings]').scrollIntoViewIfNeeded()
   await page.waitForTimeout(400)

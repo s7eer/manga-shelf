@@ -5,9 +5,14 @@
  */
 import { describe, expect, it } from 'vitest'
 import { PAGES, readPage, type PageId } from '../src/shared/calendar/pages'
+import { FEED_READS, readFeed } from '../src/shared/calendar/work-pages'
+import { textUpTo } from '../src/main/read-up-to'
 import { checkSite } from '../src/main/sources/detect-site'
+import { createSourceConnectors } from '../src/main/sources'
 import { stripTags } from '../src/main/sources/base'
 import { byTag, parseHtml, textOf } from '../src/main/sources/html-tree'
+import { withoutUnclosedTags } from '../src/main/sources/unclosed-tags'
+import { blocksOf } from '../src/main/sources/novel-text'
 import { imageAddresses } from '../src/main/sources/script-images'
 import { chapterListPages, findChapters, findDetails, findSearchForm, findWorks, readPages } from '../src/main/sources/structure'
 
@@ -53,12 +58,73 @@ describe('a broken page is read quickly', () => {
   ])('also on the calendar: %s', (_name, html) => {
     expect(took(() => { for (const id of Object.keys(PAGES) as PageId[]) readPage(id, html, '2026-12-24') })).toBeLessThan(QUICK * 2)
   })
+  it.each<[string, string]>([
+    ['items that are never closed', '<item>'.repeat(150_000)],
+    ['ends without beginnings', '</item>'.repeat(150_000)],
+    ['items without end, and one end', `${'<item>'.repeat(150_000)}</item>`],
+    ['an item as long as the whole feed', `<item><title>${'a'.repeat(900_000)}</item>`.repeat(2)]
+  ])('also a feed of one work: %s', (_name, xml) => {
+    expect(took(() => { for (const site of ['jumpplus', 'tonari'] as const) readFeed(site, xml) })).toBeLessThan(QUICK)
+  })
+  it.each([0, 5, 7])('also an answer that arrives in pieces and has only %i of the items that would be enough', async (items) => {
+    const bytes = new TextEncoder().encode('</item>'.repeat(items) + 'a'.repeat(3_000_000))
+    const pieces = new ReadableStream({ start(controller) { for (let at = 0; at < bytes.length; at += 32_768) controller.enqueue(bytes.slice(at, at + 32_768)); controller.close() } })
+    const start = performance.now()
+    expect(await textUpTo(new Response(pieces), 4_000_000, FEED_READS)).toHaveLength(bytes.length)
+    expect(performance.now() - start).toBeLessThan(QUICK)
+  })
+  it.each<[string, string]>([
+    ['in one line that never ends', 'some more words <i>'.repeat(60_000)],
+    ['that is marked over and over', '<b>x</b> y '.repeat(60_000)]
+  ])('also the text of a novel %s', (_name, html) => {
+    const holder = parseHtml(html)
+    expect(took(() => blocksOf(holder, { url: WORK }))).toBeLessThan(QUICK)
+  })
   it('also where only text is wanted', () => expect(took(() => stripTags('<'.repeat(200_000)))).toBeLessThan(QUICK))
   it('also while a new site is looked at', async () => {
     const page = `<html><body>${'<link '.repeat(30_000)}${'<script '.repeat(30_000)}`
     const start = performance.now()
     await checkSite('some-site.com', { fetch: async () => new Response(page), minIntervalMs: 0, maxRetries: 0, backoffMs: 0 })
     expect(performance.now() - start).toBeLessThan(QUICK * 2)
+  })
+})
+
+describe('the built-in sites, which are read by patterns', () => {
+  let page = ''
+  const connectors = createSourceConnectors({ fetch: async () => new Response(page, { headers: { 'content-type': 'text/html' } }), minIntervalMs: 0, backoffMs: 0, maxRetries: 0, sleep: async () => {} })
+  it.each([
+    '<img', '<meta', '<link rel="preload"', '<h1', '<h1<a>', '<h1>', '<a', '<a href="', '<a href="/chapters/1">', '<a href="/series/x/y">', '<article ', '<article class="kol-ledger__entry">', '<div class="post-title">',
+    '<div class="chapter-item">', '<strong>Type:</strong>', '<li class="kol-series-chapter">', '<p class="kol-series-dossier__byline">', '<span class="chapter-release-date">', 'x<a>'
+  ])('%s, over and over and never closed', async (mark) => {
+    for (const ending of ['', '>', '</html>']) for (const connector of connectors) {
+      const path = WORKS[connector.info.id]
+      if (!path) continue
+      page = mark.repeat(Math.ceil(60_000 / mark.length)) + ending
+      const url = connector.info.baseUrl + path
+      const chapter = `${url.replace(/\/$/, '')}/chapter-1`
+      const reads: (() => Promise<unknown> | undefined)[] = [() => connector.details(url), () => connector.chapterPages(chapter), () => connector.browse(1), () => connector.search('one piece'), () => connector.novelChapter?.(chapter)]
+      const start = performance.now()
+      // What it says of such a page does not matter here.
+      for (const read of reads) await Promise.resolve().then(read).catch(() => null)
+      expect([connector.info.id, performance.now() - start < QUICK]).toEqual([connector.info.id, true])
+    }
+  })
+  it('a page that is whole is read as it is, whatever it leaves open', () => {
+    const page = `<html><head><meta charset="utf-8"><link rel="icon" href="/x"><script>${'for(let i=0;i<a.length;i++)if(i<b)x=1;'.repeat(40)}</script></head><body>
+      <h1>One <b>Piece</b></h1>${'<p>A paragraph that is left open, as HTML allows.'.repeat(2000)}<ul>${'<li>A row<br>of two lines'.repeat(2000)}</ul>
+      ${'<div data-tip="<b>bold</b>"><a href="/x">I <3 you</a></div>'.repeat(90)}<div><div>${'<img src="/1.jpg">'.repeat(3000)}</div></body></html>`
+    expect(withoutUnclosedTags(page)).toBe(page)
+    const json = JSON.stringify({ posts: Array.from({ length: 500 }, () => ({ title: 'a < b', content: '<p>One<p>Two' })) })
+    expect(withoutUnclosedTags(json)).toBe(json)
+    const rows = JSON.stringify({ html: '<li class="kol-series-chapter"><a href="/?p=1"><span>1</span> <strong>The bridge</strong></a></li>'.repeat(500) }).replaceAll('</', '<\\/')
+    expect(rows).toContain('<\\/a>')
+    expect(withoutUnclosedTags(rows)).toBe(rows)
+  })
+  it('of a broken one only what never ends is taken out, and nothing moves', () => {
+    const page = `<h1>One Piece</h1>${'<a '.repeat(500)}<img src="/1.jpg">${'<article>'.repeat(500)}<p>end`
+    const read = withoutUnclosedTags(page)
+    expect(read).toHaveLength(page.length)
+    expect([read.includes('<h1>One Piece</h1>'), read.includes('<img src="/1.jpg">'), read.includes('<p>end'), read.includes('<a '), read.includes('<article>')]).toEqual([true, true, true, false, false])
   })
 })
 

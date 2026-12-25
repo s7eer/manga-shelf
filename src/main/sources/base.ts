@@ -16,6 +16,7 @@ import type { NovelText } from '../../shared/novel'
 import { classifyError, LookupError } from '../lookup'
 import { decodeEntities } from '../novel/xhtml'
 import { textUpTo } from '../read-up-to'
+import { withoutUnclosedTags } from './unclosed-tags'
 import type {
   SourceChapter,
   SourceChapterPages,
@@ -179,9 +180,17 @@ export abstract class BaseConnector implements SourceConnector {
   abstract details(mangaUrl: string): Promise<SourceMangaDetails>
   abstract chapterPages(chapterUrl: string): Promise<SourceChapterPages>
 
+  /** This connector reads its pages by patterns, which must not search for ends that never come (unclosed-tags.ts). */
+  protected readonly byPattern: boolean = false
+  /** The text of an answer (capped). */
+  private readonly textOf = async (response: Response): Promise<string> => {
+    const text = await textUpTo(response, MAX_HTML)
+    return this.byPattern ? withoutUnclosedTags(text) : text
+  }
+
   /** GET a page and return its text body (capped). */
   protected get(url: string): Promise<string> {
-    return this.run(url, {}, (response) => textUpTo(response, MAX_HTML))
+    return this.run(url, {}, this.textOf)
   }
 
   /** The pages of one long list, a few at a time and in their order: such a list can have fifty. */
@@ -190,7 +199,7 @@ export abstract class BaseConnector implements SourceConnector {
     let next = 0
     const worker = async (): Promise<void> => {
       for (let index = next++; index < urls.length; index = next++) {
-        answers[index] = await this.attempt(urls[index], {}, (response) => textUpTo(response, MAX_HTML))
+        answers[index] = await this.attempt(urls[index], {}, this.textOf)
       }
     }
     await Promise.all(Array.from({ length: Math.min(atOnce, urls.length) }, worker))
@@ -202,7 +211,7 @@ export abstract class BaseConnector implements SourceConnector {
     return this.run(
       url,
       { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(form).toString() },
-      (response) => textUpTo(response, MAX_HTML)
+      this.textOf
     )
   }
 

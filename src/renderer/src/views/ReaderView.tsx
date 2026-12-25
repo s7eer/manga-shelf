@@ -697,13 +697,12 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
           open={chrome.panel === 'view'} view={{ ...view, stripWidth: Math.min(view.stripWidth, available.width) }} zoom={zoom} rtl={rtl} offset={offset}
           variants={shownChapter.variants.map((v) => v.name)} variant={variant} onVariant={chooseVariant}
           onFit={(value) => changeView({ fit: value })} onZoom={zoomBy} onZoomReset={resetZoom} onStrip={(value) => changeView({ strip: value, mode })}
-          onUseForAll={likeAll || asStrip ? undefined : () => { setReaderPrefs({ mode, fit, zoom: view.zoom }); showNotice('From now on other works open like this, except those you changed yourself.') }}
+          onUseForAll={likeAll || asStrip ? undefined : () => { setReaderPrefs({ mode, fit, zoom: view.zoom }); showNotice('Other works open like this now.') }}
           onDirection={(value) => updateSeries(series.id, { readingDirection: value ? 'rtl' : 'ltr' })}
           onOffset={() => updateSeries(series.id, { spreadOffset: !offset })}
           more={<>
             {translation.donePages > 0 && !translation.working && <button type="button" className="reader-control small" id="translate-again" onClick={translation.again} title="Throws this chapter's translation away and makes a new one.">Translate this chapter again</button>}
-            <button type="button" className="reader-control small" id="upscale-chapter" disabled={upscalingChapter} onClick={() => void upscaleChapter()}
-              title="Makes a separate upscaled copy of the whole chapter. This takes a few minutes.">
+            <button type="button" className="reader-control small" id="upscale-chapter" disabled={upscalingChapter} onClick={() => void upscaleChapter()}>
               {upscalingChapter ? 'Upscaling…' : 'Upscale whole chapter (slow)'}
             </button>
           </>}

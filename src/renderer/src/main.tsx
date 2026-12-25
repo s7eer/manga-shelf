@@ -38,6 +38,7 @@ import { ErrorBoundary } from './components/ErrorBoundary'
 import { startLight } from './state/light'
 import { documentPool } from './pdf/documents'
 import { pageRenderer } from './pdf/renderer'
+import { mendPictures } from './pdf/thumbnails'
 
 // Read-only counters used by the memory tests.
 ;(window as unknown as Record<string, unknown>).__mangaShelfDebug = async () => ({
@@ -46,6 +47,7 @@ import { pageRenderer } from './pdf/renderer'
 })
 
 startLight()
+mendPictures()
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

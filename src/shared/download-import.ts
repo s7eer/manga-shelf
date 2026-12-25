@@ -4,7 +4,7 @@
  * out without being counted, so the caller can say what happened.
  */
 import { FILE_ENDING } from './chapter-name'
-import { workKey, type DownloadChapter, type DownloadSeriesEvent } from './download-folders'
+import { samePath, workKey, type DownloadChapter, type DownloadSeriesEvent } from './download-folders'
 import { chapterOfName, inReadingOrder, seriesTitleFromDownloadFile } from './scan-rules'
 import type { Bookmark, Chapter, Library, Series, Variant } from './types'
 import { mergeVariantLists, variantSourcePath } from './variants'
@@ -19,6 +19,20 @@ function pathsOf(series: Pick<Series, 'rootPath' | 'chapters'>): Set<string> {
     for (const variant of chapter.variants) paths.add(pathKey(variantSourcePath(series.rootPath, variant.file, variant.absolutePath)))
   }
   return paths
+}
+
+/**
+ * Does a work of files on the shelf take these chapters? It has one of them, or their folder is its own. Then they go on
+ * joining it, also when the notes in them speak of a work on a site: up to version 1.9.5 a new PC made a folder work of them.
+ */
+export function isFolderOfWork(works: readonly Pick<Series, 'web' | 'rootPath' | 'chapters'>[], seriesPath: string, items: readonly Pick<DownloadChapter, 'path'>[]): boolean {
+  const paths = items.map(({ path }) => pathKey(path))
+  return works.some((series) => {
+    if (series.web) return false
+    if (samePath(series.rootPath, seriesPath)) return true
+    const own = pathsOf(series)
+    return paths.some((path) => own.has(path))
+  })
 }
 
 /** "[Group] Chapter 12 [Arabic].cbz" is the "Arabic" edition; without such a word it is a "copy". */

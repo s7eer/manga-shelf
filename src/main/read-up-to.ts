@@ -4,7 +4,7 @@
  * answer was on the wire (a few MB can unpack to gigabytes). The same as soon as
  * `enough` is found in it: whoever needs one line does not load the whole page.
  */
-export async function textUpTo(response: Response, limit: number, enough?: RegExp): Promise<string> {
+export async function textUpTo(response: Response, limit: number, enough?: Pick<RegExp, 'test'>): Promise<string> {
   const reader = response.body?.getReader()
   if (!reader) return (await response.text()).slice(0, limit)
   const decoder = new TextDecoder()

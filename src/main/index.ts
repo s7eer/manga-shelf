@@ -675,6 +675,18 @@ function createWindow(): void {
 
   win.on('enter-full-screen', () => win.webContents.send('window:fullscreen-changed', true))
   win.on('leave-full-screen', () => win.webContents.send('window:fullscreen-changed', false))
+  // One that was large before it was minimised comes back as "maximize", and never as "restore".
+  let isSmall = false
+  const lookWhetherSmall = (): void => {
+    if (win.isDestroyed() || win.isMinimized() === isSmall) return
+    isSmall = !isSmall
+    win.webContents.send('window:minimized-changed', isSmall)
+  }
+  win.on('minimize', lookWhetherSmall)
+  win.on('restore', lookWhetherSmall)
+  win.on('maximize', lookWhetherSmall)
+  win.on('show', lookWhetherSmall)
+  win.on('focus', lookWhetherSmall)
   win.on('closed', () => {
     clearTimeout(boundsTimer)
     clearTimeout(showTimer)
@@ -965,7 +977,7 @@ function registerIpc({ updates, openRelease }: UpdateRuntime): void {
         thumbnails: thumbnails.list(),
         missingCovers: covers.missingOf(loaded.library),
         missingSeries,
-        notice: [loaded.notice, settings.takeNotice()].filter(Boolean).join(' ') || undefined,
+        notice: [loaded.notice, settings.takeNotice(), siteManager.takeNotice(), sourceDownloads.takeNotice(), upscaleJobs.takeNotice()].filter(Boolean).join(' ') || undefined,
         recovery: loaded.recovery
       }
     } catch (error) {

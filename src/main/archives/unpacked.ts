@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { promises as fsp } from 'node:fs'
 import { basename, join } from 'node:path'
 import { LruIndex } from '../enhance-cache'
+import { renamePatiently } from '../flushed'
 import { ZipError } from '../zip'
 
 /**
@@ -9,15 +10,24 @@ import { ZipError } from '../zip'
  * app's own. The files read last stay, up to a size limit; the rest is made
  * again when it is needed. File names are hashes, so nothing from an archive
  * ever becomes part of a path.
+ *
+ * Whoever opens a chapter does not wait until its file is on the drive as well.
+ * So one from an earlier run is looked at before it is believed: a power cut
+ * leaves its name and its size, and zeros in it.
  */
 const GIGABYTE = 1024 ** 3
 const NAME = /^[a-f0-9]{40}\.bin$/
 /** The drive must keep this much. */
 const KEEP_FREE = GIGABYTE
 
+/** Is everything in this file that was unpacked into it? */
+export type IsWhole = (path: string) => Promise<boolean>
+
 export class UnpackedChapters {
   private readonly index: LruIndex
   private readonly pending = new Map<string, Promise<string>>()
+  /** Files that this run made, or looked at. */
+  private readonly trusted = new Set<string>()
   private ready: Promise<void> | null = null
 
   constructor(private readonly directory: string, capBytes = GIGABYTE) {
@@ -43,12 +53,23 @@ export class UnpackedChapters {
     return `${createHash('sha1').update(`${archive.toLowerCase()}\n${stamp}`).digest('hex')}.bin`
   }
 
-  /** The unpacked file of this version of an archive, or null when it has to be made. */
-  async find(archive: string, stamp: string): Promise<string | null> {
+  /** The unpacked file of this version of an archive, or null when it has to be made, for the first time or once more. */
+  async find(archive: string, stamp: string, isWhole: IsWhole): Promise<string | null> {
     await this.init()
     const name = this.nameOf(archive, stamp)
     const path = join(this.directory, name)
     if (!this.index.has(name)) return null
+    if (!this.trusted.has(name)) {
+      const whole = await isWhole(path).catch(() => false)
+      // Another reader of this archive may have made it anew meanwhile.
+      if (this.pending.has(name)) return null
+      if (!whole && !this.trusted.has(name)) {
+        this.index.remove(name)
+        await this.remove([name])
+        return null
+      }
+      this.trusted.add(name)
+    }
     const now = Date.now()
     this.index.touch(name, now)
     // The time of the last use orders the files after a restart too.
@@ -62,8 +83,8 @@ export class UnpackedChapters {
   }
 
   /** The unpacked file; `make` writes it when it is not there. Two readers of one archive wait for the same work. */
-  async get(archive: string, stamp: string, expected: number, make: (target: string) => Promise<void>): Promise<string> {
-    const there = await this.find(archive, stamp)
+  async get(archive: string, stamp: string, expected: number, make: (target: string) => Promise<void>, isWhole: IsWhole): Promise<string> {
+    const there = await this.find(archive, stamp, isWhole)
     if (there) return there
     const name = this.nameOf(archive, stamp)
     let work = this.pending.get(name)
@@ -80,11 +101,12 @@ export class UnpackedChapters {
     const part = `${path}.part`
     try {
       await make(part)
-      await fsp.rename(part, path)
+      await renamePatiently(part, path)
     } finally {
       await fsp.rm(part, { force: true }).catch(() => {})
     }
     const { size } = await fsp.stat(path)
+    this.trusted.add(name)
     await this.remove(this.index.add(name, size, Date.now()))
     return path
   }

@@ -56,7 +56,7 @@ export function NamesBook({ work }: { work: string }) {
         )}
         <button type="button" className="reader-control small" onClick={() => setAdding((on) => !on)} aria-expanded={adding}>{adding ? 'Close' : 'Add a name'}</button>
       </div>
-      <p className="novel-names-note">Translations write these names this way. Correct one, and it is corrected in every chapter.</p>
+      <p className="novel-names-note">Correct a name, and it is corrected in every chapter.</p>
       {error && <p className="dialog-error" role="alert">{error}</p>}
       {adding && <NewName onSave={async (name, arabic) => { if (await save(name, arabic)) setAdding(false) }} />}
       <ul className="novel-names">

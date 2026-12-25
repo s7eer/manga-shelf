@@ -9,6 +9,7 @@ import { promises as fsp } from 'node:fs'
 import { join } from 'node:path'
 import { isPictureInText, NOVEL_LIMITS, type NovelBlock, type NovelMark, type NovelText } from '../../shared/novel'
 import type { SourceChapter } from '../../shared/sources'
+import { writeFlushed } from '../flushed'
 import type { KeptList } from '../sources/base'
 
 /** About two thousand chapters. */
@@ -75,8 +76,7 @@ class KeptFolder {
       const file = this.path(address)
       const text = JSON.stringify(value)
       await fsp.mkdir(this.folder, { recursive: true })
-      await fsp.writeFile(`${file}.tmp`, text, 'utf8')
-      await fsp.rename(`${file}.tmp`, file)
+      await writeFlushed(file, text)
       await this.clean(Buffer.byteLength(text))
     })
     this.queue = work.catch(() => undefined)

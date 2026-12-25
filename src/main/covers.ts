@@ -3,6 +3,7 @@ import { mkdirSync, promises as fsp, readdirSync } from 'node:fs'
 import { extname, join, resolve } from 'node:path'
 import { plainEnding } from '../shared/scan-rules'
 import type { Library } from '../shared/types'
+import { writeFlushed } from './flushed'
 
 const IMAGE_EXT = /\.(jpe?g|jfif|jpe|png|webp|gif|avif)$/i
 export const COVER_NAME = /^[A-Za-z0-9_.-]+\.(jpe?g|png|webp|gif|avif)$/i
@@ -89,8 +90,7 @@ export class CoverStore {
   private async keepList(names: string[]): Promise<void> {
     const target = join(this.directory, LET_GO)
     if (!names.length) return void await fsp.unlink(target).catch(() => {})
-    await fsp.writeFile(`${target}.tmp`, JSON.stringify(names))
-    await fsp.rename(`${target}.tmp`, target)
+    await writeFlushed(target, JSON.stringify(names))
   }
 
   /** The library does not need this cover any more. */
@@ -150,14 +150,7 @@ export class CoverStore {
     if (!Number.isInteger(volume) || volume < 1 || volume > 9999) throw new Error('Invalid volume')
     const hash = createHash('sha1').update(bytes).digest('hex').slice(0, 10)
     const name = `${seriesId}_v${volume}_${hash}${ext}`
-    const target = join(this.directory, name)
-    const temp = `${target}.${process.pid}.tmp`
-    try {
-      await fsp.writeFile(temp, bytes)
-      await fsp.rename(temp, target)
-    } finally {
-      await fsp.unlink(temp).catch(() => {})
-    }
+    await writeFlushed(join(this.directory, name), bytes)
     // The same picture as one that was replaced before: it is wanted again.
     await this.inTurn(async () => {
       const names = await this.letGoOf()

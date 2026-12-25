@@ -1,11 +1,8 @@
 /** What a work is, said on its page, and the place to say it better. */
-import { KIND_WORD, kindOf, WORK_KINDS, type KindSource } from '../../../shared/kinds'
+import { KIND_WORD, kindOf, WORK_KINDS } from '../../../shared/kinds'
 import type { Series } from '../../../shared/types'
 import { MenuButton } from '../components/MenuButton'
 import { useLibrary } from '../state/library'
-
-const SAID_BY: Record<KindSource, string> = {
-}
 
 export function KindPicker({ series }: { series: Series }) {
   const { learnKind } = useLibrary()
@@ -17,7 +14,6 @@ export function KindPicker({ series }: { series: Series }) {
     <MenuButton
       label="What this work is" testId="kind" focusKey="kind" small says={kind ? `${KIND_WORD[kind]}. Change what this work is` : 'Say what kind of work this is'}
       items={WORK_KINDS.map((entry) => ({ label: KIND_WORD[entry], checked: entry === kind, run: () => learnKind(series.id, { kind: entry, from: 'you' }) }))}
-      note={workKind ? SAID_BY[workKind.from] : 'Your library is sorted by it, and it opens the way it is read.'}
     >{kind ? KIND_WORD[kind] : 'What is it?'}</MenuButton>
   )
 }

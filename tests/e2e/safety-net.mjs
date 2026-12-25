@@ -141,7 +141,7 @@ if (!only || only === 3) {
   ok(/Sunday, December 20, 2026, 9:40 PM ?2 works · 8 chapters/.test(words(await row.textContent())), `a copy is named by its day and what is in it: "${words(await row.textContent())}"`)
   await row.locator('[data-testid=library-copy-choose]').click()
   const question = words(await row.locator('.set-confirm').textContent())
-  ok(/kept as a copy for at least two weeks, so you can come back/.test(question), `it asks first: "${question}"`)
+  ok(/What you have now is kept as a copy\./.test(question), `it asks first: "${question}"`)
   await row.scrollIntoViewIfNeeded()
   await shot(page, 'safety-library-copies')
   ok(saved(folder).series.length === 1, 'and nothing has happened until then')

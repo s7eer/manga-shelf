@@ -10,7 +10,7 @@ export function AccountsPane() {
   return (
     <div>
       <h2>Accounts</h2>
-      <p className="set-lead">Both are optional. Keys are stored encrypted on this computer.</p>
+      <p className="set-lead">Both are optional.</p>
       <ComicVineKeySection />
       <AniListSection onConnected={syncAniListProgress} />
     </div>
@@ -72,7 +72,7 @@ function ComicVineKeySection() {
     <section className="settings-section" aria-labelledby="comicvine-title">
       <h3 id="comicvine-title">ComicVine</h3>
       <p className="dialog-note">
-        Official volume covers come from ComicVine, which needs a free key.{' '}
+        For official volume covers.{' '}
         <button type="button" className="link-button" onClick={() => window.mangaShelf.openComicVineSignup()} data-testid="get-key">Get a free key</button>
       </p>
       <p className="micro" data-testid="key-status">
@@ -164,7 +164,7 @@ function AniListSection({ onConnected }: { onConnected: () => void }) {
   const disconnect = () => run(async () => {
     setStatus(await window.mangaShelf.disconnectAniList())
     setToken('')
-    report('Disconnected. Your AniList lists were not changed.', true)
+    report('Disconnected.', true)
   })
 
   const syncLine = status?.connected
@@ -181,8 +181,7 @@ function AniListSection({ onConnected }: { onConnected: () => void }) {
     <section className="settings-section" aria-labelledby="anilist-title">
       <h3 id="anilist-title">AniList</h3>
       <p className="dialog-note">
-        AniList adds a synopsis, genres and authors to each series. Progress sync is optional and needs an
-        AniList account. Create an app once at{' '}
+        Keeps your list on AniList up to date as you read. Create an app at{' '}
         <button type="button" className="link-button" onClick={() => window.mangaShelf.openExternal(ANILIST_DEVELOPER_URL)} data-testid="anilist-developer">
           anilist.co/settings/developer
         </button>{' '}

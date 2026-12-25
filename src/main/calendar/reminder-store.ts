@@ -4,7 +4,7 @@
  */
 import { existsSync, renameSync } from 'node:fs'
 import { join } from 'node:path'
-import { readReminder, type Reminder, type RemindOf } from '../../shared/calendar/reminders'
+import { readReminder, sinceOf, type Reminder, type RemindOf } from '../../shared/calendar/reminders'
 import { backupPaths, isMissingError, readTextWithRetry, writeTextDurablySync } from '../fs-safe'
 import { CarriedFields, type Shape } from '../library-carry'
 
@@ -72,9 +72,9 @@ export class ReminderStore {
     return reminder && others.length < MOST ? this.save([reminder, ...others]) : this.list()
   }
 
-  /** What was told and what is expected next. One that was switched off meanwhile stays off. Only a clock that stood ahead moves the time it was switched on. */
+  /** What was told and what is expected next. One that was switched off meanwhile stays off. Only a clock that stood wrong moves the time it was switched on. */
   keep(changed: readonly Reminder[]): Reminder[] {
     const news = new Map(changed.map((reminder) => [reminder.id, reminder]))
-    return this.save(this.list().map((old) => { const fresh = news.get(old.id); return fresh ? { ...fresh, id: old.id, since: Math.min(old.since, fresh.since) } : old }))
+    return this.save(this.list().map((old) => { const fresh = news.get(old.id); return fresh ? { ...fresh, id: old.id, since: sinceOf(old.since, fresh.since) } : old }))
   }
 }

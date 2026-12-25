@@ -52,6 +52,35 @@ This version is the old one for every later version, and nobody can repair it af
 - `settings.json`, `sites.json` and `reminders.json` follow the same rule (`settings-store.ts`, `site-store.ts`, `calendar/reminder-store.ts`).
   `calendar.json` is only a cache: it can be deleted, and nothing a person chose is in it.
 
+## After a power cut
+
+Windows notes the name and the size of a file at once, and writes what is in it some seconds later. When the power goes in
+between, the file is there, as large as it should be, and holds zeros. The library is safe from that; for the rest:
+
+- **What a person would miss** is on the drive before it gets its name (`src/main/flushed.ts`): covers, small pictures,
+  translations, saved texts, and the pages of a chapter before its folder is named.
+- **Small lists** are a `KeptFile` (`src/main/kept-file.ts`): the downloads, the saved chapters, the chapters to upscale, the
+  added sites, the names of a novel. One copy (`.bak`) stays some minutes behind, but has at once what somebody asked for.
+  A list that cannot be read is put aside and never written over. When its copy cannot be read either, the app says so.
+- **What can be made again** is not sent to the drive, and looked at before it is believed: pictures of sites, enhanced pages,
+  unpacked archives. The end counts as unwritten when its last 4 KB are zeros. Fewer are normal: a white or black area at the end
+  of a WebP is some hundred zeros.
+- A cover or a small picture that does not load is made again, or page 1 takes its place (`pictureFailed` in `pdf/thumbnails.ts`).
+- A downloaded chapter with a page of zeros no longer counts as saved once it was opened (`torn`), and can be downloaded again.
+- A new file that a virus scanner holds is tried for two seconds (`renamePatiently`).
+
+## Downloaded chapters without their work
+
+Each downloaded chapter has a note (`.manga-shelf.json`) that says which work of which site it is. When the library does not know that
+work, on a new PC or after going back to an older copy, the notes bring it back (`src/main/saved-works.ts`). `web.partial` says that
+its site was not asked yet: what the site then adds is no news. A folder with chapters from elsewhere among them is one work of files,
+and so is one that the library has already. A work that was removed stays removed.
+
+## Clocks that stand wrong
+
+A time that lies ahead says nothing: such a work comes behind the others until it is opened again, and no day is named for it
+(`src/shared/last-read.ts`).
+
 ## Folders that are not there
 
 - Nothing in the main process may wait for a folder without `await`. Windows takes twenty seconds to answer for a
@@ -76,11 +105,13 @@ This version is the old one for every later version, and nobody can repair it af
 - Text from a site is counted while it arrives (`src/main/read-up-to.ts`).
 - Patterns that read a site work in one pass. `tests/broken-pages.test.ts` feeds them pages that would
   otherwise take seconds or hours; add yours there. A link that is never closed holds the rest of the page: look for
-  something in it with `firstBelow` and `firstText`, which stop.
+  something in it with `firstBelow` and `firstText`, which stop. The built-in sites are read by regular expressions, which would
+  look for a missing end again and again: `withoutUnclosedTags` takes out what never ends before they see the page (`byPattern`).
 - The hidden browser shows no message boxes, reads from a world of its own and leaves an empty page behind.
 
 ## Tests
 
 `tests/library-safety.test.ts`, `library-store.test.ts`, `cover-store.test.ts`, `away-chapters.test.ts`, `drives.test.ts`, `folder-lookout.test.ts`, `address-guard.test.ts`,
-`broken-pages.test.ts`, `upscale-safety.test.ts`, and in the real app `tests/e2e/safety-net.mjs`,
+`broken-pages.test.ts`, `upscale-safety.test.ts`, `kept-file.test.ts`, `power-cut.test.ts` (`power-cut.ts` plays the cut), and in the real app
+`tests/e2e/safety-net.mjs`, `mishaps.mjs` (a power cut, a virus scanner, a new PC, a wrong clock), `hostile-input.mjs` (books, archives, addresses and updates that mean no good),
 `hidden-browser.mjs` and `hardening.mjs`.

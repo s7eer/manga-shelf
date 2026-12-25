@@ -1,4 +1,5 @@
 import type { UpdateSnapshot } from '../../../shared/types'
+import { AboutPane } from '../settings/AboutPane'
 import { AccountsPane } from '../settings/AccountsPane'
 import { LibraryPane } from '../settings/LibraryPane'
 import { ReadingPane } from '../settings/ReadingPane'
@@ -9,7 +10,7 @@ import { hasBackend } from '../state/library'
 import type { SettingsSection } from '../state/nav'
 
 const SECTIONS: [SettingsSection, string][] = [
-  ['translation', 'Translation'], ['reading', 'Reading'], ['library', 'Library'], ['upscaling', 'Upscaling'], ['accounts', 'Accounts'], ['updates', 'Updates']
+  ['translation', 'Translation'], ['reading', 'Reading'], ['library', 'Library'], ['upscaling', 'Upscaling'], ['accounts', 'Accounts'], ['updates', 'Updates'], ['about', 'About']
 ]
 
 /** The settings page: sections down the side, one open at a time. */
@@ -31,6 +32,7 @@ export function SettingsView({ section, updates, onSection }: { section: Setting
           {section === 'upscaling' && <UpscalingPane />}
           {section === 'accounts' && hasBackend() && <AccountsPane />}
           {section === 'updates' && updates && <UpdateSettings snapshot={updates} />}
+          {section === 'about' && <AboutPane />}
         </div>
       </div>
     </>

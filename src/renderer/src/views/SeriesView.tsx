@@ -160,7 +160,6 @@ function SeriesPage({ series, volumeNumber }: { series: Series; volumeNumber?: n
           {hasBackend() && volume && (
             <MenuButton
               id="detail-more" focusKey="detail-more" label={part!.long} items={partEntries(volume)}
-              note={upscales && 'Upscaling makes a separate copy and takes minutes for each chapter. For sharper pages right away, turn on Enhance in the reader.'}
             >{part!.long}</MenuButton>
           )}
         </div>

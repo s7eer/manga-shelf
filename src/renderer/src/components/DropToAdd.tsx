@@ -41,7 +41,6 @@ export function DropToAdd({ onDrop }: { onDrop(paths: string[]): void }) {
     <div className="drop-here" data-testid="drop-here" aria-hidden="true">
       <div className="source-state">
         <p className="source-state-title">Drop to add</p>
-        <p className="source-state-text">Folders, comics and books. Your files stay where they are.</p>
       </div>
     </div>
   )

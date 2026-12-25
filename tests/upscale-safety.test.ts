@@ -2,14 +2,14 @@
 import { existsSync, mkdirSync, mkdtempSync, promises as fsp, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { UpscaleJobManager, normalizeUpscaleJobs, type UpscaleEnginePort, type UpscaleJobManagerOptions } from '../src/main/upscale-jobs'
 import { emptyLibrary, type Library, type Series } from '../src/shared/types'
 import { withUpscaledVariant } from '../src/shared/variants'
 
 const dirs: string[] = []
 const fresh = () => { const dir = mkdtempSync(join(tmpdir(), 'manga-enlarge-')); dirs.push(dir); return dir }
-afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }) })
+afterEach(() => { vi.restoreAllMocks(); for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }) })
 
 /** Writes down whose page it was given, so a test can see whose pages lie where. */
 const engine: UpscaleEnginePort = {
@@ -90,6 +90,18 @@ describe('the folder of enlarged chapters', () => {
     expect(pageOf(first)).toBe('made from SECOND')
     expect(binned).toEqual([first])
     expect(readdirSync(join(dir, 'bin')).sort()).toEqual(['001.jpg', 'my note.txt'])
+  })
+
+  it('keeps the older edition when the drive does not take the new pages', async () => {
+    const dir = fresh()
+    const { manager, enlarge } = setup(dir, join(dir, 'Upscaled'), [work(join(dir, 'books'), 'one', 'One', 'FIRST')], { trash: async (path) => rmSync(path, { recursive: true }) })
+    const first = await enlarge('one')
+    const { open } = fsp
+    vi.spyOn(fsp, 'open').mockImplementation(async (...given) => { const file = await open(...given); file.sync = async () => { throw Object.assign(new Error('EIO'), { code: 'EIO' }) }; return file })
+    await manager.start('one', '1')
+    await manager.whenIdle()
+    expect(manager.list().at(-1)?.status).toBe('failed')
+    expect(pageOf(first)).toBe('made from FIRST')
   })
 
   it('puts the new one beside the older one when there is no Recycle Bin', async () => {

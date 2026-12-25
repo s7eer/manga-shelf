@@ -162,10 +162,11 @@ describe('SiteManager', () => {
   })
   it('survives a damaged file', () => {
     const file = join(dir, 'c.json')
+    // Its copy stands in for it, and what could not be read is kept aside, not written over.
     writeFileSync(file, '{broken')
-    expect(new SiteStore(file).get()).toEqual({ sites: [], hidden: [] })
-    // What could not be read is kept aside, not written over.
     expect(readdirSync(dir).some((name) => name.startsWith('c.json.corrupt-'))).toBe(true)
+    for (const name of [file, `${file}.bak`]) writeFileSync(name, '{broken')
+    expect(new SiteStore(file).get()).toEqual({ sites: [], hidden: [] })
     writeFileSync(file, JSON.stringify({ sites: [{ id: 'custom:x.com', name: 'n', baseUrl: 'https://x y', recipe: { works: 'a/*' } }] }))
     expect(new SiteStore(file).get().sites).toEqual([])
   })

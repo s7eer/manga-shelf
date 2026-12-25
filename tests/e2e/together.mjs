@@ -410,6 +410,8 @@ try {
   await page.click('#read')
   await page.waitForSelector('.vertical-pages.is-strip')
   ok(await until(async () => (await line())?.natural === 800) && (await line()).place === siteLine.place, `without a connection the strip that was read opens again at its place (${(await line())?.place})`)
+  // The reader covers the rail as soon as it stands.
+  await goHome(page)
   await openSettings(page, 'reading')
   await page.click('[data-testid=light-on]')
   await until(() => page.evaluate(() => document.documentElement.hasAttribute('data-light')))

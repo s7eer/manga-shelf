@@ -1,4 +1,5 @@
 /** Which work stands in front on Home, and where reading stopped in it. Pure, no React. */
+import { lastReadFirst } from '../../../shared/last-read'
 import { nextUp } from '../../../shared/next-up'
 import type { Chapter, Library, Progress, Series } from '../../../shared/types'
 import { seriesVolumes, type Volume } from '../../../shared/volumes'
@@ -16,7 +17,7 @@ export interface ResumeInfo {
 /** The work that was read last, or the newest one if nothing was read yet. */
 export function currentResume({ series: works, progress, read }: Library): ResumeInfo | null {
   const volumeWith = (series: Series, chapter: Chapter): Volume => seriesVolumes(series).find(({ chapters }) => chapters.includes(chapter))!
-  const begun = works.filter((series) => progress[series.id] && !isOffHome(series, progress[series.id])).sort((a, b) => progress[b.id].updatedAt - progress[a.id].updatedAt)
+  const begun = works.filter((series) => progress[series.id] && !isOffHome(series, progress[series.id])).sort((a, b) => lastReadFirst(progress[a.id].updatedAt, progress[b.id].updatedAt))
   for (const series of begun) {
     const place = progress[series.id]
     // Read chapters are deleted to make room. That does not take a work from its place in front, nor its place in it from any other.

@@ -9,6 +9,23 @@ import { hasBackend, useLibrary } from './library'
 
 /** The list as it was last: a page that is opened again has its sites in the first frame, and so its place. */
 let lastList: SourceInfo[] = []
+let wasRead = false
+const readList = async (): Promise<SourceInfo[]> => {
+  lastList = await window.mangaShelf.listSources()
+  wasRead = true
+  return lastList
+}
+
+/** The sites at this moment, also outside of a component. */
+export const sourcesNow = (): readonly SourceInfo[] => lastList
+/** Is this site still in the app? Until the list was read, every one is. */
+export const isSiteThere = (id: string): boolean => !wasRead || lastList.some((source) => source.id === id)
+/** Reads the list now, and again whenever a site was added or removed: `then` hears of it each time. Answers how to stop that. */
+export function followSourceList(then: () => void): () => void {
+  const load = () => void readList().then(then, () => undefined)
+  load()
+  return window.mangaShelf.onSitesChanged(load)
+}
 
 /** Every source, kept current while sites are added and removed (a cheap local call). */
 export function useSourceList(): { sources: SourceInfo[]; loading: boolean } {
@@ -17,10 +34,8 @@ export function useSourceList(): { sources: SourceInfo[]; loading: boolean } {
   useEffect(() => {
     if (!hasBackend()) return
     let cancelled = false
-    const load = () => void window.mangaShelf
-      .listSources()
+    const load = () => void readList()
       .then((list) => {
-        lastList = list
         if (!cancelled) setSources(list)
       })
       .catch(() => {
@@ -61,9 +76,9 @@ export function useFollow(): {
   )
 }
 
-/** A source's name; a site that was removed is named by its address. */
+/** A source's name; a site that is not among the added ones is named by its address. */
 export function sourceName(sources: SourceInfo[], id: string): string {
-  return sources.find((source) => source.id === id)?.name ?? (id.startsWith('custom:') ? `${id.slice(7)} (removed)` : id)
+  return sources.find((source) => source.id === id)?.name ?? (id.startsWith('custom:') ? `${id.slice(7)} (not added)` : id)
 }
 
 /**

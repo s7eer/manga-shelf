@@ -1,12 +1,12 @@
 /**
  * The sites the reader added, and which ready-made sites are hidden, in
  * userData/sites.json. A damaged file never blocks the app: entries that do not
- * check out are left out, and the last good copy is kept as .bak.
+ * check out are left out, and a copy of the list takes the place of one that
+ * cannot be read (kept-file.ts).
  */
-import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
-import { dirname } from 'node:path'
 import { isSourceId } from '../shared/sources'
 import type { PagePurpose, SiteDefinition, SiteRecipe } from '../shared/sites'
+import { KeptFile } from './kept-file'
 import { CarriedFields, type Shape } from './library-carry'
 
 export interface StoredSites {
@@ -68,28 +68,28 @@ export function normalizeSites(raw: unknown, became = new Map<object, object>())
   return { sites, hidden: (Array.isArray(item.hidden) ? item.hidden : []).filter((id): id is string => isSourceId(id)) }
 }
 
+const isList = (raw: unknown): boolean => { const { sites, hidden } = (raw ?? {}) as Record<string, unknown>; return Array.isArray(sites) || Array.isArray(hidden) }
+
 export class SiteStore {
+  private readonly kept: KeptFile
   private data: StoredSites
   private carried = new CarriedFields()
+  private lost: boolean
 
-  constructor(private readonly file: string) {
-    const main = this.read(file)
-    // A file that cannot be read is kept: the next save would write over it.
-    if (!main && existsSync(file)) try { renameSync(file, `${file}.corrupt-${Date.now()}`) } catch { /* in use: then it stays where it is */ }
-    this.data = main ?? this.read(`${file}.bak`) ?? { sites: [], hidden: [] }
+  constructor(file: string) {
+    this.kept = new KeptFile(file, isList)
+    const { raw, lost } = this.kept.readAtStart()
+    const became = new Map<object, object>()
+    this.data = normalizeSites(raw, became)
+    if (raw !== undefined) this.carried = new CarriedFields(raw, this.data, became, SHAPE)
+    this.lost = lost
   }
 
-  private read(file: string): StoredSites | null {
-    try {
-      if (!existsSync(file)) return null
-      const raw: unknown = JSON.parse(readFileSync(file, 'utf8'))
-      const became = new Map<object, object>()
-      const stored = normalizeSites(raw, became)
-      this.carried = new CarriedFields(raw, stored, became, SHAPE)
-      return stored
-    } catch {
-      return null
-    }
+  /** What the person should hear about their sites, once. */
+  takeNotice(): string | undefined {
+    if (!this.lost) return undefined
+    this.lost = false
+    return 'The list of sites you added was damaged and could not be restored. Add them again in Sites.'
   }
 
   get(): StoredSites {
@@ -97,13 +97,9 @@ export class SiteStore {
   }
 
   save(next: StoredSites): void {
-    mkdirSync(dirname(this.file), { recursive: true })
-    const temp = `${this.file}.${process.pid}.tmp`
     const whole = structuredClone(next)
     this.carried.putBack(whole)
-    writeFileSync(temp, JSON.stringify({ version: 1, ...whole }, null, 1), 'utf8')
-    if (existsSync(this.file)) copyFileSync(this.file, `${this.file}.bak`)
-    renameSync(temp, this.file)
+    this.kept.write({ version: 1, ...whole }, true)
     this.data = next
   }
 }

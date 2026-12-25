@@ -61,8 +61,12 @@ export function workPage(site: WorkSite, at: string): string | null {
 export const isWorkPage = (url: string): boolean =>
   /^https:\/\/(?:(?:shonenjumpplus\.com|tonarinoyj\.jp)\/episode\/\d{1,30}|pocket\.shonenmagazine\.com\/title\/\d{1,8}\/episode\/\d{1,12}|www\.ganganonline\.com\/title\/\d{1,8})$/.test(url)
 
-/** What is needed of a feed stands in its first items, of a chapter's page in the words after its last picture. */
-export const FEED_READS = /(?:<\/item>[\s\S]*?){8}/
+const ITEM_END = '</item>'
+const ITEMS = 8
+/** What is needed of a feed stands in its first items, of a chapter's page in the words after its last picture. Counted by hand: a regular expression for eight of them can take half a minute when there are only seven. */
+export const FEED_READS: Pick<RegExp, 'test'> = {
+  test: (xml) => { let at = -1; for (let item = 0; item < ITEMS; item++) if ((at = xml.indexOf(ITEM_END, at + 1)) < 0) return false; return true }
+}
 export const CHAPTER_READS = /viewer-colophon-update-container[\s\S]{200}/
 export const FEED_NAMED = /\/rss\/series\/\d+"/
 
@@ -73,12 +77,23 @@ export const feedOn = (site: FeedSite, html: string): string | null =>
 /** Now and then a picture comes instead of a chapter: "[年賀イラスト]", "[イラスト+第3回人気投票企画]". An extra chapter (番外編) is one to read. */
 const isPicture = (title: string): boolean => /イラスト|年賀|画廊|告知|人気投票/.test(title) && !/\d話|番外編/.test(title)
 
+/** The first items of a feed. It is gone through once: one that never ends is none. */
+function itemsOf(xml: string): string[] {
+  const items: string[] = []
+  for (let from = 0, end = xml.indexOf(ITEM_END); end >= 0 && items.length < ITEMS; from = end + ITEM_END.length, end = xml.indexOf(ITEM_END, from)) {
+    const inside = xml.slice(Math.max(from, end - 20_000), end)
+    const start = inside.lastIndexOf('<item>')
+    if (start >= 0) items.push(inside.slice(start))
+  }
+  return items
+}
+
 /**
  * The first item of the feed is the newest: its page prints what comes next. The newest one that is a chapter tells the day
  * and the hour. `hour` only where it is not the beginning of the day.
  */
 export function readFeed(site: FeedSite, xml: string): (Pick<WorkDay, 'came' | 'hour' | 'days'> & { url: string }) | null {
-  const items = [...xml.matchAll(/<item>[\s\S]{1,20000}?<\/item>/g)].slice(0, 8).map(([item]) => ({
+  const items = itemsOf(xml).map((item) => ({
     title: (/<title>([^<]{0,300})<\/title>/.exec(item)?.[1] ?? '').normalize('NFKC'),
     url: /<link>\s*([^<\s]{1,300})\s*<\/link>/.exec(item)?.[1] ?? '',
     at: Date.parse(/<pubDate>([^<]{1,60})<\/pubDate>/.exec(item)?.[1] ?? '')

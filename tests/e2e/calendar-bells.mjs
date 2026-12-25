@@ -1,0 +1,117 @@
+// Bells of works that are read on a site: found by the name of the work, told when the chapter is there and once, seen after
+// the chapter that was open or the minimised window, and by the day again when the page is gone. The site is played here.
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { join, resolve } from 'node:path'
+import { startFakeCalendar } from './fake-calendar.mjs'
+import { makePng, makeZip } from './fixtures.mjs'
+import { launchApp, ROOT, shot } from './harness.mjs'
+
+const ok = (value, label) => { console.log(`${value ? 'PASS' : 'FAIL'}  ${label}`); if (!value) process.exitCode = 1 }
+const nap = (ms) => new Promise((done) => setTimeout(done, ms))
+const until = async (check, ms = 20_000) => { for (const end = Date.now() + ms; Date.now() < end;) { try { const value = await check(); if (value) return value } catch { /* not there yet */ } await nap(100) } return false }
+
+const BASE = resolve(ROOT, '.tmp/bells-suite'), DATA = join(BASE, 'userdata')
+rmSync(BASE, { recursive: true, force: true }); mkdirSync(DATA, { recursive: true })
+const now = Date.now(), HOUR = 3_600_000, DAY = 24 * HOUR
+
+/** How many chapters it has. 0 = its page is gone. The names tell how the story ends. */
+let chapters = 3
+let looks = 0
+const site = (url, method) => {
+  const [, , slug, chapter] = url.pathname.split('/')
+  if (url.pathname === '/manga/') return `<div class="post-title"><h3><a href="${SITE}">Sword Bee</a></h3></div>`
+  if (slug !== 'sword-bee' || !chapters) return null
+  if (chapter === 'ajax') return method === 'POST' && url.searchParams.get('t') === '1' ? Array.from({ length: chapters }, (_, index) => `<li class="wp-manga-chapter"><a href="${SITE}${chapters - index}/">${chapters - index} - The Hero Dies</a></li>`).join('') : 'x'
+  if (!chapter) { looks++; return '<h1>Sword Bee</h1>' }
+}
+const fake = await startFakeCalendar(site)
+
+/* ---------- a library: a book from files that is being read, and the work on the site, which nobody has linked to AniList ---------- */
+const rootPath = join(BASE, 'books', 'voyage'); mkdirSync(rootPath, { recursive: true })
+writeFileSync(join(rootPath, 'Chapter 1.cbz'), makeZip([1, 2, 3].map((n) => ({ name: `${n}.png`, data: makePng(300, 450, [40 * n, 90, 160]) }))))
+const plain = { volumeMap: null, spreadOffset: false, readingDirection: 'rtl' }
+const voyage = { id: 'voyage', title: 'Quiet Voyage', rootPath, ...plain, addedAt: now - 90 * DAY, chapters: [{ key: '1', number: 1, label: 'Chapter 1', file: 'Chapter 1.cbz', kind: 'zip', pageCount: 3, widePages: [], variants: [] }] }
+const file = (name) => join(DATA, name)
+const read = (name) => JSON.parse(readFileSync(file(name), 'utf8'))
+const library = (series) => writeFileSync(file('library.json'), JSON.stringify({ version: 1, series, progress: { voyage: { chapterKey: '1', page: 2, variant: null, updatedAt: now - HOUR } }, read: {}, bookmarks: {}, readerPrefs: { mode: 'spread', fit: 'height', zoom: 1 }, followed: [], news: [], generation: 1, seriesCount: series.length }))
+writeFileSync(file('settings.json'), JSON.stringify({ autoLookupOnline: true, autoUpdate: false }))
+library([voyage])
+/** The app was closed for a while: its last look at the site is some time ago, but not the six hours that are usual. */
+const later = (hours = 0.4) => { const known = read('library.json'); for (const { web } of known.series) if (web) web.checkedAt = Date.now() - hours * HOUR; writeFileSync(file('library.json'), JSON.stringify(known)) }
+
+const errors = []
+let app, page
+const start = async () => {
+  ;({ app, page } = await launchApp({ userData: DATA, env: { MANGA_SHELF_ANILIST_OFF: '', MANGA_SHELF_ANILIST_API: `${fake.url}/graphql`, MANGA_SHELF_ANILIST_MIN_INTERVAL_MS: '0', MANGA_SHELF_ANILIST_BACKOFF_MS: '10', MANGA_SHELF_CALENDAR_API: fake.url, MANGA_SHELF_CALENDAR_GAP_MS: '0', MANGA_SHELF_FAKE_SITE: fake.url, MANGA_SHELF_SOURCES_OFF: '1', MANGA_SHELF_SOURCES_MIN_INTERVAL_MS: '0', MANGA_SHELF_SOURCES_BACKOFF_MS: '0', MANGA_SHELF_WATCH: 'off', MANGA_SHELF_OPEN_EXTERNAL: 'off' } }))
+  page.setDefaultTimeout(12_000)
+  page.on('pageerror', (error) => errors.push(error.message))
+  // What would stand in Windows' own corner.
+  await app.evaluate(({ Notification }) => { globalThis.told = []; Notification.prototype.show = function () { globalThis.told.push(`${this.title}: ${this.body}`) } })
+  await app.evaluate(({ BrowserWindow }) => { const window = BrowserWindow.getAllWindows()[0]; window.unmaximize(); window.setContentSize(1366, 728) })
+  await page.waitForSelector('.rail')
+}
+const told = () => app.evaluate(() => globalThis.told)
+const notes = () => page.locator('[data-testid=notice]').allTextContents()
+const open = async () => { await page.click('[data-testid=topbar-calendar]'); await page.waitForSelector('#calendar-title') }
+const settled = () => until(async () => /^Looked/.test(await page.locator('[data-testid=cal-status]').first().textContent()))
+/** What the calendar promises about the bell of this work. */
+const promise = async (title) => { await page.fill('#calendar-search', title); await until(async () => (await page.locator('#cal-work-title').textContent()) === title); return page.locator('[data-testid=cal-best] [data-testid=remind]').getAttribute('title') }
+
+/* ---------- the bell first, then the work is followed on a site ---------- */
+await start(); await open(); await settled()
+ok(/^You are told on the day/.test(await promise('Sword Bee')), 'a work of the calendar is told on its day')
+await page.locator('[data-testid=cal-best] [data-testid=remind]').click()
+ok(await until(() => read('reminders.json').works[0]?.next?.place === 'Weekly Shonen Jump'), 'its next day is noted at once: the app may be closed the next moment')
+await app.close()
+library([voyage, bee])
+await start(); await open(); await settled()
+ok(/^You are told when the chapter is on your site/.test(await promise('Sword Bee')), 'put on the shelf from a site, it is told when the chapter is there')
+ok(await until(() => read('reminders.json').works[0].site === SITE && !read('reminders.json').works[0].next), 'and the bell waits for the same')
+await app.close()
+
+/* ---------- the chapter comes while the app is closed ---------- */
+later(); chapters = 4; looks = 0
+await start()
+ok(await until(async () => (await notes()).some((note) => note.startsWith('Sword Bee: Chapter 4 is here'))), 'in the app too')
+await nap(1500)
+ok((await notes()).length === 1, `and there is no second note about "new chapters on your sites" (${(await notes()).join(' | ')})`)
+await app.close()
+
+/* ---------- it comes in the middle of a chapter ---------- */
+later(); chapters = 5
+await start()
+await page.click('#resume'); await page.waitForSelector('#reader')
+ok(await until(async () => (await told()).length === 1), `in the middle of a chapter Windows tells it: ${await told()}`)
+await nap(1000)
+ok((await notes()).length === 0, 'and the app does not disturb')
+await page.keyboard.press('Escape'); await page.waitForSelector('#hero-title')
+ok(await until(async () => (await notes()).some((note) => note.startsWith('Sword Bee: Chapter 5 is here')), 5000), 'when the chapter is closed the note is there')
+await shot(page, 'bells-after-reading')
+await app.close()
+
+/* ---------- it comes while the window is minimised ---------- */
+later(); chapters = 6
+await start()
+await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].minimize())
+ok(await until(async () => (await told()).length === 1), 'while the window is minimised Windows tells it')
+// Longer than a note stands.
+await nap(14_000)
+await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].restore())
+ok(await until(async () => (await notes()).some((note) => note.startsWith('Sword Bee: Chapter 6 is here')), 5000), 'and the note waits until somebody can see it')
+await app.close()
+
+/* ---------- the page of the work is gone from its site ---------- */
+later(); chapters = 0
+await start()
+await until(() => page.evaluate(() => localStorage.getItem('manga-shelf.gone-pages')?.includes('sword-bee')))
+await open(); await settled()
+ok(/^You are told on the day/.test(await promise('Sword Bee')), 'a work whose site has no such page any more is told on its day again')
+ok(await until(() => read('reminders.json').works[0].next?.place === 'Weekly Shonen Jump', 70_000), 'and its bell waits for that')
+await app.close()
+// Such a page is asked for as seldom as those of other works.
+later(7); chapters = 7
+await start()
+ok(await until(async () => (await told()).some((one) => one.includes('Chapter 7 is here'))), `once the page is back the chapter counts: ${await told()}`)
+ok(errors.length === 0, `no errors in the window ${errors.join(' | ')}`)
+await app.close()
+await fake.close()

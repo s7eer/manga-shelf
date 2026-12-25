@@ -1,5 +1,6 @@
 /** The library's tabs, shelves and order. Pure, no React. */
 import { WORK_KINDS, type WorkKind } from '../../../shared/kinds'
+import { lastReadFirst } from '../../../shared/last-read'
 import type { WorkFacts } from './work-facts'
 
 /** Shelves that fill themselves. */
@@ -29,7 +30,7 @@ const byName = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base'
 const nameToSort = (title: string): string => title.replace(/^(?:the|an?)\s+/i, '')
 
 const ORDER: Record<Sort, (a: WorkFacts, b: WorkFacts) => number> = {
-  read: (a, b) => b.readAt - a.readAt || b.series.addedAt - a.series.addedAt,
+  read: (a, b) => lastReadFirst(a.readAt, b.readAt) || b.series.addedAt - a.series.addedAt,
   newest: (a, b) => b.newestAt - a.newestAt || b.series.addedAt - a.series.addedAt,
   name: (a, b) => byName.compare(nameToSort(a.series.title), nameToSort(b.series.title)),
   added: (a, b) => b.series.addedAt - a.series.addedAt

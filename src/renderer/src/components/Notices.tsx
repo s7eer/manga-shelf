@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { isInSight, onSight } from '../state/sight'
 
 /** Small non-blocking notices ("Added: One Piece") shown at the bottom of the window. */
 
@@ -37,19 +38,31 @@ export function Notices() {
 
   useEffect(() => {
     const timers = new Set<number>()
+    /** Came while the window was minimised: they would run out before anybody has seen them. */
+    let unseen: Notice[] = []
     const dismiss = (id: number) => setNotices((list) => list.filter((item) => item.id !== id))
-    const add = (notice: Notice) => {
-      dismiss(notice.id)
-      setNotices((list) => [...list.slice(-3), notice])
+    const count = (notice: Notice) => {
       const timer = window.setTimeout(() => {
         timers.delete(timer)
         dismiss(notice.id)
       }, notice.duration)
       timers.add(timer)
     }
+    const add = (notice: Notice) => {
+      dismiss(notice.id)
+      setNotices((list) => [...list.slice(-3), notice])
+      if (isInSight()) count(notice)
+      else unseen.push(notice)
+    }
     listeners.add(add)
+    const off = onSight(() => {
+      if (!isInSight()) return
+      for (const notice of unseen) count(notice)
+      unseen = []
+    })
     return () => {
       listeners.delete(add)
+      off()
       for (const timer of timers) window.clearTimeout(timer)
     }
   }, [])

@@ -208,7 +208,7 @@ export function AddDialog({ open, onOpen, onClose }: { open: boolean; onOpen: ()
       <Modal open={open} onClose={onClose} labelledBy="add-title" id="add-dialog">
         <form onSubmit={submit}>
           <DialogHead id="add-title" title="Add to your library" onClose={onClose} />
-          <p className="dialog-note">Comics as folders of pictures, CBZ, CBR, CB7, ZIP or PDF. Novels as EPUB or TXT. You can also drop them on this window. Your files are only read, never changed.</p>
+          <p className="dialog-note">Comics as folders of pictures, CBZ, CBR, CB7, ZIP or PDF. Novels as EPUB or TXT.</p>
           <div className="settings-row add-choices">
             <button type="button" className="reader-control" onClick={() => void chooseFolder()} disabled={busy} data-testid="choose-folder">Choose folder&#8230;</button>
             <button type="button" className="reader-control" onClick={() => void chooseFiles()} disabled={busy} data-testid="choose-files">Choose files&#8230;</button>

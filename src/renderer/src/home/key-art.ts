@@ -5,6 +5,7 @@ import type { AniListMedia, AniListMetadata } from '../../../shared/anilist'
 import type { Series } from '../../../shared/types'
 import { lookupNumbers, lookupTitle } from '../../../shared/web-series'
 import { namesOf } from '../library/work-facts'
+import { pictureFailed } from '../pdf/thumbnails'
 import { hasBackend, useLibrary } from '../state/library'
 import { useNetworkReturn } from '../state/network'
 import { webImageSrc } from '../state/sources'
@@ -65,7 +66,10 @@ function lookAt(address: string, source: string): Promise<void> {
   if (!job) {
     job = (async () => {
       const answer = await fetch(source)
-      if (!answer.ok) throw new Error(`The picture did not come (${answer.status})`)
+      if (!answer.ok) {
+        pictureFailed(source)
+        throw new Error(`The picture did not come (${answer.status})`)
+      }
       const bitmap = await createImageBitmap(await answer.blob())
       const ratio = bitmap.width / bitmap.height
       const { width, height } = smallSize(ratio)

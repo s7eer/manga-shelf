@@ -93,6 +93,18 @@ export function readAniListWork(raw: unknown): CalendarWork | null {
   }
 }
 
+/** A work as the window hands it over, by what the library knows of it. */
+export function readKnownWork(raw: unknown): CalendarWork | null {
+  if (!isObject(raw)) return null
+  const [id, title] = [whole(raw.id, 1, 2_000_000_000), text(raw.title)]
+  if (!id || !title) return null
+  return {
+    id, title, romaji: text(raw.romaji), native: text(raw.native), names: texts(raw.names, 12), country: text(raw.country, 4), status: text(raw.status, 30), chapters: whole(raw.chapters, 1, 100_000),
+    begins: typeof raw.begins === 'string' && /^\d{4}(?:-\d\d){0,2}$/.test(raw.begins) ? raw.begins : null, cover: address(raw.cover), popularity: whole(raw.popularity, 0, 100_000_000) ?? 0,
+    page: address(raw.page) ?? `https://anilist.co/manga/${id}`
+  }
+}
+
 export const beganIn = (work: Pick<CalendarWork, 'begins'>): number | null => (work.begins ? Number(work.begins.slice(0, 4)) : null)
 
 /** Every name a work goes by. */

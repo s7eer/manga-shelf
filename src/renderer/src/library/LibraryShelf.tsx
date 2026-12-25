@@ -3,6 +3,7 @@
  * in any other order they are all the same. The more there are, the more there is to find them with.
  */
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
+import { believable } from '../../../shared/last-read'
 import { isShelved } from '../../../shared/web-series'
 import { pad } from '../components/common'
 import { Icon } from '../components/icons'
@@ -113,7 +114,7 @@ export function LibraryShelf({ onAdd, now, width }: { onAdd(): void; now: number
   const mixed = works.some((work) => work.kind !== works[0].kind)
   // What was read last stands in front, large to small. A choice or a search is looked through, so there every book is the same.
   const inOrder = choice.sort === 'read' && !searchedFor && !kind && !shelf
-  const near = inOrder ? shown.map((work) => nearness(work.readAt ? daysAgo(work.readAt, now) : Infinity)) : []
+  const near = inOrder ? shown.map((work) => nearness(believable(work.readAt, now) ? daysAgo(work.readAt, now) : Infinity)) : []
   const front = inOrder ? frontRow(near, width) : 0
   const whole = front === shown.length && !many
   // The name of the row stands in the corner that the small covers leave free.
@@ -128,7 +129,7 @@ export function LibraryShelf({ onAdd, now, width }: { onAdd(): void; now: number
     <div className="tome is-add">
       <button type="button" className="tome-book add-card" id="add" onClick={onAdd} data-focus-key="add">
         <span className="tome-cover"><Icon name="plus" size={28} /></span>
-        <span className="tome-words"><strong>Add</strong><small>Folders, CBZ, CBR, PDF, or books</small></span>
+        <span className="tome-words"><strong>Add</strong></span>
       </button>
     </div>
   )
@@ -165,8 +166,7 @@ export function LibraryShelf({ onAdd, now, width }: { onAdd(): void; now: number
       </div>
       {works.length > 0 && shown.length === 0 && (
         <div className="source-state" role="status">
-          <p className="source-state-title">{query ? 'Nothing is called that' : 'Nothing here now'}</p>
-          <p className="source-state-text">{query ? <>No work here is named like “<bdi>{query}</bdi>”.</> : 'Works come to this shelf by themselves.'}</p>
+          <p className="source-state-title">{query ? <>Nothing is called “<bdi>{query}</bdi>”</> : 'Nothing here now'}</p>
           <button type="button" className="reader-control" onClick={() => change({ query: '', shelf: null, kind: null })}>Show the whole library</button>
         </div>
       )}

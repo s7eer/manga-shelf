@@ -1,6 +1,7 @@
 /** What is being read, by name: a work is the same work on every site and in the library. A novel is not its manga. */
 import { useMemo } from 'react'
 import { isNovel } from '../../../shared/kinds'
+import { lastReadFirst } from '../../../shared/last-read'
 import type { Chapter, Progress, Series } from '../../../shared/types'
 import { nextUp, type NextUp } from '../../../shared/next-up'
 import { nameKey } from '../../../shared/title-key'
@@ -25,7 +26,7 @@ export function useReading(): { of(title: string, novel?: boolean): Reading | un
       const chapter = progress && series.chapters.find((entry) => entry.key === progress.chapterKey)
       const next = chapter && nextUp(series, progress, new Set(library.read[series.id]))
       return next ? [{ series, chapter, progress, next }] : []
-    }).sort((a, b) => b.progress.updatedAt - a.progress.updatedAt)
+    }).sort((a, b) => lastReadFirst(a.progress.updatedAt, b.progress.updatedAt))
     const byName = new Map<string, Reading>()
     for (const entry of all) {
       const key = nameKey(entry.series.title) && workName(entry.series.title, isNovel(entry.series))

@@ -18,24 +18,24 @@ Every work has one sentence, and the sentence says how sure it is.
 
 | It says | It means |
 |---|---|
-| Sunday 3 January, in Weekly Shonen Jump, if it takes no break | The day of the issue stands on the magazine's own page. |
+| Sunday 3 January, in Weekly Shonen Jump, if it takes no break | The day of the issue stands on the magazine's own page, or a magazine shop has the issue with its day. |
+| Tuesday 5 January, in Weekly Shonen Magazine, if it takes no break. It was not in the issue of 22 December | The page also names the works that are missing from the issue on sale, and this is one. Of the next issue it says nothing. Only Weekly Shonen Magazine, Bessatsu Shonen Magazine and Monthly Gangan Joker have such a sentence, and it is believed only when it is written as it was on 24 December 2026. |
 | Friday 15 January, on Kurage Bunch | The site prints the next day of this work itself, so its breaks are in it already. |
-| Wednesday 6 January, in Weekly Young Jump according to the shop Fujisan, if it takes no break | The magazine's own page prints no next day, or the app reads none. A magazine shop has the issue with its day. |
 | Sunday 17 January, the usual day of Monthly G Fantasy, if it takes no break | The page prints only the present issue, or could not be read. The next one is counted. |
 | Wednesday 6 January or a week later, the usual day of Weekly Young Jump | The same, in a week in which such a magazine often skips an issue. |
 | Every Sunday, on Shonen Jump+ | The web magazine gives the work this weekday, and its last chapters came every week. |
 | Sundays, on Shonen Jump+, but perhaps not every week | The same weekday, but nobody says whether every week or every second one. |
 | No day for the next chapter yet on Young Ace UP | The site says so itself, or its page of the newest chapter prints no day although it always does. |
-| No day known yet: the usual day of Young King falls on a day when no magazines come out in Japan | A holiday. The issue comes a little earlier or later, and nobody has printed when. |
-| Probably Wednesday 30 December: it comes every week | Nobody prints a day. Its last chapters came every week. |
+| No day known yet | The usual day of its magazine is a holiday in Japan. The issue comes a little earlier or later, and nobody has printed when. |
+| Probably Wednesday 30 December | Nobody prints a day. Its last chapters came every week. |
 | Probably Sunday 27 December, or a week later | Its last chapters came after one or two weeks. |
-| No day is known. MangaUpdates last noted a chapter on 22 December | It runs, and the app found no day for the next chapter. The work itself may be further than its translation. |
+| No day is known. Last translated on 22 December | It runs, and the app found no day for the next chapter. The work itself may be further than its translation. |
 | No fixed day | One of the few that are known to come whenever they are ready, such as Berserk. |
 | On a break / Not in Afternoon since 23 October / Finished, 271 chapters | As it says. |
 
 - **No day is ever made up.** A magazine names the day of its issue, not of each work in it, so a work can rest although the day is right.
 - **Days go by your clock.** A magazine of Monday comes out when Monday begins in Japan. In Riyadh that is Sunday at 18:00, so it
-  stands under Sunday. The page of a work names the day in Japan too. Some sites wait until eleven or noon there: that is the early
+  stands under Sunday. Some sites wait until eleven or noon there: that is the early
   morning in Riyadh, on the same day.
 - Around New Year, Golden Week (end of April), Obon (August) and in weeks with several holidays weekly magazines skip an issue. The
   Calendar goes by the page of the magazine: there is no Weekly Shonen Jump on 28 December 2026, although it is a Monday. Where no page
@@ -47,7 +47,7 @@ Every work has one sentence, and the sentence says how sure it is.
 
 ## Who is believed
 
-When two of them name different days, the one that stands higher here is right. The page of a work says which one it was, with a link.
+When two of them name different days, the one that stands higher here is right.
 
 1. **The site the work comes out on**, where it prints the next day of the work: Shonen Jump+, Tonari no Young Jump, Magazine Pocket,
    Gangan Online, Kurage Bunch, and Young Ace UP and Web Comic Apanta on KadoComi. Now and then a picture or an extra comes instead of a chapter.
@@ -61,12 +61,20 @@ When two of them name different days, the one that stands higher here is right. 
 
 The bell on a work reminds you of its next chapter, once for each: a notification of Windows and a note in the app.
 
-- **This works while Manga Shelf is open.** What came while it was closed is told when you open it next: of several issues the newest one.
-- A work on your shelf or followed, on a site: you are told when the chapter is on that site, and not before.
-- Any other work with a day: on that day, or as soon as MangaUpdates has the chapter. One without a day: when a new chapter is noted there.
-  The app looks every hour, and asks for the same work at most every six hours.
-- A notice is never surer than the Calendar: "May be out today in Weekly Young Jump, or a week later".
+- **This works while Manga Shelf is open.** What came while it was closed is told when you open it next, as soon as the pages have been
+  asked again, which takes some seconds: of several issues the newest one that has surely come.
+- A work on your shelf or followed, on a site: you are told when the chapter is on that site, and not before. Its page is looked at at
+  every start and once an hour, also when you have not opened the work for months. On two sites the first one that has the chapter
+  counts, and it is told once. When the site was removed from the app, or no longer has the page, the bell goes by the day again.
+- Any other work with a day: on that day, and where the day is only probable as soon as MangaUpdates has the chapter, if that is
+  earlier. The translation of a chapter that was told on its day is not told again.
+- One without a day, or on a break: when a new chapter is noted there. The app looks every hour, and asks for the same work at most every
+  six hours.
+- A notice is never surer than the Calendar: "May be out today in Weekly Young Jump, or a week later". It has the number of the chapter and
+  never its name: that may tell how the story goes on.
 - With three works or more at once there is one notification with their names.
+- In the middle of a chapter, or while the window is minimised, only the notification of Windows comes. The note in the app is shown
+  afterwards.
 - The bell belongs to the work and not to your library: it stays on when you remove the work, and stands under Yours until you switch it off.
 
 ## What is asked, and of whom
@@ -87,5 +95,9 @@ Home, about twenty seconds after the start.
 - "Look up new series online" in Settings switches all of it off, also in the middle of a look. A search and "Look now" still work: you asked
   for them. Covers that were never on the screen before still come from AniList's picture server when you scroll to them.
 - A magazine whose page did not answer is named at the foot of the Calendar until it does. "Try again" asks it at once.
+- The page itself does not say where all of this comes from. Settings, About does, in one sentence. MangaUpdates asks to be named, and for a link
+  to its page where one fits: "Open on MangaUpdates" in the dialog of a work, and the sentence under one of yours.
+- When AniList does not answer on the first day, the works of the library still have their days: which works they are, the library knows
+  itself. When MangaUpdates suddenly has no chapters for any work, what was known stays, and it is named as silent.
 - What was learned is kept in `calendar.json` in the app's data folder, so the Calendar also works without a connection, and says when it
   was read. The file can be deleted. The bells are in `reminders.json`.

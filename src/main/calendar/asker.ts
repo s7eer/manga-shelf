@@ -50,14 +50,14 @@ export class PoliteAsker {
    * One question. A connection that fails throws a LookupError; any answer of the server is handed back with its status.
    * `enough`: nothing is read after this is found in the answer.
    */
-  ask(url: string, body?: unknown, enough?: RegExp): Promise<Answer> {
+  ask(url: string, body?: unknown, enough?: Pick<RegExp, 'test'>): Promise<Answer> {
     const { host } = new URL(url)
     const turn = (this.queues.get(host) ?? Promise.resolve()).then(() => this.once(host, url, body, enough))
     this.queues.set(host, turn.catch(() => undefined))
     return turn
   }
 
-  private async once(host: string, url: string, body: unknown, enough?: RegExp): Promise<Answer> {
+  private async once(host: string, url: string, body: unknown, enough?: Pick<RegExp, 'test'>): Promise<Answer> {
     if ((this.resting.get(host) ?? 0) > this.now()) throw new LookupError('rate-limited')
     const gap = this.options.gapMs?.(host) ?? 2000
     const wait = Math.min(gap, (this.endedAt.get(host) ?? -Infinity) + gap - this.now())

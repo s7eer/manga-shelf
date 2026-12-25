@@ -2,7 +2,7 @@
  * A small menu, under the button that opened it or where the mouse was pressed. It is
  * the browser's own popover: it lies over everything, and a press elsewhere closes it.
  */
-import { useEffect, useLayoutEffect, useRef, type KeyboardEvent, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, type KeyboardEvent } from 'react'
 import type { MenuItem } from './menu-item'
 
 /** Where a menu opens: at a point, or below a button. */
@@ -13,14 +13,12 @@ interface Props {
   /** The same object for as long as it stays there: another one opens it anew. */
   at: MenuPlace
   items: MenuItem[]
-  /** A line under the choices. */
-  note?: ReactNode
   onClose(): void
 }
 
 const EDGE = 8
 
-export function PopMenu({ label, at, items, note, onClose }: Props) {
+export function PopMenu({ label, at, items, onClose }: Props) {
   const box = useRef<HTMLDivElement>(null)
   const close = useRef(onClose)
   close.current = onClose
@@ -76,7 +74,6 @@ export function PopMenu({ label, at, items, note, onClose }: Props) {
         <button key={item.label} type="button" role={item.checked === undefined ? 'menuitem' : 'menuitemradio'} aria-checked={item.checked} tabIndex={-1}
           className={item.danger ? 'is-danger' : undefined} data-testid={item.testId} onClick={() => { onClose(); item.run() }}>{item.label}</button>
       ))}
-      {note && <p>{note}</p>}
     </div>
   )
 }

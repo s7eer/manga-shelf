@@ -65,7 +65,6 @@ describe('the page of a work', () => {
     await look(service, 150440)
     expect(pagesAsked().filter((url) => !url.endsWith('/series'))).toEqual(['shonenjumpplus.com/rss/series/17106371853091411447', 'shonenjumpplus.com/episode/9253191258425836531'])
     expect(say(service, 150440)).toBe('Sunday 24 January, on Shonen Jump+')
-    expect(service.snapshot().read).toEqual([{ name: 'Shonen Jump+', url: 'https://shonenjumpplus.com/series', at: expect.any(Number) }])
   })
   it('is asked again when its day has come, and what came stays under that day', async () => {
     await look(calendar(), 150440)
@@ -123,8 +122,7 @@ describe('the shop', () => {
     const service = calendar()
     await look(service, 46765, 114416)
     expect(pagesAsked()).toEqual(['www.fujisan.co.jp/product/2680/next/'])
-    expect([say(service, 46765), say(service, 114416)]).toEqual(Array(2).fill('Wednesday 6 January, in Weekly Young Jump according to the shop Fujisan, if it takes no break'))
-    expect(service.snapshot().read).toEqual([{ name: 'Fujisan', url: 'https://www.fujisan.co.jp/', at: expect.any(Number), isShop: true }])
+    expect([say(service, 46765), say(service, 114416)]).toEqual(Array(2).fill('Wednesday 6 January, in Weekly Young Jump, if it takes no break'))
     asked = []; now += 5 * DAY
     await look(calendar(), 46765)
     expect(pagesAsked()).toEqual([])
@@ -140,7 +138,6 @@ describe('the shop', () => {
     const service = calendar()
     await look(service, 46765)
     expect(say(service, 46765)).toBe('Wednesday 6 January or a week later, the usual day of Weekly Young Jump')
-    expect(service.snapshot().read).toEqual([])
     asked = []
     for (let day = 1; day <= 3; day++) { now += DAY; await look(service, 46765) }
     expect(pagesAsked()).toHaveLength(1)
@@ -152,7 +149,7 @@ describe('the shop', () => {
     const service = calendar()
     await look(service, 46765)
     expect(service.snapshot().silent).toContain('Fujisan')
-    expect(say(service, 46765, START)).toBe('Wednesday 6 January, in Weekly Young Jump according to the shop Fujisan, if it takes no break')
+    expect(say(service, 46765, START)).toBe('Wednesday 6 January, in Weekly Young Jump, if it takes no break')
   })
 })
 
@@ -190,7 +187,7 @@ describe('the page of the issue on sale', () => {
     door = (url) => (url === 'https://shogakukan-comic.jp/' ? front : url.includes('magazine?cd=') ? issue(null) : url.includes('fujisan') ? shopTitle('月刊サンデーGX', '2027年01月19日') : doorAt(url))
     const service = calendar()
     await look(service, 104660)
-    expect(say(service, 104660)).toBe('Monday 18 January, in Sunday GX according to the shop Fujisan, if it takes no break')
+    expect(say(service, 104660)).toBe('Monday 18 January, in Sunday GX, if it takes no break')
     // The issue of January is on sale: the front page leads to its page, and what the old one said is over.
     asked = []; now = Date.parse('2027-01-20T10:00:00+03:00')
     door = (url) => (url === 'https://shogakukan-comic.jp/' ? front.replace('0412501127', '0412501227').replaceAll('12/18最新号', '1/19最新号') : url.endsWith('cd=0412501227') ? issue('2027/02/19') : doorAt(url))

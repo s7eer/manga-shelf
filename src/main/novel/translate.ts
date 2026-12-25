@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from 'node:crypto'
+import { createHash } from 'node:crypto'
 import { promises as fsp } from 'node:fs'
 import { join } from 'node:path'
 import {
@@ -6,6 +6,7 @@ import {
   type NovelArrival, type NovelTranslateReply, type NovelTranslateRequest, type NovelTranslation
 } from '../../shared/novel'
 import { TRANSLATOR_NAMES, cleanLine, isTranslator, readNames, type KnownName, type TranslatorId } from '../../shared/translate'
+import { writeFlushed } from '../flushed'
 import type { TextEngine } from '../translate-engine'
 import { namesIn, readTeller, type Teller, type WorkNames } from '../work-names'
 import { cleanArabic } from './clean'
@@ -96,11 +97,8 @@ export class NovelTranslator {
     if (!checked) throw new Error('This translation cannot be saved.')
     const text = JSON.stringify(checked)
     if (text.length > MAX_SAVED_BYTES) throw new Error('This translation is too large to save.')
-    const file = this.fileFor(chapter)
-    const temporary = `${file}.${randomUUID()}.tmp`
     await fsp.mkdir(this.options.directory, { recursive: true })
-    await fsp.writeFile(temporary, text, 'utf8')
-    await fsp.rename(temporary, file)
+    await writeFlushed(this.fileFor(chapter), text)
   }
 
   /** The names of a work and their Arabic, for its page. */

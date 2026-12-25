@@ -1,9 +1,12 @@
 /** How Home looks at a picture nobody has looked at before, and how it sets that picture so that its faces can be seen. */
+import { readdirSync, readFileSync } from 'node:fs'
+import { join, resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { findFaces, smallSize, type Face } from '../src/renderer/src/home/faces'
 import { behindBook, sideOf, sidesOf, type Seen } from '../src/renderer/src/home/framing'
 import { lookByEye, lookFor } from '../src/renderer/src/home/looks'
 import { lightFor, lightOf } from '../src/renderer/src/home/number-light'
+import { artVars, lightVars } from '../src/renderer/src/home/pic-vars'
 
 type Dot = [number, number, number]
 const draw = (width: number, height: number, dot: (x: number, y: number) => Dot): Uint8ClampedArray => {
@@ -152,5 +155,24 @@ describe('the light in a number', () => {
       expect(raise).toMatch(/^rgb\(\d+ \d+ \d+\)$/)
       expect(dodge).toBeGreaterThan(0)
     }
+  })
+})
+
+describe('what the rules of a picture have to be told', () => {
+  const STYLES = resolve(import.meta.dirname, '../src/renderer/src/styles')
+  const sheets = new Map(readdirSync(STYLES).filter((name) => name.endsWith('.css')).map((name) => [name, readFileSync(join(STYLES, name), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')]))
+  const names = (text: string, pattern: RegExp): Set<string> => new Set([...text.matchAll(pattern)].map(([, name]) => name))
+  it('is all of what they ask for and no stylesheet sets', () => {
+    // The calendar went on giving a value that Home had given another name: a black hole stood where the day of its works was.
+    const rules = [...sheets.get('home.css')!.matchAll(/(?:^|\n)([^{}\n]*\.pic\b[^{}]*)\{([^{}]*)\}/g)].filter(([, selector]) => !selector.includes('.came')).map(([, , body]) => body).join('\n')
+    const set = names([...sheets.values()].join('\n'), /[{;\s](--[\w-]+)\s*:/g)
+    // The turn in which the pictures come is not of the picture.
+    const asked = [...names(rules, /var\((--[\w-]+)\)/g)].filter((name) => !set.has(name) && name !== '--turn')
+    const art = { url: 'x', ratio: 4.75, x: 40, y: 45, isCover: false, far: [70, 45] as [number, number], ...lightOf(draw(WIDE.width, WIDE.height, () => [90, 60, 40]), WIDE.width, WIDE.height) }
+    const given = { ...artVars(art), ...lightVars(art, '24', { wide: 1, high: 0.25, size: 0.3 }, { zoom: 1, flip: false, x: 40, y: 45 }) }
+    expect(asked.sort()).toEqual(Object.keys(given).sort())
+    expect(asked).toContain('--raise')
+    // Without a picture there is nothing to look through.
+    expect(lightVars(null, '24', { wide: 1, high: 0.25, size: 0.3 }, { zoom: 1, flip: false, x: 50, y: 50 })).toEqual({})
   })
 })

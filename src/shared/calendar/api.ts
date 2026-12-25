@@ -21,8 +21,6 @@ export interface CalendarSnapshot {
   offline: boolean
   /** "Look up new series online" is on: the calendar may ask by itself. */
   allowed: boolean
-  /** The official pages that were read, with the time, and the shop when it had something to say. */
-  read: { name: string; url: string; at: number; isShop?: true }[]
 }
 
 export interface CalendarWish {
@@ -30,6 +28,10 @@ export interface CalendarWish {
   works: number[]
   /** The famous ones too: the calendar's page is open. */
   famous: boolean
+  /** Works with a bell. The main process knows them and adds them itself. */
+  bells?: number[]
+  /** What the library itself knows of works the calendar has not heard of yet: enough to look for their days while AniList is silent. */
+  known?: CalendarWork[]
   /** Somebody pressed a button for it. Then it is asked although looking up by itself is switched off. */
   byHand?: boolean
 }

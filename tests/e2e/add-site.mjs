@@ -67,7 +67,7 @@ locked = false
 
 await check(page, 'fake-site.com/some/page')
 ok(await page.locator('[data-testid=site-ready]').count() === 1, 'the site is understood from its address')
-ok(/Sharp \(1100 pixels wide\)/.test((await page.textContent('[data-testid=site-quality]')).replace(/\s+/g, ' ')), `page quality is shown: ${await page.textContent('[data-testid=site-quality]')}`)
+ok(/Page quality: Sharp/.test((await page.textContent('[data-testid=site-quality]')).replace(/\s+/g, ' ')), `page quality is shown: ${await page.textContent('[data-testid=site-quality]')}`)
 ok(await page.locator('.site-covers img').evaluateAll((images) => images.length === 4 && images.every((image) => image.naturalWidth === 200)), 'covers from the site are shown')
 await shot(page, 'add-site-ready')
 await page.fill('[data-testid=site-name]', 'My Site')
@@ -167,7 +167,7 @@ ok(await page.locator('[data-testid=source-tab][aria-pressed=true]').count() ===
 ok(existsSync(resolve(USER_DATA, 'sites.json')) && JSON.parse(readFileSync(resolve(USER_DATA, 'sites.json'), 'utf8')).sites.map((site) => site.name).join() === 'Second', 'the site list is saved')
 await goHome(page)
 await page.waitForSelector('.following-card')
-ok(/fake-site\.com \(removed\)/.test(await page.textContent('.following-source')), 'a followed work of a removed site says so')
+ok(/fake-site\.com \(not added\)/.test(await page.textContent('.following-source')), 'a followed work of a removed site says so')
 // The work was read there, so its chapters are known; its page says what is missing and leads to it.
 await page.evaluate(() => document.querySelector('.following-card button, .following-card')?.click())
 await page.waitForSelector('.source-state', { timeout: 15000 }).catch(() => {})

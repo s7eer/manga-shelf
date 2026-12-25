@@ -1,8 +1,8 @@
 /**
  * Fujisan, a shop that sells nearly every magazine of Japan. The title of its page for the next issue names that issue and
- * its day as soon as somebody has registered it. It speaks where the magazine's own page prints no next day, and the
- * sentence names it. Pure. On 24 December 2026 27 of its days could be laid beside what the publishers print: all the same,
- * New Year included. Its rules let programs read these pages; only the day is taken, no cover and no text.
+ * its day as soon as somebody has registered it. It speaks where the magazine's own page prints no next day. Pure.
+ * On 24 December 2026 27 of its days could be laid beside what the publishers print: all the same, New Year included.
+ * Its rules let programs read these pages; only the day is taken, no cover and no text.
  */
 import { addDays, makeDay, type Day } from './days'
 

@@ -1,8 +1,8 @@
-import { createHash, randomUUID } from 'node:crypto'
-import { promises as fsp } from 'node:fs'
+import { createHash } from 'node:crypto'
 import { join } from 'node:path'
 import { NAMES_KEPT, NAMES_SENT, cleanLine, isGender, readNames, type Gender, type KnownName } from '../shared/translate'
 import { nameKey } from '../shared/title-key'
+import { KeptFile } from './kept-file'
 
 /** In place of the chapter: a name the person wrote or corrected. */
 const BY_HAND = 'you'
@@ -28,6 +28,13 @@ interface Book {
   names: SavedName[]
   /** The one who told what was translated last. */
   teller: Teller | null
+}
+
+/** A book out of its file. */
+function bookIn(raw: unknown): Book {
+  const saved = (raw ?? {}) as { names?: unknown; teller?: unknown }
+  const from = new Map((Array.isArray(saved.names) ? saved.names : []).map((entry: Partial<SavedName> | null) => [entry?.name, entry?.from]))
+  return { names: readNames(saved.names, NAMES_KEPT).map((entry) => ({ ...entry, from: String(from.get(entry.name) ?? '') })), teller: readTeller(saved.teller) }
 }
 
 /**
@@ -89,7 +96,7 @@ export class WorkNames {
       if (at >= 0) return saved.map((entry, index) => (index === at ? { ...entry, arabic, from: BY_HAND } : entry))
       // Theirs goes first: a full book gives up the name that was found last, never one they wrote.
       return [{ name, arabic, from: BY_HAND }, ...saved].slice(0, NAMES_KEPT)
-    })
+    }, true)
   }
 
   /** Forget the names one chapter brought. */
@@ -111,43 +118,34 @@ export class WorkNames {
   }
 
   /** A change to the names alone. */
-  private rename(work: string, edit: (saved: SavedName[]) => SavedName[] | Promise<SavedName[]>): Promise<void> {
+  private rename(work: string, edit: (saved: SavedName[]) => SavedName[] | Promise<SavedName[]>, byHand = false): Promise<void> {
     return this.change(work, async (book) => {
       const names = await edit(book.names)
       return names === book.names ? book : { ...book, names }
-    })
+    }, byHand)
   }
 
-  private change(work: string, edit: (book: Book) => Book | Promise<Book>): Promise<void> {
+  /** `byHand`: the person wrote it, so the copy of the book may not lack it either. */
+  private change(work: string, edit: (book: Book) => Book | Promise<Book>, byHand = false): Promise<void> {
     if (!nameKey(work)) return Promise.resolve()
     const done = this.queue.then(async () => {
-      const book = await this.read(work)
-      const next = await edit(book)
-      if (next === book) return
       const file = this.fileFor(work)
-      const temporary = `${file}.${randomUUID()}.tmp`
-      await fsp.mkdir(this.directory, { recursive: true })
-      await fsp.writeFile(temporary, JSON.stringify({ version: 1, work, names: next.names, ...(next.teller ? { teller: next.teller } : {}) }), 'utf8')
-      await fsp.rename(temporary, file)
+      const book = bookIn(file.read().raw)
+      const next = await edit(book)
+      if (next !== book) file.write({ version: 1, work, names: next.names, ...(next.teller ? { teller: next.teller } : {}) }, byHand)
     })
     this.queue = done.catch(() => {})
     return done
   }
 
   private async read(work: string): Promise<Book> {
-    if (!nameKey(work)) return { names: [], teller: null }
-    try {
-      const saved = JSON.parse(await fsp.readFile(this.fileFor(work), 'utf8')) as { names?: unknown; teller?: unknown }
-      const from = new Map((Array.isArray(saved.names) ? saved.names : []).map((entry: Partial<SavedName> | null) => [entry?.name, entry?.from]))
-      return { names: readNames(saved.names, NAMES_KEPT).map((entry) => ({ ...entry, from: String(from.get(entry.name) ?? '') })), teller: readTeller(saved.teller) }
-    } catch {
-      return { names: [], teller: null }
-    }
+    return bookIn(nameKey(work) ? this.fileFor(work).read().raw : null)
   }
 
   /** The same work read from another site shares its names. */
-  private fileFor(work: string): string {
-    return join(this.directory, `${createHash('sha256').update(nameKey(work)).digest('hex').slice(0, 40)}.json`)
+  private fileFor(work: string): KeptFile {
+    const name = `${createHash('sha256').update(nameKey(work)).digest('hex').slice(0, 40)}.json`
+    return new KeptFile(join(this.directory, name), (raw) => Array.isArray((raw as { names?: unknown } | null)?.names))
   }
 }
 

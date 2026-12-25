@@ -23,7 +23,3 @@ export function SeriesTitle({ title }: { title: string }) {
 }
 
 export const cssVars = (vars: Record<string, string | number>): CSSProperties => vars as CSSProperties
-
-export function BooksIcon() {
-  return <span className="books-icon" aria-hidden="true" />
-}

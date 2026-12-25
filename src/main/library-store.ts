@@ -191,7 +191,8 @@ function normalizeWebOrigin(raw: unknown, report?: NormalizationReport): Pick<Se
       shelved: raw.shelved === true,
       checkedAt: num(raw.checkedAt) ?? 0,
       ...(raw.completed === true ? { completed: true } : {}),
-      ...(num(raw.offHomeAt) ? { offHomeAt: num(raw.offHomeAt) } : {})
+      ...(num(raw.offHomeAt) ? { offHomeAt: num(raw.offHomeAt) } : {}),
+      ...(raw.partial === true ? { partial: true as const } : {})
     }
   }
 }

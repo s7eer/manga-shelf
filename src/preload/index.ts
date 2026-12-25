@@ -34,7 +34,7 @@ import type { SiteCheck, SiteInfo, SiteStep, SiteStepState } from '../shared/sit
 import type { CalendarSnapshot } from '../shared/calendar/api'
 import type { Reminder } from '../shared/calendar/reminders'
 import type { CalendarWork } from '../shared/calendar/work'
-import type { KnownSize, PictureSize, SavedChapter, SourceInfo, SourceListing, SourceMangaDetails, SourceChapterPages, SourceDownloadJobState } from '../shared/sources'
+import type { KnownSize, PictureSize, SavedChapter, SavedWork, SourceInfo, SourceListing, SourceMangaDetails, SourceChapterPages, SourceDownloadJobState } from '../shared/sources'
 
 const api: MangaShelfApi = {
   pickFolder: (purpose) => ipcRenderer.invoke('dialog:pick-folder', purpose) as Promise<string | null>,
@@ -64,6 +64,11 @@ const api: MangaShelfApi = {
     const handler = (_event: unknown, on: boolean) => listener(on)
     ipcRenderer.on('window:fullscreen-changed', handler)
     return () => ipcRenderer.removeListener('window:fullscreen-changed', handler)
+  },
+  onMinimizedChange: (listener) => {
+    const handler = (_event: unknown, minimized: boolean) => listener(minimized)
+    ipcRenderer.on('window:minimized-changed', handler)
+    return () => ipcRenderer.removeListener('window:minimized-changed', handler)
   },
   getSettings: () => ipcRenderer.invoke('settings:get') as Promise<AppSettings>,
   setGpuAcceleration: (on) => ipcRenderer.invoke('settings:set-gpu', on) as Promise<AppSettings>,
@@ -294,6 +299,7 @@ const api: MangaShelfApi = {
   clearSitePictures: () => ipcRenderer.invoke('sources:clear-pictures') as Promise<EnhanceCacheStats>,
   downloadSourceChapters: (requests) => ipcRenderer.invoke('source:download-chapters', requests) as Promise<number>,
   retrySourceDownloads: (ids) => ipcRenderer.invoke('source:download-retry', ids) as Promise<number>,
+  savedWork: (workUrl) => ipcRenderer.invoke('source:saved-work', workUrl) as Promise<SavedWork | null>,
   savedChapters: (workUrl) => ipcRenderer.invoke('source:saved-chapters', workUrl) as Promise<SavedChapter[]>,
   newestOnSource: (sourceId) => ipcRenderer.invoke('sources:newest', sourceId) as Promise<LookupResult<SourceListing>>,
   listSourceDownloads: () => ipcRenderer.invoke('source:download-list') as Promise<SourceDownloadJobState[]>,

@@ -134,8 +134,8 @@ describe('the sentence', () => {
   })
   it('gives no day to a work that comes far too seldom for its magazine', () => {
     // Berserk is known for it. Of any other work the app only knows that it found no day.
-    expect(say(work({ id: 30002, days: daysBack('2026-07-09', 105, 16, 75, 274, 13, 14) }))).toBe('No fixed day. MangaUpdates last noted a chapter on 9 July')
-    expect(say(work({ magazines: ['Young Animal'], days: daysBack('2026-11-09', 105, 60, 75, 274, 90) }))).toBe('No day is known. MangaUpdates last noted a chapter on 9 November')
+    expect(say(work({ id: 30002, days: daysBack('2026-07-09', 105, 16, 75, 274, 13, 14) }))).toBe('No fixed day. Last translated on 9 July')
+    expect(say(work({ magazines: ['Young Animal'], days: daysBack('2026-11-09', 105, 60, 75, 274, 90) }))).toBe('No day is known. Last translated on 9 November')
     // Black Lagoon: the older and rarer its chapters, the less its magazine says about it.
     expect(say(work({ magazines: ['Sunday GX'], days: ['2023-02-13', '2022-05-31', '2022-01-31', '2021-10-20', '2021-07-01', '2021-04-08'] }))).toBe('No day is known')
   })
@@ -161,15 +161,15 @@ describe('the sentence', () => {
   })
   it('says "probably" where only past chapters speak', () => {
     const korean = (days: Day[]) => work({ country: 'KR', days })
-    expect(say(korean(weekly('2026-12-23')))).toBe('Probably Wednesday 30 December: it comes every week')
-    expect(say(korean(weekly('2026-12-17')))).toBe('Probably today: it comes every week')
+    expect(say(korean(weekly('2026-12-23')))).toBe('Probably Wednesday 30 December')
+    expect(say(korean(weekly('2026-12-17')))).toBe('Probably today')
     expect(say(korean(daysBack('2026-12-20', 14, 7, 14, 7, 7, 14)))).toBe('Probably Sunday 27 December, or a week later')
     expect(whenOf(korean(weekly('2026-12-23')), NO_PAGES, at('2026-12-24T14:00'), RIYADH)).toMatchObject({ sure: 'likely', updates: true })
   })
   it('knows that it came out today', () => expect(say(work({ days: weekly('2026-12-24') }))).toBe('Out today'))
   it('says so when there is no day', () => {
     // Choujin X had a chapter on 21 December. All that is known is what was noted last.
-    expect(say(work({ days: daysBack('2026-11-10', 28, 28, 35, 35, 14, 14) }))).toBe('No day is known. MangaUpdates last noted a chapter on 10 November')
+    expect(say(work({ days: daysBack('2026-11-10', 28, 28, 35, 35, 14, 14) }))).toBe('No day is known. Last translated on 10 November')
     // Translators left it two years ago: that says nothing about the work.
     expect(say(work({ days: weekly('2024-08-19') }))).toBe('No day is known')
     expect(whenOf(work(), NO_PAGES, at('2026-12-24T14:00'), RIYADH).state).toBe('unasked')
@@ -179,7 +179,7 @@ describe('the sentence', () => {
     expect(say(work({ status: 'FINISHED', chapters: 1 }))).toBe('Finished, 1 chapter')
     expect(say(work({ status: 'CANCELLED' }))).toBe('Stopped for good')
     expect(say(work({ status: 'HIATUS' }))).toBe('On a break')
-    expect(say(work({ resting: true, days: daysBack('2026-10-18', 29) }))).toBe('On a break. MangaUpdates last noted a chapter on 18 October')
+    expect(say(work({ resting: true, days: daysBack('2026-10-18', 29) }))).toBe('On a break. Last translated on 18 October')
   })
   it('says when a work begins, as far as that is known', () => {
     const says = (begins: string | null) => say(work({ status: 'NOT_YET_RELEASED', begins }))
@@ -189,17 +189,17 @@ describe('the sentence', () => {
     expect(whenOf(work({ status: 'NOT_YET_RELEASED', begins: '2027-01-22' }), NO_PAGES, at('2026-12-24T14:00'), RIYADH)).toMatchObject({ state: 'ahead', day: '2027-01-21', there: '2027-01-22', short: 'Begins on Thursday 21 January' })
   })
   it('believes a new chapter more than one word on a break, as long as the chapter is new', () => {
-    expect(say(work({ country: 'KR', resting: true, days: weekly('2026-12-23') }))).toBe('Probably Wednesday 30 December: it comes every week')
-    expect(say(work({ country: 'KR', status: 'HIATUS', days: weekly('2026-12-18') }))).toBe('Probably tomorrow: it comes every week')
+    expect(say(work({ country: 'KR', resting: true, days: weekly('2026-12-23') }))).toBe('Probably Wednesday 30 December')
+    expect(say(work({ country: 'KR', status: 'HIATUS', days: weekly('2026-12-18') }))).toBe('Probably tomorrow')
     // A weekly one that has been silent for more than two weeks is not back.
-    expect(say(work({ country: 'KR', status: 'HIATUS', days: weekly('2026-12-08') }))).toBe('On a break. MangaUpdates last noted a chapter on 8 December')
+    expect(say(work({ country: 'KR', status: 'HIATUS', days: weekly('2026-12-08') }))).toBe('On a break. Last translated on 8 December')
     // One that comes once a month is silent longer.
     expect(say(work({ id: 105011, resting: true, days: daysBack('2026-12-03', 30, 243, 28) }))).toBe('Sunday 3 January, the usual day of Young Ace, if it takes no break')
   })
   it('believes a break that both lists name: the season ended with the last chapter', () => {
     // Revenge of the Baskerville Bloodhound, two days after chapter 190.
     const bloodhound = work({ country: 'KR', status: 'HIATUS', resting: true, days: weekly('2026-11-22') })
-    expect(['2026-11-24T12:00', '2026-12-04T12:00', '2026-12-24T12:00'].map((now) => say(bloodhound, NO_PAGES, now))).toEqual(Array(3).fill('On a break. MangaUpdates last noted a chapter on 22 November'))
+    expect(['2026-11-24T12:00', '2026-12-04T12:00', '2026-12-24T12:00'].map((now) => say(bloodhound, NO_PAGES, now))).toEqual(Array(3).fill('On a break. Last translated on 22 November'))
   })
 })
 

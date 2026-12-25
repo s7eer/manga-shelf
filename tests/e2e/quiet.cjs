@@ -14,9 +14,9 @@ app.commandLine.appendSwitch('disable-renderer-backgrounding')
 
 const own = {}
 const change = (name, make) => { own[name] = BrowserWindow.prototype[name]; BrowserWindow.prototype[name] = make(own[name]) }
-/** What is known of a window: its size before it was made large, and whether it is in front. */
+/** What is known of a window: its size before it was made large, whether it is minimised, and whether it is in front. */
 const states = new WeakMap()
-const stateOf = (win) => { if (!states.has(win)) states.set(win, { large: null, full: null, front: false }); return states.get(win) }
+const stateOf = (win) => { if (!states.has(win)) states.set(win, { large: null, full: null, small: false, front: false }); return states.get(win) }
 const back = (bounds) => (bounds.x < -AWAY / 2 ? { ...bounds, x: bounds.x + AWAY } : bounds)
 const away = (bounds) => (typeof bounds.x === 'number' && bounds.x > -AWAY / 2 ? { ...bounds, x: bounds.x - AWAY } : bounds)
 
@@ -37,8 +37,22 @@ function toFront(win) {
 change('show', () => function () { own.setBounds.call(this, away(own.getBounds.call(this))); this.showInactive(); toFront(this) })
 change('focus', () => function () { toFront(this) })
 change('isFocused', () => function () { return this.isVisible() && !this.isMinimized() && stateOf(this).front })
-change('minimize', (real) => function () { real.call(this); const state = stateOf(this); if (state.front) { state.front = false; this.emit('blur') } })
-change('restore', (real) => function () { real.call(this); toFront(this) })
+/** Windows would let the window shrink towards the task bar, on the screen somebody looks at. Here it only goes away: its page is hidden in both cases. */
+change('minimize', () => function () {
+  const state = stateOf(this)
+  if (state.small) return
+  state.small = true
+  this.hide()
+  this.emit('minimize')
+  if (state.front) { state.front = false; this.emit('blur') }
+})
+change('isMinimized', () => function () { return stateOf(this).small })
+change('isVisible', (real) => function () { return stateOf(this).small || real.call(this) })
+change('restore', () => function () {
+  const state = stateOf(this)
+  if (state.small) { state.small = false; this.showInactive(); this.emit('restore') }
+  toFront(this)
+})
 
 /** Large and full screen are only sizes here: Windows would bring the window onto a screen for them. */
 const grow = (win, key, area, name) => {

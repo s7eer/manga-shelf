@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { constants, existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync, promises as fsp } from 'node:fs'
+import { constants, promises as fsp } from 'node:fs'
 import { basename, dirname, extname, isAbsolute, join, resolve } from 'node:path'
 import type {
   Library,
@@ -13,6 +13,8 @@ import type {
   UpscalerStatus
 } from '../shared/types'
 import { archivePages, folderImages } from './pages'
+import { flushFolder, renamePatiently } from './flushed'
+import { KeptFile } from './kept-file'
 import { readEntry } from './zip'
 import { imageSize } from '../shared/image-size'
 import { plainEnding } from '../shared/scan-rules'
@@ -102,14 +104,19 @@ class CancelledError extends Error {
 /* ------------------------------------------------------------------ */
 /* Pure helpers (unit-tested)                                         */
 
+/**
+ * A name for a folder. It is cut first and tidied afterwards: a space or a dot at its end, as after the 80th letter of a
+ * long title, makes a folder that Explorer can neither open nor delete.
+ */
 export function safeFolderName(value: string, fallback: string): string {
-  let name = value
+  const name = value
     .replace(/[<>:"/\\|?*\u0000-\u001f]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim()
-    .replace(/[. ]+$/g, '')
-  if (!name || /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(name)) name = fallback
-  return name.slice(0, 80)
+    .slice(0, 80)
+    .replace(/[\ud800-\udbff]$/, '')
+    .replace(/[. ]+$/, '')
+  return !name || /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(name) ? fallback : name
 }
 
 export function planUpscaleFolders(
@@ -287,9 +294,10 @@ async function pageFactors(job: StoredUpscaleJob, inputs: string[]): Promise<num
 }
 
 export class UpscaleJobManager {
-  readonly file: string
+  private readonly kept: KeptFile
   private readonly options: UpscaleJobManagerOptions
   private jobs: StoredUpscaleJob[]
+  private notice: string | undefined
   private active: StoredUpscaleJob | null = null
   /** Which pages of the active chapter the engine is working on (from 0): sharp ones are left out. */
   private activePages: number[] = []
@@ -300,34 +308,26 @@ export class UpscaleJobManager {
   private reading = false
   private readonly cancelRequested = new Set<string>()
   private readonly controllers = new Map<string, AbortController>()
-  private persistedTimer: NodeJS.Timeout | undefined
   private broadcastTimer: NodeJS.Timeout | undefined
   private idleWaiters: (() => void)[] = []
 
   constructor(options: UpscaleJobManagerOptions) {
     this.options = options
-    this.file = join(options.directory, 'upscale-jobs.json')
-    this.jobs = this.load()
+    this.kept = new KeptFile(join(options.directory, 'upscale-jobs.json'), (raw) => Array.isArray(raw) || Array.isArray((raw as { jobs?: unknown } | null)?.jobs))
+    const { raw, lost } = this.kept.readAtStart()
+    this.jobs = normalizeUpscaleJobs(raw)
+    if (lost) this.notice = 'The list of chapters to upscale was damaged and could not be restored.'
+  }
+
+  /** What the person should hear about the list, once. */
+  takeNotice(): string | undefined {
+    const { notice } = this
+    this.notice = undefined
+    return notice
   }
 
   private now(): number {
     return this.options.now?.() ?? Date.now()
-  }
-
-  private load(): StoredUpscaleJob[] {
-    if (!existsSync(this.file)) return []
-    try {
-      return normalizeUpscaleJobs(JSON.parse(readFileSync(this.file, 'utf8')))
-    } catch (error) {
-      const aside = `${this.file}.corrupt-${Date.now()}`
-      try {
-        renameSync(this.file, aside)
-      } catch {
-        // Keep going with an empty queue.
-      }
-      console.error('upscale-jobs.json could not be read; moved to', aside, error)
-      return []
-    }
   }
 
   /** Loaded jobs, oldest first. */
@@ -478,7 +478,7 @@ export class UpscaleJobManager {
     }
     this.jobs.push(job)
     this.trim()
-    this.persistNow()
+    this.persistNow(true)
     this.broadcastNow()
     this.pump()
     return publicJob(job)
@@ -499,7 +499,7 @@ export class UpscaleJobManager {
     job.pageCount = job.sourcePageCount
     job.paused = false
     job.updatedAt = this.now()
-    this.persistNow()
+    this.persistNow(true)
     this.broadcastNow()
     this.pump()
     return publicJob(job)
@@ -515,7 +515,7 @@ export class UpscaleJobManager {
     if (this.active?.id !== id) {
       this.jobs = this.jobs.filter((item) => item.id !== id)
       void removeWorkDirectory(job.workDir)
-      this.persistNow()
+      this.persistNow(true)
       this.broadcastNow()
       this.resolveIdleIfQuiet()
     }
@@ -539,8 +539,8 @@ export class UpscaleJobManager {
       this.active.pageCount = this.active.sourcePageCount
       this.active.progress = 0
       this.active.updatedAt = this.now()
+      this.persistNow()
     }
-    this.persistNow()
   }
 
   /** Engine progress forwarded by the main process. */
@@ -559,7 +559,7 @@ export class UpscaleJobManager {
         }
         job.paused = this.reading
         job.updatedAt = this.now()
-        this.schedulePersist()
+        // Not written to the disk: a chapter that was interrupted begins again at its first page.
         this.scheduleBroadcast()
       }
     }
@@ -750,6 +750,7 @@ export class UpscaleJobManager {
   /** Puts the finished pages in their place. Only an older edition of the same chapter makes room for them. */
   private async publish(job: StoredUpscaleJob, pages: string): Promise<void> {
     const { trash, readLibrary } = this.options
+    await flushFolder(pages)
     if (trash && !(await isFree(job.outputDir))) {
       try {
         if (isOwnFolder(readLibrary(), job.outputDir, job)) await trash(job.outputDir)
@@ -759,7 +760,7 @@ export class UpscaleJobManager {
     }
     job.outputDir = await freeFolder(job.outputDir)
     await fsp.rmdir(job.outputDir).catch(() => {}) // An empty folder would stand in the way.
-    await fsp.rename(pages, job.outputDir)
+    await renamePatiently(pages, job.outputDir)
   }
 
   private async extractPages(
@@ -863,7 +864,6 @@ export class UpscaleJobManager {
       job.fileIndex = page - 1
       job.updatedAt = this.now()
       this.scheduleBroadcast()
-      this.schedulePersist()
       if (response.pageCount < 1) throw new Error('The PDF page count could not be read.')
       if (page >= response.pageCount) break
       page++
@@ -881,29 +881,11 @@ export class UpscaleJobManager {
     }
   }
 
-  private schedulePersist(): void {
-    windowlessClearTimeout(this.persistedTimer)
-    this.persistedTimer = setTimeout(() => {
-      this.persistedTimer = undefined
-      this.persistNow()
-    }, 500)
-    this.persistedTimer.unref?.()
-  }
-
-  private persistNow(): void {
-    windowlessClearTimeout(this.persistedTimer)
-    this.persistedTimer = undefined
+  /** `asked`: somebody wanted this change, so the copy of the list has to know it as well. */
+  private persistNow(asked = false): void {
     try {
-      mkdirSync(resolve(this.file, '..'), { recursive: true })
-      const temp = `${this.file}.${process.pid}.tmp`
-      writeFileSync(temp, JSON.stringify({ version: JOBS_VERSION, jobs: this.jobs }, null, 1), 'utf8')
-      renameSync(temp, this.file)
+      this.kept.write({ version: JOBS_VERSION, jobs: this.jobs }, asked)
     } catch (error) {
-      try {
-        unlinkSync(`${this.file}.${process.pid}.tmp`)
-      } catch {
-        // ignore
-      }
       console.error('Saving the upscale queue failed', error)
     }
   }

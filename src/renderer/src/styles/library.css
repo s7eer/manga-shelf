@@ -73,7 +73,6 @@
 .is-add .tome-book:hover .tome-cover { border-color: var(--text); color: var(--text); }
 .is-add .tome-words { padding-block-start: calc(var(--s5) + var(--s2)); }
 .is-add .tome-words strong { font-size: var(--t-body); }
-.is-add .tome-words small { color: var(--muted); font-size: var(--t-small); line-height: 1.35; }
 .library .tomes + .source-state { margin-block-start: 0; }
 
 @media (hover: hover) and (prefers-reduced-motion: no-preference) {
@@ -99,4 +98,3 @@
 .pop-menu [role="menuitemradio"]::before { content: ''; width: 14px; color: var(--text); }
 .pop-menu [aria-checked="true"] { color: var(--text); }
 .pop-menu [aria-checked="true"]::before { content: '✓'; }
-.pop-menu p { padding: var(--s2) var(--s3); border-block-start: 1px solid var(--line); color: var(--muted); font-size: var(--t-small); }

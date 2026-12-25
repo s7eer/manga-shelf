@@ -40,14 +40,9 @@ export function UpscaleItem() {
 
 export function UpscaleJobsPanel() {
   const { jobs, panelOpen, setPanelOpen, cancel, retry } = useUpscaling()
-  const active = jobs.filter(isActiveUpscaleJob)
   return (
     <Modal open={panelOpen} onClose={() => setPanelOpen(false)} labelledBy="upscale-jobs-title" id="upscale-jobs-dialog">
       <DialogHead id="upscale-jobs-title" title="Upscaling" onClose={() => setPanelOpen(false)} />
-      <p className="dialog-note">
-        Upscaled pages are saved as a separate edition. Your original files are never changed.
-        {active.length > 0 && ' Upscaling pauses for a moment while pages are drawn in the reader.'}
-      </p>
       {jobs.length === 0 ? (
         <p className="micro" data-testid="upscale-jobs-empty">No upscale jobs yet.</p>
       ) : (

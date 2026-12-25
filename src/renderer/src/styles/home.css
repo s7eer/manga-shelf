@@ -51,12 +51,12 @@ html:has(.home) { scrollbar-gutter: stable; }
 
 .lead-words { position: relative; z-index: 2; display: flex; flex-direction: column; align-items: start; height: 100%; width: 50%; padding: calc(var(--lead-h) * .055) 0 0 var(--in); pointer-events: none; }
 .lead-words button { pointer-events: auto; }
-.lead-day { margin-block-end: auto; color: var(--soft); font-size: var(--t-name); line-height: 1; }
-.lead-day b { margin-inline-end: var(--s1); color: var(--text); font: 400 var(--t-date)/1 var(--display); }
-.is-one-line .lead-day b { font-size: var(--t-date-large); }
-/* When a new chapter comes. The line ends before the picture does. */
-.lead-day.has-coming { display: flex; align-items: baseline; gap: var(--s1); max-width: calc(var(--edge-x, 500px) + var(--lead-h) * .169 - var(--in) - var(--s5)); white-space: nowrap; }
-.lead-day small { overflow: hidden; min-width: 0; margin-inline-start: var(--s5); color: var(--muted); font-size: var(--t-note); line-height: 1.4; text-overflow: ellipsis; }
+.lead-day { --day: var(--t-date); display: flex; flex-wrap: wrap; align-items: baseline; column-gap: var(--s5); width: max-content; max-width: calc(var(--edge-x, 500px) + var(--lead-h) * .169 - var(--in) - var(--s5)); margin-block-end: auto; color: var(--soft); font-size: var(--t-name); line-height: 1; white-space: nowrap; }
+.is-one-line .lead-day { --day: var(--t-date-large); }
+.lead-day b { margin-inline-end: var(--s1); color: var(--text); font: 400 var(--day)/1 var(--display); }
+/* When a new chapter comes: beside the date, or under it, clear of the tail of its "y", where the picture begins too early.
+   It arrives later than the rest and takes no height, so that nothing moves for it. */
+.lead-day small { --tail: calc(var(--day) * .24 - 3.5px); margin-block: var(--tail) calc(-1lh - var(--tail)); color: var(--muted); font-size: var(--t-note); line-height: 1.25; }
 .lead-name { margin-inline-start: -.031em; font: 400 var(--t-hero)/1 var(--display); letter-spacing: -.012em; white-space: nowrap; }
 .lead-name span { display: block; }
 /* Arabic letters are joined, and their tails hang far below the line. */

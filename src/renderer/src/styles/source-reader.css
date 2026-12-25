@@ -15,9 +15,6 @@
   -webkit-user-drag: none;
 }
 
-/* Hide the footer under the reader so the pages get the space (as for the library reader). */
-.shell:has(#source-reader) .footer { display: none; }
-
 /* A page that is still on its way: a quiet sheet with its number, in the page's own shape. The picture covers it from
    the top as it arrives. On a long strip the words stay in view. */
 .page-waiting { position: absolute; inset: 0; display: grid; align-items: start; justify-items: center; background: var(--surface); }

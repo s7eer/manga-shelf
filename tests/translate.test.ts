@@ -134,7 +134,7 @@ describe('names of a work', () => {
     await names.drop('Choujin X', 'a')
     expect(await names.of('Choujin X')).toEqual([{ name: 'Azuma', arabic: 'أزوما' }])
     await names.add('', 'a', [{ name: 'x', arabic: 'س' }])
-    expect(readdirSync(directory)).toHaveLength(1)
+    expect(readdirSync(directory).filter((name) => name.endsWith('.json'))).toHaveLength(1)
   })
   it('drops what is not a name', () => {
     expect(readNames([{ name: 'A', arabic: 'أ' }, { name: '', arabic: 'ب' }, 'x', { name: 'y'.repeat(61), arabic: 'ج' }])).toEqual([{ name: 'A', arabic: 'أ' }])

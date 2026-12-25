@@ -49,13 +49,13 @@ export function SourceDownloadsItem() {
   )
 }
 
-/** Shown when the list is empty: what downloads are and a way to Browse. */
+/** Shown when the list is empty: where downloads begin, and the way there. */
 function EmptyDownloads({ onBrowse }: { onBrowse: () => void }) {
   return (
     <div className="dl-empty" data-testid="source-downloads-empty">
       <span className="dl-empty-icon" aria-hidden="true">&#8595;</span>
       <strong>No downloads yet</strong>
-      <p>Open a work in Sites and press the download button beside a chapter. It is saved for offline reading and joins your library.</p>
+      <p>Open a work in Sites and press the download button beside a chapter.</p>
       <button type="button" className="reader-control small" onClick={onBrowse}>Open Sites</button>
     </div>
   )
@@ -86,17 +86,11 @@ export function SourceDownloadsPanel() {
   const { navigate } = useNav()
   const close = () => setPanelOpen(false)
   const sourceNameOf = (id: string): string => sourceName(sources, id)
-  const isNovelSite = (id: string): boolean => sources.find((source) => source.id === id)?.novels === true
   // The manager runs queued jobs oldest first, so list order is queue order.
   const queuePositions = new Map(jobs.filter((job) => job.status === 'queued').map((job, index) => [job.id, index + 1]))
   return (
     <Modal open={panelOpen} onClose={close} labelledBy="source-downloads-title" id="source-downloads-dialog">
       <DialogHead id="source-downloads-title" title="Downloads" onClose={close} />
-      <p className="dialog-note">
-        {jobs.length > 0 && jobs.every((job) => job.novel || isNovelSite(job.sourceId))
-          ? 'Manga Shelf keeps the text of these chapters itself. They open without a connection.'
-          : 'Downloaded chapters are saved in your download folder and appear in your library automatically.'}
-      </p>
       {jobs.length === 0 ? (
         <EmptyDownloads onBrowse={() => { close(); navigate({ name: 'sources' }) }} />
       ) : (

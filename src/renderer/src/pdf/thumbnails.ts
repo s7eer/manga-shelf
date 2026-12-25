@@ -34,11 +34,41 @@ export function coversStored(names: Iterable<string>): void {
   for (const name of names) found = lost.delete(name) || found
   if (found) notify()
 }
+/** Small pictures that were damaged and are made once more, once in a run. Their address says so: a picture that failed is not asked for again under the same one. */
+const again = new Set<string>()
+/**
+ * One of the app's own pictures did not load: its file was damaged, as by a power cut. A small picture is made again; in
+ * place of a cover stands the first page, as where its file is gone.
+ */
+export function pictureFailed(address: string): void {
+  const [, host, encoded] = /^manga:\/\/(thumb|cover)\/([^?#]+)/.exec(address) ?? []
+  if (!host) return
+  const name = decodeURIComponent(encoded)
+  if (host === 'cover') {
+    if (lost.has(name)) return
+    lost.add(name)
+  } else {
+    // An address from before it was made again says nothing about the new one.
+    if (address !== thumbUrl(name) || !known.delete(name)) return
+    if (again.has(name)) failed.add(name)
+    else again.add(name)
+  }
+  notify()
+}
+/** Hears of every such picture, wherever in the window it is shown. */
+export function mendPictures(): void {
+  window.addEventListener('error', ({ target }) => { if (target instanceof HTMLImageElement) pictureFailed(target.src) }, true)
+}
+
 /** The cover somebody or something set for a volume, as long as there is a file of it. */
 const coverOf = ({ customCovers }: Pick<Series, 'customCovers'>, volume: number): string | undefined => {
   const name = customCovers?.[String(volume)]
   return name && !lost.has(name) ? name : undefined
 }
+
+/** The work without the covers whose files are gone: for whoever looks which ones are missing. */
+export const withCoversHere = <T extends Pick<Series, 'customCovers'>>(series: T): T =>
+  ({ ...series, customCovers: Object.fromEntries(Object.entries(series.customCovers ?? {}).filter(([, name]) => !lost.has(name))) })
 
 /** A reconnected drive or relocated folder may now render covers that failed earlier. */
 export function clearFailedThumbnails(): void {
@@ -57,7 +87,7 @@ function hash(text: string): string {
 export const thumbName = (seriesId: string, chapter: Chapter): string =>
   `${seriesId}_${chapter.key.replace(/[^A-Za-z0-9.-]/g, '_')}_${hash(chapter.file)}.webp`
 
-export const thumbUrl = (name: string): string => `manga://thumb/${name}`
+export const thumbUrl = (name: string): string => `manga://thumb/${name}${again.has(name) ? '?again' : ''}`
 
 type PageCountListener = (seriesId: string, chapterKey: string, pageCount: number) => void
 let onPageCount: PageCountListener | null = null
@@ -149,9 +179,11 @@ export function useThumbnail(
   ref?: RefObject<Element | null>
 ): string | null {
   useThumbVersion()
-  // A web work is not on disk: the site's own cover stands in for page 1. A novel has no page 1 to draw.
-  const web = series?.web
+  // A web work is not on disk: the site's own cover stands in for page 1. Only one that came back by its folders has none yet
+  // (WebOrigin.partial), and its chapters are here. A novel has no page 1 to draw.
+  const web = series?.web && (series.web.thumbnail || !chapter?.absolutePath) ? series.web : undefined
   const name = series && chapter && !web && chapter.kind !== 'text' ? thumbName(series.id, chapter) : null
+  const here = !!name && known.has(name)
   const [visible, setVisible] = useState(!ref)
 
   useEffect(() => {
@@ -169,12 +201,12 @@ export function useThumbnail(
   }, [ref, name])
 
   useEffect(() => {
-    if (!visible || !series || !chapter || !name || known.has(name) || !window.mangaShelf?.saveThumbnail) return
+    if (!visible || !series || !chapter || !name || here || !window.mangaShelf?.saveThumbnail) return
     void ensureThumbnail(series, chapter)
-  }, [visible, series, chapter, name])
+  }, [visible, series, chapter, name, here])
 
   if (web) return web.thumbnail && chapter ? `manga://web/${encodeURIComponent(web.thumbnail)}?w=720` : null
-  return name && known.has(name) ? thumbUrl(name) : null
+  return here ? thumbUrl(name) : null
 }
 
 export const customCoverUrl = (name: string): string => `manga://cover/${encodeURIComponent(name)}`
@@ -236,7 +268,7 @@ export function useWorkCover(series: Series, ref: RefObject<Element | null>): st
   // Decided when the card appears: a picture is not swapped under somebody's eyes.
   const [shrunk] = useState(() => (cover && known.has(smallCopy(cover)) ? cover : null))
   if (!cover) return drawn
-  return cover === shrunk ? thumbUrl(smallCopy(cover)) : customCoverUrl(cover)
+  return cover === shrunk && known.has(smallCopy(cover)) ? thumbUrl(smallCopy(cover)) : customCoverUrl(cover)
 }
 
 /**

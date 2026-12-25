@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { DOWNLOAD_LAYOUT_LABELS, wasRemoved, type DownloadFolderStatus } from '../../../shared/download-folders'
+import { wasRemoved, type DownloadFolderStatus } from '../../../shared/download-folders'
 import type { AppSettings } from '../../../shared/types'
 import { hasBackend, useLibrary } from '../state/library'
 import { LibraryCopies } from './LibraryCopies'
@@ -26,9 +26,9 @@ export function LibraryPane() {
   return (
     <div>
       <h2>Library</h2>
-      <p className="set-lead">Where your manga and novels come from. Your files are only read, never moved or changed.</p>
+      <p className="set-lead">Your files are only read, never moved or changed.</p>
       <SaveError error={error} />
-      <Item title="Auto-import folder" text="New series folders that appear here are added to your library." testId="auto-import" side={<>
+      <Item title="Auto-import folder" text="New folders in it join your library by themselves." testId="auto-import" side={<>
         {settings?.autoImportFolder && (
           <button type="button" className="reader-control" disabled={off}
             onClick={() => void save(async () => { setSettings(await window.mangaShelf.setAutoImportFolder(null)) })}>Turn off</button>
@@ -42,18 +42,17 @@ export function LibraryPane() {
         <p className="set-path" title={settings?.autoImportFolder} data-testid="auto-import-path">{settings?.autoImportFolder ?? 'Off'}</p>
       </Item>
       <Item title="Download folders" testId="download-folders"
-        text="Folders written by HakuNeko, Mihon/Tachiyomi, Suwayomi or another downloader. New chapters are added to the right series automatically; when two series could match, Manga Shelf asks once and remembers your answer."
+        text="Of Mihon, HakuNeko or another downloader. New chapters join your library by themselves."
         side={
           <button type="button" className="reader-control" disabled={off} data-testid="choose-download-folder"
             onClick={() => void save(async () => { if (await window.mangaShelf.pickDownloadFolder()) await refresh() })}>Add folder&#8230;</button>
         }>
         {folders.length === 0 && <p className="set-path">No download folder linked yet.</p>}
         {folders.map((folder) => (
-          <div className="set-folder" key={folder.path} data-testid="download-folder-row">
+          <div className="set-folder" key={folder.path} data-testid="download-folder-row" data-layout={folder.layout}>
             <div>
               <p className="set-path" title={folder.path} data-testid="download-folder-path">{folder.path}</p>
               <p className="micro">
-                <span data-testid="download-layout">{DOWNLOAD_LAYOUT_LABELS[folder.layout]}</span>{' · '}
                 {folder.exists
                   ? <span data-testid="download-folder-count">{folder.chapterCount} chapter{folder.chapterCount === 1 ? '' : 's'} in {folder.seriesCount} series</span>
                   : <span className="edition-missing" data-testid="download-folder-missing">Folder not found</span>}
@@ -72,10 +71,10 @@ export function LibraryPane() {
           )}
         </div>
       </Item>
-      <SwitchItem title="Look up new series online" text="Finds covers and volumes when a series is added, and the days in Calendar." testId="auto-lookup-online"
+      <SwitchItem title="Look up new series online" text="Covers, volumes, and the days in Calendar." testId="auto-lookup-online"
         checked={settings?.autoLookupOnline !== false} disabled={off}
         onChange={(on) => save(async () => { setSettings(await window.mangaShelf.setAutoLookupOnline(on)) })} />
-      <Item title="Series without covers" testId="find-online-all" text="Looks up the series you already have. Certain matches are applied; the rest are left for you to review." side={
+      <Item title="Series without covers" testId="find-online-all" text="Looks up the series you already have." side={
         <button type="button" className="reader-control" disabled={!settings || !!bulkLookup?.running} onClick={findOnlineInfoForAll} data-testid="find-online-all-button">Find online info</button>
       }>
         {bulkLookup && (

@@ -83,11 +83,6 @@ export interface DownloadFolderStatus {
   chapterCount: number
 }
 
-export const DOWNLOAD_LAYOUT_LABELS: Record<DownloadLayout, string> = {
-  series: 'Series folder / chapter folders or files',
-  flat: 'Flat files'
-}
-
 /** More than this is almost certainly a mistake (and slows every sweep). */
 export const MAX_DOWNLOAD_FOLDERS = 20
 
@@ -124,7 +119,7 @@ export const workKey = (name: string): string =>
   name.normalize('NFKD').toLowerCase().replace(/[\p{M}\u0640]+/gu, '').replace(/^the\s+/, '').replace(/[^\p{L}\p{N}]+/gu, '')
 
 const plainPath = (path: string): string => path.replace(/[\\/]+/g, '\\').replace(/\\$/, '').toLowerCase()
-const samePath = (a: string, b: string): boolean => plainPath(a) === plainPath(b)
+export const samePath = (a: string, b: string): boolean => plainPath(a) === plainPath(b)
 
 const namesOf = (series: DownloadSeriesRef): string[] =>
   [series.title, ...(series.aliases ?? [])].map(workKey).filter(Boolean)

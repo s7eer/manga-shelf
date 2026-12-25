@@ -1,5 +1,6 @@
 /** The work that is being read: its name as large as the window allows, its book lying open in front of its key art. */
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent } from 'react'
+import { believable } from '../../../shared/last-read'
 import { nextUp, nextUpWords, type NextUp } from '../../../shared/next-up'
 import { cssVars, SeriesTitle } from '../components/common'
 import { tiltBook } from '../components/shelf-motion'
@@ -78,7 +79,7 @@ export function Lead({ resume, now, size }: { resume: ResumeInfo; now: number; s
   const { step } = next
   const read = (focusKey: string) => () => navigate(goOnRoute(series, next), { focusKey })
   const action = { start: 'Start reading', resume: 'Resume reading', next: nextUpWords(next), done: 'All chapters' }[step]
-  const closed = progress && closedAt(progress.updatedAt, now)
+  const closed = progress && believable(progress.updatedAt, now) ? closedAt(progress.updatedAt, now) : ''
   // Written straight to the book: a render for each move of the mouse would make it stutter.
   const lean = (event: PointerEvent<HTMLElement>) => {
     const body = event.currentTarget.querySelector<HTMLElement>('.hero-book-body')
@@ -96,7 +97,10 @@ export function Lead({ resume, now, size }: { resume: ResumeInfo; now: number; s
     >
       <div className={`lead-art${art?.isCover ? ' is-cover' : ''}`} aria-hidden="true">{art && <img key={art.url} src={art.url} alt="" draggable={false} />}</div>
       <div className="lead-words">
-        <p className={`lead-day${coming ? ' has-coming' : ''}`}><b>{today.toLocaleDateString('en-GB', { weekday: 'long' })}</b> {today.toLocaleDateString('en-GB', { day: 'numeric', month: 'long' })}{coming && <small id="hero-coming" title={coming.whole}>{coming.line}</small>}</p>
+        <p className="lead-day">
+          <span><b>{today.toLocaleDateString('en-GB', { weekday: 'long' })}</b> {today.toLocaleDateString('en-GB', { day: 'numeric', month: 'long' })}</span>
+          {coming && <small id="hero-coming" title={coming.whole}>{coming.line}</small>}
+        </p>
         <h1 className="lead-name" id="hero-title" dir="auto" title={title === series.title ? undefined : series.title} aria-label={series.title} style={{ fontSize: set.name.size }}>
           {set.name.lines.map((line, at) => <span key={at}>{line}{' '}</span>)}
         </h1>

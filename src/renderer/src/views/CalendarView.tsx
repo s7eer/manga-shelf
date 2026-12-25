@@ -6,17 +6,17 @@ import { calendarPage, foldedYours, isWorthAsking, searchCalendar, type Entry } 
 import { CalendarSearch } from '../calendar/CalendarSearch'
 import { CalendarCard, DayBones, DayRow } from '../calendar/DayRow'
 import { FoundOnCalendar, type SearchState } from '../calendar/FoundWorks'
+import { NoList } from '../calendar/NoList'
 import { Origins } from '../calendar/Origins'
 import { fromMetadata, type OwnWork } from '../calendar/own-works'
 import { useOwnWorks } from '../calendar/useOwnWorks'
 import { OwnTile } from '../calendar/OwnTile'
-import { japanHour, WorkSheet } from '../calendar/WorkDetails'
-import { Icon } from '../components/icons'
+import { WorkSheet } from '../calendar/WorkDetails'
 import { useMissingArt } from '../home/key-art'
 import { useNow } from '../home/useNow'
 import { planGrid } from '../sites/grid-plan'
 import { useWidth } from '../sites/useWidth'
-import { lookAtCalendar, readCalendar, useCalendarSnapshot } from '../state/calendar'
+import { calendarNow, lookAtCalendar, readCalendar, useCalendarSnapshot } from '../state/calendar'
 import { hasBackend } from '../state/library'
 import { useNav } from '../state/nav'
 import { useNetworkReturn } from '../state/network'
@@ -27,6 +27,8 @@ const LOOK_UP = 5
 
 /** What was on screen last: opening a work and coming back lands on the same search. */
 let last: { words: string; state: SearchState; found: number[] } = { words: '', state: { kind: 'typing' }, found: [] }
+/** What was folded out then, "yours" or a day: folded again the page would be shorter, and something else stood in the place one comes back to. */
+let lastWhole: ReadonlySet<string> = new Set()
 
 /** What the library itself knows of its works from AniList: enough for one that is finished. */
 const library = (own: OwnWork) => (own.series?.anilist ? fromMetadata(own.series.anilist) : null)
@@ -50,24 +52,33 @@ export function CalendarView() {
   const { reminders, isOn } = useReminders()
   const [search, setSearch] = useState(last)
   const [opened, setOpened] = useState<string | null>(null)
-  const [all, setAll] = useState(false)
+  const [whole, setWhole] = useState(lastWhole)
+  const fold = (part: string): void => setWhole((now) => { const next = new Set(now); if (!next.delete(part)) next.add(part); return next })
+  const all = whole.has('yours')
   const run = useRef(0)
   useEffect(() => { last = search }, [search])
+  useEffect(() => { lastWhole = whole }, [whole])
 
   // From the disk at once, then what is due from the network.
   const ids = [...new Set([...own.flatMap((work) => (work.id !== null && (work.kept || work.series?.anilist) ? [work.id] : [])), ...reminders.map(({ id }) => id)])]
   const mine = ids.join(' ')
   const [read, setRead] = useState(false)
+  /** Everything on this page. What the calendar never heard of comes with what the library knows of it. */
+  const look = async (byHand = false): Promise<void> => {
+    const there = new Set(calendarNow()?.works.map(({ id }) => id))
+    await lookAtCalendar({ works: ids, famous: true, ...(byHand ? { byHand } : {}), known: own.flatMap((work) => { const known = work.kept && work.id !== null && !there.has(work.id) ? library(work) : null; return known ? [known] : [] }) })
+  }
   useEffect(() => {
     let gone = false
     // Once it is being asked for, the page knows whether something is on its way.
-    void readCalendar(ids).then(() => (gone ? undefined : lookAtCalendar({ works: ids, famous: true }))).then(() => { if (!gone) setRead(true) })
+    void readCalendar(ids).then(() => (gone ? undefined : look())).then(() => { if (!gone) setRead(true) })
     return () => { gone = true }
   }, [mine, today]) // eslint-disable-line react-hooks/exhaustive-deps
-  useNetworkReturn(!!snapshot?.offline, () => void lookAtCalendar({ works: ids, famous: true }))
+  useNetworkReturn(!!snapshot?.offline, () => void look())
 
   const page = useMemo(() => (snapshot ? calendarPage(snapshot, own, reminders, now) : null), [snapshot, own, reminders, now])
-  const yours = page && !all ? foldedYours(page.yours, isOn) : page?.yours ?? []
+  const folded = page ? foldedYours(page.yours, isOn) : []
+  const yours = page && all ? page.yours : folded
   const { words, state, found } = search
   /** The most famous works of any state. Read when somebody begins to type: nothing else needs them. */
   const [heard, setHeard] = useState<CalendarWork[]>([])
@@ -102,12 +113,15 @@ export function CalendarView() {
   const everything = [...results, ...(page ? [...page.yours, ...page.days.flatMap(({ entries }) => entries), ...page.later, ...page.coming] : [])]
   const sheet = opened ? everything.find(({ key }) => key === opened) ?? null : null
 
-  const hour = japanHour(now)
-  const nothing = read && snapshot && !snapshot.famous.length && !snapshot.asking
+  // While AniList is silent the magazines may still be on their way.
+  const nothing = read && snapshot && !snapshot.famous.length && (!snapshot.asking || snapshot.silent.includes('AniList'))
   const loading = !nothing && !snapshot?.famous.length
+  /** Without the list of the famous works there are still the person's own. */
+  const hasDays = !!page && (snapshot!.famous.length > 0 || (!!nothing && page.days.some(({ entries }) => entries.length > 0)))
   const { columns } = planGrid(12, 12, width, false, false)
   // Beside the number of the day, as styles/calendar.css sets it; in a narrow window the covers stand under it.
   const shelf = width > 640 ? width - Math.min(230, Math.max(164, width * 0.16)) - 24 : width
+  const empty = nothing && <NoList snapshot={snapshot} hasOwn={!!page?.yours.length} onLook={() => void look(true)} />
   return (
     <div className="cal" ref={box}>
       <div className="sites-top">
@@ -121,50 +135,39 @@ export function CalendarView() {
         <>
           {page && page.yours.length > 0 && (
             <section className="cal-yours" aria-labelledby="yours-title">
-              <div className="section-top">
-                <h3 id="yours-title">Yours</h3>
-                <p className="micro cal-note" data-testid="reminder-note"><Icon name="bell" size={14} />The bell reminds you of a work while Manga Shelf is open, or when you open it next.</p>
-              </div>
+              <div className="section-top"><h3 id="yours-title">Yours</h3></div>
               <div className="own-works">
                 {yours.map((entry, index) => <OwnTile key={entry.key} entry={entry} today={today} turn={index} onOpen={open} />)}
               </div>
-              {(all || yours.length < page.yours.length) && <button type="button" className="reader-control small cal-all" aria-expanded={all} onClick={() => setAll(!all)}>{all ? 'Show fewer' : `Show all ${page.yours.length}`}</button>}
+              {folded.length < page.yours.length && <button type="button" className="reader-control small cal-all" aria-expanded={all} onClick={() => fold('yours')}>{all ? 'Show fewer' : `Show all ${page.yours.length}`}</button>}
             </section>
           )}
 
           {loading && <DayBones width={shelf} reading={snapshot?.asking ?? null} />}
-          {nothing && (
-            <div className="source-state" data-testid="cal-empty">
-              <p className="source-state-title">{snapshot.allowed ? 'Nothing could be read yet' : 'The calendar asks for nothing by itself'}</p>
-              <p className="source-state-text">{snapshot.allowed
-                ? snapshot.offline ? 'You seem to be offline, and the calendar was not read on this PC before. It is asked again when the connection is back.' : 'AniList did not send its list of famous works, and the calendar begins with that one.'
-                : '“Look up new series online” is switched off in Settings. You can still search, or have it looked up once.'}</p>
-              <button type="button" className="reader-control" data-testid="look-now" onClick={() => void lookAtCalendar({ works: ids, famous: true, byHand: true })}>{snapshot.allowed ? 'Try again' : 'Look it up now'}</button>
-            </div>
-          )}
-
-          {page && snapshot!.famous.length > 0 && (
+          {!hasDays && empty}
+          {hasDays && (
             <section className="section cal-days" aria-labelledby="days-title">
               <div className="section-top">
                 <h3 id="days-title">The next two weeks</h3>
-                <p className="micro">{snapshot!.asking ? <span data-testid="cal-reading">Reading, {snapshot!.asking.done} of {snapshot!.asking.total}</span> : <>{hour ? `By your clock: a day in Japan begins here at ${hour} the day before. ` : ''}A magazine can come out without your work in it.</>}</p>
+                {snapshot!.asking && <p className="micro" data-testid="cal-reading">Reading, {snapshot!.asking.done} of {snapshot!.asking.total}</p>}
               </div>
-              {page.days.map(({ day, entries }) => <DayRow key={day} day={day} entries={entries} now={now} width={shelf} onOpen={open} />)}
+              {page!.days.map(({ day, entries }) => <DayRow key={day} day={day} entries={entries} now={now} width={shelf} hasFamous={!nothing} whole={whole.has(day)} onFold={() => fold(day)} onOpen={open} />)}
             </section>
           )}
           {page && page.later.length > 0 && (
             <section className="section" aria-labelledby="later-title">
-              <div className="section-top"><h3 id="later-title">Later</h3><p className="micro">After the two weeks: mostly magazines that come once a month.</p></div>
+              <div className="section-top"><h3 id="later-title">Later</h3></div>
               <div className="works" style={{ '--cols': columns } as React.CSSProperties}>{page.later.slice(0, columns * 2).map((entry) => <CalendarCard key={entry.key} entry={entry} day={dayWords(entry.when!.day!, today)} line={entry.when!.short} onOpen={open} />)}</div>
             </section>
           )}
+          {hasDays && empty}
           {page && page.coming.length > 0 && (
             <section className="section" aria-labelledby="coming-title">
-              <div className="section-top"><h3 id="coming-title">New works on their way</h3><p className="micro">The most awaited ones on AniList.</p></div>
+              <div className="section-top"><h3 id="coming-title">New works on their way</h3></div>
               <div className="works" style={{ '--cols': columns } as React.CSSProperties}>{page.coming.slice(0, columns).map((entry) => <CalendarCard key={entry.key} entry={entry} line={entry.when!.short} onOpen={open} />)}</div>
             </section>
           )}
-          {snapshot && <Origins snapshot={snapshot} now={now} onLook={() => void lookAtCalendar({ works: ids, famous: true, byHand: true })} />}
+          {snapshot && <Origins snapshot={snapshot} now={now} onLook={() => void look(true)} />}
         </>
       )}
       <WorkSheet entry={sheet} today={today} onClose={() => setOpened(null)} />

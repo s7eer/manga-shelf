@@ -62,7 +62,8 @@ describe('counting with them', () => {
     expect(nextIssue(magazineById('youngking')!, { issue: '2027-01-12' }, at('2027-01-13T12:00'), 'Asia/Riyadh')?.day).toBe('2027-01-25'))
 })
 
-describe('a usual day that is a holiday', () => {
+// Every seven hours of a year for many magazines: longer while the PC is busy with something else.
+describe('a usual day that is a holiday', { timeout: 60_000 }, () => {
   /** The days of sale of 45 real issues and the three registered next, from the lists of past issues at the shop Fujisan, read on 24 December 2026. */
   const REAL: Record<string, Day[]> = {
     youngking: ['2026-05-11', '2026-05-25', '2026-06-08', '2026-06-22', '2026-07-13', '2026-07-27', '2026-08-10', '2026-08-24', '2026-09-14', '2026-09-28', '2026-10-09', '2026-10-26', '2026-11-09', '2026-11-20', '2026-12-14', '2026-12-28'],

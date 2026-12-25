@@ -37,6 +37,20 @@ describe('the front of Home', () => {
     const works = (offHomeAt?: number) => library([work('seen', [1, 2], { web: { ...web, offHomeAt } }), work('road', [1, 2, 3])], { seen: at('2', 4, 90), road: at('1', 2, 10) })
     expect([front(works()), front(works(95)), front(works(80))]).toEqual([['seen', '2', 4], ['road', '1', 2], ['seen', '2', 4]])
   })
+  it('is not a work that was read while the clock stood ahead, once another one was read', () => {
+    const [now, year] = [Date.now(), 365 * 86_400_000]
+    const works = [work('gate', [1, 2]), work('road', [1, 2, 3]), work('moon', [1])]
+    const state = (progress: Library['progress']): Library => library(works, progress)
+    expect(front(state({ gate: at('1', 2, now + 10 * year), road: at('3', 4, now - 5000), moon: at('1', 1, now - year) }))).toEqual(['road', '3', 4])
+    // It is not lost: with nothing else to go on with, it is the one.
+    expect(front(state({ gate: at('1', 2, now + 10 * year) }))).toEqual(['gate', '1', 2])
+    // The clock stands wrong now, as with an empty battery: everything lies ahead, and keeps its order until something is read.
+    const later = { gate: at('1', 2, now + 5 * year), road: at('3', 4, now + 7 * year), moon: at('1', 1, now + 6 * year) }
+    expect(front(state(later))).toEqual(['road', '3', 4])
+    expect(front(state({ ...later, moon: at('1', 1, now) }))).toEqual(['moon', '1', 1])
+    // A clock that was put right by some minutes is no wrong clock.
+    expect(front(state({ gate: at('1', 2, now + 9 * 60_000), road: at('3', 4, now) }))).toEqual(['gate', '1', 2])
+  })
   it('is the newest work when nothing was read yet, and nothing without works', () => {
     expect(front(library([work('road', [1]), work('gate', [1, 2], { addedAt: 99 }), work('empty', [], { addedAt: 100 })]))).toEqual(['gate', '1', 'not started'])
     expect(currentResume(library([]))).toBeNull()

@@ -1,26 +1,26 @@
 /**
  * Looking for new chapters of everything that is followed or on the shelf: after
- * the start, every six hours while the app is open, and when "Check now" is
- * pressed. Gently: a site gets one request at a time with a pause between them,
- * and where its own list of newest chapters answers for a work, that work's page
- * is only asked for once a week. Rules and limits are in shared/new-chapters.ts.
+ * the start, every six hours while the app is open (a work with a bell every hour),
+ * and when "Check now" is pressed. Gently: a site gets one request at a time with a
+ * pause between them, and where its own list of newest chapters answers for a work,
+ * that work's page is only asked for once a week. Rules and limits are in
+ * shared/new-chapters.ts.
  */
 import { useCallback, useEffect, useRef, useSyncExternalStore } from 'react'
-import { currentNews, isDue, newsOf, newSince, seenMarks, settleByList, watchedWorks, type WatchedWork } from '../../../shared/new-chapters'
+import { currentNews, isDue, JUST_NOW_MS, newsOf, newSince, seenMarks, settleByList, watchedWorks, type WatchedWork } from '../../../shared/new-chapters'
 import type { SourceId, SourceMangaDetails } from '../../../shared/sources'
 import { showNotice } from '../components/Notices'
+import { notePageThere } from './gone-pages'
 import { hasBackend, useLibrary } from './library'
 import { isReading, useNav } from './nav'
-import { isReminded } from './reminders'
+import { pagesWithBell } from './reminders'
 
 const START_MS = 8_000
-/** How often it is looked whether a work is due. Each work is due every six hours. */
+/** How often it is looked whether a work is due (checkEvery in shared/new-chapters.ts). */
 const LOOK_MS = 10 * 60_000
 /** Between two requests to one site. */
 const GAP_MS = 1_200
 const SITES_AT_ONCE = 3
-/** "Check now" leaves out what was looked at a moment ago (the main process keeps a work's page as long). */
-const JUST_NOW_MS = 5 * 60_000
 /** A site that fails this often in a row is left alone until the next round. */
 const PATIENCE = 2
 /** What a round finds is gathered this long: noting it writes the whole library, which a weak PC feels. */
@@ -81,6 +81,7 @@ export function useNoteWork(): (details: SourceMangaDetails) => number {
     const added = inLibrary ? saveWebWork(details).added : 0
     const now = Date.now()
     notePage(details.url)
+    notePageThere(details.url, true)
     // A work on the shelf notes its new chapters itself; one that is only followed is compared with what was there last time.
     const found = follow && !inLibrary?.web?.shelved ? newsOf(details, newSince(details.chapters, follow.seen, follow.followedAt, now), now) : []
     const locked = details.chapters.flatMap((chapter) => (chapter.locked ? [chapter.url] : []))
@@ -89,21 +90,27 @@ export function useNoteWork(): (details: SourceMangaDetails) => number {
   }, [saveWebWork, noteLooks])
 }
 
-/** One round: every work that is due, or with `force` every one that was not looked at just now. */
-function useCheckRound(): (force: boolean) => Promise<void> {
+/** The rounds of the app itself, the first one after its start, and "Check now": that one leaves out only what was looked at a moment ago. */
+type Reason = 'start' | 'again' | 'pressed'
+
+/** One round over every work that is due. */
+function useCheckRound(): (reason: Reason) => Promise<void> {
   const { library, noteLooks } = useLibrary()
   const noteWork = useNoteWork()
   const latest = useRef(library)
   latest.current = library
 
-  return useCallback(async (force: boolean): Promise<void> => {
+  return useCallback(async (reason): Promise<void> => {
     if (state.running || !hasBackend()) return
+    const bells = await pagesWithBell(latest.current)
     const now = Date.now()
-    const due = watchedWorks(latest.current).filter((work) => (force ? now - work.checkedAt > JUST_NOW_MS : isDue(work, now)))
+    const due = watchedWorks(latest.current, bells).filter((work) => (reason === 'pressed' ? now - work.checkedAt > JUST_NOW_MS : isDue(work, now, reason === 'start')))
     if (!due.length) {
-      if (force) change({ endedAt: now, found: 0, silent: [] })
+      if (reason === 'pressed') change({ endedAt: now, found: 0, silent: [] })
       return
     }
+    // Another round may have begun while the bells were read.
+    if (state.running) return
     change({ running: true, done: 0, total: due.length, found: 0, silent: [] })
     const bySite = new Map<SourceId, WatchedWork[]>()
     for (const work of due) bySite.set(work.sourceId, [...(bySite.get(work.sourceId) ?? []), work])
@@ -128,7 +135,10 @@ function useCheckRound(): (force: boolean) => Promise<void> {
       // "Not found" is an answer: the work is gone, or its site was removed, and asking again every few minutes brings nothing.
       if (!answer || (!answer.ok && answer.error !== 'not-found' && answer.error !== 'no-site')) return false
       if (answer.ok) answers.push(answer.value)
-      else quiet.push(work.url)
+      else {
+        if (answer.error === 'not-found') notePageThere(work.url, false)
+        quiet.push(work.url)
+      }
       if (Date.now() - notedAt >= TOGETHER_MS) note()
       return true
     }
@@ -172,7 +182,7 @@ function useCheckRound(): (force: boolean) => Promise<void> {
 export function useFollowChecks(): FollowChecks & { checkNow(): void } {
   const run = useCheckRound()
   const checks = useSyncExternalStore((listener) => { listeners.add(listener); return () => { listeners.delete(listener) } }, () => state)
-  return { ...checks, checkNow: () => void run(true) }
+  return { ...checks, checkNow: () => void run('pressed') }
 }
 
 /** Runs the checks by themselves, and notes which new chapters were opened. Used once, by the app. */
@@ -188,19 +198,20 @@ export function useWebShelfUpdates(): void {
 
   useEffect(() => {
     if (!ready || !hasBackend()) return
-    const round = async (): Promise<void> => {
+    const round = async (reason: Reason): Promise<void> => {
       const before = state.endedAt
       const started = Date.now()
-      await run(false)
+      await run(reason)
       if (state.endedAt === before || !state.found) return
       // The library has what was found a moment later. Works with a reminder are told by their name (state/reminders.ts).
       await sleep(100)
-      const told = currentNews(latest.current).filter((entry) => entry.seenAt >= started && isReminded(entry.work, latest.current)).length
+      const bells = await pagesWithBell(latest.current)
+      const told = currentNews(latest.current).filter((entry) => entry.seenAt >= started && bells.has(entry.work)).length
       const found = state.found - told
       if (found > 0 && !quiet.current) showNotice(`${found} new chapter${found === 1 ? '' : 's'} on your sites`, [{ label: 'Show', run: () => navigate({ name: 'sources' }) }])
     }
-    const first = window.setTimeout(() => void round(), START_MS)
-    const timer = window.setInterval(() => void round(), LOOK_MS)
+    const first = window.setTimeout(() => void round('start'), START_MS)
+    const timer = window.setInterval(() => void round('again'), LOOK_MS)
     return () => { window.clearTimeout(first); window.clearInterval(timer) }
   }, [ready, run, navigate])
 

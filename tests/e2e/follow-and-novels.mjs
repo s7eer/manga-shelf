@@ -143,7 +143,7 @@ await openSites(page)
 await openWork(page, 'Silver Alpha')
 await page.click('#source-to-library')
 await openSites(page)
-ok(/2 works are looked at every six hours/.test(await words(page, '[data-testid=new-chapters]')), 'both the followed work and the one on the shelf are watched')
+ok(await page.getAttribute('[data-testid=check-now]', 'title') === '2 works', 'both the followed work and the one on the shelf are watched')
 ok(await page.locator('[data-testid=news-badge]').count() === 0, 'nothing is new yet, so the rail says nothing')
 await page.waitForTimeout(800)
 await app.close()
@@ -174,7 +174,8 @@ await page.waitForTimeout(800)
 await app.close()
 
 /* ---------- 2. by day, and "Check now" ---------- */
-longAgo(2 * HOUR, 25 * HOUR)
+// Noon of the day before: 25 hours ago is two days back in the first hour after midnight.
+longAgo(2 * HOUR, Date.now() - new Date().setHours(0, 0, 0, 0) + 12 * HOUR)
 workOf('silver-golf').chapters = 7
 seen.length = 0
 ;({ app, page } = await launchApp({ userData: USER_DATA, env }))
@@ -352,7 +353,7 @@ await page.waitForTimeout(3500)
 ok(await question().count() === 0, 'a question that was closed does not come back with the next chapter')
 await page.click('[data-testid=notice] button:has-text("Choose now")')
 await question().waitFor({ timeout: 5000 })
-ok(/2 complete chapters are waiting/.test(await words(page, '#download-match-dialog')), '"Choose now" brings it back, with the chapter that came since')
+ok(/2 chapters/.test(await words(page, '#download-match-dialog')), '"Choose now" brings it back, with the chapter that came since')
 await page.click('[data-testid=download-match-confirm]')
 await settles('Silver Kilo Returns: 1,2 | Silver Kilo: 1,2,3,4')
 ok(shelfNow() === 'Silver Kilo Returns: 1,2 | Silver Kilo: 1,2,3,4', `a new work is a work of its own (${shelfNow()})`)

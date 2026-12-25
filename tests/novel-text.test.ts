@@ -22,6 +22,13 @@ describe('the text of a chapter', () => {
       { k: 'p', t: '"Look", he said.' }, { k: 'p', t: 'She did.' }
     ])
   })
+  it('has one space where two pieces meet, and one mark over pieces that follow each other', () => {
+    const text = read('<p> <i> A </i> <i> red </i>kite <b> <i>rose </i> </b> <i>high</i> .</p><p> <b>It</b><b> fell</b> .</p>')
+    expect(text?.blocks).toEqual([
+      { k: 'p', t: 'A red kite rose high .', m: [[0, 6, 'i'], [11, 16, 'b'], [11, 20, 'i']] },
+      { k: 'p', t: 'It fell .', m: [[0, 7, 'b']] }
+    ])
+  })
   it('keeps headings, quotes, pauses and illustrations', () => {
     const text = read('<h2>Part one</h2><p>A door.</p><p>***</p><hr><blockquote><p>A letter.</p></blockquote><p><img src="/pictures/door.jpg" width="600" height="800" alt="A door"></p><img class="emoji" src="/e.png"><p>• • •</p>')
     expect(lines(text)).toEqual(['h: Part one', 'p: A door.', 'break', 'quote: A letter.', 'img'])

@@ -12,7 +12,7 @@
 .set-pane h2 { margin-bottom: var(--s1); font: 700 var(--t-head)/1.2 var(--font); }
 .set-lead { max-width: 62ch; margin-bottom: var(--s3); color: var(--muted); }
 .set-item { padding: var(--s5) 0; border-top: 1px solid var(--line); }
-.set-lead + .set-item { border-top: 0; }
+:is(h2, .set-lead) + .set-item { border-top: 0; }
 .set-row { display: flex; justify-content: space-between; align-items: center; gap: var(--s6); }
 .set-words { display: block; min-width: 0; }
 .set-item h3, .set-name { display: block; color: var(--text); font: 600 var(--t-name)/1.35 var(--font); }
@@ -79,11 +79,6 @@
 .switch:checked::after { translate: 19px; }
 .switch:disabled { opacity: .5; cursor: default; }
 label.set-row { cursor: pointer; }
-
-.set-facts { width: 100%; margin-top: var(--s4); border-collapse: collapse; font-size: var(--t-plate); }
-.set-facts th { padding: 0 0 var(--s2); color: var(--muted); font-weight: 500; text-align: start; }
-.set-facts td { padding: var(--s2) 0; border-top: 1px solid var(--line); }
-.set-facts td:last-child { font-variant-numeric: tabular-nums; }
 
 .set-with-preview { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 400px); gap: clamp(24px, 3vw, 48px); align-items: start; }
 .set-preview { position: sticky; top: 28px; }

@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { SourceId } from '../../../shared/sources'
 
-export type SettingsSection = 'translation' | 'reading' | 'library' | 'upscaling' | 'accounts' | 'updates'
+export type SettingsSection = 'translation' | 'reading' | 'library' | 'upscaling' | 'accounts' | 'updates' | 'about'
 
 export type Route =
   | { name: 'library' }

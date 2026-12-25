@@ -25,15 +25,15 @@ const KINGDOM = 46765, BLUE_LOCK = 106130, ONE_PIECE = 30013, SPY = 108556, CHOU
 describe('the shop', () => {
   it('speaks where the magazine has no page, and is named', () => {
     expect(when(work(KINGDOM), pages({ shop: { youngjump: { next: '2027-01-07' } } }))).toMatchObject({
-      sure: 'shop', day: '2027-01-06', there: '2027-01-07', or: null, short: 'In Weekly Young Jump, says Fujisan',
-      text: 'Wednesday 6 January, in Weekly Young Jump according to the shop Fujisan, if it takes no break',
+      sure: 'shop', day: '2027-01-06', there: '2027-01-07', or: null, short: 'In Weekly Young Jump',
+      text: 'Wednesday 6 January, in Weekly Young Jump, if it takes no break',
       source: { name: 'the magazine shop Fujisan', url: 'https://www.fujisan.co.jp/product/2680/next/' }
     })
   })
   it('is worth more than counting from the issue on sale', () => {
     const issues = { wsm: { issue: '2026-12-23', double: true } }
     expect(say(work(BLUE_LOCK), pages({ issues }))).toBe('Tuesday 5 January, the usual day of Weekly Shonen Magazine, if it takes no break')
-    expect(say(work(BLUE_LOCK), pages({ issues, shop: { wsm: { next: '2027-01-06' } } }))).toBe('Tuesday 5 January, in Weekly Shonen Magazine according to the shop Fujisan, if it takes no break')
+    expect(say(work(BLUE_LOCK), pages({ issues, shop: { wsm: { next: '2027-01-06' } } }))).toBe('Tuesday 5 January, in Weekly Shonen Magazine, if it takes no break')
   })
   it('is worth less than the page of the magazine: when the two differ, the magazine is right', () => {
     const facts = pages({ issues: { wsj: { issue: '2026-12-21', next: '2027-01-04' } }, shop: { wsj: { next: '2027-01-12' } } })
@@ -43,18 +43,31 @@ describe('the shop', () => {
   })
   it('keeps the issue of today under today when it names the next one already', () => {
     const facts = pages({ shop: { youngjump: { came: '2027-01-07', next: '2027-01-21' } } })
-    expect(say(work(KINGDOM), facts, '2027-01-06T17:00')).toBe('Today from 18:00, in Weekly Young Jump according to the shop Fujisan, if it takes no break')
-    expect(say(work(KINGDOM), facts, '2027-01-06T19:00')).toBe('Out today, in Weekly Young Jump according to the shop Fujisan, if it took no break')
-    expect(say(work(KINGDOM), facts, '2027-01-07T19:00')).toBe('Wednesday 20 January, in Weekly Young Jump according to the shop Fujisan, if it takes no break')
+    expect(say(work(KINGDOM), facts, '2027-01-06T17:00')).toBe('Today from 18:00, in Weekly Young Jump, if it takes no break')
+    expect(say(work(KINGDOM), facts, '2027-01-06T19:00')).toBe('Out today, in Weekly Young Jump, if it took no break')
+    expect(say(work(KINGDOM), facts, '2027-01-07T19:00')).toBe('Wednesday 20 January, in Weekly Young Jump, if it takes no break')
+  })
+  it('names the next issue on the evening one comes: whoever opens the calendar for the first time then still sees that one, on its usual day', () => {
+    // The Apothecary Diaries on 24 December: the page showed the issue of November, the shop the one of January, and the calendar said "Sunday 24 January".
+    const APOTHECARY = 99022, facts = pages({ issues: { biggangan: { issue: '2026-11-25' } }, shop: { biggangan: { next: '2027-01-25' } } })
+    expect(when(work(APOTHECARY), facts, '2026-12-24T19:00')).toMatchObject({ sure: 'usual', day: '2026-12-24', source: null, text: 'Out today, the usual day of Monthly Big Gangan, if it took no break' })
+    expect(say(work(APOTHECARY), facts, '2026-12-25T10:00')).toBe('Sunday 24 January, in Monthly Big Gangan, if it takes no break')
+    // The same for a page that names nothing but the next one.
+    expect(say(work(101177), pages({ issues: { sunday: { next: '2027-02-17' } } }), '2027-02-09T19:00')).toBe('Out today, the usual day of Weekly Shonen Sunday, if it took no break')
+    // One that names the issue on sale too knows of no other: this one was double.
+    expect(say(work(ONE_PIECE), pages({ issues: { wsj: { issue: '2027-02-08', double: true, next: '2027-02-22' } } }), '2027-02-14T19:00')).toBe('Sunday 21 February, in Weekly Shonen Jump, if it takes no break')
+    // And in the weeks in which magazines skip an issue nothing is claimed.
+    expect(say(work(KINGDOM), pages({ shop: { youngjump: { next: '2027-01-21' } } }), '2027-01-13T19:00')).toBe('Wednesday 20 January, in Weekly Young Jump, if it takes no break')
+    expect(say(work(BLUE_LOCK), pages({ issues: { wsm: { issue: '2026-12-23', next: '2027-01-06', absent: ['作品'] } } }), '2026-12-22T19:00')).toBe('Tuesday 5 January, in Weekly Shonen Magazine, if it takes no break. It was not in the issue of 22 December')
   })
   it('is where counting goes on from when nobody has registered the next issue yet', () => {
     // Not from the calendar on the wall: the first and third Friday of January 2027 is New Year itself.
     expect(when(work(5, { days: [] , updates: { url: null, entry: true, magazines: ['Young Gangan'], resting: false, days: [], askedAt: 1 } }), pages({ shop: { younggangan: { came: '2027-01-04', next: null } } }), '2027-01-06T12:00')).toMatchObject({ sure: 'usual', day: '2027-01-14', there: '2027-01-15' })
     expect(say(work(KINGDOM), pages({ shop: { youngjump: { came: '2027-01-07', next: null } } }), '2027-01-08T14:00')).toBe('Wednesday 13 January or a week later, the usual day of Weekly Young Jump')
   })
-  it('gives a day to a magazine nobody else speaks for', () => expect(say(work(ANJO), pages({ shop: { youngking: { next: '2026-12-28' } } }))).toBe('Sunday 27 December, in Young King according to the shop Fujisan, if it takes no break'))
+  it('gives a day to a magazine nobody else speaks for', () => expect(say(work(ANJO), pages({ shop: { youngking: { next: '2026-12-28' } } }))).toBe('Sunday 27 December, in Young King, if it takes no break'))
   it('says nothing about works that come far too seldom for their magazine', () =>
-    expect(say(work(30002, { days: ['2026-07-09'] }), pages({ shop: { younganimal: { next: '2026-12-25' } } }))).toBe('No fixed day. MangaUpdates last noted a chapter on 9 July'))
+    expect(say(work(30002, { days: ['2026-07-09'] }), pages({ shop: { younganimal: { next: '2026-12-25' } } }))).toBe('No fixed day. Last translated on 9 July'))
 })
 
 describe('the page of the work itself', () => {
@@ -119,7 +132,7 @@ describe('a list with a day for each work', () => {
   it('says so where the site itself has fixed no day', () => {
     const facts = pages({ own: { youngaceup: { [KEY]: { open: true } } } })
     expect(when(work(SPIDER), facts)).toMatchObject({ state: 'open', day: null, text: 'No day for the next chapter yet on Young Ace UP', source: { name: 'the page of Young Ace UP' } })
-    expect(say(work(SPIDER, { days: ['2026-10-05', '2026-06-01'] }), facts)).toBe('No day for the next chapter yet on Young Ace UP. MangaUpdates last noted a chapter on 5 October')
+    expect(say(work(SPIDER, { days: ['2026-10-05', '2026-06-01'] }), facts)).toBe('No day for the next chapter yet on Young Ace UP. Last translated on 5 October')
   })
   it('keeps what came today', () =>
     expect(say(work(AKUTSU), pages({ own: { youngaceup: { [KEY]: { came: '2026-12-28', next: '2027-01-11', hour: 11 } } } }), '2026-12-28T12:00')).toBe('Out today, on Young Ace UP'))
@@ -148,6 +161,6 @@ describe('a holiday on the usual day', () => {
   it('leaves the day open, and does not let the rhythm of translations speak for the magazine', () => {
     // The second Monday of January is always a holiday in Japan. The shop has not registered the next issue yet.
     const facts = pages({ shop: { youngking: { came: '2026-12-28', next: null } } })
-    expect(when(work(ANJO, { days: weekly('2026-12-27') }), facts, '2026-12-30T10:00')).toMatchObject({ state: 'open', day: null, text: 'No day known yet: the usual day of Young King falls on a day when no magazines come out in Japan' })
+    expect(when(work(ANJO, { days: weekly('2026-12-27') }), facts, '2026-12-30T10:00')).toMatchObject({ state: 'open', day: null, text: 'No day known yet' })
   })
 })

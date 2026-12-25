@@ -38,9 +38,8 @@ export function ReadingPane() {
   return (
     <div>
       <h2>Reading</h2>
-      <p className="set-lead">How pages move and look in the reader.</p>
       <SaveError error={error} />
-      <SwitchItem title="Smooth animations" text="Page turns use the graphics card. Uses more memory." checked={smooth === true} disabled={smooth === null || saving}
+      <SwitchItem title="Smooth animations" text="Uses more memory." checked={smooth === true} disabled={smooth === null || saving}
         onChange={(on) => save(async () => {
           setSmooth((await window.mangaShelf.setGpuAcceleration(on)).gpuAcceleration)
           setRestart(true)
@@ -53,7 +52,7 @@ export function ReadingPane() {
           </div>
         )}
       </SwitchItem>
-      <Item title="For slower PCs" text="No shadows and no movement, and fewer pictures opened ahead. If you turn it on yourself, Enhance waits until you press it." testId="light-mode" side={
+      <Item title="For slower PCs" text="No shadows and no movement." testId="light-mode" side={
         <div className="switcher" role="group" aria-label="For slower PCs">
           {LIGHT.map(([choice, name]) => (
             <button key={choice} type="button" aria-pressed={light?.choice === choice} disabled={!light || saving} data-testid={`light-${choice}`}
@@ -61,15 +60,15 @@ export function ReadingPane() {
           ))}
         </div>
       }>
-        <p className="micro" role="status" data-testid="light-why">{light?.why ?? 'Looking at this PC…'}</p>
+        {(!light || light.choice === 'auto') && <p className="micro" role="status" data-testid="light-now">{!light ? 'Looking at this PC…' : light.on ? 'On for this PC' : 'Off for this PC'}</p>}
       </Item>
-      <Item title="Pictures from sites" text="Pages and covers you have seen are kept, so they open at once next time. The oldest are removed automatically." testId="site-pictures" side={
+      <Item title="Pictures from sites" testId="site-pictures" side={
         <button type="button" className="reader-control" data-testid="clear-site-pictures" disabled={saving || !pictures || pictures.count === 0}
           onClick={() => void save(async () => { setPictures(await window.mangaShelf.clearSitePictures()) })}>Clear</button>
       }>
         <p className="set-path" data-testid="site-pictures-size">{pictures ? describeCache(pictures, 'picture') : 'Checking…'}</p>
       </Item>
-      <Item title="Sharpened pages" text="Pages sharpened by Enhance in the reader are kept, so they show instantly next time. The oldest are removed automatically." testId="enhance-cache" side={
+      <Item title="Sharpened pages" testId="enhance-cache" side={
         <button type="button" className="reader-control" data-testid="clear-enhance-cache" disabled={saving || !cache || cache.count === 0}
           onClick={() => void save(async () => { setCache(await window.mangaShelf.clearEnhanceCache()) })}>Clear</button>
       }>

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { DownloadMatchRequest } from '../state/library'
+import { plural } from './common'
 import { DialogHead, Modal } from './Dialogs'
 
 /** The answer that makes a work of its own. */
@@ -19,7 +20,7 @@ export function DownloadMatchDialog({ request, onChoose }: { request: DownloadMa
   }, [request])
 
   const chosen = request?.candidates.find((candidate) => candidate.id === selected)
-  const choice = (id: string, title: string, detail: string, testId: string) => (
+  const choice = (id: string, title: string, testId: string, detail?: string) => (
     <button
       key={id}
       type="button"
@@ -29,7 +30,7 @@ export function DownloadMatchDialog({ request, onChoose }: { request: DownloadMa
       onClick={() => setSelected(id)}
     >
       <b dir="auto">{title}</b>
-      <small title={detail}>{detail}</small>
+      {detail && <small title={detail}>{detail}</small>}
     </button>
   )
   return (
@@ -38,23 +39,20 @@ export function DownloadMatchDialog({ request, onChoose }: { request: DownloadMa
       {request && (
         <>
           <p className="dialog-note">
-            The download folder has <strong dir="auto">{request.name}</strong>, and {request.similar
-              ? 'your library has a series with a similar name. Is it the same work?'
-              : 'more than one series in your library is called that.'} Manga Shelf remembers your answer for its next chapters.
+            <strong dir="auto">{request.name}</strong>, {plural(request.chapterCount, 'chapter')}. {request.similar
+              ? 'Your library has a series with a similar name. Is it the same work?'
+              : 'More than one series in your library is called that.'}
           </p>
           {request.inside && (
             <p className="dialog-note" data-testid="download-match-inside">
-              Some of its chapters are in <strong dir="auto">{request.inside}</strong> now. If it is a new work, they move out, with what you read of them.
+              A new work takes its chapters out of <strong dir="auto">{request.inside}</strong>.
             </p>
           )}
           <div className="set-choices" role="group" aria-label={`Library series for ${request.name}`}>
-            {request.similar && choice(NEW, 'A new work', 'It gets a place of its own in your library', 'download-match-new')}
-            {request.candidates.map((candidate) => choice(candidate.id, candidate.title, candidate.rootPath, 'download-match-choice'))}
-            {!request.similar && choice(NEW, 'A new work', 'It gets a place of its own in your library', 'download-match-new')}
+            {request.similar && choice(NEW, 'A new work', 'download-match-new')}
+            {request.candidates.map((candidate) => choice(candidate.id, candidate.title, 'download-match-choice', candidate.rootPath))}
+            {!request.similar && choice(NEW, 'A new work', 'download-match-new')}
           </div>
-          <p className="dialog-note">
-            {request.chapterCount === 1 ? '1 complete chapter is waiting.' : `${request.chapterCount} complete chapters are waiting.`}
-          </p>
           <div className="settings-actions">
             <button type="button" className="button" disabled={!selected} data-testid="download-match-confirm"
               onClick={() => selected && onChoose(selected)}>

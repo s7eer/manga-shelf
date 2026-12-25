@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react'
+import { pictureFailed } from '../pdf/thumbnails'
 
 type Paint = (ctx: CanvasRenderingContext2D, image: HTMLImageElement) => void
 
@@ -30,6 +31,8 @@ function Painted({ url, paint, className, width, height }: { url: string | null;
       paint(ctx, image)
       ctx.canvas.dataset.ready = ''
     }
+    // Not part of the page, so nobody else hears of it.
+    image.onerror = () => pictureFailed(url)
     image.src = url
     return () => { gone = true }
   }, [url, paint])

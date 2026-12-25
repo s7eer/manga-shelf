@@ -8,27 +8,22 @@ import { PROGRAMS, TranslatorSetup } from '../translate/TranslatorSetup'
 import { LetteringPreview } from './LetteringPreview'
 import { Choices, Item, SaveError, useSaving } from './parts'
 
-const STYLES: Record<TranslateStyle, { name: string; text: string; sample: string }> = {
-  balanced: { name: 'Balanced', text: 'Clear, lively Standard Arabic. The usual choice.', sample: 'ما الذي تخطط له؟!' },
-  close: { name: 'Close to the original', text: 'Stays near the wording and keeps honorifics.', sample: 'ما الذي تخطط له يا باكو-سان؟!' },
-  action: { name: 'Action', text: 'Short, punchy lines for fights and shonen.', sample: 'بمَ تفكر؟!' },
-  drama: { name: 'Drama', text: 'Warm and expressive, for romance and slower stories.', sample: 'ما الذي يدور في ذهنك…؟' },
-  saudi: { name: 'Saudi, everyday', text: 'Spoken Saudi Arabic instead of Standard Arabic.', sample: 'وش ناوي عليه؟!' }
+/** The sample beside a style says what it is. */
+const STYLES: Record<TranslateStyle, { name: string; sample: string }> = {
+  balanced: { name: 'Balanced', sample: 'ما الذي تخطط له؟!' },
+  close: { name: 'Close to the original', sample: 'ما الذي تخطط له يا باكو-سان؟!' },
+  action: { name: 'Action', sample: 'بمَ تفكر؟!' },
+  drama: { name: 'Drama', sample: 'ما الذي يدور في ذهنك…؟' },
+  saudi: { name: 'Saudi, everyday', sample: 'وش ناوي عليه؟!' }
 }
 
-const FONTS: Record<LetteringFont, { name: string; text: string }> = {
-  baloo: { name: 'Baloo', text: 'Round and warm' },
-  readex: { name: 'Readex', text: 'Wide and plain' },
-  playpen: { name: 'Playpen', text: 'Handwritten' },
-  vazirmatn: { name: 'Vazirmatn', text: 'Clean and even' },
-  plex: { name: 'IBM Plex', text: 'Formal' }
-}
+const FONTS: Record<LetteringFont, string> = { baloo: 'Baloo', readex: 'Readex', playpen: 'Playpen', vazirmatn: 'Vazirmatn', plex: 'IBM Plex' }
 
 const WISHES = ['Keep honorifics.', 'Soften swearing.', 'Leave attack names as they sound.', 'Keep lines very short.']
 
 const says = ({ chosen, states }: TranslatorStatus): string => {
   const { program } = PROGRAMS[chosen]
-  if (states[chosen] === 'ready') return `Ready. The Translate button in the reader uses your ${TRANSLATOR_NAMES[chosen]} plan.`
+  if (states[chosen] === 'ready') return 'Ready.'
   return states[chosen] === 'signed-out' ? `${program} is installed but not signed in.` : `${program} is not installed on this computer.`
 }
 const SHORT = { ready: 'Ready', 'signed-out': 'Not signed in', 'not-installed': 'Not installed' } as const
@@ -64,7 +59,7 @@ export function TranslationPane() {
     <div className="set-with-preview" data-testid="translate-settings">
       <div>
         <h2>Translation</h2>
-        <p className="set-lead">Chapters are translated into Arabic through your own plan and count towards its usage. Translations stay on this computer; your manga files are never changed.</p>
+        <p className="set-lead">Translating uses your own Claude or ChatGPT plan.</p>
         <SaveError error={error} />
         <Item title="Translate with">
           <Choices label="Translate with" columns={2} disabled={!status} value={chosen ?? null}
@@ -77,28 +72,29 @@ export function TranslationPane() {
             })} />
           <div className="set-check">
             <button type="button" className="reader-control small" disabled={(!status && !failed) || !hasBackend()} onClick={check}>Check again</button>
-            <span className="micro" data-testid="translator-state" role="status">{failed ? 'This could not be checked.' : status ? says(status) : 'Checking…'}</span>
+            {/* That it is ready stands on its plate. */}
+            <span className={chosen && status.states[chosen] === 'ready' ? 'sr-only' : 'micro'} data-testid="translator-state" role="status">{failed ? 'This could not be checked.' : status ? says(status) : 'Checking…'}</span>
           </div>
           {status && chosen && status.states[chosen] !== 'ready' && <TranslatorSetup translator={chosen} state={status.states[chosen]} />}
         </Item>
-        <Item title="Style" text="How the lines should sound. Used for chapters you translate from now on. Novels are always in literary Arabic.">
+        <Item title="Style" text="For chapters you translate from now on.">
           <Choices label="Style" disabled={!prefs} value={prefs?.style ?? null} onChoose={(style) => change({ style })}
             choices={(Object.keys(STYLES) as TranslateStyle[]).map((id) => ({
-              id, name: STYLES[id].name, text: STYLES[id].text, testId: `style-${id}`,
+              id, name: STYLES[id].name, testId: `style-${id}`,
               sample: <span className="set-sample" lang="ar" dir="rtl">{STYLES[id].sample}</span>
             }))} />
         </Item>
-        <Item title="Your own instructions" text="Optional. Added to the style above, in Arabic or English.">
+        <Item title="Your own instructions" text="In Arabic or English.">
           <Notes value={prefs?.notes ?? ''} disabled={!prefs} onSave={(notes) => change({ notes })} />
         </Item>
-        <Item title="Lettering" text="Changes every translated chapter right away, without using your plan.">
+        <Item title="Lettering">
           <Choices label="Lettering" disabled={!prefs} value={prefs?.font ?? null} onChoose={(font) => change({ font })}
             choices={LETTERING_FONTS.map((id) => ({
-              id, name: FONTS[id].name, text: FONTS[id].text, testId: `font-${id}`,
+              id, name: FONTS[id], testId: `font-${id}`,
               sample: <span className="set-sample is-large" lang="ar" dir="rtl" style={{ fontFamily: `"${FACES[id].family}"`, fontWeight: FACES[id].weight }}>ما الذي تخطط له؟!</span>
             }))} />
         </Item>
-        <Item title="Letter size" text="Long lines still shrink to fit their bubble." side={
+        <Item title="Letter size" side={
           <div className="switcher" role="group" aria-label="Letter size">
             {LETTERING_SIZES.map((size) => (
               <button key={size} type="button" aria-pressed={prefs?.size === size} disabled={!prefs} data-testid={`size-${size}`} onClick={() => change({ size })}>

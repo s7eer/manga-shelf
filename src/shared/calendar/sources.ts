@@ -1,6 +1,6 @@
 /**
  * Who says a day, in the order they are believed: the page of the work itself, the page of its magazine, the shop, and
- * only then counting. Whoever speaks is named with the page it stands on, so the one shown is always the one it came from. Pure.
+ * only then counting. `source` says who spoke. Pure.
  */
 import { dayHere, startInTokyo, type Day } from './days'
 import type { OwnDay } from './lists'
@@ -11,13 +11,15 @@ import { SHOP, shopPage } from './shop'
 import type { CalendarWork, PagesFacts } from './work'
 import { isFeedSite, isWorkSite } from './work-pages'
 
-/** The page a day stands on. `name` as a sentence goes on with it: "The day stands on the page of Jump SQ." */
+/** The page a day stands on. */
 export interface Source { name: string; url: string }
 
 export const magazinePage = (magazine: Magazine): Source | null => (magazine.page ? { name: `the page of ${magazine.name}`, url: PAGES[magazine.page].url } : null)
 
+type Issue = NextIssue & { source: Source | null; fromShop?: true }
+
 /** The next issue of a magazine by everything that was read, and where its day stands. A counted one stands nowhere. */
-export function issueOf(magazine: Magazine, pages: PagesFacts, now: number, zone?: string): (NextIssue & { source: Source | null; fromShop?: true }) | null {
+function namedIssue(magazine: Magazine, pages: PagesFacts, now: number, zone?: string): Issue | null {
   const read = pages.issues[magazine.id]
   const official = nextIssue(magazine, read, now, zone)
   if (official?.printed) return { ...official, source: read?.nextAt && official.day === read.next ? { name: `the page of the issue on sale of ${magazine.name}`, url: read.nextAt } : magazinePage(magazine) }
@@ -28,6 +30,20 @@ export function issueOf(magazine: Magazine, pages: PagesFacts, now: number, zone
   if (!shop || !sold || (known && sold <= known)) return official && { ...official, source: null }
   const next = nextIssue(magazine, { ...(read?.rhythm ? { rhythm: read.rhythm } : {}), ...(shop.came ? { issue: shop.came } : {}), ...(shop.next ? { next: shop.next } : {}) }, now, zone)
   return next && (next.printed ? { ...next, fromShop: true, source: { name: `the magazine shop ${SHOP.name}`, url: shopPage(magazine.shop!) } } : { ...next, source: null })
+}
+
+/**
+ * The same, and the issue of today where nobody names it: read for the first time on the evening it came, its page and the
+ * shop speak of the one after it already. `isMissing`: the page says that the work is not in the issue on sale.
+ */
+export function issueOf(magazine: Magazine, pages: PagesFacts, now: number, zone?: string, isMissing = false): Issue | null {
+  const named = namedIssue(magazine, pages, now, zone)
+  const read = pages.issues[magazine.id]
+  // A page that names the issue on sale as well as the next one knows of no other.
+  if (!named?.printed || isMissing || (read?.issue && read.next)) return named
+  const usual = nextIssue(magazine, { ...(read?.rhythm ? { rhythm: read.rhythm } : {}), ...(read?.issue ? { issue: read.issue, double: read.double } : {}) }, now, zone)
+  const isOut = usual && !usual.orLater && usual.day < named.day && dayHere(startInTokyo(usual.day), zone) === dayHere(now, zone) && startInTokyo(usual.day) <= now
+  return isOut ? { ...usual, source: null } : named
 }
 
 /** What a site says of one work. */
