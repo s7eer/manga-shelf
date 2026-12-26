@@ -9,6 +9,7 @@ import { realDisk } from '../src/main/backup/find-places'
 import { saveBackup } from '../src/main/backup/save'
 import { ReminderStore } from '../src/main/calendar/reminder-store'
 import { CoverStore } from '../src/main/covers'
+import { tableIn } from '../src/main/feed/known-works'
 import { LibraryStore, prepareLibraryForSave } from '../src/main/library-store'
 import { SavedChapters } from '../src/main/saved-chapters'
 import { SettingsStore } from '../src/main/settings-store'
@@ -20,6 +21,7 @@ import { WorkNames } from '../src/main/work-names'
 import { chapterSourceUrl } from '../src/shared/source-url'
 import { DEFAULT_TRANSLATE_PREFS } from '../src/shared/translate-prefs'
 import { emptyLibrary, type Chapter, type Library, type Series } from '../src/shared/types'
+import { packed } from './known-table'
 
 const dirs: string[] = []
 const fresh = (): string => { const dir = mkdtempSync(join(tmpdir(), 'manga-bring-')); dirs.push(dir); return dir }
@@ -40,7 +42,7 @@ function pc(root = fresh(), extra: Partial<Stores> = {}): Pc {
   settings.load()
   const siteStore = new SiteStore(join(userData, 'sites.json'))
   return {
-    root, userData, version: '1.9.6', library, settings, covers: new CoverStore(join(userData, 'covers')), siteStore, sites: { bringIn: (raw, isFresh) => void siteStore.bringIn(raw, isFresh) },
+    root, userData, version: '1.9.6', library, settings, covers: new CoverStore(join(userData, 'covers')), siteStore, sites: { bringIn: (raw) => void siteStore.bringIn(raw) },
     reminders: new ReminderStore(userData), names: new WorkNames(join(userData, 'translations', 'names')), translated: new TranslationPlaces(join(userData, 'translations')), saved: new SavedChapters(userData), home: join(root, 'home'), disk: only(root), ...extra
   }
 }
@@ -53,6 +55,7 @@ async function oldPc(): Promise<Pc> {
   const own = pc()
   const manga = join(own.root, 'Old drive', 'Manga')
   for (const name of ['Berserk', 'Naruto']) onDisk(join(manga, name), 5)
+  const web = 'https://hazelwood.example/manga/x/'
   const [one, two, orphan] = await Promise.all([1, 2, 3].map((seed) => own.covers.importBytes('berserk', seed, picture(seed))))
   const work = (id: string, title: string, rootPath: string, extra: Partial<Series>): Series => ({ id, title, rootPath, volumeMap: null, spreadOffset: false, readingDirection: 'rtl', addedAt: 1, chapters: chapters(5, (number) => (number === 2 ? { pageCount: 9 } : {})), ...extra })
   const library: Library = {
@@ -60,9 +63,11 @@ async function oldPc(): Promise<Pc> {
     series: [
       work('berserk', 'Berserk', join(manga, 'Berserk'), { customCovers: { 1: one, 2: two }, downloadSource: { folder: manga, layout: 'series', name: 'Berserk' } }),
       work('naruto', 'Naruto', join(manga, 'Naruto'), { chapters: chapters(5, (number) => ({ absolutePath: join(manga, 'Naruto', `ch${number}.cbz`) })) }),
+      work('x', 'X', web, { web: { sourceId: 'hazelwood', url: web, thumbnail: null, shelved: true, checkedAt: 1 }, chapters: chapters(8, (number) => ({ file: `${web}${number}/`, kind: undefined })) })
     ],
     progress: { berserk: { chapterKey: '4', page: 7, variant: null, updatedAt: 50 }, x: { chapterKey: '6', page: 2, variant: null, updatedAt: 60 } }, read: { berserk: ['1', '2', '3'] },
     bookmarks: { berserk: [{ id: 'm', chapterKey: '2', page: 9, variant: null, createdAt: 5 }] }, readerPrefs: { mode: 'single', fit: 'width', zoom: 1.2 },
+    followed: [{ sourceId: 'hazelwood', url: 'https://hazelwood.example/manga/y/', title: 'Y', thumbnail: null, followedAt: 5 }]
   }
   await own.library.save(prepareLibraryForSave(library))
   await own.covers.letGo(orphan)
@@ -71,9 +76,11 @@ async function oldPc(): Promise<Pc> {
   own.settings.setAutoImportFolder(manga)
   own.settings.setWeeklyBackupFolder(join(own.root, 'Old drive', 'Copies'))
   own.settings.setAniListTokenBlob('c2VjcmV0LXRva2Vu')
-  own.siteStore.save({ sites: [{ id: 'custom:one.com', name: 'One', baseUrl: 'https://one.com', language: 'ar', recipe: { render: [], works: 'manga/*', list: null, search: null } }], hidden: ['custom:gone.com'] })
+  own.siteStore.save({ sites: [{ id: 'custom:one.com', name: 'One', baseUrl: 'https://one.com', language: 'ar', recipe: { render: [], works: 'manga/*', list: null, search: null } }] })
   own.reminders.set({ id: 5, title: 'Five', cover: null }, true)
   await own.names.set('Berserk', 'Guts', 'غاتس')
+  own.saved.add({ sourceId: 'hazelwood', workUrl: web, chapterUrl: `${web}3/`, folder: join(manga, 'X', 'Chapter 3') })
+  writeFileSync(join(own.userData, 'known-works.json'), JSON.stringify({ made: '2026-12-25', ...packed() }))
   mkdirSync(join(own.userData, 'translations', 'novels'), { recursive: true })
   // A chapter that 1.9.5 translated: nothing says yet whose this file is.
   const translated = join(manga, 'Berserk', 'ch2.cbz')
@@ -128,6 +135,7 @@ describe('a new PC', () => {
     expect(notice).toBe('Your library is back: 3 works. Connect AniList again in Settings, Accounts. Choose the folder of your weekly backup again in Settings, Library.')
     // And again at the next start.
     expect(new LibraryStore(next.userData).load().library).toEqual(now.library)
+    expect((await tableIn(next.userData))?.find('One Piece')?.work.aniList).toBe(30013)
   })
 
   it('takes the drive as it was, when it is simply plugged in', async () => {
@@ -141,6 +149,7 @@ describe('a new PC', () => {
     expect(await back.look()).toEqual({ folders: [], known: 0 })
     const { notice } = await back.bring()
     expect((await stateOf(next)).library).toEqual((await stateOf(old)).library)
+    expect(next.saved.get('https://hazelwood.example/manga/x/3/')?.folder).toBe(downloaded)
     expect(next.settings.get().weeklyBackupFolder).toBe(join(old.root, 'Old drive', 'Copies'))
     expect(notice).not.toContain('weekly')
   })
@@ -218,6 +227,7 @@ describe('an app that is used', () => {
     const own = (id: string, title: string, extra: Partial<Series> = {}): Series => ({ id, title, rootPath: join(manga, title), volumeMap: null, spreadOffset: false, readingDirection: 'rtl', addedAt: 9, chapters: chapters(6), ...extra })
     await next.library.save({ ...emptyLibrary(), series: [own('new', 'Berserk', { customCovers: { 1: mine } }), own('own', 'Own')], progress: { new: { chapterKey: '1', page: 3, variant: null, updatedAt: 90 }, own: { chapterKey: '5', page: 1, variant: null, updatedAt: 1 } }, read: { own: ['1'] } })
     next.settings.setLightMode('off')
+    writeFileSync(join(next.userData, 'known-works.json'), JSON.stringify(packed([['The Quiet Lamp', 'manga', 'safe', 9, 5000, 7]])))
     const back = await BringBack.open(path, next)
     expect(back.summary().isFresh).toBe(false)
     // Berserk lies here, and beside it Naruto: nobody has to be asked.
@@ -229,6 +239,8 @@ describe('an app that is used', () => {
     expect(library.series[0].customCovers!['1']).toBe(mine)
     expect(covers).toHaveLength(2)
     expect(settings.lightMode).toBe('off')
+    // Whoever has a table of works keeps their own.
+    expect((await tableIn(next.userData))?.find('One Piece')).toBeNull()
     expect(notice).toMatch(/^Restored: 2 works were added and 1 work is further on than before\. What you had before is kept in Settings, Library, under “Go back to an older copy”\./)
     const [copy] = next.library.listCopies().filter(({ why }) => why === 'replaced')
     expect(next.library.goBackTo(copy.id).series).toHaveLength(2)

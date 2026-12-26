@@ -23,7 +23,7 @@ function dismiss(): void {
   worker = null
 }
 
-function ask({ width, height, data }: ImageData, lines: TranslatedLine[], unit: number): Promise<Placement[]> {
+function ask({ width, height, data }: ImageData, lines: TranslatedLine[], unit: number, hasTitles: boolean): Promise<Placement[]> {
   let timer = 0
   return new Promise<Placement[]>((resolve, reject) => {
     const one = helper()
@@ -32,14 +32,17 @@ function ask({ width, height, data }: ImageData, lines: TranslatedLine[], unit: 
     timer = window.setTimeout(giveUp, GIVE_UP_MS)
     one.onmessage = ({ data: answer }: MessageEvent<CleanAnswer>) => { if ('error' in answer) reject(new Error(answer.error)); else resolve(answer.placements) }
     one.onerror = (event) => { event.preventDefault(); giveUp(event.message) }
-    const request: CleanRequest = { page: { width, height, data }, lines, unit }
+    const request: CleanRequest = { page: { width, height, data }, lines, unit, hasTitles }
     one.postMessage(request, [data.buffer as ArrayBuffer])
   }).finally(() => window.clearTimeout(timer))
 }
 
-/** Says for each line where it goes, with the piece of the page that has to be laid under it. The picture is used up. One page after the other. */
-export function cleanPage(image: ImageData, lines: TranslatedLine[], unit: number): Promise<Placement[]> {
-  const run = last.then(() => ask(image, lines, unit)).finally(() => { going = window.setTimeout(dismiss, IDLE_MS) })
+/**
+ * Says for each line where it goes, with the piece of the page that has to be laid under it. The picture is used up. One page after the other.
+ * `hasTitles`: it can be a cover or a title page.
+ */
+export function cleanPage(image: ImageData, lines: TranslatedLine[], unit: number, hasTitles: boolean): Promise<Placement[]> {
+  const run = last.then(() => ask(image, lines, unit, hasTitles)).finally(() => { going = window.setTimeout(dismiss, IDLE_MS) })
   last = run.catch(() => {})
   return run
 }

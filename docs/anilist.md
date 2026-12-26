@@ -3,9 +3,12 @@
 `shared/anilist.ts` has the rules, `main/anilist.ts` asks and keeps the answers for a week, `components/AniListPicker.tsx` lets the person choose.
 
 ## What it is asked
-The name without what programs and people write around it (`bareTitle`): "[TCB Scans] One Piece", "Monster (1994)", "Naruto v01-v72 (2003-2015) (Digital)". Nobody online knows a work by such a name.
+The name without what programs and people write around it (`bareTitle`): "[Lamp Scans] One Piece", "Monster (1994)", "Naruto v01-v72 (2003-2015) (Digital)". Nobody online knows a work by such a name.
+ComicVine, Wikipedia and one's own sites are asked the same way (`lookupTitle`). When nothing is found, the name as it is, and the name of the folder.
 
 ## Names in other letters
+AniList, ComicVine and the English Wikipedia know hardly a work by its Arabic name. Some sites list names in many languages, Arabic ones among them, and the entry at AniList. So a title
+with nothing but other letters in it (`shared/names-online.ts`) is looked for first at those of one's own sites that know every name (`everyName` in a [recipe](recipes.md)), by exactly that name (`VolumeLookup.latinName`).
 Before that a Latin name the work has itself is taken: beside the Arabic one, "also known as", in its address, at AniList, or its folder (`lookupTitle`). Where nobody knows it, "Name online" in the review
 and the field of the picker take one that is typed; it is kept as "also known as", so the work is found by it the next time.
 

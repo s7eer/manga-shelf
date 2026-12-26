@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { mayReplaceVolumeSplit, splitOutgrown } from '../src/shared/auto-lookup'
+import { fullestSplit, type VolumeChapters } from '../src/shared/volume-lists'
 import type { Chapter, Series } from '../src/shared/types'
 import { numbersTell, seriesVolumes } from '../src/shared/volumes'
 
@@ -18,10 +19,13 @@ const work = (chapters: Chapter[], more: Partial<Series> = {}): Series => ({
 })
 const shelf = (series: Series): string[] => seriesVolumes(series).map(({ number, chapters }) => `${number}: ${chapters[0].key}-${chapters.at(-1)!.key}`)
 
+/** JoJolion's first volumes, as a site lists them. */
 const SIZES = [5, 4, 4, 5, 4]
 let next = 1
+const VOLUMES: VolumeChapters[] = SIZES.map((size, index) => ({ volume: index + 1, chapters: Array.from({ length: size }, () => next++) }))
 const RIGHT = ['1: 1-5', '2: 6-9', '3: 10-13', '4: 14-18', '5: 19-22']
 const split = (chapters: Chapter[], numbered: boolean): number[] | null =>
+  fullestSplit([VOLUMES], chapters.map(({ number }) => number), numbered)?.volumeMap ?? null
 
 describe('the volumes of a series that is still arriving', () => {
   // A real JoJolion was looked up when 2 of its 110 chapters had arrived, and kept [2]: 103 chapters stood in the wrong volume.
@@ -43,8 +47,10 @@ describe('the volumes of a series that is still arriving', () => {
   })
 
   it('knows a volume that opens with half a chapter, or holds nothing else', () => {
+    // Choujin X on a site: 41 came as 41.1 and 41.2, 50 as 50.1 and 50.2.
     const listed = [[37, 38, 39, 40, 40.2], [41.1, 41.2, 42, 43], [44, 45, 46, 47, 48, 49, 49.3], [50.1, 50.2], [51, 52]]
     const volumes = [{ volume: 1, chapters: range(1, 36).map(({ number }) => number) }, ...listed.map((chapters, index) => ({ volume: index + 2, chapters }))]
+    expect(fullestSplit([volumes], [1, 52], true)?.volumeMap).toEqual([36, 4, 3, 6, 1, 2])
   })
 
   it('are counted as before where nothing says that they go by number', () => {
@@ -57,6 +63,7 @@ describe('whether a number tells the volume', () => {
     expect(numbersTell(work([chapter(2), chapter(2.5), chapter(3)]))).toBe(true)
     // One chapter that is there twice is no new season.
     expect(numbersTell(work([chapter(1), chapter(2), chapter(2), chapter(3), chapter(Number.NaN, 'Extra')]))).toBe(true)
+    expect(numbersTell(work([chapter(1), chapter(1)], { web: { sourceId: 'hazelwood', url: 'https://a.b/c', thumbnail: null, shelved: true, checkedAt: 0 } }))).toBe(true)
   })
   it('does not with seasons, whole volumes or names alone', () => {
     expect(numbersTell(work([...range(1, 3), ...range(1, 3)]))).toBe(false)
@@ -66,7 +73,9 @@ describe('whether a number tells the volume', () => {
 })
 
 describe('a split that the chapters have outgrown', () => {
+  const found = (volumeMap: number[]) => ({ volumeMap, source: 'site' as const })
   it('gives way to one that reaches further, and to no other', () => {
+    const frozen = work(range(1, 110), { volumeMap: [2], volumeMapSource: 'site' })
     expect(splitOutgrown(frozen)).toBe(true)
     expect(mayReplaceVolumeSplit(frozen, found(SIZES))).toBe(true)
     expect(mayReplaceVolumeSplit(frozen, found([1]))).toBe(false)
@@ -83,6 +92,7 @@ describe('a split that the chapters have outgrown', () => {
     expect(mayReplaceVolumeSplit(complete, found([...SIZES, 9]))).toBe(false)
   })
   it('is measured by the last chapter where it goes by number', () => {
+    const middle = work(range(18, 23), { volumeMap: SIZES, volumeMapSource: 'site' })
     expect([splitOutgrown(middle), splitOutgrown({ ...middle, volumesByNumber: true })]).toEqual([false, true])
   })
 })
@@ -96,18 +106,21 @@ describe('looking the volumes up again', () => {
     const lookupAniList = vi.fn(async () => ({ ok: true, value: { match: null, candidates: [] } }))
     const listOnlineVolumes = vi.fn(async () => ({ ok: true, value: [1, 2] }))
     const findVolumeSplit = vi.fn(async (input: { chapterNumbers: number[]; numbered?: boolean }) => {
-      return { ok: true, value: chosen && { ...chosen, mangaId: 'm', mangaTitle: 'JoJolion' } }
+      const chosen = fullestSplit([VOLUMES], input.chapterNumbers, input.numbered)
+      return { ok: true, value: chosen && { ...chosen, title: 'JoJolion', site: 'Paper Moon' } }
     })
-    const findMissingCovers = vi.fn(async ({ volumes }: { volumes: number[] }) => ({ ok: true, value: { mangaId: 'm', mangaTitle: 'JoJolion', covers: Object.fromEntries(volumes.map((volume) => [volume, `v${volume}.jpg`])), failed: 0 } }))
+    const findMissingCovers = vi.fn(async ({ volumes }: { volumes: number[] }) => ({ ok: true, value: { covers: Object.fromEntries(volumes.map((volume) => [volume, `v${volume}.jpg`])), failed: 0 } }))
     vi.stubGlobal('window', { mangaShelf: {
       searchOnline: async () => ({ hasKey: true, candidates: { ok: true, value: [{ id: 1, name: 'JoJolion', issueCount: 5, startYear: 2011, publisher: null, thumbnail: null }] }, split: { ok: true, value: wiki && { volumeMap: wiki, source: 'List', names: [called] } } }),
       lookupAniList, listOnlineVolumes, findVolumeSplit, findMissingCovers
     } })
     return runSeriesOnline(series.id, { getSeries: () => series, applyOnlineInfo: (_, info) => { applied.push(info); return () => undefined }, learnKind: () => undefined }, options).then((result) => ({ result, applied, lookupAniList, listOnlineVolumes, findVolumeSplit, findMissingCovers }))
   }
+  const frozen = (more: Partial<Series> = {}) => work(range(1, 22), { volumeMap: [2], volumeMapSource: 'site', customCovers: { 1: 'mine.jpg', 2: 'two.jpg' }, ...more })
 
   it('repairs a split that was frozen, and adds covers only where there are none', async () => {
     const { applied, lookupAniList, listOnlineVolumes } = await look(frozen(), { volumesOnly: true })
+    expect(applied).toEqual([{ volumeMap: SIZES, volumeMapSource: 'site', volumesByNumber: true, covers: { 3: 'v3.jpg', 4: 'v4.jpg', 5: 'v5.jpg' } }])
     expect([lookupAniList.mock.calls.length, listOnlineVolumes.mock.calls.length]).toEqual([0, 0])
   })
   it('changes nothing at all when nothing better is known', async () => {
@@ -118,8 +131,12 @@ describe('looking the volumes up again', () => {
   })
   it('takes the list of Wikipedia for a folder that holds only the beginning', async () => {
     const list = [7, 9, 9, 9, 9, 9, 9, 9, 9]
+    const { applied } = await look(work(range(1, 30), { title: 'Unlisted', volumeMap: [3], volumeMapSource: 'site' }), { volumesOnly: true }, list)
+    // The site reaches chapter 22 of 30 here and is asked first; without it, Wikipedia's list is taken.
+    expect(applied[0].volumeMapSource).toBe('site')
     VOLUMES.push({ volume: 9, chapters: [70] })
     try {
+      const alone = await look(work(range(1, 30), { title: 'Unlisted', volumeMap: [3], volumeMapSource: 'site' }), { volumesOnly: true }, list)
       expect(alone.applied[0]).toMatchObject({ volumeMap: list, volumeMapSource: 'wikipedia', volumesByNumber: true })
     } finally { VOLUMES.pop() }
   })

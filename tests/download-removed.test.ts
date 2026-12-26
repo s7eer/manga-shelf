@@ -88,6 +88,7 @@ describe('the names a removed series has in the download folders', () => {
     expect(downloadNamesOf(series([{}], { downloadSource: { folder: 'C:\\Manga', layout: 'flat', name: 'Silver Road' } }), folders)).toEqual([])
   })
   it('a folder of one\'s own, or a work of a site, that downloaded chapters have joined', () => {
+    const joined = series([{}, { absolutePath: 'D:\\dl\\Choujin X\\Chapter 94' }, { absolutePath: 'E:\\Phone\\Inkwell (EN)\\Choujin-X\\Ch. 95' }])
     expect(downloadNamesOf(joined, folders)).toEqual(['Choujin X', 'Choujin-X'])
     // Also when they only became editions, and for files that lie side by side.
     expect(downloadNamesOf(series([{ variants: [{ name: 'copy', file: 'x', absolutePath: 'D:\\dl\\Choujin X\\Chapter 1' }, { name: 'upscaled', file: 'x', absolutePath: 'F:\\Upscaled\\Choujin X\\Chapter 1' }] }]), folders)).toEqual(['Choujin X'])

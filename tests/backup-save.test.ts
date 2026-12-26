@@ -22,6 +22,7 @@ const work: Series = {
   customCovers: { 1: cover(1), 2: cover(2), 3: cover(3) },
   chapters: [1, 2, 3].map((number) => ({ key: String(number), number, label: `Chapter ${number}`, file: `ch${number}.cbz`, kind: 'zip' as const, variants: [] }))
 }
+const LIBRARY: Library = { ...emptyLibrary(), series: [work], read: { road: ['1'] }, bookmarks: { road: [{ id: 'm', chapterKey: '1', page: 2, variant: null, createdAt: 1 }] }, followed: [{ sourceId: 'hazelwood', url: 'https://hazelwood.example/manga/c/', title: 'C', thumbnail: null, followedAt: 7 }] }
 const LIBRARY_TEXT = JSON.stringify({ ...LIBRARY, generation: 4, savedAt: 9, seriesCount: 1, tomorrow: 'x' })
 const SETTINGS: AppSettings = { gpuAcceleration: true, autoLookupOnline: true, autoUpdate: true, lightMode: 'on', anilistClientId: '77', anilistUserName: 'somebody', anilistUserId: 5, window: { x: 1, y: 1, width: 900, height: 700, maximized: false } }
 const HASH = 'a'.repeat(40)
@@ -35,7 +36,7 @@ function dataFolder(): string {
     'library.json': LIBRARY_TEXT, 'library.json.bak': LIBRARY_TEXT, 'settings.json': JSON.stringify({ ...SETTINGS, comicVineKey: SECRETS[0], anilistToken: SECRETS[1] }),
     'sites.json': JSON.stringify({ version: 1, sites: [{ id: 'custom:one.com', name: 'One', baseUrl: 'https://one.com', language: 'ar', recipe: { render: [], works: 'manga/*', list: null, search: null }, password: 'c2VjcmV0LXRva2Vu' }], hidden: [] }),
     'reminders.json': JSON.stringify({ version: 1, works: [{ id: 5, title: 'Five', cover: null, since: 1, told: [] }] }), 'saved-chapters.json': JSON.stringify({ version: 1, chapters: [] }),
-    'calendar.json': '{}', 'anilist-sync.json': '{}', [`covers/${cover(1)}`]: picture(1), [`covers/${cover(2)}`]: picture(2), 'covers/nobody_v1_0123456789.jpg': picture(9), 'thumbnails/x.webp': 'x', 'web-pictures/x': 'x',
+    'known-works.json': JSON.stringify({ made: '2026-12-25', works: 'AAAA', names: 'AAAA' }), 'calendar.json': '{}', 'anilist-sync.json': '{}', [`covers/${cover(1)}`]: picture(1), [`covers/${cover(2)}`]: picture(2), 'covers/nobody_v1_0123456789.jpg': picture(9), 'thumbnails/x.webp': 'x', 'web-pictures/x': 'x',
     [`translations/${HASH}.json`]: '{"version":1,"pageCount":1,"pages":{}}', [`translations/novels/${HASH}.json`]: '{"version":1,"count":1,"paragraphs":{}}', [`translations/names/${HASH}.json`]: '{"version":1,"work":"Road","names":[]}', 'translations/sample.json': '{}'
   }
   for (const [name, content] of Object.entries(files)) writeFileSync(join(dir, name), content)
@@ -50,7 +51,7 @@ describe('what is in it', () => {
     const { bytes, left } = await save(path)
     expect([bytes, left]).toEqual([statSync(path).size, 0])
     const { names } = await openBackupFile(path)
-    expect([...names]).toEqual(['backup.json', 'library.json', 'settings.json', 'window.json', 'sites.json', 'reminders.json', 'saved-chapters.json', 'translations/places.json',
+    expect([...names]).toEqual(['backup.json', 'library.json', 'settings.json', 'window.json', 'sites.json', 'reminders.json', 'saved-chapters.json', 'known-works.json', 'translations/places.json',
       `translations/names/${HASH}.json`, `translations/${HASH}.json`, `translations/novels/${HASH}.json`, `covers/${cover(1)}`, `covers/${cover(2)}`, 'again/library.json'])
     const opened = await openBackup(path)
     expect(opened.library.stored.library).toEqual(LIBRARY)

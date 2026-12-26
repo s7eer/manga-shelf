@@ -30,5 +30,7 @@ describe('the places of translated chapters', () => {
     expect(movedTexts([], [same])).toEqual([])
     const comic = [chapter('1', 'ch1.cbz', { kind: 'zip' })]
     expect(movedTexts([novel('C:\\M', comic)], [novel('D:\\M', comic)])).toEqual([])
+    const web = { sourceId: 'larkspur' as const, url: 'https://larkspur.example/series/x/', thumbnail: null, shelved: true, checkedAt: 1 }
+    expect(movedTexts([novel('x', [chapter('1', 'https://larkspur.example/?p=1')], { web })], [novel('x', [chapter('1', 'https://larkspur.example/?p=2')], { web })])).toEqual([])
   })
 })

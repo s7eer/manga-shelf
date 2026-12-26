@@ -48,7 +48,7 @@ const server = createServer(async (request, response) => {
 })
 await new Promise((done) => server.listen(0, '127.0.0.1', done))
 const SITE = 'custom:fake-site.com'
-const SITES = { version: 1, hidden: [], sites: [{ id: SITE, name: 'Fake Site', baseUrl: 'https://fake-site.com', language: 'en', recipe: { render: [], works: 'comic/*', list: null, search: '/?s={q}' } }] }
+const SITES = { version: 1, sites: [{ id: SITE, name: 'Fake Site', baseUrl: 'https://fake-site.com', language: 'en', recipe: { render: [], works: 'comic/*', list: null, search: '/?s={q}' } }] }
 
 async function start(name, { downloads, settings = {}, library, env = {} } = {}) {
   const userData = join(TMP, name)

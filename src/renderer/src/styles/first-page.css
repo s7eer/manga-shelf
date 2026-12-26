@@ -1,0 +1,88 @@
+/* ---------- A page that has nothing of its own yet ----------
+   Home before the first work and Sites before the first site: the words stand at the left, and drawings in ink reach the edges of the window. */
+.first-page { --in: var(--s5); --spare: 6px; --all: calc(100vh - var(--notices, -18px) - 18px); position: relative; height: var(--all); min-height: 460px; margin-block-end: calc(var(--s5) * -1); overflow: clip; }
+.first-words { position: absolute; z-index: 3; left: var(--in); bottom: clamp(40px, 13vh, 170px); display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s5); width: var(--col); }
+/* The letters are as large as the longest line allows: --wide is its width in letters of one size. */
+.first-words h1 { --letters: min(var(--most), calc((var(--col) - var(--spare)) / var(--wide))); margin: 0 0 var(--s2); font: 400 var(--letters)/.98 var(--display); letter-spacing: -.02em; text-indent: -.03em; }
+.first-words h1 span { display: block; white-space: nowrap; }
+.first-words h1:dir(rtl) { font-weight: 700; letter-spacing: 0; line-height: 1.25; text-indent: 0; }
+.first-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3); }
+
+/* A leaning slice, in which its picture stands straight. Its foot stays where it is, and it leans out of its place to the right. */
+.drawn { position: relative; flex: var(--grows, 1) 1 0; min-width: 0; }
+.drawn-art { position: relative; display: block; height: var(--h); overflow: hidden; transform: skewX(var(--lean)); transform-origin: 0 100%; }
+.drawn-art img { position: absolute; inset: 0 auto 0 0; width: calc(100% + var(--h) * .169); height: 100%; max-width: none; object-fit: cover; transform: skewX(calc(var(--lean) * -1)); transform-origin: 0 100%; }
+
+/* ---- Home: a book that is open and not printed yet ---- */
+.first-day { --col: clamp(330px, 39vw, 800px); --most: 20vh; --spare: 60px; --h: max(460px, var(--all)); }
+.first-day .first-words { gap: var(--s6); }
+.first-day h1 { line-height: 1.1; }
+.first-day-scene { position: absolute; inset: 0 0 0 calc(var(--in) + var(--col)); }
+.first-day-scene .drawn-art { width: calc(100% + 20px); }
+.first-day-book { position: absolute; z-index: 2; right: 6.5vw; top: 50%; width: min(46vw, 78vh); aspect-ratio: 1.42; translate: 0 -50%; rotate: -7deg; filter: drop-shadow(0 34px 46px var(--shadow)); }
+.first-day-book::before { content: ''; position: absolute; inset: -5px -9px -13px; border-radius: var(--r-press); background: var(--board); }
+.first-day-book svg { position: relative; display: block; width: 100%; height: 100%; }
+.first-day-book .paper-middle { stop-color: var(--paper-light); }
+.first-day-book .paper-side { stop-color: var(--paper); }
+.first-day-book .paper-fold { stop-color: var(--panel-mid); }
+.first-day-book .paper-foot { stroke: var(--page-line); }
+.first-day-book :is(.frames, .balloon) { stroke: var(--ink); stroke-width: 6; }
+.first-day-book .frames { fill: none; }
+.first-day-book .balloon { fill: var(--paper-light); }
+.first-day-book text { fill: var(--ink); font: 400 var(--t-balloon) var(--display); text-anchor: middle; }
+.first-day .first-actions { display: grid; justify-items: start; gap: var(--s4); padding-inline-start: var(--s1); }
+.first-day .first-actions > div { display: flex; flex-wrap: wrap; gap: var(--s3); }
+.first-day .button { min-width: 244px; min-height: 64px; font-size: var(--t-head); }
+.first-day .reader-control { min-height: 48px; padding-inline: var(--s5); font-size: var(--t-name); }
+/* Works stand under it that are only followed, or have no chapter yet. */
+.home:has(> :is(.following, .library)) > .first-day { --all: 72vh; --most: 15vh; }
+
+/* ---- Sites: five slices in ink, that take colour from the first site ---- */
+.first-site { --col: clamp(330px, 37.5vw, 760px); --most: 120px; --under: 96px; margin: calc(var(--s6) * -1) calc(clamp(20px, 3vw, 44px) * -1) calc(var(--s5) * -1) calc(var(--in) * -1); }
+.first-site-slices { position: absolute; inset: 0 0 0 calc(var(--in) + var(--col) + var(--s3)); display: flex; gap: var(--s2); --h: max(460px, var(--all)); transition: --h var(--settle) var(--ease); }
+.first-site:is(.is-steps, .is-found) .first-site-slices { --h: calc(max(460px, var(--all)) - var(--under)); }
+/* The one field: large, with the white button in it. */
+.first-field { display: flex; align-items: center; gap: var(--s3); min-height: 64px; margin: 0; padding: 0 var(--s4) 0 var(--s5); background: var(--surface); border: 1px solid var(--edge); border-radius: var(--r-hold); transition: border-color var(--quick); }
+.first-field:hover { border-color: var(--dim); }
+.first-field:focus-within { border-color: var(--text); }
+.first-field input { flex: 1; min-width: 0; align-self: stretch; padding: 0; border: 0; background: none; color: var(--text); font: 500 var(--t-name)/1.3 var(--font); }
+.first-field input:focus-visible { outline: none; }
+.first-field input::placeholder { color: var(--muted); opacity: 1; }
+.first-field input:disabled { opacity: 1; }
+.first-field .button { min-height: 44px; margin-inline-end: var(--s1); }
+.first-field .reader-control { min-height: 44px; padding-inline: var(--s5); font-size: var(--t-name); }
+.first-site .first-actions { min-height: 64px; }
+.first-foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3); min-height: 40px; color: var(--soft); font-size: var(--t-name); line-height: 1.4; }
+/* Over the buttons, however long the name is. */
+.first-find { flex-basis: 100%; overflow: hidden; text-overflow: ellipsis; }
+/* What a slice stands for: a step of the check, and in the end a work of the site. */
+.drawn-under { display: block; padding: var(--s3) var(--s2) 0 0; color: var(--dim); font: 400 var(--t-name)/1.2 var(--display); white-space: nowrap; }
+.drawn-under:dir(rtl) { font-weight: 700; text-align: start; }
+.drawn-under small { display: block; margin-block-start: 2px; overflow: hidden; color: var(--muted); font: 400 var(--t-note)/1.4 var(--font); text-overflow: ellipsis; }
+.is-found .drawn-under { color: var(--text); font-size: var(--t-strip); white-space: normal; }
+.is-found .drawn-under bdi { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; }
+/* Each slice is one step, and lights up when that step is done. */
+.is-steps .drawn img { opacity: .14; transition: opacity var(--settle) var(--ease); }
+.is-steps .drawn.is-now img { opacity: .4; }
+.is-steps .drawn.is-done img { opacity: 1; }
+.is-steps :is(.is-now, .is-done, .is-stop) .drawn-under { color: var(--text); }
+/* The step that is under way fills from its foot. */
+.drawn.is-now .drawn-art::after { content: ''; position: absolute; inset: auto 0 0; height: 38%; background: linear-gradient(var(--clear), var(--glare)); animation: drawn-rise 1.4s var(--ease) infinite; }
+@keyframes drawn-rise { from { translate: 0 100%; } to { translate: 0 -260%; } }
+/* Here it did not go on. */
+.drawn.is-stop::before { content: ''; position: absolute; z-index: 2; left: -11px; top: 0; width: 12px; height: calc(var(--h) + var(--s3)); background: var(--red); transform: skewX(var(--lean)); transform-origin: 0 var(--h); }
+.drawn.is-stop .drawn-under { padding-inline-start: var(--s2); }
+
+@media (max-width: 1240px) {
+  .drawn-under { font-size: var(--t-plate); }
+  .first-site .first-words { gap: var(--s4); }
+  .first-field { min-height: 56px; padding-inline: var(--s4) var(--s2); }
+  .first-site .first-actions { min-height: 56px; }
+}
+/* The slices are too thin for words under them. The heading says which step it is, and the covers speak for themselves. */
+@media (max-width: 960px) {
+  .first-site { --under: 0px; }
+  .drawn-under { display: none; }
+}
+@media (max-width: 800px) { .first-day-book { right: -2vw; } }
+@media (prefers-reduced-motion: reduce) { .drawn.is-now .drawn-art::after { animation: none; } }

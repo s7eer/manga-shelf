@@ -67,10 +67,12 @@ describe('what one person has translated, for another one', () => {
       work: 'بيرسيرك', names: file.names, chapters: [
         { key: { kind: 'pages', sourceUrl: SITE, pageCount: 2 }, translation: file.chapters[0].translation },
         { key: { kind: 'pages', sourceUrl: elsewhere, pageCount: 2 }, translation: file.chapters[1].translation },
+        { key: { kind: 'text', chapter: 'site:larkspur:https://a/1' }, translation: file.chapters[2].translation }
       ]
     })
     expect(await two.pages.load({ sourceUrl: SITE, pageCount: 2 })).toEqual(doc(2, 'غاتس هنا'))
     expect(await two.pages.load({ sourceUrl: elsewhere, pageCount: 2 })).toEqual(doc(2, 'سطر'))
+    expect(await two.novels.load('site:larkspur:https://a/1')).toEqual(novel)
     expect(await two.names.of('بيرسيرك')).toEqual(file.names)
   })
 

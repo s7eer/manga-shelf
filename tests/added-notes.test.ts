@@ -72,6 +72,7 @@ describe('a work that was looked up', () => {
     ['there is none, and the app knows its volumes itself', { silent: 'offline', reviewCode: 'offline', applied: true, volumeMap: [9] }, false, true],
     ['AniList alone does not answer', { silent: 'timeout' }, false, false],
     ['AniList is out of order', { silent: 'server' }, false, true],
+    ['AniList is out of order, and Inkwell had its covers', { silent: 'server', applied: true, covers: 3 }, false, false],
     ['Wikipedia alone does not answer', { reviewCode: 'timeout', applied: true, anilist: true }, true, false],
     ['ComicVine asks for a pause', { reviewCode: 'rate-limited' }, false, true],
     ['ComicVine asks for a pause, and the others had something', { reviewCode: 'rate-limited', applied: true, anilist: true }, false, false]

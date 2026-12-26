@@ -1,4 +1,4 @@
-/** Which chapter of another site is which chapter here. The ways of counting are those of real sites on 24 December 2026. */
+/** Which chapter of another site is which chapter here, however differently the two count. */
 import { describe, expect, it } from 'vitest'
 import { matchChapters, type ChapterMatch } from '../src/shared/chapter-match'
 import type { SourceChapter } from '../src/shared/sources'

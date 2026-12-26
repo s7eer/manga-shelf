@@ -16,6 +16,7 @@ export interface ChapterFolder {
   pictures: boolean
   /** Books made of text (.epub, .txt), by name. */
   books: string[]
+  /** Works of their own, by the folder each of them begins in ("Inkwell (EN)\\Naruto"). */
   works: string[]
   /** Files that look like comics or books and cannot be opened. */
   unreadable: string[]

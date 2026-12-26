@@ -1,32 +1,26 @@
 /**
- * Shared plumbing for web source connectors (the "browse from sites" feature).
+ * How a site is asked, whatever it answers: a timeout for each request, and a
+ * pause before the next try when the site answers 429 or 5xx. Pages are asked
+ * for one at a time with a minimum gap between starts, but one that hangs does
+ * not hold up the others; pictures (covers, the pages of a chapter) come a few
+ * at a time, so a grid of covers never queues.
  *
- * and backoff when the site answers 429 or 5xx. HTML pages run one at a time
- * with a minimum gap between starts, but one that hangs does not hold up the
- * others; image downloads (covers, chapter pages)
- * run a small parallel pool so a grid of covers never queues serially. A site
- * with several addresses takes a list of them: while the first cannot be
- * reached, another one that answers stands in for it, and never for good.
- *
- * Node has no DOM here, so parsing is regex-based: small helpers, kept in this
- * file so every connector shares them. No Electron imports, so the whole file
- * is unit-testable with a fake fetch.
+ * No Electron imports, so all of it is unit-testable with a fake fetch.
  */
 import type { NovelText } from '../../shared/novel'
 import type { LookupErrorCode } from '../../shared/online'
 import { movedUrl } from '../../shared/site-moves'
+import type { NamedWork, VolumeChapters, VolumeCover } from '../../shared/volume-lists'
 import { classifyError, LookupError } from '../lookup'
 import { decodeEntities } from '../novel/xhtml'
 import { textUpTo } from '../read-up-to'
 import { hasNamed, wordings } from './search-words'
-import { withoutUnclosedTags } from './unclosed-tags'
 import type {
   SourceChapter,
   SourceChapterPages,
   SourceInfo,
   SourceListing,
-  SourceMangaDetails,
-  SourceMangaSummary
+  SourceMangaDetails
 } from '../../shared/sources'
 
 export type SourceFetcher = (
@@ -36,8 +30,6 @@ export type SourceFetcher = (
 
 export interface SourceConnectorOptions {
   fetch: SourceFetcher
-  /** The site's addresses, its own first. Only ones that are the site's today: a name it gave up may belong to somebody else. */
-  mirrors?: string[]
   /** Addresses it had before. What was kept from there is asked for at the one it has now, and nobody is asked there any more. */
   former?: string[]
   /** More hosts its pictures lie on. */
@@ -75,31 +67,7 @@ export interface KeptList {
   readAt?: number
 }
 
-/**
- * The first rows of a list joined to the list from last time, or null when that is
- * not enough. A site may count a chapter it does not show, so what has to match is
- * the difference between its count and the rows, not the count itself.
- */
-export function joinKept(first: SourceChapter[], kept: KeptList | null | undefined, total: number): SourceChapter[] | null {
-  if (!kept || total <= 0) return null
-  const seen = new Set<string>()
-  const chapters = [...first, ...kept.chapters].filter((chapter) => !seen.has(chapter.url) && seen.add(chapter.url))
-  return total - chapters.length === kept.total - kept.chapters.length ? chapters : null
-}
-
-/**
- * The same for a site that gives no count: below the first rows stands what stood there last time. Null when the
- * oldest of these rows is not known, and with it nothing of what comes after them.
- */
-export function joinBelow(first: SourceChapter[], kept: KeptList | null | undefined): SourceChapter[] | null {
-  const last = first[first.length - 1]?.url
-  const at = kept ? kept.chapters.findIndex((chapter) => chapter.url === last) : -1
-  if (at < 0) return null
-  const here = new Set(first.map((chapter) => chapter.url))
-  return [...first, ...kept!.chapters.slice(at + 1).filter((chapter) => !here.has(chapter.url))]
-}
-
-/** What every web source connector implements. */
+/** What a site can be asked for. */
 export interface SourceConnector {
   readonly info: SourceInfo
   /**
@@ -115,6 +83,8 @@ export interface SourceConnector {
   search(query: string, only?: 'novel', page?: number): Promise<SourceListing>
   /** Only what a single GET of the work itself says, without retries or further pages. */
   firstPage?(url: string, signal?: AbortSignal): Promise<SourceMangaDetails>
+  /** The address that is asked for the page of a work, where that is another one. */
+  workPlace?(url: string): string
   details(mangaUrl: string): Promise<SourceMangaDetails>
   chapterPages(chapterUrl: string): Promise<SourceChapterPages>
   /** Sites with novels: the text of one chapter. */
@@ -123,12 +93,28 @@ export interface SourceConnector {
   newest?(): Promise<SourceListing>
   /** The works that are read most there, the first of them first, on a site that says so. */
   mostRead?(): Promise<SourceListing>
-  /** Optional: download one image through this connector's plumbing. */
+  /** Optional: download one image. */
   fetchImage?(url: string): Promise<{ bytes: Uint8Array; contentType: string }>
   /** Optional: one request for an image, answered as it arrives. web-pictures.ts decides which goes first and when to ask again. */
   openImage?(url: string, request: { signal: AbortSignal; headers?: Record<string, string> }): Promise<Response>
   /** Optional: what names an image whose address changes from visit to visit. */
   pictureName?(url: string): string
+  /** What it can say of the works of a library, where it can. */
+  readonly library?: VolumeSite
+}
+
+/** A site that a library can ask about a work of its own (main/volume-lookup.ts). */
+export interface VolumeSite {
+  readonly info: SourceInfo
+  readonly hasChapters: boolean
+  readonly hasCovers: boolean
+  /** The works that go by this name, the likeliest first. */
+  called(title: string): Promise<NamedWork[]>
+  /** Which chapters are in which volume: one list for each answer that says it. */
+  chapters(work: string): Promise<VolumeChapters[][]>
+  covers(work: string): Promise<VolumeCover[]>
+  /** A cover: its smaller copy where there is one, or the `whole` one. Null = it is not there. */
+  picture(cover: VolumeCover, whole?: boolean): Promise<Uint8Array | null>
 }
 
 /** Nothing for this long is a timeout; as long as something arrives, a request may take its time. */
@@ -150,11 +136,9 @@ const DEFAULT_MAX_RETRIES = 2
 const DEFAULT_BACKOFF_MS = 1500
 /** Searches whose words are kept for their further pages. */
 const MOST_WORDED = 200
-/** Another address stands in for the first one this long, then the first is looked for again. */
-const STAND_IN_MS = 5 * 60_000
 const MAX_HTML = 12 * 1024 * 1024
 const MAX_IMAGE = 15 * 1024 * 1024
-/** Browser-like UA: Madara sites behind Cloudflare answer better than a bot name. */
+/** Many sites answer the name of a browser better than that of a program. */
 const USER_AGENT =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
 
@@ -177,7 +161,8 @@ export abstract class BaseConnector implements SourceConnector {
   /** Hostname suffixes whose images may be proxied through manga://web/. */
   abstract readonly imageHostSuffixes: string[]
   protected readonly fetcher: SourceFetcher
-  protected readonly bases: string[]
+  /** Where the site is: "https://site.com", without a slash behind it. */
+  protected readonly base: string
   private readonly former: string[]
   readonly movedHosts: string[]
   protected readonly timeoutMs: number
@@ -190,17 +175,14 @@ export abstract class BaseConnector implements SourceConnector {
   protected readonly userAgent: string
   protected readonly now: () => number
   protected readonly pause: (ms: number, signal?: AbortSignal) => Promise<void>
-  /** The address in use while the first cannot be reached, and until when. */
-  private standIn = { index: 0, until: Number.NEGATIVE_INFINITY }
   private chain: Promise<unknown> = Promise.resolve()
   private lastStart = Number.NEGATIVE_INFINITY
 
-  constructor(options: SourceConnectorOptions) {
+  constructor(options: SourceConnectorOptions, base: string) {
     this.fetcher = options.fetch
-    this.bases = (options.mirrors ?? []).map((base) => base.replace(/\/+$/, ''))
-    if (this.bases.length === 0) this.bases = ['']
+    this.base = base.replace(/\/+$/, '')
     this.former = options.former ?? []
-    this.movedHosts = [...[...this.bases, ...this.former].filter(Boolean).map((base) => new URL(base).hostname), ...options.pictures ?? []].map((host) => host.replace(/^www\./, ''))
+    this.movedHosts = [...[this.base, ...this.former].map((address) => new URL(address).hostname), ...options.pictures ?? []].map((host) => host.replace(/^www\./, ''))
     this.timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS
     this.minIntervalMs = options.minIntervalMs ?? DEFAULT_MIN_INTERVAL_MS
     this.imageConcurrency = Math.max(1, options.imageConcurrency ?? DEFAULT_IMAGE_CONCURRENCY)
@@ -210,17 +192,6 @@ export abstract class BaseConnector implements SourceConnector {
     this.now = options.now ?? Date.now
     this.pause = options.sleep ?? wait
   }
-
-  /** The site's address in use (origin, no trailing slash). '' when unset. */
-  protected get base(): string {
-    return this.bases[this.now() < this.standIn.until ? this.standIn.index : 0] ?? ''
-  }
-
-  /** The address the site is known by, whichever is in use. */
-  protected get home(): string {
-    return this.bases[0]
-  }
-
 
   /** The words a site had an answer for, by what was typed. */
   private readonly worded = new Map<string, string>()
@@ -253,13 +224,8 @@ export abstract class BaseConnector implements SourceConnector {
     return best?.listing ?? end
   }
 
-  /** This connector reads its pages by patterns, which must not search for ends that never come (unclosed-tags.ts). */
-  protected readonly byPattern: boolean = false
   /** The text of an answer (capped). */
-  private readonly textOf = async (response: Response): Promise<string> => {
-    const text = await textUpTo(response, MAX_HTML)
-    return this.byPattern ? withoutUnclosedTags(text) : text
-  }
+  private readonly textOf = (response: Response): Promise<string> => textUpTo(response, MAX_HTML)
 
   /** GET a page and return its text body (capped). `once`: one that is good to have and not needed. It is asked for a single time, and given up after so many ms. */
   protected get(url: string, once?: number): Promise<string> {
@@ -305,13 +271,16 @@ export abstract class BaseConnector implements SourceConnector {
     return listing
   }
 
-  /** The pages of one long list, a few at a time and in their order: such a list can have fifty. `form`: they are asked for with POST. */
-  protected async getTogether(urls: string[], atOnce = 3, form?: Record<string, string>): Promise<string[]> {
+  /** The pages of one long list, a few at a time and in their order: such a list can have fifty. `form`: they are asked for with POST. `gone`: what a page counts as that is not there. */
+  protected async getTogether(urls: string[], atOnce = 3, form?: Record<string, string> | ((index: number) => Record<string, string>), gone?: string): Promise<string[]> {
     const answers = new Array<string>(urls.length)
     let next = 0
     const worker = async (): Promise<void> => {
       for (let index = next++; index < urls.length; index = next++) {
-        answers[index] = await this.attempt(urls[index], form ? formInit(form) : {}, this.textOf)
+        answers[index] = await this.attempt(urls[index], form ? formInit(typeof form === 'function' ? form(index) : form) : {}, this.textOf).catch((error: unknown) => {
+          if (gone !== undefined && error instanceof LookupError && error.code === 'not-found') return gone
+          throw error
+        })
       }
     }
     await Promise.all(Array.from({ length: Math.min(atOnce, urls.length) }, worker))
@@ -328,11 +297,11 @@ export abstract class BaseConnector implements SourceConnector {
    * small parallel pool instead of the serial HTML chain, so a grid of covers
    * loads together instead of queueing one-by-one behind the minimum gap.
    */
-  async fetchImage(url: string): Promise<{ bytes: Uint8Array; contentType: string }> {
+  async fetchImage(url: string, most = MAX_IMAGE): Promise<{ bytes: Uint8Array; contentType: string }> {
     await this.acquireImageSlot()
     try {
       return await this.attempt(url, {}, async (response, heard) => ({
-        bytes: await readBytes(response, MAX_IMAGE, heard),
+        bytes: await readBytes(response, most, heard),
         contentType: response.headers.get('content-type') ?? ''
       }))
     } finally {
@@ -341,7 +310,6 @@ export abstract class BaseConnector implements SourceConnector {
   }
 
   openImage(url: string, { signal, headers }: { signal: AbortSignal; headers?: Record<string, string> }): Promise<Response> {
-    // A site that answers at another of its addresses has its pictures there too.
     return this.fetcher(this.here(url), { signal, headers: { ...this.greeting(), ...headers } })
   }
 
@@ -395,9 +363,8 @@ export abstract class BaseConnector implements SourceConnector {
   }
 
   /**
-   * The request itself: retries with backoff on 429/5xx, and the site's next
-   * address when one cannot be reached. Callers decide the slotting (serial
-   * chain for HTML, the image pool for fetchImage).
+   * The request itself: retries with backoff on 429/5xx. Callers decide the
+   * slotting (serial chain for HTML, the image pool for fetchImage).
    */
   private async attempt<T>(
     url: string,
@@ -407,7 +374,7 @@ export abstract class BaseConnector implements SourceConnector {
     once?: number,
     signal?: AbortSignal
   ): Promise<T> {
-    let target = this.here(url)
+    const target = this.here(url)
     let lastError: unknown
     const patience = Math.min(once ?? Infinity, this.timeoutMs)
     for (let attempt = 0; attempt <= (once ? 0 : this.maxRetries); attempt++) {
@@ -424,18 +391,13 @@ export abstract class BaseConnector implements SourceConnector {
           const response = await (once ? this.fetcher(target, request) : this.firstAnswer(target, request))
           answered()
           if (!response.ok) throw new LookupError(refusalOf(response.status))
-          const answer = await handle(response, heard)
-          this.answeredAt(target)
-          return answer
+          return await handle(response, heard)
         } finally {
           clearTimeout(timer)
         }
       } catch (error) {
         lastError = error
-        const code = classifyError(error)
-        if (FINAL.has(code)) throw error
-        // Another address only helps when this one cannot be reached at all.
-        if (code === 'offline' || code === 'timeout') target = this.elsewhere(target)
+        if (FINAL.has(classifyError(error))) throw error
       }
     }
     throw lastError instanceof LookupError ? lastError : new LookupError(classifyError(lastError))
@@ -468,27 +430,9 @@ export abstract class BaseConnector implements SourceConnector {
     })
   }
 
-  /** Which of the site's addresses this page or picture lies at; -1 = at none of them, and there it stays. */
-  private addressOf(url: string): number {
-    return this.bases.findIndex((base) => base !== '' && url.startsWith(`${base}/`))
-  }
-
-  /** The same page at the address in use, also one that was kept from an address the site had before. */
+  /** The same page at the address of today, also one that was kept from an address the site had before. */
   protected here(url: string): string {
-    const at = this.addressOf(url)
-    return at < 0 ? movedUrl(url, this.base, this.former) : this.base + url.slice(this.bases[at].length)
-  }
-
-  /** The same page at the next address, after the last one at the first again. */
-  private elsewhere(url: string): string {
-    const at = this.addressOf(url)
-    return at < 0 ? url : this.bases[(at + 1) % this.bases.length] + url.slice(this.bases[at].length)
-  }
-
-  /** Only an answer changes the address in use. A lost connection is no move: every address is silent then. */
-  private answeredAt(url: string): void {
-    const at = this.addressOf(url)
-    if (at >= 0 && this.bases[at] !== this.base) this.standIn = { index: at, until: this.now() + STAND_IN_MS }
+    return movedUrl(url, this.base, this.former)
   }
 }
 
@@ -534,22 +478,6 @@ export function firstText(html: string, pattern: RegExp): string | null {
   const match = pattern.exec(html)
   const value = match?.[1]?.trim()
   return value ? decodeHtmlEntities(value) : null
-}
-
-/** All first capture groups of a global `pattern`, entity-decoded, empties dropped. */
-export function allText(html: string, pattern: RegExp): string[] {
-  const out: string[] = []
-  for (const match of html.matchAll(pattern)) {
-    const value = match[1]?.trim()
-    if (value) out.push(decodeHtmlEntities(value))
-  }
-  return out
-}
-
-/** One attribute value from a tag string, or null. Anchored so `src` does not match inside `data-src`. */
-export function attr(tag: string, name: string): string | null {
-  const match = new RegExp(`(?:^|\\s)${name}\\s*=\\s*"([^"]*)"`).exec(tag)
-  return match?.[1] ?? null
 }
 
 /** "354" from "354 - مشروع الطريق"; null when the title does not start with a number. */
@@ -603,10 +531,3 @@ export function statedSize(width: string | null | undefined, height: string | nu
 
 /** Only when the site says something about its pages at all. */
 export const pageSizes = (sizes: SourceChapterPages['sizes']): Pick<SourceChapterPages, 'sizes'> => (sizes?.some((size) => size) ? { sizes } : {})
-
-/** Chapter type guard for callers that receive unknown data. */
-export const isSourceChapter = (value: unknown): value is SourceChapter =>
-  !!value && typeof value === 'object' && 'url' in value && typeof (value as SourceChapter).url === 'string'
-
-/** Re-exported so connectors can build summaries without importing shared types twice. */
-export type { SourceChapter, SourceChapterPages, SourceInfo, SourceListing, SourceMangaDetails, SourceMangaSummary }

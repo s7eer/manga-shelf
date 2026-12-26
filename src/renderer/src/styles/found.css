@@ -82,6 +82,7 @@ button.found-line:focus-visible { outline-offset: 2px; }
 /* ---- The others, and when there is nothing ---- */
 .found-also { margin-block-start: var(--s5); }
 .found-also h3 { margin-block-end: var(--s4); font: 700 var(--t-name)/1.3 var(--font); }
+/* "Novel, Maple Club" takes all of a strip's width. */
 .found-also .lean-words small { margin-inline-end: calc(var(--s2) * -1); }
 .found-nothing { padding-block-start: var(--s2); }
 .found-nothing p { max-width: 56ch; margin-block-end: var(--s4); color: var(--soft); font-size: var(--t-name); line-height: 1.5; }

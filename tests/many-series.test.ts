@@ -71,15 +71,22 @@ describe('a folder with many series offers each one', () => {
 
   it('and each by the folder it lies in, however deep', async () => {
     const site = (name: string, series: string): string[] => three(`${name}/${series}`)
+    const mihon = [...site('Inkwell (EN)', 'Naruto'), ...site('Inkwell (EN)', 'Bleach'), ...site('hazelwood (AR)', 'Berserk')]
     expect(await counts(lay('downloads', mihon))).toEqual({ Naruto: 3, Bleach: 3, Berserk: 3 })
+    expect(await counts(lay('downloads', [...site('Inkwell (EN)', 'Naruto'), ...site('hazelwood (AR)', 'Berserk')]))).toEqual({ Naruto: 3, Berserk: 3 })
+    expect(await counts(lay('downloads', site('Inkwell (EN)', 'Naruto')))).toEqual({ Naruto: 3 })
     // An archive that was unpacked into a folder of its own name.
     expect(await counts(lay('Manga', [...three('Naruto/Naruto'), ...three('Bleach')]))).toEqual({ Naruto: 3, Bleach: 3 })
     expect(await counts(lay('New folder', three('Naruto/Naruto')))).toEqual({ Naruto: 3 })
     // Suwayomi: downloads/mangas/<site>/<series>/<chapter>/001.jpg
+    expect(await counts(lay('downloads', range(1, 3).map((n) => `mangas/Inkwell (EN)/Naruto/Ch.${n}/`)))).toEqual({ Naruto: 3 })
+    const [scan] = await scanChosen([lay('downloads', site('Inkwell (EN)', 'Naruto'))], noCovers)
+    expect(scan.rootPath).toBe(join(root, `case-${count}`, 'downloads', 'Inkwell (EN)', 'Naruto'))
     expect(scan.chapters[0].file).toBe('Chapter 1.cbz')
   })
 
   it('in the order of their names, wherever they lie', async () => {
+    const scans = await scanChosen([lay('Manga', ['Look Back/', 'Zatch.cbz', ...three('Inkwell (EN)/One Piece'), ...three('Naruto'), ...three('Berserk/English'), ...three('Berserk/Arabic')])], noCovers)
     expect(scans.map((scan) => scan.folderName)).toEqual(['Berserk (Arabic)', 'Berserk (English)', 'Look Back', 'Naruto', 'One Piece', 'Zatch'])
   })
 
@@ -99,6 +106,7 @@ describe('a folder with many series offers each one', () => {
   })
 
   it('reads them the same way in a linked download folder', async () => {
+    const at = lay('Downloads', [...shelf, ...three('Inkwell (EN)/Berserk'), ...three('One Punch Man S2'), 'invoice.pdf'])
     const groups = await scanDownloadFolder(at, 'series')
     expect(Object.fromEntries(groups.map((group) => [group.name, group.chapters.length]))).toEqual({ ...SHELF, Berserk: 3, 'One Punch Man S2': 3 })
   })
@@ -144,24 +152,26 @@ describe('chapters by several groups, as Mihon and Suwayomi name them', () => {
   /** The same chapters as folders of pictures and as archives. */
   const both = (names: string[]): [string, string[]][] => [['folders', names.map((name) => `${name}/`)], ['archives', names.map((name) => `${name}.cbz`)]]
   it.each<[string, string[]]>([
-    ['the newest chapters only', ['TCB Scans_Chapter 1098', 'Opscans_Chapter 1101', 'TCB Scans_Chapter 1105']],
-    ['one missing', ['TCB Scans_Chapter 1', 'TCB Scans_Chapter 2', 'Opscans_Chapter 4', 'TCB Scans_Chapter 5']],
-    ['with volumes and names', ['TCB Scans_Vol.1 Ch.1 - Romance Dawn', 'Opscans_Vol.1 Ch.2 - They Call Him', 'TCB Scans_Vol.1 Ch.4 - The Past']],
-    ['with the sign newer versions put behind them', ['TCB Scans_Chapter 1_3fa94c', 'Opscans_Chapter 3_77ab21', 'Viz_Chapter 9_09bd1e']],
+    ['the newest chapters only', ['Lamp Scans_Chapter 1098', 'Kitescans_Chapter 1101', 'Lamp Scans_Chapter 1105']],
+    ['one missing', ['Lamp Scans_Chapter 1', 'Lamp Scans_Chapter 2', 'Kitescans_Chapter 4', 'Lamp Scans_Chapter 5']],
+    ['with volumes and names', ['Lamp Scans_Vol.1 Ch.1 - Romance Dawn', 'Kitescans_Vol.1 Ch.2 - They Call Him', 'Lamp Scans_Vol.1 Ch.4 - The Past']],
+    ['with the sign newer versions put behind them', ['Lamp Scans_Chapter 1_3fa94c', 'Kitescans_Chapter 3_77ab21', 'Viz_Chapter 9_09bd1e']],
+    ['an Arabic team', ['فريق النجوم_الفصل 1', 'مانجا المنارة_الفصل 3', 'فريق النجوم_الفصل 7']]
   ])('are one work: %s', async (_what, names) => {
     for (const [, files] of both(names)) expect(await counts(lay('One Piece', files))).toEqual({ 'One Piece': names.length })
   })
   it('and one that two groups have done is there twice, each under its name', async () => {
-    for (const [, files] of both(['Asura_Chapter 1', 'Asura_Chapter 2', 'Flame_Chapter 2', 'Flame_Chapter 3'])) {
-      expect(await offered(lay('Omniscient Reader', files))).toEqual({ 'Omniscient Reader': ['Chapter 1', 'Chapter 2', 'Flame_Chapter 2', 'Chapter 3'] })
+    for (const [, files] of both(['Breeze_Chapter 1', 'Breeze_Chapter 2', 'Sable_Chapter 2', 'Sable_Chapter 3'])) {
+      expect(await offered(lay('Omniscient Reader', files))).toEqual({ 'Omniscient Reader': ['Chapter 1', 'Chapter 2', 'Sable_Chapter 2', 'Chapter 3'] })
     }
   })
   it('in the folders of a site too, beside other works', async () => {
+    const files = [...['Lamp Scans_Chapter 1098', 'Kitescans_Chapter 1101'].map((name) => `Inkwell (EN)/One Piece/${name}/`), ...['Sable_Chapter 1', 'Breeze_Chapter 1'].map((name) => `Inkwell (EN)/Omniscient Reader/${name}/`), 'Vagabond/Chapter 1/']
     expect(await counts(lay('downloads', files))).toEqual({ 'One Piece': 2, 'Omniscient Reader': 2, Vagabond: 1 })
   })
   it('files that are chosen one by one belong to the work of their folder', async () => {
-    const at = lay('One Piece', ['TCB Scans_Chapter 1098.cbz', 'Opscans_Chapter 1101.cbz'])
-    const scans = await scanChosen(['TCB Scans_Chapter 1098.cbz', 'Opscans_Chapter 1101.cbz'].map((name) => join(at, name)), noCovers)
+    const at = lay('One Piece', ['Lamp Scans_Chapter 1098.cbz', 'Kitescans_Chapter 1101.cbz'])
+    const scans = await scanChosen(['Lamp Scans_Chapter 1098.cbz', 'Kitescans_Chapter 1101.cbz'].map((name) => join(at, name)), noCovers)
     expect(scans.map((scan) => [scan.folderName, scan.chapters.length])).toEqual([['One Piece', 2]])
   })
   it('but in a folder for anything the names are those of works, and so are names with "_" for every blank', async () => {
@@ -173,6 +183,7 @@ describe('chapters by several groups, as Mihon and Suwayomi name them', () => {
   })
   it('and a work may be called like a part of such a name', async () => {
     expect(['Area 88', '1984', '86', 'Reading Girl', 'My Home Hero', 'Comic Girls'].filter(isBox)).toEqual([])
+    expect(['Lamp Scans', 'NightTranslation', 'Kitescans', 'Team Copperline', 'فريق النجوم'].filter(isGroupName)).toHaveLength(5)
   })
 })
 
@@ -193,8 +204,8 @@ describe('chapters without a title that lie beside the folders of works', () => 
     expect(Object.entries(found).filter(([name]) => !(name in works)).map(([, chapters]) => chapters)).toEqual([same(5)])
   })
   it('in the folder of a work the same chapters by two groups or in two languages are versions still', async () => {
-    const [first] = Object.values(await offered(lay('One Piece', [...loose, ...three('TCB Scans'), ...three('Opscans')])))
-    expect(first.slice(0, 2)).toEqual(['Chapter 1 +Opscans+TCB Scans', 'Chapter 2 +Opscans+TCB Scans'])
+    const [first] = Object.values(await offered(lay('One Piece', [...loose, ...three('Lamp Scans'), ...three('Kitescans')])))
+    expect(first.slice(0, 2)).toEqual(['Chapter 1 +Kitescans+Lamp Scans', 'Chapter 2 +Kitescans+Lamp Scans'])
     expect(await offered(lay('One Piece', [...loose.slice(0, 3), ...three('Old PC')]))).toEqual({ 'One Piece': ['Chapter 1 +Old PC', 'Chapter 2 +Old PC', 'Chapter 3 +Old PC'] })
     // Whatever they are called: several folders with the very same chapters as the work.
     expect(await offered(lay('One Piece', [...loose, ...loose.map((name) => `Old PC/${name}`), ...loose.map((name) => `Kodansha/${name}`)]))).toEqual({ 'One Piece': same(5).map((name) => `${name} +Kodansha+Old PC`) })

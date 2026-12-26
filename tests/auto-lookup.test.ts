@@ -80,7 +80,13 @@ describe('volume split confidence', () => {
     expect(chooseVolumeSplit(null, KNOWN_MAP, [])).toBeNull()
   })
 
+  it('falls back to what a site says only when the built-in and Wikipedia splits do not apply', () => {
+    const onSite = [6, 6, 6]
+    expect(chooseVolumeSplit(null, null, CHAPTERS, onSite)).toEqual({ volumeMap: onSite, source: 'site' })
+    expect(chooseVolumeSplit(KNOWN_MAP, null, CHAPTERS, onSite)?.source).toBe('known')
+    expect(chooseVolumeSplit(null, KNOWN_MAP, CHAPTERS, onSite)?.source).toBe('wikipedia')
     const short = KNOWN_MAP.map((size, i) => (i === 15 ? size - 1 : size))
+    expect(chooseVolumeSplit(null, short, CHAPTERS, onSite)).toEqual({ volumeMap: onSite, source: 'site' })
     expect(chooseVolumeSplit(null, null, CHAPTERS, [])).toBeNull()
   })
 
@@ -92,6 +98,10 @@ describe('volume split confidence', () => {
   })
 
   it('never replaces a split the reader edited or an existing different split', () => {
+    expect(mayReplaceVolumeSplit({ volumeMap: null }, { volumeMap: [6, 6, 6], source: 'site' })).toBe(true)
+    expect(mayReplaceVolumeSplit({ volumeMap: [], volumeMapSource: 'manual' }, { volumeMap: [6], source: 'site' })).toBe(false)
+    expect(mayReplaceVolumeSplit({ volumeMap: [5, 5], volumeMapSource: 'manual' }, { volumeMap: [5, 5], source: 'site' })).toBe(false)
+    expect(mayReplaceVolumeSplit({ volumeMap: KNOWN_MAP, volumeMapSource: 'wikipedia' }, { volumeMap: [6, 6, 6], source: 'site' })).toBe(false)
     // Re-applying the same split is harmless and keeps the recorded source accurate.
     expect(mayReplaceVolumeSplit({ volumeMap: KNOWN_MAP, volumeMapSource: 'known' }, { volumeMap: KNOWN_MAP, source: 'known' })).toBe(true)
     expect(mayReplaceVolumeSplit({ volumeMap: null }, null)).toBe(false)
@@ -184,13 +194,16 @@ describe('automatic online decision', () => {
     expect(decision.volumeMap).toEqual(KNOWN_MAP)
   })
 
+  it('uses the split of a site when Wikipedia has nothing', () => {
     const decision = decideOnlineInfo({
       title: 'Choujin X',
       folderName: 'Choujin X',
       chapterNumbers: CHAPTERS,
       candidates: [],
+      siteSplit: [6, 6, 6]
     })
     expect(decision.splitConfident).toBe(true)
+    expect(decision.splitSource).toBe('site')
     expect(decision.volumeMap).toEqual([6, 6, 6])
   })
 

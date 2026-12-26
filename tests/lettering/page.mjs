@@ -20,6 +20,8 @@ for (const name of ['fillText', 'strokeText']) {
 }
 
 const canvasOf = (width, height) => { const canvas = document.createElement('canvas'); canvas.width = width; canvas.height = height; return canvas }
+/** A word can go on in the next row, so spaces do not count. */
+const flat = (text) => text.replace(/\s/g, '')
 const sizeOf = (font) => Number(/([\d.]+)px/.exec(font)[1])
 const dataOf = (canvas) => canvas.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, canvas.width, canvas.height)
 
@@ -89,13 +91,16 @@ async function measure({ picture, lines, lettering, truth }) {
   }
   const boxes = lines.map(({ box }) => [Math.max(0, Math.floor(box[0] * width)), Math.max(0, Math.floor(box[1] * height)), Math.min(width, Math.ceil(box[2] * width)), Math.min(height, Math.ceil(box[3] * height))])
   const free = new Set(placed)
+  /** The page is another one there than it was. */
+  const isTouched = ([l, t, r, b]) => { for (let y = t; y < b; y++) for (let x = l * 4 + y * width * 4; x < (y * width + r) * 4; x++) if (was.data[x] !== now.data[x]) return true; return false }
   const facts = lines.map(({ text, name, stays }, index) => {
     const box = boxes[index], middle = [(box[0] + box[2]) / 2, (box[1] + box[3]) / 2]
     const away = ({ patch }) => Math.hypot((patch.left + patch.width / 2) * width - middle[0], (patch.top + patch.height / 2) * height - middle[1])
-    const own = [...free].filter(({ parts }) => parts.map((part) => part.text).join(' ') === text).sort((a, b) => away(a) - away(b))[0]
+    const own = [...free].filter(({ parts }) => flat(parts.map((part) => part.text).join('')) === flat(text)).sort((a, b) => away(a) - away(b))[0]
     if (own) free.delete(own)
     const fact = { index, name, text, box, ...judgeLine({ before: was, clean: now, unit, box, others: boxes.filter((_, other) => other !== index), mine: own ? patchOf(own.patch) : () => false }), ...(real ? fromTruth(now, stays ? was : real, box, width, height) : {}) }
-    if (!own) return { ...fact, [/^[.…!\s]+$/.test(text) ? 'kept' : 'missing']: true }
+    // Dots stay as they were, and so does a title on the drawing of a first page.
+    if (!own) return { ...fact, [/^[.…!\s]+$/.test(text) || isTouched(box) === false ? 'kept' : 'missing']: true }
     const { parts, top } = own, xs = parts.map(({ x }) => x), ys = parts.map(({ y }) => y + top)
     return {
       ...fact, size: Number((parts[0].size / unit).toFixed(1)), rows: parts.map((part) => part.text), lost: Number(Math.max(...parts.map(({ lost }) => lost / unit)).toFixed(1)),

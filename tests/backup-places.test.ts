@@ -25,6 +25,7 @@ describe('what a library says of folders', () => {
     const places = placesIn(library(
       work('a', 'E:\\Manga\\A', downloaded('E:\\Manga\\A', 2)),
       work('b', 'E:\\Manga\\B', [chapter(1), chapter(2, { absolutePath: 'D:\\Downloads\\B\\ch2.cbz', file: 'ch2.cbz' }), chapter(3, { variants: [{ name: 'upscaled', file: 'ch3', kind: 'images', absolutePath: 'C:\\Up\\B\\ch3' }] })], { editions: [{ name: 'Color', path: 'E:\\Color\\B' }] }),
+      work('site', 'https://hazelwood.example/manga/x/', [chapter(1, { file: 'https://hazelwood.example/manga/x/1/', kind: 'images', absolutePath: 'D:\\Downloads\\X\\Chapter 1' }), chapter(2, { file: 'https://hazelwood.example/manga/x/2/' })], { web: { sourceId: 'hazelwood', url: 'https://hazelwood.example/manga/x/', thumbnail: null, shelved: true, checkedAt: 1 } }),
       work('loose', 'D:\\Files', [chapter(1, { file: 'Z 1.cbz', absolutePath: 'D:\\Files\\Z 1.cbz' })], { downloadSource: { folder: 'D:\\Files', layout: 'flat', name: 'Z' } }),
       work('novel', 'E:\\Books\\N', [chapter(1, { kind: 'text', file: 'N v01.epub#c1' }), chapter(2, { kind: 'text', file: 'N v01.epub#c2' })])
     ))
@@ -162,6 +163,7 @@ describe('the library in its new place', () => {
       ...library(
         work('road', root, chapters, { title: 'Silver Road', downloadSource: { folder: 'E:\\My mangas', layout: 'series', name: 'Silver Road' }, preferredVariants: { 2: 'upscaled', 3: 'upscaled' }, away: [chapter(9)] }),
         work('gone', 'Z:\\Nowhere\\Gone'),
+        work('site', 'https://hazelwood.example/manga/x/', [chapter(1, { file: 'https://hazelwood.example/manga/x/1/' })], { web: { sourceId: 'hazelwood', url: 'https://hazelwood.example/manga/x/', thumbnail: null, shelved: true, checkedAt: 1 } })
       ), progress: { road: { chapterKey: '3', page: 4, variant: 'upscaled', updatedAt: 1, other: { chapterKey: '3', page: 1, variant: 'upscaled' } } as Progress, gone: { chapterKey: '1', page: 2, variant: null, updatedAt: 1 } }
     }
     const on = disk([...[1, 2, 3].map((number) => `D:\\My mangas\\Silver Road\\Chapter ${number}\\1.jpg`), 'C:\\Users\\me\\Manga Shelf Upscaled\\Silver Road\\Chapter 2\\1.png', 'D:\\OneDrive\\x.txt'])

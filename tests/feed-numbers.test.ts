@@ -6,7 +6,9 @@ import { ChapterNumbers } from '../src/main/feed/chapter-numbers'
 import { NumberStore } from '../src/main/feed/number-store'
 import { LookupError } from '../src/main/lookup'
 import { SourceService } from '../src/main/sources/service'
-import { AddedSiteConnector } from '../src/main/sources/added-site'
+import { AddedSiteConnector, type AddedSiteOptions } from '../src/main/sources/added-site'
+import type { SourceFetcher } from '../src/main/sources/base'
+import type { SiteRecipe } from '../src/shared/sites'
 import type { SourceMangaSummary } from '../src/shared/sources'
 import { DAY, NOW, site, work } from './feed-play'
 
@@ -311,14 +313,64 @@ it('weighs nothing on a wall of 400 works, 300 without a number, scrolled throug
   expect(realMs() - started).toBeLessThan(3000)
 })
 
+const madeUp = (recipe: Partial<SiteRecipe>, fetch: SourceFetcher, more: Partial<AddedSiteOptions> = {}) =>
+  new AddedSiteConnector({ ...site(id, 'en'), id, language: 'en', recipe: { works: 'manga/*', render: [], list: null, search: null, ...recipe } }, { fetch, minIntervalMs: 0, ...more })
+const PLACE = 'https://harbour.test/manga/harbour/'
+const row = (n: number, more = '') => `<li><a href="/manga/harbour/${n}/"${more}>Chapter ${n}</a></li>`
+
 it('reads only the work page, even with chapter pagination, a hidden browser or a server error', async () => {
-  const fetch = vi.fn(async () => new Response('<h1>Harbour</h1><div class="manga-chapters-holder"></div><li><a href="/manga/harbour/4/">Chapter 4</a></li>'))
-  const render = vi.fn(async () => '')
-  const added = new AddedSiteConnector({ ...site(id, 'en'), id, language: 'en', recipe: { works: 'manga/*', render: ['work'], list: null, search: null } }, { fetch, render, minIntervalMs: 0 })
-  await added.firstPage('https://harbour.test/manga/harbour/')
-  fetch.mockResolvedValueOnce(new Response('<h1 class="kol-series-dossier__title">Harbour</h1><span class="kol-series-toc__total"><b>120</b></span><div class="kol-series-editorial__chapter-index" data-kol-series-id="3" data-kol-volume-nonce="x"></div><li class="kol-series-chapter" data-chapter-id="5"><span class="kol-series-chapter__number" data-kol-chapter-number="42"></span></li>'))
+  const fetch = vi.fn(async () => new Response('<h1>Harbour</h1><div class="manga-chapters-holder"></div>' + row(4))), render = vi.fn(async () => '')
+  const added = madeUp({ render: ['work'] }, fetch, { render })
+  expect((await added.firstPage!(PLACE)).chapters.map(({ number }) => number)).toEqual([4])
   fetch.mockResolvedValueOnce(new Response('', { status: 503 }))
-  await expect(added.firstPage(urls[0])).rejects.toMatchObject({ code: 'down' })
-  expect(fetch).toHaveBeenCalledTimes(4)
+  await expect(added.firstPage!(urls[0])).rejects.toMatchObject({ code: 'down' })
+  expect(fetch).toHaveBeenCalledTimes(2)
   expect(render).not.toHaveBeenCalled()
+})
+
+it('leaves the list alone that a site has at an address of its own, and takes what its work page shows', async () => {
+  const pages: Record<string, string> = {
+    // A list behind a request, behind an address, and one whose chapters are asked for by a number in their row.
+    form: '<h1>Harbour</h1><div class="manga-chapters-holder"></div>' + row(12) + row(11),
+    address: '<h1>Harbour</h1>' + row(31) + row(30) + '<a href="/manga/harbour/all">Show all chapters</a>',
+    numbered: '<h1>Harbour</h1><div data-nonce="x"></div><ul>' + [42, 41].map((n) => `<li data-chapter-id="9${n}"><a href="/x7-9${n}/">Chapter ${n}</a></li>`).join('') + '</ul>'
+  }
+  const recipes: Record<string, Partial<SiteRecipe>> = {
+    form: { chapters: { at: '{url}/ajax/chapters/?t={n}', send: '' } }, address: { chapters: { at: '/manga/{2}/all' } },
+    numbered: { chapters: { at: '/ajax?nonce={@data-nonce}&page={n}', chapter: '/?p={@data-chapter-id}' } }
+  }
+  for (const [name, newest] of [['form', 12], ['address', 31], ['numbered', 42]] as const) {
+    const fetch = vi.fn(async (_url: string) => new Response(pages[name]))
+    const { chapters } = await madeUp(recipes[name], fetch).firstPage!(PLACE)
+    expect([name, chapters[0].number, fetch.mock.calls.map(([url]) => url)]).toEqual([name, newest, [PLACE]])
+  }
+})
+
+it('asks where the recipe says that a work is, and goes by the rules of that address', async () => {
+  const fetch = vi.fn(async (_url: string) => new Response('<h1>Harbour</h1>' + row(7)))
+  const service = new SourceService({ connectors: [madeUp({ work: 'https://www.{host}/work/{2}' }, fetch)] })
+  const rules = { check: vi.fn(() => true) }
+  numbers.close()
+  numbers = new ChapterNumbers({ store, rules: rules as never, mayAsk, tell, place: (one, url) => service.workPlace(one, url), ask: (one, url, signal) => service.chapterNumber(one, url, signal) })
+  numbers.list([{ ...books[0], url: PLACE }])
+  numbers.show([PLACE])
+  await tick(1600)
+  expect(rules.check).toHaveBeenCalledWith('https://www.harbour.test/work/harbour', expect.anything())
+  expect(fetch.mock.calls.map(([url]) => url)).toEqual(['https://www.harbour.test/work/harbour'])
+  expect(tell).toHaveBeenLastCalledWith(PLACE, '7')
+})
+
+it('asks no site whose works and chapters are data at two addresses: the first one names no chapter', () => {
+  const connector = madeUp({ work: 'https://api.{host}/work/{2}', chapters: { at: 'https://api.{host}/work/{2}/chapters' } }, async () => new Response('{}'))
+  expect(new SourceService({ connectors: [connector] }).eligible(id, PLACE)).toBe(false)
+})
+
+it('does not open a chapter that was locked because the first page of its work does not say so', async () => {
+  const list = [3, 2, 1].map((n) => `<li class="${n === 3 ? 'locked' : ''}"><a href="/manga/harbour/${n}/">Chapter ${n}</a></li>`).join('')
+  const fetch = vi.fn(async (url: string) => new Response(url.endsWith('/3/') ? '<h1>Harbour</h1><p>Nothing here</p>' : '<h1>Harbour</h1>' + list))
+  const added = madeUp({}, fetch)
+  await added.details(PLACE)
+  fetch.mockResolvedValueOnce(new Response('<h1>Harbour</h1>' + row(3) + row(2)))
+  await added.firstPage!(PLACE)
+  await expect(added.chapterPages(PLACE + '3/')).rejects.toMatchObject({ code: 'locked' })
 })

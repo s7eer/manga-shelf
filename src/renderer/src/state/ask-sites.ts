@@ -10,7 +10,7 @@ import { findWorks } from '../library/find-works'
 import { namesInTitle } from '../sites/names-in-title'
 import { isBeside, latinName, otherNamesOf, relevance, tellsApart, type SiteAnswer, type SiteAnswers } from './all-sites-merge'
 
-type Site = Pick<SourceInfo, 'id' | 'novels'>
+type Site = Pick<SourceInfo, 'id' | 'novels' | 'everyName'>
 export type AskSite = (site: SourceId, query: string) => Promise<SiteAnswer>
 
 /* ---------- the search over every site ---------- */
@@ -27,8 +27,7 @@ export interface Asked {
 }
 
 const ARABIC = /\p{Script=Arabic}/u
-/** This one knows a work by its name in every language. */
-/** Without an answer from there, or from everybody, the name is taken from what has come by then. */
+/** Without an answer from a site that knows works by their names in every language, or from everybody, the name is taken from what has come by then. */
 const LONGEST_WAIT_MS = 6000
 
 /**
@@ -41,7 +40,7 @@ export function askEverywhere(sites: readonly Site[], typed: string, ask: AskSit
   let latin: string | null = before?.queries[1] ?? null
   let answers: SiteAnswers = Object.fromEntries(Object.entries(before?.answers ?? {}).filter(([, answer]) => answer && 'items' in answer))
   const due = sites.filter(({ id }) => !answers[id])
-  let ready = !due.some((site) => site.id === KNOWS_NAMES)
+  let ready = !due.some((site) => site.everyName)
   const settled = new Set<SourceId>()
   /** Sites with comics that found none by the Arabic name. */
   const waiting = new Set<SourceId>()
@@ -57,7 +56,7 @@ export function askEverywhere(sites: readonly Site[], typed: string, ask: AskSit
 
   const askAgain = (): void => {
     const all = Object.keys(answers).length === sites.length
-    if (ready || all) latin ??= latinName(typed, Object.keys(answers) as SourceId[], answers)
+    if (ready || all) latin ??= latinName(typed, Object.keys(answers), answers)
     if (!latin && !all) return
     for (const id of waiting) {
       waiting.delete(id)
@@ -77,7 +76,7 @@ export function askEverywhere(sites: readonly Site[], typed: string, ask: AskSit
     note(site.id, answer)
     if (missesIt(site, answer)) waiting.add(site.id)
     else settled.add(site.id)
-    ready ||= site.id === KNOWS_NAMES
+    ready ||= !!site.everyName
     askAgain()
     say()
   })

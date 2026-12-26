@@ -27,6 +27,7 @@ describe('addresses at home', () => {
   })
   it('can be seen in a name', () => {
     expect(['192.168.1.5', '[::1]', 'nas', 'nas.local', 'router.lan'].every(isHomeName)).toBe(true)
+    expect(['inkwell.example', '8.8.8.8', '127.0.0.1.nip.io'].some(isHomeName)).toBe(false)
   })
 })
 

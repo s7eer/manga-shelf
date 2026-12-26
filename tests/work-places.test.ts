@@ -16,7 +16,9 @@ describe('the places of a work', () => {
   const work = (places: KnownPlace[], without: KnownWork['without'] = {}): KnownWork => ({ places, without })
 
   it('are known from every one of its pages, also when the window is opened anew', async () => {
+    (await opened()).notePlaces('https://a.test/w', work([place('a'), place('b')], { inkwell: NOW }))
     const { placesOf } = await opened()
+    for (const url of ['https://a.test/w', 'https://b.test/w']) expect(placesOf(url)).toEqual(work([place('a'), place('b')], { inkwell: NOW }))
     expect(placesOf('https://c.test/w').places).toEqual([])
   })
   it('two answers become one, the newer one counts, and a page that is gone leaves', async () => {
@@ -29,13 +31,16 @@ describe('the places of a work', () => {
   })
   it('what is broken in the storage is left out', async () => {
     const { readPlaces } = await opened()
+    expect(readPlaces([null, 5, { places: 'x' }, { places: [{ url: 1 }] }, { places: [place('a'), { ...place('b'), has: ['x'] }], without: { inkwell: NOW, 'not a site': 1, 'hazelwood': 'x' } }])).toEqual([{ places: [place('a')], without: { inkwell: NOW } }])
     store.set('manga-shelf:work-places', '{not json')
     expect((await opened()).placesOf('https://a.test/w').places).toEqual([])
   })
   it('are looked at again after half a day, and a site without it after three', async () => {
     const { isFresh, isWithout } = await opened()
     expect([isFresh(place('a'), NOW + HOUR), isFresh(place('a'), NOW + 13 * HOUR), isFresh(place('a', { at: NOW + HOUR }), NOW)]).toEqual([true, false, false])
+    expect([48, 80].map((hours) => isWithout(work([], { inkwell: NOW }), 'inkwell', NOW + hours * HOUR))).toEqual([true, false])
     // Noted by a clock that stood a year ahead.
+    expect(isWithout(work([], { inkwell: NOW + 365 * 24 * HOUR }), 'inkwell', NOW)).toBe(false)
   })
   it('a site without the work is asked again after three days, one with something called alike after half a day', async () => {
     const { askedSoon, isWithout } = await opened(), now = 1_000_000_000_000, hours = (count: number): number => now + count * 60 * 60_000
@@ -50,20 +55,22 @@ describe('the places of a work', () => {
   it('a site is kept in a few numbers', async () => {
     const { placeOf } = await opened()
     const chapters = [...range(1, 15), ...range(17, 40)].reverse().map((number): SourceChapter => ({ url: `u${number}`, title: `${number}`, number, dateText: null, ...(number > 38 ? { locked: true as const } : {}) }))
+    expect(placeOf({ sourceId: 'inkwell', url: 'u', chapters }, { language: 'multi' }, NOW)).toEqual({ sourceId: 'inkwell', url: 'u', language: 'multi', has: [[1, 15], [17, 38]], count: 37, at: NOW })
+    expect(placeOf({ sourceId: 'inkwell', url: 'u', chapters: [{ ...chapters[0], language: 'ar' }] }, null, NOW).language).toBe('ar')
   })
 })
 
 describe('their order', () => {
   const ids = (places: { sourceId: SourceId }[]): string[] => places.map(({ sourceId }) => sourceId.replace(/custom:|\.test/g, ''))
-  const all = [place('dex', { language: 'ar', has: [242], count: 1 }), place('read'), place('short', { has: [[1, 200]], count: 200 }), place('tik', { language: 'ar', has: [[1, 272]], count: 272 })]
+  const all = [place('inkwell', { language: 'ar', has: [242], count: 1 }), place('poplar'), place('short', { has: [[1, 200]], count: 200 }), place('thistle', { language: 'ar', has: [[1, 272]], count: 272 })]
   it('is the language of the reader first, a scrap last, and who has the next chapter before who does not', async () => {
     const { inOrder } = await opened()
-    expect(ids(inOrder(all, { language: 'ar', next: 290 }))).toEqual(['tik', 'read', 'short', 'dex'])
+    expect(ids(inOrder(all, { language: 'ar', next: 290 }))).toEqual(['thistle', 'poplar', 'short', 'inkwell'])
   })
   it('to go on somewhere the chapter has to be there', async () => {
     const { bestFor } = await opened()
-    expect(bestFor(all, 290, 'ar')?.sourceId).toBe('custom:read.test')
-    expect(bestFor(all, 260, 'ar')?.sourceId).toBe('custom:tik.test')
+    expect(bestFor(all, 290, 'ar')?.sourceId).toBe('custom:poplar.test')
+    expect(bestFor(all, 260, 'ar')?.sourceId).toBe('custom:thistle.test')
     expect(bestFor(all, 292, 'ar')).toBeNull()
     expect(bestFor([], null, 'ar')).toBeNull()
   })

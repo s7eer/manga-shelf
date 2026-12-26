@@ -1,11 +1,11 @@
 /** Made-up sites for the tests of the page of all sites. */
 import type { FeedOptions, FeedSites } from '../src/main/feed/service'
 import { FeedService } from '../src/main/feed/service'
-import { knownWorks } from '../src/main/feed/known-works'
 import { emptyFeed, type StoredFeed } from '../src/main/feed/store'
 import type { FeedAsk } from '../src/shared/feed'
 import { siteFailure, type LookupErrorCode, type LookupResult } from '../src/shared/online'
 import type { SourceId, SourceInfo, SourceListing, SourceMangaSummary } from '../src/shared/sources'
+import { TABLE } from './known-table'
 
 export const HOUR = 3_600_000
 export const DAY = 24 * HOUR
@@ -38,6 +38,7 @@ export const site = (id: SourceId, language: SourceInfo['language'], more: Parti
 
 export class PlayedSites implements FeedSites {
   readonly played = new Map<string, Played>()
+  /** Every question, in the order it came: "hazelwood 1", "hazelwood novel 2", "hazelwood most". */
   readonly asked: string[] = []
 
   constructor(...sites: Played[]) { for (const one of sites) this.played.set(one.info.id, one) }
@@ -65,7 +66,7 @@ export const disk = (): { state: StoredFeed } => ({ state: emptyFeed() })
 export function play(sites: FeedSites, kept = disk(), more: Partial<FeedOptions> = {}): { service: FeedService; told: () => number } {
   let told = 0
   const service = new FeedService({
-    sites, table: knownWorks, tell: () => { told++ },
+    sites, table: async () => TABLE, tell: () => { told++ },
     store: { load: async () => (kept.state = structuredClone(kept.state)), changed: () => undefined, close: () => undefined }, ...more
   })
   return { service, told: () => told }

@@ -1,11 +1,14 @@
+// The site of keep-ahead.mjs: comics (fake-site.com) with one chapter locked, and a novel in the markup of Larkspur. All of
 // it comes over ONE line, as at home: what is sent for one picture is missing for another. Every name is made up.
 import { createServer } from 'node:http'
 import { drawPng } from './fixtures.mjs'
+import { larkName } from './made-up-sites.mjs'
 
 export const PAGES = 12
 export const WIDTH = 300
 export const LOCKED = 4
 export const NOVEL = 'رسالة إلى الميناء'
+const LARKSPUR = 'https://larkspur.example'
 const TICK = 20
 
 /** Grey noise cannot be packed, so a page is as heavy as it looks: about 200 KB. */
@@ -62,14 +65,18 @@ export async function startSite() {
     return page(`<div><img src="/covers/${slug}.png" alt="${work.title}"><h1>${work.title}</h1></div><ul>${Array.from({ length: work.chapters }, (_, index) => work.chapters - index).map((number) => `<li${number === LOCKED ? ' class="locked"' : ''}><a href="/comic/${slug}/chapter-${number}/">Chapter ${number}</a></li>`).join('')}</ul>`)
   }
   const day = (index) => new Date(Date.UTC(2026, 6, 1 + index)).toISOString()
-  const kolRows = () => Array.from({ length: site.novelChapters }, (_, index) => site.novelChapters - index).map(kolRow).join('')
+  const larkRow = (number) => `<li class="lark-series-chapter" data-ID="${5000 + number}" data-chapter-id="${5000 + number}"><a class="lark-series-chapter__link" href="${LARKSPUR}/abc${number}z-${5000 + number}/"><span class="lark-series-chapter__number" data-chapter-number="${number}"><span>${number}</span></span><span class="lark-series-chapter__title-copy" title="x">${larkName(number)}</span><span class="lark-series-chapter__meta"><time class="lark-series-chapter__date" datetime="${day(number)}">x</time></span></a></li>`
+  const larkRows = () => Array.from({ length: site.novelChapters }, (_, index) => site.novelChapters - index).map(larkRow).join('')
+  const larkspur = (url) => {
     if (url.searchParams.has('p')) {
       const number = Number(url.searchParams.get('p')) - 5000
       const story = Array.from({ length: 30 }, (_, index) => `<p>هذه هي الفقرة ${index} من الفصل ${number}. مشى الرجل ببطء بين الصناديق، يعد خطواته واحدة بعد أخرى، ولم يسمع سوى صوت الماء تحت الرصيف الخشبي القديم.</p>`).join('')
-      return `<h1 class="kol-chapter-context__title kol-chapter-masthead__title">باب ${number}</h1><span class="kol-chapter-context__number" data-chapter-number="${number}"></span><div id="kol_content" class="epcontent entry-content">${story}</div>`
+      return `<h1 class="lark-chapter-context__title lark-chapter-masthead__title">${larkName(number)}</h1><span class="lark-chapter-context__number" data-chapter-number="${number}"></span><div id="lark_content" class="epcontent entry-content">${story}</div>`
     }
+    const entry = (title, index) => `<article class="lark-ledger__entry" data-series-id="${index}"><a class="lark-ledger__cover" href="${LARKSPUR}/series/novel-${index}/"><img src="${LARKSPUR}/covers/${index}.png"></a><h3><a class="lark-ledger__entry-title-link" href="${LARKSPUR}/series/novel-${index}/">${title}</a></h3><ul><li class="lark-ledger__chapter"><a href="${LARKSPUR}/newest-${index}/"><span class="lark-ledger__chapter-num">#${site.novelChapters}</span><time class="lark-ledger__chapter-time" datetime="${new Date(Date.now() - 3_600_000).toISOString()}">x</time></a></li></ul></article>`
     if (url.pathname === '/') return [NOVEL, 'مدينة الضباب', 'حارس الجسر', 'أيام الشتاء', 'سفينة الرمل', 'ظل الجبل'].map(entry).join('')
     if (url.pathname !== '/series/novel-0/') return null
+    return `<h1 class="lark-series-dossier__title">${NOVEL}</h1><div class="lark-series-dossier__cover-frame"><img src="${LARKSPUR}/covers/0.png"></div><div class="lark-series-dossier__prose"><p>قصة رجل يصل إلى ميناء بعيد ويبحث عن طريق العودة.</p></div><span class="lark-series-toc__total"><b>${site.novelChapters}</b> فصل</span><div class="lark-series-editorial__chapter-index" data-volume-series="7" data-volume-nonce="n"><ul>${larkRows()}</ul></div>`
   }
 
   const server = createServer(async (request, response) => {
@@ -88,6 +95,7 @@ export async function startSite() {
       return send(response, note, bytes)
     }
     await new Promise((done) => setTimeout(done, 30))
+    const answer = host === 'larkspur.example' ? larkspur(url) : host === 'fake-site.com' ? comics(url) : null
     note.end = Date.now()
     response.writeHead(answer === null ? 404 : 200, { 'content-type': 'text/html; charset=utf-8' })
     response.end(answer ?? 'gone')

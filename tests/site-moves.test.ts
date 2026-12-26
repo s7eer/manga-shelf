@@ -38,7 +38,9 @@ describe('an address', () => {
 
 describe('a library after a site has moved', () => {
   it('knows the way back of a work that went to another site, and leaves the others as they are', () => {
+    const gone = work('a', 'hazelwood', 'https://hazelwood.example/manga/a/')
     const back = { sourceId: SITE, url: `${OLD}/manga/a/`, shown: { sourceId: SITE, url: `${OLD}/manga/a/` } }
+    const before = library({ series: [{ ...gone, web: { ...gone.web!, before: back } } as unknown as Series, work('b', 'hazelwood', 'https://hazelwood.example/manga/b/')] })
     const after = withMovedSites(before, [move])
     expect(after.series[0].web).toEqual({ ...gone.web, before: { sourceId: SITE, url: `${NEW}/manga/a/`, shown: { sourceId: SITE, url: `${NEW}/manga/a/` } } })
     expect([after.series[0].chapters, after.series[1]]).toEqual([gone.chapters, before.series[1]])
@@ -48,6 +50,8 @@ describe('a library after a site has moved', () => {
   })
   it('has the works, chapters and news of that site at the new address, and their places', () => {
     const before = library({
+      series: [work('a', SITE, `${OLD}/manga/a/`), work('b', 'hazelwood', 'https://hazelwood.example/manga/b/'), work('c', SITE, 'https://first-site.com/manga/c/')],
+      followed: [{ sourceId: SITE, url: `${OLD}/manga/d/`, title: 'D', thumbnail: `${OLD}/covers/d.jpg`, followedAt: 3, seen: ['x1'], checkedAt: 9 }, { sourceId: 'hazelwood', url: 'https://hazelwood.example/manga/b/', title: 'B', thumbnail: null, followedAt: 2, seen: ['y1'], checkedAt: 9 }],
       news: [{ sourceId: SITE, work: `${OLD}/manga/d/`, workTitle: 'D', thumbnail: null, url: `${OLD}/manga/d/chapter-9/`, title: 'Chapter 9', seenAt: 4 }],
       progress: { a: { chapterKey: '2', page: 7, variant: null, updatedAt: 8 } }, read: { a: ['1'] }
     })
@@ -57,12 +61,14 @@ describe('a library after a site has moved', () => {
     // The picture is known by its old address, here and on the disk.
     expect(after.series[0].web!.thumbnail).toBe(`${OLD}/covers/a.jpg`)
     expect(after.series[1]).toBe(before.series[1])
+    expect(after.followed.map(({ url, seen, checkedAt }) => [url, seen, checkedAt])).toEqual([[`${NEW}/manga/d/`, undefined, undefined], ['https://hazelwood.example/manga/b/', ['y1'], 9]])
     expect(after.news[0]).toMatchObject({ work: `${NEW}/manga/d/`, url: `${NEW}/manga/d/chapter-9/`, seenAt: 4 })
     expect([after.progress, after.read]).toEqual([before.progress, before.read])
     // Once more changes nothing: not even the object.
     expect(withMovedSites(after, [move])).toBe(after)
   })
   it('is the very same one when nothing of it lies at a former address', () => {
+    const own = library({ series: [work('a', SITE, `${NEW}/manga/a/`), work('b', 'hazelwood', `${OLD}/manga/b/`)] })
     expect(withMovedSites(own, [move])).toBe(own)
     expect(withMovedSites(own, [])).toBe(own)
     expect(withMovedSites(own, [{ ...move, former: [] }])).toBe(own)

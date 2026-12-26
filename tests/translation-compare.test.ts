@@ -20,9 +20,13 @@ const file = (chapters: FileChapter[], more: Partial<TranslationFile> = {}): Tra
 
 const chapter = (number: number, more: Partial<Chapter> = {}): Chapter => ({ key: String(number), number, label: `Chapter ${number}`, file: `Chapter ${number}.cbz`, kind: 'zip', variants: [], ...more })
 const work = (more: Partial<Work> = {}): Work => ({ id: 'berserk', title: 'Berserk', rootPath: 'D:\\Manga\\Berserk', volumeMap: null, spreadOffset: false, readingDirection: 'rtl', addedAt: 0, chapters: [chapter(1), chapter(2), chapter(3)], ...more })
+const SITE = 'https://inkwell.example'
+const onSite = (more: Partial<Work> = {}, sourceId: SourceId = 'inkwell', base = SITE): Work => work({
   id: 'web', rootPath: `${base}/title/b/`, web: { sourceId, url: `${base}/title/b/`, thumbnail: null, shelved: true, checkedAt: 0 },
   chapters: [1, 2, 3].map((number) => chapter(number, { file: `${base}/chapter/${number}/`, kind: undefined })), ...more
 })
+const from = { site: { id: 'inkwell' as const, url: `${SITE}/title/b/` } }
+const sites = new Set<string>(['inkwell'])
 
 /** What lies on the disk: every chapter has the pages of the file, unless it is said. */
 function disk(other: Record<string, { count: number; shapes: number[] } | null | 'gone'> = {}, books: Record<string, string[]> = {}): Look & { asked: string[] } {
@@ -76,6 +80,9 @@ describe('a translation from the same site', () => {
     expect(why(compared)).toEqual(['1: site'])
   })
   it('that has a novel is kept under the name the reader of novels gives it', async () => {
+    const url = 'https://larkspur.example/12/'
+    const compared = await compare(file([text(12, 12, { url })], { site: { id: 'larkspur', url: 'https://larkspur.example/series/a/' } }), { works: [], sites: new Set(['larkspur']) }, disk())
+    expect(at(compared)).toEqual([`12: ${novelRefKey({ from: 'site', sourceId: 'larkspur', url })}`])
   })
 })
 

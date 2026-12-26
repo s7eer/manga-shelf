@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent, type PointerEvent } from 'react'
 import type { Chapter, Series } from '../../../shared/types'
 import { OtherSites } from '../components/OtherSites'
+import { ListOffer } from '../sites/ListOffer'
+import { useSecondTry } from '../sites/missing'
 import { ShortcutHelp } from '../components/ShortcutHelp'
 import { cssVars, SeriesTitle } from '../components/common'
 import { ReaderBar } from '../reader/ReaderBar'
@@ -11,7 +13,6 @@ import { useAwayDrive } from '../library/away'
 import { readSet, useLibrary } from '../state/library'
 import { useNav, type Route } from '../state/nav'
 import { backLabelOf } from '../state/back-label'
-import { triedAgain, useEmptyReader } from '../state/site-moves'
 import { asksSomething } from '../translate/useTranslation'
 import { TranslationPlates } from '../translation-files/menu'
 import { novelArabic } from './arabic'
@@ -90,7 +91,6 @@ export function NovelReader({ series, route, fullscreen, setFullscreen }: Props)
   const ending = useEnding(series, flow.items.find((entry) => !flow.beside(entry.chapter.key, 1))?.chapter.file ?? null)
   const drive = useAwayDrive(series, flow.items.some(({ error }) => !!error))
   useEffect(() => { if (item?.error) where.failed(item.chapter.key) }, [item, where])
-  useEmptyReader(!!item?.error && flow.items.every(({ laid }) => !laid))
 
   /* ---------- Arabic ---------- */
   const arabic = useNovelArabic({ flow, item, series, work: series.title, n: reading.n, percent: reading.percent })
@@ -255,13 +255,17 @@ export function NovelReader({ series, route, fullscreen, setFullscreen }: Props)
   const sections = useMemo(() => novelSections(series), [series.chapters, series.volumeMap, series.web]) // eslint-disable-line react-hooks/exhaustive-deps
   const read = useMemo(() => readSet(library, series.id), [library.read[series.id]]) // eslint-disable-line react-hooks/exhaustive-deps
   const fresh = useMemo(() => new Set(series.newChapters ?? []), [series.newChapters])
-  const onRetry = useCallback((key: string) => { triedAgain(); flow.retry(key) }, [flow.retry]) // eslint-disable-line react-hooks/exhaustive-deps
+  const again = useSecondTry(series.web?.sourceId, flow.retry)
   const skip = useRef(toChapter)
   skip.current = toChapter
   const onSkip = useCallback((key: string) => { const next = flow.beside(key, 1); if (next) skip.current(next.key) }, [flow.beside]) // eslint-disable-line react-hooks/exhaustive-deps
   const onPicture = useCallback((src: string, alt: string) => setPicture({ src, alt }), [])
-  const elsewhere = useCallback(({ file, number }: Chapter) => (series.web && Number.isFinite(number)
-    ? <OtherSites sourceId={series.web.sourceId} url={series.web.url} title={series.title} chapter={number} novel wanted={{ chapterUrl: file, page: 1 }} /> : null), [series.web?.url, series.title]) // eslint-disable-line react-hooks/exhaustive-deps
+  const elsewhere = useCallback(({ file, number }: Chapter) => series.web && (
+    <>
+      <ListOffer site={series.web.sourceId} />
+      {Number.isFinite(number) && <OtherSites sourceId={series.web.sourceId} url={series.web.url} title={series.title} chapter={number} novel wanted={{ chapterUrl: file, page: 1 }} />}
+    </>
+  ), [series.web?.url, series.title]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const backLabel = backLabelOf(stack[stack.length - 2]?.route, library.series)
   return (
@@ -293,7 +297,7 @@ export function NovelReader({ series, route, fullscreen, setFullscreen }: Props)
               <NovelChapter key={entry.chapter.key} item={entry} drawn={column.drawnOf(entry)} heights={column.heights} layout={layout}
                 metrics={metrics[shownArabic?.done ? 'rtl' : entry.laid?.text.dir ?? 'ltr']} arabic={shownArabic}
                 last={next ? null : ending}
-                away={drive} onRetry={onRetry} onSkip={next ? onSkip : null} elsewhere={elsewhere} onPicture={onPicture} />
+                away={drive} onRetry={again.run} tryAgain={again.label} onSkip={next ? onSkip : null} elsewhere={elsewhere} onPicture={onPicture} />
             )
           })}
         </div>

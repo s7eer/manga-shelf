@@ -13,6 +13,7 @@ const MOST_PAGES = 2000
 
 export interface KeptPages { at: number; value: SourceChapterPages }
 
+/** The same page under another address: some sites hand out a new server and token every time. */
 export const samePicture = (a: string, b: string): boolean => {
   const tail = (url: string): string => { try { return new URL(url).pathname.split('/').slice(-2).join('/') } catch { return url } }
   return a === b || tail(a) === tail(b)

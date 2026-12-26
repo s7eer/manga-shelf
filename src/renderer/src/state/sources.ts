@@ -30,7 +30,8 @@ export function followSourceList(then: () => void): () => void {
 /** Every source, kept current while sites are added and removed (a cheap local call). */
 export function useSourceList(): { sources: SourceInfo[]; loading: boolean } {
   const [sources, setSources] = useState<SourceInfo[]>(lastList)
-  const [loading, setLoading] = useState(true)
+  // It is read again whenever it changes: the one from last time counts.
+  const [loading, setLoading] = useState(() => !wasRead)
   useEffect(() => {
     if (!hasBackend()) return
     let cancelled = false
@@ -76,9 +77,5 @@ export function useFollow(): {
   )
 }
 
-/** A source's name; a site that is not among the added ones is named by its address. */
-export function sourceName(sources: SourceInfo[], id: string): string {
-  return sources.find((source) => source.id === id)?.name ?? (id.startsWith('custom:') ? `${id.slice(7)} (not added)` : id)
-}
-
+export { hostOf, sourceName } from '../sites/names'
 export { webImageSrc } from './web-image'

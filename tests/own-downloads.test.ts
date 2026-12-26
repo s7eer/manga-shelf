@@ -28,6 +28,7 @@ const pictures = (at: string, names = ['001.jpg', '002.jpg']): string => { mkdir
 /** A chapter as the app saves it, with its note. */
 const saved = (at: string, number: number, work = WORK): string => {
   pictures(at)
+  writeFileSync(join(at, NOTE), JSON.stringify({ version: 1, sourceId: 'hazelwood', workUrl: work, workTitle: 'Work', chapterUrl: `${work}/${number}`, chapterTitle: `Chapter ${number}`, pages: ['https://img.test/1.jpg', 'https://img.test/2.jpg'] }))
   return at
 }
 
@@ -84,6 +85,7 @@ describe('the folder the app saves in', () => {
     const root = full(), at = watch(root)
     await until(() => at.names().length > 0)
     const chapter = pictures(join(root, 'Silver Delta', 'Chapter 7'))
+    at.chapters.add({ sourceId: 'hazelwood', workUrl: `${WORK}-d`, chapterUrl: `${WORK}-d/7`, folder: chapter, joined: true, pageCount: 2 })
     await until(() => at.names().length > 1)
     expect(at.names()).toEqual(['Silver Charlie/Chapter 4', 'Silver Delta/Chapter 7'])
     expect(at.told.at(-1)).toMatchObject({ initial: false, name: 'Silver Delta' })
@@ -113,6 +115,7 @@ describe('the folder the app saves in', () => {
   })
   it('chapters that were deleted are not told, and a folder that is gone says so', async () => {
     const root = full(), chapters = new SavedChapters(folder())
+    chapters.add({ sourceId: 'hazelwood', workUrl: WORK, chapterUrl: `${WORK}/9`, folder: join(root, 'Silver Charlie', 'Chapter 9') })
     const at = watch(root, chapters)
     await until(() => at.names().length > 0)
     expect(at.names()).toEqual(['Silver Charlie/Chapter 4'])
@@ -156,6 +159,7 @@ describe('one folder for auto-import and for downloads', () => {
     const root = folder(), chapters = new SavedChapters(folder())
     for (const number of [1, 2]) pictures(join(root, 'Old Friend', `Chapter ${number}`))
     for (const number of [1, 2]) saved(join(root, 'Silver Bravo', `Chapter ${number}`), number)
+    chapters.add({ sourceId: 'hazelwood', workUrl: `${WORK}-d`, chapterUrl: `${WORK}-d/7`, folder: pictures(join(root, 'Silver Delta', 'Chapter 7')), joined: true })
     const at = importer(root, chapters)
     await at.look()
     expect(at.titles()).toEqual(['Old Friend'])
@@ -181,6 +185,7 @@ describe('one folder for auto-import and for downloads', () => {
     const root = folder(), chapters = new SavedChapters(folder())
     for (const number of [1, 2]) saved(join(root, 'Silver Bravo', `Chapter ${number}`), number)
     // Saved here at an earlier time, when this folder was the one for downloads.
+    chapters.add({ sourceId: 'hazelwood', workUrl: `${WORK}-d`, chapterUrl: `${WORK}-d/7`, folder: saved(join(root, 'Silver Delta', 'Chapter 7'), 7, `${WORK}-d`) })
     const at = importer(root, chapters, folder())
     await at.look()
     expect(at.titles()).toEqual(['Silver Bravo'])

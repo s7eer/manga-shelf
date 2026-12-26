@@ -70,7 +70,7 @@ describe('works that share their name', () => {
 
 describe('names as programs and people write them', () => {
   it.each([
-    ['Monster (1994)', 'Monster'], ['Berserk (1989)', 'Berserk'], ['Vagabond [EN]', 'Vagabond'], ['[TCB Scans] One Piece', 'One Piece'], ['One Piece (Digital Colored Comics)', 'One Piece'],
+    ['Monster (1994)', 'Monster'], ['Berserk (1989)', 'Berserk'], ['Vagabond [EN]', 'Vagabond'], ['[Lamp Scans] One Piece', 'One Piece'], ['One Piece (Digital Colored Comics)', 'One Piece'],
     ['Naruto v01-v72 (2003-2015) (Digital)', 'Naruto'], ['Bleach Vol. 1-74', 'Bleach'], ['Gantz (2000-2013) (Complete)', 'Gantz'], ['【漢化】Dorohedoro', 'Dorohedoro'], ['Kingdom c001-120', 'Kingdom'], ['ون بيس (مكتمل)', 'ون بيس'],
     // These belong to the name.
     ['[Oshi no Ko]', '[Oshi no Ko]'], ['20th Century Boys', '20th Century Boys'], ['Mob Psycho 100', 'Mob Psycho 100'], ['Steins;Gate (Boukan no Rebellion)', 'Steins;Gate (Boukan no Rebellion)'], ['86', '86'], ['(1994)', '(1994)'], ['K-On! (College)', 'K-On! (College)'], ['Zom 100', 'Zom 100']

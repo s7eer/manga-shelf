@@ -23,6 +23,8 @@ interface Props {
   /** Its drive is not connected: said instead of what the file did not do. */
   away: string | null
   onRetry(key: string): void
+  /** What the button for that says. */
+  tryAgain: string
   /** Go on with the chapter after one that cannot be read; null when there is none. */
   onSkip: ((key: string) => void) | null
   /** Where else a chapter that does not open can be read. */
@@ -31,7 +33,7 @@ interface Props {
 }
 
 /** One chapter in the column: its name, its text, and room for what is not drawn. */
-export const NovelChapter = memo(function NovelChapter({ item, drawn, heights, metrics, arabic, last, away, onRetry, onSkip, elsewhere, onPicture }: Props) {
+export const NovelChapter = memo(function NovelChapter({ item, drawn, heights, metrics, arabic, last, away, onRetry, tryAgain, onSkip, elsewhere, onPicture }: Props) {
   const { chapter, laid, error } = item
   if (!laid) {
     return (
@@ -42,7 +44,7 @@ export const NovelChapter = memo(function NovelChapter({ item, drawn, heights, m
             <p className="source-state-title">This chapter could not be opened</p>
             <p className="source-state-text">{away ? `${away} is not connected. Try again when it is.` : error}</p>
             <div className="reader-error-actions">
-              <button type="button" className="reader-control" onClick={() => onRetry(chapter.key)}>Try again</button>
+              <button type="button" className="reader-control" onClick={() => onRetry(chapter.key)}>{tryAgain}</button>
               {onSkip && <button type="button" className="reader-control" onClick={() => onSkip(chapter.key)}>Next chapter</button>}
               {elsewhere(chapter)}
             </div>

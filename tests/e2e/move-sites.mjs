@@ -1,12 +1,14 @@
 // The sites of move-work.mjs, played by a server on this computer. Every name is made up. A page is a drawing of its chapter
 // and its page ("24.4"), so a picture shows at once whether the right one came up.
+//   Hazelwood        /manga/<slug>/            the site a work is read on
 //   Harbour          /comic/<slug>/            has more chapters, with two pages of its translators at the end of each
 //   Lantern          /series/<slug>/           counts the prologue as chapter 1, and calls works by other names
 //   Quay, Mill       /novel/<slug>/, /tale/…   two sites of novels
 import { createServer } from 'node:http'
 import { drawPng } from './fixtures.mjs'
-import { READY_SITES } from './harness.mjs'
+import { HAZELWOOD } from './made-up-sites.mjs'
 
+export const OLD = HAZELWOOD.baseUrl
 export const HARBOUR = 'https://fake-site.com'
 export const LANTERN = 'https://second-fake-site.com'
 export const QUAY = 'https://third-fake-site.com'
@@ -15,9 +17,8 @@ const recipe = (works, novels = false) => ({ render: [], works: `${works}/*`, li
 /** For userData/sites.json: they stand there as if somebody had added them. */
 export const SITES = {
   version: 1,
-  // The ready-made sites would only be asked in vain.
-  hidden: READY_SITES,
   sites: [
+    HAZELWOOD,
     { id: 'custom:fake-site.com', name: 'Harbour — الميناء', baseUrl: HARBOUR, language: 'ar', recipe: recipe('comic') },
     { id: 'custom:second-fake-site.com', name: 'Lantern', baseUrl: LANTERN, language: 'en', recipe: recipe('series') },
     { id: 'custom:third-fake-site.com', name: 'Quay', baseUrl: QUAY, language: 'en', recipe: recipe('novel', true) },
@@ -61,7 +62,8 @@ const words = 'Alpha Bravo Charlie Delta Echo Foxtrot Golf Hotel'.split(' ')
 /** So that every catalog has enough works to be one. */
 const others = (names) => words.map((name) => ({ slug: `${names}-${name.toLowerCase()}`, title: `${names[0].toUpperCase()}${names.slice(1)} ${name}`, chapters: range(1, 3), pages: 6 }))
 
-export async function startSites() {
+/** `more`: hosts of a suite of its own, with what they answer: a page, data, or null for one that is not there. */
+export async function startSites(more = {}) {
   const old = [
     { slug: 'silver-road', title: 'Silver Road', chapters: [...range(1, 10), 10.5, ...range(11, 30)], pages: 8 },
     { slug: 'paper-moon', title: 'Paper Moon', chapters: range(1, 12), pages: 4, strip: 3600 },
@@ -110,30 +112,36 @@ export async function startSites() {
     if (novels) return html(`<h1>${work.title}</h1><div class="text">${story(number, site)}</div>`, site)
     return html(`<h1>${work.title}</h1><div>${range(1, work.pages).map((page) => `<p><img src="/scans/${site}/${slug}/${number}/${page}.png"></p>`).join('')}</div>`, site)
   }
-  function asq(url, method) {
+  /** Hazelwood, in the theme that most sites have. Its links are those of the address it is asked at. */
+  function themed(url, method) {
     const [, , slug, chapter] = url.pathname.split('/')
-    if (!slug) {
+    if (!slug || slug === 'page') {
       const query = url.searchParams.get('s')?.toLowerCase()
-      return old.filter((work) => !query || work.title.toLowerCase().includes(query)).map((work) => `<div class="post-title"><h3><a href="${OLD}/manga/${work.slug}/">${work.title}</a></h3></div>`).join('') || 'x'
+      return old.filter((work) => !query || work.title.toLowerCase().includes(query)).map((work) => `<div class="page-item-detail"><a href="${url.origin}/manga/${work.slug}/"><img src="${url.origin}/covers/manga/${work.slug}.png" alt="${work.title}"></a><div class="post-title"><h3><a href="${url.origin}/manga/${work.slug}/">${work.title}</a></h3></div></div>`).join('') || 'x'
     }
     const work = old.find((entry) => entry.slug === slug)
     if (!work || work.gone) return null
     if (url.pathname.endsWith('/ajax/chapters/')) {
       const page = Number(url.searchParams.get('t') ?? 1)
-      return method === 'POST' ? [...work.chapters].reverse().slice((page - 1) * 50, page * 50).map((number) => `<li class="wp-manga-chapter"><a href="${OLD}/manga/${slug}/${String(number).replace('.', '-')}/">${number}${number === 10.5 ? ' - استراحة' : ''}</a></li>`).join('') || 'x' : null
+      return method === 'POST' ? [...work.chapters].reverse().slice((page - 1) * 50, page * 50).map((number) => `<li class="wp-manga-chapter"><a href="${url.origin}/manga/${slug}/${String(number).replace('.', '-')}/">${number}${number === 10.5 ? ' - استراحة' : ''}</a></li>`).join('') || 'x' : null
     }
-    if (!chapter) return `<h1>${work.title}</h1><meta property="og:image" content="${OLD}/covers/manga/${slug}.png">`
-    return range(1, work.pages).map((page) => `<img class="wp-manga-chapter-img" src="${OLD}/scans/manga/${slug}/${chapter.replace('-', '.')}/${page}.png">`).join('')
+    if (!chapter) return `<body class="wp-manga-template-default"><h1>${work.title}</h1><meta property="og:image" content="${url.origin}/covers/manga/${slug}.png">`
+    return range(1, work.pages).map((page) => `<img class="wp-manga-chapter-img" src="${url.origin}/scans/manga/${slug}/${chapter.replace('-', '.')}/${page}.png">`).join('')
   }
 
   const server = createServer(async (request, response) => {
     const named = /^\/@([^/]+)(\/.*)$/.exec(request.url)
     const url = new URL(named?.[2] ?? request.url, named ? `https://${named[1]}` : HARBOUR)
     const parts = url.pathname.split('/')
+    const site = /(?:^|-)hazelwood\.example$/.test(named?.[1] ?? '') ? 'manga' : ['covers', 'scans'].includes(parts[1]) ? parts[2] : parts[1]
     sites.seen.push(`${site} ${url.pathname}${url.search}`)
-    if (sites.silent.has(site) || sites.silent.has('all')) return request.socket.destroy()
+    if (sites.silent.has(site) || sites.silent.has(url.hostname) || sites.silent.has('all')) return request.socket.destroy()
     if (sites.slow[site]) await new Promise((done) => setTimeout(done, sites.slow[site]))
     const send = (type, body, status = 200) => { response.writeHead(status, { 'content-type': type }); response.end(body) }
+    if (more[url.hostname] && !['covers', 'scans'].includes(parts[1])) {
+      const said = more[url.hostname](url)
+      return said === null ? send('text/html', 'gone', 404) : typeof said === 'string' ? send('text/html; charset=utf-8', said) : send('application/json', JSON.stringify(said))
+    }
     if (parts[1] === 'covers') {
       const index = [...parts[3]].reduce((sum, sign) => sum + sign.charCodeAt(0), 0)
       return send('image/png', drawn(url.pathname, () => cover([70 + (index % 5) * 30, 60 + (index % 7) * 18, 80 + (index % 3) * 45])))
@@ -149,7 +157,7 @@ export async function startSites() {
       const own = (site === 'comic' && !work.strip && page > 8) || page <= front
       return send('image/png', drawn(url.pathname, () => (work.strip ? strip(work, page, shown, tint) : own ? cover([90, 120, 130]) : numbered(550, 800, shown, page - front, tint))))
     }
-    const answer = site === 'manga' ? asq(url, request.method) : paths[site] ? plain(site, url) : url.pathname === '/' ? plain('comic', new URL('/comic/', HARBOUR)) : null
+    const answer = site === 'manga' ? themed(url, request.method) : paths[site] ? plain(site, url) : url.pathname === '/' ? plain('comic', new URL('/comic/', HARBOUR)) : null
     return answer === null ? send('text/html', 'gone', 404) : send('text/html; charset=utf-8', answer)
   })
   /** A piece of a long strip: a number every 1200 px, the same ones however it is cut. */

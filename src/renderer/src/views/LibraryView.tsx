@@ -9,16 +9,17 @@ import { Wall } from '../home/Wall'
 import { Welcome } from '../home/Welcome'
 import { LibraryShelf } from '../library/LibraryShelf'
 import { useLibrary } from '../state/library'
+import { isShelved } from '../../../shared/web-series'
 
 export function LibraryView({ onAdd }: { onAdd: () => void }) {
   const { library } = useLibrary()
   const resume = currentResume(library)
   const now = useNow()
-  const [home, size] = useHomeSize()
+  const [home, size] = useHomeSize(), isNew = !resume && !library.series.some(isShelved)
   return (
     <div className="home" ref={home} style={cssVars({ '--lead-h': `${size.lead.toFixed(1)}px` })}>
-      {resume ? <><Lead resume={resume} now={now} size={size} /><Wall lead={resume.series} now={now} /></> : <Welcome onAdd={onAdd} />}
-      <LibraryShelf onAdd={onAdd} now={now} width={size.page} />
+      {resume ? <><Lead resume={resume} now={now} size={size} /><Wall lead={resume.series} now={now} /></> : <Welcome onAdd={onAdd} isAlone={isNew} />}
+      {!isNew && <LibraryShelf onAdd={onAdd} now={now} width={size.page} />}
       <FollowingStrip />
     </div>
   )

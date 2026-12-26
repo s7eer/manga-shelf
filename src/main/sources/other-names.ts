@@ -1,11 +1,13 @@
 /**
  * What else a work is called, as its site prints it beside the name: "Attack on
  * Titan, SNK", "鬼滅の刃 (Japanese); 鬼灭之刃 (Chinese)". Only for finding a work: the
+ * same one is "Shingeki no Kyojin" on one site and "Attack on Titan" on another.
  */
 import { nameKey } from '../../shared/title-key'
 import { closest, findAll, firstText, type HtmlElement } from './html-tree'
 import { workData } from './work-data'
 
+/** No work needs more; some have sixty. */
 const MOST = 30
 const LONGEST = 200
 /** The words over the names, where they are part of the text. */
@@ -69,16 +71,21 @@ export function namesOnPage(root: HtmlElement, own: string): string[] {
   // The label stands in a box of its own, or right before the names.
   const line = label && closest(label.parent, (element) => firstText(element, 200).length > firstText(label, 60).length + 1)
   if (line) {
+    // Each in a row of its own needs nothing between them.
+    const rows = findAll(line, (element) => element.tag === 'li').filter((row) => !findAll(row, (element) => element.tag === 'li' || element === label).length)
+    if (rows.length > 1) return uniqueNames(rows.map((row) => firstText(row, LONGEST + 1)), own)
     const text = firstText(line, 6000).replace(firstText(label, 60), ' ')
     const names = splitNames(text, own)
     if (names.length) return names
   }
+  // `<h3>أسماء أخرى : <div>مملكة ; キングダム</div></h3>`: the names are in the heading itself.
   const both = findAll(root, (element) => /^h[1-6]$/.test(element.tag) && element.children.some((child) => typeof child !== 'string') && LABEL.test(typeof element.children[0] === 'string' ? element.children[0] : ''))[0]
   if (both) return splitNames(firstText(both, 6000), own)
   const marked = findAll(root, (element) => /(?:^|[_\s-])alt(?:ernative)?-?(?:titles?|names?)(?:$|\s)/i.test(element.attrs.class ?? '') || /^alternative (?:titles?|names?)$/i.test(element.attrs['aria-label'] ?? ''))[0] ?? underHeading(root)
   return marked ? splitNames(firstText(marked, 6000), own) : []
 }
 
+/** The second line of the heading: `<h1>Shingeki no Kyojin</h1><div class="text-secondary">Attack on Titan</div>`, or a small heading right behind it. */
 function underHeading(root: HtmlElement): HtmlElement | undefined {
   const heading = findAll(root, (element) => element.tag === 'h1')[0]
   const beside = heading?.parent?.children.filter((child): child is HtmlElement => typeof child !== 'string') ?? []

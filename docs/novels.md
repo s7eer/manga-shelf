@@ -18,6 +18,7 @@ A novel is a series whose chapters have `kind: 'text'` (`src/shared/novel.ts`). 
   the place itself as soon as the text arrives. Whoever scrolled or went elsewhere meanwhile is left alone. Going to a chapter that failed asks for it
   again; one above the page that failed is asked for again after 20 seconds at the earliest. What is saved until then is the last place in a chapter that opened.
 - A chapter of nothing but pictures counts them as its paragraphs (`laid.ts`), so it has a place and an end like any other.
+  A picture comes from a book, from a site, or stands in the text itself as a `data:` address (`isPictureInText`; the novels of some sites do that).
 - A chapter is cut into groups of 40 paragraphs (`laid.ts`). In long chapters only the groups near the window are drawn, the others are empty boxes of
   their height. A chapter whose end was on screen is saved at its last paragraph, so "Resume" goes on with the next one (`useKeepPlace.ts`).
 - The contents go by book file, by the volumes a site names (`Chapter.volume`), by a known split, or by hundreds (`contents.ts`).
@@ -58,9 +59,12 @@ A novel is a series whose chapters have `kind: 'text'` (`src/shared/novel.ts`). 
 - Kept in `userData/translations/novels`, one file for each chapter, with a mark of every original paragraph: when a site changes its text, the
   paragraphs that stayed keep their Arabic and only the others are asked for. The file goes by the place of the book. When the library knows a chapter
   in another file than before (moved, renamed, a longer edition, an Undo of these), its translation goes along (`shared/moved-texts.ts`, `state/carry-arabic.ts`).
+- Names are shown on the novel's page (`components/NamesBook.tsx`, the same one as for manga). A correction by
   hand stays, and chapters translated before are shown with it (`shared/respell.ts`). Short names are words as well: Hu is "هو", which is "he".
   `shared/name-places.ts` looks into the book itself: in a paragraph that does not say the name, such a word is left alone. The book holds 3,000 names; a
   request only carries those its part is about (`namesIn` in `names-to-send.ts`). When an answer writes one of them otherwise, it is corrected at the end of the
+  part (`src/main/novel/one-spelling.ts`). A novel and its manga have one book, also under two titles that share a name. Another title in Series settings takes the names along.
+- A chapter that does not open can be looked for on other novel sites, and the novel read there from then on.
 
 ## Reading aloud (`speaker.ts`, `useVoice.ts`, `useReadAloud.ts`)
 - The window's own `speechSynthesis`, sentence by sentence, in the language the paragraph is shown in. `speaker.ts` knows neither page nor browser and is tested alone.

@@ -6,9 +6,12 @@ import type { Mend, MendRequest, MendsOfChapter } from './mends'
 import type { TranslationSample, ChapterTranslation, PageArrival, TranslateReply, TranslateRequest, TranslationKey, TranslatorId, TranslatorStatus } from './translate'
 import type { AniListMetadata, AniListMore, AniListProgressInput, AniListQuery, AniListSearchResult, AniListStatus, AniListSyncState } from './anilist'
 import type { ComicVineStatus, CoverDownloadProgress, CoverDownloadResult, LookupResult, OnlineSearch, VolumeMapSource } from './online'
+import type { CoversOnSites, CoverWish, SharpCovers, SharpWish, SplitOnSite, SplitWish } from './volume-lists'
 import type { SourceApi, FollowedWork } from './sources'
 import type { SiteApi } from './sites'
 import type { AnimeApi } from './anime-stop'
+import type { SiteListApi } from './list-look'
+import type { SitesLeft } from './missing-sites'
 import type { BackupApi } from './backup'
 import type { CalendarApi } from './calendar/api'
 import type { FeedApi } from './feed'
@@ -261,6 +264,8 @@ export interface LoadResult {
   missingCovers: string[]
   /** A short, non-blocking notice such as "recovered from a backup". */
   notice?: string
+  /** Works come from sites that are not here, and nobody removed them: an earlier version had these of its own, or their list was damaged. Said once. */
+  sitesLeft?: SitesLeft
   /**
    * Set when no usable library exists. The renderer must show a blocking
    * screen and must not present an editable empty shelf.
@@ -562,7 +567,7 @@ export interface EnhanceCacheStats {
   capBytes: number
 }
 
-export interface MangaShelfApi extends SourceApi, SiteApi, CalendarApi, AnimeApi, FeedApi, BackupApi, TranslationFileApi, OpenedApi {
+export interface MangaShelfApi extends SourceApi, SiteApi, SiteListApi, CalendarApi, AnimeApi, FeedApi, BackupApi, TranslationFileApi, OpenedApi {
   /** One picker for all; the purpose only changes what stands above it. */
   pickFolder(purpose?: 'edition' | 'backups' | 'moved'): Promise<string | null>
   /** editions: configured edition folders to include in this scan (read-only). novel: the work is one already, so only books are looked for. */
@@ -694,12 +699,18 @@ export interface MangaShelfApi extends SourceApi, SiteApi, CalendarApi, AnimeApi
   downloadCovers(jobId: string, volumeId: number, seriesPrefix: string, volumes: number[]): Promise<LookupResult<CoverDownloadResult>>
   cancelDownload(jobId: string): void
   onDownloadProgress(listener: (progress: CoverDownloadProgress) => void): () => void
+  /** Small copies of covers that came from a site, swapped for the full pictures. */
+  sharpenCovers(wish: SharpWish): Promise<LookupResult<SharpCovers>>
   /**
-   * lists only volume 1). The covers are stored and returned, nothing is applied.
+   * Covers for volumes that have none yet, from those of one's own sites that have some: ComicVine
+   * often lists only volume 1. They are stored and returned, nothing is applied.
    */
+  findMissingCovers(wish: CoverWish): Promise<LookupResult<CoversOnSites>>
   /**
+   * Which chapters are in which volume, as one of one's own sites says it, checked against the
    * folder's chapters. Nothing is applied; null means no trustworthy answer.
    */
+  findVolumeSplit(wish: SplitWish): Promise<LookupResult<SplitOnSite | null>>
 
   /* AniList: metadata needs no account; progress sync uses an optional token. */
   /** Weekly-cached metadata lookup; match is null when the reader should choose an entry. */

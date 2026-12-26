@@ -45,7 +45,7 @@ const NO_NAMES: readonly string[] = []
 
 export function OtherSites({ sourceId, url, title, names = NO_NAMES, chapter, novel = false, small = false, gone = false, start = false, onLook, wanted }: Props) {
   const { library } = useLibrary()
-  const { sources } = useSourceList()
+  const { sources, loading } = useSourceList()
   const { navigate } = useNav()
   const openWebChapter = useOpenWebChapter()
   const [target, setTarget] = useState<MoveTarget | null>(null)
@@ -65,7 +65,7 @@ export function OtherSites({ sourceId, url, title, names = NO_NAMES, chapter, no
     started.current = true
     look()
   }, [start, fit, look])
-  if (sources.length > 0 && !fit.length) return null
+  if (!loading && !fit.length) return null
   if (state === 'idle') {
     return <button type="button" className={`reader-control${small ? ' small' : ''}`} data-testid="other-sites" onClick={() => { onLook?.(); look() }}>{chapter === null ? 'Find on other sites' : `Find chapter ${chapter} on another site`}</button>
   }

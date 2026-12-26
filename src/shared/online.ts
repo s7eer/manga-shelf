@@ -54,7 +54,12 @@ export interface IssueCover {
   imageUrl: string
 }
 
-/** Where a series' chapter-to-volume split came from. */
+/** Where a series' chapter-to-volume split came from: the table of the app, Wikipedia, one of one's own sites, or somebody typed it. */
+export const VOLUME_MAP_SOURCES = ['known', 'wikipedia', 'site', 'manual'] as const
+export type VolumeMapSource = (typeof VOLUME_MAP_SOURCES)[number]
+export const isVolumeMapSource = (value: unknown): value is VolumeMapSource => VOLUME_MAP_SOURCES.includes(value as VolumeMapSource)
+/** Read from a library: a word this version does not know is the name of a site, from a version that had some of its own. */
+export const readVolumeMapSource = (raw: unknown): VolumeMapSource | undefined => (isVolumeMapSource(raw) ? raw : typeof raw === 'string' && raw ? 'site' : undefined)
 
 export interface VolumeSplitFound {
   /** Whole chapters per volume. */
@@ -99,7 +104,7 @@ const MESSAGES: Record<LookupErrorCode, string> = {
   'no-key': 'Covers need a free ComicVine key. You can add one in Settings.',
   'rate-limited': 'The website asked us to slow down. Wait a few minutes and try again.',
   'not-found': 'Nothing was found online for this title. Try a shorter or English title.',
-  'no-site': 'This site is not among your sites. Add it in Sites, and its works open again.',
+  'no-site': 'This site is not among your sites. Add it, and its works open again.',
   server: 'The website had a problem answering. Try again later.',
   cancelled: 'Cancelled — nothing was changed.',
   'no-secure-storage': "This computer can't store the key securely, so it was not saved.",
@@ -145,7 +150,7 @@ const HOW_MADE = /^(?:completed?|ongoing|finished|omnibus|batch|scanlations?|fan
 const RANGE_BEHIND = /\s+(?:v(?:ol(?:ume)?s?)?|ch?(?:apters?|ap)?)\.?\s?\d+(?:\.\d+)?(?:\s?[-–~+]\s?(?:v|ch?)?\.?\d+(?:\.\d+)?)?$/i
 
 /**
- * A title without what programs and people write around it: "[TCB Scans] One Piece", "Monster (1994)", "Vagabond [EN]",
+ * A title without what programs and people write around it: "[Lamp Scans] One Piece", "Monster (1994)", "Vagabond [EN]",
  * "Naruto v01-v72 (2003-2015) (Digital)". Nobody online knows a work by such a name. What stands in round brackets can
  * belong to the title, so there only words are taken off that say how a folder was made. "[Oshi no Ko]" is a name.
  */

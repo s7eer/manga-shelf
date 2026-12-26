@@ -61,7 +61,11 @@ const weightOf = (slot: Slot): number => (slot.kind === 'line' ? 0 : slot.kind =
 /** How many strips the first row of a page takes before it goes on past the edge of the window. */
 export const inFirstRow = (room: Room): number => clamp(4, Math.round(room.wide / 190), 8)
 
-export interface PlacedSlot { slot: Slot; wide: number; leads: boolean }
+export interface PlacedSlot {
+  slot: Slot; wide: number; leads: boolean
+  /** How wide the name over it may be: up to the next one in its row, or to the red line. Without this nothing is in its way. */
+  room?: number
+}
 export interface RowPlan {
   high: number
   /** The size of its digits. */
@@ -80,7 +84,11 @@ export function rowPlan(slots: readonly Slot[], room: Room, size: StripSize): Ro
   const fixed = sum(slots.map(lineOf)) + GAP * Math.max(0, slots.length - 1), units = sum(slots.map(weightOf))
   const free = (room.wide - slip - fixed) / Math.max(1, units), long = size === 'tall' && free < least
   const unit = long ? LONG : clamp(1, free, least * 2)
-  const places = slots.map((slot) => ({ slot, wide: lineOf(slot) || unit * weightOf(slot), leads: weightOf(slot) >= LEADS }))
+  const places = slots.map((slot): PlacedSlot => ({ slot, wide: lineOf(slot) || unit * weightOf(slot), leads: weightOf(slot) >= LEADS }))
+  places.forEach((place, at) => {
+    const next = place.slot.over ? places.findIndex(({ slot }, i) => i > at && (!!slot.over || slot.kind === 'line')) : -1
+    if (next > 0) place.room = sum(places.slice(at, next).map(({ wide }) => wide + GAP)) - GAP / 2
+  })
   const strips = places.filter(({ slot }) => slot.kind !== 'line')
   return { high, digits: digitsOf(high, Math.min(...strips.map(({ wide }) => wide), least * 2)), places, long, wide: sum(places.map(({ wide }) => wide)) + GAP * Math.max(0, slots.length - 1) + slip }
 }

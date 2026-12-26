@@ -13,6 +13,7 @@ import type { SourceChapter } from '../../shared/sources'
 import { writeFlushed } from '../flushed'
 import { isWholePicture, PICTURE_TYPES, pictureKind } from '../picture-kind'
 import type { KeptList } from '../sources/base'
+import { hasUncertainLock, markUncertainLock } from '../sources/structure'
 import { withoutFalseHeadings } from './headings'
 import { withoutWalls } from './walls'
 
@@ -198,10 +199,13 @@ export class SiteTexts {
     if (!isObject(raw) || !Array.isArray(raw.chapters)) return null
     const chapters = raw.chapters.flatMap((item): SourceChapter[] => {
       if (!isObject(item) || typeof item.url !== 'string' || !/^https?:\/\//i.test(item.url) || typeof item.title !== 'string') return []
-      return [{
+      const chapter: SourceChapter = {
         url: item.url, title: item.title, number: typeof item.number === 'number' && Number.isFinite(item.number) ? item.number : null,
-        dateText: typeof item.dateText === 'string' ? item.dateText : null, ...(typeof item.volume === 'string' ? { volume: item.volume } : {})
-      }]
+        dateText: typeof item.dateText === 'string' ? item.dateText : null, ...(typeof item.volume === 'string' ? { volume: item.volume } : {}),
+        ...(item.locked === true ? { locked: true as const } : {}), ...(typeof item.language === 'string' ? { language: item.language } : {})
+      }
+      if (item.unsure === true) markUncertainLock(chapter)
+      return [chapter]
     })
     return chapters.length ? {
       chapters, total: typeof raw.total === 'number' && Number.isInteger(raw.total) ? raw.total : chapters.length,
@@ -210,6 +214,6 @@ export class SiteTexts {
   }
 
   keepList(workUrl: string, list: KeptList): Promise<void> {
-    return this.lists.try(workUrl, { version: 1, ...list })
+    return this.lists.try(workUrl, { version: 1, ...list, chapters: list.chapters.map((chapter) => (hasUncertainLock(chapter) ? { ...chapter, unsure: true } : chapter)) })
   }
 }

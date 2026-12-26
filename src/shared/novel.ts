@@ -1,3 +1,4 @@
+import { inArabicLetters } from './arabic-letters'
 import type { SourceId } from './sources'
 import type { TranslatorId, KnownName } from './translate'
 import type { Chapter, Series } from './types'
@@ -169,6 +170,8 @@ const textRecord = (value: unknown, key: RegExp, most: number): Record<string, s
   Object.fromEntries(Object.entries(value && typeof value === 'object' && !Array.isArray(value) ? value : {})
     .filter((entry): entry is [string, string] => key.test(entry[0]) && typeof entry[1] === 'string' && entry[1] !== '' && entry[1].length <= most))
 
+const inLetters = (texts: Record<string, string>): Record<string, string> => Object.fromEntries(Object.entries(texts).map(([key, text]) => [key, inArabicLetters(text)]))
+
 /** A kept translation, checked. Null when it is not one. */
 export function readNovelTranslation(value: unknown): NovelTranslation | null {
   const raw = value as Partial<NovelTranslation> | null
@@ -178,8 +181,8 @@ export function readNovelTranslation(value: unknown): NovelTranslation | null {
   return {
     version: 1,
     count: raw.count!,
-    paragraphs: numbered(textRecord(raw.paragraphs, /^\d{1,5}$/, NOVEL_LIMITS.blockChars * 2)),
+    paragraphs: inLetters(numbered(textRecord(raw.paragraphs, /^\d{1,5}$/, NOVEL_LIMITS.blockChars * 2))),
     marks: numbered(textRecord(raw.marks, /^\d{1,5}$/, 20)),
-    names: textRecord(raw.names, /^.{1,60}$/, 60)
+    names: inLetters(textRecord(raw.names, /^.{1,60}$/, 60))
   }
 }

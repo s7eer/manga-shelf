@@ -5,12 +5,14 @@ import { join, resolve } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { AniListClient, AniListService } from '../src/main/anilist'
 import { CoverStore } from '../src/main/covers'
+import { VolumeLookup } from '../src/main/volume-lookup'
 import { parseAniListSearchBody, scoreAniListCandidate } from '../src/shared/anilist'
 import { latinPart, searchWords } from '../src/shared/names-online'
 import { normalizeTitle } from '../src/shared/online'
 import { lookupTitle } from '../src/shared/web-series'
+import { knowingSite } from './knowing-site'
 
-const PNG = readFileSync(resolve(import.meta.dirname, 'fixtures/lookup/images/re-01.png'))
+const PNG = new Uint8Array(readFileSync(resolve(import.meta.dirname, 'fixtures/lookup/images/re-01.png')))
 const temps: string[] = []
 const tempDir = (): string => { const dir = mkdtempSync(join(tmpdir(), 'manga-letters-')); temps.push(dir); return dir }
 afterEach(() => { for (const dir of temps.splice(0)) rmSync(dir, { recursive: true, force: true }) })
@@ -36,24 +38,21 @@ function aniList(directory: string, asked: string[], latinName?: (title: string)
   })
 }
 
-const dex = {
-  result: 'ok',
+/** What a site that knows every name answers for "هجوم العمالقة": the work, and a book beside it whose name only begins alike. */
+const titans = {
   data: [
-    { id: 'bbbbbbbb-1111-2222-3333-444444444444', type: 'manga', attributes: { title: { en: 'Before the Fall' }, altTitles: [{ ar: 'هجوم العمالقة: قبل السقوط' }], links: { al: '77777' }, year: 2013, originalLanguage: 'ja' } },
-    { id: 'aaaaaaaa-1111-2222-3333-444444444444', type: 'manga', attributes: { title: { 'ja-ro': 'Shingeki no Kyojin' }, altTitles: [{ ja: '進撃の巨人' }, ...Array.from({ length: 24 }, (_, n) => ({ xx: `Name ${n}` })), { en: 'Attack on Titan' }, { ar: 'هجوم العمالقة' }, { ar: 'العملاق المهاجم' }], links: { al: '53390' }, year: 2009, originalLanguage: 'ja' } }
+    { id: 'bbbbbbbb-1111', attributes: { title: { en: 'Before the Fall' }, altTitles: [{ ar: 'هجوم العمالقة: قبل السقوط' }], numbers: { aniList: '77777' }, year: 2013, originalLanguage: 'ja' } },
+    { id: 'aaaaaaaa-1111', attributes: { title: { 'ja-ro': 'Shingeki no Kyojin' }, altTitles: [{ ja: '進撃の巨人' }, ...Array.from({ length: 24 }, (_, n) => ({ xx: `Name ${n}` })), { en: 'Attack on Titan' }, { ar: 'هجوم العمالقة' }, { ar: 'العملاق المهاجم' }], numbers: { aniList: '53390' }, year: 2009, originalLanguage: 'ja' } }
   ]
 }
-    directory, covers: new CoverStore(join(directory, 'covers')),
-      minIntervalMs: 0, sleep: async () => {},
-      fetch: async (url) => {
-        const target = new URL(url)
-        asked.push(target.pathname === '/manga' ? `search ${target.searchParams.get('title')}` : target.pathname)
-        if (target.pathname === '/manga') return json(/عمالق/.test(target.searchParams.get('title') ?? '') ? dex : { result: 'ok', data: [] })
-        if (target.pathname === '/cover') return json({ result: 'ok', total: 1, data: [{ attributes: { volume: '1', locale: 'ja', fileName: 'v1.png' } }] })
-        return target.pathname.startsWith('/covers/') ? new Response(PNG) : json({ result: 'ok', volumes: {} })
-      }
-    })
+function knowing(): { lookup: VolumeLookup; searches: () => string[] } {
+  const directory = tempDir(), asked: string[] = []
+  const { library } = knowingSite(({ pathname, searchParams }) => {
+    const title = searchParams.get('title')
+    if (title !== null) { asked.push(title); return /عمالق/.test(title) ? titans : { data: [] } }
+    return pathname === '/covers' ? { total: 1, data: [{ attributes: { volume: '1', locale: 'ja', fileName: 'v1.png' } }] } : PNG
   })
+  return { lookup: new VolumeLookup({ directory, covers: new CoverStore(join(directory, 'covers')), sites: () => [library] }), searches: () => asked }
 }
 
 describe('a name in other letters', () => {
@@ -65,6 +64,7 @@ describe('a name in other letters', () => {
   })
   it.each([
     // What people really write around a name: teams, sites, the kind, the chapter.
+    ['[Lamp Scans] ون بيس', null, 'ون بيس'], ['ون بيس hazelwood', null, 'ون بيس'], ['مانجا ون بيس', null, 'ون بيس'], ['هجوم العمالقة الفصل 12', null, 'هجوم العمالقة'],
     ['هنتر x هنتر', null, 'هنتر x هنتر'], ['جوجو الجزء 7', null, 'جوجو الجزء 7'], ['الفصل', null, 'الفصل'],
     ['One Piece مترجم', 'One Piece', 'One Piece'], ['هجوم العمالقة (Attack on Titan) (2009)', 'Attack on Titan', 'هجوم العمالقة Attack on Titan'],
     ['برسيرك | Berserk', 'Berserk', 'برسيرك | Berserk'], ['أوشي نو كو [Oshi no Ko]', 'Oshi no Ko', 'أوشي نو كو Oshi no Ko'], ['Dr. Stone', 'Dr. Stone', 'Dr. Stone'], ['86', null, '86']
@@ -93,17 +93,27 @@ describe('AniList and two works with Arabic names', () => {
 })
 
 describe('a work that nobody at AniList calls by its Arabic name', () => {
-    expect(await service.latinName('هجوم العمالقة')).toEqual({ title: 'Attack on Titan', anilistId: 53390 })
-    expect(await service.latinName('هجوم العمالقه')).toEqual({ title: 'Attack on Titan', anilistId: 53390 })
-    expect(await service.latinName('ون بيس')).toBeNull()
-    expect(asked).toEqual(['search هجوم العمالقة', 'search ون بيس'])
+  it('is known at a site that has every name, by exactly that one', async () => {
+    const { lookup, searches } = knowing()
+    expect(await lookup.latinName('هجوم العمالقة')).toEqual({ title: 'Attack on Titan', anilistId: 53390 })
+    expect(await lookup.latinName('هجوم العمالقه')).toEqual({ title: 'Attack on Titan', anilistId: 53390 })
+    expect(await lookup.latinName('ون بيس')).toBeNull()
+    expect(searches()).toEqual(['هجوم العمالقة', 'ون بيس'])
   })
   it('gets its covers there without another question for its name', async () => {
-    await service.latinName('هجوم العمالقة')
-    const filled = await service.fillMissingCovers({ seriesId: 'one', title: 'هجوم العمالقة', volumes: [1] })
-    expect(filled.ok && [filled.value.mangaTitle, Object.keys(filled.value.covers)]).toEqual(['Shingeki no Kyojin', ['1']])
-    expect(asked.filter((line) => line.startsWith('search'))).toHaveLength(1)
+    const { lookup, searches } = knowing()
+    await lookup.latinName('هجوم العمالقة')
+    const filled = await lookup.fillMissingCovers({ seriesId: 'one', title: 'هجوم العمالقة', volumes: [1] })
+    expect(filled.ok && Object.keys(filled.value.covers)).toEqual(['1'])
+    expect(searches()).toHaveLength(1)
   })
+  it('is known nowhere without such a site', async () => {
+    const directory = tempDir()
+    expect(await new VolumeLookup({ directory, sites: () => [] }).latinName('هجوم العمالقة')).toBeNull()
+    const { library } = knowingSite(() => titans, {}, { everyName: undefined })
+    expect(await new VolumeLookup({ directory, sites: () => [library] }).latinName('هجوم العمالقة')).toBeNull()
+  })
+  it('is found at AniList by the entry such a site names, or by its Latin name', async () => {
     const asked: string[] = []
     const byId = aniList(tempDir(), asked, async () => ({ title: 'Attack on Titan', anilistId: 53390 }))
     const found = await byId.lookup({ title: 'هجوم العمالقة' })

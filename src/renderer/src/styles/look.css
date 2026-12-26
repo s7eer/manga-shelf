@@ -19,6 +19,10 @@
 [data-ground="light"] .is-flipped .pic-art::after { inset-inline: 0 var(--e); border-inline: 0 solid var(--wash-strong); border-inline-end-width: 1px; transform-origin: 0 0; }
 [data-ground="light"] .has-no-number .pic-art::after, [data-ground="light"] .tile:is(:hover, :focus-visible) .pic-art::after { content: none; }
 
+/* A drawing in ink has white up to its edge, and the step of a check that is under way fills with shade. */
+[data-ground="light"] .drawn-art::before { content: ''; position: absolute; z-index: 1; inset: 0; border-inline: 1px solid var(--wash-strong); pointer-events: none; }
+[data-ground="light"] .drawn.is-now .drawn-art::after { background: linear-gradient(var(--clear), var(--wash-strong)); }
+
 /* A white panel over a white page. */
 [data-ground="light"] :is(.reader-box, .reader-bottom, .reader-tools, .chapter-panel, .all-pages, .slider-card, .translate-note, .novel-find) { outline: 1px solid var(--edge); }
 

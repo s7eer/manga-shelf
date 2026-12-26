@@ -1,6 +1,7 @@
 /**
  * What the page of a work tells search engines about it (schema.org): its name, its
  * other names, its story. The same data has the site itself and its menus, which are
+ * left out: "Paper Moon Manga" is the other name of a site and not of its works.
  */
 import { byTag, type HtmlElement } from './html-tree'
 

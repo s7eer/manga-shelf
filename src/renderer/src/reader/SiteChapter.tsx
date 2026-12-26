@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, type ReactNode } from 'react'
 import type { SourceId } from '../../../shared/sources'
 import type { StripAnime } from '../anime/anime-marks'
 import type { PageSize } from '../pdf/renderer'
-import { triedAgain } from '../state/site-moves'
+import { useSecondTry } from '../sites/missing'
 import { TranslatedLayer } from '../translate/TranslatedLayer'
 import { translationStore } from '../translate/store'
 import type { StripSlot } from './ChapterStrip'
@@ -34,7 +34,7 @@ interface Props {
 /** A chapter from a site in the strip. Its pictures say how large they are only when they arrive. */
 export function SiteChapter({ slot, sourceId, work, label, elsewhere, anime, rtl, onSizes, picture }: Props) {
   const { id: chapterUrl, report, near, box } = slot
-  const { images, error: trouble, isText, retry } = useWebChapter(sourceId, chapterUrl)
+  const { images, error: trouble, isText, retry } = useWebChapter(sourceId, chapterUrl), again = useSecondTry(sourceId, retry)
   // The reader around it goes over to the one for novels.
   const error = isText ? null : trouble
   const { tick, sizeOf, certain, learn, prefetch } = useWebPageSizes(images, false)
@@ -68,7 +68,7 @@ export function SiteChapter({ slot, sourceId, work, label, elsewhere, anime, rtl
   }, [images, first, from, to, until, prefetch])
 
   return (
-    <StripChapterFrame slot={slot} label={label} error={error} onRetry={() => { triedAgain(); retry() }} elsewhere={elsewhere} anime={anime} rtl={rtl}>
+    <StripChapterFrame slot={slot} label={label} error={error} onRetry={again.run} tryAgain={again.label} elsewhere={elsewhere} anime={anime} rtl={rtl}>
       {(page) => images && reader && (
         <>
           {picture(chapterUrl, page, images[page - 1], learn)}

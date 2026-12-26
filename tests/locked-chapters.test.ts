@@ -1,6 +1,6 @@
 /**
  * Chapters a site sells, or opens for everybody some weeks later: they are not told as new, nobody is led into
- * them, and on the day they open they are news. The rows are those of the real sites, December 2026.
+ * them, and on the day they open they are news. Every site in here is made up.
  */
 import { describe, expect, it } from 'vitest'
 import { AddedSiteConnector } from '../src/main/sources/added-site'
@@ -9,6 +9,7 @@ import { endsLocked, neighbour, unlocked } from '../src/shared/chapter-order'
 import { lookedAt, newSince, seenMarks, settleByList } from '../src/shared/new-chapters'
 import type { SourceChapter } from '../src/shared/sources'
 import { mergeWebChapters, webChapters } from '../src/shared/web-series'
+import { madeUpSite } from './made-up-site'
 
 const NOW = Date.parse('2026-12-24T15:00:00Z')
 const HOUR = 3_600_000
@@ -25,6 +26,7 @@ describe('a locked chapter', () => {
     expect(numbers(newSince(list(66, 0), before, 0, NOW))).toEqual([61, 62, 63, 64, 65, 66])
   })
   it('that version 1.9.5 had marked as seen is news as well when it opens', () => {
+    const followed = { sourceId: 'lotus' as const, url: 'https://site.test/w', title: 'W', thumbnail: null, followedAt: 1, seen: seenMarks(list(65, 0)) }
     const after = lookedAt(followed, { url: followed.url, seen: seenMarks(list(65, 5)) }, NOW)
     expect(numbers(newSince(list(65, 4), after.seen, 0, NOW))).toEqual([61])
   })
@@ -55,26 +57,28 @@ describe('a locked chapter', () => {
   })
 })
 
-  const html = `<html><body><script>($R=>$R[0]={post:$R[55]={id:1810,slug:"silver-road",postTitle:"Silver Road",isNovel:!1,seriesType:"MANHWA",seriesStatus:"ONGOING"},initialChapters:$R[70]=[${[
+describe('a site that says it in the data of its pages', () => {
+  const object = (number: number, more: string): string => `$R[${70 + number}]={id:${number},slug:"chapter-${number}",number:${number},title:"",chapterStatus:"PUBLIC",featuredImage:"https://storage.lotus.example/upload/series/the-return-of-the-namgoong-clans-granddaughter/chapter-featured/145224-5344c0c8-edef-4f5b-814b-6d9d8ebfd3b1.webp",createdAt:"2026-11-0${number}T09:13:00.553Z",updatedAt:"2026-11-18T09:13:00.553Z",${more},likesCount:2,hasSale:!1}`
+  const html = `<html><body><script>$_TSR.router=($R=>$R[0]={post:$R[55]={id:1810,slug:"silver-road",postTitle:"Silver Road",isNovel:!1,seriesType:"MANHWA",seriesStatus:"ONGOING"},initialChapters:$R[70]=[${[
     object(3, 'becameFreeAt:null,isPermanentlyLocked:!0,price:50,isLockedByCoins:!0,isShortLinkLocked:!1,isLocked:!0'),
     object(2, 'becameFreeAt:"2026-12-20T18:17:20.120Z",isPermanentlyLocked:!1,price:0,isLockedByCoins:!1,isShortLinkLocked:!1,isLocked:!1'),
     object(1, 'becameFreeAt:null,isPermanentlyLocked:!1,price:0,isLockedByCoins:!1,isShortLinkLocked:!1,isLocked:!1')
   ].join(',')}]})</script></body></html>`
-  const site = (body: string) => new AzoraConnector({ fetch: async () => new Response(body), minIntervalMs: 0, backoffMs: 0, now: () => NOW })
+  const site = (body: string) => madeUpSite('lotus.example', { works: 'series/*', list: '/series?page={n}' }, async () => new Response(body), { id: 'lotus', now: () => NOW })
 
   it('says which chapters are locked, and dates one by the day it opened for everybody', async () => {
+    const { chapters } = await site(html).details('https://lotus.example/series/silver-road')
     expect(chapters.map(({ number, locked, dateText }) => [number, locked, dateText])).toEqual([[3, true, '2026-11-03T09:13:00.553Z'], [2, undefined, '2026-12-20T18:17:20.120Z'], [1, undefined, '2026-11-01T09:13:00.553Z']])
   })
   it('its list settles no work that has locked chapters: when one opens, the list does not say so', async () => {
-    const post = (slug: string, chapters: { number: number; isLocked: boolean; createdAt: string }[]) => ({ slug, postTitle: slug, isNovel: false, seriesType: 'MANHWA', chapters })
-    const posts = [
-      post('sells', [{ number: 65, isLocked: true, createdAt: '2026-12-20T10:00:00Z' }, { number: 60, isLocked: false, createdAt: '2026-11-04T10:00:00Z' }]),
-      ...['a', 'b', 'c', 'd', 'e'].map((slug) => post(slug, [{ number: 9, isLocked: false, createdAt: '2026-12-20T10:00:00Z' }]))
-    ]
-    const { items } = await site(JSON.stringify({ posts, totalCount: 6 })).newest()
+    const row = (number: number, isLocked: boolean, createdAt: string): string => `{number:${number},isLocked:!${isLocked ? 0 : 1},createdAt:"${createdAt}"}`
+    const post = (slug: string, ...chapters: string[]): string => `{id:1,slug:"${slug}",postTitle:"${slug}",isNovel:!1,seriesType:"MANHWA",chapters:[${chapters.join(',')}]}`
+    const posts = [post('sells', row(65, true, '2026-12-20T10:00:00Z'), row(60, false, '2026-11-04T10:00:00Z')), ...['a1', 'b2', 'c3', 'd4', 'e5'].map((slug) => post(slug, row(9, false, '2026-12-20T10:00:00Z')))]
+    const { items } = await site(`<html><body><script>$_TSR.router=($R=>$R[0]={initialPosts:[${posts.join(',')}]})($R["tsr"])</script></body></html>`).newest()
     expect(items[0]).toMatchObject({ latestAt: Date.parse('2026-11-04T10:00:00Z'), latestBy: NOW })
-    const { quiet, ask } = settleByList([work('sells'), work('a')], items)
-    expect([quiet, ask].map((works) => works.map(({ url }) => url.split('/').pop()))).toEqual([['a'], ['sells']])
+    const work = (slug: string) => ({ sourceId: 'lotus' as const, url: `https://lotus.example/series/${slug}`, checkedAt: NOW - 6 * HOUR, completed: false, touchedAt: NOW })
+    const { quiet, ask } = settleByList([work('sells'), work('a1')], items)
+    expect([quiet, ask].map((works) => works.map(({ url }) => url.split('/').pop()))).toEqual([['a1'], ['sells']])
   })
 })
 
@@ -85,12 +89,14 @@ describe('any other site', () => {
     <div class="ch-toggle-area"><button><i class="fas fa-eye"></i></button></div></div>`
   const read = (rows: string) => findChapters(`<h1>Silver Road</h1><div class="list">${rows}</div>`, 'https://a.com/manga/silver-road/').map(({ number, locked }) => [number, locked === true])
 
+  it('can put a lock on the rows it sells', () => {
     expect(read(row(5, 'locked') + row(4, 'locked') + row(3, 'free') + row(2, 'free') + row(1, 'free'))).toEqual([[5, true], [4, true], [3, false], [2, false], [1, false]])
   })
   it('a lock beside the link counts too, one that stands open does not', () => {
     const item = (number: number, icon: string): string => `<li><i class="${icon}"></i><a href="/manga/silver-road/chapter-${number}/">Chapter ${number}</a></li>`
     expect(read(`<ul>${item(3, 'fa fa-lock')}${item(2, 'fa fa-lock-open')}${item(1, 'fa fa-unlock')}</ul>`)).toEqual([[3, true], [2, false], [1, false]])
   })
+  it('can give a chapter it sells no link at all: only the button for the newest one leads to it', () => {
     const card = (number: number, closed: boolean, name = ''): string => `<div class="chapter-card" data-number="${number}">${closed ? '<div class="chapter-link" data-bs-toggle="modal" data-bs-target="#buyModel">' : `<a class="chapter-link" href="/series/night-watch/${number}">`}
       <div class="chapter-image-container"><img src="/c/${number}.png" alt="الفصل ${number}"><div class="chapter-status"><span class="status-badge unread"><i class="fas fa-eye-slash"></i></span>${closed ? '<span class="status-badge locked"><i class="fa fa-lock"></i></span>' : ''}</div></div>
       <div class="chapter-info"><div class="chapter-number">الفصل ${number}</div><div class="chapter-title">${name || `الفصل رقم ${number}`}</div><div class="chapter-date"><span>${20 - number} days ago</span></div></div>${closed ? '</div>' : '</a>'}</div>`
@@ -102,6 +108,7 @@ describe('any other site', () => {
       [11, 'Chapter 11', true, '11', '9 days ago']
     ])
   })
+  it('can name a price in the row of a chapter it sells, and no address', () => {
     const item = (number: number, price = ''): string => `<li data-num="${number}"><a ${price ? `data-bs-toggle="modal" data-bs-target="#lockedChapterModal" data-coin="${price}"` : `href="https://a.com/silver-road-chapter-${number}/"`}><div class="chbox"><span class="chapternum"> Chapter ${number}</span><span class="chapterdate">December ${number}, 2026</span>${price ? `<span class="text-gold"><svg></svg> ${price}</span>` : ''}</div></a></li>`
     const html = `<h1>Silver Road</h1><div class="lastend"><a href="https://a.com/silver-road-chapter-21/"><span>New Chapter</span><span class="epcur">Chapter 21</span></a></div><ul>${item(21, '50')}${item(20, '50')}${item(19)}${item(18)}${item(17)}</ul>`
     expect(findChapters(html, 'https://a.com/comics/silver-road/').map(({ number, locked, url, dateText }) => [number, locked === true, url, dateText])).toEqual([
@@ -124,6 +131,7 @@ describe('any other site', () => {
     const site = new AddedSiteConnector({ id: 'custom:a.com', name: 'A', baseUrl: 'https://a.com', language: 'ar', recipe: { render: [], works: 'series/*', list: null, search: null } }, { fetch: async (url) => new Response(answers[url.replace('https://a.com', '')]), minIntervalMs: 0, maxRetries: 0, backoffMs: 0 })
     const { chapters } = await site.details('https://a.com/series/night-watch')
     expect(chapters.map(({ number, locked }) => [number, locked === true])).toEqual([[4, true], [3, true], [2, false], [1, false]])
+    // Some send whoever asks for it back to the work: the small pictures there are no pages.
     await expect(site.chapterPages('https://a.com/series/night-watch/4')).rejects.toMatchObject({ code: 'locked' })
     await expect(site.chapterPages('https://a.com/series/night-watch/3')).rejects.toMatchObject({ code: 'locked' })
     answers['/series/night-watch/4'] = chapter

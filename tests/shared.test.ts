@@ -75,6 +75,7 @@ describe('files that are whole volumes', () => {
     const names = ['Berserk v03 (Digital).cbz', 'Berserk v04.cbr', 'Berserk v10.cbz']
     expect(shelf(names)).toEqual(['3: Volume 3', '4: Volume 4', '10: Volume 10'])
     // A split found online counts chapters: it says nothing here. One the reader typed is theirs.
+    expect(shelf(names, { volumeMap: [2, 5], volumeMapSource: 'inkwell' })).toEqual(['3: Volume 3', '4: Volume 4', '10: Volume 10'])
     expect(shelf(names, { volumeMap: [2, 5], volumeMapSource: 'manual' })).toEqual(['1: Volume 3, Volume 4', '2: Volume 10'])
     expect(chapterRangeLabel(seriesVolumes({ chapters: toChapters(names) })[0])).toBe('The whole volume')
   })

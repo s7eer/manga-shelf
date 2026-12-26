@@ -115,6 +115,7 @@ async function world(name, library, steps, extra = {}) {
 const old = onOld('silver-road')
 const harbour = onSite(HARBOUR, 'comic', 'silver-road')
 const lantern = onSite(LANTERN, 'series', 'gin-no-michi')
+const silverRoad = (more = {}) => kept('road', 'Silver Road', 'hazelwood', old.page, [...range(1, 10), 10.5, ...range(11, 30)], old.urlOf, more)
 /** The parts of a library that must be the same again after Undo. */
 const core = ({ series, progress, read, bookmarks, followed }) => ({
   series: series.map(({ web: { checkedAt: _checked, thumbnail: _cover, ...web }, chapters, ...rest }) => ({ ...rest, web, chapters: chapters.map(({ pageCount: _count, ...chapter }) => chapter) })), progress, read, bookmarks,
@@ -122,6 +123,7 @@ const core = ({ series, progress, read, bookmarks, followed }) => ({
 })
 
 /* ---------- 1) from the page of the work, with everything that can belong to it ---------- */
+const FOLLOWED = { sourceId: 'hazelwood', url: old.page, title: 'Silver Road', thumbnail: null, followedAt: 5, checkedAt: Date.now() }
 await world('everything', {
   series: [silverRoad({ customCovers: { 1: 'own.webp' }, volumeMap: [12, 18] })],
   progress: { road: at(24, 4) }, read: { road: names(1, 23) }, followed: [FOLLOWED],
@@ -185,6 +187,8 @@ await world('everything', {
   // A later change of mind goes the same way.
   await run.bySite('Silver Road')
   const back = await run.found()
+  ok(back.some((row) => /Hazelwood.*Read before/.test(row)), `the site it came from is named as such: ${back.join(' | ')}`)
+  await run.ask('Hazelwood')
   same([await run.peek('peek-here'), await run.peek('peek-there')], [await run.peek('peek-here'), 'manga/silver-road/24/4'], 'and leads to the page it was on')
   await run.accept()
   const returned = await run.library()
@@ -210,6 +214,7 @@ await world('undo', { series: [silverRoad()], progress: { road: at('10.5', 2) },
   await run.undo()
   same(core(await run.library()), core(before), 'Undo: the library is what it was')
   same(JSON.parse(readFileSync(join(run.userData, 'reminders.json'), 'utf8')).works.map((work) => work.site), [old.page], 'the reminder as well')
+  ok(/On Hazelwood in/.test(await page.textContent('main')), 'and its page is the old one again')
 }, { 'reminders.json': { version: 1, works: [{ id: 77, title: 'Silver Road', cover: null, site: old.page, since: 1, told: [] }] } })
 
 /* ---------- 2b) a change of mind: closed while the pages are counted, and Undo of a move that another one followed ---------- */
@@ -305,6 +310,7 @@ await world('gone', { series: [silverRoad()], progress: { road: at(24, 4) }, rea
     await page.click('[data-testid=change-site]')
     await page.waitForSelector('[data-testid=change-site]')
     const rows = await run.found()
+    ok(rows.some((row) => /Harbour/.test(row)) && !rows.some((row) => /Hazelwood/.test(row)), `"Change site…" looks at once, although its page is gone: ${rows.join(' | ')}`)
     await shot(page, 'move-gone')
     await run.ask('Harbour')
     await run.accept()
@@ -344,6 +350,7 @@ await world('counts', {
 
 /* ---------- 6) a site that has the season as a work of its own ---------- */
 const salt = onOld('tower-of-salt-s2')
+await world('unsure', { series: [kept('salt', 'Tower of Salt S2', 'hazelwood', salt.page, range(1, 30), salt.urlOf, { aliases: ['Tower of Salt'] })], progress: { salt: at(12, 3) }, read: { salt: names(1, 11) } }, async (run) => {
   const { page } = run
   await run.bySite('Tower of Salt S2')
   await run.ask('Harbour')
@@ -364,6 +371,7 @@ const salt = onOld('tower-of-salt-s2')
   same([urlOf(progress.salt.chapterKey), urlOf('11'), urlOf('30')], [90, 89, 108].map(onSite(HARBOUR, 'comic', 'tower-of-salt').urlOf), 'our 12 is their 90, our 30 their 108')
   same(work.chapters.filter((chapter) => read.salt.includes(chapter.key)).map((chapter) => chapter.number), range(79, 89), 'and what was read is read there')
   // Equal numbers are other chapters now: the way back knows which one was shown.
+  await run.ask('Hazelwood')
   same(await run.peek('peek-there'), 'manga/tower-of-salt-s2/12/3', 'on the way back nobody is asked again')
   await run.accept()
   const home = await run.library()
@@ -372,6 +380,7 @@ const salt = onOld('tower-of-salt-s2')
 
 /* ---------- 7) an Arabic title, and a page of the translators in front of every chapter ---------- */
 const gate = onOld('copper-gate')
+await world('front', { series: [kept('gate', 'البوابة النحاسية', 'hazelwood', gate.page, range(1, 20), gate.urlOf)], progress: { gate: at(5, 6) }, read: { gate: names(1, 4) } }, async (run) => {
   await run.bySite('البوابة النحاسية')
   const rows = await run.found()
   ok(rows.length === 1 && /Lantern.*All 26/.test(rows[0]), `an Arabic title is found by the Latin name in its address: ${rows.join(' | ')}`)
@@ -389,6 +398,7 @@ const gate = onOld('copper-gate')
 /* ---------- 8) a strip that is cut into other pieces ---------- */
 const moon = onOld('paper-moon')
 await world('strip', {
+  series: [((series) => ({ ...series, chapters: series.chapters.map((chapter) => ({ ...chapter, pageCount: 4 })) }))(kept('moon', 'Paper Moon', 'hazelwood', moon.page, range(1, 12), moon.urlOf, { view: { strip: true }, workKind: { kind: 'manhwa', from: 'you' } }))],
   progress: { moon: at(7, 2, { share: 0.5 }) }, read: { moon: names(1, 6) }
 }, async (run) => {
   const { page } = run
@@ -402,6 +412,7 @@ await world('strip', {
 })
 
 /* ---------- 8b) a strip whose site dies: the chapter below does not open ---------- */
+await world('strip-dead', { series: [kept('moon', 'Paper Moon', 'hazelwood', moon.page, range(1, 12), moon.urlOf, { view: { strip: true }, workKind: { kind: 'manhwa', from: 'you' }, aliases: ['Silver Road: Dawn'] })], progress: { moon: at(7, 3, { share: 0.9 }) }, read: { moon: names(1, 6) } }, async (run) => {
   const { page } = run
   await run.read('Paper Moon')
   ok(await run.reading('manga/paper-moon/7/3'), 'a strip is open')
@@ -473,6 +484,7 @@ await world('page', { series: [silverRoad()], progress: { road: at(24, 4) }, rea
   ok(await page.locator('.red-across, [data-testid=read-here]').count() === 0, 'nothing is said on the page of a work that nobody reads')
   await there('Silver Road')
   const line = await page.textContent('.red-across')
+  ok(line === 'You read it on Hazelwood, up to chapter 24', `on its page there it is said where it is read: ${line}`)
   await shot(page, 'move-page')
   await page.click('[data-testid=read-here]')
   await page.waitForSelector('#move-dialog[open]')
@@ -496,6 +508,8 @@ await world('address', { series: [silverRoad()], progress: { road: at(24, 4) }, 
     await openSitePage(page)
     await page.waitForSelector('[data-testid=site-silent]', { timeout: 60_000 })
     const rows = await run.found()
+    ok(rows.some((row) => /Hazelwood.*1 to 30/.test(row)), `a page that is gone is looked for on its own site as well: ${rows.join(' | ')}`)
+    await run.ask('Hazelwood')
     same(await run.peek('peek-there'), 'manga/silver-road-new/24/4', 'and found under its new address')
     await run.accept()
     ok((await run.library()).series[0].web.url === onOld('silver-road-new').page, 'where it is read from now on')
@@ -528,6 +542,7 @@ await world('followed', { followed: [FOLLOWED] }, async (run) => {
   sites.silent.add('manga')
   await page.click('.following-card')
   await page.waitForSelector('[data-testid=site-silent]', { timeout: 60_000 })
+  ok((await page.textContent('#source-manga-title')).trim() === 'Silver Road' && /^Hazelwood does not answer right now/.test(await page.textContent('[data-testid=site-silent]')), 'a followed work whose site is silent is called by its name')
   await run.ask('Harbour')
   await run.accept()
   const { followed, series, news = [] } = await run.library()
@@ -594,12 +609,14 @@ await world('library-page', { series: [silverRoad()], progress: { road: at(24, 4
   const readOn = () => page.locator('.work-places .site-line:has(b i)').textContent()
   await work()
   await run.found()
+  ok(/^Hazelwood.*1 to 30/.test((await lines())[0]) && (await lines()).some((line) => /^Harbour.*All 45/.test(line)) && /^Hazelwood/.test(await readOn()), `it says where else the work is: ${(await lines()).join(' | ')}`)
   await run.ask('Harbour')
   same(await run.peek('peek-there'), 'comic/silver-road/24/4', 'the question shows the same page there')
   await run.accept()
   await run.found()
   ok(await page.locator('#shelf-title').count() === 1 && /Harbour/.test(await page.textContent('.work-facts')) && /^Harbour/.test(await readOn()) && await page.textContent('#read').then((words) => /Resume chapter 24/.test(words)), `the page stays open, and reading goes on there: ${await page.textContent('.work-facts')}`)
   await run.undo()
+  ok(/^Hazelwood/.test(await readOn()), 'and it can be taken back')
   await run.found()
   const asked = sites.seen.length
   await work(); await page.waitForTimeout(2500)

@@ -5,6 +5,7 @@ import { emptyLibrary } from '../src/shared/types'
 import { normalizeLibrary, prepareLibraryForSave } from '../src/main/library-store'
 import { buildNumberedVolumes, seriesVolumes, volumesWithoutCover } from '../src/shared/volumes'
 import { chooseVolumeSplit } from '../src/shared/auto-lookup'
+import { numberedSplit } from '../src/shared/volume-lists'
 import { chapterListParts } from '../src/shared/wiki-volumes'
 import { isOffHome, isShelved, lookupNumbers, lookupTitle, mergeWebChapters, nameFromUrl, sameChapters, webChapters, withoutComicFindings } from '../src/shared/web-series'
 
@@ -13,6 +14,7 @@ const range = (from: number, to: number) => Array.from({ length: to - from + 1 }
 const series = (chapters: SourceChapter[], extra: Partial<Series> = {}): Series => ({
   id: 'one', title: 'One', rootPath: 'https://site.test/manga/one-piece/', volumeMap: null, spreadOffset: false, readingDirection: 'rtl',
   chapters: webChapters(chapters), addedAt: 1,
+  web: { sourceId: 'hazelwood', url: 'https://site.test/manga/one-piece/', thumbnail: null, shelved: true, checkedAt: 5 }, ...extra
 })
 
 describe('chapters of a site', () => {
@@ -61,6 +63,7 @@ describe('a novel that was kept as a comic', () => {
     expect(sameChapters(old, old.map((entry) => ({ ...entry, kind: 'images' as const })))).toBe(true)
   })
   it('loses what was looked up for the comic of its name, and nothing that was chosen by hand', () => {
+    const comic = series(listed, { volumeMap: [1, 1], volumeMapSource: 'site', volumesByNumber: true, customCovers: { 1: 'a.webp' }, aliases: ['One'], anilist: { id: 5 } as Series['anilist'] })
     const novel = withoutComicFindings(comic)
     expect(novel).toMatchObject({ volumeMap: null, customCovers: { 1: 'a.webp' }, aliases: ['One'] })
     for (const field of ['anilist', 'volumeMapSource', 'volumesByNumber']) expect(novel).not.toHaveProperty(field)
@@ -89,13 +92,13 @@ describe('volumes of a work with missing chapters', () => {
 describe('volume splits for a work read from a site', () => {
   const volume = (number: number, ...chapters: number[]) => ({ volume: number, chapters })
   it('count a prologue without whole chapters as 0 and give gaps to the volume before', () => {
-    expect(buildNumberedVolumeSplit([volume(1, 0.01, 0.02), volume(2, 0.03, 1, 2), volume(3, 5, 6)], 8)).toEqual([0, 4, 2])
+    expect(numberedSplit([volume(1, 0.01, 0.02), volume(2, 0.03, 1, 2), volume(3, 5, 6)], 8)).toEqual([0, 4, 2])
     expect(buildNumberedVolumes(webChapters(range(1, 7)), [0, 4, 2]).map((entry) => [entry.number, entry.chapters.length])).toEqual([[2, 4], [3, 2], [4, 1]])
   })
   it('are refused when volumes are missing, disagree or know too little', () => {
-    expect(buildNumberedVolumeSplit([volume(1, 1, 2), volume(3, 5, 6)], 6)).toBeNull()
-    expect(buildNumberedVolumeSplit([volume(1, 1, 5), volume(2, 4, 9)], 9)).toBeNull()
-    expect(buildNumberedVolumeSplit([volume(1, 1, 8)], 400)).toBeNull()
+    expect(numberedSplit([volume(1, 1, 2), volume(3, 5, 6)], 6)).toBeNull()
+    expect(numberedSplit([volume(1, 1, 5), volume(2, 4, 9)], 9)).toBeNull()
+    expect(numberedSplit([volume(1, 1, 8)], 400)).toBeNull()
   })
   it('may come from a Wikipedia list a little shorter or longer than the site', () => {
     const numbers = Array.from({ length: 100 }, (_, index) => index + 1)
@@ -114,6 +117,7 @@ describe('volume splits for a work read from a site', () => {
 describe('looking a work up', () => {
   it('uses the name in the address when the title is Arabic', () => {
     expect(nameFromUrl('https://site.test/manga/one-piece/')).toBe('one piece')
+    expect(nameFromUrl('https://inkwell.example/title/801513ba-a712-498c-8f57-cae55b38cc92')).toBeNull()
     expect(lookupTitle(series([], { title: 'ون بيس' }))).toBe('one piece')
     expect(lookupTitle(series([], { title: 'Berserk' }))).toBe('Berserk')
   })
@@ -127,6 +131,7 @@ describe('the library file', () => {
   it('keeps a web series through saving and loading', () => {
     const saved = JSON.parse(JSON.stringify(prepareLibraryForSave({ ...emptyLibrary(), series: [series([...range(1, 2), chapter(null, 'https://site.test/x', 'Extra')])] })))
     const [loaded] = normalizeLibrary(saved).series
+    expect(loaded.web).toEqual({ sourceId: 'hazelwood', url: 'https://site.test/manga/one-piece/', thumbnail: null, shelved: true, checkedAt: 5 })
     expect(loaded.chapters).toHaveLength(3)
     expect(isShelved(loaded)).toBe(true)
     expect(isShelved({ web: { ...loaded.web!, shelved: false } })).toBe(false)
@@ -152,5 +157,6 @@ describe('the library file', () => {
     expect(normalizeLibrary({ version: 1, series: [series([], { web: { ...web, partial: 'x' as never } })] }).series[0].web).not.toHaveProperty('partial')
   })
   it('drops an address that is not one', () => {
+    expect(normalizeLibrary({ series: [{ ...series(range(1, 2)), web: { sourceId: 'hazelwood', url: 'C:\\x' } }] }).series[0].web).toBeUndefined()
   })
 })

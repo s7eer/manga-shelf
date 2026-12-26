@@ -123,6 +123,13 @@ describe('the book of a story', () => {
     await names.set('Road', 'Ray', 'ري')
     expect(await names.spellings('Road')).toContainEqual({ from: 'راي', to: 'ري' })
   })
+  it('knows a name again that was written with Persian letters before: the chapters are read with Arabic ones', async () => {
+    const directory = folder(), names = new WorkNames(directory)
+    await names.set('Road', 'Kirito', 'كيريتو')
+    const [file] = readdirSync(directory).map((name) => join(directory, name)), old = JSON.parse(readFileSync(file, 'utf8'))
+    writeFileSync(file, JSON.stringify({ ...old, names: [{ ...old.names[0], was: ['کیریدو'] }] }))
+    expect((await new WorkNames(directory).speller('Road'))('قال كيريدو')).toBe('قال كيريتو')
+  })
   it('of an older version reads as before, and the older version reads this one', async () => {
     const directory = folder()
     const names = new WorkNames(directory)

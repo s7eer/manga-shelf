@@ -23,6 +23,8 @@ export const PARTS = {
   sites: 'sites.json',
   reminders: 'reminders.json',
   saved: 'saved-chapters.json',
+  /** The table of known works, where somebody has one (feed/known-works.ts): the app cannot get it again. */
+  known: 'known-works.json',
   /** The library once more, as far from the first as it can be: whatever is damaged or cut off, one of them is whole. */
   again: 'again/library.json'
 } as const
@@ -47,10 +49,11 @@ export const LEFT_OUT: Record<string, string> = {
   'calendar.json': 'asked for again',
   'anime.json': 'asked for again',
   'anilist-cache.json': 'asked for again',
+  'volume-lookup.json': 'asked for again',
   'chapter-numbers.json': 'learned again from the sites',
   'feed.json': 'the newest works of the sites are asked for again',
   'most-read.json': 'asked for again',
-  'site-list.json': 'asked for again',
+  'site-lists.json': 'what the kept lists of sites say is asked for again; their addresses are among the sites',
   'anilist-sync.json': 'made anew from the read marks once somebody signs in',
   'source-downloads.json': 'what still waits to be downloaded',
   'keep-ahead.json': 'which chapters could not be had ahead of their reader',

@@ -1,7 +1,8 @@
 /**
- * send the objects a page was made of along with it, and those say more than its cards: what
- * kind a work is, its genres, its rank among all, and the exact time of its chapters, where
- * a page that is made once and handed out for hours says "a few seconds ago" all that time.
+ * What the data of a page says of the works on it. Sites made with Next.js send the objects
+ * a page was made of along with it, and those say more than its cards: what kind a work is,
+ * its genres, its rank among all, and the exact time of its chapters, where a page that is
+ * made once and handed out for hours says "a few seconds ago" all that time.
  */
 import { kindFromCountry, kindFromWords } from '../../shared/kinds'
 import { latestTimes } from '../../shared/release-time'

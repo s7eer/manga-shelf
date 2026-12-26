@@ -1,7 +1,7 @@
 import type { Lettering, LetteringFont, LetteringSize } from '../../../shared/translate-prefs'
 import { TALL } from './pages'
 import { leastIn, spotsIn, type Axis, type Room, type Spot } from './room'
-import { Measured } from './rows'
+import { Measured, type Parted } from './rows'
 
 export type { Room } from './room'
 
@@ -35,7 +35,10 @@ export const pageUnit = (width: number, height: number): number => (height > wid
 
 /** Old letters up to `EVEN` times the usual size count as usual, from `LOUD` times on they are as large as they are. */
 const EVEN = 1.1
-const LOUD = 1.5
+export const LOUD = 1.5
+
+/** The size in which our letters are as tall as the old ones, 0 when it is not known how tall those were. */
+export const sizeOfOld = ({ font, size }: Lettering, tall: number): number => FACES[font].scale * SIZES[size] * tall / CAPITAL
 
 /**
  * The size a line is to have. Usually it is the same everywhere: old letters are measured in whole pixels, so those of one size seem to differ a
@@ -74,11 +77,19 @@ export interface Words {
   fits: boolean
 }
 
-interface Try { size: number; rows: Row[]; cost: number }
+/** `holds`: at this size and place the words fit as well with the marks behind the last one beside it. */
+interface Try { size: number; rows: Row[]; cost: number; holds: boolean }
 
 /** The air words should have to both sides of their room, and above and below, as shares of their size. With less they look squeezed in, and it costs. */
 const BESIDE = 0.5
 const ABOVE = 0.3
+/** What letters cost that are hard to read, for each share by which they are smaller than `EASY` times the size below which they are. */
+const HARD = 1.2
+const EASY = 1.2
+/** So much wider than its room a line may be before its letters become hard to read. */
+const OVER = 1.34
+/** More rows than this go over the edge by a tenth at most. */
+const FEW = 3
 
 /** A row where it stands: from where to where, half its width, and the room to both sides of the middle. */
 interface Placed { from: number; to: number; half: number; left: number; right: number }
@@ -102,20 +113,21 @@ function airOf(axis: Axis, size: number, height: number, rows: Placed[]): { asid
 /**
  * Sets the words into their room: around the middle of the old lettering, every row as wide as the room is there. Of all ways that fit, the one
  * that is large, evenly filled, away from the edges, shaped like the old lettering and near its place. `largest` is the size wanted, `smallest` the
- * one below which nobody can read it: then the words reach over the edge of the room. `keep` holds them to the size of the old lettering.
+ * one below which nobody can read it: then the words reach over the edge of the room. Below `small` they are hard to read: a little over the edge is
+ * better than that. `keep` holds them to the size of the old lettering, `parted` says which words may go on in the next row.
  */
-export function setWords(text: string, room: Room, letters: Letters, { largest, smallest, keep }: { largest: number; smallest: number; keep?: boolean }): Words {
-  const said = new Measured(text, letters.width), { height, block: [bl, bt, br, bb] } = room, count = said.words.length
-  const shape = Math.max(0.5, Math.min(8, (br - bl) / (bb - bt))), old = Math.max(br - bl, bb - bt, 1) / 2
+export function setWords(text: string, room: Room, letters: Letters, { largest, smallest, small = smallest, keep, parted }: { largest: number; smallest: number; small?: number; keep?: boolean; parted?: Parted }): Words {
+  const said = new Measured(text, letters.width, parted), { height, block: [bl, bt, br, bb] } = room, count = said.words.length
+  const shape = Math.max(said.isCry ? 0.15 : 0.5, Math.min(8, (br - bl) / (bb - bt))), old = Math.max(br - bl, bb - bt, 1) / 2
 
   /**
    * The best rows of one size at one place, or null when they do not fit. `loose`: they do not touch the edge, `wider`: the room is taken for so much
    * wider than it is.
    */
   const at = (size: number, { axis, y, away }: Spot, loose = true, wider = 1): Try | null => {
-    const share = size / largest, beside = loose ? 1 + size * 0.09 : 1, above = loose ? size * 0.03 : 0
+    const share = size / largest, beside = loose ? 1 + size * 0.09 : 1, above = loose ? size * 0.03 : -Math.min(0.2, 0.6 * (wider - 1)) * size
     const step = size * letters.line, up = size * letters.up, down = size * letters.down
-    let best: Try | null = null, first = 0
+    let best: Try | null = null, first = 0, holds = false
     for (let lines = 1; lines <= count && (!first || lines <= first + 5); lines++) {
       const tall = (lines - 1) * step + up + down, start = y - tall / 2 + up
       if (wider === 1 && (start - up < 0 || tall > height)) break
@@ -128,45 +140,57 @@ export function setWords(text: string, room: Room, letters: Letters, { largest, 
       }
       if (!said.fill(rooms, Infinity)) continue
       first ||= lines
-      // The narrowest that still holds them in so many rows, which also evens them out.
-      let narrow = said.longest, wide = Math.max(...rooms)
-      for (let half = 0; half < 7; half++) { const middle = (narrow + wide) / 2; if (said.fill(rooms, middle)) wide = middle; else narrow = middle }
-      const held = rooms.map((one) => Math.min(one, wide * 1.04)), cuts = said.breaks(held)
-      if (!cuts) continue
-      const lengths = held.map((_, line) => said.length(cuts[line], cuts[line + 1])), long = Math.max(...lengths), even = said.all / held.reduce((sum, one) => sum + one, 0)
-      const ragged = Math.sqrt(lengths.reduce((sum, one, line) => sum + (one / held[line] - even) ** 2, 0) / lines)
-      // A row that ends badly counts each time, rows that end well count once for all of them: otherwise there would be a row for every comma.
-      const ends = cuts.slice(1, -1).reduce((sum, cut) => sum + (said.ends(cut - 1) > 0 ? 0.08 : said.ends(cut - 1) * 0.12 / (lines - 1)), 0)
-      const over = Math.max(0, (long * size) / (br - bl) - 1.05) + Math.max(0, tall / (bb - bt) - 1.05)
-      const air = keep || wider > 1 ? { aside: 0, missing: 0 } : airOf(axis, size, height, lengths.map((one, line) => ({ from: start + line * step - up, to: start + line * step + down, half: one * size / 2, left: lefts[line], right: rights[line] })))
-      // A little smaller is not seen, much smaller is. The weights are those with which the rows come out as a letterer would set them.
-      const cost = (share > 0.85 ? 4 * (1 - share) ** 2 : 0.09 + 1.6 * (0.85 - share)) + (count > 1 ? 0.12 * Math.abs(Math.log((long * size) / (lines * step) / shape)) : 0) +
-        0.5 * ragged + ends + 0.12 * (away + Math.abs(air.aside) / old) + over * (keep ? 0.8 : 0.05) + air.missing
-      if (!best || cost < best.cost) best = { size, cost, rows: held.map((_, line) => ({ text: said.text(cuts[line], cuts[line + 1]), x: room.x + axis.x + air.aside, y: room.y + start + line * step })) }
+      // With the marks in a row of their own, and beside their word: which is better shows only when all of it is weighed.
+      for (const together of said.hasMarks ? [false, true] : [false]) {
+        if (together && !said.fill(rooms, Infinity, true)) continue
+        // The narrowest that still holds them in so many rows, which also evens them out.
+        let narrow = said.longest, wide = Math.max(...rooms)
+        for (let half = 0; half < 7; half++) { const middle = (narrow + wide) / 2; if (said.fill(rooms, middle, together)) wide = middle; else narrow = middle }
+        const held = rooms.map((one) => Math.min(one, wide * 1.04)), cuts = said.breaks(held, together)
+        if (!cuts) continue
+        const lengths = held.map((_, line) => said.length(cuts[line], cuts[line + 1])), long = Math.max(...lengths), even = said.all / held.reduce((sum, one) => sum + one, 0)
+        // Marks in a row of their own are short anyway.
+        const below = said.hasMarks && lines > 1 && cuts[lines - 1] === count - 1, worded = below ? lines - 1 : lines
+        const ragged = Math.sqrt(lengths.slice(0, worded).reduce((sum, one, line) => sum + (one / held[line] - even) ** 2, 0) / worded)
+        // A row that ends badly counts each time, rows that end well count once for all of them: otherwise there would be a row for every comma.
+        const ends = cuts.slice(1, -1).reduce((sum, cut) => sum + (said.ends(cut - 1) > 0 ? 0.08 * said.ends(cut - 1) : said.ends(cut - 1) * 0.12 / (lines - 1)) + said.parts(cut), 0)
+        const over = Math.max(0, (long * size) / (br - bl) - (keep ? 1 : 1.05)) + Math.max(0, tall / (bb - bt) - 1.05)
+        const air = keep || wider > 1 ? { aside: 0, missing: 0 } : airOf(axis, size, height, lengths.map((one, line) => ({ from: start + line * step - up, to: start + line * step + down, half: one * size / 2, left: lefts[line], right: rights[line] })))
+        // A little smaller is not seen, much smaller is. The weights are those with which the rows come out as a letterer would set them.
+        const cost = (share > 0.85 ? 4 * (1 - share) ** 2 : 0.09 + 1.6 * (0.85 - share)) + (count > 1 ? (said.isCry ? 0.6 : 0.12) * Math.abs(Math.log((long * size) / (lines * step) / shape)) : 0) +
+          0.5 * ragged + ends + 0.12 * (away + Math.abs(air.aside) / old) + over * (keep || wider > 1 ? 0.8 : 0.05) + air.missing + HARD * Math.max(0, 1 - size / (small * EASY))
+        holds ||= !below
+        if (!best || cost < best.cost) best = { size, cost, holds, rows: held.map((_, line) => ({ text: said.text(cuts[line], cuts[line + 1]), x: room.x + axis.x + air.aside, y: room.y + start + line * step })) }
+      }
     }
-    return best
+    return best && { ...best, holds }
   }
 
   const spots = spotsIn(room)
-  let best: Try | null = null, enough = smallest
-  for (let size = largest; size >= enough; size = size > smallest && size * 0.96 < smallest ? smallest : size * 0.96) {
+  let best: Try | null = null, enough = 0
+  for (let size = largest; size >= Math.max(enough, smallest); size = size > smallest && size * 0.96 < smallest ? smallest : size * 0.96) {
     for (const spot of spots) {
       const found = at(size, spot)
+      // A little smaller can look better, much smaller cannot. With their marks below them the words have not shown yet how large they can be.
+      if (found?.holds) enough ||= size * 0.84
       if (!found || (best && found.cost >= best.cost)) continue
-      // A little smaller can look better, much smaller cannot.
-      if (!best) enough = Math.max(smallest, size * 0.84)
       best = found
     }
     if (size === smallest) break
   }
-  // Close to the edge is better than over it.
-  for (const spot of best ? [] : spots) { const found = at(smallest, spot, false); if (found && (!best || found.cost < best.cost)) best = found }
+  /** Close to the edge, or over it by so much. */
+  const tight = (size: number, wider = 1): Try | null => spots.reduce<Try | null>((one, spot) => { const found = at(size, spot, false, wider); return found && (!one || found.cost < one.cost) ? found : one }, null)
+  if (!best || best.size < small * 0.97) {
+    const close = tight(small)
+    if (close) return { size: small, rows: close.rows, fits: true }
+    // Rows may go over the edge with their ends, many of them only a very little. A row that stands on the edge or beyond it is worse than small letters.
+    const isInside = ({ x, y }: Row): boolean => room.free[Math.round(y - room.y) * room.width + Math.round(x - room.x)] === 1
+    for (let wider = 1.1; wider < OVER; wider *= 1.1) { const over = tight(small, wider); if (over && (wider < 1.15 || over.rows.length <= FEW) && over.rows.every(isInside)) return { size: small, rows: over.rows, fits: false } }
+  }
+  best ??= tight(smallest)
   if (best) return { size: best.size, rows: best.rows, fits: true }
 
   // It fits nowhere: it is written over the edge of its room, whole and large enough to be read, and no further over it than it has to be.
-  for (let wider = 1.1; !best; wider *= 1.1) for (const spot of spots) {
-    const found = at(smallest, spot, false, wider)
-    if (found && (!best || found.cost < best.cost)) best = found
-  }
+  for (let wider = 1.1; !best; wider *= 1.1) best = tight(smallest, wider)
   return { size: best.size, rows: best.rows, fits: false }
 }

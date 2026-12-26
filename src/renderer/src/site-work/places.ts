@@ -78,7 +78,7 @@ export function joinPlaces(old: KnownWork, fresh: KnownWork, gone: readonly stri
   const all = new Map<string, KnownPlace>()
   for (const place of [...old.places, ...fresh.places]) if (!gone.includes(place.url) && !((all.get(place.url)?.at ?? 0) > place.at)) all.set(place.url, place)
   const places = [...all.values()], has = new Set(places.map(({ sourceId }) => sourceId))
-  return { places, without: Object.fromEntries(Object.entries({ ...old.without, ...fresh.without }).filter(([id]) => !has.has(id as SourceId))) }
+  return { places, without: Object.fromEntries(Object.entries({ ...old.without, ...fresh.without }).filter(([id]) => !has.has(id))) }
 }
 
 /** Writes down what was learned. `url`: the page it was learned on. */

@@ -6,7 +6,6 @@
 //   Mill        /novel/   Arabic novels
 import { createServer } from 'node:http'
 import { drawPng } from './fixtures.mjs'
-import { READY_SITES } from './harness.mjs'
 
 const DAY = 86_400_000
 /** The day so many days ago, by the calendar of this PC: also right in the first hours of a day. */
@@ -14,7 +13,7 @@ const dayBefore = (days) => { const day = new Date(); day.setHours(12, 0, 0, 0);
 export const range = (from, to) => Array.from({ length: to - from + 1 }, (_, i) => from + i)
 const site = (id, name, language, path, more = {}) => ({ id: `custom:${id}`, name, baseUrl: `https://${id}`, language, recipe: { render: [], works: `${path}/*`, list: `/${path}/?page={n}`, search: `/${path}/?s={q}`, ...more } })
 export const SITES = {
-  version: 1, hidden: READY_SITES,
+  version: 1,
   sites: [
     site('fake-site.com', 'Paper Moon — القمر الورقي', 'ar', 'comic'), site('second-fake-site.com', 'Lantern', 'en', 'tale'), site('third-fake-site.com', 'Harbour', 'en', 'page'),
     site('fourth-fake-site.com', 'Quay', 'en', 'road'), site('fifth-fake-site.com', 'Mill', 'ar', 'novel', { novels: true })
@@ -77,9 +76,11 @@ export async function startWorld() {
     if (path === 'graphql') {
       let body = ''
       for await (const part of request) body += part
-      world.asked.push('anilist')
+      const { query, variables } = JSON.parse(body)
+      // The names of the works on the page of a site are looked up by themselves, one after the other.
+      world.asked.push(/perPage: 6\b/.test(query) ? 'names' : 'anilist')
       if (world.aniListAfter) await new Promise((done) => setTimeout(done, world.aniListAfter))
-      return send('application/json', JSON.stringify({ data: { Page: { media: aniList(JSON.parse(body).variables.search ?? '') } } }))
+      return send('application/json', JSON.stringify({ data: { Page: { media: aniList(variables.search ?? '') } } }))
     }
     if (path === 'banner') return send('image/png', picture('banner', () => drawn(1900, 400, 0.72, 210, GROUNDS[0], GROUNDS[5])))
     // One work has lost its cover.

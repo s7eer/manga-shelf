@@ -22,6 +22,7 @@ export function silentWords(site: string, code: string | null, message: string):
     case 'refused': return `${site} keeps Manga Shelf out.`
     case 'human-check': return `${site} asks visitors to prove they are human, so Manga Shelf cannot read it.`
     case 'moved': return `${site} has another address now.`
+    case 'no-site': return `${site} is not among your sites.`
     case 'other-page': return `Another page stands at the address of ${site} now.`
     default: return message
   }
@@ -51,6 +52,7 @@ export function placeWords(line: readonly LineChapter[], standing: Standing | nu
   return `You are at ${name}${standing.inside ? `, ${standing.inside.replace(/^Page/, 'page')}` : ''}`
 }
 
+/** "Northwind and Poplar", "Northwind, Poplar and 2 others" */
 export function namesOfSites(names: readonly string[]): string {
   const shown = names.length > 3 ? [...names.slice(0, 2), `${names.length - 2} others`] : names
   return shown.length < 2 ? shown[0] ?? '' : `${shown.slice(0, -1).join(', ')} and ${shown.at(-1)}`

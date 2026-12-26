@@ -141,6 +141,8 @@ describe('marking chapters by hand', () => {
   })
 
   it('takes a chapter of a site out of the new ones as well: the side and Home count those', () => {
+    const news = (number: number, title = `Chapter ${number}`, more: Partial<NewChapter> = {}): NewChapter => ({ sourceId: 'hazelwood', work: 'https://site.test/w', workTitle: 'Work', thumbnail: null, url: `https://site.test/w/${number}`, title, seenAt: 5, ...more })
+    const site = series(numbers(1, 10).map((number) => chapter(number, { file: `https://site.test/w/${number}` })), { web: { sourceId: 'hazelwood', url: 'https://site.test/w', thumbnail: null, shelved: true, checkedAt: 1 } })
     const before = libraryOf(site, { news: [news(10), news(9), news(8, 'Chapter 8', { opened: true })] })
     const open = (library: Library): string[] => library.news.filter((entry) => !entry.opened).map((entry) => entry.title)
     const marked = markChapters(before, 'work', keys(1, 9), true)

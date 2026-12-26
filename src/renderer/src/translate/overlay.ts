@@ -6,6 +6,7 @@ import { pageUnit } from './fit'
 import { drawPlacement, loadLettering, setLine } from './lettering'
 import { openPage, type OpenPage, type PageReader } from './page-image'
 import { bands } from './pages'
+import { canHaveTitle } from './titles'
 
 /** Text is drawn this much finer than the page image, so it stays sharp when shown large. */
 const FINER = 2
@@ -39,13 +40,13 @@ export function makeOverlay(reader: PageReader, page: number, lines: TranslatedL
 }
 
 /** A part of a page without its old letters, and where each of its lines goes. The picture itself is as it was. */
-export async function cleanBand(page: OpenPage, band: ReturnType<typeof bands>[number], unit: number): Promise<{ part: HTMLCanvasElement; placements: Placement[] }> {
+export async function cleanBand(page: OpenPage, number: number, band: ReturnType<typeof bands>[number], unit: number): Promise<{ part: HTMLCanvasElement; placements: Placement[] }> {
   const part = page.part(band.top, band.height), { width, height } = part
   const image = part.getContext('2d', { willReadFrequently: true })!.getImageData(0, 0, width, height)
-  const inBand = band.lines.map(({ box, text }): TranslatedLine => ({
-    text, box: [box[0], (box[1] * page.height - band.top) / height, box[2], (box[3] * page.height - band.top) / height]
+  const inBand = band.lines.map((line): TranslatedLine => ({
+    ...line, box: [line.box[0], (line.box[1] * page.height - band.top) / height, line.box[2], (line.box[3] * page.height - band.top) / height]
   }))
-  return { part, placements: await cleanPage(image, inBand, unit) }
+  return { part, placements: await cleanPage(image, inBand, unit, canHaveTitle(number, page, band.top)) }
 }
 
 /** No line is taller than the tile it was read from. One that is stands in a broken file, and would fill the memory. */
@@ -58,7 +59,7 @@ async function patchesOf(reader: PageReader, number: number, lines: TranslatedLi
   const unit = pageUnit(page.width, page.height), measure = document.createElement('canvas').getContext('2d')!
   try {
     for (const band of bands(drawable(lines, page), page.height)) {
-      const { part, placements } = await cleanBand(page, band, unit)
+      const { part, placements } = await cleanBand(page, number, band, unit)
       part.width = 0
       let since = performance.now()
       for (const [at, placement] of placements.entries()) {

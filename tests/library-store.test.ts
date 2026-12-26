@@ -58,14 +58,41 @@ describe('library store durability', () => {
       const store = new LibraryStore(directory)
       const library = libraryWith('Choujin X')
       library.series[0].volumeMap = [6, 6, 6]
+      library.series[0].volumeMapSource = 'site'
       await store.save(library)
       const loaded = store.load().library
       expect(loaded.series[0].volumeMap).toEqual([6, 6, 6])
+      expect(loaded.series[0].volumeMapSource).toBe('site')
       // Libraries saved before this field keep loading with no source.
       const old = libraryWith('Older library')
       old.series[0].volumeMap = [10, 10]
       await store.save(old)
       expect(store.load().library.series[0].volumeMapSource).toBeUndefined()
+    } finally {
+      rmSync(directory, { recursive: true, force: true })
+    }
+  })
+
+  it('reads the name of a site as the source of a split and of a kind, and leaves it in the file', async () => {
+    const directory = temporaryDirectory()
+    try {
+      const store = new LibraryStore(directory)
+      const library = libraryWith('Choujin X')
+      library.series[0].volumeMap = [6, 6, 6]
+      await store.save(library)
+      const old = JSON.parse(readFileSync(store.file, 'utf8'))
+      Object.assign(old.series[0], { volumeMapSource: 'inkwell', workKind: { kind: 'manga', from: 'inkwell' } })
+      writeFileSync(store.file, JSON.stringify(old))
+      const loaded = store.load().library
+      expect([loaded.series[0].volumeMapSource, loaded.series[0].workKind]).toEqual(['site', { kind: 'manga', from: 'elsewhere' }])
+      // The version that wrote it knows it by that name.
+      await store.save(loaded)
+      expect(JSON.parse(readFileSync(store.file, 'utf8')).series[0]).toMatchObject({ volumeMapSource: 'inkwell', workKind: { kind: 'manga', from: 'inkwell' } })
+      // Once somebody types a split, that counts.
+      const typed = store.load().library
+      typed.series[0].volumeMapSource = 'manual'
+      await store.save(typed)
+      expect(JSON.parse(readFileSync(store.file, 'utf8')).series[0].volumeMapSource).toBe('manual')
     } finally {
       rmSync(directory, { recursive: true, force: true })
     }
@@ -411,6 +438,7 @@ describe('library store durability', () => {
         progress: { gone: { chapterKey: '2', page: 7, variant: null, updatedAt: 1 } },
         read: { gone: ['1', '2'] }, bookmarks: { gone: [{ chapterKey: '1', page: 2, createdAt: 1 }] },
         readerPrefs: { mode: 'single', fit: 'width', zoom: 1.5 },
+        followed: [{ sourceId: 'paper-moon', url: 'https://paper-moon.example/manga/x/', title: 'X', thumbnail: null, followedAt: 1 }],
         news: [], later: { choice: true }
       }
       const text = JSON.stringify(before)
@@ -799,6 +827,8 @@ describe('library store durability', () => {
 })
 
 it('new chapters and what is known of followed works are kept; anything odd among them is dropped', () => {
+  const followed = { sourceId: 'hazelwood', url: 'https://hazelwood-old.example/manga/a/', title: 'A', thumbnail: null, followedAt: 5 }
+  const entry = { sourceId: 'hazelwood', work: followed.url, workTitle: 'A', thumbnail: null, url: `${followed.url}2/`, title: 'Chapter 2', seenAt: Date.now() }
   const library = normalizeLibrary({
     version: 1, series: [],
     followed: [{ ...followed, seen: ['abc1', 5, '../x'], checkedAt: 7, completed: 'yes', kind: 'novel' }, { ...followed, url: `${followed.url}b/`, kind: 'radio' }],

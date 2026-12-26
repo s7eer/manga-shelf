@@ -89,7 +89,10 @@ describe('the pages on the way back', () => {
   const move = { from: 'https://old.test/w/', to: { sourceId: 'custom:new.test' as const, url: 'https://new.test/w/' } }
   const urls = new Map([['https://old.test/w/3/', 'https://new.test/w/c3/']])
   it('lead to the other site', () => {
+    expect(routeAfterMove({ name: 'source-manga', sourceId: 'hazelwood', url: move.from }, move, urls)).toEqual({ name: 'source-manga', ...move.to })
+    expect(routeAfterMove({ name: 'source-reader', sourceId: 'hazelwood', mangaUrl: move.from, chapterUrl: 'https://old.test/w/3/', page: 4 }, move, urls)).toEqual({ name: 'source-reader', sourceId: move.to.sourceId, mangaUrl: move.to.url, chapterUrl: 'https://new.test/w/c3/', page: 4 })
     // A chapter that is not there: the page of the work.
+    expect(routeAfterMove({ name: 'source-reader', sourceId: 'hazelwood', mangaUrl: move.from, chapterUrl: 'https://old.test/w/9/', page: 4 }, move, urls)).toEqual({ name: 'source-manga', ...move.to })
     const shelf = { name: 'shelf' as const, seriesId: 'twin' }
     expect(routeAfterMove(shelf, { ...move, twin: 'twin', id: 'road' }, urls)).toEqual({ name: 'shelf', seriesId: 'road' })
     expect(routeAfterMove(shelf, move, urls)).toBe(shelf)
@@ -107,7 +110,10 @@ describe('a title that holds several names', () => {
 
 describe('chapters for the download queue', () => {
   it('carry what their folder is named by', () => {
+    const work = { sourceId: 'hazelwood' as const, url: 'https://old.test/w/', title: 'Road', chapters: [listed(3), listed(null, 'Extra'), listed(2), listed(1)] }
     const [extra, third] = downloadRequests(work, [work.chapters[1], work.chapters[0]], true)
+    expect(extra).toEqual({ sourceId: 'hazelwood', seriesTitle: 'Road', chapterTitle: 'Extra', chapterUrl: 'https://new.test/Extra', number: null, maxRealNumber: 3, workUrl: work.url, joins: true, after: 2 })
+    expect(third).toEqual({ sourceId: 'hazelwood', seriesTitle: 'Road', chapterTitle: 'Chapter 3', chapterUrl: 'https://new.test/Chapter 3', number: 3, maxRealNumber: 3, workUrl: work.url, joins: true })
     expect(downloadRequests({ ...work, kind: 'novel' }, [work.chapters[0]])[0]).toMatchObject({ novel: true })
   })
 })

@@ -191,6 +191,7 @@ describe('a translated chapter', () => {
 
   it('of a site is known by its address alone', async () => {
     const { comics, directory } = pc()
+    await comics.save({ sourceUrl: 'https://hazelwood.example/manga/x/1/', pageCount: 3 }, lines('x'))
     expect(readdirSync(directory).filter((name) => name === 'places.json')).toEqual([])
   })
 })

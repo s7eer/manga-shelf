@@ -9,9 +9,7 @@ import { SiteManager } from '../src/main/sites'
 import { SiteStore } from '../src/main/site-store'
 import { isPrivateAddress } from '../src/main/address-guard'
 import { neighbour } from '../src/shared/chapter-order'
-import { SITE_CATALOG } from '../src/shared/site-catalog'
 import type { SiteDefinition } from '../src/shared/sites'
-import { isSourceId } from '../src/shared/sources'
 import { oldestFirst, webChapters } from '../src/shared/web-series'
 import { fakeSiteFetch, WORKS } from './fake-site'
 
@@ -21,11 +19,14 @@ afterAll(() => rmSync(dir, { recursive: true, force: true }))
 
 describe('siteOrigin', () => {
   it('takes any page of a public site', () => {
+    expect(siteOrigin('tidepool.example')).toBe('https://tidepool.example')
     expect(siteOrigin(' http://www.site.org/manga/x?y=1 ')).toBe('https://www.site.org')
   })
   it('takes an address that was copied out of an Arabic text, with the invisible marks around it', () => {
+    expect(['\u200ftidepool.example', '\u202ahttps://tidepool.example/manga/x\u202c', '\u2066tidepool.example\u2069', 'tidepool.example\u200e', '\ufeffhttps://\u200btidepool.example'].map(siteOrigin)).toEqual(Array(5).fill('https://tidepool.example'))
   })
   it('refuses this computer, home networks and anything that is not a site', () => {
+    expect([siteOrigin('tidepool.example.'), siteOrigin('localhost.'), siteOrigin('https://nas.local./x')]).toEqual(['https://tidepool.example', null, null])
     for (const bad of ['localhost', 'http://127.0.0.1/', '192.168.1.1', 'http://router.lan', 'http://[::1]/', 'file:///c:/x', 'https://a.com:8080', 'https://me:pw@a.com', 'hello', '']) expect(siteOrigin(bad), bad).toBeNull()
   })
   it('knows private addresses behind a public name', () => {
@@ -83,7 +84,7 @@ describe('checkSite', () => {
     // A site of pictures stays one, and the recipe survives the file it is kept in.
     expect((await checkSite('fake-site.com', options())).site!.recipe.novels).toBeUndefined()
     const file = join(dir, 'novel-sites.json')
-    new SiteStore(file).save({ sites: [found.site!], hidden: [] })
+    new SiteStore(file).save({ sites: [found.site!] })
     expect(new SiteStore(file).get().sites[0].recipe.novels).toBe(true)
   })
   it.each([
@@ -181,6 +182,7 @@ describe('what a site calls the newest', () => {
   const titles = (listing: { items: { title: string }[] }) => listing.items.map((item) => item.title)
 
   it('comes first, and the catalog in its own order after it', async () => {
+    // Copperline: its catalog begins with works that ended years ago; what came out today stands on its start page, under a slider of famous ones.
     const pages = {
       '/': `<meta name="keywords" content="الفصول , اخر الفصول"><div>${['famous-a', 'famous-b', 'famous-c'].map(card).join('')}</div><h1><span>اخر الفصول</span></h1><div>${['new-a', 'new-b', 'old-b'].map(card).join('')}</div>`,
       '/series/?page=1': ['old-a', 'old-b', 'old-c', 'old-d', 'old-e', 'old-f'].map(card).join(''), '/series/?page=2': ['old-g', 'old-h', 'old-i', 'old-j', 'old-k', 'old-l'].map(card).join('')
@@ -201,6 +203,7 @@ describe('what a site calls the newest', () => {
   })
   it('shows the cover that a small copy was cut out of, and the copy where the site has nothing else', async () => {
     const uploads = 'https://some-site.com/wp-content/uploads/2026/06'
+    // Poplar: 110 and 175 pixels wide, and shown up to 446 wide.
     const small = (name: string, end = 'jpg'): string => `<div><a href="/series/${name}/"><img src="${uploads}/${name}-110x150.${end}" srcset="${uploads}/${name}-110x150.${end} 110w, ${uploads}/${name}-175x238.${end} 175w" alt="${name}"></a><h3><a href="/series/${name}/">${name}</a></h3></div>`
     const wide = `<div><a href="/series/wide/"><img srcset="${uploads}/wide-350x476.jpg 350w" alt="wide"></a><h3><a href="/series/wide/">wide</a></h3></div>`
     const asked: string[] = []
@@ -230,11 +233,13 @@ describe('what a site calls the newest', () => {
     expect((await site.details('https://some-site.com/series/new-a')).thumbnail).toBe('https://some-site.com/c/new-a.jpg')
   })
   it('is shown in parts when the site has everything on one page', async () => {
+    // Breeze: 155 works under "Latest Updates".
     const site = connector({ home: '/latest' }, { '/latest': Array.from({ length: 95 }, (_, index) => card(`work-${index + 1}`)).join('') })
     const parts = [await site.browse(1), await site.browse(2), await site.browse(3), await site.browse(4)]
     expect(parts.map((part) => [part.items.length, part.items[0]?.title, part.hasMore])).toEqual([[40, 'work-1', true], [40, 'work-41', true], [15, 'work-81', false], [0, undefined, false]])
   })
   it('reads the picture of a card whose link has none, and the name without its translation', async () => {
+    // Marble, "Recently Released Chapters": the picture leads to the chapter, the name to the work.
     const row = (id: number, slug: string, name: string, english: string): string => `<div><a href="/chapters/${id}-1/${slug}-chapter-9"><figure><img data-src="https://c.com/i/${id}.jpeg" alt="${name} Chapter 9"></figure></a><div class="px-1"><a href="/chapters/${id}-1/${slug}-chapter-9"><div>#9</div></a><a href="/manga/${id}/${slug}"><div class="text-sm">${name}</div><div class="text-xs">${english}</div></a><div><time-ago datetime="2026-12-24T14:11:14Z">2026-12-24</time-ago></div></div></div>`
     const site = connector({ works: 'manga/#/*', home: '/chapters' }, { '/chapters': `<div class="grid">${row(6287, 'ichizu-na-hito', 'Ichizu na Hito', 'A Wholehearted Person')}${row(9069, 'ao-no-hako', 'Ao no Hako?', 'Blue Box')}${row(7, 'x-y', 'X Y', '')}</div>` })
     expect((await site.browse(1)).items.map((item) => [item.title, item.thumbnail])).toEqual([['Ichizu na Hito', 'https://c.com/i/6287.jpeg'], ['Ao no Hako?', 'https://c.com/i/9069.jpeg'], ['X Y', 'https://c.com/i/7.jpeg']])
@@ -244,62 +249,56 @@ describe('what a site calls the newest', () => {
 describe('SiteManager', () => {
   const manager = (file: string) => {
     const service = new SourceService({ connectors: [] })
+    return { service, sites: new SiteManager({ file: join(dir, file), service, connector: options(), isPublicHost: async () => true }) }
   }
   it('adds, renames, moves and removes a site, and remembers it', async () => {
     const { service, sites } = manager('a.json')
-    expect(service.list().map((info) => info.id)).toEqual(SITE_CATALOG.map((site) => site.id))
+    // The app brings none along.
+    expect(service.list()).toEqual([])
     const found = await sites.check('fake-site.com', () => {})
-    expect(found.covers[0]).toMatch(/^data:image\/png;base64,/)
+    expect(found.works).toHaveLength(5)
+    expect(found.works[0]).toEqual({ title: 'Silver Road Alpha', cover: expect.stringMatching(/^data:image\/png;base64,/), latestChapter: 'Chapter 30' })
     sites.add(found.site!)
     expect((await sites.check('https://fake-site.com/x', () => {})).problem).toBe('already-added')
     sites.rename('custom:fake-site.com', 'Mine')
     sites.move('custom:fake-site.com', { ...found.site!, baseUrl: 'https://new-home.com' })
-    expect(manager('a.json').service.list().at(-1)).toMatchObject({ id: 'custom:fake-site.com', name: 'Mine', baseUrl: 'https://new-home.com', added: true })
+    expect(manager('a.json').service.list().at(-1)).toMatchObject({ id: 'custom:fake-site.com', name: 'Mine', baseUrl: 'https://new-home.com' })
     sites.remove('custom:fake-site.com')
     expect(manager('a.json').service.list().some((info) => info.id === 'custom:fake-site.com')).toBe(false)
   })
   it('keeps what is known of a site that only changed its address', () => {
     const { sites } = manager('moved.json')
-    const [ready] = SITE_CATALOG
+    const site = (host: string, recipe: Partial<SiteDefinition['recipe']>): SiteDefinition => ({ id: `custom:${host}`, name: host, baseUrl: `https://${host}`, language: 'en', recipe: { render: [], works: 'series/*', list: null, search: null, ...recipe } })
+    const full = site('copperline.example', { list: '/series/?page={n}', search: '/search?keyword={q}', newest: 'Out now', popular: { at: '/', under: 'Most read' }, tiny: 'thumbnail_' })
+    const whole = site('breeze.example', { index: '/browse', home: '/latest' }), last = site('alder.example', { list: '/all?page={n}' })
+    for (const one of [full, whole, last]) sites.add(one)
     const at = (recipe: Partial<SiteDefinition['recipe']>): SiteDefinition['recipe'] => {
-      sites.move(ready.id, { ...ready, baseUrl: 'https://new-home.com', recipe: { render: [], works: ready.recipe.works, list: ready.recipe.list, search: null, ...recipe } })
-      return (JSON.parse(readFileSync(join(dir, 'moved.json'), 'utf8')) as { sites: SiteDefinition[] }).sites.find((site) => site.id === ready.id)!.recipe
+      sites.move(full.id, { ...full, baseUrl: 'https://new-home.com', recipe: { render: [], works: full.recipe.works, list: full.recipe.list, search: null, ...recipe } })
+      return new SiteStore(join(dir, 'moved.json')).get().sites.find(({ id }) => id === full.id)!.recipe
     }
-    expect(at({})).toEqual(ready.recipe)
-    expect(at({ search: '/find?q={q}' })).toEqual({ ...ready.recipe, search: '/find?q={q}' })
-    sites.move(flame.id, { ...flame, baseUrl: 'https://new-flame.com', recipe: { render: [], works: flame.recipe.works, list: null, search: null, index: undefined } })
-    expect((sites as unknown as { active(): SiteDefinition[] }).active().find((site) => site.id === flame.id)!.recipe).toEqual(flame.recipe)
-    // Every other one keeps its fine points in the file, too.
-    for (const site of SITE_CATALOG) sites.move(site.id, { ...site, baseUrl: `https://new-${new URL(site.baseUrl).hostname}` })
-    expect(new SiteStore(join(dir, 'moved.json')).get().sites.map((site) => site.recipe)).toEqual(SITE_CATALOG.map((site) => site.recipe))
+    // Its newest works on the start page, the full covers, and a search the check did not find.
+    expect(at({})).toEqual(full.recipe)
+    expect(at({ search: '/find?q={q}' })).toEqual({ ...full.recipe, search: '/find?q={q}' })
+    // One without a search has a page with all of its works in its place.
+    sites.move(whole.id, { ...whole, baseUrl: 'https://new-breeze.com', recipe: { render: [], works: whole.recipe.works, list: null, search: null, index: undefined } })
+    const kept = new SiteStore(join(dir, 'moved.json')).get().sites
+    expect(kept[1].recipe).toEqual(whole.recipe)
+    // Whichever is changed stays in its place.
+    expect(kept.map(({ id }) => id)).toEqual([full.id, whole.id, last.id])
     // Another list or other addresses: it was built anew.
     const anew = { render: [], works: 'title/*', list: '/all?page={n}', search: null }
     expect(at(anew)).toEqual(anew)
   })
-  it('hides a ready-made site and brings it back', () => {
-    const { service, sites } = manager('b.json')
-    const id = SITE_CATALOG[0].id
-    sites.remove(id)
-    expect(service.list().some((info) => info.id === id)).toBe(false)
-    expect(manager('b.json').sites.hidden().map((site) => site.id)).toEqual([id])
-    sites.restore(id)
-    expect(manager('b.json').service.list().some((info) => info.id === id)).toBe(true)
-  })
-  it('a ready-made site that was only renamed is read as the app reads it today', () => {
-    const [team] = SITE_CATALOG
-    writeFileSync(join(dir, 'renamed.json'), JSON.stringify({ version: 1, sites: [{ ...team, name: 'Mine', recipe: { render: [], works: 'old/*', list: null, search: null } }, { ...SITE_CATALOG[1], name: 'Moved', baseUrl: 'https://new-home.com', recipe: { render: [], works: 'new/*', list: null, search: null } }], hidden: [] }))
-    const { service, sites } = manager('renamed.json')
-    expect(service.list().slice(0, 2).map((info) => info.name)).toEqual(['Mine', 'Moved'])
-    const recipes = () => new Map((sites as unknown as { active(): SiteDefinition[] }).active().map((site) => [site.id, site.recipe.works]))
-    expect([recipes().get(team.id), recipes().get(SITE_CATALOG[1].id)]).toEqual([team.recipe.works, 'new/*'])
-  })
   it('survives a damaged file', () => {
     const file = join(dir, 'c.json')
+    writeFileSync(file, '{"sites":[{"id":"custom:x.com"},{"id":"No Site","name":"n","baseUrl":"https://x.com","recipe":{"works":"a/*"}}],"removed":[7],"addresses":{"custom:x.com":["https://y.com"]}}')
+    expect(new SiteStore(file).get()).toEqual({ sites: [], addresses: { 'custom:x.com': ['https://y.com'] } })
     // Its copy stands in for it, and what could not be read is kept aside, not written over.
     writeFileSync(file, '{broken')
+    expect(new SiteStore(file).get()).toEqual({ sites: [], addresses: { 'custom:x.com': ['https://y.com'] } })
     expect(readdirSync(dir).some((name) => name.startsWith('c.json.corrupt-'))).toBe(true)
     for (const name of [file, `${file}.bak`]) writeFileSync(name, '{broken')
-    expect(new SiteStore(file).get()).toEqual({ sites: [], hidden: [] })
+    expect(new SiteStore(file).get()).toEqual({ sites: [] })
     writeFileSync(file, JSON.stringify({ sites: [{ id: 'custom:x.com', name: 'n', baseUrl: 'https://x y', recipe: { works: 'a/*' } }] }))
     expect(new SiteStore(file).get().sites).toEqual([])
   })
@@ -308,11 +307,11 @@ describe('SiteManager', () => {
     const recipe = { render: [], works: 'manga/*', list: null, search: null }
     const site = { id: 'custom:a.com', name: 'A', baseUrl: 'https://a.com', language: 'ja', mood: 'new', recipe: { ...recipe, pagesFrom: 'api' } }
     const strange = { id: 'custom:feed.com', name: 'Feed', feed: 'https://feed.com/rss' }
-    writeFileSync(file, JSON.stringify({ version: 1, sites: [strange, site], hidden: [], order: ['custom:a.com'] }))
+    writeFileSync(file, JSON.stringify({ version: 1, sites: [strange, site], hidden: ['custom:b.com'], order: ['custom:a.com'] }))
     const saved = () => JSON.parse(readFileSync(file, 'utf8'))
     const store = new SiteStore(file)
     expect(store.get().sites.map((entry) => entry.id)).toEqual(['custom:a.com'])
-    store.save({ ...store.get(), hidden: ['custom:b.com'] })
+    store.save(store.get())
     expect(saved()).toEqual({ version: 1, sites: [strange, site], hidden: ['custom:b.com'], order: ['custom:a.com'] })
     // Another name, and a site that was checked again: its new recipe has nothing of the old one.
     const again = new SiteStore(file)
@@ -321,12 +320,5 @@ describe('SiteManager', () => {
     expect(saved().sites).toEqual([strange, { ...site, name: 'B', recipe: { ...recipe, works: 'series/*' } }])
     again.save({ ...again.get(), sites: [] })
     expect(saved().sites).toEqual([strange])
-  })
-  it('every ready-made site has a valid, unique identity', () => {
-    expect(new Set(SITE_CATALOG.map((site) => site.id)).size).toBe(SITE_CATALOG.length)
-    for (const site of SITE_CATALOG) {
-      expect(isSourceId(site.id), site.name).toBe(true)
-      expect(siteOrigin(site.baseUrl), site.name).toBe(site.baseUrl)
-    }
   })
 })

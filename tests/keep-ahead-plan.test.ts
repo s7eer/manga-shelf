@@ -11,6 +11,7 @@ const chaptersOf = (slug: string, count: number, more: Partial<Chapter> = {}): C
   { key: String(index + 1), number: index + 1, label: `Chapter ${index + 1}`, file: `https://site.test/${slug}/${index + 1}`, variants: [], pageCount: 20, ...more }))
 const work = (slug: string, count = 10, web: Partial<NonNullable<Series['web']>> = {}, chapters = chaptersOf(slug, count)): Series => ({
   id: slug, title: slug, rootPath: `https://site.test/${slug}`, volumeMap: null, spreadOffset: false, readingDirection: 'rtl', chapters, addedAt: 1,
+  web: { sourceId: 'inkwell', url: `https://site.test/${slug}`, thumbnail: null, shelved: true, checkedAt: 1, ...web }
 })
 interface Reading { place?: Partial<Progress>; read?: string[] }
 const library = (works: [Series, Reading?][], more: Partial<Library> = {}): Library => ({
@@ -26,6 +27,7 @@ describe('the chapters kept ahead', () => {
   it('are the three after the one that is open, and the rest of that one', () => {
     const [only] = plan(library([[work('alpha'), { place: { chapterKey: '3', page: 7 }, read: ['1', '2'] }]]))
     expect(said([only])).toEqual(['alpha: (3) 4 5 6'])
+    expect(only).toMatchObject({ sourceId: 'inkwell', url: 'https://site.test/alpha' })
     expect(only.chapters[0]).toEqual({ url: 'https://site.test/alpha/3', from: 7 })
   })
 
@@ -75,6 +77,7 @@ describe('a work that somebody only looks into', () => {
     for (const shelved of [true, false]) {
       const at = (page: number): string[] => {
         const lib = library([[work('alpha', 10, { shelved }), { place: { page } }]])
+        if (!shelved) lib.followed = [{ sourceId: 'inkwell', url: 'https://site.test/alpha', title: 'alpha', thumbnail: null, followedAt: 1 }]
         return said(plan(lib))
       }
       expect(at(1)).toEqual(['alpha: (1)'])

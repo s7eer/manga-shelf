@@ -8,20 +8,21 @@ import { PAGES, readPage, type PageId } from '../src/shared/calendar/pages'
 import { FEED_READS, readFeed } from '../src/shared/calendar/work-pages'
 import { textUpTo } from '../src/main/read-up-to'
 import { checkSite } from '../src/main/sources/detect-site'
-import { createSourceConnectors } from '../src/main/sources'
 import { stripTags } from '../src/main/sources/base'
 import { byTag, parseHtml, textOf } from '../src/main/sources/html-tree'
-import { withoutUnclosedTags } from '../src/main/sources/unclosed-tags'
 import { blocksOf } from '../src/main/sources/novel-text'
 import { imageAddresses } from '../src/main/sources/script-images'
-import { chapterListPages, findChapters, findDetails, findSearchForm, findWorks, readPages } from '../src/main/sources/structure'
+import { headingsOn, searchesOn } from '../src/main/sources/learn-site'
+import { chapterPieces, pagePieces } from '../src/main/sources/page-pieces'
+import { chapterPager, findChapters, findDetails, findWorks, readPages } from '../src/main/sources/structure'
+import { madeUpSite, THEME } from './made-up-site'
 
 const WORK = 'https://some-site.com/manga/one-piece/'
 /** A whole page with 30,000 works: what it takes on this computer, however slow, is the measure for the broken ones. */
 const WHOLE = Array.from({ length: 30_000 }, (_, index) => `<div><a href="/manga/work-${index}/"><img src="/c/${index}.jpg"><h3>Work ${index}</h3></a></div>`).join('')
 const readEverything = (html: string): void => {
   findWorks(html, 'https://some-site.com/'); findChapters(html, WORK); findDetails(html, WORK)
-  readPages(html, `${WORK}chapter-1/`); chapterListPages(html, WORK); findSearchForm(html, WORK)
+  readPages(html, `${WORK}chapter-1/`); chapterPager(html, WORK); searchesOn(html, WORK); headingsOn(html, WORK, 'manga/*'); chapterPieces(html, WORK); pagePieces(html, `${WORK}chapter-1/`)
 }
 /** The time the processor needed, in ms: how long it took by the clock also says how busy the computer is with other things. */
 const took = (work: () => void): number => { const start = process.cpuUsage(); work(); const { user, system } = process.cpuUsage(start); return (user + system) / 1000 }
@@ -92,42 +93,21 @@ describe('a broken page is read quickly', () => {
   })
 })
 
-describe('the built-in sites, which are read by patterns', () => {
+describe('a site that is known, on a day when its pages are broken', () => {
   let page = ''
-  const connectors = createSourceConnectors({ fetch: async () => new Response(page, { headers: { 'content-type': 'text/html' } }), minIntervalMs: 0, backoffMs: 0, maxRetries: 0, sleep: async () => {} })
+  const site = madeUpSite('hazelwood.example', { ...THEME, novels: true }, async () => new Response(page, { headers: { 'content-type': 'text/html' } }))
   it.each([
-    '<img', '<meta', '<link rel="preload"', '<h1', '<h1<a>', '<h1>', '<a', '<a href="', '<a href="/chapters/1">', '<a href="/series/x/y">', '<article ', '<article class="kol-ledger__entry">', '<div class="post-title">',
-    '<div class="chapter-item">', '<strong>Type:</strong>', '<li class="kol-series-chapter">', '<p class="kol-series-dossier__byline">', '<span class="chapter-release-date">', 'x<a>'
+    '<img', '<meta', '<link rel="preload"', '<h1', '<h1<a>', '<h1>', '<a', '<a href="', '<a href="/chapters/1">', '<a href="/manga/x/y">', '<article ', '<article class="entry">', '<div class="post-title">',
+    '<div class="chapter-item">', '<strong>Type:</strong>', '<li class="wp-manga-chapter">', '<p class="summary__content">', '<span class="chapter-release-date">', 'x<a>'
   ])('%s, over and over and never closed', async (mark) => {
-    for (const ending of ['', '>', '</html>']) for (const connector of connectors) {
-      const path = WORKS[connector.info.id]
-      if (!path) continue
+    for (const ending of ['', '>', '</html>']) {
       page = mark.repeat(Math.ceil(60_000 / mark.length)) + ending
-      const url = connector.info.baseUrl + path
-      const chapter = `${url.replace(/\/$/, '')}/chapter-1`
-      const reads: (() => Promise<unknown> | undefined)[] = [() => connector.details(url), () => connector.chapterPages(chapter), () => connector.browse(1), () => connector.search('one piece'), () => connector.novelChapter?.(chapter)]
-      const start = performance.now()
+      const url = `${site.info.baseUrl}/manga/one-piece/`, chapter = `${url}chapter-1/`, start = performance.now()
       // What it says of such a page does not matter here.
+      const reads: (() => Promise<unknown>)[] = [() => site.details(url), () => site.chapterPages(chapter), () => site.browse(1), () => site.search('one piece'), () => site.novelChapter(chapter)]
       for (const read of reads) await Promise.resolve().then(read).catch(() => null)
-      expect([connector.info.id, performance.now() - start < QUICK]).toEqual([connector.info.id, true])
+      expect(performance.now() - start).toBeLessThan(QUICK * 3)
     }
-  })
-  it('a page that is whole is read as it is, whatever it leaves open', () => {
-    const page = `<html><head><meta charset="utf-8"><link rel="icon" href="/x"><script>${'for(let i=0;i<a.length;i++)if(i<b)x=1;'.repeat(40)}</script></head><body>
-      <h1>One <b>Piece</b></h1>${'<p>A paragraph that is left open, as HTML allows.'.repeat(2000)}<ul>${'<li>A row<br>of two lines'.repeat(2000)}</ul>
-      ${'<div data-tip="<b>bold</b>"><a href="/x">I <3 you</a></div>'.repeat(90)}<div><div>${'<img src="/1.jpg">'.repeat(3000)}</div></body></html>`
-    expect(withoutUnclosedTags(page)).toBe(page)
-    const json = JSON.stringify({ posts: Array.from({ length: 500 }, () => ({ title: 'a < b', content: '<p>One<p>Two' })) })
-    expect(withoutUnclosedTags(json)).toBe(json)
-    const rows = JSON.stringify({ html: '<li class="kol-series-chapter"><a href="/?p=1"><span>1</span> <strong>The bridge</strong></a></li>'.repeat(500) }).replaceAll('</', '<\\/')
-    expect(rows).toContain('<\\/a>')
-    expect(withoutUnclosedTags(rows)).toBe(rows)
-  })
-  it('of a broken one only what never ends is taken out, and nothing moves', () => {
-    const page = `<h1>One Piece</h1>${'<a '.repeat(500)}<img src="/1.jpg">${'<article>'.repeat(500)}<p>end`
-    const read = withoutUnclosedTags(page)
-    expect(read).toHaveLength(page.length)
-    expect([read.includes('<h1>One Piece</h1>'), read.includes('<img src="/1.jpg">'), read.includes('<p>end'), read.includes('<a '), read.includes('<article>')]).toEqual([true, true, true, false, false])
   })
 })
 

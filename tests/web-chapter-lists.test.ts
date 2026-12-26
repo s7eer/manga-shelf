@@ -8,6 +8,7 @@ import type { SourceChapter } from '../src/shared/sources'
 const chapter = (title: string, number: number | null, slug = title): SourceChapter => ({ url: `https://site.test/w/${encodeURIComponent(slug)}/`, title, number, dateText: null })
 const keys = (list: { key: string }[]) => list.map((entry) => entry.key)
 
+/** hazelwood lists the beginning of a work as 0A, 0B, 0C: three chapters, all of them "0". */
 const lettered = [chapter('2 - Two', 2), chapter('1 - One', 1), chapter('0C - Third', 0), chapter('0B - Second', 0), chapter('0A - First', 0)]
 const seasons = [...[3, 2, 1].map((n) => chapter(`S2 - Chapter ${n}`, n)), ...[2, 1, 0].map((n) => chapter(`S1 - Chapter ${n}`, n))]
 

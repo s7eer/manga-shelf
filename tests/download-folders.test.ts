@@ -173,6 +173,7 @@ describe('which series downloaded chapters can join', () => {
   it('files of a manga, and neither its novel nor the same work on a site', () => {
     expect(takesDownloads({ chapters: chapters('zip') })).toBe(true)
     expect(takesDownloads({ chapters: chapters('text') })).toBe(false)
+    expect(takesDownloads({ chapters: chapters('zip'), web: { sourceId: 'hazelwood', url: 'https://site.test/a', thumbnail: null, shelved: true, checkedAt: 1 } })).toBe(false)
   })
 })
 

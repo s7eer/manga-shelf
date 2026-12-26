@@ -1,15 +1,18 @@
 // Web reader parity: a chapter read from a site has the library reader's toolbar,
 // layouts (spread / single page / vertical scroll), fit and zoom, direction,
 // fullscreen, shortcut sheet, page scrubber and chapter navigation, and keeps the
+// view with the work. The site is played by move-sites.mjs.
 import { readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { chooseSite, launchApp, pageView, ROOT, shot } from './harness.mjs'
+import { SITES, startSites } from './move-sites.mjs'
 
 const ok = (cond, label) => { console.log(`${cond ? 'PASS' : 'FAIL'}  ${label}`); if (!cond) process.exitCode = 1 }
 const USER_DATA = resolve(ROOT, '.tmp/web-reader-userdata')
 const errors = []
 
-const { app, page } = await launchApp({ fresh: true, userData: USER_DATA, env: { MANGA_SHELF_FLAGS: '' } })
+const site = await startSites()
+const { app, page } = await launchApp({ fresh: true, userData: USER_DATA, sites: SITES.sites, env: { MANGA_SHELF_FAKE_SITE: site.address, MANGA_SHELF_SOURCES_OFF: '1', MANGA_SHELF_SOURCES_MIN_INTERVAL_MS: '0', MANGA_SHELF_SOURCES_BACKOFF_MS: '0' } })
 page.on('pageerror', (error) => errors.push(error.message))
 await page.setViewportSize({ width: 1500, height: 950 })
 
@@ -28,6 +31,7 @@ const savedView = async () => {
 
 // 1) Open a work with several chapters and read one from the middle of its list.
 await page.click('[data-testid=topbar-browse]')
+await chooseSite(page, 'Hazelwood')
 const cards = page.locator('[data-testid=lean-work]')
 await cards.first().waitFor({ timeout: 45000 })
 let chapterCount = 0
@@ -178,4 +182,5 @@ ok(await page.locator('#source-manga-title').count() === 1, 'Esc goes back to th
 
 ok(errors.length === 0, `no page errors (${errors.join('; ')})`)
 await app.close()
+site.close()
 console.log(process.exitCode ? 'FAILURES PRESENT' : 'ALL PASS')

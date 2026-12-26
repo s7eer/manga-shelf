@@ -35,7 +35,7 @@ describe('mended lines on the disk', () => {
     await one.save(KEY, doc)
     await one.saveMends(KEY, [mend('أهلا يا توكيو')])
     expect(await one.load(KEY)).toEqual(doc)
-    expect((await one.loadMended(KEY))!.pages[1]).toEqual([{ box: [0.1, 0.1, 0.4, 0.2], text: 'أهلا يا توكيو' }])
+    expect((await one.loadMended(KEY))!.pages[1]).toEqual([{ box: [0.1, 0.1, 0.4, 0.2], text: 'أهلا يا توكيو', mended: true }])
     await one.forget(KEY, 'Paper Moon')
     expect(await one.loadMended(KEY)).toBeNull()
     await one.save(KEY, { ...doc, pages: { ...doc.pages, 1: [{ box: [0.11, 0.1, 0.4, 0.21], text: 'ترجمة جديدة' }] } })

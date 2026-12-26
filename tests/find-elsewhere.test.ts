@@ -47,6 +47,7 @@ describe('a work on another site', () => {
 
 describe('a work whose page is open, and that is read on another site', () => {
   const kept = (id: string, title: string, url: string, more: Partial<Series> = {}): Series => ({
+    id, title, rootPath: url, volumeMap: null, spreadOffset: false, readingDirection: 'rtl', chapters: [], addedAt: 1, web: { sourceId: 'hazelwood', url, thumbnail: null, shelved: true, checkedAt: 1 }, ...more
   })
   const read = (updatedAt: number): Progress => ({ chapterKey: '1', page: 1, variant: null, updatedAt })
   const page = { url: 'https://new.test/w/silver-road/', title: 'طريق الفضة', chapters: [{ url: 'https://new.test/1', title: '1', number: 1, dateText: null }] as SourceMangaDetails['chapters'] }

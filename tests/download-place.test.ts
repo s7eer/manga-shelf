@@ -13,6 +13,7 @@ const chapter = (more: Partial<Chapter> = {}): Chapter => ({ key: '1', number: 1
 const work = (rootPath: string, chapters: Chapter[], more: Partial<Series> = {}): { series: Series[] } => ({
   series: [{ id: 'a', title: 'Work', rootPath, volumeMap: null, spreadOffset: false, readingDirection: 'rtl', chapters, addedAt: 1, ...more }]
 })
+const ofSite = { web: { sourceId: 'hazelwood' as const, url: 'https://site.test/work', thumbnail: null, shelved: true, checkedAt: 1 } }
 
 describe('the folder downloads went to before', () => {
   it('holds a work whose folder, chapter or enlarged pages lie in it', () => {

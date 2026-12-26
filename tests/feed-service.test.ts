@@ -1,9 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { knownWorks } from '../src/main/feed/known-works'
 import type { SourceId } from '../src/shared/sources'
 import { DAY, disk, HOUR, NEW, NOW, play, PlayedSites, POPULAR, site, titles, work } from './feed-play'
 
-beforeEach(async () => { await knownWorks(); vi.useFakeTimers({ now: NOW, toFake: ['Date', 'setTimeout', 'clearTimeout'] }) })
+beforeEach(() => { vi.useFakeTimers({ now: NOW, toFake: ['Date', 'setTimeout', 'clearTimeout'] }) })
 afterEach(() => { vi.useRealTimers() })
 const pass = (ms: number): Promise<unknown> => vi.advanceTimersByTimeAsync(ms)
 
@@ -309,6 +308,8 @@ describe('asking the sites', () => {
   it('asks only the sites that can have something for the page', async () => {
     const sites = () => new PlayedSites(
       { info: site(A, 'ar'), pages: [many(A, 'First', 5, 1)] }, { info: site(B, 'en'), pages: [many(B, 'Second', 5, 1)] },
+      { info: site('larkspur', 'ar', { novels: true }), pages: [[work('larkspur', { title: 'A Novel of Rain', kind: 'novel', hours: 1 })]] },
+      { info: site('lotus', 'ar', { alsoNovels: true }), pages: [many('lotus', 'Comic', 5, 1)], novels: [[work('lotus', { title: 'A Novel of Snow', kind: 'novel', hours: 2 })]] }
     )
     const asks = async (ask: Partial<typeof NEW>): Promise<string[]> => {
       const played = sites()
@@ -317,6 +318,9 @@ describe('asking the sites', () => {
       await pass(1000)
       return played.asked.filter((one) => !one.endsWith('most'))
     }
+    expect(await asks({ language: 'ar' })).toEqual([`${A} 1`, 'larkspur 1', 'lotus 1'])
+    expect(await asks({ kind: 'novel' })).toEqual(['larkspur 1', 'lotus novel 1'])
+    expect(await asks({ kind: 'manga' })).toEqual([`${A} 1`, `${B} 1`, 'lotus 1'])
     expect(await asks({ sites: [B] })).toEqual([`${B} 1`])
   })
 

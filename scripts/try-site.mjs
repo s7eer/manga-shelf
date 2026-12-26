@@ -1,20 +1,23 @@
 /**
  * Reads a site the way the app does, without the app, and says what came of it:
  *
- *   npm run try-site -- https://example.com           a site the app does not know: works out its recipe and prints it
- *   npm run try-site -- https://example.com --anew    a site of the app that looks different now: works out its recipe again
- *   npm run try-site -- fake-site.com                 a made-up site, to see how it looks when all is well
+ *   npm run try-site -- https://example.com                          works out its recipe, as "Add a site" does, and prints it
+ *   npm run try-site -- example.com --list=D:/lists/sites.json       reads it as its entry in this list of sites says
+ *   npm run try-site -- example.com <work> 12 [--list=...]           only this work, by its address, and its chapter 12
+ *   npm run try-site -- fake-site.com                                a made-up site, to see how it looks when all is well
  *
  * It asks for one list, one search, one work, one chapter and one picture, one after the other.
  * PASS: a sensible answer. FAIL: the site answered and was read wrong. NO ANSWER: the site was silent or refused, which
  * says nothing about how it is read. Under those two stand the addresses that were asked. The exit code is 1 only after a FAIL.
  */
+import { readFileSync } from 'node:fs'
 import { lookup } from 'node:dns/promises'
 import { resolve } from 'node:path'
 import { createServer } from 'vite'
 
 const words = process.argv.slice(2)
-const [asked, workAddress, chapterNumber] = words.filter((word) => word !== '--anew')
+const [asked, workAddress, chapterNumber] = words.filter((word) => !word.startsWith('--'))
+const listFile = words.find((word) => word.startsWith('--list='))?.slice(7)
 if (!asked) { console.log('Which site? For example: npm run try-site -- https://example.com'); process.exit(1) }
 
 /** What the check of an unknown site can end with. */
@@ -55,10 +58,9 @@ try {
   const { AddressGuard } = await load('src/main/address-guard.ts')
   const { AddedSiteConnector } = await load('src/main/sources/added-site.ts')
   const { checkSite, siteOrigin } = await load('src/main/sources/detect-site.ts')
-  const { createSourceConnectors } = await load('src/main/sources/index.ts')
   const { pageScript } = await load('src/main/sources/page-script.ts')
   const { imageSize } = await load('src/shared/image-size.ts')
-  const { SITE_CATALOG } = await load('src/shared/site-catalog.ts')
+  const { foundIn } = await load('src/main/site-list.ts')
 
   // As in the app, no site leads to this computer or the home network, by a redirect either.
   const guard = new AddressGuard({ resolve: async (host) => (await lookup(host, { all: true })).map(({ address }) => address) })
@@ -87,15 +89,17 @@ try {
   const options = madeUp ? { fetch: noted((await load('tests/fake-site.ts')).fakeSiteFetch()), minIntervalMs: 0 } : { fetch: ask, render }
 
   const origin = siteOrigin(asked)
-  const isAsked = ({ id, baseUrl }) => id === asked || (origin && hostOf(baseUrl) === hostOf(origin))
-  const ready = SITE_CATALOG.find(isAsked)
-  let site = words.includes('--anew') ? null : createSourceConnectors(options).find(({ info }) => isAsked(info)) ?? (ready && new AddedSiteConnector(ready, options))
-  if (!site) {
+  let site = null
+  if (listFile) {
+    const read = foundIn(readFileSync(listFile, 'utf8')), entry = read.ok && read.list.sites.find(({ id, baseUrl }) => id === asked || (origin && hostOf(baseUrl) === hostOf(origin)))
+    if (!entry?.recipe) { console.log(`There is no entry with a recipe for ${asked} in that list.`); process.exitCode = 1 }
+    else site = new AddedSiteConnector({ name: hostOf(entry.baseUrl), language: 'en', ...entry }, { ...options, pictures: entry.pictures })
+  } else {
     console.log(`Working out how to read ${asked}`)
     const found = await checkSite(asked, options, (step, state) => { if (state !== 'running') console.log(`  ${step.padEnd(9)} ${state}`) })
     trail = []
     if (found.ok) {
-      console.log(`\nIts entry for src/shared/site-catalog.ts:\n\n${JSON.stringify(found.site, null, 2)}\n`)
+      console.log(`\nIts entry for a list of sites (docs/site-list.md):\n\n${JSON.stringify(found.site, null, 2)}\n`)
       site = new AddedSiteConnector(found.site, options)
     } else {
       const [word, why] = PROBLEMS[found.problem] ?? ['FAIL', found.problem]

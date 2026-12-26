@@ -272,6 +272,7 @@ describe('the switches', () => {
   it('keep a suite without a network off all of them', async () => {
     const real = vi.fn(async () => new Response(''))
     const doors = ['https://www.fujisan.co.jp/product/2680/next/', 'https://shonenjumpplus.com/rss/series/1', 'https://comic-walker.com/label/apanta/serialization']
+    for (const name of ['MANGA_SHELF_CALENDAR_OFF', 'MANGA_SHELF_ANILIST_OFF', 'MANGA_SHELF_SOURCES_OFF']) {
       const fetch = calendarFetch({ env: { [name]: '1' }, real, local: real })
       for (const url of doors) await expect(fetch(url, { method: 'GET', headers: {}, signal: new AbortController().signal })).rejects.toThrow('fetch failed')
     }

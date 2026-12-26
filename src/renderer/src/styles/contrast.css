@@ -22,7 +22,7 @@
   .volume[aria-pressed="true"] .volume-cover { outline: 3px solid Highlight; }
   /* The chapter that comes next, the red line, the lines down to a name, and the slices of the sites on their plate. */
   :is(.is-plates, .is-rows) .chapter-row.is-active::before { border: 2px solid Highlight; }
-  .is-plates .chapter-row.is-active::after, .red-line i, .red-across i, .red-across::after, .ruler-place { forced-color-adjust: none; background: Highlight; }
+  .is-plates .chapter-row.is-active::after, .red-line i, .red-across i, .red-across::after, .ruler-place, .drawn.is-stop::before { forced-color-adjust: none; background: Highlight; }
   :is(.lean-over, .slice-language, .lean-words .is-new, .lean-words .is-here)::before, .pick-cut, .ruler-here, .ruler-chosen { forced-color-adjust: none; background: CanvasText; }
   .ruler-ahead { forced-color-adjust: none; background: Canvas; opacity: .6; }
   /* The flag of the anime keeps its cloth. */

@@ -74,7 +74,7 @@ function app(online = true) {
     const bytes = jpeg(800, 1200, 30_000)
     return new Response(bytes as Uint8Array<ArrayBuffer>, { headers: { 'content-length': String(bytes.length) } })
   }
-  site = new KeySite({ fetch, minIntervalMs: 0 })
+  site = new KeySite({ fetch, minIntervalMs: 0 }, 'https://keys.test')
   if (!online) site.chapterPages = async () => { throw new TypeError('net::ERR_INTERNET_DISCONNECTED') }
   const texts = new SiteTexts(join(directory, 'texts'))
   const saved = new SavedChapters(directory)

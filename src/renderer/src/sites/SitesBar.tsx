@@ -4,6 +4,7 @@ import type { FeedSite } from '../../../shared/feed'
 import type { SourceId, SourceInfo } from '../../../shared/sources'
 import { cssVars } from '../components/common'
 import { MenuButton } from '../components/MenuButton'
+import type { OfferFrom } from './list-offers'
 import type { SiteArt } from './site-art'
 import { chooseWord, KIND_CHOICES, LANGUAGE_CHOICES, sitesFor, siteWords, type Choice } from './site-choice'
 import { SitesSheet, SlicePicture, type SheetCalls } from './SitesSheet'
@@ -15,6 +16,9 @@ interface Props extends SheetCalls {
   states: ReadonlyMap<SourceId, FeedSite>
   art: Record<string, SiteArt>
   offline: boolean
+  offers: ReadonlyMap<string, OfferFrom>
+  /** So much waits in the lists that are kept. */
+  news: number
 }
 
 /** The slices on the plate share its width, however many there are. */
@@ -28,12 +32,14 @@ function Words<T extends string | null>({ label, all, value, onChoose }: { label
   )
 }
 
-export function SitesBar({ sites, choice, states, art, offline, onChoose, ...calls }: Props) {
+export function SitesBar({ sites, choice, states, art, offline, offers, news, onChoose, ...calls }: Props) {
   const [open, setOpen] = useState(false)
   const from = useRef<HTMLDivElement>(null), plate = useRef<HTMLButtonElement>(null), sheet = useId()
   const now = sitesFor(sites, choice), on = new Set(now.map((site) => site.id)), chosen = !!choice.sites
   const kind = (value: Choice['kind']) => onChoose(chooseWord(sites, choice, { kind: value })), language = (value: Choice['language']) => onChoose(chooseWord(sites, choice, { language: value }))
 
+  /** Something else opens in place of the sheet, and leads back to its plate. */
+  const leave = (then: () => void) => () => { setOpen(false); plate.current?.focus(); then() }
   useEffect(() => {
     if (!open) return
     const isInside = (target: EventTarget | null): boolean => target instanceof Element && (!!from.current?.contains(target) || !!target.closest('[popover], dialog'))
@@ -66,8 +72,9 @@ export function SitesBar({ sites, choice, states, art, offline, onChoose, ...cal
       <div className={`from${chosen ? ' has-choice' : ''}`} ref={from}>
         <button
           type="button" ref={plate} className="from-sites" data-testid="sites-plate" data-focus-key="sites-plate" aria-haspopup="dialog" aria-expanded={open} aria-controls={open ? sheet : undefined}
-          aria-label={`Works from ${siteWords(now)}`} onClick={() => setOpen(!open)}
+          aria-label={`Works from ${siteWords(now)}${news ? '. A list of sites has news' : ''}`} onClick={() => setOpen(!open)}
         >
+          {news > 0 && <i className="from-news" aria-hidden="true" data-testid="list-news" />}
           <span className="thin" aria-hidden="true" style={cssVars(thin(sites.length))}>
             {sites.map(({ id }) => {
               const state = states.get(id)
@@ -77,7 +84,7 @@ export function SitesBar({ sites, choice, states, art, offline, onChoose, ...cal
           <b dir="auto">{sites.length ? siteWords(now) : ''}</b>
         </button>
         {chosen && <button type="button" className="from-all" data-testid="sites-reset" aria-label="All sites" onClick={() => onChoose({ ...choice, sites: null })}>&#215;</button>}
-        {open && <SitesSheet id={sheet} plate={plate} {...{ sites, choice, states, art, onChoose }} {...calls} onAdd={() => { setOpen(false); calls.onAdd() }} />}
+        {open && <SitesSheet id={sheet} plate={plate} {...{ sites, choice, states, art, offers, news, onChoose }} {...calls} onAdd={leave(calls.onAdd)} onSave={leave(calls.onSave)} onOpenFile={leave(calls.onOpenFile)} onOpenMissing={leave(calls.onOpenMissing)} />}
       </div>
     </div>
   )

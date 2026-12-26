@@ -2,6 +2,7 @@
  * Lines of a translated chapter that were mended, by the translator or by hand. They lie beside the translation and are laid over it when it is
  * shown: the translation itself stays as it came, so it can be made anew, corrected or taken back without them. Pure, shared with the tests.
  */
+import { inArabicLetters } from './arabic-letters'
 import { cleanLine, type Box, type ChapterTranslation, type TranslatedLine, type TranslateTile } from './translate'
 
 export type MendedBy = 'ai' | 'hand'
@@ -84,12 +85,15 @@ const byPlace = (one: TranslatedLine, two: TranslatedLine): number => one.box[1]
 export function pageWith(lines: readonly TranslatedLine[], mends: readonly Mend[]): TranslatedLine[] {
   return [...lines.filter(({ box }) => !mends.some((mend) => givesWay(box, mend))), ...mends.flatMap((mend) => mend.lines)].sort(byPlace)
 }
+/** The same as lines of a translation, which still say that they were mended. */
+export const shownWith = (lines: readonly TranslatedLine[], mends: readonly Mend[]): TranslatedLine[] =>
+  pageWith(lines, mends).map((line) => ({ box: line.box, text: line.text, ...('by' in line ? { mended: true } : {}) }))
 
 /** A chapter with its mended lines. Pages without a translation stay without one. */
 export function withMends(chapter: ChapterTranslation, mends: readonly Mend[]): ChapterTranslation {
   if (!mends.length) return chapter
   const pages = { ...chapter.pages }
-  for (const page of new Set(mends.map((mend) => mend.page))) if (pages[page]) pages[page] = pageWith(pages[page], mends.filter((mend) => mend.page === page)).map(({ box, text }) => ({ box, text }))
+  for (const page of new Set(mends.map((mend) => mend.page))) if (pages[page]) pages[page] = shownWith(pages[page], mends.filter((mend) => mend.page === page))
   return { ...chapter, pages }
 }
 
@@ -176,7 +180,7 @@ export function readMends(raw: unknown, pageCount: number): Mend[] {
     if (!Number.isInteger(one?.page) || Number(one!.page) < 1 || Number(one!.page) > pageCount || !Array.isArray(one!.lines) || !Array.isArray(one!.over)) return []
     const lines = one!.lines.slice(0, MOST_LINES).flatMap((line: Partial<Record<keyof MendedLine, unknown>> | null): MendedLine[] => {
       const text = cleanLine(line?.text), tried = (Array.isArray(line?.tried) ? line.tried : []).flatMap((words) => cleanLine(words) ?? []).slice(-TRIES_KEPT)
-      return text && isBox(line?.box) ? [{ box: line.box, text, by: line.by === 'hand' ? 'hand' : 'ai', ...(tried.length ? { tried } : {}) }] : []
+      return text && isBox(line?.box) ? [{ box: line.box, text: inArabicLetters(text), by: line.by === 'hand' ? 'hand' : 'ai', ...(tried.length ? { tried } : {}) }] : []
     })
     const beside = (Array.isArray(one!.beside) ? one!.beside : []).filter(isBox).slice(0, MOST_LINES)
     return lines.length ? [{ page: Number(one!.page), over: one!.over.filter(isBox).slice(0, MOST_LINES), ...(beside.length ? { beside } : {}), lines }] : []

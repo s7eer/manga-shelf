@@ -4,7 +4,8 @@ import { createServer } from 'node:http'
 import { deflateSync, crc32 } from 'node:zlib'
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { allChapters, chooseSite, goHome, launchApp, openAddSite, openSeriesSettings, openSheet, openSiteWork, ROOT, shot, sitesShown, siteWork } from './harness.mjs'
+import { addSite, allChapters, chooseSite, goHome, launchApp, openAddSite, openSeriesSettings, openSheet, openSiteWork, ROOT, shot, sitesShown, siteWork } from './harness.mjs'
+import { LARKSPUR as LARK, larkName, MAPLE_CLUB } from './made-up-sites.mjs'
 
 const ok = (value, label) => { console.log(`${value ? 'PASS' : 'FAIL'}  ${label}`); if (!value) process.exitCode = 1 }
 const USER_DATA = resolve(ROOT, '.tmp/follow-userdata')
@@ -31,29 +32,31 @@ const workOf = (slug) => works.find((entry) => entry.slug === slug)
 const card = ({ slug, title }) => `<div><a href="/comic/${slug}/"><img src="/covers/${slug}.png" alt="${title}"></a><h3><a href="/comic/${slug}/">${title}</a></h3></div>`
 
 /* ---------- the novel sites ---------- */
+const LARKSPUR = 'https://larkspur.example'
 const novelNames = ['طريق الفضة', 'مدينة الضباب', 'حارس الميناء', 'رسائل الشتاء', 'سفينة الرمل', 'ظل الجبل']
 const day = (index) => new Date(Date.UTC(2026, 6, 1 + index)).toISOString()
 let novelChapters = 40
-const kolRow = (number) => `<li class="kol-series-chapter" data-ID="${5000 + number}" data-chapter-id="${5000 + number}"><a class="kol-series-chapter__link" href="${KOL}/abc${number}z-${5000 + number}/"><span class="kol-series-chapter__number" data-kol-chapter-number="${number}"><span>${number}</span></span><span class="kol-series-chapter__title-copy" title="x">باب ${number}</span><span class="kol-series-chapter__meta"><span class="kol-series-chapter__volume">المجلد ${Math.ceil(number / 20)}</span><time class="kol-series-chapter__date" datetime="${day(number)}">x</time></span></a></li>`
-const kolRows = (page) => Array.from({ length: novelChapters }, (_, index) => novelChapters - index).slice((page - 1) * 24, page * 24).map(kolRow).join('')
-const kolEntry = (title, index) => `<article class="kol-ledger__entry" data-series-id="${index}"><a class="kol-ledger__cover" href="${KOL}/series/novel-${index}/"><img src="${KOL}/wp-content/uploads/${index}-103x150.png"></a><h3><a class="kol-ledger__entry-title-link" href="${KOL}/series/novel-${index}/">${title}</a></h3><ul><li class="kol-ledger__chapter"><span class="kol-ledger__chapter-num">#${index ? 12 + index : novelChapters}</span><time class="kol-ledger__chapter-time" datetime="${new Date(Date.now() - (index + 1) * HOUR).toISOString()}">x</time></li></ul></article>`
+const larkRow = (number) => `<li class="lark-series-chapter" data-ID="${5000 + number}" data-chapter-id="${5000 + number}"><a class="lark-series-chapter__link" href="${LARKSPUR}/abc${number}z-${5000 + number}/"><span class="lark-series-chapter__number" data-chapter-number="${number}"><span>${number}</span></span><span class="lark-series-chapter__title-copy" title="x">${larkName(number)}</span><span class="lark-series-chapter__meta"><span class="lark-series-chapter__volume">المجلد ${Math.ceil(number / 20)}</span><time class="lark-series-chapter__date" datetime="${day(number)}">x</time></span></a></li>`
+const larkRows = (page) => Array.from({ length: novelChapters }, (_, index) => novelChapters - index).slice((page - 1) * 24, page * 24).map(larkRow).join('')
+const larkEntry = (title, index) => `<article class="lark-ledger__entry" data-series-id="${index}"><a class="lark-ledger__cover" href="${LARKSPUR}/series/novel-${index}/"><img src="${LARKSPUR}/wp-content/uploads/${index}-103x150.png"></a><h3><a class="lark-ledger__entry-title-link" href="${LARKSPUR}/series/novel-${index}/">${title}</a></h3><ul><li class="lark-ledger__chapter"><a href="${LARKSPUR}/newest-${index}/"><span class="lark-ledger__chapter-num">#${index ? 12 + index : novelChapters}</span><time class="lark-ledger__chapter-time" datetime="${new Date(Date.now() - (index + 1) * HOUR).toISOString()}">x</time></a></li></ul></article>`
+const larkspur = (url) => {
   if (url.searchParams.has('p')) {
     const number = Number(url.searchParams.get('p')) - 5000
-    return `<style>.q8x{opacity:0;position:fixed;font-size:0}</style><h1 class="kol-chapter-context__title kol-chapter-masthead__title">باب ${number}</h1><span class="kol-chapter-context__number" data-chapter-number="${number}"></span>
-      <div class="kln"><p>حمل التطبيق</p></div><div id="kol_content" class="epcontent entry-content"><p>كان الميناء هادئًا حين وصل الرجل في الفصل ${number}.<br>“من هناك؟”</p><p class="q8x">هذه الجملة مسروقة.</p><p>—————</p>${'<p>مشى ببطء بين الصناديق، يعد خطواته واحدة بعد أخرى، ولم يسمع سوى صوت الماء.</p>'.repeat(30)}</div>`
+    return `<style>.q8x{opacity:0;position:fixed;font-size:0}</style><h1 class="lark-chapter-context__title lark-chapter-masthead__title">${larkName(number)}</h1><span class="lark-chapter-context__number" data-chapter-number="${number}"></span>
+      <div class="note"><p>حمل التطبيق</p></div><div id="lark_content" class="epcontent entry-content"><p>كان الميناء هادئًا حين وصل الرجل في الفصل ${number}.<br>“من هناك؟”</p><p class="q8x">هذه الجملة مسروقة.</p><p>—————</p>${'<p>مشى ببطء بين الصناديق، يعد خطواته واحدة بعد أخرى، ولم يسمع سوى صوت الماء.</p>'.repeat(30)}</div>`
   }
-  if (url.pathname === '/') return novelNames.map(kolEntry).join('')
-  if (url.pathname.endsWith('admin-ajax.php')) return JSON.stringify({ success: true, data: { html: kolRows(Number(url.searchParams.get('page'))) } })
-  if (url.pathname === '/series/') return url.searchParams.get('paged') === '1' ? novelNames.map((title, index) => `<article class="kol-series-archive__item"><a href="${KOL}/series/novel-${index}/"><img src="${KOL}/wp-content/uploads/${index}-205x300.png"></a><h3><a href="${KOL}/series/novel-${index}/">${title}</a></h3></article>`).join('') : ''
+  if (url.pathname === '/') return novelNames.map(larkEntry).join('')
+  if (url.pathname.endsWith('admin-ajax.php')) return JSON.stringify({ success: true, data: { html: larkRows(Number(url.searchParams.get('page'))) } })
+  if (url.pathname === '/series/') return url.searchParams.get('paged') === '1' ? novelNames.map((title, index) => `<article class="lark-series-archive__item"><a href="${LARKSPUR}/series/novel-${index}/"><img src="${LARKSPUR}/wp-content/uploads/${index}-205x300.png"></a><h3><a href="${LARKSPUR}/series/novel-${index}/">${title}</a></h3></article>`).join('') : ''
   const index = Number(/^\/series\/novel-(\d)\/$/.exec(url.pathname)?.[1] ?? NaN)
   if (Number.isNaN(index)) return null
-  return `<h1 class="kol-series-dossier__title">${novelNames[index]}</h1><p class="kol-series-dossier__byline"><a href="${KOL}/writer/x/">كاتب ما</a></p><div class="kol-series-dossier__cover-frame"><img src="${KOL}/wp-content/uploads/${index}-205x300.png"></div><div class="kol-series-dossier__ledger-status"><dt>الحالة</dt><dd>مستمرة</dd></div>
-    <div class="kol-series-dossier__prose"><p>قصة رجل يصل إلى ميناء بعيد ويبحث عن طريق العودة.</p></div><p class="kol-series-dossier__genres"><a>مغامرة</a></p><span class="kol-series-toc__total"><b>${novelChapters}</b> فصل</span><div class="kol-series-editorial__chapter-index" data-kol-series-id="7" data-kol-volume-nonce="n"><ul>${kolRows(1)}</ul></div>`
+  return `<h1 class="lark-series-dossier__title">${novelNames[index]}</h1><p class="lark-series-dossier__byline"><a href="${LARKSPUR}/writer/x/">كاتب ما</a></p><div class="lark-series-dossier__cover-frame"><img src="${LARKSPUR}/wp-content/uploads/${index}-205x300.png"></div><div class="lark-series-dossier__ledger-status"><dt>الحالة</dt><dd>مستمرة</dd></div>
+    <div class="lark-series-dossier__prose"><p>قصة رجل يصل إلى ميناء بعيد ويبحث عن طريق العودة.</p></div><p class="lark-series-dossier__genres"><a>مغامرة</a></p><span class="lark-series-toc__total"><b>${novelChapters}</b> فصل</span><div class="lark-series-editorial__chapter-index" data-volume-series="7" data-volume-nonce="n"><ul>${larkRows(1)}</ul></div>`
 }
-const rewayat = (url) => {
-  const novel = (index) => ({ arabic: `حكاية ${index}`, english: `Tale ${index}`, slug: `tale-${index}`, about: 'حكاية.', poster_url: null, num_chapters: 30, genre: [], get_novel_status: 'مكتملة' })
-  if (url.pathname === '/api/chapters/weekly/list/') return JSON.stringify({ results: Array.from({ length: 8 }, (_, index) => ({ number: 30, title: 'x', date: new Date(Date.now() - index * HOUR).toISOString(), novel: novel(index) })) })
-  if (url.pathname === '/api/novels/') return JSON.stringify({ results: [], next: null })
+const maple = (url) => {
+  const novel = (index) => ({ arabic: `حكاية ${index}`, english: `Tale ${index}`, slug: `tale-${index}`, about: 'حكاية.', poster: null, count: 30, state: 'مكتملة' })
+  if (url.pathname === '/chapters/newest') return JSON.stringify({ results: Array.from({ length: 8 }, (_, index) => ({ number: 30, title: 'x', date: new Date(Date.now() - index * HOUR).toISOString(), novel: novel(index) })) })
+  if (url.pathname === '/novels') return JSON.stringify({ results: [], next: null })
   return null
 }
 
@@ -92,6 +95,7 @@ const server = createServer(async (request, response) => {
   busy.most = Math.max(busy.most, ++busy.now)
   await new Promise((done) => setTimeout(done, 30))
   busy.now--
+  const answer = host === 'larkspur.example' ? larkspur(url) : host === 'api.maple-club.example' ? maple(url) : host === 'novel-fake-site.com' ? unknown(url) : manga(url)
   if (answer === null) return send('text/html', 'gone', 404)
   return send(answer.startsWith('{') ? 'application/json' : 'text/html; charset=utf-8', answer)
 })
@@ -126,15 +130,9 @@ const longAgo = (looked, seenAt) => {
 const until = async (check, ms = 20_000) => { for (const end = Date.now() + ms; Date.now() < end;) { if (await check()) return true; await new Promise((done) => setTimeout(done, 100)) } return false }
 
 /* ---------- 1. follow, add to the library, and look again ---------- */
-let { app, page } = await launchApp({ userData: USER_DATA, fresh: true, env })
+let { app, page } = await launchApp({ userData: USER_DATA, fresh: true, env, sites: [LARK, MAPLE_CLUB] })
 await openSites(page)
-await openAddSite(page)
-await page.fill('[data-testid=site-address]', 'fake-site.com')
-await page.click('[data-testid=site-check]')
-await page.waitForSelector('[data-testid=site-ready]', { timeout: 30000 })
-await page.fill('[data-testid=site-name]', 'My Site')
-await page.click('[data-testid=site-accept]')
-await sitesShown(page, 'My Site')
+await addSite(page, 'fake-site.com', 'My Site')
 await page.locator('[data-testid=lean-work]').first().waitFor()
 ok(await page.textContent('#sources-title') === 'Just out' && await page.locator('[data-testid=yours-menu]').count() === 0, 'without a followed work the Sites page begins with what just came out')
 await openWork(page, 'Silver Golf')
@@ -277,6 +275,8 @@ await page.click('[data-testid=sites-reset]')
 await page.click('.pick button:has-text("Novels")')
 await openSheet(page)
 const novelSites = await page.locator('.slice.is-on [data-testid=site-slice] strong').allTextContents()
+ok(novelSites.sort().join() === 'Larkspur,Maple Club', `"Novels" leaves the sites that have some: ${novelSites}`)
+await chooseSite(page, 'Larkspur')
 await until(async () => await page.locator('[data-testid=lean-work]').count() === 6)
 const newest = await siteWork(page, 'طريق الفضة').getAttribute('aria-label')
 ok(/, chapter 40, 1 h$/.test(newest), `the newest chapter and its time stand under a work: ${newest}`)
@@ -284,10 +284,11 @@ await shot(page, 'follow-5-novels')
 await openWork(page, 'طريق الفضة')
 await allChapters(page)
 ok(await page.locator('.source-chapter-open').count() === 40, 'a novel has all its chapters')
-ok(/باب 1$/.test(await words(page, '.source-chapter-name')), `the first one first: ${await words(page, '.source-chapter-name')}`)
+ok(await words(page, '.source-chapter-name') === larkName(1), `the first one first: ${await words(page, '.source-chapter-name')}`)
 await shot(page, 'follow-6-novel')
 await page.click('.source-follow')
 await page.click('#source-to-library')
+const chapterText = (index) => page.evaluate((id) => window.mangaShelf.readNovelChapter({ from: 'site', sourceId: 'larkspur', url: `https://larkspur.example/?p=${id}` }), 5000 + index)
 const text = await chapterText(2)
 const story = JSON.stringify(text)
 ok(text.ok && text.value.dir === 'rtl' && text.value.blocks.length > 20, `a chapter opens as text (${text.ok && text.value.blocks.length} paragraphs)`)
@@ -319,6 +320,7 @@ await app.close()
 /* ---------- 5. without a connection ---------- */
 silent = true
 ;({ app, page } = await launchApp({ userData: USER_DATA, env }))
+const kept = await page.evaluate(() => Promise.all([5001, 5002, 5020].map((id) => window.mangaShelf.readNovelChapter({ from: 'site', sourceId: 'larkspur', url: `https://larkspur.example/?p=${id}` }))))
 ok(kept[0].ok && kept[1].ok && !kept[2].ok, 'without a connection the saved chapter and the one read before open again, another one does not')
 await goHome(page)
 await page.click('.series-card:has-text("طريق الفضة")')

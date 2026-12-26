@@ -6,10 +6,12 @@ import { silentNames } from './names'
 
 const sites = (count: number): string => `${count} ${count === 1 ? 'site' : 'sites'}`
 
-function headingOf({ best, asked, failed, waiting, still }: AllSitesSearch): string {
+function headingOf({ turn, best, asked, failed, waiting, still }: AllSitesSearch): string {
   const count = best?.places.length ?? 0
+  // There are sites without a search. Where one has no others, nobody was asked.
+  if (!asked) return turn ? 'No search here' : 'Looking'
   if (waiting.length) return count ? `${sites(count)} so far` : still ? 'Nothing so far' : 'Looking'
-  if (asked > 0 && failed.length === asked) return 'No site answered'
+  if (failed.length === asked) return 'No site answered'
   return count ? `On ${sites(count)}` : 'No site has it'
 }
 

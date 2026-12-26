@@ -11,6 +11,7 @@ const others = '<a href="https://discord.gg/x">Discord</a><a href="https://frien
 
 describe('where the links of a page lead', () => {
   it.each([
+    // Many links to the new address, more that lead nowhere, and one to a work at the old one.
     ['a site that has moved', `${menu('https://new.com')}<a href="https://new.com/manga/solo/">Solo</a>${menu('https://new.com')}${'<a href="#">menu</a>'.repeat(78)}<a href="https://old.com/manga/x">x</a>${others}`, 'https://new.com'],
     // Addresses run out and are sold: every link leads to a shop or a casino then, and nothing there is a work.
     ['an address that was sold', menu('https://casino.com').repeat(3), null],

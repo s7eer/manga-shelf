@@ -180,6 +180,7 @@ describe('a file that is in the library', () => {
   const folder = series([comic(1), comic(2, { variants: [{ name: 'color', file: 'Chapter 2-color.pdf' }] })])
   const loose = series([comic(1100, { absolutePath: 'D:\\Downloads\\One Piece 1100.cbz' })], { id: 'b', title: 'One Piece', rootPath: 'D:\\Downloads', downloadSource: { folder: 'D:\\Downloads', layout: 'flat', name: 'One Piece' } })
   const novel = series([text('one', 1), text('two', 2)], { id: 'c', title: 'Overlord', rootPath: 'D:\\Books' })
+  const web = series([{ ...comic(5), file: 'https://site.test/5', absolutePath: 'D:\\Saved\\Naruto\\Chapter 5', kind: 'images' }, { ...comic(6), file: 'https://site.test/6' }], { id: 'd', rootPath: 'https://site.test/naruto', web: { sourceId: 'hazelwood', url: 'https://site.test/naruto', thumbnail: null, shelved: true, checkedAt: 1 } })
   const library = { series: [folder, loose, novel, web], progress: {} }
   const found = (...paths: string[]) => { const hit = findInLibrary(library, paths); return hit && [hit.series.id, ...hit.chapters] }
 

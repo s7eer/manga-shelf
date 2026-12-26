@@ -58,9 +58,9 @@ html:has(.lean-row, .sites) { scrollbar-gutter: stable; }
 .is-few .lean-words { padding-block-start: var(--s1); }
 .is-few .lean-words strong { font-size: var(--t-small); }
 .is-few .lean-words small { display: none; }
-/* Over the first strip of a group, with a line down to it. */
-.lean-over { position: absolute; z-index: 1; left: calc(var(--slip) + 3px); top: -26px; display: flex; align-items: center; gap: var(--s2); font: 400 var(--t-name)/1 var(--display); white-space: nowrap; pointer-events: none; transition: translate var(--move) var(--ease); }
-.lean-over::before { content: ''; width: 3px; height: 26px; margin-block: calc(var(--s1) * -1) calc(var(--s2) * -1); background: var(--soft); transform: skewX(var(--lean)); }
+/* Over the first strip of a group, with a line down to it. Where the next group begins sooner than a name ends, it takes two lines. */
+.lean-over { position: absolute; z-index: 1; left: calc(var(--slip) + 3px); bottom: calc(100% + var(--s2)); width: max-content; display: flex; align-items: center; gap: var(--s2); font: 400 var(--t-name)/1 var(--display); pointer-events: none; transition: translate var(--move) var(--ease); }
+.lean-over::before { content: ''; flex: none; align-self: stretch; width: 3px; min-height: 26px; margin-block: calc(var(--s1) * -1) calc(var(--s2) * -1); background: var(--soft); transform: skewX(var(--lean)); }
 
 /* What was there before is quieter, and what cannot be opened now has no colour. */
 .lean.is-seen .lean-art img { opacity: .5; }

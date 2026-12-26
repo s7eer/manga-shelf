@@ -46,11 +46,11 @@ export async function openBubble(reader: PageReader, number: number, line: Trans
   const page = await openPage(reader, number)
   try {
     const unit = pageUnit(page.width, page.height), isIt = ({ box }: TranslatedLine): boolean => box.join() === line.box.join()
-    // Dots and exclamation marks may stay as they were drawn, but not under other words.
-    const band = bands(drawable(lines, page).map((one) => (isIt(one) && isOnlyMarks(one.text) ? { ...one, text: 'ا' } : one)), page.height).find((one) => one.lines.some(isIt))
+    // A title, dots and exclamation marks may stay as they were drawn, but not under other words.
+    const band = bands(drawable(lines, page).map((one) => (isIt(one) ? { ...one, mended: true as const, text: isOnlyMarks(one.text) ? 'ا' : one.text } : one)), page.height).find((one) => one.lines.some(isIt))
     if (!band) throw new Error('This bubble cannot be opened.')
-    const { part, placements } = await cleanBand(page, band, unit), at = band.lines.findIndex(isIt), own: Placement = { ...placements[at], stays: false }
-    const measure = document.createElement('canvas').getContext('2d')!, words = (text: string): Lettered => setLine(measure, { ...own, text }, lettering, unit)!
+    const { part, placements } = await cleanBand(page, number, band, unit), at = band.lines.findIndex(isIt), own: Placement = { ...placements[at], stays: false }
+    const measure = document.createElement('canvas').getContext('2d')!, words = (text: string): Lettered => setLine(measure, { ...own, text }, lettering, unit, true)!
     const { room: { x, y, block } } = own, stood: Rect = [block[0] + x, block[1] + y, block[2] + x, block[3] + y], far = FAR * unit
     const [l, t, r, b] = round([stood, words(isOnlyMarks(line.text) ? 'ا' : line.text).box, ...paperOf(own).map(([l, t, r, b]): Rect => [Math.max(l, stood[0] - far), Math.max(t, stood[1] - far), Math.min(r, stood[2] + far), Math.min(b, stood[3] + far)])])
     const piece: Rect = [Math.max(0, Math.floor(l - AIR[0] * unit)), Math.max(0, Math.floor(t - AIR[1] * unit)), Math.min(part.width, Math.ceil(r + AIR[0] * unit)), Math.min(part.height, Math.ceil(b + AIR[1] * unit))]
@@ -68,7 +68,7 @@ export async function openBubble(reader: PageReader, number: number, line: Trans
       return canvas
     }
     const original = drawn(() => {}), empty = drawn((ctx) => {
-      drawPlacement(ctx, { placement: own, rows: [], size: 1, rim: 0, fits: true, box: stood }, lettering)
+      drawPlacement(ctx, { placement: own, rows: [], size: 1, rim: 0, taller: 1, fits: true, box: stood }, lettering)
       for (const [other, placement] of placements.entries()) {
         const set = other === at ? null : setLine(measure, placement, lettering, unit)
         if (set) drawPlacement(ctx, set, lettering)

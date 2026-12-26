@@ -1,9 +1,10 @@
 import type { TranslatedLine } from '../../../shared/translate'
-import { cropped, distances, grown, type Colour, type Pixels, type Rect } from './cutout'
+import { INK, cropped, cutOut, distances, grown, mark, partsOf, type Colour, type Pixels, type Rect } from './cutout'
 import { fillLike, smooth } from './fill'
 import type { Room } from './fit'
 import { findLetters, noLetters, type OldLetters } from './old-letters'
-import { glowOf, rimOf } from './over-drawing'
+import { fieldRound, glowOf, rimOf } from './over-drawing'
+import { titlesOf } from './titles'
 
 /**
  * Making room for the translation: the old lettering is taken off the page, letter by letter, so the outline of the bubble and the drawing
@@ -21,7 +22,7 @@ export interface Placement {
   rim: boolean
   /** The part of the page that was painted over, everything else see-through. */
   patch: { x: number; y: number; width: number; height: number; data: Uint8ClampedArray<ArrayBuffer> } | null
-  /** Only dots or an exclamation mark, and so was the old lettering: it stays as it is. */
+  /** Only dots or an exclamation mark, and so was the old lettering, or the title on a cover: it stays as it is. */
   stays: boolean
 }
 
@@ -39,8 +40,8 @@ const PLACE = 100
 const isNowhere = ([l, t, r, b]: Rect, text: string, page: Pixels, unit: number): boolean =>
   Math.min(r - l, b - t) > page.width * LARGE && (r - l) * (b - t) > text.length * (PLACE * unit) ** 2
 
-/** Clean a page image in place and say where each line goes. */
-export function preparePage(page: Pixels, lines: TranslatedLine[], unit: number): Placement[] {
+/** Clean a page image in place and say where each line goes. `hasTitles`: it can be a cover or a title page (see titles.ts). */
+export function preparePage(page: Pixels, lines: TranslatedLine[], unit: number, hasTitles = false): Placement[] {
   const boxes = lines.map(({ box }): Rect => [
     Math.max(0, Math.floor(box[0] * page.width) - 1), Math.max(0, Math.floor(box[1] * page.height) - 1),
     Math.min(page.width, Math.ceil(box[2] * page.width) + 1), Math.min(page.height, Math.ceil(box[3] * page.height) + 1)
@@ -50,10 +51,13 @@ export function preparePage(page: Pixels, lines: TranslatedLine[], unit: number)
   /** Every old letter of the page, so that none is taken for a piece of a drawing. */
   const gone = new Uint8Array(page.width * page.height)
   for (const { cut, mask } of found) for (let at = 0; at < mask.length; at++) if (mask[at]) gone[(((at / cut.width) | 0) + cut.y) * page.width + at % cut.width + cut.x] = 1
+  /** Letters with a rim can stand on plain paper as well: what is round them has one colour, and so has the place where they stood. */
+  const fields = found.map((letters, index) => (letters.overDrawing ? fieldRound(page, letters, blocks.filter((_, other) => other !== index), unit) : null))
+  const titles = hasTitles ? titlesOf(found.map((letters, index) => ({ text: lines[index].text, letters, isField: !!fields[index], isMended: !!lines[index].mended })), unit) : []
   return found.map((letters, index) => {
     const { text } = lines[index], { colour, tall } = letters
-    const rim = letters.overDrawing, stays = !rim && isOnlyMarks(text, letters, unit)
-    const patch = stays ? null : rim ? takeOffDrawing(page, letters, gone, unit) : takeOffPaper(page, letters, gone)
+    const rim = letters.overDrawing, stays = titles[index] || (!rim && isOnlyMarks(text, letters, unit))
+    const patch = stays ? null : rim ? takeOffDrawing(page, letters, gone, fields[index], unit) : takeOffPaper(page, letters, gone)
     const room = roomFor(letters, blocks[index], blocks.filter((_, other) => other !== index), rim, unit)
     return { text, room, tall, light: lightness(colour) < 120, rim, patch, stays }
   })
@@ -110,12 +114,24 @@ function runOn(page: Pixels, { cut: { x, y, width, height }, paper, block }: Old
   }
 }
 
-/** The letters go with their rim, and the drawing goes on where they stood. */
-function takeOffDrawing(page: Pixels, letters: OldLetters, gone: Uint8Array, unit: number): Placement['patch'] {
-  const { cut, cut: { width, height }, mask, colour } = letters, far = distances(mask, width, height), rim = (letters.isBare ? glowOf(page, letters, far, unit) : rimOf(letters, far, unit)) + 2
-  const hole = new Uint8Array(far.length)
-  for (let at = 0; at < far.length; at++) if (far[at] <= rim) hole[at] = 1
-  return patchOf(page, cut, hole, fillFromAround(page, cut, hole, gone) ? undefined : colour)
+/** The letters go with their rim, and the drawing goes on where they stood. What looks through between them stays: it is no rim. `field`: the colour of a plain ground. */
+function takeOffDrawing(page: Pixels, letters: OldLetters, gone: Uint8Array, field: Colour | null, unit: number): Placement['patch'] {
+  const { cut, cut: { width, height }, mask, colour } = letters, far = distances(mask, width, height), rim = letters.isBare ? glowOf(page, letters, far, unit) : rimOf(letters, far, unit)
+  const hole = new Uint8Array(far.length), own = letters.isBare ? far : distances(far.map((step, at) => (step <= rim && (!step || cut.far[at] <= INK) ? 1 : 0)), width, height)
+  for (let at = 0; at < far.length; at++) if (far[at] <= rim + 2 && (letters.isBare || own[at] <= 2)) hole[at] = 1
+  if (field) withCutOff(page, letters, hole, field)
+  return patchOf(page, cut, hole, field ?? (fillFromAround(page, cut, hole, gone) ? undefined : colour))
+}
+
+/** On a plain ground an ornament goes with its title: what is left of it, where the hole cuts through, is in the hole as well. */
+function withCutOff(page: Pixels, { cut, block: [l, t, r, b] }: OldLetters, hole: Uint8Array, field: Colour): void {
+  const { width, height } = cut, { far } = cutOut(page, [cut.x, cut.y, cut.x + width, cut.y + height], field), rest = far.map((step, at) => (step > GRAIN * 2 && !hole[at] ? 1 : 0)), parts = partsOf(rest, width, height), most = (b - t) / 2
+  for (const part of parts.list) {
+    if (!part.ink || part.open || part.bottom - part.top > most || part.right - part.left > most || part.right < l - most || part.left > r + most || part.bottom < t - most || part.top > b + most) continue
+    let isCut = false
+    for (let row = part.from; row < part.to && !isCut; row += 2) for (let at = parts.rows[row]; at < parts.rows[row + 1] && !isCut; at++) isCut = [at - 1, at + 1, at - width, at + width].some((next) => hole[next] === 1)
+    if (isCut) mark(parts, part, hole)
+  }
 }
 
 /** Fills a hole of the page with what goes on around it. `ink` says how far each pixel is from ink that has nothing to do with it. */

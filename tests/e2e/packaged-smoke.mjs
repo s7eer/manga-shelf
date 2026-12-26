@@ -40,6 +40,7 @@ writeFileSync(resolve(USER_DATA, 'library.json'), JSON.stringify({
     chapters: [{ key: '1', number: 1, label: 'Chapter 1', file: 'ch1.cbz', kind: 'zip', variants: [] }, { key: '2', number: 2, label: 'Chapter 2', file: 'ch2.pdf', variants: [] }] }],
   progress: {}, read: {}, bookmarks: {}, readerPrefs: { mode: 'single', fit: 'height', zoom: 1 }, followed: [], generation: 1, seriesCount: 1
 }))
+const env = cleanEnv({ MANGA_SHELF_USER_DATA: USER_DATA, MANGA_SHELF_ANILIST_OFF: '1', MANGA_SHELF_INKWELL_OFF: '1', MANGA_SHELF_SOURCES_OFF: '1', ELECTRON_RENDERER_URL: '' })
 
 const freePort = () => new Promise((done) => { const server = createServer().listen(0, '127.0.0.1', () => { const { port } = server.address(); server.close(() => done(port)) }) })
 const answers = (port) => fetch(`http://127.0.0.1:${port}/json/version`).then((response) => response.ok, () => false)

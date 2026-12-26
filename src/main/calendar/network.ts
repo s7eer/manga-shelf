@@ -12,6 +12,7 @@ interface Options {
   local: (url: string, init: RequestInit) => Promise<Response>
 }
 
+const OFF = ['MANGA_SHELF_CALENDAR_OFF', 'MANGA_SHELF_ANILIST_OFF', 'MANGA_SHELF_SOURCES_OFF']
 
 export function calendarFetch({ fake, env, real, local }: Options): CalendarFetch {
   return (url, init) => {

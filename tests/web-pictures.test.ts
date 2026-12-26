@@ -606,6 +606,7 @@ describe('a picture that stops half way', () => {
 })
 
 describe('a picture that stops half way at a site whose mark for a file is no proper one', () => {
+  // Lotus's store: an ETag without quotes, which nobody may send back in an If-Range.
   const picture = jpeg(800, 1200, 50_000)
   const mark = { etag: 'unverified:5db9_d20261001', 'accept-ranges': 'bytes' }
   /** It breaks off after 20,000 bytes and is asked for again. */

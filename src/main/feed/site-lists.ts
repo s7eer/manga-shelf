@@ -33,7 +33,7 @@ const HOUR = 3_600_000
 /** A page of a site that prints no times reaches back about this far, as those of the others do. */
 const PAGE_REACH = 48 * HOUR
 /** Works kept of each site. */
-const MOST_KEPT = 400
+export const MOST_KEPT = 400
 /** Of its most read works, down to this place. Further down nobody can say that they are read much. */
 export const MOST_READ = 40
 const MOST_NAMES = 10

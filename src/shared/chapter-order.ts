@@ -1,6 +1,7 @@
 /**
  * A site's chapters in reading order, each with a key of its own.
  *
+ * The number alone does not name a chapter. A site can list the beginning of a work
  * as 0A to 0P (sixteen chapters, all "0"), and webtoon sites count anew in every
  * season (S1, S2 and S3 each have a chapter 5). Only the same number with the same
  * words is the same chapter uploaded twice. The work page, the library and the

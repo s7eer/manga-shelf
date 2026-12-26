@@ -29,7 +29,7 @@ Manga Shelf is a Windows desktop reader for manga, manhwa, manhua and novels: El
 | Folder | What is in it |
 | --- | --- |
 | `src/main` | The main process: files, library, downloads, translation, updates |
-| `src/main/sources` | One connector for each site; `index.ts` lists them |
+| `src/main/sources` | How sites are read: `added-site.ts` reads each by its recipe, `detect-site.ts` works one out |
 | `src/main/feed` | One page made of the lists of all sites |
 | `src/main/calendar`, `src/main/anime` | When the next chapter comes, and where an anime stopped |
 | `src/main/archives`, `src/main/novel` | Readers for archives and for books |
@@ -48,12 +48,13 @@ Read the document for a part before you change it:
 - `docs/novels.md`: the novel reader
 - `docs/places.md`: where reading stopped, the way back to it, small pictures of the pages
 - `docs/design-system.md`: every screen
-- `docs/site-list.md`: where the sites are, and how that changes without a new version
+- `docs/site-list.md`: lists of sites that a person opens, keeps or saves, and what goes along when a site moves
 - `docs/translation-files.md`: finished translations as files for others
 - `docs/upscaler.md`: Real-ESRGAN
 - `docs/calendar.md`: when the next chapter comes, and reminders
 - `docs/anime-stops.md`: the chapter at which the anime of a work stopped
-- `docs/adding-a-site.md`: a new site, or one that broke, step by step
+- `docs/recipes.md`: what a recipe can say about a site
+- `docs/adding-a-site.md`: how a person adds a site and writes a recipe, and where to look when the app reads a page wrong
 - `docs/updates.md`: releases and updates
 - `docs/opening-files.md`: files from the Explorer, "Open with", the installer script
 
@@ -61,6 +62,7 @@ Read the document for a part before you change it:
 
 - **Never write to the person's manga or book folders.** They are only read.
 - **Do not lose anything from a library.** `library.json` stays at version 1, and what this version does not understand is kept and written back.
+- **The app names no reading site,** in the code, in tests or in texts. A person adds their own, and no request to put one in is taken. Tests use made-up ones such as `paper-moon.example`. The one exception is `THIRD_PARTY_NOTICES.txt`, which says where data comes from.
 - **Every request to a site goes through `src/main/address-guard.ts`,** so that no site reaches this computer or the home network.
 - **`PRIVACY.md` names everybody the app asks.** Somebody new goes there first, in both languages; `tests/e2e/who-is-asked.mjs` fails until then.
 - **A site that asks "prove you are human" is left alone** (`src/main/sources/human-check.ts`). Do not add ways around it.

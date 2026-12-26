@@ -1,19 +1,21 @@
 /** Sites: what is new on all of them, each work once, or on the ones that are chosen; and the search over them. */
-import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type RefObject } from 'react'
 import type { FeedOrder } from '../../../shared/feed'
 import { watchedWorks } from '../../../shared/new-chapters'
 import type { SourceId, SourceInfo } from '../../../shared/sources'
 import { useMissingArt } from '../home/key-art'
+import { FirstSite } from '../sites/FirstSite'
 import { FoundHead } from '../sites/FoundHead'
 import { FoundWorks } from '../sites/FoundWorks'
 import { JustOut } from '../sites/JustOut'
+import { useMissingSites } from '../sites/missing'
 import { shortName } from '../sites/names'
 import { ownWorks, type OwnWork } from '../sites/own-works'
 import { useReading } from '../sites/reading'
 import { hasLine, SinceRow } from '../sites/SinceRow'
 import { useSiteArt } from '../sites/site-art'
-import { EVERYTHING, keepChoice, readChoice, sitesFor, siteWords, withoutGone, type Choice } from '../sites/site-choice'
-import { useSiteDialogs } from '../sites/SiteDialogs'
+import { EVERYTHING, keepChoice, noWorksWords, readChoice, sitesFor, siteWords, withoutGone, type Choice } from '../sites/site-choice'
+import { useSiteDialogs, type SiteDialogs } from '../sites/SiteDialogs'
 import { SiteFinds } from '../sites/SiteFinds'
 import { SitesBar } from '../sites/SitesBar'
 import { SitesField } from '../sites/SitesField'
@@ -31,6 +33,7 @@ import { YoursMenu } from '../sites/YoursMenu'
 import { useFollowChecks } from '../state/follow-checks'
 import { hasBackend, useLibrary } from '../state/library'
 import { useNav } from '../state/nav'
+import { useKeptLists, useOffers } from '../state/site-lists'
 import { sourceName, useSourceList } from '../state/sources'
 import { useRoom } from '../strips/useRoom'
 
@@ -41,13 +44,32 @@ const BEGIN = 60
 /** A look for new chapters that begins so soon after "Check now" was meant by it. */
 const PRESS_MS = 3000
 
-export function SourcesView({ initialSourceId, find }: { initialSourceId?: SourceId; find?: string }) {
-  const { sources } = useSourceList()
+type WhenAdded = (sites: SourceId[], moved: boolean) => void
+
+export function SourcesView({ initialSourceId, find, openMissing = false }: { initialSourceId?: SourceId; find?: string; openMissing?: boolean }) {
+  const { sources, loading } = useSourceList()
+  /** The page that stands there with the first site is another one than before it. A list that lies open stays open meanwhile. */
+  const whenAdded = useRef<WhenAdded>(() => undefined), dialogs = useSiteDialogs((sites, moved) => whenAdded.current(sites, moved))
+  /** Somebody came here for a site that is not here: works of the library know where it is. */
+  const missing = useMissingSites(), { replace } = useNav()
+  const isGone = !loading && !!initialSourceId && !sources.some(({ id }) => id === initialSourceId)
+  useEffect(() => {
+    if (!isGone) return
+    if (missing.some(({ id }) => id === initialSourceId)) dialogs.openMissing([initialSourceId!])
+    replace({ name: 'sources' })
+  }, [isGone]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (openMissing) { dialogs.openMissing(); replace({ name: 'sources' }) } }, [openMissing]) // eslint-disable-line react-hooks/exhaustive-deps
   if (!hasBackend()) return <p className="boot-status">Sources need the desktop app.</p>
-  return <SitesPage sources={sources} initialSourceId={initialSourceId} find={find} />
+  return (
+    <>
+      {sources.length ? <SitesPage sources={sources} initialSourceId={isGone ? undefined : initialSourceId} find={find} dialogs={dialogs} whenAdded={whenAdded} /> : !loading && <FirstSite dialogs={dialogs} find={find} />}
+      {dialogs.dialogs}
+    </>
+  )
 }
 
-function SitesPage({ sources, initialSourceId, find }: { sources: SourceInfo[]; initialSourceId?: SourceId; find?: string }) {
+interface PageProps { sources: SourceInfo[]; initialSourceId?: SourceId; find?: string; dialogs: SiteDialogs; whenAdded: RefObject<WhenAdded> }
+function SitesPage({ sources, initialSourceId, find, dialogs: { add, save, openFile, openMissing, move, openList, options }, whenAdded }: PageProps) {
   const { library } = useLibrary()
   const { entry, replace } = useNav()
   const [kept, setKept] = useState<Choice>(() => (initialSourceId ? { ...EVERYTHING, sites: [initialSourceId] } : readChoice()))
@@ -85,7 +107,7 @@ function SitesPage({ sources, initialSourceId, find }: { sources: SourceInfo[]; 
   const now = Date.now(), minute = Math.floor(now / 60_000)
   const own = useMemo(() => ownWorks(library, Date.now()), [library.series, library.followed, library.progress, library.read, library.news]) // eslint-disable-line react-hooks/exhaustive-deps
   const fits = useCallback(({ sourceId, kind }: OwnWork): boolean => (!choice.kind || kind === choice.kind) && sitesFor(sources, { ...choice, kind: null }).some(({ id }) => id === sourceId), [sources, choice])
-  const wall = useWall(visit, { key, feed, own, fits, library, room, whole: !!alone || choice.kind === 'novel', popular: choice.order === 'popular', offline })
+  const wall = useWall(visit, { key, feed, own, fits, library, room, whole: !!alone || choice.kind === 'novel' || !!feed?.unsorted, popular: choice.order === 'popular', offline })
   // A page that was made before can stand there without its answer: only the last ones are kept.
   const art = useSiteArt(wall.ready && feed ? feed.works : null)
   useMissingArt(useMemo(() => [...own.fresh, ...own.going].flatMap(({ series }) => series ?? []).slice(0, 8), [own]))
@@ -111,7 +133,8 @@ function SitesPage({ sources, initialSourceId, find }: { sources: SourceInfo[]; 
     byHand.current = false
   }, [running]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (!offline && tried.current) { tried.current = false; anew() } }, [offline, anew])
-  const { add, move, options, dialogs } = useSiteDialogs((site, moved) => { if (moved) anew(); else choose({ ...EVERYTHING, order: choice.order, sites: [site] }) })
+  useEffect(() => { whenAdded.current = (sites, moved) => { if (moved) anew(); else choose({ ...EVERYTHING, order: choice.order, sites }) }; return () => { whenAdded.current = () => undefined } })
+  const offers = useOffers(), lists = useKeptLists(), news = lists.reduce((sum, { fresh, others }) => sum + fresh + others, 0)
 
   /* ---------- the page ---------- */
   const isYours = watchedWorks(library).length > 0 || own.going.length > 0
@@ -128,25 +151,24 @@ function SitesPage({ sources, initialSourceId, find }: { sources: SourceInfo[]; 
         {!query && <YoursMenu sources={sources} onCheck={() => { pressed.current = Date.now() }} onSeen={() => window.setTimeout(anew)} />}
         <SitesField query={query} where={some ? siteWords(some) : null} onSearch={search} />
       </div>
-      {!query && <SitesBar {...{ sites: sources, choice, states, art, offline }} onChoose={choose} onAgain={(site) => void window.mangaShelf.refreshFeed([site])} onAdd={add} onOptions={options} />}
+      {!query && <SitesBar {...{ sites: sources, choice, states, art, offline, offers, news }} onChoose={choose} onAgain={(site) => void window.mangaShelf.refreshFeed([site])} onAdd={add} onSave={save} onOpenFile={openFile} onOpenMissing={() => openMissing()} onOptions={options} />}
       <div className="sites-rows" ref={box} key="rows">
         {query && one ? (
-          <SiteFinds key={one.id} site={one} query={query} onlyNovels={choice.kind === 'novel' && !!one.alsoNovels} room={room} reading={reading} onOpen={(work) => openSite(work, work)} onClear={() => search('')} onMove={(address) => move(one, address)} />
+          <SiteFinds key={one.id} site={one} query={query} onlyNovels={choice.kind === 'novel' && !!one.alsoNovels} room={room} reading={reading} onOpen={(work) => openSite(work, work)} onClear={() => search('')} offer={offers.get(one.id)} onMove={(address) => move(one, address)} onList={openList} />
         ) : query ? (
           <div className="sites-found"><FoundWorks found={found} sources={searches} reading={reading} onClear={() => search('')} meanwhile={<JustOut works={byKey} facts={facts} room={room} onOpen={openStrip} />} /></div>
         ) : (
           <>
-            {alone && silent && <SiteTrouble site={alone} trouble={silent.trouble ?? { message: 'The site could not be reached.' }} onAgain={() => void window.mangaShelf.refreshFeed([alone.id])} onMove={(address) => move(alone, address)} />}
+            {alone && silent && <SiteTrouble site={alone} trouble={silent.trouble ?? { message: 'The site could not be reached.' }} offer={offers.get(alone.id)} onAgain={() => void window.mangaShelf.refreshFeed([alone.id])} onMove={(address) => move(alone, address)} onList={openList} />}
             <SinceRow {...{ wall, own, facts, room, when, open }} onOpen={openStrip} onMenu={openMenu} onRest={openPlate} />
             <section className="sites-wall" aria-label="Works" data-testid="sites-wall">
               {(!wall.ready || wall.days.length > 0 || choice.order === 'popular') && <OrderSwitch order={choice.order} onChoose={(order) => choose({ ...choice, order })} />}
               <Wall key={key} {...{ wall, facts, room, when, open }} atOf={own.at} more={feed?.more ?? wall.ready} said={hasLine(wall)} focusKey={heldKey() ?? entry.focusKey} onOpen={openStrip} onMenu={openMenu} onRest={openPlate} onFurther={further} />
-              {wall.ready && !wall.days.length && !wall.best.length && !silent && !offline && <p className="source-state-title">Nothing here now</p>}
+              {wall.ready && !wall.days.length && !wall.best.length && !silent && !offline && <p className="source-state-title">{noWorksWords(sources, choice)}</p>}
             </section>
           </>
         )}
       </div>
-      {dialogs}
       {menu}
     </div>
   )

@@ -1,5 +1,5 @@
 /**
- * Who made a chapter, where a program writes that in front of it: "TCB Scans_Chapter 1098" (Mihon, Suwayomi, Komikku).
+ * Who made a chapter, where a program writes that in front of it: "Lamp Scans_Chapter 1098" (Mihon, Suwayomi, Komikku).
  *
  * Alone such a name looks like "Naruto_Chapter 12", the file of a work called so. The folder tells them apart: in one
  * that is called like a work, "One Piece", those in front are groups. Where anything can lie, "Downloads", they are works.
@@ -14,6 +14,7 @@ const BOX = new RegExp(`^(?:(?:(?:my|new|old|all|other) )?(?:${[
   'shou?nen|shou?jo|seinen|josei|favou?rites?|(?:currently )?reading|to read|one[- ]?shots?'
 ].join('|')})|${[
   'drive \\p{L}|onedrive|telegram(?: desktop)?|desktop|documents|pictures|photos|images|unsorted|misc|temp|inbox',
+  'mihon|tachiyomi|komikku|suwayomi|kotatsu|hakuneko',
   '(?:ال)?تنزيلات|(?:ال)?تحميلات|تحميل|مجلد جديد|(?:ال)?مكتب[ةه]|سطح المكتب|(?:ال)?صور|(?:ال)?مستندات|(?:ال)?مانها'
 ].join('|')})$`, 'iu')
 
@@ -32,7 +33,7 @@ export function isPlaceName(name: string): boolean {
 /** Nothing but a number: a chapter as a rule, and the title of "86". */
 export const isBareNumber = (name: string): boolean => /^\d{1,4}(?:\.\d+)?$/.test(plainName(name))
 
-/** Is it called like people who make chapters, and not like a work: "TCB Scans", "فريق النجوم"? */
+/** Is it called like people who make chapters, and not like a work: "Lamp Scans", "فريق النجوم"? */
 export const isGroupName = (name: string): boolean => /(?<!\p{L})(?:scans?|scanlat(?:ions?|ors?)|teams?|groups?|(?:fan)?subs?|translat(?:ions?|ors?)|فريق|ترجم[ةه])(?!\p{L})|(?:scans?|scanlations?|translations?)$/iu.test(name.replace(/_/g, ' ').trim())
 
 /** The group in front of a chapter, or null. "One_Piece_Chapter_5" only writes its blanks like that. */

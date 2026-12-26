@@ -1,0 +1,67 @@
+name: The app reads a site wrong / التطبيق يقرأ موقعًا خطأ
+description: You added a site, and its works, chapters or pages do not come as they should. / أضفت موقعًا، ولا تأتي أعماله أو فصوله أو صفحاته كما ينبغي.
+labels: [reading sites]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Please leave out which site it is.** The app comes without sites, none is put into it, and everybody can read this page. What helps is the shape of the page that is read wrong.
+        A site has a new address? Enter it yourself: **Sites**, the options of the site, **Change address**. It looks different now? Remove it and add it again.
+
+        **لا تذكر أي موقع هو من فضلك.** لا يأتي التطبيق بأي موقع ولا يُدخل إليه موقع، وهذه الصفحة يقرؤها الجميع. الذي ينفع هو شكل الصفحة التي تُقرأ خطأ.
+        تغيّر عنوان الموقع؟ أدخله بنفسك: **Sites** ثم خيارات الموقع ثم **Change address**. تغيّر شكله؟ احذفه وأضفه من جديد.
+  - type: dropdown
+    id: what
+    attributes:
+      label: What does not work? / ما الذي لا يعمل؟
+      multiple: true
+      options:
+        - The app cannot work out how it is read / لا يعرف التطبيق كيف يقرؤه
+        - The list of works is empty or old / قائمة الأعمال فارغة أو قديمة
+        - Search finds nothing / البحث لا يجد شيئًا
+        - Chapters are missing or in the wrong order / فصول ناقصة أو ترتيبها خطأ
+        - Pages or text do not load / الصفحات أو النص لا تظهر
+        - Downloads fail / التحميل يفشل
+    validations:
+      required: true
+  - type: dropdown
+    id: how
+    attributes:
+      label: How did you add it? / كيف أضفته؟
+      options:
+        - By its address / بعنوانه
+        - Out of a list of sites / من قائمة مواقع
+        - With a recipe of my own / بوصفة كتبتها
+    validations:
+      required: true
+  - type: dropdown
+    id: browser
+    attributes:
+      label: Does the page open in your browser, without an account? / هل تُفتح الصفحة في متصفحك بلا حساب؟
+      options:
+        - "Yes / نعم"
+        - "No / لا"
+        - It asks to prove that I am human / يطلب إثبات أنني إنسان
+    validations:
+      required: true
+  - type: textarea
+    id: shape
+    attributes:
+      label: What does the page look like, and what does the app make of it? / كيف شكل الصفحة، وماذا يعرض التطبيق منها؟
+      description: Write made-up names and addresses, such as paper-moon.example. No pictures of pages or covers. / اكتب أسماء وعناوين مؤلفة، مثل paper-moon.example. بلا صور صفحات أو أغلفة.
+      placeholder: |
+        The page of a work shows the newest 24 chapters and a button "More". The app has only these 24.
+        /works/silver-road, a chapter: /works/silver-road/12
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version of Manga Shelf / رقم الإصدار
+      description: |
+        Settings, Updates.
+
+        في Settings ثم Updates.
+      placeholder: 1.9.5
+    validations:
+      required: true

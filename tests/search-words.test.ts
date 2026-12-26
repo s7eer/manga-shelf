@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { AddedSiteConnector } from '../src/main/sources/added-site'
 import { wordings } from '../src/main/sources/search-words'
+import { madeUpSite, THEME } from './made-up-site'
 
 describe('how a name is written for a search', () => {
   it.each([
@@ -28,7 +29,10 @@ describe('a site that compares letters', () => {
     return new Response(card(hit ? shown : 'Bad Born Blood'))
   }
 
+  it('finds a work by the name it shows', async () => {
     const asked: string[] = []
+    const card = (title: string): string => `<div class="post-title"><h3><a href="https://hazelwood.example/manga/x/">${title}</a></h3></div>`
+    const connector = madeUpSite('hazelwood.example', THEME, site("Omniscient Reader's Viewpoint", 'Omniscient Reader&#8217;s Viewpoint', card, asked, (url) => url.searchParams.get('s')))
     expect((await connector.search(FULL)).items.map((item) => item.title)).toEqual([FULL])
     expect(asked).toEqual(["Omniscient Reader's Viewpoint"])
   })
@@ -54,9 +58,10 @@ describe('a site that compares letters', () => {
     expect(await find('solo – leveling')).toEqual(['Solo Leveling'])
     expect(await find('…')).toEqual([])
   })
-  it('the two with a JSON answer do the same', async () => {
+  it('one that answers with data does the same', async () => {
     const asked: string[] = []
+    const club = madeUpSite('maple-club.example', { works: 'novel/*', search: '/find?words={q}' }, site('طريق الفضة', 'طريق «الفضة»', (title) => JSON.stringify({ results: [{ slug: 'x', title }] }), asked, (url) => url.searchParams.get('words')), { language: 'ar' })
     expect((await club.search('طريق «الفضة»')).items[0].title).toBe('طريق «الفضة»')
-    expect(asked).toEqual(["Omniscient Reader's Viewpoint", 'طريق "الفضة"', 'طريق الفضة'])
+    expect(asked).toEqual(['طريق "الفضة"', 'طريق الفضة'])
   })
 })

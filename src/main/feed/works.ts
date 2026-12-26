@@ -7,7 +7,7 @@ import type { WorkKind } from '../../shared/kinds'
 import type { SourceId } from '../../shared/sources'
 import { workKey } from '../../shared/title-key'
 import { isExplicitTitle } from '../content-filter'
-import { isOtherKind, type KnownWork, type KnownWorks } from './known-works'
+import { isOtherKind, lookupKeys, type KnownWork, type Match, type WorksTable } from './known-works'
 import { otherNames, plainName } from './names'
 import { reached, type Listed } from './site-lists'
 
@@ -16,7 +16,7 @@ export interface Entry {
   item: Listed
   known: KnownWork | null
   /** The works that go by the name it was found by. */
-  shares: KnownWork[]
+  shares: readonly KnownWork[]
   /** On the list of blocked titles. The lists of the sites are cleaned of them, but one from the disk can be older than the list. */
   blocked: boolean
   novel: boolean
@@ -24,10 +24,12 @@ export interface Entry {
   kind: WorkKind | null
   title: string
   names: string[]
+  /** What it is looked up by in a table (known-works.ts). */
+  keys: readonly string[]
 }
 
 export interface Work {
-  /** The same tomorrow: the number of the work, or its title. */
+  /** The same tomorrow: the number of the work in a table, or its title. */
   id: string
   novel: boolean
   known: KnownWork | null
@@ -44,22 +46,27 @@ export interface SiteWorks {
   mostRead: readonly string[]
 }
 
-/** "Manga" is what many sites write on everything. These two know. */
 /** Shorter names than this are the short names of many works. A sign of Chinese or Japanese says more than a letter. */
 const tellsApart = (key: string): boolean => key.length >= 6 || (key.length >= 3 && /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u.test(key))
 
 /** Two titles of the length of a sentence that begin alike for so many letters are one: sites cut them short, or translate one word otherwise. */
 const SAME_START = 40
 
-/** What the names of one entry tell. Works are looked up in the table once for each entry (see `reader`). */
-export function readEntry(item: Listed, table: KnownWorks | null): Entry {
+/** The work that is meant, and the others of its name. Many sites write "manga" on everything, so a kind that proves nothing does not keep it from being found. */
+function lookedUp(table: WorksTable, { keys, novel, kind, item }: Pick<Entry, 'keys' | 'novel' | 'kind' | 'item'>): Pick<Entry, 'known' | 'shares'> {
+  const match: Match | null = novel ? null : table.findByKeys(keys, item.kind) ?? (kind ? null : table.findByKeys(keys))
+  return { known: match?.work ?? null, shares: match?.all ?? [] }
+}
+
+/** What the names of one entry tell. Works are looked up in the table once for each entry (see `reader`). `isSure`: its site means it when it says "manga"; many write that on everything. */
+export function readEntry(item: Listed, table: WorksTable, isSure = false): Entry {
   const novel = item.kind === 'novel'
   const others = otherNames(item)
-  const sure = item.kind === 'manga' && !KNOWS_MANGA.has(item.sourceId) ? undefined : item.kind
-  const match = novel ? null : table?.find(item.title, others, item.kind) ?? (sure ? null : table?.find(item.title, others)) ?? null
+  const sure = item.kind === 'manga' && !isSure ? undefined : item.kind
   const title = workKey(item.title) || item.url
+  const told = { item, novel, kind: sure ?? null, keys: lookupKeys(item.title, others) }
   return {
-    item, known: match?.work ?? null, shares: match?.all ?? [], blocked: isExplicitTitle(item.title), novel, kind: sure ?? null, title,
+    ...told, ...lookedUp(table, told), blocked: isExplicitTitle(item.title), title,
     // For a title that is shorter than that, its beginning is the title itself.
     names: [...new Set([...[plainName(item.title), ...others].map(workKey), title.slice(0, SAME_START)])].filter((key) => key !== title && tellsApart(key))
   }
@@ -68,21 +75,22 @@ export function readEntry(item: Listed, table: KnownWorks | null): Entry {
 /** Entries that are remembered: more than a hundred sites have on their lists. Read anew at every answer of a site they would hold up the app. */
 const MOST_KEPT = 60_000
 
-/** Reads entries, and remembers them: the lists are put together anew whenever something comes. */
-export function reader(table: KnownWorks | null): (item: Listed) => Entry {
-  const kept = new Map<string, Entry>()
+/** Reads entries, and remembers them: the lists are put together anew whenever something comes. When the table has learned something they are looked up in it anew. */
+export function reader(table: WorksTable, isSure: (site: SourceId) => boolean = () => false): (item: Listed) => Entry {
+  const kept = new Map<string, { entry: Entry; version: number }>()
   return (item) => {
-    const before = kept.get(item.url)
+    const { entry: before, version } = kept.get(item.url) ?? {}
     const same = before && before.item.title === item.title && before.item.kind === item.kind && before.item.names?.length === item.names?.length
-    const entry = same ? { ...before, item } : readEntry(item, table)
+    const entry = same ? { ...before, item, ...(version === table.version ? {} : lookedUp(table, before)) } : readEntry(item, table, isSure(item.sourceId))
     if (kept.size > MOST_KEPT) kept.clear()
-    kept.set(item.url, entry)
+    kept.set(item.url, { entry, version: table.version })
     return entry
   }
 }
 
 /** With so many readers a work is translated as far as it goes. */
 const FAMOUS = 10_000
+/** Chapter 13 of "Yotsuba to!" can come today: some sites put old chapters up anew. It is no news. */
 const isOld = ({ item }: Entry, known: KnownWork | null): boolean => !!item.atLeast && !!known && known.readers >= FAMOUS && reached(item) > 0 && reached(item) < item.atLeast
 const withoutChapter = (entry: Entry): Entry => {
   const { latestAt, time, ...item } = entry.item
@@ -93,7 +101,8 @@ interface Group { entries: Entry[]; known: KnownWork | null; kind: WorkKind | nu
 const root = (group: Group): Group => (group.into ? root(group.into) : group)
 const has = (group: Group, site: SourceId, title?: string): boolean => group.entries.some((entry) => entry.item.sourceId === site && entry.title !== title)
 
-export function joinWorks(sites: readonly SiteWorks[], read: (item: Listed) => Entry): Work[] {
+/** `learning`: which works are known grows while the page stands, so a work goes by its title there: with its number it would be another one from one moment to the next. */
+export function joinWorks(sites: readonly SiteWorks[], read: (item: Listed) => Entry, learning = false): Work[] {
   const groups: Group[] = []
   const byNumber = new Map<number, Group>()
   const byName = new Map<string, Group[]>()
@@ -150,7 +159,7 @@ export function joinWorks(sites: readonly SiteWorks[], read: (item: Listed) => E
     const { title, item } = entries[0]
     const read = entries.flatMap((entry) => places.get(entry.item.url) ?? [])
     return {
-      id: group.known ? only(`w${group.known.number.toString(36)}`, []) : only(`${group.novel ? 'n' : 't'} ${title.slice(0, 160)}`, [...(group.kind ? [group.kind] : []), item.sourceId]),
+      id: group.known && !learning ? only(`w${group.known.number.toString(36)}`, []) : only(`${group.novel ? 'n' : 't'} ${title.slice(0, 160)}`, [...(group.kind ? [group.kind] : []), item.sourceId]),
       novel: group.novel, known: group.known, entries,
       mostRead: new Set(read.map((place) => place.site)).size, bestPlace: Math.min(Infinity, ...read.map((place) => place.at))
     }

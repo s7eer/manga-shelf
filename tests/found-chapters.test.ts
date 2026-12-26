@@ -69,11 +69,13 @@ describe('where to read it', () => {
     state: typeof chapters === 'string' ? chapters : 'here', stock: typeof chapters === 'string' ? null : stockOf(newestFirst(chapters))
   })
   const lead = (...given: Parameters<typeof choicesOf>): string[] => choicesOf(...given).map((choice) => `${choice.language}: ${choice.place?.url ?? '?'}`)
+  const PLACES = [place('thistle', 'ar', from(1, 26)), place('inkwell', 'en', from(216, 327)), place('northwind', 'en', from(1, 327)), place('hazelwood', 'ar', from(1, 78)), place('heather', 'ar', 'silent')]
 
   it('each language has its best site: with the beginning, then with the most chapters', () => {
     expect(languagesOf([place('a', 'fr', 'asking'), place('b', 'en', 'asking'), place('c', null, 'asking'), place('d', 'ar', 'asking')])).toEqual(['ar', 'en', 'fr'])
+    expect(lead(PLACES, null)).toEqual(['ar: hazelwood', 'en: northwind'])
     // The one it is read on comes first in its language.
-    expect(lead(PLACES, 'tik' as SourceId)).toEqual(['ar: tik', 'en: weeb'])
+    expect(lead(PLACES, 'thistle' as SourceId)).toEqual(['ar: thistle', 'en: northwind'])
   })
   it('a language without a chapter has no button, and one whose sites have not answered keeps its place', () => {
     expect(lead([place('a', 'ar', 'asking'), place('b', 'en', from(1, 5)), place('c', 'fr', from(1, 9))], null)).toEqual(['ar: ?', 'en: b'])
@@ -83,19 +85,26 @@ describe('where to read it', () => {
     expect(lead([place('a', 'ar', 'silent'), place('b', 'ar', []), place('c', 'en', 'silent'), place('d', 'en', from(1, 5))], null)).toEqual(['ar: a', 'en: d'])
   })
   it('the lines stand as they came until most is here, then the fullest come first', () => {
+    expect(linesOf(PLACES, null, { calm: false })).toEqual(['thistle', 'inkwell', 'northwind', 'hazelwood', 'heather'])
+    expect(linesOf(PLACES, null, { calm: true })).toEqual(['northwind', 'hazelwood', 'thistle', 'inkwell', 'heather'])
+    expect(linesOf(PLACES, 'hazelwood', { calm: true })[0]).toBe('hazelwood')
   })
   it('sites with the same chapters stand as in the list of sites, whoever answers first', () => {
-    const [weeb, pill, dex] = [place('weeb', 'en', from(1, 327), 2), place('pill', 'en', from(1, 327), 9), place('dex', 'en', from(1, 200), 1)]
-    for (const came of [[weeb, pill, dex], [pill, dex, weeb], [dex, pill, weeb]]) {
-      expect(linesOf(came, null, { calm: true })).toEqual(['weeb', 'pill', 'dex'])
-      expect(lead(came, null)).toEqual(['en: weeb'])
+    const [northwind, marble, inkwell] = [place('northwind', 'en', from(1, 327), 2), place('marble', 'en', from(1, 327), 9), place('inkwell', 'en', from(1, 200), 1)]
+    for (const came of [[northwind, marble, inkwell], [marble, inkwell, northwind], [inkwell, marble, northwind]]) {
+      expect(linesOf(came, null, { calm: true })).toEqual(['northwind', 'marble', 'inkwell'])
+      expect(lead(came, null)).toEqual(['en: northwind'])
     }
   })
   it('what stays keeps its place, and what comes late goes behind the rest', () => {
-    expect(lead(late, null, choicesOf(early, null))).toEqual(['ar: tik', 'en: weeb'])
+    const early = [place('thistle', 'ar', from(1, 26)), place('inkwell', 'en', 'asking')], late = [place('thistle', 'ar', from(1, 26)), place('inkwell', 'en', from(216, 327)), place('hazelwood', 'ar', from(1, 78)), place('northwind', 'en', from(1, 327))]
+    expect(linesOf(late, null, { before: linesOf(early, null, { calm: true }), calm: true })).toEqual(['thistle', 'inkwell', 'northwind', 'hazelwood'])
+    expect(lead(late, null, choicesOf(early, null))).toEqual(['ar: thistle', 'en: northwind'])
     // Its page is empty: the button leads to the next best.
+    expect(lead([place('thistle', 'ar', []), place('hazelwood', 'ar', from(1, 78))], null, choicesOf(late, null, choicesOf(early, null)))).toEqual(['ar: hazelwood'])
   })
   it('somebody who does not know the work begins where its beginning is', () => {
+    const choices = choicesOf([place('hazelwood', 'ar', from(127, 291)), place('northwind', 'en', from(1, 291))], null)
     expect(choices[firstChoice(choices)].language).toBe('en')
     expect(firstChoice(choicesOf(PLACES, null))).toBe(0)
     expect(firstChoice([])).toBe(0)
@@ -103,10 +112,12 @@ describe('where to read it', () => {
 })
 
 describe('the pages of a work on its sites', () => {
+  const details = (extra: Partial<SourceMangaDetails>): LookupResult<SourceMangaDetails> => ({ ok: true, value: { sourceId: 'hazelwood', url: 'a', title: 'A', thumbnail: null, latestChapter: null, description: null, author: null, artist: null, genres: [], status: 'unknown', chapters: newestFirst(from(1, 5)), ...extra } })
   const play = () => {
     const open = new Map<string, (answer: LookupResult<SourceMangaDetails>) => void>(), asked: string[] = []
     const pages = new PagesThere((_site, url) => { asked.push(url); return new Promise((done) => open.set(url, done)) })
     const say = async (url: string, answer: LookupResult<SourceMangaDetails> = details({})) => { open.get(url)!(answer); await Promise.resolve(); await new Promise((done) => setTimeout(done)) }
+    return { pages, asked, say, want: (...urls: string[]) => pages.want(urls.map((url) => ({ sourceId: 'hazelwood', url }))) }
   }
   const failed: LookupResult<SourceMangaDetails> = { ok: false, error: 'timeout', message: '' }
 

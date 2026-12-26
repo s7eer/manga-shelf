@@ -34,6 +34,7 @@ describe('the front of Home', () => {
     expect(front(state)).toEqual(['gate', '1', 4])
   })
   it('is never a work that was taken off Home', () => {
+    const web = { sourceId: 'hazelwood' as const, url: 'https://site.test/manga/a/', thumbnail: null, shelved: false, checkedAt: 1 }
     const works = (offHomeAt?: number) => library([work('seen', [1, 2], { web: { ...web, offHomeAt } }), work('road', [1, 2, 3])], { seen: at('2', 4, 90), road: at('1', 2, 10) })
     expect([front(works()), front(works(95)), front(works(80))]).toEqual([['seen', '2', 4], ['road', '1', 2], ['seen', '2', 4]])
   })

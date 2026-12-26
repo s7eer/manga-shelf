@@ -263,6 +263,8 @@ export class LetterFinder {
       const ink = [0, 1, 2].map((one) => middleOf(inks.map((colour) => colour[one])))
       rest = rest.filter((part) => thickness(parts, part, width) > (isMany ? usual * 0.7 : usual * 0.5 - 0.15) && this.inkOf(part).every((value, one) => Math.abs(value - ink[one]) < 60))
     }
+    // Of words that go down the page the next letter is close. A number further up is another thing.
+    const under = b - t > (r - l) * 2.5 ? 0.45 : 0.9
     /** Only what is as tall as a letter makes a row: between two rows of words over a drawing a strip of it looks through. */
     const isBetweenRows = (part: Part): boolean => {
       const inRow = Math.max(...found.filter((other) => high(other) > tall * 0.7).map((other) => sharedRow(other, part) / Math.min(high(other), high(part))))
@@ -273,7 +275,7 @@ export class LetterFinder {
       rest = rest.filter((part) => {
         const isNear = !isBetweenRows(part) && found.some((other) => {
           const dx = Math.max(0, other.left - part.right, part.left - other.right), dy = Math.max(0, -sharedRow(other, part))
-          return ((sharedRow(other, part) > tall * 0.45 && dx < tall * 1.1) || (dy < tall * 0.9 && dx < tall * 0.5)) && (onRims || this.isClear(other, part))
+          return ((sharedRow(other, part) > tall * 0.45 && dx < tall * 1.1) || (dy < tall * under && dx < tall * 0.5)) && (onRims || this.isClear(other, part))
         })
         if (isNear) { found.push(part); out.push(part); taken.add(part); paper.add(part.around); more = true }
         return !isNear

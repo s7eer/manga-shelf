@@ -12,7 +12,9 @@ import type { AppSettings, Library } from '../../shared/types'
 import { workKey } from '../../shared/download-folders'
 import type { ReminderStore } from '../calendar/reminder-store'
 import type { CoverStore } from '../covers'
+import { isTable, tableIn } from '../feed/known-works'
 import { writeFlushed } from '../flushed'
+import { writeTextDurablySync } from '../fs-safe'
 import type { LibraryStore } from '../library-store'
 import { KIND_BYTES, pictureKind } from '../picture-kind'
 import { readSavedList, type SavedChapters } from '../saved-chapters'
@@ -24,7 +26,7 @@ import { findPlaces, type Disk } from './find-places'
 import { joinLibraries, lostBy, worksHere, type JoinedLibrary } from './join-library'
 import { foldersIn, joinSettings } from './join-settings'
 import { openBackup, type OpenedBackup } from './open'
-import { COVERS, coverFiles, KEPT_TEXT, MOST, TEXT_FOLDERS, TRANSLATED } from './parts'
+import { COVERS, coverFiles, KEPT_TEXT, MOST, PARTS, TEXT_FOLDERS, TRANSLATED } from './parts'
 import { foldersToShow, mainPlacesLost, placesIn, samePath, Settler, type Place } from './places'
 import { sizeWords } from './save'
 import { BackupError } from './source'
@@ -172,6 +174,7 @@ export class BringBack {
     if (room !== null && room < total + KEEP_FREE) throw new BackupError(`Restoring needs ${sizeWords(total + KEEP_FREE)}${drive ? ` on drive ${drive}` : ''}, and ${sizeWords(room)} are free there. Free some space, then try again.`)
 
     const { here, away } = await this.otherFolders()
+    const table = await this.tableToBring()
 
     const written: string[] = []
     const left = [...this.backup.damaged]
@@ -209,8 +212,9 @@ export class BringBack {
       const comeback = added.flatMap((id) => { const { title, aliases = [], downloadSource } = works.get(id)!; return [title, ...aliases, ...(downloadSource ? [downloadSource.name] : [])].map((name) => [name, id] as const) })
       settings.bringIn(this.backup.settings, (own, theirs) => joinSettings(own, theirs, { ids, here, away, isFresh: wasFresh, names: comeback }))
     })
-    await part('sites', () => sites.bringIn(this.backup.sites, wasFresh))
+    await part('sites', () => sites.bringIn(this.backup.sites))
     await part('reminders', () => reminders.bringIn(this.backup.reminders))
+    await part('table of known works', () => { if (table) writeTextDurablySync(join(userData, PARTS.known), table, { backup: false }) })
     // By the folder of the work: a work that was only read says nothing of them in the library.
     await part('downloads', () => saved.bringIn(this.backup.saved, (path) => { const folder = here.get(dirname(path)); return folder ? join(folder, basename(path)) : null }))
 
@@ -271,6 +275,12 @@ export class BringBack {
     const { userData, translated } = this.stores
     for (const folder of TEXT_FOLDERS.slice(1)) await this.texts(folder, (raw, name) => keepText(join(userData, folder), name, raw), taken)
     await translated.bringIn(await this.json(TRANSLATED))
+  }
+
+  /** The table of known works of the other PC, where there is none here. */
+  private async tableToBring(): Promise<string | null> {
+    const raw = await this.json(PARTS.known)
+    return isTable(raw) && !await tableIn(this.stores.userData) ? JSON.stringify(raw) : null
   }
 
   private textsIn(folder: string): string[] {

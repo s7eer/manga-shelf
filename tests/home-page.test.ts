@@ -178,6 +178,8 @@ describe('days', () => {
 })
 
 describe('what came out', () => {
+  const web = { sourceId: 'hazelwood' as const, url: 'https://hazelwood.example/manga/berserk/', thumbnail: null, shelved: true, checkedAt: 1 }
+  const found = (work: string, number: number, seenAt: number, more = {}) => ({ sourceId: 'hazelwood' as const, work, workTitle: 'Berserk', thumbnail: null, url: `${work}${number}/`, title: `Chapter ${number}`, seenAt, ...more })
   it('is one line for each work, from sites and from folders, the newest first', () => {
     const berserk = series('Berserk', 3, { web, rootPath: web.url })
     berserk.chapters = berserk.chapters.map((one) => ({ ...one, file: `${web.url}${one.number}/` }))
@@ -188,6 +190,9 @@ describe('what came out', () => {
     expect(news[1].series).toBe(berserk)
   })
   it('also of a work that is only followed, with a number however its site writes it', () => {
+    const work = 'https://hazelwood.example/manga/x/'
+    const [news] = homeNews(library([], { followed: [{ sourceId: 'hazelwood', url: work, title: 'X', thumbnail: null, followedAt: 1 }], news: [{ ...found(work, 7, NOW), title: 'الفصل ١١٩٠' }] }), NOW)
+    expect(news).toMatchObject({ series: null, no: '1190', count: 1, page: { sourceId: 'hazelwood', url: work } })
   })
   it('can be read now when everything before it was', () => {
     const work = series('A', 5, { newChapters: ['5'], chaptersAt: NOW })

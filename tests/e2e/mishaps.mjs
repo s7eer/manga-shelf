@@ -10,7 +10,7 @@ import { createServer } from 'node:http'
 import { join, resolve } from 'node:path'
 import { make7z, makeRar5 } from '../fixtures/archives.ts'
 import { drawPng, makeZip } from './fixtures.mjs'
-import { chooseSite, goHome, launchApp, openAddSite, openSettings, openSheet, openSiteWork, ROOT, shot, sitesShown, siteWork } from './harness.mjs'
+import { addSite, chooseSite, goHome, launchApp, openSettings, openSheet, openSites, openSiteWork, ROOT, shot, sitesShown, siteWork } from './harness.mjs'
 
 const ok = (value, label) => { console.log(`${value ? 'PASS' : 'FAIL'}  ${label}`); if (!value) process.exitCode = 1 }
 const only = Number(process.argv[2]) || 0
@@ -54,15 +54,9 @@ async function startSite({ pages, chapters }) {
   const env = (downloads) => ({ MANGA_SHELF_FAKE_SITE: `http://127.0.0.1:${server.address().port}`, MANGA_SHELF_SOURCES_OFF: '1', MANGA_SHELF_SOURCES_MIN_INTERVAL_MS: '0', MANGA_SHELF_SOURCES_BACKOFF_MS: '0', MANGA_SHELF_PICK_WEB_DOWNLOAD: downloads })
   return Object.assign(site, { env, close: () => { server.closeAllConnections(); server.close() } })
 }
-async function addSite(page, name = 'My Site') {
-  await page.click('[data-testid=topbar-browse]')
-  await openAddSite(page)
-  await page.fill('[data-testid=site-address]', 'fake-site.com')
-  await page.click('[data-testid=site-check]')
-  await page.waitForSelector('[data-testid=site-ready]', { timeout: 60000 })
-  await page.fill('[data-testid=site-name]', name)
-  await page.click('[data-testid=site-accept]')
-  await sitesShown(page, name)
+async function addMine(page, name = 'My Site') {
+  await openSites(page)
+  await addSite(page, 'fake-site.com', name)
   await page.locator('[data-testid=lean-work]').first().waitFor()
 }
 async function openWork(page, title) {
@@ -123,7 +117,7 @@ if (!only || only === 1) {
   const [folder, userData] = [place('night-downloads'), place('night')]
   const site = await startSite({ pages: 10, chapters: 24 }), env = site.env(folder), series = join(folder, 'Silver Bravo')
   let { app, page } = await start(userData, env)
-  await addSite(page)
+  await addMine(page)
   await openWork(page, 'Silver Bravo')
   site.pageMs = 350
   await page.click('[data-testid=download-menu]')
@@ -156,7 +150,7 @@ if (!only || only === 2) {
   const site = await startSite({ pages: 6, chapters: 6 }), env = site.env(folder)
   const pick = { pick: road }
   let { app, page } = await start(userData, { ...env, MANGA_SHELF_PICK_IMAGE: join(TMP, 'cover.png') }, pick)
-  await addSite(page)
+  await addMine(page)
   await openWork(page, 'Silver Alpha')
   await page.locator('[data-testid=source-download]').first().click()
   await until(() => allDone(page, 1))
@@ -200,9 +194,9 @@ if (!only || only === 2) {
   const kept = ['thumbnails', 'covers', 'unpacked'].flatMap((name) => readdirSync(join(userData, name), { recursive: true }).map((file) => join(name, file))).filter((file) => statSync(join(userData, file)).isFile())
   for (const file of [...lists, ...kept]) blank(join(userData, file))
   ;({ app, page } = await start(userData, env))
-  await page.waitForSelector('.app-notice')
-  const notice = await words(page, '.app-notice')
-  ok(/sites you added was damaged/.test(notice) && /list of your downloads was damaged/.test(notice), `what an earlier version lost for good is said: "${notice}"`)
+  await page.waitForSelector('[data-testid=sites-left]')
+  const notice = (await page.locator('.app-notice').allTextContents()).map((text) => text.replace(/\s+/g, ' ')).join(' | ')
+  ok(/^The list of your downloads was damaged [^|]*\| The list of your sites was damaged and could not be restored\. Add the site of your works, and they go on where you were\./.test(notice), `what an earlier version lost for good is said: "${notice}"`)
   await shot(page, 'mishaps-lost-lists')
   // An update is ready as well, in the smallest window: what is said leads to Settings, and must not lie over it.
   await openSettings(page, 'library')
@@ -226,7 +220,7 @@ if (!only || only === 2) {
   const boxes = await page.evaluate(() => ['.notices', '.app-notices'].map((one) => { const { top, bottom } = document.querySelector(one).getBoundingClientRect(); return [Math.round(top), Math.round(bottom)] }))
   ok(boxes[0][1] <= boxes[1][0], `a note that passes stands above it: ${boxes.map((box) => box.join(' to ')).join(', ')}`)
   await shot(page, 'mishaps-lost-lists-note')
-  await page.locator('.app-notice').last().locator('button').click()
+  for (const cross = page.locator('.app-notice [aria-label=Dismiss]'); await cross.count();) await cross.last().click()
   await app.evaluate(({ BrowserWindow }) => { const [win] = BrowserWindow.getAllWindows(); win.webContents.send('updates:status', { currentVersion: '1.0.0', automatic: true, status: { kind: 'idle' } }); win.setContentSize(1366, 768) })
   await goHome(page)
   ok(await open(1) && (!has7z || await open(2)), 'the archives open again')
@@ -257,7 +251,7 @@ if (!only || only === 3) {
   const [folder, userData] = [place('scanner-downloads'), place('scanner')]
   const site = await startSite({ pages: 12, chapters: 12 })
   const { app, page } = await start(userData, { ...site.env(folder), MANGA_SHELF_TEST_HOLD: '0.1' })
-  await addSite(page)
+  await addMine(page)
   await openWork(page, 'Silver Bravo')
   await page.click('[data-testid=download-menu]')
   await page.click('[data-testid=download-all]')
@@ -273,7 +267,7 @@ if (!only || only === 4) {
   const [folder, old] = [place('moved-downloads'), place('old-pc')]
   const site = await startSite({ pages: 6, chapters: 8 }), env = site.env(folder)
   let { app, page } = await start(old, env)
-  await addSite(page)
+  await addMine(page)
   await openWork(page, 'Silver Bravo')
   for (const row of [0, 1, 4]) await page.locator('[data-testid=source-download]').nth(row).click()
   await until(() => allDone(page, 3))
@@ -293,7 +287,7 @@ if (!only || only === 4) {
   ok(await until(() => drawn(page)), `and can be read: ${await words(page, '#counter')}`)
   await goHome(page)
   site.down = false
-  await addSite(page)
+  await addMine(page)
   await openWork(page, 'Silver Bravo')
   ok(await until(() => shelf(userData) === 'Silver Bravo [site, 8 chapters, 3 saved]'), `its site fills in the rest: ${shelf(userData)}`)
   ok(!saved(userData).news?.length && !saved(userData).series[0].newChapters?.length, 'and none of that is called new')

@@ -5,6 +5,7 @@ import { join, resolve } from 'node:path'
 import { addDays, hereFrom, LAST_ISSUE, localDay, NEXT_ISSUE, OWN_DAY, SHOP_DAY, startFakeCalendar, tokyoToday } from './fake-calendar.mjs'
 import { makePng, makeZip } from './fixtures.mjs'
 import { launchApp, ROOT, shot } from './harness.mjs'
+import { HAZELWOOD } from './made-up-sites.mjs'
 
 const ok = (value, label) => { console.log(`${value ? 'PASS' : 'FAIL'}  ${label}`); if (!value) process.exitCode = 1 }
 const until = async (check, ms = 12_000) => { for (const end = Date.now() + ms; Date.now() < end;) { try { if (await check()) return true } catch { /* not there yet */ } await new Promise((done) => setTimeout(done, 80)) } return false }
@@ -19,8 +20,10 @@ const make = (id, title, more = {}) => {
   writeFileSync(join(rootPath, 'Chapter 1.cbz'), makeZip([1, 2, 3].map((n) => ({ name: `${n}.png`, data: makePng(300, 450, [40 * n, 90, 160]) }))))
   return { id, title, rootPath, volumeMap: null, spreadOffset: false, readingDirection: 'rtl', addedAt: now - 90 * DAY, chapters: [{ key: '1', number: 1, label: 'Chapter 1', file: 'Chapter 1.cbz', kind: 'zip', pageCount: 3, widePages: [], variants: [] }], ...more }
 }
+const SITE = 'https://hazelwood.example/manga/black-sword/'
 const series = [
   make('voyage', 'Grand Voyage', { aliases: ['الرحلة الكبرى'], ...about(30013, 'Grand Voyage', 'RELEASING') }),
+  make('sword', 'Black Sword', { ...about(30002, 'Black Sword', 'RELEASING'), rootPath: SITE, web: { sourceId: 'hazelwood', url: SITE, thumbnail: null, shelved: true, checkedAt: now }, chapters: [{ key: '1', number: 1, label: 'Chapter 1', file: `${SITE}1/`, variants: [] }] }),
   make('curse', 'Curse School', about(101517, 'Curse School', 'FINISHED', 271)),
   make('copper', 'Copper Machine', about(120980, 'Copper Machine', 'RELEASING')),
   make('stranger', 'Nobody Knows It')
@@ -33,7 +36,7 @@ settings(true)
 const errors = []
 let app, page
 const start = async () => {
-  ;({ app, page } = await launchApp({ userData: DATA, env: { MANGA_SHELF_ANILIST_OFF: '', MANGA_SHELF_ANILIST_API: `${fake.url}/graphql`, MANGA_SHELF_ANILIST_MIN_INTERVAL_MS: '0', MANGA_SHELF_ANILIST_BACKOFF_MS: '10', MANGA_SHELF_CALENDAR_API: fake.url, MANGA_SHELF_CALENDAR_GAP_MS: '0', MANGA_SHELF_FAKE_SITE: fake.url, MANGA_SHELF_SOURCES_OFF: '1', MANGA_SHELF_WATCH: 'off', MANGA_SHELF_OPEN_EXTERNAL: 'off' } }))
+  ;({ app, page } = await launchApp({ userData: DATA, sites: [HAZELWOOD], env: { MANGA_SHELF_ANILIST_OFF: '', MANGA_SHELF_ANILIST_API: `${fake.url}/graphql`, MANGA_SHELF_ANILIST_MIN_INTERVAL_MS: '0', MANGA_SHELF_ANILIST_BACKOFF_MS: '10', MANGA_SHELF_CALENDAR_API: fake.url, MANGA_SHELF_CALENDAR_GAP_MS: '0', MANGA_SHELF_FAKE_SITE: fake.url, MANGA_SHELF_SOURCES_OFF: '1', MANGA_SHELF_WATCH: 'off', MANGA_SHELF_OPEN_EXTERNAL: 'off' } }))
   page.setDefaultTimeout(12_000)
   page.on('pageerror', (error) => errors.push(error.message))
   // What would stand in Windows' own corner.
@@ -160,10 +163,12 @@ const goneDay = hereFrom(LAST_ISSUE)
 for (const one of kept.works) one.since = now - 9 * DAY
 kept.works.find(({ id }) => id === 30013).next = { at: Date.parse(`${LAST_ISSUE}T00:00:00+09:00`), day: goneDay, sure: 'printed', place: 'Weekly Shonen Jump' }
 writeFileSync(join(DATA, 'reminders.json'), JSON.stringify(kept))
+writeFileSync(join(DATA, 'library.json'), JSON.stringify(library([{ sourceId: 'hazelwood', work: SITE, workTitle: 'Black Sword', thumbnail: null, url: `${SITE}2/`, title: 'Chapter 2', seenAt: now - HOUR }])))
 fake.state.asked.length = 0
 await start()
 ok(await until(async () => (await told()).length === 2, 15_000), 'what came while the app was closed is told at the next start')
 const said = (await told()).sort()
+ok(said[0] === 'Black Sword: Chapter 2 is here, on Hazelwood' && said[1] === `Grand Voyage: Came out on ${inWords(goneDay)} in Weekly Shonen Jump, if it took no break`, `by Windows: ${said.join(' | ')}`)
 ok((await page.locator('[data-testid=notice]').allTextContents()).some((note) => note.includes('Chapter 2 is here')), 'and in the app')
 ok(await text('#hero-coming') === `New chapter on ${inWords(nextHere)}` && await page.locator('#hero-coming').count() === 1, `Home has one quiet line for the work in front: ${await text('#hero-coming')}`)
 ok(await text('[data-testid=notice]:has-text("Black Sword") [data-testid=notice-action]') === 'Show', 'to somebody who has not read so far the button shows the work, not the new chapter')

@@ -5,6 +5,7 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { drawPng } from './fixtures.mjs'
 import { launchApp, ROOT, shot } from './harness.mjs'
+import { HAZELWOOD } from './made-up-sites.mjs'
 import { KNIGHT, startSites } from './together-sites.mjs'
 
 const ok = (value, label) => { console.log(`${value ? 'PASS' : 'FAIL'}  ${label}`); if (!value) process.exitCode = 1 }
@@ -35,7 +36,7 @@ async function open(series, { chapterKey = '1', env = {}, motion = 'no-preferenc
   mkdirSync(userData, { recursive: true })
   writeFileSync(join(userData, 'library.json'), JSON.stringify({ version: 1, series: [series], progress: { [series.id]: { chapterKey, page: 1, variant: null, updatedAt: Date.now() } }, read: {}, bookmarks: {}, followed: [], readerPrefs: { mode: 'spread', fit: 'height', zoom: 1 } }))
   writeFileSync(join(userData, 'settings.json'), JSON.stringify({ autoLookupOnline: false, autoUpdate: false }))
-  const { app, page } = await launchApp({ userData, env: { MANGA_SHELF_SOURCES_OFF: '1', MANGA_SHELF_CALENDAR_OFF: '1', MANGA_SHELF_WATCH: 'off', ...env } })
+  const { app, page } = await launchApp({ userData, sites: [HAZELWOOD], env: { MANGA_SHELF_SOURCES_OFF: '1', MANGA_SHELF_CALENDAR_OFF: '1', MANGA_SHELF_WATCH: 'off', ...env } })
   running = app
   page.on('pageerror', (error) => errors.push(error.message))
   await page.emulateMedia({ reducedMotion: motion })
@@ -278,6 +279,7 @@ part('small', async () => {
 })
 
 /* ---------- the same with pages from a site ---------- */
+const knightWork = (more = {}) => ({ id: 'knight', title: 'Silver Knight', rootPath: KNIGHT, volumeMap: null, spreadOffset: false, readingDirection: 'rtl', addedAt: Date.now(), web: { sourceId: 'hazelwood', url: KNIGHT, thumbnail: null, shelved: true, checkedAt: Date.now() }, chapters: range(1, 30).map((number) => ({ key: String(number), number, label: `Chapter ${number}`, file: `${KNIGHT}${number}/`, variants: [] })), ...more })
 const onSites = (sites) => ({ MANGA_SHELF_FAKE_SITE: sites.address, MANGA_SHELF_SOURCES_MIN_INTERVAL_MS: '0', MANGA_SHELF_SOURCES_BACKOFF_MS: '0' })
 part('site', async () => {
   const sites = await startSites()

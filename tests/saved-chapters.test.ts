@@ -31,8 +31,10 @@ function save(root: string, name: string, note: Partial<ChapterNote> = {}): { fo
   mkdirSync(at, { recursive: true })
   for (const page of ['001.jpg', '002.jpg']) writeFileSync(join(at, page), Buffer.from([0xff, 0xd8, 0xff, 1, 0xff, 0xd9]))
   const chapterUrl = note.chapterUrl ?? `${WORK}/${name.replace(/\D+/g, '')}`
+  writeFileSync(join(at, NOTE), JSON.stringify({ version: 1, sourceId: 'hazelwood', workUrl: WORK, workTitle: 'Silver Bravo', chapterTitle: name, pages: ['https://img.test/1.jpg', 'https://img.test/2.jpg'], ...note, chapterUrl }))
   return { folder: at, chapterUrl }
 }
+const entry = (saved: { folder: string; chapterUrl: string }) => ({ sourceId: 'hazelwood' as const, workUrl: WORK, ...saved })
 
 /** What the app calls the folder of an extra that came out after chapter 12. */
 const EXTRA = chapterFolderName('Bonus Story', null, 20, 12)
@@ -64,6 +66,8 @@ describe('the list of saved chapters', () => {
   it('says what a work is called and what is saved of it, by the notes in the folders', async () => {
     const root = folder(), list = new SavedChapters(folder())
     for (const saved of [save(root, 'Chapter 1'), save(root, 'Chapter 12 - The Bridge', { chapterTitle: '12 - The Bridge' }), save(root, EXTRA, { chapterTitle: 'Bonus Story', chapterUrl: `${WORK}/bonus` })]) list.add(entry(saved))
+    list.add({ sourceId: 'hazelwood', workUrl: `${WORK}-other`, chapterUrl: `${WORK}-other/1`, folder: join(root, 'Silver Bravo', 'Chapter 1') + '-x' })
+    expect(await workFromNotes(list, WORK)).toMatchObject({ sourceId: 'hazelwood', url: WORK, title: 'Silver Bravo', chapters: [
       // An extra has a number in its folder's name only, to stand after the chapter it came with.
       { url: `${WORK}/bonus`, title: 'Bonus Story', number: null, folder: join(root, 'Silver Bravo', EXTRA) },
       { url: `${WORK}/12`, title: '12 - The Bridge', number: 12, place: 12 }, { url: `${WORK}/1`, title: 'Chapter 1', number: 1, place: 1 }
@@ -89,6 +93,7 @@ describe('chapters found in a folder', () => {
     const root = join(folder(), 'Downloads'), copy = join(folder(), 'Copy'), list = new SavedChapters(folder())
     const chapters = ['Chapter 1', 'Chapter 2'].map((name) => save(root, name))
     for (const saved of chapters) list.add(entry(saved))
+    list.move('hazelwood', 'https://new-site.test', ['https://site.test'])
     list.today = today
     cpSync(root, copy, { recursive: true })
     const copies = chapters.map((saved) => found(saved.folder.replace(root, copy)))
@@ -119,9 +124,11 @@ describe('a saved chapter whose drive takes its time', () => {
   /** The disk answers after `driveMs`, the site after `siteMs`, or it says after them that nobody is there. */
   const reader = (driveMs: number, site: boolean, siteMs = 0) => {
     const asked: string[] = []
+    const connector = { info: { id: 'hazelwood', name: 'S', baseUrl: 'https://site.test', language: 'ar', hasSearch: true }, imageHostSuffixes: [], chapterPages: async (url: string) => { asked.push(url); await new Promise((done) => setTimeout(done, siteMs)); if (!site) throw new LookupError('offline'); return { chapterUrl: url, images: ['https://site.test/online.jpg'] } } }
     const saved = { pages: async () => { await new Promise((done) => setTimeout(done, driveMs)); return ['https://site.test/saved.jpg'] }, picture: async () => null, has: () => false, size: async () => null }
     return { asked, service: new SourceService({ connectors: [connector as never], saved, slowDriveMs: 60 }) }
   }
+  const pages = async (at: ReturnType<typeof reader>) => { const from = Date.now(); const answer = await at.service.chapterPages('hazelwood', `${WORK}/1`); return { images: answer.ok ? answer.value.images : answer.error, ms: Date.now() - from } }
   it('is read from there when it answers, and nobody asks the site', async () => {
     const at = reader(5, true)
     expect((await pages(at)).images).toEqual(['https://site.test/saved.jpg'])
@@ -278,6 +285,7 @@ describe('chapters the site took down', () => {
   })
   it('keep their place in the library while their drive is away, and only then', () => {
     const before = onDisk(webChapters(listed(...range(1, 4))), [1, 2, 3])
+    const saved = (number: number, away?: true) => ({ sourceId: 'hazelwood' as const, workUrl: WORK, chapterUrl: `${WORK}/${number}`, folder: place(number), ...(away ? { away } : {}) })
     expect(inStepWithDisk(before, [saved(1), saved(2, true), saved(3, true)])).toBe(before)
     // The folder of chapter 2 was deleted: it is read from its site again.
     expect(inStepWithDisk(before, [saved(1), saved(3, true)]).map((chapter) => chapter.absolutePath)).toEqual([place(1), undefined, place(3), undefined])

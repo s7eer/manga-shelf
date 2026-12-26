@@ -53,6 +53,8 @@ describe('an answer while it is written', () => {
 })
 
 describe('the page while a part is on its way', () => {
+  const ref: NovelRef = { from: 'site', sourceId: 'larkspur', url: 'https://larkspur.example/1' }
+  const id = 'site:larkspur:https://larkspur.example/1'
   const laid = layOut({ title: 'Chapter 1', lang: 'en', dir: 'ltr', blocks: ['One.', 'Two of Iskel.', '…', 'Three.'].map((t) => ({ k: 'p', t })) }, 'Chapter 1')
   let requests: NovelTranslateRequest[]
   let saved: NovelTranslation[]
@@ -136,6 +138,7 @@ describe('the page while a part is on its way', () => {
     expect(requests[0].paragraphs).toEqual(['Chapter 1', 'One.', 'Two of Iskel.', 'Three.'])
     tell({ paragraphs: [[0, 'الفصل 1'], [1, 'واحد.']] })
     // Of another chapter: not ours.
+    tell({ chapter: 'site:larkspur:https://larkspur.example/2', paragraphs: [[3, 'خطأ']] })
     expect(shown()).toEqual({})
     vi.advanceTimersByTime(300)
     expect(shown()).toEqual({ 0: 'الفصل 1', 1: 'واحد.' })

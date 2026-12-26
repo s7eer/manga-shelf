@@ -36,6 +36,7 @@ describe('what the window keeps', () => {
   })
 
   it('takes what Sites shows as a whole: the kind of one and the sites of the other could be an empty page', () => {
+    const novels = '{"order":"new","kind":"novel","language":null,"sites":null}', one = '{"order":"popular","kind":null,"language":"en","sites":["hazelwood"]}'
     takeChoices({ 'manga-shelf:sites-choice': one })
     expect(kept['manga-shelf:sites-choice']).toBe(one)
     kept = { 'manga-shelf:sites-choice': novels }

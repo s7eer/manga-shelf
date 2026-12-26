@@ -5,10 +5,10 @@ body:
   - type: markdown
     attributes:
       value: |
-        English or Arabic, both are fine. For a site that stopped working take the form **A site does not work**.
+        English or Arabic, both are fine. For a site that you added take the form **The app reads a site wrong**.
         Everybody can read this page: cover in your pictures what you do not want to show.
 
-        اكتب بالعربية أو الإنجليزية. إذا كانت المشكلة في موقع واحد فقط فاستخدم نموذج **A site does not work**.
+        اكتب بالعربية أو الإنجليزية. إذا كانت المشكلة في موقع أضفته فاستخدم نموذج **The app reads a site wrong**.
         هذه الصفحة يقرؤها الجميع: غطِّ في صورك ما لا تريد أن يظهر.
   - type: textarea
     id: what

@@ -6,14 +6,13 @@
  */
 import type { Feed, FeedAsk, FeedSite } from '../../shared/feed'
 import type { LookupErrorCode, LookupResult } from '../../shared/online'
-import { SITE_CATALOG } from '../../shared/site-catalog'
 import { hasNovels, type SourceId, type SourceInfo, type SourceListing } from '../../shared/sources'
 import type { Library } from '../../shared/types'
 import { arrange, judge, shownAs, type Judged, type Shown } from './arrange'
-import type { KnownWorks } from './known-works'
+import { LearnedWorks, type KnownWorks } from './known-works'
 import { Learner, type LearnOptions } from './learn'
 import { nobody, ownOf, type Own } from './own'
-import { emptyList, reachOf, withFirstPage, withMostRead, withNextPage, worksOf, type Listed, type SiteList } from './site-lists'
+import { emptyList, MOST_KEPT, reachOf, withFirstPage, withMostRead, withNextPage, worksOf, type Listed, type SiteList } from './site-lists'
 import type { FeedStore, StoredFeed } from './store'
 import { joinWorks, reader, type Entry } from './works'
 
@@ -28,7 +27,8 @@ export interface FeedSites {
 export interface FeedOptions extends Pick<LearnOptions, 'aniList' | 'asker' | 'allowed'> {
   sites: FeedSites
   store: Pick<FeedStore, 'load' | 'changed' | 'close'>
-  table: () => Promise<KnownWorks>
+  /** The table of known works that somebody has. Null = they have none, and AniList is asked by name instead. */
+  table: () => Promise<KnownWorks | null>
   /** Covers of these works are about to be shown, before their sites were asked in this run. */
   noteCovers?: (works: readonly Listed[]) => void
   /** Something came: the window asks again. */
@@ -60,6 +60,8 @@ const AHEAD = 30
 const DRY = 2
 /** Somebody looks at the page when it was asked for within this time. */
 const LOOKING_MS = MINUTE
+/** With fewer than this many of its works known, the page does not put the unknown ones behind them. */
+const MANY_KNOWN = 2 / 3
 
 const SHUT = new Set<LookupErrorCode>(['human-check', 'refused'])
 
@@ -84,7 +86,7 @@ interface View {
 const EVERYTHING: FeedAsk = { order: 'popular', kind: null, language: null, sites: null }
 
 /** The first page is the newest works, and the ones after it a catalog in another order: it says nothing about time. On some sites the first page is that already. */
-const isOnlyFirstNew = ({ id, undated }: SourceInfo): boolean => !!undated || SITE_CATALOG.some((site) => site.id === id && !!site.recipe.newest)
+const isOnlyFirstNew = ({ undated, newestApart }: SourceInfo): boolean => !!undated || !!newestApart
 
 export class FeedService {
   private readonly now: () => number
@@ -133,8 +135,9 @@ export class FeedService {
     if (!this.round) this.learner!.look(all.map(({ one }) => one))
     const works = [...view.given].slice(0, count).map(([id, time]) => shownAs({ ...byId.get(id)!, time }, ask, this, own))
     const others = this.shelvesFor(EVERYTHING).filter((shelf) => !shelves.some(({ site }) => site.id === shelf.site.id) && this.stateOf(shelf).failedAt > this.listOf(shelf).at)
+    const known = works.filter((work) => work.known).length
     return {
-      works, more: !isHeld && (all.length > count || more), at: Math.max(0, ...shelves.map((shelf) => this.listOf(shelf).at)),
+      works, ...(this.learner!.byLists && known < works.length * MANY_KNOWN ? { unsorted: true as const } : {}), more: !isHeld && (all.length > count || more), at: Math.max(0, ...shelves.map((shelf) => this.listOf(shelf).at)),
       sites: shelves.map((shelf) => this.tellOf(shelf)), others: others.map((shelf) => this.tellOf(shelf))
     }
   }
@@ -196,7 +199,9 @@ export class FeedService {
       this.options.store.load(),
       this.options.table().catch((error) => { console.error('The table of known works could not be read', error); return null })
     ])
-    this.read = reader(table)
+    this.readSites()
+    const learned = table ? null : new LearnedWorks(Object.values(stored.names).flatMap(({ found }) => found))
+    this.read = reader(table ?? learned!, (site) => this.infos.get(site)?.sureKinds === true)
     const lists = Object.values(stored.lists)
     this.options.noteCovers?.(lists.flatMap(({ items, mostRead }) => [...items, ...mostRead]))
     // Looking up some hundred names takes a slow computer a while: list by list nothing else has to wait for all of them.
@@ -204,7 +209,8 @@ export class FeedService {
     this.learner = new Learner({
       ...this.options, stored, now: this.now,
       unknown: () => this.unknown(), doubted: () => this.judged().filter(({ out }) => out === 'ecchi' || out === 'unasked'),
-      learnt: (from) => { this.version++; this.options.store.changed(); this.changed(from === 'updates' ? TELL_LATER_MS : TELL_MS) }
+      ...(learned ? { names: { table: learned, missing: () => this.unnamed() } } : {}),
+      learnt: (from) => { this.version++; this.options.store.changed(); this.changed(from === 'aniList' ? TELL_MS : TELL_LATER_MS) }
     })
     this.stored = stored
   }
@@ -262,7 +268,7 @@ export class FeedService {
       return { works: [...works.values()], mostRead: (own[0]?.mostRead ?? []).map((item) => item.url) }
     })
     const own = this.ownWorks()
-    const list = joinWorks(sites, this.read!).map((work) => judge(work, this.learner!, own))
+    const list = joinWorks(sites, this.read!, this.learner!.byLists).map((work) => judge(work, this.learner!, own))
     this.works = { version: this.version, list }
     return list
   }
@@ -404,10 +410,23 @@ export class FeedService {
     this.telling.timer.unref?.()
   }
 
+  /** The page somebody looks at. */
+  private get seen(): View | null {
+    return (this.last && this.now() - this.lookedAt <= LOOKING_MS && this.views.get(viewKey(this.last))) || null
+  }
+
+  /** What stands on that page, or among the most read of a site, and is in no table: the best placed first, then in the order of the page. */
+  private unnamed(): Judged[] {
+    const { seen: view } = this
+    if (!view) return []
+    const place = new Map([...view.given.keys()].map((id, at) => [id, at])), rank = ({ work }: Judged): number => (work.mostRead ? work.bestPlace / work.mostRead : MOST_KEPT + place.get(work.id)!)
+    return this.judged().filter(({ work, out }) => !work.known && !work.novel && !out && (work.mostRead > 0 || place.has(work.id))).sort((a, b) => rank(a) - rank(b))
+  }
+
   /** The works on the page that nobody knows, in their order, while somebody looks at it. */
   private unknown(): Judged[] {
-    const view = this.last && this.views.get(viewKey(this.last))
-    if (!view || this.now() - this.lookedAt > LOOKING_MS) return []
+    const { seen: view } = this
+    if (!view) return []
     const byId = new Map(this.judged().map((one) => [one.work.id, one]))
     return [...view.given.keys()].flatMap((id) => { const one = byId.get(id); return one && !one.known && !one.out ? [one] : [] })
   }

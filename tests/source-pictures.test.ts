@@ -1,4 +1,4 @@
-/** What the sites' own code knows about pictures: which cover to take, page sizes, addresses that change. */
+/** What a site says about its pictures: which cover to take, page sizes, addresses that change. */
 import { mkdtempSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -9,6 +9,7 @@ import { SourceService } from '../src/main/sources/service'
 import { findWorks, readPages } from '../src/main/sources/structure'
 import type { WebPictures } from '../src/main/web-pictures'
 import type { SourceInfo, SourceListing } from '../src/shared/sources'
+import { madeUpSite, THEME } from './made-up-site'
 
 const answer = (body: string): Response => new Response(body, { status: 200, headers: { 'content-type': 'text/html' } })
 const srcset = (...widths: number[]): string => widths.map((width) => `https://a.test/${width}.jpg ${width}w`).join(', ')
@@ -66,20 +67,20 @@ describe('sizes a site states for its pages', () => {
     for (const [width, height] of [['1', '1'], [null, '300'], ['100%', 'auto'], ['', '']]) expect(statedSize(width, height)).toBeNull()
   })
 
+  it('come with the chapter', async () => {
     const tag = (n: number): string => `<img class="wp-manga-chapter-img" src="https://a.test/${n}.jpg" width="${800 + n}" height="1200">`
-    expect(readPages(`<div>${[1, 2, 3].map((n) => `<p>${tag(n).replace(/class="[^"]*"/, '')}</p>`).join('')}</div>`, 'https://a.test/c/1/').sizes?.[2]).toEqual({ width: 803, height: 1200 })
+    const pages = (body: string) => madeUpSite('hazelwood.example', THEME, async () => answer(`<div class="reading-content">${body}</div>`)).chapterPages('https://hazelwood.example/manga/x/1/')
+    expect((await pages(tag(1) + tag(2) + tag(3))).sizes).toEqual([1, 2, 3].map((n) => ({ width: 800 + n, height: 1200 })))
+    // One of them does not say it.
+    expect((await pages(tag(1) + '<img class="wp-manga-chapter-img" src="https://a.test/2.jpg">' + tag(3))).sizes).toEqual([{ width: 801, height: 1200 }, null, { width: 803, height: 1200 }])
+    // Without a word about any there is nothing to tell.
+    expect(await pages('<img class="wp-manga-chapter-img" src="https://a.test/1.jpg">')).toEqual({ chapterUrl: 'https://hazelwood.example/manga/x/1/', images: ['https://a.test/1.jpg'] })
   })
-
-  it('are left out when the site says nothing', async () => {
-  })
-})
-
-  const page = 'data/3303dd03ac8d27452cce3f2a882e94b2/1-f7a76de10d346de7ba01786762ebbedc666b412ad0d4b73baa330a2a392dbcdd.png'
-  expect(names[0]).toBe(names[1])
 })
 
 /** A site whose page addresses carry a token that is new each time. */
 class MovingSite extends BaseConnector {
+  readonly info: SourceInfo = { id: 'moving', name: 'Moving', baseUrl: 'https://a.test', language: 'en', hasSearch: false }
   readonly imageHostSuffixes = ['pictures.test']
   asked = 0
   pictureName = (url: string): string => url.replace(/t\d+/, '')
@@ -96,31 +97,37 @@ describe('page addresses', () => {
   beforeEach(() => { vi.useFakeTimers() })
   afterEach(() => { vi.useRealTimers() })
   const setUp = (fetch: SourceFetcher) => {
-    const site = new MovingSite({ fetch, minIntervalMs: 0 })
+    const site = new MovingSite({ fetch, minIntervalMs: 0 }, 'https://a.test')
     const service = new SourceService({ connectors: [site] })
     return { site, service, open: (url: string) => service.openImage(url, { signal: new AbortController().signal }) }
   }
 
   it('are known for ten minutes, so a chapter opened again does not ask', async () => {
     const { site, service } = setUp(async () => answer(''))
+    await service.chapterPages('moving', 'https://a.test/c/1')
+    await service.chapterPages('moving', 'https://a.test/c/1')
     expect(await service.findChapterPages('https://a.test/c/1')).toHaveLength(2)
     expect(site.asked).toBe(1)
     vi.advanceTimersByTime(11 * 60_000)
+    await service.chapterPages('moving', 'https://a.test/c/1')
     expect(site.asked).toBe(2)
   })
 
   it('are not believed for a year because the clock stood a year ahead when they came', async () => {
     const { site, service, open } = setUp(async (url) => new Response('x', { status: url.includes('/t1/') ? 403 : 200 }))
+    await service.chapterPages('moving', 'https://a.test/c/1')
     vi.setSystemTime(Date.now() - 365 * 86_400_000)
     // They have stopped working since.
     expect((await open('https://pictures.test/t1/1.jpg')).status).toBe(200)
     expect(site.asked).toBe(2)
     vi.setSystemTime(Date.now() - 30 * 60_000)
+    await service.chapterPages('moving', 'https://a.test/c/1')
     expect(site.asked).toBe(3)
   })
 
   it('are asked for once more when they have stopped working, for all pages together', async () => {
     const { site, open, service } = setUp(async (url) => new Response('x', { status: url.includes('/t1/') ? 403 : 200 }))
+    await service.chapterPages('moving', 'https://a.test/c/1')
     // Just given out: the page is really not there.
     expect((await open('https://pictures.test/t1/1.jpg')).status).toBe(403)
     expect(site.asked).toBe(1)
@@ -133,6 +140,7 @@ describe('page addresses', () => {
 
   it('go to another server when one cannot be reached', async () => {
     const { open, service } = setUp(async (url) => { if (url.includes('/t1/')) throw new TypeError('net::ERR_CONNECTION_REFUSED'); return new Response('x') })
+    await service.chapterPages('moving', 'https://a.test/c/1')
     vi.advanceTimersByTime(6000)
     expect((await open('https://pictures.test/t1/1.jpg')).status).toBe(200)
   })
@@ -143,6 +151,7 @@ describe('page addresses', () => {
     try {
       const first = setUp(async () => answer(''))
       first.service.lists = new PageLists(directory)
+      await first.service.chapterPages('moving', 'https://a.test/c/1')
       await vi.waitFor(() => expect(readdirSync(directory).filter((name) => name.endsWith('.json'))).toHaveLength(1), 5000)
       const [file] = readdirSync(directory).filter((name) => name.endsWith('.json'))
       const yesterday = Date.now() / 1000 - 86_400
@@ -151,6 +160,7 @@ describe('page addresses', () => {
       const later = setUp(async (url) => new Response('x', { status: url.includes('/t1/') ? 403 : 200 }))
       later.site.asked = 1
       later.service.lists = new PageLists(directory)
+      const known = await later.service.chapterPages('moving', 'https://a.test/c/1', { atOnce: true })
       expect(known.ok && known.value.images[0]).toBe('https://pictures.test/t1/1.jpg')
       await vi.waitFor(() => expect(later.site.asked).toBe(2), 5000)
       // The window still asks for yesterday's address.
@@ -161,6 +171,8 @@ describe('page addresses', () => {
       const offline = setUp(async () => answer(''))
       offline.site.chapterPages = async () => { throw new TypeError('net::ERR_INTERNET_DISCONNECTED') }
       offline.service.lists = new PageLists(directory)
+      expect((await offline.service.chapterPages('moving', 'https://a.test/c/1', { atOnce: true })).ok).toBe(true)
+      expect((await offline.service.chapterPages('moving', 'https://a.test/c/2', { atOnce: true })).ok).toBe(false)
 
       writeFileSync(join(directory, file), '{"chapterUrl":"https://a.test/c/1","images":["file:///C:/x"]}')
       expect(await new PageLists(directory).read('https://a.test/c/1')).toBeNull()
@@ -176,7 +188,10 @@ describe('page addresses', () => {
       const lists = new PageLists(directory)
       await lists.write({ chapterUrl: 'https://a.test/c/1', images: ['https://pictures.test/t1/1.jpg'] })
       const { service, site } = setUp(async () => answer(''))
+      expect(await service.pagesHere('moving', 'https://a.test/c/1')).toBeNull()
       service.lists = lists
+      expect(await service.pagesHere('moving', 'https://a.test/c/1')).toEqual(['https://pictures.test/t1/1.jpg'])
+      expect(await service.pagesHere('moving', 'https://a.test/c/2')).toBeNull()
       expect(site.asked).toBe(0)
     } finally {
       rmSync(directory, { recursive: true, force: true })
@@ -197,7 +212,9 @@ describe('page addresses', () => {
         site.chapterPages = async () => { throw new TypeError('net::ERR_INTERNET_DISCONNECTED') }
         service.lists = lists
         service.pictures = { makeWay: () => {}, sizes: async (urls: string[]) => urls.map((_, index) => (here && index === 1 ? { width: 800, height: 1200 } : null)) } as unknown as WebPictures
+        expect((await service.chapterPages('moving', chapterUrl, { atOnce: true })).ok).toBe(here)
         // A download asks the site, always.
+        expect((await service.chapterPages('moving', chapterUrl, { fresh: true })).ok).toBe(false)
       }
     } finally {
       rmSync(directory, { recursive: true, force: true })
@@ -222,6 +239,7 @@ describe('page addresses', () => {
         service.lists = lists
         const news: string[][] = []
         service.onPagesChanged = ({ images }) => news.push(images)
+        const known = await service.chapterPages('moving', chapterUrl, { atOnce: true })
         expect(known.ok && known.value.images).toHaveLength(before)
         // Enhance and translation name a page by its number: they wait for the same list the reader is about to show.
         const enhance = service.findChapterPages(chapterUrl)
@@ -255,6 +273,7 @@ describe('page addresses', () => {
         site.chapterPages = async () => ({ chapterUrl, images: key === 2 ? [...now] : pages(key), sizes: [] })
         service.lists = new PageLists(directory)
         service.pictures = { makeWay: () => {}, sizes: async (urls: string[]) => urls.map((url) => ((here as readonly string[]).includes(url) ? { width: 800, height: 1200 } : null)) } as unknown as WebPictures
+        const list = await service.chapterPages('moving', chapterUrl, { fresh: true })
         expect(list.ok && list.value.images).toEqual(known)
         await new Promise((done) => setTimeout(done, 100))
         expect(await onDisk()).toEqual(known)
@@ -275,13 +294,14 @@ describe('page addresses', () => {
 
   it('come with the sizes the site stated', async () => {
     const { service } = setUp(async () => answer(''))
+    const list = await service.chapterPages('moving', 'https://a.test/c/1')
     expect(await service.pictureSizes(list.ok ? list.value.images : [])).toEqual([{ width: 800, height: 1200, stated: true }, null])
   })
 })
 
 describe('chapters that are kept ahead', () => {
   const setUp = (fetch: SourceFetcher = async (url) => new Response('x', { status: url.includes('/t1/') ? 403 : 200 })) => {
-    const site = new MovingSite({ fetch, minIntervalMs: 0 })
+    const site = new MovingSite({ fetch, minIntervalMs: 0 }, 'https://a.test')
     const service = new SourceService({ connectors: [site] })
     const way = { made: 0, asked: [] as string[] }
     service.pictures = {
@@ -299,6 +319,7 @@ describe('chapters that are kept ahead', () => {
       let answer = (): void => {}
       site.browse = () => new Promise((resolve) => { answer = () => resolve({ items: [], hasMore: false, page: 1 }) })
       expect(service.busy()).toBe(false)
+      const asked = service.browse('moving', 1)
       expect([service.busy(), way.made]).toEqual([true, 1])
       answer()
       await asked
@@ -315,10 +336,14 @@ describe('chapters that are kept ahead', () => {
     try {
       const { service, site } = setUp()
       service.lists = new PageLists(directory)
+      expect(await service.pagesHere('moving', 'https://a.test/c/1')).toBeNull()
       expect(site.asked).toBe(0)
+      await service.chapterPages('moving', 'https://a.test/c/1', { fresh: true })
+      expect(await service.pagesHere('moving', 'https://a.test/c/1')).toHaveLength(2)
       await vi.waitFor(() => expect(readdirSync(directory).filter((name) => name.endsWith('.json'))).toHaveLength(1))
       const later = setUp()
       later.service.lists = new PageLists(directory)
+      expect(await later.service.pagesHere('moving', 'https://a.test/c/1')).toHaveLength(2)
       expect(later.site.asked).toBe(0)
     } finally {
       rmSync(directory, { recursive: true, force: true })
@@ -334,6 +359,7 @@ describe('chapters that are kept ahead', () => {
       const { service, site, way } = setUp()
       site.asked = 1
       service.lists = new PageLists(directory)
+      await service.fetchAhead('moving', chapterUrl, 'https://pictures.test/t1/2.jpg', never)
       expect(way.asked).toEqual(['https://pictures.test/t1/2.jpg'])
       // One question to the site, and the picture from where it is now.
       expect(site.asked).toBe(2)
@@ -347,11 +373,14 @@ describe('chapters that are kept ahead', () => {
     try {
       let old = 0
       const { service, site } = setUp(async (url) => new Response('x', { status: Number(/t(\d+)/.exec(url)![1]) <= old ? 403 : 200 }))
+      await service.chapterPages('moving', 'https://a.test/c/open')
+      const ahead = async (n: number): Promise<string> => { const list = await service.chapterPages('moving', `https://a.test/c/${n}`, { fresh: true, ahead: true }); return list.ok ? list.value.images[0] : '' }
       const pages: string[] = []
       for (let n = 0; n < 19; n++) pages.push(await ahead(n))
       // The servers have moved on.
       vi.advanceTimersByTime(20 * 60_000)
       old = site.asked
+      for (const [n, page] of pages.entries()) await service.fetchAhead('moving', `https://a.test/c/${n}`, page, never)
       for (let n = 20; n < 30; n++) await ahead(n)
       expect((await service.openImage('https://pictures.test/t1/1.jpg', { signal: never })).status).toBe(200)
     } finally {
@@ -363,6 +392,8 @@ describe('chapters that are kept ahead', () => {
     vi.useFakeTimers()
     try {
       const { service, site } = setUp()
+      await service.chapterPages('moving', 'https://a.test/c/open')
+      for (let n = 0; n < 40; n++) await service.chapterPages('moving', `https://a.test/c/${n}`, { fresh: true, ahead: true })
       vi.advanceTimersByTime(20 * 60_000)
       const before = site.asked
       // Its server has moved on: the chapter is found by the address of its page, and asked for again.

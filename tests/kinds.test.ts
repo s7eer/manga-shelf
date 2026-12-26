@@ -23,7 +23,9 @@ describe('what a work is', () => {
 
   it('drops anything else from a saved library', () => {
     expect(readKnownKind({ kind: 'manhwa', from: 'site', more: 1 })).toEqual({ kind: 'manhwa', from: 'site' })
-    for (const raw of [null, 'manga', {}, { kind: 'film', from: 'you' }, { kind: 'manga', from: 'nobody' }]) expect(readKnownKind(raw)).toBeUndefined()
+    for (const raw of [null, 'manga', {}, { kind: 'film', from: 'you' }, { kind: 'manga' }, { kind: 'manga', from: '' }, { kind: 'manga', from: 7 }]) expect(readKnownKind(raw)).toBeUndefined()
+    // An earlier version wrote the name of the site that said it.
+    expect(readKnownKind({ kind: 'manga', from: 'inkwell' })).toEqual({ kind: 'manga', from: 'elsewhere' })
   })
 })
 
@@ -38,11 +40,19 @@ describe('how a kind becomes known', () => {
     expect(kindFromWords('أكشن')).toBeNull()
   })
 
+  it('does not take a site\u2019s "manga" as proof: many write it on everything', () => {
     expect(kindFromSite('manga')).toBeNull()
     expect(kindFromSite('manhwa')).toEqual({ kind: 'manhwa', from: 'site' })
     expect(betterKind(undefined, kindFromSite('manga'))).toBeUndefined()
   })
 
+  it('believes a site that tells them apart, but AniList more', () => {
+    const said = kindFromPage({ kind: 'manga', sureKind: true })
+    expect(said).toEqual({ kind: 'manga', from: 'elsewhere' })
+    expect(betterKind({ kind: 'manhwa', from: 'anilist' }, said)).toEqual({ kind: 'manhwa', from: 'anilist' })
+    expect(kindFromPage({ kind: 'manga' })).toBeNull()
+    expect([kindFromPage({ kind: 'manhua' }), kindFromPage({ kind: 'manhua', sureKind: true })]).toEqual([{ kind: 'manhua', from: 'site' }, { kind: 'manhua', from: 'site' }])
+    expect(kindFromPage({ sureKind: true })).toBeNull()
   })
 
   it('knows countries and languages', () => {

@@ -11,6 +11,7 @@ import { LookupError } from '../src/main/lookup'
 
 class TestConnector extends BaseConnector {
   readonly info: SourceInfo = {
+    id: 'hazelwood',
     name: 'pool test',
     baseUrl: 'https://x.test',
     language: 'ar',
@@ -54,7 +55,7 @@ describe('connector request lanes', () => {
       })
     }
     // The large minIntervalMs must not slow images: all three start together.
-    const connector = new TestConnector({ fetch: fetcher, minIntervalMs: 200, imageConcurrency: 3 })
+    const connector = new TestConnector({ fetch: fetcher, minIntervalMs: 200, imageConcurrency: 3 }, 'https://x.test')
     const results = await Promise.all([
       connector.fetchImage('https://x.test/a.jpg'),
       connector.fetchImage('https://x.test/b.jpg'),
@@ -79,7 +80,7 @@ describe('connector request lanes', () => {
       inFlight--
       return new Response('<html>ok</html>', { status: 200 })
     }
-    const connector = new TestConnector({ fetch: fetcher, minIntervalMs: 30 })
+    const connector = new TestConnector({ fetch: fetcher, minIntervalMs: 30 }, 'https://x.test')
     await Promise.all([connector.fetchPage(), connector.fetchPage(), connector.fetchPage()])
     expect(maxInFlight).toBe(1)
     // Each request starts at least the minimum gap after the previous one.
@@ -98,7 +99,7 @@ describe('connector request lanes', () => {
         if (name === 'hangs') return new Promise((_, reject) => { signal.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError'))) })
         return Promise.resolve(name === 'busy' ? new Response('later', { status: 429 }) : new Response(body(name, name === 'large' ? 8000 : 0)))
       }
-      const connector = new TestConnector({ fetch: fetcher })
+      const connector = new TestConnector({ fetch: fetcher }, 'https://x.test')
       // Somebody opened a work whose page never comes, went back and opened another one.
       const hangs = connector.fetchPage('hangs').catch((error) => error.code)
       const second = connector.fetchPage('large')
@@ -134,7 +135,7 @@ describe('connector request lanes', () => {
         signal.addEventListener('abort', () => stopped.push(call))
         return call === 1 ? new Promise(() => {}) : Promise.resolve(new Response('the page'))
       }
-      const page = new TestConnector({ fetch: fetcher }).fetchPage()
+      const page = new TestConnector({ fetch: fetcher }, 'https://x.test').fetchPage()
       await vi.advanceTimersByTimeAsync(5900)
       expect(calls).toBe(1)
       await vi.advanceTimersByTimeAsync(200)
@@ -154,7 +155,7 @@ describe('connector request lanes', () => {
       if (calls === 1) return new Response('slow down', { status: 429 })
       return new Response(new Uint8Array([0x89, 0x50]), { status: 200, headers: { 'content-type': 'image/png' } })
     }
-    const connector = new TestConnector({ fetch: fetcher, minIntervalMs: 0, backoffMs: 0, maxRetries: 2 })
+    const connector = new TestConnector({ fetch: fetcher, minIntervalMs: 0, backoffMs: 0, maxRetries: 2 }, 'https://x.test')
     const image = await connector.fetchImage('https://x.test/a.png')
     expect(calls).toBe(2)
     expect(image.contentType).toBe('image/png')

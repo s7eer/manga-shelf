@@ -343,7 +343,8 @@ export function settleByList(
   if (timed.length < 5 || timed.length < listing.length * 0.8) return { quiet: [], ask: [...works] }
   const newest = new Map(timed.map((item) => [bareAddress(item.url), item.by]))
   // The list goes back to here: a work that is not on it had nothing since. Its oldest fifth does not count (pinned works);
-  // for everybody among the new ones, half of its list, and speaks only for the works that are on it.
+  // clocks differ a little, hence the hour. That is only true of a list in order of time: one that puts chapters that opened
+  // for everybody among the new ones speaks only for the works that are on it.
   const enough = Math.floor(timed.length * (1 - PINNED))
   const reaches = inOrder(timed.map((item) => item.by)) < enough ? Number.POSITIVE_INFINITY : timed.map((item) => item.by).sort((a, b) => b - a)[enough - 1] + HOUR
   const quiet: WatchedWork[] = []

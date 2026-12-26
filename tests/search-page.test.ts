@@ -131,17 +131,25 @@ describe('the page of a search', () => {
 
 describe('a silent site that is asked again', () => {
   it('is asked for the Latin name as well, and tells it to the others when it knows it', async () => {
+    const AOT = item('inkwell', 'Shingeki no Kyojin', { names: ['Attack on Titan', 'هجوم العمالقة'] })
+    const english = (query: string): SiteAnswer => ({ items: /attack/i.test(query) ? [item('northwind', 'Attack on Titan')] : [] })
     const asked: string[] = []
     let last!: Asked
     const answer = (sites: Record<string, (query: string) => SiteAnswer>, before?: Asked) => {
-      askEverywhere(Object.keys(sites).map((id) => site(id as SourceId)), 'هجوم العمالقة', async (id, query) => { asked.push(`${id}: ${query}`); return sites[id](query) }, (now) => { last = now }, before)
+      askEverywhere(Object.keys(sites).map((id) => site(id, id === 'inkwell' ? { everyName: true } : {})), 'هجوم العمالقة', async (id, query) => { asked.push(`${id}: ${query}`); return sites[id](query) }, (now) => { last = now }, before)
       return new Promise((done) => setTimeout(done, 5))
     }
     // The one that knows the names was silent: the English site had nothing to go by.
+    await answer({ inkwell: () => ({ failed: true }), 'northwind': english })
     expect(last).toMatchObject({ queries: ['هجوم العمالقة'], open: [] })
     asked.length = 0
+    await answer({ inkwell: () => ({ items: [AOT] }), 'northwind': english }, last)
+    expect(asked).toEqual(['inkwell: هجوم العمالقة', 'northwind: Attack on Titan'])
     // The English site was silent: the Latin name is known by now.
+    await answer({ inkwell: () => ({ items: [AOT] }), 'northwind': () => ({ failed: true }) })
     asked.length = 0
+    await answer({ inkwell: () => ({ items: [AOT] }), 'northwind': english }, last)
+    expect(asked).toEqual(['northwind: هجوم العمالقة', 'northwind: Attack on Titan'])
     expect(last).toMatchObject({ queries: ['هجوم العمالقة', 'Attack on Titan'], open: [] })
   })
 })

@@ -4,14 +4,14 @@
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { goHome, launchApp, ROOT } from './harness.mjs'
-import { makeWorks, WORKS } from './made-up-works.mjs'
+import { IN_VOLUMES, makeWorks, WORKS } from './made-up-works.mjs'
 
 const DATA = resolve(ROOT, '.tmp/readme-pictures'), OUT = resolve(ROOT, 'docs/pictures')
 rmSync(DATA, { recursive: true, force: true })
 mkdirSync(DATA, { recursive: true })
 mkdirSync(OUT, { recursive: true })
 const font = readFileSync(resolve(ROOT, 'node_modules/@fontsource/dela-gothic-one/files/dela-gothic-one-latin-400-normal.woff2')).toString('base64')
-const words = await makeWorks(join(DATA, 'works'), { font })
+const words = await makeWorks(join(DATA, 'works'), { font, inVolumes: true })
 /** Opened last, so it stands in front on Home. */
 const FRONT = 'Harbour Nine'
 
@@ -39,7 +39,7 @@ const still = async () => { await page.mouse.move(800, 500); await page.waitForT
 
 await clock(0)
 await app.evaluate(({ BrowserWindow }) => { const window = BrowserWindow.getAllWindows()[0]; window.unmaximize(); window.setContentSize(1600, 1000) })
-await page.waitForFunction((count) => document.querySelectorAll('.series-card').length >= count, WORKS.length)
+await page.waitForFunction((count) => document.querySelectorAll('.series-card').length >= count, WORKS.length + 1)
 
 // Somebody is in the middle of every work: Home lives from that.
 const opened = [...WORKS.filter(({ title }) => title !== FRONT), WORKS.find(({ title }) => title === FRONT)]
@@ -63,4 +63,20 @@ await page.waitForSelector('.lead')
 await page.evaluate(() => { for (const part of [document.scrollingElement, ...document.querySelectorAll('#root *')]) if (part?.scrollTop) part.scrollTop = 0 })
 await page.mouse.move(700, 4)
 await picture('home')
+
+// The work in volumes, read as far as the third of them.
+await page.locator('.series-card', { hasText: IN_VOLUMES.title }).first().click()
+await page.locator('[data-focus-key="volume-3"]').click()
+await page.waitForTimeout(800)
+await page.locator('[aria-label="More for Chapter 25"]').click()
+await page.getByRole('menuitem', { name: /up to here/i }).click()
+await page.locator('[data-chapter="26"]').first().click()
+await drawn()
+for (let turn = 0; turn < 2; turn++) { await page.keyboard.press('ArrowLeft'); await page.waitForTimeout(900); await drawn() }
+await page.keyboard.press('Escape')
+await page.locator('[data-chapter="26"]').first().waitFor()
+await page.locator('[data-testid=notice]').waitFor({ state: 'detached' })
+await page.evaluate(() => document.activeElement?.blur())
+await page.mouse.move(700, 4)
+await picture('shelf')
 await app.close()

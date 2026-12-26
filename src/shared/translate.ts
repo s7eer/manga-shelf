@@ -3,6 +3,7 @@
  * process and the tests. The reader cuts a chapter into tiles, an AI account of
  * the person reading translates them, and every line comes back with its place.
  */
+import { inArabicLetters } from './arabic-letters'
 
 /** Longest side of a tile sent for translation: sharp enough for small lettering, no larger. */
 export const TILE_MAX = 1600
@@ -25,6 +26,8 @@ export type Box = [number, number, number, number]
 export interface TranslatedLine {
   box: Box
   text: string
+  /** Somebody had it mended or wrote it. Only while it is shown: no file has it. */
+  mended?: true
 }
 
 /** The translation of one chapter, by page number. Pages not translated yet are missing. */
@@ -153,7 +156,7 @@ export function readPage(value: unknown, tiles: readonly { width: number; height
     const item = record(raw)
     const text = cleanLine(item?.arabic)
     const box = toFractions(item?.box, tiles[tile].width, tiles[tile].height)
-    return text && box ? [{ box, text }] : []
+    return text && box ? [{ box, text: inArabicLetters(text) }] : []
   })
   return { tile, lines, names: readNames(page.names) }
 }
@@ -174,7 +177,7 @@ export function readNames(value: unknown, most = NAMES_SENT): KnownName[] {
     const name = cleanLine(record(raw)?.name)
     const arabic = cleanLine(record(raw)?.arabic)
     const gender = record(raw)?.gender
-    return name && arabic && name.length <= NAME_MAX && arabic.length <= NAME_MAX ? [{ name, arabic, ...(isGender(gender) ? { gender } : {}) }] : []
+    return name && arabic && name.length <= NAME_MAX && arabic.length <= NAME_MAX ? [{ name, arabic: inArabicLetters(arabic), ...(isGender(gender) ? { gender } : {}) }] : []
   }).slice(0, most)
 }
 
@@ -192,7 +195,7 @@ export function readTranslation(value: unknown, pageCount: number): ChapterTrans
       const text = cleanLine(line?.text)
       const box = line?.box as Box
       const placed = Array.isArray(box) && box.length === 4 && box.every((part) => typeof part === 'number' && part >= 0 && part <= 1) && box[2] > box[0] && box[3] > box[1]
-      return text && placed ? [{ box, text }] : []
+      return text && placed ? [{ box, text: inArabicLetters(text) }] : []
     })
   }
   return out

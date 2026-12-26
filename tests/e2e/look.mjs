@@ -123,3 +123,18 @@ ok(await until(async () => await page.evaluate(() => getComputedStyle(document.d
 await page.emulateMedia({ forcedColors: 'none' })
 ok(await until(async () => await ground() === (dark ? NIGHT : PAPER)), 'and the design comes back after it')
 await app.close()
+
+/* ---------- the pages of the first day ---------- */
+/** How far two colours stand apart, as WCAG counts it. */
+const bright = (colour) => { const [r, g, b] = colour.match(/[\d.]+/g).map((part) => (part / 255 <= 0.03928 ? part / 255 / 12.92 : ((part / 255 + 0.055) / 1.055) ** 2.4)); return 0.2126 * r + 0.7152 * g + 0.0722 * b }
+const apart = (one, other) => { const [dark, light] = [bright(one), bright(other)].sort((a, b) => a - b); return (light + 0.05) / (dark + 0.05) }
+const NEW = join(BASE, 'new')
+mkdirSync(NEW, { recursive: true })
+for (const design of ['ink', 'white', 'paper', 'sakura']) {
+  writeFileSync(join(NEW, 'settings.json'), JSON.stringify({ autoLookupOnline: false, autoUpdate: false, look: { design } }))
+  ;({ app, page } = await launchApp({ userData: NEW, env: { MANGA_SHELF_SOURCES_OFF: '1', MANGA_SHELF_CALENDAR_OFF: '1' } }))
+  await page.waitForSelector('[data-testid=first-day]')
+  const [words, balloon, title, under] = await page.evaluate(() => { const of = (selector) => getComputedStyle(document.querySelector(selector)); return [of('.first-day-book text').fill, of('.first-day-book .balloon').fill, of('#hero-title').color, of('html').backgroundColor] })
+  ok(apart(words, balloon) > 7 && apart(title, under) > 7, `${design}: the words of the first page can be read, those in its book too (${apart(words, balloon).toFixed(1)} and ${apart(title, under).toFixed(1)} to 1)`)
+  await app.close()
+}

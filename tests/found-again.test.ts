@@ -124,6 +124,7 @@ describe('which work it is', () => {
   it('a manga is no novel of the same name, and what is read on a site has no files', () => {
     const novel = scan('E:\\Silver Road', files(1, 12), { suggestedKind: 'novel' })
     expect(pairs([novel], [road])).toEqual([null])
+    const web = { ...road, rootPath: 'https://site.example/silver-road', web: { sourceId: 'inkwell', url: 'https://site.example/silver-road', thumbnail: null, shelved: true, checkedAt: 1 } } as Series
     expect([pathsOfWork(web), pairs([scan('E:\\Silver Road', files(1, 12))], [web])]).toEqual([[], [null]])
   })
   it('files that were chosen one by one are found in a folder, and the other way round', () => {

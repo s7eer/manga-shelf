@@ -1,6 +1,8 @@
 /** The command for whoever looks after a site (scripts/try-site.mjs), on the made-up site. It runs the code of the app, so a change there can break it. */
 import { execFile } from 'node:child_process'
-import { resolve } from 'node:path'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join, resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { SLOW } from './slow'
 
@@ -16,6 +18,17 @@ describe.concurrent('npm run try-site', () => {
     expect(lines.filter((line) => line.startsWith('PASS'))).toHaveLength(5)
     expect(lines.filter((line) => /^(?:FAIL|NO ANSWER|MOVED)/.test(line))).toEqual([])
     expect(code).toBe(0)
+  }, 60_000 * SLOW)
+
+  it('reads a site as a list of sites says', async () => {
+    const list = join(mkdtempSync(join(tmpdir(), 'manga-try-')), 'sites.json')
+    writeFileSync(list, JSON.stringify({ version: 1, sites: [{ name: 'Mine', baseUrl: 'https://fake-site.com', recipe: { works: 'comic/*', list: '/comic?page={n}' } }] }))
+    const { code, lines } = await trySite('fake-site.com', `--list=${list}`)
+    expect(lines[0]).toBe('Mine (custom:fake-site.com), https://fake-site.com')
+    // It has no search: a list, a work, a chapter and a picture.
+    expect([lines.filter((line) => line.startsWith('PASS')).length, code]).toEqual([4, 0])
+    expect((await trySite('elsewhere.example', `--list=${list}`)).code).toBe(1)
+    rmSync(dirname(list), { recursive: true, force: true })
   }, 60_000 * SLOW)
 
   it('takes a work and the number of a chapter from a report', async () => {

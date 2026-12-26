@@ -41,6 +41,7 @@ const isZeros = (path: string): boolean => { const bytes = readFileSync(path); r
 const WORK = 'https://site.test/work/a'
 const PAGES = 6
 const request = (number: number, extra: Partial<SourceDownloadRequest> = {}): SourceDownloadRequest => ({
+  sourceId: 'hazelwood', seriesTitle: 'Work', chapterTitle: `Chapter ${number}`, chapterUrl: `${WORK}/${number}`, number, maxRealNumber: 200, workUrl: WORK, ...extra
 })
 const numbers = (count: number): SourceDownloadRequest[] => Array.from({ length: count }, (_, index) => request(index + 1))
 
@@ -226,6 +227,7 @@ describe('what version 1.9.5 left behind after a power cut', () => {
     at.saved.upscaled(`${WORK}/1`, better)
     const pages = await at.saved.pages(`${WORK}/1`)
     expect((await at.saved.picture(pages![2]))?.bytes).toHaveLength(3000)
+    expect(await at.saved.list(WORK)).toEqual([{ sourceId: 'hazelwood', workUrl: WORK, chapterUrl: `${WORK}/1`, folder: join(at.series, 'Chapter 1') }])
   })
 })
 
@@ -378,17 +380,17 @@ describe('a power cut after a change to the list of sites', () => {
   const site = (host: string): SiteDefinition => ({ id: `custom:${host}`, name: host, baseUrl: `https://${host}`, language: 'en', recipe: { render: [], works: 'comic/*', list: null, search: null } })
   const names = (store: SiteStore): string[] => store.get().sites.map(({ name }) => name)
   it('loses none of them', () => {
-    new SiteStore(file()).save({ sites: [site('old.test')], hidden: [] })
+    new SiteStore(file()).save({ sites: [site('old.test')] })
     power.cut()
     const store = new SiteStore(file())
-    store.save({ sites: [site('old.test'), site('new.test')], hidden: ['custom:gone.test'] })
+    store.save({ sites: [site('old.test'), site('new.test')], removed: [site('gone.test')] })
     expect(power.cut()).toEqual([])
     const after = new SiteStore(file())
-    expect([names(after), after.get().hidden, after.takeNotice()]).toEqual([['old.test', 'new.test'], ['custom:gone.test'], undefined])
+    expect([names(after), after.get().removed?.map(({ id }) => id), after.takeNotice()]).toEqual([['old.test', 'new.test'], ['custom:gone.test'], undefined])
   })
   it('a damaged list comes back with its last change, and a lost one is said', () => {
     const store = new SiteStore(file())
-    for (const sites of [[site('a.test')], [site('a.test'), site('b.test')]]) store.save({ sites, hidden: [] })
+    for (const sites of [[site('a.test')], [site('a.test'), site('b.test')]]) store.save({ sites })
     for (const bytes of [Buffer.alloc(500), Buffer.from('{"version":1}'), Buffer.from('[]')]) {
       writeFileSync(file(), bytes)
       const back = new SiteStore(file())
@@ -397,7 +399,7 @@ describe('a power cut after a change to the list of sites', () => {
     }
     for (const path of [file(), `${file()}.bak`]) writeFileSync(path, Buffer.alloc(500))
     const lost = new SiteStore(file())
-    expect([names(lost), lost.takeNotice(), lost.takeNotice()]).toEqual([[], expect.stringMatching(/sites you added was damaged/), undefined])
+    expect([names(lost), lost.takeNotice(), lost.takeNotice()]).toEqual([[], expect.stringMatching(/list of your sites was damaged/), undefined])
   })
 })
 

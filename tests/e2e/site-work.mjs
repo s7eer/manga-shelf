@@ -97,8 +97,7 @@ await scene('found', {}, async ({ page, open, settled, text, texts, rows, press 
   same(await page.evaluate(() => ['.site-work-name', '.site-work-does', '.site-work-ruler', '#source-chapters-title', '.source-chapter'].map((one) => Math.round(document.querySelector(one).getBoundingClientRect().top))), early, 'nothing moved when the other sites answered')
   same(await texts('.site-line b'), ['Paper MoonArabic', 'LanternEnglish', 'HarbourEnglish'], 'where it is, the page itself first')
   same(await texts('.site-line em'), ['27 to 91', 'All 91', '1 to 80'], 'and which chapters each of them has')
-  // The ready-made sites are switched off here.
-  ok(/^No answer from .*Quay ?Ask again$/.test(await text('[data-testid=silent-sites]')), `who did not answer is named: ${await text('[data-testid=silent-sites]')}`)
+  ok(/^No answer from Quay ?Ask again$/.test(await text('[data-testid=silent-sites]')), `who did not answer is named: ${await text('[data-testid=silent-sites]')}`)
   ok(/^Chapters 1 to 26 are not on Paper Moon ?In English they are on Lantern and Harbour$/.test(await text('.ruler-note')), `what is missing here, and who has it: ${await text('.ruler-note')}`)
   same((await rows()).slice(0, 4), ['(1 to 26)', '27', '28', '29'], 'the list begins with what is missing, in one row')
   ok(await page.locator('.red-across, .ruler-place').count() === 0, 'nobody is anywhere yet')
@@ -125,7 +124,7 @@ await scene('found', {}, async ({ page, open, settled, text, texts, rows, press 
   same(await texts('.source-chapter-gap.is-asked button'), ['Lantern', 'Harbour'], 'and a press says who has it')
   same(await press(59, 91), 'Chapter 60', 'and one that is here')
   ok(await page.evaluate(() => document.activeElement.textContent.includes('Chapter 60')) && (await rows()).includes('60 covered'), 'a press brings it into the list')
-  ok(world.asked.length === before, 'nobody was asked for any of that')
+  same(world.asked.slice(before).filter((one) => one !== 'names'), [], 'nobody was asked for any of that')
   await page.locator('.site-line:has-text("Lantern")').click()
   await page.waitForFunction(() => /On Lantern in English/.test(document.querySelector('.site-work-facts')?.textContent ?? ''))
   ok(world.asked.filter((path) => path === '/tale/silver-road/').length === 1, 'a press on a site opens its page there, which is here already')
@@ -364,8 +363,9 @@ await scene('left', {}, async ({ page, open, settled }) => {
   await page.click('[data-testid=other-alike]'); await page.click('#home'); await page.waitForSelector('#source-manga-title', { state: 'detached' }); await nap(3500)
   ok(await page.locator('#source-manga-title').count() === 0, 'a site that answers once its page was left opens nothing any more')
 })
-await scene('novel', {}, async ({ page, open, settled, text, rows }) => {
-  await open('الرسالة الأخيرة', 'Mill'); await settled()
+await scene('novel', {}, async ({ page, open, text, rows }) => {
+  await open('الرسالة الأخيرة', 'Mill'); await nap(900)
+  ok(await page.locator('.site-work-places').count() === 0, 'no other site has novels, so the page does not ask where else it is')
   ok(/A novel\. On Mill in Arabic/.test(await text('.site-work-facts')) && await page.locator('.ruler.is-plain').count() === 1, `a novel says so: ${await text('.site-work-facts')}`)
   await page.click('.site-work-does .button'); await page.waitForSelector('.novel-chapter')
   // A place is noted once the text is laid out.

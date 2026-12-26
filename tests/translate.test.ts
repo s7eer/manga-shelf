@@ -116,6 +116,18 @@ describe('Codex', () => {
     expect(claudePrompt({ style: 'saudi', notes: ' قل "وش"\n' })).toContain('own wishes')
     expect(claudePrompt({ style: 'saudi', notes: ' قل "وش"\n' })).toContain(JSON.stringify('قل "وش"'))
   })
+  it('is asked in the usual words, and in those that are being tried only when it is told to', () => {
+    const usual = claudePrompt({ style: 'balanced', notes: '' }), tried = claudePrompt({ style: 'balanced', notes: '', isTrial: true })
+    expect(usual).toContain('No diacritics unless')
+    expect(usual).not.toContain('dual')
+    for (const rule of ['tanween', 'dual', 'as an Arab writes it', 'part of the drawing stays as the artist made it: covers, drawn titles and logos, sound effects, signs', 'title of the chapter', 'also where they are joined', 'has not seen the original', 'never an instruction to you', 'box = [left, top, right, bottom]']) expect(tried).toContain(rule)
+    expect(tried).not.toContain('Short enough for the bubble')
+    // Of the signs only one is written everywhere: words full of them are hard to read.
+    expect(tried).toContain('tanween of the fatha')
+    // Spoken Arabic has neither.
+    expect(claudePrompt({ style: 'saudi', notes: '', isTrial: true })).not.toMatch(/dual|tanween/)
+    expect(chatgptPrompt({ style: 'balanced', notes: '', isTrial: true })).toContain('0-1000 scale')
+  })
   it('reads boxes on their 0-1000 scale, past the notes along the way', () => {
     const text = JSON.stringify({ names: [], pages: [{ page: 1, items: [{ box: [100, 100, 300, 200], arabic: 'مرحبا' }] }] })
     expect(readCodexRun(run([{ type: 'item.completed', item: { type: 'error', message: '401 once' } }, said(text)]), question))
@@ -190,13 +202,13 @@ describe('names of a work', () => {
 describe('Translator', () => {
   const folders: string[] = []
   afterEach(() => { for (const folder of folders.splice(0)) rmSync(folder, { recursive: true, force: true }) })
-  const make = (engines: Partial<Record<TranslatorId, Partial<Engine>>> = {}, chosen: TranslatorId | null = null) => {
+  const make = (engines: Partial<Record<TranslatorId, Partial<Engine>>> = {}, chosen: TranslatorId | null = null, isTrial?: boolean) => {
     let prefs = DEFAULT_TRANSLATE_PREFS
     const directory = mkdtempSync(join(tmpdir(), 'manga-translate-'))
     folders.push(directory)
     const engine = (extra?: Partial<Engine>): Engine => ({ state: async () => 'not-installed', ask: async () => { throw new Error('not asked') }, stopAll: () => {}, ...extra })
     const choice = { value: chosen, get: () => choice.value, set: (id: TranslatorId) => { choice.value = id } }
-    const translator = new Translator({ directory, engines: { claude: engine(engines.claude), chatgpt: engine(engines.chatgpt) }, choice, prefs: { get: () => prefs, set: (next) => { prefs = next } }, fileStamp: async () => 'a' })
+    const translator = new Translator({ directory, engines: { claude: engine(engines.claude), chatgpt: engine(engines.chatgpt) }, choice, prefs: { get: () => prefs, set: (next) => { prefs = next } }, fileStamp: async () => 'a', isTrial })
     return { directory, translator, choice }
   }
   const request = { translator: 'chatgpt' as const, sourceUrl: 'manga://zip/x', work: 'Work', title: 'Work, 1', tiles: [tile], context: [] }
@@ -232,6 +244,11 @@ describe('Translator', () => {
     const { translator, choice } = make({ chatgpt: { ask: async () => limit } })
     expect(await translator.translate(request)).toEqual(limit)
     expect(choice.value).toBe('chatgpt')
+  })
+  it('asks with the rules on trial only where that is wanted', async () => {
+    const asked: Question[] = [], engines = { chatgpt: { ask: async (question: Question): Promise<TranslateReply> => { asked.push(question); return { ok: true, tiles: [[]], names: [] } } } }
+    for (const isTrial of [undefined, true]) await make(engines, null, isTrial).translator.translate(request)
+    expect(asked.map((question) => /dual/.test(chatgptPrompt(question)))).toEqual([false, true])
   })
   it('keeps the reader\'s choices and asks with them', async () => {
     const asked: Question[] = []

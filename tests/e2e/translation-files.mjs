@@ -94,7 +94,7 @@ class Person {
     }
   }
   file(path, bytes) { return put(join(this.home, path), bytes) }
-  sites(sites) { writeFileSync(join(this.data, 'sites.json'), JSON.stringify({ version: 1, sites, hidden: [] })) }
+  sites(sites) { writeFileSync(join(this.data, 'sites.json'), JSON.stringify({ version: 1, sites })) }
   library(series, progress = {}) {
     writeFileSync(join(this.data, 'library.json'), JSON.stringify({ version: 1, series, progress, read: {}, bookmarks: {}, readerPrefs: { mode: 'spread', fit: 'height', zoom: 1 }, followed: [] }))
   }
@@ -110,6 +110,7 @@ class Person {
   }
   /** Files are opened in the Explorer while the app runs: Windows starts it once more, and that start hands them over. */
   given(files) {
+    const env = cleanEnv({ MANGA_SHELF_USER_DATA: this.data, MANGA_SHELF_ANILIST_OFF: '1', MANGA_SHELF_INKWELL_OFF: '1', ...this.env, ELECTRON_RENDERER_URL: '' })
     return new Promise((done) => spawn(electronPath, [...QUIET, ROOT, ...files], { env, stdio: 'ignore', windowsHide: true }).once('exit', done))
   }
   asked() { return existsSync(this.log) ? readFileSync(this.log, 'utf8').trim().split('\n').length : 0 }

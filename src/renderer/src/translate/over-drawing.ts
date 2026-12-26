@@ -1,4 +1,4 @@
-import { cropped, distances, grown, type Cutout, type Pixels, type Rect } from './cutout'
+import { cropped, distances, grown, type Colour, type Cutout, type Pixels, type Rect } from './cutout'
 import { CRY } from './letter-parts'
 import type { OldLetters } from './old-letters'
 
@@ -64,6 +64,28 @@ export function rimOf({ cut: { width, height }, mask, paper, tall }: OldLetters,
   let seen = 0
   for (let step = 1; step <= most; step++) { seen += ends[step]; if (seen > all * 0.6) return step }
   return 3
+}
+
+/** A ring round the letters, from here to there, on a page 1600 pixels tall; so much of it has one colour on a plain ground. */
+const RING = [14, 34] as const
+const PLAIN = 0.9
+
+/** The colour of a ground that is plain all round the letters and their rim, or null. What stands near other lines does not count. */
+export function fieldRound({ data, width: across }: Pixels, { cut: { x, y, width, height }, mask }: OldLetters, others: readonly Rect[], unit: number): Colour | null {
+  const far = distances(mask, width, height), bins = new Map<number, [number, number, number, number]>(), near = RING[0] * unit
+  let all = 0
+  for (let row = 0, at = 0; row < height; row++) for (let column = 0; column < width; column++, at++) {
+    if (far[at] < near || far[at] > RING[1] * unit) continue
+    const px = column + x, py = row + y
+    if (others.some(([l, t, r, b]) => px > l - near && px < r + near && py > t - near && py < b + near)) continue
+    const on = (py * across + px) * 4, key = ((data[on] + 16) >> 5) * 81 + ((data[on + 1] + 16) >> 5) * 9 + ((data[on + 2] + 16) >> 5), bin = bins.get(key) ?? [0, 0, 0, 0]
+    bin[0]++
+    for (let part = 0; part < 3; part++) bin[part + 1] += data[on + part]
+    bins.set(key, bin)
+    all++
+  }
+  const [most, ...sum] = [...bins.values()].reduce((one, other) => (other[0] > one[0] ? other : one), [0, 0, 0, 0])
+  return most > all * PLAIN ? sum.map((part) => Math.round(part / most)) as Colour : null
 }
 
 const OUTWARDS = [[3, 0], [-3, 0], [0, 3], [0, -3], [3, 3], [-3, 3], [3, -3], [-3, -3]]

@@ -1,4 +1,4 @@
-import { mendLine, pageWith, type Mend, type MendedBy, type Mended, type MendsOfChapter } from '../../../shared/mends'
+import { mendLine, shownWith, type Mend, type MendedBy, type Mended, type MendsOfChapter } from '../../../shared/mends'
 import {
   PAGE_MAX, TILES_PER_REQUEST,
   type ChapterTranslation, type TranslatedLine, type TranslateFailure, type TranslateTile, type TranslationKey, type TranslatorId
@@ -196,7 +196,7 @@ class TranslationStore {
       if (!lines) continue
       const mends = shown.filter((mend) => mend.page === page), known = this.mendedPages.get(lines)
       if (known && JSON.stringify(known.mends) === JSON.stringify(mends)) { pages[page] = known.lines; continue }
-      pages[page] = pageWith(lines, mends).map(({ box, text }) => ({ box, text }))
+      pages[page] = shownWith(lines, mends)
       this.mendedPages.set(lines, { mends, lines: pages[page] })
     }
     return { ...base, pages }

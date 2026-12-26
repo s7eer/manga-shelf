@@ -12,6 +12,7 @@ import { knownVolumeMap } from '../../../shared/known-series'
 import type { AniListMetadata, AniListSearchResult } from '../../../shared/anilist'
 import { isForLater, type CoverDownloadResult, type LookupErrorCode, type LookupResult, type OnlineSearch, type VolumeMapSource } from '../../../shared/online'
 import type { Series } from '../../../shared/types'
+import type { CoversOnSites, SplitOnSite } from '../../../shared/volume-lists'
 import { numbersTell, seriesVolumes } from '../../../shared/volumes'
 import { lookupNumbers, lookupTitle } from '../../../shared/web-series'
 import { namesOf } from '../library/work-facts'
@@ -102,12 +103,15 @@ export async function runSeriesOnline(
   const wholeChapters = wholeChapterCount(chapterNumbers)
   const wikiConfident = !!wikiSplit && wikiSplit.reduce((total, size) => total + size, 0) === wholeChapters
 
-  // When neither the built-in map nor a confident Wikipedia split applies, ask
-  // one that was found online only when the chapters have outgrown it.
+  // When neither the built-in map nor a confident Wikipedia split applies, one's own
+  // sites are asked, those that know it. A split the reader edited is never replaced,
+  // and one that was found online only when the chapters have outgrown it.
+  let siteSplit: number[] | null = null
   /** Somebody who was asked for the volumes did not answer. */
   let unanswered = search.split.ok ? null : search.split.error
   let language: string | undefined
   if (!knownMap && !wikiConfident && (series.volumeMap?.length ? splitOutgrown(series) : series.volumeMapSource !== 'manual')) {
+    const found = await attempt<LookupResult<SplitOnSite | null>>(
       () => window.mangaShelf.findVolumeSplit({
         title,
         folderName,
@@ -119,6 +123,7 @@ export async function runSeriesOnline(
       failed()
     )
     if (found.ok && found.value) {
+      siteSplit = found.value.volumeMap
       language = found.value.language
     }
     if (!found.ok) unanswered ??= found.error
@@ -131,6 +136,7 @@ export async function runSeriesOnline(
     candidates,
     knownMap,
     wikiSplit,
+    siteSplit,
     numbered,
     ownList: !!wiki?.names.some((name) => nameMatches(name, searched, folderName, ...namesOf(series)))
   })
@@ -205,6 +211,7 @@ export async function runSeriesOnline(
     anilistLowConfidence = true
   }
 
+  // ComicVine often lists only volume 1. One's own sites fill every volume that
   // still has no cover (custom covers and the covers chosen above are never replaced).
   // A missing match or an offline connection stays silent; the rest still applies.
   const covered = new Set(
@@ -213,6 +220,7 @@ export async function runSeriesOnline(
   const missing = volumes.map((volume) => volume.number).filter((volume) => !covered.has(volume))
   if (missing.length) {
     const anilistId = anilist?.id ?? series.anilist?.id
+    const filler = await attempt<LookupResult<CoversOnSites>>(() => window.mangaShelf.findMissingCovers({
       seriesId: series.id,
       title,
       folderName,
@@ -224,6 +232,7 @@ export async function runSeriesOnline(
     if (filler.ok) language ??= filler.value.language
   }
   const kind = kindFromLanguage(language)
+  if (kind) context.learnKind(series.id, { kind, from: 'elsewhere' })
 
   const hasCovers = Object.keys(covers).length > 0
   let applied = !!volumeMap || hasCovers || !!anilist

@@ -8,6 +8,7 @@ import { sameTitle } from '../../../shared/chapter-list'
 import { defaultEditionName, normalizeEditionFolders } from '../../../shared/editions'
 import { presentError } from '../../../shared/errors'
 import { numbersTell, parseVolumeMap, seriesVolumes, volumesWithoutCover } from '../../../shared/volumes'
+import type { SplitOnSite } from '../../../shared/volume-lists'
 import { anilistFacts, anilistAuthorLine } from '../../../shared/anilist'
 import { isNovel } from '../../../shared/kinds'
 import { savedStay } from '../library/work-facts'
@@ -22,7 +23,9 @@ import { isDownloadFolder, lookAtWork } from '../state/scan-work'
 import { useWebRefresh } from '../state/web-library'
 import { openAniListPicker } from '../state/anilist-picker'
 import { useMoveWork } from '../library/useMoveWork'
+import { shortName } from '../sites/names'
 import { useNav } from '../state/nav'
+import { useSourceList } from '../state/sources'
 import { withCoversHere } from '../pdf/thumbnails'
 import { MoreFolders } from './MoreFolders'
 import { MoveQuestion } from './MoveQuestion'
@@ -99,6 +102,8 @@ export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { ser
   const [error, setError] = useState('')
   const move = useMoveWork(series)
   const { navigate } = useNav()
+  /** One of one's own sites can be asked for volumes and their covers. */
+  const knowsVolumes = useSourceList().sources.some(({ volumes }) => volumes)
   const [confirmRemove, setConfirmRemove] = useState(false)
   const [online, setOnline] = useState(false)
   const [aniListBusy, setAniListBusy] = useState(false)
@@ -107,6 +112,7 @@ export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { ser
   const [coverMessage, setCoverMessage] = useState('')
   const [splitBusy, setSplitBusy] = useState(false)
   const [splitMessage, setSplitMessage] = useState('')
+  const [splitProposal, setSplitProposal] = useState<{ split: SplitOnSite; oldVolumes: number; newVolumes: number } | null>(null)
   const [editions, setEditions] = useState<EditionFolder[]>(() => series.editions?.map((edition) => ({ ...edition })) ?? [])
   const [editionStatus, setEditionStatus] = useState<Record<string, EditionFolderStatus>>({})
   const [checkingEditions, setCheckingEditions] = useState(false)
@@ -414,10 +420,12 @@ export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { ser
     series.downloadSource?.name ?? series.rootPath.split(/[\\/]/).filter(Boolean).pop() ?? ''
 
   const volumesByNumber = numbersTell(series)
+  /** Ask the sites that know it for a split, and show the old and new volume counts before applying. */
   const proposeVolumeSplit = async () => {
     if (!hasBackend() || splitBusy) return
     setError('')
     setSplitProposal(null)
+    setSplitMessage('Looking for a volume split on your sites…')
     setSplitBusy(true)
     try {
       const result = await window.mangaShelf.findVolumeSplit({
@@ -429,11 +437,11 @@ export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { ser
         ...(volumesByNumber ? { numbered: true } : {})
       })
       if (!result.ok) {
-        setSplitMessage(result.error === 'not-found'
-          : result.message)
+        setSplitMessage(result.message)
         return
       }
       if (!result.value) {
+        setSplitMessage('None of your sites has a volume split that fits. You can type it above.')
         return
       }
       setSplitMessage('')
@@ -449,10 +457,12 @@ export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { ser
     }
   }
 
+  /** Apply the proposed split, then fill the covers of volumes that lack one. */
   const applyProposedSplit = async () => {
     const proposal = splitProposal
     if (!proposal || splitBusy || !hasBackend()) return
     setSplitBusy(true)
+    setSplitMessage('Applying it…')
     try {
       const volumeMap = [...proposal.split.volumeMap]
       let covers: Record<string, string> = {}
@@ -468,10 +478,12 @@ export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { ser
         }).catch(() => null)
         if (filled?.ok) covers = filled.value.covers
       }
+      const undo = applyOnlineInfo(series.id, { volumeMap, volumeMapSource: 'site', volumesByNumber, covers })
       setMapText(volumeMap.join(', '))
       setSplitProposal(null)
       const coverCount = Object.keys(covers).length
       const parts = [
+        `Volume split updated from ${shortName(proposal.split.site)} · ${plural(proposal.newVolumes, 'volume')}`,
         coverCount ? `${plural(coverCount, 'cover')} added` : ''
       ].filter(Boolean)
       setSplitMessage(`${parts.join(' · ')}.`)
@@ -483,6 +495,8 @@ export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { ser
     }
   }
 
+  const volumeSourceText = series.volumeMapSource === 'site'
+    ? `Volumes: from a site · ${plural(volumesOf(series).length, 'volume')}`
     : series.volumeMapSource === 'wikipedia'
       ? 'Volumes: from Wikipedia'
       : series.volumeMapSource === 'known'
@@ -553,18 +567,21 @@ export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { ser
           {suggested && (
             <button type="button" className="reader-control small" onClick={() => setMapText(suggested.join(', '))}>Use default map</button>
           )}
-          {hasBackend() && (
+          {knowsVolumes && (
             <button type="button" className="reader-control small" onClick={() => void proposeVolumeSplit()} disabled={splitBusy}
+              data-testid="update-volume-split">{splitBusy ? 'Asking your sites…' : 'Update volume split'}</button>
           )}
         </div>
         {volumeSourceText && <p className="micro" data-testid="volume-source">{volumeSourceText}</p>}</>}
         {splitProposal && (
           <div className="volume-split-proposal" data-testid="volume-split-proposal">
             <p className="micro">
-              {' '}(&#8220;{splitProposal.split.mangaTitle}&#8221;).
+              Current split: {plural(splitProposal.oldVolumes, 'volume')} · From <bdi>{shortName(splitProposal.split.site)}</bdi>: {plural(splitProposal.newVolumes, 'volume')}
+              {' '}(&#8220;{splitProposal.split.title}&#8221;).
             </p>
             <div className="settings-row">
               <button type="button" className="button" onClick={() => void applyProposedSplit()} disabled={splitBusy}
+                data-testid="use-site-split">Use this split</button>
               <button type="button" className="reader-control" onClick={() => { setSplitProposal(null); setSplitMessage('') }}
                 disabled={splitBusy}>Keep current</button>
             </div>
@@ -656,13 +673,14 @@ export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { ser
           {series.web && <button type="button" className="reader-control" data-testid="change-site" onClick={() => { close(); navigate({ name: 'source-manga', sourceId: series.web!.sourceId, url: series.web!.url, others: true }) }}>Change site…</button>}
           {!novel && <>
           <button type="button" className="reader-control" onClick={coversFromFolder} data-testid="covers-from-folder">Covers from folder&#8230;</button>
-          <button type="button" className="reader-control" onClick={() => void findMissingCovers()} disabled={coverBusy}
-            data-testid="find-missing-covers">{coverBusy ? 'Looking for covers…' : 'Find missing covers…'}</button>
+          {knowsVolumes && <button type="button" className="reader-control" onClick={() => void findMissingCovers()} disabled={coverBusy}
+            data-testid="find-missing-covers">{coverBusy ? 'Looking for covers…' : 'Find missing covers…'}</button>}
           </>}
           {hasBackend() && !novel && (
             <button type="button" className="reader-control" onClick={() => { setMessage(''); setError(''); setOnline(true) }} data-testid="find-online-series">Find online&#8230;</button>
           )}
           <span className="micro" aria-live="polite">{message || move.said}</span>
+          {coverMessage && <span className="micro" aria-live="polite" data-testid="missing-covers-message">{coverMessage}</span>}
         </div>
         <MoveQuestion series={series} move={move} />
         {/* Always in sight, with what it has to say: the dialog is higher than most windows. */}

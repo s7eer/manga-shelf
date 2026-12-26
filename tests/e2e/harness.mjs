@@ -1,7 +1,8 @@
 import { _electron as electron } from 'playwright'
 import electronPath from 'electron'
-import { mkdirSync, readFileSync, rmSync } from 'node:fs'
+import { mkdirSync, rmSync } from 'node:fs'
 import { resolve } from 'node:path'
+import { haveSites } from './made-up-sites.mjs'
 
 export const ROOT = resolve(import.meta.dirname, '../..')
 /** The built app. Another folder with an older build in it (out/ and package.json) shows whether a new check fails there. */
@@ -34,10 +35,11 @@ function onceItIsFree(app) {
   return app
 }
 
-/** Launch the built app (out/) with an isolated userData folder. `preload`: more scripts that go before it. `files`: what the Explorer would give to the program. */
-export async function launchApp({ userData = resolve(ROOT, '.tmp/userdata'), fresh = false, pick, env = {}, preload = [], files = [] } = {}) {
+/** Launch the built app (out/) with an isolated userData folder. `preload`: more scripts that go before it. `files`: what the Explorer would give to the program. `sites`: what somebody has added (made-up-sites.mjs). */
+export async function launchApp({ userData = resolve(ROOT, '.tmp/userdata'), fresh = false, pick, env = {}, preload = [], files = [], sites = [] } = {}) {
   if (fresh) rmSync(userData, { recursive: true, force: true })
   mkdirSync(userData, { recursive: true })
+  if (sites.length) haveSites(userData, sites)
   const app = onceItIsFree(await electron.launch({
     executablePath: electronPath,
     args: [...QUIET, ...preload.flatMap((path) => ['-r', path]), APP, ...files],
@@ -96,18 +98,49 @@ export async function openSettings(page, section) {
 export async function openSheet(page) {
   if (!(await page.locator('[data-testid=site-sheet]').count())) await page.click('[data-testid=sites-plate]')
 }
-/** The dialog that adds a site. */
+/** The dialog that adds a site beside others. */
 export async function openAddSite(page) {
   await openSheet(page)
   await page.click('[data-testid=add-site]')
+}
+/** The page of sites, whether one has any or not. */
+export async function openSites(page) {
+  await page.click('[data-testid=topbar-browse]')
+  await page.waitForSelector('[data-testid=sites-plate], [data-testid=first-site]')
+}
+/** Adds a site by its address, as the first one or beside others. `name`: what somebody calls it. */
+export async function addSite(page, address, name) {
+  const isFirst = await page.locator('[data-testid=first-site]').count() > 0
+  if (!isFirst) await openAddSite(page)
+  await page.fill('[data-testid=site-address]', address)
+  await page.click('[data-testid=site-check]')
+  await page.waitForSelector('[data-testid=site-accept]', { timeout: 60_000 })
+  if (name && !isFirst) await page.fill('[data-testid=site-name]', name)
+  await page.click('[data-testid=site-accept]')
+  await page.waitForSelector('[data-testid=sites-plate]')
+  if (name && isFirst) await renameSite(page, name)
+  if (name) await sitesShown(page, name)
+}
+/** Another name for the only site there is. */
+export async function renameSite(page, name) {
+  await openSheet(page)
+  await page.click('[data-testid=site-menu]')
+  await page.click('[role=menuitem]:has-text("Rename")')
+  await page.fill('#site-edit-dialog input', name)
+  await page.click('#site-edit-dialog button[type=submit]')
+  await page.waitForFunction(() => !document.querySelector('#site-edit-dialog')?.open)
+  if (await page.locator('[data-testid=site-sheet]').count()) await page.keyboard.press('Escape')
 }
 /** The page of sites shows this one alone, or so many: the plate says so. */
 export const sitesShown = (page, words) => page.waitForFunction((words) => document.querySelector('[data-testid=sites-plate] b')?.textContent.includes(words), words)
 /** One site alone, chosen in the sheet. */
 export async function chooseSite(page, name) {
   await openSheet(page)
-  await page.click('[data-testid=sites-all]')
-  await page.locator('[data-testid=site-slice]').filter({ hasText: name }).first().click()
+  // With one site there is nothing to choose.
+  if (await page.locator('[data-testid=sites-all]').count()) {
+    await page.click('[data-testid=sites-all]')
+    await page.locator('[data-testid=site-slice]').filter({ hasText: name }).first().click()
+  }
   await page.keyboard.press('Escape')
   await sitesShown(page, name)
 }
@@ -128,5 +161,4 @@ export async function openSitePage(page) {
   await page.click('#work-more')
   await page.click('[data-testid=site-page]')
 }
-/** Every ready-made site: `hidden` in the sites.json of a suite that counts only its own. */
-export const READY_SITES = [...readFileSync(resolve(ROOT, 'src/shared/site-catalog.ts'), 'utf8').matchAll(/id: '(custom:[^']+)'/g)].map(([, id]) => id)
+

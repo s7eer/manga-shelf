@@ -12,6 +12,8 @@ interface Props {
   /** Why it did not open. */
   error: string | null
   onRetry(): void
+  /** What the button for that says. */
+  tryAgain?: string
   /** Where else one that did not open can be read. */
   elsewhere?: ReactNode
   /** Where the anime of the work stops: over this chapter, or over one of its pages. */
@@ -27,7 +29,7 @@ const Far = memo(function Far({ page, top, width, height }: { page: number } & S
 })
 
 /** One chapter in the strip: the line with its name, and its pages where the strip has laid them. */
-export function StripChapterFrame({ slot, label, error, onRetry, elsewhere, anime, rtl = true, children }: Props) {
+export function StripChapterFrame({ slot, label, error, onRetry, tryAgain = 'Try again', elsewhere, anime, rtl = true, children }: Props) {
   const { id, box, head, near, fail } = slot
   const failed = !!error
   useEffect(() => {
@@ -42,7 +44,7 @@ export function StripChapterFrame({ slot, label, error, onRetry, elsewhere, anim
       {!box.pages.length && (
         <div className="strip-waiting" style={{ top: box.top + head, height: box.bottom - box.top - head }} role={error ? 'alert' : 'status'}>
           <p>{error ? `${label} did not open. ${error}` : `Opening ${label}…`}</p>
-          {error && <button type="button" className="reader-control small" onClick={onRetry}>Try again</button>}
+          {error && <button type="button" className="reader-control small" onClick={onRetry}>{tryAgain}</button>}
           {error && elsewhere}
         </div>
       )}

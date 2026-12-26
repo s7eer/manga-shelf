@@ -42,6 +42,7 @@ What does not fit is left alone, and the window says which chapter and why. A tr
 a question; pages that are missing in it are added. What is here is read again right before it is written over (`keep.ts`): a chapter can be
 translated while the question stands.
 
+Bubbles that were mended lie beside a translation ("Fix this bubble", `src/shared/mends.ts`). A saved file has them in the place of the lines they mend. Where a
 file is opened over a chapter with mended bubbles, those stay.
 
 ## Whatever comes from somebody else

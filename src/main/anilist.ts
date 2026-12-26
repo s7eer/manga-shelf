@@ -192,6 +192,17 @@ export class AniListClient {
     return run
   }
 
+  /** One nobody waits for goes when nothing was asked for that gap, and what somebody asks meanwhile does not wait for it. */
+  private async standAside<T>(work: () => Promise<T>, signal?: AbortSignal): Promise<T> {
+    for (;;) {
+      await this.chain
+      const since = this.now() - this.lastStart
+      // It lies ahead when the clock was set back in between.
+      if (since < 0 || since >= this.minIntervalMs) return work()
+      await this.pause(this.minIntervalMs - since, signal)
+    }
+  }
+
   private async requestOnce(
     document: string,
     variables: Record<string, unknown>,
@@ -240,18 +251,17 @@ export class AniListClient {
     }
   }
 
-  /** One GraphQL request with 429 retries; every failure becomes a LookupError. */
+  /** One GraphQL request with 429 retries; every failure becomes a LookupError. `aside`: nobody waits for the answer. */
   async query<T = unknown>(
     document: string,
     variables: Record<string, unknown> = {},
     token: string | null = null,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    aside = false
   ): Promise<T> {
+    const ask = () => this.requestOnce(document, variables, token, signal)
     for (let attempt = 0; ; attempt++) {
-      const { status, body, retryAfter } = await this.withSlot(
-        () => this.requestOnce(document, variables, token, signal),
-        signal
-      )
+      const { status, body, retryAfter } = await (aside ? this.standAside(ask, signal) : this.withSlot(ask, signal))
       if (status === 429) {
         if (attempt < this.maxRetries) {
           const pause = retryAfter !== null ? retryAfter * 1000 : this.backoffMs * 2 ** attempt

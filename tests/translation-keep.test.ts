@@ -33,6 +33,7 @@ const line = (text: string) => ({ box: [0.3, 0.2, 0.7, 0.3], text }) as ChapterT
 /** Pages 1 to `count` in these words. */
 const doc = (words: string, count = 3): ChapterTranslation => ({ version: 1, pageCount: 3, pages: Object.fromEntries(Array.from({ length: count }, (_, at) => [at + 1, [line(`${words} ${at + 1}`)]])) })
 const chapter = (number: number): Chapter => ({ key: String(number), number, label: `Chapter ${number}`, file: url(number), pageCount: 3, variants: [] })
+const work = { id: 'berserk', title: 'Berserk', rootPath: SITE, web: { sourceId: 'inkwell', url: SITE }, chapters: [1, 2, 3].map(chapter) } as unknown as Work
 const inFile = (number: number, translation: ChapterTranslation): FileChapter => ({ kind: 'pages', number, name: `Chapter ${number}`, shapes: [], translation })
 const file = (chapters: FileChapter[], names: TranslationFile['names'] = []): TranslationFile => ({ title: 'Berserk', also: [], names, chapters })
 const fits = (from: TranslationFile) => from.chapters.map((entry) => ({

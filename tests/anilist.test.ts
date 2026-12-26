@@ -1,7 +1,7 @@
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   isGoodAlike,
   MYANIMELIST_PROVIDER,
@@ -290,6 +290,32 @@ describe('AniList rate limits and backoff', () => {
     })
     await Promise.all([spaced.query('a'), spaced.query('b'), spaced.query('c')])
     expect(starts).toEqual([0, 500, 1000])
+  })
+
+  it('lets nobody wait for a question that stands aside, and asks it when all is quiet', async () => {
+    let time = 0
+    const asked: [string, number][] = []
+    let answer = (): void => undefined
+    const fetch: AniListFetcher = async (_url, init) => {
+      const { query } = JSON.parse(String(init.body)) as { query: string }
+      asked.push([query, time])
+      if (query === 'slow') await new Promise<void>((done) => { answer = done })
+      return new Response(JSON.stringify({ data: {} }), { status: 200 })
+    }
+    const client = new AniListClient({ fetch, minIntervalMs: 500, now: () => time, sleep: async (ms) => { time += ms } })
+    const aside = client.query('slow', {}, null, undefined, true)
+    await vi.waitFor(() => expect(asked).toHaveLength(1))
+    // That one hangs. Somebody opens a work.
+    await client.query('wanted')
+    const quiet = client.query('later', {}, null, undefined, true)
+    await Promise.all([client.query('wanted too'), quiet])
+    expect(asked).toEqual([['slow', 0], ['wanted', 0], ['wanted too', 500], ['later', 1000]])
+    answer()
+    await aside
+    // A clock that was set back does not keep it for hours.
+    time = -7_200_000
+    await client.query('after', {}, null, undefined, true)
+    expect(asked.at(-1)).toEqual(['after', -7_200_000])
   })
 
   it('retries 429 with exponential backoff and then succeeds', async () => {

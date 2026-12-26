@@ -33,6 +33,7 @@ const WORK = 'https://site.test/work/a'
 const jpeg = (mark = 1) => ({ bytes: new Uint8Array([0xff, 0xd8, 0xff, mark, 0xff, 0xd9]), contentType: 'image/jpeg' })
 const page = { bytes: new TextEncoder().encode('<html>Too many requests</html>'), contentType: 'image/jpeg' }
 const request = (number: number | null, extra: Partial<SourceDownloadRequest> = {}): SourceDownloadRequest => ({
+  sourceId: 'hazelwood', seriesTitle: 'Work', chapterTitle: `Chapter ${number}`, chapterUrl: `${WORK}/${number}`, number, maxRealNumber: 200, workUrl: WORK, ...extra
 })
 const joiningOne = (number: number): SourceDownloadRequest => request(number, { joins: true })
 const pagesOf = (url: string, count = 4): string[] => Array.from({ length: count }, (_, index) => `${url.replace('site.test', 'img.site.test')}/${index + 1}.jpg`)
@@ -58,10 +59,14 @@ describe('while a chapter downloads', () => {
     let release: () => void = () => {}
     const held = new Promise<void>((done) => { release = done })
     const at = queue({ fetchImage: async () => { await held; return jpeg() } })
+    expect(at.manager.busyForNumbers('paper-moon')).toBe(false)
     await at.manager.enqueue(request(5))
     await until(() => at.manager.list()[0].status === 'running')
+    expect(at.manager.busyForNumbers('paper-moon')).toBe(true)
+    expect(at.manager.busyForNumbers('blue-harbour')).toBe(true)
     release()
     await at.settled()
+    expect(at.manager.busyForNumbers('paper-moon')).toBe(false)
   })
 })
 
@@ -100,6 +105,7 @@ describe('a chapter arrives whole or not at all', () => {
     const asked: string[] = []
     const second = queue({
       dir, fetchImage: async (url) => { asked.push(url); return jpeg() },
+      // The same files on another server, as Inkwell does it.
       chapterPages: async (_id, url) => ({ ok: true, images: pagesOf(url).map((image) => image.replace('https://img.site.test', 'https://other.site.test/token-2')) })
     })
     await second.settled()
@@ -229,6 +235,7 @@ describe('chapters in a plain folder, without a note of the app', () => {
     await at.manager.enqueue(joiningOne(3))
     await at.settled()
     const service = offline(at.dir)
+    const answer = await service.chapterPages('hazelwood', `${WORK}/3`)
     const pages = answer.ok ? answer.value.images : []
     expect(pages).toEqual([1, 2, 3, 4].map((page) => `${WORK}/3#${page}`))
     expect([(await service.webImageResponse(pages[3]))!.status, service.webImageHosts().includes('site.test'), service.notSaved(pages)]).toEqual([200, true, []])
@@ -238,6 +245,7 @@ describe('chapters in a plain folder, without a note of the app', () => {
   })
   it('that version 1.9.3 downloaded are known by the work they came from, once that is known', async () => {
     const dir = folder()
+    const job = (number: number, more: Record<string, unknown> = {}) => ({ id: `old-${number}`, sourceId: 'hazelwood', seriesTitle: 'Work', chapterTitle: `Chapter ${number}`, chapterUrl: `${WORK}/${number}`, number, maxRealNumber: 9, folder: join(dir, 'root', 'Work', `Chapter ${number}`), error: null, status: 'done', pagesTotal: 2, pagesDone: 2, createdAt: 1, updatedAt: 2, ...more })
     for (const number of [1, 2]) {
       mkdirSync(join(dir, 'root', 'Work', `Chapter ${number}`), { recursive: true })
       for (const page of ['001.jpg', '002.jpg']) writeFileSync(join(dir, 'root', 'Work', `Chapter ${number}`, page), Buffer.from([0xff, 0xd8, 0xff, number]))
@@ -250,6 +258,7 @@ describe('chapters in a plain folder, without a note of the app', () => {
     expect(told).toBe(1)
     expect(at.manager.list().map((entry) => [entry.chapterTitle, entry.workUrl, entry.joins])).toEqual([['Chapter 1', WORK, true], ['Chapter 2', WORK, true], ['Chapter 3', undefined, undefined], ['Chapter 4', undefined, undefined]])
     expect((await new SavedChapters(dir).list(WORK)).map((entry) => [entry.chapterUrl, entry.joined])).toEqual([[`${WORK}/1`, true], [`${WORK}/2`, true]])
+    expect(await offline(dir).chapterPages('hazelwood', `${WORK}/2`)).toMatchObject({ ok: true, value: { images: [`${WORK}/2#1`, `${WORK}/2#2`] } })
     // Once is enough.
     at.manager.adopt([{ url: WORK, chapters: [`${WORK}/1`] }])
     expect(told).toBe(1)
@@ -263,6 +272,7 @@ describe('a half chapter that version 1.9.3 left in the library', () => {
     const chapter = join(dir, 'root', 'Work', 'Chapter 3')
     mkdirSync(chapter, { recursive: true })
     for (const file of files) writeFileSync(join(chapter, file), 'old')
+    writeFileSync(join(dir, 'source-downloads.json'), JSON.stringify({ version: 1, jobs: [{ id: 'old-1', sourceId: 'hazelwood', seriesTitle: 'Work', chapterTitle: 'Chapter 3', chapterUrl: `${WORK}/3`, number: 3, maxRealNumber: 9, folder: null, error: 'offline', status: 'error', pagesTotal: 4, pagesDone: 2, createdAt: 1, updatedAt: 2, ...job }] }))
     return dir
   }
   const names = (at: ReturnType<typeof queue>): string[] => readdirSync(at.series).filter((name) => !name.startsWith('.')).sort()
@@ -320,6 +330,7 @@ describe('a half chapter that version 1.9.3 left in the library', () => {
     expect(at.discarded).toEqual([])
   })
   it('a chapter that was tried several times stands in the list once', () => {
+    const job = (id: string, extra = {}) => ({ id, sourceId: 'hazelwood', seriesTitle: 'Work', chapterTitle: 'Chapter 3', chapterUrl: `${WORK}/3`, status: 'error', pagesTotal: 9, pagesDone: 3, createdAt: 10, updatedAt: 20, ...extra })
     const jobs = normalizeDownloadJobs({ version: 1, jobs: [job('a', { pagesDone: 5 }), job('b', { createdAt: 30, updatedAt: 40 }), job('c', { chapterUrl: `${WORK}/4` })] })
     expect(jobs.map((entry) => entry.id)).toEqual(['a', 'c'])
   })
@@ -530,6 +541,8 @@ describe('without a connection', () => {
     expect(gaps[3]).toBeGreaterThan(gaps[0] * 3)
   })
   it('while one site is silent the chapters of another arrive', async () => {
+    const at = queue({ restMs: 60_000, chapterPages: async (id, url) => (id === 'hazelwood' ? silent : { ok: true, images: pagesOf(url) }) })
+    at.manager.enqueueAll([request(1), request(2), request(1, { sourceId: 'inkwell', chapterUrl: 'https://other.test/1', workUrl: 'https://other.test' })])
     await until(() => at.manager.list()[2].status === 'done')
     expect(at.manager.list().map((job) => job.status)).toEqual(['queued', 'queued', 'done'])
     at.manager.quit()
@@ -730,6 +743,7 @@ describe('the folder for downloads', () => {
 })
 
 describe('the folder of a work with a long name', () => {
+  // Its 80th letter is a space: a real work, like 16 of 300 looked at on Inkwell.
   const LONG = 'Saikyou no Maou ni Kitaerareta Yuusha, Isekai Kikansha-tachi no Gakuen de Musou Suru'
   const CUT = 'Saikyou no Maou ni Kitaerareta Yuusha, Isekai Kikansha-tachi no Gakuen de Musou'
   it.each([
@@ -743,8 +757,10 @@ describe('the folder of a work with a long name', () => {
     const dir = folder()
     const old = join(dir, 'root', `${CUT} `, 'Chapter 1')
     mkdirSync(old, { recursive: true })
+    const note = { version: 1, sourceId: 'hazelwood', workUrl: WORK, workTitle: LONG, chapterUrl: `${WORK}/1`, chapterTitle: 'Chapter 1', pages: pagesOf(`${WORK}/1`) }
     writeFileSync(join(old, '.manga-shelf.json'), JSON.stringify(note))
     for (const page of [1, 2, 3, 4]) writeFileSync(join(old, `00${page}.jpg`), jpeg(7).bytes)
+    writeFileSync(join(dir, 'saved-chapters.json'), JSON.stringify({ version: 1, chapters: [{ sourceId: 'hazelwood', workUrl: WORK, chapterUrl: `${WORK}/1`, folder: old }] }))
     // One was in the middle when the app was closed for the update.
     const part = join(dir, 'root', `${CUT} `, '.part-half-1')
     mkdirSync(part)
@@ -807,6 +823,7 @@ describe('the chapters on disk', () => {
     // Another start of the app, without the site.
     const saved = new SavedChapters(at.dir)
     const service = new SourceService({ connectors: [], saved })
+    const pages = await service.chapterPages('hazelwood', `${WORK}/5`)
     expect(pages).toEqual({ ok: true, value: { chapterUrl: `${WORK}/5`, images: pagesOf(`${WORK}/5`) } })
     expect(service.webImageHosts()).toContain('img.site.test')
     const picture = await service.webImageResponse(pagesOf(`${WORK}/5`)[1])
@@ -814,6 +831,7 @@ describe('the chapters on disk', () => {
     // Downloading it again asks the site, not the disk: for the pages, and for each of them.
     expect((await service.fetchImageBytes(pagesOf(`${WORK}/5`)[1]))?.bytes).toHaveLength(6)
     expect(await service.fetchImageBytes(pagesOf(`${WORK}/5`)[1], RANK.download)).toBeNull()
+    expect(await service.chapterPages('hazelwood', `${WORK}/5`, { fresh: true })).toMatchObject({ ok: false })
   })
   it('count only while their folder is there and whole', async () => {
     const at = queue()
@@ -847,21 +865,25 @@ describe('the chapters on disk', () => {
     await at.manager.enqueue(request(3))
     await at.settled()
     const fresh = new SavedChapters(folder())
+    expect(await fresh.learn(join(at.series, 'Chapter 3'))).toEqual({ sourceId: 'hazelwood', workUrl: WORK, chapterUrl: `${WORK}/3`, folder: join(at.series, 'Chapter 3') })
     expect(await fresh.learn(at.dir)).toBeNull()
   })
   it('go along when their site moves', async () => {
     const at = queue()
     await at.manager.enqueue(request(3))
     await at.settled()
+    at.saved.move('hazelwood', 'https://new.test/')
     expect(await at.saved.list('https://new.test/work/a')).toHaveLength(1)
     expect(await at.saved.pages('https://new.test/work/a/3')).toHaveLength(4)
   })
   it('go along from the addresses the site had before, and only from there', async () => {
     const at = queue()
+    at.manager.enqueueAll([request(1), request(2), request(3), request(1, { sourceId: 'larkspur', chapterUrl: `${WORK}/other` }), request(9, { chapterUrl: 'https://pages.test/work/a/9' })])
     await at.settled()
     // Chapter 2 was saved from the new address as well.
     const twice = { ...at.saved.get(`${WORK}/2`)!, workUrl: 'https://new.test/work/a', chapterUrl: 'https://new.test/work/a/2' }
     at.saved.add(twice)
+    at.saved.move('hazelwood', 'https://new.test', ['https://site.test', 'https://first.test'])
     const kept = new SavedChapters(at.dir)
     expect((await kept.list()).map((entry) => entry.chapterUrl).sort()).toEqual([
       'https://new.test/work/a/1', 'https://new.test/work/a/2', 'https://new.test/work/a/3', 'https://pages.test/work/a/9', `${WORK}/2`, `${WORK}/other`
@@ -869,6 +891,7 @@ describe('the chapters on disk', () => {
     expect(kept.get('https://new.test/work/a/1')!.workUrl).toBe('https://new.test/work/a')
     expect(await kept.pages('https://new.test/work/a/1')).toHaveLength(4)
     const written = readFileSync(join(at.dir, 'saved-chapters.json'), 'utf8')
+    kept.move('hazelwood', 'https://new.test', ['https://site.test', 'https://first.test'])
     expect(readFileSync(join(at.dir, 'saved-chapters.json'), 'utf8')).toBe(written)
   })
   it('and what is still to come goes along too: the one that runs, the ones that wait, and the ones that failed', async () => {
@@ -882,6 +905,7 @@ describe('the chapters on disk', () => {
     })
     at.manager.enqueueAll([request(1), request(2), request(3)])
     await until(() => at.manager.list()[0].status === 'running' && at.manager.list()[0].pagesTotal === 4)
+    at.manager.move('hazelwood', 'https://new.test', ['https://site.test'])
     expect(at.manager.list().map((job) => [job.chapterUrl, job.workUrl])).toEqual([1, 2, 3].map((number) => [`https://new.test/work/a/${number}`, 'https://new.test/work/a']))
     open()
     await at.settled()
@@ -902,6 +926,7 @@ describe('the chapters on disk', () => {
     // The app was closed in between.
     at.manager.quit()
     const later = queue({ dir: at.dir })
+    later.manager.move('hazelwood', 'https://new.test', ['https://site.test'])
     await later.settled()
     expect(later.manager.list().map((job) => job.status)).toEqual(['error', 'done', 'done', 'done', 'done', 'done'])
     expect(later.manager.list()[0].error).toMatch(/locked/)
@@ -913,6 +938,7 @@ describe('the chapters on disk', () => {
     })
     await at.manager.enqueue(request(1))
     await until(() => at.manager.list()[0].waitsFor === 'answer')
+    at.manager.move('hazelwood', 'https://new.test', ['https://site.test'])
     await at.settled()
     expect(at.manager.list()[0].status).toBe('done')
   })
@@ -942,6 +968,7 @@ describe('a work of a site that the library does not know any more', () => {
       { url: `${WORK}/side`, title: 'Side story', number: null, dateText: null }, { url: `${WORK}/12.5`, title: 'Chapter 12.5', number: 12.5, dateText: null },
       { url: `${WORK}/3`, title: '3 - مشروع', number: 3, dateText: null }, { url: `${WORK}/1`, title: 'Chapter 1', number: 1, dateText: null }
     ]
+    expect(await workFromNotes(saved, WORK)).toMatchObject({ sourceId: 'hazelwood', url: WORK, title: 'Re:Zero / Silver', chapters })
     // Versions up to 1.9.5 did not write the number down. Then the name of the folder says it, unless it was made up there.
     const root = join(at.dir, 'root', 'Re Zero Silver')
     for (const name of readdirSync(root)) {
@@ -953,6 +980,7 @@ describe('a work of a site that the library does not know any more', () => {
     expect(((await workFromNotes(saved, WORK))!.chapters.filter((chapter) => chapter.title !== 'Side story'))).toMatchObject(chapters.slice(1))
     expect(await workFromNotes(saved, 'https://other.test/x')).toBeNull()
     // A site that moved since: the notes say the old address, the list knows the new one.
+    saved.move('hazelwood', 'https://new.test/')
     expect((await workFromNotes(saved, 'https://new.test/work/a'))?.chapters.map((chapter) => chapter.url)).toContain('https://new.test/work/a/3')
   })
 })
@@ -965,6 +993,7 @@ describe('a novel', () => {
     await at.settled()
     expect(at.manager.list()[0]).toMatchObject({ status: 'done', folder: null })
     expect(texts).toEqual([`${WORK}/1`])
+    expect(await at.saved.list(WORK)).toEqual([{ sourceId: 'hazelwood', workUrl: WORK, chapterUrl: `${WORK}/1`, folder: null }])
     expect(existsSync(join(at.dir, 'root'))).toBe(false)
   })
   it('is not called saved when its text could not be written', async () => {
@@ -974,8 +1003,10 @@ describe('a novel', () => {
     writeFileSync(join(dir, 'novel-texts', 'saved'), '')
     const texts = new SiteTexts(join(dir, 'novel-texts'))
     let asked = 0
+    const connector = { info: { id: 'larkspur', name: 'K', baseUrl: 'https://larkspur.example', language: 'ar', hasSearch: true, novels: true }, imageHostSuffixes: [], novelChapter: async () => { asked++; return { title: 'T', blocks: [{ k: 'p', t: 'Hello.' }], lang: null, dir: 'ltr' } } }
     const service = new SourceService({ connectors: [connector as never], texts })
     const at = queue({ dir, saveText: (id, url) => service.novelChapter(id, url, { pin: true }) })
+    at.manager.enqueueAll(Array.from({ length: 9 }, (_, index) => request(index + 1, { sourceId: 'larkspur' })))
     await at.settled()
     expect(at.manager.list().map((job) => job.status)).toEqual(Array(9).fill('error'))
     expect(at.manager.list()[0].error).toBe('This chapter could not be written to the drive. Try again.')
@@ -983,6 +1014,7 @@ describe('a novel', () => {
     expect(asked).toBe(3)
     expect(await at.saved.list(WORK)).toEqual([])
     // Only reading it goes on as if nothing had happened.
+    expect(await service.novelChapter('larkspur', `${WORK}/1`)).toMatchObject({ ok: true })
   })
 })
 
@@ -1015,6 +1047,7 @@ describe('a site with comics and novels', () => {
     await at.settled()
     expect(at.asked).toEqual([`pages ${WORK}/1`, `text ${WORK}/1`])
     expect(at.manager.list()[0]).toMatchObject({ status: 'done', novel: true, folder: null })
+    expect(await at.saved.list(WORK)).toEqual([{ sourceId: 'hazelwood', workUrl: WORK, chapterUrl: `${WORK}/1`, folder: null }])
     expect(existsSync(at.series)).toBe(false)
     // The list remembers it, so the site is not asked twice again.
     expect(normalizeDownloadJobs(JSON.parse(readFileSync(join(dir, 'source-downloads.json'), 'utf8')))[0].novel).toBe(true)

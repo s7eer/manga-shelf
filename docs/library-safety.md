@@ -112,15 +112,17 @@ under the day it came out. Whoever compares a kept time with the clock asks ther
   wherever a redirect leads. A site that somebody added at home on purpose is allowed. So are the addresses VPN
   programs make up for every name (`198.18.0.0/15`, `fc00::/18`), as long as the page used the name.
 - Text from a site is counted while it arrives (`src/main/read-up-to.ts`).
+- A list of sites (`docs/site-list.md`) comes from somebody else, so nothing in it is believed: a recipe leads only to addresses of its own site, a site that is here is
+  changed only when the person says so, and whatever is taken over passes the check for an address that was typed. Lists are asked for over `https` alone, to the end of every
+  redirect, without cookies.
 - Patterns that read a site work in one pass. `tests/broken-pages.test.ts` feeds them pages that would
   otherwise take seconds or hours; add yours there. A link that is never closed holds the rest of the page: look for
-  something in it with `firstBelow` and `firstText`, which stop. The built-in sites are read by regular expressions, which would
-  look for a missing end again and again: `withoutUnclosedTags` takes out what never ends before they see the page (`byPattern`).
+  something in it with `firstBelow` and `firstText`, which stop.
 - The hidden browser shows no message boxes, reads from a world of its own and leaves an empty page behind.
 
 ## Tests
 
-`tests/library-safety.test.ts`, `library-store.test.ts`, `move-work.test.ts`, `moved-saved.test.ts`, `cover-store.test.ts`, `away-chapters.test.ts`, `drives.test.ts`, `folder-lookout.test.ts`, `address-guard.test.ts`,
+`tests/library-safety.test.ts`, `site-list.test.ts`, `own-lists.test.ts`, `library-store.test.ts`, `move-work.test.ts`, `moved-saved.test.ts`, `cover-store.test.ts`, `away-chapters.test.ts`, `drives.test.ts`, `folder-lookout.test.ts`, `address-guard.test.ts`,
 `broken-pages.test.ts`, `upscale-safety.test.ts`, `kept-file.test.ts`, `power-cut.test.ts` (`power-cut.ts` plays the cut), and in the real app
 `tests/e2e/safety-net.mjs`, `mishaps.mjs` (a power cut, a virus scanner, a new PC, a wrong clock), `hostile-input.mjs` (books, archives, addresses and updates that mean no good),
 `hidden-browser.mjs` and `hardening.mjs`.

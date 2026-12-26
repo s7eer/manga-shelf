@@ -154,6 +154,7 @@ describe('chosen files', () => {
 })
 
 it('auto-import brings every series of a folder that holds several, each once', async () => {
+  const inbox = lay(['Inkwell (EN)/Naruto/Chapter 1.cbz', 'Inkwell (EN)/Bleach/Chapter 1.cbz', 'Berserk/Berserk/Chapter 1.cbz', 'Plain/Chapter 1.cbz'])
   const seen: string[] = []
   let known: string[] = []
   const importer = new AutoImporter({ isInLibrary: () => false, scan: (path) => scanChosen([path], covers), known: () => known, saveKnown: (names) => { known = names }, onImport: (scan) => seen.push(scan.folderName), debounceMs: 60_000, pollMs: 3_600_000 })

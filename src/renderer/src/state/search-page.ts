@@ -2,7 +2,7 @@
  * One search over every site, apart from how it is drawn: what was found, the order it stands in, and who is still being asked.
  * It goes on while a work is looked at, so coming back shows all that was found meanwhile. No React.
  */
-import type { SourceId, SourceInfo } from '../../../shared/sources'
+import type { SourceInfo } from '../../../shared/sources'
 import { arrange, chooseWork, NO_ORDER, type FoundOrder } from '../sites/found-order'
 import { mergeResults, type FoundWork, type SiteAnswers } from './all-sites-merge'
 import { askEverywhere, type Asked, type AskSite } from './ask-sites'
@@ -82,7 +82,7 @@ export class SearchPage {
   }
 
   private hear(sites: readonly SourceInfo[], query: string, asked: Asked): void {
-    const results = mergeResults(asked.queries, Object.keys(asked.answers) as SourceId[], this.fine(asked.answers)), [first] = results
+    const results = mergeResults(asked.queries, Object.keys(asked.answers), this.fine(asked.answers)), [first] = results
     const done = !asked.open.length
     if (first?.rank > 0) this.fits ||= Date.now()
     // The very name on two sites is meant for sure.

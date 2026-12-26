@@ -153,7 +153,7 @@ export const LeanStrip = memo(function LeanStrip({ slots, room, size = 'low', op
         {drawn && plan.places.map(({ slot, wide, leads: first }, at) => (
           slot.kind === 'line' ? <RedLine key={slot.key} words={slot.words} when={slot.when} /> : (
             <div key={slot.key} className="lean-cell" style={{ width: px(wide) }}>
-              {slot.over && <h3 className="lean-over">{slot.over}</h3>}
+              {slot.over && <h3 className="lean-over" style={{ maxWidth: plan.places[at].room }}>{slot.over}</h3>}
               {slot.kind === 'bone' ? <Bone /> : slot.kind === 'rest' ? <Rest slot={slot} digits={plan.digits} near={near} open={openRest === slot.key} onRest={onRest} /> : slot.kind === 'work' && (
                 <Strip work={slot.work} wide={wide} high={plan.high} digits={plan.digits} leads={first} large={tall || first} numbered={numbered && !even} near={near} opensLeft={isStrip(at - 1)} opensRight={isStrip(at + 1)} further={even ? UNDER + line * LINE : 0} calls={calls} />
               )}

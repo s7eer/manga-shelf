@@ -62,9 +62,13 @@ describe('normalizeDownloadJobs', () => {
       version: 1,
       jobs: [
         {
+          id: 'a', sourceId: 'hazelwood', seriesTitle: 'X', chapterTitle: 'Chapter 1',
+          chapterUrl: 'https://hazelwood.example/manga/x/1/', status: 'done',
           pagesTotal: 5, pagesDone: 5, folder: 'C:\\x', createdAt: 1, updatedAt: 2
         },
-        { id: 'b', sourceId: 'unknown-site', chapterUrl: 'https://x/', seriesTitle: 'Y', status: 'queued' },
+        { id: 'b', sourceId: 'No Site', chapterUrl: 'https://x/', seriesTitle: 'Y', status: 'queued' },
+        { id: 'c', sourceId: 'inkwell', seriesTitle: 'Z', status: 'queued' }, // no chapterUrl
+        { id: 'a', sourceId: 'inkwell', chapterUrl: 'https://x/', seriesTitle: 'W', status: 'queued' } // duplicate id
       ]
     })
     expect(jobs).toHaveLength(1)
@@ -75,6 +79,7 @@ describe('normalizeDownloadJobs', () => {
 
   it('resumes an interrupted job as queued from page one', () => {
     const jobs = normalizeDownloadJobs([
+      { id: 'b', sourceId: 'inkwell', chapterUrl: 'https://x/', seriesTitle: 'Y', status: 'running', pagesTotal: 10, pagesDone: 4 }
     ])
     expect(jobs).toHaveLength(1)
     expect(jobs[0].status).toBe('queued')
@@ -85,8 +90,10 @@ describe('normalizeDownloadJobs', () => {
 
 describe('SourceDownloadManager', () => {
   const request = {
+    sourceId: 'hazelwood' as const,
     seriesTitle: 'Test Series',
     chapterTitle: '12 - The Title',
+    chapterUrl: 'https://hazelwood.example/manga/test/12/',
     number: 12,
     maxRealNumber: 20
   }
@@ -277,6 +284,7 @@ describe('SourceDownloadManager', () => {
 
 describe('a long queue across a restart', () => {
   const stored = (id: string, status: string) => ({
+    id, sourceId: 'hazelwood', seriesTitle: 'S', chapterTitle: id, chapterUrl: `https://hazelwood.example/${id}`, number: 1, maxRealNumber: 200, status
   })
   it('keeps every waiting chapter and only trims finished ones', () => {
     const finished = Array.from({ length: 40 }, (_, i) => stored(`done${i}`, 'done'))

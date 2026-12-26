@@ -72,7 +72,9 @@ describe('the paragraphs of a file and the text that is here', () => {
 })
 
 describe('which work it is', () => {
+  const file: Pick<TranslationFile, 'title' | 'also' | 'anilist' | 'site'> = { title: 'Shingeki no Kyojin', also: ['Attack on Titan'], anilist: 53390, site: { id: 'inkwell', url: 'https://inkwell.example/title/abc' } }
   it('is known by its page on the site, also after the site has moved', () => {
+    expect(isSameWork(file, { names: ['X'], web: { sourceId: 'inkwell', url: 'https://inkwell.example/title/abc' } })).toBe(true)
     const moved = { ...file, site: { id: 'custom:old.com' as const, url: 'https://old.com/manga/titan/' } }
     expect(isSameWork(moved, { names: ['X'], web: { sourceId: 'custom:old.com', url: 'https://new.net/manga/titan' } })).toBe(true)
     expect(isSameWork(moved, { names: ['X'], web: { sourceId: 'custom:new.net', url: 'https://new.net/manga/titan' } })).toBe(false)
@@ -92,6 +94,7 @@ describe('a file from somebody whose site has another name or another address', 
   }
   const written = (sites: Parameters<typeof asWrittenHere>[1], from = file) => { const { site, chapters } = asWrittenHere(from, sites); return [site?.id, site?.url, ...chapters.map(({ url }) => url)] }
   it('gets the address the site has here, where it goes by the same name', () => {
+    expect(written([{ id: 'inkwell', baseUrl: 'https://inkwell.example' }, { id: 'custom:old.com', baseUrl: 'https://new.net/' }]))
       .toEqual(['custom:old.com', 'https://new.net/manga/titan/', 'https://new.net/manga/titan/1/?style=list', 'https://pictures.net/1', undefined])
   })
   it('gets the name the site has here, where it was added under its new address', () => {
@@ -106,6 +109,7 @@ describe('a file from somebody whose site has another name or another address', 
     expect(written([{ id: 'custom:old.com', baseUrl: 'https://www.old.com' }])).toEqual(['custom:old.com', 'https://old.com/manga/titan/', 'https://old.com/manga/titan/1/?style=list', 'https://pictures.net/1', undefined])
     // The pages of a site may be asked for at a host of their own.
     expect(written([{ id: 'custom:old.com', baseUrl: 'https://api.old.com' }])[1]).toBe('https://old.com/manga/titan/')
+    expect(written([{ id: 'inkwell', baseUrl: 'https://told.com' }])).toEqual(['custom:old.com', 'https://old.com/manga/titan/', 'https://old.com/manga/titan/1/?style=list', 'https://pictures.net/1', undefined])
   })
 })
 
@@ -136,6 +140,7 @@ describe('which chapter it is', () => {
     const listed = [chapter(1, 'Chapter 1', { file: 'https://new.net/manga/titan/1/' }), chapter(2, 'Chapter 2', { file: 'https://new.net/manga/titan/2/?part=2' })]
     expect(addressIn('https://new.net/manga/titan/1/', undefined, { web, chapters: listed })?.label).toBe('Chapter 1')
     expect(addressIn('https://old.com/manga/titan/2?part=2', 'custom:old.com', { web, chapters: listed })?.label).toBe('Chapter 2')
+    expect(addressIn('https://old.com/manga/titan/2?part=2', 'inkwell', { web, chapters: listed })).toBeUndefined()
     expect(addressIn('https://old.com/manga/titan/3', 'custom:old.com', { web, chapters: listed })).toBeUndefined()
   })
 })

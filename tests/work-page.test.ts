@@ -101,7 +101,9 @@ describe('the shelf', () => {
 describe('what is printed large on a part without a cover', () => {
   const parts = (more: Partial<Series>) => { const series = work(range(5, 23).map((n) => chapter(n)), more); return seriesVolumes(series).map((volume) => printedOn(series, volume)) }
   it('is the number of a volume, with its chapters under it', () =>
+    expect(parts({ workKind: { kind: 'manga', from: 'you' }, web: { sourceId: 'hazelwood', url: 'https://hazelwood.example/manga/a', thumbnail: null, shelved: true, checkedAt: 1 } })).toEqual([{ large: '1', small: '5 to 10' }, { large: '2', small: '11 to 20' }, { large: '3', small: '21 to 23' }]))
   it('is the first chapter where no book holds them: which is the last one stands over it', () =>
+    expect(parts({ workKind: { kind: 'manhwa', from: 'you' }, web: { sourceId: 'hazelwood', url: 'https://hazelwood.example/manga/a', thumbnail: null, shelved: true, checkedAt: 1 } })).toEqual([{ large: '5', small: null }, { large: '11', small: null }, { large: '21', small: null }]))
   it('says the one chapter of a volume, and nothing under a volume that is one file', () => {
     const last = work([...range(1, 10), 11].map((n) => chapter(n)), { workKind: { kind: 'manga', from: 'you' } }), files = work([1, 2].map((n) => chapter(n, { label: `Volume ${n}` })))
     expect([printedOn(last, seriesVolumes(last)[1]), printedOn(files, seriesVolumes(files)[1])]).toEqual([{ large: '2', small: '11' }, { large: '2', small: null }])
@@ -164,6 +166,7 @@ describe('the plate of a chapter', () => {
   ])('%s', (label, plate) => expect(plateOf({ label })).toEqual(plate))
   it.each([
     ['الفصل 86: الحقول', 86, 'الحقول'], ['86 - الحقول', 86, 'الحقول'], ['الفصل ٨٦', 86, ''], ['Chapter 12', 12, ''], ['100 Years Later', 5, '100 Years Later'], ['Prologue', Number.NaN, 'Prologue']
+  ])('in a list: %s', (label, number, name) => expect(rowOf({ label, number, kind: 'text', file: 'https://larkspur.example/a/1' })).toMatchObject({ number: Number.isNaN(number) ? null : String(number), name }))
   it.each([
     ['Chapter 1: Rain', 15, '1', 'Rain'], ['Prologue', 0.01, null, 'Prologue'], ['The Letter', 3, null, 'The Letter'], ['Chapter 7', 7, '7', '']
   ])('in a book, where its place in the row is no number: %s', (label, number, large, name) => expect(rowOf({ label, number, kind: 'text', file: 'Winter.epub#1' })).toMatchObject({ number: large, name }))

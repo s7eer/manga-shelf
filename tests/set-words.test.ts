@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { FACES, pageUnit, setWords, sizeFor, type Letters, type Room, type Words } from '../src/renderer/src/translate/fit'
+import type { Parted } from '../src/renderer/src/translate/rows'
 import { LETTERING_FONTS } from '../src/shared/translate-prefs'
 
 /** Every letter is half as wide as the font is large. */
@@ -122,6 +123,91 @@ describe('setting words into a bubble', () => {
     expect(words).toMatchObject({ fits: false, size: 10 })
     expect(said(words)).toBe(TEXT)
     expect(words.rows[0].x).toBeCloseTo(70)
+  })
+})
+
+describe('words that may go on in the next row', () => {
+  const rows = (text: string, place: Room, parted: Parted, sizes = SIZES): string[] => setWords(text, place, LETTERS, { ...sizes, parted }).rows.map((row) => row.text)
+  /** A place as high as a panel, and the old cry from its top to its bottom. */
+  const high = room(80, 400, false, [15, 20, 65, 380])
+
+  it('lets a cry go down a tall place in pieces, and loses no letter', () => {
+    const cry = `و${'آ'.repeat(9)}ه!!`, whole = setWords(cry, high, LETTERS, { ...SIZES, largest: 40 }), down = setWords(cry, high, LETTERS, { ...SIZES, largest: 40, parted: 'cry' })
+    expect(whole.rows).toHaveLength(1)
+    expect(down.rows.length).toBeGreaterThan(2)
+    expect(down.size).toBeGreaterThan(whole.size * 2)
+    expect(down.rows.map(({ text }) => text).join('')).toBe(cry)
+    // No row is one letter alone, and the marks stay with the last ones.
+    for (const { text } of down.rows) expect(text.replace(/\P{L}/gu, '').length).toBeGreaterThan(1)
+    expect(down.fits).toBe(true)
+  })
+  it('parts a laugh between its syllables', () => {
+    const parts = rows('هاهاهاهاها', high, 'cry', { largest: 40, smallest: 10 })
+    expect(parts.length).toBeGreaterThan(2)
+    for (const part of parts) expect(part).toMatch(/^(ها)+$/)
+  })
+  it.each(['مستحيلات', 'كاكاكاو', 'سبيييييي', 'الباب'])('never cuts through %s: it is a word, or its letters hang together', (word) => {
+    expect(rows(word, high, 'cry', { largest: 40, smallest: 10 })).toEqual([word])
+  })
+  it('keeps "O" beside the one who is called', () => {
+    const words = setWords('هل يا سيدتي', room(105, 63, false, [10, 6, 95, 57]), LETTERS, { ...SIZES, small: 13 })
+    expect(words.rows.map(({ text }) => text)).not.toContain('هل يا')
+  })
+  it('keeps a letter with a stroke beside the foreign word it belongs to', () => {
+    const words = setWords('اتصل بـ LUNA غدا؟', room(105, 80, true), LETTERS, SIZES)
+    for (const { text } of words.rows) expect(text).not.toMatch(/ـ$/)
+  })
+  it('puts the marks under a word that is small beside them', () => {
+    const narrow = room(54, 80, false, [8, 25, 46, 55])
+    expect(rows('أجمعين…؟!', narrow, 'marks')).toEqual(['أجمعين', '…؟!'])
+    expect(rows('أجمعين…؟!', narrow, 'none')).toEqual(['أجمعين…؟!'])
+    // Where there is room for all of it nothing is parted.
+    expect(rows('أجمعين…؟!', room(200, 80, false), 'marks')).toEqual(['أجمعين…؟!'])
+  })
+  it('leaves a shout as large as it can be with its marks beside it', () => {
+    for (let width = 90; width <= 200; width += 10) {
+      const place = room(width, 120), sizes = { largest: 40, smallest: 10 }, whole = setWords('ما هذا…؟!', place, LETTERS, { ...sizes, parted: 'none' }), parted = setWords('ما هذا…؟!', place, LETTERS, { ...sizes, parted: 'marks' })
+      expect(parted.size, `${width}`).toBeGreaterThanOrEqual(whole.size * 0.95)
+    }
+  })
+  it('leaves the question mark behind a sentence where it is, when that costs little', () => {
+    expect(rows('هل بابنا مفتوح؟', room(105, 110, false, [15, 30, 90, 80]), 'marks').at(-1)).toMatch(/مفتوح؟$/)
+  })
+  it('keeps the number of a chapter or a room with its word', () => {
+    for (const width of [130, 140, 150]) expect(rows('بابنا رقم 12 مغلق', room(width, 120, false, [width * 0.2, 30, width * 0.8, 90]), 'marks')).not.toContainEqual(expect.stringMatching(/رقم$/))
+  })
+})
+
+describe('letters that would be hard to read', () => {
+  const sizes = { largest: 20, smallest: 10, small: 13 }
+
+  it('reach a little over the edge instead', () => {
+    const place = room(40, 60, false, [5, 20, 35, 40]), before = setWords('مدرسة', place, LETTERS, { largest: 20, smallest: 10 }), wide = setWords('مدرستهم', place, LETTERS, sizes)
+    expect(before.fits).toBe(true)
+    expect(wide).toMatchObject({ size: 13, fits: false })
+    expect(LETTERS.width(wide.rows[0].text) * wide.size).toBeLessThan(40 * 1.35)
+  })
+  it('become smaller all the same when they would go far over it', () => {
+    const words = setWords('المستودعات', room(40, 60, false, [5, 20, 35, 40]), LETTERS, sizes)
+    expect(words.size).toBeLessThan(13)
+  })
+  it('stay in one row on a low sign, a little over its edge', () => {
+    expect(setWords('الباب رقم خمسة', room(120, 9, false, [10, 1, 110, 8]), LETTERS, sizes).rows).toHaveLength(1)
+  })
+  it('do not stand in rows above and below a low sign', () => {
+    const place = room(75, 15, false, [7, 1, 68, 14]), words = setWords('ما رأيك يا سيدي', place, LETTERS, { ...sizes, smallest: 8 })
+    expect(words.rows).toHaveLength(1)
+    expect(words.fits).toBe(true)
+  })
+  it('do not go far over the edge in many rows', () => {
+    const words = setWords('البيت القديم هنا في آخر الشارع', room(60, 75, false, [6, 7, 54, 68]), LETTERS, { ...sizes, smallest: 8 })
+    expect(words.size).toBeGreaterThan(11)
+    expect(words.fits).toBe(true)
+  })
+  it('give up some air first', () => {
+    const place = room(48, 60, false, [5, 20, 43, 40]), airy = setWords('مدرسة', place, LETTERS, { largest: 20, smallest: 10 }), large = setWords('مدرسة', place, LETTERS, { largest: 20, smallest: 10, small: 16 })
+    expect(large.size).toBeGreaterThanOrEqual(airy.size)
+    expect(large.fits).toBe(true)
   })
 })
 

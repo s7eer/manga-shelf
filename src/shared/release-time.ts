@@ -42,9 +42,12 @@ const ZONES = 14 * HOUR
 /** Or earlier: in Japan tomorrow begins while it is still morning in America. The noon of that day lies at most this far ahead. */
 const TOMORROW = 1.5 * DAY
 
+/** Older than this no chapter is: a site that says so has no day for it. */
+const FIRST_YEAR = 1990
+
 /** Noon of a calendar day, so the day stays the same in every time zone near the site's. The hour is not known. */
 function dayAt(year: number, month: number, day: number): Said | null {
-  if (year < 1990 || year > 2200 || month < 0 || month > 11 || day < 1 || day > 31) return null
+  if (year < FIRST_YEAR || year > 2200 || month < 0 || month > 11 || day < 1 || day > 31) return null
   return { time: new Date(year, month, day, 12).getTime(), margin: DAY / 2 + ZONES }
 }
 
@@ -62,7 +65,8 @@ function readTime(text: string | null | undefined, now: number): Said | null {
   if (ago) {
     const unit = UNITS.find(([name]) => name.test(ago[2]))
     // Sites round: "2 days" is anything from a day and a half.
-    if (unit) return { time: now - (ago[1] ? Number(ago[1]) : DUAL.test(ago[2]) ? 2 : 1) * unit[1], margin: unit[1] / 2 }
+    const time = unit && now - (ago[1] ? Number(ago[1]) : DUAL.test(ago[2]) ? 2 : 1) * unit[1]
+    if (time) return time < Date.UTC(FIRST_YEAR, 0) ? null : { time, margin: unit[1] / 2 }
   }
   if (/^(?:just now|now|today|اليوم|الآن|الان)/.test(words)) return { time: now, margin: 0 }
   if (/^(?:yesterday|أمس|امس)/.test(words)) return { time: now - DAY, margin: DAY }

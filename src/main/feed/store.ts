@@ -8,6 +8,7 @@ import { isWorkKind } from '../../shared/kinds'
 import { isSourceId, type SourceId } from '../../shared/sources'
 import { isMissingError, writeTextDurablySync } from '../fs-safe'
 import type { AniListFacts, UpdatesFacts } from './arrange'
+import type { LearnedWork } from './known-works'
 import { listed, type Listed, type SiteList } from './site-lists'
 
 export interface StoredFeed {
@@ -16,6 +17,8 @@ export interface StoredFeed {
   lists: Record<string, SiteList>
   /** Works by AniList's number. */
   aniList: Record<string, AniListFacts & { at: number }>
+  /** Works AniList was asked for by a name, by the title they had on the page. Empty = it has none of that name. */
+  names: Record<string, { at: number; found: LearnedWork[] }>
   /** Works by their title. `found` is null when MangaUpdates has none of that name. */
   updates: Record<string, { at: number; found: UpdatesFacts | null }>
   /** How many questions MangaUpdates was asked on this day. */
@@ -27,10 +30,18 @@ const DAY = 86_400_000
 const FORGET_MS = 45 * DAY
 const SAVE_AFTER_MS = 5000
 
-export const emptyFeed = (): StoredFeed => ({ version: 1, lists: {}, aniList: {}, updates: {}, asked: { day: '', count: 0 } })
+export const emptyFeed = (): StoredFeed => ({ version: 1, lists: {}, aniList: {}, names: {}, updates: {}, asked: { day: '', count: 0 } })
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 const numberIn = (value: unknown): number => (typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : 0)
 const siteOf = (key: string): SourceId | null => { const id = key.replace(/ novel$/, ''); return isSourceId(id) ? id : null }
+
+function learnedIn(raw: unknown): LearnedWork[] {
+  if (!isObject(raw) || !numberIn(raw.number) || !isWorkKind(raw.kind) || raw.kind === 'novel' || !Array.isArray(raw.names)) return []
+  return [{
+    number: numberIn(raw.number), kind: raw.kind, names: raw.names.filter((name): name is string => typeof name === 'string'), mark: numberIn(raw.mark), readers: numberIn(raw.readers),
+    adult: raw.adult === true, ecchi: raw.ecchi === true, love: raw.love === true, harem: raw.harem === true
+  }]
+}
 
 /** Written by this app alone, and read with care all the same: what is not whole is left out. */
 export function readFeed(raw: unknown): StoredFeed {
@@ -51,8 +62,10 @@ export function readFeed(raw: unknown): StoredFeed {
     ? [[number, { at: numberIn(value.at), adult: value.adult === true, ecchi: value.ecchi === true, readers: numberIn(value.readers), kind: kindIn(value.kind), ...(typeof value.art === 'string' && value.art.startsWith('https://') ? { art: value.art } : {}) }]] : [])))
   const updates = Object.fromEntries(Object.entries(isObject(raw.updates) ? raw.updates : {}).flatMap(([title, value]) => (isObject(value) && numberIn(value.at)
     ? [[title, { at: numberIn(value.at), found: isObject(value.found) ? { adult: value.found.adult === true, kind: kindIn(value.found.kind) } : null }]] : [])))
+  const names = Object.fromEntries(Object.entries(isObject(raw.names) ? raw.names : {}).flatMap(([title, value]) => (isObject(value) && numberIn(value.at)
+    ? [[title, { at: numberIn(value.at), found: (Array.isArray(value.found) ? value.found : []).flatMap(learnedIn) }]] : [])))
   const asked = isObject(raw.asked) && typeof raw.asked.day === 'string' ? { day: raw.asked.day, count: numberIn(raw.asked.count) } : { day: '', count: 0 }
-  return { version: 1, lists, aniList, updates, asked }
+  return { version: 1, lists, aniList, names, updates, asked }
 }
 
 export class FeedStore {
@@ -81,8 +94,8 @@ export class FeedStore {
   }
 
   private text(): string {
-    const { lists, aniList, updates } = this.here!
-    for (const kept of [lists, aniList, updates]) for (const [key, { at }] of Object.entries(kept)) if (this.now() - at > FORGET_MS) delete kept[key]
+    const { lists, aniList, names, updates } = this.here!
+    for (const kept of [lists, aniList, names, updates]) for (const [key, { at }] of Object.entries(kept)) if (this.now() - at > FORGET_MS) delete kept[key]
     return JSON.stringify(this.here)
   }
 

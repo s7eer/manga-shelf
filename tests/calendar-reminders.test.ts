@@ -70,11 +70,15 @@ describe('a reminder', () => {
   it('is not told of a day that was over when it was switched on', () =>
     expect(check({ ...reminder, since: at('2027-01-03T20:00') }, when(), '2027-01-03T20:01').due).toBeNull())
 
+  const PAGE = 'https://hazelwood-old.example/manga/one-piece/'
+  const arrival: Arrival = { url: `${PAGE}1203/`, title: 'Chapter 1203', seenAt: at('2027-01-03T15:00'), page: PAGE, site: 'hazelwood' }
   it('waits for the chapter itself when the work is read on a site, and does not tell both', () => {
     const day = { ...reminder, next: { at: at('2027-01-03T18:00'), day: '2027-01-03', sure: 'printed' as const, place: 'Weekly Shonen Jump' } }
     expect(check(day, when(), '2027-01-03T18:05', [])).toEqual({ due: null, kept: reminder })
     const told = check(reminder, when(), '2027-01-03T18:05', [arrival])
+    expect(told.due).toMatchObject({ text: 'Chapter 1203 is here, on hazelwood', chapter: arrival.url })
     expect(check(told.kept, when(), '2027-01-03T18:06', [arrival]).due).toBeNull()
+    expect(check(reminder, when(), '2027-01-03T18:05', [arrival, { ...arrival, url: `${arrival.url}2`, title: 'Chapter 1204', seenAt: arrival.seenAt + 1 }]).due?.text).toBe('Chapter 1203 and 1 more are here, on hazelwood')
     expect(check(reminder, when(), '2027-01-03T18:05', [{ ...arrival, seenAt: at('2026-12-20T10:00') }]).due).toBeNull()
   })
   it('tells of many chapters at once a single time, however long they stay in the news', () => {
@@ -84,7 +88,9 @@ describe('a reminder', () => {
     let kept = reminder
     const minutes = (from: string, count: number, news: Arrival[]) => { for (let minute = 0; minute < count; minute++) { const answer = checkReminder(kept, { whenAt: null, askedAt: 0, arrivals: news }, at(from) + minute * 60_000, RIYADH); if (answer.due) told.push(answer.due.text); kept = answer.kept } }
     minutes('2027-01-03T18:05', 120, many)
+    expect(told).toEqual(['Chapter 7 and 33 more are here, on hazelwood'])
     minutes('2027-01-05T10:00', 120, [...many, { ...arrival, url: 'new', title: 'Chapter 41', seenAt: at('2027-01-05T09:59') }])
+    expect(told.slice(1)).toEqual(['Chapter 41 is here, on hazelwood'])
     // Two a day for two weeks, and nobody opens one.
     told.length = 0
     const two: Arrival[] = Array.from({ length: 28 }, (_, index) => ({ ...arrival, url: `two-${index}`, seenAt: at('2027-01-10T09:00') + index * 12 * 3_600_000 }))

@@ -35,10 +35,12 @@ const FINISH_PAGE = String.raw`function finishPage(purpose, longest) {
       if (document.links.length > before) { button.dataset.msUsed = '0'; misses = 0 } else misses++
     }
   }
+  // Some sites show twenty chapters and a button for the next twenty: every page is opened, and the rows of the ones before are kept.
   const turnPages = async () => {
     const isChapter = (link) => /chapter|chap|episode|\bch\b|\bep\b|الفصل|فصل/i.test(link.getAttribute('href') + ' ' + link.innerText)
     const chaptersIn = (box) => [...box.querySelectorAll('a[href]')].filter(isChapter)
     const pressed = 'button, [role=button], a:not([href]), a[href^="#"]'
+    // "Next", or the number after the one that is open: on the last pages there can be only numbers.
     const isNext = (button) => {
       if (/^(?:next(?: page)?|›|»|→|التالي|الصفحة التالية)$/i.test((button.getAttribute('aria-label') || button.innerText || '').trim())) return true
       const open = [...(button.parentElement?.children ?? [])].find((one) => one.hasAttribute('aria-current') || /(?:^|[\s_-])(?:active|current|selected)(?:$|\s)/.test(one.className))

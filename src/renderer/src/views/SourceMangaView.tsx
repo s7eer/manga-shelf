@@ -39,12 +39,14 @@ import { WhiteButton } from '../site-work/WhiteButton'
 import { ChapterBones, PlateBones, RulerBone, StoryBones, WorkBones } from '../site-work/WorkBones'
 import { WorkChapters } from '../site-work/WorkChapters'
 import { edgeOf, Story, WorkHead } from '../site-work/WorkHead'
-import { shortName } from '../sites/names'
+import { offerWords } from '../sites/list-words'
+import { shortName, siteAt } from '../sites/names'
 import { useKeepAhead } from '../state/keep-ahead'
 import { hasBackend, readSet, useLibrary } from '../state/library'
 import { useNav, type ListedWork } from '../state/nav'
 import { useNetworkReturn } from '../state/network'
-import { sourceName, useFollow, useSourceList, webImageSrc } from '../state/sources'
+import { useOffers } from '../state/site-lists'
+import { hostOf, sourceName, useFollow, useSourceList, webImageSrc } from '../state/sources'
 import { readRoute, useOpenWebChapter } from '../state/web-library'
 import { useWorkPlaces } from '../state/work-places'
 import { ChapterRuler } from '../strips/ChapterRuler'
@@ -86,10 +88,12 @@ export function SourceMangaView({ sourceId, url, others = false, listed }: { sou
     return chapters && chapters !== details!.chapters ? { ...details!, chapters } : details ?? kept
   }, [details, series, saved, kept])
   const source = sources.find((entry) => entry.id === sourceId) ?? null
-  const nameOf = useCallback((id: string) => apart(shortName(sourceName(sources, id))), [sources]), site = nameOf(sourceId)
+  const nameOf = useCallback((id: string) => apart(shortName(sourceName(sources, id))), [sources]), site = source ? nameOf(sourceId) : apart(hostOf(url))
   const novel = (work?.kind ?? followed?.kind ?? listed?.kind) === 'novel' || !!source?.novels
   const name = series?.title ?? work?.title ?? followed?.title ?? (listed && !isCut(listed.title) ? listed.title : null)
   const isSilent = error !== null || (slow && !details)
+  /** A list that is kept knows better where its site is, or how it is read. */
+  const offer = useOffers().get(sourceId)
 
   const { facts, settled } = useWorkFacts({ url, title: name, work, series, novel })
   const names = [...new Set([...(work?.names ?? []), ...(series ? namesOf(series) : []), ...facts.names])]
@@ -170,7 +174,7 @@ export function SourceMangaView({ sourceId, url, others = false, listed }: { sou
   }), [])
   const rowFacts = useMemo((): Omit<RowFacts, 'asked'> => ({
     now, isSilent, isBegun: standing?.next.step === 'resume', left: backIn?.file && back?.inside ? { url: backIn.file, inside: back.inside } : null,
-    placeWords: placeWords(line, standing, there && { at: there.at, site: nameOf(reading.elsewhere!.old.web!.sourceId) }),
+    placeWords: placeWords(line, standing, there && { at: there.at, site: apart(siteAt(sources, reading.elsewhere!.old.web!)) }),
     stateOf: ({ url: chapter }) => {
       const job = jobs.get(chapter)
       if (job?.status === 'queued' || job?.status === 'running') return job.status
@@ -223,8 +227,8 @@ export function SourceMangaView({ sourceId, url, others = false, listed }: { sou
   const page = (children: ReactNode) => <div ref={ref} className="site-work">{children}</div>
   if (!isDrawn && (asking || name !== null)) return page(<WorkBones name={name} />)
 
-  const isOff = error?.code === 'no-site' || error?.code === 'moved' || error?.code === 'closed'
-  const tryAgain = isOff ? { label: 'Open Sites', run: () => navigate(error.code === 'moved' ? { name: 'sources', sourceId } : { name: 'sources' }) } : asking ? { label: `Asking ${site}…`, run: () => {} } : { label: `Try ${site} again`, run: again }
+  const isOff = error?.code === 'no-site' || error?.code === 'moved' || error?.code === 'closed' || (error !== null && offer !== undefined)
+  const tryAgain = error?.code === 'no-site' ? { label: `Add ${site}`, run: () => navigate({ name: 'sources', sourceId }) } : isOff ? { label: 'Open Sites', run: () => navigate(error.code === 'moved' || offer ? { name: 'sources', sourceId } : { name: 'sources' }) } : asking ? { label: `Asking ${site}…`, run: () => {} } : { label: `Try ${site} again`, run: again }
   if (name === null) {
     return page(
       <>
@@ -259,7 +263,7 @@ export function SourceMangaView({ sourceId, url, others = false, listed }: { sou
         name={name} room={room} cover={facts.banner ? null : work?.thumbnail ?? followed?.thumbnail ?? listed?.thumbnail ?? null} isEarly={isEarly.current}
         about={(
           <div ref={told} style={height.current.held ? { minHeight: height.current.held } : undefined}>
-            {isSilent ? <p className="site-work-alert" role="alert" data-testid="site-silent">{silentWords(site, navigator.onLine ? error?.code ?? null : 'away', error?.message ?? '')} {hereWords(line, isHere)}</p> : isAwaited ? <StoryBones isArabic={language === 'ar'} /> : (
+            {isSilent ? <p className="site-work-alert" role="alert" data-testid="site-silent">{silentWords(site, navigator.onLine ? error?.code ?? null : 'away', error?.message ?? '')} {error && offer && `${offerWords(offer)} `}{hereWords(line, isHere)}</p> : isAwaited ? <StoryBones isArabic={language === 'ar'} /> : (
               <>
                 <Story text={(work?.description && plainStory(work.description)) || facts.story} genres={work?.genres ?? []} wide={room.wide} />
                 <FactsLine work={work} made={facts} novel={novel} site={site} language={language} />
@@ -301,7 +305,7 @@ export function SourceMangaView({ sourceId, url, others = false, listed }: { sou
         )}
         <WhereElse
           url={url} places={places} sources={sources} last={Math.max(last, line.at(-1)?.number ?? 0)} at={standing?.place && !isSilent ? line[standing.place.index].number : null} inside={standing?.place?.inside} wish={{ language, next: number }}
-          readOn={readOn} before={series?.web?.before?.url} isSilent={isSilent} unknown={work ? null : { name: site, language }} busy={busy} isAsked={others} onChoose={(place) => void openPlace(place)} onAlike={({ id }, item) => void openPlace({ sourceId: id, url: item.url })}
+          readOn={readOn} before={series?.web?.before?.url} isSilent={isSilent} unknown={work ? null : { name: site, language: source || language !== 'multi' ? language : null }} busy={busy} isAsked={others} onChoose={(place) => void openPlace(place)} onAlike={({ id }, item) => void openPlace({ sourceId: id, url: item.url })}
         />
       </div>
       {!novel && <LikeThis alike={facts.alike} library={library.series} room={room} />}

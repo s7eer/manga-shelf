@@ -8,9 +8,11 @@ import { strayNumbers } from '../src/shared/stray-numbers'
 import type { Chapter, Progress } from '../src/shared/types'
 import { mergeWebChapters, webChapters } from '../src/shared/web-series'
 
+/* Some novels carry a notice, which stands among their chapters with a number far above all others. */
 
 const NOW = Date.parse('2026-12-24T20:00:00+02:00')
 const chapter = (number: number, dateText: string | null = null, name = ''): SourceChapter =>
+  ({ url: `https://maple-club.example/novel/w/${number}`, title: `الفصل ${number}${name && `: ${name}`}`, number, dateText })
 const plain = (from: number, to: number): SourceChapter[] => Array.from({ length: from - to + 1 }, (_, index) => chapter(from - index))
 const at = (day: number, time = '17:14'): string => `2026-12-${String(day).padStart(2, '0')}T${time}:00.588222+02:00`
 
@@ -30,6 +32,7 @@ describe('a number far above all others', () => {
     expect(strays(novel())).toEqual([99999])
     // Three of them in one novel: two notices and a slip.
     expect(strays([chapter(99999), chapter(3000), chapter(993), ...plain(116, 1)])).toEqual([99999, 3000, 993])
+    // Larkspur: 517 was typed as 617.
     expect(strays([chapter(617), ...plain(553, 518), ...plain(516, 1)])).toEqual([617])
     // A novel that has just begun.
     expect(strays([chapter(3000), chapter(2), chapter(1)])).toEqual([3000])

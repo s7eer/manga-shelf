@@ -1,5 +1,6 @@
 /**
- * How data/known-works.json is packed: the script that builds it and the app that reads it share these numbers.
+ * How a table of known works is packed: whoever builds one and the app that reads it share these numbers. The file has two
+ * texts in base64, `works` and `names`.
  *
  *  - A work has seven bytes: kind (2 bits), rating (2) and flags (3), its mark, its readers, its number (four bytes).
  *  - A name has seven: the first five of its hash, and the place of its work. They stand in the order of their hashes; of

@@ -1,6 +1,7 @@
 /**
  * What stands beside the name of a work in a badge of its own, without a word before
- * cards of other works have the same words.
+ * it: "مستمر", "Completed", "Manhua", "Releasing". Only the badges around the heading
+ * count: menus and the cards of other works have the same words.
  */
 import { comicKindIn, type WorkKind } from '../../shared/kinds'
 import type { SourceMangaStatus } from '../../shared/sources'
@@ -32,6 +33,7 @@ export function stateIn(badges: readonly string[]): SourceMangaStatus {
   return 'unknown'
 }
 
+/** A site that calls everything "manga" says nothing with it. */
 export function kindIn(badges: readonly string[]): WorkKind | null {
   const kinds = badges.filter((words) => /^\p{L}+$/u.test(words)).map(comicKindIn)
   return kinds.find((kind) => kind && kind !== 'manga') ?? null

@@ -1,13 +1,12 @@
-/** Why a site did not answer: every connector gives the true reason, and nobody who was turned away asks again. */
+/** Why a site did not answer: the true reason is given, and nobody who was turned away asks again. */
 import { describe, expect, it } from 'vitest'
 import { downloadProblem } from '../src/main/source-downloads'
 import { LookupError } from '../src/main/lookup'
-import { createSourceConnectors } from '../src/main/sources'
 import { AddedSiteConnector } from '../src/main/sources/added-site'
-import type { SourceFetcher } from '../src/main/sources/base'
 import { checkSite } from '../src/main/sources/detect-site'
 import { SourceService } from '../src/main/sources/service'
 import { fakeSiteFetch } from './fake-site'
+import { madeUpSite, THEME } from './made-up-site'
 
 const page = (title: string, body: string): string => `<!DOCTYPE html><html><head><title>${title}</title></head><body>${body}</body></html>`
 const answer = (body: string, status: number, headers: Record<string, string> = {}): Response => new Response(body, { status, headers: { 'content-type': 'text/html; charset=utf-8', ...headers } })
@@ -23,14 +22,13 @@ const ANSWERS: [string, () => Response, string, number][] = [
   ['a site under repair', () => answer(page('Maintenance', 'Back soon'), 503, { 'retry-after': '600' }), 'down', 3],
   ['a site that is broken', () => answer(page('Error', ''), 500), 'down', 3]
 ]
-const all = (fetch: SourceFetcher) => [...createSourceConnectors({ ...quick, fetch }),
-  new AddedSiteConnector({ id: 'custom:b.com', name: 'B', baseUrl: 'https://b.com', language: 'en', recipe: { render: [], works: 'manga/*', list: '/manga?page={n}', search: '/?s={q}' } }, { ...quick, fetch })]
+const READ = { 'a site with the usual theme': THEME, 'one that answers with data': { works: 'novel/*', search: 'https://api.{host}/find?text={q}', work: 'https://api.{host}/{2}' } }
 
 describe.each(ANSWERS)('%s', (_name, make, code, times) => {
-  it.each(all(async () => make()).map((connector) => connector.info.id))('%s says so', async (id) => {
+  it.each(Object.entries(READ))('%s says so', async (_site, recipe) => {
     let asked = 0
-    const connector = all(async () => { asked++; return make() }).find((entry) => entry.info.id === id)!
-    expect(await new SourceService({ connectors: [connector] }).search(id, 'one piece')).toMatchObject({ ok: false, error: code })
+    const site = madeUpSite('b.com', recipe, async () => { asked++; return make() }, quick)
+    expect(await new SourceService({ connectors: [site] }).search(site.info.id, 'one piece')).toMatchObject({ ok: false, error: code })
     expect(asked).toBe(times)
   })
 })
@@ -97,7 +95,7 @@ describe('in words', () => {
   it('when a site is added that turns programs away', async () => {
     const site = fakeSiteFetch({ chapters: true })
     const check = (refuses: (path: string) => boolean) => checkSite('fake-site.com', { ...quick, fetch: async (url) => (refuses(new URL(url).pathname) ? answer(page('403', 'no'), 403) : site(url)) })
-    // Galaxy Novels: its lists can be read, its chapters cannot. They are not "locked".
+    // Its lists can be read, its chapters cannot. They are not "locked".
     expect(await check((path) => /chapter-/.test(path))).toMatchObject({ ok: false, problem: 'refused' })
     expect(await check(() => true)).toMatchObject({ ok: false, problem: 'refused' })
     // One closed door in an open house.

@@ -16,7 +16,8 @@ export type Route =
   /** `share`: how far down the page, for a place in a chapter that is read downwards. */
   | { name: 'reader'; seriesId: string; chapterKey: string; page: number; variant: string | null; share?: number }
   /** `find`: words to look for on every site at once. */
-  | { name: 'sources'; sourceId?: SourceId; find?: string }
+  /** `missing`: the sites that works of the library come from, and that are not here, are laid open. */
+  | { name: 'sources'; sourceId?: SourceId; find?: string; missing?: true }
   | { name: 'calendar' }
   | { name: 'settings'; section?: SettingsSection }
   /** `others`: somebody wants to read it elsewhere, so the other sites are asked at once. */

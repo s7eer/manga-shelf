@@ -71,7 +71,7 @@ function SortButton({ choice, change }: PartProps) {
 /** `width` = of the whole page beside the rail. */
 export function LibraryShelf({ onAdd, now, width }: { onAdd(): void; now: number; width: number }) {
   const { library, missingSeries } = useLibrary()
-  const { sources } = useSourceList()
+  const { sources, loading } = useSourceList()
   const [choice, change] = useLibraryChoice()
   const [finding, setFinding] = useState(false)
 
@@ -125,7 +125,7 @@ export function LibraryShelf({ onAdd, now, width }: { onAdd(): void; now: number
   const card = (work: (typeof covers)[number], size: number | null) => (
     <SeriesCard
       key={work.series.id} work={work} near={size} showKind={mixed} missing={missingSeries.has(work.series.id)} now={now}
-      site={work.series.web && sources.length > 0 ? sourceName(sources, work.series.web.sourceId) : null}
+      site={work.series.web && !loading ? sourceName(sources, work.series.web.sourceId, work.series.web.url) : null}
     />
   )
   const add = !many && !query && (

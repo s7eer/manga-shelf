@@ -98,7 +98,8 @@
   --t-head: 24px;              /* a section */
   --t-chapter: clamp(29px, 1.8vw, 42px);  /* the number of a chapter on its plate, and the volume it is in */
   --t-title: clamp(30px, 3.4vw, 52px);   /* a page */
-  --t-hero: clamp(38px, 4.2vw, 90px);    /* the welcome on Home */
+  --t-hero: clamp(38px, 4.2vw, 90px);    /* the name of a work, until it is measured */
+  --t-balloon: 62px;                     /* the words in the balloon of the empty book, in lengths of that drawing */
   --t-date: clamp(22px, 1.6vw, 40px);    /* the day Home is from, and larger where the name leaves room */
   --t-date-large: clamp(26px, 2.3vw, 58px);
   --t-day: clamp(16px, 1.05vw, 26px);    /* the days of new chapters */

@@ -87,7 +87,11 @@ describe('data of a newer version', () => {
 
   it('stays with a followed work whose site has another address now', async () => {
     const dir = fresh()
+    const work = { sourceId: 'hazelwood', url: 'https://hazelwood.example/manga/a/', title: 'A', thumbnail: null, followedAt: 1, seen: ['4'], group: 'For the summer' }
+    writeFileSync(join(dir, 'library.json'), JSON.stringify({ ...newer, followed: [{ ...work, url: 'https://hazelwood.example/manga/b/', group: 'Another' }, work] }))
     const store = new LibraryStore(dir)
+    await store.save(withMovedSites(store.load().library, [{ id: 'hazelwood', baseUrl: 'https://hazelwood.new', former: ['https://hazelwood.example'] }]))
+    expect(saved(dir).followed.map((entry: { url: string; group: string }) => [entry.url, entry.group])).toEqual([['https://hazelwood.new/manga/b/', 'Another'], ['https://hazelwood.new/manga/a/', 'For the summer']])
   })
 
   it('is only kept within limits: never too large, never too deep, never reaching into the object', async () => {
@@ -434,6 +438,7 @@ describe('going back to an older copy', () => {
   it('lists what can be opened, with the number of works and chapters', async () => {
     const { dir, store } = await setup()
     writeFileSync(join(dir, 'library.day-2026-01-02.json'), 'damaged')
+    writeFileSync(join(dir, 'library.day-2026-01-03.json'), JSON.stringify({ ...library(series('s1', 9), series('seen', 50, { web: { sourceId: 'hazelwood', url: 'https://x.com/a', thumbnail: null, shelved: false, checkedAt: 0 } })), generation: 1, savedAt: 5000 }))
     const copies = store.listCopies()
     // The state before the last change, the one before it (today's first), and the old one; never what is open now, never twice.
     expect(copies.map(({ works, chapters, why }) => [works, chapters, why])).toEqual([[3, 8, 'recent'], [2, 7, 'day'], [1, 9, 'day']])

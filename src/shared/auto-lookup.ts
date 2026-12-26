@@ -12,6 +12,7 @@ import type { OnlineCandidate, VolumeMapSource } from './online'
 import { normalizeTitle } from './online'
 import { pickAniListMedia, type AniListMatchInfo, type AniListMedia } from './anilist'
 
+export type SplitSource = Exclude<VolumeMapSource, 'manual'>
 
 export interface OnlineSplit {
   volumeMap: number[]
@@ -64,6 +65,7 @@ export function issueCountMatches(
 /**
  * The split to trust, in priority order: the built-in map from known-series.ts
  * always counts, a Wikipedia split counts when its chapter total equals the
+ * folder's whole-number chapter count, and one from a site counts when it was
  * built for this folder (the main process already rejected partial or unordered
  * answers). Where volumes go by chapter number, a list of Wikipedia may know more
  * or fewer chapters, but then it has to carry the work's own name: a spin-off is
@@ -73,6 +75,7 @@ export function chooseVolumeSplit(
   knownMap: number[] | null,
   wikiSplit: number[] | null,
   chapterNumbers: readonly number[],
+  siteSplit: number[] | null = null,
   /** Volumes that go by chapter number. */
   numbered = false,
   /** Wikipedia's list is called like the work (see `nameMatches`). */
@@ -84,6 +87,7 @@ export function chooseVolumeSplit(
     const total = wikiSplit.reduce((sum, size) => sum + size, 0)
     if (chapters > 0 && total === chapters) return { volumeMap: [...wikiSplit], source: 'wikipedia' }
   }
+  if (siteSplit?.length) return { volumeMap: [...siteSplit], source: 'site' }
   // The newest chapters are not in a volume yet; a list that misses more than those counts differently from the site.
   const uncollected = numbered && ownList && wikiSplit?.length ? wholeChapterCount(chapterNumbers) - wikiSplit.reduce((sum, size) => sum + size, 0) : Infinity
   if (wikiSplit?.length && uncollected <= Math.min(40, wholeChapterCount(chapterNumbers) * 0.15)) {
@@ -104,9 +108,11 @@ interface ExistingSplit {
 const reachOf = (volumeMap: readonly number[]): number => volumeMap.reduce((sum, size) => sum + size, 0)
 
 /**
+ * A split from Wikipedia or from a site that ends before the chapters do. It was made when
  * fewer were there: a downloader brings them one by one, and a series goes on.
  */
 export function splitOutgrown({ volumeMap, volumeMapSource, volumesByNumber, web, chapters = [] }: ExistingSplit): boolean {
+  if (!volumeMap?.length || (volumeMapSource !== 'wikipedia' && volumeMapSource !== 'site')) return false
   const whole = chapters.filter(({ number }) => Number.isInteger(number) && number > 0)
   return reachOf(volumeMap) < (web || volumesByNumber ? whole.reduce((last, { number }) => Math.max(last, number), 0) : whole.length)
 }
@@ -162,6 +168,8 @@ export function chooseCandidate(
   knownMap?: number[] | null
   /** Split parsed from Wikipedia, when one was found. */
   wikiSplit?: number[] | null
+  /** Split built from what one of one's own sites says, when one was found. */
+  siteSplit?: number[] | null
   /** Volumes go by chapter number (see numbersTell in volumes.ts). */
   numbered?: boolean
   /** Wikipedia's list carries the work's own name. */
@@ -174,6 +182,7 @@ export function decideOnlineInfo(input: OnlineDecisionInput): OnlineDecision {
     input.knownMap ?? null,
     input.wikiSplit ?? null,
     input.chapterNumbers,
+    input.siteSplit ?? null,
     input.numbered,
     input.ownList
   )

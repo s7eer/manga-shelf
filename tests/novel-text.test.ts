@@ -42,6 +42,7 @@ describe('the text of a chapter', () => {
   })
   it('is no title, whatever its uploader has set as one', () => {
     const sentence = 'The kite rose over the roofs, and nobody in the street looked up. '
+    // Larkspur: 16,855 letters in one <h2>, without a line break.
     const whole = read(`<h2>${sentence.repeat(250)}</h2>`)!
     expect(new Set(whole.blocks.map(({ k }) => k))).toEqual(new Set(['p']))
     expect(whole.blocks.length).toBeGreaterThan(30)

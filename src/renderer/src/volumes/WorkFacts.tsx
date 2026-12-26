@@ -25,7 +25,7 @@ interface Props {
 }
 
 export function WorkFacts({ series, near, author, size = sizeOfWork(series), place, isCounted = false }: Props) {
-  const { sources } = useSourceList(), fresh = newCount(series), { web, anilist } = series
+  const { sources, loading } = useSourceList(), fresh = newCount(series), { web, anilist } = series
   const by = anilist && !isNovel(series) ? byWhom(anilist) : author, site = web && sources.find(({ id }) => id === web.sourceId)
   const facts: ReactNode[] = [
     <KindPicker key="kind" series={series} />,
@@ -33,7 +33,7 @@ export function WorkFacts({ series, near, author, size = sizeOfWork(series), pla
     size,
     place && <span key="place" data-testid="work-place">{place}</span>,
     fresh > 0 && !isCounted && <span key="new" className="shelf-new-count" data-testid="shelf-new-count">{fresh} new</span>,
-    web && sources.length > 0 && <span key="site" data-testid="series-site"><bdi>{shortName(sourceName(sources, web.sourceId))}</bdi>{site && site.language !== 'multi' && `, ${LANGUAGE_NAME[site.language]}`}</span>
+    web && !loading && <span key="site" data-testid="series-site"><bdi>{shortName(sourceName(sources, web.sourceId, web.url))}</bdi>{site && site.language !== 'multi' && `, ${LANGUAGE_NAME[site.language]}`}</span>
   ].filter(Boolean)
   return (
     <p className="work-facts" id="shelf-count">

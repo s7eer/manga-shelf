@@ -2,10 +2,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Chapter, Series } from '../../../shared/types'
 import { normalizeTitle, type LookupResult, type OnlineSearch, type VolumeMapSource } from '../../../shared/online'
 import { knownVolumeMap } from '../../../shared/known-series'
+import type { SplitOnSite } from '../../../shared/volume-lists'
 import { nameMatches, wholeChapterCount } from '../../../shared/auto-lookup'
 import { parseVolumeMap, seriesVolumes } from '../../../shared/volumes'
 import { lookupTitle } from '../../../shared/web-series'
+import { shortName } from '../sites/names'
 import { hasBackend } from '../state/library'
+import { useSourceList } from '../state/sources'
 import { plural } from './common'
 
 export interface OnlineApply {
@@ -30,6 +33,7 @@ interface Props {
   knownMap: number[] | null
   /** Prefix for stored cover file names (the series id, or a temporary one while adding). */
   coverPrefix: string
+  /** Names used to find the work on the sites that know its volumes. */
   folderName?: string
   aliases?: string[]
   anilistId?: number | null
@@ -76,6 +80,9 @@ export function OnlineReview({ mode, title: called, chapters, currentMap, knownM
   const [splitText, setSplitText] = useState('')
   const [splitNote, setSplitNote] = useState('')
   const [splitSource, setSplitSource] = useState<VolumeMapSource | null>(null)
+  /** One of one's own sites can be asked for volumes and their covers. */
+  const knowsVolumes = useSourceList().sources.some(({ volumes }) => volumes)
+  const [siteSplit, setSiteSplit] = useState<SplitOnSite | null>(null)
   const [lookingUpSplit, setLookingUpSplit] = useState(false)
   const [useCovers, setUseCovers] = useState(false)
   const [useSplit, setUseSplit] = useState(false)
@@ -129,6 +136,7 @@ export function OnlineReview({ mode, title: called, chapters, currentMap, knownM
     setSelected(null)
     selectedRef.current = null
     splitTouched.current = false
+    setSiteSplit(null)
     setLookingUpSplit(false)
     const empty: OnlineSearch = { hasKey: false, candidates: null, split: failed() }
     const result = await call(() => window.mangaShelf.searchOnline(wanted), empty)
@@ -156,6 +164,7 @@ export function OnlineReview({ mode, title: called, chapters, currentMap, knownM
     if (result.candidates?.ok && result.candidates.value[0]) choose(result.candidates.value[0].id)
 
     // Wikipedia counts only when its chapter total matches the folder; otherwise ask
+    // the sites that know volumes: they have long series that still go on as well.
     if (!knownMap && !wikiConfident && chapters.length && hasBackend()) {
       setLookingUpSplit(true)
       const found = await call(() => window.mangaShelf.findVolumeSplit({
@@ -164,12 +173,15 @@ export function OnlineReview({ mode, title: called, chapters, currentMap, knownM
         ...(aliases?.length ? { aliases } : {}),
         ...(anilistId ? { anilistId } : {}),
         chapterNumbers: chapters.map((chapter) => chapter.number)
+      }), failed<SplitOnSite | null>())
       if (!mounted.current) return
       setLookingUpSplit(false)
       if (found.ok && found.value) {
+        setSiteSplit(found.value)
         if (!splitTouched.current) {
           setSplitText(found.value.volumeMap.join(', '))
           setUseSplit(true)
+          setSplitSource('site')
           setSplitNote('')
         }
       }
@@ -239,6 +251,7 @@ export function OnlineReview({ mode, title: called, chapters, currentMap, knownM
       covers = result.value.covers
       failedCovers = result.value.failed
     }
+    // The sites fill the volumes ComicVine did not cover (often every volume after 1).
     const missing = volumeNumbers.filter((volume) => !(String(volume) in covers) && !covered.includes(volume))
     if (missing.length) {
       setFilling(true)
@@ -265,6 +278,7 @@ export function OnlineReview({ mode, title: called, chapters, currentMap, knownM
 
   const nothingFound = phase === 'review' && !canApply
   /** Not even something that could be ticked, and nobody was out of reach. */
+  const unknown = nothingFound && !lookingUpSplit && !candidates.length && !siteSplit && !!search?.split.ok && !search.split.value
   const skipLabel = mode === 'add' ? (nothingFound ? 'Add to library' : 'Add without online info') : 'Close'
   const applyLabel = mode === 'add' ? 'Add with online info' : 'Apply'
   const split = search?.split
@@ -291,6 +305,7 @@ export function OnlineReview({ mode, title: called, chapters, currentMap, knownM
             <h3 id="review-covers" className="review-head">Covers</h3>
             {!search?.hasKey ? (
               <p className="dialog-note" data-testid="covers-need-key">
+                They come from AniList{knowsVolumes ? ' and your sites' : ''}. A free ComicVine key brings more:{' '}
                 <button type="button" className="link-button" onClick={() => window.mangaShelf.openComicVineSignup()}>get one</button>
                 {' '}and add it in Settings.
               </p>
@@ -332,7 +347,9 @@ export function OnlineReview({ mode, title: called, chapters, currentMap, knownM
 
           <section className="review-section" aria-labelledby="review-split">
             <h3 id="review-split" className="review-head">Chapters per volume</h3>
+            {splitSource === 'site' && siteSplit ? (
               <p className="micro" data-testid="split-source">
+                From <bdi>{shortName(siteSplit.site)}</bdi>: &#8220;{siteSplit.title}&#8221; · {plural(siteSplit.volumeMap.length, 'volume')}, {plural(siteSplit.chapters, 'chapter')}.
               </p>
             ) : split && !split.ok ? (
               <p className="review-warning" role="status" data-testid="split-error">{split.message}</p>
@@ -341,7 +358,8 @@ export function OnlineReview({ mode, title: called, chapters, currentMap, knownM
                 From Wikipedia: &#8220;{splitFound.source}&#8221; · {plural(splitFound.volumeMap.length, 'volume')}, {plural(sum(splitFound.volumeMap), 'chapter')}.
                 {' '}Your folder has {plural(wholeChapters, 'chapter')}.
               </p>
-            ) : lookingUpSplit ? (
+            ) : lookingUpSplit && knowsVolumes ? (
+              <p className="dialog-note" role="status" data-testid="split-missing">Asking your sites for a volume list&#8230;</p>
             ) : (
               <p className="dialog-note" data-testid="split-missing">No chapter list was found. You can type one below.</p>
             )}

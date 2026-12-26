@@ -8,9 +8,9 @@
 import { comicKindIn, kindFromWords, type WorkKind } from '../../shared/kinds'
 import { bySiteClock, latestTimes } from '../../shared/release-time'
 import type { SourceMangaSummary } from '../../shared/sources'
-import { isGenre, isState } from './about-work'
+import { genresAmong, isGenre } from './about-work'
 import { byTag, firstBelow, firstText, parseHtml, type HtmlElement } from './html-tree'
-import { CHAPTER_WORD, chapterNumber, decoded, isClosed, linkPattern, resolveUrl } from './structure'
+import { CHAPTER_WORD, chapterNumber, decoded, isCalledChapter, isClosed, linkPattern, resolveUrl, titleFromUrl } from './structure'
 
 export type CardSays = Pick<SourceMangaSummary, 'kind' | 'genres' | 'adult' | 'latestAt' | 'latestBy' | 'sold'> & {
   latestChapter?: string
@@ -103,26 +103,45 @@ function kindOnBadge(words: string): WorkKind | null {
   return kind === 'manga' && !/japan|ياباني/i.test(words) ? null : kind
 }
 
+/** "Type: Manga" in a line of its own is said of this work. */
+const kindInLine = (words: string): WorkKind | null => { const said = /^(?:type|النوع)\s*[:：]\s*(\S.*)$/i.exec(words)?.[1]; return said ? kindOfWord(said) : null }
+/** "OEL" is what a comic is called that was made in English. */
+const kindOfWord = (word: string): WorkKind | null => (/^(?:oel|comics?|كوميك)$/i.test(word.trim()) ? 'comic' : KIND_ALONE.test(word) ? (kindFromWords(word) === 'novel' ? 'novel' : comicKindIn(word)) : null)
+
 const isGenreBox = (element: HtmlElement): boolean => /(?:^|[\s_-])genres?(?:$|[\s_-])/i.test(element.attrs.class ?? '')
 const USUAL_GENRE = /^(?:action|adventure|comedy|drama|fantasy|romance|horror|mystery|psychological|supernatural|shounen|shoujo|seinen|josei|sports?|school life|slice of life|sci-fi|historical|martial arts|tragedy|thriller|[أا]كشن|مغامر(?:ة|ات)|كوميدي|دراما|خيال(?: علمي)?|فا?نتازيا|روما?نسي[ةه]?|رعب|غموض|نفسي|خارق للطبيعة|شونين|شوجو|سينين|جوسي|رياض[ةي]|حياة مدرسية|شريحة من الحياة|تاريخي|فنون قتالية|مأساوي|[إا]ثارة)$/i
+/** "أكشن, دراما, تاريخي": a line of nothing but genres, in a box that does not say so. */
 const isGenreLine = (element: HtmlElement): boolean => {
-  const words = firstText(element, ENOUGH).split(/[,،]/).map((word) => word.trim())
+  const words = firstText(element, ENOUGH).split(/[,،]/).map((word) => word.trim()).filter(Boolean)
   return words.length > 1 && words.filter((word) => USUAL_GENRE.test(word)).length * 2 >= words.length
 }
 
-/** Its genres, as links to them, or as the words in a box that is called so. */
-function genresOn(card: HtmlElement): string[] {
-  const links = within(card).filter(isGenre)
-  const box = links.length ? null : firstBelow(card, isGenreBox) ?? within(card).find((element) => !element.children.some((child) => typeof child !== 'string') && isGenreLine(element)) ?? null
-  const words = links.length ? links.map((link) => firstText(link, ENOUGH)) : box ? firstText(firstBelow(box, (element) => /summary-content/.test(element.attrs.class ?? '')) ?? box, 1000).split(/[,،·•|/]/) : []
-  return [...new Set(words.map((word) => word.replace(/^[#\s]+/, '').trim()))].filter((word) => word.length > 1 && word.length < 30 && !isState(word)).slice(0, MOST_GENRES)
+/** "Tag(s): Action, Drama", and the word alone, in a box that is called so. */
+const GENRE_LABEL = /^(?:genres?|tags?|categories|(?:ال)?تصنيف(?:ات)?)(?:\(s\))?(?:\s*[:：]\s*|\s+(?=\S)|$)/i
+/** A line that begins with the label, in its own words or in those of its first element: no other text of it is looked at. */
+const isGenreRow = ({ children }: HtmlElement): boolean => {
+  const first = children.slice(0, 3).map((child) => (typeof child === 'string' ? child : child.children.find((words) => typeof words === 'string') ?? '')).find((words): words is string => typeof words === 'string' && words.trim() !== '')
+  const label = first && GENRE_LABEL.exec(first.trim())?.[0]
+  return !!label && /[:：]/.test(label) && (children.length > 1 || label.length < first.trim().length)
+}
+/** The words of a box, without the label over them. */
+function genresIn(box: HtmlElement): string[] {
+  const words = firstText(firstBelow(box, (element) => /summary-content/.test(element.attrs.class ?? '')) ?? box, 1000)
+  return words.replace(GENRE_LABEL, (label) => (isGenreBox(box) || /[:：]/.test(label) ? '' : label)).split(/[,،·•|/]/)
+}
+
+/** Its genres, as links to them, or as the words in a box or behind a label that says so. */
+function genresOn(card: HtmlElement, pageUrl: string): string[] {
+  const all = within(card)
+  const links = all.filter(isGenre)
+  const box = links.length ? null : firstBelow(card, isGenreBox) ?? all.find((element) => !element.children.some((child) => typeof child !== 'string') && isGenreLine(element)) ?? all.findLast(isGenreRow) ?? null
+  return genresAmong(links.length ? links.map((link) => firstText(link, ENOUGH)) : box ? genresIn(box) : [], pageUrl, MOST_GENRES)
 }
 
 const ADULT = /^(?:\+\s?18|18\s?\+|adults?(?: only| content)?|nsfw|للكبار(?: فقط)?|(?:محتوى )?للبالغين|بالغين)$/i
-const isAdultMark = (element: HtmlElement): boolean => {
-  const name = element.attrs.class ?? ''
-  return (/badge/i.test(name) && /(?:^|\s)adult(?=\s|$)/i.test(name)) || ADULT.test(firstText(element, LONGEST_BADGE))
-}
+/** A picture can say it only when it is pointed at. */
+const isAdultMark = ({ attrs: { class: name = '', title = '', 'aria-label': label = '', 'data-tip': tip = title } }: HtmlElement): boolean =>
+  (/badge/i.test(name) && /(?:^|\s)adult(?=\s|$)/i.test(name)) || [tip, label].some((said) => ADULT.test(said.trim()))
 
 /** "301,334" or "1.2M" beside the picture of an eye. */
 function viewsOn(card: HtmlElement): number | null {
@@ -142,8 +161,24 @@ function isSold({ link }: Row, card: HtmlElement, rows: readonly Row[]): boolean
   return isClosed(box) || firstBelow(box, isClosed) !== null
 }
 
+/** The newest chapter can stand behind an open book: "\u{1F4D6} 420". */
 const BOOK = /^\u{1F4D6}\s*(?=\d)/u
 const CHAPTER_ALONE = new RegExp(`^(?:${CHAPTER_WORD.source}[^\\d]{0,8}|${BOOK.source})\\d+(?:[.,]\\d+)?$`, 'iu')
+
+/** "Miracle 165", "# 110", "S2- Episode 72": a few words that count. */
+const COUNTS = /^(?:s\d+\s*-\s*)?(?:\p{L}[\p{L}\s.'’-]{0,24}?)?\s*#?\s*\d{1,4}(?:\.\d{1,2})?$/iu
+const lettersOf = (words: string): string => words.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '')
+
+/** One link around the name, the newest chapter and its time, and it leads to that chapter: what counts in it is the chapter. The name of a work can end in a number too. */
+function wholeCards(card: HtmlElement, work: URL, pageUrl: string): Row[] {
+  const names = new Set([titleFromUrl(work.href), ...within(card).flatMap(({ attrs }) => attrs.alt ?? [])].map((name) => lettersOf(name.replace(/ cover$/i, ''))))
+  return within(card).filter(({ tag }) => tag === 'a').flatMap((link): Row[] => {
+    const url = resolveUrl(link.attrs.href, pageUrl)
+    if (!url || !(CHAPTER_WORD.test(decoded(url.pathname)) || isCalledChapter(link))) return []
+    const words = within(link).filter((element) => element.children.every((child) => typeof child === 'string')).map((element) => firstText(element, 60)).find((said) => COUNTS.test(said) && !names.has(lettersOf(said)))
+    return words ? [{ link, address: url.href, number: chapterNumber(words, url, work), words }] : []
+  })
+}
 
 /** The links to chapters. A chapter that is sold can lead nowhere, and MangaThemesia only names the newest one: then the words alone say what it is. */
 function rowsOf(card: HtmlElement, work: URL, pageUrl: string): Row[] {
@@ -152,23 +187,29 @@ function rowsOf(card: HtmlElement, work: URL, pageUrl: string): Row[] {
     const url = resolveUrl(link.attrs.href, pageUrl)
     if (!url || url.pathname.replace(/\/$/, '') === own) return []
     const words = firstText(link, ENOUGH)
-    const isChapter = CHAPTER_WORD.test(words) || CHAPTER_WORD.test(decoded(url.pathname)) || url.pathname.startsWith(`${own}/`)
+    const isChapter = CHAPTER_WORD.test(words) || CHAPTER_WORD.test(decoded(url.pathname)) || url.pathname.startsWith(`${own}/`) || /^#\s*\d/.test(words) || isCalledChapter(link)
     if (!isChapter || isGenre(link)) return []
     const number = chapterNumber(words, url, work)
     return [{ link, address: url.href === pageUrl ? words : url.href, number, words }]
   })
-  return links.length ? links : within(card).filter((element) => isSmall(element) && CHAPTER_ALONE.test(firstText(element, 40)))
+  if (links.length) return links
+  const whole = wholeCards(card, work, pageUrl)
+  return whole.length ? whole : within(card).filter((element) => isSmall(element) && CHAPTER_ALONE.test(firstText(element, 40)))
     .map((link) => ({ link, words: firstText(link, 40).replace(BOOK, '') })).map(({ link, words }) => ({ link, address: words, number: chapterNumber(words, work, work), words }))
 }
 
-/** The time in a row: the exact one where an element has it, else its words. */
+/** The time in a row, the one that leaves the least open: an element can have the moment itself, and the box around it only shows its day ("2026-12-25 20:26:56 94"). */
 function timesIn(box: HtmlElement, { now, zone }: SiteClock): ReturnType<typeof latestTimes> | null {
   const elements = [box, ...within(box, 60)].filter(isSmall)
+  let surest: { times: ReturnType<typeof latestTimes>; open: number } | null = null
   for (const words of [...elements.flatMap(({ attrs }) => attrs.datetime ?? []), ...elements.map((element) => firstText(element, 60))]) {
     const times = latestTimes(bySiteClock(words, zone), now)
-    if (times.latestAt !== undefined) return times
+    if (times.latestAt === undefined) continue
+    const open = (times.latestBy ?? times.latestAt) - times.latestAt
+    if (!surest || open < surest.open) surest = { times, open }
+    if (!open) break
   }
-  return null
+  return surest?.times ?? null
 }
 
 /**
@@ -198,15 +239,17 @@ function newestOn(card: HtmlElement, work: URL, pageUrl: string, clock: SiteCloc
 }
 
 function readCard(card: HtmlElement, work: URL, pageUrl: string, clock: SiteClock): CardSays {
-  const genres = genresOn(card)
+  const genres = genresOn(card, pageUrl)
   // "Light Novel" among the genres is what a manga was made of.
   const inGenres = new Set(within(card).filter((element) => isGenre(element) || isGenreBox(element)).flatMap((box) => [box, ...within(box)]))
   const small = within(card).filter((element) => !inGenres.has(element) && !/^h[1-6]$/.test(element.tag) && isSmall(element))
   // "type Manhwa": MangaThemesia draws a flag and leaves the words to the name of the class.
-  const kind = small.map((element) => kindOnBadge(firstText(element, LONGEST_BADGE + 1)) ?? kindOnBadge(/(?:^|\s)type\s+(\p{L}+)(?=\s|$)/iu.exec(element.attrs.class ?? '')?.[1] ?? '')).find(Boolean) ?? comicKindIn(genres.join(', '))
+  const words = small.map((element) => firstText(element, LONGEST_BADGE + 1))
+  const kind = words.map(kindInLine).find(Boolean)
+    ?? small.map((element, index) => kindOnBadge(words[index]) ?? kindOnBadge(/(?:^|\s)type\s+(\p{L}+)(?=\s|$)/iu.exec(element.attrs.class ?? '')?.[1] ?? '')).find(Boolean) ?? comicKindIn(genres.join(', '))
   const views = viewsOn(card)
   return {
-    ...(kind ? { kind } : {}), ...(genres.length ? { genres } : {}), ...(small.some(isAdultMark) ? { adult: true as const } : {}), ...(views !== null ? { views } : {}),
+    ...(kind ? { kind } : {}), ...(genres.length ? { genres } : {}), ...(words.some((said) => ADULT.test(said)) || within(card).some(isAdultMark) ? { adult: true as const } : {}), ...(views !== null ? { views } : {}),
     ...newestOn(card, work, pageUrl, clock), ...(firstBelow(card, isClosed) ? { sold: true as const } : {})
   }
 }

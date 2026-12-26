@@ -1,7 +1,7 @@
 /**
- * connector of its own): the works of a list with the chapters that are still sold, every chapter of a work where the
- * page itself shows 25, and the pages of a chapter with their sizes. Their API is closed to programs in robots.txt
- * (`Disallow: /api/`) and is not asked: the ordinary pages say all of it.
+ * What the pages of sites built with VComics say in their own data: the works of a list with the chapters that are
+ * still sold, every chapter of a work where the page itself shows 25, and the pages of a chapter with their sizes.
+ * Their API is closed to programs in robots.txt (`Disallow: /api/`) and is not asked: the ordinary pages say all of it.
  */
 import { comicKindIn, type WorkKind } from '../../shared/kinds'
 import { latestTimes } from '../../shared/release-time'
@@ -31,6 +31,11 @@ export interface ToldChapter {
   sizes: ReturnType<typeof statedSize>[]
   /** Sold, or only for some. */
   locked: boolean
+  number: number | null
+  /** What it is called, as its uploader wrote it. */
+  name: string
+  /** It is the chapter of a novel: its text in HTML, null where the data has none. */
+  novel?: { html: string | null }
 }
 
 const isObject = (value: unknown): value is Json => typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -40,6 +45,9 @@ const numberOf = (value: unknown): number | null => (typeof value === 'number' &
 const picture = (value: unknown): string | null => { const url = text(value); return isRealImageUrl(url) ? url : null }
 const isOpen = (chapter: Json): boolean => chapter.isLocked !== true && chapter.isAccessible !== false
 const namesIn = (list: unknown): string[] => [...new Set(objects(list).map(({ name }) => text(name)).filter(Boolean))]
+
+/** Is it a novel? The mark the site's own reader goes by; the type is a choice of the uploader and is wrong now and then. */
+export const isNovelMark = (novel: unknown, type: unknown): boolean => (typeof novel === 'boolean' ? novel : type === 'NOVEL')
 
 /** The mark a reader of the site goes by says whether it is a novel; what kind of comic it is, its uploader chose. */
 function kindOf(work: Json): { kind?: WorkKind } {
@@ -71,13 +79,31 @@ function listed(work: Json, now: number): ListedWork {
 
 const worksIn = (data: string, name: string): Json[] => valuesOf(data, name).flatMap(objects).filter((work) => text(work.slug) !== '' && text(work.postTitle ?? work.title) !== '')
 
-/** The works of its catalog in the order of the page, or on its start page the ones with the newest chapters. Null for a page that has no such list in its data. */
-export function vcomicsList(html: string, now: number): ListedWork[] | null {
+/** The works of its catalog in the order of the page. Null for another page. */
+export function vcomicsCatalog(html: string, now: number): ListedWork[] | null {
   const data = routerData(html)
-  if (!data) return null
-  const catalog = worksIn(data, 'initialPosts')
-  const works = catalog.length ? catalog : [...worksIn(data, 'latestMangaPosts'), ...worksIn(data, 'latestNovelPosts')]
+  const works = data ? worksIn(data, 'initialPosts') : []
   return works.length ? works.map((work) => listed(work, now)) : null
+}
+
+/** The same, or on its start page the ones with the newest chapters. Null for a page that has no such list in its data. */
+export function vcomicsList(html: string, now: number): ListedWork[] | null {
+  const catalog = vcomicsCatalog(html, now)
+  const data = catalog ? null : routerData(html)
+  const works = data ? byUpload(worksIn(data, 'latestMangaPosts'), worksIn(data, 'latestNovelPosts')) : []
+  return catalog ?? (works.length ? works.map((work) => listed(work, now)) : null)
+}
+
+/** When something of a work was put up last, sold chapters as well. */
+const lastUpload = (work: Json): number => Math.max(0, ...objects(work.chapters).map(({ createdAt }) => Date.parse(text(createdAt)) || 0))
+/** Its comics and its novels in one list, the last upload first. Both stand in that order already. */
+function byUpload(comics: Json[], novels: Json[]): Json[] {
+  const all: Json[] = [], rest = [...novels]
+  for (const work of comics) {
+    while (rest.length && lastUpload(rest[0]) > lastUpload(work)) all.push(rest.shift()!)
+    all.push(work)
+  }
+  return [...all, ...rest]
 }
 
 /** Which page of its list this is, as it says itself: it need not be the one that was asked for. Null where it says nothing. */
@@ -134,12 +160,18 @@ export function vcomicsWork(html: string, workUrl: string): ToldWork | null {
   }
 }
 
-/** The page of a chapter: its pictures in their order. */
+/** The page of a chapter: its pictures in their order, or the text of a novel. */
 export function vcomicsChapter(html: string): ToldChapter | null {
   const data = routerData(html)
   const chapter = data ? valuesOf(data, 'chapter').filter(isObject).find((said) => Array.isArray(said.publicImages) || typeof said.isLocked === 'boolean') : undefined
   if (!chapter) return null
   const pages = objects(chapter.publicImages).map((page, index) => ({ url: picture(page.url), order: numberOf(page.order) ?? index, page }))
     .filter((entry): entry is typeof entry & { url: string } => entry.url !== null).sort((a, b) => a.order - b.order)
-  return { images: pages.map(({ url }) => url), sizes: pages.map(({ page }) => statedSize(String(page.width), String(page.height))), locked: !isOpen(chapter) }
+  const novel = isNovelMark(chapter.isNovel, chapter.seriesType)
+  return {
+    images: pages.map(({ url }) => url), sizes: pages.map(({ page }) => statedSize(String(page.width), String(page.height))), number: numberOf(chapter.number), name: text(chapter.title),
+    // Some texts are handed out only to somebody who signed in and may read them.
+    locked: !isOpen(chapter) || (novel && chapter.requiresProtectedFetch === true),
+    ...(novel ? { novel: { html: typeof chapter.publicContentHtml === 'string' && chapter.publicContentHtml ? chapter.publicContentHtml : null } } : {})
+  }
 }

@@ -11,14 +11,17 @@ const chapters = (...numbers: number[]): SourceChapter[] => numbers.map((number)
 const place = (name: string, language: string, ...has: NonNullable<KnownPlace['has']>): KnownPlace =>
   ({ sourceId: `custom:${name}`, url: `https://${name}/`, language, has, count: has.reduce<number>((sum, span) => sum + (typeof span === 'number' ? 1 : span[1] - span[0] + 1), 0), at: 1 })
 const names = (places: readonly KnownPlace[]): string => places.map(({ sourceId }) => sourceId.replace('custom:', '')).join()
-/** What real sites have of one work: an Arabic one from the middle on, another with scraps of the beginning, and three English ones with everything. */
-const others = [place('tik', 'ar', [1, 1], [116, 272]), place('pill', 'en', [1, 291]), place('weeb', 'en', [1, 291]), place('read', 'en', [1, 291])]
+/** What some sites have of one work: an Arabic one from the middle on, another with scraps of the beginning, and three English ones with everything. */
+const others = [place('thistle', 'ar', [1, 1], [116, 272]), place('marble', 'en', [1, 291]), place('northwind', 'en', [1, 291]), place('poplar', 'en', [1, 291])]
+const noteOf = (line: ReturnType<typeof lineOf>, places: readonly KnownPlace[]) => missingNote({ line, site: 'hazelwood', language: 'ar', others: places, nameOf: ({ sourceId }) => sourceId.replace('custom:', '') })
 
 describe('what is missing here', () => {
   const late = lineOf(chapters(...range(127, 291)), { last: 291 }), early = lineOf(chapters(...range(1, 78)), { last: 327 })
   it('is said with the sites that have it, in one language', () => {
+    expect(noteOf(late, others)).toMatchObject({ title: 'Chapters 1 to 126 are not on hazelwood', small: 'In English they are on marble, northwind and poplar' })
     expect(noteOf(late, [...others, place('team', 'ar', [1, 291])])).toMatchObject({ small: 'They are on team' })
-    expect(noteOf(early, [place('weeb', 'en', [1, 327])])).toMatchObject({ title: 'After 78 it goes on in English', small: 'weeb' })
+    expect(noteOf(early, [place('northwind', 'en', [1, 327])])).toMatchObject({ title: 'After 78 it goes on in English', small: 'northwind' })
+    expect(noteOf(lineOf(chapters(...range(1, 83), ...range(85, 100)), { last: 100 }), [place('northwind', 'en', [1, 100])])?.title).toBe('Chapter 84 is not on hazelwood')
   })
   it('is not said when nobody has it, or nothing is missing', () => {
     expect(noteOf(late, [others[0]])).toBeNull()
@@ -26,8 +29,8 @@ describe('what is missing here', () => {
   })
   it('leads to who has most of it, and to who has a few only when nobody has more', () => {
     const wish = { language: 'ar', next: 127 }
-    expect(names(placesWith(others, range(1, 126), wish))).toBe('pill,weeb,read')
-    expect(names(placesWith([others[0]], range(1, 126), wish))).toBe('tik')
+    expect(names(placesWith(others, range(1, 126), wish))).toBe('marble,northwind,poplar')
+    expect(names(placesWith([others[0]], range(1, 126), wish))).toBe('thistle')
     expect(placesWith(others, range(292, 300), wish)).toEqual([])
     expect(placesWith(others, [], wish)).toEqual([])
   })
@@ -44,6 +47,8 @@ describe('the other words', () => {
     expect(placeWords(line, null, null)).toBe('You are here')
   })
   it('of a silent site it is said why, and what can be read all the same', () => {
+    expect([null, 'away', 'offline', 'not-found', 'refused', 'moved', 'closed'].map((code) => silentWords('hazelwood', code, ''))).toEqual([
+      'hazelwood has not answered yet.', 'No connection.', 'hazelwood does not answer right now.', 'hazelwood has no page for this work any more.', 'hazelwood keeps Manga Shelf out.', 'hazelwood has another address now.', 'hazelwood has closed.'
     ])
     const line = lineOf(chapters(...range(1, 9)), { last: 9 }), here = (...numbers: number[]) => hereWords(line, (url) => numbers.some((number) => url === `https://a.test/${number}`))
     expect([here(), here(4), here(4, 5, 6), here(1, 5, 9)]).toEqual([null, 'Chapter 4 is on this PC.', 'Chapters 4 to 6 are on this PC.', '3 chapters are on this PC.'])

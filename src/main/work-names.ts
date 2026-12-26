@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import { join } from 'node:path'
+import { inArabicLetters } from '../shared/arabic-letters'
 import { difference, isSameWord, latinWords, soundsLike, withWords, wordByWord, type WordOfName } from '../shared/name-spelling'
 import { isMeant, isOrdinaryWord } from '../shared/ordinary-words'
 import { says, speller, spellingsOf, type Named, type Spelling } from '../shared/respell'
@@ -77,7 +78,7 @@ function chapters(value: unknown): string[] {
 function bookIn(raw: unknown): Book {
   const saved = (raw ?? {}) as { names?: unknown; teller?: unknown }
   const kept = new Map((Array.isArray(saved.names) ? saved.names : []).map((entry: Partial<SavedName> | null) => [entry?.name, entry]))
-  const ways = (list: unknown): string[] => (Array.isArray(list) ? list.filter((way) => cleanLine(way) === way && way.length <= 60).slice(-WAYS_KEPT) : [])
+  const ways = (list: unknown): string[] => (Array.isArray(list) ? list.filter((way) => cleanLine(way) === way && way.length <= 60).map(inArabicLetters).slice(-WAYS_KEPT) : [])
   const count = (value: unknown): number => (Number.isSafeInteger(value) && Number(value) > 0 ? Number(value) : 0)
   const names = readNames(saved.names, NAMES_KEPT).map((entry): SavedName => {
     const { from, more, was, also, times, last } = kept.get(entry.name) ?? {}

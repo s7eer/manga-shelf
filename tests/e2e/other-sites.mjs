@@ -4,7 +4,8 @@ import { createServer } from 'node:http'
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { drawPng } from './fixtures.mjs'
-import { chooseSite, launchApp, openSheet, openSiteWork, READY_SITES, ROOT, shot } from './harness.mjs'
+import { chooseSite, launchApp, openSheet, openSiteWork, ROOT, shot } from './harness.mjs'
+import { NORTHWIND } from './made-up-sites.mjs'
 
 const ok = (value, label) => { console.log(`${value ? 'PASS' : 'FAIL'}  ${label}`); if (!value) process.exitCode = 1 }
 const nap = (ms) => new Promise((done) => setTimeout(done, ms))
@@ -29,7 +30,8 @@ const asked = []
 /** The connection is gone: nobody is asked, and nobody answers. */
 let gone = false
 const server = createServer((request, response) => {
-  if (gone) return request.socket.destroy()
+  // Northwind never answers.
+  if (gone || request.url.startsWith('/@northwind.example')) return request.socket.destroy()
   const url = new URL(request.url, 'https://fake-site.com')
   asked.push(url.pathname + url.search)
   const html = (body) => { response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); response.end(`<!doctype html><html><head><title>Fake</title></head><body>${body}</body></html>`) }
@@ -71,8 +73,7 @@ await new Promise((done) => server.listen(0, '127.0.0.1', done))
 const site = (id, name, family, find) => ({ id: `custom:${id}`, name, baseUrl: `https://${id}`, language: 'en', recipe: { render: [], works: `${family}/*`, list: `/${family === 'comic' ? '' : 'manga/'}?page={n}`, search: `/${find}?q={q}` } })
 writeFileSync(resolve(USER_DATA, 'sites.json'), JSON.stringify({
   version: 1, sites: [site('fake-site.com', 'First Site', 'comic', 'search'), site('second-fake-site.com', 'Second Site', 'manga', 'find'),
-    { id: 'custom:old-fake-site.com', name: 'Old Site', baseUrl: 'https://old-fake-site.com', language: 'en', recipe: { render: [], works: 'tale/*', list: '/tales?page={n}', search: null } }],
-  hidden: READY_SITES
+    { id: 'custom:old-fake-site.com', name: 'Old Site', baseUrl: 'https://old-fake-site.com', language: 'en', recipe: { render: [], works: 'tale/*', list: '/tales?page={n}', search: null } }, NORTHWIND]
 }))
 const env = { MANGA_SHELF_FAKE_SITE: `http://127.0.0.1:${server.address().port}`, MANGA_SHELF_SOURCES_OFF: '1', MANGA_SHELF_SOURCES_MIN_INTERVAL_MS: '0', MANGA_SHELF_SOURCES_BACKOFF_MS: '0', MANGA_SHELF_WATCH: 'off' }
 
@@ -157,6 +158,7 @@ const search = async (query) => {
   await page.waitForSelector('[data-testid=found-status][data-done]', { timeout: 20000 })
 }
 await search('nowhere to be found')
+ok(await words('#sources-title') === 'No site has it' && /Northwind.* did not$/.test(await words('[data-testid=found-status]')) && /^Ask .*Northwind.* again$/.test(await words('[data-testid=search-again]')), `with some sites silent, that is said: ${await words('[data-testid=found-status]')}`)
 await shot(page, 'other-sites-5-some-silent')
 gone = true
 await search('salt garden')

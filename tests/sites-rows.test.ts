@@ -60,6 +60,14 @@ describe('the sheet of sites', () => {
       expect(plan.rows.every((row) => row.length <= plan.columns)).toBe(true)
     }
   })
+  it('has large slices for a few, and is only as wide as they need', () => {
+    for (const count of [1, 2, 4]) expect(planSheet(sites(0, count, 0), { wide: 1450, high: 850 })).toMatchObject({ columns: count + 1, slice: 138, tall: 190, low: false })
+    expect(said(planSheet(sites(1, 2, 0), { wide: 1450, high: 850 }))).toEqual(['[ar0,[en0,en1'])
+    expect(planSheet(sites(0, 6, 0), { wide: 1450, high: 850 })).toMatchObject({ columns: 7, slice: 72, tall: 104 })
+    // Where they have no room they are like the others.
+    expect(planSheet(sites(0, 4, 0), { wide: 600, high: 850 })).toMatchObject({ columns: 5, slice: 72 })
+    expect(planSheet(sites(0, 2, 0), { wide: 1450, high: 160 }).slice).toBe(72)
+  })
   it('gets lower slices with more sites and in a low window, and wider lines before that', () => {
     expect(planSheet(sites(20, 14, 2), { wide: 1450, high: 850 })).toMatchObject({ columns: 14, tall: 88 })
     expect(planSheet(sites(8, 5, 1), { wide: 560, high: 420 })).toMatchObject({ columns: 6, low: true })
@@ -68,22 +76,33 @@ describe('the sheet of sites', () => {
 
 describe('what a strip says', () => {
   const NOW = Date.UTC(2026, 11, 24, 20), HOUR = 3_600_000
+  const facts: StripFacts = { now: NOW, alone: false, offline: false, nameOf: (id) => id.toUpperCase(), isMixed: (id) => id === 'lotus', saved: new Set(['https://site/w/c12']), opening: null }
+  const work = (more: Partial<FeedWork> = {}): FeedWork => ({ id: 'a', title: 'A work', thumbnail: null, places: [{ sourceId: 'hazelwood', url: 'https://site/a', language: 'ar', latestChapter: 'الفصل 31.5' }], latestChapter: 'الفصل 31.5', latestAt: NOW - 2 * HOUR, fame: 3, known: true, ...more })
   const lines = (strip: { lines?: readonly { text: string; mark?: string }[] }): string => (strip.lines ?? []).map(({ text, mark }) => (mark ? `${mark}: ${text}` : text)).join(' / ')
   it('names the site of a work, the time where only one site is shown, and both in the first row', () => {
+    expect(wallStrip(work(), facts)).toMatchObject({ name: 'A work', number: '31.5', cover: null, lines: [{ text: 'HAZELWOOD' }] })
     expect(lines(wallStrip(work(), { ...facts, alone: true }))).toBe('2 h')
+    expect(lines(wallStrip(work(), facts, { when: true }))).toBe('2 h, HAZELWOOD')
     // A site that names no time: nothing is made up.
     expect(lines(wallStrip(work({ latestAt: undefined }), { ...facts, alone: true }))).toBe('')
   })
   it('calls a novel one where comics stand beside it, and says where the reader is', () => {
+    const places: FeedWork['places'] = [{ sourceId: 'lotus', url: 'https://site/n', language: 'ar', latestChapter: null }]
+    expect(lines(wallStrip(work({ kind: 'novel', places }), facts))).toBe('Novel, LOTUS')
+    expect(lines(wallStrip(work({ kind: 'novel' }), facts))).toBe('HAZELWOOD')
     expect(lines(wallStrip(work(), facts, { at: '12' }))).toBe('here: You are at 12')
+    expect(lines(wallStrip(work(), facts, { at: '12', when: true }))).toBe('here: You are at 12 / 2 h, HAZELWOOD')
   })
   it('has no number where none is known', () => {
     expect(wallStrip(work({ latestChapter: null }), facts).number).toBeNull()
     expect(wallStrip(work({ latestChapter: 'Oneshot' }), facts).number).toBeNull()
   })
   const next = { step: 'resume', page: 4, pageCount: 16, chapter: { key: 'c', number: 12, label: 'Chapter 12', file: 'https://site/w/c12', pageCount: 16 } } as unknown as NextUp
+  const own = (more: Partial<OwnWork> = {}): OwnWork => ({ url: 'https://site/w', sourceId: 'hazelwood', title: 'Mine', thumbnail: null, kind: 'manga', series: null, next, at: '12', news: null, ...more })
   it('counts what is new to the reader, with their own place beside it', () => {
     const news = { chapters: [{}, {}] as never, number: '14', time: NOW - 26 * HOUR }
+    expect(ownStrip(own({ news }), facts, null)).toMatchObject({ number: '14', lines: [{ text: '2 new, you are at 12', mark: 'new' }, { text: '1 day, HAZELWOOD' }] })
+    expect(ownStrip(own(), facts, null)).toMatchObject({ number: '12', lines: [{ text: 'Page 4 of 16', mark: 'here' }, { text: 'HAZELWOOD' }] })
     expect(lines(ownStrip(own(), { ...facts, opening: 'https://site/w' }, null))).toBe('Opening')
   })
   it('keeps its colour without a connection only where the chapter is on this computer', () => {
@@ -104,6 +123,8 @@ describe('what is kept', () => {
   })
   it('is the choice, and a broken one begins anew', () => {
     expect(readChoice()).toEqual(EVERYTHING)
+    keepChoice({ order: 'popular', kind: 'manhwa', language: 'ar', sites: ['hazelwood'] })
+    expect(readChoice()).toEqual({ order: 'popular', kind: 'manhwa', language: 'ar', sites: ['hazelwood'] })
     for (const broken of ['{', 'null', '7', '{"kind":"song","language":"fr","sites":"all"}']) { kept.set('manga-shelf:sites-choice', broken); expect(readChoice()).toEqual(EVERYTHING) }
   })
   it('is when the last visit ended: a short way out does not end it', async () => {

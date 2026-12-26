@@ -123,7 +123,6 @@ export function FollowingStrip() {
     return counts
   }, [news])
   if (followed.length === 0) return null
-  const sourceNameOf = (id: string): string => sourceName(sources, id)
   const overflow = shown.length > columns
   const visible = expanded || !overflow ? shown : shown.slice(0, columns)
   return (
@@ -146,7 +145,7 @@ export function FollowingStrip() {
       </div>
       <ul className="following-row" id="following-row" ref={gridRef}>
         {visible.map((work) => (
-          <FollowingCard key={work.url} work={work} sourceName={sourceNameOf(work.sourceId)} fresh={waiting.get(work.url) ?? 0} />
+          <FollowingCard key={work.url} work={work} sourceName={sourceName(sources, work.sourceId, work.url)} fresh={waiting.get(work.url) ?? 0} />
         ))}
       </ul>
     </section>

@@ -289,5 +289,6 @@ export function useWebPageSizes(images: string[] | null, turns = true): WebPageS
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [certain, tick])
 
-  return { tick, asked: answered === images || store.isKnown || !hasBackend(), sides: store.sides, sizeOf, certain, wide, learn, load, drawn, prefetch }
+  // A strip has its pictures itself: once a chapter has turned into one, there is nothing to ask for here.
+  return { tick, asked: !images || answered === images || store.isKnown || !hasBackend(), sides: store.sides, sizeOf, certain, wide, learn, load, drawn, prefetch }
 }

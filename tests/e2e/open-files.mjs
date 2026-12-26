@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import electronPath from 'electron'
 import { cleanEnv, launchApp, QUIET, ROOT, shot } from './harness.mjs'
+import { HAZELWOOD } from './made-up-sites.mjs'
 import { drawPng, makePng, makeZip } from './fixtures.mjs'
 import { makePlain7z, makeRar5 } from '../fixtures/archives.ts'
 import { epubFiles, story, storyArabic } from '../fixtures/books.ts'
@@ -54,13 +55,14 @@ function data(series = [], more = {}) {
 /** What a part of this suite wants besides. */
 let besides = {}
 const OWN = {
+  MANGA_SHELF_ANILIST_OFF: '1', MANGA_SHELF_INKWELL_OFF: '1', MANGA_SHELF_SOURCES_OFF: '1', MANGA_SHELF_CALENDAR_OFF: '1', MANGA_SHELF_LOOKUP_FAIL: '1',
   MANGA_SHELF_WATCH: 'off', MANGA_SHELF_FIRST_ROUND_MS: '600000'
 }
 const env = (user) => cleanEnv({ MANGA_SHELF_USER_DATA: user, ...OWN, ...besides, ELECTRON_RENDERER_URL: '' })
 const running = new Set()
 /** Starts the app with these files on its command line. */
 async function open(user, ...files) {
-  const { app, page } = await launchApp({ userData: user, env: { ...OWN, ...besides }, files })
+  const { app, page } = await launchApp({ userData: user, sites: [HAZELWOOD], env: { ...OWN, ...besides }, files })
   running.add(app)
   app.once('close', () => running.delete(app))
   page.on('pageerror', (error) => errors.push(error.message))
@@ -614,12 +616,16 @@ const parts = {
     await single.app.close()
 
     // A chapter that was saved from a site: its folder, or a picture in it.
+    const url = 'https://hazelwood.example/manga/silver-road/'
     const saved = at('Saved', 'Silver Road', 'Chapter 5')
     for (let n = 1; n <= 6; n++) put(join(saved, `00${n}.png`), makePng(400, 600, BLUE))
+    put(join(saved, '.manga-shelf.json'), JSON.stringify({ version: 1, sourceId: 'hazelwood', workUrl: url, workTitle: 'Silver Road', chapterUrl: `${url}5/`, chapterTitle: 'Chapter 5', pages: Array.from({ length: 6 }, (_, n) => `${url}5/${n + 1}.png`) }))
     const web = {
+      id: 'web', title: 'Silver Road', rootPath: url, volumeMap: null, spreadOffset: false, readingDirection: 'rtl', addedAt: 1, web: { sourceId: 'hazelwood', url, thumbnail: null, shelved: true, checkedAt: Date.now() },
       chapters: [5, 6].map((n) => ({ key: String(n), number: n, label: `Chapter ${n}`, file: `${url}${n}/`, kind: 'images', variants: [], ...(n === 5 ? { absolutePath: saved } : {}) }))
     }
     const user = data([web], { progress: { web: { chapterKey: '5', page: 3, variant: null, updatedAt: 5 } } })
+    writeFileSync(join(user, 'saved-chapters.json'), JSON.stringify({ version: 1, chapters: [{ sourceId: 'hazelwood', workUrl: url, chapterUrl: `${url}5/`, folder: saved, pageCount: 6 }] }))
     const site = await open(user, saved)
     const at34 = await site.page.waitForFunction(() => document.querySelector('#counter')?.textContent === 'Pages 3–4 of 6', null, { timeout: 15000 }).then(() => true, () => false)
     ok(at34 && await site.name() === 'Chapter 5 | Silver Road' && await site.keep.count() === 0, `a chapter saved from a site opens as a chapter of that work: ${await site.name()}, ${await site.counter()}`)

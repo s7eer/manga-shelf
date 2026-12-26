@@ -22,11 +22,13 @@ const isWord = (word: string): boolean => { const letters = lettersOf(word); ret
 const wordsOf = (name: string): string[] => name.split(/[\s_]+/).filter(Boolean)
 const saying = (words: readonly string[]): number => words.filter(isWord).map(lettersOf).join('').length
 
+/** Without the tag of a group in front, years, chapters, and what stands in brackets but is no name: "[Copperline] ون بيس (2018)" is "ون بيس". */
 const bare = (name: string): string[] => wordsOf(name.replace(/_/g, ' ').replace(/^\s*\[[^\]]*\]/, ' ').replace(PLACE_IN_IT, ' ')
   .replace(/\[[^\]]*\]|\([^)]*\)/g, (tag) => { const words = wordsOf(tag.slice(1, -1)); return words.every(isWord) ? ` ${words.join(' ')} ` : ' ' }))
 
 /**
  * The name in Latin letters: "Attack on Titan" of "هجوم العمالقة - Attack on Titan". Null when there is none. A single word
+ * behind an Arabic name is often a site or a team ("ون بيس Hazelwood"), unless it sounds like the name ("برسيرك | Berserk").
  */
 export function latinPart(name: string): string | null {
   if (!hasOtherLetters(name)) return saying(wordsOf(name)) >= 2 ? name : null
@@ -44,6 +46,7 @@ export function latinPart(name: string): string | null {
   return isName ? found : null
 }
 
+/** The words of a name in other letters that are the name, to search by: "مانجا ون بيس Hazelwood" is "ون بيس". One in Latin letters stays as it is. */
 export function searchWords(name: string): string {
   if (!hasOtherLetters(name)) return name
   const signs = latinPart(name) ? 0 : 2

@@ -24,8 +24,10 @@ writeFileSync(join(USER_DATA, 'library.json'), JSON.stringify({
   version: 1, followed: [], bookmarks: {}, readerPrefs: { mode: 'single', fit: 'height', zoom: 1 },
   series: [
     // Called otherwise here than on its site.
+    kept('road', 'My Road', 'hazelwood', road.page, range(1, 30), road.urlOf, { aliases: ['Silver Road'] }),
     kept('way', 'The Long Way', 'custom:third-fake-site.com', quay.page, range(1, 20), quay.urlOf, { aliases: ['silver road'], workKind: { kind: 'novel', from: 'site' } }),
     // Only read once: it stands on no shelf.
+    ((series) => ({ ...series, web: { ...series.web, shelved: false } }))(kept('gate', 'البوابة النحاسية', 'hazelwood', gate.page, range(1, 20), gate.urlOf))
   ],
   progress: { road: at(3, 1), gate: at(2, 1) }, read: { road: ['1', '2'] }
 }))
@@ -163,6 +165,7 @@ try {
   await page.evaluate(() => window.mangaShelf.setWorkName('البوابة النحاسية', 'Hatem', 'حاتم'))
   await goHome(page)
   await page.click('[data-testid=topbar-browse]')
+  await chooseSite(page, 'Hazelwood')
   await openSiteWork(page, 'البوابة النحاسية')
   await page.waitForSelector('[data-testid=names-book]')
   ok((await names()).join() === 'Hatem حاتم', 'a work that stands on no shelf shows its names on its page of the site')

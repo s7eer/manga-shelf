@@ -62,7 +62,7 @@ async function open(works, { at = { chapterKey: '1' }, userData = join(BASE, `us
     const progress = at && works.length ? { [works[0].id]: { page: 1, variant: null, updatedAt: Date.now(), ...at } } : {}
     if (works.length) writeFileSync(join(userData, 'library.json'), JSON.stringify({ version: 1, series: works, progress, read: {}, bookmarks: {}, followed: [], readerPrefs: prefs }))
     writeFileSync(join(userData, 'settings.json'), JSON.stringify({ autoLookupOnline: false, autoUpdate: false }))
-    if (sites.length) writeFileSync(join(userData, 'sites.json'), JSON.stringify({ version: 1, sites, hidden: [] }))
+    if (sites.length) writeFileSync(join(userData, 'sites.json'), JSON.stringify({ version: 1, sites }))
   }
   const { app, page } = await launchApp({ userData, env: { MANGA_SHELF_SOURCES_OFF: '1', MANGA_SHELF_CALENDAR_OFF: '1', ...env } })
   running = app

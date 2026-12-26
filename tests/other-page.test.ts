@@ -5,6 +5,7 @@ import { AddedSiteConnector } from '../src/main/sources/added-site'
 import { SourceService } from '../src/main/sources/service'
 import type { SourceFetcher } from '../src/main/sources/base'
 import type { SiteDefinition } from '../src/shared/sites'
+import { madeUpSite, THEME } from './made-up-site'
 
 const FOR_SALE = `<!doctype html><html><head><title>This domain is for sale</title><meta name="description" content="Buy it now."></head>
   <body><h1>This domain is for sale</h1><p>Buy it now.</p><a href="/offer">Make an offer</a><a href="/privacy">Privacy</a></body></html>`
@@ -15,7 +16,9 @@ const site: SiteDefinition = { id: 'custom:fake-site.com', name: 'Fake Site', ba
 function sites(html: string | ((url: string) => string)): SourceService {
   const fetch: SourceFetcher = async (url) => new Response(typeof html === 'string' ? html : html(url), { headers: { 'content-type': 'text/html; charset=utf-8' } })
   const options = { fetch, minIntervalMs: 0, backoffMs: 0, maxRetries: 0 }
+  return new SourceService({ connectors: [madeUpSite('hazelwood.example', THEME, fetch, { id: 'hazelwood' }), new AddedSiteConnector(site, options)] })
 }
+const WORKS = [['hazelwood', 'https://hazelwood.example/manga/silver-road/'], [site.id, 'https://fake-site.com/comic/silver-road/']]
 
 describe('another page at the address of a site', () => {
   it.each(WORKS)('is no work: %s', async (id, url) => {

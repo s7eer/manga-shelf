@@ -8,7 +8,7 @@ import { createServer } from 'node:http'
 import { join, resolve } from 'node:path'
 import electronPath from 'electron'
 import { makePng, makeZip } from './fixtures.mjs'
-import { cleanEnv, goHome, launchApp, openAddSite, openSeriesSettings, openSettings, QUIET, ROOT, shot, sitesShown, SLOW } from './harness.mjs'
+import { cleanEnv, goHome, launchApp, openSeriesSettings, openSettings, openSites, QUIET, ROOT, shot, sitesShown, SLOW } from './harness.mjs'
 
 const ok = (value, label) => { console.log(`${value ? 'PASS' : 'FAIL'}  ${label}`); if (!value) process.exitCode = 1 }
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms))
@@ -310,15 +310,13 @@ if (!only || only === 5) {
   })
   await new Promise((done) => site.listen(0, '127.0.0.1', done))
   const { app, page } = await launchApp({ userData: userData('site', {}), env: { MANGA_SHELF_FAKE_SITE: `http://127.0.0.1:${site.address().port}`, MANGA_SHELF_SOURCES_OFF: '1', MANGA_SHELF_SOURCES_MIN_INTERVAL_MS: '0', MANGA_SHELF_SOURCES_BACKOFF_MS: '0' } })
-  await page.click('[data-testid=topbar-browse]')
-  await openAddSite(page)
+  await openSites(page)
   await page.fill('[data-testid=site-address]', 'fake-site.com')
   await page.click('[data-testid=site-check]')
-  await page.waitForSelector('[data-testid=site-ready], [data-testid=site-problem]', { timeout: 40000 })
-  await page.fill('[data-testid=site-name]', 'My Site')
+  await page.waitForSelector('[data-testid=site-accept]', { timeout: 40000 })
   hostile = true
   await page.click('[data-testid=site-accept]')
-  await sitesShown(page, 'My Site')
+  await sitesShown(page, 'Fake Site')
   await page.locator('[data-testid=lean-work]').first().waitFor()
   await until(() => page.evaluate(() => [...document.querySelectorAll('.lean img')].some((image) => image.naturalWidth === 200)))
   await sleep(1500)

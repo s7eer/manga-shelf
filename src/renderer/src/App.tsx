@@ -2,13 +2,14 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { useLibrary, hasBackend } from './state/library'
 import { useWebShelfUpdates } from './state/follow-checks'
 import { useSavedDownloads } from './state/saved-downloads'
-import { useSiteMoves } from './state/site-moves'
+import { useListedSites } from './state/site-moves'
 import { useReminderChecks } from './state/reminders'
 import { useWeeklyBackup } from './state/backup'
 import { useEarlierQuestion } from './library/chapter-marks'
 import { useKinds } from './library/useKinds'
 import { isReading, useNav } from './state/nav'
 import { useOpened } from './opened/OpenedFiles'
+import { SitesLeft } from './sites/SitesLeft'
 import { OpenedReader } from './opened/OpenedReader'
 import { clearMotion, DOOR, play, prefersReducedMotion, scrollBehavior } from './state/motion'
 import { goBackTo, isInView } from './state/whole-page'
@@ -40,7 +41,7 @@ function measureNotices(notices: HTMLDivElement | null): (() => void) | undefine
 
 export function App() {
   const {
-    ready, loadError, retryLoad, saveError, retrySave, storageNotice, dismissNotice,
+    ready, loadError, retryLoad, saveError, retrySave, storageNotice, dismissNotice, sitesLeft, dismissSites,
     recovery, startEmptyLibrary, useRecoveryBackup, keepEmptyLibrary, openLibraryFolder,
     downloadMatch, resolveDownloadMatch
   } = useLibrary()
@@ -49,7 +50,7 @@ export function App() {
   const { opening } = useOpened()
   useWebShelfUpdates()
   useSavedDownloads()
-  useSiteMoves()
+  useListedSites()
   useReminderChecks()
   useWeeklyBackup()
   useKinds()
@@ -168,7 +169,7 @@ export function App() {
   else if (opening) view = <p className="boot-status" role="status" aria-live="polite">Opening <bdi dir="ltr">{opening}</bdi>…</p>
   else if (route.name === 'library') view = <LibraryView onAdd={() => setAdding(true)} />
   else if (route.name === 'shelf') view = <SeriesView seriesId={route.seriesId} volumeNumber={route.volume} nextThen={route.next} />
-  else if (route.name === 'sources') view = <SourcesView initialSourceId={route.sourceId} find={route.find} />
+  else if (route.name === 'sources') view = <SourcesView initialSourceId={route.sourceId} find={route.find} openMissing={route.missing} />
   else if (route.name === 'calendar') view = <CalendarView />
   else if (route.name === 'settings') view = (
     <SettingsView section={route.section ?? 'translation'} updates={updates} onSection={(section) => { replace({ name: 'settings', section }); window.scrollTo(0, 0) }} />
@@ -238,7 +239,7 @@ export function App() {
           <OpenedReader>{view}</OpenedReader>
         </section>
       </main>
-      {(saveError || storageNotice || showUpdate) && (
+      {(saveError || storageNotice || sitesLeft || showUpdate) && (
         <div className="app-notices" ref={measureNotices}>
           {showUpdate && <UpdateBanner status={updateStatus} />}
           {saveError && (
@@ -253,6 +254,7 @@ export function App() {
               <button type="button" className="icon-button" aria-label="Dismiss" onClick={dismissNotice}>&#215;</button>
             </div>
           )}
+          {sitesLeft && <SitesLeft why={sitesLeft} onLeave={dismissSites} />}
         </div>
       )}
       <AddDialog open={adding} onOpen={() => setAdding(true)} onClose={() => setAdding(false)} />

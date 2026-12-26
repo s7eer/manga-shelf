@@ -138,10 +138,11 @@ describe('the data folder of a version that made no backups', () => {
   it('is read like one, from its library file', async () => {
     const dir = fresh()
     for (const folder of ['covers', 'translations/names', 'translations/novels', 'thumbnails']) mkdirSync(join(dir, folder), { recursive: true })
-    const files = { 'library.json': '{"version":1}', 'sites.json': '{}', 'covers/a.jpg': 'a', [`translations/names/${'a'.repeat(40)}.json`]: '{}', [`translations/${'b'.repeat(40)}.json`]: '{}', 'thumbnails/t.webp': 't', 'Preferences': '{}' }
+    const files = { 'library.json': '{"version":1}', 'sites.json': '{}', 'known-works.json': '{}', 'covers/a.jpg': 'a', [`translations/names/${'a'.repeat(40)}.json`]: '{}', [`translations/${'b'.repeat(40)}.json`]: '{}', 'thumbnails/t.webp': 't', 'Preferences': '{}' }
     for (const [name, text] of Object.entries(files)) writeFileSync(join(dir, name), text)
     const source = await openDataFolder(join(dir, 'library.json'))
-    expect(source.names.has('library.json') && source.names.has('covers/a.jpg') && source.names.has(`translations/names/${'a'.repeat(40)}.json`)).toBe(true)
+    expect([...source.names].filter((name) => !name.startsWith('translations/'))).toEqual(['library.json', 'sites.json', 'known-works.json', 'covers/a.jpg'])
+    expect(source.names.has(`translations/names/${'a'.repeat(40)}.json`)).toBe(true)
     expect([...source.names].some((name) => /thumb|Preferences/.test(name))).toBe(false)
     expect((await source.read('covers/a.jpg', MOST))?.toString()).toBe('a')
     expect(await source.read('../library.json', MOST)).toBeNull()

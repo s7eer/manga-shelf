@@ -1,11 +1,11 @@
 // The page of sites: works of all sites by days, the line to choose by, the sheet of sites, late and silent sites, the red line of the
-// last visit, the reader's own works, and the search on one site. Sixteen made-up sites are played by a server on this computer; the
-// ready-made ones are switched off, and the built-in ones have no connection.
+// last visit, the reader's own works, and the search on one site. Sixteen made-up sites are played by a server on this computer.
 import { createServer } from 'node:http'
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { drawPng } from './fixtures.mjs'
-import { chooseSite, goHome, launchApp, READY_SITES, ROOT, SHOTS, SLOW } from './harness.mjs'
+import { chooseSite, goHome, launchApp, ROOT, SHOTS, SLOW } from './harness.mjs'
+import { haveTable } from './known-table.mjs'
 
 const ok = (value, label) => { console.log(`${value ? 'PASS' : 'FAIL'}  ${label}`); if (!value) process.exitCode = 1 }
 const nap = (ms) => new Promise((done) => setTimeout(done, ms))
@@ -76,9 +76,9 @@ async function start(name, { library, fresh = true, env = {} } = {}) {
   const userData = folderOf(name)
   if (fresh) { rmSync(userData, { recursive: true, force: true }); mkdirSync(userData, { recursive: true }) }
   if (fresh) writeFileSync(resolve(userData, 'sites.json'), JSON.stringify({
-    version: 1, hidden: READY_SITES,
-    sites: SITES.map((one) => ({ id: idOf(one), name: one.name, baseUrl: baseOf(one), language: one.language, recipe: { render: [], works: `w${one.number}/*`, list: `/l${one.number}?page={n}`, search: `/q${one.number}?q={q}`, ...(one.novels ? { novels: true } : {}) } }))
+    version: 1, sites: SITES.map((one) => ({ id: idOf(one), name: one.name, baseUrl: baseOf(one), language: one.language, recipe: { render: [], works: `w${one.number}/*`, list: `/l${one.number}?page={n}`, search: `/q${one.number}?q={q}`, ...(one.novels ? { novels: true } : {}) } }))
   }))
+  if (fresh) haveTable(userData, [FAMOUS[0], ...ONLY_THERE, ...FAMOUS.slice(1).map((name) => (/^(?:Solo Leveling|Tower of God|Wind Breaker|Lookism)$/.test(name) ? [name, { kind: 'manhwa' }] : name)), ...OLDER])
   if (library) writeFileSync(resolve(userData, 'library.json'), JSON.stringify({ ...EMPTY, ...library }))
   const { app, page } = await launchApp({ userData, env: { MANGA_SHELF_FAKE_SITE: `http://127.0.0.1:${server.address().port}`, MANGA_SHELF_SOURCES_OFF: '1', MANGA_SHELF_SOURCES_BACKOFF_MS: '0', MANGA_SHELF_WATCH: 'off', ...env } })
   await page.waitForSelector('[data-testid=topbar-browse]')
@@ -110,7 +110,7 @@ if (part('first')) {
   const all = now.flatMap((row) => row.keys)
   ok(new Set(all).size === all.length, `each work stands there once (${all.length})`)
   ok(now.some((row) => /lesser known/.test(row.rest)), `what few know waits behind a plate (${now.map((row) => row.rest).filter(Boolean)[0]})`)
-  ok(await plate(page) === '22 sites', `the plate says from how many sites (${await plate(page)})`)
+  ok(await plate(page) === '16 sites', `the plate says from how many sites (${await plate(page)})`)
   await shot(page, 'first')
 
   // Behind the plate.
@@ -161,7 +161,7 @@ if (part('first')) {
   /* ---- the sheet ---- */
   await page.click('[data-testid=sites-plate]')
   const sheet = page.locator('[data-testid=site-sheet]'), slices = page.locator('[data-testid=site-slice]')
-  ok(await sheet.isVisible() && await slices.count() === 22 && await page.locator('.slice.is-on').count() === 22, 'the sheet shows every site, all of them in colour')
+  ok(await sheet.isVisible() && await slices.count() === 16 && await page.locator('.slice.is-on').count() === 16, 'the sheet shows every site, all of them in colour')
   await shot(page, 'sheet')
   await slices.filter({ hasText: 'Site 03' }).click(); await nap(300)
   ok(await plate(page) === 'Site 03' && await page.locator('.slice.is-on').count() === 1 && await sheet.isVisible(), 'the first press means this one alone, and the sheet stays open')
@@ -170,9 +170,9 @@ if (part('first')) {
   await page.locator('.slice', { hasText: 'Site 04' }).hover(); await page.locator('.slice', { hasText: 'Site 04' }).locator('[data-testid=site-only]').click()
   ok(await plate(page) === 'Site 04', '"Only" means it alone again')
   await page.locator('.slice-language:has-text("Arabic")').click()
-  ok(await plate(page) === '12 sites', `the name of a language stands for all of its sites (${await plate(page)})`)
+  ok(await plate(page) === '8 sites', `the name of a language stands for all of its sites (${await plate(page)})`)
   await page.click('[data-testid=sites-all]')
-  ok(await plate(page) === '22 sites' && await page.locator('[data-testid=sites-reset]').count() === 0, 'and "All" for everything')
+  ok(await plate(page) === '16 sites' && await page.locator('[data-testid=sites-reset]').count() === 0, 'and "All" for everything')
   await slices.filter({ hasText: 'Site 02' }).focus()
   for (const press of ['ArrowRight', 'ArrowRight', 'ArrowDown', 'ArrowUp', 'ArrowLeft', 'Enter']) await page.keyboard.press(press)
   ok(await page.evaluate(() => document.activeElement?.title) === 'Site 04' && await page.locator('.slice.is-on').count() === 1, `the arrow keys go from site to site, and Enter chooses (${await page.evaluate(() => document.activeElement?.title)})`)
@@ -180,10 +180,11 @@ if (part('first')) {
   await page.keyboard.press('Escape'); await nap(150)
   ok(!await sheet.count() && await page.evaluate(() => document.activeElement?.dataset.testid) === 'sites-plate', 'Escape closes the sheet and stays on the page')
   await page.click('[data-testid=sites-reset]')
-  ok(await plate(page) === '22 sites', 'the cross brings all of them back')
+  ok(await plate(page) === '16 sites', 'the cross brings all of them back')
 
   /* ---- kinds and languages ---- */
   await page.click('.pick button:has-text("Novels")'); await works(page)
+  ok(await plate(page) === 'Harbour Novels' && (await page.locator('[data-testid=lean-work] small').allTextContents()).every((text) => !/Site \d/.test(text)), `"Novels" leaves the sites that have some (${await plate(page)})`)
   await page.click('.pick button:has-text("English")'); await nap(200)
   ok(await page.locator('.pick button[aria-pressed=true]').first().textContent() === 'Novels', 'and goes with a language')
   await page.click('.pick button:has-text("Manga")'); await nap(300)
@@ -251,6 +252,29 @@ if (part('first')) {
   await again.app.close()
 }
 
+/* ---------- the names of days ---------- */
+if (part('names')) {
+  fill(Date.now())
+  // Nine works since yesterday: the first row takes eight of them, so one is left on the wall, and right behind it begins the week.
+  const midnight = new Date().setHours(0, 0, 0, 0), before = (hours) => (Date.now() - midnight) / HOUR + hours
+  SITES[1].works = Array.from({ length: 40 }, (_, i) => [nameOf(i), i ? before(i < 9 ? 1 + i * 0.1 : i < 11 ? 72 + i : 300 + i) : 0, 100 - i, Date.now()])
+  const { app, page, size, sites } = await start('names')
+  await sites(); await works(page); await chooseSite(page, 'Site 02')
+  /** The names in each row that has several: what they say, and where their words begin and end. */
+  const names = () => page.evaluate(() => [...document.querySelectorAll('.sites-wall .lean-box')].map((row) => [...row.querySelectorAll('.lean-over')].map((name) => {
+    const words = document.createRange(); words.selectNodeContents(name)
+    const { left, right, height } = words.getBoundingClientRect()
+    return { says: name.textContent, left: Math.round(left), right: Math.round(right), high: Math.round(height) }
+  })).filter((row) => row.length > 1))
+  for (const wide of [1100, 1600, 2400]) {
+    await size(wide, 1000); await nap(700)
+    const rows = await names()
+    ok(rows.length > 0 && rows[0][0].says === 'Since yesterday' && rows.every((row) => row.every(({ left }, at) => !at || left > row[at - 1].right)), `no name of a day lies on the next one at ${wide} px: ${rows.map((row) => row.map(({ says, left, right, high }) => `${says} ${left} to ${right}, ${high} high`).join(' | ')).join(' || ')}`)
+  }
+  await size(1600, 1000); await nap(500); await shot(page, 'names')
+  await app.close()
+}
+
 /* ---------- covers: a quick way down, and sites that have no time for theirs ---------- */
 if (part('covers')) {
   fill(Date.now())
@@ -269,7 +293,9 @@ if (part('covers')) {
   for (let i = 0; i < 200 && !(await plates()).some((count) => count > 150); i++) { await page.mouse.wheel(0, 500); await nap(150) }
   const rest = page.locator('[data-testid=lean-rest]').nth((await plates()).findIndex((count) => count > 150))
   covers.never = SITES.slice(0, 8).map(({ number }) => number)
-  await rest.scrollIntoViewIfNeeded(); await rest.click(); await nap(300)
+  await rest.scrollIntoViewIfNeeded(); await rest.click(); await page.waitForSelector('.lean-box.is-few')
+  // They open under the plate, which can stand at the foot of the window.
+  await page.evaluate(() => scrollBy(0, document.querySelector('.lean-box.is-few').getBoundingClientRect().top - innerHeight * 0.55)); await nap(300)
   const beside = await whole(12_000)
   ok(beside.busy > 5 && beside.here > 8 && beside.here === beside.have && beside.took < 7000 * SLOW, `sites that have no time for their covers do not hold up those of the others (${beside.have} of ${beside.here} in ${beside.took} ms, ${beside.busy} beside them are missing)`)
 
@@ -524,7 +550,7 @@ if (part('numbers')) {
   ok(kept.includes('/w02/solo-leveling/') && kept.length < 1024 * 1024, `the learned number is kept in one small file (${Math.round(kept.length / 1024)} KB)`)
   SITES.forEach((one) => { one.asked.length = 0 })
   const again = await start('numbers', { fresh: false, ...fast })
-  await again.sites(); await works(again.page)
+  await again.sites(); await works(again.page); await reveal(again.page, FAMOUS[1])
   const atOnce = await again.page.waitForFunction((name) => [...document.querySelectorAll('[data-testid=lean-work]')].some((one) => one.textContent.includes(name) && one.querySelector('.lean-no')?.textContent.trim() === '42'), FAMOUS[1], { timeout: 5000 }).then(() => true, () => false)
   await nap(2500)
   const questioned = SITES.flatMap((one) => one.asked).filter((path) => path.startsWith('/w'))

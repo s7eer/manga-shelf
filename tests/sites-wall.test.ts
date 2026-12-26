@@ -3,7 +3,7 @@ import type { FeedWork } from '../src/shared/feed'
 import type { Library, Series } from '../src/shared/types'
 import { emptyLibrary } from '../src/shared/types'
 import { newWords, ownWorks, placeIn } from '../src/renderer/src/sites/own-works'
-import { chooseSites, chooseWord, EVERYTHING, siteWords, sitesFor, withoutGone, type Choice, type Site } from '../src/renderer/src/sites/site-choice'
+import { chooseSites, chooseWord, EVERYTHING, noWorksWords, siteWords, sitesFor, withoutGone, type Choice, type Site } from '../src/renderer/src/sites/site-choice'
 import { beganAt, bestOf, daysOf, frameOf, goOn, inOneRun, plateOf, type Day } from '../src/renderer/src/sites/wall-days'
 import { agoShort, momentWords, sinceWords } from '../src/renderer/src/sites/words'
 import { wallRows } from '../src/renderer/src/strips/strip-rows'
@@ -13,26 +13,50 @@ const at = (day: number, hour: number, minute = 0): number => new Date(2026, 11,
 
 /* ---------- which sites ---------- */
 const SITES: Site[] = [
+  { id: 'custom:first.com', name: 'First', language: 'ar' }, { id: 'lotus', name: 'Lotus — اللوتس', language: 'ar', alsoNovels: true }, { id: 'larkspur', name: 'Larkspur', language: 'ar', novels: true },
+  { id: 'northwind', name: 'Northwind', language: 'en' }, { id: 'inkwell', name: 'Inkwell', language: 'multi' }
 ]
 const names = (choice: Choice): string => sitesFor(SITES, choice).map(({ name }) => name.split(' ')[0]).join()
 
 describe('what the page of sites shows', () => {
   it('goes by kind, language and sites', () => {
+    expect(names(EVERYTHING)).toBe('First,Lotus,Larkspur,Northwind,Inkwell')
+    expect(names({ ...EVERYTHING, kind: 'novel' })).toBe('Lotus,Larkspur')
+    expect(names({ ...EVERYTHING, kind: 'manhwa', language: 'ar' })).toBe('First,Lotus,Inkwell')
     expect(siteWords(SITES)).toBe('5 sites')
+    expect(siteWords(SITES.slice(1, 2))).toBe('Lotus')
   })
   it('takes one site with the first press, more with the next ones, and all when none is left', () => {
-    expect(names(one)).toBe('Weeb')
+    const one = chooseSites(SITES, EVERYTHING, ['northwind'])
+    expect(names(one)).toBe('Northwind')
+    const two = chooseSites(SITES, one, ['lotus'])
+    expect(names(two)).toBe('Lotus,Northwind')
+    expect(names(chooseSites(SITES, two, ['inkwell'], true))).toBe('Inkwell')
+    expect(names(chooseSites(SITES, two, ['northwind']))).toBe('Lotus')
+    expect(chooseSites(SITES, one, ['northwind']).sites).toBeNull()
     expect(chooseSites(SITES, one, SITES.map(({ id }) => id)).sites).toBeNull()
   })
   it('never leads to an empty page: the last press wins', () => {
+    const comics = chooseSites(SITES, EVERYTHING, ['northwind'])
     expect(chooseWord(SITES, comics, { kind: 'novel' })).toEqual({ order: 'new', kind: 'novel', language: null, sites: null })
     expect(chooseWord(SITES, comics, { language: 'ar' })).toMatchObject({ sites: null, language: 'ar' })
     expect(chooseWord(SITES, { ...EVERYTHING, kind: 'novel' }, { language: 'en' })).toMatchObject({ kind: null, language: 'en' })
+    expect(chooseSites(SITES, { ...EVERYTHING, kind: 'novel', language: 'ar' }, ['northwind'])).toMatchObject({ kind: null, language: null, sites: ['northwind'] })
     // The only one with novels leaves: what stays is shown.
+    const mixed: Choice = { ...EVERYTHING, kind: 'novel', sites: ['larkspur', 'northwind'] }
+    expect(names(chooseSites(SITES, mixed, ['larkspur']))).toBe('Northwind')
+  })
+  it('says when none of the sites can have what was chosen', () => {
+    const words = (sites: Site[], change: Partial<Choice>): string => noWorksWords(sites, { ...EVERYTHING, ...change }), few = SITES.slice(3, 4), novels = SITES.slice(2, 3)
+    expect([words(SITES, { kind: 'novel' }), words(few, {})]).toEqual(['Nothing here now', 'Nothing here now'])
+    expect([words(few, { kind: 'novel' }), words(few, { language: 'ar' }), words(few, { kind: 'novel', language: 'ar' }), words(novels, { kind: 'manhwa' })])
+      .toEqual(['None of your sites has novels', 'None of your sites is in Arabic', 'None of your sites has novels in Arabic', 'None of your sites has manhwa'])
   })
   it('forgets a site that is gone', () => {
+    expect(withoutGone(SITES, { ...EVERYTHING, sites: ['custom:gone.com', 'inkwell'] }).sites).toEqual(['inkwell'])
     expect(withoutGone(SITES, { ...EVERYTHING, sites: ['custom:gone.com'] }).sites).toBeNull()
     // The list of sites is not here yet.
+    expect(withoutGone([], { ...EVERYTHING, sites: ['inkwell'] }).sites).toEqual(['inkwell'])
   })
 })
 
@@ -179,11 +203,14 @@ describe('the reader’s own works', () => {
   const url = (name: string) => `https://site.com/${name}`
   const series = (name: string, read: number | null, page = 1): Series => ({
     id: name, title: name, rootPath: url(name), addedAt: 1, chapters: Array.from({ length: 12 }, (_, i) => ({ key: `c${i + 1}`, number: i + 1, label: `Chapter ${i + 1}`, file: `${url(name)}/${i + 1}`, kind: 'images', pageCount: 16, variants: [] })),
+    web: { sourceId: 'hazelwood', url: url(name), thumbnail: null, shelved: false, checkedAt: 1 }, ...(read ? { page } : {})
   }) as never
+  const chapter = (name: string, number: number, hours: number, more = {}) => ({ sourceId: 'hazelwood' as const, work: url(name), workTitle: name, thumbnail: null, url: `${url(name)}/${number}`, title: `Chapter ${number}`, seenAt: NOW - hours * HOUR, ...more })
   const library: Library = {
     ...emptyLibrary(), series: [series('first', 10), series('second', 5), series('third', 12), series('left', 3)],
     progress: { first: { chapterKey: 'c10', page: 16, variant: null, updatedAt: 50 }, second: { chapterKey: 'c5', page: 4, variant: null, updatedAt: 90 }, third: { chapterKey: 'c12', page: 16, variant: null, updatedAt: 95 }, left: { chapterKey: 'c3', page: 2, variant: null, updatedAt: 40 } },
     read: { first: ['c10'], third: ['c12'] },
+    followed: [{ sourceId: 'hazelwood', url: url('first'), title: 'first', thumbnail: null, followedAt: 1 }, { sourceId: 'larkspur', url: url('only'), title: 'only', thumbnail: 'https://p', followedAt: 1, kind: 'novel' }],
     news: [chapter('first', 11, 5), chapter('first', 12, 5), chapter('only', 86, 1), chapter('only', 85, 30, { opened: true }), chapter('gone', 4, 1)]
   }
   const own = ownWorks(library, NOW)
@@ -196,6 +223,7 @@ describe('the reader’s own works', () => {
     expect(own.going.map(({ title, next }) => [title, placeIn(next!)])).toEqual([['second', 'Page 4 of 16'], ['left', 'Page 2 of 16']])
   })
   it('are known on the wall by their page, or as the work of the library they are', () => {
+    const place = (name: string) => [{ sourceId: 'hazelwood' as const, url: url(name), language: 'ar' as const, latestChapter: null }]
     expect(own.at({ places: place('second') })).toBe('5')
     expect(own.at({ places: place('elsewhere'), seriesId: 'left' })).toBe('3')
     expect(own.at({ places: place('elsewhere'), seriesId: 'gone' })).toBeNull()

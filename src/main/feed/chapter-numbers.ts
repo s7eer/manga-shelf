@@ -16,6 +16,8 @@ interface Options {
   rules?: NumberRules
   eligible?(site: SourceId, url: string): boolean
   mayAsk(site: SourceId, url: string): boolean
+  /** Where the page of this work is asked for. */
+  place?(site: SourceId, url: string): string
   ask(site: SourceId, url: string, signal: AbortSignal): Promise<number | null>
   tell(url: string, number: string): void
 }
@@ -95,7 +97,7 @@ export class ChapterNumbers {
   private look(): void {
     clearTimeout(this.timer)
     if (this.closed || this.paused) return
-    const { store, mayAsk, rules, eligible } = this.options
+    const { store, mayAsk, rules, eligible, place } = this.options
     const now = Date.now()
     let wait = Infinity
     const checked = new Set<SourceId>()
@@ -111,7 +113,7 @@ export class ChapterNumbers {
       if (eligible && !eligible(site, url)) continue
       if (!mayAsk(site, url)) { checked.add(site); wait = Math.min(wait, 1000); continue }
       const control = new AbortController()
-      const allowed = rules?.check(url, control.signal) ?? true
+      const allowed = rules?.check(place?.(site, url) ?? url, control.signal) ?? true
       if (!allowed) continue
       checked.add(site)
       this.running.set(site, control)

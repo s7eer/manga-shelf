@@ -4,6 +4,13 @@
  * JavaScript and not JSON. It is read here word by word, and never run.
  */
 
+const CONTROL: Record<string, string> = { n: '\n', r: '\r', t: '\t', b: '', f: '', v: '', 0: '' }
+
+/** The text behind the escapes of a JavaScript string, in one pass: `\\n` is a backslash and an n, not a new line. */
+export const jsString = (text: string): string =>
+  text.replace(/\\(?:x([0-9a-f]{2})|u([0-9a-f]{4})|([^]))/gi, (_, byte: string | undefined, unit: string | undefined, letter: string) =>
+    (byte ?? unit ? String.fromCharCode(parseInt((byte ?? unit)!, 16)) : CONTROL[letter] ?? letter))
+
 const START = '$_TSR.router='
 /** Data lies a few boxes deep. A page that is broken, or means harm, can go on for ever. */
 const DEEPEST = 40

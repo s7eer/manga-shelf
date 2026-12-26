@@ -6,6 +6,7 @@ import { join, resolve } from 'node:path'
 import { startFakeCalendar } from './fake-calendar.mjs'
 import { makePng, makeZip } from './fixtures.mjs'
 import { launchApp, ROOT, shot } from './harness.mjs'
+import { HAZELWOOD } from './made-up-sites.mjs'
 
 const ok = (value, label) => { console.log(`${value ? 'PASS' : 'FAIL'}  ${label}`); if (!value) process.exitCode = 1 }
 const nap = (ms) => new Promise((done) => setTimeout(done, ms))
@@ -15,15 +16,19 @@ const BASE = resolve(ROOT, '.tmp/bells-suite'), DATA = join(BASE, 'userdata')
 rmSync(BASE, { recursive: true, force: true }); mkdirSync(DATA, { recursive: true })
 const now = Date.now(), HOUR = 3_600_000, DAY = 24 * HOUR
 
+/* ---------- Hazelwood with one work ---------- */
+const SITE = 'https://hazelwood.example/manga/sword-bee/'
 /** How many chapters it has. 0 = its page is gone. The names tell how the story ends. */
 let chapters = 3
 let looks = 0
 const site = (url, method) => {
+  if (url.host !== 'hazelwood.example') return undefined
   const [, , slug, chapter] = url.pathname.split('/')
-  if (url.pathname === '/manga/') return `<div class="post-title"><h3><a href="${SITE}">Sword Bee</a></h3></div>`
+  if (/^\/manga\/(?:page\/1\/)?$/.test(url.pathname)) return `<div class="post-title"><h3><a href="${SITE}">Sword Bee</a></h3></div>`
   if (slug !== 'sword-bee' || !chapters) return null
   if (chapter === 'ajax') return method === 'POST' && url.searchParams.get('t') === '1' ? Array.from({ length: chapters }, (_, index) => `<li class="wp-manga-chapter"><a href="${SITE}${chapters - index}/">${chapters - index} - The Hero Dies</a></li>`).join('') : 'x'
   if (!chapter) { looks++; return '<h1>Sword Bee</h1>' }
+  return '<img class="wp-manga-chapter-img" src="https://hazelwood.example/scans/1.png">'
 }
 const fake = await startFakeCalendar(site)
 
@@ -32,6 +37,7 @@ const rootPath = join(BASE, 'books', 'voyage'); mkdirSync(rootPath, { recursive:
 writeFileSync(join(rootPath, 'Chapter 1.cbz'), makeZip([1, 2, 3].map((n) => ({ name: `${n}.png`, data: makePng(300, 450, [40 * n, 90, 160]) }))))
 const plain = { volumeMap: null, spreadOffset: false, readingDirection: 'rtl' }
 const voyage = { id: 'voyage', title: 'Quiet Voyage', rootPath, ...plain, addedAt: now - 90 * DAY, chapters: [{ key: '1', number: 1, label: 'Chapter 1', file: 'Chapter 1.cbz', kind: 'zip', pageCount: 3, widePages: [], variants: [] }] }
+const bee = { id: 'bee', title: 'Sword Bee', rootPath: SITE, ...plain, addedAt: now - 9 * DAY, web: { sourceId: 'hazelwood', url: SITE, thumbnail: null, shelved: true, checkedAt: now - 20 * 60_000 }, chapters: [1, 2, 3].map((n) => ({ key: String(n), number: n, label: `Chapter ${n}`, file: `${SITE}${n}/`, variants: [] })) }
 const file = (name) => join(DATA, name)
 const read = (name) => JSON.parse(readFileSync(file(name), 'utf8'))
 const library = (series) => writeFileSync(file('library.json'), JSON.stringify({ version: 1, series, progress: { voyage: { chapterKey: '1', page: 2, variant: null, updatedAt: now - HOUR } }, read: {}, bookmarks: {}, readerPrefs: { mode: 'spread', fit: 'height', zoom: 1 }, followed: [], news: [], generation: 1, seriesCount: series.length }))
@@ -43,7 +49,7 @@ const later = (hours = 0.4) => { const known = read('library.json'); for (const 
 const errors = []
 let app, page
 const start = async (more = {}) => {
-  ;({ app, page } = await launchApp({ userData: DATA, env: { MANGA_SHELF_ANILIST_OFF: '', MANGA_SHELF_ANILIST_API: `${fake.url}/graphql`, MANGA_SHELF_ANILIST_MIN_INTERVAL_MS: '0', MANGA_SHELF_ANILIST_BACKOFF_MS: '10', MANGA_SHELF_CALENDAR_API: fake.url, MANGA_SHELF_CALENDAR_GAP_MS: '0', MANGA_SHELF_FAKE_SITE: fake.url, MANGA_SHELF_SOURCES_OFF: '1', MANGA_SHELF_SOURCES_MIN_INTERVAL_MS: '0', MANGA_SHELF_SOURCES_BACKOFF_MS: '0', MANGA_SHELF_WATCH: 'off', MANGA_SHELF_OPEN_EXTERNAL: 'off', ...more } }))
+  ;({ app, page } = await launchApp({ userData: DATA, sites: [HAZELWOOD], env: { MANGA_SHELF_ANILIST_OFF: '', MANGA_SHELF_ANILIST_API: `${fake.url}/graphql`, MANGA_SHELF_ANILIST_MIN_INTERVAL_MS: '0', MANGA_SHELF_ANILIST_BACKOFF_MS: '10', MANGA_SHELF_CALENDAR_API: fake.url, MANGA_SHELF_CALENDAR_GAP_MS: '0', MANGA_SHELF_FAKE_SITE: fake.url, MANGA_SHELF_SOURCES_OFF: '1', MANGA_SHELF_SOURCES_MIN_INTERVAL_MS: '0', MANGA_SHELF_SOURCES_BACKOFF_MS: '0', MANGA_SHELF_WATCH: 'off', MANGA_SHELF_OPEN_EXTERNAL: 'off', ...more } }))
   page.setDefaultTimeout(12_000)
   page.on('pageerror', (error) => errors.push(error.message))
   // What would stand in Windows' own corner.
@@ -73,6 +79,7 @@ await app.close()
 /* ---------- the chapter comes while the app is closed ---------- */
 later(); chapters = 4; looks = 0
 await start()
+ok(await until(async () => (await told()).length === 1) && (await told())[0] === 'Sword Bee: Chapter 4 is here, on Hazelwood', `opened again before its six hours are over it looks at the site at once, and tells the number and not the name: ${await told()}`)
 ok(await until(async () => (await notes()).some((note) => note.startsWith('Sword Bee: Chapter 4 is here'))), 'in the app too')
 await nap(1500)
 ok((await notes()).length === 1, `and there is no second note about "new chapters on your sites" (${(await notes()).join(' | ')})`)
@@ -120,6 +127,7 @@ const downloads = join(BASE, 'downloads')
 for (const n of [1, 2, 3]) {
   const folder = join(downloads, 'Sword Bee', `Chapter ${n}`); mkdirSync(folder, { recursive: true })
   writeFileSync(join(folder, '001.png'), makePng(300, 450, [60 * n, 90, 160]))
+  writeFileSync(join(folder, '.manga-shelf.json'), JSON.stringify({ version: 1, sourceId: 'hazelwood', workUrl: SITE, workTitle: 'Sword Bee', chapterUrl: `${SITE}${n}/`, chapterTitle: `${n}`, number: n, pages: ['https://hazelwood.example/scans/1.png'] }))
 }
 library([voyage]); chapters = 9
 const watched = { MANGA_SHELF_WATCH: '', MANGA_SHELF_PICK_WEB_DOWNLOAD: downloads, MANGA_SHELF_DOWNLOAD_POLL: '300', MANGA_SHELF_DOWNLOAD_STABLE_MS: '300' }
@@ -133,6 +141,7 @@ ok(await until(() => back() === 9) && await nap(2500).then(told).then((all) => a
 await app.close()
 later(); chapters = 10
 await start(watched)
+ok(await until(async () => (await told()).length > 0) && (await told()).join() === 'Sword Bee: Chapter 10 is here, on Hazelwood', `the next chapter is told, once: ${await told()}`)
 ok(errors.length === 0, `no errors in the window ${errors.join(' | ')}`)
 await app.close()
 await fake.close()

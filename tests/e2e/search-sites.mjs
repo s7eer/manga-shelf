@@ -15,6 +15,7 @@ rmSync(USER_DATA, { recursive: true, force: true }); mkdirSync(USER_DATA, { recu
 const site = (id, language, extra = {}) => ({ id: `custom:${id.toLowerCase()}-fake-site.com`, name: id, baseUrl: `https://${id.toLowerCase()}-fake-site.com`, language, hasSearch: true, ...extra })
 const SITES = [
   site('North', 'ar'), site('South', 'ar'), site('Dune', 'ar'), site('Palm', 'ar'), site('East', 'en'), site('West', 'en'), site('Moor', 'en'), site('Late', 'en'), site('Fjord', 'en'),
+  site('World', 'multi', { everyName: true }), site('Scroll', 'ar', { novels: true }), site('Quill', 'ar', { novels: true })
 ]
 const idOf = (name) => SITES.find((one) => one.name === name).id
 const chapters = (...spans) => spans.flatMap(([from, to]) => Array.from({ length: to - from + 1 }, (_, at) => from + at)).reverse().map((number) => ({ url: `https://pictures-fake-site.com/c/${number}`, title: `Chapter ${number}`, number, dateText: null }))
@@ -40,7 +41,7 @@ const server = createServer((request, response) => {
   response.writeHead(200, { 'content-type': 'image/png' }); response.end(PICTURES[name])
 })
 await new Promise((done) => server.listen(0, '127.0.0.1', done))
-writeFileSync(resolve(USER_DATA, 'sites.json'), JSON.stringify({ version: 1, hidden: [], sites: [{ id: 'custom:pictures-fake-site.com', name: 'Pictures', baseUrl: 'https://pictures-fake-site.com', language: 'en', recipe: { render: [], works: 'work/*', list: '/?page={n}', search: null } }] }))
+writeFileSync(resolve(USER_DATA, 'sites.json'), JSON.stringify({ version: 1, sites: [{ id: 'custom:pictures-fake-site.com', name: 'Pictures', baseUrl: 'https://pictures-fake-site.com', language: 'en', recipe: { render: [], works: 'work/*', list: '/?page={n}', search: null } }] }))
 /** Two works of the library, on North: one that is being read, and one that was read to its end. */
 const kept = (id, title, last) => { const url = `https://north-fake-site.com/work/${encodeURIComponent(title)}`; return { id, title, rootPath: url, volumeMap: [], customCovers: {}, addedAt: 1, chapters: Array.from({ length: last }, (_, at) => ({ key: String(at + 1), number: at + 1, label: `Chapter ${at + 1}`, file: `https://pictures-fake-site.com/c/${at + 1}`, variants: [] })), web: { sourceId: idOf('North'), url, thumbnail: picture('cover'), shelved: true, checkedAt: Date.now() } } }
 const upTo = (count) => Array.from({ length: count }, (_, at) => String(at + 1))

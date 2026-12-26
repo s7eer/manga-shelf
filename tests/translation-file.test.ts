@@ -64,11 +64,15 @@ describe('a translation as a file', () => {
 })
 
 /** A file of version 1 as it leaves the app. People keep such files: whatever changes later, this one stays readable. */
+const FIRST = `{"format":"manga-shelf-translation","version":1,"language":"ar","title":"Paper Moon","also":["Kami no Tsuki"],"anilist":42,"site":{"id":"inkwell","url":"https://inkwell.example/title/moon"},"names":[{"name":"Salem","arabic":"سالم","gender":"m"}],"chapters":[
+{"kind":"pages","number":4.5,"name":"Chapter 4.5","url":"https://inkwell.example/chapter/45","pages":3,"shapes":[0.7031,0,1.41],"lines":{"1":[{"box":[0.12346,0.2,0.7,0.3],"text":"مرحبا يا سالم"}],"2":[]}},
 {"kind":"text","number":null,"name":"Extra: Rain","paragraphs":2,"text":{"0":"مطر","2":"كان المطر\\nيهطل."},"marks":{"0":"a1b2","2":"c3d4"},"names":{"Salem":"سالم"}}
 ]}
 `
 const FIRST_READ: TranslationFile = {
+  title: 'Paper Moon', also: ['Kami no Tsuki'], anilist: 42, site: { id: 'inkwell', url: 'https://inkwell.example/title/moon' }, names: [{ name: 'Salem', arabic: 'سالم', gender: 'm' }],
   chapters: [
+    { kind: 'pages', number: 4.5, name: 'Chapter 4.5', url: 'https://inkwell.example/chapter/45', shapes: [0.7031, 0, 1.41], translation: { version: 1, pageCount: 3, pages: { 1: [line('مرحبا يا سالم', [0.12346, 0.2, 0.7, 0.3])], 2: [] } } },
     { kind: 'text', number: null, name: 'Extra: Rain', translation: { version: 1, count: 2, paragraphs: { 0: 'مطر', 2: 'كان المطر\nيهطل.' }, marks: { 0: 'a1b2', 2: 'c3d4' }, names: { Salem: 'سالم' } } }
   ]
 }
@@ -99,8 +103,10 @@ describe('what stands in it', () => {
   it('is no address that tells about the person or their home', () => {
     for (const url of ['manga://zip/C%3A%2FUsers%2Fme', 'http://192.168.1.5/manga/1', 'http://nas/manga/1', 'http://nas.local/1', 'https://me:secret@site.com/1', 'https://site.com:8443/1', 'https://site.com/1?token=abc', 'https://site.com/1?PHPSESSID=9', 'https://site.com/1;jsessionid=9?page=2', 'https://site.com/1#access_token=9', 'https://somebody.duckdns.org/1', 'https://pc.tail12.ts.net/1', 'http://[::1]/1', 'http://2130706433/1']) {
       expect(publicAddress(url), url).toBeNull()
+      const { chapters: [chapter], site } = again(file([pages(3, { url })], { site: { id: 'inkwell', url } }))
       expect([chapter.url, site], url).toEqual([undefined, undefined])
     }
+    for (const url of ['https://inkwell.example/chapter/5e7a3c3c-1', 'https://site.com/read.php?manga=12&chapter=3', 'https://site.com/titan#chapter=3', 'https://site.com/keys-of-the-house/1?chapter=3', 'https://site.com/1?user', 'https://duckdns.org/1', 'https://site.com/manga/الفصل-1/']) expect(publicAddress(url)).toBe(url)
   })
 })
 
@@ -184,7 +190,7 @@ describe('a file from somebody else', () => {
 
   it('leaves out names, addresses and an AniList entry that are none', () => {
     const read = strange((raw) => {
-      Object.assign(raw, { names: [{ name: 'Guts', arabic: 'غاتس' }, { name: 5, arabic: 'x' }, 'x'], anilist: '30002', also: ['A', 7, ''], site: { id: 'nobody', url: 'https://site.com/' } })
+      Object.assign(raw, { names: [{ name: 'Guts', arabic: 'غاتس' }, { name: 5, arabic: 'x' }, 'x'], anilist: '30002', also: ['A', 7, ''], site: { id: 'No Site', url: 'https://site.com/' } })
       raw.chapters[0].url = 'file:///C:/Windows'
     })
     expect(read.ok && [read.file.names, read.file.anilist, read.file.also, read.file.site, read.file.chapters[0].url]).toEqual([[{ name: 'Guts', arabic: 'غاتس' }], undefined, ['A'], undefined, undefined])

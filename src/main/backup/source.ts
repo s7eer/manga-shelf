@@ -4,6 +4,7 @@ import { crc32 } from 'node:zlib'
 import { COVER_NAME } from '../covers'
 import { errorCode } from '../fs-safe'
 import { openArchive, readEntry, readZipDirectory, unsupportedReason, ZipError, type ZipEntry } from '../zip'
+import { PARTS } from './parts'
 
 /**
  * Where a backup is read from: its file, also one that was cut off or is damaged, or the data folder of a version that
@@ -119,7 +120,7 @@ export async function openDataFolder(library: string): Promise<BackupSource> {
   }
   await fsp.access(library)
   await add('library.json', library)
-  for (const name of ['settings.json', 'sites.json', 'reminders.json', 'saved-chapters.json']) await add(name, join(folder, name))
+  for (const name of [PARTS.settings, PARTS.sites, PARTS.reminders, PARTS.saved, PARTS.known]) await add(name, join(folder, name))
   for (const [inside, file] of FOLDERS) {
     const names = await fsp.readdir(join(folder, inside)).catch(() => [])
     for (const name of names) if (file.test(name)) await add(`${inside}/${name}`, join(folder, inside, name))

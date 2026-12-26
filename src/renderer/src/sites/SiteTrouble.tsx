@@ -1,19 +1,27 @@
 /** One site is asked for, and it does not answer: why, and what can be done. */
 import type { FeedSite } from '../../../shared/feed'
 import type { SourceInfo } from '../../../shared/sources'
+import type { ListToOpen } from '../components/AddSiteDialog'
+import type { OfferFrom } from './list-offers'
+import { offerWords } from './list-words'
 import { shortName } from './names'
 
-interface Props {
+export interface TroubleCalls {
+  /** A list that is kept says otherwise of the site. */
+  offer?: OfferFrom
+  /** The site leads to another address now, and that one is to be used. */
+  onMove(address: string): void
+  onList(list: ListToOpen): void
+}
+interface Props extends TroubleCalls {
   site: SourceInfo
   trouble: NonNullable<FeedSite['trouble']>
   onAgain(): void
-  /** The site leads to another address now, and that one is to be used. */
-  onMove(address: string): void
 }
 
 const hostOf = (address: string): string => { try { return new URL(address).host } catch { return address } }
 
-export function SiteTrouble({ site, trouble: { message, shut, movedTo }, onAgain, onMove }: Props) {
+export function SiteTrouble({ site, trouble: { message, shut, movedTo }, offer, onAgain, onMove, onList }: Props) {
   const name = shortName(site.name)
   if (site.closed) return <div className="source-state" role="alert" data-testid="site-silent"><p className="source-state-title"><bdi>{name}</bdi> has closed</p></div>
   return movedTo ? (
@@ -25,8 +33,9 @@ export function SiteTrouble({ site, trouble: { message, shut, movedTo }, onAgain
   ) : (
     <div className="source-state" role="alert" data-testid="site-silent">
       <p className="source-state-title"><bdi>{name}</bdi> {shut ? 'keeps Manga Shelf out' : 'did not answer'}</p>
-      <p className="source-state-text">{message}</p>
+      <p className="source-state-text">{offer ? `${offerWords(offer)} What you follow stays.` : message}</p>
       <div className="source-state-buttons">
+        {offer && <button type="button" className="reader-control" data-testid="see-list" onClick={() => onList({ address: offer.list.address, row: offer.row })}>See the list</button>}
         <button type="button" className="reader-control" onClick={onAgain}>Try again</button>
         {shut && <a className="reader-control" href={site.baseUrl} target="_blank" rel="noreferrer">Open the site <span aria-hidden="true">&#8599;</span></a>}
       </div>

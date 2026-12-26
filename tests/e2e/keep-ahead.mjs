@@ -5,6 +5,7 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { chooseSite, goHome, launchApp, openSettings, openSitePage, openSiteWork, ROOT, shot, siteWork } from './harness.mjs'
 import { LOCKED, NOVEL, PAGES, startSite, WIDTH } from './keep-ahead-site.mjs'
+import { LARKSPUR } from './made-up-sites.mjs'
 
 const ok = (value, label) => { console.log(`${value ? 'PASS' : 'FAIL'}  ${label}`); if (!value) process.exitCode = 1 }
 const nap = (ms) => new Promise((done) => setTimeout(done, ms))
@@ -14,8 +15,7 @@ const DATA = resolve(ROOT, '.tmp/keep-ahead-userdata')
 const DOWNLOADS = resolve(ROOT, '.tmp/keep-ahead-downloads')
 for (const folder of [DATA, DOWNLOADS]) { rmSync(folder, { recursive: true, force: true }); mkdirSync(folder, { recursive: true }) }
 const site = await startSite()
-const sites = [{ id: 'custom:fake-site.com', name: 'Fake Site', baseUrl: 'https://fake-site.com', language: 'en', recipe: { render: [], works: 'comic/*', list: '/?page={n}', search: null } }]
-writeFileSync(resolve(DATA, 'sites.json'), JSON.stringify({ version: 1, sites, hidden: [] }))
+const sites = [{ id: 'custom:fake-site.com', name: 'Fake Site', baseUrl: 'https://fake-site.com', language: 'en', recipe: { render: [], works: 'comic/*', list: '/?page={n}', search: null } }, LARKSPUR]
 const env = {
   MANGA_SHELF_FAKE_SITE: site.address, MANGA_SHELF_SOURCES_OFF: '1', MANGA_SHELF_SOURCES_MIN_INTERVAL_MS: '100', MANGA_SHELF_SOURCES_BACKOFF_MS: '100', MANGA_SHELF_CALENDAR_OFF: '1',
   MANGA_SHELF_METERED: '0', MANGA_SHELF_AHEAD_QUIET_MS: '1000', MANGA_SHELF_AHEAD_FIRST_MS: '6000', MANGA_SHELF_PICK_WEB_DOWNLOAD: DOWNLOADS, MANGA_SHELF_MACHINE: '16 32 card'
@@ -23,7 +23,7 @@ const env = {
 const errors = []
 let app, page
 const start = async () => {
-  ;({ app, page } = await launchApp({ userData: DATA, env }))
+  ;({ app, page } = await launchApp({ userData: DATA, env, sites }))
   page.on('pageerror', (error) => errors.push(error.message))
   await page.waitForSelector('[data-testid=topbar-browse]')
 }
@@ -162,12 +162,14 @@ ok(twice <= 3 * PAGES + 1, `only the picture that was on its way is asked for tw
 /* ---------- a novel ---------- */
 await goHome(page)
 await page.click('[data-testid=topbar-browse]')
+await chooseSite(page, 'Larkspur')
 await openSiteWork(page, NOVEL)
 await page.locator('.source-chapter-open').first().waitFor()
 await page.click('#source-to-library')
 await page.locator('.source-chapter-open').first().waitFor()
 await page.locator('.source-chapter-open').first().click()
 await page.waitForSelector('#novel .novel-chunk [data-n]')
+const texts = () => site.seen.filter(({ path }) => /larkspur\.example\/\?p=/.test(path)).map(({ path }) => Number(path.split('=')[1]) - 5000)
 await nap(2500)
 ok(texts().join() === '1', `of a novel only the open chapter is asked for at first (${texts()})`)
 await page.keyboard.press('End')
@@ -206,6 +208,7 @@ ok(/Without a connection, what you have read or saved before still opens/.test(a
 await goHome(page)
 await page.click(`.series-card:has-text("${NOVEL}")`)
 await page.waitForSelector('[data-testid=novel-work]')
+const readable = await page.evaluate(() => Promise.all([5001, 5002, 5003, 5004, 5005].map(async (id) => (await window.mangaShelf.readNovelChapter({ from: 'site', sourceId: 'larkspur', url: `https://larkspur.example/?p=${id}` })).ok)))
 ok(readable.join() === 'true,true,true,true,false', `the chapters of the novel too (${readable.filter(Boolean).length} of 5)`)
 await app.close()
 site.gone = false

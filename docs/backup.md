@@ -19,7 +19,8 @@ are named and lie as in the data folder. `src/main/backup/parts.ts` is the only 
 | `backup.json` | That it is one, its form (`format: 1`), the version that made it, when, and which accounts were connected |
 | `library.json`, once more at the end as `again/library.json` | Works, places, marks, bookmarks, followed works, new chapters |
 | `settings.json`, `window.json` | Settings, and what the window keeps by itself (`state/window-choices.ts`) |
-| `sites.json`, `reminders.json`, `saved-chapters.json` | Own sites, bells, downloaded chapters of sites |
+| `sites.json`, `reminders.json`, `saved-chapters.json` | Own sites and the addresses of lists that are kept, bells, downloaded chapters of sites |
+| `known-works.json` | The table of known works, where somebody has one ([feed.md](feed.md)) |
 | `translations/…` | Names books, translated chapters, and the bubbles that were mended in them. They cost the person's own AI usage, so they are not "made again" |
 | `covers/…` | Only those the library names |
 

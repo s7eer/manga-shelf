@@ -57,6 +57,22 @@ describe('a wall', () => {
     expect(first.slots[0]).toMatchObject({ kind: 'work', key: 'Today-k0', weight: LEADER, over: 'Today' })
     expect(first.slots.slice(1).some((one) => 'weight' in one || one.over)).toBe(false)
   })
+  it.each(ROOMS)('gives the name of a day no more room than there is up to the next one, in a window with $wide px', (room) => {
+    const named = (groups: WallGroup[]): { name: string; from: number; room?: number }[] => {
+      const { places } = rowPlan(wallRows(groups, room)[0].slots, room, 'low'), from = places.map((_, at) => places.slice(0, at).reduce((all, { wide }) => all + wide + GAP, 0))
+      return places.flatMap(({ slot }, at) => (slot.over ? [{ name: slot.over, from: from[at], room: places[at].room }] : []))
+    }
+    const [first, second, ...others] = named([day('Since yesterday', 1), day('This week', 1), day('Before', 30)])
+    expect([first.name, second.name]).toEqual(['Since yesterday', 'This week'])
+    expect(first.room).toBeLessThan(second.from - first.from)
+    // Its longest word ends before the next name begins: 17 px high, behind the line that goes down to the strip.
+    expect(widthOf('yesterday') * 17 + 11).toBeLessThan(second.from - first.from)
+    // Behind the last one there is nothing.
+    expect((others.at(-1) ?? second).room).toBeUndefined()
+    // The red line is no place for a name either.
+    const { places } = rowPlan([{ ...slot('a'), over: 'Since yesterday' }, { kind: 'line', key: 'here' }, slot('b')], room, 'low')
+    expect(places[0].room).toBeLessThan(places[0].wide + GAP)
+  })
   it('has no leader on a day with few works, after the red line, or where nobody wants one', () => {
     const leads = (group: WallGroup) => wallRows([group], USUAL)[0].slots.some((one) => 'weight' in one)
     expect([leads(day('a', 4)), leads(day('b', 30, 0, { line: {} })), leads(day('c', 30, 0, { leads: false }))]).toEqual([false, false, false])

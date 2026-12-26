@@ -10,6 +10,7 @@ const work = (id: string, extra: Partial<Series> = {}): Series => ({
   id, title: `Work ${id}`, rootPath: `D:\\Manga\\${id}`, volumeMap: null, spreadOffset: false, readingDirection: 'rtl', addedAt: 1, chapters: upTo(5), ...extra
 })
 const onSite = (id: string, url: string, last: number, extra: Partial<Series> = {}): Series => work(id, {
+  rootPath: url, web: { sourceId: 'hazelwood', url, thumbnail: null, shelved: true, checkedAt: 5 },
   chapters: Array.from({ length: last }, (_, index) => chapter(index + 1, { file: `${url}${index + 1}/`, kind: undefined })), ...extra
 })
 const place = (chapterKey: string, page = 1, extra: Partial<Progress> = {}): Progress => ({ chapterKey, page, variant: null, updatedAt: 100, ...extra })
@@ -17,8 +18,11 @@ const mark = (id: string, chapterKey: string, page: number): Bookmark => ({ id, 
 const library = (series: Series[], extra: Partial<Library> = {}): Library => ({ ...emptyLibrary(), series, ...extra })
 const join = (own: Library, other: Library, lost: string[] = []) => joinLibraries(own, other, { lost: new Set(lost), now: NOW })
 
+const FULL = library([work('a', { aliases: ['Alpha'], customCovers: { 1: 'a_v1_0123456789.jpg' } }), onSite('b', 'https://hazelwood.example/manga/b/', 9)], {
   progress: { a: place('3', 7), b: place('9', 2, { share: 0.4 }), gone: place('1') }, read: { a: ['1', '2'], b: ['8'] }, bookmarks: { a: [mark('m1', '2', 4)] },
   readerPrefs: { mode: 'single', fit: 'width', zoom: 1.4 },
+  followed: [{ sourceId: 'hazelwood', url: 'https://hazelwood.example/manga/c/', title: 'C', thumbnail: null, followedAt: 7, seen: ['1a'] }],
+  news: [{ sourceId: 'hazelwood', work: 'https://hazelwood.example/manga/c/', workTitle: 'C', thumbnail: null, url: 'https://hazelwood.example/manga/c/4/', title: 'Chapter 4', seenAt: NOW - 1000 }]
 })
 
 it('puts a missing cover back on that book when the backup and shelf hold different volumes', () => {
@@ -97,12 +101,14 @@ describe('into an app that is used', () => {
   })
 
   it('unites followed works and what is new, the last followed first', () => {
+    const own = library([], { followed: [{ sourceId: 'inkwell', url: 'https://inkwell.example/title/1', title: 'M', thumbnail: null, followedAt: 3 }], news: [{ ...FULL.news[0], opened: true }] })
     const { followed, news } = join(own, FULL).library
     expect(followed.map(({ title }) => title)).toEqual(['C', 'M'])
     expect(news).toEqual([{ ...FULL.news[0], opened: true }])
   })
 
   it('follows a work once, also when its site has moved since the backup', () => {
+    const own = library([], { followed: [{ ...FULL.followed[0], url: 'https://hazelwood-old.example/manga/c/', followedAt: 9 }] })
     expect(join(own, FULL).library.followed).toEqual(own.followed)
   })
 })
@@ -156,6 +162,9 @@ describe('what a later version notes', () => {
   })
 
   it('a work that is read on another site by now gets no chapters of the old one', () => {
+    const moved = onSite('b', 'https://inkwell.example/title/b', 5)
+    const own = library([{ ...moved, web: { ...moved.web!, sourceId: 'inkwell' } }], { progress: { b: place('4') } })
+    const { series, progress, read } = join(own, library([onSite('b', 'https://hazelwood.example/manga/b/', 7)], { progress: { b: place('6') }, read: { b: ['6'] } })).library
     expect(series[0].chapters).toEqual(own.series[0].chapters)
     expect([progress.b.chapterKey, read.b]).toEqual(['6', ['6']])
   })
@@ -163,6 +172,7 @@ describe('what a later version notes', () => {
 
 describe('the same work under another name in the library', () => {
   it('is known by its address on the site, also when the site has moved', () => {
+    const own = library([onSite('new', 'https://hazelwood-old.example/manga/b/', 10)], { progress: { new: place('4') } })
     const { library: now, ids, added } = join(own, FULL)
     expect(now.series.map(({ id }) => id)).toEqual(['new', 'a'])
     expect(ids.get('b')).toBe('new')
@@ -170,6 +180,8 @@ describe('the same work under another name in the library', () => {
     expect(now.progress.new).toMatchObject({ chapterKey: '9', page: 2, share: 0.4 })
     expect(now.read.new).toEqual(['8'])
     // A work of that address on another site is another work.
+    const elsewhere = onSite('m', 'https://northwind.example/manga/b/', 3)
+    expect(join(library([{ ...elsewhere, web: { ...elsewhere.web!, sourceId: 'northwind' } }]), FULL).library.series).toHaveLength(3)
   })
 
   it('is known by its folder; its chapters keep the keys they have here', () => {
@@ -220,7 +232,9 @@ describe('chapters only the backup knows', () => {
   })
 
   it('stand in their place when they are of a site', () => {
+    const own = onSite('b', 'https://hazelwood.example/manga/b/', 6)
     const without = { ...own, chapters: own.chapters.filter(({ key }) => key !== '3') }
+    const other = library([onSite('b', 'https://hazelwood.example/manga/b/', 4)], { progress: { b: place('3', 5) } })
     const { library: now } = join(library([without]), other)
     expect(now.series[0].chapters.map(({ key }) => key)).toEqual(['1', '2', '3', '4', '5', '6'])
     expect(now.progress.b.chapterKey).toBe('3')
@@ -286,11 +300,13 @@ describe('nothing is ever lost', () => {
         const series = Array.from({ length: some(5) }, () => {
           const id = `w${some(6)}`
           const last = 1 + some(12)
+          return roll() < 0.4 ? onSite(id, `https://hazelwood.${roll() < 0.5 ? 'online' : 'org'}/manga/${some(4)}/`, last) : work(id, { rootPath: `D:\\Manga\\${some(5)}`, title: `T${some(3)}`, chapters: upTo(last) })
         }).filter((entry, index, all) => all.findIndex((other) => other.id === entry.id || (entry.web ? other.web?.url === entry.web.url : !other.web && other.rootPath === entry.rootPath)) === index)
         const of = <T,>(make: (entry: Series) => T): Record<string, T> => Object.fromEntries(series.filter(() => roll() < 0.7).map((entry) => [entry.id, make(entry)]))
         const key = (entry: Series): string => entry.chapters[some(entry.chapters.length)].key
         return library(series, {
           progress: of((entry) => place(key(entry), 1 + some(20), { updatedAt: 1 + some(999) })), read: of((entry) => [...new Set([key(entry), key(entry)])]),
+          bookmarks: of((entry) => [mark(`b${some(1e6)}`, key(entry), 1 + some(9))]), followed: Array.from({ length: some(3) }, (_, index) => ({ sourceId: 'hazelwood' as const, url: `https://hazelwood.example/manga/f${some(4)}${index}/`, title: 'F', thumbnail: null, followedAt: some(99) }))
         })
       }
       const own = made()

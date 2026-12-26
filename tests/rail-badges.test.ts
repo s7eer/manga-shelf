@@ -6,6 +6,7 @@ import type { UpscaleJobState } from '../src/shared/types'
 
 const NOW = 1_000_000_000
 const download = (patch: Partial<SourceDownloadJobState>): SourceDownloadJobState => ({
+  id: 'a', sourceId: 'hazelwood', chapterUrl: 'https://x/1', seriesTitle: 'S', chapterTitle: 'C', status: 'queued',
   pagesTotal: null, pagesDone: 0, folder: null, error: null, createdAt: NOW, updatedAt: NOW, ...patch
 })
 const upscale = (patch: Partial<UpscaleJobState>): UpscaleJobState =>

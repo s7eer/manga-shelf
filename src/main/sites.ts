@@ -1,76 +1,63 @@
 /**
- * Everything about sites beyond their connectors: the ready-made ones, the ones the reader
- * adds, where each of them is, and keeping the source service in step.
+ * The sites somebody has: where each of them is, how it is read, and keeping the source service in step. The app brings none
+ * along: a site is added by its address, or out of a list.
  *
- * The address of a site is the one somebody gave it, else the one in the list of sites
- * (shared/site-list.ts), else the one this version has. The addresses it had before are
- * noted, so what a library has from there goes along whichever of the three has changed.
+ * The addresses a site had before are noted, so what a library has from there goes along when it moves.
  */
-import { SITE_CATALOG } from '../shared/site-catalog'
-import type { ListedSite, SiteList } from '../shared/site-list'
+import { hostOf, type ListedSite } from '../shared/site-list'
 import { movedUrl, type SiteMove } from '../shared/site-moves'
-import type { SiteCheck, SiteDefinition, SiteRecipe, SiteStep, SiteStepState } from '../shared/sites'
-import { BUILT_IN_SOURCES, type SourceId } from '../shared/sources'
+import type { SampleWork, SiteCheck, SiteDefinition, SiteProblem, SiteRecipe, SiteStep, SiteStepState } from '../shared/sites'
+import { missingSites, type MissingSite, type SitesLeft } from '../shared/missing-sites'
+import type { SourceId } from '../shared/sources'
+import type { Library } from '../shared/types'
 import { isHomeName } from './address-guard'
-import { MOST_ADDRESSES, SiteStore, type StoredSite } from './site-store'
+import { isExplicitTitle } from './content-filter'
+import { markOf, ownOf, type OwnSite } from './list-rows'
+import { MOST_ADDRESSES, MOST_LISTS, MOST_REMOVED, SiteStore, type KeptList, type StoredSite } from './site-store'
 import { AddedSiteConnector, type AddedSiteOptions } from './sources/added-site'
-import type { SourceConnector, SourceConnectorOptions } from './sources/base'
-import { checkSite, siteOrigin } from './sources/detect-site'
+import { ClosedLists } from './sources/closed-lists'
+import { checkSite, SAMPLES, siteOrigin } from './sources/detect-site'
 import type { SourceService } from './sources/service'
-
-type BuiltIn = (typeof BUILT_IN_SOURCES)[number]
 
 export interface SiteManagerOptions {
   file: string
-  /** With the connectors of its own at the addresses this version has. */
   service: SourceService
   connector: AddedSiteOptions
-  /** One of those connectors at another address. */
-  builtIn?: (id: BuiltIn, at: Pick<SourceConnectorOptions, 'mirrors' | 'former' | 'pictures'>) => SourceConnector
-  /** The list of sites as it was last. */
-  list?: SiteList | null
   /** False when a host points into this computer or the home network. */
   isPublicHost: (host: string) => Promise<boolean>
-  /** Hosts of the built-in connectors, which need no adding. */
-  builtInHosts: string[]
   /** A site has another address now. Without `former` ones somebody typed it, and everything that is there of the site goes along. */
   moved?: (move: Omit<SiteMove, 'former'> & { former?: string[] }) => void
 }
 
-/**
- * Where the sites were before their addresses were noted, which is since 1.9.7, the last one first. What a library
- * has from then lies there. A site that is new in a later version needs no line here.
- */
-const EARLIER: Readonly<Record<string, readonly string[]>> = {
+/** A site that is here now, and where from its works go along to it. */
+export interface Added {
+  id: SourceId
+  host: string
+  move?: SiteMove
 }
 
-const readyMade = (id: string): SiteDefinition | undefined => SITE_CATALOG.find((site) => site.id === id)
-
-/** A ready-made site with the name somebody gave it, or all of it as they have it when they gave it an address. */
-function withOwn(ready: SiteDefinition, mine: StoredSite | undefined): StoredSite {
-  if (!mine) return ready
-  const isGiven = mine.baseUrl !== ready.baseUrl && (mine.given ?? !EARLIER[mine.id]?.includes(mine.baseUrl))
-  return isGiven ? { ...mine, given: true } : { ...ready, name: mine.name }
+/** The address in the id of a site: there it was when it was added first. */
+const firstAddress = (id: string, baseUrl: string): string[] => {
+  const host = id.startsWith('custom:') ? id.slice('custom:'.length) : ''
+  return host.includes('.') && host.replace(/^www\./, '') !== hostOf(baseUrl) ? [`https://${host}`] : []
 }
 
 /** A site that is built as before and only changed its address is read as before: the check does not find all that is known of it. */
 const keepKnown = (old: SiteRecipe, found: SiteRecipe): SiteRecipe =>
   (old.works === found.works && old.list === found.list ? { ...old, ...found, search: found.search ?? old.search, index: found.index ?? old.index } : found)
 
-const bare = (url: string): string => new URL(url).hostname.replace(/^www\./, '')
+const withRemoved = (removed: StoredSite[]): { removed?: StoredSite[] } => (removed.length ? { removed: removed.slice(0, MOST_REMOVED) } : {})
+
+const listedOf = ({ id, name, language, baseUrl, pictures, recipe }: StoredSite): ListedSite => ({ id, name, language, baseUrl, pictures, recipe })
 
 export class SiteManager {
   private readonly store: SiteStore
-  private list: SiteList | null
-  /** The connectors of this version, and the address each has for its site. */
-  private readonly builtIn: ReadonlyMap<SourceId, string>
   /** What the connector of each site was made of: only one that would be another one is made anew. */
   private readonly made = new Map<string, string>()
+  private library: Pick<Library, 'series' | 'followed'> = { series: [], followed: [] }
 
   constructor(private readonly options: SiteManagerOptions) {
     this.store = new SiteStore(options.file)
-    this.list = options.list ?? null
-    this.builtIn = new Map(options.service.list().map((site) => [site.id, site.baseUrl]))
     this.connect()
   }
 
@@ -79,32 +66,50 @@ export class SiteManager {
     return this.store.takeNotice()
   }
 
-  /** Ready-made sites that are not hidden, with the reader's own changes, then the added ones. One that did not move is read as this version reads it. */
-  private active(): StoredSite[] {
-    const { hidden } = this.store.get()
-    return this.all().filter((site) => !hidden.includes(site.id))
+  /**
+   * Do works come from sites that nobody removed, and that are not here? An earlier version had sites of its own that are not in its list, and a
+   * list that was damaged has none any more. From now on the addresses of these works are noted, so this is said once.
+   */
+  takeLeft(): SitesLeft | undefined {
+    const { addresses = {}, ...rest } = this.store.get(), earlier = this.store.takeEarlier(), gone = new Set([...earlier ?? [], ...(rest.removed ?? []).map(({ id }) => id)])
+    const unknown = this.missing().filter(({ id }) => !gone.has(id) && (earlier || !addresses[id]))
+    if (!unknown.length && !earlier) return undefined
+    try {
+      this.store.save({ ...rest, ...(earlier ? { whole: true as const } : {}), addresses: { ...Object.fromEntries(unknown.map(({ id, addresses: at }) => [id, at.slice(0, MOST_ADDRESSES)])), ...addresses } })
+    } catch (error) {
+      console.error('The addresses of the sites could not be noted', error)
+    }
+    return !unknown.length ? undefined : this.store.takeNotice() ? 'damaged' : 'earlier'
   }
 
-  private all(): StoredSite[] {
-    const { sites } = this.store.get()
-    return [...SITE_CATALOG.map((site) => withOwn(this.asListed(site), sites.find((mine) => mine.id === site.id))), ...sites.filter((site) => !readyMade(site.id))]
+  private get sites(): readonly StoredSite[] {
+    return this.store.get().sites
   }
 
-  private listed(id: string): ListedSite | undefined {
-    return this.list?.sites.find((site) => site.id === id)
+  private find(id: string): StoredSite | undefined {
+    return this.sites.find((site) => site.id === id)
   }
 
-  /** A ready-made site as the list of sites has it, else as this version does. */
-  private asListed(site: SiteDefinition): SiteDefinition {
-    const { baseUrl = site.baseUrl, recipe = site.recipe } = this.listed(site.id) ?? {}
-    return { ...site, baseUrl, recipe }
+  /** The library as it is by now. */
+  noteWorks(library: Pick<Library, 'series' | 'followed'>): void {
+    this.library = library
   }
 
-  /** Where every site is, and where it was before: also the ones that were removed, whose works stay in the library. */
+  /** Sites that works of the library come from, and that are not here. One that is added again gets the id they know it by. */
+  missing(): MissingSite[] {
+    return missingSites(this.library, (id) => !!this.find(id))
+  }
+
+  /** The same as a list would have them. One that somebody removed is still known, and is read as before. */
+  missingAsListed(): ListedSite[] {
+    const { removed = [] } = this.store.get()
+    return this.missing().map(({ id, addresses: [baseUrl] }) => { const gone = removed.find((site) => site.id === id); return gone ? listedOf(gone) : { id, baseUrl } })
+  }
+
+  /** Where every site is, and where it was before. */
   places(): SiteMove[] {
     const { addresses = {} } = this.store.get()
-    const builtIn = [...this.builtIn].map(([id, baseUrl]) => ({ id, baseUrl: this.listed(id)?.baseUrl ?? baseUrl }))
-    return [...builtIn, ...this.all()].map(({ id, baseUrl }) => ({ id, baseUrl, former: (addresses[id] ?? EARLIER[id] ?? []).filter((old) => old !== baseUrl) }))
+    return this.sites.map(({ id, baseUrl }) => ({ id, baseUrl, former: (addresses[id] ?? firstAddress(id, baseUrl)).filter((old) => old !== baseUrl) }))
   }
 
   /** A page of this site at its address of today, wherever the site was when it was noted. */
@@ -119,58 +124,26 @@ export class SiteManager {
     return place ? place.former.map((old) => name.replace(place.baseUrl, old)) : []
   }
 
-  /** What the list of sites says counts from now on. Answers with the sites that are somewhere else, or read in another way, because of it. */
-  takeList(list: SiteList | null): SiteMove[] {
-    const before = new Map(this.places().map(({ id, baseUrl }) => [id, baseUrl]))
-    const made = new Map(this.made)
-    this.list = list
-    this.connect()
-    const moves = this.places().filter(({ id, baseUrl }) => before.get(id) !== baseUrl || made.get(id) !== this.made.get(id))
-    for (const move of moves) this.options.moved?.(move)
-    return moves
-  }
-
   /** Notes where the sites are, and has a connector for each that asks there. */
   private connect(): void {
     this.note()
-    const { service, builtIn } = this.options
-    for (const [id, own] of builtIn ? this.builtIn : []) {
-      const { baseUrl = own } = this.listed(id) ?? {}
-      const at = { mirrors: [baseUrl], ...this.beside(id) }
-      if (baseUrl !== own || at.former.length || at.pictures || this.made.has(id)) this.make(id, at, () => builtIn!(id as BuiltIn, at))
+    const { service, connector } = this.options, places = new Map(this.places().map(({ id, former }) => [id, former]))
+    for (const site of this.sites) {
+      const at = { former: places.get(site.id) ?? [], pictures: site.pictures }, made = JSON.stringify({ site, at })
+      if (this.made.get(site.id) === made) continue
+      this.made.set(site.id, made)
+      service.setConnector(new AddedSiteConnector(site, { ...connector, ...at }))
     }
-    const active = this.active()
-    for (const site of active) this.register(site)
-    // Somebody who gave a site an address of their own knows better than the list.
-    service.closed = new Set((this.list?.gone ?? []).filter((id) => !active.find((site) => site.id === id)?.given))
-  }
-
-  private register(site: StoredSite): void {
-    const at = this.beside(site.id)
-    this.make(site.id, { site, at }, () => new AddedSiteConnector(site, { ...this.options.connector, ...at }))
-  }
-
-  /** What a connector has to know beside the address of its site. */
-  private beside(id: string): { former: string[]; pictures?: string[] } {
-    return { former: this.places().find((place) => place.id === id)?.former ?? [], pictures: this.listed(id)?.pictures }
-  }
-
-  private make(id: string, of: unknown, make: () => SourceConnector): void {
-    const made = JSON.stringify(of)
-    if (this.made.get(id) === made) return
-    this.made.set(id, made)
-    this.options.service.setConnector(make())
+    service.closed = new Set(this.sites.filter(({ closed }) => closed).map(({ id }) => id))
   }
 
   /** Writes down where each site is, when that has changed. */
   private note(): void {
-    const { sites, hidden, addresses = {} } = this.store.get()
+    const { addresses = {}, ...rest } = this.store.get()
     const next = Object.fromEntries(this.places().map(({ id, baseUrl, former }) => [id, [baseUrl, ...former].slice(0, MOST_ADDRESSES)]))
-    // An address that somebody gave a site, and that the list has too by now, is no longer only theirs: the site goes on with the list.
-    const known = sites.map((site) => { const ready = site.given !== false && readyMade(site.id); return ready && this.asListed(ready).baseUrl === site.baseUrl ? { ...site, given: false } : site })
-    if (Object.entries(next).every(([id, list]) => addresses[id]?.join() === list.join()) && known.every((site, index) => site === sites[index])) return
+    if (Object.entries(next).every(([id, list]) => addresses[id]?.join() === list.join())) return
     try {
-      this.store.save({ sites: known, hidden, addresses: { ...addresses, ...next } })
+      this.store.save({ ...rest, addresses: { ...addresses, ...next } })
     } catch (error) {
       console.error('The addresses of the sites could not be noted', error)
     }
@@ -178,75 +151,167 @@ export class SiteManager {
 
   /** Sites that lie at home on purpose: their own address says so. A public name that leads home is not one of them. */
   homeSites(): string[] {
-    return this.store.get().sites.flatMap(({ baseUrl }) => (isHomeName(new URL(baseUrl).hostname) ? [new URL(baseUrl).origin] : []))
+    return this.sites.flatMap(({ baseUrl }) => (isHomeName(new URL(baseUrl).hostname) ? [new URL(baseUrl).origin] : []))
   }
 
-  /** Ready-made sites the reader removed, to offer them again. */
-  hidden(): SiteDefinition[] {
-    const { hidden } = this.store.get()
-    return SITE_CATALOG.filter((site) => hidden.includes(site.id)).map((site) => this.asListed(site))
+  /** Every site that is here, for a list to be laid beside (list-rows.ts), and for a file of one's own. */
+  own(): OwnSite[] {
+    const places = new Map(this.places().map((place) => [place.id, place]))
+    return this.sites.map(({ id, name, baseUrl, language, recipe, pictures, closed, taken }) =>
+      ({ id, name, baseUrl, language, ...(recipe.novels ? { novels: true as const } : {}), hosts: [baseUrl, ...places.get(id)?.former ?? []].map(hostOf), recipe, pictures, closed, taken }))
+  }
+
+  /** One of them as a list has it. */
+  asListed(id: string): ListedSite | null {
+    const site = this.find(id)
+    return site ? listedOf(site) : null
+  }
+
+  /** Nobody is asked where this site is: at home, or on this computer. */
+  private async isPublic(origin: string | null): Promise<boolean> {
+    return origin !== null && await this.options.isPublicHost(new URL(origin).hostname)
+  }
+
+  /** The names under which the sites here are known, all but the ones the site `but` had before: it may go back to one. */
+  private knownHosts(but?: string): string[] {
+    return this.own().flatMap(({ id, hosts }) => (id === but ? hosts.slice(0, 1) : hosts))
   }
 
   /** `moving`: the site this address is meant for. It may go back to one it had; as a new site, that one would take the place of the site that is here. */
   async check(address: string, onStep: (step: SiteStep, state: SiteStepState) => void, moving?: string): Promise<SiteCheck> {
     const origin = siteOrigin(address)
-    if (!origin || !(await this.options.isPublicHost(new URL(origin).hostname))) return { ok: false, problem: 'bad-address', covers: [] }
-    const here = new Set<string>(this.options.service.list().map((site) => site.id))
-    const known = [...this.options.builtInHosts, ...this.places().filter((place) => here.has(place.id)).flatMap(({ id, baseUrl, former }) => (id === moving ? [baseUrl] : [baseUrl, ...former])).map(bare)]
-    if (known.includes(bare(origin))) return { ok: false, problem: 'already-added', covers: [] }
-    const result = await checkSite(address, this.options.connector, onStep)
+    if (!await this.isPublic(origin)) return { ok: false, problem: 'bad-address', works: [] }
+    const known = this.knownHosts(moving)
+    if (known.includes(hostOf(origin!))) return { ok: false, problem: 'already-added', works: [] }
+    const closed = new ClosedLists(this.options.connector.fetch), { site: found, ...result } = await checkSite(address, { ...this.options.connector, mayAsk: closed.mayAsk }, onStep)
+    if (!found) return result
     // The address can lead to a site that is here under another name.
-    if (result.site && known.includes(bare(result.site.baseUrl))) return { ok: false, problem: 'already-added', covers: [] }
-    const reader = result.site && new AddedSiteConnector(result.site, this.options.connector)
-    if (reader) {
-      const images = await Promise.all(result.covers.map((url) => reader.fetchImage(url).catch(() => null)))
-      result.covers = images.flatMap((image) => (image ? [`data:${image.contentType.split(';')[0] || 'image/jpeg'};base64,${Buffer.from(image.bytes).toString('base64')}`] : []))
+    if (known.includes(hostOf(found.baseUrl))) return { ok: false, problem: 'already-added', works: [] }
+    const old = this.find(moving ?? ''), site = old ? { ...found, recipe: await closed.openOf(keepKnown(old.recipe, found.recipe), found.baseUrl) } : found
+    return { ...result, site, works: await this.samplesOf(new AddedSiteConnector(site, this.options.connector), result.works) }
+  }
+
+  /** The newest works of a site as it will be read, with their covers; else the `found` ones. */
+  private async samplesOf(site: AddedSiteConnector, found: SampleWork[]): Promise<SampleWork[]> {
+    const newest = (await site.browse(1).catch(() => null))?.items.flatMap(({ title, thumbnail, latestChapter }) => (thumbnail && !isExplicitTitle(title) ? [{ title, cover: thumbnail, latestChapter }] : [])) ?? []
+    const works = await Promise.all([...newest, ...found.filter(({ title }) => !newest.some((one) => one.title === title))].slice(0, SAMPLES).map(async (work): Promise<SampleWork[]> => {
+      const image = await site.fetchImage(work.cover).catch(() => null)
+      return image ? [{ ...work, cover: `data:${image.contentType.split(';')[0] || 'image/jpeg'};base64,${Buffer.from(image.bytes).toString('base64')}` }] : []
+    }))
+    return works.flat()
+  }
+
+  /** A site that is not here yet. `asked`: where it was looked for, when that has led on to its address. */
+  add(site: StoredSite, asked = site.baseUrl): Added {
+    const at = [asked, site.baseUrl].map(hostOf), missing = this.missing()
+    // Works of the library know it already, by its id or by where they lie.
+    const known = missing.find(({ id }) => id === site.id) ?? missing.find(({ addresses }) => addresses.some((address) => at.includes(hostOf(address))))
+    const id = known?.id ?? site.id
+    this.put({ ...site, id }, known && [asked, ...known.addresses])
+    return { id, host: hostOf(site.baseUrl), ...this.goAlong(id) }
+  }
+
+  /** Takes a site as it is now. `before`: more addresses it had. */
+  private put(site: StoredSite, before: readonly string[] = []): void {
+    const { sites, removed = [], addresses = {}, ...rest } = this.store.get(), at = sites.findIndex(({ id }) => id === site.id)
+    const noted = [...new Set([site.baseUrl, ...addresses[site.id] ?? firstAddress(site.id, site.baseUrl), ...before])].slice(0, MOST_ADDRESSES)
+    this.store.save({ ...rest, ...withRemoved(removed.filter(({ id }) => id !== site.id)), addresses: { ...addresses, [site.id]: noted }, sites: at < 0 ? [...sites, site] : sites.with(at, site) })
+    this.connect()
+  }
+
+  /** What the app keeps of a site goes along to its address of today. */
+  private goAlong(id: string): { move?: SiteMove } {
+    const move = this.places().find((place) => place.id === id)
+    if (!move?.former.length) return {}
+    this.options.moved?.(move)
+    return { move }
+  }
+
+  /**
+   * Takes over what a list says of a site. It is checked like an address that was typed, only that nobody has to find out how it is
+   * read: a chapter has to open. A site that is here keeps its id and its name. Null when nobody wants it any more by then.
+   */
+  async take(listed: ListedSite, isWanted: () => boolean = () => true): Promise<{ problem: SiteProblem } | Added | null> {
+    const origin = siteOrigin(listed.baseUrl)
+    if (!await this.isPublic(origin)) return { problem: 'bad-address' }
+    const closed = new ClosedLists(this.options.connector.fetch), given = listed.recipe && await closed.openOf(listed.recipe, origin!)
+    const { problem, site: found } = await checkSite(origin!, { ...this.options.connector, mayAsk: closed.mayAsk }, () => {}, given)
+    if (!isWanted()) return null
+    if (!found) return { problem: problem ?? 'unreachable' }
+    const own = this.own(), old = this.find(ownOf(listed, own)?.id ?? ''), host = hostOf(found.baseUrl)
+    // The address can lead to another site that is here.
+    if (own.some(({ id, hosts }) => id !== old?.id && hosts.includes(host))) return { problem: 'already-added' }
+    // What the list does not say of a site that is here stays. Where its address leads on to another host, that one has its own word on what is closed.
+    const recipe = await closed.openOf(old && !listed.recipe ? keepKnown(old.recipe, found.recipe) : found.recipe, found.baseUrl), pictures = listed.pictures ?? old?.pictures
+    if (!isWanted()) return null
+    const site: StoredSite = {
+      id: old?.id ?? listed.id, name: old?.name ?? listed.name ?? found.name, baseUrl: found.baseUrl, language: listed.language ?? old?.language ?? found.language, recipe,
+      ...(pictures ? { pictures } : {}), taken: markOf(listed)
     }
-    return result
+    if (!old) return this.add(site, origin!)
+    this.put(site)
+    return { id: old.id, host, ...(found.baseUrl === old.baseUrl ? {} : this.goAlong(old.id)) }
   }
 
-  add(site: SiteDefinition): void {
-    const { sites, hidden, ...rest } = this.store.get()
-    const ready = readyMade(site.id)
-    const mine: StoredSite = ready ? { ...site, given: site.baseUrl !== this.asListed(ready).baseUrl } : site
-    this.store.save({ ...rest, sites: [...sites.filter((other) => other.id !== site.id), mine], hidden: hidden.filter((id) => id !== site.id) })
-    this.connect()
-  }
-
-  /** Bring back a removed ready-made site. */
-  restore(id: string): void {
-    const { sites, hidden, ...rest } = this.store.get()
-    if (!readyMade(id)) return
-    this.store.save({ ...rest, sites: sites.filter((other) => other.id !== id), hidden: hidden.filter((other) => other !== id) })
-    this.connect()
+  /** A site has closed for good, as somebody said. It is asked no more, and its works stay. */
+  close(id: string): void {
+    const site = this.find(id)
+    if (site) this.put({ ...site, closed: true })
   }
 
   rename(id: string, name: string): void {
-    const site = this.active().find((entry) => entry.id === id)
-    if (site && name.trim()) this.add({ ...site, name: name.trim().slice(0, 60) })
+    const site = this.find(id)
+    if (site && name.trim()) this.put({ ...site, name: name.trim().slice(0, 60) })
   }
 
-  /** The site moved: same id, so follows and downloads stay with it. */
-  move(id: string, found: SiteDefinition): void {
-    const site = this.active().find((entry) => entry.id === id)
-    if (!site) return
-    this.add({ ...site, baseUrl: found.baseUrl, recipe: keepKnown(site.recipe, found.recipe) })
-    this.options.moved?.({ id: site.id, baseUrl: found.baseUrl })
+  /** The site moved: same id, so follows and downloads stay with it. One that only works of the library know is added with that. `isWhole`: the check knew which site was meant, and has said all of it. */
+  move(id: string, found: SiteDefinition, isWhole = false): void {
+    const site = this.find(id)
+    if (!site && !this.missing().some((missing) => missing.id === id)) return
+    const { closed: _closed, taken: _taken, ...rest }: StoredSite = site ?? found
+    this.put({ ...rest, id, baseUrl: found.baseUrl, recipe: site && !isWhole ? keepKnown(site.recipe, found.recipe) : found.recipe })
+    this.options.moved?.({ id, baseUrl: found.baseUrl })
   }
 
-  /** The sites of a backup: those that are not here can be used at once. `isFresh`: nobody has chosen anything here, so ready-made ones that were removed there go as well. */
-  bringIn(raw: unknown, isFresh: boolean): void {
-    this.store.bringIn(raw, isFresh)
+  /** The lists of sites that are looked at again. */
+  lists(): readonly KeptList[] {
+    return this.store.get().lists ?? []
+  }
+
+  /** One that is kept already gets the name it has by now. False when there are too many. */
+  keepList(list: KeptList): boolean {
+    const { lists = [], ...rest } = this.store.get(), at = lists.findIndex(({ address }) => address === list.address)
+    if (at < 0 && lists.length >= MOST_LISTS) return false
+    if (lists[at]?.name !== list.name) this.store.save({ ...rest, lists: at < 0 ? [...lists, list] : lists.with(at, list) })
+    return true
+  }
+
+  dropList(address: string): void {
+    const { lists = [], ...rest } = this.store.get()
+    this.store.save({ ...rest, lists: lists.filter((list) => list.address !== address) })
+  }
+
+  /** The sites of a backup: those that are not here can be used at once. */
+  bringIn(raw: unknown): void {
+    this.store.bringIn(raw)
     this.connect()
-    for (const { id } of this.hidden()) {
-      this.made.delete(id)
-      this.options.service.removeConnector(id)
-    }
+  }
+
+  /** The ones that were removed, to offer them again. */
+  removed(): readonly SiteDefinition[] {
+    const known = new Set(this.knownHosts())
+    return (this.store.get().removed ?? []).filter(({ baseUrl }) => !known.has(hostOf(baseUrl)))
+  }
+
+  restore(id: string): void {
+    const site = this.store.get().removed?.find((one) => one.id === id)
+    if (site) this.put(site)
   }
 
   remove(id: string): void {
-    const { sites, hidden, ...rest } = this.store.get()
-    this.store.save({ ...rest, sites: sites.filter((site) => site.id !== id), hidden: readyMade(id) ? [...new Set([...hidden, id])] : hidden })
+    const { sites, removed = [], ...rest } = this.store.get(), gone = this.find(id)
+    if (!gone) return
+    this.store.save({ ...rest, ...withRemoved([gone, ...removed]), sites: sites.filter((site) => site !== gone) })
     this.made.delete(id)
     this.options.service.removeConnector(id)
   }

@@ -1,22 +1,21 @@
-import { beforeAll, describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { arrange, judge, shownAs, type Asked } from '../src/main/feed/arrange'
-import { knownWorks, type KnownWorks } from '../src/main/feed/known-works'
 import { nobody, ownOf } from '../src/main/feed/own'
 import type { Listed } from '../src/main/feed/site-lists'
 import { joinWorks, reader } from '../src/main/feed/works'
 import { readFeedAsk, type FeedAsk } from '../src/shared/feed'
 import type { SourceId, SourceMangaSummary } from '../src/shared/sources'
 import { HOUR, NEW, NOW, POPULAR, site, work } from './feed-play'
+import { TABLE } from './known-table'
 
-let table: KnownWorks
-beforeAll(async () => { table = await knownWorks() })
 const A: SourceId = 'custom:first-site.com'
 const B: SourceId = 'custom:second-site.com'
+const INFOS = new Map([site(A, 'ar'), site(B, 'en'), site('inkwell', 'multi')].map((one) => [one.id, one]))
 const nothing: Asked = { aniList: () => null, updates: () => null }
 /** What the window gets, made of these works. */
 function page(ask: FeedAsk, works: Listed[], asked = nothing, own = nobody) {
   const lists = [...INFOS.keys()].map((id) => ({ works: works.filter((one) => one.sourceId === id).map((one) => ({ time: one.latestAt, ...one })), mostRead: [] }))
-  const judged = joinWorks(lists, reader(table)).map((one) => judge(one, asked, own))
+  const judged = joinWorks(lists, reader(TABLE)).map((one) => judge(one, asked, own))
   const sites = { info: (id: SourceId) => INFOS.get(id) }
   return arrange(judged, ask, sites, NOW, own).map((one) => shownAs(one, ask, sites, own))
 }
@@ -48,12 +47,15 @@ describe('where a work opens', () => {
   })
   it('is called what most sites call it, without what one of them adds', () => {
     const title = (...works: SourceMangaSummary[]) => page(NEW, works)[0].title
+    expect(title(at('inkwell', 'Na Honjaman Level-Up', 1, null), at(A, 'Solo Leveling', 2, null), at(B, 'SOLO LEVELING', 3, null))).toBe('Solo Leveling')
     expect(title(at(A, 'SOLO LEVELING', 1, null), at(B, 'Solo Leveling', 2, null))).toBe('Solo Leveling')
     expect(title(at(A, 'SOLO LEVELING', 1, null))).toBe('SOLO LEVELING')
     expect(title(at(A, '(WAN) Blue Lock', 1, null), at(B, 'Blue Lock', 2, null))).toBe('Blue Lock')
     expect(title(at(A, 'Gokushufudou', 1, null), at(B, 'The Way of the Househusband', 2, null))).toBe('Gokushufudou')
     // Nobody looks for the tones of Chinese.
+    const ravages = at('inkwell', 'Huǒfèng Liáoyuán', 1, null, { kind: 'manhua', names: ['The Ravages of Time', '火鳳燎原'] })
     expect([title(ravages), title(ravages, at(A, 'The Ravages Of Time (ROT)', 2, null, { kind: 'manhua' }))]).toEqual(['The Ravages of Time', 'The Ravages of Time'])
+    expect(title(at('inkwell', 'Qián Bèi Jiàng Shì', 1, null, { kind: 'manhua', names: ['前輩'] }))).toBe('Qián Bèi Jiàng Shì')
   })
 })
 
@@ -99,7 +101,8 @@ describe('a time that no site names', () => {
 })
 
 describe('the languages of a site with many', () => {
-  const names = (ask: FeedAsk) => page(ask, [dex('Kingdom', ['ar']), dex('Vagabond', ['ar', 'en']), dex('Berserk', ['en']), dex('Monster')]).map((one) => `${one.title} ${one.places[0].language}`).sort()
+  const inkwell = (title: string, languages?: string[]) => at('inkwell', title, 1, 'Chapter 5', { languages })
+  const names = (ask: FeedAsk) => page(ask, [inkwell('Kingdom', ['ar']), inkwell('Vagabond', ['ar', 'en']), inkwell('Berserk', ['en']), inkwell('Monster')]).map((one) => `${one.title} ${one.places[0].language}`).sort()
   it('puts a work under the ones it is in', () => {
     expect(names({ ...POPULAR, language: 'ar' })).toEqual(['Kingdom ar', 'Vagabond multi'])
     expect(names({ ...POPULAR, language: 'en' })).toEqual(['Berserk en', 'Monster multi', 'Vagabond multi'])
@@ -133,6 +136,7 @@ describe('the kind of a work', () => {
 
 describe('what the window asks for', () => {
   it('is checked: what makes no sense counts as all', () => {
+    expect(readFeedAsk({ order: 'new', kind: 'manhua', language: 'ar', sites: ['hazelwood', 'hazelwood', 'no site', 7] })).toEqual({ order: 'new', kind: 'manhua', language: 'ar', sites: ['hazelwood'] })
     for (const raw of [null, 7, 'x', {}, { order: 'x', kind: 'comic', language: 'fr', sites: [] }, { sites: 'x' }]) expect(readFeedAsk(raw)).toEqual({ order: 'popular', kind: null, language: null, sites: null })
   })
 })

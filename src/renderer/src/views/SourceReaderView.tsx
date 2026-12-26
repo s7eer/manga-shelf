@@ -12,7 +12,6 @@ import { partName } from '../library/work-facts'
 import { hasBackend, useLibrary, volumesOf } from '../state/library'
 import { useNav } from '../state/nav'
 import { backLabelOf } from '../state/back-label'
-import { useEmptyReader } from '../state/site-moves'
 import { libraryChapter } from '../state/web-library'
 import { prefersReducedMotion } from '../state/motion'
 import { boxStyle, computeLayout, stageStyle, type Layout } from '../reader/layout'
@@ -65,6 +64,8 @@ import { oldestFirst } from '../../../shared/web-series'
 import { SeriesTitle } from '../components/common'
 import { showNotice } from '../components/Notices'
 import { OtherSites } from '../components/OtherSites'
+import { ListOffer } from '../sites/ListOffer'
+import { useSecondTry } from '../sites/missing'
 import { ShortcutHelp } from '../components/ShortcutHelp'
 
 interface SourceReaderProps {
@@ -118,10 +119,9 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, share, 
   }
 
   const { sources } = useSourceList()
-  const { images, error: trouble, isText, retry } = useWebChapter(sourceId, chapterUrl)
+  const { images, error: trouble, isText, retry } = useWebChapter(sourceId, chapterUrl), again = useSecondTry(sourceId, retry)
   const work = useWebWork(sourceId, mangaUrl)
   const error = useNovelInstead(work, chapterUrl, isText) ? null : trouble
-  useEmptyReader(!!error)
   const pageCount = images?.length ?? 0
   // A strip loads the pages of its chapters itself.
   const sizes = useWebPageSizes(downwards ? null : images)
@@ -620,9 +620,10 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, share, 
             <p className="reader-error-text">{error}</p>
             <p className="micro">Could not open this chapter from the site.</p>
             <div className="reader-error-actions">
-              <button type="button" className="button" id="reader-retry" onClick={retry}>Try again</button>
+              <button type="button" className="button" id="reader-retry" onClick={again.run}>{again.label}</button>
               <button type="button" className="reader-control" onClick={back}>Back</button>
             </div>
+            <ListOffer site={sourceId} />
             {elsewhere(currentChapter, Math.max(1, pos))}
           </div>
         )}
@@ -639,7 +640,7 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, share, 
               const entry = chapters?.find((item) => item.url === slot.id)
               const number = entry ? chapterLabel(entry) : 'Chapter'
               const name = entry && chapterName(entry, number)
-              return <SiteChapter key={slot.id} slot={slot} sourceId={sourceId} work={title} label={name ? `${number} · ${name}` : number} elsewhere={elsewhere(entry, 1)} anime={animeInStrip(anime, slot.id, (chapters && previousChapter(chapters, slot.id)?.url) ?? undefined, asStrip)} rtl={rtl} onSizes={judge} picture={picture} />
+              return <SiteChapter key={slot.id} slot={slot} sourceId={sourceId} work={title} label={name ? `${number} · ${name}` : number} elsewhere={<><ListOffer site={sourceId} />{elsewhere(entry, 1)}</>} anime={animeInStrip(anime, slot.id, (chapters && previousChapter(chapters, slot.id)?.url) ?? undefined, asStrip)} rtl={rtl} onSizes={judge} picture={picture} />
             }}
           />
         )}

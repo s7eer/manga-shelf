@@ -15,6 +15,10 @@ describe('content filter', () => {
     for (const genre of ['Adult', 'Mature', '18+', '+18', 'Ecchi', 'Seinen', 'Gore', 'Sexual Violence', 'Psychological', 'للكبار', 'Josei', 'Romance']) expect(isExplicitGenre(genre), genre).toBe(false)
     expect(isExplicitWork({ title: 'Berserk', genres: ['Adult', 'Mature', 'Gore'] })).toBe(false)
   })
+  it('refuses fan-made erotica on a site that rates its works, and no published work with that rating', () => {
+    const rated = (rating: string, genres: string[]): boolean => isExplicitWork({ title: 'A Quiet Road', rating, genres })
+    expect([rated('erotica', ['Drama', 'Doujinshi']), rated('erotica', ['Drama', 'Gore']), rated('safe', ['Doujinshi']), isExplicitWork({ title: 'A Quiet Road', genres: ['Doujinshi'] })]).toEqual([true, false, false, false])
+  })
   it('refuses explicit works', () => {
     for (const genre of ['Hentai', 'smut', 'Pornographic', 'هنتاي', 'إباحي']) expect(isExplicitGenre(genre), genre).toBe(true)
     expect(isExplicitTitle('Secret Class')).toBe(true)
@@ -26,16 +30,27 @@ describe('content filter', () => {
     expect(isExplicitSite('<title>Read manga online</title><a href="/genre/adult">Adult</a>')).toBe(false)
   })
   it('cleans listings, refuses the work itself, and remembers it', async () => {
+    const item = (title: string) => ({ sourceId: 'hazelwood' as const, url: `https://x.com/${title}`, title, thumbnail: null, latestChapter: null })
     const listing = { items: ['Berserk', 'Secret Class', 'Quiet Name'].map(item), hasMore: false, page: 1 }
     const connector: SourceConnector = {
+      info: { id: 'hazelwood', name: 'X', baseUrl: 'https://x.com', language: 'en', hasSearch: true }, imageHostSuffixes: [],
       browse: async () => listing, search: async () => listing, chapterPages: async (chapterUrl) => ({ chapterUrl, images: [] }),
       details: async (url) => ({ ...item(url.split('/').pop()!), description: null, author: null, artist: null, status: 'unknown', chapters: [], genres: url.endsWith('Quiet Name') ? ['Smut'] : ['Mature'] })
     }
     const service = new SourceService({ connectors: [connector] })
+    const titles = async () => { const result = await service.browse('hazelwood', 1); return result.ok ? result.value.items.map((entry) => entry.title) : [] }
     expect(await titles()).toEqual(['Berserk', 'Quiet Name'])
+    expect(await service.details('hazelwood', 'https://x.com/Berserk')).toMatchObject({ ok: true })
+    expect(await service.details('hazelwood', 'https://x.com/Quiet Name')).toMatchObject({ ok: false, error: 'explicit' })
     expect(await titles()).toEqual(['Berserk'])
     // A list that prints the genres says it at once, and "Adult" alone says nothing.
     listing.items.push({ ...item('Silent Name'), genres: ['Drama', 'Smut'] } as ReturnType<typeof item>, { ...item('Loud Name'), genres: ['Adult'] } as ReturnType<typeof item>)
     expect(await titles()).toEqual(['Berserk', 'Loud Name'])
+  })
+  it('reads a name of any length in no time', () => {
+    const start = process.cpuUsage()
+    for (const sign of ['(', '[(', '{', '([{', '() ']) expect(isExplicitTitle(sign.repeat(100_000))).toBe(false)
+    const { user, system } = process.cpuUsage(start)
+    expect((user + system) / 1000).toBeLessThan(1500)
   })
 })

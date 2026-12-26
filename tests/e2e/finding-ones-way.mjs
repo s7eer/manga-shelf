@@ -71,7 +71,7 @@ async function open(works, { progress = {}, read = {}, bookmarks = {}, prefs = {
   mkdirSync(userData, { recursive: true })
   const places = Object.fromEntries(Object.entries(progress).map(([id, place], index) => [id, { page: 1, variant: null, updatedAt: Date.now() - 60_000 * (index + 1), ...place }]))
   writeFileSync(join(userData, 'library.json'), JSON.stringify({ version: 1, series: works, progress: places, read, bookmarks, followed: [], readerPrefs: prefs }))
-  if (sites.length) writeFileSync(join(userData, 'sites.json'), JSON.stringify({ version: 1, sites, hidden: [] }))
+  if (sites.length) writeFileSync(join(userData, 'sites.json'), JSON.stringify({ version: 1, sites }))
   const { app, page } = await launchApp({ userData, env: { MANGA_SHELF_SOURCES_OFF: '1', MANGA_SHELF_WATCH: 'off', ...env } })
   running = app
   page.on('pageerror', (error) => errors.push(error.message))

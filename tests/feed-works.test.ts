@@ -1,15 +1,16 @@
-import { beforeAll, describe, expect, it } from 'vitest'
-import { knownWorks, type KnownWorks } from '../src/main/feed/known-works'
+import { describe, expect, it } from 'vitest'
+import { LearnedWorks } from '../src/main/feed/known-works'
 import { joinWorks, reader, type Work } from '../src/main/feed/works'
 import type { SourceId, SourceMangaSummary } from '../src/shared/sources'
 import { work } from './feed-play'
+import { TABLE } from './known-table'
 
-let table: KnownWorks
-beforeAll(async () => { table = await knownWorks() })
 const A: SourceId = 'custom:first-site.com'
 const B: SourceId = 'custom:second-site.com'
 const C: SourceId = 'custom:third-site.com'
-const join = (...sites: SourceMangaSummary[][]): Work[] => joinWorks(sites.map((works) => ({ works, mostRead: [] })), reader(table))
+/** One that means it when it says "manga". */
+const SURE: SourceId = 'custom:sure-site.com'
+const join = (...sites: SourceMangaSummary[][]): Work[] => joinWorks(sites.map((works) => ({ works, mostRead: [] })), reader(TABLE, (site) => site === SURE))
 /** The titles of each work, by the sites that have it. */
 const shown = (works: Work[]) => works.map((one) => one.entries.map(({ item }) => item.title).join(' = '))
 
@@ -46,6 +47,7 @@ describe('each work once', () => {
     expect(kinds('manhwa', undefined)).toBe(1)
     // Many sites call everything manga.
     expect(kinds('manga', 'manhwa')).toBe(1)
+    expect(kinds('manga', 'manhwa', SURE)).toBe(2)
     // With so long a title one of the two is mistaken.
     expect(join([work(A, { title: 'Rebirth of the Urban Immortal Cultivator', kind: 'manhwa' })], [work(B, { title: 'Rebirth Of The Urban Immortal Cultivator', kind: 'manhua' })])).toHaveLength(1)
   })
@@ -60,6 +62,7 @@ describe('each work once', () => {
   it('takes an old chapter of a famous work that was put up anew for no news', () => {
     const now = Date.parse('2026-12-25T20:00:00Z')
     const newest = (title: string, latestChapter: string, atLeast?: number) => {
+      const [{ entries: [{ item }] }] = joinWorks([{ works: [{ ...work('inkwell', { title, latestChapter, latestAt: now, ...(atLeast ? { atLeast } : {}) }), time: now }], mostRead: [] }], reader(TABLE))
       return [item.latestChapter, item.latestAt, item.time]
     }
     expect(newest('Yotsuba to!', 'Chapter 13', 46)).toEqual([null, undefined, undefined])
@@ -77,14 +80,14 @@ describe('each work once', () => {
     expect(new Set(same).size).toBe(3)
   })
   it('reads each name once, also with fifty sites whose lists are full', () => {
-    const read = reader(null)
+    const read = reader(new LearnedWorks())
     const lists = Array.from({ length: 52 }, (_, site) => Array.from({ length: 440 }, (_one, at) => work(`custom:s${site}.com`, { title: `Lamp ${at}` })))
     const first = lists.flat().map(read)
     expect(lists.flat().every((item, at) => read(item).names === first[at].names)).toBe(true)
   })
   it('counts the sites that have it among their most read', () => {
     const [first, second] = [work(A, { title: 'Kingdom' }), work(B, { title: 'Kingdom' })]
-    const [one] = joinWorks([{ works: [first], mostRead: ['https://x.com/other', first.url] }, { works: [second], mostRead: [second.url] }], reader(table))
+    const [one] = joinWorks([{ works: [first], mostRead: ['https://x.com/other', first.url] }, { works: [second], mostRead: [second.url] }], reader(TABLE))
     expect([one.mostRead, one.bestPlace]).toEqual([2, 0])
   })
 })

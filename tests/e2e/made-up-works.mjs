@@ -123,11 +123,25 @@ export const WORKS = [
   { title: 'Do Not Blink', first: 112, seed: 17, scene: 'eyes', colours: { sky: '#f0bfa8', far: '#d98a6a', mid: '#2f8f78', near: '#14110f', glow: '#ffffff', name: '#ffffff' }, size: 108, lift: 330, lines: [['It only moves|when you do not look.', 'لا يتحرك إلا حين لا تنظر.'], ['How long have you|been standing here?', 'منذ متى وأنت واقف هنا؟'], ['Do not turn around.', 'لا تلتفت.'], ['Now.', 'الآن.']] }
 ]
 
+/** One that stands there in volumes, each with a cover and a scene of its own. */
+export const IN_VOLUMES = {
+  title: 'The Long Ferry', seed: 21, size: 100, chapters: 10, lines: [['Last boat.'], ['Where does it go?'], ['As far as you like.'], ['Mind the step.']],
+  volumes: [
+    { scene: 'harbour', sky: '#f4d58d', far: '#d9a066', mid: '#8a4f3d', near: '#2b1a1f', glow: '#fff6df', name: '#fff6df' },
+    { scene: 'lanterns', sky: '#143642', far: '#1f5563', mid: '#0f2a35', near: '#08171e', glow: '#ff9f6b', name: '#ffd9b8' },
+    { scene: 'town', sky: '#e07a5f', far: '#b5543f', mid: '#7d3440', near: '#2a1220', glow: '#ffe8c2', name: '#fff3df' },
+    { scene: 'road', sky: '#a8c5a0', far: '#6f9a7a', mid: '#3c6656', near: '#14302c', glow: '#f7f3dc', name: '#ffffff' },
+    { scene: 'harbour', sky: '#4a3f73', far: '#6f5a9a', mid: '#33295a', near: '#161030', glow: '#f6c8d8', name: '#ffe3ec' },
+    { scene: 'eyes', sky: '#f2c4b3', far: '#d98a6a', mid: '#4a6fa5', near: '#15121a', glow: '#ffffff', name: '#ffffff', lift: 330 }
+  ]
+}
+
 /**
  * Makes a folder for each work, with `chapters` chapters of `pages` pages; the very first page is the cover. `font` is the letter of the names, as
  * base64. Gives back what the balloons of the first chapters say in Arabic, page by page, by the title of the work: for a stand-in of the translator.
+ * `inVolumes`: the work in volumes as well.
  */
-export async function makeWorks(folder, { chapters = 2, pages = 14, font }) {
+export async function makeWorks(folder, { chapters = 2, pages = 14, font, inVolumes = false }) {
   const words = {}
   const browser = await chromium.launch({ channel: 'msedge' })
   try {
@@ -146,6 +160,15 @@ export async function makeWorks(folder, { chapters = 2, pages = 14, font }) {
         const files = []
         for (const [index, { svg }] of drawn.entries()) files.push({ name: `${String(index + 1).padStart(2, '0')}.png`, data: await draw(svg) })
         writeFileSync(join(path, `Chapter ${work.first + chapter}.cbz`), makeZip(files))
+      }
+    }
+    if (inVolumes) {
+      const { title, seed, size, lines, volumes, chapters } = IN_VOLUMES, inside = []
+      for (let index = 0; index < 6; index++) inside.push({ name: `${String(index + 2).padStart(2, '0')}.png`, data: await draw(pageOf({ seed, scene: 'harbour', lines }, 40 + index).svg) })
+      for (const [volume, { scene, lift, ...colours }] of volumes.entries()) {
+        const path = join(folder, title), cover = { name: '01.png', data: await draw(coverOf({ title, size, scene, lift, colours, seed: seed + volume * 3 })) }
+        mkdirSync(path, { recursive: true })
+        for (let at = 0; at < chapters; at++) writeFileSync(join(path, `Chapter ${volume * chapters + at + 1}.cbz`), makeZip(at ? inside : [cover, ...inside]))
       }
     }
   } finally {

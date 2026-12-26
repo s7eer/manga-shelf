@@ -6,7 +6,6 @@ import { CarriedFields } from './library-carry'
 import { isLibraryFile, LibraryCopies, type CopyFile } from './library-copies'
 import { splitNovelFile } from '../shared/novel'
 import { chapterKindOfFile } from '../shared/scan-rules'
-import type { SourceId } from '../shared/sources'
 import type { LibraryCopy } from '../shared/types'
 import { isShelved } from '../shared/web-series'
 import { MOST_AWAY } from '../shared/away-chapters'
@@ -15,6 +14,7 @@ import { normalizeEditionFolders } from '../shared/editions'
 import { MOST_FOLDERS } from '../shared/more-folders'
 import { normalizeAniListMetadata } from '../shared/anilist'
 import { isWorkKind, readKnownKind } from '../shared/kinds'
+import { isVolumeMapSource, readVolumeMapSource } from '../shared/online'
 import { readWorkView } from '../shared/work-view'
 import { pairFacts } from '../shared/page-facts'
 import { readSides } from '../shared/page-sides'
@@ -73,9 +73,6 @@ const kindField = (value: unknown, file: string): { kind?: ChapterKind } => {
   const kind = value === 'zip' || value === 'images' || value === 'text' ? value : kindFromName(file)
   return kind && kind !== 'pdf' ? { kind } : {}
 }
-
-/** Also a site that only a newer version knows: here it counts like one that was removed, and what was read there stays. */
-const isSiteName = (value: unknown): value is SourceId => isSourceId(value) || (typeof value === 'string' && /^[a-z0-9][a-z0-9-]{1,40}$/.test(value))
 
 function normalizeVariant(raw: unknown, report?: NormalizationReport): Variant | null {
   if (!isObject(raw) || !nonEmptyString(raw.name) || !nonEmptyString(raw.file)) {
@@ -141,9 +138,7 @@ function normalizeSeries(raw: unknown, report?: NormalizationReport): Series | n
   const aliases = normalizeAliases(raw.aliases)
   const folders = Array.isArray(raw.folders) ? [...new Set(raw.folders.filter(nonEmptyString))].slice(0, MOST_FOLDERS) : []
   const downloadSource = normalizeDownloadSource(raw.downloadSource)
-  const volumeMapSource = raw.volumeMapSource === 'known' || raw.volumeMapSource === 'wikipedia'
-    ? raw.volumeMapSource
-    : undefined
+  const volumeMapSource = readVolumeMapSource(raw.volumeMapSource)
   const workKind = readKnownKind(raw.workKind)
   const view = readWorkView(raw.view)
   const newChapters = Array.isArray(raw.newChapters)
@@ -189,7 +184,7 @@ function normalizeSeries(raw: unknown, report?: NormalizationReport): Series | n
 
 /** Where a work was read before it went to another site, with the chapter that somebody showed then. */
 function normalizeFormerSite(raw: unknown): Partial<Pick<NonNullable<Series['web']>, 'before'>> {
-  if (!isObject(raw) || !isSiteName(raw.sourceId) || !nonEmptyString(raw.url) || !/^https?:\/\//i.test(raw.url)) return {}
+  if (!isObject(raw) || !isSourceId(raw.sourceId) || !nonEmptyString(raw.url) || !/^https?:\/\//i.test(raw.url)) return {}
   const { shown } = raw
   return {
     before: {
@@ -202,7 +197,7 @@ function normalizeFormerSite(raw: unknown): Partial<Pick<NonNullable<Series['web
 /** Where a web work comes from. Without a site and an address the series cannot be read. */
 function normalizeWebOrigin(raw: unknown, report?: NormalizationReport): Pick<Series, 'web'> {
   if (raw === undefined) return {}
-  if (!isObject(raw) || !isSiteName(raw.sourceId) || !nonEmptyString(raw.url) || !/^https?:\/\//i.test(raw.url)) {
+  if (!isObject(raw) || !isSourceId(raw.sourceId) || !nonEmptyString(raw.url) || !/^https?:\/\//i.test(raw.url)) {
     reportWarning(report, 'the site of a web series was incomplete')
     return {}
   }
@@ -328,7 +323,7 @@ export function normalizeLibrary(raw: unknown, report?: NormalizationReport): Li
 
 /** A followed work needs a known source, a url and a title; anything else is skipped with a warning. */
 function normalizeFollowedWork(raw: unknown, report?: NormalizationReport): FollowedWork | null {
-  if (!isObject(raw) || !isSiteName(raw.sourceId) || !nonEmptyString(raw.url) || !nonEmptyString(raw.title)) {
+  if (!isObject(raw) || !isSourceId(raw.sourceId) || !nonEmptyString(raw.url) || !nonEmptyString(raw.title)) {
     reportWarning(report, 'a followed work was incomplete and was skipped')
     return null
   }
@@ -422,10 +417,7 @@ function problemToSave(raw: unknown): string | null {
     if (series.volumeMap !== undefined && series.volumeMap !== null && !Array.isArray(series.volumeMap)) {
       return fail(`${at}.volumeMap is invalid`)
     }
-    if (series.volumeMapSource !== undefined
-      && series.volumeMapSource !== 'known' && series.volumeMapSource !== 'wikipedia'
-      return fail(`${at}.volumeMapSource is invalid`)
-    }
+    if (series.volumeMapSource !== undefined && !isVolumeMapSource(series.volumeMapSource)) return fail(`${at}.volumeMapSource is invalid`)
     if (series.folders !== undefined && (!Array.isArray(series.folders) || !series.folders.every(nonEmptyString))) return fail(`${at}.folders is invalid`)
     if (series.editions !== undefined) {
       if (!Array.isArray(series.editions)) return fail(`${at}.editions is invalid`)

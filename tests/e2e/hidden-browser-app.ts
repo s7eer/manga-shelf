@@ -31,6 +31,7 @@ void app.whenReady().then(async () => {
         if (at.startsWith('ws')) { try { new WebSocket(at) } catch {} } else fetch(at, { mode: 'no-cors' }).then(() => say('reached ' + at), () => {})
       }</script>`,
     clinging: "<script>addEventListener('pagehide', () => { while (true); }); addEventListener('beforeunload', () => { while (true); })</script>",
+    // Lumen: twenty chapters at a time, the others behind buttons with numbers. The comments below have a pager of their own.
     'title/road': `<h1>Road</h1><section><div id="rows"></div><nav class="pagination" id="pager"></nav></section>
       <section><div id="talk"></div><button id="talk-next">Next</button></section>
       <script>let at = 1, talk = 1; const all = 176, most = 9;

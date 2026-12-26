@@ -13,16 +13,19 @@ export const NAMES: Name[] = [
   ]),
   // Mihon / Tachiyomi: "<scanlator>_<chapter name>", since 0.19 with "_" and six characters of a hash behind it.
   ...n('Mihon', [
-    ['Chapter 12', 12], ['Asura Scans_Chapter 12', 12], ['Asura Scans_Chapter 12_3fa94c', 12], ['MANGA Plus_#012', 12], ['MANGA Plus_#1123_a81f02', 1123],
+    ['Chapter 12', 12], ['Sable Scans_Chapter 12', 12], ['Sable Scans_Chapter 12_3fa94c', 12], ['MANGA Plus_#012', 12], ['MANGA Plus_#1123_a81f02', 1123],
+    ['Meteor Scans_Vol.1 Ch.1 - The Boy Who Was Sent', 1], ['Vol.1 Ch.12.5 - Extra', 12.5], ['Vol.1 Ch.12.5 - Extra_09bd1e', 12.5],
     ['Oneshot', 'none'], ['Official_Oneshot_77ab21', 'none'], ['Ch.12', 12], ['Ch.0', 0], ['Vol.0 Ch.0 - Prologue', 0], ['Webtoons_Episode 12', 12], ['Webtoons_(S2) Episode 34', 34],
     ['LINE Webtoon_Ep. 101 - Final', 101], ['Webtoons_[Season 2] Ep. 5', 5], ['Unknown_12', 12], ['Chapter', 'none'], ['12Scans_Chapter 7', 7], ['Team 86_Chapter 9', 9],
+    ['Inkwell_Ch.12_2f1c55', 12], ['1st Lamp Manga_Chapter 44', 44], ['Sable Scans_Chapter 12_123456', 12], ['7_12', 12]
   ]),
   // Suwayomi (Tachidesk) writes the same "<scanlator>_<name>".
+  ...n('Suwayomi', [['Cinder Scans_Chapter 101 - Return', 101], ['Official_Chapter 3', 3], ['Breeze_Chapter 000', 0]]),
   // Kotatsu keeps "<index>_<name>" folders inside its archive and names single files after the chapter.
   ...n('Kotatsu', [['Chapter 12 - Vol 2', 12], ['0012_Chapter 12', 12], ['Vol 2 Chapter 12', 12], ['Глава 12', 12], ['Том 2 Глава 12', 12], ['Том 2. Глава 12.5', 12.5]]),
   // HakuNeko writes the site's own title without \ / : * ? " < > |
   ...n('HakuNeko', [
-    ['Vol.01 Ch.0012 - The Title (en) [Some Group]', 12], ['Vol.01 Ch.0012.5 - Extra (en) [Some Group]', 12.5], ['Ch.0001 - Start (ar) [فريق العاشق]', 1], ['Ch.0000 - Prologue (en) [Group]', 0],
+    ['Vol.01 Ch.0012 - The Title (en) [Some Group]', 12], ['Vol.01 Ch.0012.5 - Extra (en) [Some Group]', 12.5], ['Ch.0001 - Start (ar) [فريق البندق]', 1], ['Ch.0000 - Prologue (en) [Group]', 0],
     ['Ch.0012.5 - Extra', 12.5], ['Volume 3 Chapter 25 The Fall', 25], ['Episode 7', 7], ['Season 2 Episode 13', 13], ['Season 2 Chapter 13', 13], ['S2 Chapter 13', 13], ['S2 - 13', 13],
     ['12 The Title', 12], ['354 - مشروع الطريق - العمق', 354], ['0a - السياف الاسود', 0], ['Chapter 100 End', 100], ['Chapter 12 [END]', 12], ['Prologue', 'none'], ['Epilogue', 'none'],
     ['Special 3', 3], ['Side Story 4', 4], ['Extra 1', 1], ['Bonus Chapter 2', 2], ['Volume 6', 'volume:6'], ['Notice', 'none'], ['Hiatus Notice 2024', 'none']
@@ -36,6 +39,8 @@ export const NAMES: Name[] = [
   ...n('gallery-dl', [
     ['v01 c012', 12], ['c012', 12], ['c012.5', 12.5], ['v01 c012.5_ Title', 12.5], ['c001_ Romance Dawn', 1], ['c000', 0], ['c1100_ Title 2', 1100], ['12345 Oneshot', 'none']
   ]),
+  // inkwell-downloader: "[Group] Volume. 1 Chapter. 12 - Title".
+  ...n('inkwell-downloader', [
     ['Volume. 1 Chapter. 12', 12], ['[Group] Volume. 1 Chapter. 12 - Title', 12], ['Vol. 1 Ch. 12', 12], ['Ch. 12', 12], ['Chapter. 12', 12], ['[Group] Oneshot', 'none'], ['Volume. 1 Chapter. 0', 0], ['Volume. 2', 'volume:2'],
     ['Volume. No Volume Chapter. 5', 5]
   ]),
@@ -56,11 +61,11 @@ export const NAMES: Name[] = [
   // Arabic: sites, teams and Telegram channels.
   ...n('Arabic', [
     ['الفصل 12', 12], ['الفصل 12.5', 12.5], ['فصل 12', 12], ['الفصل ١٢', 12], ['الفصل ١٢٫٥', 12.5], ['١٢', 12], ['الفصل: 12', 12], ['الفصل-12', 12], ['الفصل_12', 12], ['الفصل رقم 12', 12], ['الفصل 0', 0], ['الفصل 0 - المقدمة', 0],
-    ['الفصل 1100 - ون بيس', 1100], ['ون بيس 1100', 1100], ['ون بيس الفصل 1100', 1100], ['ون بيس - 1100', 1100], ['[العاشق] ون بيس 1100', 1100], ['ون بيس الفصل 1100 مترجم', 1100], ['مانجا ون بيس الفصل 1100 مترجم عربي', 1100], ['المجلد 3 الفصل 12', 12], ['مجلد 3 فصل 12', 12], ['المجلد 3', 'volume:3'], ['المجلد الثالث', 'volume:3'],
+    ['الفصل 1100 - ون بيس', 1100], ['ون بيس 1100', 1100], ['ون بيس الفصل 1100', 1100], ['ون بيس - 1100', 1100], ['[البندق] ون بيس 1100', 1100], ['ون بيس الفصل 1100 مترجم', 1100], ['مانجا ون بيس الفصل 1100 مترجم عربي', 1100], ['المجلد 3 الفصل 12', 12], ['مجلد 3 فصل 12', 12], ['المجلد 3', 'volume:3'], ['المجلد الثالث', 'volume:3'],
     ['الموسم 2 الفصل 13', 13], ['الموسم الثاني الفصل 13', 13], ['الحلقة 12', 12], ['الفصل الثاني عشر', 12], ['الفصل الأخير', 'none'], ['الفصل 200 الأخير', 200], ['فصل خاص', 'none'], ['فصل خاص 2', 2], ['الفصل 12 والأخير', 12], ['قاتل الشياطين 205', 205], ['جوجوتسو كايسن 236', 236], ['هجوم العمالقة - الفصل 139', 139],
     ['البارت الأول', 1], ['البارت الثاني عشر', 12], ['البارت 12', 12], ['بارت ١٢', 12], ['بارت12', 12], ['البارت (12)', 12], ['بـــارت 12', 12], ['ظل القصر - البارت 12 - العودة', 12], ['رواية ظل القصر البارت الخامس', 5], ['البارت الأخير', 'none'],
     ['الفصـــل 12', 12], ['الفَصْلُ 12', 12], ['الفَصْلُ الثاني عشر', 12], ['بارت 2 الفصل 12', 12], ['الفصل 12 بارت 2', 12.2], ['عمي بارتولوميو', 'none'], ['بارتولوميو 7', 7],
-    ['354 - مشروع الطريق', 354], ['0b - مطاردة الشيطان', 0], ['Chapter 12 مترجم', 12], ['Ch.12 [فريق العاشق]', 12], ['ch 12 ar', 12], ['Berserk_Ar_364', 364], ['OP-1100-AR', 1100], ['‏الفصل 12', 12], ['الفصل  12  (بجودة عالية)', 12]
+    ['354 - مشروع الطريق', 354], ['0b - مطاردة الشيطان', 0], ['Chapter 12 مترجم', 12], ['Ch.12 [فريق البندق]', 12], ['ch 12 ar', 12], ['Berserk_Ar_364', 364], ['OP-1100-AR', 1100], ['‏الفصل 12', 12], ['الفصل  12  (بجودة عالية)', 12]
   ]),
   // Other languages people have files in.
   ...n('other languages', [
@@ -76,6 +81,7 @@ export const NAMES: Name[] = [
   ]),
   // Digits that are glued to letters, volumes behind a title with a number, ranges and halves without a word.
   ...n('glued and short', [
+    ['JJK12', 12], ['JJK012', 12], ['JJK12.5', 12.5], ['JJK12_final', 12], ['12JJK', 12], ['12th chapter', 12], ['12ar', 12], ['TokyoGhoulRe12', 12], ['ناروتو12', 12], ['ف12', 12], ['ف 12', 12], ['3abq12', 12],
     ['Prologue_3fa94c', 'none'], ['The Black Swordsman_09bd1e', 'none'], ['Mob Psycho 100 v01', 'volume:1'], ['No.6 v01', 'volume:1'], ['Ranma 1-2 v05', 'volume:5'], ['Ranma ½ v05', 'volume:5'], ['Naruto 012 v02', 12],
     ['Vol. 1 - 12', 12], ['v2 - 12', 12], ['v01 - 012', 12], ['Vol 1-3', 'volume:1'], ['Volumes 1 - 3', 'volume:1'], ['Christmas 2020', 'none'], ['Jujutsu 3 of 12', 3], ['12-5', 12.5], ['6-9', 6], ['10-15', 10], ['001-010', 1]
   ]),

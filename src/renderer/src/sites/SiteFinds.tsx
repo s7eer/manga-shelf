@@ -7,11 +7,11 @@ import { boneRows, wallRows, type Room, type Slot, type StripWork } from '../str
 import { shortName } from './names'
 import type { useReading } from './reading'
 import { useSitePages } from './site-pages'
-import { SiteTrouble } from './SiteTrouble'
+import { SiteTrouble, type TroubleCalls } from './SiteTrouble'
 import { chapterNo } from './strip-of'
 import { agoShort } from './words'
 
-interface Props {
+interface Props extends TroubleCalls {
   site: SourceInfo
   query: string
   /** Of a site that has comics too, only its novels. */
@@ -20,10 +20,9 @@ interface Props {
   reading: ReturnType<typeof useReading>
   onOpen(work: SourceMangaSummary): void
   onClear(): void
-  onMove(address: string): void
 }
 
-export function SiteFinds({ site, query, onlyNovels, room, reading, onOpen, onClear, onMove }: Props) {
+export function SiteFinds({ site, query, onlyNovels, room, reading, onOpen, onClear, ...calls }: Props) {
   const { pages, trouble, busy, showMore, retry } = useSitePages(site.id, query, onlyNovels ? 'novel' : undefined)
   const name = shortName(site.name), kind = onlyNovels ? 'novel' : 'work'
   const byKey = useMemo(() => new Map((pages?.items ?? []).map((work) => [`source-${work.sourceId}-${work.url}`, work])), [pages])
@@ -56,7 +55,7 @@ export function SiteFinds({ site, query, onlyNovels, room, reading, onOpen, onCl
           <button type="button" className="reader-control" onClick={onClear}>Clear the search</button>
         </div>
       )}
-      {trouble && <SiteTrouble site={site} trouble={{ message: trouble.error, ...(trouble.shut ? { shut: true } : {}), ...(trouble.movedTo ? { movedTo: trouble.movedTo } : {}) }} onAgain={pages ? showMore : retry} onMove={onMove} />}
+      {trouble && <SiteTrouble site={site} trouble={{ message: trouble.error, ...(trouble.shut ? { shut: true } : {}), ...(trouble.movedTo ? { movedTo: trouble.movedTo } : {}) }} onAgain={pages ? showMore : retry} {...calls} />}
     </>
   )
 }

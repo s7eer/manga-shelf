@@ -5,7 +5,7 @@
 import type { ReactNode } from 'react'
 import { inSentence, type NextUp } from '../../../shared/next-up'
 import type { SourceChapter, SourceInfo } from '../../../shared/sources'
-import { shortName } from '../sites/names'
+import { shortName, siteAt } from '../sites/names'
 import { useNav } from '../state/nav'
 import { sourceName } from '../state/sources'
 import { readRoute } from '../state/web-library'
@@ -59,7 +59,7 @@ export function WhiteButton({ reading: { elsewhere, there }, next, entry, first,
   if (isStuck) return <button type="button" className="button" id="source-again" onClick={again.run}>{again.label}</button>
   if (isShort && elsewhere && there && there.next.step !== 'done') {
     const { chapter, page, variant, share } = there.next
-    return <Two words={<>Read on <bdi>{nameOf(elsewhere.old.web!.sourceId)}</bdi></>} small={<>from <bdi>{inSentence(chapter.label)}</bdi></>} onClick={() => navigate(readRoute(elsewhere.old, chapter.key, page, variant, share))} />
+    return <Two words={<>Read on <bdi>{siteAt(sources, elsewhere.old.web!)}</bdi></>} small={<>from <bdi>{inSentence(chapter.label)}</bdi></>} onClick={() => navigate(readRoute(elsewhere.old, chapter.key, page, variant, share))} />
   }
   if (elsewhere && !isShort) return <Two testId="read-here" words={there ? 'Read on here' : 'Read it here'} small={from} onClick={onHere} />
   if (next) return <button type="button" className="button" id="source-resume" data-focus-key="source-resume" onClick={onNext}>{goOnWords(next, entry)} <Arrow /></button>

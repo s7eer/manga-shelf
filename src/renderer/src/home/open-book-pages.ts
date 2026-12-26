@@ -9,6 +9,7 @@ import { imagePages, isImageSource, pageBitmap } from '../pdf/sources'
 import { chapterSource, preferredVariant } from '../reader/useChapter'
 import { webImageSrc } from '../state/sources'
 import { letterPage } from '../translate/letter-page'
+import { canHaveTitle } from '../translate/titles'
 import { translationStore } from '../translate/store'
 import { PAGE_SHAPE, isDouble, isStrip, lastHalf, opening, pageBelow, type Part, type Shape } from './page-below'
 
@@ -110,7 +111,7 @@ class Pages {
   async picture(page: number, part: Part): Promise<Uint8Array> {
     const canvas = await (await this.open(page)).part(part)
     const lines = part === 'whole' ? this.translation?.pages[page] : undefined
-    return finish(lines?.length ? await letterPage(canvas, lines, this.prefs, 2) : canvas)
+    return finish(lines?.length ? await letterPage(canvas, lines, this.prefs, 2, canHaveTitle(page, canvas)) : canvas)
   }
 
   release(): void {

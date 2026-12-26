@@ -11,6 +11,7 @@ export interface SiteWord {
   genres?: string[]
   /** The site marks it as only for adults. */
   adult?: true
+  /** How the site rates it: safe, suggestive, erotica or pornographic. */
   rating?: string
 }
 
@@ -56,6 +57,7 @@ export function keptOut({ work = null, doubtful = false, sites, aniList = null, 
   if (blocked || words.some(isExplicitGenre)) return 'explicit'
   if (rating === 'pornographic' || rating === 'erotica') return 'erotic'
   if (aniList?.adult || updatesAdult) return 'adult'
+  // What is known to be safe is not lewd because a site is for adults: Goodnight Punpun.
   if (rating !== 'safe' && (says(ADULT) || sites.some((site) => site.adult))) return 'adult'
   // From here on it is only suggestive. What two sites have among their most read, everybody knows.
   if (mostRead >= 2) return null

@@ -5,7 +5,7 @@
 import { FEED_KINDS, readFeedAsk, type FeedAsk, type FeedKind } from '../../../shared/feed'
 import { KIND_NAMES } from '../../../shared/kinds'
 import { hasNovels, type SourceId, type SourceInfo } from '../../../shared/sources'
-import { shortName } from './names'
+import { LANGUAGE_NAME, shortName } from './names'
 
 export type Choice = FeedAsk
 export type Site = Pick<SourceInfo, 'id' | 'name' | 'language' | 'novels' | 'alsoNovels'>
@@ -53,6 +53,13 @@ export function withoutGone(sites: readonly Site[], choice: Choice): Choice {
   if (!choice.sites || !sites.length) return choice
   const here = choice.sites.filter((id) => sites.some((site) => site.id === id))
   return here.length === choice.sites.length ? choice : { ...choice, sites: here.length ? here : null }
+}
+
+/** Why there are no works: nothing just now, or no site that could have some. Whoever has only a few sites meets that soon. */
+export function noWorksWords(sites: readonly Site[], choice: Choice): string {
+  if (sitesFor(sites, choice).length) return 'Nothing here now'
+  const { kind, language } = choice, spoken = language && LANGUAGE_NAME[language]
+  return `None of your sites ${kind ? `has ${KIND_NAMES[kind].toLowerCase()}` : 'is'}${spoken ? ` in ${spoken}` : ''}`
 }
 
 /** How many sites, or which one: a name says more than "1 site". */

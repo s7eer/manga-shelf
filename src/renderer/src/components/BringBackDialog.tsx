@@ -6,7 +6,7 @@ import { dayOf, manyOf, timeOf } from '../settings/words'
 import { DialogHead, Modal } from './Modal'
 
 const contents = ({ works, chapters, bookmarks, followed, sites, reminders, covers }: BackupHolds): string => [
-  manyOf(works, 'work'), manyOf(chapters, 'chapter'), ...[[bookmarks, 'bookmark'], [followed, 'followed work'], [sites, 'own site'], [reminders, 'reminder'], [covers, 'cover']]
+  manyOf(works, 'work'), manyOf(chapters, 'chapter'), ...[[bookmarks, 'bookmark'], [followed, 'followed work'], [sites, 'site'], [reminders, 'reminder'], [covers, 'cover']]
     .flatMap(([count, word]) => (count ? [manyOf(count as number, word as string)] : []))
 ].join(' · ')
 

@@ -25,6 +25,7 @@ const there = (rows: Row[], more: Partial<SourceMangaDetails> = {}): SourceManga
 })
 const work = (rows: Row[], more: Partial<Series> = {}): Series => ({
   id: 'road', title: 'Silver Road', rootPath: OLD, volumeMap: null, spreadOffset: true, readingDirection: 'ltr', chapters: webChapters(listed('old', rows)), addedAt: 100,
+  web: { sourceId: 'hazelwood', url: OLD, thumbnail: 'https://old.test/cover.jpg', shelved: true, checkedAt: 5 }, ...more
 })
 const at = (chapterKey: string, page: number, more: Partial<Progress> = {}): Progress => ({ chapterKey, page, variant: null, updatedAt: 900, ...more })
 const mark = (id: string, chapterKey: string, page: number) => ({ id, chapterKey, page, variant: null, createdAt: 1 })
@@ -47,6 +48,7 @@ describe('a work goes to another site', () => {
     expect(series.chapters).toHaveLength(180)
     expect(series.chapters.map((chapter) => chapter.key)).toEqual(range(1, 180).map(String))
     expect(chapterOf(series, '118')?.file).toBe(urlOf('new', 118))
+    expect(series).toMatchObject({ rootPath: NEW, web: { sourceId: 'custom:new.test', url: NEW, thumbnail: 'https://new.test/cover.jpg', shelved: true, checkedAt: NOW, before: { sourceId: 'hazelwood', url: OLD, at: NOW } } })
   })
   it('place, marks, bookmarks, volumes, covers, view and AniList go along', () => {
     expect(after.progress.road).toEqual(at('118', 9))
@@ -281,6 +283,7 @@ describe('a season that is a work of its own', () => {
   const through = there(range(1, 110), { title: 'Tower of Salt' })
   const before = library([salt()], { progress: { road: at('12', 3) }, read: { road: range(1, 11).map(String) } })
   const anchor = { key: '12', url: urlOf('new', 90) }
+  const home: SourceMangaDetails = { ...there(range(1, 30)), sourceId: 'hazelwood', url: OLD, title: 'Tower of Salt S2', chapters: listed('old', range(1, 30)) }
 
   it('goes back without being asked again, chapter for chapter', () => {
     const after = go(before, through, { anchor })
@@ -314,7 +317,9 @@ describe('a site that has another address now', () => {
   const at = (url: string): string => url.replace('old.test', 'old-now.test')
   it('takes its own works along, and is still the site a moved one came from', () => {
     const here = work([1, 2])
+    expect(atNewAddress(here, 'hazelwood', at)).toMatchObject({ rootPath: at(OLD), web: { url: at(OLD) }, chapters: [{ file: at(urlOf('old', 1)) }, { file: at(urlOf('old', 2)) }] })
     const moved = only(go(library([here], { progress: { road: { chapterKey: '1', page: 1, variant: null, updatedAt: 1 } } }), there([1, 2, 3]), { anchor: { key: '1', url: urlOf('new', 2) } }))
+    const { web, chapters, rootPath } = atNewAddress(moved, 'hazelwood', at)
     expect(web).toMatchObject({ url: NEW, before: { url: at(OLD), shown: { key: '1', url: at(urlOf('old', 1)) } } })
     expect([chapters, rootPath]).toEqual([moved.chapters, NEW])
     expect(atNewAddress(moved, 'custom:else.test', at)).toBe(moved)
@@ -336,6 +341,7 @@ describe('volumes', () => {
     expect(inVolumes(after).slice(1)).toEqual(inVolumes(typed.series[0]).slice(1))
   })
   it('that were found online go by the numbers of the book, whatever a site counts', () => {
+    expect(sizes([8, 6, 6], range(1, 25), { volumeMapSource: 'site' }, ['5', 6])).toEqual([8, 6, 6])
     expect(sizes(null, range(1, 25), {}, ['5', 6])).toBeNull()
   })
 })
@@ -360,6 +366,7 @@ describe('saved chapters', () => {
     const listedAnew = mergeWebChapters(only(after).chapters.map((chapter) => (chapter.key === '5.5' ? without : chapter)), listed('new', range(1, 10)))
     expect(listedAnew.chapters.map((chapter) => chapter.key)).toEqual(['1', '2', '3', '4', '5', '5.5', '6', '7', '8', '9', '10'])
     // Back on the site that lists it, it is a chapter like the others.
+    const home = movedLibrary(after, { from: NEW, to: { ...there([]), sourceId: 'hazelwood', url: OLD, chapters: listed('old', [...range(1, 5), 5.5, 6]) } }, NOW)
     expect(home.series[0].chapters).toEqual(series.chapters)
     expect(only(after).away).toBeUndefined()
     const facts = moveFacts(before, planMove(before, { from: OLD, to: there(range(1, 9)) }, NOW)!)
@@ -382,6 +389,7 @@ describe('saved chapters', () => {
     const later = mergeWebChapters(file.series[0].chapters, listed('new', [1, 2, 3, 4]), { novel: true })
     expect([keysOf(later.chapters), later.added]).toEqual([[...all, ['4', 'text']], ['4']])
     // Its old site has it in its list again.
+    const home = movedLibrary(after, { from: NEW, to: { ...there([]), sourceId: 'hazelwood', url: OLD, kind: 'novel', chapters: listed('old', [1, 2, 2.5]) } }, NOW)
     expect(home.series[0].chapters).toEqual(novel.chapters)
   })
 })
@@ -467,6 +475,7 @@ describe('sites that count in another way', () => {
     expect([numberOf(after.progress.road.chapterKey), numberOf(after.bookmarks.road[0].chapterKey), only(after).away]).toEqual([260, 150, undefined])
     expect(next(after)).toEqual(['resume', '200', 4])
     expect(opensThere(planMove(before, move, NOW)!, { chapterKey: '200', page: 4 })).toMatchObject({ chapter: { number: 260 }, page: 4, same: true })
+    const back = movedLibrary(after, { from: NEW, to: { ...there([]), sourceId: 'paper-moon', url: OLD, chapters: listed('old', range(73, 245)) } }, NOW + 1)
     expect(only(back).chapters).toEqual(before.series[0].chapters)
     expect([back.progress, back.bookmarks, back.read.road.filter((key) => Number(key) >= 73 && Number(key) <= 245)]).toEqual([before.progress, before.bookmarks, before.read.road])
   })
@@ -577,6 +586,9 @@ describe('a work that is in the library from both sites', () => {
 })
 
 describe('following and news', () => {
+  const entry = { sourceId: 'hazelwood' as const, url: OLD, title: 'Silver Road', thumbnail: 'https://old.test/cover.jpg', followedAt: 40, seen: ['x'], checkedAt: 5 }
+  const other = { sourceId: 'hazelwood' as const, url: 'https://old.test/else/', title: 'Else', thumbnail: null, followedAt: 30 }
+  const news = [120, 119].map((number) => ({ sourceId: 'hazelwood' as const, work: OLD, workTitle: 'Silver Road', thumbnail: null, url: urlOf('old', number), title: `Chapter ${number}`, seenAt: 400 }))
 
   it('go on at the new site, and what it has already is not new', () => {
     const before = library([work(range(1, 120))], { followed: [other, entry], news: [{ ...news[0], work: 'https://old.test/else/', url: 'https://old.test/c/else/' }, ...news] })
@@ -586,6 +598,7 @@ describe('following and news', () => {
       sourceId: 'custom:new.test', url: NEW, title: 'Silver Road', thumbnail: 'https://new.test/cover.jpg', followedAt: 40, completed: true, checkedAt: NOW,
       seen: range(80, 119).reverse().map((number) => textHash(urlOf('new', number)))
     })
+    expect(after.news.map(({ work: page, url, sourceId }) => [page, url, sourceId])).toEqual([['https://old.test/else/', 'https://old.test/c/else/', 'hazelwood'], [NEW, urlOf('new', 119), 'custom:new.test']])
   })
   it('also for a work that is only followed', () => {
     const before = library([], { followed: [entry] })
@@ -619,6 +632,7 @@ describe('taking it back', () => {
   const move: WorkMove = { from: OLD, to: there([...range(1, 10), ...range(12, 30)]), pages: { [urlOf('new', 9)]: 6 } }
   const before = library([pages(work(range(1, 20), { newChapters: ['20'] }), 60)], {
     progress: { road: at('9', 31, { share: 0 }) }, read: { road: range(1, 8).map(String) }, bookmarks: { road: [mark('a', '3', 4)] },
+    followed: [{ sourceId: 'hazelwood', url: OLD, title: 'Silver Road', thumbnail: null, followedAt: 40 }], news: []
   })
   const after = movedLibrary(before, move, NOW)
 
@@ -710,6 +724,7 @@ describe('taking it back', () => {
     const extra = library([work([...range(1, 10), 10.5, 11, 12])], { progress: { road: at('10.5', 3) }, read: { road: range(1, 10).map(String) }, bookmarks: { road: [mark('b', '10.5', 2)] } })
     const moved = go(extra, there(range(1, 15)))
     const read: Library = { ...moved, progress: { road: at('11', 5) }, read: { road: [...moved.read.road, '14', '15'] } }
+    const home = movedLibrary(read, { from: NEW, to: { ...there([...range(1, 10), 10.5, ...range(11, 14)]), sourceId: 'hazelwood', url: OLD, chapters: listed('old', [...range(1, 10), 10.5, ...range(11, 14)]) } }, NOW + 1)
     const series = only(home)
     expect(series.chapters.map(({ key, file }) => [key, file])).toEqual([...range(1, 10), 10.5, ...range(11, 14)].map((number) => [String(number), urlOf('old', number)]))
     expect(series.away?.map((chapter) => chapter.key)).toEqual(['15'])

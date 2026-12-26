@@ -6,6 +6,7 @@ import { watchedWorks } from '../src/shared/new-chapters'
 import { emptyLibrary } from '../src/shared/types'
 import type { SourceMangaSummary } from '../src/shared/sources'
 
+const works = (...names: string[]): SourceMangaSummary[] => names.map((name) => ({ sourceId: 'hazelwood', title: name, url: `https://site/${name}`, thumbnail: null, latestChapter: null }))
 
 describe('the grid of works', () => {
   it('fills every row while there is more to show, at any width', () => {
@@ -66,9 +67,11 @@ describe('chapters of a site that the library has in a folder', () => {
 
 describe('works that are looked at for new chapters', () => {
   it('are the followed ones and those on the shelf, each once', () => {
+    const web = (url: string, shelved: boolean) => ({ sourceId: 'hazelwood', url, thumbnail: null, shelved, checkedAt: 500 })
     const series = (id: string, url: string, shelved: boolean) => ({ id, title: id, rootPath: url, chapters: [], addedAt: 100, web: web(url, shelved) }) as never
     const works = watchedWorks({
       ...emptyLibrary(), progress: { a: { chapterKey: '1', page: 1, variant: null, updatedAt: 900 } },
+      followed: [{ sourceId: 'hazelwood', url: 'https://s/followed', title: 'F', thumbnail: null, followedAt: 50, checkedAt: 400 }, { sourceId: 'hazelwood', url: 'https://s/both', title: 'B', thumbnail: null, followedAt: 60 }],
       series: [series('a', 'https://s/both', true), series('b', 'https://s/shelf', true), series('c', 'https://s/only-read', false)]
     })
     expect(works.map((work) => [work.url, work.checkedAt, work.touchedAt])).toEqual([['https://s/followed', 400, 50], ['https://s/both', 0, 900], ['https://s/shelf', 500, 100]])

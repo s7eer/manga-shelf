@@ -1,6 +1,6 @@
 /**
- * Web source connectors: browse, read, and download manga (and novels) from
- * separately.
+ * Sites: browse, read, and download manga, manhwa, manhua and novels from the
+ * ones somebody has added, without visiting each of them separately.
  *
  * Shared types only, no network code. All requests happen in the main process;
  * the renderer sees these shapes through `window.mangaShelf` (SourceApi).
@@ -10,34 +10,40 @@ import type { WorkKind } from './kinds'
 import type { LookupResult } from './online'
 import type { AppSettings, EnhanceCacheStats } from './types'
 
-/** The sites with a connector of their own. Add to this list when one ships. */
+/** What a site is known by: "custom:<host it was added at>", or a short word where a list of sites gives it one. It never changes, even when the site moves. */
+export type SourceId = string
 
-/** A built-in site, or a site read through its recipe (see sites.ts): custom:<host>. */
-export type SourceId = (typeof BUILT_IN_SOURCES)[number] | `custom:${string}`
-
+/** A word that every object answers to is no id: it would be found in every table. */
 export const isSourceId = (value: unknown): value is SourceId =>
-  typeof value === 'string' && ((BUILT_IN_SOURCES as readonly string[]).includes(value) || /^custom:[a-z0-9.-]{3,253}$/.test(value))
+  typeof value === 'string' && /^(?:custom:[a-z0-9.-]{3,253}|[a-z0-9][a-z0-9-]{1,40})$/.test(value) && !(value in {})
 
 /** One site the app can browse. */
 export interface SourceInfo {
   id: SourceId
+  /** As it is called, e.g. "Hazelwood — البندق". */
   name: string
   /** Site home page; used to "open in browser" and to route image downloads. */
   baseUrl: string
   /** Primary language of the site content. */
   language: 'ar' | 'en' | 'multi'
-  /** The site has a search the connector can use. */
+  /** The site has a search that can be used. */
   hasSearch: boolean
-  /** Read through a recipe; the reader can rename, move or remove it. */
-  added?: boolean
   /** Its lists go by name or by chance and print no times: they do not say what is new. */
   undated?: true
+  /** Its newest works stand on the first page alone, and the pages behind that are a catalog in another order: they say nothing about time. */
+  newestApart?: true
   /** A site of novels: its chapters are text (SourceApi has no pages for them, see readNovelChapter). */
   novels?: boolean
   /** It has comics, and novels beside them: every work says which it is (`kind`), and its novels can be listed alone. */
   alsoNovels?: true
-  /** The list of sites says that it has closed for good. */
+  /** It has closed for good, as a list of sites said and somebody agreed. */
   closed?: true
+  /** It knows works by their names in every language. */
+  everyName?: true
+  /** When it calls a work a manga, it is one. */
+  sureKinds?: true
+  /** It says which chapters are in which volume, or has covers of volumes. */
+  volumes?: true
 }
 
 /** Can novels be read there? */
@@ -65,7 +71,9 @@ export interface SourceMangaSummary {
   names?: string[]
   /** Its genres in the site's own words ("Romance", "رومانسي"), where its lists print them. */
   genres?: string[]
+  /** The site marks it as one for adults. Some mark Berserk too: alone this says little. */
   adult?: true
+  /** How the site rates its content: safe, suggestive, erotica or pornographic. */
   rating?: string
   /** The languages its chapters are in, on a site with many ("ar", "en", "pt-br"). */
   languages?: string[]
@@ -84,6 +92,8 @@ export interface SourceMangaDetails extends SourceMangaSummary {
   status: SourceMangaStatus
   /** The language its chapters are read in here, on a site with many ("ar", "en"). */
   language?: string
+  /** Its site means it when it calls a work a manga (SourceInfo.sureKinds). */
+  sureKind?: true
   /** Chapters, the newest first. Reading order is made by chapter-order.ts. */
   chapters: SourceChapter[]
 }

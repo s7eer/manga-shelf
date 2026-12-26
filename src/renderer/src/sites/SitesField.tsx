@@ -1,6 +1,7 @@
 /** The field at the head of the page: a work is looked for on every site, or on the ones that are chosen. */
 import { useEffect, useState } from 'react'
 
+export function SitesField({ query, where, onSearch }: { query: string; /** "Hazelwood", "3 sites". Null = every site. */ where: string | null; onSearch(query: string): void }) {
   const [text, setText] = useState(query)
   useEffect(() => setText(query), [query])
   const label = where ? `Find a work on ${where}` : 'Find a work'

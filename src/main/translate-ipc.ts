@@ -29,6 +29,8 @@ export interface TranslateIpcOptions {
   fakes?: Partial<Record<TranslatorId, string>>
   /** Development only: pages are shown while the rest is still being translated. */
   early?: boolean
+  /** Development only: pages are asked for in the words that are being tried (scripts/try-words.mjs). */
+  isTrial?: boolean
 }
 
 /**
@@ -61,7 +63,8 @@ export function registerTranslation(options: TranslateIpcOptions): { stop(): voi
     earlier: options.earlier,
     fileStamp: async (sourceUrl) => { const path = pathOf(sourceUrl); return path ? stampOf(path) : '' },
     places: places.forComics(pathOf),
-    early: PAGES_ARRIVE_EARLY || options.early
+    early: PAGES_ARRIVE_EARLY || options.early,
+    isTrial: options.isTrial
   })
   ipcMain.handle('translate:state', () => translator.status())
   ipcMain.handle('translate:choose', (_event, id: unknown) => translator.choose(id))

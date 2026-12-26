@@ -1,5 +1,7 @@
 # What is new
 
+[بالعربي](#الجديد)
+
 The newest version stands first. The installed app updates itself; the files of every version are on the
 [releases page](https://github.com/s7eer/manga-shelf/releases).
 
@@ -9,24 +11,27 @@ The newest version stands first. The installed app updates itself; the files of 
   follows the shape of each bubble. Chapters that are translated already look better, too, without a new translation. Names keep one spelling from chapter
   to chapter. A bad bubble is mended with one press: right click, "Fix this bubble", or write it yourself. A finished translation is also a
   file: a friend with the same chapter opens it without a plan. Translated novels start after a few seconds.
-- **Sites is one page now.** It shows what is new on all of them, each work once, the best known first, or what is read most. You choose the kind, the
-- **One search says who has what:** which chapters each site has of a work, where some are missing, and where you can go on. A work moves to another
-  site with your place, your bookmarks and your saved chapters.
-- **The pages of a work are new.** Whole covers on one shelf, all chapters on a ruler, and the next one always one press away. Looking into an older
-  chapter no longer loses your place. Where there is an anime, a flag shows the chapter at which it stopped, there and while you read.
-- **A calendar** says when the next chapter of your works comes, and reminds you if you like.
-- **Reading without a connection:** the next three chapters from a site are ready while you read, and downloads go on by themselves.
+- **Eight designs, dark and light,** with a colour of your choice, or one that you make yourself: Settings, Look. The app can follow Windows from light
+  to dark. Its mark is new, too.
 - **Two pages lie side by side as in the book.** The app sees it in the pages of each chapter. Where it is wrong, S shifts them by one, and the
   chapter keeps it. A press on the left goes on and one on the right goes back, however large the pages are.
+- **The pages of a work are new.** Whole covers on one shelf, all chapters on a ruler, and the next one always one press away. Looking into an older
+  chapter no longer loses your place. Where there is an anime, a flag shows the chapter at which it stopped, there and while you read.
 - **Files open from the Explorer,** and stay off the shelf until you keep them. **One backup file** takes your works, places, covers and settings to a new
   PC, by hand or every week.
+- **The app comes without sites now.** What you read on a site stays in your library with your place. The app names the sites that your works come from,
+  and you add them as your own; a few need a list that says how they are read. You add others by their address, or save yours as a file.
+- **Your sites are one page.** It shows what is new on them, each work once. One search says which chapters each of them has, and a work moves to another
+  site with your place, your bookmarks and your saved chapters.
+- **A calendar** says when the next chapter of your works comes, and reminds you if you like. The next three chapters from a site are ready while you read,
+  also without a connection, and downloads go on by themselves.
 
 ## 1.9.5 (24 December 2026)
 
 - **A new Home.** The book you are reading lies open in front of its artwork, your other works stand beside it, and new chapters are listed by day.
 - **Pictures from sites come much faster.** A page shows while it is still loading, and what you have read opens at once the next time, also
   without internet.
-  it aloud.
+- **Novels:** EPUB and TXT files scroll as text. A button translates a chapter into Arabic, and Windows can read it aloud.
 - **Manhwa opens as one long strip** by itself, without gaps, and goes on into the next chapter.
 - **Missing chapters are back** in works whose chapters are called 0A, 0B, or start again at 1 in every season.
 - **More files:** CBR, RAR, CB7, 7Z, CBT and TAR.
@@ -64,6 +69,7 @@ The newest version stands first. The installed app updates itself; the files of 
 ## 1.8.0 (23 December 2026)
 
 - The shelf shows front covers, and the one under the mouse turns like a book in your hand.
+- Covers come in the largest size there is.
 - What you read on a site is kept on Home, with your place.
 - **Add to library** gives a work from a site a shelf of its own without downloading it.
 
@@ -75,3 +81,79 @@ The first version published here.
 - The reader fills the whole window, and its controls step aside while you read.
 - One page for every work, with its shelf, volumes and chapters.
 - Search every site at once, add a site yourself, and find a chapter on another site.
+
+---
+
+<div dir="rtl">
+
+## الجديد
+
+أحدث إصدار أولًا. التطبيق المثبّت يحدّث نفسه، وملفات كل إصدار في [صفحة الإصدارات](https://github.com/s7eer/manga-shelf/releases).
+
+### الإصدار القادم
+
+- **الصفحات المترجمة تحتفظ برسمها.** تُزال الحروف القديمة فقط، وتبقى الفقاعات والإطارات والرسم كما هي بلا مربعات بيضاء، ويتبع النص العربي شكل كل فقاعة. والفصول المترجمة من قبل صارت أفضل أيضًا بلا ترجمة جديدة. وتبقى الأسماء بكتابة واحدة من فصل إلى فصل. والفقاعة السيئة تُصلح بضغطة واحدة: زر الفأرة الأيمن ثم "Fix this bubble"، أو اكتبها بنفسك. والترجمة الجاهزة تُحفظ في ملف: صديق عنده الفصل نفسه يفتحها بلا اشتراك. وتبدأ الرواية المترجمة بعد ثوانٍ.
+- **ثمانية تصاميم، داكنة وفاتحة،** بلون تختاره، أو تصميم تصنعه بنفسك: Settings ثم Look. ويستطيع التطبيق أن يتبع ويندوز بين الفاتح والداكن. وله شعار جديد.
+- **الصفحتان متقابلتان كما في الكتاب.** يعرف التطبيق ذلك من صفحات كل فصل. وإذا أخطأ فإن الحرف S يزيحهما صفحة واحدة، ويبقى ذلك للفصل. والضغط يسارًا يتقدم ويمينًا يرجع، مهما كان حجم الصفحات.
+- **صفحة العمل جديدة.** أغلفة كاملة على رف واحد، وكل الفصول على مسطرة، والفصل التالي بضغطة واحدة. والنظر في فصل قديم لا يضيّع مكانك. وإذا كان للعمل أنمي فإن علمًا يبيّن الفصل الذي توقف عنده، هناك وأثناء القراءة.
+- **تُفتح الملفات من مستكشف ويندوز،** ولا تدخل الرف إلا إذا أردت أن تحتفظ بها. و**ملف واحد للنسخ الاحتياطي** ينقل أعمالك وأماكنك وأغلفتك وإعداداتك إلى جهاز جديد، بيدك أو كل أسبوع.
+- **يأتي التطبيق الآن بلا مواقع.** ما تقرؤه من موقع يبقى في مكتبتك مع مكانك. يسمّي التطبيق المواقع التي جاءت منها أعمالك، وتضيفها أنت لتصير لك؛ وقليل منها يحتاج إلى قائمة تقول كيف يُقرأ. وتضيف غيرها بعنوانها، أو تحفظ مواقعك في ملف.
+- **مواقعك في صفحة واحدة.** تعرض الجديد فيها، كل عمل مرة واحدة. وبحث واحد يقول أي الفصول في كل موقع، وينتقل العمل إلى موقع آخر مع مكانك وعلاماتك وفصولك المحفوظة.
+- **تقويم** يقول متى يأتي الفصل القادم من أعمالك، ويذكّرك إن أردت. والفصول الثلاثة التالية من الموقع تكون جاهزة وأنت تقرأ، حتى بلا إنترنت، والتحميل يكمل من نفسه.
+
+### 1.9.5 (24 ديسمبر 2026)
+
+- **صفحة رئيسية جديدة.** الكتاب الذي تقرؤه مفتوح أمام رسمه، وبقية أعمالك بجانبه، والفصول الجديدة مرتبة بالأيام.
+- **صور المواقع تأتي أسرع بكثير.** تظهر الصفحة وهي ما زالت تُحمّل، وما قرأته يُفتح فورًا في المرة القادمة، حتى بلا إنترنت.
+- **الروايات:** ملفات EPUB وTXT تُقرأ نصًا بالتمرير. وزر يترجم الفصل إلى العربية، ويستطيع ويندوز أن يقرأه بصوت مسموع.
+- **المانهوا تُفتح شريطًا واحدًا طويلًا** من نفسها، بلا فراغات، وتكمل إلى الفصل التالي.
+- **عادت الفصول الناقصة** في الأعمال التي فصولها 0A و0B، أو تبدأ من 1 في كل موسم.
+- **ملفات أكثر:** CBR وRAR وCB7 و7Z وCBT وTAR.
+- **وضع خفيف** للأجهزة البطيئة، يعمل من نفسه حيث يفيد.
+- **النسخ الأقدم من مكتبتك** تُسترجع من Settings ثم Library.
+
+### 1.9.3 (23 ديسمبر 2026)
+
+- عند قلب الصفحة تظهر الصفحة التي تليها فعلًا.
+- الكتاب في الصفحة الرئيسية يرفع آخر صفحة قرأتها حين تقترب منه بالفأرة.
+- ترجمة الصفحات التالية في الفصل المترجم تكون جاهزة قبل أن تصل إليها.
+- الفصل التالي من الموقع يكون جاهزًا حين تصل إليه.
+
+### 1.9.2 (23 ديسمبر 2026)
+
+- **صفحة Sites جديدة.** تختار الموقع من أغلفته، أو تعرض مواقع لغة واحدة.
+- **بحث واحد في كل المواقع.** يظهر كل عمل مرة واحدة، ومعه كل موقع هو فيه.
+- ما تقرؤه من المواقع في أعلى الصفحة، والأعمال التي تقرؤها معلَّمة في كل قائمة.
+- الزر "Show more" يزيد الأعمال في الصفحة نفسها، والرجوع من عمل يعيدك إلى المكان نفسه.
+- شكل واحد في كل مكان. الأحمر فقط لمكانك وما هو مفعّل وما تعطّل.
+
+### 1.9.1 (23 ديسمبر 2026)
+
+- **الصفحة الرئيسية تُفتح على صفحتك:** كتاب مفتوح على آخر صفحتين قرأتهما، بالترجمة إن كان الفصل مترجمًا.
+- خط لكل صفحة من الفصل يبيّن أين وصلت.
+- عادت أغلفة المكتبة إلى صف واحد.
+
+### 1.9.0 (23 ديسمبر 2026)
+
+- **الإعدادات صفحة كاملة.**
+- **الترجمة عن طريق ChatGPT أيضًا** (Plus أو أعلى)، بجانب Claude.
+- **تختار أسلوب الترجمة** وخطها. وتبقى الأسماء نفسها من فصل إلى فصل.
+- **توضيح الصفحات بحسب شاشتك** (Full HD أو 2K أو 4K). والصفحات الواضحة تبقى كما هي.
+
+### 1.8.0 (23 ديسمبر 2026)
+
+- يعرض الرف الأغلفة من الأمام، والغلاف الذي تحت الفأرة يدور كأنه كتاب في يدك.
+- تأتي الأغلفة بأكبر حجم موجود.
+- ما تقرؤه من موقع يبقى في الصفحة الرئيسية مع مكانك.
+- الزر **Add to library** يعطي العمل الذي من موقع رفًّا خاصًّا به دون تحميله.
+
+### 1.7.0 (23 ديسمبر 2026)
+
+أول إصدار نُشر هنا.
+
+- **ترجمة فصل إلى العربية** عن طريق Claude Code عندك.
+- يملأ القارئ النافذة كلها، وتبتعد أزراره وأنت تقرأ.
+- صفحة واحدة لكل عمل، فيها رفه ومجلداته وفصوله.
+- تبحث في كل المواقع مرة واحدة، وتضيف موقعًا بنفسك، وتجد الفصل في موقع آخر.
+
+</div>

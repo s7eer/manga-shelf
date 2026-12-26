@@ -1,5 +1,10 @@
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { expect, it, vi } from 'vitest'
+import { openNumber } from '../src/main/feed/chapter-numbers'
 import { NumberRules } from '../src/main/feed/number-rules'
+import { SiteTexts } from '../src/main/novel/site-texts'
 import { SourceService } from '../src/main/sources/service'
 import { AddedSiteConnector } from '../src/main/sources/added-site'
 import { site } from './feed-play'
@@ -15,6 +20,11 @@ it('reads the site rules once, respects forbidden paths and honours a longer exc
   expect(rules.check('https://boats.test/manga/open/2')).toBe(false)
   expect(rules.check('https://boats.test/other/')).toBe(true)
   expect(fetch).toHaveBeenCalledTimes(1)
+})
+it('goes by the rules for this app where a site has some', async () => {
+  const rules = new NumberRules(async () => new Response('User-agent: *\nAllow: /\n\nUser-agent: MangaShelf\nDisallow: /'))
+  await rules.check(address)
+  expect(rules.check(address)).toBe(false)
 })
 it.each([403, 429, 503])('leaves the site alone when robots.txt answers %i', async (status) => {
   const rules = new NumberRules(async () => new Response('', { status }))
@@ -75,4 +85,17 @@ it('keeps a page with a lock on every row blank, also when its rows carry data t
   const service = new SourceService({ connectors: [connector] })
   expect(await service.chapterNumber(id, address, new AbortController().signal)).toBeNull()
   expect(fetch).toHaveBeenCalledTimes(1)
+})
+it('remembers with the kept list of a long work that every row had a lock', async () => {
+  const folder = mkdtempSync(join(tmpdir(), 'locks-'))
+  try {
+    const rows = (from: number) => [2, 1, 0].map((n) => `<li class="locked"><a href="/manga/boats/chapter-${from + n}/">Chapter ${from + n}</a></li>`).join('')
+    const page = (n: number, more = '') => `<h1>Boats</h1><ul>${rows(10 - n * 3)}</ul>${more}<a href="?page=2">2</a><a href="?page=3">3</a>`
+    const fetch = vi.fn(async (url: string) => new Response(page(Number(new URL(url).searchParams.get('page') ?? 1))))
+    const read = () => new AddedSiteConnector({ ...site(id, 'en'), id, language: 'en', recipe: { works: 'manga/*', list: null, search: null, render: [] } }, { fetch, minIntervalMs: 0, lists: new SiteTexts(folder) }).details(address)
+    const first = await read(), asked = fetch.mock.calls.length, again = await read()
+    expect([first.chapters.length, openNumber(first), asked]).toEqual([9, null, 3])
+    // The second time most of it comes from the disk.
+    expect([again.chapters.length, openNumber(again), fetch.mock.calls.length]).toEqual([9, null, 4])
+  } finally { rmSync(folder, { recursive: true, force: true }) }
 })

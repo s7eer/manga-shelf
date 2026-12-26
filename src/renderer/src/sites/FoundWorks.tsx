@@ -47,10 +47,10 @@ const isUnheard = ({ failed, asked }: AllSitesSearch): boolean => asked > 0 && f
 
 /** Nothing to show. Is there no such work, or did nobody answer? */
 function NothingFound({ found, onClear }: Pick<Props, 'found' | 'onClear'>) {
-  const { failed } = found, nobody = isUnheard(found)
+  const { failed, asked } = found, nobody = isUnheard(found)
   return (
     <div className="found-nothing" role={failed.length ? 'alert' : undefined} data-testid="found-nothing">
-      <p>{nobody ? 'Without a connection, what you have read or saved before still opens.' : 'Try its Japanese or English name, or a part of it.'}</p>
+      <p>{!asked ? 'None of your sites can be searched.' : nobody ? 'Without a connection, what you have read or saved before still opens.' : 'Try its Japanese or English name, or a part of it.'}</p>
       <div className="found-goes">
         {nobody ? <button type="button" className="button" data-testid="search-again" onClick={found.again}>Try again</button> : (
           <>

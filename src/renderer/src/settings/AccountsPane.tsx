@@ -72,6 +72,7 @@ function ComicVineKeySection() {
     <section className="settings-section" aria-labelledby="comicvine-title">
       <h3 id="comicvine-title">ComicVine</h3>
       <p className="dialog-note">
+        More covers than AniList has.{' '}
         <button type="button" className="link-button" onClick={() => window.mangaShelf.openComicVineSignup()} data-testid="get-key">Get a free key</button>
       </p>
       <p className="micro" data-testid="key-status">

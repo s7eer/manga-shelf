@@ -22,7 +22,10 @@ export const KIND_WORD: Record<WorkKind, string> = {
 
 /**
  * Who said so, the surest first: the person, the file itself (an e-book is a
+ * novel), the site it is read from, AniList, a site that was only asked about it
+ * or calls it a manga, or the look of its pages.
  */
+export const KIND_SOURCES = ['you', 'file', 'site', 'anilist', 'elsewhere', 'pages'] as const
 export type KindSource = (typeof KIND_SOURCES)[number]
 
 export interface KnownKind {
@@ -30,11 +33,11 @@ export interface KnownKind {
   from: KindSource
 }
 
-/** Read from a saved library: anything else than a known kind from a known source is dropped. */
+/** Read from a saved library: anything else than a known kind is dropped. A source this version does not know is a site that an earlier one knew by its name. */
 export function readKnownKind(raw: unknown): KnownKind | undefined {
   if (typeof raw !== 'object' || raw === null) return undefined
   const { kind, from } = raw as Record<string, unknown>
-  return isWorkKind(kind) && KIND_SOURCES.includes(from as KindSource) ? { kind, from: from as KindSource } : undefined
+  return isWorkKind(kind) && typeof from === 'string' && from ? { kind, from: KIND_SOURCES.includes(from as KindSource) ? from as KindSource : 'elsewhere' } : undefined
 }
 
 /** The surer of two answers. What the person chose is only replaced by another choice of theirs. */
@@ -89,7 +92,9 @@ export function comicKindIn(words: string): WorkKind | null {
 export const kindFromSite = (kind: WorkKind | null | undefined): KnownKind | null =>
   kind && kind !== 'manga' ? { kind, from: 'site' } : null
 
-export const kindFromPage = (page: { sourceId: string; kind?: WorkKind }): KnownKind | null =>
+/** The same for a work's page on a site. Where the site tells manga from the others, that word counts as well, but less than AniList's. */
+export const kindFromPage = ({ kind, sureKind }: { kind?: WorkKind; sureKind?: true }): KnownKind | null =>
+  kind === 'manga' && sureKind ? { kind, from: 'elsewhere' } : kindFromSite(kind)
 
 /** AniList: countryOfOrigin and format. */
 export function kindFromCountry(country: string | null | undefined, format?: string | null): WorkKind | null {
@@ -102,6 +107,7 @@ export function kindFromCountry(country: string | null | undefined, format?: str
   }
 }
 
+/** The language a work was written in, where a site says it. */
 export function kindFromLanguage(language: string | null | undefined): WorkKind | null {
   switch (language?.split('-')[0]) {
     case 'ja': return 'manga'

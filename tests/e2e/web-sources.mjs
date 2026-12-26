@@ -1,10 +1,10 @@
-// Web sources UI smoke: the browse view lists the shipped sources, a work opens,
-// following it puts it in "Currently following" on the library, a chapter download
-// joins the library through the download watcher, the web reader enhances its pages
-// with the fake GPU tool, and all of that survives a restart.
+// A work of a site from the list to the library: the page of sites lists one's own, a work opens, following it puts it in
+// "Currently following" on Home, a chapter download joins the library through the download watcher, the reader enhances its pages
+// with the fake GPU tool, and all of that survives a restart. The sites are played by move-sites.mjs.
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { chooseSite, goHome, launchApp, openSheet, ROOT, shot } from './harness.mjs'
+import { SITES, startSites } from './move-sites.mjs'
 
 const ok = (cond, label) => { console.log(`${cond ? 'PASS' : 'FAIL'}  ${label}`); if (!cond) process.exitCode = 1 }
 
@@ -18,12 +18,15 @@ mkdirSync(MODELS, { recursive: true })
 writeFileSync(join(MODELS, 'realesr-animevideov3-x2.param'), '')
 writeFileSync(join(MODELS, 'realesr-animevideov3-x2.bin'), '')
 const errors = []
+const site = await startSites()
+const played = { MANGA_SHELF_FAKE_SITE: site.address, MANGA_SHELF_SOURCES_OFF: '1', MANGA_SHELF_SOURCES_MIN_INTERVAL_MS: '0', MANGA_SHELF_SOURCES_BACKOFF_MS: '0' }
 
 const { app, page } = await launchApp({
   fresh: true,
   userData: USER_DATA,
+  sites: SITES.sites,
   env: {
-    MANGA_SHELF_FLAGS: '', // It asks the real site.
+    ...played,
     MANGA_SHELF_PICK_WEB_DOWNLOAD: DOWNLOADS,
     // A stand-in for the GPU tool: the enhance pipeline runs without a graphics card.
     MANGA_SHELF_FAKE_UPSCALER: resolve(ROOT, 'tests/fixtures/fake-upscaler.mjs'),
@@ -38,8 +41,11 @@ await page.waitForSelector('#sources-title')
 await openSheet(page)
 const names = await page.locator('[data-testid=site-slice]').evaluateAll((all) => all.map((one) => one.title))
 console.log('sites:', JSON.stringify(names))
+ok(['Hazelwood', 'Harbour', 'Lantern'].every((name) => names.some((one) => one.includes(name))), 'one\'s own sites are there')
 await shot(page, 'web-sources-tabs')
 
+// 2) Browse one of them and open its first work.
+await chooseSite(page, 'Hazelwood')
 const cards = page.locator('[data-testid=lean-work]')
 await cards.first().waitFor({ timeout: 45000 })
 const cardCount = await cards.count()
@@ -193,7 +199,7 @@ await app.close()
 const again = await launchApp({
   userData: USER_DATA,
   env: {
-    MANGA_SHELF_FLAGS: '', // It asks the real site.
+    ...played,
     MANGA_SHELF_PICK_WEB_DOWNLOAD: DOWNLOADS,
     MANGA_SHELF_FAKE_UPSCALER: resolve(ROOT, 'tests/fixtures/fake-upscaler.mjs'),
     MANGA_SHELF_FAKE_UPSCALER_MODELS: MODELS
@@ -207,5 +213,6 @@ const cardsAfterRestart = await again.page.locator('.series-card').count()
 ok(cardsAfterRestart === 1, `the downloaded series survives a restart (${cardsAfterRestart} cards)`)
 await shot(again.page, 'web-sources-following-restart')
 await again.app.close()
+site.close()
 
 console.log(process.exitCode ? 'FAILURES PRESENT' : 'ALL PASS')

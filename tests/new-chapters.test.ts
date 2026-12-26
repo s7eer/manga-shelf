@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { addNews, agoText, currentNews, isDue, lookedAt, newsByDay, newsDay, newsLabel, newSince, readNews, readSeen, seenMarks, settleByList, waitingNews, watchedWorks, type NewChapter, type WatchedWork } from '../src/shared/new-chapters'
 import { bySiteClock, latestTimes, releaseTime } from '../src/shared/release-time'
 import type { SourceChapter } from '../src/shared/sources'
+import { madeUpSite, THEME } from './made-up-site'
 
 const HOUR = 3_600_000
 const DAY = 24 * HOUR
@@ -9,6 +10,7 @@ const DAY = 24 * HOUR
 const NOW = new Date(2026, 11, 24, 15, 30).getTime()
 const chapter = (number: number, dateText: string | null = null): SourceChapter => ({ url: `https://site.test/w/${number}/`, title: `Chapter ${number}`, number, dateText })
 const list = (from: number, to: number): SourceChapter[] => Array.from({ length: from - to + 1 }, (_, index) => chapter(from - index))
+const entry = (number: number, seenAt: number, extra: Partial<NewChapter> = {}): NewChapter => ({ sourceId: 'hazelwood', work: 'https://site.test/w/', workTitle: 'Work', thumbnail: null, url: `https://site.test/w/${number}/`, title: `Chapter ${number}`, seenAt, ...extra })
 
 describe('when a chapter came out', () => {
   const cases: [string, number | null][] = [
@@ -23,6 +25,7 @@ describe('when a chapter came out', () => {
   ]
   for (const [words, time] of cases) it(`"${words}"`, () => expect(releaseTime(words, NOW)).toBe(time))
   it('never lies ahead', () => expect(releaseTime('2027-01-01', NOW)).toBe(NOW))
+  it('nor before there were such sites: that is a day nobody has filled in', () => expect(['56 years ago', '99999999999999 days ago', 'منذ 99999999999999 يوم', '1970-01-01'].map((words) => releaseTime(words, NOW))).toEqual([null, null, null, null]))
   it('without a year on the last evening of one: the first of January has begun where the site is', () => {
     const evening = new Date(2026, 11, 31, 21).getTime(), morning = evening + 12 * HOUR
     expect(['Jan 1', '1 يناير', 'Dec 31', 'Jan 3'].map((words) => releaseTime(words, evening))).toEqual([evening, evening, new Date(2026, 11, 31, 12).getTime(), new Date(2026, 0, 3, 12).getTime()])
@@ -57,12 +60,15 @@ describe('what is new on a followed work', () => {
     expect(newSince(chapters, undefined, NOW - 100 * DAY, NOW).map((item) => item.number)).toEqual([4, 5])
   })
   it('is told only while the work is watched', () => {
+    const library = { news: [entry(1, NOW)], series: [], progress: {}, followed: [{ sourceId: 'hazelwood' as const, url: 'https://site.test/w/', title: 'W', thumbnail: null, followedAt: 1 }] }
     expect(currentNews(library)).toHaveLength(1)
     expect(currentNews({ ...library, followed: [] })).toEqual([])
   })
   it('is no chapter that its site took back', () => {
     const url = 'https://site.test/w/'
     const chapters = list(31, 1).reverse().map((one) => ({ key: String(one.number), number: one.number!, label: one.title, file: one.url, variants: [] }))
+    const web = (more: object) => ({ id: 'w', title: 'Work', rootPath: url, volumeMap: null, spreadOffset: false, readingDirection: 'rtl' as const, chapters, addedAt: 1, web: { sourceId: 'hazelwood' as const, url, thumbnail: null, shelved: true, checkedAt: NOW }, ...more })
+    const told = (series: ReturnType<typeof web>[], news: NewChapter[]) => currentNews({ news, followed: [{ sourceId: 'hazelwood', url, title: 'Work', thumbnail: null, followedAt: 1 }], series, progress: {} }).map(({ title }) => title)
     const special = entry(0, NOW, { url: `${url}extra/`, title: 'Extra' }), moved = entry(30, NOW, { url: `${url}30-again/` })
     expect(told([web({})], [entry(31, NOW), entry(32, NOW), moved, special])).toEqual(['Chapter 31', 'Chapter 30', 'Extra'])
     // Of a work that is only followed nobody knows its list.
@@ -88,6 +94,7 @@ describe('what is new on a followed work', () => {
   })
   it('remembers a bounded number of chapters', () => expect(seenMarks(list(3000, 1))).toHaveLength(40))
   it('is still told after its site was in trouble and listed no chapter at all', () => {
+    const followed = { sourceId: 'hazelwood' as const, url: 'https://site.test/w/', title: 'W', thumbnail: null, followedAt: 1, seen: seenMarks(list(10, 1)) }
     const after = lookedAt(followed, { url: followed.url, seen: seenMarks([]), completed: false }, NOW)
     expect(after).toEqual({ ...followed, checkedAt: NOW })
     expect(newSince(list(11, 1), after.seen, 0, NOW).map((item) => item.number)).toEqual([11])
@@ -136,7 +143,7 @@ describe('the list of new chapters', () => {
   })
   it('is read from a file without trusting it', () => {
     expect(readNews('x')).toEqual([])
-    expect(readNews([null, {}, { ...entry(1, NOW), url: 'file:///c:/x' }, { ...entry(1, NOW), sourceId: 'nobody' }, { ...entry(1, 'soon' as never) }, entry(2, NOW)])).toEqual([entry(2, NOW)])
+    expect(readNews([null, {}, { ...entry(1, NOW), url: 'file:///c:/x' }, { ...entry(1, NOW), sourceId: 'No Site' }, { ...entry(1, 'soon' as never) }, entry(2, NOW)])).toEqual([entry(2, NOW)])
     expect(readSeen(['abc12', 5, 'NOT OK', ''])).toEqual(['abc12'])
     expect(readSeen(undefined)).toBeUndefined()
   })
@@ -146,6 +153,7 @@ describe('the list of new chapters', () => {
 })
 
 describe('looking gently', () => {
+  const work = (extra: Partial<WatchedWork> = {}): WatchedWork => ({ sourceId: 'hazelwood', url: 'https://site.test/w/', checkedAt: NOW - 7 * HOUR, completed: false, touchedAt: NOW - DAY, ...extra })
   it('is every six hours, and rarely for finished or forgotten works', () => {
     expect(isDue(work(), NOW)).toBe(true)
     expect(isDue(work({ checkedAt: NOW - 5 * HOUR }), NOW)).toBe(false)
@@ -161,6 +169,7 @@ describe('looking gently', () => {
     // The others are not asked for at every start.
     expect(isDue(work({ checkedAt: NOW - 5 * HOUR }), NOW, true)).toBe(false)
     expect([5, 6].map((hours) => isDue(bell({ completed: true, checkedAt: NOW - hours * HOUR }), NOW))).toEqual([false, true])
+    const followed = (url: string) => ({ sourceId: 'hazelwood' as const, url, title: 'W', thumbnail: null, followedAt: 1 })
     expect(watchedWorks({ series: [], progress: {}, followed: [followed('https://site.test/a/'), followed('https://site.test/b/')] }, new Set(['https://site.test/b/'])).map(({ bell: has }) => has)).toEqual([undefined, true])
   })
   it('one list of the site answers for many works', () => {
@@ -182,6 +191,7 @@ describe('looking gently', () => {
     expect(settleByList([work({ url: 'https://site.test/elsewhere/', checkedAt: NOW - 6 * HOUR })], listing).quiet).toHaveLength(1)
   })
   it('a list that is not in order of time speaks only for the works on it', () => {
+    // Hours since the newest chapter, in the order of the list: ten works have opened old chapters.
     const hours = [1, 1, 2, 2, 2, 2, 3, 3, 4, 4, 677, 764, 1051, 622, 701, 284, 701, 71, 719, 621]
     const listing = hours.map((ago, index) => ({ url: `https://site.test/x${index}/`, latestAt: NOW - ago * HOUR }))
     // It had a chapter four hours ago and stands behind the twentieth place. The list seems to go back a month.
@@ -204,6 +214,7 @@ describe('looking gently', () => {
     // Two days later nothing of that day can be missing.
     expect(settleByList([work({ checkedAt: evening + 2 * DAY })], listed).quiet).toHaveLength(1)
   })
+  it('a weekly series is found by somebody who opens the app on that evening every week', async () => {
     const friday = (week: number, hour: number): number => new Date(2026, 10, 27 + week * 7, hour).getTime()
     const months = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر']
     /** As the site writes it: hours, then days, then the date. */
@@ -214,11 +225,14 @@ describe('looking gently', () => {
       const date = new Date(time)
       return `${date.getDate()} ${months[date.getMonth()]}، ${date.getFullYear()}`
     }
+    const card = (slug: string, text: string): string => `<div class="post-title"><h3 class="h5"><a href="https://hazelwood.example/manga/${slug}/">${slug}</a></h3></div><div class="list-chapter"><div class="chapter-item"><span class="chapter font-meta"><a href="https://hazelwood.example/manga/${slug}/9/" class="btn-link"> 9 </a></span><span class="post-on font-meta">${text}</span></div></div>`
     for (const week of [1, 2, 3, 4]) {
       const now = friday(week, 18)
       const html = [...Array.from({ length: 9 }, (_, index) => card(`daily-${index}`, words(now - (index * 14 + 3) * HOUR, now))), card('weekly', words(friday(week - 1, 21), now))].join('')
+      const site = madeUpSite('hazelwood.example', THEME, async (url) => new Response(url.includes('/manga/') ? html : ''), { now: () => now })
       const { items } = await site.browse(1)
       expect(items).toHaveLength(10)
+      const { ask } = settleByList([work({ url: 'https://hazelwood.example/manga/weekly/', checkedAt: friday(week - 1, 18) })], items)
       expect(ask, `week ${week}: "${words(friday(week - 1, 21), now)}"`).toHaveLength(1)
     }
   })

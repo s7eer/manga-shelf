@@ -9,12 +9,12 @@ import { AnimeStops, isMeant } from '../src/main/anime/service'
 import { AnimeStore } from '../src/main/anime/store'
 import { PoliteAsker } from '../src/main/calendar/asker'
 import { CalendarStore, type StoredUpdates } from '../src/main/calendar/store'
-import { knownWorks } from '../src/main/feed/known-works'
 import { LookupError } from '../src/main/lookup'
 import type { AniListSearchResult } from '../src/shared/anilist'
 import type { AnimeStop, AnimeWork } from '../src/shared/anime-stop'
 import type { CalendarWork } from '../src/shared/calendar/work'
 import type { LookupResult } from '../src/shared/online'
+import { TABLE } from './known-table'
 
 const DAY = 86_400_000
 const START = Date.parse('2026-12-26T12:00:00Z')
@@ -29,7 +29,7 @@ const ANILIST: Record<number, { title: string; native: string; year: number; cou
 /** By MangaUpdates' number. */
 let entries: Record<number, { title: string; native: string; year: number; type?: string; anime?: object | null }>
 
-let folder: string, now: number, on: boolean, allowed: boolean
+let folder: string, now: number, on: boolean, allowed: boolean, table: typeof TABLE | null
 /** Every question, in order: "find Jujutsu Kaisen", "entry 777", "about 101517", "name Wind Breaker". */
 let asked: string[]
 let silent: { updates?: LookupError; aniList?: boolean }
@@ -53,7 +53,7 @@ const answer = (url: string, body: { search?: string } | null): unknown => {
 }
 
 const service = (): AnimeStops => new AnimeStops({
-  store: new AnimeStore(folder, () => now), calendar: new CalendarStore(folder, () => now), table: knownWorks, isOn: () => on, allowed: () => allowed, now: () => now, waitMs,
+  store: new AnimeStore(folder, () => now), calendar: new CalendarStore(folder, () => now), table: async () => table, isOn: () => on, allowed: () => allowed, now: () => now, waitMs,
   asker: new PoliteAsker({ now: () => now, sleep: async (ms) => { now += ms }, fetch: async (url, init) => {
     if (silent.updates) { asked.push('silence'); throw silent.updates }
     const said = answer(url, init.body ? JSON.parse(init.body) as { search?: string } : null)
@@ -86,7 +86,7 @@ const calendarHas = (id: number, updates: StoredUpdates): void => {
 
 beforeEach(() => {
   folder = mkdtempSync(join(tmpdir(), 'anime-'))
-  now = START; on = true; allowed = true; asked = []; silent = {}; named = () => NOBODY; waitMs = 0
+  now = START; table = TABLE; on = true; allowed = true; asked = []; silent = {}; named = () => NOBODY; waitMs = 0
   entries = {
     777: { title: 'Jujutsu Kaisen', native: '呪術廻戦', year: 2018, anime: JJK }, 778: { title: 'Jujutsu Kaisen: Another Story', native: '呪術廻戦 別', year: 2019 },
     900: { title: 'Solo Leveling', native: '나 혼자만 레벨업', year: 2018, type: 'Manhwa', anime: { start: 'Chap 0 (S1)', end: 'Chap 45 (S1) / Chap 110 (S2)' } },
@@ -257,6 +257,13 @@ describe('a work on a site', () => {
     // Two that are called so are one too many.
     named = () => ({ ok: true, value: { match: null, candidates: [candidate, { ...candidate, id: 6 }] } } as never)
     expect(await service().of(there('Another Name Nobody Knows', { names: ['Sorcery Fight'] }))).toBeNull()
+  })
+  it('is looked for at AniList by somebody who has no table of known works', async () => {
+    table = null
+    const { title, native } = ANILIST[105398]
+    named = () => ({ ok: true, value: { match: null, candidates: [{ id: 105398, title, romaji: title, english: title, native, synonyms: [], startYear: 2018, status: 'FINISHED', chapters: 201, more: { country: 'KR' } }] } } as never)
+    expect(chapters(await service().of(there('Solo Leveling')))).toEqual([45, 110])
+    expect(asked[0]).toBe('name Solo Leveling')
   })
   it('without a name is asked about by nobody', async () => expect([await service().of(there('!!!')), asked]).toEqual([null, []]))
 })

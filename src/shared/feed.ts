@@ -77,6 +77,8 @@ export interface Feed {
   others: FeedSite[]
   /** There is more: ask for a larger count. */
   more: boolean
+  /** Of most of them nothing is known but the name: then none is put behind the others for that. */
+  unsorted?: true
   /** When a site answered last (ms). 0 = nothing is here yet. */
   at: number
 }

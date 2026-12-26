@@ -12,9 +12,11 @@ const series = (change: Partial<Series> = {}): Series => ({
   chapters: [1, 2, 2.5, Number.NaN, 3].map((number, index) => ({ key: `k${index}`, number, label: Number.isNaN(number) ? 'Extra' : `Chapter ${number}`, file: `ch${index}.cbz`, variants: [] })), ...change
 })
 const web = (change: Partial<Series> = {}): Series => series({
+  rootPath: PLACE, web: { sourceId: 'paper-moon', url: PLACE, title: 'Jujutsu Kaisen S2', thumbnail: null, shelved: true, checkedAt: 1 },
   chapters: [{ key: '1', number: 1, label: 'Chapter 1', file: `${PLACE}1/`, variants: [] }], ...change
 })
 const site = (change: Partial<SourceMangaDetails> = {}): SourceMangaDetails => ({
+  sourceId: 'paper-moon', url: PLACE, title: 'جوجوتسو كايسن', thumbnail: null, latestChapter: null, description: null, author: null, artist: null, genres: [], status: 'unknown', kind: 'manga', names: ['呪術廻戦'],
   chapters: [12, 11, 10].map((number) => ({ url: `${PLACE}${number}/`, title: String(number), number, dateText: null })), ...change
 })
 

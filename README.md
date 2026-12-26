@@ -2,15 +2,17 @@
 
 [بالعربي](#بالعربي)
 
-A free reader for manga, manhwa, manhua and novels on Windows: your own files and the sites you read on, on one shelf.
+A free reader for manga, manhwa, manhua and novels on Windows. Your files stand on one shelf, and the app keeps your place in each of them.
 
-**[Download](https://github.com/s7eer/manga-shelf/releases/latest)** · [What is new](CHANGELOG.md) · [A problem, a site, an idea](https://github.com/s7eer/manga-shelf/issues/new/choose)
+**[Download](https://github.com/s7eer/manga-shelf/releases/latest)** · [What is new](CHANGELOG.md) · [A problem or an idea](https://github.com/s7eer/manga-shelf/issues/new/choose)
 
 ![Home: the work you read last, lying open at your page, and the others below it](docs/pictures/home.jpg)
 
 | ![Two pages of a manga in English](docs/pictures/reader.jpg) | ![The same two pages in Arabic](docs/pictures/reader-arabic.jpg) |
 | --- | --- |
 | Two pages in the reader | The same pages after Translate |
+
+![The page of a work: the covers of its volumes on a shelf, a ruler with all chapters, and the chapters of the volume that is read](docs/pictures/shelf.jpg)
 
 ## Download
 
@@ -26,22 +28,22 @@ Windows 11 blocks the app without that choice. This page is the only place where
 
 ## What it does
 
+- **The reader:** two pages as they lie in the book, one page or scrolling, with zoom, bookmarks and keys. A manhwa opens as one long strip by itself.
 - **Your files:** folders of pictures, PDF, CBZ, CBR, CB7, CBT, ZIP, RAR and 7Z, and novels as EPUB or TXT. They are only read, never changed. A file
   also opens from the Explorer, with "Open with", and stays off the shelf until you keep it.
-- **Arabic and English sites:** one page shows what is new on all of them, each work once, and you choose the kind, the language and the sites. One
-  search finds a work on every site and says which chapters each of them has. Read there or download. New chapters of what you follow come first, and
-  a site that is missing can be added by its address.
 - **A shelf** for every work, with volumes, covers and the place where you stopped. One backup file takes these to a new PC, and the app can save
   one every week.
-- **The reader:** two pages as they lie in the book, one page or scrolling, with zoom, bookmarks and keys. A manhwa opens as one long strip by itself.
-- **Novels** scroll as text, with four papers, search and bookmarks, and Windows can read them aloud.
-- **A calendar** says when the next chapter comes, and reminds you if you like.
+- **Sharper pages** on your graphics card (Real-ESRGAN), and a light mode for a PC that has little to spare.
 - **Translation into Arabic:** a chapter of a manga or novel, with a paid plan of your own for Claude (through
   [Claude Code](https://code.claude.com/docs/en/setup)) or ChatGPT, Plus or higher (through [Codex](https://github.com/openai/codex#quickstart)).
   Choose how a manga sounds, from Standard Arabic to everyday Saudi, and its lettering. Novels are always in Standard Arabic. The pages go to the one
   you pick, through your own account, and count towards your own usage. A finished translation can be saved as a file, for a friend who has the same
   chapter.
-- **Sharper pages** on your graphics card (Real-ESRGAN), and a light mode for a PC that has little to spare.
+- **Novels** scroll as text, with four papers, search and bookmarks, and Windows can read them aloud.
+- **A calendar** says when the next chapter comes, and reminds you if you like.
+- **Eight designs,** dark and light, in a colour of your choice, or one that you make yourself.
+- **Sites, if you add some:** the app comes with none. You add one by its address, and read there or save chapters for later. New chapters of what you
+  follow stand on Home. [How a site is added](docs/adding-a-site.md)
 
 ## Privacy and safety
 
@@ -50,19 +52,34 @@ Nothing is sent to the people who make Manga Shelf. [PRIVACY.md](PRIVACY.md) lis
 
 ## Helping
 
-You do not have to write code: tell when a site breaks, or [get a new one into the app](docs/adding-a-site.md). If you do write code,
-[repair a site](docs/adding-a-site.md#repairing-a-site) or anything else: [CONTRIBUTING.md](CONTRIBUTING.md) leads from a fresh copy to the running app,
-its tests and the installer.
+You do not have to write code: tell [what does not work or what you miss](https://github.com/s7eer/manga-shelf/issues/new/choose). If you do write
+code, [CONTRIBUTING.md](CONTRIBUTING.md) leads from a fresh copy to the running app, its tests and the installer.
 
-## Content and sites
+## Works and sites
 
-Manga Shelf comes with no manga or novels and hosts none. It shows what is in your own files and on the sites you open. It has no connection to those
-sites, or to the authors and publishers of the works on them. The works belong to their owners: follow the law where you live and the terms of each
-site, and buy the official releases where you can. Is a site yours, and you want it out of the app?
-[Say so](https://github.com/s7eer/manga-shelf/issues/new/choose), and it is taken out.
+Manga Shelf comes with no manga or novels and with no sites. It has no list of sites and suggests none. It opens your files and the addresses that you
+give it, and what it fetches goes from there to your PC, not through us. It does not get past a sign-in, a human check, a paid chapter or a site that
+turns programs away.
 
-[MangaUpdates](https://www.mangaupdates.com), the English [Wikipedia](https://en.wikipedia.org) and the pages of the magazines, and from
-[ComicVine](https://comicvine.gamespot.com) if you add a key of your own.
+The works belong to their owners. Follow the law where you live and the terms of each site, and buy the official releases where you can.
+
+What the app knows about works (names, covers, volumes, release days) comes from [AniList](https://anilist.co),
+[MangaUpdates](https://www.mangaupdates.com), the English [Wikipedia](https://en.wikipedia.org) and the pages of the magazines, from
+[ComicVine](https://comicvine.gamespot.com) if you add a key of your own, and from sites you added.
+
+### For authors, publishers and the people behind a site
+
+- **Something in this project is yours,** or names you? [Write to us](https://github.com/s7eer/manga-shelf/issues/new?template=4-my-work.yml). We can
+  change or take out whatever is in this repository, in the app and in its downloads.
+- **A work on a website** can only be taken down there. We host none, we cannot remove anything from a site, and we do not know who uses the app or
+  what they opened with it.
+- **You do not want the app on your site?** These two lines in your `robots.txt` are enough. Whoever tries to add the site is told that it turns
+  programs away. The app looks there when a site is added, so somebody who added it before still has it.
+
+  ```
+  User-agent: MangaShelf
+  Disallow: /
+  ```
 
 ## License
 
@@ -76,13 +93,15 @@ The works in the pictures above are made up; `tests/e2e/made-up-works.mjs` draws
 
 ## بالعربي
 
-قارئ مجاني للمانجا والمانهوا والمانها والروايات على ويندوز: ملفاتك والمواقع التي تقرأ منها على رف واحد.
+قارئ مجاني للمانجا والمانهوا والمانها والروايات على ويندوز. ملفاتك على رف واحد، والتطبيق يحفظ مكانك في كل عمل.
 
-**[التحميل](https://github.com/s7eer/manga-shelf/releases/latest)** · [الجديد](CHANGELOG.md) · [مشكلة أو موقع أو فكرة](https://github.com/s7eer/manga-shelf/issues/new/choose)
+**[التحميل](https://github.com/s7eer/manga-shelf/releases/latest)** · [الجديد](CHANGELOG.md) · [مشكلة أو فكرة](https://github.com/s7eer/manga-shelf/issues/new/choose)
 
 | ![الصفحة الرئيسية: آخر عمل قرأته مفتوح على صفحتك، وتحته بقية الأعمال](docs/pictures/home.jpg) | ![صفحتان من مانجا بالعربية](docs/pictures/reader-arabic.jpg) |
 | --- | --- |
 | الصفحة الرئيسية | صفحتان في القارئ بعد الترجمة |
+
+![صفحة العمل: أغلفة مجلداته على رف، ومسطرة فيها كل الفصول، وفصول المجلد الذي تقرؤه](docs/pictures/shelf.jpg)
 
 ### التحميل
 
@@ -97,14 +116,15 @@ The works in the pictures above are made up; `tests/e2e/made-up-works.mjs` draws
 
 ### ماذا يفعل
 
-- **ملفاتك:** مجلدات صور وPDF وCBZ وCBR وCB7 وCBT وZIP وRAR و7Z، والروايات EPUB وTXT. يقرؤها التطبيق فقط ولا يغيّرها. ويُفتح الملف أيضًا من مستكشف ويندوز بخيار "Open with"، ولا يدخل الرف إلا إذا أردت أن تحتفظ به.
-- **مواقع عربية وإنجليزية:** صفحة واحدة تعرض جديد المواقع كلها، كل عمل مرة واحدة، وتختار النوع واللغة والمواقع. وبحث واحد يجد العمل في كل المواقع ويقول أي الفصول في كل موقع. تقرأ هناك أو تحمّل. وفصول ما تتابعه تأتي أولًا، وتضيف موقعًا ناقصًا بعنوانه.
-- **رف** لكل عمل، فيه المجلدات والأغلفة والمكان الذي توقفت عنده. وملف واحد للنسخ الاحتياطي ينقلها إلى جهاز جديد، ويستطيع التطبيق أن يحفظ واحدًا كل أسبوع.
 - **القارئ:** صفحتان كما هما في الكتاب، أو صفحة واحدة، أو تمرير، مع تكبير وعلامات واختصارات للوحة المفاتيح. والمانهوا تُفتح من نفسها شريطًا واحدًا طويلًا.
+- **ملفاتك:** مجلدات صور وPDF وCBZ وCBR وCB7 وCBT وZIP وRAR و7Z، والروايات EPUB وTXT. يقرؤها التطبيق فقط ولا يغيّرها. ويُفتح الملف أيضًا من مستكشف ويندوز بخيار "Open with"، ولا يدخل الرف إلا إذا أردت أن تحتفظ به.
+- **رف** لكل عمل، فيه المجلدات والأغلفة والمكان الذي توقفت عنده. وملف واحد للنسخ الاحتياطي ينقلها إلى جهاز جديد، ويستطيع التطبيق أن يحفظ واحدًا كل أسبوع.
+- **صفحات أوضح** بكرت الشاشة (Real-ESRGAN)، ووضع خفيف للأجهزة الضعيفة.
+- **الترجمة إلى العربية:** فصل من مانجا أو رواية، باشتراكك المدفوع في Claude (عن طريق [Claude Code](https://code.claude.com/docs/en/setup)) أو في ChatGPT، بخطة Plus أو أعلى (عن طريق [Codex](https://github.com/openai/codex#quickstart)). تختار أسلوب المانجا، من الفصحى إلى اللهجة السعودية، وتختار خطها. أما الروايات فبالفصحى دائمًا. تذهب الصفحات إلى من اخترته عن طريق حسابك، وتُحسب من استخدامك. ويمكن حفظ الترجمة الجاهزة في ملف، لصديق عنده الفصل نفسه.
 - **الروايات** تُقرأ نصًا بالتمرير، بأربعة ألوان للورق وبحث وعلامات، ويستطيع ويندوز أن يقرأها لك بصوت مسموع.
 - **تقويم** يقول متى يأتي الفصل القادم، ويذكّرك إن أردت.
-- **الترجمة إلى العربية:** فصل من مانجا أو رواية، باشتراكك المدفوع في Claude (عن طريق [Claude Code](https://code.claude.com/docs/en/setup)) أو في ChatGPT، بخطة Plus أو أعلى (عن طريق [Codex](https://github.com/openai/codex#quickstart)). تختار أسلوب المانجا، من الفصحى إلى اللهجة السعودية، وتختار خطها. أما الروايات فبالفصحى دائمًا. تذهب الصفحات إلى من اخترته عن طريق حسابك، وتُحسب من استخدامك. ويمكن حفظ الترجمة الجاهزة في ملف، لصديق عنده الفصل نفسه.
-- **صفحات أوضح** بكرت الشاشة (Real-ESRGAN)، ووضع خفيف للأجهزة الضعيفة.
+- **ثمانية تصاميم** داكنة وفاتحة، باللون الذي تختاره، أو تصميم تصنعه بنفسك.
+- **المواقع، إن أضفت شيئًا منها:** لا يأتي التطبيق بأي موقع. تضيف الموقع بعنوانه، وتقرأ هناك أو تحفظ الفصول لوقت آخر. والفصول الجديدة مما تتابعه تظهر في الصفحة الرئيسية. [كيف تضيف موقعًا](docs/adding-a-site.md#إضافة-موقع)
 
 ### الخصوصية والأمان
 
@@ -112,12 +132,30 @@ The works in the pictures above are made up; `tests/e2e/made-up-works.mjs` draws
 
 ### المساعدة
 
-لا يلزمك أن تكتب كودًا: أخبرنا إذا تعطّل موقع، أو [أدخل موقعًا جديدًا إلى التطبيق](docs/adding-a-site.md). وإن كنت تكتب الكود فتستطيع أن [تصلح موقعًا](docs/adding-a-site.md#repairing-a-site) أو غيره: [صفحة المساهمة](CONTRIBUTING.md#المساهمة) توصلك من نسخة جديدة من الكود إلى التطبيق وهو يعمل، وإلى اختباراته وملف تثبيته.
+لا يلزمك أن تكتب كودًا: أخبرنا [بما لا يعمل أو بما ينقصك](https://github.com/s7eer/manga-shelf/issues/new/choose). وإن كنت تكتب الكود فإن [صفحة المساهمة](CONTRIBUTING.md#المساهمة) توصلك من نسخة جديدة من الكود إلى التطبيق وهو يعمل، وإلى اختباراته وملف تثبيته.
 
-### المحتوى والمواقع
+### الأعمال والمواقع
 
-لا يأتي التطبيق بأي مانجا أو رواية ولا يستضيف شيئًا منها. يعرض ما في ملفاتك وما في المواقع التي تفتحها، ولا علاقة له بتلك المواقع ولا بمؤلفي الأعمال وناشريها. الأعمال ملك لأصحابها: التزم بقانون بلدك وبشروط كل موقع، واشترِ النسخ الرسمية متى استطعت. هل الموقع لك وتريد إخراجه من التطبيق؟ [أخبرنا](https://github.com/s7eer/manga-shelf/issues/new/choose) فيُخرَج.
+لا يأتي التطبيق بأي مانجا أو رواية، ولا بأي موقع. ليست فيه قائمة مواقع ولا يقترح شيئًا منها. يفتح ملفاتك والعناوين التي تعطيه إياها، وما يجلبه يذهب من هناك إلى جهازك ولا يمر بنا. ولا يتجاوز تسجيل دخول، ولا فحص "أثبت أنك إنسان"، ولا فصلًا مدفوعًا، ولا موقعًا يرفض البرامج.
 
+الأعمال ملك لأصحابها. التزم بقانون بلدك وبشروط كل موقع، واشترِ النسخ الرسمية متى استطعت.
+
+ما يعرفه التطبيق عن الأعمال (الأسماء والأغلفة والمجلدات ومواعيد الفصول) يأتي من [AniList](https://anilist.co) و[MangaUpdates](https://www.mangaupdates.com) و[ويكيبيديا](https://en.wikipedia.org) الإنجليزية وصفحات المجلات، ومن [ComicVine](https://comicvine.gamespot.com) إذا أضفت مفتاحك، ومن المواقع التي أضفتها.
+
+#### للمؤلفين والناشرين وأصحاب المواقع
+
+- **في هذا المشروع شيء لك،** أو شيء يذكرك؟ [اكتب لنا](https://github.com/s7eer/manga-shelf/issues/new?template=4-my-work.yml). نستطيع أن نغيّر أو نزيل أي شيء في هذا المستودع وفي التطبيق وملفات تحميله.
+- **العمل الذي في موقع** لا يُزال إلا من ذلك الموقع. لا نستضيف أي عمل، ولا نستطيع أن نحذف شيئًا من موقع، ولا نعرف من يستخدم التطبيق ولا ماذا فتح به.
+- **لا تريد التطبيق في موقعك؟** يكفي هذان السطران في ملف `robots.txt` عندك. من يحاول أن يضيف الموقع يقول له التطبيق إنه يرفض البرامج. ينظر التطبيق في الملف حين يُضاف الموقع، فمن أضافه قبل ذلك يبقى عنده.
+
+<div dir="ltr">
+
+```
+User-agent: MangaShelf
+Disallow: /
+```
+
+</div>
 
 ### الرخصة
 

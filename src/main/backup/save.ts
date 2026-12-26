@@ -12,6 +12,7 @@ import { flush } from '../flushed'
 import { errorCode, isMissingError, isTransientFsError } from '../fs-safe'
 import { parseStoredLibrary } from '../library-store'
 import { pictureKind } from '../picture-kind'
+import { isTable } from '../feed/known-works'
 import { normalizeSites } from '../site-store'
 import { APP, COVERS, coverFiles, FORMAT, KEPT_TEXT, MOST, PARTS, TEXT_FOLDERS, TRANSLATED } from './parts'
 import { BackupError, openBackupFile } from './source'
@@ -99,7 +100,8 @@ async function smallParts(userData: string): Promise<[name: string, text: string
     // Only what this version knows of a site: what a later one keeps there could be a sign-in.
     ...await read(PARTS.sites, (raw) => (asItIs(raw) ? { version: 1, ...normalizeSites(raw) } : null)),
     ...await read(PARTS.reminders, asItIs),
-    ...await read(PARTS.saved, asItIs)
+    ...await read(PARTS.saved, asItIs),
+    ...await read(PARTS.known, (raw) => (isTable(raw) ? raw : null))
   ]
 }
 

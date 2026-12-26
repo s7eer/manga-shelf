@@ -56,7 +56,7 @@ volumes: it has no mark (`COUNTED_TWICE` in `src/main/anime/service.ts`).
 
 Between a work and its entry stands AniList's number.
 
-1. A work of the library that is linked to AniList has it. Any other is looked for by its names: in the table of works that ships with the app
+1. A work of the library that is linked to AniList has it. Any other is looked for by its names: in the table of known works, where somebody has one
    (`feed.md`), then by a search at AniList, where only a sure match counts (`anilist.md`). The word "manga" on a site is no proof, "manhwa" is.
 2. What the page says must not contradict it: a manhwa is no manga, a finished work of 100 chapters does not have 300, and a name in Japanese or Korean has
    to be the same one.
@@ -70,7 +70,7 @@ Reading, "Where the anime stopped" are on.
 | Who | How many questions | How often |
 |---|---|---|
 | MangaUpdates | One, or two for a new work. Up to eight when several entries have to be looked at | After 30 days; after a week while the anime goes on; after two weeks when nothing was found |
-| AniList | One, and one more for a name that the table does not know | The same |
+| AniList | One, and one more for a name that no table knows | The same |
 
 - The questions wait in the same line as those of the Calendar (`src/main/calendar/asker.ts`). When the Calendar knows the entry number, the app skips the search and reads the entry once if the text is missing or out of date.
 - AniList takes one question every two seconds. The one of the page itself goes first: the page takes its shape by it.

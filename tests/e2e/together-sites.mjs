@@ -1,6 +1,8 @@
 // The sites of together.mjs, played by a server on this computer: comics (fake-site.com, a manhwa among them), novels in
+// the markup of Larkspur, and a work in the markup of Hazelwood that begins with lettered chapters. Every name is made up.
 import { createServer } from 'node:http'
 import { crc32, deflateSync } from 'node:zlib'
+import { HAZELWOOD as HAZEL, LARKSPUR as LARK, larkName } from './made-up-sites.mjs'
 
 /* ---------- pictures ---------- */
 const chunk = (type, data) => { const body = Buffer.concat([Buffer.from(type), data]); const out = Buffer.alloc(body.length + 8); out.writeUInt32BE(data.length); body.copy(out, 4); out.writeUInt32BE(crc32(body), body.length + 4); return out }
@@ -29,14 +31,17 @@ const cover = (index) => rows(300, 450, (y) => [40 + index * 23, 60 + ((index * 
 
 /* ---------- what is on the sites ---------- */
 const HOUR = 60 * 60_000
+const LARKSPUR = LARK.baseUrl, HAZELWOOD = HAZEL.baseUrl
 export const NOVEL = 'رسالة إلى الميناء'
 const novelNames = [NOVEL, 'مدينة الضباب', 'حارس الجسر', 'أيام الشتاء', 'سفينة الرمل', 'ظل الجبل']
 const storyOf = (number) => Array.from({ length: 34 }, (_, index) => (index % 4 === 1
   ? `<p>“هل وصلت السفينة رقم ${index} في الفصل ${number}؟”</p>`
   : `<p>هذه هي الفقرة ${index} من الفصل ${number}. مشى الرجل ببطء بين الصناديق، يعد خطواته واحدة بعد أخرى، ولم يسمع سوى صوت الماء تحت الرصيف الخشبي القديم.</p>`)).join('')
 
+/** The beginning of the work on Hazelwood: chapters that all have the number 0. The library of 1.9.3 kept one of them. */
 export const LETTERS = [...'BCDEFGHIJKLMNOP']
 const knightChapters = () => [...Array.from({ length: 30 }, (_, index) => ({ slug: String(30 - index), title: `${30 - index} - Watch ${30 - index}` })), ...[...LETTERS].reverse().map((letter) => ({ slug: `0${letter.toLowerCase()}`, title: `0${letter} - The Beginning` })), { slug: '0a', title: '0A - The Beginning' }]
+export const KNIGHT = `${HAZELWOOD}/manga/silver-knight/`
 
 export async function startSites() {
   const words = 'Alpha Bravo Charlie Delta Echo Foxtrot Golf Hotel India Juliett Kilo Lima'.split(' ')
@@ -51,24 +56,33 @@ export async function startSites() {
   const drawn = (name, draw) => { if (!kept.has(name)) kept.set(name, draw()); return kept.get(name) }
 
   const day = (index) => new Date(Date.UTC(2026, 6, 1 + index)).toISOString()
-  const kolRows = (page) => Array.from({ length: sites.novelChapters }, (_, index) => sites.novelChapters - index).slice((page - 1) * 24, page * 24).map(kolRow).join('')
+  const larkRow = (number) => `<li class="lark-series-chapter" data-ID="${5000 + number}" data-chapter-id="${5000 + number}"><a class="lark-series-chapter__link" href="${LARKSPUR}/abc${number}z-${5000 + number}/"><span class="lark-series-chapter__number" data-chapter-number="${number}"><span>${number}</span></span><span class="lark-series-chapter__title-copy" title="x">${larkName(number)}</span><span class="lark-series-chapter__meta"><span class="lark-series-chapter__volume">المجلد ${Math.ceil(number / 20)}</span><time class="lark-series-chapter__date" datetime="${day(number)}">x</time></span></a></li>`
+  const larkRows = (page) => Array.from({ length: sites.novelChapters }, (_, index) => sites.novelChapters - index).slice((page - 1) * 24, page * 24).map(larkRow).join('')
+  const larkEntry = (title, index) => `<article class="lark-ledger__entry" data-series-id="${index}"><a class="lark-ledger__cover" href="${LARKSPUR}/series/novel-${index}/"><img src="${LARKSPUR}/wp-content/uploads/${index}-103x150.png"></a><h3><a class="lark-ledger__entry-title-link" href="${LARKSPUR}/series/novel-${index}/">${title}</a></h3><ul><li class="lark-ledger__chapter"><a href="${LARKSPUR}/newest-${index}/"><span class="lark-ledger__chapter-num">#${index ? 12 + index : sites.novelChapters}</span><time class="lark-ledger__chapter-time" datetime="${new Date(Date.now() - (index + 1) * HOUR).toISOString()}">x</time></a></li></ul></article>`
+  const larkspur = (url) => {
     if (url.searchParams.has('p')) {
       const number = Number(url.searchParams.get('p')) - 5000
-      return `<h1 class="kol-chapter-context__title kol-chapter-masthead__title">باب ${number}</h1><span class="kol-chapter-context__number" data-chapter-number="${number}"></span><div id="kol_content" class="epcontent entry-content">${storyOf(number)}</div>`
+      return `<h1 class="lark-chapter-context__title lark-chapter-masthead__title">${larkName(number)}</h1><span class="lark-chapter-context__number" data-chapter-number="${number}"></span><div id="lark_content" class="epcontent entry-content">${storyOf(number)}</div>`
     }
-    if (url.pathname === '/') return novelNames.map(kolEntry).join('')
-    if (url.pathname.endsWith('admin-ajax.php')) return JSON.stringify({ success: true, data: { html: kolRows(Number(url.searchParams.get('page'))) } })
+    if (url.pathname === '/') return novelNames.map(larkEntry).join('')
+    if (url.pathname.endsWith('admin-ajax.php')) return JSON.stringify({ success: true, data: { html: larkRows(Number(url.searchParams.get('page'))) } })
+    if (url.pathname === '/series/') return url.searchParams.get('paged') === '1' ? novelNames.map((title, index) => `<article class="lark-series-archive__item"><a href="${LARKSPUR}/series/novel-${index}/"><img src="${LARKSPUR}/wp-content/uploads/${index}-205x300.png"></a><h3><a href="${LARKSPUR}/series/novel-${index}/">${title}</a></h3></article>`).join('') : ''
     const index = Number(/^\/series\/novel-(\d)\/$/.exec(url.pathname)?.[1] ?? NaN)
     if (Number.isNaN(index)) return null
-      <div class="kol-series-dossier__prose"><p>قصة رجل يصل إلى ميناء بعيد ويبحث عن طريق العودة.</p></div><p class="kol-series-dossier__genres"><a>مغامرة</a></p><span class="kol-series-toc__total"><b>${sites.novelChapters}</b> فصل</span><div class="kol-series-editorial__chapter-index" data-kol-series-id="7" data-kol-volume-nonce="n"><ul>${kolRows(1)}</ul></div>`
+    return `<h1 class="lark-series-dossier__title">${novelNames[index]}</h1><p class="lark-series-dossier__byline"><a href="${LARKSPUR}/writer/x/">كاتب ما</a></p><div class="lark-series-dossier__cover-frame"><img src="${LARKSPUR}/wp-content/uploads/${index}-205x300.png"></div><div class="lark-series-dossier__ledger-status"><dt>الحالة</dt><dd>مستمرة</dd></div>
+      <div class="lark-series-dossier__prose"><p>قصة رجل يصل إلى ميناء بعيد ويبحث عن طريق العودة.</p></div><p class="lark-series-dossier__genres"><a>مغامرة</a></p><span class="lark-series-toc__total"><b>${sites.novelChapters}</b> فصل</span><div class="lark-series-editorial__chapter-index" data-volume-series="7" data-volume-nonce="n"><ul>${larkRows(1)}</ul></div>`
   }
 
+  const lettered = (url, method) => {
+    const post = (slug, title) => `<div class="post-title"><h3><a href="${HAZELWOOD}/manga/${slug}/">${title}</a></h3></div>`
     if (url.pathname === '/manga/') return post('silver-knight', 'Silver Knight')
     if (url.pathname === '/manga/silver-knight/ajax/chapters/') {
       const page = Number(url.searchParams.get('t') ?? 1)
       return method === 'POST' ? knightChapters().slice((page - 1) * 50, page * 50).map(({ slug, title }) => `<li class="wp-manga-chapter"><a href="${KNIGHT}${slug}/">${title}</a></li>`).join('') || 'x' : null
     }
+    if (url.pathname === '/manga/silver-knight/') return `<h1>Silver Knight</h1><meta property="og:image" content="${HAZELWOOD}/covers/3.png">`
     const slug = /^\/manga\/silver-knight\/([^/]+)\/$/.exec(url.pathname)?.[1]
+    return slug && knightChapters().some((chapter) => chapter.slug === slug) ? [1, 2, 3, 4].map((page) => `<img class="wp-manga-chapter-img" src="${HAZELWOOD}/scans/${slug}/${page}.png">`).join('') : null
   }
 
   const comics = (url) => {
@@ -101,6 +115,7 @@ export async function startSites() {
       return send('image/png', work === 'copper-tower' ? drawn(`strip ${from} ${at}`, () => piece(800, 2400 + at * 200, from * 900 + at * 2600, [225, 235, 215])) : drawn('page', () => paper(1100, 1600)))
     }
     await new Promise((done) => setTimeout(done, 20))
+    const answer = host === 'larkspur.example' ? larkspur(url) : host === 'hazelwood.example' ? lettered(url, request.method) : host === 'fake-site.com' ? comics(url) : null
     if (answer === null) return send('text/html', 'gone', 404)
     return send(answer.startsWith('{') ? 'application/json' : 'text/html; charset=utf-8', answer)
   })

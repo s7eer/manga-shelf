@@ -7,8 +7,7 @@ Everybody can help, in English or Arabic, also without writing code.
 | You can | How |
 | --- | --- |
 | Tell what does not work, or what you miss | [Open an issue](https://github.com/s7eer/manga-shelf/issues/new/choose) and pick the form that fits |
-| Tell that a site broke or moved | The same place, **A site does not work**. This is what changes most often |
-| Repair a site, or get a new one into the app | The first hour below, then [docs/adding-a-site.md](docs/adding-a-site.md). For most sites it is a few lines and no code |
+| Tell that the app reads a page wrong, on a site that you added | The same place, **The app reads a site wrong**, without saying which site it is |
 | Repair or build something else | Below. For anything larger than a repair open an issue first, so that you do not build something that cannot be taken |
 
 Manga Shelf is made in free time. An answer comes when there is time.
@@ -44,6 +43,7 @@ want to change. The rules that matter most:
 - People's manga and book folders are only read, never written to.
 - Nothing may get lost from a library, also not what a newer version wrote into it.
 - No way round a human check, a login, a paid chapter or a refusal of a site.
+- No reading site by its name or address, in the code, in tests or in texts, and no list of them. The app comes without, and [everybody adds their own](docs/adding-a-site.md).
 - No new packages without asking first.
 
 ## The whole app in a test
@@ -92,8 +92,7 @@ A no is about what the app is and what can be kept alive, not about you. Be kind
 | تستطيع أن | كيف |
 | --- | --- |
 | تخبرنا بما لا يعمل، أو بما ينقصك | [افتح بلاغًا](https://github.com/s7eer/manga-shelf/issues/new/choose) واختر النموذج المناسب |
-| تخبرنا أن موقعًا تعطّل أو انتقل | المكان نفسه، نموذج **A site does not work**. هذا أكثر ما يتغيّر |
-| تصلح موقعًا أو تُدخل موقعًا جديدًا إلى التطبيق | "الساعة الأولى" في الأسفل، ثم [docs/adding-a-site.md](docs/adding-a-site.md). أغلب المواقع تحتاج بضعة أسطر بلا كود |
+| تخبرنا أن التطبيق يقرأ صفحة خطأ، في موقع أضفته أنت | المكان نفسه، نموذج **The app reads a site wrong**، دون أن تذكر أي موقع هو |
 | تصلح شيئًا آخر أو تبنيه | في الأسفل. ما كان أكبر من إصلاح فافتح له بلاغًا أولًا، حتى لا تبني شيئًا لا يمكن قبوله |
 
 يُصنع التطبيق في وقت الفراغ، ويأتيك الرد حين يتوفر الوقت.
@@ -135,6 +134,7 @@ npm test
 - مجلدات المانجا والكتب تُقرأ فقط، ولا يُكتب فيها أبدًا.
 - لا يضيع شيء من مكتبة أحد، ولا ما كتبه فيها إصدار أحدث.
 - لا التفاف على فحص "أثبت أنك إنسان"، ولا على تسجيل دخول أو فصل مدفوع أو موقع يرفض.
+- لا يُذكر أي موقع قراءة باسمه أو عنوانه، لا في الكود ولا في الاختبارات ولا في النصوص، ولا قائمة مواقع. يأتي التطبيق بلا مواقع، و[كلٌّ يضيف مواقعه](docs/adding-a-site.md#إضافة-موقع).
 - لا حزم جديدة قبل أن تسأل.
 
 ### التطبيق كله في اختبار

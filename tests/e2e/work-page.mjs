@@ -5,6 +5,7 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { drawPng, makePng, makeZip } from './fixtures.mjs'
 import { launchApp, openSeriesSettings, openSitePage, ROOT, shot } from './harness.mjs'
+import { HAZELWOOD } from './made-up-sites.mjs'
 
 const ok = (value, label) => { console.log(`${value ? 'PASS' : 'FAIL'}  ${label}`); if (!value) process.exitCode = 1 }
 const until = async (check, ms = 12_000) => { for (const end = Date.now() + ms; Date.now() < end;) { try { if (await check()) return true } catch { /* not there yet */ } await new Promise((done) => setTimeout(done, 80)) } return false }
@@ -20,6 +21,8 @@ const pages = makeZip(range(1, 6).map((n) => ({ name: `${n}.png`, data: makePng(
 const zip = (n, more = {}) => ({ key: String(n), number: n, label: `Chapter ${n}`, file: `Chapter ${n}.cbz`, kind: 'zip', variants: [], pageCount: 6, ...more })
 const work = (id, title, chapters, more = {}) => ({ id, title, rootPath: join(BOOKS, id), volumeMap: null, spreadOffset: false, readingDirection: 'rtl', addedAt: now - 90 * 24 * HOUR, chapters, ...more })
 const info = (id, title, more = {}) => ({ id, title, romaji: title, english: title, native: null, synonyms: [], description: `${'A lamp is lit every night in a harbour nobody sails to. '.repeat(9)}The last word.`, genres: ['Drama', 'Mystery'], tags: [], staff: [{ name: 'Aoi Mori', role: 'Story & Art' }], startYear: 1998, status: 'RELEASING', chapters: null, volumes: null, averageScore: 80, siteUrl: `https://anilist.co/manga/${id}`, coverUrl: null, updatedAt: now, confidence: 100, ...more })
+const site = (id, name, chapters, more = {}) => work(id, name, chapters, { rootPath: `https://hazelwood.example/manga/${id}`, web: { sourceId: 'hazelwood', url: `https://hazelwood.example/manga/${id}`, thumbnail: `https://hazelwood.example/covers/${id}.png`, shelved: true, checkedAt: now }, ...more })
+const online = (id) => (n, more = {}) => ({ key: String(n), number: n, label: `Chapter ${n}`, file: `https://hazelwood.example/manga/${id}/${n}`, variants: [], ...more })
 const LONG = 'The Lighthouse Keeper Who Was Asked to Look After Every Ship in the World and Only Wanted to Go to Sleep'
 
 const own = Object.fromEntries(range(1, 12).map((n) => { writeFileSync(join(DATA, 'covers', `harbour-${n}.png`), cover(n, n === 9 ? 256 : 280)); return [n, `harbour-${n}.png`] }))
@@ -55,7 +58,7 @@ const server = createServer((request, response) => {
 })
 await new Promise((done) => server.listen(0, '127.0.0.1', done))
 const errors = []
-const { app, page } = await launchApp({ userData: DATA, env: { MANGA_SHELF_FAKE_SITE: `http://127.0.0.1:${server.address().port}`, MANGA_SHELF_SOURCES_OFF: '1', MANGA_SHELF_SOURCES_MIN_INTERVAL_MS: '0', MANGA_SHELF_SOURCES_BACKOFF_MS: '0', MANGA_SHELF_WATCH: 'off', MANGA_SHELF_OPEN_EXTERNAL: 'off' } })
+const { app, page } = await launchApp({ userData: DATA, sites: [HAZELWOOD], env: { MANGA_SHELF_FAKE_SITE: `http://127.0.0.1:${server.address().port}`, MANGA_SHELF_SOURCES_OFF: '1', MANGA_SHELF_SOURCES_MIN_INTERVAL_MS: '0', MANGA_SHELF_SOURCES_BACKOFF_MS: '0', MANGA_SHELF_WATCH: 'off', MANGA_SHELF_OPEN_EXTERNAL: 'off' } })
 page.setDefaultTimeout(12_000)
 page.on('pageerror', (error) => errors.push(error.message))
 await page.waitForSelector('#collection .series-card')

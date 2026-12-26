@@ -4,6 +4,7 @@ import { bringsSomething, StayAwake } from '../src/main/stay-awake'
 import type { SourceDownloadJobState } from '../src/shared/sources'
 
 const job = (id: string, status: SourceDownloadJobState['status'], pagesDone = 0): SourceDownloadJobState => ({
+  id, sourceId: 'hazelwood', chapterUrl: `https://site.test/${id}`, seriesTitle: 'S', chapterTitle: id, status, pagesTotal: null, pagesDone, folder: null, error: null, createdAt: 1, updatedAt: 1
 })
 
 describe('keeping the PC awake', () => {

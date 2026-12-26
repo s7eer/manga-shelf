@@ -34,13 +34,16 @@ import { isOnlyInOtherLetters } from '../shared/names-online'
 import { lookupFailure, plausibleComicVineKey, type ComicVineStatus, type LookupResult, type OnlineSearch } from '../shared/online'
 import { ANILIST_GRAPHQL, ANILIST_MIN_INTERVAL_MS, anilistAuthorizeUrl, type AniListProgressInput, type AniListQuery, type AniListStatus } from '../shared/anilist'
 import { AniListClient, AniListService } from './anilist'
-import { createSourceConnector, createSourceConnectors } from './sources'
+import { VolumeLookup } from './volume-lookup'
+import { registerVolumeLookup } from './volume-lookup-ipc'
 import { SourceService } from './sources/service'
 import { MostReadFile } from './most-read'
 import { PageBrowser } from './sources/page-browser'
 import { SiteManager } from './sites'
 import { registerSiteIpc } from './site-ipc'
-import { SITE_LIST_ADDRESS, SiteListKeeper } from './site-list'
+import { ListDesk } from './list-desk'
+import { SiteLists } from './site-list'
+import { registerSiteLists } from './site-list-ipc'
 import { SiteNetwork } from './site-network'
 import { SourceDownloadManager } from './source-downloads'
 import { registerLightMode } from './light-mode'
@@ -56,6 +59,7 @@ import { isSavedHere, withWorks } from './saved-works'
 import { SiteTexts } from './novel/site-texts'
 import { bringsSomething, StayAwake } from './stay-awake'
 import { registerDownloadIpc } from './source-download-ipc'
+import { withOwnSites } from '../shared/missing-sites'
 import { withMovedSites, type SiteMove } from '../shared/site-moves'
 import { isPathInside, resolveUpscalerLocation, UpscalerEngine } from './upscaler'
 import { defaultOutputRoot } from './upscale-folders'
@@ -79,7 +83,7 @@ import { CalendarService } from './calendar/service'
 import { CalendarStore } from './calendar/store'
 import { calendarFetch } from './calendar/network'
 import { registerFeed } from './feed/ipc'
-import { knownWorks } from './feed/known-works'
+import { tableOf } from './feed/known-works'
 import { FeedService } from './feed/service'
 import { ChapterNumbers } from './feed/chapter-numbers'
 import { NumberRules } from './feed/number-rules'
@@ -184,9 +188,10 @@ let covers: CoverStore
 let lookup: OnlineLookup
 let anilist: AniListService
 let anilistClient: AniListClient
+let volumeLookup: VolumeLookup
 let sourceService: SourceService
 let siteManager: SiteManager
-let siteList: SiteListKeeper
+let listDesk: ListDesk
 const pageBrowser = new PageBrowser(siteNetwork.guard.allows)
 let sourceDownloads: SourceDownloadManager
 /** Chapters downloaded from works on sites: which are on disk, and to which work they belong. */
@@ -1129,22 +1134,26 @@ function registerIpc({ updates, openRelease }: UpdateRuntime): void {
     try {
       const found = store.loadForWindow()
       // Also a copy from before a site moved: its works are at the address of today when the window sees them.
-      const loaded = { ...found, library: withMovedSites(found.library, siteManager.places()) }
+      const loaded = { ...found, library: withOwnSites(withMovedSites(found.library, siteManager.places()), siteManager.own()) }
       // First what is missing, then what is watched: a share that is gone is not asked again for every work on it.
       const missingSeries = await missingSeriesFor(loaded.library)
       trackRoots(loaded.library)
       sourceService.noteWorks(loaded.library)
+      siteManager.noteWorks(loaded.library)
       feed?.setLibrary(loaded.library)
       keepAhead?.follow(loaded.library)
       stories.note(loaded.library)
       savedChapters.agree(loaded.library.series.flatMap(({ web, chapters }) => (web ? [{ sourceId: web.sourceId, url: web.url, chapters: chapters.map(({ file, absolutePath }) => ({ file, folder: absolutePath })) }] : [])))
       sourceDownloads.adopt(loaded.library.series.flatMap((series) => (series.web ? [{ url: series.web.url, chapters: series.chapters.map((chapter) => chapter.file) }] : [])))
+      // Before the other notices: it says what a damaged list means for these works.
+      const sitesLeft = siteManager.takeLeft()
       return {
         library: loaded.library,
         thumbnails: thumbnails.list(),
         missingCovers: covers.missingOf(loaded.library),
         missingSeries,
         notice: [loaded.notice, settings.takeNotice(), siteManager.takeNotice(), sourceDownloads.takeNotice(), upscaleJobs.takeNotice(), backups?.takeNotice()].filter(Boolean).join(' ') || undefined,
+        ...(sitesLeft ? { sitesLeft } : {}),
         recovery: loaded.recovery
       }
     } catch (error) {
@@ -1159,6 +1168,7 @@ function registerIpc({ updates, openRelease }: UpdateRuntime): void {
       const library = prepareLibraryForSave(raw)
       trackRoots(library)
       sourceService.noteWorks(library)
+      siteManager.noteWorks(library)
       feed?.setLibrary(library)
       keepAhead?.follow(library)
       stories.note(library)
@@ -1292,6 +1302,7 @@ function registerIpc({ updates, openRelease }: UpdateRuntime): void {
 
   registerLookupIpc()
   registerAniListIpc()
+  registerVolumeLookup(ipcMain, () => volumeLookup)
   registerSourceIpc()
 
   ipcMain.handle('thumb:save', (_event, name: unknown, bytes: unknown) => {
@@ -1612,6 +1623,8 @@ function registerLookupIpc(): void {
     const text = typeof title === 'string' ? title.trim().slice(0, 120) : ''
     if (!text) return { hasKey: false, candidates: null, split: lookupFailure('not-found'), anilist: lookupFailure('not-found') }
     const key = savedComicVineKey()
+    // ComicVine and the English Wikipedia know nothing by an Arabic name. One of one's own sites may know what it is called elsewhere.
+    const known = isOnlyInOtherLetters(text) ? await volumeLookup.latinName(text).catch(() => null) : null
     const name = known?.title ?? text
     const [candidates, split, anilistResult] = await Promise.all([
       key ? guard(() => lookup.searchComicVine(key, name)) : Promise.resolve(null),
@@ -1649,86 +1662,6 @@ function registerLookupIpc(): void {
   })
 }
 
-/** Validate a "fill missing covers" request from the renderer. */
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
-  const value = raw as Record<string, unknown>
-  const seriesId = typeof value.seriesId === 'string' ? value.seriesId : ''
-  if (!/^[A-Za-z0-9-]{1,80}$/.test(seriesId)) return null
-  const title = typeof value.title === 'string' ? value.title.trim().slice(0, 200) : ''
-  if (!title) return null
-  const volumes = Array.isArray(value.volumes)
-    ? [...new Set(value.volumes.filter((volume): volume is number =>
-        Number.isInteger(volume) && (volume as number) >= 1 && (volume as number) <= 9999))].slice(0, 500)
-    : []
-  if (!volumes.length) return null
-  const aliases = Array.isArray(value.aliases)
-    ? value.aliases.filter((alias): alias is string => typeof alias === 'string' && !!alias.trim())
-      .slice(0, 10).map((alias) => alias.trim().slice(0, 200))
-    : undefined
-  const anilistId = Number(value.anilistId)
-  return {
-    seriesId,
-    title,
-    ...(typeof value.folderName === 'string' && value.folderName.trim()
-      ? { folderName: value.folderName.trim().slice(0, 200) }
-      : {}),
-    ...(aliases?.length ? { aliases } : {}),
-    ...(Number.isSafeInteger(anilistId) && anilistId > 0 ? { anilistId } : {}),
-    volumes
-  }
-}
-
-/** Validate a "find volume split" request from the renderer. */
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
-  const value = raw as Record<string, unknown>
-  const title = typeof value.title === 'string' ? value.title.trim().slice(0, 200) : ''
-  if (!title) return null
-  const chapterNumbers = Array.isArray(value.chapterNumbers)
-    ? [...new Set(value.chapterNumbers.filter((number): number is number =>
-        typeof number === 'number' && Number.isFinite(number) && number >= 0 && number <= 99999))].slice(0, 5000)
-    : []
-  if (!chapterNumbers.length) return null
-  const aliases = Array.isArray(value.aliases)
-    ? value.aliases.filter((alias): alias is string => typeof alias === 'string' && !!alias.trim())
-      .slice(0, 10).map((alias) => alias.trim().slice(0, 200))
-    : undefined
-  const anilistId = Number(value.anilistId)
-  return {
-    title,
-    ...(typeof value.folderName === 'string' && value.folderName.trim()
-      ? { folderName: value.folderName.trim().slice(0, 200) }
-      : {}),
-    ...(aliases?.length ? { aliases } : {}),
-    ...(Number.isSafeInteger(anilistId) && anilistId > 0 ? { anilistId } : {}),
-    ...(value.numbered === true ? { numbered: true } : {}),
-    chapterNumbers
-  }
-}
-
-    if (!input) {
-      return { ok: false, error: 'server', message: 'That cover request was not valid.' } satisfies LookupResult<never>
-    }
-    try {
-    } catch (error) {
-      return lookupFailure(classifyError(error))
-    }
-  })
-    const files = (raw as { files?: unknown } | null)?.files
-    if (!input || !files || typeof files !== 'object') return lookupFailure('server')
-      ...input,
-      files: Object.fromEntries(Object.entries(files).filter((entry): entry is [string, string] => typeof entry[1] === 'string'))
-    }).catch((error) => lookupFailure(classifyError(error)))
-  })
-    if (!input) {
-      return { ok: false, error: 'server', message: 'That volume split request was not valid.' } satisfies LookupResult<never>
-    }
-    try {
-    } catch (error) {
-      return lookupFailure(classifyError(error))
-    }
-  })
-}
-
 /**
  * Web sources: browse a site's catalog, search it, open one work (details plus
  * chapters), list a chapter's page images, and fetch one image as a data URL.
@@ -1742,7 +1675,9 @@ function registerSourceIpc(): void {
   })
 
   ipcMain.handle('sources:list', () => sourceService.list())
-  registerSiteIpc(ipcMain, () => siteManager, () => mainWindow?.webContents.send('sites:changed'), () => siteList.list)
+  const sitesChanged = (): void => mainWindow?.webContents.send('sites:changed')
+  registerSiteIpc(ipcMain, () => siteManager, sitesChanged)
+  registerSiteLists(ipcMain, () => listDesk, sitesChanged, () => mainWindow?.webContents.send('site-lists:changed'))
 
   /** On a site with comics and novels: its novels alone. */
   const kindAsked = (only: unknown): 'novel' | undefined => (only === 'novel' ? only : undefined)
@@ -1881,6 +1816,7 @@ if (!hasInstanceLock) {
         covers,
         getToken: savedAniListToken,
         getAccountId: () => settings.get().anilistUserId ?? null,
+        latinName: (title) => volumeLookup.latinName(title),
         debounceMs: envNumber('MANGA_SHELF_ANILIST_DEBOUNCE_MS', 1500),
         retryBaseMs: envNumber('MANGA_SHELF_ANILIST_RETRY_MS', 30_000),
         onSync: (state) => {
@@ -1893,14 +1829,7 @@ if (!hasInstanceLock) {
       anilist.setAccount(settings.get().anilistUserId ?? null)
       // A queue left from the last run (offline or quit) is retried in the background.
       void anilist.flush()
-      // keeps every other suite (and an offline launch) off the network.
-        directory: userData,
-        covers,
-        prepareCover,
-            ? async () => { throw new TypeError('fetch failed', { cause: { code: 'ENOTFOUND' } }) }
-            : (url, init) => askWithoutCookies(url, init),
-        }),
-      })
+      volumeLookup = new VolumeLookup({ directory: userData, covers, prepareCover, sites: () => sourceService.libraries() })
       // The calendar: reads nothing and asks for nothing until the window wants to know something.
       const tellWindow = (channel: string, news: unknown): void => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, news) }
       const asker = new PoliteAsker({ fetch: calendarFetch({ fake: app.isPackaged ? undefined : process.env.MANGA_SHELF_CALENDAR_API, env: process.env, real: siteNetwork.fetch, local: net.fetch }), gapMs: (host) => envNumber('MANGA_SHELF_CALENDAR_GAP_MS', host === UPDATES_HOST ? 1100 : 2000) })
@@ -1918,10 +1847,12 @@ if (!hasInstanceLock) {
         service: calendar, reminders, send: tellWindow, Notification, focus: focusMainWindow,
         openPage: (url) => { if (externalLinksEnabled) void shell.openExternal(url).catch((error) => console.error('The page could not be opened', error)) }
       })
+      const worksTable = tableOf(userData)
       registerAnimeStops(ipcMain, new AnimeStops({
-        store: new AnimeStore(userData), calendar: calendarStore, asker, aniList: anilistClient, lookup: (query) => anilist.lookup(query), table: knownWorks,
+        store: new AnimeStore(userData), calendar: calendarStore, asker, aniList: anilistClient, lookup: (query) => anilist.lookup(query), table: worksTable,
         isOn: () => settings.get().animeStops !== false, allowed: mayLookUp
       }))
+      // The sites somebody has: browsing, reading, downloading.
       // MANGA_SHELF_SOURCES_OFF keeps offline suites and an offline launch off the network.
       const siteOptions = {
         fetch: siteNetwork.fetch,
@@ -1936,6 +1867,7 @@ if (!hasInstanceLock) {
       numbers = new ChapterNumbers({
         store: new NumberStore(userData), rules: new NumberRules(siteNetwork.fetch),
         eligible: (site, url) => sourceService.eligible(site, url),
+        place: (site, url) => sourceService.workPlace(site, url),
         mayAsk: (site, url) => inFront() && net.isOnline() && !sourceDownloads.busyForNumbers(site) && !keepAhead?.restsFor(site) &&
           !feed?.restsFor(site) && sourceService.mayAsk(site, url),
         ask: (site, url, signal) => sourceService.chapterNumber(site, url, signal),
@@ -1944,7 +1876,7 @@ if (!hasInstanceLock) {
       ipcMain.on('feed:visible', (event, urls: unknown) => {
         if (event.sender === mainWindow?.webContents && Array.isArray(urls)) numbers?.show(urls.slice(0, 200).filter((url) => typeof url === 'string'))
       })
-      sourceService = new SourceService({ numbers, connectors: createSourceConnectors({ ...siteOptions, lists: siteTexts }), saved: savedChapters, texts: siteTexts, mostRead: new MostReadFile(join(userData, 'most-read.json')), fetchArt: siteNetwork.fetch })
+      sourceService = new SourceService({ numbers, connectors: [], saved: savedChapters, texts: siteTexts, mostRead: new MostReadFile(join(userData, 'most-read.json')), fetchArt: siteNetwork.fetch })
       const tell = (channel: string) => (news: unknown): void => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, news) }
       const sitePictures = registerWebPictures(ipcMain, {
         userData, service: sourceService, backoffMs: siteOptions.backoffMs,
@@ -1960,13 +1892,6 @@ if (!hasInstanceLock) {
         gapMs: Math.min(250, siteOptions.minIntervalMs), restMs: Math.max(250, siteOptions.backoffMs * 10)
       })
       const isPublicHost = fakeSite ? async () => true : (host: string) => siteNetwork.guard.allows(`https://${host}`)
-      // The list that says where the sites are. Suites give it an address of theirs.
-      siteList = new SiteListKeeper({
-        file: join(userData, 'site-list.json'), fetch: siteNetwork.fetch, isPublicHost,
-        address: (app.isPackaged ? undefined : process.env.MANGA_SHELF_SITE_LIST) ?? SITE_LIST_ADDRESS
-      })
-      siteList.onChange = () => tell('sites:list')(null)
-      sourceService.onAnswer = (trouble) => void siteList.look(trouble)
       /** What the main process keeps of a site goes along when it moves; the window does the same with the library. */
       const goAlong = ({ id, baseUrl, former }: Omit<SiteMove, 'former'> & { former?: string[] }): void => {
         savedChapters.move(id, baseUrl, former)
@@ -1977,15 +1902,18 @@ if (!hasInstanceLock) {
       siteManager = new SiteManager({
         file: join(userData, 'sites.json'),
         service: sourceService,
-        connector: { ...siteOptions, maxRetries: 1, ...(process.env.MANGA_SHELF_SOURCES_OFF === '1' ? {} : { render: pageBrowser.render }) },
-        builtIn: (id, at) => createSourceConnector(id, { ...siteOptions, lists: siteTexts, ...at }),
-        list: siteList.list,
+        connector: { ...siteOptions, lists: siteTexts, maxRetries: 1, ...(process.env.MANGA_SHELF_SOURCES_OFF === '1' ? {} : { render: pageBrowser.render }) },
         isPublicHost,
-        moved: goAlong,
+        moved: goAlong
       })
+      // Lists of sites that somebody keeps. They are looked at when a site was asked.
+      const siteLists = new SiteLists({ file: join(userData, 'site-lists.json'), kept: () => siteManager.lists(), fetch: siteNetwork.fetchList, isPublicHost })
+      siteLists.onChange = () => tell('site-lists:changed')(null)
+      sourceService.onAnswer = (trouble) => void siteLists.look(trouble)
+      listDesk = new ListDesk(siteManager, siteLists)
       // The page of all sites: asks nothing until the window wants to show it.
       feed = new FeedService({
-        sites: sourceService, store: new FeedStore(userData), table: knownWorks, aniList: anilistClient, asker, allowed: mayLookUp, tell: () => tellWindow('feed:changed', null),
+        sites: sourceService, store: new FeedStore(userData), table: worksTable, aniList: anilistClient, asker, allowed: mayLookUp, tell: () => tellWindow('feed:changed', null),
         noteCovers: (works) => {
           numbers?.list(works, false)
           sourceService.noteWorks({ followed: works.map((work) => ({ ...work, followedAt: 0 })), series: [] })
@@ -2131,7 +2059,8 @@ if (!hasInstanceLock) {
         earlier: siteManager.earlier,
         pagesHere: async (sourceId, chapterUrl) => await savedChapters.pages(chapterUrl) ?? sourceService.pagesHere(sourceId, chapterUrl),
         fakes: !app.isPackaged && (fakeAi.claude || fakeAi.chatgpt) ? fakeAi : undefined,
-        early: !app.isPackaged && process.env.MANGA_SHELF_EARLY_PAGES === '1'
+        early: !app.isPackaged && process.env.MANGA_SHELF_EARLY_PAGES === '1',
+        isTrial: !app.isPackaged && process.env.MANGA_SHELF_TRY_WORDS === '1'
       })
       stopTranslation = translation.stop
       registerMovedSaved(ipcMain, () => ({ saved: savedChapters, texts: siteTexts, pages: translation.pages, novels: translation.novels }))

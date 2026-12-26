@@ -22,6 +22,8 @@ export interface Asked {
   /** It has not answered about anything of this number yet, and is going to. */
   waitsFor?(number: number): boolean
   updates(title: string): UpdatesFacts | null
+  /** Nobody has a table of works and their readers: what the sites have among their most read decides, as it does with novels. */
+  readonly byLists?: boolean
 }
 
 /** A work with everything that is known of it. */
@@ -45,13 +47,16 @@ const A_DAY_COSTS = 0.1
 /** From 1 for the first place of a site down to 0. */
 const height = (work: Work): number => (work.mostRead ? Math.max(0, 1 - (work.bestPlace + 1) / MOST_READ) : 0)
 
-/** How well known a work is, as a power of ten. */
-export function fameOf(work: Work): number {
+/** By the lists of the sites alone: from 5 for the first place of one down to 2. */
+const placeAmongMostRead = (work: Work): number => (work.mostRead ? 2 + 3 * height(work) + 0.3 * (work.mostRead - 1) : 2 + UNKNOWN_MARK)
+
+/** How well known a work is, as a power of ten. `byLists`: as in Asked. */
+export function fameOf(work: Work, byLists = false): number {
   const { known, mostRead } = work
   // Nobody counts the readers of novels: the lists of their own sites decide.
-  if (work.novel) return mostRead ? 2 + 3 * height(work) + 0.3 * (mostRead - 1) : 2 + UNKNOWN_MARK
-  const readers = known ? known.readers * (known.kind === 'manhwa' || known.kind === 'manhua' ? 4 : 1) : 0
-  return Math.log10(Math.max(LEAST_READERS, readers)) + (known ? Math.max(-1.5, known.mark - 8.5) : UNKNOWN_MARK) + 0.3 * mostRead + 0.3 * height(work)
+  if (work.novel) return placeAmongMostRead(work)
+  const byReaders = Math.log10(Math.max(LEAST_READERS, known?.weight ?? 0)) + (known ? Math.max(-1.5, known.mark - 8.5) : UNKNOWN_MARK) + 0.3 * mostRead + 0.3 * height(work)
+  return byLists ? Math.max(byReaders, placeAmongMostRead(work)) : byReaders
 }
 
 const isFeedKind = (kind: WorkKind | null | undefined): kind is FeedKind => FEED_KINDS.includes(kind as FeedKind)
@@ -65,7 +70,7 @@ export function judge(work: Work, asked: Asked, own: Own = nobody): Judged {
   const words = entries.map(({ item }) => item)
   const kinds: (WorkKind | null | undefined)[] = novel ? ['novel'] : [known?.kind, ...entries.map((entry) => entry.kind), aniList?.kind, updates?.kind, ...words.map((item) => item.kind)]
   return {
-    work, kind: kinds.find(isFeedKind) ?? null, known: novel || !!known || says || !!updates, fame: fameOf(work), art: aniList?.art,
+    work, kind: kinds.find(isFeedKind) ?? null, known: novel || !!known || says || !!updates || (!!asked.byLists && mostRead > 0), fame: fameOf(work, asked.byLists), art: aniList?.art,
     out: own.has(work) ? null : keptOut({
       work: known, sites: words, aniList, mostRead, updatesAdult: updates?.adult,
       doubtful: isOutByTable(known) && entries.some(({ shares }) => shares.some((one) => !isOutByTable(one))),
@@ -82,6 +87,7 @@ const languageOf = ({ languages }: Listed, info: SourceInfo | undefined): Source
 
 /**
  * A site with many languages that does not say which ones a work is in has it in English, nearly always. And the newest
+ * chapter of a work that is there in both languages is the English one: such sites get few Arabic chapters.
  */
 const isIn = ({ language, order }: FeedAsk, { languages = ['en'], sourceId }: Listed, sites: Sites): boolean => {
   const own = sites.info(sourceId)?.language

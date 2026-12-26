@@ -9,6 +9,7 @@ import { makePlain7z, makeRar5 } from '../fixtures/archives.ts'
 import { ARABIC, ENGLISH } from '../fixtures/novel-story.mjs'
 import { makePng, makeZip } from './fixtures.mjs'
 import { chooseSite as chooseSiteOn, goHome, launchApp, openAddSite, openSeriesSettings, openSettings, ROOT, shot } from './harness.mjs'
+import { HAZELWOOD, LARKSPUR, larkName } from './made-up-sites.mjs'
 import { KNIGHT, LETTERS, NOVEL, paper, piece, startSites } from './together-sites.mjs'
 
 const ok = (value, label) => { console.log(`${value ? 'PASS' : 'FAIL'}  ${label}`); if (!value) process.exitCode = 1 }
@@ -63,6 +64,7 @@ writeFileSync(join(DATA, 'library.json'), JSON.stringify({
     { id: 'knight', title: 'Silver Knight', rootPath: KNIGHT, volumeMap: [0, 0, 10, 10, 10], volumeMapSource: 'known', spreadOffset: false, readingDirection: 'rtl', addedAt: old,
       // One chapter for each number: 1.9.3 left fifteen of the lettered ones out.
       chapters: Array.from({ length: 31 }, (_, n) => chapter(n, { file: `${KNIGHT}${n ? n : '0a'}/`, ...(n === 12 ? { pageCount: 4 } : {}) })),
+      web: { sourceId: 'hazelwood', url: KNIGHT, thumbnail: 'https://hazelwood.example/covers/3.png', shelved: true, checkedAt: old } },
     { id: 'moon', title: 'Paper Moon', rootPath: MOON, volumeMap: null, spreadOffset: true, readingDirection: 'rtl', addedAt: old, aliases: ['Moon of Paper'], preferredVariants: { 1: null },
       chapters: [1, 2].map((n) => chapter(n, { file: `Chapter ${n}.cbz`, kind: 'zip', pageCount: 8, widePages: [] })) },
     { id: 'road-re', title: 'Silver Road:re', rootPath: join(INBOX, 'Silver Road re'), volumeMap: null, spreadOffset: false, readingDirection: 'rtl', addedAt: old,
@@ -89,7 +91,7 @@ let app, page
 const size = async (width, tall) => { await app.evaluate(({ BrowserWindow }, box) => { const window = BrowserWindow.getAllWindows()[0]; window.unmaximize(); window.setContentSize(...box) }, [width, tall]); await page.waitForTimeout(250) }
 const setEnv = (name, value) => app.evaluate((_electron, [key, text]) => { process.env[key] = text }, [name, value])
 const start = async ([width, tall] = [1600, 1000]) => {
-  ;({ app, page } = await launchApp({ userData: DATA, env }))
+  ;({ app, page } = await launchApp({ userData: DATA, env, sites: [HAZELWOOD, LARKSPUR] }))
   page.on('pageerror', (error) => errors.push(error.message))
   await page.waitForSelector('.series-card, #add')
   await size(width, tall)
@@ -182,7 +184,7 @@ try {
   await openCard('Silver Knight')
   await until(() => named('Silver Knight').chapters.length === 46)
   const knight = named('Silver Knight')
-  ok(knight.chapters.map((entry) => entry.label).slice(0, 18).join() === ['0A - The Beginning', ...LETTERS.map((letter) => `0${letter} - The Beginning`), 'Chapter 1', 'Chapter 2'].join(), `the fifteen chapters 1.9.3 left out stand in their order (${knight.chapters.length} chapters, the last one ${knight.chapters.at(-1).label})`)
+  ok(knight.chapters.map((entry) => entry.label).slice(0, 18).join() === ['A', ...LETTERS].map((letter) => `Chapter 0${letter} - The Beginning`).concat('Chapter 1', 'Chapter 2').join(), `the fifteen chapters 1.9.3 left out stand in their order (${knight.chapters.length} chapters, the last one ${knight.chapters.at(-1).label})`)
   ok(knight.chapters[0].key === '0' && knight.chapters.filter((entry) => /^\d+$/.test(entry.key)).length === 31, 'every chapter that was known kept its key')
   ok(JSON.stringify([library().progress.knight.chapterKey, library().progress.knight.page, library().read.knight, library().bookmarks.knight[0].chapterKey]) === '["12",3,["0","1","2","11"],"0"]' && knight.chapters.find((entry) => entry.key === '12').pageCount === 4, 'place, read marks, bookmark and page counts are where they were')
   ok(!knight.newChapters?.length && await page.locator('[data-testid=shelf-new-count]').count() === 0, 'and what was always there is not called new')
@@ -261,6 +263,7 @@ try {
   /* ---------- 3. a novel of a site ---------- */
   await openSites()
   await page.click('.pick button:has-text("Novels")')
+  await chooseSite('Larkspur')
   await look('novel-site')
   await openWork(NOVEL)
   await page.click('.source-follow')
@@ -271,9 +274,9 @@ try {
   await press('Escape')
   await page.locator('.source-chapter-open').nth(1).click()
   await inText()
-  ok(/باب 2/.test(await words('#novel-title')) && /الفقرة 0 من الفصل 2/.test(await page.textContent('#novel')), 'a chapter of the site opens in the same reader')
+  ok((await words('#novel-title')).includes(larkName(2)) && /الفقرة 0 من الفصل 2/.test(await page.textContent('#novel')), 'a chapter of the site opens in the same reader')
   await press('n')
-  ok(await until(async () => /باب 3/.test(await words('#novel-title')) && /من الفصل 3/.test(await page.textContent('#novel'))), 'N goes on to the next chapter')
+  ok(await until(async () => (await words('#novel-title')).includes(larkName(3)) && /من الفصل 3/.test(await page.textContent('#novel'))), 'N goes on to the next chapter')
   await still(paragraph)
   await press('Space', 2)
   await still(paragraph)
@@ -289,7 +292,7 @@ try {
   await still(paragraph)
   ok(await paragraph() === onSite, `without a connection the chapter that was read opens again, at its place (${onSite})`)
   await press('p')
-  ok(await until(async () => /باب 2/.test(await words('#novel-title'))) && await page.locator('.novel-trouble').count() === 0, 'and so does the one before')
+  ok(await until(async () => (await words('#novel-title')).includes(larkName(2))) && await page.locator('.novel-trouble').count() === 0, 'and so does the one before')
   await app.close()
   sites.silent = false
   sites.novelChapters = 42
@@ -306,7 +309,7 @@ try {
   await row.locator('.lean-no').click()
   await inText()
   // The look back into chapter 2 was only a look: the place is in chapter 3.
-  ok(/باب 3(?!\d)/.test(await words('#novel-title')), `and a press goes on where the reader is, not at the new ones (${await words('#novel-title')})`)
+  ok((await words('#novel-title')).includes(larkName(3)), `and a press goes on where the reader is, not at the new ones (${await words('#novel-title')})`)
 
   /* ---------- 4. a manhwa from files, and one from a site ---------- */
   await addFolder(TOWER, 'Iron Tower')

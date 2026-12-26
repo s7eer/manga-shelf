@@ -342,6 +342,7 @@ ok(seriesNamed(lib, 'Night Tale').chapters.map((c) => c.label).join() === 'Prolo
 
 // ---- a folder with many series, and other things beside them: a bill, a one-shot, a second season, a series in the folder of a site
 const MANY = join(BASE, 'many')
+for (const name of ['Alpha', 'Beta', 'Gamma', 'One Punch S2', 'Inkwell (EN)/Delta', 'قاتل الشياطين']) for (const n of [1, 2]) put(join(MANY, name, `Chapter ${n}.cbz`), makeZip(pages(['1.png'], [BLUE])))
 put(join(MANY, 'invoice.pdf'), '%PDF-1.4 not a manga')
 put(join(MANY, 'notes.mobi'), 'x')
 put(join(MANY, 'Look Back', '1.png'), makePng(400, 600, GOLD))
@@ -373,6 +374,7 @@ await size(1100, 700)
 await page.click('#add-dialog button[type=submit]')
 lib = await waitLibrary((l) => ['Alpha', 'Gamma', 'Delta', 'Look Back'].every((name) => seriesNamed(l, name)), 'four of the eight')
 ok(['Alpha', 'Gamma', 'Delta', 'Look Back'].every((name) => seriesNamed(lib, name)) && !['Beta', 'invoice', 'One Punch S2', 'many'].some((name) => seriesNamed(lib, name)), 'the chosen ones are added, the others are not')
+ok(seriesNamed(lib, 'Alpha').chapters.every((c) => !c.variants.length) && seriesNamed(lib, 'Delta').rootPath === join(MANY, 'Inkwell (EN)', 'Delta'), 'each has only its own chapters')
 // Covers are made for cards that are in sight.
 await page.locator('.series-card', { hasText: 'Look Back' }).first().scrollIntoViewIfNeeded()
 await page.waitForSelector('.series-card-wrap:has-text("Look Back") .cover-art', { timeout: 10000 }).catch(() => {})

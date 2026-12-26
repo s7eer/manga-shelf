@@ -66,15 +66,16 @@ Chapters at the top, in volume or season folders, a colour edition in a folder o
 | It is | when |
 | --- | --- |
 | a part of the series | it is only called "Volume 2", "Season 1", "001-050", "Extras"; or it goes on counting and no other folder has the same numbers |
-| an edition | it holds the same chapters once more, and is called like one ("Color", "Arabic", `isEditionName`) or like a group ("TCB Scans"), or holds a good part of the series while no other folder does |
+| an edition | it holds the same chapters once more, and is called like one ("Color", "Arabic", `isEditionName`) or like a group ("Lamp Scans"), or holds a good part of the series while no other folder does |
 | a work of its own | anything else: two folders that both begin at chapter 1, another title in the names, "One Punch Man S2" beside "Naruto", books beside comics. And in a folder for anything ("Downloads", "Manga", the top of a drive: `isBox`) whatever is not called like an edition: the "Chapter 1.cbz" that lies loose there has nothing to do with it |
 
-**Who made a chapter is no title** (`shared/chapter-groups.ts`). Mihon and its like write the group in front: "TCB Scans_Chapter 1098", "Opscans_Chapter 1101". Alone that looks like "Naruto_Chapter 12"; in a folder that is called like a
+**Who made a chapter is no title** (`shared/chapter-groups.ts`). Mihon and its like write the group in front: "Lamp Scans_Chapter 1098", "Kitescans_Chapter 1101". Alone that looks like "Naruto_Chapter 12"; in a folder that is called like a
 work those in front are groups, where anything can lie they are works. Whoever wants the titles of the files in a folder calls `readNamesIn` with its name.
 
 **What a work is called** (`main/add-files.ts`). Chapters that lie loose go by the title in their names, folders of pictures ("Berserk - Chapter 5") as well as files; a folder without a chapter in its name ("Look Back") is a work.
 A folder that is a work gives it its name, but "Downloads" or "مانهوا مترجمة" say nothing: there the title that all chapters share counts. Chosen again, such a folder adds to its works what came since.
 
+A work is handed on by the folder it begins in ("Inkwell (EN)\Naruto"), so a folder with nothing but one folder in it is looked through at any depth. A series that is in the library
 is only its own chapters when it is looked at again; the other works in its folder are never taken in.
 
 In a **download folder** (`main/download-scan.ts`) series folders and loose files are both read. It can be somebody's ordinary Downloads folder: a group only counts when a name shows a chapter,

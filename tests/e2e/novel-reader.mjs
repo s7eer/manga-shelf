@@ -4,6 +4,7 @@
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { launchApp, openSeriesSettings, ROOT, shot, SLOW } from './harness.mjs'
+import { LARKSPUR, MAPLE_CLUB } from './made-up-sites.mjs'
 import { novelSeries, storyChapter, writeChapters, writeLibrary } from './novel-fixtures.mjs'
 
 const ok = (cond, label) => { console.log(`${cond ? 'PASS' : 'FAIL'}  ${label}`); if (!cond) process.exitCode = 1 }
@@ -36,6 +37,9 @@ writeLibrary(DATA, [
   novelSeries({ id: 'whole', title: 'One Long Night', folder: NOVELS, chapters: [{ id: 'book', label: 'Chapter 1' }] }),
   // Read on a site, which names the volumes.
   {
+    ...novelSeries({ id: 'site', title: 'حارس البحر', folder: 'https://larkspur.example/series/guard/', chapters: [] }),
+    web: { sourceId: 'larkspur', url: 'https://larkspur.example/series/guard/', thumbnail: null, shelved: true, checkedAt: Date.now() },
+    chapters: [1, 2, 3, 4].map((n) => ({ key: String(n), number: n, label: label(n), file: `https://larkspur.example/ar${n}`, kind: 'text', variants: [], volume: n < 3 ? 'المجلد 1' : 'المجلد 2' }))
   },
   // 5,000 chapters in the list; the first is a chapter of 18,600 paragraphs, the third one is missing.
   novelSeries({ id: 'endless', title: 'Endless', folder: NOVELS, chapters: numbers(5000).map((n) => ({ id: n <= 2 ? `long${n}` : `gone${n}`, label: n <= 2 ? label(n) : `Chapter ${n}: Somewhere` })) })
@@ -49,7 +53,7 @@ const asked = () => (existsSync(LOG) ? readFileSync(LOG, 'utf8').trim().split('\
 const errors = []
 let app, page
 const launch = async () => {
-  ;({ app, page } = await launchApp({ userData: DATA, env }))
+  ;({ app, page } = await launchApp({ userData: DATA, env, sites: [LARKSPUR, MAPLE_CLUB] }))
   page.on('pageerror', (error) => errors.push(error.message))
   await app.evaluate(({ BrowserWindow }) => { const win = BrowserWindow.getAllWindows()[0]; win.unmaximize(); win.setContentSize(1600, 1000) })
   await page.waitForSelector('.series-card, .work, [data-focus-key^="series-"]')

@@ -328,4 +328,4 @@ export function lookupNumbers(series: Pick<Series, 'chapters' | 'web'>, byNumber
 }
 
 /** What the library keeps of a work's page; `partial`: only its folders spoke of it, not its site. */
-export type WebWorkInfo = Pick<SourceMangaDetails, 'sourceId' | 'url' | 'title' | 'thumbnail' | 'chapters' | 'kind' | 'status'> & Pick<WebOrigin, 'partial'>
+export type WebWorkInfo = Pick<SourceMangaDetails, 'sourceId' | 'url' | 'title' | 'thumbnail' | 'chapters' | 'kind' | 'sureKind' | 'status'> & Pick<WebOrigin, 'partial'>

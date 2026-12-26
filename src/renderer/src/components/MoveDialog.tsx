@@ -84,7 +84,7 @@ function Question({ from, target: { source, work }, wanted, look, onClose }: Pro
   const asked = wanted && series?.chapters.find((chapter) => chapter.file === wanted.chapterUrl)
   const open = asked && wanted ? { chapterKey: asked.key, page: wanted.page } : null
   const place = placeOf(library, plan, open)
-  const here = shortName(sourceName(sources, series?.web?.sourceId ?? follow?.sourceId ?? ''))
+  const here = shortName(sourceName(sources, series?.web?.sourceId ?? follow?.sourceId ?? '', series?.web?.url ?? follow?.url))
   const there = shortName(source.name)
   const title = series?.title ?? follow?.title ?? work.title
 

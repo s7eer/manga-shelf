@@ -1,4 +1,4 @@
-/** What can be done with a site somebody added: rename it, give it a new address, open it, remove it. Built-in sites have no menu. */
+/** What can be done with a site: rename it, give it a new address, open it, remove it. */
 import { useEffect, useState } from 'react'
 import type { SiteInfo } from '../../../shared/sites'
 import { DialogHead, Modal } from './Dialogs'

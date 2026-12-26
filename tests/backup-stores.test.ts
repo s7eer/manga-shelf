@@ -11,7 +11,7 @@ import { CoverStore } from '../src/main/covers'
 import { LibraryStore, NewerLibraryError, prepareLibraryForSave, readLibrary } from '../src/main/library-store'
 import { SavedChapters } from '../src/main/saved-chapters'
 import { SettingsStore } from '../src/main/settings-store'
-import { SiteStore } from '../src/main/site-store'
+import { SiteStore, type StoredSite } from '../src/main/site-store'
 import { WorkNames } from '../src/main/work-names'
 import { removedNow } from '../src/shared/download-folders'
 import { emptyLibrary, type AppSettings, type Library, type Progress, type Series } from '../src/shared/types'
@@ -99,6 +99,7 @@ describe('the library', () => {
     })
     it('follows a work that is added under another id, and leaves the one alone that has its old id here', () => {
       const other = work('A', { web: undefined })
+      const theirs = { ...work('A'), title: 'Else', rootPath: 'https://one.test/w/', mood: 'dark', web: { sourceId: 'paper-moon', url: 'https://one.test/w/', thumbnail: null, shelved: true, checkedAt: 1 } }
       const { now } = both(library([other]), { series: [theirs], progress: { A: { chapterKey: '2', page: 3, variant: null, updatedAt: 5, mark: 'star' } }, bookmarks: { A: [{ id: 'b', chapterKey: '1', page: 2, variant: null, createdAt: 1, note: 'rain' }] } })
       expect(now.series.map(({ id, mood }: { id: string; mood?: string }) => [id, mood])).toEqual([['A', undefined], ['A-2', 'dark']])
       expect([now.progress, now.bookmarks]).toMatchObject([{ 'A-2': { mark: 'star' } }, { 'A-2': [{ note: 'rain' }] }])
@@ -237,28 +238,28 @@ describe('the settings', () => {
 
 describe('own sites', () => {
   const site = (id: string, name = id) => ({ id: `custom:${id}`, name, baseUrl: `https://${id}`, language: 'ar', recipe: { render: [], works: 'manga/*', list: null, search: null } })
-  const store = (sites?: object[], hidden: string[] = []): { dir: string; store: SiteStore } => {
+  const store = (sites?: object[]): { dir: string; store: SiteStore } => {
     const dir = fresh()
-    if (sites) writeFileSync(join(dir, 'sites.json'), JSON.stringify({ version: 1, sites, hidden }))
+    if (sites) writeFileSync(join(dir, 'sites.json'), JSON.stringify({ version: 1, sites }))
     return { dir, store: new SiteStore(join(dir, 'sites.json')) }
   }
 
   it('are added, and one that is here stays as it is here', () => {
     const { dir, store: own } = store([site('one.com', 'Mine')])
-    const added = own.bringIn({ version: 1, sites: [site('one.com', 'Theirs'), { ...site('two.com'), colour: 'red' }, { id: 'custom:bad' }], hidden: ['custom:three.com'] }, false)
+    const added = own.bringIn({ version: 1, sites: [site('one.com', 'Theirs'), { ...site('two.com'), colour: 'red' }, { id: 'custom:bad' }], hidden: ['custom:three.com'] })
     expect(added.map(({ id }) => id)).toEqual(['custom:two.com'])
-    expect(own.get()).toMatchObject({ sites: [{ name: 'Mine' }, { name: 'two.com' }], hidden: [] })
+    expect(own.get()).toMatchObject({ sites: [{ name: 'Mine' }, { name: 'two.com' }] })
     // What only a later version understands goes along, here and with every later change.
-    own.save({ ...own.get(), hidden: ['custom:one.com'] })
+    own.save(own.get())
     expect(saved(dir, 'sites.json').sites).toMatchObject([{ name: 'Mine' }, { name: 'two.com', colour: 'red' }, { id: 'custom:bad' }])
   })
 
-  it('that were removed stay removed only in an empty app', () => {
-    const { dir, store: own } = store()
-    own.bringIn({ sites: [], hidden: ['custom:three.com'] }, true)
-    expect(saved(dir, 'sites.json').hidden).toEqual(['custom:three.com'])
-    expect(own.bringIn('nonsense', true)).toEqual([])
-    expect(own.get().hidden).toEqual(['custom:three.com'])
+  it('that were removed there are only offered again, and one that was removed here stays away unless it is there', () => {
+    const { store: own } = store([site('one.com')])
+    own.save({ ...own.get(), removed: [site('two.com'), site('three.com')] as StoredSite[] })
+    own.bringIn({ sites: [site('two.com')], removed: [site('one.com'), site('four.com')] })
+    expect([own.get().sites, own.get().removed!].map((sites) => sites.map(({ id }) => id))).toEqual([['custom:one.com', 'custom:two.com'], ['custom:three.com', 'custom:four.com']])
+    expect(own.bringIn('nonsense')).toEqual([])
   })
 })
 
@@ -338,8 +339,10 @@ describe('chapters that were downloaded', () => {
   it('are known again by the folder they are in now', () => {
     const dir = fresh()
     const own = new SavedChapters(dir)
+    const entry = (number: number, folder: string | null) => ({ sourceId: 'hazelwood' as const, workUrl: 'https://hazelwood.example/manga/x/', chapterUrl: `https://hazelwood.example/manga/x/${number}/`, folder })
     own.add(entry(1, 'C:\\Mine\\1'))
     own.bringIn({ version: 1, chapters: [entry(1, 'E:\\Old\\1'), entry(2, 'E:\\Old\\2'), entry(3, null), entry(4, 'Q:\\Gone\\4'), { ...entry(5, 'E:\\Old\\5'), better: 'Q:\\Up\\5' }, { chapterUrl: 'x' }] }, (path) => (path.startsWith('E:\\Old') ? path.replace('E:\\Old', 'D:\\New') : null))
+    const folders = [1, 2, 3, 4, 5].map((number) => new SavedChapters(dir).get(`https://hazelwood.example/manga/x/${number}/`))
     // The text of a novel lies in the app itself and not in a folder: it is not in the backup.
     expect(folders.map((found) => found?.folder)).toEqual(['C:\\Mine\\1', 'D:\\New\\2', undefined, undefined, 'D:\\New\\5'])
     expect(folders[4]).not.toHaveProperty('better')
@@ -348,5 +351,11 @@ describe('chapters that were downloaded', () => {
   it('stay with the site the work is read on now, and remember the one they came from', () => {
     const dir = fresh()
     const own = new SavedChapters(dir)
+    const from = (site: 'lotus' | 'hazelwood', number: number, noted?: string) => ({ sourceId: site, workUrl: `https://${site}.test/x/`, chapterUrl: `https://${site}.test/x/${number}/`, folder: `C:\\Mine\\${number}`, ...(noted ? { noted } : {}) })
+    own.add(from('lotus', 1, 'https://hazelwood.test/x/1/'))
+    own.bringIn({ version: 1, chapters: [from('hazelwood', 1), from('lotus', 2, 'https://hazelwood.test/x/2/')] }, (path) => path)
+    expect(own.get('https://hazelwood.test/x/1/')).toBeUndefined()
+    expect(own.of('C:\\Mine\\1')?.sourceId).toBe('lotus')
+    expect(new SavedChapters(dir).of('C:\\Mine\\2')).toEqual(from('lotus', 2, 'https://hazelwood.test/x/2/'))
   })
 })

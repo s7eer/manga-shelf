@@ -30,6 +30,8 @@ export interface Stand {
   best: FeedWork[]
   /** Null while the sites are being asked. */
   frame: Frame | null
+  /** Nothing goes behind a plate (see frameOf). It stays so while the page stands, however much becomes known of its works. */
+  whole: boolean
   /** The works were here in its first frame: nothing has to be kept free for them. */
   atOnce: boolean
   days: Day[]
@@ -142,7 +144,7 @@ export function useWall(visit: Visit, { key, feed, own, fits, library, room, who
     const row = firstRow(fresh.map(({ url }) => url), going.map(({ url }) => url), room, { quiet, best: !offline })
     stand = {
       fresh: row.fresh, more: row.more, going: row.going, art: new Map([...fresh, ...going].map(({ url, series }) => [url, bannerOf(series)])), quiet, begins: sinceWhen(own.fresh, visit.since), places: row.best, best: [],
-      frame: null, atOnce: false, days: [], drawn: new Set(), free: 0, late: 0, waits: new Set(), awaits: false, from: null, count: AT_FIRST, open: null, rests: false, gaps: new Set()
+      frame: null, whole: false, atOnce: false, days: [], drawn: new Set(), free: 0, late: 0, waits: new Set(), awaits: false, from: null, count: AT_FIRST, open: null, rests: false, gaps: new Set()
     }
     visit.stands.set(key, stand)
   }
@@ -165,7 +167,8 @@ export function useWall(visit: Visit, { key, feed, own, fits, library, room, who
 function lay(stand: Stand, works: readonly FeedWork[], { visit, library, whole, popular, now }: { visit: Visit; library: Library; whole: boolean; popular: boolean; now: number }): void {
   const own = new Set([...stand.fresh, ...stand.more, ...stand.going]), series = new Set(library.series.flatMap(({ id, web }) => (web && own.has(web.url) ? [id] : [])))
   const isOwn = (work: FeedWork): boolean => (!!work.seriesId && series.has(work.seriesId)) || work.places.some(({ url }) => own.has(url))
-  const others = works.filter((work) => !isOwn(work)), inDays = (frame: Frame, list: readonly FeedWork[]): Day[] => (popular ? inOneRun(list) : daysOf(list, frame, whole))
+  if (!stand.frame) stand.whole = whole
+  const others = works.filter((work) => !isOwn(work)), inDays = (frame: Frame, list: readonly FeedWork[]): Day[] => (popular ? inOneRun(list) : daysOf(list, frame, stand.whole))
   stand.from = works
   if (!stand.frame) {
     const frame = (stand.frame = frameOf(others, now, visit.since, whole))

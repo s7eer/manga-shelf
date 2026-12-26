@@ -75,7 +75,7 @@ const server = createServer((request, response) => {
 })
 await new Promise((done) => server.listen(0, '127.0.0.1', done))
 const definition = { id: 'custom:fake-site.com', name: 'Fake Site', baseUrl: 'https://fake-site.com', language: 'en', recipe: { render: [], works: 'comic/*', list: '/?page={n}', search: null } }
-writeFileSync(resolve(USER_DATA, 'sites.json'), JSON.stringify({ version: 1, sites: [definition], hidden: [] }))
+writeFileSync(resolve(USER_DATA, 'sites.json'), JSON.stringify({ version: 1, sites: [definition] }))
 const env = {
   MANGA_SHELF_FAKE_SITE: `http://127.0.0.1:${server.address().port}`, MANGA_SHELF_SOURCES_OFF: '1', MANGA_SHELF_SOURCES_MIN_INTERVAL_MS: '0',
   MANGA_SHELF_SOURCES_BACKOFF_MS: '200', MANGA_SHELF_PICK_WEB_DOWNLOAD: DOWNLOADS, MANGA_SHELF_MACHINE: '16 32 card',

@@ -1,11 +1,15 @@
 import { describe, expect, it } from 'vitest'
 import { AddedSiteConnector } from '../src/main/sources/added-site'
-import { SITE_CATALOG } from '../src/shared/site-catalog'
 import type { SiteDefinition } from '../src/shared/sites'
 
-/* Pages of a site built with VComics, cut down to what is read of them (December 2026). Every name in them is made up. */
+/* Pages of a site built with VComics, cut down to what is read of them. The site and every name in them are made up. */
 
 const NOW = Date.parse('2026-12-25T20:00:00Z')
+const at = 'https://linden.example'
+const site: SiteDefinition = {
+  id: 'custom:linden.example', name: 'Linden', baseUrl: at, language: 'en',
+  recipe: { render: [], works: 'series/*', list: '/series/?page={n}&order=update', search: null, index: '/series-sitemap.xml', more: { at: '/' }, popular: { at: '/', under: 'Popular Today' }, comicsOnly: true }
+}
 const script = (data: string): string => `<script data-tsr-stream-part="">$_TSR.router=($R=>$R[0]={${data}})($R["tsr"])</script>`
 
 function reader(pages: Record<string, string>, asked: string[] = [], definition: SiteDefinition = site, now = () => NOW): AddedSiteConnector {
@@ -35,6 +39,7 @@ describe('the list of a site built with VComics', () => {
   it('names the newest chapter that can be read, not the one that is still sold', async () => {
     const { items, hasMore } = await reader({ [FIRST]: list(works) }).browse(1)
     expect(items[0]).toEqual({
+      sourceId: 'custom:linden.example', url: `${at}/series/a`, title: 'Work A', thumbnail: 'https://storage.test/up/a.png', kind: 'manhwa', genres: ['Action', 'School Life'],
       // 40 can open at any time: nobody can go by this list and say that nothing came.
       latestChapter: 'Chapter 39', latestAt: Date.parse('2026-12-12T17:07:45.202Z'), latestBy: NOW, sold: true
     })
@@ -109,6 +114,7 @@ describe('its newest comics', () => {
     expect([await connector.browse(4), await connector.browse(5), await connector.browse(6)].map(({ items, hasMore }) => [items.length, hasMore])).toEqual([[0, true], [0, true], [0, false]])
   })
   it('come out of the list on the day the start page has none', async () => {
+    const { items } = await reader({ '/': '<h1>Linden</h1>', [FIRST]: mixed }).browse(1)
     expect(items.map(({ title }) => title)).toEqual(['Work A', 'Work B', 'Work C', 'Work D', 'Work E'])
   })
 })
@@ -116,6 +122,7 @@ describe('its newest comics', () => {
 describe('the page of a work', () => {
   const chapter = (number: number, more: string, title = ''): string => `$R[${count++}]={id:${number},slug:"chapter-${String(number).replace('.', '-')}",number:${number},title:"${title}",chapterStatus:"PUBLIC",featuredImage:"",createdAt:"2026-12-0${Math.ceil(number)}T10:00:00.000Z",${more}}`
   const open = 'becameFreeAt:null,isPermanentlyLocked:!1,isLocked:!1,likesCount:2'
+  const work = `<meta property="og:title" content="Work A Manhwa - Linden"><meta property="og:image" content="${at}/api/og-image/series/a.webp"><h1>Work A</h1>
     <a href="/series/a/chapter-4"><span>Chapter 4</span><span>3 days</span></a><a href="/series/other/chapter-900">Chapter 900</a>${script(
     `suggested:$R[1]={post:$R[2]={id:4,slug:"other",postTitle:"Other"}},post:$R[3]={id:552,slug:"a",postTitle:"Work A",postContent:"\\x3Cp>A long road,\\x3C/p>\\n\\x3Cp>and nobody on it.\\x3C/p>",isNovel:!1,featuredImage:"https://storage.test/up/a.png",alternativeTitles:"Road A / 길",artist:"",seriesType:"MANHWA",seriesStatus:"COMPLETED",genres:$R[4]=[$R[5]={id:1,name:"Drama",color:""}],author:"Somebody"},initialChapters:$R[6]=[${[
       chapter(4, 'unlockAt:null,becameFreeAt:null,isPermanentlyLocked:!1,isLocked:!0'), chapter(3, 'becameFreeAt:"2026-12-20T10:00:00.000Z",isLocked:!1', 'The \\"end\\"'), chapter(2.5, open), chapter(1, open, 'Chapter 1'), chapter(9, open).replace('PUBLIC', 'DRAFT')
@@ -130,6 +137,7 @@ describe('the page of a work', () => {
       { url: `${at}/series/a/chapter-1`, title: 'Chapter 1', number: 1, dateText: '2026-12-01T10:00:00.000Z' }
     ])
     expect(about).toEqual({
+      sourceId: 'custom:linden.example', url: `${at}/series/a`, title: 'Work A', thumbnail: 'https://storage.test/up/a.png', latestChapter: 'Chapter 4', kind: 'manhwa', status: 'completed',
       description: 'A long road, and nobody on it.', author: 'Somebody', artist: null, genres: ['Drama'], names: ['Road A', '길']
     })
   })
@@ -156,6 +164,7 @@ describe('the search of a site that keeps its own to itself', () => {
     expect(items.map(({ title, url }) => [title, url])).toEqual([
       ['King Of The Hill', `${at}/series/king-of-the-hill-5ntuxhrv`], ['The Kings Everything', `${at}/series/the-kings-everything2`], ["King's Road: Dawn", `${at}/series/king's-road%3A-dawn`], ['100% King', `${at}/series/100%-king`]
     ])
+    expect(items[0]).toMatchObject({ sourceId: 'custom:linden.example', latestChapter: null, thumbnail: "https://storage.test/up/I'm%2025.webp" })
     expect((await connector.search('leveling solo')).items).toHaveLength(1)
   })
   it('gives a work the address its lists give it, whatever signs are in it', async () => {

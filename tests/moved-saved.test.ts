@@ -17,6 +17,7 @@ const dirs: string[] = []
 afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }) })
 const folder = (): string => { const dir = mkdtempSync(join(tmpdir(), 'manga-moved-')); dirs.push(dir); return dir }
 
+const OLD = { sourceId: 'hazelwood' as const, url: 'https://old.test/work/a' }
 const NEW = { sourceId: 'custom:new.test' as const, url: 'https://new.test/series/a' }
 const from = (number: number): string => `${OLD.url}/${number}`
 const to = (number: number): string => `${NEW.url}/ch-${number}`
@@ -119,8 +120,11 @@ describe('chapters of a novel', () => {
     await at.parts.texts.pin(from(1), text)
     at.saved.add({ sourceId: OLD.sourceId, workUrl: OLD.url, chapterUrl: from(1), folder: null })
     const arabic = { version: 1 as const, count: 1, paragraphs: { 1: 'مرحبا.' }, marks: { 1: 'abc' }, names: {} }
+    await at.parts.novels.save(`site:hazelwood:${from(2)}`, arabic)
     await at.parts.novels.save(`site:custom:new.test:${to(3)}`, arabic)
+    await at.parts.novels.save(`site:hazelwood:${from(3)}`, { ...arabic, paragraphs: { 1: 'أهلا.' } })
     // Saved here, and not on the other site: it is read under its old address, as a chapter of the new one.
+    await at.parts.novels.save(`site:hazelwood:${from(4)}`, arabic)
     await moveSaved(move([[from(4), from(4)]], { novel: true }), at.parts)
     expect(await at.parts.novels.load(`site:custom:new.test:${from(4)}`)).toEqual(arabic)
     expect(await moveSaved(move([1, 2, 3].map((number) => [from(number), to(number)]), { novel: true }), at.parts)).toEqual([[to(1), from(1)]])
@@ -194,5 +198,6 @@ describe('what the window asks for', () => {
     expect(readSavedMove(fine)).toEqual(fine)
     expect(readSavedMove({ ...fine, novel: true })?.novel).toBe(true)
     expect(readSavedMove({ ...fine, chapters: [[from(1), 'file:///c:/x'], [from(1)], 'x', [from(2), to(2)]] })?.chapters).toEqual([[from(2), to(2)]])
+    for (const wrong of [null, {}, { ...fine, to: { sourceId: 'No Site', url: NEW.url } }, { ...fine, from: { sourceId: 'hazelwood', url: 'C:\\x' } }, { ...fine, chapters: null }]) expect(readSavedMove(wrong)).toBeNull()
   })
 })

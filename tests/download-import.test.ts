@@ -65,6 +65,7 @@ describe('a folder whose notes speak of a work on a site', () => {
     expect(asked([series('Other', [chapter('1', { variants: [{ name: 'copy', file: 'Chapter 1', absolutePath: `${ROOT}\\Silver Road\\chapter 1` }] })])])).toBe(true)
     // The same name in another place, and the work of the site itself.
     expect(asked([series('Silver Road', [chapter('1')], { rootPath: 'D:\\Manga\\Silver Road' })])).toBe(false)
+    expect(asked([series('web', [chapter('1', { absolutePath: here[0].path })], { web: { sourceId: 'hazelwood', url: 'https://site.test/a', thumbnail: null, shelved: true, checkedAt: 1 } })])).toBe(false)
   })
 })
 

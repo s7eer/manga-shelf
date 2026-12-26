@@ -36,6 +36,7 @@ describe('one line about a work', () => {
   })
 
   it('counts only volumes that a list knows: the newest chapters stand behind them in tens', () => {
+    const manga = work('A', { chapters: chapters(30), volumeMap: [5, 5, 5], volumesByNumber: true, workKind: { kind: 'manga', from: 'elsewhere' } })
     expect(sizeOfWork(manga)).toBe('3 volumes · 30 chapters')
     expect(seriesVolumes(manga).map((volume) => partName(manga, volume).long)).toEqual(['Volume 1', 'Volume 2', 'Volume 3', 'Chapters 16\u201325', 'Chapters 26\u201330'])
     expect(seriesVolumes(manga).map((volume) => realVolume(manga, volume))).toEqual([1, 2, 3, null, null])
@@ -151,6 +152,7 @@ describe('finding a work', () => {
   const berserk = work('Berserk', { anilist: { title: 'Berserk', romaji: 'Berserk', english: 'Berserk', native: 'ベルセルク', synonyms: ['Берсерк'] } as unknown as Series['anilist'] })
   const titan = work('Attack on Titan', { aliases: ['Shingeki no Kyojin'], anilist: { title: 'Attack on Titan', synonyms: ['هجوم العمالقة'] } as unknown as Series['anilist'] })
   const shelf = [berserk, titan, work('Jujutsu Kaisen'), work('Tokyo Ghoul:re'), work("JoJo's Bizarre Adventure - Part 8 - Jojolion"), work('One Piece'), work('Solo Leveling'),
+    work('مانجا', { web: { sourceId: 'hazelwood', url: 'https://hazelwood.example/manga/vinland-saga/', thumbnail: null, shelved: true, checkedAt: 0 } }), work('طريق الفضة'), work('The Ravages of Time')]
   const find = (query: string) => findWorks(shelf, query, namesOf).map(({ title }) => title)
 
   it('by a part of its name, in any order and without its signs', () => {

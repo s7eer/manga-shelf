@@ -1,0 +1,38 @@
+name: This is my work or my site / هذا عملي أو موقعي
+description: For authors, translators, publishers, and the people behind a site. / للمؤلفين والمترجمين والناشرين وأصحاب المواقع.
+labels: [rights]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Manga Shelf comes with no works and no sites, and hosts none. People open their own files and the addresses they enter themselves. We do not know who uses the app or what they open.
+        - **We can** change or take out whatever is in this project: its texts, pictures, code and downloads.
+        - **We cannot** take down a work that is on a website. Only that site can.
+        - **To keep the app off your site** write `User-agent: MangaShelf` and under it `Disallow: /` into your `robots.txt`. From then on nobody can add it any more; whoever added it before still has it.
+
+        Everybody can read this page. If something should not stand here, write only that, and we agree on another way.
+
+        لا يأتي التطبيق بأي عمل ولا بأي موقع، ولا يستضيف شيئًا منها. يفتح الناس ملفاتهم والعناوين التي يدخلونها بأنفسهم. ولا نعرف من يستخدم التطبيق ولا ماذا يفتح.
+        - **نستطيع** أن نغيّر أو نزيل أي شيء في هذا المشروع: نصوصه وصوره وكوده وملفات تحميله.
+        - **لا نستطيع** أن نزيل عملًا موجودًا في موقع. لا يزيله إلا ذلك الموقع.
+        - **لتمنع التطبيق من موقعك** اكتب في ملف `robots.txt` السطر `User-agent: MangaShelf` وتحته `Disallow: /`. بعدها لا يستطيع أحد أن يضيفه، ومن أضافه قبل ذلك يبقى عنده.
+
+        هذه الصفحة يقرؤها الجميع. إذا كان عندك ما لا ينبغي أن يُكتب هنا فاكتب ذلك فقط، ونتفق على طريقة أخرى.
+  - type: textarea
+    id: what
+    attributes:
+      label: What is it about? / ما الموضوع؟
+      description: Your work or your site, and where in this project it stands. A link to the file, the picture or the line helps. / عملك أو موقعك، وأين هو في هذا المشروع. رابط الملف أو الصورة أو السطر يساعد.
+    validations:
+      required: true
+  - type: textarea
+    id: wish
+    attributes:
+      label: What would you like? / ماذا تريد؟
+    validations:
+      required: true
+  - type: input
+    id: proof
+    attributes:
+      label: How can we see that it is yours? / كيف نعرف أنه لك؟
+      description: A line on your site, or an account that it links to. No papers, because everybody can read this page. / سطر في موقعك، أو حساب يشير إليه موقعك. لا ترسل وثائق، فهذه الصفحة يقرؤها الجميع.

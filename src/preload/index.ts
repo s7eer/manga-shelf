@@ -37,6 +37,7 @@ import type { NovelArrival, NovelText, NovelTranslateReply, NovelTranslation } f
 import type { TranslatePrefs } from '../shared/translate-prefs'
 import type { MendsOfChapter } from '../shared/mends'
 import type { ChapterTranslation, KnownName, PageArrival, TranslateReply, TranslationSample, TranslatorStatus } from '../shared/translate'
+import { siteLists } from './site-lists'
 import { translationFiles } from './translation-files'
 import type { SiteCheck, SiteInfo, SiteStep, SiteStepState } from '../shared/sites'
 import type { AnimeStop } from '../shared/anime-stop'
@@ -205,6 +206,9 @@ const api: MangaShelfApi = {
     ipcRenderer.on('lookup:progress', handler)
     return () => ipcRenderer.removeListener('lookup:progress', handler)
   },
+  sharpenCovers: (wish) => ipcRenderer.invoke('volumes:sharpen-covers', wish),
+  findMissingCovers: (wish) => ipcRenderer.invoke('volumes:missing-covers', wish),
+  findVolumeSplit: (wish) => ipcRenderer.invoke('volumes:split', wish),
   lookupAniList: (query: AniListQuery) => ipcRenderer.invoke('anilist:lookup', query) as Promise<LookupResult<AniListSearchResult>>,
   chooseAniListEntry: (query: AniListQuery, mediaId: number) =>
     ipcRenderer.invoke('anilist:choose', query, mediaId) as Promise<LookupResult<AniListSearchResult>>,
@@ -330,6 +334,7 @@ const api: MangaShelfApi = {
   openSpeechSettings: () => ipcRenderer.send('novel:speech-settings'),
   loadTranslationSample: () => ipcRenderer.invoke('translate:load-sample') as Promise<TranslationSample | null>,
   saveTranslationSample: (sample) => ipcRenderer.invoke('translate:save-sample', sample) as Promise<void>,
+  ...siteLists,
   ...translationFiles,
   listSources: () => ipcRenderer.invoke('sources:list') as Promise<SourceInfo[]>,
   browseSource: (sourceId, page, only) => ipcRenderer.invoke('sources:browse', sourceId, page, only) as Promise<LookupResult<SourceListing>>,
@@ -348,13 +353,7 @@ const api: MangaShelfApi = {
   moveSite: (id) => ipcRenderer.invoke('sites:move', id) as Promise<SiteInfo>,
   renameSite: (id, name) => ipcRenderer.invoke('sites:rename', id, name) as Promise<void>,
   removeSite: (id) => ipcRenderer.invoke('sites:remove', id) as Promise<void>,
-  takeSiteList: () => ipcRenderer.invoke('sites:take-list') as ReturnType<MangaShelfApi['takeSiteList']>,
-  onSiteList: (listener) => {
-    const handler = () => listener()
-    ipcRenderer.on('sites:list', handler)
-    return () => ipcRenderer.removeListener('sites:list', handler)
-  },
-  hiddenSites: () => ipcRenderer.invoke('sites:hidden') as Promise<SiteInfo[]>,
+  removedSites: () => ipcRenderer.invoke('sites:removed') as Promise<SiteInfo[]>,
   restoreSite: (id) => ipcRenderer.invoke('sites:restore', id) as Promise<void>,
   onSitesChanged: (listener) => {
     const handler = () => listener()

@@ -6,7 +6,7 @@ import { createServer } from 'node:http'
 import { crc32, deflateSync } from 'node:zlib'
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { goHome, launchApp, openAddSite, openSiteWork, ROOT, shot } from './harness.mjs'
+import { addSite, goHome, launchApp, openSites, openSiteWork, ROOT, shot } from './harness.mjs'
 
 const ok = (cond, label) => { console.log(`${cond ? 'PASS' : 'FAIL'}  ${label}`); if (!cond) process.exitCode = 1 }
 const near = (a, b, by = 2) => Math.abs(a - b) <= by
@@ -445,12 +445,8 @@ await new Promise((done) => server.listen(0, '127.0.0.1', done))
 const SITE_DATA = join(BASE, 'site-userdata')
 const env = { MANGA_SHELF_FAKE_SITE: `http://127.0.0.1:${server.address().port}`, MANGA_SHELF_SOURCES_OFF: '1', MANGA_SHELF_SOURCES_MIN_INTERVAL_MS: '0', MANGA_SHELF_SOURCES_BACKOFF_MS: '0' }
 ;({ app, page } = await start({ fresh: true, userData: SITE_DATA, env }))
-await page.click('[data-testid=topbar-browse]')
-await openAddSite(page)
-await page.fill('[data-testid=site-address]', 'fake-site.com')
-await page.click('[data-testid=site-check]')
-await page.waitForSelector('[data-testid=site-ready]', { timeout: 30000 })
-await page.click('[data-testid=site-accept]')
+await openSites(page)
+await addSite(page, 'fake-site.com')
 await openSiteWork(page, 'river-b')
 await page.locator('.source-chapter-open:has-text("Chapter 1")').click()
 await page.waitForSelector('.vertical-pages.is-strip', { timeout: 15000 })

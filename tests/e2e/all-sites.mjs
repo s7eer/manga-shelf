@@ -1,12 +1,12 @@
 // One page out of all sites, asked for the way the window asks: each work once, slow and silent sites, an order that stays while
 // somebody scrolls, further pages, and the same page at once at the next start, also without a connection. Fourteen made-up
-// sites with nearly 600 works are played by a server on this computer; the ready-made ones are switched off, and the built-in ones
-// have no connection.
+// sites with nearly 600 works are played by a server on this computer. Somebody has a table that says which of them many know.
 import { createServer } from 'node:http'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { drawPng } from './fixtures.mjs'
-import { launchApp, READY_SITES, ROOT } from './harness.mjs'
+import { launchApp, ROOT } from './harness.mjs'
+import { haveTable } from './known-table.mjs'
 
 const ok = (value, label) => { console.log(`${value ? 'PASS' : 'FAIL'}  ${label}`); if (!value) process.exitCode = 1 }
 const nap = (ms) => new Promise((done) => setTimeout(done, ms))
@@ -24,7 +24,8 @@ const SITES = Array.from({ length: 14 }, (_, at) => {
   const works = [0, 1].flatMap((page) => Array.from({ length: 25 }, (_one, index) => nameOf(page * 300 + at * 20 + index)))
   return { number, works, takes: 40 + ((at * 137) % 500), language: at % 2 ? 'ar' : 'en', down: false }
 })
-/** Known works: two that everybody reads, and one that is left out. */
+/** Known works: two that everybody reads, and two that are left out. */
+haveTable(USER_DATA, [['Solo Leveling', { kind: 'manhwa' }], 'Kingdom', ['Interspecies Reviewers', { rating: 'erotica', flags: 'love' }], ['Freezing', { rating: 'suggestive', flags: 'love harem' }]], 1)
 SITES[2].works.splice(20, 0, 'Solo Leveling'); SITES[5].works.splice(21, 0, 'Solo Leveling', 'Kingdom'); SITES[3].works.splice(3, 0, 'Interspecies Reviewers', 'Freezing')
 const cover = drawPng(240, 360, (x, y) => [60, 80 + y / 4, 120])
 const asked = []
@@ -50,8 +51,7 @@ SITES[12].hangs = true
 SITES[13].refuses = true
 const idOf = (site) => `custom:s${site.number}-fake-site.com`
 writeFileSync(resolve(USER_DATA, 'sites.json'), JSON.stringify({
-  version: 1, hidden: READY_SITES,
-  sites: SITES.map((site) => ({ id: idOf(site), name: `Site ${site.number}`, baseUrl: `https://s${site.number}-fake-site.com`, language: site.language, recipe: { render: [], works: `w${site.number}/*`, list: `/l${site.number}?page={n}`, search: null } }))
+  version: 1, sites: SITES.map((site) => ({ id: idOf(site), name: `Site ${site.number}`, baseUrl: `https://s${site.number}-fake-site.com`, language: site.language, recipe: { render: [], works: `w${site.number}/*`, list: `/l${site.number}?page={n}`, search: null } }))
 }))
 // Somebody follows a work that is left out otherwise.
 writeFileSync(resolve(USER_DATA, 'library.json'), JSON.stringify({

@@ -8,6 +8,7 @@ import { bookmarkAt } from '../../../shared/bookmarks'
 import type { FollowedWork, SavedChapter, SourceDownloadJobState } from '../../../shared/sources'
 import { addNews, lookedAt, newsOf, withOpened, type Look, type NewChapter } from '../../../shared/new-chapters'
 import { isForLater, type VolumeMapSource } from '../../../shared/online'
+import type { SitesLeft } from '../../../shared/missing-sites'
 import type {
   DownloadChapter,
   DownloadFolderStatus,
@@ -180,6 +181,9 @@ interface LibraryContextValue extends LibraryActions {
   /** A short recovery/damage notice for the top of the window. */
   storageNotice: string | null
   dismissNotice(): void
+  /** Works are here, and their sites are not (sites/SitesLeft.tsx). */
+  sitesLeft: SitesLeft | null
+  dismissSites(): void
   /** Set when no usable library exists; the whole window shows the recovery screen. */
   recovery: LibraryRecoveryInfo | null
   /** Explicitly confirmed by the user on the recovery screen. */
@@ -320,6 +324,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   const [loadError, setLoadError] = useState<string | null>(null)
   const [saveError, setSaveError] = useState<string | null>(null)
   const [storageNotice, setStorageNotice] = useState<string | null>(null)
+  const [sitesLeft, setSitesLeft] = useState<SitesLeft | null>(null)
   const [recovery, setRecovery] = useState<LibraryRecoveryInfo | null>(null)
   const [missingSeries, setMissingSeries] = useState<ReadonlySet<string>>(() => new Set())
   const [reloadToken, setReloadToken] = useState(0)
@@ -397,7 +402,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
 
     // What changes until the library has arrived belongs to the one before it.
     blocked.current = true
-    void window.mangaShelf.loadLibrary().then(({ library: stored, thumbnails, missingSeries: missing, missingCovers, notice, recovery: blockedRecovery }) => {
+    void window.mangaShelf.loadLibrary().then(({ library: stored, thumbnails, missingSeries: missing, missingCovers, notice, sitesLeft: left, recovery: blockedRecovery }) => {
       if (cancelled) return
       const loaded = withHonestNews(stored)
       setKnownThumbnails(thumbnails)
@@ -406,6 +411,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       setLibrary(loaded)
       setMissingSeries(new Set(missing))
       setStorageNotice(notice ?? null)
+      setSitesLeft(left ?? null)
       setRecovery(blockedRecovery ?? null)
       // A damaged library must never become an editable empty shelf.
       blocked.current = !!blockedRecovery
@@ -1740,6 +1746,8 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     retrySave,
     storageNotice,
     dismissNotice: () => setStorageNotice(null),
+    sitesLeft,
+    dismissSites: () => setSitesLeft(null),
     recovery,
     startEmptyLibrary,
     useRecoveryBackup,
@@ -1758,7 +1766,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     downloadMatch,
     resolveDownloadMatch,
     ...actions
-  }), [library, ready, loadError, retryLoad, saveError, retrySave, storageNotice, recovery, startEmptyLibrary, useRecoveryBackup, keepEmptyLibrary, goBackToCopy, saveNow, replaceLibrary, openLibraryFolder, missingSeries, bulkLookup, findOnlineInfoForAll, importSeries, bringBackSaved, noteMoved, checkFiles, downloadMatch, resolveDownloadMatch, actions])
+  }), [library, ready, loadError, retryLoad, saveError, retrySave, storageNotice, sitesLeft, recovery, startEmptyLibrary, useRecoveryBackup, keepEmptyLibrary, goBackToCopy, saveNow, replaceLibrary, openLibraryFolder, missingSeries, bulkLookup, findOnlineInfoForAll, importSeries, bringBackSaved, noteMoved, checkFiles, downloadMatch, resolveDownloadMatch, actions])
   return <LibraryContext.Provider value={value}>{children}</LibraryContext.Provider>
 }
 

@@ -4,11 +4,11 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { askAniList } from '../src/main/feed/ask-anilist'
 import { readFound } from '../src/main/feed/ask-updates'
-import { knownWorks } from '../src/main/feed/known-works'
 import { FeedStore, readFeed } from '../src/main/feed/store'
 import type { SourceId } from '../src/shared/sources'
 import { emptyLibrary, type Library, type Series } from '../src/shared/types'
 import { DAY, disk, HOUR, NEW, NOW, play, PlayedSites, POPULAR, site, titles, work } from './feed-play'
+import { TABLE } from './known-table'
 
 const A: SourceId = 'custom:first-site.com'
 const B: SourceId = 'custom:second-site.com'
@@ -37,12 +37,12 @@ const genres = (...names: string[]) => names.map((genre) => ({ genre }))
 const FAMOUS = ['Solo Leveling', 'Berserk', 'One Piece', 'Chainsaw Man', 'Kingdom', 'Vagabond', 'Tokyo Ghoul', 'Vinland Saga', 'Hunter x Hunter', 'Monster']
 
 describe('questions about works', () => {
-  beforeEach(async () => { await knownWorks(); vi.useFakeTimers({ now: NOW, toFake: ['Date', 'setTimeout', 'clearTimeout'] }) })
+  beforeEach(() => { vi.useFakeTimers({ now: NOW, toFake: ['Date', 'setTimeout', 'clearTimeout'] }) })
   afterEach(() => { vi.useRealTimers() })
 
   it('gets the wide pictures of works with that question, and still has them after a new start', async () => {
     const sites = new PlayedSites({ info: site(A, 'en'), pages: [FAMOUS.slice(0, 3).map((title, at) => work(A, { title, hours: at }))] })
-    const kept = disk(), numbers = await Promise.all(FAMOUS.slice(0, 3).map(async (title) => (await knownWorks()).find(title)!.work.aniList!))
+    const kept = disk(), numbers = FAMOUS.slice(0, 3).map((title) => TABLE.find(title)!.work.aniList!)
     const client = aniList({ [numbers[0]]: { bannerImage: 'https://s4.anilist.co/wide.jpg' }, [numbers[1]]: { bannerImage: 'http://elsewhere/wide.jpg' }, [numbers[2]]: { bannerImage: null } })
     const { service } = play(sites, kept, { aniList: client })
     for (let call = 0; call < 2; call++) { await service.feed(NEW, 30); await pass(1000) }
@@ -93,12 +93,11 @@ describe('questions about works', () => {
     expect([other[0].asked.length, other[1].asked.length]).toEqual([2, 2])
   })
   it('asks about a hundred and fifty works in one go', async () => {
-    const table = await knownWorks()
     // Two hundred names the table knows, each a different work.
-    const names = new Map(['Solo Leveling', 'Kingdom', 'Monster', 'Bleach', 'Naruto', 'Nana', 'Akira', 'Gantz', 'Pluto', 'Blame!'].map((name) => [table.find(name)!.work.number, name]))
+    const names = new Map(['Solo Leveling', 'Kingdom', 'Monster', 'Bleach', 'Naruto', 'Nana', 'Akira', 'Gantz', 'Pluto', 'Blame!'].map((name) => [TABLE.find(name)!.work.number, name]))
     const known = [...names].map(([number, title]) => ({ number, title }))
     const all = Array.from({ length: 200 }, (_, at) => work(A, { title: `Work ${at}`, hours: at / 10 }))
-    const played = { find: (title: string) => { const at = Number(title.slice(5)); const { number } = known[at % known.length]; const found = { ...table.find(names.get(number)!)!.work, number: 1000 + at, aniList: 1000 + at }; return { work: found, all: [found] } } } as unknown as typeof table
+    const played = { version: 0, findByKeys: ([key]: string[]) => { const at = Number(key.slice(4)); const { number } = known[at % known.length]; const found = { ...TABLE.find(names.get(number)!)!.work, number: 1000 + at, aniList: 1000 + at }; return { work: found, all: [found] } } } as unknown as typeof TABLE
     const client = aniList()
     const { service } = play(new PlayedSites({ info: site(A, 'en'), pages: [all] }), disk(), { aniList: client, table: async () => played })
     for (let call = 0; call < 10; call++) { await service.feed(POPULAR, 200); await pass(1000) }
@@ -124,8 +123,7 @@ describe('questions about works', () => {
   it('asks AniList about what one site calls ecchi, and shows it when very many read it for something else', async () => {
     const [dandadan, holes] = ['Dandadan', 'Seitokai ni mo Ana wa Aru!'].map((title) => work(A, { title, hours: 1, genres: ['Action', 'Ecchi'] }))
     const sites = new PlayedSites({ info: site(A, 'en'), pages: [[dandadan, holes, ...FAMOUS.map((title, at) => work(A, { title, hours: at }))]] })
-    const table = await knownWorks()
-    const client = aniList({ [table.find(holes.title)!.work.aniList!]: { genres: ['Comedy', 'Ecchi'], popularity: 90_000 } })
+    const client = aniList({ [TABLE.find(holes.title)!.work.aniList!]: { genres: ['Comedy', 'Ecchi'], popularity: 90_000 } })
     const { service } = play(sites, disk(), { aniList: client })
     await service.feed(POPULAR, 30)
     await pass(1000)
@@ -136,9 +134,8 @@ describe('questions about works', () => {
   })
   it('shows a work that is only suggestive, and not praised, when AniList has answered about it', async () => {
     const [lewd, fine] = ['Hochiya-san is a Handful', 'A Skeleton Who Was The Brave']
-    const table = await knownWorks()
     const sites = () => new PlayedSites({ info: site(A, 'en'), pages: [[lewd, fine, 'Kingdom'].map((title, at) => work(A, { title, hours: at }))] })
-    const answer = aniList({ [table.find(lewd)!.work.aniList!]: { genres: ['Comedy', 'Ecchi'], popularity: 3340 } })
+    const answer = aniList({ [TABLE.find(lewd)!.work.aniList!]: { genres: ['Comedy', 'Ecchi'], popularity: 3340 } })
     const kept = disk()
     const { service } = play(sites(), kept, { aniList: answer })
     await service.feed(NEW, 30)
@@ -155,8 +152,7 @@ describe('questions about works', () => {
   })
   it('asks AniList again at once when the connection is back', async () => {
     const lewd = 'Hochiya-san is a Handful'
-    const table = await knownWorks()
-    const client = aniList({ [table.find(lewd)!.work.aniList!]: { genres: ['Ecchi'], popularity: 3340 } })
+    const client = aniList({ [TABLE.find(lewd)!.work.aniList!]: { genres: ['Ecchi'], popularity: 3340 } })
     let isOffline = true
     const sites = new PlayedSites({ info: site(A, 'en'), pages: [[lewd, 'Kingdom'].map((title, at) => work(A, { title, hours: at }))], fails: 'offline' })
     const { service } = play(sites, disk(), { aniList: { query: async (document: string, variables?: Record<string, unknown>) => { if (isOffline) throw new Error('offline'); return client.query(document, variables) } } })
@@ -243,6 +239,96 @@ describe('questions about works', () => {
   })
 })
 
+/** AniList, asked for a work by its name: these are all it has. */
+function byName(works: Record<string, unknown>[]) {
+  const asked: { name: string; at: number }[] = []
+  return { asked, query: async (_document: string, variables: Record<string, unknown> = {}): Promise<never> => {
+    // By number it is asked for many at once, after a week.
+    if (variables.ids) return { Page: { media: works.filter(({ id }) => (variables.ids as number[]).includes(id as number)) } } as never
+    const words = String(variables.search).toLowerCase(), named = (one: Record<string, unknown>): string[] => [...Object.values(one.title as object), ...(one.synonyms as string[] ?? [])]
+    asked.push({ name: String(variables.search), at: Date.now() })
+    return { Page: { media: works.filter((one) => named(one).some((name) => String(name).toLowerCase().includes(words))) } } as never
+  } }
+}
+const entry = (id: number, english: string, popularity: number, more: Record<string, unknown> = {}) => ({ id, title: { english, romaji: null, native: null }, synonyms: [], isAdult: false, genres: ['Action'], tags: [], averageScore: 80, popularity, countryOfOrigin: 'JP', format: 'MANGA', ...more })
+
+describe('without a table of works', () => {
+  beforeEach(() => { vi.useFakeTimers({ now: NOW, toFake: ['Date', 'setTimeout', 'clearTimeout'] }) })
+  afterEach(() => { vi.useRealTimers() })
+  const none = { table: async () => null }
+
+  it('goes by what the sites have among their most read, and keeps nothing behind the others', async () => {
+    const tale = (at: number) => work(A, { title: `Tale ${at}`, hours: at })
+    const { service } = play(new PlayedSites({ info: site(A, 'en'), pages: [Array.from({ length: 9 }, (_, at) => tale(at + 1))], mostRead: [tale(7), tale(4), work(A, { title: 'Told long ago' })] }), disk(), none)
+    await service.feed(POPULAR, 30)
+    await pass(1000)
+    const page = await service.feed(POPULAR, 30)
+    expect(titles(page).slice(0, 4)).toEqual(['Tale 7', 'Tale 4', 'Told long ago', 'Tale 1'])
+    expect(page.works.map((one) => one.known).slice(0, 4)).toEqual([true, true, true, false])
+    expect(page.unsorted).toBe(true)
+    // With a table the page says nothing of that.
+    const { service: other } = play(new PlayedSites({ info: site(A, 'en'), pages: [[tale(1)]] }))
+    await other.feed(POPULAR, 30)
+    await pass(1000)
+    expect(await other.feed(POPULAR, 30)).not.toHaveProperty('unsorted')
+  })
+  it('asks AniList for the works by name, the best placed first and one every four seconds, and keeps what it said', async () => {
+    const sites = () => new PlayedSites(
+      { info: site(A, 'en'), pages: [[work(A, { title: 'Lamp of the North', hours: 1 }), work(A, { title: 'Nobody Knows This Tale', hours: 2 }), work(A, { title: 'Told by the Sea', hours: 3 })]], mostRead: [work(A, { title: 'Told by the Sea' })] },
+      { info: site(B, 'ar'), pages: [[work(B, { title: 'مصباح الشمال', names: ['Kita no Tomoshibi'], hours: 4 }), work(B, { title: 'حكاية بلا اسم', url: 'https://second-site.com/manga/12', hours: 5 }), work(B, { title: 'رواية المطر', kind: 'novel', hours: 1 })]] }
+    )
+    const client = byName([entry(1, 'Lamp of the North', 300_000, { title: { english: 'Lamp of the North', romaji: 'Kita no Tomoshibi', native: '北の灯' }, countryOfOrigin: 'KR', bannerImage: 'https://s4.anilist.co/lamp.jpg' }), entry(2, 'Told by the Sea', 900), entry(3, 'Told by the Sea: Side Story', 9_000_000)])
+    const kept = disk(), { service } = play(sites(), kept, { ...none, aniList: client })
+    for (let second = 0; second < 30; second++) { await service.feed(POPULAR, 30); await pass(1000) }
+    // The one with nothing but an Arabic name is not asked for, and neither is a novel. The third name was learned with the second answer.
+    expect(client.asked.map(({ name }) => name)).toEqual(['Told by the Sea', 'Lamp of the North', 'Nobody Knows This Tale'])
+    expect(client.asked.slice(1).every(({ at }, index) => at - client.asked[index].at >= 4000)).toBe(true)
+    const page = await service.feed(POPULAR, 30), lamp = page.works.find(({ places }) => places.length > 1)!
+    // Two sites have it under two names: AniList knows that it is one work.
+    expect(lamp).toMatchObject({ kind: 'manhwa', known: true, art: 'https://s4.anilist.co/lamp.jpg' })
+    expect(lamp.places.map(({ sourceId }) => sourceId).sort()).toEqual([A, B])
+    expect(lamp.fame).toBeGreaterThan(4)
+    kept.state = readFeed(JSON.parse(JSON.stringify(kept.state)))
+    vi.setSystemTime(NOW + 6 * DAY)
+    const again = async () => { const { service: next } = play(sites(), kept, { ...none, aniList: client }); client.asked.length = 0; for (let second = 0; second < 30; second++) { await next.feed(POPULAR, 30); await pass(1000) } next.quit(); return client.asked.flatMap(({ name }) => name ?? []) }
+    expect(await again()).toEqual([])
+    // After a week only the one it did not have, and after a month all of them.
+    vi.setSystemTime(NOW + 8 * DAY)
+    expect(await again()).toEqual(['Nobody Knows This Tale'])
+  })
+  it('asks MangaUpdates only for what AniList does not have', async () => {
+    const client = byName([entry(1, 'Lamp of the North', 5000)]), asker = updates({ 'Nobody Knows This Tale': [{ type: 'Manhua' }] })
+    const { service } = play(new PlayedSites({ info: site(A, 'en'), pages: [[work(A, { title: 'Lamp of the North', hours: 1 }), work(A, { title: 'Nobody Knows This Tale', hours: 2 })]] }), disk(), { ...none, aniList: client, asker })
+    for (let second = 0; second < 20; second++) { await service.feed(NEW, 30); await pass(1000) }
+    expect(asker.asked.map(({ title }) => title)).toEqual(['Nobody Knows This Tale'])
+    const page = await service.feed(NEW, 30)
+    expect(page.works.map(({ kind, known }) => [kind, known])).toEqual([['manga', true], ['manhua', true]])
+    expect(page).not.toHaveProperty('unsorted')
+  })
+  it('leaves out what AniList calls adult, but no harmless work of the same name', async () => {
+    const lewd = entry(1, 'The Quiet Lamp', 90_000, { isAdult: true, genres: ['Hentai'] })
+    const shown = async (works: Record<string, unknown>[]) => {
+      const { service } = play(new PlayedSites({ info: site(A, 'en'), pages: [[work(A, { title: 'The Quiet Lamp', hours: 1 })]] }), disk(), { ...none, aniList: byName(works) })
+      for (let second = 0; second < 8; second++) { await service.feed(NEW, 30); await pass(1000) }
+      return titles(await service.feed(NEW, 30))
+    }
+    expect([await shown([lewd]), await shown([lewd, entry(2, 'The Quiet Lamp', 500)])]).toEqual([[], ['The Quiet Lamp']])
+  })
+  it('asks nobody when that is switched off, or when nobody looks, and rests after a failure', async () => {
+    const sites = () => new PlayedSites({ info: site(A, 'en'), pages: [Array.from({ length: 40 }, (_, at) => work(A, { title: `Tale ${at}`, hours: at }))] })
+    const client = byName([]), off = play(sites(), disk(), { ...none, aniList: client, allowed: () => false })
+    for (let call = 0; call < 5; call++) { await off.service.feed(NEW, 60); await pass(3000) }
+    expect(client.asked).toEqual([])
+    const { service } = play(sites(), disk(), { ...none, aniList: client })
+    await service.feed(NEW, 60); await pass(1000); await service.feed(NEW, 60); await pass(10 * 60_000)
+    expect(client.asked.length).toBeLessThanOrEqual(17)
+    let asked = 0
+    const broken = play(sites(), disk(), { ...none, aniList: { query: async () => { asked++; throw new Error('no') } } })
+    for (let call = 0; call < 20; call++) { await broken.service.feed(NEW, 60); await pass(2000) }
+    expect(asked).toBe(1)
+  })
+})
+
 describe('what MangaUpdates answers', () => {
   const answer = (...records: object[]) => ({ results: records.map((record) => ({ record: { type: 'Manga', genres: [], ...record }, hit_title: (record as { title: string }).title })) })
   it('counts only the very name', () => {
@@ -260,7 +346,7 @@ describe('what MangaUpdates answers', () => {
 })
 
 describe('works the person follows or reads', () => {
-  beforeEach(async () => { await knownWorks(); vi.useFakeTimers({ now: NOW, toFake: ['Date', 'setTimeout', 'clearTimeout'] }) })
+  beforeEach(() => { vi.useFakeTimers({ now: NOW, toFake: ['Date', 'setTimeout', 'clearTimeout'] }) })
   afterEach(() => { vi.useRealTimers() })
   const series = (more: Partial<Series>): Series => ({ id: 's1', title: 'A', rootPath: 'https://x.com', spreadOffset: false, readingDirection: 'rtl', volumeMap: null, chapters: [], addedAt: 1, ...more } as Series)
   const library = (more: Partial<Library>): Library => ({ ...emptyLibrary(), ...more })
@@ -346,6 +432,8 @@ describe('what is kept on the disk', () => {
     mkdirSync(folder, { recursive: true })
     writeFileSync(join(folder, 'feed.json'), '{"version":1,"lists":{"3a')
     expect(await new FeedStore(folder).load()).toMatchObject({ lists: {} })
+    for (const raw of [null, 7, [], { version: 2 }, { version: 1, lists: 7, aniList: [], updates: { a: 1 }, asked: null }, { version: 1, lists: { nonsense: {}, 'hazelwood': { base: 'https://hazelwood.example', items: [1, { url: 'x' }, { url: 'https://hazelwood.example/a', title: 'A' }], whole: 50 } } }]) expect(readFeed(raw)).toMatchObject({ version: 1, asked: { count: 0 } })
+    expect(readFeed({ version: 1, lists: { 'hazelwood': { base: 'x', items: [{ url: 'https://hazelwood.example/a', title: 'A' }], whole: 50 } } }).lists['hazelwood']).toMatchObject({ whole: 1, items: [{ title: 'A' }], mostRead: [] })
     quiet.mockRestore()
   })
 })

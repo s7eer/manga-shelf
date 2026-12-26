@@ -15,7 +15,7 @@ describe('a mended line', () => {
     expect(words(pageWith(PAGE, mends))).toEqual(['أعلى', 'بجانبه', 'جيد', 'أسفل'])
     const chapter = { version: 1 as const, pageCount: 3, pages: { 1: PAGE, 2: PAGE } }, shown = withMends(chapter, mends)
     expect(shown.pages[1]).toBe(PAGE)
-    expect(shown.pages[2][2]).toEqual({ text: 'جيد', box: [0.11, 0.41, 0.41, 0.51] })
+    expect(shown.pages[2][2]).toEqual({ text: 'جيد', box: [0.11, 0.41, 0.41, 0.51], mended: true })
     expect(words(chapter.pages[2])).toEqual(words(PAGE))
   })
   it('does not make a page translated that is not', () => {

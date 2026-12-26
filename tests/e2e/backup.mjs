@@ -77,20 +77,24 @@ function oldPc() {
   books(join(OLD, 'F', 'Silver shelf', 'Gamma'), 3)
   mkdirSync(join(OLD, 'Stick'), { recursive: true })
   const downloaded = (title) => ({ downloadSource: { folder: manga, layout: 'series', name: title } })
+  const web = 'https://hazelwood.example/manga/delta/'
   // A chapter of the work on a site was downloaded, as this app does it: a folder of pictures, and a note where it is from.
   const chapter = join(manga, 'Delta', 'Chapter 3')
   mkdirSync(chapter, { recursive: true })
   for (const page of [1, 2, 3]) writeFileSync(join(chapter, `${page}.png`), makePng(300, 450, [30, 120, 60]))
+  writeFileSync(join(chapter, '.manga-shelf.json'), JSON.stringify({ version: 1, sourceId: 'hazelwood', workUrl: web, workTitle: 'Delta', chapterUrl: `${web}3/`, chapterTitle: 'Chapter 3', pages: [1, 2, 3].map((page) => `https://hazelwood.example/pages/3-${page}.png`) }))
   return userData('Old PC/data', {
     'library.json': library([
       work('alpha-1', 'Alpha', join(manga, 'Alpha'), 5, { ...downloaded('Alpha'), customCovers: { 1: 'alpha-1_v1_0123456789.png' }, chapters: chapters(5, (number) => ({ absolutePath: join(manga, 'Alpha', `Chapter ${number}.cbz`) })) }),
       work('beta-1', 'Beta', join(manga, 'Beta'), 4, downloaded('Beta')), work('gamma-1', 'Gamma', join(OLD, 'F', 'Silver shelf', 'Gamma'), 3),
+      work('delta-1', 'Delta', web, 7, { web: { sourceId: 'hazelwood', url: web, thumbnail: null, shelved: true, checkedAt: Date.now() }, chapters: chapters(7, (number) => ({ file: `${web}${number}/`, kind: undefined, pageCount: undefined })) })
     ], {
       progress: { 'alpha-1': { chapterKey: '4', page: 3, variant: null, updatedAt: Date.now() - 5000 }, 'delta-1': { chapterKey: '6', page: 2, variant: null, updatedAt: 5 } }, read: { 'alpha-1': ['1', '2', '3'], 'beta-1': ['1'] },
       bookmarks: { 'alpha-1': [{ id: 'm1', chapterKey: '2', page: 4, variant: null, createdAt: 1 }] },
+      followed: [{ sourceId: 'hazelwood', url: 'https://hazelwood.example/manga/epsilon/', title: 'Epsilon', thumbnail: null, followedAt: 3, checkedAt: Date.now() }]
     }),
     'settings.json': { gpuAcceleration: false, autoLookupOnline: false, autoUpdate: false, lightMode: 'on', downloadFolders: [{ path: manga, layout: 'series' }], webDownloadFolder: manga, comicVineKey: 'c2VjcmV0LWtleQ==', anilistToken: 'c2VjcmV0LXRva2Vu', anilistUserName: 'somebody', anilistUserId: 4 },
-    'sites.json': { version: 1, sites: [{ id: 'custom:silver-site.com', name: 'Silver Site', baseUrl: 'https://silver-site.com', language: 'ar', recipe: { render: [], works: 'manga/*', list: null, search: null } }], hidden: [] },
+    'sites.json': { version: 1, sites: [{ id: 'custom:silver-site.com', name: 'Silver Site', baseUrl: 'https://silver-site.com', language: 'ar', recipe: { render: [], works: 'manga/*', list: null, search: null } }] },
     'reminders.json': { version: 1, works: [{ id: 77, title: 'Alpha', cover: null, since: 5, told: [] }] },
     'covers/alpha-1_v1_0123456789.png': makePng(200, 300, [20, 90, 160]),
     [`translations/${HASH}.json`]: { version: 1, pageCount: 6, pages: {} },
@@ -148,7 +152,7 @@ if (!only || only === 1) {
   await page.click('[data-testid=welcome-backup]')
   await looked(page)
   const said = await dialogText(page)
-  ok(/4 works · 19 chapters · 1 bookmark · 1 followed work · 1 own site · 1 reminder · 1 cover/.test(said) && !/It is added/.test(said), `the first page leads to it, and it says what is in the file: "${said.slice(0, 230)}"`)
+  ok(/4 works · 19 chapters · 1 bookmark · 1 followed work · 1 site · 1 reminder · 1 cover/.test(said) && !/It is added/.test(said), `the first page leads to it, and it says what is in the file: "${said.slice(0, 230)}"`)
   ok(await page.locator('[data-testid=backup-folder][data-found=false]').count() === 2 && /Alpha, Beta and DeltaNot found\. Was in \S.*My mangas/.test(said) && /GammaNot found\./.test(said), 'the folders that are not here are named, those of works side by side once')
   await page.waitForTimeout(500)
   await shot(page, 'backup-folders-missing')
@@ -466,7 +470,7 @@ if (!only || only === 6) {
   await answer(app, join(old, 'library.json'))
   await page.click('[data-testid=welcome-backup]')
   await looked(page)
-  ok(/4 works · 19 chapters · 1 bookmark · 1 followed work · 1 own site · 1 reminder · 1 cover/.test(await dialogText(page)), 'its library.json is taken for a backup, with what lies beside it')
+  ok(/4 works · 19 chapters · 1 bookmark · 1 followed work · 1 site · 1 reminder · 1 cover/.test(await dialogText(page)), 'its library.json is taken for a backup, with what lies beside it')
   const notice = await bring(page)
   await page.waitForSelector('.series-card')
   const settings = saved(folder, 'settings.json')

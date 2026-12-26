@@ -5,6 +5,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, w
 import { join, resolve } from 'node:path'
 import { drawPng, makePng, makeZip } from './fixtures.mjs'
 import { startOnline } from './fake-online.mjs'
+import { INKWELL } from './made-up-sites.mjs'
 import { chooseSite, launchApp, openAddSite, openSeriesSettings, openSettings, openSheet, openSiteWork, ROOT, shot } from './harness.mjs'
 
 const ok = (value, label) => { console.log(`${value ? 'PASS' : 'FAIL'}  ${label}`); if (!value) process.exitCode = 1 }
@@ -40,7 +41,9 @@ const site = createServer((request, response) => {
   response.end(`<html><head><meta property="og:site_name" content="Fake Site"></head><body>${body ?? 'gone'}</body></html>`)
 })
 await new Promise((done) => site.listen(0, '127.0.0.1', done))
-const SITES = { version: 1, hidden: [], sites: [{ id: 'custom:fake-site.com', name: 'Fake Site', baseUrl: 'https://fake-site.com', language: 'en', recipe: { render: [], works: 'comic/*', list: null, search: '/?s={q}' } }] }
+const SITES = { version: 1, sites: [{ id: 'custom:fake-site.com', name: 'Fake Site', baseUrl: 'https://fake-site.com', language: 'en', recipe: { render: [], works: 'comic/*', list: null, search: '/?s={q}' } }] }
+/** The same, and one that knows names and volumes. */
+const KNOWING = { 'sites.json': { version: 1, sites: [...SITES.sites, INKWELL] } }
 const siteEnv = { MANGA_SHELF_FAKE_SITE: `http://127.0.0.1:${site.address().port}`, MANGA_SHELF_SOURCES_OFF: '1', MANGA_SHELF_SOURCES_MIN_INTERVAL_MS: '0', MANGA_SHELF_SOURCES_BACKOFF_MS: '0', MANGA_SHELF_DOWNLOAD_DEBOUNCE: '150', MANGA_SHELF_DOWNLOAD_POLL: '400', MANGA_SHELF_DOWNLOAD_STABLE_MS: '500' }
 
 /** A folder of small archives, and the work in the library that is read from it. */
@@ -122,20 +125,22 @@ function lay(path, chapters) {
 /** The Add dialog with a folder that was chosen in it. */
 async function choose(app, page, folder) {
   await answerFolder(app, folder)
-  if (!(await page.locator('#add-dialog[open]').count())) await page.locator('#add, button:has-text("Add your first manga")').first().click()
+  if (!(await page.locator('#add-dialog[open]').count())) await page.locator('#add').first().click()
   await page.click('[data-testid=choose-folder]')
   await page.waitForSelector('[data-testid=scan-summary], [data-testid=works-found]', { timeout: 15000 })
 }
 
+/* 2) and 9) A folder with an Arabic name: Inkwell says what the work is called elsewhere, and where nobody does, it can be typed. */
 if (!only || only === 2 || only === 9) {
-  const online = await startOnline(join(TMP, 'online'))
-  const { app, page, saved } = await start('names', { settings: { autoLookupOnline: true }, env: online.env })
+  const online = await startOnline(join(TMP, 'online'), siteEnv.MANGA_SHELF_FAKE_SITE)
+  const { app, page, saved } = await start('names', { settings: { autoLookupOnline: true }, files: KNOWING, env: online.env })
   const told = (title) => { const one = (existsSync(join(TMP, 'names', 'library.json')) ? saved().series : []).find((series) => series.title === title); return one && `${one.anilist?.id ?? 'no info'}, ${one.volumeMap?.join('+') ?? 'no volumes'}, covers ${Object.keys(one.customCovers ?? {}).join() || 'none'}, also ${one.aliases?.join() || 'nothing'}` }
   await choose(app, page, lay(join(TMP, 'names-books', 'فانوس الفضة'), 6))
   await page.click('#add-dialog button[type=submit]')
   await page.waitForSelector('[data-testid=split-source]', { timeout: 15000 })
   ok(await page.inputValue('[data-testid=online-name]') === 'Silver Lantern' && /2 volumes, 6 chapters/.test(await words(page, '[data-testid=split-source]')), `by hand: found as "${await page.inputValue('[data-testid=online-name]')}" (${await words(page, '[data-testid=split-source]')})`)
   const covers = await words(page, '[data-testid=covers-need-key]')
+  ok(/They come from AniList and your sites/.test(covers) && !/page 1/.test(covers), `the words about covers are true without a key ("${covers}")`)
   await shot(page, 'first-day-2-found')
   await page.click('[data-testid=online-apply]')
   await until(() => told('فانوس الفضة') === '101, 3+3, covers 1,2, also Silver Lantern')
@@ -163,7 +168,7 @@ if (!only || only === 2 || only === 9) {
   // Several at once are looked up without a question.
   const group = join(TMP, 'names-group')
   for (const name of ['فانوس الفضة', 'مانجا فانوس الحديد Iron Lantern']) lay(join(group, name), 6)
-  const second = await start('names-group-data', { settings: { autoLookupOnline: true }, env: online.env })
+  const second = await start('names-group-data', { settings: { autoLookupOnline: true }, files: KNOWING, env: online.env })
   await choose(second.app, second.page, group)
   await second.page.click('#add-dialog button[type=submit]')
   const both = () => (existsSync(join(TMP, 'names-group-data', 'library.json')) ? second.saved().series : []).map((series) => series.anilist?.id ?? 0).sort().join()
@@ -199,11 +204,11 @@ if (!only || only === 3) {
 
 /* 4), 10), 14) and 26) Works that were added without a connection, or a moment before the app was closed, get their covers later. */
 if (!only || [4, 10, 14, 26].includes(only)) {
-  const online = await startOnline(join(TMP, 'online'))
+  const online = await startOnline(join(TMP, 'online'), siteEnv.MANGA_SHELF_FAKE_SITE)
   const names = ['فانوس الفضة', 'Copper Lantern', 'Iron Lantern']
   const group = (folder, count) => { for (const name of names.slice(0, count)) lay(join(TMP, folder, name), 6); return join(TMP, folder) }
   // Wikipedia stays away the whole time: the others are enough.
-  const app4 = await start('later', { settings: { autoLookupOnline: true }, env: { ...online.env, MANGA_SHELF_LOOKUP_FAIL: 'offline' } })
+  const app4 = await start('later', { settings: { autoLookupOnline: true }, files: KNOWING, env: { ...online.env, MANGA_SHELF_LOOKUP_FAIL: 'offline' } })
   const { page } = app4
   const told = async () => (await page.locator('.notice').allInnerTexts()).map((text) => text.replace(/[\s\u2068\u2069]+/g, ' ').trim())
   const info = (name) => (existsSync(join(TMP, name, 'library.json')) ? JSON.parse(readFileSync(join(TMP, name, 'library.json'), 'utf8')).series : []).map((series) => `${series.anilist?.id ?? '-'} ${Object.keys(series.customCovers ?? {}).length}`).sort().join()
@@ -223,7 +228,8 @@ if (!only || [4, 10, 14, 26].includes(only)) {
   await page.waitForSelector('.notice:has-text("are here now")', { timeout: 10000 }).catch(() => {})
   ok((await told()).some((text) => /^The covers and information of 3 works are here now\.$/.test(text)), `and it is said once (${(await told()).join(' | ')})`)
   await app4.app.close()
-  const out = await start('broken', { settings: { autoLookupOnline: true }, env: online.env })
+  // AniList and Inkwell are out of order for a while, as they are now and then.
+  const out = await start('broken', { settings: { autoLookupOnline: true }, files: KNOWING, env: online.env })
   online.broken = true
   await choose(out.app, out.page, group('broken-books', 3))
   await out.page.click('#add-dialog button[type=submit]')
@@ -235,7 +241,7 @@ if (!only || [4, 10, 14, 26].includes(only)) {
   ok(without === '- 0,- 0,- 0' && info('broken') === '101 2,102 2,103 1', `added while the lists are out of order, they get theirs once those answer again (${without} before, ${info('broken')} after, "${saying}")`)
   await out.app.close()
   // The app is closed right after they were added.
-  const closed = await start('closed', { settings: { autoLookupOnline: true }, env: online.env })
+  const closed = await start('closed', { settings: { autoLookupOnline: true }, files: KNOWING, env: online.env })
   await choose(closed.app, closed.page, group('closed-books', 3))
   await closed.page.click('#add-dialog button[type=submit]')
   await closed.page.waitForSelector('.tome:has-text("Iron Lantern")', { timeout: 15000 })
@@ -541,12 +547,8 @@ if (!only || only === 19) {
   const { app, page, saved } = await start('sold', { files: { 'library.json': library([shelved], { followed }) } })
   sold = true
   await page.click('[data-testid=topbar-browse]')
-  // A press on a site that does not answer only asks it again. Beside others it can be shown alone.
   await openSheet(page)
   await page.waitForSelector('.slice.is-silent:has-text("Fake Site")', { timeout: 20000 })
-  await page.click('.slice-language:has-text("English")')
-  await page.hover('.slice:has-text("Fake Site")')
-  await page.click('.slice:has-text("Fake Site") [data-testid=site-only]')
   await page.keyboard.press('Escape')
   await page.waitForSelector('.source-state[role=alert]', { timeout: 10000 })
   ok(/Fake Site did not answer Another page stands at this address now/.test(await words(page, '.source-state[role=alert]')), `Sites says so instead of "lists no works" ("${await words(page, '.source-state[role=alert]')}")`)
@@ -564,7 +566,7 @@ if (!only || only === 19) {
 
 /* 20) to 22) The Add dialog: with lookups turned off nobody is asked, the box stands alone, and one chapter leads to its work. */
 if (!only || (only >= 20 && only <= 22)) {
-  const online = await startOnline(join(TMP, 'online'))
+  const online = await startOnline(join(TMP, 'online'), siteEnv.MANGA_SHELF_FAKE_SITE)
   const { app, page, saved } = await start('off', { series: [work('shelf-0', 'Copper Gate', 1)], env: online.env })
   const folder = lay(join(TMP, 'off-books', 'Silver Lantern'), 3)
   await choose(app, page, folder)
@@ -655,19 +657,33 @@ if (!only || only === 27) {
   ok(notes === 'خلّ الأسماء كما هي قبل الإغلاق', `what was typed right before closing is kept ("${notes ?? ''}")`)
 }
 
-/* 28) Nobody has files on the first day: the empty Home leads to Sites as well. */
+/* 28) Nothing is there on the first day: the empty Home leads to files, to sites and to a backup, in every window. */
 if (!only || only === 28) {
-  const { app, page } = await start('no-files', { size: [1093, 535] })
-  await page.waitForSelector('.hero-actions')
-  const buttons = await page.locator('.hero-actions button').evaluateAll((all) => all.map((one) => { const { left, top, right, bottom } = one.getBoundingClientRect(); return { says: one.textContent.trim(), isIn: left >= 0 && top >= 0 && right <= innerWidth && bottom <= innerHeight, middle: Math.round((top + bottom) / 2) } }))
-  ok(buttons.map(({ says }) => says).join() === 'Add your first manga →,Read from sites,Restore a backup…' && buttons.every(({ isIn, middle }) => isIn && Math.abs(middle - buttons[0].middle) < 3), `the empty Home leads to files, to sites and to a backup, in one line of a small window (${buttons.map(({ says }) => says).join(', ')})`)
+  const { app, page } = await start('nothing-yet', { files: { 'sites.json': { version: 1, sites: [] } }, size: [1093, 535] })
+  await page.waitForSelector('[data-testid=first-day]')
+  /** What can be pressed, whether it is in the window, and whether the book lies over it or over the name of the app. */
+  const stands = () => page.evaluate(() => {
+    const boxOf = (one) => one.getBoundingClientRect(), book = boxOf(document.querySelector('.first-day-book')), title = boxOf(document.querySelector('#hero-title span:first-child'))
+    const all = [...document.querySelectorAll('.first-actions button')].map((one) => ({ says: one.textContent.trim(), box: boxOf(one) }))
+    return { says: all.map(({ says }) => says).join(), isIn: all.every(({ box }) => box.left >= 0 && box.top >= 0 && box.right <= innerWidth && box.bottom <= innerHeight) && title.top >= 0, isFree: all.every(({ box }) => box.right < book.left || box.top > book.bottom), scrolls: document.documentElement.scrollHeight > innerHeight + 1 }
+  })
+  const small = await stands()
+  ok(small.says === 'Add your files,Add a site,Restore a backup…' && small.isIn && small.isFree, `the empty Home leads to files, to a site and to a backup, all of it inside of a small window: ${JSON.stringify(small)}`)
   await shot(page, 'first-day-28-empty')
+  for (const [wide, high] of [[1920, 1040], [1366, 700], [1000, 700]]) {
+    await app.evaluate(({ BrowserWindow }, box) => { const window = BrowserWindow.getAllWindows()[0]; window.unmaximize(); window.setContentSize(...box) }, [wide, high])
+    await page.waitForFunction((wide) => Math.abs(innerWidth - wide) < 30, wide)
+    await page.waitForTimeout(250)
+    const now = await stands()
+    ok(now.isIn && now.isFree && !now.scrolls, `and in one of ${wide} by ${high}, with nothing to scroll: ${JSON.stringify(now)}`)
+    await shot(page, `first-day-28-${wide}`)
+  }
   await page.locator('[data-testid=welcome-sites]').focus()
   await page.keyboard.press('Enter')
-  await page.waitForSelector('[data-testid=lean-work]')
-  ok(/Sites/.test(await words(page, '.rail-item[aria-current]')), 'one press shows what the sites have')
+  await page.waitForSelector('[data-testid=first-site]')
+  ok(/Sites/.test(await words(page, '.rail-item[aria-current]')) && await words(page, '#sources-title') === 'Your sites go here', 'one press leads to where a site is added')
   await page.keyboard.press('Escape')
-  await page.waitForSelector('.hero-actions')
+  await page.waitForSelector('[data-testid=first-day]')
   ok(await until(() => page.evaluate(() => document.activeElement?.dataset.testid === 'welcome-sites')), 'and Escape leads back to the button')
   await app.close()
 }

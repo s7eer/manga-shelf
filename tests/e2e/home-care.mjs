@@ -7,6 +7,7 @@ import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { drawPng, makePng, makeZip } from './fixtures.mjs'
 import { launchApp, ROOT, shot } from './harness.mjs'
+import { HAZELWOOD } from './made-up-sites.mjs'
 
 const ok = (value, label) => { console.log(`${value ? 'PASS' : 'FAIL'}  ${label}`); if (!value) process.exitCode = 1 }
 const nap = (ms) => new Promise((done) => setTimeout(done, ms))
@@ -53,7 +54,7 @@ async function open(name, series, progress, more = {}) {
   mkdirSync(userData, { recursive: true })
   writeFileSync(join(userData, 'library.json'), JSON.stringify({ version: 1, series, progress, read: {}, bookmarks: {}, readerPrefs: { mode: 'spread', fit: 'height', zoom: 1 }, followed: [], news: [], ...more }))
   writeFileSync(join(userData, 'settings.json'), JSON.stringify({ autoLookupOnline: false, autoUpdate: false, enhanceWhileReading: false }))
-  const { app, page } = await launchApp({ userData, env: { MANGA_SHELF_FAKE_SITE: `http://127.0.0.1:${server.address().port}`, MANGA_SHELF_WATCH: 'off', MANGA_SHELF_SOURCES_OFF: '1' } })
+  const { app, page } = await launchApp({ userData, sites: [HAZELWOOD], env: { MANGA_SHELF_FAKE_SITE: `http://127.0.0.1:${server.address().port}`, MANGA_SHELF_WATCH: 'off', MANGA_SHELF_SOURCES_OFF: '1' } })
   running = app
   page.on('pageerror', (error) => errors.push(error.message))
   await page.emulateMedia({ reducedMotion: 'reduce' })
@@ -110,6 +111,9 @@ part('names', async () => {
 
 part('news', async () => {
   const titles = ['The Last Lighthouse Keeper of the Northern Sea', 'حارس البحر الأخير', 'Return of the Mount Tea Sect']
+  const url = (n) => `https://hazelwood.example/manga/w${n}/`
+  const news = titles.map((workTitle, n) => ({ sourceId: 'hazelwood', work: url(n), workTitle, thumbnail: null, url: `${url(n)}1/`, title: `Chapter ${100 + n}`, seenAt: now - (n + 1) * HOUR }))
+  const followed = titles.map((title, n) => ({ sourceId: 'hazelwood', url: url(n), title, thumbnail: null, followedAt: now - 1e9, checkedAt: now, kind: 'manga' }))
   const { page, size, close } = await open('news', [work('a', 'Silver Road', 12, art(27)), work('b', 'Copper Gate', 73, art(41))], { a: at(12, 4, 3), b: at(73, 3, 20) }, { news, followed })
   for (const width of [1100, 1366, 1920]) {
     await size(width, 760)

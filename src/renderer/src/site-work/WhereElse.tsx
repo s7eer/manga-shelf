@@ -1,8 +1,8 @@
 /** Where a work is: each site in one line with the chapters it has, as strokes. A press reads it there from now on, or opens its page. */
 import { useMemo, useRef, useState, type FormEvent } from 'react'
 import type { SourceInfo, SourceMangaSummary } from '../../../shared/sources'
-import { shortName } from '../sites/names'
-import { sourceName } from '../state/sources'
+import { shortName, siteAt } from '../sites/names'
+import { useNav } from '../state/nav'
 import type { WorkPlaces } from '../state/work-places'
 import { ChapterRuler } from '../strips/ChapterRuler'
 import { placeAt } from '../strips/chapter-ruler'
@@ -29,7 +29,7 @@ interface Props {
   /** The site of this page does not answer. */
   isSilent: boolean
   /** That site, as long as nobody knows what it has: its line keeps its place at the head. */
-  unknown: { name: string; language: string } | null
+  unknown: { name: string; language: string | null } | null
   /** The line that is being opened. */
   busy: string | null
   /** Somebody came here to change the site. */
@@ -51,14 +51,14 @@ export function WhereElse({ url, places: { places, alike, silent, state, asks, l
   const others = lines.length - Number(lines.some((place) => place.url === url))
   // Nobody else could have it, or nobody can be asked.
   if (!others && !isAsked && (!asks || (state === 'waiting' && !navigator.onLine))) return null
-  const waits = !others && (state === 'waiting' || state === 'looking'), none = !others && state === 'done', isUnknown = unknown && !lines.some((place) => place.url === url)
+  const nobody = !others && !asks, waits = !others && !nobody && (state === 'waiting' || state === 'looking'), none = !others && state === 'done', isUnknown = unknown && !lines.some((place) => place.url === url)
   return (
     <section className="site-work-places" aria-labelledby="site-work-places-title" data-testid={isAsked ? 'change-site' : 'other-sites-list'}>
       <h2 id="site-work-places-title" tabIndex={-1}>{isAsked ? 'Where do you want to read it?' : none && !silent.length ? 'Nowhere else' : 'Where else it is'}</h2>
       <p className="sr-only" role="status">{state === 'waiting' ? '' : state === 'done' ? (others ? `Also on ${others} ${others === 1 ? 'site' : 'sites'}` : silent.length ? 'None of those that answered has it' : 'None of your other sites has it') : 'Looking on your other sites'}</p>
-      {isUnknown && !none && <div className={`site-line${isSilent ? ' is-silent' : ''}`} aria-current="true"><b><bdi>{unknown.name}</bdi><small>{spokenLanguage(unknown.language)}</small></b>{isSilent ? <span /> : <span className="bone" />}<em /></div>}
+      {isUnknown && !none && <div className={`site-line${isSilent ? ' is-silent' : ''}`} aria-current="true"><b><bdi>{unknown.name}</bdi>{unknown.language && <small>{spokenLanguage(unknown.language)}</small>}</b>{isSilent ? <span /> : <span className="bone" />}<em /></div>}
       {(!none || isSilent) && lines.map((place) => (
-        <Line key={place.url} place={place} name={shortName(sourceName(sources, place.sourceId))} last={last} at={at} inside={inside} isOwn={place.url === url} isRead={place.url === readOn} wasRead={place.url === before} isSilent={isSilent && place.url === url} isBusy={busy === place.url} onChoose={onChoose} />
+        <Line key={place.url} place={place} name={siteAt(sources, place)} last={last} at={at} inside={inside} isOwn={place.url === url} isRead={place.url === readOn} wasRead={place.url === before} isSilent={isSilent && place.url === url} isBusy={busy === place.url} isHere={sources.some(({ id }) => id === place.sourceId)} onChoose={onChoose} />
       ))}
       {waits && Array.from({ length: 4 }, (_, i) => <div key={i} className="site-line is-bone" aria-hidden="true"><span className="bone" /><span className="bone" /><span className="bone" /></div>)}
       {none && alike.length > 0 && (
@@ -74,7 +74,8 @@ export function WhereElse({ url, places: { places, alike, silent, state, asks, l
       {state === 'done' && silent.length > 0 && (
         <p className="site-work-silent" data-testid="silent-sites">No answer from {namesOfSites(silent.map(({ name }) => shortName(name)))} <button type="button" className="link-button" onClick={() => look()}>Ask again</button></p>
       )}
-      {none && <OtherName onLook={look} />}
+      {none && !nobody && <OtherName onLook={look} />}
+      {nobody && <NobodyToAsk />}
     </section>
   )
 }
@@ -90,10 +91,12 @@ interface LineProps {
   wasRead: boolean
   isSilent: boolean
   isBusy: boolean
+  /** Its site is among one's own. */
+  isHere: boolean
   onChoose(place: KnownPlace): void
 }
 
-function Line({ place, name, last, at, inside, isOwn, isRead, wasRead, isSilent, isBusy, onChoose }: LineProps) {
+function Line({ place, name, last, at, inside, isOwn, isRead, wasRead, isSilent, isBusy, isHere, onChoose }: LineProps) {
   const { has, count, language } = place
   // One that counts anew in every season stands on a line of its own.
   const chapters = useMemo(() => chaptersThere(has ?? [[1, Math.max(1, count)]], has ? last : count), [has, count, last])
@@ -101,7 +104,7 @@ function Line({ place, name, last, at, inside, isOwn, isRead, wasRead, isSilent,
   const words = has ? siteWords(chapters) : `${count} chapter${count === 1 ? '' : 's'}`
   const line = (
     <>
-      <b><bdi>{name}</bdi><small>{spokenLanguage(language)}</small>{isRead && <i aria-hidden="true" />}</b>
+      <b><bdi>{name}</bdi>{(isHere || language !== 'multi') && <small>{spokenLanguage(language)}</small>}{isRead && <i aria-hidden="true" />}</b>
       <ChapterRuler look="line" chapters={chapters} place={stands} label={name} />
       <em>{isBusy ? 'Opening' : words}{wasRead && <small>Read before</small>}</em>
     </>
@@ -109,6 +112,12 @@ function Line({ place, name, last, at, inside, isOwn, isRead, wasRead, isSilent,
   const looks = `site-line${isRead ? ' is-read' : ''}${isSilent ? ' is-silent' : ''}`
   return isOwn ? <div className={looks} aria-current="true">{line}</div>
     : <button type="button" className={looks} data-testid="other-site" data-focus-key={`site ${place.url}`} disabled={isBusy} onClick={() => onChoose(place)}>{line}</button>
+}
+
+/** There is no other site that could have it. */
+function NobodyToAsk() {
+  const { navigate } = useNav()
+  return <p className="site-work-further"><button type="button" className="reader-control small" data-testid="add-another" onClick={() => navigate({ name: 'sources' })}>Add another site</button></p>
 }
 
 /** None of the sites knows it by this name. */

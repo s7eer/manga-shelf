@@ -5,7 +5,7 @@ import { createServer } from 'node:http'
 import { deflateSync, crc32 } from 'node:zlib'
 import { readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { allChapters, chooseSite, goHome, launchApp, openAddSite, openSeriesSettings, openSiteWork, ROOT, shot } from './harness.mjs'
+import { addSite, allChapters, chooseSite, goHome, launchApp, openSeriesSettings, openSites, openSiteWork, ROOT, shot } from './harness.mjs'
 
 const ok = (value, label) => { console.log(`${value ? 'PASS' : 'FAIL'}  ${label}`); if (!value) process.exitCode = 1 }
 const USER_DATA = resolve(ROOT, '.tmp/web-library-userdata')
@@ -47,13 +47,8 @@ const openWork = async (name) => {
 
 let { app, page } = await launchApp({ userData: USER_DATA, fresh: true, env })
 page.on('pageerror', (error) => errors.push(error.message))
-await page.click('[data-testid=topbar-browse]')
-await openAddSite(page)
-await page.fill('[data-testid=site-address]', 'fake-site.com')
-await page.click('[data-testid=site-check]')
-await page.waitForSelector('[data-testid=site-ready]', { timeout: 30000 })
-await page.fill('[data-testid=site-name]', 'My Site')
-await page.click('[data-testid=site-accept]')
+await openSites(page)
+await addSite(page, 'fake-site.com', 'My Site')
 await page.locator('[data-testid=lean-work]').first().waitFor()
 
 // 1) Reading is enough: the work and the place in it are kept, off the shelf.

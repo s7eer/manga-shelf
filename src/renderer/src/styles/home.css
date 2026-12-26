@@ -18,9 +18,8 @@
 .home { --in: var(--s5); --out: clamp(20px, 2.4cqw, 44px); container-type: inline-size; overflow-x: clip; margin: calc(var(--s6) * -1) calc(clamp(20px, 3vw, 44px) * -1) 0 calc(var(--s5) * -1); }
 /* The heights follow the width. Without a place kept for it, a scroll bar that comes makes the page shorter, and so goes again. */
 html:has(.home) { scrollbar-gutter: stable; }
-.home:has(> .hero) { padding-block-start: var(--s6); }
-.home > :is(.hero, .following) { margin-inline: var(--in) var(--out); }
-.home > .following { margin-block-start: var(--s6); }
+html:has(.first-page) { scrollbar-gutter: auto; }
+.home > .following { margin-block-start: var(--s6); margin-inline: var(--in) var(--out); }
 /* On a very wide window the pictures have grown, so the words grow with them. */
 @media (min-width: 2200px) { .home { --t-note: 15px; --t-plate: 17px; --t-body: 18px; --t-name: 21px; --t-head: 32px; } }
 

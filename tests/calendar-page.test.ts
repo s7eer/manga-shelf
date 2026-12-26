@@ -106,9 +106,11 @@ describe('a search in the calendar', () => {
 
 describe("the person's own works", () => {
   const series = (id: string, title: string, change: Partial<Series> = {}): Series => ({ id, title, rootPath: '', volumeMap: null, spreadOffset: false, readingDirection: 'rtl', chapters: [], addedAt: 1, ...change })
+  const web = (url: string, shelved: boolean) => ({ sourceId: 'hazelwood' as const, url, thumbnail: null, shelved, checkedAt: 0 })
   it('are the library and what is followed, each once, without novels', () => {
     const library = {
       series: [series('a', 'One Piece', { web: web('https://x.com/manga/one-piece/', true) }), series('b', 'Opened Once', { web: web('https://x.com/manga/opened/', false) }), series('c', 'Followed And Opened', { web: web('https://x.com/manga/both/', false) }), series('d', 'A Novel', { workKind: { kind: 'novel', from: 'you' } })],
+      followed: [{ sourceId: 'hazelwood', url: 'https://x.com/manga/both/', title: 'Both', thumbnail: null, followedAt: 1 }, { sourceId: 'hazelwood', url: 'https://x.com/manga/lookism/', title: 'لوكيزم', thumbnail: null, followedAt: 1 }, { sourceId: 'larkspur', url: 'https://k.com/n/', title: 'رواية', kind: 'novel', thumbnail: null, followedAt: 1 }]
     } as unknown as Pick<Library, 'series' | 'followed'>
     expect(ownWorks(library).map(({ title, kept, site }) => [title, kept, !!site])).toEqual([['One Piece', true, true], ['Opened Once', false, true], ['Followed And Opened', true, true], ['لوكيزم', true, true]])
     expect(ownWorks(library).at(-1)).toMatchObject({ names: ['لوكيزم', 'lookism'], route: { name: 'source-manga', url: 'https://x.com/manga/lookism/' } })
@@ -118,10 +120,13 @@ describe("the person's own works", () => {
 })
 
 describe('what a bell waits for', () => {
+  const HAZEL = 'https://hazelwood-old.example/manga/one-piece/'
   const series = (id: string, title: string, change: Partial<Series> = {}): Series => ({ id, title, rootPath: '', volumeMap: null, spreadOffset: false, readingDirection: 'rtl', chapters: [], addedAt: 1, ...change })
   const known = { anilist: { id: 30013, title: 'One Piece', romaji: null, english: null, native: null, synonyms: [], status: 'RELEASING' } } as unknown as Partial<Series>
+  const web = (shelved = true): Partial<Series> => ({ web: { sourceId: 'hazelwood', url: HAZEL, thumbnail: null, shelved, checkedAt: 0 } })
   const bell: Reminder = { id: 30013, title: 'One Piece', cover: null, since: 1, told: [] }
   /** What the page says of the bell, and what the bell goes by itself: both ask the same place. */
+  const of = (library: { series?: Series[]; followed?: { sourceId: 'hazelwood'; url: string; title: string; thumbnail: null; followedAt: number }[] }, isThere = () => true) => {
     const own = identified(ownWorks({ series: [], followed: [], ...library }, new Map(), isThere), works)
     const [entry] = calendarPage(snapshot(works), own, [bell], NOW, RIYADH).yours.filter(({ work: is }) => is?.id === 30013)
     const [found] = searchCalendar('one piece', { snapshot: snapshot(works), own, library: () => null, known: [], found: [] }, NOW, RIYADH)
@@ -129,12 +134,13 @@ describe('what a bell waits for', () => {
     expect(placesOf(own, 30013, bell.site).map(({ site }) => site?.url)).toEqual(entry.site ? [entry.site] : [])
     return entry
   }
+  const followed = [{ sourceId: 'hazelwood' as const, url: HAZEL, title: 'One Piece', thumbnail: null, followedAt: 1 }]
   it('is the chapter on the site also when the work was followed there after the bell was switched on, and is only known by its name', () =>
     // The page said "You are told when the chapter is on your site", and the bell rang on the day of the magazine.
-    expect(of({ followed })).toMatchObject({ site: ASQ, own: { id: 30013 } }))
+    expect(of({ followed })).toMatchObject({ site: HAZEL, own: { id: 30013 } }))
   it('is the same for a work of files that is also on the shelf from a site', () => {
     // The page said "You are told on the day", and on the day nothing was told.
-    expect(of({ series: [series('files', 'One Piece', known), series('site', 'One Piece', { ...known, ...web() })] })).toMatchObject({ site: ASQ, own: { key: 'files' } })
+    expect(of({ series: [series('files', 'One Piece', known), series('site', 'One Piece', { ...known, ...web() })] })).toMatchObject({ site: HAZEL, own: { key: 'files' } })
   })
   it('is the day again when the site was removed from the app, or the work was only opened there once', () => {
     expect(of({ series: [series('site', 'One Piece', { ...known, ...web() })] }, () => false).site).toBeNull()
@@ -144,9 +150,9 @@ describe('what a bell waits for', () => {
   })
   it('stays the page it was switched on with while nobody knows which work that is, and no longer when it is another one', () => {
     const own = (id: number | null) => [{ ...ownWorks({ series: [series('site', 'ون بيس', web())], followed: [] })[0], id }]
-    expect(placesOf(own(null), 30013, ASQ)).toHaveLength(1)
+    expect(placesOf(own(null), 30013, HAZEL)).toHaveLength(1)
     expect(placesOf(own(null), 30013)).toHaveLength(0)
-    expect(placesOf(own(7), 30013, ASQ)).toHaveLength(0)
+    expect(placesOf(own(7), 30013, HAZEL)).toHaveLength(0)
   })
   it('of two sites is the one it was read on last, and not one that was read while the clock of the PC stood ahead', () => {
     const on = (id: string, url: string) => series(id, 'One Piece', { ...known, web: { ...web().web!, url } })

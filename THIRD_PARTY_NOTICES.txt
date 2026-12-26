@@ -16,9 +16,9 @@ are text of the English Wikipedia by its contributors, under CC BY-SA 4.0
 tests/fixtures/wikipedia says how.
 Source: https://en.wikipedia.org/wiki/List_of_Tokyo_Ghoul_chapters
 
-What the app knows of works by their names (src/main/data/known-works.json and
-blocked-titles.json) was made from answers of MangaDex, https://mangadex.org: short
-hashes of names, with kind, rating, mark and number of readers. MangaDex and the
+The list of works that are kept out because they are pornography
+(src/main/data/blocked-titles.json) was made from the ratings of MangaDex,
+https://mangadex.org: short hashes of names, and nothing else. MangaDex and the
 groups that translate there have no part in this app.
 
 CONTENTS

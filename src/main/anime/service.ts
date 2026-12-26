@@ -59,8 +59,8 @@ export interface AnimeStopsOptions {
   aniList: AniList
   /** Looks for a name at AniList. */
   lookup: Lookup
-  /** The works most people follow, by their names. */
-  table: () => Promise<Pick<KnownWorks, 'find'>>
+  /** The table of known works that somebody has. Null = they have none, and AniList is asked by name. */
+  table: () => Promise<Pick<KnownWorks, 'find'> | null>
   /** "Where the anime stopped" is on. */
   isOn: () => boolean
   /** "Look up new series online" is on. */
@@ -196,7 +196,7 @@ export class AnimeStops {
     const { table, aniList, lookup } = this.options
     const names = isBeside(work.title) ? [] : work.names
     // Many sites call everything a manga: that does not tell two works of one name apart.
-    const named = (await table()).find(work.title, names, work.kind === 'manga' ? undefined : work.kind ?? undefined)
+    const named = (await table())?.find(work.title, names, work.kind === 'manga' ? undefined : work.kind ?? undefined)
     const number = named?.all.length === 1 ? named.work.aniList : null
     const one = number ? await aboutWork(aniList, number, this.today()) : null
     if (one) return one

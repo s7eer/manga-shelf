@@ -17,6 +17,7 @@ const DAY = 24 * 60 * MINUTE
 const NOW = Date.parse('2026-12-24T19:00:00Z')
 
 /** A work on its site with chapters 1 to 9, three pictures each: "a/2/3" is the third picture of its second chapter. */
+const work = (slug: string, more: Partial<Chapter> = {}, sourceId: SourceId = 'inkwell'): Series => ({
   id: slug, title: slug, rootPath: `https://${sourceId}.test/${slug}`, volumeMap: null, spreadOffset: false, readingDirection: 'rtl', addedAt: 1,
   chapters: Array.from({ length: 9 }, (_, n) => ({ key: String(n + 1), number: n + 1, label: `Chapter ${n + 1}`, file: `https://${sourceId}.test/${slug}/${n + 1}`, variants: [], pageCount: 3, ...more })),
   web: { sourceId, url: `https://${sourceId}.test/${slug}`, thumbnail: null, shelved: true, checkedAt: 1 }
@@ -130,6 +131,7 @@ describe('the next chapters', () => {
   })
 
   it('leave out what is here already, and what comes before the page that is open', async () => {
+    world.lists.set('https://inkwell.test/a/4', ['x', 'y'])
     world.disk.set('x', MB)
     start().follow(reading([work('a')], 3, 3))
     await pass(MINUTE)
@@ -199,12 +201,16 @@ describe('the next chapters', () => {
   })
 
   it('of a novel are texts, with their pictures', async () => {
+    world.lists.set('https://larkspur.test/n/4', ['https://larkspur.test/n/4/map'])
+    start().follow(reading([work('n', { kind: 'text' }, 'larkspur')]))
     await pass(MINUTE)
     expect(world.asked).toEqual(['n/3', 'n/4/map', 'n/5', 'n/6'])
     expect(ready()).toBe('n/3 n/4 n/5 n/6')
   })
 
   it('of a novel come with every picture of the open chapter too: its place is a paragraph and no page', async () => {
+    world.lists.set('https://larkspur.test/n/3', ['https://larkspur.test/n/3/map'])
+    start().follow(reading([work('n', { kind: 'text', pageCount: 60 }, 'larkspur')], 3, 40))
     await pass(MINUTE)
     expect(world.asked).toEqual(['n/3/map', 'n/4', 'n/5', 'n/6'])
     expect(ready()).toBe('n/3 n/4 n/5 n/6')
@@ -252,6 +258,8 @@ describe('after a start', () => {
   })
 
   it('what is here is known as soon as somebody asks, before anything is fetched', async () => {
+    const urls = [1, 2].map((n) => `https://inkwell.test/a/4/${n}`)
+    world.lists.set('https://inkwell.test/a/4', urls)
     for (const url of urls) world.disk.set(url, MB)
     const keeper = start({ firstMs: 20_000 })
     keeper.follow(reading([work('a')]))
@@ -275,6 +283,7 @@ describe('after a start', () => {
   })
 
   it('nothing is let go of before all of them were looked at, also when somebody goes elsewhere meanwhile', async () => {
+    const url = 'https://inkwell.test/a/8'
     world.lists.set(url, [`${url}/1`])
     world.disk.set(`${url}/1`, MB)
     const { known, hold } = world
@@ -405,6 +414,7 @@ describe('it waits', () => {
 
   it.each(['timeout', 'down'] as const)('for a silent site (%s), longer each time, and takes the works of others meanwhile', async (why) => {
     for (const n of [3, 4, 5, 6]) world.wrong.set(`a/${n}`, new LookupError(why))
+    start().follow(reading([work('a'), work('b', {}, 'lotus')]))
     await pass(20_000)
     expect(ready()).toBe('b/3 b/4 b/5 b/6')
     await pass(9 * MINUTE)
@@ -438,6 +448,7 @@ describe('what cannot be had', () => {
     second.follow(reading([work('a')]))
     await pass(10 * MINUTE)
     expect(world.asked.filter((name) => name === 'a/4')).toHaveLength(1)
+    expect(JSON.parse(readFileSync(join(directory, 'keep-ahead.json'), 'utf8')).left).toHaveProperty(['https://inkwell.test/a/4'])
     second.quit()
     await pass(DAY)
     world.wrong.clear()
@@ -448,6 +459,7 @@ describe('what cannot be had', () => {
 
   it('a site that asks for a proof of being human is left alone altogether', async () => {
     world.wrong.set('a/3', new LookupError('human-check'))
+    start().follow(reading([work('a'), work('c'), work('b', {}, 'lotus')]))
     await pass(5 * MINUTE)
     expect(world.asked.filter((name) => !name.startsWith('b'))).toEqual(['a/3'])
     expect(ready()).toBe('b/3 b/4 b/5 b/6')
@@ -475,17 +487,21 @@ describe('what cannot be had', () => {
   })
 
   it('a picture that its site does not have is no reason to hold back the text it stands in', async () => {
+    world.lists.set('https://larkspur.test/n/4', ['https://larkspur.test/n/4/map'])
     world.wrong.set('n/4/map', new LookupError('not-found'))
+    start().follow(reading([work('n', { kind: 'text' }, 'larkspur')]))
     await pass(MINUTE)
     expect(world.asked.filter((name) => name === 'n/4/map')).toHaveLength(1)
     expect(ready()).toBe('n/3 n/4 n/5 n/6')
     // Also after a start without a connection, when nobody can ask for it.
     world.isOnline = false
     const later = start()
+    later.follow(reading([work('n', { kind: 'text' }, 'larkspur')]))
     expect((await later.state()).ready.map(path)).toEqual(['n/3', 'n/4', 'n/5', 'n/6'])
   })
 
   it('a chapter that was replaced on its site is taken as it is now', async () => {
+    const chapter = 'https://inkwell.test/a/4'
     // The list is an old one. Asking for its first picture brings the new list (SourceService.renew).
     world.lists.set(chapter, [`${chapter}/old1`, `${chapter}/old2`])
     world.wrong.set('a/4/old1', new LookupError('not-found'))
@@ -500,6 +516,7 @@ describe('what cannot be had', () => {
   })
 
   it('a chapter that has as many pages as before, under other addresses, is held as it is now', async () => {
+    const chapter = 'https://inkwell.test/a/6'
     world.lists.set(chapter, [1, 2, 3].map((n) => `${chapter}/old${n}`))
     world.wrong.set('a/6/old1', new LookupError('not-found'))
     const { fetch } = world
@@ -561,6 +578,7 @@ describe('room', () => {
   it('pictures that are not there after they were fetched are not fetched for ever, and those of other sites still come', async () => {
     const { fetch } = world
     world.fetch = async (kept, url, signal) => { world.kept = !url.includes('/a/'); await fetch(kept, url, signal) }
+    start().follow(reading([work('a'), work('b', {}, 'lotus')]))
     await pass(9 * MINUTE)
     expect(world.asked.filter((name) => name.startsWith('a/'))).toEqual(['a/3', 'a/3/1', 'a/3/2', 'a/3/3'])
     expect(ready()).toBe('b/3 b/4 b/5 b/6')

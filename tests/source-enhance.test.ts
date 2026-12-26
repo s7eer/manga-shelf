@@ -41,10 +41,12 @@ describe('SourceService.findChapterPages', () => {
   const service = () => new SourceService({
     connectors: [
       // The non-matching connector is listed first: priority must still win.
+      fakeConnector(info('inkwell', 'https://site-b.test'), {
         [shared]: ['https://img-b.test/9.jpg'],
         // A chapter URL on a host that matches no connector: only the fall-through finds it.
         'https://unknown.test/series/7/': ['https://img-b.test/1.png']
       }),
+      fakeConnector(info('hazelwood', 'https://site-a.test'), { [shared]: ['https://img-a.test/1.jpg'] })
     ]
   })
 

@@ -95,6 +95,13 @@ describe('the old lettering of a bubble', () => {
     })()
     expect(signed.unlike(empty)).toBe(0)
   })
+  it('of a word that goes down the page has nothing to do with a number above it', () => {
+    const drawn = new DrawnPage(600, 800), number = drawn.words(['O'], 300, 200), before = drawn.copy()
+    const word = drawn.words(['H', 'O', 'L', 'D', 'I', 'T'], 300, 272)
+    expect(word[1] - number[3]).toBeLessThan(13)
+    preparePage(drawn, [drawn.line('تمسك', word)], UNIT)
+    expect(drawn.unlike(before)).toBe(0)
+  })
   it('goes with the box of its own line only', () => {
     const both = page(WHITE, BLACK), empty = both.copy(), first = both.words(['HELLO'], 240, 290), second = both.words(['FOOD'], 370, 290)
     const only = both.copy(), places = preparePage(both, [both.line('أ', first), both.line('ب', second)], UNIT)
@@ -162,6 +169,14 @@ describe('the old lettering over a drawing', () => {
     page.paint([l, 281, r, 287], () => BLACK)
     expect(preparePage(page, [page.line('مرحبا', [l, t, r, b])], UNIT)[0].rim).toBe(true)
     expect(page.unlike(before, [228, 274, 242, 290])).toBe(0)
+  })
+  it('leaves what looks through between two rims', () => {
+    // A black bar between two words, as near to both as their rims are thick.
+    const page = hatched(), left = page.words(['THE'], 250, 290, { rim: WHITE }), right = page.words(['HALL'], 322, 290, { rim: WHITE })
+    page.paint([left[2] + 5, left[1], right[0] - 5, left[3]], () => BLACK)
+    const middle = (left[2] + right[0]) >> 1
+    preparePage(page, [page.line('مرحبا', [left[0], left[1], right[2], right[3]])], UNIT)
+    for (let y = left[1] + 1; y < left[3] - 1; y++) expect(page.at(middle, y)).toEqual(BLACK)
   })
   it('can be light with a dark rim', () => {
     const { page, box, place } = takenOff(new DrawnPage(600, 800).hatching([0, 0, 600, 800], 3, [70, 40, 120], [200, 160, 90]), ['I DID', 'THE OLD', 'FOOL'], 300, 290, { ink: WHITE, rim: BLACK })

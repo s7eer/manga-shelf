@@ -1,0 +1,64 @@
+/* Lists of sites, in the dialog that adds one: what is in a list, the lists that are kept, and one's own sites for a file (sites/ListedSites.tsx,
+   KeptLists.tsx, SaveSites.tsx). The marks that show how it goes with a site are those of its check (sources.css). */
+.app-dialog#add-site-dialog:has(.listed) { width: min(calc(100% - 32px), 600px); }
+
+/* Where it is from. */
+.listed-from { margin-block: calc(var(--s2) * -1) var(--s4); color: var(--muted); font-size: var(--t-plate); overflow-wrap: anywhere; }
+.listed-from:focus-visible { outline: none; }
+.listed-from b { color: var(--text); font-weight: 600; }
+.listed-from > * + *::before { content: '·'; margin-inline: var(--s2); color: var(--muted); }
+
+.listed-note { margin-block-end: var(--s4); }
+
+/* Only the rows scroll: what is done with them stays in sight. */
+.listed-rows { display: grid; gap: var(--s4); max-height: clamp(150px, 100vh - 420px, 52vh); margin-inline: calc(var(--s2) * -1); padding-inline: var(--s2); overflow: hidden auto; scrollbar-width: thin; scrollbar-color: var(--dim) var(--clear); }
+.listed-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--s4); padding-block-end: var(--s2); }
+.listed-head :is(h3, button) { color: var(--soft); font: 600 var(--t-note)/1.5 var(--font); }
+.listed-head button { text-decoration-color: var(--dim); }
+.listed ul, .kept-lists ul { margin: 0; padding: 0; list-style: none; }
+.listed-site { display: flex; align-items: center; gap: var(--s3); min-height: 52px; padding: var(--s2) 0; border-block-start: 1px solid var(--line); }
+label.listed-site:has(input:enabled) { cursor: pointer; }
+.listed-mark { display: grid; flex: none; place-items: center; width: 20px; }
+.listed-mark.is-yours { color: var(--dim); }
+.listed-mark input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
+.listed-mark input:focus-visible { outline: 2px solid var(--text); outline-offset: 3px; }
+.listed-words { display: grid; flex: 1; min-width: 0; text-align: start; }
+.listed-words b { display: flex; align-items: center; gap: var(--s2); min-width: 0; color: var(--text); font: 600 var(--t-body)/1.35 var(--font); }
+.listed-words b bdi { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.listed-words b .mark { flex: none; font-style: normal; }
+.listed-words small { overflow: hidden; color: var(--muted); font: 400 var(--t-note)/1.4 var(--font); text-overflow: ellipsis; white-space: nowrap; }
+.listed-end { flex: none; max-width: 45%; color: var(--muted); font: 500 var(--t-note)/1.35 var(--font); text-align: end; }
+.listed-end.is-wrong { color: var(--red-soft); }
+.listed-end.is-news { color: var(--gold); }
+.listed-end .link-button { display: block; margin-inline-start: auto; color: var(--soft); font: inherit; }
+.listed-end .link-button:hover { color: var(--text); }
+/* What nobody has to look at stands behind a line. */
+.listed-more { color: var(--muted); font-size: var(--t-plate); }
+.listed-more summary { padding-block: var(--s2); cursor: pointer; }
+.listed-more summary:hover { color: var(--text); }
+.listed-more:not([data-testid="listed-here"]) li { padding-block: var(--s1); overflow-wrap: anywhere; }
+.listed-keep { gap: var(--s4); margin-block-start: var(--s4); padding-block-start: var(--s4); border-block-start: 1px solid var(--line); }
+.listed-keep .set-name { font-size: var(--t-body); }
+.listed-keep .set-text { margin-block-start: 0; font-size: var(--t-note); }
+.listed-done { margin-block-start: var(--s4); color: var(--text); font-weight: 600; }
+.listed-done:empty { display: none; }
+.listed > .dialog-error { margin-block: var(--s3) 0; }
+
+/* The lists that are kept. */
+.kept-lists { margin-block-start: var(--s5); padding-block-start: var(--s4); border-block-start: 1px solid var(--line); }
+.kept-lists h3 { color: var(--muted); font: 400 var(--t-note)/1.5 var(--font); }
+.kept-list { display: flex; align-items: center; gap: var(--s2); min-height: 48px; }
+.kept-list-open { display: flex; flex: 1; align-items: center; gap: var(--s3); min-width: 0; min-height: 48px; padding: var(--s1) 0; border: 0; border-radius: var(--r-press); background: none; color: var(--text); }
+.kept-list-open:hover:not(:disabled) b { text-decoration: underline; text-underline-offset: 3px; }
+.kept-list .icon-button:not(:hover)::before { background: none; }
+
+/* News of a list: a point on the plate that opens the sheet of sites, and a word at the slice that adds one. */
+.from-news { position: absolute; z-index: 1; inset: -3px auto auto -3px; width: 10px; height: 10px; border: 2px solid var(--bg); border-radius: 50%; background: var(--gold); }
+.slice.is-add em { display: block; color: var(--gold); font-style: normal; }
+
+/* In a reader, where a chapter did not come. */
+.list-offer { display: flex; flex-basis: 100%; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--s2) var(--s3); margin-block: var(--s3) 0; font: 500 var(--t-plate)/1.4 var(--font); }
+
+@media (forced-colors: active) {
+  .from-news { forced-color-adjust: none; background: Highlight; }
+}

@@ -1,5 +1,6 @@
 /**
  * Which chapter of a work on another site is which chapter here. Sites agree on most numbers, and
+ * then again they do not:
  * a list begins in the middle, the beginning of a story is "0A" here and "Prologue 1" there, one
  * site counts anew in every season, one has in four pieces what is one chapter elsewhere.
  *

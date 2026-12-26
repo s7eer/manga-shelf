@@ -63,6 +63,7 @@ describe('what came', () => {
 })
 
 it('says why chapters were left alone, those with one reason together', () => {
+  const file = { title: 'x', site: { id: 'inkwell', url: 'https://www.somewhere.com/x' } } as unknown as TranslationFile
   const misfits: Misfit[] = [{ chapter: pages(1), why: 'chapter' }, { chapter: pages(2), why: 'count', here: 1 }, { chapter: pages(3), why: 'chapter' }, { chapter: pages(4), why: 'unknown' }]
   expect(linesOf(misfits, file)).toEqual([
     { chapters: 'Chapters 1, 3', reason: 'not in your library' }, { chapters: 'Chapter 2', reason: '1 page here, 20 in the file' }, { chapters: 'Chapter 4', reason: 'its pages cannot be compared' }

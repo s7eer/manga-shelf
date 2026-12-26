@@ -73,6 +73,7 @@ function chaptersOf(folder: string, series: string, entries: ChapterEntry[]): Do
   }))
 }
 
+/** One folder of a series, and the series in the folders inside it ("Inkwell (EN)/Berserk/Ch. 1"). */
 async function seriesIn(root: string, path: string, layout: DownloadLayout, known: KnownFolder, inner = false): Promise<SeriesScan[]> {
   const folder = join(root, path)
   const found = await readChapterFolder(folder, { known: (chapter) => known(path, chapter), ignore: isIgnoredDownloadName }).catch(() => null)

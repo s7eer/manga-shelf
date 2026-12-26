@@ -1,3 +1,4 @@
+import { inArabicLetters } from '../../shared/arabic-letters'
 import { cleanParagraph } from '../../shared/novel'
 
 /**
@@ -8,5 +9,5 @@ import { cleanParagraph } from '../../shared/novel'
 export function cleanArabic(value: unknown, original = ''): string {
   let line = cleanParagraph(value).replace(/<\/?i>/gi, '').replace(/[\u200c\u200d]/g, '').replace(/ ?\.{3,}/g, '…')
   if (!/[<>]/.test(original.replace(/<\/?i>/g, ''))) line = line.replace(/<([^<>\n]+)>/g, '$1')
-  return line.trim()
+  return inArabicLetters(line.trim())
 }

@@ -25,7 +25,7 @@ import { isExplicitWork } from '../content-filter'
 import { samePicture, type PageLists } from '../page-lists'
 import { PICTURE_TYPES, pictureKind } from '../picture-kind'
 import { RANK, type WebPictures } from '../web-pictures'
-import type { SourceConnector } from './base'
+import type { SourceConnector, VolumeSite } from './base'
 import { picturesIn } from './novel-text'
 import type { KeptMostRead } from '../most-read'
 import { openNumber, type ChapterNumbers } from '../feed/chapter-numbers'
@@ -102,7 +102,7 @@ export interface SavedPages {
   size(url: string): Promise<{ width: number; height: number } | null>
 }
 
-/** What the service needs of the kept novel texts (main/novel/kept-texts.ts). */
+/** What the service needs of the kept novel texts (main/novel/site-texts.ts). */
 export interface KeptTexts {
   get(url: string): Promise<NovelText | null>
   keep(url: string, text: NovelText): Promise<void>
@@ -140,7 +140,7 @@ export class SourceService {
   onPagesChanged: ((pages: SourceChapterPages) => void) | null = null
   /** Told after every question to a site: null, or why it gave nothing. */
   onAnswer: ((trouble: LookupErrorCode | null) => void) | null = null
-  /** Sites that have closed for good, as the list of sites says. Where one of them gives nothing, that is why. */
+  /** Sites that have closed for good, as a list said and somebody agreed. Where one of them gives nothing, that is why. */
   closed: ReadonlySet<string> = new Set()
   /** Chapters being asked for: one request each, whoever wants to know. */
   private readonly asking = new Map<string, Promise<LookupResult<SourceChapterPages>>>()
@@ -220,6 +220,11 @@ export class SourceService {
     return [...this.connectors.values()].map(({ info }) => (this.closed.has(info.id) ? { ...info, closed: true as const } : info))
   }
 
+  /** The sites that a library can ask about its own works, in the same order. */
+  libraries(): VolumeSite[] {
+    return [...this.connectors.values()].flatMap(({ info, library }) => (library && !this.closed.has(info.id) ? [library] : []))
+  }
+
   /** One page of a site's works; `only` leaves the novels of a site that has both. */
   async browse(sourceId: string, page: number, only?: 'novel'): Promise<LookupResult<SourceListing>> {
     const connector = this.connector(sourceId)
@@ -254,6 +259,11 @@ export class SourceService {
   mayAsk(site: SourceId, url: string): boolean {
     return this.eligible(site, url) && !this.waitingFor.get(site) &&
       !this.pictures?.waitingFor((address) => this.connectorForHost(address)?.info.id === site)
+  }
+
+  /** The address that `chapterNumber` asks: what a site closes to programs is said of that one. */
+  workPlace(site: SourceId, url: string): string {
+    try { return this.connector(site)?.workPlace?.(url) ?? url } catch { return url }
   }
 
   /** Nobody waits for the answer, so what is fetched ahead need not stop for it (see busy). */
@@ -527,7 +537,8 @@ export class SourceService {
   }
 
   /**
-   * gives out another server every quarter of an hour), the chapter is asked for again and the page taken from where it is now.
+   * One request for an image, sent the way its site wants it. When the address of a page has stopped working (some sites
+   * give out another server every quarter of an hour), the chapter is asked for again and the page taken from where it is now.
    */
   async openImage(url: string, request: { signal: AbortSignal; headers?: Record<string, string> }): Promise<Response> {
     if (this.fetchArt && isArt(url)) return this.fetchArt(url, request)
