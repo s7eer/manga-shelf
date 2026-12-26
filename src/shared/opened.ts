@@ -6,6 +6,7 @@
 import { readKnownKind } from './kinds'
 import { nextUp, type NextUp } from './next-up'
 import { splitNovelFile } from './novel'
+import { pairFacts } from './page-facts'
 import type { Bookmark, Chapter, Library, Progress, ScanResult, Series } from './types'
 import { variantSourcePath } from './variants'
 import { readWorkView } from './work-view'
@@ -34,8 +35,9 @@ export interface OpenedPlace {
   share?: number
   /** The edition that was open, where a folder has several of one chapter. */
   variant?: string
-  /** How many pages that chapter has, once they were counted. */
+  /** How many pages that chapter has, once they were counted, and where somebody shifted their pairs (PageFacts). */
   pages?: number
+  pairedFrom?: number[]
   /** The chapters that were read to their end, named like `chapter`. */
   read: string[]
   bookmarks: OpenedMark[]
@@ -133,7 +135,7 @@ export function recall(series: Series, places: readonly OpenedPlace[]): OpenedWo
     }
     if (place.chapter !== at.chapter) return chapter
     if (!last || place.at > last.place.at) last = { key: chapter.key, place }
-    return place.pages && !chapter.pageCount ? { ...chapter, pageCount: place.pages } : chapter
+    return place.pages && !chapter.pageCount ? { ...chapter, pageCount: place.pages, ...pairFacts(place) } : chapter
   })
   const place = last?.place
   return {
@@ -152,13 +154,13 @@ export function noteOf(work: OpenedWork, chapterKey: string, now: number): Opene
   const inside = new Map(series.chapters.flatMap((entry) => { const at = fileOfChapter(series, entry); return openedKey(at.path) === key ? [[entry.key, at.chapter]] : [] }))
   const old = files.get(key)
   const here = progress && inside.has(progress.chapterKey) ? progress : undefined
-  const pages = here && series.chapters.find((entry) => entry.key === here.chapterKey)?.pageCount
+  const { pageCount: pages, pairedFrom } = (here && series.chapters.find((entry) => entry.key === here.chapterKey)) ?? {}
   const { view, readingDirection, spreadOffset, workKind } = series
   return {
     path, ...(old?.size === undefined ? {} : { size: old.size }), at: now,
     ...(here
-      ? { chapter: inside.get(here.chapterKey)!, page: here.page, ...(here.share ? { share: here.share } : {}), ...(here.variant ? { variant: here.variant } : {}), ...(pages ? { pages } : {}) }
-      : old ? { chapter: old.chapter, page: old.page, ...(old.share ? { share: old.share } : {}), ...(old.variant ? { variant: old.variant } : {}), ...(old.pages ? { pages: old.pages } : {}) }
+      ? { chapter: inside.get(here.chapterKey)!, page: here.page, ...(here.share ? { share: here.share } : {}), ...(here.variant ? { variant: here.variant } : {}), ...(pages ? { pages, ...pairFacts({ pairedFrom }) } : {}) }
+      : old ? { chapter: old.chapter, page: old.page, ...(old.share ? { share: old.share } : {}), ...(old.variant ? { variant: old.variant } : {}), ...(old.pages ? { pages: old.pages, ...pairFacts(old) } : {}) }
       : { chapter: inside.get(chapterKey)!, page: 1 }),
     // A book can lack chapters today that it had before: what was read of them stays known.
     read: [...new Set([...(old?.read ?? []).filter((id) => ![...inside.values()].includes(id)), ...work.read.flatMap((entry) => inside.get(entry) ?? [])])],
@@ -225,7 +227,7 @@ const LONGEST_PATH = 32_767
 /** Read from the window or from the disk: what is not a place is none, and what is wrong in one is left out. */
 export function readOpenedPlace(raw: unknown): OpenedPlace | null {
   if (typeof raw !== 'object' || raw === null) return null
-  const { path, size, at, chapter, page, share, variant, pages, read, bookmarks, look } = raw as Record<string, unknown>
+  const { path, size, at, chapter, page, share, variant, pages, pairedFrom, read, bookmarks, look } = raw as Record<string, unknown>
   if (!isWord(path, LONGEST_PATH) || !/^(?:[a-z]:[\\/]|[\\/]{2}[^\\/])/i.test(path) || typeof at !== 'number' || !Number.isFinite(at) || !isWord(chapter) || !isCount(page, MOST_PAGES)) return null
   const { view, readingDirection, spreadOffset, workKind } = (typeof look === 'object' && look !== null ? look : {}) as Record<string, unknown>
   const [knownView, knownKind] = [readWorkView(view), readKnownKind(workKind)]
@@ -233,6 +235,7 @@ export function readOpenedPlace(raw: unknown): OpenedPlace | null {
     path, at, chapter, page,
     ...(typeof size === 'number' && Number.isSafeInteger(size) && size >= 0 ? { size } : {}),
     ...(isShare(share) ? { share } : {}), ...(isWord(variant) && variant ? { variant } : {}), ...(isCount(pages, MOST_PAGES) ? { pages } : {}),
+    ...pairFacts({ pairedFrom: (Array.isArray(pairedFrom) ? pairedFrom : []).filter((entry): entry is number => isCount(entry, MOST_PAGES)).slice(0, MOST_PAGES) }),
     read: (Array.isArray(read) ? read : []).filter((entry): entry is string => isWord(entry)).slice(0, MOST_CHAPTERS),
     bookmarks: (Array.isArray(bookmarks) ? bookmarks : []).slice(0, MOST_MARKS).flatMap((entry: Record<string, unknown> | null): OpenedMark[] =>
       (entry && isWord(entry.chapter) && isCount(entry.page, MOST_PAGES) ? [{ chapter: entry.chapter, page: entry.page, ...(isShare(entry.share) ? { share: entry.share } : {}) }] : [])),

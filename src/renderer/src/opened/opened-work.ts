@@ -3,6 +3,7 @@ import { keepChapterKeys } from '../../../shared/chapter-list'
 import { looseSource } from '../../../shared/loose-files'
 import { chaptersIn, noteOf, openedId, openedKey, recall, startAmong, type FoundFile, type GivenChapters, type GivenWork, type OpenedPlace, type OpenedWork } from '../../../shared/opened'
 import type { NextUp } from '../../../shared/next-up'
+import { pairFacts } from '../../../shared/page-facts'
 import type { Chapter, Progress, ScannedChapter, Series } from '../../../shared/types'
 
 /** The volumes of a work that is known count its chapters from the first one, and of single files that one is seldom there. */
@@ -21,8 +22,8 @@ export const toOpened = (given: GivenWork): OpenedWork => ({ ...recall(seriesOf(
 export function grown(work: OpenedWork, given: GivenWork): OpenedWork {
   const old = new Map(work.series.chapters.map((chapter) => [chapter.key, chapter]))
   const chapters = keepChapterKeys(work.series.chapters, given.scan.chapters, given.scan.rootPath).map((chapter: ScannedChapter): Chapter => {
-    const { pageCount, widePages } = old.get(chapter.key) ?? {}
-    return { ...chapter, ...(pageCount ? { pageCount } : {}), ...(widePages ? { widePages } : {}) }
+    const { pageCount, widePages, ...known } = old.get(chapter.key) ?? {}
+    return { ...chapter, ...(pageCount ? { pageCount } : {}), ...(widePages ? { widePages } : {}), ...pairFacts(known) }
   })
   const { view, readingDirection, spreadOffset, workKind } = work.series
   const next = recall(seriesOf(given, chapters), given.places)

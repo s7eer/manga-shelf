@@ -1,7 +1,10 @@
 import type { Chapter, ChapterKind, Series } from '../../../shared/types'
+import type { PageFacts } from '../../../shared/page-facts'
 import { isWide } from '../../../shared/spreads'
 import type { ChapterMeta } from '../state/library'
+import { isLight } from '../state/light'
 import { openDocument } from './documents'
+import { CHAPTERS_LIGHT, marginsTell, scanMargins, tellMargins } from './margin-scan'
 import { chapterSourceUrl, fetchPageList, imagePageSize, isImageSource } from './sources'
 import { pageRenderer } from './renderer'
 
@@ -17,13 +20,15 @@ interface ScanTarget {
 }
 
 interface ScanJob {
-  /** series id + chapter key + chapter file + every variant name/file. */
+  /** series id + chapter key + chapter file + every variant name/file; and MARGINS, when these are looked at. */
   id: string
   series: Series
   chapter: Chapter
   save: MetadataSave
   /** Generation the job was queued in; stale jobs stop after their current await. */
   generation: number
+  /** This chapter is read next. */
+  isNext?: true
 }
 
 /** How long to wait before asking the page renderer again whether it is busy. */
@@ -40,6 +45,11 @@ const FAILED_MS = 60_000
 let generation = 0
 let running = false
 const queue: ScanJob[] = []
+/** Looking at margins opens the pictures: that waits until all chapters are counted. */
+const marginQueue: ScanJob[] = []
+const MARGINS = '|margins'
+/** What was counted since the window opened, by address. */
+const counted = new Map<string, PageFacts>()
 const scheduled = new Map<string, ScanJob>()
 const completed = new Set<string>()
 /** When a chapter could not be read (damaged, locked, not there). */
@@ -123,6 +133,7 @@ async function scanTarget(job: ScanJob, target: ScanTarget): Promise<boolean> {
         await yieldToUi()
       }
       if (!isCurrent(job)) return false
+      counted.set(url, { pageCount, widePages })
       save(chapter.key, target.variant, { pageCount, widePages })
       return true
     } finally {
@@ -154,6 +165,7 @@ async function scanImageTarget(job: ScanJob, target: ScanTarget, url: string): P
     if (!isCurrent(job)) return false
     if (size && isWide(size.width, size.height)) widePages.push(page)
   }
+  counted.set(url, { pageCount, widePages })
   job.save(job.chapter.key, target.variant, { pageCount, widePages })
   return true
 }
@@ -184,23 +196,29 @@ function releaseJob(job: ScanJob): void {
 
 async function processQueue(): Promise<void> {
   try {
-    while (queue.length) {
-      const job = queue.shift()
+    while (queue.length || marginQueue.length) {
+      const counts = queue.length > 0
+      const job = (counts ? queue : marginQueue).shift()
       if (!job) break
       if (!isCurrent(job)) {
         releaseJob(job)
         continue
       }
       try {
-        await scanChapter(job)
+        if (counts) await scanChapter(job)
+        else {
+          await scanMargins({ ...job, isNext: job.isNext === true, counted, goesOn: () => waitUntilIdle(job) })
+          if (isCurrent(job)) completed.add(job.id)
+        }
       } finally {
         releaseJob(job)
       }
     }
   } finally {
+    tellMargins()
     running = false
     // A queue call may have arrived while the loop was winding down.
-    if (queue.length) start()
+    if (queue.length || marginQueue.length) start()
   }
 }
 
@@ -213,9 +231,10 @@ function start(): void {
 /**
  * Queue a volume's chapters for background metadata scanning. Cheap and
  * idempotent: already queued or fully scanned chapters are skipped, so views
- * can call this on every render/effect without doing extra work.
+ * can call this on every render/effect without doing extra work. `pairs`: the
+ * work is read two pages at a time, so it matters which of them lay side by side.
  */
-export function queueMetadataScan(series: Series, chapters: Chapter[], save: MetadataSave): void {
+export function queueMetadataScan(series: Series, chapters: Chapter[], save: MetadataSave, pairs = false): void {
   // A work read from a site has no files to look into.
   if (series.web) return
   let added = false
@@ -234,6 +253,17 @@ export function queueMetadataScan(series: Series, chapters: Chapter[], save: Met
     queue.push(job)
     added = true
   }
+  if (pairs) {
+    for (const [index, chapter] of (isLight() ? chapters.slice(0, CHAPTERS_LIGHT) : chapters).entries()) {
+      const isNext = index === 0 && !isLight()
+      const id = scanId(series, chapter) + MARGINS + (isNext ? ' of the next' : '')
+      if (chapter.kind === 'text' || (!isNext && !marginsTell(chapter)) || scheduled.has(id) || completed.has(id)) continue
+      const job: ScanJob = { id, series, chapter, save, generation, ...(isNext ? { isNext } : {}) }
+      scheduled.set(id, job)
+      marginQueue.push(job)
+      added = true
+    }
+  }
   if (added) start()
 }
 
@@ -251,5 +281,6 @@ export function scanAgain(seriesId: string): void {
 export function cancelMetadataScan(): void {
   generation++
   queue.length = 0
+  marginQueue.length = 0
   scheduled.clear()
 }

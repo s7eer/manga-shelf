@@ -43,6 +43,9 @@ export interface Variant {
   pageCount?: number
   /** 1-based page numbers that are wider than tall (pre-joined spreads). */
   widePages?: number[]
+  /** How its pages lay in the book, and where somebody shifted their pairs (see PageFacts). */
+  sides?: string
+  pairedFrom?: number[]
   /**
    * Absolute folder or file for editions stored outside the series root (the
    * "upscaled" edition). Absent = `file` is relative to the series rootPath.
@@ -75,6 +78,9 @@ export interface Chapter {
   variants: Variant[]
   pageCount?: number
   widePages?: number[]
+  /** As for a Variant. */
+  sides?: string
+  pairedFrom?: number[]
 }
 
 /** A folder of separately produced editions (for example a colour version). */

@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type { PageSays } from '../../../shared/page-sides'
 import { isWide } from '../../../shared/spreads'
+import { openSmall, saysOfBitmap } from '../pdf/page-sides'
 import type { PageSize } from '../pdf/renderer'
 import { hasBackend } from '../state/library'
 import { isLight } from '../state/light'
 import { prefersReducedMotion } from '../state/motion'
 import { webImageSrc } from '../state/sources'
 import { TALL } from '../translate/pages'
-import { imagesAhead } from './chapter-ahead'
+import { imagesAhead, sidesAhead, sizesAhead } from './chapter-ahead'
 import { leavePictures, wantPictures } from './picture-line'
 
 /** Pictures held here after the ones on screen. The rest of what is wanted waits on the disk, where it takes no memory. */
@@ -16,6 +18,8 @@ const HELD_AHEAD_LIGHT = 2
 const UNPACKED_AHEAD = 2
 /** Pages drawn for the turn after the ones on screen: the next two spreads. */
 const DRAWN_AHEAD = 4
+/** What is known of the pages here is waited for so long before the first ones are shown: it says which of them lie side by side. */
+const ASKED_MS = 300
 /** A turn waits this long for pictures that have begun to arrive: from then on the page itself shows how far they are. */
 const ARRIVING_MS = 700
 
@@ -37,6 +41,10 @@ interface Store {
   sizes: Map<number, PageSize>
   /** What the site says about pages that have not come yet. */
   stated: Map<number, PageSize>
+  /** What the margins of the pages say that were opened (shared/page-sides.ts). */
+  sides: Map<number, PageSays>
+  /** It was fetched ahead, with what is known of the size of its pages. */
+  isKnown: boolean
   /** The pictures held open: around the page being read, never the whole chapter. */
   loads: Map<number, Load>
   /** Told when a size becomes known. */
@@ -44,8 +52,12 @@ interface Store {
 }
 
 export interface WebPageSizes {
-  /** Bumped whenever a page's size becomes known. */
+  /** Bumped whenever a page's size becomes known, or what its margins say. */
   tick: number
+  /** What this computer knows of the pages is here: nothing has to be shown before. */
+  asked: boolean
+  /** What the margins say of the pages that were opened to be turned. */
+  sides: ReadonlyMap<number, PageSays>
   sizeOf(page: number): PageSize | undefined
   /** The size of every page as far as it is certain: what its picture says, or a site that tells its pages apart. */
   certain(): (PageSize | undefined)[]
@@ -92,8 +104,9 @@ let drawing: Promise<unknown> = Promise.resolve()
 /**
  * Draw a page ahead, one after another. A turning leaf is painted on the window's own thread, and painting it from the
  * site's picture (four million dots and more) would unpack that picture there first. Made this way, it is unpacked beside it.
+ * `see` gets it in any case; where no leaf turns, that is all it is drawn for, and it is small.
  */
-function drawAhead(load: Load): void {
+function drawAhead(load: Load, leaf: boolean, see: (picture: ImageBitmap) => void): void {
   if (load.asked) return
   load.asked = true
   // Only a page that is here gets into the line: one that never comes must not hold up the others.
@@ -101,9 +114,16 @@ function drawAhead(load: Load): void {
     if (!image || isLong(image)) return
     drawing = drawing.then(async () => {
       if (load.gone) return
+      if (!leaf) {
+        const small = await openSmall(webImageSrc(load.url))
+        if (small) see(small)
+        small?.close()
+        return
+      }
       const response = await fetch(webImageSrc(load.url))
       const height = Math.min(image.naturalHeight, Math.round(window.innerHeight * Math.min(2, window.devicePixelRatio || 1)))
       const drawn = await createImageBitmap(await response.blob(), { resizeHeight: height, resizeQuality: 'medium' })
+      see(drawn)
       if (load.gone) drawn.close()
       else load.drawn = drawn
     }).catch(() => { /* The leaf is painted from the picture itself. */ })
@@ -130,7 +150,8 @@ function letGo(load: Load): void {
  */
 export function useWebPageSizes(images: string[] | null, turns = true): WebPageSizes {
   const store = useMemo<Store>(() => {
-    const fresh: Store = { sizes: new Map(), stated: new Map(), loads: new Map(), waiting: new Set() }
+    const fresh: Store = { sizes: new Map(), stated: new Map(), sides: new Map(sidesAhead(images)), isKnown: !!sizesAhead(images), loads: new Map(), waiting: new Set() }
+    sizesAhead(images)?.forEach((size, index) => { if (size) (size.stated ? fresh.stated : fresh.sizes).set(index + 1, { width: size.width, height: size.height }) })
     for (const [page, image] of imagesAhead(images)) {
       // Let go of when this chapter was left before.
       if (!image.naturalWidth) continue
@@ -140,6 +161,7 @@ export function useWebPageSizes(images: string[] | null, turns = true): WebPageS
     return fresh
   }, [images])
   const [tick, setTick] = useState(0)
+  const [answered, setAnswered] = useState<string[] | null>(null)
   const frame = useRef(0)
 
   const bump = useCallback(() => {
@@ -169,6 +191,7 @@ export function useWebPageSizes(images: string[] | null, turns = true): WebPageS
   useEffect(() => {
     if (!images || !hasBackend()) return
     let gone = false
+    const patience = window.setTimeout(() => setAnswered(images), ASKED_MS)
     void window.mangaShelf.pictureSizes(images).then((known) => {
       if (gone) return
       known.forEach((size, index) => {
@@ -176,12 +199,12 @@ export function useWebPageSizes(images: string[] | null, turns = true): WebPageS
         else if (size) store.stated.set(index + 1, size)
       })
       bump()
-    }).catch(() => {})
+    }).catch(() => {}).then(() => { if (!gone) setAnswered(images) })
     const off = window.mangaShelf.onPictureSize(({ url, width, height }) => {
       const page = images.indexOf(url) + 1
       if (page) record(page, width, height)
     })
-    return () => { gone = true; off() }
+    return () => { gone = true; window.clearTimeout(patience); off() }
   }, [images, store, record, bump])
 
   const learn = useCallback((page: number, image: HTMLImageElement) => {
@@ -237,9 +260,14 @@ export function useWebPageSizes(images: string[] | null, turns = true): WebPageS
     held.forEach((page, index) => {
       const load = open(page)
       if (load && index < shown + UNPACKED_AHEAD) void unpack(load)
-      if (load && turns && index < shown + DRAWN_AHEAD && !prefersReducedMotion()) drawAhead(load)
+      if (load && turns && index < shown + DRAWN_AHEAD) drawAhead(load, !prefersReducedMotion(), (picture) => {
+        const says = store.sides.has(page) ? null : saysOfBitmap(picture)
+        if (!says) return
+        store.sides.set(page, says)
+        bump()
+      })
     })
-  }, [store, images, open, turns])
+  }, [store, images, open, turns, bump])
   const drawn = useCallback((page: number) => store.loads.get(page)?.drawn, [store])
 
   const sizeOf = useCallback((page: number) => store.sizes.get(page) ?? store.stated.get(page), [store])
@@ -261,5 +289,5 @@ export function useWebPageSizes(images: string[] | null, turns = true): WebPageS
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [certain, tick])
 
-  return { tick, sizeOf, certain, wide, learn, load, drawn, prefetch }
+  return { tick, asked: answered === images || store.isKnown || !hasBackend(), sides: store.sides, sizeOf, certain, wide, learn, load, drawn, prefetch }
 }

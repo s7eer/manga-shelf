@@ -573,7 +573,7 @@ export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { ser
         {splitMessage && <p className="micro" role="status" data-testid="volume-split-message">{splitMessage}</p>}
         {!series.chapters.some((chapter) => chapter.kind === 'text') && <fieldset className="settings-row">
           <legend className="sr-only">Reading options</legend>
-          <label className="check"><input type="checkbox" checked={offset} onChange={(e) => setOffset(e.target.checked)} /> Offset spreads by one</label>
+          <label className="check"><input type="checkbox" checked={offset} onChange={(e) => setOffset(e.target.checked)} /> Offset spreads in every chapter</label>
           <label className="check"><input type="checkbox" checked={direction === 'ltr'} onChange={(e) => setDirection(e.target.checked ? 'ltr' : 'rtl')} /> Left to right</label>
         </fieldset>}
         {!series.web && !novel && <fieldset className="edition-settings" data-testid="edition-settings">

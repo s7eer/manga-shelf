@@ -12,9 +12,10 @@ The newest version stands first. The installed app updates itself; the files of 
   chapter no longer loses your place.
 - **A calendar** says when the next chapter of your works comes, and reminds you if you like.
 - **Reading without a connection:** the next three chapters from a site are ready while you read, and downloads go on by themselves.
-- **Files open from the Explorer,** and stay off the shelf until you keep them.
-- **A finished translation can be saved as a file,** and a friend with the same chapter opens it without a plan. Translated novels start after a few
-  seconds.
+- **Two pages lie side by side as in the book.** The app sees it in the pages of each chapter. Where it is wrong, S shifts them by one, and the
+  chapter keeps it. A press on the left goes on and one on the right goes back, however large the pages are.
+- **Files open from the Explorer,** and stay off the shelf until you keep them. A finished translation is a file, too, and a friend with the same
+  chapter opens it without a plan. Translated novels start after a few seconds.
 - **One backup file** takes your works, places, covers and settings to a new PC, by hand or every week.
 
 ## 1.9.5 (24 December 2026)

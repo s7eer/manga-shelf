@@ -1,6 +1,7 @@
 import { isLight } from '../state/light'
 import { documentPool, setPageRendererIdleProbe } from './documents'
 import type { Dots, PagePiece } from './dots'
+import { saysOf, seenSides } from './page-sides'
 import { drawPdfPage, forgetScans } from './pdf-page'
 import { hasChanged, unfinishedFile } from './pictures'
 import { FALLBACK_SIZE, imagePageSize, imagePages, isImageSource, renderImagePage, setImageSourceEvictListener, type PageSize } from './sources'
@@ -202,6 +203,7 @@ class PageRenderer {
   forgetDocument(url: string): void {
     for (const key of [...this.cache.keys()]) if (key.startsWith(`${url}#`)) this.evict(key)
     sizeCache.delete(url)
+    seenSides.forget(url)
     forgetScans(url)
   }
 
@@ -285,6 +287,13 @@ class PageRenderer {
   }
 
   private async draw(url: string, pageNumber: number, dots: Dots, piece: PagePiece = { index: 0, of: 1 }, maxEdge = MAX_EDGE): Promise<HTMLCanvasElement> {
+    const canvas = await this.paint(url, pageNumber, dots, piece, maxEdge)
+    // A page that is there tells in passing on which side of the book it lay.
+    if (piece.of === 1 && !seenSides.of(url).has(pageNumber) && !unfinishedFile(canvas) && !canvas.dataset.unreadable) seenSides.note(url, pageNumber, saysOf(canvas))
+    return canvas
+  }
+
+  private async paint(url: string, pageNumber: number, dots: Dots, piece: PagePiece, maxEdge: number): Promise<HTMLCanvasElement> {
     if (isImageSource(url)) return renderImagePage(url, pageNumber, dots, { maxEdge, placeholderOnError: true, piece })
     // Leased for the whole render, so a background recycle cannot destroy this document mid-paint.
     return documentPool.withDocument(url, async (doc) => {

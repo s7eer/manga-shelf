@@ -11,7 +11,7 @@ export interface Group {
 }
 
 /** Every keyboard shortcut handled by the reader, in reading order. */
-function shortcutGroups(rtl: boolean, bookmarks: boolean, downwards: boolean): Group[] {
+function shortcutGroups(rtl: boolean, bookmarks: boolean, downwards: boolean, pairs: boolean): Group[] {
   const [on, back] = rtl ? ['←', '→'] : ['→', '←']
   const pages: Shortcut[] = downwards ? [
     { keys: ['↓', '↑'], label: 'Scroll while held' },
@@ -47,6 +47,7 @@ function shortcutGroups(rtl: boolean, bookmarks: boolean, downwards: boolean): G
       items: [
         { keys: ['+', '−'], label: 'Zoom in / out' },
         { keys: ['0'], label: 'Reset zoom' },
+        ...(pairs ? [{ keys: ['S'], label: 'Shift the pairs by one page' }] : []),
         { keys: ['F'], label: 'Fullscreen on / off' },
         ...(bookmarks ? [{ keys: ['B'], label: 'Bookmark this page' }] : []),
         { keys: ['E'], label: 'Enhance on / off (AI sharpening)' },
@@ -68,13 +69,15 @@ interface Props {
   footnote?: string
   /** The chapter is read downwards: the keys scroll instead of turning pages. */
   downwards?: boolean
+  /** Two pages lie side by side. */
+  pairs?: boolean
   onClose(): void
   /** Where focus goes when the dialog closes (the toolbar button, or the element used to open it). */
   returnFocus(): void
 }
 
 /** Accessible keyboard-shortcut sheet for the reader. */
-export function ShortcutHelp({ open, rtl, bookmarks = true, downwards = false, groups, footnote, onClose, returnFocus }: Props) {
+export function ShortcutHelp({ open, rtl, bookmarks = true, downwards = false, pairs = false, groups, footnote, onClose, returnFocus }: Props) {
   const ref = useRef<HTMLDialogElement>(null)
 
   useEffect(() => {
@@ -102,7 +105,7 @@ export function ShortcutHelp({ open, rtl, bookmarks = true, downwards = false, g
         <button type="button" className="icon-button" aria-label="Close keyboard shortcuts" onClick={() => ref.current?.close()}>&#215;</button>
       </div>
       <div className="shortcut-groups">
-        {(groups ?? shortcutGroups(rtl, bookmarks, downwards)).map((group) => (
+        {(groups ?? shortcutGroups(rtl, bookmarks, downwards, pairs)).map((group) => (
           <section className="shortcut-group" key={group.title} aria-labelledby={`reader-help-${group.title.replace(/\s+/g, '-').toLowerCase()}`}>
             <h3 className="shortcut-heading" id={`reader-help-${group.title.replace(/\s+/g, '-').toLowerCase()}`}>{group.title}</h3>
             <dl className="shortcut-list">
@@ -116,7 +119,7 @@ export function ShortcutHelp({ open, rtl, bookmarks = true, downwards = false, g
           </section>
         ))}
       </div>
-      <p className="shortcut-footnote">{footnote ?? `Mouse: the wheel ${downwards ? 'scrolls' : 'turns pages'}, Ctrl with the wheel zooms, a right click opens the menu.`}</p>
+      <p className="shortcut-footnote">{footnote ?? `Mouse: ${downwards ? 'the wheel scrolls' : `the ${rtl ? 'left' : 'right'} side goes on, the ${rtl ? 'right' : 'left'} side back, the wheel turns pages`}, Ctrl with the wheel zooms, a right click opens the menu.`}</p>
     </dialog>
   )
 }

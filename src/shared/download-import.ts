@@ -6,6 +6,7 @@
 import { FILE_ENDING } from './chapter-name'
 import { pathKey } from './chapter-list'
 import { matchDownloadSeries, samePath, takesDownloads, workKey, type DownloadChapter, type DownloadSeriesEvent } from './download-folders'
+import { pairFacts } from './page-facts'
 import { chapterOfName, inReadingOrder, parseDownloadChapterName, seriesTitleFromDownloadFile } from './scan-rules'
 import type { Bookmark, Chapter, Library, Series, Variant } from './types'
 import { folderNameOf, mergeVariantLists, variantSourcePath } from './variants'
@@ -97,7 +98,7 @@ export function placeDownloads(series: Pick<Series, 'title' | 'rootPath' | 'chap
     for (const variant of more) if (variant.absolutePath) known.add(pathKey(variant.absolutePath))
     const there = twinOf(item)
     if (there && gone.has(pathKey(variantSourcePath(series.rootPath, there.file, there.absolutePath)))) {
-      const { pageCount: _pages, widePages: _wide, ...known } = there
+      const { pageCount: _pages, widePages: _wide, sides: _sides, pairedFrom: _pairs, ...known } = there
       chapters.set(there.key, { ...known, file: item.name, kind: item.kind, absolutePath: item.path, variants: [...there.variants, ...more] })
       replaced++
       continue
@@ -145,7 +146,8 @@ const withKnown = (chapter: Chapter, was: Chapter): Chapter => ({
   ...chapter,
   variants: mergeVariantLists(chapter.variants, was.variants),
   ...(was.pageCount ? { pageCount: was.pageCount } : {}),
-  ...(was.widePages ? { widePages: was.widePages } : {})
+  ...(was.widePages ? { widePages: was.widePages } : {}),
+  ...pairFacts(was)
 })
 
 /**

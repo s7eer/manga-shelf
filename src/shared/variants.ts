@@ -1,3 +1,4 @@
+import { pairFacts } from './page-facts'
 import type { Chapter, Variant } from './types'
 
 /**
@@ -37,7 +38,9 @@ export function upscaledVariant(outputDir: string, pageCount?: number, widePages
 
 /** Add (or replace) the "Upscaled" edition of a chapter. */
 export function withUpscaledVariant(chapter: Chapter, outputDir: string, pageCount?: number, widePages?: number[]): Chapter {
-  const variant = upscaledVariant(outputDir, pageCount ?? chapter.pageCount, widePages ?? chapter.widePages)
+  const pages = pageCount ?? chapter.pageCount
+  // The same pages, only larger: they lie as in the chapter.
+  const variant = { ...upscaledVariant(outputDir, pages, widePages ?? chapter.widePages), ...(pages === chapter.pageCount ? pairFacts(chapter) : {}) }
   return { ...chapter, variants: [...chapter.variants.filter((item) => item.name !== UPSCALED_VARIANT_NAME), variant] }
 }
 

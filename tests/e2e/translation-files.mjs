@@ -358,7 +358,8 @@ part('files', async () => {
   await page.keyboard.press('n')
   await page.waitForFunction(() => document.querySelector('#reader-title').textContent === 'Chapter 3')
   await nap(800)
-  ok(await page.locator('#spread .page-translate[data-state=none]').count() === 2, 'the one with other pages has none')
+  const [without, open] = [await page.locator('#spread .page-translate[data-state=none]').count(), (await page.getAttribute('#spread', 'data-pages')).split(',').length]
+  ok(without === open, `the one with other pages has none (${without} of ${open} pages)`)
 
   await omar.open('Paper Moon!')
   ok(await until(async () => await omar.marks() === '1,2'), `the list marks them (${await omar.marks()})`)

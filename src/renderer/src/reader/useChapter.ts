@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { Chapter, Series } from '../../../shared/types'
-import { stillHolds } from '../../../shared/page-facts'
+import { pairFacts, stillHolds } from '../../../shared/page-facts'
 import { isWide } from '../../../shared/spreads'
 import { canGrow, chapterSourceUrl, friendlyMessage, hasOtherPages, imagePages, invalidateSource, isImageSource, openSource } from '../pdf/sources'
 import { getPageSize } from '../pdf/renderer'
@@ -15,6 +15,9 @@ export interface ChapterInfo {
   /** True once the chapter file itself opened; progress is never saved before this. */
   opened: boolean
 }
+
+/** The next double page tells how the pages before it lie (shared/spreads.ts). It is waited for so long before the first ones are shown. */
+const DOUBLE_PAGE_MS = 250
 
 /** Chapters that opened in this sitting, by source: one that scrolls in, or is gone back to, is there in the first frame. */
 const openedNow = new Map<string, ChapterInfo>()
@@ -51,7 +54,8 @@ export function chapterSource(series: Series, chapter: Chapter, variant: string 
   return {
     url: chapterSourceUrl(series.rootPath, meta.file, meta.kind, 'absolutePath' in meta ? meta.absolutePath : undefined),
     pageCount: meta.pageCount,
-    widePages: meta.widePages
+    widePages: meta.widePages,
+    ...pairFacts(meta)
   }
 }
 
@@ -59,7 +63,7 @@ export function chapterSource(series: Series, chapter: Chapter, variant: string 
  * Opens a chapter (PDF, CBZ/ZIP or image folder) and works out its page count and wide pages.
  * What the library knows of them makes this instant, and is compared with the file as soon as that has opened:
  * pages can have come or gone since they were counted. Otherwise the sizes of the pages up to
- * `firstPage` are read first so the reader can show them, and the rest
+ * the first double page behind `firstPage` are read first so the reader can show them as they lie, and the rest
  * follow in the background (then get cached in the library).
  */
 export function useChapterInfo(
@@ -118,14 +122,17 @@ export function useChapterInfo(
       saveMeta(chapter.key, variant, { pageCount })
       const wide = new Set<number>()
       const target = firstPage < 1 ? pageCount : Math.min(pageCount, firstPage + 1)
-      for (let page = 1; page <= target; page++) {
-        const size = await getPageSize(source.url, page)
+      const from = performance.now()
+      const isTold = (): boolean => performance.now() - from > DOUBLE_PAGE_MS || [...wide].some((page) => page >= firstPage)
+      let known = 0
+      while (known < target || (known < pageCount && !isTold())) {
+        const size = await getPageSize(source.url, ++known)
         if (cancelled) return
-        if (isWide(size.width, size.height)) wide.add(page)
+        if (isWide(size.width, size.height)) wide.add(known)
       }
-      setInfo({ url: source.url, pageCount, wide: new Set(wide), complete: target >= pageCount, opened: true })
+      setInfo({ url: source.url, pageCount, wide: new Set(wide), complete: known >= pageCount, opened: true })
       try {
-        for (let page = target + 1; page <= pageCount; page++) {
+        for (let page = known + 1; page <= pageCount; page++) {
           const size = await getPageSize(source.url, page)
           if (cancelled) return
           if (isWide(size.width, size.height)) wide.add(page)

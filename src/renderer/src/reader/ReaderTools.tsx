@@ -25,6 +25,8 @@ export interface ReaderToolsProps {
   onUseForAll?(): void
   onDirection(rtl: boolean): void
   onOffset(): void
+  /** Other pages lie side by side in this chapter, one further; and back. */
+  onShift(): void
   /** Editions of the chapter (library only); the group is hidden when empty. */
   variants?: string[]
   variant?: string | null
@@ -67,9 +69,13 @@ export function ReaderTools(props: ReaderToolsProps) {
           <button type="button" aria-pressed={!rtl} onClick={() => props.onDirection(false)}>Left to right</button>
         </Option>
       )}
-      {mode === 'spread' && (
-        <button type="button" className="reader-switch" role="switch" aria-checked={offset} onClick={props.onOffset}>Offset spreads by one<span aria-hidden="true" /></button>
-      )}
+      {mode === 'spread' && <>
+        <div className="reader-pairs">
+          <p>Pairs in this chapter</p>
+          <button type="button" className="reader-control small" id="shift-pairs" title="Shift by one page (S)" onClick={props.onShift}>Shift by one</button>
+        </div>
+        <button type="button" className="reader-switch" role="switch" aria-checked={offset} onClick={props.onOffset}>Offset spreads in every chapter<span aria-hidden="true" /></button>
+      </>}
       {props.children}
       {(props.more || props.onUseForAll) && (
         <div className="reader-more" id="reader-more">

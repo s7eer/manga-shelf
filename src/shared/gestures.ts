@@ -114,3 +114,19 @@ export function wheelTurns(strokes: Strokes, by: number, at: number): number {
   if (by && by % NOTCH === 0 && !strokes.runs(at)) return by / NOTCH
   return strokes.push(by, at) ?? 0
 }
+
+/** Whoever presses in the middle of the screen wants to go on: so far past it a press still does. */
+const PAST_THE_MIDDLE = 0.05
+
+/**
+ * What a press at `x` of a window `width` wide asks for: the next pages (1), the ones before (-1) or the controls. The side of
+ * the screen decides, on a page and beside it, so it is the same however large the pages of a chapter lie there. The mouse calls
+ * the controls at the edges of the window. With `middle` the middle third is theirs: for a finger, which has no such edge, and
+ * around a message, where a press may have missed its button.
+ */
+export function pressMeans(x: number, width: number, rtl: boolean, middle = false): 1 | -1 | 'controls' {
+  /** 0 at the side that goes back, 1 at the side that goes on. */
+  const along = rtl ? 1 - x / width : x / width
+  if (middle) return along > 2 / 3 ? 1 : along < 1 / 3 ? -1 : 'controls'
+  return along >= 0.5 - PAST_THE_MIDDLE ? 1 : -1
+}

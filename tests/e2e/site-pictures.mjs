@@ -222,6 +222,8 @@ ok(silent > 1000 && silent < 5000 * SLOW && pictures('chapter-8/3.png').length =
 const cameIn = () => new Set(pictures('chapter-8/').filter(({ end, dropped }) => end && !dropped).map(({ path }) => path)).size
 for (let turn = 0; turn < 60 && cameIn() < PAGES; turn++) await nap(100)
 ok(cameIn() === PAGES, `and the pages after it come in meanwhile (${cameIn()} of ${PAGES})`)
+// The site has sent the last one. It is still on its way to the app, which lets go of what has not come when the chapter is left.
+await nap(400)
 await leave()
 
 trouble.set('/scans/silver-alpha/chapter-3/1.png', { what: 'half' })
@@ -297,7 +299,7 @@ await openChapter(8)
 const again = await whole('1,2')
 await page.keyboard.press('ArrowLeft')
 await whole('3,4')
-ok(again !== null && !pictures('chapter-8/').length, `a chapter that was read opens without asking for its pictures (${again} ms)`)
+ok(again !== null && !pictures('chapter-8/').length, `a chapter that was read opens without asking for its pictures (${[`${again} ms`, ...pictures('chapter-8/').map(({ path }) => path)].join(', ')})`)
 await leave()
 await page.locator('.source-chapter', { hasText: 'Chapter 8' }).locator('[data-testid=source-download]').click()
 await page.waitForFunction(() => [...document.querySelectorAll('[data-testid=source-download]')].some((button) => /Saved|Retry/.test(button.textContent)), null, { timeout: 20000 })

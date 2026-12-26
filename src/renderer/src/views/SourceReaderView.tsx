@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
-import { buildSteps, stepCounter, stepIndexForPage, type Step } from '../../../shared/spreads'
+import { hasCutScans, stepCounter, stepIndexForPage, type Step } from '../../../shared/spreads'
+import { withSides } from '../../../shared/page-sides'
 import type { SourceChapter, SourceId } from '../../../shared/sources'
 import { bookmarkAt } from '../../../shared/bookmarks'
+import { pressMeans } from '../../../shared/gestures'
 import type { ReaderMode, Spot } from '../../../shared/types'
 import { partName } from '../library/work-facts'
 import { hasBackend, useLibrary, volumesOf } from '../state/library'
@@ -22,13 +24,14 @@ import { ReaderBar } from '../reader/ReaderBar'
 import { ReaderDock } from '../reader/ReaderDock'
 import { ReaderTools } from '../reader/ReaderTools'
 import { useChapterPages } from '../reader/useChapterPages'
-import { clickZone, isSecondClick, useReaderChrome } from '../reader/useReaderChrome'
+import { isBesidePages, isSecondClick, useReaderChrome } from '../reader/useReaderChrome'
 import { EndCard, endCardWords } from '../reader/EndCard'
 import { WebPageImage } from '../reader/WebPageImage'
 import { enhanceStore } from '../reader/enhance'
 import { useSwipe } from '../reader/useSwipe'
 import { useWheelTurn } from '../reader/useWheelTurn'
 import { usePageMenu } from '../reader/usePageMenu'
+import { usePairs } from '../reader/usePairs'
 import { useSpreadWindow } from '../reader/useSpreadWindow'
 import { useWaitingTurn } from '../reader/useWaitingTurn'
 import { useStripPlace } from '../reader/useStripPlace'
@@ -75,6 +78,9 @@ interface SourceReaderProps {
 
 /** A turn waits this long for the next pages' images, then turns anyway and lets them load in place. */
 const TURN_WAIT_MS = 4000
+/** What was seen of a chapter's pages is written down once it has been quiet for so long. */
+const KEEP_AFTER_MS = 1200
+const NOT_SHIFTED: readonly number[] = []
 
 /**
  * Read one chapter of a web source the way a library chapter is read: the same
@@ -163,28 +169,52 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, share, 
     if (unsure && images && !downwards) judge(sizes.certain())
   }, [unsure, images, downwards, judge, sizes])
 
-  const steps = useMemo<Step[]>(
-    () => (images ? buildSteps(pageCount, sizes.wide, { mode: mode === 'single' ? 'single' : 'spread', offset }) : []),
-    [images, pageCount, sizes.wide, mode, offset]
-  )
+  /* ---------- which pages lie side by side ---------- */
+  const saved = libraryChapter(series, currentChapter)
+  const seriesId = series?.id
+  const savedKey = saved?.key
+  /** What is kept with the chapter belongs to the pages it had then. */
+  const facts = saved && images && saved.pageCount === pageCount ? saved : undefined
+  const wide = useMemo(() => {
+    const certain = facts?.widePages?.length ? sizes.certain() : []
+    const kept = (facts?.widePages ?? []).filter((entry) => !certain[entry - 1])
+    return kept.length ? new Set([...sizes.wide, ...kept]) : sizes.wide
+    // sizes.tick: what is certain grows over time.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [facts?.widePages, sizes.wide, sizes.tick])
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- as above.
+  const sides = useMemo(() => (images ? withSides(facts?.sides, pageCount, sizes.sides) : undefined), [images, facts?.sides, pageCount, sizes.sides, sizes.tick])
+  const foldCut = useMemo(() => hasCutScans(series?.chapters ?? [], rtl), [series?.chapters, rtl])
+  const keepPairs = useCallback((pairedFrom: number[]) => { if (seriesId && savedKey) setChapterMeta(seriesId, savedKey, null, { pairedFrom }) }, [seriesId, savedKey, setChapterMeta])
+  const { steps, goBy, shift: shiftPairs } = usePairs({
+    chapter: chapterUrl, pageCount: images ? pageCount : 0, wide, page: Math.max(1, at), goTo: setPos, shown: sizes.asked,
+    kept: facts && (facts.pairedFrom ?? NOT_SHIFTED), keep: keepPairs, mode: mode === 'single' ? 'single' : 'spread', offset, rtl, sides, foldCut
+  })
   const stepIndex = images && steps.length ? (pos > pageCount ? steps.length - 1 : stepIndexForPage(steps, Math.max(1, pos))) : 0
   const step = steps[stepIndex]
   const currentPage = Math.min(Math.max(1, pageCount), Math.max(1, pos))
 
   /* ---------- the library: progress, read marks and bookmarks ---------- */
-  const saved = libraryChapter(series, currentChapter)
-  const opened = !!images && !error
+  const opened = !!images && sizes.asked && !error
   const details = work.details
   useEffect(() => {
     if (opened && details) saveWebWork(details, { readingDirection: storedPrefs.direction, spreadOffset: storedPrefs.offset })
   }, [opened, details, saveWebWork]) // eslint-disable-line react-hooks/exhaustive-deps
-  const seriesId = series?.id
-  const savedKey = saved?.key
   useEffect(() => {
     if (!seriesId || !savedKey || !opened) return
     markChapterSeen(seriesId, savedKey)
     setChapterMeta(seriesId, savedKey, null, { pageCount })
   }, [seriesId, savedKey, opened, pageCount, markChapterSeen, setChapterMeta])
+  // How its pages lie is known at once the next time, also when its pictures have to come from the site again.
+  useEffect(() => {
+    if (!seriesId || !savedKey || !facts || !sides || downwards) return
+    const timer = window.setTimeout(() => {
+      const widePages = sizes.certain().every(Boolean) ? [...sizes.wide].sort((a, b) => a - b) : undefined
+      setChapterMeta(seriesId, savedKey, null, { pageCount, widePages, ...(/[LR-]/.test(sides) ? { sides } : {}) })
+    }, KEEP_AFTER_MS)
+    return () => window.clearTimeout(timer)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [seriesId, savedKey, !facts, sides, sizes.tick, downwards, pageCount, setChapterMeta])
   // The highest page on screen; the end card counts as the last page.
   const reachedPage = downwards ? currentPage : step?.pages.length ? Math.max(...step.pages) : currentPage
   const finished = opened && !downwards && !!step && (step.end || step.pages.includes(pageCount))
@@ -350,7 +380,7 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, share, 
 
   const chrome = useReaderChrome(!!error || asksSomething(translation))
   const { hide: hideChrome, stay: keepChrome, setPanel } = chrome
-  const spreadWindow = useSpreadWindow({ viewport: viewportRef, layout: downwards ? null : layout, available, rtl, spread: `${chapterUrl}|${stepIndex}|${mode}` })
+  const spreadWindow = useSpreadWindow({ viewport: viewportRef, layout: downwards ? null : layout, available, rtl, spread: `${chapterUrl}|${step?.pages.join()}|${mode}` })
   const turn = useCallback(async (delta: 1 | -1, keepControls = false, atEnd = false) => {
     if (busy()) { keep((now) => void now.turn(delta, keepControls, atEnd)); return }
     if (!keepControls) hideChrome()
@@ -386,12 +416,13 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, share, 
           { layout: newLayout, overlayFor: translatedFor, canvasFor: (p) => enhancedFor(p) ?? sizes.drawn(p) ?? loaded.get(p), end: endCard }))
       }
       nextOpens()
+      goBy(steps)
       setPos(newPos)
       made = true
     } finally {
       wait.end(made)
     }
-  }, [busy, keep, startWaiting, error, images, downwards, begin, spreadWindow, stepIndex, steps, pageCount, goOn, openChapter, previous, sizes, layout, layoutFor, rtl, enhancedFor, translatedFor, imageFor, pageReader, hideChrome, keepChrome])
+  }, [busy, keep, startWaiting, error, images, downwards, begin, spreadWindow, stepIndex, steps, goBy, pageCount, goOn, openChapter, previous, sizes, layout, layoutFor, rtl, enhancedFor, translatedFor, imageFor, pageReader, hideChrome, keepChrome])
   /** Space and the wheel: the rest of a spread larger than the window first, then the next one. */
   const advance = useCallback((delta: 1 | -1) => {
     if (busy()) { keep((now) => now.advance(delta)); return }
@@ -411,6 +442,7 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, share, 
   }, [images, downwards, begin, spreadWindow, pageCount, step]) // eslint-disable-line react-hooks/exhaustive-deps
   /** Read downwards, the end of a chapter is the foot of its last page and not the top of it. */
   const goToEnd = () => goToPage(downwards ? -1 : Math.max(1, pageCount))
+  const shiftHere = () => { if (mode === 'spread') { setFlip(null); shiftPairs() } }
 
   const setZoom = (value: number) => {
     keepChrome()
@@ -442,7 +474,7 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, share, 
   useReaderKeys({
     rtl: onLeft, fullscreen,
     turn: (delta) => void turn(delta), busy, advance, scroll: downwards ? { hold: (delta) => strip.current?.hold(delta), release: () => strip.current?.release() } : spreadWindow,
-    goChapter: (delta) => { const target = delta > 0 ? next : previous; if (target && error && delta > 0) goOn(delta); else if (target) openChapter(target.url); else if (chapters) showNotice(delta < 0 ? 'This is the first chapter.' : beforeLock ? 'The next chapter is locked on its site.' : 'This is the newest chapter.') }, toggleChapters: () => { if (chapters) toggleChapters(!chaptersOpen) }, togglePages, wayBack, goToPage, goToEnd, zoomBy, resetZoom, toggleFullscreen, setFullscreen,
+    goChapter: (delta) => { const target = delta > 0 ? next : previous; if (target && error && delta > 0) goOn(delta); else if (target) openChapter(target.url); else if (chapters) showNotice(delta < 0 ? 'This is the first chapter.' : beforeLock ? 'The next chapter is locked on its site.' : 'This is the newest chapter.') }, toggleChapters: () => { if (chapters) toggleChapters(!chaptersOpen) }, togglePages, shiftPairs: shiftHere, wayBack, goToPage, goToEnd, zoomBy, resetZoom, toggleFullscreen, setFullscreen,
     toggleEnhance: enhance.toggle, toggleTranslation: translation.press, toggleBookmark: toggleCurrentBookmark, openHelp,
     closeOpen: () => {
       if (chrome.panel) setPanel(null)
@@ -496,7 +528,7 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, share, 
   // The site's title adds something only when it is more than the chapter number.
   const siteTitle = currentChapter && chapterName(currentChapter, label)
   const hint = downwards ? 'Read downwards · Space goes on · Shift and Space go back' : rtl ? 'Read right to left · ← next · → previous' : 'Read left to right → next · ← previous'
-  const counter = error ? 'Could not open this chapter' : !images || !step ? 'Loading…'
+  const counter = error ? 'Could not open this chapter' : !images || !sizes.asked || !step ? 'Loading…'
     : asStrip ? <StripPercent through={through} chapter={label} />
     : downwards ? `Page ${currentPage} of ${pageCount}`
     : stepCounter(step, pageCount)
@@ -508,12 +540,13 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, share, 
     if (value !== 'vertical') place.keep()
     changeView({ mode: value })
   }
-  /** Outer thirds turn, the middle shows or hides the controls. Keyboard clicks have no place: they follow the page's side. */
+  /** What is open over the page is put away first. Keyboard clicks have no place: they follow the page's side. */
   const onPageClick = (event: MouseEvent<HTMLElement>, side?: 'left' | 'right') => {
     if (isSecondClick(event)) return
-    const zone = event.detail === 0 && side ? side : clickZone(event.clientX, window.innerWidth)
-    if (zone === 'middle' || downwards) chrome.toggle()
-    else void turn((zone === 'left') === rtl ? 1 : -1)
+    const means = event.detail === 0 && side ? ((side === 'left') === rtl ? 1 : -1)
+      : pressMeans(event.clientX, window.innerWidth, rtl, (event.nativeEvent as PointerEvent).pointerType === 'touch' || !!error)
+    if (downwards || chrome.panel || means === 'controls') chrome.toggle()
+    else void turn(means)
   }
 
   const picture = (chapter: string, p: number, imageUrl: string, learn: (page: number, image: HTMLImageElement) => void) => (
@@ -566,7 +599,7 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, share, 
       <div
         className={`reader-viewport source-reader-stage mode-${mode}`}
         ref={viewportRef}
-        onClick={(event) => { if (event.target === event.currentTarget || (downwards && !(event.target as Element).closest('button'))) onPageClick(event) }}
+        onClick={(event) => { if (isBesidePages(event) || (downwards && !(event.target as Element).closest('button'))) onPageClick(event) }}
         style={{ touchAction: !downwards && layout && layout.width <= available.width ? 'pan-y pinch-zoom' : undefined }}
         role="group"
         aria-label={downwards ? 'Manga pages' : 'Manga spread'}
@@ -601,7 +634,7 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, share, 
           />
         )}
         {!error && !downwards && (
-          images && layout && step ? (
+          images && sizes.asked && layout && step ? (
             <div className="reader-stage" id="spread" style={stageStyle(layout)} data-pages={step.pages.join(',')}>
               {layout.boxes.map((box, index) => {
                 const count = layout.boxes.length
@@ -649,13 +682,13 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, share, 
           open={chrome.panel === 'view'} view={{ ...view, stripWidth: Math.min(view.stripWidth, available.width) }} zoom={zoom} rtl={rtl} offset={offset}
           onFit={(value) => changeView({ fit: value })} onZoom={zoomBy} onZoomReset={resetZoom} onStrip={(value) => changeView({ strip: value, mode })}
           onUseForAll={likeAll || asStrip ? undefined : () => { setReaderPrefs({ mode, fit, zoom: view.zoom }); showNotice('Other works open like this now.') }}
-          onDirection={(value) => setWorkPrefs({ direction: value ? 'rtl' : 'ltr' })} onOffset={() => setWorkPrefs({ offset: !offset })}
+          onDirection={(value) => setWorkPrefs({ direction: value ? 'rtl' : 'ltr' })} onOffset={() => setWorkPrefs({ offset: !offset })} onShift={shiftHere}
           more={<>{translation.donePages > 0 && !translation.working && <button type="button" className="reader-control small" id="translate-again" onClick={() => { setPanel(null); translation.again() }} title="Throws this chapter's translation away and makes a new one.">Translate this chapter again</button>}<SitePlates series={series} details={work.details} chapterUrl={chapterUrl} reader={error ? null : pageReader} translation={translation} /><a className="reader-control small" id="source-reader-open-site" href={chapterUrl} target="_blank" rel="noreferrer">Open this chapter on the site</a></>}
         />
       </ReaderDock>
 
       {menu}
-      <ShortcutHelp open={helpOpen} rtl={onLeft} downwards={downwards} onClose={hideHelp} returnFocus={restoreHelpFocus} />
+      <ShortcutHelp open={helpOpen} rtl={onLeft} downwards={downwards} pairs={mode === 'spread'} onClose={hideHelp} returnFocus={restoreHelpFocus} />
     </div>
   )
 }

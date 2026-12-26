@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { isNovel } from '../../../shared/kinds'
+import { isNovel, readsAsStrip } from '../../../shared/kinds'
 import { isOfText } from '../../../shared/novel'
 import { inSentence, nextUp, nextUpWords, pageWords, type NextUp } from '../../../shared/next-up'
 import { chapterRangeLabel, isVolumeFile, type Volume } from '../../../shared/volumes'
@@ -7,6 +7,7 @@ import type { Series } from '../../../shared/types'
 import { UPSCALED_VARIANT_NAME } from '../../../shared/variants'
 import { wayBack } from '../../../shared/way-back'
 import { lookupTitle } from '../../../shared/web-series'
+import { pageView } from '../../../shared/work-view'
 import { presentError } from '../../../shared/errors'
 import { clamp } from '../home/day-page'
 import { useMarking } from '../library/chapter-marks'
@@ -108,11 +109,15 @@ function SeriesPage({ series, volumeNumber, nextThen }: { series: Series; volume
   const mark = useMarking(series.id)
   /** A novel scanned as pictures is read like any other book of pages, but nothing made for manga is offered for it. */
   const novel = isNovel(series)
+  const inSpreads = pageView(series.view, library.readerPrefs, readsAsStrip(series)).mode === 'spread'
 
   // Fill in page counts and wide pages for this volume in the background (deduped, pauses while pages render).
   useEffect(() => {
-    if (volume) queueMetadataScan(series, volume.chapters, (chapterKey, variant, meta) => setChapterMeta(series.id, chapterKey, variant, meta))
-  }, [series, volume?.number, setChapterMeta]) // eslint-disable-line react-hooks/exhaustive-deps
+    if (!volume) return
+    // The chapter that is read next is wanted first.
+    const at = Math.max(0, next ? volume.chapters.indexOf(next.chapter) : 0)
+    queueMetadataScan(series, [...volume.chapters.slice(at), ...volume.chapters.slice(0, at)], (chapterKey, variant, meta) => setChapterMeta(series.id, chapterKey, variant, meta), inSpreads)
+  }, [series, volume?.number, inSpreads, setChapterMeta]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // A work read from a site: see whether it has new chapters, and what its site says of it where AniList says nothing.
   const own = novel ? undefined : series.anilist, { story, waits } = useSiteStory(series, !own?.description)

@@ -29,6 +29,24 @@ Everything here only reads. The folders of manga and books are never written to.
 - **The shelf unpacks nothing.** `listPages(…, quietly)` counts pages by their names, and a cover asks for `manga://zip/…/0?alone`: that page only
   (59 ms instead of 0.9 s and 144 MB for a volume of 120 pages). A whole archive is unpacked when somebody reads, enlarges or translates it.
 
+## Which pages lie side by side (`shared/spreads.ts`, `shared/page-sides.ts`)
+A chapter often begins on the left page of the book. Pairs that are counted from page 1 then put the wrong pages together: drawings run into each other in the middle, and the white of the fold is outside.
+1. **A double page in one picture tells.** The single pages before it count back from it, and so do those between two of them, so a page that was put in only disturbs its own row. What is left over is the first
+   page of the row.
+2. **The margins tell.** Towards the fold the paper stays plain, be it white, grey or black, and drawings run off the outer edge: a page that is plain along its left edge alone lay on the right. `pairsIn` looks for the
+   pairs in which the fewest pages lie on the wrong side, and what it takes to let a page stand alone is weighed against that. So the margins tell where there is no double page, find a page that was put in or is missing, and overrule a wide
+   picture that a group put at the beginning or the end.
+3. Where neither says anything the pairs are counted from page 1.
+- **Margins that lead astray count for nothing.** Some scans have lost the paper towards the fold, and all their margins say the opposite. The rows around the double pages show it (`foldSays`), also for the chapters of the work
+  that have none (`hasCutScans`). And a double page that lies in two files, with a margin around it, looks like two pages of different leaves: where only such couples speak, they are not believed.
+- **What somebody chose goes first.** S, or the button in "Page view", shifts the pairs between the double pages around the open page. A second time they lie as before. The offset for every chapter of a work lets page 1
+  stand alone in each of them.
+- **Kept with the chapter** (`shared/page-facts.ts`): `sides`, one letter for each page, and `pairedFrom`. Both belong to the file and are gone when it has another number of pages.
+- **Nothing moves while somebody reads** (`reader/usePairs.ts`). More can become known at any time, a double page further on or the margin of a page. The pages on the screen stay together until they are turned.
+- **Pages tell their side when they are drawn** (`pdf/page-sides.ts`). The others are looked at small, while nothing else is drawn: those of the open chapter (`reader/useFileSides.ts`), then the next chapter, and the
+  chapters of the volume that have no double page (`pdf/margin-scan.ts`). No page is opened for this before the first ones are on the screen. Where nothing is known, these are drawn first and then shown.
+- **From a site** the pages tell it that are drawn ahead for the turning leaf, and the first ones of the next chapter (`reader/chapter-ahead.ts`). The site is asked for nothing more than before.
+
 ## Names (`shared/chapter-name.ts`)
 One reader for files, folders and lists: number, season, volume, part, special. `tests/fixtures/chapter-names.ts` holds more than 330 real names; add one there when a
 name is misread. `parseChapterEntries` makes chapters of a folder: a second "Chapter 5" or an "Extra" is a chapter under its own name, nothing is dropped.
@@ -151,4 +169,4 @@ at a work again goes through `state/scan-work.ts`, which knows the difference (`
 
 Tests: `tests/archives`, `chapter-*`, `many-series`, `novel-files`, `add-files`, `folder-deleted`, `folder-changes`, `watched-folders`, `more-folders`, `page-facts`, `page-files`, `moved-work`, `found-again`,
 `tests/e2e/more-files.mjs`, which makes its own files (`tests/fixtures/archives.ts`, `books.ts`), `tests/e2e/folder-life.mjs` for what changes on the disk, `tests/e2e/moved-works.mjs` for what was moved,
-and `tests/e2e/reader-pages.mjs` for damaged files.
+`tests/e2e/reader-pages.mjs` for damaged files, and `page-pairs`, `pairs-kept` and `tests/e2e/page-pairs.mjs` for pages side by side.

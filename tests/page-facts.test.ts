@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { stillHolds, withFacts } from '../src/shared/page-facts'
+import { pairFacts, stillHolds, withFacts } from '../src/shared/page-facts'
 import type { Chapter } from '../src/shared/types'
 
 const chapter = (more: Partial<Chapter>): Chapter => ({ key: '4', number: 4, label: 'Chapter 4', file: 'Chapter 4', kind: 'images', variants: [], ...more })
@@ -44,5 +44,18 @@ describe('keeping what was counted', () => {
     expect(now.pageCount).toBe(20)
     expect('widePages' in now).toBe(false)
     expect(withFacts(chapter({ pageCount: 4, widePages: [2] }), { pageCount: 20, widePages: [7] })).toMatchObject({ pageCount: 20, widePages: [7] })
+  })
+  it('how the pages lie goes along with them, and is gone with them', () => {
+    const known = withFacts(chapter({ pageCount: 4, widePages: [] }), { sides: 'LRL-', pairedFrom: [1] })
+    expect(known).toMatchObject({ pageCount: 4, widePages: [], sides: 'LRL-', pairedFrom: [1] })
+    expect(withFacts(known, { pageCount: 4, sides: 'LRL-' })).toBe(known)
+    expect(withFacts(known, { widePages: [2] })).toMatchObject({ widePages: [2], sides: 'LRL-', pairedFrom: [1] })
+    const back = withFacts(known, { pairedFrom: [] })
+    expect('pairedFrom' in back).toBe(false)
+    expect(back.sides).toBe('LRL-')
+    expect(withFacts(back, { pairedFrom: [] })).toBe(back)
+    const other = withFacts(known, { pageCount: 5 })
+    expect(['widePages', 'sides', 'pairedFrom'].filter((name) => name in other)).toEqual([])
+    expect(pairFacts({ pageCount: 4, sides: '', pairedFrom: [] })).toEqual({})
   })
 })

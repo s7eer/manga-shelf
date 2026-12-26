@@ -33,7 +33,7 @@ Windows 11 blocks the app without that choice. This page is the only place where
   a site that is missing can be added by its address.
 - **A shelf** for every work, with volumes, covers and the place where you stopped. One backup file takes these to a new PC, and the app can save
   one every week.
-- **The reader:** two pages, one page or scrolling, with zoom, bookmarks and keys. A manhwa opens as one long strip by itself.
+- **The reader:** two pages as they lie in the book, one page or scrolling, with zoom, bookmarks and keys. A manhwa opens as one long strip by itself.
 - **Novels** scroll as text, with four papers, search and bookmarks, and Windows can read them aloud.
 - **A calendar** says when the next chapter comes, and reminds you if you like.
 - **Translation into Arabic:** a chapter of a manga or novel, with a paid plan of your own for Claude (through
@@ -100,7 +100,7 @@ The works in the pictures above are made up; `tests/e2e/made-up-works.mjs` draws
 - **ملفاتك:** مجلدات صور وPDF وCBZ وCBR وCB7 وCBT وZIP وRAR و7Z، والروايات EPUB وTXT. يقرؤها التطبيق فقط ولا يغيّرها. ويُفتح الملف أيضًا من مستكشف ويندوز بخيار "Open with"، ولا يدخل الرف إلا إذا أردت أن تحتفظ به.
 - **مواقع عربية وإنجليزية:** صفحة واحدة تعرض جديد المواقع كلها، كل عمل مرة واحدة، وتختار النوع واللغة والمواقع. وبحث واحد يجد العمل في كل المواقع ويقول أي الفصول في كل موقع. تقرأ هناك أو تحمّل. وفصول ما تتابعه تأتي أولًا، وتضيف موقعًا ناقصًا بعنوانه.
 - **رف** لكل عمل، فيه المجلدات والأغلفة والمكان الذي توقفت عنده. وملف واحد للنسخ الاحتياطي ينقلها إلى جهاز جديد، ويستطيع التطبيق أن يحفظ واحدًا كل أسبوع.
-- **القارئ:** صفحتان أو صفحة واحدة أو تمرير، مع تكبير وعلامات واختصارات للوحة المفاتيح. والمانهوا تُفتح من نفسها شريطًا واحدًا طويلًا.
+- **القارئ:** صفحتان كما هما في الكتاب، أو صفحة واحدة، أو تمرير، مع تكبير وعلامات واختصارات للوحة المفاتيح. والمانهوا تُفتح من نفسها شريطًا واحدًا طويلًا.
 - **الروايات** تُقرأ نصًا بالتمرير، بأربعة ألوان للورق وبحث وعلامات، ويستطيع ويندوز أن يقرأها لك بصوت مسموع.
 - **تقويم** يقول متى يأتي الفصل القادم، ويذكّرك إن أردت.
 - **الترجمة إلى العربية:** فصل من مانجا أو رواية، باشتراكك المدفوع في Claude (عن طريق [Claude Code](https://code.claude.com/docs/en/setup)) أو في ChatGPT، بخطة Plus أو أعلى (عن طريق [Codex](https://github.com/openai/codex#quickstart)). تختار أسلوب المانجا، من الفصحى إلى اللهجة السعودية، وتختار خطها. أما الروايات فبالفصحى دائمًا. تذهب الصفحات إلى من اخترته عن طريق حسابك، وتُحسب من استخدامك. ويمكن حفظ الترجمة الجاهزة في ملف، لصديق عنده الفصل نفسه.

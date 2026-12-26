@@ -34,7 +34,7 @@ export interface ReaderChrome {
 /**
  * When the reader's controls show. They leave as soon as a page is turned or a
  * strip is scrolled down, and come back when it is scrolled up, when the mouse
- * nears the top or bottom edge, on a click in the middle of the page, or with the
+ * nears the top or bottom edge, on a tap in the middle of the screen, or with the
  * keyboard (Tab, through :focus-visible in CSS). A panel that is open, and what is
  * `pinned` (an error, a question about translating), keep them on screen.
  */
@@ -92,7 +92,6 @@ export function useReaderChrome(pinned: boolean): ReaderChrome {
 /** Many people click everything twice, and mean one page. Whoever clicks quickly from page to page loses only the second click. */
 export const isSecondClick = (event: { detail: number }): boolean => event.detail === 2
 
-/** What a click on the page means: its outer thirds turn, the middle one shows or hides the controls. */
-export function clickZone(clientX: number, width: number): 'left' | 'middle' | 'right' {
-  return clientX < width / 3 ? 'left' : clientX > (width * 2) / 3 ? 'right' : 'middle'
-}
+/** Did a press hit the space around the pages? Beside them, above a shorter one, not the message of an error. */
+export const isBesidePages = ({ target, currentTarget }: { target: EventTarget; currentTarget: EventTarget }): boolean =>
+  target === currentTarget || (target as Element).id === 'spread'

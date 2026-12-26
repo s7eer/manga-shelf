@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import type { Bookmark, Chapter, Library, LibraryRecoveryInfo, Progress, ReaderPrefs, ReadingDirection, ScanResult, Series, Variant } from '../../../shared/types'
 import { emptyLibrary } from '../../../shared/types'
 import { isOngoing, withSyncChoice, type AniListCover, type AniListMetadata, type AniListProgressInput } from '../../../shared/anilist'
-import { withFacts, type PageFacts } from '../../../shared/page-facts'
+import { pairFacts, withFacts, type PageFacts } from '../../../shared/page-facts'
 import { rememberAway } from '../../../shared/away-chapters'
 import { bookmarkAt } from '../../../shared/bookmarks'
 import type { FollowedWork, SavedChapter, SourceDownloadJobState } from '../../../shared/sources'
@@ -252,8 +252,8 @@ const withoutPlaces = (series: Series, has: (chapter: Chapter) => boolean): Seri
 /** Merge a fresh scan with cached page metadata, matching by file name (or external path). */
 function mergeChapters(old: Chapter[], found: ScanResult, options: RescanOptions = {}): Chapter[] {
   const scan = { ...found, chapters: keepChapterKeys(old, withoutEditions(old, found.chapters, found.rootPath), found.rootPath) }
-  const byFile = new Map<string, { pageCount?: number; widePages?: number[] }>()
-  const byExternal = new Map<string, { pageCount?: number; widePages?: number[] }>()
+  const byFile = new Map<string, PageFacts>()
+  const byExternal = new Map<string, PageFacts>()
   /** The chapter itself: by its file, or by its number when the file was renamed. */
   const chapterByFile = new Map(old.map((chapter) => [chapter.file, chapter]))
   const chapterByKey = new Map(old.map((chapter) => [chapter.key, chapter]))
@@ -267,20 +267,21 @@ function mergeChapters(old: Chapter[], found: ScanResult, options: RescanOptions
   const { changed = [] } = options
   const others = new Set(changed === 'all' ? [] : changed.map((name) => (/^(?:[a-z]:|\\\\)/i.test(name) ? name : variantSourcePath(scan.rootPath, name)).toLowerCase()))
   /** What was counted. Without its wide pages a chapter counts as not looked through, and its number of pages stands until it is. */
-  const factsOf = ({ file, absolutePath }: Pick<Variant, 'file' | 'absolutePath'>, known: PageFacts | undefined): PageFacts => ({
-    pageCount: known?.pageCount,
-    widePages: changed === 'all' || others.has(variantSourcePath(scan.rootPath, file, absolutePath).toLowerCase()) ? undefined : known?.widePages
-  })
+  const factsOf = ({ file, absolutePath }: Pick<Variant, 'file' | 'absolutePath'>, known: PageFacts = {}): PageFacts => {
+    const isOther = changed === 'all' || others.has(variantSourcePath(scan.rootPath, file, absolutePath).toLowerCase())
+    return { pageCount: known.pageCount, widePages: isOther ? undefined : known.widePages, ...(isOther ? {} : pairFacts(known)) }
+  }
   const drop = new Set((options.dropVariantNames ?? []).map((name) => name.trim().toLowerCase()).filter(Boolean))
   const scannedFiles = new Set(scan.chapters.map((chapter) => chapter.file))
   const merged = scan.chapters.map((chapter) => {
     const cached = byFile.get(chapter.file)
     const variants = chapter.variants.map((variant): Variant => {
-      const { pageCount, widePages } = factsOf(variant, variant.absolutePath ? byExternal.get(variant.absolutePath.toLowerCase()) : byFile.get(variant.file))
+      const { pageCount, widePages, ...pairs } = factsOf(variant, variant.absolutePath ? byExternal.get(variant.absolutePath.toLowerCase()) : byFile.get(variant.file))
       return {
         ...variant,
         ...(pageCount !== undefined ? { pageCount } : {}),
-        ...(widePages !== undefined ? { widePages } : {})
+        ...(widePages !== undefined ? { widePages } : {}),
+        ...pairs
       }
     })
     // Editions outside the series root (upscaled chapters, configured edition folders)

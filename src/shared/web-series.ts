@@ -2,6 +2,7 @@ import { orderChapters, orderOf, seasonOf, unlocked, wordsOf, type OrderedChapte
 import { believable } from './last-read'
 import { latinPart, searchWords } from './names-online'
 import { bareTitle } from './online'
+import { pairFacts } from './page-facts'
 import type { SavedChapter, SavedWorkChapter, SourceChapter, SourceId, SourceMangaDetails } from './sources'
 import { strayNumbers } from './stray-numbers'
 import type { Chapter, Progress, Series } from './types'
@@ -70,6 +71,7 @@ const keepKnown = (chapter: Chapter, known: Chapter | undefined): Chapter => (!k
   variants: known.variants,
   ...(known.pageCount ? { pageCount: known.pageCount } : {}),
   ...(known.widePages ? { widePages: known.widePages } : {}),
+  ...(known.file === chapter.file ? pairFacts(known) : {}),
   // Saved on disk: the same address, so the same pages.
   ...(known.absolutePath && known.file === chapter.file ? { absolutePath: known.absolutePath, kind: known.kind } : {}),
   ...(known.kept && known.file === chapter.file ? { kept: true as const } : {})

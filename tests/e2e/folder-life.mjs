@@ -39,7 +39,7 @@ function work(id, title, count, { pages = 6, hue = 'red', shape, folder, ...more
   const rootPath = folder ?? join(WORKS, id)
   mkdirSync(rootPath, { recursive: true })
   for (const n of range(1, count)) writeFileSync(join(rootPath, `Chapter ${n}.cbz`), cbz(pages, hue, shape))
-  const chapters = range(1, count).map((n) => ({ key: String(n), number: n, label: `Chapter ${n}`, file: `Chapter ${n}.cbz`, kind: 'zip', pageCount: pages, widePages: [], variants: [] }))
+  const chapters = range(1, count).map((n) => ({ key: String(n), number: n, label: `Chapter ${n}`, file: `Chapter ${n}.cbz`, kind: 'zip', pageCount: pages, widePages: [], sides: '-'.repeat(pages), variants: [] }))
   return { id, title, rootPath, volumeMap: null, spreadOffset: false, readingDirection: 'rtl', chapters, addedAt: Date.now() - 30 * 86_400_000, ...more }
 }
 const place = (chapterKey, page, hoursAgo = 1, more = {}) => ({ chapterKey: String(chapterKey), page, variant: null, updatedAt: Date.now() - hoursAgo * 3_600_000, ...more })

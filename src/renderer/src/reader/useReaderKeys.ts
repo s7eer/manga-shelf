@@ -27,6 +27,8 @@ export interface ReaderKeyActions {
   toggleChapters(): void
   /** G: all pages of the chapter, small. */
   togglePages(): void
+  /** S: other pages lie side by side in this chapter, one further. */
+  shiftPairs(): void
   /** Backspace: to where reading stopped, while something else is on the screen. */
   wayBack(): void
   /** Up and Down while they are held: a strip, or a page that is taller than the window. */
@@ -42,7 +44,7 @@ export interface ReaderKeyActions {
 /**
  * The reader's keyboard shortcuts (listed in ShortcutHelp): Left and Right follow the
  * reading direction, Up and Down scroll while held, PageUp/PageDown/Space go on, Home/End jump,
- * N, P and C other chapters, G all pages of this one, Backspace back to where reading stopped, F fullscreen, B bookmark,
+ * N, P and C other chapters, G all pages of this one, S other pairs in it, Backspace back to where reading stopped, F fullscreen, B bookmark,
  * E enhance, T translate, +/-/0 zoom (with or without Ctrl), ? help, Esc closes what is open over the page, then leaves fullscreen, then the reader.
  * Ignored while a dialog is open or a text field has focus.
  */
@@ -93,6 +95,7 @@ export function useReaderKeys(actions: ReaderKeyActions): void {
         case 'p': case 'P': return once(() => a.goChapter(-1))
         case 'c': case 'C': return once(a.toggleChapters)
         case 'g': case 'G': return once(a.togglePages)
+        case 's': case 'S': return once(a.shiftPairs)
         case 'Backspace': return once(a.wayBack)
         case 'e': case 'E': return once(a.toggleEnhance)
         case 't': case 'T': return once(a.toggleTranslation)

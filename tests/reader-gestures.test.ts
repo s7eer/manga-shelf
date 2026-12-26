@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { clampZoom, Strokes, swipeDelta, wheelTurns, wheelZoom } from '../src/shared/gestures'
+import { clampZoom, pressMeans, Strokes, swipeDelta, wheelTurns, wheelZoom } from '../src/shared/gestures'
 
 describe('swipeDelta', () => {
   it('ignores short or mostly vertical movements', () => {
@@ -15,6 +15,27 @@ describe('swipeDelta', () => {
   it('left-to-right mirrors the direction', () => {
     expect(swipeDelta(80, 5, false)).toBe(-1)
     expect(swipeDelta(-80, 5, false)).toBe(1)
+  })
+})
+
+describe('pressMeans', () => {
+  it('goes by the side of the screen, all the way to the middle', () => {
+    for (const x of [0, 40, 640, 700, 959]) expect(pressMeans(x, 1920, true)).toBe(1)
+    for (const x of [1100, 1200, 1280, 1919]) expect(pressMeans(x, 1920, true)).toBe(-1)
+  })
+  it('goes on for a press in the middle and a little past it', () => {
+    expect(pressMeans(960, 1920, true)).toBe(1)
+    expect(pressMeans(1050, 1920, true)).toBe(1)
+    expect(pressMeans(960, 1920, false)).toBe(1)
+    expect(pressMeans(870, 1920, false)).toBe(1)
+  })
+  it('is the other way round where one reads left to right', () => {
+    expect(pressMeans(1900, 1920, false)).toBe(1)
+    expect(pressMeans(20, 1920, false)).toBe(-1)
+  })
+  it('leaves the middle third to the controls for a finger, and around a message', () => {
+    expect([100, 960, 1800].map((x) => pressMeans(x, 1920, true, true))).toEqual([1, 'controls', -1])
+    expect([100, 960, 1800].map((x) => pressMeans(x, 1920, false, true))).toEqual([-1, 'controls', 1])
   })
 })
 

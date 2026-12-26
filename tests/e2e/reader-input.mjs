@@ -278,9 +278,10 @@ part('small', async () => {
 })
 
 /* ---------- the same with pages from a site ---------- */
+const onSites = (sites) => ({ MANGA_SHELF_FAKE_SITE: sites.address, MANGA_SHELF_SOURCES_MIN_INTERVAL_MS: '0', MANGA_SHELF_SOURCES_BACKOFF_MS: '0' })
 part('site', async () => {
   const sites = await startSites()
-  const { app, page } = await open(knight, { chapterKey: '3', env: { MANGA_SHELF_FAKE_SITE: sites.address, MANGA_SHELF_SOURCES_MIN_INTERVAL_MS: '0', MANGA_SHELF_SOURCES_BACKOFF_MS: '0' } })
+  const { app, page } = await open(knightWork(), { chapterKey: '3', env: onSites(sites) })
   await nap(1500)
   const place = () => page.evaluate(() => [Number(/\d+/.exec(document.querySelector('#source-reader-title').textContent)[0]), document.querySelector('#spread').dataset.pages])
   for (let index = 0; index < 3; index++) { await page.keyboard.press('ArrowLeft'); await nap(60) }
@@ -299,6 +300,111 @@ part('site', async () => {
   const large = await page.evaluate(() => document.querySelector('#spread').offsetHeight / document.querySelector('.reader-viewport').clientHeight)
   ok(Math.abs(large - 1.3) < 0.025, `and a pinch goes as far as the fingers (${large.toFixed(2)})`)
   await app.close()
+  sites.close()
+})
+
+/* ---------- where one presses ---------- */
+/** Presses at every place of the open spread that a hand may take, each from the same spread, and says how many pages it went. */
+async function pressesAt(page, places) {
+  const seen = {}
+  const first = () => page.evaluate(() => Number(document.querySelector('#spread')?.dataset.pages.split(',')[0]))
+  for (const place of places) {
+    await page.keyboard.press('Home')
+    await rested(page)
+    for (let turn = 0; turn < 2; turn++) { await page.keyboard.press('ArrowLeft'); await nap(60); await rested(page) }
+    const from = await first()
+    const [x, y] = await page.evaluate((name) => {
+      const boxes = [...document.querySelectorAll('#spread .page-button')].map((box) => box.getBoundingClientRect()), [left, right] = [boxes[0], boxes.at(-1)]
+      const x = {
+        'the middle of the left page': left.left + left.width / 2, 'its inner side': left.right - 14, 'the middle of the screen': innerWidth / 2, 'the black on the left': left.left / 2, 'the left edge': 2,
+        'the middle of the right page': right.left + right.width / 2, 'the black on the right': (right.right + innerWidth) / 2, 'the right edge': innerWidth - 20
+      }[name]
+      return [x, left.top + left.height / 2]
+    }, place)
+    await page.mouse.click(x, y)
+    await nap(120)
+    await rested(page)
+    seen[place] = Math.sign(await first() - from)
+  }
+  return seen
+}
+/** Presses at one place of the window, and says where each press leads: "Chapter 2: 3,4", or "Chapter 2: end". */
+async function readOnAt(page, x, presses) {
+  const spot = () => page.evaluate(() => { const spread = document.querySelector('#spread'); return spread && `${document.querySelector('#reader-title, #source-reader-title').textContent}: ${spread.dataset.pages || 'end'}` })
+  const way = [await spot()]
+  for (let press = 0; press < presses; press++) {
+    await nap(550)
+    await page.mouse.click(x, HIGH / 2)
+    for (let wait = 0; wait < 60 && [null, way.at(-1)].includes(await spot()); wait++) await nap(50)
+    way.push(await spot())
+  }
+  return way
+}
+const ON = ['the middle of the left page', 'its inner side', 'the middle of the screen', 'the black on the left', 'the left edge'], BACK = ['the middle of the right page', 'the black on the right', 'the right edge']
+const wrong = (seen) => Object.entries(seen).filter(([place, way]) => way !== (ON.includes(place) ? 1 : -1)).map(([place]) => place).join(', ')
+
+part('press', async () => {
+  // Shown at their own size, the pages of one chapter lie large in the window and those of the next one small.
+  const work = book('sizes', 'Sizes', 3, 8, { view: { mode: 'spread', fit: 'original', zoom: 1 } })
+  for (const [chapter, width] of [[1, 520], [2, 210]]) for (const number of range(1, 8)) {
+    writeFileSync(join(work.rootPath, `Chapter ${chapter}`, `${String(number).padStart(3, '0')}.png`), drawPng(width, width * 1.4, (x, y) => (y > 60 && y < 120 && x > 20 && x < 20 + number * 12 ? [30, 40, 60] : [244, 243, 238])))
+  }
+  rmSync(join(work.rootPath, 'Chapter 3'), { recursive: true })
+  const { app, page } = await open(work, { motion: 'reduce' })
+  for (const [chapter, words] of [[1, 'large'], [2, 'small']]) {
+    if (chapter > 1) { await page.keyboard.press('n'); await nap(500); await rested(page) }
+    const seen = await pressesAt(page, [...ON, ...BACK])
+    ok(!wrong(seen), `where the pages are ${words}, a press on the left goes on and one on the right goes back, on the page and beside it${wrong(seen) && `, but not at ${wrong(seen)}`}`)
+  }
+  await shot(page, 'reader-input-press')
+  // One hand that stays at one place reads from chapter to chapter.
+  await page.keyboard.press('p')
+  await nap(300)
+  await page.keyboard.press('Home')
+  await rested(page)
+  const way = await readOnAt(page, WIDE * 0.42, 8)
+  ok(way[0] === 'Chapter 1: 1,2' && way.at(-1) === 'Chapter 2: 7,8' && new Set(way).size === way.length, `pressing at one place reads from one chapter into the next, and no press is lost (${way.join('; ')})`)
+  // A page that stands alone in the middle.
+  await page.keyboard.press('Home')
+  await rested(page)
+  await page.keyboard.press('s')
+  await nap(400)
+  await rested(page)
+  const pages = () => page.evaluate(() => document.querySelector('#spread').dataset.pages)
+  const alone = await pages()
+  const box = await page.locator('#spread .page-button').first().boundingBox()
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
+  await nap(500)
+  await rested(page)
+  ok(alone === '1' && await pages() === '2,3', `a page that stands alone goes on at a press in its middle (${alone}, then ${await pages()})`)
+  // What is open over the page is put away first.
+  await page.mouse.move(WIDE / 2, HIGH - 30)
+  await page.click('#reader-view')
+  await nap(400)
+  const options = page.locator('#reader-tools'), there = await options.isVisible()
+  await page.mouse.click(40, 300)
+  await nap(500)
+  ok(there && !(await options.isVisible()) && await pages() === '2,3', `a press beside the open page view puts it away and turns nothing (${await pages()})`)
+  // A press that missed the button of a message leads nowhere.
+  await page.keyboard.press('n')
+  await page.waitForSelector('[data-testid=reader-error]')
+  const title = () => page.textContent('#reader-title')
+  await page.mouse.click(WIDE * 0.45, HIGH - 170)
+  await nap(700)
+  const stayed = await title()
+  await page.mouse.click(WIDE - 30, HIGH / 2)
+  await rested(page)
+  ok(stayed === 'Chapter 3' && await title() === 'Chapter 2', `under the message of a chapter that does not open a press stays there, at the side it leads away (${stayed}, ${await title()})`)
+  await app.close()
+})
+
+part('press-site', async () => {
+  const sites = await startSites()
+  const { page } = await open(knightWork({ view: { mode: 'spread', fit: 'height', zoom: 0.4 } }), { chapterKey: '3', motion: 'reduce', env: onSites(sites) })
+  const way = await readOnAt(page, WIDE * 0.42, 6)
+  ok(new Set(way).size === way.length && /^Chapter [56]/.test(way.at(-1)), `the same with small pages from a site (${way.join('; ')})`)
+  const [from, to] = await readOnAt(page, WIDE * 0.58, 1)
+  ok(from !== to && way.includes(to), `and one on the right goes back (${from}, then ${to})`)
   sites.close()
 })
 
