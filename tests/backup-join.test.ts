@@ -21,6 +21,15 @@ const join = (own: Library, other: Library, lost: string[] = []) => joinLibrarie
   readerPrefs: { mode: 'single', fit: 'width', zoom: 1.4 },
 })
 
+it('puts a missing cover back on that book when the backup and shelf hold different volumes', () => {
+  const book = (n: number) => [1, 2].map((i) => chapter(n * 2 + i, { kind: 'text', file: `Book ${n}.epub#c${i}`, key: `v${n}-c${i}` }))
+  const here = work('a', { chapters: [...book(1), ...book(2), ...book(3)], customCovers: { 1: 'mine.png' } })
+  const there = work('a', { chapters: [...book(1), ...book(3)], away: book(2), customCovers: { 2: 'three.png' }, awayCovers: { 'v2-c1': 'two.png' } })
+  const now = join(library([here]), library([there])).library.series[0]
+  expect(now.customCovers).toEqual({ 1: 'mine.png', 2: 'two.png', 3: 'three.png' })
+  expect(now.awayCovers).toBeUndefined()
+})
+
 describe('into an empty app', () => {
   it('comes back exactly as it was', () => {
     const { library: now, added, further, ids } = join(emptyLibrary(), FULL)

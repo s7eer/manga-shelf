@@ -36,11 +36,16 @@ export interface TranslationControls {
   dismiss(): void
 }
 
+export interface PageTranslationControls extends TranslationControls {
+  /** One page of it anew. */
+  againPage(page: number): void
+}
+
 /** The note waits for an answer or tells what went wrong: Esc closes it before it leaves the reader. How far a translation is only stands there. */
 export const asksSomething = ({ note }: Pick<TranslationControls, 'note'>): boolean => note !== null && note !== 'working'
 
 /** The reader's Translate button and its note, for one open chapter. `already`: it seems to be Arabic as it is. */
-export function useTranslation(reader: PageReader | null, work: string, chapterName: string, currentPage: number, already: boolean): TranslationControls {
+export function useTranslation(reader: PageReader | null, work: string, chapterName: string, currentPage: number, already: boolean): PageTranslationControls {
   const sourceUrl = reader?.sourceUrl
   const chapter = useSyncExternalStore(translationStore.subscribe, () => translationStore.chapter(sourceUrl))
   const shown = useSyncExternalStore(translationStore.subscribe, translationStore.showing)
@@ -58,9 +63,11 @@ export function useTranslation(reader: PageReader | null, work: string, chapterN
 
   /** Somebody wanted the chapter made again, and has to sign in first. */
   const wantsAgain = useRef(false)
+  /** Or only this page of it: whoever tries again then does not want all of them. */
+  const wantsPage = useRef<number>(undefined)
   /** Counts starts and stops: one that was stopped before the program had answered never begins. */
   const turn = useRef(0)
-  const start = useCallback(async (afresh = false) => {
+  const start = useCallback(async (afresh = false, only?: number) => {
     if (!reader || !hasBackend()) return
     const mine = ++turn.current
     if (translationStore.busyElsewhere(reader.sourceUrl)) { setOpen('busy'); return }
@@ -72,10 +79,11 @@ export function useTranslation(reader: PageReader | null, work: string, chapterN
     if (mine !== turn.current) return
     const ready = now.states[now.chosen] === 'ready'
     wantsAgain.current = afresh && !ready
+    wantsPage.current = only
     if (!ready) { setOpen('setup'); return }
     // What is there stays until a new one can be made: it may be a friend's.
     translationStore.show(true)
-    await translationStore[afresh ? 'again' : 'translate'](reader, { work, chapter: chapterName }, currentPage, now.chosen)
+    await translationStore[afresh ? 'again' : 'translate'](reader, { work, chapter: chapterName }, currentPage, now.chosen, only)
     setOpen((note) => (note === 'working' ? null : note))
   }, [reader, work, chapterName, currentPage])
 
@@ -93,6 +101,7 @@ export function useTranslation(reader: PageReader | null, work: string, chapterN
   return {
     already, complete, visible: shown && donePages > 0, working: chapter.working, donePages, pageCount,
     note: open === 'setup' || open === 'already' || open === 'busy' ? open : needsSetup ? 'setup' : failure ? 'failed' : open === 'working' ? 'working' : null,
+    ...(chapter.working && wantsPage.current ? { progress: `Page ${wantsPage.current} is on its way. Until then the old one stays.` } : {}),
     message: failure?.message ?? '',
     limited: failure?.reason === 'limit',
     // Signed out in the middle of a chapter: what the failure says is newer than the check before it.
@@ -100,9 +109,13 @@ export function useTranslation(reader: PageReader | null, work: string, chapterN
     press,
     stop: useCallback(() => { turn.current++; translationStore.stop(); setOpen(null) }, []),
     again: useCallback(() => { void start(true) }, [start]),
+    againPage: useCallback((page: number) => { void start(false, page) }, [start]),
     anyway: useCallback(() => { wantAnyway(work); void start() }, [work, start]),
     // Every page is there, and still something went wrong: no new one could be made, and the old one is back. A new one is meant here, too.
-    recheck: useCallback(() => { void start(wantsAgain.current || (pageCount > 0 && donePages >= pageCount)) }, [start, donePages, pageCount]),
+    recheck: useCallback(() => {
+      if (wantsPage.current) void start(false, wantsPage.current)
+      else void start(wantsAgain.current || (pageCount > 0 && donePages >= pageCount))
+    }, [start, donePages, pageCount]),
     // Only the choice changes; nothing is sent until the reader asks for it.
     choose: useCallback((id: TranslatorId) => {
       void window.mangaShelf.chooseTranslator(id).then(() => {

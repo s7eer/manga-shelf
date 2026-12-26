@@ -33,6 +33,7 @@ import type { TextMenu } from '../shared/text-menu'
 import type { OpenBookPages } from '../shared/open-book'
 import type { NovelArrival, NovelText, NovelTranslateReply, NovelTranslation } from '../shared/novel'
 import type { TranslatePrefs } from '../shared/translate-prefs'
+import type { MendsOfChapter } from '../shared/mends'
 import type { ChapterTranslation, KnownName, PageArrival, TranslateReply, TranslationSample, TranslatorStatus } from '../shared/translate'
 import { translationFiles } from './translation-files'
 import type { SiteCheck, SiteInfo, SiteStep, SiteStepState } from '../shared/sites'
@@ -292,6 +293,10 @@ const api: MangaShelfApi = {
     return () => ipcRenderer.removeListener('translate:arrival', handler)
   },
   cancelTranslation: () => ipcRenderer.send('translate:cancel'),
+  mendBubble: (request) => ipcRenderer.invoke('translate:mend', request) as Promise<TranslateReply>,
+  loadMends: (key, work) => ipcRenderer.invoke('translate:mends', key, work) as Promise<MendsOfChapter>,
+  saveMends: (key, mends, work) => ipcRenderer.invoke('translate:save-mends', key, mends, work) as Promise<MendsOfChapter>,
+  loadMendedTranslation: (key, work) => ipcRenderer.invoke('translate:load-mended', key, work) as Promise<ChapterTranslation | null>,
   loadOpenBook: (seriesId) => ipcRenderer.invoke('open-book:load', seriesId) as Promise<OpenBookPages | null>,
   saveOpenBook: (seriesId, pages) => ipcRenderer.invoke('open-book:save', seriesId, pages) as Promise<void>,
   copyPicture: (picture) => ipcRenderer.invoke('picture:copy', picture) as Promise<void>,

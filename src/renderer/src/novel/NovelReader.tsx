@@ -89,6 +89,7 @@ export function NovelReader({ series, route, fullscreen, setFullscreen }: Props)
   const item = flow.items.find((entry) => entry.chapter.key === reading.key) ?? flow.items[0]
   const ending = useEnding(series, flow.items.find((entry) => !flow.beside(entry.chapter.key, 1))?.chapter.file ?? null)
   const drive = useAwayDrive(series, flow.items.some(({ error }) => !!error))
+  useEffect(() => { if (item?.error) where.failed(item.chapter.key) }, [item, where])
   useEmptyReader(!!item?.error && flow.items.every(({ laid }) => !laid))
 
   /* ---------- Arabic ---------- */

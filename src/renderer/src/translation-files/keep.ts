@@ -1,6 +1,7 @@
 /** Keeps what fits out of a translation file, takes translations out again, and leaves a way back from both. */
 import { isWide } from '../../../shared/spreads'
 import type { NovelTranslation } from '../../../shared/novel'
+import { withMends, type MendsOfChapter } from '../../../shared/mends'
 import type { ChapterTranslation, KnownName } from '../../../shared/translate'
 import type { FileChapter, KeptKey, TranslationFile } from '../../../shared/translation-file'
 import { isSameTranslation, joinTranslation, standingOf } from '../../../shared/translation-fit'
@@ -16,6 +17,10 @@ type Kept = ChapterTranslation | NovelTranslation
 const ownOf = (key: KeptKey): Promise<Kept | null> =>
   (key.kind === 'text' ? window.mangaShelf.loadNovelTranslation(key.chapter) : window.mangaShelf.loadTranslation({ sourceUrl: key.sourceUrl, pageCount: key.pageCount! }))
 
+/** The mended lines of a chapter lie beside its translation. */
+const mendsOf = async (key: KeptKey, work = ''): Promise<MendsOfChapter> =>
+  (key.kind === 'text' ? { kept: [], shown: [] } : window.mangaShelf.loadMends({ sourceUrl: key.sourceUrl, pageCount: key.pageCount! }, work))
+
 /** It is being translated at this moment, and would be written over by that. */
 export const isBusy = (key: KeptKey): boolean => (key.kind === 'text' ? novelArabic.chapter(key.chapter).working : translationStore.chapter(key.sourceUrl).working)
 
@@ -27,8 +32,9 @@ export async function weigh(fits: readonly Fit[]): Promise<Addition[]> {
   const look = async (chapter: FileChapter, target: Target): Promise<Weighed> => {
     // Asked before it is read: a translation that ends in between is newer than what was read.
     const busy = isBusy(target.key)
-    const own = await ownOf(target.key)
-    return { ...target, own, standing: busy ? 'busy' : standingOf(chapter, own) }
+    const own = await ownOf(target.key), { shown } = await mendsOf(target.key, target.work?.title)
+    // A file that says what the reader shows here has nothing new, also where that was mended.
+    return { ...target, own, standing: busy ? 'busy' : standingOf(chapter, own && 'pages' in own ? withMends(own, shown) : own) }
   }
   const additions: Addition[] = []
   for (let at = 0; at < fits.length; at += AT_ONCE) {
@@ -47,7 +53,7 @@ async function tell(changes: readonly { key: KeptKey; translation: Kept | null }
   novelArabic.renew(changes.flatMap(({ key }) => (key.kind === 'text' ? [key.chapter] : [])))
   for (const [at, { key, translation }] of changes.entries()) {
     if (key.kind === 'text' || (at >= TOLD && !translationStore.chapter(key.sourceUrl).doc)) continue
-    translationStore.put(key.sourceUrl, translation && (await window.mangaShelf.loadTranslation({ sourceUrl: key.sourceUrl, pageCount: key.pageCount! }, work).catch(() => null) ?? translation as ChapterTranslation))
+    translationStore.put(key.sourceUrl, translation && (await window.mangaShelf.loadTranslation({ sourceUrl: key.sourceUrl, pageCount: key.pageCount! }, work).catch(() => null) ?? translation as ChapterTranslation), work)
   }
   arabicMarks.changed()
 }
@@ -122,15 +128,19 @@ export async function keep(file: TranslationFile, additions: readonly Addition[]
   return { added, busy, undo: async () => { let stay = 0; for (const [title, changes] of byWork) stay += await takeBack(changes, title, []); return stay } }
 }
 
-/** Takes the translation of a chapter out of all its editions, with the names it brought. Answers with the way back; null when there was none. */
+/** Takes the translation of a chapter out of all its editions, with the names it brought and what was mended in it. Answers with the way back; null when there was none. */
 export async function removeTranslation(work: Work, chapter: Chapter): Promise<Outcome['undo'] | null> {
   const keys = keysOf(work, chapter).map(({ key }) => key)
   const kept = await window.mangaShelf.keptTranslations(keys)
   const found = keys.flatMap((key, at) => { const one = kept[at]; return one && !isBusy(key) ? [key.kind === 'pages' ? { ...key, pageCount: one.pages } : key] : [] })
-  const before = await Promise.all(found.map(ownOf))
+  const before = await Promise.all(found.map(ownOf)), mended = await Promise.all(found.map((key) => mendsOf(key)))
   if (!found.length) return null
   const names = await window.mangaShelf.getWorkNames(work.title).catch(() => [])
   const others = work.chapters.flatMap((other) => (other.key === chapter.key ? [] : arabicMarks.of(markId(work, other))?.key ?? []))
   await write(found.map((key) => ({ key, translation: null })), work.title, [], others)
-  return () => takeBack(found.map((key, at) => ({ key, before: before[at], after: null })), work.title, names)
+  return async () => {
+    // Before the translation: whoever is told of that reads them too.
+    for (const [at, key] of found.entries()) if (key.kind === 'pages' && mended[at].kept.length && !isBusy(key) && !await ownOf(key)) await window.mangaShelf.saveMends({ sourceUrl: key.sourceUrl, pageCount: key.pageCount! }, mended[at].kept)
+    return takeBack(found.map((key, at) => ({ key, before: before[at], after: null })), work.title, names)
+  }
 }

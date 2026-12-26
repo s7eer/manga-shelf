@@ -35,7 +35,9 @@ if (args[0] === 'login') {
     say({ type: 'turn.failed', error: { message: "You've hit your usage limit." } })
     process.exitCode = 1
   } else {
-    const pages = images.map((_file, index) => ({ page: index + 1, items: [{ box: [300, 300, 700, 400], arabic: 'أهلا من المترجم الثاني' }] }))
+    // A bubble that is mended: its words stand where the bad line stood.
+    const [, place] = /Mend one bubble[^]*?The bad line stood at (\[[^\]]+\])/.exec(input) ?? []
+    const pages = place ? [{ page: 1, items: [{ box: JSON.parse(place), arabic: 'أصلحها المترجم الثاني' }] }] : images.map((_file, index) => ({ page: index + 1, items: [{ box: [300, 300, 700, 400], arabic: 'أهلا من المترجم الثاني' }] }))
     say({ type: 'item.completed', item: { type: 'agent_message', text: JSON.stringify({ names: [], pages }) } })
     say({ type: 'turn.completed', usage: {} })
   }

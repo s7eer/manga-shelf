@@ -8,6 +8,8 @@ export interface MenuItem {
   disabled?: boolean
   /** It takes something away. */
   danger?: boolean
+  /** A line above it: here begins something else. */
+  apart?: boolean
   /** What tests call it. */
   testId?: string
 }

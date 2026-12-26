@@ -839,6 +839,18 @@ describe('small things', () => {
     expect(kept()).toBe('12/6')
   })
 
+  it('opens at the saved page after a jump that did not open', () => {
+    const { where, jump, kept } = sitting(place(12, 10), { read: upTo(11) })
+    jump(12, 10)
+    jump(3)
+    where.jump('12')
+    expect(where.openAt('12')).toMatchObject({ page: 10 })
+    where.failed('12')
+    expect(where.offer).toMatchObject({ chapterKey: '12', page: 10 })
+    jump(12, where.openAt('12')?.page ?? 1)
+    expect(kept()).toBe('12/10')
+  })
+
   it('a chapter that does not open has a way back as well', () => {
     const { where, tell, button } = sitting(place(12, 14), { read: upTo(11) })
     where.jump('12')

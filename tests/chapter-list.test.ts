@@ -24,6 +24,22 @@ describe('keys of a library that exists', () => {
     expect(fresh.map((item) => [item.file, item.key])).toEqual([['Zom 100 - 01.cbz', '100'], ['Zom 100 - 100.cbz', 'Zom 100 - 100']])
   })
 
+  it('keeps the plain number free for its own volume when a different one takes its place', () => {
+    const old = parseChapterFiles(['Volume 1/Chapter 1.cbz'])
+    const fresh = parseChapterFiles(['Volume 2/Chapter 01.cbz'])
+    expect(keepChapterKeys(old, fresh)[0].key).not.toBe(old[0].key)
+  })
+
+  it('does not guess between two files of one number in a volume', () => {
+    const old = [chapter('first', 'Volume 2/Chapter 1.cbz'), chapter('second', 'Volume 2/Chapter 01.cbz')]
+    const fresh = parseChapterFiles(['Volume 2/Chapter 001.cbz'])
+    expect(keepChapterKeys(old, fresh)[0].key).toBe('1')
+    const numbered = [{ ...old[0], key: '1' }, old[1]]
+    expect(keepChapterKeys(numbered, fresh)[0].key).not.toBe('1')
+    expect(keepChapterKeys(old.slice(0, 1), parseChapterFiles(['Volume 2/Chapter 001.cbz', 'Volume 2/Chapter 0001.cbz']))
+      .map(({ key }) => key)).not.toContain('first')
+  })
+
   it('go on when a file was renamed or converted', () => {
     const old = [chapter('5', 'Chapter 5.zip')]
     expect(keepChapterKeys(old, parseChapterFiles(['Chapter 005.cbz']))[0].key).toBe('5')
@@ -161,6 +177,21 @@ describe('the books of a novel', () => {
     const { scan } = withMoreChapters(series, found(book(2), { 1: 'two.png' }))
     expect(row(scan.chapters)).toBe('1=v1-c1 2=v1-c2 3=v1-c3 4=v2-c1 5=v2-c2 6=v2-c3 7=v3-c1 8=v3-c2 9=v3-c3')
     expect(volumesOfBooks(series, scan.chapters as Chapter[], scan).customCovers).toEqual({ 1: 'one.png', 2: 'two.png', 3: 'my own picture for three.png' })
+  })
+
+  it('keeps a chosen cover while its book is away, even through another look', () => {
+    const all = [...book(1), ...book(2), ...book(3)]
+    const before = novel(all, { volumeMap: [3, 3, 3], customCovers: { 1: 'one.png', 2: 'two.png', 3: 'three.png' } })
+    const chapters = [...book(1), ...book(3)]
+    const partial = { ...before, chapters, away: book(2), ...volumesOfBooks(before, chapters, found(chapters)) }
+    expect(partial.customCovers).toEqual({ 1: 'one.png', 2: 'three.png' })
+    const again = { ...partial, ...volumesOfBooks(partial, chapters, found(chapters)) }
+    expect(volumesOfBooks(again, all, found(all, { 2: 'inside.png' })).customCovers).toEqual(before.customCovers)
+  })
+
+  it('lets go of a cover whose book is no longer known', () => {
+    const before = novel(book(1), { volumeMap: [3], customCovers: { 1: 'one.png' }, awayCovers: { 'v9-c1': 'gone.png' } })
+    expect(volumesOfBooks(before, book(1), found(book(1))).awayCovers).toBeUndefined()
   })
 
   it('grow where they stand, known as before', () => {

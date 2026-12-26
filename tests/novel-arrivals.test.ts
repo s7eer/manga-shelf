@@ -64,6 +64,7 @@ describe('the page while a part is on its way', () => {
   let slow = (): void => {}
   const tell = (arrival: Partial<NovelArrival>): void => { for (const listener of listeners) listener({ chapter: id, paragraphs: [], ...arrival }) }
   const shown = (): Record<number, string> => ({ ...novelArabic.chapter(id).lines })
+  const load = vi.fn(async () => null)
   const start = (): Promise<void> => novelArabic.translate({ ref, laid, work: 'Seamstress', chapter: 'Chapter 1', translator: 'claude' })
 
   beforeEach(async () => {
@@ -74,6 +75,7 @@ describe('the page while a part is on its way', () => {
     vi.stubGlobal('window', {
       setTimeout, clearTimeout,
       mangaShelf: {
+        loadNovelTranslation: load,
         onNovelArrival: (listener: (arrival: NovelArrival) => void) => { listeners.add(listener); return () => { listeners.delete(listener) } },
         translateNovel: (request: NovelTranslateRequest) => { requests.push(request); return answers.shift()!(request) },
         saveNovelTranslation: async (_id: string, kept: NovelTranslation) => { saved.push(kept); slow() },
@@ -84,6 +86,14 @@ describe('the page while a part is on its way', () => {
     ;({ novelArabic } = await import(PAGE) as { novelArabic: OnPage })
   })
   afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers() })
+
+  it('does not translate over a file that could not be read', async () => {
+    load.mockRejectedValueOnce(new Error('busy'))
+    await start()
+    expect(requests).toHaveLength(0)
+    expect(saved).toHaveLength(0)
+    expect(novelArabic.chapter(id).failure).toMatchObject({ reason: 'failed' })
+  })
 
   it('gives the old translation back when no new one could be made', async () => {
     const again = (): Promise<void> => novelArabic.again({ ref, laid, work: 'Seamstress', chapter: 'Chapter 1', translator: 'claude' })
@@ -104,6 +114,7 @@ describe('the page while a part is on its way', () => {
     forget.mockImplementationOnce(() => new Promise<void>((resolve) => { forgotten = resolve }))
     answers.push(() => new Promise((resolve) => { end = resolve }), async () => ({ ok: true, paragraphs: ['عنوان', 'أ', 'ب', 'ج'], names: [] }))
     const first = start()
+    await Promise.resolve()
     tell({ paragraphs: [[0, 'قديم']] })
     const again = novelArabic.again({ ref, laid, work: 'Seamstress', chapter: 'Chapter 1', translator: 'claude' })
     expect(forget).not.toHaveBeenCalled()
@@ -121,6 +132,7 @@ describe('the page while a part is on its way', () => {
     let end!: (reply: NovelTranslateReply) => void
     answers.push(() => new Promise((resolve) => { end = resolve }))
     const over = start()
+    await Promise.resolve()
     expect(requests[0].paragraphs).toEqual(['Chapter 1', 'One.', 'Two of Iskel.', 'Three.'])
     tell({ paragraphs: [[0, 'الفصل 1'], [1, 'واحد.']] })
     // Of another chapter: not ours.
@@ -142,6 +154,7 @@ describe('the page while a part is on its way', () => {
     let end!: (reply: NovelTranslateReply) => void
     answers.push(() => new Promise((resolve) => { end = resolve }))
     const over = start()
+    await Promise.resolve()
     tell({ paragraphs: [[0, 'الفصل 1'], [1, 'اثنان؟']] })
     vi.advanceTimersByTime(300)
     expect(Object.keys(shown())).toHaveLength(2)

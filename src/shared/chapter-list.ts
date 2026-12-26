@@ -65,9 +65,26 @@ export function keepChapterKeys(old: readonly Kept[], fresh: ScannedChapter[], r
     const found = ofKnownBooks(root, old, fresh, new Set(fresh.filter((_, index) => keys[index] !== undefined)), taken)
     fresh.forEach((chapter, index) => { const known = found.get(chapter)?.key; if (known !== undefined) { keys[index] = known; taken.add(known) } })
   }
+  // A number may start again in every season or volume. Only a unique match on both sides tells which file was renamed.
+  const isUnseen = unseenBy(root, fresh)
+  if (keys.includes(undefined) && old.length) {
+    const series = folderNameOf(root)
+    const after = byNumber(fresh, series)
+    for (const [number, was] of byNumber(old, series)) {
+      const found = after.get(number)
+      if (!found || found.length > 1 || was.length > 1) {
+        // The scanner may have given one of the strangers the plain number as its key.
+        for (const index of was) if (!isUnseen(old[index])) taken.add(old[index].key)
+        continue
+      }
+      const chapter = old[was[0]]
+      if (keys[found[0]] !== undefined || isUnseen(chapter) || taken.has(chapter.key)) continue
+      keys[found[0]] = chapter.key
+      taken.add(chapter.key)
+    }
+  }
   const elsewhere = new Map(old.filter((chapter) => chapter.absolutePath && chapter.kind !== 'text' && !taken.has(chapter.key)).map((chapter) => [chapter.key, chapter]))
   // The books that lie elsewhere stay beside these (joinBooks), so what they are known by is not free.
-  const isUnseen = unseenBy(root, fresh)
   const held = new Set(old.flatMap((chapter) => (chapter.kind === 'text' && isUnseen(chapter) ? [chapter.key] : [])))
   const isFree = (key: string, { kind }: ScannedChapter): boolean => !taken.has(key) && !(kind === 'text' && held.has(key))
   return fresh.map(({ was: _was, alsoIn: _alsoIn, ...chapter }, index) => {
@@ -81,6 +98,20 @@ export function keepChapterKeys(old: readonly Kept[], fresh: ScannedChapter[], r
     const other = elsewhere.get(key)
     return { ...chapter, key, ...(other ? { variants: [...chapter.variants, editionOf(other, root)] } : {}) }
   })
+}
+
+function byNumber(chapters: readonly Kept[], series: string): Map<string, number[]> {
+  const numbers = new Map<string, number[]>()
+  chapters.forEach((chapter, index) => {
+    if (chapter.kind === 'text') return
+    const read = chapterOfName(chapter, series)
+    if (!read) return
+    const number = `${read.volume}|${read.chapter}`
+    const group = numbers.get(number)
+    if (group) group.push(index)
+    else numbers.set(number, [index])
+  })
+  return numbers
 }
 
 /**
@@ -218,25 +249,43 @@ function newEditions<T extends Pick<Series, 'title' | 'rootPath' | 'chapters'>>(
  * with its book, whichever volume that is now. A split the reader typed is left alone.
  */
 export function volumesOfBooks(
-  before: Pick<Series, 'rootPath' | 'chapters' | 'customCovers' | 'volumeMap' | 'volumeMapSource'>, chapters: readonly Chapter[], scan: ScanResult
-): Pick<Series, 'volumeMap' | 'customCovers'> {
+  before: Pick<Series, 'rootPath' | 'chapters' | 'away' | 'awayCovers' | 'customCovers' | 'volumeMap' | 'volumeMapSource'>, chapters: readonly Chapter[], scan?: ScanResult
+): Pick<Series, 'volumeMap' | 'customCovers' | 'awayCovers'> {
   if (before.volumeMapSource === 'manual') return { volumeMap: before.volumeMap, customCovers: before.customCovers }
   const books = [...byBook(before.rootPath, chapters)]
-  // A file for each chapter is a novel without volumes.
-  if (books.length === chapters.length) return { volumeMap: null, customCovers: before.customCovers ?? scan.covers }
   const old = [...byBook(before.rootPath, before.chapters)]
-  const found = [...byBook(scan.rootPath, scan.chapters).keys()]
+  // A file for each chapter is a novel without volumes.
+  if (books.length === chapters.length && old.length === before.chapters.length && !before.awayCovers && !before.volumeMap) {
+    return { volumeMap: null, customCovers: before.customCovers ?? scan?.covers }
+  }
+  const found = scan?.covers ? [...byBook(scan.rootPath, scan.chapters).keys()] : []
   const still = new Set(books.map(([book]) => book))
+  const waiting = new Map(Object.entries(before.awayCovers ?? {}))
+  const byPath = new Map<string, string>()
+  const byKey = new Map<string, string>()
+  for (const [index, [, list]] of old.entries()) {
+    const cover = before.customCovers?.[String(index + 1)]
+    if (cover) waiting.set(list[0].key, cover)
+  }
+  // A book under a different name can be recognised by any chapter it kept.
+  for (const [book, list] of [...old, ...byBook(before.rootPath, before.away ?? [])]) {
+    const first = list.find(({ key }) => waiting.has(key))?.key
+    if (!first) continue
+    if (still.has(book)) byPath.set(book, first)
+    else for (const chapter of list) byKey.set(chapter.key, first)
+  }
   const customCovers: Record<string, string> = {}
-  for (const [index, [book, [first]]] of books.entries()) {
-    // One that lies somewhere else now is known by its chapters.
-    const here = old.findIndex(([known]) => known === book)
-    const was = here >= 0 ? here : old.findIndex(([known, [chapter]]) => !still.has(known) && chapter.key === first.key)
-    const cover = before.customCovers?.[String(was + 1)] ?? scan.covers?.[String(found.indexOf(book) + 1)]
+  for (const [index, [book, list]] of books.entries()) {
+    const first = byPath.get(book) ?? list.map(({ key }) => byKey.get(key) ?? key).find((key) => waiting.has(key))
+    const cover = (first && waiting.get(first)) ?? scan?.covers?.[String(found.indexOf(book) + 1)]
+    if (first) waiting.delete(first)
     if (cover) customCovers[String(index + 1)] = cover
   }
   const sizes = books.map(([, list]) => Math.max(1, list.filter((chapter) => Number.isInteger(chapter.number)).length))
-  return { volumeMap: sizes.length > 1 ? sizes : null, customCovers }
+  const known = new Set([...before.chapters, ...(before.away ?? []), ...chapters].map(({ key }) => key))
+  for (const key of [...waiting.keys()]) if (!known.has(key)) waiting.delete(key)
+  const awayCovers = waiting.size ? Object.fromEntries(waiting) : undefined
+  return { volumeMap: sizes.length > 1 ? sizes : null, customCovers, awayCovers }
 }
 
 /** The place of a chapter's file on the disk, and for a book which chapter of it. */

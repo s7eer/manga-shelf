@@ -14,7 +14,7 @@ import { SettingsStore } from '../src/main/settings-store'
 import { SiteStore } from '../src/main/site-store'
 import { WorkNames } from '../src/main/work-names'
 import { removedNow } from '../src/shared/download-folders'
-import { emptyLibrary, type AppSettings, type Library, type Series } from '../src/shared/types'
+import { emptyLibrary, type AppSettings, type Library, type Progress, type Series } from '../src/shared/types'
 
 const dirs: string[] = []
 const fresh = (): string => { const dir = mkdtempSync(join(tmpdir(), 'manga-backup-stores-')); dirs.push(dir); return dir }
@@ -51,6 +51,78 @@ describe('the library', () => {
     expect(saved(dir, 'library.json')).toMatchObject({ mine: 'kept', shelves: ['Favourites'], series: [{}, { mood: 'dark' }] })
     // And back again.
     expect(store.goBackTo(copy.id).series.map(({ id }) => id)).toEqual(['a'])
+  })
+
+  describe('what a later version wrote', () => {
+    const chapter = (key: string, number: number, extra: object = {}) => ({ key, number, label: `Chapter ${number}`, file: `ch${number}.cbz`, kind: 'zip' as const, variants: [], ...extra })
+    const both = (mine: Library, theirs: object) => {
+      const dir = fresh()
+      writeFileSync(join(dir, 'library.json'), onDisk(mine))
+      const store = new LibraryStore(dir)
+      store.loadForWindow()
+      bring(store, JSON.stringify({ ...emptyLibrary(), generation: 1, ...theirs }))
+      return { dir, store, now: saved(dir, 'library.json') }
+    }
+    const alpha = (id: string, extra: object = {}): Series => ({ ...work(id), rootPath: 'D:\Manga\Alpha', ...extra })
+
+    it('of a work that has another id here follows it, and so does what it wrote of its chapters', async () => {
+      const theirs = alpha('A', { mood: 'dark', view: { mode: 'hologram' }, chapters: [chapter('1', 1, { tone: 'warm', variants: [{ name: 'big', file: 'big1.cbz', absolutePath: 'D:\Up\big1.cbz', glow: 2 }] }), chapter('2', 2)] })
+      const { dir, store, now } = both(library([alpha('fresh')]), {
+        series: [theirs], progress: { A: { chapterKey: '2', page: 3, variant: null, updatedAt: 5, mark: 'star' } }, bookmarks: { A: [{ id: 'b', chapterKey: '1', page: 2, variant: null, createdAt: 1, note: 'rain' }] }
+      })
+      const all = { series: [{ id: 'fresh', mood: 'dark', chapters: [{ tone: 'warm', variants: [{ glow: 2 }] }, {}, {}] }], progress: { fresh: { page: 3, mark: 'star' } }, bookmarks: { fresh: [{ note: 'rain' }] } }
+      expect(now).toMatchObject(all)
+      expect([Object.keys(now.progress), Object.keys(now.bookmarks)]).toEqual([['fresh'], ['fresh']])
+      // Also after the window has saved it.
+      await store.save(prepareLibraryForSave(store.loadForWindow().library))
+      expect(saved(dir, 'library.json')).toMatchObject(all)
+    })
+    it('goes by the keys the chapters have here, and to no other chapter', () => {
+      // Their 1 and 2 are "one" and "two" here. The key 1 belongs to another chapter here, and that one was never theirs.
+      const mine = alpha('fresh', { chapters: [chapter('one', 1), chapter('two', 2), chapter('1', 9)] })
+      const { now } = both(library([mine]), {
+        series: [alpha('A', { chapters: [chapter('1', 1, { tone: 'warm' }), chapter('2', 2, { tone: 'cold' })] })],
+        progress: { A: { chapterKey: '2', page: 3, variant: null, updatedAt: 5, mark: 'star', other: { chapterKey: '1', page: 2, variant: null } } },
+        bookmarks: { A: [{ id: 'b', chapterKey: '1', page: 2, variant: null, createdAt: 1, note: 'rain' }, { id: 'odd', chapterKey: '2', where: 'here' }] }
+      })
+      expect(now.series[0].chapters.map(({ key, tone }: { key: string; tone?: string }) => [key, tone])).toEqual([['one', 'warm'], ['two', 'cold'], ['1', undefined]])
+      expect(now.progress.fresh).toMatchObject({ chapterKey: 'two', mark: 'star', other: { chapterKey: 'one' } })
+      expect(now.bookmarks.fresh).toEqual([expect.objectContaining({ id: 'b', chapterKey: 'one', note: 'rain' }), { id: 'odd', chapterKey: 'two', where: 'here' }])
+    })
+    it('never takes the place of what is here', () => {
+      const place = { chapterKey: '3', page: 9, variant: null, updatedAt: 50 }
+      const { now } = both(library([alpha('fresh', { mood: 'bright' })], { progress: { fresh: place } }), {
+        series: [alpha('A', { mood: 'dark', weight: 3 })], progress: { A: { chapterKey: '2', page: 3, variant: null, updatedAt: 5, mark: 'star' } }
+      })
+      expect(now.series[0]).toMatchObject({ mood: 'bright', weight: 3 })
+      expect(now.progress).toEqual({ fresh: place })
+    })
+    it('follows a work that is added under another id, and leaves the one alone that has its old id here', () => {
+      const other = work('A', { web: undefined })
+      const { now } = both(library([other]), { series: [theirs], progress: { A: { chapterKey: '2', page: 3, variant: null, updatedAt: 5, mark: 'star' } }, bookmarks: { A: [{ id: 'b', chapterKey: '1', page: 2, variant: null, createdAt: 1, note: 'rain' }] } })
+      expect(now.series.map(({ id, mood }: { id: string; mood?: string }) => [id, mood])).toEqual([['A', undefined], ['A-2', 'dark']])
+      expect([now.progress, now.bookmarks]).toMatchObject([{ 'A-2': { mark: 'star' } }, { 'A-2': [{ note: 'rain' }] }])
+      expect(now.progress.A).toBeUndefined()
+    })
+    it('keeps marks of the place that won over an older place here', () => {
+      const { now } = both(library([alpha('fresh')], { progress: { fresh: { chapterKey: '1', page: 1, variant: null, updatedAt: 50 } } }), {
+        series: [alpha('A')], progress: { A: { chapterKey: '2', page: 3, variant: null, updatedAt: 5, mark: 'star' } }
+      })
+      expect(now.progress.fresh).toMatchObject({ chapterKey: '2', mark: 'star', updatedAt: 50 })
+      // And the place of this library that is further along keeps what was written of it there.
+      const own = both(library([alpha('fresh')], { progress: { fresh: { chapterKey: '2', page: 3, variant: null, updatedAt: 50, mark: 'mine' } as Progress } }), {
+        series: [alpha('A')], progress: { A: { chapterKey: '1', page: 1, variant: null, updatedAt: 100 } }
+      })
+      expect(own.now.progress.fresh).toMatchObject({ chapterKey: '2', mark: 'mine', updatedAt: 100 })
+    })
+    it('and could not be read here stands in the work as it did there, and only once', () => {
+      const odd = { key: '2.5', shape: 'round' }
+      const theirs = { series: [alpha('A', { chapters: [chapter('1', 1), odd, chapter('2', 2)] })] }
+      const { store, dir, now } = both(library([alpha('fresh')]), theirs)
+      expect(now.series[0].chapters.map(({ key }: { key: string }) => key)).toEqual(['1', '2.5', '2', '3'])
+      bring(store, JSON.stringify({ ...emptyLibrary(), generation: 1, ...theirs }))
+      expect(saved(dir, 'library.json').series[0].chapters).toEqual(now.series[0].chapters)
+    })
   })
 
   it('comes into an app that has none, and leaves no copy of nothing', () => {

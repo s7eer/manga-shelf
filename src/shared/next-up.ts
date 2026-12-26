@@ -1,7 +1,7 @@
 import { apart } from './apart'
-import { calledNumber, isOfBook } from './chapter-name'
+import { calledNumber, FILE_ENDING, isOfBook } from './chapter-name'
 import { splitNovelFile, volumeOfBook } from './novel'
-import { inReadingOrder } from './scan-rules'
+import { chapterOfName, inReadingOrder } from './scan-rules'
 import { strayNumbers } from './stray-numbers'
 import type { Chapter, Progress, Series } from './types'
 import { chapterPageCount } from './variants'
@@ -35,7 +35,15 @@ export const partRead = ({ page, share }: Pick<Progress, 'page' | 'share'>, page
 function leftAtTheEnd(chapter: Chapter, place: Progress, read: ReadonlySet<string>): boolean {
   if (!read.has(chapter.key)) return false
   const pages = chapterPageCount(chapter, place.variant)
-  return pages === undefined || (place.page >= pages - NEARLY && (place.share === undefined || partRead(place, pages) >= MOST))
+  if (pages === undefined) {
+    // A key made from the old file name can survive a rename even when the page count did not.
+    if (place.page <= 1 || chapter.kind === 'text' || /^https?:\/\//i.test(chapter.file) || Number.isFinite(Number(chapter.key))) return true
+    if (chapter.key === chapter.file.replace(FILE_ENDING, '').replace(/\\/g, '/')) return true
+    const old = chapterOfName({ file: chapter.key, kind: chapter.kind })
+    const now = chapterOfName(chapter)
+    return !old || old.chapter !== now?.chapter || old.volume !== now.volume
+  }
+  return place.page >= pages - NEARLY && (place.share === undefined || partRead(place, pages) >= MOST)
 }
 
 /** The numbers of these chapters never begin again. */

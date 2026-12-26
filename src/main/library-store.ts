@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, promises as fsp, readdirSync, renameSync, statSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { coversNamedIn } from './covers'
+import { worksOf } from './backup/join-library'
 import { CarriedFields } from './library-carry'
 import { isLibraryFile, LibraryCopies, type CopyFile } from './library-copies'
 import { splitNovelFile } from '../shared/novel'
@@ -176,6 +177,8 @@ function normalizeSeries(raw: unknown, report?: NormalizationReport): Series | n
     preferredVariants: isObject(raw.preferredVariants)
       ? Object.fromEntries(Object.entries(raw.preferredVariants).filter((e): e is [string, string] => typeof e[1] === 'string'))
       : undefined,
+    ...(isObject(raw.awayCovers) ? { awayCovers: Object.fromEntries(Object.entries(raw.awayCovers)
+      .filter((entry): entry is [string, string] => typeof entry[1] === 'string')) } : {}),
     customCovers: isObject(raw.customCovers)
       ? Object.fromEntries(Object.entries(raw.customCovers).filter((e): e is [string, string] => /^\d+$/.test(e[0]) && typeof e[1] === 'string'))
       : undefined,
@@ -669,7 +672,7 @@ export class LibraryStore {
   private state: 'unloaded' | 'ready' | 'blocked' | 'unreadable' = 'unloaded'
   private recoveryInfo: LibraryRecoveryInfo | null = null
   /** Legacy unmarked empty main: the user must choose between its backup and keeping it empty. */
-  private pendingEmptyChoice: { backup: BackupCandidate | null } | null = null
+  private pendingEmptyChoice: { text: string; backup: BackupCandidate | null } | null = null
   /** What a newer version put into the file, given back with every save. */
   private carried = new CarriedFields()
   private readonly copies: LibraryCopies
@@ -760,7 +763,7 @@ export class LibraryStore {
       if (parsed.library.series.length === 0 && !parsed.intentionalEmpty) {
         this.generation = Math.max(this.generation, parsed.generation)
         const backup = this.loadBackup({ fits: (stored) => stored.library.series.length > 0 })
-        return this.emptyChoice(backup === 'newer' ? null : backup)
+        return this.emptyChoice(mainText, backup === 'newer' ? null : backup)
       }
 
       this.carried = new CarriedFields(raw, parsed.library, parsed.became)
@@ -874,10 +877,10 @@ export class LibraryStore {
    * replaced silently. The renderer asks the user to use the backup or keep
    * the empty library; saves stay blocked until that explicit choice.
    */
-  private emptyChoice(backup: BackupCandidate | null): LoadedLibrary {
+  private emptyChoice(text: string, backup: BackupCandidate | null): LoadedLibrary {
     console.error('library.json is an unmarked empty library; waiting for the user to choose')
     this.state = 'blocked'
-    this.pendingEmptyChoice = { backup }
+    this.pendingEmptyChoice = { text, backup }
     const backupDate = backup ? describeBackupDate(backup.ageMs) : undefined
     this.recoveryInfo = {
       blocked: true,
@@ -1041,8 +1044,13 @@ export class LibraryStore {
     if (this.state !== 'blocked' || !this.pendingEmptyChoice) {
       throw new LibrarySaveBlockedError('There is no empty library waiting for a decision.')
     }
+    const before = this.pendingEmptyChoice.text
+    if (this.read(this.file) !== before) throw new LibrarySaveBlockedError('The library has changed. Open it again before choosing.')
+    const raw = JSON.parse(before)
+    const parsed = readStored(raw)
+    this.copies.keepReplaced(before)
     const generation = nextGeneration(this.generation)
-    const text = serializeLibrary(emptyLibrary(), generation, true)
+    const text = JSON.stringify({ ...raw, generation, intentionalEmpty: true }, null, 1)
     writeTextDurablySync(this.file, text, {
       ...this.options.writeOptions,
       generation,
@@ -1050,6 +1058,7 @@ export class LibraryStore {
       validate: this.isValidText,
       backup: false
     })
+    this.carried = new CarriedFields(raw, parsed.library, parsed.became)
     this.generation = generation
     this.lastSeriesCount = 0
     this.state = 'ready'
@@ -1184,6 +1193,15 @@ export class LibraryStore {
     return text ?? serializeLibrary(emptyLibrary(), 0, true)
   }
 
+  /** Does a backup hold something that only a later version understands, and that is not here? `joined` is the library of both. */
+  hasLaterOf(backup: ReadLibrary, joined: Library): boolean {
+    const own = structuredClone(joined)
+    this.carried.putBack(own)
+    const whole = structuredClone(own)
+    backup.carried.putBack(whole, worksOf(joined))
+    return JSON.stringify(whole) !== JSON.stringify(own)
+  }
+
   /**
    * A backup is brought back: `join` makes one library of it and of the one that is here (an empty one, when nobody can
    * read what is here). What is here now is kept as a copy first; when anything goes wrong nothing is changed. As after
@@ -1198,8 +1216,8 @@ export class LibraryStore {
     const joined = join(own?.library ?? emptyLibrary())
     const whole = structuredClone(joined)
     if (own) this.carried.putBack(whole)
-    // What was here stands: only where nothing was, the backup's own is put back.
-    backup.carried.putBack(whole)
+    // What was here stands: only where nothing was, the backup's own is put back, under the ids and keys its works have here.
+    backup.carried.putBack(whole, worksOf(joined))
     if (present !== null && worksIn(present) !== 0) {
       if (own) this.copies.keepDay(present)
       this.copies.keepReplaced(present)

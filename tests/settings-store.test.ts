@@ -2,7 +2,7 @@ import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSy
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, test } from 'vitest'
-import { mostlyVisible, SettingsStore } from '../src/main/settings-store'
+import { isValidSettingsText, mostlyVisible, SettingsStore } from '../src/main/settings-store'
 import { matchDownloadSeries, removedNow, wasRemoved } from '../src/shared/download-folders'
 
 test('settings load with defaults and survive atomic updates', () => {
@@ -83,6 +83,33 @@ test('the mark where an anime stopped is on until somebody switches it off', () 
     expect(store.setAnimeStops(true)).not.toHaveProperty('animeStops')
     writeFileSync(store.file, JSON.stringify({ animeStops: 'no' }))
     expect(new SettingsStore(directory).load()).not.toHaveProperty('animeStops')
+  } finally {
+    rmSync(directory, { recursive: true, force: true })
+  }
+})
+
+test('a different file in place of settings gives way to the newest good copy', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'manga-settings-'))
+  try {
+    const store = new SettingsStore(directory)
+    store.load()
+    store.setAutoImportFolder('D:/Inbox')
+    store.setLightMode('on')
+    const foreign = JSON.stringify({ version: 1, series: [], seriesCount: 0 })
+    writeFileSync(store.file, foreign)
+    const again = new SettingsStore(directory)
+    expect(again.load().autoImportFolder).toBe('D:/Inbox')
+    expect(again.takeNotice()).toMatch(/copy/i)
+    expect(again.takeNotice()).toBeUndefined()
+    const aside = readdirSync(directory).find((name) => name.startsWith('settings.json.corrupt-'))
+    expect(aside && readFileSync(join(directory, aside), 'utf8')).toBe(foreign)
+    again.setAutoUpdate(false)
+    again.setGpuAcceleration(true)
+    again.setAutoUpdate(true)
+    expect(JSON.parse(readFileSync(`${store.file}.bak3`, 'utf8')).autoImportFolder).toBe('D:/Inbox')
+    expect(isValidSettingsText(foreign)).toBe(false)
+    expect(isValidSettingsText('{}')).toBe(true)
+    expect(isValidSettingsText('{"translator":"later"}')).toBe(true)
   } finally {
     rmSync(directory, { recursive: true, force: true })
   }

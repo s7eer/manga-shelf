@@ -76,7 +76,7 @@ export function PopMenu({ label, at, items, note, onClose }: Props) {
       onToggle={(event) => { if (event.newState === 'closed') onClose() }}>
       {items.map((item) => (
         <button key={item.label} type="button" disabled={item.disabled} role={item.checked === undefined ? 'menuitem' : 'menuitemradio'} aria-checked={item.checked} tabIndex={-1}
-          className={item.danger ? 'is-danger' : undefined} data-testid={item.testId} onClick={() => { onClose(); item.run() }}>{item.label}</button>
+          className={[item.danger && 'is-danger', item.apart && 'is-apart'].filter(Boolean).join(' ') || undefined} data-testid={item.testId} onClick={() => { onClose(); item.run() }}>{item.label}</button>
       ))}
       {note && <p>{note}</p>}
     </div>

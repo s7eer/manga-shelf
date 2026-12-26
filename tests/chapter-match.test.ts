@@ -165,14 +165,39 @@ describe('a chapter somebody showed', () => {
     expect(found.titles.more[0]).toBe('Chapter 1')
     expect(found.before).toBeUndefined()
   })
-  it('far off, it says nothing of the chapters before it but that they lie before', () => {
+  it('far off, sets the ones before it right too, as far as the numbers go', () => {
     const found = match(range(73, 245), range(1, 307), { anchor: ['240', 'Chapter 300'] })
-    expect(said(found, ['240', '245'])).toEqual({ 240: 'Chapter 300', 245: 'Chapter 305' })
-    expect(found.same.has('239')).toBe(false)
+    expect(said(found, ['73', '239', '240', '245'])).toEqual({ 73: 'Chapter 133', 239: 'Chapter 299', 240: 'Chapter 300', 245: 'Chapter 305' })
+    expect(found.same.size).toBe(245 - 73 + 1)
     expect(found.before?.here).toHaveLength(240 - 73)
     expect(found.before?.there).toHaveLength(299)
     expect(found.titles.gone).toEqual([])
     expect(found.titles.more).toEqual(['Chapter 306', 'Chapter 307'])
+  })
+  it('far off, says nothing of what lies before a gap or a doubt but that it lies before', () => {
+    const first = (here: Row[], there: Row[], anchor: [string, string] = ['240', 'Chapter 300']) => {
+      const found = match(here, there, { anchor })
+      expect(found.before?.here).toContain(found.chapters[0].key)
+      return [...found.same.keys()][0]
+    }
+    const [ours, theirs] = [range(73, 245), range(1, 307)]
+    const but = (list: number[], number: number, ...instead: Row[]): Row[] => list.flatMap((one): Row[] => (one === number ? instead : [one]))
+    // A number that only one of them has.
+    expect(first(but(ours, 200), theirs)).toBe('201')
+    expect(first(ours, but(theirs, 260))).toBe('201')
+    // An extra may be a chapter with a number of its own on the other site: from there on the distance is another one.
+    expect(first(but(ours, 200, 200, 200.5), theirs)).toBe('201')
+    expect(first(ours, but(theirs, 260, 260, 'Extra'))).toBe('201')
+    expect(first(ours, but(theirs, 260, 260.1, 260.2))).toBe('201')
+    expect(first(ours, but(theirs, 260, 260, ['Chapter 260 - Group', 260]))).toBe('201')
+    // The same extra on both sides is none.
+    expect(first(but(ours, 200, 200, 200.5), but(theirs, 260, 260, 260.5))).toBe('73')
+    // Both begin with the story, so the distance has grown somewhere in between, and nobody knows where.
+    expect(first(range(1, 245), theirs)).toBe('240')
+    expect(first(range(2, 245), theirs)).toBe('240')
+    // The one that was shown is only a part of its number.
+    expect(first(but(ours, 240, 240, 240.5), theirs, ['240.5', 'Chapter 300'])).toBe('240.5')
+    expect(first(ours, but(theirs, 300, 300, 'Extra'), ['240', 'Extra'])).toBe('240')
   })
   it('is that very chapter, also where it seems to be a piece', () => {
     // 100 and 100.2 here, and somebody says that 100 is their 105.

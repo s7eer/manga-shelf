@@ -9,16 +9,16 @@ import { makeZip } from './fixtures.mjs'
 
 const W = 1000, H = 1440
 /** The same numbers every time. */
-const chance = (seed) => () => { seed = (seed * 1664525 + 1013904223) % 4294967296; return seed / 4294967296 }
-const line = (points) => `M${points.map(([x, y]) => `${x.toFixed(1)} ${y.toFixed(1)}`).join('L')}`
+export const chance = (seed) => () => { seed = (seed * 1664525 + 1013904223) % 4294967296; return seed / 4294967296 }
+export const line = (points) => `M${points.map(([x, y]) => `${x.toFixed(1)} ${y.toFixed(1)}`).join('L')}`
 
 /** Ink on paper: what a page of black and white is drawn with. A cover has colours of its own. */
-const INK = { sky: '#fff', far: 'url(#light)', mid: 'url(#dark)', near: '#111', glow: '#fff', line: '#111' }
-const DOTS = `<defs><pattern id="light" width="9" height="9" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="9" height="9" fill="#fff"/><circle cx="4.5" cy="4.5" r="1.9" fill="#111"/></pattern>
+export const INK = { sky: '#fff', far: 'url(#light)', mid: 'url(#dark)', near: '#111', glow: '#fff', line: '#111' }
+export const DOTS = `<defs><pattern id="light" width="9" height="9" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="9" height="9" fill="#fff"/><circle cx="4.5" cy="4.5" r="1.9" fill="#111"/></pattern>
 <pattern id="dark" width="9" height="9" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="9" height="9" fill="#fff"/><circle cx="4.5" cy="4.5" r="3.7" fill="#111"/></pattern></defs>`
 
 const ridge = (w, h, from, rough, next) => line([[0, h], ...Array.from({ length: 13 }, (_, i) => [w * i / 12, from - next() * rough]), [w, h]])
-const SCENES = {
+export const SCENES = {
   /** A lighthouse over the sea, and a boat in its light. */
   harbour: (w, h, c, next) => {
     const sea = h * .62, x = w * (.2 + next() * .15), boat = w * (.62 + next() * .2)

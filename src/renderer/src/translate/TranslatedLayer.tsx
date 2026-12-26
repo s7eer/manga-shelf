@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useSyncExternalStore } from 'react'
 import { prefersReducedMotion } from '../state/motion'
 import type { PageReader } from './page-image'
+import { MendMarks } from './MendMarks'
 import { translationStore } from './store'
 
 /**
  * Lays the translation over one page: cleaned bubbles with the Arabic lettering.
  * One that is ready when the page appears shows in the same frame; one that
- * arrives later fades in. The page underneath is never touched.
+ * arrives later fades in, but not where a translation is replaced: the original words would show through. The page
+ * underneath is never touched.
  */
 export function TranslatedLayer({ reader, page }: { reader: PageReader; page: number }) {
   const host = useRef<HTMLSpanElement>(null)
@@ -22,7 +24,7 @@ export function TranslatedLayer({ reader, page }: { reader: PageReader; page: nu
     if (!element) return
     if (!shown || !patches?.length) { element.replaceChildren(); return }
     if (element.firstChild === patches[0].canvas) return
-    const fade = settled.current && !prefersReducedMotion()
+    const fade = settled.current && !element.firstChild && !prefersReducedMotion()
     for (const { canvas, left, top, width, height } of patches) {
       canvas.className = fade ? 'page-translated is-fading-in' : 'page-translated'
       Object.assign(canvas.style, { left: `${left * 100}%`, top: `${top * 100}%`, width: `${width * 100}%`, height: `${height * 100}%` })
@@ -36,5 +38,8 @@ export function TranslatedLayer({ reader, page }: { reader: PageReader; page: nu
     return () => { settled.current = false; element?.replaceChildren() }
   }, [])
 
-  return <span className="page-translate" ref={host} aria-hidden="true" data-page={page} data-state={shown && patches ? 'ready' : lines?.length ? 'waiting' : 'none'} />
+  return <>
+    <span className="page-translate" ref={host} aria-hidden="true" data-page={page} data-state={shown && patches ? 'ready' : lines?.length ? 'waiting' : 'none'} />
+    {shown && patches && <MendMarks sourceUrl={reader.sourceUrl} page={page} patches={patches} />}
+  </>
 }

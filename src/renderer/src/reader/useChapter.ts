@@ -74,7 +74,7 @@ export function useChapterInfo(
   saveMeta: (chapterKey: string, variant: string | null, meta: ChapterMeta) => void
 ): { info: ChapterInfo | null; error: string | null; retry: () => void } {
   const [info, setInfo] = useState<ChapterInfo | null>(null)
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<{ url: string; message: string } | null>(null)
   const [attempt, setAttempt] = useState(0)
   const source = series && chapter ? chapterSource(series, chapter, variant) : null
   const url = source?.url
@@ -145,12 +145,12 @@ export function useChapterInfo(
         return
       }
     })().catch((e) => {
-      if (!cancelled) setError(friendlyMessage(e))
+      if (!cancelled) setError({ url: source.url, message: friendlyMessage(e) })
     })
     return () => { cancelled = true }
     // Re-run only when the file changes (or Try again); firstPage is read once per file.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [url, attempt])
 
-  return { info: info && info.url === url ? info : (url && openedNow.get(url)) || null, error, retry }
+  return { info: info && info.url === url ? info : (url && openedNow.get(url)) || null, error: error && error.url === url ? error.message : null, retry }
 }

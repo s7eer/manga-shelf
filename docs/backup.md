@@ -20,7 +20,7 @@ are named and lie as in the data folder. `src/main/backup/parts.ts` is the only 
 | `library.json`, once more at the end as `again/library.json` | Works, places, marks, bookmarks, followed works, new chapters |
 | `settings.json`, `window.json` | Settings, and what the window keeps by itself (`state/window-choices.ts`) |
 | `sites.json`, `reminders.json`, `saved-chapters.json` | Own sites, bells, downloaded chapters of sites |
-| `translations/…` | Names books and translated chapters. They cost the person's own AI usage, so they are not "made again" |
+| `translations/…` | Names books, translated chapters, and the bubbles that were mended in them. They cost the person's own AI usage, so they are not "made again" |
 | `covers/…` | Only those the library names |
 
 - **Never in it:** sign-ins and keys, the AniList account, the place of the window, and any setting or field of a site this
@@ -66,7 +66,8 @@ A path to a computer on the internet loses its beginning when the file is opened
 name any, and Windows would introduce itself there as soon as the app looks for the folder.
 
 **Older and newer.** 1.9.5 and before make no such file, but their data folder is as good: choose its `library.json`, and what lies beside it is taken along. From a newer
-version everything this one knows is taken over, and what it does not know of the library is kept for the update, as with any library file.
+version everything this one knows is taken over, and what it does not know of the library is kept for the update, as with any library file. It follows its work and its chapters to
+the id and the keys they have here (`worksOf`).
 
 ## Translations on another PC
 

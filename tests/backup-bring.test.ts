@@ -170,6 +170,27 @@ describe('a new PC', () => {
     expect(await (await BringBack.open(path, next)).look(join(next.root, 'Elsewhere'))).toEqual({ known: 3, folders: [] })
   })
 
+  it('takes what only a later version understands, also when all works are here already', async () => {
+    const old = await oldPc()
+    const next = pc()
+    await (await BringBack.open(await backupOf(old), next)).bring()
+    next.library.loadForWindow()
+    const file = join(old.userData, 'library.json')
+    const text = JSON.parse(readFileSync(file, 'utf8'))
+    text.series[0].mood = 'dark'
+    writeFileSync(file, JSON.stringify(text))
+    const later = await backupOf(pc(old.root), 'later.mangashelf')
+    const { notice } = await (await BringBack.open(later, next)).bring()
+    expect(notice).toMatch(/^All works in that backup were here already\./)
+    const saved = (): string => readFileSync(join(next.userData, 'library.json'), 'utf8')
+    expect(JSON.parse(saved()).series[0].mood).toBe('dark')
+    // Once it is here, nothing is written any more.
+    next.library.loadForWindow()
+    const once = saved()
+    await (await BringBack.open(later, next)).bring()
+    expect(saved()).toBe(once)
+  })
+
   it('gets all of it a second time without a change', async () => {
     const old = await oldPc()
     const path = await backupOf(old)

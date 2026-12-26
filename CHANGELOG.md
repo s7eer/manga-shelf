@@ -7,7 +7,8 @@ The newest version stands first. The installed app updates itself; the files of 
 
 - **Translated pages keep their drawing.** Only the old letters go. Bubbles, panels and art stay as they were drawn, without white boxes, and the Arabic
   follows the shape of each bubble. Chapters that are translated already look better, too, without a new translation. Names keep one spelling from chapter
-  to chapter. A finished translation is also a file: a friend with the same chapter opens it without a plan. Translated novels start after a few seconds.
+  to chapter. A bad bubble is mended with one press: right click, "Fix this bubble", or write it yourself. A finished translation is also a
+  file: a friend with the same chapter opens it without a plan. Translated novels start after a few seconds.
 - **Sites is one page now.** It shows what is new on all of them, each work once, the best known first, or what is read most. You choose the kind, the
 - **One search says who has what:** which chapters each site has of a work, where some are missing, and where you can go on. A work moves to another
   site with your place, your bookmarks and your saved chapters.

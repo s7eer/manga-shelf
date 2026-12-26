@@ -159,6 +159,7 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
   const { info, error: broken, retry } = useChapterInfo(series, chapter, variant, pos, saveMeta)
   const drive = useAwayDrive(series, !!broken)
   const error = gone ? 'This chapter can no longer be found. Was it moved or deleted?' : broken && drive ? `${drive} is not connected. The chapter opens by itself when it is.` : broken
+  useEffect(() => { if (error) where.failed(chapterKey) }, [error, chapterKey, where])
   // The drive is back.
   const isBack = !!broken && !!series && !missingSeries.has(series.id)
   const wasAway = useRef(false)
@@ -448,8 +449,9 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
   const openChapter = useCallback((key: string, page = 1) => {
     const left = where.openAt(key)
     where.jump(key)
+    if (error && key === chapterKey) retry()
     show(left ?? { chapterKey: key, page, variant: editionOf(key) })
-  }, [series, show]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [series, show, error, chapterKey, retry]) // eslint-disable-line react-hooks/exhaustive-deps
   /** On into the chapter beside this one, by turning. */
   const goOn = useCallback((delta: 1 | -1, at: 'first' | 'last' = 'first') => {
     const target = delta > 0 ? nextChapter : prevChapter
@@ -632,6 +634,8 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
       const edition = editionOf(entry.key)
       return { sourceUrl: chapterSource(series, entry, edition).url, pageCount: chapterPageCount(entry, edition) ?? 1 }
     },
+    titleOf: (key) => ({ work: series?.title ?? '', chapter: chapters.find((item) => item.key === (key ?? chapterKey))?.label ?? '' }),
+    onTranslateAgain: translation.working ? undefined : translation.againPage,
     nameOf: (key) => `${series?.title ?? ''}, ${chapters.find((item) => item.key === (key ?? chapterKey))?.label ?? ''}`,
     coverOf: (key) => {
       const part = volumes.find((item) => item.chapters.some((entry) => entry.key === (key ?? chapterKey)))

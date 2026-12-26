@@ -196,9 +196,17 @@ class NovelArabic {
       // Forget after the old job's last save, while no other job can start.
       if (afresh) {
         this.update(id, { working: true, failure: null })
-        old = this.kept.get(id) ?? await window.mangaShelf.loadNovelTranslation(id).catch(() => null)
+        old = this.kept.get(id) ?? await window.mangaShelf.loadNovelTranslation(id)
         await window.mangaShelf.forgetNovelTranslation(id, work)
         this.kept.delete(id)
+      } else if (!this.kept.has(id)) {
+        // The first look may still be waiting for a held file.
+        const saved = await window.mangaShelf.loadNovelTranslation(id)
+        if (saved) {
+          this.kept.set(id, saved)
+          Object.assign(lines, match(saved, texts))
+          Object.assign(names, saved.names)
+        }
       }
       this.count(id, texts, lines, { working: true, resting: false, failure: null })
       for (let first = true; !job.stopped && !this.waiting; first = false) {

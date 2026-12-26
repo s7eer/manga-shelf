@@ -1,9 +1,10 @@
-import { TILE_MAX, type TranslatedLine } from '../../../shared/translate'
+import { TILE_MAX, type Box, type TranslatedLine } from '../../../shared/translate'
 import type { Lettering } from '../../../shared/translate-prefs'
+import type { Placement } from './bubbles'
 import { cleanPage } from './clean-page'
 import { pageUnit } from './fit'
 import { drawPlacement, loadLettering, setLine } from './lettering'
-import { openPage, type PageReader } from './page-image'
+import { openPage, type OpenPage, type PageReader } from './page-image'
 import { bands } from './pages'
 
 /** Text is drawn this much finer than the page image, so it stays sharp when shown large. */
@@ -17,6 +18,9 @@ export interface Patch {
   top: number
   width: number
   height: number
+  /** Whose words these are, and where they stand on the page. */
+  line: TranslatedLine
+  words: Box
 }
 
 /** Setting words longer than this without a pause is felt when a page is turned meanwhile. */
@@ -34,25 +38,30 @@ export function makeOverlay(reader: PageReader, page: number, lines: TranslatedL
   return run
 }
 
+/** A part of a page without its old letters, and where each of its lines goes. The picture itself is as it was. */
+export async function cleanBand(page: OpenPage, band: ReturnType<typeof bands>[number], unit: number): Promise<{ part: HTMLCanvasElement; placements: Placement[] }> {
+  const part = page.part(band.top, band.height), { width, height } = part
+  const image = part.getContext('2d', { willReadFrequently: true })!.getImageData(0, 0, width, height)
+  const inBand = band.lines.map(({ box, text }): TranslatedLine => ({
+    text, box: [box[0], (box[1] * page.height - band.top) / height, box[2], (box[3] * page.height - band.top) / height]
+  }))
+  return { part, placements: await cleanPage(image, inBand, unit) }
+}
+
+/** No line is taller than the tile it was read from. One that is stands in a broken file, and would fill the memory. */
+export const drawable = (lines: readonly TranslatedLine[], page: Pick<OpenPage, 'height'>): TranslatedLine[] => lines.filter(({ box }) => (box[3] - box[1]) * page.height <= TILE_MAX * 1.1)
+
 async function patchesOf(reader: PageReader, number: number, lines: TranslatedLine[], lettering: Lettering): Promise<Patch[]> {
   await loadLettering(lettering)
   const page = await openPage(reader, number)
   const out: Patch[] = []
   const unit = pageUnit(page.width, page.height), measure = document.createElement('canvas').getContext('2d')!
-  // No line is taller than the tile it was read from. One that is stands in a broken file, and would fill the memory.
-  const drawable = lines.filter(({ box }) => (box[3] - box[1]) * page.height <= TILE_MAX * 1.1)
   try {
-    for (const band of bands(drawable, page.height)) {
-      const part = page.part(band.top, band.height)
-      const { width, height } = part
-      const image = part.getContext('2d', { willReadFrequently: true })!.getImageData(0, 0, width, height)
+    for (const band of bands(drawable(lines, page), page.height)) {
+      const { part, placements } = await cleanBand(page, band, unit)
       part.width = 0
-      const inBand = band.lines.map(({ box, text }): TranslatedLine => ({
-        text, box: [box[0], (box[1] * page.height - band.top) / height, box[2], (box[3] * page.height - band.top) / height]
-      }))
-      const placements = await cleanPage(image, inBand, unit)
       let since = performance.now()
-      for (const placement of placements) {
+      for (const [at, placement] of placements.entries()) {
         if (performance.now() - since > PAUSE_MS) { await new Promise((resolve) => setTimeout(resolve)); since = performance.now() }
         const line = setLine(measure, placement, lettering, unit)
         if (!line) continue
@@ -67,7 +76,7 @@ async function patchesOf(reader: PageReader, number: number, lines: TranslatedLi
         draw.scale(FINER, FINER)
         draw.translate(-l, -t)
         drawPlacement(draw, line, lettering)
-        out.push({ canvas, left: l / page.width, top: (band.top + t) / page.height, width: w / page.width, height: h / page.height })
+        out.push({ canvas, left: l / page.width, top: (band.top + t) / page.height, width: w / page.width, height: h / page.height, line: band.lines[at], words: [wl / page.width, (band.top + wt) / page.height, wr / page.width, (band.top + wb) / page.height] })
       }
     }
     return out

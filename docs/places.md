@@ -39,7 +39,8 @@ button on the page of the work, also while another volume is chosen there. It is
 `Whereabouts` (`shared/whereabouts.ts`) holds these rules and nothing else: it is told what is on the screen and when, and says what the library keeps (`kept`)
 and where the way back leads (`offer`). It holds two places at most. One of them is the main one, and the library does not keep which, for it can be told: what
 lies further on is the main one, and what lies behind only when chapters were left out on the way from there. `reader/useWhereabouts.ts` joins it to the library
-for all three readers. Whoever sends the reader somewhere calls `jump` before anything is shown there; what reaches `at` without a jump counts as reading. The
+for all three readers. Whoever sends the reader somewhere calls `jump` before anything is shown there; what reaches `at` without a jump counts as reading.
+If the chapter does not open, `failed` clears that jump. Choosing it again still opens at the saved page. The
 words are made in `shared/way-back.ts`.
 
 **In the library** the place is `progress[id]`, with two fields that 1.9.6 and older do not know: `other`, the place beside it, and `glance`, a chapter that was

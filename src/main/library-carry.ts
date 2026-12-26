@@ -44,6 +44,8 @@ export interface Shape {
   list?: Record<string, Shape>
   /** Every field is a list of such records: the bookmarks, by work. */
   everyList?: Shape
+  /** Its fields are the ids of works, and what they hold names chapters by their keys. */
+  byWork?: true
   /** Belongs to the first name only: under another file name a chapter is another kind of file. */
   firstOnly?: string
   skip?: string[]
@@ -67,8 +69,8 @@ const LIBRARY: Shape = {
   names: () => ['library'],
   // A place or a list of read chapters is one value: it is put back as long as nobody has read on.
   record: {
-    readerPrefs: plain('readerPrefs'), progress: plain('progress'), read: plain('read'),
-    bookmarks: { names: () => ['bookmarks'], everyList: { names: (bookmark, above) => [`${above} ${String(bookmark.id)}`] } }
+    readerPrefs: plain('readerPrefs'), progress: { ...plain('progress'), byWork: true }, read: { ...plain('read'), byWork: true },
+    bookmarks: { names: () => ['bookmarks'], byWork: true, everyList: { names: (bookmark, above) => [`${above} ${String(bookmark.id)}`] } }
   },
   list: { series: SERIES, followed: FOLLOWED },
   // Written by the store itself with every save; news are gone after two weeks anyway.
@@ -79,6 +81,58 @@ const LIBRARY: Shape = {
 interface Kept { value: unknown; read?: string }
 /** An entry this version could not read, and the one it stands behind. */
 interface LeftOut { entry: Fields; after: string | null }
+
+/** A work of the file in another library: its id in the file, and the keys its chapters have there now. Without `keys` they are the same. */
+export interface CameAs { id: string; keys?: ReadonlyMap<string, string> }
+
+/** What names chapters (a place, a bookmark, a list of read ones) with the keys they have now. */
+function withKeys(value: unknown, keys: ReadonlyMap<string, string>): unknown {
+  if (Array.isArray(value)) return value.map((entry) => (typeof entry === 'string' ? keys.get(entry) ?? entry : withKeys(entry, keys)))
+  if (!isRecord(value) || typeof value.chapterKey !== 'string') return value
+  return { ...value, chapterKey: keys.get(value.chapterKey) ?? value.chapterKey, ...(isRecord(value.other) ? { other: withKeys(value.other, keys) } : {}) }
+}
+
+/** Finds what the file calls a work or a chapter of the library that it is put into. */
+class Renamed {
+  /** A record of the library with its names in the file; null for one that the file does not have. */
+  private readonly records = new Map<unknown, Fields | null>()
+  private readonly here = new Map<string, { id: string; keys: ReadonlyMap<string, string> }>()
+
+  constructor(library: Fields, private readonly works: ReadonlyMap<string, CameAs>) {
+    for (const [id, { id: before, keys = new Map() }] of works) this.here.set(before, { id, keys })
+    for (const series of (library.series as Fields[] | undefined) ?? []) {
+      const was = works.get(String(series.id))
+      this.records.set(series, was ? { ...series, id: was.id } : null)
+      const before = was?.keys && new Map([...was.keys].map(([key, now]) => [now, key]))
+      for (const chapter of [series.chapters, series.away].flatMap((list) => (Array.isArray(list) ? list as Fields[] : []))) {
+        const key = before ? before.get(String(chapter.key)) : chapter.key
+        this.records.set(chapter, was && key !== undefined ? { ...chapter, key } : null)
+      }
+    }
+  }
+
+  asInFile(record: Fields): Fields | null {
+    const known = this.records.get(record)
+    return known === undefined ? record : known
+  }
+
+  /** The id of a work in the file. Null when that id is another work there. */
+  idInFile(id: string): string | null {
+    return this.works.get(id)?.id ?? (this.here.has(id) ? null : id)
+  }
+
+  /** What the file keeps by work, by the ids and keys of the library. */
+  fieldsHere(kept: Record<string, Kept>): Record<string, Kept> {
+    return Object.fromEntries(Object.entries(kept).map(([name, { value, read }]) => {
+      const { id, keys } = this.here.get(name) ?? { id: name, keys: new Map<string, string>() }
+      return [id, { value: withKeys(value, keys), read: read === undefined ? read : JSON.stringify(withKeys(JSON.parse(read), keys)) }]
+    }))
+  }
+
+  entryHere(id: string, entry: Fields): Fields {
+    return withKeys(entry, this.works.get(id)?.keys ?? new Map()) as Fields
+  }
+}
 
 export class CarriedFields {
   private readonly fields = new Map<string, Record<string, Kept>>()
@@ -165,33 +219,54 @@ export class CarriedFields {
     return holds || left.length > 0
   }
 
-  /** Adds everything to a library that is about to be written. */
-  putBack(library: object): void {
-    if (this.size) this.complete(this.shape, library as Fields, '')
+  /**
+   * Adds everything to a library that is about to be written. `works`: it is another library than the one of this file. Its
+   * works by the id they have there, as far as they are works of this file; an entry that is there already comes only once.
+   */
+  putBack(library: object, works?: ReadonlyMap<string, CameAs>): void {
+    if (this.size) this.complete(this.shape, library as Fields, '', works && new Renamed(library as Fields, works))
   }
 
-  private complete(shape: Shape, record: Fields, above: string): void {
-    const names = shape.names(record, above)
+  private complete(shape: Shape, record: Fields, above: string, renamed?: Renamed): void {
+    const asInFile = renamed ? renamed.asInFile(record) : record
+    if (!asInFile) return
+    const names = shape.names(asInFile, above)
     if (!names.some((name) => this.holders.has(name))) return
     for (const [name, value] of Object.entries(record)) {
       const inner = shape.record?.[name]
-      if (inner && isRecord(value)) this.complete(inner, value, names.at(-1)!)
-      const entries = shape.list?.[name] ?? shape.everyList
-      if (entries && Array.isArray(value)) record[name] = this.completeList(entries, value, shape.everyList ? `${names[0]} ${name}` : names.at(-1)!, name)
+      if (inner && isRecord(value)) this.complete(inner, value, names.at(-1)!, renamed)
+      if (!Array.isArray(value)) continue
+      if (shape.list?.[name]) record[name] = this.completeList(shape.list[name], value, `${names.at(-1)!} | ${name}`, names.at(-1)!, renamed)
+      else if (shape.everyList) {
+        const id = renamed && shape.byWork ? renamed.idInFile(name) : name
+        if (id !== null) record[name] = this.completeList(shape.everyList, value, `${names[0]} ${id} | ${id}`, `${names[0]} ${id}`, renamed, (entry) => (renamed && shape.byWork ? renamed.entryHere(name, entry) : entry))
+      }
     }
-    const kept = this.fields.get(names[0]) ?? (names[1] ? this.fields.get(names[1]) : undefined)
-    for (const [name, { value, read }] of Object.entries(kept ?? {})) if (JSON.stringify(record[name]) === read) record[name] = value
+    const kept = this.fields.get(names[0]) ?? (names[1] ? this.fields.get(names[1]) : undefined) ?? {}
+    for (const [name, { value, read }] of Object.entries(renamed && shape.byWork ? renamed.fieldsHere(kept) : kept)) {
+      const now = record[name]
+      if (JSON.stringify(now) === read) { record[name] = value; continue }
+      // A place that stands where it did, though read last or beside another: what a newer version noted of it stays.
+      if (!shape.byWork || read === undefined || !isRecord(value) || !isRecord(now)) continue
+      const was: unknown = JSON.parse(read)
+      if (!isRecord(was) || !Object.entries(was).every(([field, known]) => field === 'updatedAt' || field === 'other' || JSON.stringify(now[field]) === JSON.stringify(known))) continue
+      for (const [field, noted] of Object.entries(value)) if (!(field in was) && now[field] === undefined) now[field] = noted
+    }
   }
 
-  private completeList(shape: Shape, list: unknown[], above: string, name: string): unknown[] {
-    for (const entry of list) if (isRecord(entry)) this.complete(shape, entry, above)
-    const left = this.leftOut.get(`${above} | ${name}`)
+  private completeList(shape: Shape, list: unknown[], name: string, above: string, renamed?: Renamed, asHere = (entry: Fields): Fields => entry): unknown[] {
+    for (const entry of list) if (isRecord(entry)) this.complete(shape, entry, above, renamed)
+    const left = this.leftOut.get(name)
     if (!left) return list
     const whole = [...list]
+    const there = new Set(renamed ? list.map((entry) => JSON.stringify(entry)) : [])
+    const nameOf = (record: Fields): string | undefined => { const asInFile = renamed ? renamed.asInFile(record) : record; return asInFile ? shape.names(asInFile, above)[0] : undefined }
     // From the last one on, so that several behind the same entry stay in their order.
     for (const { entry, after } of [...left].reverse()) {
-      const at = after === null ? 0 : whole.findIndex((other) => isRecord(other) && shape.names(other, above)[0] === after) + 1
-      whole.splice(at || (after === null ? 0 : whole.length), 0, entry)
+      const own = asHere(entry)
+      if (there.has(JSON.stringify(own))) continue
+      const at = after === null ? 0 : whole.findIndex((other) => isRecord(other) && nameOf(other) === after) + 1
+      whole.splice(at || (after === null ? 0 : whole.length), 0, own)
     }
     return whole
   }

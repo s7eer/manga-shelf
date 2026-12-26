@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AnswerStream } from '../src/main/answer-stream'
 import { ClaudeCode } from '../src/main/claude-code'
 import { Translator } from '../src/main/translate'
+import type { Mend, MendsOfChapter } from '../src/shared/mends'
 import type { Engine, WrittenPage } from '../src/main/translate-engine'
 import { ANSWER_SCHEMA, PAGE_BY_PAGE_SCHEMA, claudeArgs, claudePrompt, type Question } from '../src/main/translate-prompt'
 import { WorkNames } from '../src/main/work-names'
@@ -120,30 +121,36 @@ vi.mock('../src/renderer/src/translate/page-image', () => ({
 
 describe('the page', () => {
   interface Store {
-    translate(reader: { sourceUrl: string; pageCount: number }, title: { work: string; chapter: string }, current: number, translator: 'claude'): Promise<void>
+    translate(reader: { sourceUrl: string; pageCount: number }, title: { work: string; chapter: string }, current: number, translator: 'claude', only?: number): Promise<void>
+    mend(reader: { sourceUrl: string; pageCount: number }, page: number, old: TranslatedLine, fresh: TranslatedLine[], by: 'ai' | 'hand', work: string): Promise<unknown>
+    setMends(reader: { sourceUrl: string; pageCount: number }, change: (mends: Mend[]) => Mend[], work: string): Promise<boolean>
     chapter(sourceUrl: string): { doc: ChapterTranslation | null; working: boolean; failure: unknown }
     again: Store['translate']
     stop(): void
   }
   const reader = { sourceUrl: 'https://a.test/1', pageCount: 3 }
   let store: Store
+  let mends: MendsOfChapter
   let requests: TranslateRequest[]
   let saved: ChapterTranslation[]
   let listeners: Set<(arrival: PageArrival) => void>
   let answers: ((request: TranslateRequest) => Promise<TranslateReply>)[]
   const tell = (request: TranslateRequest, tile: number, ...lines: TranslatedLine[]): void => { for (const listener of listeners) listener({ request: request.id!, tile, lines }) }
   const shown = (): Record<string, string[]> => Object.fromEntries(Object.entries(store.chapter(reader.sourceUrl).doc!.pages).map(([page, lines]) => [page, lines.map(({ text }) => text)]))
+  const load = vi.fn(async () => null)
   const start = (): Promise<void> => store.translate(reader, { work: 'Road', chapter: '1' }, 1, 'claude')
   beforeEach(async () => {
     vi.resetModules()
-    requests = []; saved = []; listeners = new Set(); answers = []
+    mends = { kept: [], shown: [] }; requests = []; saved = []; listeners = new Set(); answers = []
     vi.stubGlobal('window', {
       setTimeout, clearTimeout,
       mangaShelf: {
+        loadTranslation: load,
         onPageArrival: (listener: (arrival: PageArrival) => void) => { listeners.add(listener); return () => { listeners.delete(listener) } },
         translatePages: (request: TranslateRequest) => { requests.push(request); return answers.shift()!(request) },
         saveTranslation: async (_key: unknown, doc: ChapterTranslation) => { saved.push(structuredClone(doc)) },
         forgetTranslation: async () => {},
+        loadMends: async () => mends, saveMends: async (_key: unknown, kept: Mend[]) => (mends = { kept, shown: kept }),
         cancelTranslation: () => {}
       }
     })
@@ -152,6 +159,18 @@ describe('the page', () => {
     ;({ translationStore: store } = await import(STORE) as { translationStore: Store })
   })
   afterEach(() => { vi.unstubAllGlobals() })
+
+  it('does not translate over a file that could not be read', async () => {
+    load.mockRejectedValueOnce(new Error('busy'))
+    await start()
+    expect(requests).toHaveLength(0)
+    expect(saved).toHaveLength(0)
+    expect(store.chapter(reader.sourceUrl).failure).toMatchObject({ reason: 'failed' })
+    load.mockRejectedValueOnce(new Error('busy'))
+    await store.again(reader, { work: 'Road', chapter: '1' }, 1, 'claude')
+    expect(requests).toHaveLength(0)
+    expect(saved).toHaveLength(0)
+  })
 
   it('gives the old translation back when no new one could be made', async () => {
     const again = (): Promise<void> => store.again(reader, { work: 'Road', chapter: '1' }, 1, 'claude')
@@ -168,6 +187,31 @@ describe('the page', () => {
     answers.push(async () => answer('جديد'))
     await again()
     expect(shown()).toEqual({ 1: ['جديد'], 2: ['جديد'], 3: ['جديد'] })
+  })
+
+  it('lays mended lines over the translation, which is saved without them, also when it or one page of it is made again', async () => {
+    /** Page 3 is a strip in three parts, with words only in the first. */
+    const answer = (text: string, before = 2): TranslateReply => ({ ok: true, tiles: [...Array.from({ length: before + 1 }, () => [line(text)]), [], []], names: [] })
+    answers.push(async () => answer('قديم'))
+    await start()
+    await store.mend(reader, 2, line('قديم'), [line('مصلح')], 'ai', 'Road')
+    expect(shown()).toMatchObject({ 1: ['قديم'], 2: ['مصلح'], 3: ['قديم'] })
+    answers.push(async () => answer('جديد'))
+    await store.again(reader, { work: 'Road', chapter: '1' }, 1, 'claude')
+    expect(shown()).toMatchObject({ 1: ['جديد'], 2: ['مصلح'], 3: ['جديد'] })
+    expect(saved.at(-1)!.pages[2][0].text).toBe('جديد')
+    const page = (answered: () => TranslateReply): Promise<void> => { answers.push(async () => answered()); return store.translate(reader, { work: 'Road', chapter: '1' }, 1, 'claude', 3) }
+    await page(() => { expect(shown()[3]).toEqual(['جديد']); return answer('أجدد', 0) })
+    expect(requests.at(-1)!.tiles).toHaveLength(3)
+    expect(shown()).toMatchObject({ 1: ['جديد'], 2: ['مصلح'], 3: ['أجدد'] })
+    await page(() => ({ ok: false, reason: 'limit', message: 'No.' }))
+    expect(shown()).toMatchObject({ 2: ['مصلح'], 3: ['أجدد'] })
+    await page(() => ({ ok: true, tiles: [[], [], []], names: [] }))
+    expect(shown()).toMatchObject({ 3: ['أجدد'] })
+    expect(saved.at(-1)!.pages[3]).toHaveLength(1)
+    expect(store.chapter(reader.sourceUrl).failure).toMatchObject({ reason: 'failed' })
+    await store.setMends(reader, () => [], 'Road')
+    expect(shown()).toMatchObject({ 2: ['جديد'] })
   })
 
   it('shows what has arrived, and letters nothing again that is the same at the end', async () => {

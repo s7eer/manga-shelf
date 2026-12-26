@@ -82,7 +82,7 @@ export class CoverStore {
     } catch {
       return []
     }
-    return library.series.flatMap(({ customCovers }) => Object.values(customCovers ?? {})).filter((name) => !there.has(name))
+    return library.series.flatMap(({ customCovers, awayCovers }) => [...Object.values(customCovers ?? {}), ...Object.values(awayCovers ?? {})]).filter((name) => !there.has(name))
   }
 
   private inTurn<T>(run: () => Promise<T>): Promise<T> {

@@ -12,6 +12,8 @@ const USER_DATA = resolve(ROOT, '.tmp/names-book')
 const LOG = join(USER_DATA, 'asked.jsonl')
 /** What the stand-in says from now on. */
 const STORY = join(USER_DATA, 'story.json')
+/** What it says when one bubble is to be mended. */
+const MEND = join(USER_DATA, 'mend.json')
 const range = (from, to) => Array.from({ length: to - from + 1 }, (_, index) => from + index)
 const at = (chapterKey, page) => ({ chapterKey: String(chapterKey), page, variant: null, updatedAt: Date.now() - 3600_000 })
 rmSync(USER_DATA, { recursive: true, force: true })
@@ -30,7 +32,7 @@ writeFileSync(join(USER_DATA, 'library.json'), JSON.stringify({
 writeFileSync(join(USER_DATA, 'sites.json'), JSON.stringify(SITES))
 const env = {
   MANGA_SHELF_FAKE_SITE: sites.address, MANGA_SHELF_SOURCES_OFF: '1', MANGA_SHELF_SOURCES_MIN_INTERVAL_MS: '0', MANGA_SHELF_SOURCES_BACKOFF_MS: '0',
-  MANGA_SHELF_FAKE_CLAUDE: resolve(ROOT, 'tests/fixtures/fake-claude.mjs'), FAKE_CLAUDE_LOG: LOG, FAKE_CLAUDE_LINE: 'أين توكيو؟ قل لتوكيو', FAKE_CLAUDE_STORY: STORY, FAKE_CLAUDE_TOP: '0.35', ANTHROPIC_API_KEY: 'must-not-be-used'
+  MANGA_SHELF_FAKE_CLAUDE: resolve(ROOT, 'tests/fixtures/fake-claude.mjs'), FAKE_CLAUDE_LOG: LOG, FAKE_CLAUDE_LINE: 'أين توكيو؟ قل لتوكيو', FAKE_CLAUDE_STORY: STORY, FAKE_CLAUDE_MEND: MEND, FAKE_CLAUDE_TOP: '0.35', ANTHROPIC_API_KEY: 'must-not-be-used'
 }
 const asked = () => (existsSync(LOG) ? readFileSync(LOG, 'utf8').trim().split('\n').length : 0)
 const errors = []
@@ -104,6 +106,20 @@ try {
   ok(second !== first && await saidOn(3, 'My Road') === 'أين طوكيو؟ قل لطوكيو', `the page that was translated before has it corrected: ${await saidOn(3, 'My Road')}`)
   ok(asked() === once, 'nobody was asked for that again')
   await shot(page, 'names-page')
+
+  // One bubble of a page of the site is mended, with the name as it is written now.
+  writeFileSync(MEND, JSON.stringify({ ms: 300, items: [{ box: [0, 0, 1, 1], arabic: 'وصل توكيو' }] }))
+  const layer = await page.locator('.page-translate[data-page="1"]').boundingBox(), mends = () => page.evaluate((sourceUrl) => window.mangaShelf.loadMends({ sourceUrl, pageCount: 8 }, 'My Road').then(({ shown }) => shown.flatMap(({ lines }) => lines.map(({ text }) => text)).join()), road.urlOf(3))
+  await page.mouse.click(layer.x + layer.width / 2, layer.y + layer.height * 0.4, { button: 'right' })
+  await page.click('[data-testid=bubble-fix]')
+  await page.waitForFunction(() => [...document.querySelectorAll('[data-testid=notice]')].some((one) => one.textContent.includes('Fixed.')))
+  await page.waitForFunction(() => !document.querySelector('.mend-mark'))
+  await page.waitForTimeout(300)
+  ok(asked() === once + 1 && await mends() === 'وصل طوكيو' && await lettering() !== second, `a bubble of a chapter from a site is mended: ${await mends()}`)
+  await shot(page, 'names-mended')
+  await page.locator('[data-testid=notice-action]', { hasText: 'Undo' }).last().click()
+  await page.waitForTimeout(700)
+  ok(await mends() === '' && await lettering() === second, 'and Undo brings the old one back')
   await translateNext(4)
   const { last } = JSON.parse(readFileSync(LOG, 'utf8').trim().split('\n').at(-1))
   ok(/"Tokio":"طوكيو"/.test(last), 'the next chapter is asked for with the name as it was corrected')

@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest'
 import { inspectStoredLibrary, LibraryStore, prepareLibraryForSave } from '../src/main/library-store'
 import { MOST_AWAY, rememberAway } from '../src/shared/away-chapters'
 import { keepChapterKeys } from '../src/shared/chapter-list'
+import { nextUp } from '../src/shared/next-up'
 import { withChapters } from '../src/shared/news'
 import { parseChapterFiles } from '../src/shared/scan-rules'
 import { emptyLibrary, type Chapter, type Series } from '../src/shared/types'
@@ -76,6 +77,18 @@ describe('what a later version added to a chapter', () => {
       rmSync(dir, { recursive: true, force: true })
     }
   })
+})
+
+it.each(['Volume', 'Season'])('keeps the place when chapter numbers restart in each %s and names change', (unit) => {
+  const files = (zero: string) => [1, 2].flatMap((n) => [1, 2].map((ch) => `${unit} ${n === 2 ? zero : ''}${n}\\Chapter ${n === 2 ? zero : ''}${ch}.cbz`))
+  const before = series(parseChapterFiles(files(''), 'Mine') as Chapter[])
+  const key = `${unit} 2/Chapter 1`
+  const after = look(before, files('0'))
+  expect(after.chapters.map((chapter) => chapter.key)).toEqual(before.chapters.map((chapter) => chapter.key))
+  expect(after.newChapters).toBeUndefined()
+  expect(after.away).toBeUndefined()
+  expect(nextUp(after, { chapterKey: key, page: 4, variant: null, updatedAt: 1 }, new Set([key])))
+    .toMatchObject({ step: 'resume', chapter: { key }, page: 4 })
 })
 
 describe('a chapter that is gone', () => {

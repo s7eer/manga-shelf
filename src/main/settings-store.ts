@@ -115,8 +115,16 @@ const tokenBlob = (raw: unknown): string | undefined => {
  */
 const SHAPE: Shape = { names: () => ['settings'], skip: ['comicVineKey', 'anilistToken'] }
 
-/** Null for what is no settings file at all. A single odd value is no damage: nobody should lose their folders and sign-ins over it. */
-const parseSettings = (text: string): { settings: AppSettings; carried: CarriedFields; key?: string; token?: string } | null => {
+const fields: Record<keyof AppSettings, true> = {
+  gpuAcceleration: true, window: true, autoImportFolder: true, autoImportKnown: true, downloadFolders: true,
+  webDownloadFolder: true, webDownloadDrive: true, downloadMappings: true, upscaleOutputFolder: true,
+  weeklyBackupFolder: true, upscaleModel: true, autoLookupOnline: true, autoUpdate: true, enhanceWhileReading: true,
+  translator: true, translate: true, upscaleFor: true, lightMode: true, animeStops: true, keepAhead: true,
+  anilistClientId: true, anilistUserName: true, anilistUserId: true
+}
+
+/** A single odd value is no damage. A file with nothing we recognise may belong to something else. */
+const parseSettings = (text: string): 'foreign' | { settings: AppSettings; carried: CarriedFields; key?: string; token?: string } | null => {
   let raw: unknown
   try {
     raw = JSON.parse(text)
@@ -124,11 +132,16 @@ const parseSettings = (text: string): { settings: AppSettings; carried: CarriedF
     return null
   }
   if (!isObject(raw)) return null
+  const names = Object.keys(raw)
+  if (names.length && !names.some((name) => Object.hasOwn(fields, name) || SHAPE.skip?.includes(name))) return 'foreign'
   const settings = normalizeSettings(raw)
   return { settings, carried: new CarriedFields(raw, settings, undefined, SHAPE), key: keyBlob(raw), token: tokenBlob(raw) }
 }
 
-export const isValidSettingsText = (text: string): boolean => parseSettings(text) !== null
+export const isValidSettingsText = (text: string): boolean => {
+  const parsed = parseSettings(text)
+  return !!parsed && parsed !== 'foreign'
+}
 
 interface SettingsBackup {
   text: string
@@ -154,6 +167,7 @@ export class SettingsStore {
   private blocked = false
   /** The file and every copy of it were damaged: everything is as at the first start. */
   private lost = false
+  private restored = false
 
   constructor(directory: string) {
     this.file = join(directory, 'settings.json')
@@ -177,12 +191,13 @@ export class SettingsStore {
     }
 
     const parsed = text.trim() === '' ? null : parseSettings(text)
-    if (!parsed) {
+    if (!parsed || parsed === 'foreign') {
       // Also a zero-length file, which a power cut leaves behind: the previous copy is better.
       console.error('settings.json was damaged; keeping it aside')
       this.quarantine()
       const recovered = this.recoverFromBackup()
       this.lost = !existsSync(this.file)
+      this.restored = parsed === 'foreign' && !this.lost
       return recovered
     }
 
@@ -213,6 +228,10 @@ export class SettingsStore {
 
   /** What the person should hear about their settings, once. */
   takeNotice(): string | undefined {
+    if (this.restored) {
+      this.restored = false
+      return 'A different file was in place of your settings. The latest good copy was restored.'
+    }
     if (!this.lost) return undefined
     this.lost = false
     return 'Your settings were damaged and are back to how they were at first. Choose your folders again in Settings, Library.'
@@ -472,7 +491,7 @@ export class SettingsStore {
       }
       if (text.trim() === '') continue
       const parsed = parseSettings(text)
-      if (!parsed) {
+      if (!parsed || parsed === 'foreign') {
         console.error('A settings backup did not pass its schema check', path)
         continue
       }

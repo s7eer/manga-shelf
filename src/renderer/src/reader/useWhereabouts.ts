@@ -12,6 +12,7 @@ export interface ReadingPlace {
   keep(): void
   /** Somebody goes to a chapter, or without one to another part of this one. Called before anything is shown there. */
   jump(chapterKey?: string): void
+  failed(chapterKey: string): void
   /** This chapter is turned on into, and may still be on its way: the way back is named from there. */
   turnedTo(chapterKey?: string): void
   /** So many windows went by, downwards. */
@@ -102,6 +103,10 @@ export function useWhereabouts(series: Series | undefined, manner: Manner): Read
     jump(chapterKey?: string): void {
       now()?.jump(chapterKey)
       turnedTo(chapterKey)
+    },
+    failed(chapterKey: string): void {
+      now()?.failed(chapterKey)
+      say(true)
     },
     scrolled(windows: number): void {
       now()?.scrolled(windows, performance.now())

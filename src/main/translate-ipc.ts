@@ -73,6 +73,10 @@ export function registerTranslation(options: TranslateIpcOptions): { stop(): voi
   ipcMain.handle('translate:pages', ({ sender }, request: unknown) => translator.translate(request, (arrival) => {
     if (!sender.isDestroyed()) sender.send('translate:arrival', arrival)
   }))
+  ipcMain.handle('translate:mend', (_event, request: unknown) => translator.mend(request))
+  ipcMain.handle('translate:mends', (_event, key: unknown, work: unknown) => translator.mends(key, work))
+  ipcMain.handle('translate:save-mends', (_event, key: unknown, mends: unknown, work: unknown) => translator.saveMends(key, mends, work))
+  ipcMain.handle('translate:load-mended', (_event, key: unknown, work: unknown) => translator.loadMended(key, work))
   ipcMain.handle('translate:load-sample', () => translator.loadSample())
   ipcMain.handle('translate:save-sample', (_event, sample: unknown) => translator.saveSample(sample))
   ipcMain.on('translate:cancel', () => translator.cancel())

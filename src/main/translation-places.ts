@@ -12,7 +12,7 @@ import { chapterSourceUrl } from '../shared/source-url'
 import type { Library, Series } from '../shared/types'
 import { novelRefKey, splitNovelFile } from '../shared/novel'
 import { variantSourcePath } from '../shared/variants'
-import { writeFlushed } from './flushed'
+import { readIfPresent, renamePatiently, writeFlushed } from './flushed'
 import { novelFileName } from './novel/translate'
 import { comicFileName } from './translate'
 
@@ -78,7 +78,25 @@ export class TranslationPlaces {
   constructor(private readonly directory: string, private readonly earlier?: (sourceUrl: string) => string[]) {}
 
   private load(): Promise<Places> {
-    return (this.known ??= fsp.readFile(join(this.directory, 'places.json'), 'utf8').then((text) => readPlaces(JSON.parse(text)), () => readPlaces(null)).catch(() => readPlaces(null)))
+    return (this.known ??= this.read().catch((error) => {
+      this.known = null
+      throw error
+    }))
+  }
+
+  private async read(): Promise<Places> {
+    const file = join(this.directory, 'places.json')
+    const text = await readIfPresent(file)
+    if (text === null) return readPlaces(null)
+    let raw: Partial<Places> | null
+    try { raw = JSON.parse(text) } catch { raw = null }
+    const object = raw !== null && typeof raw === 'object' && !Array.isArray(raw) ? raw as Partial<Places> : null
+    const ours = !!object && (Array.isArray(object.comics) || Array.isArray(object.novels) ||
+      (!!object.sites && typeof object.sites === 'object' && !Array.isArray(object.sites)))
+    if (ours) return readPlaces(object)
+    // If this fails, the old notes must stay in the way.
+    await renamePatiently(file, `${file}.corrupt-${Date.now()}`)
+    return readPlaces(raw)
   }
 
   /** One change after the other; `edit` answers whether there is one. */

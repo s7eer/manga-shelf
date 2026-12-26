@@ -7,7 +7,7 @@ import { isShelved } from '../../shared/web-series'
 import { isHomeName } from '../address-guard'
 import { NewerLibraryError, readLibrary, type ReadLibrary } from '../library-store'
 import { normalizeSites } from '../site-store'
-import { APP, COVERS, FORMAT, isCover, MOST, PARTS } from './parts'
+import { APP, COVERS, coverFiles, FORMAT, isCover, MOST, PARTS } from './parts'
 import { BackupError, NOT_A_BACKUP, openBackupFile, openDataFolder, type BackupSource } from './source'
 
 export interface OpenedBackup {
@@ -114,7 +114,7 @@ export async function openBackup(path: string, ownVersion?: string): Promise<Ope
   const reminders = await json(PARTS.reminders, 'reminders')
   const saved = await json(PARTS.saved, 'downloads')
   const choices = await json(PARTS.choices, 'window')
-  const named = new Set(series.flatMap(({ customCovers }) => Object.values(customCovers ?? {})))
+  const named = new Set(series.flatMap(coverFiles))
   const covers = [...named].filter((name) => isCover(`${COVERS}/${name}`) && source.names.has(`${COVERS}/${name}`))
   const version = isOurs && typeof about.version === 'string' ? about.version : null
   const signIns = isOurs && Array.isArray(about.signIns) ? about.signIns.filter((name): name is string => typeof name === 'string') : [...(anilistToken ? ['AniList'] : []), ...(comicVineKey ? ['ComicVine'] : [])]

@@ -1,9 +1,14 @@
 // Stands in for Claude Code in tests: `auth status` and one translation answer, without any network.
 // When it is asked to, the real one hands its answer over while it writes it, page by page, and so does this one.
+// FAKE_CLAUDE_MEND names a file with what it says when one bubble is to be mended: { ms, items: [{ box, arabic }] }, with boxes as shares of the
+// box of the bad line. The piece of the page it was sent is laid beside it as last-piece.jpg.
+// In the file of FAKE_CLAUDE_STORY `items` can hold the lines of each page of a request, with boxes as shares of the page, or `strip` those of one
+// long page that is sent in parts.
 // FAKE_CLAUDE_PAGE_MS is how long a page takes. FAKE_CLAUDE_STORY names a file with { line, names } in it: what it says from then on.
-import { appendFileSync, existsSync, readFileSync } from 'node:fs'
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 import { answerNovel } from './fake-novel.mjs'
-const { FAKE_CLAUDE_SIGNED_OUT: signedOut, FAKE_CLAUDE_LIMIT: limit, FAKE_CLAUDE_LOG: log, FAKE_CLAUDE_LINE = 'مرحبا بك في الصفحة', FAKE_CLAUDE_PAGE_MS: pageMs, FAKE_CLAUDE_STORY: story } = process.env
+const { FAKE_CLAUDE_SIGNED_OUT: signedOut, FAKE_CLAUDE_LIMIT: limit, FAKE_CLAUDE_LOG: log, FAKE_CLAUDE_LINE = 'مرحبا بك في الصفحة', FAKE_CLAUDE_PAGE_MS: pageMs, FAKE_CLAUDE_STORY: story, FAKE_CLAUDE_MEND: mend } = process.env
 /** Where its one line of a page stands, from the top. */
 const from = Number(process.env.FAKE_CLAUDE_TOP ?? 0.3)
 const args = process.argv.slice(2)
@@ -26,10 +31,21 @@ if (args[0] === 'auth') {
   const isHeard = args.includes('--include-partial-messages')
   const asks = JSON.parse(args[args.indexOf('--json-schema') + 1]).required
   if (log) appendFileSync(log, JSON.stringify({ images: images.length, last: content.at(-1).text, key: process.env.ANTHROPIC_API_KEY ?? null, isHeard, asks }) + '\n')
-  const { line = FAKE_CLAUDE_LINE, names = [{ name: 'Tokio', arabic: 'توكيو', gender: 'm' }] } = story && existsSync(story) ? JSON.parse(readFileSync(story, 'utf8')) : {}
+  const [, place] = /^Mend one bubble[^]*?The bad line stood at (\[[^\]]+\])/.exec(content.at(-1).text) ?? []
+  if (place) {
+    const { ms = 700, items = [] } = JSON.parse(readFileSync(mend, 'utf8')), [l, t, r, b] = JSON.parse(place)
+    writeFileSync(join(dirname(mend), 'last-piece.jpg'), Buffer.from(images[0].source.data, 'base64'))
+    await wait(ms)
+    if (signedOut && existsSync(signedOut)) { say({ type: 'result', is_error: true, result: 'Not logged in. Please run /login' }); process.exit(0) }
+    end({ names: [], pages: [{ page: 1, items: items.map(({ box, arabic }) => ({ box: [l + box[0] * (r - l), t + box[1] * (b - t), l + box[2] * (r - l), t + box[3] * (b - t)].map(Math.round), arabic })) }] })
+    process.exit(0)
+  }
+  const { items, strip, line = FAKE_CLAUDE_LINE, names = [{ name: 'Tokio', arabic: 'توكيو', gender: 'm' }] } = story && existsSync(story) ? JSON.parse(readFileSync(story, 'utf8')) : {}
   const sizes = content.filter((part) => /^Page \d/.test(part.text ?? '')).map((part) => part.text.match(/(\d+) x (\d+)/).slice(1).map(Number))
+  const tall = sizes.reduce((sum, [, h]) => sum + h, 0), above = sizes.map((_, index) => sizes.slice(0, index).reduce((sum, [, h]) => sum + h, 0))
+  const inPart = ([, h], index) => strip.map(({ box: [l, t, r, b], arabic }) => ({ box: [l, (t * tall - above[index]) / h, r, (b * tall - above[index]) / h], arabic })).filter(({ box }) => box[1] >= 0 && box[3] <= 1)
   const pages = sizes.map(([w, h], index) => ({
-    page: index + 1, ...(asks.includes('names') ? {} : { names: index ? [] : names }), items: [{ box: [w * 0.3, h * from, w * 0.7, h * (from + 0.1)].map(Math.round), arabic: line }]
+    page: index + 1, ...(asks.includes('names') ? {} : { names: index ? [] : names }), items: ((strip ? inPart([w, h], index) : items?.[index]) ?? [{ box: [0.3, from, 0.7, from + 0.1], arabic: line }]).map(({ box, arabic }) => ({ box: box.map((part, side) => Math.round(part * (side % 2 ? h : w))), arabic }))
   }))
   const time = Number(pageMs ?? 1200 / pages.length)
   if (isHeard) {

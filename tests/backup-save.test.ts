@@ -61,6 +61,14 @@ describe('what is in it', () => {
     expect(Date.now() - opened.savedAt!).toBeLessThan(60_000)
   })
 
+  it('takes the cover along while its book is away', async () => {
+    const path = join(fresh(), 'mine.mangashelf')
+    const series = [{ ...work, customCovers: {}, awayCovers: { 'v2-c1': cover(2) } }]
+    const library = JSON.stringify({ ...LIBRARY, series })
+    await saveBackup(path, { userData: dataFolder(), library, settings: SETTINGS, choices: {}, translated: null, version: '1.9.6' })
+    expect((await openBackup(path)).covers).toEqual([cover(2)])
+  })
+
   it('holds no sign-in, no key and no account, wherever they stood', async () => {
     const path = join(fresh(), 'mine.mangashelf')
     await save(path)

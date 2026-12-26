@@ -156,6 +156,21 @@ describe('what is on disk already', () => {
     expect(readdirSync(join(at.series, 'Chapter 9'))).toEqual(['mine.txt'])
     expect(at.discarded).toHaveLength(1)
   })
+  it('keeps the old folder and opens the new copy when the Recycle Bin refuses', async () => {
+    const at = queue({ discard: async () => { throw new Error('no bin on this drive') } })
+    await at.manager.enqueue(request(1))
+    await at.settled()
+    const note = join(at.series, 'Chapter 1', 'mine.txt')
+    writeFileSync(note, 'mine')
+    mkdirSync(join(at.series, 'Chapter 1 (2)'))
+    await at.manager.enqueue(request(1))
+    await at.settled()
+    expect(readFileSync(note, 'utf8')).toBe('mine')
+    const next = join(at.series, 'Chapter 1 (3)')
+    expect(at.saved.get(request(1).chapterUrl)?.folder).toBe(next)
+    expect(readdirSync(next).filter((name) => name.endsWith('.jpg'))).toHaveLength(4)
+  })
+
   it('two works whose long names begin alike get two folders', async () => {
     const long = 'The very long name of a work that goes on and on until nobody remembers how it began'
     const at = queue()

@@ -12,7 +12,7 @@ drive that is not there, a site that means no good. For a new PC there is the ba
 | `library.json.bak`, `.bak2`, `.bak3` | The last states. They move on at most every ten minutes, and before a work is removed (once for several in a row, or the state from before the first would be pushed out). | 3 |
 | `library.day-2026-12-24.json` | As it was before the first change of that day. Days that lie ahead (a wrong clock) count as the oldest. | 14 days, 100 MB in all |
 | `library.before-1.10.0.json` | As it was before that version opened it for the first time. | 3 |
-| `library.replaced-20261224-034920.json` | As it was when the person went back to an older copy, or restored a backup. | As long as the day copies of its time, 40 at most; the last 3 always |
+| `library.replaced-20261224-034920.json` | As it was when the person went back to an older copy, restored a backup or confirmed an unmarked empty shelf. | As long as the day copies of its time, 40 at most; the last 3 always |
 | `library.json.corrupt-1798082414711` | A file that could not be read. Listed once a later version can read it. | 5 |
 
 - A library that was cut off or lost is replaced by the newest copy that can be read, in the order of the table. What
@@ -66,6 +66,7 @@ between, the file is there, as large as it should be, and holds zeros. The libra
   unpacked archives. The end counts as unwritten when its last 4 KB are zeros. Fewer are normal: a white or black area at the end
   of a WebP is some hundred zeros.
 - A cover or a small picture that does not load is made again, or page 1 takes its place (`pictureFailed` in `pdf/thumbnails.ts`).
+- When the Recycle Bin refuses an older download, its folder stays and the new chapter gets a free name beside it.
 - A downloaded chapter with a page of zeros no longer counts as saved once it was opened (`torn`), and can be downloaded again.
 - A new file that a virus scanner holds is tried for two seconds (`renamePatiently`).
 
@@ -93,7 +94,7 @@ under the day it came out. Whoever compares a kept time with the clock asks ther
   whatever looks at a folder by itself asks `drives.isThere(folder)` first (`src/main/drives.ts`): one question for
   everybody who wants to know, and only a few drives at a time.
 - A folder that suddenly holds no chapters counts as missing. Its list, reading places and enlarged pages stay.
-- Files are matched by name first, then by chapter number, so a renamed chapter keeps what belongs to it.
+- Files are matched by name first, then by chapter number within the same volume and season. A number that could mean either of two files is no match.
 - A chapter whose file is gone leaves the list, but what belongs to it waits in `series.away`
   (`src/shared/away-chapters.ts`) until its file or its number returns: folders are copied back file by file. A work that
   was not found takes its list over once all its files are there, or when no new one has come for 8 seconds.

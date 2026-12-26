@@ -1,5 +1,5 @@
 import { pagesCalled } from '../../../shared/pages-called'
-import { CONTEXT_LINES, TILES_PER_REQUEST, TILE_MAX, type ChapterTranslation, type TranslatedLine } from '../../../shared/translate'
+import { CONTEXT_LINES, TILES_PER_REQUEST, TILE_MAX, type Box, type ChapterTranslation, type TranslatedLine } from '../../../shared/translate'
 
 /** How a chapter is split for translation, and put back together. */
 
@@ -72,3 +72,15 @@ export function contextFor(doc: ChapterTranslation, page: number): string[] {
 export const onPage = ({ box, text }: TranslatedLine, slice: Slice, height: number): TranslatedLine => ({
   text, box: [box[0], (slice.top + box[1] * slice.height) / height, box[2], (slice.top + box[3] * slice.height) / height]
 })
+
+/** Round the words so much of the width of the page: the bubble is whole then, and one sees who speaks. */
+const AROUND = 0.22
+
+/** Which part of a page goes along when one bubble is translated anew, as shares of it. */
+export function pieceRound([l, t, r, b]: Box, width: number, height: number): Box {
+  const across = Math.max(AROUND, (r - l) * 0.5), down = Math.max(AROUND * width / height, (b - t) * 0.6)
+  return [Math.max(0, l - across), Math.max(0, t - down), Math.min(1, r + across), Math.min(1, b + down)]
+}
+/** A place on the page as one in the piece, and the other way round. */
+export const inPiece = ([l, t, r, b]: Box, [x, y, right, bottom]: Box): Box => [(l - x) / (right - x), (t - y) / (bottom - y), (r - x) / (right - x), (b - y) / (bottom - y)]
+export const outOfPiece = ([l, t, r, b]: Box, [x, y, right, bottom]: Box): Box => [x + l * (right - x), y + t * (bottom - y), x + r * (right - x), y + b * (bottom - y)]

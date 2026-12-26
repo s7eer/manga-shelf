@@ -10,7 +10,7 @@ import { MOST_AWAY } from './away-chapters'
 import { matchChapters, type ChapterMatch, type Cut, type MatchOptions } from './chapter-match'
 import { normalizeAliases } from './download-folders'
 import { betterKind, isNovel, kindFromPage } from './kinds'
-import { unlocked } from './chapter-order'
+import { seasonOf, unlocked, wordsOf } from './chapter-order'
 import { seenMarks, type NewChapter } from './new-chapters'
 import { withoutReadNews } from './news'
 import { nextUp, partRead, type NextUp } from './next-up'
@@ -198,7 +198,7 @@ export function planMove(library: Library, move: WorkMove, now = Date.now()): Mo
   const taken = new Set(byKey.keys())
   const saved = new Set(move.saved)
   const twinKeys = new Map<string, string>()
-  const listed = mergeWebChapters(twin?.chapters ?? [], to.chapters, { novel, ...kept }).chapters.map((chapter): Chapter => {
+  const listed = mergeWebChapters(twin?.chapters ?? [], to.chapters, { novel, ...kept, waiting: twin?.away }).chapters.map((chapter): Chapter => {
     const ours = own.get(chapter.file)
     let { key } = ours ?? chapter
     if (!ours) {
@@ -217,13 +217,44 @@ export function planMove(library: Library, move: WorkMove, now = Date.now()): Mo
   const stepped = inStep(all, match)
   const left = stepped.filter((chapter) => !here.has(chapter.key))
   const stays = left.filter((chapter) => chapter.absolutePath || saved.has(chapter.file))
+  const theirs = twin?.away ? stillWaiting(twin.away, { all, stepped, left, match }, twinKeys, taken) : []
   // Nothing is lost with a chapter that nobody opened: when a site brings it, it is in its list.
-  const touched = new Set([...placesIn(library.progress[old.id]), ...(library.read[old.id] ?? []), ...(library.bookmarks[old.id] ?? []).map((entry) => entry.chapterKey)])
-  const away = left.filter((chapter) => touched.has(chapter.key) && !stays.includes(chapter)).slice(0, MOST_AWAY)
+  const touched = new Set([...touchedIn(library, old.id), ...(twin ? touchedIn(library, twin.id) : []).flatMap((key) => twinKeys.get(key) ?? [])])
+  const away = [...left.filter((chapter) => touched.has(chapter.key) && !stays.includes(chapter)), ...theirs].slice(0, MOST_AWAY)
   // No fresh list may take them away: a drive with chapters can be away for a day.
   const chapters = putBack(listed, stepped, stays).map((chapter) => (stays.includes(chapter) ? { ...chapter, kept: true as const } : chapter))
   const back = shown && match.same.has(shown.key) ? { shown: { key: shown.key, url: byKey.get(shown.key)!.file } } : {}
   return { move, old, series: movedSeries(old, twin, to, { chapters, away, twinKeys, volumeMap: splitInStep(old, all, match), before: { at: now, ...back } }), ...(twin ? { twin } : {}), match, twinKeys }
+}
+
+/** Keys of the chapters with a place, a read mark or a bookmark in them. */
+const touchedIn = ({ progress, read, bookmarks }: Library, id: string): string[] => [...placesIn(progress[id]), ...(read[id] ?? []), ...(bookmarks[id] ?? []).map((entry) => entry.chapterKey)]
+
+/** The chapters of the old work: all of them, the same with the numbers of the other site, and those of them that it does not list. */
+interface Ours { all: readonly Chapter[]; stepped: readonly Chapter[]; left: readonly Chapter[]; match: ChapterMatch }
+
+/**
+ * The chapters that wait in the twin, and that its site does not list yet either, with a key nobody else has here. One that is
+ * a chapter of ours as well gets its key and waits there. Notes all keys in `twinKeys`.
+ */
+function stillWaiting(away: readonly Chapter[], ours: Ours, twinKeys: Map<string, string>, taken: Set<string>): Chapter[] {
+  return away.filter(({ key }) => !twinKeys.has(key)).flatMap((chapter) => {
+    const own = sameWaiting(chapter, away, ours)
+    let key = own?.key ?? chapter.key
+    if (!own) for (let count = 2; taken.has(key); count++) key = `${chapter.key}~${count}`
+    taken.add(key)
+    twinKeys.set(chapter.key, key)
+    return own ? [] : [{ ...chapter, key }]
+  })
+}
+
+/** By its address, else by its number, where only one chapter has it on either side and nothing speaks against it. */
+function sameWaiting(chapter: Chapter, away: readonly Chapter[], { all, stepped, left, match }: Ours): Chapter | undefined {
+  const known = all.find(({ file }) => file === chapter.file)
+  const numbered = Number.isFinite(chapter.number)
+  const same = ({ number, label }: Chapter): boolean => (numbered ? number === chapter.number : !Number.isFinite(number) && wordsOf(label) === wordsOf(chapter.label))
+  if (known || match.unsure || away.filter(same).length !== 1 || stepped.filter(same).length !== 1) return known
+  return left.find((own) => same(own) && seasonOf(own.label) === seasonOf(chapter.label) && own.volume === chapter.volume && !match.before?.here.includes(own.key))
 }
 
 /** On the way back the chapter that somebody showed on the way here is the same one still. */
@@ -278,7 +309,7 @@ const NEARLY_ALL = 0.9
 function readAlong(plan: MovePlan, read: ReadonlySet<string>, place: Progress | undefined): string[] {
   const keys = new Map(plan.series.chapters.map((chapter) => [chapter.file, chapter.key]))
   const keysOf = (chapters: readonly SourceChapter[]): string[] => chapters.flatMap((chapter) => keys.get(chapter.url) ?? [])
-  const { cut, before } = plan.match
+  const { cut, before, same } = plan.match
   const pieces = cut.flatMap((part) => {
     if (part.copies ? part.here.some((key) => read.has(key)) : part.here.every((key) => read.has(key))) return keysOf(part.there)
     // The place lies inside: the pieces before it were read.
@@ -286,31 +317,41 @@ function readAlong(plan: MovePlan, read: ReadonlySet<string>, place: Progress | 
     return target ? keysOf(part.there.slice(0, part.there.indexOf(target.chapter))) : []
   })
   const done = before ? before.here.filter((key) => read.has(key)).length : 0
-  return [...(before && done > 0 && done >= before.here.length * NEARLY_ALL ? keysOf(before.there) : []), ...pieces]
+  // One that is surely a chapter of ours has the mark of that one, or none.
+  const ours = new Set(same.values())
+  return [...(before && done > 0 && done >= before.here.length * NEARLY_ALL ? keysOf(before.there.filter((chapter) => !ours.has(chapter))) : []), ...pieces]
 }
 
 /** The chapters somebody has a place in: where they are, and where the way back leads. */
 export const placesIn = (place: Progress | undefined): string[] => (place ? [place, place.other].flatMap((spot) => spot?.chapterKey ?? []) : [])
 
 /** How far along the story a place is, in chapters. */
-function howFar(series: Series, place: Progress, read: ReadonlySet<string>): number {
-  const at = series.chapters.findIndex((chapter) => chapter.key === place.chapterKey)
-  if (at >= 0) return at + partRead(place, series.chapters[at].pageCount)
+function howFar({ series, match }: Pick<MovePlan, 'series' | 'match'>, place: Progress, read: ReadonlySet<string>): number {
+  const { chapters, away = [] } = series
+  const at = chapters.findIndex((chapter) => chapter.key === place.chapterKey)
+  if (at >= 0) return at + partRead(place, chapters[at].pageCount)
+  const waits = away.find((chapter) => chapter.key === place.chapterKey)
+  // Behind everything the site has: somebody has come that far, whether or not the chapters before it were marked.
+  if (waits && Number.isFinite(waits.number) && !match.unsure && !match.before?.here.includes(waits.key) && !chapters.some(({ number }) => number >= waits.number)) {
+    return chapters.length + away.filter(({ number }) => number < waits.number).length + partRead(place, waits.pageCount)
+  }
   const next = nextUp(series, place, read)
-  return !next || next.step === 'start' ? 0 : series.chapters.indexOf(next.chapter) + (next.step === 'done' ? 1 : 0)
+  return !next || next.step === 'start' ? 0 : chapters.indexOf(next.chapter) + (next.step === 'done' ? 1 : 0)
 }
 
 /**
  * The place in a work that two have become: the one that is further along, unless nobody has read there. What either of
  * them noted further on still is where somebody really is, so it stays beside it.
  */
-function together(series: Series, one: Progress, two: Progress, read: ReadonlySet<string>): Progress {
-  const far = (spot: Progress['other'] & object): number => howFar(series, { ...spot, updatedAt: 0 }, read)
+function together(plan: MovePlan, one: Progress, two: Progress, read: ReadonlySet<string>): Progress {
+  const far = (spot: Progress['other'] & object): number => howFar(plan, { ...spot, updatedAt: 0 }, read)
   const { other: own, ...place } = (!one.glance === !two.glance ? far(two) > far(one) : !!one.glance) ? two : one
   const [ahead] = [one.other, two.other].flatMap((spot) => (spot && far(spot) > far(place) ? [spot] : [])).sort((a, b) => far(b) - far(a))
   const other = ahead ?? own
   return { ...place, updatedAt: Math.max(one.updatedAt, two.updatedAt), ...(other ? { other } : {}) }
 }
+
+const isSameSpot = (one: SpotIn, other: SpotIn): boolean => one.chapterKey === other.chapterKey && one.page === other.page && one.share === other.share
 
 export function movedLibrary(library: Library, move: WorkMove, now = Date.now()): Library {
   const plan = planMove(library, move, now)
@@ -338,11 +379,10 @@ export function movedLibrary(library: Library, move: WorkMove, now = Date.now())
   const done = new Set(read)
   const own = library.progress[old.id] && both(library.progress[old.id], moved)
   const other = twin && library.progress[twin.id] && both(library.progress[twin.id], theirs)
-  const place = own && other ? together(series, own, other, done) : own ?? other
+  const place = own && other ? together(plan, own, other, done) : own ?? other
   const marks: Bookmark[] = []
-  const sameSpot = (one: Spot & { chapterKey: string }, other: Spot & { chapterKey: string }): boolean => one.chapterKey === other.chapterKey && one.page === other.page && one.share === other.share
   for (const entry of [...(library.bookmarks[old.id] ?? []).map(moved), ...(twin ? library.bookmarks[twin.id] ?? [] : []).flatMap((entry) => theirs(entry) ?? [])]) {
-    if (!marks.some((one) => sameSpot(one, entry))) marks.push(entry)
+    if (!marks.some((one) => isSameSpot(one, entry))) marks.push(entry)
   }
 
   const without = <T>(record: Record<string, T>): Record<string, T> => Object.fromEntries(Object.entries(record).filter(([id]) => id !== old.id && id !== twin?.id))
@@ -434,9 +474,11 @@ export function moveFacts(library: Library, plan: MovePlan): MoveFacts {
 
 /**
  * The library as it was before the move, with everything that was read, marked or changed since then. `before` and
- * `after` are the library on either side of the move.
+ * `after` are the library on either side of the move. Where two works had become one, what happened in a chapter that only
+ * the other one has belongs to that one.
  */
-export function takeBackMove(library: Library, before: Library, after: Library, { from, to }: WorkMove): Library {
+export function takeBackMove(library: Library, before: Library, after: Library, move: WorkMove): Library {
+  const { from, to } = move
   const followed = library.followed === after.followed ? before.followed : takeBackFollows(library.followed, before.followed, from, to.url)
   const news = library.news === after.news ? before.news : [...library.news.filter((entry) => entry.work !== to.url), ...before.news.filter((entry) => entry.work === from || entry.work === to.url)].sort((a, b) => b.seenAt - a.seenAt)
   const old = before.series.find((series) => series.web?.url === from)
@@ -456,22 +498,57 @@ export function takeBackMove(library: Library, before: Library, after: Library, 
     return { ...here, ...(beside ? { other: beside } : {}) }
   }
   const stands = place && !isSame(place, after.progress[id]) && keys.has(place.chapterKey) ? readOn(place) : before.progress[id]
-  const since = <T>(list: readonly T[] = [], then: readonly T[] = [], first: readonly T[] = [], keyOf: (entry: T) => unknown): T[] => {
-    const [now, was] = [new Set(list.map(keyOf)), new Set(then.map(keyOf))]
-    return [...first.filter((entry) => now.has(keyOf(entry)) || !was.has(keyOf(entry))), ...list.filter((entry) => !was.has(keyOf(entry)))]
-  }
-  const read = since(library.read[id], after.read[id], before.read[id], (key) => key)
-  const bookmarks = since(library.bookmarks[id], after.bookmarks[id], before.bookmarks[id], (entry) => entry.id)
-  const put = <T>(record: Record<string, T>, first: Record<string, T>, value: T | undefined, keep = true): Record<string, T> => {
+  const toTwin = new Map(twin ? [...planMove(before, move)?.twinKeys ?? []].map(([key, here]) => [here, key]) : [])
+  /** Its key in the other work, of a chapter that only that one has. */
+  const onlyThere = (key: string): string | undefined => (keys.has(key) ? undefined : toTwin.get(key))
+  const [read, theirRead] = takenApart(library.read[id], after.read[id], [before.read[id], twin && before.read[twin.id]], (key) => key, onlyThere)
+  const [bookmarks, theirBookmarks] = takenApart(library.bookmarks[id], after.bookmarks[id], [before.bookmarks[id], twin && before.bookmarks[twin.id]], (entry) => entry.id, (entry) => {
+    const chapterKey = onlyThere(entry.chapterKey)
+    return chapterKey === undefined ? undefined : { ...entry, chapterKey }
+  })
+  const put = <T>(record: Record<string, T>, own: T | undefined, other: T | undefined): Record<string, T> => {
     const { [id]: _, ...rest } = record
-    return { ...rest, ...(value !== undefined && keep ? { [id]: value } : {}), ...(twin && first[twin.id] ? { [twin.id]: first[twin.id] } : {}) }
+    return { ...rest, ...(own === undefined ? {} : { [id]: own }), ...(twin && other !== undefined ? { [twin.id]: other } : {}) }
   }
   return {
     ...library, series: restored, followed, news,
-    progress: put(library.progress, before.progress, stands),
-    read: put(library.read, before.read, read, read.length > 0),
-    bookmarks: put(library.bookmarks, before.bookmarks, bookmarks, bookmarks.length > 0)
+    progress: put(library.progress, stands, twin && twinPlace(place, after.progress[id], before.progress[twin.id], { toTwin, onlyThere })),
+    read: put(library.read, read, theirRead),
+    bookmarks: put(library.bookmarks, bookmarks, theirBookmarks)
   }
+}
+
+/**
+ * The marks of a work that goes back, and of the other one it was made of: as they were (`first`), with what was added and
+ * taken away since. `there` gives an entry as it stands in the other work, when it belongs to that one alone.
+ */
+function takenApart<T>(list: readonly T[] = [], then: readonly T[] = [], first: [T[] | undefined, T[] | undefined], idOf: (entry: T) => string, there: (entry: T) => T | undefined): [T[] | undefined, T[] | undefined] {
+  const [now, was] = [new Set(list.map(idOf)), new Set(then.map(idOf))]
+  const [added, gone] = [list.filter((entry) => !was.has(idOf(entry))), then.filter((entry) => !now.has(idOf(entry)))]
+  const goneHere = new Set(gone.map(idOf))
+  const goneThere = new Set(gone.flatMap((entry) => there(entry) ?? []).map(idOf))
+  const own = [...(first[0] ?? []).filter((entry) => !goneHere.has(idOf(entry))), ...added.filter((entry) => there(entry) === undefined)]
+  const theirs = [...(first[1] ?? []).filter((entry) => !goneThere.has(idOf(entry))), ...added.flatMap((entry) => there(entry) ?? [])]
+  return [own.length ? own : undefined, theirs.length ? theirs : first[1]?.length ? undefined : first[1]]
+}
+
+/**
+ * The place in the other one of two works that were one. Where somebody has read since in a chapter that only it has, that is
+ * its place now, also when reading then went on elsewhere and the place there was only kept beside it.
+ */
+function twinPlace(
+  place: Progress | undefined, was: Progress | undefined, own: Progress | undefined,
+  { toTwin, onlyThere }: { toTwin: ReadonlyMap<string, string>; onlyThere(key: string): string | undefined }
+): Progress | undefined {
+  if (!place || place.updatedAt < (own?.updatedAt ?? 0)) return own
+  const isNew = (spot: SpotIn): boolean => onlyThere(spot.chapterKey) !== undefined && ![was, was?.other].some((then) => then && isSameSpot(then, spot))
+  const { other, ...here } = place
+  if (isNew(place)) {
+    const key = other && toTwin.get(other.chapterKey)
+    const beside = isSame(other, was?.other) ? own?.other : other && key !== undefined ? { ...other, chapterKey: key } : undefined
+    return { ...here, chapterKey: onlyThere(place.chapterKey)!, ...(beside ? { other: beside } : {}) }
+  }
+  return other && isNew(other) ? { ...other, chapterKey: onlyThere(other.chapterKey)!, updatedAt: place.updatedAt } : own
 }
 
 /** By what they say: the library may have been written anew meanwhile. */

@@ -16,7 +16,7 @@ import type { TranslationPlaces } from './translation-places'
 import type { WorkNames } from './work-names'
 
 export interface TranslationFileParts {
-  pages: Pick<Translator, 'load' | 'save' | 'forget'>
+  pages: Pick<Translator, 'load' | 'loadMended' | 'save' | 'forget' | 'forgetMends'>
   novels: Pick<NovelTranslator, 'load' | 'save' | 'forget'>
   names: Pick<WorkNames, 'of' | 'add'>
   /** How many pages the chapters of sites have that nobody may have opened here: a translation is kept under that number. */
@@ -78,19 +78,22 @@ export class TranslationFiles {
     })
   }
 
-  /** With its work, names that were corrected since are written as they are now. A novel is read with the names book anyway. */
+  /**
+   * With its work, names that were corrected since are written as they are now, and mended lines stand in it. A novel is read with the names book
+   * anyway.
+   */
   private async load(key: KeptKey, work?: string): Promise<ChapterTranslation | NovelTranslation | null> {
     if (key.kind === 'text') return this.parts.novels.load(key.chapter)
     const pageCount = key.pageCount ?? await this.parts.places.pagesOf(key.sourceUrl)
     if (!pageCount || (!isOnSite(key.sourceUrl) && !await this.parts.isThere(key.sourceUrl))) return null
-    return this.parts.pages.load({ sourceUrl: key.sourceUrl, pageCount }, work)
+    return this.parts.pages[work === undefined ? 'load' : 'loadMended']({ sourceUrl: key.sourceUrl, pageCount }, work)
   }
 
   /** Writes the translations of these chapters into one file. Those that have none any more are left out. */
   async write(target: string, wish: SaveTranslations): Promise<void> {
     const chapters = (await each(chaptersOf<SaveTranslations['chapters'][number]>(wish.chapters, FILE_LIMITS.chapters), async ({ key, number, name, url, shapes }): Promise<FileChapter[]> => {
       const checked = readKeptKey(key)
-      const translation = await this.load(checked, wish.work)
+      const translation = await this.load(checked, wish.work ?? '')
       return translation ? [{ kind: checked.kind, number, name, url, shapes, translation } as FileChapter] : []
     })).flat()
     if (!chapters.length) throw new Error('This has no translation any more.')
@@ -154,7 +157,10 @@ export class TranslationFiles {
     for (const key of keys) {
       if (key.kind === 'text') { await this.parts.novels.forget(key.chapter, work); continue }
       const pageCount = key.pageCount ?? await this.parts.places.pagesOf(key.sourceUrl)
-      if (pageCount) await this.parts.pages.forget({ sourceUrl: key.sourceUrl, pageCount }, work)
+      if (pageCount) {
+        await this.parts.pages.forget({ sourceUrl: key.sourceUrl, pageCount }, work)
+        await this.parts.pages.forgetMends({ sourceUrl: key.sourceUrl, pageCount })
+      }
       if (isOnSite(key.sourceUrl)) gone[key.sourceUrl] = null
     }
     await this.parts.places.notePages(gone)

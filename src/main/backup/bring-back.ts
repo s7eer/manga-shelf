@@ -24,7 +24,7 @@ import { findPlaces, type Disk } from './find-places'
 import { joinLibraries, lostBy, worksHere, type JoinedLibrary } from './join-library'
 import { foldersIn, joinSettings } from './join-settings'
 import { openBackup, type OpenedBackup } from './open'
-import { COVERS, KEPT_TEXT, MOST, TEXT_FOLDERS, TRANSLATED } from './parts'
+import { COVERS, coverFiles, KEPT_TEXT, MOST, TEXT_FOLDERS, TRANSLATED } from './parts'
 import { foldersToShow, mainPlacesLost, placesIn, samePath, Settler, type Place } from './places'
 import { sizeWords } from './save'
 import { BackupError } from './source'
@@ -163,7 +163,7 @@ export class BringBack {
     const before = this.own()
     const wasFresh = isFresh(before)
     const planned = this.join(before)
-    const wanted = new Set(planned.library.series.flatMap(({ customCovers }) => Object.values(customCovers ?? {})))
+    const wanted = new Set(planned.library.series.flatMap(coverFiles))
     const pictures: string[] = []
     for (const name of this.backup.covers) if (wanted.has(name) && !await isPicture(join(covers.directory, name))) pictures.push(name)
     const total = [...pictures.map((name) => `${COVERS}/${name}`), ...TEXT_FOLDERS.flatMap((folder) => this.textsIn(folder))].reduce((sum, name) => sum + source.size(name), 0)
@@ -195,7 +195,7 @@ export class BringBack {
       await part('names', () => this.bringNames(planned, taken))
       await part('translations', () => this.bringTranslations(taken))
       // Nothing in it that is not here already: then there is nothing to write, and no copy to keep.
-      if (changed) library.bringIn(this.backup.library, (own) => (joined = this.join(own)).library)
+      if (changed || library.hasLaterOf(this.backup.library, planned.library)) library.bringIn(this.backup.library, (own) => (joined = this.join(own)).library)
     } catch (error) {
       for (const name of written) await covers.takeBack(name)
       throw error

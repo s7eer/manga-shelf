@@ -1,6 +1,7 @@
+import { mendLine, pageWith, type Mend, type MendedBy, type Mended, type MendsOfChapter } from '../../../shared/mends'
 import {
   PAGE_MAX, TILES_PER_REQUEST,
-  type ChapterTranslation, type TranslatedLine, type TranslateFailure, type TranslateTile, type TranslatorId
+  type ChapterTranslation, type TranslatedLine, type TranslateFailure, type TranslateTile, type TranslationKey, type TranslatorId
 } from '../../../shared/translate'
 import { DEFAULT_TRANSLATE_PREFS, type Lettering } from '../../../shared/translate-prefs'
 import { friendlyMessage } from '../pdf/sources'
@@ -22,6 +23,7 @@ export interface ChapterTitle {
 }
 
 export interface ChapterState {
+  /** As it is shown: with the lines that were mended. */
   doc: ChapterTranslation | null
   /** Being translated now: pages finished so far. */
   working: boolean
@@ -74,6 +76,7 @@ async function keepSample(reader: PageReader, doc: ChapterTranslation): Promise<
   }
 }
 
+const UNSAVED = 'This could not be saved. The drive may be full.'
 const OVERLAYS_KEPT = 12
 const REQUESTS_AT_ONCE = 3
 /** A page turn waits this long for the lettering of the next pages. */
@@ -83,7 +86,15 @@ const keyOf = (sourceUrl: string, page: number): string => `${sourceUrl}#${page}
 
 class TranslationStore {
   private chapters = new Map<string, ChapterState>()
-  private overlays = new Map<string, { lines: TranslatedLine[]; patches: Patch[] | null }>()
+  /** The translations as they came. These are what is saved, and what goes on being translated. */
+  private bases = new Map<string, ChapterTranslation>()
+  private mends = new Map<string, MendsOfChapter>()
+  /** Reading and changing mended lines, one after the other: two changes at once would each forget what the other one kept. */
+  private turn: Promise<unknown> = Promise.resolve()
+  /** The mended lines of a page stay the same list as long as nothing changed in them: a new list is lettered again. */
+  private mendedPages = new WeakMap<TranslatedLine[], { mends: Mend[]; lines: TranslatedLine[] }>()
+  /** `isDone`: these are the pictures of these lines. Until then those of the lines before stay on the page. */
+  private overlays = new Map<string, { lines: TranslatedLine[]; patches: Patch[] | null; isDone: boolean }>()
   private listeners = new Set<() => void>()
   private job: string | null = null
   private stopping = false
@@ -122,6 +133,8 @@ class TranslationStore {
     const isKnown = (): boolean => !!this.chapters.get(sourceUrl)?.doc && this.readFor.get(sourceUrl) === work
     if (!hasBackend() || isKnown() || this.job === sourceUrl) return
     const doc = await window.mangaShelf.loadTranslation({ sourceUrl, pageCount }, work).catch(() => null)
+    // Also when there is no translation: the next one is shown with what was mended in the last.
+    await this.renewMends({ sourceUrl, pageCount }, work)
     if (doc && !isKnown() && this.job !== sourceUrl) {
       this.readFor.set(sourceUrl, work)
       this.update(sourceUrl, { doc })
@@ -132,6 +145,63 @@ class TranslationStore {
     }
   }
 
+  /** Reads the mended lines of a chapter, with the names of its work as they are written now. */
+  private renewMends({ sourceUrl, pageCount }: TranslationKey, work: string): Promise<void> {
+    return this.inTurn(async () => {
+      const mends = await window.mangaShelf.loadMends({ sourceUrl, pageCount }, work).catch(() => null)
+      if (mends) this.putMends(sourceUrl, mends)
+    })
+  }
+  private inTurn<T>(run: () => Promise<T>): Promise<T> {
+    const mine = this.turn.then(run)
+    this.turn = mine.catch(() => {})
+    return mine
+  }
+  private putMends(sourceUrl: string, mends: MendsOfChapter): void {
+    if (mends.kept.length) this.mends.set(sourceUrl, mends)
+    else if (!this.mends.delete(sourceUrl)) return
+    if (this.bases.has(sourceUrl)) this.update(sourceUrl, {})
+  }
+
+  /** The mended lines of a chapter as they were written. */
+  mendsOf = (sourceUrl: string): Mend[] => this.mends.get(sourceUrl)?.kept ?? []
+
+  /** Changes the mended lines of a chapter, and shows them. `change` makes the new list out of the one of now, or null to leave it; false then. */
+  setMends({ sourceUrl, pageCount }: TranslationKey, change: (mends: Mend[]) => readonly Mend[] | null, work: string): Promise<boolean> {
+    return this.inTurn(async () => {
+      const mends = change(this.mendsOf(sourceUrl))
+      if (!mends) return false
+      this.putMends(sourceUrl, await window.mangaShelf.saveMends({ sourceUrl, pageCount }, mends, work).catch((error) => {
+        console.error('Mended lines could not be saved', error)
+        throw new Error(UNSAVED)
+      }))
+      return true
+    })
+  }
+
+  /** Puts new lines in the place of one that is shown. Answers with what the way back needs. */
+  async mend(key: TranslationKey, page: number, old: TranslatedLine, fresh: readonly TranslatedLine[], by: MendedBy, work: string): Promise<Mended> {
+    let mended: Mended | undefined
+    await this.setMends(key, (mends) => (mended = mendLine(mends, this.bases.get(key.sourceUrl)?.pages[page] ?? [], page, old, fresh, by)).mends, work)
+    return mended!
+  }
+
+  /** A chapter as it is shown. Pages where nothing was mended keep their list. */
+  private withMended(sourceUrl: string): ChapterTranslation | null {
+    const base = this.bases.get(sourceUrl) ?? null, shown = this.mends.get(sourceUrl)?.shown
+    if (!base || !shown) return base
+    const pages = { ...base.pages }
+    for (const page of new Set(shown.map((mend) => mend.page))) {
+      const lines = pages[page]
+      if (!lines) continue
+      const mends = shown.filter((mend) => mend.page === page), known = this.mendedPages.get(lines)
+      if (known && JSON.stringify(known.mends) === JSON.stringify(mends)) { pages[page] = known.lines; continue }
+      pages[page] = pageWith(lines, mends).map(({ box, text }) => ({ box, text }))
+      this.mendedPages.set(lines, { mends, lines: pages[page] })
+    }
+    return { ...base, pages }
+  }
+
   /** The pictures to lay over a page, once they are ready (see prepare). */
   overlay(sourceUrl: string, page: number): Patch[] | undefined {
     return this.overlays.get(keyOf(sourceUrl, page))?.patches ?? undefined
@@ -139,7 +209,7 @@ class TranslationStore {
 
   /** A name was corrected in the names book: what is kept is read again, and lettered with it. */
   namesChanged(): void {
-    for (const sourceUrl of [...this.chapters.keys()]) if (sourceUrl !== this.job) this.chapters.delete(sourceUrl)
+    for (const sourceUrl of [...this.chapters.keys()]) if (sourceUrl !== this.job) this.drop(sourceUrl)
     this.readFor.clear()
     this.outdated = this.job !== null
     this.overlays.clear()
@@ -161,15 +231,21 @@ class TranslationStore {
   prepare(reader: PageReader, page: number): void {
     const lines = this.chapters.get(reader.sourceUrl)?.doc?.pages[page]
     const key = keyOf(reader.sourceUrl, page)
-    if (!lines?.length || this.overlays.get(key)?.lines === lines) return
-    const entry = { lines, patches: null as Patch[] | null }
+    const before = this.overlays.get(key)
+    if (!lines?.length) {
+      // The page was translated again, and has nothing on it that is said.
+      if (before && lines) { this.overlays.delete(key); this.notify() }
+      return
+    }
+    if (before?.lines === lines) return
+    const entry = { lines, patches: before?.patches ?? null, isDone: false }
     this.overlays.set(key, entry)
     const isWanted = (): boolean => this.overlays.get(key) === entry
     void this.chosenLettering().then((lettering) => (isWanted() ? makeOverlay(reader, page, lines, lettering, isWanted) : [])).then((patches) => {
       if (!isWanted()) return
       // Newest last; the oldest pictures no longer on screen are let go.
       this.overlays.delete(key)
-      this.overlays.set(key, { lines, patches })
+      this.overlays.set(key, { lines, patches, isDone: true })
       this.trim()
       this.notify()
     }).catch(() => {
@@ -183,7 +259,7 @@ class TranslationStore {
   async ready(reader: PageReader, pages: number[], patience = READY_PATIENCE_MS): Promise<void> {
     if (!this.shown) return
     for (const page of pages) this.prepare(reader, page)
-    const waiting = (): boolean => pages.some((page) => this.overlays.get(keyOf(reader.sourceUrl, page))?.patches === null)
+    const waiting = (): boolean => pages.some((page) => this.overlays.get(keyOf(reader.sourceUrl, page))?.isDone === false)
     if (!waiting()) return
     await new Promise<void>((resolve) => {
       const finish = (): void => { stop(); window.clearTimeout(timer); resolve() }
@@ -192,13 +268,25 @@ class TranslationStore {
     })
   }
 
-  /** Translate the pages of a chapter that have no translation yet. */
-  async translate(reader: PageReader, { work, chapter }: ChapterTitle, current: number, translator: TranslatorId): Promise<void> {
+  /** The translation as it came, without its mended lines. The first look may still be waiting for a held file. Only null means there is nothing to keep. */
+  private async before({ sourceUrl, pageCount }: PageReader, work: string): Promise<ChapterTranslation | null | undefined> {
+    try {
+      return this.bases.get(sourceUrl) ?? await window.mangaShelf.loadTranslation({ sourceUrl, pageCount }, work)
+    } catch (error) {
+      this.update(sourceUrl, { failure: { reason: 'failed', message: friendlyMessage(error) } })
+      return undefined
+    }
+  }
+
+  /** Translate the pages of a chapter that have no translation yet, or `only` this one again: until the new one is there the old one stays. */
+  async translate(reader: PageReader, { work, chapter }: ChapterTitle, current: number, translator: TranslatorId, only?: number): Promise<void> {
     if (this.job) return
     const { sourceUrl, pageCount } = reader
     this.job = sourceUrl
     this.stopping = false
-    const doc: ChapterTranslation = { version: 1, pageCount, pages: { ...this.chapter(sourceUrl).doc?.pages } }
+    const kept = await this.before(reader, work)
+    if (kept === undefined) { this.job = null; return }
+    const doc: ChapterTranslation = { version: 1, pageCount, pages: { ...kept?.pages } }
     this.update(sourceUrl, { doc, working: true, failure: null, unread: [] })
     // Set while requests are out, so it is kept on an object the compiler does not narrow.
     const outcome: { failure: ChapterState['failure'] } = { failure: null }
@@ -206,6 +294,10 @@ class TranslationStore {
     const open = new Map<number, Piece[]>()
     const finish = (page: number, lines: TranslatedLine[]): void => {
       const sorted = lines.sort((one, two) => one.box[1] - two.box[1])
+      if (only && !sorted.length && doc.pages[page]?.length) {
+        outcome.failure = { reason: 'failed', message: 'No words were found on this page this time. The old translation stays.' }
+        return
+      }
       // One that is shown already is mostly the same when the answer is whole, and is not lettered again.
       if (JSON.stringify(doc.pages[page]) !== JSON.stringify(sorted)) doc.pages = { ...doc.pages, [page]: sorted }
     }
@@ -225,7 +317,7 @@ class TranslationStore {
       })
       const reply = await window.mangaShelf.translatePages({
         id, translator, sourceUrl, work, title: chapter ? `${work}, ${chapter}` : work,
-        tiles, context: contextFor(doc, pieces[0].page)
+        tiles, context: contextFor(this.chapter(sourceUrl).doc ?? doc, pieces[0].page)
       }).finally(deaf)
       if (!reply.ok) {
         if (reply.reason !== 'cancelled') outcome.failure ??= reply
@@ -252,7 +344,7 @@ class TranslationStore {
     }
     try {
       let batch: Piece[] = []
-      for (const number of pageOrder(pageCount, current, (page) => !!doc.pages[page])) {
+      for (const number of only ? [only] : pageOrder(pageCount, current, (page) => !!doc.pages[page])) {
         if (this.stopping) break
         const pieces = await piecesOf(reader, number, PAGE_MAX[translator])
         if (!pieces) {
@@ -276,7 +368,7 @@ class TranslationStore {
         const gaveUp = inARow >= mostUnread(!!reader.webImages)
         outcome.failure ??= { reason: 'failed', message: gaveUp ? 'Several pages in a row could not be read, so this stopped. What is translated already stays.' : unreadWords(unread) }
         // When it gave up, or could read none at all, the chapter is not done.
-        if (!gaveUp && unread.length < pageCount) leftOut = unread
+        if (!gaveUp && unread.length < pageCount) leftOut = unread.filter((page) => !doc.pages[page])
       }
     } catch (error) {
       outcome.failure ??= { reason: 'failed', message: friendlyMessage(error) }
@@ -286,6 +378,7 @@ class TranslationStore {
       if (Object.keys(doc.pages).length) await window.mangaShelf.saveTranslation({ sourceUrl, pageCount }, doc).catch(() => {})
       // Some of its pages were finished before a name was corrected.
       const corrected = this.outdated ? await window.mangaShelf.loadTranslation({ sourceUrl, pageCount }, work).catch(() => null) : null
+      if (this.outdated) await this.renewMends(reader, work)
       this.outdated = false
       this.job = null
       this.readFor.set(sourceUrl, work)
@@ -306,21 +399,28 @@ class TranslationStore {
     if (this.job === sourceUrl) return
     await window.mangaShelf.forgetTranslation({ sourceUrl, pageCount }, work)
     for (const key of [...this.overlays.keys()]) if (key.startsWith(`${sourceUrl}#`)) this.overlays.delete(key)
-    this.chapters.delete(sourceUrl)
+    this.drop(sourceUrl)
     this.notify()
+  }
+
+  /** The chapter is read from the disk the next time. Its mended lines are, too, and stay known until then. */
+  private drop(sourceUrl: string): void {
+    this.chapters.delete(sourceUrl)
+    this.bases.delete(sourceUrl)
   }
 
   /** Make the translation of a chapter anew. The old one comes back when no new one could be made: at a limit nobody loses what they had. */
   async again(reader: PageReader, title: ChapterTitle, current: number, translator: TranslatorId): Promise<void> {
     if (this.job) return
     const { sourceUrl, pageCount } = reader
-    const { doc: old } = this.chapter(sourceUrl)
+    const old = await this.before(reader, title.work)
+    if (old === undefined || this.job) return
     await this.forget(reader, title.work)
     await this.translate(reader, title, current, translator)
-    const { doc, failure } = this.chapter(sourceUrl)
-    if (!old || this.job === sourceUrl || Object.values(doc?.pages ?? {}).some((lines) => lines.length)) return
+    const { failure } = this.chapter(sourceUrl)
+    if (!old || this.job === sourceUrl || Object.values(this.bases.get(sourceUrl)?.pages ?? {}).some((lines) => lines.length)) return
     await window.mangaShelf.saveTranslation({ sourceUrl, pageCount }, old)
-    this.put(sourceUrl, old)
+    this.put(sourceUrl, old, title.work)
     this.update(sourceUrl, { failure })
   }
 
@@ -329,11 +429,14 @@ class TranslationStore {
   }
 
   /** The translation of a chapter came out of a file, or was taken out (null). The one being made now is not touched. */
-  put(sourceUrl: string, doc: ChapterTranslation | null): void {
+  put(sourceUrl: string, doc: ChapterTranslation | null, work = ''): void {
     if (this.job === sourceUrl) return
     for (const key of [...this.overlays.keys()]) if (key.startsWith(`${sourceUrl}#`)) this.overlays.delete(key)
     this.readFor.delete(sourceUrl)
+    // Taken out, it takes its mended lines along. What came out of a file is shown with those that are kept here.
+    if (!doc) this.mends.delete(sourceUrl)
     this.update(sourceUrl, { doc, failure: null, unread: [] })
+    if (doc) void this.renewMends({ sourceUrl, pageCount: doc.pageCount }, work)
   }
 
   /** Leaving the reader: free the pictures. The translations themselves are saved. */
@@ -348,8 +451,11 @@ class TranslationStore {
     }
   }
 
+  /** `doc` in a change is the translation as it came. */
   private update(sourceUrl: string, change: Partial<ChapterState>): void {
-    this.chapters.set(sourceUrl, { ...this.chapter(sourceUrl), ...change })
+    if (change.doc) this.bases.set(sourceUrl, change.doc)
+    else if (change.doc === null) this.bases.delete(sourceUrl)
+    this.chapters.set(sourceUrl, { ...this.chapter(sourceUrl), ...change, doc: this.withMended(sourceUrl) })
     this.notify()
   }
 

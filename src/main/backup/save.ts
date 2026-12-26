@@ -13,7 +13,7 @@ import { errorCode, isMissingError, isTransientFsError } from '../fs-safe'
 import { parseStoredLibrary } from '../library-store'
 import { pictureKind } from '../picture-kind'
 import { normalizeSites } from '../site-store'
-import { APP, COVERS, FORMAT, KEPT_TEXT, MOST, PARTS, TEXT_FOLDERS, TRANSLATED } from './parts'
+import { APP, COVERS, coverFiles, FORMAT, KEPT_TEXT, MOST, PARTS, TEXT_FOLDERS, TRANSLATED } from './parts'
 import { BackupError, openBackupFile } from './source'
 import { ZipWriter } from './zip-writer'
 
@@ -111,7 +111,7 @@ async function filesToSave(userData: string, library: string): Promise<FileToSav
     const names = await fsp.readdir(join(userData, folder)).catch(() => [])
     files.push(...names.filter((name) => KEPT_TEXT.test(name)).sort().map((name) => ({ name: `${folder}/${name}`, path: join(userData, folder, name), pack: true })))
   }
-  const covers = new Set(parseStoredLibrary(library).library.series.flatMap(({ customCovers }) => Object.values(customCovers ?? {})))
+  const covers = new Set(parseStoredLibrary(library).library.series.flatMap(coverFiles))
   files.push(...[...covers].filter((name) => COVER_NAME.test(name)).map((name) => ({ name: `${COVERS}/${name}`, path: join(userData, COVERS, name), pack: false })))
   const found: FileToSave[] = []
   for (const file of files) {

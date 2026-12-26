@@ -451,9 +451,31 @@ describe('sites that count in another way', () => {
     expect(chapterOf(series, after.progress.road.chapterKey)?.number).toBe(300)
     const facts = moveFacts(before, planMove(before, { from: OLD, to: there(range(1, 307)), ...move }, NOW)!)
     expect(facts.gone).toEqual([])
-    // Half of it read is not read.
+    // Half of it read is not read: only the very chapters are, sixty further on.
     const half = go({ ...before, read: { road: range(73, 150).map(String) } }, there(range(1, 307)), move)
-    expect(half.series[0].chapters.filter((chapter) => half.read.road.includes(chapter.key))).toHaveLength(0)
+    expect(half.series[0].chapters.filter((chapter) => half.read.road.includes(chapter.key)).map((chapter) => chapter.number)).toEqual(range(133, 210))
+    // One that was left out stays unread.
+    const most = go({ ...before, read: { road: range(73, 239).filter((number) => number !== 100).map(String) } }, there(range(1, 307)), move)
+    expect(most.series[0].chapters.filter((chapter) => chapter.number < 300 && !most.read.road.includes(chapter.key)).map((chapter) => chapter.number)).toEqual([160])
+  })
+  it('far apart, a place before the chapter that was shown is as far from it there, and on the way back', () => {
+    const before = library([work(range(73, 245))], { progress: { road: at('200', 4) }, read: { road: range(73, 199).map(String) }, bookmarks: { road: [mark('b', '90', 2)] } })
+    const move: WorkMove = { from: OLD, to: there(range(1, 307)), anchor: { key: '240', url: urlOf('new', 300) } }
+    const after = movedLibrary(before, move, NOW)
+    const numberOf = (key: string): number | undefined => chapterOf(only(after), key)?.number
+    // The chapter has a key of its own here: older marks go by it.
+    expect([numberOf(after.progress.road.chapterKey), numberOf(after.bookmarks.road[0].chapterKey), only(after).away]).toEqual([260, 150, undefined])
+    expect(next(after)).toEqual(['resume', '200', 4])
+    expect(opensThere(planMove(before, move, NOW)!, { chapterKey: '200', page: 4 })).toMatchObject({ chapter: { number: 260 }, page: 4, same: true })
+    expect(only(back).chapters).toEqual(before.series[0].chapters)
+    expect([back.progress, back.bookmarks, back.read.road.filter((key) => Number(key) >= 73 && Number(key) <= 245)]).toEqual([before.progress, before.bookmarks, before.read.road])
+  })
+  it('far apart, a place behind a gap stays where it was', () => {
+    const before = library([work(range(73, 245))], { progress: { road: at('200', 4) }, read: { road: range(73, 150).map(String) } })
+    const after = go(before, there(range(1, 307).filter((number) => number !== 270)), { anchor: { key: '240', url: urlOf('new', 300) } })
+    expect(after.progress).toEqual(before.progress)
+    expect(only(after).away?.map((chapter) => chapter.key)).toContain('200')
+    expect([chapterOf(only(after), '211')?.number, chapterOf(only(after), '209')]).toEqual([271, undefined])
   })
 })
 
@@ -500,6 +522,57 @@ describe('a work that is in the library from both sites', () => {
     const ours = work(range(1, 5))
     const both = { ...ours, chapters: ours.chapters.map((chapter) => (chapter.key === '2' ? { ...chapter, absolutePath: 'D:\\a\\2', kind: 'images' as const, pageCount: 15 } : chapter)) }
     expect(go(library([both, saved], { progress: { road: at('2', 8) } }), there(range(1, 5))).progress.road).toEqual(at('2', 15))
+  })
+
+  describe('and where chapters wait in the other one', () => {
+    const waits = (number: number, more: Partial<Chapter> = {}): Chapter => ({ ...webChapters([{ url: `https://third.test/c/${number}/`, title: `Chapter ${number}`, number, dateText: null }])[0], ...more })
+    const waiting = (away: Chapter[], ours: Series, to = there(range(1, 20)), more: Partial<WorkMove> = {}): Library => go(library([ours, twinOf(range(1, 20), { away })], {
+      progress: { twin: at('21', 3) }, read: { twin: ['21', '22'] }, bookmarks: { twin: [mark('b', '21', 2)] }
+    }), to, more)
+
+    it('keeps them, with the place, the marks and the bookmarks in them', () => {
+      const after = waiting([waits(21), waits(22)], work(range(1, 10)))
+      expect(only(after).away?.map(({ key, number }) => [key, number])).toEqual([['21', 21], ['22', 22]])
+      expect([after.progress, after.read, after.bookmarks]).toEqual([{ road: at('21', 3) }, { road: ['21', '22'] }, { road: [mark('b', '21', 2)] }])
+      const file = normalizeLibrary(JSON.parse(JSON.stringify(prepareLibraryForSave(after))))
+      expect([file.series[0].away, file.progress]).toEqual([only(after).away, after.progress])
+    })
+    it('knows them again when the site lists them by now', () => {
+      const after = waiting([waits(21), waits(22)], work(range(1, 10)), there(range(1, 21)))
+      expect(only(after).away?.map(({ key }) => key)).toEqual(['22'])
+      expect(chapterOf(only(after), '21')?.file).toBe(urlOf('new', 21))
+      expect(next({ ...after, read: {} })).toEqual(['resume', '21', 3])
+    })
+    it('goes by the count of the other site', () => {
+      // Our 20 is their 21, and neither is listed there yet. Our 21 is another chapter.
+      const after = waiting([waits(21)], work(range(1, 21)), there(range(1, 20)), { anchor: { key: '3', url: urlOf('new', 4) } })
+      expect(only(after).away?.map(({ key, number }) => [key, number])).toEqual([['20', 21]])
+      expect([after.progress.road, after.read.road, after.bookmarks.road]).toEqual([at('20', 3), ['20'], [mark('b', '20', 2)]])
+    })
+    it('has a chapter once that waits in both', () => {
+      const ours = library([work(range(1, 22)), twinOf(range(1, 20), { away: [waits(21), waits(22, { file: urlOf('old', 22), key: 'was 22' })] })], {
+        progress: { road: at('4', 2), twin: at('was 22', 3) }, read: { twin: ['21'] }
+      })
+      const after = go(ours, there(range(1, 20)))
+      expect(only(after).away?.map(({ key }) => key)).toEqual(['21', '22'])
+      expect([after.progress.road, after.read.road]).toEqual([at('22', 3), ['21']])
+    })
+    it('has an extra chapter once that waits in both', () => {
+      const extra = { ...webChapters([{ url: 'https://third.test/c/extra/', title: 'Extra', number: null, dateText: null }])[0] }
+      const ours = work([...range(1, 20), ['Extra', null]])
+      const oldExtra = ours.chapters.find((chapter) => chapter.label === 'Extra')!.key
+      const after = go(library([ours, twinOf(range(1, 20), { away: [extra] })], { progress: { road: at(oldExtra, 2) }, read: { twin: [extra.key] } }), there(range(1, 20)))
+      expect(only(after).away?.map(({ label }) => label)).toEqual(['Extra'])
+      expect(after.read.road).toEqual([oldExtra])
+      expect(after.progress.road).toEqual(at(oldExtra, 2))
+    })
+    it('takes no two chapters for one that only have the same number', () => {
+      // Ours is the 21st of the second season, theirs the first one after the first season.
+      const ours = work([...range(1, 20), ['S2 - Chapter 20', 20], ['S2 - Chapter 21', 21]])
+      const after = go(library([ours, twinOf(range(1, 20), { away: [waits(21)] })], { read: { road: ['21'], twin: ['21'] } }), there(range(1, 20)))
+      expect(only(after).away?.map(({ key }) => key)).toEqual(['21', '21~2'])
+      expect(after.read.road).toEqual(['21', '21~2'])
+    })
   })
 })
 
@@ -572,6 +645,53 @@ describe('taking it back', () => {
     const one = movedLibrary(both, move, NOW)
     expect(one.series).toHaveLength(1)
     expect(takeBackMove(one, both, one, move)).toEqual(both)
+  })
+  describe('gives the other one of two works what happened in the chapters that only that one has', () => {
+    const twin: Series = { ...work([]), id: 'twin', rootPath: NEW, chapters: webChapters(listed('new', range(1, 20))), web: { sourceId: 'custom:new.test', url: NEW, thumbnail: null, shelved: true, checkedAt: 6 } }
+    const both = library([work(range(1, 10)), twin], {
+      progress: { road: at('5', 2), twin: at('15', 3, { updatedAt: 1000 }) }, read: { road: ['1'], twin: range(2, 14).filter((number) => number !== 10).map(String) }, bookmarks: { twin: [mark('b', '15', 2)] }
+    })
+    const move: WorkMove = { from: OLD, to: there(range(1, 20)) }
+    const one = movedLibrary(both, move, NOW)
+    const since = (place: Progress, more: Partial<Library> = {}): Library => takeBackMove({ ...one, progress: { road: place }, ...more }, both, one, move)
+
+    it('the place, the marks and the bookmarks', () => {
+      const back = since(at('16', 4, { updatedAt: 2000 }), { read: { road: [...one.read.road, '10', '16'] }, bookmarks: { road: [...one.bookmarks.road, mark('n', '16', 2), mark('m', '9', 1)] } })
+      expect(back.progress).toEqual({ road: at('5', 2), twin: at('16', 4, { updatedAt: 2000 }) })
+      expect(back.read).toEqual({ road: ['1', '10'], twin: [...range(2, 14).filter((number) => number !== 10).map(String), '16'] })
+      expect(back.bookmarks).toEqual({ road: [mark('m', '9', 1)], twin: [mark('b', '15', 2), mark('n', '16', 2)] })
+      expect(back.series).toEqual(both.series)
+    })
+    it('also a mark or a bookmark that was taken away', () => {
+      const back = since(one.progress.road, { read: { road: one.read.road.filter((key) => key !== '14') }, bookmarks: {} })
+      expect([back.read.twin, back.bookmarks.twin, back.progress]).toEqual([range(2, 13).filter((number) => number !== 10).map(String), undefined, both.progress])
+    })
+    it('and the place that was left there, when reading went on in a chapter that both have', () => {
+      const beside = (chapterKey: string, page: number) => ({ chapterKey, page, variant: null })
+      const back = since(at('7', 1, { updatedAt: 3000, other: beside('17', 6) }))
+      expect(back.progress).toEqual({ road: at('7', 1, { updatedAt: 3000 }), twin: at('17', 6, { updatedAt: 3000 }) })
+      // It is where the other one was before the move: nobody has read there since.
+      expect(since(at('7', 1, { updatedAt: 3000, other: beside('15', 3) })).progress).toEqual({ road: at('7', 1, { updatedAt: 3000 }), twin: at('15', 3, { updatedAt: 1000 }) })
+    })
+    it('but no place that is older than its own', () => {
+      expect(since(at('16', 4, { updatedAt: 999 })).progress).toEqual(both.progress)
+    })
+    it('under the keys that its chapters have there', () => {
+      // The prologue is number 1 on the other site: its 1 has another key while both are one.
+      const shifted: WorkMove = { from: OLD, to: there(range(1, 20)), anchor: { key: '3', url: urlOf('new', 4) } }
+      const joined = movedLibrary(both, shifted, NOW)
+      const key = (number: number): string => joined.series[0].chapters.find((chapter) => chapter.number === number)!.key
+      expect([key(1), key(16)]).toEqual(['1~2', '16'])
+      const back = takeBackMove({ ...joined, progress: { road: at('1~2', 4, { updatedAt: 2000 }) }, bookmarks: { road: [...joined.bookmarks.road, mark('n', '1~2', 2)] } }, both, joined, shifted)
+      expect(back.progress).toEqual({ road: at('5', 2), twin: at('1', 4, { updatedAt: 2000 }) })
+      expect(back.bookmarks).toEqual({ twin: [mark('b', '15', 2), mark('n', '1', 2)] })
+    })
+    it('into a work that had nothing yet, and into a chapter that waits there', () => {
+      const plain = library([both.series[0], { ...twin, away: [{ ...webChapters(listed('old', [21]))[0], file: 'https://third.test/c/21/' }] }])
+      const joined = movedLibrary(plain, move, NOW)
+      const back = takeBackMove({ ...joined, read: { road: ['21', '3', '12'] } }, plain, joined, move)
+      expect([back.read, back.progress, back.bookmarks, back.series]).toEqual([{ road: ['3'], twin: ['21', '12'] }, {}, {}, plain.series])
+    })
   })
   it('leaves every field where it was: the file reads as before', () => {
     const plain = library([{ ...work(range(1, 3)), note: 'x' } as Series])

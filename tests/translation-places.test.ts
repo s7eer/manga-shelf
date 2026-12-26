@@ -1,8 +1,8 @@
 /** A translated chapter is found again although its file lies elsewhere and has another date: on another PC both are always so. */
-import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
+import { promises as fsp, cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { NovelTranslator } from '../src/main/novel/translate'
 import { Translator } from '../src/main/translate'
 import type { Engine, TextEngine } from '../src/main/translate-engine'
@@ -44,6 +44,93 @@ const comic = (path: string, kind: 'zip' | 'images') => ({ sourceUrl: chapterSou
 const chapterOf = (path: string) => novelRefKey({ from: 'file', path, id: 'c4' })
 
 describe('a translated chapter', () => {
+  const busy = Object.assign(new Error('busy'), { code: 'EBUSY' })
+
+  it('keeps a translation when its own file was held for a moment', async () => {
+    const { comics } = pc()
+    const key = comic(manga(fresh()).cbz, 'zip')
+    await comics.save(key, lines('one'))
+    const read = vi.spyOn(fsp, 'readFile').mockRejectedValueOnce(busy)
+    try {
+      expect(await comics.load(key)).toEqual(lines('one'))
+      expect(await comics.load(key)).toEqual(lines('one'))
+    } finally { read.mockRestore() }
+  })
+
+  it('keeps the file it just wrote when the first look found nothing', async () => {
+    const { comics } = pc()
+    const key = comic(manga(fresh()).cbz, 'zip')
+    await comics.save(key, lines('one'))
+    const read = vi.spyOn(fsp, 'readFile').mockRejectedValueOnce(Object.assign(new Error('missing'), { code: 'ENOENT' }))
+    try {
+      expect(await comics.load(key)).toEqual(lines('one'))
+      expect(await comics.load(key)).toEqual(lines('one'))
+    } finally { read.mockRestore() }
+  })
+
+  it('does not take a held book translation for a missing one', async () => {
+    const { novels } = pc()
+    const key = chapterOf(manga(fresh()).book)
+    await novels.save(key, novel('one'))
+    const read = vi.spyOn(fsp, 'readFile').mockRejectedValue(busy)
+    try {
+      await expect(novels.load(key)).rejects.toBe(busy)
+    } finally { read.mockRestore() }
+  })
+
+  it('tries the notes again before adding to them', async () => {
+    const { directory, places } = pc()
+    await places.notePages({ 'https://site.test/1': 9 })
+    const read = vi.spyOn(fsp, 'readFile').mockRejectedValueOnce(busy)
+    try {
+      await new TranslationPlaces(directory).notePages({ 'https://site.test/2': 4 })
+    } finally { read.mockRestore() }
+    expect(await new TranslationPlaces(directory).pagesOf('https://site.test/1')).toBe(9)
+  })
+
+  it('leaves held notes alone and reads them again for the next backup', async () => {
+    const { directory, places } = pc()
+    await places.notePages({ 'https://site.test/1': 9 })
+    const again = new TranslationPlaces(directory)
+    const read = vi.spyOn(fsp, 'readFile').mockRejectedValue(busy)
+    try {
+      await expect(again.notePages({ 'https://site.test/2': 4 })).rejects.toBe(busy)
+    } finally { read.mockRestore() }
+    expect(JSON.parse((await again.forBackup(emptyLibrary()))!).sites).toEqual({ 'https://site.test/1': 9 })
+  })
+
+  it('keeps the old file when the new place could not be noted', async () => {
+    const directory = join(fresh(), 'translations')
+    mkdirSync(directory, { recursive: true })
+    const old = `${'a'.repeat(40)}.json`
+    writeFileSync(join(directory, old), JSON.stringify(lines('one')))
+    const key = comic(manga(fresh()).cbz, 'zip')
+    const engine = {} as Engine & TextEngine
+    const make = (stamp: string) => new Translator({
+      directory, engines: { claude: engine, chatgpt: engine }, choice: { get: () => null, set: () => {} },
+      prefs: { get: () => DEFAULT_TRANSLATE_PREFS, set: () => {} }, fileStamp: async () => stamp,
+      places: { find: async () => old, note: async () => { throw new Error('disk full') } }
+    })
+    expect(await make('one').load(key)).toEqual(lines('one'))
+    expect(readdirSync(directory)).toContain(old)
+    expect(await make('two').load(key)).toEqual(lines('one'))
+  })
+
+  it('keeps what it can read of a partly damaged file for the next start', async () => {
+    const { directory } = pc()
+    writeFileSync(join(directory, 'places.json'), JSON.stringify({ version: 1, comics: 'broken', novels: [], sites: { 'https://site.test/1': 9 } }))
+    expect(await new TranslationPlaces(directory).pagesOf('https://site.test/1')).toBe(9)
+    expect(await new TranslationPlaces(directory).pagesOf('https://site.test/1')).toBe(9)
+  })
+
+  it('puts damaged notes aside before writing new ones', async () => {
+    const { directory, places } = pc()
+    writeFileSync(join(directory, 'places.json'), '{')
+    await places.notePages({ 'https://site.test/2': 4 })
+    const copy = readdirSync(directory).find((name) => name.startsWith('places.json.corrupt-'))
+    expect(copy && readFileSync(join(directory, copy), 'utf8')).toBe('{')
+  })
+
   it('is found again wherever its file lies now, and whenever it was copied', async () => {
     const root = fresh()
     const old = manga(join(root, 'E'))

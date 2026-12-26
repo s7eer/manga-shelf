@@ -2,6 +2,7 @@ import type { OpenBookPages } from './open-book'
 import type { OpenedApi } from './opened'
 import type { TranslatePrefs } from './translate-prefs'
 import type { ScreenHeight } from './upscale-size'
+import type { Mend, MendRequest, MendsOfChapter } from './mends'
 import type { TranslationSample, ChapterTranslation, PageArrival, TranslateReply, TranslateRequest, TranslationKey, TranslatorId, TranslatorStatus } from './translate'
 import type { AniListMetadata, AniListMore, AniListProgressInput, AniListQuery, AniListSearchResult, AniListStatus, AniListSyncState } from './anilist'
 import type { ComicVineStatus, CoverDownloadProgress, CoverDownloadResult, LookupResult, OnlineSearch, VolumeMapSource } from './online'
@@ -140,6 +141,8 @@ export interface Series {
   preferredVariants?: Record<string, string>
   /** volume number → custom cover file name in userData/covers (absent = page 1 of the volume). */
   customCovers?: Record<string, string>
+  /** A missing book has no volume number. Its cover waits under its first chapter's key. */
+  awayCovers?: Record<string, string>
   /** AniList metadata (synopsis, genres, authors, …) and sync preferences. */
   anilist?: AniListMetadata
   /** Read straight from a site: rootPath and every chapter's `file` are web addresses. */
@@ -759,6 +762,14 @@ export interface MangaShelfApi extends SourceApi, SiteApi, CalendarApi, AnimeApi
   /** Pages of a request that is out, before the rest of its answer is there. */
   onPageArrival(listener: (arrival: PageArrival) => void): () => void
   cancelTranslation(): void
+  /** One bubble anew: the lines for the piece of the page that was sent. */
+  mendBubble(request: MendRequest): Promise<TranslateReply>
+  /** The mended lines of a chapter, which lie beside its translation. */
+  loadMends(key: TranslationKey, work?: string): Promise<MendsOfChapter>
+  /** All of them, in the place of those that were kept. */
+  saveMends(key: TranslationKey, mends: readonly Mend[], work?: string): Promise<MendsOfChapter>
+  /** A translation with its mended lines, as the reader shows it. */
+  loadMendedTranslation(key: TranslationKey, work?: string): Promise<ChapterTranslation | null>
   /** The last pages read of a work, as Home shows them. */
   loadOpenBook(seriesId: string): Promise<OpenBookPages | null>
   saveOpenBook(seriesId: string, pages: OpenBookPages): Promise<void>

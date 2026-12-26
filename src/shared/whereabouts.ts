@@ -69,6 +69,7 @@ export class Whereabouts {
   private look: 'near' | 'far' | null = null
   /** The next page that is shown was gone to, and not read on to; `to` is the chapter that was asked for. */
   private jumped: { to?: string } | null = null
+  private closed = false
   /** What was read in one go: its time, and how many windows went by. */
   private ms = 0
   private windows = 0
@@ -92,9 +93,19 @@ export class Whereabouts {
     this.jumped = { to }
   }
 
+  /** The last page is still known, but no chapter is on the screen. */
+  failed(chapterKey: string): void {
+    if (this.jumped?.to !== chapterKey) return
+    this.jumped = null
+    this.closed = true
+  }
+
   /** This is on the screen. */
   at(spot: Spot, time: number): void {
     const from = this.here
+    // The drive may have come back by itself.
+    if (this.closed && !this.jumped) this.jump(spot.chapterKey)
+    this.closed = false
     // Drawn anew, or its chapter was looked into once more.
     if (from && !this.jumped && isSamePlace(from, spot)) return
     this.here = spot
@@ -163,6 +174,7 @@ export class Whereabouts {
     const { here, home, place } = this
     if (!home || !place || home.kind === 'opened') return null
     const going = this.jumped?.to
+    if (this.closed && !going) return this.rank(place) < 0 ? null : place
     if (going && going !== here?.chapterKey) {
       // On the way to a chapter, which may not open at all.
       return this.rank(place) < 0 || going === place.chapterKey || this.isDoneWith(place, { ...place, chapterKey: going }) ? null : place
@@ -175,9 +187,9 @@ export class Whereabouts {
 
   /** Where a chapter opens that is chosen without a page: where reading stopped in it, if the way back leads there. Null = at its beginning. */
   openAt(chapterKey: string): Spot | null {
-    // The chapter that was asked for last may still be on its way, or not open: "here" is the one before it then.
-    const open = this.jumped?.to ?? this.here?.chapterKey
-    if (open === chapterKey || this.home?.kind === 'opened') return null
+    // Only a chapter still on screen can be chosen again to start at its beginning.
+    const here = this.here?.chapterKey
+    if (this.home?.kind === 'opened' || (!this.closed && here === chapterKey && (!this.jumped?.to || this.jumped.to === here))) return null
     const spot = [this.here, this.home?.spot, this.other?.spot].find((one) => one?.chapterKey === chapterKey)
     return spot && this.goesOnInside(spot) ? spot : null
   }

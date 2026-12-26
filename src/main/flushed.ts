@@ -8,7 +8,7 @@ import { randomUUID } from 'node:crypto'
 import { promises as fsp } from 'node:fs'
 import type { FileHandle } from 'node:fs/promises'
 import { join } from 'node:path'
-import { errorCode, isTransientFsError } from './fs-safe'
+import { errorCode, isMissingError, isTransientFsError } from './fs-safe'
 
 const pause = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms))
 
@@ -20,6 +20,19 @@ async function patiently<T>(run: () => Promise<T>): Promise<T> {
     } catch (error) {
       if (attempt >= 5 || !isTransientFsError(error)) throw error
       await pause(150 * (attempt + 1))
+    }
+  }
+}
+
+/** Only a missing file means there is nothing to keep. */
+export async function readIfPresent(path: string): Promise<string | null> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await fsp.readFile(path, 'utf8')
+    } catch (error) {
+      if (isMissingError(error)) return null
+      if (attempt >= 5) throw error
+      await pause(60 * (attempt + 1))
     }
   }
 }

@@ -1,4 +1,7 @@
+import type { Series } from '../../shared/types'
 import { COVER_NAME } from '../covers'
+
+export const coverFiles = ({ customCovers, awayCovers }: Series): string[] => [...Object.values(customCovers ?? {}), ...Object.values(awayCovers ?? {})]
 
 /**
  * What a backup is made of: the only list of it. Its parts are called and lie as in the app's data folder, so the data
@@ -27,8 +30,8 @@ export const PARTS = {
 export const COVERS = 'covers'
 /** Whose translation each file is, told so that it is true on every PC (translation-places.ts). */
 export const TRANSLATED = 'translations/places.json'
-/** Names books, translated chapters of comics, translated chapters of novels. A file is called by a hash of what it belongs to. */
-export const TEXT_FOLDERS = ['translations/names', 'translations', 'translations/novels'] as const
+/** Names books, translated chapters of comics, the lines that were mended in them, translated chapters of novels. A file is called by a hash of what it belongs to. */
+export const TEXT_FOLDERS = ['translations/names', 'translations', 'translations/mends', 'translations/novels'] as const
 export const KEPT_TEXT = /^[a-f0-9]{40}\.json$/
 export const isCover = (name: string): boolean => name.startsWith(`${COVERS}/`) && COVER_NAME.test(name.slice(COVERS.length + 1))
 

@@ -50,7 +50,7 @@ describe('the pages of a chapter', () => {
 
   it('are not lettered any more once nobody looks at them', async () => {
     let choose: (value: unknown) => void = () => {}
-    vi.stubGlobal('window', { mangaShelf: { getTranslatePrefs: () => new Promise((resolve) => { choose = resolve }) } })
+    vi.stubGlobal('window', { mangaShelf: { loadMends: async () => ({ kept: [], shown: [] }), getTranslatePrefs: () => new Promise((resolve) => { choose = resolve }) } })
     const store = await load(), look = async (leave: boolean): Promise<number> => {
       store.put(reader.sourceUrl, { version: 1, pageCount: reader.pageCount, pages: { 1: [{ box: [0.1, 0.1, 0.4, 0.2], text: 'مرحبا' }] } })
       store.prepare(reader, 1)
@@ -68,7 +68,7 @@ describe('the pages of a chapter', () => {
     let sent: WeakRef<Uint8Array>[] = [], more: () => void = () => {}, answer: (reply: TranslateReply) => void = () => {}
     const second = new Promise<void>((resolve) => { more = resolve })
     vi.stubGlobal('window', { mangaShelf: {
-      onPageArrival: () => () => {}, saveTranslation: async () => {}, cancelTranslation: () => {},
+      loadTranslation: async () => null, onPageArrival: () => () => {}, saveTranslation: async () => {}, cancelTranslation: () => {},
       translatePages: ({ tiles }: TranslateRequest): Promise<TranslateReply> => {
         if (!sent.length) { sent = tiles.map(({ jpeg }) => new WeakRef(jpeg)); return Promise.resolve({ ok: true, tiles: tiles.map(() => []), names: [] }) }
         more()

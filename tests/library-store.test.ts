@@ -402,6 +402,30 @@ describe('library store durability', () => {
     }
   })
 
+  it('keeps the rest of an empty shelf and a copy of the original file', () => {
+    const directory = temporaryDirectory()
+    try {
+      const store = new LibraryStore(directory)
+      const before = {
+        version: 1, series: [], generation: 3, savedAt: 5, seriesCount: 0,
+        progress: { gone: { chapterKey: '2', page: 7, variant: null, updatedAt: 1 } },
+        read: { gone: ['1', '2'] }, bookmarks: { gone: [{ chapterKey: '1', page: 2, createdAt: 1 }] },
+        readerPrefs: { mode: 'single', fit: 'width', zoom: 1.5 },
+        news: [], later: { choice: true }
+      }
+      const text = JSON.stringify(before)
+      writeFileSync(store.file, text)
+      expect(store.load().recovery?.emptyLibrary).toBeDefined()
+      store.keepEmptyLibrary()
+      expect(readLibrary(store.file)).toMatchObject({ ...before, generation: 4, intentionalEmpty: true })
+      const copy = readdirSync(directory).find((name) => name.startsWith('library.replaced-'))
+      expect(copy && readFileSync(join(directory, copy), 'utf8')).toBe(text)
+      expect(store.load().library.read.gone).toEqual(['1', '2'])
+    } finally {
+      rmSync(directory, { recursive: true, force: true })
+    }
+  })
+
   it('still asks (with only the keep option) when an unmarked empty library has no backup', async () => {
     const directory = temporaryDirectory()
     try {

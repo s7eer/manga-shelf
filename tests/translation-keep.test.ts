@@ -53,6 +53,7 @@ beforeEach(() => {
   const files = new TranslationFiles({ pages, novels, names, places: new TranslationPlaces(directory), isThere: async () => true })
   vi.stubGlobal('window', {
     mangaShelf: {
+      loadMends: (key: unknown, title?: string) => pages.mends(key, title), saveMends: (key: unknown, mends: unknown, title?: string) => pages.saveMends(key, mends, title),
       loadTranslation: (key: unknown, title?: string) => pages.load(key, title), loadNovelTranslation: (id: string) => novels.load(id), getWorkNames: (title: string) => names.of(title),
       keptTranslations: (keys: unknown) => files.kept(keys), keepTranslations: (wish: Parameters<typeof files.keep>[0]) => files.keep(wish), removeTranslations: (keys: unknown, title: unknown, others: unknown) => files.remove(keys, title, others)
     }
@@ -156,6 +157,25 @@ it('saves many chapters without asking their site, and nothing when nobody waits
   expect(await saveTranslations(work, translated, () => true)).toBe('x')
   // What only the site says of a picture may be the size of the first one.
   expect(saved[0].chapters.map(({ shapes }) => shapes)).toEqual([[0.7, 0, 0.7], [], []])
+})
+
+it('leaves what was mended here where it is, and gives it back with a translation that was taken out', async () => {
+  const key = { sourceUrl: url(1), pageCount: 3 }, one = work.chapters[0], shown = async (): Promise<string> => (await pages.loadMended(key))!.pages[1][0].text
+  await own(1, 'عندي')
+  await pages.saveMends(key, [{ page: 1, over: [], lines: [{ ...doc('عندي').pages[1][0], text: 'أصلحتها', by: 'hand' }] }])
+  // A file that says what is shown here has nothing new.
+  expect((await weigh(fits(file([inFile(1, (await pages.loadMended(key))!)]))))[0].targets[0].standing).toBe('same')
+  const other = file([inFile(1, doc('عنده'))])
+  await keep(other, await weigh(fits(other)), true, noLibrary)
+  expect(await here(1)).toContain('عنده 1')
+  expect(await shown()).toBe('أصلحتها')
+  const back = await removeTranslation(work, one)
+  expect((await pages.mends(key)).kept).toEqual([])
+  await back!()
+  expect(await here(1)).toContain('عنده 1')
+  expect(await shown()).toBe('أصلحتها')
+  await removeTranslation(work, one)
+  expect(translationStore.chapter(url(1)).doc).toBeNull()
 })
 
 it('shows a chapter that is open with the names as they were corrected here', async () => {

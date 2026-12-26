@@ -64,8 +64,8 @@ export function joinFiles(actions: Doing, id: string, more: ScanResult, lost?: L
     undo: () => {
       // What came in from elsewhere since then stays.
       const since = actions.seriesById(id)?.chapters.filter((chapter) => !after.has(chapter.key)) ?? []
-      const { rootPath, downloadSource, editions, folders, away, volumeMap, customCovers } = series
-      actions.updateSeries(id, { chapters: inReadingOrder([...series.chapters, ...since], series.title), rootPath, downloadSource, editions, folders, away, volumeMap, customCovers })
+      const { rootPath, downloadSource, editions, folders, away, volumeMap, customCovers, awayCovers } = series
+      actions.updateSeries(id, { chapters: inReadingOrder([...series.chapters, ...since], series.title), rootPath, downloadSource, editions, folders, away, volumeMap, customCovers, awayCovers })
     }
   }
 }

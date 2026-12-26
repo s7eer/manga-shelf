@@ -54,6 +54,7 @@ something new, add it to `system.css` with a name that says what it is for, then
 | State | `.source-state` | nothing here, did not work |
 | Bone | `.bone` | the shape of what is loading |
 | Waiting page | `.page-waiting` | a page of the reader that is on its way: a dark sheet with its number, or why it did not come |
+| Stroke at a bubble | `.mend-mark`: `translate/MendMarks.tsx` | which bubble the menu speaks of, and which ones are being mended: it moves while one is, and is paler while one waits |
 | Menu | `components/MenuButton.tsx`, `components/PopMenu.tsx` | a few choices at a button, or where the right mouse button was pressed: a chapter, a page of the reader, a field or marked words (`components/TextMenu.tsx`). There is no other kind of menu |
 | Pick | `.pick` | one word out of a few on a line of its own, without a frame: kinds, languages, the order of the wall |
 | Two pages | `components/PagePeek.tsx` (`.peek`) | one page of a chapter in small, or the words of a paragraph, so that somebody sees whether it is the right one |

@@ -113,6 +113,7 @@ if (!only || only === 1 || only === 2 || only === 3) {
   await page.evaluate(() => window.mangaShelf.setWorkName('Alpha', 'Aldo', 'ألدو'))
   // A chapter that was translated here. Its file has another path on the new PC, and the date of the day it was copied.
   await page.evaluate((key) => window.mangaShelf.saveTranslation(key, { version: 1, pageCount: 6, pages: { 1: [{ box: [0.1, 0.1, 0.4, 0.2], text: 'مرحبا' }] } }), translationOf(join(OLD, 'E', 'My mangas')))
+  await page.evaluate((key) => window.mangaShelf.saveMends(key, [{ page: 1, over: [], lines: [{ box: [0.1, 0.1, 0.4, 0.2], text: 'أهلا', by: 'hand' }] }]), translationOf(join(OLD, 'E', 'My mangas')))
   await openSettings(page, 'library')
   await answer(app, null)
   await page.click('[data-testid=save-backup]')
@@ -176,6 +177,7 @@ if (!only || only === 1) {
   ok(saved(folder, 'sites.json').sites[0].name === 'Silver Site' && saved(folder, 'reminders.json').works[0].id === 77 && existsSync(join(folder, 'covers', 'alpha-1_v1_0123456789.png')) && existsSync(join(folder, 'translations', `${HASH}.json`)), 'own sites, reminders, covers and translated chapters are there')
   ok(await page.evaluate(async () => (await window.mangaShelf.getWorkNames('Alpha'))[0]?.arabic === 'ألدو' && (await window.mangaShelf.listSources()).some(({ name }) => name === 'Silver Site')), 'and in use: the names book answers, and the site can be browsed')
   ok(await page.evaluate(async (key) => (await window.mangaShelf.loadTranslation(key))?.pages[1][0].text === 'مرحبا', translationOf(join(root, 'Comics', 'My mangas'))), 'a chapter that was translated there has its Arabic here, although its file lies elsewhere')
+  ok(await page.evaluate(async (key) => (await window.mangaShelf.loadMendedTranslation(key))?.pages[1][0].text === 'أهلا', translationOf(join(root, 'Comics', 'My mangas'))), 'with the bubble that was mended in it')
   ok(await page.evaluate(() => JSON.parse(localStorage.getItem('manga-shelf.novel') ?? '{}').size === 26 && localStorage.getItem('manga-shelf:site-art') === null), 'how novels look has come along, what is only loaded again has not')
   // The folder a downloader writes into is watched again: what lies in it is known and not new.
   books(join(root, 'Comics', 'My mangas', 'Beta'), 1, 5)

@@ -176,6 +176,7 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, share, 
   const saved = libraryChapter(series, currentChapter)
   const seriesId = series?.id
   const savedKey = saved?.key
+  useEffect(() => { if (error && savedKey) where.failed(savedKey) }, [error, savedKey, where])
   /** What is kept with the chapter belongs to the pages it had then. */
   const facts = saved && images && saved.pageCount === pageCount ? saved : undefined
   const wide = useMemo(() => {
@@ -363,8 +364,9 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, share, 
     const key = keyOf(url)
     const left = key ? where.openAt(key) : null
     where.jump(key)
+    if (error && url === chapterUrl) retry()
     show(url, left?.page ?? at, left?.share)
-  }, [series, chapters, show]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [series, chapters, show, error, chapterUrl, retry]) // eslint-disable-line react-hooks/exhaustive-deps
   /** On into the chapter beside this one, by turning. */
   const goOn = useCallback((delta: 1 | -1, at: 'first' | 'last' = 'first') => {
     const target = delta > 0 ? next : previous
@@ -502,6 +504,8 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, share, 
       const list = url === null || url === chapterUrl ? null : keptList(url)
       return list ? { sourceUrl: url!, pageCount: list.length, webImages: list } : pageReader
     },
+    titleOf: (url) => { const entry = chapters?.find((item) => item.url === (url ?? chapterUrl)); return { work: title, chapter: entry ? chapterLabel(entry) : '' } },
+    onTranslateAgain: translation.working ? undefined : translation.againPage,
     nameOf: (url) => {
       const entry = chapters?.find((item) => item.url === (url ?? chapterUrl))
       return `${work.title ?? ''}, ${entry ? chapterLabel(entry) : label}`

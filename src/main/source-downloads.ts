@@ -823,8 +823,7 @@ export class SourceDownloadManager {
     if (!job.workUrl || job.joins) await fsp.rm(join(part, NOTE), { force: true })
     await flushFolder(part)
     if (signal.aborted) throw new CancelledError()
-    const { folder, older } = await this.finalFolder(series, job, images.length)
-    if (older) await this.discard(folder)
+    const folder = await this.finalFolder(series, job, images.length)
     await giveName(part, folder)
     job.pagesDone = images.length
     return folder
@@ -886,38 +885,33 @@ export class SourceDownloadManager {
     return join(root, `${name.slice(0, 70).trim()} ${textHash(job.workUrl).slice(0, 4)}`)
   }
 
-  /** The chapter's folder, and whether an older copy the app made itself is in it. */
-  private async finalFolder(series: string, job: StoredSourceDownloadJob, pagesTotal: number): Promise<{ folder: string; older: boolean }> {
+  /** A free name for the chapter, beside its older copy if the Recycle Bin refused it. */
+  private async finalFolder(series: string, job: StoredSourceDownloadJob, pagesTotal: number): Promise<string> {
     const name = chapterFolderName(job.chapterTitle, job.number, job.maxRealNumber, job.after)
     const mine = async (folder: string): Promise<boolean> => (await this.chapterIn(folder)) === job.chapterUrl
       || this.jobs.some((other) => other.id !== job.id && other.chapterUrl === job.chapterUrl && other.folder === folder)
     for (let copy = 1; ; copy++) {
       const folder = join(series, copy === 1 ? name : `${name} (${copy})`)
-      if (!existsSync(folder)) return { folder, older: false }
-      if (await mine(folder)) return { folder, older: true }
+      if (!existsSync(folder)) return folder
+      if (await mine(folder)) {
+        if (await this.toBin(folder)) return folder
+        continue
+      }
       const unknown = !this.options.saved?.of(folder) && !this.jobs.some((other) => other.folder === folder)
       const worthless = copy === 1 && unknown && ((job.half && await isHalfChapter(folder, job.half, pagesTotal)) || await isBlankChapter(folder))
-      if (worthless && await this.toBin(folder)) return { folder, older: false }
+      if (worthless && await this.toBin(folder)) return folder
     }
   }
 
   /** Into the Recycle Bin, or not at all. */
   private async toBin(folder: string): Promise<boolean> {
     try {
-      await this.options.discard!(folder)
+      if (!this.options.discard) return false
+      await this.options.discard(folder)
       return true
     } catch {
       return false
     }
-  }
-
-  private async discard(folder: string): Promise<void> {
-    try {
-      if (this.options.discard) return await this.options.discard(folder)
-    } catch (error) {
-      console.error('The older copy of a chapter could not be moved to the Recycle Bin', error)
-    }
-    await fsp.rm(folder, { recursive: true, force: true })
   }
 
   /** `asked`: somebody wanted this change, so the copy of the list has to know it as well. */

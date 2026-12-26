@@ -3,17 +3,22 @@ import { promises as fsp } from 'node:fs'
 import { basename, join } from 'node:path'
 import {
   CONTEXT_LINES, TILE_MAX, TILE_MAX_BYTES, TILES_PER_REQUEST, TRANSLATORS, TRANSLATOR_NAMES, WRITES_ALONG, cleanLine, defaultTranslator, isTranslator, readTranslation,
-  type ChapterTranslation, type KnownName, type PageArrival, type TranslatedLine, type TranslationSample, type TranslateReply, type TranslateRequest, type TranslationKey, type TranslatorId, type TranslatorState, type TranslatorStatus
+  type ChapterTranslation, type KnownName, type PageArrival, type TranslatedLine, type TranslationSample, type TranslateReply, type TranslateRequest, type TranslateTile, type TranslationKey, type TranslatorId, type TranslatorState, type TranslatorStatus
 } from '../shared/translate'
+import { LINES_BESIDE, TRIES_KEPT, readMends, withMends, type Mend, type MendRequest, type MendsOfChapter } from '../shared/mends'
 import { readTranslatePrefs, type TranslatePrefs } from '../shared/translate-prefs'
-import { copyFlushed, writeFlushed } from './flushed'
+import { copyFlushed, readIfPresent, writeFlushed } from './flushed'
 import type { Engine, WrittenPage } from './translate-engine'
 import type { KnownPlaces } from './translation-places'
 import { WorkNames } from './work-names'
 import { fileOrEarlier } from './earlier-file'
+import { MendStore } from './mend-store'
 
 const RUN_TIMEOUT_MS = 6 * 60_000
+/** One bubble is a small question. */
+const MEND_TIMEOUT_MS = 2 * 60_000
 const MAX_AT_ONCE = 4
+const MOST_ON_A_PAGE = 400
 const MAX_SAVED_BYTES = 8 * 1024 * 1024
 
 export interface TranslatorOptions {
@@ -42,9 +47,12 @@ export const comicFileName = ({ sourceUrl, pageCount }: TranslationKey, stamp: s
 /** Translates chapters through the person's own AI program and keeps the results. */
 export class Translator {
   private running = new Set<AbortController>()
+  private mending: AbortController | null = null
   private readonly names: WorkNames
+  private readonly mended: MendStore
 
   constructor(private readonly options: TranslatorOptions) {
+    this.mended = new MendStore(join(options.directory, 'mends'))
     this.names = options.names ?? new WorkNames(join(options.directory, 'names'))
   }
 
@@ -80,28 +88,73 @@ export class Translator {
     return { ...kept!, pages: Object.fromEntries(Object.entries(kept!.pages).map(([page, lines]) => [page, respellLines(lines, spell)])) }
   }
 
+  /** The same with the lines that were mended, as the reader shows it. */
+  async loadMended(raw: unknown, work?: unknown): Promise<ChapterTranslation | null> {
+    const chapter = await this.load(raw, work)
+    return chapter && withMends(chapter, (await this.mends(raw, work)).shown)
+  }
+
+  /** The mended lines of a chapter. They stay as they were written; a name that was corrected since is only shown as it is now. */
+  async mends(raw: unknown, work?: unknown): Promise<MendsOfChapter> {
+    const key = validateKey(raw)
+    return this.withNames(this.mended.read(await this.filesOf(key), key.pageCount), work)
+  }
+
+  async saveMends(raw: unknown, value: unknown, work?: unknown): Promise<MendsOfChapter> {
+    const key = validateKey(raw), mends = readMends(value, key.pageCount)
+    await this.mended.write(await this.filesOf(key), key.pageCount, mends)
+    return this.withNames(mends, work)
+  }
+
+  async forgetMends(raw: unknown): Promise<void> {
+    await this.mended.forget(await this.filesOf(validateKey(raw)))
+  }
+
+  private async withNames(kept: Mend[], work: unknown): Promise<MendsOfChapter> {
+    const title = kept.length ? cleanLine(work) : null
+    if (!title) return { kept, shown: kept }
+    const spell = await this.names.speller(title)
+    return { kept, shown: kept.map((mend) => ({ ...mend, lines: mend.lines.map((line) => ({ ...line, text: spell(line.text) })) })) }
+  }
+
   /** As it was saved: under this key, or under the place its file had before. */
   private async find(key: TranslationKey): Promise<ChapterTranslation | null> {
-    const read = (file: string): Promise<ChapterTranslation | null> => fsp.readFile(file, 'utf8').then((text) => readTranslation(JSON.parse(text), key.pageCount)).catch(() => null)
+    const read = (file: string): Promise<ChapterTranslation | null> => readIfPresent(file).then((text) => {
+      if (text === null) return null
+      try { return readTranslation(JSON.parse(text), key.pageCount) } catch { return null }
+    })
     const own = await read(await this.fileFor(key))
     if (own) return own
-    const elsewhere = await this.options.places?.find(key).catch(() => null)
+    const elsewhere = await this.options.places?.find(key)
     const found = elsewhere ? await read(join(this.options.directory, elsewhere)) : null
-    // Kept under its new place from now on: the next time it is found at once.
-    if (found) await this.save(key, found).then(() => fsp.rm(join(this.options.directory, elsewhere!), { force: true })).catch((error) => console.error('A translation could not be kept under its new place', error))
+    if (found && elsewhere) await this.settle(key, found, elsewhere).catch((error) => console.error('A translation could not be kept under its new place', error))
     return found
+  }
+
+  /** Kept under its new place from now on: the next time it is found at once. Its mended lines go first, nobody looks for them under the old name afterwards. */
+  private async settle(key: TranslationKey, found: ChapterTranslation, elsewhere: string): Promise<void> {
+    const name = basename(await this.fileFor(key))
+    if (name !== elsewhere) await this.mended.move(elsewhere, name)
+    const written = await this.keep(key, found, true)
+    if (written !== elsewhere) await fsp.rm(join(this.options.directory, elsewhere), { force: true })
   }
 
   async save(rawKey: unknown, value: unknown): Promise<void> {
     const key = validateKey(rawKey)
     const checked = readTranslation(value, key.pageCount)
     if (!checked) throw new Error('This translation cannot be saved.')
+    await this.keep(key, checked)
+  }
+
+  private async keep(key: TranslationKey, checked: ChapterTranslation, mustNote = false): Promise<string> {
     const text = JSON.stringify(checked)
     if (text.length > MAX_SAVED_BYTES) throw new Error('This translation is too large to save.')
     const file = await this.fileFor(key)
     await fsp.mkdir(this.options.directory, { recursive: true })
     await writeFlushed(file, text)
-    await this.options.places?.note(key, basename(file)).catch((error) => console.error('Where a translated chapter lies could not be noted', error))
+    if (mustNote) await this.options.places?.note(key, basename(file))
+    else await this.options.places?.note(key, basename(file)).catch((error) => console.error('Where a translated chapter lies could not be noted', error))
+    return basename(file)
   }
 
   /** The page the settings show the lettering on: a picture and its lines. */
@@ -127,7 +180,7 @@ export class Translator {
     return join(this.options.directory, 'sample.json')
   }
 
-  /** Forget one chapter's translation, so it can be made again. */
+  /** Forget one chapter's translation, so it can be made again. What was mended by the person stays, for the next one. */
   async forget(raw: unknown, work?: unknown): Promise<void> {
     const key = validateKey(raw)
     await fsp.rm(await this.fileFor(key), { force: true })
@@ -138,6 +191,7 @@ export class Translator {
   /** The very same pages have another address now. A translation that is there already stays. */
   async copy(from: TranslationKey, to: TranslationKey): Promise<void> {
     await copyFlushed(await this.fileFor(from), await this.fileFor(to))
+    await this.mended.copy(await this.filesOf(from), (await this.filesOf(to))[0])
   }
 
   cancel(): void {
@@ -170,6 +224,25 @@ export class Translator {
     }
   }
 
+  /** One bubble anew. The translator is the one that is chosen. It goes on beside a chapter that is being translated, and Stop there does not end it. */
+  async mend(raw: unknown): Promise<TranslateReply> {
+    const { piece, before, box, lines, bad, after, tried, ...request } = validateMend(raw)
+    if (this.mending) return { ok: false, reason: 'failed', message: 'Another bubble is still being fixed.' }
+    const translator = this.options.choice.get() ?? (await this.status()).chosen
+    const control = this.mending = new AbortController()
+    try {
+      const spell = await this.names.speller(request.work), [context, now, next] = [before, lines, after].map((list) => list.map(spell))
+      const names = await this.names.forPages(request.work, [...context, ...now, ...next])
+      const { style, notes } = this.prefs()
+      const reply = await this.options.engines[translator].ask({ title: request.title, tiles: [piece], context, names, style, notes, mend: { box, lines: now, bad, after: next, tried } }, MEND_TIMEOUT_MS, control.signal)
+      return reply.ok ? { ...reply, tiles: await this.inOneSpelling(request, reply.tiles, reply.names) } : reply
+    } catch (error) {
+      return { ok: false, reason: 'failed', message: `${TRANSLATOR_NAMES[translator]} could not be started. ${error instanceof Error ? error.message : ''}`.trim() }
+    } finally {
+      this.mending = null
+    }
+  }
+
   /** Passes pages on one after the other, each with its names put right. A name that came with an earlier page counts for the later ones. */
   private arrivals(request: TranslateRequest, onArrival: (arrival: PageArrival) => void): { take(page: WrittenPage): void; done(): Promise<void> } {
     const met: KnownName[] = []
@@ -192,15 +265,20 @@ export class Translator {
    * has more of them than go along, and several requests of a chapter can meet somebody new at the same time. `text`: all of
    * it, once it is whole, to know who is in it.
    */
-  private async inOneSpelling({ work, sourceUrl }: TranslateRequest, tiles: TranslatedLine[][], names: KnownName[], text?: string): Promise<TranslatedLine[][]> {
+  private async inOneSpelling({ work, sourceUrl }: Pick<TranslateRequest, 'work' | 'sourceUrl'>, tiles: TranslatedLine[][], names: KnownName[], text?: string): Promise<TranslatedLine[][]> {
     const wrong = await this.names.add(work, chapterId(sourceUrl), names, { text }).catch(() => [])
     const spell = await this.names.speller(work, wrong)
     return tiles.map((lines) => respellLines(lines, spell))
   }
 
   private async fileFor(key: TranslationKey): Promise<string> {
+    return fileOrEarlier((await this.filesOf(key)).map((name) => join(this.options.directory, name)))
+  }
+
+  /** What the file of a chapter may be called: as it is now, and as it was before its site moved. */
+  private async filesOf(key: TranslationKey): Promise<string[]> {
     const stamp = await this.options.fileStamp?.(key.sourceUrl).catch(() => '') ?? ''
-    return fileOrEarlier([key.sourceUrl, ...this.options.earlier?.(key.sourceUrl) ?? []].map((sourceUrl) => join(this.options.directory, comicFileName({ ...key, sourceUrl }, stamp))))
+    return [key.sourceUrl, ...this.options.earlier?.(key.sourceUrl) ?? []].map((sourceUrl) => comicFileName({ ...key, sourceUrl }, stamp))
   }
 }
 
@@ -216,22 +294,41 @@ export function validateKey(value: unknown): TranslationKey {
   return { sourceUrl: key.sourceUrl, pageCount: key.pageCount! }
 }
 
+function validateTile(tile: TranslateTile): void {
+  const sized = [tile?.width, tile?.height].every((side) => Number.isInteger(side) && side > 0 && side <= TILE_MAX)
+  if (!sized || !(tile.jpeg instanceof Uint8Array) || !tile.jpeg.length || tile.jpeg.length > TILE_MAX_BYTES) throw new Error('A page cannot be sent for translation.')
+}
+/** What the work and the chapter of a request are called. */
+const titled = ({ work, title }: { work?: unknown; title?: unknown }): { work: string; title: string } => ({ work: cleanLine(work)?.slice(0, 200) ?? '', title: cleanLine(title)?.slice(0, 200) ?? '' })
+const linesIn = (raw: unknown): string[] => (Array.isArray(raw) ? raw : []).flatMap((line) => cleanLine(line) ?? [])
+
 export function validateRequest(value: unknown): TranslateRequest {
   const request = value as Partial<TranslateRequest> | null
   const tiles = request?.tiles
   if (!Array.isArray(tiles) || !tiles.length || tiles.length > TILES_PER_REQUEST) throw new Error('Nothing to translate.')
-  for (const tile of tiles) {
-    const sized = [tile?.width, tile?.height].every((side) => Number.isInteger(side) && side > 0 && side <= TILE_MAX)
-    if (!sized || !(tile.jpeg instanceof Uint8Array) || !tile.jpeg.length || tile.jpeg.length > TILE_MAX_BYTES) throw new Error('A page cannot be sent for translation.')
-  }
+  tiles.forEach(validateTile)
   if (!isTranslator(request!.translator)) throw new Error('Not a translator.')
   return {
     ...(Number.isSafeInteger(request!.id) ? { id: request!.id } : {}),
     translator: request!.translator,
     sourceUrl: validateKey({ sourceUrl: request!.sourceUrl, pageCount: 1 }).sourceUrl,
-    work: cleanLine(request!.work)?.slice(0, 200) ?? '',
-    title: cleanLine(request!.title)?.slice(0, 200) ?? '',
+    ...titled(request!),
     tiles: tiles.map(({ width, height, jpeg }) => ({ width, height, jpeg })),
-    context: (Array.isArray(request!.context) ? request!.context : []).flatMap((line) => cleanLine(line) ?? []).slice(-CONTEXT_LINES)
+    context: linesIn(request!.context).slice(-CONTEXT_LINES)
+  }
+}
+
+export function validateMend(value: unknown): MendRequest {
+  const request = (value ?? {}) as Partial<MendRequest>, { piece, box, bad } = request
+  if (!piece) throw new Error('Nothing to translate.')
+  validateTile(piece)
+  if (!Array.isArray(box) || box.length !== 4 || !box.every((part) => typeof part === 'number' && part >= 0 && part <= 1)) throw new Error('This is no place on a page.')
+  // Not cleaned like the others: a line that went would move the bad one.
+  const lines = (Array.isArray(request.lines) ? request.lines : []).slice(0, MOST_ON_A_PAGE).map((line) => cleanLine(line) ?? '')
+  if (!Number.isInteger(bad) || !lines[bad!]) throw new Error('There is no such line.')
+  return {
+    sourceUrl: validateKey({ sourceUrl: request.sourceUrl, pageCount: 1 }).sourceUrl, ...titled(request),
+    piece: { width: piece.width, height: piece.height, jpeg: piece.jpeg }, box: [...box], lines, bad: bad!,
+    before: linesIn(request.before).slice(-LINES_BESIDE), after: linesIn(request.after).slice(0, LINES_BESIDE), tried: linesIn(request.tried).slice(-TRIES_KEPT)
   }
 }

@@ -1,4 +1,4 @@
-import { useCallback, useState, type MouseEvent, type ReactNode, type RefObject } from 'react'
+import { useCallback, useEffect, useRef, useState, type MouseEvent, type ReactNode, type RefObject } from 'react'
 import { inSentence } from '../../../shared/next-up'
 import { isOnlyOpened } from '../../../shared/opened'
 import type { MenuItem } from '../components/menu-item'
@@ -6,7 +6,12 @@ import { showNotice } from '../components/Notices'
 import { PopMenu } from '../components/PopMenu'
 import { friendlyMessage } from '../pdf/sources'
 import { hasBackend, useLibrary } from '../state/library'
+import { useNav } from '../state/nav'
+import { mending, type Bubble } from '../translate/mending'
 import type { PageReader } from '../translate/page-image'
+import { translationStore, type ChapterTitle } from '../translate/store'
+import { WriteBubble } from '../translate/WriteBubble'
+import { bubbleAt } from './bubble-at'
 import { compose, encode, wholePage, type Piece } from './page-picture'
 import { roundShare } from './strip-math'
 
@@ -23,6 +28,10 @@ interface Options {
   enhanced: boolean
   /** The page being read, for the menu key. */
   page: number
+  /** What a chapter is called, for the names in its translation. */
+  titleOf(chapter: string | null): ChapterTitle
+  /** Translates one page of the chapter that is open again; not there while that is being translated. */
+  onTranslateAgain?(page: number): void
   /** What a saved picture is called, without its page. */
   nameOf(chapter: string | null): string
   /** The part of the shelf whose cover it can become, and what that is called there. */
@@ -37,6 +46,37 @@ interface MarkAt {
   reach: number
 }
 
+/** Where the translation of a page lies in the window; it is as large as the page. */
+const layerOf = (root: HTMLElement | null, page: number, chapter: string | null): HTMLElement | null => {
+  const within = chapter === null ? root : root?.querySelector(`[data-chapter="${CSS.escape(chapter)}"]`)
+  return within?.querySelector<HTMLElement>(`.page-translate[data-page="${page}"][data-state="ready"]`) ?? null
+}
+
+/** Where the mouse is: the menu key means the bubble under it. */
+const mouse = { x: -1, y: -1 }
+const follow = ({ clientX, clientY }: PointerEvent): void => { mouse.x = clientX; mouse.y = clientY }
+
+interface Meant { bubble: Bubble; chapter: string | null; x: number; y: number }
+
+/** The bubble at a point of the window. `anyway`: the nearest one that can be seen, however far it is. */
+function meantAt(root: HTMLElement, x: number, y: number, { readerOf, titleOf }: Pick<Options, 'readerOf' | 'titleOf'>, anyway = false): Meant | null {
+  const view = root.getBoundingClientRect()
+  let best: (Meant & { away: number }) | null = null
+  for (const layer of root.querySelectorAll<HTMLElement>('.page-translate[data-state="ready"]')) {
+    const at = layer.getBoundingClientRect(), chapter = layer.closest<HTMLElement>('[data-chapter]')?.dataset.chapter ?? null, page = Number(layer.dataset.page)
+    if (!at.width || at.bottom < view.top || at.top > view.bottom || (!anyway && (x < at.left || x > at.right || y < at.top || y > at.bottom))) continue
+    const reader = readerOf(chapter)
+    if (!reader) continue
+    const patches = translationStore.overlay(reader.sourceUrl, page) ?? []
+    const isSeen = (top: number, bottom: number): boolean => at.top + bottom * at.height > view.top && at.top + top * at.height < view.bottom
+    const lines = (translationStore.chapter(reader.sourceUrl).doc?.pages[page] ?? []).filter(({ box }) => isSeen(box[1], box[3]))
+      .map((line) => ({ line, words: patches.find((patch) => patch.line.box.join() === line.box.join())?.words }))
+    const found = bubbleAt(lines, (x - at.left) / at.width, (y - at.top) / at.height, at.width, at.height, anyway)
+    if (found && (!best || found.away < best.away)) best = { bubble: { reader, page, line: found.line, title: titleOf(chapter) }, chapter, x, y, away: found.away }
+  }
+  return best
+}
+
 /** What the window shows of the strip, from top to bottom. */
 function inWindow(root: HTMLElement, readerOf: Options['readerOf'], enhanced: boolean): Piece[] {
   const { top, bottom } = root.getBoundingClientRect()
@@ -49,32 +89,56 @@ function inWindow(root: HTMLElement, readerOf: Options['readerOf'], enhanced: bo
   })
 }
 
-/** The menu of the page under the mouse: copy it, save it, make it a cover, keep the place. */
+/** The menu of the page under the mouse: mend a bubble of its translation, copy it, save it, make it a cover, keep the place. */
 export function usePageMenu(options: Options): { menu: ReactNode; onContextMenu(event: MouseEvent): void } {
-  const { viewport, strip, readerOf, enhanced, nameOf, coverOf, isBookmarked, onBookmark } = options
+  const { viewport, strip, readerOf, enhanced, nameOf, coverOf, isBookmarked, onBookmark, onTranslateAgain } = options
   const { setCustomCover } = useLibrary()
-  const [open, setOpen] = useState<{ at: { x: number; y: number }; page: number; chapter: string | null; mark?: MarkAt } | null>(null)
+  const [open, setOpen] = useState<{ at: { x: number; y: number }; page: number; chapter: string | null; mark?: MarkAt; bubble: Bubble | null } | null>(null)
+  const [writing, setWriting] = useState<{ bubble: Bubble; chapter: string | null; draft?: string } | null>(null)
+  const { navigate } = useNav()
 
-  const onContextMenu = (event: MouseEvent) => {
+  useEffect(() => {
+    window.addEventListener('pointermove', follow, { passive: true })
+    mending.onSettings(() => navigate({ name: 'settings', section: 'translation' }))
+    return () => { window.removeEventListener('pointermove', follow); mending.mean(null) }
+  }, [navigate])
+
+  const openMenu = (event: { target: EventTarget | null; button: number; clientX: number; clientY: number; preventDefault(): void }) => {
     const root = viewport.current
     const target = event.target as Element
     if (!root || !hasBackend() || target.closest('input, .chapter-panel, .all-pages, .reader-tools, .reader-chrome, .reader-bottom')) return
     event.preventDefault()
     const box = target.closest<HTMLElement>('[data-page]')
-    // The menu key has no place of its own: the page being read, in the middle of the window.
-    const byKey = event.clientX <= 0 && event.clientY <= 0
+    // The menu key gives the place of whatever has the keyboard, or none: it means the bubble under the mouse, or the page being read.
+    const byKey = event.button < 0 || (event.clientX <= 0 && event.clientY <= 0)
     if (!box && !byKey && target !== document.body && !root.contains(target)) return
     const frame = box?.matches('.vpage') ? box.getBoundingClientRect() : null
+    const meant = byKey ? meantAt(root, mouse.x, mouse.y, options) ?? meantAt(root, window.innerWidth / 2, window.innerHeight / 2, options, true) : meantAt(root, event.clientX, event.clientY, options)
+    const bubble = meant?.bubble ?? null
+    mending.mean(bubble)
     setOpen({
-      at: byKey ? { x: window.innerWidth / 2, y: window.innerHeight / 3 } : { x: event.clientX, y: event.clientY },
-      page: Number(box?.dataset.page) || options.page,
-      chapter: box?.closest<HTMLElement>('[data-chapter]')?.dataset.chapter ?? null,
+      at: byKey ? meant ? { x: meant.x, y: meant.y } : { x: window.innerWidth / 2, y: window.innerHeight / 3 } : { x: event.clientX, y: event.clientY },
+      page: (byKey && bubble?.page) || Number(box?.dataset.page) || options.page,
+      chapter: byKey && meant ? meant.chapter : box?.closest<HTMLElement>('[data-chapter]')?.dataset.chapter ?? null,
+      bubble,
       ...(frame?.height ? { mark: { share: roundShare((event.clientY - frame.top) / frame.height), reach: root.clientHeight / 2 / frame.height } } : {})
     })
   }
 
-  const close = useCallback(() => setOpen(null), [])
-  const items = (page: number, chapter: string | null, mark?: MarkAt): MenuItem[] => {
+  // Until something in the reader was pressed, what is around it has the keyboard, and the menu key is heard there.
+  const latest = useRef(openMenu)
+  latest.current = openMenu
+  useEffect(() => {
+    const around = (event: globalThis.MouseEvent) => {
+      const reader = viewport.current?.closest('.reader')
+      if (event.button < 0 && !event.defaultPrevented && event.target instanceof Element && event.target.contains(reader ?? null)) latest.current(event)
+    }
+    document.addEventListener('contextmenu', around)
+    return () => document.removeEventListener('contextmenu', around)
+  }, [viewport])
+
+  const close = useCallback(() => { mending.mean(null); setOpen(null) }, [])
+  const items = ({ page, chapter, mark, bubble }: NonNullable<typeof open>): MenuItem[] => {
     const root = viewport.current
     const reader = readerOf(chapter)
     if (!root || !reader) return []
@@ -87,8 +151,20 @@ export function usePageMenu(options: Options): { menu: ReactNode; onContextMenu(
     const attempt = (work: () => Promise<string | null>) => () => {
       void work().then((done) => { if (done) showNotice(done) }).catch((error) => showNotice(friendlyMessage(error)))
     }
+    // Nothing here says a word of translations where a page has none, or the original shows.
+    const isTranslated = translationStore.showing() && !!translationStore.chapter(reader.sourceUrl).doc?.pages[page]?.length
+    const isWaiting = !!bubble && mending.waits(bubble)
+    const mends: MenuItem[] = isTranslated ? [
+      ...(bubble ? [
+        { testId: 'bubble-fix', label: isWaiting ? 'Fixing this bubble…' : 'Fix this bubble', disabled: isWaiting, run: () => mending.fix(bubble) },
+        { testId: 'bubble-write', label: 'Write it myself', disabled: isWaiting, run: () => setWriting({ bubble, chapter }) },
+        ...(mending.isMended(bubble) && !isWaiting ? [{ testId: 'bubble-back', label: 'Back to translation', run: () => void mending.toTranslation(bubble).catch((error) => showNotice(friendlyMessage(error))) }] : [])
+      ] : []),
+      ...(onTranslateAgain && reader.sourceUrl === readerOf(null)?.sourceUrl ? [{ testId: 'page-translate-again', label: strip ? 'Translate this part again' : 'Translate this page again', run: () => onTranslateAgain(page) }] : [])
+    ] : []
     return [
-      { testId: 'page-copy', label: strip ? 'Copy this part' : 'Copy picture', run: attempt(async () => {
+      ...mends,
+      { testId: 'page-copy', apart: mends.length > 0, label: strip ? 'Copy this part' : 'Copy picture', run: attempt(async () => {
         await window.mangaShelf.copyPicture(await encode(await compose(seen), 'image/png'))
         return 'Copied.'
       }) },
@@ -105,6 +181,13 @@ export function usePageMenu(options: Options): { menu: ReactNode; onContextMenu(
     ]
   }
 
-  const choices = open ? items(open.page, open.chapter, open.mark) : []
-  return { menu: open && choices.length > 0 && <PopMenu label="This page" at={open.at} items={choices} onClose={close} />, onContextMenu }
+  const choices = open ? items(open) : []
+  return {
+    menu: <>
+      {open && choices.length > 0 && <PopMenu label="This page" at={open.at} items={choices} onClose={close} />}
+      {writing && <WriteBubble key={writing.draft} bubble={writing.bubble} draft={writing.draft} frame={() => layerOf(viewport.current, writing.bubble.page, writing.chapter)?.getBoundingClientRect() ?? null}
+        onClose={() => setWriting(null)} onAgain={(draft) => setWriting({ ...writing, draft })} />}
+    </>,
+    onContextMenu: openMenu
+  }
 }

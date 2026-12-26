@@ -30,7 +30,7 @@ export interface ChapterMatch {
   locked: string[]
   /** There and not here, in reading order. */
   more: SourceChapter[]
-  /** Everything before the chapter that was shown, where the two lists count too differently to say more. */
+  /** Everything before the chapter that was shown, where the two lists count too differently to say more. What is surely the same all the same stands in `same` too. */
   before?: Cut
   /** Nothing says how the two lists belong together: only a person can show where to go on. */
   unsure?: true
@@ -167,6 +167,34 @@ function fromOne<T>(groups: readonly Group<T>[]): Place<T> {
   return ({ whole }) => whole + shift
 }
 
+/** What there is of a number, to be compared with the other list. Null when that alone does not say which is which. */
+function piecesOf<T>({ members, extras, opening }: Group<T>): string | null {
+  const parts = members.map(fraction)
+  return opening || parts[0] !== 0 || new Set(parts).size < parts.length ? null : JSON.stringify([parts, extras.map(({ title }) => wordsOf(title))])
+}
+
+interface Shown<T> { groups: readonly Group<T>[]; place: Place<T>; group: Group<T>; entry: Entry<T> }
+
+/**
+ * The numbers before a chapter that was shown, where the lists do not lie equally far apart everywhere: back from it one by
+ * one, as long as both sides have the number and the same pieces of it. An extra that only one of them has may be a chapter
+ * with a number of its own on the other, and then the distance is another one from there on. When both begin with the
+ * beginning of the story, it has grown somewhere in between, and nobody can say where.
+ */
+function surelyBefore<T, U>(here: Shown<T>, there: Shown<U>, isKnown: (entry: Entry<U>) => boolean): [Group<T>, Group<U>][] {
+  const fromBeginning = <V>({ groups, place }: Shown<V>): boolean => groups.some((group) => place(group)! <= NEAR)
+  const isWhole = <V>({ group, entry }: Shown<V>): boolean => group.members[0] === entry && entry.number === group.whole
+  if (!isWhole(here) || !isWhole(there) || (fromBeginning(here) && fromBeginning(there))) return []
+  const byPlace = <V>({ groups, place, group }: Shown<V>): Map<number | null, Group<V>> => new Map(groups.filter(({ season }) => season === group.season).map((other) => [place(other), other]))
+  const [ours, theirs] = [byPlace(here), byPlace(there)]
+  const pairs: [Group<T>, Group<U>][] = []
+  for (let steps = 1; ; steps++) {
+    const [one, other] = [ours.get(here.place(here.group)! - steps), theirs.get(there.place(there.group)! - steps)]
+    if (!one || !other || piecesOf(one) === null || piecesOf(one) !== piecesOf(other) || [...other.members, ...other.extras].some(isKnown)) return pairs
+    pairs.push([one, other])
+  }
+}
+
 export function matchChapters(
   here: { title: string; chapters: readonly Chapter[] },
   there: { title: string; chapters: readonly SourceChapter[] },
@@ -204,6 +232,9 @@ export function matchChapters(
       if (partner) pairGroup(group, partner, found, group === shown.here ? [one, other] : undefined)
     }
     if (!isEven) {
+      const known = new Set(again.map(([, entry]) => entry))
+      const sure = surelyBefore({ groups, place, group: shown.here, entry: one }, { groups: others, place: placeThere, group: shown.there, entry: other }, (entry) => known.has(entry))
+      for (const [group, partner] of sure) pairGroup(group, partner, found)
       const earlier = <T>(entries: readonly Entry<T>[], group: Group<T>): Entry<T>[] => { const first = Math.min(...group.members.map(({ at }) => at)); return entries.filter(({ at }) => at < first) }
       before = { here: earlier(mine, shown.here).map(({ of }) => of.key), there: earlier(theirs, shown.there).map(({ of }) => of) }
     }

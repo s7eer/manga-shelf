@@ -142,7 +142,7 @@ whose own files are not there any more (`fileStates` asks the disk: there, gone,
   (`txtChapter`), and after a fresh look the place goes to the chapter that begins in that piece (`was`).
 - `files.ts`: a book is a volume, chapter ids come from the place in the book or the heading, so they stay when the file grows.
   A text file for each chapter is a novel without volumes, its chapters named after the files. Beside books, a short text without a number is a note: the dialog names it as left out.
-- `shared/chapter-list.ts`: a new or longer book takes its place by volume, the numbers run on, and a cover stays with its book (`joinBooks`, `volumesOfBooks`).
+- `shared/chapter-list.ts`: a new or longer book takes its place by volume, the numbers run on, and a cover stays with its book (`joinBooks`, `volumesOfBooks`). While the book is away, its cover waits in `series.awayCovers` under the key of its first chapter.
 - `shared/same-book.ts`: a book under another name ("Name (1).txt", "Name (complete).epub", "c150" where it said "c100") is the one the library knows: by the names of its chapters, and where
   those are only counted by the name of the file as well. Its chapters keep their keys, so the place, the marks and the bookmarks stay (`keepChapterKeys`), and a longer edition that is added takes the place of the
   shorter one (`withMoreChapters`). A book whose file is gone waits in `series.away` like any chapter, and is not new when it is back.

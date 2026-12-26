@@ -753,8 +753,8 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       clearFailedThumbnails()
       return () => {
         if (!before) return
-        const { rootPath, chapters, away, downloadSource, editions, folders, volumeMap, customCovers } = before
-        mapSeries(id, (series) => ({ ...series, rootPath, chapters, away, downloadSource, editions, folders, ...(ofBooks ? { volumeMap, customCovers } : {}) }))
+        const { rootPath, chapters, away, downloadSource, editions, folders, volumeMap, customCovers, awayCovers } = before
+        mapSeries(id, (series) => ({ ...series, rootPath, chapters, away, downloadSource, editions, folders, ...(ofBooks ? { volumeMap, customCovers, awayCovers } : {}) }))
         markSeriesMissing(id, wasMissing)
       }
     },

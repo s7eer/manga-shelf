@@ -89,4 +89,12 @@ describe('covers that were replaced', () => {
     rmSync(covers.directory, { recursive: true, force: true })
     expect(covers.missingOf(withCovers({ 1: name }))).toEqual([])
   })
+
+  it('knows a cover of a book that is away is not there', async () => {
+    const dir = fresh()
+    const covers = new CoverStore(join(dir, 'covers'))
+    const library = withCovers({})
+    library.series[0].awayCovers = { 'v2-c1': 'road_v2_bbbbbbbbbb.jpg' }
+    expect(covers.missingOf(library)).toEqual(['road_v2_bbbbbbbbbb.jpg'])
+  })
 })

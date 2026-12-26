@@ -6,7 +6,7 @@ import {
   type NovelArrival, type NovelTranslateReply, type NovelTranslateRequest, type NovelTranslation
 } from '../../shared/novel'
 import { TRANSLATOR_NAMES, cleanLine, isTranslator, readNames, type KnownName, type TranslatorId } from '../../shared/translate'
-import { copyFlushed, writeFlushed } from '../flushed'
+import { copyFlushed, readIfPresent, writeFlushed } from '../flushed'
 import type { TextEngine } from '../translate-engine'
 import type { KnownPlaces } from '../translation-places'
 import { namesIn } from '../names-to-send'
@@ -101,10 +101,13 @@ export class NovelTranslator {
   }
 
   async load(chapter: string): Promise<NovelTranslation | null> {
-    const read = (file: string): Promise<NovelTranslation | null> => fsp.readFile(file, 'utf8').then((text) => readNovelTranslation(JSON.parse(text))).catch(() => null)
+    const read = (file: string): Promise<NovelTranslation | null> => readIfPresent(file).then((text) => {
+      if (text === null) return null
+      try { return readNovelTranslation(JSON.parse(text)) } catch { return null }
+    })
     const own = await read(this.fileFor(chapter))
     if (own) return own
-    const elsewhere = await this.options.places?.find(chapter).catch(() => null)
+    const elsewhere = await this.options.places?.find(chapter)
     const found = elsewhere ? await read(join(this.options.directory, elsewhere)) : null
     // Kept under its new place as well: the next time it is found at once. The old file stays, for another novel can have files
     // of the same names, and only the paragraphs say which of the two it belongs to.

@@ -42,6 +42,8 @@ What does not fit is left alone, and the window says which chapter and why. A tr
 a question; pages that are missing in it are added. What is here is read again right before it is written over (`keep.ts`): a chapter can be
 translated while the question stands.
 
+file is opened over a chapter with mended bubbles, those stay.
+
 ## Whatever comes from somebody else
 `readTranslationFile` believes nothing: size and counts have limits (`FILE_LIMITS`), texts are cleaned of control and direction signs, boxes have to
 lie inside their page and may cover only so much of it, because what is drawn over a page is kept in memory. What it gives back has the form of a

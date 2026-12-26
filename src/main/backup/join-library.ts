@@ -7,7 +7,7 @@
  * of this PC; `lost` names the works whose folder is not here.
  */
 import { MOST_AWAY } from '../../shared/away-chapters'
-import { placeOf } from '../../shared/chapter-list'
+import { placeOf, volumesOfBooks } from '../../shared/chapter-list'
 import { normalizeAliases, workKey } from '../../shared/download-folders'
 import { normalizeEditionFolders } from '../../shared/editions'
 import { betterKind } from '../../shared/kinds'
@@ -21,6 +21,7 @@ import { inReadingOrder } from '../../shared/scan-rules'
 import { emptyLibrary, type Bookmark, type Chapter, type Library, type Progress, type Series } from '../../shared/types'
 import { mergeVariantLists, variantSourcePath } from '../../shared/variants'
 import { putBack } from '../../shared/web-series'
+import type { CameAs } from '../library-carry'
 
 export interface JoinedLibrary {
   library: Library
@@ -216,6 +217,17 @@ function joinWork(mine: Series, theirs: Series, gone: ReadonlySet<string>): { se
     const list = theirs.chapters.map((chapter) => { const key = keys.get(chapter.key)!; return fresh.get(key) ?? { ...chapter, key } })
     return { series: { ...mine, ...choices, chapters: putBack(chapters, list, list.filter((chapter) => fresh.has(chapter.key))) }, keys }
   }
+  if (theirs.awayCovers || (mine.awayCovers && theirs.customCovers)) {
+    const remap = (chapter: Chapter): Chapter => ({ ...chapter, key: keys.get(chapter.key) ?? chapter.key })
+    const covers = Object.entries(theirs.awayCovers ?? {}).map(([key, name]) => [keys.get(key) ?? key, name])
+    const awayCovers = Object.fromEntries(covers)
+    if (mine.volumeMapSource !== 'manual' && theirs.volumeMapSource !== 'manual' && isOfText(mine)) {
+      // The books in the backup may have stood in another order.
+      const row = volumesOfBooks({ ...theirs, chapters: theirs.chapters.map(remap), away: theirs.away?.map(remap), awayCovers }, chapters)
+      choices.customCovers = { ...row.customCovers, ...mine.customCovers }
+      if (row.awayCovers) choices.awayCovers = { ...row.awayCovers, ...mine.awayCovers }
+    } else choices.awayCovers = { ...awayCovers, ...mine.awayCovers }
+  }
   const absent = [...away, ...extra.flatMap((chapter) => waiting(theirs, chapter) ?? [])].slice(0, MOST_AWAY)
   return { series: { ...mine, ...choices, chapters, ...(absent.length ? { away: absent } : {}) }, keys }
 }
@@ -274,11 +286,17 @@ const spotOf = ({ id: _id, createdAt: _at, variant: _variant, ...spot }: Bookmar
 
 const isUntouched = (prefs: Library['readerPrefs']): boolean => JSON.stringify(prefs) === JSON.stringify(emptyLibrary().readerPrefs)
 
+/** Which work of the backup each work of a joined library is, by its id there. */
+const cameAs = new WeakMap<Library, ReadonlyMap<string, CameAs>>()
+/** For what the backup holds of its works and only a later version understands: the store that writes the joined library puts it back. */
+export const worksOf = (joined: Library): ReadonlyMap<string, CameAs> | undefined => cameAs.get(joined)
+
 export function joinLibraries(own: Library, other: Library, { lost = new Set(), gone = new Set(), now = Date.now() }: JoinOptions = {}): JoinedLibrary {
   const pairs = pairUp(own, other, lost)
   const ids = new Map<string, string>()
   const added: string[] = []
   const further: string[] = []
+  const origins = new Map<string, CameAs>()
   const works = new Map(own.series.map((series) => [series.id, series]))
   const progress = { ...own.progress }
   const read = { ...own.read }
@@ -292,6 +310,7 @@ export function joinLibraries(own: Library, other: Library, { lost = new Set(), 
       works.set(id, id === theirs.id ? theirs : { ...theirs, id })
       ids.set(theirs.id, id)
       added.push(id)
+      origins.set(id, { id: theirs.id })
       if (other.progress[theirs.id]) progress[id] = other.progress[theirs.id]
       if (other.read[theirs.id]) read[id] = other.read[theirs.id]
       if (other.bookmarks[theirs.id]) bookmarks[id] = other.bookmarks[theirs.id]
@@ -301,6 +320,7 @@ export function joinLibraries(own: Library, other: Library, { lost = new Set(), 
     ids.set(theirs.id, id)
     const { series, keys } = joinWork(mine, theirs, gone)
     works.set(id, series)
+    origins.set(id, { id: theirs.id, keys })
     const keyOf = (key: string): string => keys.get(key) ?? key
     const theirPlace = other.progress[theirs.id]
     const place = furtherPlace(series, progress[id], read[id] ?? [], theirPlace && withKeys(theirPlace, keyOf))
@@ -323,15 +343,14 @@ export function joinLibraries(own: Library, other: Library, { lost = new Set(), 
   const followed = new Set(own.followed.map(onSite))
   const follows = other.followed.filter((work) => !followed.has(onSite(work)))
   const heard = new Set(own.news.map(({ url }) => url))
-  return {
-    library: {
-      ...own, series: [...works.values()], progress, read, bookmarks,
-      readerPrefs: isUntouched(own.readerPrefs) ? other.readerPrefs : own.readerPrefs,
-      followed: !follows.length ? own.followed : own.followed.length ? [...own.followed, ...follows].sort((a, b) => b.followedAt - a.followedAt) : follows,
-      news: other.news.some(({ url }) => !heard.has(url)) ? addNews(own.news, other.news, now) : own.news
-    },
-    ids, added, further
+  const library: Library = {
+    ...own, series: [...works.values()], progress, read, bookmarks,
+    readerPrefs: isUntouched(own.readerPrefs) ? other.readerPrefs : own.readerPrefs,
+    followed: !follows.length ? own.followed : own.followed.length ? [...own.followed, ...follows].sort((a, b) => b.followedAt - a.followedAt) : follows,
+    news: other.news.some(({ url }) => !heard.has(url)) ? addNews(own.news, other.news, now) : own.news
   }
+  cameAs.set(library, origins)
+  return { library, ids, added, further }
 }
 
 /**
@@ -346,6 +365,7 @@ export function lostBy(before: Library, after: Library): string | null {
     const keys = new Set(now.chapters.map(({ key }) => key))
     const gone = series.chapters.find(({ key }) => !keys.has(key))
     if (gone) return `chapter ${gone.key} of ${series.id}`
+    if (Object.keys(series.awayCovers ?? {}).some((key) => !now.awayCovers?.[key])) return `a cover of ${series.id}`
     if (Object.keys(series.customCovers ?? {}).some((volume) => !now.customCovers?.[volume])) return `a cover of ${series.id}`
   }
   for (const [id, place] of Object.entries<Place>(before.progress)) {
