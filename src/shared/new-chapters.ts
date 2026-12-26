@@ -7,6 +7,7 @@ import { readChapterName } from './chapter-name'
 import { orderOf, seasonOf, unlocked } from './chapter-order'
 import { workKey } from './download-folders'
 import type { WorkKind } from './kinds'
+import { believable, isWithin } from './last-read'
 import { releaseTime } from './release-time'
 import { isSourceId, type FollowedWork, type SourceChapter, type SourceId } from './sources'
 import { strayNumbers } from './stray-numbers'
@@ -123,11 +124,14 @@ export const newsOf = (work: { sourceId: SourceId; url: string; title: string; t
     }
   })
 
-/** Add what was found; a chapter that is in the list already stays as it is, and old entries leave. */
+/** When the app saw it, or, where the clock stood ahead then, when it came out. 0 = nobody knows. */
+const seenWhen = ({ seenAt, releasedAt = 0 }: NewChapter, now: number): number => believable(seenAt, now) || believable(releasedAt, now)
+
+/** Add what was found; a chapter that is in the list already stays as it is, and old entries leave. One that lies ahead can be right, and the clock wrong now. */
 export function addNews(list: readonly NewChapter[], found: readonly NewChapter[], now: number): NewChapter[] {
   const known = new Set(list.map((entry) => entry.url))
   const all = [...list, ...found.filter((entry) => !known.has(entry.url) && known.add(entry.url))]
-  return all.filter((entry) => now - entry.seenAt < KEEP_MS).sort((a, b) => b.seenAt - a.seenAt).slice(0, MAX_ENTRIES)
+  return all.filter((entry) => now - entry.seenAt < KEEP_MS).sort((a, b) => seenWhen(b, now) - seenWhen(a, now)).slice(0, MAX_ENTRIES)
 }
 
 /**
@@ -160,7 +164,7 @@ const startOfDay = (time: number): number => { const day = new Date(time); day.s
 
 /** The time an entry stands under: when it came out, or when it was seen if that was long before. */
 export const newsTime = (entry: NewChapter, now: number): number =>
-  entry.releasedAt && entry.releasedAt >= startOfDay(now) - 6 * DAY ? Math.min(entry.releasedAt, entry.seenAt) : entry.seenAt
+  entry.releasedAt && entry.releasedAt >= startOfDay(now) - 6 * DAY ? Math.min(entry.releasedAt, seenWhen(entry, now)) : seenWhen(entry, now)
 
 export function newsDay(entry: NewChapter, now: number): NewsDay | null {
   const today = startOfDay(now)
@@ -206,10 +210,25 @@ export function newsByDay(list: readonly NewChapter[], now: number): { day: News
   })
 }
 
-/** The news of works that are still watched: of one that was unfollowed or removed nobody wants to hear. */
+/** Whether a chapter is in this list still: by its address, or by its number when its site gave it another one. */
+function listedIn({ chapters }: Pick<Series, 'chapters'>): (entry: NewChapter) => boolean {
+  const files = new Set(chapters.map(({ file }) => file)), numbers = new Set(chapters.map(({ number }) => number))
+  return ({ url, title }) => {
+    if (files.has(url)) return true
+    const { number } = readChapterName(title)
+    return number === null || numbers.has(number)
+  }
+}
+
+/**
+ * The news of works that are still watched: of one that was unfollowed or removed nobody wants to hear. Nor of a chapter
+ * its site took back.
+ */
 export function currentNews(library: Pick<Library, 'news' | 'followed' | 'series' | 'progress'>): NewChapter[] {
-  const watched = new Set(watchedWorks(library).map((work) => work.url))
-  return library.news.filter((entry) => watched.has(entry.work))
+  if (!library.news.length) return []
+  const watched = new Set(watchedWorks(library).map((work) => work.url)), told = new Set(library.news.map((entry) => entry.work))
+  const lists = new Map(library.series.flatMap((series) => (series.web && told.has(series.web.url) ? [[series.web.url, listedIn(series)] as const] : [])))
+  return library.news.filter((entry) => watched.has(entry.work) && lists.get(entry.work)?.(entry) !== false)
 }
 
 /** New chapters that are shown and were not opened yet: the number on the side rail. */
@@ -309,12 +328,13 @@ function inOrder(times: readonly number[]): number {
 /**
  * What a site's own list of newest chapters settles without asking for a work's
  * page. `quiet` works have nothing new; the others have to be asked for.
- * `pageReadAt` says when a work's own page was read last.
+ * `pageReadAt` says when a work's own page was read last. A look that lies ahead
+ * comes from a clock that was set back, and settles nothing.
  */
 export function settleByList(
   works: readonly WatchedWork[],
   listing: readonly { url: string; latestAt?: number; latestBy?: number }[],
-  pageReadAt: (url: string) => number = () => Number.POSITIVE_INFINITY,
+  pageReadAt: (url: string) => number = () => Date.now(),
   now = Date.now()
 ): { quiet: WatchedWork[]; ask: WatchedWork[] } {
   // "18 December" can be the evening of that day: only the latest moment it can mean proves that nothing came since.
@@ -331,7 +351,7 @@ export function settleByList(
   for (const work of works) {
     const at = newest.get(bareAddress(work.url))
     const nothing = at !== undefined ? at + HOUR < work.checkedAt : reaches < work.checkedAt
-    ;(nothing && now - pageReadAt(work.url) < PAGE_MS ? quiet : ask).push(work)
+    ;(nothing && work.checkedAt <= now + HOUR && isWithin(pageReadAt(work.url), PAGE_MS, now) ? quiet : ask).push(work)
   }
   return { quiet, ask }
 }

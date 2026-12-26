@@ -5,12 +5,14 @@ import { besideChapter } from '../../../shared/next-up'
 import { stripFromShapes } from '../../../shared/work-view'
 import { variantLabel } from '../../../shared/scan-rules'
 import { bookmarkAt } from '../../../shared/bookmarks'
+import { isOnlyOpened } from '../../../shared/opened'
 import { chapterPageCount } from '../../../shared/variants'
 import { presentError } from '../../../shared/errors'
 import { useLibrary, volumesOf, type ChapterMeta } from '../state/library'
 import { partName, volumeWords } from '../library/work-facts'
 import { useUpscaling } from '../state/upscaling'
 import { useNav, type Route } from '../state/nav'
+import { backLabelOf } from '../state/back-label'
 import { isLight } from '../state/light'
 import { prefersReducedMotion } from '../state/motion'
 import { closeAllSources, forgetPageLists, friendlyMessage, isImageSource, openSource } from '../pdf/sources'
@@ -55,6 +57,7 @@ import { useAwayDrive } from '../library/away'
 import { isArabicFile } from '../translate/already-arabic'
 import { asksSomething, useTranslation } from '../translate/useTranslation'
 import { useTranslationAhead } from '../translate/useTranslationAhead'
+import { TranslationPlates } from '../translation-files/menu'
 import { useReaderKeys } from '../reader/useReaderKeys'
 import { leaveKeyboard, returnKeyboard } from '../reader/keyboard-place'
 import { useReaderSpace } from '../reader/useReaderSpace'
@@ -136,7 +139,7 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
   const rtl = direction === 'rtl'
   /** The side "on" is on, for the dock and the arrow keys. A strip has no direction: there it is the right one. */
   const onLeft = rtl && !asStrip
-  const endCard = endCardWords(rtl, nextChapter?.label ?? null, series && nextVolume && nextVolume !== volume && volumeWords(series, nextVolume) ? `${volumeWords(series, nextVolume)} · ` : '')
+  const endCard = endCardWords(rtl, nextChapter?.label ?? null, series && nextVolume && nextVolume !== volume && volumeWords(series, nextVolume) ? `${volumeWords(series, nextVolume)} · ` : '', series && isOnlyOpened(series) ? 'No more files here' : undefined)
   const offset = series?.spreadOffset ?? false
 
   const saveMeta = useCallback(
@@ -426,7 +429,7 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
   const canNext = error ? !!nextChapter : !!info && (downwards || stepIndex < steps.length - 1 || !!nextChapter)
   const canPrev = error ? !!prevChapter : !!info && (downwards || stepIndex > 0 || !!prevChapter)
 
-  const chrome = useReaderChrome(!!error)
+  const chrome = useReaderChrome(!!error || asksSomething(translation))
   const { hide: hideChrome, stay: keepChrome, setPanel } = chrome
   const spreadWindow = useSpreadWindow({ viewport: viewportRef, layout: downwards || deciding ? null : layout, available, rtl, spread: `${info?.url}|${stepIndex}|${mode}` })
   const turn = useCallback(async (delta: 1 | -1, keepControls = false, atEnd = false) => {
@@ -605,6 +608,8 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
   }, [volumes, read]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const shownChapter = chapter ?? gone
+  // A one-shot is called like its work: once is enough.
+  const named = series?.title !== shownChapter?.label
   if (!series || !shownChapter) {
     return (
       <div className="reader-error" role="alert">
@@ -614,8 +619,7 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
     )
   }
 
-  const previousEntry = stack[stack.length - 2]?.route
-  const backLabel = previousEntry?.name === 'shelf' ? series.title : 'Library'
+  const backLabel = backLabelOf(stack[stack.length - 2]?.route, library.series)
   const nextLabel = nextChapter ? nextChapter.label : null
   const hint = downwards ? 'Read downwards · Space goes on · Shift and Space go back' : rtl ? 'Read right to left · ← next · → previous' : 'Read left to right → next · ← previous'
   const counter = error ? 'Could not open this chapter' : !info || !step || deciding ? 'Loading…'
@@ -648,7 +652,7 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
         backId="reader-back" backLabel={backLabel} onBack={back}
         titleId="reader-title"
         title={<>{shownChapter.label}{variant && <span className="title-variant"> &#183; {variantLabel(variant)}</span>}</>}
-        detail={<><span id="reader-series"><SeriesTitle title={series.title} /></span>{volumeWords(series, volume) && ` · ${volumeWords(series, volume)}`}</>}
+        detail={<><span id="reader-series">{named && <SeriesTitle title={series.title} />}</span>{named && volumeWords(series, volume) && ` · ${volumeWords(series, volume)}`}</>}
         hintId="reader-hint" hint={hint}
         chapters={{ open: chaptersOpen, onToggle: () => toggleChapters(!chaptersOpen) }}
         way={where.back && { words: where.back.words, onBack: wayBack }}
@@ -697,7 +701,7 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
             onPlace={onPlace} onThrough={through.set} begun={begun} onRead={readInStrip}
             onScrolled={(by) => { chrome.scrolled(by); where.scrolled(by / available.height) }}
             onBefore={() => goOn(-1, 'last')}
-            end={<><p className="eyebrow">End of chapter</p><p className="micro">You reached the end of the series.</p></>}
+            end={<><p className="eyebrow">End of chapter</p><p className="micro">{isOnlyOpened(series) ? 'No more files here.' : 'You reached the end of the series.'}</p></>}
             renderChapter={(slot) => (
               <FileChapter key={slot.id} slot={slot} series={series} variant={editionOf(slot.id)} reading={slot.id === chapterKey ? pos : null}
                 enhance={enhance.on} retryToken={renderEpoch} saveMeta={saveMeta} onPageError={(e) => setRenderError(presentError(e).message)} />
@@ -762,7 +766,8 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
           onDirection={(value) => updateSeries(series.id, { readingDirection: value ? 'rtl' : 'ltr' })}
           onOffset={() => updateSeries(series.id, { spreadOffset: !offset })}
           more={<>
-            {translation.donePages > 0 && !translation.working && <button type="button" className="reader-control small" id="translate-again" onClick={translation.again} title="Throws this chapter's translation away and makes a new one.">Translate this chapter again</button>}
+            {translation.donePages > 0 && !translation.working && <button type="button" className="reader-control small" id="translate-again" onClick={() => { setPanel(null); translation.again() }} title="Throws this chapter's translation away and makes a new one.">Translate this chapter again</button>}
+            <TranslationPlates work={series} chapter={shownChapter} variant={variant} reader={error ? null : pageReader} translation={translation} />
             <button type="button" className="reader-control small" id="upscale-chapter" disabled={upscalingChapter} onClick={() => void upscaleChapter()}>
               {upscalingChapter ? 'Upscaling…' : 'Upscale whole chapter (slow)'}
             </button>

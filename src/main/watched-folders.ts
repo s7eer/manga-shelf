@@ -7,7 +7,7 @@
 import { promises as fsp } from 'node:fs'
 import { join } from 'node:path'
 import { drives } from './drives'
-import { Changes } from './folder-changes'
+import { Changes, isOnlyRead } from './folder-changes'
 import { watchFolder, type FolderWatch } from './folder-watch'
 
 export interface WatchedFoldersOptions {
@@ -20,6 +20,7 @@ export interface WatchedFoldersOptions {
   /** How long the last look through a folder took (ms). */
   lookTook?(key: string): number
   everyMs?: number
+  readAfterMs?: number
 }
 
 const EVERY_MS = 15_000
@@ -40,14 +41,22 @@ export class WatchedFolders {
   }
 
   private add(key: string, path: string): void {
-    const changes = new Changes((parts) => {
+    const changes = new Changes((parts, touched) => void this.onlyRead(path, touched).then((read) => {
+      if (this.folders.get(key)?.changes !== changes) return
       // What lies in the folder of another work is told by the watch of that one.
       const others = [...this.folders.keys()].filter((other) => other !== key && other.startsWith(key))
-      const own = parts.filter((part) => !others.some((other) => `${join(path, part).toLowerCase()}\\`.startsWith(other)))
+      const own = parts.filter((part) => !read.has(part) && !others.some((other) => `${join(path, part).toLowerCase()}\\`.startsWith(other)))
       if (own.length) this.options.tell(path, own)
-    }, { lookTook: () => this.options.lookTook?.(key) ?? 0 })
+    }), { lookTook: () => this.options.lookTook?.(key) ?? 0 })
     const watcher = watchFolder(path, (event, name) => changes.add(event, name), () => { if (this.drop(key)) this.options.gone([path]) }, { inside: true })
     this.folders.set(key, { path, watcher, changes })
+  }
+
+  /** The app reads the chapters itself: that is no reason to look into them once more. */
+  private async onlyRead(path: string, parts: readonly string[]): Promise<Set<string>> {
+    const read = new Set<string>()
+    for (const part of parts) if (await fsp.stat(join(path, part)).then((stat) => isOnlyRead(stat, this.options.readAfterMs), () => false)) read.add(part)
+    return read
   }
 
   private drop(key: string): boolean {

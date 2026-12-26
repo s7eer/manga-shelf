@@ -21,7 +21,7 @@ export function FoundHead({ found }: { found: AllSitesSearch }) {
   const heading = headingOf(found), title = useRef<HTMLHeadingElement>(null), row = useRef<HTMLDivElement>(null), wide = useRef(0)
   useLayoutEffect(() => {
     const now = title.current!.offsetWidth
-    if (wide.current) glide(row.current, { x: wide.current - now })
+    if (wide.current > now) glide(row.current, { x: wide.current - now })
     wide.current = now
   }, [heading])
   return (

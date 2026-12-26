@@ -74,7 +74,11 @@ export function useSharpCovers(series: Series, near: number): Progress | null {
   const now = useSyncExternalStore(subscribe, () => progress.get(series.id) ?? null)
   const count = Object.keys(series.customCovers ?? {}).length
   useEffect(() => {
-    void sharpenCovers(series.id, seriesById, applyOnlineInfo, near)
+    void (async () => {
+      // Opening a page is not asking for something: with "Look up new series online" off nobody is asked.
+      if (hasBackend() && (await window.mangaShelf.getSettings().catch(() => null))?.autoLookupOnline === false) return
+      await sharpenCovers(series.id, seriesById, applyOnlineInfo, near)
+    })()
     // Again when the lookup has brought covers; not on every volume that is chosen.
   }, [series.id, count > 0]) // eslint-disable-line react-hooks/exhaustive-deps
   return now

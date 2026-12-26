@@ -10,11 +10,21 @@ import { KeptFile } from './kept-file'
 import { CarriedFields, type Shape } from './library-carry'
 import { isWorkKind } from '../shared/kinds'
 
+/** `given`: for a ready-made site, whether somebody gave it this address. If not, only its name is theirs. Up to 1.9.6 nobody noted it. */
+export interface StoredSite extends SiteDefinition {
+  given?: boolean
+}
+
 export interface StoredSites {
-  sites: SiteDefinition[]
+  sites: StoredSite[]
   /** Ready-made sites the reader removed. */
   hidden: string[]
+  /** By site: its address, and behind it the ones it had before, the last one first. */
+  addresses?: Record<string, string[]>
 }
+
+/** Addresses kept of one site. */
+export const MOST_ADDRESSES = 8
 
 /** What a later version notes about a site stays with it. A recipe is one value: learned anew, nothing of the old one belongs to it. */
 const SHAPE: Shape = { names: () => ['sites'], list: { sites: { names: (site) => [`site ${String(site.id)}`] } }, skip: ['version'] }
@@ -23,9 +33,9 @@ const PURPOSES: PagePurpose[] = ['list', 'search', 'work', 'chapter']
 const text = (value: unknown, max: number): string | null => (typeof value === 'string' && value.trim() && value.length <= max ? value.trim() : null)
 
 function readList(raw: unknown): SiteRecipe['more'] | null {
-  const { at, under } = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
+  const { at, under, byViews } = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
   const address = text(at, 300)
-  return address?.startsWith('/') ? { at: address, ...(text(under, 100) ? { under: text(under, 100)! } : {}) } : null
+  return address?.startsWith('/') ? { at: address, ...(text(under, 100) ? { under: text(under, 100)! } : {}), ...(byViews === true ? { byViews: true as const } : {}) } : null
 }
 
 export function normalizeRecipe(raw: unknown): SiteRecipe | null {
@@ -48,39 +58,59 @@ export function normalizeRecipe(raw: unknown): SiteRecipe | null {
     ...(isWorkKind(item.kind) ? { kind: item.kind } : {}),
     ...(typeof item.zone === 'string' && /^[+-]\d\d:\d\d$/.test(item.zone) ? { zone: item.zone } : {}),
     ...(text(item.tiny, 40) ? { tiny: text(item.tiny, 40)! } : {}),
+    ...(text(item.coverAt, 300)?.startsWith('/') ? { coverAt: text(item.coverAt, 300)! } : {}),
     ...(item.dated === false ? { dated: false as const } : {}),
     ...(typeof item.firstPage === 'number' && Number.isInteger(item.firstPage) ? { firstPage: item.firstPage } : {}),
-    ...(item.novels === true ? { novels: true as const } : {})
+    ...(item.novels === true ? { novels: true as const } : {}),
+    ...(item.comicsOnly === true ? { comicsOnly: true as const } : {})
   }
 }
 
-export function normalizeSite(raw: unknown): SiteDefinition | null {
+const isOrigin = (value: unknown): value is string => typeof value === 'string' && value.length <= 300 && /^https?:\/\/[^/]+$/.test(value) && URL.canParse(value)
+
+export function normalizeSite(raw: unknown): StoredSite | null {
   if (!raw || typeof raw !== 'object') return null
   const item = raw as Record<string, unknown>
   const recipe = normalizeRecipe(item.recipe)
   const name = text(item.name, 60)
   const baseUrl = text(item.baseUrl, 300)
-  if (!recipe || !name || !baseUrl || !isSourceId(item.id) || !item.id.startsWith('custom:') || !/^https?:\/\/[^/]+$/.test(baseUrl) || !URL.canParse(baseUrl)) return null
+  if (!recipe || !name || !isOrigin(baseUrl) || !isSourceId(item.id) || !item.id.startsWith('custom:')) return null
   return {
     id: item.id as SiteDefinition['id'], name, baseUrl,
-    language: item.language === 'ar' || item.language === 'multi' ? item.language : 'en', recipe
+    language: item.language === 'ar' || item.language === 'multi' ? item.language : 'en', recipe,
+    ...(typeof item.given === 'boolean' ? { given: item.given } : {})
   }
+}
+
+function readAddresses(raw: unknown): Pick<StoredSites, 'addresses'> {
+  const known = Object.entries(raw && typeof raw === 'object' ? raw : {}).flatMap(([id, list]): [string, string[]][] => {
+    const own = Array.isArray(list) ? list.filter(isOrigin).slice(0, MOST_ADDRESSES) : []
+    return isSourceId(id) && own.length ? [[id, own]] : []
+  })
+  return known.length ? { addresses: Object.fromEntries(known) } : {}
 }
 
 /** `became` notes which entry of the file is which site. */
 export function normalizeSites(raw: unknown, became = new Map<object, object>()): StoredSites {
   const item = raw && typeof raw === 'object' ? raw as Record<string, unknown> : {}
-  const sites: SiteDefinition[] = []
+  const sites: StoredSite[] = []
   for (const value of Array.isArray(item.sites) ? item.sites : []) {
     const site = normalizeSite(value)
     if (!site || sites.some((other) => other.id === site.id)) continue
     sites.push(site)
     became.set(value as object, site)
   }
-  return { sites, hidden: (Array.isArray(item.hidden) ? item.hidden : []).filter((id): id is string => isSourceId(id)) }
+  return { sites, hidden: (Array.isArray(item.hidden) ? item.hidden : []).filter((id): id is string => isSourceId(id)), ...readAddresses(item.addresses) }
 }
 
 const isList = (raw: unknown): boolean => { const { sites, hidden } = (raw ?? {}) as Record<string, unknown>; return Array.isArray(sites) || Array.isArray(hidden) }
+
+/** What both know of where a site was, the ones that are here first: works of the other one may still lie there. */
+function joinAddresses(own: Record<string, string[]> = {}, theirs: Record<string, string[]> = {}): Record<string, string[]> {
+  const joined = { ...own }
+  for (const [id, list] of Object.entries(theirs)) joined[id] = [...new Set([...(own[id] ?? []), ...list])].slice(0, MOST_ADDRESSES)
+  return joined
+}
 
 export class SiteStore {
   private readonly kept: KeptFile
@@ -127,9 +157,10 @@ export class SiteStore {
     const known = new Set(this.data.sites.map(({ id }) => id))
     const added = theirs.sites.filter(({ id }) => !known.has(id))
     const hidden = withHidden ? theirs.hidden.filter((id) => !this.data.hidden.includes(id)) : []
-    if (!added.length && !hidden.length) return []
+    const addresses = joinAddresses(this.data.addresses, theirs.addresses)
+    if (!added.length && !hidden.length && JSON.stringify(addresses) === JSON.stringify(this.data.addresses ?? {})) return []
     // Taken as if it had been read: from now on what a later version noted about them stays too.
-    this.take(this.write({ sites: [...this.data.sites, ...added], hidden: [...this.data.hidden, ...hidden] }, new CarriedFields(raw, theirs, became, SHAPE)))
+    this.take(this.write({ sites: [...this.data.sites, ...added], hidden: [...this.data.hidden, ...hidden], addresses }, new CarriedFields(raw, theirs, became, SHAPE)))
     return added
   }
 

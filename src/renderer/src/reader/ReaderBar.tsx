@@ -1,4 +1,5 @@
 import type { ReactNode, RefObject } from 'react'
+import { KeepOnShelf } from '../opened/KeepOnShelf'
 import { Icon } from '../components/icons'
 import { WayBackButton } from './WayBackButton'
 
@@ -48,6 +49,7 @@ export function ReaderBar(props: Props) {
       {props.way && <WayBackButton words={props.way.words} title={`${props.way.words} (Backspace)`} className="reader-box" onBack={props.way.onBack} />}
       <p className="sr-only" id={props.hintId}>{props.hint}</p>
       <span className="reader-gap" />
+      <KeepOnShelf />
       {props.onBookmark && (
         <button type="button" className="reader-box" id="bookmark" aria-pressed={props.bookmarked ?? false} title={`Bookmark this ${props.marks ?? 'page'} (B)`} onClick={props.onBookmark}>
           <Icon name="bookmark" /><span className="sr-only">Bookmark</span>

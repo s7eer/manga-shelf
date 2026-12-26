@@ -106,6 +106,12 @@ try {
   ok(await page.getAttribute('[data-testid=upscale-screen-own]', 'aria-pressed') === 'true', 'pages are upscaled for the screen in use by default')
   await page.waitForSelector('[data-testid=upscale-preview][data-state=ready][data-model=animevideov3]', { timeout: 60_000 })
   ok(true, 'a page is shown before and after the real upscaler')
+  const ink = await page.evaluate(() => {
+    const canvas = document.querySelector('[data-testid=upscale-preview] canvas'), { width, height } = canvas
+    const { data } = canvas.getContext('2d').getImageData(width * 0.45, height * 0.25, width * 0.3, height * 0.35)
+    return data.filter((value, index) => index % 4 === 0 && value < 90).length
+  })
+  ok(ink > 500, `with words in its balloon, so that there is something to compare (${ink} dark dots)`)
   await page.click('[data-testid=upscale-screen-2160]')
   await page.waitForSelector('[data-testid=upscale-screen-2160][aria-pressed=true]')
   ok(JSON.parse(readFileSync(join(USER_DATA, 'settings.json'), 'utf8')).upscaleFor === 2160, 'choosing 4K is saved')

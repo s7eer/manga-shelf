@@ -159,6 +159,10 @@ function useCheckRound(): (reason: Reason) => Promise<void> {
           quiet.push(...settled.quiet.map((work) => work.url))
           step(settled.quiet.length)
           if (ask.length) await sleep(GAP_MS)
+        } else if (listing?.error === 'closed') {
+          quiet.push(...works.map((work) => work.url))
+          step(works.length)
+          return
         }
       }
       if (!ask.length) return

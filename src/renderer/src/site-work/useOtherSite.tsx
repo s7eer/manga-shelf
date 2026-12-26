@@ -2,7 +2,7 @@
  * Going to another site from the page of a work. What is read or followed goes along when somebody says so in the question
  * (components/MoveDialog.tsx); anything else is only opened there.
  */
-import { useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { planMove } from '../../../shared/move-work'
 import type { NextUp } from '../../../shared/next-up'
 import type { SourceChapter, SourceInfo } from '../../../shared/sources'
@@ -31,6 +31,9 @@ export function useOtherSite(url: string, { readOn, elsewhere, series }: Reading
   const openWebChapter = useOpenWebChapter()
   const [target, setTarget] = useState<{ to: MoveTarget; number: number | null; goOn: boolean } | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
+  /** The page somebody is on. A slow site can answer after they have left it, and takes nobody along then. */
+  const here = useRef<string | null>(null)
+  useEffect(() => { here.current = url; return () => { here.current = null } }, [url])
 
   const sameIn = ({ work }: MoveTarget, number: number | null): SourceChapter | undefined => (number === null ? undefined : work.chapters.find((chapter) => chapter.number === number && !chapter.locked))
   /** Its page there, or one chapter of it: everything here stays as it is. */
@@ -50,6 +53,7 @@ export function useOtherSite(url: string, { readOn, elsewhere, series }: Reading
     setBusy(page)
     const work = pageKept(page) ?? await askPage(sourceId, page).then((reply) => (reply.ok ? reply.value : null), () => null)
     setBusy(null)
+    if (here.current !== url) return
     if (work?.chapters.length) choose({ source, work }, number, goOn)
     // Its page says why it does not open.
     else navigate({ name: 'source-manga', sourceId, url: page })

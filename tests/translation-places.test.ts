@@ -141,6 +141,14 @@ describe('for a backup', () => {
     expect(JSON.parse((await two.places.forBackup(emptyLibrary()))!).comics).toHaveLength(2)
   })
 
+  it('the pages of a chapter nobody opened are still known once its site has another address', async () => {
+    const directory = join(fresh(), 'translations'), url = (host: string, chapter: number): string => `https://${host}/work/${chapter}`
+    await new TranslationPlaces(directory).notePages({ [url('old.test', 1)]: 9, [url('old.test', 2)]: 12 })
+    const moved = new TranslationPlaces(directory, (name) => [name.replace('new.test', 'old.test')])
+    await moved.notePages({ [url('new.test', 2)]: 14 })
+    expect(await Promise.all([1, 2, 3].map((chapter) => moved.pagesOf(url('new.test', chapter))))).toEqual([9, 14, undefined])
+  })
+
   it('nothing is noted when there is nothing', async () => {
     const { places, directory } = pc()
     expect(await places.forBackup(library(fresh()))).toBeNull()

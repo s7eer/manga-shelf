@@ -27,6 +27,7 @@ const BY_EYE: Record<string, Look> = {
   '101517-FrJtb3Th3HtF': { x: 20.5, y: 46, far: [85, 52] },
   '30013-hbbRZqC5MjYh': { x: 47.6, y: 49, far: [84, 66, 1.7] },
   '30026-JXfraiazLTQe': { x: 42.3, y: 45, part: 0.157, far: [74, 45] },
+  '107279-D36RyE2DG7S9': { x: 63, y: 50, far: [88, 40] },
   '122063-KzmzOXPHNewn': { x: 36.5, y: 36, far: [84, 45] },
   '33006-cSteTCN5clLl': { x: 73, y: 20, far: [20, 62] },
   '30656-XYzvRlsc3iK4': { x: 41.5, y: 32, far: [80, 40] },

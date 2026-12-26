@@ -58,6 +58,8 @@ interface StripProps {
   work: StripWork; wide: number; high: number; digits: number; leads: boolean
   /** Its picture may be the one that lies across. */
   large: boolean
+  /** Others in its row have a number: the place of one is kept, so that all names stand in one line. */
+  numbered: boolean
   near: boolean
   /** Another strip stands on that side, not the red line or the edge of the window: it can open over it. */
   opensLeft: boolean; opensRight: boolean
@@ -71,8 +73,8 @@ const longNames = (event: { currentTarget: HTMLElement }): void => {
   event.currentTarget.classList.toggle('is-long-name', name.scrollHeight > parseFloat(getComputedStyle(name).lineHeight) * 4.5)
 }
 
-const Strip = memo(function Strip({ work, wide, high: row, digits, leads, large, near, opensLeft, opensRight, further, calls }: StripProps) {
-  const { src, facts, gone } = useFirstPicture(near && large ? work.art ?? null : null, near ? work.cover : null)
+const Strip = memo(function Strip({ work, wide, high: row, digits, leads, large, numbered, near, opensLeft, opensRight, further, calls }: StripProps) {
+  const ref = useRef<HTMLButtonElement>(null), { src, facts, gone } = useFirstPicture(near && large ? work.art ?? null : null, near ? work.cover : null, ref)
   const size = work.number ? numberSize(work.number, wide, digits, leads) : 0, isLonger = !size && further > 0, high = isLonger ? row + further : row
   const { box, vars } = useMemo(() => {
     if (!facts) return { box: null, vars: undefined }
@@ -84,12 +86,12 @@ const Strip = memo(function Strip({ work, wide, high: row, digits, leads, large,
   }, [facts, wide, high, size, opensLeft, opensRight])
   return (
     <button
-      type="button" className={`lean${leads ? ' is-wide' : ''}${work.seen ? ' is-seen' : ''}${work.away ? ' is-away' : ''}${box ? ' is-there' : ''}${isLonger ? ' is-longer' : ''}`} style={isLonger ? { ...vars, ...cssVars({ '--h': px(high) }) } : vars}
+      ref={ref} type="button" className={`lean${leads ? ' is-wide' : ''}${work.seen ? ' is-seen' : ''}${work.away ? ' is-away' : ''}${box ? ' is-there' : ''}${isLonger ? ' is-longer' : ''}`} style={isLonger ? { ...vars, ...cssVars({ '--h': px(high) }) } : vars}
       data-focus-key={work.key} data-testid="lean-work" aria-label={saysOf(work)} onClick={(event) => calls.onOpen(work, event)} onPointerEnter={longNames} onFocus={longNames}
       onContextMenu={calls.onMenu && ((event) => { event.preventDefault(); calls.onMenu!(work, event) })}
     >
       <span className="lean-art">{src ? <img key={src} src={src} alt="" draggable={false} decoding="async" /> : gone && <b className="lean-blank" dir="auto">{work.name.trim().charAt(0).toUpperCase()}</b>}</span>
-      {work.number && <span className="lean-no"><CutNumber text={work.number} size={size} src={work.seen || work.away ? null : src} box={box} /></span>}
+      {(work.number || numbered) && <span className="lean-no">{work.number && <CutNumber text={work.number} size={size} src={work.seen || work.away ? null : src} box={box} />}</span>}
       <span className="lean-words">
         <strong dir="auto">{work.name}</strong>
         {work.lines?.map(({ text, mark }, at) => <small key={at} className={mark && `is-${mark}`}>{text}</small>)}
@@ -134,7 +136,7 @@ export const LeanStrip = memo(function LeanStrip({ slots, room, size = 'low', op
 
   const isStrip = (at: number): boolean => !!plan.places[at] && plan.places[at].slot.kind !== 'line' && plan.places[at].slot.kind !== 'gap'
   // Numbers of one row share their foot and the words under them their first line, whichever of them leads.
-  const leads = plan.places.some((place) => place.leads), tall = size === 'tall'
+  const leads = plan.places.some((place) => place.leads), tall = size === 'tall', numbered = plan.places.some(({ slot }) => slot.kind === 'rest' || (slot.kind === 'work' && !!slot.work.number))
   // One line of the leader's large name is no higher than two of the others.
   const isShort = tall && settled && plan.places.every(({ slot, wide, leads: first }) => !first || (slot.kind === 'work' && widthOf(slot.work.name) * LEADER_NAME < wide - 8))
   // Works that come into the places of bones find the room that was kept for them.
@@ -147,7 +149,7 @@ export const LeanStrip = memo(function LeanStrip({ slots, room, size = 'low', op
             <div key={slot.key} className="lean-cell" style={{ width: px(wide) }}>
               {slot.over && <h3 className="lean-over">{slot.over}</h3>}
               {slot.kind === 'bone' ? <Bone /> : slot.kind === 'rest' ? <Rest slot={slot} digits={plan.digits} near={near} open={openRest === slot.key} onRest={onRest} /> : slot.kind === 'work' && (
-                <Strip work={slot.work} wide={wide} high={plan.high} digits={plan.digits} leads={first} large={tall || first} near={near} opensLeft={isStrip(at - 1)} opensRight={isStrip(at + 1)} further={even ? UNDER + line * LINE : 0} calls={calls} />
+                <Strip work={slot.work} wide={wide} high={plan.high} digits={plan.digits} leads={first} large={tall || first} numbered={numbered && !even} near={near} opensLeft={isStrip(at - 1)} opensRight={isStrip(at + 1)} further={even ? UNDER + line * LINE : 0} calls={calls} />
               )}
             </div>
           )

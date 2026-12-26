@@ -199,7 +199,7 @@ export function headingOf(facts: HeadingFacts): Heading {
   const came = newest && time !== null ? `${newest.name} came ${cameWhen(time, now)}` : null
   if (!standing || standing.next.step === 'start') return { title: `${own.length} chapter${own.length === 1 ? '' : 's'}`, small: came }
   const { next: { step, chapter: at }, inside } = standing, here = line.findIndex(({ chapter }) => chapter !== null && chapter.url === at.file)
-  if (isAtBeginning(facts, here)) return { title: 'You are at the beginning', small: [line[here]?.name && `Chapter ${line[here].name}`, inside?.replace(/^Page/, 'page')].filter(Boolean).join(', ') }
+  if (isAtBeginning(facts, here)) return { title: 'You are at the beginning', small: [line[here] && (/^\d/.test(line[here].name) ? `Chapter ${line[here].name}` : line[here].name), inside?.replace(/^Page/, 'page')].filter(Boolean).join(', ') }
   const ahead = step === 'done' ? [] : line.slice(step === 'resume' ? here + 1 : here).filter((entry) => isOwn(entry) && !entry.chapter!.locked && entry.read !== true)
   if (!ahead.length) return { title: step === 'resume' ? 'You are at the newest' : 'All read', small: came }
   const isFresh = ({ chapter }: LineChapter): boolean => { const out = releaseTime(chapter!.dateText, now); return out === null ? news.has(chapter!.url) : daysAgo(out, now) <= daysAgo(readAt, now) }

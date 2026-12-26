@@ -49,7 +49,7 @@ export function useNovelArabic({ flow, item, series, work, n, percent }: Options
   const here = flow.items.filter((entry) => entry.laid).map((entry) => entry.id).join('|')
   useEffect(() => {
     for (const entry of flow.items) if (entry.laid && entry.laid.lang !== 'ar') void novelArabic.open(entry.ref, entry.laid, work)
-  }, [here, work]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [here, work, novelArabic.renewed()]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => setOpen(null), [item?.id])
 
   const ask = useCallback(async (): Promise<TranslatorStatus> => {

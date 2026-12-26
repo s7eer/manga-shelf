@@ -61,7 +61,11 @@ export function namesOnPage(root: HtmlElement, own: string): string[] {
     const names = Array.isArray(said) ? uniqueNames(said.filter((name) => typeof name === 'string'), own) : typeof said === 'string' ? splitNames(said, own) : []
     if (names.length) return names
   }
-  const label = findAll(root, (element) => /^h[1-6]$|^b$|^strong$/.test(element.tag) && /^(?:alternative|associated)(?:\s+(?:names?|titles?)(?:\(s\))?)?\s*:?$|^(?:ال)?أسماء (?:ال)?أخرى\s*:?$/i.test(firstText(element, 60)))[0]
+  const label = findAll(root, (element) => /^h[1-6]$|^b$|^strong$/.test(element.tag) && /^(?:(?:alternative|associated)(?:\s+(?:names?|titles?)(?:\(s\))?)?|other\s+(?:names?|titles?))\s*:?$|^(?:ال)?أسماء (?:ال)?أخرى\s*:?$/i.test(firstText(element, 60)))[0]
+  // One heading of several in a box: only what stands right behind it are names.
+  const beside = label?.parent?.children.filter((child): child is HtmlElement => typeof child !== 'string') ?? []
+  const next = label && beside.filter(({ tag }) => /^h[1-6]$/.test(tag)).length > 1 ? beside[beside.indexOf(label) + 1] : undefined
+  if (next && !/^h[1-6]$/.test(next.tag)) return splitNames(firstText(next, 6000), own)
   // The label stands in a box of its own, or right before the names.
   const line = label && closest(label.parent, (element) => firstText(element, 200).length > firstText(label, 60).length + 1)
   if (line) {
@@ -69,6 +73,8 @@ export function namesOnPage(root: HtmlElement, own: string): string[] {
     const names = splitNames(text, own)
     if (names.length) return names
   }
+  const both = findAll(root, (element) => /^h[1-6]$/.test(element.tag) && element.children.some((child) => typeof child !== 'string') && LABEL.test(typeof element.children[0] === 'string' ? element.children[0] : ''))[0]
+  if (both) return splitNames(firstText(both, 6000), own)
   const marked = findAll(root, (element) => /(?:^|[_\s-])alt(?:ernative)?-?(?:titles?|names?)(?:$|\s)/i.test(element.attrs.class ?? '') || /^alternative (?:titles?|names?)$/i.test(element.attrs['aria-label'] ?? ''))[0] ?? underHeading(root)
   return marked ? splitNames(firstText(marked, 6000), own) : []
 }

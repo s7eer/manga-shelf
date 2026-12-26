@@ -1,3 +1,4 @@
+import { isWithin } from './last-read'
 import type { Chapter, Library, Series } from './types'
 
 /**
@@ -19,7 +20,7 @@ const inOwnFolder = (series: Pick<Series, 'rootPath'>, path: string | undefined)
 
 /** Of the chapters that just arrived in this series, the ones that are news. */
 export function newsAmong(series: Pick<Series, 'rootPath' | 'addedAt'>, arrived: readonly Pick<Chapter, 'key' | 'absolutePath'>[], now = Date.now()): string[] {
-  const firstDay = now - series.addedAt < FIRST_DAY_MS
+  const firstDay = isWithin(series.addedAt, FIRST_DAY_MS, now)
   return arrived.filter((chapter) => !(firstDay && inOwnFolder(series, chapter.absolutePath))).map((chapter) => chapter.key)
 }
 

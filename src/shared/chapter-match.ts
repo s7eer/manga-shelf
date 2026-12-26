@@ -180,7 +180,7 @@ export function matchChapters(
   const byUrl = new Map(theirs.map((entry) => [entry.of.url, entry]))
   const again = everyone.flatMap((entry): [Entry<Chapter>, Entry<SourceChapter>][] => { const other = byUrl.get(entry.of.file); return other ? [[entry, other]] : [] })
   const mine = everyone.filter((entry) => !byUrl.has(entry.of.file))
-  const [inHere, inThere] = [seasonsOf(mine, novel), seasonsOf(theirs, novel)]
+  const [inHere, inThere] = [seasonsOf(mine), seasonsOf(theirs)]
   const [groups, others] = [groupsOf(mine, inHere), groupsOf(theirs, inThere)]
   const counts = inHere && inThere ? 'both' : inHere ? 'here' : inThere ? 'there' : null
 

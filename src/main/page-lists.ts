@@ -33,16 +33,23 @@ function readList(text: string, chapterUrl: string): SourceChapterPages | null {
   return { chapterUrl, images: raw.images, ...(sizes ? { sizes } : {}) }
 }
 
+export interface PageListOptions {
+  most?: number
+  /** Somebody will say which chapters are held, and after a start none leaves before that. */
+  holds?: boolean
+  /** The addresses a chapter had before its site moved. What was opened under one of them is still here. */
+  earlier?: (chapterUrl: string) => string[]
+}
+
 export class PageLists {
   private written = 0
   private readonly most: number
   /** Files of chapters that somebody is about to read (keep-ahead.ts); null while it is not known yet which those are. */
   private held: Set<string> | null
 
-  /** `holds`: somebody will say which chapters are held, and after a start none leaves before that. */
-  constructor(private readonly directory: string, { most = KEPT, holds = false }: { most?: number; holds?: boolean } = {}) {
-    this.most = most
-    this.held = holds ? null : new Set()
+  constructor(private readonly directory: string, private readonly options: PageListOptions = {}) {
+    this.most = options.most ?? KEPT
+    this.held = options.holds ? null : new Set()
   }
 
   /** The lists of these chapters stay, however long ago they came. */
@@ -51,14 +58,15 @@ export class PageLists {
   }
 
   async read(chapterUrl: string): Promise<KeptPages | null> {
-    try {
-      const file = this.fileFor(chapterUrl)
-      const [text, stat] = await Promise.all([fsp.readFile(file, 'utf8'), fsp.stat(file)])
-      const value = readList(text, chapterUrl)
-      return value && { at: stat.mtimeMs, value }
-    } catch {
-      return null
+    for (const url of [chapterUrl, ...this.options.earlier?.(chapterUrl) ?? []]) {
+      try {
+        const file = this.fileFor(url)
+        const [text, stat] = await Promise.all([fsp.readFile(file, 'utf8'), fsp.stat(file)])
+        const value = readList(text, url)
+        if (value) return { at: stat.mtimeMs, value: { ...value, chapterUrl } }
+      } catch { /* It was not opened under this address, or its file is damaged. */ }
     }
+    return null
   }
 
   async clear(): Promise<void> {

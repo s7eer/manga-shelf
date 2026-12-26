@@ -23,6 +23,10 @@ describe('which chapters are new', () => {
     expect(newsAmong(work, [inFolder(4), chapter(5)], 12 * DAY)).toEqual(['4', '5'])
   })
 
+  it('does not take the year after a clock that stood ahead for its first day', () => {
+    expect(newsAmong({ ...work, addedAt: 375 * DAY }, [inFolder(4)], 12 * DAY)).toEqual(['4'])
+  })
+
   it('calls a chapter from somewhere else new at once: the work was complete when it was added', () => {
     expect(newsAmong(work, [chapter(4, { absolutePath: 'F:/Other/Work/Ch. 4.cbz' })], 10 * DAY + 1000)).toEqual(['4'])
     // A folder that only begins like the work's own is another one.

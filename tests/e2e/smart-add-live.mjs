@@ -9,7 +9,7 @@ const ok = (cond, label) => { console.log(`${cond ? 'PASS' : 'FAIL'}  ${label}`)
 const keyFile = process.env.MANGA_SHELF_CV_KEY_FILE
 if (!keyFile) { console.log('SKIP  set MANGA_SHELF_CV_KEY_FILE'); process.exit(0) }
 const key = readFileSync(keyFile, 'utf8').trim()
-const { app, page } = await launchApp({ fresh: true, userData: resolve(ROOT, '.tmp/live-userdata'), pick: needed(BOOKS) })
+const { app, page } = await launchApp({ fresh: true, userData: resolve(ROOT, '.tmp/live-userdata'), pick: needed(BOOKS), env: { MANGA_SHELF_FLAGS: '' } })
 await openSettings(page, 'accounts')
 const input = page.locator('dialog[open] input[type=password], dialog[open] input[name*=key i]').first()
 await input.fill(key)

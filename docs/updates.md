@@ -5,7 +5,7 @@ Manga Shelf checks 15 seconds after startup and every six hours after that. Sett
 ## GitHub Releases
 
 1. Set `publish.owner` and `publish.repo` in `electron-builder.yml` to the public GitHub repository that will host the releases. With the placeholder values, update checks are unavailable. Each distributed build keeps the feed it was built with.
-2. Bump the version in `package.json` and `package-lock.json`, for example with `npm version 1.0.1 --no-git-tag-version`. Use increasing versions and a matching release tag such as `v1.0.1`.
+2. Bump the version in `package.json` and `package-lock.json`, for example with `npm version 1.0.1 --no-git-tag-version`. Use increasing versions and a matching release tag such as `v1.0.1`. Give `CHANGELOG.md` a section for it: what a person notices, at most eight points. The notes of the release say the same.
 3. Run `npm run build -- --publish never`. Attach the setup executable, its blockmap, the portable executable, and `latest.yml` from `release/` to the GitHub release. Use the exact installer asset name from `files[0].url` in `latest.yml`. Name the blockmap asset after the installer with `.blockmap` appended.
 4. Publish the release as the latest stable release. Share the NSIS installer once with friends who want automatic installations. Readers on builds from before update support need a one-time installation of a build configured with the real feed.
 

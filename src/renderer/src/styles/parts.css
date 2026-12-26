@@ -13,6 +13,7 @@
 .field:hover { border-color: var(--dim); }
 .field:focus-within { border-color: var(--text); }
 .field svg { flex: none; width: 18px; fill: none; stroke: var(--muted); stroke-width: 1.8; stroke-linecap: round; }
+.field-look { box-sizing: content-box; margin: 0 calc(-1 * var(--s2)) 0 calc(-1 * var(--s4)); padding: var(--s3) var(--s2) var(--s3) var(--s4); cursor: pointer; }
 .field input { flex: 1; min-width: 0; align-self: stretch; background: none; border: 0; color: var(--text); font: 400 var(--t-body)/1.35 var(--font); }
 .field input:focus-visible { outline: none; }
 .field input::placeholder { color: var(--muted); }

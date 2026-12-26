@@ -109,6 +109,16 @@ describe('page addresses', () => {
     expect(site.asked).toBe(2)
   })
 
+  it('are not believed for a year because the clock stood a year ahead when they came', async () => {
+    const { site, service, open } = setUp(async (url) => new Response('x', { status: url.includes('/t1/') ? 403 : 200 }))
+    vi.setSystemTime(Date.now() - 365 * 86_400_000)
+    // They have stopped working since.
+    expect((await open('https://pictures.test/t1/1.jpg')).status).toBe(200)
+    expect(site.asked).toBe(2)
+    vi.setSystemTime(Date.now() - 30 * 60_000)
+    expect(site.asked).toBe(3)
+  })
+
   it('are asked for once more when they have stopped working, for all pages together', async () => {
     const { site, open, service } = setUp(async (url) => new Response('x', { status: url.includes('/t1/') ? 403 : 200 }))
     // Just given out: the page is really not there.
@@ -154,6 +164,20 @@ describe('page addresses', () => {
 
       writeFileSync(join(directory, file), '{"chapterUrl":"https://a.test/c/1","images":["file:///C:/x"]}')
       expect(await new PageLists(directory).read('https://a.test/c/1')).toBeNull()
+    } finally {
+      rmSync(directory, { recursive: true, force: true })
+    }
+  })
+
+  it('that are known here are told without asking the site: many chapters are looked at when their translations leave as a file', async () => {
+    vi.useRealTimers()
+    const directory = mkdtempSync(join(tmpdir(), 'web-chapters-'))
+    try {
+      const lists = new PageLists(directory)
+      await lists.write({ chapterUrl: 'https://a.test/c/1', images: ['https://pictures.test/t1/1.jpg'] })
+      const { service, site } = setUp(async () => answer(''))
+      service.lists = lists
+      expect(site.asked).toBe(0)
     } finally {
       rmSync(directory, { recursive: true, force: true })
     }

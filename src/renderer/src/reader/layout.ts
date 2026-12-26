@@ -149,8 +149,8 @@ export function composeHalf(layout: Layout, side: Side, size: { width: number; h
   for (const box of layout.boxes) {
     if (x < size.width && x + box.width > 0) {
       const source = box.kind === 'page' && box.page ? canvasFor(box.page) : undefined
-      // A page that is still on its way is the same quiet sheet on the leaf as under it.
-      const here = !!source && !(source instanceof HTMLImageElement && !source.complete)
+      // A page that is still on its way, or did not come, is the same quiet sheet on the leaf as under it.
+      const here = !!source && !(source instanceof HTMLImageElement && !(source.complete && source.naturalWidth))
       ctx.fillStyle = box.kind === 'page' && !here ? waiting : paper
       ctx.fillRect(x, y, box.width, box.height)
       if (box.kind === 'page' && box.page) {

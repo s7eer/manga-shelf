@@ -23,7 +23,9 @@ import './styles/series.css'
 import './styles/library.css'
 import './styles/shelf.css'
 import './styles/translate.css'
+import './styles/translation-files.css'
 import './styles/novel.css'
+import './styles/opened.css'
 import './styles/settings.css'
 import './styles/hero.css'
 import './styles/home.css'
@@ -39,6 +41,7 @@ import { LibraryProvider } from './state/library'
 import { UpscalingProvider } from './state/upscaling'
 import { SourceDownloadsProvider } from './state/source-downloads'
 import { NavProvider } from './state/nav'
+import { OpenedFiles } from './opened/OpenedFiles'
 import { App } from './App'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import { startLight } from './state/light'
@@ -62,7 +65,7 @@ createRoot(document.getElementById('root')!).render(
         <UpscalingProvider>
           <SourceDownloadsProvider>
             <NavProvider>
-              <App />
+              <OpenedFiles><App /></OpenedFiles>
             </NavProvider>
           </SourceDownloadsProvider>
         </UpscalingProvider>

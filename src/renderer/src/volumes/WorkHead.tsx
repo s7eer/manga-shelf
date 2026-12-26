@@ -2,23 +2,12 @@
  * The head of the page of a work in the library: its name as large as the window allows, and with it what it is about, by whom it is, and
  * what can be done. That stands beside the name where one line of it fits half the page, else under it.
  */
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
-import '../home/letters'
+import { useMemo, type ReactNode } from 'react'
 import { cssVars } from '../components/common'
-import { clamp, isPlain, widthOf } from '../home/day-page'
+import { clamp } from '../home/day-page'
 import { headOf, isRtlName } from '../site-work/name-lines'
+import { measureName, useLetters } from '../site-work/name-measure'
 import type { Room } from '../strips/strip-rows'
-
-/** Letters the display face has. All others come from another face, in its heavy cut (.work-title), and are measured in that. */
-const IN_FACE = /^[ -\u00ff\u2010-\u2026]*$/
-let pen: CanvasRenderingContext2D | null = null
-function measure(text: string): number {
-  const rtl = isRtlName(text)
-  if (!rtl && IN_FACE.test(text)) return widthOf(text)
-  pen ??= document.createElement('canvas').getContext('2d')!
-  pen.font = `700 100px ${rtl ? "'Schibsted Grotesk'" : "'Dela Gothic One'"}, 'Readex Pro', system-ui, sans-serif`
-  return pen.measureText(text).width / 100
-}
 
 /** What stands beside a short name needs so much of the width: the space before it, and in one row the white button, the bell, "Download" and the dots. */
 const PLATES = 610
@@ -38,15 +27,8 @@ interface Props {
 }
 
 export function WorkHead({ title, room, cover, tall, children }: Props) {
-  /** Letters are only measured rightly once they are here. */
-  const [lettered, setLettered] = useState(0), rtl = isRtlName(title)
-  useEffect(() => {
-    if (isPlain(title)) return
-    let gone = false
-    void document.fonts.load(rtl ? "700 100px 'Readex Pro'" : "400 100px 'Dela Gothic One'", title).then(() => { if (!gone) setLettered((turn) => turn + 1) }, () => {})
-    return () => { gone = true }
-  }, [title, rtl])
-  const set = useMemo(() => headOf(title, { wide: room.wide - outOf(window.innerWidth), window: window.innerWidth, high: room.high, beside: PLATES, tall }, !!cover, measure),
+  const lettered = useLetters(title), rtl = isRtlName(title)
+  const set = useMemo(() => headOf(title, { wide: room.wide - outOf(window.innerWidth), window: window.innerWidth, high: room.high, beside: PLATES, tall }, !!cover, measureName),
     [title, room.wide, room.high, tall, !cover, lettered]) // eslint-disable-line react-hooks/exhaustive-deps
   const cut = set.lines[set.lines.length - 1].endsWith('…') && !title.endsWith('…'), isWhole = set.lines.join(' ') === title
   return (

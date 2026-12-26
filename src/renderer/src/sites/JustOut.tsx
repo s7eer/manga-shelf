@@ -17,7 +17,7 @@ export function JustOut({ works, facts, room, onOpen }: { works: ReadonlyMap<str
   return (
     <section className="found-also" aria-labelledby="just-out-title" data-testid="just-out">
       <h3 id="just-out-title">Just out</h3>
-      <LeanStrip slots={slots} room={room} onOpen={onOpen} />
+      <LeanStrip slots={slots} room={room} even onOpen={onOpen} />
     </section>
   )
 }

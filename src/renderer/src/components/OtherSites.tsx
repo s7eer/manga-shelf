@@ -55,7 +55,7 @@ export function OtherSites({ sourceId, url, title, names = NO_NAMES, chapter, no
   const known = !!series || library.followed.some((entry) => entry.url === url)
   // A novel is looked for among novels, a manga among manga: they often have the same name. Its own site may have it under another address.
   const ownToo = gone || start
-  const fit = useMemo(() => sources.filter((source) => source.hasSearch && (ownToo || source.id !== sourceId) && (novel ? hasNovels(source) : !source.novels)), [sources, ownToo, sourceId, novel])
+  const fit = useMemo(() => sources.filter((source) => source.hasSearch && !source.closed && (ownToo || source.id !== sourceId) && (novel ? hasNovels(source) : !source.novels)), [sources, ownToo, sourceId, novel])
   const language = sources.find((source) => source.id === sourceId)?.language
   const wish = useMemo(() => ({ title, names: [...names, ...(series ? namesOf(series) : [])], chapter, language, novel, url, before: series?.web?.before }), [title, names, series, chapter, language, novel, url])
   const { places, alike, silent, state, look } = useOtherSites(fit, wish)

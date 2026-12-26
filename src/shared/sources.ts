@@ -36,6 +36,8 @@ export interface SourceInfo {
   novels?: boolean
   /** It has comics, and novels beside them: every work says which it is (`kind`), and its novels can be listed alone. */
   alsoNovels?: true
+  /** The list of sites says that it has closed for good. */
+  closed?: true
 }
 
 /** Can novels be read there? */

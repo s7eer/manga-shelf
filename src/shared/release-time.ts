@@ -39,6 +39,9 @@ interface Said {
 /** A site's day begins up to this much later than the one here. */
 const ZONES = 14 * HOUR
 
+/** Or earlier: in Japan tomorrow begins while it is still morning in America. The noon of that day lies at most this far ahead. */
+const TOMORROW = 1.5 * DAY
+
 /** Noon of a calendar day, so the day stays the same in every time zone near the site's. The hour is not known. */
 function dayAt(year: number, month: number, day: number): Said | null {
   if (year < 1990 || year > 2200 || month < 0 || month > 11 || day < 1 || day > 31) return null
@@ -64,7 +67,7 @@ function readTime(text: string | null | undefined, now: number): Said | null {
   if (/^(?:just now|now|today|اليوم|الآن|الان)/.test(words)) return { time: now, margin: 0 }
   if (/^(?:yesterday|أمس|امس)/.test(words)) return { time: now - DAY, margin: DAY }
   // "18 ديسمبر 2026", "December 18 2026", "18 dec 2026"
-  const named = /(\d{1,2})\s+([\p{L}]+)\s+(\d{4})/u.exec(words)
+  const named = /(\d{1,2})\s+([\p{L}]+)\.?\s+(\d{4})/u.exec(words)
   if (named && monthOf(named[2]) >= 0) return dayAt(Number(named[3]), monthOf(named[2]), Number(named[1]))
   const american = /([\p{L}]+)\.?\s+(\d{1,2})\s+(\d{4})/u.exec(words)
   if (american && monthOf(american[1]) >= 0) return dayAt(Number(american[3]), monthOf(american[1]), Number(american[2]))
@@ -72,9 +75,10 @@ function readTime(text: string | null | undefined, now: number): Said | null {
   const short = /^(?:(\p{L}+)\.?\s+(\d{1,2})|(\d{1,2})\s+(\p{L}+))$/u.exec(words)
   const month = short?.[1] ?? short?.[4] ?? ''
   if (short && WHOLE_MONTH.test(month)) {
-    const year = new Date(now).getFullYear()
+    // On the last evening of a year the first day of the next one can have begun there.
+    const year = new Date(now + TOMORROW).getFullYear()
     const said = dayAt(year, monthOf(month), Number(short[2] ?? short[3]))
-    return said && said.time > now + DAY ? dayAt(year - 1, monthOf(month), Number(short[2] ?? short[3])) : said
+    return said && said.time > now + TOMORROW ? dayAt(year - 1, monthOf(month), Number(short[2] ?? short[3])) : said
   }
   // 18/12/2026: the day comes first, as Arabic sites write it, unless that cannot be.
   const plain = /^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})/.exec(words)

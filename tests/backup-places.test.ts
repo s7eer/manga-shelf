@@ -79,6 +79,15 @@ describe('found by itself', () => {
     expect(Object.values((await look(shelf, disk([...chaptersIn('D:\\Comics\\Berserk'), ...chaptersIn('D:\\Comics\\Naruto')]), { near: ['D:\\Comics\\Naruto'] })).here)).toEqual(['D:\\Comics\\Berserk', 'D:\\Comics\\Naruto'])
   })
 
+  it('in a folder that is only called “Manga”, by files that say what they are', async () => {
+    const loose = (id: string, file: string): Library => library(work(id, 'F:\\Manga', [chapter(1, { file, absolutePath: `F:\\Manga\\${file}` })], { downloadSource: { folder: 'F:\\Manga', layout: 'flat', name: id } }))
+    const punch = loose('One Punch Man', 'One Punch Man Vol.1 [EN].cbz')
+    expect(Object.values((await look(punch, disk(['G:\\Manga\\One Punch Man Vol.1 [EN].cbz']))).here)).toEqual(['G:\\Manga'])
+    expect(Object.values((await look(punch, disk(['D:\\Old PC\\Manga\\One Punch Man Vol.1 [EN].cbz']), { search: 'D:\\Old PC' })).here)).toEqual(['D:\\Old PC\\Manga'])
+    // A chapter 1 lies in many folders of that name.
+    expect(Object.values((await look(loose('Berserk', 'ch1.cbz'), disk(['G:\\Manga\\ch1.cbz']))).here)).toEqual([null])
+  })
+
   it('but not when only the name is the same', async () => {
     const { here } = await look(shelf, disk([...chaptersIn('F:\\Manga\\Naruto'), 'G:\\Manga\\Berserk\\cover.jpg', 'G:\\Manga\\Berserk\\Volume 1.pdf']))
     expect(here['F:\\Manga\\Berserk']).toBeNull()

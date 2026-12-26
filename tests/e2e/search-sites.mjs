@@ -33,7 +33,7 @@ function saltRoad() {
 
 /* ---------- the pictures ---------- */
 const face = (x, y, size) => ((x / size / 0.36) ** 2 + (y / size / 0.45) ** 2 < 1 ? [245, 215, 190] : (x / size / 0.5) ** 2 + ((y + size * 0.1) / size / 0.6) ** 2 < 1 ? [40, 30, 50] : null)
-const PICTURES = { cover: drawPng(330, 480, (x, y) => face(x - 170, y - 190, 190) ?? [40, 90 + y / 6, 150]), art: drawPng(1900, 400, (x, y) => face(x - 820, y - 170, 230) ?? [200 - x / 14, 150, 90 + y / 6]) }
+const PICTURES = { stamp: drawPng(110, 160, (x, y) => face(x - 57, y - 63, 63) ?? [120, 60, 90]), front: drawPng(460, 660, (x, y) => face(x - 230, y - 260, 250) ?? [70, 130, 90]), cover: drawPng(330, 480, (x, y) => face(x - 170, y - 190, 190) ?? [40, 90 + y / 6, 150]), art: drawPng(1900, 400, (x, y) => face(x - 820, y - 170, 230) ?? [200 - x / 14, 150, 90 + y / 6]) }
 const server = createServer((request, response) => {
   const name = /([a-z]+)\.png$/.exec(new URL(request.url, 'http://x').pathname)?.[1]
   if (!PICTURES[name]) { response.writeHead(404); return response.end() }
@@ -128,7 +128,7 @@ ok(await words('#sources-title') === 'On 6 sites' && await words('[data-testid=f
 ok((await lines('ar')).join('; ') === 'North1 to 78; South1 to 2616 is missing', `what the Arabic sites have, the fullest first: ${(await lines('ar')).join('; ')}`)
 ok((await lines('en')).sort().join('; ') === 'EastAll 327; LateAll 327; WestAll 327; World216 to 327', `and the English ones, without a chapter that is for sale: ${(await lines('en')).sort().join('; ')}`)
 ok((await asked('page')).length === 6 && new Set(await asked('page')).size === 6 && await app.evaluate(() => globalThis.play.most) <= 3, `only the pages of this work were asked for, each once and at most three at a time (${(await asked('page')).length}, ${await app.evaluate(() => globalThis.play.most)} at once)`)
-ok(await page.locator('.found-places [data-testid=ruler]').count() === 6 && await page.locator('.found-places .ruler-here.is-half').count() === 1, 'each has a ruler, and the missing chapter shows on it')
+ok(await page.locator('.found-places [data-testid=ruler]').count() === 6 && await page.locator('.found-places .ruler-here.is-part').count() === 1, 'each has a ruler, and the missing chapter shows on it')
 ok(/^Two sisters carry salt/.test(await words('.found-story p')) && await words('.found-facts') === 'Mira Vale, since 1998. 327 chapters', `the work says what it is about and by whom: ${await words('.found-facts')}`)
 await page.click('.found-story button')
 ok(await page.evaluate(() => { const text = document.querySelector('.found-story p'); return text.scrollHeight <= text.clientHeight + 1 }) && await words('.found-story button') === 'Less', 'the whole story opens')
@@ -142,7 +142,7 @@ ok(new Set(strips.map(({ name }) => name)).size === 1 && new Set(strips.map(({ n
 await shot(page, 'search-3-found')
 
 /* ---------- to a work and back ---------- */
-const many = (await asked('')).length
+const many = (await asked('search')).length + (await asked('page')).length
 await page.focus('[data-testid=found-place]:has-text("West")')
 const down = await page.evaluate(() => { scrollTo(0, 90); return Math.round(scrollY) })
 await page.keyboard.press('Enter')
@@ -153,7 +153,8 @@ await page.waitForSelector('.found-name')
 const back = await page.evaluate(() => ({ y: Math.round(scrollY), focus: document.activeElement?.textContent, strips: document.querySelectorAll('.lean').length }))
 ok(down > 60 && back.y === down && /^West/.test(back.focus) && back.strips === 3, `coming back, the page stands where it was left (${back.y} px, on ${back.focus?.slice(0, 4)})`)
 await nap(500)
-ok((await asked('')).length === many + 1 && await places() !== '', `and nobody is asked again (${(await asked('')).length - many - 1} more questions)`)
+const then = (await asked('search')).length + (await asked('page')).length
+ok(then === many + 1 && await places() !== '', `and no site is asked again (${then - many - 1} more questions)`)
 await page.evaluate(() => scrollTo(0, 0))
 await page.click('[data-testid=found-language]:has-text("English")')
 await page.waitForSelector('#source-manga-title')
@@ -172,6 +173,19 @@ await page.locator('.lean:has-text("Old Salt Road") .lean-words').click()
 ok(await until(() => /Old Salt Road/.test(document.querySelector('#source-manga-title')?.textContent ?? '')), 'one on a single site opens there')
 await page.click('[data-back]')
 ok(await until(() => document.querySelector('.found-name')?.getAttribute('aria-label') === 'Salt Road Tales'), 'and back again the chosen one is still large')
+
+/* ---------- somebody who presses everything twice ---------- */
+const twins = { search: {}, pages: {} }
+for (const title of ['Twin Harbour', 'Twin Lakes']) for (const name of ['North', 'East']) { const item = work(name, title); (twins.search[idOf(name)] ??= []).push(item); twins.pages[item.url] = pageOf(item, chapters([1, 12]), { description: 'Two of a kind.' }) }
+await play(twins)
+await search('twin')
+await settled()
+const large = () => page.evaluate(() => document.querySelector('.found-name')?.getAttribute('aria-label')), [one, other] = [await large(), (await all('.found-also .lean strong'))[0]]
+await page.evaluate(() => scrollTo(0, 0))
+const strip = await page.locator('.found-also .lean-art').first().boundingBox(), at = [strip.x + strip.width / 2, strip.y + 60]
+await page.mouse.click(...at); await nap(90); await page.mouse.click(...at, { clickCount: 2 })
+await nap(900)
+ok(one !== other && await large() === other, `a double click on another work brings it up, and not back again (${one}, then ${await large()})`)
 
 /* ---------- a work that is being read ---------- */
 const moon = { search: {}, pages: {} }
@@ -218,6 +232,16 @@ await page.click('[data-testid=search-again]')
 await settled()
 ok((await asked('search')).sort().join() === [`search ${idOf('Fjord')} salt road`, `search ${idOf('South')} salt road`].sort().join() && await words('#sources-title') === 'On 6 sites', `asked again, only they are asked: ${(await asked('search')).length} questions, ${await words('#sources-title')}`)
 ok(names(await places()).filter((line) => !/^(South|Fjord)/.test(line)).join('\n') === stood, 'and what is here stays where it is')
+// It was found, but the lists of its chapters do not come: they are asked for once more with the next search, and not only a quarter of an hour later.
+await play({ ...saltRoad(), pages: {} })
+await page.reload(); await page.click('[data-testid=topbar-browse]'); await page.waitForSelector('#site-search')
+await search('salt road')
+await settled()
+ok((await lines('ar')).join('; ') === 'NorthNo answer; SouthNo answer' && (await all('[data-testid=found-language]')).join(' | ') === 'Read in Arabic →North | Read in EnglishEast', `without a list the buttons still lead there: ${(await lines('ar')).join('; ')}`)
+await change({ pages: saltRoad().pages })
+await search('salt road')
+await settled()
+ok((await lines('ar')).join('; ') === 'North1 to 78; South1 to 2616 is missing', `and the next search asks for the lists again: ${(await lines('ar')).join('; ')}`)
 await play({ search: { [idOf('Moor')]: 'silent' } })
 await search('nowhere to be found')
 await settled()
@@ -228,10 +252,34 @@ await play({ search: Object.fromEntries(SITES.map(({ id }) => [id, 'silent'])) }
 await search('salt road')
 await settled()
 ok(await words('#sources-title') === 'No site answered' && (await all('[data-testid=found-nothing] button')).join() === 'Try again', `no connection: ${await words('[data-testid=found-nothing]')}`)
+// The app has more sites than this suite: a stroke for each of twenty.
+const room = () => page.evaluate(() => {
+  const row = document.querySelector('.found-asked'), more = Array.from({ length: 20 - row.querySelectorAll('i').length }, () => row.insertBefore(row.querySelector('i').cloneNode(), row.firstChild))
+  const free = document.querySelector('#site-search').closest('form').getBoundingClientRect().left - row.querySelector('i:last-of-type').getBoundingClientRect().right
+  for (const one of more) one.remove()
+  return Math.round(free)
+})
+await size(1094, 620)
+await page.waitForTimeout(400)
+const over = await page.locator('#sources-title').evaluate((title) => title.scrollWidth - title.clientWidth)
+ok(over <= 1 && await room() > 0, `on a small laptop the strokes of twenty sites stand between the heading and the search field (${over} px of the heading under them, ${await room()} px free)`)
+await size(1500, 940)
 await change(saltRoad())
 await page.click('[data-testid=search-again]')
 await settled()
 ok(await words('#sources-title') === 'On 6 sites', 'and Try again finds it once the connection is back')
+await page.locator('.field-clear').click()
+await page.fill('#site-search', 'salt road')
+await page.click('.sites-field svg')
+await settled()
+ok(await words('#sources-title') === 'On 6 sites', 'a press on the magnifier looks for it like Enter')
+await play({ search: Object.fromEntries(SITES.map(({ id }) => [id, 'silent'])) })
+await search('salt road')
+await settled()
+await change(saltRoad())
+await page.evaluate(() => window.dispatchEvent(new Event('online')))
+ok(await until(() => document.querySelector('#sources-title').textContent === 'On 6 sites', null, 4000), `by itself as well, when Windows says that the connection is back: ${await words('#sources-title')}`)
+await settled()
 
 /* ---------- AniList answers after all sites ---------- */
 const lane = work('East', 'Quiet Lane')
@@ -247,6 +295,25 @@ await play({ search: { [idOf('East')]: [pier] }, pages: { [pier.url]: pageOf(pie
 await search('quiet pier')
 await until(() => document.querySelectorAll('.found-line.is-here').length === 1)
 ok(await until(() => document.querySelector('.found-story p')?.textContent === 'A pier nobody leaves.', null, 900), 'and at once, not when something else happens to the page')
+
+/* ---------- a finished work, of which AniList counts the extras as well ---------- */
+const mill = { search: {}, pages: {}, media: media({ title: 'Quiet Mill', description: 'A mill nobody leaves.', staff: [], startYear: 2005, status: 'FINISHED', chapters: 224 }), mediaWait: 400, hold: { pages: [idOf('North'), idOf('East'), idOf('West')] } }
+for (const [name, list] of [['North', chapters([136, 220])], ['East', chapters([1, 220])], ['West', chapters([1, 220])]]) { const item = work(name, 'Quiet Mill'); mill.search[idOf(name)] = [item]; mill.pages[item.url] = pageOf(item, list) }
+await play(mill)
+await page.evaluate(() => { window.said = new Set(); const look = () => { const isIt = document.querySelector('.found-name')?.getAttribute('aria-label') === 'Quiet Mill'; for (const [, count] of (isIt && document.querySelector('.found-facts')?.textContent.matchAll(/(\d+) chapters/g)) || []) window.said.add(count); window.looking = requestAnimationFrame(look) }; look() })
+await search('quiet mill')
+await until(() => /Finished/.test(document.querySelector('.found-facts')?.textContent ?? ''))
+await hold({}); await settled()
+ok((await lines('en')).join('; ') === 'EastAll 220; WestAll 220' && await words('.found-facts') === '2005. Finished, 220 chapters' && (await page.evaluate(() => { cancelAnimationFrame(window.looking); return [...window.said].join() })) === '220', `where the sites agree on the last chapter nobody misses the extras: ${(await lines('en')).join('; ')}; ${await words('.found-facts')}`)
+
+/* ---------- a cover hardly larger than a stamp ---------- */
+const stamp = { search: {}, pages: {}, media: { title: 'Quiet Stamp', description: 'A stamp.', staff: [], startYear: 2005, status: 'RELEASING', chapters: null, coverUrl: 'https://s4.anilist.co/file/front.png' }, mediaWait: 900, hold: { search: [idOf('East')] } }
+for (const [name, cover] of [['North', 'stamp'], ['East', 'cover']]) { const item = work(name, 'Quiet Stamp', { thumbnail: picture(cover) }); stamp.search[idOf(name)] = [item]; stamp.pages[item.url] = pageOf(item, chapters([1, 9])) }
+await play(stamp)
+await page.evaluate(() => { window.books = []; const look = () => { const wide = document.querySelector('.found-name')?.getAttribute('aria-label') === 'Quiet Stamp' && document.querySelector('.closed-book img')?.naturalWidth; if (wide && window.books.at(-1) !== wide) window.books.push(wide); window.looking = requestAnimationFrame(look) }; look() })
+await search('quiet stamp')
+await until(() => window.books.length > 0); await hold({}); await settled(); await nap(900)
+ok(await page.evaluate(() => { cancelAnimationFrame(window.looking); return window.books.join() }) === '110,460', `it gives way to the sharp one of AniList, whichever site answers meanwhile (${await page.evaluate(() => window.books.join(', '))} px wide)`)
 
 /* ---------- nobody knows what it is about ---------- */
 const reef = work('East', 'Quiet Reef')
@@ -269,8 +336,8 @@ await settled()
 const folded = await lines('en')
 ok(await words('#sources-title') === 'On 16 sites' && folded.length === 8 && folded.at(-1) === '5 more sites', `a work on many sites shows the fullest ones, and the others behind one line: ${folded.join('; ')}`)
 ok(await until(() => document.querySelector('.closed-book-cover img')?.naturalWidth === 330), 'where the first site has lost its cover, the next one has it')
-await page.locator('[data-testid=found-more]').click()
-await nap(200)
+await page.locator('[data-testid=found-more]').dblclick()
+await nap(400)
 ok((await lines('en')).length === 12 && await page.evaluate(() => [...document.querySelectorAll('[data-language=en] .found-line')].indexOf(document.activeElement)) === 7, 'a press shows all of them, and the first of these is next')
 await page.keyboard.press('Enter'); await page.waitForSelector('#source-manga-title'); await page.click('[data-back]'); await page.waitForSelector('.found-name')
 ok((await lines('en')).length === 12, 'coming back they are still open')
@@ -281,21 +348,29 @@ await settled()
 
 /* ---------- every window ---------- */
 const long = 'The Unfinished Letters of a Lighthouse Keeper and the Bird That Would Not Leave: Second Winter'
-for (const [wide, high] of [[1600, 1000], [1100, 700], [720, 560], [2560, 1400]]) {
+for (const [wide, high] of [[1600, 1000], [1100, 700], [920, 680], [720, 560], [2560, 1400]]) {
   await size(wide, high)
   const wrong = await page.evaluate(() => {
     const edge = document.documentElement.clientWidth, found = document.documentElement.scrollWidth > edge ? ['the page scrolls sideways'] : [], box = (one) => one.getBoundingClientRect()
     for (const one of document.querySelectorAll('.found-name, .found-go, .found-line, #site-search, .found-story, .found-head h2')) if (box(one).right > edge + 1 || box(one).width < 20) found.push(`${one.className || one.id} ends at ${Math.round(box(one).right)} of ${edge}`)
-    const words = box(document.querySelector('.found-goes')), art = box(document.querySelector('.found-art'))
-    if (Math.abs(words.bottom - art.bottom) > 6) found.push(`the words end at ${Math.round(words.bottom)}, the picture at ${Math.round(art.bottom)}`)
+    const words = box([...document.querySelectorAll('.found-go')].at(-1)), art = box(document.querySelector('.found-art'))
+    if (Math.abs(words.bottom - art.bottom) > 1.5) found.push(`the words end at ${Math.round(words.bottom)}, the picture at ${Math.round(art.bottom)}`)
     return found
   })
   ok(!wrong.length, `${wide} x ${high}: everything has room${wrong.length ? `, but ${wrong.join('; ')}` : ''}`)
   await shot(page, `search-8-${wide}`)
 }
 await size(720, 560)
-const narrow = await page.evaluate(() => { const at = (one) => Math.round(document.querySelector(one).getBoundingClientRect().bottom); return { goes: at('.found-goes'), window: innerHeight, field: Math.round(document.querySelector('.sites-field').getBoundingClientRect().right) } })
+const narrow = await page.evaluate(() => { const at = (one) => Math.round(document.querySelector(one).getBoundingClientRect().bottom); return { goes: at('.found-goes'), window: innerHeight, field: Math.round(document.querySelector('#site-search').form.getBoundingClientRect().right) } })
 ok(narrow.goes < narrow.window - 40, `in the smallest window where to read it is seen without scrolling (${narrow.goes} of ${narrow.window})`)
+// Somebody who reads it has a longer button first, and both do not fit beside each other.
+await play({ ...moon, hold: { search: SITES.map(({ id }) => id) } })
+await search('paper moon')
+await page.waitForSelector('.found-name-bone')
+ok(await page.evaluate(() => { const tops = [...document.querySelectorAll('.found-go-bone')].map((one) => Math.round(one.getBoundingClientRect().top)); return tops.length === 2 && tops[0] === tops[1] }), 'the shapes of the buttons stand beside each other there, as the buttons will')
+await hold({}); await settled()
+const beside = await page.evaluate(() => { const at = (one) => { const { top, bottom } = document.querySelector(one).getBoundingClientRect(); return [Math.round(top), Math.round(bottom)] }; return { story: at('.found-rest')[0], picture: at('.found-art'), window: innerHeight } })
+ok(beside.picture[0] - beside.story <= 1 && beside.picture[1] < beside.window, `the picture begins beside the story, also under a longer button (${JSON.stringify(beside)})`)
 { const item = work('North', 'مصباح الليل الطويل'); await play({ search: { [idOf('North')]: [item] }, pages: { [item.url]: pageOf(item, chapters([1, 5])) } }) }
 await search('مصباح الليل الطويل')
 await settled()
@@ -310,6 +385,19 @@ await settled()
 const set = await page.evaluate(() => { const name = document.querySelector('.found-name'), words = document.querySelector('.found-words').getBoundingClientRect(); return { lines: name.children.length, right: name.getBoundingClientRect().right <= words.right + 1, title: name.title, book: document.querySelector('.closed-book .is-printed') !== null } })
 ok(set.lines === 3 && set.right && set.title === long && set.book, `a very long name takes three lines, says all of itself when it is pointed at, and is printed on the book of a work without a cover (${JSON.stringify(set)})`)
 await shot(page, 'search-9-long')
+
+/* ---------- a contrast theme ---------- */
+const mixed = saltRoad(); mixed.search[idOf('Fjord')] = 'silent'
+await play({ ...mixed, hold: { search: [idOf('Quill')] } })
+await search('salt road')
+await page.waitForSelector('.found-line.is-here .ruler-here')
+await until(() => document.querySelector('.found-asked .is-silent') && document.querySelector('.found-asked .is-waits'))
+await page.emulateMedia({ forcedColors: 'active', colorScheme: 'dark' })
+await nap(500)
+const plain = await page.evaluate(() => { const colour = (one, name = 'backgroundColor') => getComputedStyle(document.querySelector(one))[name]; return { page: colour('body'), has: colour('.found-asked .is-has'), no: colour('.found-asked .is-no'), silent: colour('.found-asked .is-silent'), ruler: colour('.found-line .ruler-here') } })
+ok(new Set([plain.page, plain.has, plain.no, plain.silent]).size === 4 && plain.ruler !== plain.page, `with a contrast theme the strokes and the rulers are seen as well (${JSON.stringify(plain)})`)
+await page.emulateMedia({ forcedColors: 'none', colorScheme: null })
+await hold({}); await settled()
 
 /* ---------- a slow PC, and nobody who may be asked ---------- */
 await page.evaluate(() => document.documentElement.setAttribute('data-light', ''))

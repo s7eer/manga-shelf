@@ -1,4 +1,5 @@
 import type { OpenBookPages } from './open-book'
+import type { OpenedApi } from './opened'
 import type { TranslatePrefs } from './translate-prefs'
 import type { ScreenHeight } from './upscale-size'
 import type { TranslationSample, ChapterTranslation, TranslateReply, TranslateRequest, TranslationKey, TranslatorId, TranslatorStatus } from './translate'
@@ -18,6 +19,7 @@ import type { TextMenu } from './text-menu'
 import type { WorkView } from './work-view'
 import type { NovelArrival, NovelRef, NovelText, NovelTranslateReply, NovelTranslateRequest, NovelTranslation } from './novel'
 import type { KnownName } from './translate'
+import type { TranslationFileApi } from './translation-file'
 import type {
   DownloadChapter,
   DownloadFolder,
@@ -544,7 +546,7 @@ export interface EnhanceCacheStats {
   capBytes: number
 }
 
-export interface MangaShelfApi extends SourceApi, SiteApi, CalendarApi, FeedApi, BackupApi {
+export interface MangaShelfApi extends SourceApi, SiteApi, CalendarApi, FeedApi, BackupApi, TranslationFileApi, OpenedApi {
   /** One picker for all; the purpose only changes what stands above it. */
   pickFolder(purpose?: 'edition' | 'backups' | 'moved'): Promise<string | null>
   /** editions: configured edition folders to include in this scan (read-only). novel: the work is one already, so only books are looked for. */

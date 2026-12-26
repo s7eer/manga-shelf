@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore, type FormEvent } from 'react'
 import type { KnownName } from '../../../shared/translate'
 import { presentError } from '../../../shared/errors'
 import { fold } from '../novel/search'
 import { hasBackend } from '../state/library'
 import { translationStore } from '../translate/store'
+import { arabicMarks } from '../translation-files/arabic-marks'
 import { Icon } from './icons'
 
 /** A long novel has hundreds of names. More than this at once say nothing: a few letters find one sooner. */
@@ -25,12 +26,14 @@ export function NamesBook({ work }: { work: string }) {
     return (names ?? []).filter(({ name, arabic }) => !wanted || fold(name).includes(wanted) || fold(arabic).includes(wanted))
   }, [names, query])
 
+  // A translation out of a file brings names, and one that is taken out takes them along.
+  const version = useSyncExternalStore(arabicMarks.subscribe, arabicMarks.version)
   useEffect(() => {
     if (!hasBackend()) return
     let gone = false
     void window.mangaShelf.getWorkNames(work).then((list) => { if (!gone) setNames(list) }).catch(() => {})
     return () => { gone = true }
-  }, [work])
+  }, [work, version])
 
   const save = useCallback(async (name: string, arabic: string | null): Promise<boolean> => {
     setError('')

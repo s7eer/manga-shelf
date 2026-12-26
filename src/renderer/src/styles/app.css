@@ -202,9 +202,11 @@ img { display: block; }
   gap: var(--s2);
   pointer-events: none;
 }
-/* Above the lasting ones, whose buttons they would cover. Over a page that is being read above the reader's own controls, too. */
-.shell:has(> .app-notices) .notices { inset-block-end: calc(var(--notices, 0px) + 18px + var(--s2)); }
-.shell:has(#reader, #source-reader, #novel) .notices { inset-block-end: max(90px, calc(var(--notices, 0px) + 18px + var(--s2))); }
+/* Above the lasting ones, whose buttons they would cover. Over a page that is being read all of them stand above the bar of the reader. */
+.shell { --foot: 18px; }
+.shell:has(#reader, #source-reader, #novel) { --foot: 90px; }
+.shell .notices { inset-block-end: var(--foot); }
+.shell:has(> .app-notices) .notices { inset-block-end: calc(var(--notices, 0px) + var(--foot) + var(--s2)); }
 .notice {
   margin: 0;
   max-width: min(420px, calc(100vw - 36px));
@@ -265,7 +267,7 @@ img { display: block; }
 .app-notices {
   position: fixed;
   left: 50%;
-  bottom: 18px;
+  bottom: var(--foot);
   transform: translateX(-50%);
   z-index: 20;
   width: min(92vw, 680px);

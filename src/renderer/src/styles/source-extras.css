@@ -244,6 +244,8 @@
   border-block-end: 1px solid var(--line);
 }
 .dl-group-title { display: grid; gap: 2px; min-width: 0; }
+/* A line that is cut at its end needs room for the tails of its letters, or they are cut as well. */
+.dl-group-title strong, .dl-job-title { padding-block-end: .3em; margin-block-end: -.3em; }
 .dl-group-title strong {
   overflow: hidden;
   text-align: left;

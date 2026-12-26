@@ -112,6 +112,7 @@ function AddSiteForm({ moving, known, onClose, onAdded }: { moving: SiteInfo | n
             <input type="text" maxLength={60} dir="auto" value={name} data-testid="site-name" onChange={(event) => setName(event.target.value)} />
           </label>
         )}
+        {result.partly && <p className="site-quality" data-testid="site-partly">Some of its chapters did not open.</p>}
         {error && <p className="dialog-error" role="alert">{error}</p>}
         <div className="site-actions">
           <button type="button" className="button" data-testid="site-accept" onClick={() => void accept()}>{moving ? 'Use this address' : 'Add site'}</button>

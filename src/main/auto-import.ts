@@ -1,6 +1,7 @@
 import { promises as fsp } from 'node:fs'
 import { basename, join, resolve } from 'node:path'
 import { isBareNumber, isBox, isPlaceName } from '../shared/chapter-groups'
+import { namesItsWork, readChapterName } from '../shared/chapter-name'
 import type { ScanResult } from '../shared/types'
 import { SKIPPED_FOLDER } from './chapter-folder'
 import { drives } from './drives'
@@ -33,6 +34,11 @@ const ITSELF = '.'
 const isPlace = (name: string): boolean => isPlaceName(name) || isBareNumber(name)
 /** Are these the volumes and chapters of one work, and no works? One number alone can be the title of one. */
 const arePlaces = (names: readonly string[]): boolean => names.every(isPlace) && names.filter(isBareNumber).length !== 1
+/** Each folder comes in by itself. One that is a single chapter keeps its whole name, or every chapter of Berserk would be a work called so. */
+function underItsName(scan: ScanResult): ScanResult {
+  const name = basename(scan.rootPath)
+  return scan.chapters.length === 1 && scan.chapters[0].absolutePath === scan.rootPath && namesItsWork(readChapterName(name)) ? { ...scan, folderName: name } : scan
+}
 /** Of a folder that is left out so many inside it are asked whether something came into them. */
 const FOLDERS_ASKED = 12
 const lastChanges = async (folders: readonly string[]): Promise<string> =>
@@ -153,7 +159,7 @@ export class AutoImporter {
           if (last && last.changed === await lastChanges(last.folders)) continue
           const inside = (await fsp.readdir(path)).sort().join('|')
           if (this.own.get(key) === inside) continue
-          const all = [await this.options.scan(path)].flat().filter((scan) => scan.chapters.length && (!isWork || isOneByName(scan)))
+          const all = [await this.options.scan(path)].flat().filter((scan) => scan.chapters.length && (!isWork || isOneByName(scan))).map(underItsName)
           if (all.length) this.nothingIn.delete(key)
           else this.nothingIn.set(key, { filled, at: Date.now() })
           const found = await this.notOwn(all)

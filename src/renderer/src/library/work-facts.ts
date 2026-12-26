@@ -3,6 +3,7 @@ import { apart } from '../../../shared/apart'
 import { kindOf, type WorkKind } from '../../../shared/kinds'
 import { newCount } from '../../../shared/news'
 import { nextUp, partRead } from '../../../shared/next-up'
+import { isOnlyOpened } from '../../../shared/opened'
 import type { Library, Series } from '../../../shared/types'
 import { chapterPageCount } from '../../../shared/variants'
 import { chapterRangeLabel, isVolumeFile, seriesVolumes, type Volume } from '../../../shared/volumes'
@@ -53,8 +54,12 @@ export function partName(series: Series, volume: Volume): { short: string; long:
   return { short: long.replace(/^Chapters? /, ''), long }
 }
 
-/** "Volume 3" beside a chapter's name. Null for a webtoon: "Chapters 11–20" next to "Chapter 12" would say nothing. */
+/**
+ * "Volume 3" beside a chapter's name. Null for a webtoon: "Chapters 11–20" next to "Chapter 12" would say nothing. Null too for
+ * files that are only open: of ten chapters out of the middle nobody knows the volume.
+ */
 export const volumeWords = (series: Series, volume: Volume | undefined): string | null => {
+  if (isOnlyOpened(series) && lastingOf(series).known === null) return null
   const { long } = volume ? partName(series, volume) : { long: '' }
   return long.startsWith('Volume') ? long : null
 }

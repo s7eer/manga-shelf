@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { nameMatches } from '../../../shared/auto-lookup'
 import type { AniListMedia, AniListMetadata } from '../../../shared/anilist'
+import { isWithin } from '../../../shared/last-read'
 import type { Series } from '../../../shared/types'
 import { lookupNumbers, lookupTitle } from '../../../shared/web-series'
 import { namesOf } from '../library/work-facts'
@@ -158,8 +159,7 @@ export function useMissingArt(works: readonly Series[]): void {
     let gone = false
     const timer = window.setTimeout(async () => {
       const bare = latest.current.filter((series) => !series.anilist?.more && !bannerOf(series))
-      const now = Date.now()
-      const unasked = bare.filter((series) => !series.anilist && !(now - (known().works[series.id]?.at ?? 0) < WEEK))
+      const unasked = bare.filter((series) => !series.anilist && !isWithin(known().works[series.id]?.at ?? 0, WEEK))
       const linked = bare.filter((series) => series.anilist)
       if ((!linked.length && !unasked.length) || (await window.mangaShelf.getSettings().catch(() => null))?.autoLookupOnline === false) return
       if (linked.length) {

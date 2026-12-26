@@ -10,6 +10,9 @@ const isAhead = (time: number, now: number): boolean => time > now + AHEAD_MS
 /** This time, or 0 when it lies ahead and so says nothing. */
 export const believable = (time: number, now = Date.now()): number => (isAhead(time, now) ? 0 : time)
 
+/** Was it less than `ms` ago? A time that lies ahead is not, or what was noted then would count as fresh until that day comes. */
+export const isWithin = (time: number, ms: number, now = Date.now()): boolean => believable(time, now) === time && now - time < ms
+
 /**
  * Orders by the time something was read, the last first. A time that lies ahead comes behind the others until the work is
  * read again, or it would stay in front for years. When all of them lie ahead it is the clock that is wrong now, and they

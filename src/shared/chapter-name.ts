@@ -259,3 +259,5 @@ export function calledNumber(chapter: Pick<Chapter, 'kind' | 'file' | 'label' | 
 
 /** "Volume 3", "Berserk v03 (Digital)": a whole volume in one file. */
 export const isWholeVolume = (name: ChapterName): boolean => name.volume !== null && name.number === null && !name.special
+/** Does it say of what it is a chapter or a volume: "Berserk - Chapter 5", not "Chapter 5" and not "Look Back"? */
+export const namesItsWork = (name: ChapterName): boolean => !!name.title && (name.said || isWholeVolume(name))

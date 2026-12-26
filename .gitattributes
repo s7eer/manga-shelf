@@ -1,0 +1,6 @@
+# Every file stays as it is stored, whatever line endings Git is set to make.
+* -text
+
+# Not code of the project: left out of the language bar on GitHub, and the list is folded in a pull request.
+src/main/data/blocked-titles.json linguist-generated
+tests/fixtures/** linguist-vendored

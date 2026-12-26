@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { readCards } from '../src/main/sources/cards'
 import { mostReadOn, partUnder } from '../src/main/sources/list-pages'
 import { readPageData } from '../src/main/sources/page-data'
+import { worksInMap } from '../src/main/sources/site-map'
 import { findWorks } from '../src/main/sources/structure'
 
 const LIST = 'https://some-site.com/manga/'
@@ -13,6 +14,16 @@ const readList = (html: string): void => {
 const took = (work: () => void): number => { const start = process.cpuUsage(); work(); const { user, system } = process.cpuUsage(start); return (user + system) / 1000 }
 const QUICK = 1500
 const many = (count: number, piece: (index: number) => string): string => Array.from({ length: count }, (_, index) => piece(index)).join('')
+
+describe('a broken map is read quickly', () => {
+  it.each<[string, string]>([
+    ['an address that is nothing but blanks', `<urlset><url><loc>${' '.repeat(6_000)}<x></url></urlset>`],
+    ['a picture that is nothing but blanks', `<urlset><url><loc>https://some-site.com/manga/a/</loc><image:loc>${'\n'.repeat(6_000)}<x></url></urlset>`],
+    ['entries that are never closed', '<url><loc>https://some-site.com/manga/a/'.repeat(60_000)]
+  ])('%s', (_name, xml) => {
+    expect(took(() => worksInMap(xml, 'https://some-site.com/manga-sitemap.xml', 'manga/*'))).toBeLessThan(QUICK)
+  })
+})
 
 describe('a broken list is read quickly', () => {
   it.each<[string, string]>([

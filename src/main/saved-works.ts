@@ -39,7 +39,7 @@ export async function withWorks(saved: SavedChapters, chapters: DownloadChapter[
 export async function isSavedHere(saved: SavedChapters, path: string, downloads: string | undefined, hasWork: (workUrl: string) => boolean): Promise<boolean> {
   if (saved.of(path)) return true
   const note = await readNote(path)
-  if (!note || !((downloads && isPathInside(downloads, path)) || hasWork(note.workUrl))) return false
+  if (!note || !((downloads && isPathInside(downloads, path)) || hasWork(saved.today(note.sourceId, note.workUrl)))) return false
   return !!(await saved.learn(path))
 }
 

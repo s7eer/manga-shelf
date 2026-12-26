@@ -1,6 +1,6 @@
 /* Home before the first work is there. */
 .hero { position: relative; overflow: hidden; display: flex; align-items: stretch; min-height: 306px; border: 1px solid var(--edge); border-radius: var(--r-frame); background: var(--panel); }
-.hero-content { padding: clamp(22px, 3.9vw, 46px); width: min(100%, 540px); align-self: center; }
+.hero-content { padding: clamp(22px, 3.9vw, 46px); width: min(100%, 720px); align-self: center; }
 .hero h1 { font: 400 var(--t-title)/1 var(--display); letter-spacing: -.012em; margin-block: var(--s3) var(--s3); text-wrap: balance; }
 .accent { color: inherit; }
 .hero-details { color: var(--soft); font-size: var(--t-plate); }

@@ -53,7 +53,7 @@ export function WhereElse({ url, places: { places, alike, silent, state, asks, l
   return (
     <section className="site-work-places" aria-labelledby="site-work-places-title" data-testid={isAsked ? 'change-site' : 'other-sites-list'}>
       <h2 id="site-work-places-title" tabIndex={-1}>{isAsked ? 'Where do you want to read it?' : none && !silent.length ? 'Nowhere else' : 'Where else it is'}</h2>
-      <p className="sr-only" role="status">{state === 'waiting' ? '' : state === 'done' ? (others ? `Also on ${others} ${others === 1 ? 'site' : 'sites'}` : 'None of your other sites has it') : 'Looking on your other sites'}</p>
+      <p className="sr-only" role="status">{state === 'waiting' ? '' : state === 'done' ? (others ? `Also on ${others} ${others === 1 ? 'site' : 'sites'}` : silent.length ? 'None of those that answered has it' : 'None of your other sites has it') : 'Looking on your other sites'}</p>
       {isUnknown && !none && <div className={`site-line${isSilent ? ' is-silent' : ''}`} aria-current="true"><b><bdi>{unknown.name}</bdi><small>{spokenLanguage(unknown.language)}</small></b>{isSilent ? <span /> : <span className="bone" />}<em /></div>}
       {(!none || isSilent) && lines.map((place) => (
         <Line key={place.url} place={place} name={shortName(sourceName(sources, place.sourceId))} last={last} at={at} isOwn={place.url === url} isRead={place.url === readOn} wasRead={place.url === before} isSilent={isSilent && place.url === url} isBusy={busy === place.url} onChoose={onChoose} />

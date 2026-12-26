@@ -35,8 +35,8 @@ export interface ReaderChrome {
  * When the reader's controls show. They leave as soon as a page is turned or a
  * strip is scrolled down, and come back when it is scrolled up, when the mouse
  * nears the top or bottom edge, on a click in the middle of the page, or with the
- * keyboard (Tab, through :focus-visible in CSS). A panel that is open, and errors,
- * keep them on screen.
+ * keyboard (Tab, through :focus-visible in CSS). A panel that is open, and what is
+ * `pinned` (an error, a question about translating), keep them on screen.
  */
 export function useReaderChrome(pinned: boolean): ReaderChrome {
   const [quiet, setQuiet] = useState(false)
@@ -47,6 +47,8 @@ export function useReaderChrome(pinned: boolean): ReaderChrome {
   state.current = { quiet, panel }
   /** Scrolled in one direction since it last changed. */
   const way = useRef(0)
+  // What is asked about translating stands where the options are: they make room for it.
+  useEffect(() => { if (pinned) setPanel((open) => (open === 'view' ? null : open)) }, [pinned])
 
   useEffect(() => {
     const onMove = (event: PointerEvent) => {

@@ -60,9 +60,7 @@ describe('asking whether a drive is there', () => {
     const drives = new Drives(look)
     await drives.isThere('F:\\Manga')
     const slow = drives.isThere('Z:\\Manga')
-    const start = Date.now()
-    expect(await drives.isThere('F:\\Downloads')).toBe(true)
-    expect(Date.now() - start).toBeLessThan(100)
+    expect(await Promise.race([slow, drives.isThere('F:\\Downloads')])).toBe(true)
     expect(await slow).toBe(false)
   })
 

@@ -15,6 +15,7 @@ const hostOf = (address: string): string => { try { return new URL(address).host
 
 export function SiteTrouble({ site, trouble: { message, shut, movedTo }, onAgain, onMove }: Props) {
   const name = shortName(site.name)
+  if (site.closed) return <div className="source-state" role="alert" data-testid="site-silent"><p className="source-state-title"><bdi>{name}</bdi> has closed</p></div>
   return movedTo ? (
     <div className="source-state" role="alert" data-testid="site-moved">
       <p className="source-state-title"><bdi>{name}</bdi> has moved</p>

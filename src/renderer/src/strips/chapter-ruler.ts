@@ -197,11 +197,11 @@ export function marksOf(chapters: readonly RulerChapter[], wide: number, place: 
   // An extra or a notice has no number: it is not what a work ends with.
   const isNumbered = ({ name }: RulerChapter): boolean => /^\d/.test(name), numbered = chapters.findLast(isNumbered)
   const marks: Mark[] = [], at = (index: number): number => index / total * wide, last = (numbered ?? chapters[total - 1]).name
-  /** It stands beside the place already. */
-  let isLastSaid = false
+  /** Numbers the words at the place say already. */
+  let said: string[] = []
   const boxOf = ({ at: x, text, side }: Mark): [number, number] => { const long = text.length * LETTER; return side === 'from' ? [x, x + long] : [x - long, x] }
   const put = (mark: Mark): boolean => {
-    if (!mark.isPlace && ((isLastSaid && mark.text === last) || (!numbered && !volumes?.length))) return false
+    if (!mark.isPlace && (said.includes(mark.text) || (!numbered && !volumes?.length))) return false
     const [from, to] = boxOf(mark)
     if (from < -1 || to > wide + 1 || marks.some((other) => { const [left, right] = boxOf(other); return from < right + APART && to > left - APART })) return false
     marks.push(mark)
@@ -213,7 +213,7 @@ export function marksOf(chapters: readonly RulerChapter[], wide: number, place: 
     const before: Mark = { at: x - BESIDE, text, side: 'to', isPlace: true }, behind: Mark = { at: x + BESIDE, text, side: 'from', isPlace: true }
     // On the side of the chapter, or on the other one where there is no room.
     const [one, other] = (place.inside ?? 1) < 0.5 ? [behind, before] : [before, behind]
-    isLastSaid = (put(one) || put(other)) && !!withLast
+    if (put(one) || put(other)) said = [own.name, ...(withLast ? [last] : [])]
   }
   const first: Mark = { at: volumes?.length ? at(volumes[0].from) : 0, text: volumes?.length ? (/^\d/.test(volumes[0].name) ? `${volumes[0].isPart ? 'Chapter' : 'Volume'} ${volumes[0].name}` : volumes[0].name) : chapters[0].name, side: 'from' }
   put(first)

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { TranslatorId, TranslatorState, TranslatorStatus } from '../../../shared/translate'
 import { hasBackend } from '../state/library'
 import { isWantedAnyway, wantAnyway } from './already-arabic'
@@ -6,6 +6,8 @@ import type { PageReader } from './page-image'
 import { translationStore } from './store'
 
 export interface TranslationControls {
+  /** It is Arabic as it is, as far as anybody can tell. */
+  already: boolean
   /** Every page has its translation. */
   complete: boolean
   /** Some pages have one, and translations are being shown. */
@@ -54,15 +56,25 @@ export function useTranslation(reader: PageReader | null, work: string, chapterN
   // A page whose file cannot be read has none, and T still shows the original of the others.
   const complete = pageCount > 0 && donePages + chapter.unread.length >= pageCount
 
-  const start = useCallback(async () => {
+  /** Somebody wanted the chapter made again, and has to sign in first. */
+  const wantsAgain = useRef(false)
+  /** Counts starts and stops: one that was stopped before the program had answered never begins. */
+  const turn = useRef(0)
+  const start = useCallback(async (afresh = false) => {
     if (!reader || !hasBackend()) return
+    const mine = ++turn.current
     if (translationStore.busyElsewhere(reader.sourceUrl)) { setOpen('busy'); return }
     translationStore.clearFailure(reader.sourceUrl)
     setOpen('working')
     const now = await window.mangaShelf.getTranslatorStatus()
       .catch((): TranslatorStatus => ({ chosen: 'claude', states: { claude: 'not-installed', chatgpt: 'not-installed' } }))
     setStatus(now)
-    if (now.states[now.chosen] !== 'ready') { setOpen('setup'); return }
+    if (mine !== turn.current) return
+    const ready = now.states[now.chosen] === 'ready'
+    wantsAgain.current = afresh && !ready
+    if (!ready) { setOpen('setup'); return }
+    // What is there stays until a new one can be made: it may be a friend's.
+    if (afresh) await translationStore.forget(reader, work)
     translationStore.show(true)
     await translationStore.translate(reader, { work, chapter: chapterName }, currentPage, now.chosen)
     setOpen((note) => (note === 'working' ? null : note))
@@ -80,17 +92,17 @@ export function useTranslation(reader: PageReader | null, work: string, chapterN
   const failure = chapter.working ? null : chapter.failure
   const needsSetup = failure?.reason === 'signed-out' || failure?.reason === 'not-installed'
   return {
-    complete, visible: shown && donePages > 0, working: chapter.working, donePages, pageCount,
+    already, complete, visible: shown && donePages > 0, working: chapter.working, donePages, pageCount,
     note: open === 'setup' || open === 'already' || open === 'busy' ? open : needsSetup ? 'setup' : failure ? 'failed' : open === 'working' ? 'working' : null,
     message: failure?.message ?? '',
     limited: failure?.reason === 'limit',
     // Signed out in the middle of a chapter: what the failure says is newer than the check before it.
     status: status && needsSetup ? { ...status, states: { ...status.states, [status.chosen]: failure!.reason as TranslatorState } } : status,
     press,
-    stop: useCallback(() => { translationStore.stop(); setOpen(null) }, []),
-    again: useCallback(() => { if (reader) void translationStore.forget(reader, work).then(start) }, [reader, work, start]),
+    stop: useCallback(() => { turn.current++; translationStore.stop(); setOpen(null) }, []),
+    again: useCallback(() => { void start(true) }, [start]),
     anyway: useCallback(() => { wantAnyway(work); void start() }, [work, start]),
-    recheck: useCallback(() => { void start() }, [start]),
+    recheck: useCallback(() => { void start(wantsAgain.current) }, [start]),
     // Only the choice changes; nothing is sent until the reader asks for it.
     choose: useCallback((id: TranslatorId) => {
       void window.mangaShelf.chooseTranslator(id).then(() => {

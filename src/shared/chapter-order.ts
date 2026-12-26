@@ -22,9 +22,11 @@ export interface OrderedChapter<T extends Listed = SourceChapter> {
 export const latinDigits = (text: string): string =>
   text.replace(/[٠-٩]/g, (digit) => String(digit.charCodeAt(0) - 0x660)).replace(/[۰-۹]/g, (digit) => String(digit.charCodeAt(0) - 0x6f0))
 
+/** A group in brackets: "[Group B]". "(Part 2)" and "(2)" are a part of the chapter, and stay. */
+const IN_BRACKETS = /[[(](?!\s*(?:(?:part|pt\.?|(?:ال)?جزء)\s*)?\d{1,2}\s*[\])])[^\])]*[\])]/g
 /** The words of a title without groups in brackets, signs and case. */
 export const wordsOf = (title: string): string =>
-  latinDigits(title).toLowerCase().replace(/[[(][^\])]*[\])]/g, ' ').replace(/[^\p{L}\p{N}.]+/gu, ' ').trim()
+  latinDigits(title).toLowerCase().replace(IN_BRACKETS, ' ').replace(/[^\p{L}\p{N}.]+/gu, ' ').trim()
 
 const NAMED_SEASONS: Record<string, number> = { الأول: 1, الاول: 1, الثاني: 2, الثالث: 3, الرابع: 4, الخامس: 5 }
 
@@ -52,9 +54,14 @@ function isNewestFirst(chapters: readonly Listed[]): boolean {
   return down >= up
 }
 
+/** "Volume 3" is 3, and "Book 1: Volume 13" comes after "Book 1: Volume 9" and before "Book 2: Volume 1". */
+function volumeOf({ volume }: Pick<Listed, 'volume'>): number | null {
+  const [first, second = 0] = [...latinDigits(volume ?? '').matchAll(/\d+/g)].map(([digits]) => Number(digits))
+  return first === undefined ? null : first + Math.min(second, 999) / 1000
+}
+
 /** The season of every chapter, or null when the numbers do not start anew. A novel can count anew in every volume its site names. */
-export function seasonsOf(chronological: readonly Pick<Listed, 'title' | 'number' | 'volume'>[], novel: boolean): number[] | null {
-  const volumeOf = ({ volume }: Pick<Listed, 'volume'>): number | null => { const digits = novel && volume && /\d+/.exec(latinDigits(volume)); return digits ? Number(digits[0]) : null }
+export function seasonsOf(chronological: readonly Pick<Listed, 'title' | 'number' | 'volume'>[]): number[] | null {
   const said = chronological.map((chapter) => seasonOf(chapter.title) ?? volumeOf(chapter))
   const named = said.filter((season): season is number => season !== null)
   if (!named.length) return null
@@ -81,10 +88,13 @@ export interface OrderOptions {
   novel?: boolean
 }
 
+/** The numbers of a list start anew, in every season or in every volume. */
+export const countsAnew = (listed: readonly Listed[]): boolean => seasonsOf(isNewestFirst(listed) ? [...listed].reverse() : listed) !== null
+
 /** Oldest first. A number listed twice with the same words (two uploads) counts once. */
 export function orderChapters<T extends Listed>(listed: readonly T[], { known, reserved = [], novel = false }: OrderOptions = {}): OrderedChapter<T>[] {
   const chronological = isNewestFirst(listed) ? [...listed].reverse() : [...listed]
-  const seasons = seasonsOf(chronological, novel)
+  const seasons = seasonsOf(chronological)
   const seen = new Set<string>()
   let anchor = Number.NEGATIVE_INFINITY
   const rows = chronological.flatMap((chapter, index) => {

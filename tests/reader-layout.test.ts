@@ -6,7 +6,8 @@ interface Layout extends Size { boxes: (Size & { kind: string; page?: number })[
 vi.stubGlobal('window', { devicePixelRatio: 1 })
 // By names the type checker does not follow: the window's code is checked with the window's own settings.
 const layout = '../src/renderer/src/reader/layout', dots = '../src/renderer/src/pdf/dots'
-const { boxStyle, computeLayout, downwardBox, inDots, wholeDots } = await import(layout) as {
+const { boxStyle, composeHalf, computeLayout, downwardBox, inDots, wholeDots } = await import(layout) as {
+  composeHalf(layout: Layout, side: 'left' | 'right', size: Size, printed: { canvasFor(page: number): unknown }): unknown
   boxStyle(box: Size, dots?: number): Size
   computeLayout(input: { step: { pages: number[]; end: boolean }; sizeOf(page: number): Size | undefined; available: Size & { dots?: number }; fit: string; zoom: number; direction: string }): Layout
   downwardBox(size: Size, available: Size & { dots?: number }, view: { strip: boolean; stripWidth: number; fit: string; zoom: number }): Size
@@ -49,6 +50,19 @@ describe('boxes', () => {
     for (let index = 0; index < 400; index++) top += downwardBox({ width: 800, height: 1280 + index }, { width: 1500, height: 900, dots: 1.75 }, view).height
     expect(Math.abs(top * 1.75 - Math.round(top * 1.75))).toBeLessThan(1e-6)
   })
+})
+
+it('a turning leaf leaves out a page whose picture did not come, and the turn goes on', () => {
+  class HTMLImageElement { constructor(readonly naturalWidth: number, readonly complete = true, readonly width = 640) {} }
+  const drawn: HTMLImageElement[] = []
+  const paint = { scale() {}, fillRect() {}, drawImage(source: HTMLImageElement) { if (!source.naturalWidth) throw new Error('The HTMLImageElement provided is in the broken state.'); drawn.push(source) } }
+  vi.stubGlobal('HTMLImageElement', HTMLImageElement)
+  vi.stubGlobal('getComputedStyle', () => ({ getPropertyValue: () => '' }))
+  vi.stubGlobal('document', { createElement: () => ({ getContext: () => paint }) })
+  const [here, broken, coming] = [new HTMLImageElement(1115), new HTMLImageElement(0), new HTMLImageElement(0, false)]
+  const spread = { boxes: [{ kind: 'page', page: 1, ...page }, { kind: 'page', page: 2, ...page }], width: 2 * page.width, height: page.height }
+  for (const other of [broken, coming]) for (const side of ['left', 'right'] as const) composeHalf(spread, side, page, { canvasFor: (number) => (number === 1 ? here : other) })
+  expect(drawn).toEqual([here, here])
 })
 
 it('the pieces of a long page follow each other row by row', () => {

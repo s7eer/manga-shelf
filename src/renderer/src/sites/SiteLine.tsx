@@ -36,6 +36,7 @@ export const SiteLine = memo(function SiteLine({ name, language, state, stock, l
       <em>{words}{missing && <small>{missing}</small>}</em>
     </>
   )
+  // A double click on "4 more sites" ends on the line that came in its place.
   if (!onOpen) return <div className={`found-line is-${state}`} data-testid={testId}>{inside}</div>
-  return <button type="button" className={`found-line is-${state}`} data-testid={testId} data-focus-key={focusKey} aria-label={label} onClick={onOpen}>{inside}</button>
+  return <button type="button" className={`found-line is-${state}`} data-testid={testId} data-focus-key={focusKey} aria-label={label} onClick={({ detail }) => { if (detail < 2) onOpen() }}>{inside}</button>
 })

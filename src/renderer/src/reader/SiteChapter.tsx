@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, type ReactNode } from 'react'
 import type { SourceId } from '../../../shared/sources'
 import type { PageSize } from '../pdf/renderer'
+import { triedAgain } from '../state/site-moves'
 import { TranslatedLayer } from '../translate/TranslatedLayer'
 import { translationStore } from '../translate/store'
 import type { StripSlot } from './ChapterStrip'
@@ -64,7 +65,7 @@ export function SiteChapter({ slot, sourceId, work, label, elsewhere, onSizes, p
   }, [images, first, from, to, until, prefetch])
 
   return (
-    <StripChapterFrame slot={slot} label={label} error={error} onRetry={retry} elsewhere={elsewhere}>
+    <StripChapterFrame slot={slot} label={label} error={error} onRetry={() => { triedAgain(); retry() }} elsewhere={elsewhere}>
       {(page) => images && reader && (
         <>
           {picture(chapterUrl, page, images[page - 1], learn)}

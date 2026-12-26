@@ -10,6 +10,7 @@
 import { promises as fsp } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import { isSourceId, type SavedChapter, type SourceId } from '../shared/sources'
+import { movedUrl } from '../shared/site-moves'
 import { isPageName, sortPageNames } from '../shared/scan-rules'
 import { drives, type Drives } from './drives'
 import { isBlankFile } from './flushed'
@@ -120,6 +121,8 @@ export class SavedChapters {
   private open: OpenChapter[] = []
   /** Picture address → file, for the chapters in `open`. */
   private readonly pictures = new Map<string, string>()
+  /** Where a page of a site is now: the note in a folder has the address of the day its chapter was saved (SiteManager.today). */
+  today = (_sourceId: SourceId, url: string): string => url
 
   constructor(directory: string, private readonly places: Pick<Drives, 'isThere'> = drives) {
     this.kept = new KeptFile(join(directory, 'saved-chapters.json'), (raw) => readSavedList(raw) !== null)
@@ -286,7 +289,7 @@ export class SavedChapters {
     const note = await readNote(folder)
     if (!note) return null
     // After a move to another site the note still has the former address, and the library the one of today.
-    const { sourceId, workUrl, chapterUrl } = this.vouched.get(folder.toLowerCase()) ?? note
+    const { sourceId, workUrl, chapterUrl } = this.vouched.get(folder.toLowerCase()) ?? { sourceId: note.sourceId, workUrl: this.today(note.sourceId, note.workUrl), chapterUrl: this.today(note.sourceId, note.chapterUrl) }
     const first = this.entries.get(chapterUrl) ?? [...this.entries.values()].find((entry) => entry.noted === note.chapterUrl)
     if (first?.folder && await this.places.isThere(first.folder) && (await fsp.stat(first.folder).catch(() => null))?.isDirectory()) return first
     const entry = { sourceId, workUrl, chapterUrl, folder, ...(chapterUrl !== note.chapterUrl ? { noted: note.chapterUrl } : {}) }
@@ -436,14 +439,15 @@ export class SavedChapters {
   }
 
   /** The site has another address now: its chapters go along. */
-  move(sourceId: string, baseUrl: string): void {
-    const origin = new URL(baseUrl).origin
-    const moved = (url: string): string => { const at = new URL(url); return `${origin}${at.pathname}${at.search}` }
-    const mine = [...this.entries.values()].filter((entry) => entry.sourceId === sourceId)
-    for (const entry of mine) {
-      this.entries.delete(entry.chapterUrl)
-      this.put({ ...entry, workUrl: moved(entry.workUrl), chapterUrl: moved(entry.chapterUrl) })
+  move(sourceId: string, baseUrl: string, former?: readonly string[]): void {
+    let isChanged = false
+    for (const entry of [...this.entries.values()]) {
+      const chapterUrl = movedUrl(entry.chapterUrl, baseUrl, former)
+      // Saved from both addresses, the one from the new address is the one that is read.
+      if (entry.sourceId !== sourceId || chapterUrl === entry.chapterUrl || this.entries.has(chapterUrl)) continue
+      this.rename(entry, { sourceId: entry.sourceId, url: movedUrl(entry.workUrl, baseUrl, former) }, chapterUrl)
+      isChanged = true
     }
-    if (mine.length) this.save()
+    if (isChanged) this.save()
   }
 }

@@ -5,7 +5,6 @@ export type SettingsSection = 'translation' | 'reading' | 'library' | 'upscaling
 
 /** What a list says of a work: with it the page of the work stands before its site has answered. */
 export type ListedWork = Pick<SourceMangaSummary, 'title' | 'thumbnail' | 'kind'>
-export const listedOf = ({ title, thumbnail, kind }: ListedWork): ListedWork => ({ title, thumbnail, kind })
 
 export type Route =
   | { name: 'library' }

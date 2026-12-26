@@ -655,6 +655,23 @@ if (!only || only === 27) {
   ok(notes === 'خلّ الأسماء كما هي قبل الإغلاق', `what was typed right before closing is kept ("${notes ?? ''}")`)
 }
 
+/* 28) Nobody has files on the first day: the empty Home leads to Sites as well. */
+if (!only || only === 28) {
+  const { app, page } = await start('no-files', { size: [1093, 535] })
+  await page.waitForSelector('.hero-actions')
+  const buttons = await page.locator('.hero-actions button').evaluateAll((all) => all.map((one) => { const { left, top, right, bottom } = one.getBoundingClientRect(); return { says: one.textContent.trim(), isIn: left >= 0 && top >= 0 && right <= innerWidth && bottom <= innerHeight, middle: Math.round((top + bottom) / 2) } }))
+  ok(buttons.map(({ says }) => says).join() === 'Add your first manga →,Read from sites,Restore a backup…' && buttons.every(({ isIn, middle }) => isIn && Math.abs(middle - buttons[0].middle) < 3), `the empty Home leads to files, to sites and to a backup, in one line of a small window (${buttons.map(({ says }) => says).join(', ')})`)
+  await shot(page, 'first-day-28-empty')
+  await page.locator('[data-testid=welcome-sites]').focus()
+  await page.keyboard.press('Enter')
+  await page.waitForSelector('[data-testid=lean-work]')
+  ok(/Sites/.test(await words(page, '.rail-item[aria-current]')), 'one press shows what the sites have')
+  await page.keyboard.press('Escape')
+  await page.waitForSelector('.hero-actions')
+  ok(await until(() => page.evaluate(() => document.activeElement?.dataset.testid === 'welcome-sites')), 'and Escape leads back to the button')
+  await app.close()
+}
+
 site.closeAllConnections()
 site.close()
 if (!process.exitCode) rmSync(TMP, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })

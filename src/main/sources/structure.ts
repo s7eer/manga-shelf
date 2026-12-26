@@ -11,7 +11,7 @@ import { metaOf, ownGenres, storyOf } from './about-work'
 import { badgesOf, kindIn, stateIn } from './badges'
 import { chapterNumberFromTitle, coverSrcsetUrl, isRealImageUrl, largestSrcsetUrl, statedSize } from './base'
 import { byTag, closest, countBelow, findAll, firstBelow, firstText, parseHtml, textOf, walk, type HtmlElement } from './html-tree'
-import { namedPages } from './named-pages'
+import { countedPages, namedPages } from './named-pages'
 import { namesOnCards, namesOnPage, splitNames } from './other-names'
 import { imageAddresses } from './script-images'
 import type { SourceChapter, SourceMangaStatus } from '../../shared/sources'
@@ -198,9 +198,31 @@ function coversOfCards(works: { cover: string | null; link: HtmlElement }[], bas
 
 /* ---------- chapters ---------- */
 
-const DATE = /(?:(?:منذ|قبل)\s+(?=\d|ثاني|ثوان|دقي|دقا|ساع|يوم|[أا]يام|[أا]سبوع|[أا]سابيع|شهر|[أا]شهر|شهور|سن[ةتوي]|عام|[أا]عوام|لحظ|قليل|حوالي|نحو|[أا]قل)[^|•·\n]{2,24}|just now|(?:\d+|an?(?:\s+few)?)\s*(?:second|minute|hour|day|week|month|year|sec|min|hr|mo|yr|[smhdwy])s?\s+ago|(?:yesterday|today|أمس|اليوم)|\d{4}[-/.]\d{1,2}[-/.]\d{1,2}|\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4}|(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?\s+\d{1,2},?\s+\d{4}|\d{1,2}\s+(?:يناير|فبراير|مارس|أبريل|ابريل|مايو|يونيو|يوليو|أغسطس|اغسطس|سبتمبر|أكتوبر|اكتوبر|نوفمبر|ديسمبر|January|February|March|April|May|June|July|August|September|October|November|December)[,،]?\s*\d{4})/i
+const DATE = /(?:(?:منذ|قبل)\s+(?=\d|ثاني|ثوان|دقي|دقا|ساع|يوم|[أا]يام|[أا]سبوع|[أا]سابيع|شهر|[أا]شهر|شهور|سن[ةتوي]|عام|[أا]عوام|لحظ|قليل|حوالي|نحو|[أا]قل)[^|•·\n]{2,24}|just now|(?:\d+|an?(?:\s+few)?)\s*(?:second|minute|hour|day|week|month|year|sec|min|hr|mo|yr|[smhdwy])s?\s+ago|(?:yesterday|today|أمس|اليوم)|\d{4}[-/.]\d{1,2}[-/.]\d{1,2}|\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4}|(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?\s+\d{1,2},?\s+\d{4}|\d{1,2}\s+(?:يناير|فبراير|مارس|أبريل|ابريل|مايو|يونيو|يوليو|أغسطس|اغسطس|سبتمبر|أكتوبر|اكتوبر|نوفمبر|ديسمبر|(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?)[,،]?\s*\d{4})/i
 /** All of them: some rows have the time twice, in long and in short. */
 const DATES = new RegExp(DATE.source, 'gi')
+/** Such words stand in names too: "اليوم الأول", "قبل 500 سنة", "Today's Guest". They are a time where nothing else stands with them. */
+const IN_NAMES = /^(?:yesterday|today|أمس|اليوم|قبل\s|منذ\s+(?!\d))/i
+const AROUND_DATES = /[^\p{L}\p{N}]|updated|added|released|published|\bon\b|نشر|بتاريخ/giu
+
+/** A time is a few words in a box or two. In a page with links that were never closed a box holds all that follow. */
+const isSmall = (element: HtmlElement): boolean => { let left = 8; return !firstBelow(element, () => --left < 0) }
+const dateIn = (element: HtmlElement): string | null => (isSmall(element) ? onlyDate(firstText(element, 60)) : null)
+
+/** The time that words are, when they are nothing else. */
+function onlyDate(words: string): string | null {
+  const said = words.length < 60 ? DATE.exec(toLatinDigits(words))?.[0].trim() : undefined
+  return said && !toLatinDigits(words).replace(said, '').replace(AROUND_DATES, '') ? said : null
+}
+/** The time in words that say more than that. */
+const dateAmong = (words: string): string | null => (words.match(DATES) ?? []).map((said) => said.trim()).find((said) => !IN_NAMES.test(said)) ?? null
+
+/** "Book 3: Volume 1 Chapter 4", "Vol. 2 Ch. 1": the part of the story a chapter stands in. */
+const IN_VOLUME = /(?:^|\s)((?:book\s*\d+\s*[:,]?\s*)?(?:vol(?:ume)?\.?|(?:ال)?مجلد)\s*\d+(?:\.\d+)?|book\s*\d+(?=\s*[:,–-]?\s*ch))(?=[\s:,–-]|$)\s*[:,–-]?\s*/i
+/** Counted for themselves: the number in "Side Story 1", "Bonus Chapter 2" and "Chapter S1" is no place among the chapters. */
+const BESIDE = /^(?:(?:side\s?stor(?:y|ies)|extras?|bonus|specials?|prologue|epilogue|interlude|afterword)(?!\p{L})|ch(?:apter)?\.?\s*s\d)/iu
+/** "/story/<work>/prologue", or one of a book: it has no number, and is a chapter. */
+const BEGINS_OR_ENDS = /(?:^|-)(?:prologue|epilogue)$/i
 
 /** A chapter's number from its words ("الفصل 12.5", "Ch. 7"), then from its address. */
 export function chapterNumber(text: string, url: URL, workUrl: URL): number | null {
@@ -242,21 +264,30 @@ export function findChapters(html: string, pageUrl: string, workUrl = pageUrl): 
     if (!url || bareHost(url.host) !== bareHost(work.host)) continue
     const path = url.pathname.replace(/\/$/, '')
     if (path === workPath || path === '' || others.has(path.slice(0, path.lastIndexOf('/')))) continue
-    const text = toLatinDigits([textSeen(link), link.attrs.title ?? ''].find((value) => value.length > 0) ?? '').slice(0, ENOUGH)
-    const number = chapterNumber(text, url, work)
+    const dates: string[] = []
+    const said = textSeen(link, (child) => { const date = dateIn(child); if (date) dates.push(date); return date !== null })
+    const text = toLatinDigits([said, link.attrs.title ?? ''].find((value) => value.length > 0) ?? '').slice(0, ENOUGH)
+    // Behind the number it is only said there: "Chapter 5 - Volume 3 End".
+    const place = IN_VOLUME.exec(text)
+    const volume = place && !CHAPTER_WORD.test(text.slice(0, place.index)) ? place[1] : null
+    const rest = volume ? text.slice(place!.index + place![0].length) : text
+    const isBeside = volume !== null && BESIDE.test(rest)
+    const number = isBeside ? null : chapterNumber(text, url, work)
     const inside = path.startsWith(`${workPath}/`)
     const related = (slug.length > 3 && decoded(path).includes(decoded(slug))) || ids.some((id) => segmentsOf(url).some((segment) => segment === id || segment.startsWith(`${id}-`)))
-    const worded = CHAPTER_WORD.test(text) || CHAPTER_WORD.test(decoded(path))
-    if (number === null && !(inside && worded)) continue
+    const worded = CHAPTER_WORD.test(text) || CHAPTER_WORD.test(decoded(path)) || isBeside || (inside && BEGINS_OR_ENDS.test(path))
+    // "/manga/<work>/chapters" lists them, and is none.
+    if (number === null && (!(inside && worded) || /\/(?:chapters|episodes)$/i.test(path))) continue
     if (!inside && !worded) continue
     const rank = (inside ? 4 : 0) + (related ? 2 : 0) + (worded ? 1 : 0)
     if (rank < 2 && !worded) continue
-    const dateText = DATE.exec(text)?.[0].trim() ?? dateBeside(link, linksBelow)
+    const dateText = dates[0] ?? dateAmong(text) ?? dateAfterNumber(text) ?? dateBeside(link, linksBelow)
     const chapter: SourceChapter = {
       url: url.href,
-      title: withSeason(chapterTitle(text, number, workTitle), number, text, path),
+      title: withSeason(chapterTitle(rest, number, workTitle), number, text, path),
       number,
       dateText,
+      ...(volume ? { volume } : {}),
       ...(isLocked(link, linksBelow) ? { locked: true as const } : {})
     }
     const key = url.href.replace(/\/$/, '')
@@ -313,11 +344,19 @@ function isLocked(link: HtmlElement, linksBelow: Map<HtmlElement, number>): bool
 }
 
 /** What a person sees of a link: words for screen readers say a row's number once more, and who put a chapter up is no part of its name. */
-const textSeen = (link: HtmlElement): string =>
-  firstText(link, ENOUGH, (child) => /(?:^|\s)(?:sr-only|visually-hidden|screen-reader-text)(?=\s|$)|(?:^|[\s_-])uploader(?=\s|$)/.test(child.attrs.class ?? '')) || firstText(link, ENOUGH)
+const textSeen = (link: HtmlElement, isTime: (child: HtmlElement) => boolean): string =>
+  firstText(link, ENOUGH, (child) => /(?:^|\s)(?:sr-only|visually-hidden|screen-reader-text)(?=\s|$)|(?:^|[\s_-])uploader(?=\s|$)/.test(child.attrs.class ?? '') || isTime(child)) || firstText(link, ENOUGH)
 
 const BUTTON_WORDS = /^(?:(?:start|begin|continue|read)\b[\s\S]{0,24}|(?:ابدأ|اقرأ|إقرأ|قراءة|تابع|أكمل)[\s\S]{0,24}|(?:first|last|latest|newest|أول|آخر|اخر|أحدث)[\s\S]{0,16})$/i
 const LABELS = /(?:^|\s)(?:مجاني[ةه]?|مدفوع[ةه]?|جديد[ةه]?|free|new|hot|premium|locked|مشاهدة|views?|\d+(?:[.,]\d+)?[KMk]?\s*(?:views?|مشاهدة)|لم يُ?قرأ|unread)(?=\s|$)/gi
+/** Such words stand in names too: "New Residents", "Free Food". A label stands before all the others or behind them, or is written in capitals. In Arabic "new" stands behind its word: "فجر جديد". */
+const withoutLabels = (text: string): string => text.replace(LABELS, (label, at: number) => {
+  const [before, after] = [text.slice(0, at), text.slice(at + label.length)]
+  const isInside = /[\p{L}\p{N}]/u.test(before) && /\p{L}/u.test(after.replace(LABELS, ' '))
+  if (/جديد/.test(label) && /\p{L}/u.test(before.replace(CHAPTER_WORD, ' '))) return label
+  const isShouted = /^[^a-z]*[A-Z][^a-z]*$/.test(label) && /[a-z]/.test(before + after)
+  return isInside && !isShouted && !/\d/.test(label) ? label : ' '
+})
 
 /**
  * with the page of the work, or with a price. Such chapters are named by their rows, and their addresses follow from those of the others.
@@ -334,7 +373,7 @@ function withClosedRows(root: HtmlElement, chapters: SourceChapter[], linksBelow
       const number = Number(new RegExp(`${CHAPTER_WORD.source}\\D{0,8}(\\d+(?:\\.\\d+)?)`, 'i').exec(text)?.[1] ?? Number.NaN)
       if (!Number.isFinite(number)) continue
       const url = `${parts.before}${parts.before.endsWith('-') ? String(number).replace('.', '-') : number}${parts.end}`
-      closed.set(number, { url, title: chapterTitle(text, number, workTitle), number, dateText: DATE.exec(text)?.[0].trim() ?? null, locked: true })
+      closed.set(number, { url, title: chapterTitle(text, number, workTitle), number, dateText: dateAmong(text) ?? dateAfterNumber(text), locked: true })
       break
     }
   }
@@ -354,19 +393,31 @@ function withoutNumber(title: string, number: string): string {
   return first?.[1] === number ? ` ${rest.slice(first[0].length)}` : rest
 }
 
+/** "الفصل 5 اليوم": there the words behind the number are its time. */
+function dateAfterNumber(text: string): string | null {
+  const said = DATE.exec(text)
+  return said && ONLY_NUMBER.test(`${text.slice(0, said.index)} ${text.slice(said.index + said[0].length)}`.replace(LABELS, ' ').replace(/\s+/g, ' ').trim()) ? said[0].trim() : null
+}
+
 const ONLY_NUMBER = /^(?:(?:chapter|chap|episode|ch\.?|ep\.?|الفصل|فصل|الحلقة)\s*)?0*(\d+(?:\.\d+)?)$/i
+
+/** "Online Thread 7", "Watched by 200,000": the last word of a name can be a number. The chapter's own once more, or a 0 for no comments, is none. */
+const endsName = (digits: string, before: string, after: string, chapter: number): boolean =>
+  !after.trim() && /\p{L}/u.test(before) && ![0, chapter, Number.NaN].includes(Number(digits.replace(/[^\d.]/g, '')))
 
 /** A chapter's words without its date, labels, the work's own name or a "Start reading" button. */
 function chapterTitle(text: string, number: number | null, workTitle: string): string {
   const fallback = number !== null ? `Chapter ${number}` : 'Chapter'
-  let title = text.replace(/^[^\p{L}\p{N}#([«"'“]+/u, '').replace(/(?:السبت|الأحد|الاثنين|الإثنين|الثلاثاء|الأربعاء|الخميس|الجمعة)[،,]?\s*(?=\d)/g, '').replace(DATES, ' ').replace(LABELS, ' ').replace(/\s+/g, ' ').trim()
+  const plain = dateAfterNumber(text) ? text.replace(DATES, ' ') : text.replace(DATES, (said) => (IN_NAMES.test(said) ? said : ' '))
+  let title = plain.replace(/^[^\p{L}\p{N}#([«"'“]+/u, '').replace(/(?:السبت|الأحد|الاثنين|الإثنين|الثلاثاء|الأربعاء|الخميس|الجمعة)[،,]?\s*(?=\d)/g, '').trim()
+  title = withoutLabels(title).replace(/\s+/g, ' ').trim()
   if (workTitle.length > 3 && title.toLowerCase().startsWith(workTitle.toLowerCase())) title = title.slice(workTitle.length).replace(/^[\s:–-]+/, '')
   // Most lists say nothing but the number, and some have a thousand of them.
   if (number !== null && (Number(ONLY_NUMBER.exec(title)?.[1]) === number || BUTTON_WORDS.test(title))) return fallback
   if (number === null) return title.length > 0 && title.length <= 120 && /\p{L}/u.test(title) ? title : fallback
   // "Vol. 1 Ch. 4", "#21 الفصل 21", "الفصل 44 الفصل 44": what is left once the number is said is the chapter's name, with the number of its part.
   const name = withoutNumber(title.replace(/^(?:vol(?:ume)?\.?|(?:ال)?مجلد)\s*\d+(?:\.\d+)?(?!\S)/i, ' '), String(number))
-    .replace(/(?<!\bpart|\bpt\.?|جزء)(?:^|\s)[\d.,:]+(?=\s|$)/gi, ' ').replace(/^[\s:.–-]+|[\s:.–-]+$/g, '').replace(/\s+/g, ' ')
+    .replace(/(?<!\bpart|\bpt\.?|جزء)(?:^|\s)[\d.,:]+(?=\s*$|\s+[^\p{L}\s])|^\s*[\d.,:]+(?=\s)/giu, (digits, at: number, all: string) => (endsName(digits, all.slice(0, at), all.slice(at + digits.length), number) ? digits : ' ')).replace(/^[\s:.–-]+|[\s:.–-]+$/g, '').replace(/\s+/g, ' ')
   return name.length <= 100 && (name.match(/\p{L}/gu)?.length ?? 0) >= 3 && !/^(?:chapter|الفصل|فصل|ago)$/i.test(name) ? `${fallback} - ${name}` : fallback
 }
 
@@ -425,8 +476,10 @@ function withDataTimes(root: HtmlElement, chapters: SourceChapter[]): SourceChap
 function dateBeside(link: HtmlElement, linksBelow: Map<HtmlElement, number>): string | null {
   for (let node = link.parent, depth = 0; node && depth < 3; node = node.parent, depth++) {
     if ((linksBelow.get(node) ?? 0) > 2) return null
-    const date = DATE.exec(firstText(node, ENOUGH).slice(0, ENOUGH))
-    if (date) return date[0].trim()
+    const words = toLatinDigits(firstText(node, ENOUGH, (child) => child === link).slice(0, ENOUGH))
+    let date = onlyDate(words)
+    if (!date && DATE.test(words)) firstBelow(node, (element) => element !== link && (date = dateIn(element)) !== null)
+    if (date ?? dateAmong(words)) return date ?? dateAmong(words)
   }
   return null
 }
@@ -501,6 +554,8 @@ export interface FoundPages {
   sizes?: ReturnType<typeof statedSize>[]
   /** The page keeps places for more images than it shows: they load while reading. */
   partial: boolean
+  /** It counts as many as it shows, however few they are: there are no more. */
+  whole?: true
 }
 
 export const findPages = (html: string, pageUrl: string): string[] => readPages(html, pageUrl).images
@@ -555,11 +610,12 @@ export function readPages(html: string, pageUrl: string): FoundPages {
   const kind = rows.find((row) => byTag(row, 'img').length > 0)
   const places = kind ? rows.filter((row) => row.tag === kind.tag && row.attrs.class === kind.attrs.class).length : 0
   // A page that fills itself in later shows a few images but lists all of them in its data.
-  const named = namedPages(byTag(root, 'script').map((script) => String(script.children[0] ?? '')), [...stated.keys()])
+  const scripts = byTag(root, 'script').map((script) => String(script.children[0] ?? ''))
+  const named = namedPages(scripts, [...stated.keys()])
   if (named && named.images.length > best.length) return { ...sized(named.images), ...(named.sizes ? { sizes: named.sizes } : {}), partial: false }
   const scripted = scriptImages(root)
   const images = scripted.length > best.length && scripted.length >= 3 ? scripted : best
-  return { ...sized(images), partial: places > images.length + 1 }
+  return { ...sized(images), partial: places > images.length + 1, ...(images.length > 0 && countedPages(scripts) === images.length ? { whole: true as const } : {}) }
 }
 
 const unique = (urls: string[]): string[] => [...new Set(urls.map((url) => url.trim()))]
@@ -673,11 +729,15 @@ export function findDetails(html: string, pageUrl: string): FoundDetails {
   const title = workTitleOf(root, pageUrl) || null
   const cover = resolveUrl(metaOf(root, 'og:image') ?? undefined, pageUrl)?.href ?? ownCover(root, pageUrl, title)
   const genres = ownGenres(root)
-  const description = storyOf(root, title ?? '')
+  const description = storyOf(root, title ?? '', pageUrl)
   const near = /(?:status|الحالة|حالة)[\s:]{0,4}(?:العمل|القصة|المانجا|الترجمة)?[\s:]{0,4}([\p{L}]+)/iu.exec(firstText(root, 60_000).slice(0, 60_000))?.[1] ?? ''
   const badges = badgesOf(root, title)
-  const status: SourceMangaStatus = /ongoing|مستمر|publishing|releasing|جاري/i.test(near) ? 'ongoing' : /complet|مكتمل|finished|منتهي/i.test(near) ? 'completed' : stateIn(badges)
-  const author = /(?:author|المؤلف|الكاتب)[\s:(s)]{0,5}/i.test(html)
+  const called = findAll(root, (element) => /(?:^|[\s_-])status(?=$|[\s_-])/i.test(element.attrs.class ?? '')).slice(0, 20).map((element) => firstText(element, 40))
+  const status: SourceMangaStatus = /ongoing|مستمر|publishing|releasing|جاري/i.test(near) ? 'ongoing' : /complet|مكتمل|finished|منتهي/i.test(near) ? 'completed' : stateIn([...badges, ...called])
+  // "Author: 某人 (Somebody)" in a line of its own is surer than a link to an author: on a site of translators that is the translator.
+  const line = findAll(root, (element) => /^h[1-6]$|^p$/.test(element.tag)).slice(0, 60).map((element) => /^(?:Author|المؤلف|الكاتب)\s*[:：]\s*(\S.{0,160})$/i.exec(firstText(element, 180))?.[1]).find(Boolean)
+  const named = line?.split(/\s+(?:Artist|Status|Type|Genres?|Raws?|Translators?|Released?|الرسام|الحالة|النوع)\s*[:：]/i)[0]
+  const author = named ? (named.length <= 60 ? named : named.split(/\s*[([（]/)[0].slice(0, 60)) : /(?:author|المؤلف|الكاتب)[\s:(s)]{0,5}/i.test(html)
     ? byTag(root, 'a').filter((link) => /author/i.test(link.attrs.href ?? '')).map((link) => firstText(link, ENOUGH)).find((text) => text.length > 1 && text.length < 60) ?? null
     : null
   return { title, cover, description, author, genres, status, kind: ownKind(root, genres) ?? kindIn(badges), names: namesOnPage(root, title ?? '') }
@@ -697,12 +757,27 @@ export function findSearchForm(html: string, pageUrl: string): string | null {
   return null
 }
 
-/** The page calls itself by an address above the one that was asked for: a site that sells a chapter sends its reader back to the work. */
-export function leadsBack(html: string, pageUrl: string): boolean {
+/** The path of a page by the address it gives itself, and by the one that was asked for. Null when it gives none. */
+function ownPath(html: string, pageUrl: string): { own: string; asked: string } | null {
   const root = parseHtml(html.slice(0, 200_000))
   const said = resolveUrl(byTag(root, 'link').find((link) => /^canonical$/i.test(link.attrs.rel ?? ''))?.attrs.href ?? metaOf(root, 'og:url') ?? undefined, pageUrl)
-  const path = (url: URL): string => url.pathname.replace(/\/$/, '')
-  return !!said && path(said) !== '' && path(new URL(pageUrl)).startsWith(`${path(said)}/`)
+  const path = (url: URL): string => url.pathname.replace(/\/$/, '').toLowerCase()
+  return said && { own: path(said), asked: path(new URL(pageUrl)) }
+}
+
+/** The page calls itself by an address above the one that was asked for: a site that sells a chapter sends its reader back to the work. */
+export function leadsBack(html: string, pageUrl: string): boolean {
+  const path = ownPath(html, pageUrl)
+  return !!path && path.own !== '' && path.asked.startsWith(`${path.own}/`)
+}
+
+/**
+ * The page is another chapter: its number goes on where the one that was asked for ends. A site made with WordPress that
+ * lacks "…-chapter-7" answers with the first page whose address begins like that, chapter 70.
+ */
+export function isOtherChapter(html: string, pageUrl: string): boolean {
+  const path = ownPath(html, pageUrl)
+  return !!path && /\d$/.test(path.asked) && path.own.startsWith(path.asked) && /^\d/.test(path.own.slice(path.asked.length))
 }
 
 /** A chapter that is sold says so on its page: "This chapter is locked. Please purchase it to read the full content." */
@@ -712,6 +787,18 @@ export const saysLocked = (html: string): boolean => SOLD.test(firstText(parseHt
 /** The security service of a site has turned the app away. The page has nearly the title of a human check, and nothing to prove. */
 export const isTurnedAway = (html: string): boolean => html.length < 60_000 && /<title>[^<]*Cloudflare|cf-error-details/i.test(html) && /you have been blocked/i.test(html)
 
-/** Text that only a "prove you are human" page shows. */
-export const isHumanCheck = (html: string): boolean => !isTurnedAway(html) &&
-  /<title>\s*(?:Just a moment|Attention Required|Checking your browser|لحظة)|cf-chl-|challenge-platform\/h\/|_cf_chl_opt|hcaptcha\.com\/1\/api|g-recaptcha-response/i.test(html.slice(0, 60_000)) && html.length < 60_000
+/** What only a "prove you are human" page has. */
+const CHECK = /<title>\s*(?:Just a moment|Attention Required|Checking your browser|لحظة)|cf-chl-(?!widget)|challenge-platform\/h\/|_cf_chl_opt/i
+const BOX = /hcaptcha\.com\/1\/api|g-recaptcha-response|cf-chl-widget/gi
+/** A box to tick asks nobody who only reads when it belongs to a form with something to fill in (a report, a comment, a sign-in), or is the badge of a check that only looks on. */
+function asksNobody(html: string, at: number): boolean {
+  if (html.slice(Math.max(0, at - 3000), at).includes('grecaptcha-badge')) return true
+  const form = html.lastIndexOf('<form', at)
+  return form >= 0 && html.lastIndexOf('</form>', at) < form && /<textarea|<input[^>]+type=["']?(?:text|email|password)/i.test(html.slice(form, html.lastIndexOf('<', at)))
+}
+export const isHumanCheck = (html: string): boolean => html.length < 60_000 && !isTurnedAway(html) && (CHECK.test(html) || [...html.matchAll(BOX)].some(({ index }) => !asksNobody(html, index)))
+/** A chapter that is not there, and in its place the question, with the menus of the site around it. In a chapter that is there somebody can say so in the story. */
+const ASKS = /لست روبوت|\bI.?a?m not a robot\b/i
+export const asksForProof = (html: string): boolean => ASKS.test(firstText(parseHtml(html), 60_000, isToFillIn))
+/** A form for a comment or a report asks whoever writes one, and nobody who reads. */
+const isToFillIn = (element: HtmlElement): boolean => element.tag === 'form' && firstBelow(element, ({ tag, attrs }) => tag === 'textarea' || (tag === 'input' && /^(?:text|email|password)$/i.test(attrs.type ?? ''))) !== null

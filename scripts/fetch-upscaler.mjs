@@ -19,6 +19,8 @@ import { dirname, join, resolve } from 'node:path'
 const VERSION = '20220424'
 const URL = 'https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.5.0/realesrgan-ncnn-vulkan-20220424-windows.zip'
 const EXE = 'realesrgan-ncnn-vulkan.exe'
+/** The names and hashes of all its files, in one hash. The program goes into everybody's installer, so a download that differs is not used. */
+const CONTENT = 'c78b238aecee4db6354ca84a562ac4cb782eaafdc1bb4d6aa82e8096ec222ac8'
 
 const root = resolve(import.meta.dirname, '..')
 const vendor = join(root, 'vendor')
@@ -44,17 +46,21 @@ function findFile(directory, name) {
   return null
 }
 
+const filesIn = (folder, at = '') => readdirSync(join(folder, at), { withFileTypes: true })
+  .flatMap((entry) => (entry.isDirectory() ? filesIn(folder, `${at}${entry.name}/`) : `${at}${entry.name}`))
+const contentOf = (folder) => sha256(filesIn(folder).sort().map((name) => `${name} ${sha256(readFileSync(join(folder, name)))}`).join('\n'))
+
 function report() {
   const exe = readFileSync(exePath)
-  const models = join(dest, 'models')
-  const modelNames = existsSync(models) ? readdirSync(models).filter((name) => name.endsWith('.param')) : []
-  if (!modelNames.length) throw new Error('Extracted build has no models/ folder. Remove vendor/ and run again.')
+  const modelNames = readdirSync(join(dest, 'models')).filter((name) => name.endsWith('.param'))
   console.log(`\nReal-ESRGAN ${VERSION} is installed at ${dest}`)
   console.log(`exe SHA-256:  ${sha256(exe)}`)
   console.log(`models:       ${modelNames.map((name) => name.replace(/\.param$/, '')).join(', ')}`)
 }
 
 if (existsSync(exePath) && !force) {
+  const content = contentOf(dest)
+  if (content !== CONTENT) throw new Error(`The files in ${dest} are not those of Real-ESRGAN ${VERSION} (${content}). Run again with --force.`)
   console.log('Real-ESRGAN is already installed (use --force to re-download).')
   report()
   process.exit(0)
@@ -76,9 +82,9 @@ mkdirSync(staging, { recursive: true })
 writeFileSync(zipPath, zip)
 
 try {
-  // Windows 10+ ships bsdtar, which reads zip archives.
+  // The tar of Windows reads zip archives. That of Git, which comes first in its own shell, does not, and takes "C:" for another computer.
   console.log('Extracting with tar…')
-  execFileSync('tar', ['-xf', zipPath, '-C', staging], { stdio: 'inherit' })
+  execFileSync(process.platform === 'win32' ? join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'tar.exe') : 'tar', ['-xf', zipPath, '-C', staging], { stdio: 'inherit' })
 } catch (error) {
   throw new Error(`tar could not extract ${zipPath}. ${error instanceof Error ? error.message : error}`)
 }
@@ -88,6 +94,12 @@ const foundExe = findFile(staging, EXE)
 if (!foundExe) throw new Error(`The archive did not contain ${EXE}.`)
 const extractedRoot = dirname(foundExe)
 if (!existsSync(join(extractedRoot, 'models'))) throw new Error('The archive has no models/ folder next to the executable.')
+const content = contentOf(extractedRoot)
+if (content !== CONTENT) {
+  rmSync(staging, { recursive: true, force: true })
+  rmSync(zipPath, { force: true })
+  throw new Error(`This download is not Real-ESRGAN ${VERSION} as Manga Shelf ships it (${content}), so it is not used.`)
+}
 
 rmSync(dest, { recursive: true, force: true })
 mkdirSync(dest, { recursive: true })

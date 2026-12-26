@@ -21,7 +21,11 @@ async function watched(downloads: string): Promise<string[]> {
   const keys = new Map<string, string>()
   const watcher = new DownloadWatcher({ getFolders: () => [{ path: downloads, layout: 'series' }], onSeries: (event) => { for (const chapter of event.chapters) if (!keys.has(chapter.key)) keys.set(chapter.key, chapter.name) }, debounceMs: 10, stableMs: 60, pollMs: 100 })
   watcher.start()
-  await new Promise((done) => setTimeout(done, 700))
+  // Until something came and nothing more does: how long that takes depends on the computer.
+  for (let quiet = 0, seen = 0; quiet < 5; seen = keys.size) {
+    await new Promise((done) => setTimeout(done, 100))
+    quiet = keys.size && keys.size === seen ? quiet + 1 : 0
+  }
   watcher.stop()
   return [...keys.values()]
 }

@@ -12,13 +12,13 @@ const STRETCH = 0.85
 /** Covers are asked for no wider than this (COVER in components/SitePicture.tsx). */
 const CARD = 480, LARGE = 720
 
-/** `wide`: how wide the book is, px. `more`: others may still come. `seen`: null while nobody has looked at one, 'gone' where there is none. */
+/** `wide`: how wide the book is, px. `more`: AniList may still bring one. `seen`: null while nobody has looked at one, 'gone' where there is none. */
 export function useCover(covers: readonly string[], wide: number, more: boolean): { src: string | null; seen: PictureFacts | 'gone' | null } {
   const stands = useRef<{ url: string; seen: PictureFacts } | null>(null), need = Math.min(CARD * STRETCH, wide * STRETCH * Math.min(1.5, window.devicePixelRatio))
   let best = stands.current && covers.includes(stands.current.url) ? stands.current : null, waits = false
   for (const at of LOOKED) {
-    // The next one is asked for only when those before it are gone or not sharp.
-    const url = !waits && !(best && best.seen.size >= need) ? covers[at] : undefined, seen = usePicture(url ? webImageSrc(url, CARD) : null)
+    // The next one is asked for only when those before it are gone or not sharp; and before the sites AniList has a word, or every search would show another cover.
+    const url = !waits && !(best && (more || best.seen.size >= need)) ? covers[at] : undefined, seen = usePicture(url ? webImageSrc(url, CARD) : null)
     if (!url) continue
     if (!seen) waits = true
     else if (seen !== 'gone' && (!best || seen.size > best.seen.size * WIDER)) best = { url, seen }

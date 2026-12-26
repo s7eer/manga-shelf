@@ -15,6 +15,10 @@ export interface FakeSiteOptions {
   pages?: number; chapters?: boolean; humanCheck?: boolean; genre?: string; novels?: boolean
   /** The number of the oldest chapter in a work's list, by its place in the catalog. */
   begins?: (work: number) => number
+  /** What stands on the page of a chapter behind the third one instead of its pages. */
+  later?: string
+  /** The letters of its novels are mixed on purpose. */
+  scrambled?: boolean
 }
 
 /** What the site answers at a path; null = 404. */
@@ -32,8 +36,9 @@ export function fakeSitePage(path: string, options: FakeSiteOptions = {}): { typ
   const [, , slug, chapter] = url.pathname.split('/')
   const work = WORKS.find((entry) => entry.slug === slug)
   if (!work || !url.pathname.startsWith('/comic/')) return null
+  if (options.later !== undefined && Number(/chapter-(\d+)/.exec(chapter ?? '')?.[1]) > 3) return html(`${work.title} ${chapter}`, options.later)
   if (chapter && options.novels) {
-    const lines = Array.from({ length: 40 }, (_, index) => `<p>Line ${index + 1} of ${chapter} tells how the silver road went on past the harbour and into the hills.</p>`).join('')
+    const lines = Array.from({ length: 40 }, (_, index) => `<p>Line ${index + 1} of ${chapter} tells how the silver road went on past the harbour and into the hills.</p>`.replace(/[aeo](?=[a-z])/g, (letter) => (options.scrambled ? { a: 'ب', e: '日', o: 'Ж' }[letter]! : letter))).join('')
     return html(`${work.title} ${chapter}`, `<style>.zz{position:absolute;left:-9999px}</style><h1>${work.title} ${chapter}</h1><div class="text-left">${lines}<p class="zz">Stolen from Fake Site.</p></div><div class="comments"><p>${'Thank you for the chapter. '.repeat(200)}</p></div>`)
   }
   if (chapter) {

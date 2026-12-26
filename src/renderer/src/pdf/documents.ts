@@ -1,4 +1,5 @@
 import type { PDFDocumentLoadingTask, PDFDocumentProxy } from 'pdfjs-dist'
+import { checkLargePdf, noRoomFor } from './large-pdf'
 
 const CHUNK = 1 << 20 // ~1 MB range chunks
 const MAX_IMAGE_BYTES = 4096 * 4096 * 4
@@ -100,6 +101,7 @@ export async function openDocument(url: string, options: OpenDocumentOptions = {
     }
   }
 
+  await checkLargePdf(total, async (begin, end) => new Uint8Array(await (await fetchRange(url, begin, end)).arrayBuffer()))
   let loadingTask: PDFDocumentLoadingTask | undefined
   let failure: FileUnavailableError | undefined
   let rejectOnFailure: ((error: FileUnavailableError) => void) | undefined
@@ -127,7 +129,7 @@ export async function openDocument(url: string, options: OpenDocumentOptions = {
   const doc = await Promise.race([loadingTask.promise, failed]).catch(async (error) => {
     // A parse failure (not a range failure) reaches here: release the worker.
     await loadingTask!.destroy().catch(() => {})
-    throw error
+    throw noRoomFor(error) ?? error
   })
   return { url, doc, byteLength: total, loadedBytes: () => range.loaded }
 }

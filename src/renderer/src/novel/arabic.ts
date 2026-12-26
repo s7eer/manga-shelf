@@ -55,6 +55,7 @@ class NovelArabic {
   private waiting: TranslateJob | null = null
   private shown = true
   private changes = 0
+  private renewals = 0
   /** The paragraph on screen, by chapter, and whether somebody is reading at all. */
   private places = new Map<string, number>()
   private reader = false
@@ -143,6 +144,14 @@ class NovelArabic {
     this.count(id, numbered(job.laid), {})
     await this.translate(job)
   }
+
+  /** The translations of these chapters came out of a file, or were taken out: they are read from the disk again. */
+  renew(ids: readonly string[]): void {
+    for (const id of ids) if (this.job?.id !== id) this.kept.delete(id)
+    this.renewals++
+    this.notify()
+  }
+  renewed = (): number => this.renewals
 
   clearFailure(id: string): void {
     if (this.chapter(id).failure) this.update(id, { failure: null })

@@ -7,6 +7,7 @@ import { join } from 'node:path'
 import { readReminder, sinceOf, type Reminder, type RemindOf } from '../../shared/calendar/reminders'
 import { backupPaths, isMissingError, readTextWithRetry, writeTextDurablySync } from '../fs-safe'
 import { CarriedFields, type Shape } from '../library-carry'
+import { movedUrl, type SiteMove } from '../../shared/site-moves'
 
 const SHAPE: Shape = { names: () => ['reminders'], list: { works: { names: (work) => [`work ${String(work.id)}`] } }, skip: ['version'] }
 const MOST = 500
@@ -40,6 +41,23 @@ export class ReminderStore {
 
   list(): Reminder[] {
     return (this.data ??= this.load()).works
+  }
+
+  /**
+   * Some sites have another address now, so the works on them have another page. A reminder does not say which site its page is
+   * of, so one that lies where a site is today stays. Null when there is nothing to do, or it could not be written: then later.
+   */
+  move(places: readonly SiteMove[]): Reminder[] | null {
+    const isHere = (url: string): boolean => places.some(({ baseUrl }) => url.startsWith(`${baseUrl}/`))
+    const pageNow = (url: string): string => (isHere(url) ? url : places.map(({ baseUrl, former }) => movedUrl(url, baseUrl, former)).find((moved) => moved !== url) ?? url)
+    const works = this.list().map((old) => { const site = old.site && pageNow(old.site); return site === old.site ? old : { ...old, site } })
+    if (works.every((work, index) => work === this.list()[index])) return null
+    try {
+      return this.save(works)
+    } catch (error) {
+      console.error('The reminders could not go along with their sites', error)
+      return null
+    }
   }
 
   private read(file: string): Stored | null {

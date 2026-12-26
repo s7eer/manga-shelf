@@ -35,6 +35,7 @@ describe('the places of a work', () => {
   it('are looked at again after half a day, and a site without it after three', async () => {
     const { isFresh, isWithout } = await opened()
     expect([isFresh(place('a'), NOW + HOUR), isFresh(place('a'), NOW + 13 * HOUR), isFresh(place('a', { at: NOW + HOUR }), NOW)]).toEqual([true, false, false])
+    // Noted by a clock that stood a year ahead.
   })
   it('a site without the work is asked again after three days, one with something called alike after half a day', async () => {
     const { askedSoon, isWithout } = await opened(), now = 1_000_000_000_000, hours = (count: number): number => now + count * 60 * 60_000

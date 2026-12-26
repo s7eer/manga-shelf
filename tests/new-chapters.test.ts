@@ -23,6 +23,13 @@ describe('when a chapter came out', () => {
   ]
   for (const [words, time] of cases) it(`"${words}"`, () => expect(releaseTime(words, NOW)).toBe(time))
   it('never lies ahead', () => expect(releaseTime('2027-01-01', NOW)).toBe(NOW))
+  it('without a year on the last evening of one: the first of January has begun where the site is', () => {
+    const evening = new Date(2026, 11, 31, 21).getTime(), morning = evening + 12 * HOUR
+    expect(['Jan 1', '1 يناير', 'Dec 31', 'Jan 3'].map((words) => releaseTime(words, evening))).toEqual([evening, evening, new Date(2026, 11, 31, 12).getTime(), new Date(2026, 0, 3, 12).getTime()])
+    expect(['Jan 1', 'Dec 31'].map((words) => releaseTime(words, morning))).toEqual([morning, new Date(2026, 11, 31, 12).getTime()])
+    // The same on every other day: a site in Japan writes the date of tomorrow while it is morning in America.
+    expect(releaseTime('Dec 25', new Date(2026, 11, 24, 8).getTime())).toBe(new Date(2026, 11, 24, 8).getTime())
+  })
 
   it('a moment by the clock of a site is one for everybody, once it is known how that clock stands', () => {
     expect(latestTimes(bySiteClock(' 2026-12-24 09:26:56 ', '+03:00'), NOW + DAY)).toEqual({ latestAt: Date.UTC(2026, 11, 24, 6, 26, 56) })
@@ -52,6 +59,14 @@ describe('what is new on a followed work', () => {
   it('is told only while the work is watched', () => {
     expect(currentNews(library)).toHaveLength(1)
     expect(currentNews({ ...library, followed: [] })).toEqual([])
+  })
+  it('is no chapter that its site took back', () => {
+    const url = 'https://site.test/w/'
+    const chapters = list(31, 1).reverse().map((one) => ({ key: String(one.number), number: one.number!, label: one.title, file: one.url, variants: [] }))
+    const special = entry(0, NOW, { url: `${url}extra/`, title: 'Extra' }), moved = entry(30, NOW, { url: `${url}30-again/` })
+    expect(told([web({})], [entry(31, NOW), entry(32, NOW), moved, special])).toEqual(['Chapter 31', 'Chapter 30', 'Extra'])
+    // Of a work that is only followed nobody knows its list.
+    expect(told([], [entry(32, NOW)])).toEqual(['Chapter 32'])
   })
   it('is what came after the chapters seen last time', () => {
     const seen = seenMarks(list(10, 1))
@@ -105,6 +120,19 @@ describe('the list of new chapters', () => {
     expect(news.map((item) => [item.title, item.opened])).toEqual([['Chapter 2', undefined], ['Chapter 1', true]])
     expect(addNews([entry(1, NOW - 15 * DAY)], [], NOW)).toEqual([])
     expect(addNews([], Array.from({ length: 900 }, (_, index) => entry(index, NOW)), NOW)).toHaveLength(400)
+  })
+  it('does not believe a clock that stood ahead: no chapter is of today for a whole year', () => {
+    const ahead = NOW + 365 * DAY
+    const [dated, undated] = [entry(1, ahead, { releasedAt: NOW - 2 * DAY }), entry(2, ahead)]
+    expect([newsDay(dated, NOW), newsDay(undated, NOW)]).toEqual(['week', null])
+    // Nine days later the first one is no news any more either. Both stand behind the others, where they leave first.
+    expect(newsDay(dated, NOW + 9 * DAY)).toBeNull()
+    expect(addNews([undated, dated], [entry(3, NOW)], NOW).map((item) => item.title)).toEqual(['Chapter 3', 'Chapter 1', 'Chapter 2'])
+  })
+  it('loses nothing to a clock that stands some days behind', () => {
+    const news = [entry(1, NOW), entry(2, NOW - DAY)]
+    const behind = addNews(news, [], NOW - 3 * DAY)
+    expect(newsByDay(addNews(behind, [], NOW), NOW).map(({ day }) => day)).toEqual(['today', 'yesterday'])
   })
   it('is read from a file without trusting it', () => {
     expect(readNews('x')).toEqual([])
@@ -195,6 +223,15 @@ describe('looking gently', () => {
     }
   })
   it('a last look that lies ahead does not stop the looking', () => expect(isDue(work({ checkedAt: NOW + 400 * DAY }), NOW)).toBe(true))
+  it('nor does it prove that nothing came since: the page of the work is asked for', () => {
+    const listing = Array.from({ length: 20 }, (_, index) => ({ url: `https://site.test/w${index}/`, latestAt: NOW - index * HOUR }))
+    const ahead = NOW + 365 * DAY
+    // One on the list, and one that is not.
+    const works = ['https://site.test/w1/', 'https://site.test/elsewhere/'].map((url) => work({ url, checkedAt: ahead }))
+    expect(settleByList(works, listing, () => NOW - DAY, NOW).ask).toHaveLength(2)
+    // The same for its own page, which has the last word once a week.
+    expect(settleByList([work({ url: 'https://site.test/elsewhere/' })], listing, () => ahead, NOW).ask).toHaveLength(1)
+  })
   it('however quiet the list says a work is, its own page has the last word once a week', () => {
     const listing = Array.from({ length: 20 }, (_, index) => ({ url: `https://site.test/w${index}/`, latestAt: NOW - index * HOUR }))
     // The site gave this work a new address: under the old one it is never on the list.

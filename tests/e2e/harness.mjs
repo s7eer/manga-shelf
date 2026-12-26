@@ -1,6 +1,6 @@
 import { _electron as electron } from 'playwright'
 import electronPath from 'electron'
-import { mkdirSync, rmSync } from 'node:fs'
+import { mkdirSync, readFileSync, rmSync } from 'node:fs'
 import { resolve } from 'node:path'
 
 export const ROOT = resolve(import.meta.dirname, '../..')
@@ -8,6 +8,8 @@ export const ROOT = resolve(import.meta.dirname, '../..')
 const APP = process.env.MANGA_SHELF_BUILT ? resolve(process.env.MANGA_SHELF_BUILT) : ROOT
 export const SHOTS = resolve(ROOT, '.tmp/shots')
 mkdirSync(SHOTS, { recursive: true })
+/** Every limit of speed is multiplied by this. A computer that is slow by nature, like those of GitHub, sets MANGA_SHELF_TEST_SLOW. */
+export const SLOW = Number(process.env.MANGA_SHELF_TEST_SLOW) || 1
 
 /** Electron must not inherit ELECTRON_RUN_AS_NODE from an editor/remote shell. */
 export function cleanEnv(extra = {}) {
@@ -32,15 +34,18 @@ function onceItIsFree(app) {
   return app
 }
 
-/** Launch the built app (out/) with an isolated userData folder. `preload`: more scripts that go before it. */
-export async function launchApp({ userData = resolve(ROOT, '.tmp/userdata'), fresh = false, pick, env = {}, preload = [] } = {}) {
+/** Launch the built app (out/) with an isolated userData folder. `preload`: more scripts that go before it. `files`: what the Explorer would give to the program. */
+export async function launchApp({ userData = resolve(ROOT, '.tmp/userdata'), fresh = false, pick, env = {}, preload = [], files = [] } = {}) {
   if (fresh) rmSync(userData, { recursive: true, force: true })
   mkdirSync(userData, { recursive: true })
   const app = onceItIsFree(await electron.launch({
     executablePath: electronPath,
-    args: [...QUIET, ...preload.flatMap((path) => ['-r', path]), APP],
+    args: [...QUIET, ...preload.flatMap((path) => ['-r', path]), APP, ...files],
     env: cleanEnv({
       MANGA_SHELF_USER_DATA: userData,
+      // No way out of this computer: a request to a real server ends at a port where nobody listens. The servers of the tests are on this
+      // computer and still answer. A script that means to ask a real site sets this to ''.
+      MANGA_SHELF_FLAGS: '--proxy-server=127.0.0.1:9',
       // Every suite stays off the real AniList API unless it points at a fake server.
       MANGA_SHELF_ANILIST_OFF: '1',
       // Windows is not asked whether the connection of this PC is a metered one.
@@ -54,13 +59,6 @@ export async function launchApp({ userData = resolve(ROOT, '.tmp/userdata'), fre
   page.on('console', (msg) => { if (msg.type() === 'error' || msg.type() === 'warning') console.log(`[renderer ${msg.type()}]`, msg.text()) })
   page.on('pageerror', (error) => console.log('[pageerror]', error.message))
   await page.waitForLoadState('domcontentloaded')
-  return { app, page }
-}
-
-export async function launchPrototype() {
-  const app = await electron.launch({ executablePath: electronPath, args: [...QUIET, resolve(ROOT, 'tests/e2e/prototype-main.cjs')], env: cleanEnv() })
-  const page = await app.firstWindow()
-  await page.waitForLoadState('load')
   return { app, page }
 }
 
@@ -84,7 +82,8 @@ export async function allChapters(page) {
 export async function pageView(page, selector) {
   if (!(await page.isVisible('.reader-tools'))) await page.click('#reader-view')
   await page.click(selector)
-  await page.click('#reader-view')
+  // Some of them close the options themselves.
+  if (await page.isVisible('.reader-tools')) await page.click('#reader-view')
 }
 
 /** Open the settings page at one of its sections. */
@@ -129,3 +128,5 @@ export async function openSitePage(page) {
   await page.click('#work-more')
   await page.click('[data-testid=site-page]')
 }
+/** Every ready-made site: `hidden` in the sites.json of a suite that counts only its own. */
+export const READY_SITES = [...readFileSync(resolve(ROOT, 'src/shared/site-catalog.ts'), 'utf8').matchAll(/id: '(custom:[^']+)'/g)].map(([, id]) => id)

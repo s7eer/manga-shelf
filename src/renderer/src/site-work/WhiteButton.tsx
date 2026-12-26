@@ -50,7 +50,8 @@ const Two = ({ words, small, ...rest }: { words: ReactNode; small: ReactNode; te
 
 export function WhiteButton({ reading: { elsewhere, there }, next, entry, first, best, number, isShort, isStuck, language, sources, busy, again, onBest, onHere, onNext, onFirst }: Props) {
   const { navigate } = useNav()
-  const nameOf = (id: string): string => shortName(sourceName(sources, id)), from = number === null ? 'from the beginning' : `from chapter ${number}`
+  const nameOf = (id: string): string => shortName(sourceName(sources, id))
+  const from = number !== null ? `from chapter ${number}` : next ? <>from <bdi>{inSentence(next.chapter.label)}</bdi></> : 'from the beginning'
   if (best) {
     const isOther = best.language !== language && best.language !== 'multi'
     return <Two testId="go-on-elsewhere" disabled={busy} words={isOther ? `Go on in ${spokenLanguage(best.language)}` : <>Read on <bdi>{nameOf(best.sourceId)}</bdi></>} small={<>{isOther && <><bdi>{nameOf(best.sourceId)}</bdi>, </>}{from}</>} onClick={() => onBest(best)} />

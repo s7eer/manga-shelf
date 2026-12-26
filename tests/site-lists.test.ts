@@ -217,6 +217,52 @@ describe('a site with the theme MangaThemesia that a person added', () => {
   })
 })
 
+  const newest = `<h2>Popular Today</h2><h2>Latest Comics</h2><div id="manga-posts">${card('a', row('a', 43, 'NEW', true) + row('a', 42, '1 week', true) + row('a', 41, '2 weeks', false))}${card('b', row('b', 64, 'NEW', true) + row('b', 63, '1 week', true))}${card('c', row('c', 9, '3 days', false))}${card('d', '')}${card('e', '')}${card('n', row('n', 5, '1 day', false), 'NOVEL')}</div><h2>Latest Novels</h2>${card('x', '')}`
+
+  it('names the newest chapter that is open: the ones with coins beside them are sold', async () => {
+    // Of "Work b" it only names sold ones: what can be read there is older than the week-old one.
+    const { items } = await reader(site, { '/': newest }).browse(1)
+    expect(items.map((item) => [item.title, item.latestChapter, item.latestAt, item.latestBy])).toEqual([
+      ['Work a', 'Chapter 41', ago(14 * 24), NOW], ['Work b', null, ago(7 * 24), NOW], ['Work c', 'Chapter 9', ago(3 * 24), ago(2.5 * 24)], ['Work d', null, undefined, undefined], ['Work e', null, undefined, undefined]
+    ])
+  })
+})
+
+  it('writes genres in a line that is called nothing', async () => {
+    expect(items.slice(0, 2).map((item) => [item.latestChapter, item.genres, item.latestAt])).toEqual([['Chapter 44', ['أكشن', 'وان شوت', 'حياة مدرسية'], undefined], ['Chapter 44', undefined, undefined]])
+  })
+})
+
+  it('says on every card what a work is, and has the time of three chapters', async () => {
+    const kinds: Record<string, string> = { a: 'مانجا', b: 'مانهوا', c: 'مانها', d: 'كوميك' }
+    const row = (slug: string, number: number, time: string): string => `<li><a href="/manga/${slug}/chapter/${number}"><span>الفصل<!-- --> <!-- -->${number}</span><span><span>${time}</span></span></a></li>`
+    expect(items.slice(0, 4).map((item) => [item.kind, item.latestChapter, item.latestAt])).toEqual(['manga', 'manhwa', 'manhua', 'comic'].map((kind) => [kind, 'Chapter 12', ago(48)]))
+  })
+})
+
+describe('a site whose page with all works has no pictures', () => {
+  it('is searched by that page, and the covers lie where the site keeps them', async () => {
+  })
+  it('or as its lists have shown them', async () => {
+    await connector.browse(1)
+  })
+})
+
+describe('a site that prints how often a work was read, and has no order by it', () => {
+  it('names what is read most out of all pages of its list', async () => {
+    const asked: string[] = []
+    const pages = { '/manga-list?page=1': card('a', '71,804') + card('b', '1.2M') + card('c', '903'), '/manga-list?page=2': card('d', '55K') + card('e', '2301334') + card('f', '-'), '/manga-list?page=3': '<p>لا يوجد</p>' }
+    expect(items.map((item) => item.title)).toEqual(['Work e', 'Work b', 'Work a', 'Work d', 'Work c'])
+    expect(items[0]).not.toHaveProperty('views')
+    expect(asked).toEqual(['/manga-list?page=1', '/manga-list?page=2', '/manga-list?page=3'])
+  })
+})
+
+  it('names the day of a chapter without its year: the last one there was', async () => {
+    expect(items[1].latestAt).toBe(new Date(2025, 11, 31, 12).getTime())
+  })
+})
+
   const card = (index: number): string => `<div class="card"><a title="Work ${index}" href="/series/${index}"><img alt="Work ${index}" src="/_next/image?url=%2Fseries%2F${index}.png&amp;w=640&amp;q=75"><span class="badge">Manga</span></a><h3><a href="/series/${index}">Work ${index}</a></h3><a href="/series/${index}/b912cf60a5bbafcf">Chapter 88</a><span>a few seconds ago</span></div>`
   const work = (index: number) => ({ series_id: index, title: `Work ${index}`, type: ['Manhwa', 'Manhua', 'Russian', 'Manga'][index - 1], country: ['KR', 'CN', 'XX', 'JP'][index - 1], categories: ['Action', 'Harem'], popularityRank: 5 - index, chapters: [{ chapter_id: 1, chapter: '88.50', release_date: 1798215839 }, { chapter_id: 2, chapter: '87.00', release_date: 1798215762 }] })
   const page = (list: object[], name: string): string => `${[1, 2, 3, 4].map(card).join('')}<script id="__NEXT_DATA__" type="application/json">${JSON.stringify({ props: { pageProps: { [name]: list } }, page: '/x' })}</script>`

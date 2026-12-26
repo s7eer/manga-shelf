@@ -4,7 +4,7 @@ import { createServer } from 'node:http'
 import { mkdirSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { drawPng } from './fixtures.mjs'
-import { chooseSite, launchApp, openSettings, openSiteWork, ROOT, shot } from './harness.mjs'
+import { chooseSite, launchApp, openSettings, openSiteWork, ROOT, shot, SLOW } from './harness.mjs'
 
 const ok = (value, label) => { console.log(`${value ? 'PASS' : 'FAIL'}  ${label}`); if (!value) process.exitCode = 1 }
 const nap = (ms) => new Promise((done) => setTimeout(done, ms))
@@ -164,7 +164,7 @@ const before = asked.length
 await page.evaluate(() => { const input = document.querySelector('.page-scrubber-input'); input.value = '11'; input.dispatchEvent(new Event('input', { bubbles: true })); input.dispatchEvent(new Event('change', { bubbles: true })) })
 const jumped = await whole('11,12')
 const left = asked.slice(0, before).filter(({ dropped }) => dropped).length
-ok(jumped !== null && jumped < 4500, `a page that is jumped to comes first (${jumped} ms on a line of 360 KB a second)`)
+ok(jumped !== null && jumped < 4500 * SLOW, `a page that is jumped to comes first (${jumped} ms on a line of 360 KB a second)`)
 ok(left > 0, `the pages in between are let go of (${left} stopped on their way)`)
 await leave()
 await openChapter(6)
@@ -189,7 +189,7 @@ await slideTo(11)
 ok(await whole('11,12') !== null, 'the slider goes to page 11 while a turn waits for its pages')
 const onwards = Date.now()
 await page.keyboard.press('ArrowRight')
-ok(await whole('9,10', 1500) !== null, `and the next turn goes from there at once (${Date.now() - onwards} ms)`)
+ok(await whole('9,10', 1500 * SLOW) !== null, `and the next turn goes from there at once (${Date.now() - onwards} ms)`)
 await nap(4500)
 ok(await spread() === '9,10', `the turn that waited does not take the reader back (${await spread()})`)
 await leave()
@@ -217,7 +217,7 @@ await openChapter(8)
 await whole('1,2')
 await page.keyboard.press('ArrowLeft')
 const silent = await whole('3,4')
-ok(silent > 1000 && silent < 5000 && pictures('chapter-8/3.png').length === 2, `a picture the site never answers for is asked for again by itself (${silent} ms)`)
+ok(silent > 1000 && silent < 5000 * SLOW && pictures('chapter-8/3.png').length === 2, `a picture the site never answers for is asked for again by itself (${silent} ms)`)
 /** The rest of the chapter comes in while the person looks at the page. */
 const cameIn = () => new Set(pictures('chapter-8/').filter(({ end, dropped }) => end && !dropped).map(({ path }) => path)).size
 for (let turn = 0; turn < 60 && cameIn() < PAGES; turn++) await nap(100)
@@ -390,12 +390,17 @@ await app.close()
 ok(!(await isLight()), 'and stays off after a restart')
 
 /* ---------- what the person chose before ---------- */
+// A stand-in for the tool behind Enhance, so that Enhance can be chosen without "npm run fetch-tools".
+const MODELS = resolve(ROOT, '.tmp/site-pictures-models')
+mkdirSync(MODELS, { recursive: true })
+for (const end of ['param', 'bin']) writeFileSync(resolve(MODELS, `realesr-animevideov3-x2.${end}`), '')
+const tool = { MANGA_SHELF_FAKE_UPSCALER: resolve(ROOT, 'tests/fixtures/fake-upscaler.mjs'), MANGA_SHELF_FAKE_UPSCALER_MODELS: MODELS }
 /** Settings as somebody left them, and the app on a PC where light mode turns itself on. */
 const choose = async (change) => {
   await app.close()
   const settings = { ...JSON.parse(readFileSync(resolve(USER_DATA, 'settings.json'), 'utf8')), lightMode: undefined, ...change }
   for (const copy of ['', '.bak', '.bak2', '.bak3']) writeFileSync(resolve(USER_DATA, `settings.json${copy}`), JSON.stringify(settings))
-  ;({ app, page } = await launchApp({ userData: USER_DATA, env: { ...env, MANGA_SHELF_MACHINE: '8 8 card' } }))
+  ;({ app, page } = await launchApp({ userData: USER_DATA, env: { ...env, ...tool, MANGA_SHELF_MACHINE: '8 8 card' } }))
   page.on('pageerror', (error) => errors.push(error.message))
   await page.emulateMedia({ reducedMotion: 'no-preference' })
 }

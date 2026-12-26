@@ -4,12 +4,12 @@
  */
 @media (forced-colors: active) {
   /* Plates have an edge, since they have no other colour than the page. */
-  .button::before, .reader-control::before, .back::before, .icon-button::before, .set-wish, .switch, .reader-switch > span, .mark,
+  .button::before, .reader-control::before, .back::before, .icon-button::before, .from-sites::before, .set-wish, .switch, .reader-switch > span, .mark,
   :is(.is-plates, .bookmarks-of) .chapter-row::before { border: 1px solid ButtonBorder; }
 
   /* What is chosen, and where one is. */
   :is(.rail-item, .set-nav button, .panel-chapter)[aria-current],
-  :is(.reader-control, .switcher button, .set-choice, .set-wish, .dock-button, .reader-box, .library-shelves button, .reader-option .seg button)[aria-pressed="true"],
+  :is(.reader-control, .switcher button, .pick button, .set-choice, .set-wish, .dock-button, .reader-box, .library-shelves button, .reader-option .seg button)[aria-pressed="true"],
   :is(.dock-button, .counter-button)[aria-expanded="true"], :is(.remind, .bell)[aria-checked="true"], .mark.is-here, .all-pages-cell[aria-current] > .all-pages-label {
     forced-color-adjust: none;
     color: HighlightText;
@@ -17,14 +17,15 @@
   :is(.panel-chapter)[aria-current],
   :is(.switcher button, .set-choice, .set-wish, .dock-button, .reader-box, .library-shelves button, .reader-option .seg button)[aria-pressed="true"],
   :is(.dock-button, .counter-button)[aria-expanded="true"], .bell[aria-checked="true"], .mark.is-here, .all-pages-cell[aria-current] > .all-pages-label,
-  :is(.rail-item, .set-nav button)[aria-current]::before, .reader-control[aria-pressed="true"]::before, .remind[aria-checked="true"]::before { background: Highlight !important; }
+  :is(.rail-item, .set-nav button)[aria-current]::before, :is(.reader-control, .pick button)[aria-pressed="true"]::before, .remind[aria-checked="true"]::before { background: Highlight !important; }
   :is(.rail-item, .set-nav button, .panel-chapter)[aria-current] *, :is(.reader-control, .set-choice, .dock-button)[aria-pressed="true"] * { color: HighlightText !important; }
-  .panel[aria-pressed="true"], .volume[aria-pressed="true"] .volume-cover { outline: 3px solid Highlight; }
-  /* The chapter that comes next, and the red line before it and on the shelf. */
+  .volume[aria-pressed="true"] .volume-cover { outline: 3px solid Highlight; }
+  /* The chapter that comes next, the red line, the lines down to a name, and the slices of the sites on their plate. */
   :is(.is-plates, .is-rows) .chapter-row.is-active::before { border: 2px solid Highlight; }
-  .is-plates .chapter-row.is-active::after, .red-line i, .red-across i, .ruler-place { forced-color-adjust: none; background: Highlight; }
-  .ruler-here, .ruler-chosen { forced-color-adjust: none; background: CanvasText; }
+  .is-plates .chapter-row.is-active::after, .red-line i, .red-across i, .red-across::after, .ruler-place { forced-color-adjust: none; background: Highlight; }
+  :is(.lean-over, .slice-language, .lean-words .is-new, .lean-words .is-here)::before, .pick-cut, .ruler-here, .ruler-chosen { forced-color-adjust: none; background: CanvasText; }
   .ruler-ahead { forced-color-adjust: none; background: Canvas; opacity: .6; }
+  .thin i { forced-color-adjust: none; }
 
   /* A covered name: its letters would be painted over what covers them. */
   .is-covered:not(:hover, :focus-within) .chapter-name { forced-color-adjust: none; }

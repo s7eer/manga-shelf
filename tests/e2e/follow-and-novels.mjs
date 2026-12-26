@@ -154,7 +154,17 @@ workOf('silver-golf').chapters = 6
 workOf('silver-alpha').chapters = 5
 busy.most = 0
 ;({ app, page } = await launchApp({ userData: USER_DATA, env }))
+// Somebody is on the page of sites already, and a little further down, when the look after the start finds something.
+await openSites(page)
+await siteWork(page, 'Silver Golf').waitFor()
+await page.evaluate(() => { window.scrollTo(0, 150); document.activeElement?.blur() })
+const stood = await page.evaluate(() => [Math.round(window.scrollY), document.querySelector('#sources-title').textContent])
 await page.waitForSelector('[data-testid=news-badge]', { timeout: 30000 })
+await page.waitForSelector('[data-testid=new-works]', { timeout: 20000 }).catch(() => {})
+await page.waitForTimeout(600)
+const stands = await page.evaluate(() => [Math.round(window.scrollY), document.querySelector('#sources-title').textContent])
+ok(stood[0] > 0 && stood.join() === stands.join() && await page.locator('[data-testid=new-works]').count() === 1, `what the app finds by itself moves nothing on the page of sites, and waits behind "New works" (${stood.join(', ')} and ${stands.join(', ')})`)
+await goHome(page)
 await page.waitForFunction(() => /3 new/.test(document.querySelector('[data-testid=news-badge]')?.textContent ?? ''), null, { timeout: 15000 }).catch(() => {})
 ok(await words(page, '[data-testid=news-badge]') === '3 new', `after the start the rail counts what came: ${await words(page, '[data-testid=news-badge]')}`)
 ok(busy.most === 1, `a site is asked one thing at a time (${busy.most} at once)`)
@@ -199,6 +209,18 @@ await page.click('[data-testid=all-seen]')
 await until(async () => await page.textContent('#sources-title') === 'Nothing new for you', 5000)
 ok(await page.locator('[data-testid=news-badge]').count() === 0, '"Mark all as seen" empties the badge')
 ok((await news(page)).length === 0 && await page.textContent('#sources-title') === 'Nothing new for you', 'and the row makes room')
+await page.waitForTimeout(800)
+await app.close()
+
+// A chapter of a work that stands in the row, found while somebody looks at it.
+longAgo(7 * HOUR)
+workOf('silver-golf').chapters = 8
+;({ app, page } = await launchApp({ userData: USER_DATA, env }))
+await openSites(page)
+await page.locator('[data-testid=since-row] .lean').filter({ hasText: 'Silver Golf' }).waitFor()
+const calm = await page.textContent('#sources-title')
+await until(async () => (await news(page)).length > 0, 30_000)
+ok(calm === 'Nothing new for you' && /^Silver Golf, chapter 8, 1 new/.test((await news(page))[0] ?? '') && /^Since /.test(await page.textContent('#sources-title')), `what comes for a work in the row is said there, and the title does not deny it ("${calm}", then "${await page.textContent('#sources-title')}": ${(await news(page)).join(' / ')})`)
 
 /* ---------- 3. downloads belong to their work ---------- */
 await chooseSite(page, 'My Site')

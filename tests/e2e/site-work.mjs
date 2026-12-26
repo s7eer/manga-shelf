@@ -19,7 +19,7 @@ async function scene(name, library, steps, { settings = {}, sites = {} } = {}) {
   console.log(`--- ${name}`)
   Object.assign(world, { silent: new Set(['road']), slow: {}, aniListAfter: 0 }, sites)
   const userData = join(BASE, name), file = join(userData, 'library.json')
-  mkdirSync(userData, { recursive: true })
+  for (const folder of [userData, join(BASE, 'downloads')]) mkdirSync(folder, { recursive: true })
   writeFileSync(file, JSON.stringify({ version: 1, series: [], progress: {}, read: {}, bookmarks: {}, followed: [], readerPrefs: { mode: 'single', fit: 'height', zoom: 1 }, ...(library.series ? {} : { intentionalEmpty: true }), ...library }))
   writeFileSync(join(userData, 'sites.json'), JSON.stringify(SITES))
   writeFileSync(join(userData, 'settings.json'), JSON.stringify({ version: 1, autoUpdate: false, webDownloadFolder: join(BASE, 'downloads'), ...settings }))
@@ -114,7 +114,11 @@ await scene('found', {}, async ({ page, open, settled, text, texts, rows, press 
   ok((await rows()).length === 13, `so does a part of a name (${(await rows()).length})`)
   await page.keyboard.press('ArrowDown'); await page.keyboard.press('ArrowDown')
   ok(await page.evaluate(() => document.activeElement.matches('.source-chapter-open')), 'the arrow keys go on into the list')
-  await page.fill('[data-testid=chapter-search]', ''); await page.click('.switcher button:has-text("Newest")')
+  await page.focus('[data-testid=chapter-search]'); await page.keyboard.press('Escape')
+  same([await page.inputValue('[data-testid=chapter-search]'), (await rows()).length], ['', 66], 'Escape takes back what was typed')
+  await page.focus('[data-testid=chapter-search]'); await page.keyboard.press('Escape'); await nap(150)
+  same([await page.locator('[data-testid=chapter-search]').count(), await page.evaluate(() => document.activeElement.dataset.testid), await page.locator('.site-work').count()], [0, 'find-chapter', 1], 'then it closes the list, and does not leave the page')
+  await page.click('[data-testid=all-chapters]'); await page.click('.switcher button:has-text("Newest")')
   same((await rows()).slice(0, 2), ['91 covered', '90 covered'], 'the newest first')
   await page.click('.switcher button:has-text("Oldest")'); await page.click('.site-work-tools button:has-text("Less")')
   ok((await press(12, 91)).startsWith('Chapter 13 is not here'), 'the ruler names a chapter that is missing')
@@ -132,7 +136,7 @@ await scene('found', {}, async ({ page, open, settled, text, texts, rows, press 
   // More like this.
   same(await texts('[data-testid=more-like-this] .lean strong'), ['Amber Lamp', 'Blue Meridian', 'Quiet Engine', 'Salt Garden'], 'of the similar works only the good ones that many know')
   await page.locator('[data-testid=more-like-this] .lean:has-text("Amber Lamp")').click()
-  await page.waitForSelector('[data-testid=found-work]:has-text("Amber Lamp")')
+  await page.waitForSelector('.found-name[aria-label="Amber Lamp"]')
   ok(true, 'and a press looks for one on every site')
 })
 
@@ -162,6 +166,11 @@ await scene('opening-silent', {}, async ({ page, watched, settled, text, texts }
   same((await texts('.site-line b'))[0], 'Paper MoonArabic', 'with all the chapters')
 }, { sites: { slow: { comic: 9000 } } })
 
+await scene('opening-bare', {}, async ({ page, watched, settled }) => {
+  const stood = await watched('Copper Gate', async () => { await page.waitForSelector('.source-chapter-open'); await settled(); await nap(500) })
+  same([stood.length, await page.locator('.site-work-cover').count()], [1, 0], `nor does the name of a work whose cover did not come in the list: ${stood.join(', ')}`)
+}, { sites: { slow: { comic: 700 } } })
+
 /* ---------- read somewhere else before ---------- */
 await scene('marks', {}, async ({ page, open, settled, text, rows, library }) => {
   await open('Silver Road'); await settled()
@@ -183,6 +192,9 @@ await scene('reading', { ...READING, followed: [{ sourceId: 'custom:fake-site.co
   ok(/You are at 89 of 91/.test(await text('.ruler-marks')), 'and so does the red line of the ruler')
   const inRows = () => page.evaluate(() => new Set([...document.querySelectorAll('.site-work-does > *')].map((one) => { const { top, height } = one.getBoundingClientRect(); return Math.round((top + height / 2) / 10) })).size)
   ok(await inRows() === 1 && (await texts('.site-work-does > *')).slice(0, 3).join() === 'Read chapter 90 →,✓ Following,✓ Library', 'what can be done stands in one row, with all its ticks')
+  await page.hover('.source-follow'); await nap(300)
+  const [words, plate] = await page.evaluate(() => { const button = document.querySelector('.source-follow'); return [getComputedStyle(button).color, getComputedStyle(button, '::before').backgroundColor] })
+  ok(words !== plate, `"Following" can be read while the mouse is on it, as it is right after the press (${words} on ${plate})`)
   const name = page.locator('.source-chapter.is-covered .source-chapter-name'), colour = () => name.evaluate((one) => getComputedStyle(one).color)
   const covered = await colour(); await page.locator('.source-chapter.is-covered').hover(); await nap(300); const shown = await colour()
   ok(covered === 'rgba(0, 0, 0, 0)' && shown === 'rgb(244, 245, 247)', `the name of a later chapter is covered until somebody points at it (${covered}, ${shown})`)
@@ -241,6 +253,7 @@ await scene('elsewhere', READING, async ({ page, open, settled, text, rows, libr
   await page.waitForFunction(() => /On Lantern in English/.test(document.querySelector('.site-work-facts')?.textContent ?? ''))
   same([await text('.red-across'), await text('[data-testid=read-here]')], ['You read it on Paper Moon, up to chapter 89', 'Read on here →from chapter 90'], 'only looked at, the page there knows where it is read')
   ok((await rows()).slice(0, 5).join() === '87 read,88 read,89 read,| You read it on Paper Moon, up to chapter 89,90 next', 'and shows the place in its own chapters')
+  await page.mouse.move(5, 5); await nap(700)
   await shot(page, 'site-work-elsewhere')
   await page.click('[data-testid=read-here]')
   await page.waitForSelector('#move-dialog[open]'); await page.click('[data-testid=move-accept]')
@@ -287,6 +300,21 @@ await scene('slow', { followed: [{ sourceId: 'custom:fake-site.com', url: urlOf(
   same((await rows()).slice(0, 2), ['(1 to 26)', '27'], 'when it answers its chapters come')
 }, { sites: { slow: { comic: 9000 } } })
 
+// One the library knows stands there at once, and stays as it stands while its site takes its time, or fails in the end.
+for (const [name, answers] of [['slow-own', true], ['fails-late', false]]) {
+  await scene(name, READING, async ({ page, text }) => {
+    await page.click('.series-card'); await openSitePage(page)
+    await page.waitForSelector('.source-chapter-open', { timeout: 3000 }); await nap(1500)
+    const places = () => page.evaluate(() => ['.site-work-name', '.site-work-does', '.site-work-ruler', '#source-chapters-title', '#site-work-places-title'].map((one) => { const { top, height } = document.querySelector(one).getBoundingClientRect(); return Math.round(one === '.site-work-does' ? top + height / 2 : top) }))
+    const first = await places()
+    await page.waitForSelector('[data-testid=site-silent]'); await nap(300)
+    same(await places(), first, 'nothing moves when its site has not answered for a while')
+    if (answers) await page.waitForSelector('[data-testid=site-silent]', { state: 'detached', timeout: 20_000 }); else await page.waitForFunction(() => /does not answer/.test(document.querySelector('[data-testid=site-silent]')?.textContent ?? ''), null, { timeout: 20_000 })
+    await nap(400)
+    same(await places(), first, answers ? 'nor when it answers' : `nor when it fails: ${await text('[data-testid=site-silent]')}`)
+  }, { sites: { slow: { comic: answers ? 6000 : 4600 }, silent: new Set(answers ? ['road'] : ['road', 'comic']) } })
+}
+
 /* ---------- names, pictures, novels, thousands ---------- */
 await scene('shapes', {}, async ({ page, open, settled, text, texts, rows, press, size }) => {
   await open(LONG); await settled()
@@ -300,7 +328,17 @@ await scene('shapes', {}, async ({ page, open, settled, text, texts, rows, press
   ok(true, 'it can be looked for under another name')
   await open(ARABIC)
   ok(await page.evaluate(() => { const name = document.querySelector('.site-work-name'); return getComputedStyle(name).direction === 'rtl' && name.matches('.is-rtl') }), 'an Arabic name runs from right to left')
+  const clear = await page.evaluate(() => {
+    const line = document.querySelector('.site-work-name span:last-child'), style = getComputedStyle(line), pen = document.createElement('canvas').getContext('2d')
+    pen.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`
+    const ink = pen.measureText(line.textContent), baseline = line.getBoundingClientRect().bottom - ink.fontBoundingBoxDescent
+    return Math.round(document.querySelector('.site-work-side').getBoundingClientRect().top - baseline - ink.actualBoundingBoxDescent)
+  })
+  ok(clear >= 0, `the tails of its last line keep clear of the story under it (${clear} px)`)
   await shot(page, 'site-work-arabic')
+  await open('灯台守の長い夜')
+  ok(await page.evaluate(() => { const [line] = document.querySelectorAll('.site-work-name span'), { width, right } = line.getBoundingClientRect(), style = getComputedStyle(line); return style.fontWeight === '700' && right <= innerWidth && width > parseFloat(style.fontSize) * 5 }), 'a Japanese name stands in heavy letters, in its room')
+  await shot(page, 'site-work-japanese')
   await open('Copper Gate')
   ok(await page.locator('.site-work-cover').count() === 0 && (await rows()).length === 5, 'a work without a cover, and a short list is shown whole')
 
@@ -320,10 +358,18 @@ await scene('shapes', {}, async ({ page, open, settled, text, texts, rows, press
   ok(await page.evaluate((n) => { const row = document.activeElement; const { top } = row.getBoundingClientRect(); return row.textContent.includes(`Chapter ${n}`) && top > 0 && top < innerHeight }, number), `the ruler leads right to chapter ${number}`)
   await size(720, 560); await shot(page, 'site-work-thousands')
 })
+await scene('left', {}, async ({ page, open, settled }) => {
+  await open('Long River'); await settled()
+  world.slow.tale = 2500
+  await page.click('[data-testid=other-alike]'); await page.click('#home'); await page.waitForSelector('#source-manga-title', { state: 'detached' }); await nap(3500)
+  ok(await page.locator('#source-manga-title').count() === 0, 'a site that answers once its page was left opens nothing any more')
+})
 await scene('novel', {}, async ({ page, open, settled, text, rows }) => {
   await open('الرسالة الأخيرة', 'Mill'); await settled()
   ok(/A novel\. On Mill in Arabic/.test(await text('.site-work-facts')) && await page.locator('.ruler.is-plain').count() === 1, `a novel says so: ${await text('.site-work-facts')}`)
   await page.click('.site-work-does .button'); await page.waitForSelector('.novel-chapter')
+  // A place is noted once the text is laid out.
+  await page.waitForFunction(() => document.querySelector('[data-testid=novel-left]')?.textContent.trim(), null, { timeout: 20_000 })
   await page.click('#reader-back'); await page.waitForSelector('.site-work-ruler')
   ok((await rows())[0] === '1 next' && /^You are at the beginning ?Chapter 1, \d+% read$/.test(await text('#source-chapters-title')), `and has its place from then on: ${await text('#source-chapters-title')}`)
 })

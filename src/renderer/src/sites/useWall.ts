@@ -37,8 +37,11 @@ export interface Stand {
   drawn: Set<string>
   /** Free places at the end of the first day that are kept for sites that are still answering. */
   free: number
-  /** Known works that wait for the next visit. */
+  /** Known works that wait for the next visit, and which ones ever did. */
   late: number
+  waits: Set<string>
+  /** Sites were still being asked for their newest works the last time: what comes from them is late, and not the next page of the wall. */
+  awaits: boolean
   /** What the wall was laid out from last. */
   from: readonly FeedWork[] | null
   /** As many works are asked for, and so far back. */
@@ -46,6 +49,10 @@ export interface Stand {
   until?: number
   /** The plate that is open. */
   open: string | null
+  /** The sites were asked a few times and nothing came that fills a row: what is here is shown to its end, and going on takes a press. */
+  rests: boolean
+  /** Days whose last row keeps its free places: its strips are as wide as those above them. */
+  gaps: Set<string>
 }
 
 /** One opening of the page: when the last visit ended, and how the page stands for every choice that was made. */
@@ -78,6 +85,9 @@ export function useVisit(entry: number): Visit {
   }, [])
   return visit
 }
+
+/** Since when these are new: the last visit, or a chapter from before it that still waits. Null = there are none. */
+const sinceWhen = (fresh: readonly OwnWork[], since: number | null): number | null => (fresh.length ? Math.min(since ?? Infinity, ...fresh.map(({ news }) => news!.time)) : null)
 
 const HOUR = 3_600_000
 /** A list that is older than this does not count as the newest: the page waits a moment for its site. */
@@ -131,8 +141,8 @@ export function useWall(visit: Visit, { key, feed, own, fits, library, room, who
     const fresh = own.fresh.filter(fits), going = own.going.filter(fits), quiet = !own.fresh.length || (offline && !fresh.length)
     const row = firstRow(fresh.map(({ url }) => url), going.map(({ url }) => url), room, { quiet, best: !offline })
     stand = {
-      fresh: row.fresh, more: row.more, going: row.going, art: new Map([...fresh, ...going].map(({ url, series }) => [url, bannerOf(series)])), quiet, begins: !own.fresh.length ? null : Math.min(visit.since ?? Infinity, ...own.fresh.map(({ news }) => news!.time)), places: row.best, best: [],
-      frame: null, atOnce: false, days: [], drawn: new Set(), free: 0, late: 0, from: null, count: AT_FIRST, open: null
+      fresh: row.fresh, more: row.more, going: row.going, art: new Map([...fresh, ...going].map(({ url, series }) => [url, bannerOf(series)])), quiet, begins: sinceWhen(own.fresh, visit.since), places: row.best, best: [],
+      frame: null, atOnce: false, days: [], drawn: new Set(), free: 0, late: 0, waits: new Set(), awaits: false, from: null, count: AT_FIRST, open: null, rests: false, gaps: new Set()
     }
     visit.stands.set(key, stand)
   }
@@ -144,8 +154,11 @@ export function useWall(visit: Visit, { key, feed, own, fits, library, room, who
     lay(stand, feed.works, { visit, library, whole, popular, now })
     if (isNew) stand.atOnce = true
   }
+  stand.awaits = waited > 0
   const { fresh, more, going } = stand, here = new Set([...fresh, ...more, ...going])
-  return { ...stand, stand, ready: !!stand.frame, waiting, since: visit.since ?? lastRead(library), ownLate: own.fresh.some((one) => fits(one) && !here.has(one.url)) }
+  // A chapter that comes for a work in the row is said there at once. The title does not go on that nothing is new.
+  const begins = stand.begins ?? sinceWhen(own.fresh.filter(({ url }) => going.includes(url)), visit.since)
+  return { ...stand, stand, begins, ready: !!stand.frame, waiting, since: visit.since ?? lastRead(library), ownLate: own.fresh.some((one) => fits(one) && !here.has(one.url)) }
 }
 
 /** Lays out the wall, the first time or because more has come. */
@@ -165,8 +178,10 @@ function lay(stand: Stand, works: readonly FeedWork[], { visit, library, whole, 
   const spare = bestOf(inDays(frame, others.filter(({ id }) => !first.has(id) && !drawn.has(id))), stand.places)
   stand.best = stand.best.flatMap((work) => { const next = here.get(work.id); return next ? [{ ...next, thumbnail: work.thumbnail, art: work.art }] : spare.splice(0, 1) })
   const taken = new Set(stand.best.map(({ id }) => id))
-  const { days, late } = goOn(stand.days, inDays(frame, others.filter(({ id }) => !taken.has(id))), drawn, stand.free)
+  const { days, late } = goOn(stand.days, inDays(frame, others.filter(({ id }) => !taken.has(id))), drawn, stand.free, stand.count > AT_FIRST && !stand.awaits ? stand.waits : null)
   stand.days = days
-  stand.late = late.length
+  // A further page of the sites also brings older works that belong above: they are no news, and stand there at the next visit.
+  for (const { id, time = 0 } of late) if (stand.awaits || time > frame.now) stand.waits.add(id)
+  stand.late = late.filter(({ id }) => stand.waits.has(id)).length
 }
 

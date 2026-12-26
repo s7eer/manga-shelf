@@ -79,6 +79,14 @@ describe('a wall', () => {
     expect(many.slice(0, few.length)).toEqual(few)
     expect(rowPlan(few.at(-1)!.slots, USUAL, 'low').wide).toBeCloseTo(USUAL.wide, 5)
   })
+  it('begins a row of its own where a day goes on below, and shows only full ones while more is on its way', () => {
+    const per = perRow(USUAL), open = day('week', 3, 0), on = (known: number, rest = 0) => day('week+1', known, rest, { apart: true, leads: false })
+    const lengths = (groups: WallGroup[], more: boolean) => wallRows(groups, USUAL, { more }).map(({ slots }) => slots.length)
+    expect(lengths([open, on(per * 2 + 4, 9)], true)).toEqual([3, per, per])
+    expect(lengths([open, on(4, 9)], true)).toEqual([3])
+    expect(lengths([open, on(4, 9)], false)).toEqual([3, per])
+    expect(lengths([open, on(4, 9), day('before', 3)], true)).toEqual([3, per, 3])
+  })
   it('leaves out a day without works, and says where nothing is known yet what will stand there', () => {
     expect(wallRows([day('a', 0), day('b', 0, 0)], USUAL)).toEqual([])
     const bones = boneRows(USUAL, 2, { name: 'Today' })

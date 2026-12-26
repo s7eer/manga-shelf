@@ -4,7 +4,6 @@ import { join } from 'node:path'
 import { afterAll, describe, expect, it, vi } from 'vitest'
 import { FolderLookout } from '../src/main/folder-lookout'
 import { watchFolder } from '../src/main/folder-watch'
-import { SLOW } from './slow'
 
 const base = mkdtempSync(join(tmpdir(), 'manga-lookout-'))
 afterAll(() => rmSync(base, { recursive: true, force: true }))
@@ -37,16 +36,17 @@ describe('which folders are not there', () => {
   })
 
   it('does not wait longer than asked; what was only slow is told later, and nobody is told of the rest', async () => {
-    const isFolder = async (path: string) => { if (path.startsWith('\\\\nas')) await wait(75); return true }
+    let answer = nothing
+    const answered = new Promise<void>((done) => { answer = done })
+    const isFolder = async (path: string) => { if (path.startsWith('\\\\nas')) await answered; return true }
     const found: string[][] = []
     const look = new FolderLookout({ wanted: () => true, found: (folders) => found.push(folders), isFolder })
-    const start = Date.now()
+    // It comes back although the share has not answered.
     const away = await look.missing(['E:\\One', '\\\\nas\\manga\\Two'], 40)
-    expect(Date.now() - start).toBeLessThan(120 * SLOW)
     expect([...away]).toEqual(['\\\\nas\\manga\\Two'])
     expect(found).toEqual([])
-    await wait(200)
-    expect(found).toEqual([['\\\\nas\\manga\\Two']])
+    answer()
+    await vi.waitFor(() => expect(found).toEqual([['\\\\nas\\manga\\Two']]), patient)
     look.stop()
   })
 

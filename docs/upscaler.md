@@ -25,9 +25,10 @@ npm run fetch-tools
 ```
 
 That downloads `realesrgan-ncnn-vulkan-20220424-windows.zip` from the Real-ESRGAN
-GitHub release into `vendor/realesrgan/`, extracts it with Windows `tar`, and
-prints the SHA-256 of the zip and the executable. `vendor/` is git-ignored; the
-binary is never committed. Use `--force` to re-download.
+GitHub release into `vendor/realesrgan/` and extracts it with Windows `tar`. Files that
+are not the ones Manga Shelf ships are refused: their hash stands in
+`scripts/fetch-upscaler.mjs` (`CONTENT`). `vendor/` is git-ignored; the binary is never
+committed. Use `--force` to re-download.
 
 `electron-builder.yml` copies `vendor/realesrgan` to `resources/realesrgan` as an
 extra resource. `resolveUpscalerLocation()` picks:

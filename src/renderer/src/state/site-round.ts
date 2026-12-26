@@ -13,7 +13,8 @@ import type { LookupErrorCode } from '../../../shared/online'
 /** Why a page did not come. `gone`: the work, for good. `closed`: this page refuses. `silent`: nobody answers, or the site wants a pause. */
 export type NoPage = 'gone' | 'closed' | 'silent'
 
-const MEANS: Partial<Record<LookupErrorCode, NoPage>> = { 'not-found': 'gone', 'no-site': 'gone', explicit: 'gone', locked: 'gone', server: 'closed', refused: 'closed' }
+/** A site that has closed for good (the error `closed`) takes its works with it: nobody waits for it, and it is not a page that refuses. */
+const MEANS: Partial<Record<LookupErrorCode, NoPage>> = { 'not-found': 'gone', 'no-site': 'gone', explicit: 'gone', locked: 'gone', closed: 'gone', server: 'closed', refused: 'closed' }
 export const meaningOf = (error: LookupErrorCode): NoPage => MEANS[error] ?? 'silent'
 
 /** After so many pages in a row that did not come a site is left alone until the next round. */

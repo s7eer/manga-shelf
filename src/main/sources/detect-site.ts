@@ -5,6 +5,7 @@
 import { unlocked } from '../../shared/chapter-order'
 import { imageSize } from '../../shared/image-size'
 import type { SiteCheck, SiteDefinition, SiteProblem, SiteRecipe, SiteStep, SiteStepState } from '../../shared/sites'
+import type { NovelText } from '../../shared/novel'
 import type { SourceInfo, SourceMangaDetails } from '../../shared/sources'
 import { isExplicitGenre, isExplicitSite, isExplicitTitle } from '../content-filter'
 import { LookupError } from '../lookup'
@@ -12,6 +13,7 @@ import { metaOf } from './about-work'
 import { AddedSiteConnector, type AddedSiteOptions } from './added-site'
 import { byTag, parseHtml, textOf } from './html-tree'
 import { lengthOf, textOnPage } from './novel-text'
+import { worksInMap } from './site-map'
 import { beginsLate, findPages, findSearchForm, findWorks, missingChapters, type FoundWork, type FoundWorks } from './structure'
 
 /** The address a page gives for itself. Sites forward ("site.com" to "www.site.com", an old domain to a new one). */
@@ -64,14 +66,20 @@ const LIST_BUDGET_MS = 25_000
 const SEARCH_BUDGET_MS = 30_000
 /** A page with fewer covers than this is not a catalog. */
 const MIN_WORKS = 4
+/** A map with fewer works is one of something else. */
+const MAPPED_WORKS = 20
 /** Fewer images than this is a cover and an advert, not a chapter. */
 const MIN_PAGES = 5
 /** Narrower pages cannot be read comfortably, upscaled or not. */
 const MIN_WIDTH = 500
 /** A chapter of a novel is longer than what manga sites write under their pages. */
 const MIN_LETTERS = 2000
-/** So many works made of text, and none of pictures: a site of novels. */
-const TEXT_WORKS = 2
+/** So many works have to open from the first chapter to the newest: many a site gives a few chapters and keeps the others for its app. */
+const WHOLE_WORKS = 2
+/** And so many get a chance to: a site mixes novels, locked and empty chapters. */
+const MOST_WORKS = 5
+/** The pictures of a page that lists chapters or works, by their addresses. */
+const COVER = /(?:^|[/_-])(?:covers?|posters?|thumbs?|thumbnails?)(?=[/_.-]|$)/i
 
 class Stop extends Error {
   constructor(readonly problem: SiteProblem) { super(problem) }
@@ -147,14 +155,16 @@ export async function checkSite(input: string, options: AddedSiteOptions, onStep
 
     start('chapters')
     let sample: { count: number; width: number } | null = null
-    let texts = 0
     let chaptersSeen = false
     let gaps = false
     let read = 0
     let refused = 0
-    // A site mixes novels, locked and empty chapters: up to five works get a chance to show real pages.
+    /** Works that opened at every chapter that was tried, and works that did so at some of them. */
+    const whole = { pages: 0, text: 0 }
+    const partly = { pages: 0, text: 0 }
+    const known = new Set(works.flatMap((work) => (work.cover ? [work.cover] : [])))
     const samplesOf = works.filter((entry) => !isExplicitTitle(entry.title))
-    for (const work of samplesOf.slice(0, 5)) {
+    for (const work of samplesOf.slice(0, MOST_WORKS)) {
       let details = await reader().details(work.url).catch(human<SourceMangaDetails | null>(null))
       if (!details?.chapters.length && options.render && !chaptersSeen && !recipe.render.includes('work')) {
         recipe.render.push('work')
@@ -168,29 +178,38 @@ export async function checkSite(input: string, options: AddedSiteOptions, onStep
       if (!chaptersSeen) { chaptersSeen = true; onStep('chapters', 'ok'); start('pages') }
       const { chapters } = details
       const open = unlocked(chapters)
-      const samples = [...new Set([open[open.length - 1], open[Math.floor(open.length / 2)]])]
-      const text = await isText(reader(), samples[0].url).catch(human(false))
-      if (text) texts++
-      else for (const chapter of samples) {
-        sample = await tryChapter(reader(), chapter.url).catch(human(null))
-        if (sample) break
+      if (!open.length) continue
+      const site = reader()
+      const tried = { read: 0, not: 0 }
+      let kind: 'pages' | 'text' = 'pages'
+      for (const chapter of new Set([open[open.length - 1], open[Math.floor(open.length / 2)], open[0]])) {
+        // Sold, though its row does not say so: that is no fault of the site.
+        let sold = false
+        const failed = <T>(fallback: T) => (error: unknown): T => { sold ||= error instanceof LookupError && error.code === 'locked'; return human(fallback)(error) }
+        const isNovel = (tried.read === 0 || kind === 'text') && await isText(site, chapter.url).catch(failed(false))
+        const pages = isNovel || kind === 'text' || sold ? null : await tryChapter(site, chapter.url, known, tried.read === 0).catch(failed(null))
+        if (isNovel) kind = 'text'
+        sample ??= pages
+        if (isNovel || pages) tried.read++
+        else if (!sold) tried.not++
       }
-      if (sample || texts >= TEXT_WORKS) {
-        gaps = missingChapters(chapters) > Math.max(4, chapters.length * 0.2) || (beginsLate(chapters) !== null && await allBeginLate(samplesOf.slice(samplesOf.indexOf(work) + 1), (url) => reader().details(url).catch(human(null))))
-        break
-      }
+      if (!tried.read) continue
+      if (tried.not) partly[kind]++; else whole[kind]++
+      if (whole[kind] + partly[kind] === 1) gaps ||= missingChapters(chapters) > Math.max(4, chapters.length * 0.2) || (beginsLate(chapters) !== null && await allBeginLate(samplesOf.slice(samplesOf.indexOf(work) + 1), (url) => reader().details(url).catch(human(null))))
+      if (whole[kind] >= WHOLE_WORKS) break
     }
     if (refused >= 3 && refused >= read / 2) throw new Stop('explicit-site')
     if (!chaptersSeen) throw new Stop(turnedAway ? 'refused' : 'no-chapters')
-    if (!sample && !texts) throw new Stop(turnedAway ? 'refused' : 'no-pages')
+    const kind = whole.pages + partly.pages ? 'pages' : 'text'
+    if (!whole[kind] && !partly[kind]) throw new Stop(turnedAway ? 'refused' : 'no-pages')
     onStep('pages', 'ok')
-    if (!sample) recipe.novels = true
+    if (kind === 'text') recipe.novels = true
 
     const site: SiteDefinition = {
       id: `custom:${new URL(base).hostname.replace(/^www\./, '')}`, name: siteName(start0.html, new URL(base).hostname),
       baseUrl: base, language: siteLanguage(start0.html), recipe
     }
-    return { ok: true, site, covers, ...(sample ? { pageWidth: sample.width, samplePages: sample.count } : { novels: true }), gaps }
+    return { ok: true, site, covers, ...(sample ? { pageWidth: sample.width, samplePages: sample.count } : { novels: true }), gaps, ...(partly[kind] > whole[kind] ? { partly: true } : {}) }
   } catch (error) {
     onStep(running, 'failed')
     return { ok: false, problem: error instanceof Stop ? error.problem : problemOf(error) ?? 'unreachable', covers }
@@ -214,19 +233,28 @@ async function isText(site: AddedSiteConnector, url: string): Promise<boolean> {
   const html = await site.page(url, 'chapter')
   if (findPages(html, url).length >= MIN_PAGES) return false
   const text = textOnPage(html, url)
-  return !!text && lengthOf(text) >= MIN_LETTERS
+  return !!text && lengthOf(text) >= MIN_LETTERS && !isScrambled(text)
 }
 
-/** Reads one chapter and three of its images; null when it is not a proper chapter. */
-async function tryChapter(site: AddedSiteConnector, url: string): Promise<{ count: number; width: number } | null> {
-  const { images } = await site.chapterPages(url)
-  if (images.length < MIN_PAGES) return null
+const SCRIPTS = ['Latin', 'Arabic', 'Cyrillic', 'Greek', 'Hebrew', 'Han', 'Hangul', 'Hiragana', 'Katakana'].map((name) => new RegExp(`\\p{Script=${name}}`, 'u'))
+/** Some sites mix the letters of several scripts into every word, and draw them right with a font of their own. No other program can read that. */
+export function isScrambled(text: NovelText): boolean {
+  const words = text.blocks.flatMap((block) => (block.k === 'p' ? block.t.match(/\p{L}{2,}/gu) ?? [] : [])).slice(0, 2000)
+  // Chinese and Japanese signs stand together in one text, and so do they with a Latin word or two.
+  const mixed = words.filter((word) => { const [latin, arabic, cyrillic, greek, hebrew, han, hangul, ...kana] = SCRIPTS.map((script) => script.test(word)); return [latin, arabic, cyrillic, greek, hebrew, hangul, han || kana.some(Boolean)].filter(Boolean).length > 1 })
+  return mixed.length > words.length * 0.3
+}
+
+/** Reads one chapter and three of its images, or one; null when it is not a proper chapter. */
+async function tryChapter(site: AddedSiteConnector, url: string, covers: ReadonlySet<string>, closely: boolean): Promise<{ count: number; width: number } | null> {
+  const images = (await site.chapterPages(url)).images.filter((image) => !covers.has(image))
+  if (images.length < MIN_PAGES || images.filter((image) => COVER.test(new URL(image).pathname)).length > images.length / 2) return null
   const widths: number[] = []
-  for (const image of [images[0], images[Math.floor(images.length / 2)], images[images.length - 1]]) {
+  for (const image of closely ? [images[0], images[Math.floor(images.length / 2)], images[images.length - 1]] : [images[Math.floor(images.length / 2)]]) {
     const size = await site.fetchImage(image).then((data) => imageSize(data.bytes)).catch(() => null)
     if (size) widths.push(size.width)
   }
-  return widths.length >= 2 && median(widths) >= MIN_WIDTH ? { count: images.length, width: median(widths) } : null
+  return widths.length >= (closely ? 2 : 1) && median(widths) >= MIN_WIDTH ? { count: images.length, width: median(widths) } : null
 }
 
 /** The address of the full catalog: page 1 and page 2 must both list works, and different ones. */
@@ -255,8 +283,10 @@ async function findList(site: AddedSiteConnector, recipe: SiteRecipe, base: stri
   return null
 }
 
-/** One page that lists the whole catalog: its titles can be searched here when the site's own search cannot. */
+/** One page that lists the whole catalog, or the map a site gives to search engines: its titles can be searched here when the site's own search cannot. */
 async function findIndex(site: AddedSiteConnector, recipe: SiteRecipe, base: string): Promise<string | undefined> {
+  const map = `/${recipe.works.split('/')[0]}-sitemap.xml`
+  if (worksInMap(await site.page(`${base}${map}`, 'list', false).catch(() => ''), `${base}${map}`, recipe.works).length >= MAPPED_WORKS) return map
   const at = recipe.works.split('/').slice(0, -1).filter((part) => part !== '#').join('/') || 'manga'
   for (const path of ['/browse', `/${at}`, '/manga-list', '/library']) {
     const url = `${base}${path}`
@@ -289,7 +319,10 @@ async function findSearch(site: AddedSiteConnector, recipe: SiteRecipe, base: st
     for (const template of [...new Set(candidates)].slice(0, finished ? 8 : undefined)) {
       if (Date.now() > end) return null
       const hits = await run(template, probe.word, finished)
-      if (!hits.some((hit) => key(hit.url) === key(probe.work.url))) continue
+      const found = new Set(hits.map((hit) => key(hit.url)))
+      if (!found.has(key(probe.work.url))) continue
+      // The start page takes any address of a search it does not have, and shows what it always shows.
+      if (works.length >= MIN_WORKS * 2 && works.filter((work) => found.has(key(work.url))).length > works.length * 0.8) continue
       const nonsense = await run(template, 'zxqvwk', finished)
       if (nonsense.length < hits.length || nonsense.length === 0) {
         if (finished) recipe.render.push('search')

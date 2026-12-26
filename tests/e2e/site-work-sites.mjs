@@ -6,6 +6,7 @@
 //   Mill        /novel/   Arabic novels
 import { createServer } from 'node:http'
 import { drawPng } from './fixtures.mjs'
+import { READY_SITES } from './harness.mjs'
 
 const DAY = 86_400_000
 /** The day so many days ago, by the calendar of this PC: also right in the first hours of a day. */
@@ -13,6 +14,7 @@ const dayBefore = (days) => { const day = new Date(); day.setHours(12, 0, 0, 0);
 export const range = (from, to) => Array.from({ length: to - from + 1 }, (_, i) => from + i)
 const site = (id, name, language, path, more = {}) => ({ id: `custom:${id}`, name, baseUrl: `https://${id}`, language, recipe: { render: [], works: `${path}/*`, list: `/${path}/?page={n}`, search: `/${path}/?s={q}`, ...more } })
 export const SITES = {
+  version: 1, hidden: READY_SITES,
   sites: [
     site('fake-site.com', 'Paper Moon — القمر الورقي', 'ar', 'comic'), site('second-fake-site.com', 'Lantern', 'en', 'tale'), site('third-fake-site.com', 'Harbour', 'en', 'page'),
     site('fourth-fake-site.com', 'Quay', 'en', 'road'), site('fifth-fake-site.com', 'Mill', 'ar', 'novel', { novels: true })
@@ -21,7 +23,8 @@ export const SITES = {
 const HOME = { comic: 'https://fake-site.com', tale: 'https://second-fake-site.com', page: 'https://third-fake-site.com', novel: 'https://fifth-fake-site.com' }
 export const urlOf = (path, slug, chapter) => `${HOME[path]}/${path}/${slug}/${chapter === undefined ? '' : `chapter-${chapter}/`}`
 export const LONG = 'The Clockmaker Who Never Slept Again After the Long Winter: A Story in Nine Parts'
-export const ARABIC = 'حارس المنارة البعيدة'
+/** Its last letter reaches far below the line. */
+export const ARABIC = 'رحلة حارس المنارة القديم إلى الجزيرة البعيدة في الليل البهيم'
 
 /* ---------- pictures ---------- */
 /** Somebody drawn: hair, a face, two eyes. */
@@ -47,7 +50,7 @@ export const WORKS = {
     silver(range(27, 91), { nameOf: (n) => NAMES[n % 5], daysOf: (n) => (n === 91 ? 2 : n === 90 ? 3 : 200 - n) }),
     { slug: 'long-river', title: 'Long River', numbers: range(1, 2600), nameOf: (n) => `Bend ${n * 7 % 2600}` }, { slug: 'copper-gate', title: 'Copper Gate', numbers: range(1, 5) },
     { slug: 'clockmaker', title: LONG, numbers: range(1, 12) }, { slug: 'keeper', title: ARABIC, numbers: range(1, 9), story: 'رجل يعيش وحده فوق الصخور، ويشعل المصباح كل ليلة لسفينة غرقت قبل مئة عام.' },
-    { slug: 'amber-lamp', title: 'Amber Lamp', numbers: range(1, 3) }
+    { slug: 'amber-lamp', title: 'Amber Lamp', numbers: range(1, 3) }, { slug: 'long-night', title: '灯台守の長い夜', numbers: range(1, 6) }
   ],
   tale: [silver(range(1, 91)), { slug: 'long-river-tales', title: 'Long River Tales', numbers: range(1, 4) }, ...['Birch', 'Cloud', 'Dune', 'Ember'].map((name) => ({ slug: `${name.toLowerCase()}-walk`, title: `${name} Walk`, numbers: range(1, 3) }))],
   page: [silver([...range(1, 15), ...range(17, 80)]), ...['Frost', 'Glass', 'Heron', 'Iris', 'Juniper'].map((name) => ({ slug: `${name.toLowerCase()}-page`, title: `${name} Page`, numbers: range(1, 3) }))],

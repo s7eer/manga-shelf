@@ -1,6 +1,13 @@
 import { mkdirSync, unlinkSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { errorCode } from './fs-safe'
+
+/**
+ * Where everything is kept that is not in the usual folder; null when it is. Started from the source the app has a folder of
+ * its own in the checkout: it leaves the library of the installed app alone, and both can be open at once.
+ */
+export const ownDataFolder = ({ isPackaged, root, asked }: { isPackaged: boolean; root: string; asked?: string }): string | null =>
+  asked ? resolve(asked) : isPackaged ? null : join(root, '.tmp', 'library')
 
 /**
  * Why nothing can be saved in the app's own folder, in words for a message box;

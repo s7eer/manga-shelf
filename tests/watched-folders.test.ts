@@ -1,5 +1,5 @@
 /** The folders of the library while the app is open: held only as long as somebody is in it, and missed when they are renamed or moved. */
-import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, sep } from 'node:path'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
@@ -25,13 +25,31 @@ function shelf(names: string[]): { manga: string; works: string[] } {
   return { manga, works }
 }
 const rootsOf = (works: string[]): Map<string, string> => new Map(works.map((work) => [work.toLowerCase() + sep, work]))
-function start(works: string[], everyMs = 60_000) {
+function start(works: string[], everyMs = 60_000, readAfterMs?: number) {
   const told: string[] = [], gone: string[][] = [], away = new Set<string>()
-  const folders = new WatchedFolders({ tell: (root, changed) => told.push(`${root.split(sep).pop()}: ${changed?.join()}`), gone: (roots) => { gone.push(roots.map((root) => root.split(sep).pop()!)); for (const root of roots) away.add(root) }, isAway: (root) => away.has(root), everyMs })
+  const folders = new WatchedFolders({ tell: (root, changed) => told.push(`${root.split(sep).pop()}: ${changed?.join()}`), gone: (roots) => { gone.push(roots.map((root) => root.split(sep).pop()!)); for (const root of roots) away.add(root) }, isAway: (root) => away.has(root), everyMs, readAfterMs })
   folders.track(rootsOf(works))
   return { folders, told, gone, away }
 }
 const refused = (from: string, to: string): string | null => { try { renameSync(from, to); renameSync(to, from); return null } catch (error) { return (error as NodeJS.ErrnoException).code ?? 'error' } }
+
+describe('a chapter that is there already', () => {
+  it('has not changed when somebody reads it, and has when it is written', async () => {
+    const { works } = shelf(['Naruto']), file = join(works[0], 'Chapter 1.cbz')
+    // Windows notes the time of reading once an hour at most, so the last time has to be longer ago.
+    utimesSync(file, new Date(Date.now() - 86_400_000), new Date())
+    await nap(400)
+    const { folders, told } = start(works, 60_000, 200)
+    await nap(300)
+    readFileSync(file)
+    await nap(2500)
+    expect(told).toEqual([])
+    writeFileSync(file, 'another one')
+    expect(await until(() => told.length > 0)).toBe(true)
+    expect(told).toEqual(['Naruto: Chapter 1.cbz'])
+    folders.stop()
+  })
+})
 
 describe('while the person is in another program', () => {
   it('nothing keeps Windows from renaming the folder around the works', async () => {

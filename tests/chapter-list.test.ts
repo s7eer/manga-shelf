@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { isAllThere, joinBooks, keepChapterKeys, placesOf, sameTitle, volumesOfBooks, withMoreChapters, withoutEditions } from '../src/shared/chapter-list'
 import { inReadingOrder, parseChapterFiles } from '../src/shared/scan-rules'
 import type { Chapter, ScanResult } from '../src/shared/types'
+import { SLOW, took } from './slow'
 
 const chapter = (key: string, file: string, extra: Partial<Chapter> = {}): Chapter => ({ key, number: Number(key), label: `Chapter ${key}`, file, variants: [], ...extra })
 
@@ -119,14 +120,12 @@ describe('more files for a series', () => {
     ])
   })
 
-  it('are compared with a large library at once', () => {
+  it('are compared with a large library at once', async () => {
     const works = Array.from({ length: 60 }, (_, work) => ({ rootPath: `F:\\Manga\\${work}`, chapters: parseChapterFiles(Array.from({ length: 500 }, (__, n) => `Chapter ${n + 1}.cbz`)).map((item) => chapter(item.key, item.file, item)) }))
     const chosen = scan('D:\\New', Array.from({ length: 200 }, (_, n) => `Chapter ${n + 1}.cbz`))
-    const start = performance.now()
-    const places = placesOf(works)
-    for (let title = 0; title < 100; title++) expect(isAllThere(chosen, places)).toBe(false)
+    const compare = () => { const places = placesOf(works); for (let title = 0; title < 100; title++) expect(isAllThere(chosen, places)).toBe(false) }
     // One title alone took 0.26 s before, because all chapters of all works were put in order for it.
-    expect(performance.now() - start).toBeLessThan(1000)
+    expect(await took(compare)).toBeLessThan(1000 * SLOW)
   })
 
   it('are not added twice', () => {

@@ -4,7 +4,7 @@ import { copyFileSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSyn
 import { join, resolve } from 'node:path'
 import { startFakeAniList } from './fake-anilist.mjs'
 import { makePng, makeZip } from './fixtures.mjs'
-import { goHome, launchApp, openSettings, ROOT, shot } from './harness.mjs'
+import { goHome, launchApp, openSettings, ROOT, shot, SLOW } from './harness.mjs'
 import { writeLargeLibrary } from './large-library.mjs'
 
 const ok = (value, label) => { console.log(`${value ? 'PASS' : 'FAIL'}  ${label}`); if (!value) process.exitCode = 1 }
@@ -320,11 +320,11 @@ for (let start = 1; ; start++) {
   await page.evaluate(() => { window.__long = []; new PerformanceObserver((list) => window.__long.push(...list.getEntries().map((entry) => Math.round(entry.duration)))).observe({ type: 'longtask', buffered: true }) })
   await page.waitForFunction(() => document.querySelectorAll('.series-card').length === 60)
   await sleep(1500)
-  if (start === 3 || await page.evaluate(() => window.__long.length === 0)) break
+  if (start === 3 || await page.evaluate((most) => window.__long.every((ms) => ms < most), 75 * SLOW)) break
   await app.close()
 }
 /** A browser calls 50 ms long. A few more are the other programs on this computer, not a page that hangs. */
-const long = async (label) => { const found = await page.evaluate(() => window.__long.splice(0)); ok(Math.max(0, ...found) < 75, `${label}: no long task${found.length ? ` (${found.join(', ')} ms)` : ''}`) }
+const long = async (label) => { const found = await page.evaluate(() => window.__long.splice(0)); ok(Math.max(0, ...found) < 75 * SLOW, `${label}: no long task${found.length ? ` (${found.join(', ')} ms)` : ''}`) }
 await long('60 works with 500 chapters each open')
 ok(await page.locator('#library-search').isVisible() && await page.locator('[data-testid=library-shelves] button').count() >= 3 && await page.locator('.add-card').count() === 0, 'many works have a search field and shelves')
 await shot(page, 'library-kinds-large')

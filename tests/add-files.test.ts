@@ -63,6 +63,34 @@ describe('chosen folders', () => {
     expect([both.length, both[0].chapters.length, both[0].skipped]).toEqual([1, 3, ['The Quiet Sea - Some Writer.txt']])
   })
 
+  it('chapter folders go by the work in their names, as files do', async () => {
+    const chapters = ['Berserk - Chapter 1/', 'Berserk - Chapter 2/', 'Berserk - Chapter 3.cbz', 'برج الإله الحلقة 1/', 'برج الإله الحلقة 2/', 'solo_leveling_v01_(2021)_(digital)/', 'Look Back/']
+    const root = lay(chapters.map((name) => `مجلد جديد/${name}`))
+    const scans = await scanChosen([join(root, 'مجلد جديد')], covers)
+    expect(scans.map((scan) => [scan.folderName, scan.chapters.map((chapter) => chapter.kind)])).toEqual([
+      ['Berserk', ['images', 'images', 'zip']], ['Look Back', ['images']], ['solo leveling', ['images']], ['برج الإله', ['images', 'images']]
+    ])
+    expect(scans[0].chapters[1]).toMatchObject({ number: 2, absolutePath: join(root, 'مجلد جديد', 'Berserk - Chapter 2') })
+    // Several of them dropped on the window at once.
+    const dropped = await scanChosen(['Berserk - Chapter 1', 'Berserk - Chapter 2', 'Look Back'].map((name) => join(root, 'مجلد جديد', name)), covers)
+    expect(dropped.map((scan) => [scan.folderName, scan.chapters.length])).toEqual([['Look Back', 1], ['Berserk', 2]])
+  })
+
+  it('a folder that only says where or what it is takes the name its chapters say', async () => {
+    const root = lay(['Downloads', 'Telegram Desktop', 'مانهوا مترجمة', 'Manga English'].flatMap((name) => [`${name}/Tower of God Ep 1/`, `${name}/Tower of God Ep 2/`]))
+    for (const name of ['Downloads', 'Telegram Desktop', 'مانهوا مترجمة', 'Manga English']) expect(says(await scanChosen([join(root, name)], covers))).toEqual([['Tower of God', ['Chapter 1', 'Chapter 2'], 'comic']])
+    // A name in other letters is a name.
+    const named = lay(['برج الإله/Tower of God Ep 1/', 'برج الإله/Tower of God Ep 2/'])
+    expect(says(await scanChosen([join(named, 'برج الإله')], covers))).toEqual([['برج الإله', ['Chapter 1', 'Chapter 2'], 'comic']])
+  })
+
+  it('a novel beside the comics of a folder further in is offered too', async () => {
+    const root = lay({ 'Manga/Berserk/ch1.cbz': 'x', 'Manga/Telegram Desktop/Naruto 1.cbz': 'x', 'Manga/Telegram Desktop/Naruto 2.cbz': 'x', 'Manga/Telegram Desktop/The Quiet Sea.epub': book('The Quiet Sea') })
+    const scans = await scanChosen([join(root, 'Manga')], covers)
+    expect(says(scans)).toEqual([['Berserk', ['Chapter 1'], 'comic'], ['Naruto', ['Chapter 1', 'Chapter 2'], 'comic'], ['The Quiet Sea', ['Chapter 1', 'Chapter 2', 'Chapter 3'], 'novel']])
+    expect(scans.flatMap((scan) => scan.skipped ?? [])).toEqual([])
+  })
+
   it('says what is in a folder that has nothing to read', async () => {
     const [scan] = await scanChosen([lay(['a.mobi', 'b.azw3', 'Chapter 1.tar.gz', 'notes.html'])], covers)
     expect([scan.chapters.length, scan.skipped?.sort()]).toEqual([0, ['Chapter 1.tar.gz', 'a.mobi', 'b.azw3']])
@@ -75,7 +103,7 @@ describe('the folder of a single chapter', () => {
     // One further up, when the one above is only a place in it, too.
     ['One Punch Man/Volume 3/Chapter 5', 'One Punch Man'], ['One Punch Man/Season 2/Volume 3/Chapter 5', 'One Punch Man'], ['ون بيس/عربي/الفصل 5', 'ون بيس'], ['One Punch Man/Volume 3', 'One Punch Man'],
     // Its own name says what it is, or the one above says nothing.
-    ['Manga/One Punch Man Chapter 5', 'One Punch Man Chapter 5'], ['Downloads/Chapter 5', 'Chapter 5'], ['Oneshots/Look Back', 'Look Back'], ['Books/Chapter 5', 'Chapter 5'], ['Shonen/86/Chapter 5', '86'], ['الصور/الفصل 5', 'الفصل 5'], ['مانجا/المجلد 1/الفصل 5', 'الفصل 5']
+    ['Manga/One Punch Man Chapter 5', 'One Punch Man'], ['Manga/[Team] Berserk v05', 'Berserk'], ['Downloads/Chapter 5', 'Chapter 5'], ['Oneshots/Look Back', 'Look Back'], ['Books/Chapter 5', 'Chapter 5'], ['Shonen/86/Chapter 5', '86'], ['الصور/الفصل 5', 'الفصل 5'], ['مانجا/المجلد 1/الفصل 5', 'الفصل 5']
   ])('%s is a chapter of %s', async (path, title) => {
     const root = lay([1, 2, 3].map((page) => `${path}/${page}.png`))
     const [scan] = await scanChosen([join(root, path)], covers)
@@ -134,6 +162,18 @@ it('auto-import brings every series of a folder that holds several, each once', 
   await importer.sweep()
   importer.stop()
   expect(seen.sort()).toEqual(['Berserk', 'Bleach', 'Naruto', 'Plain'])
+})
+
+it('auto-import takes chapter folders one by one, and each keeps its whole name', async () => {
+  const inbox = lay(['Berserk - Chapter 1/', 'Berserk - Chapter 1/002.png', 'Berserk - Chapter 2/', 'Berserk - Chapter 2/002.png'])
+  const seen: string[] = []
+  let known: string[] = []
+  const importer = new AutoImporter({ isInLibrary: () => false, scan: (path) => scanChosen([path], covers), known: () => known, saveKnown: (names) => { known = names }, onImport: (scan) => seen.push(scan.folderName), debounceMs: 60_000, pollMs: 3_600_000 })
+  importer.start(inbox)
+  await importer.sweep()
+  await importer.sweep()
+  importer.stop()
+  expect(seen.sort()).toEqual(['Berserk - Chapter 1', 'Berserk - Chapter 2'])
 })
 
 it('auto-import waits until a folder of loose pictures stays the same', async () => {

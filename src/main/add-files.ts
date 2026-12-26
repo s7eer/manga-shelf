@@ -4,7 +4,7 @@ import { homedir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import { isBareNumber, isBox, isPlaceName, readNamesIn } from '../shared/chapter-groups'
 import { sameTitle } from '../shared/chapter-list'
-import { isWholeVolume } from '../shared/chapter-name'
+import { isWholeVolume, namesItsWork, type ChapterName } from '../shared/chapter-name'
 import { isEditionName, isFormName } from '../shared/editions'
 import { knownVolumeMap } from '../shared/known-series'
 import { splitNovelFile } from '../shared/novel'
@@ -29,19 +29,30 @@ const AT_ONCE = 4
 
 export async function scanChosen(paths: readonly string[], covers: Pick<CoverStore, 'importBytes'>, editions: EditionFolder[] = []): Promise<ScanResult[]> {
   const files: string[] = []
+  const folders: string[] = []
   const scans: ScanResult[] = []
   const pictures = new Set<string>()
   for (const path of new Set(paths.map((entry) => resolve(entry)))) {
     const stat = await fsp.stat(path).catch(() => null)
     if (!stat) continue
-    if (stat.isDirectory()) scans.push(...await scanWorks(path))
+    if (stat.isDirectory()) folders.push(path)
     // A few pages of a chapter mean the chapter: its folder.
     else if (isPageName(basename(path))) pictures.add(dirname(path))
     else files.push(path)
   }
+  // Several chapters go together like files. One alone is looked at as the folder it is.
+  const chapters = folders.length > 1 ? await chaptersAmong(folders) : []
+  for (const path of folders) if (!chapters.includes(path)) scans.push(...await scanWorks(path))
   for (const folder of pictures) scans.push(await scanFolder(folder))
-  scans.push(...await scanFiles(files))
+  scans.push(...await scanFiles(files, chapters))
   return Promise.all(scans.map(async (scan) => withCovers(editions.length ? { ...scan, chapters: await withEditions(scan.chapters, editions) } : scan, covers)))
+}
+
+/** Those of these folders that hold the pictures of a chapter that says of what it is one. */
+async function chaptersAmong(folders: string[]): Promise<string[]> {
+  const names = readNames(folders.map((path) => ({ name: basename(path), kind: 'images' })))
+  const pictures = await Promise.all(folders.map((path, index) => namesItsWork(names[index]) && readChapterFolder(path).then((found) => found.pictures, () => false)))
+  return folders.filter((_, index) => pictures[index])
 }
 
 /** The works in a folder: the folder itself, the folders inside that are works of their own, and what lies loose beside those. */
@@ -52,7 +63,7 @@ async function scanWorks(folder: string): Promise<ScanResult[]> {
   if (works.length > names.length) own.beyond = works.length - names.length
   const inside: ScanResult[] = []
   for (let at = 0; at < names.length; at += AT_ONCE) {
-    const found = await Promise.all(names.slice(at, at + AT_ONCE).map((name) => scanFolder(join(folder, name)).then((scan) => asWorks(scan, false), () => [])))
+    const found = await Promise.all(names.slice(at, at + AT_ONCE).map((name) => worksIn(join(folder, name)).catch(() => [])))
     inside.push(...found.flat())
   }
   const others = [...await novelsBeside(own, books), ...inside]
@@ -61,6 +72,13 @@ async function scanWorks(folder: string): Promise<ScanResult[]> {
   if (!mine.length && !others.length) return [own]
   // The folder itself comes first, when it is a work or has something to say.
   return mine[0]?.rootPath === own.rootPath && !mine[0].loose ? [...mine, ...inOrder(others)] : inOrder([...mine, ...others])
+}
+
+/** The works of one folder further in, and the novels beside them. */
+async function worksIn(folder: string): Promise<ScanResult[]> {
+  const scan = await scanFolder(folder)
+  const novels = await novelsBeside(scan, (scan.skipped ?? []).filter((name) => BOOK_FILE.test(name)))
+  return [...await asWorks(scan, false), ...novels]
 }
 
 /** By the names they are offered under. */
@@ -95,22 +113,33 @@ function workAround(path: string): string | null {
 
 /**
  * "Berserk\\Arabic" is no work called "Arabic", but Berserk in Arabic; "Novels\\Overlord v01.epub" is Overlord. Whoever chose
- * the folder of one chapter, "One Punch Man\\Chapter 5", has a chapter of One Punch Man.
+ * the folder of one chapter, "One Punch Man\\Chapter 5", has a chapter of One Punch Man, and so has "One Punch Man Chapter 5". Of
+ * "Downloads" the chapters say what it is.
  */
 function titleOfFolder(scan: ScanResult): string {
   const own = scan.folderName
   const isChapter = scan.chapters.length === 1 && scan.chapters[0].absolutePath === scan.rootPath
   if (isPlaceName(own) || (isChapter && isBareNumber(own))) return workAround(scan.rootPath) ?? own
+  // "Downloads", "مانهوا مترجمة"
+  const saysNothing = !isEditionName(own) && (isBox(own) || own.split(/\s+/).every(isEditionName))
+  const said = isChapter || saysNothing ? titleIn(scan, isChapter ? namesItsWork : ({ title }) => !!title) : ''
+  if (said) return said
   if (!isEditionName(own)) {
     // Calibre calls the folder of a book "The Quiet Sea (12)", with the book's number in its own list, and the file "The Quiet Sea - Some Writer.epub".
     const title = scan.suggestedKind === 'novel' ? /^(.*\S) \(\d+\)$/.exec(own)?.[1] : undefined
     return title && filesIn(scan).every((name) => name.toLowerCase().startsWith(`${title.toLowerCase()} - `)) ? title : own
   }
   const titles = readNames(filesIn(scan).map((name) => ({ name, kind: 'text' }))).map((read) => read.title)
-  const said = titles.every((title) => sameTitle(title, titles[0])) ? titles[0] : ''
-  if (said && (isFormName(own) || sameTitle(said, own))) return said
-  const work = said || basename(dirname(scan.rootPath))
+  const inFiles = titles.every((title) => sameTitle(title, titles[0])) ? titles[0] : ''
+  if (inFiles && (isFormName(own) || sameTitle(inFiles, own))) return inFiles
+  const work = inFiles || basename(dirname(scan.rootPath))
   return work ? `${work} (${own})` : own
+}
+
+/** The one title in the names of its files, when each of them `says` it. '' when there is none, or several. */
+function titleIn(scan: ScanResult, says: (name: ChapterName) => boolean): string {
+  const names = readNames(filesIn(scan).map((name) => ({ name, kind: 'text' })))
+  return names.every((name) => says(name) && sameTitle(name.title, names[0].title)) ? names[0].title : ''
 }
 
 /** The files and picture folders a scan is made of, by their names in its folder. */
@@ -137,17 +166,18 @@ function isOneWork(scan: ScanResult, besideWorks: boolean): boolean {
   return numbers.every((number, index) => Number.isFinite(number) && (index === 0 || (number > numbers[index - 1] && number - numbers[index - 1] <= 1)))
 }
 
-/** What lies loose in a folder, as works by their own names: a folder of pictures is one, files go by their titles. */
+/** What lies loose in a folder, as works by their own names. Files and chapter folders go by their titles; any other folder of pictures is a work. */
 async function scanSideBySide(scan: ScanResult): Promise<ScanResult[]> {
   const paths = filesIn(scan).map((file) => join(scan.rootPath, file))
   const pictures = new Set(scan.chapters.flatMap((chapter) => [chapter, ...chapter.variants]).filter((entry) => entry.kind === 'images').map((entry) => join(scan.rootPath, entry.file)))
-  const works = [...await Promise.all([...pictures].map((path) => scanFolder(path))), ...await scanFiles(paths.filter((path) => !pictures.has(path)))]
+  const folders = [...pictures], chapters = await chaptersAmong(folders)
+  const works = [...await Promise.all(folders.filter((path) => !chapters.includes(path)).map((path) => scanFolder(path))), ...await scanFiles(paths.filter((path) => !pictures.has(path)), chapters)]
   if (works.length && (scan.skipped?.length || scan.beyond)) works[0] = { ...works[0], skipped: [...(works[0].skipped ?? []), ...(scan.skipped ?? [])], beyond: scan.beyond }
   return works
 }
 
-/** Single files. Comics go together when their names carry the same title, books when they lie in one folder. */
-async function scanFiles(paths: string[]): Promise<ScanResult[]> {
+/** Single files, and `folders` that are a chapter each. Comics go together when their names carry the same title, books when they lie in one folder. */
+export async function scanFiles(paths: string[], folders: string[] = []): Promise<ScanResult[]> {
   const comics = new Map<string, { root: string; title: string; entries: ChapterEntry[] }>()
   const books = new Map<string, string[]>()
   const skipped: string[] = []
@@ -163,10 +193,12 @@ async function scanFiles(paths: string[]): Promise<ScanResult[]> {
     }
   }
   const chapters = new Map<string, ChapterEntry[]>()
+  const addChapter = (path: string, kind: ChapterEntry['kind']) => chapters.set(dirname(path), [...(chapters.get(dirname(path)) ?? []), { name: basename(path), kind }])
+  for (const path of folders) addChapter(path, 'images')
   for (const path of paths) {
     const kind = chapterKindOfFile(basename(path))
     const root = dirname(path)
-    if (kind) chapters.set(root, [...(chapters.get(root) ?? []), { name: basename(path), kind }])
+    if (kind) addChapter(path, kind)
     else if (BOOK_FILE.test(path)) books.set(root, [...(books.get(root) ?? []), basename(path)])
     else skipped.push(basename(path))
   }

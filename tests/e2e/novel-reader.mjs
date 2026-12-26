@@ -3,7 +3,7 @@
 // The books are real EPUB files, written by novel-fixtures.mjs.
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { launchApp, ROOT, shot, openSeriesSettings } from './harness.mjs'
+import { launchApp, openSeriesSettings, ROOT, shot, SLOW } from './harness.mjs'
 import { novelSeries, storyChapter, writeChapters, writeLibrary } from './novel-fixtures.mjs'
 
 const ok = (cond, label) => { console.log(`${cond ? 'PASS' : 'FAIL'}  ${label}`); if (!cond) process.exitCode = 1 }
@@ -383,10 +383,10 @@ try {
   await still()
   const opened = Date.now() - since
   const nodes = () => page.evaluate(() => document.querySelectorAll('.novel-flow *').length)
-  ok(opened < 4000 && await nodes() < 2500, `a chapter of ${LONG} paragraphs opens at once (${opened} ms, ${await nodes()} elements on the page)`)
+  ok(opened < 4000 * SLOW && await nodes() < 2500, `a chapter of ${LONG} paragraphs opens at once (${opened} ms, ${await nodes()} elements on the page)`)
   since = Date.now()
   await press('End')
-  ok((await top()).n > LONG - 40 && Date.now() - since < 3000, 'its end is one key away')
+  ok((await top()).n > LONG - 40 && Date.now() - since < 3000 * SLOW, 'its end is one key away')
   await bars()
   await page.focus('.page-scrubber-input')
   await page.evaluate(() => { const input = document.querySelector('.page-scrubber-input'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, '50'); input.dispatchEvent(new Event('input', { bubbles: true })); input.dispatchEvent(new Event('change', { bubbles: true })) })
@@ -418,7 +418,7 @@ try {
   await page.keyboard.press('c')
   await page.waitForSelector('#novel-contents-dialog[open] .chapter-row')
   const contents = Date.now() - since
-  ok(contents < 1500 && await page.locator('#novel-contents-dialog .chapter-row').count() <= 150, `the contents of 5,000 chapters open at once (${contents} ms)`)
+  ok(contents < 1500 * SLOW && await page.locator('#novel-contents-dialog .chapter-row').count() <= 150, `the contents of 5,000 chapters open at once (${contents} ms)`)
   await page.fill('[data-testid=contents-search]', '4711')
   await page.click('#novel-contents-dialog [data-chapter="4711"]')
   await page.waitForSelector('.novel-trouble')

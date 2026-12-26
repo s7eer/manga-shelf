@@ -280,6 +280,9 @@ describe('contents', () => {
     // A file for each chapter says nothing of volumes.
     expect(names(novelSections({ chapters: Array.from({ length: 40 }, (_, index) => chapter(index + 1, `Chapter ${index + 1}.txt#c`)), volumeMap: null }))).toEqual(['null: 40'])
     expect(names(novelSections({ chapters: list(20), volumeMap: [8, 12] }))).toEqual(['Volume 1: 8', 'Volume 2: 12'])
+    // A novel that counts anew says the volume in every name: under the heading of that volume it need not be said again.
+    const anew = [1, 2, 1].map((number, index) => ({ ...list(1)[0], key: `k${index}`, number, volume: index < 2 ? 'Volume 2' : 'Volume 20', label: `${index < 2 ? 'Volume 2' : 'Volume 20'} - Chapter ${number}` }))
+    expect(novelSections({ web: {} as Series['web'], volumeMap: null, chapters: anew }).map((section) => [section.name, ...section.chapters.map(({ label }) => label)])).toEqual([['Volume 2', 'Chapter 1', 'Chapter 2'], ['Volume 20', 'Chapter 1']])
     const long = novelSections({ chapters: list(5000), volumeMap: null })
     expect(long).toHaveLength(50)
     expect(long[1].name).toBe('Chapters 101–200')

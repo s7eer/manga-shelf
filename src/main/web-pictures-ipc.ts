@@ -24,6 +24,8 @@ export interface WebPictureOptions {
   tellPages(pages: SourceChapterPages): void
   /** Everything was cleared by hand. */
   cleared(): void
+  /** The addresses a chapter had before its site moved. */
+  earlier(chapterUrl: string): string[]
 }
 
 /** Answers with the places where pictures and page lists are kept. Both let nothing go before they were told what is held (keep-ahead.ts). */
@@ -41,7 +43,7 @@ export function registerWebPictures(ipcMain: IpcMain, options: WebPictureOptions
     busy: service.busy
   })
   service.pictures = pictures
-  const lists = new PageLists(join(options.userData, 'web-chapters'), { holds: true })
+  const lists = new PageLists(join(options.userData, 'web-chapters'), { holds: true, earlier: options.earlier })
   service.lists = lists
   service.onPagesChanged = options.tellPages
 

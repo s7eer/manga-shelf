@@ -25,6 +25,8 @@ import { useSiteStory } from '../state/site-stories'
 import { webImageSrc } from '../state/sources'
 import { ChapterRuler } from '../strips/ChapterRuler'
 import { useRoom } from '../strips/useRoom'
+import { markId } from '../translation-files/arabic-marks'
+import { chapterEntries, useSeriesEntries } from '../translation-files/menu'
 import { DownloadMenu } from '../volumes/DownloadMenu'
 import { Elsewhere } from '../volumes/Elsewhere'
 import { rulerOf } from '../volumes/ruler-of'
@@ -51,6 +53,7 @@ function Work({ series }: { series: Series }) {
   const [shown, setShown] = useState<{ key: string; turn: number } | null>(null)
   const mark = useMarking(series.id)
   const { story, waits } = useSiteStory(series, true)
+  const translations = useSeriesEntries(series)
 
   const { chapters } = series
   const read = useMemo(() => readSet(library, series.id), [library.read[series.id]]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -87,6 +90,7 @@ function Work({ series }: { series: Series }) {
   const entries: MenuItem[] = [
     ...(series.web ? [{ testId: 'site-page', label: 'Site page', run: () => navigate({ name: 'source-manga', sourceId: series.web!.sourceId, url: series.web!.url }, { focusKey: 'work-more' }) }] : []),
     ...(!series.web && hasBackend() ? [{ testId: 'find-on-sites', label: 'Find on sites', run: () => navigate({ name: 'sources', find: lookupTitle(series) }, { focusKey: 'work-more' }) }] : []),
+    ...translations,
     { testId: 'series-settings', label: 'Series settings', run: () => setSettings(true) }
   ]
   return (
@@ -121,9 +125,9 @@ function Work({ series }: { series: Series }) {
           {chapters.length
             ? <ChapterSections sections={sections} chapters={chapters} query={query} current={next && next.step !== 'start' && next.step !== 'done' ? next.chapter.key : null} note={next?.step === 'resume' ? pageWords(next) : null} left={back && { key: back.chapterKey, inside: back.inside }}
               place={at ? stopped ? `You are at ${stopped}` : 'You are here' : null} shown={shown}
-              read={read} fresh={fresh} onMore={({ key }, place) => setMenu({ key, at: place })} onOpen={(key) => open(key, next?.step === 'resume' && key === next.chapter.key ? next.page : key === back?.chapterKey ? back.page : 1, `chapter-${key}`)} />
+              read={read} fresh={fresh} markOf={(chapter) => markId(series, chapter)} onMore={({ key }, place) => setMenu({ key, at: place })} onOpen={(key) => open(key, next?.step === 'resume' && key === next.chapter.key ? next.page : key === back?.chapterKey ? back.page : 1, `chapter-${key}`)} />
             : <p className="micro">This novel has no chapters yet.</p>}
-          {menu && chosen && <PopMenu label={chosen.label} at={menu.at} items={markEntries(series, chosen, read, mark)} onClose={() => setMenu(null)} />}
+          {menu && chosen && <PopMenu label={chosen.label} at={menu.at} items={[...markEntries(series, chosen, read, mark), ...chapterEntries(series, chosen)]} onClose={() => setMenu(null)} />}
         </section>
         <div className="work-beside">
           {series.web && hasBackend() && <Elsewhere key={series.web.url} series={series} next={next} />}

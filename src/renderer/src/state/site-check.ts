@@ -33,7 +33,7 @@ export async function startSiteCheck(moving: string | null, address: string): Pr
   change({ ...none(moving, address), checking: true })
   const off = window.mangaShelf.onSiteCheckStep((step, state) => say({ steps: { ...current.steps, [step]: state } }))
   try {
-    say({ checking: false, result: await window.mangaShelf.checkSite(address) })
+    say({ checking: false, result: await window.mangaShelf.checkSite(address, moving ?? undefined) })
   } catch {
     say({ checking: false, broken: true })
   } finally {

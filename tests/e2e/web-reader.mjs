@@ -9,7 +9,7 @@ const ok = (cond, label) => { console.log(`${cond ? 'PASS' : 'FAIL'}  ${label}`)
 const USER_DATA = resolve(ROOT, '.tmp/web-reader-userdata')
 const errors = []
 
-const { app, page } = await launchApp({ fresh: true, userData: USER_DATA })
+const { app, page } = await launchApp({ fresh: true, userData: USER_DATA, env: { MANGA_SHELF_FLAGS: '' } })
 page.on('pageerror', (error) => errors.push(error.message))
 await page.setViewportSize({ width: 1500, height: 950 })
 

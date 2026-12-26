@@ -6,6 +6,8 @@ import type { ReaderMode, Spot } from '../../../shared/types'
 import { partName } from '../library/work-facts'
 import { hasBackend, useLibrary, volumesOf } from '../state/library'
 import { useNav } from '../state/nav'
+import { backLabelOf } from '../state/back-label'
+import { useEmptyReader } from '../state/site-moves'
 import { libraryChapter } from '../state/web-library'
 import { prefersReducedMotion } from '../state/motion'
 import { boxStyle, computeLayout, stageStyle, type Layout } from '../reader/layout'
@@ -50,6 +52,7 @@ import { useSourceList } from '../state/sources'
 import { isArabicThere } from '../translate/already-arabic'
 import { asksSomething, useTranslation } from '../translate/useTranslation'
 import { useTranslationAhead } from '../translate/useTranslationAhead'
+import { SitePlates } from '../translation-files/menu'
 import { chapterLabel, endsLocked, nextChapter, previousChapter } from '../reader/webChapters'
 import { chapterName } from '../reader/chapter-name'
 import { oldestFirst } from '../../../shared/web-series'
@@ -109,6 +112,7 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, share, 
   const { images, error: trouble, isText, retry } = useWebChapter(sourceId, chapterUrl)
   const work = useWebWork(sourceId, mangaUrl)
   const error = useNovelInstead(work, chapterUrl, isText) ? null : trouble
+  useEmptyReader(!!error)
   const pageCount = images?.length ?? 0
   // A strip loads the pages of its chapters itself.
   const sizes = useWebPageSizes(downwards ? null : images)
@@ -344,7 +348,7 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, share, 
   const canNext = error ? !!next : !!images && (downwards || stepIndex < steps.length - 1 || !!next)
   const canPrev = error ? !!previous : !!images && (downwards || stepIndex > 0 || !!previous)
 
-  const chrome = useReaderChrome(!!error)
+  const chrome = useReaderChrome(!!error || asksSomething(translation))
   const { hide: hideChrome, stay: keepChrome, setPanel } = chrome
   const spreadWindow = useSpreadWindow({ viewport: viewportRef, layout: downwards ? null : layout, available, rtl, spread: `${chapterUrl}|${stepIndex}|${mode}` })
   const turn = useCallback(async (delta: 1 | -1, keepControls = false, atEnd = false) => {
@@ -488,9 +492,7 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, share, 
 
   const leftIn = where.back?.inside ? known?.find((entry) => entry.key === where.back!.chapterKey) : undefined
   const previousEntry = stack[stack.length - 2]?.route
-  const backLabel = previousEntry?.name === 'source-manga' ? 'Chapters'
-    : previousEntry?.name === 'shelf' && series ? series.title
-    : previousEntry?.name === 'library' ? 'Library' : 'Back'
+  const backLabel = previousEntry?.name === 'source-manga' ? 'Chapters' : backLabelOf(previousEntry, library.series)
   // The site's title adds something only when it is more than the chapter number.
   const siteTitle = currentChapter && chapterName(currentChapter, label)
   const hint = downwards ? 'Read downwards · Space goes on · Shift and Space go back' : rtl ? 'Read right to left · ← next · → previous' : 'Read left to right → next · ← previous'
@@ -648,7 +650,7 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, share, 
           onFit={(value) => changeView({ fit: value })} onZoom={zoomBy} onZoomReset={resetZoom} onStrip={(value) => changeView({ strip: value, mode })}
           onUseForAll={likeAll || asStrip ? undefined : () => { setReaderPrefs({ mode, fit, zoom: view.zoom }); showNotice('Other works open like this now.') }}
           onDirection={(value) => setWorkPrefs({ direction: value ? 'rtl' : 'ltr' })} onOffset={() => setWorkPrefs({ offset: !offset })}
-          more={<>{translation.donePages > 0 && !translation.working && <button type="button" className="reader-control small" id="translate-again" onClick={translation.again} title="Throws this chapter's translation away and makes a new one.">Translate this chapter again</button>}<a className="reader-control small" id="source-reader-open-site" href={chapterUrl} target="_blank" rel="noreferrer">Open this chapter on the site</a></>}
+          more={<>{translation.donePages > 0 && !translation.working && <button type="button" className="reader-control small" id="translate-again" onClick={() => { setPanel(null); translation.again() }} title="Throws this chapter's translation away and makes a new one.">Translate this chapter again</button>}<SitePlates series={series} details={work.details} chapterUrl={chapterUrl} reader={error ? null : pageReader} translation={translation} /><a className="reader-control small" id="source-reader-open-site" href={chapterUrl} target="_blank" rel="noreferrer">Open this chapter on the site</a></>}
         />
       </ReaderDock>
 

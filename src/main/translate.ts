@@ -12,6 +12,7 @@ import { copyFlushed, writeFlushed } from './flushed'
 import type { Engine } from './translate-engine'
 import type { KnownPlaces } from './translation-places'
 import { WorkNames } from './work-names'
+import { fileOrEarlier } from './earlier-file'
 
 const RUN_TIMEOUT_MS = 6 * 60_000
 const MAX_AT_ONCE = 4
@@ -28,6 +29,8 @@ export interface TranslatorOptions {
   prefs: { get(): TranslatePrefs; set(prefs: TranslatePrefs): void }
   /** Size and date of a local chapter's file, so a replaced file is not shown with old lines. */
   fileStamp?: (sourceUrl: string) => Promise<string>
+  /** The addresses a chapter had before its site moved. */
+  earlier?: (sourceUrl: string) => string[]
   /** Knows chapters again whose file lies elsewhere now. */
   places?: KnownPlaces<TranslationKey>
 }
@@ -163,11 +166,13 @@ export class Translator {
   }
 
   private async fileFor(key: TranslationKey): Promise<string> {
-    return join(this.options.directory, comicFileName(key, await this.options.fileStamp?.(key.sourceUrl).catch(() => '') ?? ''))
+    const stamp = await this.options.fileStamp?.(key.sourceUrl).catch(() => '') ?? ''
+    return fileOrEarlier([key.sourceUrl, ...this.options.earlier?.(key.sourceUrl) ?? []].map((sourceUrl) => join(this.options.directory, comicFileName({ ...key, sourceUrl }, stamp))))
   }
 }
 
-const chapterId = (sourceUrl: string): string => createHash('sha256').update(sourceUrl).digest('hex').slice(0, 16)
+/** The chapter, as the names book notes it beside the names it brought. */
+export const chapterId = (sourceUrl: string): string => createHash('sha256').update(sourceUrl).digest('hex').slice(0, 16)
 
 export function validateKey(value: unknown): TranslationKey {
   const key = value as Partial<TranslationKey> | null

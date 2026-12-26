@@ -1,5 +1,6 @@
 import { useCallback, useState, type MouseEvent, type ReactNode, type RefObject } from 'react'
 import { inSentence } from '../../../shared/next-up'
+import { isOnlyOpened } from '../../../shared/opened'
 import type { MenuItem } from '../components/menu-item'
 import { showNotice } from '../components/Notices'
 import { PopMenu } from '../components/PopMenu'
@@ -77,7 +78,9 @@ export function usePageMenu(options: Options): { menu: ReactNode; onContextMenu(
     const root = viewport.current
     const reader = readerOf(chapter)
     if (!root || !reader) return []
-    const cover = coverOf(chapter)
+    const place = coverOf(chapter)
+    // Files that are only open have no shelf, and so no cover.
+    const cover = place && !isOnlyOpened({ id: place.seriesId }) ? place : null
     const whole: Piece = { reader, page, from: 0, to: 1, enhanced }
     // Taken now: the strip may have moved on by the time the picture is ready.
     const seen = strip ? inWindow(root, readerOf, enhanced) : [whole]

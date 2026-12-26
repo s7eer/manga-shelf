@@ -4,6 +4,7 @@
  * folder, and every work in it is found. A folder is known by its name and by the chapters in it, never by one of them.
  */
 import { promises as fsp } from 'node:fs'
+import { readChapterName } from '../../shared/chapter-name'
 import { isEditionName } from '../../shared/editions'
 import { SKIPPED_FOLDER } from '../chapter-folder'
 import { drives } from '../drives'
@@ -88,13 +89,19 @@ class Look {
   }
 }
 
+/** "One Punch Man 12.cbz", not "ch12.cbz". */
+const saysItsWork = (file: string): boolean => !!readChapterName(file.slice(file.lastIndexOf('\\') + 1)).title
+
 /** Does this folder hold what the place held? The better of two candidates has the higher number; 0 = it does not. */
 async function fits(look: Look, place: Place, folder: string): Promise<number> {
   if (!await look.has(folder)) return 0
   const old = partsOf(place.path)
   const alike = alikeAtTheEnd(old, partsOf(folder))
-  if (!alike || (alike < 2 && (isEditionName(old.at(-1)!) || ONLY_A_PART.test(old.at(-1)!)))) return 0
-  const share = await look.share(place, folder)
+  // Many a folder is called "Manga" or "Volume 2": there only the files can tell whose it is.
+  const isVague = alike < 2 && (isEditionName(old.at(-1)!) || ONLY_A_PART.test(old.at(-1)!))
+  const telling = isVague ? { ...place, files: place.files.filter(saysItsWork) } : place
+  if (!alike || (isVague && !telling.files.length)) return 0
+  const share = await look.share(telling, folder)
   const isIt = share === null ? alike > 1 : share >= 0.5 || (alike > 1 && share > 0)
   return isIt ? alike * 10 + (share ?? 0) : 0
 }

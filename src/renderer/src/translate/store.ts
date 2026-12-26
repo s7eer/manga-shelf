@@ -299,6 +299,14 @@ class TranslationStore {
     if (this.chapter(sourceUrl).failure) this.update(sourceUrl, { failure: null })
   }
 
+  /** The translation of a chapter came out of a file, or was taken out (null). The one being made now is not touched. */
+  put(sourceUrl: string, doc: ChapterTranslation | null): void {
+    if (this.job === sourceUrl) return
+    for (const key of [...this.overlays.keys()]) if (key.startsWith(`${sourceUrl}#`)) this.overlays.delete(key)
+    this.readFor.delete(sourceUrl)
+    this.update(sourceUrl, { doc, failure: null, unread: [] })
+  }
+
   /** Leaving the reader: free the pictures. The translations themselves are saved. */
   freeOverlays(): void {
     this.overlays.clear()

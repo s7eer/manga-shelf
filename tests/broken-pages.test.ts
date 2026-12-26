@@ -17,6 +17,8 @@ import { imageAddresses } from '../src/main/sources/script-images'
 import { chapterListPages, findChapters, findDetails, findSearchForm, findWorks, readPages } from '../src/main/sources/structure'
 
 const WORK = 'https://some-site.com/manga/one-piece/'
+/** A whole page with 30,000 works: what it takes on this computer, however slow, is the measure for the broken ones. */
+const WHOLE = Array.from({ length: 30_000 }, (_, index) => `<div><a href="/manga/work-${index}/"><img src="/c/${index}.jpg"><h3>Work ${index}</h3></a></div>`).join('')
 const readEverything = (html: string): void => {
   findWorks(html, 'https://some-site.com/'); findChapters(html, WORK); findDetails(html, WORK)
   readPages(html, `${WORK}chapter-1/`); chapterListPages(html, WORK); findSearchForm(html, WORK)
@@ -24,7 +26,7 @@ const readEverything = (html: string): void => {
 /** The time the processor needed, in ms: how long it took by the clock also says how busy the computer is with other things. */
 const took = (work: () => void): number => { const start = process.cpuUsage(); work(); const { user, system } = process.cpuUsage(start); return (user + system) / 1000 }
 /** Far above what any of these needs (a few ms), far below what they needed before. */
-const QUICK = 1500
+const QUICK = Math.max(1500, 3 * took(() => readEverything(WHOLE)))
 
 describe('a broken page is read quickly', () => {
   const slashes = (count: number) => Array.from({ length: count }, (_, index) => `a${index}`).join('/')

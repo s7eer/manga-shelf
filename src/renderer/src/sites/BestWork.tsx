@@ -6,7 +6,7 @@ import { chapterPageCount } from '../../../shared/variants'
 import type { AllSitesSearch } from '../state/all-sites'
 import type { FoundWork } from '../state/all-sites-merge'
 import { useAniListFacts } from '../state/anilist-facts'
-import { listedOf, useNav } from '../state/nav'
+import { useNav } from '../state/nav'
 import { useNetworkReturn } from '../state/network'
 import { PagesThere } from '../state/pages-there'
 import { readRoute } from '../state/web-library'
@@ -15,6 +15,7 @@ import { choicesOf, FIRST, firstChoice, isGuess, lastOf, linesOf, MOSTLY, type C
 import { FoundPlaces, linesIn, type LanguageColumn } from './FoundPlaces'
 import { FoundSpread } from './FoundSpread'
 import { spreadOf } from './found-spread'
+import { listedOf } from './listed'
 import { shortName } from './names'
 import type { Reading } from './reading'
 import { useLetters } from './useLetters'
@@ -87,6 +88,8 @@ export function BestWork({ work, found, sources, mine, names, room, end }: Props
   const facts = useMemo(() => (told && work.novel ? { ...told, since: null, ended: false, chapters: null } : told), [told, work.novel])
   const before = kept?.turn === turn && kept.key === work.key ? kept : null, [whole, setWhole] = useState(!!before?.whole), [all, setAll] = useState(!!before?.all)
 
+  // A list that did not come is asked for again with every search, and whenever somebody comes back.
+  useEffect(() => pages.forgetSilent(), [])
   // The site it is read on first, then one of each language in turn: their buttons are what people wait for.
   const addresses = places.map(({ url }) => url).join('\n')
   useEffect(() => {
@@ -111,7 +114,7 @@ export function BestWork({ work, found, sources, mine, names, room, end }: Props
   const goesOn = !!mine && mine.next.step !== 'done', choices = known.filter(({ place }) => !goesOn || !home || place?.site.id !== home)
 
   const columns = useMemo(() => {
-    const fits = sources.filter((source) => source.hasSearch && (work.novel ? hasNovels(source) : !source.novels))
+    const fits = sources.filter((source) => source.hasSearch && !source.closed && (work.novel ? hasNovels(source) : !source.novels))
     const spoken = FIRST.filter((language) => fits.some((site) => site.language === language) || places.some((place) => place.language === language)), languages = spoken.length ? spoken : [MOSTLY]
     /** What is read there in another language, or in one nobody knows yet, stands with the English ones. */
     const columnOf = (language: string | null): string => (language && languages.includes(language) ? language : languages.at(-1)!)
@@ -140,10 +143,7 @@ export function BestWork({ work, found, sources, mine, names, room, end }: Props
   }, [hold])
   const showAll = useCallback(() => setAll(true), [])
   const askAgain = (): void => { pages.forgetSilent(); pages.want(places.map(({ site, url }) => ({ sourceId: site.id, url }))); again() }
-  const open = useCallback((place: Place | null | undefined) => {
-    const listed = place && work.places.find(({ url }) => url === place.url)
-    if (listed) navigate({ name: 'source-manga', sourceId: listed.sourceId, url: listed.url, listed: listedOf(listed) })
-  }, [navigate, work])
+  const open = useCallback((place: Place | null | undefined) => { if (place) navigate({ name: 'source-manga', sourceId: place.site.id, url: place.url, listed: listedOf(work) }) }, [navigate, work])
   // One of them may be gone from its site, or be tiny there: the one of AniList is large.
   const covers = useMemo(() => [...new Set([work.thumbnail, facts?.cover, ...work.places.map(({ thumbnail }) => thumbnail)])].flatMap((cover) => cover ?? []), [work, facts?.cover])
   const letters = useLetters(work.title), plan = useMemo(() => spreadOf(work.title, room, end), [work.title, room, end, letters]), first = firstChoice(choices) // eslint-disable-line react-hooks/exhaustive-deps

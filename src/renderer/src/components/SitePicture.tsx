@@ -49,16 +49,16 @@ export function keepSmaller(url: string, width: number): void {
   timer = window.setTimeout(() => void work(), REST_MS)
 }
 
-/** The width of each cover that was shown next to its height: a page that shows it large has the right place for it before it comes. */
-const shapes = new Map<string, number>()
-export const shapeShown = (url: string): number | null => shapes.get(url) ?? null
+/** The width of each cover that was shown next to its height: a page that shows it large has the right place for it before it comes. Null = it did not come. */
+const shapes = new Map<string, number | null>()
+export const shapeShown = (url: string): number | null | undefined => shapes.get(url)
 
 interface Props extends Omit<ImgHTMLAttributes<HTMLImageElement>, 'src' | 'alt' | 'width'> {
   url: string
   size?: keyof typeof COVER
 }
 
-export function SitePicture({ url, size = 'card', onLoad, ...rest }: Props) {
+export function SitePicture({ url, size = 'card', onLoad, onError, ...rest }: Props) {
   const width = COVER[size]
   const loaded = (event: SyntheticEvent<HTMLImageElement>) => {
     const { naturalWidth, naturalHeight } = event.currentTarget
@@ -66,5 +66,10 @@ export function SitePicture({ url, size = 'card', onLoad, ...rest }: Props) {
     if (naturalWidth && naturalHeight) shapes.set(url, naturalWidth / naturalHeight)
     onLoad?.(event)
   }
-  return <img ref={(element) => () => letGoOf(element)} src={webImageSrc(url, width)} alt="" draggable={false} onLoad={loaded} {...rest} />
+  const failed = (event: SyntheticEvent<HTMLImageElement>) => {
+    // One that was let go of has not failed.
+    if (event.currentTarget.isConnected) shapes.set(url, null)
+    onError?.(event)
+  }
+  return <img ref={(element) => () => letGoOf(element)} src={webImageSrc(url, width)} alt="" draggable={false} onLoad={loaded} onError={failed} {...rest} />
 }

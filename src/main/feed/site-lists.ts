@@ -171,7 +171,9 @@ export function withNextPage(old: SiteList, listing: SourceListing, sourceId: So
   })
   const added = new Set(items.map((item) => item.url))
   const all = [...whole, ...items, ...old.items.slice(old.whole).filter((item) => !added.has(item.url))]
-  return { ...old, pages: old.pages + 1, whole: Math.min(MOST_KEPT, whole.length + items.length), items: all.slice(0, MOST_KEPT), hasMore: listing.hasMore && whole.length + items.length < MOST_KEPT }
+  // One without a work did not come, or is none: it does not count.
+  const pages = listing.items.length ? old.pages + 1 : old.pages
+  return { ...old, pages, whole: Math.min(MOST_KEPT, whole.length + items.length), items: all.slice(0, MOST_KEPT), hasMore: listing.hasMore && whole.length + items.length < MOST_KEPT }
 }
 
 export function withMostRead(old: SiteList, listing: SourceListing, sourceId: SourceId, now: number): SiteList {

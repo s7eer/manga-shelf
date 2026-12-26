@@ -1,4 +1,5 @@
 import { TRANSLATOR_NAMES } from '../../../shared/translate'
+import { wishFor } from '../translation-files/wishes'
 import { TranslatorPicker } from './TranslatorPicker'
 import { PROGRAMS, TranslatorSetup } from './TranslatorSetup'
 import type { TranslationControls } from './useTranslation'
@@ -36,6 +37,7 @@ export function TranslateNote({ translation: t }: { translation: TranslationCont
         {t.note === 'already' && <button type="button" className="reader-control small" id="translate-anyway" onClick={t.anyway}>Translate anyway</button>}
         {t.note === 'failed' && <button type="button" className="reader-control small" onClick={t.recheck}>Try again</button>}
         {t.note === 'setup' && <button type="button" className="reader-control small" id="translate-recheck" onClick={t.recheck}>{state === 'ready' ? 'Translate' : 'Check again'}</button>}
+        {t.note === 'setup' && <button type="button" className="reader-control small" id="translate-from-file" onClick={() => { t.dismiss(); wishFor({}) }}>Open translation…</button>}
         <button type="button" className="reader-control small" onClick={t.dismiss}>{working ? 'Hide' : 'Close'}</button>
       </div>
     </div>

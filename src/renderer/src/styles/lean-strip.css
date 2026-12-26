@@ -3,13 +3,14 @@
    --px, --py, --bw and --bh where a picture lies and how large it is, --l and --r how far a strip opens. */
 
 /* A scroll bar that comes would make every row narrower. */
-html:has(.lean-row) { scrollbar-gutter: stable; }
+html:has(.lean-row, .sites) { scrollbar-gutter: stable; }
 
 /* ---- A row. Its height is known before anything is in it, so one that is far from the screen is not laid out ---- */
 .lean-box { --slip: calc(var(--h) * .169); --words: 63px; --number: var(--no-h); position: relative; height: calc(var(--h) + var(--s3) + var(--number) + var(--words)); }
 .lean-box.has-leader { --words: 72px; --number: calc(var(--no-h) * 1.5); }
 .lean-box.is-few { --words: 41px; }
-.lean-box.is-tall { --words: 88px; --number: var(--no-h); }
+/* A long row reaches above its box, and must not pull the box up with it. */
+.lean-box.is-tall { --words: 88px; --number: var(--no-h); display: flow-root; }
 .lean-box.is-tall.has-leader:not(.is-short) { --words: 108px; }
 .lean-box.is-tall.is-brief { --words: 68px; }
 .lean-box.is-tall.is-brief.has-leader:not(.is-short) { --words: 88px; }

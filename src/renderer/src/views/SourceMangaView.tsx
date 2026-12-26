@@ -2,7 +2,7 @@
  * The page of a work on a site: its name, what it is about, and what can be done with it; the ruler of all its chapters with the
  * place of the reader; the chapters around that place; and where else it is. What each part shows is worked out in site-work/.
  */
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { apart } from '../../../shared/apart'
 import { unlocked } from '../../../shared/chapter-order'
 import { kindOf } from '../../../shared/kinds'
@@ -40,11 +40,13 @@ import { shortName } from '../sites/names'
 import { useKeepAhead } from '../state/keep-ahead'
 import { hasBackend, readSet, useLibrary } from '../state/library'
 import { useNav, type ListedWork } from '../state/nav'
+import { useNetworkReturn } from '../state/network'
 import { sourceName, useFollow, useSourceList, webImageSrc } from '../state/sources'
 import { readRoute, useOpenWebChapter } from '../state/web-library'
 import { useWorkPlaces } from '../state/work-places'
 import { ChapterRuler } from '../strips/ChapterRuler'
 import { useRoom } from '../strips/useRoom'
+import { useSiteEntries } from '../translation-files/menu'
 
 /** What the library knows of a work whose site has not answered: enough to go on with what is saved. */
 const fromLibrary = (series: Series): SourceMangaDetails => ({
@@ -57,6 +59,9 @@ const fromLibrary = (series: Series): SourceMangaDetails => ({
 const NOTE_ROOM = 340
 /** With so many chapters more on another site this one has stopped, and is not only a few days behind. */
 const STOPPED = 4
+
+/** Some lists cut long names. The whole one comes with the page of the work, and would push everything about. */
+const isCut = (title: string): boolean => /(?:…|\.\.\.)$/.test(title.trim())
 
 /** `others`: somebody wants to read it on another site. `listed`: what the list it was opened from says of it. */
 export function SourceMangaView({ sourceId, url, others = false, listed }: { sourceId: SourceId; url: string; others?: boolean; listed?: ListedWork }) {
@@ -80,7 +85,7 @@ export function SourceMangaView({ sourceId, url, others = false, listed }: { sou
   const source = sources.find((entry) => entry.id === sourceId) ?? null
   const nameOf = useCallback((id: string) => apart(shortName(sourceName(sources, id))), [sources]), site = nameOf(sourceId)
   const novel = (work?.kind ?? followed?.kind ?? listed?.kind) === 'novel' || !!source?.novels
-  const name = series?.title ?? work?.title ?? followed?.title ?? listed?.title ?? null
+  const name = series?.title ?? work?.title ?? followed?.title ?? (listed && !isCut(listed.title) ? listed.title : null)
   const isSilent = error !== null || (slow && !details)
 
   const { facts, settled } = useWorkFacts({ url, title: name, work, series, novel })
@@ -88,9 +93,12 @@ export function SourceMangaView({ sourceId, url, others = false, listed }: { sou
   const language = work?.chapters.find((chapter) => chapter.language)?.language ?? work?.language ?? source?.language ?? 'multi'
   const places = useWorkPlaces(sources, {
     sourceId, url, title: name ?? '', names, language: source?.language, novel, before: series?.web?.before,
-    work, isAnswer: details !== null, gone: others || error?.code === 'not-found', ready: name !== null && navigator.onLine && (settled || others) && (!asking || slow)
+    work, isAnswer: details !== null, gone: others || error?.code === 'not-found' || error?.code === 'closed', ready: name !== null && navigator.onLine && (settled || others) && (!asking || slow)
   })
   const other = useMemo(() => places.places.filter((place) => place.url !== url), [places.places, url])
+  // Opened without a connection: the other sites are asked once there is one.
+  const [, setTurn] = useState(0)
+  useNetworkReturn(!navigator.onLine, () => setTurn((turn) => turn + 1))
 
   /* ---------- the line of chapters, and the place in it ---------- */
   const inFolder = useFolderChapters(work), ahead = useKeepAhead(), jobs = useChapterJobs()
@@ -125,12 +133,14 @@ export function SourceMangaView({ sourceId, url, others = false, listed }: { sou
   const { download, downloadOne } = useQueueChapters(work)
   const { busy, open: openPlace, choose, dialog } = useOtherSite(url, reading, sources, onward === null ? next : null)
   const chapterMenu = useChapterMenu(work, series, reading.elsewhere !== null)
+  const translations = useSiteEntries(series, work, language === 'ar')
   const [asked, setAsked] = useState<{ index: number } | null>(null)
   const back = series && progress?.other ? wayBack(series, progress.other, readSet(library, series.id)) : null
   const backIn = back && series!.chapters.find((chapter) => chapter.key === back.chapterKey)
   const goBack = (): void => { if (series && back) navigate(readRoute(series, back.chapterKey, back.page, back.variant, back.share)) }
   const goesOnHere = !isSilent || (next ? isHere(next.chapter.file) : first !== null && isHere(first.url))
-  const best = (onward === null && (goesOnHere || isDone)) || isShort || !navigator.onLine ? null : bestFor(other, number, language)
+  // An extra has no number: nobody can say whether another site has it.
+  const best = (onward === null && (goesOnHere || isDone)) || isShort || !navigator.onLine || (next && number === null) ? null : bestFor(other, number, language)
   const openChapter = (chapter: SourceChapter): void => {
     if (backIn?.file === chapter.url && next?.chapter.file !== chapter.url) return goBack()
     // Its site is silent, and another one has it.
@@ -191,15 +201,19 @@ export function SourceMangaView({ sourceId, url, others = false, listed }: { sou
     title?.scrollIntoView({ block: 'nearest' })
     title?.focus({ preventScroll: true })
   }, [others, isDrawn])
-  /** What the page was drawn without: its chapters, and then also the word that its site is slow. Somebody may be about to press what stands under it. */
-  const early = useRef({ page: false, slow: false })
-  if (isDrawn && isAwaited) early.current = { page: true, slow: early.current.slow || slow }
+  /** Drawn before its site had answered. */
+  const isEarly = useRef(false)
+  if (isDrawn && isAwaited) isEarly.current = true
+  /** What is told under the name keeps its room when the site turns out to be silent, and when it answers after all: somebody may be about to press what stands below. */
+  const told = useRef<HTMLDivElement>(null), height = useRef({ told: 0, held: 0 })
+  if (isDrawn && isSilent && height.current.told) height.current.held = height.current.told
+  useLayoutEffect(() => { if (isDrawn && !isSilent) height.current.told = told.current?.offsetHeight ?? 0 })
 
   if (!hasBackend()) return <p className="boot-status">Sources need the desktop app.</p>
   const page = (children: ReactNode) => <div ref={ref} className="site-work">{children}</div>
   if (!isDrawn && (asking || name !== null)) return page(<WorkBones name={name} />)
 
-  const isOff = error?.code === 'no-site' || error?.code === 'moved'
+  const isOff = error?.code === 'no-site' || error?.code === 'moved' || error?.code === 'closed'
   const tryAgain = isOff ? { label: 'Open Sites', run: () => navigate(error.code === 'moved' ? { name: 'sources', sourceId } : { name: 'sources' }) } : asking ? { label: `Asking ${site}…`, run: () => {} } : { label: `Try ${site} again`, run: again }
   if (name === null) {
     return page(
@@ -232,10 +246,10 @@ export function SourceMangaView({ sourceId, url, others = false, listed }: { sou
   return page(
     <>
       <WorkHead
-        name={name} room={room} cover={facts.banner ? null : work?.thumbnail ?? followed?.thumbnail ?? listed?.thumbnail ?? null} isEarly={early.current.page}
+        name={name} room={room} cover={facts.banner ? null : work?.thumbnail ?? followed?.thumbnail ?? listed?.thumbnail ?? null} isEarly={isEarly.current}
         about={(
-          <div className={early.current.slow ? 'site-work-held' : undefined}>
-            {isSilent ? <p className="site-work-alert" role="alert" data-testid="site-silent">{silentWords(site, navigator.onLine ? error?.code ?? null : 'away', error?.message ?? '')} {hereWords(line, isHere)}</p> : isAwaited ? <StoryBones /> : (
+          <div ref={told} style={height.current.held ? { minHeight: height.current.held } : undefined}>
+            {isSilent ? <p className="site-work-alert" role="alert" data-testid="site-silent">{silentWords(site, navigator.onLine ? error?.code ?? null : 'away', error?.message ?? '')} {hereWords(line, isHere)}</p> : isAwaited ? <StoryBones isArabic={language === 'ar'} /> : (
               <>
                 <Story text={(work?.description && plainStory(work.description)) || facts.story} genres={work?.genres ?? []} wide={room.wide} />
                 <FactsLine work={work} made={facts} novel={novel} site={site} language={language} />
@@ -258,9 +272,9 @@ export function SourceMangaView({ sourceId, url, others = false, listed }: { sou
                 <SourceMangaDownloadMenu ascending={readable} start={start} saved={saved} inFolder={inFolder} download={download} />
               </>
             )}
-            <MenuButton testId="work-more" focusKey="work-more" label={name} says="More" items={[
+            <MenuButton id="work-more" testId="work-more" focusKey="work-more" label={name} says="More" items={[
               ...(isSilent && shelved ? [{ label: 'Open in library', run: toLibrary }] : []), ...(isSilent && isFollowing ? [{ label: 'Stop following', run: toggleFollow }] : []),
-              { label: `Open on ${site} ↗`, run: () => { window.open(url, '_blank', 'noreferrer') } }
+              ...translations, { label: `Open on ${site} ↗`, run: () => { window.open(url, '_blank', 'noreferrer') } }
             ]}><span aria-hidden="true">&#183;&#183;&#183;</span></MenuButton>
           </>
         )}

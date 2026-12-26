@@ -7,7 +7,7 @@ export function CalendarSearch({ words, onType, onSearch }: Props) {
   const [text, setText] = useState(words)
   useEffect(() => setText(words), [words])
   return (
-    <form className="field site-search" role="search" onSubmit={(event) => { event.preventDefault(); onSearch(text.trim()) }}>
+    <form className="field sites-field" role="search" onSubmit={(event) => { event.preventDefault(); onSearch(text.trim()) }}>
       <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5" /><path d="m13 13 4.5 4.5" /></svg>
       <input
         id="calendar-search" type="search" dir="auto" value={text} placeholder="Find any manga, manhwa or manhua" aria-label="Find any manga, manhwa or manhua"

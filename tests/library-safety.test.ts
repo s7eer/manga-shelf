@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { CarriedFields } from '../src/main/library-carry'
 import { inspectStoredLibrary, LibraryStore, NewerLibraryError, normalizeLibrary, parseStoredLibrary, prepareLibraryForSave } from '../src/main/library-store'
+import { withMovedSites } from '../src/shared/site-moves'
 import { emptyLibrary, type Library, type Series } from '../src/shared/types'
 
 const dirs: string[] = []
@@ -82,6 +83,11 @@ describe('data of a newer version', () => {
     loaded.series[0].chapters = [{ key: '2', number: 2, label: 'Chapter 2', file: 'ch2.cbz', kind: 'zip', variants: [] }]
     await store.save(loaded)
     expect(saved(dir).series[0].chapters[0]).toMatchObject({ file: 'ch2.cbz', kind: 'zip', season: 3 })
+  })
+
+  it('stays with a followed work whose site has another address now', async () => {
+    const dir = fresh()
+    const store = new LibraryStore(dir)
   })
 
   it('is only kept within limits: never too large, never too deep, never reaching into the object', async () => {

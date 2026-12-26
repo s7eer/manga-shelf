@@ -42,10 +42,10 @@ export function LibraryPane() {
           <button type="button" className="reader-control" disabled={off} data-testid="choose-web-downloads"
             onClick={() => void save(async () => { setSettings(await window.mangaShelf.pickWebDownloadFolder()); await refresh() })}>Choose&#8230;</button>
         }>
-        <p className="set-path" title={saved} data-testid="web-downloads-path">
-          {saved ? <FolderPath path={saved} /> : 'Not chosen yet'}
+        {saved && <p className="set-path" title={saved} data-testid="web-downloads-path">
+          <FolderPath path={saved} />
           {isFolderGone(saved, folders) && <> <span className="edition-missing">Folder not found</span></>}
-        </p>
+        </p>}
       </Item>
       <Item title="Download folders" testId="download-folders"
         text="Of Mihon, HakuNeko or another downloader. New chapters join your library by themselves."
@@ -73,14 +73,14 @@ export function LibraryPane() {
               onClick={() => void save(async () => { await window.mangaShelf.removeDownloadFolder(folder.path); await refresh() })}>&#215;</button>
           </div>
         ))}
-        <div className="set-check">
-          <button type="button" className="reader-control small" disabled={saving || !hasBackend()} onClick={() => void refresh()} data-testid="refresh-download-folders">Check again</button>
+        {(added.length > 0 || learned > 0) && <div className="set-check">
+          {added.length > 0 && <button type="button" className="reader-control small" disabled={saving || !hasBackend()} onClick={() => void refresh()} data-testid="refresh-download-folders">Check again</button>}
           {learned > 0 && (
             <button type="button" className="reader-control small" disabled={off} data-testid="forget-download-mappings"
               title="The next ambiguous download will ask which series it belongs to"
               onClick={() => void save(async () => { setSettings(await window.mangaShelf.clearDownloadMappings()) })}>Forget learned matches</button>
           )}
-        </div>
+        </div>}
       </Item>
       <SwitchItem title="Look up new series online" text="Covers, volumes, and the days in Calendar." testId="auto-lookup-online"
         checked={settings?.autoLookupOnline !== false} disabled={off}

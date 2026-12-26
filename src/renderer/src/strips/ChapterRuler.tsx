@@ -2,7 +2,7 @@
  * The striped bar of a work: which chapters are here, which are missing, what is read, and where the reader stands. `large` holds the
  * work's wide picture, `bar` belongs over a list of volumes, `line` is one site among others. Pressing a place gives its chapter.
  */
-import { memo, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
+import { memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
 import { cssVars } from '../components/common'
 import { clamp } from '../home/day-page'
 import { chapterAt, hereWords, marksOf, missingWords, strokesIn, strokesOf, type Piece, type RulerChapter, type RulerPlace, type RulerVolume, type Strokes } from './chapter-ruler'
@@ -54,6 +54,19 @@ function useSize(): [React.RefObject<HTMLDivElement | null>, { wide: number; hig
   return [ref, size]
 }
 
+/** So long the picture is on its way to its new place (--settle, and a little). */
+const GLIDE_MS = 700
+/** More chapters are known than a moment ago, because another site has them: everything on the ruler glides to its new place instead of jumping. */
+function useGlide(total: number): boolean {
+  const known = useRef(total), [, setTurn] = useState(0)
+  useEffect(() => {
+    if (known.current === total) return
+    const timer = window.setTimeout(() => { known.current = total; setTurn((turn) => turn + 1) }, GLIDE_MS)
+    return () => window.clearTimeout(timer)
+  }, [total])
+  return known.current !== total
+}
+
 /** Where the picture lies: over the strokes that are not gone. */
 function pictureOver(facts: PictureFacts, { count, gone }: Strokes, step: number, high: number): { left: number; top: number; width: number; height: number } | null {
   const edges = [0, ...gone.flatMap(({ from, to }) => [from, to]), count]
@@ -75,7 +88,7 @@ export const ChapterRuler = memo(function ChapterRuler({ chapters, place: given 
   const count = Math.max(0, Math.floor((wide + apart) / step)), long = count * step - apart
   const strokes = useMemo(() => strokesOf(chapters, count, place), [chapters, count, place])
   const marks = useMemo(() => (look === 'line' || !count ? [] : marksOf(chapters, long, place, { volumes, end })), [chapters, count, long, look, place, volumes, end])
-  const lies = facts && count ? pictureOver(facts, strokes, step, high) : null
+  const lies = facts && count ? pictureOver(facts, strokes, step, high) : null, glides = useGlide(total)
 
   // The chapter that is pointed at, or that the arrow keys went to.
   const [at, setAt] = useState<number | null>(null)
@@ -112,7 +125,7 @@ export const ChapterRuler = memo(function ChapterRuler({ chapters, place: given 
   const empty = note ? [...strokes.gone].sort((a, b) => b.to - b.from - a.to + a.from)[0] : undefined
   const over = hasPicture && !!empty && (empty.to - empty.from) * step >= NOTE
   return (
-    <div className={`ruler is-${look}${hasPicture ? '' : ' is-plain'}${onPick ? ' can-pick' : ''}`} data-testid="ruler">
+    <div className={`ruler is-${look}${hasPicture ? '' : ' is-plain'}${onPick ? ' can-pick' : ''}${glides ? ' is-gliding' : ''}`} data-testid="ruler">
       <div ref={ref} className="ruler-bar" {...pressed}>
         <div className="ruler-art" style={{ width: Math.max(0, long) }}>
           {hasPicture ? <div className="ruler-in">{lies && <img src={picture!} alt="" draggable={false} decoding="async" style={lies} />}</div>

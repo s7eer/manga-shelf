@@ -83,6 +83,14 @@ ok(await tile('Lanterns').getAttribute('title') === 'Tower Story - Part 8 - Lant
 const row = page.locator('[data-testid=home-news]')
 ok(await row.count() === 1 && await row.locator('.came-no').textContent() === '4' && /Today/.test(await row.textContent()) && /2 new, you are at 1/.test(await row.textContent()), `what is still ahead is a line in the list: ${(await row.textContent()).replace(/\s+/g, ' ')}`)
 ok(/^Three since you closed the book$/.test(await text('.came-top p')), await text('.came-top p'))
+const cut = await row.locator('.came-day').evaluate((day) => {
+  const [name, clock] = ['b', 'small'].map((tag) => day.querySelector(tag)), words = [name.textContent, clock.textContent]
+  name.textContent = 'Yesterday'; clock.textContent = '23:38'
+  const over = day.scrollWidth - day.clientWidth
+  ;[name.textContent, clock.textContent] = words
+  return over
+})
+ok(cut <= 0, `the longest name of a day leaves room for the time beside it (${cut} px too wide)`)
 // Two numbers that stand side by side are read as one.
 const numbers = await page.locator('.pair .pic-no').evaluateAll((all) => all.map((one) => {
   const pic = one.closest('.pic').getBoundingClientRect(), range = document.createRange(); range.selectNodeContents(one)
@@ -129,6 +137,16 @@ for (const [width, height] of [[1280, 720], [1000, 700], [820, 700]]) {
   })
   ok(over.wide <= 0 && over.inside && !over.resume, `at ${width} x ${height} nothing runs out of the page or lies on something else (${JSON.stringify(over)})`)
 }
+// A day of the week can be as long as its place. The hour beside it is whole then, or not there.
+const cutHours = []
+for (const wide of [1904, 1600, 1280, 1000]) {
+  await size(wide, 940)
+  for (const word of ['Today', 'Yesterday', 'Wednesday']) {
+    const [line, hour] = await page.evaluate((word) => { const day = document.querySelector('.came-day'); day.querySelector('b').textContent = word; return [day, day.querySelector('small')].map((element) => { const { top, bottom, right } = element.getBoundingClientRect(); return { top, bottom, right } }) }, word)
+    if (hour.right > line.right + 1 && hour.top < line.bottom - 1) cutHours.push(`${word} at ${wide}`)
+  }
+}
+ok(cutHours.length === 0, `the hour of a new chapter is never cut${cutHours.length ? `, but it is: ${cutHours.join(', ')}` : ''}`)
 // The heights follow the width: a scroll bar that comes and goes must not set the page trembling.
 await page.evaluate(() => { document.querySelector('.library').style.display = 'none' })
 let trembling = []

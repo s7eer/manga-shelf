@@ -40,6 +40,15 @@ describe('page lists of chapters', () => {
     expect(await here()).toBe('1345')
   })
 
+  it('are found again when their site has another address, until its pages were asked for there', async () => {
+    const [OLD, NOW] = ['https://site.test/c/1', 'https://new-site.test/c/1']
+    await new PageLists(directory).write({ chapterUrl: OLD, images: ['https://site.test/1.jpg'] })
+    const lists = new PageLists(directory, { earlier: (url) => (url === NOW ? ['https://between.test/c/1', OLD] : []) })
+    expect((await lists.read(NOW))?.value).toEqual({ chapterUrl: NOW, images: ['https://site.test/1.jpg'] })
+    expect(await lists.read('https://new-site.test/c/2')).toBeNull()
+    await lists.write({ chapterUrl: NOW, images: ['https://new-site.test/1.jpg'] })
+    expect((await lists.read(NOW))?.value.images).toEqual(['https://new-site.test/1.jpg'])
+  })
   it('all stay after a start until it is known which are held', async () => {
     await fill()
     await write(new PageLists(directory, { most: 3, holds: true }), 5)

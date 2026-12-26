@@ -1,0 +1,72 @@
+name: Something is wrong / شيء لا يعمل
+description: The app does something it should not, or does not do what it should. / التطبيق يفعل ما لا ينبغي، أو لا يفعل ما ينبغي.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        English or Arabic, both are fine. For a site that stopped working take the form **A site does not work**.
+        Everybody can read this page: cover in your pictures what you do not want to show.
+
+        اكتب بالعربية أو الإنجليزية. إذا كانت المشكلة في موقع واحد فقط فاستخدم نموذج **A site does not work**.
+        هذه الصفحة يقرؤها الجميع: غطِّ في صورك ما لا تريد أن يظهر.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happens? / ماذا يحدث؟
+      description: What you did, step by step, and what came of it. A picture of the window helps. / ماذا فعلت خطوة خطوة، وماذا حدث. صورة النافذة تساعد.
+      placeholder: |
+        1. I opened a CBZ in the reader
+        2. I pressed ...
+        3. ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version of Manga Shelf / رقم الإصدار
+      description: |
+        Settings, Updates.
+
+        في Settings ثم Updates.
+      placeholder: 1.9.5
+    validations:
+      required: true
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where in the app? / في أي مكان من التطبيق؟
+      options:
+        - Home or the page of a work / الرئيسية أو صفحة عمل
+        - Reader (manga, manhwa, manhua) / قارئ المانجا والمانهوا والمانها
+        - Reader (novels) / قارئ الروايات
+        - Translation / الترجمة
+        - Sites and downloads / المواقع والتحميل
+        - Calendar and reminders / التقويم والتذكير
+        - Adding files or folders / إضافة ملفات أو مجلدات
+        - Settings, installing or updates / الإعدادات أو التثبيت أو التحديث
+        - Somewhere else / مكان آخر
+    validations:
+      required: true
+  - type: dropdown
+    id: build
+    attributes:
+      label: Which file did you download? / أي ملف حمّلت؟
+      options:
+        - Setup (installed) / المثبّت
+        - Portable / المحمول
+        - Started from the source / شغّلته من المصدر
+    validations:
+      required: true
+  - type: input
+    id: windows
+    attributes:
+      label: Windows / إصدار ويندوز
+      placeholder: Windows 11
+    validations:
+      required: true
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything else / شيء آخر
+      description: Does it happen every time? With one file only? Which kind of file? / هل يحدث كل مرة؟ مع ملف واحد فقط؟ وما نوعه؟

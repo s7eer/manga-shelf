@@ -42,12 +42,14 @@ export function stockOf(chapters: readonly SourceChapter[], novel = false): Stoc
   return { numbers: [...new Set(whole)].sort((a, b) => a - b), count: rows.length }
 }
 
-/** Who counts a prologue or an extra has a few more than the last number says. */
-const EXTRAS = 3
+/** Who counts a prologue or an extra has a few more than the last number says; of a long work up to this share of it. */
+const EXTRAS = 3, EXTRAS_SHARE = 0.1
 /** The last chapter anywhere. `known`: how many a finished work has, where somebody says so: then it shows when no site has the end. */
 export function lastOf(stocks: readonly Stock[], known: number | null = null): number {
-  const last = Math.max(0, ...stocks.map(({ numbers }) => numbers.at(-1) ?? 0))
-  return known !== null && known > last + EXTRAS ? known : last
+  const ends = stocks.map(({ numbers }) => numbers.at(-1) ?? 0), last = Math.max(0, ...ends)
+  // Two sites that end at the very same chapter have the end, and what is counted beyond it are extras.
+  const extras = ends.filter((end) => end === last).length > 1 ? Math.max(EXTRAS, last * EXTRAS_SHARE) : EXTRAS
+  return known !== null && known > last + extras ? known : last
 }
 
 /** Is the last chapter still a guess? Somebody is being asked, a site or AniList, and no two sites agree on it. `known`: as above. */

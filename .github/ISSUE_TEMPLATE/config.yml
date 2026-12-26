@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: A security problem / مشكلة أمان
+    url: https://github.com/s7eer/manga-shelf/security/advisories/new
+    about: Only the people who look after the project can read it. / لا يقرؤها إلا القائمون على المشروع.
+  - name: How to install and use it / التثبيت والاستخدام
+    url: https://github.com/s7eer/manga-shelf#readme
+    about: The first page answers the usual questions. / الصفحة الأولى تجيب عن الأسئلة المعتادة.

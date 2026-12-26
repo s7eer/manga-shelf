@@ -26,6 +26,12 @@ describe('the lists of one site', () => {
     expect(names(list)).toBe('ABCD')
     expect(list.at).toBe(NOW + HOUR)
   })
+  it('asks once more for a page that did not come: its works would be missing for good', () => {
+    expect(list).toMatchObject({ pages: 1, whole: 4, hasMore: true })
+    // Three times in a row are the end, until the site was looked at anew.
+    expect(ended.hasMore).toBe(false)
+    expect(first(ended, 'ABCD', NOW + HOUR).hasMore).toBe(true)
+  })
   it('does not list a work twice that moved down a page', () => {
     expect(names(list)).toBe('ABCDEF')
   })

@@ -132,6 +132,9 @@ describe('the numbers under it', () => {
   it('say the last chapter once', () => {
     for (const wide of [583, 935, 1430, 2389]) for (const at of [86, 88, 89]) expect(texts(chaptersOf([[1, 89]]), wide, { index: at - 1 }).filter((text) => text.endsWith('89'))).toHaveLength(1)
   })
+  it('do not say the number of the place beside it once more', () => {
+    for (const wide of [583, 935, 1430]) expect(texts(chaptersOf([[5, 23]]), wide, { index: 4, inside: 0.1 })).toEqual(['1', 'You are at 5', '23'])
+  })
   it('are numbers: a notice at the end is no last chapter', () => {
     const chapters: RulerChapter[] = [...chaptersOf([[1, 60]]), { name: 'Extra', here: true }]
     expect(texts(chapters, 1430, null)).toEqual(['1', '60'])

@@ -6,6 +6,7 @@ import { hasBackend } from '../state/library'
 import { FACES } from '../translate/fit'
 import { translationStore } from '../translate/store'
 import { PROGRAMS, TranslatorSetup } from '../translate/TranslatorSetup'
+import { wishFor } from '../translation-files/wishes'
 import { LetteringPreview } from './LetteringPreview'
 import { Choices, Item, SaveError, useSaving } from './parts'
 
@@ -73,11 +74,12 @@ export function TranslationPane() {
             })} />
           <div className="set-check">
             <button type="button" className="reader-control small" disabled={(!status && !failed) || !hasBackend()} onClick={check}>Check again</button>
-            {/* That it is ready stands on its plate. */}
-            <span className={chosen && status.states[chosen] === 'ready' ? 'sr-only' : 'micro'} data-testid="translator-state" role="status">{failed ? 'This could not be checked.' : status ? says(status) : 'Checking…'}</span>
+            {/* What was found stands on its plate. */}
+            <span className={status ? 'sr-only' : 'micro'} data-testid="translator-state" role="status">{failed ? 'This could not be checked.' : status ? says(status) : 'Checking…'}</span>
           </div>
           {status && chosen && status.states[chosen] !== 'ready' && <TranslatorSetup translator={chosen} state={status.states[chosen]} />}
         </Item>
+        <Item title="From a friend" side={<button type="button" className="reader-control small" data-testid="settings-open-translation" onClick={() => wishFor({})}>Open translation&#8230;</button>} />
         <Item title="Style" text="For chapters you translate from now on.">
           <Choices label="Style" disabled={!prefs} value={prefs?.style ?? null} onChoose={(style) => change({ style })}
             choices={(Object.keys(STYLES) as TranslateStyle[]).map((id) => ({

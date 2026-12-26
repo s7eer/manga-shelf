@@ -64,6 +64,8 @@ describe('chapters', () => {
     expect(chapters(shown + slugs([5, 4, 3, 2, 1])).map((row) => row[0])).toEqual([5, 4, 3, 2, 1])
     expect(chapters(shown + slugs([5, 4, 3, 344])).map((row) => row[0])).toEqual([5, 4, 3])
   })
+  it('a page that lists the chapters is none of them', () =>
+    expect(findChapters('<h1>Solo 2</h1><a href="/manga/solo-2/chapters">All chapters</a><a href="/manga/solo-2/chapter-1/">Chapter 1</a>', page).map((chapter) => chapter.url)).toEqual(['https://site.com/manga/solo-2/chapter-1/']))
   it('finds the further pages of a list', () =>
     expect(chapterListPages('<a href="?page=2">2</a><a href="?page=3">3</a><a href="/other?page=9">9</a>', page)).toEqual([`${page}?page=2`, `${page}?page=3`]))
 })
@@ -116,6 +118,19 @@ describe('names on real sites', () => {
     const link = (number: number, text: string): string => `<div><a href="/title/x/chapter/${'abcdef'[number]}${number}"><span>${text}</span></a><span>3 days ago</span></div>`
     expect(findChapters(`<h1>X</h1>${link(5, 'Volume 2 Chapter 5: The Bridge')}${link(4, 'Vol. 1 Ch. 4')}${link(3, 'المجلد 1 الفصل 3')}`, 'https://a.com/title/x').map((chapter) => chapter.title)).toEqual(['Chapter 5 - The Bridge', 'Chapter 4', 'Chapter 3'])
     expect(findChapters(`<h1>X</h1>${link(5, 'Chapter 5 - Volume 3 End')}`, 'https://a.com/title/x')[0].title).toMatch(/^Chapter 5 - Volume/)
+  })
+  it('takes "new" and "free" for a label where they stand like one, and leaves them in a name', () => {
+    const names = (texts: string[]): string[] => findChapters(`<h1>X</h1>${texts.map((text, index) => `<li><a href="/title/x/chapter-${index + 1}">${text}</a></li>`).join('')}`, 'https://a.com/title/x').map((chapter) => chapter.title)
+    expect(names(['Chapter 1: I Have a New Skill', 'Chapter 2: Free Food', 'الفصل 3 أريد مشاهدة البطاريق', 'الفصل 4 عالم جديد في المدينة'])).toEqual(['Chapter 1 - I Have a New Skill', 'Chapter 2 - Free Food', 'Chapter 3 - أريد مشاهدة البطاريق', 'Chapter 4 - عالم جديد في المدينة'])
+    // In Arabic it stands behind its word: "a new dawn".
+    expect(names(['الفصل 1 فجر جديد', 'الفصل 2 جديد', '3 ولادة جديدة'])).toEqual(['Chapter 1 - فجر جديد', 'Chapter 2', 'Chapter 3 - ولادة جديدة'])
+    expect(names(['Chapter 1 NEW 18m', 'NEW Chapter 2 The Bridge', 'Chapter 3 The Bridge New', 'الفصل 4 جديد', 'Chapter 5 1.2K views The Bridge', 'New Chapter 6 Free'])).toEqual(['Chapter 1', 'Chapter 2 - The Bridge', 'Chapter 3 - The Bridge', 'Chapter 4', 'Chapter 5 - The Bridge', 'Chapter 6'])
+  })
+  it('leaves a number at the end of a name, unless it is the one of the chapter once more or a count of nothing', () => {
+    const names = (texts: string[]): string[] => findChapters(`<h1>X</h1>${texts.map((text, index) => `<li><a href="/title/x/chapter-${index + 1}">${text}</a></li>`).join('')}`, 'https://a.com/title/x').map((chapter) => chapter.title)
+    expect(names(['Chapter 1: Starting From Level 1', 'Chapter 2: Online Thread 7', 'الفصل 3 كارثة 2', 'Chapter 4: Watched by 200,000', 'Chapter 5 The Bridge 5', 'Chapter 6 The Bridge 0', 'Chapter 7 12'])).toEqual([
+      'Chapter 1 - Starting From Level', 'Chapter 2 - Online Thread 7', 'Chapter 3 - كارثة 2', 'Chapter 4 - Watched by 200,000', 'Chapter 5 - The Bridge', 'Chapter 6 - The Bridge', 'Chapter 7'
+    ])
   })
   it('keeps the parts of a chapter apart', () => {
     const link = (text: string, address: string): string => `<div><a href="/title/x/chapter/${address}">${text}</a><i>3 days ago</i></div>`
@@ -199,6 +214,50 @@ describe('details', () => {
     // Where nothing is called better, "summary" it is.
     expect(findDetails(`<h1>Solo Two</h1><div class="summary">${story}</div>`, 'https://a.com/manga/solo-two').description).toBe(story)
   })
+    const row = (number: number, name: string, date: string): string => `<li><h5><a href="/manga/solo-two/${number}">${number} :  ${name}</a></h5><div><a href="https://short.link/st?url=x" class="btn">تحميل</a><div class="date"> ${date} </div></div></li>`
+    const html = `<h1>Solo Two</h1><h3>أسماء أخرى : <div class="text"> اثنان وحيدان ; 二人 , ふたり</div></h3><h3>الحالة : <div class="text"><span>مستمرة</span></div></h3><div class="managa-summary"><div class="well"><h5>نبذة عن المانجا</h5><p>مرت سنوات طويلة على إطفاء المنارة القديمة، ثم رأى أهل القرية ضوءها من جديد.</p></div></div>
+      <ul>${row(3, 'اليوم الموعود', '17 Dec. 2026')}${row(2, 'ما حدث قبل 500 سنة', '09 May. 2026')}${row(1, 'منذ أيام الطفولة', '27 Aug. 2023')}</ul>`
+    expect(findDetails(html, 'https://a.com/manga/solo-two')).toMatchObject({ names: ['اثنان وحيدان', '二人 , ふたり'], status: 'ongoing', description: 'مرت سنوات طويلة على إطفاء المنارة القديمة، ثم رأى أهل القرية ضوءها من جديد.' })
+    // "The promised day" is no chapter of today.
+    expect(findChapters(html, 'https://a.com/manga/solo-two').map(({ title, dateText }) => [title, dateText])).toEqual([['Chapter 3 - اليوم الموعود', '17 Dec. 2026'], ['Chapter 2 - ما حدث قبل 500 سنة', '09 May. 2026'], ['Chapter 1 - منذ أيام الطفولة', '27 Aug. 2023']])
+  })
+  it('takes a word for a day as the time only where nothing else stands with it', () => {
+    const row = (number: number, inside: string, beside = ''): string => `<li><a href="/manga/solo-two/${number}">${inside}</a>${beside}</li>`
+    const html = `<h1>Solo Two</h1><ul>${row(6, 'Chapter 6 Today')}${row(5, '<b>الفصل 5</b><i>أمس</i>')}${row(4, "Chapter 4: Today's Guest", '<i>Updated yesterday</i>')}${row(3, 'الفصل 3 منذ يومين')}${row(2, 'Chapter 2: Yesterday')}${row(1, 'الفصل 1', ' منذ شهر واحد')}</ul>`
+    expect(findChapters(html, 'https://a.com/manga/solo-two').map(({ title, dateText }) => [title, dateText])).toEqual([
+      ['Chapter 6', 'Today'], ['Chapter 5', 'أمس'], ["Chapter 4 - Today's Guest", 'yesterday'], ['Chapter 3', 'منذ يومين'], ['Chapter 2 - Yesterday', null], ['Chapter 1', 'منذ شهر واحد']
+    ])
+  })
+  it('finds the time behind a name that begins like one, and in a row that is locked', () => {
+    const html = `<h1>Solo Two</h1><ul><li class="locked"><span>الفصل 4 اليوم الأخير</span><i class="fa fa-lock"></i><time>18 Dec. 2026</time></li><li><a href="/manga/solo-two/3">الفصل 3 اليوم الموعود 17 Dec. 2026</a></li><li><a href="/manga/solo-two/2">Chapter 2: Today's Guest 3 days ago</a></li><li><a href="/manga/solo-two/1">الفصل 1</a></li></ul>`
+    const rows = findChapters(html, 'https://a.com/manga/solo-two').sort((a, b) => b.number! - a.number!)
+    expect(rows.map(({ title, dateText, locked }) => [title, dateText, !!locked])).toEqual([
+      ['Chapter 4 - اليوم الأخير', '18 Dec. 2026', true], ['Chapter 3 - اليوم الموعود', '17 Dec. 2026', false], ["Chapter 2 - Today's Guest", '3 days ago', false], ['Chapter 1', null, false]
+    ])
+  })
+    const links = (kind: string, words: string[]): string => words.map((word) => `<a href="https://a.com/${kind}/${word.toLowerCase()}/">${word}</a>`).join('')
+    const html = `<header><div>${links('genre', ['Action', 'Comedy'])}</div><h1>Solo Two</h1><p>by <a href="https://a.com/author/translator/">Translator</a></p></header><section class="story__summary"><h3>Author: 某人 (Somebody)</h3><h3>Raws: <a href="https://b.com/1">二人</a></h3><h3>Other Names</h3><div class="summary-content">Two Alone, Both Alone</div><h3><strong>Description</strong></h3><p>The old lighthouse is lit again, and nobody on the coast knows who climbs its stairs.</p></section>
+      <section>${links('tag', ['Lighthouses', 'Stairs', 'Sea'])}</section><footer><span class="story__status _ongoing"><i></i> Ongoing</span></footer>`
+    expect(findDetails(html, 'https://a.com/story/solo-two')).toMatchObject({ author: '某人 (Somebody)', genres: ['Action', 'Comedy'], names: ['Two Alone', 'Both Alone'], status: 'ongoing', description: 'The old lighthouse is lit again, and nobody on the coast knows who climbs its stairs.' })
+    expect(findDetails(html.replace('Description<', 'Descriptions<'), 'https://a.com/story/solo-two').description).toBe('The old lighthouse is lit again, and nobody on the coast knows who climbs its stairs.')
+  })
+  it('a story with links to other sites in it stays the story, and a row of buttons is none', () => {
+    const story = 'The old lighthouse is lit again, and nobody on the coast knows who climbs its stairs.'
+    const html = `<h1>Solo Two</h1><section class="story__summary"><p>${story}</p><p><a href="https://b.com/category/solo-two/">Volume 1 – 13</a> (elsewhere)</p></section>
+      <div class="story__actions"><div role="button">Subscribe</div><a href="https://c.com/1"><span>Follow on a site</span></a><a href="https://c.com/2">Follow in a reader</a><button>Read Later</button><button>Follow</button></div>`
+    expect(findDetails(html, 'https://a.com/story/solo-two').description).toBe(`${story} Volume 1 – 13 (elsewhere)`)
+    // Genres of its own site in a box still make it the head of the page.
+    expect(findDetails(html.replace('https://b.com/category', '/category'), 'https://a.com/story/solo-two').description).toBeNull()
+  })
+  it('does not take a long name for the story', () => {
+    const story = 'Nobody had asked for a hero, and so the one who came had to carry his own lamp up the stairs.'
+    const html = `<header class="story__header"><div class="story__identity"><h1 class="story__identity-title">The Long and Winding Life of a Lamplighter by the Sea</h1></div></header><section class="story__summary"><p>${story}</p></section>`
+    expect(findDetails(html, 'https://a.com/story/the-long-and-winding-life-of-a-lamplighter-by-the-sea').description).toBe(story)
+  })
+  it('has no story where a site only puts dots', () =>
+    expect(findDetails('<meta property="og:description" content="......."><h1>Solo Two</h1><div class="well"><p>.......</p></div>', 'https://a.com/manga/solo-two').description).toBeNull())
+  it('names an author, and not what else stands in that line', () =>
+    expect(findDetails('<h1>Solo Two</h1><p>Author: Somebody Artist: Somebody Else Status: Ongoing</p>', 'https://a.com/story/solo-two').author).toBe('Somebody'))
     const html = `<main><aside class="content"><p>مكتمل</p><h1 itemProp="name">Solo Two</h1><h6>Two Alone, 二人</h6><a href="/manga/solo-two/chapter/3"><span>اقرأ الآن</span></a><div class="description"><div class="text">صديقان منذ الطفولة، وقد تعاهدا على سر لا يعلم به أحد غيرهما في المدينة كلها</div></div></aside>
       <aside class="sidebar"><div><span class="meta-label">التصنيفات<!-- -->:</span><span><span><a href="/browse?genre=drama">دراما</a></span><span>, <a href="/browse?genre=school">مدرسي</a></span></span></div><div><span>النوع<!-- -->:</span><span>مانجا</span></div><div><span>حالة الترجمة<!-- -->:</span><span>مستمر</span></div></aside>
       <ul>${[3, 2, 1].map((number) => `<li><a class="chapter-row-link" title="الفصل ${number}" href="/manga/solo-two/chapter/${number}"><span><span class="chapter-title-text">الفصل ${number}${number === 2 ? ' الباب' : ''}</span></span><span class="chapter-row-meta"><span class="chapter-row-uploader">فريق ما</span><span>${number === 3 ? 'منذ يومان' : 'منذ شهر واحد'}</span></span></a></li>`).join('')}</ul></main>

@@ -1,9 +1,9 @@
 /** What a watch tells of a work's folder, and what came into it while the app was closed. */
-import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, promises as fsp, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterAll, describe, expect, it } from 'vitest'
-import { changedPart, Changes } from '../src/main/folder-changes'
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { changedPart, Changes, isOnlyRead } from '../src/main/folder-changes'
 import { FolderRound, holdsOthers } from '../src/main/folder-round'
 import { watchFolder } from '../src/main/folder-watch'
 import { scanFolder } from '../src/main/scanner'
@@ -43,22 +43,52 @@ describe('what an event says', () => {
   })
 })
 
+describe('a file that was only read', () => {
+  const MINUTE = 60_000, now = Date.parse('2026-12-26T07:00:00Z'), old = now - 30 * 24 * 60 * MINUTE
+  it('is told by its times: it was written long before', () => {
+    expect(isOnlyRead({ atimeMs: now, mtimeMs: old, ctimeMs: old })).toBe(true)
+  })
+  it('and not when it was written, or when another file with an old date was put in its place', () => {
+    expect(isOnlyRead({ atimeMs: now, mtimeMs: now, ctimeMs: now })).toBe(false)
+    expect(isOnlyRead({ atimeMs: old, mtimeMs: now, ctimeMs: now })).toBe(false)
+    expect(isOnlyRead({ atimeMs: now, mtimeMs: old, ctimeMs: now })).toBe(false)
+    // Written, and read by a virus scanner some seconds later.
+    expect(isOnlyRead({ atimeMs: now, mtimeMs: now - 5000, ctimeMs: now - 5000 })).toBe(false)
+  })
+  it('nor on a drive that does not say when a file was changed', () => {
+    expect(isOnlyRead({ atimeMs: now, mtimeMs: old, ctimeMs: -11_644_473_600_000 })).toBe(false)
+  })
+})
+
 describe('gathering changes', () => {
+  // Only timers are at work here: with a clock of its own the test does not depend on how busy the computer is.
+  beforeEach(() => { vi.useFakeTimers() })
+  afterEach(() => { vi.useRealTimers() })
+  const pass = (ms: number) => vi.advanceTimersByTimeAsync(ms)
+
   it('tells of all of them once it is quiet', async () => {
     const told: string[][] = []
     const changes = new Changes((parts) => told.push(parts), { quietMs: 40, mostMs: 1000 })
-    for (const page of ['001', '002', '003']) { changes.add('rename', `Chapter 4\\${page}.png`); await wait(10) }
+    for (const page of ['001', '002', '003']) { changes.add('rename', `Chapter 4\\${page}.png`); await pass(10) }
     changes.add('rename', 'Chapter 5.cbz')
     expect(told).toEqual([])
-    await wait(120)
+    await pass(120)
     expect(told).toEqual([['Chapter 4', 'Chapter 5.cbz']])
+    changes.stop()
+  })
+  it('says of which of them nothing more is known than that they were touched', async () => {
+    const told: string[][] = []
+    const changes = new Changes((_parts, touched) => told.push(touched), { quietMs: 40, mostMs: 1000 })
+    for (const [event, name] of [['change', 'Chapter 1.cbz'], ['change', 'Chapter 2.cbz'], ['rename', 'Chapter 2.cbz'], ['rename', 'Chapter 3.cbz'], ['change', 'Chapter 3.cbz'], ['change', null]] as const) changes.add(event, name)
+    await pass(120)
+    expect(told).toEqual([['Chapter 1.cbz']])
     changes.stop()
   })
   it('does not wait for the end of a long copy', async () => {
     const told: string[][] = []
     const changes = new Changes((parts) => told.push(parts), { quietMs: 60, mostMs: 150 })
-    for (let page = 1; page <= 30; page++) { changes.add('rename', `Chapter ${Math.ceil(page / 10)}\\${page}.png`); await wait(15) }
-    await wait(120)
+    for (let page = 1; page <= 30; page++) { changes.add('rename', `Chapter ${Math.ceil(page / 10)}\\${page}.png`); await pass(15) }
+    await pass(120)
     changes.stop()
     expect(told.length).toBeGreaterThan(1)
     expect(new Set(told.flat())).toEqual(new Set(['Chapter 1', 'Chapter 2', 'Chapter 3']))
@@ -66,9 +96,9 @@ describe('gathering changes', () => {
   it('gives a folder that takes long to look through more time between two looks', async () => {
     let told = 0
     const changes = new Changes(() => { told++ }, { quietMs: 20, mostMs: 40, lookTook: () => 30 })
-    for (let count = 0; count < 5; count++) { changes.add('rename', 'Chapter 1.cbz'); await wait(20) }
+    for (let count = 0; count < 5; count++) { changes.add('rename', 'Chapter 1.cbz'); await pass(20) }
     expect(told).toBe(0)
-    await wait(400)
+    await pass(400)
     expect(told).toBe(1)
     changes.stop()
   })
@@ -76,10 +106,10 @@ describe('gathering changes', () => {
     const told: string[][] = []
     const changes = new Changes((parts) => told.push(parts), { quietMs: 20, mostMs: 40 })
     changes.add('change', 'Chapter 4\\005.png')
-    await wait(60)
+    await pass(60)
     changes.add('rename', 'Chapter 5.cbz')
     changes.stop()
-    await wait(60)
+    await pass(60)
     expect(told).toEqual([])
   })
 })
@@ -96,7 +126,8 @@ describe.skipIf(process.platform !== 'win32')('a watch that looks inside', () =>
       put('inside', 'Volume 2', 'Chapter 4.cbz')
       await wait(400)
       expect(told.flat()).toContain('Volume 2\\Chapter 4.cbz')
-      rmSync(join(base, 'inside'), { recursive: true, force: true })
+      // Not with rmSync: in Node 24 it leaves the name of a watched folder where it was.
+      await fsp.rm(join(base, 'inside'), { recursive: true, force: true })
       await wait(400)
       expect(gone).toBe(1)
     } finally {

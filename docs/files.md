@@ -1,6 +1,6 @@
 # Files: comics, books, and how they are found
 
-Everything here only reads. The folders of manga and books are never written to.
+Everything here only reads. The folders of manga and books are never written to. How a file opens from the Explorer stands in [opening-files.md](opening-files.md).
 
 ## What can be opened
 | Kind | Files | How |
@@ -17,6 +17,8 @@ Everything here only reads. The folders of manga and books are never written to.
 - `tar.exe` leaves out pages with Arabic or Japanese names and crashes on them. So `archives/rar.ts` reads the headers itself and gives it a
   copy with numbers for names. It only turns one open file into another (never a path from the archive, no shell), with a limit for size and time.
 - Refused in words: passwords, one part of a set, a RAR 4 packed as one block (Windows cannot), PPMd and BZip2 in 7z, more than 4 GB or 5,000 pages.
+- A PDF says at its end where everything in it lies. One of more than 64 MB without that end is called incomplete at once (`renderer/src/pdf/large-pdf.ts`): pdf.js would go through the whole
+  file, 40 seconds for 200 MB, and with a larger one the window runs out of memory. More than 8 GB is too large.
 - Said and not left out: an archive that holds archives has to be unpacked first, and a folder with nothing but TIFF, HEIC or PSD pictures is named among the files that could not be read (`OTHER_PICTURE`).
   Enlarging takes JPG, PNG and WebP; the other pages go into the enlarged copy as they are.
 - **PDFs of scanners** hold JPEG 2000, JBIG2 or fax pictures, and some PDFs only name their Japanese font. For both pdf.js has files that it asks for by name; `electron.vite.config.mts` lays them into `out/renderer/pdfjs`
@@ -51,6 +53,9 @@ Chapters at the top, in volume or season folders, a colour edition in a folder o
 
 **Who made a chapter is no title** (`shared/chapter-groups.ts`). Mihon and its like write the group in front: "TCB Scans_Chapter 1098", "Opscans_Chapter 1101". Alone that looks like "Naruto_Chapter 12"; in a folder that is called like a
 work those in front are groups, where anything can lie they are works. Whoever wants the titles of the files in a folder calls `readNamesIn` with its name.
+
+**What a work is called** (`main/add-files.ts`). Chapters that lie loose go by the title in their names, folders of pictures ("Berserk - Chapter 5") as well as files; a folder without a chapter in its name ("Look Back") is a work.
+A folder that is a work gives it its name, but "Downloads" or "مانهوا مترجمة" say nothing: there the title that all chapters share counts. Chosen again, such a folder adds to its works what came since.
 
 is only its own chapters when it is looked at again; the other works in its folder are never taken in.
 

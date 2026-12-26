@@ -2,30 +2,32 @@
  * One search over every site: the work that fits best stands large, with every site that has it and the chapters each of them
  * has, and the others in strips below. Nothing changes its place once most sites have answered (found-order.ts).
  */
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { apart } from '../../../shared/apart'
 import type { SourceInfo } from '../../../shared/sources'
 import type { AllSitesSearch } from '../state/all-sites'
 import type { FoundWork } from '../state/all-sites-merge'
 import { scrollBehavior } from '../state/motion'
-import { listedOf, useNav } from '../state/nav'
+import { useNav } from '../state/nav'
+import { useNetworkReturn } from '../state/network'
 import { webImageSrc } from '../state/sources'
 import { LeanStrip } from '../strips/LeanStrip'
-import { slipOf } from '../strips/strip-picture'
-import { GAP, highOf, perRow, wallRows, type Room, type StripWork } from '../strips/strip-rows'
+import { wallRows, type StripWork } from '../strips/strip-rows'
 import { useRoom } from '../strips/useRoom'
 import { BestWork } from './BestWork'
 import { SpreadBones } from './FoundSpread'
 import { spreadOf } from './found-spread'
+import { listedOf } from './listed'
 import { shortName, silentNames } from './names'
 import type { Reading, useReading } from './reading'
+import { chapterNo } from './strip-of'
 
 interface Props {
   found: AllSitesSearch
   sources: SourceInfo[]
   reading: ReturnType<typeof useReading>
   onClear(): void
-  /** Stands under a search that found nothing. */
+  /** Stands under a search that found nothing, unless nobody answered: then it could not be opened either. */
   meanwhile?: ReactNode
 }
 
@@ -37,17 +39,15 @@ const readingOf = (work: FoundWork, reading: Props['reading']): Reading | undefi
 
 /** What the page keeps free at its right edge (--out in styles/found.css). */
 const endOf = (window: number): number => Math.min(44, Math.max(20, window * 0.03))
-/** The room of a row with so few strips that they would grow wider than the others. */
-function roomFor(count: number, room: Room): Room {
-  const slip = slipOf(highOf('low', room.high)) + 2, per = perRow(room)
-  return count >= per ? room : { ...room, wide: slip + count * (room.wide - slip + GAP) / per - GAP }
-}
-/** The newest chapter as its site says it, where that ends with a number: "41", "Chapter 41". */
-const numberIn = (latest: string | null): string | null => /(?:^|[\s#.])(\d+(?:\.\d+)?)\s*$/.exec(latest ?? '')?.[1] ?? null
+/** Where the chosen work stood, the one that was large stands now: for so long the second half of a double click does not bring it back. */
+const TWICE_MS = 500
+
+/** Without a connection, or where every site keeps silent. */
+const isUnheard = ({ failed, asked }: AllSitesSearch): boolean => asked > 0 && failed.length >= asked
 
 /** Nothing to show. Is there no such work, or did nobody answer? */
 function NothingFound({ found, onClear }: Pick<Props, 'found' | 'onClear'>) {
-  const { failed, asked } = found, nobody = failed.length >= asked
+  const { failed } = found, nobody = isUnheard(found)
   return (
     <div className="found-nothing" role={failed.length ? 'alert' : undefined} data-testid="found-nothing">
       <p>{nobody ? 'Without a connection, what you have read or saved before still opens.' : 'Try its Japanese or English name, or a part of it.'}</p>
@@ -68,25 +68,28 @@ export function FoundWorks({ found, sources, reading, onClear, meanwhile }: Prop
   const { turn, best, others, still, waiting, choose } = found
   const [box, room] = useRoom<HTMLDivElement>()
   const end = endOf(window.innerWidth), names = useMemo(() => (best ? namesOf(best) : []), [best])
+  useNetworkReturn(!waiting.length && found.failed.length > 0, found.again)
 
   const rows = useMemo(() => {
     const strips = others.map((work): StripWork => {
       const mine = readingOf(work, reading), [first, ...rest] = work.places
       const where = `${apart(shortName(sources.find(({ id }) => id === first.sourceId)?.name ?? ''))}${rest.length ? ` +${rest.length}` : ''}`
       return {
-        key: `found-${work.key}`, name: work.title, cover: work.thumbnail && webImageSrc(work.thumbnail, 480), number: numberIn(first.latestChapter),
+        key: `found-${work.key}`, name: work.title, cover: work.thumbnail && webImageSrc(work.thumbnail, 480), number: chapterNo(first.latestChapter),
         lines: [...(mine ? [{ text: mine.chapter.label, mark: 'here' as const }] : []), { text: work.novel ? `Novel, ${where}` : where }]
       }
     })
-    return wallRows([{ key: 'also', known: strips, leads: false }], room, { more: waiting.length > 0 }).map((row) => ({ ...row, room: roomFor(row.slots.length, room) }))
+    return wallRows([{ key: 'also', known: strips, leads: false, fills: 'gap' }], room, { more: waiting.length > 0 })
   }, [others, reading, sources, room, waiting.length])
 
   /** A work on one site opens there; one on several is brought up large, to choose the site. */
-  const [chosen, setChosen] = useState<string | null>(null)
+  const [chosen, setChosen] = useState<string | null>(null), since = useRef(-Infinity)
   const open = ({ key }: StripWork): void => {
     const work = others.find((one) => `found-${one.key}` === key)
-    if (work?.places.length === 1) return navigate({ name: 'source-manga', sourceId: work.places[0].sourceId, url: work.places[0].url, listed: listedOf(work.places[0]) })
+    if (performance.now() - since.current < TWICE_MS) return
+    if (work?.places.length === 1) return navigate({ name: 'source-manga', sourceId: work.places[0].sourceId, url: work.places[0].url, listed: listedOf(work) })
     if (!work) return
+    since.current = performance.now()
     choose(work.key)
     setChosen(work.key)
     window.scrollTo({ top: 0, behavior: scrollBehavior() })
@@ -105,10 +108,10 @@ export function FoundWorks({ found, sources, reading, onClear, meanwhile }: Prop
       {rows.length > 0 && still && (best || done) && (
         <section className="found-also" aria-labelledby="found-also-title">
           <h3 id="found-also-title">{best ? 'Also found' : 'The sites offered these'}</h3>
-          {rows.map(({ key, slots, room: wide }) => <LeanStrip key={key} slots={slots} room={wide} even onOpen={open} />)}
+          {rows.map(({ key, slots }, at) => <LeanStrip key={key} slots={slots} room={room} later={at > 1} even onOpen={open} />)}
         </section>
       )}
-      {!best && done && !rows.length && meanwhile}
+      {!best && done && !rows.length && !isUnheard(found) && meanwhile}
     </div>
   )
 }

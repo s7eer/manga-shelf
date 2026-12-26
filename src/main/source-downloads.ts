@@ -23,6 +23,7 @@ import { readChapterName } from '../shared/chapter-name'
 import { safeFolderName } from '../shared/folder-name'
 import { formatNumber, isPageName, parseDownloadChapterName } from '../shared/scan-rules'
 import { textHash } from '../shared/text-hash'
+import { movedUrl } from '../shared/site-moves'
 import type { LookupErrorCode } from '../shared/online'
 import { drives, makeFolder } from './drives'
 import { flushFolder, isBlankFile, renamePatiently, writeFlushed } from './flushed'
@@ -61,6 +62,8 @@ export interface StoredSourceDownloadJob extends SourceDownloadJobState {
   part?: string
   /** What version 1.9.3 left behind when this download failed or was interrupted. */
   half?: HalfChapter
+  /** It failed because its site was gone or turned the app away, not because of the chapter. */
+  siteTrouble?: true
 }
 
 /** A chapter that version 1.9.3 began to write into its own folder: how many pages it says it saved, and when it was at work. */
@@ -151,7 +154,7 @@ const codeOf = (error: unknown): LookupErrorCode | undefined => (error instanceo
 const waitOf = (error: unknown): WaitsFor | null => (error instanceof NoPageError ? 'pictures' : waitsFor(codeOf(error)))
 
 /** The site is closed to the app, its pictures do not come, or the drive takes nothing: the next chapter would fare no better. */
-const nextWouldFail = (error: unknown): boolean => isFolderTrouble(error) || ['offline', 'timeout', 'rate-limited', 'human-check', 'server', 'no-site', 'moved', 'down', 'refused'].includes(codeOf(error) ?? '')
+const nextWouldFail = (error: unknown): boolean => isFolderTrouble(error) || ['offline', 'timeout', 'rate-limited', 'human-check', 'server', 'no-site', 'moved', 'down', 'refused', 'closed'].includes(codeOf(error) ?? '')
 
 /* ------------------------------------------------------------------ */
 /* Pure helpers (unit-tested)                                         */
@@ -215,6 +218,7 @@ export function downloadProblem(error: unknown): string {
       case 'moved': return 'The site has another address now. Give it the new one in Sites.'
       case 'down': return 'The site is down or being repaired. Try again later.'
       case 'refused': return 'The site does not let Manga Shelf have this chapter.'
+      case 'closed': return 'The site has closed.'
       default: return 'The site had a problem answering.'
     }
   }
@@ -285,6 +289,7 @@ export function normalizeDownloadJobs(raw: unknown): StoredSourceDownloadJob[] {
       error: typeof item.error === 'string' ? item.error : null,
       ...(status === 'done' && (num('more') ?? 0) > 0 ? { more: Math.round(num('more')!) } : {}),
       ...(status === 'error' && item.folderTrouble === true ? { folderTrouble: true as const } : {}),
+      ...(status === 'error' && item.siteTrouble === true ? { siteTrouble: true as const } : {}),
       status,
       createdAt: num('createdAt') ?? now,
       updatedAt: num('updatedAt') ?? now
@@ -515,6 +520,7 @@ export class SourceDownloadManager {
     job.status = 'queued'
     job.error = null
     delete job.folderTrouble
+    delete job.siteTrouble
     job.updatedAt = Date.now()
   }
 
@@ -538,6 +544,26 @@ export class SourceDownloadManager {
     this.broadcastNow()
   }
 
+  /**
+   * The site has another address now: its downloads go along, also the one that runs. Nobody waits any more for an answer from the
+   * old one, and what failed because of it is tried again.
+   */
+  move(sourceId: SourceId, baseUrl: string, former?: readonly string[]): void {
+    let isChanged = false
+    for (const job of this.jobs) {
+      const chapterUrl = movedUrl(job.chapterUrl, baseUrl, former)
+      if (job.sourceId !== sourceId || chapterUrl === job.chapterUrl) continue
+      job.chapterUrl = chapterUrl
+      if (job.workUrl) job.workUrl = movedUrl(job.workUrl, baseUrl, former)
+      if (job.siteTrouble) this.again(job)
+      isChanged = true
+    }
+    if (!isChanged) return
+    this.troubles.delete(sourceId)
+    this.rests.end(sourceId)
+    this.changed()
+  }
+
   /** Try failed downloads again; the pages that arrived are kept. Answers how many wait now. */
   retry(ids: readonly string[]): number {
     const wanted = new Set(ids)
@@ -555,15 +581,17 @@ export class SourceDownloadManager {
   /**
    * A site that refuses, or whose pictures do not come, is not asked for a hundred
    * more chapters, and neither is one whose chapters cannot be written: those say
-   * so, and are there to be tried again.
+   * so, and are there to be tried again. `drive`: what is wrong with the folder. The newest chapters stand at the top of
+   * the list, and the ones that were tried far below them.
    */
-  private leaveAlone(sourceId: SourceId, folderTrouble: boolean): void {
+  private leaveAlone(sourceId: SourceId, drive: string | null): void {
     this.troubles.delete(sourceId)
     for (const job of this.jobs) {
       if (job.sourceId !== sourceId || job.status !== 'queued') continue
       job.status = 'error'
-      job.error = `Not tried: the ${PATIENCE} chapters before it failed too.`
-      if (folderTrouble) job.folderTrouble = true
+      job.error = drive ? `Not tried. ${drive}` : `Not tried: the ${PATIENCE} chapters before it failed too.`
+      if (drive) job.folderTrouble = true
+      else job.siteTrouble = true
       job.updatedAt = Date.now()
     }
   }
@@ -668,9 +696,10 @@ export class SourceDownloadManager {
         job.status = 'error'
         job.error = downloadProblem(error)
         if (isFolderTrouble(error)) job.folderTrouble = true
+        else if (nextWouldFail(error)) job.siteTrouble = true
         const failed = !pages?.own && nextWouldFail(error) ? (this.troubles.get(job.sourceId) ?? 0) + 1 : 0
         this.troubles.set(job.sourceId, failed)
-        if (failed >= PATIENCE) this.leaveAlone(job.sourceId, isFolderTrouble(error))
+        if (failed >= PATIENCE) this.leaveAlone(job.sourceId, isFolderTrouble(error) ? job.error : null)
       }
     } finally {
       job.updatedAt = Date.now()

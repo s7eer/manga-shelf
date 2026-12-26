@@ -76,7 +76,7 @@ export function useWorkPlaces(sources: readonly SourceInfo[], wanted: PlacesWant
   const own = useMemo(() => (work ? placeOf(work, sources.find((source) => source.id === sourceId) ?? null, Date.now()) : null), [work, sources, sourceId])
   useEffect(() => { if (own && isAnswer) notePlaces(own.url, { places: [own], without: {} }) }, [own, isAnswer])
 
-  const fit = useMemo(() => sources.filter((source) => source.hasSearch && (gone || source.id !== sourceId) && (novel ? hasNovels(source) : !source.novels)), [sources, gone, sourceId, novel])
+  const fit = useMemo(() => sources.filter((source) => source.hasSearch && !source.closed && (gone || source.id !== sourceId) && (novel ? hasNovels(source) : !source.novels)), [sources, gone, sourceId, novel])
   const ask = useCallback(async (sites: readonly SourceInfo[], stale: readonly KnownPlace[], name?: string): Promise<void> => {
     const id = ++run.current, isLeft = (): boolean => run.current !== id, turn = inTurn(isLeft), { title, names, language, before } = latest.current
     // What the sites that are not asked now said before still counts.

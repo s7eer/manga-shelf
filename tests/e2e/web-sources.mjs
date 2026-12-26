@@ -23,6 +23,7 @@ const { app, page } = await launchApp({
   fresh: true,
   userData: USER_DATA,
   env: {
+    MANGA_SHELF_FLAGS: '', // It asks the real site.
     MANGA_SHELF_PICK_WEB_DOWNLOAD: DOWNLOADS,
     // A stand-in for the GPU tool: the enhance pipeline runs without a graphics card.
     MANGA_SHELF_FAKE_UPSCALER: resolve(ROOT, 'tests/fixtures/fake-upscaler.mjs'),
@@ -192,6 +193,7 @@ await app.close()
 const again = await launchApp({
   userData: USER_DATA,
   env: {
+    MANGA_SHELF_FLAGS: '', // It asks the real site.
     MANGA_SHELF_PICK_WEB_DOWNLOAD: DOWNLOADS,
     MANGA_SHELF_FAKE_UPSCALER: resolve(ROOT, 'tests/fixtures/fake-upscaler.mjs'),
     MANGA_SHELF_FAKE_UPSCALER_MODELS: MODELS

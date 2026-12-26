@@ -305,7 +305,8 @@ try {
   await look('sites-news')
   await row.locator('.lean-no').click()
   await inText()
-  ok(/باب 2(?!\d)/.test(await words('#novel-title')), `and a press goes on where the reader is, not at the new ones (${await words('#novel-title')})`)
+  // The look back into chapter 2 was only a look: the place is in chapter 3.
+  ok(/باب 3(?!\d)/.test(await words('#novel-title')), `and a press goes on where the reader is, not at the new ones (${await words('#novel-title')})`)
 
   /* ---------- 4. a manhwa from files, and one from a site ---------- */
   await addFolder(TOWER, 'Iron Tower')

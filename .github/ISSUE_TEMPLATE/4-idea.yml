@@ -1,0 +1,17 @@
+name: An idea / فكرة
+description: Something the app should be able to do. / شيء تتمنى أن يفعله التطبيق.
+labels: [idea]
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: What do you want to do? / ماذا تريد أن تفعل؟
+      description: Tell the need, not only the button. / اذكر حاجتك، لا شكل الزر فقط.
+      placeholder: When I read on the train I would like to ...
+    validations:
+      required: true
+  - type: textarea
+    id: today
+    attributes:
+      label: How do you do it today? / كيف تفعله اليوم؟
+      description: In this app, in another one, or not at all. / في هذا التطبيق، أو في غيره، أو لا تستطيع.

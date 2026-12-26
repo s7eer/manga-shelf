@@ -6,7 +6,7 @@ import { createServer } from 'node:http'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { drawPng } from './fixtures.mjs'
-import { launchApp, ROOT } from './harness.mjs'
+import { launchApp, READY_SITES, ROOT } from './harness.mjs'
 
 const ok = (value, label) => { console.log(`${value ? 'PASS' : 'FAIL'}  ${label}`); if (!value) process.exitCode = 1 }
 const nap = (ms) => new Promise((done) => setTimeout(done, ms))
@@ -50,6 +50,7 @@ SITES[12].hangs = true
 SITES[13].refuses = true
 const idOf = (site) => `custom:s${site.number}-fake-site.com`
 writeFileSync(resolve(USER_DATA, 'sites.json'), JSON.stringify({
+  version: 1, hidden: READY_SITES,
   sites: SITES.map((site) => ({ id: idOf(site), name: `Site ${site.number}`, baseUrl: `https://s${site.number}-fake-site.com`, language: site.language, recipe: { render: [], works: `w${site.number}/*`, list: `/l${site.number}?page={n}`, search: null } }))
 }))
 // Somebody follows a work that is left out otherwise.

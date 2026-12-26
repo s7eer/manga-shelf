@@ -58,7 +58,7 @@ Settings follow the same rule, choice by choice: only what differs from the firs
 
 **Folders** (`places.ts` are the rules, `find-places.ts` looks). Without a question: the same path, another drive letter, the folder of the new
 Windows user, beside works that are here. For the rest the person shows one folder, and every work is looked for in it. A folder
-is known by its name **and** the chapters in it, never by one of them alone.
+is known by its name **and** the chapters in it, never by one of them alone. One that is only called "Manga" or "Volume 2" is known by files that say their work ("One Punch Man 12.cbz").
 What is not found stands on the shelf as "Folder not found" and waits for its drive, or for somebody to show its folder. Whoever copies
 the manga later restores the same file once more: a work that is here, and whose folder is not, gets the one that is found then, and
 so do the download folders and the auto-import folder.

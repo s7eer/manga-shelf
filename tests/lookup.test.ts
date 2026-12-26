@@ -125,6 +125,8 @@ describe('online lookup with recorded responses', () => {
     expect(await lookup(html).searchComicVine(KEY, 'x')).toMatchObject({ ok: false, error: 'server' })
     expect(classifyError(new Error('net::ERR_INTERNET_DISCONNECTED'))).toBe('offline')
     expect(classifyError(new Error('net::ERR_TIMED_OUT'))).toBe('timeout')
+    // The certificate of the site ran out, or the clock of this PC stands wrong: what waits for the site goes on later.
+    expect(classifyError(new Error('net::ERR_CERT_DATE_INVALID'))).toBe('down')
   })
 
   it('recognises image bytes', () => {

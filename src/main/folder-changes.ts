@@ -1,3 +1,4 @@
+import type { Stats } from 'node:fs'
 import { BOOK_FILE, chapterKindOfFile, isNeverChapter, isPageName } from '../shared/scan-rules'
 import { SKIPPED_FOLDER } from './chapter-folder'
 
@@ -31,16 +32,17 @@ export interface ChangesOptions {
 
 /** Gathers what a watch tells of a folder: a chapter is written in many pieces, and three hundred of them take minutes. */
 export class Changes {
-  private readonly parts = new Set<string>()
+  private readonly parts = new Map<string, FolderEvent>()
   private timer: NodeJS.Timeout | undefined
   private first = 0
 
-  constructor(private readonly tell: (parts: string[]) => void, private readonly options: ChangesOptions = {}) {}
+  /** `touched`: those of the parts that nobody added, renamed or took away. Windows says no more of them, also when they were only read. */
+  constructor(private readonly tell: (parts: string[], touched: string[]) => void, private readonly options: ChangesOptions = {}) {}
 
   add(event: FolderEvent, name: string | null): void {
     const part = changedPart(event, name)
     if (part === null) return
-    this.parts.add(part)
+    if (event === 'rename' || !this.parts.has(part)) this.parts.set(part, event)
     const { quietMs = 1500, mostMs = 8000, lookTook } = this.options
     const took = lookTook?.() ?? 0
     if (this.timer) clearTimeout(this.timer)
@@ -49,7 +51,7 @@ export class Changes {
     this.timer = setTimeout(() => {
       const parts = [...this.parts]
       this.stop()
-      this.tell(parts)
+      this.tell(parts.map(([part]) => part), parts.flatMap(([part, event]) => (event === 'change' ? part || [] : [])))
     }, Math.max(0, Math.min(Math.max(quietMs, took * 10), latest)))
   }
 
@@ -59,3 +61,12 @@ export class Changes {
     this.parts.clear()
   }
 }
+
+/** A file that was written so shortly before it was read counts as changed. */
+const READ_AFTER_MS = 60_000
+/**
+ * Windows notes when a file was read last, and tells of that as of any change. Nothing in it is another one then. On a drive that
+ * does not say when a file itself was changed, this cannot be told.
+ */
+export const isOnlyRead = ({ atimeMs, mtimeMs, ctimeMs }: Pick<Stats, 'atimeMs' | 'mtimeMs' | 'ctimeMs'>, readAfterMs = READ_AFTER_MS): boolean =>
+  ctimeMs > 0 && atimeMs - Math.max(mtimeMs, ctimeMs) > readAfterMs

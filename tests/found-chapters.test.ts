@@ -45,6 +45,12 @@ describe('what a site has of a work', () => {
     // AniList counts the prologue of a work whose last chapter is 78 everywhere.
     expect(lastOf(stocks, 79)).toBe(78)
   })
+  it('AniList counts the extras of a finished work as well: where two sites end at the same chapter, that is the last one', () => {
+    const last = (known: number, ...ends: number[]): number => lastOf(ends.map((end) => stockOf(newestFirst(from(1, end)))), known)
+    expect([last(224, 220, 220, 25), last(705, 686, 686), last(116, 108, 108)]).toEqual([220, 686, 108])
+    // Two that stopped long ago say nothing about the end, nor does one alone.
+    expect([last(327, 78, 78), last(224, 220, 190), last(24, 20, 20)]).toEqual([327, 224, 24])
+  })
   it('is not called all until two sites agree on the last chapter, or every site has answered', () => {
     const guess = (...reach: number[]): boolean => isGuess(reach.map((last) => stockOf(from(1, last))), true, null)
     expect([guess(78), guess(78, 26), guess(78, 26, 327), guess(78, 26, 327, 326)]).toEqual([true, true, true, false])

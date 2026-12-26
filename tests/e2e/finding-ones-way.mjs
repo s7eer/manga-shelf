@@ -319,7 +319,7 @@ part('new', async () => {
   await nap(600)
   for (const chapter of [57, 55]) { await fromList(page, chapter); await on(page, chapter, '1,2'); ok(await button(page) === null && await place() === `${chapter}/2`, `looking for one's chapter in a new work leaves nothing behind (${await place()})`) }
   await readOn(page, 6)
-  ok(file().progress.fresh.glance === undefined, 'once it was read there, that is the place')
+  ok(await until(() => file().progress.fresh.glance === undefined), 'once it was read there, that is the place')
   await fromList(page, 3)
   await on(page, 3, '1,2')
   ok(await place() === '55/14' && await button(page) === 'Back to chapter 55, page 14', `and it is kept from then on (${await button(page)})`)

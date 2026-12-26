@@ -12,7 +12,11 @@ import { isGenre, isState } from './about-work'
 import { byTag, firstBelow, firstText, parseHtml, type HtmlElement } from './html-tree'
 import { CHAPTER_WORD, chapterNumber, decoded, isClosed, linkPattern, resolveUrl } from './structure'
 
-export type CardSays = Pick<SourceMangaSummary, 'kind' | 'genres' | 'adult' | 'latestAt' | 'latestBy' | 'sold'> & { latestChapter?: string }
+export type CardSays = Pick<SourceMangaSummary, 'kind' | 'genres' | 'adult' | 'latestAt' | 'latestBy' | 'sold'> & {
+  latestChapter?: string
+  /** How often it was read. */
+  views?: number
+}
 
 export interface SiteClock {
   now: number
@@ -92,6 +96,7 @@ const KIND_ALONE = /^(?:(?:type|manga|manhwa|manhua|webtoon|light|web|novel|japa
 
 /** "Manga" on a card is worth little: many sites write it on everything. One that names Japan means it. */
 function kindOnBadge(words: string): WorkKind | null {
+  if (/^كوميك$/.test(words)) return 'comic'
   if (words.length > LONGEST_BADGE || !KIND_ALONE.test(words)) return null
   if (kindFromWords(words) === 'novel') return 'novel'
   const kind = comicKindIn(words)
@@ -117,6 +122,15 @@ const ADULT = /^(?:\+\s?18|18\s?\+|adults?(?: only| content)?|nsfw|للكبار(
 const isAdultMark = (element: HtmlElement): boolean => {
   const name = element.attrs.class ?? ''
   return (/badge/i.test(name) && /(?:^|\s)adult(?=\s|$)/i.test(name)) || ADULT.test(firstText(element, LONGEST_BADGE))
+}
+
+/** "301,334" or "1.2M" beside the picture of an eye. */
+function viewsOn(card: HtmlElement): number | null {
+  const eye = within(card).find((element) => /(?:^|\s)(?:fa-eye|bi-eye)(?=\s|$)/.test(element.attrs.class ?? ''))
+  const [, digits, unit] = /^\D{0,8}(\d[\d,.]*)\s*([km]?)/i.exec(eye?.parent ? firstText(eye.parent, 40) : '') ?? []
+  if (!digits) return null
+  const views = unit ? Number(digits.replace(',', '.')) * (/k/i.test(unit) ? 1e3 : 1e6) : Number(digits.replace(/[,.]/g, ''))
+  return Number.isFinite(views) ? views : null
 }
 
 interface Row { link: HtmlElement; address: string; number: number | null; words: string }
@@ -157,10 +171,14 @@ function timesIn(box: HtmlElement, { now, zone }: SiteClock): ReturnType<typeof 
   return null
 }
 
-/** The newest chapter of a card that can be read, and its time: in the row itself, or right beside it. */
+/**
+ * The newest chapter of a card that can be read, and its time: in the row itself, or right beside it. Where every row is still
+ * sold, no chapter is named, and the time of the oldest of them stands: what can be read is older than that.
+ */
 function newestOn(card: HtmlElement, work: URL, pageUrl: string, clock: SiteClock): Pick<CardSays, 'latestChapter' | 'latestAt' | 'latestBy'> {
   const rows = rowsOf(card, work, pageUrl)
-  const newest = rows.filter((row) => !isSold(row, card, rows)).reduce<Row | null>((best, row) => (!best || (row.number ?? -1) > (best.number ?? -1) ? row : best), null)
+  const open = rows.filter((row) => !isSold(row, card, rows))
+  const newest = open.length ? open.reduce((best, row) => ((row.number ?? -1) > (best.number ?? -1) ? row : best)) : rows.reduce<Row | null>((least, row) => (!least || (row.number ?? Infinity) < (least.number ?? Infinity) ? row : least), null)
   if (!newest) return {}
   const others = new Set(rows.filter((row) => row.address !== newest.address).map((row) => row.link))
   const same = rows.filter((row) => row.address === newest.address).map((row) => row.link)
@@ -173,7 +191,7 @@ function newestOn(card: HtmlElement, work: URL, pageUrl: string, clock: SiteCloc
     }
     if (times) break
   }
-  const name = newest.number !== null ? `Chapter ${newest.number}` : newest.words.length <= 60 ? newest.words : ''
+  const name = !open.length ? '' : newest.number !== null ? `Chapter ${newest.number}` : newest.words.length <= 60 ? newest.words : ''
   // A chapter that was sold can have opened since, and its time stays what it was.
   const sold = firstBelow(card, isClosed) !== null
   return { ...(name ? { latestChapter: name } : {}), ...times, ...(times?.latestAt !== undefined && sold ? { latestBy: clock.now } : {}) }
@@ -186,8 +204,9 @@ function readCard(card: HtmlElement, work: URL, pageUrl: string, clock: SiteCloc
   const small = within(card).filter((element) => !inGenres.has(element) && !/^h[1-6]$/.test(element.tag) && isSmall(element))
   // "type Manhwa": MangaThemesia draws a flag and leaves the words to the name of the class.
   const kind = small.map((element) => kindOnBadge(firstText(element, LONGEST_BADGE + 1)) ?? kindOnBadge(/(?:^|\s)type\s+(\p{L}+)(?=\s|$)/iu.exec(element.attrs.class ?? '')?.[1] ?? '')).find(Boolean) ?? comicKindIn(genres.join(', '))
+  const views = viewsOn(card)
   return {
-    ...(kind ? { kind } : {}), ...(genres.length ? { genres } : {}), ...(small.some(isAdultMark) ? { adult: true as const } : {}),
+    ...(kind ? { kind } : {}), ...(genres.length ? { genres } : {}), ...(small.some(isAdultMark) ? { adult: true as const } : {}), ...(views !== null ? { views } : {}),
     ...newestOn(card, work, pageUrl, clock), ...(firstBelow(card, isClosed) ? { sold: true as const } : {})
   }
 }

@@ -10,6 +10,7 @@ import { copyFlushed, writeFlushed } from '../flushed'
 import type { TextEngine } from '../translate-engine'
 import type { KnownPlaces } from '../translation-places'
 import { namesIn, readTeller, type Teller, type WorkNames } from '../work-names'
+import { fileOrEarlier } from '../earlier-file'
 import { cleanArabic } from './clean'
 import { novelText, type NovelQuestion } from './prompt'
 import { NovelStream } from './stream'
@@ -26,6 +27,8 @@ export interface NovelTranslatorOptions {
   engines: Record<TranslatorId, TextEngine>
   /** The names book, the same one as for manga: a novel and its manga share their names. */
   names: WorkNames
+  /** What a chapter was called before its site moved. */
+  earlier?: (chapter: string) => string[]
   /** The person's choice, kept in the settings. Null until there is one. */
   choice: { get(): TranslatorId | null; set(id: TranslatorId): void }
   /** The person's own instructions for translations. */
@@ -87,12 +90,19 @@ export class NovelTranslator {
     for (const control of this.running) control.abort()
   }
 
+  /** Throws a chapter's translation away, and the names it brought. */
+  async forget(chapter: string, work: string): Promise<void> {
+    await fsp.rm(join(this.options.directory, novelFileName(chapter)), { force: true })
+    await this.options.places?.note(chapter, null).catch(() => {})
+    await this.options.names.drop(work, mark(chapter))
+  }
+
   async load(chapter: string): Promise<NovelTranslation | null> {
-    const read = (file: string): Promise<NovelTranslation | null> => fsp.readFile(join(this.options.directory, file), 'utf8').then((text) => readNovelTranslation(JSON.parse(text))).catch(() => null)
-    const own = await read(novelFileName(chapter))
+    const read = (file: string): Promise<NovelTranslation | null> => fsp.readFile(file, 'utf8').then((text) => readNovelTranslation(JSON.parse(text))).catch(() => null)
+    const own = await read(this.fileFor(chapter))
     if (own) return own
     const elsewhere = await this.options.places?.find(chapter).catch(() => null)
-    const found = elsewhere ? await read(elsewhere) : null
+    const found = elsewhere ? await read(join(this.options.directory, elsewhere)) : null
     // Kept under its new place as well: the next time it is found at once. The old file stays, for another novel can have files
     // of the same names, and only the paragraphs say which of the two it belongs to.
     if (found) await this.save(chapter, found).catch((error) => console.error('A translation could not be kept under its new place', error))
@@ -105,13 +115,13 @@ export class NovelTranslator {
     const text = JSON.stringify(checked)
     if (text.length > MAX_SAVED_BYTES) throw new Error('This translation is too large to save.')
     await fsp.mkdir(this.options.directory, { recursive: true })
-    await writeFlushed(join(this.options.directory, novelFileName(chapter)), text)
+    await writeFlushed(this.fileFor(chapter), text)
     await this.options.places?.note(chapter, novelFileName(chapter)).catch((error) => console.error('Where a translated chapter lies could not be noted', error))
   }
 
   /** The chapter is read under another name (novelRefKey) now. Its Arabic goes by the words of the text, so it only counts where they are the same. */
   async copy(from: string, to: string): Promise<void> {
-    await copyFlushed(join(this.options.directory, novelFileName(from)), join(this.options.directory, novelFileName(to)))
+    await copyFlushed(this.fileFor(from), this.fileFor(to))
   }
 
   /**
@@ -155,10 +165,15 @@ export class NovelTranslator {
   carryNames(from: unknown, to: unknown): Promise<void> {
     return this.options.names.carry(cleanLine(from) ?? '', cleanLine(to) ?? '')
   }
+
+  /** Where the Arabic of a chapter is kept: under its name, or the one it had before its site moved. */
+  private fileFor(chapter: string): string {
+    return fileOrEarlier([chapter, ...this.options.earlier?.(chapter) ?? []].map((name) => join(this.options.directory, novelFileName(name))))
+  }
 }
 
-/** File names and marks never hold a book's name or address themselves. */
-const mark = (chapter: string): string => createHash('sha256').update(JSON.stringify(['ar', chapter])).digest('hex').slice(0, 40)
+/** File names and marks never hold a book's name or address themselves. The names book notes this beside the names a chapter brought. */
+export const mark = (chapter: string): string => createHash('sha256').update(JSON.stringify(['ar', chapter])).digest('hex').slice(0, 40)
 /** What the translation of a chapter (novelRefKey) is called on the disk. */
 export const novelFileName = (chapter: string): string => `${mark(chapter)}.json`
 

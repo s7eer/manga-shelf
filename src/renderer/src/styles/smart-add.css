@@ -1,9 +1,12 @@
 /* Adding: what was found, several works at once, and the window that takes dropped files. */
 .add-choices { margin: var(--s4) 0; }
+/* What adds them stays in sight, however long the list and however low the window. */
+.add-foot { position: sticky; z-index: 1; inset-block-end: calc(-1 * var(--s5)); margin: 0 calc(-1 * var(--s5)) calc(-1 * var(--s5)); padding: var(--s3) var(--s5) var(--s5); background: var(--surface); }
 .add-found { display: flex; align-items: center; gap: var(--s3); min-width: 0; }
 .add-found .row-words { display: grid; gap: var(--s1); }
 .add-twin { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start; gap: var(--s2); margin: var(--s4) 0; overflow-wrap: anywhere; }
-.add-works { display: grid; gap: var(--s1); max-height: 45vh; min-width: 0; margin: var(--s4) 0; padding: 0; overflow: auto; border: 0; }
+/* In a low window the list gives way, so that only it is scrolled and not the dialog around it. */
+.add-works { display: grid; gap: var(--s1); max-height: clamp(130px, 100vh - 345px, 45vh); min-width: 0; margin: var(--s4) 0; padding: 0; overflow: auto; border: 0; }
 .add-works legend { padding: 0 0 var(--s2); }
 .add-skipped, .add-above { margin: var(--s4) 0; }
 /* On a line of its own: beside the button it touched it. */

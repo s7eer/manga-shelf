@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join, relative, resolve, sep } from 'node:path'
 import { installProtocol, registerScheme } from './protocol'
 import { LibraryStore, parseStoredLibrary, prepareLibraryForSave } from './library-store'
-import { dataFolderProblem } from './data-folder'
+import { dataFolderProblem, ownDataFolder } from './data-folder'
 import { cleanupStorage } from './fs-safe'
 import { isValidSettingsText, SettingsStore } from './settings-store'
 import { leastSize, placeAgain } from './window-place'
@@ -34,12 +34,13 @@ import { isOnlyInOtherLetters } from '../shared/names-online'
 import { lookupFailure, plausibleComicVineKey, type ComicVineStatus, type LookupResult, type OnlineSearch } from '../shared/online'
 import { ANILIST_GRAPHQL, ANILIST_MIN_INTERVAL_MS, anilistAuthorizeUrl, type AniListProgressInput, type AniListQuery, type AniListStatus } from '../shared/anilist'
 import { AniListClient, AniListService } from './anilist'
-import { createSourceConnectors } from './sources'
+import { createSourceConnector, createSourceConnectors } from './sources'
 import { SourceService } from './sources/service'
 import { MostReadFile } from './most-read'
 import { PageBrowser } from './sources/page-browser'
 import { SiteManager } from './sites'
 import { registerSiteIpc } from './site-ipc'
+import { SITE_LIST_ADDRESS, SiteListKeeper } from './site-list'
 import { SiteNetwork } from './site-network'
 import { SourceDownloadManager } from './source-downloads'
 import { registerLightMode } from './light-mode'
@@ -54,12 +55,14 @@ import { isSavedHere, withWorks } from './saved-works'
 import { SiteTexts } from './novel/site-texts'
 import { bringsSomething, StayAwake } from './stay-awake'
 import { registerDownloadIpc } from './source-download-ipc'
+import { withMovedSites, type SiteMove } from '../shared/site-moves'
 import { isPathInside, resolveUpscalerLocation, UpscalerEngine } from './upscaler'
 import { defaultOutputRoot } from './upscale-folders'
 import { UpscaleJobManager } from './upscale-jobs'
 import { EnhanceCache } from './enhance-cache'
 import { prepareCover } from './cover-image'
 import { OpenBookStore } from './open-book'
+import { openedFiles } from './opened/opened-files'
 import { registerPagePictures } from './page-picture'
 import { registerTranslation } from './translate-ipc'
 import { registerTextMenu, tellTextMenu } from './text-menu'
@@ -76,6 +79,7 @@ import { knownWorks } from './feed/known-works'
 import { FeedService } from './feed/service'
 import { FeedStore } from './feed/store'
 import { DEFAULT_TRANSLATE_PREFS } from '../shared/translate-prefs'
+import { TRANSLATION_ENDING } from '../shared/translation-ending'
 import { isScreen, screenClass, type ScreenHeight } from '../shared/upscale-size'
 import { EnhanceManager } from './enhance'
 import { describeError } from '../shared/errors'
@@ -97,8 +101,10 @@ import type {
   UpscalerModelChoice
 } from '../shared/types'
 
-// Test/dev hook: isolate user data (library.json, settings.json, thumbnails).
-if (process.env.MANGA_SHELF_USER_DATA) app.setPath('userData', resolve(process.env.MANGA_SHELF_USER_DATA))
+// The library, the settings and everything else that is kept. MANGA_SHELF_USER_DATA names another folder for it.
+const ownFolder = ownDataFolder({ isPackaged: app.isPackaged, root: app.getAppPath(), asked: process.env.MANGA_SHELF_USER_DATA })
+if (ownFolder) app.setPath('userData', ownFolder)
+if (ownFolder && !process.env.MANGA_SHELF_USER_DATA) console.log(`Manga Shelf from the source keeps its library in ${ownFolder}. The installed app has its own.`)
 
 const userDataPath = app.getPath('userData')
 const settings = new SettingsStore(userDataPath)
@@ -128,6 +134,9 @@ const externalLinksEnabled = process.env.MANGA_SHELF_OPEN_EXTERNAL !== 'off' || 
 /** Positive number from an environment variable, with a safe fallback. */
 /** Test hook (development builds only): a server on this computer answers as fake-site.com and second-fake-site.com. */
 const fakeSite = app.isPackaged ? undefined : process.env.MANGA_SHELF_FAKE_SITE || undefined
+
+/** Look-ups of works. No cookie is taken or sent: Wikipedia, for one, would know this PC again for a year. */
+const askWithoutCookies = (url: string, init: RequestInit): Promise<Response> => net.fetch(url, { ...init, cache: 'no-store', credentials: 'omit' })
 
 /** Requests of the web sources. MANGA_SHELF_SOURCES_OFF keeps offline suites and an offline launch off the network. */
 const siteNetwork = new SiteNetwork({ fakeSite, offline: process.env.MANGA_SHELF_SOURCES_OFF === '1', homeSites: () => siteManager?.homeSites() ?? [] })
@@ -170,6 +179,7 @@ let anilist: AniListService
 let anilistClient: AniListClient
 let sourceService: SourceService
 let siteManager: SiteManager
+let siteList: SiteListKeeper
 const pageBrowser = new PageBrowser(siteNetwork.guard.allows)
 let sourceDownloads: SourceDownloadManager
 /** Chapters downloaded from works on sites: which are on disk, and to which work they belong. */
@@ -384,7 +394,7 @@ const isAllowedFile = (path: string) => {
   // With the separator behind it: a folder of pictures that is a work itself is allowed as well as what lies in it.
   const full = rootKey(path)
   for (const root of allowedRoots) if (full.startsWith(root)) return true
-  return false
+  return opened.allows(path)
 }
 
 /** Folders of the auto-import folder that look like photos or papers. */
@@ -887,7 +897,7 @@ async function pickFiles(): Promise<string[]> {
   if (process.env.MANGA_SHELF_PICK_FILES) return process.env.MANGA_SHELF_PICK_FILES.split('|')
   const comics = { name: 'Comics', extensions: ['cbz', 'cbr', 'cb7', 'cbt', 'pdf', 'zip', 'rar', '7z', 'tar'] }
   const novels = { name: 'Novels', extensions: ['epub', 'txt'] }
-  const all = { name: 'Comics and novels', extensions: [...comics.extensions, ...novels.extensions] }
+  const all = { name: 'Comics and novels', extensions: [...comics.extensions, ...novels.extensions, TRANSLATION_ENDING.slice(1)] }
   const options: Electron.OpenDialogOptions = {
     title: 'Choose comics or books', properties: ['openFile', 'multiSelections'], filters: [all, comics, novels]
   }
@@ -1095,7 +1105,9 @@ function registerIpc({ updates, openRelease }: UpdateRuntime): void {
 
   ipcMain.handle('library:load', async () => {
     try {
-      const loaded = store.loadForWindow()
+      const found = store.loadForWindow()
+      // Also a copy from before a site moved: its works are at the address of today when the window sees them.
+      const loaded = { ...found, library: withMovedSites(found.library, siteManager.places()) }
       // First what is missing, then what is watched: a share that is gone is not asked again for every work on it.
       const missingSeries = await missingSeriesFor(loaded.library)
       trackRoots(loaded.library)
@@ -1708,7 +1720,7 @@ function registerSourceIpc(): void {
   })
 
   ipcMain.handle('sources:list', () => sourceService.list())
-  registerSiteIpc(ipcMain, () => siteManager, () => mainWindow?.webContents.send('sites:changed'))
+  registerSiteIpc(ipcMain, () => siteManager, () => mainWindow?.webContents.send('sites:changed'), () => siteList.list)
 
   /** On a site with comics and novels: its novels alone. */
   const kindAsked = (only: unknown): 'novel' | undefined => (only === 'novel' ? only : undefined)
@@ -1767,7 +1779,9 @@ function registerSourceIpc(): void {
   })
 }
 
-const hasInstanceLock = app.requestSingleInstanceLock()
+/** Files from the Explorer: they are read without being in the library. */
+const opened = openedFiles(app, userDataPath, () => mainWindow)
+const hasInstanceLock = app.requestSingleInstanceLock(opened.given)
 
 if (!hasInstanceLock) {
   // A second shortcut click belongs to the window that is already open. The lock also fails when nothing can be written at all.
@@ -1775,7 +1789,10 @@ if (!hasInstanceLock) {
   if (problem) dialog.showErrorBox('Manga Shelf cannot open', problem)
   app.quit()
 } else {
-  app.on('second-instance', () => focusMainWindow())
+  app.on('second-instance', (_event, _argv, _folder, given) => {
+    focusMainWindow()
+    opened.give(given)
+  })
 
   void app.whenReady().then(async () => {
     try {
@@ -1821,7 +1838,7 @@ if (!hasInstanceLock) {
             apiDelayMs: 0,
             imageDelayMs: 0
           }
-        : { fetch: (url, init) => net.fetch(url, { ...init, cache: 'no-store' }) }, covers)
+        : { fetch: (url, init) => askWithoutCookies(url, init) }, covers)
       // AniList: public metadata plus an optional progress sync. MANGA_SHELF_ANILIST_API
       // points the client at a local fake GraphQL server in the end-to-end test;
       // MANGA_SHELF_ANILIST_OFF keeps the existing offline suites off the network.
@@ -1829,7 +1846,7 @@ if (!hasInstanceLock) {
       anilistClient = new AniListClient({
         fetch: aniListOffline
           ? async () => { throw new TypeError('fetch failed', { cause: { code: 'ENOTFOUND' } }) }
-          : (url, init) => net.fetch(url, { ...init, cache: 'no-store' }),
+          : (url, init) => askWithoutCookies(url, init),
         endpoint: process.env.MANGA_SHELF_ANILIST_API || ANILIST_GRAPHQL,
         minIntervalMs: envNumber('MANGA_SHELF_ANILIST_MIN_INTERVAL_MS', ANILIST_MIN_INTERVAL_MS),
         backoffMs: envNumber('MANGA_SHELF_ANILIST_BACKOFF_MS', 3000),
@@ -1858,7 +1875,7 @@ if (!hasInstanceLock) {
         covers,
         prepareCover,
             ? async () => { throw new TypeError('fetch failed', { cause: { code: 'ENOTFOUND' } }) }
-            : (url, init) => net.fetch(url, { ...init, cache: 'no-store' }),
+            : (url, init) => askWithoutCookies(url, init),
         }),
       })
       // The calendar: reads nothing and asks for nothing until the window wants to know something.
@@ -1885,12 +1902,13 @@ if (!hasInstanceLock) {
         timeoutMs: envNumber('MANGA_SHELF_SOURCES_TIMEOUT_MS', 20_000)
       }
       savedChapters = new SavedChapters(userData)
-      siteTexts = new SiteTexts(join(userData, 'novel-texts'))
+      const earlier = (url: string): string[] => siteManager.earlier(url)
+      siteTexts = new SiteTexts(join(userData, 'novel-texts'), { earlier })
       sourceService = new SourceService({ connectors: createSourceConnectors({ ...siteOptions, lists: siteTexts }), saved: savedChapters, texts: siteTexts, mostRead: new MostReadFile(join(userData, 'most-read.json')), fetchArt: siteNetwork.fetch })
       const tell = (channel: string) => (news: unknown): void => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, news) }
       const sitePictures = registerWebPictures(ipcMain, {
         userData, service: sourceService, backoffMs: siteOptions.backoffMs,
-        tellSize: tell('sources:picture-size'), tellPages: tell('sources:pages-changed'), cleared: () => keepAhead?.forget()
+        tellSize: tell('sources:picture-size'), tellPages: tell('sources:pages-changed'), cleared: () => keepAhead?.forget(), earlier
       })
       // The next chapters of what is being read. MANGA_SHELF_METERED stands in for Windows in development builds.
       keepAhead = registerKeepAhead(ipcMain, {
@@ -1901,12 +1919,29 @@ if (!hasInstanceLock) {
         directory: userData, quietMs: envNumber('MANGA_SHELF_AHEAD_QUIET_MS', 5000), firstMs: envNumber('MANGA_SHELF_AHEAD_FIRST_MS', 20_000),
         gapMs: Math.min(250, siteOptions.minIntervalMs), restMs: Math.max(250, siteOptions.backoffMs * 10)
       })
+      const isPublicHost = fakeSite ? async () => true : (host: string) => siteNetwork.guard.allows(`https://${host}`)
+      // The list that says where the sites are. Suites give it an address of theirs.
+      siteList = new SiteListKeeper({
+        file: join(userData, 'site-list.json'), fetch: siteNetwork.fetch, isPublicHost,
+        address: (app.isPackaged ? undefined : process.env.MANGA_SHELF_SITE_LIST) ?? SITE_LIST_ADDRESS
+      })
+      siteList.onChange = () => tell('sites:list')(null)
+      sourceService.onAnswer = (trouble) => void siteList.look(trouble)
+      /** What the main process keeps of a site goes along when it moves; the window does the same with the library. */
+      const goAlong = ({ id, baseUrl, former }: Omit<SiteMove, 'former'> & { former?: string[] }): void => {
+        savedChapters.move(id, baseUrl, former)
+        sourceDownloads.move(id, baseUrl, former)
+        const changed = reminders.move(siteManager.places())
+        if (changed) tellWindow('calendar:reminders-changed', changed)
+      }
       siteManager = new SiteManager({
         file: join(userData, 'sites.json'),
         service: sourceService,
         connector: { ...siteOptions, maxRetries: 1, ...(process.env.MANGA_SHELF_SOURCES_OFF === '1' ? {} : { render: pageBrowser.render }) },
-        isPublicHost: fakeSite ? async () => true : (host) => siteNetwork.guard.allows(`https://${host}`),
-        moved: (id, baseUrl) => savedChapters.move(id, baseUrl),
+        builtIn: (id, at) => createSourceConnector(id, { ...siteOptions, lists: siteTexts, ...at }),
+        list: siteList.list,
+        isPublicHost,
+        moved: goAlong,
       })
       // The page of all sites: asks nothing until the window wants to show it.
       feed = new FeedService({
@@ -1944,6 +1979,9 @@ if (!hasInstanceLock) {
           }
         }
       })
+      savedChapters.today = siteManager.today
+      // A site can have moved while the app was closed, or with a new version of it.
+      for (const place of siteManager.places()) if (place.former.length) goAlong(place)
       const upscalerLocation = resolveUpscalerLocation({
         isPackaged: app.isPackaged,
         appPath: app.getAppPath(),
@@ -2046,6 +2084,8 @@ if (!hasInstanceLock) {
           set: (prefs) => { settings.setTranslatePrefs(prefs) }
         },
         choice: { get: () => settings.get().translator ?? null, set: (id) => { settings.setTranslator(id) } },
+        earlier: siteManager.earlier,
+        pagesHere: async (sourceId, chapterUrl) => await savedChapters.pages(chapterUrl) ?? sourceService.pagesHere(sourceId, chapterUrl),
         fakes: !app.isPackaged && (fakeAi.claude || fakeAi.chatgpt) ? fakeAi : undefined
       })
       stopTranslation = translation.stop
@@ -2092,6 +2132,7 @@ if (!hasInstanceLock) {
         }
       })
       registerIpc(updateRuntime)
+      opened.register(ipcMain)
       createWindow()
       updateRuntime.updates.start()
     } catch (error) {
@@ -2128,7 +2169,7 @@ if (!hasInstanceLock) {
     updateRuntime?.updates.stop()
     if (exitCode !== 0) return
     if (quitSettingsSaved && !pendingFinalSave && !quitWithoutSaving && updateRuntime?.updates.installOnQuit(restartOnQuit)) return
-    if (restartOnQuit) app.relaunch()
+    if (restartOnQuit) app.relaunch({ args: opened.words })
   })
 }
 

@@ -10,7 +10,10 @@ import { useWhereabouts } from '../reader/useWhereabouts'
 import { useAwayDrive } from '../library/away'
 import { readSet, useLibrary } from '../state/library'
 import { useNav, type Route } from '../state/nav'
+import { backLabelOf } from '../state/back-label'
+import { triedAgain, useEmptyReader } from '../state/site-moves'
 import { asksSomething } from '../translate/useTranslation'
+import { TranslationPlates } from '../translation-files/menu'
 import { novelArabic } from './arabic'
 import { placeOf } from './column'
 import { novelSections } from './contents'
@@ -86,6 +89,7 @@ export function NovelReader({ series, route, fullscreen, setFullscreen }: Props)
   const item = flow.items.find((entry) => entry.chapter.key === reading.key) ?? flow.items[0]
   const ending = useEnding(series, flow.items.find((entry) => !flow.beside(entry.chapter.key, 1))?.chapter.file ?? null)
   const drive = useAwayDrive(series, flow.items.some(({ error }) => !!error))
+  useEmptyReader(!!item?.error && flow.items.every(({ laid }) => !laid))
 
   /* ---------- Arabic ---------- */
   const arabic = useNovelArabic({ flow, item, series, work: series.title, n: reading.n, percent: reading.percent })
@@ -191,12 +195,15 @@ export function NovelReader({ series, route, fullscreen, setFullscreen }: Props)
   // Trouble with the voice is said at once; its options only when they are asked for.
   const panel: NovelPanel | null = bars.panel === 'voice' && !voice.on ? null : bars.panel ?? (voice.on && voice.trouble ? 'voice' : null)
   const togglePanel = (which: NovelPanel): void => bars.setPanel(panel === which ? null : which)
+  /** Its note stands where the options are: they make room for it. While it waits for an answer the bars stay. */
+  const translate = (): void => { bars.setPanel(null); arabic.press() }
+  const quiet = bars.quiet && !asksSomething(arabic)
 
   useNovelKeys({
     rtl, speaking: voice.on,
     run: (way, again) => { aloud.leave(); column.hold(way, line * 3, again) }, rest: column.release,
     screen: (way) => { aloud.leave(); column.screen(way, line) }, toEdge, chapter: goChapter, size,
-    toggleFullscreen, toggleTranslation: arabic.press, toggleBookmark: mark, toggleVoice, pauseVoice: voice.toggle, sentence: aloud.step,
+    toggleFullscreen, toggleTranslation: translate, toggleBookmark: mark, toggleVoice, pauseVoice: voice.toggle, sentence: aloud.step,
     contents: () => setContents(true), wayBack, find: () => setFinding(true), openHelp,
     escape: () => {
       if (finding) setFinding(false)
@@ -247,7 +254,7 @@ export function NovelReader({ series, route, fullscreen, setFullscreen }: Props)
   const sections = useMemo(() => novelSections(series), [series.chapters, series.volumeMap, series.web]) // eslint-disable-line react-hooks/exhaustive-deps
   const read = useMemo(() => readSet(library, series.id), [library.read[series.id]]) // eslint-disable-line react-hooks/exhaustive-deps
   const fresh = useMemo(() => new Set(series.newChapters ?? []), [series.newChapters])
-  const onRetry = useCallback((key: string) => flow.retry(key), [flow.retry]) // eslint-disable-line react-hooks/exhaustive-deps
+  const onRetry = useCallback((key: string) => { triedAgain(); flow.retry(key) }, [flow.retry]) // eslint-disable-line react-hooks/exhaustive-deps
   const skip = useRef(toChapter)
   skip.current = toChapter
   const onSkip = useCallback((key: string) => { const next = flow.beside(key, 1); if (next) skip.current(next.key) }, [flow.beside]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -255,10 +262,9 @@ export function NovelReader({ series, route, fullscreen, setFullscreen }: Props)
   const elsewhere = useCallback(({ file, number }: Chapter) => (series.web && Number.isFinite(number)
     ? <OtherSites sourceId={series.web.sourceId} url={series.web.url} title={series.title} chapter={number} novel wanted={{ chapterUrl: file, page: 1 }} /> : null), [series.web?.url, series.title]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const previousEntry = stack[stack.length - 2]?.route
-  const backLabel = previousEntry?.name === 'shelf' || previousEntry?.name === 'source-manga' ? series.title : 'Library'
+  const backLabel = backLabelOf(stack[stack.length - 2]?.route, library.series)
   return (
-    <div className={`reader novel-reader${fullscreen ? ' is-fullscreen' : ''}${bars.quiet ? ' is-quiet' : ''}`} data-paper={prefs.paper} data-speaking={voice.on || undefined} onMouseDown={keepFocus} onPointerUp={giveBack}
+    <div className={`reader novel-reader${fullscreen ? ' is-fullscreen' : ''}${quiet ? ' is-quiet' : ''}`} data-paper={prefs.paper} data-speaking={voice.on || undefined} onMouseDown={keepFocus} onPointerUp={giveBack}
       style={cssVars({
         '--novel-size': `${prefs.size}px`, '--novel-line': prefs.line, '--novel-column': `${Math.round(width)}px`,
         '--novel-latin': faces.latin.family, '--novel-arabic': faces.arabic.family, '--novel-arabic-scale': faces.arabic.scale
@@ -298,13 +304,14 @@ export function NovelReader({ series, route, fullscreen, setFullscreen }: Props)
         voiceKeys={voice.on && !voice.trouble ? <VoiceKeys voice={voice} /> : null}
         voiceNote={aloud.away ? <button type="button" className="link-button" onClick={aloud.toSentence}>Go to the sentence</button> : voice.on ? voiceSays(voice) : null}
         speaking={voice.on} onVoice={() => { if (voice.on) togglePanel('voice'); else toggleVoice() }}
-        arabic={arabic} panel={panel} onLook={() => togglePanel('look')}
+        arabic={arabic} onTranslate={translate} panel={panel} onLook={() => togglePanel('look')}
       >
         <NovelLook open={panel === 'look'} prefs={prefs} onChange={(change: Partial<NovelPrefs>) => setNovelPrefs(change)} onSize={size}
           arabic={arabic.donePages > 0 && !arabic.already ? arabic.shown : null} onArabic={arabic.show}
-          more={arabic.donePages > 0 && !arabic.working && (
-            <button type="button" className="reader-control small" id="translate-again" onClick={() => { bars.setPanel(null); arabic.again() }} title="Throws this chapter's translation away and makes a new one.">Translate this chapter again</button>
-          )} />
+          more={!arabic.already && <>
+            {arabic.donePages > 0 && !arabic.working && <button type="button" className="reader-control small" id="translate-again" onClick={() => { bars.setPanel(null); arabic.again() }} title="Throws this chapter's translation away and makes a new one.">Translate this chapter again</button>}
+            <TranslationPlates work={series} chapter={item?.chapter} laid={item?.laid} translation={arabic} />
+          </>} />
         {panel === 'voice' && <VoicePanel voice={voice} />}
       </NovelDock>
       <NovelContents open={contents} onClose={() => setContents(false)} title={series.title} sections={sections} chapters={series.chapters}

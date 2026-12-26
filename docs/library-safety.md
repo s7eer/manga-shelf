@@ -80,6 +80,8 @@ and so is one that the library has already. A work that was removed stays remove
 
 A time that lies ahead says nothing: such a work comes behind the others until it is opened again, and no day is named for it
 (`src/shared/last-read.ts`). A bell that was switched on under such a clock counts from now on (`src/shared/calendar/reminders.ts`).
+What was asked, seen or kept under it counts as old (`isWithin`): a site is asked again at once, and a chapter that was found then stands
+under the day it came out. Whoever compares a kept time with the clock asks there, or the thing stays fresh until that day comes.
 
 ## Folders that are not there
 

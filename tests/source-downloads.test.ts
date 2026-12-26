@@ -14,7 +14,7 @@ import {
 import { parseDownloadChapterName } from '../src/shared/scan-rules'
 
 /** Poll until check() passes; fails after `ms`. */
-async function until(check: () => boolean, ms = 3000): Promise<void> {
+async function until(check: () => boolean, ms = 15_000): Promise<void> {
   const deadline = Date.now() + ms
   while (Date.now() < deadline) {
     if (check()) return

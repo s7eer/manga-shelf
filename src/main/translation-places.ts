@@ -2,7 +2,8 @@
  * Finds the translation of a chapter whose file lies elsewhere now. A translation is kept under the whole path of its
  * chapter and the date of the file, and on another PC, or after the folder was moved, neither is the same. So it is noted
  * what the file is called, in which folder it lies, and how large it is: that stays. The notes are in places.json beside
- * the translations and go into a backup with them. Chapters of sites need none: their address is the same everywhere.
+ * the translations and go into a backup with them. Chapters of sites need none: their address is the same everywhere. Only how
+ * many pages one has is noted when its translation came out of a file (translation-files.ts), for nobody may have opened it here.
  */
 import { promises as fsp } from 'node:fs'
 import { join } from 'node:path'
@@ -24,8 +25,13 @@ interface Place {
   /** Its translation. */
   file: string
 }
-interface Places { comics: Place[]; novels: Place[] }
-type Kind = keyof Places
+interface Places {
+  comics: Place[]
+  novels: Place[]
+  /** The pages of chapters on sites, by their address. */
+  sites: Record<string, number>
+}
+type Kind = 'comics' | 'novels'
 
 const FILE = /^[a-f0-9]{40}\.json$/
 const MOST = 50_000
@@ -50,8 +56,9 @@ function readPlaces(raw: unknown): Places {
     if (typeof entry?.at !== 'string' || !entry.at || entry.at.length > 1000 || typeof entry.file !== 'string' || !FILE.test(entry.file)) return []
     return [{ at: entry.at, file: entry.file, ...(Number.isInteger(entry.pages) ? { pages: entry.pages } : {}), ...(Number.isInteger(entry.bytes) ? { bytes: entry.bytes } : {}) }]
   })
-  const { comics, novels } = (typeof raw === 'object' && raw !== null ? raw : {}) as Partial<Record<Kind, unknown>>
-  return { comics: list(comics), novels: list(novels) }
+  const { comics, novels, sites } = (typeof raw === 'object' && raw !== null ? raw : {}) as Partial<Record<keyof Places, unknown>>
+  const counts = Object.entries(typeof sites === 'object' && sites !== null ? sites : {}).filter((entry): entry is [string, number] => /^https?:/i.test(entry[0]) && Number.isInteger(entry[1]))
+  return { comics: list(comics), novels: list(novels), sites: Object.fromEntries(counts.slice(-MOST)) }
 }
 const isSame = (one: Omit<Place, 'file'>, two: Omit<Place, 'file'>): boolean => one.at === two.at && one.pages === two.pages && one.bytes === two.bytes
 
@@ -67,7 +74,8 @@ export class TranslationPlaces {
   private known: Promise<Places> | null = null
   private queue: Promise<unknown> = Promise.resolve()
 
-  constructor(private readonly directory: string) {}
+  /** `earlier`: what the address of a chapter was before its site moved. */
+  constructor(private readonly directory: string, private readonly earlier?: (sourceUrl: string) => string[]) {}
 
   private load(): Promise<Places> {
     return (this.known ??= fsp.readFile(join(this.directory, 'places.json'), 'utf8').then((text) => readPlaces(JSON.parse(text)), () => readPlaces(null)).catch(() => readPlaces(null)))
@@ -100,7 +108,8 @@ export class TranslationPlaces {
     return {
       find: async ({ sourceUrl, pageCount }) => {
         const path = pathOf(sourceUrl)
-        const alike = path ? (await this.load()).comics.filter(({ at, pages }) => at === nameOf(path) && pages === pageCount) : []
+        const name = path && nameOf(path)
+        const alike = name ? (await this.load()).comics.filter(({ at, pages }) => at === name && pages === pageCount) : []
         if (!alike.length) return null
         const bytes = await bytesOf(path!).catch(() => -1)
         return alike.find((place) => place.bytes === bytes)?.file ?? null
@@ -122,6 +131,20 @@ export class TranslationPlaces {
     }
   }
 
+  /** How many pages the chapter of a site has, when that was noted. */
+  async pagesOf(sourceUrl: string): Promise<number | undefined> {
+    const { sites } = await this.load()
+    return [sourceUrl, ...this.earlier?.(sourceUrl) ?? []].map((url) => sites[url]).find((count) => count !== undefined)
+  }
+  /** Null: the translation is gone. */
+  notePages(counts: Record<string, number | null>): Promise<void> {
+    return this.change(({ sites }) => {
+      const fresh = Object.entries(counts).filter(([sourceUrl, count]) => sites[sourceUrl] !== (count ?? undefined))
+      for (const [sourceUrl, count] of fresh) if (count === null) delete sites[sourceUrl]; else sites[sourceUrl] = count
+      return fresh.length > 0
+    })
+  }
+
   /** The notes of a backup: where nothing is known here yet. */
   async bringIn(raw: unknown): Promise<void> {
     const theirs = readPlaces(raw)
@@ -132,6 +155,7 @@ export class TranslationPlaces {
         any ||= more.length > 0
         places[kind].push(...more)
       }
+      for (const [sourceUrl, count] of Object.entries(theirs.sites)) if (places.sites[sourceUrl] === undefined) { any = true; places.sites[sourceUrl] = count }
       return any
     })
   }
@@ -141,10 +165,11 @@ export class TranslationPlaces {
     const filesIn = async (folder: string): Promise<Set<string>> => new Set((await fsp.readdir(folder).catch(() => [])).filter((name) => FILE.test(name)))
     const files = { comics: await filesIn(this.directory), novels: await filesIn(join(this.directory, 'novels')) }
     const known = await this.load()
-    const noted: Places = { comics: known.comics.filter(({ file }) => files.comics.has(file)), novels: known.novels.filter(({ file }) => files.novels.has(file)) }
+    const noted: Places = { comics: known.comics.filter(({ file }) => files.comics.has(file)), novels: known.novels.filter(({ file }) => files.novels.has(file)), sites: known.sites }
     for (const kind of ['comics', 'novels'] as const) for (const { file } of noted[kind]) files[kind].delete(file)
+    for (const [sourceUrl, pageCount] of Object.entries(noted.sites)) files.comics.delete(comicFileName({ sourceUrl, pageCount }, ''))
     if (files.comics.size + files.novels.size > 0) await this.search(library, files, noted)
-    return noted.comics.length + noted.novels.length ? JSON.stringify({ version: 1, ...noted }) : null
+    return noted.comics.length + noted.novels.length + Object.keys(noted.sites).length ? JSON.stringify({ version: 1, ...noted }) : null
   }
 
   private async search({ series, read, progress }: Pick<Library, 'series' | 'read' | 'progress'>, files: Record<Kind, Set<string>>, noted: Places): Promise<void> {

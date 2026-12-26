@@ -40,7 +40,9 @@ export function ownGenres(root: HtmlElement): string[] {
     if (holder) groups.set(holder, [...(groups.get(holder) ?? []), link])
   }
   const small = [...groups].filter(([, links]) => links.length <= 20)
-  const own = small.find(([holder]) => /genres?-content/.test(holder.attrs.class ?? '')) ?? small.find(([, links]) => links[0].index > heading) ?? small[0]
+  // Tags say everything about a work ("Weak To Strong"): genres right beside its name go before them.
+  const areGenres = ([, links]: [HtmlElement, HtmlElement[]]): boolean => links.every((link) => /\/genres?\//i.test(link.attrs.href ?? '')) && Math.abs(links[0].index - heading) < 60
+  const own = small.find(([holder]) => /genres?-content/.test(holder.attrs.class ?? '')) ?? small.find(areGenres) ?? small.find(([, links]) => links[0].index > heading) ?? small[0]
   const words = (own?.[1] ?? []).map((link) => firstText(link, ENOUGH).replace(/^[#\s]+/, '').trim())
   return [...new Set(words)].filter((text) => text.length > 1 && text.length < 30 && !isState(text)).slice(0, 20)
 }
@@ -52,13 +54,17 @@ const LONGEST = 4000
 /** The surest name first: "summary" alone is the whole head of the page in a very common theme (Madara). */
 const BOXES = ['summary__content|manga-excerpt', 'synopsis|description|entry-content|story', 'summary'].map((words) => new RegExp(`(?:^|[\\s_-])(?:${words})(?:$|[\\s_-])`, 'i'))
 const calledSo = (element: HtmlElement): string => `${element.attrs.class ?? ''} ${element.attrs.itemprop ?? ''} ${element.attrs.id ?? ''}`
-/** With the heading, a form or the genres in it, a box is the head of the page. */
-const isNoStory = (element: HtmlElement): boolean => /^(?:h1|form|select)$/.test(element.tag) || isGenre(element)
+/** With the heading, a form or the genres in it, a box is the head of the page. A link to another site is no genre: "elsewhere.com/category/the-work". */
+const isNoStory = (home: string) => (element: HtmlElement): boolean => /^(?:h1|form|select)$/.test(element.tag) || (isGenre(element) && !leadsAway(element.attrs.href, home))
+const leadsAway = (href: string | undefined, home: string): boolean => { const host = /^(?:https?:)?\/\/(?:www\.)?([^/?#]+)/i.exec(href ?? '')?.[1]; return !!host && !!home && host.toLowerCase() !== home }
+/** What there is to press on is no story: "Subscribe", "Read later", "Follow". */
+const isButton = ({ tag, attrs }: HtmlElement): boolean => tag === 'a' || tag === 'button' || attrs.role === 'button'
 
 /** Some sites write their signs down twice: then "&#34;" is still to be read, and "<br/>" ends a line. "< Solo Leveling >" is no tag. */
 const plain = (text: string): string => decodeHtmlEntities(text).replace(/<\/?(?:br|p|i|b|u|em|strong|span|div|a)(?:\s[^<>]*)?\/?>/gi, ' ').replace(/\s+/g, ' ').trim()
-  // The heading of the box, the button that unfolds it, and lists that a site writes behind the story.
-  .replace(/^(?:الملخص|(?:Summary|Synopsis)(?=\s*:|\s+[A-Z"'“‘[(]))\s*:?\s+/, '').replace(/\s*(?:show more|read more|عرض المزيد|اقرأ المزيد|قراءة المزيد)$/i, '')
+  // The heading of the box, facts before it, the button that unfolds it, and lists that a site writes behind the story.
+  .replace(/^(?:Authors?|Raws?|Translators?)\s*:.{0,1500}?\s(?:Descriptions?|Synopsis)\s*:?\s+/, '')
+  .replace(/^(?:الملخص|نبذة عن (?:المانجا|المانهوا|العمل)|(?:Summary|Synopsis)(?=\s*:|\s+[A-Z"'“‘[(]))\s*:?\s+/, '').replace(/\s*(?:show more|read more|عرض المزيد|اقرأ المزيد|قراءة المزيد)$/i, '')
   .replace(/\s+(?:Tags|Alternative Names?): [^.]{0,400}$/, '')
 const isLong = (text: string): boolean => text.length > SHORTEST && text.length < LONGEST
 
@@ -88,14 +94,15 @@ function wholeOf(root: HtmlElement, short: string): string | null {
   return isLong(text) && text.length > last.length ? text : null
 }
 
-export function storyOf(root: HtmlElement, title: string): string | null {
+export function storyOf(root: HtmlElement, title: string, pageUrl = ''): string | null {
+  const isHead = isNoStory(/^https?:\/\/(?:www\.)?([^/?#]+)/i.exec(pageUrl)?.[1].toLowerCase() ?? '')
   const boxes = findAll(root, (element) => BOXES.some((name) => name.test(calledSo(element))))
   for (const name of BOXES) for (const box of boxes) {
-    if (!name.test(calledSo(box)) || firstBelow(box, isNoStory)) continue
+    if (!name.test(calledSo(box)) || /^h[1-6]$/.test(box.tag) || firstBelow(box, isHead)) continue
     const text = withoutLead(plain(firstText(box, LONGEST)), title)
-    if (isLong(text)) return text
+    if (isLong(text) && plain(firstText(box, LONGEST, isButton)).length > SHORTEST / 2) return text
   }
   const told = workData(root).flatMap(({ description }) => (typeof description === 'string' ? [withoutLead(plain(description), title)] : [])).find((text) => text.length > SHORTEST)
   const text = told ?? plain(metaOf(root, 'og:description') ?? metaOf(root, 'description') ?? '')
-  return (BROKEN_OFF.test(text) ? wholeOf(root, text) : null) ?? (text || null)
+  return (BROKEN_OFF.test(text) ? wholeOf(root, text) : null) ?? (/\p{L}/u.test(text) ? text : null)
 }

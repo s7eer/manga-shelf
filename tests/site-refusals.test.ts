@@ -35,6 +35,59 @@ describe.each(ANSWERS)('%s', (_name, make, code, times) => {
   })
 })
 
+describe('a box to tick', () => {
+  const pages = (count: number): string => Array.from({ length: count }, (_, index) => `<img src="/scans/${index}.jpg">`).join('')
+  const menu = Array.from({ length: 12 }, (_, index) => `<a href="/genre/${index}">Genre ${index}</a>`).join('')
+  const report = '<form><input type="email" name="email"><textarea name="subject"></textarea><textarea id="g-recaptcha-response"></textarea><button>Send</button></form>'
+  const chapter = 'https://b.com/manga/a-road/1'
+  const site = (plain: string, rendered = '', novels = false) => new AddedSiteConnector({ id: 'custom:b.com', name: 'B', baseUrl: 'https://b.com', language: 'en', recipe: { render: [], works: 'manga/*', list: null, search: null, ...(novels ? { novels: true } : {}) } }, { ...quick, fetch: async () => answer(plain, 200), ...(rendered ? { render: async () => rendered } : {}) })
+
+  it('in a form at the foot of a chapter is no check', async () => {
+    expect((await site(page('A Road 1', menu + pages(4) + report)).chapterPages(chapter)).images).toHaveLength(4)
+    // One long picture: the hidden browser looks whether there is more, and its page has the same form.
+    expect((await site(page('A Road 1', menu + pages(1)), page('A Road 1', menu + pages(1) + report)).chapterPages(chapter)).images).toHaveLength(1)
+    const widget = '<form><input type="text" name="log"><input type="password" name="pwd"><input type="hidden" id="cf-chl-widget-0azwx_response"></form>'
+    expect((await site(page('A Road 1', menu + pages(2)), page('A Road 1', menu + pages(9) + widget)).chapterPages(chapter)).images).toHaveLength(9)
+  })
+  it('at the foot of the page, of a check that only looks on, is none', async () => {
+    const badge = `<div class="grecaptcha-badge" style="position: fixed; bottom: 14px; right: -186px"><iframe src="https://www.google.com/recaptcha/api2/anchor?ar=1&amp;k=${'k'.repeat(900)}"></iframe><textarea id="g-recaptcha-response-100000" name="g-recaptcha-response" style="display: none"></textarea></div>`
+    expect((await site(page('A Road 1', menu + pages(2)), page('A Road 1', menu + pages(9) + badge)).chapterPages(chapter)).images).toHaveLength(9)
+  })
+  it('that belongs to no form is one, whatever else the page has', async () => {
+    await expect(site(page('B', '<h1>One moment</h1><form><textarea id="g-recaptcha-response"></textarea></form>')).chapterPages(chapter)).rejects.toMatchObject({ code: 'human-check' })
+    await expect(site(page('B', `${menu}${pages(9)}<div style="position:fixed"><input type="hidden" id="cf-chl-widget-0azwx_response"></div>`)).chapterPages(chapter)).rejects.toMatchObject({ code: 'human-check' })
+  })
+  it('in the place of a chapter is one, with all the menus around it', async () => {
+    const asks = page('A Road 60', `${menu}<p>للمتابعة أكد أنك لست روبوت</p>`)
+    await expect(site(asks).chapterPages(chapter)).rejects.toMatchObject({ code: 'human-check' })
+    await expect(site(asks, '', true).novelChapter(chapter)).rejects.toMatchObject({ code: 'human-check' })
+  })
+  it('in words beside a form for comments is none: the chapter comes with the hidden browser', async () => {
+    const comments = '<form><textarea name="comment"></textarea><label><input type="checkbox"> I am not a robot</label></form>'
+    expect((await site(page('A Road 1', menu + comments), page('A Road 1', menu + pages(9) + comments)).chapterPages(chapter)).images).toHaveLength(9)
+  })
+  it('is no matter for the people in a story', async () => {
+    const story = Array.from({ length: 30 }, (_, index) => `<p>Line ${index} tells how the lamp went out, and nobody on the stairs said a word about it.</p>`).join('')
+    expect((await site(page('A Road 60', `${menu}<article>${story}<p>“I am not a robot,” she said. “لست روبوت.”</p></article>`), '', true).novelChapter(chapter)).blocks.length).toBeGreaterThan(30)
+  })
+  it('a chapter of one picture stays when the hidden browser fails', async () => {
+    expect((await site(page('A Road 1', menu + pages(1)), page('Just a moment...', '')).chapterPages(chapter)).images).toHaveLength(1)
+  })
+})
+
+describe('a chapter that is one long picture', () => {
+  const page = (named: number): string => `<html><head><title>A Road 1</title></head><body><div id="all"><img src="data:image/gif;base64,R0" data-src=" https://b.com/uploads/a-road/1/01.png "></div><script>var pages = [${Array.from({ length: named }, (_, index) => `{"page_image":"0${index + 1}.png","page_slug":${index + 1},"external":0}`).join(',')}];</script></body></html>`
+  const looks = async (named: number): Promise<number> => {
+    let count = 0
+    const site = new AddedSiteConnector({ id: 'custom:b.com', name: 'B', baseUrl: 'https://b.com', language: 'en', recipe: { render: [], works: 'manga/*', list: null, search: null } }, { ...quick, fetch: async () => answer(page(named), 200), render: async () => { count++; return page(named) } })
+    expect((await site.chapterPages('https://b.com/manga/a-road/1')).images).toEqual(['https://b.com/uploads/a-road/1/01.png'])
+    return count
+  }
+  it('opens at once where its page counts one, and the hidden browser looks for more where it counts more', async () => {
+    expect([await looks(1), await looks(5)]).toEqual([0, 1])
+  })
+})
+
 describe('in words', () => {
   it('for a chapter that was to be downloaded', () => {
     expect(['refused', 'down', 'rate-limited'].map((code) => downloadProblem(new LookupError(code as 'down')))).toEqual([

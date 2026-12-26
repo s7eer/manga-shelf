@@ -5,7 +5,7 @@ import { createServer } from 'node:http'
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { drawPng } from './fixtures.mjs'
-import { chooseSite, goHome, launchApp, ROOT, SHOTS } from './harness.mjs'
+import { chooseSite, goHome, launchApp, READY_SITES, ROOT, SHOTS, SLOW } from './harness.mjs'
 
 const ok = (value, label) => { console.log(`${value ? 'PASS' : 'FAIL'}  ${label}`); if (!value) process.exitCode = 1 }
 const nap = (ms) => new Promise((done) => setTimeout(done, ms))
@@ -18,14 +18,19 @@ const THINGS = 'Road Harbour Moon Fox Lamp Engine Garden Orchard Bridge Compass 
 const nameOf = (at) => `${WORDS[at % WORDS.length]} ${THINGS[Math.floor(at / WORDS.length) % THINGS.length]}`
 const slugOf = (title) => title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
 /** Works that many know. The first of them is the best known one. */
-const FAMOUS = ['One Piece', 'Solo Leveling', 'Kingdom', 'Hunter x Hunter', 'One-Punch Man', 'Berserk', 'Vagabond', 'Tower of God', 'Chainsaw Man', 'Bleach', 'Blue Lock', 'Vinland Saga', 'Dandadan', 'Haikyuu!!', 'Slam Dunk', 'Monster', 'Wind Breaker', 'Lookism', 'Attack on Titan', 'Death Note', 'Fullmetal Alchemist', 'Jujutsu Kaisen', 'Black Clover', 'Fairy Tail', 'Gintama', 'Dragon Ball', 'Claymore', 'Pluto', 'Akira', 'Dorohedoro', 'Beastars', 'Dr. Stone', 'Spy x Family', 'Horimiya', 'Noragami', 'Mob Psycho 100', 'Golden Kamuy', 'Mushishi', 'Made in Abyss', 'Blue Exorcist', 'Bakuman', 'Fire Punch', 'Blue Period', 'Kaiju No. 8', 'Wotakoi']
+const FAMOUS = ['One Piece', 'Solo Leveling', 'Kingdom', 'Hunter x Hunter', 'One-Punch Man', 'Berserk', 'Vagabond', 'Tower of God', 'Chainsaw Man', 'Bleach', 'Blue Lock', 'Vinland Saga', 'Dandadan', 'Haikyuu!!', 'Slam Dunk', 'Monster', 'Wind Breaker', 'Lookism', 'Attack on Titan', 'Death Note', 'Fullmetal Alchemist', 'Jujutsu Kaisen', 'Black Clover', 'Fairy Tail', 'Gintama', 'Dragon Ball', 'Claymore', 'Pluto', 'Akira', 'Dorohedoro', 'Beastars', 'Dr. Stone', 'Spy x Family', 'Horimiya', 'Noragami', 'Mob Psycho 100', 'Golden Kamuy', 'Mushishi', 'Made in Abyss', 'Blue Exorcist', 'Bakuman', 'Fire Punch', 'Blue Period', 'Kaiju No. 8', 'Gantz']
+/** Works only the slow site has: more than the page keeps places free for. */
+const ONLY_THERE = ['Naruto', 'Toriko', 'Rurouni Kenshin', 'Yu Yu Hakusho', 'Detective Conan', 'Great Teacher Onizuka', 'Hajime no Ippo', '20th Century Boys', 'Nana', 'Fruits Basket', 'Black Butler', 'Initial D', 'Ranma 1/2', 'Inuyasha', 'Shaman King', 'D.Gray-man']
+/** Known works of some days ago. */
+const OLDER = ['Eyeshield 21', 'Kuroko no Basket', 'Beelzebub', 'Soul Eater', 'Usogui', 'Kengan Ashura', 'Grand Blue', 'Barakamon', 'Trigun', 'Hellsing', 'Nodame Cantabile', 'Ajin']
 const site = (at, more = {}) => ({ number: String(at + 1).padStart(2, '0'), name: `Site ${String(at + 1).padStart(2, '0')}`, language: at % 2 ? 'ar' : 'en', takes: 30 + (at * 37) % 160, works: [], asked: [], ...more })
 const SITES = Array.from({ length: 16 }, (_, at) => site(at))
 /** The works of a site: `[title, hours ago, chapter]`. `from`: so long ago the first one came that many know. */
 const fill = (now, from = 4) => SITES.forEach((one, at) => {
   one.works = Array.from({ length: 50 }, (_, i) => [nameOf(at * 25 + i), i * 0.9 + at * 0.05 + (one.novels ? from - 4 : 0), 100 - i, now])
   const known = FAMOUS.filter((_name, i) => i % 9 === at)
-  known.forEach((title, i) => one.works.splice(4 + i * 9, 0, [title, from + i * 8 + at * 0.1, 300 + at, now]))
+  // Of Slam Dunk its site names no chapter: that is no news, and stands among the popular ones.
+  known.forEach((title, i) => one.works.splice(4 + i * 9, 0, [title, from + i * 8 + at * 0.1, at === 5 && i === 1 ? 0 : 300 + at, now]))
 })
 SITES[14].novels = true
 SITES[14].name = 'Harbour Novels'
@@ -33,11 +38,17 @@ SITES[15].name = 'موقع المنارة الطويل جدا للمانجا'
 const cover = (tone) => drawPng(240, 360, (x, y) => [40 + tone * 15, 80 + y / 4, 200 - tone * 12])
 const COVERS = Array.from({ length: 8 }, (_, tone) => cover(tone))
 let gone = false
+/** Covers take so long, some sites have no time for theirs, and this many of them were given up by the app before they came. */
+const covers = { take: 0, never: [], dropped: 0 }
 const server = createServer(async (request, response) => {
   if (gone) return request.socket.destroy()
   const url = new URL(request.url, 'https://fake-site.com')
   const send = (body, type = 'text/html; charset=utf-8', status = 200) => { response.writeHead(status, { 'content-type': type }); response.end(body) }
-  if (url.pathname.startsWith('/covers/')) return send(COVERS[url.pathname.length % 8], 'image/png')
+  if (url.pathname.startsWith('/covers/')) {
+    if (covers.never.some((number) => url.pathname.startsWith(`/covers/${number}`))) return send('busy', 'text/html', 503)
+    if (covers.take) { response.on('close', () => { if (!response.writableEnded) covers.dropped++ }); await nap(covers.take) }
+    return send(COVERS[url.pathname.length % 8], 'image/png')
+  }
   const [, kind, number, slug, chapter] = /^\/(l|w|q)(\d\d)(?:\/([^/]+))?(?:\/([^/]+))?/.exec(url.pathname) ?? []
   const one = SITES.find((entry) => entry.number === number)
   if (!one) return send('gone', 'text/html', 404)
@@ -48,7 +59,7 @@ const server = createServer(async (request, response) => {
   if (slug) { const [title, , top] = one.works.find(([title]) => slugOf(title) === slug) ?? [slug, 0, 3]; return send(`<h1>${title}</h1><ul class="chapters">${Array.from({ length: Math.min(12, top) }, (_, i) => `<li><a href="/w${number}/${slug}/chapter-${top - i}/">Chapter ${top - i}</a></li>`).join('')}</ul>`) }
   const page = Number(url.searchParams.get('page') ?? 1), wanted = url.searchParams.get('q')?.toLowerCase()
   const list = wanted === undefined ? one.works : one.works.filter(([title]) => title.toLowerCase().includes(wanted))
-  send(`<html><body>${list.slice((page - 1) * 25, page * 25).map(([title, hours, number_, now]) => `<div class="card"><a href="/w${number}/${slugOf(title)}/"><img src="/covers/${number}-${slugOf(title)}.png" alt="${title}"></a><h3><a href="/w${number}/${slugOf(title)}/">${title}</a></h3><a href="/w${number}/${slugOf(title)}/chapter-${number_}/">Chapter ${number_}</a> <time datetime="${new Date(now - hours * HOUR).toISOString()}">${Math.round(hours)} hours ago</time></div>`).join('')}</body></html>`)
+  send(`<html><body>${list.slice((page - 1) * 25, page * 25).map(([title, hours, number_, now]) => `<div class="card"><a href="/w${number}/${slugOf(title)}/"><img src="/covers/${number}-${slugOf(title)}.png" alt="${title}"></a><h3><a href="/w${number}/${slugOf(title)}/">${title}</a></h3>${number_ ? `<a href="/w${number}/${slugOf(title)}/chapter-${number_}/">Chapter ${number_}</a>` : ''} <time datetime="${new Date(now - hours * HOUR).toISOString()}">${Math.round(hours)} hours ago</time></div>`).join('')}</body></html>`)
 })
 await new Promise((done) => server.listen(0, '127.0.0.1', done))
 const idOf = (one) => `custom:s${one.number}-fake-site.com`
@@ -61,6 +72,7 @@ async function start(name, { library, fresh = true, env = {} } = {}) {
   const userData = folderOf(name)
   if (fresh) { rmSync(userData, { recursive: true, force: true }); mkdirSync(userData, { recursive: true }) }
   if (fresh) writeFileSync(resolve(userData, 'sites.json'), JSON.stringify({
+    version: 1, hidden: READY_SITES,
     sites: SITES.map((one) => ({ id: idOf(one), name: one.name, baseUrl: baseOf(one), language: one.language, recipe: { render: [], works: `w${one.number}/*`, list: `/l${one.number}?page={n}`, search: `/q${one.number}?q={q}`, ...(one.novels ? { novels: true } : {}) } }))
   }))
   if (library) writeFileSync(resolve(userData, 'library.json'), JSON.stringify({ ...EMPTY, ...library }))
@@ -73,8 +85,8 @@ async function start(name, { library, fresh = true, env = {} } = {}) {
 const works = (page) => page.waitForSelector('[data-testid=sites-wall] [data-testid=lean-work]', { timeout: 20000 })
 const title = (page) => page.locator('#sources-title').textContent()
 const plate = async (page) => (await page.locator('[data-testid=sites-plate] b').textContent()).trim()
-/** Every row that is drawn: its height on the page and what its strips say. */
-const rows = (page, box = '.sites-rows') => page.evaluate((box) => [...document.querySelectorAll(`${box} .lean-box`)].map((row) => ({ top: (function topOf(one) { return one ? one.offsetTop + topOf(one.offsetParent) : 0 })(row), names: [...row.querySelectorAll('[data-testid=lean-work] strong')].map((name) => name.textContent), over: row.querySelector('.lean-over')?.textContent ?? '', line: row.querySelector('.red-line') ? row.querySelector('.red-line').textContent || '|' : '', bones: row.querySelectorAll('.is-bone').length, wide: row.querySelectorAll('.is-wide').length, rest: row.querySelector('.is-rest')?.textContent ?? '', seen: row.querySelectorAll('.is-seen').length })), box)
+/** Every row that is drawn: its height on the page and what its strips say. A novel and a manga with one name are two works, so their keys tell them apart. */
+const rows = (page, box = '.sites-rows') => page.evaluate((box) => [...document.querySelectorAll(`${box} .lean-box`)].map((row) => ({ top: (function topOf(one) { return one ? one.offsetTop + topOf(one.offsetParent) : 0 })(row), names: [...row.querySelectorAll('[data-testid=lean-work] strong')].map((name) => name.textContent), keys: [...row.querySelectorAll('[data-testid=lean-work]')].map((one) => one.dataset.focusKey), over: row.querySelector('.lean-over')?.textContent ?? '', line: row.querySelector('.red-line') ? row.querySelector('.red-line').textContent || '|' : '', bones: row.querySelectorAll('.is-bone').length, wide: row.querySelectorAll('.is-wide').length, rest: row.querySelector('.is-rest')?.textContent ?? '', seen: row.querySelectorAll('.is-seen').length })), box)
 const shot = (page, name) => page.screenshot({ path: resolve(SHOTS, `sites-wall-${name}.png`) })
 const asked = (page) => SITES.reduce((sum, one) => sum + one.asked.filter((path) => path.startsWith('/l') && path.endsWith(`page=${page}`)).length, 0)
 
@@ -91,7 +103,7 @@ if (part('first')) {
   ok(now[0].names.length === 8 && now[0].top === early[0].top && now[1].top === early[1].top, `then the works stand in these places (${now[0].names.slice(0, 3).join(', ')} ..., ${early.slice(0, 2).map((row) => row.top)} and ${now.slice(0, 2).map((row) => row.top)})`)
   ok(FAMOUS.includes(now[0].names[0]) && now[0].names.every((one) => FAMOUS.includes(one)) && now[0].wide === 1, 'the best known works stand in the first row, and one of them leads it')
   ok(/^(Today|Yesterday|Since yesterday)$/.test(now[1].over), `the wall goes by days (${now.map((row) => row.over).filter(Boolean).join(', ')})`)
-  const all = now.flatMap((row) => row.names)
+  const all = now.flatMap((row) => row.keys)
   ok(new Set(all).size === all.length, `each work stands there once (${all.length})`)
   ok(now.some((row) => /lesser known/.test(row.rest)), `what few know waits behind a plate (${now.map((row) => row.rest).filter(Boolean)[0]})`)
   ok(await plate(page) === '22 sites', `the plate says from how many sites (${await plate(page)})`)
@@ -110,8 +122,12 @@ if (part('first')) {
   await nap(1500)
   ok(asked(2) > 0, `it goes on by itself while one scrolls: ${asked(2)} sites were asked for a further page`)
   ok(asked(1) === first, 'and none for its first page again')
+  for (let i = 0; i < 40; i++) { await page.mouse.wheel(0, 900); await nap(200) }
+  const drawn = await rows(page), down = drawn.flatMap((row) => row.names), lacks = FAMOUS.filter((name) => name !== 'Slam Dunk' && !down.includes(name)), twice = drawn.flatMap((row) => row.keys).filter((key, at, keys) => keys.indexOf(key) !== at)
+  const wrong = [lacks.length && `without ${lacks.join(', ')}`, twice.length && `twice: ${twice.join(', ')}`, await page.locator('[data-testid=new-works]').count() && 'with a plate "New works"', drawn.at(-1).bones && `with ${drawn.at(-1).bones} empty places at the end`].filter(Boolean)
+  ok(!wrong.length, `down to its end every well known work stands there, once (${[`${down.length} works`, ...wrong].join(', ')})`)
   await rest.scrollIntoViewIfNeeded(); await rest.click(); await nap(400)
-  const strip = page.locator('.is-few [data-testid=lean-work]').nth(30)
+  const strip = page.locator('.is-few [data-testid=lean-work]').nth(60)
   await strip.scrollIntoViewIfNeeded(); await nap(500)
   const at = await page.evaluate(() => scrollY), name = await strip.locator('strong').textContent(), key = await strip.getAttribute('data-focus-key')
   const place = await strip.boundingBox()
@@ -120,11 +136,22 @@ if (part('first')) {
   const back = await page.locator(`[data-focus-key="${key}"]`).boundingBox()
   ok(Math.abs(await page.evaluate(() => scrollY) - at) < 2 && Math.abs(back.y - place.y) < 2 && await page.evaluate(() => document.activeElement?.dataset.focusKey) === key, `coming back from ${name} lands on it, where it stood, with the plate still open (${Math.round(place.y)}, ${Math.round(back.y)})`)
 
+  // The window gets another size: the rows are laid out anew, and what was looked at stays there.
+  await page.evaluate(() => { document.activeElement.blur(); scrollTo(0, 1500) }); await nap(600)
+  const top = () => page.evaluate(() => { const one = [...document.querySelectorAll('.sites-rows .lean[data-focus-key]')].find((strip) => strip.getBoundingClientRect().top > 60); return { key: one.dataset.focusKey, top: one.getBoundingClientRect().top } })
+  const placeOf = (key) => page.evaluate((key) => document.querySelector(`[data-focus-key="${CSS.escape(key)}"]`)?.getBoundingClientRect().top ?? null, key)
+  const stood = await top()
+  await size(1100, 700); const small = await placeOf(stood.key)
+  ok(small !== null && Math.abs(small - stood.top) < 12, `in a window of another size the same work stands there (${Math.round(stood.top)} and ${small === null ? 'gone' : Math.round(small)})`)
+  await size(1600, 1000)
+
   // Popular, without days.
   await page.evaluate(() => scrollTo(0, 0))
   await page.click('[data-testid=sites-order] button:has-text("Popular")'); await works(page); await nap(300)
   const popular = await rows(page, '.sites-wall')
   ok(popular.every((row) => !row.over && !row.line) && popular[0].wide === 1, `"Popular" has no days (${popular[0].names.slice(0, 3).join(', ')} ...)`)
+  const lines = await page.evaluate(() => [...document.querySelectorAll('.sites-wall .lean-row')].filter((row) => /Slam Dunk/.test(row.textContent)).map((row) => new Set([...row.querySelectorAll('.lean:not(.is-wide) .lean-words')].map((words) => Math.round(words.getBoundingClientRect().top))).size))
+  ok(lines.join() === '1', `a work without a chapter has its name in one line with the others (${lines})`)
   await page.click('[data-testid=sites-order] button:has-text("New")')
 
   /* ---- the sheet ---- */
@@ -195,7 +222,11 @@ if (part('first')) {
   await page.click('[data-testid=sites-plate]'); await nap(300)
   const box = await sheet.boundingBox()
   ok(box.x >= 76 && box.x + box.width <= 720 && box.y + box.height <= 560, `the sheet fits as well (${Math.round(box.width)}x${Math.round(box.height)})`)
-  await shot(page, '720x560'); await page.keyboard.press('Escape')
+  await shot(page, '720x560')
+  await slices.filter({ hasText: SITES[15].name }).click(); await page.keyboard.press('Escape'); await nap(300)
+  const bar = await page.locator('[data-testid=sites-bar]').boundingBox(), from = await page.locator('.from').boundingBox()
+  ok(bar.height < 45 && from.x + from.width <= 720 && await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), `one line stays one line with a site of a long name (${Math.round(bar.height)} px high)`)
+  await shot(page, '720x560-one-site'); await page.click('[data-testid=sites-reset]')
   await size(2560, 1400); await works(page); await nap(600)
   await shot(page, '2560x1400')
   await size(1600, 1000)
@@ -216,10 +247,48 @@ if (part('first')) {
   await again.app.close()
 }
 
+/* ---------- covers: a quick way down, and sites that have no time for theirs ---------- */
+if (part('covers')) {
+  fill(Date.now())
+  const { app, page, sites } = await start('covers', { env: { MANGA_SHELF_SOURCES_BACKOFF_MS: '4000' } })
+  await sites(); await works(page); await nap(1500)
+  /** Works of the other sites on the screen, how many of them have their cover, and how many were passed that have none; then works of those eight without one. */
+  const look = () => page.evaluate(() => {
+    const all = [...document.querySelectorAll('[data-testid=lean-work]')].map((one) => ({ ...one.getBoundingClientRect().toJSON(), has: !!one.querySelector('.lean-art > *'), busy: /Site 0[1-8]/.test(one.textContent) })), calm = all.filter(({ busy }) => !busy)
+    const seen = ({ top, bottom }) => bottom > 0 && top < innerHeight, here = calm.filter(seen)
+    return { here: here.length, have: here.filter(({ has }) => has).length, passed: calm.filter(({ bottom, has }) => bottom < -innerHeight && !has).length, busy: all.filter((one) => one.busy && seen(one) && !one.has).length }
+  })
+  const whole = async (most) => { const from = Date.now(); for (;;) { const now = await look(), took = Date.now() - from; if (now.here === now.have || took > most) return { ...now, took }; await nap(100) } }
+  // Everything a day has, also what few know: dozens of rows.
+  await page.mouse.move(800, 600)
+  const plates = () => page.locator('[data-testid=lean-rest]').evaluateAll((all) => all.map((one) => parseInt(one.getAttribute('aria-label'))))
+  for (let i = 0; i < 200 && !(await plates()).some((count) => count > 150); i++) { await page.mouse.wheel(0, 500); await nap(150) }
+  const rest = page.locator('[data-testid=lean-rest]').nth((await plates()).findIndex((count) => count > 150))
+  covers.never = SITES.slice(0, 8).map(({ number }) => number)
+  await rest.scrollIntoViewIfNeeded(); await rest.click(); await nap(300)
+  const beside = await whole(12_000)
+  ok(beside.busy > 5 && beside.here > 8 && beside.here === beside.have && beside.took < 7000 * SLOW, `sites that have no time for their covers do not hold up those of the others (${beside.have} of ${beside.here} in ${beside.took} ms, ${beside.busy} beside them are missing)`)
+
+  covers.take = 400
+  for (let i = 0; i < 60 && await page.evaluate(() => [...document.querySelectorAll('.lean-box.is-few')].at(-1).getBoundingClientRect().bottom > innerHeight); i++) { await page.mouse.wheel(0, 500); await nap(50) }
+  const first = await look(), stopped = await whole(30_000)
+  ok(first.passed > 25 && stopped.here > 15 && stopped.here === stopped.have && stopped.took < 22_000 * SLOW, `after a quick way down the covers on the screen come first (${stopped.have} of ${stopped.here} in ${stopped.took} ms; ${first.passed} were passed without theirs)`)
+  await nap(3000)
+  const later = await look()
+  ok(later.passed > first.passed * 0.7, `what nobody stopped at is not asked for (${later.passed} of ${first.passed})`)
+  await page.evaluate(() => scrollBy(0, -innerHeight * 3))
+  const back = await whole(20_000)
+  ok(back.here > 0 && back.here === back.have, `until somebody comes back to it (${back.have} of ${back.here})`)
+  Object.assign(covers, { take: 0, never: [] })
+  await app.close()
+}
+
 /* ---------- late and silent sites ---------- */
 if (part('late')) {
   fill(Date.now())
-  SITES[0].takes = 5200; SITES[3].silent = true
+  SITES[0].takes = 8000; SITES[3].silent = true
+  SITES[0].works.splice(2, 0, ...ONLY_THERE.map((title, i) => [title, 2 + i * 0.05, 200, Date.now()]))
+  SITES[4].works.splice(1, 0, ...OLDER.map((title, i) => [title, 70 + i * 0.1, 100, Date.now()]))
   // The best known work of all comes from the slowest site.
   // The others answer one after another as well, while somebody looks.
   SITES.forEach((one, at) => { if (at) one.takes = 100 + (at * 7 % 16) * 220 })
@@ -235,16 +304,19 @@ if (part('late')) {
   const before = await rows(page), seen = before.flatMap((row) => row.names)
   ok(!seen.includes(FAMOUS[0]) && seen.length > 15, `the page does not wait for a slow site (${seen.length} works)`)
   ok(await page.locator('[data-testid=new-works]').count() === 0, 'and says nothing of it')
+  // Further down: then the newest day is read to its end, and what comes for it now has no place there.
+  await page.mouse.move(800, 600); await page.mouse.wheel(0, 700); await nap(500)
   await page.waitForSelector('[data-testid=new-works]', { timeout: 15000 }).catch(() => {})
   const after = await rows(page)
-  const drawn = before.filter((row) => row.names.length), moved = drawn.flatMap((row, i) => (row.top === after[i].top && row.names.join() === after[i].names.join() ? [] : [`${row.top} ${row.names.join()} is ${after[i].top} ${after[i].names.join()}`]))
+  const drawn = before.filter((row) => row.names.length), moved = drawn.flatMap((row, i) => (row.top === after[i].top && row.names.join() === after[i].names.slice(0, row.names.length).join() ? [] : [`${row.top} ${row.names.join()} is ${after[i].top} ${after[i].names.join()}`]))
   ok(drawn.length > 1 && !moved.length, `when it answers nothing moves (${drawn.length} rows)${moved.join('; ')}`)
   const jumps = await page.evaluate(() => window.moves)
   ok(!jumps.length, `nor did anything while the others answered one after another ${jumps.slice(0, 3).join(', ')}`)
   ok(await page.locator('[data-testid=new-works]').count() === 1, 'a plate says that there are new works')
   await shot(page, 'late')
   await page.click('[data-testid=new-works]'); await works(page); await nap(300)
-  ok((await rows(page))[0].names.includes(FAMOUS[0]) && await page.locator('[data-testid=new-works]').count() === 0, 'a press puts the page in order with them')
+  const [ordered] = await rows(page), still = await page.locator('[data-testid=new-works]').count()
+  ok(ordered.names.some((name) => ONLY_THERE.includes(name)) && !still, `a press puts the page in order with them (${ordered.names.slice(0, 3).join(', ')}${still ? ', and more is new' : ''})`)
 
   await page.click('[data-testid=sites-plate]')
   const slice = page.locator('.slice', { hasText: 'Site 04' })
@@ -261,6 +333,19 @@ if (part('late')) {
   SITES[3].silent = true
   await page.keyboard.press('Escape')
   await app.close()
+
+  // On a slow line: whoever opens a work does not wait behind the covers of the wall.
+  covers.take = 6000
+  const slow = await start('covers')
+  await slow.sites(); await works(slow.page); await nap(800)
+  const own = await slow.page.locator('.sites-wall [data-testid=lean-work] strong').first()
+  await own.click(); await slow.page.waitForSelector('#source-manga')
+  for (let i = 0; i < 40 && covers.dropped < 4; i++) await nap(100)
+  ok(covers.dropped > 3, `covers that are on their way are given up when the page is left (${covers.dropped})`)
+  covers.take = 0
+  await slow.page.click('[data-back]'); await works(slow.page)
+  ok(await slow.page.waitForFunction(() => document.querySelectorAll('.sites-wall .lean-art img').length > 8, null, { timeout: 15000 }).then(() => true, () => false), 'and come when one is back')
+  await slow.app.close()
 
   // One site alone that does not answer, on a day it was never read.
   const alone = await start('alone')
@@ -313,6 +398,11 @@ if (part('own')) {
   ok(/^Since yesterday$/.test(await title(page)) && lines[0] === 'Amber Garden, chapter 100, 2 new, you are at 98, 5 h, Site 02' && lines[1] === 'Only Followed, chapter 31, 1 new, 9 h, Site 05', `it begins with what is new for the reader (${await title(page)}: ${lines.slice(0, 2).join(' / ')})`)
   ok(/^You were hereYesterday, 21:30$/.test(first.line) && lines.at(-1) === 'Long Road Home, chapter 12, Page 2 of 3, Site 03', `then the red line, and what they are in the middle of (${lines.at(-1)})`)
   ok(!wall.flatMap((row) => row.names).includes('Amber Garden'), 'a work of theirs does not stand on the wall as well')
+  // In a small window the row goes on past the edge: the wall keeps its distance there, too.
+  await evening.size(1000, 700); await nap(300)
+  const under = await page.evaluate(() => Math.round(document.querySelector('.sites-order button').getBoundingClientRect().top - Math.max(...[...document.querySelectorAll('.sites-first .lean-words > *')].map((one) => one.getBoundingClientRect().bottom))))
+  ok(await page.locator('.sites-first .lean-row.is-long').count() === 1 && under > 6, `in a small window the words of the first row keep clear of the wall (${under} px)`)
+  await evening.size(1600, 1000); await nap(300)
   const files = await page.locator('[data-testid=lean-work][aria-label^="Vagabond"]').getAttribute('aria-label').catch(() => null)
   ok(/^Vagabond, chapter \d+, You are at 12/.test(files ?? ''), `one that is read from files says where they are (${files})`)
   await shot(page, 'own')

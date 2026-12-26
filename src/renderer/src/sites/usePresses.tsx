@@ -6,7 +6,7 @@ import type { MenuItem } from '../components/menu-item'
 import { PopMenu, type MenuPlace } from '../components/PopMenu'
 import { goOnRoute, workRoute } from '../library/work-route'
 import { useLibrary } from '../state/library'
-import { listedOf, useNav, type ListedWork } from '../state/nav'
+import { useNav, type ListedWork } from '../state/nav'
 import { useOpenWebChapter } from '../state/web-library'
 import type { StripWork } from '../strips/strip-rows'
 import type { OwnWork, OwnWorks } from './own-works'
@@ -28,7 +28,7 @@ export function usePresses(own: OwnWorks, byKey: ReadonlyMap<string, FeedWork>, 
   const { openNews } = useLibrary()
   const { navigate } = useNav()
   const openWebChapter = useOpenWebChapter()
-  const openSite = useCallback(({ sourceId, url }: Place, work: ListedWork) => navigate({ name: 'source-manga', sourceId, url, listed: listedOf(work) }), [navigate])
+  const openSite = useCallback(({ sourceId, url }: Place, { title, thumbnail, kind }: ListedWork) => navigate({ name: 'source-manga', sourceId, url, listed: { title, thumbnail, kind } }), [navigate])
 
   const [opening, setOpening] = useState<string | null>(null), busy = useRef(false)
   const openOwn = useCallback(async (one: OwnWork): Promise<void> => {

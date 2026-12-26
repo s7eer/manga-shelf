@@ -400,6 +400,9 @@ describe('what is due', () => {
     expect(needsOf(work({ status: 'FINISHED' }), undefined, NO_PAGES, true, START)).toEqual([])
     expect(needsOf(work({}), undefined, NO_PAGES, true, START)).toEqual(['find', 'days'])
     expect(needsOf(work({}), updates({ id: null }), NO_PAGES, true, START + DAY)).toEqual([])
+    // The clock stood a year ahead when it was asked for.
+    expect(needsOf(work({}), updates({ id: null, triedAt: START + 365 * DAY }), NO_PAGES, true, START)).toEqual(['find', 'days'])
+    expect(needsOf(work({ id: 86848 }), updates({ entryAt: START + 365 * DAY }), NO_PAGES, true, START)).toEqual(['entry'])
     expect(needsOf(work({ id: 86848 }), undefined, NO_PAGES, false, START)).toEqual(['days'])
     expect(needsOf(work({ id: 86848 }), undefined, NO_PAGES, true, START)).toEqual(['entry', 'days'])
   })

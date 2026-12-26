@@ -122,6 +122,8 @@ export function CalendarView() {
   // Beside the number of the day, as styles/calendar.css sets it; in a narrow window the covers stand under it.
   const shelf = width > 640 ? width - Math.min(230, Math.max(164, width * 0.16)) - 24 : width
   const empty = nothing && <NoList snapshot={snapshot} hasOwn={!!page?.yours.length} onLook={() => void look(true)} />
+  // Nothing was ever read: that nobody was asked, or that there is no connection, stands in its place already.
+  const isSaid = !!nothing && !snapshot.asking && !snapshot.lookedAt && (snapshot.offline || !snapshot.allowed)
   return (
     <div className="cal" ref={box}>
       <div className="sites-top">
@@ -167,7 +169,7 @@ export function CalendarView() {
               <div className="works" style={{ '--cols': columns } as React.CSSProperties}>{page.coming.slice(0, columns).map((entry) => <CalendarCard key={entry.key} entry={entry} line={entry.when!.short} onOpen={open} />)}</div>
             </section>
           )}
-          {snapshot && <Origins snapshot={snapshot} now={now} onLook={() => void look(true)} />}
+          {snapshot && !isSaid && <Origins snapshot={snapshot} now={now} onLook={() => void look(true)} />}
         </>
       )}
       <WorkSheet entry={sheet} today={today} onClose={() => setOpened(null)} />

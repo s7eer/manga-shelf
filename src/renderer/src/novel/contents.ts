@@ -27,10 +27,14 @@ function ofBook(file: string): { name: string; volume: string | null } {
   return { name: volume ?? name, volume }
 }
 
+/** Under the heading of its volume a chapter need not say it again: "Book 1: Volume 2 - Chapter 7" is "Chapter 7" there. */
+const underItsVolume = (chapter: Chapter): Chapter =>
+  (chapter.volume && chapter.label.startsWith(`${chapter.volume} - `) ? { ...chapter, label: chapter.label.slice(chapter.volume.length + 3) } : chapter)
+
 /** By the volumes its site names. A chapter without one (an extra) stays with the chapters before it. */
 function bySite(chapters: Chapter[]): Omit<Section, 'id'>[] {
   const sections: Omit<Section, 'id'>[] = []
-  for (const chapter of chapters) {
+  for (const chapter of chapters.map(underItsVolume)) {
     const last = sections[sections.length - 1]
     if (last && (!chapter.volume || chapter.volume === last.volume)) last.chapters.push(chapter)
     else sections.push({ name: chapter.volume ?? null, volume: chapter.volume ?? null, chapters: [chapter] })

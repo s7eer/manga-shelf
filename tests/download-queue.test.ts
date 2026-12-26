@@ -412,7 +412,7 @@ describe('a virus scanner that holds fresh files', () => {
     at.manager.enqueueAll([1, 2, 3, 4, 5].map((number) => request(number)))
     await at.settled()
     const [first, , , fourth] = at.manager.list()
-    expect([first.error, fourth.error]).toEqual(['Manga Shelf may not write into your download folder. Choose another folder.', 'Not tried: the 3 chapters before it failed too.'])
+    expect([first.error, fourth.error]).toEqual(['Manga Shelf may not write into your download folder. Choose another folder.', 'Not tried. Manga Shelf may not write into your download folder. Choose another folder.'])
   })
 })
 
@@ -828,6 +828,75 @@ describe('the chapters on disk', () => {
     await at.settled()
     expect(await at.saved.list('https://new.test/work/a')).toHaveLength(1)
     expect(await at.saved.pages('https://new.test/work/a/3')).toHaveLength(4)
+  })
+  it('go along from the addresses the site had before, and only from there', async () => {
+    const at = queue()
+    await at.settled()
+    // Chapter 2 was saved from the new address as well.
+    const twice = { ...at.saved.get(`${WORK}/2`)!, workUrl: 'https://new.test/work/a', chapterUrl: 'https://new.test/work/a/2' }
+    at.saved.add(twice)
+    const kept = new SavedChapters(at.dir)
+    expect((await kept.list()).map((entry) => entry.chapterUrl).sort()).toEqual([
+      'https://new.test/work/a/1', 'https://new.test/work/a/2', 'https://new.test/work/a/3', 'https://pages.test/work/a/9', `${WORK}/2`, `${WORK}/other`
+    ])
+    expect(kept.get('https://new.test/work/a/1')!.workUrl).toBe('https://new.test/work/a')
+    expect(await kept.pages('https://new.test/work/a/1')).toHaveLength(4)
+    const written = readFileSync(join(at.dir, 'saved-chapters.json'), 'utf8')
+    expect(readFileSync(join(at.dir, 'saved-chapters.json'), 'utf8')).toBe(written)
+  })
+  it('and what is still to come goes along too: the one that runs, the ones that wait, and the ones that failed', async () => {
+    let open = (): void => {}
+    const gate = new Promise<void>((done) => { open = done })
+    const asked: string[] = []
+    const at = queue({
+      restMs: 60_000,
+      chapterPages: async (_id, url) => { asked.push(url); return url.startsWith('https://site.test') && !url.endsWith('/1') ? { ok: false, message: 'gone', error: 'offline' as const } : { ok: true, images: pagesOf(url) } },
+      fetchImage: async () => { await gate; return jpeg() }
+    })
+    at.manager.enqueueAll([request(1), request(2), request(3)])
+    await until(() => at.manager.list()[0].status === 'running' && at.manager.list()[0].pagesTotal === 4)
+    expect(at.manager.list().map((job) => [job.chapterUrl, job.workUrl])).toEqual([1, 2, 3].map((number) => [`https://new.test/work/a/${number}`, 'https://new.test/work/a']))
+    open()
+    await at.settled()
+    expect(at.manager.list().map((job) => job.status)).toEqual(['done', 'done', 'done'])
+    expect(asked).toEqual([`${WORK}/1`, 'https://new.test/work/a/2', 'https://new.test/work/a/3'])
+    expect((await at.saved.list('https://new.test/work/a')).map((entry) => entry.chapterUrl)).toHaveLength(3)
+    expect(await at.saved.pages('https://new.test/work/a/1')).toHaveLength(4)
+    expect(normalizeDownloadJobs(JSON.parse(readFileSync(join(at.dir, 'source-downloads.json'), 'utf8'))).every((job) => job.chapterUrl.startsWith('https://new.test/'))).toBe(true)
+  })
+  it('what failed because its site was gone is tried again at the new address, and nothing else', async () => {
+    const at = queue({
+      chapterPages: async (_id, url) => (url.endsWith('/9') ? { ok: false, message: 'This chapter is locked.', error: 'locked' as const }
+        : url.startsWith('https://site.test') ? { ok: false, message: 'This site has another address now.', error: 'moved' as const } : { ok: true, images: pagesOf(url) })
+    })
+    at.manager.enqueueAll([9, 1, 2, 3, 4, 5].map((number) => request(number)))
+    await at.settled()
+    expect(at.manager.list().map((job) => job.status)).toEqual(Array.from({ length: 6 }, () => 'error'))
+    // The app was closed in between.
+    at.manager.quit()
+    const later = queue({ dir: at.dir })
+    await later.settled()
+    expect(later.manager.list().map((job) => job.status)).toEqual(['error', 'done', 'done', 'done', 'done', 'done'])
+    expect(later.manager.list()[0].error).toMatch(/locked/)
+  })
+  it('a site that was silent at its old address is asked at once at the new one', async () => {
+    const at = queue({
+      restMs: 60_000,
+      chapterPages: async (_id, url) => (url.startsWith('https://site.test') ? { ok: false, message: 'gone', error: 'offline' as const } : { ok: true, images: pagesOf(url) })
+    })
+    await at.manager.enqueue(request(1))
+    await until(() => at.manager.list()[0].waitsFor === 'answer')
+    await at.settled()
+    expect(at.manager.list()[0].status).toBe('done')
+  })
+  it('of a site that has closed nothing is waited for', async () => {
+    const asked: string[] = []
+    const at = queue({ chapterPages: async (_id, url) => { asked.push(url); return { ok: false, message: 'This site has closed.', error: 'closed' as const } } })
+    at.manager.enqueueAll([1, 2, 3, 4, 5].map((number) => request(number)))
+    await at.settled()
+    expect(asked).toHaveLength(3)
+    expect(at.manager.list()[0].error).toMatch(/has closed/)
+    expect(downloadProblem(new LookupError('closed'))).toBe('The site has closed.')
   })
 })
 

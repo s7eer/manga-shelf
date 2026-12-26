@@ -8,9 +8,11 @@ import { SourceService } from '../src/main/sources/service'
 import { SiteManager } from '../src/main/sites'
 import { SiteStore } from '../src/main/site-store'
 import { isPrivateAddress } from '../src/main/address-guard'
+import { neighbour } from '../src/shared/chapter-order'
 import { SITE_CATALOG } from '../src/shared/site-catalog'
 import type { SiteDefinition } from '../src/shared/sites'
 import { isSourceId } from '../src/shared/sources'
+import { oldestFirst, webChapters } from '../src/shared/web-series'
 import { fakeSiteFetch, WORKS } from './fake-site'
 
 const options = (site = {}) => ({ fetch: fakeSiteFetch(site), minIntervalMs: 0, maxRetries: 0, backoffMs: 0 })
@@ -93,7 +95,81 @@ describe('checkSite', () => {
     const found = await checkSite('fake-site.com', options({ begins }))
     expect(found).toMatchObject({ ok: true, gaps })
   })
+  it.each([
+    ['none of the later chapters is there: the site keeps them for itself', '<p>Read on in our app.</p>', { ok: true, partly: true }],
+    ['the later ones are sold, though the list does not say so', '<p>This chapter is locked. Please purchase it to read the full content.</p>', { ok: true, partly: undefined }],
+    ['the site asks for a proof there', '<p>أكد أنك لست روبوت</p>', { ok: false, problem: 'human-check' }]
+  ])('reads the first, a middle and the newest chapter of two works: %s', async (_name, later, outcome) => {
+    const found = await checkSite('fake-site.com', options({ later }))
+    expect({ ok: found.ok, ...('partly' in outcome ? { partly: found.partly } : { problem: found.problem }) }).toEqual(outcome)
+  })
+  it('takes no site whose text is scrambled on purpose', async () => {
+    expect(await checkSite('fake-site.com', options({ novels: true, scrambled: true }))).toMatchObject({ ok: false, problem: 'no-pages' })
+  })
+  it('searches a site without a search by the map it gives to search engines', async () => {
+    const site = fakeSiteFetch()
+    const map = `<urlset>${WORKS.map((work) => `<url><loc>https://fake-site.com/comic/${work.slug}/</loc></url>`).join('')}</urlset>`
+    const fetch = async (url: string) => { const at = new URL(url); return at.pathname === '/comic-sitemap.xml' ? new Response(map) : at.search && !at.searchParams.has('page') ? new Response('', { status: 404 }) : site(url) }
+    const found = await checkSite('fake-site.com', { ...options(), fetch })
+    expect(found.site!.recipe).toMatchObject({ search: null, index: '/comic-sitemap.xml' })
+    expect((await new AddedSiteConnector(found.site!, { ...options(), fetch }).search('silver road t')).items.map((item) => item.url)).toEqual([`https://fake-site.com/comic/${WORKS[19].slug}/`])
+  })
+  it('does not take the start page for a search because it takes any address', async () => {
+    const site = fakeSiteFetch()
+    // It shows two more works at one time than at another.
+    let turn = 0
+    const start = (url: string) => { const at = new URL(url); if (at.pathname !== '/' || !at.searchParams.has('s')) return site(url); at.search = ''; turn++; return site(at.href).then(async (answer) => new Response(turn % 2 ? `${await answer.text()}<a href="/comic/${WORKS[20].slug}/"><img src="/covers/x.png" alt="${WORKS[20].title}"></a>` : await answer.text(), { headers: { 'content-type': 'text/html' } })) }
+    expect((await checkSite('fake-site.com', { ...options(), fetch: start })).site!.recipe.search).toBeNull()
+  })
   it('says when a site does not answer', async () => expect((await checkSite('gone.com', options())).problem).toBe('unreachable'))
+})
+
+describe('a list of chapters with holes', () => {
+  it('is asked for as a whole where the site has the theme Madara', async () => {
+    const row = (number: number): string => `<li class="wp-manga-chapter"><a href="https://some-site.com/manga/a-road/chapter-${number}/">Chapter ${number}</a></li>`
+    const asked: string[] = []
+    const site = new AddedSiteConnector({ id: 'custom:some-site.com', name: 'S', baseUrl: 'https://some-site.com', language: 'en', recipe: { render: [], works: 'manga/*', list: null, search: null } }, { ...options(), fetch: async (url, init) => {
+      asked.push(`${init.method ?? 'GET'} ${url.replace('https://some-site.com', '')}`)
+      return new Response(init.method === 'POST' ? Array.from({ length: 40 }, (_, index) => row(40 - index)).join('') : `<body class="wp-manga"><h1>A Road</h1><ul>${row(40)}${row(39)}${row(1)}</ul></body>`)
+    } })
+    expect((await site.details('https://some-site.com/manga/a-road/')).chapters).toHaveLength(40)
+    expect(asked.slice(0, 2)).toEqual(['GET /manga/a-road/', 'POST /manga/a-road/ajax/chapters/'])
+  })
+})
+
+describe('a novel that counts anew in every volume', () => {
+  const at = 'https://some-site.com/story/a-tower/'
+  const site = (html: string, novels = true) => new AddedSiteConnector({ id: 'custom:some-site.com', name: 'S', baseUrl: 'https://some-site.com', language: 'en', recipe: { render: [], works: 'story/*', list: null, search: null, ...(novels ? { novels: true as const } : {}) } }, { ...options(), fetch: async () => new Response(html) })
+  const row = (words: string, day = 'November 3, 2026'): string => `<li><a href='${at}a-tower-${words.toLowerCase().replace(/[^a-z0-9]+/g, '-')}/'>${words}</a><div><time>${day}</time></div></li>`
+  const page = (rows: string[]): string => `<h1>A Tower</h1><ol>${rows.join('')}</ol>`
+  const words = ['Book 1: Volume 13 Chapter 9, Stairs', 'Book 1: Volume 13 Chapter 10, 100 Lamps', 'A Tower – Book 1: Volume 13 Side Story 2, The Doors 2', 'Book 1: Volume 14 Chapter 1, Rain', 'Book 1: Volume 14 Chapter 2,', 'Book 1: Volume 14 Chapter 2, Wind (Part 2)',
+    'Book 1: Volume 14 Chapter 9, Hail', 'Book 1: Volume 14 Chapter S1, The Guest', 'A Tower – Book 1 Epilogue', 'Book 2: Volume 1 Chapter 0, Snow', 'Book 2: Volume 1 Chapter 1, Ice', 'Book 2: Volume 1 Bonus Chapter 1']
+  const rows = words.map((name) => row(name))
+  const inOrder = [
+    'Book 1: Volume 13 - Chapter 9 - Stairs', 'Book 1: Volume 13 - Chapter 10 - 100 Lamps', 'Book 1: Volume 13 - Side Story 2, The Doors 2', 'Book 1: Volume 14 - Chapter 1 - Rain', 'Book 1: Volume 14 - Chapter 2', 'Book 1: Volume 14 - Chapter 2 - Wind (Part 2)',
+    'Book 1: Volume 14 - Chapter 9 - Hail', 'Book 1: Volume 14 - Chapter S1, The Guest', 'Book 1 Epilogue', 'Book 2: Volume 1 - Chapter 0 - Snow', 'Book 2: Volume 1 - Chapter 1 - Ice', 'Book 2: Volume 1 - Bonus Chapter 1'
+  ]
+  it.each([['the first volume', rows], ['the last one', [...rows].reverse()]])('is read volume by volume, whether its page begins with %s', async (_name, listed) => {
+    const { chapters } = await site(page(listed)).details(at)
+    expect(oldestFirst(chapters).map(({ title }) => title)).toEqual(inOrder)
+    // In the library too, where every volume is a part of the contents.
+    expect(webChapters(chapters, { novel: true }).map(({ label }) => label)).toEqual(inOrder)
+    expect(chapters.at(-1)).toMatchObject({ number: 9, volume: 'Book 1: Volume 13' })
+    // After the last chapter of a volume comes the first one of the next.
+    expect(neighbour(chapters, `${at}a-tower-a-tower-book-1-epilogue/`, 1)?.title).toBe('Book 2: Volume 1 - Chapter 0 - Snow')
+  })
+  it('one that counts on through its volumes keeps its short names', async () => {
+    const { chapters } = await site(page(['Vol. 1 Chapter 1: Rain', 'Vol. 1 Chapter 2: Wind', 'Vol. 2 Chapter 3: Hail', 'Vol. 2 Chapter 4: Snow'].map((words) => row(words)))).details(at)
+    expect(chapters.map(({ title, volume }) => [title, volume])).toEqual([['Chapter 4 - Snow', 'Vol. 2'], ['Chapter 3 - Hail', 'Vol. 2'], ['Chapter 2 - Wind', 'Vol. 1'], ['Chapter 1 - Rain', 'Vol. 1']])
+  })
+  it('chapters of one number stay in the order of a page that begins with the oldest', async () => {
+    const { chapters } = await site(page(['Chapter 1', 'Chapter 2: Rain (1)', 'Chapter 2: Rain (2)', 'Chapter 3'].map((words) => row(words)))).details(at)
+    expect(oldestFirst(chapters).map(({ title }) => title)).toEqual(['Chapter 1', 'Chapter 2 - Rain (1)', 'Chapter 2 - Rain (2)', 'Chapter 3'])
+  })
+  it('is no matter for a comic: there a volume is only a label', async () => {
+    const { chapters } = await site(page(['Vol. 1 Chapter 1', 'Vol. 1 Chapter 2', 'Vol. 2 Chapter 2', 'Vol. 2 Chapter 3'].map((words) => row(words))), false).details(at)
+    expect(chapters.every((chapter) => !('volume' in chapter))).toBe(true)
+  })
 })
 
 describe('what a site calls the newest', () => {
@@ -148,7 +224,7 @@ describe('what a site calls the newest', () => {
     expect([...new Set(asked)]).toEqual([`${uploads}/one.jpg`, `${uploads}/two.jpg`, `${uploads}/two-175x238.jpg`, `${uploads}/three.jpg`])
   })
   it('lends its cover to the page of a work that has none', async () => {
-    const site = connector({ list: '/series/?page={n}' }, { '/series/?page=1': ['new-a', 'new-b', 'old-a', 'old-b', 'old-c', 'old-d'].map(card).join(''), '/series/new-a': '<h1>New A</h1>' })
+    const site = connector({ list: '/series/?page={n}' }, { '/series/?page=1': ['new-a', 'new-b', 'old-a', 'old-b', 'old-c', 'old-d'].map(card).join(''), '/series/new-a': '<h1>New A</h1><ul><li><a href="/series/new-a/chapter-1">Chapter 1</a></li></ul>' })
     expect((await site.details('https://some-site.com/series/new-a')).thumbnail).toBeNull()
     await site.browse(1)
     expect((await site.details('https://some-site.com/series/new-a')).thumbnail).toBe('https://some-site.com/c/new-a.jpg')
@@ -191,9 +267,11 @@ describe('SiteManager', () => {
     }
     expect(at({})).toEqual(ready.recipe)
     expect(at({ search: '/find?q={q}' })).toEqual({ ...ready.recipe, search: '/find?q={q}' })
-    const flame = SITE_CATALOG.find((site) => site.recipe.index)!
     sites.move(flame.id, { ...flame, baseUrl: 'https://new-flame.com', recipe: { render: [], works: flame.recipe.works, list: null, search: null, index: undefined } })
     expect((sites as unknown as { active(): SiteDefinition[] }).active().find((site) => site.id === flame.id)!.recipe).toEqual(flame.recipe)
+    // Every other one keeps its fine points in the file, too.
+    for (const site of SITE_CATALOG) sites.move(site.id, { ...site, baseUrl: `https://new-${new URL(site.baseUrl).hostname}` })
+    expect(new SiteStore(join(dir, 'moved.json')).get().sites.map((site) => site.recipe)).toEqual(SITE_CATALOG.map((site) => site.recipe))
     // Another list or other addresses: it was built anew.
     const anew = { render: [], works: 'title/*', list: '/all?page={n}', search: null }
     expect(at(anew)).toEqual(anew)

@@ -7,10 +7,11 @@
 
 /* ---- The head ---- */
 .sites-top { position: relative; z-index: 11; display: flex; align-items: center; gap: var(--s4) var(--s5); padding-inline: var(--in) var(--out); }
-.sites-top h2 { min-width: 0; font: 400 var(--t-title)/1.05 var(--display); letter-spacing: -.01em; overflow-wrap: anywhere; }
+/* The search field gives way before the title does. */
+.sites-top h2 { flex: none; max-width: 55%; font: 400 var(--t-title)/1.05 var(--display); letter-spacing: -.01em; overflow-wrap: anywhere; }
 .sites-top h2 bdi:dir(rtl) { font-weight: 700; letter-spacing: 0; }
 .sites-top > :is(.button, .reader-control) { flex: none; }
-.sites-field { flex: 0 1 460px; margin-inline-start: auto; }
+.sites-field { flex: 0 1 460px; min-width: 160px; margin-inline-start: auto; }
 /* What seldom is asked for: quiet until somebody points at it. */
 .sites-more { display: flex; align-items: center; gap: var(--s2); min-width: 0; color: var(--muted); font-size: var(--t-note); }
 .sites-more small { overflow: hidden; font: inherit; text-overflow: ellipsis; white-space: nowrap; }
@@ -68,7 +69,7 @@
 .slice-on { display: block; width: 100%; padding: 0; border: 0; background: none; color: var(--muted); text-align: start; }
 .slice-art { position: relative; display: block; height: var(--tall); overflow: hidden; background: var(--raised); clip-path: inset(24% 0 0); transform: skewX(var(--lean)); transform-origin: 0 100%; transition: clip-path var(--move) var(--ease), opacity var(--quick); }
 .slice-art img { position: absolute; inset: 0 auto 0 0; width: calc(100% + var(--slip)); height: 100%; max-width: none; object-fit: cover; transform: skewX(calc(var(--lean) * -1)); transform-origin: 0 100%; filter: grayscale(1) brightness(.5); transition: filter var(--quick); }
-.slice strong { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; min-height: 34px; padding-block-start: var(--s2); margin-inline-end: calc(var(--s2) * -1); font: 600 var(--t-note)/1.25 var(--font); overflow-wrap: break-word; transition: color var(--quick), opacity var(--quick); }
+.slice strong { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; min-height: 34px; padding-block-start: var(--s2); margin-inline-end: calc(var(--s1) * -1); font: 600 var(--t-note)/1.25 var(--font); overflow-wrap: break-word; transition: color var(--quick), opacity var(--quick); }
 .slice.is-on .slice-art { clip-path: inset(0); }
 .slice.is-on img { filter: none; }
 .slice.is-on .slice-on, .slice-on:hover { color: var(--text); }
@@ -113,6 +114,7 @@
 .sites-order { position: absolute; z-index: 2; right: var(--out); top: calc((26px + var(--s2)) * -1); }
 .sites-order button { min-height: 28px; font-size: var(--t-note); }
 .sites-wall .source-state-title { color: var(--soft); }
+.sites-further { display: flex; justify-content: center; margin-block-start: var(--s6); padding-inline-end: calc(var(--in) + var(--out)); }
 .sites .source-state { margin-block: 0 var(--s7); margin-inline-end: var(--out); }
 /* What few know stands under its row, closer together than days do. */
 .lean-box + .lean-box.is-few + .lean-box.is-few { margin-block-start: var(--s4); }
@@ -127,10 +129,15 @@
 }
 @media (max-width: 1080px) {
   .sites-bar > .pick, .pick-cut { display: none; }
-  .pick-small { display: flex; }
+  .pick-small { display: flex; flex: none; white-space: nowrap; }
+  /* The name of a site gives way, not the words beside it. */
+  .from, .from-sites, .from-sites b { min-width: 0; }
+  .thin { flex: none; }
 }
+@media (max-width: 800px) { .has-choice .thin { --all: 90px; } }
 @media (max-width: 940px) {
   .sites-top { flex-wrap: wrap; }
+  .sites-top h2 { max-width: 100%; }
   .sites-field { flex: 1 1 100%; }
 }
 

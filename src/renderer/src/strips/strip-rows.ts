@@ -103,6 +103,8 @@ export interface WallGroup {
   leads?: boolean
   /** The free places of its last row are kept: `bone` = more is on its way, and `rest` waits as well, with at least one place for it. `gap` = nothing came any more. */
   fills?: 'bone' | 'gap'
+  /** It goes on with the group above it: in a row of its own, however empty the last one is, and only in full ones while others follow. */
+  apart?: boolean
 }
 export interface WallRow { key: string; slots: Slot[] }
 
@@ -115,11 +117,13 @@ export function wallRows(groups: readonly WallGroup[], room: Room, { size = 'low
   groups.forEach((group, at) => {
     const { known, line, fills } = group, rest = fills === 'bone' ? [] : group.rest ?? []
     if (!known.length && !rest.length) return
-    const thick = line ? (line.words ? THICK.words : THICK.bare) : 0, open = rows.length ? per - rows.at(-1)!.full : 0, free = open >= Math.max(3, per * 0.35) ? open : 0
+    const thick = line ? (line.words ? THICK.words : THICK.bare) : 0, open = rows.length ? per - rows.at(-1)!.full : 0, free = !group.apart && open >= Math.max(3, per * 0.35) ? open : 0
     const wide = !line && (group.leads ?? known.length >= per * 0.7) ? LEADER - 1 : 0
-    let left = fills === 'bone' ? 0 : Math.max(rest.length, group.count ?? 0), list = known
+    const waits = !!group.apart && more && at === groups.length - 1
+    let left = fills === 'bone' || waits ? 0 : Math.max(rest.length, group.count ?? 0), list = known
     const need = known.length + wide + thick + (left ? 1 : 0)
-    if (more && at === groups.length - 1 && !left) {
+    if (waits) list = known.slice(0, Math.floor(known.length / per) * per)
+    else if (more && at === groups.length - 1 && !left) {
       const whole = Math.floor(free + Math.floor((need - free) / per) * per - thick - wide)
       if (whole >= per - 2) list = known.slice(0, whole)
     } else {

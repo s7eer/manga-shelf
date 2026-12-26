@@ -40,6 +40,11 @@ export function useSiteSearch(entry: number, sources: SourceInfo[], choice: Choi
   }, [query, ids, !!one]) // eslint-disable-line react-hooks/exhaustive-deps
   return {
     query, some, one, searches, found,
-    search: (next, all = everywhere && !!query) => { setAsked({ query: next, everywhere: all && !!next }); window.scrollTo(0, 0) }
+    search: (next, all = everywhere && !!query) => {
+      // The same words once more: somebody wants the sites to be asked again.
+      if (next && next === query && all === everywhere && !one) found.search(next)
+      setAsked({ query: next, everywhere: all && !!next })
+      window.scrollTo(0, 0)
+    }
   }
 }

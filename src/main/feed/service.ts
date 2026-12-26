@@ -203,8 +203,8 @@ export class FeedService {
 
   private readSites(): void {
     const sites = this.options.sites.list()
-    // One was added, moved or removed. What went wrong at its old address says nothing about the new one.
-    const others = sites.filter((site) => this.infos.get(site.id)?.baseUrl !== site.baseUrl)
+    // One was added, moved or removed, or has closed. What went wrong at its old address says nothing about the new one.
+    const others = sites.filter((site) => { const old = this.infos.get(site.id); return old?.baseUrl !== site.baseUrl || old.closed !== site.closed })
     if (sites.length !== this.infos.size || others.length) this.version++
     for (const { id } of others) for (const key of [id, `${id} novel`]) this.shelves.delete(key)
     this.infos = new Map(sites.map((site) => [site.id, site]))
@@ -247,7 +247,8 @@ export class FeedService {
   private judged(): Judged[] {
     if (this.works?.version === this.version) return this.works.list
     const { lists } = this.stored!
-    const sites = [...this.infos.values()].map((site) => {
+    // What a site that has closed listed once leads nowhere.
+    const sites = [...this.infos.values()].filter((site) => !site.closed).map((site) => {
       const own = [lists[site.id], lists[`${site.id} novel`]].filter((list) => list?.base === site.baseUrl)
       const works = new Map(own.flatMap(worksOf).map((item) => [item.url, item]))
       return { works: [...works.values()], mostRead: (own[0]?.mostRead ?? []).map((item) => item.url) }

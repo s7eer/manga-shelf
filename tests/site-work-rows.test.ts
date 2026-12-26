@@ -94,6 +94,11 @@ describe('the words over the list', () => {
   it('say that one is at the beginning, or in the newest', () => {
     expect(heading(chapters(range(5, 23)), { read: 5, page: 2 })).toBe('You are at the beginning | Chapter 5, page 2 of 20')
     expect(heading(chapters(range(5, 23)), { read: 23, page: 2 })).toBe('You are at the newest | null')
+    // A prologue has no number.
+    const own = chapters(range(0, 9), (number) => (number === 0 ? { title: 'Prologue: the lamp', number: null } : {}))
+    const line = lineOf(own), series = { title: 'x', chapters: own.map(({ url }, i): Chapter => ({ key: String(i), number: i, label: `Chapter ${i}`, file: url, variants: [], pageCount: 20 })) }
+    const standing = standingOf({ series, progress: { chapterKey: '0', page: 2, variant: null, updatedAt: 1 }, read: new Set() }, line)
+    expect(headingOf({ line, standing, readAt: 0, now: NOW, news: new Set() })).toEqual({ title: 'You are at the beginning', small: 'Prologue, page 2 of 20' })
   })
   it('a site without a chapter says so', () => expect(heading([])).toBe('No chapters yet | null'))
 })

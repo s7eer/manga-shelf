@@ -4,6 +4,7 @@
  */
 import { useEffect, useMemo, useSyncExternalStore } from 'react'
 import type { FeedWork } from '../../../shared/feed'
+import { isWithin } from '../../../shared/last-read'
 import type { SourceId } from '../../../shared/sources'
 import { COVER } from '../components/SitePicture'
 import { smallSize } from '../home/faces'
@@ -88,7 +89,7 @@ async function make(covers: ReadonlyMap<SourceId, string[]>): Promise<void> {
   const used = new Set(Object.values(current()).map(({ from }) => from))
   for (const [site, all] of covers) {
     const old = current()[site]
-    if (old && Date.now() - (old.at ?? 0) < DAY) continue
+    if (old && isWithin(old.at ?? 0, DAY)) continue
     for (const from of all.filter((cover) => cover === old?.from || !used.has(cover)).slice(0, TRIES)) {
       await idle()
       const picture = await small(from)

@@ -102,8 +102,8 @@ function withoutNotes({ rootPath, folderName, chapters, suggestedVolumeMap, sugg
   return { rootPath, folderName, chapters, suggestedVolumeMap, suggestedKind, ...(skipped.length ? { skipped } : {}) }
 }
 
-/** A folder that is one chapter: its pictures lie in it. */
-function ownPictures(rootPath: string): ScannedChapter {
-  const [chapter] = parseChapterEntries([{ name: basename(rootPath), kind: 'images' }])
+/** A folder that is one chapter: its pictures lie in it. A whole drive has no name. */
+export function ownPictures(rootPath: string): ScannedChapter {
+  const [chapter] = parseChapterEntries([{ name: basename(rootPath) || `Drive ${rootPath.charAt(0)}`, kind: 'images' }])
   return { ...chapter, absolutePath: rootPath }
 }

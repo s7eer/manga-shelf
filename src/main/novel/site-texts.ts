@@ -149,15 +149,24 @@ export class SiteTexts {
   private readonly saved: KeptFolder
   private readonly lists: KeptFolder
 
-  constructor(directory: string, limits: { readBytes?: number } = {}) {
-    this.read = new KeptFolder(join(directory, 'read'), limits.readBytes ?? READ_BYTES)
+  /** `earlier`: the addresses a page had before its site moved. What was kept under one of them is still found. */
+  constructor(directory: string, private readonly options: { readBytes?: number; earlier?: (url: string) => string[] } = {}) {
+    this.read = new KeptFolder(join(directory, 'read'), options.readBytes ?? READ_BYTES)
     this.saved = new KeptFolder(join(directory, 'saved'), null)
     this.pictures = new KeptPictures(join(directory, 'pictures'))
     this.lists = new KeptFolder(join(directory, 'lists'), LISTS_BYTES)
   }
 
   async get(url: string): Promise<NovelText | null> {
-    return readNovelText(await this.saved.get(url)) ?? readNovelText(await this.read.get(url))
+    for (const at of this.every(url)) {
+      const text = readNovelText(await this.saved.get(at)) ?? readNovelText(await this.read.get(at))
+      if (text) return text
+    }
+    return null
+  }
+
+  private every(url: string): string[] {
+    return [url, ...this.options.earlier?.(url) ?? []]
   }
 
   keep(url: string, text: NovelText): Promise<void> {
@@ -169,8 +178,9 @@ export class SiteTexts {
     return this.saved.set(url, text)
   }
 
-  isSaved(url: string): Promise<boolean> {
-    return this.saved.has(url)
+  async isSaved(url: string): Promise<boolean> {
+    for (const at of this.every(url)) if (await this.saved.has(at)) return true
+    return false
   }
 
   /** A picture of a downloaded chapter; null when it is not here, or not whole. */

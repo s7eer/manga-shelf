@@ -30,8 +30,12 @@ interface Props extends SheetCalls {
   plate: RefObject<HTMLElement | null>
 }
 
-/** What stands on the slice of a site that did not answer: why, and what a press does. */
-const troubleOf = ({ trouble }: FeedSite): [why: string, press: string] => (trouble?.movedTo ? ['Moved', 'See where'] : trouble?.shut ? ['Refused', 'See why'] : ['No answer', 'Try again'])
+/** What stands on the slice of a site that did not answer: why, and what a press does. One that has closed says so whether it was asked or not. */
+function troubleOf({ closed }: SourceInfo, state: FeedSite | undefined): [why: string, press?: string] | null {
+  if (closed) return ['Closed']
+  if (state?.state !== 'silent') return null
+  return state.trouble?.movedTo ? ['Moved', 'See where'] : state.trouble?.shut ? ['Refused', 'See why'] : ['No answer', 'Try again']
+}
 
 /** A cover cut for a slice. A site without a picture keeps an empty one. */
 export const SlicePicture = ({ art }: { art: SiteArt | undefined }) => art?.pictures[0] ? <img src={art.pictures[0]} alt="" draggable={false} style={{ objectPosition: `${art.look?.[0] ?? 50}% ${art.look?.[1] ?? 28}%` }} /> : null
@@ -63,10 +67,10 @@ export function SitesSheet({ id, sites, choice, states, art, plate, onChoose, on
   const plan = useMemo<SheetPlan<SourceInfo> | null>(() => room && planSheet(sites, room), [sites, room])
   const from = sitesFor(sites, choice), on = new Set(from.map((site) => site.id)), whole = from.length === sites.length, isAll = !choice.sites && whole
   const press = (site: SourceInfo) => {
-    const { state, trouble } = states.get(site.id) ?? {}, isElse = !!trouble?.movedTo || !!trouble?.shut
+    const { state, trouble } = states.get(site.id) ?? {}, isElse = !!site.closed || !!trouble?.movedTo || !!trouble?.shut
     if (state === 'silent' && !isElse) return onAgain(site.id)
     // What is wrong with a site is said where it is shown alone.
-    onChoose(chooseSites(sites, choice, [site.id], state === 'silent'))
+    onChoose(chooseSites(sites, choice, [site.id], state === 'silent' || !!site.closed))
   }
   return (
     <div ref={box} id={id} className={`site-sheet${whole ? ' is-all' : ''}${plan?.low ? ' is-low' : ''}`} role="dialog" aria-label="Sites" data-testid="site-sheet" onKeyDown={moveAmongSlices}
@@ -76,7 +80,7 @@ export function SitesSheet({ id, sites, choice, states, art, plate, onChoose, on
         {plan?.rows.map((row, at) => (
           <div key={at} className="slices">
             {row.map(({ site, starts }) => {
-              const state = states.get(site.id), silent = state?.state === 'silent' ? troubleOf(state) : null, name = shortName(site.name), isOn = on.has(site.id), alone = isOn && from.length === 1
+              const state = states.get(site.id), silent = troubleOf(site, state), name = shortName(site.name), isOn = on.has(site.id), alone = isOn && from.length === 1
               // One that answers no more may have to go, or to get another address: that has to be found without choosing it first.
               const hasOptions = site.added && (alone || (whole && !!silent))
               const own = starts ? sites.filter(({ language }) => language === starts).map((one) => one.id) : []
@@ -84,8 +88,8 @@ export function SitesSheet({ id, sites, choice, states, art, plate, onChoose, on
               return (
                 <div key={site.id} className={`slice${isOn ? ' is-on' : ''}${silent ? ' is-silent' : ''}${alone ? ' is-alone' : ''}`} onContextMenu={site.added ? (event) => { event.preventDefault(); options({ x: event.clientX, y: event.clientY }) } : undefined}>
                   {starts && <button type="button" className="lean-over slice-language" aria-pressed={own.every((one) => on.has(one))} onClick={() => onChoose(chooseSites(sites, choice, own))}>{LANGUAGE[starts]}</button>}
-                  <button type="button" className="slice-on" data-testid="site-slice" title={silent && state?.trouble ? `${site.name}: ${state.trouble.message}` : site.name} aria-pressed={isOn} aria-label={silent ? `${name}: ${silent[0]}. ${silent[1]}` : name} onClick={() => press(site)}>
-                    <span className="slice-art"><SlicePicture art={art[site.id]} />{silent && <small><span>{silent[0]}</span><b>{silent[1]}</b></small>}</span>
+                  <button type="button" className="slice-on" data-testid="site-slice" title={silent && state?.trouble ? `${site.name}: ${state.trouble.message}` : site.name} aria-pressed={isOn} aria-label={silent ? `${name}: ${silent.join('. ')}` : name} onClick={() => press(site)}>
+                    <span className="slice-art"><SlicePicture art={art[site.id]} />{silent && <small><span>{silent[0]}</span>{silent[1] && <b>{silent[1]}</b>}</small>}</span>
                     <strong><bdi>{name}</bdi></strong>
                   </button>
                   {hasOptions

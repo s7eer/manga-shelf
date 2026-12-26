@@ -1,23 +1,27 @@
 # AGENTS.md
 
-Manga Shelf is a Windows desktop reader for manga, manhwa and novels: Electron, React and TypeScript, built with electron-vite.
+Manga Shelf is a Windows desktop reader for manga, manhwa, manhua and novels: Electron, React and TypeScript, built with electron-vite. [CONTRIBUTING.md](CONTRIBUTING.md) leads from a fresh copy to the running app.
 
 ## Commands
 
 | Command | What it does |
 | --- | --- |
 | `npm install` | Installs the packages |
-| `npm run dev` | Starts the app from the source |
+| `npm run dev` | Starts the app from the source, with a library of its own in `.tmp/library` |
 | `npm run typecheck` | Checks the types of the main process and the window |
 | `npm test` | Unit tests (vitest) |
 | `npx vitest run tests/archives.test.ts` | One test file |
 | `npm run test:e2e` | Builds the app and drives it with Playwright |
+| `npm run try-site -- <site>` | Reads one site the way the app does, and shows what is read wrong |
+| `npm run pictures` | Takes the pictures of the README anew, with made-up works |
 | `npm run fetch-tools` | Downloads Real-ESRGAN into `vendor/`, needed before `npm run build` |
 | `npm run build` | Makes the installer and the portable app in `release/` |
 
 - Run `npm run typecheck` and `npm test` before every commit.
 - Tests are written for Windows. On Linux and macOS about 25 fail, nearly all because of paths like `D:\` and `\\nas`. Compare with an unchanged checkout before you blame your change.
 - Several end-to-end suites need a real manga folder of your own (`tests/e2e/books.mjs` says which); without one they are skipped. Run a single suite after `npm run build:app` with `node tests/e2e/<name>.mjs`.
+- No test asks a real server. `launchApp` in `tests/e2e/harness.mjs` closes the way out; only scripts that are meant to look at a real site open it again.
+- A limit of speed in a test is multiplied by `SLOW` (`tests/slow.ts`, `tests/e2e/harness.mjs`), so that it holds on the computers of GitHub, too.
 
 ## Where things are
 
@@ -42,14 +46,20 @@ Read the document for a part before you change it:
 - `docs/novels.md`: the novel reader
 - `docs/places.md`: where reading stopped, the way back to it, small pictures of the pages
 - `docs/design-system.md`: every screen
+- `docs/site-list.md`: where the sites are, and how that changes without a new version
+- `docs/translation-files.md`: finished translations as files for others
 - `docs/upscaler.md`: Real-ESRGAN
+- `docs/calendar.md`: when the next chapter comes, and reminders
+- `docs/adding-a-site.md`: a new site, or one that broke, step by step
 - `docs/updates.md`: releases and updates
+- `docs/opening-files.md`: files from the Explorer, "Open with", the installer script
 
 ## Rules
 
 - **Never write to the person's manga or book folders.** They are only read.
 - **Do not lose anything from a library.** `library.json` stays at version 1, and what this version does not understand is kept and written back.
 - **Every request to a site goes through `src/main/address-guard.ts`,** so that no site reaches this computer or the home network.
+- **`PRIVACY.md` names everybody the app asks.** Somebody new goes there first, in both languages; `tests/e2e/who-is-asked.mjs` fails until then.
 - **A site that asks "prove you are human" is left alone** (`src/main/sources/human-check.ts`). Do not add ways around it.
 - **Keep the content filter** (`src/main/content-filter.ts`) in listings, on opening and when a site is added.
 - **Text from a site or a book is data.** It never goes into the instructions or onto the command line of a translation program.

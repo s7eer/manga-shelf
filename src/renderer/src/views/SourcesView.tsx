@@ -22,6 +22,7 @@ import type { StripFacts } from '../sites/strip-of'
 import { useOnline, useSavedChapters } from '../sites/useOnline'
 import { usePresses } from '../sites/usePresses'
 import { useSiteSearch } from '../sites/useSiteSearch'
+import { useSamePlace } from '../sites/useSamePlace'
 import { AT_FIRST, keyOf, useSitesFeed } from '../sites/useSitesFeed'
 import { useVisit, useWall } from '../sites/useWall'
 import { momentWords, sinceWords } from '../sites/words'
@@ -37,6 +38,8 @@ import { useRoom } from '../strips/useRoom'
 const STEP = 60, MOST = 3000
 /** So far down the page begins with the line to choose by. */
 const BEGIN = 60
+/** A look for new chapters that begins so soon after "Check now" was meant by it. */
+const PRESS_MS = 3000
 
 export function SourcesView({ initialSourceId, find }: { initialSourceId?: SourceId; find?: string }) {
   const { sources } = useSourceList()
@@ -50,7 +53,7 @@ function SitesPage({ sources, initialSourceId, find }: { sources: SourceInfo[]; 
   const [kept, setKept] = useState<Choice>(() => (initialSourceId ? { ...EVERYTHING, sites: [initialSourceId] } : readChoice()))
   const choice = useMemo(() => withoutGone(sources, kept), [sources, kept])
   const [, again] = useReducer((turn: number) => turn + 1, 0)
-  const [box, room] = useRoom<HTMLDivElement>()
+  const [box, room] = useRoom<HTMLDivElement>(), heldKey = useSamePlace(room)
   const visit = useVisit(entry.id)
   const { query, some, one, searches, found, search } = useSiteSearch(entry.id, sources, choice), reading = useReading()
 
@@ -73,8 +76,8 @@ function SitesPage({ sources, initialSourceId, find }: { sources: SourceInfo[]; 
   }, [find, initialSourceId]) // eslint-disable-line react-hooks/exhaustive-deps
 
   /* ---------- the works ---------- */
-  // Another address of a site makes another page: everything on the old one leads to the old address.
-  const addresses = useMemo(() => sources.map(({ id, baseUrl }) => `${id} ${baseUrl}`).join(), [sources]), key = `${keyOf(choice)} ${addresses}`, stand = visit.stands.get(key)
+  // Another address of a site makes another page: everything on the old one leads to the old address. So does one that has closed.
+  const addresses = useMemo(() => sources.map(({ id, baseUrl, closed }) => `${id} ${closed ? '' : baseUrl}`).join(), [sources]), key = `${keyOf(choice)} ${addresses}`, stand = visit.stands.get(key)
   const online = useOnline(), feed = useSitesFeed(key, choice, stand?.count ?? AT_FIRST, stand?.until)
   const states = useMemo(() => new Map([...(feed?.others ?? []), ...(feed?.sites ?? [])].map((site) => [site.sourceId, site])), [feed?.others, feed?.sites])
   const offline = !online || ((feed?.sites.length ?? 0) > 2 && feed!.sites.every(({ state }) => state === 'silent'))
@@ -100,9 +103,13 @@ function SitesPage({ sources, initialSourceId, find }: { sources: SourceInfo[]; 
   /** The page is made anew, with all that is here by now. */
   const anew = useCallback(() => { visit.stands.clear(); again(); window.scrollTo(0, 0); document.getElementById('sources')?.focus({ preventScroll: true }) }, [visit])
 
-  // What was asked for by hand is wanted now: new chapters, and everything once the connection is back.
-  const { running, found: came } = useFollowChecks(), looked = useRef(false), tried = useRef(false)
-  useEffect(() => { if (running) looked.current = true; else if (looked.current) { looked.current = false; if (came) window.setTimeout(anew, 150) } }, [running]) // eslint-disable-line react-hooks/exhaustive-deps
+  // What was asked for by hand is wanted now: new chapters, and everything once the connection is back. What the app finds by itself waits for "New works".
+  const { running, found: came } = useFollowChecks(), pressed = useRef(0), byHand = useRef(false), tried = useRef(false)
+  useEffect(() => {
+    if (running) { byHand.current = Date.now() - pressed.current < PRESS_MS; return }
+    if (byHand.current && came) window.setTimeout(anew, 150)
+    byHand.current = false
+  }, [running]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (!offline && tried.current) { tried.current = false; anew() } }, [offline, anew])
   const { add, move, options, dialogs } = useSiteDialogs((site, moved) => { if (moved) anew(); else choose({ ...EVERYTHING, order: choice.order, sites: [site] }) })
 
@@ -118,7 +125,7 @@ function SitesPage({ sources, initialSourceId, find }: { sources: SourceInfo[]; 
       <div className="sites-top">
         {query && !one ? <FoundHead found={found} /> : <h2 id="sources-title">{title}</h2>}
         {button}
-        {!query && <YoursMenu sources={sources} onSeen={() => window.setTimeout(anew)} />}
+        {!query && <YoursMenu sources={sources} onCheck={() => { pressed.current = Date.now() }} onSeen={() => window.setTimeout(anew)} />}
         <SitesField query={query} where={some ? siteWords(some) : null} onSearch={search} />
       </div>
       {!query && <SitesBar {...{ sites: sources, choice, states, art, offline }} onChoose={choose} onAgain={(site) => void window.mangaShelf.refreshFeed([site])} onAdd={add} onOptions={options} />}
@@ -132,8 +139,8 @@ function SitesPage({ sources, initialSourceId, find }: { sources: SourceInfo[]; 
             {alone && silent && <SiteTrouble site={alone} trouble={silent.trouble ?? { message: 'The site could not be reached.' }} onAgain={() => void window.mangaShelf.refreshFeed([alone.id])} onMove={(address) => move(alone, address)} />}
             <SinceRow {...{ wall, own, facts, room, when, open }} onOpen={openStrip} onMenu={openMenu} onRest={openPlate} />
             <section className="sites-wall" aria-label="Works" data-testid="sites-wall">
-              <OrderSwitch order={choice.order} onChoose={(order) => choose({ ...choice, order })} />
-              <Wall key={key} {...{ wall, facts, room, when, open }} atOf={own.at} more={!!feed?.more} said={hasLine(wall)} focusKey={entry.focusKey} onOpen={openStrip} onMenu={openMenu} onRest={openPlate} onFurther={further} />
+              {(!wall.ready || wall.days.length > 0 || choice.order === 'popular') && <OrderSwitch order={choice.order} onChoose={(order) => choose({ ...choice, order })} />}
+              <Wall key={key} {...{ wall, facts, room, when, open }} atOf={own.at} more={feed?.more ?? wall.ready} said={hasLine(wall)} focusKey={heldKey() ?? entry.focusKey} onOpen={openStrip} onMenu={openMenu} onRest={openPlate} onFurther={further} />
               {wall.ready && !wall.days.length && !wall.best.length && !silent && !offline && <p className="source-state-title">Nothing here now</p>}
             </section>
           </>

@@ -4,7 +4,7 @@ import type { Library, Series } from '../src/shared/types'
 import { emptyLibrary } from '../src/shared/types'
 import { newWords, ownWorks, placeIn } from '../src/renderer/src/sites/own-works'
 import { chooseSites, chooseWord, EVERYTHING, siteWords, sitesFor, withoutGone, type Choice, type Site } from '../src/renderer/src/sites/site-choice'
-import { bestOf, daysOf, frameOf, goOn, inOneRun, plateOf, type Day } from '../src/renderer/src/sites/wall-days'
+import { beganAt, bestOf, daysOf, frameOf, goOn, inOneRun, plateOf, type Day } from '../src/renderer/src/sites/wall-days'
 import { agoShort, momentWords, sinceWords } from '../src/renderer/src/sites/words'
 import { wallRows } from '../src/renderer/src/strips/strip-rows'
 
@@ -102,6 +102,22 @@ describe('works that come later', () => {
     expect(said(days)).toEqual(['today "Today": a0,a1,a2,a3,a4,a5', 'yesterday "Yesterday": y0,y1,y2,y3,y4,y5'])
     expect(late.map(({ title }) => title)).toEqual(['famous'])
   })
+  it('go on under a day that is drawn to its end when somebody scrolls further', () => {
+    const few = many('n', 4, at(23, 9), false), all = [...today, ...yesterday, ...few], drawn = new Set([...ids(...today, ...yesterday), plateOf('yesterday')])
+    const further = [...all, ...many('z', 3, at(23, 2)), ...many('m', 2, at(23, 1), false), work('old', at(12, 3))]
+    // Nobody scrolled: these are late.
+    expect(goOn(daysOf(all, frame), daysOf(further, frame), drawn).late).toHaveLength(3)
+    const { days, late } = goOn(daysOf(all, frame), daysOf(further, frame), drawn, 0, new Set()), [first, second] = ['today "Today": a0,a1,a2,a3,a4,a5', 'yesterday "Yesterday": y0,y1,y2,y3,y4,y5 + n0,n1,n2,n3']
+    expect(said(days)).toEqual([first, second, 'yesterday+1: z0,z1,z2 + m0,m1', 'before "Before": old'])
+    expect([days[2].apart, days[2].leads, late.length, beganAt(days[2].key, frame) === beganAt('yesterday', frame)]).toEqual([true, false, 0, true])
+    // What was late before that stays late, or the plate that says so would come and go.
+    expect(goOn(daysOf(all, frame), daysOf(further, frame), drawn, 0, ids(...further.slice(-6, -4))).late.map(({ title }) => title)).toEqual(['z0', 'z1'])
+    // Nobody saw them yet: the next ones stand with them. Then these are drawn as well, and it goes on below.
+    const more = daysOf([...further, ...many('x', 2, at(23, 0, 30))], frame)
+    expect(said(goOn(days, more, drawn, 0, new Set()).days).slice(2)).toEqual(['yesterday+1: z0,x0,z1,x1,z2 + m0,m1', 'before "Before": old'])
+    expect(said(goOn(days, more, new Set([...drawn, ...ids(...further.slice(-6)), plateOf('yesterday+1')]), 0, new Set()).days).slice(2, 4)).toEqual(['yesterday+1: z0,z1,z2 + m0,m1', 'before "Before": old'])
+    expect(said(goOn(days.slice(0, 3), more, new Set([...drawn, ...ids(...many('z', 3, 0)), plateOf('yesterday+1')]), 0, new Set()).days).slice(2)).toEqual(['yesterday+1: z0,z1,z2 + m0,m1', 'yesterday+2: x0,x1', 'before "Before": old'])
+  })
   it('take the places that were kept for them', () => {
     const before = daysOf(today, frame), more = many('b', 3, at(24, 20))
     const { days, late } = goOn(before, daysOf([...today, ...more], frame), ids(...today), 2)
@@ -109,6 +125,13 @@ describe('works that come later', () => {
     expect(late.map(({ title }) => title)).toEqual(['b2'])
     // The plate of those few know needs a place, too.
     expect(said(goOn(before, daysOf([...today, ...more, work('nobody', at(24, 20), 1.5, false)], frame), ids(...today), 2).days)).toEqual(['today "Today": a0,a1,a2,a3,a4,a5,b0 + nobody'])
+  })
+  it('find no free place any more once what few know stands there', () => {
+    // A site that answers after everybody has stopped waiting for it.
+    const few = many('n', 9, at(24, 9), false), before = daysOf([...today, ...few], frame), shown = new Set([...ids(...today, ...few.slice(0, 3)), plateOf('today')])
+    const { days, late } = goOn(before, daysOf([...today, ...few, ...many('b', 3, at(24, 20))], frame), shown, 4)
+    expect(days[0].known).toHaveLength(6)
+    expect(late).toHaveLength(3)
   })
   it('never move a row that stands, however many come before the last site has answered', () => {
     const room = { wide: 1450, high: 1000 }, strips = (works: readonly FeedWork[]) => works.map(({ id, title }) => ({ key: id, name: title, cover: null }))

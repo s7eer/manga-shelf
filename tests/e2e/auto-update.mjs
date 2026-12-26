@@ -174,6 +174,10 @@ try {
   await page.keyboard.press('Escape')
   await page.locator('#resume').click()
   await waitForPage(page, 3)
+  await banner().waitFor()
+  const apart = await page.evaluate(() => document.querySelector('.reader-bottom').getBoundingClientRect().top - document.querySelector('.app-notices').getBoundingClientRect().bottom)
+  assert.ok(apart >= 0, `the banner lies ${Math.round(-apart)} px over the bar of the reader`)
+  console.log('PASS  over a page that is read the banner leaves the reader its bar')
   await app.evaluate(({ dialog }) => {
     dialog.showMessageBox = async (_window, options) => {
       globalThis.updateSaveButtons = options.buttons

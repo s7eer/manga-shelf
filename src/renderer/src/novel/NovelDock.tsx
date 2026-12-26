@@ -21,6 +21,7 @@ interface Props {
   voiceKeys: ReactNode
   voiceNote: ReactNode
   arabic: NovelArabicControls
+  onTranslate(): void
   /** Which panel is open over the bar. */
   panel: NovelPanel | null
   onLook(): void
@@ -52,7 +53,7 @@ export function NovelDock(props: Props) {
         <p className="reader-counter" id="counter"><b data-testid="novel-percent">{props.percent}%</b> <span data-testid="novel-left">{props.voiceNote ?? props.left}</span></p>
       </div>
       <button type="button" className="dock-button" id="novel-voice" aria-pressed={props.speaking} aria-expanded={panel === 'voice'} title={props.speaking ? 'Speed, voice and timer' : 'Read aloud (R)'} onClick={props.onVoice}><Icon name="voice" /><span className="sr-only">Read aloud</span></button>
-      <button type="button" className={`dock-button translate-button${arabic.working ? ' is-working' : ''}`} id="translate" aria-pressed={arabic.visible} disabled={arabic.already} title={translate} onClick={arabic.press}>
+      <button type="button" className={`dock-button translate-button${arabic.working ? ' is-working' : ''}`} id="translate" aria-pressed={arabic.visible} disabled={arabic.already} title={translate} onClick={props.onTranslate}>
         <Icon name="translate" /><span className="sr-only">Translate</span>
       </button>
       <button type="button" className="dock-button" id="reader-view" aria-expanded={panel === 'look'} aria-controls="reader-tools" title="Page view" onClick={props.onLook}><Icon name="settings" /><span className="sr-only">Page view</span></button>

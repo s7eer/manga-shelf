@@ -7,7 +7,7 @@ import { useLibrary } from '../state/library'
 import { sourceName } from '../state/sources'
 import { shortName } from './names'
 
-export function YoursMenu({ sources, onSeen }: { sources: SourceInfo[]; onSeen(): void }) {
+export function YoursMenu({ sources, onCheck, onSeen }: { sources: SourceInfo[]; onCheck(): void; onSeen(): void }) {
   const { library, openNews } = useLibrary()
   const { running, done, total, silent, refused, checkNow } = useFollowChecks()
   const watched = watchedWorks(library), now = Date.now(), waiting = currentNews(library).filter((entry) => !entry.opened && newsDay(entry, now))
@@ -22,7 +22,7 @@ export function YoursMenu({ sources, onSeen }: { sources: SourceInfo[]; onSeen()
       <MenuButton
         small label="New chapters" says="New chapters" testId="yours-menu" note={state && <span data-testid="news-status">{state}</span>}
         items={[
-          ...(watched.length && !running ? [{ label: 'Check now', testId: 'check-now', run: checkNow }] : []),
+          ...(watched.length && !running ? [{ label: 'Check now', testId: 'check-now', run: () => { onCheck(); checkNow() } }] : []),
           ...(waiting.length ? [{ label: 'Mark all as seen', testId: 'all-seen', run: () => { openNews(waiting.map((entry) => entry.url)); onSeen() } }] : [])
         ]}
       ><span aria-hidden="true">&#8226;&#8226;&#8226;</span></MenuButton>

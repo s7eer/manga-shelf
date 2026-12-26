@@ -42,6 +42,8 @@ win:
     - portable
   artifactName: ${productName}-${version}-${arch}.${ext}
 nsis:
+  # Manga Shelf under "Open with" in the Explorer (docs/opening-files.md). Not "fileAssociations": those take a kind of file over.
+  include: build/installer.nsh
   deleteAppDataOnUninstall: false
   oneClick: false
   allowToChangeInstallationDirectory: true

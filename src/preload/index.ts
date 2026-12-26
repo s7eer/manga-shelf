@@ -1,4 +1,5 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
+import { openedApi } from './opened'
 import type {
   AppSettings,
   UpdateSnapshot,
@@ -33,6 +34,7 @@ import type { OpenBookPages } from '../shared/open-book'
 import type { NovelArrival, NovelText, NovelTranslateReply, NovelTranslation } from '../shared/novel'
 import type { TranslatePrefs } from '../shared/translate-prefs'
 import type { ChapterTranslation, KnownName, TranslateReply, TranslationSample, TranslatorStatus } from '../shared/translate'
+import { translationFiles } from './translation-files'
 import type { SiteCheck, SiteInfo, SiteStep, SiteStepState } from '../shared/sites'
 import type { CalendarSnapshot } from '../shared/calendar/api'
 import type { Reminder } from '../shared/calendar/reminders'
@@ -42,6 +44,7 @@ import type { AheadState } from '../shared/keep-ahead'
 import type { KnownSize, PictureSize, SavedChapter, SavedMove, SavedWork, SourceInfo, SourceListing, SourceMangaDetails, SourceChapterPages, SourceDownloadJobState } from '../shared/sources'
 
 const api: MangaShelfApi = {
+  ...openedApi(ipcRenderer),
   pickFolder: (purpose) => ipcRenderer.invoke('dialog:pick-folder', purpose) as Promise<string | null>,
   scanFolder: (path, editions: EditionFolder[] = [], novel = false) => ipcRenderer.invoke('library:scan', path, editions, novel) as Promise<ScanResult>,
   checkEditionFolders: (editions: EditionFolder[]) =>
@@ -303,6 +306,7 @@ const api: MangaShelfApi = {
   openSpeechSettings: () => ipcRenderer.send('novel:speech-settings'),
   loadTranslationSample: () => ipcRenderer.invoke('translate:load-sample') as Promise<TranslationSample | null>,
   saveTranslationSample: (sample) => ipcRenderer.invoke('translate:save-sample', sample) as Promise<void>,
+  ...translationFiles,
   listSources: () => ipcRenderer.invoke('sources:list') as Promise<SourceInfo[]>,
   browseSource: (sourceId, page, only) => ipcRenderer.invoke('sources:browse', sourceId, page, only) as Promise<LookupResult<SourceListing>>,
   searchSource: (sourceId, query, only, page) =>
@@ -310,7 +314,7 @@ const api: MangaShelfApi = {
   sourceManga: (sourceId, url) => ipcRenderer.invoke('sources:manga', sourceId, url) as Promise<LookupResult<SourceMangaDetails>>,
   sourceChapterPages: (sourceId, chapterUrl) =>
     ipcRenderer.invoke('sources:chapter-pages', sourceId, chapterUrl) as Promise<LookupResult<SourceChapterPages>>,
-  checkSite: (address) => ipcRenderer.invoke('sites:check', address) as Promise<SiteCheck>,
+  checkSite: (address, moving) => ipcRenderer.invoke('sites:check', address, moving) as Promise<SiteCheck>,
   onSiteCheckStep: (listener) => {
     const handler = (_event: unknown, step: SiteStep, state: SiteStepState) => listener(step, state)
     ipcRenderer.on('sites:check-step', handler)
@@ -320,6 +324,12 @@ const api: MangaShelfApi = {
   moveSite: (id) => ipcRenderer.invoke('sites:move', id) as Promise<SiteInfo>,
   renameSite: (id, name) => ipcRenderer.invoke('sites:rename', id, name) as Promise<void>,
   removeSite: (id) => ipcRenderer.invoke('sites:remove', id) as Promise<void>,
+  takeSiteList: () => ipcRenderer.invoke('sites:take-list') as ReturnType<MangaShelfApi['takeSiteList']>,
+  onSiteList: (listener) => {
+    const handler = () => listener()
+    ipcRenderer.on('sites:list', handler)
+    return () => ipcRenderer.removeListener('sites:list', handler)
+  },
   hiddenSites: () => ipcRenderer.invoke('sites:hidden') as Promise<SiteInfo[]>,
   restoreSite: (id) => ipcRenderer.invoke('sites:restore', id) as Promise<void>,
   onSitesChanged: (listener) => {

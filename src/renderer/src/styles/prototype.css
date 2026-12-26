@@ -155,7 +155,7 @@ canvas { display: block; width: 100%; height: 100%; }
 }
 #add-dialog::backdrop { background: var(--shadow); }
 .dialog-head { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); margin-block-end: var(--s3); }
-.dialog-head h2 { font: 400 var(--t-head)/1.2 var(--display); }
+.dialog-head h2 { min-width: 0; font: 400 var(--t-head)/1.2 var(--display); overflow-wrap: anywhere; }
 .add-label { display: grid; gap: var(--s2); margin-block: var(--s4); color: var(--soft); }
 .add-label input {
   min-width: 0;

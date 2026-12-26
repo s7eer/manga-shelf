@@ -14,6 +14,7 @@
  */
 import type { NovelText } from '../../shared/novel'
 import type { LookupErrorCode } from '../../shared/online'
+import { movedUrl } from '../../shared/site-moves'
 import { classifyError, LookupError } from '../lookup'
 import { decodeEntities } from '../novel/xhtml'
 import { textUpTo } from '../read-up-to'
@@ -37,6 +38,10 @@ export interface SourceConnectorOptions {
   fetch: SourceFetcher
   /** The site's addresses, its own first. Only ones that are the site's today: a name it gave up may belong to somebody else. */
   mirrors?: string[]
+  /** Addresses it had before. What was kept from there is asked for at the one it has now, and nobody is asked there any more. */
+  former?: string[]
+  /** More hosts its pictures lie on. */
+  pictures?: string[]
   /** Override the browser-like default User-Agent (some APIs answer Cloudflare challenges to it). */
   userAgent?: string
   /** A request that hears nothing for this long is given up. */
@@ -102,6 +107,8 @@ export interface SourceConnector {
    * (the site itself plus any image/CDN hosts it uses).
    */
   readonly imageHostSuffixes: string[]
+  /** More of them: the hosts of the site's addresses, now and before, and the ones that were named with its address. */
+  readonly movedHosts?: string[]
   /** `only` is asked of a site that has comics and novels (`info.alsoNovels`): its novels alone. */
   browse(page: number, only?: 'novel'): Promise<SourceListing>
   /** `page`: further ones are asked for one after the other, as long as the last had `hasMore`. */
@@ -169,6 +176,8 @@ export abstract class BaseConnector implements SourceConnector {
   abstract readonly imageHostSuffixes: string[]
   protected readonly fetcher: SourceFetcher
   protected readonly bases: string[]
+  private readonly former: string[]
+  readonly movedHosts: string[]
   protected readonly timeoutMs: number
   protected readonly minIntervalMs: number
   private readonly imageConcurrency: number
@@ -188,6 +197,8 @@ export abstract class BaseConnector implements SourceConnector {
     this.fetcher = options.fetch
     this.bases = (options.mirrors ?? []).map((base) => base.replace(/\/+$/, ''))
     if (this.bases.length === 0) this.bases = ['']
+    this.former = options.former ?? []
+    this.movedHosts = [...[...this.bases, ...this.former].filter(Boolean).map((base) => new URL(base).hostname), ...options.pictures ?? []].map((host) => host.replace(/^www\./, ''))
     this.timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS
     this.minIntervalMs = options.minIntervalMs ?? DEFAULT_MIN_INTERVAL_MS
     this.imageConcurrency = Math.max(1, options.imageConcurrency ?? DEFAULT_IMAGE_CONCURRENCY)
@@ -202,6 +213,12 @@ export abstract class BaseConnector implements SourceConnector {
   protected get base(): string {
     return this.bases[this.now() < this.standIn.until ? this.standIn.index : 0] ?? ''
   }
+
+  /** The address the site is known by, whichever is in use. */
+  protected get home(): string {
+    return this.bases[0]
+  }
+
 
   /** The words a site had an answer for, by what was typed. */
   private readonly worded = new Map<string, string>()
@@ -441,10 +458,10 @@ export abstract class BaseConnector implements SourceConnector {
     return this.bases.findIndex((base) => base !== '' && url.startsWith(`${base}/`))
   }
 
-  /** The same page at the address in use. */
-  private here(url: string): string {
+  /** The same page at the address in use, also one that was kept from an address the site had before. */
+  protected here(url: string): string {
     const at = this.addressOf(url)
-    return at < 0 ? url : this.base + url.slice(this.bases[at].length)
+    return at < 0 ? movedUrl(url, this.base, this.former) : this.base + url.slice(this.bases[at].length)
   }
 
   /** The same page at the next address, after the last one at the first again. */

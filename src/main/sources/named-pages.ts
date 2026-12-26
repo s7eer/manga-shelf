@@ -48,6 +48,16 @@ function placeOf(name: string, shown: readonly string[]): ((name: string) => str
   return null
 }
 
+const COUNTED = /\bpages\s*=\s*\[(?=\s*\{\s*"page_image")/
+/** So many pages the chapter has: `var pages = [{"page_image":"01.png",…},…]` stands on the pages of a common reader. Null where nothing says so. */
+export function countedPages(scripts: readonly string[]): number | null {
+  for (const code of scripts) {
+    const start = COUNTED.exec(code)
+    if (start) return inBrackets(code, start.index + start[0].length).match(/"page_image"/g)?.length ?? null
+  }
+  return null
+}
+
 /** The longest list that begins with a picture the page shows: it can name the pages of other chapters too. */
 export function namedPages(scripts: readonly string[], shown: readonly string[]): NamedPages | null {
   const first = new Set(shown.map(bare))

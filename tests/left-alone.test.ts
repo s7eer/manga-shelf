@@ -33,7 +33,7 @@ describe('what is left alone', () => {
     expect(left.wait(['a'])).toBe(10 * MINUTE)
   })
 
-  it.each(['locked', 'human-check', 'refused', 'moved'] as const)('stays so for a day when its site says: %s', (why) => {
+  it.each(['locked', 'human-check', 'refused', 'moved', 'closed'] as const)('stays so for a day when its site says: %s', (why) => {
     const left = new LeftAlone(file)
     left.leave('chapter', why)
     expect(left.wait(['chapter'])).toBe(24 * HOUR)

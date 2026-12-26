@@ -15,6 +15,7 @@ html:has(.series-page) { scrollbar-gutter: stable; }
 /* The display face has one weight. A Japanese name stands in a face of Windows, and there in its heavy cut. Letters that are joined keep
    their distance, and their tails need room. */
 .work-title.is-arabic { padding-block-end: 0; font: 700 1em/1.24 var(--font); letter-spacing: 0; text-indent: 0; }
+.is-wide > .work-title.is-arabic { padding-block-end: .26em; }
 .work-side { flex: 1; display: grid; gap: var(--s2); min-width: 0; padding-block-end: var(--s2); }
 .work-does { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); margin-block-start: var(--s2); }
 .work-does .reader-control { min-height: 40px; padding: var(--s2) var(--s4); font-size: var(--t-plate); }

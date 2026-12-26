@@ -29,6 +29,7 @@ import { inReadingOrder } from '../../../shared/scan-rules'
 import { mergeVariantLists, variantSourcePath, withUpscaledVariant } from '../../../shared/variants'
 import { ACTION_NOTICE_MS, showNotice, type NoticeAction } from '../components/Notices'
 import { presentError } from '../../../shared/errors'
+import { withMovedSites, type SiteMove } from '../../../shared/site-moves'
 import { seriesVolumes, volumesWithoutCover, type Volume } from '../../../shared/volumes'
 import { betterKind, isNovel, kindFromPage, type KnownKind } from '../../../shared/kinds'
 import { splitOutgrown } from '../../../shared/auto-lookup'
@@ -147,6 +148,8 @@ export interface LibraryActions {
   followWork(work: Omit<FollowedWork, 'followedAt'>): void
   /** Stop following the work at this URL (no-op when it is not followed). */
   unfollowWork(url: string): void
+  /** Some sites have another address by the list of sites: what is followed or read there goes along (shared/site-moves.ts). */
+  goAlong(moves: readonly SiteMove[]): void
   /** The chapters of works on sites were looked at: when, what was new, and what a followed work has now. */
   noteLooks(looks: Look[], found: NewChapter[]): void
   /** New chapters that were opened, or that the user knows about. */
@@ -210,7 +213,7 @@ interface LibraryContextValue extends LibraryActions {
   resolveDownloadMatch(choice: string | 'new' | null): void
 }
 
-const LibraryContext = createContext<LibraryContextValue | null>(null)
+export const LibraryContext = createContext<LibraryContextValue | null>(null)
 
 /** Space between automatic lookups: ComicVine rate-limits fast clients. */
 const AUTO_LOOKUP_GAP_MS = 1200
@@ -1046,6 +1049,9 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         const rest = lib.followed.filter((entry) => entry.url !== work.url)
         return { ...lib, followed: [{ ...work, followedAt: Date.now() }, ...rest] }
       })
+    },
+    goAlong(moves) {
+      update((lib) => withMovedSites(lib, moves))
     },
     unfollowWork(url) {
       update((lib) => {

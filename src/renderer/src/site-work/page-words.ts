@@ -18,6 +18,7 @@ export function silentWords(site: string, code: string | null, message: string):
     case 'down': return `${site} is down or being repaired.`
     case 'rate-limited': return `${site} asked for a pause of a few minutes.`
     case 'not-found': return `${site} has no page for this work any more.`
+    case 'closed': return `${site} has closed.`
     case 'refused': return `${site} keeps Manga Shelf out.`
     case 'human-check': return `${site} asks visitors to prove they are human, so Manga Shelf cannot read it.`
     case 'moved': return `${site} has another address now.`

@@ -34,5 +34,8 @@ describe('content filter', () => {
     const service = new SourceService({ connectors: [connector] })
     expect(await titles()).toEqual(['Berserk', 'Quiet Name'])
     expect(await titles()).toEqual(['Berserk'])
+    // A list that prints the genres says it at once, and "Adult" alone says nothing.
+    listing.items.push({ ...item('Silent Name'), genres: ['Drama', 'Smut'] } as ReturnType<typeof item>, { ...item('Loud Name'), genres: ['Adult'] } as ReturnType<typeof item>)
+    expect(await titles()).toEqual(['Berserk', 'Loud Name'])
   })
 })

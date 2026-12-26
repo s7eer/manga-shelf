@@ -74,7 +74,7 @@ export function SitesBar({ sites, choice, states, art, offline, onChoose, ...cal
               return <i key={id} className={state?.state === 'silent' && !offline ? 'is-silent' : state && waitsFor(state, Date.now()) ? 'is-waiting' : on.has(id) && !offline ? undefined : 'is-off'}><SlicePicture art={art[id]} /></i>
             })}
           </span>
-          <b><bdi>{sites.length ? siteWords(now) : ''}</bdi></b>
+          <b dir="auto">{sites.length ? siteWords(now) : ''}</b>
         </button>
         {chosen && <button type="button" className="from-all" data-testid="sites-reset" aria-label="All sites" onClick={() => onChoose({ ...choice, sites: null })}>&#215;</button>}
         {open && <SitesSheet id={sheet} plate={plate} {...{ sites, choice, states, art, onChoose }} {...calls} onAdd={() => { setOpen(false); calls.onAdd() }} />}

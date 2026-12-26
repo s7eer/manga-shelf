@@ -2,11 +2,14 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { useLibrary, hasBackend } from './state/library'
 import { useWebShelfUpdates } from './state/follow-checks'
 import { useSavedDownloads } from './state/saved-downloads'
+import { useSiteMoves } from './state/site-moves'
 import { useReminderChecks } from './state/reminders'
 import { useWeeklyBackup } from './state/backup'
 import { useEarlierQuestion } from './library/chapter-marks'
 import { useKinds } from './library/useKinds'
 import { isReading, useNav } from './state/nav'
+import { useOpened } from './opened/OpenedFiles'
+import { OpenedReader } from './opened/OpenedReader'
 import { clearMotion, DOOR, play, prefersReducedMotion, scrollBehavior } from './state/motion'
 import { goBackTo, isInView } from './state/whole-page'
 import { LibraryView } from './views/LibraryView'
@@ -24,6 +27,7 @@ import { SourceDownloadsPanel } from './components/SourceDownloads'
 import { onOpenOnlineReview } from './state/online-review'
 import { onOpenAniListPicker } from './state/anilist-picker'
 import { onRequestOpenSeries } from './state/open-series'
+import { TranslationWindow } from './translation-files/TranslationWindow'
 
 /** How high the lasting notices are (`--notices` in styles/app.css): the page ends above them, and passing ones stand above them. */
 function measureNotices(notices: HTMLDivElement | null): (() => void) | undefined {
@@ -42,8 +46,10 @@ export function App() {
   } = useLibrary()
   const { entry, stack, transition, back, home, navigate, replace } = useNav()
   const updates = useUpdates()
+  const { opening } = useOpened()
   useWebShelfUpdates()
   useSavedDownloads()
+  useSiteMoves()
   useReminderChecks()
   useWeeklyBackup()
   useKinds()
@@ -159,6 +165,7 @@ export function App() {
     )
   }
   if (!ready) view = <p className="boot-status" role="status" aria-live="polite">Opening your library…</p>
+  else if (opening) view = <p className="boot-status" role="status" aria-live="polite">Opening <bdi dir="ltr">{opening}</bdi>…</p>
   else if (route.name === 'library') view = <LibraryView onAdd={() => setAdding(true)} />
   else if (route.name === 'shelf') view = <SeriesView seriesId={route.seriesId} volumeNumber={route.volume} nextThen={route.next} />
   else if (route.name === 'sources') view = <SourcesView initialSourceId={route.sourceId} find={route.find} />
@@ -228,7 +235,7 @@ export function App() {
               </button>
             </div>
           )}
-          {view}
+          <OpenedReader>{view}</OpenedReader>
         </section>
       </main>
       {(saveError || storageNotice || showUpdate) && (
@@ -253,6 +260,7 @@ export function App() {
       <SourceDownloadsPanel />
       <OnlineReviewDialog seriesId={reviewSeriesId} open={!!reviewSeriesId} onClose={() => setReviewSeriesId(null)} />
       <AniListPickerDialog seriesId={aniListSeriesId} open={!!aniListSeriesId} onClose={() => setAniListSeriesId(null)} />
+      <TranslationWindow adding={adding} />
       <DownloadMatchDialog request={downloadMatch} onChoose={resolveDownloadMatch} />
       <BringBackDialog />
       <Notices />

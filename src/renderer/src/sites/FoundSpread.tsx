@@ -100,7 +100,7 @@ export function FoundSpread(props: Props) {
         <div className="found-rest">
           {/* Its place stays where nobody has a story: the name would drop. */}
           {story ? <Story text={story} wide={plan.words} open={whole} onOpen={onWhole} /> : <div className="found-story" aria-hidden="true">{story === undefined && <Bones />}</div>}
-          <p className="found-facts">{(facts !== undefined || known) && factsLine(novel, by, facts, known ? last : facts?.chapters ?? 0)}</p>
+          <p className="found-facts">{(facts !== undefined || known) && factsLine(novel, by, facts, known ? last : 0)}</p>
           <div className="found-goes">
             {first < 0 && resume}
             {choices.map(({ language, place }, at) => (place ? (

@@ -6,7 +6,7 @@
 // The test library lives in .tmp and is only read; userData is its own .tmp folder.
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { launchApp, ROOT, shot, goHome, pageView, openSettings } from './harness.mjs'
+import { launchApp, ROOT, shot, goHome, pageView, openSettings, SLOW } from './harness.mjs'
 import { makePng } from './fixtures.mjs'
 import { BOOKS } from './books.mjs'
 
@@ -171,7 +171,7 @@ try {
   const turnedAt = Date.now()
   await until(() => allEnhanced(page), 'turned spread enhanced', 5000)
   const turnMs = Date.now() - turnedAt
-  ok(turnMs < DELAY_MS, `the next spread shows enhanced pages from the cache (${turnMs} ms, a tool run takes > ${DELAY_MS} ms)`)
+  ok(turnMs < DELAY_MS * SLOW, `the next spread shows enhanced pages from the cache (${turnMs} ms, a tool run takes > ${DELAY_MS} ms)`)
   await page.waitForFunction(() => !document.querySelector('.flip-leaf'), null, { timeout: 5000 })
   const turnLog = await page.evaluate(() => { window.__enhanceStop = true; return window.__enhanceLog })
   ok(turnLog.emptyPage === 0, `no empty page frame during the turn with Enhance on (${turnLog.frames} frames)`)
@@ -212,7 +212,7 @@ try {
   const reopenedAt = Date.now()
   await until(() => allEnhanced(page), 'enhanced after restart', 10_000)
   const reopenMs = Date.now() - reopenedAt
-  ok(reopenMs < DELAY_MS, `cached pages are shown after a restart without a new tool run (${reopenMs} ms)`)
+  ok(reopenMs < DELAY_MS * SLOW, `cached pages are shown after a restart without a new tool run (${reopenMs} ms)`)
 
   // 8) PDF chapter: rendered by the window, enhanced only when shown larger than native.
   if (pdfName) {

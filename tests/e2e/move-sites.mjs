@@ -5,6 +5,7 @@
 //   Quay, Mill       /novel/<slug>/, /tale/…   two sites of novels
 import { createServer } from 'node:http'
 import { drawPng } from './fixtures.mjs'
+import { READY_SITES } from './harness.mjs'
 
 export const HARBOUR = 'https://fake-site.com'
 export const LANTERN = 'https://second-fake-site.com'
@@ -15,6 +16,7 @@ const recipe = (works, novels = false) => ({ render: [], works: `${works}/*`, li
 export const SITES = {
   version: 1,
   // The ready-made sites would only be asked in vain.
+  hidden: READY_SITES,
   sites: [
     { id: 'custom:fake-site.com', name: 'Harbour — الميناء', baseUrl: HARBOUR, language: 'ar', recipe: recipe('comic') },
     { id: 'custom:second-fake-site.com', name: 'Lantern', baseUrl: LANTERN, language: 'en', recipe: recipe('series') },

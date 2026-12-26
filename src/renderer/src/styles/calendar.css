@@ -3,6 +3,7 @@
  * ahead, to look through once it is there. What comes on a day stands beside its number on one floor, large to small.
  */
 .cal { container-type: inline-size; }
+.cal > .sites-top { margin-block-end: var(--s5); }
 /* A search is shorter than the days: the page keeps its width when the scroll bar goes. */
 html:has(.cal) { scrollbar-gutter: stable; }
 

@@ -29,6 +29,11 @@
 .ruler-place { position: absolute; z-index: 2; top: -14px; bottom: -10px; width: 9px; background: var(--red); transform: skewX(var(--lean)); transform-origin: 0 calc(100% - 10px); pointer-events: none; }
 .is-bar .ruler-place { top: -6px; bottom: -4px; width: 7px; transform-origin: 0 calc(100% - 4px); }
 .is-line .ruler-place { top: -6px; bottom: -2px; width: 5px; transform-origin: 0 100%; }
+/* Another site has more chapters: the outlines of what is missing come over the picture while it goes to its new place. */
+.is-gliding .ruler-in img { transition: left var(--settle) var(--ease), top var(--settle) var(--ease), width var(--settle) var(--ease), height var(--settle) var(--ease); }
+.is-gliding .ruler-place { transition: left var(--settle) var(--ease); }
+.is-gliding .ruler-gone { transition: opacity var(--settle); }
+@starting-style { .is-gliding .ruler-gone { opacity: 0; } }
 /* The volume that is open. */
 .ruler-chosen { position: absolute; bottom: -7px; height: 3px; background: var(--text); pointer-events: none; }
 /* Which chapter one points at. */

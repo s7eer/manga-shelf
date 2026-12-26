@@ -34,6 +34,7 @@ import { WayBackButton } from '../reader/WayBackButton'
 import { ChapterRuler } from '../strips/ChapterRuler'
 import type { Room } from '../strips/strip-rows'
 import { useRoom } from '../strips/useRoom'
+import { arabicWords, chapterEntries, useSeriesEntries } from '../translation-files/menu'
 import { DownloadMenu } from '../volumes/DownloadMenu'
 import { Elsewhere } from '../volumes/Elsewhere'
 import { OnlyCover } from '../volumes/OnlyCover'
@@ -156,6 +157,9 @@ function SeriesPage({ series, volumeNumber, nextThen }: { series: Series; volume
     else showNotice('Every chapter here already has an upscaled edition.')
   }, friendlyMessage)
   const upscales = !series.web && !novel
+  /** One part is no shelf: its cover stands beside the name. One file is no list of chapters either: the white button and the dots have all there is to it. */
+  const [only] = volumes.length === 1 ? volumes : [], lone = only?.chapters.length === 1 && !only.chapters[0].variants.length ? only.chapters[0] : null
+  const translations = useSeriesEntries(series)
   /** What can be done with the chosen part of the shelf. */
   const partEntries = (chosen: Volume): MenuItem[] => {
     const { number, chapters } = chosen, start = beginning(series, chosen, read)
@@ -171,11 +175,10 @@ function SeriesPage({ series, volumeNumber, nextThen }: { series: Series; volume
   const workEntries: MenuItem[] = [
     ...(series.web ? [{ testId: 'site-page', label: 'Site page', run: () => navigate({ name: 'source-manga', sourceId: series.web!.sourceId, url: series.web!.url }, { focusKey: 'work-more' }) }] : []),
     ...(!series.web && hasBackend() ? [{ testId: 'find-on-sites', label: 'Find on sites', run: () => navigate({ name: 'sources', find: lookupTitle(series) }, { focusKey: 'work-more' }) }] : []),
+    ...translations, ...(lone ? chapterEntries(series, lone).filter(({ danger }) => danger) : []),
     { testId: 'series-settings', label: 'Series settings', run: () => setSettings(true) }
   ]
   const onDropCover = hasBackend() ? (file: File) => void applyCover(window.mangaShelf.pathForFile(file)) : undefined
-  /** One part is no shelf: its cover stands beside the name. One file is no list of chapters either: the white button and the dots have all there is to it. */
-  const [only] = volumes.length === 1 ? volumes : [], lone = only?.chapters.length === 1 && !only.chapters[0].variants.length ? only.chapters[0] : null
   const pagesIn = ({ chapters }: Volume): string | null => (chapters.length === 1 && isVolumeFile(chapters[0]) && chapters[0].pageCount ? plural(chapters[0].pageCount, 'page') : null)
   /** What is in the chosen part, where its name does not say so. */
   const range = volume && (volume.chapters.every(isVolumeFile) ? pagesIn(volume) : part!.long === chapterRangeLabel(volume) ? null : chapterRangeLabel(volume))
@@ -186,7 +189,7 @@ function SeriesPage({ series, volumeNumber, nextThen }: { series: Series; volume
       <div ref={ref} className="page-room" aria-hidden="true" />
       <WorkHead title={series.title} room={room} cover={only && <OnlyCover series={series} volume={only} onDropCover={onDropCover} />} tall={only && tallCover(room)}>
         <SeriesAbout text={own?.description ?? (story?.text || null)} info={own} waits={waits} wide={room.wide} />
-        <WorkFacts series={series} near={volume?.number ?? 1} author={story?.author} place={lonePlace} />
+        <WorkFacts series={series} near={volume?.number ?? 1} author={story?.author} place={lone && ([lonePlace, arabicWords(series, lone)].filter(Boolean).join(' · ') || null)} />
         <div className="work-does">
           {action && (
             <button type="button" className="button" id="read" data-focus-key="read" data-chapter={lone?.key} onClick={() => openChapter(action.chapter.key, action.page, action.variant, 'read')}>

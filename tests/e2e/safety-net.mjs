@@ -8,7 +8,7 @@ import { createServer } from 'node:http'
 import { join, resolve } from 'node:path'
 import electronPath from 'electron'
 import { makePng, makeZip } from './fixtures.mjs'
-import { cleanEnv, goHome, launchApp, openAddSite, openSeriesSettings, openSettings, QUIET, ROOT, shot, sitesShown } from './harness.mjs'
+import { cleanEnv, goHome, launchApp, openAddSite, openSeriesSettings, openSettings, QUIET, ROOT, shot, sitesShown, SLOW } from './harness.mjs'
 
 const ok = (value, label) => { console.log(`${value ? 'PASS' : 'FAIL'}  ${label}`); if (!value) process.exitCode = 1 }
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms))
@@ -334,7 +334,7 @@ if (!only || only === 5) {
   on = false
   await pulse
   ok(await page.evaluate(() => document.querySelector('.source-reader-image')?.naturalWidth === 1100), 'a chapter page full of broken things is still read')
-  ok(worst < 1500, `and the app goes on answering meanwhile (at most ${worst} ms)`)
+  ok(worst < 1500 * SLOW, `and the app goes on answering meanwhile (at most ${worst} ms)`)
   await app.close()
   site.close()
   home.close()

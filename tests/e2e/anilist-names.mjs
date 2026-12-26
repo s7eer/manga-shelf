@@ -101,6 +101,15 @@ const search = async (page, name) => { await page.fill('[data-testid=anilist-sea
   await t.add(lay('Hero', 20))
   ok(await until(async () => (await t.page.locator('.notice', { hasText: 'Hero' }).filter({ hasText: 'Choose AniList entry' }).count()) > 0), 'where nobody can know which one it is, the person is asked')
   ok(await until(() => t.file().series.length === 4) && t.file().series[3].anilist === undefined, 'and nothing is taken')
+  const LONG = 'the_orange_house_(2021)_(digital)_(a_group_with_a_long_name)'
+  await t.add(lay(LONG, 2))
+  await until(() => t.file().series.length === 5)
+  await t.work(LONG)
+  await openSeriesSettings(t.page)
+  await t.page.click('[data-testid=choose-anilist]')
+  await t.page.waitForSelector('[data-testid=anilist-picker-message]')
+  const [wide, room] = await t.page.locator('#anilist-picker-dialog').evaluate((dialog) => [dialog.scrollWidth, dialog.clientWidth])
+  ok(wide <= room, `a name without blanks does not push the dialog out of its frame (${wide} of ${room} px)`)
   await t.close()
 }
 

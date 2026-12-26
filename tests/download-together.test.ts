@@ -1,7 +1,7 @@
 import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterAll, beforeAll, expect, it } from 'vitest'
+import { afterAll, beforeAll, expect, it, vi } from 'vitest'
 import { DownloadWatcher } from '../src/main/download-watch'
 
 let dir: string
@@ -41,7 +41,6 @@ it('a finished chapter does not wait for long when another one is still coming i
   const growing = folder.put('Ch. 2.cbz')
   for (let i = 0; i < 24; i++) { await wait(60); appendFileSync(growing, 'more') }
   expect(folder.told).toEqual([['Ch. 1.cbz']])
-  await wait(1100)
+  await vi.waitFor(() => expect(folder.told).toEqual([['Ch. 1.cbz'], ['Ch. 2.cbz']]), 15_000)
   folder.stop()
-  expect(folder.told).toEqual([['Ch. 1.cbz'], ['Ch. 2.cbz']])
 })

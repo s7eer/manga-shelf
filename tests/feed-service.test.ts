@@ -381,6 +381,22 @@ describe('asking the sites', () => {
     expect(popular.find((one) => one.title === 'Vagabond')?.time).toBeUndefined()
   })
 
+  it('shows nothing of a site that has closed, and still names it', async () => {
+    const sites = new PlayedSites({ info: site(A, 'en'), pages: [many(A, 'First', 3, 1)] }, { info: site(B, 'en'), pages: [many(B, 'Second', 3, 1)] })
+    const { service } = play(sites)
+    await service.feed(NEW, 30)
+    await pass(1000)
+    expect((await service.feed(NEW, 30)).works).toHaveLength(6)
+    sites.of(A).info = { ...sites.of(A).info, closed: true }
+    sites.of(A).fails = 'closed'
+    await pass(11 * 60_000)
+    await service.feed(NEW, 30)
+    await pass(1000)
+    const now = await service.feed(NEW, 30)
+    expect(now.works.map(({ places }) => places.map(({ sourceId }) => sourceId))).toEqual([[B], [B], [B]])
+    expect(now.sites.map((one) => [one.sourceId, one.state])).toEqual([[A, 'silent'], [B, 'here']])
+  })
+
   it('forgets a site that was removed, and reads one anew that has moved', async () => {
     const sites = new PlayedSites({ info: site(A, 'en'), pages: [many(A, 'First', 3, 1)] }, { info: site(B, 'en'), pages: [many(B, 'Second', 3, 1)] })
     const { service } = play(sites)

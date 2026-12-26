@@ -13,7 +13,7 @@ const DAY = 24 * HOUR
 /** Asked again after this long, and after longer each time: it may have been the sign-in page of a hotel. */
 const LATER_MS = [HOUR / 6, HOUR, 6 * HOUR, DAY]
 /** These do not change within the hour. */
-const FOR_A_DAY: readonly LookupErrorCode[] = ['locked', 'human-check', 'explicit', 'refused', 'moved']
+const FOR_A_DAY: readonly LookupErrorCode[] = ['locked', 'human-check', 'explicit', 'refused', 'moved', 'closed']
 
 interface Left { until: number; times: number }
 

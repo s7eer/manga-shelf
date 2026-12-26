@@ -12,6 +12,7 @@ import { scanFolder } from '../src/main/scanner'
 import { keepChapterKeys } from '../src/shared/chapter-list'
 import { NOVEL_LIMITS, splitNovelFile, type NovelBlock, type NovelText } from '../src/shared/novel'
 import type { ScannedChapter } from '../src/shared/types'
+import { SLOW, took } from './slow'
 import { makePng, makeZip } from './fixtures'
 import { encodedAs, epubFiles, story, storyArabic, windows1256, type BookOptions } from './fixtures/books'
 
@@ -53,14 +54,13 @@ describe('the text of a page', () => {
     expect(texts(blocks('<p>漢字<ruby>本<rp>(</rp><rt>ほん</rt><rp>)</rp></ruby></p>'))).toEqual(['漢字本'])
   })
 
-  it('cuts endless paragraphs and stays quick on hostile input', () => {
+  it('cuts endless paragraphs and stays quick on hostile input', async () => {
     const long = `<p>${'A sentence of some length. '.repeat(4000)}</p>`
     const cut = blocks(long)
     expect(cut.length).toBeGreaterThan(4)
     expect(cut.every((block) => 't' in block && block.t.length <= 20_000)).toBe(true)
-    const started = performance.now()
-    for (const hostile of ['<a href="'.repeat(30_000), '<'.repeat(200_000), '<p '.repeat(60_000), '<script>'.repeat(30_000), '<!--'.repeat(60_000), `<b>${'<i>'.repeat(50_000)}x`, '<blockquote>x'.repeat(60_000), '<p>x</q>'.repeat(60_000)]) blocks(hostile)
-    expect(performance.now() - started).toBeLessThan(3000)
+    const hostile = ['<a href="'.repeat(30_000), '<'.repeat(200_000), '<p '.repeat(60_000), '<script>'.repeat(30_000), '<!--'.repeat(60_000), `<b>${'<i>'.repeat(50_000)}x`, '<blockquote>x'.repeat(60_000), '<p>x</q>'.repeat(60_000)]
+    expect(await took(() => hostile.forEach((html) => blocks(html)))).toBeLessThan(3000 * SLOW)
   })
 
   it('knows the names of signs', () => {
@@ -138,10 +138,8 @@ describe('EPUB', () => {
     put(at, 'titles.epub', { title: 'x', pages: pages('<title '.repeat(40_000)) })
     const nav = epubFiles({ title: 'x', pages: pages(story(1)), contents: [['One', 'c1.xhtml']] })
     writeFileSync(join(at, 'contents.epub'), makeZip(nav.map((file) => (/nav\.xhtml$/.test(file.name) ? { ...file, data: Buffer.from(`<html><body>${'<nav>'.repeat(40_000)}`) } : file))))
-    const started = performance.now()
-    const scan = await scanBooks(at, ['headings.epub', 'titles.epub', 'contents.epub'])
-    expect(scan.problems).toEqual([])
-    expect(performance.now() - started).toBeLessThan(3000)
+    const scan = async () => expect((await scanBooks(at, ['headings.epub', 'titles.epub', 'contents.epub'])).problems).toEqual([])
+    expect(await took(scan)).toBeLessThan(3000 * SLOW)
   })
 
   it('takes the contents from the list that is the table of contents, not from the landmarks', async () => {
@@ -356,10 +354,9 @@ describe('TXT', () => {
     expect(openTxt(Buffer.from(door)).chapters.map((chapter) => chapter.title)).toEqual(['الفصل 1', 'الفصل 2'])
   })
 
-  it('is quick on a file that was made to be slow', () => {
-    const started = performance.now()
-    openTxt(Buffer.from(`Chapter 1\n${' '.repeat(400_000)}x\n${'-'.repeat(400_000)}x\n${'\t '.repeat(200_000)}`))
-    expect(performance.now() - started).toBeLessThan(1000)
+  it('is quick on a file that was made to be slow', async () => {
+    const text = Buffer.from(`Chapter 1\n${' '.repeat(400_000)}x\n${'-'.repeat(400_000)}x\n${'\t '.repeat(200_000)}`)
+    expect(await took(() => openTxt(text))).toBeLessThan(1000 * SLOW)
   })
 
   it('does not take the contents page or a sentence for chapters', () => {

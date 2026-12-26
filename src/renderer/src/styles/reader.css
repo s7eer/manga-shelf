@@ -47,6 +47,8 @@ button.reader-box:hover { background: var(--edge); }
 .reader-heading h1 { flex: 0 1 auto; font: 700 var(--t-name) var(--font); line-height: inherit; }
 .reader-heading p { flex: 1 1 0; min-width: calc-size(max-content, min(size, 72px)); color: var(--muted); font: 500 var(--t-plate) var(--font); line-height: inherit; }
 .title-variant { color: var(--soft); }
+/* A chapter that is called like its work says it once. */
+.reader-heading p:has(> #reader-series:empty:last-child) { display: none; }
 
 /* ---------- Bottom: the dock ---------- */
 .reader-bottom {

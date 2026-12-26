@@ -51,7 +51,7 @@ export function WorkChapters({ url, facts, heading, counts, rows: rowFacts, aske
   const root = useRef<HTMLElement>(null)
   const own = useMemo(() => line.filter(({ chapter }) => chapter !== null).length, [line])
   /** What the list has to bring on the screen once it is drawn; `from`: a row that must not move for it, and where it stands. */
-  const goal = useRef<{ index?: number; field?: true; from?: { key: string; top: number } } | null>(null)
+  const goal = useRef<{ index?: number; field?: true; button?: true; from?: { key: string; top: number } } | null>(null)
 
   const center = useMemo(() => (typeof state.center === 'string' ? line.findIndex(({ chapter }) => chapter?.url === state.center) : state.center ?? -1), [line, state.center])
   const isAsked = center >= 0 && center < line.length
@@ -76,6 +76,7 @@ export function WorkChapters({ url, facts, heading, counts, rows: rowFacts, aske
       if (row) window.scrollBy(0, row.getBoundingClientRect().top - wanted.from.top)
     }
     if (wanted.field) section.querySelector<HTMLInputElement>('input')?.focus({ preventScroll: true })
+    if (wanted.button) section.querySelector<HTMLElement>('.site-work-further button:nth-last-of-type(1)')?.focus({ preventScroll: true })
     if (wanted.index === undefined) return
     const chapter = line[wanted.index]?.chapter, row = chapter ? section.querySelector<HTMLElement>(`[data-focus-key="${CSS.escape(focusKeyOf(chapter))}"]`) : section.querySelector<HTMLElement>('.source-chapter-gap.is-asked')
     ;(row?.matches('button') ? row : row?.querySelector('button'))?.focus({ preventScroll: true })
@@ -88,7 +89,7 @@ export function WorkChapters({ url, facts, heading, counts, rows: rowFacts, aske
     goal.current = { ...(first ? { from: { key: first.dataset.focusKey!, top: first.getBoundingClientRect().top } } : {}), ...(field ? { field: true } : {}) }
     change({ all: true, query: '' })
   }
-  const openFew = (): void => { change(FEW); root.current?.scrollIntoView({ block: 'nearest' }) }
+  const openFew = (byKey = false): void => { goal.current = byKey ? { button: true } : null; change(FEW); root.current?.scrollIntoView({ block: 'nearest' }) }
   const drawn = goal.current?.from ? goal.current.from.key.replace(/^chapter /, '') : (isAsked && line[center].chapter?.url) || state.opened || null
   /** Room for the longest number, so that every name begins at the same place. */
   const digits = useMemo(() => widthOf(line.reduce((longest, { name }) => (/^\d/.test(name) && name.length > longest.length ? name : longest), '')), [line])
@@ -108,7 +109,8 @@ export function WorkChapters({ url, facts, heading, counts, rows: rowFacts, aske
               type="search" dir="auto" value={state.query} placeholder="Chapter or name" aria-label="Find a chapter" data-testid="chapter-search" autoComplete="off" spellCheck={false}
               onChange={(event) => change({ query: event.target.value })}
               onKeyDown={(event) => {
-                if (event.key === 'Escape' && state.query) { event.preventDefault(); change({ query: '' }) }
+                // What is open closes first: the search, then the whole list, and only then the page.
+                if (event.key === 'Escape') { event.preventDefault(); if (state.query) change({ query: '' }); else openFew(true) }
                 if (event.key === 'Enter' || event.key === 'ArrowDown') { event.preventDefault(); root.current?.querySelector<HTMLElement>('.source-chapter-open')?.focus() }
               }}
             />
@@ -116,7 +118,7 @@ export function WorkChapters({ url, facts, heading, counts, rows: rowFacts, aske
           <div className="switcher" role="group" aria-label="Order">
             {[false, true].map((newest) => <button key={String(newest)} type="button" aria-pressed={turned === newest} onClick={() => { newestFirst = newest; setTurned(newest) }}>{newest ? 'Newest' : 'Oldest'}</button>)}
           </div>
-          <button type="button" className="reader-control small" onClick={openFew}>Less</button>
+          <button type="button" className="reader-control small" onClick={() => openFew()}>Less</button>
         </div>
       )}
       {state.all && counts && !state.query.trim() && <p className="site-work-counts" data-testid="chapter-counts">{counts}</p>}

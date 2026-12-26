@@ -47,7 +47,7 @@ const again = (): void => page.again(), choose = (key: string): void => page.cho
 
 export function useAllSitesSearch(sources: SourceInfo[]): AllSitesSearch {
   const now = useSyncExternalStore(page.listen, page.get)
-  const search = useCallback((query: string) => page.search(sources.filter((source) => source.hasSearch), query), [sources])
+  const search = useCallback((query: string) => page.search(sources.filter((source) => source.hasSearch && !source.closed), query), [sources])
   const found = useMemo(() => {
     const { turn = 0, query = '', sites = [], results = [], order, asked } = now ?? {}, answers = Object.values(asked?.answers ?? {}), works = new Map(results.map((work) => [work.key, work]))
     return {

@@ -4,6 +4,7 @@
  * about the site when it was checked.
  */
 import type { WorkKind } from './kinds'
+import type { SiteMove } from './site-moves'
 import type { SourceInfo } from './sources'
 
 export type PagePurpose = 'list' | 'search' | 'work' | 'chapter'
@@ -14,6 +15,8 @@ export interface SiteList {
   at: string
   /** The words over it, on a page with other works. */
   under?: string
+  /** It has another order, but every work on it says how often it was read: all of its pages are put in that order. */
+  byViews?: true
 }
 
 export interface SiteRecipe {
@@ -25,7 +28,7 @@ export interface SiteRecipe {
   list: string | null
   /** Search address with {q}; null = the site has no search that works. */
   search: string | null
-  /** One page that lists the whole catalog; searched by title when `search` is null. */
+  /** One page that lists the whole catalog, or the site's own map (.xml); searched by title when `search` is null. */
   index?: string
   /** Path of the page that lists works when there is no `list`, or of the start page, where that is not "/" ("/ar", "/latest"). */
   home?: string
@@ -35,18 +38,22 @@ export interface SiteRecipe {
   more?: SiteList
   /** What is read most there. */
   popular?: SiteList
-  /** All that is there is of one kind, and the site does not say so. */
+  /** What a work is where its site does not say it: everything there is of one kind, or only the word "manga" is left out of what is read. */
   kind?: WorkKind
   /** How the clock of the site stands, where its lists name moments without a zone: "-04:00". */
   zone?: string
   /** What the file name of a tiny cover begins with; without it, it is the cover itself. */
   tiny?: string
+  /** Where covers lie, for an `index` without pictures; {slug} is the end of a work's address. */
+  coverAt?: string
   /** Its list goes by name or by chance and prints no times: a work on it is no news. */
   dated?: false
   /** First {n} (some sites count from 0). Absent = 1. */
   firstPage?: number
   /** Its chapters are text. */
   novels?: true
+  /** It has novels beside its comics, which are not read there: they are left out of its lists. */
+  comicsOnly?: true
 }
 
 export interface SiteDefinition {
@@ -86,6 +93,8 @@ export interface SiteCheck {
   novels?: boolean
   /** The sample work's chapter list has real gaps: the site may show only part of it. */
   gaps?: boolean
+  /** Its first chapters open and later ones do not: it keeps them for its own app, or lost them. */
+  partly?: boolean
 }
 
 /** A site as the window sees it. */
@@ -98,8 +107,8 @@ export interface SiteInfo {
 
 /** Adding and managing sites (merged into MangaShelfApi). */
 export interface SiteApi {
-  /** Works out how to read the site at this address; steps arrive through onSiteCheckStep. */
-  checkSite(address: string): Promise<SiteCheck>
+  /** Works out how to read the site at this address; steps arrive through onSiteCheckStep. `moving`: the site that is to have it. */
+  checkSite(address: string, moving?: string): Promise<SiteCheck>
   onSiteCheckStep(listener: (step: SiteStep, state: SiteStepState) => void): () => void
   /** Adds the site from the last successful check. */
   addSite(name: string): Promise<SiteInfo>
@@ -111,4 +120,8 @@ export interface SiteApi {
   hiddenSites(): Promise<SiteInfo[]>
   restoreSite(id: string): Promise<void>
   onSitesChanged(listener: () => void): () => void
+  /** Another list of sites came (site-list.ts). It counts once it is taken. */
+  onSiteList(listener: () => void): () => void
+  /** The sites are where the last list says from now on. Answers with the ones that are somewhere else, or read in another way, because of it. */
+  takeSiteList(): Promise<SiteMove[]>
 }

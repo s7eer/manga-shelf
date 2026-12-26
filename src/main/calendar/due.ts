@@ -5,6 +5,7 @@ import { magazineById, nextIssue } from '../../shared/calendar/magazines'
 import { expectedAfter } from '../../shared/calendar/rhythm'
 import { whenOf } from '../../shared/calendar/when'
 import type { CalendarWork, PagesFacts } from '../../shared/calendar/work'
+import { isWithin } from '../../shared/last-read'
 import type { Stored, StoredPage, StoredUpdates } from './store'
 
 const HOUR = 3_600_000
@@ -93,7 +94,7 @@ export type Need = 'find' | 'entry' | 'days'
 export function needsOf(work: CalendarWork, stored: StoredUpdates | undefined, pages: PagesFacts, own: boolean | 'bell', now: number): Need[] {
   if (work.status !== 'RELEASING' && !(own && work.status === 'HIATUS')) return []
   const isKnown = !!(stored?.id ?? KNOWN_WORKS[work.id]?.[0])
-  if (!isKnown) return stored && now - stored.triedAt < REFUSED_KEEPS ? [] : ['find', 'days']
+  if (!isKnown) return stored && isWithin(stored.triedAt, REFUSED_KEEPS, now) ? [] : ['find', 'days']
   const facts = stored ?? { id: null, magazines: [], resting: false, entryAt: 0, days: [], daysAt: 0, triedAt: 0 }
   const when = whenOf(work, pages, now)
   // Its own site prints the next day: nobody can add to that.
@@ -101,7 +102,7 @@ export function needsOf(work: CalendarWork, stored: StoredUpdates | undefined, p
   const official = when.sure === 'printed' || when.sure === 'shop' || when.sure === 'usual'
   const isSoon = when.at !== null && when.at - now < 45 * DAY
   const needs: Need[] = []
-  if (own ? now - facts.entryAt > 7 * DAY : (official || when.sure === 'weekday') && isSoon && now - facts.entryAt > 14 * DAY) needs.push('entry')
+  if (own ? !isWithin(facts.entryAt, 7 * DAY, now) : (official || when.sure === 'weekday') && isSoon && !isWithin(facts.entryAt, 14 * DAY, now)) needs.push('entry')
   const often = own === 'bell' && when.at === null ? 'always' : own === 'bell' || (own && work.status === 'RELEASING')
   if ((own || !official || facts.resting) && areDaysDue(facts, now, often)) needs.push('days')
   return needs

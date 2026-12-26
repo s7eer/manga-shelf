@@ -1,7 +1,8 @@
 // The packaged build itself (release/win-unpacked, or the path of another Manga Shelf.exe as argument):
-// the shelf opens, an archive page and a PDF page are drawn under the production rules, and the switches
-// for developers are off. Playwright's electron.launch attaches through --inspect, which the packaged app
-// refuses on purpose, so this starts the exe like a person does and looks at its window over CDP.
+// the shelf opens, an archive page and a PDF page are drawn under the production rules, the switches for
+// developers are off, and files on its command line open. Playwright's electron.launch attaches through
+// --inspect, which the packaged app refuses on purpose, so this starts the exe like a person does and looks
+// at its window over CDP.
 import { spawn, spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
@@ -47,20 +48,30 @@ const switches = [`--remote-debugging-port=${port}`, `--inspect=127.0.0.1:${insp
 // Beside the screen, out of sight of whoever works at this PC; MANGA_SHELF_TEST_VISIBLE=1 shows the window. A window that
 // nobody can see would otherwise be slowed down.
 const unseen = ['--disable-features=CalculateNativeWinOcclusion', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding']
-const app = process.env.MANGA_SHELF_TEST_VISIBLE
-  ? spawn(EXE, switches, { env, stdio: 'ignore' })
-  : spawn('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', resolve(import.meta.dirname, 'aside.ps1'), '-Exe', EXE, '-Arguments', [...switches, ...unseen].join(' ')], { env, stdio: 'ignore', windowsHide: true })
-const ended = new Promise((done) => app.once('exit', (code) => done(code)))
-process.on('exit', () => { if (app.exitCode === null) spawnSync('taskkill', ['/pid', String(app.pid), '/t', '/f'], { stdio: 'ignore' }) })
-
-for (let tries = 0; tries < 80 && app.exitCode === null && !(await answers(port)); tries++) await sleep(250)
-const browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`)
-let page
-for (let tries = 0; tries < 80 && !page; tries++) { page = browser.contexts()[0].pages().find((entry) => entry.url().startsWith('manga://app/')); if (!page) await sleep(250) }
-ok(!!page, `the packaged app opens its window: ${page?.url()}`)
 const errors = []
-page.on('console', (message) => message.type() === 'error' && errors.push(message.text()))
-page.on('pageerror', (error) => errors.push(error.message))
+async function start(...files) {
+  const app = process.env.MANGA_SHELF_TEST_VISIBLE
+    ? spawn(EXE, [...switches, ...files], { env, stdio: 'ignore' })
+    : spawn('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', resolve(import.meta.dirname, 'aside.ps1'), '-Exe', EXE, '-Arguments', [...switches, ...unseen, ...files.map((file) => `"${file}"`)].join(' ')], { env, stdio: 'ignore', windowsHide: true })
+  const ended = new Promise((done) => app.once('exit', (code) => done(code)))
+  process.on('exit', () => { if (app.exitCode === null) spawnSync('taskkill', ['/pid', String(app.pid), '/t', '/f'], { stdio: 'ignore' }) })
+  for (let tries = 0; tries < 80 && app.exitCode === null && !(await answers(port)); tries++) await sleep(250)
+  const browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`)
+  let page
+  for (let tries = 0; tries < 80 && !page; tries++) { page = browser.contexts()[0].pages().find((entry) => entry.url().startsWith('manga://app/')); if (!page) await sleep(250) }
+  page?.on('console', (message) => message.type() === 'error' && errors.push(message.text()))
+  page?.on('pageerror', (error) => errors.push(error.message))
+  /** Closes the window; the exit code of the app, or that there is none. */
+  const close = async () => {
+    await page.evaluate(() => window.close()).catch(() => {})
+    const code = await Promise.race([ended, sleep(15000).then(() => 'still running')])
+    await browser.close().catch(() => {})
+    return code
+  }
+  return { page, close }
+}
+const { page, close } = await start()
+ok(!!page, `the packaged app opens its window: ${page?.url()}`)
 
 const drawn = async (chapter) => {
   await page.click(`[data-chapter="${chapter}"]`)
@@ -89,10 +100,22 @@ const asNode = spawnSync(EXE, ['-e', `require('node:fs').writeFileSync(${JSON.st
 if (asNode.pid) spawnSync('taskkill', ['/pid', String(asNode.pid), '/t', '/f'], { stdio: 'ignore' })
 ok(!existsSync(resolve(DATA, 'ran-as-node')), 'the exe does not run code of others as plain Node')
 
-await page.evaluate(() => window.close()).catch(() => {})
-const code = await Promise.race([ended, sleep(15000).then(() => 'still running')])
+const code = await close()
 ok(code === 0, `closing the window ends the app (${code})`)
 const saved = JSON.parse(readFileSync(resolve(USER_DATA, 'library.json'), 'utf8'))
 ok(saved.progress['smoke-1']?.chapterKey === '2', 'the reading place was saved')
-await browser.close().catch(() => {})
+
+// As the Explorer starts it: with a file, and a second time while it runs.
+const [road, moon] = ['طريق الفضة 12.cbz', 'Paper Moon 3.cbz'].map((name) => {
+  const path = resolve(DATA, 'My files', name)
+  mkdirSync(resolve(DATA, 'My files'), { recursive: true })
+  writeFileSync(path, makeZip([1, 2].map((number) => ({ name: `${number}.png`, data: makePng(300, 450) }))))
+  return path
+})
+const reader = await start(road)
+const opens = (words) => reader.page.waitForFunction((name) => document.querySelector('.reader-heading')?.textContent.includes(name) && document.querySelector('#spread .page-host canvas'), words, { timeout: 20000 }).then(() => true, () => false)
+ok(await opens('طريق الفضة'), 'a file on the command line opens in the reader')
+const second = await new Promise((done) => spawn(EXE, [moon], { env, stdio: 'ignore', windowsHide: true }).once('exit', done))
+ok(second === 0 && await opens('Paper Moon'), 'a second start hands its file to the app that runs')
+await reader.close()
 process.exit()

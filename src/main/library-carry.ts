@@ -61,6 +61,8 @@ const SERIES: Shape = {
   record: { web: plain('web'), anilist: { names: (entry, above) => [`${above} anilist ${String(entry.id)}`] } },
   list: { chapters: CHAPTER, away: CHAPTER }
 }
+/** By its page, and by the path of it when the site has another address by now (shared/site-moves.ts). */
+const FOLLOWED: Shape = { names: ({ sourceId, url }) => [`followed ${String(url)}`, `followed ${String(sourceId)} ${String(url).replace(/^[^/]*\/\/[^/]*/, '')}`] }
 const LIBRARY: Shape = {
   names: () => ['library'],
   // A place or a list of read chapters is one value: it is put back as long as nobody has read on.
@@ -68,7 +70,7 @@ const LIBRARY: Shape = {
     readerPrefs: plain('readerPrefs'), progress: plain('progress'), read: plain('read'),
     bookmarks: { names: () => ['bookmarks'], everyList: { names: (bookmark, above) => [`${above} ${String(bookmark.id)}`] } }
   },
-  list: { series: SERIES, followed: { names: (work) => [`followed ${String(work.url)}`] } },
+  list: { series: SERIES, followed: FOLLOWED },
   // Written by the store itself with every save; news are gone after two weeks anyway.
   skip: ['generation', 'savedAt', 'seriesCount', 'intentionalEmpty', 'news']
 }

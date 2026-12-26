@@ -348,15 +348,15 @@ describe('the folder of unpacked chapters', () => {
     it('whoever looks at the damaged file for longer does not take the new one away', async () => {
       await new UnpackedChapters(unpacked).get('a.cbr', '1', 10, async (target) => writeFileSync(target, 'old'), async () => true)
       const chapters = new UnpackedChapters(unpacked)
-      const slowLook = () => { let say = (_whole: boolean): void => {}; const found = chapters.find('a.cbr', '1', () => new Promise((done) => { say = done })); return { found, say: () => say(false) } }
+      const slowLook = () => { let say: ((whole: boolean) => void) | undefined; const found = chapters.find('a.cbr', '1', () => new Promise((done) => { say = done })); return { found, say: () => say!(false), hasBegun: () => !!say } }
       const looks = [slowLook(), slowLook()]
-      await new Promise((done) => setTimeout(done, 20))
-      let finish = (): void => {}
+      await vi.waitFor(() => expect(looks.every((look) => look.hasBegun())).toBe(true), 10_000)
+      let finish: (() => void) | undefined
       const making = chapters.get('a.cbr', '1', 10, async (target) => { await new Promise<void>((done) => { finish = done }); writeFileSync(target, 'new') }, async () => false)
-      await new Promise((done) => setTimeout(done, 20))
+      await vi.waitFor(() => expect(finish).toBeDefined(), 10_000)
       looks[0].say()
       expect(await looks[0].found).toBeNull()
-      finish()
+      finish!()
       const path = await making
       looks[1].say()
       expect([await looks[1].found, readFileSync(path, 'utf8')]).toEqual([path, 'new'])

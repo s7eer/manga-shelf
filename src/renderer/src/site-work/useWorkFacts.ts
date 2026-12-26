@@ -6,6 +6,7 @@
  */
 import { useEffect, useRef, useState } from 'react'
 import type { AniListAlike, AniListMedia, AniListMetadata, AniListMore } from '../../../shared/anilist'
+import { isWithin } from '../../../shared/last-read'
 import type { SourceMangaDetails } from '../../../shared/sources'
 import type { Series } from '../../../shared/types'
 import { lookupNumbers, lookupTitle } from '../../../shared/web-series'
@@ -86,7 +87,7 @@ export function useWorkFacts({ url, title, work, series, novel }: { url: string;
     }
     void (async () => {
       const { series: mine } = latest.current, entry = known()[url], linked = mine?.anilist
-      if (entry && Date.now() - entry.at < WEEK && isWhole(entry.facts)) return settle(null)
+      if (entry && isWithin(entry.at, WEEK) && isWhole(entry.facts)) return settle(null)
       if ((await window.mangaShelf.getSettings().catch(() => null))?.autoLookupOnline === false) return settle(null)
       const ask = async (id: number): Promise<AniListMore | null> => window.mangaShelf.getAniListMore([id]).then((answer) => (answer.ok ? answer.value[String(id)] ?? null : null), () => null)
       if (linked) {

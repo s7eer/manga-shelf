@@ -86,6 +86,7 @@ Chosen on 2026-12-24 out of three clickable designs. Two rules set everything on
 
 | Part | Where | What to know |
 |---|---|---|
+| Before the first work | `home/Welcome.tsx` | The white button is for files. Sites and a backup stand beside it, for whoever has none. |
 | The book in front | `home/Lead.tsx` | The name is set as large as the window allows (`setName`), the picture begins just past it, and its face stands in the gap before the book. A novel, or a work that was not started, shows its closed book. |
 | The wall | `home/Wall.tsx` | `wallOf` shares out the space; `sideOf` puts the number on the side where the fewest faces would be covered. Two numbers never stand side by side, also not across the two columns (`sidesOf` gets a whole row): 848 and 73 were read as 84,873, so from some book on all show their picture first. A new chapter that can be read now comes first. A name keeps its room before the place and the date do. |
 | What came out | `home/home-news.ts` | Seven days, one line for each work, from sites and from folders. A press goes on from the reader's own place, so it spoils nothing. |
@@ -139,9 +140,9 @@ counts as new and how well known a work is stands in `docs/feed.md`.
 
 | Part | Where | What to know |
 |---|---|---|
-| The page as it stands | `sites/useWall.ts`, `sites/wall-days.ts` | It is laid out once for each opening and each choice, and then nothing on it moves. What comes later goes below what was drawn (`goOn`), or waits for "New works" and the next visit. Back finds it as it was left. Until the sites have answered every place is drawn, and nobody is waited for longer than nine seconds. |
+| The page as it stands | `sites/useWall.ts`, `sites/wall-days.ts` | It is laid out once for each opening and each choice, and then nothing on it moves. What comes later goes below what was drawn (`goOn`), or waits for "New works" and the next visit. A day that is drawn to its end goes on in rows of its own under itself when further pages of the sites bring more of it; what they bring for the days above is no news, and stands there at the next visit. Back finds it as it was left. Until the sites have answered every place is drawn, and nobody is waited for longer than nine seconds. |
 | The first row | `sites/SinceRow.tsx`, `sites/first-row.ts`, `sites/own-works.ts` | New chapters of the reader's own works, the red line, what they are in the middle of. The best known works of the last days fill it up, and always stand before the line where nothing of the reader's own does. As on Home a press goes on from the reader's own place, and the name leads to the page of the work. |
-| The wall | `sites/Wall.tsx`, `sites/strip-of.ts` | Days by `time`, inside a day by `fame`. What nobody has marked, read or put among the most read waits behind one plate at the end of its day; of one site alone, and of novels, nothing does. "Today" stands alone once eight known works have come. What was there at the last visit is one group behind the red line. A row is drawn when it comes near, and further pages of the sites are asked for by itself. |
+| The wall | `sites/Wall.tsx`, `sites/strip-of.ts` | Days by `time`, inside a day by `fame`. What nobody has marked, read or put among the most read waits behind one plate at the end of its day; of one site alone, and of novels, nothing does. "Today" stands alone once eight known works have come. What was there at the last visit is one group behind the red line. A row is drawn when it comes near, and further pages of the sites are asked for by itself. When a few of them bring no full row, what is here is shown to its end, with "Show more" under it. |
 | What is chosen | `sites/site-choice.ts`, `sites/SitesBar.tsx` | The last press wins: what does not go with it gives way, so no press leads to an empty page. It is kept, and a site that is gone leaves it. |
 | The sheet of sites | `sites/SitesSheet.tsx`, `sites/sheet-plan.ts`, `sites/site-art.ts` | In colour is what the page shows. The first press on a site means it alone, the next ones add a site or take it out; the name of a language stands for all of its sites. With more sites the sheet gets wider and its slices lower, so that it does not scroll. |
 | One site | `sites/SiteFinds.tsx`, `sites/SiteTrouble.tsx` | Chosen alone, the field searches there and the time stands under a work instead of a name that would be the same everywhere. The page says when it does not answer, keeps programs out or has moved. |
@@ -156,7 +157,7 @@ end, begins with the chosen one.
 
 | Part | Where | What to know |
 |---|---|---|
-| The head | `volumes/WorkHead.tsx`, `site-work/name-lines.ts` | The story and the buttons stand beside a name of one line, else under it. The name leaves so much room that the buttons stay in one row (`PLATES`). A larger window has larger letters. The page measures itself once (`useRoom`). |
+| The head | `volumes/WorkHead.tsx`, `site-work/name-lines.ts`, `name-measure.ts` | The story and the buttons stand beside a name of one line, else under it. The name leaves so much room that the buttons stay in one row (`PLATES`). A larger window has larger letters. The page measures itself once (`useRoom`). |
 | The story | `components/SeriesAbout.tsx`, `state/site-stories.ts` | Three lines. "More" opens all of it, with what AniList knows. What a site says of a work is kept, so that it is there at once the next time. Until its first answer its place is held, and it stays free while the page is open when there is nothing to tell. |
 | The shelf | `components/VolumeShelf.tsx`, `volumes/shelf-plan.ts` | Every place is worked out before a cover is there, out of the shapes that were seen before or stand in the first bytes of a file (`cover-shapes.ts`), and stays while the page is open. Left and right go from cover to cover, Enter chooses. |
 | Parts without a book | `volumes/printed-number.ts` | A site has one picture for the whole work: it stands on the chosen part, and one looks through the numbers of the others into it. A volume shows its own number and its chapters under it, a few chapters no book holds the first of them. |
@@ -179,7 +180,7 @@ the library: whoever uses them says in plain words and numbers what is there. `n
 | The picture in a strip | `strip-picture.ts`, `look-once.ts` | A picture is looked at once, as on Home (`home/faces.ts`, `home/looks.ts`), and what was seen is kept. It fills the strip and goes on behind the number, set so that as much as possible of its faces shows. Key art is taken where a strip is large, a cover everywhere else. Only rows near the screen ask for pictures. |
 | A number cut out | `CutNumber.tsx`, `cut-number.ts` | One looks through it into the picture. Its light is worked out from what lies under it, so its darkest corner stands out from the black by at least 3 : 1. It is grey without a picture, and for what was there before. |
 | The red line | `RedLine.tsx` | "You were here". Upright between strips or books, or `across` a list. Its words stand on a page once; the second line stands alone. |
-| The ruler | `ChapterRuler.tsx`, `chapter-ruler.ts` | Bright is what was read, dim what lies ahead, an outline what is missing. As many strokes as fit, whether there are five chapters or five thousand. Half a stroke means that some of its chapters are missing: a single one never vanishes. `large` holds the key art of the work, `bar` belongs over its volumes, `line` is one site among others. |
+| The ruler | `ChapterRuler.tsx`, `chapter-ruler.ts` | Bright is what was read, dim what lies ahead, an outline what is missing. As many strokes as fit, whether there are five chapters or five thousand. Half a stroke means that some of its chapters are missing, in a `line` a slimmer one: a single one never vanishes. When another site turns out to have more chapters, the picture glides to its new place. `large` holds the key art of the work, `bar` belongs over its volumes, `line` is one site among others. |
 
 A page measures itself once, with `useRoom`, and hands the room to every row:
 
@@ -192,6 +193,7 @@ return <div ref={ref}>{rows.map(({ key, slots }) => <LeanStrip key={key} slots={
 - `ref` belongs on an element that reaches from the first strip to the edge of the window. Its page needs `overflow-x: clip`, and `--in`, the distance from the rail, for a first row that is scrolled.
 - The key of a work is the focus key of its strip as well, for coming back to it.
 - A first row is given as `slots`. The first work of the reader's own weighs 2.1, the second 1.5, the third 1.15, all others 1.08.
+- `even` lets the picture of a work without a number go on to where a number would end, so that all names of a row begin on one line. For rows in which many have none, as in a search.
 - `more` says that other works follow later. A last row that is not full waits for them, and the rows that stand stay as they are. `later` on a row draws its strips
   only once it comes near, `onDrawn` tells that they are. `fills` of a group keeps the free places of its last row for works that are on their way.
 - A volume of the ruler with `isPart` is a few chapters no book holds: it is called by the first of them, "Chapter 1", "11", "21".
@@ -205,15 +207,17 @@ The work that fits best is set like the book in front on Home, with its book clo
 | Part | Where | What to know |
 |---|---|---|
 | The head | `sites/FoundHead.tsx` | On how many sites the work is, and a stroke for each site: tall and white has it, dark has it not, red did not answer, an outline is still being asked. It shrinks beside the field and never moves it. |
-| The spread | `sites/FoundSpread.tsx`, `sites/found-spread.ts` | The picture is as high as the words, so both end on one line. A face stands in the gap before the book. Without key art the cover stands behind its own book. In a narrow window the picture lies over the words. |
+| The spread | `sites/FoundSpread.tsx`, `sites/found-spread.ts` | The picture is as high as the words, so both end on one line. A face stands in the gap before the book, and the picture comes closer, up to 1.5 times, where the book would cut it in half. Without key art the cover stands behind its own book. In a narrow window the name has the whole width and the picture stands beside what is under it, so that where to read the work is on the first screen. A large window makes name and picture larger. |
+| The book | `sites/useCover.ts` | Sites have covers in every size. One that is too small for the book gives way to a sharper one, AniList's first, and never to one that is hardly wider. |
 | The buttons | `choicesOf` in `sites/chapters-there.ts` | A reader chooses a language, not a site. Arabic comes first, and white is the first one that has the beginning. Who reads the work already goes on where they stopped. |
-| A site | `sites/SiteLine.tsx`, `sites/FoundPlaces.tsx` | One low line: name, ruler, and what it has in words. All sites share one ruler, up to the last chapter anywhere. Of more than eight in one language the last ones stand behind one line. "All" is only said once two sites agree on the last chapter, or every site has answered. |
+| A site | `sites/SiteLine.tsx`, `sites/FoundPlaces.tsx` | One low line: name, ruler, and what it has in words. Another language than the one above the lines stands under the name. All sites share one ruler, up to the last chapter anywhere. Of more than eight in one language the last ones stand behind one line. "All" is only said once two sites agree on the last chapter, or every site has answered. |
 | What stands where | `sites/found-order.ts`, `state/search-page.ts` | See below. |
 
 **It stands still.** Sites answer within seconds of each other, and one may hang.
 - The best work is shown once it is clear: it is the very name on two sites, or nothing better has come for a moment. Later only the very name that was typed takes its place.
 - The others appear when most sites have answered. From then on what comes late goes behind the rest, and a line keeps its room when its site turns out to have nothing.
 - The lines of a language stand as they came, and glide once into order: the fullest first. What somebody points at does not move at all.
+- The place of the story stays where nobody has one, or the name would drop.
 - What stands where is kept while a work is looked at: coming back, the page is as it was left.
 ## The page of a work on a site
 
@@ -222,15 +226,17 @@ The work that fits best is set like the book in front on Home, with its book clo
 - **The ruler and the list are one line.** `lineOf` puts the chapters of the site in the order they are read, with the ones it lacks in between, up to the last one that
   any site has. The ruler draws that line and the list walks along it, so a press on the ruler leads to that chapter in the list, also to a missing one: its row says who has it.
 - **Nothing that is looked at moves.** What comes late stands at the end or waits for the next visit. The page takes its shape once: with a wide picture the ruler is large and the name
-  has the line to itself, without one the cover stands at the end and the ruler is low. It waits about a second for AniList before it decides (`useWorkFacts.ts`).
+  has the line to itself, without one the cover stands at the end and the ruler is low. AniList is asked at the same time as the site, and the page waits about a second for it before it decides
+  (`useWorkFacts.ts`). From then on the name stands, with a place for everything that is still on its way (`WorkBones.tsx`). Whoever opens the page hands on what the list says of the work:
+  `navigate({ name: 'source-manga', sourceId, url, listed: { title, thumbnail, kind } })`. Without that the name comes with the site.
 - **No name of a chapter ahead is told.** It is covered until somebody points at it or goes there with the keyboard, also while its site is silent. The ruler says numbers only.
 
 | Part | Where | What to know |
 |---|---|---|
-| The name | `name-lines.ts`, `WorkHead.tsx` | As large as the page is wide, in up to three lines that break where a reader pauses. A short one has everything else beside it. It grows with a large window. |
+| The name | `name-lines.ts`, `WorkHead.tsx` | As large as the page is wide, in up to three lines that break where a reader pauses. A short one has everything else beside it. It grows with a large window. A cover stands whole, in a place of its own shape as soon as it was seen in a list. |
 | Who reads it | `useReading.ts` | Where the reader is: on this page, or on the page of another site, whose place is then shown in the chapters of this one (`standingFrom`). |
 | The white button | `WhiteButton.tsx` | On with the next chapter. Where that cannot be read here (the site is silent, or stopped while others go on), it leads to the site that has it: `bestFor` takes the same language first. |
-| The list | `chapter-rows.ts`, `WorkChapters.tsx`, `ChapterRows.tsx` | Three chapters that were read, the red line, the next one on a plate, and what follows. The ruler is filled up to the place; a row has its tick only where the library has one, so that it can be taken away. "Find a chapter" and "All 165" open the whole list with a search, in blocks of fifty that are only drawn near the screen. How a list was left is kept while the window is open. |
+| The list | `chapter-rows.ts`, `WorkChapters.tsx`, `ChapterRows.tsx` | Three chapters that were read, the red line, the next one on a plate, and what follows. The ruler is filled up to the place; a row has its tick only where the library has one, so that it can be taken away. "Find a chapter" and "All 165" open the whole list with a search, in blocks of fifty that are only drawn near the screen. Whoever comes back to the page finds the list as they left it; opened anew it begins at their place. |
 | Where else it is | `WhereElse.tsx`, `places.ts`, `state/work-places.ts` | One line for each site, all on the scale of the whole work. What a site has is kept in a few numbers. Sites are asked when the page is calm, five at a time, at most three questions and one page each, and nobody again before half a day, or three days where a site does not have it. |
 | To another site | `useOtherSite.tsx` | What is read or followed goes along when somebody says so in the question (`MoveDialog.tsx`). Anything else is only opened there. |
 | More like this | `LikeThis.tsx` | What AniList's readers also liked, as one row of strips: only works that many know and like (`isGoodAlike`), nothing explicit. |

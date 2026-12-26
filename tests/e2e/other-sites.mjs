@@ -4,7 +4,7 @@ import { createServer } from 'node:http'
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { drawPng } from './fixtures.mjs'
-import { chooseSite, launchApp, openSheet, openSiteWork, ROOT, shot } from './harness.mjs'
+import { chooseSite, launchApp, openSheet, openSiteWork, READY_SITES, ROOT, shot } from './harness.mjs'
 
 const ok = (value, label) => { console.log(`${value ? 'PASS' : 'FAIL'}  ${label}`); if (!value) process.exitCode = 1 }
 const nap = (ms) => new Promise((done) => setTimeout(done, ms))
@@ -72,6 +72,7 @@ const site = (id, name, family, find) => ({ id: `custom:${id}`, name, baseUrl: `
 writeFileSync(resolve(USER_DATA, 'sites.json'), JSON.stringify({
   version: 1, sites: [site('fake-site.com', 'First Site', 'comic', 'search'), site('second-fake-site.com', 'Second Site', 'manga', 'find'),
     { id: 'custom:old-fake-site.com', name: 'Old Site', baseUrl: 'https://old-fake-site.com', language: 'en', recipe: { render: [], works: 'tale/*', list: '/tales?page={n}', search: null } }],
+  hidden: READY_SITES
 }))
 const env = { MANGA_SHELF_FAKE_SITE: `http://127.0.0.1:${server.address().port}`, MANGA_SHELF_SOURCES_OFF: '1', MANGA_SHELF_SOURCES_MIN_INTERVAL_MS: '0', MANGA_SHELF_SOURCES_BACKOFF_MS: '0', MANGA_SHELF_WATCH: 'off' }
 

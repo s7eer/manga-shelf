@@ -4,6 +4,7 @@
  * Only for novels, whose chapters come out in their order. A comic can have its last
  * chapter years before the ones in between, and that one stays at the end.
  */
+import { countsAnew, orderChapters } from '../../shared/chapter-order'
 import { releaseTime } from '../../shared/release-time'
 import type { SourceChapter } from '../../shared/sources'
 import { strayNumbers } from '../../shared/stray-numbers'
@@ -33,4 +34,13 @@ export function withStraysInPlace(chapters: SourceChapter[]): SourceChapter[] {
   const strays = strayNumbers(chapters)
   if (!strays.size) return chapters
   return inPlace(chapters.filter((chapter) => !strays.has(chapter)), [...strays].map((chapter) => ({ ...chapter, number: null })), 'start')
+}
+
+/**
+ * A novel that counts anew in every volume, newest first: volume by volume, and each name says which one it is. Null for
+ * every other list. `listed` stands as the site has it, whichever end it begins with.
+ */
+export function byVolumes(listed: readonly SourceChapter[]): SourceChapter[] | null {
+  if (!listed.some(({ volume }) => volume) || !countsAnew(listed)) return null
+  return orderChapters(listed, { novel: true }).map(({ chapter }) => (chapter.volume ? { ...chapter, title: `${chapter.volume} - ${chapter.title}` } : chapter)).reverse()
 }

@@ -25,6 +25,7 @@ export type LookupErrorCode =
   | 'moved'
   | 'down'
   | 'refused'
+  | 'closed'
   | 'other-page'
 
 /** Nobody answers at the moment, and nobody will for the next work either. */
@@ -111,6 +112,7 @@ const MESSAGES: Record<LookupErrorCode, string> = {
   moved: 'This site has another address now. Give it the new one in Sites: what you follow there stays.',
   down: 'The site is down or being repaired at the moment. Try again later.',
   refused: 'The site does not let Manga Shelf read this. It may still open in your browser.',
+  closed: 'This site has closed.',
   'other-page': 'Another page stands at this address now. The site may have moved or closed, or your internet provider blocks it.'
 }
 

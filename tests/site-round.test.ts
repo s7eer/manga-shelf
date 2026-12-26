@@ -50,7 +50,9 @@ describe('a round through the works of one site', () => {
 })
 
 describe('what it says when a page does not come', () => {
-  it.each([['not-found', 'gone'], ['no-site', 'gone'], ['explicit', 'gone'], ['server', 'closed'], ['offline', 'silent'], ['timeout', 'silent'], ['rate-limited', 'silent'], ['human-check', 'silent']] as const)('%s: %s', (code, means) => {
+  it.each([['not-found', 'gone'], ['no-site', 'gone'], ['explicit', 'gone'], ['server', 'closed'], ['offline', 'silent'], ['timeout', 'silent'], ['rate-limited', 'silent'], ['human-check', 'silent'],
+    // The site has closed for good. That is not a page that refuses.
+    ['closed', 'gone']] as const)('%s: %s', (code, means) => {
     expect(meaningOf(code)).toBe(means)
   })
   it.each([[404, 'not-found'], [410, 'not-found'], [451, 'not-found'], [403, 'refused'], [429, 'rate-limited'], [503, 'down']])('a site that answers %i', async (status, code) => {

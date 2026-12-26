@@ -9,7 +9,7 @@ import { presentError } from '../../../shared/errors'
 import type { ScanResult, Series } from '../../../shared/types'
 import { isBackupName } from '../../../shared/backup'
 import { bringBackBackup } from '../state/backup'
-import { findOnDisk, joinFiles, lostFilesOf, takeAgain, tellMoved, type Again } from '../state/found-again'
+import { findOnDisk, joinFiles, lostFilesOf, takeAgain, tellMoved, type Again, type Doing, type Joined } from '../state/found-again'
 import { hasBackend, useLibrary, type AddSeriesOptions } from '../state/library'
 import { moveOthers } from '../library/move-others'
 import { looksUp } from '../state/looks-up'
@@ -21,6 +21,7 @@ import { DropToAdd } from './DropToAdd'
 import { DialogHead, Modal } from './Modal'
 import { showNotice } from './Notices'
 import { OnlineReview, type OnlineApply } from './OnlineReview'
+import { takeTranslations } from '../translation-files/wishes'
 
 const isBook = (scan: ScanResult): boolean => scan.suggestedKind === 'novel'
 
@@ -148,7 +149,10 @@ export function AddDialog({ open, onOpen, onClose }: { open: boolean; onOpen: ()
     if (!hasBackend()) { setError('Files can only be chosen in the desktop app.'); return }
     setError('')
     try {
-      await look(await pick())
+      const chosen = await pick()
+      const paths = takeTranslations(chosen)
+      if (paths.length < chosen.length && !paths.length) onClose()
+      await look(paths)
     } catch (e) {
       setError(presentError(e).message)
     }
@@ -206,8 +210,8 @@ export function AddDialog({ open, onOpen, onClose }: { open: boolean; onOpen: ()
     }
     const joined = joinFiles(actions, series.id, scan, lostNow)
     if (!joined) return
-    const { added, editions, replaced } = joined
-    const what = [added ? plural(added, 'chapter') : '', editions ? plural(editions, 'extra version') : ''].filter(Boolean).join(' and ')
+    const { replaced } = joined
+    const what = whatCame(joined)
     const words = [
       what ? `${what} added to ${series.title}` : replaced ? '' : `${series.title} has all of these already`,
       replaced ? `${plural(replaced, 'chapter')} of ${series.title} ${replaced === 1 ? 'is' : 'are'} read from here now` : ''
@@ -216,11 +220,16 @@ export function AddDialog({ open, onOpen, onClose }: { open: boolean; onOpen: ()
     showNotice(words, what || replaced ? [{ label: 'Undo', run: joined.undo }, open] : [open])
   }
 
-  /** Several works at once: those of the library are read from here, the others are added. */
+  /** The work of the library that was made of files in the same folder, when more of its chapters came into it. */
+  const grown = (entry: ScanResult): Series | undefined => (again.has(entry) ? undefined : works.current.find(({ downloadSource: from }) =>
+    entry.loose && from?.layout === 'flat' && from.folder.toLowerCase() === entry.rootPath.toLowerCase() && from.name.toLowerCase() === entry.folderName.toLowerCase()))
+
+  /** Several works at once: those of the library are read from here or take what is new, the others are added. */
   const takeAll = async (): Promise<void> => {
     tellMoved(wanted.flatMap((entry) => { const known = again.get(entry); return known ? [takeAgain(actions, entry, known)] : [] }))
+    await joinAll(actions, wanted.flatMap((entry) => { const series = grown(entry); return series ? [{ series, scan: entry }] : [] }))
     // One after the other: each is looked up online, and the sites are asked slowly.
-    for (const work of wanted) if (!again.has(work)) await importSeries(work)
+    for (const work of wanted) if (!again.has(work) && !grown(work)) await importSeries(work)
   }
 
   const submit = (event: FormEvent) => {
@@ -316,28 +325,52 @@ export function AddDialog({ open, onOpen, onClose }: { open: boolean; onOpen: ()
                 <label key={`${work.rootPath}|${work.folderName}`} className="check">
                   <input type="checkbox" checked={!left.has(index)} onChange={() => setLeft((old) => { const next = new Set(old); if (!next.delete(index)) next.add(index); return next })} />
                   <bdi>{work.folderName}</bdi>
-                  <span className="micro">{again.has(work) ? 'In your library, ' : isBook(work) ? 'Novel, ' : ''}{plural(work.chapters.length, 'chapter')}</span>
+                  <span className="micro">{again.has(work) || grown(work) ? 'In your library, ' : isBook(work) ? 'Novel, ' : ''}{plural(work.chapters.length, 'chapter')}</span>
                 </label>
               ))}
             </fieldset>
           )}
           {!busy && skipped && <p className="dialog-note add-skipped" data-testid="scan-skipped">{skipped}</p>}
           {error && <p className="dialog-error" role="alert">{error}</p>}
-          <button type="submit" className="button" disabled={busy || (several ? !wanted.length : !scan)}>
-            {several ? describeWanted(wanted, again) : joining ? (moved ? 'Read it from here' : 'Add chapters') : scan && findOnline && !novel ? 'Next' : 'Add to library'}
-          </button>
+          <div className="add-foot">
+            <button type="submit" className="button" disabled={busy || (several ? !wanted.length : !scan)}>
+              {several ? describeWanted(wanted, again, wanted.filter(grown).length) : joining ? (moved ? 'Read it from here' : 'Add chapters') : scan && findOnline && !novel ? 'Next' : 'Add to library'}
+            </button>
+          </div>
         </form>
       </Modal>
     </>
   )
 }
 
-/** "Add 3 works", "Read 11 works from here", or both. */
-function describeWanted(wanted: ScanResult[], again: ReadonlyMap<ScanResult, Again>): string {
+/** "Add 3 works", "Add 1 work and new chapters", "Read 11 works from here", or both. `grown`: so many of them are there and have more chapters now. */
+function describeWanted(wanted: ScanResult[], again: ReadonlyMap<ScanResult, Again>, grown: number): string {
   const back = wanted.filter((scan) => again.has(scan)).length
-  const fresh = wanted.length - back
-  if (!back) return `Add ${plural(fresh, 'work')}`
-  return fresh ? `Add ${plural(fresh, 'work')}, read ${back} from here` : `Read ${plural(back, 'work')} from here`
+  const fresh = wanted.length - back - grown
+  const add = [fresh ? plural(fresh, 'work') : '', grown ? 'new chapters' : ''].filter(Boolean).join(' and ')
+  if (!back) return `Add ${add || plural(0, 'work')}`
+  return add ? `Add ${add}, read ${back} from here` : `Read ${plural(back, 'work')} from here`
+}
+
+/** "2 chapters and 1 extra version" */
+const whatCame = ({ added, editions }: Pick<Joined, 'added' | 'editions'>): string =>
+  [added ? plural(added, 'chapter') : '', editions ? plural(editions, 'extra version') : ''].filter(Boolean).join(' and ')
+
+/** Puts what is new into several works, and says so in one notice for all of them. */
+async function joinAll(actions: Doing, more: { series: Series; scan: ScanResult }[]): Promise<void> {
+  const came: { series: Series; joined: Joined }[] = []
+  for (const { series, scan } of more) {
+    const joined = joinFiles(actions, series.id, scan)
+    if (joined && whatCame(joined)) came.push({ series, joined })
+    // The next one has to find the library with this one in it, or its Undo would not know what came.
+    await new Promise((done) => window.setTimeout(done, 50))
+  }
+  if (!came.length) return
+  const [{ series }] = came
+  const all = came.reduce((sum, { joined }) => ({ added: sum.added + joined.added, editions: sum.editions + joined.editions }), { added: 0, editions: 0 })
+  const undo = { label: 'Undo', run: () => { for (const { joined } of [...came].reverse()) joined.undo() } }
+  if (came.length > 1) showNotice(`${whatCame(all)} added to ${plural(came.length, 'work')}`, [undo])
+  else showNotice(`${whatCame(all)} added to ${series.title}`, [undo, { label: 'Open', run: () => requestOpenSeries(series.id) }])
 }
 
 /** Tells of a scan whether the library has all of it. The files of the library are gathered once, however many works were found. */

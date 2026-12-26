@@ -10,7 +10,7 @@ import { driveNumber, withOtherLetter } from '../src/main/download-place'
 import { Drives } from '../src/main/drives'
 import { LookupError } from '../src/main/lookup'
 import { NOTE, SavedChapters, type ChapterNote } from '../src/main/saved-chapters'
-import { withWorks, workFromNotes } from '../src/main/saved-works'
+import { isSavedHere, withWorks, workFromNotes } from '../src/main/saved-works'
 import { chapterFolderName } from '../src/main/source-downloads'
 import { SourceService } from '../src/main/sources/service'
 import type { DownloadChapter } from '../src/shared/download-folders'
@@ -83,6 +83,26 @@ describe('chapters found in a folder', () => {
     expect(again.map((chapter) => chapter.saved?.chapterUrl)).toEqual(chapters.map((saved) => saved.chapterUrl))
     // The first one goes on being the one that is read.
     expect((await list.list(WORK)).every((saved) => saved.folder!.startsWith(root))).toBe(true)
+  })
+  it('belong to the work of their note also when its site has another address now', async () => {
+    const NOW = WORK.replace('site.test', 'new-site.test'), today = (_id: string, url: string): string => url.replace('https://site.test/', 'https://new-site.test/')
+    const root = join(folder(), 'Downloads'), copy = join(folder(), 'Copy'), list = new SavedChapters(folder())
+    const chapters = ['Chapter 1', 'Chapter 2'].map((name) => save(root, name))
+    for (const saved of chapters) list.add(entry(saved))
+    list.today = today
+    cpSync(root, copy, { recursive: true })
+    const copies = chapters.map((saved) => found(saved.folder.replace(root, copy)))
+    // A second copy of a chapter that is here, and one on a computer that never knew the old address.
+    expect((await withWorks(list, copies)).map((chapter) => chapter.saved?.workUrl)).toEqual([NOW, NOW])
+    expect((await list.list()).map((saved) => saved.folder!.startsWith(root))).toEqual([true, true])
+    const other = new SavedChapters(folder())
+    other.today = today
+    expect((await withWorks(other, copies)).map((chapter) => [chapter.saved?.workUrl, chapter.saved?.chapterUrl])).toEqual([[NOW, `${NOW}/1`], [NOW, `${NOW}/2`]])
+    expect(await other.pages(`${NOW}/2`)).toHaveLength(2)
+    expect(await isSavedHere(new SavedChapters(folder()), copies[0].path, undefined, (work) => work === NOW)).toBe(false)
+    const third = new SavedChapters(folder())
+    third.today = today
+    expect(await isSavedHere(third, copies[0].path, undefined, (work) => work === NOW)).toBe(true)
   })
   it('are not asked for a note one by one where none of the first has one', async () => {
     const root = folder(), asked: string[] = []

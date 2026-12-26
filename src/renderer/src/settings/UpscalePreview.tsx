@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
+import { DEFAULT_TRANSLATE_PREFS } from '../../../shared/translate-prefs'
 import type { UpscalerModelChoice } from '../../../shared/types'
+import { letterPage } from '../translate/letter-page'
 import { samplePage } from './sample-page'
 
 /** The part of the page that is shown, as shares of it. */
@@ -26,7 +28,9 @@ export function UpscalePreview({ model }: { model: UpscalerModelChoice }) {
     let gone = false
     setState('working')
     const run = async (): Promise<void> => {
-      const { picture } = await samplePage()
+      const sample = await samplePage()
+      // The balloons of the drawn page are empty: without its words both pictures would look alike.
+      const picture = sample.own ? sample.picture : await letterPage(sample.picture, sample.lines, DEFAULT_TRANSLATE_PREFS, 1)
       if (gone) return
       drawPart(before.current, picture)
       const jpeg = await new Promise<Blob | null>((resolve) => picture.toBlob(resolve, 'image/jpeg', 0.88))

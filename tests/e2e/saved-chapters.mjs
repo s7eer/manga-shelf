@@ -203,8 +203,8 @@ if (!only || only === 5) {
   await again.page.keyboard.press('Escape')
   await openWork(again.page, 'Silver Alpha')
   // A menu closes when the page is scrolled: the row is brought into view before.
-  await again.page.locator('.source-chapter', { hasText: /^Chapter 9/ }).scrollIntoViewIfNeeded(); await sleep(300)
-  await again.page.locator('.source-chapter', { hasText: /^Chapter 9/ }).click({ button: 'right' })
+  await again.page.locator('.source-chapter', { hasText: 'Chapter 9' }).scrollIntoViewIfNeeded(); await sleep(300)
+  await again.page.locator('.source-chapter', { hasText: 'Chapter 9' }).click({ button: 'right' })
   await again.page.click('text="Mark as read up to here"')
   await until(async () => /^2 new/.test(await words(again.page, '[data-testid=news-badge]')))
   ok(/^2 new/.test(await words(again.page, '[data-testid=news-badge]')), 'a chapter that is marked as read is no longer new on the side')

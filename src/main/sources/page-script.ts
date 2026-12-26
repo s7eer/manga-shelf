@@ -22,7 +22,7 @@ const FINISH_PAGE = String.raw`function finishPage(purpose, longest) {
     }
   }
   const openMore = async () => {
-    const words = /^\s*(?:show more|load more|view more|show all(?: \d*)?(?: chapters)?|view all|all chapters|see all|عرض المزيد|عرض الكل|عرض جميع الفصول|كل الفصول|جميع الفصول|تحميل المزيد|المزيد|الفصول|chapters)\s*(?:\(?\d*\)?)\s*$/i
+    const words = /^\s*(?:show more|load more|view more|show all(?: \d*)?(?: chapters)?|view all|all chapters|see all|عرض المزيد|عرض الكل|عرض (?:جميع|كل) الفصول|كل الفصول|جميع الفصول|تحميل المزيد|المزيد|الفصول|chapters)\s*(?:\(?\s*\d*\s*\)?)\s*$/i
     const end = Date.now() + 12000
     for (let misses = 0; misses < 2 && Date.now() < end;) {
       const button = [...document.querySelectorAll('button, [role=button], [role=tab], a:not([href]), a[href^="#"]')]

@@ -5,6 +5,7 @@ import type { MenuPlace } from '../components/PopMenu'
 import { PlaceLeft } from '../reader/WayBackButton'
 import { scrollBehavior } from '../state/motion'
 import { RedLine } from '../strips/RedLine'
+import { ArabicMark } from '../translation-files/menu'
 import { rowOf } from '../volumes/chapter-plate'
 import { findChapters, type Section } from './contents'
 
@@ -26,6 +27,8 @@ interface Props {
   read: ReadonlySet<string>
   fresh: ReadonlySet<string>
   onOpen(key: string): void
+  /** The name a chapter has among the marks of translations (translation-files). */
+  markOf?(chapter: Chapter): string
   /** A right click on a chapter, or its button: what else can be done with it. Without this there is no button. */
   onMore?(chapter: Chapter, at: MenuPlace): void
   /** On the page of the novel each row has its number large and a name of its own, and the red line says this: "You are at 86". */
@@ -35,7 +38,7 @@ interface Props {
 }
 
 /** The chapters of a novel by volume. Only sections that are open draw their rows, so 5,000 chapters open at once. */
-export function ChapterSections({ sections, chapters, query, current, note, left, read, fresh, onOpen, onMore, place, shown }: Props) {
+export function ChapterSections({ sections, chapters, query, current, note, left, read, fresh, onOpen, markOf, onMore, place, shown }: Props) {
   const isPage = place !== undefined
   const home = useMemo(() => sections.find((section) => section.chapters.some((chapter) => chapter.key === current))
     ?? sections.find((section) => section.chapters.some((chapter) => !read.has(chapter.key))) ?? sections[0], [sections, current]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -85,6 +88,7 @@ export function ChapterSections({ sections, chapters, query, current, note, left
                   {row ? <span className="chapter-name" dir="auto"><span className="sr-only">{row.name ? row.before : chapter.label}</span>{row.name}</span> : <bdi>{chapter.label}</bdi>}
                   {fresh.has(chapter.key) && <b className="chapter-new" data-testid={`chapter-new-${chapter.key}`}>New</b>}
                   {isRead && <b className="chapter-check"><span aria-hidden="true">&#10003;</span><span className="sr-only">read</span></b>}
+                  {markOf && <ArabicMark id={markOf(chapter)} />}
                 </span>
                 {here && (note || isPage) && <span className="chapter-end"><span className="chapter-pages">{note ?? 'Next'}</span></span>}
                 {!here && left?.inside && left.key === chapter.key && <span className="chapter-end"><span className="chapter-pages"><PlaceLeft inside={left.inside} /></span></span>}

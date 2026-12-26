@@ -23,6 +23,8 @@ export interface Day {
   seen?: true
   /** Its first work stands wide in any case, or in none. */
   leads?: boolean
+  /** It goes on with the day above it, in rows of its own. */
+  apart?: true
 }
 
 /** What is settled when a wall is made, and stays the same for as long as it stands. */
@@ -85,9 +87,13 @@ export function daysOf(works: readonly FeedWork[], frame: Frame, whole = false):
   return days
 }
 
+/** A day that goes on below itself is called "week+1" there, and "week+2" after that. */
+const dayOf = (key: string): string => key.replace(/\+\d+$/, '')
+const nextOf = (key: string): string => `${dayOf(key)}+${Number(/\+(\d+)$/.exec(key)?.[1] ?? 0) + 1}`
+
 /** When this part of the time began: so far back the sites have to be read for it. */
 export function beganAt(key: string, { now, together }: Pick<Frame, 'now' | 'together'>): number {
-  const days = { today: together ? 1 : 0, yesterday: 1, week: 6, seen: 6 }[key.replace(/ seen$/, '')], start = new Date(now)
+  const days = { today: together ? 1 : 0, yesterday: 1, week: 6, seen: 6 }[dayOf(key).replace(/ seen$/, '')], start = new Date(now)
   return days === undefined ? 0 : new Date(start.getFullYear(), start.getMonth(), start.getDate() - days).getTime()
 }
 
@@ -100,7 +106,7 @@ export function bestOf(days: readonly Day[], count: number): FeedWork[] {
   return from.flatMap(({ known, rest }) => (known.length > 3 ? known : [...known, ...rest])).slice(0, Math.max(0, count))
 }
 
-const rankOf = (key: string): number => (key === 'seen' ? ORDER.indexOf('undated') * 2 - 0.5 : ORDER.indexOf(key.replace(/ seen$/, '') as Part) * 2 + Number(key.endsWith(' seen')))
+const rankOf = (part: string): number => { const key = dayOf(part); return key === 'seen' ? ORDER.indexOf('undated') * 2 - 0.5 : ORDER.indexOf(key.replace(/ seen$/, '') as Part) * 2 + Number(key.endsWith(' seen')) }
 const all = ({ known, rest }: Day): FeedWork[] => [...known, ...rest]
 /** The key of the plate behind which the rest of a day waits. */
 export const plateOf = (key: string): string => `${key} rest`
@@ -108,10 +114,11 @@ export const plateOf = (key: string): string => `${key} rest`
 /**
  * More has come. `before`: the wall as it stands, and `drawn` what of it was drawn, by the keys of its strips and plates. That stays;
  * everything below it is laid out anew. Where a work turned out to be none for this page, another one takes its place, so that the
- * others keep theirs. `places`: so many places of the first day were kept free. `late`: known works that would stand among the drawn
- * ones, and wait for the next visit.
+ * others keep theirs. `kept`: so many places of the first day were kept free. `scrolls`: the sites were asked how it goes on, so
+ * what comes for the last day follows under it, also when all of it was drawn; but not what is named there, which was late before. `late`:
+ * known works that would stand among the drawn ones, and wait for the next visit.
  */
-export function goOn(before: readonly Day[], fresh: readonly Day[], drawn: ReadonlySet<string>, places = 0): { days: Day[]; late: FeedWork[] } {
+export function goOn(before: readonly Day[], fresh: readonly Day[], drawn: ReadonlySet<string>, kept = 0, scrolls: ReadonlySet<string> | null = null): { days: Day[]; late: FeedWork[] } {
   const isDrawn = ({ id }: FeedWork): boolean => drawn.has(id)
   const hasRest = (day: Day): boolean => drawn.has(plateOf(day.key)) || day.rest.some(isDrawn)
   const last = before.findLastIndex((day) => hasRest(day) || day.known.some(isDrawn))
@@ -130,7 +137,7 @@ export function goOn(before: readonly Day[], fresh: readonly Day[], drawn: Reado
       return next ? [{ ...next, thumbnail: work.thumbnail, art: work.art }] : other ? [other] : []
     })
   }
-  const stands = begun.map((day): Day => { const own = anew.get(day.key); return { ...day, known: still(day.known, own?.known), rest: still(day.rest, own?.rest) } })
+  const stands = begun.map((day): Day => { const own = anew.get(dayOf(day.key)); return { ...day, known: still(day.known, own?.known), rest: still(day.rest, own?.rest) } })
 
   const here = new Set(stands.flatMap(all).map(({ id }) => id))
   const take = (works: readonly FeedWork[] = [], most = Infinity): FeedWork[] => {
@@ -138,12 +145,17 @@ export function goOn(before: readonly Day[], fresh: readonly Day[], drawn: Reado
     for (const { id } of some) here.add(id)
     return some
   }
+  // Once nobody waited any more, what few know took the free places.
+  const places = hasRest(before[0]) ? 0 : kept
   // The plate of what few know takes one of the free places, or it would begin a row of its own and push down what stands below.
-  const few = places && !hasRest(before[0]) ? (anew.get(stands[0].key)?.rest ?? []).filter(({ id }) => !here.has(id)).length : 0
+  const few = places ? (anew.get(stands[0].key)?.rest ?? []).filter(({ id }) => !here.has(id)).length : 0
   if (places) stands[0].known.push(...take(anew.get(stands[0].key)?.known, places - Math.min(1, few)))
-  if (isOpen) stands[last].known.push(...take(anew.get(stands[last].key)?.known))
-  stands.forEach((day, at) => { if ((at === last && isOpen) || (!at && places && !hasRest(before[0]))) day.rest = take(anew.get(day.key)?.rest) })
-  const isBelow = ({ key }: Day): boolean => rankOf(key) > rankOf(before[last].key)
+  const { key, seen } = stands[last], own = anew.get(dayOf(key))
+  if (isOpen) stands[last].known.push(...take(own?.known))
+  stands.forEach((day, at) => { if ((at === last && isOpen) || (!at && places)) day.rest = take(anew.get(dayOf(day.key))?.rest) })
+  const further: Day | null = scrolls && !isOpen ? { key: nextOf(key), known: take(own?.known.filter(({ id }) => !scrolls.has(id))), rest: take(own?.rest), leads: false, apart: true, ...(seen ? { seen } : {}) } : null
+  if (further && all(further).length) stands.push(further)
+  const isBelow = (day: Day): boolean => rankOf(day.key) > rankOf(key)
   const below = fresh.filter(isBelow).map((day) => ({ ...day, known: take(day.known), rest: take(day.rest) })).filter((day) => all(day).length)
   return { days: [...stands, ...below], late: fresh.filter((day) => !isBelow(day)).flatMap(({ known }) => known).filter(({ id }) => !here.has(id)) }
 }

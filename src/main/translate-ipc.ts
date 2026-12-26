@@ -6,9 +6,11 @@ import type { TranslatePrefs } from '../shared/translate-prefs'
 import type { AiCommand } from './ai-program'
 import { ClaudeCode, findClaude } from './claude-code'
 import { Codex, findCodex } from './codex'
+import { drives } from './drives'
 import { parseEnhanceSource } from './enhance'
 import { NovelTranslator } from './novel/translate'
 import { Translator } from './translate'
+import { registerTranslationFiles } from './translation-file-ipc'
 import { stampOf, TranslationPlaces } from './translation-places'
 import { WorkNames } from './work-names'
 
@@ -19,6 +21,10 @@ export interface TranslateIpcOptions {
   titlesOf(work: string): readonly string[]
   choice: { get(): TranslatorId | null; set(id: TranslatorId): void }
   prefs: { get(): TranslatePrefs; set(prefs: TranslatePrefs): void }
+  /** What a chapter's address, or a name with it inside, was before its site moved. */
+  earlier?: (name: string) => string[]
+  /** The pages of a site's chapter that are known on this PC, for a translation that leaves as a file. */
+  pagesHere(sourceId: string, chapterUrl: string): Promise<string[] | null>
   /** Development only: scripts that answer in place of the AI programs. With any, no real one is used. */
   fakes?: Partial<Record<TranslatorId, string>>
 }
@@ -42,7 +48,7 @@ export function registerTranslation(options: TranslateIpcOptions): { stop(): voi
     chatgpt: new Codex(locate('chatgpt', () => findCodex()), directory)
   }
   const names = new WorkNames(join(directory, 'names'), options.titlesOf)
-  const places = new TranslationPlaces(directory)
+  const places = new TranslationPlaces(directory, options.earlier)
   const pathOf = (sourceUrl: string): string | null => parseEnhanceSource(sourceUrl, options.isAllowedFile)?.path ?? null
   const translator = new Translator({
     directory,
@@ -50,6 +56,7 @@ export function registerTranslation(options: TranslateIpcOptions): { stop(): voi
     engines,
     choice: options.choice,
     prefs: options.prefs,
+    earlier: options.earlier,
     fileStamp: async (sourceUrl) => { const path = pathOf(sourceUrl); return path ? stampOf(path) : '' },
     places: places.forComics(pathOf)
   })
@@ -64,11 +71,16 @@ export function registerTranslation(options: TranslateIpcOptions): { stop(): voi
   ipcMain.handle('translate:load-sample', () => translator.loadSample())
   ipcMain.handle('translate:save-sample', (_event, sample: unknown) => translator.saveSample(sample))
   ipcMain.on('translate:cancel', () => translator.cancel())
+  const novels = new NovelTranslator({ directory: join(directory, 'novels'), engines, names, choice: options.choice, notes: () => options.prefs.get().notes, earlier: options.earlier, places: places.forNovels() })
+  registerTranslationFiles(ipcMain, {
+    pages: translator, novels, names, places, pagesHere: options.pagesHere,
+    isThere: async (sourceUrl) => { const source = parseEnhanceSource(sourceUrl, options.isAllowedFile); return !!source && drives.isThere(source.path) }
+  })
   return {
     stop: () => { for (const engine of Object.values(engines)) engine.stopAll() },
     pages: translator,
     names,
     places,
-    novels: new NovelTranslator({ directory: join(directory, 'novels'), engines, names, choice: options.choice, notes: () => options.prefs.get().notes, places: places.forNovels() })
+    novels
   }
 }

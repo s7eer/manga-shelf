@@ -1,0 +1,66 @@
+# Privacy
+
+[بالعربي](#الخصوصية)
+
+Manga Shelf has no account, no advertising and no tracking. Nothing is sent to the people who make it.
+
+## What leaves your PC, and when
+
+| To | When | What | How to stop it |
+| --- | --- | --- | --- |
+| GitHub | Shortly after the start and every six hours | The question for a newer version, with a random number the updater made for this installation, and the download. GitHub shows everybody how often a file was downloaded, not by whom | Settings, Updates |
+| MangaUpdates, pages of Japanese magazines, the shop Fujisan | For the Calendar and its reminders. MangaUpdates also for works in **Sites** that nobody else knows | Names and numbers of works | The same switch |
+| The sites in the app | When you open **Sites**, search, read or download, on the page of a work from a site to see which others have it, for the next chapters of what you read, and for new chapters of the works you follow or keep on your shelf: after the start and every six hours, or every hour for a work with a bell | What a browser sends, without an account, and the name that is looked for | Unfollow or remove the work. Turn off Settings, Reading, **Next chapters from sites**: then only the next one is fetched, near the end of a chapter. A site that is not built in can be removed in **Sites** |
+| ComicVine | Only with a key of your own | Names of works, and your key | Settings, Accounts |
+| Your list on AniList | Only when you connected it | The number of the last chapter you finished, and whether you finished the work | Settings, Accounts |
+| Anthropic (Claude) or OpenAI (ChatGPT) | When you translate. In a novel that you read in Arabic, the next chapter as well once half of this one is read | The pages or the text of the chapter, the title, the names in the work, your own instructions | Do not translate |
+
+Whoever is asked sees your internet address, as with every page you open. All of this happens only while the app is open. Translation runs through
+Claude Code or Codex on your PC, with your own account and under the terms of that company. The app never sees your password.
+
+## What stays on your PC
+
+- Your manga and book files. No picture and no text of them leaves it, except what you translate.
+- What you read and when, your bookmarks, reading aloud, and sharpening pages.
+- The token for AniList and the key for ComicVine are encrypted by Windows for your user account. They are never in a backup.
+- What the app keeps is in `%APPDATA%\Manga Shelf`, also when you use the portable one: the library, covers, translations, settings, and pictures from
+  sites, so that they open at once the next time. Downloaded chapters, sharpened chapters and backups go to folders that you choose or can change.
+
+Uninstalling leaves this folder, so that a new installation finds your library again. Delete it to remove the library and all the app remembers.
+The installer of the last update lies in `%LOCALAPPDATA%\manga-shelf-updater` and can go, too.
+
+If the app sends anything that is not on this page, that is a fault: please [report it](SECURITY.md).
+
+---
+
+<div dir="rtl">
+
+## الخصوصية
+
+لا حساب في التطبيق ولا إعلانات ولا تتبّع. ولا يصل شيء إلى أصحابه.
+
+### ما الذي يخرج من جهازك، ومتى
+
+| إلى أين | متى | ماذا | كيف توقفه |
+| --- | --- | --- | --- |
+| GitHub | بعد التشغيل بقليل، ثم كل ست ساعات | السؤال عن إصدار أحدث، ومعه رقم عشوائي صنعه المحدّث لهذه النسخة، ثم التحميل. يعرض GitHub للجميع كم مرة حُمّل الملف، لا من حمّله | Settings ثم Updates |
+| MangaUpdates وصفحات المجلات اليابانية ومتجر Fujisan | للتقويم وتذكيراته. وMangaUpdates أيضًا للأعمال التي في صفحة **Sites** ولا يعرفها غيره | أسماء الأعمال وأرقامها | الخيار نفسه |
+| المواقع التي في التطبيق | حين تفتح صفحة **Sites** أو تبحث أو تقرأ أو تحمّل، وفي صفحة عمل من أحد المواقع لمعرفة أي المواقع الأخرى عنده، وللفصول التالية مما تقرؤه، وللفصول الجديدة من الأعمال التي تتابعها أو على رفك: بعد التشغيل وكل ست ساعات، أو كل ساعة لعمل وضعت له جرسًا | ما يرسله أي متصفح، بلا حساب، والاسم الذي يُبحث عنه | ألغِ متابعة العمل أو احذفه. وأوقف Settings ثم Reading، خيار **Next chapters from sites**: عندها لا يُجلب إلا الفصل التالي حين تقترب من نهاية الفصل. والموقع الذي ليس مدمجًا في التطبيق تستطيع حذفه من صفحة **Sites** |
+| ComicVine | إذا وضعت مفتاحك فقط | أسماء الأعمال ومفتاحك | Settings ثم Accounts |
+| قائمتك في AniList | إذا ربطتها فقط | رقم آخر فصل أنهيته، وهل أنهيت العمل | Settings ثم Accounts |
+| Anthropic ‏(Claude) أو OpenAI ‏(ChatGPT) | حين تترجم. وفي الرواية التي تقرؤها بالعربية يُرسل الفصل التالي أيضًا إذا بلغت نصف هذا الفصل | صفحات الفصل أو نصه، والعنوان، والأسماء التي في العمل، وتعليماتك | لا تترجم |
+
+كل من يُسأل يرى عنوانك على الإنترنت، كما في أي صفحة تفتحها. وكل هذا يحدث والتطبيق مفتوح فقط. تعمل الترجمة عن طريق Claude Code أو Codex على جهازك، بحسابك أنت وبشروط تلك الشركة، ولا يرى التطبيق كلمة مرورك.
+
+### ما الذي يبقى في جهازك
+
+- ملفات المانجا والكتب. لا تخرج منها صورة ولا نص إلا ما تترجمه.
+- ماذا قرأت ومتى، والعلامات، والقراءة بالصوت، وتوضيح الصفحات.
+- رمز AniList ومفتاح ComicVine يشفّرهما ويندوز لحسابك، ولا يدخلان في النسخة الاحتياطية أبدًا.
+- ما يحفظه التطبيق موجود في <code dir="ltr">%APPDATA%\Manga Shelf</code>، والنسخة المحمولة كذلك: المكتبة والأغلفة والترجمات والإعدادات وصور المواقع، حتى تُفتح فورًا في المرة القادمة. أما الفصول المحمّلة والفصول الموضّحة والنسخ الاحتياطية فتذهب إلى مجلدات تختارها أو تستطيع تغييرها.
+
+إلغاء تثبيت التطبيق يُبقي هذا المجلد، حتى يجد التثبيت الجديد مكتبتك. احذفه إذا أردت إزالة المكتبة وكل ما يتذكره التطبيق. وملف تثبيت آخر تحديث موجود في <code dir="ltr">%LOCALAPPDATA%\manga-shelf-updater</code>، ويمكنك حذفه أيضًا.
+
+إذا أرسل التطبيق شيئًا ليس في هذه الصفحة فهذا خلل: [بلّغنا](SECURITY.md#الأمان).
+
+</div>

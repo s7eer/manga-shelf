@@ -199,7 +199,7 @@ html:has(.home) { scrollbar-gutter: stable; }
 .came-top { display: flex; align-items: baseline; justify-content: space-between; gap: var(--s4); margin-block-end: calc(var(--row) * -1 + var(--s2)); }
 .came-top h2 { font: 700 var(--t-name)/1.3 var(--font); }
 .came-top p { color: var(--soft); font-size: var(--t-note); }
-.came-list { --no: calc(var(--right) * .135); --nos: calc(var(--no) * var(--em) + var(--right) * .028); --words: max(var(--right) * .255, 152px); flex: 1; display: flex; flex-direction: column; gap: var(--s2); }
+.came-list { --no: calc(var(--right) * .135); --nos: calc(var(--no) * var(--em) + var(--right) * .028); --words: max(var(--right) * .3, 166px); flex: 1; display: flex; flex-direction: column; gap: var(--s2); }
 .came-list:is([data-n="1"], [data-n="2"]) { --no: calc(var(--right) * .115); }
 /* Few lines are higher, for their numbers are larger and a name may take two lines; in many of them it gets more of the width. */
 .came-list:is([data-n="1"], [data-n="2"], [data-n="3"]) .came { min-height: 80px; }
@@ -210,8 +210,9 @@ html:has(.home) { scrollbar-gutter: stable; }
 .came-no { position: relative; font: 400 calc(var(--no) * var(--fresh))/1 var(--display); text-indent: -.031em; }
 .came-words { position: relative; display: grid; min-width: 0; white-space: nowrap; }
 .came-words > * { overflow: hidden; text-overflow: ellipsis; }
-.came-day { line-height: 1.2; }
-.came-day b { font: 400 var(--t-day)/1.2 var(--display); }
+/* An hour that has no room beside its day is not shown at all: cut, it would be another hour. */
+.came-day { display: flex; flex-wrap: wrap; align-items: baseline; height: calc(var(--t-day) * 1.2); }
+.came-day b { max-width: 100%; overflow: hidden; font: 400 var(--t-day)/1.2 var(--display); text-overflow: ellipsis; }
 .came-words small { color: var(--muted); font-size: var(--t-note); line-height: 1.3; }
 .came-day small { margin-inline-start: var(--s2); }
 .came-words strong { font-size: var(--t-body); font-weight: 600; line-height: 1.35; text-align: start; }

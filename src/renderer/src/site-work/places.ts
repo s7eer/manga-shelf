@@ -3,6 +3,7 @@
  * Kept in the window's own storage in a few numbers for each site, so a page that is opened again shows it at once and asks
  * nobody. Pure but for the storage; who is asked and when is in state/work-places.ts.
  */
+import { isWithin } from '../../../shared/last-read'
 import { isSourceId, type SourceId, type SourceInfo, type SourceMangaDetails } from '../../../shared/sources'
 import { oldestFirst } from '../../../shared/web-series'
 import { unlocked } from '../../../shared/chapter-order'
@@ -33,7 +34,7 @@ const HOUR = 60 * 60_000
 /** What a site has is looked at again after this long, and whether it has the work by now after that. */
 const FRESH_MS = 12 * HOUR, WITHOUT_MS = 3 * 24 * HOUR
 export const isFresh = ({ at }: Pick<KnownPlace, 'at'>, now: number): boolean => now - at < FRESH_MS && at <= now
-export const isWithout = ({ without }: KnownWork, site: SourceId, now: number): boolean => now - (without[site] ?? 0) < WITHOUT_MS
+export const isWithout = ({ without }: KnownWork, site: SourceId, now: number): boolean => isWithin(without[site] ?? 0, WITHOUT_MS, now)
 /** The time to note for a site that is to be asked again as soon as one that has the work. */
 export const askedSoon = (now: number): number => now - WITHOUT_MS + FRESH_MS
 

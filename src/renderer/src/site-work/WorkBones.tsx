@@ -1,8 +1,8 @@
 /** What is still on its way on the page of a work, without words: each piece as large as what will stand there, so that nothing moves when it comes. */
 import { BoneRows } from './ChapterRows'
 
-/** Three lines of the story, "More", and the line under it. */
-export const StoryBones = () => <span className="site-work-told" aria-hidden="true"><span className="bone" /><span className="bone" /><span className="bone is-short" /></span>
+/** Three lines of the story, "More", and the line under it. Arabic lines are higher. */
+export const StoryBones = ({ isArabic = false }: { isArabic?: boolean }) => <span className={`site-work-told${isArabic ? ' is-arabic' : ''}`} aria-hidden="true"><span className="bone" /><span className="bone" /><span className="bone is-short" /></span>
 export const PlateBones = () => <span className="site-work-plates" aria-hidden="true"><span className="bone" /><span className="bone" /><span className="bone" /><span className="bone" /></span>
 /** `isLow`: there is no wide picture. */
 export const RulerBone = ({ isLow }: { isLow: boolean }) => <div className="site-work-ruler" aria-hidden="true"><span className={`bone${isLow ? ' is-low' : ''}`} /></div>

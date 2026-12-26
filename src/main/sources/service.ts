@@ -21,7 +21,7 @@ import type {
   SourceMangaSummary
 } from '../../shared/sources'
 import type { Library } from '../../shared/types'
-import { isExplicitTitle, isExplicitWork } from '../content-filter'
+import { isExplicitWork } from '../content-filter'
 import { samePicture, type PageLists } from '../page-lists'
 import { PICTURE_TYPES, pictureKind } from '../picture-kind'
 import { RANK, type WebPictures } from '../web-pictures'
@@ -36,6 +36,8 @@ const MOST_READ_MS = 24 * 60 * 60_000
 const MOST_READ = 40
 /** The site was not there. Everything else is an answer: it has no such list, or keeps it to itself. */
 const NOT_THERE: ReadonlySet<LookupErrorCode> = new Set(['offline', 'timeout', 'down', 'rate-limited', 'cancelled'])
+/** Said by the site itself, so it is there. */
+const OWN_WORD: ReadonlySet<LookupErrorCode> = new Set(['explicit', 'locked', 'cancelled'])
 
 const DEFAULT_CACHE_TTL_MS = 5 * 60_000
 const DEFAULT_MAX_CACHE_ENTRIES = 50
@@ -43,6 +45,8 @@ const DEFAULT_MAX_CACHE_ENTRIES = 50
 const PAGES_TTL_MS = 10 * 60_000
 /** One from the last days opens the chapter at once, while the site is asked whether anything has changed. An older one does so when pictures of it are here. */
 const PAGES_KNOWN_MS = 14 * 24 * 60 * 60_000
+/** How long ago that was. A time that lies ahead comes from a clock that was set back since: nobody knows, so it counts as long. */
+const ageOf = ({ at }: { at: number }): number => (at > Date.now() ? Infinity : Date.now() - at)
 const MAX_PAGE_LISTS = 20
 /** Somebody who got a page of a site may want the next thing of it: chapters nobody has opened yet wait this much longer. */
 const CALM_MS = 1500
@@ -129,6 +133,10 @@ export class SourceService {
   lists: PageLists | null = null
   /** Told when a chapter was opened with such a list, and its site has more or fewer pages by now. */
   onPagesChanged: ((pages: SourceChapterPages) => void) | null = null
+  /** Told after every question to a site: null, or why it gave nothing. */
+  onAnswer: ((trouble: LookupErrorCode | null) => void) | null = null
+  /** Sites that have closed for good, as the list of sites says. Where one of them gives nothing, that is why. */
+  closed: ReadonlySet<string> = new Set()
   /** Chapters being asked for: one request each, whoever wants to know. */
   private readonly asking = new Map<string, Promise<LookupResult<SourceChapterPages>>>()
   /** Image hosts seen in a site's own answers, so its pictures load through that site. */
@@ -157,16 +165,20 @@ export class SourceService {
     this.calmMs = options.calmMs ?? CALM_MS
   }
 
-  /** Add a site, or replace the one with the same id. */
+  /** Add a site, or replace the one with the same id: it stays in its place, and the hosts of its pictures are still its own. */
   setConnector(connector: SourceConnector): void {
-    this.removeConnector(connector.info.id)
+    this.forget(connector.info.id, connector)
     this.connectors.set(connector.info.id, connector)
   }
 
   removeConnector(id: string): void {
-    const old = this.connectors.get(id)
+    this.forget(id)
     this.connectors.delete(id)
-    for (const [host, connector] of this.imageHosts) if (connector === old) this.imageHosts.delete(host)
+  }
+
+  private forget(id: string, next?: SourceConnector): void {
+    const old = this.connectors.get(id)
+    for (const [host, connector] of this.imageHosts) if (connector === old) { if (next) this.imageHosts.set(host, next); else this.imageHosts.delete(host) }
     for (const kept of [this.cache, this.pageLists]) for (const key of kept.keys()) if (key.startsWith(`${id}:`)) kept.delete(key)
   }
 
@@ -182,7 +194,7 @@ export class SourceService {
   private readonly refused = new Set<string>()
 
   private clean(listing: SourceListing): SourceListing {
-    return { ...listing, items: listing.items.filter((item) => !this.refused.has(item.url) && !isExplicitTitle(item.title)).map((item) => this.told.add(item)) }
+    return { ...listing, items: listing.items.filter((item) => !this.refused.has(item.url) && !isExplicitWork(item)).map((item) => this.told.add(item)) }
   }
 
   private noteImages(connector: SourceConnector, urls: Array<string | null>): void {
@@ -197,14 +209,14 @@ export class SourceService {
 
   /** Every source, in display order. */
   list(): SourceInfo[] {
-    return [...this.connectors.values()].map((connector) => connector.info)
+    return [...this.connectors.values()].map(({ info }) => (this.closed.has(info.id) ? { ...info, closed: true as const } : info))
   }
 
   /** One page of a site's works; `only` leaves the novels of a site that has both. */
   async browse(sourceId: string, page: number, only?: 'novel'): Promise<LookupResult<SourceListing>> {
     const connector = this.connector(sourceId)
     if (!connector) return siteFailure('no-site')
-    return this.run(async () => {
+    return this.run(sourceId, async () => {
       const found = await connector.browse(page, connector.info.alsoNovels ? only : undefined)
       // Every site begins with works. Later pages can lie behind its last one, and not every site with novels has some.
       if (page <= 1 && !only && !found.items.length) throw new LookupError('other-page')
@@ -217,7 +229,7 @@ export class SourceService {
   async search(sourceId: string, query: string, only?: 'novel', page = 1): Promise<LookupResult<SourceListing>> {
     const connector = this.connector(sourceId)
     if (!connector) return siteFailure('no-site')
-    return this.run(async () => {
+    return this.run(sourceId, async () => {
       const listing = this.clean(await connector.search(query, connector.info.alsoNovels ? only : undefined, page >= 1 ? Math.floor(page) : 1))
       this.noteImages(connector, listing.items.map((item) => item.thumbnail))
       return listing
@@ -229,8 +241,8 @@ export class SourceService {
     if (!connector) return siteFailure('no-site')
     const key = `${sourceId}:${url}`
     const cached = this.cache.get(key)
-    if (cached && Date.now() - cached.at < this.cacheTtlMs) return { ok: true, value: cached.value }
-    const result = await this.run(async () => {
+    if (cached && ageOf(cached) < this.cacheTtlMs) return { ok: true, value: cached.value }
+    const result = await this.run(sourceId, async () => {
       const work = await connector.details(url)
       if (isNoWork(work)) throw new LookupError('other-page')
       if (!isExplicitWork(work)) return work
@@ -253,7 +265,7 @@ export class SourceService {
   async newest(sourceId: string): Promise<LookupResult<SourceListing>> {
     const connector = this.connector(sourceId)
     if (!connector) return siteFailure('no-site')
-    return this.run(async () => this.clean(await (connector.newest?.() ?? connector.browse(1))))
+    return this.run(sourceId, async () => this.clean(await (connector.newest?.() ?? connector.browse(1))))
   }
 
   /** What is read most on a site, the first of them first: at most forty. Empty where the site does not say. It is asked once a day. */
@@ -270,7 +282,7 @@ export class SourceService {
     const kept = this.popular.get(sourceId) ?? await this.keptPopular?.get(sourceId)
     const age = kept?.baseUrl === baseUrl ? Date.now() - kept.at : Infinity
     if (kept && age >= 0 && age < MOST_READ_MS) return { ok: true, value: listed(kept.items) }
-    const running = this.askingPopular.get(sourceId) ?? this.run(async () => {
+    const running = this.askingPopular.get(sourceId) ?? this.run(sourceId, async () => {
       const items = await connector.mostRead!().then((answer) => answer.items, (error: unknown) => {
         if (NOT_THERE.has(classifyError(error))) throw error
         return []
@@ -305,7 +317,7 @@ export class SourceService {
       return { ok: true, value: here }
     }
     if (!connector?.novelChapter) return siteFailure(connector ? 'not-found' : 'no-site')
-    const answer = await this.run(() => connector.novelChapter!(chapterUrl))
+    const answer = await this.run(sourceId, () => connector.novelChapter!(chapterUrl))
     if (answer.ok) {
       this.noteImages(connector, picturesIn(answer.value))
       const refused = options.pin ? await this.savePictures(answer.value, chapterUrl) : null
@@ -377,7 +389,7 @@ export class SourceService {
     if (atOnce) await this.recall(key, connector, chapterUrl)
     const known = this.pageLists.get(key)
     if (known && !ahead) known.ahead = false
-    const age = known ? Date.now() - known.at : Infinity
+    const age = known ? ageOf(known) : Infinity
     if (known && age < PAGES_TTL_MS) return { ok: true, value: known.value }
     const asked = this.askPages(key, connector, chapterUrl, ahead)
     if (!known || !atOnce) return asked
@@ -419,7 +431,7 @@ export class SourceService {
   }
 
   private askPages(key: string, connector: SourceConnector, chapterUrl: string, ahead = false): Promise<LookupResult<SourceChapterPages>> {
-    const running = this.asking.get(key) ?? this.run(async () => {
+    const running = this.asking.get(key) ?? this.run(connector.info.id, async () => {
       const value = await this.byKnownNames(key, await connector.chapterPages(chapterUrl))
       // A chapter without pages may be locked for now: it is asked for again.
       if (value.images.length) {
@@ -501,7 +513,7 @@ export class SourceService {
   /** Ask a chapter for its addresses again, when this picture belongs to a list that is not quite new. */
   private async renew(addresses: string[], after: number): Promise<void> {
     const entry = [...this.pageLists].find(([, list]) => addresses.some((address) => list.value.images.includes(address)))
-    if (!entry || Date.now() - entry[1].at < after) return
+    if (!entry || ageOf(entry[1]) < after) return
     const [key, list] = entry
     const fresh = await this.askPages(key, list.connector, list.value.chapterUrl, list.ahead)
     // Without an answer the chapter is not asked for again by every one of its pages.
@@ -547,7 +559,7 @@ export class SourceService {
   /** One image (cover or chapter page) as a data: URL, fetched through the site's connector. */
   async imageData(url: string): Promise<LookupResult<string>> {
     if (!/^https?:\/\//i.test(url)) return siteFailure('not-found')
-    return this.run(async () => {
+    return this.run(null, async () => {
       const bytes = await this.fetchImageBytes(url)
       if (!bytes) throw new LookupError('not-found')
       const mime = bytes.contentType.split(';')[0].trim() || sniffMime(bytes.bytes)
@@ -599,7 +611,7 @@ export class SourceService {
   webImageHosts(): string[] {
     const hosts = new Set<string>([...this.imageHosts.keys(), ...this.savedHosts, ...(this.fetchArt ? [ART_HOST] : [])])
     for (const connector of this.connectors.values()) {
-      for (const host of connector.imageHostSuffixes) hosts.add(host)
+      for (const host of [...connector.imageHostSuffixes, ...connector.movedHosts ?? []]) hosts.add(host)
     }
     return [...hosts]
   }
@@ -637,7 +649,7 @@ export class SourceService {
       const known = this.imageHosts.get(host)
       if (known) return known
       for (const connector of this.connectors.values()) {
-        if (connector.imageHostSuffixes.some((suffix) => host === suffix || host.endsWith(`.${suffix}`))) return connector
+        if ([...connector.imageHostSuffixes, ...connector.movedHosts ?? []].some((suffix) => host === suffix || host.endsWith(`.${suffix}`))) return connector
       }
     } catch {
       /* fall through to the first connector */
@@ -648,14 +660,20 @@ export class SourceService {
   /** Somebody waits for a page of a site, or got one a moment ago. */
   busy = (): boolean => this.waiting > 0 || performance.now() - this.cameAt < this.calmMs
 
-  private async run<T>(work: () => Promise<T>): Promise<LookupResult<T>> {
+  /** `site`: which one is asked, null for a picture of any. */
+  private async run<T>(site: string | null, work: () => Promise<T>): Promise<LookupResult<T>> {
     this.waiting++
     // Pictures of chapters that nobody has opened yet leave the line to it.
     this.pictures?.makeWay()
     try {
-      return { ok: true, value: await work() }
+      const value = await work()
+      if (site) this.onAnswer?.(null)
+      return { ok: true, value }
     } catch (error) {
-      return siteFailure(classifyError(error), error instanceof LookupError ? error.movedTo : undefined)
+      const code = classifyError(error)
+      if (site) this.onAnswer?.(code)
+      if (site && this.closed.has(site) && !OWN_WORD.has(code)) return siteFailure('closed')
+      return siteFailure(code, error instanceof LookupError ? error.movedTo : undefined)
     } finally {
       this.waiting--
       this.cameAt = performance.now()

@@ -10,8 +10,8 @@ import { forgetArt } from './site-art'
 
 const KEEP_MS = 10 * 60_000
 
-/** `shut`: the site was there, and keeps the app out. `movedTo`: it leads to this address now. */
-interface Trouble { error: string; shut: boolean; movedTo?: string }
+/** `shut`: the site was there, and keeps the app out. `closed`: for good. `movedTo`: it leads to this address now. */
+interface Trouble { error: string; shut: boolean; closed?: boolean; movedTo?: string }
 type Answer = { pages: SitePages } | Trouble
 
 const kept = new Map<string, SitePages>()
@@ -42,7 +42,7 @@ export function loadPage(site: SourceId, query = '', next = false, only?: Only):
   const page = next && old ? old.page + 1 : 1
   const request = (query ? window.mangaShelf.searchSource(site, query, only, page) : window.mangaShelf.browseSource(site, page, only))
     .then((result): Answer => {
-      if (!result.ok) return { error: result.message, shut: result.error === 'human-check' || result.error === 'refused', movedTo: result.movedTo }
+      if (!result.ok) return { error: result.message, shut: result.error === 'human-check' || result.error === 'refused', closed: result.error === 'closed', movedTo: result.movedTo }
       const pages = joinPages(page > 1 ? old : null, result.value.items, page, result.value.hasMore, Date.now())
       kept.set(key, pages)
       return { pages }

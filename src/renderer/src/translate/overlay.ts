@@ -1,4 +1,4 @@
-import type { TranslatedLine } from '../../../shared/translate'
+import { TILE_MAX, type TranslatedLine } from '../../../shared/translate'
 import { preparePage } from './bubbles'
 import type { Lettering } from '../../../shared/translate-prefs'
 import { pageUnit } from './fit'
@@ -33,8 +33,10 @@ async function patchesOf(reader: PageReader, number: number, lines: TranslatedLi
   const page = await openPage(reader, number)
   const out: Patch[] = []
   const unit = pageUnit(page.width, page.height)
+  // No line is taller than the tile it was read from. One that is stands in a broken file, and would fill the memory.
+  const drawable = lines.filter(({ box }) => (box[3] - box[1]) * page.height <= TILE_MAX * 1.1)
   try {
-    for (const band of bands(lines, page.height)) {
+    for (const band of bands(drawable, page.height)) {
       const part = page.part(band.top, band.height)
       const { width, height } = part
       const ctx = part.getContext('2d', { willReadFrequently: true })!

@@ -1,0 +1,25 @@
+/* Translations as files (translation-files/): the mark in the lists of chapters, and the dialog. */
+.chapter-arabic { flex: none; color: var(--muted); font: 500 var(--t-small)/1 var(--font); }
+/* On a plate it stands beside the number, or under it when that is a long one; in a row after the name, and on the page of a site before the date. */
+.is-plates .chapter-label:has(.chapter-arabic) { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px var(--s2); }
+.is-plates .chapter-label:has(.chapter-arabic) > .chapter-name { order: 2; flex-basis: 100%; }
+.is-plates .chapter-arabic { order: 1; white-space: nowrap; }
+.is-plates .chapter-label:not(:has(.chapter-no)) > .chapter-arabic { order: 3; }
+.is-rows .chapter-arabic { order: 1; }
+.series-page .chapter-row.is-active .chapter-arabic { color: var(--soft); }
+.source-chapter-lists:has(.chapter-arabic) .source-chapter { --end: 132px; }
+/* The button that saves a chapter lies over the other end. */
+.source-chapter-end > .chapter-arabic { margin-inline-end: auto; }
+
+.app-dialog#translation-file-dialog { width: min(calc(100% - 32px), 460px); }
+#translation-file-dialog .field { margin-block-start: var(--s4); }
+#translation-file-dialog .set-choices { margin-block-start: var(--s3); }
+#translation-file-dialog .set-choice { background: var(--raised); }
+#translation-file-dialog .set-choice:hover { border-color: var(--text); }
+.translation-says { color: var(--soft); font-size: var(--t-body); overflow-wrap: anywhere; }
+/* While a chapter is being translated there is nothing at the foot of its options. */
+.reader-more:empty { display: none; }
+.translation-choose { display: flex; align-items: baseline; justify-content: space-between; gap: var(--s4); }
+.translation-misfits { display: grid; gap: var(--s2); margin: var(--s4) 0 0; padding: 0; list-style: none; color: var(--muted); font-size: var(--t-plate); }
+.translation-misfits li { display: flex; flex-wrap: wrap; gap: 0 var(--s3); }
+.translation-misfits b { color: var(--soft); font-weight: 600; }
