@@ -25,6 +25,7 @@ import { SeriesSettingsDialog } from '../components/Dialogs'
 import type { MenuItem } from '../components/menu-item'
 import { MenuButton } from '../components/MenuButton'
 import { MissingFolder } from '../components/MissingFolder'
+import { NamesBook } from '../components/NamesBook'
 import { showNotice } from '../components/Notices'
 import { SeriesAbout } from '../components/SeriesAbout'
 import { VolumeChapters } from '../components/VolumeChapters'
@@ -182,6 +183,7 @@ function SeriesPage({ series, volumeNumber }: { series: Series; volumeNumber?: n
         </>
       ) : <p className="micro">This series has no chapters yet.</p>}
       {series.anilist && !novel && <SeriesAbout info={series.anilist} />}
+      <NamesBook work={series.title} />
       <SeriesSettingsDialog series={series} open={settings} onClose={() => setSettings(false)} onRemoved={home} />
     </div>
   )

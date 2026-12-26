@@ -11,6 +11,7 @@
  *
  * Files are only ever read; nothing here writes, moves or renames anything.
  */
+import { safeFolderName } from './folder-name'
 import { isNovel } from './kinds'
 import { seriesTitleFromDownloadFile } from './scan-rules'
 import type { SavedChapter } from './sources'
@@ -27,6 +28,11 @@ export type DownloadLayout = 'series' | 'flat'
 export interface DownloadFolder {
   path: string
   layout: DownloadLayout
+  /**
+   * The folder the app saves chapters of sites in, and nobody added it to this list. Whoever chose "Pictures" or a USB
+   * drive only said where to save, so what else lies there does not count (never written to the settings).
+   */
+  own?: true
 }
 
 /** The downloaded origin of a series that was created from a download folder. */
@@ -81,6 +87,8 @@ export interface DownloadFolderStatus {
   seriesCount: number
   /** Recognizable chapters currently present (complete or not). */
   chapterCount: number
+  /** See DownloadFolder. */
+  own?: true
 }
 
 /** More than this is almost certainly a mistake (and slows every sweep). */
@@ -119,10 +127,12 @@ export const workKey = (name: string): string =>
   name.normalize('NFKD').toLowerCase().replace(/[\p{M}\u0640]+/gu, '').replace(/^the\s+/, '').replace(/[^\p{L}\p{N}]+/gu, '')
 
 const plainPath = (path: string): string => path.replace(/[\\/]+/g, '\\').replace(/\\$/, '').toLowerCase()
+/** One folder is the same, however it is written. */
 export const samePath = (a: string, b: string): boolean => plainPath(a) === plainPath(b)
 
+/** Every name it has, and what a long one is as the name of a folder: cut (folder-name.ts). */
 const namesOf = (series: DownloadSeriesRef): string[] =>
-  [series.title, ...(series.aliases ?? [])].map(workKey).filter(Boolean)
+  [series.title, ...(series.aliases ?? [])].flatMap((name) => [name, safeFolderName(name, '')]).map(workKey).filter(Boolean)
 
 /**
  * Can downloaded chapters join this series? They are pictures in files: they never mix with a work that is
@@ -195,6 +205,12 @@ export function matchDownloadSeries(
   if (key.length < 4) return { kind: 'none' }
   const similar = series.filter((item) => namesOf(item).some((other) => other.length >= 4 && (other.includes(key) || key.includes(other))))
   return similar.length ? { kind: 'ambiguous', candidates: similar.slice(0, 8), similar: true } : { kind: 'none' }
+}
+
+/** Every folder that is looked through. The one the app saves in is among them, whether somebody added it or not. */
+export function foldersToWatch({ downloadFolders = [], webDownloadFolder }: { downloadFolders?: DownloadFolder[]; webDownloadFolder?: string }): DownloadFolder[] {
+  if (!webDownloadFolder || downloadFolders.some((folder) => samePath(folder.path, webDownloadFolder))) return downloadFolders
+  return [...downloadFolders, { path: webDownloadFolder, layout: 'series', own: true }]
 }
 
 /** Keep only well-formed download folder records; malformed ones are dropped. */

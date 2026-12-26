@@ -53,10 +53,12 @@ A novel is a series whose chapters have `kind: 'text'` (`src/shared/novel.ts`). 
 - A chapter with more than 4,000 words to go is only kept that far ahead of the reader (`parts.ts`). The next chapter is prepared once half of this one
   was read in Arabic: one chapter, never while another is under way, not after something went wrong.
 - Kept in `userData/translations/novels`, one file for each chapter, with a mark of every original paragraph: when a site changes its text, the
-  paragraphs that stayed keep their Arabic and only the others are asked for.
-- Names are shown on the novel's page (`NamesBook.tsx`). A correction by hand stays, and chapters translated before are shown with it (`respell.ts`).
-  The book holds 3,000 names; a request only carries those its part is about (`namesIn` in `work-names.ts`), for a manga the first 150. It goes by the
-  work's title: another title in Series settings takes the names along.
+  paragraphs that stayed keep their Arabic and only the others are asked for. The file goes by the place of the book. When the library knows a chapter
+  in another file than before (moved, renamed, a longer edition, an Undo of these), its translation goes along (`shared/moved-texts.ts`, `state/carry-arabic.ts`).
+  hand stays, and chapters translated before are shown with it (`shared/respell.ts`). Short names are words as well: Hu is "هو", which is "he".
+  `shared/name-places.ts` looks into the book itself: in a paragraph that does not say the name, such a word is left alone. The book holds 3,000 names; a
+  request only carries those its part is about (`namesIn` in `work-names.ts`), for a manga the first 150. A novel and its manga have one book, also under
+  two titles that share a name. Another title in Series settings takes the names along.
 
 ## Reading aloud (`speaker.ts`, `useVoice.ts`, `useReadAloud.ts`)
 - The window's own `speechSynthesis`, sentence by sentence, in the language the paragraph is shown in. `speaker.ts` knows neither page nor browser and is tested alone.

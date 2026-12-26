@@ -11,7 +11,7 @@ import { NovelTranslator, readNovelAnswer, readNovelRequest } from '../src/main/
 import type { TextEngine } from '../src/main/translate-engine'
 import { claudeText, claudeTextArgs, type TextQuestion } from '../src/main/translate-prompt'
 import { WorkNames, namesIn } from '../src/main/work-names'
-import { NOVEL_PART, cleanParagraph, readNovelTranslation, type NovelTranslation } from '../src/shared/novel'
+import { NOVEL_PART, cleanParagraph, novelRefKey, readNovelTranslation, type NovelTranslation } from '../src/shared/novel'
 import type { TranslateReply, TranslatorId } from '../src/shared/translate'
 
 const folders: string[] = []
@@ -262,6 +262,27 @@ describe('the translator', () => {
     expect(readNovelTranslation({ version: 1, count: 2, paragraphs: { 1: 'أ', 2: 7, 3: 'ج', x: 'د' }, marks: 'x' })).toEqual({ version: 1, count: 2, paragraphs: { 1: 'أ' }, marks: {}, names: {} })
     expect(readNovelTranslation({ version: 1, count: 0, paragraphs: {} })).toBeNull()
     expect(readNovelTranslation(null)).toBeNull()
+  })
+  it('takes along what is translated when the chapters lie in other files', async () => {
+    const { translator, directory } = make([])
+    const kept = (line: string): NovelTranslation => ({ version: 1, count: 1, paragraphs: { 1: line }, marks: { 1: 'a' }, names: {} })
+    const at = (path: string, id: string): string => novelRefKey({ from: 'file', path, id })
+    const lines = async (...keys: string[]) => Promise.all(keys.map(async (key) => (await translator.load(key))?.paragraphs[1] ?? null))
+    for (const [id, line] of [['c1', 'أول'], ['c2', 'ثان']]) await translator.save(at('C:\\Desktop\\Sea.txt', id), kept(line))
+    await translator.carry(['c1', 'c2', 'c3'].map((id) => [at('C:\\Desktop\\Sea.txt', id), at('D:\\Books\\Sea (1).txt', id), false]))
+    expect(await lines(at('D:/Books/sea (1).txt', 'c1'), at('D:\\Books\\Sea (1).txt', 'c2'), at('D:\\Books\\Sea (1).txt', 'c3'), at('C:\\Desktop\\Sea.txt', 'c1'))).toEqual(['أول', 'ثان', null, null])
+    // Another work still reads the old file; and what is translated at the new place already stays.
+    const [one, two, three] = ['one.txt', 'two.txt', 'three.txt'].map((name) => at(`E:\\${name}`, 'c1'))
+    await translator.save(one, kept('من الأول'))
+    await translator.save(two, kept('من الثاني'))
+    await translator.carry([[one, three, true], [one, two, true]])
+    expect(await lines(one, two, three)).toEqual(['من الأول', 'من الثاني', 'من الأول'])
+    // Two files that changed their names with each other.
+    await translator.carry([[one, two, false], [two, one, false]])
+    expect(await lines(one, two)).toEqual(['من الثاني', 'من الأول'])
+    expect(readdirSync(join(directory, 'novels')).filter((name) => !/^[a-f0-9]{40}\.json$/.test(name))).toEqual([])
+    // Nothing was ever translated.
+    await make([]).translator.carry([[one, two, false]])
   })
   it('stops when it is told to', async () => {
     const { translator } = make([])

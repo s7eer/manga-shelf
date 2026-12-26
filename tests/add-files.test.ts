@@ -52,6 +52,17 @@ describe('chosen folders', () => {
     expect((await scanFolder(join(root, 'Overlord'))).chapters).toHaveLength(2)
   })
 
+  it('a library of Calibre: the number behind a title is its own, and the formats of one book are one', async () => {
+    const root = lay({ 'Some Writer/The Quiet Sea (12)/The Quiet Sea - Some Writer.epub': book('The Quiet Sea'), 'Some Writer/The Quiet Sea (12)/The Quiet Sea - Some Writer.txt': [1, 2, 3].map((n) => `Chapter ${n}\n\n${story(n).replace(/<[^>]+>/g, '')}\n\n`).join(''), 'Some Writer/The Quiet Sea (12)/metadata.opf': '<package/>',
+      'Some Writer/Storm Bell (3)/Storm Bell - Some Writer.epub': book('Storm Bell'), 'Another/Shadow Road (2016)/ch1.cbz': 'x', 'Another/Shadow Road (2016)/ch2.cbz': 'x' })
+    const scans = await scanChosen([root], covers)
+    expect(says(scans)).toEqual([['Shadow Road (2016)', ['Chapter 1', 'Chapter 2'], 'comic'], ['Storm Bell', ['Chapter 1', 'Chapter 2', 'Chapter 3'], 'novel'], ['The Quiet Sea', ['Chapter 1', 'Chapter 2', 'Chapter 3'], 'novel']])
+    expect(scans[2].skipped).toEqual(['The Quiet Sea - Some Writer.txt'])
+    // Chosen by hand, both of them.
+    const both = await scanChosen(['epub', 'txt'].map((ending) => join(root, 'Some Writer', 'The Quiet Sea (12)', `The Quiet Sea - Some Writer.${ending}`)), covers)
+    expect([both.length, both[0].chapters.length, both[0].skipped]).toEqual([1, 3, ['The Quiet Sea - Some Writer.txt']])
+  })
+
   it('says what is in a folder that has nothing to read', async () => {
     const [scan] = await scanChosen([lay(['a.mobi', 'b.azw3', 'Chapter 1.tar.gz', 'notes.html'])], covers)
     expect([scan.chapters.length, scan.skipped?.sort()]).toEqual([0, ['Chapter 1.tar.gz', 'a.mobi', 'b.azw3']])

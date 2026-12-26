@@ -13,8 +13,12 @@ export interface DownloadGroup {
   sourceId: SourceDownloadJobState['sourceId']
   seriesTitle: string
   jobs: SourceDownloadJobState[]
+  /** All chapters, also the finished ones the list has let go of. */
   counts: Record<DownloadStatus, number>
 }
+
+/** A finished chapter stands for those of its work that were finished before it and left the list. */
+const weightOf = (job: SourceDownloadJobState): number => 1 + (job.status === 'done' ? job.more ?? 0 : 0)
 
 /** Rows inside a group: the running chapter, then the queue in the order it runs, then failures, then finished. */
 const STATUS_ORDER: Record<DownloadStatus, number> = { running: 0, queued: 1, error: 2, done: 3 }
@@ -31,7 +35,7 @@ export function jobPercent(job: SourceDownloadJobState): number | null {
 /** Count jobs per status. */
 export function countByStatus(jobs: SourceDownloadJobState[]): Record<DownloadStatus, number> {
   const counts = emptyCounts()
-  for (const job of jobs) counts[job.status] += 1
+  for (const job of jobs) counts[job.status] += weightOf(job)
   return counts
 }
 
@@ -52,7 +56,7 @@ export function groupDownloads(jobs: SourceDownloadJobState[]): DownloadGroup[] 
     }
     group.jobs.push(job)
     group.order.set(job.id, index)
-    group.counts[job.status] += 1
+    group.counts[job.status] += weightOf(job)
   })
   const rank = (group: DownloadGroup): number =>
     group.counts.running ? 0 : group.counts.queued ? 1 : group.counts.error ? 2 : 3

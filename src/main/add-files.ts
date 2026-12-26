@@ -86,7 +86,11 @@ async function asWorks(scan: ScanResult, besideWorks: boolean): Promise<ScanResu
 /** "Berserk\\Arabic" is no work called "Arabic", but Berserk in Arabic; "Novels\\Overlord v01.epub" is Overlord. */
 function titleOfFolder(scan: ScanResult): string {
   const own = scan.folderName
-  if (!isEditionName(own)) return own
+  if (!isEditionName(own)) {
+    // Calibre calls the folder of a book "The Quiet Sea (12)", with the book's number in its own list, and the file "The Quiet Sea - Some Writer.epub".
+    const title = scan.suggestedKind === 'novel' ? /^(.*\S) \(\d+\)$/.exec(own)?.[1] : undefined
+    return title && filesIn(scan).every((name) => name.toLowerCase().startsWith(`${title.toLowerCase()} - `)) ? title : own
+  }
   const titles = readNames(filesIn(scan).map((name) => ({ name, kind: 'text' }))).map((read) => read.title)
   const said = titles.every((title) => sameTitle(title, titles[0])) ? titles[0] : ''
   if (said && (isFormName(own) || sameTitle(said, own))) return said
@@ -157,7 +161,7 @@ async function scanFiles(paths: string[]): Promise<ScanResult[]> {
     for (const group of sameNovel(root, names)) {
       const scan = await scanBooks(root, group.names, group.title, true)
       addComics(root, scan.comics.map((name) => ({ name, kind: 'zip' })))
-      skipped.push(...scan.problems.map(({ file, message }) => `${file}: ${message}`))
+      skipped.push(...scan.problems.map(({ file, message }) => `${file}: ${message}`), ...scan.doubles)
       if (scan.chapters.length) novels.push({ rootPath: root, folderName: scan.title ?? group.title, chapters: scan.chapters, suggestedVolumeMap: scan.suggestedVolumeMap, suggestedKind: 'novel' })
     }
   }

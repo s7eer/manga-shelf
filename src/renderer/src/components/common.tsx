@@ -1,4 +1,4 @@
-import type { CSSProperties } from 'react'
+import { Fragment, type CSSProperties } from 'react'
 
 export const pad = (n: number): string => String(n).padStart(2, '0')
 export const plural = (count: number, singular: string): string => `${count} ${singular}${count === 1 ? '' : 's'}`
@@ -21,5 +21,10 @@ export function SeriesTitle({ title }: { title: string }) {
   }
   return <>{title}</>
 }
+
+/** A folder on the disk. Each name in it is set apart: two Arabic ones side by side would change places. A long one breaks behind a name. */
+export const FolderPath = ({ path }: { path: string }) => (
+  <>{path.split(/([\\/]+)/).map((part, index) => (index % 2 ? <Fragment key={index}>{part}<wbr /></Fragment> : <bdi key={index}>{part}</bdi>))}</>
+)
 
 export const cssVars = (vars: Record<string, string | number>): CSSProperties => vars as CSSProperties

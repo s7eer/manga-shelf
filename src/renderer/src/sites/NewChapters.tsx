@@ -31,7 +31,8 @@ export function NewChapters({ sources }: { sources: SourceInfo[] }) {
   if (!watched.length && !days.length) return null
   const waiting = waitingNews(news, now)
   const nameOf = (id: string): string => shortName(sourceName(sources, id))
-  const looked = Math.min(...watched.map((work) => work.checkedAt))
+  // A work that was taken down says nothing about the others.
+  const looked = Math.min(...watched.filter((work) => !checks.refused.has(work.url)).map((work) => work.checkedAt))
 
   const open = async ({ sourceId, work, novel, next }: NewsRow): Promise<void> => {
     if (!novel) { navigate({ name: 'source-reader', sourceId, mangaUrl: work, chapterUrl: next.url, page: 1 }); return }

@@ -1,12 +1,14 @@
 import { novelRefKey, type NovelRef, type NovelTranslateReply, type NovelTranslation } from '../../../shared/novel'
+import { respelled } from '../../../shared/respell'
 import { textHash } from '../../../shared/text-hash'
 import { WRITES_ALONG, type TranslatorId } from '../../../shared/translate'
 import { friendlyMessage } from '../pdf/sources'
+import { shielded, unshielded } from '../../../shared/name-places'
+import { arabicCarried } from '../state/carry-arabic'
 import { hasBackend } from '../state/library'
 import { after, before, match, numbered, sent } from './arabic-text'
 import type { Laid } from './laid'
 import { enoughFor, needsTranslating, nextPart } from './parts'
-import { respelled } from './respell'
 
 /**
  * Chapters of novels in Arabic: what is kept, and the one being translated. It
@@ -93,12 +95,14 @@ class NovelArabic {
     const id = novelRefKey(ref)
     if (!hasBackend() || this.job?.id === id) return
     const texts = numbered(laid)
+    await arabicCarried()
     const kept = this.kept.get(id) ?? await window.mangaShelf.loadNovelTranslation(id).catch(() => null)
     const names = kept?.names && Object.keys(kept.names).length ? await window.mangaShelf.getWorkNames(work).catch(() => []) : []
     // It may have been started in the meantime.
     if (this.job?.id === id) return
     if (!kept) { this.count(id, texts, {}); return }
-    const spelled = respelled(kept, names)
+    // "هو" is a name and "he": only the first is corrected.
+    const spelled = unshielded(respelled(shielded(kept, names, texts), names))
     this.kept.set(id, spelled)
     this.count(id, texts, match(spelled, texts))
   }

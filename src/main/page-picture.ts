@@ -2,10 +2,10 @@ import { promises as fsp } from 'node:fs'
 import { join } from 'node:path'
 import { app, clipboard, ClipboardItem, dialog, type BrowserWindow, type IpcMain } from 'electron'
 import { describeError } from '../shared/errors'
+import { safeFolderName } from '../shared/folder-name'
 import { imageSize } from '../shared/image-size'
 import type { CoverStore } from './covers'
 import { PICTURE_ENDINGS } from './picture-kind'
-import { safeFolderName } from './upscale-jobs'
 
 /**
  * What the reader's menu can do with the picture of a page: copy it, save it where the person says, or make

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { rememberAway } from '../src/shared/away-chapters'
 import { newCount, newsAmong, withChapters, withHonestNews, withNews, withoutNews, withoutReadNews } from '../src/shared/news'
 import { markChapters, unmarkChapters } from '../src/shared/marks'
+import type { NewChapter } from '../src/shared/new-chapters'
 import { emptyLibrary, type Chapter, type Library, type Series } from '../src/shared/types'
 
 const DAY = 24 * 60 * 60_000
@@ -133,6 +134,20 @@ describe('marking chapters by hand', () => {
     expect(marked.progress.work).toEqual({ chapterKey: '5', page: 20, variant: null, updatedAt: 50 })
     expect(marked.series[0].newChapters).toEqual(['9'])
     expect(library.read.work).toEqual(['2'])
+  })
+
+  it('takes a chapter of a site out of the new ones as well: the side and Home count those', () => {
+    const before = libraryOf(site, { news: [news(10), news(9), news(8, 'Chapter 8', { opened: true })] })
+    const open = (library: Library): string[] => library.news.filter((entry) => !entry.opened).map((entry) => entry.title)
+    const marked = markChapters(before, 'work', keys(1, 9), true)
+    expect(open(marked)).toEqual(['Chapter 10'])
+    // Marked as not read it is not news again, and Undo puts back what was there.
+    expect(open(markChapters(marked, 'work', keys(1, 9), false))).toEqual(['Chapter 10'])
+    expect(unmarkChapters(marked, 'work', before, marked).news).toEqual(before.news)
+    expect(markChapters(before, 'work', ['1'], true).news).toBe(before.news)
+    // The same work as a folder knows its chapters by number. A season, a novel, or another work is not meant.
+    const inFolder = libraryOf(series(numbers(1, 10).map((number) => chapter(number)), { title: 'WORK!' }), { news: [news(9), news(8, 'S2 - Chapter 8'), news(7, 'Chapter 7', { novel: true }), news(6, 'Chapter 6', { workTitle: 'Other' })] })
+    expect(open(markChapters(inFolder, 'work', keys(1, 10), true))).toEqual(['S2 - Chapter 8', 'Chapter 7', 'Chapter 6'])
   })
 
   it('leaves the place alone when it lies elsewhere, and makes none up', () => {

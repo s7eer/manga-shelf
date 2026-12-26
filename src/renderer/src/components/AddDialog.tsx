@@ -6,6 +6,8 @@ import { isLoose } from '../../../shared/loose-files'
 import { inReadingOrder } from '../../../shared/scan-rules'
 import { presentError } from '../../../shared/errors'
 import type { ScanResult, Series } from '../../../shared/types'
+import { isBackupName } from '../../../shared/backup'
+import { bringBackBackup } from '../state/backup'
 import { hasBackend, useLibrary, type AddSeriesOptions } from '../state/library'
 import { requestOpenSeries } from '../state/open-series'
 import { customCoverUrl } from '../pdf/thumbnails'
@@ -113,10 +115,12 @@ export function AddDialog({ open, onOpen, onClose }: { open: boolean; onOpen: ()
   }, [busy, scans])
 
   const onDrop = useCallback((paths: string[]) => {
+    const backup = paths.find(isBackupName)
+    if (backup) { if (open) onClose(); bringBackBackup(backup); return }
     if (open) { void look(paths); return }
     dropped.current = paths
     onOpen()
-  }, [open, onOpen, look])
+  }, [open, onOpen, onClose, look])
 
   const choose = async (pick: () => Promise<string[]>) => {
     if (!hasBackend()) { setError('Files can only be chosen in the desktop app.'); return }

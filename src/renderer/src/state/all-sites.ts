@@ -3,7 +3,7 @@
  * as they arrive; the same work found on several sites becomes one entry.
  */
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
-import { hasNovels, type SourceId, type SourceInfo } from '../../../shared/sources'
+import type { SourceId, SourceInfo } from '../../../shared/sources'
 import { mergeResults, type FoundWork, type SiteAnswer } from './all-sites-merge'
 import { askEverywhere, findElsewhere, type Asked, type Elsewhere, type WantedWork } from './ask-sites'
 
@@ -55,23 +55,23 @@ export function useAllSitesSearch(sources: SourceInfo[]): AllSitesSearch {
   }
 }
 
-/** The same work on the other sites, with its chapter list. A novel is only found among novels. */
-export function useOtherSites(sources: SourceInfo[], from: SourceId, work: WantedWork): Elsewhere & { state: 'idle' | 'looking' | 'done'; look(): void } {
-  const [found, setFound] = useState<Elsewhere>({ places: [], silent: [] })
+const NOTHING: Elsewhere = { places: [], alike: [], silent: [] }
+
+/** Where else a work is, on these sites. Nobody who has only novels is asked for a comic, nor the other way round: the names are often the same. */
+export function useOtherSites(sources: SourceInfo[], wanted: WantedWork): Elsewhere & { state: 'idle' | 'looking' | 'done'; look(): void } {
+  const [found, setFound] = useState<Elsewhere>(NOTHING)
   const [state, setState] = useState<'idle' | 'looking' | 'done'>('idle')
   const run = useRef(0)
   useEffect(() => () => { run.current++ }, [])
-  useEffect(() => { run.current++; setFound({ places: [], silent: [] }); setState('idle') }, [work.title, from])
+  useEffect(() => { run.current++; setFound(NOTHING); setState('idle') }, [wanted.url])
 
-  const look = (): void => {
+  const look = useCallback((): void => {
     const id = ++run.current
-    setFound({ places: [], silent: [] })
+    setFound(NOTHING)
     setState('looking')
     const read = (site: SourceId, url: string) => window.mangaShelf.sourceManga(site, url).then((reply) => (reply.ok ? reply.value : null)).catch(() => null)
-    // Nobody who has only novels is asked for a comic, nor the other way round.
-    const able = sources.filter((source) => source.hasSearch && source.id !== from && (work.novel ? hasNovels(source) : !source.novels))
-    void findElsewhere(able, work, askSite(work.novel ? 'novel' : undefined), read, (next) => { if (run.current === id) setFound(next) })
+    void findElsewhere(sources, wanted, askSite(wanted.novel ? 'novel' : undefined), read, (next) => { if (run.current === id) setFound(next) })
       .finally(() => { if (run.current === id) setState('done') })
-  }
+  }, [sources, wanted])
   return { ...found, state, look }
 }

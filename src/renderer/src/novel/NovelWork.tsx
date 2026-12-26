@@ -9,6 +9,7 @@ import { SeriesSettingsDialog } from '../components/Dialogs'
 import { Glow } from '../components/Glow'
 import { Icon } from '../components/icons'
 import { MissingFolder } from '../components/MissingFolder'
+import { NamesBook } from '../components/NamesBook'
 import { PrintedName } from '../components/PrintedName'
 import { showNotice } from '../components/Notices'
 import { PopMenu, type MenuPlace } from '../components/PopMenu'
@@ -22,7 +23,6 @@ import { sourceName, useSourceList, webImageSrc } from '../state/sources'
 import { useWebRefresh } from '../state/web-library'
 import { ChapterSections } from './ChapterSections'
 import { novelSections } from './contents'
-import { NamesBook } from './NamesBook'
 
 /** A novel's own page: its cover, how far along it is, its chapters by volume, and its names in Arabic. */
 export function NovelWork({ seriesId }: { seriesId: string }) {

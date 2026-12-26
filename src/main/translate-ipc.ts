@@ -1,5 +1,4 @@
 import { ipcMain } from 'electron'
-import { promises as fsp } from 'node:fs'
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import type { TranslatorId } from '../shared/translate'
@@ -10,11 +9,14 @@ import { Codex, findCodex } from './codex'
 import { parseEnhanceSource } from './enhance'
 import { NovelTranslator } from './novel/translate'
 import { Translator } from './translate'
+import { stampOf, TranslationPlaces } from './translation-places'
 import { WorkNames } from './work-names'
 
 export interface TranslateIpcOptions {
   userData: string
   isAllowedFile(path: string): boolean
+  /** Every title of the story a work belongs to: they share their names. */
+  titlesOf(work: string): readonly string[]
   choice: { get(): TranslatorId | null; set(id: TranslatorId): void }
   prefs: { get(): TranslatePrefs; set(prefs: TranslatePrefs): void }
   /** Development only: scripts that answer in place of the AI programs. With any, no real one is used. */
@@ -25,7 +27,7 @@ export interface TranslateIpcOptions {
  * Set up translation: the channels for chapters of pages, and the translator for novels, which uses the
  * same programs, choice and names (its channels are in novel-ipc.ts). `stop` ends it when the app closes.
  */
-export function registerTranslation(options: TranslateIpcOptions): { stop(): void; novels: NovelTranslator } {
+export function registerTranslation(options: TranslateIpcOptions): { stop(): void; pages: Translator; novels: NovelTranslator; names: WorkNames; places: TranslationPlaces } {
   const directory = join(options.userData, 'translations')
   mkdirSync(directory, { recursive: true })
   const { fakes } = options
@@ -39,25 +41,23 @@ export function registerTranslation(options: TranslateIpcOptions): { stop(): voi
     claude: new ClaudeCode(locate('claude', () => findClaude()), directory),
     chatgpt: new Codex(locate('chatgpt', () => findCodex()), directory)
   }
-  const names = new WorkNames(join(directory, 'names'))
+  const names = new WorkNames(join(directory, 'names'), options.titlesOf)
+  const places = new TranslationPlaces(directory)
+  const pathOf = (sourceUrl: string): string | null => parseEnhanceSource(sourceUrl, options.isAllowedFile)?.path ?? null
   const translator = new Translator({
     directory,
     names,
     engines,
     choice: options.choice,
     prefs: options.prefs,
-    fileStamp: async (sourceUrl) => {
-      const source = parseEnhanceSource(sourceUrl, options.isAllowedFile)
-      if (!source) return ''
-      const stat = await fsp.stat(source.path)
-      return `${stat.size}:${Math.round(stat.mtimeMs)}`
-    }
+    fileStamp: async (sourceUrl) => { const path = pathOf(sourceUrl); return path ? stampOf(path) : '' },
+    places: places.forComics(pathOf)
   })
   ipcMain.handle('translate:state', () => translator.status())
   ipcMain.handle('translate:choose', (_event, id: unknown) => translator.choose(id))
   ipcMain.handle('translate:prefs', () => translator.prefs())
   ipcMain.handle('translate:set-prefs', (_event, change: unknown) => translator.setPrefs(change))
-  ipcMain.handle('translate:load', (_event, key: unknown) => translator.load(key))
+  ipcMain.handle('translate:load', (_event, key: unknown, work: unknown) => translator.load(key, work))
   ipcMain.handle('translate:save', (_event, key: unknown, value: unknown) => translator.save(key, value))
   ipcMain.handle('translate:forget', (_event, key: unknown, work: unknown) => translator.forget(key, work))
   ipcMain.handle('translate:pages', (_event, request: unknown) => translator.translate(request))
@@ -66,6 +66,9 @@ export function registerTranslation(options: TranslateIpcOptions): { stop(): voi
   ipcMain.on('translate:cancel', () => translator.cancel())
   return {
     stop: () => { for (const engine of Object.values(engines)) engine.stopAll() },
-    novels: new NovelTranslator({ directory: join(directory, 'novels'), engines, names, choice: options.choice, notes: () => options.prefs.get().notes })
+    pages: translator,
+    names,
+    places,
+    novels: new NovelTranslator({ directory: join(directory, 'novels'), engines, names, choice: options.choice, notes: () => options.prefs.get().notes, places: places.forNovels() })
   }
 }

@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react'
-import { novelRefKey, type NovelRef } from '../../../shared/novel'
+import { novelRefKey, novelRefOf, type NovelRef } from '../../../shared/novel'
 import type { Chapter, Series } from '../../../shared/types'
 import { friendlyMessage } from '../pdf/sources'
 import { hasBackend } from '../state/library'
 import type { Laid } from './laid'
-import { novelRefOf, readChapter } from './texts'
+import { readChapter } from './texts'
 
 /** One chapter in the column. */
 export interface Item {

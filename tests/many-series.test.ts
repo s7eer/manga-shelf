@@ -118,7 +118,7 @@ describe('a folder of books', () => {
 
   it('keeps a book beside its cover, as Calibre lays them down', async () => {
     const book = (author: string, title: string): string[] => [`${author}/${title}/${title.replace(/ \(\d+\)$/, '')} - ${author}.txt`, `${author}/${title}/cover.jpg`, `${author}/${title}/metadata.opf`]
-    expect(await counts(lay('Calibre Library', [...book('Frank Herbert', 'Dune (1)'), ...book('Kugane Maruyama', 'Overlord, Vol. 1 (2)'), ...book('Kugane Maruyama', 'Overlord, Vol. 2 (3)')]))).toEqual({ 'Dune (1)': 1, 'Kugane Maruyama': 2 })
+    expect(await counts(lay('Calibre Library', [...book('Frank Herbert', 'Dune (1)'), ...book('Kugane Maruyama', 'Overlord, Vol. 1 (2)'), ...book('Kugane Maruyama', 'Overlord, Vol. 2 (3)')]))).toEqual({ Dune: 1, 'Kugane Maruyama': 2 })
     // Many pictures with a word from their makers are a chapter.
     expect((await scanFolder(lay('Chapter 12', ['001.jpg', '002.jpg', '003.jpg', '004.jpg', 'credits.txt']))).chapters.map((chapter) => chapter.kind)).toEqual(['images'])
   })

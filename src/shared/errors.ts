@@ -47,7 +47,7 @@ export function presentError(error: unknown): ErrorPresentation {
     message = 'That file is in use by another program. Close it and try again.'
   } else if (/eio|i\/o error|device not ready|drive is not ready/i.test(all)) {
     message = 'The drive stopped responding. Check that it is connected and try again.'
-  } else if (/enoent|enotdir|no such file|not found|404|could not read manga:|file became unavailable/i.test(all)) {
+  } else if (/enoent|enotdir|no such file|not found|404(?! [KMG]B)|could not read manga:|file became unavailable/i.test(all)) {
     message = 'That file or folder can’t be found. Check that the drive is connected.'
   } else if (/econnrefused|econnreset|fetch failed|failed to fetch|networkerror|net::/i.test(all)) {
     message = 'The file could not be read. Check that the drive is connected and try again.'

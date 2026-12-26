@@ -1,6 +1,6 @@
 /** Which chapters "Download" offers on a work's page. Pure, so the counts can be tested. */
 import { orderOf } from '../../../shared/chapter-order'
-import type { SourceChapter } from '../../../shared/sources'
+import type { SourceChapter, SourceDownloadRequest, SourceMangaDetails } from '../../../shared/sources'
 import type { Series } from '../../../shared/types'
 
 const NEXT = 10
@@ -20,6 +20,23 @@ export interface DownloadChoice {
   id: 'next' | 'here' | 'all' | 'again'
   label: string
   chapters: SourceChapter[]
+}
+
+/** What the download queue is asked for: these chapters of a work, with all that names their folders. `joins`: they become part of a folder series. */
+export function downloadRequests(work: Pick<SourceMangaDetails, 'sourceId' | 'url' | 'title' | 'kind' | 'chapters'>, chapters: readonly SourceChapter[], joins = false): SourceDownloadRequest[] {
+  const order = orderOf(work.chapters).map((entry) => entry.chapter)
+  const maxRealNumber = order.reduce((max, chapter) => Math.max(max, chapter.number ?? 0), 0)
+  const before = new Map<string, number>()
+  let last = 0
+  for (const chapter of order) {
+    if (chapter.number === null) before.set(chapter.url, last)
+    else last = chapter.number
+  }
+  return chapters.map((chapter) => ({
+    sourceId: work.sourceId, seriesTitle: work.title, chapterTitle: chapter.title, chapterUrl: chapter.url,
+    number: chapter.number, maxRealNumber, workUrl: work.url, ...(joins ? { joins: true as const } : {}), ...(work.kind === 'novel' ? { novel: true as const } : {}),
+    ...(before.has(chapter.url) ? { after: before.get(chapter.url) } : {})
+  }))
 }
 
 const named = (chapter: SourceChapter): string => (chapter.number !== null ? `chapter ${chapter.number}` : 'here')

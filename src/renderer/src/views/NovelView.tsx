@@ -11,5 +11,6 @@ export function NovelView({ route, fullscreen, setFullscreen }: {
   const { library } = useLibrary()
   const series = library.series.find((entry) => entry.id === route.seriesId)
   if (!series?.chapters.some((chapter) => chapter.key === route.chapterKey)) return <p className="micro">This chapter is no longer in your library.</p>
-  return <NovelReader series={series} route={route} fullscreen={fullscreen} setFullscreen={setFullscreen} />
+  // Read on another site from now on (state/move-work.ts), it opens anew: the text is another one.
+  return <NovelReader key={series.web?.url} series={series} route={route} fullscreen={fullscreen} setFullscreen={setFullscreen} />
 }

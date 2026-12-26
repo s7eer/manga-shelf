@@ -1,3 +1,4 @@
+import { newsAbout, withOpened } from './new-chapters'
 import { withMarks, withoutNews, withoutReadNews } from './news'
 import type { Chapter, Library, Progress } from './types'
 
@@ -36,7 +37,8 @@ export function markChapters(library: Library, seriesId: string, keys: readonly 
     read: list.length ? { ...others, [seriesId]: list } : others,
     // The end of a chapter nobody opened here is not known: read and at page 1 counts as its end (see next-up.ts).
     ...(moves ? { progress: { ...library.progress, [seriesId]: read ? moved(place, chapters[chapters.length - 1], chapters[chapters.length - 1].pageCount ?? 1) : moved(place, chapters[0], 1) } } : {}),
-    ...(read ? { series: library.series.map((entry) => (entry === series ? withoutNews(entry, marked) : entry)) } : {})
+    ...(read ? { series: library.series.map((entry) => (entry === series ? withoutNews(entry, marked) : entry)) } : {}),
+    ...(read ? { news: withOpened(library.news, newsAbout(library.news, series, chapters)) } : {})
   }
 }
 
@@ -58,8 +60,10 @@ export function unmarkChapters(library: Library, seriesId: string, before: Libra
   const { [seriesId]: _, ...others } = library.read
   const [oldNews, news] = [before, after].map((state) => state.series.find((entry) => entry.id === seriesId)?.newChapters)
   const place = before.progress[seriesId]
+  const waited = new Set(before.news.flatMap((entry) => (entry.opened ? [] : [entry.url])))
   return {
     ...library,
+    news: withOpened(library.news, after.news.flatMap((entry) => (entry.opened && waited.has(entry.url) ? [entry.url] : [])), false),
     read: list.length ? { ...others, [seriesId]: list } : others,
     ...(place && place !== after.progress[seriesId] && setByMarks.has(library.progress[seriesId]) ? { progress: { ...library.progress, [seriesId]: place } } : {}),
     series: library.series.map((entry) => (entry.id === seriesId ? withoutReadNews(withMarks(entry, without(oldNews, news)), list) : entry))

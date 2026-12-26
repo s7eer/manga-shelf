@@ -12,7 +12,7 @@ import type { ChapterKind, Series } from '../shared/types'
 import { variantSourcePath } from '../shared/variants'
 import { readChapterFolder } from './chapter-folder'
 import { drives } from './drives'
-import { booksAmong } from './novel/files'
+import { booksAmong, isLeftOut } from './novel/files'
 
 type Known = Pick<Series, 'rootPath' | 'chapters' | 'editions'>
 
@@ -50,7 +50,8 @@ export async function holdsOthers(series: Known): Promise<boolean> {
   const there = new Set((isOfText(series)
     ? (await booksAmong(root, found.books, false)).books
     : [...found.entries.map(({ name }) => name), ...found.books.filter((name) => known.has(clean(name))), ...(found.pictures ? [''] : [])]).map(clean))
-  if ([...there].some((name) => !known.has(name) && !isNamed(name))) return true
+  // One that holds a book which is read already was seen by the last look at the folder.
+  for (const name of there) if (!known.has(name) && !isNamed(name) && !(await isLeftOut(join(root, name)))) return true
   // Folders were sorted in other ways by older versions: what is still on the disk is not gone.
   const missing = [...known.keys()].filter((name) => !there.has(name) && !isNamed(name))
   for (const name of missing.slice(0, MOST_ASKED)) if (!(await fsp.stat(join(root, name)).then(() => true, () => false))) return true

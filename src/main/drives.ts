@@ -78,3 +78,13 @@ export class Drives {
 
 /** Everybody in the app asks the same ones. */
 export const drives = new Drives()
+
+/**
+ * Makes a folder somebody chose, unless it is there. It can be the drive itself ("E:\", as with a USB stick): Windows
+ * refuses to make that with the very words it has for a folder nobody may write into.
+ */
+export async function makeFolder(path: string): Promise<void> {
+  await fsp.mkdir(path, { recursive: true }).catch(async (error: unknown) => {
+    if (!(await fsp.stat(path).then((stat) => stat.isDirectory(), () => false))) throw error
+  })
+}

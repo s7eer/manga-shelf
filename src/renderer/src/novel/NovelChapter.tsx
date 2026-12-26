@@ -1,5 +1,6 @@
-import { memo, useState } from 'react'
+import { memo, useState, type ReactNode } from 'react'
 import { directionOf, type NovelBlock } from '../../../shared/novel'
+import type { Chapter } from '../../../shared/types'
 import type { ChapterArabic } from './arabic'
 import type { Drawn } from './column'
 import { runs, wholeMarks } from './inline'
@@ -22,11 +23,13 @@ interface Props {
   onRetry(key: string): void
   /** Go on with the chapter after one that cannot be read; null when there is none. */
   onSkip: ((key: string) => void) | null
+  /** Where else a chapter that does not open can be read. */
+  elsewhere(chapter: Chapter): ReactNode
   onPicture(src: string, alt: string): void
 }
 
 /** One chapter in the column: its name, its text, and room for what is not drawn. */
-export const NovelChapter = memo(function NovelChapter({ item, drawn, heights, metrics, arabic, last, onRetry, onSkip, onPicture }: Props) {
+export const NovelChapter = memo(function NovelChapter({ item, drawn, heights, metrics, arabic, last, onRetry, onSkip, elsewhere, onPicture }: Props) {
   const { chapter, laid, error } = item
   if (!laid) {
     return (
@@ -39,6 +42,7 @@ export const NovelChapter = memo(function NovelChapter({ item, drawn, heights, m
             <div className="reader-error-actions">
               <button type="button" className="reader-control" onClick={() => onRetry(chapter.key)}>Try again</button>
               {onSkip && <button type="button" className="reader-control" onClick={() => onSkip(chapter.key)}>Next chapter</button>}
+              {elsewhere(chapter)}
             </div>
           </div>
           : <div className="novel-wait" role="status" aria-label="Loading the chapter">{[92, 100, 96, 60, 100, 88, 100, 45].map((width, index) => <i key={index} style={{ width: `${width}%` }} />)}</div>}

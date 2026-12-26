@@ -13,7 +13,8 @@ export type Route =
   | { name: 'sources'; sourceId?: SourceId; find?: string }
   | { name: 'calendar' }
   | { name: 'settings'; section?: SettingsSection }
-  | { name: 'source-manga'; sourceId: SourceId; url: string }
+  /** `others`: somebody wants to read it elsewhere, so the other sites are asked at once. */
+  | { name: 'source-manga'; sourceId: SourceId; url: string; others?: true }
   | { name: 'source-reader'; sourceId: SourceId; mangaUrl: string; chapterUrl: string; page: number; share?: number }
   /** A novel's chapter, from a file or a site; `paragraph` starts at 1 (kept in Progress.page). */
   | { name: 'novel'; seriesId: string; chapterKey: string; paragraph: number }
@@ -39,6 +40,8 @@ interface NavValue {
   transition: Transition | null
   navigate(route: Route, options?: { focusKey?: string }): void
   replace(route: Route): void
+  /** Also the pages on the way back lead elsewhere: a work went to another site, and its old page is none any more. */
+  rewrite(change: (route: Route) => Route): void
   back(): void
   home(): void
 }
@@ -67,6 +70,10 @@ export function NavProvider({ children }: { children: ReactNode }) {
     setStack((old) => [...old.slice(0, -1), { ...old[old.length - 1], route }])
   }, [])
 
+  const rewrite = useCallback((change: (route: Route) => Route) => {
+    setStack((old) => old.map((entry) => { const route = change(entry.route); return route === entry.route ? entry : { ...entry, route } }))
+  }, [])
+
   const back = useCallback(() => {
     setStack((old) => (old.length > 1 ? old.slice(0, -1) : old))
     setTransition({ back: true })
@@ -78,8 +85,8 @@ export function NavProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const value = useMemo<NavValue>(() => ({
-    entry: stack[stack.length - 1], stack, transition, navigate, replace, back, home
-  }), [stack, transition, navigate, replace, back, home])
+    entry: stack[stack.length - 1], stack, transition, navigate, replace, rewrite, back, home
+  }), [stack, transition, navigate, replace, rewrite, back, home])
 
   return <NavContext.Provider value={value}>{children}</NavContext.Provider>
 }

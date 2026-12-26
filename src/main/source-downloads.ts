@@ -20,19 +20,20 @@ import { existsSync, promises as fsp } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { isSourceId, type SavedChapter, type SourceDownloadJobState, type SourceDownloadRequest, type SourceId } from '../shared/sources'
 import { readChapterName } from '../shared/chapter-name'
+import { safeFolderName } from '../shared/folder-name'
 import { formatNumber, isPageName, parseDownloadChapterName } from '../shared/scan-rules'
 import { textHash } from '../shared/text-hash'
 import type { LookupErrorCode } from '../shared/online'
-import { drives } from './drives'
+import { drives, makeFolder } from './drives'
 import { flushFolder, isBlankFile, renamePatiently, writeFlushed } from './flushed'
 import { errorCode } from './fs-safe'
 import { KeptFile } from './kept-file'
 import { classifyError, LookupError } from './lookup'
 import { samePicture } from './page-lists'
-import { isWholePicture, PICTURE_ENDINGS, pictureKind } from './picture-kind'
+import { fetchPages } from './page-round'
+import { isWholePicture, PICTURE_ENDINGS, pictureKind, type PictureKind } from './picture-kind'
 import { NOTE, notedPages, readNote, type ChapterNote, type SavedChapters } from './saved-chapters'
-import { SiteRests, waitsFor } from './site-rests'
-import { safeFolderName } from './upscale-jobs'
+import { SiteRests, waitsFor, type WaitsFor } from './site-rests'
 import { NoPicture } from './web-pictures'
 
 /** Until version 1, pages were written straight into the chapter's own folder (see HalfChapter). */
@@ -78,8 +79,8 @@ export interface SourceDownloadManagerOptions {
   chapterPages: (sourceId: SourceId, chapterUrl: string) => Promise<
     { ok: true; images: string[]; text?: true } | { ok: false; message: string; error?: LookupErrorCode }
   >
-  /** One image through its connector; null when the host is unknown. May throw. */
-  fetchImage: (url: string) => Promise<{ bytes: Uint8Array; contentType: string } | null>
+  /** One image through its connector; null when the host is unknown. May throw. `anew`: from its site, also when it lies here. */
+  fetchImage: (url: string, options?: { signal?: AbortSignal; anew?: boolean }) => Promise<{ bytes: Uint8Array; contentType: string } | null>
   /** The text of a novel's chapter, kept by the app itself; null for a site of pictures, unless the chapter is known to be of a `novel`. */
   saveText?: (sourceId: SourceId, chapterUrl: string, novel: boolean) => Promise<{ ok: true } | { ok: false; message: string; error?: LookupErrorCode }> | null
   /** The list of chapters on disk: finished ones are added to it. */
@@ -104,6 +105,27 @@ class RefusedError extends Error {
   }
 }
 
+/** Words came in place of a page: mostly "Too many requests". */
+class NoPageError extends Error {
+  constructor(page: number) {
+    super(`The site sent something else than a picture for page ${page}. It may want a pause; try again in a few minutes.`)
+  }
+}
+
+/** Some pages did not come. `own`: others of the site do, so it is these pages. `came`: the chapter got a little further. */
+class MissingPagesError extends Error {
+  constructor(readonly reason: unknown, readonly own: boolean, readonly came: boolean) {
+    super('Some pages of this chapter did not come.')
+  }
+}
+
+/** Nobody has said yet where downloads go. */
+class NoFolderError extends Error {
+  constructor() {
+    super('No download folder is chosen yet.')
+  }
+}
+
 /** Another program holds a new file. The app may write in that folder, so the next chapter is tried. */
 class HeldError extends Error {
   constructor() {
@@ -120,10 +142,16 @@ const driveProblem = (error: unknown): string | null => {
   return typeof code === 'string' && /^E[A-Z]+$/.test(code) ? code : null
 }
 
+/** The folder for downloads is what is wrong: another one helps, and trying again does not. */
+const isFolderTrouble = (error: unknown): boolean => error instanceof NoFolderError || driveProblem(error) !== null
+
 const codeOf = (error: unknown): LookupErrorCode | undefined => (error instanceof LookupError || error instanceof RefusedError ? error.code : undefined)
 
+/** What a chapter waits for when the trouble says nothing about it: pictures where words came, or its site. */
+const waitOf = (error: unknown): WaitsFor | null => (error instanceof NoPageError ? 'pictures' : waitsFor(codeOf(error)))
+
 /** The site is closed to the app, its pictures do not come, or the drive takes nothing: the next chapter would fare no better. */
-const nextWouldFail = (error: unknown): boolean => driveProblem(error) !== null || ['offline', 'timeout', 'rate-limited', 'human-check', 'server', 'no-site', 'moved', 'down', 'refused'].includes(codeOf(error) ?? '')
+const nextWouldFail = (error: unknown): boolean => isFolderTrouble(error) || ['offline', 'timeout', 'rate-limited', 'human-check', 'server', 'no-site', 'moved', 'down', 'refused'].includes(codeOf(error) ?? '')
 
 /* ------------------------------------------------------------------ */
 /* Pure helpers (unit-tested)                                         */
@@ -192,8 +220,8 @@ export function downloadProblem(error: unknown): string {
   }
   switch (driveProblem(error)) {
     case null: break
-    case 'ENOSPC': return 'The drive with your downloads is full.'
-    case 'EACCES': case 'EPERM': case 'EROFS': return 'Manga Shelf may not write into your download folder.'
+    case 'ENOSPC': return 'The drive with your downloads is full. Free some space or choose another folder.'
+    case 'EACCES': case 'EPERM': case 'EROFS': return 'Manga Shelf may not write into your download folder. Choose another folder.'
     case 'ENOENT': return 'Your download folder is not there. Reconnect its drive or choose another folder.'
     default: return 'This chapter could not be written to the drive. Try again.'
   }
@@ -255,6 +283,8 @@ export function normalizeDownloadJobs(raw: unknown): StoredSourceDownloadJob[] {
       pagesDone: resumed ? 0 : Math.max(0, Math.round(num('pagesDone') ?? 0)),
       folder: status === 'done' ? text('folder') || null : null,
       error: typeof item.error === 'string' ? item.error : null,
+      ...(status === 'done' && (num('more') ?? 0) > 0 ? { more: Math.round(num('more')!) } : {}),
+      ...(status === 'error' && item.folderTrouble === true ? { folderTrouble: true as const } : {}),
       status,
       createdAt: num('createdAt') ?? now,
       updatedAt: num('updatedAt') ?? now
@@ -293,10 +323,21 @@ async function isHalfChapter(folder: string, half: HalfChapter, pagesTotal: numb
   return written.every((time) => time >= half.from - 2000 && time <= half.to + 2000)
 }
 
-/** Keep the newest finished jobs; what waits, runs or failed is never dropped without a word. */
+/** Two chapters of one work, which its address tells where it is known: a comic and its novel often share the name. */
+const sameWork = (a: SourceDownloadJobState, b: SourceDownloadJobState): boolean =>
+  a.sourceId === b.sourceId && (a.workUrl ?? a.seriesTitle) === (b.workUrl ?? b.seriesTitle)
+
+/** Keep the newest finished jobs; what waits, runs or failed is never dropped without a word. The next finished one of the work remembers how many went before it. */
 function trimFinished(jobs: StoredSourceDownloadJob[]): StoredSourceDownloadJob[] {
-  const remove = new Set(jobs.filter((job) => job.status === 'done').slice(0, -MAX_DONE).map((job) => job.id))
-  return remove.size ? jobs.filter((job) => !remove.has(job.id)) : jobs
+  const done = jobs.filter((job) => job.status === 'done')
+  const remove = done.slice(0, -MAX_DONE)
+  if (!remove.length) return jobs
+  for (const [index, job] of remove.entries()) {
+    const heir = done.slice(index + 1).find((other) => sameWork(job, other))
+    if (heir) heir.more = (heir.more ?? 0) + 1 + (job.more ?? 0)
+  }
+  const gone = new Set(remove)
+  return jobs.filter((job) => !gone.has(job))
 }
 
 function publicJob(job: StoredSourceDownloadJob): SourceDownloadJobState {
@@ -314,6 +355,8 @@ function publicJob(job: StoredSourceDownloadJob): SourceDownloadJobState {
     ...(job.joins ? { joins: true } : {}),
     ...(job.novel ? { novel: true } : {}),
     error: job.error,
+    ...(job.more ? { more: job.more } : {}),
+    ...(job.folderTrouble ? { folderTrouble: true } : {}),
     createdAt: job.createdAt,
     updatedAt: job.updatedAt
   }
@@ -324,6 +367,16 @@ const savedAs = (job: StoredSourceDownloadJob, workUrl: string): SavedChapter =>
   sourceId: job.sourceId, workUrl, chapterUrl: job.chapterUrl, folder: job.folder,
   ...(job.joins ? { joined: true as const, ...(job.pagesTotal ? { pageCount: job.pagesTotal } : {}) } : {})
 })
+
+/** What it brings, unless the chapter is cancelled before: then nobody waits any longer. */
+function unlessCancelled<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
+  let stop = (): void => {}
+  const cancelled = new Promise<never>((_, reject) => { stop = () => reject(new CancelledError()) })
+  if (signal.aborted) stop()
+  signal.addEventListener('abort', stop)
+  work.catch(() => {})
+  return Promise.race([work, cancelled]).finally(() => signal.removeEventListener('abort', stop))
+}
 
 const isFolder = (path: string): Promise<boolean> => fsp.stat(path).then((stat) => stat.isDirectory(), () => false)
 const partOf = (job: Pick<StoredSourceDownloadJob, 'id'>): string => `.part-${job.id}`
@@ -461,6 +514,7 @@ export class SourceDownloadManager {
     this.rests.end(job.sourceId)
     job.status = 'queued'
     job.error = null
+    delete job.folderTrouble
     job.updatedAt = Date.now()
   }
 
@@ -493,17 +547,23 @@ export class SourceDownloadManager {
     return failed.length
   }
 
+  /** Another folder was chosen, or the same one is there again: what could not be written goes on. Answers how many wait now. */
+  folderChanged(): number {
+    return this.retry(this.jobs.filter((job) => job.folderTrouble).map((job) => job.id))
+  }
+
   /**
    * A site that refuses, or whose pictures do not come, is not asked for a hundred
    * more chapters, and neither is one whose chapters cannot be written: those say
    * so, and are there to be tried again.
    */
-  private leaveAlone(sourceId: SourceId): void {
+  private leaveAlone(sourceId: SourceId, folderTrouble: boolean): void {
     this.troubles.delete(sourceId)
     for (const job of this.jobs) {
       if (job.sourceId !== sourceId || job.status !== 'queued') continue
       job.status = 'error'
       job.error = `Not tried: the ${PATIENCE} chapters before it failed too.`
+      if (folderTrouble) job.folderTrouble = true
       job.updatedAt = Date.now()
     }
   }
@@ -527,9 +587,10 @@ export class SourceDownloadManager {
     return dropped.length
   }
 
-  /** Remove the hidden folder of a job. Never anything else. */
-  private dropPart(job: StoredSourceDownloadJob): void {
-    if (job.part?.endsWith(partOf(job))) void fsp.rm(job.part, { recursive: true, force: true }).catch(() => undefined)
+  /** Remove the hidden folder of a job, and that of its work when nothing else is in it. Never anything else. */
+  private dropPart({ id, part }: StoredSourceDownloadJob): void {
+    // Windows holds a page that was written a moment ago.
+    if (part?.endsWith(partOf({ id }))) void fsp.rm(part, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }).then(() => fsp.rmdir(dirname(part))).catch(() => undefined)
   }
 
   /** App is quitting: stop the active page and leave the job queued so the next launch goes on with it. */
@@ -569,6 +630,7 @@ export class SourceDownloadManager {
 
   private async run(job: StoredSourceDownloadJob): Promise<void> {
     const controller = new AbortController()
+    const root = this.options.getRoot()
     this.controllers.set(job.id, controller)
     try {
       job.status = 'running'
@@ -595,13 +657,20 @@ export class SourceDownloadManager {
       if (job.workUrl) {
         this.options.saved?.add(savedAs(job, job.workUrl))
       }
-    } catch (error) {
-      if (!(error instanceof CancelledError) && !this.waits(job, error)) {
+    } catch (thrown) {
+      const pages = thrown instanceof MissingPagesError ? thrown : null
+      const error = pages ? pages.reason : thrown
+      // Another folder was chosen meanwhile: it goes on there.
+      const elsewhere = isFolderTrouble(error) && this.options.getRoot() !== root
+      // An answer all the same, if not the one that was hoped for.
+      if (!(error instanceof CancelledError) && !waitOf(error) && !isFolderTrouble(error)) this.rests.answered(job.sourceId)
+      if (!(error instanceof CancelledError) && !elsewhere && !this.waits(job, error, pages)) {
         job.status = 'error'
         job.error = downloadProblem(error)
-        const failed = nextWouldFail(error) ? (this.troubles.get(job.sourceId) ?? 0) + 1 : 0
+        if (isFolderTrouble(error)) job.folderTrouble = true
+        const failed = !pages?.own && nextWouldFail(error) ? (this.troubles.get(job.sourceId) ?? 0) + 1 : 0
         this.troubles.set(job.sourceId, failed)
-        if (failed >= PATIENCE) this.leaveAlone(job.sourceId)
+        if (failed >= PATIENCE) this.leaveAlone(job.sourceId, isFolderTrouble(error))
       }
     } finally {
       job.updatedAt = Date.now()
@@ -610,7 +679,7 @@ export class SourceDownloadManager {
         this.jobs = this.jobs.filter((item) => item.id !== job.id)
         this.dropPart(job)
       } else if (job.status === 'running') {
-        // Stopped because the app is closing: the next start goes on with it.
+        // Another folder was chosen, or the app is closing and the next start goes on with it.
         job.status = 'queued'
       }
       this.trim()
@@ -620,11 +689,13 @@ export class SourceDownloadManager {
   }
 
   /** The site is silent or wants a pause, and this chapter waits for it. Then it is no failure. */
-  private waits(job: StoredSourceDownloadJob, error: unknown): boolean {
-    const why = waitsFor(codeOf(error))
-    if (!why || !this.rests.mayWait(job, why)) return false
-    // A picture that does not come says nothing about its site yet. The page of the next chapter will.
-    if (error instanceof RefusedError || why === 'pause') this.rests.begin(job.sourceId, why)
+  private waits(job: StoredSourceDownloadJob, error: unknown, pages: MissingPagesError | null): boolean {
+    const why = waitOf(error)
+    // Words in place of one page, while the others come, stay words.
+    if (!why || (pages?.own && error instanceof NoPageError)) return false
+    if (!this.rests.mayWait(job, why, pages ?? undefined)) return false
+    // While its own pages hang the other chapters go on. Without any, it waits a little itself.
+    if (!pages?.own || !this.jobs.some((other) => other !== job && other.status === 'queued' && other.sourceId === job.sourceId)) this.rests.begin(job.sourceId, why)
     job.status = 'queued'
     job.pagesTotal = null
     job.pagesDone = 0
@@ -635,8 +706,7 @@ export class SourceDownloadManager {
   private async saveText(job: StoredSourceDownloadJob, signal: AbortSignal): Promise<boolean> {
     const asked = this.options.saveText?.(job.sourceId, job.chapterUrl, job.novel === true)
     if (!asked) return false
-    const result = await asked
-    if (signal.aborted) throw new CancelledError()
+    const result = await unlessCancelled(asked, signal)
     if (!result.ok) throw new RefusedError(result.message, result.error)
     this.rests.answered(job.sourceId)
     job.folder = null
@@ -670,12 +740,11 @@ export class SourceDownloadManager {
   /** Collect a chapter's pages in the hidden folder, then give it its name. Answers with the folder, or null when it is no chapter of pictures. */
   private async savePages(job: StoredSourceDownloadJob, signal: AbortSignal): Promise<string | null> {
     const root = this.options.getRoot()
-    if (!root) throw new Error('Choose a download folder first (Settings → Web downloads).')
+    if (!root) throw new NoFolderError()
     this.options.saved?.close(job.chapterUrl)
-    const result = await this.options.chapterPages(job.sourceId, job.chapterUrl)
-    if (signal.aborted) throw new CancelledError()
+    // A site can take a minute for this page. Whoever cancels does not wait for it.
+    const result = await unlessCancelled(this.options.chapterPages(job.sourceId, job.chapterUrl), signal)
     if (!result.ok) throw new RefusedError(result.message, result.error)
-    this.rests.answered(job.sourceId)
     if (result.text) return null
     const images = result.images.slice(0, MAX_PAGES)
     if (!images.length) throw new Error('This chapter has no pages. It may be locked on the site.')
@@ -684,10 +753,10 @@ export class SourceDownloadManager {
     this.broadcastNow()
 
     // Made again when it was deleted. When its whole drive is away, this fails and says so.
-    await fsp.mkdir(resolve(root), { recursive: true })
+    await makeFolder(resolve(root))
     const series = this.seriesFolder(resolve(root), job)
     const part = job.part && resolve(job.part, '..') === series ? job.part : join(series, partOf(job))
-    // Its work has another folder by now: the one it began in is not gone on with.
+    // Another folder was chosen since, or its work has another one by now: the one it began in is not gone on with.
     if (part !== job.part) this.dropPart(job)
     job.part = part
     await this.tidy(series)
@@ -701,30 +770,25 @@ export class SourceDownloadManager {
 
     // Pages download a few at a time (the connector's image pool caps the real
     // parallelism); each file keeps its fixed index name, so the order is right.
-    let nextIndex = 0
-    let failure: unknown = null
-    const worker = async (): Promise<void> => {
-      while (failure === null) {
-        const index = nextIndex++
-        if (index >= images.length) return
-        if (have.has(index)) continue
-        if (signal.aborted) throw new CancelledError()
-        try {
-          await this.savePage(images[index], index, part)
-        } catch (error) {
-          failure ??= error
-          return
-        }
+    let came = false
+    const trouble = await fetchPages({
+      missing: images.flatMap((_, index) => (have.has(index) ? [] : [index])),
+      here: [...have].at(-1),
+      lanes: DOWNLOAD_CONCURRENCY,
+      careful: this.rests.why(job.sourceId) !== undefined,
+      save: async (index) => {
+        await this.savePage(images[index], index, part, signal)
+        if (!came) this.rests.answered(job.sourceId)
+        came = true
         job.pagesDone++
         job.updatedAt = Date.now()
         this.scheduleBroadcast()
-      }
-    }
-    const results = await Promise.allSettled(Array.from({ length: Math.min(DOWNLOAD_CONCURRENCY, images.length) }, worker))
+      },
+      probe: async (index) => { await this.fetchPage(images[index], index, signal, true) },
+      isUnclear: (error) => waitOf(error) !== null
+    })
     if (signal.aborted) throw new CancelledError()
-    const rejected = results.find((entry) => entry.status === 'rejected')
-    if (rejected) throw rejected.reason
-    if (failure !== null) throw failure
+    if (trouble) throw new MissingPagesError(trouble.error, trouble.blame === 'page', came)
 
     // Without a work on its site to belong to, the chapter is a plain folder of pictures.
     if (!job.workUrl || job.joins) await fsp.rm(join(part, NOTE), { force: true })
@@ -737,15 +801,23 @@ export class SourceDownloadManager {
     return folder
   }
 
-  private async savePage(url: string, index: number, part: string): Promise<void> {
-    const noPicture = (): Error => new Error(`The site sent something else than a picture for page ${index + 1}. It may want a pause; try again in a few minutes.`)
-    const image = await this.options.fetchImage(url).catch((error: unknown) => { throw error instanceof NoPicture ? noPicture() : new LookupError(classifyError(error)) })
+  /** A page from its server. `anew`: also when somebody has read it and it lies here. */
+  private async fetchPage(url: string, index: number, signal: AbortSignal, anew = false): Promise<{ bytes: Uint8Array; kind: PictureKind }> {
+    const image = await this.options.fetchImage(url, { signal, anew }).catch((error: unknown) => {
+      throw signal.aborted ? new CancelledError() : error instanceof NoPicture ? new NoPageError(index + 1) : new LookupError(classifyError(error))
+    })
+    if (signal.aborted) throw new CancelledError()
     if (!image || !image.bytes.length) throw new Error(`Page ${index + 1} could not be downloaded.`)
     const kind = pictureKind(image.bytes)
-    if (!kind) throw noPicture()
+    if (!kind) throw new NoPageError(index + 1)
+    return { bytes: image.bytes, kind }
+  }
+
+  private async savePage(url: string, index: number, part: string, signal: AbortSignal): Promise<void> {
+    const { bytes, kind } = await this.fetchPage(url, index, signal)
     const target = join(part, `${String(index + 1).padStart(3, '0')}${PICTURE_ENDINGS[kind]}`)
     // Written under another name first: a page that was cut off never counts as one that is here.
-    await fsp.writeFile(`${target}.tmp`, image.bytes)
+    await fsp.writeFile(`${target}.tmp`, bytes)
     await giveName(`${target}.tmp`, target)
   }
 

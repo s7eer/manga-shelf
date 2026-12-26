@@ -16,7 +16,11 @@ const MOST = 8
 interface Props {
   slot: StripSlot
   sourceId: SourceId
+  /** The title its names are kept under. */
+  work: string
   label: string
+  /** Where else it can be read when it does not open. */
+  elsewhere: ReactNode
   /** The shapes of its pictures, as they become certain. */
   onSizes(sizes: readonly (PageSize | undefined)[]): void
   /** The picture of one page, given its address. `learn` tells its size once it is there. */
@@ -24,7 +28,7 @@ interface Props {
 }
 
 /** A chapter from a site in the strip. Its pictures say how large they are only when they arrive. */
-export function SiteChapter({ slot, sourceId, label, onSizes, picture }: Props) {
+export function SiteChapter({ slot, sourceId, work, label, elsewhere, onSizes, picture }: Props) {
   const { id: chapterUrl, report, near, box } = slot
   const { images, error: trouble, isText, retry } = useWebChapter(sourceId, chapterUrl)
   // The reader around it goes over to the one for novels.
@@ -39,7 +43,7 @@ export function SiteChapter({ slot, sourceId, label, onSizes, picture }: Props) 
     onSizes(certain())
   }, [sizes, chapterUrl, report, certain, onSizes])
   const reader = useMemo(() => images && { sourceUrl: chapterUrl, pageCount: images.length, webImages: images }, [images, chapterUrl])
-  useEffect(() => { if (reader) void translationStore.open(reader) }, [reader])
+  useEffect(() => { if (reader) void translationStore.open(reader, work) }, [reader, work])
 
   // The pages in the window first (their number goes along), then the ones below them, then the one before.
   const reaches = ({ top, bottom }: typeof near): [first: number, last: number] => [
@@ -60,7 +64,7 @@ export function SiteChapter({ slot, sourceId, label, onSizes, picture }: Props) 
   }, [images, first, from, to, until, prefetch])
 
   return (
-    <StripChapterFrame slot={slot} label={label} error={error} onRetry={retry}>
+    <StripChapterFrame slot={slot} label={label} error={error} onRetry={retry} elsewhere={elsewhere}>
       {(page) => images && reader && (
         <>
           {picture(chapterUrl, page, images[page - 1], learn)}

@@ -3,7 +3,7 @@
  * and do not stand in the task bar. The app notices nothing: to it the window is where it put it, and in front.
  * Loaded by harness.mjs before the app. MANGA_SHELF_TEST_VISIBLE=1 shows the windows again.
  */
-const { app, BrowserWindow, dialog, Notification, screen } = require('electron')
+const { app, BrowserWindow, dialog, Menu, Notification, screen, shell } = require('electron')
 
 /** So far to the left no screen stands. */
 const AWAY = 30000
@@ -92,3 +92,10 @@ for (const name of ['showOpenDialog', 'showSaveDialog']) dialog[name] = async (.
 for (const name of ['showOpenDialogSync', 'showSaveDialogSync']) dialog[name] = () => undefined
 // A notice of a test is no news for the person at the PC.
 Notification.prototype.show = function () { this.emit('show', { preventDefault() {} }) }
+// A page in the browser, a folder in Explorer or a menu of Windows would stand in front of that person just the same.
+const outside = (name, answer) => { shell[name] = async (target) => { console.error(`[outside] ${name} | ${target}`); return answer } }
+outside('openExternal')
+outside('openPath', '')
+shell.showItemInFolder = (path) => console.error(`[outside] showItemInFolder | ${path}`)
+shell.beep = () => {}
+Menu.prototype.popup = function () { console.error(`[outside] menu | ${this.items.map(({ label, role }) => label || role).join(' | ')}`) }

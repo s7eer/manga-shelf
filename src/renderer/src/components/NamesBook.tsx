@@ -1,18 +1,19 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
 import type { KnownName } from '../../../shared/translate'
 import { presentError } from '../../../shared/errors'
-import { Icon } from '../components/icons'
+import { fold } from '../novel/search'
 import { hasBackend } from '../state/library'
-import { fold } from './search'
+import { translationStore } from '../translate/store'
+import { Icon } from './icons'
 
 /** A long novel has hundreds of names. More than this at once say nothing: a few letters find one sooner. */
 const MOST_SHOWN = 60
 const SEARCH_FROM = 12
 
 /**
- * The names of a work and how translations write them in Arabic. A name that is
- * corrected here is written that way from then on, and also in the chapters that
- * were translated before. Its manga and its novel share the book.
+ * The names of a work and how translations write them in Arabic, on the page of a manga and of a novel alike.
+ * A name that is corrected here is written that way from then on, and also in the chapters that were translated
+ * before. A story that is read as both has one book (main/stories.ts).
  */
 export function NamesBook({ work }: { work: string }) {
   const [names, setNames] = useState<KnownName[] | null>(null)
@@ -35,6 +36,7 @@ export function NamesBook({ work }: { work: string }) {
     setError('')
     try {
       setNames(await window.mangaShelf.setWorkName(work, name, arabic))
+      translationStore.namesChanged()
       return true
     } catch (cause) {
       setError(presentError(cause).message)
@@ -97,7 +99,7 @@ function NewName({ onSave }: { onSave(name: string, arabic: string): Promise<voi
   const submit = (event: FormEvent): void => { event.preventDefault(); void onSave(name.trim(), arabic.trim()) }
   return (
     <form className="novel-name is-new" onSubmit={submit}>
-      <input type="text" dir="auto" maxLength={60} value={name} placeholder="As it is in the book" aria-label="The name as it is in the book" autoFocus onChange={(event) => setName(event.target.value)} />
+      <input type="text" dir="auto" maxLength={60} value={name} placeholder="As it is written there" aria-label="The name as it is written there" autoFocus onChange={(event) => setName(event.target.value)} />
       <input type="text" dir="rtl" lang="ar" maxLength={60} value={arabic} placeholder="بالعربية" aria-label="The name in Arabic" onChange={(event) => setArabic(event.target.value)} />
       <button type="submit" className="reader-control small" disabled={!name.trim() || !arabic.trim()}>Add</button>
     </form>

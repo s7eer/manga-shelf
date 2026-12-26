@@ -299,13 +299,13 @@ if (!only || only === 4) {
   ok(await until(() => shelf(userData) === 'Silver Bravo [site, 8 chapters, 4 saved]'), 'one more chapter joins it')
   await app.close()
 
-  // On another PC a chapter from elsewhere lies among them.
+  // On another PC a chapter from elsewhere lies among them, and the folder is added as one of another downloader: everything in it counts.
   const [mixed, another] = [join(TMP, 'mixed-downloads'), place('another-pc')]
   cpSync(folder, mixed, { recursive: true })
   rmSync(join(mixed, 'Silver Bravo', 'Chapter 2', '.manga-shelf.json'))
-  ;({ app, page } = await start(another, site.env(mixed)))
+  ;({ app, page } = await start(another, { ...site.env(mixed), MANGA_SHELF_PICK_DOWNLOAD: mixed }))
   await page.waitForSelector('#add')
-  await page.evaluate(() => window.mangaShelf.pickWebDownloadFolder())
+  await page.evaluate(() => window.mangaShelf.pickDownloadFolder())
   await until(() => /Silver Bravo/.test(shelf(another)), 30000)
   await sleep(1000)
   ok(shelf(another) === 'Silver Bravo [files, 4 chapters, 0 saved]', `a folder with chapters from elsewhere in it is one work of files: ${shelf(another)}`)

@@ -122,6 +122,12 @@ export function factsOf(series: Series, library: Pick<Library, 'progress' | 'rea
   }
 }
 
+/** Said before a work of a site leaves the library: the app deletes none of its saved chapters. */
+export function savedStay({ chapters }: Pick<Series, 'chapters'>): string {
+  const saved = chapters.filter((chapter) => chapter.absolutePath).length
+  return saved ? ` Its ${saved === 1 ? 'saved chapter stays' : `${saved} saved chapters stay`} in your download folder.` : ''
+}
+
 const names = new WeakMap<Series, string[]>()
 /** Every name a work goes by: its own, the ones AniList lists, a downloader's, the one in its address. */
 export function namesOf(series: Series): string[] {
@@ -129,7 +135,7 @@ export function namesOf(series: Series): string[] {
   if (!known) {
     const { anilist } = series
     known = [...new Set([
-      series.title, ...(series.aliases ?? []), series.downloadSource?.name, series.web && nameFromUrl(series.web.url),
+      series.title, ...(series.aliases ?? []), series.downloadSource?.name, series.web?.title, series.web && nameFromUrl(series.web.url),
       anilist?.title, anilist?.english, anilist?.romaji, anilist?.native, ...(anilist?.synonyms ?? [])
     ].filter((name): name is string => !!name))]
     names.set(series, known)

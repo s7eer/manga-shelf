@@ -226,5 +226,12 @@ export function readChapterName(name: string, series = '', counter?: number): Ch
   return result
 }
 
+/** The number a chapter's name begins with: "Chapter 12: Home", "الفصل ١٢", "12. Home". Null for a piece of one, and for a name that only has a number in it. */
+export function saidNumber(title: string): number | null {
+  const read = readChapterName(title)
+  if (read.number === null || read.special || read.season !== null || !(read.said || /^\D{0,2}\d/.test(title.normalize('NFKC')))) return null
+  return Number.isInteger(read.number) && read.part === null ? read.number : null
+}
+
 /** "Volume 3", "Berserk v03 (Digital)": a whole volume in one file. */
 export const isWholeVolume = (name: ChapterName): boolean => name.volume !== null && name.number === null && !name.special

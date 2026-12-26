@@ -130,6 +130,8 @@ button.reader-box:hover { background: var(--edge); }
 .strip-name { display: flex; align-items: center; gap: var(--s4); color: var(--soft); font: 600 var(--t-plate)/1.35 var(--font); }
 .strip-name::before, .strip-name::after { content: ''; flex: 1; height: 1px; background: var(--edge); }
 .strip-waiting { display: grid; place-content: center; justify-items: center; gap: var(--s4); color: var(--muted); font-size: var(--t-plate); text-align: center; }
+/* The room of a chapter that did not open is always the same: a long list of sites scrolls in it. */
+.strip-waiting .other-sites { width: min(100%, 460px); max-height: 220px; margin: 0; overflow-y: auto; }
 
 /* ---------- The chapters of the work ---------- */
 .chapter-panel {

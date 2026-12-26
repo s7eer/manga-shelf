@@ -52,6 +52,7 @@ function normalizeSettings(raw: unknown): AppSettings {
   if (downloadFolders.length) settings.downloadFolders = downloadFolders
   if (typeof value.webDownloadFolder === 'string' && value.webDownloadFolder) {
     settings.webDownloadFolder = value.webDownloadFolder
+    if (integer(value.webDownloadDrive)) settings.webDownloadDrive = value.webDownloadDrive
   }
   if (isObject(value.downloadMappings)) {
     const mappings: Record<string, string> = {}
@@ -65,6 +66,7 @@ function normalizeSettings(raw: unknown): AppSettings {
   if (typeof value.upscaleOutputFolder === 'string' && value.upscaleOutputFolder) {
     settings.upscaleOutputFolder = value.upscaleOutputFolder
   }
+  if (typeof value.weeklyBackupFolder === 'string' && value.weeklyBackupFolder) settings.weeklyBackupFolder = value.weeklyBackupFolder
   if (value.upscaleModel === 'animevideov3' || value.upscaleModel === 'x4plus-anime') {
     settings.upscaleModel = value.upscaleModel
   }
@@ -277,6 +279,14 @@ export class SettingsStore {
     return this.save(next)
   }
 
+  /** Where a backup is written once a week; null for none. */
+  setWeeklyBackupFolder(folder: string | null): AppSettings {
+    const next: AppSettings = { ...this.settings }
+    delete next.weeklyBackupFolder
+    if (folder) next.weeklyBackupFolder = folder
+    return this.save(next)
+  }
+
   /** Which AI account translates chapters. */
   setTranslator(translator: AppSettings['translator']): AppSettings {
     return this.save({ ...this.settings, translator })
@@ -286,15 +296,15 @@ export class SettingsStore {
     return this.save({ ...this.settings, autoLookupOnline: on })
   }
 
-  /** Point auto-import at a folder, or turn it off with null (forgets imported names). */
   setAutoUpdate(on: boolean): AppSettings {
     return this.save({ ...this.settings, autoUpdate: on })
   }
 
-  setAutoImportFolder(folder: string | null): AppSettings {
+  /** Point auto-import at a folder, or turn it off with null. Forgets imported names, unless it is the `same` folder at another place. */
+  setAutoImportFolder(folder: string | null, same = false): AppSettings {
     const next: AppSettings = { ...this.settings }
     delete next.autoImportFolder
-    delete next.autoImportKnown
+    if (!same) delete next.autoImportKnown
     if (folder) next.autoImportFolder = folder
     return this.save(next)
   }
@@ -312,11 +322,13 @@ export class SettingsStore {
     return this.save({ ...this.settings, downloadFolders: normalizeDownloadFolders([...existing, folder]) })
   }
 
-  /** Where chapters downloaded from web sources are written; null clears it. */
-  setWebDownloadFolder(folder: string | null): AppSettings {
+  /** Where chapters downloaded from web sources are written, and the number of its drive; null clears it. */
+  setWebDownloadFolder(folder: string | null, drive?: number | null): AppSettings {
     const next: AppSettings = { ...this.settings }
     delete next.webDownloadFolder
+    delete next.webDownloadDrive
     if (folder) next.webDownloadFolder = folder
+    if (folder && drive) next.webDownloadDrive = drive
     return this.save(next)
   }
 
@@ -472,14 +484,28 @@ export class SettingsStore {
     }
   }
 
+  /**
+   * The settings of a backup are brought back: `join` makes one of them and of those that are here. Sign-ins are never
+   * among them. What only a later version understands of the backup's is written along, and stays from then on.
+   */
+  bringIn(raw: unknown, join: (own: AppSettings, theirs: AppSettings) => AppSettings): AppSettings {
+    if (!isObject(raw)) return this.get()
+    const theirs = normalizeSettings(raw)
+    const later = new CarriedFields(raw, theirs, undefined, SHAPE)
+    this.save(join(this.get(), theirs), undefined, undefined, later)
+    return this.load()
+  }
+
   private save(
     next: AppSettings,
     comicVineKey: string | null = this.comicVineKey ?? null,
-    anilistToken: string | null = this.anilistToken ?? null
+    anilistToken: string | null = this.anilistToken ?? null,
+    others?: CarriedFields
   ): AppSettings {
     if (this.blocked) throw new Error('Settings are temporarily unavailable because the settings file is in use.')
     const whole = structuredClone(next)
     this.carried.putBack(whole)
+    others?.putBack(whole)
     const stored = {
       ...whole,
       ...(comicVineKey ? { comicVineKey } : {}),

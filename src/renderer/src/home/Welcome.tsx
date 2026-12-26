@@ -1,3 +1,6 @@
+import { bringBackBackup } from '../state/backup'
+import { hasBackend } from '../state/library'
+
 /** Home before the first work is there. */
 export function Welcome({ onAdd }: { onAdd: () => void }) {
   return (
@@ -9,6 +12,7 @@ export function Welcome({ onAdd }: { onAdd: () => void }) {
           <button type="button" className="button" onClick={onAdd} data-focus-key="hero-add">
             Add your first manga <span aria-hidden="true">&#8594;</span>
           </button>
+          {hasBackend() && <button type="button" className="reader-control" onClick={() => bringBackBackup()} data-focus-key="hero-backup" data-testid="welcome-backup">Restore a backup&#8230;</button>}
         </div>
       </div>
     </div>

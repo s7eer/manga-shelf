@@ -48,6 +48,8 @@ is only its own chapters when it is looked at again; the other works in its fold
 In a **download folder** (`main/download-scan.ts`) series folders and loose files are both read. It can be somebody's ordinary Downloads folder: a group only counts when a name shows a chapter,
 a loose PDF or ZIP needs a word for it ("One Piece - Chapter 1100.pdf") or a series of its title in the library ("One Piece - 1101.pdf"), and names that begin like papers of studies
 ("Lecture", "EE330") never count.
+The folder that chapters from sites are saved in is only looked through for those (`scanOwnFolder`), because people choose "Pictures" or a whole drive for it. Such a chapter says in a hidden file where it is from
+(`main/saved-chapters.ts`), so it is known again on another PC, and when the folder was moved.
 `folder-watch.ts` ends a watch whose folder is gone: Windows repeats that event 280,000 times a second.
 
 ## What changes on the disk
@@ -73,6 +75,11 @@ a loose PDF or ZIP needs a word for it ("One Piece - Chapter 1100.pdf") or a ser
 - `files.ts`: a book is a volume, chapter ids come from the place in the book or the heading, so they stay when the file grows.
   A text file for each chapter is a novel without volumes, its chapters named after the files. Beside books, a short text without a number is a note: the dialog names it as left out.
 - `shared/chapter-list.ts`: a new or longer book takes its place by volume, the numbers run on, and a cover stays with its book (`joinBooks`, `volumesOfBooks`).
+- `shared/same-book.ts`: a book under another name ("Name (1).txt", "Name (complete).epub", "c150" where it said "c100") is the one the library knows: by the names of its chapters, and where
+  those are only counted by the name of the file as well. Its chapters keep their keys, so the place, the marks and the bookmarks stay (`keepChapterKeys`), and a longer edition that is added takes the place of the
+  shorter one (`withMoreChapters`). A book whose file is gone waits in `series.away` like any chapter, and is not new when it is back.
+- `main/novel/doubles.ts`: a book that lies in one folder twice is read once: the EPUB of an EPUB and a TXT of one name, the longer of two editions. Because two translators call their chapters alike, three chapters
+  of both are compared letter by letter before a file is left out. It is named among those that were not taken.
 - Pictures: `manga://novel/<book>/<name inside>`, only pictures, only books that may be read. Covers are kept as custom covers when the novel is added.
 
 ## Adding (`components/AddDialog.tsx`, `main/add-files.ts`)

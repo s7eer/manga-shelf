@@ -1,8 +1,9 @@
 /** Asking for a drive that does not answer takes twenty seconds and one of the four threads that read the pages. */
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, parse } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { Drives } from '../src/main/drives'
+import { Drives, makeFolder } from '../src/main/drives'
 
 const wait = (ms: number) => new Promise((done) => setTimeout(done, ms))
 /** Drives that are there answer at once, the others after `slowMs`. */
@@ -67,5 +68,26 @@ describe('asking whether a drive is there', () => {
   it('knows the drives of this computer', async () => {
     const drives = new Drives()
     expect(await drives.isThere(join(tmpdir(), 'nothing', 'here'))).toBe(true)
+  })
+})
+
+describe('making a folder that somebody chose', () => {
+  it('takes the drive itself, which Windows refuses to make again', async () => {
+    // Nothing is written: the drive this test runs on is there.
+    await expect(makeFolder(parse(process.cwd()).root)).resolves.toBeUndefined()
+  })
+  it('makes what is not there, and fails where nothing can be made', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'manga-make-'))
+    try {
+      await makeFolder(join(dir, 'a', 'b'))
+      await makeFolder(join(dir, 'a', 'b'))
+      expect(existsSync(join(dir, 'a', 'b'))).toBe(true)
+      writeFileSync(join(dir, 'file'), 'x')
+      await expect(makeFolder(join(dir, 'file'))).rejects.toMatchObject({ code: 'EEXIST' })
+      const letter = [...'QRSTUVWXYZ'].find((name) => !existsSync(`${name}:\\`))
+      if (process.platform === 'win32' && letter) await expect(makeFolder(`${letter}:\\Manga`)).rejects.toMatchObject({ code: 'ENOENT' })
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
   })
 })

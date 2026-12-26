@@ -42,10 +42,8 @@ export function useTranslation(reader: PageReader | null, work: string, chapterN
   const [status, setStatus] = useState<TranslatorStatus | null>(null)
   const [open, setOpen] = useState<'setup' | 'working' | 'busy' | null>(null)
 
-  useEffect(() => {
-    setOpen(null)
-    if (reader) void translationStore.open(reader)
-  }, [reader])
+  useEffect(() => { setOpen(null) }, [reader])
+  useEffect(() => { if (reader) void translationStore.open(reader, work) }, [reader, work])
   useEffect(() => () => translationStore.freeOverlays(), [])
 
   const pageCount = reader?.pageCount ?? 0

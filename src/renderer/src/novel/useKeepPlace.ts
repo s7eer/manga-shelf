@@ -42,9 +42,14 @@ export function useKeepPlace({ series, flow, column, item, spoken }: Options): v
     else if (reading.key === place.key && reading.percent >= 100) page = laid.paragraphs.length
     last.current = { chapterKey: place.key, page: Math.max(1, page) }
   }, [column, flow, spoken, reading])
+  const written = useRef('')
   const keep = useCallback((): void => {
     note()
-    if (last.current) setProgress(series.id, { ...last.current, variant: null })
+    const mark = last.current && `${last.current.chapterKey}#${last.current.page}`
+    // Written already: whatever became of the place since (the work may have gone to another site) stands.
+    if (!mark || mark === written.current) return
+    written.current = mark
+    setProgress(series.id, { ...last.current!, variant: null })
   }, [note, series.id, setProgress])
   const now = useRef(keep)
   now.current = keep

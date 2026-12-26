@@ -315,6 +315,24 @@ test('settings that got another shape in a newer version are no damage, and are 
   }
 })
 
+test('the folder for downloads is kept with the number of its drive, and auto-import remembers its works when its folder moves', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'manga-settings-'))
+  try {
+    const store = new SettingsStore(directory)
+    store.load()
+    store.setWebDownloadFolder('E:\\Manga', 4711)
+    store.setAutoImportFolder('E:\\Manga')
+    store.setAutoImportKnown(['old friend'])
+    expect(new SettingsStore(directory).load()).toMatchObject({ webDownloadFolder: 'E:\\Manga', webDownloadDrive: 4711 })
+    expect(store.setAutoImportFolder('G:\\Manga', true)).toMatchObject({ autoImportFolder: 'G:\\Manga', autoImportKnown: ['old friend'] })
+    // Another folder: nothing in it was seen before, and the number of the drive before says nothing about it.
+    expect(store.setAutoImportFolder('D:\\New')).not.toHaveProperty('autoImportKnown')
+    expect(store.setWebDownloadFolder('\\\\nas\\manga')).not.toHaveProperty('webDownloadDrive')
+  } finally {
+    rmSync(directory, { recursive: true, force: true })
+  }
+})
+
 test('signing out leaves no copy of the sign-in, not even in a damaged file that was kept', () => {
   const directory = mkdtempSync(join(tmpdir(), 'manga-settings-'))
   const secret = 'QUJDREVGR0hJSktMTU5PUA=='

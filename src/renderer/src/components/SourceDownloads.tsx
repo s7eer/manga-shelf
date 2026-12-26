@@ -5,9 +5,11 @@
  */
 import { useEffect, useState } from 'react'
 import type { SourceDownloadJobState } from '../../../shared/sources'
+import { useDownloadPlace, type DownloadPlace } from '../state/download-place'
 import { useSourceDownloads } from '../state/source-downloads'
 import { useNav } from '../state/nav'
 import { sourceName, useSourceList } from '../state/sources'
+import { FolderPath } from './common'
 import { DialogHead, Modal } from './Dialogs'
 import { SourceDownloadGroup } from './SourceDownloadGroup'
 import { downloadsBadge, FINISHED_NOTE_MS } from './rail-badges'
@@ -79,18 +81,39 @@ function DownloadsSummary({ jobs }: { jobs: SourceDownloadJobState[] }) {
   )
 }
 
+/** The folder they are saved in, and the way to another one: chosen wrongly, or on a drive that is gone, no chapter arrives. */
+function PlaceLine({ folder, gone, error, choose }: DownloadPlace) {
+  return (
+    <div className="dl-place" data-testid="download-place">
+      <p className="set-path" title={folder ?? undefined}>
+        {folder ? <FolderPath path={folder} /> : 'No folder is chosen yet.'}
+        {gone && <> <span className="edition-missing">Folder not found</span></>}
+      </p>
+      <button type="button" className="reader-control small" data-testid="change-download-place" onClick={() => void choose()}>
+        {folder ? 'Choose another folder' : 'Choose a folder'}&#8230;
+      </button>
+      {error && <p className="dialog-error" role="alert">{error}</p>}
+    </div>
+  )
+}
+
 /** The downloads list: every chapter download, grouped by work, active work first. */
 export function SourceDownloadsPanel() {
   const { jobs, panelOpen, setPanelOpen, cancel, retry } = useSourceDownloads()
   const { sources } = useSourceList()
   const { navigate } = useNav()
+  const place = useDownloadPlace(panelOpen)
   const close = () => setPanelOpen(false)
   const sourceNameOf = (id: string): string => sourceName(sources, id)
+  const isNovelSite = (id: string): boolean => sources.find((source) => source.id === id)?.novels === true
   // The manager runs queued jobs oldest first, so list order is queue order.
   const queuePositions = new Map(jobs.filter((job) => job.status === 'queued').map((job, index) => [job.id, index + 1]))
+  /** The text of novels is kept by the app itself: no folder is asked for. */
+  const onlyText = jobs.length > 0 && jobs.every((job) => job.novel || isNovelSite(job.sourceId))
   return (
     <Modal open={panelOpen} onClose={close} labelledBy="source-downloads-title" id="source-downloads-dialog">
       <DialogHead id="source-downloads-title" title="Downloads" onClose={close} />
+      {!onlyText && (jobs.length > 0 || place.folder) && <PlaceLine {...place} />}
       {jobs.length === 0 ? (
         <EmptyDownloads onBrowse={() => { close(); navigate({ name: 'sources' }) }} />
       ) : (

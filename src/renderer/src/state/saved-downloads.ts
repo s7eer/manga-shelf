@@ -5,13 +5,14 @@
  */
 import { useEffect, useRef } from 'react'
 import type { SavedChapter } from '../../../shared/sources'
+import { inStepWithDisk } from '../../../shared/web-series'
 import { showNotice } from '../components/Notices'
 import { hasBackend, useLibrary } from './library'
 import { requestOpenSeries } from './open-series'
 import { isActiveSourceDownload, useSourceDownloads } from './source-downloads'
 
 export function useSavedDownloads(): void {
-  const { ready, library, attachSaved, updateSeries } = useLibrary()
+  const { ready, library, attachSaved, updateSeries, bringBackSaved } = useLibrary()
   const { jobs, setPanelOpen } = useSourceDownloads()
   /** Jobs that were finished before this run are in the library already. */
   const known = useRef<Set<string> | null>(null)
@@ -27,18 +28,17 @@ export function useSavedDownloads(): void {
       for (const entry of saved) if (!entry.joined) byWork.set(entry.workUrl, [...(byWork.get(entry.workUrl) ?? []), entry])
       for (const series of latest.current.series) {
         if (!series.web) continue
-        const own = byWork.get(series.web.url) ?? []
-        const here = new Set(own.map((entry) => entry.chapterUrl))
+        const { url, shelved } = series.web
+        const known = byWork.get(url) ?? []
+        const chapters = inStepWithDisk(series.chapters, known)
+        if (chapters !== series.chapters) updateSeries(series.id, { chapters })
         // A work that was only read stays off the shelf; its saved chapters are shown on its page.
-        if (own.length && series.web.shelved) attachSaved(series.web.url, own)
-        // Folders that were deleted: the chapter is read from the site again.
-        if (series.chapters.some((chapter) => chapter.absolutePath && !here.has(chapter.file))) {
-          updateSeries(series.id, { chapters: series.chapters.map((chapter) => {
-            if (!chapter.absolutePath || here.has(chapter.file)) return chapter
-            const { absolutePath: _path, kind: _kind, ...rest } = chapter
-            return rest
-          }) })
-        }
+        const here = known.filter((entry) => !entry.away)
+        if (!here.length || !shelved) continue
+        attachSaved(url, here)
+        // Chapters that a version up to 1.9.5 lost: the site had taken them down, and their drive was away that day.
+        const files = new Set(series.chapters.map((chapter) => chapter.file))
+        if (here.some((entry) => !files.has(entry.chapterUrl))) void bringBackSaved(url)
       }
     }).catch((error) => console.error('The saved chapters could not be read', error))
   }, [ready]) // eslint-disable-line react-hooks/exhaustive-deps

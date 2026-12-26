@@ -9,6 +9,8 @@ interface Props {
   /** Why it did not open. */
   error: string | null
   onRetry(): void
+  /** Where else one that did not open can be read. */
+  elsewhere?: ReactNode
   /** What a page shows while it is near the window. */
   children(page: number, box: StripPage): ReactNode
 }
@@ -19,7 +21,7 @@ const Far = memo(function Far({ page, top, width, height }: { page: number } & S
 })
 
 /** One chapter in the strip: the line with its name, and its pages where the strip has laid them. */
-export function StripChapterFrame({ slot, label, error, onRetry, children }: Props) {
+export function StripChapterFrame({ slot, label, error, onRetry, elsewhere, children }: Props) {
   const { id, box, head, near, fail } = slot
   const failed = !!error
   useEffect(() => {
@@ -33,6 +35,7 @@ export function StripChapterFrame({ slot, label, error, onRetry, children }: Pro
         <div className="strip-waiting" style={{ top: box.top + head, height: box.bottom - box.top - head }} role={error ? 'alert' : 'status'}>
           <p>{error ? `${label} did not open. ${error}` : `Opening ${label}…`}</p>
           {error && <button type="button" className="reader-control small" onClick={onRetry}>Try again</button>}
+          {error && elsewhere}
         </div>
       )}
       {box.pages.map((at, index) => {

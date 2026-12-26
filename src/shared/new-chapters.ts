@@ -3,13 +3,15 @@
  * what is kept, and how it is shown by day. Pure rules, no network and no React.
  */
 import { apart } from './apart'
-import { orderOf, unlocked } from './chapter-order'
+import { readChapterName } from './chapter-name'
+import { orderOf, seasonOf, unlocked } from './chapter-order'
+import { workKey } from './download-folders'
 import type { WorkKind } from './kinds'
 import { releaseTime } from './release-time'
 import { isSourceId, type FollowedWork, type SourceChapter, type SourceId } from './sources'
 import { strayNumbers } from './stray-numbers'
 import { textHash } from './text-hash'
-import type { Library } from './types'
+import type { Chapter, Library, Series } from './types'
 
 /** A chapter that was not there when its work was looked at before. */
 export interface NewChapter {
@@ -126,6 +128,30 @@ export function addNews(list: readonly NewChapter[], found: readonly NewChapter[
   const known = new Set(list.map((entry) => entry.url))
   const all = [...list, ...found.filter((entry) => !known.has(entry.url) && known.add(entry.url))]
   return all.filter((entry) => now - entry.seenAt < KEEP_MS).sort((a, b) => b.seenAt - a.seenAt).slice(0, MAX_ENTRIES)
+}
+
+/**
+ * Addresses of the new chapters that are these chapters of a work in the library. A followed work can lie here as a folder,
+ * too, which knows its chapters by their number alone.
+ */
+export function newsAbout(news: readonly NewChapter[], { title, aliases = [], web }: Pick<Series, 'title' | 'aliases' | 'web'>, chapters: readonly Pick<Chapter, 'file' | 'number'>[]): string[] {
+  const waiting = news.filter((entry) => !entry.opened)
+  if (!waiting.length) return []
+  const files = new Set(chapters.map(({ file }) => file))
+  if (web) return waiting.flatMap(({ url }) => (files.has(url) ? [url] : []))
+  const names = new Set([title, ...aliases].map(workKey))
+  const numbers = new Set(chapters.flatMap(({ number }) => (Number.isFinite(number) ? [number] : [])))
+  return waiting.flatMap((entry) => {
+    const { number } = readChapterName(entry.title)
+    return !entry.novel && number !== null && numbers.has(number) && seasonOf(entry.title) === null && names.has(workKey(entry.workTitle)) ? [entry.url] : []
+  })
+}
+
+/** The list with these marked as opened, or with `opened` = false as waiting again; the same one when nothing changes. */
+export function withOpened(news: NewChapter[], urls: readonly string[], opened = true): NewChapter[] {
+  const meant = new Set(urls)
+  if (!news.some((entry) => meant.has(entry.url) && !!entry.opened !== opened)) return news
+  return news.map(({ opened: before, ...entry }) => ((meant.has(entry.url) ? opened : before) ? { ...entry, opened: true as const } : entry))
 }
 
 export type NewsDay = 'today' | 'yesterday' | 'week'

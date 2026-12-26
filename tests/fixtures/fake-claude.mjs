@@ -1,7 +1,9 @@
 // Stands in for Claude Code in tests: `auth status` and one translation answer, without any network.
 import { appendFileSync, existsSync } from 'node:fs'
 import { answerNovel } from './fake-novel.mjs'
-const { FAKE_CLAUDE_SIGNED_OUT: signedOut, FAKE_CLAUDE_LIMIT: limit, FAKE_CLAUDE_LOG: log } = process.env
+const { FAKE_CLAUDE_SIGNED_OUT: signedOut, FAKE_CLAUDE_LIMIT: limit, FAKE_CLAUDE_LOG: log, FAKE_CLAUDE_LINE: line = 'مرحبا بك في الصفحة' } = process.env
+/** Where its one line of a page stands, from the top. */
+const from = Number(process.env.FAKE_CLAUDE_TOP ?? 0.3)
 const args = process.argv.slice(2)
 if (args[0] === 'auth') {
   console.log(JSON.stringify({ loggedIn: !(signedOut && existsSync(signedOut)) }))
@@ -21,7 +23,7 @@ if (args[0] === 'auth') {
     console.log(JSON.stringify({ type: 'result', is_error: true, result: 'Usage limit reached' }))
   } else {
     const sizes = content.filter((part) => /^Page \d/.test(part.text ?? '')).map((part) => part.text.match(/(\d+) x (\d+)/).slice(1).map(Number))
-    const pages = sizes.map(([w, h], index) => ({ page: index + 1, items: [{ box: [w * 0.3, h * 0.3, w * 0.7, h * 0.4].map(Math.round), arabic: 'مرحبا بك في الصفحة' }] }))
+    const pages = sizes.map(([w, h], index) => ({ page: index + 1, items: [{ box: [w * 0.3, h * from, w * 0.7, h * (from + 0.1)].map(Math.round), arabic: line }] }))
     console.log(JSON.stringify({ type: 'result', is_error: false, structured_output: { names: [{ name: 'Tokio', arabic: 'توكيو' }], pages } }))
   }
 }

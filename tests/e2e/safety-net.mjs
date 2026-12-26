@@ -8,7 +8,7 @@ import { createServer } from 'node:http'
 import { join, resolve } from 'node:path'
 import electronPath from 'electron'
 import { makePng, makeZip } from './fixtures.mjs'
-import { cleanEnv, goHome, launchApp, openSettings, ROOT, shot } from './harness.mjs'
+import { cleanEnv, goHome, launchApp, openSettings, QUIET, ROOT, shot } from './harness.mjs'
 
 const ok = (value, label) => { console.log(`${value ? 'PASS' : 'FAIL'}  ${label}`); if (!value) process.exitCode = 1 }
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms))
@@ -345,15 +345,13 @@ if (process.platform === 'win32' && (!only || only === 6)) {
   const folder = userData('locked', { 'library.json': library([]) })
   const who = `${process.env.USERDOMAIN}\\${process.env.USERNAME}`
   execFileSync('icacls', [folder, '/deny', `${who}:(OI)(CI)(WD,AD,WEA,WA,DC,DE)`], { stdio: 'pipe' })
-  const child = spawn(electronPath, [ROOT], { env: cleanEnv({ MANGA_SHELF_USER_DATA: folder, ELECTRON_RENDERER_URL: '' }), stdio: ['ignore', 'ignore', 'pipe'] })
+  const child = spawn(electronPath, [...QUIET, ROOT], { env: cleanEnv({ MANGA_SHELF_USER_DATA: folder, ELECTRON_RENDERER_URL: '' }), stdio: ['ignore', 'ignore', 'pipe'] })
   let said = ''
   child.stderr.on('data', (data) => { said += data })
   try {
-    // Before the app is ready Windows calls the box "Error"; the app's own title stands inside it, where only a person can read it.
-    const box = () => spawnSync('powershell', ['-NoProfile', '-Command', `(Get-Process -Id ${child.pid} -ErrorAction SilentlyContinue).MainWindowTitle`], { encoding: 'utf8' }).stdout.trim()
-    const shown = await until(() => box() || null, 15000)
-    await sleep(300)
-    ok(shown && child.exitCode === null && /data folder cannot be written/.test(said), `a message says that nothing can be saved there (${shown ? 'it is waiting to be read' : child.exitCode === null ? 'no message' : 'it closed without a word'})`)
+    // quiet.cjs writes the box down instead of putting it in front of whoever works at this PC.
+    const shown = await until(() => /\[dialog\] Manga Shelf cannot open \| .*cannot write into its own folder.*/.exec(said)?.[0], 15000)
+    ok(shown, `a message says that nothing can be saved there (${shown ?? (child.exitCode === null ? 'no message' : 'it closed without a word')})`)
   } finally {
     if (child.exitCode === null) spawnSync('taskkill', ['/pid', String(child.pid), '/t', '/f'], { stdio: 'ignore' })
     execFileSync('icacls', [folder, '/remove:d', who], { stdio: 'pipe' })

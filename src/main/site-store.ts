@@ -72,17 +72,21 @@ const isList = (raw: unknown): boolean => { const { sites, hidden } = (raw ?? {}
 
 export class SiteStore {
   private readonly kept: KeptFile
-  private data: StoredSites
+  private data: StoredSites = { sites: [], hidden: [] }
   private carried = new CarriedFields()
   private lost: boolean
 
   constructor(file: string) {
     this.kept = new KeptFile(file, isList)
     const { raw, lost } = this.kept.readAtStart()
+    if (raw !== undefined) this.take(raw)
+    this.lost = lost
+  }
+
+  private take(raw: unknown): void {
     const became = new Map<object, object>()
     this.data = normalizeSites(raw, became)
-    if (raw !== undefined) this.carried = new CarriedFields(raw, this.data, became, SHAPE)
-    this.lost = lost
+    this.carried = new CarriedFields(raw, this.data, became, SHAPE)
   }
 
   /** What the person should hear about their sites, once. */
@@ -97,9 +101,32 @@ export class SiteStore {
   }
 
   save(next: StoredSites): void {
+    this.write(next)
+    this.data = next
+  }
+
+  /**
+   * The sites of a backup that are not here yet are added; answers with them. One that is here stays as it is here.
+   * `withHidden`: ready-made sites that were removed there are removed here too, which only an empty app wants.
+   */
+  bringIn(raw: unknown, withHidden: boolean): SiteDefinition[] {
+    const became = new Map<object, object>()
+    const theirs = normalizeSites(raw, became)
+    const known = new Set(this.data.sites.map(({ id }) => id))
+    const added = theirs.sites.filter(({ id }) => !known.has(id))
+    const hidden = withHidden ? theirs.hidden.filter((id) => !this.data.hidden.includes(id)) : []
+    if (!added.length && !hidden.length) return []
+    // Taken as if it had been read: from now on what a later version noted about them stays too.
+    this.take(this.write({ sites: [...this.data.sites, ...added], hidden: [...this.data.hidden, ...hidden] }, new CarriedFields(raw, theirs, became, SHAPE)))
+    return added
+  }
+
+  /** Answers with all that was written, also what this version does not understand. */
+  private write(next: StoredSites, others?: CarriedFields): StoredSites {
     const whole = structuredClone(next)
     this.carried.putBack(whole)
+    others?.putBack(whole)
     this.kept.write({ version: 1, ...whole }, true)
-    this.data = next
+    return whole
   }
 }

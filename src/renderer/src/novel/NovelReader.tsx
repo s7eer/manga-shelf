@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent, type PointerEvent } from 'react'
-import type { Series } from '../../../shared/types'
+import type { Chapter, Series } from '../../../shared/types'
+import { OtherSites } from '../components/OtherSites'
 import { ShortcutHelp } from '../components/ShortcutHelp'
 import { cssVars, SeriesTitle } from '../components/common'
 import { ReaderBar } from '../reader/ReaderBar'
@@ -228,6 +229,8 @@ export function NovelReader({ series, route, fullscreen, setFullscreen }: Props)
   skip.current = openChapter
   const onSkip = useCallback((key: string) => { const next = flow.beside(key, 1); if (next) skip.current(next.key) }, [flow.beside]) // eslint-disable-line react-hooks/exhaustive-deps
   const onPicture = useCallback((src: string, alt: string) => setPicture({ src, alt }), [])
+  const elsewhere = useCallback(({ file, number }: Chapter) => (series.web && Number.isFinite(number)
+    ? <OtherSites sourceId={series.web.sourceId} url={series.web.url} title={series.title} chapter={number} novel wanted={{ chapterUrl: file, page: 1 }} /> : null), [series.web?.url, series.title]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const previousEntry = stack[stack.length - 2]?.route
   const backLabel = previousEntry?.name === 'shelf' || previousEntry?.name === 'source-manga' ? series.title : 'Library'
@@ -259,7 +262,7 @@ export function NovelReader({ series, route, fullscreen, setFullscreen }: Props)
               <NovelChapter key={entry.chapter.key} item={entry} drawn={column.drawnOf(entry)} heights={column.heights} layout={layout}
                 metrics={metrics[shownArabic?.done ? 'rtl' : entry.laid?.text.dir ?? 'ltr']} arabic={shownArabic}
                 last={next ? null : series.web ? 'This is the newest chapter.' : 'The end.'}
-                onRetry={onRetry} onSkip={next ? onSkip : null} onPicture={onPicture} />
+                onRetry={onRetry} onSkip={next ? onSkip : null} elsewhere={elsewhere} onPicture={onPicture} />
             )
           })}
         </div>

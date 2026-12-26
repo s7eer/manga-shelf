@@ -6,6 +6,7 @@ import type { AniListMetadata, AniListMore, AniListProgressInput, AniListQuery, 
 import type { ComicVineStatus, CoverDownloadProgress, CoverDownloadResult, LookupResult, OnlineSearch, VolumeMapSource } from './online'
 import type { SourceApi, FollowedWork } from './sources'
 import type { SiteApi } from './sites'
+import type { BackupApi } from './backup'
 import type { CalendarApi } from './calendar/api'
 import type { NewChapter } from './new-chapters'
 import type { WebOrigin } from './web-series'
@@ -61,6 +62,11 @@ export interface Chapter {
   absolutePath?: string
   /** The volume its site puts it in, in the site's own words (novels). */
   volume?: string
+  /**
+   * It is saved here, and a site that does not list it any more takes it away no more than a file: the text of a novel, which the
+   * app keeps itself, or pages from the site the work was on before (move-work.ts).
+   */
+  kept?: true
   variants: Variant[]
   pageCount?: number
   widePages?: number[]
@@ -284,10 +290,14 @@ export interface AppSettings {
   downloadFolders?: DownloadFolder[]
   /** Where chapters downloaded from web sources are written. Absent = not chosen yet. */
   webDownloadFolder?: string
+  /** The number of the drive it lies on, so that it is found under another letter (main/download-place.ts). */
+  webDownloadDrive?: number
   /** Normalized downloader series name → library series id (remembered ambiguous choices). */
   downloadMappings?: Record<string, string>
   /** Where upscaled editions are written. Absent = "Manga Shelf Upscaled" next to Pictures. */
   upscaleOutputFolder?: string
+  /** A backup is written in here once a week (main/backup/weekly.ts). Absent = none is made by itself. */
+  weeklyBackupFolder?: string
   /** Which Real-ESRGAN model chapter upscaling uses. Absent = anime video v3 at 2×. */
   upscaleModel?: UpscalerModelChoice
   /** Look up covers and volume splits for newly imported series without asking. */
@@ -514,9 +524,9 @@ export interface EnhanceCacheStats {
   capBytes: number
 }
 
-export interface MangaShelfApi extends SourceApi, SiteApi, CalendarApi {
-  /** pickFolder('edition') uses the same picker; the label says it is for an edition folder. */
-  pickFolder(purpose?: 'edition'): Promise<string | null>
+export interface MangaShelfApi extends SourceApi, SiteApi, CalendarApi, BackupApi {
+  /** One picker for all; the purpose only changes what stands above it. */
+  pickFolder(purpose?: 'edition' | 'backups' | 'moved'): Promise<string | null>
   /** editions: configured edition folders to include in this scan (read-only). novel: the work is one already, so only books are looked for. */
   scanFolder(path: string, editions?: EditionFolder[], novel?: boolean): Promise<ScanResult>
   /** Let the person choose single comics and books; their paths go to scanChosen. */
@@ -604,6 +614,8 @@ export interface MangaShelfApi extends SourceApi, SiteApi, CalendarApi {
   onDownloadSeries(listener: (event: DownloadSeriesEvent) => void): () => void
   /** A download folder connected, disconnected or its contents changed. */
   onDownloadFolders(listener: (statuses: DownloadFolderStatus[]) => void): () => void
+  /** The folder for downloads was moved, or its drive has another letter: what lay in the one lies in the other, except for the folders in `left`. */
+  onDownloadsMoved(listener: (from: string, to: string, left: string[]) => void): () => void
 
   /* Online lookup ("smart add"). Network requests run in the main process. */
   /** Whether a ComicVine key is saved (the key itself never comes back). */
@@ -692,7 +704,8 @@ export interface MangaShelfApi extends SourceApi, SiteApi, CalendarApi {
   getTranslatePrefs(): Promise<TranslatePrefs>
   /** Saves some of the choices; answers with all of them. */
   setTranslatePrefs(change: Partial<TranslatePrefs>): Promise<TranslatePrefs>
-  loadTranslation(key: TranslationKey): Promise<ChapterTranslation | null>
+  /** With the title of its work, names that were corrected since are written the way the names book has them now. */
+  loadTranslation(key: TranslationKey, work?: string): Promise<ChapterTranslation | null>
   saveTranslation(key: TranslationKey, translation: ChapterTranslation): Promise<void>
   /** Also drops the names that chapter brought to its work. */
   forgetTranslation(key: TranslationKey, work: string): Promise<void>
@@ -715,6 +728,8 @@ export interface MangaShelfApi extends SourceApi, SiteApi, CalendarApi {
   cancelNovelTranslation(): void
   loadNovelTranslation(key: string): Promise<NovelTranslation | null>
   saveNovelTranslation(key: string, translation: NovelTranslation): Promise<void>
+  /** The same chapters lie in other files from now on (keys as above): what was translated goes along. `copy`: the first file is still read as well. */
+  carryNovelTranslations(moved: [from: string, to: string, copy: boolean][]): Promise<void>
   /** The names book of a work (shared by its manga and its novel), and correcting a name in it; null takes it out. */
   getWorkNames(work: string): Promise<KnownName[]>
   setWorkName(work: string, name: string, arabic: string | null): Promise<KnownName[]>

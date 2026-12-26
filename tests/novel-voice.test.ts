@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { NOVEL_PART, type NovelTranslation } from '../src/shared/novel'
 import { textHash } from '../src/shared/text-hash'
 import { layOut } from '../src/renderer/src/novel/laid'
-import { respell, respelled } from '../src/renderer/src/novel/respell'
+import { respell, respelled } from '../src/shared/respell'
 import { RATES, Speaker, voiceName, voicesFor, type Mouth, type Script, type SpeakerStatus, type Spoken, type Voice } from '../src/renderer/src/novel/speaker'
 
 const voice = (name: string, lang: string, localService = true): Voice => ({ name, lang, voiceURI: name, localService })

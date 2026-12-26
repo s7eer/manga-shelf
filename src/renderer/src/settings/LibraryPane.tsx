@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useState } from 'react'
 import { wasRemoved, type DownloadFolderStatus } from '../../../shared/download-folders'
 import type { AppSettings } from '../../../shared/types'
+import { FolderPath } from '../components/common'
+import { isFolderGone } from '../state/download-place'
 import { hasBackend, useLibrary } from '../state/library'
+import { Backup } from './Backup'
 import { LibraryCopies } from './LibraryCopies'
 import { Item, SaveError, SwitchItem, useSaving } from './parts'
 
@@ -22,6 +25,9 @@ export function LibraryPane() {
   }, [save, refresh])
 
   const off = !settings || saving
+  const saved = settings?.webDownloadFolder
+  // Of the one downloads from sites go to only their own chapters count, and it stands above.
+  const added = folders.filter((folder) => !folder.own)
   const learned = Object.keys(settings?.downloadMappings ?? {}).filter((name) => !wasRemoved(name, settings?.downloadMappings)).length
   return (
     <div>
@@ -41,17 +47,33 @@ export function LibraryPane() {
       </>}>
         <p className="set-path" title={settings?.autoImportFolder} data-testid="auto-import-path">{settings?.autoImportFolder ?? 'Off'}</p>
       </Item>
+      <Item title="Downloads from Sites" testId="web-downloads"
+        text={saved ? 'New chapters are saved here. The ones you have stay where they are.' : 'You are asked with your first download.'}
+        side={
+          <button type="button" className="reader-control" disabled={off} data-testid="choose-web-downloads"
+            onClick={() => void save(async () => { setSettings(await window.mangaShelf.pickWebDownloadFolder()); await refresh() })}>Choose&#8230;</button>
+        }>
+        <p className="set-path" title={saved} data-testid="web-downloads-path">
+          {saved ? <FolderPath path={saved} /> : 'Not chosen yet'}
+          {isFolderGone(saved, folders) && <> <span className="edition-missing">Folder not found</span></>}
+        </p>
+      </Item>
       <Item title="Download folders" testId="download-folders"
         text="Of Mihon, HakuNeko or another downloader. New chapters join your library by themselves."
         side={
           <button type="button" className="reader-control" disabled={off} data-testid="choose-download-folder"
-            onClick={() => void save(async () => { if (await window.mangaShelf.pickDownloadFolder()) await refresh() })}>Add folder&#8230;</button>
+            onClick={() => void save(async () => {
+              const next = await window.mangaShelf.pickDownloadFolder()
+              if (!next) return
+              setSettings(next)
+              await refresh()
+            })}>Add folder&#8230;</button>
         }>
-        {folders.length === 0 && <p className="set-path">No download folder linked yet.</p>}
-        {folders.map((folder) => (
+        {added.length === 0 && <p className="set-path">No download folder linked yet.</p>}
+        {added.map((folder) => (
           <div className="set-folder" key={folder.path} data-testid="download-folder-row" data-layout={folder.layout}>
             <div>
-              <p className="set-path" title={folder.path} data-testid="download-folder-path">{folder.path}</p>
+              <p className="set-path" title={folder.path} data-testid="download-folder-path"><FolderPath path={folder.path} /></p>
               <p className="micro">
                 {folder.exists
                   ? <span data-testid="download-folder-count">{folder.chapterCount} chapter{folder.chapterCount === 1 ? '' : 's'} in {folder.seriesCount} series</span>
@@ -85,6 +107,7 @@ export function LibraryPane() {
           </p>
         )}
       </Item>
+      <Backup />
       <LibraryCopies />
     </div>
   )

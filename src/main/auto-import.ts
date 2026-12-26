@@ -10,6 +10,8 @@ export interface AutoImportOptions {
   isInLibrary(path: string): boolean
   /** What lies in a subfolder: one series, or several when it is the folder of a site or a box of them. */
   scan(path: string): Promise<ScanResult | ScanResult[]>
+  /** Did the app make this chapter folder itself, for a work of a site? Such a work is in the library already. */
+  isOwnChapter?(path: string): Promise<boolean>
   /** Lower-cased subfolder names that were imported before. */
   known(): string[]
   saveKnown(names: string[]): void
@@ -36,6 +38,8 @@ export class AutoImporter {
   private again = false
   /** Folders with nothing but pictures so far: one chapter, or a series of which only the cover has been copied yet. */
   private readonly onlyPictures = new Map<string, string>()
+  /** Folders that hold only what the app downloaded itself, and what lay in them then. */
+  private readonly own = new Map<string, string>()
 
   constructor(private readonly options: AutoImportOptions) {}
 
@@ -113,7 +117,11 @@ export class AutoImporter {
           continue
         }
         try {
-          const works = [await this.options.scan(path)].flat().filter((scan) => scan.chapters.length)
+          const inside = (await fsp.readdir(path)).sort().join('|')
+          if (this.own.get(key) === inside) continue
+          const all = [await this.options.scan(path)].flat().filter((scan) => scan.chapters.length)
+          const works = await this.notOwn(all)
+          if (all.length && !works.length) this.own.set(key, inside)
           if (!works.length || await this.stillFilling(path, key, works[0])) continue // maybe still copying
           known.add(key)
           changed = true
@@ -130,6 +138,19 @@ export class AutoImporter {
         this.schedule()
       }
     }
+  }
+
+  /** Without the works whose every chapter the app downloaded itself: one folder can be for auto-import and for downloads. */
+  private async notOwn(works: ScanResult[]): Promise<ScanResult[]> {
+    const { isOwnChapter } = this.options
+    if (!isOwnChapter) return works
+    const others: ScanResult[] = []
+    for (const work of works) for (const { file, absolutePath, kind } of work.chapters) {
+      if (kind === 'images' && await isOwnChapter(absolutePath ?? join(work.rootPath, file))) continue
+      others.push(work)
+      break
+    }
+    return others
   }
 
   /** A folder that holds only pictures counts once two looks in a row found the same ones. */

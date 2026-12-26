@@ -13,6 +13,22 @@ const MOST = 500
 
 interface Stored { works: Reminder[] }
 
+/** The reminders in a file, and beside them what a later version noted there. Null when it is no such file. */
+function readStored(raw: unknown): { stored: Stored; carried: CarriedFields } | null {
+  const list = (raw as { works?: unknown } | null)?.works
+  if (!Array.isArray(list)) return null
+  const became = new Map<object, object>()
+  const works: Reminder[] = []
+  for (const entry of list.slice(0, MOST)) {
+    const reminder = readReminder(entry)
+    if (!reminder || works.some(({ id }) => id === reminder.id)) continue
+    works.push(reminder)
+    became.set(entry as object, reminder)
+  }
+  const stored = { works }
+  return { stored, carried: new CarriedFields(raw, stored, became, SHAPE) }
+}
+
 export class ReminderStore {
   readonly file: string
   private data: Stored | null = null
@@ -28,19 +44,9 @@ export class ReminderStore {
 
   private read(file: string): Stored | null {
     try {
-      const raw = JSON.parse(readTextWithRetry(file)) as Record<string, unknown> | null
-      if (!raw || typeof raw !== 'object' || !Array.isArray(raw.works)) return null
-      const became = new Map<object, object>()
-      const works: Reminder[] = []
-      for (const entry of raw.works.slice(0, MOST)) {
-        const reminder = readReminder(entry)
-        if (!reminder || works.some(({ id }) => id === reminder.id)) continue
-        works.push(reminder)
-        became.set(entry as object, reminder)
-      }
-      const stored = { works }
-      this.carried = new CarriedFields(raw, stored, became, SHAPE)
-      return stored
+      const read = readStored(JSON.parse(readTextWithRetry(file)))
+      if (read) this.carried = read.carried
+      return read && read.stored
     } catch (error) {
       if (!isMissingError(error)) console.error('The reminders could not be read from', file, error)
       return null
@@ -56,9 +62,21 @@ export class ReminderStore {
     return { works: [] }
   }
 
-  private save(works: Reminder[]): Reminder[] {
+  /** The bells of a backup: those of other works are added. */
+  bringIn(raw: unknown): void {
+    const read = readStored(raw)
+    const own = new Set(this.list().map(({ id }) => id))
+    const added = read?.stored.works.filter(({ id }) => !own.has(id)) ?? []
+    if (!read || !added.length) return
+    this.save([...this.list(), ...added].slice(0, MOST), read.carried)
+    // Read again: from now on what a later version noted about them stays too.
+    this.data = this.read(this.file) ?? this.data
+  }
+
+  private save(works: Reminder[], others?: CarriedFields): Reminder[] {
     const whole = structuredClone({ works })
     this.carried.putBack(whole)
+    others?.putBack(whole)
     writeTextDurablySync(this.file, JSON.stringify({ version: 1, ...whole }, null, 1))
     this.data = { works }
     return works

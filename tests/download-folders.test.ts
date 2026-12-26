@@ -19,6 +19,7 @@ import {
   workKey,
   type DownloadSeriesRef
 } from '../src/shared/download-folders'
+import { safeFolderName } from '../src/shared/folder-name'
 import { scanDownloadFolder } from '../src/main/download-scan'
 import { detectDownloadLayout } from '../src/main/download-watch'
 
@@ -140,6 +141,14 @@ describe('matching downloads to library series', () => {
     expect(matchDownloadSeries('Shingeki no Kyojin', shelf, {}, 'e:\\comics\\shingeki no kyojin')).toEqual({ kind: 'exact', seriesId: 'aot' })
     // An answer that was given counts more.
     expect(matchDownloadSeries('Shingeki no Kyojin', shelf, { shingekinokyojin: 'jojo' }, 'E:\\Comics\\Shingeki no Kyojin')).toEqual({ kind: 'mapped', seriesId: 'jojo' })
+  })
+
+  it('knows a long title by the folder it is saved in, whose name is cut', () => {
+    const title = 'I Was Reincarnated as the 7th Prince and Now I Can Take My Time Perfecting Magic at Last'
+    const shelf: DownloadSeriesRef[] = [title, 'I Was Reincarnated as the 7th Prince'].map((name, index) => ({ id: `s${index}`, title: name, rootPath: `D:\\Manga\\${index}` }))
+    expect(matchDownloadSeries(safeFolderName(title, ''), shelf)).toEqual({ kind: 'exact', seriesId: 's0' })
+    // Two whose names are the same up to there: nobody but the person can tell.
+    expect(matchDownloadSeries(safeFolderName(title, ''), [...shelf, { ...shelf[0], id: 's2', title: `${title}: Part 2` }])).toMatchObject({ kind: 'ambiguous' })
   })
 
   it('asks when several series could match', () => {

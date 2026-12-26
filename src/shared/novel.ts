@@ -1,5 +1,7 @@
 import type { SourceId } from './sources'
 import type { TranslatorId, KnownName } from './translate'
+import type { Chapter, Series } from './types'
+import { variantSourcePath } from './variants'
 
 /**
  * Novels: the text of a chapter as the reader shows it. Whatever it came from
@@ -78,9 +80,16 @@ export type NovelRef =
   | { from: 'file'; path: string; id: string }
   | { from: 'site'; sourceId: SourceId; url: string }
 
-/** One stable name for a chapter, used for its kept translation. */
+/** One stable name for a chapter, used for its kept translation. A book that lies elsewhere from now on takes that along (state/carry-arabic.ts). */
 export const novelRefKey = (ref: NovelRef): string =>
   ref.from === 'file' ? `file:${ref.path.replace(/\\/g, '/').toLowerCase()}#${ref.id}` : `site:${ref.sourceId}:${ref.url}`
+
+/** Where a chapter's text comes from: its site, or a book file. */
+export function novelRefOf(series: Pick<Series, 'rootPath' | 'web'>, chapter: Pick<Chapter, 'file' | 'absolutePath'>): NovelRef {
+  if (series.web) return { from: 'site', sourceId: series.web.sourceId, url: chapter.file }
+  const { name, id } = splitNovelFile(chapter.file) ?? { name: chapter.file, id: '1' }
+  return { from: 'file', path: variantSourcePath(series.rootPath, name, chapter.absolutePath), id }
+}
 
 /* ---------- translation ---------- */
 

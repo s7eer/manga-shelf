@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { downloadsBadge, newsBadge, upscaleBadge } from '../src/renderer/src/components/rail-badges'
+import { countByStatus, groupDownloads } from '../src/renderer/src/components/source-download-groups'
 import type { SourceDownloadJobState } from '../src/shared/sources'
 import type { UpscaleJobState } from '../src/shared/types'
 
@@ -26,6 +27,16 @@ describe('downloadsBadge', () => {
     const jobs = [download({ status: 'done', updatedAt: NOW - 60_000 })]
     expect(downloadsBadge(jobs, NOW)).toEqual({ text: '1 saved', tone: 'done' })
     expect(downloadsBadge(jobs, NOW + 61_000)).toBeNull()
+  })
+})
+
+describe('the list of downloads', () => {
+  it('counts the chapters of a work that have left it, too', () => {
+    // Eighty of 120 are saved; the list keeps the last thirty.
+    const done = Array.from({ length: 30 }, (_, index) => download({ id: `d${index}`, status: 'done', ...(index === 0 ? { more: 50 } : {}) }))
+    const jobs = [...done, ...Array.from({ length: 40 }, (_, index) => download({ id: `q${index}`, status: index ? 'queued' : 'running' }))]
+    expect(countByStatus(jobs)).toEqual({ queued: 39, running: 1, done: 80, error: 0 })
+    expect(groupDownloads(jobs).map((group) => group.counts)).toEqual([{ queued: 39, running: 1, done: 80, error: 0 }])
   })
 })
 

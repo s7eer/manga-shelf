@@ -1,0 +1,150 @@
+/** A translated chapter is found again although its file lies elsewhere and has another date: on another PC both are always so. */
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, describe, expect, it } from 'vitest'
+import { NovelTranslator } from '../src/main/novel/translate'
+import { Translator } from '../src/main/translate'
+import type { Engine, TextEngine } from '../src/main/translate-engine'
+import { stampOf, TranslationPlaces } from '../src/main/translation-places'
+import { WorkNames } from '../src/main/work-names'
+import { novelRefKey } from '../src/shared/novel'
+import { chapterSourceUrl } from '../src/shared/source-url'
+import { DEFAULT_TRANSLATE_PREFS } from '../src/shared/translate-prefs'
+import { emptyLibrary, type Chapter, type Library } from '../src/shared/types'
+
+const dirs: string[] = []
+const fresh = (): string => { const dir = mkdtempSync(join(tmpdir(), 'manga-places-')); dirs.push(dir); return dir }
+afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }) })
+
+const lines = (text: string) => ({ version: 1 as const, pageCount: 3, pages: { 1: [{ box: [0.1, 0.1, 0.3, 0.2] as [number, number, number, number], text }] } })
+const novel = (text: string) => ({ version: 1 as const, count: 2, paragraphs: { 1: text }, marks: {}, names: {} })
+
+/** The translators of one PC, with their folder. */
+function pc(directory = join(fresh(), 'translations')) {
+  mkdirSync(directory, { recursive: true })
+  const places = new TranslationPlaces(directory)
+  const pathOf = (url: string): string | null => (url.startsWith('manga://') ? decodeURIComponent(url.slice(url.indexOf('/', 8) + 1)) : null)
+  const engine = {} as Engine & TextEngine
+  const engines = { claude: engine, chatgpt: engine }
+  const choice = { get: () => null, set: () => {} }
+  const comics = new Translator({ directory, engines, choice, prefs: { get: () => DEFAULT_TRANSLATE_PREFS, set: () => {} }, fileStamp: async (url) => { const path = pathOf(url); return path ? stampOf(path) : '' }, places: places.forComics(pathOf) })
+  const novels = new NovelTranslator({ directory: join(directory, 'novels'), engines, names: new WorkNames(join(directory, 'names')), choice, notes: () => '', places: places.forNovels() })
+  return { directory, places, comics, novels }
+}
+/** A work as files, and as pictures in folders. */
+function manga(root: string): { cbz: string; pictures: string; book: string } {
+  mkdirSync(join(root, 'Berserk', 'Chapter 2'), { recursive: true })
+  writeFileSync(join(root, 'Berserk', 'Chapter 1.cbz'), 'the first chapter')
+  for (const page of [1, 2, 3]) writeFileSync(join(root, 'Berserk', 'Chapter 2', `${page}.jpg`), `page ${page}`)
+  writeFileSync(join(root, 'Berserk', 'Novel v01.epub'), 'a book')
+  return { cbz: join(root, 'Berserk', 'Chapter 1.cbz'), pictures: join(root, 'Berserk', 'Chapter 2'), book: join(root, 'Berserk', 'Novel v01.epub') }
+}
+const comic = (path: string, kind: 'zip' | 'images') => ({ sourceUrl: chapterSourceUrl('', '', kind, path), pageCount: 3 })
+const chapterOf = (path: string) => novelRefKey({ from: 'file', path, id: 'c4' })
+
+describe('a translated chapter', () => {
+  it('is found again wherever its file lies now, and whenever it was copied', async () => {
+    const root = fresh()
+    const old = manga(join(root, 'E'))
+    const { comics, novels, directory } = pc()
+    await comics.save(comic(old.cbz, 'zip'), lines('الأول'))
+    await comics.save(comic(old.pictures, 'images'), lines('الثاني'))
+    await novels.save(chapterOf(old.book), novel('رواية'))
+    cpSync(join(root, 'E'), join(root, 'D', 'Comics'), { recursive: true })
+    const now = manga(join(root, 'D', 'Comics'))
+    for (const path of Object.values(now)) utimesSync(path, 1000, 1000)
+    expect((await comics.load(comic(now.cbz, 'zip')))?.pages[1][0].text).toBe('الأول')
+    expect((await comics.load(comic(now.pictures, 'images')))?.pages[1][0].text).toBe('الثاني')
+    expect((await novels.load(chapterOf(now.book)))?.paragraphs[1]).toBe('رواية')
+    // From now on it is known by its new place, and nothing lies there twice.
+    expect((await comics.load(comic(now.cbz, 'zip')))?.pages[1]).toHaveLength(1)
+    expect([directory, join(directory, 'novels')].map((folder) => readdirSync(folder).filter((name) => /^[a-f0-9]{40}/.test(name)).length)).toEqual([2, 1])
+    // Somebody has both, and reads the first one again.
+    expect(await comics.load(comic(old.cbz, 'zip'))).not.toBeNull()
+  })
+
+  it('is not shown on another file of that name', async () => {
+    const root = fresh()
+    const { cbz } = manga(join(root, 'E'))
+    const { comics } = pc()
+    await comics.save(comic(cbz, 'zip'), lines('الأول'))
+    const better = manga(join(root, 'D'))
+    writeFileSync(better.cbz, 'the first chapter in a better scan')
+    expect(await comics.load(comic(better.cbz, 'zip'))).toBeNull()
+    expect(await comics.load({ ...comic(manga(join(root, 'C')).cbz, 'zip'), pageCount: 4 })).toBeNull()
+    // The same name in the folder of another work.
+    mkdirSync(join(root, 'D', 'Naruto'))
+    writeFileSync(join(root, 'D', 'Naruto', 'Chapter 1.cbz'), 'the first chapter')
+    expect(await comics.load(comic(join(root, 'D', 'Naruto', 'Chapter 1.cbz'), 'zip'))).toBeNull()
+  })
+
+  it('does not come back when it is to be made again', async () => {
+    const root = fresh()
+    const old = manga(join(root, 'E'))
+    const { comics } = pc()
+    await comics.save(comic(old.cbz, 'zip'), lines('الأول'))
+    const now = manga(join(root, 'D'))
+    await comics.load(comic(now.cbz, 'zip'))
+    await comics.forget(comic(now.cbz, 'zip'))
+    expect(await comics.load(comic(now.cbz, 'zip'))).toBeNull()
+  })
+
+  it('of a site is known by its address alone', async () => {
+    const { comics, directory } = pc()
+    expect(readdirSync(directory).filter((name) => name === 'places.json')).toEqual([])
+  })
+})
+
+describe('for a backup', () => {
+  const library = (root: string): Library => {
+    const chapter = (number: number, extra: Partial<Chapter>): Chapter => ({ key: String(number), number, label: `Chapter ${number}`, file: '', variants: [], ...extra })
+    return { ...emptyLibrary(), series: [{
+      id: 'b', title: 'Berserk', rootPath: join(root, 'Berserk'), volumeMap: null, spreadOffset: false, readingDirection: 'rtl', addedAt: 1,
+      chapters: [chapter(1, { file: 'Chapter 1.cbz', kind: 'zip', pageCount: 3 }), chapter(2, { file: 'Chapter 2', kind: 'images', pageCount: 3, absolutePath: join(root, 'Berserk', 'Chapter 2') }), chapter(3, { file: 'Novel v01.epub#c4', kind: 'text' }), chapter(4, { file: 'gone.cbz', kind: 'zip', pageCount: 3 })]
+    }] }
+  }
+
+  it('also those are noted that were translated before anybody noted where', async () => {
+    const root = fresh()
+    const old = manga(root)
+    const one = pc()
+    await one.comics.save(comic(old.cbz, 'zip'), lines('الأول'))
+    await one.comics.save(comic(old.pictures, 'images'), lines('الثاني'))
+    await one.novels.save(chapterOf(old.book), novel('رواية'))
+    // As 1.9.5 left it.
+    rmSync(join(one.directory, 'places.json'))
+    const noted = await pc(one.directory).places.forBackup(library(root))
+    expect(JSON.parse(noted!).comics).toHaveLength(2)
+    expect(JSON.parse(noted!).novels).toHaveLength(1)
+
+    // On the other PC only the files and this list arrive.
+    const elsewhere = manga(join(fresh(), 'Anything'))
+    const two = pc()
+    cpSync(one.directory, two.directory, { recursive: true })
+    await two.places.bringIn(JSON.parse(noted!))
+    expect((await two.comics.load(comic(elsewhere.pictures, 'images')))?.pages[1][0].text).toBe('الثاني')
+    expect((await two.novels.load(chapterOf(elsewhere.book)))?.paragraphs[1]).toBe('رواية')
+    // What has not been opened there yet is in the next backup all the same.
+    expect(JSON.parse((await two.places.forBackup(emptyLibrary()))!).comics).toHaveLength(2)
+  })
+
+  it('nothing is noted when there is nothing', async () => {
+    const { places, directory } = pc()
+    expect(await places.forBackup(library(fresh()))).toBeNull()
+    renameSync(directory, `${directory}-away`)
+    expect(await places.forBackup(library(fresh()))).toBeNull()
+  })
+
+  it('and only names of translations are believed', async () => {
+    const root = fresh()
+    const { cbz } = manga(root)
+    const { places, comics, directory } = pc()
+    const outside = join(directory, '..', 'secret.json')
+    writeFileSync(outside, JSON.stringify(lines('سر')))
+    await places.bringIn({ version: 1, comics: [{ at: 'berserk/chapter 1.cbz', pages: 3, bytes: 17, file: '../secret.json' }, { at: 5 }, null], novels: 'x' })
+    await places.bringIn('nonsense')
+    expect(await comics.load(comic(cbz, 'zip'))).toBeNull()
+    expect(readFileSync(outside, 'utf8')).toContain('سر')
+  })
+})

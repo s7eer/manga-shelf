@@ -3,6 +3,7 @@ import { useLibrary, hasBackend } from './state/library'
 import { useWebShelfUpdates } from './state/follow-checks'
 import { useSavedDownloads } from './state/saved-downloads'
 import { useReminderChecks } from './state/reminders'
+import { useWeeklyBackup } from './state/backup'
 import { useEarlierQuestion } from './library/chapter-marks'
 import { useKinds } from './library/useKinds'
 import { isReading, useNav } from './state/nav'
@@ -10,6 +11,7 @@ import { clearMotion, DOOR, play, prefersReducedMotion, scrollBehavior } from '.
 import { LibraryView } from './views/LibraryView'
 import { CalendarView, fetchViews, NovelView, ReaderView, SeriesView, SettingsView, SourceMangaView, SourceReaderView, SourcesView } from './views/later'
 import { AddDialog, OnlineReviewDialog, AniListPickerDialog } from './components/Dialogs'
+import { BringBackDialog } from './components/BringBackDialog'
 import { DownloadMatchDialog } from './components/DownloadMatchDialog'
 import { Rail } from './components/Rail'
 import { Notices } from './components/Notices'
@@ -41,6 +43,7 @@ export function App() {
   useWebShelfUpdates()
   useSavedDownloads()
   useReminderChecks()
+  useWeeklyBackup()
   useKinds()
   useEarlierQuestion()
   const [adding, setAdding] = useState(false)
@@ -124,14 +127,17 @@ export function App() {
   let view: React.ReactNode = null
   if (recovery) {
     return (
-      <RecoveryScreen
-        recovery={recovery}
-        onOpenFolder={openLibraryFolder}
-        onStartEmpty={startEmptyLibrary}
-        onUseBackup={useRecoveryBackup}
-        onKeepEmpty={keepEmptyLibrary}
-        onCheckAgain={retryLoad}
-      />
+      <>
+        <RecoveryScreen
+          recovery={recovery}
+          onOpenFolder={openLibraryFolder}
+          onStartEmpty={startEmptyLibrary}
+          onUseBackup={useRecoveryBackup}
+          onKeepEmpty={keepEmptyLibrary}
+          onCheckAgain={retryLoad}
+        />
+        <BringBackDialog />
+      </>
     )
   }
   if (loadError) {
@@ -155,7 +161,7 @@ export function App() {
   else if (route.name === 'settings') view = (
     <SettingsView section={route.section ?? 'translation'} updates={updates} onSection={(section) => { replace({ name: 'settings', section }); window.scrollTo(0, 0) }} />
   )
-  else if (route.name === 'source-manga') view = <SourceMangaView sourceId={route.sourceId} url={route.url} />
+  else if (route.name === 'source-manga') view = <SourceMangaView key={route.url} sourceId={route.sourceId} url={route.url} others={route.others} />
   else if (route.name === 'source-reader') view = (
     // Another site, or another work: nothing of the last one stays, neither the page nor the strip.
     <SourceReaderView key={`${route.sourceId} ${route.mangaUrl}`}
@@ -166,7 +172,9 @@ export function App() {
   else if (route.name === 'novel') view = <NovelView key={entry.id} route={route} fullscreen={fullscreen} setFullscreen={setFullscreen} />
   else view = <ReaderView key={entry.id} route={route} fullscreen={fullscreen} setFullscreen={setFullscreen} />
 
-  const backLabel = route.name === 'source-manga' ? 'Sites' : 'Library'
+  /** Where the back button leads: a work of a site is also opened from the library, the calendar, or another site's page of it. */
+  const before = stack[stack.length - 2]?.route.name
+  const backLabel = before === 'sources' ? 'Sites' : before === 'calendar' ? 'Calendar' : before === 'library' || before === 'shelf' ? 'Library' : 'Back'
   const inSources = route.name === 'sources' || route.name === 'source-manga' || route.name === 'source-reader'
   /** The Sites section: back to the sources list when it is already open underneath, otherwise open it. */
   const openBrowse = () => {
@@ -240,6 +248,7 @@ export function App() {
       <OnlineReviewDialog seriesId={reviewSeriesId} open={!!reviewSeriesId} onClose={() => setReviewSeriesId(null)} />
       <AniListPickerDialog seriesId={aniListSeriesId} open={!!aniListSeriesId} onClose={() => setAniListSeriesId(null)} />
       <DownloadMatchDialog request={downloadMatch} onChoose={resolveDownloadMatch} />
+      <BringBackDialog />
       <Notices />
     </div>
   )

@@ -65,6 +65,7 @@
 .novel-trouble { font: 400 var(--t-body)/1.5 var(--font); color: var(--text); }
 .novel-chapter .novel-trouble p { margin: 0; font: 600 var(--t-name)/1.35 var(--font); }
 .novel-chapter .novel-trouble .source-state-text { font: 400 var(--t-plate)/1.5 var(--font); }
+.novel-chapter .novel-trouble .micro { font: 400 var(--t-note)/1.4 var(--font); color: var(--muted); }
 
 /* ---------- Lit letters ---------- */
 ::highlight(novel-found) { background-color: var(--dim); color: var(--on-red); }

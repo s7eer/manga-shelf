@@ -1,7 +1,7 @@
-import { orderChapters, orderOf, unlocked, type OrderedChapter, type OrderOptions } from './chapter-order'
+import { orderChapters, orderOf, seasonOf, unlocked, wordsOf, type OrderedChapter, type OrderOptions } from './chapter-order'
 import { isEditionName } from './editions'
 import { believable } from './last-read'
-import type { SourceChapter, SourceId, SourceMangaDetails } from './sources'
+import type { SavedChapter, SavedWorkChapter, SourceChapter, SourceId, SourceMangaDetails } from './sources'
 import { strayNumbers } from './stray-numbers'
 import type { Chapter, Progress, Series } from './types'
 
@@ -14,6 +14,8 @@ export interface WebOrigin {
   sourceId: SourceId
   /** The work's page on its site. */
   url: string
+  /** What its site calls it, where that is not the title here: "S2" in it says that the site counts this season alone. */
+  title?: string
   /** The site's cover image, used where a volume has no cover of its own. */
   thumbnail: string | null
   /** On the shelf. False = only read so far: it shows under "Recently read". */
@@ -24,6 +26,8 @@ export interface WebOrigin {
   completed?: boolean
   /** When it was taken off Home (ms). Its place, marks and bookmarks stay, and it is there again once it is read on. */
   offHomeAt?: number
+  /** Where it was read before it moved here (see move-work.ts), for the way back. `shown`: a chapter that somebody showed then, and its address there. */
+  before?: { sourceId: SourceId; url: string; at: number; shown?: { key: string; url: string } }
   /** The library learned of it by the notes in its folders (SavedWork): it has the chapters on disk, and never saw the site's list. */
   partial?: true
 }
@@ -65,7 +69,8 @@ const keepKnown = (chapter: Chapter, known: Chapter | undefined): Chapter => (!k
   ...(known.pageCount ? { pageCount: known.pageCount } : {}),
   ...(known.widePages ? { widePages: known.widePages } : {}),
   // Saved on disk: the same address, so the same pages.
-  ...(known.absolutePath && known.file === chapter.file ? { absolutePath: known.absolutePath, kind: known.kind } : {})
+  ...(known.absolutePath && known.file === chapter.file ? { absolutePath: known.absolutePath, kind: known.kind } : {}),
+  ...(known.kept && known.file === chapter.file ? { kept: true as const } : {})
 })
 
 /** A site that suddenly has more new chapters than old ones had shown only a part of its list. */
@@ -79,10 +84,27 @@ export interface MergeOptions {
   held?: ReadonlySet<string>
   /** Keys of the chapters that were read. */
   read?: ReadonlySet<string>
+  /** Chapters that wait for their site to bring them (Series.away). */
+  waiting?: readonly Chapter[]
+}
+
+/**
+ * The keys that chapters of a list have already. One that waited is known again by its number, or by its name when it has
+ * none, and until then nobody else gets its key. Where the list has that number twice, only the key can tell.
+ */
+function keysFor(old: readonly Chapter[], fresh: readonly SourceChapter[], waiting: readonly Chapter[]): Pick<OrderOptions, 'known' | 'reserved'> {
+  const known = new Map(old.map((chapter) => [chapter.file, chapter.key]))
+  const reserved: string[] = []
+  for (const { key, number, label } of waiting) {
+    const same = fresh.filter((chapter) => (Number.isNaN(number) ? chapter.number === null && wordsOf(chapter.title) === wordsOf(label) : chapter.number === number))
+    if (!same.length) reserved.push(key)
+    else if (same.length === 1 && !known.has(same[0].url)) known.set(same[0].url, key)
+  }
+  return { known, reserved }
 }
 
 /** Chapters of the library that the site's list lacks and that stay all the same. */
-function chaptersThatStay(old: Chapter[], listed: ReadonlySet<string>, oneLanguage: boolean, { held, read }: MergeOptions): Chapter[] {
+function chaptersThatStay(old: readonly Chapter[], listed: ReadonlySet<string>, oneLanguage: boolean, { held, read }: MergeOptions): Chapter[] {
   let goesOn = false
   return old.filter((chapter) => {
     if (listed.has(chapter.key)) return (goesOn = false)
@@ -90,12 +112,12 @@ function chaptersThatStay(old: Chapter[], listed: ReadonlySet<string>, oneLangua
     // there stays, and the way on from it, until the chosen language takes over.
     if (oneLanguage && (held?.has(chapter.key) || read?.has(chapter.key))) goesOn = true
     // Taken down by the site: on disk it can still be read, and nobody loses their place.
-    return goesOn || !!chapter.absolutePath || held?.has(chapter.key) === true
+    return goesOn || !!chapter.absolutePath || chapter.kept === true || held?.has(chapter.key) === true
   })
 }
 
 /** Puts chapters back where they stood: after the chapter they followed, but behind lower numbers that came since. */
-function putBack(chapters: Chapter[], old: Chapter[], staying: Chapter[]): Chapter[] {
+export function putBack(chapters: Chapter[], old: Chapter[], staying: Chapter[]): Chapter[] {
   if (!staying.length) return chapters
   const stays = new Set(staying)
   const listed = new Set(chapters.map((chapter) => chapter.key))
@@ -128,10 +150,10 @@ function putBack(chapters: Chapter[], old: Chapter[], staying: Chapter[]): Chapt
  * trouble, not news: the old one stays. A locked chapter comes on the day it opens.
  */
 export function mergeWebChapters(old: Chapter[], fresh: SourceChapter[], options: MergeOptions = {}): { chapters: Chapter[]; added: string[] } {
+  const open = unlocked(fresh)
   // Up to 1.9.5 a chapter with two translations stood there twice under one address: the key that holds the place, or was read, is the one that stays.
   const worth = ({ key }: Chapter): number => (options.held?.has(key) ? 2 : options.read?.has(key) ? 1 : 0)
-  const known = new Map([...old].sort((a, b) => worth(a) - worth(b)).map((chapter) => [chapter.file, chapter.key]))
-  const next = webChapters(unlocked(fresh), { novel: options.novel, known })
+  const next = webChapters(open, { novel: options.novel, ...keysFor([...old].sort((a, b) => worth(a) - worth(b)), open, options.waiting ?? []) })
   // A site with many languages is read in one of them now: its list is shorter for a good reason.
   const oneLanguage = fresh.some((chapter) => chapter.language)
   const listed = next.length + fresh.filter((chapter) => chapter.locked).length
@@ -146,6 +168,89 @@ export function mergeWebChapters(old: Chapter[], fresh: SourceChapter[], options
   const last = counted < 0 ? lastKnown(() => true) : counted
   const added = old.length && !options.partial ? chapters.slice(last + 1).flatMap((chapter) => (before.has(chapter.key) ? [] : [chapter.key])) : []
   return { chapters, added: added.length > TOO_MANY && added.length > old.length ? [] : added }
+}
+
+/** Chapters that waited (see move-work.ts) and that the site lists again: they wait no longer. */
+export function withoutReturned(series: Series): Series {
+  if (!series.away) return series
+  const here = new Set(series.chapters.map((chapter) => chapter.key))
+  const { away, ...rest } = series
+  const left = away.filter((chapter) => !here.has(chapter.key))
+  return left.length === away.length ? series : left.length ? { ...rest, away: left } : rest
+}
+
+/** A site has another address now: a work that is read there, or was before it went to another one, is found at the new one. */
+export function atNewAddress(series: Series, sourceId: string, move: (url: string) => string): Series {
+  const { web } = series
+  if (!web) return series
+  const { before } = web
+  const former = before?.sourceId === sourceId ? { before: { ...before, url: move(before.url), ...(before.shown ? { shown: { ...before.shown, url: move(before.shown.url) } } : {}) } } : null
+  if (web.sourceId !== sourceId) return former ? { ...series, web: { ...web, ...former } } : series
+  return { ...series, rootPath: move(series.rootPath), web: { ...web, ...former, url: move(web.url) }, chapters: series.chapters.map((chapter) => ({ ...chapter, file: move(chapter.file) })) }
+}
+
+/**
+ * The chapters of a work together with those that are saved here and not among them: its site took them down while their
+ * drive was away, or the library is an older copy. Each stands where the site had it, under the key its marks go by. One that
+ * is there under another address was uploaded anew, and the saved one does not stand beside it.
+ */
+export function withSavedChapters(chapters: Chapter[], saved: readonly SavedWorkChapter[], novel = false): Chapter[] {
+  const files = new Set(chapters.map((chapter) => chapter.file))
+  const nameOf = (number: number | null, words: string): string => (number === null ? wordsOf(words) : `${seasonOf(words) ?? ''}|${number}`)
+  const there = new Set(chapters.map(({ number, label }) => nameOf(Number.isFinite(number) ? number : null, label)))
+  const missing = saved.filter((chapter) => !files.has(chapter.url) && !there.has(nameOf(chapter.number, chapter.title)))
+    .sort((a, b) => a.place - b.place)
+  if (!missing.length) return chapters
+  // By its number first; the order of all of them then finds the right season.
+  const all = siteChapters({ chapters }).reverse()
+  for (const chapter of missing) {
+    let at = all.length
+    while (at > 0 && !((all[at - 1].number ?? Number.POSITIVE_INFINITY) <= chapter.place)) at--
+    // Behind the extras that stand there already.
+    while (at > 0 && at < all.length && all[at].number === null) at++
+    all.splice(at, 0, chapter)
+  }
+  const folders = new Map(missing.map((chapter) => [chapter.url, chapter.folder]))
+  const result = [...chapters]
+  let before: string | null = null
+  for (const entry of orderChapters(all, { novel, known: new Map(chapters.map((chapter) => [chapter.file, chapter.key])) })) {
+    const { url, number } = entry.chapter
+    const folder = folders.get(url)
+    if (folder) {
+      const at = result.findIndex((chapter) => chapter.file === before) + 1
+      result.splice(at, 0, { key: entry.key, number: number ?? Number.NaN, label: labelOf(entry, novel), file: url, absolutePath: folder, kind: 'images', variants: [] })
+    }
+    before = url
+  }
+  return result
+}
+
+/**
+ * A work's chapters in step with the list of what is saved. One whose folder was deleted is read from its site again. One
+ * whose drive is only away keeps its place: a site that took it down meanwhile would otherwise take it out of the library.
+ */
+export function inStepWithDisk(chapters: Chapter[], known: readonly Pick<SavedChapter, 'chapterUrl'>[]): Chapter[] {
+  const saved = new Set(known.map((entry) => entry.chapterUrl))
+  if (!chapters.some((chapter) => chapter.absolutePath && !saved.has(chapter.file))) return chapters
+  return chapters.map((chapter) => {
+    if (!chapter.absolutePath || saved.has(chapter.file)) return chapter
+    const { absolutePath: _path, kind: _kind, ...rest } = chapter
+    return rest
+  })
+}
+
+/** A site's list (the newest first) with the chapters it does not have any more and that can be read here, each above the one it followed. */
+export function withUnlisted(listed: SourceChapter[], series: Pick<Series, 'chapters'>, here: ReadonlySet<string>): SourceChapter[] {
+  const known = new Set(listed.map((chapter) => chapter.url))
+  if (!series.chapters.some((chapter) => here.has(chapter.file) && !known.has(chapter.file))) return listed
+  const result = [...listed]
+  let before = result.length
+  for (const chapter of siteChapters(series).reverse()) {
+    const at = result.findIndex((entry) => entry.url === chapter.url)
+    if (at >= 0) before = at
+    else if (here.has(chapter.url)) result.splice(before, 0, chapter)
+  }
+  return result
 }
 
 /** The library's chapters the way the site lists them (the newest first), for when it cannot be asked. */

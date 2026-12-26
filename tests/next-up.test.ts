@@ -72,6 +72,17 @@ describe('what comes next in a work', () => {
     expect(next(at('gone', 3), ['1'])).toEqual(['next', '2', 1])
   })
 
+  it('goes on after a chapter that the new site of a work does not have, by its number', () => {
+    // An address says nothing of a chapter's place: "01J76" is no number.
+    const there = (key: string, number = Number(key)) => chapter(key, { number, file: `https://site.test/chapters/01J76-${100 - number}/` })
+    const after = (left: Chapter[], gone: Chapter, read: string[] = []) => { const up = nextUp({ chapters: left, away: [gone] }, at(gone.key, 3), new Set(read)); return up && [up.step, up.chapter.key] }
+    expect(after(['1', '2', '3'].map((key) => there(key)), there('2.5'))).toEqual(['next', '3'])
+    expect(after(['1', '2', '3'].map((key) => there(key)), there('7'), ['1', '2', '3'])).toEqual(['done', '3'])
+    // Counted anew in every season, or an extra without a number: then what was read last says where.
+    expect(after([there('1'), there('2'), there('1~2', 1), there('2~2', 2)], there('1.5'), ['1', '2'])).toEqual(['next', '1~2'])
+    expect(after(['1', '2', '3'].map((key) => there(key)), there('extra', Number.NaN), ['1'])).toEqual(['next', '2'])
+  })
+
   it('goes on after a chapter whose file is gone', () => {
     // Read and deleted to make room, also together with everything before it.
     const gone = (key: string) => chapter(key, { file: `Chapter ${key}.cbz` })

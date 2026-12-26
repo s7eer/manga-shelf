@@ -1,6 +1,4 @@
-import { novelRefKey, splitNovelFile, type NovelRef } from '../../../shared/novel'
-import type { Chapter, Series } from '../../../shared/types'
-import { variantSourcePath } from '../../../shared/variants'
+import { novelRefKey, type NovelRef } from '../../../shared/novel'
 import { layOut, type Laid } from './laid'
 
 /** The texts of the chapters around the one being read, asked for once and kept for a while. */
@@ -12,13 +10,6 @@ interface Known {
 
 const KEPT = 8
 const texts = new Map<string, Known>()
-
-/** Where a chapter's text comes from: its site, or a book file. */
-export function novelRefOf(series: Pick<Series, 'rootPath' | 'web'>, chapter: Pick<Chapter, 'file' | 'absolutePath'>): NovelRef {
-  if (series.web) return { from: 'site', sourceId: series.web.sourceId, url: chapter.file }
-  const { name, id } = splitNovelFile(chapter.file) ?? { name: chapter.file, id: '1' }
-  return { from: 'file', path: variantSourcePath(series.rootPath, name, chapter.absolutePath), id }
-}
 
 export function readChapter(ref: NovelRef, name: string): Promise<Laid> {
   const key = novelRefKey(ref)

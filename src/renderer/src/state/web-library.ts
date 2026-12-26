@@ -60,11 +60,15 @@ export function libraryChapter(series: Series | undefined, chapter: SourceChapte
 
 /** Fetch a web series' chapter list again. Quiet: a site that is down changes nothing. */
 export function useWebRefresh(): (series: Series, force?: boolean) => Promise<number | null> {
-  const { saveWebWork } = useLibrary()
-  return useCallback(async (series, force = false) => {
-    if (!series.web || !hasBackend()) return null
-    if (!force && Date.now() - series.web.checkedAt < STALE_ON_OPEN_MS) return 0
-    const result = await window.mangaShelf.sourceManga(series.web.sourceId, series.web.url).catch(() => null)
+  const { library, saveWebWork } = useLibrary()
+  const latest = useRef(library)
+  latest.current = library
+  return useCallback(async ({ web }, force = false) => {
+    if (!web || !hasBackend()) return null
+    if (!force && Date.now() - web.checkedAt < STALE_ON_OPEN_MS) return 0
+    const result = await window.mangaShelf.sourceManga(web.sourceId, web.url).catch(() => null)
+    // A slow site can answer after the work was removed, or went to another site: it would be there a second time.
+    if (!latest.current.series.some((series) => series.web?.url === web.url)) return null
     return result?.ok ? saveWebWork(result.value).added : null
   }, [saveWebWork])
 }

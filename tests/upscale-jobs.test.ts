@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync
 import { promises as fsp } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   UpscaleJobManager,
   checkFreeSpace,
@@ -201,6 +201,22 @@ describe('UpscaleJobManager', () => {
       now: () => 1000,
       ...extra
     })
+
+  it('takes a drive as its output folder, although Windows refuses to make a drive', async () => {
+    mkdirSync(outputRoot)
+    const { mkdir } = fsp
+    // What Windows answers for "E:\\", though the drive is there.
+    vi.spyOn(fsp, 'mkdir').mockImplementation(async (path, ...rest) => { if (String(path) === outputRoot) throw Object.assign(new Error('EPERM'), { code: 'EPERM' }); return mkdir(path, ...rest) })
+    try {
+      const manager = makeManager(fakeEngine())
+      manager.startProcessing()
+      await manager.start('series-1', '1')
+      await manager.whenIdle()
+      expect(manager.list().map((job) => job.status)).toEqual(['done'])
+    } finally {
+      vi.restoreAllMocks()
+    }
+  })
 
   it('queues a chapter, writes the edition and persists the finished job', async () => {
     const manager = makeManager(fakeEngine())

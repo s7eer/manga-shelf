@@ -138,7 +138,7 @@ describe('a work on the other sites', () => {
   /** Works by site; a search finds what has the words in its title, as the sites themselves do. */
   const look = async (work: WantedWork, sites: Record<string, SourceMangaSummary[] | null>, chapters: Record<string, number> = {}): Promise<Elsewhere & { asked: string[] }> => {
     const asked: string[] = []
-    let last: Elsewhere = { places: [], silent: [] }
+    let last: Elsewhere = { places: [], alike: [], silent: [] }
     await findElsewhere(Object.keys(sites).map((id) => info(id as SourceId)), work, async (id, query) => {
       asked.push(`${id}: ${query}`)
       const items = sites[id]
@@ -157,10 +157,10 @@ describe('a work on the other sites', () => {
     expect(at(await look(wanted('One Piece', { novel: true }), sites))).toEqual(['b'])
   })
   it('is taken where it has chapters, on a site that has it twice', async () => {
-    let last: Elsewhere = { places: [], silent: [] }
+    let last: Elsewhere = { places: [], alike: [], silent: [] }
     await findElsewhere([info('custom:a.com')], wanted('Omniscient Reader', { names: ["Omniscient Reader's Viewpoint"] }), async () => ({ items: twice }),
-      async (_id, url) => ({ chapters: url.endsWith('full') ? [{ url: `${url}/1`, title: '1', number: 1, dateText: null }] : [] }) as unknown as SourceMangaDetails, (found) => { last = found })
-    expect(last.places.map((place) => place.url)).toEqual(['https://a/full'])
+      async (_id, url) => ({ url, chapters: url.endsWith('full') ? [{ url: `${url}/1`, title: '1', number: 1, dateText: null }] : [] }) as unknown as SourceMangaDetails, (found) => { last = found })
+    expect(last.places.map((place) => place.work.url)).toEqual(['https://a/full'])
   })
   it('a chapter that is there comes before a longer list without it, and silent sites are named', async () => {
     expect(found.places.map((place) => [place.source.id, place.same?.number])).toEqual([['b', 8], ['a', undefined]])
@@ -168,7 +168,7 @@ describe('a work on the other sites', () => {
   })
   it('in the language it is read in comes first among those that have the chapter', async () => {
     const sites = [['english', 'en', 40], ['arabic', 'ar', 20], ['short', 'ar', 5], ['many', 'multi', 9]] as const
-    let last: Elsewhere = { places: [], silent: [] }
+    let last: Elsewhere = { places: [], alike: [], silent: [] }
     await findElsewhere(sites.map(([id, language]) => ({ ...info(`custom:${id}`), language })), wanted('Berserk', { chapter: 8, language: 'ar' }), async (id) => ({ items: [item(id, 'Berserk', { url: `https://${id}` })] }), async (id) => {
       const [, language, count] = sites.find(([name]) => id === `custom:${name}`)!
       return { chapters: Array.from({ length: count }, (_, index) => ({ url: `${id}/${index + 1}`, title: '', number: index + 1, dateText: null, ...(language === 'multi' ? { language: 'fr' } : {}) })) } as unknown as SourceMangaDetails

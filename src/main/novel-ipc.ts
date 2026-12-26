@@ -18,6 +18,7 @@ export interface NovelParts {
   cancel(): void
   loadTranslation(key: string): Promise<NovelTranslation | null>
   saveTranslation(key: string, value: unknown): Promise<void>
+  carryTranslations(moved: [from: string, to: string, copy: boolean][]): Promise<void>
   /** The names book of a work: read it, and correct a name (null takes it out). */
   names(work: unknown): Promise<KnownName[]>
   setName(work: unknown, name: unknown, arabic: unknown): Promise<KnownName[]>
@@ -57,6 +58,10 @@ export function registerNovelIpc(ipcMain: IpcMain, parts: () => NovelParts): voi
   ipcMain.handle('novel:translation-load', (_event, key: unknown) => (isText(key) ? parts().loadTranslation(key) : null))
   ipcMain.handle('novel:translation-save', async (_event, key: unknown, value: unknown) => {
     if (isText(key)) await parts().saveTranslation(key, value)
+  })
+  ipcMain.handle('novel:translations-carry', async (_event, raw: unknown) => {
+    const moved = (Array.isArray(raw) ? raw : []).flatMap((entry: unknown): [string, string, boolean][] => (Array.isArray(entry) && isText(entry[0]) && isText(entry[1]) ? [[entry[0], entry[1], entry[2] === true]] : []))
+    await parts().carryTranslations(moved)
   })
   ipcMain.handle('novel:names', (_event, work: unknown) => parts().names(work))
   ipcMain.handle('novel:name-set', (_event, work: unknown, name: unknown, arabic: unknown) => parts().setName(work, name, arabic))

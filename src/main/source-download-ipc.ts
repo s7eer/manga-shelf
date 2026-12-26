@@ -39,7 +39,7 @@ export function registerDownloadIpc(ipcMain: IpcMain, parts: {
   const idsOf = (raw: unknown): string[] => (Array.isArray(raw) ? raw : []).filter((id): id is string => typeof id === 'string')
   ipcMain.handle('source:download-cancel', (_event, ids: unknown) => downloads().cancel(idsOf(ids)))
   ipcMain.handle('source:download-retry', (_event, ids: unknown) => downloads().retry(idsOf(ids)))
-  ipcMain.handle('source:saved-chapters', (_event, workUrl: unknown) => saved().list(typeof workUrl === 'string' ? workUrl : undefined))
+  ipcMain.handle('source:saved-chapters', (_event, workUrl: unknown) => (typeof workUrl === 'string' ? saved().list(workUrl) : saved().known()))
   ipcMain.handle('source:saved-work', (_event, workUrl: unknown) => (typeof workUrl === 'string' ? workFromNotes(saved(), workUrl) : null))
   ipcMain.handle('sources:newest', (_event, id: unknown) => parts.newest(typeof id === 'string' ? id : ''))
 }

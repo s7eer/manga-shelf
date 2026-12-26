@@ -709,7 +709,8 @@ try {
   ok(await page.locator('.novel-sections .chapter-row.is-read').count() === 2, 'the button beside a chapter does the same')
   await page.click('#read')
   await page.waitForSelector('.novel-trouble')
-  ok(await barTitle() === 'الفصل 3' && await page.locator('.novel-trouble button').count() === 2, `a site that cannot be reached says so (${(await page.textContent('.novel-trouble p')).trim()})`)
+  ok(await barTitle() === 'الفصل 3' && (await page.locator('.novel-trouble button').allTextContents()).join() === 'Try again,Next chapter,Find chapter 3 on another site',
+    `a site that cannot be reached says so (${(await page.textContent('.novel-trouble p')).trim()}), and where else the chapter may be can be asked`)
 
   /* ---------- a site that is slow, or does not answer ---------- */
   /** Answers in place of the site, by chapter: `fail`, or after `delay` ms. They change at any time. */

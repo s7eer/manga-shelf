@@ -3,7 +3,7 @@
 The library is one file, `library.json`, in the app's data folder. It is replaced in one step and read
 back after every save (`src/main/fs-safe.ts`), so a crash or a full drive leaves the old one in place.
 Everything below is for the other cases: a mistake that is noticed late, another version of the app, a
-drive that is not there, a site that means no good.
+drive that is not there, a site that means no good. For a new PC there is the backup: [backup.md](backup.md).
 
 ## The copies
 
@@ -12,7 +12,7 @@ drive that is not there, a site that means no good.
 | `library.json.bak`, `.bak2`, `.bak3` | The last states. They move on at most every ten minutes, and before a work is removed (once for several in a row, or the state from before the first would be pushed out). | 3 |
 | `library.day-2026-12-24.json` | As it was before the first change of that day. Days that lie ahead (a wrong clock) count as the oldest. | 14 days, 100 MB in all |
 | `library.before-1.10.0.json` | As it was before that version opened it for the first time. | 3 |
-| `library.replaced-20261224-034920.json` | As it was when the person went back to an older copy. | As long as the day copies of its time, 40 at most; the last 3 always |
+| `library.replaced-20261224-034920.json` | As it was when the person went back to an older copy, or restored a backup. | As long as the day copies of its time, 40 at most; the last 3 always |
 | `library.json.corrupt-1798082414711` | A file that could not be read. Listed once a later version can read it. | 5 |
 
 - A library that was cut off or lost is replaced by the newest copy that can be read, in the order of the table. What
@@ -96,6 +96,12 @@ A time that lies ahead says nothing: such a work comes behind the others until i
   (`src/shared/away-chapters.ts`) until its file or its number returns: folders are copied back file by file. A work that
   was not found takes its list over once all its files are there, or when no new one has come for 8 seconds.
 
+## A work that goes to another site
+
+- Versions up to 1.9.6 do not know `series.web.before`, `series.web.title` and `chapter.kept`. They keep them and show the work as it is.
+- The library and `saved-chapters.json` are two files. The library is right: `SavedChapters.agree` brings the other one in line at every start.
+- Whatever writes into the library after waiting for a site looks first whether the work is still there under that address.
+
 ## Sites
 
 - Every request for a site, and every page the hidden browser opens, goes through one check of the real address
@@ -111,7 +117,7 @@ A time that lies ahead says nothing: such a work comes behind the others until i
 
 ## Tests
 
-`tests/library-safety.test.ts`, `library-store.test.ts`, `cover-store.test.ts`, `away-chapters.test.ts`, `drives.test.ts`, `folder-lookout.test.ts`, `address-guard.test.ts`,
+`tests/library-safety.test.ts`, `library-store.test.ts`, `move-work.test.ts`, `moved-saved.test.ts`, `cover-store.test.ts`, `away-chapters.test.ts`, `drives.test.ts`, `folder-lookout.test.ts`, `address-guard.test.ts`,
 `broken-pages.test.ts`, `upscale-safety.test.ts`, `kept-file.test.ts`, `power-cut.test.ts` (`power-cut.ts` plays the cut), and in the real app
 `tests/e2e/safety-net.mjs`, `mishaps.mjs` (a power cut, a virus scanner, a new PC, a wrong clock), `hostile-input.mjs` (books, archives, addresses and updates that mean no good),
 `hidden-browser.mjs` and `hardening.mjs`.

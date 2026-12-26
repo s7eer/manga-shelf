@@ -106,6 +106,8 @@ await page.waitForFunction(() => /Also on|None of/.test(document.querySelector('
 ok(/Also on 1 site.*Second Site.*English.*12 chapters/.test(await words('[data-testid=other-sites-list]')), `the chapter is found on another site, though that one writes the name with ' and not with ’: ${await words('[data-testid=other-sites-list]')}`)
 await shot(page, 'other-sites-2-found')
 await page.locator('.other-site', { hasText: 'Second Site' }).click()
+// The library has the work by now, so it could be read there from now on. Here it is only this chapter.
+await page.click('[data-testid=move-look]')
 ok(await drawn(), 'and pressing it opens its pages there')
 ok(await words('#source-reader-title') === 'Chapter 3' && !(await page.locator('[data-testid=reader-render-error]').count()), `the same chapter, without a notice (${await words('#source-reader-title')})`)
 
@@ -121,6 +123,7 @@ await openChapter(4)
 await page.waitForFunction(() => /missing on the site/.test(document.querySelector('[data-testid=reader-render-error]')?.textContent ?? ''), null, { timeout: 15000 })
 await page.click('[data-testid=reader-render-error] [data-testid=other-sites]')
 await page.locator('.other-site', { hasText: 'Second Site' }).click({ timeout: 15000 })
+await page.click('[data-testid=move-look]')
 ok(await drawn(), 'in a strip the other site opens as well')
 await nap(900)
 ok(await words('#source-reader-title') === 'Chapter 4' && asked.some((path) => path.startsWith('/scans/tall-harbour/chapter-4/')), `and stays at that chapter (${await words('#source-reader-title')})`)

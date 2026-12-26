@@ -426,7 +426,7 @@ export abstract class BaseConnector implements SourceConnector {
 
 /** What a site means by an answer that is no page. */
 const refusalOf = (status: number): LookupErrorCode =>
-  status === 404 || status === 410 ? 'not-found' : status === 429 ? 'rate-limited' : status >= 500 ? 'down' : status === 401 || status === 403 || status === 451 ? 'refused' : 'server'
+  status === 404 || status === 410 || status === 451 ? 'not-found' : status === 429 ? 'rate-limited' : status >= 500 ? 'down' : status === 401 || status === 403 ? 'refused' : 'server'
 /** Asking once more would only bring the same answer, and a site that says no is not asked twice. */
 const FINAL: ReadonlySet<LookupErrorCode> = new Set(['cancelled', 'not-found', 'human-check', 'refused'])
 

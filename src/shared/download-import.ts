@@ -4,10 +4,10 @@
  * out without being counted, so the caller can say what happened.
  */
 import { FILE_ENDING } from './chapter-name'
-import { samePath, workKey, type DownloadChapter, type DownloadSeriesEvent } from './download-folders'
-import { chapterOfName, inReadingOrder, seriesTitleFromDownloadFile } from './scan-rules'
+import { matchDownloadSeries, samePath, takesDownloads, workKey, type DownloadChapter, type DownloadSeriesEvent } from './download-folders'
+import { chapterOfName, inReadingOrder, parseDownloadChapterName, seriesTitleFromDownloadFile } from './scan-rules'
 import type { Bookmark, Chapter, Library, Series, Variant } from './types'
-import { mergeVariantLists, variantSourcePath } from './variants'
+import { folderNameOf, mergeVariantLists, variantSourcePath } from './variants'
 
 const pathKey = (path: string): string => path.replace(/\//g, '\\').replace(/\\+$/, '').toLowerCase()
 
@@ -33,6 +33,18 @@ export function isFolderOfWork(works: readonly Pick<Series, 'web' | 'rootPath' |
     const own = pathsOf(series)
     return paths.some((path) => own.has(path))
   })
+}
+
+/**
+ * A chapter that joined a work of files has no note. On a new PC no list knows it either, and only the name of its folder says
+ * whose it is: tells which chapters in this folder the work of that name does not have yet. Null when there is no such work.
+ */
+export function lacks(works: readonly Series[], seriesPath: string, mappings?: Readonly<Record<string, string>>): ((chapter: string) => boolean) | null {
+  const match = matchDownloadSeries(folderNameOf(seriesPath), works.filter(takesDownloads), mappings)
+  const work = match.kind === 'exact' || match.kind === 'mapped' ? works.find(({ id }) => id === match.seriesId) : undefined
+  if (!work || samePath(work.rootPath, seriesPath)) return null
+  const numbers = new Set(work.chapters.map(({ number }) => number))
+  return (chapter) => { const read = parseDownloadChapterName(chapter); return read !== null && !numbers.has(read.number) }
 }
 
 /** "[Group] Chapter 12 [Arabic].cbz" is the "Arabic" edition; without such a word it is a "copy". */

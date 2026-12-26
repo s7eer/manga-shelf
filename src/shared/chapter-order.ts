@@ -23,7 +23,7 @@ export const latinDigits = (text: string): string =>
   text.replace(/[٠-٩]/g, (digit) => String(digit.charCodeAt(0) - 0x660)).replace(/[۰-۹]/g, (digit) => String(digit.charCodeAt(0) - 0x6f0))
 
 /** The words of a title without groups in brackets, signs and case. */
-const wordsOf = (title: string): string =>
+export const wordsOf = (title: string): string =>
   latinDigits(title).toLowerCase().replace(/[[(][^\])]*[\])]/g, ' ').replace(/[^\p{L}\p{N}.]+/gu, ' ').trim()
 
 const NAMED_SEASONS: Record<string, number> = { الأول: 1, الاول: 1, الثاني: 2, الثالث: 3, الرابع: 4, الخامس: 5 }
@@ -53,8 +53,8 @@ function isNewestFirst(chapters: readonly Listed[]): boolean {
 }
 
 /** The season of every chapter, or null when the numbers do not start anew. A novel can count anew in every volume its site names. */
-function seasonsOf(chronological: readonly Listed[], novel: boolean): number[] | null {
-  const volumeOf = ({ volume }: Listed): number | null => { const digits = novel && volume && /\d+/.exec(latinDigits(volume)); return digits ? Number(digits[0]) : null }
+export function seasonsOf(chronological: readonly Pick<Listed, 'title' | 'number' | 'volume'>[], novel: boolean): number[] | null {
+  const volumeOf = ({ volume }: Pick<Listed, 'volume'>): number | null => { const digits = novel && volume && /\d+/.exec(latinDigits(volume)); return digits ? Number(digits[0]) : null }
   const said = chronological.map((chapter) => seasonOf(chapter.title) ?? volumeOf(chapter))
   const named = said.filter((season): season is number => season !== null)
   if (!named.length) return null
@@ -75,12 +75,14 @@ function seasonsOf(chronological: readonly Listed[], novel: boolean): number[] |
 export interface OrderOptions {
   /** Keys that chapters have already, by address: reading places are saved by them, so they stay. */
   known?: ReadonlyMap<string, string>
+  /** Keys of chapters that are not in the list: no other one gets them. */
+  reserved?: Iterable<string>
   /** Novels: a number that is there twice gets a key made from the address. */
   novel?: boolean
 }
 
 /** Oldest first. A number listed twice with the same words (two uploads) counts once. */
-export function orderChapters<T extends Listed>(listed: readonly T[], { known, novel = false }: OrderOptions = {}): OrderedChapter<T>[] {
+export function orderChapters<T extends Listed>(listed: readonly T[], { known, reserved = [], novel = false }: OrderOptions = {}): OrderedChapter<T>[] {
   const chronological = isNewestFirst(listed) ? [...listed].reverse() : [...listed]
   const seasons = seasonsOf(chronological, novel)
   const seen = new Set<string>()
@@ -107,6 +109,7 @@ export function orderChapters<T extends Listed>(listed: readonly T[], { known, n
     const key = known?.get(chapter.url)
     if (key && !taken.has(key)) { taken.add(key); keys.set(chapter, key) }
   }
+  for (const key of reserved) taken.add(key)
   return rows.map(({ chapter }) => {
     const twice = chapter.number !== null && times.get(chapter.number)! > 1
     let key = keys.get(chapter)

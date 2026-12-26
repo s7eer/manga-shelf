@@ -1,13 +1,16 @@
 import { createHash } from 'node:crypto'
 import { promises as fsp } from 'node:fs'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import {
   CONTEXT_LINES, NAMES_SENT, TILE_MAX, TILE_MAX_BYTES, TILES_PER_REQUEST, TRANSLATORS, TRANSLATOR_NAMES, cleanLine, defaultTranslator, isTranslator, readTranslation,
   type ChapterTranslation, type TranslationSample, type TranslateReply, type TranslateRequest, type TranslationKey, type TranslatorId, type TranslatorState, type TranslatorStatus
 } from '../shared/translate'
+import { isOrdinaryWord } from '../shared/ordinary-words'
+import { speller } from '../shared/respell'
 import { readTranslatePrefs, type TranslatePrefs } from '../shared/translate-prefs'
-import { writeFlushed } from './flushed'
+import { copyFlushed, writeFlushed } from './flushed'
 import type { Engine } from './translate-engine'
+import type { KnownPlaces } from './translation-places'
 import { WorkNames } from './work-names'
 
 const RUN_TIMEOUT_MS = 6 * 60_000
@@ -25,7 +28,13 @@ export interface TranslatorOptions {
   prefs: { get(): TranslatePrefs; set(prefs: TranslatePrefs): void }
   /** Size and date of a local chapter's file, so a replaced file is not shown with old lines. */
   fileStamp?: (sourceUrl: string) => Promise<string>
+  /** Knows chapters again whose file lies elsewhere now. */
+  places?: KnownPlaces<TranslationKey>
 }
+
+/** What the translation of a chapter is called on the disk. `stamp`: see fileStamp; empty for a site. */
+export const comicFileName = ({ sourceUrl, pageCount }: TranslationKey, stamp: string): string =>
+  `${createHash('sha256').update(JSON.stringify(['ar', sourceUrl, pageCount, stamp])).digest('hex').slice(0, 40)}.json`
 
 /** Translates chapters through the person's own AI program and keeps the results. */
 export class Translator {
@@ -58,13 +67,27 @@ export class Translator {
     return next
   }
 
-  async load(raw: unknown): Promise<ChapterTranslation | null> {
+  /** What is kept of a chapter. With its work, names that were corrected since are written the way the names book has them now. */
+  async load(raw: unknown, work?: unknown): Promise<ChapterTranslation | null> {
     const key = validateKey(raw)
-    try {
-      return readTranslation(JSON.parse(await fsp.readFile(await this.fileFor(key), 'utf8')), key.pageCount)
-    } catch {
-      return null
-    }
+    const kept = await this.find(key)
+    const title = kept && cleanLine(work)
+    if (!title) return kept
+    // On a page nothing says whether "هو" is Hu or "he": such a name is only right in what is translated from then on.
+    const spell = speller((await this.names.spellings(title)).filter(({ from }) => !isOrdinaryWord(from)))
+    return { ...kept!, pages: Object.fromEntries(Object.entries(kept!.pages).map(([page, lines]) => [page, lines.map((line) => ({ ...line, text: spell(line.text) }))])) }
+  }
+
+  /** As it was saved: under this key, or under the place its file had before. */
+  private async find(key: TranslationKey): Promise<ChapterTranslation | null> {
+    const read = (file: string): Promise<ChapterTranslation | null> => fsp.readFile(file, 'utf8').then((text) => readTranslation(JSON.parse(text), key.pageCount)).catch(() => null)
+    const own = await read(await this.fileFor(key))
+    if (own) return own
+    const elsewhere = await this.options.places?.find(key).catch(() => null)
+    const found = elsewhere ? await read(join(this.options.directory, elsewhere)) : null
+    // Kept under its new place from now on: the next time it is found at once.
+    if (found) await this.save(key, found).then(() => fsp.rm(join(this.options.directory, elsewhere!), { force: true })).catch((error) => console.error('A translation could not be kept under its new place', error))
+    return found
   }
 
   async save(rawKey: unknown, value: unknown): Promise<void> {
@@ -76,6 +99,7 @@ export class Translator {
     const file = await this.fileFor(key)
     await fsp.mkdir(this.options.directory, { recursive: true })
     await writeFlushed(file, text)
+    await this.options.places?.note(key, basename(file)).catch((error) => console.error('Where a translated chapter lies could not be noted', error))
   }
 
   /** The page the settings show the lettering on: a picture and its lines. */
@@ -105,7 +129,13 @@ export class Translator {
   async forget(raw: unknown, work?: unknown): Promise<void> {
     const key = validateKey(raw)
     await fsp.rm(await this.fileFor(key), { force: true })
+    await this.options.places?.note(key, null).catch(() => {})
     if (typeof work === 'string') await this.names.drop(cleanLine(work) ?? '', chapterId(key.sourceUrl)).catch(() => {})
+  }
+
+  /** The very same pages have another address now. A translation that is there already stays. */
+  async copy(from: TranslationKey, to: TranslationKey): Promise<void> {
+    await copyFlushed(await this.fileFor(from), await this.fileFor(to))
   }
 
   cancel(): void {
@@ -133,9 +163,7 @@ export class Translator {
   }
 
   private async fileFor(key: TranslationKey): Promise<string> {
-    const stamp = await this.options.fileStamp?.(key.sourceUrl).catch(() => '') ?? ''
-    const hash = createHash('sha256').update(JSON.stringify(['ar', key.sourceUrl, key.pageCount, stamp])).digest('hex').slice(0, 40)
-    return join(this.options.directory, `${hash}.json`)
+    return join(this.options.directory, comicFileName(key, await this.options.fileStamp?.(key.sourceUrl).catch(() => '') ?? ''))
   }
 }
 

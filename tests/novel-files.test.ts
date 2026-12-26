@@ -1,7 +1,8 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { holdsOthers } from '../src/main/folder-round'
 import { blocksOf } from '../src/main/novel/blocks'
 import { bookCover, bookPicture, readBookChapter, scanBooks } from '../src/main/novel/files'
 import { openTxt, readTxtChapter } from '../src/main/novel/txt'
@@ -320,6 +321,60 @@ describe('a series of books', () => {
     for (const volume of [1, 2, 3]) rmSync(join(at, `Overland v0${volume}.epub`))
     expect((await scanFolder(at, [], true)).chapters).toEqual([])
     expect((await scanFolder(at)).chapters).toHaveLength(1)
+  })
+  /** Sentences of its own for each book, always the same ones. */
+  const prose = (book: string, chapter: number): string[] => {
+    const words = 'the lamp harbour boy keeper night water rope salt bread window letter stairs ship nobody somebody quiet slow old white went came stood asked said knew wrote closed opened under over beside before after'.split(' ')
+    let seed = [...book].reduce((sum, letter) => (sum * 31 + letter.charCodeAt(0)) % 65521, chapter * 97 + 7)
+    const next = (): string => { seed = (seed * 75 + 74) % 65537; return words[seed % words.length] }
+    return Array.from({ length: 14 }, () => { const line = Array.from({ length: 12 }, next).join(' '); return `${line[0].toUpperCase()}${line.slice(1)}.` })
+  }
+  const asText = (book: string, count: number): string => Array.from({ length: count }, (_, n) => `Chapter ${n + 1}\n\n${prose(book, n + 1).join('\n\n')}\n\n`).join('')
+
+  it('a book that lies there twice is read once', async () => {
+    const epub = (at: string, name: string, book: string, count = 4): void => put(at, name, {
+      title: 'T', pages: Array.from({ length: count }, (_, n) => ({ file: `c${n + 1}.xhtml`, html: `<h1>Chapter ${n + 1}</h1>${prose(book, n + 1).map((line) => `<p>${line}</p>`).join('')}` })), contents: Array.from({ length: count }, (_, n) => [`Chapter ${n + 1}`, `c${n + 1}.xhtml`])
+    })
+    const says = async (at: string) => { const { chapters, skipped, suggestedVolumeMap } = await scanFolder(at); return { files: [...new Set(chapters.map(({ file }) => splitNovelFile(file)!.name))], count: chapters.length, skipped, volumes: suggestedVolumeMap } }
+
+    // A second download of it, and a longer edition of another day.
+    const twice = folder()
+    writeFileSync(join(twice, 'Storm Bell.txt'), asText('bell', 6))
+    writeFileSync(join(twice, 'Storm Bell (1).txt'), asText('bell', 6))
+    expect(await says(twice)).toEqual({ files: ['Storm Bell.txt'], count: 6, skipped: ['Storm Bell (1).txt'], volumes: null })
+    writeFileSync(join(twice, 'Storm Bell c9.txt'), asText('bell', 9))
+    expect(await says(twice)).toEqual({ files: ['Storm Bell c9.txt'], count: 9, skipped: ['Storm Bell (1).txt', 'Storm Bell.txt'], volumes: null })
+
+    // As a library gives it, in several formats: the EPUB has its pictures and its italics.
+    const formats = folder()
+    for (const n of [1, 2]) { epub(formats, `Lamp v0${n}.epub`, `lamp ${n}`); writeFileSync(join(formats, `Lamp v0${n}.txt`), asText(`lamp ${n}`, 4)) }
+    expect(await says(formats)).toEqual({ files: ['Lamp v01.epub', 'Lamp v02.epub'], count: 8, skipped: ['Lamp v01.txt', 'Lamp v02.txt'], volumes: [4, 4] })
+    // The same under other names, and one that cannot be opened is no reason to leave out the other.
+    renameSync(join(formats, 'Lamp v01.txt'), join(formats, 'lamp volume 1 (text).txt'))
+    writeFileSync(join(formats, 'Lamp v02.epub'), 'damaged')
+    expect(await says(formats)).toEqual({ files: ['Lamp v01.epub', 'Lamp v02.txt'], count: 8, skipped: ['Lamp v02.epub', 'lamp volume 1 (text).txt'], volumes: [4, 4] })
+    // A sample with two chapters is not the book.
+    const sample = folder()
+    epub(sample, 'Sea.epub', 'sea', 2)
+    writeFileSync(join(sample, 'Sea.txt'), asText('sea', 40))
+    expect(await says(sample)).toMatchObject({ files: ['Sea.txt'], count: 40, skipped: ['Sea.epub'] })
+  })
+  it('but books that only count their chapters alike are not one', async () => {
+    const at = folder()
+    for (const name of ['Lamp Keeper', 'Lamp Keeper - The Harbour', 'Lamp Keeper (another translator)']) writeFileSync(join(at, `${name}.txt`), asText(name, 4))
+    const { chapters, skipped } = await scanFolder(at)
+    expect([chapters.length, skipped]).toEqual([12, undefined])
+  })
+  it('and one that was left out is no reason to look at the folder again', async () => {
+    const at = folder()
+    writeFileSync(join(at, 'Sea.txt'), asText('sea', 6))
+    writeFileSync(join(at, 'Sea (1).txt'), asText('sea', 6))
+    const { chapters } = await scanFolder(at)
+    const work = { rootPath: at, chapters: chapters.map((chapter) => ({ ...chapter, variants: [] })) }
+    expect(await holdsOthers(work)).toBe(false)
+    // Another file under that name is one.
+    writeFileSync(join(at, 'Sea (1).txt'), asText('another sea', 7))
+    expect(await holdsOthers(work)).toBe(true)
   })
   it('beside comics a novel is named, not mixed in', async () => {
     const at = folder('Both')

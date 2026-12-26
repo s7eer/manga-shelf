@@ -29,7 +29,7 @@ export const renamePatiently = (from: string, to: string): Promise<void> => pati
 /** What Windows answers for a drive that cannot flush (some shares on the network), or a file that is in use. What was written is there all the same, as far as anybody can know. */
 const CANNOT_FLUSH = new Set(['EINVAL', 'ENOTSUP', 'ENOSYS', 'EISDIR', 'EBADF', 'EPERM', 'EACCES', 'EBUSY'])
 const unlessItCannot = (error: unknown): void => { if (!CANNOT_FLUSH.has(errorCode(error) ?? '')) throw error }
-const flush = (file: FileHandle): Promise<void> => file.sync().catch(unlessItCannot)
+export const flush = (file: FileHandle): Promise<void> => file.sync().catch(unlessItCannot)
 
 /** Sends to the drive what was written to a file. Fails when the drive did not take it, or when the file is gone. */
 export async function flushFile(path: string): Promise<void> {
@@ -84,4 +84,10 @@ export async function writeFlushed(path: string, data: string | Uint8Array): Pro
     await fsp.rm(temporary, { force: true }).catch(() => {})
     throw error
   }
+}
+
+/** A copy under another name, whole or not at all. Nothing happens where there is one already, or nothing to copy. */
+export async function copyFlushed(from: string, to: string): Promise<void> {
+  const data = await fsp.readFile(from).catch(() => null)
+  if (data && !(await fsp.stat(to).catch(() => null))) await writeFlushed(to, data)
 }

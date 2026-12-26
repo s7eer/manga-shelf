@@ -96,9 +96,9 @@ describe('a chapter that is gone', () => {
     expect(seen.chapters.map((entry) => [entry.key, entry.variants.map((variant) => variant.name)])).toEqual([['1', ['upscaled']], ['2', ['upscaled']]])
     expect(seen).not.toHaveProperty('away')
   })
-  it('does not wait when it lies in another folder, or is a part of a book', () => {
+  it('does not wait when it lies in another folder; a part of a book does, for the book may come back too', () => {
     const others = series([chapter('1', 'ch1.cbz'), { ...chapter('v1-1', 'Book.epub#c1'), kind: 'text' }, { ...chapter('3', 'ch3.cbz'), absolutePath: 'E:\\ch3.cbz' }])
-    expect(rememberAway(others, (known) => ({ ...known, chapters: known.chapters.slice(0, 1) }))).not.toHaveProperty('away')
+    expect(rememberAway(others, (known) => ({ ...known, chapters: known.chapters.slice(0, 1) })).away?.map(({ key }) => key)).toEqual(['v1-1'])
   })
   it('waits with at most a few thousand others, the last ones first', () => {
     const many = series(Array.from({ length: MOST_AWAY + 5 }, (_, index) => ({ ...chapter(String(index + 1), `ch${index + 1}.cbz`), variants: [] })), { away: [chapter('9999', 'ch9999.cbz')] })

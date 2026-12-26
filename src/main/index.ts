@@ -1,8 +1,8 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, net, Notification, safeStorage, screen, session, shell } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, Menu, net, Notification, powerMonitor, powerSaveBlocker, safeStorage, screen, session, shell } from 'electron'
 import { randomUUID } from 'node:crypto'
 import { promises as fsp } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, join, resolve, sep } from 'node:path'
+import { dirname, join, relative, resolve, sep } from 'node:path'
 import { installProtocol, registerScheme } from './protocol'
 import { LibraryStore, parseStoredLibrary, prepareLibraryForSave } from './library-store'
 import { dataFolderProblem } from './data-folder'
@@ -17,10 +17,13 @@ import { readBookChapter } from './novel/files'
 import { friendlyError, listPages } from './pages'
 import { scanChosen, withCovers } from './add-files'
 import { AutoImporter } from './auto-import'
+import { realDisk } from './backup/find-places'
+import { registerBackup } from './backup/ipc'
 import { watchFolder, type FolderWatch } from './folder-watch'
 import { Changes } from './folder-changes'
 import { FolderLookout } from './folder-lookout'
 import { FolderRound } from './folder-round'
+import { driveNumber, isLeftOver, isThere, withOtherLetter } from './download-place'
 import { detectDownloadLayout, DownloadWatcher } from './download-watch'
 import { OnlineLookup, classifyError } from './lookup'
 import { fixtureFetcher } from './lookup-fixtures'
@@ -40,7 +43,11 @@ import type { KeepAhead } from './keep-ahead'
 import { registerKeepAhead } from './keep-ahead-ipc'
 import { RANK } from './web-pictures'
 import { SavedChapters } from './saved-chapters'
+import { registerMovedSaved } from './moved-saved'
+import { Stories } from './stories'
+import { isSavedHere, withWorks } from './saved-works'
 import { SiteTexts } from './novel/site-texts'
+import { bringsSomething, StayAwake } from './stay-awake'
 import { registerDownloadIpc } from './source-download-ipc'
 import { isPathInside, resolveUpscalerLocation, UpscalerEngine } from './upscaler'
 import { UpscaleJobManager } from './upscale-jobs'
@@ -62,6 +69,8 @@ import { isScreen, screenClass, type ScreenHeight } from '../shared/upscale-size
 import { EnhanceManager } from './enhance'
 import { describeError } from '../shared/errors'
 import { isLoose } from '../shared/loose-files'
+import { foldersToWatch, samePath } from '../shared/download-folders'
+import { lacks } from '../shared/download-import'
 import { nameKey } from '../shared/title-key'
 import { createUpdateRuntime, type UpdateRuntime } from './update-runtime'
 import { isPortable } from './updates'
@@ -158,6 +167,7 @@ let siteTexts: SiteTexts
 /** The next chapters of what is being read on sites are here before anybody asks for them. */
 let keepAhead: KeepAhead | undefined
 let calendar: CalendarService | undefined
+let backups: ReturnType<typeof registerBackup> | undefined
 /** A downloaded chapter of a work on a site that was upscaled is read from its better pages. */
 const notedUpscales = new Set<string>()
 function noteUpscaled(jobs: UpscaleJobState[]): void {
@@ -191,6 +201,8 @@ let quitWithoutSaving = false
 let saveFailureDialogOpen = false
 /** Titles of the series in the library, for loose files in a download folder that say nothing but a title and a number. */
 const libraryTitles = new Set<string>()
+/** Which titles of the library are one story, for the names book. */
+const stories = new Stories()
 const allowedRoots = new Set<string>()
 /** Root folders of the series in the library (allowedRoots also holds folders scanned but not added). */
 const libraryRoots = new Set<string>()
@@ -266,7 +278,7 @@ const trackRoots = (library: Library) => {
     }
   }
   // Download folders are read-only sources, never watched as library folders.
-  for (const folder of downloadRoots) allowedRoots.add(folder)
+  for (const folder of foldersToWatch(settings.get())) allowedRoots.add(rootKey(folder.path))
   // The output folder is allowed so the reader can open upscaled pages.
   if (defaultUpscaleRoot) allowedRoots.add(rootKey(upscaleOutputRoot()))
   for (const [key, tracked] of rootWatchers) {
@@ -343,6 +355,7 @@ const isAllowedFile = (path: string) => {
 
 const autoImporter = new AutoImporter({
   isInLibrary: (path) => libraryRoots.has(rootKey(path)),
+  isOwnChapter: (path) => isSavedHere(savedChapters, path, settings.get().webDownloadFolder, (workUrl) => watched?.library.series.some((series) => series.web?.url === workUrl) === true),
   scan: (path) => scanChosen([path], covers),
   known: () => settings.get().autoImportKnown ?? [],
   saveKnown: (names) => {
@@ -356,39 +369,87 @@ const autoImporter = new AutoImporter({
   debounceMs: process.env.MANGA_SHELF_AUTO_IMPORT_DEBOUNCE ? Number(process.env.MANGA_SHELF_AUTO_IMPORT_DEBOUNCE) : undefined
 })
 
-async function setAutoImportFolder(folder: string | null) {
+async function setAutoImportFolder(folder: string | null, same = false) {
   if (folder) {
     const full = resolve(folder)
     const stat = await fsp.stat(full).catch(() => null)
     if (!stat?.isDirectory()) throw new Error('That folder could not be found.')
     folder = full
   }
-  const saved = settings.setAutoImportFolder(folder)
+  const saved = settings.setAutoImportFolder(folder, same)
   autoImporter.start(saved.autoImportFolder ?? null)
   return saved
 }
 
 /**
- * Where chapters downloaded from web sources are written. The folder also
- * becomes a watched download folder, so the watcher imports whatever is
- * written into it like any other download.
+ * Where chapters downloaded from web sources are written. The watcher looks
+ * through it for what the app made itself, and for nothing else: whoever chose
+ * "Pictures" or a USB drive only said where to save (foldersToWatch). What the
+ * folder before could not take goes on in this one. When it is the `same` folder,
+ * moved with everything in it, the library and auto-import follow it.
  */
-async function setWebDownloadFolder(folder: string | null) {
+async function setWebDownloadFolder(folder: string | null, same = false) {
   if (folder) {
     const full = resolve(folder)
     const stat = await fsp.stat(full).catch(() => null)
     if (!stat?.isDirectory()) throw new Error('That folder could not be found.')
     folder = full
   }
-  settings.setWebDownloadFolder(folder)
+  const { webDownloadFolder: before, downloadFolders = [], autoImportFolder } = settings.get()
+  const moved = !!folder && !!before && (same || await isMovedDownloads(before, folder))
+  settings.setWebDownloadFolder(folder, folder ? await driveNumber(folder) : null)
   if (folder) {
-    // The app writes <Series>/<Chapter> folders here, whatever else lies in it: guessing from a
-    // few numbered PDFs made "flat files" of it, and no downloaded chapter ever arrived.
-    settings.addDownloadFolder({ path: folder, layout: 'series' })
+    const listed = downloadFolders.find((entry) => before && samePath(entry.path, before))
+    if (moved) {
+      await takeAlong(before, folder)
+      if (listed) {
+        settings.removeDownloadFolder(listed.path)
+        settings.addDownloadFolder({ ...listed, path: folder })
+      }
+      if (autoImportFolder && (samePath(autoImportFolder, before) || isPathInside(before, autoImportFolder))) {
+        await setAutoImportFolder(join(folder, relative(before, autoImportFolder)), true).catch(() => undefined)
+      }
+    } else if (listed && !samePath(listed.path, folder) && watched && await isLeftOver(listed.path, watched.library)) settings.removeDownloadFolder(listed.path)
     allowedRoots.add(rootKey(folder))
     restartDownloadWatcher()
+    sourceDownloads.folderChanged()
+    void findMovedWorks()
   }
   return settings.get()
+}
+
+/** What lay in the one folder and lies in the other by now is looked for there from now on: saved chapters, and works in the folder itself. */
+async function takeAlong(from: string, to: string): Promise<void> {
+  const left = await savedChapters.follow(from, to)
+  for (const { rootPath, web } of watched?.library.series ?? []) {
+    if (!web && isPathInside(from, rootPath) && !(await isThere(join(to, relative(from, rootPath))))) left.push(rootPath)
+  }
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('download:moved', from, to, left)
+}
+
+/** Works that were put into the folder for downloads one by one, while their old folders are gone. */
+async function findMovedWorks(): Promise<void> {
+  const { webDownloadFolder } = settings.get()
+  try {
+    if (webDownloadFolder) for (const [from, to] of await savedChapters.movedInto(webDownloadFolder)) await takeAlong(from, to)
+  } catch (error) {
+    console.error('Works that were moved could not be looked for', error)
+  }
+}
+
+/** The folder for downloads is gone, and this is the very same one at another place. */
+const isMovedDownloads = async (before: string, now: string, byNotes = false): Promise<boolean> =>
+  !samePath(before, now) && !(await isThere(before)) && savedChapters.isMoved(before, now, byNotes)
+
+/** A USB drive gets another letter now and then: the folder for downloads is found there by itself. */
+async function findDownloadsAgain(): Promise<void> {
+  const { webDownloadFolder: folder, webDownloadDrive: drive } = settings.get()
+  if (!folder) return
+  const number = await driveNumber(folder)
+  if (number && number === drive) return
+  const now = drive ? await withOtherLetter(folder, drive) : null
+  if (now) await setWebDownloadFolder(now, true)
+  else if (number) settings.setWebDownloadFolder(folder, number)
 }
 
 /**
@@ -397,19 +458,15 @@ async function setWebDownloadFolder(folder: string | null) {
  */
 function createDownloadWatcher(): DownloadWatcher {
   return new DownloadWatcher({
-    getFolders: () => settings.get().downloadFolders ?? [],
+    getFolders: () => foldersToWatch(settings.get()),
+    own: savedChapters,
+    joins: (seriesPath) => lacks(watched?.library.series ?? [], seriesPath, settings.get().downloadMappings),
     isInLibrary: (title) => libraryTitles.has(nameKey(title)),
+    onThere: ({ path }) => { if (samePath(path, settings.get().webDownloadFolder ?? '')) sourceDownloads.folderChanged() },
     onSeries: (event) => {
       allowedRoots.add(rootKey(event.folder))
       allowedRoots.add(rootKey(event.seriesPath))
-      // What this app saved itself says which work on a site it belongs to. Notes are looked for in its own
-      // folder only: opening one more file for every chapter of a large library would slow each start.
-      const own = settings.get().webDownloadFolder
-      const mine = !!own && isPathInside(resolve(own), event.seriesPath)
-      void Promise.all(event.chapters.map(async (chapter) => {
-        const saved = chapter.kind === 'images' ? savedChapters.of(chapter.path) ?? (mine ? await savedChapters.learn(chapter.path) : null) : null
-        return saved && !saved.joined ? { ...chapter, saved } : chapter
-      })).then((chapters) => {
+      void withWorks(savedChapters, event.chapters).then((chapters) => {
         if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('download:series', { ...event, chapters })
       })
     },
@@ -821,13 +878,14 @@ function registerIpc({ updates, openRelease }: UpdateRuntime): void {
   })
   ipcMain.handle('updates:open-release', () => openRelease())
 
+  const FOLDER_FOR = new Map<unknown, string>([['edition', 'Choose an edition folder'], ['backups', 'Choose a folder for your backups'], ['moved', 'Where is your manga now?']])
   ipcMain.handle('dialog:pick-folder', async (_event, purpose: unknown) => {
     const edition = purpose === 'edition'
     if (edition && process.env.MANGA_SHELF_PICK_EDITION) return process.env.MANGA_SHELF_PICK_EDITION
     if (process.env.MANGA_SHELF_PICK) return process.env.MANGA_SHELF_PICK
     try {
       const options: Electron.OpenDialogOptions = {
-        title: edition ? 'Choose an edition folder' : 'Choose a manga folder',
+        title: FOLDER_FOR.get(purpose) ?? 'Choose a manga folder',
         properties: ['openDirectory']
       }
       const result = mainWindow ? await dialog.showOpenDialog(mainWindow, options) : await dialog.showOpenDialog(options)
@@ -902,7 +960,8 @@ function registerIpc({ updates, openRelease }: UpdateRuntime): void {
   // The renderer has its library loaded: start (or restart after a reload) the folder watches.
   ipcMain.on('auto-import:ready', () => {
     autoImporter.start(settings.get().autoImportFolder ?? null)
-    restartDownloadWatcher()
+    void findDownloadsAgain().catch((error) => console.error('The folder for downloads could not be looked for', error))
+      .finally(() => { restartDownloadWatcher(); void findMovedWorks() })
     goRoundFolders()
     clearCoversSoon()
   })
@@ -935,6 +994,8 @@ function registerIpc({ updates, openRelease }: UpdateRuntime): void {
     const layout = await detectDownloadLayout(full)
     allowedRoots.add(rootKey(full))
     const result = settings.addDownloadFolder({ path: full, layout })
+    // The folder for downloads was moved, and this is it: what is downloaded goes there from now on, too.
+    if (result.webDownloadFolder && await isMovedDownloads(result.webDownloadFolder, full, true)) return setWebDownloadFolder(full, true)
     restartDownloadWatcher()
     return result
   })
@@ -958,7 +1019,7 @@ function registerIpc({ updates, openRelease }: UpdateRuntime): void {
       throw new Error('Bad download folder request.')
     }
     const folder = resolve(record.folder)
-    const configured = (settings.get().downloadFolders ?? []).some((item) => resolve(item.path).toLowerCase() === folder.toLowerCase())
+    const configured = foldersToWatch(settings.get()).some((item) => resolve(item.path).toLowerCase() === folder.toLowerCase())
     if (!configured) throw new Error('That folder is not a download folder.')
     if (!downloadWatch) downloadWatch = createDownloadWatcher()
     return downloadWatch.scanSource({
@@ -976,13 +1037,15 @@ function registerIpc({ updates, openRelease }: UpdateRuntime): void {
       trackRoots(loaded.library)
       sourceService.noteWorks(loaded.library)
       keepAhead?.follow(loaded.library)
+      stories.note(loaded.library)
+      savedChapters.agree(loaded.library.series.flatMap(({ web, chapters }) => (web ? [{ sourceId: web.sourceId, url: web.url, chapters: chapters.map(({ file, absolutePath }) => ({ file, folder: absolutePath })) }] : [])))
       sourceDownloads.adopt(loaded.library.series.flatMap((series) => (series.web ? [{ url: series.web.url, chapters: series.chapters.map((chapter) => chapter.file) }] : [])))
       return {
         library: loaded.library,
         thumbnails: thumbnails.list(),
         missingCovers: covers.missingOf(loaded.library),
         missingSeries,
-        notice: [loaded.notice, settings.takeNotice(), siteManager.takeNotice(), sourceDownloads.takeNotice(), upscaleJobs.takeNotice()].filter(Boolean).join(' ') || undefined,
+        notice: [loaded.notice, settings.takeNotice(), siteManager.takeNotice(), sourceDownloads.takeNotice(), upscaleJobs.takeNotice(), backups?.takeNotice()].filter(Boolean).join(' ') || undefined,
         recovery: loaded.recovery
       }
     } catch (error) {
@@ -998,6 +1061,7 @@ function registerIpc({ updates, openRelease }: UpdateRuntime): void {
       trackRoots(library)
       sourceService.noteWorks(library)
       keepAhead?.follow(library)
+      stories.note(library)
       await store.save(library, { allowEmpty: allowEmpty === true })
       // A successful normal save supersedes a payload kept for a failed
       // quit-time Retry, so the next close must not show a stale dialog.
@@ -1621,7 +1685,11 @@ function registerSourceIpc(): void {
   ipcMain.handle('settings:pick-web-download-folder', async () => {
     let folder: string | null = process.env.MANGA_SHELF_PICK_WEB_DOWNLOAD || null
     if (!folder) {
-      const options: Electron.OpenDialogOptions = { title: 'Choose where downloaded chapters are saved', properties: ['openDirectory'] }
+      const now = settings.get().webDownloadFolder
+      const options: Electron.OpenDialogOptions = {
+        title: 'Choose where downloaded chapters are saved', properties: ['openDirectory'],
+        ...(now && await isThere(now, 1000) ? { defaultPath: now } : {})
+      }
       const result = mainWindow ? await dialog.showOpenDialog(mainWindow, options) : await dialog.showOpenDialog(options)
       folder = result.canceled || !result.filePaths[0] ? null : result.filePaths[0]
     }
@@ -1732,8 +1800,9 @@ if (!hasInstanceLock) {
         allowed: () => settings.get().autoLookupOnline !== false,
         tell: (snapshot) => tellWindow('calendar:changed', snapshot)
       })
+      const reminders = new ReminderStore(userData)
       registerCalendar(ipcMain, {
-        service: calendar, reminders: new ReminderStore(userData), send: tellWindow, Notification, focus: focusMainWindow,
+        service: calendar, reminders, send: tellWindow, Notification, focus: focusMainWindow,
         openPage: (url) => { if (externalLinksEnabled) void shell.openExternal(url).catch((error) => console.error('The page could not be opened', error)) }
       })
       // MANGA_SHELF_SOURCES_OFF keeps offline suites and an offline launch off the network.
@@ -1769,6 +1838,11 @@ if (!hasInstanceLock) {
       })
       // Chapter downloads from web sources: whole chapters in the chosen download folder,
       // which belong to the work they came from.
+      // A night of downloads, or of enlarging, needs a PC that does not fall asleep.
+      const awake = new StayAwake(powerSaveBlocker, () => powerMonitor.onBatteryPower)
+      const isBringing = bringsSomething()
+      powerMonitor.on('on-ac', () => awake.powerChanged())
+      powerMonitor.on('on-battery', () => awake.powerChanged())
       sourceDownloads = new SourceDownloadManager({
         directory: userData,
         getRoot: () => settings.get().webDownloadFolder ?? null,
@@ -1784,8 +1858,9 @@ if (!hasInstanceLock) {
           const result = await sourceService.chapterPages(sourceId, chapterUrl, { fresh: true })
           return result.ok ? { ok: true, images: result.value.images, text: result.value.text } : result
         },
-        fetchImage: (url) => sourceService.fetchImageBytes(url, RANK.download),
+        fetchImage: (url, options) => sourceService.fetchImageBytes(url, RANK.download, options),
         onJobs: (jobs) => {
+          awake.want('downloads', isBringing(jobs))
           for (const win of BrowserWindow.getAllWindows()) {
             if (!win.isDestroyed()) win.webContents.send('source:download-event', jobs)
           }
@@ -1826,6 +1901,7 @@ if (!hasInstanceLock) {
         requestPdfPage: requestRendererPdfPage,
         trash: (path) => shell.trashItem(path),
         onJobs: (jobs) => {
+          awake.want('upscaling', jobs.some((job) => job.status === 'running' || job.status === 'queued'))
           for (const win of BrowserWindow.getAllWindows()) {
             if (!win.isDestroyed()) win.webContents.send('upscale:jobs', jobs)
           }
@@ -1876,6 +1952,7 @@ if (!hasInstanceLock) {
         cancel: () => translation.novels.cancel(),
         loadTranslation: (key) => translation.novels.load(key),
         saveTranslation: (key, value) => translation.novels.save(key, value),
+        carryTranslations: (moved) => translation.novels.carry(moved),
         names: (work) => translation.novels.namesOf(work),
         setName: (work, name, arabic) => translation.novels.setName(work, name, arabic),
         carryNames: (from, to) => translation.novels.carryNames(from, to),
@@ -1884,6 +1961,7 @@ if (!hasInstanceLock) {
       const translation = registerTranslation({
         userData,
         isAllowedFile,
+        titlesOf: (work) => stories.titlesOf(work),
         prefs: {
           get: () => settings.get().translate ?? DEFAULT_TRANSLATE_PREFS,
           set: (prefs) => { settings.setTranslatePrefs(prefs) }
@@ -1892,6 +1970,18 @@ if (!hasInstanceLock) {
         fakes: !app.isPackaged && (fakeAi.claude || fakeAi.chatgpt) ? fakeAi : undefined
       })
       stopTranslation = translation.stop
+      registerMovedSaved(ipcMain, () => ({ saved: savedChapters, texts: siteTexts, pages: translation.pages, novels: translation.novels }))
+      backups = registerBackup(ipcMain, {
+        stores: { userData, version: app.getVersion(), library: store, settings, covers, sites: siteManager, reminders, names: translation.names, translated: translation.places, saved: savedChapters, home: app.getPath('home'), disk: realDisk },
+        window: () => mainWindow, documents: app.getPath('documents'), everyMs: envNumber('MANGA_SHELF_BACKUP_EVERY_MS', 7 * 24 * 60 * 60_000),
+        // What a folder brings while the library is replaced would be lost with the one before it. The window starts both again.
+        pause: () => {
+          autoImporter.stop()
+          downloadWatch?.stop()
+          return () => { autoImporter.start(settings.get().autoImportFolder ?? null); restartDownloadWatcher() }
+        },
+        settled: () => updateRuntime?.updates.setAutomatic(settings.get().autoUpdate)
+      })
       // The renderer loads the library (and registers its roots) through library:load,
       // so a temporarily locked library.json shows the retry screen instead of blocking startup.
 
@@ -1946,6 +2036,7 @@ if (!hasInstanceLock) {
     stopTranslation?.()
     anilist?.quit()
     calendar?.quit()
+    backups?.quit()
     upscaleJobs?.quit()
     sourceDownloads?.quit()
     keepAhead?.quit()

@@ -18,6 +18,7 @@ Windows may say "Windows protected your PC", because the app is not signed: choo
 - Spread, single page and scrolling, with zoom, bookmarks and keyboard shortcuts. A manhwa opens as one long strip by itself.
 - Novels scroll as text, with four papers, search and bookmarks, and Windows can read them aloud.
 - Browse, search and download from several sites at once, or add a site yourself. New chapters of what you follow stand under their day.
+- One file moves everything to a new PC: works, places, bookmarks, covers and settings. The app can save it every week, for example into a cloud folder.
 - Light mode for a PC that has little to spare. The app turns it on by itself where it helps.
 - **Translate a chapter into Arabic**, manga or novel, with your own Claude plan (through [Claude Code](https://code.claude.com/docs/en/setup)) or ChatGPT plan, Plus or higher (through [Codex](https://github.com/openai/codex#quickstart)): press Translate in the reader. Choose how it sounds (Standard Arabic in four styles, or everyday Saudi), add your own wishes, and pick the lettering in Settings. Pages go to the one you pick through your own account and count towards your own usage.
 - Sharpen low-resolution pages on your graphics card (Real-ESRGAN).

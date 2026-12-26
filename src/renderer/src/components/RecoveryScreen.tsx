@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import type { LibraryRecoveryInfo } from '../../../shared/types'
 import { LibraryCopyList } from '../settings/LibraryCopies'
+import { bringBackBackup } from '../state/backup'
 import { NewerLibrary } from './NewerLibrary'
 
 /**
@@ -98,6 +99,7 @@ export function RecoveryScreen({
             <button type="button" className="button" id="recovery-older-copy" aria-expanded={older} onClick={() => setOlder(!older)}>Use an older copy&#8230;</button>
           )}
           <button type="button" className={recovery.olderCopies ? 'reader-control' : 'button'} id="recovery-open-folder" onClick={onOpenFolder}>Open folder</button>
+          <button type="button" className="reader-control" id="recovery-bring-backup" onClick={() => bringBackBackup()}>Restore a backup&#8230;</button>
           <button type="button" className="reader-control" id="recovery-start-empty" onClick={() => setConfirming(true)}>
             Start a new empty library
           </button>

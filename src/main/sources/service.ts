@@ -11,7 +11,7 @@
  */
 import { classifyError, LookupError } from '../lookup'
 import type { NovelText } from '../../shared/novel'
-import { siteFailure, type LookupResult } from '../../shared/online'
+import { siteFailure, type LookupErrorCode, type LookupResult } from '../../shared/online'
 import type {
   KnownSize,
   SourceChapterPages,
@@ -41,6 +41,8 @@ const RENEW_AFTER_MS = 60_000
 /** A server that cannot be reached is replaced sooner, on a site that gives out others. */
 const REPLACE_AFTER_MS = 5000
 const MOST_MOVED = 5000
+/** The drive of a saved chapter is waited for this long before the site is asked as well: a computer on the network that is switched off takes twenty seconds to say so. */
+const SLOW_DRIVE_MS = 1200
 
 /** A chapter's page addresses as its site last gave them. */
 interface PageList {
@@ -59,6 +61,7 @@ export interface SourceServiceOptions {
   maxCacheEntries?: number
   /** Chapters on disk: their pages and pictures come from there, with or without a connection. */
   saved?: SavedPages
+  slowDriveMs?: number
   /** Texts of novel chapters that were read or downloaded. */
   texts?: KeptTexts
   /** So long after somebody got a page of a site nothing is fetched ahead. */
@@ -86,7 +89,16 @@ export interface KeptTexts {
   keep(url: string, text: NovelText): Promise<void>
   /** Kept until the user removes it: a downloaded chapter. Fails when it cannot be written. */
   pin(url: string, text: NovelText): Promise<void>
+  isSaved?(url: string): Promise<boolean>
+  /** The pictures of downloaded chapters, by their addresses. */
+  picture?(url: string): Promise<{ bytes: Uint8Array; contentType: string } | null>
+  savePicture?(url: string, bytes: Uint8Array): Promise<void>
 }
+
+/** Pictures of a novel's chapter that are fetched together. */
+const PICTURES_AT_ONCE = 3
+/** A host that belongs to somebody else and is silent so often is not asked for the rest. */
+const PATIENCE = 2
 
 export class SourceService {
   private readonly connectors: Map<string, SourceConnector>
@@ -107,6 +119,7 @@ export class SourceService {
   /** Image hosts seen in a site's own answers, so its pictures load through that site. */
   private readonly imageHosts = new Map<string, SourceConnector>()
   private readonly saved: SavedPages | undefined
+  private readonly slowDriveMs: number
   private readonly texts: KeptTexts | undefined
   private readonly fetchArt: SourceServiceOptions['fetchArt']
   /** Hosts of the pictures of saved chapters: their site may be gone, or not have been asked yet. */
@@ -118,6 +131,7 @@ export class SourceService {
 
   constructor(options: SourceServiceOptions) {
     this.saved = options.saved
+    this.slowDriveMs = options.slowDriveMs ?? SLOW_DRIVE_MS
     this.texts = options.texts
     this.fetchArt = options.fetchArt
     this.connectors = new Map(options.connectors.map((connector) => [connector.info.id, connector]))
@@ -231,16 +245,62 @@ export class SourceService {
     const here = await this.texts?.get(chapterUrl)
     if (here) {
       if (connector) this.noteImages(connector, picturesIn(here))
-      if (options.pin) await this.texts?.pin(chapterUrl, here)
+      else for (const picture of picturesIn(here)) this.noteHost(picture)
+      if (options.pin) {
+        const refused = await this.savePictures(here, chapterUrl)
+        if (refused) return siteFailure(refused)
+        await this.texts?.pin(chapterUrl, here)
+      } else if (await this.texts?.isSaved?.(chapterUrl)) void this.completeSaved(here, chapterUrl)
       return { ok: true, value: here }
     }
     if (!connector?.novelChapter) return siteFailure(connector ? 'not-found' : 'no-site')
     const answer = await this.run(() => connector.novelChapter!(chapterUrl))
     if (answer.ok) {
       this.noteImages(connector, picturesIn(answer.value))
+      const refused = options.pin ? await this.savePictures(answer.value, chapterUrl) : null
+      // Not saved yet, but it need not be asked for a second time.
+      if (refused) { await this.texts?.keep(chapterUrl, answer.value); return siteFailure(refused) }
       await (options.pin ? this.texts?.pin(chapterUrl, answer.value) : this.texts?.keep(chapterUrl, answer.value))
     }
     return answer
+  }
+
+  /**
+   * Gets the pictures of a chapter that is being saved onto the disk, those that are not there yet. One that is gone, or
+   * lies with somebody else who does not answer, is no reason to lose the text. When its own site keeps silent the answer
+   * says why, and the chapter is not saved yet.
+   */
+  private async savePictures(text: NovelText, chapterUrl: string): Promise<LookupErrorCode | null> {
+    const { texts } = this
+    if (!texts?.savePicture) return null
+    const wanted = [...new Set(picturesIn(text))]
+    const silent = new Map<string, number>()
+    let refused: LookupErrorCode | null = null
+    const worker = async (): Promise<void> => {
+      for (let url = wanted.shift(); url !== undefined && !refused; url = wanted.shift()) {
+        const host = new URL(url).hostname
+        if ((silent.get(host) ?? 0) >= PATIENCE || await texts.picture?.(url)) continue
+        const picture = await this.fetchImageBytes(url, RANK.download).catch((error: unknown) => {
+          const code = classifyError(error)
+          if (code !== 'offline' && code !== 'timeout' && code !== 'rate-limited') return null
+          if (hostMatches(chapterUrl, host)) refused ??= code
+          else silent.set(host, (silent.get(host) ?? 0) + 1)
+          return null
+        })
+        if (picture) await texts.savePicture!(url, picture.bytes)
+      }
+    }
+    await Promise.all(Array.from({ length: PICTURES_AT_ONCE }, worker))
+    return refused
+  }
+
+  /** Chapters whose pictures were looked for since the start. */
+  private readonly completed = new Set<string>()
+  /** Up to 1.9.5 a chapter was saved without its pictures: they are fetched when it is opened. */
+  private async completeSaved(text: NovelText, chapterUrl: string): Promise<void> {
+    if (this.completed.has(chapterUrl)) return
+    this.completed.add(chapterUrl)
+    await this.savePictures(text, chapterUrl).catch((error) => console.error('The pictures of a saved chapter could not be kept', error))
   }
 
   /**
@@ -249,8 +309,17 @@ export class SourceService {
    * `ahead`: nobody has opened it yet.
    */
   async chapterPages(sourceId: string, chapterUrl: string, { atOnce = false, fresh = false, ahead = false }: { atOnce?: boolean; fresh?: boolean; ahead?: boolean } = {}): Promise<LookupResult<SourceChapterPages>> {
-    const saved = fresh ? null : await this.savedPages(chapterUrl)
-    if (saved) return { ok: true, value: { chapterUrl, images: saved } }
+    if (fresh) return this.sitePages(sourceId, chapterUrl, atOnce, ahead)
+    const onDisk = this.savedPages(chapterUrl).then((images): LookupResult<SourceChapterPages> | null => (images ? { ok: true, value: { chapterUrl, images } } : null))
+    const soon = await inTime(onDisk, this.slowDriveMs)
+    if (soon) return soon
+    // From here on whoever has it first: a drive that sleeps needs some seconds, and a silent site a minute.
+    const online = this.sitePages(sourceId, chapterUrl, atOnce, ahead)
+    const first = await Promise.race([online, onDisk.then((found) => found ?? online)])
+    return first.ok ? first : await onDisk ?? first
+  }
+
+  private async sitePages(sourceId: string, chapterUrl: string, atOnce: boolean, ahead: boolean): Promise<LookupResult<SourceChapterPages>> {
     const connector = this.connector(sourceId)
     if (!connector) return siteFailure('no-site')
     const key = `${sourceId}:${chapterUrl}`
@@ -350,8 +419,12 @@ export class SourceService {
   private async savedPages(chapterUrl: string): Promise<string[] | null> {
     const pages = await this.saved?.pages(chapterUrl)
     if (!pages?.length) return null
-    for (const page of pages) try { this.savedHosts.add(new URL(page).hostname) } catch { /* not an address */ }
+    for (const page of pages) this.noteHost(page)
     return pages
+  }
+
+  private noteHost(picture: string): void {
+    try { this.savedHosts.add(new URL(picture).hostname) } catch { /* not an address */ }
   }
 
   /**
@@ -410,11 +483,11 @@ export class SourceService {
    * One image (cover or chapter page): from a saved chapter, or fetched through the site's connector. `rank` = its place
    * in the line. A download never takes the page from the chapter it is about to replace.
    */
-  async fetchImageBytes(url: string, rank?: number): Promise<{ bytes: Uint8Array; contentType: string } | null> {
+  async fetchImageBytes(url: string, rank?: number, options?: { signal?: AbortSignal; anew?: boolean }): Promise<{ bytes: Uint8Array; contentType: string } | null> {
     if (!/^https?:\/\//i.test(url)) return null
-    const here = rank === RANK.download ? null : await this.saved?.picture(url)
+    const here = rank === RANK.download ? null : await this.saved?.picture(url) ?? await this.texts?.picture?.(url)
     if (here) return here
-    if (this.pictures) return this.pictures.bytes(url, rank)
+    if (this.pictures) return this.pictures.bytes(url, rank, options)
     const connector = this.connectorForHost(url)
     if (!connector?.fetchImage) return null
     return connector.fetchImage(url)
@@ -485,7 +558,7 @@ export class SourceService {
    * yet (after a restart): then only a picture that was fetched before is given, else null.
    */
   async webImageResponse(url: string, options: { width?: number; mayAsk?: boolean } = {}): Promise<Response | null> {
-    const here = await this.saved?.picture(url)
+    const here = await this.saved?.picture(url) ?? await this.texts?.picture?.(url)
     // A saved page may become a better one (upscaled), so the window asks for it again.
     if (here) return new Response(here.bytes, { status: 200, headers: { 'Content-Type': here.contentType, 'Content-Length': String(here.bytes.length), 'Cache-Control': 'no-cache' } })
     if (this.pictures) return this.pictures.response(url, options)
@@ -537,6 +610,12 @@ export class SourceService {
       this.cameAt = performance.now()
     }
   }
+}
+
+/** What it brings within this time, else null. */
+const inTime = <T>(work: Promise<T | null>, ms: number): Promise<T | null> => {
+  let timer: NodeJS.Timeout | undefined
+  return Promise.race([work, new Promise<null>((done) => { timer = setTimeout(() => done(null), ms) })]).finally(() => clearTimeout(timer))
 }
 
 /** True when `host` belongs to the site that serves `baseUrl` (or its subdomains). */

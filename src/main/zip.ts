@@ -23,6 +23,8 @@ export interface ZipEntry {
   file?: string
   /** Offset of the bytes, when it is known without a local header (RAR, 7z and tar). */
   dataStart?: number
+  /** The checksum of the uncompressed bytes, for whoever wants to be sure of them. */
+  crc?: number
 }
 
 /** A problem with the archive itself; the message is safe to show to people. */
@@ -141,7 +143,7 @@ async function readDirectory(handle: Handle): Promise<ZipEntry[]> {
     }
 
     const name = decodeName(directory.subarray(nameStart, extraStart), (flags & 0x800) !== 0).replace(/\\/g, '/')
-    if (!name.endsWith('/')) entries.push({ name, method, flags, compressedSize, size, localOffset })
+    if (!name.endsWith('/')) entries.push({ name, method, flags, compressedSize, size, localOffset, crc: directory.readUInt32LE(at + 16) })
     at = next
   }
   return entries

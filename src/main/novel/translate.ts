@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { promises as fsp } from 'node:fs'
 import { join } from 'node:path'
 import {
@@ -6,8 +6,9 @@ import {
   type NovelArrival, type NovelTranslateReply, type NovelTranslateRequest, type NovelTranslation
 } from '../../shared/novel'
 import { TRANSLATOR_NAMES, cleanLine, isTranslator, readNames, type KnownName, type TranslatorId } from '../../shared/translate'
-import { writeFlushed } from '../flushed'
+import { copyFlushed, writeFlushed } from '../flushed'
 import type { TextEngine } from '../translate-engine'
+import type { KnownPlaces } from '../translation-places'
 import { namesIn, readTeller, type Teller, type WorkNames } from '../work-names'
 import { cleanArabic } from './clean'
 import { novelText, type NovelQuestion } from './prompt'
@@ -29,6 +30,8 @@ export interface NovelTranslatorOptions {
   choice: { get(): TranslatorId | null; set(id: TranslatorId): void }
   /** The person's own instructions for translations. */
   notes(): string
+  /** Knows the chapters of a book again that lies elsewhere now. */
+  places?: KnownPlaces<string>
 }
 
 /** An answer that is one, or what is wrong with it (said to the model when it is asked again). */
@@ -85,11 +88,14 @@ export class NovelTranslator {
   }
 
   async load(chapter: string): Promise<NovelTranslation | null> {
-    try {
-      return readNovelTranslation(JSON.parse(await fsp.readFile(this.fileFor(chapter), 'utf8')))
-    } catch {
-      return null
-    }
+    const read = (file: string): Promise<NovelTranslation | null> => fsp.readFile(join(this.options.directory, file), 'utf8').then((text) => readNovelTranslation(JSON.parse(text))).catch(() => null)
+    const own = await read(novelFileName(chapter))
+    if (own) return own
+    const elsewhere = await this.options.places?.find(chapter).catch(() => null)
+    const found = elsewhere ? await read(elsewhere) : null
+    // Kept under its new place from now on: the next time it is found at once.
+    if (found) await this.save(chapter, found).then(() => fsp.rm(join(this.options.directory, elsewhere!), { force: true })).catch((error) => console.error('A translation could not be kept under its new place', error))
+    return found
   }
 
   async save(chapter: string, value: unknown): Promise<void> {
@@ -98,7 +104,32 @@ export class NovelTranslator {
     const text = JSON.stringify(checked)
     if (text.length > MAX_SAVED_BYTES) throw new Error('This translation is too large to save.')
     await fsp.mkdir(this.options.directory, { recursive: true })
-    await writeFlushed(this.fileFor(chapter), text)
+    await writeFlushed(join(this.options.directory, novelFileName(chapter)), text)
+    await this.options.places?.note(chapter, novelFileName(chapter)).catch((error) => console.error('Where a translated chapter lies could not be noted', error))
+  }
+
+  /** The chapter is read under another name (novelRefKey) now. Its Arabic goes by the words of the text, so it only counts where they are the same. */
+  async copy(from: string, to: string): Promise<void> {
+    await copyFlushed(join(this.options.directory, novelFileName(from)), join(this.options.directory, novelFileName(to)))
+  }
+
+  /**
+   * Chapters that lie in other files from now on take their translations along. What is kept for the new place already
+   * stays, unless that goes somewhere else itself: two volumes can have changed their names with each other.
+   */
+  async carry(moved: readonly (readonly [from: string, to: string, copy: boolean])[]): Promise<void> {
+    const there = new Set(await fsp.readdir(this.options.directory).catch(() => []))
+    const steps = moved.map(([from, to, copy]) => ({ old: `${mark(from)}.json`, now: `${mark(to)}.json`, copy })).filter(({ old, now }) => old !== now && there.has(old))
+    const leaving = new Set(steps.flatMap(({ old, copy }) => (copy ? [] : [old])))
+    const open = steps.filter(({ now }) => !there.has(now) || leaving.has(now))
+    const at = (name: string): string => join(this.options.directory, name)
+    // Those that lie in the way of another one are put aside first.
+    const aside = new Map(open.flatMap(({ now }) => (there.has(now) ? [[now, `${now}.${randomUUID()}.tmp`] as const] : [])))
+    for (const [name, other] of aside) await fsp.rename(at(name), at(other))
+    for (const { old, now, copy } of open) {
+      const from = at(aside.get(old) ?? old)
+      await (copy ? fsp.copyFile(from, at(now)) : fsp.rename(from, at(now))).catch((error) => console.error('A translation could not be taken along', error))
+    }
   }
 
   /** The names of a work and their Arabic, for its page. */
@@ -123,14 +154,12 @@ export class NovelTranslator {
   carryNames(from: unknown, to: unknown): Promise<void> {
     return this.options.names.carry(cleanLine(from) ?? '', cleanLine(to) ?? '')
   }
-
-  private fileFor(chapter: string): string {
-    return join(this.options.directory, `${mark(chapter)}.json`)
-  }
 }
 
 /** File names and marks never hold a book's name or address themselves. */
 const mark = (chapter: string): string => createHash('sha256').update(JSON.stringify(['ar', chapter])).digest('hex').slice(0, 40)
+/** What the translation of a chapter (novelRefKey) is called on the disk. */
+export const novelFileName = (chapter: string): string => `${mark(chapter)}.json`
 
 /** What the page asks for, checked. Throws when it is nothing to translate. */
 export function readNovelRequest(value: unknown): NovelTranslateRequest {

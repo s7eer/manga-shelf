@@ -68,6 +68,38 @@
 .other-site:hover { background: var(--edge); }
 .other-site strong { color: var(--text); }
 .other-site span:last-child { margin-inline-start: auto; }
+/* A work that the library has from another site, on its page here. */
+.read-elsewhere { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s1) var(--s3); margin-block: var(--s2) 0; color: var(--soft); font-size: var(--t-plate); }
+.source-state + .source-state { margin-top: var(--s5); }
+.source-state-ways { display: flex; flex-wrap: wrap; align-items: start; gap: 0 var(--s3); width: 100%; }
+.source-state-ways .other-sites { max-width: none; }
+.source-state-ways .other-site { max-width: 460px; }
+
+/* "Read here from now on": the page where reading stopped, the page where it goes on, and what that means. */
+.app-dialog#move-dialog { width: min(calc(100% - 32px), 520px); }
+/* Titles of novels can be a sentence of six lines. */
+#move-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.move-question { color: var(--soft); font-size: var(--t-body); }
+.move-question b { color: var(--text); font-weight: 600; }
+.move-pages { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: start; gap: var(--s4); margin-block: var(--s4) var(--s2); }
+.move-arrow { align-self: center; margin-bottom: 84px; color: var(--muted); font: 400 var(--t-head)/1 var(--font); }
+.peek { display: grid; justify-items: center; gap: var(--s3); min-width: 0; margin: 0; text-align: center; }
+.peek-page { display: block; width: clamp(96px, 100%, min(160px, (100vh - 420px) / 1.5)); aspect-ratio: 2 / 3; overflow: hidden; border-radius: var(--r-press); background: var(--raised); }
+.peek-page img { width: 100%; height: 100%; object-fit: cover; }
+.peek-page .bone { height: 100%; }
+.peek-page.is-text { padding: var(--s3); color: var(--soft); font-size: var(--t-note); line-height: 1.6; text-align: start; }
+.peek-page.is-text > span { display: block; }
+.peek-none { display: grid; place-items: center; height: 100%; padding: var(--s3); color: var(--muted); font-size: var(--t-note); }
+.peek figcaption { display: grid; gap: 2px; min-width: 0; color: var(--muted); font-size: var(--t-note); overflow-wrap: anywhere; }
+.peek b { color: var(--text); font-weight: 600; font-size: var(--t-plate); }
+.peek .link-button { justify-self: center; }
+.move-lines { display: grid; gap: var(--s2); margin: var(--s4) 0 0; }
+.move-lines > div { display: grid; grid-template-columns: 92px minmax(0, 1fr); gap: var(--s3); font-size: var(--t-plate); line-height: 1.5; }
+.move-lines dt { color: var(--muted); }
+.move-lines dd { margin: 0; color: var(--soft); overflow-wrap: anywhere; }
+.move-hole { margin-block: var(--s3) 0; color: var(--gold); font-size: var(--t-plate); }
+.move-shown { display: grid; gap: var(--s2); margin-block: var(--s3); color: var(--soft); font-size: var(--t-plate); }
+.move-shown .field { min-height: 40px; max-width: 200px; background: var(--raised); }
 
 @media (max-width: 1000px) {
   .site-search { flex-basis: 100%; }

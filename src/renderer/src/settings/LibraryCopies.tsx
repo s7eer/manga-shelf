@@ -1,21 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { LibraryCopy } from '../../../shared/types'
-import { plural } from '../components/common'
 import { showNotice } from '../components/Notices'
 import { hasBackend, useLibrary } from '../state/library'
 import { Item, SaveError, useSaving } from './parts'
+import { dayOf, manyOf, timeOf } from './words'
 
 const WHY: Record<LibraryCopy['why'], string> = {
   recent: 'a little earlier',
   day: 'before that day’s changes',
   update: 'before an update',
-  replaced: 'before you went back to a copy',
+  replaced: 'before you went back to a copy or restored a backup',
   aside: 'put aside because it could not be opened then'
 }
-
-const count = (number: number, word: string): string => plural(number, word).replace(/^\d+/, number.toLocaleString('en-US'))
-const dayOf = (at: number): string => new Date(at).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })
-const timeOf = (at: number): string => new Date(at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
 
 /** The older copies of the library. Choosing one asks first; what is there now is kept as a copy. */
 export function LibraryCopyList() {
@@ -52,7 +48,7 @@ export function LibraryCopyList() {
         <div className="set-folder" key={copy.id} data-testid="library-copy" data-why={copy.why}>
           <div>
             <p className="set-copy-day">{dayOf(copy.savedAt)}, {timeOf(copy.savedAt)}</p>
-            <p className="micro">{count(copy.works, 'work')} &#183; {count(copy.chapters, 'chapter')} &#183; {WHY[copy.why]}</p>
+            <p className="micro">{manyOf(copy.works, 'work')} &#183; {manyOf(copy.chapters, 'chapter')} &#183; {WHY[copy.why]}</p>
           </div>
           {copy.open ? <p className="micro set-copy-open" data-testid="library-copy-open">Open now</p> : chosen !== copy.id
             ? <button type="button" className="reader-control small" disabled={saving} data-testid="library-copy-choose" onClick={() => setChosen(copy.id)}>Go back to this</button>

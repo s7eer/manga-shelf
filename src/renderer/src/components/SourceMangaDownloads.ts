@@ -3,11 +3,10 @@
  * through the existing download queue, and read each chapter's latest job.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { SourceChapter, SourceDownloadJobState, SourceDownloadRequest, SourceMangaDetails } from '../../../shared/sources'
+import type { SourceChapter, SourceDownloadJobState, SourceMangaDetails } from '../../../shared/sources'
 import type { Series } from '../../../shared/types'
-import { orderOf } from '../../../shared/chapter-order'
 import { matchDownloadSeries, takesDownloads } from '../../../shared/download-folders'
-import { chaptersHere } from '../sites/download-choices'
+import { chaptersHere, downloadRequests } from '../sites/download-choices'
 import { hasBackend, useLibrary } from '../state/library'
 import { useSourceDownloads } from '../state/source-downloads'
 import { showNotice } from './Notices'
@@ -105,20 +104,7 @@ export function useQueueChapters(details: SourceMangaDetails | null) {
     try {
       // The text of a novel is kept by the app itself: there is no folder to choose.
       if (details.kind !== 'novel' && !(await ensureDownloadFolder())) return
-      const joins = await joinsFolder(details)
-      const order = orderOf(details.chapters).map((entry) => entry.chapter)
-      const maxRealNumber = order.reduce((max, chapter) => Math.max(max, chapter.number ?? 0), 0)
-      const before = new Map<string, number>()
-      let last = 0
-      for (const chapter of order) {
-        if (chapter.number === null) before.set(chapter.url, last)
-        else last = chapter.number
-      }
-      const queued = await window.mangaShelf.downloadSourceChapters(chapters.map((chapter): SourceDownloadRequest => ({
-        sourceId: details.sourceId, seriesTitle: details.title, chapterTitle: chapter.title, chapterUrl: chapter.url,
-        number: chapter.number, maxRealNumber, workUrl: details.url, ...(joins ? { joins } : {}), ...(details.kind === 'novel' ? { novel: true as const } : {}),
-        ...(before.has(chapter.url) ? { after: before.get(chapter.url) } : {})
-      })))
+      const queued = await window.mangaShelf.downloadSourceChapters(downloadRequests(details, chapters, await joinsFolder(details)))
       if (!queued) return
       showNotice(
         queued === 1 ? `Downloading “${chapterLabel(chapters[0])}”` : `Downloading ${queued} chapters`,

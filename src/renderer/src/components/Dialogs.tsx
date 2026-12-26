@@ -15,6 +15,7 @@ import {
   type AniListQuery
 } from '../../../shared/anilist'
 import { isNovel } from '../../../shared/kinds'
+import { savedStay } from '../library/work-facts'
 import { hasBackend, useLibrary, volumesOf } from '../state/library'
 import { showNotice } from './Notices'
 import { plural } from './common'
@@ -25,6 +26,7 @@ import { isDownloadFolder, scanWork } from '../state/scan-work'
 import { useWebRefresh } from '../state/web-library'
 import { openAniListPicker } from '../state/anilist-picker'
 import { useMoveWork } from '../library/useMoveWork'
+import { useNav } from '../state/nav'
 import { withCoversHere } from '../pdf/thumbnails'
 import { MoveQuestion } from './MoveQuestion'
 
@@ -91,6 +93,7 @@ export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { ser
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
   const move = useMoveWork(series)
+  const { navigate } = useNav()
   const [confirmRemove, setConfirmRemove] = useState(false)
   const [online, setOnline] = useState(false)
   const [aniListBusy, setAniListBusy] = useState(false)
@@ -624,6 +627,7 @@ export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { ser
         <div className="settings-row">
           <button type="button" className="reader-control" onClick={rescan} data-testid="rescan-series">{series.web ? 'Check for new chapters' : 'Rescan folder'}</button>
           {!series.web && hasBackend() && <button type="button" className="reader-control" onClick={() => { setMessage(''); setError(''); void move.choose() }} disabled={move.busy} data-testid="change-folder">{move.busy ? 'Scanning…' : 'Change folder…'}</button>}
+          {series.web && <button type="button" className="reader-control" data-testid="change-site" onClick={() => { onClose(); navigate({ name: 'source-manga', sourceId: series.web!.sourceId, url: series.web!.url, others: true }) }}>Change site…</button>}
           {!novel && <>
           <button type="button" className="reader-control" onClick={coversFromFolder} data-testid="covers-from-folder">Covers from folder&#8230;</button>
           <button type="button" className="reader-control" onClick={() => void findMissingCovers()} disabled={coverBusy}
@@ -639,7 +643,7 @@ export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { ser
         {confirmRemove && (
           <p className="dialog-note">
             This removes the series and its reading history (progress, read marks, bookmarks).{' '}
-            {series.web ? 'Nothing changes on the site.' : 'Your files are not touched.'} This cannot be undone.
+            {series.web ? `Nothing changes on the site.${savedStay(series)}` : 'Your files are not touched.'} This cannot be undone.
           </p>
         )}
         <div className="settings-actions">

@@ -36,10 +36,20 @@ function leftAtTheEnd(chapter: Chapter, place: Progress, read: ReadonlySet<strin
   return pages === undefined || (place.page >= pages - NEARLY && (place.share === undefined || partRead(place, pages) >= MOST))
 }
 
-/** A chapter whose file is gone (see away-chapters.ts): the place of the one that comes after it, -1 when none does. */
+/** The numbers of these chapters never begin again. */
+const rises = (chapters: readonly Chapter[]): boolean => {
+  let last = Number.NEGATIVE_INFINITY
+  return chapters.every(({ number }) => Number.isNaN(number) || (number >= last && ((last = number), true)))
+}
+
+/** A chapter whose file is gone (see away-chapters.ts), or that the new site of its work does not have: the place of the one that comes after it, -1 when none does. */
 function afterGone({ chapters, away, title }: Work, key: string): number {
   const gone = away?.find((chapter) => chapter.key === key)
   if (!gone) return -1
+  // The address of a chapter on a site says nothing of its place, its number does.
+  if (/^https?:\/\//i.test(gone.file)) return rises(chapters) ? chapters.findIndex(({ number }) => number > gone.number) : -1
+  // Without one of its books a novel is counted anew: the number the chapter had says nothing any more.
+  if (gone.kind === 'text') return -1
   const order = inReadingOrder([...chapters, gone], title)
   return chapters.indexOf(order[order.indexOf(gone) + 1])
 }

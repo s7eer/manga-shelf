@@ -111,6 +111,13 @@ export class SiteManager {
     this.options.moved?.(id, found.baseUrl)
   }
 
+  /** The sites of a backup: those that are not here can be used at once. `isFresh`: nobody has chosen anything here, so ready-made ones that were removed there go as well. */
+  bringIn(raw: unknown, isFresh: boolean): void {
+    const added = new Set(this.store.bringIn(raw, isFresh).map(({ id }) => id))
+    for (const site of this.active()) if (added.has(site.id)) this.register(site)
+    for (const { id } of this.hidden()) this.options.service.removeConnector(id)
+  }
+
   remove(id: string): void {
     const { sites, hidden } = this.store.get()
     const ready = SITE_CATALOG.some((site) => site.id === id)

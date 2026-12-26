@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { novelRefKey } from '../../../shared/novel'
+import { novelRefKey, novelRefOf } from '../../../shared/novel'
 import type { TranslatorId, TranslatorState, TranslatorStatus } from '../../../shared/translate'
 import { hasBackend } from '../state/library'
 import type { TranslationControls } from '../translate/useTranslation'
 import { novelArabic, type ChapterArabic } from './arabic'
 import { needsTranslating } from './parts'
-import { novelRefOf, readChapter } from './texts'
+import { readChapter } from './texts'
 import type { Flow, Item } from './useFlow'
 
 /** The next chapter is prepared from here on: whoever has read this much of a chapter will read the next one too. */

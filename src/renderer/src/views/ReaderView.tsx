@@ -295,7 +295,7 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
           for (const box of computeLayout({ step: s, sizeOf: (page) => first[page - 1], available, fit, zoom, direction }).boxes) {
             if (box.page) pageRenderer.render(url, box.page, pixelWidth(box.width), { prefetch: true, priority: 3 }).catch(() => {})
           }
-          await translationStore.open({ sourceUrl: url, pageCount })
+          await translationStore.open({ sourceUrl: url, pageCount }, series.title)
           if (!cancelled) for (const page of s.pages) translationStore.prepare({ sourceUrl: url, pageCount }, page)
         } catch { /* best effort */ }
       }

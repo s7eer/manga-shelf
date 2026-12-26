@@ -71,6 +71,9 @@ class TranslationStore {
   private listeners = new Set<() => void>()
   private job: string | null = null
   private stopping = false
+  /** The title each chapter's names were read for, and whether one was corrected while a chapter is being translated. */
+  private readFor = new Map<string, string>()
+  private outdated = false
   private shown = true
   /** The settings have a page to show the lettering on, or it was looked for. */
   private sampleKept = false
@@ -94,11 +97,16 @@ class TranslationStore {
   /** Another chapter is being translated right now. */
   busyElsewhere = (sourceUrl: string | undefined): boolean => this.job !== null && this.job !== sourceUrl
 
-  /** Look for a saved translation of a chapter that was just opened. */
-  async open({ sourceUrl, pageCount, webImages }: PageReader): Promise<void> {
-    if (!hasBackend() || this.chapters.get(sourceUrl)?.doc || this.job === sourceUrl) return
-    const doc = await window.mangaShelf.loadTranslation({ sourceUrl, pageCount }).catch(() => null)
-    if (doc && !this.chapters.get(sourceUrl)?.doc) this.update(sourceUrl, { doc })
+  /** Look for a saved translation of a chapter that was just opened, with the names of its work as they are written now. */
+  async open({ sourceUrl, pageCount, webImages }: PageReader, work: string): Promise<void> {
+    // A site can say the title later than the pages.
+    const isKnown = (): boolean => !!this.chapters.get(sourceUrl)?.doc && this.readFor.get(sourceUrl) === work
+    if (!hasBackend() || isKnown() || this.job === sourceUrl) return
+    const doc = await window.mangaShelf.loadTranslation({ sourceUrl, pageCount }, work).catch(() => null)
+    if (doc && !isKnown() && this.job !== sourceUrl) {
+      this.readFor.set(sourceUrl, work)
+      this.update(sourceUrl, { doc })
+    }
     if (doc && !this.sampleKept) {
       this.sampleKept = true
       if (!(await window.mangaShelf.loadTranslationSample().catch(() => null))) void keepSample({ sourceUrl, pageCount, webImages }, doc)
@@ -108,6 +116,15 @@ class TranslationStore {
   /** The pictures to lay over a page, once they are ready (see prepare). */
   overlay(sourceUrl: string, page: number): Patch[] | undefined {
     return this.overlays.get(keyOf(sourceUrl, page))?.patches ?? undefined
+  }
+
+  /** A name was corrected in the names book: what is kept is read again, and lettered with it. */
+  namesChanged(): void {
+    for (const sourceUrl of [...this.chapters.keys()]) if (sourceUrl !== this.job) this.chapters.delete(sourceUrl)
+    this.readFor.clear()
+    this.outdated = this.job !== null
+    this.overlays.clear()
+    this.notify()
   }
 
   /** Another font or size was chosen: every page is lettered again from its saved lines. */
@@ -221,10 +238,14 @@ class TranslationStore {
       await Promise.allSettled(out)
     } finally {
       if (Object.keys(doc.pages).length) await window.mangaShelf.saveTranslation({ sourceUrl, pageCount }, doc).catch(() => {})
+      // Some of its pages were finished before a name was corrected.
+      const corrected = this.outdated ? await window.mangaShelf.loadTranslation({ sourceUrl, pageCount }, work).catch(() => null) : null
+      this.outdated = false
       this.job = null
+      this.readFor.set(sourceUrl, work)
       this.sampleKept = true
       void keepSample(reader, doc)
-      this.update(sourceUrl, { doc: { ...doc }, working: false, failure: outcome.failure })
+      this.update(sourceUrl, { doc: corrected ?? { ...doc }, working: false, failure: outcome.failure })
     }
   }
 

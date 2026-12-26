@@ -2,8 +2,12 @@
  * Questions to many sites at once. Each answers at its own pace, and what is known so
  * far is told after every answer. No React: the hooks around it are in all-sites.ts.
  */
+import { unlocked } from '../../../shared/chapter-order'
 import type { SourceChapter, SourceId, SourceInfo, SourceMangaDetails, SourceMangaSummary } from '../../../shared/sources'
 import { workKey } from '../../../shared/title-key'
+import type { WebOrigin } from '../../../shared/web-series'
+import { findWorks } from '../library/find-works'
+import { namesInTitle } from '../sites/names-in-title'
 import { isBeside, latinName, otherNamesOf, relevance, tellsApart, type SiteAnswer, type SiteAnswers } from './all-sites-merge'
 
 type Site = Pick<SourceInfo, 'id' | 'novels'>
@@ -79,15 +83,19 @@ export interface OtherPlace {
   source: SourceInfo
   /** The one its chapters are in ("ar"), or 'multi'. */
   language: string
-  url: string
-  chapters: SourceChapter[]
+  /** Its page there. */
+  work: SourceMangaDetails
   /** The chapter being read, when this site has it. */
   same: SourceChapter | null
+  /** It was read there before it came here (shared/move-work.ts). */
+  before?: true
 }
 
 export interface Elsewhere {
   /** Places that have the chapter first, of these the ones in the same language, then those with more chapters. */
   places: OtherPlace[]
+  /** Works there that are only called alike: a person can say whether it is the same. Known at the end. */
+  alike: { source: SourceInfo; item: SourceMangaSummary }[]
   /** Sites that did not answer. */
   silent: SourceInfo[]
 }
@@ -101,6 +109,10 @@ export interface WantedWork {
   /** Of the site it is read on. */
   language?: SourceInfo['language']
   novel: boolean
+  /** Its page that is open: on its own site it is looked for under another address. */
+  url?: string
+  /** Where it was read before: that page is known. */
+  before?: WebOrigin['before']
 }
 
 /** So many other names are tried on a site that does not know the first one. */
@@ -112,7 +124,7 @@ function sameWork(items: readonly SourceMangaSummary[], { title, names, novel }:
   const keys = new Set([title, ...names].filter(tellsApart).map(workKey))
   const called = fit.filter((item) => workKey(item.title) === workKey(title))
   // The coloured edition is another work, though it has the name of the first among its own.
-  return [...called, ...fit.filter((item) => !called.includes(item) && isBeside(item.title) === isBeside(title) && [item.title, ...otherNamesOf(item)].some((name) => tellsApart(name) && keys.has(workKey(name))))]
+  return [...called, ...fit.filter((item) => !called.includes(item) && isBeside(item.title) === isBeside(title) && [...namesInTitle(item.title), ...otherNamesOf(item)].some((name) => tellsApart(name) && keys.has(workKey(name))))]
 }
 
 /** Looks for a work on these sites, by its name and by the ones that turn up on the way. */
@@ -122,36 +134,50 @@ export async function findElsewhere(
   let places: OtherPlace[] = []
   const silent = new Set<SourceInfo>()
   const learned: string[] = [...wanted.names]
-  const missing = new Set<SourceInfo>()
+  /** Sites that do not have it under the names so far, with what they answered. */
+  const missing = new Map<SourceInfo, SourceMangaSummary[]>()
+  const say = (alike: Elsewhere['alike'] = []): void => tell({ places, alike, silent: [...silent] })
+
+  /** One work that has a chapter to read. */
+  const open = async (source: SourceInfo, url: string, before?: true): Promise<boolean> => {
+    const work = await read(source.id, url)
+    if (!work || !unlocked(work.chapters).length) return false
+    const same = wanted.chapter === null ? null : work.chapters.find((entry) => entry.number === wanted.chapter && !entry.locked) ?? null
+    const language = work.chapters.find((entry) => entry.language)?.language ?? source.language
+    const fits = (place: OtherPlace): number => (!place.same ? 0 : place.language === wanted.language ? 2 : 1)
+    places = [...places, { source, language, work, same, ...(before ? { before } : {}) }].sort((a, b) => fits(b) - fits(a) || b.work.chapters.length - a.work.chapters.length)
+    say()
+    return true
+  }
 
   const look = async (source: SourceInfo, query: string): Promise<void> => {
     const answer = await ask(source.id, query)
     if ('failed' in answer) { silent.add(source); return }
     silent.delete(source)
-    const matches = sameWork(answer.items, { ...wanted, names: learned })
-    if (!matches.length) { missing.add(source); return }
+    const items = answer.items.filter((item) => item.url !== wanted.url)
+    const matches = sameWork(items, { ...wanted, names: learned })
+    if (!matches.length) { missing.set(source, [...(missing.get(source) ?? []), ...items]); return }
     missing.delete(source)
     // A site can have it twice, and one of them without a chapter.
     for (const match of matches.slice(0, 2)) {
       if (!isBeside(match.title)) learned.push(match.title, ...(match.names ?? []))
-      const chapters = (await read(source.id, match.url))?.chapters ?? []
-      if (!chapters.length) continue
-      const same = wanted.chapter === null ? null : chapters.find((entry) => entry.number === wanted.chapter && !entry.locked) ?? null
-      const language = chapters.find((entry) => entry.language)?.language ?? source.language
-      const fits = (place: OtherPlace): number => (!place.same ? 0 : place.language === wanted.language ? 2 : 1)
-      places = [...places, { source, language, url: match.url, chapters, same }].sort((a, b) => fits(b) - fits(a) || b.chapters.length - a.chapters.length)
-      tell({ places, silent: [...silent] })
-      return
+      if (await open(source, match.url)) return
     }
   }
 
-  await Promise.all(sites.map((source) => look(source, wanted.title)))
+  const { before } = wanted
+  await Promise.all(sites.map(async (source) => (before?.sourceId === source.id && await open(source, before.url, true)) || look(source, wanted.title)))
   const tried = new Set([workKey(wanted.title)])
+  const untried = (fits: (name: string) => boolean): string | undefined => learned.find((entry) => !tried.has(workKey(entry)) && tellsApart(entry) && fits(entry))
   for (let more = 0; more < MORE_NAMES && missing.size; more++) {
-    const name = learned.find((entry) => !tried.has(workKey(entry)) && !/(?!\p{Script=Latin})\p{L}/u.test(entry) && tellsApart(entry))
-    if (!name) break
-    tried.add(workKey(name))
-    await Promise.all([...missing].map((source) => look(source, name)))
+    const latin = untried((name) => !/(?!\p{Script=Latin})\p{L}/u.test(name))
+    // Some Arabic sites only write the Arabic name.
+    const arabic = more > 0 || !latin ? untried((name) => ARABIC.test(name)) : undefined
+    for (const name of [latin, arabic]) if (name) tried.add(workKey(name))
+    await Promise.all([...missing.keys()].map((source) => { const name = (source.language === 'ar' && arabic) || latin; return name && look(source, name) }))
   }
-  tell({ places, silent: [...silent] })
+  say([...missing].flatMap(([source, items]) => {
+    const [item] = findWorks(items.filter((entry) => (entry.kind === 'novel') === wanted.novel), wanted.title, (entry) => [entry.title])
+    return item ? [{ source, item }] : []
+  }))
 }

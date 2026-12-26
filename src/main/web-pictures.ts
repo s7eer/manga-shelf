@@ -216,15 +216,28 @@ export class WebPictures {
     return new Response(body, { status: 200, headers: { 'Content-Type': job.kind ? PICTURE_TYPES[job.kind] : typeByAddress(url) } })
   }
 
-  /** For the enlarger and for downloads: the whole picture. A downloaded one gets a file of its own and is not kept here. */
-  async bytes(url: string, rank: number = RANK.enhance): Promise<StoredPicture> {
+  /**
+   * For the enlarger and for downloads: the whole picture. A downloaded one gets a file of its own and is not kept here.
+   * Whoever does not want it any longer says so with the `signal`. `anew`: from its site, also when it is kept.
+   */
+  async bytes(url: string, rank: number = RANK.enhance, { signal, anew = false }: { signal?: AbortSignal; anew?: boolean } = {}): Promise<StoredPicture> {
     const name = this.nameOf(url)
-    const kept = this.jobs.has(name) ? null : await this.options.store.read(name)
+    const kept = anew || this.jobs.has(name) ? null : await this.options.store.read(name)
+    if (signal?.aborted) throw new LookupError('cancelled')
     if (kept) return kept
     const job = this.job(url, name, rank)
     if (rank < RANK.download) job.keep = true
     job.takers++
-    return job.whole.finally(() => { job.takers-- })
+    let leave = (): void => {}
+    const left = new Promise<never>((_, reject) => { leave = () => reject(new LookupError('cancelled')) })
+    signal?.addEventListener('abort', leave)
+    try {
+      return await Promise.race([job.whole, left])
+    } finally {
+      signal?.removeEventListener('abort', leave)
+      job.takers--
+      if (signal?.aborted) this.leave(job)
+    }
   }
 
   /** Get a picture that nobody has asked for yet onto the disk. Everything else goes before it, also while it is on its way. */

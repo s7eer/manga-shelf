@@ -161,9 +161,13 @@ export interface SourceDownloadJobState {
   joins?: true
   /** The chapter of a novel: its text is kept by the app, and there is no folder. */
   novel?: true
-  /** The site does not answer, or asked for a pause: what waits for it goes on by itself. Said by the first of its chapters in the queue. */
-  waitsFor?: 'answer' | 'pause'
+  /** The site does not answer, asked for a pause, or sends no pictures: what waits for it goes on by itself. Said by the first of its chapters in the queue. */
+  waitsFor?: 'answer' | 'pause' | 'pictures'
   error: string | null
+  /** So many more chapters of this work were finished before it and have left the list since. */
+  more?: number
+  /** It failed because of the folder for downloads (not there, full, or closed to the app): it goes on once another one is chosen. */
+  folderTrouble?: true
   createdAt: number
   updatedAt: number
 }
@@ -201,8 +205,21 @@ export interface SavedChapter {
   joined?: true
   /** How many pages it has, for such a plain folder: no note in it says so. */
   pageCount?: number
+  /** The address in the note in its folder, when the work went to another site since. */
+  noted?: string
   /** Pages of it are damaged: it does not count as saved, and can be downloaded again. */
   torn?: true
+  /** Its drive, or the whole folder for downloads, is not there at the moment (said by the list, never kept in it). */
+  away?: true
+}
+
+/** A work goes to another site (see move-work.ts): what this computer has of it learns the new addresses. */
+export interface SavedMove {
+  from: { sourceId: SourceId; url: string }
+  to: { sourceId: SourceId; url: string }
+  novel?: true
+  /** Address here, address there. A saved chapter that the other site does not have keeps its own. */
+  chapters: [from: string, to: string][]
 }
 
 /** A work as the notes in its downloaded chapters tell it: these chapters, the newest first, and nothing else of its list. */
@@ -210,7 +227,13 @@ export interface SavedWork {
   sourceId: SourceId
   url: string
   title: string
-  chapters: SourceChapter[]
+  chapters: SavedWorkChapter[]
+}
+
+export interface SavedWorkChapter extends SourceChapter {
+  folder: string
+  /** Where it stands among the others: its number, or for an extra one just behind the chapter it came out after. */
+  place: number
 }
 
 /** The renderer-facing surface for web sources (merged into MangaShelfApi). */
@@ -249,9 +272,11 @@ export interface SourceApi {
   downloadSourceChapters(requests: SourceDownloadRequest[]): Promise<number>
   /** Try failed downloads again; pages that arrived are kept. Answers how many wait now. */
   retrySourceDownloads(ids: string[]): Promise<number>
-  /** Downloaded chapters that are on disk now: of one work, or of all. */
+  /** Downloaded chapters that are on disk now, of one work. Of all works, also those whose drive is away. */
   savedChapters(workUrl?: string): Promise<SavedChapter[]>
-  /** What their folders say of a work the library does not know (any more); null when they say nothing. */
+  /** What is saved or translated of these chapters belongs to another page of their work from now on. Answers with what was saved, the way back. */
+  moveSavedChapters(move: SavedMove): Promise<SavedMove['chapters']>
+  /** What their folders say of a work, for a library that does not know it, or has lost chapters of it; null when they say nothing. */
   savedWork(workUrl: string): Promise<SavedWork | null>
   /** What the sites list as changed last: one or two requests for many works. */
   newestOnSource(sourceId: SourceId): Promise<LookupResult<SourceListing>>

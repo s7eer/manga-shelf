@@ -36,7 +36,7 @@ export function rememberAway(series: Series, look: (known: Series) => Series): S
   const { away: _before, ...found } = look({ ...series, chapters: known })
   const files = new Set(found.chapters.map(({ file }) => file))
   const keys = new Set(found.chapters.map(({ key }) => key))
-  // Chapters that lie elsewhere are not lost with this folder, and those of a book are counted anew with the book.
-  const away = known.filter((chapter) => !chapter.absolutePath && chapter.kind !== 'text' && !files.has(chapter.file) && !keys.has(chapter.key))
+  // Chapters that lie elsewhere are not lost with this folder.
+  const away = known.filter((chapter) => !chapter.absolutePath && !files.has(chapter.file) && !keys.has(chapter.key))
   return away.length ? { ...found, away: away.slice(0, MOST_AWAY) } : found
 }

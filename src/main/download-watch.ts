@@ -10,7 +10,7 @@ import type {
 } from '../shared/download-folders'
 import { sameTitle } from '../shared/chapter-list'
 import { isPageName } from '../shared/scan-rules'
-import { scanDownloadFolder, type KnownTitle, type SeriesScan } from './download-scan'
+import { scanDownloadFolder, scanOwnFolder, type Joins, type KnownTitle, type OwnChapters, type SeriesScan } from './download-scan'
 import { watchFolder, type FolderWatch } from './folder-watch'
 
 export { detectDownloadLayout } from './download-scan'
@@ -51,6 +51,12 @@ interface FolderState {
   reported: Set<string>
   pending: Map<string, PendingChapter>
   firstSweep: boolean
+  /** In the app's own folder: where to look for chapters that no list knows. Not everywhere at every look, for the folder can be a whole drive. */
+  wide: 'all' | Set<string>
+  /** Chapter folders there that say nothing of the app. */
+  foreign: Set<string>
+  /** Chapters there that were deleted. */
+  deleted: Set<string>
   exists: boolean
   seriesCount: number
   chapterCount: number
@@ -61,7 +67,12 @@ export interface DownloadWatcherOptions {
   getFolders(): DownloadFolder[]
   /** Knows the titles of the library: loose files of those need no word for "chapter" in their name. */
   isInLibrary?: KnownTitle
+  /** Knows which chapters the app made itself: in its own folder only those count. */
+  own?: OwnChapters
+  joins?: Joins
   onSeries(event: DownloadSeriesEvent): void
+  /** A folder is there, at the start or once more. */
+  onThere?(folder: DownloadFolder): void
   onFolders?(statuses: DownloadFolderStatus[]): void
   /** A folder linked while empty got content: remember its real layout. */
   onLayoutChange?(path: string, layout: DownloadLayout): void
@@ -104,12 +115,15 @@ async function fileState(path: string): Promise<ChapterState | null> {
   return { fingerprint: `${stat.size}:${Math.round(stat.mtimeMs)}`, writtenAt: Math.max(stat.mtimeMs, stat.birthtimeMs) }
 }
 
-const statusOf = (path: string, layout: DownloadLayout, counts?: { series: number; chapters: number }): DownloadFolderStatus => ({
+const NOTHING_KNOWN: OwnChapters = { inside: () => [], learn: async () => null }
+
+const statusOf = ({ path, layout, own }: DownloadFolder, counts?: { series: number; chapters: number }): DownloadFolderStatus => ({
   path,
   layout,
   exists: !!counts,
   seriesCount: counts?.series ?? 0,
-  chapterCount: counts?.chapters ?? 0
+  chapterCount: counts?.chapters ?? 0,
+  ...(own ? { own } : {})
 })
 
 export class DownloadWatcher {
@@ -137,13 +151,16 @@ export class DownloadWatcher {
       const key = path.toLowerCase()
       if (this.states.has(key)) continue
       const state: FolderState = {
-        folder: { path, layout: folder.layout },
+        folder: { path, layout: folder.layout, ...(folder.own ? { own: true as const } : {}) },
         watcher: null,
         running: false,
         again: false,
         reported: new Set(),
         pending: new Map(),
         firstSweep: true,
+        wide: 'all',
+        foreign: new Set(),
+        deleted: new Set(),
         exists: false,
         seriesCount: 0,
         chapterCount: 0,
@@ -173,10 +190,10 @@ export class DownloadWatcher {
       const path = resolve(folder.path)
       const state = this.states.get(path.toLowerCase())
       if (state?.statusKey) {
-        return statusOf(state.folder.path, state.folder.layout, state.exists ? { series: state.seriesCount, chapters: state.chapterCount } : undefined)
+        return statusOf(state.folder, state.exists ? { series: state.seriesCount, chapters: state.chapterCount } : undefined)
       }
-      const counts = await countChapters(path, folder.layout)
-      return statusOf(path, folder.layout, counts ?? undefined)
+      const groups = await (folder.own ? scanOwnFolder(path, this.own) : scanDownloadFolder(path, folder.layout)).catch(() => null)
+      return statusOf({ ...folder, path }, groups ? countOf(groups) : undefined)
     }))
   }
 
@@ -198,9 +215,17 @@ export class DownloadWatcher {
     state.watcher = null
   }
 
+  private get own(): OwnChapters {
+    return this.options.own ?? NOTHING_KNOWN
+  }
+
   private watchRoot(state: FolderState): void {
     // A folder that is not there ends its watch at once: the poll timer tries again.
-    state.watcher ??= watchFolder(state.folder.path, () => this.schedule(state), () => {
+    state.watcher ??= watchFolder(state.folder.path, (_event, name) => {
+      if (state.wide !== 'all' && name) state.wide.add(name)
+      else state.wide = 'all'
+      this.schedule(state)
+    }, () => {
       state.watcher = null
       this.schedule(state, 0)
     })
@@ -237,12 +262,17 @@ export class DownloadWatcher {
     try {
       let groups: SeriesScan[]
       try {
-        groups = await scanDownloadFolder(state.folder.path, state.folder.layout, (series, path) =>
+        const works = state.wide
+        if (works === 'all') state.deleted.clear()
+        state.wide = new Set()
+        groups = state.folder.own ? await scanOwnFolder(state.folder.path, this.own, { works, foreign: state.foreign, joins: this.options.joins })
+          : await scanDownloadFolder(state.folder.path, state.folder.layout, (series, path) =>
           // A chapter folder that was reported before is trusted: looking into every
           // one again on each sweep would be slow on a large or a network folder.
-          state.reported.has(`images:${join(state.folder.path, series, path).toLowerCase()}`), this.options.isInLibrary)
+            state.reported.has(`images:${join(state.folder.path, series, path).toLowerCase()}`), this.options.isInLibrary)
         if (!state.exists) this.watchRoot(state)
       } catch {
+        state.wide = 'all'
         this.setStatus(state, undefined)
         this.disposeWatchers(state)
         return
@@ -259,8 +289,14 @@ export class DownloadWatcher {
         for (const chapter of group.chapters) {
           const id = `${chapter.kind}:${chapter.path.toLowerCase()}`
           present.add(id)
-          if (state.reported.has(id)) continue
+          if (state.reported.has(id) || state.deleted.has(id)) continue
           const files = chapter.kind === 'images' ? await folderState(chapter.path) : await fileState(chapter.path)
+          if (state.folder.own) {
+            // It is whole: the app gives a chapter its name last.
+            if (files) ready.push({ id, since: 0, initial, chapter: { ...chapter, arrivedAt: files.writtenAt } })
+            else state.deleted.add(id)
+            continue
+          }
           if (!files) continue
           const pending = state.pending.get(id)
           if (!pending || pending.fingerprint !== files.fingerprint) {
@@ -286,7 +322,7 @@ export class DownloadWatcher {
       for (const id of [...state.pending.keys()]) {
         if (!present.has(id)) state.pending.delete(id)
       }
-      this.setStatus(state, { series: groups.length, chapters: groups.reduce((sum, group) => sum + group.chapters.length, 0) })
+      this.setStatus(state, countOf(groups))
       for (const event of events) this.options.onSeries(event)
       this.armStability(state)
     } catch (error) {
@@ -326,7 +362,10 @@ export class DownloadWatcher {
     state.statusKey = key
     // A folder that just came back gets a fresh sweep; old files are not re-announced
     // because `reported` is kept for the session and the renderer skips existing chapters.
-    if (!existed && state.exists) this.schedule(state, 0)
+    if (!existed && state.exists) {
+      this.schedule(state, 0)
+      this.options.onThere?.(state.folder)
+    }
     void this.status().then((statuses) => this.options.onFolders?.(statuses)).catch(() => undefined)
   }
 
@@ -357,8 +396,5 @@ async function folderState(path: string): Promise<ChapterState | null> {
   }
 }
 
-/** Counts for Settings before the watcher owns a folder. */
-async function countChapters(path: string, layout: DownloadLayout): Promise<{ series: number; chapters: number } | null> {
-  const groups = await scanDownloadFolder(path, layout).catch(() => null)
-  return groups && { series: groups.length, chapters: groups.reduce((sum, group) => sum + group.chapters.length, 0) }
-}
+/** Counts for Settings. */
+const countOf = (groups: SeriesScan[]): { series: number; chapters: number } => ({ series: groups.length, chapters: groups.reduce((sum, group) => sum + group.chapters.length, 0) })

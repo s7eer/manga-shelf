@@ -24,7 +24,8 @@ interface ChapterAhead {
 let ahead: ChapterAhead | null = null
 const current = (): ChapterAhead | null => (ahead && Date.now() - ahead.at < KEEP_MS ? ahead : null)
 
-export function fetchChapterAhead(sourceId: SourceId, chapterUrl: string): void {
+/** `work` is the title the names of its translation are kept under. */
+export function fetchChapterAhead(sourceId: SourceId, chapterUrl: string, work: string): void {
   if (current()?.url === chapterUrl) return
   const mine: ChapterAhead = { url: chapterUrl, at: Date.now(), list: null, images: new Map() }
   ahead = mine
@@ -40,7 +41,7 @@ export function fetchChapterAhead(sourceId: SourceId, chapterUrl: string): void 
       image.src = webImageSrc(url)
     })
     const reader = { sourceUrl: chapterUrl, pageCount: list.length, webImages: list }
-    await translationStore.open(reader)
+    await translationStore.open(reader, work)
     for (let page = 1; page <= Math.min(PAGES, list.length); page++) translationStore.prepare(reader, page)
   })().catch(() => {
     // The chapter is asked for again when it is opened, and says there what went wrong.

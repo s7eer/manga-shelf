@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process'
 import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import electronPath from 'electron'
-import { launchApp, ROOT, cleanEnv, goHome } from './harness.mjs'
+import { cleanEnv, goHome, launchApp, QUIET, ROOT } from './harness.mjs'
 import { BOOKS, needed } from './books.mjs'
 
 const ok = (condition, label) => {
@@ -65,7 +65,7 @@ async function moveWithRetry(from, to) {
   const wasMinimized = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isMinimized())
   ok(wasMinimized, 'first window is minimized before the second launch')
 
-  const second = spawnSync(electronPath, [ROOT], {
+  const second = spawnSync(electronPath, [...QUIET, ROOT], {
     env: cleanEnv({ MANGA_SHELF_USER_DATA: userData, ELECTRON_RENDERER_URL: '' }),
     timeout: 20000,
     encoding: 'utf8',

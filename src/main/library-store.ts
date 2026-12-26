@@ -101,6 +101,7 @@ function normalizeChapter(raw: unknown, report?: NormalizationReport): Chapter |
     ...kindField(raw.kind, raw.file),
     ...(typeof raw.absolutePath === 'string' && raw.absolutePath ? { absolutePath: raw.absolutePath } : {}),
     ...(typeof raw.volume === 'string' && raw.volume ? { volume: raw.volume.slice(0, 80) } : {}),
+    ...(raw.kept === true ? { kept: true as const } : {}),
     variants: Array.isArray(raw.variants)
       ? raw.variants.map((variant) => normalizeVariant(variant, report)).filter((v): v is Variant => !!v)
       : [],
@@ -176,6 +177,18 @@ function normalizeSeries(raw: unknown, report?: NormalizationReport): Series | n
   })
 }
 
+/** Where a work was read before it went to another site, with the chapter that somebody showed then. */
+function normalizeFormerSite(raw: unknown): Partial<Pick<NonNullable<Series['web']>, 'before'>> {
+  if (!isObject(raw) || !isSiteName(raw.sourceId) || !nonEmptyString(raw.url) || !/^https?:\/\//i.test(raw.url)) return {}
+  const { shown } = raw
+  return {
+    before: {
+      sourceId: raw.sourceId, url: raw.url, at: num(raw.at) ?? 0,
+      ...(isObject(shown) && nonEmptyString(shown.key) && nonEmptyString(shown.url) ? { shown: { key: shown.key, url: shown.url } } : {})
+    }
+  }
+}
+
 /** Where a web work comes from. Without a site and an address the series cannot be read. */
 function normalizeWebOrigin(raw: unknown, report?: NormalizationReport): Pick<Series, 'web'> {
   if (raw === undefined) return {}
@@ -187,11 +200,13 @@ function normalizeWebOrigin(raw: unknown, report?: NormalizationReport): Pick<Se
     web: {
       sourceId: raw.sourceId,
       url: raw.url,
+      ...(nonEmptyString(raw.title) ? { title: raw.title.slice(0, 300) } : {}),
       thumbnail: nonEmptyString(raw.thumbnail) ? raw.thumbnail : null,
       shelved: raw.shelved === true,
       checkedAt: num(raw.checkedAt) ?? 0,
       ...(raw.completed === true ? { completed: true } : {}),
       ...(num(raw.offHomeAt) ? { offHomeAt: num(raw.offHomeAt) } : {}),
+      ...normalizeFormerSite(raw.before),
       ...(raw.partial === true ? { partial: true as const } : {})
     }
   }
@@ -443,6 +458,19 @@ function readStored(raw: unknown): StoredLibrary {
 }
 
 export const parseStoredLibrary = (text: string): StoredLibrary => readStored(JSON.parse(text))
+
+/** A library as text, and beside it what this version does not understand of it. */
+export interface ReadLibrary {
+  stored: StoredLibrary
+  carried: CarriedFields
+}
+
+/** Reads the text of a library, from a copy of this one or from a backup. Throws for what is none, and NewerLibraryError for one that only a newer version can read. `revive`: as JSON.parse has it. */
+export function readLibrary(text: string, revive?: (key: string, value: unknown) => unknown): ReadLibrary {
+  const raw: unknown = JSON.parse(text, revive)
+  const stored = readStored(raw)
+  return { stored, carried: new CarriedFields(raw, stored.library, stored.became) }
+}
 
 /** What a file is worth: how many works it holds, or null when it cannot be opened, or only by a newer version. */
 function worksIn(text: string): number | 'newer' | null {
@@ -809,7 +837,7 @@ export class LibraryStore {
   private recover(backup: BackupCandidate | 'newer'): LoadedLibrary {
     if (backup === 'newer') return this.newer()
     this.restore(backup.text)
-    this.carried = this.carriedIn(backup.text)
+    this.carried = readLibrary(backup.text).carried
     this.state = 'ready'
     this.recoveryInfo = null
     this.pendingEmptyChoice = null
@@ -846,13 +874,6 @@ export class LibraryStore {
       }
     }
     return { library: emptyLibrary(), recovered: false, recovery: this.recoveryInfo }
-  }
-
-  /** What a file holds that this version does not understand. */
-  private carriedIn(text: string): CarriedFields {
-    const raw: unknown = JSON.parse(text)
-    const { library, became } = readStored(raw)
-    return new CarriedFields(raw, library, became)
   }
 
   private blocked(reason: string): LoadedLibrary {
@@ -1114,23 +1135,62 @@ export class LibraryStore {
       this.copies.keepReplaced(present)
     }
 
-    const carried = this.carriedIn(copy.text)
+    const { carried } = readLibrary(copy.text)
     const whole = structuredClone(stored.library)
     carried.putBack(whole)
-    const generation = nextGeneration(Math.max(this.generation, stored.generation, present === null ? 0 : readGeneration(present) ?? 0))
-    const text = serializeLibrary(whole, generation, false)
-    writeTextDurablySync(this.file, text, { ...this.options.writeOptions, validate: this.isValidText, backup: false })
-    // Saves that were still waiting belong to the library that was replaced.
-    this.writeSequence++
-    this.generation = generation
+    const text = this.putInPlace(whole, stored.library.series.length, Math.max(stored.generation, present === null ? 0 : readGeneration(present) ?? 0))
     this.putBack = { id, text }
     this.carried = carried
+    return stored.library
+  }
+
+  /** Writes another library over this one. What was still waiting to be saved belongs to the one that was replaced, and so does what the window holds. */
+  private putInPlace(whole: Library, works: number, atLeast: number): string {
+    const generation = nextGeneration(Math.max(this.generation, atLeast))
+    const text = serializeLibrary(whole, generation, works === 0)
+    writeTextDurablySync(this.file, text, { ...this.options.writeOptions, validate: this.isValidText, backup: false })
+    this.writeSequence++
+    this.generation = generation
     this.replaced = true
     this.state = 'ready'
     this.recoveryInfo = null
     this.pendingEmptyChoice = null
-    this.lastSeriesCount = stored.library.series.length
-    return stored.library
+    this.lastSeriesCount = works
+    return text
+  }
+
+  /** The library as it lies on the disk, for a backup. */
+  textForBackup(): string {
+    if (this.state === 'unloaded') this.load()
+    const { text, series } = this.state === 'ready' ? this.current() : { text: null, series: 1 }
+    if (text === null && series > 0) throw new LibrarySaveBlockedError('Your library cannot be read at the moment, so no backup was made of it.')
+    return text ?? serializeLibrary(emptyLibrary(), 0, true)
+  }
+
+  /**
+   * A backup is brought back: `join` makes one library of it and of the one that is here (an empty one, when nobody can
+   * read what is here). What is here now is kept as a copy first; when anything goes wrong nothing is changed. As after
+   * going back to a copy, the window has to load the library again before it may save.
+   */
+  bringIn(backup: ReadLibrary, join: (own: Library) => Library): Library {
+    if (this.state === 'unloaded') this.load()
+    if (this.state === 'unreadable') throw new LibraryUnreadableError()
+    if (this.recoveryInfo?.newer) throw new NewerLibraryError()
+    const present = existsSync(this.file) ? this.read(this.file) : null
+    const own = present !== null && this.state === 'ready' ? parseStoredLibrary(present) : null
+    const joined = join(own?.library ?? emptyLibrary())
+    const whole = structuredClone(joined)
+    if (own) this.carried.putBack(whole)
+    // What was here stands: only where nothing was, the backup's own is put back.
+    backup.carried.putBack(whole)
+    if (present !== null && worksIn(present) !== 0) {
+      if (own) this.copies.keepDay(present)
+      this.copies.keepReplaced(present)
+    }
+    const text = this.putInPlace(whole, joined.series.length, Math.max(backup.stored.generation, own?.generation ?? 0))
+    this.putBack = null
+    this.carried = readLibrary(text).carried
+    return joined
   }
 
   /**

@@ -2,11 +2,12 @@ import { createHash } from 'node:crypto'
 import { promises as fsp } from 'node:fs'
 import { basename, join, resolve } from 'node:path'
 import type { Readable } from 'node:stream'
-import { plainName, PROLOGUE, readChapterName } from '../../shared/chapter-name'
-import { NOVEL_LIMITS, type NovelText } from '../../shared/novel'
+import { plainName, PROLOGUE, readChapterName, saidNumber } from '../../shared/chapter-name'
+import { NOVEL_LIMITS, splitNovelFile, type NovelText } from '../../shared/novel'
 import { BOOK_FILE, isPageName, naturalCompare } from '../../shared/scan-rules'
 import type { ScannedChapter, ScanResult } from '../../shared/types'
 import { openEntryStream, readEntry, ZipError } from '../zip'
+import { doublesAmong, type Volume } from './doubles'
 import { openEpub, readEpubChapter, type EpubBook } from './epub'
 import { openTxt, readTxtChapter, type TxtBook } from './txt'
 
@@ -20,6 +21,9 @@ type Book = { kind: 'epub'; book: EpubBook } | { kind: 'txt'; book: TxtBook }
 /** Books that were opened last; a chapter is asked for again and again while it is read. */
 const KEPT = 4
 const opened = new Map<string, { stamp: string; book: Promise<Book> }>()
+/** Files that were left out because they hold a book once more, as they looked then. */
+const leftOut = new Map<string, string>()
+const stampOf = ({ size, mtimeMs }: { size: number; mtimeMs: number }): string => `${size}:${mtimeMs}`
 /** Beside a novel a short text is a note: "read me", "credits". */
 const SMALLEST_TXT = 2000
 const NOTE = /^(?:read ?me|info|credits?|licen[sc]e|notes?|links?|change ?log|about|source|اقرأ(?:ني| أولا)?|تنويه|حقوق)\b/i
@@ -29,7 +33,7 @@ async function openBook(path: string): Promise<Book> {
   if (!stat.isFile()) throw new ZipError('This book can no longer be found. Was it moved or deleted?')
   if (stat.size > NOVEL_LIMITS.bookBytes) throw new ZipError('This book is too large to open (more than 200 MB).')
   const key = resolve(path).toLowerCase()
-  const stamp = `${stat.size}:${stat.mtimeMs}`
+  const stamp = stampOf(stat)
   let entry = opened.get(key)
   if (entry?.stamp !== stamp) {
     entry = { stamp, book: read(path) }
@@ -82,6 +86,8 @@ export interface BookScan extends ScanResult {
   title: string | null
   /** Books that are comics: every page is a picture. */
   comics: string[]
+  /** Files with a book that another one of them holds as well. */
+  doubles: string[]
   /** Why a book could not be opened, by its name. */
   problems: { file: string; message: string }[]
 }
@@ -93,7 +99,7 @@ export interface BookScan extends ScanResult {
 export async function scanBooks(root: string, names: string[], series = basename(root), chosen = false): Promise<BookScan> {
   const comics: string[] = []
   const problems: BookScan['problems'] = []
-  const books: { file: string; volume: number | null; book: Book }[] = []
+  let books: { file: string; volume: number | null; book: Book }[] = []
   const among = await booksAmong(root, names, chosen)
   for (const file of among.books) {
     try {
@@ -104,15 +110,30 @@ export async function scanBooks(root: string, names: string[], series = basename
       problems.push({ file, message: error instanceof ZipError ? error.message : 'This book could not be read.' })
     }
   }
-  books.sort((a, b) => (a.volume ?? Infinity) - (b.volume ?? Infinity) || naturalCompare(a.file, b.file))
+  const doubles = books.length > 1 ? await doublesAmong(books.map(({ file, book }) => volumeFor(join(root, file), file, book))) : new Set<string>()
+  for (const file of doubles) await fsp.stat(join(root, file)).then((stat) => leftOut.set(resolve(root, file).toLowerCase(), stampOf(stat)), () => {})
+  books = books.filter(({ file }) => !doubles.has(file)).sort((a, b) => (a.volume ?? Infinity) - (b.volume ?? Infinity) || naturalCompare(a.file, b.file))
   const { chapters, counts } = numbered(books, series)
-  const skipped = [...problems.map((problem) => problem.file), ...among.left]
+  const skipped = [...problems.map((problem) => problem.file), ...[...doubles].sort(naturalCompare), ...among.left]
   return {
-    rootPath: resolve(root), folderName: series, chapters, comics, problems, title: titleOf(books.map((entry) => entry.book)),
+    rootPath: resolve(root), folderName: series, chapters, comics, problems, doubles: [...doubles], title: titleOf(books.map((entry) => entry.book)),
     // A file for each chapter is a novel without volumes.
     suggestedVolumeMap: chapters.length > books.length && books.length > 1 ? counts : null,
     suggestedKind: 'novel',
     ...(skipped.length ? { skipped } : {})
+  }
+}
+
+/** Was this file left out when its folder was read last, because another one holds the same book? */
+export const isLeftOut = (path: string): Promise<boolean> =>
+  fsp.stat(path).then((stat) => leftOut.get(resolve(path).toLowerCase()) === stampOf(stat), () => false)
+
+/** A book as it is held against the others in its folder. */
+function volumeFor(path: string, file: string, { kind, book }: Book): Volume {
+  return {
+    file, epub: kind === 'epub', size: kind === 'epub' ? book.spine.reduce((sum, page) => sum + page.size, 0) : book.text.length,
+    chapters: book.chapters.map(({ id, title }, index) => ({ file: `${file}#${id}`, label: labelOf(title, index, book.chapters.length) })),
+    words: async (chapter) => (await readBookChapter(path, splitNovelFile(chapter.file)!.id))?.blocks.flatMap((block) => ('t' in block && block.k !== 'h' ? [block.t] : [])).join(' ') ?? ''
   }
 }
 
@@ -152,7 +173,7 @@ function numbered(books: { file: string; volume: number | null; book: Book }[], 
     const alone = book.chapters.length === 1 && (books.length > 1 || readChapterName(basename(file), series).said)
     return book.chapters.map(({ id, title: heading }) => {
       const title = heading || (alone ? titleOfFile(file, series) : '')
-      return { file, index, id, title, own: ownNumber(title) }
+      return { file, index, id, title, own: saidNumber(title) }
     })
   })
   const own = all.filter((chapter) => chapter.own !== null)
@@ -181,13 +202,6 @@ function numbered(books: { file: string; volume: number | null; book: Book }[], 
     return { key, number, label: labelOf(chapter.title, position, all.length), file: `${chapter.file}#${chapter.id}`, kind: 'text', variants: [] }
   })
   return { chapters, counts: counts.map((count) => Math.max(1, count)) }
-}
-
-/** The number a chapter's title begins with: "Chapter 12: Home", "الفصل ١٢", "12. Home". */
-function ownNumber(title: string): number | null {
-  const read = readChapterName(title)
-  if (read.number === null || read.special || read.season !== null || !(read.said || /^\D{0,2}\d/.test(title.normalize('NFKC')))) return null
-  return Number.isInteger(read.number) && read.part === null ? read.number : null
 }
 
 function labelOf(title: string, position: number, count: number): string {

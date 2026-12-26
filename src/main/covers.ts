@@ -4,6 +4,7 @@ import { extname, join, resolve } from 'node:path'
 import { plainEnding } from '../shared/scan-rules'
 import type { Library } from '../shared/types'
 import { writeFlushed } from './flushed'
+import { pictureKind } from './picture-kind'
 
 const IMAGE_EXT = /\.(jpe?g|jfif|jpe|png|webp|gif|avif)$/i
 export const COVER_NAME = /^[A-Za-z0-9_.-]+\.(jpe?g|png|webp|gif|avif)$/i
@@ -150,13 +151,36 @@ export class CoverStore {
     if (!Number.isInteger(volume) || volume < 1 || volume > 9999) throw new Error('Invalid volume')
     const hash = createHash('sha1').update(bytes).digest('hex').slice(0, 10)
     const name = `${seriesId}_v${volume}_${hash}${ext}`
+    await this.put(name, bytes)
+    return name
+  }
+
+  /** A cover out of a backup, under the name its library knows it by. False when it is here already. */
+  async bringIn(name: string, bytes: Uint8Array): Promise<boolean> {
+    if (!COVER_NAME.test(name) || !pictureKind(bytes) || bytes.length > MAX_BYTES) throw new Error('Not a cover')
+    // Not by its size alone: a power cut leaves files that have one and nothing in them.
+    const isHere = await fsp.readFile(join(this.directory, name)).then((own) => own.equals(bytes), () => false)
+    if (isHere) await this.wantAgain(name)
+    else await this.put(name, bytes)
+    return !isHere
+  }
+
+  /** One that was brought in a moment ago, and that no library came to name. */
+  takeBack(name: string): Promise<void> {
+    return this.remove(name)
+  }
+
+  private async put(name: string, bytes: Uint8Array): Promise<void> {
     await writeFlushed(join(this.directory, name), bytes)
-    // The same picture as one that was replaced before: it is wanted again.
-    await this.inTurn(async () => {
+    await this.wantAgain(name)
+  }
+
+  /** It may be one that was replaced before: then it is not cleared away. */
+  private wantAgain(name: string): Promise<void> {
+    return this.inTurn(async () => {
       const names = await this.letGoOf()
       if (names.includes(name)) await this.keepList(names.filter((other) => other !== name))
     }).catch((error) => console.error('The list of old covers could not be changed', error))
-    return name
   }
 
   /** One image per volume number from a folder (first by natural order wins). */

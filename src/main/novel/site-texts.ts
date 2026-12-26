@@ -2,7 +2,8 @@
  * Texts of novel chapters that were read on a site, kept so that a chapter opens
  * again at once and without a connection. Two folders: `read` is limited and
  * forgets what was not opened for longest; `saved` holds downloaded chapters and
- * is never cleaned by itself. A file that cannot be read counts as missing.
+ * is never cleaned by itself, and so does `pictures` with what is drawn in them. A
+ * file that cannot be read counts as missing.
  */
 import { createHash } from 'node:crypto'
 import { promises as fsp } from 'node:fs'
@@ -10,6 +11,7 @@ import { join } from 'node:path'
 import { isPictureInText, NOVEL_LIMITS, type NovelBlock, type NovelMark, type NovelText } from '../../shared/novel'
 import type { SourceChapter } from '../../shared/sources'
 import { writeFlushed } from '../flushed'
+import { isWholePicture, PICTURE_TYPES, pictureKind } from '../picture-kind'
 import type { KeptList } from '../sources/base'
 
 /** About two thousand chapters. */
@@ -107,7 +109,39 @@ class KeptFolder {
   }
 }
 
+/** The pictures of saved chapters, by the addresses their site has for them. */
+class KeptPictures {
+  /** The names of the files: every cover and page the window shows is looked for here first. */
+  private names: Promise<Set<string>> | null = null
+
+  constructor(private readonly folder: string) {}
+
+  private all(): Promise<Set<string>> {
+    return (this.names ??= fsp.readdir(this.folder).then((names) => new Set(names), () => new Set()))
+  }
+
+  async get(url: string): Promise<{ bytes: Uint8Array; contentType: string } | null> {
+    const name = nameOf(url)
+    if (!(await this.all()).has(name)) return null
+    const bytes = await fsp.readFile(join(this.folder, name)).catch(() => null)
+    const kind = bytes && pictureKind(bytes)
+    return kind && isWholePicture(bytes, kind) ? { bytes, contentType: PICTURE_TYPES[kind] } : null
+  }
+
+  async set(url: string, bytes: Uint8Array): Promise<void> {
+    const kind = pictureKind(bytes)
+    if (!kind || !isWholePicture(bytes, kind)) return
+    const name = nameOf(url)
+    await fsp.mkdir(this.folder, { recursive: true })
+    await fsp.writeFile(join(this.folder, `${name}.tmp`), bytes)
+    await fsp.rename(join(this.folder, `${name}.tmp`), join(this.folder, name))
+    ;(await this.all()).add(name)
+  }
+}
+const nameOf = (url: string): string => createHash('sha1').update(url).digest('hex')
+
 export class SiteTexts {
+  private readonly pictures: KeptPictures
   private readonly read: KeptFolder
   private readonly saved: KeptFolder
   private readonly lists: KeptFolder
@@ -115,6 +149,7 @@ export class SiteTexts {
   constructor(directory: string, limits: { readBytes?: number } = {}) {
     this.read = new KeptFolder(join(directory, 'read'), limits.readBytes ?? READ_BYTES)
     this.saved = new KeptFolder(join(directory, 'saved'), null)
+    this.pictures = new KeptPictures(join(directory, 'pictures'))
     this.lists = new KeptFolder(join(directory, 'lists'), LISTS_BYTES)
   }
 
@@ -133,6 +168,15 @@ export class SiteTexts {
 
   isSaved(url: string): Promise<boolean> {
     return this.saved.has(url)
+  }
+
+  /** A picture of a downloaded chapter; null when it is not here, or not whole. */
+  picture(url: string): Promise<{ bytes: Uint8Array; contentType: string } | null> {
+    return this.pictures.get(url)
+  }
+
+  savePicture(url: string, bytes: Uint8Array): Promise<void> {
+    return this.pictures.set(url, bytes)
   }
 
   /** A work's whole chapter list as it was last seen (long lists take many requests). */

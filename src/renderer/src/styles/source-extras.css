@@ -188,6 +188,9 @@
 /* ---------- Downloads panel ---------- */
 .app-dialog#source-downloads-dialog { width: min(calc(100% - 32px), 620px); }
 
+.dl-place { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s2) var(--s4); margin-block-start: var(--s3); }
+.dl-place .set-path { flex: 1 1 260px; margin: 0; }
+.dl-place .dialog-error { flex-basis: 100%; margin: 0; }
 .dl-summary {
   list-style: none;
   display: flex;

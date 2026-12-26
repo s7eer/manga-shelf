@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
 import { buildSteps, stepCounter, stepIndexForPage, type Step } from '../../../shared/spreads'
-import type { SourceId } from '../../../shared/sources'
+import type { SourceChapter, SourceId } from '../../../shared/sources'
 import { bookmarkAt } from '../../../shared/bookmarks'
 import type { ReaderMode } from '../../../shared/types'
-import { namesOf, partName } from '../library/work-facts'
+import { partName } from '../library/work-facts'
 import { hasBackend, useLibrary, volumesOf } from '../state/library'
 import { useNav } from '../state/nav'
 import { libraryChapter } from '../state/web-library'
@@ -262,7 +262,9 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, share, 
     setRetryToken((value) => value + 1)
   }, [])
   const pageReader = useMemo(() => (images ? { sourceUrl: chapterUrl, pageCount: images.length, webImages: images } : null), [images, chapterUrl])
-  const translation = useTranslation(error ? null : pageReader, work.title ?? '', currentChapter ? chapterLabel(currentChapter) : '', currentPage)
+  /** The names of its translations are kept under the title it has in the library: a site may call it by another one. */
+  const title = series?.title ?? work.title ?? ''
+  const translation = useTranslation(error ? null : pageReader, title, currentChapter ? chapterLabel(currentChapter) : '', currentPage)
   useTranslationAhead(error || downwards ? null : pageReader, [steps[stepIndex + 1], steps[stepIndex + 2], steps[stepIndex - 1]].flatMap((s) => s?.pages ?? []))
   const translatedFor = useCallback((p: number) => (translationStore.showing() ? translationStore.overlay(chapterUrl, p) : undefined), [chapterUrl])
   /** What a page shows right now: its enhanced copy when one is on screen. */
@@ -280,7 +282,7 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, share, 
   // The next chapter, once this one is nearly read. In a strip it opens below by itself.
   const nearEnd = opened && !downwards && stepIndex >= steps.length - 3
   const nextUrl = next?.url
-  useEffect(() => { if (nearEnd && nextUrl) fetchChapterAhead(sourceId, nextUrl) }, [nearEnd, nextUrl, sourceId])
+  useEffect(() => { if (nearEnd && nextUrl) fetchChapterAhead(sourceId, nextUrl, title) }, [nearEnd, nextUrl, sourceId, title])
 
   /* ---------- navigation ---------- */
   const openChapter = useCallback((url: string, at = 1) => {
@@ -398,8 +400,6 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, share, 
   useEffect(() => () => setFullscreen(false), [setFullscreen])
 
   const label = currentChapter ? chapterLabel(currentChapter) : 'Chapter'
-  /** All the work is called: another site may know only one of its names. */
-  const names = [...(work.details?.names ?? []), ...(series ? namesOf(series) : [])]
   const volumes = useMemo(() => (series ? volumesOf(series) : []), [series])
   const { menu, onContextMenu } = usePageMenu({
     viewport: viewportRef, strip: asStrip, enhanced: enhance.on, page: reachedPage,
@@ -469,6 +469,9 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, share, 
       onLoad={(at, image) => { learn(at, image); onImageLoad(chapter, at) }} onError={(at) => onImageError(chapter, at)}
     />
   )
+  /** The way on from a chapter that does not open, or with `small` from one whose pictures are gone. */
+  const elsewhere = (entry: SourceChapter | undefined, at: number, small = false) => work.title && (small || entry?.number != null)
+    && <OtherSites key={entry?.url} sourceId={sourceId} url={mangaUrl} title={work.title} names={work.details?.names} chapter={entry?.number ?? null} small={small} wanted={entry && { chapterUrl: entry.url, page: at }} />
   const pageImage = (p: number) => images && pageReader && <>
     {picture(chapterUrl, p, images[p - 1], sizes.learn)}
     <TranslatedLayer reader={pageReader} page={p} />
@@ -500,7 +503,7 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, share, 
           <span role="alert">{failedWords(failed, missing)}</span>
           <button type="button" className="reader-control small" id="reader-retry-render" onClick={retryPages}>Try again</button>
           <button type="button" className="reader-control small" onClick={() => setFailures([])}>Dismiss</button>
-          {work.title && <OtherSites key={chapterUrl} sourceId={sourceId} title={work.title} names={names} chapter={currentChapter?.number ?? null} small />}
+          {elsewhere(currentChapter, currentPage, true)}
         </div>
       )}
 
@@ -521,7 +524,7 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, share, 
               <button type="button" className="button" id="reader-retry" onClick={retry}>Try again</button>
               <button type="button" className="reader-control" onClick={back}>Back</button>
             </div>
-            {work.title && currentChapter?.number != null && <OtherSites sourceId={sourceId} title={work.title} names={names} chapter={currentChapter.number} />}
+            {elsewhere(currentChapter, Math.max(1, pos))}
           </div>
         )}
         {!error && downwards && (
@@ -537,7 +540,7 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, share, 
               const entry = chapters?.find((item) => item.url === slot.id)
               const number = entry ? chapterLabel(entry) : 'Chapter'
               const name = entry && chapterName(entry, number)
-              return <SiteChapter key={slot.id} slot={slot} sourceId={sourceId} label={name ? `${number} · ${name}` : number} onSizes={judge} picture={picture} />
+              return <SiteChapter key={slot.id} slot={slot} sourceId={sourceId} work={title} label={name ? `${number} · ${name}` : number} elsewhere={elsewhere(entry, 1)} onSizes={judge} picture={picture} />
             }}
           />
         )}

@@ -22,6 +22,7 @@ import type {
   UpscalerModelChoice,
   UpscalerStatus
 } from '../shared/types'
+import type { BackupPlaces, BackupProgress, BackupSummary, SavedBackup, WeeklyBackup, WindowChoices } from '../shared/backup'
 import type { DownloadChapter, DownloadFolderStatus, DownloadSeriesEvent, DownloadSource } from '../shared/download-folders'
 import type { ComicVineStatus, CoverDownloadProgress, CoverDownloadResult, LookupResult, OnlineSearch } from '../shared/online'
 import type { AniListMore, AniListProgressInput, AniListQuery, AniListSearchResult, AniListStatus, AniListSyncState } from '../shared/anilist'
@@ -35,7 +36,7 @@ import type { CalendarSnapshot } from '../shared/calendar/api'
 import type { Reminder } from '../shared/calendar/reminders'
 import type { CalendarWork } from '../shared/calendar/work'
 import type { AheadState } from '../shared/keep-ahead'
-import type { KnownSize, PictureSize, SavedChapter, SavedWork, SourceInfo, SourceListing, SourceMangaDetails, SourceChapterPages, SourceDownloadJobState } from '../shared/sources'
+import type { KnownSize, PictureSize, SavedChapter, SavedMove, SavedWork, SourceInfo, SourceListing, SourceMangaDetails, SourceChapterPages, SourceDownloadJobState } from '../shared/sources'
 
 const api: MangaShelfApi = {
   pickFolder: (purpose) => ipcRenderer.invoke('dialog:pick-folder', purpose) as Promise<string | null>,
@@ -54,6 +55,21 @@ const api: MangaShelfApi = {
   listLibraryCopies: () => ipcRenderer.invoke('library:copies') as Promise<LibraryCopy[]>,
   goBackToLibraryCopy: (id) => ipcRenderer.invoke('library:go-back', id) as Promise<void>,
   openLibraryFolder: () => ipcRenderer.invoke('library:open-folder') as Promise<void>,
+  saveBackup: (choices) => ipcRenderer.invoke('backup:save', choices) as Promise<SavedBackup | null>,
+  pickBackup: () => ipcRenderer.invoke('backup:pick') as Promise<string | null>,
+  openBackup: (path) => ipcRenderer.invoke('backup:open', path) as Promise<BackupSummary>,
+  findBackupFolders: (search) => ipcRenderer.invoke('backup:folders', search) as Promise<BackupPlaces>,
+  bringBackup: () => ipcRenderer.invoke('backup:bring') as Promise<WindowChoices>,
+  closeBackup: () => ipcRenderer.send('backup:close'),
+  getWeeklyBackup: () => ipcRenderer.invoke('backup:weekly') as Promise<WeeklyBackup>,
+  startWeeklyBackup: (folder, choices) => ipcRenderer.invoke('backup:weekly-start', folder, choices) as Promise<WeeklyBackup>,
+  stopWeeklyBackup: () => ipcRenderer.invoke('backup:weekly-stop') as Promise<WeeklyBackup>,
+  weeklyBackupDue: (choices) => ipcRenderer.invoke('backup:weekly-due', choices) as Promise<string | null>,
+  onBackupProgress: (listener) => {
+    const handler = (_event: unknown, progress: BackupProgress) => listener(progress)
+    ipcRenderer.on('backup:progress', handler)
+    return () => ipcRenderer.removeListener('backup:progress', handler)
+  },
   onFinalSaveFailed: (listener) => {
     const handler = (_event: unknown, message: string) => listener(message)
     ipcRenderer.on('library:final-save-failed', handler)
@@ -124,6 +140,11 @@ const api: MangaShelfApi = {
     const handler = (_event: unknown, series: DownloadSeriesEvent) => listener(series)
     ipcRenderer.on('download:series', handler)
     return () => ipcRenderer.removeListener('download:series', handler)
+  },
+  onDownloadsMoved: (listener) => {
+    const handler = (_event: unknown, from: string, to: string, left: string[]) => listener(from, to, left)
+    ipcRenderer.on('download:moved', handler)
+    return () => { ipcRenderer.removeListener('download:moved', handler) }
   },
   onDownloadFolders: (listener) => {
     const handler = (_event: unknown, statuses: DownloadFolderStatus[]) => listener(statuses)
@@ -232,7 +253,7 @@ const api: MangaShelfApi = {
   chooseTranslator: (id) => ipcRenderer.invoke('translate:choose', id) as Promise<void>,
   getTranslatePrefs: () => ipcRenderer.invoke('translate:prefs') as Promise<TranslatePrefs>,
   setTranslatePrefs: (change) => ipcRenderer.invoke('translate:set-prefs', change) as Promise<TranslatePrefs>,
-  loadTranslation: (key) => ipcRenderer.invoke('translate:load', key) as Promise<ChapterTranslation | null>,
+  loadTranslation: (key, work) => ipcRenderer.invoke('translate:load', key, work) as Promise<ChapterTranslation | null>,
   saveTranslation: (key, translation) => ipcRenderer.invoke('translate:save', key, translation) as Promise<void>,
   forgetTranslation: (key, work) => ipcRenderer.invoke('translate:forget', key, work) as Promise<void>,
   translatePages: (request) => ipcRenderer.invoke('translate:pages', request) as Promise<TranslateReply>,
@@ -252,6 +273,7 @@ const api: MangaShelfApi = {
   cancelNovelTranslation: () => ipcRenderer.send('novel:translate-cancel'),
   loadNovelTranslation: (key) => ipcRenderer.invoke('novel:translation-load', key) as Promise<NovelTranslation | null>,
   saveNovelTranslation: (key, translation) => ipcRenderer.invoke('novel:translation-save', key, translation) as Promise<void>,
+  carryNovelTranslations: (moved) => ipcRenderer.invoke('novel:translations-carry', moved) as Promise<void>,
   getWorkNames: (work) => ipcRenderer.invoke('novel:names', work) as Promise<KnownName[]>,
   setWorkName: (work, name, arabic) => ipcRenderer.invoke('novel:name-set', work, name, arabic) as Promise<KnownName[]>,
   carryWorkNames: (from, to) => ipcRenderer.invoke('novel:names-carry', from, to) as Promise<void>,
@@ -307,8 +329,9 @@ const api: MangaShelfApi = {
   },
   downloadSourceChapters: (requests) => ipcRenderer.invoke('source:download-chapters', requests) as Promise<number>,
   retrySourceDownloads: (ids) => ipcRenderer.invoke('source:download-retry', ids) as Promise<number>,
-  savedWork: (workUrl) => ipcRenderer.invoke('source:saved-work', workUrl) as Promise<SavedWork | null>,
   savedChapters: (workUrl) => ipcRenderer.invoke('source:saved-chapters', workUrl) as Promise<SavedChapter[]>,
+  moveSavedChapters: (move) => ipcRenderer.invoke('source:move-saved', move) as Promise<SavedMove['chapters']>,
+  savedWork: (workUrl) => ipcRenderer.invoke('source:saved-work', workUrl) as Promise<SavedWork | null>,
   newestOnSource: (sourceId) => ipcRenderer.invoke('sources:newest', sourceId) as Promise<LookupResult<SourceListing>>,
   listSourceDownloads: () => ipcRenderer.invoke('source:download-list') as Promise<SourceDownloadJobState[]>,
   cancelSourceDownloads: (ids) => ipcRenderer.invoke('source:download-cancel', ids) as Promise<number>,

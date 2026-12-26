@@ -21,7 +21,8 @@ const STATUS_LABEL: Record<DownloadStatus, string> = {
 
 const WAITS_FOR: Record<NonNullable<SourceDownloadJobState['waitsFor']>, string> = {
   answer: 'No answer from the site. It is tried again by itself.',
-  pause: 'The site asked for a pause. After it this goes on by itself.'
+  pause: 'The site asked for a pause. After it this goes on by itself.',
+  pictures: 'The site sends no pictures. It is tried again by itself.'
 }
 
 /** The small line under a chapter title. */
@@ -119,6 +120,7 @@ export function SourceDownloadGroup({ group, sourceName, queuePositions, onCance
 }) {
   const [showAllDone, setShowAllDone] = useState(false)
   const { counts, jobs } = group
+  const chapters = Object.values(counts).reduce((sum, count) => sum + count, 0)
   const doneJobs = jobs.filter((job) => job.status === 'done')
   const hiddenDone = showAllDone ? 0 : Math.max(0, doneJobs.length - DONE_VISIBLE)
   const hidden = new Set(hiddenDone ? doneJobs.slice(DONE_VISIBLE).map((job) => job.id) : [])
@@ -130,7 +132,7 @@ export function SourceDownloadGroup({ group, sourceName, queuePositions, onCance
         <span className="dl-group-title">
           <strong dir="auto"><SeriesTitle title={group.seriesTitle} /></strong>
           <span className="dl-group-meta">
-            <span dir="auto">{sourceName}</span> · {counts.done} of {jobs.length} {jobs.length === 1 ? 'chapter' : 'chapters'} saved
+            <span dir="auto">{sourceName}</span> · {counts.done} of {chapters} {chapters === 1 ? 'chapter' : 'chapters'} saved
           </span>
         </span>
         {failed.length > 1 && (

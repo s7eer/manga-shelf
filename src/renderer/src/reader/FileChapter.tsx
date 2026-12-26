@@ -97,7 +97,7 @@ export function FileChapter({ slot, series, variant, reading, enhance, retryToke
   const { id, report, near } = slot
   useLayoutEffect(() => { if (pages) report(id, pages.sizes) }, [pages, id, report])
   const reader = useMemo(() => (url ? { sourceUrl: url, pageCount: count } : null), [url, count])
-  useEffect(() => { if (reader) void translationStore.open(reader) }, [reader])
+  useEffect(() => { if (reader) void translationStore.open(reader, series.title) }, [reader, series.title])
   return (
     <StripChapterFrame slot={slot} label={chapter?.label ?? 'Chapter'} error={error} onRetry={retry}>
       {(page, box) => pages && reader && (

@@ -168,7 +168,7 @@ export const translationKeyOf = (series: Series, chapter: Chapter, variant: stri
 /** A chapter's saved translation, or null when it has none or the original pages are being shown. */
 export const savedTranslation = async (series: Series, chapter: Chapter, variant: string | null, pageCount: number | undefined): Promise<ChapterTranslation | null> =>
   (pageCount && translationStore.showing()
-    ? window.mangaShelf.loadTranslation({ sourceUrl: translationKeyOf(series, chapter, variant), pageCount }).catch(() => null)
+    ? window.mangaShelf.loadTranslation({ sourceUrl: translationKeyOf(series, chapter, variant), pageCount }, series.title).catch(() => null)
     : null)
 
 const chapterAfter = (series: Series, chapter: Chapter): Chapter | undefined =>

@@ -5,7 +5,7 @@ import { kindOf } from '../../../shared/kinds'
 import { nextUp, nextUpWords } from '../../../shared/next-up'
 import { unlocked } from '../../../shared/chapter-order'
 import { seenMarks } from '../../../shared/new-chapters'
-import { siteChapters } from '../../../shared/web-series'
+import { siteChapters, withUnlisted } from '../../../shared/web-series'
 import { hasBackend, useLibrary } from '../state/library'
 import { showNotice } from '../components/Notices'
 import { useNav } from '../state/nav'
@@ -15,7 +15,6 @@ import { useKeepAhead } from '../state/keep-ahead'
 import { libraryChapter, useOpenWebChapter } from '../state/web-library'
 import { useMarking } from '../library/chapter-marks'
 import { markEntries } from '../library/mark-entries'
-import { namesOf } from '../library/work-facts'
 import { PopMenu, type MenuPlace } from '../components/PopMenu'
 import { SourceMangaHeader } from '../components/SourceMangaHeader'
 import { SourceMangaChapters } from '../components/SourceMangaChapters'
@@ -23,7 +22,9 @@ import { SourceMangaDownloadMenu } from '../components/SourceMangaDownloadAll'
 import { SourceMangaSkeleton } from '../components/SourceMangaSkeleton'
 import { useFolderChapters, useQueueChapters, useSavedChapters } from '../components/SourceMangaDownloads'
 import { oldestFirst } from '../components/SourceMangaOrder'
+import { NamesBook } from '../components/NamesBook'
 import { OtherSites } from '../components/OtherSites'
+import { ReadElsewhere } from '../components/ReadElsewhere'
 
 /** What the library knows of a work whose site does not answer: enough to go on with what is saved. */
 const fromLibrary = (series: Series): SourceMangaDetails => ({
@@ -44,8 +45,11 @@ const SILENT: Record<string, { title: string; others: string; chapters: string }
   moved: { title: 'Its site has moved', others: ', the others once the site has its new address.', chapters: 'These are the chapters your library knows.' }
 }
 
-/** One work from a web source: details panel, follow toggle and its chapter list. */
-export function SourceMangaView({ sourceId, url }: { sourceId: SourceId; url: string }) {
+/** A site that is silent for so long may not answer at all: what the library knows of the work is shown meanwhile. */
+const SLOW_MS = 4000
+
+/** One work from a web source: details panel, follow toggle and its chapter list. `others`: the other sites are asked for it at once. */
+export function SourceMangaView({ sourceId, url, others = false }: { sourceId: SourceId; url: string; others?: boolean }) {
   const { navigate } = useNav()
   const { isFollowed, follow, unfollow } = useFollow()
   const { sources } = useSourceList()
@@ -53,6 +57,9 @@ export function SourceMangaView({ sourceId, url }: { sourceId: SourceId; url: st
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<{ code: string; message: string } | null>(null)
   const [attempt, setAttempt] = useState(0)
+  const [slow, setSlow] = useState(false)
+  /** Somebody looks for another site because this one is silent. Should it answer now, what they look at stays. */
+  const [leaving, setLeaving] = useState(false)
   const noteWork = useNoteWork()
 
   useEffect(() => {
@@ -60,6 +67,7 @@ export function SourceMangaView({ sourceId, url }: { sourceId: SourceId; url: st
     let cancelled = false
     setLoading(true)
     setError(null)
+    const timer = window.setTimeout(() => setSlow(true), SLOW_MS)
     window.mangaShelf
       .sourceManga(sourceId, url)
       .then((result) => {
@@ -78,21 +86,27 @@ export function SourceMangaView({ sourceId, url }: { sourceId: SourceId; url: st
         setError({ code: 'offline', message: cause instanceof Error ? cause.message : 'The source could not be reached.' })
       })
       .finally(() => {
-        if (!cancelled) setLoading(false)
+        window.clearTimeout(timer)
+        if (!cancelled) { setLoading(false); setSlow(false) }
       })
     return () => {
       cancelled = true
+      window.clearTimeout(timer)
     }
   }, [sourceId, url, attempt, noteWork])
 
   const { library, saveWebWork, shelveWebWork } = useLibrary()
   const series = library.series.find((entry) => entry.web?.url === url)
-  const kept = useMemo(() => (error && series?.chapters.length ? fromLibrary(series) : null), [error, series])
-  const work = details ?? kept
+  const kept = useMemo(() => ((error || slow || others) && series?.chapters.length ? fromLibrary(series) : null), [error, slow, others, series])
+  const saved = useSavedChapters(url)
+  /** The site's page, with the chapters it took down that are saved here. */
+  const work = useMemo(() => {
+    const chapters = details && series ? withUnlisted(details.chapters, series, saved) : null
+    return chapters && chapters !== details!.chapters ? { ...details!, chapters } : details ?? kept
+  }, [details, series, saved, kept])
   const ascending = useMemo(() => (work ? oldestFirst(work.chapters) : []), [work])
   /** Without the ones the site keeps locked. */
   const readable = useMemo(() => unlocked(ascending), [ascending])
-  const saved = useSavedChapters(url)
   const inFolder = useFolderChapters(work)
   const onDisk = useMemo(() => (inFolder.size ? new Set([...saved, ...inFolder]) : saved), [saved, inFolder])
   const ahead = useKeepAhead()
@@ -123,21 +137,25 @@ export function SourceMangaView({ sourceId, url }: { sourceId: SourceId; url: st
   }, [openWebChapter, work, resume?.chapter.file, resume?.page]) // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!hasBackend()) return <p className="boot-status">Sources need the desktop app.</p>
-  if (loading) return <SourceMangaSkeleton />
+  if (loading && !kept) return <SourceMangaSkeleton />
 
   /** The site itself says where it has moved; one that is missing has no page there. */
   const toSites = () => navigate(error?.code === 'moved' ? { name: 'sources', sourceId } : { name: 'sources' })
+  const again = error?.code === 'no-site' || error?.code === 'moved'
+    ? <button type="button" className="reader-control" onClick={toSites}>Open Sites</button>
+    : <button type="button" className="reader-control" onClick={() => setAttempt((value) => value + 1)}>Try again</button>
+  const elsewhere = (title: string, novel: boolean, onLook?: () => void) => <OtherSites sourceId={sourceId} url={url} title={title} names={work?.names} chapter={null} novel={novel} gone={error?.code === 'not-found'} start={others} onLook={onLook} />
 
   if (!work) {
+    // Only followed: its name is known all the same.
+    const follow = library.followed.find((entry) => entry.url === url)
     return (
       <>
         <h1 className="sr-only" id="source-manga-title">This work could not be opened</h1>
         <div className="source-state" role="alert">
-          <p className="source-state-title">This work could not be opened</p>
+          <p className="source-state-title">{follow ? <><bdi>{follow.title}</bdi> could not be opened</> : 'This work could not be opened'}</p>
           <p className="source-state-text">{error?.message ?? 'The site sent nothing back.'}</p>
-          {error?.code === 'no-site' || error?.code === 'moved'
-            ? <button type="button" className="reader-control" onClick={toSites}>Open Sites</button>
-            : <button type="button" className="reader-control" onClick={() => setAttempt((value) => value + 1)}>Try again</button>}
+          <div className="source-state-ways">{again}{follow && elsewhere(follow.title, follow.kind === 'novel')}</div>
         </div>
       </>
     )
@@ -147,8 +165,6 @@ export function SourceMangaView({ sourceId, url }: { sourceId: SourceId; url: st
   const source = sources.find((item) => item.id === sourceId) ?? null
   const first = readable[0] ?? null
   const novel = work.kind === 'novel'
-  /** All it is called, by the site and in the library: another site may know only one of them. */
-  const names = [...(work.names ?? []), ...(series ? namesOf(series) : [])]
 
   const toLibrary = () => {
     if (series?.web?.shelved) { navigate({ name: 'shelf', seriesId: series.id }); return }
@@ -200,25 +216,27 @@ export function SourceMangaView({ sourceId, url }: { sourceId: SourceId; url: st
             <a className="reader-control" href={url} target="_blank" rel="noreferrer">
               Open on the site <span aria-hidden="true">&#8599;</span>
             </a>
-            <OtherSites sourceId={sourceId} title={work.title} names={names} chapter={null} novel={novel} />
+            {details && source && <ReadElsewhere work={details} source={source} />}
+            {details && !others && !leaving && elsewhere(work.title, novel)}
           </>
         )}
       />
-      {kept && !details && (
+      {(leaving || (kept && !details && (error || slow))) && (
         <div className="source-state" role="alert" data-testid="site-silent">
-          <p className="source-state-title">{SILENT[error!.code]?.title ?? 'The site did not answer'}</p>
-          <p className="source-state-text">
-            {error!.code !== 'offline' && error!.code !== 'timeout' && error!.code !== 'not-found' && `${error!.message} `}
+          <p className="source-state-title">{details ? 'The site answers again' : error ? SILENT[error.code]?.title ?? 'The site did not answer' : 'The site has not answered yet'}</p>
+          {!details && <p className="source-state-text">
+            {error && error.code !== 'offline' && error.code !== 'timeout' && error.code !== 'not-found' && `${error.message} `}
             {here > 0
-              ? `${here === 1 ? 'One chapter' : `${here} chapters`} can be read now${SILENT[error!.code]?.others ?? ', the others when it answers again.'}`
-              : SILENT[error!.code]?.chapters ?? 'These are the chapters your library knows. They open when the site answers again.'}
-          </p>
-          {error!.code === 'no-site' || error!.code === 'moved'
-            ? <button type="button" className="reader-control" onClick={toSites}>Open Sites</button>
-            : <button type="button" className="reader-control" onClick={() => setAttempt((value) => value + 1)}>Try again</button>}
+              ? `${here === 1 ? 'One chapter' : `${here} chapters`} can be read now${SILENT[error?.code ?? '']?.others ?? ', the others when it answers again.'}`
+              : SILENT[error?.code ?? '']?.chapters ?? 'These are the chapters your library knows. They open when the site answers again.'}
+          </p>}
+          <div className="source-state-ways">{error && again}{!others && elsewhere(work.title, novel, () => setLeaving(true))}</div>
         </div>
       )}
+      {others && <div className="source-state" data-testid="change-site"><p className="source-state-title">Where do you want to read it?</p><div className="source-state-ways">{elsewhere(work.title, novel)}</div></div>}
       <SourceMangaChapters ascending={ascending} read={read} current={resume?.chapter.file ?? null} saved={onDisk} ready={ready} onOpen={openChapter} onDownload={downloadOne} onMore={series && openMenu} />
+      {/* One that stands on the shelf has them there. */}
+      {series && !series.web?.shelved && <NamesBook work={series.title} />}
       {series && menu && marked && <PopMenu label={marked.label} at={menu.at} items={markEntries(series, marked, new Set(library.read[series.id]), mark)} onClose={() => setMenu(null)} />}
     </div>
   )

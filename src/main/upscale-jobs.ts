@@ -12,11 +12,13 @@ import type {
   UpscalerScale,
   UpscalerStatus
 } from '../shared/types'
+import { makeFolder } from './drives'
 import { archivePages, folderImages } from './pages'
 import { flushFolder, renamePatiently } from './flushed'
 import { KeptFile } from './kept-file'
 import { readEntry } from './zip'
 import { imageSize } from '../shared/image-size'
+import { safeFolderName } from '../shared/folder-name'
 import { plainEnding } from '../shared/scan-rules'
 import { factorFor, isScreen, type ScreenHeight } from '../shared/upscale-size'
 import { isPathInside } from './upscaler'
@@ -103,21 +105,6 @@ class CancelledError extends Error {
 
 /* ------------------------------------------------------------------ */
 /* Pure helpers (unit-tested)                                         */
-
-/**
- * A name for a folder. It is cut first and tidied afterwards: a space or a dot at its end, as after the 80th letter of a
- * long title, makes a folder that Explorer can neither open nor delete.
- */
-export function safeFolderName(value: string, fallback: string): string {
-  const name = value
-    .replace(/[<>:"/\\|?*\u0000-\u001f]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .slice(0, 80)
-    .replace(/[\ud800-\udbff]$/, '')
-    .replace(/[. ]+$/, '')
-  return !name || /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(name) ? fallback : name
-}
 
 export function planUpscaleFolders(
   outputRoot: string,
@@ -427,7 +414,7 @@ export class UpscaleJobManager {
       throw new Error('This chapter can no longer be found. Was it moved or deleted?')
     }
     try {
-      await fsp.mkdir(outputRoot, { recursive: true })
+      await makeFolder(outputRoot)
     } catch (error) {
       throw new Error(`Could not create the output folder: ${messageOf(error)}`)
     }
