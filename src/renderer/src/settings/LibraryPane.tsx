@@ -4,6 +4,7 @@ import type { AppSettings } from '../../../shared/types'
 import { FolderPath } from '../components/common'
 import { isFolderGone } from '../state/download-place'
 import { hasBackend, useLibrary } from '../state/library'
+import { AutoImportItem } from './AutoImportItem'
 import { Backup } from './Backup'
 import { LibraryCopies } from './LibraryCopies'
 import { Item, SaveError, SwitchItem, useSaving } from './parts'
@@ -34,19 +35,7 @@ export function LibraryPane() {
       <h2>Library</h2>
       <p className="set-lead">Your files are only read, never moved or changed.</p>
       <SaveError error={error} />
-      <Item title="Auto-import folder" text="New folders in it join your library by themselves." testId="auto-import" side={<>
-        {settings?.autoImportFolder && (
-          <button type="button" className="reader-control" disabled={off}
-            onClick={() => void save(async () => { setSettings(await window.mangaShelf.setAutoImportFolder(null)) })}>Turn off</button>
-        )}
-        <button type="button" className="reader-control" disabled={off} data-testid="choose-auto-import"
-          onClick={() => void save(async () => {
-            const saved = await window.mangaShelf.pickAutoImportFolder()
-            if (saved) setSettings(saved)
-          })}>Choose&#8230;</button>
-      </>}>
-        <p className="set-path" title={settings?.autoImportFolder} data-testid="auto-import-path">{settings?.autoImportFolder ?? 'Off'}</p>
-      </Item>
+      <AutoImportItem settings={settings} off={off} save={save} onSettings={setSettings} />
       <Item title="Downloads from Sites" testId="web-downloads"
         text={saved ? 'New chapters are saved here. The ones you have stay where they are.' : 'You are asked with your first download.'}
         side={

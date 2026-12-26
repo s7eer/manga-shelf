@@ -6,6 +6,7 @@ import { inSentence, nextUp, nextUpWords, type NextUp } from '../../../shared/ne
 import { chapterRangeLabel, type Volume } from '../../../shared/volumes'
 import type { Series } from '../../../shared/types'
 import { UPSCALED_VARIANT_NAME } from '../../../shared/variants'
+import { wayBack } from '../../../shared/way-back'
 import { presentError } from '../../../shared/errors'
 import { useMarking } from '../library/chapter-marks'
 import { KindPicker } from '../library/KindPicker'
@@ -31,6 +32,7 @@ import { SeriesAbout } from '../components/SeriesAbout'
 import { VolumeChapters } from '../components/VolumeChapters'
 import { VolumeShelf } from '../components/VolumeShelf'
 import { NovelWork } from '../novel/NovelWork'
+import { WayBackButton } from '../reader/WayBackButton'
 
 /** The volume to choose on arrival: where reading goes on, else the first unfinished one. */
 function startVolume(volumes: Volume[], next: NextUp | null, read: Set<string>): Volume | undefined {
@@ -49,18 +51,22 @@ function readAction(series: Series, volume: Volume, here: NextUp | null, read: R
 }
 
 /** One series: its shelf, and the chapters of the chosen volume. */
-export function SeriesView({ seriesId, volumeNumber }: { seriesId: string; volumeNumber?: number }) {
-  const { library } = useLibrary()
+export function SeriesView({ seriesId, volumeNumber, nextThen }: { seriesId: string; volumeNumber?: number; nextThen?: string }) {
+  const { library, checkFiles } = useLibrary()
   const series = library.series.find((entry) => entry.id === seriesId)
-  const folder = series && !series.web && hasBackend() ? series.rootPath : null
-  useEffect(() => { if (folder) window.mangaShelf.lookIntoFolder(folder) }, [folder])
+  const folders = series && !series.web && hasBackend() ? [series.rootPath, ...(series.folders ?? [])].join('|') : ''
+  useEffect(() => {
+    if (!folders) return
+    void checkFiles(seriesId)
+    for (const folder of folders.split('|')) window.mangaShelf.lookIntoFolder(folder)
+  }, [folders, seriesId, checkFiles])
   if (!series) return <p className="micro">This series is no longer in your library.</p>
   // A work made of text has a page of its own.
   if (isOfText(series)) return <NovelWork seriesId={series.id} />
-  return <SeriesPage series={series} volumeNumber={volumeNumber} />
+  return <SeriesPage series={series} volumeNumber={volumeNumber} nextThen={nextThen} />
 }
 
-function SeriesPage({ series, volumeNumber }: { series: Series; volumeNumber?: number }) {
+function SeriesPage({ series, volumeNumber, nextThen }: { series: Series; volumeNumber?: number; nextThen?: string }) {
   const { library, setChapterMeta, setCustomCover, missingSeries } = useLibrary()
   const { startChapter, startMany } = useUpscaling()
   const { navigate, replace, home } = useNav()
@@ -68,8 +74,12 @@ function SeriesPage({ series, volumeNumber }: { series: Series; volumeNumber?: n
   const [error, setError] = useState('')
   const volumes = volumesOf(series)
   const read = readSet(library, series.id)
-  const next = nextUp(series, library.progress[series.id], read)
-  const volume = volumes.find((entry) => entry.number === volumeNumber) ?? startVolume(volumes, next, read)
+  const place = library.progress[series.id]
+  const next = nextUp(series, place, read)
+  /** Another place where they have read. */
+  const other = place?.other ? wayBack(series, place.other, read) : null
+  const hasMoved = nextThen !== undefined && !!next && next.chapter.key !== nextThen
+  const volume = volumes.find((entry) => entry.number === volumeNumber && (!hasMoved || entry.chapters.includes(next.chapter))) ?? startVolume(volumes, next, read)
   const cover = useVolumeCover(series, volume)
   const mark = useMarking(series.id)
   /** A novel scanned as pictures is read like any other book of pages, but nothing made for manga is offered for it. */
@@ -89,14 +99,16 @@ function SeriesPage({ series, volumeNumber }: { series: Series; volumeNumber?: n
   const fresh = newCount(series)
   /** What comes next, when that is in the chosen volume. */
   const here = next && next.step !== 'start' && volume?.chapters.includes(next.chapter) ? next : null
+  /** The white button leads to where reading stopped, unless another volume is chosen: then this one does. */
+  const back = here || !place ? other : wayBack(series, place, read)
   const action = volume && readAction(series, volume, here, read)
   const part = volume && partName(series, volume)
   const partRead = !!volume && isVolumeFinished(volume, read)
 
-  /** Remember the volume on this history entry, so Back from the reader lands on it. */
+  /** Remember the volume on this history entry, so Back from the reader lands on it, unless reading has gone on into another one. */
   const choose = (number: number) => { setError(''); replace({ name: 'shelf', seriesId: series.id, volume: number }) }
   const openChapter = (chapterKey: string, page: number, variant: string | null, focusKey: string, share?: number) => {
-    if (volume) replace({ name: 'shelf', seriesId: series.id, volume: volume.number })
+    if (volume) replace({ name: 'shelf', seriesId: series.id, volume: volume.number, next: next?.chapter.key })
     navigate(readRoute(series, chapterKey, page, variant, share), { focusKey })
   }
 
@@ -154,6 +166,7 @@ function SeriesPage({ series, volumeNumber }: { series: Series; volumeNumber?: n
               {action.words} <span aria-hidden="true">&#8594;</span>
             </button>
           )}
+          {back && <WayBackButton words={back.words} className="reader-control" onBack={() => openChapter(back.chapterKey, back.page, back.variant, 'way-back', back.share)} />}
           {series.web && (
             <button type="button" className="reader-control" data-focus-key="site-page" onClick={() => navigate({ name: 'source-manga', sourceId: series.web!.sourceId, url: series.web!.url })}>Site page</button>
           )}
@@ -179,7 +192,7 @@ function SeriesPage({ series, volumeNumber }: { series: Series; volumeNumber?: n
             {part!.long !== chapterRangeLabel(volume) && <span id="detail-sub">{chapterRangeLabel(volume)}</span>}
             <span className="volume-read">{volume.chapters.filter((chapter) => read.has(chapter.key)).length} of {volume.chapters.length} read</span>
           </div>
-          <VolumeChapters series={series} volume={volume} next={here?.step === 'done' ? null : here} upscaling={!novel} openChapter={openChapter} upscaleChapter={upscaleChapter} />
+          <VolumeChapters series={series} volume={volume} next={here?.step === 'done' ? null : here} left={other} upscaling={!novel} openChapter={openChapter} upscaleChapter={upscaleChapter} />
         </>
       ) : <p className="micro">This series has no chapters yet.</p>}
       {series.anilist && !novel && <SeriesAbout info={series.anilist} />}

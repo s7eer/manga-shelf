@@ -26,6 +26,13 @@ describe('putting downloaded chapters into a series', () => {
     expect([again.added, again.editions]).toEqual([[], []])
     expect(again.chapters).toBe(first.chapters)
   })
+  it('takes a second file for the chapter itself when the first one is gone: renamed, or the whole folder moved', () => {
+    const work = series('Work', [chapter('1', { pageCount: 20, widePages: [3], variants: [{ name: 'upscaled', file: '1', kind: 'images', absolutePath: 'D:\\Enlarged\\1' }] }), chapter('2')])
+    const placed = placeDownloads(work, [file('Work', 'Work - c001', 1), file('Work', 'Work - c002', 2)], new Set(['f:\\downloads\\work\\chapter 1']))
+    expect([placed.added, placed.editions, placed.replaced]).toEqual([[], ['2'], 1])
+    // Under its key, with what was enlarged of it; its pages are counted anew.
+    expect(placed.chapters[0]).toEqual({ ...work.chapters[0], file: 'Work - c001', kind: 'images', absolutePath: `${ROOT}\\Work\\Work - c001`, pageCount: undefined, widePages: undefined })
+  })
   it('knows a chapter by what its name says, whichever file came first and whatever key the folder gives it', () => {
     // Two groups in one folder: the scan calls the second file by its own name.
     const item = { ...file('Work', '[Group B] Chapter 1.cbz', 1), key: '[Group B] Chapter 1', label: '[Group B] Chapter 1' }
@@ -86,6 +93,13 @@ describe('a work that was poured into another one before 1.9.4', () => {
     expect(after.progress).toEqual({ [own.id]: { chapterKey: '145', page: 7, variant: null, updatedAt: 5 } })
     expect(after.bookmarks[own.id]).toHaveLength(1)
     expect(after.bookmarks[mixed.id]).toHaveLength(1)
+  })
+  it('the other place goes along, or stays, with its own chapter', () => {
+    const at = (chapterKey: string, other: string) => moveOut({ ...library, progress: { [mixed.id]: { chapterKey, page: 7, variant: null, updatedAt: 5, other: { chapterKey: other, page: 3, variant: null } } } }, mixed.id, own.id, inside).progress
+    expect(at('144', '145')).toEqual({ [own.id]: { chapterKey: '144', page: 7, variant: null, updatedAt: 5, other: { chapterKey: '145', page: 3, variant: null } } })
+    // Reading goes on in a chapter that stays, or that leaves, and the other place is in the other work now: no way leads there.
+    expect(at('1', '145')).toEqual({ [mixed.id]: { chapterKey: '1', page: 7, variant: null, updatedAt: 5 } })
+    expect(at('145', '1')).toEqual({ [own.id]: { chapterKey: '145', page: 7, variant: null, updatedAt: 5 } })
   })
   it('take their other editions and what is known of their pages along', () => {
     const upscaled = { name: 'upscaled', file: 'Chapter 145', kind: 'images' as const, absolutePath: 'D:\\up\\Tokyo Ghoul re\\Chapter 145', pageCount: 40 }

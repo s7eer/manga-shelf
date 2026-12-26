@@ -1,13 +1,13 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { Bookmark, Chapter, Library, LibraryRecoveryInfo, Progress, ReaderPrefs, ReadingDirection, ScanResult, Series, Variant } from '../../../shared/types'
 import { emptyLibrary } from '../../../shared/types'
-import { isOngoing, type AniListMetadata, type AniListProgressInput } from '../../../shared/anilist'
+import { isOngoing, withSyncChoice, type AniListCover, type AniListMetadata, type AniListProgressInput } from '../../../shared/anilist'
 import { withFacts, type PageFacts } from '../../../shared/page-facts'
 import { rememberAway } from '../../../shared/away-chapters'
 import { bookmarkAt } from '../../../shared/bookmarks'
 import type { FollowedWork, SavedChapter, SourceDownloadJobState } from '../../../shared/sources'
 import { addNews, lookedAt, newsOf, withOpened, type Look, type NewChapter } from '../../../shared/new-chapters'
-import type { VolumeMapSource } from '../../../shared/online'
+import { isForLater, type VolumeMapSource } from '../../../shared/online'
 import type {
   DownloadChapter,
   DownloadFolderStatus,
@@ -18,9 +18,12 @@ import { arrivedSinceRemoval, downloadNamesOf, matchDownloadSeries, normalizeAli
 import { chaptersFrom, filesOf, isFolderOfWork, moveOut, placeDownloads } from '../../../shared/download-import'
 import { withMovedFolder } from '../../../shared/moved-downloads'
 import { ArrivalNotes } from '../../../shared/arrivals'
+import { findAgain, isAgain, worksLike, type LostFiles } from '../../../shared/found-again'
+import { inOrder } from '../../../shared/more-folders'
 import { knownVolumeMap } from '../../../shared/known-series'
-import { joinBooks, keepChapterKeys, volumesOfBooks, withoutEditions } from '../../../shared/chapter-list'
+import { joinBooks, keepChapterKeys, pathKey, volumesOfBooks, withoutEditions } from '../../../shared/chapter-list'
 import { isLoose, looseSource } from '../../../shared/loose-files'
+import { liesIn, placedAt } from '../../../shared/moved-work'
 import { isOfText } from '../../../shared/novel'
 import { inReadingOrder } from '../../../shared/scan-rules'
 import { mergeVariantLists, variantSourcePath, withUpscaledVariant } from '../../../shared/variants'
@@ -31,18 +34,25 @@ import { betterKind, isNovel, kindFromPage, type KnownKind } from '../../../shar
 import { splitOutgrown } from '../../../shared/auto-lookup'
 import { withChapters, withHonestNews, withNews, withoutNews, withoutReadNews } from '../../../shared/news'
 import { markChapters, unmarkChapters } from '../../../shared/marks'
-import { atNewAddress, isShelved, lookupNumbers, lookupTitle, mergeWebChapters, nameFromUrl, oldestFirst, sameChapters, withoutComicFindings, withoutReturned, withSavedChapters, type WebWorkInfo } from '../../../shared/web-series'
-import { movedLibrary, takeBackMove, type WorkMove } from '../../../shared/move-work'
+import { atNewAddress, isShelved, mergeWebChapters, nameFromUrl, oldestFirst, sameChapters, withoutComicFindings, withoutReturned, withSavedChapters, type WebWorkInfo } from '../../../shared/web-series'
+import { movedLibrary, placesIn, takeBackMove, type WorkMove } from '../../../shared/move-work'
+import { isSamePlace } from '../../../shared/whereabouts'
 import { scanAgain } from '../pdf/metadataScanner'
 import { setKnownThumbnails, setMissingCovers, setPageCountListener, clearFailedThumbnails, coversStored, withCoversHere } from '../pdf/thumbnails'
+import { FEW, isAnswered, isNobodyThere, notesOfAdded, notesOfLate, notesOfLookedUp, notesOfWaiting, type Added, type Leads, type LookedUp, type Note, type Silence } from './added-notes'
 import { useCarriedArabic } from './carry-arabic'
 import { sayLastWords } from './last-words'
+import { findOnDisk, lostFilesOf, takeAgain, tellMoved, type Moved } from './found-again'
+import { Gather } from './gather'
+import { lookAtWork, scanWork } from './scan-work'
 import { openOnlineReview } from './online-review'
 import { openAniListPicker } from './anilist-picker'
+import { aniListQuery } from './anilist-query'
 import { requestOpenSeries } from './open-series'
 import { sharpenCovers } from './sharp-covers'
-import { runSeriesOnline, folderNameOf, type OnlinePipelineContext, type OnlinePipelineResult } from './online-pipeline'
+import { runSeriesOnline, type OnlinePipelineContext } from './online-pipeline'
 import { useVolumeChecks } from './volume-checks'
+import { noteAnswered, noteWaiting, useWaitingLookups } from './waiting-lookups'
 
 export type ChapterMeta = PageFacts
 
@@ -70,8 +80,8 @@ export interface DownloadMatchRequest {
 export interface LibraryActions {
   /** customCovers: covers already stored in userData/covers (online lookup), volume → file name. */
   addSeries(scan: ScanResult, title: string, volumeMap: number[] | null, customCovers?: Record<string, string>, options?: AddSeriesOptions): Series
-  /** Add complete chapters from a download folder. A second copy of a chapter becomes an edition of it. Never moves any file. */
-  addDownloadedChapters(seriesId: string, chapters: DownloadChapter[]): { added: number; editions: number }
+  /** Add complete chapters from a download folder. A second copy of a chapter becomes an edition of it, or its file when that one is `lost`. Never moves any file. */
+  addDownloadedChapters(seriesId: string, chapters: DownloadChapter[], lost?: LostFiles): { added: number; editions: number; replaced: number }
   /**
    * Chapters downloaded from a work read on a site: the same chapters, now also on disk.
    * The work goes on the shelf. Returns how many were not known as saved, or null when
@@ -81,12 +91,17 @@ export interface LibraryActions {
   /** The reader opened a downloaded chapter: it is no longer marked new. */
   markChapterSeen(seriesId: string, chapterKey: string): void
   updateSeries(id: string, patch: Partial<Omit<Series, 'id'>>): void
+  /** The same for a change that goes by what the work is at that moment. */
+  changeSeries(id: string, change: (series: Series) => Series): void
   /** Somebody or something says what this work is; the surer answer stays (see kinds.ts). */
   learnKind(id: string, fresh: KnownKind): void
   /** `kept`: the folder is empty all of a sudden, so its chapters stayed. */
   rescanSeries(id: string, scan: ScanResult, options?: RescanOptions): { added: number; removed: number; kept?: true }
-  /** Point a series whose folder moved at a fresh scan (same chapter files are merged). Returns an undo, for a folder that was the wrong one. */
-  relocateSeries(id: string, scan: ScanResult): () => void
+  /**
+   * Point a series whose folder moved at a fresh scan (same chapter files are merged). Returns an undo, for a folder that was the wrong one.
+   * `lost`: its chapters whose files are gone, where that was looked for. `source`: the download folder it lies in now.
+   */
+  relocateSeries(id: string, scan: ScanResult, options?: { lost?: ReadonlySet<string>; source?: DownloadSource }): () => void
   removeSeries(id: string): void
   /** Home and the list of what is read on sites leave a work out until it is read on; nothing of it is lost. Returns an undo. */
   takeOffHome(id: string): () => void
@@ -110,13 +125,13 @@ export interface LibraryActions {
    * lookup notice and "Update volume split").
    */
   applyOnlineInfo(seriesId: string, info: { volumeMap?: number[]; volumeMapSource?: VolumeMapSource; volumesByNumber?: boolean; covers?: Record<string, string>; anilist?: AniListMetadata }): () => void
-  /** Store AniList metadata (and its cover only when the reader has none). */
-  applyAniListInfo(seriesId: string, metadata: AniListMetadata, cover?: { volume: number; name: string } | null): void
+  /** Store AniList metadata (and its cover only when the reader has none, or that of the entry it had before). */
+  applyAniListInfo(seriesId: string, metadata: AniListMetadata, cover?: AniListCover | null): void
   /**
    * Look up AniList info for one series. Applies certain matches; otherwise shows the
    * "Choose AniList entry" notice (auto) or opens the picker (announce/force).
    */
-  refreshAniList(seriesId: string, options?: { force?: boolean; announce?: boolean; silent?: boolean }): Promise<{ applied: boolean; message: string }>
+  refreshAniList(seriesId: string, options?: { force?: boolean; announce?: boolean; silent?: boolean }): Promise<{ applied: boolean; message: string; unanswered?: true }>
   /** Send the current read marks of every synced series (after connecting AniList). */
   syncAniListProgress(): void
   setReaderPrefs(patch: Partial<ReaderPrefs>): void
@@ -185,6 +200,10 @@ interface LibraryContextValue extends LibraryActions {
   importSeries(scan: ScanResult): Promise<Series | null>
   /** Saved chapters that a work of the library does not list (any more) come back into its list: the notes in their folders say what they are. */
   bringBackSaved(workUrl: string): Promise<void>
+  /** Works that are read from another place now: said once for all that come in a row. */
+  noteMoved(moved: Moved): void
+  /** Looks whether the files of a work are still there, and says so on its page and card when they are not. */
+  checkFiles(id: string): Promise<void>
   /** Set when a downloaded series could match more than one library series. */
   downloadMatch: DownloadMatchRequest | null
   /** The user picked a series, chose "new", or dismissed the dialog (null). */
@@ -214,9 +233,18 @@ const progressOf = (series: Series, { id, chapters, status }: AniListMetadata, r
 export interface RescanOptions {
   /** Edition labels whose old variants must be dropped when the fresh scan no longer finds them. */
   dropVariantNames?: string[]
-  /** Files and chapter folders that are other ones now, as seen from the folder of the work: their pages are counted anew. */
+  /** Files and chapter folders that are other ones now, in full or as seen from the folder of the work: their pages are counted anew. */
   changed?: readonly string[] | 'all'
+  /** Chapters whose file is gone, and for which the scan can name another one. */
+  lost?: ReadonlySet<string>
+  /** The folder of the work is not there, or empty all of a sudden: only what lies elsewhere was looked at. */
+  stillMissing?: boolean
 }
+
+/** Chapters without the place where their file no longer is: they are known by name and number, as those that vanished from the folder of their work. */
+const withoutPlaces = (series: Series, has: (chapter: Chapter) => boolean): Series => (series.chapters.some((chapter) => chapter.absolutePath && has(chapter))
+  ? { ...series, chapters: series.chapters.map((chapter) => { if (!chapter.absolutePath || !has(chapter)) return chapter; const { absolutePath: _gone, ...rest } = chapter; return rest }) }
+  : series)
 
 /** Merge a fresh scan with cached page metadata, matching by file name (or external path). */
 function mergeChapters(old: Chapter[], found: ScanResult, options: RescanOptions = {}): Chapter[] {
@@ -234,7 +262,7 @@ function mergeChapters(old: Chapter[], found: ScanResult, options: RescanOptions
     }
   }
   const { changed = [] } = options
-  const others = new Set(changed === 'all' ? [] : changed.map((name) => variantSourcePath(scan.rootPath, name).toLowerCase()))
+  const others = new Set(changed === 'all' ? [] : changed.map((name) => (/^(?:[a-z]:|\\\\)/i.test(name) ? name : variantSourcePath(scan.rootPath, name)).toLowerCase()))
   /** What was counted. Without its wide pages a chapter counts as not looked through, and its number of pages stands until it is. */
   const factsOf = ({ file, absolutePath }: Pick<Variant, 'file' | 'absolutePath'>, known: PageFacts | undefined): PageFacts => ({
     pageCount: known?.pageCount,
@@ -257,7 +285,10 @@ function mergeChapters(old: Chapter[], found: ScanResult, options: RescanOptions
     // did not find is what makes a disconnected edition fall back to the main file.
     const renamed = chapterByKey.get(chapter.key)
     const oldChapter = chapterByFile.get(chapter.file) ?? (renamed && !scannedFiles.has(renamed.file) ? renamed : undefined)
+    const ownPath = pathKey(variantSourcePath(scan.rootPath, chapter.file, chapter.absolutePath))
     const kept = mergeVariantLists(variants, oldChapter?.variants).filter((variant) => {
+      // What was an extra version can be the chapter now.
+      if (variant.absolutePath && pathKey(variant.absolutePath) === ownPath) return false
       const label = variant.name.toLowerCase()
       if (!drop.has(label)) return true
       return variants.some((item) => item.name.toLowerCase() === label)
@@ -575,6 +606,19 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     }, ACTION_NOTICE_MS + 1000))
   }, [])
 
+  /** This entry of AniList is the work. */
+  const applyAniListInfo = useCallback((seriesId: string, metadata: AniListMetadata, cover?: AniListCover | null): void => {
+    if (cover) coversStored([cover.name])
+    if (cover?.instead && cover.instead !== cover.name && hasBackend()) void window.mangaShelf.removeCover(cover.instead)
+    mapSeries(seriesId, (series) => {
+      const next: Series = { ...series, anilist: withSyncChoice(metadata, series.anilist) }
+      const covers = series.customCovers ?? {}
+      const isBare = !Object.keys(withCoversHere(series).customCovers ?? {}).length
+      if (cover && (isBare || (cover.instead && covers[String(cover.volume)] === cover.instead))) next.customCovers = { ...covers, [String(cover.volume)]: cover.name }
+      return next
+    })
+  }, [mapSeries])
+
   /** Queues the automatic lookup of a series (set below, once the queue exists). */
   const startLookup = useRef<(seriesId: string) => void>(() => {})
   /** Its downloaded files stay on disk and must not bring it back at the next start (set below). */
@@ -602,15 +646,15 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       update((lib) => ({ ...lib, series: [...lib.series, series] }))
       return series
     },
-    addDownloadedChapters(seriesId, chapters) {
+    addDownloadedChapters(seriesId, chapters, lost) {
       const series = latest.current.series.find((item) => item.id === seriesId)
-      const nothing = { added: 0, editions: 0 }
+      const nothing = { added: 0, editions: 0, replaced: 0 }
       if (!series || !chapters.length) return nothing
-      const placed = placeDownloads(series, chapters)
-      if (!placed.added.length && !placed.editions.length) return nothing
-      mapSeries(seriesId, (current) => withChapters(current, placeDownloads(current, chapters).chapters))
+      const placed = placeDownloads(series, chapters, lost?.paths)
+      if (!placed.added.length && !placed.editions.length && !placed.replaced) return nothing
+      mapSeries(seriesId, (current) => withChapters(current, placeDownloads(current, chapters, lost?.paths).chapters))
       clearFailedThumbnails()
-      return { added: placed.added.length, editions: placed.editions.length }
+      return { added: placed.added.length, editions: placed.editions.length, replaced: placed.replaced }
     },
     attachSaved(workUrl, saved) {
       // Null: the text of a novel, which the app keeps itself.
@@ -645,6 +689,9 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     updateSeries(id, patch) {
       mapSeries(id, (series) => ({ ...series, ...patch }))
     },
+    changeSeries(id, change) {
+      mapSeries(id, (series) => unlessSame(series, change(series)))
+    },
     learnKind(id, fresh) {
       mapSeries(id, (series) => {
         const workKind = betterKind(series.workKind, fresh)
@@ -665,38 +712,45 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         ...(before?.editions ?? []).map((edition) => edition.name),
         ...(options?.dropVariantNames ?? [])
       ]
-      mapSeries(id, (series) => unlessSame(series, rememberAway(series, (known) =>
+      mapSeries(id, (series) => unlessSame(series, rememberAway(withoutPlaces(series, ({ key }) => options?.lost?.has(key) === true), (known) =>
         withChapters(known, mergeChapters(known.chapters, scan, { dropVariantNames, changed: options?.changed })))))
       if (options?.changed?.length) scanAgain(id)
-      markSeriesMissing(id, false)
+      markSeriesMissing(id, options?.stillMissing === true)
       if (before && scan.suggestedKind === 'novel') mapSeries(id, (series) => unlessSame(series, { ...series, ...volumesOfBooks(before, series.chapters, scan) }))
+      mapSeries(id, (series) => unlessSame(series, inOrder(series)))
       clearFailedThumbnails()
       return {
         added: [...newFiles].filter((f) => !oldFiles.has(f)).length,
-        // Chapters that lie in other folders are not seen by this look, and stay.
-        removed: (before?.chapters ?? []).filter((c) => !c.absolutePath && !newFiles.has(c.file)).length
+        // Chapters that lie in other folders are not seen by this look, and stay, as long as nobody has missed them there.
+        removed: (before?.chapters ?? []).filter((c) => (!c.absolutePath || options?.lost?.has(c.key)) && !newFiles.has(c.file)).length,
+        ...(options?.stillMissing ? { kept: true as const } : {})
       }
     },
-    relocateSeries(id, scan) {
+    relocateSeries(id, scan, options) {
       const before = latest.current.series.find((series) => series.id === id)
       const wasMissing = missingNow.current.has(id)
-      mapSeries(id, (series) => rememberAway(series, (known) => ({
+      const leaves = (series: Series) => (chapter: Chapter): boolean => options?.lost?.has(chapter.key) === true || (!isLoose(series) && liesIn(series.rootPath, chapter.absolutePath!))
+      mapSeries(id, (series) => rememberAway(withoutPlaces(series, leaves(series)), (known) => ({
         ...known,
-        rootPath: scan.rootPath,
-        ...(isLoose(series) ? { downloadSource: { ...series.downloadSource!, folder: scan.rootPath } } : {}),
+        ...placedAt(series, scan),
+        ...(options?.source ? { downloadSource: { ...options.source } } : {}),
         chapters: mergeChapters(known.chapters, scan, {
           dropVariantNames: (series.editions ?? []).map((edition) => edition.name),
           // Files of the same name need not be the same files.
           changed: 'all'
         })
       })))
+      const ofBooks = before && scan.suggestedKind === 'novel'
+      if (ofBooks) mapSeries(id, (series) => unlessSame(series, { ...series, ...volumesOfBooks(before, series.chapters, scan) }))
+      // One of its other folders can be its own now.
+      mapSeries(id, (series) => unlessSame(series, inOrder(series)))
       scanAgain(id)
       markSeriesMissing(id, false)
       clearFailedThumbnails()
       return () => {
         if (!before) return
-        const { rootPath, chapters, away, downloadSource } = before
-        mapSeries(id, ({ away: _away, downloadSource: _source, ...series }) => ({ ...series, rootPath, chapters, ...(away ? { away } : {}), ...(downloadSource ? { downloadSource } : {}) }))
+        const { rootPath, chapters, away, downloadSource, editions, folders, volumeMap, customCovers } = before
+        mapSeries(id, (series) => ({ ...series, rootPath, chapters, away, downloadSource, editions, folders, ...(ofBooks ? { volumeMap, customCovers } : {}) }))
         markSeriesMissing(id, wasMissing)
       }
     },
@@ -724,7 +778,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     setProgress(seriesId, progress) {
       update((lib) => {
         const old = lib.progress[seriesId]
-        if (old && old.chapterKey === progress.chapterKey && old.page === progress.page && old.share === progress.share && old.variant === progress.variant) {
+        if (old && isSamePlace(old, progress)) {
           // Still bump recency so the hero follows the series being read; a time that lies ahead (last-read.ts) is put right as well.
           if (Math.abs(Date.now() - old.updatedAt) < 5000) return lib
         }
@@ -829,7 +883,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
           else delete next.volumesByNumber
         }
         if (Object.keys(nextCovers).length) next.customCovers = nextCovers
-        if (info.anilist) next.anilist = { ...info.anilist }
+        if (info.anilist) next.anilist = withSyncChoice(info.anilist, series.anilist)
         return next
       })
       return () => {
@@ -856,43 +910,26 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         })
       }
     },
-    applyAniListInfo(seriesId, metadata, cover) {
-      if (cover) coversStored([cover.name])
-      mapSeries(seriesId, (series) => {
-        const next: Series = { ...series, anilist: { ...metadata } }
-        if (cover && (!series.customCovers || !Object.keys(series.customCovers).length)) {
-          next.customCovers = { [String(cover.volume)]: cover.name }
-        }
-        return next
-      })
-    },
+    applyAniListInfo,
     async refreshAniList(seriesId, options) {
       const series = latest.current.series.find((entry) => entry.id === seriesId)
       if (!series) return { applied: false, message: 'This series is no longer in your library.' }
       if (!hasBackend()) return { applied: false, message: 'AniList looks up online, which needs the desktop app.' }
       // A novel often has the title of its manga: AniList would answer with the wrong work.
       if (isNovel(series)) return { applied: false, message: 'AniList is only asked about manga.' }
-      const folderName = folderNameOf(series.rootPath)
-      const hasCustomCovers = !!series.customCovers && Object.keys(series.customCovers).length > 0
+      const query = { ...aniListQuery(series), force: options?.force === true }
       let result
       try {
-        result = await window.mangaShelf.lookupAniList({
-          title: lookupTitle(series),
-          folderName,
-          seriesId: series.id,
-          chapterNumbers: lookupNumbers(series),
-          volumeCount: volumesOf(series).length,
-          hasCustomCovers,
-          force: options?.force === true
-        })
+        // What the reader chose themselves is asked for anew, and never looked for by its name again: that found the wrong one before.
+        result = series.anilist?.manual && query.force ? await window.mangaShelf.chooseAniListEntry(query, series.anilist.id) : await window.mangaShelf.lookupAniList(query)
       } catch (error) {
         const message = presentError(error).message
         if (options?.announce) showNotice(`AniList: ${message}`)
-        return { applied: false, message }
+        return { applied: false, message, unanswered: true }
       }
       if (!result.ok) {
         if (options?.announce) showNotice(`AniList: ${result.message}`)
-        return { applied: false, message: result.message }
+        return { applied: false, message: result.message, ...(isForLater(result.error) ? { unanswered: true as const } : {}) }
       }
       if (result.value.match) {
         // A manual choice wins: an automatic lookup must never replace it.
@@ -900,14 +937,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
           return { applied: false, message: 'AniList info is already set.' }
         }
         const { cover, ...metadata } = result.value.match
-        if (cover) coversStored([cover.name])
-        mapSeries(seriesId, (current) => {
-          const next: Series = { ...current, anilist: { ...metadata } }
-          if (cover && (!current.customCovers || !Object.keys(current.customCovers).length)) {
-            next.customCovers = { [String(cover.volume)]: cover.name }
-          }
-          return next
-        })
+        applyAniListInfo(seriesId, metadata, cover)
         if (options?.announce) showNotice('AniList info updated.')
         return { applied: true, message: 'AniList info updated.' }
       }
@@ -967,7 +997,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       const { progress, bookmarks, read } = latest.current
       const merged = mergeWebChapters(found?.chapters ?? [], work.chapters, {
         novel: work.kind === 'novel', partial: found?.web?.partial,
-        ...(found ? { held: new Set([progress[found.id]?.chapterKey, ...(bookmarks[found.id] ?? []).map((entry) => entry.chapterKey)]), read: new Set(read[found.id]), waiting: found.away } : {})
+        ...(found ? { held: new Set([...placesIn(progress[found.id]), ...(bookmarks[found.id] ?? []).map((entry) => entry.chapterKey)]), read: new Set(read[found.id]), waiting: found.away } : {})
       })
       const kind = kindFromPage(work)
       if (!found) {
@@ -1064,7 +1094,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       return () => update((lib) => takeBackMove(lib, before, after, move))
     },
     markSeriesMissing
-  }), [update, mapSeries, markSeriesMissing, holdMarks])
+  }), [update, mapSeries, markSeriesMissing, holdMarks, applyAniListInfo])
 
   const pipelineContext = useMemo<OnlinePipelineContext>(() => ({
     // A cover whose file is gone is looked for like one that never was there.
@@ -1104,30 +1134,29 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
 
   const autoQueue = useRef<string[]>([])
   const autoRunning = useRef(false)
+  /** Of the queue, the works that waited for an answer since they were added (see waiting-lookups.ts). */
+  const waited = useRef(new Set<string>())
+  const lookingUp = useRef<string | null>(null)
   const bulkRunning = useRef(false)
   const handledImportRoots = useRef(new Set<string>())
 
-  const autoNotice = useCallback((seriesId: string, title: string, result: OnlinePipelineResult) => {
-    const parts: string[] = []
-    if (result.covers) parts.push(`${result.covers} cover${result.covers === 1 ? '' : 's'}`)
-    if (result.volumeMap) parts.push(`${result.volumeMap.length} volume${result.volumeMap.length === 1 ? '' : 's'}`)
-    if (result.anilist) parts.push('AniList info')
-    const noticeActions: NoticeAction[] = []
-    if (result.undo) noticeActions.push({ label: 'Undo', run: result.undo })
-    if (result.anilistLowConfidence) noticeActions.push({ label: 'Choose AniList entry', run: () => openAniListPicker(seriesId) })
-    if (result.reviewCode) noticeActions.push({ label: 'Review', run: () => openOnlineReview(seriesId) })
-    if (result.applied) {
-      const suffix = parts.length ? ` · ${parts.join(', ')}` : ''
-      const review = result.reviewCode ? ' · Review online info' : ''
-      showNotice(`Added ${title}${suffix}${review}`, noticeActions)
-    } else {
-      showNotice(`Added ${title} · Review online info`, noticeActions)
-    }
-  }, [])
+  const leads = useRef<Leads>({
+    open: requestOpenSeries, review: openOnlineReview, chooseEntry: openAniListPicker,
+    // Of many that came by mistake those that were opened meanwhile are not one.
+    remove: (ids) => { for (const id of ids) if (ids.length === 1 || !latest.current.progress[id]) actions.removeSeries(id) }
+  })
+  const say = (notes: Note[]): void => { for (const { text, actions: buttons } of notes) showNotice(text, buttons) }
+  /** Nobody online could be asked the last time. */
+  const silence = useRef<Silence | null>(null)
+  const addedNotes = useRef(new Gather<Added>((added) => say(notesOfAdded(added, leads.current, navigator.onLine ? silence.current : 'offline'))))
 
   const runAutoQueue = useCallback(async (): Promise<void> => {
     if (autoRunning.current) return
     autoRunning.current = true
+    /** Those that were looked up and not told of: more are waiting, and all are told of at the end. */
+    const quiet: LookedUp[] = []
+    /** The same of those that had to wait for an answer since they were added. */
+    const later: LookedUp[] = []
     try {
       // Let React commit the add that queued this job before the library is read.
       await sleep(50)
@@ -1139,51 +1168,79 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
           await sleep(50)
           series = latest.current.series.find((entry) => entry.id === seriesId)
         }
-        if (!series || isNovel(series)) continue
+        if (!series || isNovel(series)) { noteAnswered(seriesId); continue }
+        lookingUp.current = seriesId
         const result = await exclusiveLookup(() => runSeriesOnline(seriesId, pipelineContext))
         const current = latest.current.series.find((entry) => entry.id === seriesId)
-        if (!current) continue // removed while looking it up
-        autoNotice(seriesId, current.title, result)
-        void sharpenCovers(seriesId, actions.seriesById, actions.applyOnlineInfo)
-        if (result.reviewCode === 'rate-limited') {
-          // ComicVine asked us to slow down: do not hammer it with the rest of the queue.
-          for (const rest of autoQueue.current.splice(0)) {
-            const restSeries = latest.current.series.find((entry) => entry.id === rest)
-            if (restSeries) {
-              showNotice(`Added ${restSeries.title} · Review online info`, [
-                { label: 'Review', run: () => openOnlineReview(rest) }
-              ])
-            }
-          }
+        if (isNobodyThere(result)) {
+          // No connection, or a site that asked us to slow down: it would be the same for the rest. All of them wait, this one behind the others.
+          noteWaiting(seriesId)
+          const fresh = [seriesId, ...autoQueue.current.splice(0)].filter((id) => !waited.current.delete(id))
+          const works = latest.current.series.filter((entry) => fresh.includes(entry.id))
+          silence.current = result.reviewCode === 'offline' ? 'offline' : 'no answer'
+          // Many that came just now are told of in a moment, and with them that this comes later; or they were, when Windows knows of no connection.
+          if (addedNotes.current.pending.length <= FEW && (navigator.onLine || works.length <= FEW)) say(notesOfWaiting(works, silence.current, leads.current))
           break
         }
+        silence.current = null
+        // AniList alone did not say anything.
+        if (isAnswered(result) || !current) noteAnswered(seriesId); else noteWaiting(seriesId, result.covers || result.anilist ? 'info' : 'all')
+        if (!current) continue // removed while looking it up
+        const looked = { id: seriesId, title: current.title, result }
+        if (waited.current.delete(seriesId)) later.push(looked)
+        else if (quiet.length + 1 + autoQueue.current.length > FEW) quiet.push(looked)
+        else say(notesOfLookedUp([looked], leads.current))
+        void sharpenCovers(seriesId, actions.seriesById, actions.applyOnlineInfo)
+        // ComicVine asked us to slow down: the rest of the queue waits for another time.
+        if (result.reviewCode === 'rate-limited') { for (const id of autoQueue.current.splice(0)) waited.current.delete(id); break }
         if (autoQueue.current.length) await sleep(AUTO_LOOKUP_GAP_MS)
       }
     } finally {
       autoRunning.current = false
+      lookingUp.current = null
+      say([...notesOfLookedUp(quiet, leads.current), ...notesOfLate(later, leads.current)])
       if (autoQueue.current.length) void runAutoQueue()
     }
-  }, [actions, autoNotice, exclusiveLookup, pipelineContext])
+  }, [actions, exclusiveLookup, pipelineContext])
 
   startLookup.current = (seriesId) => {
     if (!hasBackend()) return
     void window.mangaShelf.getSettings().catch(() => null).then((settings) => {
       if (settings?.autoLookupOnline === false) return
+      noteWaiting(seriesId)
       autoQueue.current.push(seriesId)
       void runAutoQueue()
     })
   }
+  useWaitingLookups(ready, latest, ({ all, info }) => {
+    const fresh = all.filter((id) => !autoQueue.current.includes(id) && lookingUp.current !== id)
+    for (const id of fresh) waited.current.add(id)
+    autoQueue.current.push(...fresh)
+    if (fresh.length) void runAutoQueue()
+    void (async () => {
+      for (const id of info) {
+        const { unanswered } = await exclusiveLookup(() => actions.refreshAniList(id, { silent: true }))
+        if (unanswered) { noteWaiting(id, 'info'); break }
+        noteAnswered(id)
+      }
+    })()
+  })
 
   interface ImportOptions {
     /** Defaults to the root path; downloads with a shared root need their own key. */
     importKey?: string
     downloadSource?: DownloadSource
+    /** The person has said that this is a work of its own. */
+    asNew?: boolean
   }
 
-  /** Add one new series (auto-import and download folders share this path). */
-  const addImportedSeries = useCallback(async (scan: ScanResult, options: ImportOptions = {}): Promise<Series | null> => {
+  const movedNotes = useRef(new Gather<Moved>(tellMoved))
+  const noteMoved = useCallback((moved: Moved): void => movedNotes.current.add(moved), [])
+
+  /** Add one new series, unless it is one of the library whose files were moved. */
+  const importOne = useCallback(async (scan: ScanResult, options: ImportOptions): Promise<Series | null> => {
     const key = options.importKey ?? scan.rootPath.toLowerCase()
-    if (!scan.chapters.length || handledImportRoots.current.has(key)) return null
+    if (!scan.chapters.length) return null
     const source = options.downloadSource ?? looseSource(scan)
     const sameSeries = (series: Series): boolean => source
       ? series.downloadSource?.folder.toLowerCase() === source.folder.toLowerCase()
@@ -1191,6 +1248,14 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       : !isLoose(series) && series.rootPath.toLowerCase() === scan.rootPath.toLowerCase()
     const existing = latest.current.series.find(sameSeries)
     if (existing) return existing
+    const again = options.asNew ? undefined : (await findOnDisk([scan], latest.current.series)).get(scan)
+    if (again) {
+      noteMoved(takeAgain(actions, scan, again, options.downloadSource))
+      // Whoever comes next has to see it where it is now.
+      await sleep(50)
+      return latest.current.series.find((series) => series.id === again.series.id) ?? null
+    }
+    if (handledImportRoots.current.has(key)) return null
     handledImportRoots.current.add(key)
     let autoLookup = true
     if (hasBackend()) {
@@ -1216,24 +1281,32 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       }
     )
     // A novel is not looked up: its books say what there is to know.
-    if (!autoLookup || isNovel(series)) {
-      showNotice(`Added: ${series.title}`, [{ label: 'Open', run: () => requestOpenSeries(series.id) }])
-      return series
-    }
+    const lookup = autoLookup && !isNovel(series)
+    addedNotes.current.add({ id: series.id, title: series.title, lookup })
+    if (!lookup) return series
+    noteWaiting(series.id)
     autoQueue.current.push(series.id)
     void runAutoQueue()
     return series
-  }, [actions, runAutoQueue])
+  }, [actions, noteMoved, runAutoQueue])
+
+  const importLine = useRef<Promise<unknown>>(Promise.resolve())
+  /** Auto-import, download folders and the dialog share this path. One after the other: two folders must not both be taken for the same work. */
+  const addImportedSeries = useCallback((scan: ScanResult, options: ImportOptions = {}): Promise<Series | null> => {
+    const run = importLine.current.then(() => importOne(scan, options))
+    importLine.current = run.catch(() => undefined)
+    return run
+  }, [importOne])
 
   const importSeries = useCallback((scan: ScanResult): Promise<Series | null> => {
     const importKey = importKeyOf(scan)
     // It may have been added and removed before; the person asks for it now.
     handledImportRoots.current.delete(importKey)
-    return addImportedSeries(scan, { importKey })
+    return addImportedSeries(scan, { importKey, asNew: true })
   }, [addImportedSeries])
 
   const handleAutoImport = useCallback((scan: ScanResult): void => {
-    void addImportedSeries(scan, { importKey: importKeyOf(scan) })
+    void addImportedSeries(scan, { importKey: importKeyOf(scan) }).then((series) => { if (series && Date.now() - series.addedAt < 60_000) broughtIn.current.add(series.id) })
   }, [addImportedSeries])
 
   const bringBackSaved = useCallback(async (workUrl: string): Promise<void> => {
@@ -1245,27 +1318,88 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     })
   }, [mapSeries])
 
+  /** A downloaded work as it lies on the disk. */
+  const scanDownload = useCallback(async (event: DownloadSeriesEvent): Promise<{ scan: ScanResult; source: DownloadSource }> => {
+    const source: DownloadSource = { folder: event.folder, layout: event.layout, name: event.name }
+    const folder = event.layout === 'series' ? await window.mangaShelf.scanFolder(event.seriesPath).catch(() => null) : null
+    return { source, scan: folder ?? {
+      rootPath: event.seriesPath,
+      folderName: event.name,
+      suggestedVolumeMap: knownVolumeMap(event.name),
+      // Two files with one number become a chapter with a second edition.
+      chapters: placeDownloads({ title: event.name, rootPath: event.seriesPath, chapters: [] }, event.chapters).chapters,
+      ...(event.layout === 'flat' ? { loose: true } : {})
+    } }
+  }, [])
+
+  /** Works that auto-import has brought in since the start. */
+  const broughtIn = useRef(new Set<string>())
+  /**
+   * The files of a work are not where they were. Perhaps they were only moved, chapter by chapter, and the app has the new place already:
+   * another folder of the work, or a second work that auto-import made of them while they were on their way. Otherwise the work says so.
+   */
+  const missFiles = useCallback(async (id: string, known?: LostFiles): Promise<void> => {
+    const series = latest.current.series.find((entry) => entry.id === id)
+    if (!series) return
+    const lost = known ?? (await lostFilesOf([series])).get(id)
+    if (!lost?.all) { actions.markSeriesMissing(id, true); return }
+    for (const folder of series.folders ?? []) {
+      const scan = await window.mangaShelf.scanFolder(folder, [], isOfText(series)).catch(() => null)
+      const again = scan?.chapters.length ? isAgain(series, scan, lost) : null
+      if (again?.whole) { noteMoved(takeAgain(actions, scan!, { ...again, lost })); return }
+    }
+    const { progress, read, bookmarks } = latest.current
+    const doubles = latest.current.series.filter((entry) => entry.id !== id && broughtIn.current.has(entry.id) && !progress[entry.id] && !read[entry.id]?.length && !bookmarks[entry.id]?.length)
+    for (const double of doubles) {
+      if (!worksLike([{ rootPath: double.rootPath, folderName: double.title, chapters: double.chapters, suggestedVolumeMap: null, ...(isNovel(double) ? { suggestedKind: 'novel' as const } : {}) }], [series]).length) continue
+      // It has grown since it was brought in.
+      const scan = await scanWork(double).catch(() => null)
+      const again = scan ? findAgain([scan], [series], new Map([[id, lost]])).get(scan) : undefined
+      if (!scan || !again?.whole) continue
+      const moved = takeAgain(actions, scan, { ...again, lost })
+      actions.removeSeries(double.id)
+      noteMoved({ ...moved, undo: () => { moved.undo(); update((lib) => ({ ...lib, series: [...lib.series, double] })) } })
+      return
+    }
+    actions.markSeriesMissing(id, true)
+  }, [actions, noteMoved, update])
+
+  /** Are the files of these works still there? What is known of them otherwise is put right. */
+  const checkWorks = useCallback(async (works: readonly Series[]): Promise<void> => {
+    const asked = await lostFilesOf(works)
+    for (const { id } of works) {
+      const lost = asked.get(id)
+      if (!lost || lost.all === missingNow.current.has(id)) continue
+      if (lost.all) await missFiles(id, lost)
+      else actions.markSeriesMissing(id, false)
+    }
+  }, [actions, missFiles])
+  /** Asked when a work is opened, and when a chapter of it did not open. */
+  const checkFiles = useCallback(async (id: string): Promise<void> => {
+    if (hasBackend()) await checkWorks(latest.current.series.filter((series) => series.id === id))
+  }, [checkWorks])
+
   /** Turn a downloaded series into a library series through the auto-import path. */
   const addDownloadedSeries = useCallback(async (event: DownloadSeriesEvent): Promise<Series | null> => {
-    const source: DownloadSource = { folder: event.folder, layout: event.layout, name: event.name }
-    let scan: ScanResult | null = null
-    if (event.layout === 'series') {
-      scan = await window.mangaShelf.scanFolder(event.seriesPath).catch(() => null)
-    }
-    if (!scan) {
-      scan = {
-        rootPath: event.seriesPath,
-        folderName: event.name,
-        suggestedVolumeMap: knownVolumeMap(event.name),
-        // Two files with one number become a chapter with a second edition.
-        chapters: placeDownloads({ title: event.name, rootPath: event.seriesPath, chapters: [] }, event.chapters).chapters
-      }
-    }
+    const { scan, source } = await scanDownload(event)
     return addImportedSeries(scan, {
       importKey: `download:${event.folder.toLowerCase()}:${event.name.toLowerCase()}`,
       downloadSource: source
     })
-  }, [addImportedSeries])
+  }, [addImportedSeries, scanDownload])
+
+  /** What a work has lost, when more of it comes from a download folder. When the whole of it lies there now, it is read from there. */
+  const lostBefore = useCallback(async (seriesId: string, event: DownloadSeriesEvent): Promise<LostFiles | undefined> => {
+    const series = latest.current.series.find((entry) => entry.id === seriesId)
+    const lost = series && (await lostFilesOf([series])).get(seriesId)
+    if (!series || !lost?.keys.size) return undefined
+    const { scan, source } = await scanDownload(event)
+    const again = isAgain(series, scan, lost)
+    if (!again?.whole) return lost
+    noteMoved(takeAgain(actions, scan, { ...again, lost }, source))
+    await sleep(50)
+    return undefined
+  }, [actions, noteMoved, scanDownload])
 
   const arrivals = useRef(new ArrivalNotes())
   /** "3 new chapters in …", gathered when a downloader writes one after the other. */
@@ -1405,13 +1539,13 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       if (wasRemoved(event.name, mappings)) remember(series.id)
     }
     // A series that was just made has these chapters already; one with the same source but another title gets them here.
-    const { added, editions } = actions.addDownloadedChapters(seriesId, event.chapters)
+    const { added, editions } = actions.addDownloadedChapters(seriesId, event.chapters, created ? undefined : await lostBefore(seriesId, event))
     if (added > 0 && !(created && event.initial)) tellArrivals(seriesId, added)
     if (editions > 0 && !event.initial) {
       const title = latest.current.series.find((series) => series.id === seriesId)?.title ?? event.name
       showNotice(`${editions === 1 ? 'A chapter' : `${editions} chapters`} of ${title} ${editions === 1 ? 'was' : 'were'} there already. The new ${editions === 1 ? 'copy is kept as an edition of it' : 'copies are kept as editions of them'}.`)
     }
-  }, [actions, addDownloadedSeries, askDownloadMatch, takeSaved, tellArrivals, update])
+  }, [actions, addDownloadedSeries, askDownloadMatch, lostBefore, takeSaved, tellArrivals, update])
 
   const runDownloadQueue = useCallback(async (): Promise<void> => {
     if (downloadRunning.current) return
@@ -1440,25 +1574,27 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     void runDownloadQueue()
   }, [runDownloadQueue])
 
+  /** How many works each download folder held when it was looked at last. */
+  const heldBefore = useRef(new Map<string, number>())
   const handleDownloadFolders = useCallback((statuses: DownloadFolderStatus[]): void => {
     for (const status of statuses) {
       const key = status.path.toLowerCase()
-      // Series created from that folder (flat download series share the root)
-      // are shown as disconnected, exactly like a library folder on a missing drive.
-      for (const series of latest.current.series) {
-        const source = series.downloadSource
-        if (!source) continue
-        if (source.folder.toLowerCase() === key) actions.markSeriesMissing(series.id, !status.exists)
-      }
+      const works = latest.current.series.filter((series) => series.downloadSource?.folder.toLowerCase() === key)
       if (status.exists) {
         unavailableDownloadFolders.current.delete(key)
+        // Nobody watches the folder of a single work in there. Those that are missed can be back, and when there are fewer one is gone.
+        const fewer = status.seriesCount < (heldBefore.current.get(key) ?? 0)
+        heldBefore.current.set(key, status.seriesCount)
+        void checkWorks(fewer ? works : works.filter(({ id }) => missingNow.current.has(id)))
         continue
       }
+      // Works from that folder are shown as disconnected, exactly like a library folder on a missing drive.
+      for (const { id } of works) actions.markSeriesMissing(id, true)
       if (unavailableDownloadFolders.current.has(key)) continue
       unavailableDownloadFolders.current.add(key)
       showNotice(`Download folder not found: ${status.path}. Reconnect the drive or choose another folder in Settings.`)
     }
-  }, [actions])
+  }, [actions, checkWorks])
 
   const findOnlineInfoForAll = useCallback((): void => {
     if (!hasBackend() || bulkRunning.current) return
@@ -1529,37 +1665,43 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     if (!hasBackend()) return
     /** Folders that are being filled again: what the last look found, and the next look. */
     const filling = new Map<string, { files: string; next: number }>()
-    const look = (rootPath: string, changed: string[] = []): void => {
-      const key = rootPath.toLowerCase()
-      const isThere = (series: Series): boolean => !isLoose(series) && series.rootPath.toLowerCase() === key
-      const matches = latest.current.series.filter(isThere)
-      window.clearTimeout(filling.get(key)?.next)
-      if (!matches.length) return
-      void window.mangaShelf.scanFolder(rootPath, matches[0].editions ?? [], isOfText(matches[0])).then((scan) => {
+    const look = (folder: string, changed: string[] = []): void => {
+      const matches = latest.current.series.filter((series) => !series.web && !isLoose(series) && [series.rootPath, ...(series.folders ?? [])].some((path) => pathKey(path) === pathKey(folder)))
+      for (const { id } of matches) lookAgain(id, folder, changed)
+    }
+    const lookAgain = (id: string, folder: string, changed: string[]): void => {
+      const before = latest.current.series.find((series) => series.id === id)
+      window.clearTimeout(filling.get(id)?.next)
+      if (!before) return
+      void lookAtWork(before).then(({ scan, lost, stillMissing }) => {
         // A work that was not found keeps its whole list while its files come back one by one.
         const files = new Set(scan.chapters.map((chapter) => chapter.file))
         const found = [...files].join('|')
-        const isPart = found !== '' && latest.current.series.some((series) => isThere(series) && missingNow.current.has(series.id)
-          && series.chapters.some((chapter) => !chapter.absolutePath && !files.has(chapter.file)))
-        if (isPart && filling.get(key)?.files !== found) {
-          filling.set(key, { files: found, next: window.setTimeout(() => look(rootPath, changed), FILLING_MS) })
+        const isPart = found !== '' && missingNow.current.has(id) && latest.current.series.find((series) => series.id === id)?.chapters.some((chapter) => !chapter.absolutePath && !files.has(chapter.file))
+        if (isPart && filling.get(id)?.files !== found) {
+          filling.set(id, { files: found, next: window.setTimeout(() => lookAgain(id, folder, changed), FILLING_MS) })
           return
         }
-        filling.delete(key)
-        for (const series of latest.current.series) {
-          if (isThere(series)) actions.rescanSeries(series.id, scan, { changed })
-        }
+        filling.delete(id)
+        const { kept } = actions.rescanSeries(id, scan, { changed: changed.map((name) => `${folder}\\${name}`), lost, stillMissing })
+        // Its files left the folder one by one. Perhaps all of them have come to a place the app knows by now.
+        if (kept) void missFiles(id)
       }).catch((error) => {
-        console.error('Automatic folder rescan failed', rootPath, error)
-        for (const series of matches) actions.markSeriesMissing(series.id, true)
+        console.error('Automatic folder rescan failed', folder, error)
+        void missFiles(id)
       })
     }
     const off = window.mangaShelf.onFolderChanged(look)
+    const offGone = window.mangaShelf.onFoldersGone((folders) => {
+      const gone = new Set(folders.map(pathKey))
+      for (const series of latest.current.series) if (!series.web && !isLoose(series) && gone.has(pathKey(series.rootPath))) void missFiles(series.id)
+    })
     return () => {
       off()
+      offGone()
       for (const { next } of filling.values()) window.clearTimeout(next)
     }
-  }, [actions])
+  }, [actions, missFiles])
 
   // Auto-import and download folders start once the library is loaded.
   useEffect(() => {
@@ -1604,10 +1746,12 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     findOnlineInfoForAll,
     importSeries,
     bringBackSaved,
+    noteMoved,
+    checkFiles,
     downloadMatch,
     resolveDownloadMatch,
     ...actions
-  }), [library, ready, loadError, retryLoad, saveError, retrySave, storageNotice, recovery, startEmptyLibrary, useRecoveryBackup, keepEmptyLibrary, goBackToCopy, saveNow, replaceLibrary, openLibraryFolder, missingSeries, bulkLookup, findOnlineInfoForAll, importSeries, bringBackSaved, downloadMatch, resolveDownloadMatch, actions])
+  }), [library, ready, loadError, retryLoad, saveError, retrySave, storageNotice, recovery, startEmptyLibrary, useRecoveryBackup, keepEmptyLibrary, goBackToCopy, saveNow, replaceLibrary, openLibraryFolder, missingSeries, bulkLookup, findOnlineInfoForAll, importSeries, bringBackSaved, noteMoved, checkFiles, downloadMatch, resolveDownloadMatch, actions])
   return <LibraryContext.Provider value={value}>{children}</LibraryContext.Provider>
 }
 

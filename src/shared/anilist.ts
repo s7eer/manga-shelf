@@ -4,7 +4,7 @@
  * Pure functions only: the main process does the network, the renderer shows the
  * results, and every rule here can be unit-tested without Electron or a network.
  */
-import { normalizeTitle } from './online'
+import { bareTitle, normalizeTitle, yearIn } from './online'
 
 export const ANILIST_GRAPHQL = 'https://graphql.anilist.co'
 export const ANILIST_DEVELOPER_URL = 'https://anilist.co/settings/developer'
@@ -75,6 +75,8 @@ export interface AniListMedia {
   siteUrl: string
   coverUrl: string | null
   format: string
+  /** How many of its readers have it in their list: of several works of one name, nearly always the one somebody has. */
+  popularity?: number | null
   more?: AniListMore
 }
 
@@ -111,9 +113,18 @@ export interface AniListMetadata {
 /** What the automatic lookup returns for a title (a match only when it is certain). */
 export interface AniListSearchResult {
   /** The chosen entry, or null when the candidates are not certain enough. */
-  match: (AniListMetadata & { cover: { volume: number; name: string } | null }) | null
-  /** Candidates for the manual "Choose the right AniList entry" picker. */
+  match: (AniListMetadata & { cover: AniListCover | null }) | null
+  /** Candidates for the manual "Choose the right AniList entry" picker, the likeliest first; also beside a match, which can be the wrong one. */
   candidates: AniListMedia[]
+  /** Chapters were counted in the reader's list on AniList for another entry than this one. */
+  written?: { mediaId: number; progress: number }
+}
+
+export interface AniListCover {
+  volume: number
+  name: string
+  /** The cover of the entry the series had before, which this one takes the place of. */
+  instead?: string
 }
 
 export interface AniListQuery {
@@ -125,6 +136,8 @@ export interface AniListQuery {
   volumeCount?: number
   /** False only when the series has no custom cover: then the AniList cover may be used. */
   hasCustomCovers?: boolean
+  /** The entry the series has now, and its cover: when that is the cover of this entry, it goes with it. */
+  now?: { id: number; cover: string }
   /** Ignore the weekly cache (the "Refresh info" button). */
   force?: boolean
 }
@@ -415,6 +428,7 @@ export function parseAniListMediaNode(raw: unknown): AniListMedia | null {
     siteUrl: httpsUrl(node.siteUrl) ?? `https://anilist.co/manga/${id}`,
     coverUrl: httpsUrl(cover.extraLarge) ?? httpsUrl(cover.large) ?? httpsUrl(cover.medium),
     format: format || 'MANGA',
+    ...(node.popularity !== undefined ? { popularity: asInteger(node.popularity, 0, 2_000_000_000) } : {}),
     ...moreField(parseAniListMore(node))
   }
 }
@@ -566,6 +580,9 @@ export interface AniListMatchInfo {
 export const anilistNames = (media: Pick<AniListMedia, 'title' | 'romaji' | 'english' | 'native' | 'synonyms'>): string[] =>
   [media.title, media.romaji, media.english, media.native, ...media.synonyms].filter((name): name is string => !!name)
 
+/** What the work is called here, and the same without what programs write around a name: "Monster (1994)" is Monster. */
+const namesAsked = ({ title, folderName = '' }: AniListMatchInfo): string[] => [title, folderName].flatMap((name) => [name, bareTitle(name)]).filter(Boolean)
+
 /**
  * How certainly an AniList entry is this series, 0–100.
  *
@@ -575,8 +592,7 @@ export const anilistNames = (media: Pick<AniListMedia, 'title' | 'romaji' | 'eng
  * stay in the picker instead of silently changing the reader's manga.
  */
 export function scoreAniListCandidate(media: AniListMedia, info: AniListMatchInfo): number {
-  const queryNames = [info.title, info.folderName ?? ''].filter(Boolean)
-  const queryKeys = queryNames.map(normalizeTitle).filter(Boolean)
+  const queryKeys = [...new Set(namesAsked(info).map(normalizeTitle))].filter(Boolean)
   let best = 0
   for (const name of anilistNames(media)) {
     const key = normalizeTitle(name)
@@ -604,18 +620,60 @@ export function scoreAniListCandidate(media: AniListMedia, info: AniListMatchInf
   return Math.max(0, Math.min(100, best))
 }
 
-/** The best-scoring entry, with its confidence; null when nothing carries the name. */
+/** Whole chapters there are here. An entry of a finished work with far fewer is another work of that name; a few more can be extras, or chapters that were cut in two. */
+const wholeChapters = (info: AniListMatchInfo): number => new Set(info.chapterNumbers?.filter((number) => Number.isInteger(number) && number > 0)).size
+const isTooShort = ({ chapters }: AniListMedia, here: number, slack = 1.15): boolean => chapters !== null && here > chapters * slack + 3
+
+/** So many times as popular as the next one of its name (as a power of two), or as good a sign. */
+const CLEAR_LEAD = 3
+/** When several share a name, one that hardly anybody reads needs another sign that it is meant. */
+const WELL_KNOWN = 1000
+const plain = (name: string): string => name.trim().toLowerCase()
+
+/** How likely it is that somebody who has a work of this name means this entry. Doubles its readers = one more. */
+function likelihood(media: AniListMedia, confidence: number, info: AniListMatchInfo): number {
+  const asked = new Set(namesAsked(info).map(plain))
+  const keys = new Set([...asked].map(normalizeTitle))
+  const titles = [media.english, media.romaji, media.native].filter((name): name is string => !!name)
+  // "Ares" is the title of one work, and one of the other names of another.
+  const named = confidence < ANILIST_AUTO_MATCH ? -4
+    : titles.some((name) => asked.has(plain(name))) ? 3 : media.synonyms.some((name) => asked.has(plain(name))) ? 2 : titles.some((name) => keys.has(normalizeTitle(name))) ? 1 : 0
+  const here = wholeChapters(info)
+  // That both have one chapter says nothing; that both have 94 says it all.
+  const sameLength = media.chapters && Math.abs(media.chapters - here) <= 1 ? Math.min(5, Math.log2(media.chapters)) : 0
+  const year = yearIn(info.title) ?? yearIn(info.folderName ?? '')
+  return Math.log2((media.popularity ?? 0) + 1) + named + sameLength + (year !== null && media.startYear === year ? 5 : 0)
+}
+
+/** These entries with the likeliest first; those that carry no name of the work stand at the end, as AniList gave them. */
+export function rankAniListMedia(media: readonly AniListMedia[], info: AniListMatchInfo): { media: AniListMedia; confidence: number; likelihood: number }[] {
+  const here = wholeChapters(info)
+  return media.map((item) => {
+    const confidence = scoreAniListCandidate(item, info)
+    return { media: item, confidence, likelihood: confidence <= 0 ? -100 : likelihood(item, confidence, info) - (isTooShort(item, here) ? 50 : 0) }
+  }).sort((a, b) => b.likelihood - a.likelihood)
+}
+
+/**
+ * The entry this work most likely is, with how surely it carries its name; null when nothing does. `certain` when it may be
+ * taken without asking. Five works are called "Orange" and nine "Happiness": then the number of chapters and of readers
+ * has to say clearly which one is meant, or the person is asked.
+ */
 export function pickAniListMedia(
   media: readonly AniListMedia[],
   info: AniListMatchInfo
-): { media: AniListMedia; confidence: number } | null {
-  let best: { media: AniListMedia; confidence: number } | null = null
-  for (const item of media) {
-    const confidence = scoreAniListCandidate(item, info)
-    if (confidence <= 0) continue
-    if (!best || confidence > best.confidence) best = { media: item, confidence }
+): { media: AniListMedia; confidence: number; certain: boolean } | null {
+  const [best, next] = rankAniListMedia(media, info).filter(({ confidence }) => confidence > 0)
+  if (!best) return null
+  const { media: item, confidence } = best
+  const here = wholeChapters(info)
+  const isAlone = media.filter((other) => scoreAniListCandidate(other, info) >= ANILIST_AUTO_MATCH).length === 1
+  const year = yearIn(info.title) ?? yearIn(info.folderName ?? '')
+  const isProven = (item.popularity ?? 0) >= WELL_KNOWN || (item.chapters !== null && item.chapters > 9 && Math.abs(item.chapters - here) <= 1) || (year !== null && item.startYear === year)
+  return {
+    media: item, confidence,
+    certain: confidence >= ANILIST_AUTO_MATCH && (!next || best.likelihood - next.likelihood >= CLEAR_LEAD) && (isAlone ? !isTooShort(item, here, 1.5) : isProven)
   }
-  return best
 }
 
 /**
@@ -626,6 +684,16 @@ export function anilistSearchTerm(title: string): string {
   const words = title.replace(/[_.]+/g, ' ').replace(/\s+/g, ' ').trim()
   return (words.includes(' ') ? words : words.replace(/([a-z])([A-Z])/g, '$1 $2')).slice(0, 100)
 }
+
+/** The entry a pasted address of AniList leads to: "https://anilist.co/manga/65573/orange/". */
+export function anilistIdIn(text: string): number | null {
+  const id = /^\s*(?:https?:\/\/)?(?:www\.)?anilist\.co\/manga\/(\d{1,9})(?:[/?#].*)?\s*$/i.exec(text)
+  return id ? Number(id[1]) : null
+}
+
+/** What a series keeps of its former entry when it gets this one: that nothing is to be sent for it. */
+export const withSyncChoice = (metadata: AniListMetadata, before: AniListMetadata | undefined): AniListMetadata =>
+  (before?.noSync ? { ...metadata, noSync: true } : { ...metadata })
 
 /* ---------- reading progress ---------- */
 

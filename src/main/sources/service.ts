@@ -17,7 +17,8 @@ import type {
   SourceChapterPages,
   SourceInfo,
   SourceListing,
-  SourceMangaDetails
+  SourceMangaDetails,
+  SourceMangaSummary
 } from '../../shared/sources'
 import type { Library } from '../../shared/types'
 import { isExplicitTitle, isExplicitWork } from '../content-filter'
@@ -26,6 +27,15 @@ import { PICTURE_TYPES, pictureKind } from '../picture-kind'
 import { RANK, type WebPictures } from '../web-pictures'
 import type { SourceConnector } from './base'
 import { picturesIn } from './novel-text'
+import type { KeptMostRead } from '../most-read'
+import { Told } from './told'
+
+/** What is read most changes slowly. */
+const MOST_READ_MS = 24 * 60 * 60_000
+/** Further down nobody can say of a work that it is read much. */
+const MOST_READ = 40
+/** The site was not there. Everything else is an answer: it has no such list, or keeps it to itself. */
+const NOT_THERE: ReadonlySet<LookupErrorCode> = new Set(['offline', 'timeout', 'down', 'rate-limited', 'cancelled'])
 
 const DEFAULT_CACHE_TTL_MS = 5 * 60_000
 const DEFAULT_MAX_CACHE_ENTRIES = 50
@@ -68,6 +78,8 @@ export interface SourceServiceOptions {
   calmMs?: number
   /** Asks for the wide pictures AniList has of a work. They belong to no site, so no site is named with the request. Absent = none are shown. */
   fetchArt?: (url: string, init: { signal: AbortSignal; headers?: Record<string, string> }) => Promise<Response>
+  /** What is read most on each site, from the last days (main/most-read.ts). Without it that is only known until the app closes. */
+  mostRead?: { get(site: string): Promise<KeptMostRead | null>; keep(site: string, entry: KeptMostRead): Promise<void> }
 }
 
 /** Where AniList keeps its pictures. */
@@ -105,6 +117,9 @@ export class SourceService {
   private readonly cacheTtlMs: number
   private readonly maxCacheEntries: number
   private readonly cache = new Map<string, { at: number; value: SourceMangaDetails }>()
+  private readonly told = new Told()
+  private readonly popular = new Map<string, KeptMostRead>()
+  private readonly askingPopular = new Map<string, Promise<LookupResult<SourceListing>>>()
   private readonly pageLists = new Map<string, PageList>()
   /** Page addresses that stopped working, and where the page is now. */
   private readonly moved = new Map<string, string>()
@@ -122,6 +137,7 @@ export class SourceService {
   private readonly slowDriveMs: number
   private readonly texts: KeptTexts | undefined
   private readonly fetchArt: SourceServiceOptions['fetchArt']
+  private readonly keptPopular: SourceServiceOptions['mostRead']
   /** Hosts of the pictures of saved chapters: their site may be gone, or not have been asked yet. */
   private readonly savedHosts = new Set<string>()
   private readonly calmMs: number
@@ -134,6 +150,7 @@ export class SourceService {
     this.slowDriveMs = options.slowDriveMs ?? SLOW_DRIVE_MS
     this.texts = options.texts
     this.fetchArt = options.fetchArt
+    this.keptPopular = options.mostRead
     this.connectors = new Map(options.connectors.map((connector) => [connector.info.id, connector]))
     this.cacheTtlMs = options.cacheTtlMs ?? DEFAULT_CACHE_TTL_MS
     this.maxCacheEntries = options.maxCacheEntries ?? DEFAULT_MAX_CACHE_ENTRIES
@@ -165,7 +182,7 @@ export class SourceService {
   private readonly refused = new Set<string>()
 
   private clean(listing: SourceListing): SourceListing {
-    return { ...listing, items: listing.items.filter((item) => !this.refused.has(item.url) && !isExplicitTitle(item.title)) }
+    return { ...listing, items: listing.items.filter((item) => !this.refused.has(item.url) && !isExplicitTitle(item.title)).map((item) => this.told.add(item)) }
   }
 
   private noteImages(connector: SourceConnector, urls: Array<string | null>): void {
@@ -188,7 +205,10 @@ export class SourceService {
     const connector = this.connector(sourceId)
     if (!connector) return siteFailure('no-site')
     return this.run(async () => {
-      const listing = this.clean(await connector.browse(page, connector.info.alsoNovels ? only : undefined))
+      const found = await connector.browse(page, connector.info.alsoNovels ? only : undefined)
+      // Every site begins with works. Later pages can lie behind its last one, and not every site with novels has some.
+      if (page <= 1 && !only && !found.items.length) throw new LookupError('other-page')
+      const listing = this.clean(found)
       this.noteImages(connector, listing.items.map((item) => item.thumbnail))
       return listing
     })
@@ -212,11 +232,13 @@ export class SourceService {
     if (cached && Date.now() - cached.at < this.cacheTtlMs) return { ok: true, value: cached.value }
     const result = await this.run(async () => {
       const work = await connector.details(url)
+      if (isNoWork(work)) throw new LookupError('other-page')
       if (!isExplicitWork(work)) return work
       this.refused.add(url)
       throw new LookupError('explicit')
     })
     if (result.ok) {
+      this.told.add(result.value)
       this.noteImages(connector, [result.value.thumbnail])
       this.cache.set(key, { at: Date.now(), value: result.value })
       if (this.cache.size > this.maxCacheEntries) {
@@ -232,6 +254,35 @@ export class SourceService {
     const connector = this.connector(sourceId)
     if (!connector) return siteFailure('no-site')
     return this.run(async () => this.clean(await (connector.newest?.() ?? connector.browse(1))))
+  }
+
+  /** What is read most on a site, the first of them first: at most forty. Empty where the site does not say. It is asked once a day. */
+  async mostRead(sourceId: string): Promise<LookupResult<SourceListing>> {
+    const connector = this.connector(sourceId)
+    if (!connector) return siteFailure('no-site')
+    const listed = (items: SourceMangaSummary[]): SourceListing => {
+      this.noteImages(connector, items.map((item) => item.thumbnail))
+      const { items: clean } = this.clean({ items, hasMore: false, page: 1 })
+      return { items: clean.slice(0, MOST_READ), hasMore: false, page: 1 }
+    }
+    if (!connector.mostRead) return { ok: true, value: listed([]) }
+    const { baseUrl } = connector.info
+    const kept = this.popular.get(sourceId) ?? await this.keptPopular?.get(sourceId)
+    const age = kept?.baseUrl === baseUrl ? Date.now() - kept.at : Infinity
+    if (kept && age >= 0 && age < MOST_READ_MS) return { ok: true, value: listed(kept.items) }
+    const running = this.askingPopular.get(sourceId) ?? this.run(async () => {
+      const items = await connector.mostRead!().then((answer) => answer.items, (error: unknown) => {
+        if (NOT_THERE.has(classifyError(error))) throw error
+        return []
+      })
+      const value = listed(items)
+      const entry = { at: Date.now(), baseUrl, items: value.items }
+      this.popular.set(sourceId, entry)
+      void this.keptPopular?.keep(sourceId, entry)
+      return value
+    }).finally(() => { this.askingPopular.delete(sourceId) })
+    this.askingPopular.set(sourceId, running)
+    return running
   }
 
   /** Every chapter there is text. On a site with both, the chapter itself says so (SourceChapterPages.text). */
@@ -617,6 +668,13 @@ const inTime = <T>(work: Promise<T | null>, ms: number): Promise<T | null> => {
   let timer: NodeJS.Timeout | undefined
   return Promise.race([work, new Promise<null>((done) => { timer = setTimeout(() => done(null), ms) })]).finally(() => clearTimeout(timer))
 }
+
+/**
+ * What answers at an address is not always the site any more: its domain ran out and is for sale, or it was rebuilt. Such a
+ * page has a headline, and nothing of what the page of a work has, also when no chapter came out so far.
+ */
+const isNoWork = ({ chapters, thumbnail, author, artist, genres, status }: SourceMangaDetails): boolean =>
+  !chapters.length && !thumbnail && !author && !artist && !genres.length && status === 'unknown'
 
 /** True when `host` belongs to the site that serves `baseUrl` (or its subdomains). */
 function hostMatches(baseUrl: string, host: string): boolean {

@@ -3,9 +3,18 @@
  * one of them is read by the same connector; a recipe holds what was learned
  * about the site when it was checked.
  */
+import type { WorkKind } from './kinds'
 import type { SourceInfo } from './sources'
 
 export type PagePurpose = 'list' | 'search' | 'work' | 'chapter'
+
+/** A list of works on a site. */
+export interface SiteList {
+  /** Its address, with {n} for the page number where it has several. */
+  at: string
+  /** The words over it, on a page with other works. */
+  under?: string
+}
 
 export interface SiteRecipe {
   /** Kinds of page that stay empty until the site's own scripts run: these are read in the hidden browser. */
@@ -22,8 +31,18 @@ export interface SiteRecipe {
   home?: string
   /** The words over the newest works on the start page, for a site whose catalog has another order. They come first, the catalog after them. */
   newest?: string
+  /** The newest works once more, with more about each of them (genres, other names, times). `list` or `home` are read where this shows nothing, and from its second page on where it has only one. */
+  more?: SiteList
+  /** What is read most there. */
+  popular?: SiteList
+  /** All that is there is of one kind, and the site does not say so. */
+  kind?: WorkKind
+  /** How the clock of the site stands, where its lists name moments without a zone: "-04:00". */
+  zone?: string
   /** What the file name of a tiny cover begins with; without it, it is the cover itself. */
   tiny?: string
+  /** Its list goes by name or by chance and prints no times: a work on it is no news. */
+  dated?: false
   /** First {n} (some sites count from 0). Absent = 1. */
   firstPage?: number
   /** Its chapters are text. */

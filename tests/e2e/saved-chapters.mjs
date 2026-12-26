@@ -6,7 +6,7 @@ import { createServer } from 'node:http'
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { makePng, makeZip } from './fixtures.mjs'
-import { goHome, launchApp, openSettings, ROOT, shot } from './harness.mjs'
+import { chooseSite, goHome, launchApp, openSettings, openSiteWork, ROOT, shot } from './harness.mjs'
 
 const ok = (value, label) => { console.log(`${value ? 'PASS' : 'FAIL'}  ${label}`); if (!value) process.exitCode = 1 }
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms))
@@ -71,7 +71,7 @@ async function start(name, { downloads, settings = {}, library, env = {} } = {})
 /** What the app wrote is changed while it is closed. */
 const change = (userData, file, edit) => { const path = join(userData, file), content = JSON.parse(readFileSync(path, 'utf8')); edit(content); writeFileSync(path, JSON.stringify(content)) }
 const aDayAgo = (userData) => change(userData, 'library.json', (library) => { for (const entry of [...library.followed, ...library.series.flatMap((series) => series.web ?? [])]) entry.checkedAt -= 24 * 3600_000 })
-const openWork = async (page, name) => { await goHome(page); await page.click('[data-testid=topbar-browse]'); await page.click('[data-testid=source-tab]:has-text("Fake Site")'); await page.locator('.work', { hasText: name }).first().click(); await page.locator('.source-chapter-open').first().waitFor() }
+const openWork = async (page, name) => { await goHome(page); await page.click('[data-testid=topbar-browse]'); await chooseSite(page, 'Fake Site'); await openSiteWork(page, name); await page.locator('.source-chapter-open').first().waitFor() }
 const download = (page, number) => page.click(`button[aria-label="Download this chapter: Chapter ${number}"]`)
 const downloadAll = async (page) => { await page.click('[data-testid=download-menu]'); await page.click('[data-testid=download-all]') }
 const jobs = (page) => page.evaluate(() => window.mangaShelf.listSourceDownloads())
@@ -196,8 +196,11 @@ if (!only || only === 5) {
   await until(async () => /^3 new/.test(await words(again.page, '[data-testid=news-badge]')), 40000)
   ok(/^3 new/.test(await words(again.page, '[data-testid=news-badge]')), `works that were taken down do not stop the news of the others (${await words(again.page, '[data-testid=news-badge]')})`)
   // Read on the phone, and marked here.
+  await again.page.click('[data-testid=topbar-browse]')
+  await again.page.click('[data-testid=yours-menu]')
+  ok(/^Looked/.test(await words(again.page, '[data-testid=news-status]')), `and the site is not called silent (${await words(again.page, '[data-testid=news-status]')})`)
+  await again.page.keyboard.press('Escape')
   await openWork(again.page, 'Silver Alpha')
-  ok(!/No answer/.test(await words(again.page, '[data-testid=news-status]')), 'and the site is not called silent')
   await again.page.locator('.source-chapter', { hasText: /^Chapter 9/ }).click({ button: 'right' })
   await again.page.click('text="Mark as read up to here"')
   await until(async () => /^2 new/.test(await words(again.page, '[data-testid=news-badge]')))

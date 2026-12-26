@@ -8,6 +8,7 @@ import { useEarlierQuestion } from './library/chapter-marks'
 import { useKinds } from './library/useKinds'
 import { isReading, useNav } from './state/nav'
 import { clearMotion, DOOR, play, prefersReducedMotion, scrollBehavior } from './state/motion'
+import { goBackTo, isInView } from './state/whole-page'
 import { LibraryView } from './views/LibraryView'
 import { CalendarView, fetchViews, NovelView, ReaderView, SeriesView, SettingsView, SourceMangaView, SourceReaderView, SourcesView } from './views/later'
 import { AddDialog, OnlineReviewDialog, AniListPickerDialog } from './components/Dialogs'
@@ -15,6 +16,7 @@ import { BringBackDialog } from './components/BringBackDialog'
 import { DownloadMatchDialog } from './components/DownloadMatchDialog'
 import { Rail } from './components/Rail'
 import { Notices } from './components/Notices'
+import { TextMenu } from './components/TextMenu'
 import { UpdateBanner, useUpdates } from './components/Updates'
 import { RecoveryScreen } from './components/RecoveryScreen'
 import { UpscaleJobsPanel } from './components/UpscaleJobs'
@@ -76,10 +78,13 @@ export function App() {
     const run = () => {
       const section = sectionRef.current
       if (!section) return
-      window.scrollTo(0, transition?.back ? entry.scrollY : 0)
+      if (transition?.back) goBackTo(entry.scrollY)
+      else window.scrollTo(0, 0)
       const focusTarget = entry.focusKey && transition?.back
         ? section.querySelector<HTMLElement>(`[data-focus-key="${CSS.escape(entry.focusKey)}"]`)
         : null
+      // What was read moves to the front of the library: whoever comes back from it looks for it.
+      if (focusTarget && !isInView(focusTarget)) focusTarget.scrollIntoView({ block: 'center' })
       ;(focusTarget ?? section).focus({ preventScroll: true })
       if (firstRender.current) { firstRender.current = false; return }
       if (prefersReducedMotion()) return
@@ -155,7 +160,7 @@ export function App() {
   }
   if (!ready) view = <p className="boot-status" role="status" aria-live="polite">Opening your library…</p>
   else if (route.name === 'library') view = <LibraryView onAdd={() => setAdding(true)} />
-  else if (route.name === 'shelf') view = <SeriesView seriesId={route.seriesId} volumeNumber={route.volume} />
+  else if (route.name === 'shelf') view = <SeriesView seriesId={route.seriesId} volumeNumber={route.volume} nextThen={route.next} />
   else if (route.name === 'sources') view = <SourcesView initialSourceId={route.sourceId} find={route.find} />
   else if (route.name === 'calendar') view = <CalendarView />
   else if (route.name === 'settings') view = (
@@ -195,6 +200,7 @@ export function App() {
     <div className={`shell${fullscreen && isReading(route) ? ' is-fullscreen' : ''}`}>
       <Rail
         section={inSources ? 'sources' : route.name === 'settings' || route.name === 'calendar' ? route.name : 'library'}
+        covered={isReading(route)}
         onLogo={() => {
           if (stack.length > 1) home()
           else window.scrollTo({ top: 0, behavior: scrollBehavior() })
@@ -250,6 +256,7 @@ export function App() {
       <DownloadMatchDialog request={downloadMatch} onChoose={resolveDownloadMatch} />
       <BringBackDialog />
       <Notices />
+      <TextMenu />
     </div>
   )
 }

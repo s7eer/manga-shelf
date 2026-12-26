@@ -1,127 +1,155 @@
-import { useEffect, useRef, useState } from 'react'
-import { hasNovels, type SourceId, type SourceInfo } from '../../../shared/sources'
-import { AddSiteDialog } from '../components/AddSiteDialog'
-import { SiteMenu } from '../components/SiteMenu'
+/** Sites: what is new on all of them, each work once, or on the ones that are chosen; and the search over them. */
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react'
+import type { FeedOrder } from '../../../shared/feed'
+import { watchedWorks } from '../../../shared/new-chapters'
+import type { SourceId, SourceInfo } from '../../../shared/sources'
+import { useMissingArt } from '../home/key-art'
+import { FoundHead } from '../sites/FoundHead'
 import { FoundWorks } from '../sites/FoundWorks'
-import { NewChapters } from '../sites/NewChapters'
-import { LANGUAGE_NAME } from '../sites/names'
+import { JustOut } from '../sites/JustOut'
+import { shortName } from '../sites/names'
+import { ownWorks, type OwnWork } from '../sites/own-works'
 import { useReading } from '../sites/reading'
-import { ReadingRows } from '../sites/ReadingRows'
-import { SiteSearch, type Scope } from '../sites/SiteSearch'
-import { SiteStrip } from '../sites/SiteStrip'
-import { SiteWorks } from '../sites/SiteWorks'
-import { forgetSite } from '../sites/site-pages'
-import { useAllSitesSearch } from '../state/all-sites'
+import { hasLine, SinceRow } from '../sites/SinceRow'
+import { useSiteArt } from '../sites/site-art'
+import { EVERYTHING, keepChoice, readChoice, sitesFor, siteWords, withoutGone, type Choice } from '../sites/site-choice'
+import { useSiteDialogs } from '../sites/SiteDialogs'
+import { SiteFinds } from '../sites/SiteFinds'
+import { SitesBar } from '../sites/SitesBar'
+import { SitesField } from '../sites/SitesField'
+import { SiteTrouble } from '../sites/SiteTrouble'
+import type { StripFacts } from '../sites/strip-of'
+import { useOnline, useSavedChapters } from '../sites/useOnline'
+import { usePresses } from '../sites/usePresses'
+import { useSiteSearch } from '../sites/useSiteSearch'
+import { AT_FIRST, keyOf, useSitesFeed } from '../sites/useSitesFeed'
+import { useVisit, useWall } from '../sites/useWall'
+import { momentWords, sinceWords } from '../sites/words'
+import { Wall } from '../sites/Wall'
+import { YoursMenu } from '../sites/YoursMenu'
+import { useFollowChecks } from '../state/follow-checks'
 import { hasBackend, useLibrary } from '../state/library'
 import { useNav } from '../state/nav'
-import { useSourceList } from '../state/sources'
+import { sourceName, useSourceList } from '../state/sources'
+import { useRoom } from '../strips/useRoom'
 
-/** Which sites the strip shows: those in one language, or the ones with novels. A site that has comics too shows its novels alone there. */
-type Group = SourceInfo['language'] | 'novels'
-const GROUPS: Group[] = ['ar', 'en', 'multi', 'novels']
-const GROUP_NAME: Record<Group, string> = { ...LANGUAGE_NAME, novels: 'Novels' }
-const isIn = (group: Group | null) => (source: SourceInfo): boolean => !group || (group === 'novels' ? hasNovels(source) : source.language === group)
+/** Works that come with every step, and the most the feed gives. */
+const STEP = 60, MOST = 3000
+/** So far down the page begins with the line to choose by. */
+const BEGIN = 60
 
-interface Shown { site: SourceId | null; group: Group | null; query: string; scope: Scope }
-/** What was on screen last. Opening a work and coming back lands on the same site and search. */
-let last: Shown = { site: null, group: null, query: '', scope: 'all' }
-
-/** Sites: pick one to see what is new on it, or search all of them at once. */
 export function SourcesView({ initialSourceId, find }: { initialSourceId?: SourceId; find?: string }) {
   const { sources } = useSourceList()
-  const { moveFollowedSite } = useLibrary()
-  const { replace } = useNav()
-  const reading = useReading()
-  const found = useAllSitesSearch(sources)
-  const [shown, setShown] = useState<Shown>(() => (initialSourceId && initialSourceId !== last.site ? { ...last, site: initialSourceId, group: null, query: '' } : last))
-  const [adding, setAdding] = useState<'new' | 'move' | null>(null)
-  /** Where a site that has moved leads: this address is checked at once. */
-  const [leads, setLeads] = useState<string | null>(null)
-  /** Bumped when a site was moved, so its works are fetched from the new address. */
-  const [moves, setMoves] = useState(0)
-  const change = (next: Partial<Shown>) => setShown((old) => ({ ...old, ...next }))
-  useEffect(() => { last = shown }, [shown])
-
-  // Sites for novels have their place at the end of the strip; among novels they are the first.
-  const ofGroup = (group: Group | null) => sources.filter(isIn(group)).sort((a, b) => (Number(!!a.novels) - Number(!!b.novels)) * (group === 'novels' ? -1 : 1))
-  const strip = ofGroup(shown.group)
-  const active = sources.find((source) => source.id === shown.site) ?? null
-  const onlyNovels = shown.group === 'novels' && !!active?.alsoNovels
-
-  // Pick the first site when none was chosen yet, or when the one on screen was removed.
-  // A site that was just added is not in the list yet: that is not a removal.
-  const listed = useRef(new Set<string>())
-  useEffect(() => {
-    const before = listed.current
-    listed.current = new Set(sources.map((source) => source.id))
-    if (sources.length > 0 && (!shown.site || (before.has(shown.site) && !listed.current.has(shown.site)))) change({ site: sources[0].id, group: null, query: '' })
-  }, [shown.site, sources])
-
-  const search = (query: string, scope: Scope) => {
-    change({ query, scope })
-    found.search(scope === 'all' ? query : '')
-    window.scrollTo(0, 0)
-  }
-  // Somebody came here with a name to look for. It is looked for once: coming back from a work, the page is as it was left.
-  useEffect(() => {
-    if (!find || !sources.length) return
-    replace({ name: 'sources' })
-    search(find, 'all')
-  }, [find, sources]) // eslint-disable-line react-hooks/exhaustive-deps
-
   if (!hasBackend()) return <p className="boot-status">Sources need the desktop app.</p>
+  return <SitesPage sources={sources} initialSourceId={initialSourceId} find={find} />
+}
 
-  const choose = (site: SourceId) => change({ site, query: '', scope: sources.find((source) => source.id === site)?.hasSearch ? shown.scope : 'all' })
-  const groups = GROUPS.filter((group) => sources.some(isIn(group)))
-  const everywhere = shown.scope === 'all' && !!shown.query
+function SitesPage({ sources, initialSourceId, find }: { sources: SourceInfo[]; initialSourceId?: SourceId; find?: string }) {
+  const { library } = useLibrary()
+  const { entry, replace } = useNav()
+  const [kept, setKept] = useState<Choice>(() => (initialSourceId ? { ...EVERYTHING, sites: [initialSourceId] } : readChoice()))
+  const choice = useMemo(() => withoutGone(sources, kept), [sources, kept])
+  const [, again] = useReducer((turn: number) => turn + 1, 0)
+  const [box, room] = useRoom<HTMLDivElement>()
+  const visit = useVisit(entry.id)
+  const { query, some, one, searches, found, search } = useSiteSearch(entry.id, sources, choice), reading = useReading()
 
+  const choose = useCallback((next: Choice) => {
+    setKept(next)
+    keepChoice(next)
+    // What is chosen is seen from its beginning.
+    if (window.scrollY > BEGIN) window.scrollTo(0, BEGIN)
+  }, [])
+  // Somebody came here for one site, or with a name to look for. That counts once: coming back, the page is as it was left.
+  useEffect(() => {
+    if (initialSourceId) {
+      const ask = { ...EVERYTHING, sites: [initialSourceId] }
+      keepChoice(ask)
+      // Something is wrong there, or nobody would be sent here: it is asked now.
+      void window.mangaShelf.feed(ask, AT_FIRST).then(() => window.mangaShelf.refreshFeed([initialSourceId])).catch(() => { /* The page says it. */ })
+    }
+    if (find) search(find, true)
+    if (find || initialSourceId) replace({ name: 'sources' })
+  }, [find, initialSourceId]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  /* ---------- the works ---------- */
+  // Another address of a site makes another page: everything on the old one leads to the old address.
+  const addresses = useMemo(() => sources.map(({ id, baseUrl }) => `${id} ${baseUrl}`).join(), [sources]), key = `${keyOf(choice)} ${addresses}`, stand = visit.stands.get(key)
+  const online = useOnline(), feed = useSitesFeed(key, choice, stand?.count ?? AT_FIRST, stand?.until)
+  const states = useMemo(() => new Map([...(feed?.others ?? []), ...(feed?.sites ?? [])].map((site) => [site.sourceId, site])), [feed?.others, feed?.sites])
+  const offline = !online || ((feed?.sites.length ?? 0) > 2 && feed!.sites.every(({ state }) => state === 'silent'))
+  const chosen = sitesFor(sources, choice), alone = chosen.length === 1 ? chosen[0] : null
+  const now = Date.now(), minute = Math.floor(now / 60_000)
+  const own = useMemo(() => ownWorks(library, Date.now()), [library.series, library.followed, library.progress, library.read, library.news]) // eslint-disable-line react-hooks/exhaustive-deps
+  const fits = useCallback(({ sourceId, kind }: OwnWork): boolean => (!choice.kind || kind === choice.kind) && sitesFor(sources, { ...choice, kind: null }).some(({ id }) => id === sourceId), [sources, choice])
+  const wall = useWall(visit, { key, feed, own, fits, library, room, whole: !!alone || choice.kind === 'novel', popular: choice.order === 'popular', offline })
+  // A page that was made before can stand there without its answer: only the last ones are kept.
+  const art = useSiteArt(wall.ready && feed ? feed.works : null)
+  useMissingArt(useMemo(() => [...own.fresh, ...own.going].flatMap(({ series }) => series ?? []).slice(0, 8), [own]))
+
+  const nameOf = useCallback((id: string) => shortName(sourceName(sources, id)), [sources]), saved = useSavedChapters(offline)
+  const isMixed = useCallback((id: string) => !choice.kind && !!sources.find((site) => site.id === id)?.alsoNovels, [choice.kind, sources])
+  const byKey = useMemo(() => new Map([...wall.best, ...wall.days.flatMap(({ known, rest }) => [...known, ...rest])].map((work) => [work.id, work])), [wall.best, wall.days])
+  const { openSite, openStrip, openMenu, opening, menu } = usePresses(own, byKey, nameOf)
+  const facts = useMemo((): StripFacts => ({ now: Date.now(), alone: !!alone, offline, nameOf, saved, isMixed, opening }), [minute, !!alone, offline, nameOf, saved, isMixed, opening]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  /** The plate that is open belongs to the page as it stands: coming back, the page has its full height at once. */
+  const { open } = wall.stand
+  const openPlate = useCallback((plate: string) => { wall.stand.open = wall.stand.open === plate ? null : plate; again() }, [wall.stand])
+  const further = useCallback((until: number) => { Object.assign(wall.stand, { count: Math.min(MOST, wall.stand.count + STEP), until }); again() }, [wall.stand])
+  /** The page is made anew, with all that is here by now. */
+  const anew = useCallback(() => { visit.stands.clear(); again(); window.scrollTo(0, 0); document.getElementById('sources')?.focus({ preventScroll: true }) }, [visit])
+
+  // What was asked for by hand is wanted now: new chapters, and everything once the connection is back.
+  const { running, found: came } = useFollowChecks(), looked = useRef(false), tried = useRef(false)
+  useEffect(() => { if (running) looked.current = true; else if (looked.current) { looked.current = false; if (came) window.setTimeout(anew, 150) } }, [running]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (!offline && tried.current) { tried.current = false; anew() } }, [offline, anew])
+  const { add, move, options, dialogs } = useSiteDialogs((site, moved) => { if (moved) anew(); else choose({ ...EVERYTHING, order: choice.order, sites: [site] }) })
+
+  /* ---------- the page ---------- */
+  const isYours = watchedWorks(library).length > 0 || own.going.length > 0
+  const title = query ? (one ? <>On <bdi>{shortName(one.name)}</bdi></> : 'Sites') : offline ? 'No connection' : wall.begins ? sinceWords(wall.begins, now) : isYours ? 'Nothing new for you' : 'Just out'
+  const when = wall.since ? momentWords(wall.since, now) : undefined, silent = alone && !offline && states.get(alone.id)?.state === 'silent' ? states.get(alone.id)! : null
+  const button = query ? some && <button type="button" className="reader-control" data-testid="all-sites" onClick={() => search(query, true)}>All sites</button>
+    : offline ? <button type="button" className="button" data-testid="sites-again" onClick={() => { tried.current = true; void window.mangaShelf.refreshFeed() }}>Try again</button>
+    : (wall.late > 0 || wall.ownLate) && !wall.waiting && <button type="button" className="button" data-testid="new-works" onClick={anew}>New works</button>
   return (
-    <>
+    <div className="sites">
       <div className="sites-top">
-        <h2 className="section-title" id="sources-title">Sites</h2>
-        <SiteSearch query={shown.query} scope={shown.scope} site={active} onSearch={search} />
+        {query && !one ? <FoundHead found={found} /> : <h2 id="sources-title">{title}</h2>}
+        {button}
+        {!query && <YoursMenu sources={sources} onSeen={() => window.setTimeout(anew)} />}
+        <SitesField query={query} where={some ? siteWords(some) : null} onSearch={search} />
       </div>
+      {!query && <SitesBar {...{ sites: sources, choice, states, art, offline }} onChoose={choose} onAgain={(site) => void window.mangaShelf.refreshFeed([site])} onAdd={add} onOptions={options} />}
+      <div className="sites-rows" ref={box} key="rows">
+        {query && one ? (
+          <SiteFinds key={one.id} site={one} query={query} onlyNovels={choice.kind === 'novel' && !!one.alsoNovels} room={room} reading={reading} onOpen={openSite} onClear={() => search('')} onMove={(address) => move(one, address)} />
+        ) : query ? (
+          <div className="sites-found"><FoundWorks found={found} sources={searches} reading={reading} onClear={() => search('')} meanwhile={<JustOut works={byKey} facts={facts} room={room} onOpen={openStrip} />} /></div>
+        ) : (
+          <>
+            {alone && silent && <SiteTrouble site={alone} trouble={silent.trouble ?? { message: 'The site could not be reached.' }} onAgain={() => void window.mangaShelf.refreshFeed([alone.id])} onMove={(address) => move(alone, address)} />}
+            <SinceRow {...{ wall, own, facts, room, when, open }} onOpen={openStrip} onMenu={openMenu} onRest={openPlate} />
+            <section className="sites-wall" aria-label="Works" data-testid="sites-wall">
+              <OrderSwitch order={choice.order} onChoose={(order) => choose({ ...choice, order })} />
+              <Wall key={key} {...{ wall, facts, room, when, open }} atOf={own.at} more={!!feed?.more} said={hasLine(wall)} focusKey={entry.focusKey} onOpen={openStrip} onMenu={openMenu} onRest={openPlate} onFurther={further} />
+              {wall.ready && !wall.days.length && !wall.best.length && !silent && !offline && <p className="source-state-title">Nothing here now</p>}
+            </section>
+          </>
+        )}
+      </div>
+      {dialogs}
+      {menu}
+    </div>
+  )
+}
 
-      {everywhere ? <FoundWorks found={found} sources={sources} reading={reading} onClear={() => search('', 'all')} /> : (
-        <>
-          {groups.length > 1 && (
-            <div className="switcher sites-languages" role="group" aria-label="Which sites">
-              {[null, ...groups].map((group) => (
-                <button
-                  key={group ?? 'all'} type="button" aria-pressed={shown.group === group}
-                  onClick={() => {
-                    const next = ofGroup(group)
-                    if (next.some((source) => source.id === shown.site)) change({ group })
-                    else change({ group, site: next[0].id, query: '' })
-                  }}
-                >{group ? GROUP_NAME[group] : 'All'}</button>
-              ))}
-            </div>
-          )}
-          <SiteStrip sources={sources} shown={strip} novels={shown.group === 'novels'} active={shown.site} onChoose={choose} onAdd={() => setAdding('new')} />
-          {!shown.query && <NewChapters sources={sources} />}
-          {!shown.query && <ReadingRows reading={reading.onSites} sources={sources} />}
-          {active && (
-            <SiteWorks
-              key={`${active.id} ${moves}`} site={active} query={shown.query} onlyNovels={onlyNovels} reading={reading} onClear={() => search('', shown.scope)}
-              onMove={(address) => { setLeads(address); setAdding('move') }}
-              options={active.added && <SiteMenu key={active.id} site={active} onMove={() => setAdding('move')} onRemoved={() => { forgetSite(active.id); change({ site: null }) }} />}
-            />
-          )}
-        </>
-      )}
-
-      <AddSiteDialog
-        open={adding !== null}
-        moving={adding === 'move' ? active : null}
-        address={leads}
-        onClose={() => { setAdding(null); setLeads(null) }}
-        onAdded={(site) => {
-          forgetSite(site.id as SourceId)
-          if (adding === 'move' && active) { forgetSite(active.id); moveFollowedSite(active.id, site.baseUrl); setMoves((old) => old + 1) }
-          else change({ site: site.id as SourceId, group: null, query: '' })
-        }}
-      />
-    </>
+const ORDERS: { value: FeedOrder; label: string }[] = [{ value: 'new', label: 'New' }, { value: 'popular', label: 'Popular' }]
+function OrderSwitch({ order, onChoose }: { order: FeedOrder; onChoose(order: FeedOrder): void }) {
+  return (
+    <div className="pick sites-order" role="group" aria-label="Order" data-testid="sites-order">
+      {ORDERS.map(({ value, label }) => <button key={value} type="button" aria-pressed={order === value} onClick={() => onChoose(value)}>{label}</button>)}
+    </div>
   )
 }

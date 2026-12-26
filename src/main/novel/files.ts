@@ -9,7 +9,7 @@ import type { ScannedChapter, ScanResult } from '../../shared/types'
 import { openEntryStream, readEntry, ZipError } from '../zip'
 import { doublesAmong, type Volume } from './doubles'
 import { openEpub, readEpubChapter, type EpubBook } from './epub'
-import { openTxt, readTxtChapter, type TxtBook } from './txt'
+import { openTxt, readTxtChapter, txtChapter, type TxtBook } from './txt'
 
 /**
  * Books on the disk as a series of the library: every book is a volume, every
@@ -110,13 +110,17 @@ export async function scanBooks(root: string, names: string[], series = basename
       problems.push({ file, message: error instanceof ZipError ? error.message : 'This book could not be read.' })
     }
   }
-  const doubles = books.length > 1 ? await doublesAmong(books.map(({ file, book }) => volumeFor(join(root, file), file, book))) : new Set<string>()
-  for (const file of doubles) await fsp.stat(join(root, file)).then((stat) => leftOut.set(resolve(root, file).toLowerCase(), stampOf(stat)), () => {})
+  const doubles = books.length > 1 ? await doublesAmong(books.map(({ file, book }) => volumeFor(join(root, file), file, book))) : new Map<string, string>()
+  for (const file of doubles.keys()) await fsp.stat(join(root, file)).then((stat) => leftOut.set(resolve(root, file).toLowerCase(), stampOf(stat)), () => {})
   books = books.filter(({ file }) => !doubles.has(file)).sort((a, b) => (a.volume ?? Infinity) - (b.volume ?? Infinity) || naturalCompare(a.file, b.file))
   const { chapters, counts } = numbered(books, series)
-  const skipped = [...problems.map((problem) => problem.file), ...[...doubles].sort(naturalCompare), ...among.left]
+  for (const [file, read] of doubles) {
+    const first = chapters.find((chapter) => splitNovelFile(chapter.file)!.name === read)
+    if (first) first.alsoIn = [...(first.alsoIn ?? []), file]
+  }
+  const skipped = [...problems.map((problem) => problem.file), ...[...doubles.keys()].sort(naturalCompare), ...among.left]
   return {
-    rootPath: resolve(root), folderName: series, chapters, comics, problems, doubles: [...doubles], title: titleOf(books.map((entry) => entry.book)),
+    rootPath: resolve(root), folderName: series, chapters, comics, problems, doubles: [...doubles.keys()], title: titleOf(books.map((entry) => entry.book)),
     // A file for each chapter is a novel without volumes.
     suggestedVolumeMap: chapters.length > books.length && books.length > 1 ? counts : null,
     suggestedKind: 'novel',
@@ -171,9 +175,9 @@ function titleOfFile(file: string, series: string): string {
 function numbered(books: { file: string; volume: number | null; book: Book }[], series: string): { chapters: ScannedChapter[]; counts: number[] } {
   const all = books.flatMap(({ file, book: { book } }, index) => {
     const alone = book.chapters.length === 1 && (books.length > 1 || readChapterName(basename(file), series).said)
-    return book.chapters.map(({ id, title: heading }) => {
-      const title = heading || (alone ? titleOfFile(file, series) : '')
-      return { file, index, id, title, own: saidNumber(title) }
+    return book.chapters.map((chapter) => {
+      const title = chapter.title || (alone ? titleOfFile(file, series) : '')
+      return { file, index, id: chapter.id, title, own: saidNumber(title), ...('was' in chapter ? { was: chapter.was } : {}) }
     })
   })
   const own = all.filter((chapter) => chapter.own !== null)
@@ -199,7 +203,7 @@ function numbered(books: { file: string; volume: number | null; book: Book }[], 
     let key = `${book}-${chapter.id}`
     for (let i = 2; keys.has(key); i++) key = `${book}-${chapter.id}~${i}`
     keys.add(key)
-    return { key, number, label: labelOf(chapter.title, position, all.length), file: `${chapter.file}#${chapter.id}`, kind: 'text', variants: [] }
+    return { key, number, label: labelOf(chapter.title, position, all.length), file: `${chapter.file}#${chapter.id}`, kind: 'text', variants: [], ...(chapter.was ? { was: chapter.was } : {}) }
   })
   return { chapters, counts: counts.map((count) => Math.max(1, count)) }
 }
@@ -214,16 +218,19 @@ function labelOf(title: string, position: number, count: number): string {
 /** The address a picture of a book is shown from; protocol.ts answers it with `bookPicture`. */
 export const bookPictureUrl = (path: string, name: string): string => `manga://novel/${encodeURIComponent(path)}/${encodeURIComponent(name)}`
 
+/** A page with nothing on it that can be read or shown, as the first one of a part often is, still has its name. */
+const withItsName = (text: NovelText): NovelText => (text.blocks.length ? text : { ...text, blocks: [{ k: 'h', t: text.title || 'There is nothing to read on this page.' }] })
+
 /** One chapter. Null when the book has no chapter of this id any more. */
 export async function readBookChapter(path: string, id: string): Promise<NovelText | null> {
   if (!BOOK_FILE.test(path)) return null
   const { kind, book } = await openBook(path)
   if (kind === 'txt') {
-    const chapter = book.chapters.find((entry) => entry.id === id)
-    return chapter ? readTxtChapter(book, chapter) : null
+    const chapter = txtChapter(book, id)
+    return chapter ? withItsName(readTxtChapter(book, chapter)) : null
   }
   const chapter = book.chapters.find((entry) => entry.id === id)
-  return chapter ? readEpubChapter(path, book, chapter, (name) => bookPictureUrl(path, name)) : null
+  return chapter ? withItsName(await readEpubChapter(path, book, chapter, (name) => bookPictureUrl(path, name))) : null
 }
 
 /** A picture inside a book: only entries of the archive that are pictures by name; the bytes are checked by the caller. */

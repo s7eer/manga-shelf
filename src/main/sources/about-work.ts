@@ -20,8 +20,11 @@ export const metaOf = (root: HtmlElement, name: string): string | null => {
 /* ---------- genres ---------- */
 
 const GENRE_LINK = /\/(?:[a-z]+-)?(?:genres?|tags?|categor(?:y|ies)|تصنيف[^/]*)\/|[?&](?:genres?|tags?|category)(?:\[\])?=/i
-const isGenre = (element: HtmlElement): boolean => element.tag === 'a' && GENRE_LINK.test(element.attrs.href ?? '')
-const A_STATE = /^(?:completed?|on-?going|مكتمل[ةه]?|مستمر[ةه]?)$/i
+export const isGenre = (element: HtmlElement): boolean => element.tag === 'a' && GENRE_LINK.test(element.attrs.href ?? '')
+export const isState = (word: string): boolean => /^(?:completed?|on-?going|مكتمل[ةه]?|مستمر[ةه]?)$/i.test(word)
+
+/** "التصنيفات: دراما, نفسي": in a side column only a line that says so is about the work itself. */
+const isLabelled = (link: HtmlElement): boolean => closest(link, (element) => /^(?:genres?|(?:ال)?تصنيف(?:ات)?)\s*[:：]/i.test(firstText(element, 40))) !== null
 
 /** The work's own genres: the first small group of genre links after its name. Menus list every genre there is. */
 export function ownGenres(root: HtmlElement): string[] {
@@ -30,7 +33,8 @@ export function ownGenres(root: HtmlElement): string[] {
   const groups = new Map<HtmlElement, HtmlElement[]>()
   for (const link of byTag(root, 'a')) {
     if (!isGenre(link)) continue
-    if (closest(link, (element) => /^(?:nav|footer|aside)$/.test(element.tag) || (/^(?:ul|ol|li)$/.test(element.tag) && /menu|nav/i.test(element.attrs.class ?? '')))) continue
+    if (closest(link, (element) => /^(?:nav|footer)$/.test(element.tag) || (/^(?:ul|ol|li)$/.test(element.tag) && /menu|nav/i.test(element.attrs.class ?? '')))) continue
+    if (closest(link, (element) => element.tag === 'aside') && !isLabelled(link)) continue
     let holder = link.parent
     for (let depth = 0; holder?.parent && depth < 3 && linksBelow.get(holder) === 1; depth++) holder = holder.parent
     if (holder) groups.set(holder, [...(groups.get(holder) ?? []), link])
@@ -38,7 +42,7 @@ export function ownGenres(root: HtmlElement): string[] {
   const small = [...groups].filter(([, links]) => links.length <= 20)
   const own = small.find(([holder]) => /genres?-content/.test(holder.attrs.class ?? '')) ?? small.find(([, links]) => links[0].index > heading) ?? small[0]
   const words = (own?.[1] ?? []).map((link) => firstText(link, ENOUGH).replace(/^[#\s]+/, '').trim())
-  return [...new Set(words)].filter((text) => text.length > 1 && text.length < 30 && !A_STATE.test(text)).slice(0, 20)
+  return [...new Set(words)].filter((text) => text.length > 1 && text.length < 30 && !isState(text)).slice(0, 20)
 }
 
 /* ---------- the story ---------- */

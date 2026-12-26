@@ -69,7 +69,9 @@ export function placesIn(library: Pick<Library, 'series'>): Place[] {
   }
   for (const series of library.series) {
     const root = series.web || isLoose(series) ? null : partsOf(series.rootPath)
-    if (root) note(series.id, series.rootPath, null, false)
+    /** Its own folder, and the others that belong to it. */
+    const homes = [...(root ? [series.rootPath] : []), ...(series.folders ?? [])]
+    for (const home of homes) note(series.id, home, null, false)
     /** Files by the folder they lie in: a work has hundreds of chapters, and few folders. */
     const folders = new Map<string, { names: string[]; extra: boolean }>()
     const noteFile = (path: string, extra: boolean): void => {
@@ -89,12 +91,13 @@ export function placesIn(library: Pick<Library, 'series'>): Place[] {
     for (const name of spread([...new Set(own)])) note(series.id, series.rootPath, name, false)
     for (const path of editions) noteFile(path, true)
     for (const [folder, { names, extra }] of folders) {
-      const rest = root && inside(root, partsOf(folder))
+      const home = homes.find((path) => inside(partsOf(path), partsOf(folder)))
+      const rest = home && inside(partsOf(home), partsOf(folder))
       // The folder of a work that is a single chapter is that chapter itself.
       const isRoot = root && !rest && names.length === 1 && samePath(within(folder, names[0]), series.rootPath)
       if (isRoot) continue
       if (!rest) for (const name of spread(names)) note(series.id, folder, name, extra)
-      else if (!extra) for (const name of spread(names)) note(series.id, series.rootPath, [...rest, name].join('\\'), false)
+      else if (!extra) for (const name of spread(names)) note(series.id, home!, [...rest, name].join('\\'), false)
     }
     for (const { path } of series.editions ?? []) if (!(root && inside(root, partsOf(path)))) note(series.id, path, null, true)
   }
@@ -211,12 +214,14 @@ export class Settler {
     const away = series.away && this.chapters(series.away)
     const folder = series.downloadSource && this.to(series.downloadSource.folder)
     const editions = series.editions?.map((edition) => { const path = this.to(edition.path); return path && path !== edition.path ? { ...edition, path } : edition })
+    const folders = series.folders?.map((path) => this.to(path) ?? path)
     const change: Partial<Series> = {
       ...(root !== null && root !== series.rootPath ? { rootPath: root } : {}),
       ...(chapters !== series.chapters ? { chapters } : {}),
       ...(away !== series.away ? { away } : {}),
       ...(folder && folder !== series.downloadSource!.folder ? { downloadSource: { ...series.downloadSource!, folder } } : {}),
-      ...(editions?.some((edition, index) => edition !== series.editions![index]) ? { editions } : {})
+      ...(editions?.some((edition, index) => edition !== series.editions![index]) ? { editions } : {}),
+      ...(folders?.some((path, index) => path !== series.folders![index]) ? { folders } : {})
     }
     return Object.keys(change).length ? { ...series, ...change } : series
   }

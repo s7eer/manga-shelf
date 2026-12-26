@@ -1,8 +1,11 @@
 import { isLight } from '../state/light'
 import { documentPool, setPageRendererIdleProbe } from './documents'
-import { imagePageSize, imagePages, isImageSource, renderImagePage, setImageSourceEvictListener, type PageSize } from './sources'
+import type { Dots, PagePiece } from './dots'
+import { drawPdfPage, forgetScans } from './pdf-page'
+import { hasChanged, unfinishedFile } from './pictures'
+import { FALLBACK_SIZE, imagePageSize, imagePages, isImageSource, renderImagePage, setImageSourceEvictListener, type PageSize } from './sources'
 
-export type { PageSize }
+export type { Dots, PagePiece, PageSize }
 
 /** Long-edge cap for a rendered page bitmap. */
 export const MAX_EDGE = 4096
@@ -16,20 +19,14 @@ const LRU_BYTES_LIGHT = 80 * 1024 * 1024
 const LRU_MIN = 4
 const CONCURRENCY = 2
 
-export const quantize = (pixels: number): number => Math.max(32, Math.ceil(pixels / 32) * 32)
-
-/** A page too long for one bitmap is drawn in pieces of the same height, counted from the top. */
-export interface PagePiece {
-  index: number
-  of: number
-}
-
 interface Task {
   key: string
   priority: number
   prefetch: boolean
   /** Renderer incarnation the task was queued in; results from an old one are not cached. */
   generation: number
+  /** A small picture for a list of pages: whoever asked for it keeps it. */
+  small?: true
   run: () => Promise<HTMLCanvasElement>
   resolve: (canvas: HTMLCanvasElement) => void
   reject: (error: unknown) => void
@@ -66,8 +63,9 @@ export async function getPageSize(url: string, page: number): Promise<PageSize> 
       if (info.width && info.height && !sizes.has(index + 1)) sizes.set(index + 1, { width: info.width, height: info.height })
     })
     const size = sizes.get(page) ?? (await imagePageSize(url, page, pages))
-    sizesFor(url).set(page, size)
-    return size
+    // Not kept while it is only a guess: its file may be read another time.
+    if (size) sizesFor(url).set(page, size)
+    return size ?? FALLBACK_SIZE
   }
   // Leased: the document cannot be recycled between getPage() and the read.
   const size = await documentPool.withDocument(url, async (doc) => {
@@ -96,8 +94,8 @@ class PageRenderer {
   private running = 0
   private generation = 0
 
-  private key(url: string, page: number, pixelWidth: number, piece?: PagePiece) {
-    return `${url}#${page}${piece ? `/${piece.index}of${piece.of}` : ''}@${pixelWidth}`
+  private key(url: string, page: number, dots: Dots | null, piece?: PagePiece) {
+    return `${url}#${page}${piece ? `/${piece.index}of${piece.of}` : ''}@${dots ? `${dots.width}x${dots.height ?? ''}` : ''}`
   }
 
   /**
@@ -109,9 +107,9 @@ class PageRenderer {
     return this.running > 0 || this.queue.length > 0
   }
 
-  /** A cached canvas for this page at exactly this width, if any. */
-  peek(url: string, page: number, pixelWidth: number, piece?: PagePiece): HTMLCanvasElement | undefined {
-    const key = this.key(url, page, quantize(pixelWidth), piece)
+  /** A cached canvas for this page at exactly this size, if any. */
+  peek(url: string, page: number, dots: Dots, piece?: PagePiece): HTMLCanvasElement | undefined {
+    const key = this.key(url, page, dots, piece)
     const canvas = this.cache.get(key)
     if (canvas) {
       this.cache.delete(key)
@@ -122,17 +120,17 @@ class PageRenderer {
 
   /** Any cached rendering of this page (used as a placeholder while re-rendering). */
   peekAny(url: string, page: number, piece?: PagePiece): HTMLCanvasElement | undefined {
-    const prefix = this.key(url, page, 0, piece).slice(0, -1)
+    const prefix = this.key(url, page, null, piece)
     let found: HTMLCanvasElement | undefined
     for (const [key, canvas] of this.cache) if (key.startsWith(prefix)) found = canvas
     return found
   }
 
-  render(url: string, page: number, pixelWidth: number, options: { priority?: number; prefetch?: boolean; piece?: PagePiece } = {}): Promise<HTMLCanvasElement> {
-    const width = quantize(pixelWidth)
+  render(url: string, page: number, dots: Dots, options: { priority?: number; prefetch?: boolean; piece?: PagePiece } = {}): Promise<HTMLCanvasElement> {
     const { piece } = options
-    const key = this.key(url, page, width, piece)
-    const cached = this.peek(url, page, width, piece)
+    const key = this.key(url, page, dots, piece)
+    const cached = this.peek(url, page, dots, piece)
+    if (cached && unfinishedFile(cached)) return this.lookAgain(key, cached, () => this.render(url, page, dots, options))
     if (cached) return Promise.resolve(cached)
     const pending = this.inflight.get(key)
     if (pending) {
@@ -149,32 +147,62 @@ class PageRenderer {
         priority: options.priority ?? 0,
         prefetch: options.prefetch ?? false,
         generation: this.generation,
-        run: () => this.draw(url, page, width, piece),
+        run: () => this.draw(url, page, dots, piece),
         resolve,
         reject
       })
     })
     this.inflight.set(key, promise)
-    const forget = () => this.inflight.delete(key)
+    // One that was dropped is out of here already, and the same page may be under way again.
+    const forget = () => { if (this.inflight.get(key) === promise) this.inflight.delete(key) }
     promise.then(forget, forget)
     this.pump()
     return promise
   }
 
-  /** Drop queued (not yet started) prefetch work, e.g. after the reader moved. */
+  /**
+   * A small picture of a page, for a list of them. The pages somebody reads always come first, and it takes the place of
+   * none of them here: the canvas is the caller's. A turn of the page drops what still waits (AbortedRender): ask again then.
+   */
+  small(url: string, page: number, width: number, maxEdge: number): Promise<HTMLCanvasElement> {
+    return new Promise((resolve, reject) => {
+      this.queue.push({
+        key: `${url}#${page}~small`, priority: 1000, prefetch: true, small: true, generation: this.generation,
+        run: () => this.draw(url, page, { width }, undefined, maxEdge), resolve, reject
+      })
+      this.pump()
+    })
+  }
+
+  /** A page whose file could not be read, or ended too soon, is only as good as that file: it is drawn anew when another one is there. */
+  private async lookAgain(key: string, cached: HTMLCanvasElement, draw: () => Promise<HTMLCanvasElement>): Promise<HTMLCanvasElement> {
+    if (!(await hasChanged(unfinishedFile(cached)!))) return cached
+    if (this.cache.get(key) === cached) this.evict(key)
+    return draw()
+  }
+
+  /**
+   * Drop queued (not yet started) prefetch work, e.g. after the reader moved. It leaves the list of what is under way at
+   * once: a page that asks for the same picture in this very moment would wait for one that never comes, and stay empty.
+   */
   dropPrefetch(): void {
-    const keep: Task[] = []
-    for (const task of this.queue) {
-      if (task.prefetch) task.reject(new AbortedRender())
-      else keep.push(task)
+    const dropped = this.queue.filter((task) => task.prefetch)
+    this.queue = this.queue.filter((task) => !task.prefetch)
+    this.drop(dropped)
+  }
+
+  private drop(tasks: Task[]): void {
+    for (const task of tasks) {
+      this.inflight.delete(task.key)
+      task.reject(new AbortedRender())
     }
-    this.queue = keep
   }
 
   /** Forget everything rendered from a document that was closed. */
   forgetDocument(url: string): void {
     for (const key of [...this.cache.keys()]) if (key.startsWith(`${url}#`)) this.evict(key)
     sizeCache.delete(url)
+    forgetScans(url)
   }
 
   /** Drop every queued render and rendered page (e.g. when leaving the reader). */
@@ -183,8 +211,7 @@ class PageRenderer {
     // reappear in the cache after this reset (the reader is gone and their
     // document is about to be destroyed).
     this.generation++
-    for (const task of this.queue) task.reject(new AbortedRender())
-    this.queue = []
+    this.drop(this.queue.splice(0))
     for (const key of [...this.cache.keys()]) this.evict(key)
   }
 
@@ -211,7 +238,7 @@ class PageRenderer {
       task
         .run()
         .then((canvas) => {
-          if (task.generation === this.generation) this.store(task.key, canvas)
+          if (task.generation === this.generation && !task.small) this.store(task.key, canvas)
           task.resolve(canvas)
         }, task.reject)
         .finally(() => {
@@ -257,26 +284,13 @@ class PageRenderer {
     this.releaseIfUnused(canvas)
   }
 
-  private async draw(url: string, pageNumber: number, pixelWidth: number, piece: PagePiece = { index: 0, of: 1 }): Promise<HTMLCanvasElement> {
-    if (isImageSource(url)) return renderImagePage(url, pageNumber, pixelWidth, { maxEdge: MAX_EDGE, placeholderOnError: true })
+  private async draw(url: string, pageNumber: number, dots: Dots, piece: PagePiece = { index: 0, of: 1 }, maxEdge = MAX_EDGE): Promise<HTMLCanvasElement> {
+    if (isImageSource(url)) return renderImagePage(url, pageNumber, dots, { maxEdge, placeholderOnError: true, piece })
     // Leased for the whole render, so a background recycle cannot destroy this document mid-paint.
     return documentPool.withDocument(url, async (doc) => {
       const page = await doc.getPage(pageNumber)
       try {
-        const base = page.getViewport({ scale: 1 })
-        let scale = pixelWidth / base.width
-        scale = Math.min(scale, MAX_EDGE / Math.max(base.width, base.height / piece.of))
-        const height = Math.max(1, Math.round(base.height * scale / piece.of))
-        const viewport = page.getViewport({ scale, offsetY: -height * piece.index })
-        const canvas = document.createElement('canvas')
-        canvas.width = Math.max(1, Math.round(viewport.width))
-        canvas.height = height
-        canvas.className = 'page-canvas'
-        canvas.setAttribute('aria-hidden', 'true')
-        // A CPU-backed context keeps big scans out of GPU memory.
-        const canvasContext = canvas.getContext('2d', { alpha: false, willReadFrequently: true })!
-        await page.render({ canvas, canvasContext, viewport, background: '#ffffff' }).promise
-        return canvas
+        return await drawPdfPage(url, page, dots, piece, maxEdge)
       } finally {
         // Release decoded images held for this page.
         page.cleanup()

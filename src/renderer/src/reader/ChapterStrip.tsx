@@ -29,6 +29,8 @@ export interface StripApi {
   goThrough(through: number): void
   /** The place this very moment, also while it moves. */
   place(): Place | null
+  /** The chapter being read as it lies in the strip now. */
+  chapter(): StripChapter | null
   /** The same with half a window in heights of that page: a bookmark so near to it is on screen. */
   here(): { place: Place; reach: number } | null
 }
@@ -59,7 +61,7 @@ interface Props {
   start: StripStart
   viewport: RefObject<HTMLDivElement | null>
   apiRef: Ref<StripApi>
-  available: { width: number; height: number }
+  available: { width: number; height: number; dots?: number }
   view: Pick<PageView, 'strip' | 'stripWidth' | 'fit' | 'zoom'>
   /** The chapter after this one, or null at the end of the work; and the one before it. */
   nextOf(id: string): string | null
@@ -152,7 +154,7 @@ export function ChapterStrip(props: Props) {
     jump(anchorOf(start.chapter, start.page, start.share))
   }
 
-  const frame = `${view.strip}|${view.stripWidth}|${view.fit}|${view.zoom}|${available.width}x${available.height}`
+  const frame = `${view.strip}|${view.stripWidth}|${view.fit}|${view.zoom}|${available.width}x${available.height}|${available.dots}`
   const layout = useMemo(() => {
     const before = boxes.current.frame === frame ? boxes.current.of : null
     const { chapter, page } = hold.current.place
@@ -222,12 +224,13 @@ export function ChapterStrip(props: Props) {
     const chapter = layout.chapters.find((entry) => entry.id === place.chapter)
     if (!chapter?.pages.length) return
     const page = Math.min(chapter.pages.length, place.page)
+    // Before the place: whoever is told of it may ask how much has gone by.
+    latest.current.onThrough(throughChapter(chapter, top, height))
     if (told.current?.chapter !== place.chapter || told.current.page !== page) {
       told.current = placeNow(hold.current, page)
       latest.current.onPlace(told.current, false)
       restSoon()
     }
-    latest.current.onThrough(throughChapter(chapter, top, height))
 
     for (const { id, bottom, pages } of layout.chapters) {
       const sizes = known.get(id)
@@ -350,6 +353,7 @@ export function ChapterStrip(props: Props) {
       jump(through > 0 && place ? { place, line: READING_LINE, past: 0 } : anchorOf(chapter.id, 1))
     },
     place: () => told.current && placeNow(hold.current, told.current.page),
+    chapter: () => now.current.layout.chapters.find(({ id, pages }) => id === hold.current.place.chapter && pages.length > 0) ?? null,
     here() {
       const place = told.current && placeNow(hold.current, told.current.page)
       const box = place && now.current.layout.chapters.find((entry) => entry.id === place.chapter)?.pages[place.page - 1]

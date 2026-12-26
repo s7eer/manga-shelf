@@ -8,6 +8,7 @@ import { isSourceId } from '../shared/sources'
 import type { PagePurpose, SiteDefinition, SiteRecipe } from '../shared/sites'
 import { KeptFile } from './kept-file'
 import { CarriedFields, type Shape } from './library-carry'
+import { isWorkKind } from '../shared/kinds'
 
 export interface StoredSites {
   sites: SiteDefinition[]
@@ -20,6 +21,12 @@ const SHAPE: Shape = { names: () => ['sites'], list: { sites: { names: (site) =>
 
 const PURPOSES: PagePurpose[] = ['list', 'search', 'work', 'chapter']
 const text = (value: unknown, max: number): string | null => (typeof value === 'string' && value.trim() && value.length <= max ? value.trim() : null)
+
+function readList(raw: unknown): SiteRecipe['more'] | null {
+  const { at, under } = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
+  const address = text(at, 300)
+  return address?.startsWith('/') ? { at: address, ...(text(under, 100) ? { under: text(under, 100)! } : {}) } : null
+}
 
 export function normalizeRecipe(raw: unknown): SiteRecipe | null {
   if (!raw || typeof raw !== 'object') return null
@@ -36,7 +43,12 @@ export function normalizeRecipe(raw: unknown): SiteRecipe | null {
     ...(text(item.index, 300) ? { index: text(item.index, 300)! } : {}),
     ...(text(item.home, 100) ? { home: text(item.home, 100)! } : {}),
     ...(text(item.newest, 100) ? { newest: text(item.newest, 100)! } : {}),
+    ...(readList(item.more) ? { more: readList(item.more)! } : {}),
+    ...(readList(item.popular) ? { popular: readList(item.popular)! } : {}),
+    ...(isWorkKind(item.kind) ? { kind: item.kind } : {}),
+    ...(typeof item.zone === 'string' && /^[+-]\d\d:\d\d$/.test(item.zone) ? { zone: item.zone } : {}),
     ...(text(item.tiny, 40) ? { tiny: text(item.tiny, 40)! } : {}),
+    ...(item.dated === false ? { dated: false as const } : {}),
     ...(typeof item.firstPage === 'number' && Number.isInteger(item.firstPage) ? { firstPage: item.firstPage } : {}),
     ...(item.novels === true ? { novels: true as const } : {})
   }

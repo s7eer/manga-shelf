@@ -19,11 +19,24 @@ export function cleanEnv(extra = {}) {
 /** Goes before the app: its windows then open beside the screen and take no focus (quiet.cjs). MANGA_SHELF_TEST_VISIBLE=1 shows them. */
 export const QUIET = process.env.MANGA_SHELF_TEST_VISIBLE ? [] : ['-r', resolve(import.meta.dirname, 'quiet.cjs')]
 
+/**
+ * What a suite asks of the main process waits until that has finished what it is doing. It comes through Node's inspector, which
+ * would put it in between: a timer that is set while Node puts another one in line damages the line, and the app hangs for good.
+ */
+function onceItIsFree(app) {
+  const evaluate = app.evaluate.bind(app)
+  app.evaluate = (task, given) => evaluate(async (electron, [source, value]) => {
+    await new Promise((done) => setImmediate(done))
+    return (0, eval)(`(${source})`)(electron, value)
+  }, [String(task), given])
+  return app
+}
+
 /** Launch the built app (out/) with an isolated userData folder. `preload`: more scripts that go before it. */
 export async function launchApp({ userData = resolve(ROOT, '.tmp/userdata'), fresh = false, pick, env = {}, preload = [] } = {}) {
   if (fresh) rmSync(userData, { recursive: true, force: true })
   mkdirSync(userData, { recursive: true })
-  const app = await electron.launch({
+  const app = onceItIsFree(await electron.launch({
     executablePath: electronPath,
     args: [...QUIET, ...preload.flatMap((path) => ['-r', path]), APP],
     env: cleanEnv({
@@ -36,7 +49,7 @@ export async function launchApp({ userData = resolve(ROOT, '.tmp/userdata'), fre
       ...env,
       ELECTRON_RENDERER_URL: ''
     })
-  })
+  }))
   const page = await app.firstWindow()
   page.on('console', (msg) => { if (msg.type() === 'error' || msg.type() === 'warning') console.log(`[renderer ${msg.type()}]`, msg.text()) })
   page.on('pageerror', (error) => console.log('[pageerror]', error.message))
@@ -73,4 +86,31 @@ export async function pageView(page, selector) {
 export async function openSettings(page, section) {
   await page.click('[data-testid=topbar-settings]')
   await page.click(`[data-testid=settings-${section}]`)
+}
+
+/** The sheet of sites, open. */
+export async function openSheet(page) {
+  if (!(await page.locator('[data-testid=site-sheet]').count())) await page.click('[data-testid=sites-plate]')
+}
+/** The dialog that adds a site. */
+export async function openAddSite(page) {
+  await openSheet(page)
+  await page.click('[data-testid=add-site]')
+}
+/** The page of sites shows this one alone, or so many: the plate says so. */
+export const sitesShown = (page, words) => page.waitForFunction((words) => document.querySelector('[data-testid=sites-plate] b')?.textContent.includes(words), words)
+/** One site alone, chosen in the sheet. */
+export async function chooseSite(page, name) {
+  await openSheet(page)
+  await page.click('[data-testid=sites-all]')
+  await page.locator('[data-testid=site-slice]').filter({ hasText: name }).first().click()
+  await page.keyboard.press('Escape')
+  await sitesShown(page, name)
+}
+/** A work on the page of sites, by its whole name or a part of it. */
+export const siteWork = (page, title) => page.locator('[data-testid=lean-work]').filter({ hasText: title }).first()
+/** Its page. */
+export async function openSiteWork(page, title) {
+  await siteWork(page, title).locator('strong').click()
+  await page.waitForSelector('#source-manga')
 }

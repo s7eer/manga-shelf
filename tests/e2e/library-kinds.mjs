@@ -175,7 +175,8 @@ await goHome(page)
 await openWork('Solo Leveling')
 await page.click('[data-focus-key="volume-2"]')
 await page.click('[data-chapter="12"]', { button: 'right' })
-ok((await page.locator('.pop-menu button').allTextContents()).join() === 'Mark as read,Mark as read up to here', 'a right click on a chapter offers marks')
+// Behind them stands "Upscale" on a PC that can, once that is known.
+ok((await page.locator('.pop-menu button').allTextContents()).slice(0, 2).join() === 'Mark as read,Mark as read up to here', 'a right click on a chapter offers marks')
 await shot(page, 'library-kinds-chapter-menu')
 await menu('Mark as read up to here').click()
 ok(await until(() => saved().read.solo?.length === 12), 'twelve chapters are marked')
@@ -212,7 +213,7 @@ ok(await page.locator('.pop-menu').count() === 0, 'a second press on the button 
 const covered = () => page.evaluate(() => [...document.querySelectorAll('.chapter-row')].flatMap((row) => {
   const shown = (element) => { for (let at = element; at && at !== row; at = at.parentElement) if (getComputedStyle(at).opacity === '0') return false; return true }
   const words = (element) => { const range = document.createRange(); range.selectNodeContents(element); return [...range.getClientRects()] }
-  const parts = [...row.querySelectorAll('.chapter-label, .chapter-pages, .chapter-upscale, .chapter-variant, .chapter-more')].filter(shown)
+  const parts = [...row.querySelectorAll('.chapter-label, .chapter-pages, .chapter-variant, .chapter-more')].filter(shown)
     .map((element) => ({ name: element.className, boxes: element.matches('button') ? [element.getBoundingClientRect()] : words(element) }))
   return parts.flatMap((a, index) => parts.slice(index + 1).filter((b) => a.boxes.some((x) => b.boxes.some((y) => x.left < y.right - 1 && y.left < x.right - 1 && x.top < y.bottom - 2 && y.top < x.bottom - 2)))
     .map((b) => `${row.querySelector('.chapter-label').textContent}: ${a.name} and ${b.name}`))
@@ -303,7 +304,7 @@ ok(fewer && savedWork('fresh').chapters.length === 4 && /1 new/.test(await book(
 /* ---------- 9. a novel ---------- */
 await openWork('الفارس')
 ok(await page.locator('[data-testid=novel-work], #novel-work').count() === 1 || await page.locator('.shelf').count() === 0, 'a novel has a page of its own')
-ok(await page.locator('[data-testid=anilist-info], .chapter-upscale, .shelf').count() === 0, 'without anything made for manga')
+ok(await page.locator('[data-testid=anilist-info], .shelf').count() === 0, 'without anything made for manga')
 await sleep(Math.max(0, 15_000 - (Date.now() - unreadAt)))
 ok(server.mutations.every((sent) => sent.mediaId !== 102 || sent.progress >= 30) && server.mutations.findLast((sent) => sent.mediaId === 102).progress === 33, 'a mark that is taken away later does not lower AniList')
 await app.close()

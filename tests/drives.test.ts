@@ -3,7 +3,8 @@ import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, parse } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { Drives, makeFolder } from '../src/main/drives'
+import { Drives, makeFolder, nameOfFolder } from '../src/main/drives'
+import { isBox } from '../src/shared/chapter-groups'
 
 const wait = (ms: number) => new Promise((done) => setTimeout(done, ms))
 /** Drives that are there answer at once, the others after `slowMs`. */
@@ -65,6 +66,11 @@ describe('asking whether a drive is there', () => {
     expect(await slow).toBe(false)
   })
 
+  it('gives the top of a drive a name, and it is one for anything', () => {
+    expect(['Q:\\', 'Q:\\Manga', '\\\\nas\\manga\\'].map(nameOfFolder)).toEqual(['Drive Q', 'Manga', 'manga'])
+    expect(['', 'Drive Q', 'Downloads', 'my manga', 'New folder (2)', 'التنزيلات'].map(isBox)).toEqual(Array(6).fill(true))
+    expect(['One Piece', 'Shonen Note', 'Berserk', 'Telegram Girl'].map(isBox)).toEqual(Array(4).fill(false))
+  })
   it('knows the drives of this computer', async () => {
     const drives = new Drives()
     expect(await drives.isThere(join(tmpdir(), 'nothing', 'here'))).toBe(true)

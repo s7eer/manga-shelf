@@ -5,6 +5,7 @@ import { afterAll, describe, expect, it } from 'vitest'
 import { scanChosen } from '../src/main/add-files'
 import { scanDownloadFolder } from '../src/main/download-scan'
 import { scanFolder } from '../src/main/scanner'
+import { isBox, isGroupName } from '../src/shared/chapter-groups'
 import type { ScannedChapter } from '../src/shared/types'
 import { lookupTitle } from '../src/shared/web-series'
 
@@ -89,7 +90,7 @@ describe('a folder with many series offers each one', () => {
     // Words that are both: a film called "Raw", and "It".
     expect(await counts(lay('E-books', ['Raw/Raw.txt', 'It/It.txt', 'Dune/Dune.txt']))).toEqual({ Raw: 1, It: 1, Dune: 1 })
     expect(await counts(lay('Stuff', ['Novels/Overlord v01.txt', 'Novels/Dune.txt', ...three('Manga/Naruto'), ...three('Manga/Bleach')]))).toEqual({ Overlord: 1, Dune: 1, Naruto: 3, Bleach: 3 })
-    expect(['Berserk (Arabic)', 'Berserk (1989)', 'Overlord (Light Novel)'].map((title) => lookupTitle({ title }))).toEqual(['Berserk', 'Berserk (1989)', 'Overlord'])
+    expect(['Berserk (Arabic)', 'Berserk (1989)', 'Overlord (Light Novel)'].map((title) => lookupTitle({ title }))).toEqual(['Berserk', 'Berserk', 'Overlord'])
   })
 
   it('says how many it did not look at', async () => {
@@ -139,6 +140,68 @@ describe('volumes of several manga side by side', () => {
   })
 })
 
+describe('chapters by several groups, as Mihon and Suwayomi name them', () => {
+  /** The same chapters as folders of pictures and as archives. */
+  const both = (names: string[]): [string, string[]][] => [['folders', names.map((name) => `${name}/`)], ['archives', names.map((name) => `${name}.cbz`)]]
+  it.each<[string, string[]]>([
+    ['the newest chapters only', ['TCB Scans_Chapter 1098', 'Opscans_Chapter 1101', 'TCB Scans_Chapter 1105']],
+    ['one missing', ['TCB Scans_Chapter 1', 'TCB Scans_Chapter 2', 'Opscans_Chapter 4', 'TCB Scans_Chapter 5']],
+    ['with volumes and names', ['TCB Scans_Vol.1 Ch.1 - Romance Dawn', 'Opscans_Vol.1 Ch.2 - They Call Him', 'TCB Scans_Vol.1 Ch.4 - The Past']],
+    ['with the sign newer versions put behind them', ['TCB Scans_Chapter 1_3fa94c', 'Opscans_Chapter 3_77ab21', 'Viz_Chapter 9_09bd1e']],
+  ])('are one work: %s', async (_what, names) => {
+    for (const [, files] of both(names)) expect(await counts(lay('One Piece', files))).toEqual({ 'One Piece': names.length })
+  })
+  it('and one that two groups have done is there twice, each under its name', async () => {
+    for (const [, files] of both(['Asura_Chapter 1', 'Asura_Chapter 2', 'Flame_Chapter 2', 'Flame_Chapter 3'])) {
+      expect(await offered(lay('Omniscient Reader', files))).toEqual({ 'Omniscient Reader': ['Chapter 1', 'Chapter 2', 'Flame_Chapter 2', 'Chapter 3'] })
+    }
+  })
+  it('in the folders of a site too, beside other works', async () => {
+    expect(await counts(lay('downloads', files))).toEqual({ 'One Piece': 2, 'Omniscient Reader': 2, Vagabond: 1 })
+  })
+  it('files that are chosen one by one belong to the work of their folder', async () => {
+    const at = lay('One Piece', ['TCB Scans_Chapter 1098.cbz', 'Opscans_Chapter 1101.cbz'])
+    const scans = await scanChosen(['TCB Scans_Chapter 1098.cbz', 'Opscans_Chapter 1101.cbz'].map((name) => join(at, name)), noCovers)
+    expect(scans.map((scan) => [scan.folderName, scan.chapters.length])).toEqual([['One Piece', 2]])
+  })
+  it('but in a folder for anything the names are those of works, and so are names with "_" for every blank', async () => {
+    expect(await counts(lay('Downloads', ['Naruto_Chapter 700.cbz', 'Bleach_Chapter 1.cbz', 'Bleach_Chapter 2.cbz']))).toEqual({ Naruto: 1, Bleach: 2 })
+    expect(await counts(lay('From Sami', ['Naruto_Chapter_700.cbz', 'One_Piece_Chapter_1.cbz', 'One_Piece_Chapter_2.cbz']))).toEqual({ Naruto: 1, 'One Piece': 2 })
+  })
+  it.each(['Shonen', 'Manga 2025', 'Downloads (2)', 'Mihon', 'HakuNeko', 'Favourites', 'Currently reading'])('"%s" is such a folder, too', async (box) => {
+    expect(await counts(lay(box, ['Naruto_Chapter 1.cbz', 'Naruto_Chapter 2.cbz', 'Bleach_Chapter 1.cbz', 'Bleach_Chapter 2.cbz']))).toEqual({ Naruto: 2, Bleach: 2 })
+  })
+  it('and a work may be called like a part of such a name', async () => {
+    expect(['Area 88', '1984', '86', 'Reading Girl', 'My Home Hero', 'Comic Girls'].filter(isBox)).toEqual([])
+  })
+})
+
+describe('chapters without a title that lie beside the folders of works', () => {
+  const loose = range(1, 5).map((n) => `Chapter ${n}.cbz`)
+  const naruto = range(1, 8).map((n) => `Naruto/Chapter ${n}.cbz`)
+  const bleach = range(1, 6).map((n) => `Bleach/Chapter ${n}.cbz`)
+  it.each<[string, string, string[], Record<string, number>]>([
+    ['two works', 'Manga', [...loose, ...naruto, ...bleach], { Naruto: 8, Bleach: 6 }],
+    ['one work', 'Manga', [...loose, ...naruto], { Naruto: 8 }],
+    ['numbers only', 'Downloads', [...range(1, 5).map((n) => `${n}.zip`), ...naruto, ...bleach], { Naruto: 8, Bleach: 6 }],
+    ['Arabic works', 'Manga', [...loose, ...range(1, 8).map((n) => `ناروتو/الفصل ${n}.cbz`), ...range(1, 6).map((n) => `بليتش/الفصل ${n}.cbz`)], { ناروتو: 8, بليتش: 6 }],
+    ['two works in a folder called after neither', 'From Sami', [...loose, ...naruto, ...bleach], { Naruto: 8, Bleach: 6 }]
+  ])('take none of them for a version of theirs: %s', async (_what, folder, files, works) => {
+    const found = await offered(lay(folder, files))
+    expect(Object.fromEntries(Object.entries(found).filter(([name]) => name in works).map(([name, chapters]) => [name, chapters.length]))).toEqual(works)
+    // The loose ones are a work too, without anybody's chapters as extra versions.
+    expect(Object.entries(found).filter(([name]) => !(name in works)).map(([, chapters]) => chapters)).toEqual([same(5)])
+  })
+  it('in the folder of a work the same chapters by two groups or in two languages are versions still', async () => {
+    const [first] = Object.values(await offered(lay('One Piece', [...loose, ...three('TCB Scans'), ...three('Opscans')])))
+    expect(first.slice(0, 2)).toEqual(['Chapter 1 +Opscans+TCB Scans', 'Chapter 2 +Opscans+TCB Scans'])
+    expect(await offered(lay('One Piece', [...loose.slice(0, 3), ...three('Old PC')]))).toEqual({ 'One Piece': ['Chapter 1 +Old PC', 'Chapter 2 +Old PC', 'Chapter 3 +Old PC'] })
+    // Whatever they are called: several folders with the very same chapters as the work.
+    expect(await offered(lay('One Piece', [...loose, ...loose.map((name) => `Old PC/${name}`), ...loose.map((name) => `Kodansha/${name}`)]))).toEqual({ 'One Piece': same(5).map((name) => `${name} +Kodansha+Old PC`) })
+  })
+  const same = (count: number): string[] => range(1, count).map((n) => `Chapter ${n}`)
+})
+
 describe('a short folder beside a long series', () => {
   it('is an edition when it is called like one, and a story of its own when not', async () => {
     const long = range(1, 60).map((n) => `Chapter ${n}.cbz`)
@@ -173,6 +236,7 @@ describe('one series sorted in folders stays one series', () => {
     ['new chapters at the top, old ones in a folder', 'Berserk', ['Chapter 4.cbz', 'Chapter 5.cbz', ...three('Old')], same(5)],
     ['a folder that is only called "Chapters"', 'Berserk', ['Extra.cbz', ...three('Chapters')], [...same(3), 'Extra']],
     ['extras', 'Berserk', ['Chapter 1.cbz', 'Extras/Extra 1.cbz', 'Extras/Art.cbz'], ['Chapter 1', 'Art', 'Extra 1']],
+    ['specials as Kavita wants them', 'Vinland Saga', ['Vinland Saga v01.cbz', 'Vinland Saga v02.cbz', 'Specials/Vinland Saga SP01.cbz', 'Specials/Vinland Saga SP02.cbz'], ['Volume 1', 'Volume 2', 'Vinland Saga SP01', 'Vinland Saga SP02']],
     ['a colour edition', 'Berserk', [...range(1, 3).map((n) => `Chapter ${n}.cbz`), ...three('Color')], ['Chapter 1 +Color', 'Chapter 2 +Color', 'Chapter 3 +Color']],
     ['two more languages', 'Berserk', [...range(1, 2).map((n) => `Chapter ${n}.cbz`), 'AR/1.cbz', 'AR/2.cbz', 'JP/1.cbz', 'JP/2.cbz'], ['Chapter 1 +AR+JP', 'Chapter 2 +AR+JP']],
     ['an edition of volumes', 'Berserk', ['Berserk v01.cbz', 'Berserk v02.cbz', 'Color/Berserk v01.cbz', 'Color/Berserk v02.cbz'], ['Volume 1 +Color', 'Volume 2 +Color']],

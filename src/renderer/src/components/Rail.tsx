@@ -9,6 +9,8 @@ import { UpscaleItem } from './UpscaleJobs'
 
 interface RailProps {
   section: 'library' | 'sources' | 'calendar' | 'settings'
+  /** A reader lies over it: nobody sees it, so Tab must not lead there. */
+  covered: boolean
   onLogo(): void
   onLibrary(): void
   onBrowse(): void
@@ -17,12 +19,12 @@ interface RailProps {
 }
 
 /** The app's side rail: sections at the top, running work and settings at the foot. */
-export function Rail({ section, onLogo, onLibrary, onBrowse, onCalendar, onSettings }: RailProps) {
+export function Rail({ section, covered, onLogo, onLibrary, onBrowse, onCalendar, onSettings }: RailProps) {
   const { library } = useLibrary()
   // Not worked out anew for every page that is turned.
   const waiting = useMemo(() => waitingNews(currentNews(library), Date.now()), [library.news, library.followed, library.series]) // eslint-disable-line react-hooks/exhaustive-deps
   return (
-    <header className="rail">
+    <header className="rail" inert={covered}>
       <button type="button" className="rail-logo" id="home" aria-label="Manga Shelf, go to the library" onClick={onLogo}>
         <Icon name="books" />
       </button>

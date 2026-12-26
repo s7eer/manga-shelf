@@ -119,6 +119,43 @@ describe('the page in a chapter that is cut otherwise', () => {
   })
 })
 
+describe('the other place somebody has read at', () => {
+  const beside = (chapterKey: string, page: number, more: { share?: number } = {}) => ({ chapterKey, page, variant: null, ...more })
+
+  it('goes along like the first one: into the right page, and into the right piece of a chapter', () => {
+    const before = library([pages(work(range(1, 30)), 60)], { progress: { road: at('3', 31, { share: 0, glance: true, other: beside('21', 31, { share: 0 }) }) } })
+    const same = go(before, there(range(1, 30)), { pages: { [urlOf('new', 3)]: 6, [urlOf('new', 21)]: 6 } })
+    expect(same.progress.road).toEqual(at('3', 4, { share: 0, glance: true, other: beside('21', 4, { share: 0 }) }))
+    const cut = go(before, there([...range(1, 20), 21.1, 21.2, ...range(22, 30)]), { pages: { [urlOf('new', 21.2)]: 30 } })
+    expect(cut.progress.road.other).toEqual(beside('21.2', 1, { share: 0 }))
+  })
+  it('waits with its chapter where the other site does not have it', () => {
+    const after = go(library([work(range(1, 20))], { progress: { road: at('3', 2, { other: beside('19', 5) }) } }), there(range(1, 15)))
+    expect(only(after).away?.map((chapter) => chapter.key)).toEqual(['19'])
+    expect(after.progress.road.other).toEqual(beside('19', 5))
+  })
+  it('is kept when two works become one: what lies furthest on is where somebody really is', () => {
+    const twin: Series = { ...work([]), id: 'twin', chapters: webChapters(listed('new', range(1, 50))), web: { sourceId: 'custom:new.test', url: NEW, thumbnail: null, shelved: true, checkedAt: 6 } }
+    const both = (road: Progress, other: Progress): Progress => go(library([work(range(1, 50)), twin], { progress: { road, twin: other } }), there(range(1, 50))).progress.road
+    expect(both(at('5', 2, { other: beside('44', 6) }), at('20', 3, { updatedAt: 1000 }))).toEqual(at('20', 3, { updatedAt: 1000, other: beside('44', 6) }))
+    expect(both(at('5', 2), at('20', 3, { other: beside('41', 1) }))).toEqual(at('20', 3, { other: beside('41', 1) }))
+    // One that lies behind belongs to its own place, and a chapter that was only opened gives way.
+    expect(both(at('30', 2, { other: beside('7', 6) }), at('20', 3))).toEqual(at('30', 2, { other: beside('7', 6) }))
+    expect(both(at('5', 2), at('40', 1, { glance: true }))).toEqual(at('5', 2))
+  })
+  it('is where it was once the move is taken back', () => {
+    const before = library([pages(work(range(1, 30)), 60)], { progress: { road: at('3', 31, { other: beside('21', 31) }) } })
+    const move: WorkMove = { from: OLD, to: there(range(1, 40)), pages: { [urlOf('new', 21)]: 6, [urlOf('new', 3)]: 6 } }
+    const after = movedLibrary(before, move, NOW)
+    expect(takeBackMove(after, before, after, move)).toEqual(before)
+    const since = (place: Progress): Progress => takeBackMove({ ...after, progress: { road: place } }, before, after, move).progress.road
+    expect(since(at('4', 1, { other: after.progress.road.other }))).toEqual(at('4', 1, { other: beside('21', 31) }))
+    expect(since(at('4', 1, { other: beside('9', 2) }))).toEqual(at('4', 1, { other: beside('9', 2) }))
+    // One in a chapter that only the other site has leads nowhere here.
+    expect(since(at('4', 1, { other: beside('38', 2) }))).toEqual(at('4', 1))
+  })
+})
+
 describe('what the other site does not have', () => {
   const before = library([work([...range(1, 10), 10.5, ...range(11, 20)])], { progress: { road: at('10.5', 3) }, read: { road: [...range(1, 10).map(String), '10.5', '12'] }, bookmarks: { road: [mark('b', '10.5', 2)] } })
   const after = go(before, there([...range(1, 11), ...range(13, 15)]))

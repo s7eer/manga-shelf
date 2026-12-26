@@ -5,7 +5,7 @@ import { createServer } from 'node:http'
 import { deflateSync, crc32 } from 'node:zlib'
 import { readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { launchApp, ROOT, shot, goHome } from './harness.mjs'
+import { chooseSite, goHome, launchApp, openAddSite, openSiteWork, ROOT, shot } from './harness.mjs'
 
 const ok = (value, label) => { console.log(`${value ? 'PASS' : 'FAIL'}  ${label}`); if (!value) process.exitCode = 1 }
 const USER_DATA = resolve(ROOT, '.tmp/web-library-userdata')
@@ -39,21 +39,21 @@ const pageShown = (number) => page.waitForFunction((wanted) => (document.querySe
 const openWork = async (name) => {
   await goHome(page)
   await page.click('[data-testid=topbar-browse]')
-  await page.locator('[data-testid=source-tab]:has-text("My Site")').click()
-  await page.locator(`.work:has-text("${name}")`).click()
+  await chooseSite(page, 'My Site')
+  await openSiteWork(page, name)
   await page.locator('.source-chapter-open').first().waitFor()
 }
 
 let { app, page } = await launchApp({ userData: USER_DATA, fresh: true, env })
 page.on('pageerror', (error) => errors.push(error.message))
 await page.click('[data-testid=topbar-browse]')
-await page.click('[data-testid=add-site]')
+await openAddSite(page)
 await page.fill('[data-testid=site-address]', 'fake-site.com')
 await page.click('[data-testid=site-check]')
 await page.waitForSelector('[data-testid=site-ready]', { timeout: 30000 })
 await page.fill('[data-testid=site-name]', 'My Site')
 await page.click('[data-testid=site-accept]')
-await page.locator('.work').first().waitFor()
+await page.locator('[data-testid=lean-work]').first().waitFor()
 
 // 1) Reading is enough: the work and the place in it are kept, off the shelf.
 await openWork('Silver Alpha')
@@ -91,7 +91,13 @@ ok(await page.locator('.book').count() === 3, `its ${chapters} chapters stand as
 ok(/Volume 2/.test(await page.textContent('#detail-title')), 'the shelf opens where reading stopped')
 await page.waitForFunction(() => document.querySelector('.book.is-chosen .cover-art')?.naturalWidth === 200, null, { timeout: 10000 })
 ok(true, 'the site’s cover is shown')
-ok(await page.locator('.chapter-upscale').count() === 0, 'nothing offers to upscale files that do not exist')
+// A menu closes when the page under it moves, and Escape would leave the page then: it is moved before.
+await page.locator('.chapter-more').first().scrollIntoViewIfNeeded()
+await page.waitForTimeout(300)
+await page.locator('.chapter-more').first().click()
+await page.waitForSelector('[data-testid=pop-menu]')
+ok(await page.locator('[data-testid=pop-menu] button', { hasText: 'Upscale' }).count() === 0, 'nothing offers to upscale files that do not exist')
+await page.keyboard.press('Escape')
 await shot(page, 'web-library-series')
 await page.click('[data-chapter="13"]')
 await pageShown(1)
@@ -113,7 +119,8 @@ ok(await onHome('Silver Bravo') === 0, 'a work that was only read can be removed
 const told = page.locator('[data-testid=notice]:has-text("Silver Bravo")')
 ok(/“Silver Bravo” is off Home/.test(await told.textContent()), `and that is said: ${await told.textContent()}`)
 await shot(page, 'web-library-off-home')
-await page.click('[data-testid=notice-action]:has-text("Undo")')
+// The work on the shelf was looked up meanwhile, and its notice has an "Undo" of its own.
+await told.locator('[data-testid=notice-action]:has-text("Undo")').click()
 await page.waitForSelector('.recent-entry:has-text("Silver Bravo")')
 ok(true, 'Undo puts it back')
 await takeOff()
@@ -122,8 +129,8 @@ ok(library.series.length === 2 && JSON.stringify(placeOf(library, 'Silver Bravo'
 const onShelf = library.series.filter((series) => series.web.shelved)
 ok(onShelf.length === 1 && onShelf[0].title === 'Silver Alpha' && onShelf[0].chapters.length === chapters, 'the library file has the work on the shelf, its site and its chapters')
 await page.click('[data-testid=topbar-browse]')
-await page.waitForSelector('[data-testid=site-reading], .work')
-ok(!(await page.locator('[data-testid=site-reading] .row').allTextContents()).some((words) => /Silver Bravo/.test(words)), 'the list of what is read on sites leaves it out too')
+await page.locator('[data-testid=lean-work]').first().waitFor()
+ok(!(await page.locator('[data-testid=since-row] .lean[data-focus-key^="own "]').allTextContents()).some((words) => /Silver Bravo/.test(words)), 'the row of what is read on sites leaves it out too')
 await app.close()
 
 // 3) After a restart it is all there, and a new chapter on the site is marked.

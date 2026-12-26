@@ -58,7 +58,7 @@ export function ReaderTools(props: ReaderToolsProps) {
       )}
       <Option label={asStrip ? 'Width of the strip' : 'Zoom'}>
         <button type="button" aria-label={asStrip ? 'Narrower' : 'Zoom out'} onClick={() => props.onZoom(1 / 1.1)}>&#8722;</button>
-        <button type="button" className="zoom-value" aria-label={asStrip ? 'Back to 800 pixels' : 'Reset zoom'} onClick={props.onZoomReset}>{asStrip ? `${stripWidth} px` : `${Math.round(zoom * 100)}%`}</button>
+        <button type="button" className="zoom-value" aria-label={asStrip ? 'Back to 800 pixels' : 'Reset zoom'} onClick={props.onZoomReset}>{asStrip ? `${Math.round(stripWidth)} px` : `${Math.round(zoom * 100)}%`}</button>
         <button type="button" aria-label={asStrip ? 'Wider' : 'Zoom in'} onClick={() => props.onZoom(1.1)}>+</button>
       </Option>
       {!asStrip && (

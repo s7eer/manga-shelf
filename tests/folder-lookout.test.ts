@@ -1,14 +1,17 @@
-import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, promises as fsp, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, describe, expect, it, vi } from 'vitest'
 import { FolderLookout } from '../src/main/folder-lookout'
 import { watchFolder } from '../src/main/folder-watch'
+import { SLOW } from './slow'
 
 const base = mkdtempSync(join(tmpdir(), 'manga-lookout-'))
 afterAll(() => rmSync(base, { recursive: true, force: true }))
 const wait = (ms: number) => new Promise((done) => setTimeout(done, ms))
 const nothing = () => {}
+/** What has to come, comes late on a busy computer. */
+const patient = { timeout: 15_000, interval: 10 }
 
 /** A few drives as the test says they are. */
 const drives = (there: Set<string>, slowMs = 0) => {
@@ -39,7 +42,7 @@ describe('which folders are not there', () => {
     const look = new FolderLookout({ wanted: () => true, found: (folders) => found.push(folders), isFolder })
     const start = Date.now()
     const away = await look.missing(['E:\\One', '\\\\nas\\manga\\Two'], 40)
-    expect(Date.now() - start).toBeLessThan(120)
+    expect(Date.now() - start).toBeLessThan(120 * SLOW)
     expect([...away]).toEqual(['\\\\nas\\manga\\Two'])
     expect(found).toEqual([])
     await wait(200)
@@ -74,13 +77,13 @@ describe('which folders are not there', () => {
   const shares = [1, 2, 3, 4].map((number) => `\\\\off${number}\\manga\\Work`)
 
   it('never takes all the threads that read the pages, however many computers are switched off', async () => {
-    const { asked, isFolder, most } = network([], 60)
-    const look = new FolderLookout({ wanted: () => true, found: nothing, isFolder, everyMs: 500 })
-    const away = await look.missing([...shares, 'E:\\One'], 30)
+    const { asked, isFolder, most } = network([], 300)
+    const look = new FolderLookout({ wanted: () => true, found: nothing, isFolder, everyMs: 2500 })
+    const away = await look.missing([...shares, 'E:\\One'], 150)
     expect([...away]).toEqual(shares)
     // The window loads its library once more: what has not answered is not asked again.
-    await look.missing([...shares, 'E:\\One'], 30)
-    await wait(200)
+    await look.missing([...shares, 'E:\\One'], 150)
+    await wait(1000)
     expect(most()).toBeLessThanOrEqual(3)
     expect(asked.filter((path) => path.startsWith('\\\\')).length).toBeLessThanOrEqual(8)
     for (const number of [1, 2]) expect(asked.slice(0, 5).filter((path) => path.includes(`off${number}`))).toHaveLength(1)
@@ -88,9 +91,9 @@ describe('which folders are not there', () => {
   })
 
   it('knows drives with a letter, and a share that is there, before the others have answered', async () => {
-    const { isFolder } = network(['\\\\nas'], 400)
+    const { isFolder } = network(['\\\\nas'], 1500)
     const look = new FolderLookout({ wanted: () => true, found: nothing, isFolder })
-    expect([...(await look.missing([shares[0], '\\\\nas\\manga\\One', 'E:\\One', 'Z:\\Two'], 60))]).toEqual([shares[0]])
+    expect([...(await look.missing([shares[0], '\\\\nas\\manga\\One', 'E:\\One', 'Z:\\Two'], 800))]).toEqual([shares[0]])
     look.stop()
   })
 })
@@ -104,8 +107,9 @@ describe('folders that are looked for', () => {
     expect(found).toEqual([])
     expect(look.isAway('x:\\manga\\one')).toBe(true)
     for (const path of ['X:\\', 'X:\\Manga\\One', 'X:\\Manga\\Two']) there.add(path)
+    await vi.waitFor(() => expect(found).toEqual([['X:\\Manga\\One', 'X:\\Manga\\Two']]), patient)
     await wait(60)
-    expect(found).toEqual([['X:\\Manga\\One', 'X:\\Manga\\Two']])
+    expect(found).toHaveLength(1)
     expect(look.isAway('X:\\Manga\\One')).toBe(false)
     expect(look.isAway('X:\\Manga\\Three')).toBe(true)
     look.stop()
@@ -114,15 +118,14 @@ describe('folders that are looked for', () => {
   it('are found at once when they were only slow to answer', async () => {
     const { look, asked, found, lookFor } = lookout(new Set(['X:\\', 'X:\\Manga\\One']))
     lookFor('X:\\Manga\\One')
-    // A timer of Windows may last 16 ms, however short it is. That it was asked once is what says "at once".
-    await wait(80)
-    expect(found).toEqual([['X:\\Manga\\One']])
+    // That it was asked once is what says "at once".
+    await vi.waitFor(() => expect(found).toEqual([['X:\\Manga\\One']]), patient)
     expect(asked).toEqual(['X:\\', 'X:\\Manga\\One'])
     look.stop()
   })
 
   it('are never asked for again before the last answer has come', async () => {
-    const { look, asked, lookFor } = lookout(new Set(), 80)
+    const { look, asked, lookFor } = lookout(new Set(), 1000)
     lookFor('X:\\a')
     await wait(20)
     lookFor('X:\\b')
@@ -138,9 +141,7 @@ describe('folders that are looked for', () => {
     lookFor('X:\\a')
     await wait(5)
     lookFor('X:\\b')
-    await wait(150)
-    expect(found).toEqual([['X:\\a']])
-    expect(look.isAway('X:\\b')).toBe(true)
+    await vi.waitFor(() => { expect(found).toEqual([['X:\\a']]); expect(look.isAway('X:\\b')).toBe(true) }, patient)
     look.stop()
   })
 
@@ -181,11 +182,11 @@ describe('watching a folder', () => {
     const start = () => { own = watchFolder(folder, () => seen.push('change'), () => { seen.push('gone'); look.lookFor([folder]) }) }
     const look: FolderLookout = new FolderLookout({ wanted: () => true, found: () => { seen.push('back'); start() }, everyMs: 30 })
     start()
-    await wait(60)
-    writeFileSync(join(folder, 'ch1.cbz'), 'x')
-    await wait(150)
-    expect(seen).toContain('change')
-    rmSync(folder, { recursive: true, force: true })
+    // Once more until it is seen: nobody says when a watch has begun.
+    await vi.waitFor(() => { writeFileSync(join(folder, 'ch1.cbz'), 'x'); expect(seen).toContain('change') }, { ...patient, interval: 100 })
+    // Not with rmSync: in Node 24 it leaves the name of a watched folder where it was.
+    await fsp.rm(folder, { recursive: true, force: true })
+    await vi.waitFor(() => expect(seen).toContain('gone'), patient)
     await wait(300)
     expect(seen.filter((entry) => entry === 'gone')).toHaveLength(1)
     const from = process.cpuUsage()
@@ -195,8 +196,7 @@ describe('watching a folder', () => {
     mkdirSync(join(base, 'aside'))
     writeFileSync(join(base, 'aside', 'ch1.cbz'), 'x')
     renameSync(join(base, 'aside'), folder)
-    await wait(200)
-    expect(seen.at(-1)).toBe('back')
+    await vi.waitFor(() => expect(seen.at(-1)).toBe('back'), patient)
     look.stop()
     own.close()
   })

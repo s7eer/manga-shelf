@@ -36,6 +36,11 @@ describe('a second copy of a chapter', () => {
   it('stays an edition of it when the folder is read again', () => {
     expect(files(['Chapter 1.cbz', '[Group B] Chapter 1.cbz', 'Chapter 2.cbz'])).toEqual(['Chapter 1.cbz', 'Chapter 2.cbz'])
   })
+  it('is the chapter when the work is read from its folder now, also under the very same name', () => {
+    const more = 'E:\\More\\Work'
+    const before = [1, 2].map((n) => chapter(String(n), `Chapter ${n}.cbz`, { variants: [{ name: 'copy', file: `Chapter ${n}.cbz`, kind: 'zip', absolutePath: `${more}\\Chapter ${n}.cbz` }] }))
+    expect(withoutEditions(before, parseChapterFiles(['Chapter 1.cbz', 'Chapter 2.cbz']), more).map((item) => item.file)).toEqual(['Chapter 1.cbz', 'Chapter 2.cbz'])
+  })
   it('is the chapter once the first one is gone', () => {
     expect(files(['[Group B] Chapter 1.cbz', 'Chapter 2.cbz'])).toEqual(['[Group B] Chapter 1.cbz', 'Chapter 2.cbz'])
   })
@@ -186,6 +191,18 @@ describe('the books of a novel', () => {
     // The same file with other chapters in it: none of the old ones is left beside them.
     const other = book(3, 2, 1, elsewhere).map((item) => ({ ...item, key: `${item.key}x`, file: `${item.file}x` }))
     expect(row(joinBooks('D:\\New', book(3, 3, 1, elsewhere), other))).toBe('1=v3-c1x 2=v3-c2x')
+  })
+
+  it('that were moved are the same books: in their place in the row, with their covers', () => {
+    const series = novel([...book(1), ...book(2, 3, 4)], { volumeMap: [3, 3], customCovers: { 1: 'my own picture.png', 2: 'two.png' } })
+    const gone = new Set(['f:\\books\\overlord v01.epub'])
+    const { scan, added, replaced } = withMoreChapters(series, found(book(1), { 1: 'one.png' }, 'D:\\New'), gone)
+    expect([added, replaced, row(scan.chapters)]).toEqual([0, 3, '1=v1-c1 2=v1-c2 3=v1-c3 4=v2-c1 5=v2-c2 6=v2-c3'])
+    expect(scan.chapters.map((item) => item.absolutePath ?? 'own')).toEqual([...Array(3).fill('D:\\New\\Overlord v01.epub'), ...Array(3).fill('own')])
+    expect(row(keepChapterKeys(series.chapters, scan.chapters, series.rootPath))).toBe(row(scan.chapters))
+    expect(volumesOfBooks(series, scan.chapters as Chapter[], scan)).toEqual({ volumeMap: [3, 3], customCovers: { 1: 'my own picture.png', 2: 'two.png' } })
+    // While it is still there, the same book in another folder is still one book, and not read twice.
+    expect(withMoreChapters(series, found(book(1), {}, 'D:\\New')).scan.chapters).toHaveLength(6)
   })
 
   it('leave a split alone that the reader typed', () => {

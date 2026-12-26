@@ -37,7 +37,9 @@ function shortcutGroups(rtl: boolean, bookmarks: boolean, downwards: boolean): G
       items: [
         ...pages,
         { keys: ['N', 'P'], label: 'Next / previous chapter' },
-        { keys: ['C'], label: 'List of chapters' }
+        { keys: ['G'], label: downwards ? 'The whole chapter, small' : 'All pages, small' },
+        { keys: ['C'], label: 'List of chapters' },
+        { keys: ['Backspace'], label: 'Back to where you were reading' }
       ]
     },
     {

@@ -249,3 +249,14 @@ export function normalizeAliases(raw: unknown): string[] {
   }
   return aliases
 }
+
+/** Other names as they stand in one field, with commas between them. One that has a comma itself, "No Game, No Life", stays whole while nobody changes it. */
+export function typedAliases(text: string, before: readonly string[] = []): string[] {
+  const names = text.split(',').map((name) => name.trim())
+  for (const name of before) {
+    const parts = name.split(',').map((part) => part.trim())
+    const at = parts.length < 2 ? -1 : names.findIndex((_, index) => parts.every((part, offset) => names[index + offset] === part))
+    if (at >= 0) names.splice(at, parts.length, name)
+  }
+  return normalizeAliases(names)
+}

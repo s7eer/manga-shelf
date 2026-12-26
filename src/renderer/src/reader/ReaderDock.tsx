@@ -1,8 +1,10 @@
-import type { ReactNode } from 'react'
+import type { MouseEvent, ReactNode } from 'react'
 import type { ReaderMode, UpscalerStatus } from '../../../shared/types'
 import { Icon, type IconName } from '../components/icons'
 import { EnhanceStatusChip } from '../components/EnhanceStatusChip'
+import type { PagesButton } from './useChapterPages'
 import type { EnhanceChip } from './useEnhance'
+import { isSecondClick } from './useReaderChrome'
 import { TranslateNote } from '../translate/TranslateNote'
 import type { TranslationControls } from '../translate/useTranslation'
 
@@ -22,6 +24,8 @@ interface Props {
   counter: ReactNode
   /** The counter changes all the time in a strip: a screen reader is not told each time. */
   counting?: boolean
+  /** A press on the counter shows all pages. Not while the chapter is on its way, or did not open. */
+  pages: PagesButton | null
   scrubber: ReactNode
   chip: EnhanceChip | null
   enhanceOn: boolean
@@ -36,7 +40,7 @@ interface Props {
   children: ReactNode
 }
 
-/** The bar floating over the foot of the page: turn, layout, place in the chapter, Enhance, page view. */
+/** The bar floating over the foot of the page: turn, layout, place in the chapter with all its pages behind it, Enhance, page view. */
 export function ReaderDock(props: Props) {
   const { rtl, translation } = props
   const downwards = props.mode === 'vertical'
@@ -46,13 +50,15 @@ export function ReaderDock(props: Props) {
     : enhanceReady
       ? 'Make pages sharper'
       : props.enhanceStatus.reason ?? 'Enhance needs a Vulkan graphics card.'
+  /** A strip goes on by a step for each click. */
+  const turn = (delta: 1 | -1) => (event: MouseEvent) => { if (downwards || !isSecondClick(event)) props.onTurn(delta) }
   const next = (
-    <button type="button" className="dock-button" id="next" title={downwards ? 'Scroll down' : 'Next page'} disabled={!props.canNext} onClick={() => props.onTurn(1)}>
+    <button type="button" className="dock-button" id="next" title={downwards ? 'Scroll down' : 'Next page'} disabled={!props.canNext} onClick={turn(1)}>
       {rtl && <span aria-hidden="true">{downwards ? '↓' : '←'}</span>}<span className="dock-word"> Next </span>{!rtl && <span aria-hidden="true">{downwards ? '↓' : '→'}</span>}
     </button>
   )
   const previous = (
-    <button type="button" className="dock-button" id="previous" title={downwards ? 'Scroll up' : 'Previous page'} disabled={!props.canPrev} onClick={() => props.onTurn(-1)}>
+    <button type="button" className="dock-button" id="previous" title={downwards ? 'Scroll up' : 'Previous page'} disabled={!props.canPrev} onClick={turn(-1)}>
       {!rtl && <span aria-hidden="true">{downwards ? '↑' : '←'}</span>}<span className="dock-word"> Previous </span>{rtl && <span aria-hidden="true">{downwards ? '↑' : '→'}</span>}
     </button>
   )
@@ -68,7 +74,13 @@ export function ReaderDock(props: Props) {
       </div>
       <div className="reader-center">
         {props.scrubber}
-        <p className="reader-counter" id="counter" aria-live={props.counting ? 'off' : 'polite'}>{props.counter}</p>
+        <p className="reader-counter" id="counter" aria-live={props.counting ? 'off' : 'polite'}>
+          {props.pages
+            ? <button type="button" className="counter-button" id="reader-pages" title={`${props.pages.name} (G)`} aria-haspopup="dialog" aria-controls="reader-all-pages" aria-expanded={props.pages.open} onClick={props.pages.onToggle}>
+              <Icon name="pages" size={16} /><span data-longest={props.pages.longest}>{props.counter}</span>
+            </button>
+            : props.counter}
+        </p>
         {props.chip && <EnhanceStatusChip chip={props.chip} />}
       </div>
       <button type="button" className="dock-button enhance-toggle" id={props.enhanceId ?? 'enhance-toggle'} aria-pressed={props.enhanceOn && enhanceReady}

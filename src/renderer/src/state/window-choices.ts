@@ -7,15 +7,17 @@ import { chosenIn } from '../../../shared/chosen'
 import { readNovelPrefs } from '../novel/prefs'
 
 /** For a backup. A name with a dot at its end stands for all that begin with it. */
-export const KEPT_CHOICES: readonly string[] = ['manga-shelf.novel', 'manga-shelf:library', 'manga-shelf.web-work.', 'manga-shelf:volume-checks']
+export const KEPT_CHOICES: readonly string[] = ['manga-shelf.novel', 'manga-shelf:library', 'manga-shelf:sites-choice', 'manga-shelf.web-work.', 'manga-shelf:volume-checks', 'manga-shelf:translate-anyway']
 /** Looked at or loaded again by itself. */
-export const PASSING_NOTES: readonly string[] = ['manga-shelf:key-art', 'manga-shelf:site-art', 'manga-shelf.work-pages', 'manga-shelf.gone-pages']
+export const PASSING_NOTES: readonly string[] = ['manga-shelf:key-art', 'manga-shelf:site-art', 'manga-shelf:pictures', 'manga-shelf:sites-visit', 'manga-shelf.work-pages', 'manga-shelf.gone-pages', 'manga-shelf:lookups-waiting']
 
 /** Several things under one name, and how they are before anybody chose: of these only what was chosen here stays. Without a usual one all of it does. */
 const TOGETHER: Record<string, object> = {
   'manga-shelf.novel': readNovelPrefs(null), 'manga-shelf:library': { kind: null, sort: 'read' },
   // By work.
-  'manga-shelf:volume-checks': {}
+  'manga-shelf:volume-checks': {},
+  // Names of works.
+  'manga-shelf:translate-anyway': []
 }
 
 const isKept = (key: string): boolean => KEPT_CHOICES.some((name) => (name.endsWith('.') ? key.startsWith(name) : key === name))
@@ -35,6 +37,7 @@ export function takeChoices(choices: WindowChoices): void {
     try {
       const own = localStorage.getItem(key)
       if (own === null) localStorage.setItem(key, value)
+      else if (Array.isArray(TOGETHER[key])) localStorage.setItem(key, JSON.stringify([...new Set([...JSON.parse(own) as unknown[], ...JSON.parse(value) as unknown[]])]))
       else if (TOGETHER[key]) localStorage.setItem(key, JSON.stringify({ ...JSON.parse(value) as object, ...chosenIn(JSON.parse(own) as object, TOGETHER[key]) }))
     } catch { /* The usual choice, as at the first start. */ }
   }

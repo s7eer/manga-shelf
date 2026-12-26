@@ -70,6 +70,8 @@
   font: 500 var(--t-small)/1 var(--font);
 }
 
+#anilist-picker-dialog .field { margin-top: var(--s3); }
+
 .anilist-candidates {
   list-style: none;
   padding: 0;

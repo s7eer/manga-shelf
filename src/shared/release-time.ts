@@ -11,21 +11,24 @@ const DAY = 24 * HOUR
 
 /** Units with their singular, dual and plural in Arabic: "ساعة", "ساعتين", "ساعات". */
 const UNITS: [RegExp, number][] = [
-  [/^(?:seconds?|secs?|s|ثانية|ثانيتين|ثوان[يٍ]?|ثواني)$/, 1000],
-  [/^(?:minutes?|mins?|m|دقيقة|دقيقتين|دقائق)$/, MINUTE],
-  [/^(?:hours?|hrs?|h|ساعة|ساعتين|ساعات)$/, HOUR],
-  [/^(?:days?|d|يوم|يوما|يومين|أيام|ايام)$/, DAY],
-  [/^(?:weeks?|w|أسبوع|اسبوع|أسبوعين|اسبوعين|أسابيع|اسابيع)$/, 7 * DAY],
-  [/^(?:months?|mo|شهر|شهرا|شهرين|أشهر|اشهر|شهور)$/, 30 * DAY],
-  [/^(?:years?|yrs?|y|سنة|سنتين|سنوات|سنين|عام|عامين|أعوام|اعوام)$/, 365 * DAY]
+  [/^(?:seconds?|secs?|s|ثانية|ثانيت[يا]ن|ثوان[يٍ]?|ثواني)$/, 1000],
+  [/^(?:minutes?|mins?|m|دقيقة|دقيقت[يا]ن|دقائق)$/, MINUTE],
+  [/^(?:hours?|hrs?|h|ساعة|ساعت[يا]ن|ساعات)$/, HOUR],
+  [/^(?:days?|d|يوم|يوما|يوم[يا]ن|أيام|ايام)$/, DAY],
+  [/^(?:weeks?|w|أسبوع|اسبوع|[أا]سبوع[يا]ن|أسابيع|اسابيع)$/, 7 * DAY],
+  [/^(?:months?|mo|شهر|شهرا|شهر[يا]ن|أشهر|اشهر|شهور)$/, 30 * DAY],
+  [/^(?:years?|yrs?|y|سنة|سنت[يا]ن|سنوات|سنين|عام|عام[يا]ن|أعوام|اعوام)$/, 365 * DAY]
 ]
-const DUAL = /ين$/
+/** "يومين" and "يومان" are two. "ثوان" are several. */
+const DUAL = /ين$|[^و]ان$/
 const MONTHS: [RegExp, number][] = [
   [/^(?:jan|يناير|كانون الثاني)/, 0], [/^(?:feb|فبراير|شباط)/, 1], [/^(?:mar|مارس|آذار)/, 2], [/^(?:apr|أبريل|ابريل|إبريل|نيسان)/, 3],
   [/^(?:may|مايو|أيار)/, 4], [/^(?:jun|يونيو|حزيران)/, 5], [/^(?:jul|يوليو|تموز)/, 6], [/^(?:aug|أغسطس|اغسطس|آب)/, 7],
   [/^(?:sep|سبتمبر|أيلول)/, 8], [/^(?:oct|أكتوبر|اكتوبر|تشرين الأول)/, 9], [/^(?:nov|نوفمبر|تشرين الثاني)/, 10], [/^(?:dec|ديسمبر|كانون الأول)/, 11]
 ]
 const monthOf = (word: string): number => MONTHS.find(([name]) => name.test(word))?.[1] ?? -1
+/** Alone with a day it has to be the whole word: "Mars 3" is a name. */
+const WHOLE_MONTH = /^(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?|يناير|فبراير|مارس|[أاإ]بريل|مايو|يونيو|يوليو|[أا]غسطس|سبتمبر|[أا]كتوبر|نوفمبر|ديسمبر)$/
 
 /** The time words name, and how much later it can have been. */
 interface Said {
@@ -51,7 +54,8 @@ function readTime(text: string | null | undefined, now: number): Said | null {
   }
   const iso = /^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/.exec(words)
   if (iso) return dayAt(Number(iso[1]), Number(iso[2]) - 1, Number(iso[3]))
-  const ago = /(?:منذ|قبل)\s+(?:(\d+)\s*)?([\p{L}]+)/u.exec(words) ?? /(?:(\d+)|\ban?|\ba few)\s*([a-z]+)\s+ago\b/.exec(words)
+  // "33 دقيقة": some lists leave the "ago" out.
+  const ago = /(?:منذ|قبل)\s+(?:(\d+)\s*)?([\p{L}]+)/u.exec(words) ?? /(?:(\d+)|\ban?|\ba few)\s*([a-z]+)\s+ago\b/.exec(words) ?? /^(\d+)\s+(\p{L}{2,})$/u.exec(words)
   if (ago) {
     const unit = UNITS.find(([name]) => name.test(ago[2]))
     // Sites round: "2 days" is anything from a day and a half.
@@ -64,6 +68,14 @@ function readTime(text: string | null | undefined, now: number): Said | null {
   if (named && monthOf(named[2]) >= 0) return dayAt(Number(named[3]), monthOf(named[2]), Number(named[1]))
   const american = /([\p{L}]+)\.?\s+(\d{1,2})\s+(\d{4})/u.exec(words)
   if (american && monthOf(american[1]) >= 0) return dayAt(Number(american[3]), monthOf(american[1]), Number(american[2]))
+  // "Dec 25": the last one there was.
+  const short = /^(?:(\p{L}+)\.?\s+(\d{1,2})|(\d{1,2})\s+(\p{L}+))$/u.exec(words)
+  const month = short?.[1] ?? short?.[4] ?? ''
+  if (short && WHOLE_MONTH.test(month)) {
+    const year = new Date(now).getFullYear()
+    const said = dayAt(year, monthOf(month), Number(short[2] ?? short[3]))
+    return said && said.time > now + DAY ? dayAt(year - 1, monthOf(month), Number(short[2] ?? short[3])) : said
+  }
   // 18/12/2026: the day comes first, as Arabic sites write it, unless that cannot be.
   const plain = /^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})/.exec(words)
   if (plain) {
@@ -72,6 +84,10 @@ function readTime(text: string | null | undefined, now: number): Said | null {
   }
   return null
 }
+
+/** "2026-12-25 20:26:56" is a moment by the site's own clock. `zone` says how that clock stands ("+03:00"); without it the words stay as open as they are. */
+export const bySiteClock = (text: string, zone = ''): string =>
+  text.trim().replace(/^(\d{4}-\d{2}-\d{2})\s+(\d{2}:\d{2}(?::\d{2})?)$/, `$1T$2${zone}`)
 
 /** The best guess. A time that lies ahead (another time zone, a clock that is off) counts as now. */
 export function releaseTime(text: string | null | undefined, now = Date.now()): number | null {

@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { keyName } from './key-name'
 
-/** Space held down goes on step by step, not as fast as the keyboard repeats it. */
+/** Space or an arrow held down goes on step by step, not as fast as the keyboard repeats it. */
 const STEP_AGAIN_MS = 320
 
 /** What the reader's keyboard shortcuts act on. Read fresh on every key press. */
@@ -9,6 +9,8 @@ export interface ReaderKeyActions {
   rtl: boolean
   fullscreen: boolean
   turn(delta: 1 | -1): void
+  /** A turn still waits for its pages. */
+  busy(): boolean
   goToPage(page: number): void
   goToEnd(): void
   zoomBy(factor: number): void
@@ -23,6 +25,10 @@ export interface ReaderKeyActions {
   /** N and P: another chapter; nothing happens without one. C: the list of them. */
   goChapter(delta: 1 | -1): void
   toggleChapters(): void
+  /** G: all pages of the chapter, small. */
+  togglePages(): void
+  /** Backspace: to where reading stopped, while something else is on the screen. */
+  wayBack(): void
   /** Up and Down while they are held: a strip, or a page that is taller than the window. */
   scroll: { hold(direction: 1 | -1): void; release(): void }
   /** Space and Page Down: the rest of what is on screen first, then on. */
@@ -36,8 +42,8 @@ export interface ReaderKeyActions {
 /**
  * The reader's keyboard shortcuts (listed in ShortcutHelp): Left and Right follow the
  * reading direction, Up and Down scroll while held, PageUp/PageDown/Space go on, Home/End jump,
- * N, P and C other chapters, F fullscreen, B bookmark, E enhance, T translate, +/-/0 zoom (with or
- * without Ctrl), ? help, Esc closes what is open over the page, then leaves fullscreen, then the reader.
+ * N, P and C other chapters, G all pages of this one, Backspace back to where reading stopped, F fullscreen, B bookmark,
+ * E enhance, T translate, +/-/0 zoom (with or without Ctrl), ? help, Esc closes what is open over the page, then leaves fullscreen, then the reader.
  * Ignored while a dialog is open or a text field has focus.
  */
 export function useReaderKeys(actions: ReaderKeyActions): void {
@@ -58,16 +64,18 @@ export function useReaderKeys(actions: ReaderKeyActions): void {
         else if (event.key === '0') { event.preventDefault(); a.resetZoom() }
         return
       }
-      const next = () => { event.preventDefault(); a.turn(1) }
-      const prev = () => { event.preventDefault(); a.turn(-1) }
-      const on = (direction: 1 | -1) => {
+      const step = (go: () => void) => {
         event.preventDefault()
-        if (event.repeat && event.timeStamp - stepped < STEP_AGAIN_MS) return
+        // A key that is held presses no pages ahead: they would go on turning after it was let go of.
+        if (event.repeat && (a.busy() || event.timeStamp - stepped < STEP_AGAIN_MS)) return
         stepped = event.timeStamp
-        a.advance(direction)
+        go()
       }
+      const next = () => step(() => a.turn(1))
+      const prev = () => step(() => a.turn(-1))
+      const on = (direction: 1 | -1) => step(() => a.advance(direction))
       const hold = (direction: 1 | -1) => { event.preventDefault(); if (!event.repeat) a.scroll.hold(direction) }
-      /** Held down, these would run through all chapters. */
+      /** Held down, these would run through all chapters, or switch on and off. */
       const once = (act: () => void) => { event.preventDefault(); if (!event.repeat) act() }
       switch (keyName(event)) {
         case 'ArrowLeft': return a.rtl ? next() : prev()
@@ -79,16 +87,15 @@ export function useReaderKeys(actions: ReaderKeyActions): void {
         case ' ': return on(event.shiftKey ? -1 : 1)
         case 'Home': event.preventDefault(); return a.goToPage(1)
         case 'End': event.preventDefault(); return a.goToEnd()
-        case 'f': case 'F': event.preventDefault(); return a.toggleFullscreen()
-        case 'b': case 'B':
-          if (!a.toggleBookmark) return
-          event.preventDefault()
-          return a.toggleBookmark()
+        case 'f': case 'F': return once(a.toggleFullscreen)
+        case 'b': case 'B': return a.toggleBookmark && once(a.toggleBookmark)
         case 'n': case 'N': return once(() => a.goChapter(1))
         case 'p': case 'P': return once(() => a.goChapter(-1))
         case 'c': case 'C': return once(a.toggleChapters)
-        case 'e': case 'E': event.preventDefault(); return a.toggleEnhance()
-        case 't': case 'T': event.preventDefault(); return a.toggleTranslation()
+        case 'g': case 'G': return once(a.togglePages)
+        case 'Backspace': return once(a.wayBack)
+        case 'e': case 'E': return once(a.toggleEnhance)
+        case 't': case 'T': return once(a.toggleTranslation)
         case '+': case '=': event.preventDefault(); return a.zoomBy(1.1)
         case '-': case '_': event.preventDefault(); return a.zoomBy(1 / 1.1)
         case '0': event.preventDefault(); return a.resetZoom()

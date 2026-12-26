@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import '../styles/features-b.css'
 import { giveKeysBack } from './slider-keys'
+import { useSliderPeek, type Peek } from './useSliderPeek'
 
 export interface PageScrubberProps {
   pageCount: number
@@ -8,6 +9,8 @@ export interface PageScrubberProps {
   rtl: boolean
   bookmarkedPages: number[]
   onSeek(page: number): void
+  /** What stands over the slider where it would go. */
+  card(peek: Peek): ReactNode
 }
 
 /** Clamp to 1..pageCount, tolerating NaN/Infinity and non-integer input. */
@@ -23,17 +26,17 @@ interface Tick {
 
 /**
  * Page slider for the reader. The input is uncontrolled: native `input`
- * listeners only move the draft label, and only the native `change` event
+ * listeners only say where it would go, and only the native `change` event
  * (fires on release, or on arrow/Home/End keys) commits through `onSeek`.
  */
 export function PageScrubber(props: PageScrubberProps) {
-  const { pageCount, currentPage, rtl, bookmarkedPages, onSeek } = props
+  const { pageCount, currentPage, rtl, bookmarkedPages, onSeek, card } = props
   const max = Number.isFinite(pageCount) ? Math.max(1, Math.floor(pageCount)) : 1
   const [draft, setDraft] = useState(() => clampPage(currentPage, max))
-  const [dragging, setDragging] = useState(false)
   const inputRef = useRef<HTMLInputElement>(null)
   const draggingRef = useRef(false)
   const onSeekRef = useRef(onSeek)
+  const peek = useSliderPeek(inputRef, { min: 1, max, rtl })
 
   // Keep the latest callback without re-binding the native listeners mid-drag.
   useEffect(() => {
@@ -46,22 +49,16 @@ export function PageScrubber(props: PageScrubberProps) {
     const read = (): number => clampPage(input.valueAsNumber, max)
     const onInput = () => {
       draggingRef.current = true
-      setDragging(true)
       setDraft(read())
     }
     const onChange = () => {
       const next = read()
       draggingRef.current = false
-      setDragging(false)
       setDraft(next)
       input.value = String(next)
       onSeekRef.current(next)
     }
-    const endDrag = () => {
-      if (!draggingRef.current) return
-      draggingRef.current = false
-      setDragging(false)
-    }
+    const endDrag = () => { draggingRef.current = false }
     input.addEventListener('input', onInput)
     input.addEventListener('change', onChange)
     input.addEventListener('pointerup', endDrag)
@@ -100,8 +97,8 @@ export function PageScrubber(props: PageScrubberProps) {
   const dir = rtl ? 'rtl' : 'ltr'
 
   return (
-    <div className={`page-scrubber${dragging ? ' is-dragging' : ''}`} dir={dir}>
-      <span className="page-scrubber-label" aria-hidden={!dragging}>{`Page ${draft}`}</span>
+    <div className="page-scrubber" dir={dir}>
+      {peek && card(peek)}
       <div className="page-scrubber-track">
         <input
           ref={inputRef}

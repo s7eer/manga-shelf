@@ -1,6 +1,9 @@
 import { Fragment, type CSSProperties } from 'react'
 
 export const pad = (n: number): string => String(n).padStart(2, '0')
+/** A work is called after its folder at first, and Windows lets that have 255 letters. A field that allows fewer refuses to save what stands in it. */
+export const MOST_LETTERS = 255
+
 export const plural = (count: number, singular: string): string => `${count} ${singular}${count === 1 ? '' : 's'}`
 
 const RTL_SCRIPT = /[֐-ࣿיִ-﷿ﹰ-﻿]/

@@ -8,10 +8,13 @@ import type { SourceApi, FollowedWork } from './sources'
 import type { SiteApi } from './sites'
 import type { BackupApi } from './backup'
 import type { CalendarApi } from './calendar/api'
+import type { FeedApi } from './feed'
 import type { NewChapter } from './new-chapters'
 import type { WebOrigin } from './web-series'
 import type { KnownKind, WorkKind } from './kinds'
+import type { FileState } from './found-again'
 import type { LightChoice, LightMode } from './light-mode'
+import type { TextMenu } from './text-menu'
 import type { WorkView } from './work-view'
 import type { NovelArrival, NovelRef, NovelText, NovelTranslateReply, NovelTranslateRequest, NovelTranslation } from './novel'
 import type { KnownName } from './translate'
@@ -111,6 +114,8 @@ export interface Series {
   away?: Chapter[]
   /** External edition folders, scanned on add/rescan. Absent in older libraries. */
   editions?: EditionFolder[]
+  /** More folders whose chapters belong to the work, looked at like its own (see more-folders.ts). */
+  folders?: string[]
   /** Other names this series is known by (used to match downloads and online lookups). */
   aliases?: string[]
   /** Chapter keys that arrived after the work itself and were not opened yet (see news.ts). */
@@ -142,7 +147,8 @@ export interface CoverCandidate {
   file: string
 }
 
-export interface Progress {
+/** Somewhere in a work. */
+export interface Spot {
   chapterKey: string
   page: number
   /**
@@ -152,7 +158,15 @@ export interface Progress {
   share?: number
   /** null = the main file, otherwise a Variant name. */
   variant: string | null
+}
+
+/** Where reading stopped in a work. Reading moves it, looking around does not (see whereabouts.ts). */
+export interface Progress extends Spot {
   updatedAt: number
+  /** Nobody has read here yet, the chapter was only opened: the next one that is opened takes its place. */
+  glance?: true
+  /** Another place where they have read, further on or behind: the reader and the page of the work lead back there. */
+  other?: Spot
 }
 
 export interface Bookmark {
@@ -199,6 +213,10 @@ export interface ScannedChapter {
   /** Absolute path when the chapter is outside the scanned series root (flat download files). */
   absolutePath?: string
   variants: { name: string; file: string; kind?: ChapterKind; absolutePath?: string }[]
+  /** A text file that an earlier version cut in other places: the chapter of then in which this one begins. For keepChapterKeys, which takes it off. */
+  was?: string
+  /** On the first chapter of a book: files beside it that hold the same book once more and are not read. For keepChapterKeys, too. */
+  alsoIn?: string[]
 }
 
 export interface ScanResult {
@@ -294,7 +312,7 @@ export interface AppSettings {
   webDownloadDrive?: number
   /** Normalized downloader series name → library series id (remembered ambiguous choices). */
   downloadMappings?: Record<string, string>
-  /** Where upscaled editions are written. Absent = "Manga Shelf Upscaled" next to Pictures. */
+  /** Where upscaled editions are written. Absent = "Manga Shelf Upscaled" next to Pictures, but never in OneDrive. */
   upscaleOutputFolder?: string
   /** A backup is written in here once a week (main/backup/weekly.ts). Absent = none is made by itself. */
   weeklyBackupFolder?: string
@@ -402,6 +420,8 @@ export interface UpscaleFileResult {
   output: string | null
   ok: boolean
   error?: string
+  /** The tool works, but cannot open this picture: trying again would bring the same. */
+  unreadable?: true
 }
 
 export interface UpscaleJobResult {
@@ -458,7 +478,7 @@ export interface UpscaleJobState {
   status: UpscaleJobStatus
   stage?: UpscaleJobStage
   error?: string
-  /** 1-based source pages the tool could not upscale. */
+  /** 1-based source pages the tool could not upscale. In a finished edition they are as they were. */
   failedPages?: number[]
   /** True while the engine is paused because the reader is rendering pages. */
   paused?: boolean
@@ -524,7 +544,7 @@ export interface EnhanceCacheStats {
   capBytes: number
 }
 
-export interface MangaShelfApi extends SourceApi, SiteApi, CalendarApi, BackupApi {
+export interface MangaShelfApi extends SourceApi, SiteApi, CalendarApi, FeedApi, BackupApi {
   /** One picker for all; the purpose only changes what stands above it. */
   pickFolder(purpose?: 'edition' | 'backups' | 'moved'): Promise<string | null>
   /** editions: configured edition folders to include in this scan (read-only). novel: the work is one already, so only books are looked for. */
@@ -533,6 +553,8 @@ export interface MangaShelfApi extends SourceApi, SiteApi, CalendarApi, BackupAp
   pickFiles(): Promise<string[]>
   /** What chosen or dropped files and folders hold, each work as a scan of its own. */
   scanChosen(paths: string[], editions?: EditionFolder[]): Promise<ScanResult[]>
+  /** Which of these files and folders are still there, in the same order (see found-again.ts). `inHaste`: somebody waits, so a drive that is slow to answer counts as away. */
+  fileStates(paths: string[], inHaste?: boolean): Promise<FileState[]>
   /** Read-only check that configured edition folders are present; never throws for a missing folder. */
   checkEditionFolders(editions: EditionFolder[]): Promise<EditionFolderStatus[]>
   loadLibrary(): Promise<LoadResult>
@@ -556,6 +578,12 @@ export interface MangaShelfApi extends SourceApi, SiteApi, CalendarApi, BackupAp
   onFinalSaveFailed(listener: (message: string) => void): () => void
   saveThumbnail(name: string, bytes: Uint8Array): Promise<string>
   setFullscreen(on: boolean): Promise<boolean>
+  copyText(text: string): Promise<void>
+  /** Into the field that has the focus. */
+  paste(): void
+  deleteMarked(): void
+  /** The right mouse button, or the menu key, on a field or on marked text. */
+  onTextMenu(listener: (menu: TextMenu) => void): () => void
   onFullscreenChange(listener: (on: boolean) => void): () => void
   onMinimizedChange(listener: (minimized: boolean) => void): () => void
   getSettings(): Promise<AppSettings>
@@ -576,6 +604,8 @@ export interface MangaShelfApi extends SourceApi, SiteApi, CalendarApi, BackupAp
   relaunch(): void
   /** The folder of a work has to be read again. `changed`: files and chapter folders in it that are other ones now, as far as that is known. */
   onFolderChanged(listener: (rootPath: string, changed: string[]) => void): () => void
+  /** These folders of works are not there any more: renamed, moved, or gone with their drive. */
+  onFoldersGone(listener: (rootPaths: string[]) => void): () => void
   /** A work is opened. When its folder holds other chapters than the library knows, onFolderChanged tells. */
   lookIntoFolder(rootPath: string): void
   pickCoverImage(): Promise<string | null>
@@ -597,6 +627,9 @@ export interface MangaShelfApi extends SourceApi, SiteApi, CalendarApi, BackupAp
   onAutoImport(listener: (scan: ScanResult) => void): () => void
   /** The renderer has loaded the library and can receive auto-imports. */
   autoImportReady(): void
+  /** Folders in it that look like photos or documents and are therefore not added. */
+  getAutoImportLeftOut(): Promise<string[]>
+  onAutoImportLeftOut(listener: (names: string[]) => void): () => void
 
   /* Download folders (HakuNeko, Mihon/Tachiyomi, Suwayomi, …). */
   /** Configured folders with their detected layout and whether they are reachable now. */

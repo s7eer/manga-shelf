@@ -1,23 +1,17 @@
 import { newsAbout, withOpened } from './new-chapters'
 import { withMarks, withoutNews, withoutReadNews } from './news'
-import type { Chapter, Library, Progress } from './types'
+import type { Library, Progress, Series, Spot } from './types'
 
 /** Marking chapters as read, or not read, by hand. Pure: the library state applies the result. */
 
 /** Places that marks have set, and nobody reading: only these are taken back with them. */
 const setByMarks = new WeakSet<Progress>()
 
-/** A place in another chapter, last read when the old one was. */
-function moved({ updatedAt }: Progress, chapter: Chapter, page: number): Progress {
-  const place = { chapterKey: chapter.key, page, variant: null, updatedAt }
-  setByMarks.add(place)
-  return place
-}
-
 /**
  * The library with these chapters marked. The place moves along when it lies among
  * them: past the last one that is now read, or to the start of the first one that is
- * not. A chapter that is read is no longer new.
+ * not. So does the other place beside it, for as long as it leads somewhere else. A
+ * chapter that is read is no longer new.
  */
 export function markChapters(library: Library, seriesId: string, keys: readonly string[], read: boolean): Library {
   const series = library.series.find((entry) => entry.id === seriesId)
@@ -31,15 +25,29 @@ export function markChapters(library: Library, seriesId: string, keys: readonly 
   const { [seriesId]: _, ...others } = library.read
 
   const place = library.progress[seriesId]
-  const moves = place && marked.has(place.chapterKey)
+  // The end of a chapter nobody opened here is not known: read and at page 1 counts as its end (see next-up.ts).
+  const edge = read ? chapters[chapters.length - 1] : chapters[0]
+  const moved = (spot: Spot): Spot => (marked.has(spot.chapterKey) ? { chapterKey: edge.key, page: read ? edge.pageCount ?? 1 : 1, variant: null } : spot)
   return {
     ...library,
     read: list.length ? { ...others, [seriesId]: list } : others,
-    // The end of a chapter nobody opened here is not known: read and at page 1 counts as its end (see next-up.ts).
-    ...(moves ? { progress: { ...library.progress, [seriesId]: read ? moved(place, chapters[chapters.length - 1], chapters[chapters.length - 1].pageCount ?? 1) : moved(place, chapters[0], 1) } } : {}),
+    ...(place && [place, place.other].some((spot) => spot && marked.has(spot.chapterKey)) ? { progress: { ...library.progress, [seriesId]: placeAfter(series, place, moved) } } : {}),
     ...(read ? { series: library.series.map((entry) => (entry === series ? withoutNews(entry, marked) : entry)) } : {}),
     ...(read ? { news: withOpened(library.news, newsAbout(library.news, series, chapters)) } : {})
   }
+}
+
+/** The place and the other one moved, last read when the old one was. */
+function placeAfter({ chapters }: Series, { other, ...place }: Progress, moved: (spot: Spot) => Spot): Progress {
+  const at = ({ chapterKey }: Spot): number => chapters.findIndex(({ key }) => key === chapterKey)
+  const isAfter = (a: Spot, b: Spot): boolean => (at(a) !== at(b) ? at(a) > at(b) : a.page > b.page)
+  const here = moved(place)
+  const beside = other && moved(other)
+  // One that lies behind stays only when it did before, and no mark was set on it.
+  const stays = beside && (isAfter(beside, here) || (beside === other && isAfter(place, other)))
+  const next = { ...(here === place ? place : { ...here, updatedAt: place.updatedAt }), ...(stays ? { other: beside } : {}) }
+  setByMarks.add(next)
+  return next
 }
 
 const without = (keys: readonly string[] = [], others: readonly string[] = []): string[] => {

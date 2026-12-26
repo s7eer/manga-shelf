@@ -41,8 +41,9 @@ export const NOVEL_LIMITS = {
   /** Largest book file, and largest single part of it when unpacked. */
   bookBytes: 200 * 1024 * 1024,
   partBytes: 8 * 1024 * 1024,
-  chaptersPerBook: 5000,
-  blocksPerChapter: 20_000,
+  /** What is more than that stays in the last one: nothing of a book is ever left out without a word. */
+  chaptersPerBook: 12_000,
+  blocksPerChapter: 90_000,
   blockChars: 20_000,
   /** A picture that stands in the text itself, written in letters. */
   pictureChars: 6_000_000
@@ -57,6 +58,9 @@ export function splitNovelFile(file: string): { name: string; id: string } | nul
   const at = file.lastIndexOf('#')
   return at > 0 && at < file.length - 1 ? { name: file.slice(0, at), id: file.slice(at + 1) } : null
 }
+
+/** "Mushoku Tensei - Volume 03.epub" says which volume it is: "3". */
+export const volumeOfBook = (name: string): string | null => /(?:\bvol(?:ume)?|\bv|المجلد|الجزء)[\s._-]*0*(\d{1,3})(?!\d)/i.exec(name)?.[1] ?? null
 
 /** A work made of text, whatever its kind is said to be: a novel can also be scanned as pictures. */
 export const isOfText = ({ chapters }: { chapters: readonly { kind?: string }[] }): boolean => chapters.some(({ kind }) => kind === 'text')

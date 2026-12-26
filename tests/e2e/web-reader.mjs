@@ -3,7 +3,7 @@
 // fullscreen, shortcut sheet, page scrubber and chapter navigation, and keeps the
 import { readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { launchApp, ROOT, shot, pageView } from './harness.mjs'
+import { chooseSite, launchApp, pageView, ROOT, shot } from './harness.mjs'
 
 const ok = (cond, label) => { console.log(`${cond ? 'PASS' : 'FAIL'}  ${label}`); if (!cond) process.exitCode = 1 }
 const USER_DATA = resolve(ROOT, '.tmp/web-reader-userdata')
@@ -28,14 +28,13 @@ const savedView = async () => {
 
 // 1) Open a work with several chapters and read one from the middle of its list.
 await page.click('[data-testid=topbar-browse]')
-await page.locator('[data-testid=source-tab]').first().click()
-const cards = page.locator('.work')
+const cards = page.locator('[data-testid=lean-work]')
 await cards.first().waitFor({ timeout: 45000 })
 let chapterCount = 0
 const candidates = Math.min(4, await cards.count())
 for (let index = 0; index < candidates && chapterCount < 3; index++) {
   if (index > 0) { await page.click('[data-testid=topbar-browse]'); await cards.first().waitFor({ timeout: 45000 }) }
-  await cards.nth(index).click()
+  await cards.nth(index).locator('strong').click()
   await page.waitForSelector('.source-chapter-open', { timeout: 45000 })
   await page.waitForTimeout(1500) // the chapter list can arrive in parts
   chapterCount = await page.locator('.source-chapter-open').count()

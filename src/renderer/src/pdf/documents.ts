@@ -73,17 +73,19 @@ interface PoolEntry {
 }
 
 export async function openDocument(url: string, options: OpenDocumentOptions = {}): Promise<OpenedDocument> {
-  const [first, { getDocument, MangaRangeTransport }] = await Promise.all([fetchRange(url, 0, CHUNK - 1), import('./pdfjs')])
+  const [first, { getDocument, files, MangaRangeTransport }] = await Promise.all([fetchRange(url, 0, CHUNK - 1), import('./pdfjs')])
   const total = Number(/\/(\d+)\s*$/.exec(first.headers.get('Content-Range') ?? '')?.[1] ?? first.headers.get('Content-Length'))
   const initial = new Uint8Array(await first.arrayBuffer())
   const common = {
     isEvalSupported: false,
     enableXfa: false,
-    useSystemFonts: false,
+    // A font that a PDF only names is one of this PC, or the one pdf.js brings along for it.
+    useSystemFonts: true,
     stopAtErrors: false,
     // Huge scans (ch1 is 3664x5200, joined spreads 7372x5200) are downsized in the
     // worker to at most ~16.7 MP; pages never render above 4096 px anyway.
-    canvasMaxAreaInBytes: MAX_IMAGE_BYTES
+    canvasMaxAreaInBytes: MAX_IMAGE_BYTES,
+    ...files
   } as const
   if (!total || initial.byteLength >= total) {
     const task = getDocument({ data: initial, ...common })

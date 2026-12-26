@@ -35,6 +35,26 @@ describe('what a library says of folders', () => {
   })
 })
 
+describe('a work that lies in two folders', () => {
+  const second = 'F:\\More\\Silver Road 2'
+  const road = work('road', 'E:\\Manga\\Silver Road', [chapter(1), chapter(2), chapter(3, { file: 'ch3.cbz', absolutePath: `${second}\\ch3.cbz` }), chapter(4, { file: 'ch4.cbz', absolutePath: `${second}\\Volume 2\\ch4.cbz` })], { folders: [second] })
+
+  it('names both, with what lies in each', () => {
+    expect(placesIn(library(road)).map(({ path, files, extra }) => [path, files.join(), !!extra])).toEqual([['E:\\Manga\\Silver Road', 'ch1.cbz,ch2.cbz', false], [second, 'ch3.cbz,Volume 2\\ch4.cbz', false]])
+  })
+  it('has both where they are now', async () => {
+    const { places, found } = await look(library(road), disk(['D:\\Manga\\Silver Road\\ch1.cbz', 'D:\\Manga\\Silver Road\\ch2.cbz', 'G:\\More\\Silver Road 2\\ch3.cbz', 'G:\\More\\Silver Road 2\\Volume 2\\ch4.cbz']))
+    const [now] = new Settler(places, found).library(library(road)).series
+    expect(now).toMatchObject({ rootPath: 'D:\\Manga\\Silver Road', folders: ['G:\\More\\Silver Road 2'] })
+    expect(now.chapters.map(({ absolutePath }) => absolutePath)).toEqual([undefined, undefined, 'G:\\More\\Silver Road 2\\ch3.cbz', 'G:\\More\\Silver Road 2\\Volume 2\\ch4.cbz'])
+  })
+  it('keeps the way to the one that is not here', async () => {
+    const { places, found } = await look(library(road), disk(['D:\\Manga\\Silver Road\\ch1.cbz', 'D:\\Manga\\Silver Road\\ch2.cbz']))
+    expect(new Settler(places, found).library(library(road)).series[0]).toMatchObject({ rootPath: 'D:\\Manga\\Silver Road', folders: [second] })
+    expect(foldersToShow(library(road), places, found).map(({ path, here }) => [path, here])).toEqual([['E:\\Manga\\Silver Road', 'D:\\Manga\\Silver Road'], [second, null]])
+  })
+})
+
 describe('found by itself', () => {
   const shelf = library(work('Berserk', 'F:\\Manga\\Berserk'), work('Naruto', 'F:\\Manga\\Naruto'))
 

@@ -1,5 +1,6 @@
 import { memo, useEffect, type ReactNode } from 'react'
 import type { StripSlot } from './ChapterStrip'
+import { boxStyle } from './layout'
 import type { StripPage } from './strip-math'
 
 interface Props {
@@ -44,7 +45,7 @@ export function StripChapterFrame({ slot, label, error, onRetry, elsewhere, chil
         if (top > near.bottom || top + height < near.top) return <Far key={page} page={page} top={top} width={width} height={height} />
         // The picture and what lies over it are on a sheet that has the picture's own height, also while the box may not have it yet.
         return (
-          <div key={page} data-page={page} className="page-button vpage" style={{ top, width, height }} role="img" aria-label={`Page ${page}`}>
+          <div key={page} data-page={page} className="page-button vpage" style={{ top, ...boxStyle({ width, height }) }} role="img" aria-label={`Page ${page}`}>
             <div className="vpage-sheet" data-hangs={own ? undefined : hangs} style={own ? { top: 'auto', height: own } : undefined}>
               {children(page, own ? { ...at, top: top + height - own, height: own } : at)}
             </div>

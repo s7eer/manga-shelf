@@ -4,18 +4,37 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import type { SourceId, SourceInfo } from '../../../shared/sources'
-import { mergeResults, type FoundWork, type SiteAnswer } from './all-sites-merge'
-import { askEverywhere, findElsewhere, type Asked, type Elsewhere, type WantedWork } from './ask-sites'
+import type { FoundWork, SiteAnswer } from './all-sites-merge'
+import { findElsewhere, type Elsewhere, type WantedWork } from './ask-sites'
+import { SearchPage } from './search-page'
 
 export interface AllSitesSearch {
+  /** Which search this is, also when the same words are typed again. */
+  turn: number
   query: string
   results: FoundWork[]
+  /** The work that stands large; null while none is clear, or where none has the name. */
+  best: FoundWork | null
+  /** The others, in the order they stand in. */
+  others: FoundWork[]
+  /** Everything has its place: what comes later stands behind the rest. */
+  still: boolean
   asked: number
   answered: number
   /** Sites that answered with at least one work. */
   had: number
   failed: SourceInfo[]
+  /** Sites that are still being asked. */
+  waiting: SourceInfo[]
   search(query: string): void
+  /** Asks the sites that did not answer once more. */
+  again(): void
+  /** Another work stands large. */
+  choose(key: string): void
+  /** Nothing changes its place from now on. */
+  hold(): void
+  /** The page of a work is explicit: it is no longer among the results. */
+  refuse(url: string): void
 }
 
 const askSite = (only?: 'novel') => (site: SourceId, query: string): Promise<SiteAnswer> =>
@@ -23,36 +42,24 @@ const askSite = (only?: 'novel') => (site: SourceId, query: string): Promise<Sit
     .then((result): SiteAnswer => (result.ok ? { items: result.value.items } : result.error === 'not-found' ? { items: [] } : { failed: true }))
     .catch((): SiteAnswer => ({ failed: true }))
 
-/** The last search. It goes on while a work is looked at, so coming back shows all that was found meanwhile. */
-let last: Asked | null = null
-let stop = (): void => {}
-const listeners = new Set<() => void>()
-const show = (asked: Asked | null): void => {
-  last = asked
-  for (const listener of listeners) listener()
-}
-const listen = (listener: () => void): (() => void) => { listeners.add(listener); return () => { listeners.delete(listener) } }
+const page = new SearchPage(askSite())
+const again = (): void => page.again(), choose = (key: string): void => page.choose(key), hold = (): void => page.hold(), refuse = (url: string): void => page.refuse(url)
 
 export function useAllSitesSearch(sources: SourceInfo[]): AllSitesSearch {
-  const asked = useSyncExternalStore(listen, () => last)
-  const able = useMemo(() => sources.filter((source) => source.hasSearch), [sources])
-  const search = useCallback((next: string) => {
-    const words = next.trim()
-    stop()
-    show(words ? { queries: [words], answers: {}, settled: 0 } : null)
-    if (words) stop = askEverywhere(able, words, askSite(), show)
-  }, [able])
-  const results = useMemo(() => (asked ? mergeResults(asked.queries, Object.keys(asked.answers) as SourceId[], asked.answers) : []), [asked])
-  const answers = Object.values(asked?.answers ?? {})
-  return {
-    query: asked?.queries[0] ?? '',
-    results,
-    asked: asked ? able.length : 0,
-    answered: asked?.settled ?? 0,
-    had: answers.filter((answer) => answer && 'items' in answer && answer.items.length > 0).length,
-    failed: able.filter((source) => { const answer = asked?.answers[source.id]; return !!answer && 'failed' in answer }),
-    search
-  }
+  const now = useSyncExternalStore(page.listen, page.get)
+  const search = useCallback((query: string) => page.search(sources.filter((source) => source.hasSearch), query), [sources])
+  const found = useMemo(() => {
+    const { turn = 0, query = '', sites = [], results = [], order, asked } = now ?? {}, answers = Object.values(asked?.answers ?? {}), works = new Map(results.map((work) => [work.key, work]))
+    return {
+      turn, query, results, best: works.get(order?.best ?? '') ?? null, others: order?.others.flatMap((key) => works.get(key) ?? []) ?? [], still: order?.still ?? false,
+      asked: sites.length, answered: asked?.settled ?? 0,
+      had: answers.filter((answer) => answer && 'items' in answer && answer.items.length > 0).length,
+      failed: sites.filter((source) => { const answer = asked?.answers[source.id]; return !!answer && 'failed' in answer }),
+      waiting: sites.filter(({ id }) => asked?.open.includes(id)),
+      again, choose, hold, refuse
+    }
+  }, [now])
+  return useMemo(() => ({ ...found, search }), [found, search])
 }
 
 const NOTHING: Elsewhere = { places: [], alike: [], silent: [] }

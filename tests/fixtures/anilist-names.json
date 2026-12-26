@@ -1,0 +1,98 @@
+{
+"Orange": [
+  [174080, null, "ORANGE", [], 16, 23, 2006, "JP", "Hanainu"],
+  [212564, null, "ORANGE", ["オレンジ"], 113, 12, 2001, "JP", "Tatsuki Nouda"],
+  [63891, null, "Black Yagi to Gekiyaku Madeleine", ["Mayonaka Gravity", "Midnight Gravity", "Yuugure", "Orange"], 6, 666, 2011, "JP", "Yayoi Oosawa"],
+  [65573, "orange", "orange", ["Mirai", "Future", "Suwa Hiroto", "Haruiro Astronaut", "Orange - Lá thư từ tương lai", "Oranž"], 39, 39935, 2012, "JP", "Ichigo Takano"],
+  [209025, null, "ORANGE", [], 1, 10, 2023, "JP", "Q-tarou Hanamizawa"],
+  [71415, null, "Orange Days", [], 7, 39, 2010, "JP", "Touko Akiba"],
+  [33354, null, "Orange Kiss", [], 4, 370, 2003, "JP", "Maki Usami"],
+  [205365, null, "Ao to Orange", ["Blue⇔Orange", "Ao⇔Orange"], null, 23, 2023, "JP", "Akira Honma"],
+  [50481, null, "Orange Yellow", ["Orange & Yellow", "Orange and Yellow", "Tear Potion", "Katakoi Hime (カタコイヒメ)"], 7, 724, 2013, "JP", "Hiyori Otsu"]
+],
+"Ares": [
+  [50052, "Area", "Area", ["Ares"], 12, 43, 2007, "JP", "Tetsu Hagane"],
+  [31076, "Ares", "Tteodori Yongbyeong Ares", ["The Vagrant Soldier Ares", "Ares - Drifter Mercenaries"], 207, 3767, 2002, "KR", "Geum-Cheol Ryu"],
+  [138858, null, "Inazuma Eleven: Ares no Tenbin\t", [], 23, 143, 2018, "JP", "Atsushi Ooba"],
+  [161444, "AFK Arena - The Blood Claw", "Jian Yu Yuan Zheng: Wuwei Zhanshen", ["The Blood Claw", "Sword and Crusade - Fearless Ares", "《劍與遠征》無畏戰神"], 10, 26, 2022, "CN", "Du Ye"]
+],
+"Bastard": [
+  [86964, "Bastard", "Hurejasik", ["BASTARD", "不肖子", "Bâtard", "Bastardo", "バスタード", "Kopile", "Bastard. Сволочь."], 94, 78767, 2014, "KR", "Carnby Kim"],
+  [170031, "The Mean Guy", "Mosdwaemeogeun Nom", ["Bastard", "極", "街頭幹架王"], 76, 495, 2023, "KR", "Tharchog"],
+  [30611, "Bastard!! Heavy Metal, Dark Fantasy", "BASTARD!!: Ankoku no Hakaishin", ["Bastard!!", "Wizard!!: Bakuen no Seifukusha", "Binetsu Rouge", "Virgin Tyrant", "バスタード!!"], null, 6047, 1988, "JP", "Kazushi Hagiwara"],
+  [93829, null, "Saitei!!", ["Itsuwari no Koi", "Bastard!!"], 8, 100, 1996, "JP", "Hikaru Ninomiya"],
+  [165852, "Blade & Bastard", "Blade & Bastard", ["Клинок & Бастард", "블레이드 & 바스타드"], null, 2234, 2023, "JP", "Kumo Kagyuu"],
+  [213177, null, "Yeppeun Gaechaban", ["My Gorgeous Nightmare", "A Beautiful Bastard", "Pretty Scumbag"], null, 301, 2026, "KR", "Rose Park"],
+  [210319, "Bought and Bound", "Gaegateun Ajeossi", ["Bastard Uncle"], null, 154, 2026, "KR", "Lucky Gorilla"],
+  [183855, "The Bastard of Swordborne", "Hoegwigeomgaui Seojaga Saneun Beop", ["Regressing as the Reincarnated Bastard of the Sword Clan", "ラグナール～回帰の剣士～", "Ragnar : L’Héritier de la Lame", "El bastardo regresado del Clan de la Espada", "บุตรอัปยศแห่งตระกูลนักดาบ"], null, 15204, 2024, "KR", "Next Level Studio"]
+],
+"Eden": [
+  [108781, null, "Eden", ["EDEN", "エデン (鶴岡伸寿)"], 22, 820, 2014, "JP", "Ryuichi Kawatsu"],
+  [43574, "Eden", "Eden", [], 5, 250, 2006, "JP", "Yukiru Sugisaki"],
+  [152057, null, "Eden", [], 8, 16, 2014, "JP", "Erica Sakurazawa"],
+  [54114, null, "Crusader", ["Crusader - Jenny Series 10", "Eden", "Barbarian"], 3, 28, 2001, "JP", "Masumi Kawasou"],
+  [198463, null, "EDEN", ["EDEN: Adam’s Rib", "アダムの肋骨", "Adam no Abarabone", "Eden Series", "世之介＆実信シリーズ", "Yonosuke & Minobu Series"], 13, 28, 1989, "JP", "Mika Sadahiro"],
+  [193117, "Eden", "EDEN", ["エデン", "Eden: Sakura Fantasies", "Eden: Kimono Secrets", "Eden: Moonlit Kisses", "Eden: Hidden Desires "], null, 9, 1994, "JP", "Senno Knife"],
+  [98792, null, "Saiaku no Jinsei", ["Koisuru Sono Jijou wa", "Eden"], 6, 1355, 2016, "JP", "Fujitobi"],
+  [181558, "Eden", "Eden", ["俺たちのエデン", "เอเดน Eden", "伊甸園", "Edén"], null, 278, 2024, "KR", "Hocco"],
+  [33737, null, "Asterisk", ["Eden"], 28, 429, 2006, "JP", "Shuu Morimoto"],
+  [153677, "Eden", "Eden", [], 55, 68, 2017, "KR", "In-Se Im"]
+],
+"Happiness": [
+  [86136, "Happiness", "Happiness", ["해피니스"], 50, 43961, 2015, "JP", "Shuuzou Oshimi"],
+  [201132, "Happiness", "Happiness", [], 1, 23, 2023, "JP", "Goma Gorilla"],
+  [150576, "Happiness", "Happiness", [], 51, 331, 2021, "KR", "Cheol-Su Jin"],
+  [31874, null, "Cherish", ["Happiness"], 5, 607, 2006, "JP", "Wataru Yoshizumi"],
+  [37532, "Happiness", "Happiness", ["Teased and Stepped On", "What Blooms is a Passionate Flower", "Lolita #7", "Song of the Devil"], 9, 2279, 2006, "JP", "Usamaru Furuya"],
+  [91634, null, "Zenchi Ikkagetsu no Onna", ["NecRomantic", "Happiness"], 9, 99, 2004, "JP", "Akira Kabashima"],
+  [82935, null, "Shiawase", ["Happiness"], 1, 44, 2012, "JP", "Sanbun Kyouden"],
+  [83181, null, "Wet.", ["Sweet Enemy", "Friction Girl!", "Honnou", "Sunshine Panic!!", "Motto! Friction Girl!", "Aki Kageri", "Sunless Days", "Teaching"], 17, 210, 2012, "JP", "Makito Inoue"],
+  [152007, null, "Happiness", [], null, 3, 1998, "JP", "Mitsuru Yuuki"],
+  [154822, null, "Happiness", [], 12, 12, 2015, "JP", "Kaeru Hanamaki"]
+],
+"Zero": [
+  [33885, "Zero", "Zero", ["Zero - The Beginning", "Zero - The Beginning of The Coffin"], 70, 870, 2000, "KR", "Sung-Woo Park"],
+  [46325, null, "ZERO", [], 22, 3035, 1990, "JP", "Taiyou Matsumoto"],
+  [85406, "Zero", "Zero: Kage Miko", ["Rei: Kage Miko", "Fatal Frame: Shadow Priestess"], 61, 580, 2014, "JP", "Shin Kibayashi"],
+  [34238, null, "Zero", [], null, 71, 1997, "JP", "Takako Yamazaki"],
+  [34969, null, "Zero", [], 3, 479, 1995, "JP", "Kei Toume"],
+  [51683, null, "Rockman X3", ["Mega Man X3", "Zero"], 18, 127, 1996, "JP", "Yoshihiro Iwamoto"],
+  [168280, null, "Zero Zero One", [], null, 29, 2023, "JP", "Shougo Aoki"],
+  [31716, null, "Zero In", ["Zero Fighter", "Zero-In", "ZeroIn", "À bout portant"], 75, 1542, 2003, "JP", "Sora Inoue"],
+  [34871, null, "0x0 Memories", ["OxO Memories", "Zero x Zero Memories"], 5, 439, 2007, "JP", "Kozue Takeuchi"]
+],
+"Hero": [
+  [87288, null, "Hero", [], null, 57, 2004, "KR", "Hwan Kim"],
+  [209913, null, "Hero", [], 1, 6, 2023, "JP", "Shiten Akiyama"],
+  [34146, null, "Hero", ["La voie du heros", "Say Hero", "Who's the Hero", "Suo Ying Xiong"], null, 56, null, "CN", "Du Bi"],
+  [130931, null, "Hero Hero-kun", [], null, 9, 1995, "JP", "Takahiro Kamiya"],
+  [125894, "Where Art Thou, My Hero", "Hero, Hero-nim!", ["Héroïne un jour, Héroïne toujours !"], 98, 212, 2016, "KR", "MiO"],
+  [69833, null, "Okaeri Kudasai Yuushasama!", ["Please Leave", "Hero!"], 1, 73, 2011, "JP", "Karihito Kugatsu"],
+  [34994, null, "By Hero", [], 1, 959, 2007, "JP", "Amyuu Sakura"],
+  [146040, "The Hero", "You Shi Wu Shuang", [], 134, 68, 2015, "CN", "Xiang Ren"]
+],
+"Nana": [
+  [30028, "Nana", "NANA", ["ナナ", "나나"], null, 60511, 2000, "JP", "Ai Yazawa"],
+  [74535, null, "NaNa", [], 25, 218, 1996, "JP", "Takahiro Tsunabuchi"],
+  [50281, "Nana of Banana", "Banana no Nana", [], 13, 1136, 2010, "JP", "Kakashi Oniyazu"],
+  [88165, null, "Zettai♥Kaikan Mechanism", ["Iinchou to Ore.", "Lunatic Game", "Tensai Kyouju Rinrin-san", "Onsen Bijin da! Ichigo-chan!", "Mia no Oppai Byuutte suru no!", "Kaboom! Marino-chan Blast-off!", "Marino Illumination!", "Yuuka no Yoku Mite!: Ecchi na Oshiri Daisakusen"], 10, 36, 2013, "JP", "Takeshi Ohta"],
+  [156686, null, "Nana-san", [], 1, 19, 2015, "JP", "Labui"],
+  [37337, null, "Shuu 7", ["Shu7", "Shuu Nana", "LoveChuu", "Koi no Kajitsu"], 4, 256, 2007, "JP", "Ayu Fujimiya"],
+  [92359, null, "Nana Yuri", ["Nanatsu Yuri", "Issho ni Shinou!", "Te wo Hanashitara Make", "Letting Go of the Hand is a Loss", "Suki na Hito no Naka", "Koto"], 7, 644, 2015, "JP", "Mountain Pukuichi"],
+  [101446, null, "Osananajimi wa Hachimitsu ga Suki", ["Nana Tasu Ichi", "Nana+Ichi"], 8, 34, 2017, "JP", "Momoko Azaki"],
+  [157773, null, "Tobidase! Ojou-san", ["Kaze no Mukou ni", "Sayonara Miss Sugar", "Anatatte Mouretsu", "Nana-chan", "Tadatsu Youko Tanpenshuu", " 忠津陽子傑作集"], 5, 12, 1975, "JP", "Youko Tadatsu"],
+  [48343, "Nana Mix!", "Nana Mix!", [], 18, 400, 2008, "JP", "Kotetsu Akane"]
+],
+"Monster": [
+  [30001, "Monster", "MONSTER", ["몬스터"], 162, 110570, 1994, "JP", "Naoki Urasawa"],
+  [179625, null, "Tong Lei", ["Our Similarities", "Monster"], null, 453, 2024, "CN", "Mo You"],
+  [139395, null, "MONSTER", [], 73, 145, 2021, "KR", "Eun-Jae Lee"],
+  [193438, null, "Monster", [], 1, 17, 2014, "JP", "Hatch"],
+  [153797, "Monster", "Kaibutsu", [], 1, 17, 2022, "JP", "1 Oku-nen Wakusei"],
+  [104707, null, "Long Yin", ["Monster"], null, 292, 2017, "CN", "W.P"],
+  [93285, null, "Otome no Wareme", ["SexG", "Aisaki Natsumi 14-sai Debut", "Monster", "Yureru 2-dan Bed"], 7, 91, 2014, "JP", "Hatch"],
+  [94320, null, "Koisuru Doutei", ["Monster", "Hatsukoi no Hito", "Ambush", "Tomioka-san no Blog", "Natsu Taiken Monogatari 7", "Hand Down", "Kyouken to Yobareta Onna", "Detour"], 13, 70, 2010, "JP", "Jun Nitta"],
+  [85780, null, "Monster x Monster", ["MxM"], 16, 1003, 2014, "JP", "Nikiichi Tobita"],
+  [96617, "Monster Musume: I Heart Monster Girls", "Monster Musume no Iru Nichijou 4-koma Anthology", ["Monster Musume: I ♥ Monster Girls", "Monster Musume: I Heart Monster Girls"], 91, 1209, 2015, "JP", "Cool-kyou Shinja"]
+]
+}

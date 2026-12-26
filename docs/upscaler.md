@@ -72,6 +72,10 @@ only called inside the main process.)
 - A page that fails gets its own `error` in `result.files`; the remaining pages
   still run. The job only reports `result.error` when **every** page failed.
   Existing output files with the same name are replaced atomically.
+- Of a picture it cannot open (a cut WebP, a page of words saved as `.jpg`) the
+  tool only says "decode image … failed" and ends with code 0. Such a page is
+  marked `unreadable`, is not tried twice, and goes into the edition as it is;
+  the person is told which one it was. Any other failure still ends the chapter.
 - Cancelling kills the active process (a `taskkill /T /F` fallback follows if
   it does not exit), deletes that page's partial file, and leaves already
   finished pages alone. A queued job is dropped immediately.
@@ -125,8 +129,9 @@ needs the downloaded tool and a Vulkan GPU.
   main process one page at a time. The full PDF never crosses IPC.
 - **Output.** Pages become JPEG (`-f jpg`, roughly quality 90–92) in
   `<output folder>/<Series>/<Chapter>/`. The default output folder is
-  `Manga Shelf Upscaled` next to the user's Pictures folder; Settings can
-  change it. It is never inside a manga folder. Jobs write into a hidden
+  `Manga Shelf Upscaled` next to the user's Pictures folder, or in the home folder
+  where Windows keeps Pictures in OneDrive (it would all be sent to the cloud);
+  Settings can change it. It is never inside a manga folder. Jobs write into a hidden
   `.upscaling/<job id>` scratch folder beside the result and publish it only
   when every page succeeded, so cancelling leaves no partial edition.
 - **Whose folder it is** (`src/main/upscale-folders.ts`). The output folder may
@@ -161,7 +166,7 @@ UI, cancels a PDF job, and restarts the app to resume a queued chapter.
 
 ## Enhance while reading (reader toggle)
 
-The main way to get sharper pages. The reader's **Enhance** button (key **E**, listed in the `?` sheet) is remembered in `settings.json` (`enhanceWhileReading: true`; absent = off). Whole-chapter upscaling above still works but now lives in "More" menus (volume page and reader toolbar), and the per-chapter "Upscale" buttons only show when a chapter row is hovered or focused.
+The main way to get sharper pages. The reader's **Enhance** button (key **E**, listed in the `?` sheet) is remembered in `settings.json` (`enhanceWhileReading: true`; absent = off). Whole-chapter upscaling above still works but now lives in "More" menus (volume page and reader toolbar), and in the menu of each chapter ("…" at its row, or the right mouse button). On the row itself it lay on the page count, where people press to go on reading.
 
 How it works:
 - The page always renders normally first. `src/renderer/src/reader/useEnhance.ts` plans the pages on screen plus a short look-ahead in reading order (`src/shared/enhance.ts`: spread mode = the next spread, single page and vertical = the next three pages) and asks the main process (`enhance:request`) for those that are shown **larger than their native pixels** (`needsEnhance`, 5 % margin). A page shown at or below native size is never enhanced. PDF native size is the page size in points (these scans are 1 pt = 1 px, as for chapter upscaling).

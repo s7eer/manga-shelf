@@ -7,14 +7,18 @@ import type { NovelText } from '../../shared/novel'
 import { nameKey } from '../../shared/title-key'
 import { LookupError } from '../lookup'
 import { BaseConnector, pageSizes, type SourceConnectorOptions } from './base'
+import { readCards, workKeyOf } from './cards'
 import { withStraysInPlace } from './extras'
 import { refusingHumanChecks } from './human-check'
+import { isMadara, isMadaraList, MADARA_LIST, madaraMostRead, mostReadOn, pageAddress, partUnder } from './list-pages'
 import { textOnPage } from './novel-text'
 import { named } from './other-names'
 import { leadsTo } from './moved'
+import { readPageData } from './page-data'
 import { furtherSearchPage } from './search-pages'
-import { chapterListPages, findChapters, findDetails, findWorks, isHumanCheck, isTurnedAway, leadsBack, missingChapters, readPages } from './structure'
-import type { PagePurpose, SiteDefinition } from '../../shared/sites'
+import { chapterListPages, findChapters, findDetails, findWorks, isHumanCheck, isTurnedAway, leadsBack, missingChapters, readPages, saysLocked } from './structure'
+import type { WorkKind } from '../../shared/kinds'
+import type { PagePurpose, SiteDefinition, SiteList } from '../../shared/sites'
 import type { SourceChapter, SourceChapterPages, SourceInfo, SourceListing, SourceMangaDetails, SourceMangaSummary } from '../../shared/sources'
 
 /** Loads a page in the hidden browser and returns the finished HTML. */
@@ -33,6 +37,11 @@ const FEW = 5
 const CUT_OUT = /(?<=\/wp-content\/uploads\/.*)-(\d{2,3})x\d{2,4}(?=\.(?:jpe?g|png|webp|avif)$)/i
 /** Narrower than this a cover is blurred where it is shown large. */
 const SHARP = 300
+const WHOLE_MS = 10 * 60_000
+/** What leaves out the works a site marks as adult. */
+const NO_ADULT = /&adult=0/
+/** So many of the works that are read most are enough, from two pages at most. */
+const FAMOUS = 20
 /** Covers and addresses kept at most, before they are all forgotten. */
 const MOST_COVERS = 2000
 
@@ -48,6 +57,10 @@ export class AddedSiteConnector extends BaseConnector {
   private readonly copies = new Map<string, string>()
   /** Where a search goes on, by page and words, as the page before said. */
   private readonly further = new Map<string, string>()
+  /** What the first page of its list said by the way: the works on it, the ones read most where they stand on the same page, and where the list has them in that order. */
+  private first: { works: string[]; famous: SourceMangaSummary[]; orders: string[] } | null = null
+  /** All works of a site that has them on one page, while its further parts are looked at. */
+  private whole: { at: number; items: SourceMangaSummary[] } | null = null
   constructor(readonly site: SiteDefinition, options: AddedSiteOptions) {
     const base = site.baseUrl.replace(/\/+$/, '')
     super({
@@ -59,7 +72,7 @@ export class AddedSiteConnector extends BaseConnector {
         return options.fetch(url, { ...init, headers: { ...referer, ...init.headers } })
       })
     })
-    this.info = { id: site.id, name: site.name, baseUrl: base, language: site.language, hasSearch: site.recipe.search !== null || !!site.recipe.index, added: true, ...(site.recipe.novels ? { novels: true } : {}) }
+    this.info = { id: site.id, name: site.name, baseUrl: base, language: site.language, hasSearch: site.recipe.search !== null || !!site.recipe.index, added: true, ...(site.recipe.novels ? { novels: true } : {}), ...(site.recipe.dated === false ? { undated: true } : {}) }
     this.imageHostSuffixes = [new URL(base).hostname.replace(/^www\./, '')]
     this.render = options.render
   }
@@ -68,9 +81,9 @@ export class AddedSiteConnector extends BaseConnector {
     return !!this.render
   }
 
-  /** One page's HTML, from the site or from the hidden browser. A human check stops here. */
-  async page(url: string, purpose: PagePurpose, finished = this.site.recipe.render.includes(purpose)): Promise<string> {
-    const html = finished && this.render ? await this.render(url, purpose) : await this.get(url)
+  /** One page's HTML, from the site or from the hidden browser. A human check stops here. `once`: see `get`. */
+  async page(url: string, purpose: PagePurpose, finished = this.site.recipe.render.includes(purpose), once?: number): Promise<string> {
+    const html = finished && this.render ? await this.render(url, purpose) : await this.get(url, once)
     if (isHumanCheck(html)) throw new LookupError('human-check')
     if (isTurnedAway(html)) throw new LookupError('refused')
     return html
@@ -86,21 +99,86 @@ export class AddedSiteConnector extends BaseConnector {
     return new URL(path, `${this.base}/`).href
   }
 
-  async browse(page: number): Promise<SourceListing> {
+  /** Its newest works, out of the list that says most about them. */
+  browse(page: number): Promise<SourceListing> {
+    return this.newestWorks(page, this.site.recipe.more ?? (isMadara(this.site.recipe) ? { at: MADARA_LIST } : null))
+  }
+
+  /** The look for new chapters goes by what is not on the list as well: nothing may be left out of it. */
+  newest(): Promise<SourceListing> {
+    const { more } = this.site.recipe
+    return more ? this.newestWorks(1, { ...more, at: more.at.replace(NO_ADULT, '') }) : this.browse(1)
+  }
+
+  private newestWorks(page: number, more: SiteList | null): Promise<SourceListing> {
     const wanted = Number.isFinite(page) && page >= 1 ? Math.floor(page) : 1
+    if (!more || (wanted > 1 && !more.at.includes('{n}'))) return this.catalog(wanted)
+    return this.fuller(wanted, () => this.listed(more, wanted), () => this.catalog(wanted))
+  }
+
+  private async listed({ at, under }: SiteList, page: number): Promise<SourceListing> {
+    const url = this.at(pageAddress(at, page))
+    const html = await this.page(url, 'list', undefined, this.timeoutMs)
+    if (at === MADARA_LIST && !isMadaraList(html)) return { items: [], hasMore: false, page }
+    const items = this.summaries(under ? partUnder(html, under) : html, url)
+    if (page === 1) this.noteFirst(html, url, items)
+    return { items, hasMore: at.includes('{n}') ? furtherSearchPage(html, url, page + 1) !== null : items.length >= 6, page }
+  }
+
+  private noteFirst(html: string, url: string, items: SourceMangaSummary[]): void {
+    const { popular } = this.site.recipe
+    const famous = popular?.under && this.at(popular.at) === url ? this.famousIn(partUnder(html, popular.under), url) : []
+    this.first = { works: items.map((item) => item.url), famous, orders: popular ? [] : mostReadOn(html, url) }
+  }
+
+  /** The works that are read most: under the address that is known, or in that order of its list, if the list has one. */
+  async mostRead(): Promise<SourceListing> {
+    const { popular } = this.site.recipe
+    const found: SourceMangaSummary[] = [...(this.first?.famous ?? [])]
+    /** A site that does not know the order answers with its usual list. */
+    const isNewest = (works: SourceMangaSummary[]): boolean => works.slice(0, FEW).every((item, index) => item.url === this.first?.works[index])
+    if (popular && !found.length) {
+      for (let page = 1; page <= (popular.at.includes('{n}') ? 2 : 1) && found.length < FAMOUS; page++) {
+        const url = this.at(pageAddress(popular.at, page))
+        const html = await this.page(url, 'list', undefined, this.timeoutMs).catch((error: unknown) => { if (found.length) return ''; throw error })
+        const known = new Set(found.map((item) => item.url))
+        const works = this.famousIn(popular.under ? partUnder(html, popular.under) : html, url)
+        if (page === 1 && isNewest(works)) break
+        found.push(...works.filter((item) => !known.has(item.url)))
+      }
+    } else if (!popular) {
+      if (!this.first) await this.browse(1)
+      for (const at of isMadara(this.site.recipe) ? madaraMostRead(this.site.recipe).map((path) => this.at(path)) : this.first?.orders ?? []) {
+        const works = this.famousIn(await this.page(at, 'list', undefined, this.timeoutMs).catch(() => ''), at)
+        if (works.length < FEW || isNewest(works)) continue
+        found.push(...works)
+        break
+      }
+    }
+    return { items: found, hasMore: false, page: 1 }
+  }
+
+  /** The site's list as it always was. */
+  private async catalog(wanted: number): Promise<SourceListing> {
     const { list, home = '/', newest, firstPage = 1 } = this.site.recipe
     if (list && !(newest && wanted === 1)) {
       const url = this.at(list.replace('{n}', String(wanted - (newest ? 2 : 1) + firstPage)))
       const html = await this.page(url, 'list')
       const items = this.summaries(html, url)
       if (wanted === 1 && items.length < FEW) this.refuseMoved(html, url)
+      if (wanted === 1) this.noteFirst(html, url, items)
       return { items, hasMore: items.length >= 6, page: wanted }
     }
+    const part = (all: SourceMangaSummary[]): SourceListing => ({ items: all.slice((wanted - 1) * AT_ONCE, wanted * AT_ONCE), hasMore: all.length > wanted * AT_ONCE, page: wanted })
+    if (wanted > 1 && this.whole && this.now() - this.whole.at < WHOLE_MS) return part(this.whole.items)
     const html = await this.page(this.at(home), 'list')
     const all = this.summaries(newest ? html.slice(Math.max(0, html.lastIndexOf(newest))) : html, this.at(home))
     if (all.length < FEW) this.refuseMoved(html, this.at(home))
+    this.noteFirst(html, this.at(home), all)
     // The catalog goes on where the newest end; without one the rest of this page does.
-    return list ? { items: all, hasMore: true, page: 1 } : { items: all.slice((wanted - 1) * AT_ONCE, wanted * AT_ONCE), hasMore: all.length > wanted * AT_ONCE, page: wanted }
+    if (list) return { items: all, hasMore: true, page: 1 }
+    this.whole = { at: this.now(), items: all }
+    return part(all)
   }
 
   async search(query: string, _only?: 'novel', page = 1): Promise<SourceListing> {
@@ -128,11 +206,32 @@ export class AddedSiteConnector extends BaseConnector {
   }
 
   private summaries(html: string, url: string): SourceMangaSummary[] {
+    return this.ranked(html, url).map(({ item }) => item)
+  }
+
+  /** The works of a page in the order of their rank, where its data has one. */
+  private famousIn(html: string, url: string): SourceMangaSummary[] {
+    const works = this.ranked(html, url)
+    const isRanked = works.filter(({ rank }) => rank !== undefined).length * 2 > works.length
+    return (isRanked ? works.sort((a, b) => (a.rank ?? Infinity) - (b.rank ?? Infinity)) : works).map(({ item }) => item)
+  }
+
+  private ranked(html: string, url: string): { item: SourceMangaSummary; rank?: number }[] {
     if (this.covers.size > MOST_COVERS) this.covers.clear()
-    return (findWorks(html, url, this.site.recipe.works)?.works ?? []).map((work) => {
+    const { works: pattern, zone } = this.site.recipe
+    const works = findWorks(html, url, pattern)?.works ?? []
+    if (!works.length) return []
+    const cards = readCards(html, url, pattern, { now: this.now(), zone })
+    const data = readPageData(html, this.now())
+    return works.map((work) => {
       const thumbnail = this.fullCover(work.cover)
       if (thumbnail) this.covers.set(work.url, thumbnail)
-      return { sourceId: this.info.id, url: work.url, title: work.title, thumbnail, latestChapter: null, ...this.kind, ...named(work.names ?? []) }
+      const known = data?.(work.url, work.title)
+      const { latestChapter = null, latestAt, latestBy, ...card } = cards.get(workKeyOf(work.url)) ?? {}
+      // The data has the moment itself, a card only words for it.
+      const newest = known?.latestAt !== undefined ? {} : { latestChapter, ...(latestAt === undefined ? {} : { latestAt }), ...(latestBy === undefined ? {} : { latestBy }) }
+      const { rank, kind, ...said } = { ...card, ...newest, ...known }
+      return { rank, item: { sourceId: this.info.id, url: work.url, title: work.title, thumbnail, latestChapter: null, ...said, ...this.kindOr(kind), ...named(work.names ?? []) } }
     })
   }
 
@@ -174,12 +273,14 @@ export class AddedSiteConnector extends BaseConnector {
     return {
       sourceId: this.info.id, url: mangaUrl, title: found.title, thumbnail: this.fullCover(found.cover) ?? this.covers.get(mangaUrl) ?? null,
       latestChapter: chapters[0]?.title ?? null, description: found.description, author: found.author,
-      artist: null, genres: found.genres, status: found.status, chapters, ...(found.kind ? { kind: found.kind } : {}), ...this.kind, ...named(found.names)
+      artist: null, genres: found.genres, status: found.status, chapters, ...this.kindOr(found.kind), ...named(found.names)
     }
   }
 
-  private get kind(): { kind?: 'novel' } {
-    return this.site.recipe.novels ? { kind: 'novel' } : {}
+  /** What a work is: a novel on a site of novels, else what is said of it, else what everything there is. */
+  private kindOr(said: WorkKind | null | undefined): { kind?: WorkKind } {
+    const kind = this.site.recipe.novels ? 'novel' : said ?? this.site.recipe.kind
+    return kind ? { kind } : {}
   }
 
   async novelChapter(chapterUrl: string): Promise<NovelText> {
@@ -241,6 +342,7 @@ export class AddedSiteConnector extends BaseConnector {
     const html = await this.page(chapterUrl, 'chapter')
     const found = readPages(html, chapterUrl)
     if (this.locked.has(chapterUrl) && (!found.images.length || leadsBack(html, chapterUrl))) throw new LookupError('locked')
+    if (!found.images.length && saysLocked(html)) throw new LookupError('locked')
     if (!found.images.length) this.refuseMoved(html, chapterUrl)
     if (!this.render || this.site.recipe.render.includes('chapter') || (!found.partial && found.images.length >= 3)) return { chapterUrl, images: found.images, ...pageSizes(found.sizes) }
     // Some images load only while reading: let the hidden browser read to the end.

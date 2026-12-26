@@ -2,7 +2,8 @@
 // Run by node (the engine's `executableArgs` test seam), it accepts the same
 // flags, streams fake progress to stderr and writes the output file. Like the
 // real tool, a folder input (-i dir -o dir) processes every image in one run and
-// names each output <name>.<format>.
+// names each output <name>.<format>, and a file it cannot open ("no picture") is
+// only named in what it says: it ends as if all were well and writes nothing.
 // Optional environment (used by tests/e2e/live-enhance.mjs):
 //   MANGA_SHELF_FAKE_UPSCALER_FAIL      a file path; while it exists every run fails
 //   MANGA_SHELF_FAKE_UPSCALER_DELAY_MS  extra time per run
@@ -55,6 +56,11 @@ const firstFlakyRun = flaky && !existsSync(marker)
 if (flaky) writeFileSync(marker, '1')
 
 console.error('[0 Fake Vulkan GPU]  queueC=2[8]  queueG=0[16]  queueT=1[2]')
+if (!isFolder && /^(?:no picture|$)/.test(readFileSync(input).subarray(0, 10).toString('latin1'))) {
+  console.error(`decode image ${input} failed`)
+  log({ ok: false })
+  process.exit(0)
+}
 if (!isFolder) writeFileSync(output, 'partial')
 
 const steps = slow ? Array.from({ length: 40 }, (_, index) => ((index + 1) / 40) * 100) : [0, 25, 50, 75, 100]

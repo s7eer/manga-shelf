@@ -3,7 +3,8 @@
  * what happens from then on, so chapters that were put into a folder while the app was closed were never noticed.
  *
  * Only names are compared, one folder after the other, and a chapter folder that is known is not opened. The shelf reads
- * a folder again when something in it is not what the library knows.
+ * a folder again when something in it is not what the library knows. Of novels, and of the works that were read last, it
+ * is also seen when a file became another one of the same name: a book grows, a bad scan is replaced.
  */
 import { promises as fsp } from 'node:fs'
 import { join, resolve } from 'node:path'
@@ -13,11 +14,15 @@ import { variantSourcePath } from '../shared/variants'
 import { readChapterFolder } from './chapter-folder'
 import { drives } from './drives'
 import { booksAmong, isLeftOut } from './novel/files'
+import { isGone } from './watched-folders'
 
 type Known = Pick<Series, 'rootPath' | 'chapters' | 'editions'>
 
 /** So many files that seem to be gone are asked for at most. */
 const MOST_ASKED = 50
+/** So many files of a work are compared with what they were, and those of so many works. */
+const MOST_COMPARED = 2000
+const CLOSELY = 12
 const PAUSE_MS = 40
 
 const clean = (path: string): string => path.replace(/\//g, '\\').toLowerCase()
@@ -61,8 +66,10 @@ export async function holdsOthers(series: Known): Promise<boolean> {
 export interface FolderRoundOptions {
   /** The works of the library that begin in this folder. */
   worksIn(rootPath: string): Known[]
-  /** The folder has to be read again. */
-  tell(rootPath: string): void
+  /** The folder has to be read again; `changed`: files in it that became others under their names. */
+  tell(rootPath: string, changed?: string[]): void
+  /** It is not there, though its drive is. */
+  gone?(rootPath: string): void
   /** Between two folders: pages somebody opens meanwhile come first. */
   pauseMs?: number
 }
@@ -70,31 +77,56 @@ export interface FolderRoundOptions {
 export class FolderRound {
   private turn = 0
   private readonly looking = new Set<string>()
+  /** Size and time of files as they were at the last look. What was not looked at before is only noted. */
+  private readonly signs = new Map<string, string>()
 
   constructor(private readonly options: FolderRoundOptions) {}
 
   /** Into all of these, one after the other. A new round ends the one before it. */
   async go(rootPaths: readonly string[]): Promise<void> {
     const turn = ++this.turn
-    for (const rootPath of rootPaths) {
-      await this.look(rootPath)
+    for (const [index, rootPath] of rootPaths.entries()) {
+      await this.look(rootPath, index < CLOSELY)
       await new Promise((done) => { setTimeout(done, this.options.pauseMs ?? PAUSE_MS) })
       if (turn !== this.turn) return
     }
   }
 
-  async look(rootPath: string): Promise<void> {
+  /** Only at the names in these, without ending a round that is on its way. */
+  async glance(rootPaths: readonly string[]): Promise<void> {
+    for (const rootPath of rootPaths) await this.look(rootPath, false)
+  }
+
+  /** `closely`: also at what its files are like. */
+  async look(rootPath: string, closely = true): Promise<void> {
     const key = clean(rootPath)
     if (this.looking.has(key)) return
     this.looking.add(key)
     try {
       if (!(await drives.isThere(rootPath))) return
-      for (const work of this.options.worksIn(rootPath)) if (await holdsOthers(work)) { this.options.tell(rootPath); return }
+      if (await isGone(rootPath)) { this.options.gone?.(rootPath); return }
+      for (const work of this.options.worksIn(rootPath)) {
+        const changed = closely || isOfText(work) ? await this.changedIn(work) : []
+        if (changed.length || await holdsOthers(work)) { this.options.tell(rootPath, changed); return }
+      }
     } catch (error) {
       console.error('Looking into a folder of the library failed', rootPath, error)
     } finally {
       this.looking.delete(key)
     }
+  }
+
+  /** The files that are other ones than at the last look, under the same names. */
+  private async changedIn(work: Known): Promise<string[]> {
+    const changed: string[] = []
+    for (const name of [...filesInside(work).keys()].slice(0, MOST_COMPARED)) {
+      const path = join(work.rootPath, name)
+      const sign = await fsp.stat(path).then(({ size, mtimeMs }) => `${size} ${mtimeMs}`, () => null)
+      const before = this.signs.get(clean(path))
+      if (sign) this.signs.set(clean(path), sign)
+      if (sign && before && before !== sign) changed.push(name)
+    }
+    return changed
   }
 
   stop(): void {

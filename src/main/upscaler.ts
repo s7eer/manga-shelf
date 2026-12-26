@@ -27,8 +27,12 @@ const MODEL_SCALES: Record<UpscalerModel, readonly UpscalerScale[]> = {
 const IMAGE_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.webp'])
 const MAX_FILES = 5000
 const CAPTURED_OUTPUT = 32 * 1024
-const MISSING_TOOL =
-  'The Real-ESRGAN upscaler is not installed. Reinstall Manga Shelf, or run "npm run fetch-tools" when developing.'
+/** In development `npm run fetch-tools` brings both (docs/upscaler.md). */
+const MISSING_TOOL = 'The upscaler is missing. Install Manga Shelf again. A virus scanner may have removed it.'
+const MISSING_MODELS = 'The upscaler’s models are missing or damaged. Install Manga Shelf again.'
+const NO_VULKAN = 'The graphics card of this PC cannot sharpen pages: it offers no Vulkan. A newer driver from NVIDIA, AMD or Intel may help, unless the card is very old.'
+/** Windows found no vulkan-1.dll, and ended the tool before its first line. */
+const DLL_NOT_FOUND = 0xC0000135
 
 // ---------------------------------------------------------------------------
 // PNG probe image (no native image library needed)
@@ -164,17 +168,20 @@ function lastErrorLine(log: string): string | null {
 
 /** Turn the tool's stderr into a reason a person can act on. */
 export function describeUpscalerFailure(log: string, code: number | null): string {
-  if (/vkCreateInstance|no vulkan|vulkan.*(?:not|fail)|failed to find.*vulkan/i.test(log)) {
-    return 'No Vulkan GPU was found. Update your AMD graphics driver and try again.'
-  }
-  if (/invalid gpu|no gpu|gpu.*not found/i.test(log)) return 'The Vulkan GPU could not be opened.'
-  if (/find_blob|\.param|\.bin|model.*(?:not|fail|load)/i.test(log)) {
-    return 'The upscaler models are missing or damaged. Run "npm run fetch-tools" again.'
-  }
+  // Node gives the codes of Windows with a sign or without one.
+  const ended = code === null ? 0 : code >>> 0
+  if (ended === DLL_NOT_FOUND || /vkCreateInstance|no vulkan|vulkan.*(?:not|fail)|failed to find.*vulkan/i.test(log)) return NO_VULKAN
+  if (/invalid gpu|no gpu|gpu.*not found/i.test(log)) return 'The graphics card could not be opened. Restart the PC, or update its driver.'
+  if (/find_blob|\.param|\.bin|model.*(?:not|fail|load)/i.test(log)) return MISSING_MODELS
   if (/invalid scale/i.test(log)) return 'This upscaler model does not support the chosen scale.'
   const detail = lastErrorLine(log)
-  return detail ? `The upscaler failed: ${detail}` : `The upscaler failed (exit code ${code ?? 'unknown'}).`
+  if (detail) return `The upscaler failed: ${detail}`
+  return ended >= 0xC0000000 ? `The upscaler stopped (0x${ended.toString(16).toUpperCase()}). A newer driver for the graphics card often helps.` : `The upscaler failed (exit code ${code ?? 'unknown'}).`
 }
+
+/** The tool did not even begin. */
+const describeNoStart = (error: Error): string =>
+  `The upscaler could not start (${(error as NodeJS.ErrnoException).code ?? error.message}). A virus scanner may be blocking it: allow Manga Shelf there.`
 
 // ---------------------------------------------------------------------------
 // Paths
@@ -518,6 +525,9 @@ const stagedName = (index: number, input: string, extension: string): string => 
   return `p${index}-${stem}${extension}`
 }
 
+/** Of a picture it cannot open the tool only says so, and ends as if all were well. */
+const cannotOpen = (log: string): boolean => /decode image .* failed/i.test(log)
+
 const success = (fraction: number) => Math.round(fraction * 1000) / 10
 const overallPercent = (index: number, filePercent: number, count: number) =>
   count <= 0 ? 100 : success((index + Math.min(100, Math.max(0, filePercent)) / 100) / count)
@@ -588,10 +598,7 @@ export class UpscalerEngine {
       return { available: false, reason: MISSING_TOOL }
     }
     if (!this.hasModel(DEFAULT_UPSCALER_MODEL, DEFAULT_UPSCALER_SCALE)) {
-      return {
-        available: false,
-        reason: 'The upscaler models are missing. Run "npm run fetch-tools" again, or reinstall Manga Shelf.'
-      }
+      return { available: false, reason: MISSING_MODELS }
     }
 
     let scratch: string | null = null
@@ -605,7 +612,7 @@ export class UpscalerEngine {
         env: this.env
       })
       const log = `${run.stdout}\n${run.stderr}`
-      if (run.spawnError) return { available: false, reason: `The upscaler could not start: ${run.spawnError.message}` }
+      if (run.spawnError) return { available: false, reason: describeNoStart(run.spawnError) }
       if (run.timedOut) {
         return { available: false, reason: 'The upscaler did not respond in time. Check your graphics driver and try again.' }
       }
@@ -842,7 +849,7 @@ export class UpscalerEngine {
 
     if (!existsSync(this.executable)) return final('failed', 0, MISSING_TOOL)
     if (!files.every((file) => this.hasModel(prepared.model, file.scale))) {
-      return final('failed', 0, 'The upscaler models are missing. Run "npm run fetch-tools" again, or reinstall Manga Shelf.')
+      return final('failed', 0, MISSING_MODELS)
     }
     try {
       await fsp.mkdir(prepared.outputDir, { recursive: true })
@@ -868,12 +875,10 @@ export class UpscalerEngine {
       const base = { id: prepared.id, fileIndex: index, fileCount: files.length, file: file.input }
       this.emit({ ...base, phase: 'running', fileProgress: 0, progress: overallPercent(index, 0, files.length) })
 
-      try {
-        const stat = await fsp.stat(file.input)
-        if (!stat.isFile() || stat.size === 0) throw new Error(`${basename(file.input)} is missing or empty.`)
-      } catch {
+      const found = await fsp.stat(file.input).catch(() => null)
+      if (!found?.isFile() || found.size === 0) {
         const error = `${basename(file.input)} is missing or empty.`
-        results.push({ input: file.input, output: null, ok: false, error })
+        results.push({ input: file.input, output: null, ok: false, error, ...(found?.isFile() ? { unreadable: true } : {}) })
         this.emit({
           ...base,
           phase: 'file-error',
@@ -885,6 +890,7 @@ export class UpscalerEngine {
       }
 
       let error: string | null = null
+      let unreadable = false
       let interrupted = false
       let lastPercent = 0
       // One retry per page: a crashed tool run must not lose the whole chapter.
@@ -929,16 +935,20 @@ export class UpscalerEngine {
         }
 
         error = null
-        if (run.spawnError) error = `Could not start the upscaler: ${run.spawnError.message}`
+        if (run.spawnError) error = describeNoStart(run.spawnError)
         else if (run.timedOut) error = `${basename(file.input)} took too long to upscale.`
         else if (run.code !== 0) error = describeUpscalerFailure(`${run.stdout}\n${run.stderr}`, run.code)
 
         if (!error) {
           const written = await fsp.stat(file.temp).catch(() => null)
-          if (!written || written.size === 0) error = 'The upscaler finished without writing an image.'
+          if (!written || written.size === 0) {
+            unreadable = cannotOpen(`${run.stdout}\n${run.stderr}`)
+            error = unreadable ? `${basename(file.input)} is damaged, or no picture.` : 'The upscaler finished without writing an image.'
+          }
         }
         if (!error) break
         await fsp.rm(file.temp, { force: true }).catch(() => {})
+        if (unreadable) break
       }
 
       if (interrupted) {
@@ -956,7 +966,7 @@ export class UpscalerEngine {
 
       if (error) {
         await fsp.rm(file.temp, { force: true }).catch(() => {})
-        results.push({ input: file.input, output: null, ok: false, error })
+        results.push({ input: file.input, output: null, ok: false, error, ...(unreadable ? { unreadable } : {}) })
         this.emit({
           ...base,
           phase: 'file-error',

@@ -54,12 +54,19 @@ something new, add it to `system.css` with a name that says what it is for, then
 | State | `.source-state` | nothing here, did not work |
 | Bone | `.bone` | the shape of what is loading |
 | Waiting page | `.page-waiting` | a page of the reader that is on its way: a dark sheet with its number, or why it did not come |
-| Menu | `components/MenuButton.tsx`, `components/PopMenu.tsx` | a few choices at a button, or where the right mouse button was pressed: a chapter, a page of the reader. There is no other kind of menu |
+| Menu | `components/MenuButton.tsx`, `components/PopMenu.tsx` | a few choices at a button, or where the right mouse button was pressed: a chapter, a page of the reader, a field or marked words (`components/TextMenu.tsx`). There is no other kind of menu |
+| Pick | `.pick` | one word out of a few on a line of its own, without a frame: kinds, languages, the order of the wall |
 | Two pages | `components/PagePeek.tsx` (`.peek`) | one page of a chapter in small, or the words of a paragraph, so that somebody sees whether it is the right one |
-| Strip | `.strip` > `.panel` | choosing one of several places by its picture; `.is-add` at its end stays in view |
+| Way back | `.way-back`: `reader/WayBackButton.tsx`, and a plate on the page of a work | a red point and "Back to chapter 818, page 4": to where reading stopped, only while somebody is somewhere else ([places.md](places.md)) |
+| Small pages | `.mini`: `reader/SliderCard.tsx`, `reader/AllPages.tsx` | pages of the reader in small: over its slider, and all of them over its bar. The open one is red |
 
 A work card is `components/WorkCard.tsx`; do not draw another one. A cover from a site is `components/SitePicture.tsx`,
 which asks for a fitting size and stops loading when it leaves the page.
+
+## Contrast themes of Windows
+
+Windows then paints every surface in one colour. What tells something by a surface alone (what is chosen, where one is) needs a
+line in `styles/contrast.css`, with the colours of the theme (`Highlight`, `HighlightText`). Seen with `page.emulateMedia({ forcedColors: 'active' })`.
 
 ## Light mode
 
@@ -67,6 +74,9 @@ On a PC with little to spare the root element carries `data-light` and `styles/l
 movement. It works by itself for everything that uses `--quick`, `--move` and `--settle` and for every `box-shadow`; a line
 drawn with `box-shadow` has to be named there to stay. Movement made in code asks `prefersReducedMotion()`, scrolling to
 something takes `scrollBehavior()`. Settings calls it "For slower PCs": "light" would promise white pages.
+
+What is far from the screen is not laid out (`content-visibility: auto` on the library and the days of the calendar), and its height is only guessed until it was seen. Whoever restores a place on a
+page that was drawn anew calls `goBackTo` (`state/whole-page.ts`); a new long list with that rule needs its line for `:root[data-whole]`.
 
 ## Home, the front page of the day
 Chosen on 2026-12-24 out of three clickable designs. Two rules set everything on it:
@@ -121,3 +131,68 @@ What the sentences mean and who is asked stands in `docs/calendar.md`.
 
 A sentence is made in one place, `shared/calendar/when.ts`: `text` is the whole of it, `short` what is left to say under the name of its day.
 "Next" on Home is what its reader opens next, so Home says "New chapter on Sunday 3 January".
+
+## Sites
+
+One page for all sites and for any one of them: what is new for its reader, and under it a wall of everybody's works by days. What is gathered, what
+counts as new and how well known a work is stands in `docs/feed.md`.
+
+| Part | Where | What to know |
+|---|---|---|
+| The page as it stands | `sites/useWall.ts`, `sites/wall-days.ts` | It is laid out once for each opening and each choice, and then nothing on it moves. What comes later goes below what was drawn (`goOn`), or waits for "New works" and the next visit. Back finds it as it was left. Until the sites have answered every place is drawn, and nobody is waited for longer than nine seconds. |
+| The first row | `sites/SinceRow.tsx`, `sites/first-row.ts`, `sites/own-works.ts` | New chapters of the reader's own works, the red line, what they are in the middle of. The best known works of the last days fill it up, and always stand before the line where nothing of the reader's own does. As on Home a press goes on from the reader's own place, and the name leads to the page of the work. |
+| The wall | `sites/Wall.tsx`, `sites/strip-of.ts` | Days by `time`, inside a day by `fame`. What nobody has marked, read or put among the most read waits behind one plate at the end of its day; of one site alone, and of novels, nothing does. "Today" stands alone once eight known works have come. What was there at the last visit is one group behind the red line. A row is drawn when it comes near, and further pages of the sites are asked for by itself. |
+| What is chosen | `sites/site-choice.ts`, `sites/SitesBar.tsx` | The last press wins: what does not go with it gives way, so no press leads to an empty page. It is kept, and a site that is gone leaves it. |
+| The sheet of sites | `sites/SitesSheet.tsx`, `sites/sheet-plan.ts`, `sites/site-art.ts` | In colour is what the page shows. The first press on a site means it alone, the next ones add a site or take it out; the name of a language stands for all of its sites. With more sites the sheet gets wider and its slices lower, so that it does not scroll. |
+| One site | `sites/SiteFinds.tsx`, `sites/SiteTrouble.tsx` | Chosen alone, the field searches there and the time stands under a work instead of a name that would be the same everywhere. The page says when it does not answer, keeps programs out or has moved. |
+| When somebody was here | `sites/visit.ts` | More than half an hour away is another visit. The page counts as looked at while the mouse or the keys move, so one that is left open over night still has its line in the morning. |
+
+A wide picture that comes later is not put into a strip that stands: it is there at the next visit. The whole page in all its states: `node tests/e2e/sites-wall.mjs`.
+
+## Strips and the ruler
+
+Works stand in rows as leaning strips of their pictures, and the chapters of a work are a striped bar. These parts (`src/renderer/src/strips/`) know nothing of sites or
+the library: whoever uses them says in plain words and numbers what is there. `node tests/e2e/strips.mjs` draws them in all their states into `.tmp/shots/strips-*.png`.
+
+| Part | Where | What to know |
+|---|---|---|
+| A row | `LeanStrip.tsx` | `tall` is the first row of a page, `low` a row of the wall, `few` what is opened under one. Its height follows from the window alone, so nothing moves when a picture comes. Pointed at, a strip opens as far as its picture goes, over its neighbours but never over the red line. |
+| How rows are filled | `strip-rows.ts` | `rowPlan` gives the widths of one row. A first row that has no room for its strips goes on past the edge of the window instead of making them thin. `wallRows` puts groups, such as days, into rows: the first work of a group is the best known one and stands nearly twice as wide, works few know fill the last row, and the rest of them wait behind one plate. |
+| The picture in a strip | `strip-picture.ts`, `look-once.ts` | A picture is looked at once, as on Home (`home/faces.ts`, `home/looks.ts`), and what was seen is kept. It fills the strip and goes on behind the number, set so that as much as possible of its faces shows. Key art is taken where a strip is large, a cover everywhere else. Only rows near the screen ask for pictures. |
+| A number cut out | `CutNumber.tsx`, `cut-number.ts` | One looks through it into the picture. Its light is worked out from what lies under it, so its darkest corner stands out from the black by at least 3 : 1. It is grey without a picture, and for what was there before. |
+| The red line | `RedLine.tsx` | "You were here". Upright between strips or books, or `across` a list. Its words stand on a page once; the second line stands alone. |
+| The ruler | `ChapterRuler.tsx`, `chapter-ruler.ts` | Bright is what was read, dim what lies ahead, an outline what is missing. As many strokes as fit, whether there are five chapters or five thousand. Half a stroke means that some of its chapters are missing: a single one never vanishes. `large` holds the key art of the work, `bar` belongs over its volumes, `line` is one site among others. |
+
+A page measures itself once, with `useRoom`, and hands the room to every row:
+
+```tsx
+const [ref, room] = useRoom<HTMLDivElement>()
+const rows = useMemo(() => wallRows([{ key: 'today', name: 'Today', known, rest, count: 48 }], room, { more: true }), [known, rest, room])
+return <div ref={ref}>{rows.map(({ key, slots }) => <LeanStrip key={key} slots={slots} room={room} onOpen={open} />)}</div>
+```
+
+- `ref` belongs on an element that reaches from the first strip to the edge of the window. Its page needs `overflow-x: clip`, and `--in`, the distance from the rail, for a first row that is scrolled.
+- The key of a work is the focus key of its strip as well, for coming back to it.
+- A first row is given as `slots`. The first work of the reader's own weighs 2.1, the second 1.5, the third 1.15, all others 1.08.
+- `more` says that other works follow later. A last row that is not full waits for them, and the rows that stand stay as they are. `later` on a row draws its strips
+  only once it comes near, `onDrawn` tells that they are. `fills` of a group keeps the free places of its last row for works that are on their way.
+- `chaptersOf([[1, 15], [17, 26]], { last: 327 })` makes the chapters of a ruler out of numbers, `placeAt(chapters, 26)` a place in them, `hereWords` and `missingWords` say them in words. `onPick` gives the index of a chapter, also of one that is not here.
+
+## What a search found
+
+The work that fits best is set like the book in front on Home, with its book closed. Under it stands, by language, which chapters each site has, and then the others as strips.
+`node tests/e2e/search-sites.mjs` draws all states into `.tmp/shots/search-*.png`.
+
+| Part | Where | What to know |
+|---|---|---|
+| The head | `sites/FoundHead.tsx` | On how many sites the work is, and a stroke for each site: tall and white has it, dark has it not, red did not answer, an outline is still being asked. It shrinks beside the field and never moves it. |
+| The spread | `sites/FoundSpread.tsx`, `sites/found-spread.ts` | The picture is as high as the words, so both end on one line. A face stands in the gap before the book. Without key art the cover stands behind its own book. In a narrow window the picture lies over the words. |
+| The buttons | `choicesOf` in `sites/chapters-there.ts` | A reader chooses a language, not a site. Arabic comes first, and white is the first one that has the beginning. Who reads the work already goes on where they stopped. |
+| A site | `sites/SiteLine.tsx`, `sites/FoundPlaces.tsx` | One low line: name, ruler, and what it has in words. All sites share one ruler, up to the last chapter anywhere. Of more than eight in one language the last ones stand behind one line. "All" is only said once two sites agree on the last chapter, or every site has answered. |
+| What stands where | `sites/found-order.ts`, `state/search-page.ts` | See below. |
+
+**It stands still.** Sites answer within seconds of each other, and one may hang.
+- The best work is shown once it is clear: it is the very name on two sites, or nothing better has come for a moment. Later only the very name that was typed takes its place.
+- The others appear when most sites have answered. From then on what comes late goes behind the rest, and a line keeps its room when its site turns out to have nothing.
+- The lines of a language stand as they came, and glide once into order: the fullest first. What somebody points at does not move at all.
+- What stands where is kept while a work is looked at: coming back, the page is as it was left.

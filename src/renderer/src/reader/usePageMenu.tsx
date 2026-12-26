@@ -57,7 +57,7 @@ export function usePageMenu(options: Options): { menu: ReactNode; onContextMenu(
   const onContextMenu = (event: MouseEvent) => {
     const root = viewport.current
     const target = event.target as Element
-    if (!root || !hasBackend() || target.closest('input, .chapter-panel, .reader-tools, .reader-chrome, .reader-bottom')) return
+    if (!root || !hasBackend() || target.closest('input, .chapter-panel, .all-pages, .reader-tools, .reader-chrome, .reader-bottom')) return
     event.preventDefault()
     const box = target.closest<HTMLElement>('[data-page]')
     // The menu key has no place of its own: the page being read, in the middle of the window.

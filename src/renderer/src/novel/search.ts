@@ -36,6 +36,25 @@ function origins(text: string): number[] {
   return from
 }
 
+/**
+ * Which place is the one shown, after the list of them has changed. Only somebody who typed is taken to one: the first
+ * from the paragraph on top on. The list is also another one in the next chapter, and with every paragraph whose Arabic
+ * arrives, and then the page stays where it is. -1 = none; `here` is the place shown until then, in the same chapter.
+ */
+export function shownHit(hits: readonly Hit[], { typed, from, here }: { typed: boolean; from: number; here: Hit | null }): number {
+  if (typed) return hits.length ? Math.max(0, hits.findIndex((hit) => hit.n >= from)) : -1
+  const same = here ? hits.filter((hit) => hit.n === here.n) : []
+  return same.length ? hits.indexOf(same.reduce((near, hit) => (Math.abs(hit.start - here!.start) < Math.abs(near.start - here!.start) ? hit : near))) : -1
+}
+
+/** The place after the one that is shown, or before it. Where none is, the nearest one from the paragraph on top. */
+export function besideHit(hits: readonly Hit[], at: number, from: number, step: 1 | -1): number {
+  if (at >= 0) return (at + step + hits.length) % hits.length
+  const next = hits.findIndex((hit) => hit.n >= from)
+  if (step > 0) return Math.max(0, next)
+  return next === 0 || !hits.length ? hits.length - 1 : (next < 0 ? hits.length : next) - 1
+}
+
 /** Every place the words appear, in reading order. `folded` keeps the compared texts between keystrokes. */
 export function find(paragraphs: readonly string[], query: string, folded: Map<number, string> = new Map()): Hit[] {
   const wanted = fold(query).replace(/\s+/g, ' ').trim()

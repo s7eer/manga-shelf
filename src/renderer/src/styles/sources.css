@@ -1,46 +1,19 @@
-/* ---------- Sites: the page itself, the check of a new site, and "Find on other sites" ----------
-   The page is made of the shared parts in parts.css. The work page lives in source-manga.css
-   and the web reader in source-reader.css. */
+/* ---------- Sites: what a search found, the check of a new site, and "Find on other sites" ----------
+   The page itself is in sites.css, the page of a work in source-manga.css and the web reader in source-reader.css. */
 
 :root {
   --skeleton: var(--raised);
   --skeleton-shine: var(--edge);
 }
 
-.sites-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s4) var(--s5); margin-bottom: var(--s5); }
-.site-search { flex: 0 1 620px; }
-.site-search .switcher bdi { display: inline-block; max-width: 120px; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }
-.sites-languages { margin-bottom: var(--s3); }
-.works-more { display: flex; justify-content: center; margin-top: var(--s6); }
-
-/* Sites for novels stand apart at the end of the strip. */
-.panel.starts-group { margin-inline-start: var(--s4); }
-
-/* New chapters, by day. */
-.news-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); }
-.news-day { display: grid; justify-items: start; gap: var(--s2); }
-.news-day h4 { margin: 0; }
-.news-day + .news-day { margin-block-start: var(--s5); }
-.news-day .rows { width: 100%; }
-.news-day .row > .mark { flex: none; margin-inline-start: auto; }
-.news-day .row.is-seen strong { color: var(--soft); font-weight: 500; }
-
-/* The line under a work's name: its newest chapter. */
-.work-line { overflow: hidden; margin-block-start: calc(var(--s1) * -1); color: var(--muted); font: 500 var(--t-small)/1.35 var(--font); text-overflow: ellipsis; white-space: nowrap; }
-.work:has(> .work-name:dir(rtl)) .work-line { text-align: end; }
-.work.is-first .work-line { position: absolute; z-index: 1; inset: auto var(--s4) var(--s4); color: var(--soft); }
-.work.is-first:has(.work-line) .work-name { bottom: calc(var(--s4) + var(--s5)); }
-
-/* The work that was looked for, with every place it can be read. */
+/* The work that was looked for in the calendar. */
 .best { display: flex; align-items: center; gap: var(--s6); padding: var(--s5); background: var(--surface); border-radius: var(--r-frame); }
 .best > .work-cover { flex: none; width: 190px; }
 .best > div { min-width: 0; }
 .best h3 { font: 400 var(--t-title)/1 var(--display); overflow-wrap: anywhere; }
 /* Arabic letters reach further up and down than one line of the large face. */
 .best h3:dir(rtl) { font-weight: 700; line-height: 1.4; }
-.best h3 + .mark { margin-block-start: var(--s2); }
 .best p { margin-top: var(--s3); color: var(--muted); }
-.best-places { display: flex; flex-wrap: wrap; gap: var(--s3) var(--s4); margin-block: var(--s3) var(--s5); }
 
 /* Add site: the steps of the check, then what was found. */
 .app-dialog#add-site-dialog { width: min(calc(100% - 32px), 480px); }
@@ -102,7 +75,6 @@
 .move-shown .field { min-height: 40px; max-width: 200px; background: var(--raised); }
 
 @media (max-width: 1000px) {
-  .site-search { flex-basis: 100%; }
   .best { align-items: start; gap: var(--s5); }
   .best > .work-cover { width: 130px; }
 }

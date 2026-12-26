@@ -5,7 +5,7 @@
  */
 const waiting = new Set<() => void>()
 
-/** `say` is called when the window closes, before the library is written. The answer takes it back. */
+/** `say` is called when the window closes, before the library is written; a setting can be sent off here as well. The answer takes it back. */
 export function beforeLastSave(say: () => void): () => void {
   waiting.add(say)
   return () => { waiting.delete(say) }

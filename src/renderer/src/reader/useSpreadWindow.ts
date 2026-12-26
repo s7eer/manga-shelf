@@ -39,7 +39,7 @@ export function useSpreadWindow({ viewport, layout, available, rtl, spread }: Op
   /** Where a new spread opens. It stays there, also while its sizes are still coming, until somebody moves it. */
   const pinned = useRef<'start' | 'end' | null>('start')
   const next = useRef<'start' | 'end'>('start')
-  const placed = useRef<Spot | null>(null)
+  const placed = useRef<Spot & { width: number; height: number } | null>(null)
   const seen = useRef('')
 
   useLayoutEffect(() => {
@@ -53,7 +53,7 @@ export function useSpreadWindow({ viewport, layout, available, rtl, spread }: Op
     }
     if (!pinned.current) return
     root.scrollTo(pinned.current === 'end' ? stops[stops.length - 1] : stops[0])
-    placed.current = { left: root.scrollLeft, top: root.scrollTop }
+    placed.current = { left: root.scrollLeft, top: root.scrollTop, width: root.clientWidth, height: root.clientHeight }
   }, [viewport, stops, spread, glide])
 
   useEffect(() => {
@@ -61,7 +61,9 @@ export function useSpreadWindow({ viewport, layout, available, rtl, spread }: Op
     if (!root) return
     const onScroll = () => {
       const at = placed.current
-      if (at && (Math.abs(root.scrollLeft - at.left) > 1 || Math.abs(root.scrollTop - at.top) > 1)) pinned.current = null
+      // A window that changes its size moves the page by itself: it is placed anew in a moment.
+      if (!at || at.width !== root.clientWidth || at.height !== root.clientHeight) return
+      if (Math.abs(root.scrollLeft - at.left) > 1 || Math.abs(root.scrollTop - at.top) > 1) pinned.current = null
     }
     const takeOver = () => glide.stop()
     root.addEventListener('scroll', onScroll, { passive: true })
@@ -90,8 +92,9 @@ export function useSpreadWindow({ viewport, layout, available, rtl, spread }: Op
       if (!first) return
       glide.stop()
       pinned.current = 'start'
-      viewport.current?.scrollTo(first)
-      placed.current = first
+      const root = viewport.current
+      root?.scrollTo(first)
+      placed.current = root && { ...first, width: root.clientWidth, height: root.clientHeight }
     },
     hold: (direction) => glide.hold(direction),
     release: () => glide.release()

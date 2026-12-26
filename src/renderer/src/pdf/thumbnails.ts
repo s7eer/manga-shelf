@@ -2,6 +2,7 @@ import { useEffect, useState, useSyncExternalStore, type RefObject } from 'react
 import type { Chapter, Series } from '../../../shared/types'
 import type { Volume } from '../../../shared/volumes'
 import { documentPool, openDocument, type OpenedDocument } from './documents'
+import { unfinishedFile } from './pictures'
 import { chapterSourceUrl, fetchPageList, isImageSource, renderImagePage } from './sources'
 
 /** Width of a cover thumbnail. */
@@ -96,6 +97,25 @@ export const setPageCountListener = (listener: PageCountListener | null) => { on
 let chain: Promise<unknown> = Promise.resolve()
 const pending = new Map<string, Promise<string | null>>()
 
+/** A first page whose file ends too soon may only be on its way. It becomes the cover when the file has stayed the same for so long. */
+const SETTLED_MS = 4000
+const unsettled = new Map<string, { stamp: string | null; since: number }>()
+
+/** True when this first page can be kept. Otherwise it is asked for again by itself. */
+function isSettled(name: string, canvas: HTMLCanvasElement, again: () => void): boolean {
+  const file = unfinishedFile(canvas)
+  const before = unsettled.get(name)
+  if (!file || (before?.stamp === file.stamp && Date.now() - before!.since >= SETTLED_MS)) {
+    unsettled.delete(name)
+    return true
+  }
+  if (before?.stamp !== file.stamp || !before) {
+    unsettled.set(name, { stamp: file.stamp, since: Date.now() })
+    window.setTimeout(again, SETTLED_MS + 50)
+  }
+  return false
+}
+
 /**
  * Render page 1 at 480 px wide, store it as WebP in userData/thumbnails, and reuse it.
  * One serial chain for all, so generation stays lazy and never runs two renders at once.
@@ -121,7 +141,10 @@ export function ensureThumbnail(series: Series, chapter: Chapter): Promise<strin
       // Archives and image folders: page 1 decoded straight to the thumbnail width. A packed archive is not unpacked for it.
       const { pages } = await fetchPageList(url, true)
       onPageCount?.(series.id, chapter.key, pages.length)
-      return save(await renderImagePage(url, 1, THUMB_WIDTH, { maxEdge: 4096, placeholderOnError: false, pages }))
+      const canvas = await renderImagePage(url, 1, { width: THUMB_WIDTH }, { maxEdge: 4096, placeholderOnError: false, pages })
+      if (isSettled(name, canvas, () => { void ensureThumbnail(series, chapter) })) return save(canvas)
+      canvas.width = 0
+      return null
     }
     const render = async (doc: OpenedDocument['doc']): Promise<string> => {
       onPageCount?.(series.id, chapter.key, doc.numPages)

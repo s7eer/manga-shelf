@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef } from 'react'
 import { flushSync } from 'react-dom'
 import type { Series } from '../../../shared/types'
+import type { ReadingPlace } from '../reader/useWhereabouts'
 import { beforeLastSave } from '../state/last-words'
 import { useLibrary } from '../state/library'
 import type { ColumnControls } from './useColumn'
@@ -21,17 +22,18 @@ interface Options {
   item: Item | undefined
   /** The sentence being read aloud. */
   spoken: Spoken | null
+  /** Where the person is in the work, and what of that is worth keeping. */
+  where: ReadingPlace
 }
 
 /** Keeps the reading place in the library, with what was learned about the chapter: that it was opened, and how long it is. */
-export function useKeepPlace({ series, flow, column, item, spoken }: Options): void {
-  const { setProgress, markChapterSeen, setChapterMeta } = useLibrary()
+export function useKeepPlace({ series, flow, column, item, spoken, where }: Options): void {
+  const { markChapterSeen, setChapterMeta } = useLibrary()
   const { reading } = column
-  /** The last place in a chapter that is open: it is the one that counts while another is on its way, or cannot be read. */
-  const last = useRef<{ chapterKey: string; page: number } | null>(null)
   const note = useCallback((): void => {
     const place = column.place()
-    // Never for a chapter that did not open: a book that was moved must not turn page 200 into page 1.
+    // Never for a chapter that did not open: a book that was moved must not turn page 200 into page 1. The last place in one
+    // that did open is the one that counts while another is on its way, or cannot be read.
     const laid = flow.laidOf(place.key)
     if (!laid) return
     // Under a picture the paragraph before it is kept: it brings the picture back with it.
@@ -40,21 +42,17 @@ export function useKeepPlace({ series, flow, column, item, spoken }: Options): v
     if (spoken?.key === place.key && spoken.n > 0) page = spoken.n
     // A chapter whose end was seen is finished: going on begins with the next one.
     else if (reading.key === place.key && reading.percent >= 100) page = laid.paragraphs.length
-    last.current = { chapterKey: place.key, page: Math.max(1, page) }
-  }, [column, flow, spoken, reading])
-  const written = useRef('')
+    where.at({ chapterKey: place.key, page: Math.max(1, page), variant: null }, reading.key === place.key ? reading.percent : undefined)
+  }, [column, flow, spoken, reading, where])
   const keep = useCallback((): void => {
     note()
-    const mark = last.current && `${last.current.chapterKey}#${last.current.page}`
-    // Written already: whatever became of the place since (the work may have gone to another site) stands.
-    if (!mark || mark === written.current) return
-    written.current = mark
-    setProgress(series.id, { ...last.current!, variant: null })
-  }, [note, series.id, setProgress])
+    where.keep()
+  }, [note, where])
   const now = useRef(keep)
   now.current = keep
 
-  useEffect(note, [reading.key, reading.n, reading.percent, spoken?.n]) // eslint-disable-line react-hooks/exhaustive-deps
+  const here = item?.laid ? item.chapter.key : null
+  useEffect(note, [reading.key, reading.n, reading.percent, spoken?.n, here]) // eslint-disable-line react-hooks/exhaustive-deps
   const kept = useRef(0)
   useEffect(() => {
     // Every change of the place writes the whole library file, which a weak PC feels: not more often than this.
@@ -72,7 +70,6 @@ export function useKeepPlace({ series, flow, column, item, spoken }: Options): v
     }
   }, [])
 
-  const here = item?.laid ? item.chapter.key : null
   useEffect(() => { if (here) markChapterSeen(series.id, here) }, [here, series.id, markChapterSeen])
   const count = item?.laid?.paragraphs.length
   useEffect(() => { if (here && count) setChapterMeta(series.id, here, null, { pageCount: count }) }, [here, count, series.id, setChapterMeta])

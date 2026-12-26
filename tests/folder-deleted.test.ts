@@ -46,4 +46,17 @@ describe.skipIf(process.platform !== 'win32')('a watched folder that is deleted'
       expect(seen).toEqual(['One', 'Two'])
     } finally { importer.stop() }
   })
+
+  it('and what holds nothing to read there is not looked through at every turn, only once something came into it', async () => {
+    const root = join(base, 'anything'); const seen: string[] = []; const looks: string[] = []; let known: string[] = []
+    mkdirSync(join(root, 'Programs', 'Setup'), { recursive: true })
+    const scan = async (path: string) => { looks.push(path.split('\\').pop()!); return scanFolder(path) }
+    const importer = new AutoImporter({ isInLibrary: () => false, scan, known: () => known, saveKnown: (names) => { known = names }, onImport: (found) => seen.push(found.folderName), debounceMs: 50, pollMs: 100 })
+    try {
+      importer.start(root); await wait(900)
+      expect(looks).toEqual(['Programs'])
+      chapter(root, 'Programs', 1); await wait(900)
+      expect(seen).toEqual(['Programs'])
+    } finally { importer.stop() }
+  })
 })

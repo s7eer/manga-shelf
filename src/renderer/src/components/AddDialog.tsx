@@ -1,17 +1,22 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
-import { isAllThere, placesOf, sameTitle, withMoreChapters } from '../../../shared/chapter-list'
+import { apart, shortPath } from '../../../shared/apart'
+import { isAllThere, placesOf, sameTitle } from '../../../shared/chapter-list'
+import type { LostFiles } from '../../../shared/found-again'
 import { knownVolumeMap } from '../../../shared/known-series'
 import { isNovel } from '../../../shared/kinds'
 import { isLoose } from '../../../shared/loose-files'
-import { inReadingOrder } from '../../../shared/scan-rules'
 import { presentError } from '../../../shared/errors'
 import type { ScanResult, Series } from '../../../shared/types'
 import { isBackupName } from '../../../shared/backup'
 import { bringBackBackup } from '../state/backup'
+import { findOnDisk, joinFiles, lostFilesOf, takeAgain, tellMoved, type Again } from '../state/found-again'
 import { hasBackend, useLibrary, type AddSeriesOptions } from '../state/library'
+import { moveOthers } from '../library/move-others'
+import { looksUp } from '../state/looks-up'
 import { requestOpenSeries } from '../state/open-series'
+import { noteAnswered, noteWaiting } from '../state/waiting-lookups'
 import { customCoverUrl } from '../pdf/thumbnails'
-import { plural } from './common'
+import { MOST_LETTERS, plural } from './common'
 import { DropToAdd } from './DropToAdd'
 import { DialogHead, Modal } from './Modal'
 import { showNotice } from './Notices'
@@ -42,10 +47,20 @@ function describeSkipped(scans: ScanResult[]): string | null {
 
 const NOTHING = 'Nothing to read was found there. Comics can be folders of pictures, CBZ, CBR, CB7, CBT, ZIP or PDF; books EPUB or TXT.'
 
+/** The folder of the whole work, when the chosen one is only a part of it ("One Punch Man\\Volume 3"): somebody new takes a chapter for the work. */
+function folderAbove({ rootPath, folderName, loose }: ScanResult): string | null {
+  const at = rootPath.endsWith(`\\${folderName}`) ? -1 : rootPath.lastIndexOf(`\\${folderName}\\`)
+  return loose || at < 0 ? null : rootPath.slice(0, at + 1 + folderName.length)
+}
+
 /** Adds what a person chooses, or drops on the window: a series, single files, books, or a folder with many series. */
 export function AddDialog({ open, onOpen, onClose }: { open: boolean; onOpen: () => void; onClose: () => void }) {
-  const { library, addSeries, importSeries, refreshAniList, rescanSeries, seriesById, updateSeries } = useLibrary()
+  const { library, addSeries, importSeries, refreshAniList, ...actions } = useLibrary()
   const [scans, setScans] = useState<ScanResult[]>([])
+  /** Which of them are works of the library whose files were moved. */
+  const [again, setAgain] = useState<ReadonlyMap<ScanResult, Again>>(new Map())
+  /** What the files of a work of this name are up to, once the disk was asked. */
+  const [lost, setLost] = useState<{ id: string; files: LostFiles | undefined } | null>(null)
   /** What of the chosen files is not taken, in words. */
   const [skipped, setSkipped] = useState<string | null>(null)
   /** Which of several works to add, by their place in the list. */
@@ -55,6 +70,8 @@ export function AddDialog({ open, onOpen, onClose }: { open: boolean; onOpen: ()
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [findOnline, setFindOnline] = useState(true)
+  /** New works are looked up without being asked for. */
+  const looks = useRef(true)
   const [reviewing, setReviewing] = useState(false)
   const [coverPrefix, setCoverPrefix] = useState('')
   const titleRef = useRef<HTMLInputElement>(null)
@@ -76,6 +93,10 @@ export function AddDialog({ open, onOpen, onClose }: { open: boolean; onOpen: ()
       const full = found.filter((scan) => scan.chapters.length > 0)
       const isHere = hereIn(works.current)
       const fresh = full.filter((scan) => !isHere(scan))
+      const moved = await findOnDisk(fresh, works.current, true)
+      if (mine !== turn.current) return
+      setAgain(moved)
+      setLost(null)
       setScans(fresh)
       // When there is nothing to read at all, the reason below names them.
       setSkipped(full.length ? describeSkipped(found) : null)
@@ -100,6 +121,7 @@ export function AddDialog({ open, onOpen, onClose }: { open: boolean; onOpen: ()
     turn.current++
     setScans([]); setSkipped(null); setTitle(''); setError(''); setBusy(false); setReviewing(false)
     setFindOnline(navigator.onLine)
+    if (hasBackend()) void looksUp().then((on) => { looks.current = on; if (!on) setFindOnline(false) })
     setCoverPrefix(`new-${crypto.randomUUID().slice(0, 8)}`)
     const paths = dropped.current
     dropped.current = null
@@ -136,51 +158,76 @@ export function AddDialog({ open, onOpen, onClose }: { open: boolean; onOpen: ()
 
   const scan = scans.length === 1 ? scans[0] : null
   const several = scans.length > 1
+  const above = scan && folderAbove(scan)
   const wanted = scans.filter((_, index) => !left.has(index))
   const novel = !!scan && isBook(scan)
-  /** A series of this name that the files can join. */
-  const twin = scan && title.trim() ? works.current.find((series) => !series.web && isNovel(series) === novel && [series.title, ...(series.aliases ?? [])].some((name) => sameTitle(name, title))) : undefined
+  const found = scan ? again.get(scan) : undefined
+  /** A series of this name that the files can join, or one that is these files under another name. */
+  const twin = scan && title.trim() ? works.current.find((series) => !series.web && isNovel(series) === novel && [series.title, ...(series.aliases ?? [])].some((name) => sameTitle(name, title))) ?? found?.series : undefined
   const joining = !!twin && !asNew
+  const lostNow = twin && found?.series.id === twin.id ? found.lost : lost && lost.id === twin?.id ? lost.files : undefined
+  /** The files of that series are gone, and these are in their place: it is read from here, and nothing is added to it. */
+  const moved = !!twin && (found?.series.id === twin.id ? found.whole : !!lostNow?.all && !lostNow.unplugged)
+  const movedHere = scans.filter((entry) => again.get(entry)?.whole)
+
+  // Somebody has typed the name of another work: nobody has looked for the files of that one yet.
+  useEffect(() => {
+    if (!twin || found?.series.id === twin.id || lost?.id === twin.id) return
+    let open = true
+    void lostFilesOf([twin], true).then((files) => { if (open) setLost({ id: twin.id, files: files.get(twin.id) }) })
+    return () => { open = false }
+  }, [twin, found, lost])
   const defaultMap = (name: string) => scan?.suggestedVolumeMap ?? knownVolumeMap(name)
 
-  const add = (online?: OnlineApply) => {
+  /** `found`: what it is called online, when that is not its title. `refused`: what was found there is not wanted. */
+  const add = (online?: OnlineApply, found = online?.name, refused = false) => {
     if (!scan) return
     const name = title.trim() || scan.folderName
     const map = online?.volumeMap ?? defaultMap(name)
-    const options: AddSeriesOptions = map ? { volumeMapSource: online?.volumeMap ? online.volumeMapSource ?? 'manual' : 'known' } : {}
+    const options: AddSeriesOptions = { ...(map ? { volumeMapSource: online?.volumeMap ? online.volumeMapSource ?? 'manual' : 'known' } : {}), ...(found ? { aliases: [found] } : {}) }
     const series = addSeries(scan, name, map, scan.covers ?? online?.covers, options)
     onClose()
     // Under another tab, or far down a large library, it would not be seen.
-    showNotice(`${series.title} is in your library.`, [{ label: 'Open', run: () => requestOpenSeries(series.id) }])
-    // AniList metadata is independent of the ComicVine review: fill it in quietly.
-    if (!novel) void refreshAniList(series.id)
+    showNotice(`${apart(series.title)} is in your library.`, [{ label: 'Undo', run: () => actions.removeSeries(series.id) }, { label: 'Open', run: () => requestOpenSeries(series.id) }])
+    if (novel || refused || !(looks.current || online)) return
+    // AniList metadata is independent of the ComicVine review: fill it in quietly, and later when nobody answers now.
+    noteWaiting(series.id, navigator.onLine ? 'info' : 'all')
+    void refreshAniList(series.id).then(({ unanswered }) => { if (!unanswered) noteAnswered(series.id) })
   }
 
   const join = (series: Series) => {
     if (!scan) return
-    const { scan: joined, added, editions } = withMoreChapters(series, scan)
-    rescanSeries(series.id, joined)
     onClose()
-    const open = { label: 'Open', run: () => requestOpenSeries(series.id) }
-    const after = new Set(seriesById(series.id)?.chapters.map((chapter) => chapter.key))
-    const undo = {
-      label: 'Undo',
-      run: () => {
-        // What came in from elsewhere since then stays.
-        const since = seriesById(series.id)?.chapters.filter((chapter) => !after.has(chapter.key)) ?? []
-        updateSeries(series.id, { chapters: inReadingOrder([...series.chapters, ...since], series.title), volumeMap: series.volumeMap, customCovers: series.customCovers })
-      }
+    if (moved && lostNow) {
+      tellMoved([takeAgain(actions, scan, { series, whole: true, lost: lostNow })])
+      const others = works.current.filter((work) => work.id !== series.id)
+      void moveOthers(actions, others, series.rootPath, scan.rootPath).then((more) => tellMoved(more, true))
+      return
     }
+    const joined = joinFiles(actions, series.id, scan, lostNow)
+    if (!joined) return
+    const { added, editions, replaced } = joined
     const what = [added ? plural(added, 'chapter') : '', editions ? plural(editions, 'extra version') : ''].filter(Boolean).join(' and ')
-    showNotice(what ? `${what} added to ${series.title}` : `${series.title} has all of these already`, what ? [undo, open] : [open])
+    const words = [
+      what ? `${what} added to ${series.title}` : replaced ? '' : `${series.title} has all of these already`,
+      replaced ? `${plural(replaced, 'chapter')} of ${series.title} ${replaced === 1 ? 'is' : 'are'} read from here now` : ''
+    ].filter(Boolean).join('. ')
+    const open = { label: 'Open', run: () => requestOpenSeries(series.id) }
+    showNotice(words, what || replaced ? [{ label: 'Undo', run: joined.undo }, open] : [open])
+  }
+
+  /** Several works at once: those of the library are read from here, the others are added. */
+  const takeAll = async (): Promise<void> => {
+    tellMoved(wanted.flatMap((entry) => { const known = again.get(entry); return known ? [takeAgain(actions, entry, known)] : [] }))
+    // One after the other: each is looked up online, and the sites are asked slowly.
+    for (const work of wanted) if (!again.has(work)) await importSeries(work)
   }
 
   const submit = (event: FormEvent) => {
     event.preventDefault()
     if (several) {
       onClose()
-      // One after the other: each is looked up online, and the sites are asked slowly.
-      void (async () => { for (const work of wanted) await importSeries(work) })()
+      void takeAll()
       return
     }
     if (!scan) return
@@ -199,7 +246,7 @@ export function AddDialog({ open, onOpen, onClose }: { open: boolean; onOpen: ()
           <DialogHead id="add-title" title="Add to your library" onClose={onClose} />
           <OnlineReview mode="add" title={title.trim()} chapters={scan.chapters} currentMap={defaultMap(title.trim())}
             knownMap={knownVolumeMap(title.trim(), scan.folderName)} coverPrefix={coverPrefix}
-            folderName={scan.folderName} onApply={add} onSkip={() => add()} onBack={() => setReviewing(false)} />
+            folderName={scan.folderName} onApply={(online) => add(online)} onSkip={(nothing, name) => add(undefined, nothing ? name : undefined, !nothing)} onBack={() => setReviewing(false)} />
         </Modal>
       </>
     )
@@ -227,15 +274,24 @@ export function AddDialog({ open, onOpen, onClose }: { open: boolean; onOpen: ()
                   <span className="folder-path" title={scan.rootPath}>{scan.rootPath}</span>
                 </span>
               </div>
+              {above && (
+                <p className="dialog-note add-above" data-testid="add-above">
+                  This is only a part. <button type="button" className="link-button" onClick={() => void look([above])}>Take all of <bdi>{scan.folderName}</bdi></button>
+                </p>
+              )}
               <label className="add-label">
                 {novel ? 'Title' : 'Series title'}
-                <input ref={titleRef} name="title" type="text" maxLength={80} required autoComplete="off" dir="auto" value={title} onChange={(e) => setTitle(e.target.value)} />
+                <input ref={titleRef} name="title" type="text" maxLength={MOST_LETTERS} required autoComplete="off" dir="auto" value={title} onChange={(e) => setTitle(e.target.value)} />
               </label>
               {twin && (
                 <div className="add-twin" data-testid="add-twin">
-                  <p className="micro">You have <bdi>{twin.title}</bdi> already, with {plural(twin.chapters.length, 'chapter')}.</p>
+                  <p className="micro">
+                    You have <bdi>{twin.title}</bdi> already{moved
+                      ? <>. Its files are gone from <span title={twin.rootPath}>{shortPath(twin.rootPath)}</span>.</>
+                      : <>, with {plural(twin.chapters.length, 'chapter')}.{lostNow?.unplugged ? ' Its drive is not connected.' : ''}</>}
+                  </p>
                   <div className="switcher" role="group" aria-label="Where to add these chapters">
-                    <button type="button" aria-pressed={!asNew} onClick={() => setAsNew(false)}>Add to it</button>
+                    <button type="button" aria-pressed={!asNew} onClick={() => setAsNew(false)}>{moved ? 'It moved here' : 'Add to it'}</button>
                     <button type="button" aria-pressed={asNew} onClick={() => setAsNew(true)}>Keep apart</button>
                   </div>
                 </div>
@@ -251,11 +307,16 @@ export function AddDialog({ open, onOpen, onClose }: { open: boolean; onOpen: ()
           {!busy && several && (
             <fieldset className="add-works">
               <legend className="micro" role="status" data-testid="works-found">{plural(scans.length, 'work')} found</legend>
+              {movedHere.length > 0 && (
+                <p className="dialog-note" data-testid="works-moved">
+                  {movedHere.length} {movedHere.length === 1 ? 'is in your library. Its' : 'are in your library. Their'} files were moved here.
+                </p>
+              )}
               {scans.map((work, index) => (
                 <label key={`${work.rootPath}|${work.folderName}`} className="check">
                   <input type="checkbox" checked={!left.has(index)} onChange={() => setLeft((old) => { const next = new Set(old); if (!next.delete(index)) next.add(index); return next })} />
                   <bdi>{work.folderName}</bdi>
-                  <span className="micro">{isBook(work) ? 'Novel, ' : ''}{plural(work.chapters.length, 'chapter')}</span>
+                  <span className="micro">{again.has(work) ? 'In your library, ' : isBook(work) ? 'Novel, ' : ''}{plural(work.chapters.length, 'chapter')}</span>
                 </label>
               ))}
             </fieldset>
@@ -263,12 +324,20 @@ export function AddDialog({ open, onOpen, onClose }: { open: boolean; onOpen: ()
           {!busy && skipped && <p className="dialog-note add-skipped" data-testid="scan-skipped">{skipped}</p>}
           {error && <p className="dialog-error" role="alert">{error}</p>}
           <button type="submit" className="button" disabled={busy || (several ? !wanted.length : !scan)}>
-            {several ? `Add ${plural(wanted.length, 'work')}` : joining ? 'Add chapters' : scan && findOnline && !novel ? 'Next' : 'Add to library'}
+            {several ? describeWanted(wanted, again) : joining ? (moved ? 'Read it from here' : 'Add chapters') : scan && findOnline && !novel ? 'Next' : 'Add to library'}
           </button>
         </form>
       </Modal>
     </>
   )
+}
+
+/** "Add 3 works", "Read 11 works from here", or both. */
+function describeWanted(wanted: ScanResult[], again: ReadonlyMap<ScanResult, Again>): string {
+  const back = wanted.filter((scan) => again.has(scan)).length
+  const fresh = wanted.length - back
+  if (!back) return `Add ${plural(fresh, 'work')}`
+  return fresh ? `Add ${plural(fresh, 'work')}, read ${back} from here` : `Read ${plural(back, 'work')} from here`
 }
 
 /** Tells of a scan whether the library has all of it. The files of the library are gathered once, however many works were found. */

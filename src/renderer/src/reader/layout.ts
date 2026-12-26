@@ -20,10 +20,30 @@ export interface Layout {
 
 export const DEFAULT_SIZE: PageSize = { width: 1800, height: 2600 }
 
+/**
+ * The nearest length that is a whole number of the screen's dots (`dots` of them for each pixel of the page). A picture is
+ * drawn at exactly the dots its box covers: with a part of a dot left over the browser would scale it once more, which costs
+ * a third of its fine detail and puts stripes into screentones.
+ */
+export const wholeDots = (length: number, dots = 1): number => Math.max(1, Math.round(length * dots)) / dots
+
+/** The dots a box covers. */
+export const inDots = ({ width, height }: { width: number; height: number }, dots = window.devicePixelRatio || 1): { width: number; height: number } =>
+  ({ width: Math.round(width * dots), height: Math.round(height * dots) })
+
+/** The browser rounds lengths down to a 64th of a dot: with this hair more, 877 dots do not become 876.98 and lose one. */
+const HAIR = 1 / 128
+
+/** The size of a box as it is written into the page. */
+export function boxStyle({ width, height }: { width: number; height: number }, dots = window.devicePixelRatio || 1): { width: number; height: number } {
+  const hair = Number.isInteger(dots) ? 0 : HAIR / dots
+  return { width: width + hair, height: height + hair }
+}
+
 export interface LayoutInput {
   step: Step
   sizeOf: (page: number) => PageSize | undefined
-  available: { width: number; height: number }
+  available: { width: number; height: number; dots?: number }
   fit: FitMode
   zoom: number
   direction: ReadingDirection
@@ -46,12 +66,12 @@ export function computeLayout({ step, sizeOf, available, fit, zoom, direction }:
   if (fit === 'width') height = (available.width * zoom) / totalAspect
   else if (fit === 'original') height = (items[0]?.size.height ?? DEFAULT_SIZE.height) * zoom
   else height = available.height * zoom
-  height = Math.max(40, Math.round(height))
+  height = wholeDots(Math.max(40, height), available.dots)
 
   let boxes: Box[] = items.map((item, index) => ({
     kind: item.kind,
     page: item.page,
-    width: Math.round(height * aspects[index]),
+    width: wholeDots(height * aspects[index], available.dots),
     height
   }))
   if (direction === 'rtl') boxes = boxes.reverse()
@@ -63,7 +83,7 @@ const STRIP_ASPECT = 1 / 2.2
 
 /** Size of one page when a chapter is read downwards: the width of the strip, or a page as the fit says. */
 export function downwardBox(
-  size: PageSize, available: { width: number; height: number },
+  size: PageSize, available: { width: number; height: number; dots?: number },
   { strip, stripWidth, fit, zoom }: Pick<PageView, 'strip' | 'stripWidth' | 'fit' | 'zoom'>
 ): { width: number; height: number } {
   const aspect = size.width / size.height
@@ -73,8 +93,8 @@ export function downwardBox(
   else if (fit === 'original') width = size.width * zoom
   else if (aspect < STRIP_ASPECT) width = Math.min(available.width, STRIP_WIDTH) * zoom
   else width = available.height * zoom * aspect
-  width = Math.max(40, Math.round(width))
-  return { width, height: Math.max(1, Math.round(width / aspect)) }
+  width = wholeDots(Math.max(40, width), available.dots)
+  return { width, height: wholeDots(width / aspect, available.dots) }
 }
 
 export type Side = 'left' | 'right'
@@ -144,6 +164,10 @@ export function composeHalf(layout: Layout, side: Side, size: { width: number; h
   return canvas
 }
 
+/** The spread is larger than the window, so the hand moves over it first. Measured by its pages: a leaf that is turning stands out of them. */
+export const isLarger = (viewport: HTMLElement, side: 'Width' | 'Height'): boolean =>
+  (viewport.querySelector<HTMLElement>('.reader-stage')?.[`offset${side}`] ?? 0) > viewport[`client${side}`] + 1
+
 /** The stage a spread lies on. The eye stays as far from a large page as from a small one, or a leaf would swing out of the window. */
 export const stageStyle = (layout: Layout): { width: number; height: number; perspective: number } =>
-  ({ width: layout.width, height: layout.height, perspective: Math.max(1400, Math.round(layout.width * 1.8)) })
+  ({ width: layout.boxes.reduce((sum, box) => sum + boxStyle(box).width, 0), height: boxStyle(layout).height, perspective: Math.max(1400, Math.round(layout.width * 1.8)) })

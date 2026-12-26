@@ -11,10 +11,11 @@ import { isShelved } from '../shared/web-series'
 import { MOST_AWAY } from '../shared/away-chapters'
 import { normalizeAliases } from '../shared/download-folders'
 import { normalizeEditionFolders } from '../shared/editions'
+import { MOST_FOLDERS } from '../shared/more-folders'
 import { normalizeAniListMetadata } from '../shared/anilist'
 import { isWorkKind, readKnownKind } from '../shared/kinds'
 import { readWorkView } from '../shared/work-view'
-import { emptyLibrary, type Bookmark, type Chapter, type ChapterKind, type Library, type LibraryRecoveryInfo, type Series, type Variant } from '../shared/types'
+import { emptyLibrary, type Bookmark, type Chapter, type ChapterKind, type Library, type LibraryRecoveryInfo, type Series, type Spot, type Variant } from '../shared/types'
 import { isSourceId, type FollowedWork } from '../shared/sources'
 import { readNews, readSeen } from '../shared/new-chapters'
 import {
@@ -133,6 +134,7 @@ function normalizeSeries(raw: unknown, report?: NormalizationReport): Series | n
   const anilist = normalizeAniListMetadata(raw.anilist)
   if (raw.anilist !== undefined && !anilist) reportWarning(report, 'the AniList information was incomplete')
   const aliases = normalizeAliases(raw.aliases)
+  const folders = Array.isArray(raw.folders) ? [...new Set(raw.folders.filter(nonEmptyString))].slice(0, MOST_FOLDERS) : []
   const downloadSource = normalizeDownloadSource(raw.downloadSource)
   const volumeMapSource = raw.volumeMapSource === 'known' || raw.volumeMapSource === 'wikipedia'
     ? raw.volumeMapSource
@@ -158,6 +160,7 @@ function normalizeSeries(raw: unknown, report?: NormalizationReport): Series | n
       : [],
     ...(away.length ? { away } : {}),
     ...(editions.length ? { editions } : {}),
+    ...(folders.length ? { folders } : {}),
     ...(aliases.length ? { aliases } : {}),
     ...(newChapters.length ? { newChapters } : {}),
     ...(chaptersAt !== undefined ? { chaptersAt } : {}),
@@ -243,6 +246,17 @@ function normalizeBookmark(raw: unknown, report?: NormalizationReport, seriesId 
   })
 }
 
+/** A place in a work, whose chapter is known. */
+function readSpot(raw: Record<string, unknown>, chapterKey: string): Spot {
+  const share = num(raw.share)
+  return {
+    chapterKey,
+    page: Math.max(1, Math.round(num(raw.page) ?? 1)),
+    ...(share !== undefined && share > 0 && share <= 1 ? { share } : {}),
+    variant: typeof raw.variant === 'string' ? raw.variant : null
+  }
+}
+
 /** Accept anything and return a well-formed Library. JSON turns NaN into null; restore it. */
 export function normalizeLibrary(raw: unknown, report?: NormalizationReport): Library {
   const library = emptyLibrary()
@@ -256,13 +270,11 @@ export function normalizeLibrary(raw: unknown, report?: NormalizationReport): Li
         reportWarning(report, `reading progress for "${id}" was incomplete`)
         continue
       }
-      const share = num(value.share)
       library.progress[id] = {
-        chapterKey: value.chapterKey,
-        page: Math.max(1, Math.round(num(value.page) ?? 1)),
-        ...(share !== undefined && share > 0 && share <= 1 ? { share } : {}),
-        variant: typeof value.variant === 'string' ? value.variant : null,
-        updatedAt: num(value.updatedAt) ?? 0
+        ...readSpot(value, value.chapterKey),
+        updatedAt: num(value.updatedAt) ?? 0,
+        ...(value.glance === true ? { glance: true as const } : {}),
+        ...(isObject(value.other) && nonEmptyString(value.other.chapterKey) ? { other: readSpot(value.other, value.other.chapterKey) } : {})
       }
     }
   }
@@ -407,6 +419,7 @@ function problemToSave(raw: unknown): string | null {
       && series.volumeMapSource !== 'known' && series.volumeMapSource !== 'wikipedia'
       return fail(`${at}.volumeMapSource is invalid`)
     }
+    if (series.folders !== undefined && (!Array.isArray(series.folders) || !series.folders.every(nonEmptyString))) return fail(`${at}.folders is invalid`)
     if (series.editions !== undefined) {
       if (!Array.isArray(series.editions)) return fail(`${at}.editions is invalid`)
       for (let editionIndex = 0; editionIndex < series.editions.length; editionIndex++) {

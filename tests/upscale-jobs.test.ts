@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync, readdirSync } from 'node:fs'
 import { promises as fsp } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -13,7 +14,7 @@ import {
   type UpscaleEnginePort,
   type UpscaleJobManagerOptions
 } from '../src/main/upscale-jobs'
-import { emptyLibrary, type Library } from '../src/shared/types'
+import { emptyLibrary, type Library, type UpscaleFileResult } from '../src/shared/types'
 import { makeZip } from './fixtures'
 
 const MB = 1024 * 1024
@@ -65,13 +66,14 @@ function fakeEngine(delayMs = 0): UpscaleEnginePort {
       const job = raw as { id: string; inputs: string[]; outputDir: string }
       if (delayMs) await new Promise((resolve) => setTimeout(resolve, delayMs))
       await fsp.mkdir(job.outputDir, { recursive: true })
-      const files = []
+      const files: UpscaleFileResult[] = []
       for (const input of job.inputs) {
+        if (/^(?:no picture|$)/.test(readFileSync(input).subarray(0, 10).toString('latin1'))) { files.push({ input, output: null, ok: false, error: `${basename(input)} is damaged, or no picture.`, unreadable: true }); continue }
         const output = join(job.outputDir, `${basename(input).replace(/\.[^.]+$/, '')}.jpg`)
         await fsp.writeFile(output, Buffer.from('jpg'))
         files.push({ input, output, ok: true })
       }
-      return { id: job.id, cancelled: false, files }
+      return { id: job.id, cancelled: false, files, ...(files.some((file) => file.ok) ? {} : { error: `Every page failed to upscale. ${files[0].error}` }) }
     }
   }
 }
@@ -284,6 +286,42 @@ describe('UpscaleJobManager', () => {
     const out = readdirSync(manager.list()[0].outputDir!).sort()
     expect(out).toEqual(packed ? ['page-0001.jpg', 'page-0002.jpg', 'page-0003.gif', 'page-0004.bmp'] : ['001.jpg', '002.jpg', '003.gif', '004.bmp'])
     expect(readFileSync(join(manager.list()[0].outputDir!, out[2]), 'utf8')).toBe('moving')
+  })
+
+  it.each([['a folder', false], ['an archive', true]])('a page of %s that the program cannot open costs the others nothing: it goes in as it is, and is named', async (_what, packed) => {
+    const folder = join(seriesRoot, 'Chapter 1')
+    writeFileSync(join(folder, '003.webp'), 'no picture, only words')
+    writeFileSync(join(folder, '004.jpg'), '')
+    const names = ['001.png', '002.png', '003.webp', '004.jpg']
+    const archive = join(seriesRoot, 'Chapter 1.cbz')
+    if (packed) {
+      const damaged = randomBytes(4000)
+      const bytes = makeZip([...names.map((name) => ({ name, data: readFileSync(join(folder, name)) })), { name: '005.png', data: damaged, deflate: true }])
+      // One entry is damaged, the archive around it is whole.
+      bytes.fill(0xff, bytes.indexOf('005.png') + 7, bytes.indexOf('005.png') + 900)
+      writeFileSync(archive, bytes)
+    }
+    const library = makeLibrary(seriesRoot)
+    if (packed) Object.assign(library.series[0].chapters[0], { file: 'Chapter 1.cbz', kind: 'zip' })
+    const manager = makeManager(fakeEngine(), undefined, { readLibrary: () => library })
+    manager.startProcessing()
+    await manager.start('series-1', '1')
+    await manager.whenIdle()
+    const [job] = manager.list()
+    expect(job).toMatchObject({ status: 'done', pageCount: packed ? 5 : 4, failedPages: packed ? [3, 4, 5] : [3, 4] })
+    const out = readdirSync(job.outputDir!).sort()
+    expect(out).toEqual(packed ? ['page-0001.jpg', 'page-0002.jpg', 'page-0003.webp', 'page-0004.jpg', 'page-0005.png'] : ['001.jpg', '002.jpg', '003.webp', '004.jpg'])
+    expect(readFileSync(join(job.outputDir!, out[2]), 'utf8')).toBe('no picture, only words')
+  })
+
+  it('a chapter without a single page the program can open says so and makes no copy', async () => {
+    for (const name of ['001.png', '002.png']) writeFileSync(join(seriesRoot, 'Chapter 1', name), 'no picture')
+    const manager = makeManager(fakeEngine())
+    manager.startProcessing()
+    await manager.start('series-1', '1')
+    await manager.whenIdle()
+    expect(manager.list()[0]).toMatchObject({ status: 'failed', error: expect.stringContaining('Every page failed') })
+    expect(existsSync(join(outputRoot, 'Test Series', 'Chapter 1'))).toBe(false)
   })
 
   it('says so when every page is sharp enough already, and changes nothing', async () => {

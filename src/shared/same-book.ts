@@ -96,15 +96,15 @@ function names(one: KnownBook, other: KnownBook): 'equal' | 'alike' | null {
   return short.length && !more.some((word) => COUNTED.has(word) || (word !== 'i' && ROMAN.test(word)) || (arabicNumberAt(word)?.value ?? 1) > 1) ? 'alike' : null
 }
 
-/** Do these two files hold the same book? One of them may go further than the other. */
-export function isSameAs(one: KnownBook, other: KnownBook): boolean {
+/** Do these two files hold the same book? One of them may go further than the other. `loosely`: somebody compares their texts afterwards. */
+export function isSameAs(one: KnownBook, other: KnownBook, loosely = false): boolean {
   const [short, long] = one.labels.length <= other.labels.length ? [one, other] : [other, one]
   const count = short.labels.length
   // Two files that say which volume they are: whatever is in them, nobody is to miss one.
   if (!count || (one.saidVolume !== null && other.saidVolume !== null && one.saidVolume !== other.saidVolume)) return false
   if (short.telling.length >= Math.max(ENOUGH, count * A_PART)) return short.telling.filter((label) => long.has.has(label)).length >= short.telling.length * MOST
   const called = names(one, other)
-  if (!called || (called === 'alike' && long.labels.length - count > long.labels.length * NEAR)) return false
+  if (!called || (!loosely && called === 'alike' && long.labels.length - count > long.labels.length * NEAR)) return false
   const there = short.labels.filter((label) => long.has.has(label)).length
   return there >= count * MOST || [...short.numbers()].filter((number) => long.numbers().has(number)).length >= count * MOST
 }

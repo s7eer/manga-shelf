@@ -1,0 +1,72 @@
+/** What a press on a strip does: a work of the reader's own goes on, its name and any other work lead to its page, and the right mouse button offers the rest. */
+import { useCallback, useRef, useState, type MouseEvent, type ReactNode } from 'react'
+import type { FeedWork } from '../../../shared/feed'
+import { nextUpWords } from '../../../shared/next-up'
+import type { SourceId } from '../../../shared/sources'
+import type { MenuItem } from '../components/menu-item'
+import { PopMenu, type MenuPlace } from '../components/PopMenu'
+import { goOnRoute, workRoute } from '../library/work-route'
+import { useLibrary } from '../state/library'
+import { useNav } from '../state/nav'
+import { useOpenWebChapter } from '../state/web-library'
+import type { StripWork } from '../strips/strip-rows'
+import type { OwnWork, OwnWorks } from './own-works'
+
+export interface Presses {
+  openSite(place: { sourceId: SourceId; url: string }): void
+  openStrip(strip: StripWork, event: MouseEvent): void
+  openMenu(strip: StripWork, event: MouseEvent): void
+  /** The page of a work whose chapter is on its way. */
+  opening: string | null
+  /** The menu that is open. */
+  menu: ReactNode
+}
+
+/** `byKey`: the works on the page that are not the reader's own. */
+export function usePresses(own: OwnWorks, byKey: ReadonlyMap<string, FeedWork>, nameOf: (site: string) => string): Presses {
+  const { openNews } = useLibrary()
+  const { navigate } = useNav()
+  const openWebChapter = useOpenWebChapter()
+  const openSite = useCallback(({ sourceId, url }: { sourceId: SourceId; url: string }) => navigate({ name: 'source-manga', sourceId, url }), [navigate])
+
+  const [opening, setOpening] = useState<string | null>(null), busy = useRef(false)
+  const openOwn = useCallback(async (one: OwnWork): Promise<void> => {
+    // On from the reader's own place: a new chapter far ahead of it would tell too much.
+    if (one.series && one.next && one.next.step !== 'done') return navigate(goOnRoute(one.series, one.next))
+    const chapter = one.news?.chapters[0]
+    if (!chapter) return one.series ? navigate(workRoute(one.series)) : openSite(one)
+    if (one.kind !== 'novel') return navigate({ name: 'source-reader', sourceId: one.sourceId, mangaUrl: one.url, chapterUrl: chapter.url, page: 1 })
+    // The reader for novels reads from the library: one that is only followed is noted there first.
+    if (busy.current) return
+    busy.current = true
+    setOpening(one.url)
+    const answer = await window.mangaShelf.sourceManga(one.sourceId, one.url).catch(() => null)
+    busy.current = false
+    setOpening(null)
+    if (!answer?.ok || !answer.value.chapters.some(({ url }) => url === chapter.url) || !openWebChapter(answer.value, chapter.url, 1)) openSite(one)
+  }, [navigate, openSite, openWebChapter])
+
+  const ownOf = useCallback((strip: StripWork) => (strip.key.startsWith('own ') ? own.of(strip.key.slice(4)) : null), [own])
+  // As on Home: a picture goes on with the work, its name leads to its page.
+  const openStrip = useCallback((strip: StripWork, event: MouseEvent) => {
+    const mine = ownOf(strip), place = byKey.get(strip.key)?.places[0]
+    if (mine && (event.target as Element).closest('strong')) openSite(mine)
+    else if (mine) void openOwn(mine)
+    else if (place) openSite(place)
+  }, [byKey, ownOf, openOwn, openSite])
+
+  const [asked, setAsked] = useState<{ label: string; at: MenuPlace; items: MenuItem[] } | null>(null)
+  const openMenu = useCallback((strip: StripWork, event: MouseEvent) => {
+    const mine = ownOf(strip)
+    const items: MenuItem[] = mine
+      ? [
+          ...(mine.next && mine.next.step !== 'done' ? [{ label: nextUpWords(mine.next), run: () => void openOwn(mine) }] : []),
+          { label: 'Open its page', run: () => openSite(mine) },
+          ...(mine.news ? [{ label: 'Mark as seen', run: () => openNews(mine.news!.chapters.map(({ url }) => url)) }] : [])
+        ]
+      // Every site that has it, with the chapter it has come to.
+      : (byKey.get(strip.key)?.places ?? []).map((place) => ({ label: `${nameOf(place.sourceId)}${place.latestChapter && /^\d/.test(place.latestChapter) ? `, ${place.latestChapter}` : ''}`, run: () => openSite(place) }))
+    if (items.length) setAsked({ label: strip.name, at: { x: event.clientX, y: event.clientY }, items })
+  }, [byKey, nameOf, openNews, openOwn, openSite, ownOf])
+  return { openSite, openStrip, openMenu, opening, menu: asked && <PopMenu label={asked.label} at={asked.at} items={asked.items} onClose={() => setAsked(null)} /> }
+}

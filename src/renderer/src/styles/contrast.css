@@ -1,0 +1,30 @@
+/*
+ * With a contrast theme Windows paints every surface in one colour of its own, and whatever is told by a surface alone is
+ * gone: what is chosen, where one is, what can be pressed. Here the colours of that theme tell it. Imported last.
+ */
+@media (forced-colors: active) {
+  /* Plates have an edge, since they have no other colour than the page. */
+  .button::before, .reader-control::before, .back::before, .icon-button::before, .set-wish, .switch, .reader-switch > span, .mark { border: 1px solid ButtonBorder; }
+
+  /* What is chosen, and where one is. */
+  :is(.rail-item, .set-nav button, .panel-chapter)[aria-current],
+  :is(.reader-control, .switcher button, .set-choice, .set-wish, .dock-button, .reader-box, .library-shelves button, .reader-option .seg button)[aria-pressed="true"],
+  :is(.dock-button, .counter-button)[aria-expanded="true"], :is(.remind, .bell)[aria-checked="true"], .series-page .chapter-row.is-active, .mark.is-here, .all-pages-cell[aria-current] > .all-pages-label {
+    forced-color-adjust: none;
+    color: HighlightText;
+  }
+  :is(.panel-chapter)[aria-current],
+  :is(.switcher button, .set-choice, .set-wish, .dock-button, .reader-box, .library-shelves button, .reader-option .seg button)[aria-pressed="true"],
+  :is(.dock-button, .counter-button)[aria-expanded="true"], .bell[aria-checked="true"], .series-page .chapter-row.is-active, .mark.is-here, .all-pages-cell[aria-current] > .all-pages-label,
+  :is(.rail-item, .set-nav button)[aria-current]::before, .reader-control[aria-pressed="true"]::before, .remind[aria-checked="true"]::before { background: Highlight !important; }
+  :is(.rail-item, .set-nav button, .panel-chapter)[aria-current] *, :is(.reader-control, .set-choice, .dock-button)[aria-pressed="true"] *, .series-page .chapter-row.is-active * { color: HighlightText !important; }
+  .panel[aria-pressed="true"] { outline: 3px solid Highlight; }
+
+  /* Switches, and places on a line. */
+  .switch, .reader-switch > span, .ticks i, .strokes i { forced-color-adjust: none; background: Canvas; }
+  .switch::after, .reader-switch > span::after { background: ButtonText; }
+  .switch:checked, .reader-switch[aria-checked="true"] > span, .ticks .is-here { background: Highlight; }
+  .switch:checked::after, .reader-switch[aria-checked="true"] > span::after { background: HighlightText; }
+  .ticks i { border: 1px solid CanvasText; opacity: 1; }
+  .ticks .is-read { background: CanvasText; }
+}

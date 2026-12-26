@@ -93,8 +93,9 @@ export class NovelTranslator {
     if (own) return own
     const elsewhere = await this.options.places?.find(chapter).catch(() => null)
     const found = elsewhere ? await read(elsewhere) : null
-    // Kept under its new place from now on: the next time it is found at once.
-    if (found) await this.save(chapter, found).then(() => fsp.rm(join(this.options.directory, elsewhere!), { force: true })).catch((error) => console.error('A translation could not be kept under its new place', error))
+    // Kept under its new place as well: the next time it is found at once. The old file stays, for another novel can have files
+    // of the same names, and only the paragraphs say which of the two it belongs to.
+    if (found) await this.save(chapter, found).catch((error) => console.error('A translation could not be kept under its new place', error))
     return found
   }
 

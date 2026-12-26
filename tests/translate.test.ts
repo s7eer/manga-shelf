@@ -13,7 +13,7 @@ import { cleanLine, defaultTranslator, readAnswer, readNames, readTranslation, t
 import { background, preparePage, type Pixels } from '../src/renderer/src/translate/bubbles'
 import { FACES, breakLines, fit, largestFor, pageUnit, wrap } from '../src/renderer/src/translate/fit'
 import { DEFAULT_TRANSLATE_PREFS, LETTERING_FONTS, NOTES_MAX, STYLES, readTranslatePrefs } from '../src/shared/translate-prefs'
-import { contextFor, onPage, pageOrder, bands, cutBelow } from '../src/renderer/src/translate/pages'
+import { contextFor, onPage, pageOrder, bands, cutBelow, unreadWords } from '../src/renderer/src/translate/pages'
 
 const tile = { width: 1000, height: 1600, jpeg: new Uint8Array([1, 2, 3]) }
 const run = (events: unknown[], extra: Partial<AiRun> = {}): AiRun => ({ code: 0, stdout: events.map((event) => JSON.stringify(event)).join('\n'), stderr: '', cancelled: false, ...extra })
@@ -308,5 +308,14 @@ describe('bubbles', () => {
     const [place] = preparePage(page, [{ box: [0.4, 0.45, 0.82, 0.54], text: 'موراياما' }], () => {})
     expect(place.rect[2]).toBeLessThan(162)
     expect(place.rect[3] - place.rect[1]).toBeGreaterThan(30)
+  })
+})
+
+describe('pages that cannot be read', () => {
+  it('are named, and never in a long list', () => {
+    expect(unreadWords([7])).toBe('Page 7 could not be read, so it has no translation.')
+    expect(unreadWords([12, 7])).toBe('Pages 7 and 12 could not be read, so they have no translation.')
+    expect(unreadWords([3, 7, 12])).toBe('Pages 3, 7 and 12 could not be read, so they have no translation.')
+    expect(unreadWords([1, 2, 3, 4, 5, 6, 7])).toBe('7 pages could not be read, so they have no translation.')
   })
 })

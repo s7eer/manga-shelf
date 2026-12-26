@@ -9,23 +9,23 @@ import type { Face } from './faces'
 /** Half a face with its hair, in hundredths of the key art: for a place that was set by eye. */
 const FACE = 7.5
 /** The slope of the app's one angle. */
-const LEAN = 0.169
+export const LEAN = 0.169
 
-/** What has to be known of a picture to set something on it: its shape, the place to look at, and all places where a face may be. */
-export interface Seen { x: number; y?: number; ratio: number; faces?: readonly Face[] }
+/** What has to be known of a picture to set something on it: its shape, the place to look at, and all places where a face may be. `part`: see Look. */
+export interface Seen { x: number; y?: number; ratio: number; part?: number; faces?: readonly Face[] }
 /** `flip`: the picture first and the number after it. `zoom`: how close the picture comes. `x`, `y`: what of it stands in the middle of its free part. */
 export interface Side { zoom: number; flip: boolean; x: number; y: number }
 
-const facesOf = ({ x, y = 45, faces }: Seen): readonly Face[] => (faces?.length ? faces : [{ x, y, half: FACE, sure: 1 }])
+export const facesOf = ({ x, y = 45, faces }: Seen): readonly Face[] => (faces?.length ? faces : [{ x, y, half: FACE, sure: 1 }])
 /** Places to look at: each face, and the middle between two. */
-const aimsOf = (faces: readonly Face[]): { x: number; y: number }[] =>
+export const aimsOf = (faces: readonly Face[]): { x: number; y: number }[] =>
   faces.flatMap((one, i) => [one, ...faces.slice(i + 1).map((other) => ({ x: (one.x + other.x) / 2, y: (one.y + other.y) / 2 }))])
 /**
  * How much of a face can be seen along one line. The picture lies from `start` for `long`, the face `reach` to both sides of
  * `at` in it, and what is free goes from `from` to `to`. What the picture itself cuts off is not missed, and a face that is
  * longer than the free part is content with filling it.
  */
-function partOf(start: number, long: number, at: number, reach: number, from: number, to: number): number {
+export function partOf(start: number, long: number, at: number, reach: number, from: number, to: number): number {
   const half = Math.min(reach, (to - from) / 2), middle = start + at * long
   const low = Math.max(start, middle - half), high = Math.min(start + long, middle + half)
   return clamp(0, (Math.min(to, high) - Math.max(from, low)) / Math.max(1e-6, high - low), 1)

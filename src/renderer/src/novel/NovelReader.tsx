@@ -6,6 +6,8 @@ import { cssVars, SeriesTitle } from '../components/common'
 import { ReaderBar } from '../reader/ReaderBar'
 import { useReaderSpace } from '../reader/useReaderSpace'
 import { useShortcutHelp } from '../reader/useShortcutHelp'
+import { useWhereabouts } from '../reader/useWhereabouts'
+import { useAwayDrive } from '../library/away'
 import { readSet, useLibrary } from '../state/library'
 import { useNav, type Route } from '../state/nav'
 import { asksSomething } from '../translate/useTranslation'
@@ -26,6 +28,7 @@ import type { Hit } from './search'
 import { forgetTexts } from './texts'
 import { useBars, type NovelPanel } from './useBars'
 import { LINE, useColumn } from './useColumn'
+import { useEnding } from './useEnding'
 import { useFlow } from './useFlow'
 import { useKeepPlace } from './useKeepPlace'
 import { useNovelArabic } from './useNovelArabic'
@@ -67,19 +70,22 @@ export function NovelReader({ series, route, fullscreen, setFullscreen }: Props)
   const width = Math.min(prefs.size * COLUMN_WIDTH[prefs.column], space.width - 2 * SIDE)
 
   /* ---------- the column ---------- */
+  const where = useWhereabouts(series, 'text')
   const paceNow = useRef<Pace | null>(null)
   const translated = useSyncExternalStore(novelArabic.subscribe, novelArabic.version)
   const layout = [prefs.size, prefs.line, prefs.column, space.width, translated].join('/')
   const column = useColumn({
     viewport, flow, layout,
     start: useMemo(() => placeOf(route.chapterKey, route.paragraph), []), // eslint-disable-line react-hooks/exhaustive-deps
-    onScrolled: bars.scrolled,
+    onScrolled: (by) => { bars.scrolled(by); where.scrolled(by / space.height) },
     onWords: (words) => { if (words === null || speaking.current.now) paceNow.current?.forget(); else paceNow.current?.moved(words, performance.now()) },
-    onEnd: (key) => markRead(series.id, key),
+    onEnd: (key) => { markRead(series.id, key); where.finished(key) },
     needed: (key) => key === speaking.current.key
   })
   const { reading } = column
   const item = flow.items.find((entry) => entry.chapter.key === reading.key) ?? flow.items[0]
+  const ending = useEnding(series, flow.items.find((entry) => !flow.beside(entry.chapter.key, 1))?.chapter.file ?? null)
+  const drive = useAwayDrive(series, flow.items.some(({ error }) => !!error))
 
   /* ---------- Arabic ---------- */
   const arabic = useNovelArabic({ flow, item, series, work: series.title, n: reading.n, percent: reading.percent })
@@ -118,7 +124,7 @@ export function NovelReader({ series, route, fullscreen, setFullscreen }: Props)
   const toggleVoice = (): void => { bars.setPanel(null); aloud.toggle() }
 
   // A voice that was paused, and left behind on the page, no longer says where the person is.
-  useKeepPlace({ series, flow, column, item, spoken: aloud.away && voice.state !== 'playing' ? null : voice.at })
+  useKeepPlace({ series, flow, column, item, spoken: aloud.away && voice.state !== 'playing' ? null : voice.at, where })
   useEffect(() => {
     const hidden = (): void => { if (document.hidden) paceNow.current?.forget() }
     document.addEventListener('visibilitychange', hidden)
@@ -129,13 +135,28 @@ export function NovelReader({ series, route, fullscreen, setFullscreen }: Props)
   // The keys belong to the text, also right after the reader opened.
   useEffect(() => { viewport.current?.focus({ preventScroll: true }) }, [])
   /** To the beginning of a chapter; while it is read aloud, the voice goes along. */
-  const openChapter = (key: string): void => { column.jump(placeOf(key, 1)); aloud.toChapter(key) }
+  const toChapter = (key: string): void => { column.jump(placeOf(key, 1)); aloud.toChapter(key) }
+  /** Somebody goes to a chapter. One they had not finished opens where they were, if the way back leads there. */
+  const openChapter = (key: string): void => {
+    const left = voice.on ? null : where.openAt(key)
+    where.jump(key)
+    if (left) column.jump(placeOf(key, left.page))
+    else toChapter(key)
+  }
+  const wayBack = (): void => {
+    if (!where.back) return
+    const { chapterKey, page } = where.back
+    where.jump(chapterKey)
+    if (voice.on) voice.stop()
+    column.jump(placeOf(chapterKey, page))
+  }
   const goChapter = (step: 1 | -1): void => {
     const target = flow.beside(reading.key, step)
     if (target) openChapter(target.key)
   }
   const toEdge = (edge: 'start' | 'end'): void => {
     aloud.leave()
+    where.jump()
     const laid = flow.laidOf(reading.key)
     if (edge === 'start' || !laid) column.jump(placeOf(reading.key, 1))
     // A chapter may be a single picture without a paragraph.
@@ -147,6 +168,7 @@ export function NovelReader({ series, route, fullscreen, setFullscreen }: Props)
     if (percent <= 0) { toEdge('start'); return }
     if (percent >= 100) { toEdge('end'); return }
     aloud.leave()
+    where.jump()
     // The percent leave out the words in the window, so its last one is 100: the slider counts the same way.
     const all = laid.words[laid.words.length - 1]
     const [first, last] = [LINE, space.height].map((y) => column.column()?.at(y))
@@ -175,7 +197,7 @@ export function NovelReader({ series, route, fullscreen, setFullscreen }: Props)
     run: (way, again) => { aloud.leave(); column.hold(way, line * 3, again) }, rest: column.release,
     screen: (way) => { aloud.leave(); column.screen(way, line) }, toEdge, chapter: goChapter, size,
     toggleFullscreen, toggleTranslation: arabic.press, toggleBookmark: mark, toggleVoice, pauseVoice: voice.toggle, sentence: aloud.step,
-    contents: () => setContents(true), find: () => setFinding(true), openHelp,
+    contents: () => setContents(true), wayBack, find: () => setFinding(true), openHelp,
     escape: () => {
       if (finding) setFinding(false)
       // What went wrong with the voice stands open by itself: closing it ends reading aloud.
@@ -213,6 +235,7 @@ export function NovelReader({ series, route, fullscreen, setFullscreen }: Props)
     const page = column.column()
     if (!page) return
     aloud.leave()
+    where.jump()
     const height = viewport.current?.clientHeight ?? 0
     const box = page.element(reading.key, hit.n)?.getBoundingClientRect()
     if (!box || box.top < LINE || box.bottom > height * 0.8) column.jump({ key: reading.key, n: hit.n, part: 0, gap: 0 }, height * 0.3)
@@ -225,8 +248,8 @@ export function NovelReader({ series, route, fullscreen, setFullscreen }: Props)
   const read = useMemo(() => readSet(library, series.id), [library.read[series.id]]) // eslint-disable-line react-hooks/exhaustive-deps
   const fresh = useMemo(() => new Set(series.newChapters ?? []), [series.newChapters])
   const onRetry = useCallback((key: string) => flow.retry(key), [flow.retry]) // eslint-disable-line react-hooks/exhaustive-deps
-  const skip = useRef(openChapter)
-  skip.current = openChapter
+  const skip = useRef(toChapter)
+  skip.current = toChapter
   const onSkip = useCallback((key: string) => { const next = flow.beside(key, 1); if (next) skip.current(next.key) }, [flow.beside]) // eslint-disable-line react-hooks/exhaustive-deps
   const onPicture = useCallback((src: string, alt: string) => setPicture({ src, alt }), [])
   const elsewhere = useCallback(({ file, number }: Chapter) => (series.web && Number.isFinite(number)
@@ -246,11 +269,12 @@ export function NovelReader({ series, route, fullscreen, setFullscreen }: Props)
         hintId="reader-hint" hint="Scroll to read. The next chapter follows under this one."
         fullscreen={fullscreen} onFullscreen={toggleFullscreen}
         chapters={{ open: contents, buttonRef: contentsButton, onToggle: () => setContents(true) }}
+        way={where.back && { words: where.back.words, onBack: wayBack }}
         bookmarked={bookmarked} marks="paragraph" onBookmark={mark}
         helpOpen={helpOpen} helpButtonRef={helpButtonRef} onHelp={openHelp}
       />
       {finding && item?.laid && (
-        <NovelFind texts={texts} from={reading.n} drawn={drawnParagraphs} version={`${layout}/${reading.n}`} onGo={goToHit}
+        <NovelFind chapter={reading.key} texts={texts} from={reading.n} drawn={drawnParagraphs} version={`${layout}/${reading.n}`} onGo={goToHit}
           onClose={() => { setFinding(false); viewport.current?.focus({ preventScroll: true }) }} />
       )}
       <div className="reader-viewport novel-viewport" ref={viewport} tabIndex={0} role="group" aria-label="The text" aria-describedby="reader-hint" onClick={onPress}>
@@ -261,8 +285,8 @@ export function NovelReader({ series, route, fullscreen, setFullscreen }: Props)
             return (
               <NovelChapter key={entry.chapter.key} item={entry} drawn={column.drawnOf(entry)} heights={column.heights} layout={layout}
                 metrics={metrics[shownArabic?.done ? 'rtl' : entry.laid?.text.dir ?? 'ltr']} arabic={shownArabic}
-                last={next ? null : series.web ? 'This is the newest chapter.' : 'The end.'}
-                onRetry={onRetry} onSkip={next ? onSkip : null} elsewhere={elsewhere} onPicture={onPicture} />
+                last={next ? null : ending}
+                away={drive} onRetry={onRetry} onSkip={next ? onSkip : null} elsewhere={elsewhere} onPicture={onPicture} />
             )
           })}
         </div>
@@ -284,7 +308,7 @@ export function NovelReader({ series, route, fullscreen, setFullscreen }: Props)
         {panel === 'voice' && <VoicePanel voice={voice} />}
       </NovelDock>
       <NovelContents open={contents} onClose={() => setContents(false)} title={series.title} sections={sections} chapters={series.chapters}
-        current={reading.key} note={`${reading.percent}%`} read={read} fresh={fresh} onOpen={openChapter} />
+        current={reading.key} note={`${reading.percent}%`} left={where.back && { key: where.back.chapterKey, inside: where.back.inside }} read={read} fresh={fresh} onOpen={openChapter} />
       <PictureView picture={picture} onClose={() => setPicture(null)} />
       {/* The browser gives the focus back to where it was: to the text, so that Space reads on. */}
       <ShortcutHelp open={helpOpen} rtl={rtl} groups={novelShortcuts(rtl)} footnote={NOVEL_MOUSE} onClose={hideHelp} returnFocus={() => {}} />

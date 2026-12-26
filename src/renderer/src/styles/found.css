@@ -1,0 +1,112 @@
+/* The page of a search over every site (docs/design-system.md, "What a search found"): the work that fits best with its closed book,
+   the sites that have it by language, and the others as strips. Sizes that follow the window come from sites/found-spread.ts. */
+
+/* It reaches to the edge of the window. A scroll bar that comes later would make it narrower. */
+html:has(.found-page) { scrollbar-gutter: stable; }
+
+/* ---- The head: on how many sites, and a stroke for each that was asked ---- */
+/* It takes the room the field beside it leaves: whatever it says, the field stays where it is. */
+.found-head { display: flex; flex: 1 1 0; align-items: center; gap: var(--s5); min-width: 0; }
+.found-head h2 { flex: none; white-space: nowrap; }
+.found-asked { display: flex; align-items: flex-end; gap: var(--s1); min-width: 0; min-height: 24px; margin-block-start: var(--s2); }
+.found-asked i { flex: none; width: 7px; height: 15px; background: var(--edge); transform: skewX(var(--lean)); transform-origin: 0 100%; transition: height var(--move) var(--ease), background var(--quick); }
+.found-asked.is-many { gap: 2px; }
+.found-asked.is-many i { width: 4px; }
+.found-asked .is-has { height: 24px; background: var(--text); }
+.found-asked .is-silent { background: var(--red); }
+.found-asked .is-waits { background: none; outline: 1.5px solid var(--dim); outline-offset: -1.5px; }
+.found-asked span { align-self: center; min-width: 0; margin-inline-start: var(--s3); overflow: hidden; color: var(--soft); font: 400 var(--t-note)/1.25 var(--font); text-overflow: ellipsis; white-space: nowrap; }
+.sites-top:has(> .found-head) { flex-wrap: nowrap; }
+
+/* ---- The work, set like the book in front on Home. Its book is closed, because it was not begun ---- */
+.found { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) var(--found-art); gap: 0 var(--s6); }
+.found-words { display: grid; align-content: end; justify-items: start; gap: var(--s3); min-height: var(--found-h); }
+.found-rest { display: grid; justify-items: start; gap: var(--s3); width: 100%; min-width: 0; }
+.found-name { margin-inline-start: -.031em; padding-block-end: .2em; font: 400 var(--t-hero)/1 var(--display); letter-spacing: -.012em; white-space: nowrap; }
+.found-name span { display: block; }
+.found-name:focus { outline: none; }
+.found-name:focus-visible { outline: 2px solid var(--text); outline-offset: 3px; }
+/* Arabic letters are joined, and their tails hang far below the line. */
+.found-name:dir(rtl) { margin-inline-start: 0; font-weight: 700; line-height: 1.3; letter-spacing: 0; }
+.found-story { width: 100%; max-width: 68ch; min-height: 92px; }
+.found-story p { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; color: var(--soft); font-size: var(--t-body); line-height: 1.5; text-wrap: pretty; }
+.found-story p.is-open { display: block; white-space: pre-line; }
+.found-story p:dir(rtl) { line-height: 1.7; }
+.found-story .link-button { margin-block-start: 2px; font: 600 var(--t-note)/1.4 var(--font); text-decoration-color: var(--dim); }
+.found-story .link-button:hover { text-decoration-color: currentColor; }
+.found-facts { min-height: 19px; color: var(--muted); font-size: var(--t-note); line-height: 1.45; }
+.found-goes { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); min-height: 58px; }
+/* Which language, not which site: that is what a reader chooses. */
+.found-go { display: grid; justify-items: start; gap: 1px; min-height: 58px; padding: var(--s2) var(--s5); font-size: var(--t-name); line-height: 1.2; text-align: start; }
+.found-go small { font: 500 var(--t-small)/1.3 var(--font); opacity: .76; }
+
+.found-art { position: relative; height: var(--found-h); padding: 0; border: 0; background: none; text-align: start; }
+.found-key { position: absolute; inset: 0; overflow: hidden; background: var(--surface); clip-path: polygon(calc(var(--found-h) * .169) 0, 100% 0, 100% 100%, 0 100%); }
+.found-key img { position: absolute; max-width: none; user-select: none; transition: opacity var(--settle); }
+.closed-book { position: absolute; z-index: 1; right: var(--found-behind); top: 5%; height: 104%; transform: rotate(4deg); transition: transform var(--move) var(--ease), opacity var(--move); }
+.closed-book::before { content: ''; position: absolute; inset: 7px -7px -7px 5px; border-radius: 0 var(--r-press) var(--r-press) 0; background: repeating-linear-gradient(90deg, var(--page-edge) 0 1px, var(--page-line) 1px 2.5px); }
+.closed-book-cover { position: relative; display: block; height: 100%; overflow: hidden; border-radius: var(--r-press); background: var(--raised); box-shadow: 0 26px 44px var(--shadow), 0 4px 10px var(--shade); }
+/* A cover keeps its shape as in the library: of a piece of a strip its head is seen. */
+.closed-book-cover img { display: block; width: auto; height: 100%; object-fit: cover; object-position: 50% 0; user-select: none; }
+.closed-book-cover:has(> .is-printed) { width: calc(var(--found-h) * .72); container-type: inline-size; }
+.found-art:hover .closed-book { transform: rotate(2deg) translateY(-6px); }
+[data-light] .found-art:hover .closed-book { transform: rotate(4deg); }
+@starting-style { :is(.found-key img, .closed-book) { opacity: 0; } }
+
+/* While it is not clear which work is meant, or something of it is on its way. */
+.found-name-bone { width: 78%; border-radius: 0; }
+.found-bone-line { height: 13px; margin-block: var(--s1); }
+.found-bone-line + .found-bone-line { margin-block-start: var(--s2); }
+.found-bone-line.is-short { width: 62%; }
+.found-go-bone { width: 178px; height: 58px; transform: skewX(var(--lean)); }
+
+/* ---- Where it is, by language. A site is one low line: its name, what it has, and that in words ---- */
+.found-places { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s5) var(--s7); min-height: calc(var(--room, 0) * 47px + 33px + var(--s7)); padding: var(--s7) var(--out) 0 0; align-content: start; }
+.found-places h3 { margin-block-end: var(--s1); font: 400 var(--t-head)/1.2 var(--display); }
+.found-places.is-one { grid-template-columns: minmax(0, 1fr); }
+.found-places.is-one .found-lines { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 var(--s7); }
+.found-nowhere { min-height: 47px; color: var(--muted); font-size: var(--t-plate); line-height: 47px; }
+.found-line { display: grid; grid-template-columns: var(--who, 142px) minmax(0, 1fr) var(--goes, 92px); align-items: center; gap: var(--s4); width: 100%; min-height: 47px; padding: 0; border: 0; border-block-end: 1px solid var(--line); background: none; color: var(--text); text-align: start; }
+.found-line b { overflow: hidden; font: 700 var(--t-strip)/1.3 var(--font); text-overflow: ellipsis; white-space: nowrap; }
+.found-line em { font: 600 var(--t-plate)/1.3 var(--font); text-align: end; white-space: nowrap; }
+.found-line :is(b, em) small { display: block; overflow: hidden; color: var(--muted); font: 400 var(--t-small)/1.3 var(--font); text-overflow: ellipsis; }
+.found-line .bone { height: 12px; }
+.found-line-home { display: inline-block; width: 5px; height: 12px; margin-inline-start: var(--s2); background: var(--red); transform: skewX(var(--lean)); }
+.found-line:is(.is-looking, .is-silent) { color: var(--muted); }
+.found-line.is-many { grid-template-columns: minmax(0, 1fr) auto; }
+button.found-line.is-silent small { color: var(--text); font-weight: 600; text-decoration: underline; text-decoration-color: var(--dim); text-underline-offset: 3px; }
+.found-line.is-many:not(.is-silent) b { font-size: var(--t-plate); }
+button.found-line:hover { background: var(--wash); }
+button.found-line:focus-visible { outline-offset: 2px; }
+
+/* ---- The others, and when there is nothing ---- */
+.found-also { margin-block-start: var(--s5); }
+.found-also h3 { margin-block-end: var(--s4); font: 700 var(--t-name)/1.3 var(--font); }
+.found-also .lean-words small { margin-inline-end: calc(var(--s2) * -1); }
+.found-nothing { padding-block-start: var(--s2); }
+.found-nothing p { max-width: 56ch; margin-block-end: var(--s4); color: var(--soft); font-size: var(--t-name); line-height: 1.5; }
+
+@media (max-width: 1240px) {
+  .found-asked span { display: none; }
+  .found-go { padding-inline: var(--s4); }
+  .found-places { column-gap: var(--s6); }
+  .found-line { --who: 112px; gap: var(--s3); }
+}
+@media (max-width: 940px) {
+  .sites-top:has(> .found-head) { flex-wrap: wrap; }
+  .found-head { flex-basis: 100%; }
+}
+/* The name has all of the page, and what is under it stands beside the picture: where to read it is seen without scrolling. */
+.is-narrow .found { grid-template-columns: minmax(0, 1fr) var(--found-art); gap: var(--s3) var(--s4); }
+.is-narrow .found-words { display: contents; }
+.is-narrow :is(.found-name, .found-name-bone) { grid-column: 1 / -1; justify-self: start; }
+/* Above the shadow of the book. */
+.is-narrow .found-rest { position: relative; z-index: 2; align-self: end; }
+.is-narrow .found-goes { gap: var(--s2); }
+.is-narrow .found-art { align-self: end; }
+.is-narrow :is(.found-places, .found-places.is-one .found-lines) { grid-template-columns: minmax(0, 1fr); }
+.is-narrow .found-places { min-height: 0; padding-block-start: var(--s6); }
+@media (prefers-reduced-motion: reduce) {
+  :is(.found-asked i, .closed-book, .found-key img) { transition: none; }
+  .found-art:hover .closed-book { transform: rotate(4deg); }
+}

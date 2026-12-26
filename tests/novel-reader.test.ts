@@ -4,12 +4,12 @@ import type { Chapter, Series } from '../src/shared/types'
 import { mergeWebChapters } from '../src/shared/web-series'
 import { normalizeLibrary } from '../src/main/library-store'
 import { findChapters, novelSections } from '../src/renderer/src/novel/contents'
-import { runs, speech, wholeMarks } from '../src/renderer/src/novel/inline'
+import { runs, speech, wayOf, wholeMarks } from '../src/renderer/src/novel/inline'
 import { chunkOf, countWords, guessHeight, layOut, share, wordsBefore } from '../src/renderer/src/novel/laid'
 import { Pace, timeLeft } from '../src/renderer/src/novel/pace'
 import { AHEAD_WORDS, enoughFor, needsTranslating, nextPart } from '../src/renderer/src/novel/parts'
 import { DEFAULT_PREFS, readNovelPrefs } from '../src/renderer/src/novel/prefs'
-import { MOST_HITS, find, fold } from '../src/renderer/src/novel/search'
+import { besideHit, MOST_HITS, find, fold, shownHit } from '../src/renderer/src/novel/search'
 import { languageOf, sentencesOf } from '../src/renderer/src/novel/sentences'
 
 const text = (blocks: NovelBlock[], extra: Partial<NovelText> = {}): NovelText => ({ title: 'Chapter 1', blocks, lang: 'en', dir: 'ltr', ...extra })
@@ -120,6 +120,25 @@ describe('search', () => {
   it('stops counting at some point', () => expect(find(Array(30).fill('a '.repeat(200)), 'a')).toHaveLength(MOST_HITS))
 })
 
+describe('the place that is shown while somebody searches', () => {
+  const hits = [7, 7, 60].map((n, index) => ({ n, start: index * 10, end: index * 10 + 4 }))
+  it('is the next one from here on for somebody who types', () => {
+    expect(shownHit(hits, { typed: true, from: 1, here: null })).toBe(0)
+    expect(shownHit(hits, { typed: true, from: 8, here: null })).toBe(2)
+    expect(shownHit(hits, { typed: true, from: 61, here: null })).toBe(0)
+    expect(shownHit([], { typed: true, from: 1, here: hits[0] })).toBe(-1)
+  })
+  it('stays the same one when only the text around it has changed, and there is none in another chapter', () => {
+    expect(shownHit(hits, { typed: false, from: 80, here: { n: 7, start: 12, end: 16 } })).toBe(1)
+    expect(shownHit(hits.slice(0, 2), { typed: false, from: 80, here: hits[2] })).toBe(-1)
+    expect(shownHit(hits, { typed: false, from: 1, here: null })).toBe(-1)
+  })
+  it('goes on from there, or from where somebody has read to', () => {
+    expect([besideHit(hits, 0, 99, 1), besideHit(hits, 2, 99, 1), besideHit(hits, 0, 99, -1)]).toEqual([1, 0, 2])
+    expect([besideHit(hits, -1, 30, 1), besideHit(hits, -1, 30, -1), besideHit(hits, -1, 99, 1), besideHit(hits, -1, 99, -1), besideHit(hits, -1, 1, -1)]).toEqual([2, 1, 0, 2, 2])
+  })
+})
+
 describe('sentences for reading aloud', () => {
   const said = (paragraph: string, lang: string) => sentencesOf(paragraph, lang).map(([start, end]) => paragraph.slice(start, end))
   it('cuts Arabic and English where a voice takes a breath', () => {
@@ -166,6 +185,25 @@ describe('what is drawn in a paragraph', () => {
   it('keeps the look of a whole paragraph when it is translated', () => {
     expect(wholeMarks('Dear Rudy,', [[0, 10, 'i']], 'عزيزي رودي')).toEqual([[0, 10, 'i']])
     expect(wholeMarks('He was *very* tired', [[7, 13, 'i']], 'كان متعبًا')).toEqual([])
+  })
+})
+
+describe('which way a paragraph runs', () => {
+  const english = 'The lamp had gone out before midnight (nobody knew why).'
+  const arabic = 'سأله العجوز: «ألن تعود إلى البيت؟»'
+  it('is its own, on the side of the others: also for every second line of a book in two languages', () => {
+    const plain = { chapter: 'ltr', translated: false, waits: false } as const
+    expect([english, arabic, '...', '12'].map((text) => wayOf(text, plain))).toEqual([{ dir: undefined, guest: false }, { dir: 'rtl', guest: true }, { dir: undefined, guest: false }, { dir: undefined, guest: false }])
+    expect(wayOf('LEVEL UP!', { ...plain, chapter: 'rtl' })).toEqual({ dir: 'ltr', guest: true })
+  })
+  it('and while the Arabic arrives, a line that waits for it stays on its own side', () => {
+    const arriving = { chapter: 'ltr', translated: true } as const
+    expect(wayOf(english, { ...arriving, waits: true })).toEqual({ dir: 'ltr', guest: false })
+    expect(wayOf(arabic, { ...arriving, waits: false })).toEqual({ dir: 'rtl', guest: false })
+    // One that is Arabic already waits for nothing.
+    expect(wayOf(arabic, { ...arriving, waits: true })).toEqual({ dir: 'rtl', guest: false })
+    expect(wayOf('LEVEL UP!', { ...arriving, waits: false })).toEqual({ dir: 'ltr', guest: true })
+    expect(wayOf('...', { ...arriving, waits: false })).toEqual({ dir: undefined, guest: false })
   })
 })
 
@@ -266,6 +304,18 @@ describe('contents', () => {
     expect(saved('المجلد 1').volume).toBe('المجلد 1')
     expect('volume' in saved(7)).toBe(false)
     expect('volume' in saved(undefined)).toBe(false)
+  })
+  it('counts a prologue to the chapters behind it, not as 0.01', () => {
+    const sections = novelSections({ chapters: [chapter(0.01, 'sea.txt#p', 'Prologue'), ...list(261, 'sea.txt')], volumeMap: null })
+    expect(sections.map(({ name }) => name)).toEqual(['Chapters 1–99', 'Chapters 100–199', 'Chapters 200–261'])
+    const extras = novelSections({ web: {} as Series['web'], chapters: [{ ...chapter(NaN, 'https://site/p'), label: 'المقدمة' }, ...list(200, 'https://site/')], volumeMap: null })
+    expect(extras.map(({ name }) => name)).toEqual(['Chapters 1–99', 'Chapters 100–199', 'Chapters 200–200'])
+  })
+  it('finds the chapters of every volume by the number they have there', () => {
+    const books = [1, 2, 3].flatMap((volume) => Array.from({ length: 14 }, (_, index) => chapter((volume - 1) * 14 + index + 1, `Lamp v0${volume}.epub#${volume}-${index + 1}`, `Chapter ${index + 1}: Night`)))
+    expect(findChapters(books, '3').map((entry) => entry.key).slice(0, 4)).toEqual(['3', '17', '31', '13'])
+    // Nothing is called 30: the thirtieth.
+    expect(findChapters(books, '30').map((entry) => entry.key)).toEqual(['30'])
   })
   it('finds a chapter by its number first, then by its name', () => {
     const chapters = [...list(130), chapter(131, 'x#1', 'الفصل الأخير: إلى البيت')]

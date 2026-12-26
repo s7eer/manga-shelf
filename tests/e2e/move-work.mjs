@@ -4,7 +4,7 @@
 // which page really came up. Pictures: .tmp/shots/move-*.png.
 import { mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { launchApp, ROOT, shot, goHome } from './harness.mjs'
+import { chooseSite, launchApp, openSiteWork, ROOT, shot, goHome } from './harness.mjs'
 import { HARBOUR, kept, LANTERN, MILL, onOld, onSite, QUAY, SITES, startSites } from './move-sites.mjs'
 
 const ok = (value, label) => { console.log(`${value ? 'PASS' : 'FAIL'}  ${label}`); if (!value) process.exitCode = 1 }
@@ -261,7 +261,11 @@ await world('dead', { series: [silverRoad()], progress: { road: at(24, 4) }, rea
   await run.accept()
   ok(await run.reading(`comic/silver-road/${chapter}/1`), `chapter ${chapter} opens on the other site, in the reader`)
   const after = await run.library()
-  same([after.series.length, after.series[0].id, after.series[0].web.url, after.progress.road.chapterKey], [1, 'road', harbour.page, String(chapter)], 'it is the same work of the library: no second one came')
+  same([after.series.length, after.series[0].id, after.series[0].web.url], [1, 'road', harbour.page], 'it is the same work of the library: no second one came')
+  // Chapter 24 was left in the middle: a look into another one is no place yet, on either site.
+  same([after.progress.road.chapterKey, after.progress.road.page], ['24', 5], 'the place stays where reading stopped')
+  await page.keyboard.press('Backspace')
+  ok(await run.reading('comic/silver-road/24/5'), 'and the way back leads there, on the other site')
   await page.click('[data-back]')
   await page.waitForTimeout(500)
   ok(await page.locator('#shelf-title').count() === 1 || /From\s*Harbour/.test(await page.textContent('main')), 'Back leads to the work')
@@ -451,7 +455,7 @@ await world('novel-dead', { series: [kept('way', 'The Long Way', 'custom:third-f
   ok(/at the water once/.test(await page.textContent(`.novel-chapter[data-chapter="${key}"]`)), `chapter ${key} opens from the other site, in the reader`)
   await page.click('#reader-back')
   const after = await run.library()
-  same([after.series.length, after.series[0].web.url, after.progress.way.chapterKey], [1, onSite(MILL, 'tale', 'long-way').page, key], 'and it is the same novel of the library')
+  same([after.series.length, after.series[0].web.url, after.progress.way.chapterKey, after.progress.way.page], [1, onSite(MILL, 'tale', 'long-way').page, '12', 15], 'and it is the same novel of the library, with the place where reading stopped')
 })
 
 /* ---------- 11) from the page of the other site ---------- */
@@ -460,8 +464,8 @@ await world('page', { series: [silverRoad()], progress: { road: at(24, 4) }, rea
   const there = async (title) => {
     await goHome(page)
     await page.click('[data-testid=topbar-browse]')
-    await page.locator('[data-testid=source-tab]:has-text("Harbour")').click()
-    await page.locator(`.work:has-text("${title}")`).first().click()
+    await chooseSite(page, 'Harbour')
+    await openSiteWork(page, title)
     await page.locator('.source-chapter-open').first().waitFor()
   }
   await there('Paper Moon')

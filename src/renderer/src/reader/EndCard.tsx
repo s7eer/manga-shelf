@@ -1,3 +1,5 @@
+import { boxStyle } from './layout'
+
 /**
  * What the card at the end of a chapter says: a small line, a title and what a press does. The page
  * turn prints the same words on its leaf. `detail` goes before "Continue reading" ("Volume 3 · ").
@@ -21,7 +23,7 @@ interface Props {
 export function EndCard({ placement, width, height, words: [eyebrow, title, detail], nextLabel, onNext }: Props) {
   return (
     <button type="button" className={`page-button end-card${placement}`}
-      style={{ width, height }}
+      style={boxStyle({ width, height })}
       disabled={!nextLabel}
       onClick={onNext}
       aria-label={nextLabel ? `End of chapter. Continue to ${nextLabel}` : title}>

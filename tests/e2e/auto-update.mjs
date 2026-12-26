@@ -5,7 +5,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, wr
 import { createServer } from 'node:http'
 import { join } from 'node:path'
 import { gzipSync } from 'node:zlib'
-import { launchApp, openSettings as openSection, ROOT } from './harness.mjs'
+import { goHome, launchApp, openSettings as openSection, ROOT } from './harness.mjs'
 import { makePng } from './fixtures.mjs'
 
 const base = mkdtempSync(join(ROOT, '.tmp/auto-update-'))
@@ -136,10 +136,14 @@ try {
   console.log('PASS  The library from before updates still resumes at its saved page')
 
   availableVersion = nextVersion
+  // The reader lies over the rail: whoever wants the settings leaves it first, and reads on while the update comes.
+  await goHome(page)
   await openSettings(page)
   await checkNow(page)
   await waitForStatus(page, 'Downloading 0%')
   await page.keyboard.press('Escape')
+  await page.locator('#resume').click()
+  await waitForPage(page, 2)
   await waitFor(() => installerResponse, 'The updater never requested the installer')
   installerResponse.writeHead(200, { 'Content-Length': installer.length })
   installerResponse.end(installer)

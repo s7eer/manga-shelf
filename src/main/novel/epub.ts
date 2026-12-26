@@ -1,10 +1,15 @@
 import { createHash } from 'node:crypto'
 import { posix } from 'node:path'
 import { imageSize } from '../../shared/image-size'
+import { PROLOGUE, readChapterName } from '../../shared/chapter-name'
 import { directionOf, NOVEL_LIMITS, type NovelBlock, type NovelText } from '../../shared/novel'
 import { isPageName } from '../../shared/scan-rules'
 import { openArchive, readEntry, readEntryHead, readZipDirectory, ZipError, type ZipEntry } from '../zip'
-import { blocksOf, plainText, type BookText } from './blocks'
+import { blocksOf, plainText, type BlockOptions, type BookText } from './blocks'
+import { isUpper, withoutFalseHeadings } from './headings'
+import { readThrough, type Size } from './inline-pictures'
+import { isText } from './line'
+import { withoutWalls } from './walls'
 import { localName, tokensOf } from './xhtml'
 
 /**
@@ -66,6 +71,13 @@ function elementsOf(xml: string): Element[] {
   return all
 }
 
+/** A page that the book names and does not have. It keeps its place, so that nobody goes from chapter 3 to chapter 6 without a word. */
+const absent = (name: string): ZipEntry => ({ name, method: 0, flags: 0, compressedSize: 0, size: 0, localOffset: -1 })
+const isAbsent = ({ localOffset }: ZipEntry): boolean => localOffset < 0
+const IS_ABSENT = 'This chapter is missing in the file of the book.'
+/** Pages like these are often named and left out, and nobody misses them. */
+const NOT_MISSED = /(?:cover|title|toc|contents|nav|copyright|colophon|logo|advert|dummy|blank)[^/]*$/i
+
 /** One book file, with its parts found by their names inside it, never as a path on the disk. */
 class Container {
   constructor(readonly path: string, readonly files: Map<string, ZipEntry>) {}
@@ -75,6 +87,7 @@ class Container {
   }
 
   async text(entry: ZipEntry): Promise<string> {
+    if (isAbsent(entry)) return ''
     if (entry.size > NOVEL_LIMITS.partBytes) throw new ZipError('A chapter of this book is too large to open.')
     return decodePart(await readEntry(this.path, entry))
   }
@@ -136,15 +149,15 @@ export async function openEpub(path: string): Promise<EpubBook> {
   for (const { name, attrs } of opf) {
     if (name !== 'item' || !attrs.id || !attrs.href) continue
     const target = resolveIn(base, attrs.href)
-    const entry = target && book.find(target.name)
-    if (entry) manifest.set(attrs.id, { entry, type: attrs['media-type'] ?? '', properties: attrs.properties ?? '' })
+    if (target) manifest.set(attrs.id, { entry: book.find(target.name) ?? absent(target.name), type: attrs['media-type'] ?? '', properties: attrs.properties ?? '' })
   }
-  const contents = [...manifest.values()].find((item) => /\bnav\b/.test(item.properties))
+  const there = [...manifest.values()].filter(({ entry }) => !isAbsent(entry))
+  const contents = there.find((item) => /\bnav\b/.test(item.properties))
   const spine = opf.flatMap(({ name, attrs }) => {
     const item = name === 'itemref' && attrs.linear !== 'no' ? manifest.get(attrs.idref) : undefined
-    return item && /html|xml/.test(item.type || 'html') && item !== contents ? [item.entry] : []
+    return item && /html|xml/.test(item.type || 'html') && item !== contents && !/\bnav\b/.test(item.properties) ? [item.entry] : []
   })
-  if (!spine.length) throw new ZipError(NOT_A_BOOK)
+  if (spine.every(isAbsent)) throw new ZipError(NOT_A_BOOK)
   await refuseLocked(book, spine)
 
   const said = (name: string): string | null => opf.find((element) => element.name === name && element.text.trim())?.text.replace(/\s+/g, ' ').trim() ?? null
@@ -154,14 +167,15 @@ export async function openEpub(path: string): Promise<EpubBook> {
   const part = Number(meta('calibre:series_index') ?? meta('group-position') ?? Number.NaN)
   const pictures = entries.filter((entry) => isPageName(entry.name) && entry.size > 0)
   const small = spine.filter((entry) => entry.size < 6000).length
-  const comic = meta('rendition:layout') === 'pre-paginated' || meta('fixed-layout') === 'true'
+  const comic = (meta('rendition:layout') === 'pre-paginated' || meta('fixed-layout') === 'true'
     // Without a word about it: page after page with nothing in it but one picture.
-    || (spine.length >= 10 && pictures.length >= spine.length * 0.9 && small === spine.length)
+    || (spine.length >= 10 && pictures.length >= spine.length * 0.9 && small === spine.length)) && !(await hasWords(book, spine))
 
-  const ncx = manifest.get(opf.find((element) => element.name === 'spine')?.attrs.toc ?? '') ?? [...manifest.values()].find((item) => /ncx/.test(item.type))
+  const listed = manifest.get(opf.find((element) => element.name === 'spine')?.attrs.toc ?? '')
+  const ncx = listed && !isAbsent(listed.entry) ? listed : there.find((item) => /ncx/.test(item.type))
   let named = contents ? await fromNav(book, contents.entry, spine) : []
   if (!named.length && ncx) named = await fromNcx(book, ncx.entry, spine)
-  const firstCover = [...manifest.values()].find((item) => /\bcover-image\b/.test(item.properties)) ?? manifest.get(meta('cover') ?? '')
+  const firstCover = [there.find((item) => /\bcover-image\b/.test(item.properties)), manifest.get(meta('cover') ?? '')].find((item) => item && !isAbsent(item.entry))
   return {
     title: said('title') ?? '',
     author: said('creator'),
@@ -186,6 +200,24 @@ async function refuseLocked(book: Container, spine: ZipEntry[]): Promise<void> {
       if (target && spine.includes(book.find(target.name)!)) throw new ZipError(PROTECTED)
     }
   }
+}
+
+/** So many pages are looked at, and so many letters make a page more than a number under its picture. (A Japanese or Chinese sentence has fewer.) */
+const LOOKED_AT = 12
+const A_LINE = 25
+const EASTERN_LETTER = 2.5
+
+/** A book for children has a picture and a few lines on every page. In a comic all words are in the pictures. */
+async function hasWords(book: Container, spine: ZipEntry[]): Promise<boolean> {
+  const pages = [...new Set(Array.from({ length: LOOKED_AT }, (_, index) => spine[Math.floor(((index + 0.5) * spine.length) / LOOKED_AT)]))]
+  let told = 0
+  for (const page of pages) {
+    const words = blocksOf(await book.text(page), { picture: () => null }).blocks.flatMap((block) => (isText(block) ? [block.t] : [])).join(' ')
+    const letters = words.match(/\p{L}/gu)?.length ?? 0
+    const eastern = words.match(/[\u3040-\u30ff\u3400-\u9fff]/g)?.length ?? 0
+    if (letters + eastern * (EASTERN_LETTER - 1) >= A_LINE) told++
+  }
+  return told * 2 > pages.length
 }
 
 /* ---------- contents ---------- */
@@ -246,7 +278,8 @@ async function fromNcx(book: Container, file: ZipEntry, spine: ZipEntry[]): Prom
 function addEntry(entries: Entry[], book: Container, spine: ZipEntry[], base: string, href: string, title: string, depth: number, parent: number): void {
   if (entries.length >= NOVEL_LIMITS.chaptersPerBook) return
   const target = resolveIn(base, href)
-  const page = target ? spine.indexOf(book.find(target.name)!) : -1
+  const file = target && book.find(target.name)
+  const page = file ? spine.indexOf(file) : spine.findIndex((entry) => isAbsent(entry) && entry.name === target?.name)
   if (page >= 0) entries.push({ title: cleanTitle(title), page, anchor: target!.anchor, depth, parent })
 }
 
@@ -254,14 +287,28 @@ function addEntry(entries: Entry[], book: Container, spine: ZipEntry[], base: st
 
 const CONTENTS_PAGE = /^(?:table of contents|contents|toc|cover(?: page)?|الفهرس|فهرس(?: المحتويات)?|المحتويات|الغلاف|غلاف)$/i
 
+const saysChapter = (title: string): boolean => { const { said, number } = readChapterName(title); return (said && number !== null) || PROLOGUE.test(title) }
+/** "Volume 2" leads to the page its first chapter begins on: that page is "Chapter 21". Not so "Chapter 5" and the "1" under it. */
+const isNamedBy = (parent: Entry, child: Entry): boolean =>
+  !saysChapter(parent.title) && (saysChapter(child.title) || (isUpper(parent.title) && !/^[\s\p{P}\divxlc]*$/iu.test(child.title)))
+
 /** Which entries of the contents begin a chapter. */
 function chapterEntries(entries: Entry[]): Entry[] {
   // Several books keep all their chapters in one or two files; then every entry counts.
   const pages = new Set(entries.map((entry) => entry.page)).size
-  const chosen = pages < 3 ? entries : entries.filter((entry) => {
-    // "1", "2", "3" under a chapter, in the same file: sections of it, no chapters.
+  /** The first chapter of a volume, where both are one place. */
+  const firsts = new Map<Entry, Entry>()
+  const chosen = entries.filter((entry) => {
     const parent = entries[entry.parent]
-    return !parent || parent.page !== entry.page
+    if (!parent || parent.page !== entry.page) return true
+    const first = firsts.get(parent)
+    if (!first && isNamedBy(parent, entry) && (pages >= 3 || (parent.anchor ?? '') === (entry.anchor ?? ''))) { firsts.set(parent, entry); return false }
+    // "1", "2", "3" under a chapter, in the same file: sections of it, no chapters.
+    return pages < 3 || (!!first && saysChapter(entry.title))
+  }).map((entry) => {
+    let name = entry
+    for (let first = firsts.get(name); first; first = firsts.get(name)) name = first
+    return { ...entry, title: name.title }
   })
   const places = new Set<string>()
   return chosen
@@ -282,6 +329,7 @@ async function chaptersOf(book: Container, spine: ZipEntry[], named: Entry[]): P
     entries = []
     for (const [page, entry] of spine.entries()) {
       if (entries.length >= NOVEL_LIMITS.chaptersPerBook) break
+      if (isAbsent(entry) && NOT_MISSED.test(entry.name)) continue
       entries.push({ title: headingOf(await book.text(entry)), page, anchor: null, depth: 1, parent: -1 })
     }
   }
@@ -331,26 +379,33 @@ function headingOf(html: string): string {
 export async function readEpubChapter(path: string, book: EpubBook, chapter: EpubChapter, pictureUrl: (name: string) => string): Promise<NovelText> {
   const container = new Container(path, book.files)
   const blocks: NovelBlock[] = []
+  const inline: BookText['inline'] = new Map()
   const seen = new Set<string>()
   const last = chapter.to ? chapter.to.page : book.spine.length - 1
-  for (let page = chapter.from.page; page <= last && page < book.spine.length; page++) {
-    if (chapter.to && page === chapter.to.page && chapter.to.anchor === null) break
-    const file = book.spine[page].name
-    const text = pageBlocks(await container.text(book.spine[page]), file, container, pictureUrl)
-    const start = page === chapter.from.page && chapter.from.anchor !== null ? text.anchors.get(chapter.from.anchor) ?? 0 : 0
-    // The next chapter begins further down on this page. An id that is not there cannot end anything.
-    const end = chapter.to && page === chapter.to.page && chapter.to.anchor !== null ? text.anchors.get(chapter.to.anchor) ?? start : text.blocks.length
-    blocks.push(...text.blocks.slice(start, Math.max(start, end)))
-    blocks.push(...await notesOf(text, file, container, seen))
-    if (blocks.length >= NOVEL_LIMITS.blocksPerChapter) break
+  for (let page = chapter.from.page; page <= last && page < book.spine.length && blocks.length < NOVEL_LIMITS.blocksPerChapter; page++) {
+    const to = chapter.to?.page === page ? chapter.to.anchor : undefined
+    if (to === null) break
+    const file = book.spine[page]
+    if (isAbsent(file)) {
+      if (page === chapter.from.page && chapter.title) blocks.push({ k: 'h', t: chapter.title })
+      if (page === chapter.from.page || !NOT_MISSED.test(file.name)) blocks.push({ k: 'p', t: IS_ABSENT })
+      continue
+    }
+    const text = pageBlocks(await container.text(file), file.name, container, pictureUrl, { from: page === chapter.from.page ? chapter.from.anchor : null, to })
+    // The id at which the next chapter begins is not there: then that one has the whole page.
+    if (to && !text.ended && page !== chapter.from.page) break
+    const notes = await notesOf(text, file.name, container, seen)
+    for (const block of [...text.blocks, ...notes]) blocks.push(block)
+    for (const [picture, place] of text.inline) inline.set(picture, place)
   }
-  const said = blocks.slice(0, NOVEL_LIMITS.blocksPerChapter)
-  const words = said.flatMap((block) => ('t' in block ? [block.t] : [])).join(' ')
-  return { title: chapter.title, blocks: await withSizes(path, said, container, pictureUrl), lang: book.language, dir: directionOf(words) }
+  const said = withoutWalls(withoutFalseHeadings(blocks.slice(0, NOVEL_LIMITS.blocksPerChapter)))
+  const words = said.flatMap((block) => (isText(block) ? [block.t] : [])).join(' ')
+  return { title: chapter.title, blocks: await withPictures(path, said, inline, container, pictureUrl), lang: book.language, dir: directionOf(words) }
 }
 
-function pageBlocks(html: string, file: string, book: Container, pictureUrl: (name: string) => string): BookText {
+function pageBlocks(html: string, file: string, book: Container, pictureUrl: (name: string) => string, range: Pick<BlockOptions, 'from' | 'to'>): BookText {
   return blocksOf(html, {
+    ...range,
     picture: (src, alt) => {
       const target = resolveIn(file, src)
       const entry = target && book.find(target.name)
@@ -359,15 +414,26 @@ function pageBlocks(html: string, file: string, book: Container, pictureUrl: (na
   })
 }
 
-/** Notes that stand on another page of the book ("notes.xhtml#n12") are put under the page that points to them. */
+const NOTE_NUMBER = /^[[(]?(\d{1,4}|[*†‡§]{1,4})[\])]?[.:]?\s+/
+
+/**
+ * A note in the text of the chapter gets the number it has there. Notes that stand elsewhere ("notes.xhtml#n12", or the end
+ * of a page that holds many chapters) are put under the page that points to them.
+ */
 async function notesOf(text: BookText, file: string, book: Container, seen: Set<string>): Promise<NovelBlock[]> {
   const found: NovelBlock[] = []
   const pages = new Map<string, BookText>()
   for (const { target, mark } of text.notes.slice(0, 500)) {
     const place = resolveIn(file, target)
-    const entry = place && place.name !== file ? book.find(place.name) : null
-    if (!place?.anchor || !entry || seen.has(target)) continue
-    seen.add(target)
+    const entry = place && book.find(place.name)
+    if (!place?.anchor || !entry || seen.has(`${entry.name}#${place.anchor}`)) continue
+    seen.add(`${entry.name}#${place.anchor}`)
+    const here = entry.name === file ? text.anchors.get(place.anchor) : undefined
+    if (here !== undefined) {
+      const note = text.blocks[here]
+      if (isText(note) && note.k !== 'h') text.blocks[here] = numbered(note, mark)
+      continue
+    }
     let page = pages.get(entry.name)
     if (!page) pages.set(entry.name, page = blocksOf(await book.text(entry), { picture: () => null }))
     const at = page.anchors.get(place.anchor)
@@ -375,29 +441,31 @@ async function notesOf(text: BookText, file: string, book: Container, seen: Set<
     // A note ends where the next one begins; three paragraphs of it are enough.
     let next = Math.min(at + 3, page.blocks.length)
     for (const index of page.anchors.values()) if (index > at && index < next) next = index
-    const words = page.blocks.slice(at, next).flatMap((block) => ('t' in block ? [block.t] : [])).join(' ').replace(/^[[(]?\d{1,4}[\])]?[.:]?\s*/, '')
+    const words = page.blocks.slice(at, next).flatMap((block) => (isText(block) ? [block.t] : [])).join(' ').replace(NOTE_NUMBER, '')
     if (words) found.push({ k: 'quote', t: `[${mark}] ${words}`.slice(0, NOVEL_LIMITS.blockChars) })
   }
   return found.length ? [{ k: 'break' }, ...found] : []
 }
 
-/** Pictures with their real size, so the page keeps their place while they load. Tiny ones are ornaments and left out. */
-async function withSizes(path: string, blocks: NovelBlock[], book: Container, pictureUrl: (name: string) => string): Promise<NovelBlock[]> {
+function numbered(note: Extract<NovelBlock, { k: 'p' | 'quote' }>, mark: string): NovelBlock {
+  const said = NOTE_NUMBER.exec(note.t)
+  const own = said?.[1] === mark ? said[0].length : 0
+  const moved = mark.length + 3 - own
+  return { ...note, t: `[${mark}] ${note.t.slice(own)}`, ...(note.m ? { m: note.m.flatMap(([from, to, style]): NonNullable<typeof note.m> => (to > own ? [[Math.max(from, own) + moved, to + moved, style]] : [])) } : {}) }
+}
+
+/** The chapter with the real sizes of its pictures, so the page keeps their place while they load. */
+async function withPictures(path: string, blocks: NovelBlock[], inline: BookText['inline'], book: Container, pictureUrl: (name: string) => string): Promise<NovelBlock[]> {
   if (!blocks.some((block) => block.k === 'img')) return blocks
   const { handle, size } = await openArchive(path)
   try {
     const wanted = new Set(blocks.flatMap((block) => (block.k === 'img' ? [block.src] : [])))
-    const sizes = new Map<string, { width: number; height: number } | null>()
+    const sizes = new Map<string, Size | null>()
     for (const entry of new Set(book.files.values())) {
       const src = pictureUrl(entry.name)
       if (wanted.has(src)) sizes.set(src, imageSize(await readEntryHead(handle, size, entry, 64 * 1024)))
     }
-    return blocks.flatMap((block): NovelBlock[] => {
-      if (block.k !== 'img') return [block]
-      const known = sizes.get(block.src)
-      if (!known) return [block]
-      return known.width < 48 && known.height < 48 ? [] : [{ ...block, w: known.width, h: known.height }]
-    })
+    return readThrough(blocks, inline, (src) => sizes.get(src))
   } finally {
     await handle.close().catch(() => {})
   }
@@ -406,7 +474,7 @@ async function withSizes(path: string, blocks: NovelBlock[], book: Container, pi
 /* ---------- pictures ---------- */
 
 async function firstPicture(book: Container, page: ZipEntry): Promise<ZipEntry | null> {
-  if (page.size > 20_000) return null
+  if (page.size > 20_000 || isAbsent(page)) return null
   for (const token of tokensOf(await book.text(page))) {
     if (token.type !== 'open' || !['img', 'image'].includes(localName(token.name))) continue
     const target = resolveIn(page.name, token.attrs.src ?? token.attrs['xlink:href'] ?? token.attrs.href ?? '')

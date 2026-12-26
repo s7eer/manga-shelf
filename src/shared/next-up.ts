@@ -1,4 +1,6 @@
 import { apart } from './apart'
+import { calledNumber, isOfBook } from './chapter-name'
+import { splitNovelFile, volumeOfBook } from './novel'
 import { inReadingOrder } from './scan-rules'
 import { strayNumbers } from './stray-numbers'
 import type { Chapter, Progress, Series } from './types'
@@ -18,7 +20,7 @@ export interface NextUp {
   step: 'start' | 'resume' | 'next' | 'done'
 }
 
-type Work = Pick<Series, 'chapters'> & Partial<Pick<Series, 'away' | 'title'>>
+export type Work = Pick<Series, 'chapters'> & Partial<Pick<Series, 'away' | 'title'>>
 
 /** Two pages lie open at a time, and a scrolled chapter ends with its last page half in view. */
 const NEARLY = 1
@@ -121,8 +123,20 @@ export const inSentence = (label: string): string => label.replace(/^(Chapters?|
 
 /** What fits on a button. The full name of a long one belongs in the list of chapters. */
 const LONG_NAME = 24
-const inShort = ({ number, label }: Chapter): string | null =>
-  label.length <= LONG_NAME ? apart(inSentence(label)) : Number.isFinite(number) ? `chapter ${number}` : null
+export const inShort = (chapter: Chapter): string | null => {
+  const { file, label, number } = chapter
+  const called = calledNumber(chapter)
+  // Every volume of a light novel begins with "Chapter 1": which one is said where the count has begun again.
+  const volume = called !== null && called !== number && isOfBook(chapter) ? volumeOfBook(splitNovelFile(file)?.name ?? '') : null
+  if (volume) return `volume ${volume}, chapter ${called}`
+  if (label.length <= LONG_NAME) return apart(inSentence(label))
+  if (called !== null) return `chapter ${called}`
+  // "Prologue: The Night the Sea Went Quiet"
+  const head = isOfBook(chapter) ? /^\S[^:–—]{1,22}\S(?=\s*[:–—])/.exec(label)?.[0] : undefined
+  return head ? apart(inSentence(head)) : null
+}
+/** The same in a sentence, where a name without a number is said in full. */
+export const calledInSentence = (chapter: Chapter): string => inShort(chapter) ?? apart(chapter.label)
 
 /** The place in a line of a list: "Chapter 3 · Page 12", "Chapter 4 is next". */
 export function placeWords(next: NextUp): string {

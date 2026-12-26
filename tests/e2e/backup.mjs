@@ -49,6 +49,17 @@ const answer = (app, path) => app.evaluate(({ dialog }, chosen) => {
 }, path)
 const dialogText = async (page) => words(await page.textContent('#bring-back-dialog'))
 const looked = (page) => page.waitForFunction(() => { const button = document.querySelector('[data-testid=backup-bring]'); return !!button && !button.disabled }, null, { timeout: 30000 })
+/** Shows a folder and waits until it was looked through. The window hears of it a moment after the press: until then all stands as before. */
+async function showFolder(page) {
+  await page.evaluate(() => {
+    const dialog = document.querySelector('#bring-back-dialog')
+    window.began = false
+    new MutationObserver((_, watch) => { if (dialog.querySelector('.review-status')) { window.began = true; watch.disconnect() } }).observe(dialog, { childList: true, subtree: true })
+  })
+  await page.click('[data-testid=backup-show-folder]')
+  await page.waitForFunction(() => window.began, null, { timeout: 30000 })
+  await looked(page)
+}
 /** Presses "Restore" and waits for the window that begins anew. */
 async function bring(page) {
   await page.evaluate(() => { window.before = true })
@@ -141,12 +152,10 @@ if (!only || only === 1) {
   await page.waitForTimeout(500)
   await shot(page, 'backup-folders-missing')
   await answer(app, join(TMP, 'New PC', 'data'))
-  await page.click('[data-testid=backup-show-folder]')
-  await looked(page)
+  await showFolder(page)
   ok(/None of them is in that folder/.test(await dialogText(page)), 'a folder without them is answered in words')
   await answer(app, join(root, 'Comics'))
-  await page.click('[data-testid=backup-show-folder]')
-  await looked(page)
+  await showFolder(page)
   const found = await page.locator('[data-testid=backup-folder][data-found=true]').count()
   ok(found === 2 && await page.locator('[data-testid=backup-show-folder]').count() === 0, `one folder is shown, and every work is found in it: "${words(await page.textContent('[data-testid=backup-folders]'))}"`)
   await page.waitForTimeout(300)
@@ -260,13 +269,16 @@ if (!only || only === 3) {
   truncateSync(at('cut.mangashelf'), whole.indexOf('covers/alpha-1') + 80)
   const { app, page } = await launchApp({ userData: folder, env: OFFLINE })
   await page.waitForSelector('[data-testid=welcome-backup]')
+  let before = ''
+  /** What is said about this file. The words about the one before stand there until it was looked at, so no two in a row may get the same. */
   const tried = async (name) => {
     await answer(app, at(name))
     await page.click(await page.locator('#bring-back-dialog[open] [data-testid=backup-other]').count() ? '[data-testid=backup-other]' : '[data-testid=welcome-backup]')
-    await page.waitForSelector('#bring-back-dialog[open] [role=alert]')
-    return words(await page.textContent('#bring-back-dialog [role=alert]'))
+    await page.waitForFunction((old) => { const now = document.querySelector('#bring-back-dialog[open] [role=alert]')?.textContent; return !!now && now !== old }, before)
+    before = await page.textContent('#bring-back-dialog [role=alert]')
+    return words(before)
   }
-  for (const [name, says] of [['photo.mangashelf', /^This is not a backup of Manga Shelf\./], ['comic.mangashelf', /^This is not a backup/], ['tomorrow.mangashelf', /^A newer Manga Shelf made this backup.*update/], ['broken.mangashelf', /^This backup is damaged.*Try an older one/]]) {
+  for (const [name, says] of [['photo.mangashelf', /^This is not a backup of Manga Shelf\./], ['tomorrow.mangashelf', /^A newer Manga Shelf made this backup.*update/], ['comic.mangashelf', /^This is not a backup/], ['broken.mangashelf', /^This backup is damaged.*Try an older one/]]) {
     const said = await tried(name)
     ok(says.test(said), `${name}: "${said}"`)
     if (name === 'broken.mangashelf') await shot(page, 'backup-damaged')
@@ -506,8 +518,7 @@ if (!only || only === 7) {
   await looked(page)
   ok(/Alpha, Beta and GammaNot found\. Was in/.test(await dialogText(page)), 'the same file asks for the folder once more')
   await answer(app, join(root, 'D', 'Comics'))
-  await page.click('[data-testid=backup-show-folder]')
-  await looked(page)
+  await showFolder(page)
   await page.waitForTimeout(300)
   await shot(page, 'backup-later')
   const notice = await bring(page)

@@ -72,7 +72,7 @@ describe('a locked chapter', () => {
       ...['a', 'b', 'c', 'd', 'e'].map((slug) => post(slug, [{ number: 9, isLocked: false, createdAt: '2026-12-20T10:00:00Z' }]))
     ]
     const { items } = await site(JSON.stringify({ posts, totalCount: 6 })).newest()
-    expect(items[0]).toMatchObject({ latestAt: Date.parse('2026-12-20T10:00:00Z'), latestBy: NOW })
+    expect(items[0]).toMatchObject({ latestAt: Date.parse('2026-11-04T10:00:00Z'), latestBy: NOW })
     const { quiet, ask } = settleByList([work('sells'), work('a')], items)
     expect([quiet, ask].map((works) => works.map(({ url }) => url.split('/').pop()))).toEqual([['a'], ['sells']])
   })
@@ -101,6 +101,21 @@ describe('any other site', () => {
       [1, 'Chapter 1 - الفصل الاول', false, '1', null], [12, 'Chapter 12 - نيران التناسخ', true, '12', '8 days ago'], [10, 'Chapter 10', false, '10', '10 days ago'], [9, 'Chapter 9', false, '9', '11 days ago'], [8, 'Chapter 8', false, '8', '12 days ago'],
       [11, 'Chapter 11', true, '11', '9 days ago']
     ])
+  })
+    const item = (number: number, price = ''): string => `<li data-num="${number}"><a ${price ? `data-bs-toggle="modal" data-bs-target="#lockedChapterModal" data-coin="${price}"` : `href="https://a.com/silver-road-chapter-${number}/"`}><div class="chbox"><span class="chapternum"> Chapter ${number}</span><span class="chapterdate">December ${number}, 2026</span>${price ? `<span class="text-gold"><svg></svg> ${price}</span>` : ''}</div></a></li>`
+    const html = `<h1>Silver Road</h1><div class="lastend"><a href="https://a.com/silver-road-chapter-21/"><span>New Chapter</span><span class="epcur">Chapter 21</span></a></div><ul>${item(21, '50')}${item(20, '50')}${item(19)}${item(18)}${item(17)}</ul>`
+    expect(findChapters(html, 'https://a.com/comics/silver-road/').map(({ number, locked, url, dateText }) => [number, locked === true, url, dateText])).toEqual([
+      [21, true, 'https://a.com/silver-road-chapter-21/', 'December 21, 2026'], [19, false, 'https://a.com/silver-road-chapter-19/', 'December 19, 2026'], [18, false, 'https://a.com/silver-road-chapter-18/', 'December 18, 2026'],
+      [17, false, 'https://a.com/silver-road-chapter-17/', 'December 17, 2026'], [20, true, 'https://a.com/silver-road-chapter-20/', 'December 20, 2026']
+    ])
+  })
+  it('a page without pictures that says it is sold is a locked chapter, also when its list did not say so', async () => {
+    const answers = ['<div class="lock-card"><h1>Silver Road Chapter 21</h1><p>This chapter is locked. Please purchase it to read the full content.</p></div>', '<h1>الفصل 21</h1><p>هذا الفصل مقفل</p>', '<p>Chapter is locked up in a tower</p><div>' + [1, 2, 3].map((page) => `<img src="/scans/${page}.png">`).join('') + '</div>', '<h1>Silver Road Chapter 21</h1>']
+    const pages = (html: string) => new AddedSiteConnector({ id: 'custom:a.com', name: 'A', baseUrl: 'https://a.com', language: 'en', recipe: { render: [], works: 'comics/*', list: null, search: null } }, { fetch: async () => new Response(html), minIntervalMs: 0, maxRetries: 0, backoffMs: 0 }).chapterPages('https://a.com/silver-road-chapter-21/')
+    await expect(pages(answers[0])).rejects.toMatchObject({ code: 'locked' })
+    await expect(pages(answers[1])).rejects.toMatchObject({ code: 'locked' })
+    expect((await pages(answers[2])).images).toHaveLength(3)
+    expect((await pages(answers[3])).images).toEqual([])
   })
   it('one that is opened all the same is called locked, whatever its address answers, until it is there', async () => {
     const work = `<html><head><meta property="og:url" content="https://a.com/series/night-watch"></head><h1>Night Watch</h1><ul><li><i class="fa fa-lock"></i>الفصل 4</li><li><i class="fa fa-lock"></i><a href="/series/night-watch/3">الفصل 3</a></li>${[2, 1].map((number) => `<li><a href="/series/night-watch/${number}">الفصل ${number}</a></li>`).join('')}</ul><div>${[4, 3, 2].map((number) => `<img src="/thumbs/${number}.png">`).join('')}</div></html>`

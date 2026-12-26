@@ -11,6 +11,20 @@ import { UPSCALED_VARIANT_NAME } from '../shared/variants'
 
 export interface ChapterRef { seriesId: string; chapterKey: string }
 
+/** Is this folder one that OneDrive sends to its cloud? It says itself where it is; the name is for a program that was started without knowing. */
+function isInOneDrive(path: string, env: NodeJS.ProcessEnv): boolean {
+  const inside = `${resolve(path).toLowerCase()}\\`
+  return /\\onedrive(?: - [^\\]+)?\\/.test(inside)
+    || [env.OneDrive, env.OneDriveConsumer, env.OneDriveCommercial].some((root) => !!root && inside.startsWith(`${resolve(root).toLowerCase()}\\`))
+}
+
+/**
+ * Where enlarged chapters go as long as nobody has chosen a folder: beside Pictures. On new PCs Windows keeps Pictures in
+ * OneDrive, and there a few chapters would fill what it holds for free. Then they go beside the person's other folders.
+ */
+export const defaultOutputRoot = ({ pictures, home, env }: { pictures: string; home: string; env: NodeJS.ProcessEnv }): string =>
+  join(isInOneDrive(pictures, env) ? home : dirname(pictures), 'Manga Shelf Upscaled')
+
 const SCRATCH = '.upscaling'
 
 const keyOf = (path: string): string => resolve(path).toLowerCase()

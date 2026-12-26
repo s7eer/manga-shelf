@@ -95,8 +95,11 @@ class NovelArabic {
     const id = novelRefKey(ref)
     if (!hasBackend() || this.job?.id === id) return
     const texts = numbered(laid)
+    // The text may be another one than when it was open last: what no longer belongs to it goes at once.
+    const known = this.kept.get(id)
+    if (known) this.count(id, texts, match(known, texts))
     await arabicCarried()
-    const kept = this.kept.get(id) ?? await window.mangaShelf.loadNovelTranslation(id).catch(() => null)
+    const kept = known ?? await window.mangaShelf.loadNovelTranslation(id).catch(() => null)
     const names = kept?.names && Object.keys(kept.names).length ? await window.mangaShelf.getWorkNames(work).catch(() => []) : []
     // It may have been started in the meantime.
     if (this.job?.id === id) return

@@ -1,125 +1,114 @@
-/** One search over every site: each work once, the best match large with every place it can be read. */
-import { useEffect, useRef, useState } from 'react'
-import { nextUpWords } from '../../../shared/next-up'
+/**
+ * One search over every site: the work that fits best stands large, with every site that has it and the chapters each of them
+ * has, and the others in strips below. Nothing changes its place once most sites have answered (found-order.ts).
+ */
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { apart } from '../../../shared/apart'
 import type { SourceInfo } from '../../../shared/sources'
-import { WorkBones, WorkCard, WorkCover } from '../components/WorkCard'
 import type { AllSitesSearch } from '../state/all-sites'
 import type { FoundWork } from '../state/all-sites-merge'
+import { scrollBehavior } from '../state/motion'
 import { useNav } from '../state/nav'
-import { sourceName } from '../state/sources'
-import { readRoute } from '../state/web-library'
-import { planGrid } from './grid-plan'
-import { shortName } from './names'
+import { webImageSrc } from '../state/sources'
+import { LeanStrip } from '../strips/LeanStrip'
+import { slipOf } from '../strips/strip-picture'
+import { GAP, highOf, perRow, wallRows, type Room, type StripWork } from '../strips/strip-rows'
+import { useRoom } from '../strips/useRoom'
+import { BestWork } from './BestWork'
+import { SpreadBones } from './FoundSpread'
+import { spreadOf } from './found-spread'
+import { shortName, silentNames } from './names'
 import type { Reading, useReading } from './reading'
-import { useWidth } from './useWidth'
-
-/** Sites named under a work before "+2". */
-const NAMED = 3
 
 interface Props {
   found: AllSitesSearch
   sources: SourceInfo[]
   reading: ReturnType<typeof useReading>
   onClear(): void
+  /** Stands under a search that found nothing. */
+  meanwhile?: ReactNode
 }
 
-function BestMatch({ work, mine, nameOf, focus }: { work: FoundWork; mine: Reading | undefined; nameOf(id: string): string; focus: boolean }) {
-  const { navigate } = useNav()
-  const box = useRef<HTMLElement>(null)
-  useEffect(() => { if (focus) { window.scrollTo(0, 0); box.current?.querySelector('button')?.focus({ preventScroll: true }) } }, [focus, work.key])
-  const count = work.places.length
-  return (
-    <section className="best" ref={box} aria-labelledby="best-title" data-testid="found-work">
-      <WorkCover title={work.title} thumbnail={work.thumbnail} />
-      <div>
-        <h3 id="best-title" dir="auto">{work.title}</h3>
-        {work.novel && <span className="mark">Novel</span>}
-        <p>{count === 1 ? 'On one of your sites:' : `On ${count} of your sites. Pick where to read it:`}</p>
-        <div className="best-places">
-          {work.places.map((place) => (
-            <button key={place.sourceId} type="button" className="reader-control" data-testid="found-place" data-focus-key={`found-${place.url}`} onClick={() => navigate({ name: 'source-manga', sourceId: place.sourceId, url: place.url })}>
-              <bdi>{nameOf(place.sourceId)}</bdi>
-              {mine?.series.web?.sourceId === place.sourceId && <span className="mark is-here">you are here</span>}
-            </button>
-          ))}
-        </div>
-        {mine && <button type="button" className="button" data-focus-key="found-resume" onClick={() => navigate(readRoute(mine.series, mine.next.chapter.key, mine.next.page, mine.next.variant))}>{nextUpWords(mine.next)}</button>}
-      </div>
-    </section>
-  )
+/** All a work is called on its sites. */
+const namesOf = (work: FoundWork): string[] => [...new Set([work.title, ...work.places.flatMap(({ title, names }) => [title, ...(names ?? [])])])]
+/** The same work in the library: read at one of these addresses, or under one of these names. */
+const readingOf = (work: FoundWork, reading: Props['reading']): Reading | undefined =>
+  reading.onSites.find(({ series }) => work.places.some(({ url }) => url === series.web!.url)) ?? namesOf(work).flatMap((name) => reading.of(name, work.novel) ?? [])[0]
+
+/** What the page keeps free at its right edge (--out in styles/found.css). */
+const endOf = (window: number): number => Math.min(44, Math.max(20, window * 0.03))
+/** The room of a row with so few strips that they would grow wider than the others. */
+function roomFor(count: number, room: Room): Room {
+  const slip = slipOf(highOf('low', room.high)) + 2, per = perRow(room)
+  return count >= per ? room : { ...room, wide: slip + count * (room.wide - slip + GAP) / per - GAP }
 }
+/** The newest chapter as its site says it, where that ends with a number: "41", "Chapter 41". */
+const numberIn = (latest: string | null): string | null => /(?:^|[\s#.])(\d+(?:\.\d+)?)\s*$/.exec(latest ?? '')?.[1] ?? null
 
 /** Nothing to show. Is there no such work, or did nobody answer? */
-function NothingFound({ asked, silent, onAgain, onClear }: { asked: number; silent: string[]; onAgain(): void; onClear(): void }) {
-  const nobody = silent.length > 0 && silent.length >= asked
-  const named = silent.length > NAMED ? [...silent.slice(0, NAMED), `${silent.length - NAMED} more`] : silent
+function NothingFound({ found, onClear }: Pick<Props, 'found' | 'onClear'>) {
+  const { failed, asked } = found, nobody = failed.length >= asked
   return (
-    <div className="source-state" role={silent.length ? 'alert' : undefined}>
-      <p className="source-state-title">{nobody ? 'No site answered' : silent.length ? 'Nothing found' : 'Nothing is called that'}</p>
-      <p className="source-state-text">
-        {nobody ? 'Without a connection, what you have read or saved before still opens.'
-          : silent.length ? `${new Intl.ListFormat('en-GB').format(named)} did not answer.` : 'Try its Japanese or English name.'}
-      </p>
-      <div className="source-state-buttons">
-        {silent.length > 0 && <button type="button" className="reader-control" data-testid="search-again" onClick={onAgain}>Try again</button>}
-        {!nobody && <button type="button" className="reader-control" onClick={onClear}>Clear the search</button>}
+    <div className="found-nothing" role={failed.length ? 'alert' : undefined} data-testid="found-nothing">
+      <p>{nobody ? 'Without a connection, what you have read or saved before still opens.' : 'Try its Japanese or English name, or a part of it.'}</p>
+      <div className="found-goes">
+        {nobody ? <button type="button" className="button" data-testid="search-again" onClick={found.again}>Try again</button> : (
+          <>
+            <button type="button" className="button" onClick={onClear}>Clear the search</button>
+            {failed.length > 0 && <button type="button" className="reader-control" data-testid="search-again" onClick={found.again}><span>Ask <bdi>{silentNames(failed)}</bdi> again</span></button>}
+          </>
+        )}
       </div>
     </div>
   )
 }
 
-/** The work the reader picked from the others, kept for the way back from its page. */
-let picked: { query: string; key: string } | null = null
-
-export function FoundWorks({ found, sources, reading, onClear }: Props) {
+export function FoundWorks({ found, sources, reading, onClear, meanwhile }: Props) {
   const { navigate } = useNav()
-  const { query, results, asked, answered, had, failed } = found
-  const [choice, setChoice] = useState(picked?.query === query ? picked.key : null)
-  const [moved, setMoved] = useState(false)
-  useEffect(() => { if (picked?.query !== query) { picked = null; setChoice(null); setMoved(false) } }, [query])
-  const [box, width] = useWidth<HTMLDivElement>()
-  const nameOf = (id: string) => shortName(sourceName(sources, id))
-  const waiting = answered < asked
-  const best = results.find((work) => work.key === choice) ?? (results[0]?.rank > 0 ? results[0] : null)
-  const others = results.filter((work) => work !== best)
-  const { columns } = planGrid(others.length, others.length, width, false, false)
+  const { turn, best, others, still, waiting, choose } = found
+  const [box, room] = useRoom<HTMLDivElement>()
+  const end = endOf(window.innerWidth), names = useMemo(() => (best ? namesOf(best) : []), [best])
 
-  /** A work on one site opens there; one on several is brought up large, to pick the site. */
-  const open = (work: FoundWork) => {
-    if (work.places.length === 1) return navigate({ name: 'source-manga', sourceId: work.places[0].sourceId, url: work.places[0].url })
-    picked = { query, key: work.key }
-    setChoice(work.key)
-    setMoved(true)
+  const rows = useMemo(() => {
+    const strips = others.map((work): StripWork => {
+      const mine = readingOf(work, reading), [first, ...rest] = work.places
+      const where = `${apart(shortName(sources.find(({ id }) => id === first.sourceId)?.name ?? ''))}${rest.length ? ` +${rest.length}` : ''}`
+      return {
+        key: `found-${work.key}`, name: work.title, cover: work.thumbnail && webImageSrc(work.thumbnail, 480), number: numberIn(first.latestChapter),
+        lines: [...(mine ? [{ text: mine.chapter.label, mark: 'here' as const }] : []), { text: work.novel ? `Novel, ${where}` : where }]
+      }
+    })
+    return wallRows([{ key: 'also', known: strips, leads: false }], room, { more: waiting.length > 0 }).map((row) => ({ ...row, room: roomFor(row.slots.length, room) }))
+  }, [others, reading, sources, room, waiting.length])
+
+  /** A work on one site opens there; one on several is brought up large, to choose the site. */
+  const [chosen, setChosen] = useState<string | null>(null)
+  const open = ({ key }: StripWork): void => {
+    const work = others.find((one) => `found-${one.key}` === key)
+    if (work?.places.length === 1) return navigate({ name: 'source-manga', sourceId: work.places[0].sourceId, url: work.places[0].url })
+    if (!work) return
+    choose(work.key)
+    setChosen(work.key)
+    window.scrollTo({ top: 0, behavior: scrollBehavior() })
   }
+  useEffect(() => {
+    if (!chosen || best?.key !== chosen) return
+    box.current?.querySelector<HTMLElement>('.found-name')?.focus({ preventScroll: true })
+    setChosen(null)
+  }, [chosen, best?.key, box])
 
+  const done = !waiting.length, bones = useMemo(() => spreadOf('One name', room, end), [room, end])
   return (
-    <div ref={box}>
-      {best && <BestMatch work={best} mine={reading.of(best.title, best.novel)} nameOf={nameOf} focus={moved && best.key === choice} />}
-      <section className="section" aria-labelledby="others-title">
-        <div className="section-top">
-          <h3 id="others-title">{best ? 'Also found' : results.length ? 'Nothing is called that. The sites offered these:' : <>{waiting && 'Looking for '}<q dir="auto">{query}</q></>}</h3>
-          <p className="micro" role="status" data-testid="found-status">
-            {waiting ? `${answered - failed.length} of ${asked} sites answered` : failed.length === asked ? 'No site answered' : `${had} of ${asked} sites had something`}
-            {failed.length > 0 && (waiting || results.length > 0) && <> &#183; No answer from {failed.map((source) => nameOf(source.id)).join(', ')}</>}
-          </p>
-        </div>
-        {others.length > 0 && (
-          <div className="works" style={{ '--cols': columns } as React.CSSProperties}>
-            {others.map((work) => (
-              <WorkCard key={work.key} title={work.title} thumbnail={work.thumbnail} focusKey={`found-${work.key}`} testId="found-work" onOpen={() => open(work)}>
-                <span className="marks">
-                  {work.novel && <span className="mark">Novel</span>}
-                  {work.places.slice(0, NAMED).map((place) => <span key={place.sourceId} className="mark"><bdi>{nameOf(place.sourceId)}</bdi></span>)}
-                  {work.places.length > NAMED && <span className="mark">+{work.places.length - NAMED}</span>}
-                </span>
-              </WorkCard>
-            ))}
-          </div>
-        )}
-        {results.length === 0 && waiting && <WorkBones count={columns} columns={columns} large={false} />}
-        {best && others.length === 0 && !waiting && <p className="micro">No other work is named like this.</p>}
-        {results.length === 0 && !waiting && <NothingFound asked={asked} silent={failed.map((source) => nameOf(source.id))} onAgain={() => found.search(query)} onClear={onClear} />}
-      </section>
+    <div ref={box} className={`found-page${bones.narrow ? ' is-narrow' : ''}`}>
+      {best ? <BestWork key={`${turn} ${best.key}`} work={best} found={found} sources={sources} mine={readingOf(best, reading)} names={names} room={room} end={end} /> : !done && !still && <SpreadBones plan={bones} />}
+      {!best && done && <NothingFound found={found} onClear={onClear} />}
+      {rows.length > 0 && still && (best || done) && (
+        <section className="found-also" aria-labelledby="found-also-title">
+          <h3 id="found-also-title">{best ? 'Also found' : 'The sites offered these'}</h3>
+          {rows.map(({ key, slots, room: wide }) => <LeanStrip key={key} slots={slots} room={wide} even onOpen={open} />)}
+        </section>
+      )}
+      {!best && done && !rows.length && meanwhile}
     </div>
   )
 }

@@ -8,7 +8,7 @@ import { epubFiles, windows1256 } from '../fixtures/books.ts'
 import { makePlain7z, makeRar5 } from '../fixtures/archives.ts'
 import { ARABIC, ENGLISH } from '../fixtures/novel-story.mjs'
 import { makePng, makeZip } from './fixtures.mjs'
-import { goHome, launchApp, openSettings, ROOT, shot } from './harness.mjs'
+import { chooseSite as chooseSiteOn, goHome, launchApp, openAddSite, openSettings, ROOT, shot } from './harness.mjs'
 import { KNIGHT, LETTERS, NOVEL, paper, piece, startSites } from './together-sites.mjs'
 
 const ok = (value, label) => { console.log(`${value ? 'PASS' : 'FAIL'}  ${label}`); if (!value) process.exitCode = 1 }
@@ -100,18 +100,19 @@ const words = async (selector) => (await page.locator(selector).first().textCont
 /** Home shows all kinds again: the tab that was open last is remembered. */
 const everything = async () => { await goHome(page); const all = page.locator('.switcher button:has-text("All")').first(); if (await all.count()) await all.click() }
 const openCard = async (title) => { await everything(); await page.click(`.series-card:has(.work-name:text-is("${title}"))`); await page.waitForSelector('#shelf-count') }
-const openSites = async () => { await goHome(page); await page.click('[data-testid=topbar-browse]'); await page.waitForSelector('[data-testid=add-site]') }
-const chooseSite = async (name) => { await page.click(`[data-testid=source-tab]:has-text("${name}")`); await page.waitForSelector(`[data-testid=source-tab][aria-pressed=true]:has-text("${name}")`); await page.locator('.work').first().waitFor() }
-const openWork = async (title) => { await page.click(`.work:has(.work-name:text-is("${title}"))`); await page.locator('.source-chapter-open').first().waitFor() }
+const openSites = async () => { await goHome(page); await page.click('[data-testid=topbar-browse]'); await page.waitForSelector('[data-testid=sites-plate]') }
+const chooseSite = async (name) => { await chooseSiteOn(page, name); await page.locator('[data-testid=lean-work]').first().waitFor() }
+const openWork = async (title) => { await page.locator(`.lean:has(strong:text-is("${title}")) strong`).first().click(); await page.locator('.source-chapter-open').first().waitFor() }
 
 /** What does not fit on a screen: the page is wider than the window, something to press lies outside it, or its words are cut without a sign. */
 const misfits = () => page.evaluate(() => {
   const found = []
   if (document.documentElement.scrollWidth > innerWidth + 1) found.push(`the page is ${document.documentElement.scrollWidth} px wide`)
   const top = [...document.querySelectorAll('dialog[open]')].at(-1) ?? document
+  if (top !== document && top.scrollWidth > top.clientWidth + 1) found.push(`the dialog "${(top.querySelector('h2')?.textContent ?? top.id).trim().slice(0, 40)}" scrolls sideways`)
   for (const element of top.querySelectorAll('button, a[href], input, h1, h2, h3, .mark')) {
     const box = element.getBoundingClientRect()
-    if (!box.width || !box.height || !element.checkVisibility({ visibilityProperty: true, opacityProperty: true }) || element.closest('.sr-only, [aria-hidden=true], .hero-book, .volume-shelf, .strip, .page-button')) continue
+    if (!box.width || !box.height || !element.checkVisibility({ visibilityProperty: true, opacityProperty: true }) || element.closest('.sr-only, [aria-hidden=true], .hero-book, .volume-shelf, .lean-row.is-long, .page-button')) continue
     const name = `${element.tagName.toLowerCase()} "${(element.textContent || element.getAttribute('aria-label') || element.id).trim().slice(0, 40)}"`
     if (box.left < -1 || box.right > innerWidth + 1) found.push(`${name} lies outside`)
     const style = getComputedStyle(element)
@@ -134,7 +135,14 @@ const look = async (name) => {
 }
 const drag = async (files) => {
   const cdp = await page.context().newCDPSession(page)
-  for (const type of ['dragEnter', 'dragOver', 'drop']) { await cdp.send('Input.dispatchDragEvent', { type, x: 700, y: 500, data: { items: [], files, dragOperationsMask: 1 } }); await page.waitForTimeout(120) }
+  const send = (type) => cdp.send('Input.dispatchDragEvent', { type, x: 700, y: 500, data: { items: [], files, dragOperationsMask: 1 } })
+  await send('dragEnter')
+  await send('dragOver')
+  // Files are only taken where the page has said so.
+  await page.waitForSelector('[data-testid=drop-here]')
+  // Home may have moved under the mouse meanwhile. Windows tells of a mouse that rests, too, so a last look comes right before every drop.
+  await send('dragOver')
+  await send('drop')
 }
 const finishAdding = async (title) => {
   await page.waitForSelector('[data-testid=scan-summary]')
@@ -252,7 +260,7 @@ try {
 
   /* ---------- 3. a novel of a site ---------- */
   await openSites()
-  await page.click('.sites-languages button:has-text("Novels")')
+  await page.click('.pick button:has-text("Novels")')
   await look('novel-site')
   await openWork(NOVEL)
   await page.click('.source-follow')
@@ -292,12 +300,12 @@ try {
   await start()
   await page.waitForSelector('[data-testid=news-badge]', { timeout: 40_000 })
   await openSites()
-  const row = page.locator(`[data-day=today] [data-testid=news-row]:has-text("${NOVEL}")`)
-  ok(/باب 41.*2 new/.test((await row.textContent()).replace(/\s+/g, ' ')), `new chapters stand under Today: ${(await row.textContent()).replace(/\s+/g, ' ')}`)
+  const row = page.locator(`[data-testid=since-row] .lean:has(.is-new):has-text("${NOVEL}")`)
+  ok(/, chapter 42, 2 new/.test(await row.getAttribute('aria-label')), `new chapters stand first: ${await row.getAttribute('aria-label')}`)
   await look('sites-news')
-  await row.click()
+  await row.locator('.lean-no').click()
   await inText()
-  ok(/باب 41/.test(await words('#novel-title')), 'and a press opens the first of them in the reader for novels')
+  ok(/باب 2(?!\d)/.test(await words('#novel-title')), `and a press goes on where the reader is, not at the new ones (${await words('#novel-title')})`)
 
   /* ---------- 4. a manhwa from files, and one from a site ---------- */
   await addFolder(TOWER, 'Iron Tower')
@@ -356,7 +364,7 @@ try {
   await press('Escape')
 
   await openSites()
-  await page.click('[data-testid=add-site]')
+  await openAddSite(page)
   await page.fill('[data-testid=site-address]', 'fake-site.com')
   await page.click('[data-testid=site-check]')
   await page.waitForSelector('[data-testid=site-ready]', { timeout: 30_000 })
@@ -410,7 +418,7 @@ try {
   await page.click('#read')
   await page.waitForSelector('.vertical-pages.is-strip')
   ok(await until(async () => (await line())?.natural === 800) && (await line()).place === siteLine.place, `without a connection the strip that was read opens again at its place (${(await line())?.place})`)
-  // The reader covers the rail as soon as it stands.
+  // The reader lies over the rail: whoever wants the settings leaves it first.
   await goHome(page)
   await openSettings(page, 'reading')
   await page.click('[data-testid=light-on]')
@@ -463,7 +471,8 @@ try {
   await look('manhwa-work')
   await openCard('رسائل الشتاء')
   await page.click('[data-testid=novel-work] [data-chapter]', { button: 'right' })
-  ok((await menuWords()).join() === chapterMenu.join(), `a chapter of a novel has the same menu as one of a manga (${chapterMenu.join(', ')})`)
+  const novelMenu = await menuWords()
+  ok(novelMenu.length > 0 && novelMenu.join() === chapterMenu.filter((word) => word !== 'Upscale').join(), `a chapter of a novel has the same menu as one of a manga, and nothing to upscale (${chapterMenu.join(', ')})`)
   await press('Escape')
   await look('arabic-text-work')
   await page.click('[data-focus-key=read]')

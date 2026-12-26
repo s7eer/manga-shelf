@@ -1,5 +1,5 @@
 import type { UpscaleJobState } from '../../../shared/types'
-import { isActiveUpscaleJob, useUpscaling } from '../state/upscaling'
+import { isActiveUpscaleJob, keptAsTheyWere, useUpscaling } from '../state/upscaling'
 import { DialogHead, Modal } from './Dialogs'
 import { upscaleBadge } from './rail-badges'
 import { RailItem } from './RailItem'
@@ -67,6 +67,7 @@ export function UpscaleJobsPanel() {
                 <span style={{ width: `${Math.max(job.status === 'done' ? 100 : 0, Math.min(100, job.progress))}%` }} />
               </div>
               {job.error && <p className="dialog-error upscale-job-error" role="status">{job.error}</p>}
+              {keptAsTheyWere(job) && <p className="micro">{keptAsTheyWere(job)}</p>}
               <div className="upscale-job-actions">
                 {isActiveUpscaleJob(job) && (
                   <button type="button" className="reader-control small" data-testid={`upscale-cancel-${job.id}`} onClick={() => void cancel(job.id)}>

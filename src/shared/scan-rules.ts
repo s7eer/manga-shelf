@@ -280,7 +280,7 @@ function readNamed(
 ): void {
   const all = readTogether(entries, series)
   // "Special 3" is no chapter 3, unless there are only specials.
-  if (byKey.size || all.some(({ read }) => read.number !== null && !read.special)) {
+  if (byKey.size || all.some(({ read }) => !read.special && (read.number !== null || isWholeVolume(read)))) {
     for (const item of all) if (item.read.special) item.number = Number.NaN
   }
   const seasons = new Set(all.map(({ read }) => read.season ?? 1)).size > 1

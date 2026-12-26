@@ -51,8 +51,9 @@
 .back-show .reader-control { flex: none; }
 .back-show .micro { margin-top: 0; }
 
-.set-choices { display: grid; gap: var(--s2); margin-top: var(--s4); }
-.set-choices.is-two { grid-template-columns: 1fr 1fr; }
+/* A path has no place to break: without the zero it made the whole dialog as wide as itself. */
+.set-choices { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s2); margin-top: var(--s4); }
+.set-choices.is-two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .set-choice {
   display: flex;
   justify-content: space-between;
@@ -67,6 +68,7 @@
 }
 .set-choice:hover:not(:disabled) { background: var(--raised); }
 .set-choice[aria-pressed="true"] { background: var(--raised); border-color: var(--text); }
+.set-choice > span:first-child { min-width: 0; overflow-wrap: anywhere; }
 .set-choice b { display: block; font-weight: 600; }
 .set-choice small { display: block; margin-top: 2px; color: var(--muted); font-size: var(--t-note); line-height: 1.45; }
 .set-choice[data-state="ready"] small { color: var(--leaf); }
@@ -120,11 +122,12 @@ label.set-row { cursor: pointer; }
 }
 @media (max-width: 1080px) {
   .set-with-preview { grid-template-columns: 1fr; }
-  .set-preview { position: static; order: -1; width: min(320px, 100%); }
+  /* Below what it shows: before it, it is the whole window, and nobody sees that there are settings. */
+  .set-preview { position: static; width: min(320px, 100%); }
 }
 @media (max-width: 800px) {
   .set { grid-template-columns: 1fr; }
   .set-nav { position: static; display: flex; flex-wrap: wrap; }
-  .set-choices.is-two { grid-template-columns: 1fr; }
+  .set-choices.is-two { grid-template-columns: minmax(0, 1fr); }
 }
 @media (prefers-reduced-motion: reduce) { .switch, .switch::after, .set-choice, .set-nav button::before { transition: none; } }

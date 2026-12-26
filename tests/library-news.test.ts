@@ -194,6 +194,33 @@ describe('marking chapters by hand', () => {
     expect(unmarkChapters(without, 'work', library, cleared)).toBe(without)
   })
 
+  it('takes the other place along like the place itself, while it leads somewhere else', () => {
+    const again = { ...place, other: { chapterKey: '8', page: 4, variant: null } }
+    const reading = { ...library, progress: { work: again } }
+    const after = (some: string[], read: boolean) => markChapters(reading, 'work', some, read).progress.work
+    // The chapters that are read again are marked up to here: the way back leads to the same page.
+    expect(after(keys(1, 5), true)).toEqual({ chapterKey: '5', page: 20, variant: null, updatedAt: 50, other: again.other })
+    // Its own chapter alone: it was finished, so the one after it comes next there.
+    expect(after(['8'], true)).toEqual({ ...again, other: { chapterKey: '8', page: 20, variant: null } })
+    // Everything up to it and beyond: nothing lies further on than the place.
+    expect(after(keys(1, 9), true)).toEqual({ chapterKey: '9', page: 20, variant: null, updatedAt: 50 })
+    expect(after(keys(3, 10), false)).toEqual({ chapterKey: '3', page: 1, variant: null, updatedAt: 50 })
+    expect(after(['1'], true)).toBe(again)
+    const marked = markChapters(reading, 'work', ['8'], true)
+    expect(unmarkChapters(marked, 'work', reading, marked).progress.work).toEqual(again)
+  })
+
+  it('leaves another place behind it alone, until a mark is set on that one', () => {
+    // Skipped from chapter 2 to 8, and that was read for more than a minute.
+    const ahead = { chapterKey: '8', page: 4, variant: null, updatedAt: 50, other: { chapterKey: '2', page: 6, variant: null } }
+    const after = (some: string[], read: boolean) => markChapters({ ...library, progress: { work: ahead } }, 'work', some, read).progress.work
+    expect(after(['5'], true)).toBe(ahead)
+    expect(after(['8'], true)).toEqual({ chapterKey: '8', page: 20, variant: null, updatedAt: 50, other: ahead.other })
+    // What was skipped is read elsewhere: nothing is left to go back to.
+    expect(after(keys(1, 7), true)).toEqual({ chapterKey: '8', page: 4, variant: null, updatedAt: 50 })
+    expect(after(keys(1, 8), true)).toEqual({ chapterKey: '8', page: 20, variant: null, updatedAt: 50 })
+  })
+
   it('can be taken back twice, whichever notice is pressed first', () => {
     const first = markChapters(library, 'work', keys(1, 5), true)
     const second = markChapters(first, 'work', keys(1, 8), true)

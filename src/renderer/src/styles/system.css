@@ -65,6 +65,7 @@
   --t-note: 13px;              /* help under something */
   --t-plate: 14px;             /* words on plates, names under covers */
   --t-body: 15px;              /* sentences */
+  --t-strip: 16px;             /* the name under a large leaning strip: one word of it fits its width */
   --t-name: 17px;              /* a setting, a work in a list */
   --t-head: 24px;              /* a section */
   --t-title: clamp(30px, 3.4vw, 52px);   /* a page */

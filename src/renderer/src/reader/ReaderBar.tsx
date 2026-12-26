@@ -1,5 +1,6 @@
 import type { ReactNode, RefObject } from 'react'
 import { Icon } from '../components/icons'
+import { WayBackButton } from './WayBackButton'
 
 interface Props {
   backId: string
@@ -14,7 +15,9 @@ interface Props {
   fullscreen: boolean
   onFullscreen(): void
   /** The list of chapters; the button is hidden without one. */
-  chapters?: { open: boolean; buttonRef: RefObject<HTMLButtonElement | null>; onToggle(): void }
+  chapters?: { open: boolean; buttonRef?: RefObject<HTMLButtonElement | null>; onToggle(): void }
+  /** The way back to where reading stopped, while something else is on the screen. */
+  way: { words: string; onBack(): void } | null
   /** Bookmarks (library only); the button is hidden without a handler. */
   bookmarked?: boolean
   /** What B marks: a page, unless it is said. */
@@ -25,7 +28,7 @@ interface Props {
   onHelp(): void
 }
 
-/** The bar over the top of the page: back, what is open, its chapters, bookmark, fullscreen and the shortcut sheet. */
+/** The bar over the top of the page: back, what is open, its chapters, the way back to where reading stopped, bookmark, fullscreen and the shortcut sheet. */
 export function ReaderBar(props: Props) {
   return (
     <header className="reader-chrome">
@@ -33,7 +36,7 @@ export function ReaderBar(props: Props) {
         <Icon name="back" /><span className="sr-only">Back to {props.backLabel}</span>
       </button>
       <div className="reader-box reader-heading">
-        <h1 id={props.titleId}>{props.title}</h1>
+        <h1 id={props.titleId} dir="auto">{props.title}</h1>
         <p>{props.detail}</p>
       </div>
       {props.chapters && (
@@ -42,6 +45,7 @@ export function ReaderBar(props: Props) {
           <Icon name="list" /><span className="sr-only">Chapters</span>
         </button>
       )}
+      {props.way && <WayBackButton words={props.way.words} title={`${props.way.words} (Backspace)`} className="reader-box" onBack={props.way.onBack} />}
       <p className="sr-only" id={props.hintId}>{props.hint}</p>
       <span className="reader-gap" />
       {props.onBookmark && (

@@ -1,3 +1,4 @@
+import { pagesCalled } from '../../../shared/pages-called'
 import { CONTEXT_LINES, TILES_PER_REQUEST, TILE_MAX, type ChapterTranslation, type TranslatedLine } from '../../../shared/translate'
 
 /** How a chapter is split for translation, and put back together. */
@@ -50,6 +51,16 @@ export function pageOrder(pageCount: number, current: number, done: (page: numbe
   const from = pageCount > TILES_PER_REQUEST ? Math.min(pageCount, Math.max(1, current)) : 1
   return [...all.slice(from - 1), ...all.slice(0, from - 1)].filter((page) => !done(page))
 }
+
+/**
+ * A page that cannot be read is left out, and the others are translated all the same. Only so many of them in a row mean
+ * that no page can be read now: the drive was taken out, or the site is down, where each of them takes up to a minute.
+ */
+export const mostUnread = (fromSite: boolean): number => (fromSite ? 3 : 8)
+
+/** Which pages have no translation, because they could not be read. */
+export const unreadWords = (pages: readonly number[]): string =>
+  `${pagesCalled(pages)} could not be read, so ${pages.length > 1 ? 'they have' : 'it has'} no translation.`
 
 /** Lines of the pages just before `page`, the nearest last. */
 export function contextFor(doc: ChapterTranslation, page: number): string[] {

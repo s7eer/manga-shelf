@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { SourceChapter, SourceId, SourceMangaDetails } from '../../../shared/sources'
 import type { Series } from '../../../shared/types'
+import { apart } from '../../../shared/apart'
 import { kindOf } from '../../../shared/kinds'
 import { nextUp, nextUpWords } from '../../../shared/next-up'
 import { unlocked } from '../../../shared/chapter-order'
 import { seenMarks } from '../../../shared/new-chapters'
+import { wayBack } from '../../../shared/way-back'
 import { siteChapters, withUnlisted } from '../../../shared/web-series'
 import { hasBackend, useLibrary } from '../state/library'
 import { showNotice } from '../components/Notices'
@@ -12,7 +14,7 @@ import { useNav } from '../state/nav'
 import { useFollow, useSourceList } from '../state/sources'
 import { useNoteWork } from '../state/follow-checks'
 import { useKeepAhead } from '../state/keep-ahead'
-import { libraryChapter, useOpenWebChapter } from '../state/web-library'
+import { libraryChapter, readRoute, useOpenWebChapter } from '../state/web-library'
 import { useMarking } from '../library/chapter-marks'
 import { markEntries } from '../library/mark-entries'
 import { PopMenu, type MenuPlace } from '../components/PopMenu'
@@ -25,6 +27,7 @@ import { oldestFirst } from '../components/SourceMangaOrder'
 import { NamesBook } from '../components/NamesBook'
 import { OtherSites } from '../components/OtherSites'
 import { ReadElsewhere } from '../components/ReadElsewhere'
+import { WayBackButton } from '../reader/WayBackButton'
 
 /** What the library knows of a work whose site does not answer: enough to go on with what is saved. */
 const fromLibrary = (series: Series): SourceMangaDetails => ({
@@ -42,6 +45,7 @@ const SILENT: Record<string, { title: string; others: string; chapters: string }
   'no-site': { title: 'Its site is missing here', others: '.', chapters: 'These are the chapters your library knows.' },
   refused: { title: 'The site keeps Manga Shelf out', others: '.', chapters: 'These are the chapters your library knows.' },
   'human-check': { title: 'The site keeps Manga Shelf out', others: '.', chapters: 'These are the chapters your library knows.' },
+  'other-page': { title: 'Its site is not there', others: '.', chapters: 'These are the chapters your library knows.' },
   moved: { title: 'Its site has moved', others: ', the others once the site has its new address.', chapters: 'These are the chapters your library knows.' }
 }
 
@@ -114,7 +118,11 @@ export function SourceMangaView({ sourceId, url, others = false }: { sourceId: S
   /** Chapters that open without their site: the saved ones, and the next ones that are here already. */
   const here = useMemo(() => ascending.filter((chapter) => saved.has(chapter.url) || ready.has(chapter.url)).length, [ascending, saved, ready])
   const { download, downloadOne } = useQueueChapters(work)
-  const next = series ? nextUp(series, library.progress[series.id], new Set(library.read[series.id])) : null
+  const place = series && library.progress[series.id]
+  const next = series ? nextUp(series, place, new Set(library.read[series.id])) : null
+  /** Another place where they have read. */
+  const back = series && place?.other ? wayBack(series, place.other, new Set(library.read[series.id])) : null
+  const backIn = back && series!.chapters.find((chapter) => chapter.key === back.chapterKey)
   /** Where reading goes on, once it has begun. */
   const resume = next && next.step !== 'start' ? next : null
   /** Addresses of the chapters that were read to the end. */
@@ -132,9 +140,11 @@ export function SourceMangaView({ sourceId, url, others = false }: { sourceId: S
   const openMenu = useCallback((chapter: SourceChapter, at: MenuPlace) => setMenu({ url: chapter.url, at }), [])
   /** By its address: a look for new chapters may have brought a new list since the menu opened. */
   const marked = menu && series ? libraryChapter(series, ascending.find((chapter) => chapter.url === menu.url)) : undefined
+  const goBack = () => { if (series && back) navigate(readRoute(series, back.chapterKey, back.page, back.variant, back.share)) }
   const openChapter = useCallback((chapter: SourceChapter) => {
-    if (work) openWebChapter(work, chapter.url, resume?.chapter.file === chapter.url ? resume.page : 1)
-  }, [openWebChapter, work, resume?.chapter.file, resume?.page]) // eslint-disable-line react-hooks/exhaustive-deps
+    if (backIn?.file === chapter.url && resume?.chapter.file !== chapter.url) goBack()
+    else if (work) openWebChapter(work, chapter.url, resume?.chapter.file === chapter.url ? resume.page : 1)
+  }, [openWebChapter, work, resume?.chapter.file, resume?.page, backIn?.file, back?.page, back?.share]) // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!hasBackend()) return <p className="boot-status">Sources need the desktop app.</p>
   if (loading && !kept) return <SourceMangaSkeleton />
@@ -169,7 +179,7 @@ export function SourceMangaView({ sourceId, url, others = false }: { sourceId: S
   const toLibrary = () => {
     if (series?.web?.shelved) { navigate({ name: 'shelf', seriesId: series.id }); return }
     shelveWebWork(saveWebWork(work).id)
-    showNotice(`${work.title} is in your library.`)
+    showNotice(`${apart(work.title)} is in your library.`)
   }
 
   const toggleFollow = () => {
@@ -197,6 +207,7 @@ export function SourceMangaView({ sourceId, url, others = false }: { sourceId: S
                 {first.number !== null ? `Read chapter ${first.number}` : 'Start reading'} <span aria-hidden="true">&#8594;</span>
               </button>
             )}
+            {back && backIn && <WayBackButton words={back.words} className="reader-control" onBack={goBack} />}
             {ascending.length > 0 && (
               <button type="button" className="reader-control" id="source-to-library" onClick={toLibrary}>
                 {series?.web?.shelved ? 'Open in library' : '+ Add to library'}
@@ -234,7 +245,7 @@ export function SourceMangaView({ sourceId, url, others = false }: { sourceId: S
         </div>
       )}
       {others && <div className="source-state" data-testid="change-site"><p className="source-state-title">Where do you want to read it?</p><div className="source-state-ways">{elsewhere(work.title, novel)}</div></div>}
-      <SourceMangaChapters ascending={ascending} read={read} current={resume?.chapter.file ?? null} saved={onDisk} ready={ready} onOpen={openChapter} onDownload={downloadOne} onMore={series && openMenu} />
+      <SourceMangaChapters ascending={ascending} read={read} current={resume?.chapter.file ?? null} left={backIn?.file && back!.inside ? { url: backIn.file, inside: back!.inside } : null} saved={onDisk} ready={ready} onOpen={openChapter} onDownload={downloadOne} onMore={series && openMenu} />
       {/* One that stands on the shelf has them there. */}
       {series && !series.web?.shelved && <NamesBook work={series.title} />}
       {series && menu && marked && <PopMenu label={marked.label} at={menu.at} items={markEntries(series, marked, new Set(library.read[series.id]), mark)} onClose={() => setMenu(null)} />}

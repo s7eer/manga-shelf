@@ -1,6 +1,6 @@
 import { Item } from './parts'
 
-/** Whose the works are and where the calendar has its days from, once and in short: the pages themselves do not speak of it. */
+/** Whose the works are and where the app knows of them, once and in short: the pages themselves do not speak of it. */
 export function AboutPane() {
   return (
     <div>

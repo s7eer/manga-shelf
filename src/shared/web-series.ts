@@ -1,9 +1,11 @@
 import { orderChapters, orderOf, seasonOf, unlocked, wordsOf, type OrderedChapter, type OrderOptions } from './chapter-order'
-import { isEditionName } from './editions'
 import { believable } from './last-read'
+import { latinPart, searchWords } from './names-online'
+import { bareTitle } from './online'
 import type { SavedChapter, SavedWorkChapter, SourceChapter, SourceId, SourceMangaDetails } from './sources'
 import { strayNumbers } from './stray-numbers'
 import type { Chapter, Progress, Series } from './types'
+import { folderNameOf } from './variants'
 
 /**
  * A work read straight from a site, kept in the library like any other series.
@@ -297,13 +299,17 @@ export function nameFromUrl(url: string): string | null {
 }
 
 /**
- * The title to look a series up by: a web work titled in Arabic is looked up by the name in its address,
- * and "Berserk (Arabic)" as Berserk.
+ * The title to look a series up by: its name in Latin letters, which every list online knows. A work titled in Arabic is
+ * looked up by another name it has: one it is also known by, the one in its address, AniList's, or that of its folder.
+ * "Berserk (Arabic)" or "[Group] Berserk (1989)" is looked up as Berserk.
  */
-export function lookupTitle(series: Pick<Series, 'title' | 'web'>): string {
-  if (!series.web) return series.title.replace(/\s+\(([^()]+)\)$/, (whole, name: string) => (isEditionName(name) ? '' : whole))
-  if (/[a-z]{2}/i.test(series.title)) return series.title
-  return nameFromUrl(series.web.url) ?? series.title
+export function lookupTitle(series: Pick<Series, 'title'> & Partial<Pick<Series, 'web' | 'aliases' | 'anilist' | 'rootPath' | 'downloadSource'>>): string {
+  const { title, web, aliases = [], anilist, rootPath, downloadSource } = series
+  const own = web ? title : bareTitle(title)
+  const inAddress = web && nameFromUrl(web.url)
+  // What somebody typed counts before what was read off the address.
+  const others = [...aliases.filter((name) => name !== inAddress), inAddress, anilist?.english, anilist?.romaji, downloadSource?.name ?? (web || !rootPath ? null : folderNameOf(rootPath))]
+  return latinPart(own) ?? others.map((name) => name && latinPart(bareTitle(name))).find((name): name is string => !!name) ?? searchWords(own)
 }
 
 /**

@@ -57,11 +57,23 @@ describe('a translated chapter', () => {
     expect((await comics.load(comic(now.cbz, 'zip')))?.pages[1][0].text).toBe('الأول')
     expect((await comics.load(comic(now.pictures, 'images')))?.pages[1][0].text).toBe('الثاني')
     expect((await novels.load(chapterOf(now.book)))?.paragraphs[1]).toBe('رواية')
-    // From now on it is known by its new place, and nothing lies there twice.
+    // From now on it is known by its new place, and no chapter of pages lies there twice.
     expect((await comics.load(comic(now.cbz, 'zip')))?.pages[1]).toHaveLength(1)
-    expect([directory, join(directory, 'novels')].map((folder) => readdirSync(folder).filter((name) => /^[a-f0-9]{40}/.test(name)).length)).toEqual([2, 1])
+    expect([directory, join(directory, 'novels')].map((folder) => readdirSync(folder).filter((name) => /^[a-f0-9]{40}/.test(name)).length)).toEqual([2, 2])
     // Somebody has both, and reads the first one again.
     expect(await comics.load(comic(old.cbz, 'zip'))).not.toBeNull()
+  })
+
+  it('of a novel stays where it is when another novel has files of the same names', async () => {
+    const root = fresh()
+    const { novels } = pc()
+    const [one, other] = ['Silver Road', 'Copper Gate'].map((work) => chapterOf(join(root, work, 'Volume 1', 'Chapter 4.txt')))
+    await novels.save(one, novel('طريق الفضة'))
+    // By its name alone it may be the same book in another place. The marks of its paragraphs say that it is not.
+    await novels.load(other)
+    await novels.save(other, novel('بوابة النحاس'))
+    expect((await novels.load(one))?.paragraphs[1]).toBe('طريق الفضة')
+    expect((await novels.load(other))?.paragraphs[1]).toBe('بوابة النحاس')
   })
 
   it('is not shown on another file of that name', async () => {

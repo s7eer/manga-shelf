@@ -106,8 +106,9 @@ describe('a site with several addresses', () => {
         fetch: (url, { signal }) => (slow
           ? new Promise((_, reject) => { signal.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError'))) })
       })
+      // The list that says more, then the one it always had.
       const first = expect(connector.browse(1)).rejects.toMatchObject({ code: 'timeout' })
-      await vi.advanceTimersByTimeAsync(1100)
+      await vi.advanceTimersByTimeAsync(2100)
       await first
       slow = false
       expect((await connector.browse(1)).items).toHaveLength(1)

@@ -24,7 +24,7 @@ interface Options {
   /** Current page in vertical mode. */
   pos: number
   layoutFor: (step: Step) => Layout
-  available: { width: number; height: number }
+  available: { width: number; height: number; dots?: number }
   /** Bumps when more page sizes are known. */
   sizeTick: number
 }

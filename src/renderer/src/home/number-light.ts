@@ -34,7 +34,7 @@ export function lightOf(data: Uint8ClampedArray, width: number, height: number):
 }
 
 /** A colour as bright as `wanted`: made lighter as it is, and with white where that is not enough. */
-function asBright(colour: string, wanted: number): string {
+export function asBright(colour: string, wanted: number): string {
   const own = (colour.match(/\d+/g) ?? ['185', '190', '200']).map(Number), times = wanted / Math.max(0.05, brightness(own[0], own[1], own[2]))
   const lit = own.map((part) => Math.min(255, part * times)), missing = Math.max(0, wanted - brightness(lit[0], lit[1], lit[2]))
   return `rgb(${lit.map((part) => Math.round(part + (255 - part) * missing / Math.max(0.05, 1 - brightness(lit[0], lit[1], lit[2])))).join(' ')})`

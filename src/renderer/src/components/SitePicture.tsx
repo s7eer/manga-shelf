@@ -40,7 +40,7 @@ async function work(): Promise<void> {
  * arrives here as it is: the copy is made here, once, and shown from the next time on. An original can take a hundred
  * megabytes while it is open, so that is done one after another, and not while the window opens the ones on screen.
  */
-function keepSmaller(url: string, width: number): void {
+export function keepSmaller(url: string, width: number): void {
   const key = `${url} ${width}`
   if (seen.has(key) || !hasBackend()) return
   seen.add(key)

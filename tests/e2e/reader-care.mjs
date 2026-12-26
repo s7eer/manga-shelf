@@ -6,7 +6,7 @@ import { createServer } from 'node:http'
 import { crc32, deflateSync } from 'node:zlib'
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { launchApp, ROOT, shot } from './harness.mjs'
+import { chooseSite, launchApp, openSiteWork, ROOT, shot } from './harness.mjs'
 
 const ok = (value, label) => { console.log(`${value ? 'PASS' : 'FAIL'}  ${label}`); if (!value) process.exitCode = 1 }
 const nap = (ms) => new Promise((done) => setTimeout(done, ms))
@@ -133,7 +133,7 @@ part('back', async () => {
   await wheel(page, -1)
   await on(1, '9')
   let library = await kept()
-  ok(library.progress.chapterKey === '1' && library.read.length === 0, `one notch back from the first pages shows the end of the chapter before, and that is not reading it (${library.read.join()})`)
+  ok(library.progress.chapterKey === '2' && library.read.length === 0, `one notch back from the first pages shows the end of the chapter before; that is not reading it, and the place stays (chapter ${library.progress.chapterKey}, read: ${library.read.join()})`)
   await page.keyboard.press('ArrowLeft')
   await on(2, '1,2')
   ok((await kept()).read.length === 0, 'nor is going on from there')
@@ -549,8 +549,8 @@ async function visit(slug, chapter) {
   const opened = await open([], site)
   const { page } = opened
   await page.click('[data-testid=topbar-browse]')
-  await page.click('[data-testid=source-tab][title="Fake Site"]')
-  await page.locator(`.work:has-text("${slug}")`).first().click()
+  await chooseSite(page, 'Fake Site')
+  await openSiteWork(page, slug)
   await page.locator('.source-chapter-open', { hasText: new RegExp(`Chapter ${chapter}(?!\\d)`) }).first().click()
   await page.waitForSelector('.source-reader')
   return opened

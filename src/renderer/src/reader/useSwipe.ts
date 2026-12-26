@@ -1,14 +1,9 @@
 import { useEffect, useRef, type RefObject } from 'react'
-import { swipeDelta } from '../../../shared/gestures'
+import { Strokes, swipeDelta } from '../../../shared/gestures'
+import { isLarger } from './layout'
 
 /** A click arriving this soon after a swipe is the swipe's own click and is dropped. */
-export const SWIPE_CLICK_GUARD_MS = 350
-/** Accumulated touchpad deltaX needed for one turn. */
-export const WHEEL_TURN_DISTANCE = 120
-/** After a touchpad turn, further horizontal wheel turns are ignored for this long. */
-export const WHEEL_COOLDOWN_MS = 450
-/** A pause this long between wheel events starts a new touchpad gesture. */
-const WHEEL_IDLE_RESET_MS = 200
+const SWIPE_CLICK_GUARD_MS = 350
 
 interface Options {
   /** Element that receives the gestures (the reader viewport). */
@@ -32,9 +27,7 @@ export function useSwipe({ target, enabled, rtl, onTurn }: Options): void {
     if (!element || !enabled) return
     let gesture: { id: number; x: number; y: number } | null = null
     let lastSwipe = -Infinity
-    let wheelSum = 0
-    let lastWheel = -Infinity
-    let wheelBlockedUntil = -Infinity
+    const strokes = new Strokes()
 
     const turn = (delta: 1 | -1) => latest.current.onTurn(delta)
 
@@ -64,22 +57,14 @@ export function useSwipe({ target, enabled, rtl, onTurn }: Options): void {
       if (event.ctrlKey) return
       if (Math.abs(event.deltaX) <= Math.abs(event.deltaY)) return
       // Zoomed in: horizontal scrolling pans the page instead.
-      if (element.scrollWidth > element.clientWidth + 1) return
+      if (isLarger(element, 'Width')) return
       event.preventDefault()
-      const now = performance.now()
-      if (now < wheelBlockedUntil) { wheelSum = 0; lastWheel = now; return }
-      if (now - lastWheel > WHEEL_IDLE_RESET_MS || Math.sign(event.deltaX) !== Math.sign(wheelSum)) wheelSum = 0
-      lastWheel = now
       // Line/page delta modes are rare on touchpads; scale them to pixels.
       const scale = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? element.clientWidth : 1
-      wheelSum += event.deltaX * scale
-      if (Math.abs(wheelSum) < WHEEL_TURN_DISTANCE) return
+      const way = strokes.push(event.deltaX * scale, event.timeStamp)
       // Fingers moving right scroll content left (negative deltaX): the same
       // finger direction as a touch swipe gives the same turn.
-      const delta = swipeDelta(-wheelSum, 0, latest.current.rtl)
-      wheelSum = 0
-      wheelBlockedUntil = now + WHEEL_COOLDOWN_MS
-      if (delta !== null) turn(delta)
+      if (way) turn((way < 0) === latest.current.rtl ? 1 : -1)
     }
 
     element.addEventListener('pointerdown', onPointerDown)

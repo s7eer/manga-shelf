@@ -2,10 +2,12 @@
 .add-choices { margin: var(--s4) 0; }
 .add-found { display: flex; align-items: center; gap: var(--s3); min-width: 0; }
 .add-found .row-words { display: grid; gap: var(--s1); }
-.add-twin { display: grid; justify-items: start; gap: var(--s2); margin: var(--s4) 0; }
+.add-twin { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start; gap: var(--s2); margin: var(--s4) 0; overflow-wrap: anywhere; }
 .add-works { display: grid; gap: var(--s1); max-height: 45vh; min-width: 0; margin: var(--s4) 0; padding: 0; overflow: auto; border: 0; }
 .add-works legend { padding: 0 0 var(--s2); }
-.add-skipped { margin: var(--s4) 0; }
+.add-skipped, .add-above { margin: var(--s4) 0; }
+/* On a line of its own: beside the button it touched it. */
+#add-dialog .check.settings-row { display: flex; }
 .add-works .check { min-height: 32px; min-width: 0; }
 /* An Arabic title stands beside its check mark too, not at the far edge. */
 .add-works bdi { flex: 1; min-width: 0; overflow: hidden; text-align: left; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }

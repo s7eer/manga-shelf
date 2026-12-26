@@ -1,6 +1,6 @@
 /** Marking chapters by hand, with a way back, and the question to somebody who starts in the middle. */
 import { useCallback, useEffect, useRef } from 'react'
-import { inSentence } from '../../../shared/next-up'
+import { calledInSentence } from '../../../shared/next-up'
 import { showNotice } from '../components/Notices'
 import { useLibrary } from '../state/library'
 import type { Mark } from './mark-entries'
@@ -30,7 +30,7 @@ export function useEarlierQuestion(): void {
       if (earlier.length < LATE || read[work.id]?.some((key) => earlier.includes(key))) continue
       updateSeries(work.id, { askedEarlier: true })
       // The work is named: the note may still be there when the next book is open.
-      showNotice(`${work.title}: did you read the ${earlier.length} chapters before ${inSentence(work.chapters[at].label)} already?`, [{
+      showNotice(`${work.title}: did you read the ${earlier.length} chapters before ${calledInSentence(work.chapters[at])} already?`, [{
         label: 'Mark them as read',
         run: () => showNotice(`${earlier.length} chapters marked as read.`, [{ label: 'Undo', run: setRead(work.id, earlier, true) }])
       }])

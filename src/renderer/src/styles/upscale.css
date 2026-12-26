@@ -1,26 +1,12 @@
 /* Chapter upscaling: detail/reader actions, top-bar progress and the jobs panel. */
 
-/* Detail page: Read + Upscale volume, and a small action on every chapter row. */
+/* Detail page: Read + Upscale volume. */
 .detail-actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--s3);
 }
-.chapter-upscale {
-  flex: none;
-  align-self: center;
-  margin-inline-start: var(--s2);
-  padding: 2px var(--s2);
-  border: 1px dashed var(--dim);
-  border-radius: var(--r-press);
-  background: none;
-  color: var(--muted);
-  font: 600 var(--t-small)/1.35 var(--font);
-  white-space: nowrap;
-}
-.chapter-upscale:hover:not(:disabled) { color: var(--text); border-color: var(--dim); }
-.chapter-upscale:disabled { opacity: .55; cursor: default; }
 
 /* Jobs panel. */
 .app-dialog#upscale-jobs-dialog { width: min(calc(100% - 32px), 560px); }

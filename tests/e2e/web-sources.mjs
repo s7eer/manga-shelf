@@ -4,7 +4,7 @@
 // with the fake GPU tool, and all of that survives a restart.
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { launchApp, ROOT, shot, goHome } from './harness.mjs'
+import { chooseSite, goHome, launchApp, openSheet, ROOT, shot } from './harness.mjs'
 
 const ok = (cond, label) => { console.log(`${cond ? 'PASS' : 'FAIL'}  ${label}`); if (!cond) process.exitCode = 1 }
 
@@ -31,21 +31,21 @@ const { app, page } = await launchApp({
 })
 page.on('pageerror', (error) => errors.push(error.message))
 
-// 1) The Browse button opens the sources view with one tab per shipped source.
+// 1) The Sites button opens the page of all sites; its sheet has one slice for each.
 await page.click('[data-testid=topbar-browse]')
 await page.waitForSelector('#sources-title')
-const tabs = await page.locator('[data-testid=source-tab]').allTextContents()
-console.log('source tabs:', JSON.stringify(tabs))
+await openSheet(page)
+const names = await page.locator('[data-testid=site-slice]').evaluateAll((all) => all.map((one) => one.title))
+console.log('sites:', JSON.stringify(names))
 await shot(page, 'web-sources-tabs')
 
-await page.locator('[data-testid=source-tab]').first().click()
-const cards = page.locator('.work')
+const cards = page.locator('[data-testid=lean-work]')
 await cards.first().waitFor({ timeout: 45000 })
 const cardCount = await cards.count()
 ok(cardCount > 0, `catalog cards rendered (${cardCount})`)
 await shot(page, 'web-sources-catalog')
 
-await cards.first().click()
+await cards.first().locator('strong').click()
 // The title element renders "Loading…" until the work details arrive.
 await page.waitForFunction(() => {
   const el = document.querySelector('#source-manga-title')
@@ -107,9 +107,11 @@ await shot(page, 'web-sources-downloaded')
 await page.locator('.series-card').first().click()
 await page.waitForSelector('.book', { timeout: 20000 })
 await page.locator('.book').first().click()
-await page.waitForSelector('.chapter-upscale', { timeout: 20000 })
+await page.locator('.chapter-more').first().click()
+await page.waitForSelector('[data-testid^=upscale-chapter-]', { timeout: 20000 })
 ok(true, 'the downloaded chapter offers Upscale on its detail page')
 await shot(page, 'web-sources-downloaded-detail')
+await page.keyboard.press('Escape')
 await goHome(page)
 
 // 5) The work's page opens from the following section, and its reader shows a proxied image.

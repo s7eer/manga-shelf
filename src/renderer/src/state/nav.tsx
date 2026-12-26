@@ -5,9 +5,12 @@ export type SettingsSection = 'translation' | 'reading' | 'library' | 'upscaling
 
 export type Route =
   | { name: 'library' }
-  /** One series; `volume` is the one pulled out of the shelf (absent = where reading stopped). */
-  | { name: 'shelf'; seriesId: string; volume?: number }
-  /** `share`: how far down the page, for a bookmark in a chapter that is read downwards. */
+  /**
+   * One series; `volume` is the one pulled out of the shelf (absent = where reading stopped). `next`: the chapter that came
+   * next when the reader was opened from it. Once reading goes on in another volume, that one is pulled out.
+   */
+  | { name: 'shelf'; seriesId: string; volume?: number; next?: string }
+  /** `share`: how far down the page, for a place in a chapter that is read downwards. */
   | { name: 'reader'; seriesId: string; chapterKey: string; page: number; variant: string | null; share?: number }
   /** `find`: words to look for on every site at once. */
   | { name: 'sources'; sourceId?: SourceId; find?: string }

@@ -97,6 +97,29 @@ describe('library store durability', () => {
     }
   })
 
+  it('keeps the other place where somebody has read, and that a chapter was only opened', async () => {
+    const directory = temporaryDirectory()
+    try {
+      const store = new LibraryStore(directory)
+      const library = libraryWith('One Piece', 3)
+      library.progress.s1.other = { chapterKey: '818', page: 4, share: 0.25, variant: 'color' }
+      library.progress.s1.glance = true
+      await store.save(library)
+      expect(store.load().library.progress.s1).toEqual({ chapterKey: '1', page: 3, variant: null, updatedAt: 1, glance: true, other: { chapterKey: '818', page: 4, share: 0.25, variant: 'color' } })
+      const odd = JSON.parse(readFileSync(store.file, 'utf8'))
+      const readAs = (other: unknown, glance: unknown = false) => {
+        Object.assign(odd.progress.s1, { other, glance })
+        writeFileSync(store.file, JSON.stringify(odd))
+        return store.load().library.progress.s1
+      }
+      // What makes no sense is left out; the place stays.
+      for (const nonsense of ['818', null, 7, {}, { page: 4 }, { chapterKey: 818 }, { chapterKey: '' }]) expect(readAs(nonsense, 'yes')).toEqual({ chapterKey: '1', page: 3, variant: null, updatedAt: 1 })
+      expect(readAs({ chapterKey: '818', page: 'four', share: 3, variant: 9 })).toEqual({ chapterKey: '1', page: 3, variant: null, updatedAt: 1, other: { chapterKey: '818', page: 1, variant: null } })
+    } finally {
+      rmSync(directory, { recursive: true, force: true })
+    }
+  })
+
   it('writes atomically and keeps the previous copy as .bak', async () => {    const directory = temporaryDirectory()
     try {
       const store = new LibraryStore(directory)

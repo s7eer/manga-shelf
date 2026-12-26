@@ -1,0 +1,14 @@
+/** The field at the head of the page: a work is looked for on every site, or on the ones that are chosen. */
+import { useEffect, useState } from 'react'
+
+  const [text, setText] = useState(query)
+  useEffect(() => setText(query), [query])
+  const label = where ? `Find a work on ${where}` : 'Find a work'
+  return (
+    <form className="field sites-field" role="search" onSubmit={(event) => { event.preventDefault(); onSearch(text.trim()) }}>
+      <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5" /><path d="m13 13 4.5 4.5" /></svg>
+      <input id="site-search" type="search" dir="auto" value={text} placeholder={label} aria-label={label} onChange={(event) => setText(event.target.value)} />
+      {(text || query) && <button type="button" className="field-clear" onClick={() => { setText(''); onSearch('') }}>Clear</button>}
+    </form>
+  )
+}

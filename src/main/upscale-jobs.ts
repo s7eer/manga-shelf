@@ -3,6 +3,7 @@ import { constants, promises as fsp } from 'node:fs'
 import { basename, dirname, extname, isAbsolute, join, resolve } from 'node:path'
 import type {
   Library,
+  UpscaleFileResult,
   UpscaleJobResult,
   UpscaleJobState,
   UpscaleOutputFormat,
@@ -16,7 +17,7 @@ import { makeFolder } from './drives'
 import { archivePages, folderImages } from './pages'
 import { flushFolder, renamePatiently } from './flushed'
 import { KeptFile } from './kept-file'
-import { readEntry } from './zip'
+import { readEntry, ZipError } from './zip'
 import { imageSize } from '../shared/image-size'
 import { safeFolderName } from '../shared/folder-name'
 import { plainEnding } from '../shared/scan-rules'
@@ -675,19 +676,23 @@ export class UpscaleJobManager {
       })
       if (controller.signal.aborted || result.cancelled) throw new CancelledError()
       if (result.error) throw new Error(result.error)
-      const failed = result.files.map((file, index) => ({ file, index })).filter((entry) => !entry.file.ok)
+      const pagesThat = (test: (file: UpscaleFileResult) => boolean): number[] => result.files.flatMap((file, index) => (test(file) ? [wanted[index] + 1] : []))
+      const failed = pagesThat((file) => !file.ok && !file.unreadable)
       if (failed.length) {
-        job.failedPages = failed.map((entry) => wanted[entry.index] + 1).slice(0, MAX_PAGES)
-        const first = failed[0].file.error ? ` ${failed[0].file.error}` : ''
-        throw new Error(`${failed.length} of ${result.files.length} pages could not be upscaled.${first}`)
+        job.failedPages = failed.slice(0, MAX_PAGES)
+        const first = result.files.find((file) => !file.ok && !file.unreadable)?.error
+        throw new Error(`${failed.length} of ${result.files.length} pages could not be upscaled.${first ? ` ${first}` : ''}`)
       }
+      /** A page the program cannot open, as from a download that stopped early, must not cost the others theirs. */
+      const unreadable = pagesThat((file) => !file.ok)
+      job.failedPages = unreadable.length ? unreadable : undefined
 
       job.stage = 'saving'
       job.updatedAt = this.now()
       this.scheduleBroadcast()
       // Pages that were sharp enough, or cannot be enlarged, go into the edition as they are; never over another page.
       for (const [index, input] of inputs.entries()) {
-        if (factors[index] === 1) await fsp.copyFile(input, join(plan.engineOutputDir, basename(input)), constants.COPYFILE_EXCL)
+        if (factors[index] === 1 || unreadable.includes(index + 1)) await fsp.copyFile(input, join(plan.engineOutputDir, basename(input)), constants.COPYFILE_EXCL)
       }
       // A cancel that arrives just before the finished folder is published still wins.
       if (controller.signal.aborted || this.cancelRequested.has(job.id)) throw new CancelledError()
@@ -774,9 +779,7 @@ export class UpscaleJobManager {
     for (let index = 0; index < inputs.length; index++) {
       if (signal.aborted) throw new CancelledError()
       const stat = await fsp.stat(inputs[index]).catch(() => null)
-      if (!stat?.isFile() || stat.size === 0) {
-        throw new Error(`${basename(inputs[index])} is missing or empty. This chapter may have been moved or deleted.`)
-      }
+      if (!stat?.isFile()) throw new Error(`${basename(inputs[index])} is missing. This chapter may have been moved or deleted.`)
       job.fileIndex = index
       job.updatedAt = this.now()
       this.scheduleBroadcast()
@@ -802,8 +805,11 @@ export class UpscaleJobManager {
       const extension = plainEnding(extname(entry.name))
       const target = join(pagesDir, `page-${String(index + 1).padStart(4, '0')}${extension}`)
       try {
-        const bytes = await readEntry(job.sourcePath, entry)
-        if (!bytes.length) throw new Error('empty page')
+        // Of a page that is damaged inside the archive nothing is left, and it stays an empty page in the edition too.
+        const bytes = await readEntry(job.sourcePath, entry).catch((error: NodeJS.ErrnoException) => {
+          if (error instanceof ZipError || /^(?:Z_|ERR_)/.test(error.code ?? '')) return Buffer.alloc(0)
+          throw error
+        })
         await fsp.writeFile(target, bytes)
       } catch (error) {
         throw new Error(`Page ${index + 1} (${basename(entry.name)}) could not be read from this archive. ${messageOf(error)}`)

@@ -6,7 +6,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { SourceId } from '../../../shared/sources'
 import { hasBackend } from '../state/library'
 import { joinPages, type SitePages } from './join-pages'
-import { forgetArt, rememberArt } from './site-art'
+import { forgetArt } from './site-art'
 
 const KEEP_MS = 10 * 60_000
 
@@ -45,8 +45,6 @@ export function loadPage(site: SourceId, query = '', next = false, only?: Only):
       if (!result.ok) return { error: result.message, shut: result.error === 'human-check' || result.error === 'refused', movedTo: result.movedTo }
       const pages = joinPages(page > 1 ? old : null, result.value.items, page, result.value.hasMore, Date.now())
       kept.set(key, pages)
-      // The site's picture is of all it has, also while only its novels are looked at.
-      if (!query && page === 1 && !only) void rememberArt(site, pages.items)
       return { pages }
     })
     .catch((cause): Answer => ({ error: cause instanceof Error ? cause.message : 'The site could not be reached.', shut: false }))

@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { PDFDocumentProxy } from 'pdfjs-dist'
+import { pagesCalled } from '../../../shared/pages-called'
 import type { UpscaleJobState, UpscalePdfPageRequest } from '../../../shared/types'
 import { showNotice } from '../components/Notices'
 import { openDocument } from '../pdf/documents'
@@ -14,6 +15,10 @@ const PDF_IDLE_MS = 20_000
 const ACTIVE = new Set<UpscaleJobState['status']>(['queued', 'running', 'paused'])
 
 export const isActiveUpscaleJob = (job: UpscaleJobState): boolean => ACTIVE.has(job.status)
+
+/** About a finished edition: pages in it that could not be opened, and are as they were. */
+export const keptAsTheyWere = ({ status, failedPages = [] }: UpscaleJobState): string | null =>
+  (status === 'done' && failedPages.length ? `${pagesCalled(failedPages)} could not be opened and ${failedPages.length > 1 ? 'were left as they are' : 'was left as it is'}.` : null)
 
 interface UpscalingContextValue {
   jobs: UpscaleJobState[]
@@ -43,6 +48,8 @@ export function UpscalingProvider({ children }: { children: ReactNode }) {
   const [jobs, setJobs] = useState<UpscaleJobState[]>([])
   const [panelOpen, setPanelOpen] = useState(false)
   const applied = useRef(new Set<string>())
+  /** Jobs that were seen at work: only their end is news. */
+  const watched = useRef(new Set<string>())
   const pdfBusy = useRef(0)
   const lastReading = useRef<boolean | null>(null)
 
@@ -76,7 +83,10 @@ export function UpscalingProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!ready) return
     for (const job of jobs) {
+      if (isActiveUpscaleJob(job)) watched.current.add(job.id)
       if (job.status !== 'done') continue
+      const note = watched.current.delete(job.id) ? keptAsTheyWere(job) : null
+      if (note) showNotice(`${job.chapterLabel}: ${note}`)
       const key = `${job.id}|${job.outputDir}|${job.pageCount ?? ''}`
       if (applied.current.has(key)) continue
       applied.current.add(key)

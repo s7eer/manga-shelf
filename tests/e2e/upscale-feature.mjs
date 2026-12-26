@@ -139,6 +139,7 @@ try {
   await page.click('#detail-more')
 
   const row3 = page.locator('.chapter-row').filter({ has: page.locator('[data-chapter="3"]') })
+  await page.click('[data-testid=chapter-more-3]')
   await page.click('[data-testid=upscale-chapter-3]')
   await page.waitForSelector('[data-testid=upscale-indicator]', { timeout: 20_000 })
   ok(true, 'the top bar shows the upscale jobs indicator')
@@ -176,6 +177,7 @@ try {
   await page.waitForSelector('#detail-more')
 
   // 3) Cancel a PDF chapter mid-job: page extraction ran, nothing is left behind.
+  await page.click('[data-testid=chapter-more-1]')
   await page.click('[data-testid=upscale-chapter-1]')
   await page.waitForSelector('[data-testid=upscale-indicator]', { timeout: 20_000 })
   await until(async () => {
@@ -202,6 +204,7 @@ try {
   ok(await row3.locator('.chapter-variant').count() === 1, 'chapter 1 did not get an Upscaled edition')
 
   // 4) Queue chapter 4 and quit before it runs; the next launch resumes it.
+  await page.click('[data-testid=chapter-more-4]')
   await page.click('[data-testid=upscale-chapter-4]')
   await until(async () => (await jobsOf()).some((job) => job.chapterKey === '4'), 'chapter 4 is queued')
   await current.close()

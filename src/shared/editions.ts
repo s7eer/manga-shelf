@@ -1,5 +1,5 @@
 import { FILE_ENDING, readChapterName } from './chapter-name'
-import { CHAPTER_STEM, formatNumber, naturalCompare } from './scan-rules'
+import { CHAPTER_STEM, formatNumber, naturalCompare, readNames } from './scan-rules'
 import { variantSourcePath } from './variants'
 import type { ChapterKind, EditionFolder, ScannedChapter, Variant } from './types'
 
@@ -90,6 +90,19 @@ export function editionEntryKey(name: string): string | null {
   return said && number !== null && season === null && part === null && piece === null && !special ? formatNumber(number) : null
 }
 
+/**
+ * The same for all entries of an edition folder. What a name does not say by itself is seen beside the others: "001.cbz"
+ * to "020.cbz" are chapters, and the library itself reads them so. A person has named this folder as another version of
+ * the same chapters, so nothing else is expected in it.
+ */
+export function editionKeys(entries: EditionEntry[]): (string | null)[] {
+  const read = readNames(entries)
+  return entries.map(({ name }, index) => {
+    const { number, season, part, piece, special } = read[index]
+    return editionEntryKey(name) ?? (number !== null && season === null && part === null && piece === null && !special ? formatNumber(number) : null)
+  })
+}
+
 const isExactName = (name: string): boolean => {
   const match = CHAPTER_STEM.exec(name.replace(FILE_ENDING, ''))
   return !!match && !match[2]
@@ -97,7 +110,8 @@ const isExactName = (name: string): boolean => {
 
 /** The best entry for a chapter key: an exact name first, then PDF, ZIP, images. */
 export function findEditionEntry(chapterKey: string, entries: EditionEntry[]): EditionEntry | null {
-  const candidates = entries.filter((entry) => editionEntryKey(entry.name) === chapterKey)
+  const keys = editionKeys(entries)
+  const candidates = entries.filter((_, index) => keys[index] === chapterKey)
   if (!candidates.length) return null
   candidates.sort((a, b) => {
     const exact = Number(isExactName(b.name)) - Number(isExactName(a.name))

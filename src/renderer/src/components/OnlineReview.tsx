@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Chapter, Series } from '../../../shared/types'
-import type { LookupResult, OnlineSearch, VolumeMapSource } from '../../../shared/online'
+import { normalizeTitle, type LookupResult, type OnlineSearch, type VolumeMapSource } from '../../../shared/online'
+import { knownVolumeMap } from '../../../shared/known-series'
 import { nameMatches, wholeChapterCount } from '../../../shared/auto-lookup'
 import { parseVolumeMap, seriesVolumes } from '../../../shared/volumes'
+import { lookupTitle } from '../../../shared/web-series'
 import { hasBackend } from '../state/library'
 import { plural } from './common'
 
@@ -14,6 +16,8 @@ export interface OnlineApply {
   /** volume (as a string) → stored cover file name. */
   covers: Record<string, string>
   failedCovers: number
+  /** What the work is called online, when that is not its title: by this name it is found the next time, too. */
+  name?: string
 }
 
 interface Props {
@@ -31,8 +35,11 @@ interface Props {
   anilistId?: number | null
   /** Set for a work read from a site: its volumes follow the chapter numbers. */
   web?: Series['web']
+  /** Volumes that have a cover of their own already. Only a cover that is chosen here takes its place. */
+  covered?: readonly number[]
   onApply(result: OnlineApply): void
-  onSkip(): void
+  /** Without what is offered here. `nothing`: there was nothing to take; `name` as in OnlineApply. */
+  onSkip(nothing: boolean, name?: string): void
   onBack?(): void
 }
 
@@ -54,7 +61,13 @@ const failed = <T,>(): LookupResult<T> => ({ ok: false, error: 'server', message
  * Review panel for "smart add": cover candidates from ComicVine, the chapter split
  * from Wikipedia, both optional. Nothing is applied until the user confirms.
  */
-export function OnlineReview({ mode, title, chapters, currentMap, knownMap, coverPrefix, folderName, aliases, anilistId, web, onApply, onSkip, onBack }: Props) {
+export function OnlineReview({ mode, title: called, chapters, currentMap, knownMap: builtIn, coverPrefix, folderName, aliases, anilistId, web, covered = [], onApply, onSkip, onBack }: Props) {
+  // Nobody online knows "[Group] Monster (1994)".
+  const [title, setTitle] = useState(() => lookupTitle({ title: called }))
+  /** What stands in the field: the name it was found under, or one that somebody types. */
+  const [name, setName] = useState(title)
+  /** The name it goes by online, when it was found under another one or somebody typed it. */
+  const [foundAs, setFoundAs] = useState<string>()
   const [phase, setPhase] = useState<Phase>('searching')
   const [filling, setFilling] = useState(false)
   const [search, setSearch] = useState<OnlineSearch | null>(null)
@@ -106,8 +119,9 @@ export function OnlineReview({ mode, title, chapters, currentMap, knownMap, cove
     else setUseCovers(entry !== 'loading')
   }, [loadVolumes])
 
-  const runSearch = useCallback(async () => {
+  const runSearch = useCallback(async (wanted = title) => {
     setPhase('searching')
+    setTitle(wanted)
     setError('')
     setMessage('')
     volumesRef.current = {}
@@ -117,15 +131,19 @@ export function OnlineReview({ mode, title, chapters, currentMap, knownMap, cove
     splitTouched.current = false
     setLookingUpSplit(false)
     const empty: OnlineSearch = { hasKey: false, candidates: null, split: failed() }
-    const result = await call(() => window.mangaShelf.searchOnline(title), empty)
+    const result = await call(() => window.mangaShelf.searchOnline(wanted), empty)
     if (!mounted.current) return
+    const online = result.name ?? wanted
+    const knownMap = builtIn ?? knownVolumeMap(online)
     setSearch(result)
+    setName(online)
+    setFoundAs(normalizeTitle(online) === normalizeTitle(called) ? undefined : online)
     const list = result.split.ok ? result.split.value : null
     const wiki = list?.volumeMap ?? null
     const wholeChapters = wholeChapterCount(chapters.map((chapter) => chapter.number))
     const wikiConfident = !!wiki && sum(wiki) === wholeChapters
     // A spin-off is found on the page of its parent: that list is shown, but taken only by choice.
-    const foreign = !!list && !knownMap && !wikiConfident && !list.names.some((name) => nameMatches(name, title, folderName ?? '', ...(aliases ?? [])))
+    const foreign = !!list && !knownMap && !wikiConfident && !list.names.some((name) => nameMatches(name, online, folderName ?? '', ...(aliases ?? [])))
     // A built-in split wins over Wikipedia when they disagree (Wikipedia numbering can differ from
     // the printed volumes). Without a Wikipedia answer nothing is prefilled: the current split stays.
     const prefill = wiki ? knownMap ?? wiki : null
@@ -141,7 +159,7 @@ export function OnlineReview({ mode, title, chapters, currentMap, knownMap, cove
     if (!knownMap && !wikiConfident && chapters.length && hasBackend()) {
       setLookingUpSplit(true)
       const found = await call(() => window.mangaShelf.findVolumeSplit({
-        title,
+        title: wanted,
         ...(folderName ? { folderName } : {}),
         ...(aliases?.length ? { aliases } : {}),
         ...(anilistId ? { anilistId } : {}),
@@ -156,7 +174,7 @@ export function OnlineReview({ mode, title, chapters, currentMap, knownMap, cove
         }
       }
     }
-  }, [title, chapters, knownMap, choose, folderName, aliases, anilistId])
+  }, [title, called, chapters, builtIn, choose, folderName, aliases, anilistId])
 
   useEffect(() => {
     void runSearch()
@@ -221,13 +239,16 @@ export function OnlineReview({ mode, title, chapters, currentMap, knownMap, cove
       covers = result.value.covers
       failedCovers = result.value.failed
     }
-    const missing = volumeNumbers.filter((volume) => !(String(volume) in covers))
+    const missing = volumeNumbers.filter((volume) => !(String(volume) in covers) && !covered.includes(volume))
     if (missing.length) {
       setFilling(true)
       setMessage('Looking for the missing covers\u2026')
       const extra = await call(() => window.mangaShelf.findMissingCovers({
         seriesId: coverPrefix,
         title,
+        ...(folderName ? { folderName } : {}),
+        ...(aliases?.length ? { aliases } : {}),
+        ...(anilistId ? { anilistId } : {}),
         volumes: missing
       }), failed())
       setFilling(false)
@@ -235,7 +256,7 @@ export function OnlineReview({ mode, title, chapters, currentMap, knownMap, cove
       setMessage('')
       if (extra.ok) covers = { ...covers, ...extra.value.covers }
     }
-    onApply({ volumeMap, volumeMapSource, covers, failedCovers })
+    onApply({ volumeMap, volumeMapSource, covers, failedCovers, ...(foundAs ? { name: foundAs } : {}) })
   }
 
   const cancel = () => {
@@ -243,6 +264,7 @@ export function OnlineReview({ mode, title, chapters, currentMap, knownMap, cove
   }
 
   const nothingFound = phase === 'review' && !canApply
+  /** Not even something that could be ticked, and nobody was out of reach. */
   const skipLabel = mode === 'add' ? (nothingFound ? 'Add to library' : 'Add without online info') : 'Close'
   const applyLabel = mode === 'add' ? 'Add with online info' : 'Apply'
   const split = search?.split
@@ -256,12 +278,21 @@ export function OnlineReview({ mode, title, chapters, currentMap, knownMap, cove
         </p>
       ) : (
         <>
+          <section className="review-section" aria-labelledby="review-name">
+            <h3 id="review-name" className="review-head">Name online</h3>
+            <form className="field" role="search" onSubmit={(event) => { event.preventDefault(); if (name.trim() && !busy) void runSearch(name.trim()) }}>
+              <input type="search" aria-labelledby="review-name" dir="auto" autoComplete="off" spellCheck={false} maxLength={120} disabled={busy}
+                value={name} onChange={(event) => setName(event.target.value)} data-testid="online-name" />
+              <button type="submit" className="reader-control small" disabled={busy || !name.trim()} data-testid="online-search">Search</button>
+            </form>
+            {unknown && <p className="dialog-note" data-testid="online-nothing">Nothing was found under this name. Try its English or Japanese name.</p>}
+          </section>
           <section className="review-section" aria-labelledby="review-covers">
             <h3 id="review-covers" className="review-head">Covers</h3>
             {!search?.hasKey ? (
               <p className="dialog-note" data-testid="covers-need-key">
-                Covers need a free ComicVine key.{' '}
-                <button type="button" className="link-button" onClick={() => window.mangaShelf.openComicVineSignup()}>Get a free key</button>
+                <button type="button" className="link-button" onClick={() => window.mangaShelf.openComicVineSignup()}>get one</button>
+                {' '}and add it in Settings.
               </p>
             ) : search.candidates && !search.candidates.ok ? (
               <p className="review-warning" role="status" data-testid="covers-error">{search.candidates.message}</p>
@@ -352,7 +383,7 @@ export function OnlineReview({ mode, title, chapters, currentMap, knownMap, cove
           <button type="button" className="reader-control" onClick={cancel} data-testid="cancel-download">Cancel</button>
         ) : (
           <div className="review-actions-right">
-            <button type="button" className={nothingFound ? 'button' : 'reader-control'} onClick={onSkip} data-testid="online-skip">{skipLabel}</button>
+            <button type="button" className={nothingFound ? 'button' : 'reader-control'} onClick={() => onSkip(nothingFound, foundAs)} data-testid="online-skip">{skipLabel}</button>
             {!nothingFound && phase === 'review' && (
               <button type="button" className="button" onClick={() => void apply()} data-testid="online-apply">{applyLabel}</button>
             )}

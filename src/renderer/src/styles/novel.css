@@ -58,6 +58,8 @@
 .novel-picture button { display: block; max-width: 100%; margin-inline: auto; padding: 0; background: none; border: 0; cursor: zoom-in; }
 .novel-picture img { display: block; width: 100%; max-height: 92vh; object-fit: contain; }
 .novel-picture button:not([style]) img { width: auto; max-width: 100%; margin-inline: auto; }
+/* Maps and signs are often black lines on nothing: on a dark paper they need a light ground, or nobody sees them. */
+.novel-reader:not([data-paper="sepia"], [data-paper="light"]) .novel-picture img[data-there], .novel-zoom img[data-there] { background: var(--paper-light); }
 .novel-chapter .novel-missing { --novel-times: .85; padding-block: 1em; border-block: 1px solid var(--novel-rule); }
 
 .novel-wait { display: grid; gap: 1.1em; font-size: var(--novel-size); }
@@ -78,11 +80,6 @@
 /* ---------- Bars and panels ---------- */
 /* Over a light page black letters would show through a sheet that is only nearly solid. */
 .novel-reader { --sheet: var(--surface); }
-/* The names in the bar stand in its middle at every width of the window. */
-.novel-reader .reader-heading > :is(h1, p) { line-height: inherit; }
-/* Chapters of novels have long names: the novel's own name gives way first. */
-.novel-reader .reader-heading > h1 { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.novel-reader .reader-heading > p { flex: 0 9 auto; }
 .novel-dock .reader-counter { min-width: 150px; font-weight: 500; color: var(--muted); }
 .novel-dock .reader-counter b { color: var(--text); }
 .novel-dock .page-scrubber { width: clamp(80px, 18vw, 280px); }
@@ -122,6 +119,7 @@
 
 /* ---------- A picture over the window ---------- */
 .novel-zoom { width: 100vw; height: 100dvh; max-width: none; max-height: none; padding: 0; background: var(--black); border: 0; cursor: zoom-out; }
+.novel-zoom[open] { display: grid; place-items: center; }
 .novel-zoom img { width: 100%; height: 100%; object-fit: contain; }
 
 /* ---------- A novel's own page ---------- */

@@ -25,6 +25,7 @@ Manga Shelf is a Windows desktop reader for manga, manhwa and novels: Electron, 
 | --- | --- |
 | `src/main` | The main process: files, library, downloads, translation, updates |
 | `src/main/sources` | One connector for each site; `index.ts` lists them |
+| `src/main/feed` | One page made of the lists of all sites |
 | `src/main/archives`, `src/main/novel` | Readers for archives and for books |
 | `src/preload` | The bridge between the two processes; `api.d.ts` holds its types |
 | `src/renderer/src` | The window (React) |
@@ -34,8 +35,12 @@ Manga Shelf is a Windows desktop reader for manga, manhwa and novels: Electron, 
 Read the document for a part before you change it:
 
 - `docs/library-safety.md`: the library file, its copies, power cuts, missing folders, requests to sites
+- `docs/backup.md`: one file that holds everything, and what comes back from it
 - `docs/files.md`: archives, books, chapter names, folders
+- `docs/feed.md`: the page of works from all sites, and what is left out of it
+- `docs/anilist.md`: which AniList entry a work is
 - `docs/novels.md`: the novel reader
+- `docs/places.md`: where reading stopped, the way back to it, small pictures of the pages
 - `docs/design-system.md`: every screen
 - `docs/upscaler.md`: Real-ESRGAN
 - `docs/updates.md`: releases and updates

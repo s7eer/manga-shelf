@@ -57,7 +57,7 @@ export function buildSteps(pageCount: number, widePages: Iterable<number>, optio
   return steps
 }
 
-export function stepIndexForPage(steps: Step[], page: number): number {
+export function stepIndexForPage(steps: readonly Step[], page: number): number {
   const index = steps.findIndex((step) => step.pages.includes(page))
   if (index >= 0) return index
   return page > 1 ? Math.max(0, steps.length - 1) : 0

@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Icon } from '../components/icons'
 import { light, rangeIn } from './dom-text'
-import { MOST_HITS, find, type Hit } from './search'
+import { besideHit, find, MOST_HITS, shownHit, type Hit } from './search'
 
 interface Props {
+  /** The chapter that is looked through. */
+  chapter: string
   /** What the paragraphs of the chapter say on the page. */
   texts: readonly string[]
   /** The paragraph on top: the first hit after it is shown. */
@@ -19,8 +21,8 @@ interface Props {
 /** What was looked for last, for the next time in this session. */
 let lastQuery = ''
 
-/** Find in the chapter: every place is lit, Enter goes to the next one. */
-export function NovelFind({ texts, from, drawn, version, onGo, onClose }: Props) {
+/** Find in the chapter: every place is lit, Enter goes to the next one. The page only moves for somebody who types or asks for a place. */
+export function NovelFind({ chapter, texts, from, drawn, version, onGo, onClose }: Props) {
   const [query, setQuery] = useState(lastQuery)
   const [at, setAt] = useState(-1)
   const input = useRef<HTMLInputElement>(null)
@@ -30,13 +32,19 @@ export function NovelFind({ texts, from, drawn, version, onGo, onClose }: Props)
   latest.current = { from, onGo, drawn }
 
   useEffect(() => { input.current?.select() }, [])
-  // Typing shows the first place from here on.
+  const typed = useRef(false)
+  /** The place that is shown, and its chapter. */
+  const here = useRef<{ chapter: string; hit: Hit } | null>(null)
+  const show = (index: number, move: boolean): void => {
+    setAt(index)
+    here.current = hits[index] ? { chapter, hit: hits[index] } : null
+    if (move && hits[index]) latest.current.onGo(hits[index])
+  }
   useEffect(() => {
     lastQuery = query
-    if (!hits.length) { setAt(-1); return }
-    const next = Math.max(0, hits.findIndex((hit) => hit.n >= latest.current.from))
-    setAt(next)
-    latest.current.onGo(hits[next])
+    const asked = typed.current
+    typed.current = false
+    show(shownHit(hits, { typed: asked, from: latest.current.from, here: here.current?.chapter === chapter ? here.current.hit : null }), asked)
   }, [hits]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
@@ -47,18 +55,14 @@ export function NovelFind({ texts, from, drawn, version, onGo, onClose }: Props)
   }, [hits, at, version])
   useEffect(() => () => { light('novel-found', []); light('novel-here', []) }, [])
 
-  const go = (step: 1 | -1): void => {
-    if (!hits.length) return
-    const next = (at + step + hits.length) % hits.length
-    setAt(next)
-    onGo(hits[next])
-  }
-  const words = !query.trim() ? '' : !hits.length ? 'Not in this chapter' : `${at + 1} of ${hits.length}${hits.length >= MOST_HITS ? '+' : ''}`
+  const go = (step: 1 | -1): void => { if (hits.length) show(besideHit(hits, at, from, step), true) }
+  const count = `${hits.length}${hits.length >= MOST_HITS ? '+' : ''}`
+  const words = !query.trim() ? '' : !hits.length ? 'Not in this chapter' : at < 0 ? `${count} in this chapter` : `${at + 1} of ${count}`
   return (
     <div className="field novel-find" role="search" aria-label="Find in this chapter">
       <Icon name="find" size={18} />
       <input ref={input} type="search" dir="auto" autoFocus value={query} placeholder="Find in this chapter" aria-label="Find in this chapter" data-testid="find-text" spellCheck={false}
-        onChange={(event) => setQuery(event.target.value)}
+        onChange={(event) => { typed.current = true; setQuery(event.target.value) }}
         onKeyDown={(event) => {
           if (event.key === 'Enter') { event.preventDefault(); go(event.shiftKey ? -1 : 1) }
           else if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); onClose() }

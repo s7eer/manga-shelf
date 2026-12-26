@@ -39,6 +39,29 @@ describe('the text of a chapter', () => {
     // Silence, a tune, a word that was blacked out: those are told.
     for (const said of ['“……”', '"...!"', '♪♪♪', '【■■】', '؟؟؟', '*', '— أ —']) expect(lines(read(`<p>One.</p><p>${said}</p><p>Two.</p>`)), said).toEqual(['p: One.', `p: ${said}`, 'p: Two.'])
   })
+  it('is no title, whatever its uploader has set as one', () => {
+    const sentence = 'The kite rose over the roofs, and nobody in the street looked up. '
+    const whole = read(`<h2>${sentence.repeat(250)}</h2>`)!
+    expect(new Set(whole.blocks.map(({ k }) => k))).toEqual(new Set(['p']))
+    expect(whole.blocks.length).toBeGreaterThan(30)
+    expect(whole.blocks.every((block) => 't' in block && block.t.length < 700 && block.t.endsWith('up.'))).toBe(true)
+    expect(whole.blocks.map((block) => ('t' in block ? block.t : '')).join(' ')).toBe(sentence.repeat(250).trim())
+    // With line breaks in it, and with every line as one.
+    expect(lines(read(`<h2>${sentence}<br>${sentence.repeat(3)}<br>She did.<br>The end.</h2>`))).toEqual([sentence, sentence.repeat(3), 'She did.', 'The end.'].map((line) => `p: ${line.trim()}`))
+    expect(lines(read(`<h3>Part one</h3>${Array.from({ length: 12 }, (_, n) => `<h3>Line ${n}.</h3>`).join('')}`))).toEqual(['h: Part one', ...Array.from({ length: 12 }, (_, n) => `p: Line ${n}.`)])
+    expect(lines(read('<h2>Part one<br>The kite</h2><p>One.</p>'))).toEqual(['h: Part one', 'h: The kite', 'p: One.'])
+  })
+  it('that is one endless line is cut at the ends of its sentences, but no long paragraph among others', () => {
+    const arabic = 'نظر الفتى إلى البحر المظلم ولم يقل شيئا. «ألن تعود إلى البيت؟ لقد تأخر الوقت.» سأله العجوز وهو يبتسم! '
+    const blocks = read(`<p>${arabic.repeat(90)}</p>`)!.blocks
+    expect(blocks.length).toBeGreaterThan(12)
+    for (const block of blocks) expect('t' in block && (block.t.match(/«/g)?.length === block.t.match(/»/g)?.length)).toBe(true)
+    const long = 'He thought of the sea and of the boats. '.repeat(120)
+    expect(read(`<p>${long}</p>${`<p>${'She did not. '.repeat(20)}</p>`.repeat(20)}`)!.blocks).toHaveLength(21)
+    // Bold stays where it was.
+    const bold = read(`<p>${'One two three. '.repeat(400)}<b>Four</b> five. ${'Six seven. '.repeat(50)}</p>`)!.blocks.flatMap((block) => ('m' in block ? block.m!.map(([from, to]) => block.t.slice(from, to)) : []))
+    expect(bold).toEqual(['Four'])
+  })
   it('does not begin with the line under its name', () => {
     expect(lines(read('<p>Chapter 1</p><p>*****</p><p>The kite rose.</p>'))).toEqual(['p: The kite rose.'])
   })
@@ -123,6 +146,11 @@ describe('texts kept on disk', () => {
     expect(await texts.isSaved('https://site.test/saved')).toBe(true)
     expect(await texts.isSaved('https://site.test/11')).toBe(false)
     expect(await texts.get('https://site.test/saved')).toEqual(text('Saved.'))
+  })
+  it('are no giant titles any more when an earlier version kept them as one', () => {
+    const kept = readNovelText({ title: 'Chapter 1', lang: null, dir: 'ltr', blocks: [{ k: 'h', t: 'The kite rose over the roofs. '.repeat(300).trim() }] })!
+    expect(kept.blocks.length).toBeGreaterThan(10)
+    expect(kept.blocks.every(({ k }) => k === 'p')).toBe(true)
   })
   it('takes nothing on trust from a changed file', async () => {
     expect(readNovelText({ title: 'T', blocks: [{ k: 'p', t: 'a' }, { k: 'script', t: 'b' }] })).toBeNull()

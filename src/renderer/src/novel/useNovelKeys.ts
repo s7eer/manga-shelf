@@ -26,6 +26,8 @@ export interface NovelKeyActions {
   pauseVoice(): void
   sentence(step: 1 | -1): void
   contents(): void
+  /** To where reading stopped, while something else is on the page. */
+  wayBack(): void
   find(): void
   openHelp(): void
   /** Close what is open over the page, then leave full screen, then the reader. */
@@ -44,6 +46,7 @@ export const novelShortcuts = (rtl: boolean): Group[] => [
       { keys: ['Home', 'End'], label: 'Start and end of the chapter' },
       { keys: ['N', 'P'], label: 'Next and previous chapter' },
       { keys: ['C'], label: 'Contents' },
+      { keys: ['Backspace'], label: 'Back to where you were reading' },
       { keys: ['Ctrl', 'F'], label: 'Find in this chapter' }
     ]
   },
@@ -116,6 +119,7 @@ export function useNovelKeys(actions: NovelKeyActions): void {
         case 'n': return once(() => a.chapter(1))
         case 'p': return once(() => a.chapter(-1))
         case 'c': return once(a.contents)
+        case 'backspace': return once(a.wayBack)
         case '/': case 'f3': return once(a.find)
         case 'r': return once(a.toggleVoice)
         case 't': return once(a.toggleTranslation)

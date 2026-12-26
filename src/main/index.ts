@@ -7,11 +7,12 @@ import { installProtocol, registerScheme } from './protocol'
 import { LibraryStore, parseStoredLibrary, prepareLibraryForSave } from './library-store'
 import { dataFolderProblem } from './data-folder'
 import { cleanupStorage } from './fs-safe'
-import { isValidSettingsText, mostlyVisible, SettingsStore } from './settings-store'
+import { isValidSettingsText, SettingsStore } from './settings-store'
+import { leastSize, placeAgain } from './window-place'
 import { scanEditionFolder, scanFolder } from './scanner'
-import { normalizeEditionFolders, editionEntryKey } from '../shared/editions'
+import { normalizeEditionFolders, editionKeys } from '../shared/editions'
 import { ThumbnailStore } from './thumbnails'
-import { CoverStore } from './covers'
+import { COVER_NAME, CoverStore } from './covers'
 import { setUnpackFolder } from './archive'
 import { readBookChapter } from './novel/files'
 import { friendlyError, listPages } from './pages'
@@ -19,19 +20,23 @@ import { scanChosen, withCovers } from './add-files'
 import { AutoImporter } from './auto-import'
 import { realDisk } from './backup/find-places'
 import { registerBackup } from './backup/ipc'
-import { watchFolder, type FolderWatch } from './folder-watch'
-import { Changes } from './folder-changes'
+import { areWatchesResting, restWatches } from './folder-watch'
 import { FolderLookout } from './folder-lookout'
 import { FolderRound } from './folder-round'
 import { driveNumber, isLeftOver, isThere, withOtherLetter } from './download-place'
+import { WatchedFolders } from './watched-folders'
+import { partIn } from '../shared/more-folders'
+import { fileStates } from './files-gone'
 import { detectDownloadLayout, DownloadWatcher } from './download-watch'
 import { OnlineLookup, classifyError } from './lookup'
 import { fixtureFetcher } from './lookup-fixtures'
+import { isOnlyInOtherLetters } from '../shared/names-online'
 import { lookupFailure, plausibleComicVineKey, type ComicVineStatus, type LookupResult, type OnlineSearch } from '../shared/online'
 import { ANILIST_GRAPHQL, ANILIST_MIN_INTERVAL_MS, anilistAuthorizeUrl, type AniListProgressInput, type AniListQuery, type AniListStatus } from '../shared/anilist'
 import { AniListClient, AniListService } from './anilist'
 import { createSourceConnectors } from './sources'
 import { SourceService } from './sources/service'
+import { MostReadFile } from './most-read'
 import { PageBrowser } from './sources/page-browser'
 import { SiteManager } from './sites'
 import { registerSiteIpc } from './site-ipc'
@@ -50,12 +55,14 @@ import { SiteTexts } from './novel/site-texts'
 import { bringsSomething, StayAwake } from './stay-awake'
 import { registerDownloadIpc } from './source-download-ipc'
 import { isPathInside, resolveUpscalerLocation, UpscalerEngine } from './upscaler'
+import { defaultOutputRoot } from './upscale-folders'
 import { UpscaleJobManager } from './upscale-jobs'
 import { EnhanceCache } from './enhance-cache'
 import { prepareCover } from './cover-image'
 import { OpenBookStore } from './open-book'
 import { registerPagePictures } from './page-picture'
 import { registerTranslation } from './translate-ipc'
+import { registerTextMenu, tellTextMenu } from './text-menu'
 import { registerNovelIpc } from './novel-ipc'
 import { UPDATES_HOST } from './calendar/ask-updates'
 import { PoliteAsker } from './calendar/asker'
@@ -64,6 +71,10 @@ import { ReminderStore } from './calendar/reminder-store'
 import { CalendarService } from './calendar/service'
 import { CalendarStore } from './calendar/store'
 import { calendarFetch } from './calendar/network'
+import { registerFeed } from './feed/ipc'
+import { knownWorks } from './feed/known-works'
+import { FeedService } from './feed/service'
+import { FeedStore } from './feed/store'
 import { DEFAULT_TRANSLATE_PREFS } from '../shared/translate-prefs'
 import { isScreen, screenClass, type ScreenHeight } from '../shared/upscale-size'
 import { EnhanceManager } from './enhance'
@@ -139,7 +150,7 @@ function openAniListPage(url: string): void {
 
 const CSP = [
   "default-src 'self'",
-  isDev ? "script-src 'self' 'unsafe-inline'" : "script-src 'self'",
+  isDev ? "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'" : "script-src 'self'",
   isDev ? "style-src 'self' 'unsafe-inline'" : "style-src 'self'",
   "img-src 'self' manga: data: blob:",
   "font-src 'self' data:",
@@ -167,6 +178,7 @@ let siteTexts: SiteTexts
 /** The next chapters of what is being read on sites are here before anybody asks for them. */
 let keepAhead: KeepAhead | undefined
 let calendar: CalendarService | undefined
+let feed: FeedService | undefined
 let backups: ReturnType<typeof registerBackup> | undefined
 /** A downloaded chapter of a work on a site that was upscaled is read from its better pages. */
 const notedUpscales = new Set<string>()
@@ -206,7 +218,6 @@ const stories = new Stories()
 const allowedRoots = new Set<string>()
 /** Root folders of the series in the library (allowedRoots also holds folders scanned but not added). */
 const libraryRoots = new Set<string>()
-const rootWatchers = new Map<string, { watcher: FolderWatch; changes: Changes }>()
 /** How long the last look through each folder took (ms). */
 const lookTook = new Map<string, number>()
 /** The library whose folders are watched, and those folders, whether they are there or not. */
@@ -216,7 +227,7 @@ const rootKey = (path: string) => {
   const full = resolve(path).toLowerCase()
   return full.endsWith(sep) ? full : full + sep
 }
-/** Where upscaled editions go: the chosen folder, or "Manga Shelf Upscaled" next to Pictures. */
+/** Where upscaled editions go: the chosen folder, or "Manga Shelf Upscaled" next to Pictures (see upscale-folders.ts). */
 const upscaleOutputRoot = (): string =>
   resolve(settings.get().upscaleOutputFolder ?? defaultUpscaleRoot)
 const upscaleModelChoice = (): UpscalerModelChoice =>
@@ -258,6 +269,11 @@ const trackRoots = (library: Library) => {
     const insideDownloadFolder = series.downloadSource?.layout === 'flat'
       || [...downloadRoots].some((root) => key.startsWith(root))
     if (!insideDownloadFolder) roots.set(key, series.rootPath)
+    // More folders that belong to the work are looked at like its own.
+    for (const folder of series.folders ?? []) {
+      allowedRoots.add(rootKey(folder))
+      if (![...downloadRoots].some((root) => rootKey(folder).startsWith(root))) roots.set(rootKey(folder), folder)
+    }
     // Edition folders live outside the series folder but must still be readable.
     for (const edition of series.editions ?? []) {
       allowedRoots.add(rootKey(edition.path))
@@ -281,33 +297,23 @@ const trackRoots = (library: Library) => {
   for (const folder of foldersToWatch(settings.get())) allowedRoots.add(rootKey(folder.path))
   // The output folder is allowed so the reader can open upscaled pages.
   if (defaultUpscaleRoot) allowedRoots.add(rootKey(upscaleOutputRoot()))
-  for (const [key, tracked] of rootWatchers) {
-    if (roots.has(key)) continue
-    tracked.changes.stop()
-    tracked.watcher.close()
-    rootWatchers.delete(key)
-  }
   if (!watchFolders) return
   watched = { library, roots }
-  for (const [key, rootPath] of roots) {
-    // This runs with every save: a folder that is not there is left to the lookout.
-    if (rootWatchers.has(key) || folderLookout.isAway(rootPath)) continue
-    const changes = new Changes((parts) => {
-      // What lies in the folder of another work is told by the watch of that one.
-      const others = [...watched?.roots.keys() ?? []].filter((other) => other !== key && other.startsWith(key))
-      const own = parts.filter((part) => !others.some((other) => rootKey(join(rootPath, part)).startsWith(other)))
-      if (own.length) tellFolder(rootPath, own)
-    }, { lookTook: () => lookTook.get(key) ?? 0 })
-    const watcher = watchFolder(rootPath, (event, name) => changes.add(event, name), () => {
-      // The folder is gone: the shelf looks at it once and marks the series.
-      changes.stop()
-      rootWatchers.delete(key)
-      tellFolder(rootPath)
-      folderLookout.lookFor([rootPath])
-    }, { inside: true })
-    rootWatchers.set(key, { watcher, changes })
-  }
+  // This runs with every save: a folder that is not there is left to the lookout.
+  watchedFolders.track(roots)
 }
+/** These are not where the library knows them. Their works say so at once, and they are looked for from now on. */
+const missFolders = (rootPaths: string[]) => {
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('library:folders-gone', rootPaths)
+  folderLookout.lookFor(rootPaths)
+}
+const watchedFolders = new WatchedFolders({
+  tell: tellFolder,
+  gone: missFolders,
+  isAway: (rootPath) => folderLookout.isAway(rootPath),
+  lookTook: (key) => lookTook.get(key) ?? 0,
+  everyMs: envNumber('MANGA_SHELF_LOOK_AGAIN_MS', 15_000)
+})
 /** A drive that is plugged in after the start, or comes back, is noticed here: nothing can watch a folder that is not there. */
 const folderLookout: FolderLookout = new FolderLookout({
   wanted: (folder) => !!watched?.roots.has(rootKey(folder)),
@@ -321,9 +327,14 @@ const folderLookout: FolderLookout = new FolderLookout({
 const folderRound = new FolderRound({
   worksIn: (rootPath) => {
     const key = rootKey(rootPath)
-    return watched?.roots.has(key) ? watched.library.series.filter((series) => !series.web && !isLoose(series) && rootKey(series.rootPath) === key) : []
+    if (!watched?.roots.has(key)) return []
+    return watched.library.series.flatMap((series) => {
+      if (series.web || isLoose(series)) return []
+      return rootKey(series.rootPath) === key ? [series] : series.folders?.some((folder) => rootKey(folder) === key) ? [partIn(series, rootPath)] : []
+    })
   },
-  tell: (rootPath) => tellFolder(rootPath)
+  tell: tellFolder,
+  gone: () => void watchedFolders.check()
 })
 let coverTimer: NodeJS.Timeout | undefined
 /** Some time after the start, and after the last cover was replaced: by then the library is saved, and no notice offers an Undo any more. */
@@ -333,18 +344,41 @@ function clearCoversSoon(): void {
   coverTimer.unref()
 }
 
+/** The folders of the library, what was read last first. */
+function foldersByReading(): string[] {
+  if (!watched) return []
+  const { library: { series, progress }, roots } = watched
+  const readAt = new Map<string, number>()
+  for (const { id, rootPath, folders = [], addedAt } of series) for (const folder of [rootPath, ...folders]) readAt.set(rootKey(folder), Math.max(readAt.get(rootKey(folder)) ?? 0, progress[id]?.updatedAt ?? 0, addedAt / 1000))
+  return [...roots].sort(([a], [b]) => (readAt.get(b) ?? 0) - (readAt.get(a) ?? 0)).map(([, rootPath]) => rootPath)
+}
 let firstRound: NodeJS.Timeout | undefined
-/** Once the window has drawn Home, folder after folder, what was read last first. */
+/** Folder after folder: once the window has drawn Home, and from then on whenever the person comes back to it. */
+let wentRound = false
 function goRoundFolders(): void {
   clearTimeout(firstRound)
-  firstRound = setTimeout(() => {
-    if (!watched) return
-    const { library: { series, progress }, roots } = watched
-    const readAt = new Map<string, number>()
-    for (const { id, rootPath } of series) readAt.set(rootKey(rootPath), Math.max(readAt.get(rootKey(rootPath)) ?? 0, progress[id]?.updatedAt ?? 0))
-    void folderRound.go([...roots].sort(([a], [b]) => (readAt.get(b) ?? 0) - (readAt.get(a) ?? 0)).map(([, rootPath]) => rootPath))
-  }, envNumber('MANGA_SHELF_FIRST_ROUND_MS', 3000))
+  firstRound = setTimeout(() => { wentRound = true; void folderRound.go(foldersByReading()) }, envNumber('MANGA_SHELF_FIRST_ROUND_MS', 3000))
   firstRound.unref()
+}
+
+/** So many works are looked at now and then while the person is in another program and sees the shelf beside it. */
+const GLANCE_AT = 12
+const GLANCE_MS = 20_000
+let coming: NodeJS.Timeout | undefined
+let glances: NodeJS.Timeout | undefined
+/** Nothing of the person's folders is held open while they are in another program: Windows could neither rename nor eject it (folder-watch.ts). */
+function setHere(here: boolean): void {
+  if (areWatchesResting() !== here) return
+  restWatches(!here)
+  clearInterval(glances)
+  if (here) { if (wentRound) void folderRound.go(foldersByReading()); return }
+  glances = setInterval(() => void folderRound.glance(foldersByReading().slice(0, GLANCE_AT)), GLANCE_MS)
+  glances.unref()
+}
+/** Somebody who only passes by with Alt+Tab opens and closes nothing. */
+function personComes(here: boolean): void {
+  clearTimeout(coming)
+  coming = setTimeout(() => setHere(here), here ? 100 : 300)
 }
 const isAllowedFile = (path: string) => {
   // With the separator behind it: a folder of pictures that is a work itself is allowed as well as what lies in it.
@@ -353,6 +387,13 @@ const isAllowedFile = (path: string) => {
   return false
 }
 
+/** Folders of the auto-import folder that look like photos or papers. */
+let leftOutOfImport: string[] = []
+function leaveOut(names: string[]): void {
+  if (names.join('|') === leftOutOfImport.join('|')) return
+  leftOutOfImport = names
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('auto-import:left-out', names)
+}
 const autoImporter = new AutoImporter({
   isInLibrary: (path) => libraryRoots.has(rootKey(path)),
   isOwnChapter: (path) => isSavedHere(savedChapters, path, settings.get().webDownloadFolder, (workUrl) => watched?.library.series.some((series) => series.web?.url === workUrl) === true),
@@ -366,6 +407,7 @@ const autoImporter = new AutoImporter({
     libraryRoots.add(rootKey(scan.rootPath))
     if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('library:auto-import', scan)
   },
+  onLeftOut: leaveOut,
   debounceMs: process.env.MANGA_SHELF_AUTO_IMPORT_DEBOUNCE ? Number(process.env.MANGA_SHELF_AUTO_IMPORT_DEBOUNCE) : undefined
 })
 
@@ -377,6 +419,7 @@ async function setAutoImportFolder(folder: string | null, same = false) {
     folder = full
   }
   const saved = settings.setAutoImportFolder(folder, same)
+  leaveOut([])
   autoImporter.start(saved.autoImportFolder ?? null)
   return saved
 }
@@ -421,8 +464,8 @@ async function setWebDownloadFolder(folder: string | null, same = false) {
 /** What lay in the one folder and lies in the other by now is looked for there from now on: saved chapters, and works in the folder itself. */
 async function takeAlong(from: string, to: string): Promise<void> {
   const left = await savedChapters.follow(from, to)
-  for (const { rootPath, web } of watched?.library.series ?? []) {
-    if (!web && isPathInside(from, rootPath) && !(await isThere(join(to, relative(from, rootPath))))) left.push(rootPath)
+  for (const { rootPath, folders = [], web } of watched?.library.series ?? []) for (const path of web ? [] : [rootPath, ...folders]) {
+    if (isPathInside(from, path) && !(await isThere(join(to, relative(from, path))))) left.push(path)
   }
   if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('download:moved', from, to, left)
 }
@@ -620,13 +663,14 @@ async function showFinalSaveFailure(win: BrowserWindow): Promise<void> {
 
 function createWindow(): void {
   const saved = settings.get().window
-  const restored = saved && mostlyVisible(saved, screen.getAllDisplays().map(({ workArea }) => workArea)) ? saved : null
+  const restored = saved ? placeAgain(saved, screen.getAllDisplays().map(({ workArea }) => workArea)) : null
+  const least = leastSize((restored ? screen.getDisplayMatching(restored) : screen.getPrimaryDisplay()).workArea)
   const win = new BrowserWindow({
     width: 1320,
     height: 920,
-    ...(restored && { x: restored.x, y: restored.y, width: restored.width, height: restored.height }),
-    minWidth: 720,
-    minHeight: 560,
+    ...restored,
+    minWidth: least.width,
+    minHeight: least.height,
     show: false,
     backgroundColor: '#08090b',
     title: 'Manga Shelf',
@@ -641,12 +685,24 @@ function createWindow(): void {
     }
   })
   mainWindow = win
-  if (restored?.maximized) win.maximize()
+  if (restored && saved?.maximized) win.maximize()
+  // Another screen, or another scale of Windows, has another room for it.
+  const fitLeast = (): void => {
+    if (win.isDestroyed()) return
+    const { width, height } = leastSize(screen.getDisplayMatching(win.getBounds()).workArea)
+    win.setMinimumSize(width, height)
+  }
+  win.on('moved', fitLeast)
+  screen.on('display-metrics-changed', fitLeast)
+  win.once('closed', () => { screen.off('display-metrics-changed', fitLeast) })
   let boundsTimer: NodeJS.Timeout | undefined
   const scheduleBoundsSave = () => {
     clearTimeout(boundsTimer)
     boundsTimer = setTimeout(() => persistWindowBounds(win), 500)
   }
+  setHere(false)
+  win.on('focus', () => personComes(true))
+  win.on('blur', () => personComes(false))
   win.on('resize', scheduleBoundsSave)
   win.on('move', scheduleBoundsSave)
   win.on('maximize', scheduleBoundsSave)
@@ -706,6 +762,8 @@ function createWindow(): void {
     console.error('Renderer process gone:', details.reason)
     if (rendererReloads < 2) {
       rendererReloads++
+      // It comes back on Home, where nothing ends full screen.
+      if (win.isFullScreen()) win.setFullScreen(false)
       win.webContents.reload()
       return
     }
@@ -734,6 +792,7 @@ function createWindow(): void {
     }).catch(() => { unresponsiveDialog = false })
   })
 
+  tellTextMenu(win)
   win.on('enter-full-screen', () => win.webContents.send('window:fullscreen-changed', true))
   win.on('leave-full-screen', () => win.webContents.send('window:fullscreen-changed', false))
   // One that was large before it was minimised comes back as "maximize", and never as "restore".
@@ -919,6 +978,10 @@ function registerIpc({ updates, openRelease }: UpdateRuntime): void {
     if (!Array.isArray(paths) || paths.length > 5000 || !paths.every((path) => typeof path === 'string' && path)) throw new Error('No files were given.')
     return scanForAdding(paths, normalizeEditionFolders(editions))
   })
+  ipcMain.handle('library:file-states', (_event, paths: unknown, inHaste: unknown) => {
+    if (!Array.isArray(paths) || paths.length > 1_000_000 || !paths.every((path) => typeof path === 'string' && path)) throw new Error('No files were given.')
+    return fileStates(paths, inHaste === true ? { patienceMs: 10_000 } : {})
+  })
 
   ipcMain.handle('library:edition-status', async (_event, rawEditions: unknown): Promise<EditionFolderStatus[]> => {
     const editions: EditionFolder[] = normalizeEditionFolders(rawEditions)
@@ -932,7 +995,7 @@ function registerIpc({ updates, openRelease }: UpdateRuntime): void {
       return {
         path: edition.path,
         exists: scan?.exists === true,
-        chapterCount: scan?.entries.filter((entry) => editionEntryKey(entry.name) !== null).length ?? 0
+        chapterCount: scan ? editionKeys(scan.entries).filter((key) => key !== null).length : 0
       }
     }))
   })
@@ -957,6 +1020,7 @@ function registerIpc({ updates, openRelease }: UpdateRuntime): void {
     if (folder !== null && (typeof folder !== 'string' || !folder)) throw new Error('Bad auto-import folder')
     return setAutoImportFolder(folder)
   })
+  ipcMain.handle('auto-import:left-out', () => leftOutOfImport)
   // The renderer has its library loaded: start (or restart after a reload) the folder watches.
   ipcMain.on('auto-import:ready', () => {
     autoImporter.start(settings.get().autoImportFolder ?? null)
@@ -1036,6 +1100,7 @@ function registerIpc({ updates, openRelease }: UpdateRuntime): void {
       const missingSeries = await missingSeriesFor(loaded.library)
       trackRoots(loaded.library)
       sourceService.noteWorks(loaded.library)
+      feed?.setLibrary(loaded.library)
       keepAhead?.follow(loaded.library)
       stories.note(loaded.library)
       savedChapters.agree(loaded.library.series.flatMap(({ web, chapters }) => (web ? [{ sourceId: web.sourceId, url: web.url, chapters: chapters.map(({ file, absolutePath }) => ({ file, folder: absolutePath })) }] : [])))
@@ -1060,6 +1125,7 @@ function registerIpc({ updates, openRelease }: UpdateRuntime): void {
       const library = prepareLibraryForSave(raw)
       trackRoots(library)
       sourceService.noteWorks(library)
+      feed?.setLibrary(library)
       keepAhead?.follow(library)
       stories.note(library)
       await store.save(library, { allowEmpty: allowEmpty === true })
@@ -1370,6 +1436,8 @@ function normalizeAniListQuery(raw: unknown): AniListQuery | null {
     query.volumeCount = value.volumeCount
   }
   if (typeof value.hasCustomCovers === 'boolean') query.hasCustomCovers = value.hasCustomCovers
+  const now = value.now as { id?: unknown; cover?: unknown } | undefined
+  if (now && Number.isSafeInteger(now.id) && Number(now.id) > 0 && typeof now.cover === 'string' && COVER_NAME.test(now.cover)) query.now = { id: Number(now.id), cover: now.cover }
   if (value.force === true) query.force = true
   return query
 }
@@ -1509,12 +1577,13 @@ function registerLookupIpc(): void {
     const text = typeof title === 'string' ? title.trim().slice(0, 120) : ''
     if (!text) return { hasKey: false, candidates: null, split: lookupFailure('not-found'), anilist: lookupFailure('not-found') }
     const key = savedComicVineKey()
+    const name = known?.title ?? text
     const [candidates, split, anilistResult] = await Promise.all([
-      key ? guard(() => lookup.searchComicVine(key, text)) : Promise.resolve(null),
-      guard(() => lookup.findVolumeSplit(text)),
+      key ? guard(() => lookup.searchComicVine(key, name)) : Promise.resolve(null),
+      guard(() => lookup.findVolumeSplit(name)),
       guard(() => anilist.lookup({ title: text }))
     ])
-    return { hasKey: !!key, candidates, split, anilist: anilistResult }
+    return { hasKey: !!key, candidates, split, anilist: anilistResult, ...(known ? { name } : {}) }
   })
   ipcMain.handle('lookup:volumes', (_event, volumeId: unknown) => guard(async (): Promise<LookupResult<number[]>> => {
     const key = savedComicVineKey()
@@ -1793,11 +1862,13 @@ if (!hasInstanceLock) {
       })
       // The calendar: reads nothing and asks for nothing until the window wants to know something.
       const tellWindow = (channel: string, news: unknown): void => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, news) }
+      const asker = new PoliteAsker({ fetch: calendarFetch({ fake: app.isPackaged ? undefined : process.env.MANGA_SHELF_CALENDAR_API, env: process.env, real: siteNetwork.fetch, local: net.fetch }), gapMs: (host) => envNumber('MANGA_SHELF_CALENDAR_GAP_MS', host === UPDATES_HOST ? 1100 : 2000) })
+      const mayLookUp = (): boolean => settings.get().autoLookupOnline !== false
       calendar = new CalendarService({
         store: new CalendarStore(userData),
         aniList: anilistClient,
-        asker: new PoliteAsker({ fetch: calendarFetch({ fake: app.isPackaged ? undefined : process.env.MANGA_SHELF_CALENDAR_API, env: process.env, real: siteNetwork.fetch, local: net.fetch }), gapMs: (host) => envNumber('MANGA_SHELF_CALENDAR_GAP_MS', host === UPDATES_HOST ? 1100 : 2000) }),
-        allowed: () => settings.get().autoLookupOnline !== false,
+        asker,
+        allowed: mayLookUp,
         tell: (snapshot) => tellWindow('calendar:changed', snapshot)
       })
       const reminders = new ReminderStore(userData)
@@ -1814,7 +1885,7 @@ if (!hasInstanceLock) {
       }
       savedChapters = new SavedChapters(userData)
       siteTexts = new SiteTexts(join(userData, 'novel-texts'))
-      sourceService = new SourceService({ connectors: createSourceConnectors({ ...siteOptions, lists: siteTexts }), saved: savedChapters, texts: siteTexts, fetchArt: siteNetwork.fetch })
+      sourceService = new SourceService({ connectors: createSourceConnectors({ ...siteOptions, lists: siteTexts }), saved: savedChapters, texts: siteTexts, mostRead: new MostReadFile(join(userData, 'most-read.json')), fetchArt: siteNetwork.fetch })
       const tell = (channel: string) => (news: unknown): void => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, news) }
       const sitePictures = registerWebPictures(ipcMain, {
         userData, service: sourceService, backoffMs: siteOptions.backoffMs,
@@ -1836,6 +1907,12 @@ if (!hasInstanceLock) {
         isPublicHost: fakeSite ? async () => true : (host) => siteNetwork.guard.allows(`https://${host}`),
         moved: (id, baseUrl) => savedChapters.move(id, baseUrl),
       })
+      // The page of all sites: asks nothing until the window wants to show it.
+      feed = new FeedService({
+        sites: sourceService, store: new FeedStore(userData), table: knownWorks, aniList: anilistClient, asker, allowed: mayLookUp, tell: () => tellWindow('feed:changed', null),
+        noteCovers: (works) => sourceService.noteWorks({ followed: works.map((work) => ({ ...work, followedAt: 0 })), series: [] })
+      })
+      registerFeed(ipcMain, () => feed!)
       // Chapter downloads from web sources: whole chapters in the chosen download folder,
       // which belong to the work they came from.
       // A night of downloads, or of enlarging, needs a PC that does not fall asleep.
@@ -1871,7 +1948,7 @@ if (!hasInstanceLock) {
         appPath: app.getAppPath(),
         resourcesPath: process.resourcesPath
       })
-      defaultUpscaleRoot = join(dirname(app.getPath('pictures')), 'Manga Shelf Upscaled')
+      defaultUpscaleRoot = defaultOutputRoot({ pictures: app.getPath('pictures'), home: app.getPath('home'), env: process.env })
       // Upscaled editions are opened through manga://, so allow their folder even
       // before the renderer loads the library and registers its own roots.
       allowedRoots.add(rootKey(upscaleOutputRoot()))
@@ -1933,6 +2010,7 @@ if (!hasInstanceLock) {
       const openBook = new OpenBookStore(join(userData, 'open-book'))
       ipcMain.handle('open-book:load', (_event, seriesId: unknown) => openBook.load(seriesId))
       ipcMain.handle('open-book:save', (_event, seriesId: unknown, pages: unknown) => openBook.save(seriesId, pages))
+      registerTextMenu(ipcMain)
       registerPagePictures(ipcMain, { covers: () => covers, window: () => mainWindow })
       const fakeAi = { claude: process.env.MANGA_SHELF_FAKE_CLAUDE, chatgpt: process.env.MANGA_SHELF_FAKE_CODEX }
       // Novels: each part is filled in by its own module (novel/files.ts, SourceService, novel/translate.ts).
@@ -2036,6 +2114,7 @@ if (!hasInstanceLock) {
     stopTranslation?.()
     anilist?.quit()
     calendar?.quit()
+    feed?.quit()
     backups?.quit()
     upscaleJobs?.quit()
     sourceDownloads?.quit()

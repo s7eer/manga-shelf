@@ -11,6 +11,7 @@ import { metaOf, ownGenres, storyOf } from './about-work'
 import { badgesOf, kindIn, stateIn } from './badges'
 import { chapterNumberFromTitle, coverSrcsetUrl, isRealImageUrl, largestSrcsetUrl, statedSize } from './base'
 import { byTag, closest, countBelow, findAll, firstBelow, firstText, parseHtml, textOf, walk, type HtmlElement } from './html-tree'
+import { namedPages } from './named-pages'
 import { namesOnCards, namesOnPage, splitNames } from './other-names'
 import { imageAddresses } from './script-images'
 import type { SourceChapter, SourceMangaStatus } from '../../shared/sources'
@@ -20,7 +21,7 @@ export interface FoundWorks { pattern: string; works: FoundWork[] }
 
 /** Link families that are never works, whatever their pictures. */
 const NOT_A_WORK = /^(?:genres?|manga-genre|manhua-genre|manhwa-genre|tags?|manga-tag|category|categories|authors?|manga-author|artists?|manga-artist|teams?|groups?|users?|profiles?|members?|news|blogs?|posts?|search|login|register|page|pages|cdn-cgi|wp-content|wp-json|short-link|social|info|topic|directory|chapters?|read|label|feed)$/i
-const CHAPTER_WORD = /(?:chapter|chap|episode|\bch\b|\bep\b|الفصل|فصل|الحلقة)/i
+const CHAPTER_WORD = /(?:chapter|chap|episode|\bch\b|\bep\b|الفصل|فصل|الحلقة|(?<![\u0620-\u065f])(?:ال)?(?:بارت|شابتر)(?![\u0620-\u065f]))/i
 /** Longest text of one link, heading or date that is looked at. Names are far shorter; a broken page can hold megabytes. */
 const ENOUGH = 400
 /** Arabic digits as Latin ones, without the direction marks sites put inside dates. */
@@ -38,6 +39,8 @@ export function resolveUrl(href: string | undefined, base: string): URL | null {
   }
 }
 
+/** An address as people read it. One with a stray "%" stays as it is. */
+export const decoded = (path: string): string => { try { return decodeURIComponent(path) } catch { return path } }
 const bareHost = (host: string): string => host.replace(/^www\./, '')
 const segmentsOf = (url: URL): string[] => url.pathname.split('/').filter(Boolean)
 const isId = (segment: string): boolean => /^[\d-]+$/.test(segment) || /^[0-9a-f]{16,}$/i.test(segment)
@@ -92,14 +95,17 @@ const isTitle = (text: string): boolean => text.length >= 2 && text.length <= 16
 
 const lettersOf = (text: string): string => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '')
 
+/** "SS", "HOT", "18+": a mark on a cover is no name, though its class can be called "manga-title-badges". */
+const isBadge = (element: HtmlElement): boolean => /badge/i.test(element.attrs.class ?? '')
+
 /** Every title a link offers, best first: words that are its address (a translation can stand under them), a heading in it, its title, a line that says what the picture is called, its own text, the picture's alt. */
 function titlesOf(link: HtmlElement, address: string): string[] {
   const lines = link.children.filter((child): child is HtmlElement => typeof child !== 'string')
   const slug = lines.length > 1 && lines.length < 6 ? lettersOf(titleFromUrl(address)) : ''
   const named = slug && lines.find((line) => lettersOf(firstText(line, ENOUGH)) === slug)
-  const heading = firstBelow(link, (element) => /^h[1-6]$/.test(element.tag) || /(?:^|[\s_-])(?:title|name)(?:$|[\s_-])/i.test(element.attrs.class ?? ''))
+  const heading = firstBelow(link, (element) => /^h[1-6]$/.test(element.tag) || (!isBadge(element) && /(?:^|[\s_-])(?:title|name)(?:$|[\s_-])/i.test(element.attrs.class ?? '')))
   const image = firstBelow(link, (element) => element.tag === 'img')
-  const own = firstText(link, ENOUGH)
+  const own = firstText(link, ENOUGH, isBadge)
   const alt = image?.attrs.alt?.replace(/\s+/g, ' ').trim() ?? ''
   // "Manhwa 5.9 154.3K The Eccentric Escort Warrior 10m ago": the name is one line of several.
   const line = alt && own !== alt && own.includes(alt) && firstBelow(link, (element) => firstText(element, ENOUGH) === alt) ? alt : ''
@@ -117,18 +123,23 @@ function lineUnderName(link: HtmlElement, title: string): string {
 }
 
 /** Title from the address when a page shows none: "/manga/one-piece" is "One Piece". */
-const titleFromUrl = (url: string): string => {
-  const last = decodeURIComponent(new URL(url).pathname.split('/').filter(Boolean).pop() ?? '').replace(/\.html?$/, '')
-  return last.replace(/[-_]+/g, ' ').trim().replace(/\b[a-z]/g, (letter) => letter.toUpperCase())
+export const titleFromUrl = (url: string): string => {
+  const last = decoded(new URL(url).pathname.split('/').filter(Boolean).pop() ?? '').replace(/\.html?$/, '')
+  return last.replace(/[-_]+/g, ' ').trim().replace(/(?<![\w'’])[a-z]/g, (letter) => letter.toUpperCase())
 }
+
+/** So many works are a list. */
+const ENOUGH_WORKS = 4
 
 /** Works on a page. With `pattern`, only links of that family count (a site already learned). */
 export function findWorks(html: string, pageUrl: string, pattern?: string): FoundWorks | null {
   const root = parseHtml(html)
   const page = new URL(pageUrl)
-  interface Entry { url: string; cover: string | null; titles: string[]; order: number; link: HtmlElement; links: HtmlElement[] }
+  interface Entry { url: string; cover: string | null; titles: string[]; order: number; link: HtmlElement; links: HtmlElement[]; beside: boolean }
   const families = new Map<string, Map<string, Entry>>()
-  for (const link of byTag(root, 'a')) {
+  const isBeside = besideTest()
+  const links = byTag(root, 'a').map((link) => ({ link, beside: isBeside(link) }))
+  for (const { link, beside } of [...links.filter((entry) => !entry.beside), ...links.filter((entry) => entry.beside)]) {
     const url = resolveUrl(link.attrs.href, pageUrl)
     if (!url || bareHost(url.host) !== bareHost(page.host)) continue
     const family = linkPattern(url)
@@ -140,7 +151,7 @@ export function findWorks(html: string, pageUrl: string, pattern?: string): Foun
     const key = url.href.replace(/\/$/, '')
     const works = families.get(family) ?? new Map<string, Entry>()
     families.set(family, works)
-    const entry = works.get(key) ?? { url: url.href, cover: null, titles: [], order: link.index, link, links: [] }
+    const entry = works.get(key) ?? { url: url.href, cover: null, titles: [], order: link.index, link, links: [], beside }
     entry.cover ??= coverNear(link, pageUrl)
     entry.titles.push(...titlesOf(link, url.href))
     entry.links.push(link)
@@ -156,6 +167,9 @@ export function findWorks(html: string, pageUrl: string, pattern?: string): Foun
     if (list.length && (!best || score > best.score)) best = { family, works: covered.length >= 3 ? covered : list, score }
   }
   if (!best) return null
+  // Side columns repeat the newest works on every page, or have the famous ones and some at random. A page that has nothing else is read as it is.
+  const own = best.works.filter((entry) => !entry.beside)
+  if (own.length >= ENOUGH_WORKS && own.length * 2 >= best.works.length) best.works = own
   if (pattern && !best.works.some((entry) => entry.cover)) coversOfCards(best.works, pageUrl)
   const { family } = best
   const alsoCalled = namesOnCards(root, (card) => byTag(card, 'a').map((link) => resolveUrl(link.attrs.href, pageUrl)).find((url) => url && linkPattern(url) === family)?.pathname ?? null)
@@ -184,7 +198,7 @@ function coversOfCards(works: { cover: string | null; link: HtmlElement }[], bas
 
 /* ---------- chapters ---------- */
 
-const DATE = /(?:منذ\s+[^|•·\n]{2,24}|قبل\s+[^|•·\n]{2,24}|just now|(?:\d+|an?(?:\s+few)?)\s*(?:second|minute|hour|day|week|month|year|sec|min|hr|mo|yr|[smhdwy])s?\s+ago|(?:yesterday|today|أمس|اليوم)|\d{4}[-/.]\d{1,2}[-/.]\d{1,2}|\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4}|(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?\s+\d{1,2},?\s+\d{4}|\d{1,2}\s+(?:يناير|فبراير|مارس|أبريل|ابريل|مايو|يونيو|يوليو|أغسطس|اغسطس|سبتمبر|أكتوبر|اكتوبر|نوفمبر|ديسمبر|January|February|March|April|May|June|July|August|September|October|November|December)[,،]?\s*\d{4})/i
+const DATE = /(?:(?:منذ|قبل)\s+(?=\d|ثاني|ثوان|دقي|دقا|ساع|يوم|[أا]يام|[أا]سبوع|[أا]سابيع|شهر|[أا]شهر|شهور|سن[ةتوي]|عام|[أا]عوام|لحظ|قليل|حوالي|نحو|[أا]قل)[^|•·\n]{2,24}|just now|(?:\d+|an?(?:\s+few)?)\s*(?:second|minute|hour|day|week|month|year|sec|min|hr|mo|yr|[smhdwy])s?\s+ago|(?:yesterday|today|أمس|اليوم)|\d{4}[-/.]\d{1,2}[-/.]\d{1,2}|\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4}|(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?\s+\d{1,2},?\s+\d{4}|\d{1,2}\s+(?:يناير|فبراير|مارس|أبريل|ابريل|مايو|يونيو|يوليو|أغسطس|اغسطس|سبتمبر|أكتوبر|اكتوبر|نوفمبر|ديسمبر|January|February|March|April|May|June|July|August|September|October|November|December)[,،]?\s*\d{4})/i
 /** All of them: some rows have the time twice, in long and in short. */
 const DATES = new RegExp(DATE.source, 'gi')
 
@@ -194,11 +208,11 @@ export function chapterNumber(text: string, url: URL, workUrl: URL): number | nu
   const named = new RegExp(`${CHAPTER_WORD.source}[^\\d]{0,8}(\\d+(?:[.,]\\d+)?)`, 'i').exec(words)
   if (named) return Number(named[1].replace(',', '.'))
   // What the address adds to the work's own: digits in the title ("solo-leveling-2") are not a chapter.
-  const own = decodeURIComponent(workUrl.pathname).replace(/\/$/, '')
-  let tail = decodeURIComponent(url.pathname + url.search).replace(/\/$/, '')
+  const own = decoded(workUrl.pathname).replace(/\/$/, '')
+  let tail = decoded(url.pathname + url.search).replace(/\/$/, '')
   if (tail.startsWith(own)) tail = tail.slice(own.length)
   const sane = (value: number): number | null => (Number.isFinite(value) && value < 5000 ? value : null)
-  const inUrl = /(?:chapter|chap|episode|ch|ep|الفصل|فصل)[-_/ ]*(\d+(?:[.-]\d{1,2})?)(?!\d)/i.exec(tail)
+  const inUrl = /(?:chapter|chap|episode|ch|ep|الفصل|فصل|بارت)[-_/ ]*(\d+(?:[.-]\d{1,2})?)(?!\d)/i.exec(tail)
   if (inUrl) return sane(Number(inUrl[1].replace('-', '.')))
   const last = /(?:^|[/=_-])(\d{1,4}(?:[.-]\d{1,2})?)$/.exec(tail)
   const leading = chapterNumberFromTitle(words.replace(/^[#\s]+/, ''))
@@ -231,8 +245,8 @@ export function findChapters(html: string, pageUrl: string, workUrl = pageUrl): 
     const text = toLatinDigits([textSeen(link), link.attrs.title ?? ''].find((value) => value.length > 0) ?? '').slice(0, ENOUGH)
     const number = chapterNumber(text, url, work)
     const inside = path.startsWith(`${workPath}/`)
-    const related = (slug.length > 3 && decodeURIComponent(path).includes(decodeURIComponent(slug))) || ids.some((id) => segmentsOf(url).some((segment) => segment === id || segment.startsWith(`${id}-`)))
-    const worded = CHAPTER_WORD.test(text) || CHAPTER_WORD.test(decodeURIComponent(path))
+    const related = (slug.length > 3 && decoded(path).includes(decoded(slug))) || ids.some((id) => segmentsOf(url).some((segment) => segment === id || segment.startsWith(`${id}-`)))
+    const worded = CHAPTER_WORD.test(text) || CHAPTER_WORD.test(decoded(path))
     if (number === null && !(inside && worded)) continue
     if (!inside && !worded) continue
     const rank = (inside ? 4 : 0) + (related ? 2 : 0) + (worded ? 1 : 0)
@@ -284,38 +298,42 @@ function longestList(links: ChapterLink[]): SourceChapter[] {
   return [...lists.values()].reduce((longest, list) => (list.length > longest.length ? list : longest), [])
 }
 
-/** "ch-item locked", "fas fa-lock"; not "fa-lock-open" and not "unlocked". */
-const LOCK = /(?:^|[\s_-])lock(?:ed)?(?=\s|$)/i
+/** "ch-item locked", "fas fa-lock", and what stands beside a price: "fas fa-coins", data-coin="50". Not "fa-lock-open" and not "unlocked". */
+const LOCK = /(?:^|[\s_-])(?:lock(?:ed)?|fa-coins?)(?=\s|$)/i
+export const isClosed = ({ attrs }: HtmlElement): boolean => LOCK.test(attrs.class ?? '') || Number(attrs['data-coin']) > 0
+
+/** Lists have chapters as well (cards.ts). */
+export { CHAPTER_WORD }
 
 /** The row of a chapter has a lock: its site sells it, or opens it later. */
 function isLocked(link: HtmlElement, linksBelow: Map<HtmlElement, number>): boolean {
-  const hasLock = (element: HtmlElement): boolean => LOCK.test(element.attrs.class ?? '')
   let row = link
   for (let depth = 0; row.parent && depth < 3 && (linksBelow.get(row.parent) ?? 0) <= 2; depth++) row = row.parent
-  return hasLock(row) || firstBelow(row, hasLock) !== null
+  return isClosed(row) || firstBelow(row, isClosed) !== null
 }
 
-/** What a person sees of a link: words for screen readers say a row's number once more. */
+/** What a person sees of a link: words for screen readers say a row's number once more, and who put a chapter up is no part of its name. */
 const textSeen = (link: HtmlElement): string =>
-  firstText(link, ENOUGH, (child) => /(?:^|\s)(?:sr-only|visually-hidden|screen-reader-text)(?=\s|$)/.test(child.attrs.class ?? '')) || firstText(link, ENOUGH)
+  firstText(link, ENOUGH, (child) => /(?:^|\s)(?:sr-only|visually-hidden|screen-reader-text)(?=\s|$)|(?:^|[\s_-])uploader(?=\s|$)/.test(child.attrs.class ?? '')) || firstText(link, ENOUGH)
 
 const BUTTON_WORDS = /^(?:(?:start|begin|continue|read)\b[\s\S]{0,24}|(?:ابدأ|اقرأ|إقرأ|قراءة|تابع|أكمل)[\s\S]{0,24}|(?:first|last|latest|newest|أول|آخر|اخر|أحدث)[\s\S]{0,16})$/i
 const LABELS = /(?:^|\s)(?:مجاني[ةه]?|مدفوع[ةه]?|جديد[ةه]?|free|new|hot|premium|locked|مشاهدة|views?|\d+(?:[.,]\d+)?[KMk]?\s*(?:views?|مشاهدة)|لم يُ?قرأ|unread)(?=\s|$)/gi
 
 /**
- * page of the work. Such chapters are named by their rows, and their addresses follow from those of the others.
+ * with the page of the work, or with a price. Such chapters are named by their rows, and their addresses follow from those of the others.
  */
 function withClosedRows(root: HtmlElement, chapters: SourceChapter[], linksBelow: Map<HtmlElement, number>, workTitle: string): SourceChapter[] {
-  const example = chapters.find(({ url, number }) => number !== null && url.replace(/\/$/, '').endsWith(`/${number}`))
-  if (!example) return chapters
+  const parts = chapters.flatMap(({ url, number }) => { const end = /(?<=[/-])(\d+)(\/?)$/.exec(url); return end && Number(end[1]) === number ? [{ before: url.slice(0, end.index), end: end[2] }] : [] })[0]
+  if (!parts) return chapters
   const closed = new Map<number, SourceChapter>()
-  for (const lock of findAll(root, (element) => LOCK.test(element.attrs.class ?? '')).slice(0, 500)) {
+  // A row that leads to its chapter says by itself whether it is locked.
+  for (const lock of findAll(root, isClosed).slice(0, 500).filter((element) => !closest(element, ({ tag, attrs }) => tag === 'a' && /^[^#]/.test(attrs.href ?? '')))) {
     let row: HtmlElement | null = lock
     for (let depth = 0; row && depth < 7 && (linksBelow.get(row) ?? 0) === 0; row = row.parent, depth++) {
       const text = toLatinDigits(firstText(row, ENOUGH)).slice(0, ENOUGH)
       const number = Number(new RegExp(`${CHAPTER_WORD.source}\\D{0,8}(\\d+(?:\\.\\d+)?)`, 'i').exec(text)?.[1] ?? Number.NaN)
       if (!Number.isFinite(number)) continue
-      const url = example.url.replace(new RegExp(`/${String(example.number).replace('.', '\\.')}(/?)$`), `/${number}$1`)
+      const url = `${parts.before}${parts.before.endsWith('-') ? String(number).replace('.', '-') : number}${parts.end}`
       closed.set(number, { url, title: chapterTitle(text, number, workTitle), number, dateText: DATE.exec(text)?.[0].trim() ?? null, locked: true })
       break
     }
@@ -461,6 +479,22 @@ export function beginsLate(chapters: SourceChapter[]): number | null {
 /** A whole word at the end of a class name: "related", "c-sidebar"; not "sidebar-hidden". */
 const ASIDE = /(?:^|\s)(?:[\w-]*[-_])?(?:sidebar|comments?|related|recommend\w*|suggest\w*)(?=\s|$)/i
 
+/** The head or the foot of a page, a menu or a side column. A whole page that says "is-sidebar" only has one. */
+const isAside = ({ tag, attrs }: HtmlElement): boolean =>
+  /^(?:header|footer|nav|aside)$/.test(tag) || (!/^(?:html|body|main)$/.test(tag) && ASIDE.test(`${attrs.class ?? ''} ${attrs.id ?? ''}`))
+
+/** Does an element stand in one of these? Each one of the page is looked at once. */
+function besideTest(): (element: HtmlElement | null) => boolean {
+  const known = new Map<HtmlElement, boolean>()
+  const isBeside = (element: HtmlElement | null): boolean => {
+    if (!element) return false
+    const said = known.get(element) ?? (isAside(element) || isBeside(element.parent))
+    known.set(element, said)
+    return said
+  }
+  return isBeside
+}
+
 export interface FoundPages {
   images: string[]
   /** What each image says about its size, in the same order. */
@@ -486,12 +520,7 @@ export function readPages(html: string, pageUrl: string): FoundPages {
   const groups = new Map<HtmlElement, string[]>()
   const marked: string[] = []
   const imagesBelow = countBelow(root, 'img')
-  const asides = new Map<HtmlElement, boolean>()
-  const isAside = (element: HtmlElement): boolean => {
-    const known = asides.get(element) ?? (/^(?:header|footer|nav|aside)$/.test(element.tag) || ASIDE.test(`${element.attrs.class ?? ''} ${element.attrs.id ?? ''}`))
-    asides.set(element, known)
-    return known
-  }
+  const isBeside = besideTest()
   const stated = new Map<string, ReturnType<typeof statedSize>>()
   const hidden = new Set<string>()
   const sized = (images: string[]): Pick<FoundPages, 'images' | 'sizes'> => ({ images, sizes: images.map((url) => stated.get(url) ?? null) })
@@ -508,7 +537,7 @@ export function readPages(html: string, pageUrl: string): FoundPages {
       const target = resolveUrl(link.attrs.href, pageUrl)
       if (target && !/\.(?:jpe?g|png|webp|avif)$/i.test(target.pathname) && target.pathname !== new URL(pageUrl).pathname) continue
     }
-    if (closest(image, isAside)) continue
+    if (isBeside(image)) continue
     const width = Number(image.attrs.width)
     if (width > 0 && width < 200) continue
     // Climb while each step only wraps this one image, then count by the shared parent.
@@ -525,8 +554,10 @@ export function readPages(html: string, pageUrl: string): FoundPages {
   const rows = holder ? holder.children.filter((child): child is HtmlElement => typeof child !== 'string' && child.tag !== 'img' && child.tag !== 'script') : []
   const kind = rows.find((row) => byTag(row, 'img').length > 0)
   const places = kind ? rows.filter((row) => row.tag === kind.tag && row.attrs.class === kind.attrs.class).length : 0
-  const scripted = scriptImages(root)
   // A page that fills itself in later shows a few images but lists all of them in its data.
+  const named = namedPages(byTag(root, 'script').map((script) => String(script.children[0] ?? '')), [...stated.keys()])
+  if (named && named.images.length > best.length) return { ...sized(named.images), ...(named.sizes ? { sizes: named.sizes } : {}), partial: false }
+  const scripted = scriptImages(root)
   const images = scripted.length > best.length && scripted.length >= 3 ? scripted : best
   return { ...sized(images), partial: places > images.length + 1 }
 }
@@ -643,7 +674,7 @@ export function findDetails(html: string, pageUrl: string): FoundDetails {
   const cover = resolveUrl(metaOf(root, 'og:image') ?? undefined, pageUrl)?.href ?? ownCover(root, pageUrl, title)
   const genres = ownGenres(root)
   const description = storyOf(root, title ?? '')
-  const near = /(?:status|الحالة|حالة)[\s:]{0,4}(?:العمل|القصة|المانجا)?[\s:]{0,4}([\p{L}]+)/iu.exec(firstText(root, 60_000).slice(0, 60_000))?.[1] ?? ''
+  const near = /(?:status|الحالة|حالة)[\s:]{0,4}(?:العمل|القصة|المانجا|الترجمة)?[\s:]{0,4}([\p{L}]+)/iu.exec(firstText(root, 60_000).slice(0, 60_000))?.[1] ?? ''
   const badges = badgesOf(root, title)
   const status: SourceMangaStatus = /ongoing|مستمر|publishing|releasing|جاري/i.test(near) ? 'ongoing' : /complet|مكتمل|finished|منتهي/i.test(near) ? 'completed' : stateIn(badges)
   const author = /(?:author|المؤلف|الكاتب)[\s:(s)]{0,5}/i.test(html)
@@ -673,6 +704,10 @@ export function leadsBack(html: string, pageUrl: string): boolean {
   const path = (url: URL): string => url.pathname.replace(/\/$/, '')
   return !!said && path(said) !== '' && path(new URL(pageUrl)).startsWith(`${path(said)}/`)
 }
+
+/** A chapter that is sold says so on its page: "This chapter is locked. Please purchase it to read the full content." */
+const SOLD = /\bchapter is (?:currently |now )?(?:locked|premium)\b|\b(?:purchase|buy|unlock) (?:it|this chapter) to read\b|الفصل (?:مقفل|مغلق|مدفوع)(?!\p{L})/iu
+export const saysLocked = (html: string): boolean => SOLD.test(firstText(parseHtml(html), 60_000))
 
 /** The security service of a site has turned the app away. The page has nearly the title of a human check, and nothing to prove. */
 export const isTurnedAway = (html: string): boolean => html.length < 60_000 && /<title>[^<]*Cloudflare|cf-error-details/i.test(html) && /you have been blocked/i.test(html)

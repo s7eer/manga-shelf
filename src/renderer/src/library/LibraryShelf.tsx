@@ -14,6 +14,7 @@ import { daysAgo, frontRow, hasCorner, nearness } from '../home/day-page'
 import { useLibrary } from '../state/library'
 import { sourceName, useSourceList } from '../state/sources'
 import { countShelves, isOn, kindThatExists, SHELF_NAMES, SORT_NAMES, SORTS, sortWorks } from './arrange-works'
+import { AwayWorks } from './AwayWorks'
 import { findWorks } from './find-works'
 import { KindTabs } from './KindTabs'
 import { useLibraryChoice, type LibraryChoice } from './library-choice'
@@ -50,7 +51,8 @@ function FindField({ choice, change, open, onClose }: PartProps & { open: boolea
           if (choice.query) change({ query: '' })
           else { event.currentTarget.blur(); onClose() }
         }}
-        onBlur={() => { if (!choice.query) onClose() }}
+        // Not for its own menu, which may be about to paste a name.
+        onBlur={({ relatedTarget }) => { if (!choice.query && !relatedTarget?.closest('[role="menu"]')) onClose() }}
       />
       {choice.query && <button type="button" className="field-clear" onClick={() => { change({ query: '' }); input.current?.focus() }}>Clear</button>}
     </div>
@@ -77,6 +79,7 @@ export function LibraryShelf({ onAdd, now, width }: { onAdd(): void; now: number
     () => library.series.filter(isShelved).map((series) => factsOf(series, library)),
     [library.series, library.progress, library.read] // eslint-disable-line react-hooks/exhaustive-deps
   )
+  const away = useMemo(() => works.filter((work) => missingSeries.has(work.series.id)).map((work) => work.series), [works, missingSeries])
   const many = works.length > A_HANDFUL
   const searching = many || finding || choice.query !== ''
 
@@ -118,7 +121,7 @@ export function LibraryShelf({ onAdd, now, width }: { onAdd(): void; now: number
   const front = inOrder ? frontRow(near, width) : 0
   const whole = front === shown.length && !many
   // The name of the row stands in the corner that the small covers leave free.
-  const corner = whole && !mixed && !searching && hasCorner([...near, 0.5], width * 0.96, Math.min(96, Math.max(30, window.innerWidth * 0.036)))
+  const corner = whole && !mixed && !searching && !away.length && hasCorner([...near, 0.5], width, Math.min(96, Math.max(30, window.innerWidth * 0.036)))
   const card = (work: (typeof covers)[number], size: number | null) => (
     <SeriesCard
       key={work.series.id} work={work} near={size} showKind={mixed} missing={missingSeries.has(work.series.id)} now={now}
@@ -160,6 +163,7 @@ export function LibraryShelf({ onAdd, now, width }: { onAdd(): void; now: number
           )}
         </div>
       )}
+      {away.length > 0 && <AwayWorks works={away} />}
       <div id="collection">
         {(front > 0 || whole) && <div className="tomes">{covers.slice(0, front).map((work, at) => card(work, near[at]))}{whole && add}</div>}
         {!whole && (front < shown.length || add) && <div className={`tomes is-rest${front ? '' : ' is-all'}`}>{covers.slice(front).map((work) => card(work, null))}{add}</div>}

@@ -4,7 +4,7 @@ import { createServer } from 'node:http'
 import { crc32, deflateSync } from 'node:zlib'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { launchApp, ROOT, shot, goHome } from './harness.mjs'
+import { chooseSite, goHome, launchApp, openSheet, openSiteWork, ROOT, shot, siteWork } from './harness.mjs'
 
 const ok = (value, label) => { console.log(`${value ? 'PASS' : 'FAIL'}  ${label}`); if (!value) process.exitCode = 1 }
 const USER_DATA = resolve(ROOT, '.tmp/both-userdata')
@@ -86,9 +86,9 @@ const env = { MANGA_SHELF_FAKE_SITE: `http://127.0.0.1:${server.address().port}`
 
 /* ---------- helpers ---------- */
 const words = async (page, selector) => ((await page.locator(selector).first().textContent({ timeout: 5000 }).catch(() => '')) ?? '').replace(/\s+/g, ' ').trim()
-const openSites = async (page) => { await goHome(page); await page.click('[data-testid=topbar-browse]'); await page.waitForSelector('[data-testid=add-site]') }
-const group = (page, name) => page.click(`.sites-languages button:has-text("${name}")`)
-const openWork = async (page, title) => { await page.click(`.work:has-text("${title}")`); await page.locator('.source-chapter-open').first().waitFor() }
+const openSites = async (page) => { await goHome(page); await page.click('[data-testid=topbar-browse]'); await page.waitForSelector('[data-testid=sites-plate]') }
+const group = (page, name) => page.click(`.pick button:has-text("${name}")`)
+const openWork = async (page, title) => { await openSiteWork(page, title); await page.locator('.source-chapter-open').first().waitFor() }
 const until = async (check, ms = 15_000) => { for (const end = Date.now() + ms; Date.now() < end;) { if (await check()) return true; await new Promise((done) => setTimeout(done, 100)) } return false }
 const inNovel = (page, text) => page.waitForFunction((wanted) => document.querySelector('#novel')?.textContent?.includes(wanted), text, { timeout: 15_000 }).then(() => true, () => false)
 /** The first paragraph under the top bar. */
@@ -100,13 +100,12 @@ const settled = (page) => page.waitForTimeout(900)
 let { app, page: window } = await launchApp({ userData: USER_DATA, fresh: true, env })
 await openSites(window)
 await chooseAzora(window)
-await until(async () => await window.locator('.work').count() === 8)
-const cards = async () => Object.fromEntries((await window.locator('.work').all()).length ? await Promise.all((await window.locator('.work').all()).map(async (card) => [(await card.locator('.work-name').textContent()).trim(), (await card.locator('.work-line').textContent().catch(() => '')).replace(/\s+/g, ' ').trim()])) : [])
+await until(async () => await window.locator('[data-testid=lean-work]').count() === 8)
+/** By their names: the number of the newest chapter, and what is said of it. */
+const cards = async () => Object.fromEntries(await window.locator('[data-testid=lean-work]').evaluateAll((all) => all.map((one) => [one.querySelector('strong').textContent, `${one.querySelector('.cut-number')?.textContent ?? ''} ${one.querySelector('small')?.textContent ?? ''}`.trim()])))
 const both = await cards()
-ok(/^Novel · الفصل 12 · 1 hour ago$/.test(both['Silver Road']) && /^Novel · الفصل 3 · /.test(both['Winter Guard']), `a novel is called one, and its chapter by its number: ${both['Silver Road']} / ${both['Winter Guard']}`)
-ok(!/Novel/.test(both['Paper Kites']) && /الفصل 8 · 2 hours ago/.test(both['Paper Kites']), `a comic beside it reads as always: ${both['Paper Kites']}`)
-await window.locator('#works-title').scrollIntoViewIfNeeded()
-await window.evaluate(() => document.querySelector('#works-title').scrollIntoView())
+ok(/^12 Novel, 1 h$/.test(both['Silver Road']) && /^3 Novel, /.test(both['Winter Guard']), `a novel is called one, and its chapter by its number: ${both['Silver Road']} / ${both['Winter Guard']}`)
+ok(both['Paper Kites'] === '7 1 day', `a comic beside it has its number and its time, those of the newest chapter that is not locked: ${both['Paper Kites']}`)
 await window.waitForTimeout(500)
 await shot(window, 'both-1-list')
 
@@ -114,20 +113,22 @@ await shot(window, 'both-1-list')
 await window.evaluate(() => window.scrollTo(0, 0))
 seen.length = 0
 await group(window, 'Novels')
-await until(async () => await window.locator('.work').count() === 4)
-const tabs = (await window.locator('[data-testid=source-tab]').allTextContents()).map((text) => text.trim())
+await until(async () => await window.locator('[data-testid=lean-work]').count() === 4)
 ok(!Object.values(await cards()).some((line) => /Novel/.test(line)), 'where every work is a novel it is not said of each')
 ok(seen.some((entry) => /seriesType=NOVEL/.test(entry)), 'the site itself is asked for them, so its pages are full')
 await shot(window, 'both-2-novels')
-await window.click('[data-testid=one-site]')
+await window.click('[data-testid=sites-reset]')
+await openSheet(window)
+const novels = await window.locator('.slice.is-on [data-testid=site-slice]').evaluateAll((all) => all.map((one) => one.querySelector('strong').textContent))
+await window.keyboard.press('Escape')
 await window.fill('#site-search', 'li')
-await window.keyboard.press('Enter')
-await until(async () => await window.locator('.work').count() === 1)
+await window.press('#site-search', 'Enter')
+await until(async () => Object.keys(await cards()).join() === 'The Last Lighthouse')
 ok(Object.keys(await cards()).join() === 'The Last Lighthouse', `a search there finds novels: ${Object.keys(await cards())}`)
 await window.click('.field-clear')
-await group(window, 'Arabic')
-await until(async () => await window.locator('.work').count() === 8)
-await window.click('[data-testid=all-sites]')
+await group(window, 'Everything')
+await until(async () => await window.locator('[data-testid=lean-work]').count() === 8)
+ok(Object.keys(await cards()).length === 8, 'under "Everything" it has all its works again')
 
 /* ---------- 3. a novel, from its page into its reader ---------- */
 await openWork(window, 'Silver Road')
@@ -218,8 +219,11 @@ await window.keyboard.press('n')
 await window.waitForTimeout(500)
 ok(/Chapter 7/.test(await words(window, '#source-reader')) && /The next chapter is locked on its site/.test(await window.locator('body').textContent()), 'nobody is led into it: after the last chapter that can be read the reader says why there is no next one')
 await openSites(window)
-const kinds = (await window.locator('[data-testid=site-reading] [data-testid=kind-tabs] button').allTextContents()).map((text) => text.trim())
-ok(kinds.join(' | ') === 'All 2 | Manhwa 1 | Novels 1', `what is being read on sites is sorted by kind: ${kinds.join(' | ')}`)
+const reading = async (kind) => { await group(window, kind); await window.waitForTimeout(500); return (await window.locator('[data-testid=since-row] .lean:has(.is-here) strong').allTextContents()).join(' | ') }
+await window.locator('[data-testid=since-row] .lean:has(.is-here)').first().waitFor({ timeout: 8000 }).catch(() => {})
+const [every, comics, texts] = [await reading('Everything'), await reading('Manhwa'), await reading('Novels')]
+ok(every.split(' | ').length === 2 && comics && texts && comics !== texts && !comics.includes(' | ') && !texts.includes(' | '), `what is being read on sites goes with the kind: ${every}; ${comics}; ${texts}`)
+await group(window, 'Everything')
 await settled(window)
 await app.close()
 
@@ -235,8 +239,9 @@ workOf('letters-north').chapters = 10
 ;({ app, page: window } = await launchApp({ userData: USER_DATA, env }))
 await window.waitForSelector('[data-testid=news-badge]', { timeout: 30_000 }).catch(() => {})
 await openSites(window)
-ok(/Letters From The North.*الفصل 10.*1 new/.test(await words(window, '[data-testid=news-row]')), `a new chapter is found: ${await words(window, '[data-testid=news-row]')}`)
-await window.click('[data-testid=news-row]')
+const first = window.locator('[data-testid=since-row] [data-testid=lean-work]').first(), told = await first.getAttribute('aria-label')
+ok(/^Letters From The North, chapter 10, 1 new/.test(told), `a new chapter is found: ${told}`)
+await first.locator('.lean-no').click()
 ok(await inNovel(window, 'السطر 1 من الفصل 10'), 'and opens in the reader for novels')
 await settled(window)
 await app.close()
@@ -292,11 +297,12 @@ await until(async () => await window.locator('.dl-job.status-done').count() === 
 ok(await window.locator('.dl-job.status-done').count() === 1, `a download that had failed for want of pages is saved when it is tried again: ${await words(window, '.dl-job')}`)
 await window.keyboard.press('Escape')
 await openSites(window)
+await window.click('[data-testid=yours-menu]')
 await window.click('[data-testid=check-now]')
-await window.waitForFunction(() => /Looked just now/.test(document.querySelector('[data-testid=news-status]')?.textContent ?? ''), null, { timeout: 10_000 }).catch(() => {})
+await until(async () => libraryIn(OLD_DATA).followed[0].kind === 'novel', 10_000)
 await settled(window)
 ok(libraryIn(OLD_DATA).followed[0].kind === 'novel', 'a work that was followed as a comic is known as a novel after the next look at it')
-await window.click('[data-testid=news-row]:has-text("Winter Guard")')
+await siteWork(window, 'Winter Guard').locator('.lean-no').click()
 ok(await inNovel(window, 'السطر 1 من الفصل 3') && await window.locator('#source-reader').count() === 0, 'a row of news from before opens the novel too')
 await goHome(window)
 await window.click('.series-card:has-text("Silver Road")')

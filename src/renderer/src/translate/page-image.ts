@@ -28,7 +28,7 @@ export interface OpenPage {
 
 async function picture(reader: PageReader, page: number): Promise<{ image: ImageBitmap | HTMLCanvasElement; close(): void }> {
   if (!reader.webImages && !isImageSource(reader.sourceUrl)) {
-    return { image: await pageRenderer.render(reader.sourceUrl, page, PDF_WIDTH, { priority: 5 }), close: () => {} }
+    return { image: await pageRenderer.render(reader.sourceUrl, page, { width: PDF_WIDTH }, { priority: 5 }), close: () => {} }
   }
   const url = reader.webImages ? webImageSrc(reader.webImages[page - 1]) : (await imagePages(reader.sourceUrl))[page - 1]?.url
   if (!url) throw new Error(`Page ${page} does not exist.`)

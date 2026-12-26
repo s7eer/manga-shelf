@@ -1,5 +1,8 @@
 import type { ChapterKind, ImagePage, PageList } from '../../../shared/types'
 import { documentPool } from './documents'
+import { isHalved, rowsOf, type Dots, type PagePiece } from './dots'
+import { pageCanvas } from './page-canvas'
+import { openPicture, readFile, setUnfinished } from './pictures'
 
 export { chapterSourceUrl } from '../../../shared/source-url'
 
@@ -21,8 +24,8 @@ export interface PageSize {
 export const MAX_PIXELS = 150_000_000
 /** Image sources whose page list stays cached (current + next chapter, plus thumbnails). */
 const IMAGE_SOURCES = 4
-/** Used for a page whose size cannot be read at all. */
-const FALLBACK_SIZE: PageSize = { width: 1000, height: 1500 }
+/** Used for a page whose size cannot be read at all: it is shown as a "could not show" sheet. */
+export const FALLBACK_SIZE: PageSize = { width: 1000, height: 1500 }
 
 export function sourceKindOf(url: string): Exclude<ChapterKind, 'text'> {
   if (url.startsWith('manga://zip/')) return 'zip'
@@ -141,91 +144,96 @@ export async function pageBlob(address: string, words = NOT_LOADED): Promise<Blo
   return picture
 }
 
-/** The same, opened to be drawn. */
+/** The same, opened to be drawn. One whose file ends too soon is opened as far as it goes. */
 export async function pageBitmap(address: string, words = NOT_LOADED): Promise<ImageBitmap> {
   const picture = await pageBlob(address, words)
-  return createImageBitmap(picture).catch(() => { throw new Error(words) })
+  return openPicture(picture).then(({ bitmap }) => bitmap, () => { throw new Error(words) })
 }
 
-/** Size of one page of an image source: from its header, or by decoding it when that failed. */
-export async function imagePageSize(url: string, page: number, pages?: ImagePage[]): Promise<PageSize> {
+/** Size of one page of an image source: from its header, or by decoding it when that failed. Null while it cannot be read at all. */
+export async function imagePageSize(url: string, page: number, pages?: ImagePage[]): Promise<PageSize | null> {
   const list = pages ?? (await imagePages(url))
   const info = list[page - 1]
   if (!info) throw new Error(`Page ${page} does not exist`)
   if (info.width && info.height) return { width: info.width, height: info.height }
   const known = measured.get(info.url)
   if (known) return known
-  let size = FALLBACK_SIZE
-  try {
-    const bitmap = await pageBitmap(info.url)
-    size = { width: bitmap.width, height: bitmap.height }
-    bitmap.close()
-  } catch { /* unreadable page: shown as a "could not show" sheet in the fallback size */ }
+  const bitmap = await pageBitmap(info.url).catch(() => null)
+  if (!bitmap) return null
+  const size = { width: bitmap.width, height: bitmap.height }
+  bitmap.close()
   measured.set(info.url, size)
   return size
 }
 
-function newPageCanvas(width: number, height: number): { canvas: HTMLCanvasElement; context: CanvasRenderingContext2D } {
-  const canvas = document.createElement('canvas')
-  canvas.width = Math.max(1, Math.round(width))
-  canvas.height = Math.max(1, Math.round(height))
-  canvas.className = 'page-canvas'
-  canvas.setAttribute('aria-hidden', 'true')
-  // A CPU-backed context keeps big scans out of GPU memory (same as PDF pages).
-  const context = canvas.getContext('2d', { alpha: false, willReadFrequently: true })!
-  context.fillStyle = '#ffffff'
-  context.fillRect(0, 0, canvas.width, canvas.height)
-  return { canvas, context }
-}
+/** Said under it. The second one is about a file that may still be on its way, or a drive that is asleep. */
+const TOO_LARGE = 'It is too large.'
+const LATER = 'It appears here once its file can be read.'
 
 /** A plain sheet that says the page could not be shown, so one bad image never stops the chapter. */
-function unreadablePage(size: PageSize, pixelWidth: number, maxEdge: number): HTMLCanvasElement {
+function unreadablePage(size: PageSize, pixelWidth: number, maxEdge: number, why: string): HTMLCanvasElement {
   const scale = Math.min(1, pixelWidth / size.width, maxEdge / Math.max(size.width, size.height))
-  const { canvas, context } = newPageCanvas(size.width * scale, size.height * scale)
+  const { canvas, context } = pageCanvas(size.width * scale, size.height * scale)
+  const { width, height } = canvas
   context.fillStyle = '#ece8e1'
-  context.fillRect(0, 0, canvas.width, canvas.height)
+  context.fillRect(0, 0, width, height)
   context.fillStyle = '#6b625a'
   context.textAlign = 'center'
   context.textBaseline = 'middle'
-  context.font = `${Math.max(12, Math.round(canvas.width / 22))}px sans-serif`
-  context.fillText('This page could not be shown', canvas.width / 2, canvas.height / 2)
+  const large = Math.max(12, Math.round(width / 22))
+  const small = Math.max(10, Math.round(large * 0.68))
+  context.font = `${large}px sans-serif`
+  context.fillText('This page could not be shown', width / 2, height / 2)
+  context.font = `${small}px sans-serif`
+  context.fillText(why, width / 2, height / 2 + large + small)
   canvas.dataset.unreadable = 'true'
   return canvas
 }
 
 /**
- * Draw an image page at `pixelWidth` (never upscaled, long edge capped at `maxEdge`).
- * The image is decoded straight to the target size with createImageBitmap's resize.
- * With `placeholderOnError` an unreadable page becomes a "could not be shown" sheet.
+ * Draw an image page to fill `dots`, or a piece of a long one. It is never made larger than it is, and its long edge is at
+ * most `maxEdge`. The image is decoded straight to the size it is drawn from (dots.ts).
+ * With `placeholderOnError` an unreadable page becomes a "could not be shown" sheet. Such a sheet, and a page whose file
+ * ends too soon, know their file (`unfinishedFile`): it may only be on its way.
  */
 export async function renderImagePage(
   url: string,
   page: number,
-  pixelWidth: number,
-  options: { maxEdge: number; placeholderOnError: boolean; pages?: ImagePage[] }
+  dots: Dots,
+  options: { maxEdge: number; placeholderOnError: boolean; pages?: ImagePage[]; piece?: PagePiece }
 ): Promise<HTMLCanvasElement> {
   const pages = options.pages ?? (await imagePages(url))
   const info = pages[page - 1]
   if (!info) throw new Error(`Page ${page} does not exist`)
+  const { index, of } = options.piece ?? { index: 0, of: 1 }
   let size: PageSize | null = info.width && info.height ? { width: info.width, height: info.height } : measured.get(info.url) ?? null
+  let read: Awaited<ReturnType<typeof readFile>> | null = null
   try {
     if (size && size.width * size.height > MAX_PIXELS) throw new Error('This page is too large to show.')
-    const blob = await pageBlob(info.url)
-    let source: ImageBitmap | null = null
+    read = await readFile(info.url)
+    const { file } = read
+    if (!file) throw new Error(NOT_LOADED)
+    // No header size, or only a piece is wanted: opened once in its own size, then scaled while drawing.
+    let opened = size && of === 1 ? null : await openPicture(file)
     if (!size) {
-      // No header size: decode once at full size, then scale while drawing.
-      source = await createImageBitmap(blob)
-      size = { width: source.width, height: source.height }
+      size = { width: opened!.bitmap.width, height: opened!.bitmap.height }
       measured.set(info.url, size)
     }
-    const scale = Math.min(1, pixelWidth / size.width, options.maxEdge / Math.max(size.width, size.height))
+    const fits = dots.width / size.width
+    const scale = Math.min(1, fits, options.maxEdge / Math.max(size.width, size.height / of))
     const width = Math.max(1, Math.round(size.width * scale))
-    const height = Math.max(1, Math.round(size.height * scale))
-    const bitmap = source ?? (await createImageBitmap(blob, { resizeWidth: width, resizeHeight: height, resizeQuality: 'high' }))
+    const whole = (scale === fits && dots.height) || Math.max(1, Math.round(size.height * scale))
+    const [from, to] = rowsOf(whole, { index, of })
+    const height = Math.max(1, to - from)
+    const larger = size.height / whole
+    const times = isHalved(larger) ? 2 : 1
+    opened ??= await openPicture(file, { resizeWidth: width * times, resizeHeight: height * times, resizeQuality: larger > 4 ? 'high' : 'low' })
+    const { bitmap, whole: isWhole } = opened
     try {
-      const { canvas, context } = newPageCanvas(width, height)
-      context.imageSmoothingQuality = 'high'
-      context.drawImage(bitmap, 0, 0, width, height)
+      const { canvas, context } = pageCanvas(width, height)
+      context.imageSmoothingQuality = bitmap.width > width * 2 ? 'high' : 'low'
+      context.drawImage(bitmap, 0, bitmap.height * from / whole, bitmap.width, bitmap.height * height / whole, 0, 0, width, height)
+      if (!isWhole) setUnfinished(canvas, read)
       return canvas
     } finally {
       bitmap.close()
@@ -233,6 +241,8 @@ export async function renderImagePage(
   } catch (error) {
     if (!options.placeholderOnError) throw error
     console.warn('Image page could not be drawn', info.url, error)
-    return unreadablePage(size ?? FALLBACK_SIZE, pixelWidth, options.maxEdge)
+    const sheet = unreadablePage(size ?? FALLBACK_SIZE, dots.width, options.maxEdge, read ? LATER : TOO_LARGE)
+    if (read) setUnfinished(sheet, read)
+    return sheet
   }
 }

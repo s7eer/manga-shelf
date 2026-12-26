@@ -228,7 +228,7 @@ export class DownloadWatcher {
     }, () => {
       state.watcher = null
       this.schedule(state, 0)
-    })
+    }, { onBack: () => this.schedule(state, 0) })
   }
 
   private schedule(state: FolderState, delay = this.debounceMs): void {

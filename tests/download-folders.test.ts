@@ -11,6 +11,7 @@ import {
 import {
   matchDownloadSeries,
   normalizeAliases,
+  typedAliases,
   normalizeDownloadFolders,
   REMOVED_WORK,
   removedNow,
@@ -231,6 +232,13 @@ describe('download settings records', () => {
   it('drops empty and duplicate aliases', () => {
     expect(normalizeAliases([' Tokyo Ghoul re ', '', 'tokyo ghoul re', 'TG:re', 42])).toEqual(['Tokyo Ghoul re', 'TG:re'])
     expect(normalizeAliases('Tokyo Ghoul')).toEqual([])
+  })
+  it('reads other names from one field, and a name with a comma in it stays one', () => {
+    const before = ['No Game, No Life', 'NGNL']
+    expect(typedAliases('No Game, No Life, NGNL', before)).toEqual(before)
+    expect(typedAliases('NGNL,No Game,  No Life , نو غيم', before)).toEqual(['NGNL', 'No Game, No Life', 'نو غيم'])
+    expect(typedAliases('NGNL', before)).toEqual(['NGNL'])
+    expect(typedAliases('One, Two, ', undefined)).toEqual(['One', 'Two'])
   })
 })
 

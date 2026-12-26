@@ -249,6 +249,16 @@ describe('choices for a work both know', () => {
     expect(now).toMatchObject({ view: { mode: 'vertical' }, workKind: { kind: 'manhwa', from: 'you' } })
   })
 
+  it('a second folder is one of the work here as well when it is on this PC', () => {
+    const theirs = work('a', { folders: ['D:\\More\\a', 'Q:\\Gone\\a'], chapters: [...upTo(5), chapter(6, { absolutePath: 'D:\\More\\a\\ch6.cbz' }), chapter(7, { absolutePath: 'Q:\\Gone\\a\\ch7.cbz' })] })
+    const with2 = (own: Partial<Series>): string[] | undefined => joinLibraries(library([work('a', own)]), library([theirs]), { gone: new Set(['Q:\\Gone\\a\\ch7.cbz']), now: NOW }).library.series[0].folders
+    expect(with2({})).toEqual(['D:\\More\\a'])
+    expect(with2({ folders: ['E:\\Third'] })).toEqual(['E:\\Third', 'D:\\More\\a'])
+    expect(with2({ folders: ['d:\\more\\A'] })).toEqual(['d:\\more\\A'])
+    // Its own folder is looked at anyway.
+    expect(with2({ rootPath: 'D:\\More' })).toBeUndefined()
+  })
+
   it('a split typed here is not replaced by another typed one', () => {
     const own = library([work('a', { volumeMap: [5], volumeMapSource: 'manual' })])
     expect(join(own, library([work('a', chosen)])).library.series[0].volumeMap).toEqual([5])

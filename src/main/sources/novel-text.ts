@@ -8,6 +8,8 @@
  */
 import { imageSize } from '../../shared/image-size'
 import { directionOf, isPictureInText, NOVEL_LIMITS, type NovelBlock, type NovelMark, type NovelText } from '../../shared/novel'
+import { LONGEST_NAME, withoutFalseHeadings } from '../novel/headings'
+import { withoutWalls } from '../novel/walls'
 import { PICTURE_TYPES, pictureKind } from '../picture-kind'
 import { decodeHtmlEntities, isRealImageUrl } from './base'
 import { byTag, findAll, parseHtml, textOf, type HtmlElement } from './html-tree'
@@ -93,6 +95,7 @@ const NOT_TEXT = new Set(['script', 'style', 'noscript', 'template', 'iframe', '
 const AROUND = /(?:^|[\s_-])(?:ads?|advert\w*|adsbygoogle|sponsor\w*|share|sharing|social|related|comments?|donat\w*|rating|toolbar|breadcrumbs?|code-block)(?=$|[\s_-])/i
 const STARTS_LINE = new Set(['p', 'div', 'section', 'article', 'main', 'header', 'figure', 'figcaption', 'center', 'ul', 'ol', 'li', 'dl', 'dt', 'dd', 'table', 'tbody', 'thead', 'tr', 'td', 'th', 'pre', 'details', 'summary', 'address'])
 const HEADING = /^h[1-6]$/
+const NAME_LINES = 3
 /** "***", "———", "•••", "◇◇◇", "* * *": a pause between scenes. */
 const PAUSE = /^[\s*＊=\-–—―_~～•·●○◆◇◈■□★☆✦✧❖⁂#+.…]{3,}$/u
 /** "─────", "ـــــ", "✧ ── ❈ ── ✧": the same, drawn with lines and small flowers. Never notes of music, nor signs between quotes or brackets. */
@@ -183,7 +186,17 @@ export function blocksOf(root: HtmlElement, { url, names = { classes: new Set(),
         if (picture) { flush(); blocks.push(picture) }
         continue
       }
-      if (HEADING.test(tag)) { flush(); visit(child, styles); flush(true); continue }
+      if (HEADING.test(tag)) {
+        flush()
+        const from = blocks.length
+        visit(child, styles)
+        flush(true)
+        // Several lines in one: a name in two lines, or a piece of the story that was only made large.
+        const lines = blocks.splice(from)
+        const isName = lines.length <= NAME_LINES && lettersIn(lines) <= LONGEST_NAME
+        blocks.push(...lines.map((block): NovelBlock => (lines.length > 1 && (block.k === 'p' || block.k === 'h') ? { ...block, k: isName ? 'h' : 'p' } : block)))
+        continue
+      }
       if (tag === 'blockquote') { flush(); quote++; visit(child, styles); flush(); quote--; continue }
       const style = tag === 'b' || tag === 'strong' ? 'b' : tag === 'i' || tag === 'em' || tag === 'cite' ? 'i' : null
       if (STARTS_LINE.has(tag)) flush()
@@ -252,7 +265,7 @@ export function chapterText(html: string, holder: HtmlElement, title: string, op
   // Rules that would hide nearly all of a chapter are about something else (a page that fades in).
   const all = blocksOf(holder, { ...options, names: undefined })
   if (lettersIn(blocks) < lettersIn(all) / 5) blocks = all
-  blocks = withoutNotices(blocks)
+  blocks = withoutWalls(withoutFalseHeadings(withoutNotices(blocks)))
   // The title printed once more above the text.
   const same = (text: string): string => text.replace(/[^\p{L}\p{N}]+/gu, '').toLowerCase()
   const first = blocks[0]

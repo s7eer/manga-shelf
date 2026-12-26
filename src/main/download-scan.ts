@@ -35,12 +35,12 @@ const PAPER = /(?<!\p{L})(?:home ?works?|hw|assignments?|lectures?|lec|slides?|s
 /** The number of a course: "EE330", "MATH 204". */
 const COURSE = /^\p{Lu}{2,4}[\s-]?\d{3}(?!\d)/u
 const CHAPTER_OF_A_TEXTBOOK = /(?:chapter|ch|فصل)[\s.]*\d+\s+(?:solutions?|slides?|summary|notes|exercises|problems|answers|review|حلول|ملخص|تمارين)(?!\p{L})/iu
-const isPaper = (title: string): boolean => PAPER.test(title) || COURSE.test(title)
+export const isPaper = (title: string): boolean => PAPER.test(title) || COURSE.test(title)
 /** What can only be a comic: pictures in folders, and archives made for them. A PDF or ZIP can be anything. */
 const isComicForSure = ({ name, kind }: ChapterEntry): boolean => kind === 'images' || COMIC_ARCHIVE.test(name)
 
 /** The name alone shows a chapter: "Chapter 3", "#12", "S2E5", "012", "Series - 012", "Vol. 3", "Oneshot". */
-function namesChapter(name: string, kind: ChapterKind): boolean {
+export function namesChapter(name: string, kind: ChapterKind): boolean {
   if (COMIC_ARCHIVE.test(name)) return true
   const read = readChapterName(name)
   if (read.said || isWholeVolume(read)) return true

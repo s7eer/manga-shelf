@@ -5,14 +5,15 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { holdsOthers } from '../src/main/folder-round'
 import { blocksOf } from '../src/main/novel/blocks'
 import { bookCover, bookPicture, readBookChapter, scanBooks } from '../src/main/novel/files'
-import { openTxt, readTxtChapter } from '../src/main/novel/txt'
+import { openTxt, readTxtChapter, txtChapter } from '../src/main/novel/txt'
 import { decodeEntities, tokensOf } from '../src/main/novel/xhtml'
 import { listPages } from '../src/main/pages'
 import { scanFolder } from '../src/main/scanner'
-import { splitNovelFile, type NovelBlock, type NovelText } from '../src/shared/novel'
+import { keepChapterKeys } from '../src/shared/chapter-list'
+import { NOVEL_LIMITS, splitNovelFile, type NovelBlock, type NovelText } from '../src/shared/novel'
 import type { ScannedChapter } from '../src/shared/types'
 import { makePng, makeZip } from './fixtures'
-import { epubFiles, story, storyArabic, windows1256, type BookOptions } from './fixtures/books'
+import { encodedAs, epubFiles, story, storyArabic, windows1256, type BookOptions } from './fixtures/books'
 
 let dir: string
 let count = 0
@@ -209,6 +210,31 @@ describe('TXT', () => {
     expect(openTxt(Buffer.from('Caf\xe9 au lait, na\xefve and \x93quoted\x94. '.repeat(20), 'latin1')).text.slice(0, 41)).toBe('Café au lait, naïve and “quoted”. Café au')
   })
 
+  it('reads the old alphabets of other languages', () => {
+    const books: [encodings: string[], heading: (n: number) => string, lines: string][] = [
+      [['shift_jis', 'euc-jp'], (n) => `第${n}章　灯台の夜`, '灯台の明かりが消えた夜、港には誰もいなかった。\n「まだ帰らないのか」と老人は言った。\n少年は答えずに、ただ暗い海を見ていた。波の音だけが、いつまでも続いていた。'],
+      [['gbk', 'gb18030'], (n) => `第${n}章 灯塔之夜`, '灯塔熄灭的那天夜里，港口空无一人。\n“你还不回去吗？”老人问道。\n少年没有回答，只是望着漆黑的大海。他知道今晚不会有船来了。'],
+      [['big5'], (n) => `第${n}章 燈塔之夜`, '燈塔熄滅的那天夜裡，港口空無一人。\n「你還不回去嗎？」老人問道。\n少年沒有回答，只是望著漆黑的大海。他知道今晚不會有船來了。'],
+      [['euc-kr'], (n) => `제${n}화 등대의 밤`, '등대의 불이 꺼진 밤, 항구에는 아무도 없었다.\n"아직 안 돌아가나?" 노인이 말했다.\n소년은 대답하지 않고 그저 어두운 바다를 바라보았다.'],
+      [['windows-1251', 'koi8-r', 'iso-8859-5', 'ibm866'], (n) => `Глава ${n}. Ночь маяка`, 'Маяк погас, и в гавани никого не осталось.\n- Ты ещё не идёшь домой? - спросил старик.\nМальчик не ответил, он смотрел на тёмное море.'],
+      [['windows-1256', 'iso-8859-6'], (n) => `الفصل ${n}: ليلة المنارة`, 'انطفأت المنارة قبل منتصف الليل، ولم يصعد أحد ليشعلها.\nسأله العجوز: ألن تعود إلى البيت؟\nلم يجب الفتى، كان ينظر إلى البحر المظلم.'],
+      [['windows-1252'], (n) => `Chapter ${n}: The Café`, `The lamp had gone out before midnight, and nobody had climbed the stairs to light it again.\n${'There was no one else in the harbour that night, and no ship came in. '.repeat(20)}\n“Don’t go,” said the old man.`],
+      [['windows-1252'], (n) => `Chapter ${n}: La nuit du phare`, 'Le phare s’était éteint avant minuit, et personne n’était monté le rallumer.\n« Tu ne rentres pas ? » demanda le vieil homme.\nLe garçon ne répondit pas ; il regardait la mer déjà très noire.']
+    ]
+    for (const [encodings, heading, lines] of books) {
+      const text = [1, 2, 3, 4].map((n) => `${heading(n)}\n\n${`${lines}\n`.repeat(6)}\n`).join('')
+      for (const encoding of encodings) {
+        const opened = openTxt(encodedAs(encoding, text))
+        expect([encoding, opened.text.slice(0, 120)]).toEqual([encoding, text.slice(0, 120)])
+        expect([encoding, opened.chapters.map((chapter) => chapter.title)]).toEqual([encoding, [1, 2, 3, 4].map((n) => heading(n).replace(/\s+/g, ' '))])
+      }
+    }
+    // Damaged in a few places: all its other letters are right.
+    const damaged = Buffer.from('الفصل الأول\n\nكان البحر هادئا تلك الليلة. '.repeat(40))
+    for (let at = 50; at < damaged.length; at += 180) damaged[at] = 0x20
+    expect(openTxt(damaged).text).toMatch(/هادئا تلك الليلة/)
+  })
+
   it('finds chapters by their headings, in several languages', () => {
     for (const headings of [
       ['Chapter 1', 'Chapter 2: The Ship', 'CHAPTER 3 - The Bay'], ['Prologue', 'Chapter One', 'Chapter Twenty-One', 'Epilogue'], ['=== Part I ===', '=== Part II ==='],
@@ -219,6 +245,97 @@ describe('TXT', () => {
     ]) {
       expect(openTxt(Buffer.from(book(headings))).chapters.map((chapter) => chapter.title)).toEqual(headings.map((heading) => heading.replace(/=/g, '').trim()))
     }
+  })
+
+  it('knows a heading however somebody has written it', () => {
+    const words = ['الأول', 'الثاني', 'الثالث', 'الرابع', 'الخامس', 'السادس']
+    const styles: [name: string, of: (n: number) => string, shown: (n: number) => string][] = [
+      ['a word of the Gulf', (n) => `البارت ${words[n - 1]}`, (n) => `البارت ${words[n - 1]}`], ['with digits', (n) => `بارت ${n}`, (n) => `بارت ${n}`], ['in brackets', (n) => `البارت (${n})`, (n) => `البارت (${n})`], ['stretched', (n) => `بـــارت #${n}`, (n) => `بارت #${n}`],
+      ['round brackets', (n) => `(الفصل ${words[n - 1]})`, (n) => `الفصل ${words[n - 1]}`], ['quotes', (n) => `«الفصل ${words[n - 1]}»`, (n) => `الفصل ${words[n - 1]}`], ['flowers', (n) => `🌸 الفصل ${n} 🌸`, (n) => `الفصل ${n}`], ['stars', (n) => `✦✧ الفصل ${words[n - 1]}: ليلة ✧✦`, (n) => `الفصل ${words[n - 1]}: ليلة`],
+      ['a long letter', (n) => `الفصـــل ${words[n - 1]}`, (n) => `الفصل ${words[n - 1]}`], ['vowel signs', (n) => `الفَصْلُ ${words[n - 1]}`, (n) => `الفَصْلُ ${words[n - 1]}`], ['lines', (n) => `──── الفصل ${n} ────`, (n) => `الفصل ${n}`], ['شابتر', (n) => `شابتر ${n} - النهاية`, (n) => `شابتر ${n} - النهاية`],
+      ['English with stars', (n) => `★ Chapter ${n}: Home ★`, (n) => `Chapter ${n}: Home`], ['Korean', (n) => `${n}화`, (n) => `${n}화`], ['Russian', (n) => `ГЛАВА ${n}`, (n) => `ГЛАВА ${n}`], ['Spanish', (n) => `Capítulo ${n}: La lámpara`, (n) => `Capítulo ${n}: La lámpara`], ['Indonesian', (n) => `Bab ${n}`, (n) => `Bab ${n}`], ['Japanese', (n) => `《第${n}章 夜》`, (n) => `第${n}章 夜`],
+      ['wide digits', (n) => `第${String.fromCharCode(0xff10 + n)}話　夜`, (n) => `第${String.fromCharCode(0xff10 + n)}話 夜`], ['a number and its word', (n) => `${n}話「夜」`, (n) => `${n}話「夜」`], ['volume and chapter in Chinese', (n) => `第一卷 风起 第${n}章 夜`, (n) => `第一卷 风起 第${n}章 夜`],
+      ['and in Arabic', (n) => `المجلد 1 الفصل ${n}: ليلة طويلة بلا قمر ولا ريح`, (n) => `المجلد 1 الفصل ${n}: ليلة طويلة بلا قمر ولا ريح`], ['short words', (n) => `Vol 1 Chapter ${n}: Night`, (n) => `Vol 1 Chapter ${n}: Night`], ['shorter ones', (n) => `EP ${n} - Home`, (n) => `EP ${n} - Home`]
+    ]
+    for (const [name, of, shown] of styles) {
+      const { chapters } = openTxt(Buffer.from(book([1, 2, 3, 4, 5, 6].map(of), true)))
+      expect([name, chapters.map((chapter) => chapter.title)]).toEqual([name, [1, 2, 3, 4, 5, 6].map(shown)])
+    }
+    const last = openTxt(Buffer.from(book(['البارت الأول', 'البارت الثاني', 'البارت الأخير', 'فصل إضافي'], true)))
+    expect(last.chapters).toHaveLength(4)
+  })
+
+  it('and never a line of the story that only sounds like one', () => {
+    const lines = ['«الفصل الأول انتهى أخيرًا»', 'بارتياح شديد نظر إلى الباب', '“Chapter 3 was good,”', '«البارت الثاني من القصة كان أجمل»', '- Part of me wanted to go.', 'الجزء الأكبر من الناس نام', 'فصلت بينهما خطوة واحدة', '“Part one is done.”', '(الجزء الأصعب لم يأت بعد)', 'Глава семьи молчал', '«الباب الأول على اليمين»', 'انتهى البارت الأول', '10화면', '第１０回目の夜だった', '3話も読んだ', 'Vol 3 was the one he liked most.', 'Ep 2 of it was better than that.']
+    const text = book(['الفصل 1', 'الفصل 2'], true).replaceAll('.\n', `.\n${lines.join('\n')}\n`)
+    expect(openTxt(Buffer.from(text)).chapters.map((chapter) => chapter.title)).toEqual(['الفصل 1', 'الفصل 2'])
+  })
+
+  it('a heading that stands twice is one, and a volume stands with its first chapter', () => {
+    const say = (of: (n: number) => string): { titles: string[]; first: string[]; last: string[] } => {
+      const opened = openTxt(Buffer.from([1, 2, 3, 4].map((n) => `${of(n)}\n\n${chapterText(n)}\n\n`).join('')))
+      const read = texts(readTxtChapter(opened, opened.chapters[2]).blocks)
+      return { titles: opened.chapters.map((chapter) => chapter.title), first: read.slice(0, 2), last: read.slice(-1) }
+    }
+    const first = 'Paragraph 1 of chapter 3. The sea was calm that night, calmer than it had any right to be.'
+    const last = 'Paragraph 8 of chapter 3. The sea was calm that night, calmer than it had any right to be.'
+    const names = (of: (n: number) => string): string[] => [1, 2, 3, 4].map(of)
+    for (const twice of [(n: number) => `Chapter ${n}\n\nChapter ${n}: Night ${n}`, (n: number) => `Chapter ${n}: Night ${n}\nChapter ${n}: Night ${n}`, (n: number) => `Chapter ${n}: Night ${n}\n\nChapter ${n}`]) {
+      expect(say(twice)).toEqual({ titles: names((n) => `Chapter ${n}: Night ${n}`), first: ['h:Chapter 3: Night 3', first], last: [last] })
+    }
+    expect(say((n) => `Chapter ${n}\nTranslated by somebody\nChapter ${n}: Night ${n}`)).toEqual({ titles: names((n) => `Chapter ${n}: Night ${n}`), first: ['Translated by somebody', 'h:Chapter 3: Night 3'], last: [last] })
+    expect(say((n) => (n % 2 ? `Volume ${(n + 1) / 2}: The Coast\n\n` : '') + `Chapter ${n}: Night ${n}`)).toEqual({ titles: names((n) => `Chapter ${n}: Night ${n}`), first: ['h:Chapter 3: Night 3', 'h:Volume 2: The Coast'], last: [last] })
+    // A word of the author at the end of a chapter stays there.
+    const note = openTxt(Buffer.from([1, 2, 3].map((n) => `البارت ${n}\n\n${chapterText(n, true)}\n\nالبارت ${n + 1} بكرة إن شاء الله\n\n`).join('')))
+    expect(note.chapters.map((chapter) => chapter.title)).toEqual(['البارت 1', 'البارت 2', 'البارت 3'])
+    expect(texts(readTxtChapter(note, note.chapters[0]).blocks).at(-1)).toBe('البارت 2 بكرة إن شاء الله')
+  })
+
+  it('a list of the chapters in front is not one of them, with or without a word about the book under it', () => {
+    const names = Array.from({ length: 12 }, (_, n) => `Chapter ${n + 1}: Night ${n + 1}`)
+    const about = 'The boy lights the lamp because nobody else does. '.repeat(12)
+    for (const [front, begins] of [[`The Lamp\n\n${names.join('\n')}\n\nSynopsis\n\n${about}\n\n`, true], [`${names.join('\n\n')}\n\n`, false], [`Volume 1\n${names.slice(0, 6).join('\n')}\nVolume 2\n${names.slice(6).join('\n')}\n\n${about}\n\n`, true]] as const) {
+      const { chapters } = openTxt(Buffer.from(front + book(names)))
+      expect(chapters.map((chapter) => chapter.title)).toEqual([...(begins ? [''] : []), ...names])
+    }
+    // Every one of them says its volume first: that number is not the one that counts.
+    for (const of of [(n: number) => `Volume 1 Chapter ${n}: ${'Night after night '.repeat(n % 3)}`.trim(), (n: number) => `المجلد الأول - الفصل ${n}`, (n: number) => `Part 1: Chapter ${n}`]) {
+      const long = Array.from({ length: 12 }, (_, n) => of(n + 1))
+      expect(openTxt(Buffer.from(`${long.join('\n')}\n\n${book(long)}`)).chapters.map((chapter) => chapter.title)).toEqual(long)
+    }
+  })
+
+  it('opens what an earlier version knew by another id, and says where that was', () => {
+    // "البارت" was no heading up to 1.9.5: the novel was cut into parts of 18,000 letters.
+    const long = Array.from({ length: 12 }, (_, n) => `البارت ${n + 1}\n\n${storyArabic(n + 1, 90).replace(/<[^>]+>/g, '')}\n\n`).join('')
+    const opened = openTxt(Buffer.from(long))
+    expect(opened.chapters).toHaveLength(12)
+    const [first, second] = ['part-1', 'part-2'].map((id) => readTxtChapter(opened, txtChapter(opened, id)!))
+    expect(texts(first.blocks)[0]).toBe('البارت 1')
+    expect(texts(second.blocks).length).toBeGreaterThan(100)
+    expect(txtChapter(opened, 'nothing')).toBeUndefined()
+    const was = opened.chapters.map((chapter) => chapter.was)
+    expect([was[0], new Set(was).size]).toEqual(['part-1', new Set(was.filter(Boolean)).size])
+    // A file that was cut the same way says nothing.
+    expect(openTxt(Buffer.from(book(['Chapter 1', 'Chapter 2']))).chapters.some((chapter) => 'was' in chapter)).toBe(false)
+  })
+
+  it('and an id of then is that very chapter, also where every volume begins with chapter 1', () => {
+    const night = (volume: number): string => `Night ${volume} was quiet, and nobody came. `.repeat(20)
+    // The first "Chapter 1" stood over nothing but another heading. Up to 1.9.5 it held the text under that one.
+    const text = `Chapter 1\n\n✦ الفصل 9 ✦\n${night(0)}\n\n${[1, 2, 3].map((volume) => `Chapter 1\n\n${night(volume)}\n\nChapter 2\n\n${night(volume + 10)}\n\n`).join('')}`
+    const opened = openTxt(Buffer.from(text))
+    const first = opened.chapters.filter((chapter) => chapter.title === 'Chapter 1')
+    const id = first[0].id.split('-')[0]
+    expect(first.map((chapter) => chapter.id)).toEqual([`${id}-2`, `${id}-3`, `${id}-4`])
+    expect([id, `${id}-2`, `${id}-4`].map((one) => /Night \d/.exec(texts(readTxtChapter(opened, txtChapter(opened, one)!).blocks).join(' '))?.[0])).toEqual(['Night 0', 'Night 1', 'Night 3'])
+  })
+
+  it('keeps the end of a book that has more chapters than any other', () => {
+    const count = NOVEL_LIMITS.chaptersPerBook + 5
+    const opened = openTxt(Buffer.from(Array.from({ length: count }, (_, n) => `Chapter ${n + 1}\n\n${`Night ${n + 1} was quiet, and nobody came. `.repeat(8)}\n\n`).join('')))
+    expect(opened.chapters).toHaveLength(NOVEL_LIMITS.chaptersPerBook)
+    expect(texts(readTxtChapter(opened, opened.chapters.at(-1)!).blocks).at(-1)).toContain(`Night ${count} was quiet`)
   })
 
   it('never cuts a sentence, wherever a line of it ends', () => {
@@ -276,6 +393,18 @@ describe('TXT', () => {
     const wrapped = 'The sea was calm that night, calmer than it had any right to be, and\nnobody on the shore said a word about the ship that had come in from the\nwest without a light, because all of them had seen it and knew the name\nthat was painted on its side in white letters, half gone from the wea-\nther of forty years.\n\nSalem put out the lamp and went down the stairs, one step after the other, and\ncounted them as he always did.'
     expect(read(wrapped)).toHaveLength(2)
     expect(read(wrapped)[0]).toMatch(/be, and nobody on the shore .* from the weather of forty years\.$/)
+    // The same without a blank line between them, only with the first line of each set in.
+    for (const blanks of ['    ', '\t', '\u3000']) {
+      const setIn = read(Array.from({ length: 4 }, () => wrapped.split('\n\n')).flat().map((paragraph) => blanks + paragraph).join('\n'))
+      expect(setIn).toHaveLength(8)
+      expect(setIn[1]).toMatch(/^Salem put out .* always did\.$/)
+    }
+    // Japanese and Chinese have no blanks between their words: none may stand where a line was broken.
+    const lamp = '灯塔的灯在午夜之前就熄灭了，没有人爬上楼梯去重新点亮它，因为老守塔人那天夜里不在。少年摇了摇头，望着漆黑的海水，海浪声久久不停。'
+    expect(read(Array.from({ length: 4 }, () => `　　${lamp.replace(/.{38}/gu, '$&\n')}`).join('\n'))).toEqual(Array(4).fill(lamp))
+    // Many who write Arabic set no full stop: that is no line that was broken.
+    const unstopped = ['نظر إلى البحر المظلم ولم يقل شيئًا', 'كانت المنارة قد انطفأت قبل ساعة ولم يصعد أحد ليشعلها', 'سأله العجوز وهو يجلس على حافة الرصيف الخشبي القديم في الميناء', 'هز الفتى رأسه ثم أدار وجهه نحو الريح', 'ومضت سفينة بعيدة لا يعرف أحد من أين جاءت ولا إلى أين تمضي في هذا الليل']
+    expect(read(Array.from({ length: 6 }, () => unstopped).flat().join('\n'))).toHaveLength(30)
   })
 })
 
@@ -358,6 +487,27 @@ describe('a series of books', () => {
     epub(sample, 'Sea.epub', 'sea', 2)
     writeFileSync(join(sample, 'Sea.txt'), asText('sea', 40))
     expect(await says(sample)).toMatchObject({ files: ['Sea.txt'], count: 40, skipped: ['Sea.epub'] })
+    // The edition of today goes further than the EPUB of last month, under its name or another one.
+    for (const today of ['Bell.txt', 'Bell (updated).txt']) {
+      const further = folder()
+      epub(further, 'Bell.epub', 'bell', 12)
+      writeFileSync(join(further, today), asText('bell', 14))
+      expect(await says(further)).toMatchObject({ files: [today], count: 14, skipped: ['Bell.epub'] })
+    }
+    const named = folder()
+    writeFileSync(join(named, 'Storm Bell - Somebody.txt'), asText('bell', 7))
+    writeFileSync(join(named, 'Storm Bell (updated).txt'), asText('bell', 9))
+    expect(await says(named)).toMatchObject({ files: ['Storm Bell (updated).txt'], count: 9, skipped: ['Storm Bell - Somebody.txt'] })
+  })
+  it('and the place goes along to the longer edition, which their texts told is the same book', async () => {
+    const at = folder()
+    writeFileSync(join(at, 'Storm Bell - Somebody.txt'), asText('bell', 12))
+    const before = (await scanFolder(at)).chapters
+    writeFileSync(join(at, 'Storm Bell.txt'), asText('bell', 15))
+    const { chapters } = await scanFolder(at)
+    const now = keepChapterKeys(before, chapters, at)
+    expect(now.map(({ key }) => key).slice(0, 12)).toEqual(before.map(({ key }) => key))
+    expect([now.length, now.some((chapter) => 'alsoIn' in chapter)]).toEqual([15, false])
   })
   it('but books that only count their chapters alike are not one', async () => {
     const at = folder()
@@ -403,6 +553,11 @@ describe('a text file for each chapter', () => {
 
   it('in Arabic too, with the prologue in front', async () => {
     expect(await says(lay('طريق', { 'الفصل ٢.txt': 200, 'الفصل ١.txt': 20, 'المقدمة.txt': 20, 'الفصل الثالث.txt': 200 }))).toEqual({ chapters: ['0.01 المقدمة', '1 الفصل 1', '2 الفصل 2', '3 الفصل الثالث'], volumes: null, left: undefined })
+  })
+
+  it('and with the word for it that is usual in the Gulf', async () => {
+    const words = ['الأول', 'الثاني', 'الثالث', 'الرابع', 'الخامس', 'السادس', 'السابع', 'الثامن', 'التاسع', 'العاشر', 'الحادي عشر', 'الثاني عشر']
+    expect((await says(lay('ظل القصر', Object.fromEntries(words.map((word) => [`البارت ${word}.txt`, 200]))))).chapters).toEqual(words.map((word, index) => `${index + 1} البارت ${word}`))
   })
 
   it('leaves nothing out without a word', async () => {

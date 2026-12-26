@@ -22,6 +22,11 @@ const partsOf = ({ file, kind }: Pick<Placed, 'file' | 'kind'>): { name: string;
 
 const clean = (path: string): string => path.replace(/\//g, '\\').toLowerCase()
 
+/** A path as it is compared: one file is one, however it is written. */
+export const pathKey = (path: string): string => path.replace(/[\\/]+/g, '\\').replace(/(?<=.)\\$/, '').toLowerCase()
+/** The file of a chapter, or of another version of it, on the disk. */
+export const pathOfChapter = (root: string, chapter: Pick<Placed, 'file' | 'absolutePath' | 'kind'>): string => variantSourcePath(root, partsOf(chapter).name, chapter.absolutePath)
+
 /** Where a chapter lies: in full, or as seen from `root` when it lies in there. */
 export function placeOf(root: string, chapter: Pick<Placed, 'file' | 'absolutePath' | 'kind'>): string {
   if (!chapter.absolutePath) return clean(chapter.file)
@@ -65,7 +70,7 @@ export function keepChapterKeys(old: readonly Kept[], fresh: ScannedChapter[], r
   const isUnseen = unseenBy(root, fresh)
   const held = new Set(old.flatMap((chapter) => (chapter.kind === 'text' && isUnseen(chapter) ? [chapter.key] : [])))
   const isFree = (key: string, { kind }: ScannedChapter): boolean => !taken.has(key) && !(kind === 'text' && held.has(key))
-  return fresh.map((chapter, index) => {
+  return fresh.map(({ was: _was, alsoIn: _alsoIn, ...chapter }, index) => {
     let key = keys[index]
     if (key === undefined) {
       const name = chapter.file.replace(FILE_ENDING, '').replace(/\\/g, '/')
@@ -86,16 +91,32 @@ function ofKnownBooks(root: string, old: readonly Kept[], fresh: readonly Scanne
   const before = byBook(root, old.filter(({ kind }) => kind === 'text'))
   const now = byBook(root, fresh.filter(({ kind }) => kind === 'text'))
   const found = new Map<ScannedChapter, Kept>()
+  const gone = new Map([...before].filter(([book, chapters]) => !now.has(book) && !chapters.some(({ key }) => taken.has(key))))
   const strange: ScannedChapter[][] = []
   for (const [book, chapters] of now) {
-    const was = before.get(book)
-    if (was) for (const [chapter, one] of chapterPairs(was.filter(({ key }) => !taken.has(key)), chapters.filter((chapter) => !known.has(chapter)))) found.set(chapter, one)
-    else if (!chapters.some((chapter) => known.has(chapter))) strange.push(chapters)
+    const untold = chapters.filter((chapter) => !known.has(chapter))
+    const isLeft = (chapter: ScannedChapter): boolean => !found.has(chapter)
+    const was = before.get(book) ?? []
+    const cut = new Set(was.map((chapter) => partsOf(chapter).id))
+    const pieces = new Map(was.flatMap((chapter) => (taken.has(chapter.key) ? [] : [[partsOf(chapter).id, chapter] as const])))
+    // Cut in other places now: the place goes to the first chapter that begins in the piece where it was, and to no other.
+    for (const chapter of untold) {
+      const one = chapter.was && pieces.get(chapter.was)
+      if (one) { found.set(chapter, one); pieces.delete(chapter.was!) }
+    }
+    for (const [chapter, one] of chapterPairs([...pieces.values()], untold.filter((chapter) => isLeft(chapter) && !(chapter.was && cut.has(chapter.was))))) found.set(chapter, one)
+    // The same book in a file beside it, which was read until now.
+    for (const other of (chapters[0].alsoIn ?? []).map((name) => clean(variantSourcePath(root, name)))) {
+      for (const [chapter, one] of chapterPairs(gone.get(other) ?? [], untold.filter(isLeft))) found.set(chapter, one)
+      gone.delete(other)
+    }
+    // The rest may be known from another file, which was read while this one was away.
+    const strangers = untold.filter(isLeft)
+    if (strangers.length) strange.push(strangers)
   }
-  const gone = [...before].flatMap(([book, chapters]) => (now.has(book) || chapters.some(({ key }) => taken.has(key)) ? [] : [chapters]))
   // A book that may still lie elsewhere only gives way to a file that has as much.
   const isUnseen = unseenBy(root, fresh)
-  for (const [chapter, one] of foundAgain(gone, strange, (was, is) => !isUnseen(was[0]) || is.length >= was.length)) found.set(chapter, one)
+  for (const [chapter, one] of foundAgain(gone.values(), strange, (was, is) => !isUnseen(was[0]) || is.length >= was.length)) found.set(chapter, one)
   return found
 }
 
@@ -111,7 +132,8 @@ function unseenBy(root: string, fresh: readonly ScannedChapter[]): (chapter: Pic
  */
 export function withoutEditions(old: readonly Pick<Chapter, 'file' | 'absolutePath' | 'kind' | 'variants'>[], fresh: ScannedChapter[], root: string): ScannedChapter[] {
   const there = new Set(fresh.map((chapter) => placeOf(root, chapter)))
-  const copies = new Set(old.flatMap((chapter) => (there.has(placeOf(root, chapter)) ? chapter.variants.map((variant) => placeOf(root, variant)) : [])))
+  // One that lies where the chapter itself would is no copy: the work is read from that folder now.
+  const copies = new Set(old.flatMap((chapter) => (there.has(placeOf(root, chapter)) ? chapter.variants.map((variant) => placeOf(root, variant)).filter((place) => place !== placeOf(root, chapter)) : [])))
   return copies.size ? fresh.filter((chapter) => !copies.has(placeOf(root, chapter))) : fresh
 }
 
@@ -165,25 +187,30 @@ export function joinBooks<T extends Placed>(root: string, old: readonly T[], fou
 
 /**
  * Books that are added to a novel which has them already in other files, with their chapters under the keys they have: a
- * longer edition stands in the place of the one before it, and a shorter one is left out. Null when there are none.
+ * longer edition stands in the place of the one before it, and a shorter one is left out, unless the file before it is
+ * `gone`. Null when there are none.
  */
-function newEditions<T extends Pick<Series, 'title' | 'rootPath' | 'chapters'>>(series: T, more: ScanResult): { series: T; more: ScanResult; added: number } | null {
+function newEditions<T extends Pick<Series, 'title' | 'rootPath' | 'chapters'>>(series: T, more: ScanResult, gone: ReadonlySet<string>): { series: T; more: ScanResult; added: number; replaced: number } | null {
   const own = byBook<ScannedChapter>(series.rootPath, series.chapters)
   const chosen = byBook(more.rootPath, more.chapters)
   const known = foundAgain([...own].flatMap(([book, chapters]) => (chosen.has(book) ? [] : [chapters])), [...chosen].flatMap(([book, chapters]) => (own.has(book) ? [] : [chapters])))
   if (!known.size) return null
   let added = 0
+  let replaced = 0
   const others: ScannedChapter[] = []
   for (const chapters of chosen.values()) {
     const keys = new Set(chapters.flatMap((chapter) => known.get(chapter)?.key ?? []))
     const same = [...own].find(([, before]) => before.some(({ key }) => keys.has(key)))
     if (!same) { others.push(...chapters); continue }
-    if (chapters.length < same[1].length) continue
+    const isGone = gone.has(pathKey(same[0]))
+    if (chapters.length < same[1].length && !isGone) continue
     const absolutePath = chapters[0].absolutePath ?? variantSourcePath(more.rootPath, partsOf(chapters[0]).name)
     own.set(same[0], chapters.map((chapter) => ({ ...chapter, key: known.get(chapter)?.key ?? chapter.key, absolutePath })))
-    added += chapters.filter((chapter) => !known.has(chapter)).length
+    const unknown = chapters.filter((chapter) => !known.has(chapter)).length
+    added += unknown
+    if (isGone) replaced += chapters.length - unknown
   }
-  return { series: { ...series, chapters: [...own.values()].flat() }, more: { ...more, chapters: others }, added }
+  return { series: { ...series, chapters: [...own.values()].flat() }, more: { ...more, chapters: others }, added, replaced }
 }
 
 /**
@@ -214,7 +241,7 @@ export function volumesOfBooks(
 
 /** The place of a chapter's file on the disk, and for a book which chapter of it. */
 const wholePlace = (root: string, chapter: Pick<Placed, 'file' | 'absolutePath' | 'kind'>): string =>
-  placeOf('', { ...chapter, absolutePath: variantSourcePath(root, partsOf(chapter).name, chapter.absolutePath) })
+  placeOf('', { ...chapter, absolutePath: pathOfChapter(root, chapter) })
 
 /** Where all chapters of these works lie, with their other editions. Made once, any number of scans can be compared with it. */
 export function placesOf(works: readonly Pick<Series, 'rootPath' | 'chapters'>[]): Set<string> {
@@ -246,20 +273,24 @@ export interface JoinedChapters {
   added: number
   /** Files of chapters it had already, kept as other editions of them. */
   editions: number
+  /** Files that took the place of one that is gone. */
+  replaced: number
 }
 
 /**
  * More files for a series that is there: its own chapters together with the new
  * ones, as a scan the series can be brought up to date with. A chapter that is
  * there already gets the new file as another edition, as a scan of a folder does.
+ * When its own file is among those that are `gone` (as `pathKey` writes them), the
+ * new one is its file from now on: an extra version of nothing cannot be read.
  */
-export function withMoreChapters(series: Pick<Series, 'title' | 'rootPath' | 'chapters'>, more: ScanResult): JoinedChapters {
+export function withMoreChapters(series: Pick<Series, 'title' | 'rootPath' | 'chapters'>, more: ScanResult, gone: ReadonlySet<string> = new Set()): JoinedChapters {
   const there = placesOf([series])
   const names = new Set(series.chapters.map((chapter) => clean(chapter.file)))
-  const editions = more.suggestedKind === 'novel' ? newEditions(series, more) : null
+  const editions = more.suggestedKind === 'novel' ? newEditions(series, more, gone) : null
   if (editions) {
-    const rest = withMoreChapters(editions.series, editions.more)
-    return { ...rest, added: rest.added + editions.added }
+    const rest = withMoreChapters(editions.series, editions.more, gone)
+    return { ...rest, added: rest.added + editions.added, replaced: rest.replaced + editions.replaced }
   }
   const whole = (chapter: ScannedChapter): ScannedChapter => ({
     ...chapter, absolutePath: chapter.absolutePath ?? variantSourcePath(more.rootPath, chapter.file),
@@ -280,27 +311,43 @@ export function withMoreChapters(series: Pick<Series, 'title' | 'rootPath' | 'ch
     const byNumber = new Map<number, number[]>()
     chapters.forEach(({ number }, index) => byNumber.set(number, [...(byNumber.get(number) ?? []), index]))
     const added: ScannedChapter[] = []
+    let replaced = 0
+    const isGone = (file: Pick<Placed, 'file' | 'absolutePath' | 'kind'>): boolean => gone.size > 0 && gone.has(pathKey(pathOfChapter(series.rootPath, file)))
+    // "Extra" has no number to know it by, but a file of that name that is gone has come back somewhere else.
+    const lost = new Map(gone.size ? chapters.flatMap((chapter, index) => (isGone(chapter) ? [[clean(chapter.file), index] as const] : [])) : [])
     for (const chapter of fresh.map(whole)) {
-      const twin = byNumber.get(chapter.number)?.find((index) => isSameChapter(chapters[index], chapter, series.title))
+      const twin = byNumber.get(chapter.number)?.find((index) => isSameChapter(chapters[index], chapter, series.title)) ?? lost.get(clean(chapter.file))
       if (twin === undefined) added.push(named(chapter))
-      else chapters[twin] = withEdition(chapters[twin], chapter, series.rootPath)
+      else if (isGone(chapters[twin])) {
+        const { key, label, variants } = chapters[twin]
+        names.delete(clean(chapters[twin].file))
+        chapters[twin] = { ...named(chapter), key, label, variants: [...variants, ...chapter.variants] }
+        replaced++
+      } else chapters[twin] = withEdition({ ...chapters[twin], variants: chapters[twin].variants.filter((known) => clean(known.file) !== clean(chapter.file) || !isGone(known)) }, chapter, series.rootPath)
     }
-    return { scan: { ...scan, chapters: inReadingOrder([...chapters, ...added], series.title) }, added: added.length, editions: fresh.length - added.length }
+    return { scan: { ...scan, chapters: inReadingOrder([...chapters, ...added], series.title) }, added: added.length, editions: fresh.length - added.length - replaced, replaced }
   }
-  const own = byBook<ScannedChapter>(series.rootPath, series.chapters)
+  const before = byBook<ScannedChapter>(series.rootPath, series.chapters)
   const chosen = byBook(more.rootPath, more.chapters)
   for (const [book, chapters] of chosen) {
     // A book the series has is named as it was: its chapters are known by that.
-    const path = own.has(book) ? own.get(book)![0].absolutePath : chapters[0].absolutePath ?? variantSourcePath(more.rootPath, partsOf(chapters[0]).name)
+    const path = before.has(book) ? before.get(book)![0].absolutePath : chapters[0].absolutePath ?? variantSourcePath(more.rootPath, partsOf(chapters[0]).name)
     chosen.set(book, chapters.map((chapter) => ({ ...chapter, absolutePath: path })))
   }
+  let replaced = 0
+  // A book that is gone and lies somewhere else now stays where it stood in the row.
+  const own = new Map([...before].map(([book, chapters]): [string, ScannedChapter[]] => {
+    const again = gone.has(pathKey(book)) ? [...chosen].find(([, others]) => others[0].key === chapters[0].key || clean(partsOf(others[0]).name) === clean(partsOf(chapters[0]).name)) : undefined
+    if (again) replaced += again[1].length
+    return again ?? [book, chapters]
+  }))
   const chapters = joined(own, chosen)
   const books = [...byBook(series.rootPath, chapters).keys()]
   const covers = [...chosen.keys()].flatMap((book, index) => {
     const cover = more.covers?.[String(index + 1)]
     return cover ? [[String(books.indexOf(book) + 1), cover]] : []
   })
-  return { scan: { ...scan, chapters, suggestedKind: 'novel', covers: Object.fromEntries(covers) }, added: fresh.length, editions: 0 }
+  return { scan: { ...scan, chapters, suggestedKind: 'novel', covers: Object.fromEntries(covers) }, added: fresh.length - replaced, editions: 0, replaced }
 }
 
 /** Two names of one work (see workKey). A name of nothing but signs is like no other. */

@@ -8,7 +8,7 @@ import { createServer } from 'node:http'
 import { join, resolve } from 'node:path'
 import electronPath from 'electron'
 import { makePng, makeZip } from './fixtures.mjs'
-import { cleanEnv, goHome, launchApp, openSettings, QUIET, ROOT, shot } from './harness.mjs'
+import { cleanEnv, goHome, launchApp, openAddSite, openSettings, QUIET, ROOT, shot, sitesShown } from './harness.mjs'
 
 const ok = (value, label) => { console.log(`${value ? 'PASS' : 'FAIL'}  ${label}`); if (!value) process.exitCode = 1 }
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms))
@@ -271,7 +271,7 @@ if (!only || only === 4) {
   for (const file of readdirSync(books)) renameSync(join(books, file), join(aside, file))
   await page.click('[data-focus-key=series-settings]')
   await page.click('[data-testid=rescan-series]')
-  ok(!!(await until(async () => /empty now, so its chapters were kept/.test(words(await page.textContent('dialog[open]'))))), '“Rescan folder” says that an empty folder keeps its chapters')
+  ok(!!(await until(async () => /empty or gone, so its chapters were kept/.test(words(await page.textContent('dialog[open]'))))), '“Rescan folder” says that an empty folder keeps its chapters')
   await page.keyboard.press('Escape')
   await goHome(page)
   for (const file of readdirSync(aside)) renameSync(join(aside, file), join(books, file))
@@ -311,20 +311,20 @@ if (!only || only === 5) {
   await new Promise((done) => site.listen(0, '127.0.0.1', done))
   const { app, page } = await launchApp({ userData: userData('site', {}), env: { MANGA_SHELF_FAKE_SITE: `http://127.0.0.1:${site.address().port}`, MANGA_SHELF_SOURCES_OFF: '1', MANGA_SHELF_SOURCES_MIN_INTERVAL_MS: '0', MANGA_SHELF_SOURCES_BACKOFF_MS: '0' } })
   await page.click('[data-testid=topbar-browse]')
-  await page.click('[data-testid=add-site]')
+  await openAddSite(page)
   await page.fill('[data-testid=site-address]', 'fake-site.com')
   await page.click('[data-testid=site-check]')
   await page.waitForSelector('[data-testid=site-ready], [data-testid=site-problem]', { timeout: 40000 })
   await page.fill('[data-testid=site-name]', 'My Site')
   hostile = true
   await page.click('[data-testid=site-accept]')
-  await page.waitForSelector('[data-testid=source-tab][aria-pressed=true]:has-text("My Site")')
-  await page.locator('.work').first().waitFor()
-  await until(() => page.evaluate(() => [...document.querySelectorAll('.work img')].some((image) => image.naturalWidth === 200)))
+  await sitesShown(page, 'My Site')
+  await page.locator('[data-testid=lean-work]').first().waitFor()
+  await until(() => page.evaluate(() => [...document.querySelectorAll('.lean img')].some((image) => image.naturalWidth === 200)))
   await sleep(1500)
-  ok(await page.evaluate(() => [...document.querySelectorAll('.work img')].some((image) => image.naturalWidth === 200)), 'the covers of the site are shown')
+  ok(await page.evaluate(() => [...document.querySelectorAll('.lean img')].some((image) => image.naturalWidth === 200)), 'the covers of the site are shown')
   ok(asked.length === 0, `its covers cannot make the app knock on this computer: by address, by a redirect or by name (${asked.join(', ') || 'nothing arrived'})`)
-  await page.locator('.work').nth(4).click()
+  await page.locator('[data-testid=lean-work]').nth(4).locator('.lean-words').click()
   await page.locator('.source-chapter-open').first().waitFor()
   let worst = 0
   let on = true

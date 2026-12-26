@@ -98,15 +98,15 @@ ok(Object.keys(library.series[0].customCovers ?? {}).length === 1 && !!library.s
   `official cover applies to volume 1 of the partial folder (${JSON.stringify(library.series[0].customCovers)})`)
 ok(coverFiles(USER_DATA).length === 1, `one cover file was stored (${coverFiles(USER_DATA).length})`)
 
-await action(page, 'TokyoGhoulRe', 'Undo').click()
+await action(page, 'TokyoGhoulRe', 'Without online info').click()
 await page.waitForTimeout(900)
 library = await savedLibrary(page, USER_DATA)
-ok(!library.series[0].customCovers || Object.keys(library.series[0].customCovers).length === 0, 'Undo removes the applied covers')
+ok(!library.series[0].customCovers || Object.keys(library.series[0].customCovers).length === 0, '"Without online info" removes the applied covers, and the work stays')
 // The copy of the library from a moment ago still names that cover, and going back to it has to find it (docs/library-safety.md).
 const pictures = () => coverFiles(USER_DATA).filter((file) => file !== 'replaced.json')
 const letGo = () => (existsSync(join(USER_DATA, 'covers', 'replaced.json')) ? readJson(join(USER_DATA, 'covers'), 'replaced.json') : [])
-ok(pictures().length === 1 && letGo().join() === pictures().join(), `Undo lets go of the downloaded cover, which stays only as long as a copy of the library names it (${pictures().length} there, ${letGo().length} to go)`)
-ok(JSON.stringify(library.series[0].volumeMap) === JSON.stringify(EXPECTED), 'Undo restores the previous volume map')
+ok(pictures().length === 1 && letGo().join() === pictures().join(), `and lets go of the downloaded cover, which stays only as long as a copy of the library names it (${pictures().length} there, ${letGo().length} to go)`)
+ok(JSON.stringify(library.series[0].volumeMap) === JSON.stringify(EXPECTED), 'and the previous volume map is there again')
 await shot(page, 'automation-undone')
 
 // ---------- 2) Not confident: still added, with a gentle review prompt.
@@ -143,7 +143,7 @@ ok(Object.keys(updated.customCovers ?? {}).length === 1, 'the bulk lookup applie
 ok(pictures().includes(updated.customCovers['1']) && !letGo().includes(updated.customCovers['1']), 'and the cover it uses is not one of those that go')
 await app.close()
 
-// ---------- 4) Offline: added without errors, lookup failure leaves a review prompt.
+// ---------- 4) Offline: added without errors, and it says that the rest comes with a connection.
 rmSync(OFFLINE_IMPORT, { recursive: true, force: true })
 rmSync(OFFLINE_STAGING, { recursive: true, force: true })
 mkdirSync(OFFLINE_IMPORT, { recursive: true })
@@ -166,10 +166,12 @@ await page.keyboard.press('Escape')
 dropSeries(OFFLINE_IMPORT, 'TokyoGhoulRe', OFFLINE_STAGING)
 await page.waitForFunction(() => (document.querySelector('.card-meta')?.textContent ?? '').includes('2 chapters'), null, { timeout: 30000 }).catch(() => {})
 ok((await text(page, '.card-meta')).includes('2 chapters'), 'offline: the series is still added')
-ok(await waitNotice(page, /Review online info/), 'offline: the lookup failure leaves a review prompt')
-await action(page, 'TokyoGhoulRe', 'Review').click()
-await page.waitForSelector('#online-review-dialog[open] [data-testid=split-error]', { timeout: 15000 }).catch(() => {})
-const offlineMessage = await text(page, '#online-review-dialog [data-testid=split-error]')
+ok(await waitNotice(page, /Its covers and information come when there is a connection/), 'offline: it says that covers and information come with a connection')
+await page.click('.series-card')
+await page.click('button:has-text("Series settings")')
+await page.click('#settings-dialog button:has-text("Find online")')
+await page.waitForSelector('#online-dialog[open] [data-testid=split-error]', { timeout: 15000 }).catch(() => {})
+const offlineMessage = await text(page, '#online-dialog [data-testid=split-error]')
 ok(offlineMessage.toLowerCase().includes('offline'), `offline message is friendly: ${offlineMessage}`)
 ok(await page.locator('[data-testid=error-fallback]').count() === 0, 'offline: no error screen')
 await shot(page, 'automation-offline')

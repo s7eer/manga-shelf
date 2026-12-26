@@ -27,7 +27,7 @@ const CORS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'GET, HEAD, OPTIONS',
   'Access-Control-Allow-Headers': 'Range',
-  'Access-Control-Expose-Headers': 'Content-Range, Content-Length, Accept-Ranges'
+  'Access-Control-Expose-Headers': 'Content-Range, Content-Length, Accept-Ranges, X-File-Stamp'
 }
 
 const MIME: Record<string, string> = {
@@ -71,6 +71,14 @@ export interface ProtocolOptions {
   fetchWebImage?: (url: string, options: { width: number; mayAsk: boolean }) => Promise<Response | null>
   webImageHosts?: () => string[]
 }
+
+/**
+ * The worker that reads PDFs is the only file of the app that may run WebAssembly: the pictures of many scanners are opened
+ * with it. The window itself may not.
+ */
+const PDF_WORKER = /^assets\/pdf\.worker[\w.-]*\.mjs$/
+const policyFor = (file: string, policy: string): string =>
+  (PDF_WORKER.test(file) ? policy.replace("script-src 'self'", "script-src 'self' 'wasm-unsafe-eval'") : policy)
 
 const isInside = (root: string, path: string) => {
   const base = resolve(root)
@@ -154,10 +162,12 @@ async function serveBookPicture(request: Request, book: string, encoded: string)
 /** Serve a file with HTTP Range support (206 + Content-Range) using a bounded read stream. */
 export async function serveFile(request: Request, path: string, extraHeaders: Record<string, string> = {}): Promise<Response> {
   let size: number
+  let written: number
   try {
     const stat = await fsp.stat(path)
     if (!stat.isFile()) return new Response('Not found', { status: 404, headers: CORS })
     size = stat.size
+    written = stat.mtimeMs
   } catch {
     return new Response('Not found', { status: 404, headers: CORS })
   }
@@ -166,6 +176,8 @@ export async function serveFile(request: Request, path: string, extraHeaders: Re
     'Accept-Ranges': 'bytes',
     'Content-Type': MIME[extname(path).toLowerCase()] ?? 'application/octet-stream',
     'Cache-Control': extname(path).toLowerCase() === '.pdf' ? 'no-store' : 'no-cache',
+    // Another file under the same name, or the same one written further: a page that could not be shown is drawn again (pdf/pictures.ts).
+    'X-File-Stamp': `${size}-${written}`,
     ...extraHeaders
   }
   const range = request.headers.get('Range')
@@ -312,7 +324,7 @@ export function installProtocol(options: ProtocolOptions): void {
       if (!relative) relative = 'index.html'
       const path = join(options.rendererDir, relative)
       if (!isInside(options.rendererDir, path)) return new Response('Forbidden', { status: 403 })
-      return serveFile(request, path, { 'Content-Security-Policy': options.contentSecurityPolicy })
+      return serveFile(request, path, { 'Content-Security-Policy': policyFor(relative, options.contentSecurityPolicy) })
     }
 
     return new Response('Not found', { status: 404, headers: CORS })

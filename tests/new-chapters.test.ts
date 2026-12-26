@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { addNews, agoText, currentNews, isDue, lookedAt, newsByDay, newsDay, newsLabel, newSince, readNews, readSeen, seenMarks, settleByList, waitingNews, watchedWorks, type NewChapter, type WatchedWork } from '../src/shared/new-chapters'
-import { latestTimes, releaseTime } from '../src/shared/release-time'
+import { bySiteClock, latestTimes, releaseTime } from '../src/shared/release-time'
 import type { SourceChapter } from '../src/shared/sources'
 
 const HOUR = 3_600_000
@@ -15,11 +15,22 @@ describe('when a chapter came out', () => {
     ['منذ 4 ساعات', NOW - 4 * HOUR], ['منذ ٤ ساعات', NOW - 4 * HOUR], ['منذ ساعة واحدة', NOW - HOUR], ['منذ ساعتين', NOW - 2 * HOUR], ['قبل 3 أيام', NOW - 3 * DAY], ['منذ يومين', NOW - 2 * DAY], ['منذ يوم واحد', NOW - DAY], ['منذ أسبوع', NOW - 7 * DAY],
     ['3 days ago', NOW - 3 * DAY], ['an hour ago', NOW - HOUR], ['5h ago', NOW - 5 * HOUR], ['12 mins ago', NOW - 12 * 60_000], ['yesterday', NOW - DAY], ['just now', NOW],
     ['18 ديسمبر، 2026', new Date(2026, 11, 18, 12).getTime()], ['December 18, 2026', new Date(2026, 11, 18, 12).getTime()], ['18/12/2026', new Date(2026, 11, 18, 12).getTime()], ['12/18/2026', new Date(2026, 11, 18, 12).getTime()], ['2026-12-18', new Date(2026, 11, 18, 12).getTime()],
-    ['2026-12-23T22:55:46.757Z', Date.UTC(2026, 11, 23, 22, 55, 46, 757)], ['', null], ['18', null], ['المشاهدات 151', null]
+    ['2026-12-23T22:55:46.757Z', Date.UTC(2026, 11, 23, 22, 55, 46, 757)], ['', null], ['18', null], ['المشاهدات 151', null],
+    ['33 دقيقة', NOW - 33 * 60_000], ['2 ساعة', NOW - 2 * HOUR], ['1 يوم', NOW - DAY], ['12 فصل', null], ['7 Kingdoms', null],
+    ['منذ يومان', NOW - 2 * DAY], ['منذ شهران', NOW - 60 * DAY], ['منذ ساعتان', NOW - 2 * HOUR], ['منذ أسبوعان', NOW - 14 * DAY], ['منذ شهر واحد', NOW - 30 * DAY],
+    // Without a year it is the last such day there was.
+    ['Dec 24', new Date(2026, 11, 24, 12).getTime()], ['December 31', new Date(2025, 11, 31, 12).getTime()], ['3 يناير', new Date(2026, 0, 3, 12).getTime()], ['Mars 3', null], ['Juni 7', null], ['May 40', null]
   ]
   for (const [words, time] of cases) it(`"${words}"`, () => expect(releaseTime(words, NOW)).toBe(time))
   it('never lies ahead', () => expect(releaseTime('2027-01-01', NOW)).toBe(NOW))
 
+  it('a moment by the clock of a site is one for everybody, once it is known how that clock stands', () => {
+    expect(latestTimes(bySiteClock(' 2026-12-24 09:26:56 ', '+03:00'), NOW + DAY)).toEqual({ latestAt: Date.UTC(2026, 11, 24, 6, 26, 56) })
+    expect(latestTimes(bySiteClock('2026-12-24 05:26', '-04:00'), NOW + DAY)).toEqual({ latestAt: Date.UTC(2026, 11, 24, 9, 26) })
+    // Not known: it is read as this computer's, and can be fourteen hours later.
+    expect(latestTimes(bySiteClock('2026-12-23 05:26:56'), NOW + DAY)).toEqual({ latestAt: new Date(2026, 11, 23, 5, 26, 56).getTime(), latestBy: new Date(2026, 11, 23, 19, 26, 56).getTime() })
+    expect(['منذ يومين', '2026-12-18', ''].map((words) => bySiteClock(words, '+03:00'))).toEqual(['منذ يومين', '2026-12-18', ''])
+  })
   it('a listing also says how late it can have been', () => {
     const late = (words: string): number | null => { const { latestAt, latestBy } = latestTimes(words, NOW); return latestAt === undefined ? null : ((latestBy ?? latestAt) - latestAt) / HOUR }
     // A moment is a moment.

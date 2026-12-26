@@ -10,7 +10,7 @@
  */
 import type { OnlineCandidate, VolumeMapSource } from './online'
 import { normalizeTitle } from './online'
-import { ANILIST_AUTO_MATCH, pickAniListMedia, type AniListMatchInfo, type AniListMedia } from './anilist'
+import { pickAniListMedia, type AniListMatchInfo, type AniListMedia } from './anilist'
 
 
 export interface OnlineSplit {
@@ -200,16 +200,13 @@ export interface AniListDecision {
   confident: boolean
 }
 
-/**
- * Which AniList entry, if any, may be applied automatically. Shares the same
- * threshold as the manual picker: look-alike titles stay there for the reader.
- */
+/** Which AniList entry, if any, may be applied automatically. Look-alike titles, and works that share their name with others, stay in the picker for the reader. */
 export function decideAniListInfo(candidates: readonly AniListMedia[], info: AniListMatchInfo): AniListDecision {
   const picked = pickAniListMedia(candidates, info)
   if (!picked) return { media: null, confidence: 0, confident: false }
   return {
     media: picked.media,
     confidence: picked.confidence,
-    confident: picked.confidence >= ANILIST_AUTO_MATCH
+    confident: picked.certain
   }
 }

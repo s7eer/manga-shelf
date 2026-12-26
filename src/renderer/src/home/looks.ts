@@ -12,6 +12,8 @@ export interface Look {
   eye?: number
   /** Something worth seeing at the other end, and how close to come there. */
   far: [x: number, y: number, close?: number]
+  /** The picture is made of several panels, and the one with the face takes this share of its width: a strip shows that one alone. */
+  part?: number
   /** Every place where a face may be, when it was looked for and not set by eye. */
   faces?: Face[]
 }
@@ -23,7 +25,10 @@ const BY_EYE: Record<string, Look> = {
   '30002-3TuoSMl20fUX': { x: 62, y: 32, far: [21, 50, 1.9] },
   '85611-xK7DMNtc0MNZ': { x: 23, y: 45, eye: 33, far: [66, 45] },
   '101517-FrJtb3Th3HtF': { x: 20.5, y: 46, far: [85, 52] },
-  '30013-hbbRZqC5MjYh': { x: 47.6, y: 49, far: [84, 66, 1.7] }
+  '30013-hbbRZqC5MjYh': { x: 47.6, y: 49, far: [84, 66, 1.7] },
+  '30026-JXfraiazLTQe': { x: 42.3, y: 45, part: 0.157, far: [74, 45] },
+  '122063-KzmzOXPHNewn': { x: 36.5, y: 36, far: [84, 45] },
+  '33006-cSteTCN5clLl': { x: 73, y: 20, far: [20, 62] }
 }
 export const lookByEye = (url: string): Look | undefined => BY_EYE[/([^/]+)\.\w+$/.exec(url)?.[1] ?? '']
 

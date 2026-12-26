@@ -1,5 +1,6 @@
 import { memo, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { keyName } from './key-name'
+import { PlaceLeft } from './WayBackButton'
 
 export interface PanelChapter {
   id: string
@@ -17,6 +18,8 @@ interface Props {
   current: string
   previous: string | null
   next: string | null
+  /** Where reading stopped, in a chapter that is not the open one: it opens there. */
+  left: { id: string; words: string } | null
   onOpen(id: string): void
   onClose(): void
 }
@@ -24,12 +27,13 @@ interface Props {
 /** So many chapters are found faster by typing than by scrolling. */
 const MANY = 30
 
-const Row = memo(function Row({ chapter, here, onOpen }: { chapter: PanelChapter; here: boolean; onOpen(id: string): void }) {
+const Row = memo(function Row({ chapter, here, left, onOpen }: { chapter: PanelChapter; here: boolean; left: string | null; onOpen(id: string): void }) {
   return (
     <li>
       <button type="button" className="panel-chapter" data-chapter-id={chapter.id} aria-current={here || undefined} onClick={() => onOpen(chapter.id)}>
         {/* The name has a box of its own: an Arabic one keeps to its side of the row, and is cut at its own end. */}
         <span><span dir="auto">{chapter.label}</span>{chapter.detail && <>{' '}<small dir="auto">{chapter.detail}</small></>}</span>
+        {left && <PlaceLeft inside={left} />}
         {chapter.read && <b className="chapter-check"><span aria-hidden="true">&#10003;</span><span className="sr-only">read</span></b>}
       </button>
     </li>
@@ -37,7 +41,7 @@ const Row = memo(function Row({ chapter, here, onOpen }: { chapter: PanelChapter
 })
 
 /** The chapters of the open work, inside the reader: the one before, the one after, and all of them. */
-export function ChapterPanel({ chapters, current, previous, next, onOpen, onClose }: Props) {
+export function ChapterPanel({ chapters, current, previous, next, left, onOpen, onClose }: Props) {
   const panel = useRef<HTMLDivElement>(null)
   const [wanted, setWanted] = useState('')
   const open = useRef(onOpen)
@@ -84,7 +88,7 @@ export function ChapterPanel({ chapters, current, previous, next, onOpen, onClos
       <ol>
         {shown.map((chapter, index) => [
           chapter.group && chapter.group !== shown[index - 1]?.group && <li key={`${chapter.group}-${chapter.id}`} className="panel-group">{chapter.group}</li>,
-          <Row key={chapter.id} chapter={chapter} here={chapter.id === current} onOpen={pick} />
+          <Row key={chapter.id} chapter={chapter} here={chapter.id === current} left={left?.id === chapter.id && left.id !== current ? left.words : null} onOpen={pick} />
         ])}
       </ol>
       {!shown.length && <p>No chapter is called that.</p>}

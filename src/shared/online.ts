@@ -3,6 +3,7 @@
  * All network requests happen in the main process; the renderer only sees these shapes.
  */
 import type { AniListSearchResult } from './anilist'
+import { isEditionName } from './editions'
 
 export type LookupErrorCode =
   | 'offline'
@@ -24,6 +25,12 @@ export type LookupErrorCode =
   | 'moved'
   | 'down'
   | 'refused'
+  | 'other-page'
+
+/** Nobody answers at the moment, and nobody will for the next work either. */
+export const isNoAnswer = (code: string | null): boolean => code === 'offline' || code === 'timeout' || code === 'rate-limited'
+/** To be asked again another time: there was no answer, or only that the site is out of order. AniList is, for hours, now and then. */
+export const isForLater = (code: string | null): boolean => isNoAnswer(code) || code === 'server' || code === 'down'
 
 /** `movedTo`: the address a site leads to now, when `error` is 'moved'. */
 export type LookupResult<T> = { ok: true; value: T } | { ok: false; error: LookupErrorCode; message: string; movedTo?: string }
@@ -63,6 +70,8 @@ export interface OnlineSearch {
   split: LookupResult<VolumeSplitFound | null>
   /** AniList metadata (no account needed); null when that lookup could not run. */
   anilist?: LookupResult<AniListSearchResult> | null
+  /** What was looked for in place of a title in Arabic or other letters: the work's name in Latin ones. */
+  name?: string
 }
 
 export interface ComicVineStatus {
@@ -101,7 +110,8 @@ const MESSAGES: Record<LookupErrorCode, string> = {
   locked: 'This chapter is locked on its site. It may need an account there, or open later.',
   moved: 'This site has another address now. Give it the new one in Sites: what you follow there stays.',
   down: 'The site is down or being repaired at the moment. Try again later.',
-  refused: 'The site does not let Manga Shelf read this. It may still open in your browser.'
+  refused: 'The site does not let Manga Shelf read this. It may still open in your browser.',
+  'other-page': 'Another page stands at this address now. The site may have moved or closed, or your internet provider blocks it.'
 }
 
 export const lookupMessage = (code: LookupErrorCode): string => MESSAGES[code]
@@ -117,9 +127,41 @@ export const siteFailure = <T>(error: LookupErrorCode, movedTo?: string): Lookup
   ? { ok: false, error, message: `Its address leads to ${new URL(movedTo).host} now. Give it the new one in Sites: what you follow there stays.`, movedTo }
   : { ok: false, error, message: AT_A_SITE[error] ?? MESSAGES[error] })
 
-/** "tokyoghoulre", for comparing titles. */
-export const normalizeTitle = (text: string): string =>
-  text.normalize('NFKD').toLowerCase().replace(/[̀-ͯ]/g, '').replace(/^the\s+/, '').replace(/[^a-z0-9]/g, '')
+/**
+ * "tokyoghoulre", for comparing titles. A title in another alphabet keeps its letters: without them every Arabic title was
+ * the same one, "", and "قاتل الشياطين 2" was "2". What stands in other letters beside a Latin title does not count. Letters
+ * that people write in two ways are one: "العمالقه" is "العمالقة".
+ */
+export function normalizeTitle(text: string): string {
+  const plain = text.normalize('NFKD').toLowerCase().replace(/[\p{M}\u0640]+/gu, '').replace(/^the\s+/, '').replace(/[^\p{L}\p{N}]+/gu, '').replace(/ة/g, 'ه').replace(/[ىی]/g, 'ي')
+  const latin = plain.replace(/[^a-z0-9]+/g, '')
+  return plain.replace(/[a-z\p{N}]+/gu, '').length > latin.replace(/\d+/g, '').length ? plain : latin
+}
+
+/** The way a folder is made, not what is in it: "Complete", "2003-2015". The words for versions and languages are in editions.ts. */
+const HOW_MADE = /^(?:completed?|ongoing|finished|omnibus|batch|scanlations?|fan[- ]colou?red|(?:19|20)\d\d(?:\s?[-–~]\s?(?:(?:19|20)\d\d)?)?|(?:مكتمل|مستمر|كامل)[ةه]?)$/iu
+const RANGE_BEHIND = /\s+(?:v(?:ol(?:ume)?s?)?|ch?(?:apters?|ap)?)\.?\s?\d+(?:\.\d+)?(?:\s?[-–~+]\s?(?:v|ch?)?\.?\d+(?:\.\d+)?)?$/i
+
+/**
+ * A title without what programs and people write around it: "[TCB Scans] One Piece", "Monster (1994)", "Vagabond [EN]",
+ * "Naruto v01-v72 (2003-2015) (Digital)". Nobody online knows a work by such a name. What stands in round brackets can
+ * belong to the title, so there only words are taken off that say how a folder was made. "[Oshi no Ko]" is a name.
+ */
+export function bareTitle(name: string): string {
+  let text = name.replace(/\s+/g, ' ').trim()
+  for (;;) {
+    const next = text.replace(/^[[【][^\]】]*[\]】]\s*(?=\S)/, '').replace(/(?<=\S)\s*[[【][^\]】]*[\]】]$/, '')
+      .replace(/(?<=\S)\s*\(([^()]*)\)$/, (whole, inner: string) => (HOW_MADE.test(inner.trim()) || isEditionName(inner) ? '' : whole)).replace(RANGE_BEHIND, '').trim()
+    if (next === text || !/[\p{L}\p{N}]/u.test(next)) return text
+    text = next
+  }
+}
+
+/** The year somebody wrote behind a title: 1994 of "Monster (1994)". */
+export function yearIn(name: string): number | null {
+  const year = /[[(]((?:19|20)\d\d)(?:\s?[-–~][^\])]*)?[\])]/.exec(name)
+  return year ? Number(year[1]) : null
+}
 
 /** Folder names to search words: "TokyoGhoulRe" → "Tokyo Ghoul Re", "one_piece" → "one piece". */
 export function humanizeTitle(text: string): string {

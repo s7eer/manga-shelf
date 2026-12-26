@@ -4,12 +4,11 @@
  * out without being counted, so the caller can say what happened.
  */
 import { FILE_ENDING } from './chapter-name'
+import { pathKey } from './chapter-list'
 import { matchDownloadSeries, samePath, takesDownloads, workKey, type DownloadChapter, type DownloadSeriesEvent } from './download-folders'
 import { chapterOfName, inReadingOrder, parseDownloadChapterName, seriesTitleFromDownloadFile } from './scan-rules'
 import type { Bookmark, Chapter, Library, Series, Variant } from './types'
 import { folderNameOf, mergeVariantLists, variantSourcePath } from './variants'
-
-const pathKey = (path: string): string => path.replace(/\//g, '\\').replace(/\\+$/, '').toLowerCase()
 
 /** Where every chapter and edition of a series lies on disk. */
 function pathsOf(series: Pick<Series, 'rootPath' | 'chapters'>): Set<string> {
@@ -62,14 +61,17 @@ export interface PlacedDownloads {
   added: string[]
   /** Keys of the chapters that got a second copy, kept as an edition. */
   editions: string[]
+  /** How many got another file in place of one that is gone. */
+  replaced: number
 }
 
 /**
  * A chapter whose file is known is left alone. A file that holds a chapter that is
- * there already, by what its name says, becomes an edition of it. Everything else is
+ * there already, by what its name says, becomes an edition of it, or its file when
+ * that one is among the `gone` (as `pathKey` writes them). Everything else is
  * a new chapter, also what has no number; one whose key is taken goes by its own name.
  */
-export function placeDownloads(series: Pick<Series, 'title' | 'rootPath' | 'chapters'>, items: DownloadChapter[]): PlacedDownloads {
+export function placeDownloads(series: Pick<Series, 'title' | 'rootPath' | 'chapters'>, items: DownloadChapter[], gone: ReadonlySet<string> = new Set()): PlacedDownloads {
   const known = pathsOf(series)
   const chapters = new Map(series.chapters.map((chapter) => [chapter.key, chapter]))
   const spoken = new Map<string, { key: string; volume: number | null }[]>()
@@ -87,12 +89,19 @@ export function placeDownloads(series: Pick<Series, 'title' | 'rootPath' | 'chap
   }
   const added: string[] = []
   const editions: string[] = []
+  let replaced = 0
   for (const item of items) {
     if (known.has(pathKey(item.path))) continue
     known.add(pathKey(item.path))
     const more = (item.variants ?? []).filter((variant) => !variant.absolutePath || !known.has(pathKey(variant.absolutePath)))
     for (const variant of more) if (variant.absolutePath) known.add(pathKey(variant.absolutePath))
     const there = twinOf(item)
+    if (there && gone.has(pathKey(variantSourcePath(series.rootPath, there.file, there.absolutePath)))) {
+      const { pageCount: _pages, widePages: _wide, ...known } = there
+      chapters.set(there.key, { ...known, file: item.name, kind: item.kind, absolutePath: item.path, variants: [...there.variants, ...more] })
+      replaced++
+      continue
+    }
     if (there) {
       const variant: Variant = { name: editionName(item, there), file: item.name, kind: item.kind, absolutePath: item.path }
       chapters.set(there.key, { ...there, variants: [...there.variants, variant, ...more] })
@@ -106,8 +115,8 @@ export function placeDownloads(series: Pick<Series, 'title' | 'rootPath' | 'chap
     speak(key, item.name, item.kind)
     added.push(key)
   }
-  if (!added.length && !editions.length) return { chapters: series.chapters, added, editions }
-  return { chapters: inReadingOrder([...chapters.values()], series.title), added, editions }
+  if (!added.length && !editions.length && !replaced) return { chapters: series.chapters, added, editions, replaced }
+  return { chapters: inReadingOrder([...chapters.values()], series.title), added, editions, replaced }
 }
 
 /** Says of a chapter's file whether it belongs to one downloaded work. */
@@ -159,9 +168,15 @@ export function moveOut(library: Library, fromId: string, toId: string, belongs:
   const bookmarks = library.bookmarks[fromId] ?? []
   const place = library.progress[fromId]
   const progress = { ...library.progress }
-  if (place && keys.has(place.chapterKey)) {
-    progress[toId] ??= { ...place, chapterKey: keys.get(place.chapterKey)! }
-    delete progress[fromId]
+  if (place) {
+    const { other, ...here } = place
+    const leaves = keys.has(place.chapterKey)
+    // A way back leads nowhere when its chapter is in the other work.
+    const along = other && keys.has(other.chapterKey) === leaves ? { other: { ...other, chapterKey: keys.get(other.chapterKey) ?? other.chapterKey } } : {}
+    if (leaves) {
+      progress[toId] ??= { ...here, chapterKey: keys.get(place.chapterKey)!, ...along }
+      delete progress[fromId]
+    } else if (other) progress[fromId] = { ...here, ...along }
   }
   const moved = (entry: Bookmark): Bookmark => ({ ...entry, chapterKey: keys.get(entry.chapterKey)! })
   return {

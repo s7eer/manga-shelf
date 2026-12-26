@@ -1,12 +1,10 @@
 import { useEffect, useState } from 'react'
 import { isInSight, onSight } from '../state/sight'
+import type { NoticeAction } from './notice-action'
 
 /** Small non-blocking notices ("Added: One Piece") shown at the bottom of the window. */
 
-export interface NoticeAction {
-  label: string
-  run(): void
-}
+export type { NoticeAction }
 
 interface Notice {
   id: number

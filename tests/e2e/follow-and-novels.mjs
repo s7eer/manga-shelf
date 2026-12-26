@@ -4,7 +4,7 @@ import { createServer } from 'node:http'
 import { deflateSync, crc32 } from 'node:zlib'
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { launchApp, ROOT, shot, goHome } from './harness.mjs'
+import { chooseSite, goHome, launchApp, openAddSite, openSheet, openSiteWork, ROOT, shot, sitesShown, siteWork } from './harness.mjs'
 
 const ok = (value, label) => { console.log(`${value ? 'PASS' : 'FAIL'}  ${label}`); if (!value) process.exitCode = 1 }
 const USER_DATA = resolve(ROOT, '.tmp/follow-userdata')
@@ -109,9 +109,10 @@ await new Promise((done) => server.listen(0, '127.0.0.1', done))
 const env = { MANGA_SHELF_FAKE_SITE: `http://127.0.0.1:${server.address().port}`, MANGA_SHELF_SOURCES_OFF: '1', MANGA_SHELF_SOURCES_MIN_INTERVAL_MS: '0', MANGA_SHELF_SOURCES_BACKOFF_MS: '0', MANGA_SHELF_PICK_WEB_DOWNLOAD: DOWNLOADS }
 
 /* ---------- helpers ---------- */
-const openSites = async (page) => { await goHome(page); await page.click('[data-testid=topbar-browse]'); await page.waitForSelector('[data-testid=add-site]') }
-const chooseSite = async (page, name) => { await page.click(`[data-testid=source-tab]:has-text("${name}")`); await page.waitForSelector(`[data-testid=source-tab][aria-pressed=true]:has-text("${name}")`); await page.locator('.work').first().waitFor() }
-const openWork = async (page, title) => { await page.click(`.work:has-text("${title}")`); await page.locator('.source-chapter-open').first().waitFor() }
+const openSites = async (page) => { await goHome(page); await page.click('[data-testid=topbar-browse]'); await page.waitForSelector('[data-testid=sites-plate]') }
+const openWork = async (page, title) => { await openSiteWork(page, title); await page.locator('.source-chapter-open').first().waitFor() }
+/** The reader's own works with something new, as the first row says them. */
+const news = (page) => page.locator('[data-testid=since-row] .lean:has(.is-new)').evaluateAll((all) => all.map((one) => one.getAttribute('aria-label')))
 const words = async (page, selector) => (await page.locator(selector).first().textContent()).replace(/\s+/g, ' ').trim()
 const library = () => JSON.parse(readFileSync(resolve(USER_DATA, 'library.json'), 'utf8'))
 /** Pretend the last look at every work was some time ago (and what was found then, too). */
@@ -127,15 +128,15 @@ const until = async (check, ms = 20_000) => { for (const end = Date.now() + ms; 
 /* ---------- 1. follow, add to the library, and look again ---------- */
 let { app, page } = await launchApp({ userData: USER_DATA, fresh: true, env })
 await openSites(page)
-await page.click('[data-testid=add-site]')
+await openAddSite(page)
 await page.fill('[data-testid=site-address]', 'fake-site.com')
 await page.click('[data-testid=site-check]')
 await page.waitForSelector('[data-testid=site-ready]', { timeout: 30000 })
 await page.fill('[data-testid=site-name]', 'My Site')
 await page.click('[data-testid=site-accept]')
-await page.waitForSelector('[data-testid=source-tab][aria-pressed=true]:has-text("My Site")')
-await page.locator('.work').first().waitFor()
-ok(await page.locator('[data-testid=new-chapters]').count() === 0, 'without a followed work the Sites page has no list of new chapters')
+await sitesShown(page, 'My Site')
+await page.locator('[data-testid=lean-work]').first().waitFor()
+ok(await page.textContent('#sources-title') === 'Just out' && await page.locator('[data-testid=yours-menu]').count() === 0, 'without a followed work the Sites page begins with what just came out')
 await openWork(page, 'Silver Golf')
 await page.locator('.source-follow').click()
 await page.waitForFunction(() => document.querySelector('.source-follow')?.textContent?.includes('Following'))
@@ -143,7 +144,7 @@ await openSites(page)
 await openWork(page, 'Silver Alpha')
 await page.click('#source-to-library')
 await openSites(page)
-ok(await page.getAttribute('[data-testid=check-now]', 'title') === '2 works', 'both the followed work and the one on the shelf are watched')
+ok(await page.textContent('#sources-title') === 'Nothing new for you', 'with one that is followed and one on the shelf it says when nothing is new in them')
 ok(await page.locator('[data-testid=news-badge]').count() === 0, 'nothing is new yet, so the rail says nothing')
 await page.waitForTimeout(800)
 await app.close()
@@ -160,12 +161,12 @@ ok(busy.most === 1, `a site is asked one thing at a time (${busy.most} at once)`
 ok(await words(page, '.following-card .mark') === '2 new', 'the followed cover on Home counts its own')
 await shot(page, 'follow-0-home')
 await openSites(page)
-const today = page.locator('[data-testid=new-chapters] [data-day=today]')
-ok(await today.locator('[data-testid=news-row]').count() === 2, 'the Sites page has both works under Today')
-ok(/Silver Golf.*Chapter 5 and 1 more.*My Site.*2 new/.test((await today.locator('[data-testid=news-row]:has-text("Silver Golf")').textContent()).replace(/\s+/g, ' ')), 'the followed work names its two new chapters')
+const came = await news(page)
+ok(came.length === 2, `the Sites page begins with both works (${came.join(' / ')})`)
+ok(/^Since /.test(await page.textContent('#sources-title')) && came.some((words) => /^Silver Golf, chapter 6, 2 new, 1 min$/.test(words)), 'and says how many chapters are new in each')
 await chooseSite(page, 'My Site')
 await shot(page, 'follow-1-new')
-await page.click('[data-testid=news-row]:has-text("Silver Golf")')
+await page.locator('[data-testid=since-row] .lean:has(.is-new)').filter({ hasText: 'Silver Golf' }).locator('.lean-no').click()
 await page.waitForFunction(() => document.querySelector('.source-reader-image')?.naturalWidth === 1100)
 ok(await page.locator('#source-reader').count() === 1 && seen.some((entry) => /silver-golf\/chapter-5\/$/.test(entry)), 'a press opens the first of them')
 await openSites(page)
@@ -174,26 +175,30 @@ await page.waitForTimeout(800)
 await app.close()
 
 /* ---------- 2. by day, and "Check now" ---------- */
-// Noon of the day before: 25 hours ago is two days back in the first hour after midnight.
-longAgo(2 * HOUR, Date.now() - new Date().setHours(0, 0, 0, 0) + 12 * HOUR)
+// At noon: so many hours back would be another day when this runs around midnight.
+const yesterday = new Date()
+yesterday.setDate(yesterday.getDate() - 1)
+longAgo(2 * HOUR, yesterday.setHours(12, 0, 0, 0))
 workOf('silver-golf').chapters = 7
 seen.length = 0
 ;({ app, page } = await launchApp({ userData: USER_DATA, env }))
 await page.waitForTimeout(10_000)
 ok(!seen.some((entry) => /silver-golf|silver-alpha/.test(entry) && !/covers/.test(entry)), 'two hours after the last look nothing is asked by itself')
 await openSites(page)
-ok(await page.locator('[data-day=yesterday] [data-testid=news-row]').count() === 2, 'what was found the day before stands under Yesterday')
+await page.locator('[data-testid=since-row] .lean:has(.is-new)').first().waitFor()
+const before = await news(page)
+ok(before.length === 2 && before.every((words) => /\b(1 day|1\d h|2\d h)$/.test(words)), `what was found the day before still waits there (${before.join(' / ')})`)
+await page.click('[data-testid=yours-menu]')
 await page.click('[data-testid=check-now]')
-await page.waitForSelector('[data-day=today] [data-testid=news-row]', { timeout: 15000 })
-ok(/Silver Golf.*Chapter 7/.test((await page.textContent('[data-day=today]')).replace(/\s+/g, ' ')), '"Check now" finds the chapter that came since')
-await page.waitForFunction(() => /^Looked/.test(document.querySelector('[data-testid=news-status]')?.textContent ?? ''), null, { timeout: 15000 }).catch(() => {})
+await until(async () => /^Silver Golf, chapter 7, 2 new/.test((await news(page))[0]), 15000)
+ok((await news(page))[0].startsWith('Silver Golf, chapter 7, 2 new'), `"Check now" finds the chapter that came since (${(await news(page)).join(' / ')})`)
+await page.click('[data-testid=yours-menu]')
 ok(/Looked just now/.test(await words(page, '[data-testid=news-status]')), `and says when it looked: ${await words(page, '[data-testid=news-status]')}`)
 await shot(page, 'follow-2-days')
-await page.click('[data-testid=new-chapters] button:has-text("Mark all as seen")')
+await page.click('[data-testid=all-seen]')
+await until(async () => await page.textContent('#sources-title') === 'Nothing new for you', 5000)
 ok(await page.locator('[data-testid=news-badge]').count() === 0, '"Mark all as seen" empties the badge')
-ok(await page.locator('[data-testid=news-row]').count() === 0 && /You have seen everything new/.test(await words(page, '[data-testid=new-chapters]')), 'and the list makes room')
-await page.click('[data-testid=new-chapters] button:has-text("Show this week")')
-ok(await page.locator('[data-testid=news-row]').count() === 3, 'until it is asked for again')
+ok((await news(page)).length === 0 && await page.textContent('#sources-title') === 'Nothing new for you', 'and the row makes room')
 
 /* ---------- 3. downloads belong to their work ---------- */
 await chooseSite(page, 'My Site')
@@ -246,13 +251,13 @@ ok(await page.locator('.series-card').count() === 3, `three works on the shelf, 
 
 /* ---------- 4. novels ---------- */
 await openSites(page)
-await page.click('.sites-languages button:has-text("Novels")')
-const novelSites = await page.locator('[data-testid=source-tab]').allTextContents()
-ok(novelSites.length === 3 && novelSites.every((name) => /Novels/.test(name)), `sites for novels have a place of their own: ${novelSites}`)
-await until(async () => await page.locator('.work').count() === 6)
-ok(/الفصل 40 · 1 hour ago/.test(await words(page, '.work .work-line')), `the newest chapter and its time stand under a work: ${await words(page, '.work .work-line')}`)
-await page.locator('#works-title').scrollIntoViewIfNeeded()
-await page.evaluate(() => document.querySelector('#works-title').scrollIntoView())
+await page.click('[data-testid=sites-reset]')
+await page.click('.pick button:has-text("Novels")')
+await openSheet(page)
+const novelSites = await page.locator('.slice.is-on [data-testid=site-slice] strong').allTextContents()
+await until(async () => await page.locator('[data-testid=lean-work]').count() === 6)
+const newest = await siteWork(page, 'طريق الفضة').getAttribute('aria-label')
+ok(/, chapter 40, 1 h$/.test(newest), `the newest chapter and its time stand under a work: ${newest}`)
 await shot(page, 'follow-5-novels')
 await openWork(page, 'طريق الفضة')
 ok(await page.locator('.source-chapter-open').count() === 40, 'a novel has all its chapters')
@@ -272,15 +277,19 @@ const opens = await page.waitForSelector('#novel .novel-chunk [data-n]', { timeo
 ok(opens && await page.locator('#source-reader').count() === 0 && /مشى ببطء بين الصناديق/.test(await page.textContent('#novel')), 'a chapter opens in the reader for novels, not in the one for pictures')
 await shot(page, 'follow-6-novel-reader')
 await openSites(page)
-await page.click('[data-testid=add-site]')
+await openAddSite(page)
 await page.fill('[data-testid=site-address]', 'novel-fake-site.com')
 await page.click('[data-testid=site-check]')
 await page.waitForSelector('[data-testid=site-ready], [data-testid=site-problem]', { timeout: 60000 })
 ok(/This is a site for novels/.test(await words(page, '#add-site-dialog')), 'adding a site recognises one for novels and says so')
 await shot(page, 'follow-9-add-novels')
 await page.click('[data-testid=site-accept]')
-await page.waitForSelector('[data-testid=source-tab][aria-pressed=true]:has-text("Harbour Novels")')
-ok(/Novels · /.test(await words(page, '[data-testid=source-tab][aria-pressed=true]')), 'it joins the sites for novels')
+await sitesShown(page, 'Harbour Novels')
+await page.click('[data-testid=sites-reset]')
+await page.click('.pick button:has-text("Novels")')
+await openSheet(page)
+ok((await page.locator('.slice.is-on [data-testid=site-slice] strong').allTextContents()).includes('Harbour Novels'), 'it joins the sites for novels')
+await page.keyboard.press('Escape')
 await page.waitForTimeout(800)
 await app.close()
 

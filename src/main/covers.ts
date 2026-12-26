@@ -4,7 +4,7 @@ import { extname, join, resolve } from 'node:path'
 import { plainEnding } from '../shared/scan-rules'
 import type { Library } from '../shared/types'
 import { writeFlushed } from './flushed'
-import { pictureKind } from './picture-kind'
+import { isWholePicture, PICTURE_ENDINGS, pictureKind } from './picture-kind'
 
 const IMAGE_EXT = /\.(jpe?g|jfif|jpe|png|webp|gif|avif)$/i
 export const COVER_NAME = /^[A-Za-z0-9_.-]+\.(jpe?g|png|webp|gif|avif)$/i
@@ -38,6 +38,14 @@ export function imageExtension(bytes: Uint8Array): '.jpg' | '.png' | '.webp' | '
   return null
 }
 
+/** HEIC and AVIF come in the same kind of box; its first bytes name what is in it. "mif1" can be either, and then the list behind it tells. */
+function isHeic(bytes: Uint8Array): boolean {
+  const text = (from: number, to: number): string => String.fromCharCode(...bytes.subarray(from, to))
+  if (text(4, 8) !== 'ftyp') return false
+  const [brand, size] = [text(8, 12), (bytes[0] << 24) | (bytes[1] << 16) | (bytes[2] << 8) | bytes[3]]
+  return /^(?:hei|hev)/.test(brand) || (/^m[is]f1$/.test(brand) && !text(16, Math.min(Math.max(16, size), 200)).includes('avi'))
+}
+
 /** How `store` names a cover. Any other name in a library is not one of these files. */
 const STORED = /[\w-]+_v\d+_[a-f0-9]{10}\.(?:jpg|png|webp|gif|avif)/
 /** Every cover a library file speaks of. */
@@ -45,6 +53,11 @@ export const coversNamedIn = (text: string): Set<string> => new Set([...text.mat
 
 /** Covers that were let go of, by name; beside them, so that the list goes wherever they go. */
 const LET_GO = 'replaced.json'
+
+/** What tells one picture from another in the name of its file. */
+const signOf = (bytes: Uint8Array): string => createHash('sha1').update(bytes).digest('hex').slice(0, 10)
+/** Is this the file of a cover that was made of these bytes? */
+export const isCoverMadeOf = (name: string, bytes: Uint8Array): boolean => name.replace(/\.[a-z]+$/i, '').endsWith(`_${signOf(bytes)}`)
 
 /**
  * Custom volume covers, copied into userData/covers. The originals the user picks
@@ -122,7 +135,12 @@ export class CoverStore {
     if (!IMAGE_EXT.test(ext)) throw new Error('Choose a JPG, PNG, WebP, GIF or AVIF image.')
     const stat = await fsp.stat(path)
     if (!stat.isFile() || stat.size === 0 || stat.size > MAX_BYTES) throw new Error('The image is empty or larger than 25 MB.')
-    return this.store(seriesId, volume, await fsp.readFile(path), ext)
+    const bytes = await fsp.readFile(path)
+    // The name may lie: an iPhone photo that was sent on as "IMG_1234.jpg", the page of a site that was saved as "cover.jpg".
+    const kind = isHeic(bytes) ? null : pictureKind(bytes)
+    if (!kind) throw new Error(isHeic(bytes) ? 'This is a photo of an iPhone (HEIC), which Manga Shelf cannot show. Save it as a JPG or PNG first.' : 'This file is no picture that Manga Shelf can show. Choose a JPG, PNG, WebP, GIF or AVIF image.')
+    if (!isWholePicture(bytes, kind)) throw new Error('This picture is not complete. Perhaps it was not downloaded to the end.')
+    return this.store(seriesId, volume, bytes, PICTURE_ENDINGS[kind])
   }
 
   /** Store downloaded image bytes (the type is read from the bytes, never trusted from a URL). */
@@ -149,8 +167,7 @@ export class CoverStore {
   private async store(seriesId: string, volume: number, bytes: Uint8Array, ext: string): Promise<string> {
     if (!/^[A-Za-z0-9-]+$/.test(seriesId)) throw new Error('Invalid series')
     if (!Number.isInteger(volume) || volume < 1 || volume > 9999) throw new Error('Invalid volume')
-    const hash = createHash('sha1').update(bytes).digest('hex').slice(0, 10)
-    const name = `${seriesId}_v${volume}_${hash}${ext}`
+    const name = `${seriesId}_v${volume}_${signOf(bytes)}${ext}`
     await this.put(name, bytes)
     return name
   }

@@ -10,7 +10,7 @@ import { decideOnlineInfo, mayReplaceVolumeSplit, nameMatches, splitOutgrown, wh
 import { kindFromLanguage, type KnownKind } from '../../../shared/kinds'
 import { knownVolumeMap } from '../../../shared/known-series'
 import type { AniListMetadata, AniListSearchResult } from '../../../shared/anilist'
-import type { CoverDownloadResult, LookupErrorCode, LookupResult, OnlineSearch, VolumeMapSource } from '../../../shared/online'
+import { isForLater, type CoverDownloadResult, type LookupErrorCode, type LookupResult, type OnlineSearch, type VolumeMapSource } from '../../../shared/online'
 import type { Series } from '../../../shared/types'
 import { numbersTell, seriesVolumes } from '../../../shared/volumes'
 import { lookupNumbers, lookupTitle } from '../../../shared/web-series'
@@ -39,6 +39,8 @@ export interface OnlinePipelineResult {
   undo: (() => void) | null
   /** Set when the reader should have a look: nothing was applied, or covers failed. */
   reviewCode: LookupErrorCode | 'not-confident' | null
+  /** Why AniList could not say anything: no connection, no answer, it wants a pause, or is out of order. The work has to be asked about again. */
+  silent: LookupErrorCode | null
 }
 
 const failed = <T,>(error: LookupErrorCode = 'server'): LookupResult<T> => ({
@@ -71,7 +73,7 @@ export async function runSeriesOnline(
 ): Promise<OnlinePipelineResult> {
   const series = context.getSeries(seriesId)
   const empty: OnlinePipelineResult = {
-    applied: false, covers: 0, volumeMap: null, anilist: false, anilistLowConfidence: false, undo: null, reviewCode: 'not-confident'
+    applied: false, covers: 0, volumeMap: null, anilist: false, anilistLowConfidence: false, undo: null, reviewCode: 'not-confident', silent: null
   }
   if (!series || !series.chapters.length) return empty
 
@@ -81,6 +83,8 @@ export async function runSeriesOnline(
     candidates: null,
     split: failed('server')
   })
+  /** What the answers are about: the title, or what a title in Arabic is called in Latin letters. */
+  const searched = search.name ?? title
   const candidates = search.candidates?.ok ? search.candidates.value : []
   const wiki = search.split.ok ? search.split.value : null
   const wikiSplit = wiki?.volumeMap ?? null
@@ -94,7 +98,7 @@ export async function runSeriesOnline(
   // Counted in the folder, a split would only fit the chapters that have arrived by now.
   const numbered = numbersTell(series)
   const chapterNumbers = lookupNumbers(series, numbered)
-  const knownMap = knownVolumeMap(title, folderName)
+  const knownMap = knownVolumeMap(searched, folderName)
   const wholeChapters = wholeChapterCount(chapterNumbers)
   const wikiConfident = !!wikiSplit && wikiSplit.reduce((total, size) => total + size, 0) === wholeChapters
 
@@ -121,14 +125,14 @@ export async function runSeriesOnline(
   }
 
   const decision = decideOnlineInfo({
-    title,
+    title: searched,
     folderName,
     chapterNumbers,
     candidates,
     knownMap,
     wikiSplit,
     numbered,
-    ownList: !!wiki?.names.some((name) => nameMatches(name, folderName, ...namesOf(series)))
+    ownList: !!wiki?.names.some((name) => nameMatches(name, searched, folderName, ...namesOf(series)))
   })
   const candidateSplit = decision.splitConfident && decision.volumeMap && decision.splitSource
     ? { volumeMap: decision.volumeMap, source: decision.splitSource }
@@ -174,7 +178,7 @@ export async function runSeriesOnline(
 
   // AniList metadata (no account needed). A manual pick is never replaced automatically.
   const volumes = seriesVolumes(withSplit(volumeMap ?? series.volumeMap))
-  let aniList: LookupResult<AniListSearchResult> = failed()
+  let aniList: LookupResult<AniListSearchResult> | null = null
   if (!volumesOnly && !series.anilist?.manual) {
     aniList = await attempt<LookupResult<AniListSearchResult>>(() => window.mangaShelf.lookupAniList({
       title,
@@ -182,20 +186,22 @@ export async function runSeriesOnline(
       seriesId: series.id,
       chapterNumbers,
       volumeCount: volumes.length,
-      hasCustomCovers: !!series.customCovers && Object.keys(series.customCovers).length > 0
+      hasCustomCovers: !!series.customCovers && Object.keys(series.customCovers).length > 0,
+      ...(series.anilist && series.customCovers?.['1'] ? { now: { id: series.anilist.id, cover: series.customCovers['1'] } } : {})
     }), failed())
   }
+  const silent = aniList && !aniList.ok && isForLater(aniList.error) ? aniList.error : null
   let anilist: AniListMetadata | undefined
   let anilistLowConfidence = false
-  if (aniList.ok && aniList.value.match) {
+  if (aniList?.ok && aniList.value.match) {
     if (!series.anilist?.manual) {
       const { cover, ...metadata } = aniList.value.match
       anilist = metadata
-      if (cover && (!series.customCovers || Object.keys(series.customCovers).length === 0)) {
+      if (cover && (cover.instead || !series.customCovers || Object.keys(series.customCovers).length === 0)) {
         covers = { ...covers, [String(cover.volume)]: cover.name }
       }
     }
-  } else if (aniList.ok && aniList.value.candidates.length > 0) {
+  } else if (aniList?.ok && aniList.value.candidates.length > 0) {
     anilistLowConfidence = true
   }
 
@@ -227,7 +233,7 @@ export async function runSeriesOnline(
     // The series may have been removed or edited while the network work was running.
     const latest = context.getSeries(series.id)
     if (!latest) {
-      return { ...empty, reviewCode: 'not-confident' }
+      return { ...empty, reviewCode: 'not-confident', silent }
     }
     if (volumeMap && !mayReplaceVolumeSplit(latest, candidateSplit)) appliedVolumeMap = null
     applied = !!appliedVolumeMap || hasCovers || !!anilist
@@ -253,6 +259,7 @@ export async function runSeriesOnline(
     anilist: !!anilist,
     anilistLowConfidence,
     undo,
-    reviewCode
+    reviewCode,
+    silent
   }
 }

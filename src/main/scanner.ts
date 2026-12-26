@@ -6,6 +6,7 @@ import { knownVolumeMap } from '../shared/known-series'
 import { splitNovelFile } from '../shared/novel'
 import type { EditionFolder, ScannedChapter, ScanResult } from '../shared/types'
 import { readChapterFolder, SKIPPED_FOLDER } from './chapter-folder'
+import { nameOfFolder } from './drives'
 import { scanBooks } from './novel/files'
 
 /** True when `folder` directly contains at least one page image. Unreadable folders count as empty. */
@@ -71,7 +72,7 @@ export async function scanFolder(path: string, editions: EditionFolder[] = [], n
   const rootPath = resolve(path)
   const stat = await fsp.stat(rootPath)
   if (!stat.isDirectory()) throw new Error(`Not a folder: ${rootPath}`)
-  const folderName = basename(rootPath)
+  const folderName = nameOfFolder(rootPath)
   const configured = normalizeEditionFolders(editions)
   const found = await readChapterFolder(rootPath)
   // An edition folder the person named lies inside the series: it is read below, under their name for it.

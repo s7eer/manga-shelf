@@ -16,7 +16,6 @@ import { readSet, useLibrary } from '../state/library'
 import { useNav } from '../state/nav'
 import { cssVars } from './common'
 import { Icon } from './icons'
-import { MissingFolder } from './MissingFolder'
 import { PrintedName } from './PrintedName'
 
 interface Props {
@@ -97,7 +96,6 @@ export const SeriesCard = memo(function SeriesCard({ work, near, showKind, site,
         {(readAt > 0 || site) && <small className="card-when">{[readAt ? dayOf(readAt, now) : '', site ?? ''].filter(Boolean).join(' · ')}</small>}
         {missing && <span className="card-missing">Folder not found</span>}
       </button>
-      {missing && <MissingFolder series={series} compact />}
     </div>
   )
 })

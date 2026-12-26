@@ -42,6 +42,7 @@ html:has(.cal) { scrollbar-gutter: stable; }
 .cal-day + .cal-day { margin-block-start: var(--s5); }
 /* Two weeks of covers: what is not on the screen costs a weak PC nothing. */
 .cal-day { content-visibility: auto; contain-intrinsic-size: auto 336px; }
+:root[data-whole] .cal-day { content-visibility: visible; }
 /* The foot of the number and the feet of the covers stand on one floor; what is written under it has the same height everywhere. */
 .cal-date { display: flex; flex-direction: column; justify-content: end; margin: 0; }
 .cal-date b { font: 400 var(--t-head)/1.2 var(--display); }

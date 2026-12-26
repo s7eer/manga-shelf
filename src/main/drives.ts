@@ -9,11 +9,13 @@
  * once for everybody who wants to know, and only a few that are slow at a time.
  */
 import { promises as fsp } from 'node:fs'
-import { parse, resolve } from 'node:path'
+import { basename, parse, resolve } from 'node:path'
 
 /** The root a path lies on, as "f:\" or "\\nas\manga\". */
 export const driveOf = (path: string): string => parse(resolve(path)).root.toLowerCase()
 export const isShare = (drive: string): boolean => drive.startsWith('\\\\')
+/** What a folder is called. The top of a drive has no name, and a work must not be called "". */
+export const nameOfFolder = (path: string): string => basename(path) || `Drive ${path.replace(/[^\p{L}\p{N}]+/gu, '').toUpperCase()}`
 
 /** A drive that only refuses to be looked at is there; its folders are asked themselves. */
 const isThereOnDisk = (root: string): Promise<boolean> =>

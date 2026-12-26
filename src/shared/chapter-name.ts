@@ -1,4 +1,5 @@
 import { arabicNumberAt, HAN_NUMBER, hanNumber } from './number-words'
+import type { Chapter } from './types'
 
 /**
  * One reading of a chapter's name, for files, folders, download folders and the
@@ -33,7 +34,12 @@ export const FILE_ENDING = /\.(?:pdf|cbz|zip|cbr|rar|cb7|7z|cbt|tar|epub|txt)$/i
 const DIGITS = String.raw`0*(\d{1,5}(?:\.\d{1,3})?)(?!\d)`
 /** Between a word and its number: ". ", ": ", "#", "No.", "رقم". */
 const GAP = String.raw`[\s.:#\-–—]*(?:(?:no|nr|num|number|رقم)[\s.:]*)?`
-const WORDS = String.raw`chapters?|chapitres?|chap|chpt?|ch|[eé]pisodes?|episodio|epis|eps?|cap[ií]tulos?|capitolo|cap|kapitel|b[öo]l[üu]m|bab|ch[ưu][ơo]ng|rozdzia[łl]|глава|эпизод|(?:ال)?فصل|(?:ال)?حلق[ةه]|(?:ال)?شابتر|تشابتر|ตอนที่|ตอน|บทที่`
+/** An Arabic word as people draw it: stretched ("الفصـــل"), or with its vowel signs ("الفَصْل"). */
+const loose = (word: string): string => [...word].map((letter) => String.raw`${letter}[\u0640\p{M}]*`).join('')
+const ARABIC_WORDS = `(?:${loose('ال')})?(?:${loose('فصل')}|${loose('حلق')}[ةه]|${loose('شابتر')})|${loose('تشابتر')}`
+/** The usual word in novels from Saudi Arabia and the Gulf. Beside "الفصل" it is a piece of that chapter. */
+const ARABIC_PART = `(?:${loose('ال')})?${loose('بارت')}`
+const WORDS = String.raw`chapters?|chapitres?|chap|chpt?|ch|[eé]pisodes?|episodio|epis|eps?|cap[ií]tulos?|capitolo|cap|kapitel|b[öo]l[üu]m|bab|ch[ưu][ơo]ng|rozdzia[łl]|глава|эпизод|${ARABIC_WORDS}|ตอนที่|ตอน|บทที่`
 const CHAPTER = new RegExp([
   String.raw`(?<!\p{L})(?:${WORDS})${GAP}${DIGITS}`,
   String.raw`(?<!\p{L})c\.?${DIGITS}`,
@@ -43,7 +49,10 @@ const CHAPTER = new RegExp([
   String.raw`#\s*${DIGITS}`
 ].join('|'), 'iu')
 /** "الفصل الثاني عشر", "第十二話" */
-const CHAPTER_IN_WORDS = new RegExp(String.raw`(?<!\p{L})(?:ال)?(?:فصل|حلق[ةه]|شابتر)\s+(?=\p{L})|第(${HAN_NUMBER})[話话回章]`, 'u')
+const CHAPTER_IN_WORDS = new RegExp(String.raw`(?<!\p{L})(?:${ARABIC_WORDS})\s+(?=\p{L})|第(${HAN_NUMBER})[話话回章]`, 'u')
+/** "البارت 12", "البارت الثاني عشر" */
+const PART = new RegExp(String.raw`(?<!\p{L})${ARABIC_PART}${GAP}[([]?${DIGITS}`, 'u')
+const PART_IN_WORDS = new RegExp(String.raw`(?<!\p{L})${ARABIC_PART}\s+(?=\p{L})`, 'u')
 
 const SEASON = /(?<![\p{L}\p{N}])(?:(?:season|saison|temporada|staffel|сезон|(?:ال)?موسم|시즌)[\s.:]*(\d{1,2})|s(\d{1,2}))(?=$|[^\p{L}\p{N}]|\s?e\d|\s?ep)|(?<!\d)(\d{1,2})(?:st|nd|rd|th)\s+season(?!\p{L})/iu
 const SEASON_IN_WORDS = /(?<!\p{L})(?:ال)?موسم\s+(?=\p{L})/u
@@ -51,14 +60,14 @@ const SEASON_IN_WORDS = /(?<!\p{L})(?:ال)?موسم\s+(?=\p{L})/u
 const VOLUME = new RegExp(String.raw`(?<!\p{L})(?:volumes|vols)${GAP}(\d{1,3})\s?-\s?\d{1,3}(?!\d)|(?<!\p{L})(?:(?:volumen?|volumes?|vols?|tome|tomo|band|том|(?:ال)?مجلد|(?:ال)?جزء)${GAP}|v)(\d{1,3})(?:-\d{1,3})?(?=$|[^\p{L}\p{N}]|c)|第\s*(\d{1,3})\s*[巻卷]|(?<!\d)(\d{1,3})\s*권`, 'iu')
 const VOLUME_IN_WORDS = /(?<!\p{L})(?:ال)?(?:مجلد|جزء)\s+(?=\p{L})/u
 
-const SPECIAL = /(?<!\p{L})(?:specials?|extras?|bonus|omake|side ?stor(?:y|ies)|prologue|epilogue|خاص[ةه]?|إضافي[ةه]?|اضافي[ةه]?)(?!\p{L})/iu
+const SPECIAL = /(?<!\p{L})(?:specials?|extras?|bonus|omake|side ?stor(?:y|ies)|prologue|epilogue|sp(?=\d{1,3}(?![\p{L}\p{N}]))|خاص[ةه]?|إضافي[ةه]?|اضافي[ةه]?)(?!\p{L})/iu
 /** What may stand between such a word and its number: "Special Episode 2". In "Special A - Ch 12" the word belongs to the title. */
-const SPECIAL_COUNT = /^(?:[\s\p{P}]|chapters?|episodes?|stor(?:y|ies)|editions?|comics?|parts?|issue|chap|ch|eps?|no|فصل|حلق[ةه])*$/iu
+const SPECIAL_COUNT = /^(?:[\s\p{P}]|chapters?|episodes?|stor(?:y|ies)|editions?|comics?|parts?|issue|chap|ch|eps?|no|فصل|حلق[ةه]|بارت)*$/iu
 /** Things that lie beside chapters; a number in their name is a year or a count. */
 const NOT_A_CHAPTER = /(?<!\p{L})(?:art ?book|fan ?book|data ?book|guide ?book|illustrations?|notice|calendar|one-?shots?|ون شوت)(?!\p{L})/iu
 /** Before the first chapter. */
 export const PROLOGUE = /^[\s\p{P}\d]*(?:prologue|prolog|prólogo|(?:ال)?مقدم[ةه]|(?:ال)?تمهيد|ال?برولوج)(?!\p{L})/iu
-const PART_NEXT = /^[\s\-–—:,.([]*(?:part|pt|(?:ال)?جزء)[\s.]*(\d{1,2})(?!\d)/iu
+const PART_NEXT = /^[\s\-–—:,.([]*(?:part|pt|(?:ال)?(?:جزء|بارت))[\s.]*(\d{1,2})(?!\d)/iu
 const DATE = /(?<!\d)(?:19|20)\d\d[-./]\d{1,2}[-./]\d{1,2}(?!\d)|(?<!\d)\d{1,2}[-./]\d{1,2}[-./](?:19|20)\d\d(?!\d)/g
 
 /** Latin digits, a point for halves, plain spaces, no direction marks, no file ending. */
@@ -110,7 +119,7 @@ function chapterIn(text: string): { value: number; index: number; end: number } 
   if (plain) return { value: Number(group(plain)), index: plain.index, end: plain.index + plain[0].length }
   const said = CHAPTER_IN_WORDS.exec(text)
   if (said?.[1]) return { value: hanNumber(said[1]), index: said.index, end: said.index + said[0].length }
-  return said ? numberAfter(text, /(?!)/, CHAPTER_IN_WORDS) : null
+  return (said ? numberAfter(text, /(?!)/, CHAPTER_IN_WORDS) : null) ?? numberAfter(text, PART, PART_IN_WORDS)
 }
 
 interface Place { value: number; index: number; end: number }
@@ -226,11 +235,26 @@ export function readChapterName(name: string, series = '', counter?: number): Ch
   return result
 }
 
+const beginsWithNumber = (title: string): boolean => /^\D{0,2}\d/.test(title.normalize('NFKC'))
+
 /** The number a chapter's name begins with: "Chapter 12: Home", "الفصل ١٢", "12. Home". Null for a piece of one, and for a name that only has a number in it. */
 export function saidNumber(title: string): number | null {
   const read = readChapterName(title)
-  if (read.number === null || read.special || read.season !== null || !(read.said || /^\D{0,2}\d/.test(title.normalize('NFKC')))) return null
+  if (read.number === null || read.special || read.season !== null || !(read.said || beginsWithNumber(title))) return null
   return Number.isInteger(read.number) && read.part === null ? read.number : null
+}
+
+/** A chapter of a book on this PC. Those of a site have an address, and the number the site gives them. */
+export const isOfBook = ({ kind, file }: Pick<Chapter, 'kind' | 'file'>): boolean => kind === 'text' && !/^https?:\/\//i.test(file)
+
+/**
+ * The number people know a chapter by. In a book `number` is the chapter's place in the row of all its volumes: the
+ * fifteenth is "Chapter 1" of the second one, and a prologue is 0.01. There only the name says it. Null when none does.
+ */
+export function calledNumber(chapter: Pick<Chapter, 'kind' | 'file' | 'label' | 'number'>): number | null {
+  if (!isOfBook(chapter)) return Number.isFinite(chapter.number) ? chapter.number : null
+  const read = readChapterName(chapter.label)
+  return read.part === null && !read.special && (read.said || beginsWithNumber(chapter.label)) ? read.number : null
 }
 
 /** "Volume 3", "Berserk v03 (Digital)": a whole volume in one file. */

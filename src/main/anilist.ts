@@ -16,6 +16,7 @@ import {
   ANILIST_MIN_INTERVAL_MS,
   ANILIST_PROVIDER,
   anilistCacheFresh,
+  anilistIdIn,
   anilistNames,
   anilistSearchTerm,
   anilistSyncTarget,
@@ -26,8 +27,10 @@ import {
   parseAniListMoreBody,
   parseAniListSearchBody,
   parseAniListViewer,
+  rankAniListMedia,
   scoreAniListCandidate,
   toAniListMetadata,
+  type AniListCover,
   type AniListMedia,
   type AniListMetadata,
   type AniListMore,
@@ -38,10 +41,12 @@ import {
   type AniListAccount
 } from '../shared/anilist'
 import { decideAniListInfo } from '../shared/auto-lookup'
-import { lookupFailure, normalizeTitle, type LookupResult } from '../shared/online'
+import { withoutBrackets } from '../shared/chapter-name'
+import { isOnlyInOtherLetters } from '../shared/names-online'
+import { bareTitle, lookupFailure, normalizeTitle, type LookupResult } from '../shared/online'
 import { isMissingError, readTextWithRetry, writeTextDurablySync } from './fs-safe'
 import { classifyError, LookupError } from './lookup'
-import { imageExtension, type CoverStore } from './covers'
+import { imageExtension, isCoverMadeOf, type CoverStore } from './covers'
 
 export type AniListFetcher = (
   url: string,
@@ -72,6 +77,7 @@ const MEDIA_FIELDS = `
   chapters
   volumes
   averageScore
+  popularity
   siteUrl
   coverImage { extraLarge large medium color }
   genres
@@ -422,6 +428,8 @@ export interface AniListServiceOptions {
   getToken?: () => string | null
   /** The connected account id (from Settings); null when not connected. */
   getAccountId?: () => number | null
+  /** Somebody else who knows what a work with an Arabic name is called in Latin letters: AniList lists few names in other ones. */
+  latinName?: (title: string) => Promise<{ title: string; anilistId: number | null } | null>
   now?: () => number
   /** Wait after a finished chapter before sending, so quick page turns batch. */
   debounceMs?: number
@@ -442,6 +450,7 @@ export class AniListService {
   private readonly covers?: CoverStore
   private readonly getToken: () => string | null
   private readonly getAccountId: () => number | null
+  private readonly latinName: NonNullable<AniListServiceOptions['latinName']>
   private readonly now: () => number
   private readonly debounceMs: number
   private readonly retryBaseMs: number
@@ -458,6 +467,7 @@ export class AniListService {
     this.covers = options.covers
     this.getToken = options.getToken ?? (() => null)
     this.getAccountId = options.getAccountId ?? (() => null)
+    this.latinName = options.latinName ?? (async () => null)
     this.now = options.now ?? Date.now
     this.debounceMs = options.debounceMs ?? 1500
     this.retryBaseMs = options.retryBaseMs ?? 30_000
@@ -643,15 +653,15 @@ export class AniListService {
   }
 
   private titleKey(title: string, folderName?: string): string {
-    return normalizeTitle(title || folderName || '').slice(0, 120) || 'untitled'
+    const name = title || folderName || ''
+    return (normalizeTitle(name) || name.trim().toLowerCase() || 'untitled').slice(0, 120)
   }
 
   private cachedResult(
     bestId: number | null,
     ids: number[],
     input: AniListQuery,
-    allowCover: boolean,
-    cached: boolean
+    allowCover: boolean
   ): Promise<AniListSearchResult> {
     const candidates = ids
       .map((id) => this.cache.byId[String(id)]?.metadata)
@@ -661,27 +671,36 @@ export class AniListService {
     if (!metadata || metadata.confidence < ANILIST_AUTO_MATCH) {
       return Promise.resolve({ match: null, candidates })
     }
-    return this.withCover(input, metadata, allowCover, cached)
+    return this.withCover(input, metadata, allowCover, candidates)
   }
 
   private async withCover(
     input: AniListQuery,
     metadata: AniListMetadata,
     allowCover: boolean,
-    cached: boolean
+    candidates: AniListMedia[]
   ): Promise<AniListSearchResult> {
-    let cover: { volume: number; name: string } | null = null
-    if (allowCover && input.hasCustomCovers === false && input.seriesId && metadata.coverUrl && this.covers) {
+    let cover: AniListCover | null = null
+    if (allowCover && input.seriesId && metadata.coverUrl && this.covers) {
       try {
-        const bytes = await this.client.coverBytes(metadata.coverUrl)
-        const name = await this.covers.importBytes(input.seriesId, 1, bytes)
-        cover = { volume: 1, name }
+        const instead = input.hasCustomCovers === false ? undefined : await this.coverOfBefore(input, metadata)
+        if (input.hasCustomCovers === false || instead) {
+          const name = await this.covers.importBytes(input.seriesId, 1, await this.client.coverBytes(metadata.coverUrl))
+          cover = { volume: 1, name, ...(instead ? { instead } : {}) }
+        }
       } catch (error) {
         // A cover is a bonus: metadata still applies when the image fails.
         this.onError(error)
       }
     }
-    return { match: { ...metadata, cover }, candidates: [] }
+    return { match: { ...metadata, cover }, candidates }
+  }
+
+  /** The cover the series has, when it is the one of the wrong entry it had. Nobody has written down where covers came from, but the picture says so. */
+  private async coverOfBefore({ now }: AniListQuery, metadata: AniListMetadata): Promise<string | undefined> {
+    if (!now || now.id === metadata.id) return undefined
+    const url = this.cache.byId[String(now.id)]?.metadata.coverUrl ?? (await this.client.media(now.id))?.coverUrl
+    return url && isCoverMadeOf(now.cover, await this.client.coverBytes(url)) ? now.cover : undefined
   }
 
   /**
@@ -695,7 +714,7 @@ export class AniListService {
     // That nothing was found is believed for a day, not for a week: AniList learns new names, and so does the search.
     const believed = cachedTitle && (cachedTitle.ids.length > 0 || now - cachedTitle.fetchedAt < 24 * 60 * 60_000)
     if (!input.force && cachedTitle && believed && anilistCacheFresh(cachedTitle.fetchedAt, now)) {
-      const result = await this.cachedResult(cachedTitle.bestId, cachedTitle.ids, input, true, true)
+      const result = await this.cachedResult(cachedTitle.bestId, cachedTitle.ids, input, true)
       return { ok: true, value: result }
     }
     try {
@@ -704,25 +723,43 @@ export class AniListService {
     } catch (error) {
       // Offline or a server problem: keep whatever we already showed, silently.
       if (cachedTitle && (cachedTitle.bestId !== null || cachedTitle.ids.length)) {
-        const result = await this.cachedResult(cachedTitle.bestId, cachedTitle.ids, input, false, true)
+        const result = await this.cachedResult(cachedTitle.bestId, cachedTitle.ids, input, false)
         return { ok: true, value: result }
       }
       return lookupFailure(classifyError(error))
     }
   }
 
-  private async fetchMatch(input: AniListQuery): Promise<AniListSearchResult> {
-    let candidates = await this.client.search(input.title)
-    if (!candidates.length && input.folderName && input.folderName !== input.title) {
-      candidates = await this.client.search(input.folderName)
+  /** What AniList has under the name of the work, or under the name without what programs write around it. An address leads to one entry. */
+  private async search({ title, folderName = '' }: AniListQuery): Promise<AniListMedia[]> {
+    const id = anilistIdIn(title)
+    if (id) { const media = await this.client.media(id); return media ? [media] : [] }
+    const names = [title, folderName].flatMap((name) => [bareTitle(name), name, withoutBrackets(name)])
+    for (const name of new Set(names.map(anilistSearchTerm).filter(Boolean))) {
+      const found = await this.client.search(name)
+      if (found.length) return found
     }
-    const info = {
+    return []
+  }
+
+  private async fetchMatch(input: AniListQuery): Promise<AniListSearchResult> {
+    let info = {
       title: input.title,
       folderName: input.folderName,
       chapterNumbers: input.chapterNumbers ?? [],
       volumeCount: input.volumeCount
     }
-    const decision = decideAniListInfo(candidates, info)
+    let candidates = rankAniListMedia(await this.search(input), info).map(({ media }) => media)
+    let decision = decideAniListInfo(candidates, info)
+    const known = !decision.confident && isOnlyInOtherLetters(input.title) ? await this.latinName(input.title).catch(() => null) : null
+    if (known) {
+      info = { ...info, title: known.title }
+      const entry = known.anilistId ? await this.client.media(known.anilistId).catch(() => null) : null
+      const others = entry ? [] : await this.client.search(known.title)
+      candidates = [...(entry && entry.format !== 'NOVEL' ? [entry] : []), ...rankAniListMedia([...others, ...candidates], info).map(({ media }) => media)]
+        .filter((media, index, all) => all.findIndex(({ id }) => id === media.id) === index)
+      decision = candidates[0] && candidates[0] === entry ? { media: entry, confidence: 100, confident: true } : decideAniListInfo(candidates, info)
+    }
     const picked = decision.confident && decision.media ? { media: decision.media, confidence: decision.confidence } : null
     const now = this.now()
     const key = this.titleKey(input.title, input.folderName)
@@ -739,33 +776,35 @@ export class AniListService {
       this.cache.byId[String(metadata.id)] = { fetchedAt: now, metadata }
       this.cache.byTitle[key] = { fetchedAt: now, ids, bestId: metadata.id }
       this.persistCache()
-      return this.withCover(input, metadata, true, false)
+      return this.withCover(input, metadata, true, candidates)
     }
     this.cache.byTitle[key] = { fetchedAt: now, ids, bestId: null }
     this.persistCache()
     return { match: null, candidates }
   }
 
-  /** The reader picked an entry themselves: always use it (confidence 100). */
+  /** The reader picked an entry themselves: always use it (confidence 100). With `force` it is asked for anew. */
   async choose(input: AniListQuery, mediaId: number): Promise<LookupResult<AniListSearchResult>> {
     try {
-      let media: AniListMedia | null = null
       const cached = this.cache.byId[String(mediaId)]
-      if (cached && anilistCacheFresh(cached.fetchedAt, this.now())) {
-        const metadata = normalizeAniListMetadata({ ...cached.metadata, confidence: 100, manual: true })
-        if (metadata) {
-          this.rememberChoice(input, metadata)
-          return { ok: true, value: await this.withCover(input, metadata, true, true) }
-        }
-      }
-      media = await this.client.media(mediaId)
-      if (!media) return lookupFailure('not-found')
-      const metadata: AniListMetadata = { ...toAniListMetadata(media, 100, this.now()), manual: true }
+      const known = !input.force && cached && anilistCacheFresh(cached.fetchedAt, this.now()) ? normalizeAniListMetadata({ ...cached.metadata, confidence: 100, manual: true }) : null
+      const media = known ? null : await this.client.media(mediaId)
+      if (!known && !media) return lookupFailure('not-found')
+      const metadata: AniListMetadata = known ?? { ...toAniListMetadata(media!, 100, this.now()), manual: true }
       this.rememberChoice(input, metadata)
-      return { ok: true, value: await this.withCover(input, metadata, true, false) }
+      const written = this.leaveOther(input.seriesId, metadata.id)
+      return { ok: true, value: { ...await this.withCover(input, metadata, true, []), ...(written ? { written } : {}) } }
     } catch (error) {
       return lookupFailure(classifyError(error))
     }
+  }
+
+  /** What waits to be sent for another entry of this series is not sent. What was sent already stays in the reader's list: only they know whether it was there before. */
+  private leaveOther(seriesId: string | undefined, mediaId: number): AniListSearchResult['written'] {
+    if (!seriesId) return undefined
+    if (this.sync.queue.some((entry) => entry.seriesId === seriesId && entry.mediaId !== mediaId)) this.cancelProgress(seriesId)
+    const sent = this.sync.synced[seriesId]
+    return sent && sent.mediaId !== mediaId ? { mediaId: sent.mediaId, progress: sent.progress } : undefined
   }
 
   /**
@@ -797,7 +836,8 @@ export class AniListService {
     const now = this.now()
     this.cache.byId[String(metadata.id)] = { fetchedAt: now, metadata }
     const key = this.titleKey(input.title, input.folderName)
-    this.cache.byTitle[key] = { fetchedAt: now, ids: [metadata.id], bestId: metadata.id }
+    // The others stay in the list: the choice can be the wrong one as well.
+    this.cache.byTitle[key] = { fetchedAt: now, ids: [...new Set([metadata.id, ...(this.cache.byTitle[key]?.ids ?? [])])], bestId: metadata.id }
     this.persistCache()
   }
 

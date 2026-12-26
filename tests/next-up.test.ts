@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { besideChapter, nextUp, nextUpWords, pageWords, partRead, placeWords } from '../src/shared/next-up'
+import { besideChapter, calledInSentence, nextUp, nextUpWords, pageWords, partRead, placeWords } from '../src/shared/next-up'
 import type { Chapter, Progress } from '../src/shared/types'
 
 const chapter = (key: string, more: Partial<Chapter> = {}): Chapter => ({ key, number: Number(key), label: `Chapter ${key}`, file: key, variants: [], pageCount: 12, ...more })
@@ -115,5 +115,23 @@ describe('what comes next in a work', () => {
     const long = 'شكراً لك يا عمي بارتولوميو كوما'
     expect(words(undefined, [], [chapter('1100', { label: `1100 - ${long}` })])).toBe('Read chapter 1100')
     expect(words(at('x', 3), [], [chapter('x', { label: long, number: Number.NaN })])).toBe('Resume reading')
+  })
+  it('calls the chapters of a book as the book does, not by their place in the row', () => {
+    const say = (label: string, number: number, file = 'Lamp Keeper v02.epub#a1') => nextUpWords({ chapter: chapter('x', { label, number, file, kind: 'text' }), page: 3, variant: null, step: 'resume' })
+    // Every volume begins with chapter 1.
+    expect(say('Chapter 1: The Boy Who Lit the Lamp', 15)).toBe('Resume volume 2, chapter 1')
+    expect(say('Chapter 1', 15)).toBe('Resume volume 2, chapter 1')
+    expect(say('Chapter 1: The Boy Who Lit the Lamp', 15, 'The Lamp, Complete.epub#a1')).toBe('Resume chapter 1')
+    // One that counts on through all its volumes needs no volume.
+    expect(say('Chapter 15: The Boy Who Lit the Lamp', 15)).toBe('Resume chapter 15')
+    expect(say('Chapter 12.5: The Boy Who Lit the Lamp', 12.01, 'sea.txt#a1')).toBe('Resume chapter 12.5')
+    // A prologue is no chapter 0.01.
+    expect(say('Prologue: The Night the Sea Went Quiet', 0.01)).toBe('Resume Prologue')
+    expect(say('The Storm That Came Over the Sea in the Night', 7)).toBe('Resume reading')
+    // "Did you read the 14 chapters before volume 2, chapter 1 already?"
+    expect(calledInSentence(chapter('x', { label: 'Chapter 1: The Boy Who Lit the Lamp', number: 15, file: 'Lamp Keeper v02.epub#a1', kind: 'text' }))).toBe('volume 2, chapter 1')
+    expect(calledInSentence(chapter('x', { label: 'The Storm That Came Over the Sea in the Night', number: 7, file: 'sea.txt#a1', kind: 'text' }))).toBe('The Storm That Came Over the Sea in the Night')
+    // A site gives its chapters their numbers itself.
+    expect(say('الفصل 862: قيمة لا يعرفها أحد من الناس', 862, 'https://site/862')).toBe('Resume chapter 862')
   })
 })

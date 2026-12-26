@@ -95,6 +95,24 @@ describe('a folder whose book was renamed', () => {
     const now = keepChapterKeys(old, book('Sea.txt', [...row(10, named), 'Chapter 11: The lamp', 'Chapter 12: The end of it']), ROOT)
     expect(keysOf(now).slice(0, 11)).toEqual(keysOf(old))
   })
+  it('a file that is cut in other places now keeps the place as near as it can', () => {
+    const parts = row(4, (n) => (n === 1 ? 'Beginning' : `Part ${n}`)).map((label, index): Chapter => ({ key: `k-part-${index + 1}`, number: index + 1, label, file: `sea.txt#part-${index + 1}`, kind: 'text', variants: [], pageCount: 80 }))
+    const now = book('sea.txt', row(10, (n) => `البارت ${n}`)).map((chapter, index) => ({ ...chapter, was: `part-${Math.floor(index / 2.5) + 1}` }))
+    const kept = keepChapterKeys(parts, now, ROOT)
+    expect(keysOf(kept).filter((key) => key.startsWith('k-'))).toEqual(['k-part-1', 'k-part-2', 'k-part-3', 'k-part-4'])
+    expect(kept.findIndex((chapter) => chapter.key === 'k-part-3')).toBe(5)
+    expect(kept.some((chapter) => 'was' in chapter)).toBe(false)
+  })
+  it('and tells the third chapter of the second volume from that of the first', () => {
+    const chapter = (id: string, label: string, was?: string): Chapter => ({ key: `k-${id}`, number: 1, label, file: `sea.txt#${id}`, kind: 'text', variants: [], ...(was ? { was } : {}) })
+    const before = [chapter('one', 'Volume 1'), chapter('two', 'Volume 2'), chapter('three', 'Chapter 3')]
+    const now = ['one', 'one', 'one', 'two', 'two', 'three'].map((was, index) => chapter(`new${index}`, plain(index % 3 + 1), was))
+    const keys = keysOf(keepChapterKeys(before, now, ROOT))
+    expect(before.map(({ key }) => keys.indexOf(key))).toEqual([0, 3, 5])
+    // One that is no chapter of its own any more does not lead to that of another volume either.
+    const without = keysOf(keepChapterKeys(before, [chapter('a', plain(1), 'one'), chapter('b', plain(1), 'two'), chapter('c', plain(3), 'two')], ROOT))
+    expect(before.map(({ key }) => without.indexOf(key))).toEqual([0, 1, -1])
+  })
   it('is quick with a thousand files', () => {
     const files = (of: (n: number) => string): Chapter[] => Array.from({ length: 1000 }, (_, n) => book(of(n), [`Night ${n} on the sea of ${n % 7} winds`])).flat()
     const started = performance.now()
@@ -119,6 +137,13 @@ describe('a book that is gone for a while', () => {
       expect(back).not.toHaveProperty('newChapters')
       expect(back).not.toHaveProperty('away')
     }
+  })
+  it('takes the places back from the edition that was read meanwhile', () => {
+    const [first, longer] = [book('Sea.txt', row(5, plain)), book('Sea (updated).txt', row(8, plain))]
+    const read = look(series(first), longer)
+    const back = look(look(look(read, first), book('the_sea.txt', row(5, plain))), longer)
+    expect(keysOf(back.chapters)).toEqual(keysOf(read.chapters))
+    expect(keysOf(back.chapters).slice(0, 5)).toEqual(keysOf(first))
   })
   it('makes no chapter of the next volume known', () => {
     const next = look(look(series([...one, ...two]), two), [...two, ...book('Lamp Keeper v03.epub', row(5, named, 11), {}, 3)])
@@ -153,6 +178,14 @@ describe('more books for a novel', () => {
     // It was only a copy: the next look at the folder finds the book there, and reads it from there again.
     const looked = joinBooks(ROOT, again.scan.chapters, keepChapterKeys(again.scan.chapters as Chapter[], book('Storm Bell c150.txt', row(150, named)), ROOT))
     expect([looked.map((chapter) => chapter.key), looked[0].absolutePath]).toEqual([keysOf(old), undefined])
+  })
+  it('one that is gone gives way to any other of the same book, also a shorter one', () => {
+    const old = book('Storm Bell c150.txt', row(150, named))
+    const gone = new Set([`${ROOT}\\Storm Bell c150.txt`.toLowerCase()])
+    const { scan, added, replaced } = withMoreChapters(novel(old), found(book('Storm Bell c100.txt', row(100, named))), gone)
+    expect([added, replaced, keysOf(scan.chapters)]).toEqual([0, 100, keysOf(old).slice(0, 100)])
+    const longer = withMoreChapters(novel(old), found(book('Storm Bell c160.txt', row(160, named))), gone)
+    expect([longer.added, longer.replaced, longer.scan.chapters.length]).toEqual([10, 150, 160])
   })
   it('the next part goes behind it, as before', () => {
     const { scan, added } = withMoreChapters(novel(book('Storm Bell 1-100.txt', row(100, named))), found(book('Storm Bell 101-150.txt', row(50, named, 101).map((label) => label), {}).map((chapter, index) => ({ ...chapter, number: 101 + index }))))

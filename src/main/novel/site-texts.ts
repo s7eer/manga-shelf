@@ -13,6 +13,8 @@ import type { SourceChapter } from '../../shared/sources'
 import { writeFlushed } from '../flushed'
 import { isWholePicture, PICTURE_TYPES, pictureKind } from '../picture-kind'
 import type { KeptList } from '../sources/base'
+import { withoutFalseHeadings } from './headings'
+import { withoutWalls } from './walls'
 
 /** About two thousand chapters. */
 const READ_BYTES = 60 * 1024 * 1024
@@ -42,7 +44,8 @@ export function readNovelText(raw: unknown): NovelText | null {
   if (!isObject(raw) || typeof raw.title !== 'string' || !Array.isArray(raw.blocks) || raw.blocks.length > NOVEL_LIMITS.blocksPerChapter) return null
   const blocks = raw.blocks.map(readBlock)
   if (!blocks.length || blocks.includes(null)) return null
-  return { title: raw.title, blocks: blocks as NovelBlock[], lang: typeof raw.lang === 'string' ? raw.lang : null, dir: raw.dir === 'rtl' ? 'rtl' : 'ltr' }
+  // One that an earlier version kept can still be a single line, or a single title.
+  return { title: raw.title, blocks: withoutWalls(withoutFalseHeadings(blocks as NovelBlock[])), lang: typeof raw.lang === 'string' ? raw.lang : null, dir: raw.dir === 'rtl' ? 'rtl' : 'ltr' }
 }
 
 /** Small JSON files named by a hash of an address: nothing a site says goes into a file name. */

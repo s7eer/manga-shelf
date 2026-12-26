@@ -3,6 +3,7 @@ import { newCount } from '../../../shared/news'
 import { nextUp, nextUpWords, pageWords, partRead } from '../../../shared/next-up'
 import type { SourceMangaDetails } from '../../../shared/sources'
 import type { Series } from '../../../shared/types'
+import { wayBack } from '../../../shared/way-back'
 import { isShelved } from '../../../shared/web-series'
 import { plural, SeriesTitle } from '../components/common'
 import { SeriesSettingsDialog } from '../components/Dialogs'
@@ -17,6 +18,7 @@ import { COVER } from '../components/SitePicture'
 import { useMarking } from '../library/chapter-marks'
 import { markEntries } from '../library/mark-entries'
 import { customCoverUrl } from '../pdf/thumbnails'
+import { WayBackButton } from '../reader/WayBackButton'
 import { hasBackend, readSet, useLibrary } from '../state/library'
 import { useNav } from '../state/nav'
 import { sourceName, useSourceList, webImageSrc } from '../state/sources'
@@ -66,7 +68,10 @@ function Work({ series }: { series: Series }) {
   const read = useMemo(() => readSet(library, series.id), [library.read[series.id]]) // eslint-disable-line react-hooks/exhaustive-deps
   const fresh = useMemo(() => new Set(series.newChapters ?? []), [series.newChapters])
   const sections = useMemo(() => novelSections(series), [series.chapters, series.volumeMap, series.web]) // eslint-disable-line react-hooks/exhaustive-deps
-  const next = nextUp(series, library.progress[series.id], read)
+  const place = library.progress[series.id]
+  const next = nextUp(series, place, read)
+  /** Another place where they have read. */
+  const back = place?.other ? wayBack(series, place.other, read) : null
   const at = next ? chapters.indexOf(next.chapter) : -1
   const started = !!next && next.step !== 'start'
   // By chapters, with what was read of the one that is open.
@@ -108,6 +113,7 @@ function Work({ series }: { series: Series }) {
           )}
           <div className="detail-actions">
             {next && <button type="button" className="button" id="read" data-focus-key="read" onClick={() => open(next.chapter.key, next.page, 'read')}>{nextUpWords(next)} <span aria-hidden="true">&#8594;</span></button>}
+            {back && <WayBackButton words={back.words} className="reader-control" onBack={() => open(back.chapterKey, back.page, 'way-back')} />}
             {!isShelved(series) && <button type="button" className="reader-control" id="source-to-library" onClick={shelve}>+ Add to library</button>}
             {series.web && <button type="button" className="reader-control" data-focus-key="site-page" onClick={() => navigate({ name: 'source-manga', sourceId: series.web!.sourceId, url: series.web!.url })}>Site page</button>}
             <button type="button" className="reader-control" data-focus-key="series-settings" onClick={() => setSettings(true)}>Series settings</button>
@@ -134,8 +140,8 @@ function Work({ series }: { series: Series }) {
           )}
         </div>
         {chapters.length
-          ? <ChapterSections sections={sections} chapters={chapters} query={query} current={started && next ? next.chapter.key : null} note={next?.step === 'resume' ? pageWords(next) : null}
-            read={read} fresh={fresh} onMore={({ key }, place) => setMenu({ key, at: place })} onOpen={(key) => open(key, next?.step === 'resume' && key === next.chapter.key ? next.page : 1, `chapter-${key}`)} />
+          ? <ChapterSections sections={sections} chapters={chapters} query={query} current={started && next ? next.chapter.key : null} note={next?.step === 'resume' ? pageWords(next) : null} left={back && { key: back.chapterKey, inside: back.inside }}
+            read={read} fresh={fresh} onMore={({ key }, place) => setMenu({ key, at: place })} onOpen={(key) => open(key, next?.step === 'resume' && key === next.chapter.key ? next.page : key === back?.chapterKey ? back.page : 1, `chapter-${key}`)} />
           : <p className="micro">This novel has no chapters yet.</p>}
         {menu && chosen && <PopMenu label={chosen.label} at={menu.at} items={markEntries(series, chosen, read, mark)} onClose={() => setMenu(null)} />}
       </section>

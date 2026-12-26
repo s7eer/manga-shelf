@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { normalizeLibrary } from '../src/main/library-store'
+import { defaultOutputRoot } from '../src/main/upscale-folders'
 import { variantLabel } from '../src/shared/scan-rules'
 import type { Chapter, Variant } from '../src/shared/types'
 import {
@@ -10,6 +11,19 @@ import {
   variantSourcePath,
   withUpscaledVariant
 } from '../src/shared/variants'
+
+describe('where enlarged chapters go when nobody has chosen a folder', () => {
+  const home = 'C:\\Users\\me'
+  it('is beside Pictures', () => {
+    expect(defaultOutputRoot({ pictures: 'C:\\Users\\me\\Pictures', home, env: { OneDrive: 'C:\\Users\\me\\OneDrive' } })).toBe('C:\\Users\\me\\Manga Shelf Upscaled')
+    expect(defaultOutputRoot({ pictures: 'D:\\Friend\\Pictures', home, env: {} })).toBe('D:\\Friend\\Manga Shelf Upscaled')
+  })
+  it('but never in OneDrive, which would send them to its cloud', () => {
+    for (const pictures of ['C:\\Users\\me\\OneDrive\\الصور', 'C:\\Users\\me\\OneDrive - A School\\Pictures', 'E:\\Cloud\\Pictures']) {
+      expect(defaultOutputRoot({ pictures, home, env: { OneDriveConsumer: 'e:\\cloud' } }), pictures).toBe('C:\\Users\\me\\Manga Shelf Upscaled')
+    }
+  })
+})
 
 describe('variant paths', () => {
   it('keeps the historical series-relative layout', () => {

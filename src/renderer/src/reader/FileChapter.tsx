@@ -10,6 +10,7 @@ import { EnhancedLayer } from './EnhancedLayer'
 import { PageCanvas, pixelWidth } from './PageCanvas'
 import { StripChapterFrame } from './StripChapterFrame'
 import type { StripPage } from './strip-math'
+import { useFilePicture } from './useFilePicture'
 import { useChapterInfo } from './useChapter'
 
 interface PagesOf {
@@ -58,18 +59,17 @@ function usePages(url: string | undefined, count: number): PagesOf | null {
 function FilePage({ url, page, picture, box, near, priority, retryToken, onError }: {
   url: string; page: number; picture: ImagePage | undefined; box: StripPage; near: StripSlot['near']; priority: number; retryToken: number; onError(error: unknown): void
 }) {
-  const [broken, setBroken] = useState(false)
-  useEffect(() => setBroken(false), [retryToken])
+  const shown = useFilePicture(picture?.url, retryToken)
   // A picture that cannot be shown gets the sheet that says so.
-  const asPicture = !!picture && !broken && (picture.width ?? 0) * (picture.height ?? 0) <= MAX_PIXELS
+  const asPicture = !!picture && !shown.drawn && (picture.width ?? 0) * (picture.height ?? 0) <= MAX_PIXELS
   if (asPicture) {
-    return <img key={retryToken} className="source-reader-image" src={picture.url} alt="" draggable={false} decoding="async" onError={() => setBroken(true)} />
+    return <img key={`${retryToken} ${shown.address}`} className="source-reader-image" src={shown.address} alt="" draggable={false} decoding="async" onLoad={shown.onLoad} onError={shown.onError} />
   }
-  const of = picture ? 1 : Math.ceil(pixelWidth(box.height) / MAX_EDGE)
+  const of = picture && shown.drawn !== 'pieces' ? 1 : Math.ceil(pixelWidth(box.height) / MAX_EDGE)
   return Array.from({ length: of }, (_, index) => {
     const top = box.top + box.height * index / of
     if (of > 1 && (top > near.bottom || top + box.height / of < near.top)) return null
-    return <PageCanvas key={index} url={url} page={page} width={box.width} piece={{ index, of }} priority={priority + index} retryToken={retryToken} onError={onError} />
+    return <PageCanvas key={index} url={url} page={page} width={box.width} height={box.height} piece={{ index, of }} priority={priority + index} retryToken={retryToken} onError={onError} onMended={shown.onMended} />
   })
 }
 

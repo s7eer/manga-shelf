@@ -55,11 +55,11 @@ async function openPdf(piece: Piece): Promise<Opened[]> {
   const { reader: { sourceUrl }, page, from, to } = piece
   const size = await getPageSize(sourceUrl, page)
   const tall = size.height / size.width
-  const width = Math.min(PDF_WIDTH, Math.max(1, LONGEST / (tall * (to - from))))
+  const width = Math.round(Math.min(PDF_WIDTH, Math.max(1, LONGEST / (tall * (to - from)))))
   const of = Math.ceil(width * tall / MAX_EDGE)
   const opened: Opened[] = []
   for (let index = Math.floor(from * of); index < Math.min(of, Math.ceil(to * of)); index++) {
-    const image = await pageRenderer.render(sourceUrl, page, width, { priority: 0, ...(of > 1 ? { piece: { index, of } } : {}) })
+    const image = await pageRenderer.render(sourceUrl, page, { width }, { priority: 0, ...(of > 1 ? { piece: { index, of } } : {}) })
     opened.push({ image, width: image.width, height: image.height, index, of, close: () => {}, piece: { ...piece, from: Math.max(from, index / of), to: Math.min(to, (index + 1) / of) } })
   }
   return opened

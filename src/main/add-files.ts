@@ -1,6 +1,8 @@
 import { createHash } from 'node:crypto'
 import { promises as fsp } from 'node:fs'
+import { homedir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
+import { isBareNumber, isBox, isPlaceName, readNamesIn } from '../shared/chapter-groups'
 import { sameTitle } from '../shared/chapter-list'
 import { isWholeVolume } from '../shared/chapter-name'
 import { isEditionName, isFormName } from '../shared/editions'
@@ -10,6 +12,7 @@ import { BOOK_FILE, chapterKindOfFile, isPageName, naturalCompare, parseChapterE
 import type { EditionFolder, ScanResult } from '../shared/types'
 import type { CoverStore } from './covers'
 import { readChapterFolder } from './chapter-folder'
+import { nameOfFolder } from './drives'
 import { bookCover, booksBeside, scanBooks } from './novel/files'
 import { scanFolder, withEditions } from './scanner'
 
@@ -83,9 +86,21 @@ async function asWorks(scan: ScanResult, besideWorks: boolean): Promise<ScanResu
   return isOneWork(scan, besideWorks) ? [{ ...scan, folderName: titleOfFolder(scan) }] : scanSideBySide(scan)
 }
 
-/** "Berserk\\Arabic" is no work called "Arabic", but Berserk in Arabic; "Novels\\Overlord v01.epub" is Overlord. */
+/** The work a folder is only a place in: One Punch Man for "One Punch Man\\Volume 3\\Chapter 5". Null when what lies around it can hold anything. */
+function workAround(path: string): string | null {
+  const above = dirname(path), name = basename(above)
+  if (!name || isBox(name) || resolve(above).toLowerCase() === homedir().toLowerCase()) return null
+  return isPlaceName(name) || isEditionName(name) ? workAround(above) : name
+}
+
+/**
+ * "Berserk\\Arabic" is no work called "Arabic", but Berserk in Arabic; "Novels\\Overlord v01.epub" is Overlord. Whoever chose
+ * the folder of one chapter, "One Punch Man\\Chapter 5", has a chapter of One Punch Man.
+ */
 function titleOfFolder(scan: ScanResult): string {
   const own = scan.folderName
+  const isChapter = scan.chapters.length === 1 && scan.chapters[0].absolutePath === scan.rootPath
+  if (isPlaceName(own) || (isChapter && isBareNumber(own))) return workAround(scan.rootPath) ?? own
   if (!isEditionName(own)) {
     // Calibre calls the folder of a book "The Quiet Sea (12)", with the book's number in its own list, and the file "The Quiet Sea - Some Writer.epub".
     const title = scan.suggestedKind === 'novel' ? /^(.*\S) \(\d+\)$/.exec(own)?.[1] : undefined
@@ -111,7 +126,7 @@ const filesIn = (scan: ScanResult): string[] => [...new Set(scan.chapters.flatMa
 function isOneWork(scan: ScanResult, besideWorks: boolean): boolean {
   const files = filesIn(scan)
   if (scan.chapters[0].absolutePath === scan.rootPath || files.some((file) => /[\\/]/.test(file))) return true
-  const read = readNames(files.map((name) => ({ name, kind: 'text' })))
+  const read = readNamesIn(scan.folderName, files.map((name) => ({ name, kind: 'text' })))
   const untitled = read.filter(({ title }) => !title).length
   if (untitled >= files.length / 2 || read.some(({ title }) => sameTitle(title, scan.folderName))) return true
   if (besideWorks) return false
@@ -138,9 +153,9 @@ async function scanFiles(paths: string[]): Promise<ScanResult[]> {
   const skipped: string[] = []
   /** Comics that lie in one folder: "Chapter 12.cbz" does not say of what, then the folder does. */
   const addComics = (root: string, entries: ChapterEntry[]) => {
-    const names = readNames(entries)
+    const names = readNamesIn(basename(root), entries)
     for (const [index, entry] of entries.entries()) {
-      const title = names[index].title || basename(root)
+      const title = names[index].title || nameOfFolder(root)
       const key = `${root}|${title}`.toLowerCase()
       const group = comics.get(key) ?? { root, title, entries: [] }
       group.entries.push(entry)
@@ -188,7 +203,7 @@ function sameNovel(root: string, names: string[]): { title: string; names: strin
   const groups = new Map<string, { title: string; names: string[] }>()
   const read = readNames(names.map((name) => ({ name, kind: 'text' })))
   for (const [index, name] of names.entries()) {
-    const title = read[index].title || (names.length > 1 ? basename(root) : name.replace(/\.[a-z]+$/i, ''))
+    const title = read[index].title || (names.length > 1 ? nameOfFolder(root) : name.replace(/\.[a-z]+$/i, ''))
     const group = groups.get(title.toLowerCase()) ?? { title, names: [] }
     group.names.push(name)
     groups.set(title.toLowerCase(), group)

@@ -1,4 +1,5 @@
-import { splitNovelFile } from '../../../shared/novel'
+import { calledNumber, isOfBook } from '../../../shared/chapter-name'
+import { splitNovelFile, volumeOfBook } from '../../../shared/novel'
 import type { Chapter, Series } from '../../../shared/types'
 import { seriesVolumes } from '../../../shared/volumes'
 import { fold } from './search'
@@ -21,8 +22,8 @@ const bookOf = (chapter: Chapter): string => splitNovelFile(chapter.file)?.name 
 /** "Mushoku Tensei - Volume 03.epub" says which volume it is; any other book goes by its file's name. */
 function ofBook(file: string): { name: string; volume: string | null } {
   const name = file.replace(/\.(epub|txt)$/i, '').split(/[\\/]/).pop()!.trim()
-  const said = /(?:\bvol(?:ume)?|\bv|المجلد|الجزء)[\s._-]*0*(\d{1,3})(?!\d)/i.exec(name)
-  const volume = said ? `Volume ${said[1]}` : null
+  const said = volumeOfBook(name)
+  const volume = said ? `Volume ${said}` : null
   return { name: volume ?? name, volume }
 }
 
@@ -39,8 +40,12 @@ function bySite(chapters: Chapter[]): Omit<Section, 'id'>[] {
   return sections
 }
 
-const numberName = (chapter: Chapter): string => (Number.isFinite(chapter.number) ? String(chapter.number) : chapter.label)
-const rangeName = (chapters: Chapter[]): string => `Chapters ${numberName(chapters[0])}–${numberName(chapters[chapters.length - 1])}`
+/** By the first and the last that count. A prologue in a book is 0.01 only to put it in its place. */
+function rangeName(chapters: Chapter[]): string {
+  const counted = chapters.filter((chapter) => (isOfBook(chapter) ? Number.isInteger(chapter.number) : Number.isFinite(chapter.number)))
+  const [first, last] = counted.length ? [counted[0].number, counted[counted.length - 1].number] : [chapters[0].label, chapters[chapters.length - 1].label]
+  return `Chapters ${first}–${last}`
+}
 
 export function novelSections(series: Pick<Series, 'chapters' | 'web' | 'volumeMap'>): Section[] {
   const { chapters } = series
@@ -75,8 +80,9 @@ export function novelSections(series: Pick<Series, 'chapters' | 'web' | 'volumeM
 export function findChapters(chapters: readonly Chapter[], query: string): Chapter[] {
   const wanted = fold(query).trim()
   if (!wanted) return []
-  const number = /^\d+(\.\d+)?$/.test(wanted) ? Number(wanted) : null
-  const found = chapters.filter((chapter) => fold(chapter.label).includes(wanted) || (number !== null && chapter.number === number))
-  // The very number that was typed comes before the chapters that only have it in them.
-  return number === null ? found : [...found.filter((chapter) => chapter.number === number), ...found.filter((chapter) => chapter.number !== number)]
+  const named = chapters.filter((chapter) => fold(chapter.label).includes(wanted))
+  if (!/^\d+(\.\d+)?$/.test(wanted)) return named
+  // The very number that was typed comes before the chapters that only have it in their name, and last the one at that place in the row.
+  const number = Number(wanted)
+  return [...new Set([...chapters.filter((chapter) => calledNumber(chapter) === number), ...named, ...chapters.filter((chapter) => chapter.number === number)])]
 }

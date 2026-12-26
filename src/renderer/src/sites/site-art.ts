@@ -1,27 +1,32 @@
 /**
- * The picture of each site on the strip: covers of what it lists newest. They are kept small in
- * the app itself, so the strip is full of pictures from the first moment and without a connection.
+ * The picture of each site on the plate and in the sheet: a cover of what it lists newest. It is kept small in the app itself,
+ * so every site has its picture from the first moment and without a connection.
  */
-import { useEffect, useSyncExternalStore } from 'react'
-import type { SourceId, SourceInfo, SourceMangaSummary } from '../../../shared/sources'
+import { useEffect, useMemo, useSyncExternalStore } from 'react'
+import type { FeedWork } from '../../../shared/feed'
+import type { SourceId } from '../../../shared/sources'
 import { COVER } from '../components/SitePicture'
+import { smallSize } from '../home/faces'
+import { lookFor } from '../home/looks'
 import { hasBackend } from '../state/library'
 import { webImageSrc } from '../state/sources'
 
 const KEY = 'manga-shelf:site-art'
-const PICTURES = 2
 /** Covers to try before giving up: some never load. */
-const TRIES = 6
-/** Enough for the tallest panel on a dense screen. */
-const WIDTH = 300
-/** Sites asked at the same time for their first picture. */
-const AT_ONCE = 3
+const TRIES = 3
+/** Enough for the tallest slice on a dense screen. */
+const WIDTH = 220
+/** A picture is made anew when it is older than this. */
+const DAY = 24 * 3_600_000
 
-interface SiteArt {
-  /** The first cover when these were made: the same one means nothing is new. */
+export interface SiteArt {
+  /** The cover it was made from. */
   from: string
-  /** Small pictures as data: addresses. */
+  at?: number
+  /** Small pictures as data: addresses. The first one counts. */
   pictures: string[]
+  /** Where its face is, in hundredths. */
+  look?: [x: number, y: number]
 }
 type Art = Record<string, SiteArt>
 
@@ -48,34 +53,25 @@ function change(next: Art): void {
   for (const listener of listeners) listener()
 }
 
-async function small(url: string): Promise<string | null> {
+async function small(url: string): Promise<Pick<SiteArt, 'pictures' | 'look'> | null> {
   try {
     const response = await fetch(webImageSrc(url, COVER.card))
     if (!response.ok) return null
-    const bitmap = await createImageBitmap(await response.blob())
+    const bitmap = await createImageBitmap(await response.blob()), shape = bitmap.height / bitmap.width
     const canvas = document.createElement('canvas')
     canvas.width = Math.min(WIDTH, bitmap.width)
-    canvas.height = Math.min(Math.round(canvas.width * bitmap.height / bitmap.width), WIDTH * 2)
+    canvas.height = Math.min(Math.round(canvas.width * shape), WIDTH * 2)
     const context = canvas.getContext('2d')!
     context.imageSmoothingQuality = 'high'
-    context.drawImage(bitmap, 0, 0, canvas.width, canvas.width * bitmap.height / bitmap.width)
+    context.drawImage(bitmap, 0, 0, canvas.width, canvas.width * shape)
+    const { width, height } = smallSize(canvas.width / canvas.height), copy = new OffscreenCanvas(width, height).getContext('2d', { willReadFrequently: true })!
+    copy.drawImage(canvas, 0, 0, width, height)
     bitmap.close()
-    return canvas.toDataURL('image/webp', 0.8)
+    const { x, y } = lookFor(copy.getImageData(0, 0, width, height).data, width, height)
+    return { pictures: [canvas.toDataURL('image/webp', 0.8)], look: [Math.round(x), Math.round(y)] }
   } catch {
     return null
   }
-}
-
-/** Make a site's pictures from the works it just listed. */
-export async function rememberArt(site: SourceId, works: SourceMangaSummary[]): Promise<void> {
-  const covers = works.flatMap((work) => work.thumbnail ?? []).slice(0, TRIES)
-  if (!covers.length || covers[0] === current()[site]?.from) return
-  const pictures: string[] = []
-  for (const cover of covers) {
-    const picture = pictures.length < PICTURES ? await small(cover) : null
-    if (picture) pictures.push(picture)
-  }
-  if (pictures.length) change({ ...current(), [site]: { from: covers[0], pictures } })
 }
 
 export function forgetArt(site: SourceId): void {
@@ -83,26 +79,41 @@ export function forgetArt(site: SourceId): void {
   if (gone) change(rest)
 }
 
-/** Asked for once in a run: a site that is down is not asked again and again. */
-const tried = new Set<SourceId>()
-
-export function useSiteArt(sources: SourceInfo[], active: SourceId | null, load: (site: SourceId) => Promise<unknown>): Art {
-  const known = useSyncExternalStore((listener) => { listeners.add(listener); return () => { listeners.delete(listener) } }, current)
-  useEffect(() => {
-    if (!hasBackend()) return
-    let stopped = false
-    // The site on screen is loading its works already, and brings its picture with them.
-    const queue = sources.map((source) => source.id).filter((id) => id !== active && !tried.has(id) && !current()[id])
-    const work = async () => {
-      for (let site = queue.shift(); site && !stopped; site = queue.shift()) {
-        tried.add(site)
-        await load(site)
-      }
+const idle = (): Promise<void> => new Promise((done) => { requestIdleCallback(() => done(), { timeout: 2000 }) })
+let making = false
+/** One after the other, while nothing else is to do. Two sites do not get the same cover. */
+async function make(covers: ReadonlyMap<SourceId, string[]>): Promise<void> {
+  if (making) return
+  making = true
+  const used = new Set(Object.values(current()).map(({ from }) => from))
+  for (const [site, all] of covers) {
+    const old = current()[site]
+    if (old && Date.now() - (old.at ?? 0) < DAY) continue
+    for (const from of all.filter((cover) => cover === old?.from || !used.has(cover)).slice(0, TRIES)) {
+      await idle()
+      const picture = await small(from)
+      if (!picture) continue
+      used.add(from)
+      change({ ...current(), [site]: { from, at: Date.now(), ...picture } })
+      break
     }
-    for (let i = 0; i < AT_ONCE; i++) void work()
-    return () => { stopped = true }
-  // Only a change of the list starts a new round; choosing another site does not.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sources])
-  return known
+  }
+  making = false
+}
+
+/** The pictures of all sites. They are made from these works, the newest first. */
+export function useSiteArt(works: readonly FeedWork[] | null): Art {
+  const known = useSyncExternalStore((listener) => { listeners.add(listener); return () => { listeners.delete(listener) } }, current)
+  // One that changes would jump: what is drawn stays until the page is opened again.
+  const first = useMemo(current, [])
+  useEffect(() => {
+    if (!hasBackend() || !works?.length) return
+    const covers = new Map<SourceId, string[]>()
+    for (const { places, thumbnail } of [...works].sort((a, b) => (b.time ?? 0) - (a.time ?? 0))) {
+      const site = places[0]?.sourceId
+      if (site && thumbnail) covers.set(site, [...(covers.get(site) ?? []), thumbnail])
+    }
+    void make(covers)
+  }, [works])
+  return useMemo(() => ({ ...known, ...first }), [known, first])
 }

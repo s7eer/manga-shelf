@@ -10,7 +10,7 @@ import { createServer } from 'node:http'
 import { join, resolve } from 'node:path'
 import { make7z, makeRar5 } from '../fixtures/archives.ts'
 import { drawPng, makeZip } from './fixtures.mjs'
-import { goHome, launchApp, openSettings, ROOT, shot } from './harness.mjs'
+import { chooseSite, goHome, launchApp, openAddSite, openSettings, openSheet, openSiteWork, ROOT, shot, sitesShown, siteWork } from './harness.mjs'
 
 const ok = (value, label) => { console.log(`${value ? 'PASS' : 'FAIL'}  ${label}`); if (!value) process.exitCode = 1 }
 const only = Number(process.argv[2]) || 0
@@ -56,20 +56,21 @@ async function startSite({ pages, chapters }) {
 }
 async function addSite(page, name = 'My Site') {
   await page.click('[data-testid=topbar-browse]')
-  await page.click('[data-testid=add-site]')
+  await openAddSite(page)
   await page.fill('[data-testid=site-address]', 'fake-site.com')
   await page.click('[data-testid=site-check]')
   await page.waitForSelector('[data-testid=site-ready]', { timeout: 60000 })
   await page.fill('[data-testid=site-name]', name)
   await page.click('[data-testid=site-accept]')
-  await page.locator('.work').first().waitFor()
+  await sitesShown(page, name)
+  await page.locator('[data-testid=lean-work]').first().waitFor()
 }
 async function openWork(page, title) {
-  if (!(await page.locator(`.work:has-text("${title}")`).count())) {
+  if (!(await siteWork(page, title).count())) {
     await page.click('[data-testid=topbar-browse]')
-    await page.locator('[data-testid=source-tab]:has-text("My Site")').click()
+    await chooseSite(page, 'My Site')
   }
-  await page.click(`.work:has-text("${title}")`)
+  await openSiteWork(page, title)
   await page.locator('.source-chapter-open').first().waitFor()
 }
 const downloads = (page) => page.evaluate(() => window.mangaShelf.listSourceDownloads())
@@ -187,7 +188,8 @@ if (!only || only === 2) {
     ok(names.some(({ arabic }) => arabic === 'توكا') && names.some(({ arabic }) => arabic === 'كانيكي'), `the names of the work are kept: ${names.map(({ arabic }) => arabic).join(', ')}`)
     await goHome(page)
     await page.click('[data-testid=topbar-browse]')
-    ok(await until(() => page.locator('[data-testid=source-tab]:has-text("My Best Site")').count()), 'so is the site, with its new name')
+    await openSheet(page)
+    ok(await until(() => page.locator('[data-testid=site-slice]:has-text("My Best Site")').count()), 'so is the site, with its new name')
     await goHome(page)
     ok(await until(async () => (await pictures(page)).length >= 3 && (await pictures(page)).every(Boolean)), `no picture on Home is broken: ${(await pictures(page)).join(', ')} wide`)
     await app.close()

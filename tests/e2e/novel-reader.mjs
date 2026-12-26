@@ -142,7 +142,13 @@ try {
   await page.waitForTimeout(200)
   await page.click('.novel-picture button')
   await page.waitForSelector('.novel-zoom[open]')
-  ok(await page.evaluate(() => { const box = document.querySelector('.novel-zoom img').getBoundingClientRect(); return box.height === innerHeight }), 'a press shows a picture over the whole window')
+  await page.waitForSelector('.novel-zoom img[data-there]')
+  // As large as its shape allows, with a light ground: a map is often black lines on nothing.
+  ok(await page.evaluate(() => {
+    const image = document.querySelector('.novel-zoom img'), box = image.getBoundingClientRect(), all = image.parentElement.getBoundingClientRect()
+    const fills = Math.abs(box.height - innerHeight) < 1 || Math.abs(box.width - document.documentElement.clientWidth) < 20
+    return all.height === innerHeight && fills && Math.abs(box.width / box.height - image.naturalWidth / image.naturalHeight) < 0.02 && getComputedStyle(image).backgroundColor === 'rgb(246, 246, 247)'
+  }), 'a press shows a picture over the whole window, in its own shape')
   await page.keyboard.press('Escape')
   await page.waitForTimeout(150)
   await page.keyboard.press('Space')
@@ -561,7 +567,7 @@ try {
   writeChapters(NOVELS, { en1: changed })
   await openWork('light')
   await page.click('[data-testid=novel-work] [data-chapter="1"]')
-  await page.waitForFunction(() => document.querySelector('.novel-chunk [data-n="3"]')?.lang === 'ar', null, { timeout: 8000 })
+  await page.waitForFunction(() => document.querySelector('.novel-chunk [data-n="3"]')?.lang === 'ar' && [...document.querySelectorAll('.novel-chunk [data-n]')].slice(0, 12).some((entry) => entry.lang !== 'ar'), null, { timeout: 8000 }).catch(() => {})
   ok((await page.evaluate(() => document.querySelector('.novel-chunk [data-n="4"], .novel-chunk [data-n="5"]') && [...document.querySelectorAll('.novel-chunk [data-n]')].slice(0, 12).filter((entry) => entry.lang !== 'ar').map((entry) => entry.textContent))).join() === 'A new sentence stands here now.', 'a text that was changed is noticed, paragraph by paragraph')
   await page.keyboard.press('t')
   await page.waitForFunction(() => document.querySelector('.novel-chunk')?.textContent.includes('بالعربية: A new sentence'), null, { timeout: 15_000 })

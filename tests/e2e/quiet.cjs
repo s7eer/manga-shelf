@@ -3,7 +3,7 @@
  * and do not stand in the task bar. The app notices nothing: to it the window is where it put it, and in front.
  * Loaded by harness.mjs before the app. MANGA_SHELF_TEST_VISIBLE=1 shows the windows again.
  */
-const { app, BrowserWindow, dialog, Menu, Notification, screen, shell } = require('electron')
+const { app, BrowserWindow, clipboard, dialog, Menu, Notification, screen, shell } = require('electron')
 
 /** So far to the left no screen stands. */
 const AWAY = 30000
@@ -99,3 +99,9 @@ outside('openPath', '')
 shell.showItemInFolder = (path) => console.error(`[outside] showItemInFolder | ${path}`)
 shell.beep = () => {}
 Menu.prototype.popup = function () { console.error(`[outside] menu | ${this.items.map(({ label, role }) => label || role).join(' | ')}`) }
+// What that person has copied stays theirs: the app gets a clipboard of its own, to be looked at as `__clipboard`.
+const ownClipboard = globalThis.__clipboard = { text: '' }
+clipboard.writeText = async (text) => { ownClipboard.text = text }
+clipboard.readText = async () => ownClipboard.text
+clipboard.write = async () => { ownClipboard.text = '' }
+app.on('web-contents-created', (_, contents) => { contents.paste = () => { void contents.insertText(ownClipboard.text) }; for (const name of ['copy', 'cut']) contents[name] = () => {} })

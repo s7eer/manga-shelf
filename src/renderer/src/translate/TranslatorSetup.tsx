@@ -32,7 +32,7 @@ export function TranslatorSetup({ translator, state }: { translator: TranslatorI
         <span className="translate-command">
           <code>{signIn}</code>
           <button type="button" className="reader-control small" onClick={() => {
-            void navigator.clipboard.writeText(signIn).then(() => setCopied(true)).catch(() => setCopied(false))
+            void window.mangaShelf.copyText(signIn).then(() => setCopied(true)).catch(() => setCopied(false))
           }}>{copied ? 'Copied' : 'Copy'}</button>
         </span>
       </li>

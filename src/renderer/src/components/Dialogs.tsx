@@ -1,44 +1,46 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import type { EditionFolder, EditionFolderStatus, Series } from '../../../shared/types'
-import { normalizeAliases } from '../../../shared/download-folders'
+import { apart } from '../../../shared/apart'
+import { normalizeAliases, typedAliases } from '../../../shared/download-folders'
 import { isLoose } from '../../../shared/loose-files'
 import { knownVolumeMap } from '../../../shared/known-series'
+import { sameTitle } from '../../../shared/chapter-list'
 import { defaultEditionName, normalizeEditionFolders } from '../../../shared/editions'
 import { presentError } from '../../../shared/errors'
 import { numbersTell, parseVolumeMap, seriesVolumes, volumesWithoutCover } from '../../../shared/volumes'
-import {
-  anilistFacts,
-  anilistAuthorLine,
-  anilistStatusLabel,
-  mediaFromMetadata,
-  type AniListMedia,
-  type AniListQuery
-} from '../../../shared/anilist'
+import { anilistFacts, anilistAuthorLine } from '../../../shared/anilist'
 import { isNovel } from '../../../shared/kinds'
 import { savedStay } from '../library/work-facts'
 import { hasBackend, useLibrary, volumesOf } from '../state/library'
 import { showNotice } from './Notices'
-import { plural } from './common'
+import { MOST_LETTERS, plural } from './common'
 import { DialogHead, Modal } from './Modal'
 import { OnlineReview, type OnlineApply } from './OnlineReview'
 import { lookupNumbers, lookupTitle } from '../../../shared/web-series'
-import { isDownloadFolder, scanWork } from '../state/scan-work'
+import { lostFilesOf } from '../state/found-again'
+import { isDownloadFolder, lookAtWork } from '../state/scan-work'
 import { useWebRefresh } from '../state/web-library'
 import { openAniListPicker } from '../state/anilist-picker'
 import { useMoveWork } from '../library/useMoveWork'
 import { useNav } from '../state/nav'
 import { withCoversHere } from '../pdf/thumbnails'
+import { MoreFolders } from './MoreFolders'
 import { MoveQuestion } from './MoveQuestion'
 
 export { AddDialog } from './AddDialog'
+export { AniListPickerDialog } from './AniListPicker'
 export { DialogHead, Modal } from './Modal'
+
+/** The other names of a series with the one it was found under online; undefined when that one is known. */
+const withName = ({ title, aliases = [] }: Series, name: string | undefined): string[] | undefined =>
+  (name && ![title, ...aliases].some((known) => sameTitle(known, name)) ? normalizeAliases([...aliases, name]) : undefined)
 
 /**
  * The online review panel opened from a notice ("Review online info") for a series that
  * was added automatically but could not be matched with confidence.
  */
 export function OnlineReviewDialog({ seriesId, open, onClose }: { seriesId: string | null; open: boolean; onClose: () => void }) {
-  const { library, applyOnlineInfo } = useLibrary()
+  const { library, applyOnlineInfo, updateSeries } = useLibrary()
   const series = seriesId ? library.series.find((entry) => entry.id === seriesId) : undefined
   const folder = series?.downloadSource?.name ?? series?.rootPath.split(/[\\/]/).filter(Boolean).pop() ?? ''
   const knownMap = series ? knownVolumeMap(series.title, folder) : null
@@ -59,7 +61,10 @@ export function OnlineReviewDialog({ seriesId, open, onClose }: { seriesId: stri
           aliases={series.aliases}
           anilistId={series.anilist?.id}
           web={series.web}
-          onApply={({ volumeMap, volumeMapSource, covers, failedCovers }) => {
+          covered={Object.keys(withCoversHere(series).customCovers ?? {}).map(Number)}
+          onApply={({ volumeMap, volumeMapSource, covers, failedCovers, name }) => {
+            const aliases = withName(series, name)
+            if (aliases) updateSeries(series.id, { aliases })
             applyOnlineInfo(series.id, {
               ...(volumeMap ? { volumeMap } : {}),
               ...(volumeMap && volumeMapSource ? { volumeMapSource } : {}),
@@ -215,23 +220,21 @@ export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { ser
     })
   }
 
-  const submit = async (event: FormEvent) => {
-    event.preventDefault()
-    let volumeMap: number[] | null
-    try {
-      volumeMap = parseVolumeMap(mapText, !!(series.web || series.volumesByNumber))
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
-      return
-    }
-    if (editions.some((edition) => !edition.name.trim())) {
-      setError('Give every edition folder a name.')
-      return
-    }
+  const savedAliases = series.aliases ?? []
+  // A work from a download folder has its own title among them.
+  const wantedAliases = aliasesText.trim() === savedAliases.join(', ') ? savedAliases
+    : typedAliases(aliasesText, savedAliases).filter((alias) => alias.toLowerCase() !== title.trim().toLowerCase())
+  /** Something was typed or chosen here that the work does not have yet. */
+  const unsaved = (title.trim() !== '' && title.trim() !== series.title) || mapText.trim() !== savedMap || offset !== series.spreadOffset || direction !== series.readingDirection
+    || JSON.stringify(wantedAliases) !== JSON.stringify(savedAliases) || JSON.stringify(editions) !== JSON.stringify(series.editions ?? [])
+
+  /** Throws what a person has to put right first. */
+  const save = async (): Promise<void> => {
+    const volumeMap = parseVolumeMap(mapText, !!(series.web || series.volumesByNumber))
+    if (editions.some((edition) => !edition.name.trim())) throw new Error('Give every edition folder a name.')
     const cleaned = normalizeEditionFolders(editions)
     const previous = series.editions ?? []
     const editionsChanged = JSON.stringify(cleaned) !== JSON.stringify(previous)
-    const aliases = normalizeAliases(aliasesText.split(',')).filter((alias) => alias.toLowerCase() !== title.trim().toLowerCase())
     const mapChanged = JSON.stringify(volumeMap) !== JSON.stringify(series.volumeMap)
     // Before the new title is shown: how names are written in Arabic is kept under the title.
     if (title.trim() && title.trim() !== series.title && hasBackend()) await window.mangaShelf.carryWorkNames(series.title, title.trim()).catch(() => undefined)
@@ -242,21 +245,34 @@ export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { ser
       spreadOffset: offset,
       readingDirection: direction,
       editions: cleaned.length ? cleaned : undefined,
-      aliases: aliases.length ? aliases : undefined
+      aliases: wantedAliases.length ? wantedAliases : undefined
     })
     if (editionsChanged && hasBackend()) {
       setError('')
       setMessage('Scanning edition folders…')
       try {
-        const scan = await scanWork(series, cleaned)
+        const { scan, lost, stillMissing } = await lookAtWork(series, cleaned)
         rescanSeries(series.id, scan, {
+          lost, stillMissing,
           dropVariantNames: [...previous.map((edition) => edition.name), ...cleaned.map((edition) => edition.name)]
         })
       } catch (e) {
         setMessage('')
-        setError(`Saved, but the chapters could not be rescanned: ${presentError(e).message}`)
-        return
+        throw new Error(`Saved, but the chapters could not be rescanned: ${presentError(e).message}`)
       }
+    }
+  }
+  const submit = (event: FormEvent) => {
+    event.preventDefault()
+    void save().then(onClose, (e) => setError(e instanceof Error ? e.message : String(e)))
+  }
+  /** Closed by the cross or Escape. Other buttons here act at once, so what was only typed must not go without a word. */
+  const close = () => {
+    // Closing a dialog is told twice: by the button, and by the dialog itself once it is gone.
+    if (open && unsaved) {
+      showNotice(`The changes to ${apart(series.title)} were not saved.`, [{
+        label: 'Save them', run: () => { void save().catch((e) => showNotice(e instanceof Error ? e.message : String(e))) }
+      }])
     }
     onClose()
   }
@@ -275,16 +291,20 @@ export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { ser
       if (series.downloadSource && !(isLoose(series) && !(await isDownloadFolder(series.downloadSource.folder)))) {
         // Flat download series share their root with other series; scan only this source.
         const found = await window.mangaShelf.rescanDownloadSeries(series.downloadSource)
-        const { added, editions } = addDownloadedChapters(series.id, found)
-        setMessage(added + editions ? `${plural(added + editions, 'new file')}.` : 'No changes found.')
+        const lost = (await lostFilesOf([series])).get(series.id)
+        const { added, editions, replaced } = addDownloadedChapters(series.id, found, lost)
+        const fresh = added + editions + replaced
+        if (!fresh && lost?.all) throw new Error('ENOENT')
+        setMessage(fresh ? `${plural(fresh, 'new file')}.` : 'No changes found.')
         return
       }
-      const scan = await scanWork(series)
+      const { scan, lost, stillMissing } = await lookAtWork(series)
       const { added, removed, kept } = rescanSeries(series.id, scan, {
+        lost, stillMissing,
         dropVariantNames: (series.editions ?? []).map((edition) => edition.name),
         changed: 'all'
       })
-      if (kept) setMessage('This folder is empty now, so its chapters were kept as they are. Put the files back, or press “Change folder…” to show where they are now.')
+      if (kept) setMessage('The folder is empty or gone, so its chapters were kept. Put the files back, or press “Change folder…”.')
       else setMessage(added || removed ? `${plural(added, 'new file')}, ${removed} removed.` : 'No changes found.')
       void refreshEditionStatus(series.editions ?? [])
     } catch (e) {
@@ -360,7 +380,12 @@ export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { ser
     }
   }
 
-  const applyOnline = ({ volumeMap, volumeMapSource, covers, failedCovers }: OnlineApply) => {
+  const applyOnline = ({ volumeMap, volumeMapSource, covers, failedCovers, name }: OnlineApply) => {
+    const aliases = withName(series, name)
+    if (aliases) {
+      updateSeries(series.id, { aliases })
+      setAliasesText(aliases.join(', '))
+    }
     if (volumeMap) {
       updateSeries(series.id, {
         volumeMap,
@@ -495,23 +520,24 @@ export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { ser
   const aniListAuthor = aniList ? anilistAuthorLine(aniList) : null
 
   return (
-    <Modal open={open} onClose={onClose} labelledBy="settings-title" id="settings-dialog">
+    <Modal open={open} onClose={close} labelledBy="settings-title" id="settings-dialog">
       <Modal open={online} onClose={() => setOnline(false)} labelledBy="online-title" id="online-dialog">
         <DialogHead id="online-title" title="Find online" onClose={() => setOnline(false)} />
-        <OnlineReview mode="series" title={title.trim() || series.title} chapters={series.chapters} currentMap={currentMap}
+        <OnlineReview mode="series" title={lookupTitle({ ...series, title: title.trim() || series.title })} chapters={series.chapters} currentMap={currentMap}
           knownMap={suggested} coverPrefix={series.id} folderName={seriesFolder()} aliases={series.aliases}
-          anilistId={series.anilist?.id} web={series.web} onApply={applyOnline} onSkip={() => setOnline(false)} />
+          anilistId={series.anilist?.id} web={series.web} covered={Object.keys(withCoversHere(series).customCovers ?? {}).map(Number)} onApply={applyOnline} onSkip={() => setOnline(false)} />
       </Modal>
       <form onSubmit={submit}>
-        <DialogHead id="settings-title" title="Series settings" onClose={onClose} />
+        <DialogHead id="settings-title" title="Series settings" onClose={close} />
         <p className="dialog-note folder-path" title={series.rootPath}>{series.rootPath}</p>
+        <MoreFolders series={series} />
         <label className="add-label">
           Series title
-          <input type="text" maxLength={80} value={title} onChange={(e) => setTitle(e.target.value)} />
+          <input type="text" maxLength={MOST_LETTERS} value={title} onChange={(e) => setTitle(e.target.value)} />
         </label>
         <label className="add-label">
           Also known as
-          <input type="text" maxLength={160} value={aliasesText} data-testid="series-aliases"
+          <input type="text" maxLength={2000} value={aliasesText} data-testid="series-aliases"
             placeholder="Other names, separated by commas" onChange={(e) => setAliasesText(e.target.value)} />
         </label>
         {series.downloadSource && series.downloadSource.folder !== series.rootPath && (
@@ -627,7 +653,7 @@ export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { ser
         <div className="settings-row">
           <button type="button" className="reader-control" onClick={rescan} data-testid="rescan-series">{series.web ? 'Check for new chapters' : 'Rescan folder'}</button>
           {!series.web && hasBackend() && <button type="button" className="reader-control" onClick={() => { setMessage(''); setError(''); void move.choose() }} disabled={move.busy} data-testid="change-folder">{move.busy ? 'Scanning…' : 'Change folder…'}</button>}
-          {series.web && <button type="button" className="reader-control" data-testid="change-site" onClick={() => { onClose(); navigate({ name: 'source-manga', sourceId: series.web!.sourceId, url: series.web!.url, others: true }) }}>Change site…</button>}
+          {series.web && <button type="button" className="reader-control" data-testid="change-site" onClick={() => { close(); navigate({ name: 'source-manga', sourceId: series.web!.sourceId, url: series.web!.url, others: true }) }}>Change site…</button>}
           {!novel && <>
           <button type="button" className="reader-control" onClick={coversFromFolder} data-testid="covers-from-folder">Covers from folder&#8230;</button>
           <button type="button" className="reader-control" onClick={() => void findMissingCovers()} disabled={coverBusy}
@@ -639,142 +665,30 @@ export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { ser
           <span className="micro" aria-live="polite">{message || move.said}</span>
         </div>
         <MoveQuestion series={series} move={move} />
-        {(error || move.error) && <p className="dialog-error" role="alert">{error || move.error}</p>}
-        {confirmRemove && (
-          <p className="dialog-note">
-            This removes the series and its reading history (progress, read marks, bookmarks).{' '}
-            {series.web ? `Nothing changes on the site.${savedStay(series)}` : 'Your files are not touched.'} This cannot be undone.
-          </p>
-        )}
-        <div className="settings-actions">
-          {confirmRemove ? (
-            <>
-              <button type="button" className="reader-control danger" onClick={() => { removeSeries(series.id); onClose(); onRemoved() }}>
-                Confirm remove
-              </button>
-              <button type="button" className="reader-control" onClick={() => setConfirmRemove(false)}>Keep series</button>
-            </>
-          ) : (
-            <button type="button" className="reader-control" onClick={() => setConfirmRemove(true)}>Remove from library</button>
+        {/* Always in sight, with what it has to say: the dialog is higher than most windows. */}
+        <div className="settings-foot">
+          {(error || move.error) && <p className="dialog-error" role="alert">{error || move.error}</p>}
+          {confirmRemove && (
+            <p className="dialog-note">
+              This removes the series and its reading history (progress, read marks, bookmarks).{' '}
+              {series.web ? `Nothing changes on the site.${savedStay(series)}` : 'Your files are not touched.'} This cannot be undone.
+            </p>
           )}
-          <button type="submit" className="button">Save</button>
+          <div className="settings-actions">
+            {confirmRemove ? (
+              <>
+                <button type="button" className="reader-control danger" onClick={() => { removeSeries(series.id); onClose(); onRemoved() }}>
+                  Confirm remove
+                </button>
+                <button type="button" className="reader-control" onClick={() => setConfirmRemove(false)}>Keep series</button>
+              </>
+            ) : (
+              <button type="button" className="reader-control" onClick={() => setConfirmRemove(true)}>Remove from library</button>
+            )}
+            <button type="submit" className="button">{unsaved ? 'Save' : 'Done'}</button>
+          </div>
         </div>
       </form>
-    </Modal>
-  )
-}
-
-/**
- * The manual "Choose the right AniList entry" picker. Opened from a low-confidence
- * notice or from Series settings, it applies the chosen entry (confidence 100).
- */
-export function AniListPickerDialog({ seriesId, open, onClose }: { seriesId: string | null; open: boolean; onClose: () => void }) {
-  const { library, applyAniListInfo } = useLibrary()
-  const series = seriesId ? library.series.find((entry) => entry.id === seriesId) : undefined
-  const [candidates, setCandidates] = useState<AniListMedia[]>([])
-  const [busy, setBusy] = useState(false)
-  const [message, setMessage] = useState('')
-
-  const queryFor = (target: Series): AniListQuery => ({
-    title: target.title,
-    folderName: target.rootPath.split(/[\\/]/).filter(Boolean).pop() ?? '',
-    seriesId: target.id,
-    chapterNumbers: target.chapters.map((chapter) => chapter.number),
-    volumeCount: volumesOf(target).length,
-    hasCustomCovers: !!target.customCovers && Object.keys(target.customCovers).length > 0
-  })
-
-  const load = async (force: boolean) => {
-    if (!series || !hasBackend()) return
-    setBusy(true)
-    setMessage(force ? 'Searching AniList…' : 'Looking up AniList…')
-    try {
-      const result = await window.mangaShelf.lookupAniList({ ...queryFor(series), force })
-      if (!result.ok) {
-        setCandidates([])
-        setMessage(result.message)
-        return
-      }
-      const list = result.value.candidates.length
-        ? result.value.candidates
-        : result.value.match
-          ? [mediaFromMetadata(result.value.match)]
-          : []
-      setCandidates(list)
-      setMessage(list.length ? '' : `No AniList manga entry was found for “${series.title}”. Try a shorter English title.`)
-    } catch (error) {
-      setCandidates([])
-      setMessage(presentError(error).message)
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  useEffect(() => {
-    if (!open || !series) {
-      setCandidates([])
-      setMessage('')
-      return
-    }
-    void load(false)
-    // Only when the dialog opens or points at another series.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, seriesId])
-
-  const choose = async (candidate: AniListMedia) => {
-    if (!series || !hasBackend()) return
-    setBusy(true)
-    setMessage('Saving…')
-    try {
-      const result = await window.mangaShelf.chooseAniListEntry(queryFor(series), candidate.id)
-      if (!result.ok) {
-        setMessage(result.message)
-        return
-      }
-      if (!result.value.match) {
-        setMessage('That entry could not be read from AniList. Try again.')
-        return
-      }
-      const { cover, ...metadata } = result.value.match
-      applyAniListInfo(series.id, metadata, cover)
-      showNotice('AniList info updated.')
-      onClose()
-    } catch (error) {
-      setMessage(presentError(error).message)
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  return (
-    <Modal open={open && !!series} onClose={onClose} labelledBy="anilist-picker-title" id="anilist-picker-dialog">
-      <DialogHead id="anilist-picker-title" title={series ? `Choose AniList entry: ${series.title}` : 'Choose AniList entry'} onClose={onClose} />
-      {message && <p className={busy ? 'micro' : 'dialog-error'} role="status" data-testid="anilist-picker-message">{message}</p>}
-      <ul className="anilist-candidates" data-testid="anilist-candidates">
-        {candidates.map((candidate) => (
-          <li key={candidate.id} className="anilist-candidate-row" data-testid="anilist-candidate">
-            <button type="button" className="anilist-candidate" disabled={busy} onClick={() => void choose(candidate)}
-              data-testid={`anilist-pick-${candidate.id}`}>
-              <span className="anilist-candidate-title">{candidate.title}</span>
-              <span className="micro">
-                {[
-                  candidate.startYear,
-                  candidate.format === 'ONE_SHOT' ? 'One-shot' : 'Manga',
-                  candidate.chapters ? plural(candidate.chapters, 'chapter') : null,
-                  anilistStatusLabel(candidate.status),
-                  candidate.averageScore !== null ? `${candidate.averageScore}%` : null
-                ].filter(Boolean).join(' · ')}
-              </span>
-            </button>
-          </li>
-        ))}
-      </ul>
-      <div className="settings-row">
-        <button type="button" className="reader-control small" onClick={() => void load(true)} disabled={busy} data-testid="anilist-search-again">
-          Search again
-        </button>
-        <button type="button" className="reader-control small" onClick={onClose} disabled={busy}>Cancel</button>
-      </div>
     </Modal>
   )
 }

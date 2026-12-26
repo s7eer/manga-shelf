@@ -383,8 +383,11 @@ await page.waitForSelector('[data-testid=add-twin]')
 await page.click('#add-dialog button[type=submit]')
 lib = await waitLibrary((l) => seriesNamed(l, 'Alpha').chapters.length === 3, 'the third chapter')
 ok(seriesNamed(lib, 'Alpha').chapters.map((c) => `${c.label} +${c.variants.length}`).join() === 'Chapter 1 +1,Chapter 2 +1,Chapter 3 +0', `no chapter stands in the list twice: ${seriesNamed(lib, 'Alpha').chapters.map((c) => `${c.label} +${c.variants.length}`).join()}`)
-const told = await page.locator('[data-testid=notice]').last()
-ok(/1 chapter and 2 extra versions added to Alpha/.test(await told.textContent()), `the notice says what came in: ${await told.textContent()}`)
+// By its words: what is said about the four works before comes a moment after the last of them, and can stand under it.
+const told = page.locator('[data-testid=notice]', { hasText: 'added to Alpha' })
+await told.waitFor({ timeout: 5000 }).catch(() => {})
+const joined = await told.count() ? await told.textContent() : 'nothing'
+ok(/1 chapter and 2 extra versions added to Alpha/.test(joined), `the notice says what came in: ${joined}`)
 await shot(page, 'more-files-joined')
 await told.getByRole('button', { name: 'Undo' }).click()
 lib = await waitLibrary((l) => seriesNamed(l, 'Alpha').chapters.length === 2, 'Undo')

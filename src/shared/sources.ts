@@ -30,6 +30,8 @@ export interface SourceInfo {
   hasSearch: boolean
   /** Read through a recipe; the reader can rename, move or remove it. */
   added?: boolean
+  /** Its lists go by name or by chance and print no times: they do not say what is new. */
+  undated?: true
   /** A site of novels: its chapters are text (SourceApi has no pages for them, see readNovelChapter). */
   novels?: boolean
   /** It has comics, and novels beside them: every work says which it is (`kind`), and its novels can be listed alone. */
@@ -53,10 +55,20 @@ export interface SourceMangaSummary {
   latestAt?: number
   /** The latest it can have been, where the listing only says "2 days ago" or names the day. */
   latestBy?: number
+  /** Newer chapters than that one are there, and are sold: it is one of those that brought the work to the front. */
+  sold?: true
   /** What the site says it is, when it says so. */
   kind?: WorkKind
   /** What else it is called there ("Attack on Titan", "進撃の巨人"), the English name first where the site says which it is. Only to find it by. */
   names?: string[]
+  /** Its genres in the site's own words ("Romance", "رومانسي"), where its lists print them. */
+  genres?: string[]
+  adult?: true
+  rating?: string
+  /** The languages its chapters are in, on a site with many ("ar", "en", "pt-br"). */
+  languages?: string[]
+  /** So far a work must have come, by its age or by its end, on a site that says them. A lower chapter is an old one that was put up anew. */
+  atLeast?: number
 }
 
 export type SourceMangaStatus = 'ongoing' | 'completed' | 'unknown'

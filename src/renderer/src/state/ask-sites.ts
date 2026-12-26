@@ -22,6 +22,8 @@ export interface Asked {
   answers: SiteAnswers
   /** Sites that have said all they will. */
   settled: number
+  /** The others: they are still being asked. */
+  open: SourceId[]
 }
 
 const ARABIC = /\p{Script=Arabic}/u
@@ -31,13 +33,15 @@ const LONGEST_WAIT_MS = 6000
 
 /**
  * Asks every site for what was typed. A name in Arabic is known to few of them: the others are asked once more for the
- * Latin one, as soon as it is known. Answers a function that stops it.
+ * Latin one, as soon as it is known. Answers a function that stops it. `before`: how far it was; then only the sites that did not
+ * answer are asked.
  */
-export function askEverywhere(sites: readonly Site[], typed: string, ask: AskSite, tell: (asked: Asked) => void): () => void {
+export function askEverywhere(sites: readonly Site[], typed: string, ask: AskSite, tell: (asked: Asked) => void, before?: Asked): () => void {
   let stopped = false
-  let latin: string | null = null
-  let answers: SiteAnswers = {}
-  let ready = !sites.some((site) => site.id === KNOWS_NAMES)
+  let latin: string | null = before?.queries[1] ?? null
+  let answers: SiteAnswers = Object.fromEntries(Object.entries(before?.answers ?? {}).filter(([, answer]) => answer && 'items' in answer))
+  const due = sites.filter(({ id }) => !answers[id])
+  let ready = !due.some((site) => site.id === KNOWS_NAMES)
   const settled = new Set<SourceId>()
   /** Sites with comics that found none by the Arabic name. */
   const waiting = new Set<SourceId>()
@@ -47,8 +51,9 @@ export function askEverywhere(sites: readonly Site[], typed: string, ask: AskSit
     const { [id]: _, ...others } = answers
     answers = { ...others, [id]: answer }
   }
-  const say = (): void => { if (!stopped) tell({ queries: latin ? [typed, latin] : [typed], answers, settled: settled.size }) }
+  const say = (): void => { if (!stopped) tell({ queries: latin ? [typed, latin] : [typed], answers, settled: settled.size, open: sites.flatMap(({ id }) => (settled.has(id) ? [] : [id])) }) }
   const isKnown = (item: SourceMangaSummary): boolean => item.kind !== 'novel' && relevance([item.title, ...otherNamesOf(item)], typed) > 0
+  const missesIt = (site: Site, answer: SiteAnswer): boolean => ARABIC.test(typed) && !site.novels && 'items' in answer && !answer.items.some(isKnown)
 
   const askAgain = (): void => {
     const all = Object.keys(answers).length === sites.length
@@ -65,10 +70,12 @@ export function askEverywhere(sites: readonly Site[], typed: string, ask: AskSit
     }
   }
   const timer = setTimeout(() => { ready = true; askAgain(); say() }, LONGEST_WAIT_MS)
-  for (const site of sites) void ask(site.id, typed).then((answer) => {
+  for (const site of sites) { const answer = answers[site.id]; if (answer) (!latin && missesIt(site, answer) ? waiting : settled).add(site.id) }
+  say()
+  for (const site of due) void ask(site.id, typed).then((answer) => {
     if (stopped) return
     note(site.id, answer)
-    if (ARABIC.test(typed) && !site.novels && 'items' in answer && !answer.items.some(isKnown)) waiting.add(site.id)
+    if (missesIt(site, answer)) waiting.add(site.id)
     else settled.add(site.id)
     ready ||= site.id === KNOWS_NAMES
     askAgain()

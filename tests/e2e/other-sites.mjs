@@ -4,7 +4,7 @@ import { createServer } from 'node:http'
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { drawPng } from './fixtures.mjs'
-import { launchApp, ROOT, shot } from './harness.mjs'
+import { chooseSite, launchApp, openSheet, openSiteWork, ROOT, shot } from './harness.mjs'
 
 const ok = (value, label) => { console.log(`${value ? 'PASS' : 'FAIL'}  ${label}`); if (!value) process.exitCode = 1 }
 const nap = (ms) => new Promise((done) => setTimeout(done, ms))
@@ -86,8 +86,8 @@ let { app, page } = await start()
 const words = async (selector) => ((await page.locator(selector).first().textContent({ timeout: 5000 }).catch(() => null)) ?? '(nothing)').replace(/\s+/g, ' ').trim()
 const openWork = async (siteName, title) => {
   await page.click('[data-testid=topbar-browse]')
-  await page.locator(`[data-testid=source-tab][title="${siteName}"]`).click()
-  await page.locator('.work', { hasText: title }).first().click()
+  await chooseSite(page, siteName)
+  await openSiteWork(page, title)
   await page.waitForSelector('.source-chapter-open')
 }
 const openChapter = (number) => page.locator('.source-chapter-open', { hasText: new RegExp(`Chapter ${number}\\b`) }).first().click()
@@ -132,39 +132,38 @@ await shot(page, 'other-sites-3-strip')
 /* ---------- a search on one site goes on after its first page ---------- */
 await page.keyboard.press('Escape')
 await page.click('[data-testid=topbar-browse]')
-await page.locator('[data-testid=source-tab][title="First Site"]').click()
-await page.click('[data-testid=one-site]')
+await chooseSite(page, 'First Site')
 await page.fill('#site-search', 'long way')
 await page.press('#site-search', 'Enter')
-await page.waitForSelector('.work:has-text("Long Way 1")')
-const shown = () => page.locator('.works .work').count()
-const before = await shown()
-await page.locator('[data-testid=show-more]').scrollIntoViewIfNeeded()
+await page.waitForSelector('[data-testid=lean-work]:has-text("Long Way 1")')
 await shot(page, 'other-sites-4-search')
-for (let pages = 2; pages < 9 && await page.locator('[data-testid=show-more]').count(); pages++) {
-  await page.click('[data-testid=show-more]')
-  await page.waitForFunction((count) => document.querySelectorAll('.works .work').length > count || !document.querySelector('[data-testid=show-more]'), await shown(), { timeout: 8000 }).catch(() => {})
+const found = new Set()
+for (let turn = 0; turn < 40 && found.size < 47; turn++) {
+  for (const name of await page.locator('[data-testid=lean-work] strong').allTextContents()) found.add(name)
+  await page.mouse.move(700, 500)
+  await page.mouse.wheel(0, 600)
+  await nap(200)
 }
-ok(before <= 20 && await shown() === 47, `all 47 works can be reached, and not only the first twenty (${before}, then ${await shown()})`)
+ok(found.size === 47, `all 47 works can be reached by scrolling, and not only the first twenty (${found.size})`)
 ok(asked.filter((path) => path.startsWith('/search?q=long')).join(' ') === '/search?q=long%20way /search?q=long%20way&page=2 /search?q=long%20way&page=3', 'with one request a page')
 
 /* ---------- nothing was found: is it because nobody answered? ---------- */
 const search = async (query) => {
-  await page.locator('.field-clear').click().catch(() => {})
-  await page.click('[data-testid=all-sites]')
+  await page.locator('.field-clear').click({ timeout: 2000 }).catch(() => {})
+  await page.locator('[data-testid=sites-reset]').click({ timeout: 1000 }).catch(() => {})
   await page.fill('#site-search', query)
   await page.press('#site-search', 'Enter')
-  await page.waitForFunction(() => /had something|No site answered/.test(document.querySelector('[data-testid=found-status]')?.textContent ?? ''), null, { timeout: 20000 })
+  await page.waitForSelector('[data-testid=found-status][data-done]', { timeout: 20000 })
 }
 await search('nowhere to be found')
 await shot(page, 'other-sites-5-some-silent')
 gone = true
 await search('salt garden')
-ok(/^No site answered/.test(await words('.source-state')) && !/Nothing is called/.test(await words('.sites, main')), `without a connection nobody says that there is no such work: ${await words('.source-state')}`)
+ok(await words('#sources-title') === 'No site answered' && !/No site has it|Japanese/.test(await words('main')), `without a connection nobody says that there is no such work: ${await words('[data-testid=found-nothing]')}`)
 await shot(page, 'other-sites-6-no-connection')
 gone = false
 await page.click('[data-testid=search-again]')
-ok(await page.waitForSelector('[data-testid=found-work]:has-text("Salt Garden")', { timeout: 20000 }).then(() => true, () => false), 'and Try again finds it once the connection is back')
+ok(await page.waitForSelector('[data-testid=found-best]:has-text("Salt Garden")', { timeout: 20000 }).then(() => true, () => false), 'and Try again finds it once the connection is back')
 
 /* ---------- a site leaves its address ---------- */
 await page.locator('.field-clear').click().catch(() => {})
@@ -179,16 +178,24 @@ await page.locator('.following-card').first().click()
 await page.waitForSelector('.source-state', { timeout: 20000 })
 ok(/leads to moved-fake-site\.com now/.test(await words('.source-state')), `a followed work says why it does not open: ${await words('.source-state')}`)
 await page.click('.source-state .reader-control:has-text("Open Sites")')
-await page.waitForSelector('.works .work, .section .source-state', { timeout: 20000 })
-ok(/^Old Site has movedIts address leads to moved-fake-site\.com now\./.test(await words('.section .source-state')), `a site that has moved does not look empty: ${await words('.section .source-state')}`)
+await page.waitForSelector('[data-testid=site-moved]', { timeout: 20000 })
+await chooseSite(page, 'First Site')
+await openSheet(page)
+const moved = page.locator('.slice', { hasText: 'Old Site' })
+ok(/^Moved\s*See where/.test((await moved.textContent()).trim()), `its slice says so as well: ${(await moved.textContent()).trim()}`)
+await moved.locator('[data-testid=site-slice]').click()
+await page.waitForSelector('[data-testid=site-moved]', { timeout: 20000 })
+ok(await page.locator('.slice.is-on').count() === 1, 'and a press shows this site alone, whatever was chosen')
+await page.keyboard.press('Escape')
+ok(/^Old Site has movedIts address leads to moved-fake-site\.com now\./.test(await words('[data-testid=site-moved]')), `a site that has moved does not look empty: ${await words('[data-testid=site-moved]')}`)
 await shot(page, 'other-sites-7-moved')
 await page.click('[data-testid=site-new-address]')
 await page.waitForSelector('[data-testid=site-ready], [data-testid=site-problem]', { timeout: 60000 })
 ok(await page.locator('[data-testid=site-ready]').count() === 1, `its new address is checked at once: ${await words('#add-site-dialog')}`)
 await shot(page, 'other-sites-8-new-address')
 await page.click('[data-testid=site-accept]')
-await page.waitForSelector('.works .work:has-text("Birch Tale")', { timeout: 20000 })
-await page.locator('.work', { hasText: 'Amber Tale' }).first().click()
+await page.waitForSelector('[data-testid=lean-work]:has-text("Birch Tale")', { timeout: 20000 })
+await openSiteWork(page, 'Amber Tale')
 await page.waitForSelector('.source-chapter-open')
 ok(await page.locator('.source-chapter-open').count() === 9 && /Following/.test(await words('.source-follow')), `and the followed work goes on there (${await page.locator('.source-chapter-open').count()} chapters, ${await words('.source-follow')})`)
 const definition = JSON.parse(readFileSync(resolve(USER_DATA, 'sites.json'), 'utf8')).sites.find((entry) => entry.name === 'Old Site')

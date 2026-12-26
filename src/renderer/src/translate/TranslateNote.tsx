@@ -16,6 +16,10 @@ export function TranslateNote({ translation: t }: { translation: TranslationCont
         <p>{t.progress ?? (t.donePages ? `${t.donePages} of ${t.pageCount} pages are ready.` : 'Pages appear as they are ready.')}</p>
         <span className="translate-progress" aria-hidden="true"><span style={{ width: `${t.pageCount ? Math.max(4, (t.donePages / t.pageCount) * 100) : 4}%` }} /></span>
       </>}
+      {t.note === 'already' && <>
+        <p><strong>This chapter seems to be in Arabic already</strong></p>
+        <p>Translating it would still cost usage.</p>
+      </>}
       {t.note === 'busy' && <p>Another chapter is still being translated. This one can start when it is done.</p>}
       {t.note === 'failed' && <p>{t.message}</p>}
       {t.note === 'failed' && t.limited && t.status && <>
@@ -29,6 +33,7 @@ export function TranslateNote({ translation: t }: { translation: TranslationCont
       </>}
       <div className="translate-actions">
         {working && <button type="button" className="reader-control small" id="translate-stop" onClick={t.stop}>Stop</button>}
+        {t.note === 'already' && <button type="button" className="reader-control small" id="translate-anyway" onClick={t.anyway}>Translate anyway</button>}
         {t.note === 'failed' && <button type="button" className="reader-control small" onClick={t.recheck}>Try again</button>}
         {t.note === 'setup' && <button type="button" className="reader-control small" id="translate-recheck" onClick={t.recheck}>{state === 'ready' ? 'Translate' : 'Check again'}</button>}
         <button type="button" className="reader-control small" onClick={t.dismiss}>{working ? 'Hide' : 'Close'}</button>

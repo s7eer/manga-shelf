@@ -26,7 +26,9 @@ import type { BackupPlaces, BackupProgress, BackupSummary, SavedBackup, WeeklyBa
 import type { DownloadChapter, DownloadFolderStatus, DownloadSeriesEvent, DownloadSource } from '../shared/download-folders'
 import type { ComicVineStatus, CoverDownloadProgress, CoverDownloadResult, LookupResult, OnlineSearch } from '../shared/online'
 import type { AniListMore, AniListProgressInput, AniListQuery, AniListSearchResult, AniListStatus, AniListSyncState } from '../shared/anilist'
+import type { FileState } from '../shared/found-again'
 import type { LightMode } from '../shared/light-mode'
+import type { TextMenu } from '../shared/text-menu'
 import type { OpenBookPages } from '../shared/open-book'
 import type { NovelArrival, NovelText, NovelTranslateReply, NovelTranslation } from '../shared/novel'
 import type { TranslatePrefs } from '../shared/translate-prefs'
@@ -35,6 +37,7 @@ import type { SiteCheck, SiteInfo, SiteStep, SiteStepState } from '../shared/sit
 import type { CalendarSnapshot } from '../shared/calendar/api'
 import type { Reminder } from '../shared/calendar/reminders'
 import type { CalendarWork } from '../shared/calendar/work'
+import type { Feed } from '../shared/feed'
 import type { AheadState } from '../shared/keep-ahead'
 import type { KnownSize, PictureSize, SavedChapter, SavedMove, SavedWork, SourceInfo, SourceListing, SourceMangaDetails, SourceChapterPages, SourceDownloadJobState } from '../shared/sources'
 
@@ -76,6 +79,14 @@ const api: MangaShelfApi = {
     return () => ipcRenderer.removeListener('library:final-save-failed', handler)
   },
   saveThumbnail: (name, bytes) => ipcRenderer.invoke('thumb:save', name, bytes) as Promise<string>,
+  copyText: (text) => ipcRenderer.invoke('text:copy', text) as Promise<void>,
+  paste: () => ipcRenderer.send('text:paste'),
+  deleteMarked: () => ipcRenderer.send('text:delete'),
+  onTextMenu: (listener) => {
+    const handler = (_event: unknown, menu: TextMenu) => listener(menu)
+    ipcRenderer.on('text:menu', handler)
+    return () => ipcRenderer.removeListener('text:menu', handler)
+  },
   setFullscreen: (on) => ipcRenderer.invoke('window:set-fullscreen', on) as Promise<boolean>,
   onFullscreenChange: (listener) => {
     const handler = (_event: unknown, on: boolean) => listener(on)
@@ -110,6 +121,11 @@ const api: MangaShelfApi = {
     ipcRenderer.on('library:folder-changed', handler)
     return () => ipcRenderer.removeListener('library:folder-changed', handler)
   },
+  onFoldersGone: (listener) => {
+    const handler = (_event: unknown, rootPaths: string[]) => listener(rootPaths)
+    ipcRenderer.on('library:folders-gone', handler)
+    return () => ipcRenderer.removeListener('library:folders-gone', handler)
+  },
   lookIntoFolder: (rootPath) => ipcRenderer.send('library:look-into', rootPath),
   pickCoverImage: () => ipcRenderer.invoke('cover:pick-image') as Promise<string | null>,
   pickCoverFolder: () => ipcRenderer.invoke('cover:pick-folder') as Promise<string | null>,
@@ -119,6 +135,7 @@ const api: MangaShelfApi = {
   pathForFile: (file) => webUtils.getPathForFile(file),
   pickFiles: () => ipcRenderer.invoke('dialog:pick-files') as Promise<string[]>,
   scanChosen: (paths, editions) => ipcRenderer.invoke('library:scan-chosen', paths, editions) as Promise<ScanResult[]>,
+  fileStates: (paths, inHaste) => ipcRenderer.invoke('library:file-states', paths, inHaste) as Promise<FileState[]>,
   listPages: (kind, path, quietly) => ipcRenderer.invoke('pages:list', kind, path, quietly) as Promise<PageList>,
   pickAutoImportFolder: () => ipcRenderer.invoke('settings:pick-auto-import') as Promise<AppSettings | null>,
   setAutoImportFolder: (path) => ipcRenderer.invoke('settings:set-auto-import', path) as Promise<AppSettings>,
@@ -126,6 +143,12 @@ const api: MangaShelfApi = {
     const handler = (_event: unknown, scan: ScanResult) => listener(scan)
     ipcRenderer.on('library:auto-import', handler)
     return () => ipcRenderer.removeListener('library:auto-import', handler)
+  },
+  getAutoImportLeftOut: () => ipcRenderer.invoke('auto-import:left-out') as Promise<string[]>,
+  onAutoImportLeftOut: (listener) => {
+    const handler = (_event: unknown, names: string[]) => listener(names)
+    ipcRenderer.on('auto-import:left-out', handler)
+    return () => ipcRenderer.removeListener('auto-import:left-out', handler)
   },
   autoImportReady: () => ipcRenderer.send('auto-import:ready'),
   getDownloadFolders: () => ipcRenderer.invoke('download:folders') as Promise<DownloadFolderStatus[]>,
@@ -304,6 +327,13 @@ const api: MangaShelfApi = {
     ipcRenderer.on('sites:changed', handler)
     return () => ipcRenderer.removeListener('sites:changed', handler)
   },
+  feed: (ask, count, until) => ipcRenderer.invoke('feed:get', ask, count, until) as Promise<Feed>,
+  onFeedChanged: (listener) => {
+    const handler = () => listener()
+    ipcRenderer.on('feed:changed', handler)
+    return () => ipcRenderer.removeListener('feed:changed', handler)
+  },
+  refreshFeed: (sites) => ipcRenderer.invoke('feed:refresh', sites) as Promise<void>,
   sourceImage: (url) => ipcRenderer.invoke('sources:image', url) as Promise<LookupResult<string>>,
   wantPictures: (now, next) => ipcRenderer.send('sources:want-pictures', now, next),
   keepSmallerPicture: (url, width, bytes) => ipcRenderer.send('sources:keep-smaller', url, width, bytes),

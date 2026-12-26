@@ -42,11 +42,3 @@
   .enhance-chip[data-state="enhancing"]::before { animation: none; }
 }
 .enhance-toggle:disabled { opacity: .5; cursor: not-allowed; }
-
-
-/* Per-chapter upscale stays available but quiet: shown when the row is hovered or focused. */
-.chapter-row .chapter-upscale { opacity: 0; transition: opacity var(--quick); }
-.chapter-row:hover .chapter-upscale,
-.chapter-row:focus-within .chapter-upscale,
-.chapter-upscale:disabled { opacity: 1; }
-@media (hover: none) { .chapter-row .chapter-upscale { opacity: 1; } }

@@ -9,6 +9,7 @@ import { memo, useMemo, useState } from 'react'
 import type { SourceChapter, SourceDownloadJobState } from '../../../shared/sources'
 import { cssVars, plural } from './common'
 import type { MenuPlace } from './PopMenu'
+import { PlaceLeft } from '../reader/WayBackButton'
 import { chapterDate, chapterLabel, orderChapters, type ChapterOrder } from './SourceMangaOrder'
 import { useChapterJobs } from './SourceMangaDownloads'
 
@@ -21,6 +22,8 @@ interface ChaptersProps {
   /** Addresses of the chapters read to the end, of the one being read, and of those on disk. */
   read: ReadonlySet<string>
   current: string | null
+  /** The other place where somebody has read, "page 4": its chapter opens there. */
+  left: { url: string; inside: string } | null
   saved: ReadonlySet<string>
   /** Of those that nobody saved: the ones that are here before their reader (shared/keep-ahead.ts). */
   ready: ReadonlySet<string>
@@ -30,7 +33,7 @@ interface ChaptersProps {
   onMore?(chapter: SourceChapter, at: MenuPlace): void
 }
 
-export function SourceMangaChapters({ ascending, read, current, saved, ready, onOpen, onDownload, onMore }: ChaptersProps) {
+export function SourceMangaChapters({ ascending, read, current, left, saved, ready, onOpen, onDownload, onMore }: ChaptersProps) {
   const [order, setOrderState] = useState<ChapterOrder>(sessionOrder)
   const jobs = useChapterJobs()
   const chapters = useMemo(() => orderChapters(ascending, order), [ascending, order])
@@ -80,6 +83,7 @@ export function SourceMangaChapters({ ascending, read, current, saved, ready, on
                   chapter={chapter}
                   isRead={read.has(chapter.url)}
                   isCurrent={current === chapter.url}
+                  left={left?.url === chapter.url && current !== chapter.url ? left.inside : null}
                   // A saved chapter whose folder was deleted since is not saved any more, whatever the list of downloads says.
                   status={saved.has(chapter.url) && !busy ? 'done' : (job?.status === 'done' && job.workUrl ? null : job?.status) ?? (ready.has(chapter.url) ? 'ready' : null)}
                   pagesDone={job?.pagesDone ?? 0}
@@ -103,6 +107,7 @@ interface RowProps {
   chapter: SourceChapter
   isRead: boolean
   isCurrent: boolean
+  left: string | null
   status: Status
   pagesDone: number
   pagesTotal: number | null
@@ -113,7 +118,7 @@ interface RowProps {
 }
 
 /** One chapter: open it in the web reader, or download it. Memoised — lists run to hundreds of rows. */
-const ChapterRow = memo(function ChapterRow({ chapter, isRead, isCurrent, status, pagesDone, pagesTotal, error, onOpen, onDownload, onMore }: RowProps) {
+const ChapterRow = memo(function ChapterRow({ chapter, isRead, isCurrent, left, status, pagesDone, pagesTotal, error, onOpen, onDownload, onMore }: RowProps) {
   const label = chapterLabel(chapter)
   const date = chapterDate(chapter.dateText)
   return (
@@ -124,6 +129,7 @@ const ChapterRow = memo(function ChapterRow({ chapter, isRead, isCurrent, status
     })}>
       <button type="button" className="source-chapter-open" onClick={() => onOpen(chapter)}>
         <span className="source-chapter-name" dir="auto">{label}{isRead && <b className="chapter-check" aria-label="read">&#10003;</b>}</span>
+        {left && <PlaceLeft inside={left} />}
         {date && <span className="source-chapter-date" dir="auto">{date}</span>}
       </button>
       {chapter.locked && (status === null || status === 'error') ? (

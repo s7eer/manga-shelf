@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import type { Chapter } from '../../../shared/types'
 import { Icon } from '../components/icons'
 import type { MenuPlace } from '../components/PopMenu'
+import { PlaceLeft } from '../reader/WayBackButton'
 import { findChapters, type Section } from './contents'
 
 /** More rows than this say nothing: a few more letters find the chapter sooner. */
@@ -15,6 +16,8 @@ interface Props {
   /** The chapter being read, and what is said at its end ("42%"). */
   current: string | null
   note: string | null
+  /** The other place where somebody has read, "35%": its chapter opens there. */
+  left: { key: string; inside: string } | null
   read: ReadonlySet<string>
   fresh: ReadonlySet<string>
   onOpen(key: string): void
@@ -23,7 +26,7 @@ interface Props {
 }
 
 /** The chapters of a novel by volume. Only sections that are open draw their rows, so 5,000 chapters open at once. */
-export function ChapterSections({ sections, chapters, query, current, note, read, fresh, onOpen, onMore }: Props) {
+export function ChapterSections({ sections, chapters, query, current, note, left, read, fresh, onOpen, onMore }: Props) {
   const home = useMemo(() => sections.find((section) => section.chapters.some((chapter) => chapter.key === current))
     ?? sections.find((section) => section.chapters.some((chapter) => !read.has(chapter.key))) ?? sections[0], [sections, current]) // eslint-disable-line react-hooks/exhaustive-deps
   const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set(home ? [home.id] : []))
@@ -47,6 +50,7 @@ export function ChapterSections({ sections, chapters, query, current, note, read
                 {isRead && <b className="chapter-check"><span aria-hidden="true">&#10003;</span><span className="sr-only">read</span></b>}
               </span>
               {here && note && <span className="chapter-end"><span className="chapter-pages">{note}</span></span>}
+              {!here && left?.inside && left.key === chapter.key && <span className="chapter-end"><span className="chapter-pages"><PlaceLeft inside={left.inside} /></span></span>}
             </button>
             {onMore && (
               <button type="button" className="chapter-more" data-testid={`chapter-more-${chapter.key}`} data-focus-key={`chapter-${chapter.key}-more`} aria-haspopup="menu" aria-label={`More for ${chapter.label}`}

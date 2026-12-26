@@ -22,7 +22,7 @@ export function furtherSearchPage(html: string, here: string, page: number): str
     const url = resolveUrl(link.attrs.href, here)
     if (url && pageOf(url) === page && isSameSearch(url, asked)) return url.href
   }
-  if (!asked.searchParams.get('s') || !links.some((link) => /(?:^|\s)load-ajax(?:\s|$)/.test(link.attrs.class ?? ''))) return null
+  if (!asked.searchParams.has('s') || !links.some((link) => /(?:^|\s)load-ajax(?:\s|$)/.test(link.attrs.class ?? ''))) return null
   const next = new URL(asked)
   next.pathname = `${placeOf(asked)}/page/${page}/`
   return next.href

@@ -2,6 +2,7 @@
  * How the front page of the day is set: how large a name can stand, which side of a picture its number is on, how
  * large each book is, and what a day is called. Pure, no React. Lengths are in parts of the page or the column.
  */
+import { calledNumber } from '../../../shared/chapter-name'
 import type { Chapter } from '../../../shared/types'
 
 export const clamp = (low: number, value: number, high: number): number => Math.min(high, Math.max(low, value))
@@ -104,8 +105,8 @@ export const printedName = (name: string): SetName => setName(name, 0.84, (1 / B
 export const shortTitle = (title: string): string => /[\s:][-–—:]?\s*Part \d+\s*[-–—:]\s*(\S.*)$/i.exec(title)?.[1] ?? title
 
 /** What stands in large digits for a chapter: "73", "31.5", "0A". Null when it only has a name. */
-export const shortNumber = ({ label, number }: Pick<Chapter, 'label' | 'number'>): string | null =>
-  /^(?:Chapter )?(\d+[A-Z])\b/.exec(label)?.[1] ?? (Number.isFinite(number) ? String(number) : null)
+export const shortNumber = (chapter: Pick<Chapter, 'kind' | 'file' | 'label' | 'number'>): string | null =>
+  /^(?:Chapter )?(\d+[A-Z])\b/.exec(chapter.label)?.[1] ?? calledNumber(chapter)?.toString() ?? null
 
 /* ---------- the wall ---------- */
 
@@ -168,11 +169,27 @@ export function frontRow(near: readonly number[], page: number): number {
   if (sum(near) + 0.5 > page * 0.85 / 176) while (count > 1 && sum(near.slice(0, count - 1)) > 5) count--
   return count
 }
-/** The name of the library in its corner, as wide as its letters are at this size. */
+/** The name of the library in its corner, as wide as its letters are at this size, and under it how many works there are, "Find" and their order. */
 const NAME = 'Your library'
-/** Do the small covers leave a corner over them that is wide enough for the name of the row? `room` = the width of the row, `size` = of the letters. */
-export const hasCorner = (row: readonly number[], room: number, size: number): boolean =>
-  row.length > 4 && sum(row.filter((one) => one <= 0.7)) / sum(row) * room > inkOf(NAME) * size * 1.06
+const TOOLS = { wide: 300, high: 40, apart: 12 }
+/** As in library.css: the widest a book gets, the space between two, and how much of the page the corner may take. */
+const [WIDEST_BOOK, BETWEEN, CORNER] = [0.164, 0.015, 0.46]
+
+/**
+ * Do the books leave a corner at the end of their row that takes the name of the library with its buttons? They share one floor, so over each
+ * is as much room as the tallest one is taller, and behind the last one all of it is free. `page` = its width, `letters` = their size, in pixels.
+ */
+export function hasCorner(row: readonly number[], page: number, letters: number): boolean {
+  if (row.length < 5 || page * CORNER < TOOLS.wide) return false
+  const [room, between, tallest] = [page - 24 - clamp(20, page * 0.024, 44), page * BETWEEN, Math.max(...row)]
+  const book = Math.min(page * WIDEST_BOOK, (room - between * (row.length - 1)) / sum(row))
+  const from = room - Math.max(inkOf(NAME) * letters * 1.06, TOOLS.wide)
+  let end = -between
+  return row.every((one) => {
+    end += between + one * book
+    return end <= from || (tallest - one) * book / BOOK >= letters + TOOLS.high + 2 * TOOLS.apart
+  })
+}
 
 /* ---------- days ---------- */
 

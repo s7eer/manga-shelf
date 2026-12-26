@@ -42,8 +42,10 @@
 button.reader-box:hover { background: var(--edge); }
 .reader-box[aria-pressed="true"] { background: var(--text); color: var(--on-light); }
 .reader-heading { display: flex; align-items: baseline; gap: var(--s3); align-content: center; min-width: 0; flex: 0 1 auto; padding-inline: var(--s4); line-height: 46px; }
-.reader-heading h1 { font: 700 var(--t-name) var(--font); line-height: inherit; white-space: nowrap; }
-.reader-heading p { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font: 500 var(--t-plate) var(--font); line-height: inherit; }
+.reader-heading > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* In a narrow window the name of the work gives way first, down to its first letters. */
+.reader-heading h1 { flex: 0 1 auto; font: 700 var(--t-name) var(--font); line-height: inherit; }
+.reader-heading p { flex: 1 1 0; min-width: calc-size(max-content, min(size, 72px)); color: var(--muted); font: 500 var(--t-plate) var(--font); line-height: inherit; }
 .title-variant { color: var(--soft); }
 
 /* ---------- Bottom: the dock ---------- */

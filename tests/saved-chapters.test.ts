@@ -236,7 +236,11 @@ describe('the folder for downloads at another place', () => {
     // What was not brought along stays where it was.
     const part = withMovedFolder(library, 'E:\\Manga', 'G:\\Saved', ['E:\\Manga\\Silver Bravo\\Chapter 1', 'E:\\Manga\\Old'])
     expect(part.series[0].chapters[0]).toMatchObject({ absolutePath: 'E:\\Manga\\Silver Bravo\\Chapter 1', variants: [{ absolutePath: 'G:\\Saved\\better\\1' }] })
-    expect(part.series[1]).toMatchObject({ rootPath: 'e:\\manga\\Old', downloadSource: { folder: 'E:\\Manga' } })
+    expect(part.series[1]).toMatchObject({ rootPath: 'e:\\manga\\Old', downloadSource: { folder: 'E:\\Manga' }, away: [{ absolutePath: 'E:\\Manga\\Old\\Chapter 9' }] })
+    // A second folder of a work goes along, or stays, with the chapters in it.
+    const two = { ...library, series: [{ ...library.series[2], folders: ['E:\\Manga\\Other 2'], chapters: [chapter('1'), chapter('2', { absolutePath: 'E:\\Manga\\Other 2\\Volume 1\\Chapter 2' })] }] }
+    expect(withMovedFolder(two, 'E:\\Manga', 'G:\\Saved').series[0]).toMatchObject({ rootPath: 'E:\\Manga too\\Other', folders: ['G:\\Saved\\Other 2'], chapters: [{}, { absolutePath: 'G:\\Saved\\Other 2\\Volume 1\\Chapter 2' }] })
+    expect(withMovedFolder(two, 'E:\\Manga', 'G:\\Saved', ['E:\\Manga\\Other 2'])).toBe(two)
   })
 })
 

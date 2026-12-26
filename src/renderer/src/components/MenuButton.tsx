@@ -9,6 +9,8 @@ interface Props {
   /** What the menu is about, for a screen reader. */
   label: string
   items: MenuItem[]
+  /** A quiet line under the choices. */
+  note?: ReactNode
   id?: string
   testId?: string
   focusKey?: string
@@ -17,7 +19,7 @@ interface Props {
   says?: string
 }
 
-export function MenuButton({ children, label, items, id, testId, focusKey, small, says }: Props) {
+export function MenuButton({ children, label, items, note, id, testId, focusKey, small, says }: Props) {
   const [at, setAt] = useState<MenuPlace | null>(null)
   return (
     <>
@@ -26,7 +28,7 @@ export function MenuButton({ children, label, items, id, testId, focusKey, small
         aria-haspopup="menu" aria-expanded={at !== null} aria-label={says}
         onClick={(event) => { const below = event.currentTarget.getBoundingClientRect(); setAt((open) => (open ? null : { below })) }}
       >{children}</button>
-      {at && <PopMenu label={label} at={at} items={items} onClose={() => setAt(null)} />}
+      {at && <PopMenu label={label} at={at} items={items} note={note} onClose={() => setAt(null)} />}
     </>
   )
 }

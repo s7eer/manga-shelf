@@ -77,5 +77,6 @@ function underHeading(root: HtmlElement): HtmlElement | undefined {
   const heading = findAll(root, (element) => element.tag === 'h1')[0]
   const beside = heading?.parent?.children.filter((child): child is HtmlElement => typeof child !== 'string') ?? []
   const next = beside[beside.indexOf(heading) + 1]
-  return next && /(?:^|[\s-])(?:secondary|subtitle)(?:$|\s)/i.test(next.attrs.class ?? '') && !findAll(next, (element) => element.tag === 'a').length ? next : undefined
+  const isSecond = next && (/^h[56]$/.test(next.tag) || /(?:^|[\s-])(?:secondary|subtitle)(?:$|\s)/i.test(next.attrs.class ?? ''))
+  return isSecond && !findAll(next, (element) => element.tag === 'a').length ? next : undefined
 }

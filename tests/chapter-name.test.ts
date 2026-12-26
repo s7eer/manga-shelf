@@ -46,6 +46,10 @@ describe('seasons, pieces and specials', () => {
   })
 
   it('counts specials on their own', () => {
+    // Kavita wants its specials called so.
+    for (const name of ['Vinland Saga SP01', 'SP02 - The Farm', 'Vinland Saga - SP3']) expect([name, readChapterName(name).special]).toEqual([name, true])
+    for (const name of ['Spy x Family 12', 'Chapter 12 SP', 'WSP01', 'Naruto SP2000 12']) expect([name, readChapterName(name).special]).toEqual([name, false])
+    expect(readChapterName('Vinland Saga SP01').title).toBe('Vinland Saga')
     for (const name of ['Special 3', 'Side Story Ep. 3', 'Extra 1', 'Bonus Chapter 2', 'فصل خاص 2', 'Extra', 'Epilogue']) expect([name, readChapterName(name).special]).toEqual([name, true])
     for (const name of ['Chapter 12.5 - Extra', 'Ch.0000 - Prologue', 'Chapter 3', 'Special A - Ch 12', 'Bonus Stage - Ch 12', 'Prologue of Love - Ch 12']) expect([name, readChapterName(name).special]).toEqual([name, false])
     for (const name of ['Solo Leveling Special - Ch 3', 'Special Episode 2', 'Extra Story 4', 'Extra - 5', 'Dragon Ball 2023 Special 88']) expect([name, readChapterName(name).special]).toEqual([name, true])

@@ -192,6 +192,11 @@ describe('what a picture is', () => {
 
   it('a few bytes after the end do no harm', () => {
     expect(isWholePicture(Uint8Array.from([...jpeg(10, 10), 0, 0, 10]), 'jpeg')).toBe(true)
+    // A phone puts a short film behind a photo, and a small copy of the photo in front of it: the end of that copy is not the end of the photo.
+    const film = new Uint8Array(20_000).fill(7), copy = Uint8Array.from([0xff, 0xd8, 0xff, 0xe1, 0, 8, 1, 2, 3, 4, 0xff, 0xd9])
+    const photo = Uint8Array.from([...copy, ...jpeg(10, 10).slice(2)])
+    expect(isWholePicture(Uint8Array.from([...photo, ...film]), 'jpeg')).toBe(true)
+    expect(isWholePicture(Uint8Array.from([...photo.slice(0, -2), ...film]), 'jpeg')).toBe(false)
     expect(isWholePicture(Uint8Array.from([...gif, 0, 0]), 'gif')).toBe(true)
   })
 

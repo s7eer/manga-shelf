@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { TRANSLATORS, TRANSLATOR_NAMES, type TranslatorStatus } from '../../../shared/translate'
 import { DEFAULT_TRANSLATE_PREFS, LETTERING_FONTS, LETTERING_SIZES, NOTES_MAX, type LetteringFont, type TranslatePrefs, type TranslateStyle } from '../../../shared/translate-prefs'
+import { beforeLastSave } from '../state/last-words'
 import { hasBackend } from '../state/library'
 import { FACES } from '../translate/fit'
 import { translationStore } from '../translate/store'
@@ -131,6 +132,8 @@ function Notes({ value, disabled, onSave }: { value: string; disabled: boolean; 
     return () => window.clearTimeout(timer)
   }, [text, flush])
   useEffect(() => flush, [flush])
+  // The window can be closed before that moment is over.
+  useEffect(() => beforeLastSave(flush), [flush])
 
   const toggle = (wish: string): void => setText((now) => (now.includes(wish)
     ? now.replace(wish, '').replace(/ {2,}/g, ' ').trim()

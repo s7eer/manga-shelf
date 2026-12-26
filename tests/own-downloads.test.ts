@@ -137,8 +137,21 @@ describe('one folder for auto-import and for downloads', () => {
     /** One look at a time: another one that is asked for meanwhile only comes afterwards. */
     const idle = async (): Promise<void> => { do await wait(20); while ((auto as unknown as { running: boolean }).running) }
     const sweep = async (): Promise<void> => { await idle(); await auto.sweep(); await idle() }
-    return { sweep, look: async () => { auto.start(root); await sweep() }, titles: () => found.map((scan) => scan.folderName).sort(), scans: () => scans, known: () => known }
+    return { sweep, look: async (at = root) => { auto.start(at); await sweep() }, titles: () => found.map((scan) => scan.folderName).sort(), scans: () => scans, known: () => known }
   }
+  it('looks at everything anew when another folder is chosen', async () => {
+    const root = folder(), other = folder(), chapters = new SavedChapters(folder())
+    for (const number of [1, 2]) {
+      saved(join(root, 'Silver Bravo', `Chapter ${number}`), number)
+      pictures(join(other, 'Silver Bravo', `Chapter ${number}`))
+    }
+    const at = importer(root, chapters)
+    await at.look()
+    expect(at.titles()).toEqual([])
+    // The same names, and this work the app did not download.
+    await at.look(other)
+    expect(at.titles()).toEqual(['Silver Bravo'])
+  })
   it('takes no work the app downloaded itself, with its note or without', async () => {
     const root = folder(), chapters = new SavedChapters(folder())
     for (const number of [1, 2]) pictures(join(root, 'Old Friend', `Chapter ${number}`))

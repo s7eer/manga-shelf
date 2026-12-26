@@ -7,6 +7,7 @@ import {
   DEFAULT_EDITION_NAME,
   defaultEditionName,
   editionEntryKey,
+  editionKeys,
   findEditionEntry,
   normalizeEditionFolders,
   type EditionEntry
@@ -51,6 +52,18 @@ describe('edition matching', () => {
     expect(findEditionEntry('1', entries('ch1', 'ch1.cbz'))?.name).toBe('ch1.cbz')
     expect(findEditionEntry('1', entries('ch1-color.pdf', 'ch1'))?.name).toBe('ch1')
     expect(findEditionEntry('2', entries('ch1.pdf', 'ch3.pdf'))).toBeNull()
+  })
+
+  it('reads names that are only numbers, or a title with a number, beside the others in the folder, as the library itself does', () => {
+    const keys = (...names: string[]): (string | null)[] => editionKeys(entries(...names))
+    expect(keys('001.cbz', '002.cbz', '010.5.cbz', '020.cbz')).toEqual(['1', '2', '10.5', '20'])
+    expect(keys('7 Seeds 1.cbz', '7 Seeds 2.cbz', '7 Seeds 12.cbz')).toEqual(['1', '2', '12'])
+    expect(keys('One Piece 12 (Color).cbz', 'One Piece 13 (Color).cbz')).toEqual(['12', '13'])
+    // A whole volume, an extra and a cover are no chapters.
+    expect(keys('Naruto v02.cbz', 'Special 3.cbz', '005.cbz', '006.cbz', 'Color.cbz')).toEqual([null, null, '5', '6', null])
+    const chapters = ['1', '2', '3'].map((key) => ({ key, number: Number(key), label: `Chapter ${key}`, file: `ch${key}.cbz`, kind: 'zip' as const, variants: [] }))
+    const coloured = applyEditionVariants(chapters, [{ name: 'Colour', path: 'E:\\Colour', entries: entries('001.cbz', '002.cbz') }])
+    expect(coloured.map(({ variants }) => variants.map(({ absolutePath }) => absolutePath))).toEqual([['E:\\Colour\\001.cbz'], ['E:\\Colour\\002.cbz'], []])
   })
 
   it('adds a variant only where a chapter matches, with absolute paths and kinds', () => {

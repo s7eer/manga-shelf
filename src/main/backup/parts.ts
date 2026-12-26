@@ -43,6 +43,8 @@ export const MOST = { library: 256 * 1024 * 1024, part: 32 * 1024 * 1024, text: 
 export const LEFT_OUT: Record<string, string> = {
   'calendar.json': 'asked for again',
   'anilist-cache.json': 'asked for again',
+  'feed.json': 'the newest works of the sites are asked for again',
+  'most-read.json': 'asked for again',
   'anilist-sync.json': 'made anew from the read marks once somebody signs in',
   'source-downloads.json': 'what still waits to be downloaded',
   'keep-ahead.json': 'which chapters could not be had ahead of their reader',

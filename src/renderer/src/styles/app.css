@@ -1,6 +1,8 @@
 /* Shared pieces on top of the base stylesheet (prototype.css): dialogs, rows, reader, notices. */
 
 html { background: var(--bg); }
+/* Coming back to a place on a page (state/whole-page.ts). */
+:root[data-returning] { overflow-anchor: none; }
 body { min-height: 100vh; }
 img { display: block; }
 
@@ -66,6 +68,11 @@ img { display: block; }
 .edition-name:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
 .edition-path { flex: 1; }
 .edition-missing { flex: none; color: var(--red); font: 600 var(--t-small)/1.35 var(--font); }
+/* The foot of a dialog that is higher than the window stays in sight. */
+.settings-foot { position: sticky; z-index: 1; inset-block-end: calc(-1 * var(--s5)); margin: var(--s4) calc(-1 * var(--s5)) calc(-1 * var(--s5)); padding: var(--s4) var(--s5); background: var(--surface); border-block-start: 1px solid var(--line); }
+.settings-foot .settings-actions { margin: 0; }
+/* What is reached with Tab does not stop under it. */
+.app-dialog:has(.settings-foot) { scroll-padding-block-end: 100px; }
 .settings-actions { display: flex; justify-content: space-between; align-items: center; gap: var(--s3); margin-block-start: var(--s4); }
 .check { display: inline-flex; align-items: center; gap: var(--s2); color: var(--soft); font-size: var(--t-note); }
 .check input { accent-color: var(--red); width: 15px; height: 15px; }
@@ -317,9 +324,7 @@ img { display: block; }
   background: var(--maroon);
   color: var(--text);
 }
-.missing-folder.is-compact { padding: var(--s2) var(--s3); }
 .missing-folder-text { color: var(--soft); font-size: var(--t-note); }
-.missing-folder.is-compact .missing-folder-text { font-size: var(--t-small); }
 .missing-folder-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
 .missing-folder .dialog-error { margin: 0; }
 

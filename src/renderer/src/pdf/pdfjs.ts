@@ -6,6 +6,22 @@ GlobalWorkerOptions.workerSrc = workerUrl
 
 export { getDocument }
 
+/** Where the files lie that a PDF can need (electron.vite.config.mts): tables of characters, fonts, decoders. */
+const folder = (name: string): string => new URL(`pdfjs/${name}/`, document.baseURI).href
+const FOLDERS = { cMapUrl: folder('cmaps'), standardFontDataUrl: folder('standard_fonts'), wasmUrl: folder('wasm') }
+
+/** The worker asks the window for them: pdf.js itself only fetches from http addresses. */
+class PdfFiles {
+  async fetch({ kind, filename }: { kind: keyof typeof FOLDERS; filename: string }): Promise<Uint8Array> {
+    const response = await fetch(FOLDERS[kind] + filename)
+    if (!response.ok) throw new Error(`${filename} is missing.`)
+    return new Uint8Array(await response.arrayBuffer())
+  }
+}
+
+/** Without them the pictures of many scanners stay white (JPEG 2000, JBIG2, fax), and Japanese text without a font of its own is missing. */
+export const files = { ...FOLDERS, cMapPacked: true, useWorkerFetch: false, BinaryDataFactory: PdfFiles } as const
+
 /**
  * pdf.js only issues HTTP Range requests for http(s) URLs, so for manga:// we
  * hand it a range transport that fetches the bytes it asks for (206 responses).

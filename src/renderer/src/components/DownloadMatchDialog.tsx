@@ -29,8 +29,7 @@ export function DownloadMatchDialog({ request, onChoose }: { request: DownloadMa
       data-testid={testId}
       onClick={() => setSelected(id)}
     >
-      <b dir="auto">{title}</b>
-      {detail && <small title={detail}>{detail}</small>}
+      <span><b dir="auto">{title}</b>{detail && <small>{detail}</small>}</span>
     </button>
   )
   return (

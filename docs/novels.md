@@ -25,7 +25,10 @@ A novel is a series whose chapters have `kind: 'text'` (`src/shared/novel.ts`). 
   The listeners for the wheel are passive on purpose: one that is not would make every turn of it wait for the window's thread.
 - Paper, letters, lines and column are one choice for every novel, kept in this window's storage (`usePrefs.ts`), not in the library file.
   `faces.ts` takes the first good Naskh face that Windows has and sets it so large that an alef is as tall as in Times New Roman.
-- What people say, and the messages of a "system" in brackets, is drawn brighter than the telling (`inline.ts`).
+- What people say, and the messages of a "system" in brackets, is drawn brighter than the telling (`inline.ts`). Which way a paragraph runs is decided there too (`wayOf`): in a book in two languages every second line is a guest.
+- Pictures get a light ground on dark papers, once they are there: maps are often black lines on nothing. Under any other picture nobody sees it.
+- The search field moves the page only for somebody who types or asks for a place (`shownHit` in `search.ts`), not when it opens, the next chapter begins or Arabic arrives.
+- The number of a chapter is the one its name says (`calledNumber` in `shared/chapter-name.ts`). `Chapter.number` of a book is only its place in the row: 15 for "Chapter 1" of the second volume, 0.01 for a prologue.
 - Time left goes by the person's own pace (`pace.ts`), learned from whole minutes of reading, one for each writing direction.
 - Lit words (find, the sentence being read) use the CSS highlight API: the paragraphs themselves are never drawn again for it.
 

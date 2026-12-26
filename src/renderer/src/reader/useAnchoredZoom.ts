@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, type RefObject } from 'react'
-import { clampZoom } from '../../../shared/gestures'
+import { clampZoom, wheelZoom } from '../../../shared/gestures'
 
 /** A screen point and where it sat inside some element, as fractions of that element's box. */
 interface Anchor {
@@ -20,6 +20,9 @@ interface Options {
 }
 
 const CONTENT = ':scope > .reader-stage, :scope > .vertical-pages'
+
+/** The pieces of one movement of the fingers follow each other this closely. */
+const PINCH_REST_MS = 400
 
 /** Fraction of `rect` at a client coordinate. */
 const fraction = (value: number, start: number, size: number) => (size > 0 ? (value - start) / size : 0.5)
@@ -91,19 +94,35 @@ export function useAnchoredZoom({ viewport, zoom, most = Infinity, setZoom }: Op
     }
   }, [zoom, viewport])
 
+  /** Where the fingers have brought it, not rounded: many pieces of a pinch are too small to show by themselves. `held`: the Ctrl key is down. */
+  const pinch = useRef({ exact: 0, last: -Infinity, held: false })
   // Ctrl + wheel (and touchpad pinch, which arrives as Ctrl + wheel) zooms at the mouse.
   useEffect(() => {
     const root = viewport.current
     if (!root) return
-    const onWheel = (event: WheelEvent) => {
+    const now = pinch.current
+    const onKey = (event: KeyboardEvent | FocusEvent) => { now.held = event instanceof KeyboardEvent && event.ctrlKey }
+    const onWheel = (event: WheelEvent & { wheelDeltaY?: number }) => {
       if (!event.ctrlKey) return
       event.preventDefault()
       if (event.deltaY === 0) return
-      zoomBy(event.deltaY < 0 ? 1.1 : 1 / 1.1, { clientX: event.clientX, clientY: event.clientY })
+      const shown = pending.current?.zoom ?? current.current
+      if (event.timeStamp - now.last > PINCH_REST_MS || clampZoom(now.exact) !== shown) now.exact = shown
+      now.last = event.timeStamp
+      now.exact = Math.min(5, most, Math.max(0.25, now.exact * wheelZoom({ deltaY: event.deltaY, wheelDeltaY: event.wheelDeltaY ?? 0 }, now.held)))
+      zoomTo(now.exact, { clientX: event.clientX, clientY: event.clientY })
     }
     root.addEventListener('wheel', onWheel, { passive: false })
-    return () => root.removeEventListener('wheel', onWheel)
-  }, [viewport, zoomBy])
+    window.addEventListener('keydown', onKey)
+    window.addEventListener('keyup', onKey)
+    window.addEventListener('blur', onKey)
+    return () => {
+      root.removeEventListener('wheel', onWheel)
+      window.removeEventListener('keydown', onKey)
+      window.removeEventListener('keyup', onKey)
+      window.removeEventListener('blur', onKey)
+    }
+  }, [viewport, most, zoomTo])
 
   return { zoomBy, zoomTo }
 }

@@ -17,6 +17,7 @@ import {
   validateUpscaleJob,
   type UpscalerEngineOptions
 } from '../src/main/upscaler'
+import { describeError } from '../src/shared/errors'
 import type { UpscaleProgress } from '../src/shared/types'
 
 const FAKE = fileURLToPath(new URL('./fixtures/fake-upscaler.mjs', import.meta.url))
@@ -55,10 +56,26 @@ describe('Real-ESRGAN stderr progress parser', () => {
   })
 
   it('explains failed runs in plain language', () => {
-    expect(describeUpscalerFailure('vkCreateInstance failed', 1)).toMatch(/No Vulkan GPU/)
-    expect(describeUpscalerFailure('find_blob failed: missing model', 1)).toMatch(/models are missing/)
+    expect(describeUpscalerFailure('find_blob failed: missing model', 1)).toMatch(/models are missing.*Install Manga Shelf again/)
     expect(describeUpscalerFailure('something odd happened', 3)).toContain('something odd happened')
     expect(describeUpscalerFailure('', 3)).toContain('exit code 3')
+  })
+
+  it('says the same truth to everybody whose PC has no Vulkan, whoever made its graphics card', () => {
+    // What the real tool prints, and how Windows ends it before its first line where vulkan-1.dll is missing (Node may give the code with a sign).
+    const said = [describeUpscalerFailure('vkCreateInstance failed -9', 255), describeUpscalerFailure('', 3221225781), describeUpscalerFailure('', -1073741515)]
+    expect(new Set(said).size).toBe(1)
+    expect(said[0]).toMatch(/Vulkan/)
+    expect(said[0]).toMatch(/NVIDIA, AMD or Intel/)
+    // The window shows a longer one, or one with a path in it, as "Something went wrong".
+    expect(describeError(new Error(said[0]))).toBe(said[0])
+    expect(describeUpscalerFailure('', 0xC0000005)).toMatch(/stopped.*driver/)
+  })
+  it('never sends a reader to the tools of developers', async () => {
+    const nowhere = new UpscalerEngine({ executable: join(tmpdir(), 'no-such-folder', 'tool.exe') })
+    const { reason } = await nowhere.detectUpscaler()
+    expect(reason).toMatch(/Install Manga Shelf again/)
+    for (const text of [reason!, describeUpscalerFailure('find_blob failed', 1)]) expect(text).not.toMatch(/npm|fetch-tools|Real-ESRGAN/)
   })
 })
 
@@ -215,7 +232,7 @@ describe('upscaler engine with a fake executable', () => {
     const events: UpscaleProgress[] = []
     const status = await makeEngine(events, { executable: join(root, 'missing', UPSCALER_EXE) }).detectUpscaler()
     expect(status.available).toBe(false)
-    expect(status.reason).toMatch(/not installed/)
+    expect(status.reason).toMatch(/upscaler is missing/)
   })
 
   it('upscales pages in order, keeps names, and survives a bad page', async () => {
@@ -241,6 +258,18 @@ describe('upscaler engine with a fake executable', () => {
     expect(events.filter((event) => event.phase === 'file-error')).toHaveLength(1)
     expect(events.some((event) => event.phase === 'running' && event.fileProgress > 0)).toBe(true)
     expect(events.at(-1)).toMatchObject({ phase: 'done', progress: 100, fileCount: 3 })
+  })
+
+  it('a picture the tool cannot open is told apart from a page that failed, and not tried twice', async () => {
+    const events: UpscaleProgress[] = []
+    const [good, words, empty, bad] = ['page-1.png', 'page-2.jpg', 'page-3.webp', 'bad-4.png'].map((name) => makePage(name))
+    writeFileSync(words, 'no picture, only words')
+    writeFileSync(empty, '')
+    const result = await makeEngine(events).start({ id: 'unreadable', inputs: [good, words, empty, bad], outputDir: join(root, 'out-unreadable'), model: 'realesr-animevideov3', scale: 2, format: 'jpg' })
+    expect(result.files.map(({ ok, unreadable }) => [ok, unreadable ?? false])).toEqual([[true, false], [false, true], [false, true], [false, false]])
+    expect(result.files[1].error).toBe('page-2.jpg is damaged, or no picture.')
+    expect(events.filter((event) => event.attempt).map((event) => event.fileIndex)).toEqual([3])
+    expect(result.error).toBeUndefined()
   })
 
   it('fails the whole job only when every page fails', async () => {

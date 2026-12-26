@@ -3,7 +3,7 @@
 // sites over one slow line and notes every request.
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { goHome, launchApp, openSettings, ROOT, shot } from './harness.mjs'
+import { chooseSite, goHome, launchApp, openSettings, openSiteWork, ROOT, shot, siteWork } from './harness.mjs'
 import { LOCKED, NOVEL, PAGES, startSite, WIDTH } from './keep-ahead-site.mjs'
 
 const ok = (value, label) => { console.log(`${value ? 'PASS' : 'FAIL'}  ${label}`); if (!value) process.exitCode = 1 }
@@ -33,9 +33,8 @@ const ready = async (slug) => (await state()).ready.filter((url) => url.includes
 const openWork = async (title, name = 'Fake Site') => {
   await goHome(page)
   await page.click('[data-testid=topbar-browse]')
-  await page.click('.sites-languages button:has-text("All")')
-  await page.click(`[data-testid=source-tab][title="${name}"]`)
-  await page.click(`.work:has-text("${title}")`)
+  await chooseSite(page, name)
+  await openSiteWork(page, title)
   await page.waitForSelector('.source-chapter-open, [data-testid=novel-work]')
 }
 const openChapter = (number) => page.locator('.source-chapter-open', { hasText: new RegExp(`Chapter ${number}$`) }).click()
@@ -96,7 +95,7 @@ ok(await page.locator('.source-chapter-dl.is-ready').count() === 2, 'and then it
 // 400 KB a second: a page takes half a second, a spread one.
 site.line = 400_000
 const timeOf = async (title) => {
-  await page.click(`.work:has-text("${title}")`)
+  await openSiteWork(page, title)
   await page.waitForSelector('.source-chapter-open')
   const from = Date.now()
   await openChapter(1)
@@ -105,31 +104,36 @@ const timeOf = async (title) => {
 }
 await goHome(page)
 await page.click('[data-testid=topbar-browse]')
-await page.waitForSelector('.work')
+await siteWork(page, 'Silver Echo').waitFor()
 await until(() => site.seen.every(({ end }) => end !== null))
 await nap(1500)
 const undisturbed = await timeOf('Silver Echo')
 await openWork('Silver Alpha')
-await openChapter(7)
+// On from where reading stopped. Whoever opens one far ahead may only look, and gets nothing after it at first.
+await openChapter(3)
+await whole('1,2')
+await readTo(PAGES)
+await turn()
+await nap(300)
+await turn()
 await whole('1,2')
 await readTo(6)
-// Its own pages first, then the ones after it.
-ok(await until(() => scans('silver-alpha', 8).length > 1, 40_000), 'on a slow line the next chapters come when the open one is here')
+ok(await until(() => scans('silver-alpha', 7).length > 1, 40_000), 'on a slow line the next chapters come when the open one is here')
 await page.keyboard.press('Escape')
 await page.waitForSelector('.source-chapter-open')
 await page.keyboard.press('Escape')
-await page.waitForSelector('.work')
-await until(() => site.seen.some(({ path, end }) => /alpha\/chapter-(8|9)\/\d+\.png/.test(path) && end === null))
+await siteWork(page, 'Silver Foxtrot').waitFor()
+await until(() => site.seen.some(({ path, end }) => /alpha\/chapter-(7|8)\/\d+\.png/.test(path) && end === null))
 const from = Date.now()
 const disturbed = await timeOf('Silver Foxtrot')
 const own = site.seen.filter(({ path, at }) => /silver-foxtrot\/chapter-1\/[12]\.png/.test(path) && at >= from)
-const ahead = site.seen.filter(({ path }) => /alpha\/chapter-(8|9|10)\/\d+\.png/.test(path))
+const ahead = site.seen.filter(({ path }) => /alpha\/chapter-(7|8)\/\d+\.png/.test(path))
 const [first, last] = [Math.min(...own.map(({ at }) => at)), Math.max(...own.map(({ end }) => end ?? Infinity))]
 ok(own.length >= 2 && ahead.every(({ at, end }) => at > last || (end ?? Infinity) <= first + 60), 'while the pages of another chapter come on screen, nothing that was fetched ahead uses the line')
 ok(ahead.some(({ dropped }) => dropped), 'what was on its way stepped back')
 ok(disturbed < undisturbed * 1.4 + 500, `they are there as soon as without it (${disturbed} ms, and ${undisturbed} ms when nothing else went on)`)
 site.line = 0
-ok(await until(async () => [8, 9].every((number) => site.whole('silver-alpha').filter((name) => name.startsWith(`${number} `)).length === PAGES)), 'and it goes on afterwards')
+ok(await until(async () => [7, 8].every((number) => site.whole('silver-alpha').filter((name) => name.startsWith(`${number} `)).length === PAGES)), 'and it goes on afterwards')
 
 /* ---------- the app is closed in the middle ---------- */
 site.line = 700_000
@@ -158,8 +162,7 @@ ok(twice <= 3 * PAGES + 1, `only the picture that was on its way is asked for tw
 /* ---------- a novel ---------- */
 await goHome(page)
 await page.click('[data-testid=topbar-browse]')
-await page.click('.sites-languages button:has-text("Novels")')
-await page.click(`.work:has-text("${NOVEL}")`)
+await openSiteWork(page, NOVEL)
 await page.locator('.source-chapter-open').first().waitFor()
 await page.click('#source-to-library')
 await page.locator('.source-chapter-open').first().waitFor()

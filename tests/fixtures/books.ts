@@ -64,8 +64,14 @@ export const story = (chapter: number, count = 8): string => Array.from({ length
 export const storyArabic = (chapter: number, count = 8): string => Array.from({ length: count }, (_, index) =>
   `<p>الفقرة ${index + 1} من الفصل ${chapter}. كان البحر هادئًا تلك الليلة، هادئًا أكثر مما ينبغي.</p>`).join('\n')
 
-/** Bytes of a text in windows-1256, the alphabet of old Arabic Windows. */
-export function windows1256(text: string): Buffer {
-  const table = new Map(Array.from({ length: 256 }, (_, byte) => [new TextDecoder('windows-1256').decode(new Uint8Array([byte])), byte]))
-  return Buffer.from([...text].map((letter) => table.get(letter) ?? 63))
+/** Bytes of a text in one of the alphabets from before UTF-8, by asking the decoder what each pair of bytes would be. */
+export function encodedAs(encoding: string, text: string): Buffer {
+  const decoder = new TextDecoder(encoding)
+  const table = new Map<string, number[]>()
+  const note = (...bytes: number[]): void => { const letter = decoder.decode(new Uint8Array(bytes)); if ([...letter].length === 1 && letter !== '\ufffd' && !table.has(letter)) table.set(letter, bytes) }
+  for (let one = 0; one < 256; one++) note(one)
+  if (/^(?:shift|euc|gb|big5)/.test(encoding)) for (let one = 0x81; one < 0xff; one++) for (let two = 0x40; two < 0xff; two++) note(one, two)
+  return Buffer.from([...text].flatMap((letter) => table.get(letter) ?? [63]))
 }
+/** The alphabet of old Arabic Windows. */
+export const windows1256 = (text: string): Buffer => encodedAs('windows-1256', text)

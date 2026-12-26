@@ -112,6 +112,8 @@ export interface SourceConnector {
   novelChapter?(chapterUrl: string): Promise<NovelText>
   /** The works that changed last with the time of their newest chapter, when the first page of the catalog is not that. */
   newest?(): Promise<SourceListing>
+  /** The works that are read most there, the first of them first, on a site that says so. */
+  mostRead?(): Promise<SourceListing>
   /** Optional: download one image through this connector's plumbing. */
   fetchImage?(url: string): Promise<{ bytes: Uint8Array; contentType: string }>
   /** Optional: one request for an image, answered as it arrives. web-pictures.ts decides which goes first and when to ask again. */
@@ -122,6 +124,13 @@ export interface SourceConnector {
 
 /** Nothing for this long is a timeout; as long as something arrives, a request may take its time. */
 const DEFAULT_TIMEOUT_MS = 20_000
+/** After this long without the list that says more, the one that was always there is asked for beside it. */
+const BESIDE_MS = 8000
+/** The list that says more is left alone this long when it was no help, and this long when its site was only busy. */
+const PLAIN_MS = 60 * 60_000
+const BUSY_MS = 10 * 60_000
+/** Fewer works than this on the first page of a list: that is not the list. */
+const FEW_WORKS = 5
 /** A page that has not begun to answer after this long is asked for a second time beside the first. Slow sites need two or three seconds. */
 const ASK_AGAIN_MS = 6000
 /** And after this long the next page may go: nobody may be waiting for this one any more. */
@@ -233,9 +242,36 @@ export abstract class BaseConnector implements SourceConnector {
     return this.byPattern ? withoutUnclosedTags(text) : text
   }
 
-  /** GET a page and return its text body (capped). */
-  protected get(url: string): Promise<string> {
-    return this.run(url, {}, this.textOf)
+  /** GET a page and return its text body (capped). `once`: one that is good to have and not needed. It is asked for a single time, and given up after so many ms. */
+  protected get(url: string, once?: number): Promise<string> {
+    return this.run(url, {}, this.textOf, once)
+  }
+
+  /** The list that says more was no help: until then nobody asks for it. */
+  private plainUntil = Number.NEGATIVE_INFINITY
+
+  /**
+   * One page of a site's works, out of the list that says more about them, or out of the one it always had: a site that changes a page
+   * must not lose its works. A site that is busy is asked for the other one too after a while, and what comes first is taken.
+   */
+  protected async fuller(page: number, full: () => Promise<SourceListing>, plain: () => Promise<SourceListing>): Promise<SourceListing> {
+    if (this.now() < this.plainUntil) return plain()
+    const came: { few?: SourceListing; old?: SourceListing } = {}
+    const good = full().then((listing) => {
+      if (listing.items.length >= (page === 1 ? FEW_WORKS : 1)) return listing
+      came.few = listing
+      return null
+    }, () => null)
+    let timer: NodeJS.Timeout | undefined
+    const first = await Promise.race([good, new Promise<'busy'>((done) => { timer = setTimeout(() => done('busy'), BESIDE_MS) })])
+    clearTimeout(timer)
+    if (first && first !== 'busy') return first
+    const old = plain().then((listing) => (came.old = listing))
+    const listing = first ? await Promise.any([good.then((answer) => answer ?? Promise.reject(new LookupError('not-found'))), old]).catch(() => old) : await old
+    if (listing !== came.old) return listing
+    if (!listing.items.length) return came.few ?? listing
+    this.plainUntil = this.now() + (first ? BUSY_MS : PLAIN_MS)
+    return listing
   }
 
   /** The pages of one long list, a few at a time and in their order: such a list can have fifty. `form`: they are asked for with POST. */
@@ -303,9 +339,10 @@ export abstract class BaseConnector implements SourceConnector {
   private run<T>(
     url: string,
     init: { method?: string; headers?: Record<string, string>; body?: string },
-    handle: (response: Response) => Promise<T>
+    handle: (response: Response) => Promise<T>,
+    once?: number
   ): Promise<T> {
-    return this.withSlot((answered) => this.attempt(url, init, handle, answered))
+    return this.withSlot((answered) => this.attempt(url, init, handle, answered, once))
   }
 
   /** Take one of the parallel image slots, waiting when the pool is full. */
@@ -335,25 +372,24 @@ export abstract class BaseConnector implements SourceConnector {
     url: string,
     init: { method?: string; headers?: Record<string, string>; body?: string },
     handle: (response: Response, heard: () => void) => Promise<T>,
-    answered = (): void => {}
+    answered = (): void => {},
+    once?: number
   ): Promise<T> {
     let target = this.here(url)
     let lastError: unknown
-    for (let attempt = 0; attempt <= this.maxRetries; attempt++) {
+    const patience = Math.min(once ?? Infinity, this.timeoutMs)
+    for (let attempt = 0; attempt <= (once ? 0 : this.maxRetries); attempt++) {
       if (attempt > 0) await this.pause(this.backoffMs * 2 ** (attempt - 1))
       try {
         const controller = new AbortController()
-        let timer = setTimeout(() => controller.abort(), this.timeoutMs)
+        let timer = setTimeout(() => controller.abort(), patience)
         const heard = (): void => {
           clearTimeout(timer)
-          timer = setTimeout(() => controller.abort(), this.timeoutMs)
+          timer = setTimeout(() => controller.abort(), patience)
         }
         try {
-          const response = await this.firstAnswer(target, {
-            signal: controller.signal,
-            ...init,
-            headers: { ...this.greeting(), ...init.headers }
-          })
+          const request = { signal: controller.signal, ...init, headers: { ...this.greeting(), ...init.headers } }
+          const response = await (once ? this.fetcher(target, request) : this.firstAnswer(target, request))
           answered()
           if (!response.ok) throw new LookupError(refusalOf(response.status))
           const answer = await handle(response, heard)

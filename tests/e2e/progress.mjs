@@ -1,5 +1,5 @@
 // ch37 page 6 → restart → hero + Resume; Color toggle; flip/flight animations on/off; modes; next-volume continuation.
-import { readdirSync } from 'node:fs'
+import { readdirSync, rmSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { launchApp, shot, pageView, ROOT } from './harness.mjs'
 import { BOOKS, needed } from './books.mjs'
@@ -11,8 +11,9 @@ const rendered = (page) => page.waitForFunction(() => {
   return boxes.length > 0 && boxes.every((b) => b.querySelector('.page-host canvas'))
 }, null, { timeout: 20000 })
 
-// 1) Read to ch37 page 6 with animations on.
+// 1) Read to ch37 page 6 with animations on. The place comes along after a minute of reading (docs/places.md): the clock is put forward.
 let { app, page } = await launchApp({})
+await page.clock.install()
 await page.click('.series-card')
 await page.click('.book:nth-child(4)')
 const flightAnimations = await page.evaluate(() => document.getAnimations().length)
@@ -23,12 +24,14 @@ await rendered(page)
 await page.keyboard.press('Home')
 await page.waitForTimeout(300)
 await rendered(page)
+await page.clock.fastForward(35_000)
 await page.keyboard.press('ArrowLeft')
 await page.waitForTimeout(60)
 ok(await page.locator('.flip-leaf').count() === 1, 'page flip leaf appears on turn')
 await page.waitForTimeout(500)
 ok(await page.locator('.flip-leaf').count() === 0, 'flip leaf removed after 360 ms')
 await rendered(page)
+await page.clock.fastForward(35_000)
 await page.keyboard.press('ArrowLeft')
 await page.waitForTimeout(500)
 await rendered(page)
@@ -36,6 +39,8 @@ ok(await page.textContent('#counter') === 'Pages 5–6 of 19', `counter shows ${
 await shot(page, 'progress-ch37-p6')
 await page.waitForTimeout(600) // debounce save
 await app.close()
+// Home shows the pages that were kept of an older place until the new ones are made. These here are about the new ones.
+rmSync(resolve(ROOT, '.tmp/userdata/open-book'), { recursive: true, force: true })
 
 // 2) Restart: hero and resume.
 ;({ app, page } = await launchApp({}))

@@ -26,7 +26,7 @@ export async function startSite() {
   const site = {
     works,
     /** Chapters of Silver Alpha from this one on are made of heavy pieces. */
-    heavyFrom: 8,
+    heavyFrom: 7,
     /** Every request: { path, at, end, sent, dropped }. */
     seen: [],
     /** Bytes a second for everything together; 0 = as fast as this computer. */

@@ -69,6 +69,25 @@ describe('chosen folders', () => {
   })
 })
 
+describe('the folder of a single chapter', () => {
+  it.each([
+    ['One Punch Man/Chapter 5', 'One Punch Man'], ['ون بيس/الفصل ١٢', 'ون بيس'], ['Berserk/12', 'Berserk'],
+    // One further up, when the one above is only a place in it, too.
+    ['One Punch Man/Volume 3/Chapter 5', 'One Punch Man'], ['One Punch Man/Season 2/Volume 3/Chapter 5', 'One Punch Man'], ['ون بيس/عربي/الفصل 5', 'ون بيس'], ['One Punch Man/Volume 3', 'One Punch Man'],
+    // Its own name says what it is, or the one above says nothing.
+    ['Manga/One Punch Man Chapter 5', 'One Punch Man Chapter 5'], ['Downloads/Chapter 5', 'Chapter 5'], ['Oneshots/Look Back', 'Look Back'], ['Books/Chapter 5', 'Chapter 5'], ['Shonen/86/Chapter 5', '86'], ['الصور/الفصل 5', 'الفصل 5'], ['مانجا/المجلد 1/الفصل 5', 'الفصل 5']
+  ])('%s is a chapter of %s', async (path, title) => {
+    const root = lay([1, 2, 3].map((page) => `${path}/${page}.png`))
+    const [scan] = await scanChosen([join(root, path)], covers)
+    expect([scan.folderName, scan.rootPath, scan.chapters.length]).toEqual([title, join(root, path), 1])
+  })
+  it('and that of a volume with its chapters belongs to its work as well', async () => {
+    const root = lay(['One Punch Man/Volume 3/Chapter 15/1.png', 'One Punch Man/Volume 3/Chapter 16/1.png', 'One Punch Man/Volume 4/Chapter 21/1.png'])
+    const [scan] = await scanChosen([join(root, 'One Punch Man', 'Volume 3')], covers)
+    expect([scan.folderName, scan.chapters.length]).toEqual(['One Punch Man', 2])
+  })
+})
+
 describe('chosen files', () => {
   it('are works by their titles, and only these files', async () => {
     const root = lay(['One Piece 1100.cbz', 'One Piece 1101.cbr', 'Chapter 5.cbz', 'Chapter 6.pdf', 'invoice.pdf', 'song.mp3'])

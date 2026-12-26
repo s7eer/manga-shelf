@@ -56,6 +56,9 @@ describe('the numbers', () => {
     expect(shortNumber(chapter(0, '0A - الفارس الأسود'))).toBe('0A')
     expect(shortNumber(chapter(41, 'الفصل 41: باب 41'))).toBe('41')
     expect(shortNumber(chapter(NaN, 'Extra: Rain'))).toBeNull()
+    // In a book the number is only the place in the row.
+    const ofBook = (number: number, label: string): string | null => shortNumber({ number, label, kind: 'text', file: 'Lamp Keeper v02.epub#a1' })
+    expect([ofBook(15, 'Chapter 1: The Boy Who Lit the Lamp'), ofBook(0.01, 'Prologue: The Night'), ofBook(7, 'The Storm'), ofBook(99, 'الفصل ٩٩')]).toEqual(['1', null, null, '99'])
   })
   it('are measured like the letters of the display face', () => {
     expect(widthOf('10')).toBeCloseTo((588 + 917 - 50) / 1000)
@@ -145,6 +148,16 @@ describe('the library', () => {
     expect(hasCorner([1, 1, 0.5, 0.5, 0.5, 0.5], 1440, 56)).toBe(true)
     expect(hasCorner([1, 1, 1, 1, 0.5, 0.5, 0.5], 1440, 56)).toBe(false)
     expect(hasCorner([1, 0.5, 0.5], 1440, 30)).toBe(false)
+  })
+  it.each([[869, 34.6], [1263, 49.2], [1817, 69.1]])('and never on them when all are alike, as on the first evening (a page of %i px)', (page, letters) => {
+    /** So many works, the first read so many days ago, and the place for "Add" behind them. */
+    const row = (works: number, days: number): number[] => [nearness(days), ...Array<number>(works - 1).fill(0.5), 0.5]
+    // Behind five or six small ones the row is not full, and there it stands well.
+    for (const works of [7, 8]) for (const days of [Infinity, 45, 14, 6, 3]) expect(hasCorner(row(works, days), page, letters), `${works} works, ${days} days`).toBe(false)
+    for (const works of [6, 7, 8]) for (const days of [0, 1]) expect(hasCorner(row(works, days), page, letters), `${works} works, ${days} days`).toBe(true)
+  })
+  it('and where the row ends before it', () => {
+    expect(hasCorner(Array(6).fill(0.5), 1263, 49.2)).toBe(true)
   })
 })
 

@@ -12,6 +12,8 @@ import { normalizeAliases, workKey } from '../../shared/download-folders'
 import { normalizeEditionFolders } from '../../shared/editions'
 import { betterKind } from '../../shared/kinds'
 import { isLoose } from '../../shared/loose-files'
+import { MOST_FOLDERS } from '../../shared/more-folders'
+import { liesIn } from '../../shared/moved-work'
 import { addNews } from '../../shared/new-chapters'
 import { isOfText } from '../../shared/novel'
 import { inReadingOrder } from '../../shared/scan-rules'
@@ -150,7 +152,14 @@ function withKnown(mine: Series, own: Chapter, known: Chapter | undefined, gone:
 /** Typed by the person. Older libraries did not say where a split came from: it counts as typed (see Series.volumeMapSource). */
 const isTyped = ({ volumeMap, volumeMapSource }: Series): boolean => !!volumeMap?.length && (volumeMapSource === undefined || volumeMapSource === 'manual')
 
-function choicesOf(mine: Series, theirs: Series, keys: ReadonlyMap<string, string>): Partial<Series> {
+/** More folders of the work that only the backup knows, as far as something of it lies in them here. */
+function moreFolders(mine: Series, theirs: Series, gone: ReadonlySet<string>): string[] {
+  const known = [mine.rootPath, ...(mine.folders ?? [])]
+  return mine.web || isLoose(mine) ? [] : (theirs.folders ?? []).filter((folder) => !known.some((path) => liesIn(path, folder))
+    && theirs.chapters.some(({ absolutePath }) => absolutePath && !gone.has(absolutePath) && liesIn(folder, absolutePath)))
+}
+
+function choicesOf(mine: Series, theirs: Series, keys: ReadonlyMap<string, string>, gone: ReadonlySet<string>): Partial<Series> {
   const choices: Partial<Series> = {}
   const { volumeMap, volumeMapSource, volumesByNumber } = theirs
   if (volumeMap?.length && (!mine.volumeMap?.length || (isTyped(theirs) && !isTyped(mine)))) Object.assign(choices, { volumeMap, volumeMapSource, volumesByNumber })
@@ -163,6 +172,8 @@ function choicesOf(mine: Series, theirs: Series, keys: ReadonlyMap<string, strin
   if (aliases.length > (mine.aliases?.length ?? 0)) choices.aliases = aliases
   const editions = normalizeEditionFolders([...(mine.editions ?? []), ...(theirs.editions ?? [])])
   if (editions.length > (mine.editions?.length ?? 0)) choices.editions = editions
+  const folders = moreFolders(mine, theirs, gone)
+  if (folders.length) choices.folders = [...(mine.folders ?? []), ...folders].slice(0, MOST_FOLDERS)
   if (theirs.askedEarlier) choices.askedEarlier = true
   const preferred = Object.fromEntries(Object.entries(theirs.preferredVariants ?? {}).flatMap(([key, name]) => { const own = keys.get(key); return own === undefined ? [] : [[own, name]] }))
   if (Object.keys(preferred).length) choices.preferredVariants = { ...preferred, ...mine.preferredVariants }
@@ -185,7 +196,7 @@ function joinWork(mine: Series, theirs: Series, gone: ReadonlySet<string>): { se
   const known = new Map(theirs.chapters.concat(theirs.away ?? []).flatMap((chapter) => { const own = keys.get(chapter.key); return own === undefined ? [] : [[own, chapter]] }))
   const chapters = mine.chapters.map((chapter) => withKnown(mine, chapter, known.get(chapter.key), gone))
   const away = (mine.away ?? []).map((chapter) => withKnown(mine, chapter, known.get(chapter.key), gone))
-  const choices = choicesOf(mine, theirs, keys)
+  const choices = choicesOf(mine, theirs, keys, gone)
 
   const taken = new Set([...chapters, ...away].map(({ key }) => key))
   const extra = theirs.chapters.concat(theirs.away ?? []).filter(({ key }) => !keys.has(key)).map((chapter) => {

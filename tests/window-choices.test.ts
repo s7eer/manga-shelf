@@ -35,10 +35,28 @@ describe('what the window keeps', () => {
     expect(JSON.parse(kept['manga-shelf.web-work.https://a.com/x'])).toEqual({ direction: 'rtl', offset: true })
   })
 
+  it('takes what Sites shows as a whole: the kind of one and the sites of the other could be an empty page', () => {
+    takeChoices({ 'manga-shelf:sites-choice': one })
+    expect(kept['manga-shelf:sites-choice']).toBe(one)
+    kept = { 'manga-shelf:sites-choice': novels }
+    takeChoices({ 'manga-shelf:sites-choice': one })
+    expect(kept['manga-shelf:sites-choice']).toBe(novels)
+  })
+
   it('puts the notes about volumes of both together', () => {
     kept = { 'manga-shelf:volume-checks': '{"a":1,"b":2}' }
     takeChoices({ 'manga-shelf:volume-checks': '{"b":9,"c":3}' })
     expect(JSON.parse(kept['manga-shelf:volume-checks'])).toEqual({ a: 1, b: 2, c: 3 })
+  })
+
+  it('puts lists of both together, each name once', () => {
+    kept = { 'manga-shelf:translate-anyway': '["Silver Road","Gin"]', 'manga-shelf:lookups-waiting': '{"a":"all"}' }
+    expect(windowChoices()).toEqual({ 'manga-shelf:translate-anyway': '["Silver Road","Gin"]' })
+    takeChoices({ 'manga-shelf:translate-anyway': '["Gin","Copper Gate"]' })
+    expect(JSON.parse(kept['manga-shelf:translate-anyway'])).toEqual(['Silver Road', 'Gin', 'Copper Gate'])
+    kept = {}
+    takeChoices({ 'manga-shelf:translate-anyway': '["Gin"]' })
+    expect(JSON.parse(kept['manga-shelf:translate-anyway'])).toEqual(['Gin'])
   })
 
   it('stays as it is when the backup is damaged there', () => {

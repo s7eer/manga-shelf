@@ -152,7 +152,7 @@ async function scanImageTarget(job: ScanJob, target: ScanTarget, url: string): P
     }
     const size = await imagePageSize(url, page, pages)
     if (!isCurrent(job)) return false
-    if (isWide(size.width, size.height)) widePages.push(page)
+    if (size && isWide(size.width, size.height)) widePages.push(page)
   }
   job.save(job.chapter.key, target.variant, { pageCount, widePages })
   return true

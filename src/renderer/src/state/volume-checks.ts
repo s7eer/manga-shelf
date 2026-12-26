@@ -7,6 +7,7 @@
 import { useEffect, useRef, type RefObject } from 'react'
 import { splitOutgrown } from '../../../shared/auto-lookup'
 import { kindOf } from '../../../shared/kinds'
+import { isNoAnswer } from '../../../shared/online'
 import type { Library, Series } from '../../../shared/types'
 import { numbersTell } from '../../../shared/volumes'
 import { isShelved } from '../../../shared/web-series'
@@ -33,10 +34,8 @@ function askAgain(seriesId: string, at: number): void {
   try { localStorage.setItem(KEY, JSON.stringify({ ...readChecks(), [seriesId]: at })) } catch { /* it is asked again next time */ }
 }
 
-/** Nobody answers at the moment, and nobody will for the next work. */
-const NO_ANSWER: ReadonlySet<OnlinePipelineResult['reviewCode']> = new Set(['offline', 'timeout', 'rate-limited'])
 /** Was a work really looked up, so that it can rest for a week? */
-export const wasAnswered = ({ volumeMap, reviewCode }: Pick<OnlinePipelineResult, 'volumeMap' | 'reviewCode'>): boolean => volumeMap !== null || !NO_ANSWER.has(reviewCode)
+export const wasAnswered = ({ volumeMap, reviewCode }: Pick<OnlinePipelineResult, 'volumeMap' | 'reviewCode'>): boolean => volumeMap !== null || !isNoAnswer(reviewCode)
 
 /** What is known of its volumes ends before its chapters do, or it is a manga and nothing is known at all. */
 export const volumesUnsettled = (series: Series): boolean =>

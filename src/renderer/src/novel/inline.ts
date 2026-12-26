@@ -1,4 +1,4 @@
-import type { NovelMark } from '../../../shared/novel'
+import { directionOf, type NovelMark, type TextDirection } from '../../../shared/novel'
 
 /**
  * A paragraph cut into runs that look the same: bold, italic, and what is said
@@ -12,6 +12,25 @@ export interface Run {
   italic: boolean
   /** Between quotation marks. */
   said: boolean
+}
+
+export interface Way {
+  /** Undefined: as the chapter runs. */
+  dir: TextDirection | undefined
+  /** It stands on the side of the others all the same. */
+  guest: boolean
+}
+/**
+ * Which way a paragraph runs. A line in other letters ("LEVEL UP!" in an Arabic chapter, every second line of a book in two
+ * languages) runs its own way, or its signs would stand on the wrong side. One that waits for its translation is on its own
+ * side as well. A line of nothing but signs ("...") goes with the lines around it.
+ */
+export function wayOf(text: string, { chapter, translated, waits }: { chapter: TextDirection; translated: boolean; waits: boolean }): Way {
+  const own = /\p{L}/u.test(text) ? directionOf(text) : undefined
+  // Arabic lines wait for nothing.
+  if (waits && own !== 'rtl') return { dir: chapter, guest: false }
+  const guest = own !== undefined && own !== (translated ? 'rtl' : chapter)
+  return { dir: translated || guest ? own : undefined, guest }
 }
 
 const QUOTES: Record<string, string> = { '«': '»', '“': '”', '„': '“', '「': '」', '『': '』', '‹': '›', '"': '"', '[': ']', '【': '】' }

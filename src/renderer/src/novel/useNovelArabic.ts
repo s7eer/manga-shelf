@@ -131,6 +131,8 @@ export function useNovelArabic({ flow, item, series, work, n, percent }: Options
     press,
     stop: () => { novelArabic.stop(); setOpen(null) },
     again: () => { void start(true) },
+    // The text itself says what it is: an Arabic one has no such button.
+    anyway: () => undefined,
     recheck: () => { void start(wantsAgain.current) },
     // Only the choice changes; nothing is sent until the reader asks for it.
     choose: (id: TranslatorId) => {

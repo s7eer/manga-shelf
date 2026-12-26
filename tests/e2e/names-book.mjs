@@ -4,7 +4,7 @@
 // move-sites.mjs, and the translator is a stand-in. Pictures: .tmp/shots/names-*.png.
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { launchApp, ROOT, shot, goHome } from './harness.mjs'
+import { chooseSite, launchApp, openSiteWork, ROOT, shot, goHome } from './harness.mjs'
 import { kept, onOld, onSite, QUAY, SITES, startSites } from './move-sites.mjs'
 
 const ok = (value, label) => { console.log(`${value ? 'PASS' : 'FAIL'}  ${label}`); if (!value) process.exitCode = 1 }
@@ -72,6 +72,8 @@ try {
   ok(await page.locator('[data-testid=names-book]').count() === 0, 'a manga without a translation shows no book of names')
   await read('My Road', 3)
   await page.click('#translate')
+  // Its site is an Arabic one: that is asked once for each work.
+  await page.click('#translate-anyway')
   await page.waitForFunction(() => document.querySelector('#translate')?.getAttribute('aria-pressed') === 'true' && !document.querySelector('#translate-note'), null, { timeout: 60_000 })
   const first = await lettering()
   const once = asked()
@@ -129,7 +131,7 @@ try {
   await page.evaluate(() => window.mangaShelf.setWorkName('البوابة النحاسية', 'Hatem', 'حاتم'))
   await goHome(page)
   await page.click('[data-testid=topbar-browse]')
-  await page.locator('.work:has-text("البوابة النحاسية")').first().click()
+  await openSiteWork(page, 'البوابة النحاسية')
   await page.waitForSelector('[data-testid=names-book]')
   ok((await names()).join() === 'Hatem حاتم', 'a work that stands on no shelf shows its names on its page of the site')
   await page.locator('[data-testid=names-book]').scrollIntoViewIfNeeded()

@@ -7,7 +7,7 @@ import { friendlyMessage } from '../pdf/sources'
 import { hasBackend } from '../state/library'
 import { makeOverlay, type Patch } from './overlay'
 import { openPage, pageTiles, type PageReader } from './page-image'
-import { TALL, contextFor, onPage, pageOrder, type Slice } from './pages'
+import { TALL, contextFor, mostUnread, onPage, pageOrder, unreadWords, type Slice } from './pages'
 
 /**
  * Translations in the reader: what is saved for each chapter, the one being
@@ -26,6 +26,8 @@ export interface ChapterState {
   /** Being translated now: pages finished so far. */
   working: boolean
   failure: { reason: TranslateFailure; message: string } | null
+  /** Pages that could not be read when the others were translated: nothing waits for them until somebody tries again. */
+  unread: number[]
 }
 
 interface Piece {
@@ -34,6 +36,17 @@ interface Piece {
   /** Height of the whole prepared page. */
   height: number
   tile: TranslateTile
+}
+
+/** A page as it is sent, in one piece or in several; null when it cannot be read. */
+async function piecesOf(reader: PageReader, number: number, longest: number): Promise<Piece[] | null> {
+  try {
+    const page = await openPage(reader, number, longest)
+    const tiles = await pageTiles(page).finally(() => page.close())
+    return tiles.map(({ slice, tile }) => ({ page: number, slice, height: page.height, tile }))
+  } catch {
+    return null
+  }
 }
 
 /** Keep one ordinary page with a handful of lines, to show the lettering choices on in the settings. */
@@ -62,7 +75,7 @@ const OVERLAYS_KEPT = 12
 const REQUESTS_AT_ONCE = 3
 /** A page turn waits this long for the lettering of the next pages. */
 const READY_PATIENCE_MS = 400
-const EMPTY: ChapterState = { doc: null, working: false, failure: null }
+const EMPTY: ChapterState = { doc: null, working: false, failure: null, unread: [] }
 const keyOf = (sourceUrl: string, page: number): string => `${sourceUrl}#${page}`
 
 class TranslationStore {
@@ -99,6 +112,8 @@ class TranslationStore {
 
   /** Look for a saved translation of a chapter that was just opened, with the names of its work as they are written now. */
   async open({ sourceUrl, pageCount, webImages }: PageReader, work: string): Promise<void> {
+    // A page that could not be read may be whole by now: the next press asks for it again.
+    if (this.chapter(sourceUrl).unread.length) this.update(sourceUrl, { unread: [] })
     // A site can say the title later than the pages.
     const isKnown = (): boolean => !!this.chapters.get(sourceUrl)?.doc && this.readFor.get(sourceUrl) === work
     if (!hasBackend() || isKnown() || this.job === sourceUrl) return
@@ -179,7 +194,7 @@ class TranslationStore {
     this.job = sourceUrl
     this.stopping = false
     const doc: ChapterTranslation = { version: 1, pageCount, pages: { ...this.chapter(sourceUrl).doc?.pages } }
-    this.update(sourceUrl, { doc, working: true, failure: null })
+    this.update(sourceUrl, { doc, working: true, failure: null, unread: [] })
     // Set while requests are out, so it is kept on an object the compiler does not narrow.
     const outcome: { failure: ChapterState['failure'] } = { failure: null }
     /** Tiles of a page still to come back, and its lines so far. */
@@ -209,6 +224,11 @@ class TranslationStore {
     /** Requests that are out. The first goes alone: its lines set the names for the rest. */
     const out = new Set<Promise<void>>()
     let first = true
+    /** Pages that cannot be read, and how many of them came one after the other. */
+    const unread: number[] = []
+    let inARow = 0
+    /** Those the chapter is done without. */
+    let leftOut: number[] = []
     const dispatch = async (pieces: Piece[]): Promise<void> => {
       if (first) { first = false; await send(pieces); return }
       while (out.size >= REQUESTS_AT_ONCE) await Promise.race(out)
@@ -219,12 +239,17 @@ class TranslationStore {
       let batch: Piece[] = []
       for (const number of pageOrder(pageCount, current, (page) => !!doc.pages[page])) {
         if (this.stopping) break
-        const page = await openPage(reader, number, PAGE_MAX[translator])
-        const tiles = await pageTiles(page).finally(() => page.close())
-        if (!tiles.length) { finish(number, []); continue }
-        open.set(number, { left: tiles.length, lines: [] })
-        for (const { slice, tile } of tiles) {
-          batch.push({ page: number, slice, height: page.height, tile })
+        const pieces = await piecesOf(reader, number, PAGE_MAX[translator])
+        if (!pieces) {
+          unread.push(number)
+          if (++inARow >= mostUnread(!!reader.webImages)) break
+          continue
+        }
+        inARow = 0
+        if (!pieces.length) { finish(number, []); continue }
+        open.set(number, { left: pieces.length, lines: [] })
+        for (const piece of pieces) {
+          batch.push(piece)
           if (batch.length < TILES_PER_REQUEST) continue
           await dispatch(batch)
           batch = []
@@ -232,6 +257,12 @@ class TranslationStore {
       }
       await dispatch(batch)
       await Promise.all(out)
+      if (unread.length && !this.stopping) {
+        const gaveUp = inARow >= mostUnread(!!reader.webImages)
+        outcome.failure ??= { reason: 'failed', message: gaveUp ? 'Several pages in a row could not be read, so this stopped. What is translated already stays.' : unreadWords(unread) }
+        // When it gave up, or could read none at all, the chapter is not done.
+        if (!gaveUp && unread.length < pageCount) leftOut = unread
+      }
     } catch (error) {
       outcome.failure ??= { reason: 'failed', message: friendlyMessage(error) }
       this.stopping = true
@@ -245,7 +276,7 @@ class TranslationStore {
       this.readFor.set(sourceUrl, work)
       this.sampleKept = true
       void keepSample(reader, doc)
-      this.update(sourceUrl, { doc: corrected ?? { ...doc }, working: false, failure: outcome.failure })
+      this.update(sourceUrl, { doc: corrected ?? { ...doc }, working: false, failure: outcome.failure, unread: leftOut })
     }
   }
 

@@ -10,10 +10,34 @@ describe('works', () => {
     expect(linkPattern(new URL('https://a.com/manga/one-piece/'))).toBe('manga/*')
     expect(linkPattern(new URL('https://a.com/manga/3262/one-piece'))).toBe('manga/#/*')
   })
+  it('is not stopped by an address with a stray percent sign', () => {
+    const card = (slug: string): string => `<a href="/manga/${slug}"><img src="/c/${encodeURIComponent(slug)}.jpg"></a>`
+    expect(findWorks(['100%', 'a%zz', 'i%27d-rather', 'x-y'].map(card).join(''), 'https://site.com/')?.works.map(({ title }) => title)).toEqual(['100%', 'A%Zz', "I'd Rather", 'X Y'])
+  })
   it('prefers covers over menus, and reads background covers', () => {
     const cards = ['a', 'b', 'c', 'd'].map((slug) => `<a href="/title/${slug}-x"><i style="background-image:url('/c/${slug}.jpg')"></i><b class="name">Work ${slug}</b></a>`).join('')
     const menu = Array.from({ length: 20 }, (_, index) => `<a href="/genre/g${index}">G</a>`).join('')
     expect(findWorks(menu + cards, 'https://a.com/')).toMatchObject({ pattern: 'title/*', works: [{ title: 'Work a', cover: 'https://a.com/c/a.jpg' }, {}, {}, {}] })
+  })
+})
+
+describe('works beside the list', () => {
+  const card = (slug: string, mark = ''): string => `<div class="card"><a href="/manga/${slug}/" title="${slug} x"><img src="/c/${slug}.jpg" alt="Read Manga ${slug} x">${mark}</a><h3><a href="/manga/${slug}/">${slug} x</a></h3></div>`
+  const titles = (html: string) => findWorks(html, 'https://a.com/manga/', 'manga/*')?.works.map((work) => work.title)
+  const list = ['one', 'two', 'three', 'four', 'five'].map((slug) => card(slug)).join('')
+
+  it('a side column is no part of it, wherever it stands: it repeats the newest works, or has some at random', () => {
+    const side = ['six', 'one'].map((slug) => card(slug)).join('')
+    expect(titles(`<body class="archive is-sidebar text-ui-dark"><div class="main-col">${list}</div><div class="sidebar-col col-md-4"><div id="main-sidebar">${side}</div></div></body>`)).toEqual(['one x', 'two x', 'three x', 'four x', 'five x'])
+    expect(titles(`<aside>${side}</aside><main>${list}</main>`)).toEqual(['one x', 'two x', 'three x', 'four x', 'five x'])
+  })
+  it('a page with nothing else is read as it is', () => {
+    expect(titles(`<div class="content has-sidebar">${list}</div>`)).toHaveLength(5)
+    expect(titles(`<div class="content has-sidebar">${list}</div><div>${card('six')}</div>`)).toHaveLength(6)
+  })
+  it('a mark on the cover is no name', () => {
+    // "SS" stood for Martial Peak, One Piece and six others.
+    expect(titles(list + card('six', '<span class="manga-title-badges custom ss">SS</span>'))?.at(-1)).toBe('six x')
   })
 })
 
@@ -72,6 +96,8 @@ describe('pages', () => {
 describe('names on real sites', () => {
   const row = (slug: string, text: string): string => `<li><a href="/comic/tower/${slug}/">${text}</a><span>3 days ago</span></li>`
   it('leaves nothing of the number, however a site writes it', () => {
+    const parts = [3, 2, 1].map((n) => `<li><a href="/novel/shadow/${900 + n}/">البارت ${n}</a></li>`).join('')
+    expect(findChapters(`<h1>ظل القصر</h1><ul>${parts}</ul>`, 'https://a.com/novel/shadow/').map((chapter) => chapter.number)).toEqual([3, 2, 1])
     const card = (number: number, title: string): string => `<div class="chapter-card"><a href="/series/SL/${number}"><div>الفصل ${number}</div><div>${title}</div><div><i></i><span>3 years ago</span></div></a></div>`
     expect(findChapters(`<h1>Solo Leveling</h1>${card(41, 'الفصل رقم  41')}${card(6, 'الفصل رقم  06')}${card(5, 'فتيان غيزارد')}${card(4, 'رقم 4')}`, 'https://a.com/series/SL').map((chapter) => chapter.title)).toEqual(['Chapter 41', 'Chapter 6', 'Chapter 5 - فتيان غيزارد', 'Chapter 4'])
   })
@@ -172,6 +198,14 @@ describe('details', () => {
     expect(findDetails(`<h1>Solo Two</h1><div class="manga-story">${story}<button>عرض المزيد</button></div>`, 'https://a.com/manga/solo-two').description).toBe(story)
     // Where nothing is called better, "summary" it is.
     expect(findDetails(`<h1>Solo Two</h1><div class="summary">${story}</div>`, 'https://a.com/manga/solo-two').description).toBe(story)
+  })
+    const html = `<main><aside class="content"><p>مكتمل</p><h1 itemProp="name">Solo Two</h1><h6>Two Alone, 二人</h6><a href="/manga/solo-two/chapter/3"><span>اقرأ الآن</span></a><div class="description"><div class="text">صديقان منذ الطفولة، وقد تعاهدا على سر لا يعلم به أحد غيرهما في المدينة كلها</div></div></aside>
+      <aside class="sidebar"><div><span class="meta-label">التصنيفات<!-- -->:</span><span><span><a href="/browse?genre=drama">دراما</a></span><span>, <a href="/browse?genre=school">مدرسي</a></span></span></div><div><span>النوع<!-- -->:</span><span>مانجا</span></div><div><span>حالة الترجمة<!-- -->:</span><span>مستمر</span></div></aside>
+      <ul>${[3, 2, 1].map((number) => `<li><a class="chapter-row-link" title="الفصل ${number}" href="/manga/solo-two/chapter/${number}"><span><span class="chapter-title-text">الفصل ${number}${number === 2 ? ' الباب' : ''}</span></span><span class="chapter-row-meta"><span class="chapter-row-uploader">فريق ما</span><span>${number === 3 ? 'منذ يومان' : 'منذ شهر واحد'}</span></span></a></li>`).join('')}</ul></main>
+      <aside><a href="/browse?genre=action">أكشن</a><a href="/browse?genre=horror">رعب</a></aside>`
+    expect(findDetails(html, 'https://a.com/manga/solo-two')).toMatchObject({ title: 'Solo Two', names: ['Two Alone', '二人'], genres: ['دراما', 'مدرسي'], status: 'ongoing', kind: 'manga' })
+    // Who put a chapter up is not its name, and "since childhood" is no date.
+    expect(findChapters(html, 'https://a.com/manga/solo-two').map(({ title, dateText }) => [title, dateText])).toEqual([['Chapter 3', 'منذ يومان'], ['Chapter 2 - الباب', 'منذ شهر واحد'], ['Chapter 1', 'منذ شهر واحد']])
   })
   // The lines of the real sites, December 2026.
   it.each([
