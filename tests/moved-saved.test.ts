@@ -134,6 +134,21 @@ describe('chapters of a novel', () => {
     // What was translated there already stays.
     expect((await at.parts.novels.load(`site:custom:new.test:${to(3)}`))?.paragraphs).toEqual(arabic.paragraphs)
   })
+  it('that was saved on both sites keeps the text it had on each', async () => {
+    const at = shelf()
+    const here = { title: 'Here', blocks: [{ k: 'p' as const, t: 'Hello from here.' }], lang: null, dir: 'ltr' as const }
+    const there = { title: 'There', blocks: [{ k: 'p' as const, t: 'Hello from there.' }], lang: null, dir: 'ltr' as const }
+    await at.parts.texts.pin(from(1), here)
+    at.saved.add({ sourceId: OLD.sourceId, workUrl: OLD.url, chapterUrl: from(1), folder: null })
+    await at.parts.texts.pin(to(1), there)
+    at.saved.add({ sourceId: NEW.sourceId, workUrl: NEW.url, chapterUrl: to(1), folder: null })
+    await moveSaved(move([[from(1), to(1)]], { novel: true }), at.parts)
+    // The chapter saved from the other site keeps its own text, under its own address.
+    expect(await at.parts.texts.get(to(1))).toEqual(there)
+    expect(await at.parts.texts.get(from(1))).toEqual(here)
+    expect(await at.parts.texts.isSaved(to(1))).toBe(true)
+    expect(await at.parts.texts.isSaved(from(1))).toBe(true)
+  })
 })
 
 describe('the library has the last word', () => {

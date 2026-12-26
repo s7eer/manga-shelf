@@ -18,22 +18,22 @@ const temps: string[] = []
 const tempDir = (): string => { const dir = mkdtempSync(join(tmpdir(), 'manga-volumes-')); temps.push(dir); return dir }
 afterEach(() => { for (const dir of temps.splice(0)) rmSync(dir, { recursive: true, force: true }) })
 
-const WORK = { id: 'aaaaaaaa-bbbb', attributes: { title: { en: 'Tokyo Ghoul:re', ja: '東京喰種:re' }, altTitles: [{ en: 'Tokyo Ghoul Re' }, { ja: '東京喰種:re' }], numbers: { aniList: '30013' }, year: 2014, originalLanguage: 'ja' } }
-const OTHER = { id: '11111111-2222', attributes: { title: { en: 'Tokyo Ghoul' }, altTitles: [], numbers: {}, year: 2011 } }
-const URL_OF = (id: string): string => `https://inkwell.example/title/${id}`
+const WORK = { id: 're-work', details: { title: { en: 'Tokyo Ghoul:re', ja: '東京喰種:re' }, otherNames: [{ en: 'Tokyo Ghoul Re' }, { ja: '東京喰種:re' }], ids: { aniList: '30013' }, year: 2014, origin: 'ja' } }
+const OTHER = { id: 'first-work', details: { title: { en: 'Tokyo Ghoul' }, otherNames: [], ids: {}, year: 2011 } }
+const URL_OF = (id: string): string => `https://inkwell.example/books/${id}`
 const range = (from: number, to: number): number[] => Array.from({ length: to - from + 1 }, (_, index) => from + index)
 /** As such sites say it: volumes by their name, and in each the chapters by theirs. */
 const listed = (volumes: Record<string, (string | number)[]>) => ({
-  result: 'ok', volumes: Object.fromEntries(Object.entries(volumes).map(([volume, chapters]) => [volume, { volume, count: chapters.length, chapters: Object.fromEntries(chapters.map((chapter) => [`${volume}-${chapter}`, { chapter: String(chapter), others: [] }])) }]))
+  outcome: 'ready', books: Object.fromEntries(Object.entries(volumes).map(([volume, chapters]) => [volume, { volume, total: chapters.length, chapters: Object.fromEntries(chapters.map((chapter) => [`${volume}-${chapter}`, { chapter: String(chapter), extras: [] }])) }]))
 })
-const cover = (volume: number, language: string, name = `v${volume}-${language}.png`): VolumeCover => ({ volume, language, url: `https://uploads.inkwell.example/covers/x/${name}` })
+const cover = (volume: number, language: string, name = `v${volume}-${language}.png`): VolumeCover => ({ volume, language, url: `https://pictures.inkwell.example/covers/x/${name}` })
 
 describe('what a site says of volumes', () => {
   it('has the chapters of each, with extras, and nothing of what is in no volume', () => {
     expect(volumesIn(listed({ 1: [1, 2, 3], 2: ['3.5', 4], none: ['12.5', 'Extra'] }))).toEqual([{ volume: 1, chapters: [1, 2, 3] }, { volume: 2, chapters: [3.5, 4] }])
     // As lists, by name or by number, and in the middle of something else.
     expect(volumesIn({ data: { books: [{ number: 2, chapters: [4, 5] }, { number: 1, chapters: [{ number: 1 }, { number: '2' }, { number: 3 }] }], authors: [{ id: 1 }] } })).toEqual([{ volume: 1, chapters: [1, 2, 3] }, { volume: 2, chapters: [4, 5] }])
-    for (const nothing of [null, undefined, [], {}, { volumes: [] }, { volumes: { 1: { chapters: null } } }, 'text', 7]) expect(volumesIn(nothing).filter(({ chapters }) => chapters.length)).toEqual([])
+    for (const nothing of [null, undefined, [], {}, { books: [] }, { books: { 1: { chapters: null } } }, 'text', 7]) expect(volumesIn(nothing).filter(({ chapters }) => chapters.length)).toEqual([])
   })
   it('has numbers in many forms', () => {
     expect(['1', '01', '1.5', ' 007 ', 3, null, '', 'extra', '0', '-1'].map(volumeNumber)).toEqual([1, 1, 1.5, 7, 3, null, null, null, null, null])
@@ -41,7 +41,7 @@ describe('what a site says of volumes', () => {
   })
   it('has covers, and the original one counts first', () => {
     const list = [[1, 'en', 'v1-en.png'], ['01', 'ja', 'v1-ja.png'], ['1', 'fr', 'v1-fr.png'], ['2', 'fr', 'v2-fr.png'], ['2', 'en', 'v2-en.png'], ['3', 'es', 'v3-es.png'], [null, 'en', 'none.png'], ['1.5', 'ja', 'half.png']]
-    const found = coversIn({ data: list.map(([volume, locale, fileName]) => ({ attributes: { volume, locale, fileName } })) }, { volume: 'attributes.volume', language: 'attributes.locale', file: 'attributes.fileName' }, (said) => ({ url: `https://x.example/${said('file')}` }))
+    const found = coversIn({ entries: list.map(([volume, language, file]) => ({ details: { volume, language, file } })) }, { volume: 'details.volume', language: 'details.language', file: 'details.file' }, (said) => ({ url: `https://x.example/${said('file')}` }))
     expect(found).toHaveLength(7)
     expect([...coverPerVolume(found)].map(([volume, { url }]) => [volume, url.split('/').pop()])).toEqual([[1, 'v1-ja.png'], [2, 'v2-en.png'], [3, 'v3-es.png'], [1.5, 'half.png']])
     // It is always the same one, whatever order they come in.
@@ -92,12 +92,12 @@ describe('the work that is meant', () => {
 
 /** The site with both works, the volumes of the first, and covers of it. */
 const sizes = (count: number): Record<string, number[]> => Object.fromEntries(Array.from({ length: count }, (_, index) => [index + 1, range(index * 5 + 1, index * 5 + 5)]))
-const COVERS = { total: 5, data: [['1', 'en'], ['1', 'ja'], ['2', 'ja'], ['3', 'ja'], ['4', 'ja']].map(([volume, locale]) => ({ attributes: { volume, locale, fileName: `v${volume}-${locale}.png` } })) }
+const COVERS = { count: 5, entries: [['1', 'en'], ['1', 'ja'], ['2', 'ja'], ['3', 'ja'], ['4', 'ja']].map(([volume, language]) => ({ details: { volume, language, file: `v${volume}-${language}.png` } })) }
 const answers = (withoutSmall: string[] = []) => ({ pathname, searchParams }: URL): object | Uint8Array | undefined =>
-  (pathname === '/works' ? { data: [OTHER, WORK] }
-    : pathname === `/works/${WORK.id}/volumes` ? listed(sizes(searchParams.get('language') ? 2 : 3))
-      : pathname === '/covers' ? COVERS
-        : pathname.startsWith(`/covers/${WORK.id}/`) && !withoutSmall.some((name) => pathname.endsWith(`${name}.512.jpg`)) ? PNG : undefined)
+  (pathname === '/catalogue' ? { entries: [OTHER, WORK] }
+    : pathname === `/catalogue/${WORK.id}/volumes` ? listed(sizes(searchParams.get('language') ? 2 : 3))
+      : pathname === '/gallery' ? COVERS
+        : pathname.startsWith(`/covers/${WORK.id}/`) && !withoutSmall.some((name) => pathname === `/covers/${WORK.id}/small/${name}`) ? PNG : undefined)
 const lookup = (library: ReturnType<typeof knowingSite>['library'], more: Partial<VolumeLookupOptions> = {}): VolumeLookup => new VolumeLookup({ directory: tempDir(), sites: () => [library], ...more })
 
 describe('asking for the volumes of a work', () => {
@@ -106,7 +106,7 @@ describe('asking for the volumes of a work', () => {
     const { library, asked, agents } = knowingSite(answers()), directory = tempDir()
     const found = await lookup(library, { directory }).findVolumeSplit(wish)
     expect(found).toEqual({ ok: true, value: { volumeMap: [5, 5, 5], volumes: [1, 2, 3], chapters: 15, title: 'Tokyo Ghoul:re', site: 'Inkwell — المحبرة', language: 'ja' } })
-    expect(asked).toEqual(['api./works?title=Tokyo Ghoul Re&limit=10&order[likeness]=desc', `api./works/${WORK.id}/volumes?language=en`, `api./works/${WORK.id}/volumes`])
+    expect(asked).toEqual(['api./catalogue?name=Tokyo Ghoul Re&count=10&order=alike', `api./catalogue/${WORK.id}/volumes?language=en`, `api./catalogue/${WORK.id}/volumes`])
     // The name of the app, and nothing about a person.
     expect([...agents]).toEqual(['MangaShelf/1.3'])
     expect((await lookup(library, { directory }).findVolumeSplit(wish)).ok).toBe(true)
@@ -114,7 +114,7 @@ describe('asking for the volumes of a work', () => {
   })
   it('asks again after a day, and for one that was not found', async () => {
     let now = Date.parse('2026-12-26T10:00:00Z')
-    const { library, asked } = knowingSite(answers()), kept = lookup(library, { now: () => now }), volumes = () => asked.filter((one) => one.includes('/volumes')).length, searches = () => asked.filter((one) => one.includes('title=')).length
+    const { library, asked } = knowingSite(answers()), kept = lookup(library, { now: () => now }), volumes = () => asked.filter((one) => one.includes('/volumes')).length, searches = () => asked.filter((one) => one.includes('name=')).length
     await kept.findVolumeSplit(wish)
     now += 25 * 60 * 60_000
     await kept.findVolumeSplit(wish)
@@ -136,7 +136,7 @@ describe('asking for the volumes of a work', () => {
     expect(await lookup(first.library, { sites: () => [first.library, second.library] }).findVolumeSplit(wish)).toMatchObject({ ok: true, value: { chapters: 15 } })
   })
   it('asks a site only for what its recipe says it knows', async () => {
-    const { library, asked } = knowingSite(answers(), {}, { volumes: { covers: 'https://api.{host}/covers?work={2}' } })
+    const { library, asked } = knowingSite(answers(), {}, { volumes: { covers: 'https://api.{host}/gallery?work={2}' } })
     expect([library.hasChapters, library.hasCovers]).toEqual([false, true])
     await lookup(library).findVolumeSplit(wish)
     expect(asked).toEqual([])
@@ -152,18 +152,18 @@ describe('covers for volumes that have none', () => {
     expect([Object.keys(result.value.covers), result.value.failed, result.value.language]).toEqual([['2', '3'], 1, 'ja'])
     expect(result.value.covers['2']).toMatch(/^series-1_v2_[0-9a-f]{10}\.png$/)
     expect(readdirSync(store.directory).sort()).toEqual(Object.values(result.value.covers).sort())
-    expect(asked.slice(-3)).toEqual([`uploads./covers/${WORK.id}/v2-ja.png.512.jpg`, `uploads./covers/${WORK.id}/v3-ja.png.512.jpg`, `uploads./covers/${WORK.id}/v3-ja.png`])
+    expect(asked.slice(-3)).toEqual([`pictures./covers/${WORK.id}/small/v2-ja.png`, `pictures./covers/${WORK.id}/small/v3-ja.png`, `pictures./covers/${WORK.id}/v3-ja.png`])
     expect(existsSync(kept.file)).toBe(true)
     // Volume 9 may have come since: the list of covers is asked for once more, the work is not.
     await kept.fillMissingCovers({ seriesId: 'series-2', title: 'TokyoGhoulRe', anilistId: 30013, volumes: [9] })
-    expect([asked.filter((one) => one.startsWith('api./covers')).length, asked.filter((one) => one.includes('title=')).length]).toEqual([2, 1])
+    expect([asked.filter((one) => one.startsWith('api./gallery')).length, asked.filter((one) => one.includes('name=')).length]).toEqual([2, 1])
   })
   it('come from a second site where the first one lacks them', async () => {
     const store = new CoverStore(join(tempDir(), 'covers'))
-    const few = knowingSite((url) => (url.pathname === '/covers' ? { data: [COVERS.data[2]] } : answers()(url)), {}, {}, 'few'), more = knowingSite(answers(), {}, {}, 'more')
+    const few = knowingSite((url) => (url.pathname === '/gallery' ? { entries: [COVERS.entries[2]] } : answers()(url)), {}, {}, 'few'), more = knowingSite(answers(), {}, {}, 'more')
     const result = await lookup(few.library, { covers: store, sites: () => [few.library, more.library] }).fillMissingCovers({ seriesId: 's', title: 'TokyoGhoulRe', volumes: [2, 3] })
     expect(result.ok && [Object.keys(result.value.covers), result.value.failed]).toEqual([['2', '3'], 0])
-    expect(more.asked.filter((one) => one.startsWith('uploads.'))).toEqual([`uploads./covers/${WORK.id}/v3-ja.png.512.jpg`])
+    expect(more.asked.filter((one) => one.startsWith('pictures.'))).toEqual([`pictures./covers/${WORK.id}/small/v3-ja.png`])
   })
   it('say why there are none', async () => {
     const covers = new CoverStore(join(tempDir(), 'covers')), wish = { seriesId: 's', title: 'Tokyo Ghoul:re', volumes: [1] }
@@ -172,7 +172,7 @@ describe('covers for volumes that have none', () => {
     expect(await lookup(knowingSite(() => new Promise<never>(() => {}), { timeoutMs: 20 }).library, { covers }).fillMissingCovers(wish)).toMatchObject({ ok: false, error: 'timeout' })
     expect(await lookup(knowingSite(answers()).library, { covers, sites: () => [] }).fillMissingCovers(wish)).toMatchObject({ ok: false, error: 'not-found' })
     // What comes in place of a picture is not stored.
-    expect(await lookup(knowingSite((url) => (url.host.startsWith('uploads.') ? new Uint8Array(Buffer.from('<html>')) : answers()(url))).library, { covers }).fillMissingCovers(wish)).toMatchObject({ ok: false })
+    expect(await lookup(knowingSite((url) => (url.host.startsWith('pictures.') ? new Uint8Array(Buffer.from('<html>')) : answers()(url))).library, { covers }).fillMissingCovers(wish)).toMatchObject({ ok: false })
     expect(existsSync(covers.directory) ? readdirSync(covers.directory) : []).toEqual([])
   })
   it('that are small copies give way to the whole pictures, and nothing else does', async () => {
@@ -190,7 +190,7 @@ describe('covers for volumes that have none', () => {
     if (!result.ok) throw new Error(result.message)
     expect([Object.keys(result.value.covers), result.value.small, sides]).toEqual([['1'], 2, [true]])
     expect(await store.jpegWidth(result.value.covers['1'])).toBe(1400)
-    expect(asked.filter((one) => one.startsWith('uploads.'))).toEqual([`uploads./covers/${WORK.id}/v1-ja.png`])
+    expect(asked.filter((one) => one.startsWith('pictures.'))).toEqual([`pictures./covers/${WORK.id}/v1-ja.png`])
     expect(await sharp.sharpenCovers({ seriesId: 'series-6', title: 'TokyoGhoulRe', volumes: [1], files: result.value.covers })).toEqual({ ok: true, value: { covers: {}, small: 0 } })
   })
 })
@@ -204,7 +204,7 @@ describe('what is kept of the answers', () => {
       writeFileSync(first.file, broken)
       asked.length = 0
       expect((await lookup(library, { directory, now: () => 5 }).findVolumeSplit({ title: 'TokyoGhoulRe', chapterNumbers: range(1, 15) })).ok).toBe(true)
-      expect(asked[0]).toContain('title=')
+      expect(asked[0]).toContain('name=')
     }
   })
 })

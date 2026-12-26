@@ -56,7 +56,7 @@ export function preparePage(page: Pixels, lines: TranslatedLine[], unit: number,
   const titles = hasTitles ? titlesOf(found.map((letters, index) => ({ text: lines[index].text, letters, isField: !!fields[index], isMended: !!lines[index].mended })), unit) : []
   return found.map((letters, index) => {
     const { text } = lines[index], { colour, tall } = letters
-    const rim = letters.overDrawing, stays = titles[index] || (!rim && isOnlyMarks(text, letters, unit))
+    const rim = letters.overDrawing, stays = titles[index] || (!rim && !lines[index].mended && isOnlyMarks(text, letters, unit))
     const patch = stays ? null : rim ? takeOffDrawing(page, letters, gone, fields[index], unit) : takeOffPaper(page, letters, gone)
     const room = roomFor(letters, blocks[index], blocks.filter((_, other) => other !== index), rim, unit)
     return { text, room, tall, light: lightness(colour) < 120, rim, patch, stays }

@@ -6,15 +6,15 @@ import type { SiteRecipe } from '../src/shared/sites'
 
 export const INKWELL = 'https://inkwell.example'
 export const KNOWING: SiteRecipe = {
-  render: [], works: 'title/*', list: 'https://api.{host}/works?limit=20&offset={0+20}', search: 'https://api.{host}/works?title={q}&limit=20&offset={0+20}',
-  find: 'https://api.{host}/works?title={q}&limit=10&order[likeness]=desc', openly: true, everyName: true, sureKinds: true,
+  render: [], works: 'books/*', list: 'https://api.{host}/catalogue?count=20&from={0+20}', search: 'https://api.{host}/catalogue?name={q}&count=20&from={0+20}',
+  find: 'https://api.{host}/catalogue?name={q}&count=10&order=alike', openly: true, everyName: true, sureKinds: true,
   data: {
-    title: 'attributes.title', names: 'attributes.title,attributes.altTitles', aniList: 'attributes.numbers.aniList', kind: 'attributes.originalLanguage', year: 'attributes.year',
-    number: 'attributes.chapter', name: 'attributes.title', volume: 'attributes.volume'
+    title: 'details.title', names: 'details.title,details.otherNames', aniList: 'details.ids.aniList', kind: 'details.origin', year: 'details.year',
+    number: 'details.chapter', name: 'details.title', volume: 'details.volume'
   },
   volumes: {
-    at: 'https://api.{host}/works/{2}/volumes?language=en', also: 'https://api.{host}/works/{2}/volumes', covers: 'https://api.{host}/covers?work={2}&limit=100&offset={0+100}',
-    cover: 'https://uploads.{host}/covers/{2}/{@file}', small: 'https://uploads.{host}/covers/{2}/{@file}.512.jpg', volume: 'attributes.volume', language: 'attributes.locale', file: 'attributes.fileName'
+    at: 'https://api.{host}/catalogue/{2}/volumes?language=en', also: 'https://api.{host}/catalogue/{2}/volumes', covers: 'https://api.{host}/gallery?work={2}&count=100&from={0+100}',
+    cover: 'https://pictures.{host}/covers/{2}/{@file}', small: 'https://pictures.{host}/covers/{2}/small/{@file}', volume: 'details.volume', language: 'details.language', file: 'details.file'
   }
 }
 

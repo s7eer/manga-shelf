@@ -40,17 +40,17 @@ function aniList(directory: string, asked: string[], latinName?: (title: string)
 
 /** What a site that knows every name answers for "هجوم العمالقة": the work, and a book beside it whose name only begins alike. */
 const titans = {
-  data: [
-    { id: 'bbbbbbbb-1111', attributes: { title: { en: 'Before the Fall' }, altTitles: [{ ar: 'هجوم العمالقة: قبل السقوط' }], numbers: { aniList: '77777' }, year: 2013, originalLanguage: 'ja' } },
-    { id: 'aaaaaaaa-1111', attributes: { title: { 'ja-ro': 'Shingeki no Kyojin' }, altTitles: [{ ja: '進撃の巨人' }, ...Array.from({ length: 24 }, (_, n) => ({ xx: `Name ${n}` })), { en: 'Attack on Titan' }, { ar: 'هجوم العمالقة' }, { ar: 'العملاق المهاجم' }], numbers: { aniList: '53390' }, year: 2009, originalLanguage: 'ja' } }
+  entries: [
+    { id: 'fall-book', details: { title: { en: 'Before the Fall' }, otherNames: [{ ar: 'هجوم العمالقة: قبل السقوط' }], ids: { aniList: '77777' }, year: 2013, origin: 'ja' } },
+    { id: 'titan-book', details: { title: { 'ja-ro': 'Shingeki no Kyojin' }, otherNames: [{ ja: '進撃の巨人' }, ...Array.from({ length: 24 }, (_, n) => ({ xx: `Name ${n}` })), { en: 'Attack on Titan' }, { ar: 'هجوم العمالقة' }, { ar: 'العملاق المهاجم' }], ids: { aniList: '53390' }, year: 2009, origin: 'ja' } }
   ]
 }
 function knowing(): { lookup: VolumeLookup; searches: () => string[] } {
   const directory = tempDir(), asked: string[] = []
   const { library } = knowingSite(({ pathname, searchParams }) => {
-    const title = searchParams.get('title')
-    if (title !== null) { asked.push(title); return /عمالق/.test(title) ? titans : { data: [] } }
-    return pathname === '/covers' ? { total: 1, data: [{ attributes: { volume: '1', locale: 'ja', fileName: 'v1.png' } }] } : PNG
+    const title = searchParams.get('name')
+    if (title !== null) { asked.push(title); return /عمالق/.test(title) ? titans : { entries: [] } }
+    return pathname === '/gallery' ? { count: 1, entries: [{ details: { volume: '1', language: 'ja', file: 'v1.png' } }] } : PNG
   })
   return { lookup: new VolumeLookup({ directory, covers: new CoverStore(join(directory, 'covers')), sites: () => [library] }), searches: () => asked }
 }

@@ -14,7 +14,8 @@ The newest version stands first. The installed app updates itself; the files of 
 - **Eight designs, dark and light,** with a colour of your choice, or one that you make yourself: Settings, Look. The app can follow Windows from light
   to dark. Its mark is new, too.
 - **Two pages lie side by side as in the book.** The app sees it in the pages of each chapter. Where it is wrong, S shifts them by one, and the
-  chapter keeps it. A press on the left goes on and one on the right goes back, however large the pages are.
+  chapter keeps it. A press on the left goes on and one on the right goes back, however large the pages are, and the other way round in works
+  that are read from left to right.
 - **The pages of a work are new.** Whole covers on one shelf, all chapters on a ruler, and the next one always one press away. Looking into an older
   chapter no longer loses your place. Where there is an anime, a flag shows the chapter at which it stopped, there and while you read.
 - **Files open from the Explorer,** and stay off the shelf until you keep them. **One backup file** takes your works, places, covers and settings to a new
@@ -94,7 +95,7 @@ The first version published here.
 
 - **الصفحات المترجمة تحتفظ برسمها.** تُزال الحروف القديمة فقط، وتبقى الفقاعات والإطارات والرسم كما هي بلا مربعات بيضاء، ويتبع النص العربي شكل كل فقاعة. والفصول المترجمة من قبل صارت أفضل أيضًا بلا ترجمة جديدة. وتبقى الأسماء بكتابة واحدة من فصل إلى فصل. والفقاعة السيئة تُصلح بضغطة واحدة: زر الفأرة الأيمن ثم "Fix this bubble"، أو اكتبها بنفسك. والترجمة الجاهزة تُحفظ في ملف: صديق عنده الفصل نفسه يفتحها بلا اشتراك. وتبدأ الرواية المترجمة بعد ثوانٍ.
 - **ثمانية تصاميم، داكنة وفاتحة،** بلون تختاره، أو تصميم تصنعه بنفسك: Settings ثم Look. ويستطيع التطبيق أن يتبع ويندوز بين الفاتح والداكن. وله شعار جديد.
-- **الصفحتان متقابلتان كما في الكتاب.** يعرف التطبيق ذلك من صفحات كل فصل. وإذا أخطأ فإن الحرف S يزيحهما صفحة واحدة، ويبقى ذلك للفصل. والضغط يسارًا يتقدم ويمينًا يرجع، مهما كان حجم الصفحات.
+- **الصفحتان متقابلتان كما في الكتاب.** يعرف التطبيق ذلك من صفحات كل فصل. وإذا أخطأ فإن الحرف S يزيحهما صفحة واحدة، ويبقى ذلك للفصل. والضغط يسارًا يتقدم ويمينًا يرجع، مهما كان حجم الصفحات، والعكس في الأعمال التي تُقرأ من اليسار إلى اليمين.
 - **صفحة العمل جديدة.** أغلفة كاملة على رف واحد، وكل الفصول على مسطرة، والفصل التالي بضغطة واحدة. والنظر في فصل قديم لا يضيّع مكانك. وإذا كان للعمل أنمي فإن علمًا يبيّن الفصل الذي توقف عنده، هناك وأثناء القراءة.
 - **تُفتح الملفات من مستكشف ويندوز،** ولا تدخل الرف إلا إذا أردت أن تحتفظ بها. و**ملف واحد للنسخ الاحتياطي** ينقل أعمالك وأماكنك وأغلفتك وإعداداتك إلى جهاز جديد، بيدك أو كل أسبوع.
 - **يأتي التطبيق الآن بلا مواقع.** ما تقرؤه من موقع يبقى في مكتبتك مع مكانك. يسمّي التطبيق المواقع التي جاءت منها أعمالك، وتضيفها أنت لتصير لك؛ وقليل منها يحتاج إلى قائمة تقول كيف يُقرأ. وتضيف غيرها بعنوانها، أو تحفظ مواقعك في ملف.

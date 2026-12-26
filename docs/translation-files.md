@@ -7,7 +7,7 @@ them in Arabic: no plan, no program, no usage. The code is in `src/renderer/src/
 ## In the app
 - **Save translation…** stands in the options of the readers and in the menu of a translated chapter, **Save translations…** in the "···" menu of
   a work: there one chooses the chapters. All of them go into one file, `Title 307-309 Arabic.mangatranslation`.
-- **Open translation…** stands in the same places, in the note about signing in, and in Settings, Translation. A file that is dropped on the window
+- **Open translation…** stands in the options of the readers, in the "···" menu of a work, in the note about signing in, and in Settings, Translation. A file that is dropped on the window
   or chosen under Add is opened, too, also while something is being read. One that comes together with its chapters waits until those are on the shelf.
 - Chapters with a translation are marked "Arabic" in the lists, unfinished ones "Arabic 3/20", and of a novel "Arabic 40%". "Remove translation" takes
   one out, wherever it came from. Undo takes back an opening or a removal, and leaves alone what was translated since.
@@ -20,8 +20,8 @@ JSON, with a chapter in each line (`writeTranslationFile`):
 | `format`, `version`, `language` | `manga-shelf-translation`, 1, `ar` |
 | `title`, `also`, `anilist` | The work, its other titles, its number at AniList |
 | `site` | The site it is read on and the page of the work there |
-| `names` | Names in these chapters and how they are written |
-| `chapters` | `number`, `name`, `url` on a site, and then |
+| `names` | Names in these chapters and how they are written, with `gender` where known |
+| `chapters` | `kind` (`pages` or `text`), `number`, `name`, `url` on a site, and then |
 | of a comic | `pages` (how many), `shapes` (width by height of each), `lines` by page: `box` in fractions of the page, and `text` |
 | of a novel | `paragraphs` (how many), `text` by paragraph, `marks` (a hash of each original paragraph), `names` |
 

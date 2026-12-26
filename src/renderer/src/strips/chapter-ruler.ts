@@ -169,7 +169,7 @@ export function strokesOf(chapters: readonly RulerChapter[], ruling: Ruling, pla
     // What the reader is in is bright up to the red line.
     if (stroke === own && stroke + 1 <= stands!) return false
     const here = inside(stroke).filter((chapter) => chapter.here)
-    return here.filter(({ read }) => read).length * 2 < here.length
+    return here.filter(({ read }) => read).length * 2 <= here.length
   }
   const ahead = plain(pieces(count, (stroke) => (isAhead(stroke) ? true : null)))
   return {

@@ -44,7 +44,7 @@ describe.each(DESIGNS)('$name', (design) => {
   it('says in red what went wrong, whatever was chosen', () => {
     const red = paletteOf(design)['--red'], [r, g, b] = [1, 3, 5].map((at) => parseInt(red.slice(at, at + 2), 16))
     expect(r).toBeGreaterThan(Math.max(g, b) * 2.5)
-    expect(leastContrast(red, [ground.bg, ground.surface])).toBeGreaterThanOrEqual(FOR_WORDS)
+    expect(leastContrast(red, [ground.bg, ground.surface, ground.raised])).toBeGreaterThanOrEqual(FOR_WORDS)
     expect(leastContrast(paletteOf(design)['--red-soft'], [...grounds, paletteOf(design)['--maroon']])).toBeGreaterThanOrEqual(FOR_WORDS)
     for (const colour of HARD) expect(paletteOf({ ground, colour })['--red']).toBe(red)
   })

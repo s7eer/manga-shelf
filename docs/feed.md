@@ -8,20 +8,19 @@ once, with every site that has it, the well known ones or the newest first, and 
 
 | Call | What it does |
 |---|---|
-| `feed(ask, count, until?)` | The first `count` works for this choice of order, kind, language and sites. It answers at once with what is here; sites that are due are asked meanwhile. The first count can be as large as the page likes. A larger one after it means that somebody scrolls on: then the sites are asked for one more page each, where that is needed. `until` says how far back somebody has scrolled: with it only the sites are asked whose lists end later than that. |
+| `feed(ask, count, until?)` | The first `count` works for this choice of order, kind, language and sites. It answers at once with what is here; sites that are due are asked meanwhile. The first count can be as large as the page likes. A larger one after it means that somebody scrolls on: then the sites are asked for one more page each, where that is needed. `until` says how far back somebody has scrolled: in the new order with it only the sites are asked whose lists end later than that. |
 | `onFeedChanged(listener)` | Something came. Ask for the feed again, with the same count. |
 | `refreshFeed(sites?)` | Asks every site again, or these alone, and puts the page in order anew when they have answered. |
 
 - **The order that was given stays.** Works only change what they say, and what is new comes behind them. The page is put in order anew when the sites
   have answered and nobody has scrolled yet (the count is still the first one), when it is opened again after ten minutes, and after `refreshFeed`.
 - A work opens at its first place. `known: false` is a work of which only the name and the cover are known; its kind follows when somebody knows it.
-- `time` is the day a work stands under, also on a site that prints no times; `latestAt` is only what a site says itself. Without a `time` nobody can
-  tell when it came: such works are only there where sites are chosen, behind all others. `fame` is how well known it is:
+- `time` is the day a work stands under, also on a site that prints no times; `latestAt` is only what a site says itself. Without a `time` nobody can tell when it came: in the new order such works are only there where sites are chosen, behind all others; in the popular order they stand anywhere. `fame` is how well known it is:
   5 and more for what everybody reads, 1.5 for what nobody knows.
 - `id` is the same tomorrow. `seriesId` is the series of the library that is this work, under whichever of its names.
 - `art` is the wide picture AniList has of a work, where it was asked about it.
-- `sites` says who is still being asked and who is silent, and why; `others` names the silent ones that are not part of the choice. `works` is empty at the very first start until half of the sites have answered.
-- `unsorted` says that of most works nothing is known but the name. Then the page keeps none of them behind the others.
+- `sites` says who is still being asked and who is silent, and why; `others` names the silent ones that are not part of the choice. `works` is empty at the very first start until half of the sites have answered, or two seconds have passed.
+- `unsorted` says that fewer than two thirds of the works are known, and there is no table. Then the page keeps none of them behind the others.
 
 ## What is known of a work, and who is asked
 
@@ -48,7 +47,7 @@ anything of the library.
 
 ## What never stands on the page (`kept-out.ts`)
 
-A search still finds these works. A work that somebody follows or reads is never left out (`own.ts`). In this order:
+A search still finds works left out for these reasons, except what the site's own list calls explicit (Hentai, Smut, and the like), which is left out everywhere. A work that somebody follows or reads is never left out (`own.ts`). In this order:
 
 - **Stays**, whatever a site calls it: rated "erotica" with Gore, a mark of 8.5 or more, and no love story. That is Berserk and Vagabond.
 - **Out**: the site says Hentai or Smut; the blocked titles of `content-filter.ts`; rated "pornographic", or any other "erotica"; adult on AniList;
@@ -92,7 +91,7 @@ has the same name, the site's genres count and not the table.
 | Most read on the sites | +0.3 for each site that has it among its first forty, and up to +0.3 for its best place there |
 | Newest chapter | −0.1 for each day since it came, for twelve days at most: what is new has an order of its own |
 
-Nobody counts the readers of novels: there the lists of their own sites decide, from 5 for the first place down to 2, and 1.5 for one that is on none. Without a table that holds for
+Nobody counts the readers of novels: there the lists of their own sites decide, from about 5 for the first place down to 2, and 1.5 for one that is on none. Without a table that holds for
 comics as well: a work stands where the lists put it, or higher once its readers are known.
 
 **New**: the newest chapter first. Works nobody knows stand behind the others of the same page, because they can turn out to be anything; when their kind

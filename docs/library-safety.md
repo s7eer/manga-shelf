@@ -10,12 +10,12 @@ drive that is not there, a site that means no good. For a new PC there is the ba
 | File | What it is | How many |
 | --- | --- | --- |
 | `library.json.bak`, `.bak2`, `.bak3` | The last states. They move on at most every ten minutes, and before a work is removed (once for several in a row, or the state from before the first would be pushed out). | 3 |
-| `library.day-2026-12-24.json` | As it was before the first change of that day. Days that lie ahead (a wrong clock) count as the oldest. | 14 days, 100 MB in all |
+| `library.day-2026-12-24.json` | As it was before the first change of that day. Days that lie ahead (a wrong clock) count as the oldest. | 14 days, 100 MB in all; the newest 3 always |
 | `library.before-1.10.0.json` | As it was before that version opened it for the first time. | 3 |
 | `library.replaced-20261224-034920.json` | As it was when the person went back to an older copy, restored a backup or confirmed an unmarked empty shelf. | As long as the day copies of its time, 40 at most; the last 3 always |
 | `library.json.corrupt-1798082414711` | A file that could not be read. Listed once a later version can read it. | 5 |
 
-- A library that was cut off or lost is replaced by the newest copy that can be read, in the order of the table. What
+- A library that was cut off or lost is replaced by the newest copy that can be read: first the three rolling copies, then the day and version copies, the newest first. What
   the person replaced on purpose is left out. One that is **whole** (every letter is there, but its frame makes no
   sense) gives way only to the first three. Otherwise it stays where it is, and the recovery screen offers the older ones.
 - Settings, Library, **Go back to an older copy** lists all of them (`src/renderer/src/settings/LibraryCopies.tsx`).
@@ -25,7 +25,7 @@ drive that is not there, a site that means no good. For a new PC there is the ba
 - Nothing is saved after going back until the window has loaded the copy (`LibraryStore.loadForWindow`), or a
   late change would be written over it.
 - A `replaced` file that only a newer version can read is never deleted.
-- Failing to make a copy never makes a save fail.
+- A copy of a day or a version that cannot be made never makes a save fail. When it is time for a new `library.json.bak` and it cannot be made, nothing is written over the library.
 - **Covers belong to the copies too.** One that is replaced is only let go of (`covers/replaced.json`), and deleted once neither the library nor any copy names it: looked at a minute after the last change of a
   cover and after each start (`CoverStore.clear`, `LibraryStore.namesInUse`). A file that cannot be read may name them all. A cover whose file is gone all the same is page 1 on the shelf (`missingCovers`).
 - After going back the folders are looked through as after a start (`folder-round.ts`), so chapters that came later are found again.

@@ -36,7 +36,7 @@ export function shadesOf(colour: string, ground: Ground): Shades {
 
 /** What went wrong is red in every design, whatever colour somebody chose. */
 const RED = '#ee4248', RED_ON_LIGHT = '#cf2831'
-const redOf = (ground: Ground): string => readable(ground.light ? RED_ON_LIGHT : RED, ground.flow ? groundsOf(ground) : [ground.bg, ground.surface], FOR_WORDS, ground.light ? BLACK : WHITE)
+const redOf = (ground: Ground): string => readable(ground.light ? RED_ON_LIGHT : RED, groundsOf(ground), FOR_WORDS, ground.light ? BLACK : WHITE)
 
 const accentVars = (colour: string, ground: Ground): Palette => {
   const { mark, plate, on, words, edge, deep } = shadesOf(colour, ground)

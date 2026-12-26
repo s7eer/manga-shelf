@@ -7,14 +7,16 @@
  *   node scripts/try-words.mjs D:/Data/example --stand-in   goes through all of it with a stand-in for the translator, which costs nothing
  *   node scripts/try-words.mjs D:/Data/example --go         asks Claude; with --chatgpt ChatGPT
  *   --only=one,two     only these chapters
+ *   --usual            asks with the question of the app instead: no two answers are the same, and this shows how much changes by itself
  *
  * The folder holds one folder for each chapter, as for tests/lettering/measure.mjs: its pages, named by their numbers, and its translation as
- * translation.json. about.json beside it can say { "work": "...", "chapter": "..." }. The folder is only read.
+ * translation.json. about.json beside it can say { "work": "...", "chapter": "..." }. A folder names/ beside the chapters is the book of names to begin
+ * with. The folder is only read.
  *
  * .tmp/try-words/<chapter>/ gets the new translation.json and the pages, so measure.mjs can letter it, and .tmp/try-words/lines.html both versions side
  * by side. At a limit of the plan it ends; what is finished stays.
  */
-import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { basename, join, resolve } from 'node:path'
 import { launchApp, ROOT } from '../tests/e2e/harness.mjs'
 
@@ -49,17 +51,24 @@ const series = chapters.map(({ name, pages, at, work, chapter }) => {
 writeFileSync(join(DATA, 'library.json'), JSON.stringify({ version: 1, read: {}, bookmarks: {}, followed: [], readerPrefs: { mode: 'single', fit: 'height', zoom: 1 }, progress: {}, series }))
 writeFileSync(join(DATA, 'settings.json'), JSON.stringify({ autoLookupOnline: false, autoUpdate: false, translator }))
 
-const env = { MANGA_SHELF_SOURCES_OFF: '1', MANGA_SHELF_CALENDAR_OFF: '1', MANGA_SHELF_TRY_WORDS: '1', ...(isStandIn ? { MANGA_SHELF_FAKE_CLAUDE: resolve(ROOT, 'tests/fixtures/fake-claude.mjs'), MANGA_SHELF_FAKE_CODEX: resolve(ROOT, 'tests/fixtures/fake-codex.mjs') } : {}) }
+// Names that are written in one way already: the folder names/ out of the translations of an app.
+if (existsSync(join(folder, 'names'))) cpSync(join(folder, 'names'), join(DATA, 'translations/names'), { recursive: true })
+
+const env = { MANGA_SHELF_SOURCES_OFF: '1', MANGA_SHELF_CALENDAR_OFF: '1', MANGA_SHELF_TRY_WORDS: words.includes('--usual') ? '0' : '1', ...(isStandIn ? { MANGA_SHELF_FAKE_CLAUDE: resolve(ROOT, 'tests/fixtures/fake-claude.mjs'), MANGA_SHELF_FAKE_CODEX: resolve(ROOT, 'tests/fixtures/fake-codex.mjs') } : {}) }
 const { app, page } = await launchApp({ userData: DATA, env })
 const rows = []
 try {
   await page.waitForSelector('.series-card, #home')
   for (const { name, work, chapter, pages, old } of chapters) {
     const { width, height } = await page.evaluate(() => ({ width: innerWidth, height: innerHeight })), key = { sourceUrl: `manga://img/${encodeURIComponent(join(BASE, name))}`, pageCount: pages.length }
-    await page.click('#home')
-    await page.click(`.series-card[data-focus-key="series-${name}"]`)
-    await page.click(`[data-chapter="${chapter}"]`)
+    // Pressed without the mouse: a strip grows wide under it, and then the one beside it lies there.
+    await page.locator('#home').dispatchEvent('click')
+    await page.locator(`.series-card[data-focus-key="series-${name}"]`).first().dispatchEvent('click')
+    await page.locator(`[data-chapter="${chapter}"]`).first().dispatchEvent('click')
     await page.waitForSelector('#spread .page-button')
+    // The slider of a strip counts shares, that of pages counts pages.
+    const opened = await page.evaluate(() => { const { step, max } = document.querySelector('.page-scrubber-input') ?? {}; return step === '1' ? Number(max) : null })
+    if (opened !== null && opened !== pages.length) { console.log(`${name}: a chapter with ${opened} pages was opened instead of its ${pages.length}, so nothing was asked`); break }
     await page.mouse.move(width / 2, height - 40, { steps: 4 })
     const began = Date.now()
     await page.click('#translate')

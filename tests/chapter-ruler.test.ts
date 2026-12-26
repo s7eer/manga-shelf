@@ -154,6 +154,9 @@ describe('strokes', () => {
     for (const [read, inside, place] of [[540, 0.2, 108], [542, 0.2, 108], [542, 0.9, 109], [543, 0, 109], [545, 0, 109]] as const) {
       expect([read, strokesOf(chapters(read), ruling, { index: read, inside })]).toMatchObject([read, { place, ahead: [{ from: place, to: 230 }] }])
     }
+    // One of two chapters read is not more than half.
+    const two = ruled(291, 1430), half = chaptersOf([[1, 291]]).map((chapter) => ({ ...chapter, read: chapter.number === 1 }))
+    expect([two.per, strokesOf(half, two, null).ahead]).toEqual([2, [{ from: 0, to: two.count }]])
   })
   it('know what was read by itself, and what cannot be opened now', () => {
     const chapters = chaptersOf([[1, 100]]).map((chapter) => ({ ...chapter, read: chapter.number <= 40 || chapter.number > 90, waits: chapter.number > 60 }))

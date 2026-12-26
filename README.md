@@ -29,7 +29,7 @@ Windows 11 blocks the app without that choice. This page is the only place where
 ## What it does
 
 - **The reader:** two pages as they lie in the book, one page or scrolling, with zoom, bookmarks and keys. A manhwa opens as one long strip by itself.
-- **Your files:** folders of pictures, PDF, CBZ, CBR, CB7, CBT, ZIP, RAR and 7Z, and novels as EPUB or TXT. They are only read, never changed. A file
+- **Your files:** folders of pictures, PDF, CBZ, CBR, CB7, CBT, ZIP, RAR, 7Z and TAR, and novels as EPUB or TXT. They are only read, never changed. A file
   also opens from the Explorer, with "Open with", and stays off the shelf until you keep it.
 - **A shelf** for every work, with volumes, covers and the place where you stopped. One backup file takes these to a new PC, and the app can save
   one every week.
@@ -64,7 +64,8 @@ turns programs away.
 The works belong to their owners. Follow the law where you live and the terms of each site, and buy the official releases where you can.
 
 What the app knows about works (names, covers, volumes, release days) comes from [AniList](https://anilist.co),
-[MangaUpdates](https://www.mangaupdates.com), the English [Wikipedia](https://en.wikipedia.org) and the pages of the magazines, from
+[MangaUpdates](https://www.mangaupdates.com), the English [Wikipedia](https://en.wikipedia.org), the pages of the magazines
+and the shop [Fujisan](https://www.fujisan.co.jp/), from
 [ComicVine](https://comicvine.gamespot.com) if you add a key of your own, and from sites you added.
 
 ### For authors, publishers and the people behind a site
@@ -117,7 +118,7 @@ The works in the pictures above are made up; `tests/e2e/made-up-works.mjs` draws
 ### ماذا يفعل
 
 - **القارئ:** صفحتان كما هما في الكتاب، أو صفحة واحدة، أو تمرير، مع تكبير وعلامات واختصارات للوحة المفاتيح. والمانهوا تُفتح من نفسها شريطًا واحدًا طويلًا.
-- **ملفاتك:** مجلدات صور وPDF وCBZ وCBR وCB7 وCBT وZIP وRAR و7Z، والروايات EPUB وTXT. يقرؤها التطبيق فقط ولا يغيّرها. ويُفتح الملف أيضًا من مستكشف ويندوز بخيار "Open with"، ولا يدخل الرف إلا إذا أردت أن تحتفظ به.
+- **ملفاتك:** مجلدات صور وPDF وCBZ وCBR وCB7 وCBT وZIP وRAR و7Z وTAR، والروايات EPUB وTXT. يقرؤها التطبيق فقط ولا يغيّرها. ويُفتح الملف أيضًا من مستكشف ويندوز بخيار "Open with"، ولا يدخل الرف إلا إذا أردت أن تحتفظ به.
 - **رف** لكل عمل، فيه المجلدات والأغلفة والمكان الذي توقفت عنده. وملف واحد للنسخ الاحتياطي ينقلها إلى جهاز جديد، ويستطيع التطبيق أن يحفظ واحدًا كل أسبوع.
 - **صفحات أوضح** بكرت الشاشة (Real-ESRGAN)، ووضع خفيف للأجهزة الضعيفة.
 - **الترجمة إلى العربية:** فصل من مانجا أو رواية، باشتراكك المدفوع في Claude (عن طريق [Claude Code](https://code.claude.com/docs/en/setup)) أو في ChatGPT، بخطة Plus أو أعلى (عن طريق [Codex](https://github.com/openai/codex#quickstart)). تختار أسلوب المانجا، من الفصحى إلى اللهجة السعودية، وتختار خطها. أما الروايات فبالفصحى دائمًا. تذهب الصفحات إلى من اخترته عن طريق حسابك، وتُحسب من استخدامك. ويمكن حفظ الترجمة الجاهزة في ملف، لصديق عنده الفصل نفسه.
@@ -140,7 +141,7 @@ The works in the pictures above are made up; `tests/e2e/made-up-works.mjs` draws
 
 الأعمال ملك لأصحابها. التزم بقانون بلدك وبشروط كل موقع، واشترِ النسخ الرسمية متى استطعت.
 
-ما يعرفه التطبيق عن الأعمال (الأسماء والأغلفة والمجلدات ومواعيد الفصول) يأتي من [AniList](https://anilist.co) و[MangaUpdates](https://www.mangaupdates.com) و[ويكيبيديا](https://en.wikipedia.org) الإنجليزية وصفحات المجلات، ومن [ComicVine](https://comicvine.gamespot.com) إذا أضفت مفتاحك، ومن المواقع التي أضفتها.
+ما يعرفه التطبيق عن الأعمال (الأسماء والأغلفة والمجلدات ومواعيد الفصول) يأتي من [AniList](https://anilist.co) و[MangaUpdates](https://www.mangaupdates.com) و[ويكيبيديا](https://en.wikipedia.org) الإنجليزية وصفحات المجلات ومتجر [Fujisan](https://www.fujisan.co.jp/)، ومن [ComicVine](https://comicvine.gamespot.com) إذا أضفت مفتاحك، ومن المواقع التي أضفتها.
 
 #### للمؤلفين والناشرين وأصحاب المواقع
 

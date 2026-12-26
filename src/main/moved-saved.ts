@@ -43,7 +43,7 @@ export async function moveSaved({ from, to, novel, chapters }: SavedMove, { save
     for (const [here, there] of chapters) {
       if (here === there && from.sourceId === to.sourceId) continue
       await novels.copy(novelRefKey({ from: 'site', sourceId: from.sourceId, url: here }), novelRefKey({ from: 'site', sourceId: to.sourceId, url: there }))
-      if (here === there || saved.get(here)?.folder !== null) continue
+      if (here === there || saved.get(here)?.folder !== null || await texts.isSaved(there)) continue
       const text = await texts.get(here)
       if (text) await texts.pin(there, text)
     }

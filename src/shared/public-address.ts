@@ -1,6 +1,12 @@
 /** A secret of one person in the address itself, by the name it has there: a session, a key, an account. */
 const PERSONAL = /token|sess|sid|auth|secret|passw|key|sig|jwt|user|mail/i
-const isPersonal = (part: string): boolean => part.includes('=') && PERSONAL.test(part.slice(0, part.indexOf('=')))
+const isPersonal = (part: string): boolean => {
+  const at = part.indexOf('=')
+  if (at < 0) return false
+  let name = part.slice(0, at)
+  try { name = decodeURIComponent(name.replace(/\+/g, ' ')) } catch { /* keep it as it is written */ }
+  return PERSONAL.test(name)
+}
 /** Names that only a home or an office knows, and those that lead to a computer at somebody's home. */
 const AT_HOME = /\.(?:localhost|local|lan|home|internal|intranet|corp|test|onion|arpa|duckdns\.org|ddns\.net|no-ip\.\w+|hopto\.org|zapto\.org|dynu\.net|synology\.me|myqnapcloud\.com|ts\.net|ngrok(?:-free)?\.\w+|trycloudflare\.com)$/i
 

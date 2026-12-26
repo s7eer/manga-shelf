@@ -138,7 +138,7 @@ Chosen on 2026-12-24 out of three clickable designs. Two rules set everything on
 **Pictures** (`home/key-art.ts`): AniList's wide key art, or the cover where there is none. Works AniList was never matched with are asked for
 by name, once a week, only for their picture; nothing is linked and no progress is sent. "Look up new series online" switches it off.
 
-**Faces.** Where a face is was set by eye for seven pictures (`home/looks.ts`) and is looked for in all others, covers too, once for each, in about
+**Faces.** Where a face is was set by eye for seventeen pictures (`home/looks.ts`) and is looked for in all others, covers too, once for each, in about
 6 ms (`home/faces.ts`): a window of every size goes over a small copy, plain measures say how much what it holds looks like a face (seldom colours,
 skin, lines that run every way as in an eye, calm cheeks, darker hair around), and all windows vote. No model and no package. The guess is never one
 answer but a few places with how much is believed of each, and `home/framing.ts` sets the picture so that as much as possible of all of them can be
@@ -265,7 +265,7 @@ stands in [anime-stops.md](anime-stops.md); the parts in `src/renderer/src/anime
 
 | Where | Part | What to know |
 |---|---|---|
-| On the ruler | `flagsFor`, and `flagsOn` in `strips/chapter-ruler.ts` | In the space behind the chapter, higher than the red line, and beside it where both belong there. The cloth flies back where it would leave the ruler. Small strokes are the seasons before; pointed at, each says its name. A press leads to the chapter. Where the anime goes on, or stops at a chapter the list does not have, the last season that is known has a dark cloth. |
+| On the ruler | `flagsFor` in `anime/anime-marks.ts`, and `flagsOn` in `strips/chapter-ruler.ts` | In the space behind the chapter, higher than the red line, and beside it where both belong there. The cloth flies back where it would leave the ruler. Small strokes are the seasons before; pointed at, each says its name. A press leads to the chapter. Where the anime goes on, or stops at a chapter the list does not have, the last season that is known has a dark cloth. |
 | In a list | `AnimeLine`, `PlateFlag` | A gold line as high as the red one, or a flag in the space between two plates, which says as much as has room on its plate. Behind an earlier season both are quieter. |
 | Over a page | `PageFlag`, `flagOver` | At the side where the page ends as it is read, on the page the anime ends on, or on the last one where nobody knows it. In the black over the page where there is enough, else it hangs over the edge and covers 40 px at most. It takes no press and moves nothing, goes down under the controls while they are there, and turns over with its leaf (`reader/FlipLeaf.tsx`). |
 | Read downwards | `animeInStrip` | Over the page the anime ends on. Where nobody knows the page it is the line between two chapters, and in a strip always: its pieces are no printed pages. |

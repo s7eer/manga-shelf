@@ -12,7 +12,7 @@ for the sites where that is not enough.
 ```
 
 `works`, `list`, `search` and `render` are always there. Everything else is left out where a site does not need it.
-[Adding a site](adding-a-site.md) shows how one is written and tried. The comments at `SiteRecipe` in `src/shared/sites.ts` say the same as the tables here.
+[Adding a site](adding-a-site.md) shows how one is written and tried. The comments at `SiteRecipe` in `src/shared/sites.ts` say what each field means.
 
 ## Addresses
 
@@ -44,6 +44,7 @@ leads to another site is not asked. What is in braces is filled in:
 | `searchWords` | `plain`: signs are orders there, so only words are sent. `latin`: it only knows Latin letters |
 | `more` | The newest works, where another page says more of them than `list` does: `{ "at": "/", "under": "Latest updates" }` |
 | `about` | The same works once more, with the kind and the genres that the newest list leaves out |
+| `newest` | The words over the newest works on the start page, for a site whose catalog has another order. They come first, the catalog after them |
 | `popular` | What is read most, in the same form as `more` |
 | `dated` | `false` when the list goes by name and prints no times: what stands on it is no news |
 | `zone` | How the clock of the site stands, when its lists name moments without a zone: `+03:00` |
@@ -57,7 +58,8 @@ such a list of works are.
 
 | Field | What it says |
 | --- | --- |
-| `chapters` | Where the chapters are, when the page of the work does not have all of them. `at` is the address. `send` is what goes along, for a site that wants them asked for with POST. `else` is asked when `at` has none. `chapter` is the address of each chapter, when the list has none that lasts: `/?p={@data-id}` |
+| `render` | Kinds of page that stay empty until the site's own scripts run: `list`, `search`, `work` or `chapter` (read in a hidden browser) |
+| `chapters` | Where the chapters are, when the page of the work does not have all of them. `at` is the address. `send` is what goes along, for a site that wants them asked for with POST. `else` is asked when `at` has none. `chapter` is the address of each chapter, when the list has none that lasts: `/?p={@data-chapter-id}` |
 | `pages` | Where the pages or the text of a chapter are, when they are not on its own page |
 | `novels` | Everything there is a novel |
 | `alsoNovels`, `novelList` | It has comics and novels, and the list with its novels alone |

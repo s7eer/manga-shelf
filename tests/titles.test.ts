@@ -58,6 +58,11 @@ describe('a cover', () => {
   it('shows a title somebody wrote or had mended', () => {
     expect(prepared(drawing(), [{ ...TITLE, mended: true }]).places[0].stays).toBe(false)
   })
+  it('shows dots and marks somebody wrote or had mended', () => {
+    const { places, isAsItWas } = prepared(drawing(), [{ ...SPEECH, rows: ['!'], text: '!', mended: true }])
+    expect(places[0].stays).toBe(false)
+    expect(isAsItWas).toEqual([false])
+  })
 })
 
 describe('the title of a chapter on plain paper', () => {

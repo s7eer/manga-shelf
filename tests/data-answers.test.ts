@@ -10,7 +10,7 @@ import type { SiteRecipe } from '../src/shared/sites'
 const HOME = 'https://paper-moon.example'
 const NOW = Date.parse('2026-12-25T20:00:00Z')
 const reader = (recipe: Partial<SiteRecipe> = {}): DataReader => ({ home: HOME, works: recipe.works ?? 'works/*', names: namesOf(recipe), now: NOW, ...(recipe.coverAt ? { coverAt: recipe.coverAt } : {}) })
-const uuid = (index: number): string => `1b5e1c0e-0000-4000-8000-00000000000${index}`
+const idOf = (index: number): string => `abc0def12345678${index}`
 
 describe('a list in data', () => {
   const work = (slug: string, more: Record<string, unknown> = {}) => ({ id: slug.length, slug, title: `The ${slug}`, cover: `/covers/${slug}.jpg`, ...more })
@@ -28,8 +28,8 @@ describe('a list in data', () => {
     expect(worksInData(answer, reader(), { under: 'translated,written' }).map(({ title }) => title)).toEqual(['The a', 'The b', 'The f'])
   })
   it('can be one of chapters that name their work', () => {
-    const answer = { results: [{ number: 20, title: 'الفصل العشرين', date: '2026-12-25T21:17:02.265889+02:00', novel: { id: 1, arabic: 'طريق الفضة', english: 'Silver Road', slug: 'silver-road', poster_url: 'https://media.paper-moon.example/a.small.png' } }, { number: 7, title: '', date: null, novel: { id: 2, arabic: 'جسر', english: 'work-391-1096', slug: 'work-391-1096', poster_url: '' } }] }
-    const own = reader({ works: 'novel/*', data: { title: 'arabic|english', names: 'english' } })
+    const answer = { chapters: [{ number: 20, title: 'الفصل العشرين', postedAt: '2026-12-25T21:17:02.265889+02:00', book: { id: 1, arName: 'طريق الفضة', enName: 'Silver Road', handle: 'silver-road', art: 'https://media.paper-moon.example/a.small.png' } }, { number: 7, title: '', postedAt: null, book: { id: 2, arName: 'جسر', enName: 'work-391-1096', handle: 'work-391-1096', art: '' } }] }
+    const own = reader({ works: 'novel/*', data: { title: 'arName|enName', names: 'enName', work: 'book', slug: 'handle', cover: 'art', at: 'postedAt' } })
     expect(worksInData(answer, own)).toEqual([
       { id: '1', url: `${HOME}/novel/silver-road`, title: 'طريق الفضة', cover: 'https://media.paper-moon.example/a.small.png', names: ['Silver Road'], latestChapter: 'Chapter 20', latestAt: Date.parse('2026-12-25T19:17:02.265Z') },
       // Where nobody gave a name, its address stands in the place of one.
@@ -37,30 +37,30 @@ describe('a list in data', () => {
     ])
   })
   const wrapped: Partial<SiteRecipe> = {
-    works: 'title/*', coverAt: 'https://uploads.{host}/covers/{slug}/{@cover}.512.jpg',
-    data: { title: 'attributes.title', names: 'attributes.title,attributes.altTitles', cover: 'relations[type=cover].attributes.fileName', genres: 'attributes.tags[attributes.group=genre].attributes.name', tags: 'attributes.tags.attributes.name', kind: 'attributes.originalLanguage', rating: 'attributes.contentRating', languages: 'attributes.spoken', state: 'attributes.status', year: 'attributes.year', last: 'attributes.lastChapter', anew: 'attributes.resets', latest: 'attributes.newestChapter', number: 'attributes.chapter', name: 'attributes.title', volume: 'attributes.volume', at: 'attributes.openAt', elsewhere: 'attributes.externalUrl', work: 'relations[type=manga]', language: 'attributes.translatedLanguage', team: 'relations[type=group].id' }
+    works: 'books/*', coverAt: 'https://pictures.{host}/covers/{slug}/{@cover}',
+    data: { title: 'details.title', names: 'details.title,details.otherNames', cover: 'links[kind=cover].details.file', genres: 'details.badges[details.family=genre].details.label', tags: 'details.badges.details.label', kind: 'details.origin', rating: 'details.ageMark', languages: 'details.languages', state: 'details.state', year: 'details.year', last: 'details.lastNo', anew: 'details.restarts', latest: 'details.newest', number: 'details.chapter', name: 'details.title', volume: 'details.volume', at: 'details.when', elsewhere: 'details.elsewhere', work: 'links[kind=series]', language: 'details.language', team: 'links[kind=team].id' }
   }
-  const wrap = (index: number, attributes: Record<string, unknown> = {}) => ({ id: uuid(index), type: 'manga', attributes: { title: { 'ja-ro': `Michi ${index}` }, altTitles: [{ fr: 'Route' }, { ja: '道' }, { en: 'Road' }, { en: 'The Road' }, { pl: 'The Road' }], originalLanguage: 'ko', contentRating: 'safe', spoken: ['en', 'ar'], tags: [{ attributes: { group: 'genre', name: { en: 'Action' } } }, { attributes: { group: 'format', name: { en: 'Long Strip' } } }], ...attributes }, relations: [{ id: uuid(8), type: 'cover', attributes: { fileName: 'c.png' } }, { id: uuid(9), type: 'manga', related: 'sequel' }] })
+  const wrap = (index: number, details: Record<string, unknown> = {}) => ({ id: idOf(index), kind: 'comic', details: { title: { 'ja-ro': `Michi ${index}` }, otherNames: [{ fr: 'Route' }, { ja: '道' }, { en: 'Road' }, { en: 'The Road' }, { pl: 'The Road' }], origin: 'ko', ageMark: 'safe', languages: ['en', 'ar'], badges: [{ details: { family: 'genre', label: { en: 'Action' } } }, { details: { family: 'format', label: { en: 'Long Strip' } } }], ...details }, links: [{ id: idOf(8), kind: 'cover', details: { file: 'c.png' } }, { id: idOf(9), kind: 'series', relation: 'sequel' }] })
 
   it('can wrap everything in boxes of its own', () => {
-    expect(worksInData({ result: 'ok', data: [wrap(1), wrap(2, { spoken: [] })] }, reader(wrapped))).toEqual([{
-      id: uuid(1), url: `${HOME}/title/${uuid(1)}`, title: 'Michi 1', cover: `https://uploads.paper-moon.example/covers/${uuid(1)}/c.png.512.jpg`, kind: 'manhwa', genres: ['Action', 'Long Strip'], rating: 'safe', languages: ['en', 'ar'],
+    expect(worksInData({ outcome: 'ready', entries: [wrap(1), wrap(2, { languages: [] })] }, reader(wrapped))).toEqual([{
+      id: idOf(1), url: `${HOME}/books/${idOf(1)}`, title: 'Michi 1', cover: `https://pictures.paper-moon.example/covers/${idOf(1)}/c.png`, kind: 'manhwa', genres: ['Action', 'Long Strip'], rating: 'safe', languages: ['en', 'ar'],
       // The English name that is used in other languages too stands first. A language that nobody types here is left out.
       names: ['The Road', 'Road', '道']
     }])
   })
   it('says how far a work must have come', () => {
-    const at = (attributes: Record<string, unknown>) => worksInData({ data: [wrap(1, attributes)] }, reader(wrapped))[0].atLeast
-    expect([at({ status: 'ongoing', year: 2003 }), at({ status: 'completed', year: 2001, lastChapter: '323' }), at({ status: 'ongoing', year: 2026 }), at({ year: 1990, resets: true }), at({})]).toEqual([46, 322, undefined, undefined, undefined])
+    const at = (details: Record<string, unknown>) => worksInData({ entries: [wrap(1, details)] }, reader(wrapped))[0].atLeast
+    expect([at({ state: 'ongoing', year: 2003 }), at({ state: 'completed', year: 2001, lastNo: '323' }), at({ state: 'ongoing', year: 2026 }), at({ year: 1990, restarts: true }), at({})]).toEqual([46, 322, undefined, undefined, undefined])
   })
   it('of chapters can have only the number of their work', () => {
-    const chapter = (work: number, number: string | null, more: Record<string, unknown> = {}) => ({ id: uuid(7), type: 'chapter', attributes: { chapter: number, title: null, volume: null, openAt: '2026-12-25T18:00:00+00:00', externalUrl: null, ...more }, relations: [{ id: uuid(6), type: 'group' }, { id: uuid(work), type: 'manga' }] })
-    const found = worksInData({ data: [chapter(1, '12'), chapter(2, null, { title: 'Afterword' }), chapter(1, '11'), chapter(3, '5', { externalUrl: 'https://elsewhere.example/5' }), chapter(4, null, { volume: '3' }), chapter(5, null)] }, reader(wrapped), { ofChapters: true })
-    expect(found.map(({ id, latestChapter, latestAt }) => [id, latestChapter, latestAt])).toEqual([[uuid(1), 'Chapter 12', Date.parse('2026-12-25T18:00:00Z')], [uuid(2), 'Afterword', Date.parse('2026-12-25T18:00:00Z')], [uuid(4), 'Volume 3', Date.parse('2026-12-25T18:00:00Z')], [uuid(5), 'Oneshot', Date.parse('2026-12-25T18:00:00Z')]])
+    const chapter = (work: number, number: string | null, more: Record<string, unknown> = {}) => ({ id: idOf(7), kind: 'chapter', details: { chapter: number, title: null, volume: null, when: '2026-12-25T18:00:00+00:00', elsewhere: null, ...more }, links: [{ id: idOf(6), kind: 'team' }, { id: idOf(work), kind: 'series' }] })
+    const found = worksInData({ entries: [chapter(1, '12'), chapter(2, null, { title: 'Afterword' }), chapter(1, '11'), chapter(3, '5', { elsewhere: 'https://elsewhere.example/5' }), chapter(4, null, { volume: '3' }), chapter(5, null)] }, reader(wrapped), { ofChapters: true })
+    expect(found.map(({ id, latestChapter, latestAt }) => [id, latestChapter, latestAt])).toEqual([[idOf(1), 'Chapter 12', Date.parse('2026-12-25T18:00:00Z')], [idOf(2), 'Afterword', Date.parse('2026-12-25T18:00:00Z')], [idOf(4), 'Volume 3', Date.parse('2026-12-25T18:00:00Z')], [idOf(5), 'Oneshot', Date.parse('2026-12-25T18:00:00Z')]])
   })
   it('names the newest chapter by its number alone, where the site does', () => {
-    expect(worksInData({ data: [wrap(1, { newestChapter: uuid(5) })] }, reader(wrapped))[0]).toMatchObject({ latestId: uuid(5) })
-    expect(worksInData({ data: [wrap(1, { newestChapter: uuid(5) })] }, reader(wrapped))[0]).not.toHaveProperty('latestChapter')
+    expect(worksInData({ entries: [wrap(1, { newest: idOf(5) })] }, reader(wrapped))[0]).toMatchObject({ latestId: idOf(5) })
+    expect(worksInData({ entries: [wrap(1, { newest: idOf(5) })] }, reader(wrapped))[0]).not.toHaveProperty('latestChapter')
   })
   it('goes on as long as it says so', () => {
     const at = (answer: object, page: number, count = 20, step = 20) => goesOn(answer, { page, count, step })
@@ -140,8 +140,8 @@ describe('a chapter in data', () => {
     expect(pagesInData({ data: { list: ['https://cdn.example/1.jpg', 'https://cdn.example/2.jpg', 'https://cdn.example/3.jpg'] } }, reader())?.images).toHaveLength(3)
   })
   it('or only the files, and where they lie', () => {
-    const answer = { server: 'https://node7.example', chapter: { folder: 'ab12', files: ['1-x.png', '2-y.png'], small: ['1.jpg', '2.jpg', '3.jpg'] } }
-    expect(pagesInData(answer, reader({ data: { images: 'chapter.files' } }), '{@server}/data/{@chapter.folder}/{@file}{@chapter.suffix}')?.images).toEqual(['https://node7.example/data/ab12/1-x.png', 'https://node7.example/data/ab12/2-y.png'])
+    const answer = { vault: 'https://node7.example', part: { dir: 'ab12', names: ['1-x.png', '2-y.png'], thumbs: ['1.jpg', '2.jpg', '3.jpg'] } }
+    expect(pagesInData(answer, reader({ data: { images: 'part.names' } }), '{@vault}/data/{@part.dir}/{@file}{@part.suffix}')?.images).toEqual(['https://node7.example/data/ab12/1-x.png', 'https://node7.example/data/ab12/2-y.png'])
   })
   it('or its text, in pieces', () => {
     expect(textInData({ number: 5, title: 'x', content: [['<p>One.', '<p>Two.'], ['<p>Three.']] }, reader())).toBe('<p>One.\n<p>Two.\n<p>Three.')

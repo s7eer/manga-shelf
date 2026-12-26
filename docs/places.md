@@ -9,7 +9,7 @@
 - **A look** is any other chapter (from a list, with N or P, a bookmark, a new chapter on Home, back over the first page), and a page more than 40 away in
   one file, which can be a whole volume. The place stays where it is, also on Home.
 - **After a minute of reading there in one go** the place goes along; in a novel after two. N from chapter to chapter is one go.
-- **Inside a chapter** the place goes along with every jump.
+- **Inside a chapter** the place goes along with a jump to a nearby page (at most 40 pages, or a twentieth of a strip or text); a farther jump in the same file is a look.
 - **The place that was left is kept beside it** until reading comes to it, or, when it lies behind, goes on into the next chapter. From look to look the
   first one stays, so nobody loses chapter 818 by looking into three others.
 - **A chapter that was only opened** (the first press on a new work) is not worth keeping: the next one that is opened takes its place.

@@ -101,7 +101,7 @@ describe('what stands in it', () => {
   })
 
   it('is no address that tells about the person or their home', () => {
-    for (const url of ['manga://zip/C%3A%2FUsers%2Fme', 'http://192.168.1.5/manga/1', 'http://nas/manga/1', 'http://nas.local/1', 'https://me:secret@site.com/1', 'https://site.com:8443/1', 'https://site.com/1?token=abc', 'https://site.com/1?PHPSESSID=9', 'https://site.com/1;jsessionid=9?page=2', 'https://site.com/1#access_token=9', 'https://somebody.duckdns.org/1', 'https://pc.tail12.ts.net/1', 'http://[::1]/1', 'http://2130706433/1']) {
+    for (const url of ['manga://zip/C%3A%2FUsers%2Fme', 'http://192.168.1.5/manga/1', 'http://nas/manga/1', 'http://nas.local/1', 'https://me:secret@site.com/1', 'https://site.com:8443/1', 'https://site.com/1?token=abc', 'https://site.com/1?PHPSESSID=9', 'https://site.com/1?%74oken=abc', 'https://site.com/1;jsessionid=9?page=2', 'https://site.com/1#access_token=9', 'https://somebody.duckdns.org/1', 'https://pc.tail12.ts.net/1', 'http://[::1]/1', 'http://2130706433/1']) {
       expect(publicAddress(url), url).toBeNull()
       const { chapters: [chapter], site } = again(file([pages(3, { url })], { site: { id: 'inkwell', url } }))
       expect([chapter.url, site], url).toEqual([undefined, undefined])

@@ -2,10 +2,9 @@
 
 The Calendar says when the next chapter of a work comes. It has its own place on the side rail, after Sites.
 
-- **Yours**: the works of the library and the followed ones that still run, each with its next day, or with the reason why it has none.
+- **Yours**: the manga, manhwa and manhua of the library and the followed ones, while they still run, each with its next day, or with the reason why it has none.
   Every other work with a bell stands here too, so that the bell can be found again.
-- **The next two weeks**: day by day, with the most famous running works. Your own stand first. Then **Later**, for magazines that
-  come once a month, and **New works on their way**.
+- **The next two weeks**: day by day, with the most famous running works. Your own stand first. Then **Later**, for works whose next day lies further off (mostly monthlies), and **New works on their way**.
 - **Search**: while you type, your library, the famous running works and the 200 most famous of any state answer, by any of their names,
   in Arabic letters too, and with a small slip. Enter asks AniList for every other manga, manhwa and manhua, and MangaUpdates for a name
   in Arabic letters. What is not there is not shown, and the page says so. Some works are not on AniList at all: The Beginning After the
@@ -70,8 +69,7 @@ The bell on a work reminds you of its next chapter, once for each: a notificatio
   earlier. The translation of a chapter that was told on its day is not told again.
 - One without a day, or on a break: when a new chapter is noted there. The app looks every hour, and asks for the same work at most every
   six hours.
-- A notice is never surer than the Calendar: "May be out today in Weekly Young Jump, or a week later". It has the number of the chapter and
-  never its name: that may tell how the story goes on.
+- A notice is never surer than the Calendar: "May be out today in Weekly Young Jump, or a week later". A notice of a chapter found on a site has the number of the chapter and never its name: that may tell how the story goes on. Other notices name neither.
 - With three works or more at once there is one notification with their names.
 - In the middle of a chapter, or while the window is minimised, only the notification of Windows comes. The note in the app is shown
   afterwards.
@@ -95,7 +93,7 @@ Home, about twenty seconds after the start.
 - "Look up new series online" in Settings switches all of it off, also in the middle of a look. A search and "Look now" still work: you asked
   for them. Covers that were never on the screen before still come from AniList's picture server when you scroll to them.
 - A magazine whose page did not answer is named at the foot of the Calendar until it does. "Try again" asks it at once.
-- The page itself does not say where all of this comes from. Settings, About does, in one sentence. MangaUpdates asks to be named, and for a link
+- The page itself does not say where all of this comes from. Settings, About does, in two short sentences. MangaUpdates asks to be named, and for a link
   to its page where one fits: "Open on MangaUpdates" in the dialog of a work, and the sentence under one of yours.
 - When AniList does not answer on the first day, the works of the library still have their days: which works they are, the library knows
   itself. When MangaUpdates suddenly has no chapters for any work, what was known stays, and it is named as silent.

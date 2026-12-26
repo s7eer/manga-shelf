@@ -20,7 +20,7 @@ function faultsOf(name: string, ground: Ground, values: Palette): string[] {
     ...['--dim', '--accent'].filter((part) => least(part) < FOR_MARKS).map((part) => `${part} ${least(part).toFixed(2)}`),
     ...([['--on-light', '--text'], ['--on-light', '--text-press'], ['--on-accent', '--accent-plate'], ['--on-light', '--gold'], ['--accent-soft', '--accent-deep'], ['--red-soft', '--maroon']] as const)
       .filter(([one, other]) => contrast(values[one], values[other]) < FOR_WORDS).map(([one, other]) => `${one} on ${other} ${contrast(values[one], values[other]).toFixed(2)}`),
-    ...(leastContrast(red, [ground.bg, ground.surface]) < FOR_WORDS || r < Math.max(g, b) * 1.4 ? [`red ${red}`] : [])
+    ...(leastContrast(red, grounds) < FOR_WORDS || r < Math.max(g, b) * 1.4 ? [`red ${red}`] : [])
   ].map((fault) => `${name}: ${fault}`)
 }
 const check = (design: OwnDesign, colour?: string): string[] => {

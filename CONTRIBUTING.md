@@ -14,7 +14,7 @@ Manga Shelf is made in free time. An answer comes when there is time.
 
 ## The first hour
 
-You need Windows 10 or 11, [Git](https://git-scm.com) and [Node.js](https://nodejs.org) 26. Node.js 24 works, too.
+You need Windows 10 or 11, [Git](https://git-scm.com) and [Node.js](https://nodejs.org) 26. Node.js 22.13 and 24 work, too.
 
 ```
 git clone https://github.com/s7eer/manga-shelf.git
@@ -99,7 +99,7 @@ A no is about what the app is and what can be kept alive, not about you. Be kind
 
 ### الساعة الأولى
 
-تحتاج إلى ويندوز 10 أو 11، و[Git](https://git-scm.com)، و[Node.js](https://nodejs.org) 26. ويصلح Node.js 24 أيضًا.
+تحتاج إلى ويندوز 10 أو 11، و[Git](https://git-scm.com)، و[Node.js](https://nodejs.org) 26. ويصلح Node.js 22.13 و24 أيضًا.
 
 <div dir="ltr">
 

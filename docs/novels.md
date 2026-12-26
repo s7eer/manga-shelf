@@ -22,7 +22,7 @@ A novel is a series whose chapters have `kind: 'text'` (`src/shared/novel.ts`). 
 - A chapter is cut into groups of 40 paragraphs (`laid.ts`). In long chapters only the groups near the window are drawn, the others are empty boxes of
   their height. A chapter whose end was on screen is saved at its last paragraph, so "Resume" goes on with the next one (`useKeepPlace.ts`).
 - The contents go by book file, by the volumes a site names (`Chapter.volume`), by a known split, or by hundreds (`contents.ts`).
-- A held arrow runs at an even pace and a held Space goes on step by step (`glide.ts`); every other key does its work once, however long it is held.
+- A held arrow runs at an even pace (`glide.ts`) and a held Space goes on step by step (`useNovelKeys.ts`); every other key does its work once, however long it is held.
   The listeners for the wheel are passive on purpose: one that is not would make every turn of it wait for the window's thread.
 - Paper, letters, lines and column are one choice for every novel, kept in this window's storage (`usePrefs.ts`), not in the library file.
   `faces.ts` takes the first good Naskh face that Windows has and sets it so large that an alef is as tall as in Times New Roman.
@@ -76,7 +76,7 @@ A novel is a series whose chapters have `kind: 'text'` (`src/shared/novel.ts`). 
 
 ## Tests
 `tests/novel-reader`, `novel-voice`, `novel-translate`, and `tests/e2e/novel-reader.mjs` with voices that only report. Its books are real
-EPUB files, written from blocks by `tests/e2e/novel-fixtures.mjs`; the Arabic comes from a stand-in for Claude Code (`tests/fixtures/fake-novel.mjs`).
+EPUB files, written from blocks by `tests/e2e/novel-fixtures.mjs`; the Arabic comes from a stand-in for Claude Code (`tests/fixtures/fake-claude.mjs`, its novel answers in `fake-novel.mjs`).
 
 ## Not built
 Emphasis inside a translated paragraph (the translator says it in words), showing or correcting who is a man and who is a woman, a dictionary, notes, one list of all bookmarks, translated chapter names in the contents.
