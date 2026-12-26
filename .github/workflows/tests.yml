@@ -36,6 +36,8 @@ jobs:
           node-version: 26
           cache: npm
       - run: npm ci
+      # One test reads the licences that Electron brings along.
+      - run: npx install-electron
       - run: npm run typecheck
       # Some tests wait for the clock of Windows, which is late on a busy machine.
       - run: npx vitest run --retry=2

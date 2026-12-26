@@ -1,5 +1,5 @@
 import { spawn, spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
@@ -12,7 +12,8 @@ import { epubFiles, story } from './fixtures/books'
 
 let dir: string
 let count = 0
-beforeAll(() => { dir = mkdtempSync(join(tmpdir(), 'manga-opened-')) })
+// Windows may give the folder for temporary files with a short name (RUNNER~1). The app makes whole names out of those.
+beforeAll(() => { dir = realpathSync.native(mkdtempSync(join(tmpdir(), 'manga-opened-'))) })
 afterAll(() => rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }))
 
 /** Files by their path, in a folder of this name. */
