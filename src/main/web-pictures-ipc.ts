@@ -16,9 +16,20 @@ const MOST_SMALL = 2 * 1024 * 1024
 const addresses = (value: unknown): string[] =>
   Array.isArray(value) ? value.filter((url): url is string => typeof url === 'string' && /^https?:\/\//i.test(url) && url.length < 4096).slice(0, MOST_WANTED) : []
 
-export function registerWebPictures(ipcMain: IpcMain, options: { userData: string; service: SourceService; backoffMs: number; tellSize(size: PictureSize): void; tellPages(pages: SourceChapterPages): void }): void {
+export interface WebPictureOptions {
+  userData: string
+  service: SourceService
+  backoffMs: number
+  tellSize(size: PictureSize): void
+  tellPages(pages: SourceChapterPages): void
+  /** Everything was cleared by hand. */
+  cleared(): void
+}
+
+/** Answers with the places where pictures and page lists are kept. Both let nothing go before they were told what is held (keep-ahead.ts). */
+export function registerWebPictures(ipcMain: IpcMain, options: WebPictureOptions): { store: PictureStore; lists: PageLists } {
   const { service } = options
-  const store = new PictureStore({ directory: join(options.userData, 'web-pictures') })
+  const store = new PictureStore({ directory: join(options.userData, 'web-pictures'), holds: true })
   const pictures = new WebPictures({
     store,
     open: (url, request) => service.openImage(url, request),
@@ -26,10 +37,11 @@ export function registerWebPictures(ipcMain: IpcMain, options: { userData: strin
     onSize: options.tellSize,
     shrink: shrinkPicture,
     backoffMs: options.backoffMs,
-    online: () => net.isOnline()
+    online: () => net.isOnline(),
+    busy: service.busy
   })
   service.pictures = pictures
-  const lists = new PageLists(join(options.userData, 'web-chapters'))
+  const lists = new PageLists(join(options.userData, 'web-chapters'), { holds: true })
   service.lists = lists
   service.onPagesChanged = options.tellPages
 
@@ -41,7 +53,9 @@ export function registerWebPictures(ipcMain: IpcMain, options: { userData: strin
   ipcMain.handle('sources:picture-sizes', (_event, urls: unknown) => service.pictureSizes(addresses(urls)))
   ipcMain.handle('sources:picture-stats', () => store.stats())
   ipcMain.handle('sources:clear-pictures', async () => {
+    options.cleared()
     await lists.clear()
     return store.clear()
   })
+  return { store, lists }
 }

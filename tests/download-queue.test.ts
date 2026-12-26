@@ -639,6 +639,7 @@ describe('the chapters on disk', () => {
     await at.settled()
     rmSync(join(at.series, 'Chapter 1'), { recursive: true })
     expect((await at.saved.list()).map((entry) => entry.chapterUrl)).toEqual([`${WORK}/2`])
+    expect(await Promise.all([1, 2, 3].map((n) => at.saved.isHere(`${WORK}/${n}`)))).toEqual([false, true, false])
     rmSync(join(at.series, 'Chapter 2', '003.jpg'))
     expect(await at.saved.pages(`${WORK}/2`)).toBeNull()
   })

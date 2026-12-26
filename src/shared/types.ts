@@ -303,6 +303,8 @@ export interface AppSettings {
   upscaleFor?: ScreenHeight
   /** Leave out shadows, blur and movement, and do less ahead of time. Absent = the app decides by the PC (light-mode.ts). */
   lightMode?: 'on' | 'off'
+  /** Chapters of what is read on sites that are to be here before their reader; 0 = none. Absent = the usual number (keep-ahead.ts). */
+  keepAhead?: number
   /** AniList application client id (from anilist.co/settings/developer). Not a secret. */
   anilistClientId?: string
   /** The connected AniList account, remembered so Settings can show it without a request. */

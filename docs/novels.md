@@ -13,6 +13,7 @@ A novel is a series whose chapters have `kind: 'text'` (`src/shared/novel.ts`). 
   the page to the new end before anybody is asked. `stood` in `useColumn.ts` remembers where the page was, and the correction starts from there.
   Every save writes the whole library, so the place goes in at most every eight seconds, and once more when the window closes. For that last time it is
   said through `state/last-words.ts`: a `beforeunload` listener of the reader runs after the library's own, which has written the file by then.
+- Of a novel on a site the next three texts are fetched ahead, with their pictures, so it can be read on without a connection (`src/main/keep-ahead.ts`).
 - **A chapter that is not there yet** (N, the contents, Resume): the page goes to its name at once, with bones or the reason why it did not come, and to
   the place itself as soon as the text arrives. Whoever scrolled or went elsewhere meanwhile is left alone. Going to a chapter that failed asks for it
   again; one above the page that failed is asked for again after 20 seconds at the earliest. What is saved until then is the last place in a chapter that opened.

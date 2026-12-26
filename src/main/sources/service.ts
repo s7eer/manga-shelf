@@ -21,7 +21,7 @@ import type {
 } from '../../shared/sources'
 import type { Library } from '../../shared/types'
 import { isExplicitTitle, isExplicitWork } from '../content-filter'
-import type { PageLists } from '../page-lists'
+import { samePicture, type PageLists } from '../page-lists'
 import { PICTURE_TYPES, pictureKind } from '../picture-kind'
 import { RANK, type WebPictures } from '../web-pictures'
 import type { SourceConnector } from './base'
@@ -34,6 +34,8 @@ const PAGES_TTL_MS = 10 * 60_000
 /** One from the last days opens the chapter at once, while the site is asked whether anything has changed. An older one does so when pictures of it are here. */
 const PAGES_KNOWN_MS = 14 * 24 * 60 * 60_000
 const MAX_PAGE_LISTS = 20
+/** Somebody who got a page of a site may want the next thing of it: chapters nobody has opened yet wait this much longer. */
+const CALM_MS = 1500
 /** A page that is missing from a list younger than this is really missing. */
 const RENEW_AFTER_MS = 60_000
 /** A server that cannot be reached is replaced sooner, on a site that gives out others. */
@@ -45,6 +47,8 @@ interface PageList {
   at: number
   connector: SourceConnector
   value: SourceChapterPages
+  /** Nobody has opened it yet (keep-ahead.ts). */
+  ahead?: boolean
 }
 
 export interface SourceServiceOptions {
@@ -57,6 +61,8 @@ export interface SourceServiceOptions {
   saved?: SavedPages
   /** Texts of novel chapters that were read or downloaded. */
   texts?: KeptTexts
+  /** So long after somebody got a page of a site nothing is fetched ahead. */
+  calmMs?: number
   /** Asks for the wide pictures AniList has of a work. They belong to no site, so no site is named with the request. Absent = none are shown. */
   fetchArt?: (url: string, init: { signal: AbortSignal; headers?: Record<string, string> }) => Promise<Response>
 }
@@ -105,6 +111,10 @@ export class SourceService {
   private readonly fetchArt: SourceServiceOptions['fetchArt']
   /** Hosts of the pictures of saved chapters: their site may be gone, or not have been asked yet. */
   private readonly savedHosts = new Set<string>()
+  private readonly calmMs: number
+  /** Pages of sites that somebody waits for, and when the last one came. */
+  private waiting = 0
+  private cameAt = Number.NEGATIVE_INFINITY
 
   constructor(options: SourceServiceOptions) {
     this.saved = options.saved
@@ -113,6 +123,7 @@ export class SourceService {
     this.connectors = new Map(options.connectors.map((connector) => [connector.info.id, connector]))
     this.cacheTtlMs = options.cacheTtlMs ?? DEFAULT_CACHE_TTL_MS
     this.maxCacheEntries = options.maxCacheEntries ?? DEFAULT_MAX_CACHE_ENTRIES
+    this.calmMs = options.calmMs ?? CALM_MS
   }
 
   /** Add a site, or replace the one with the same id. */
@@ -235,21 +246,20 @@ export class SourceService {
   /**
    * A chapter's pages. A chapter on disk answers first, with or without a connection. `atOnce`: a list from earlier days
    * will do, for someone who wants to read now. `fresh`: the chapter is being downloaded, so the copy on disk does not count.
+   * `ahead`: nobody has opened it yet.
    */
-  async chapterPages(sourceId: string, chapterUrl: string, { atOnce = false, fresh = false }: { atOnce?: boolean; fresh?: boolean } = {}): Promise<LookupResult<SourceChapterPages>> {
+  async chapterPages(sourceId: string, chapterUrl: string, { atOnce = false, fresh = false, ahead = false }: { atOnce?: boolean; fresh?: boolean; ahead?: boolean } = {}): Promise<LookupResult<SourceChapterPages>> {
     const saved = fresh ? null : await this.savedPages(chapterUrl)
     if (saved) return { ok: true, value: { chapterUrl, images: saved } }
     const connector = this.connector(sourceId)
     if (!connector) return siteFailure('no-site')
     const key = `${sourceId}:${chapterUrl}`
-    if (atOnce && !this.pageLists.has(key)) {
-      const kept = await this.lists?.read(chapterUrl)
-      if (kept) this.keepList(key, { ...kept, connector })
-    }
+    if (atOnce) await this.recall(key, connector, chapterUrl)
     const known = this.pageLists.get(key)
+    if (known && !ahead) known.ahead = false
     const age = known ? Date.now() - known.at : Infinity
     if (known && age < PAGES_TTL_MS) return { ok: true, value: known.value }
-    const asked = this.askPages(key, connector, chapterUrl)
+    const asked = this.askPages(key, connector, chapterUrl, ahead)
     if (!known || !atOnce) return asked
     if (age >= PAGES_KNOWN_MS && !(await this.anyHere(known.value.images))) return asked
     void asked.then((fresh) => {
@@ -258,22 +268,64 @@ export class SourceService {
     return { ok: true, value: known.value }
   }
 
+  /** The list of a chapter from an earlier day, from the disk. */
+  private async recall(key: string, connector: SourceConnector, chapterUrl: string, ahead = false): Promise<void> {
+    if (this.pageLists.has(key)) return
+    const kept = await this.lists?.read(chapterUrl)
+    if (kept && !this.pageLists.has(key)) this.keepList(key, { ...kept, connector, ahead })
+  }
+
+  /** Where the pages of a chapter are, as far as that is known here; its site is not asked. For a novel's chapter whose text is here, the pictures in it. */
+  async pagesHere(sourceId: string, chapterUrl: string, novel = false): Promise<string[] | null> {
+    if (novel) {
+      const text = await this.texts?.get(chapterUrl)
+      return text ? picturesIn(text) : null
+    }
+    return (this.pageLists.get(`${sourceId}:${chapterUrl}`)?.value ?? (await this.lists?.read(chapterUrl))?.value)?.images ?? null
+  }
+
+  /** Get a picture of a chapter that nobody has opened yet onto the disk (keep-ahead.ts), when nobody waits for anything else. */
+  async fetchAhead(sourceId: string, chapterUrl: string, url: string, signal: AbortSignal): Promise<void> {
+    const connector = this.connector(sourceId)
+    if (!connector) throw new LookupError('no-site')
+    // Its list says which site the picture belongs to, and where to look when its address has stopped working.
+    await this.recall(`${sourceId}:${chapterUrl}`, connector, chapterUrl, true)
+    this.noteImages(connector, [url])
+    await this.pictures?.ahead(url, signal)
+  }
+
   private async anyHere(pictures: string[]): Promise<boolean> {
     return !!(await this.pictures?.sizes(pictures))?.some((size) => size)
   }
 
-  private askPages(key: string, connector: SourceConnector, chapterUrl: string): Promise<LookupResult<SourceChapterPages>> {
+  private askPages(key: string, connector: SourceConnector, chapterUrl: string, ahead = false): Promise<LookupResult<SourceChapterPages>> {
     const running = this.asking.get(key) ?? this.run(async () => {
-      const value = await connector.chapterPages(chapterUrl)
+      const value = await this.byKnownNames(key, await connector.chapterPages(chapterUrl))
       // A chapter without pages may be locked for now: it is asked for again.
       if (value.images.length) {
-        this.keepList(key, { at: Date.now(), connector, value })
+        this.keepList(key, { at: Date.now(), connector, value, ahead: this.pageLists.get(key)?.ahead ?? ahead })
         void this.lists?.write(value)
       }
       return value
     }).finally(() => { this.asking.delete(key) })
     this.asking.set(key, running)
+    // Two may wait for the same answer.
+    if (!ahead) void running.then(() => { const list = this.pageLists.get(key); if (list) list.ahead = false })
     return running
+  }
+
+  /**
+   * Some sites hand out the same pictures under new addresses every time. The ones that are here go by the addresses they
+   * came from: the chapter keeps those, or it could not be read without a connection any more, and what is still missing
+   * of it is fetched from where it is now.
+   */
+  private async byKnownNames(key: string, value: SourceChapterPages): Promise<SourceChapterPages> {
+    const { images } = value
+    const old = images.length ? (this.pageLists.get(key)?.value ?? (await this.lists?.read(value.chapterUrl))?.value)?.images ?? [] : []
+    if (old.length !== images.length || !old.every((url, index) => samePicture(url, images[index]))) return value
+    if (old.every((url, index) => this.pictureName(url) === this.pictureName(images[index])) || !(await this.anyHere(old))) return value
+    old.forEach((url, index) => { if (url !== images[index]) this.moved.set(url, images[index]) })
+    return { ...value, images: old }
   }
 
   /** Remember a chapter's addresses. Pages that are still wanted under an older address are found at the new one. */
@@ -282,8 +334,9 @@ export class SourceService {
     const { images } = list.value
     this.noteImages(list.connector, images)
     this.pageLists.delete(key)
+    // One that nobody has opened goes first: the reader may still need the others for their pictures.
+    if (this.pageLists.size >= MAX_PAGE_LISTS) this.pageLists.delete(([...this.pageLists].find(([, entry]) => entry.ahead) ?? [...this.pageLists][0])[0])
     this.pageLists.set(key, list)
-    if (this.pageLists.size > MAX_PAGE_LISTS) this.pageLists.delete(this.pageLists.keys().next().value!)
     // With another number of pages it is no longer clear which one is which.
     if (old.length !== images.length) return
     if (this.moved.size > MOST_MOVED) this.moved.clear()
@@ -314,19 +367,19 @@ export class SourceService {
       return { error }
     })
     if (first instanceof Response && ![403, 404, 410].includes(first.status)) return first
-    await this.renew(address, first instanceof Response ? RENEW_AFTER_MS : connector.pictureName ? REPLACE_AFTER_MS : Infinity)
+    await this.renew([url, address], first instanceof Response ? RENEW_AFTER_MS : connector.pictureName ? REPLACE_AFTER_MS : Infinity)
     const now = this.moved.get(url) ?? address
     if (now !== address) return connector.openImage(now, request)
     if (first instanceof Response) return first
     throw first.error
   }
 
-  /** Ask a chapter for its addresses again, when this one belongs to a list that is not quite new. */
-  private async renew(address: string, after: number): Promise<void> {
-    const entry = [...this.pageLists].find(([, list]) => list.value.images.includes(address))
+  /** Ask a chapter for its addresses again, when this picture belongs to a list that is not quite new. */
+  private async renew(addresses: string[], after: number): Promise<void> {
+    const entry = [...this.pageLists].find(([, list]) => addresses.some((address) => list.value.images.includes(address)))
     if (!entry || Date.now() - entry[1].at < after) return
     const [key, list] = entry
-    const fresh = await this.askPages(key, list.connector, list.value.chapterUrl)
+    const fresh = await this.askPages(key, list.connector, list.value.chapterUrl, list.ahead)
     // Without an answer the chapter is not asked for again by every one of its pages.
     if (!fresh.ok || !fresh.value.images.length) list.at = Date.now()
   }
@@ -468,11 +521,20 @@ export class SourceService {
     return [...this.connectors.values()][0] ?? null
   }
 
+  /** Somebody waits for a page of a site, or got one a moment ago. */
+  busy = (): boolean => this.waiting > 0 || performance.now() - this.cameAt < this.calmMs
+
   private async run<T>(work: () => Promise<T>): Promise<LookupResult<T>> {
+    this.waiting++
+    // Pictures of chapters that nobody has opened yet leave the line to it.
+    this.pictures?.makeWay()
     try {
       return { ok: true, value: await work() }
     } catch (error) {
       return siteFailure(classifyError(error), error instanceof LookupError ? error.movedTo : undefined)
+    } finally {
+      this.waiting--
+      this.cameAt = performance.now()
     }
   }
 }

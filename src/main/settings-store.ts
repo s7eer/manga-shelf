@@ -70,6 +70,7 @@ function normalizeSettings(raw: unknown): AppSettings {
   }
   if (value.enhanceWhileReading === true) settings.enhanceWhileReading = true
   if (value.lightMode === 'on' || value.lightMode === 'off') settings.lightMode = value.lightMode
+  if (integer(value.keepAhead) && value.keepAhead >= 0 && value.keepAhead <= 50) settings.keepAhead = value.keepAhead
   if (isTranslator(value.translator)) settings.translator = value.translator
   if (isObject(value.translate)) settings.translate = readTranslatePrefs(value.translate)
   if (value.upscaleFor === 1080 || value.upscaleFor === 1440 || value.upscaleFor === 2160) settings.upscaleFor = value.upscaleFor
@@ -266,6 +267,14 @@ export class SettingsStore {
   /** Absent = the app decides by the PC. */
   setLightMode(lightMode: AppSettings['lightMode']): AppSettings {
     return this.save({ ...this.settings, lightMode })
+  }
+
+  /** Chapters kept ahead of their reader; undefined = the usual number. */
+  setKeepAhead(count: number | undefined): AppSettings {
+    const next: AppSettings = { ...this.settings }
+    delete next.keepAhead
+    if (count !== undefined) next.keepAhead = count
+    return this.save(next)
   }
 
   /** Which AI account translates chapters. */

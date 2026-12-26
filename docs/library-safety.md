@@ -50,7 +50,7 @@ This version is the old one for every later version, and nobody can repair it af
   chapter without a kind learns it from its file name (`kindFromName` in `library-store.ts`), so a new kind of file must
   be recognised there.
 - `settings.json`, `sites.json` and `reminders.json` follow the same rule (`settings-store.ts`, `site-store.ts`, `calendar/reminder-store.ts`).
-  `calendar.json` is only a cache: it can be deleted, and nothing a person chose is in it.
+  `calendar.json` and `keep-ahead.json` are only caches: they can be deleted, and nothing a person chose is in them.
 
 ## After a power cut
 

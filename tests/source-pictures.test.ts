@@ -145,6 +145,8 @@ describe('page addresses', () => {
       await vi.waitFor(() => expect(later.site.asked).toBe(2), 5000)
       // The window still asks for yesterday's address.
       await vi.waitFor(async () => expect((await later.open('https://pictures.test/t1/1.jpg')).status).toBe(200), 5000)
+      // Today's list takes the place of yesterday's, before anything else is written there.
+      await vi.waitFor(async () => expect((await new PageLists(directory).read('https://a.test/c/1'))?.value.images[0]).toBe('https://pictures.test/t2/1.jpg'), 5000)
 
       const offline = setUp(async () => answer(''))
       offline.site.chapterPages = async () => { throw new TypeError('net::ERR_INTERNET_DISCONNECTED') }
@@ -170,7 +172,7 @@ describe('page addresses', () => {
         const { service, site } = setUp(async () => answer(''))
         site.chapterPages = async () => { throw new TypeError('net::ERR_INTERNET_DISCONNECTED') }
         service.lists = lists
-        service.pictures = { sizes: async (urls: string[]) => urls.map((_, index) => (here && index === 1 ? { width: 800, height: 1200 } : null)) } as unknown as WebPictures
+        service.pictures = { makeWay: () => {}, sizes: async (urls: string[]) => urls.map((_, index) => (here && index === 1 ? { width: 800, height: 1200 } : null)) } as unknown as WebPictures
         // A download asks the site, always.
       }
     } finally {
@@ -212,8 +214,138 @@ describe('page addresses', () => {
     }
   })
 
+  it('of a site that hands out new ones every time stay the ones that the pictures here go by, and lead to where the others are now', async () => {
+    vi.useRealTimers()
+    const directory = mkdtempSync(join(tmpdir(), 'web-chapters-'))
+    const chapterUrl = 'https://a.test/c/1'
+    /** The same two files, or two others, under addresses with a key of their own for each visit. */
+    const pages = (visit: number, folder = 'scans'): string[] => [1, 2].map((n) => `https://pictures.test/1/${folder}/${n}.jpg?key=${visit}`)
+    const onDisk = async (): Promise<string[] | undefined> => (await new PageLists(directory).read(chapterUrl))?.value.images
+    try {
+      for (const [now, here, known] of [[pages(2), pages(1), pages(1)], [pages(2), [], pages(2)], [pages(2, 'better'), pages(1), pages(2, 'better')]] as const) {
+        await new PageLists(directory).write({ chapterUrl, images: pages(1) })
+        const opened: string[] = []
+        const { service, site, open } = setUp(async (url) => { opened.push(url); return new Response('x', { status: url.endsWith(`key=${key}`) ? 200 : 403 }) })
+        let key = 2
+        delete (site as Partial<MovingSite>).pictureName
+        site.chapterPages = async () => ({ chapterUrl, images: key === 2 ? [...now] : pages(key), sizes: [] })
+        service.lists = new PageLists(directory)
+        service.pictures = { makeWay: () => {}, sizes: async (urls: string[]) => urls.map((url) => ((here as readonly string[]).includes(url) ? { width: 800, height: 1200 } : null)) } as unknown as WebPictures
+        expect(list.ok && list.value.images).toEqual(known)
+        await new Promise((done) => setTimeout(done, 100))
+        expect(await onDisk()).toEqual(known)
+        if (known[0] !== pages(1)[0]) continue
+        // The page that is still missing comes from its new address, and an hour later from the one it has then.
+        expect((await open(known[1])).status).toBe(200)
+        expect(opened).toEqual([pages(2)[1]])
+        key = 3
+        vi.setSystemTime(Date.now() + 60 * 60_000)
+        expect((await open(known[1])).status).toBe(200)
+        expect(opened.at(-1)).toBe(pages(3)[1])
+        vi.useRealTimers()
+      }
+    } finally {
+      rmSync(directory, { recursive: true, force: true })
+    }
+  })
+
   it('come with the sizes the site stated', async () => {
     const { service } = setUp(async () => answer(''))
     expect(await service.pictureSizes(list.ok ? list.value.images : [])).toEqual([{ width: 800, height: 1200, stated: true }, null])
+  })
+})
+
+describe('chapters that are kept ahead', () => {
+  const setUp = (fetch: SourceFetcher = async (url) => new Response('x', { status: url.includes('/t1/') ? 403 : 200 })) => {
+    const site = new MovingSite({ fetch, minIntervalMs: 0 })
+    const service = new SourceService({ connectors: [site] })
+    const way = { made: 0, asked: [] as string[] }
+    service.pictures = {
+      makeWay: () => { way.made++ }, sizes: async (urls: string[]) => urls.map(() => null),
+      ahead: async (url: string, signal: AbortSignal) => { way.asked.push(url); await service.openImage(url, { signal }) }
+    } as unknown as WebPictures
+    return { site, service, way }
+  }
+  const never = new AbortController().signal
+
+  it('make way for whoever waits for a page of a site, until a moment after it came', async () => {
+    vi.useFakeTimers()
+    try {
+      const { service, site, way } = setUp()
+      let answer = (): void => {}
+      site.browse = () => new Promise((resolve) => { answer = () => resolve({ items: [], hasMore: false, page: 1 }) })
+      expect(service.busy()).toBe(false)
+      expect([service.busy(), way.made]).toEqual([true, 1])
+      answer()
+      await asked
+      expect(service.busy()).toBe(true)
+      vi.advanceTimersByTime(1600)
+      expect(service.busy()).toBe(false)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('are looked up without asking their site, also after a start', async () => {
+    const directory = mkdtempSync(join(tmpdir(), 'web-chapters-'))
+    try {
+      const { service, site } = setUp()
+      service.lists = new PageLists(directory)
+      expect(site.asked).toBe(0)
+      await vi.waitFor(() => expect(readdirSync(directory).filter((name) => name.endsWith('.json'))).toHaveLength(1))
+      const later = setUp()
+      later.service.lists = new PageLists(directory)
+      expect(later.site.asked).toBe(0)
+    } finally {
+      rmSync(directory, { recursive: true, force: true })
+    }
+  })
+
+  it('have their pages looked up again when an address of theirs stopped working since', async () => {
+    const directory = mkdtempSync(join(tmpdir(), 'web-chapters-'))
+    try {
+      const chapterUrl = 'https://a.test/c/1'
+      await new PageLists(directory).write({ chapterUrl, images: ['https://pictures.test/t1/1.jpg', 'https://pictures.test/t1/2.jpg'] })
+      for (const name of readdirSync(directory)) utimesSync(join(directory, name), Date.now() / 1000 - 86_400, Date.now() / 1000 - 86_400)
+      const { service, site, way } = setUp()
+      site.asked = 1
+      service.lists = new PageLists(directory)
+      expect(way.asked).toEqual(['https://pictures.test/t1/2.jpg'])
+      // One question to the site, and the picture from where it is now.
+      expect(site.asked).toBe(2)
+    } finally {
+      rmSync(directory, { recursive: true, force: true })
+    }
+  })
+
+  it('do not count as opened because their addresses had to be looked up again', async () => {
+    vi.useFakeTimers()
+    try {
+      let old = 0
+      const { service, site } = setUp(async (url) => new Response('x', { status: Number(/t(\d+)/.exec(url)![1]) <= old ? 403 : 200 }))
+      const pages: string[] = []
+      for (let n = 0; n < 19; n++) pages.push(await ahead(n))
+      // The servers have moved on.
+      vi.advanceTimersByTime(20 * 60_000)
+      old = site.asked
+      for (let n = 20; n < 30; n++) await ahead(n)
+      expect((await service.openImage('https://pictures.test/t1/1.jpg', { signal: never })).status).toBe(200)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('never push the list of the chapter that is open out of the memory', async () => {
+    vi.useFakeTimers()
+    try {
+      const { service, site } = setUp()
+      vi.advanceTimersByTime(20 * 60_000)
+      const before = site.asked
+      // Its server has moved on: the chapter is found by the address of its page, and asked for again.
+      expect((await service.openImage('https://pictures.test/t1/1.jpg', { signal: never })).status).toBe(200)
+      expect(site.asked).toBe(before + 1)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

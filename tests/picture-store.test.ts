@@ -104,6 +104,79 @@ describe('pictures of sites on disk', () => {
   })
 })
 
+describe('pictures that are held for their reader', () => {
+  const all = ['1', '2', '3', '4']
+  /** Which of them are here, by name. */
+  const here = async (store: PictureStore, names = [...all, '5', '6', '7']): Promise<string> => {
+    const sizes = await store.sizes(names)
+    return names.filter((_, index) => sizes[index] !== null).join('')
+  }
+  let now = 1_000_000_000_000
+  const filled = async (more: Partial<PictureStoreOptions> = {}): Promise<PictureStore> => {
+    const store = make({ capBytes: 20_000, now: () => (now += 1000), ...more })
+    const known = new Set<string>()
+    for (const [index, name] of all.entries()) {
+      await store.write(name, jpeg(800, 1200, 5000))
+      // A minute apart, long ago: after a start their times on the drive are all that is known of their order.
+      for (const file of files()) if (!known.has(file)) utimesSync(join(directory, file), 1_700_000_000 + index * 60, 1_700_000_000 + index * 60)
+      for (const file of files()) known.add(file)
+    }
+    return store
+  }
+
+  it('say how large they are, after a restart too, and which are not here', async () => {
+    await filled()
+    expect(await make().sizes(['2', 'x', '4'])).toEqual([5000, null, 5000])
+  })
+
+  it('stay when the others leave, however long ago they were used', async () => {
+    const store = await filled()
+    await store.hold(['1', '2'])
+    for (const name of ['5', '6']) await store.write(name, jpeg(800, 1200, 5000))
+    expect(await here(store)).toBe('1256')
+    // Let go of, they are the oldest.
+    await store.hold(['2'])
+    await store.write('7', jpeg(800, 1200, 5000))
+    expect(await here(store)).toBe('2567')
+  })
+
+  it('leave when there is no room for anything else any more, the last of the list first', async () => {
+    let free = 100e9
+    const store = await filled({ freeBytes: async () => free })
+    await store.hold(['3', '1', '2'])
+    // A tenth of what is free, with the 20 kB that are here.
+    free = 90_000
+    expect((await store.stats()).capBytes).toBe(11_000)
+    expect(await here(store)).toBe('13')
+  })
+
+  it('are waited for after a start: nothing leaves before it is known what is held', async () => {
+    await filled()
+    const store = make({ capBytes: 20_000, now: () => (now += 1000), holds: true })
+    await store.write('5', jpeg(800, 1200, 5000))
+    expect(await here(store)).toBe('12345')
+    await store.hold(['1'])
+    expect(await here(store)).toBe('1345')
+  })
+
+  it('are not said to be here when a power cut left zeros in place of them', async () => {
+    const store = await filled()
+    const known = new Set(files())
+    await store.write('5', jpeg(800, 1200, 5000))
+    const [last] = files().filter((file) => !known.has(file))
+    // Name and size were on the drive already, what is in the file was not.
+    writeFileSync(join(directory, last), Buffer.alloc(5000))
+    expect(await make().sizes(['4', '5'])).toEqual([5000, null])
+    expect(files()).not.toContain(last)
+  })
+
+  it('go with everything else when it is all cleared', async () => {
+    const store = await filled()
+    await store.hold(all)
+    expect((await store.clear()).count).toBe(0)
+  })
+})
+
 describe('what a picture is', () => {
   const bytes = (...parts: (string | number[])[]): Uint8Array => Uint8Array.from(parts.flatMap((part) => (typeof part === 'string' ? [...part].map((letter) => letter.charCodeAt(0)) : part)))
   const png = bytes([0x89], 'PNG\r\n', [0x1a, 0x0a], 'xxxxIHDR', new Array(40).fill(1), 'xxxxIEND', [0xae, 0x42, 0x60, 0x82])

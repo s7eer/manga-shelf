@@ -115,11 +115,11 @@ const openWork = async (page, title) => { await page.click(`.work:has-text("${ti
 const words = async (page, selector) => (await page.locator(selector).first().textContent()).replace(/\s+/g, ' ').trim()
 const library = () => JSON.parse(readFileSync(resolve(USER_DATA, 'library.json'), 'utf8'))
 /** Pretend the last look at every work was some time ago (and what was found then, too). */
-const longAgo = (looked, found = 0) => {
+const longAgo = (looked, seenAt) => {
   const lib = library()
   for (const work of lib.followed) work.checkedAt -= looked
   for (const series of lib.series) if (series.web) series.web.checkedAt -= looked
-  lib.news = lib.news.map((entry) => ({ ...entry, seenAt: entry.seenAt - found }))
+  if (seenAt) lib.news = lib.news.map((entry) => ({ ...entry, seenAt }))
   writeFileSync(resolve(USER_DATA, 'library.json'), JSON.stringify(lib))
 }
 const until = async (check, ms = 20_000) => { for (const end = Date.now() + ms; Date.now() < end;) { if (await check()) return true; await new Promise((done) => setTimeout(done, 100)) } return false }

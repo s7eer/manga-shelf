@@ -4,6 +4,8 @@
  *
  *  - The pages on screen come first and have the line to themselves, then the pages after them, then covers, then
  *    chapters being downloaded. What nobody looks at any more is not fetched any further.
+ *  - Behind all of these come pages of chapters that nobody has opened yet (keep-ahead.ts), one at a time. They step
+ *    back while somebody waits for anything, on whatever site.
  *  - A picture is handed over while it arrives, so the top of a page shows long before its foot.
  *  - A site that says nothing for a few seconds is asked a second time beside the first request, and the one that
  *    answers first is taken. A picture that stops half way goes on from there. A slow one may take its time.
@@ -21,13 +23,13 @@ import { KIND_BYTES, PICTURE_TYPES, pictureKind, type PictureKind } from './pict
 import type { PictureStore, StoredPicture } from './picture-store'
 
 /** Places in the line. The reader's own pages are 0 (on screen) and 1, 2, 3 and so on (after it). */
-export const RANK = { cover: 500, enhance: 600, download: 900 } as const
+export const RANK = { cover: 500, enhance: 600, download: 900, ahead: 1000 } as const
 
 /**
  * Pictures of one host on their way together. Pages follow each other, a spread at a time: the fewer share the line, the
  * sooner the nearest is whole. Covers are small and wanted all at once, and a browser asks today's sites for more than this.
  */
-const TOGETHER = { pages: 2, covers: 8, downloads: 4 } as const
+const TOGETHER = { pages: 2, covers: 8, downloads: 4, ahead: 1 } as const
 /**
  * Requests one host has not come to yet. A site that is up but overloaded has a queue of its own, and more of them would
  * only make it longer. Pages on screen always go. A second request may be one more than this: when it gets through, the
@@ -57,8 +59,10 @@ const MOST_PAUSE_MS = 20_000
 /** A site that said "too many requests" is asked for one picture at a time for this long. */
 const GENTLE_MS = 5 * 60_000
 const WATCH_MS = 250
-/** When only this little is left of a picture nobody wants any more, it is let in and kept. */
+/** When only this little is left of a picture nobody wants any more, or that has to step back, it is let in and kept. */
 const NEARLY = 150_000
+/** What is only kept ahead begins once nobody has waited for this long: between two chapters of a download the line is free for a moment only. */
+const CALM_MS = 500
 const MOST_BYTES = 30 * 1024 * 1024
 /** Dots a picture may have; opening more would fill the memory. The library reader has the same limit. */
 const MOST_DOTS = 150_000_000
@@ -79,6 +83,8 @@ export interface WebPicturesOptions {
   backoffMs?: number
   /** False when this computer has no network at all: then nothing is tried again and again. */
   online?(): boolean
+  /** Somebody waits for a page of a site: pictures that are only kept ahead leave the line to it. */
+  busy?(): boolean
 }
 
 /** Someone a picture is handed to while it arrives. */
@@ -99,10 +105,13 @@ interface Job {
   /** On the reader's list, even while no window shows it. */
   listed: boolean
   readers: Set<Reader>
-  /** How many wait for the whole picture. */
+  /** How many wait for the whole picture, and how many of them only keep it for later. */
   takers: number
+  forLater: number
   /** Kept on disk once it is whole. */
   keep: boolean
+  /** Done once it was written there. */
+  kept?: Promise<void>
   /** Whole, and only here until it is on disk. */
   done: boolean
   chunks: Uint8Array[]
@@ -110,6 +119,8 @@ interface Job {
   total: number | null
   /** The site's mark for exactly this file: with it, the rest of it can be asked for. */
   tag: string | null
+  /** The site says that it sends parts of a file. */
+  parts: boolean
   kind: PictureKind | null
   /** Its own width, once `sized`. */
   width: number
@@ -159,6 +170,8 @@ export class WebPictures {
   private order = 0
   private turns = 0
   private timer: NodeJS.Timeout | undefined
+  /** Nothing that is only kept ahead goes out before this. */
+  private calmAt = 0
   private readonly nameOf: (url: string) => string
   private readonly backoffMs: number
 
@@ -212,6 +225,30 @@ export class WebPictures {
     if (rank < RANK.download) job.keep = true
     job.takers++
     return job.whole.finally(() => { job.takers-- })
+  }
+
+  /** Get a picture that nobody has asked for yet onto the disk. Everything else goes before it, also while it is on its way. */
+  async ahead(url: string, signal: AbortSignal): Promise<void> {
+    const name = this.nameOf(url)
+    const here = !this.jobs.has(name) && await this.sizeOnDisk(name)
+    if (signal.aborted) throw new LookupError('cancelled')
+    if (here) return
+    const job = this.job(url, name, RANK.ahead)
+    job.keep = true
+    job.takers++
+    job.forLater++
+    let leave = (): void => {}
+    const left = new Promise<never>((_, reject) => { leave = () => reject(new LookupError('cancelled')) })
+    signal.addEventListener('abort', leave)
+    try {
+      await Promise.race([job.whole, left])
+    } finally {
+      signal.removeEventListener('abort', leave)
+      job.takers--
+      job.forLater--
+      if (signal.aborted) this.leave(job)
+    }
+    await job.kept
   }
 
   /**
@@ -289,8 +326,8 @@ export class WebPictures {
     const whole = new Promise<StoredPicture>((resolve, reject) => { settle = (picture, error) => (picture ? resolve(picture) : reject(error)) })
     whole.catch(() => {})
     const job: Job = {
-      name, url, host: hostOf(url), rank: place, order, listed: false, readers: new Set(), takers: 0, keep: false, done: false,
-      chunks: [], size: 0, total: null, tag: null, kind: null, width: 0, sized: false,
+      name, url, host: hostOf(url), rank: place, order, listed: false, readers: new Set(), takers: 0, forLater: 0, keep: false, done: false,
+      chunks: [], size: 0, total: null, tag: null, parts: false, kind: null, width: 0, sized: false,
       requests: new Set(), tries: 0, beside: 0, turn: 0, begun: 0, heard: 0, notBefore: 0, whole, settle
     }
     this.jobs.set(name, job)
@@ -301,7 +338,10 @@ export class WebPictures {
 
   /** Someone has gone. When nobody else wants the picture, it is not fetched any further. */
   private leave(job: Job): void {
-    if (job.done || job.listed || job.takers || job.readers.size) return
+    if (job.done || job.listed || job.readers.size) return
+    // Nobody looks at it any more: from now on it goes behind everything else.
+    if (job.takers && job.takers === job.forLater) job.rank = RANK.ahead
+    if (job.takers) return
     if (job.keep && job.size && job.total !== null && job.total - job.size < NEARLY) return
     this.fail(job, new LookupError('cancelled'))
   }
@@ -311,11 +351,31 @@ export class WebPictures {
   private pump(): void {
     const hosts = new Map<string, Job[]>()
     for (const job of this.jobs.values()) hosts.set(job.host, [...(hosts.get(job.host) ?? []), job])
-    for (const [host, jobs] of hosts) this.pumpHost(host, jobs)
+    const awaited = !!this.options.busy?.() || [...this.jobs.values()].some((job) => job.rank < RANK.ahead && !job.done)
+    if (awaited) {
+      this.makeWay()
+      this.calmAt = clock() + CALM_MS
+    }
+    const calm = clock() >= this.calmAt
+    for (const [host, jobs] of hosts) this.pumpHost(host, calm ? jobs : jobs.filter((job) => job.rank < RANK.ahead || job.requests.size))
     if (this.jobs.size && !this.timer) this.timer = setInterval(() => this.watch(), WATCH_MS)
     if (!this.jobs.size && this.timer) {
       clearInterval(this.timer)
       this.timer = undefined
+    }
+  }
+
+  /**
+   * What is only kept ahead steps back, on every site: it is the person's own line that is slow. What has arrived of it
+   * stays, and it goes on from there. Said by whoever asks a site for a page; pictures see to it themselves.
+   */
+  makeWay(): void {
+    for (const job of this.jobs.values()) {
+      if (job.rank < RANK.ahead || !job.requests.size || (job.total !== null && job.total - job.size < NEARLY)) continue
+      for (const control of job.requests) control.abort()
+      job.requests.clear()
+      // Its time does not run while it stands back.
+      Object.assign(job, { tries: 0, beside: 0, begun: 0 })
     }
   }
 
@@ -345,7 +405,8 @@ export class WebPictures {
       if (job.rank === 0) shown++
       else {
         // While a page on screen arrives nothing else uses its line; while it is silent, one other picture at a time may.
-        const together = out.some((page) => page.rank === 0) ? 1 : job.rank < RANK.cover ? TOGETHER.pages : job.rank < RANK.download ? TOGETHER.covers : TOGETHER.downloads
+        const together = out.some((page) => page.rank === 0) ? 1 : job.rank < RANK.cover ? TOGETHER.pages
+          : job.rank < RANK.download ? TOGETHER.covers : job.rank < RANK.ahead ? TOGETHER.downloads : TOGETHER.ahead
         if (shown || others >= together || (silent && others >= CONNECTIONS) || this.full(host)) return
         others++
       }
@@ -373,7 +434,8 @@ export class WebPictures {
       if (over || now - job.begun > LONGEST_MS) this.again(job, new LookupError('timeout'), true)
       // A quick site has fallen silent altogether. These may hold all connections to it (HTTP/1.1) while others wait for one: they step back.
       else if (job.rank > 0 && answer.took < ASK_AGAIN_MS && now - lately > ONCE_MORE_MS && job.turn < newest.get(job.host)!) this.again(job, new LookupError('timeout'))
-      else if (job.tries < MOST_REQUESTS && quiet > Math.max(ASK_AGAIN_MS, job.beside * ONCE_MORE_MS)
+      // For one that is only kept ahead there is no hurry.
+      else if (job.tries < MOST_REQUESTS && quiet > (job.rank < RANK.ahead ? Math.max(ASK_AGAIN_MS, job.beside * ONCE_MORE_MS) : (job.beside + 1) * ONCE_MORE_MS)
         && (job.rank === 0 || job.requests.size > 1 || !this.full(job.host, 1))) this.askBeside(job)
     }
     this.pump()
@@ -412,10 +474,7 @@ export class WebPictures {
   private async receive(job: Job, control: AbortController, turn: number): Promise<boolean> {
     const from = job.size
     const asked = clock()
-    const response = await this.options.open(job.url, {
-      signal: control.signal,
-      headers: from && job.tag ? { Range: `bytes=${from}-`, 'If-Range': job.tag } : {}
-    })
+    const response = await this.options.open(job.url, { signal: control.signal, headers: restOf(job) })
     if (!job.requests.has(control)) return false
     this.answers.set(job.host, { turn: Math.max(turn, this.answers.get(job.host)?.turn ?? 0), at: clock(), took: clock() - asked })
     // Nothing comes after what is here, or the site counts differently: from the beginning, then.
@@ -424,13 +483,17 @@ export class WebPictures {
       throw new TypeError('fetch failed')
     }
     this.judge(job, response)
+    if (response.status === 206 && !isRestOf(job, response)) {
+      job.tag = null
+      throw new TypeError('fetch failed')
+    }
     /** Where in the picture the next byte of this answer belongs. */
     let at = response.status === 206 ? Number(/^bytes (\d+)-/.exec(response.headers.get('content-range') ?? '')?.[1] ?? NaN) : 0
     if (at !== 0 && at !== from) throw new Refused('server')
     const length = Number(response.headers.get('content-length'))
     if (length > MOST_BYTES) throw new Refused('server')
     if (length > 0 && !response.headers.get('content-encoding')) job.total = at + length
-    if (!from) job.tag = /^"/.test(response.headers.get('etag') ?? '') ? response.headers.get('etag') : null
+    if (!from) Object.assign(job, { tag: markOf(response), parts: response.headers.get('accept-ranges') === 'bytes' })
     const body = response.body!.getReader()
     for (;;) {
       const { done, value } = await body.read()
@@ -528,10 +591,11 @@ export class WebPictures {
     job.chunks = [bytes]
     job.done = true
     for (const reader of [...job.readers]) this.complete(job, reader)
+    // Until it is on disk, whoever asks is given these bytes. The store refuses one whose end is missing.
+    if (job.keep) job.kept = this.options.store.write(job.name, bytes)
     job.settle({ bytes, contentType: PICTURE_TYPES[job.kind] })
     this.pump()
-    // Until it is on disk, whoever asks is given these bytes. The store refuses one whose end is missing.
-    if (job.keep) await this.options.store.write(job.name, bytes)
+    await job.kept
     this.jobs.delete(job.name)
     this.pump()
   }
@@ -541,7 +605,8 @@ export class WebPictures {
     for (const control of job.requests) control.abort()
     job.requests.clear()
     const code = classifyError(error)
-    const final = error instanceof Refused || code === 'human-check'
+    // For a picture that is only kept for later no site is pressed: it is asked for again only when the line broke.
+    const final = error instanceof Refused || code === 'human-check' || (job.rank >= RANK.ahead && code !== 'offline' && code !== 'timeout')
     if (final || over || job.tries >= MOST_REQUESTS || (code === 'offline' && this.options.online?.() === false)) {
       if (!final && job.listed) this.missed.add(job.name)
       this.fail(job, error)
@@ -552,7 +617,7 @@ export class WebPictures {
   }
 
   private fail(job: Job, error: unknown): void {
-    this.jobs.delete(job.name)
+    if (this.jobs.get(job.name) === job) this.jobs.delete(job.name)
     for (const control of job.requests) control.abort()
     job.requests.clear()
     for (const reader of job.readers) reader.controller.error(error)
@@ -584,6 +649,18 @@ function dots(bytes: Uint8Array): Size {
 }
 
 const smallName = (name: string, width: number): string => `${name} ${width}`
+
+/** What a site says to tell one state of a file from another. Only a proper ETag, in quotes, can be sent back to it. */
+const markOf = ({ headers }: Response): string | null => headers.get('etag') ?? headers.get('last-modified')
+const isProper = (tag: string): boolean => tag.startsWith('"')
+
+/** Asks for what is still missing of a picture, from a site that can say whether it is still the same file. */
+const restOf = ({ size, tag, parts }: Job): Record<string, string> =>
+  (size && tag && (isProper(tag) || parts) ? { Range: `bytes=${size}-`, ...(isProper(tag) ? { 'If-Range': tag } : {}) } : {})
+
+/** Is this the rest of the same file? A site that was given its proper mark has looked itself. */
+const isRestOf = ({ tag, total }: Job, response: Response): boolean => !tag || isProper(tag)
+  || (markOf(response) === tag && (total === null || response.headers.get('content-range')?.endsWith(`/${total}`) === true))
 
 function hostOf(url: string): string {
   try { return new URL(url).host } catch { return '' }

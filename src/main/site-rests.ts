@@ -6,10 +6,15 @@
  * Whether a site is silent or only one page of it hangs, nobody but another chapter can tell. So a different one is
  * asked for each time, and a chapter that breaks off again and again while others get through is at fault itself.
  */
+import type { LookupErrorCode } from '../shared/online'
 import type { SourceId } from '../shared/sources'
 
 /** What a site is waited for: any answer at all, or the end of the pause it asked for. */
 export type WaitsFor = 'answer' | 'pause'
+
+/** Nobody answered, or the site asked for a pause: that says nothing about the chapter. Null for every other error. */
+export const waitsFor = (code: LookupErrorCode | undefined): WaitsFor | null =>
+  (code === 'offline' || code === 'timeout' || code === 'down' ? 'answer' : code === 'rate-limited' ? 'pause' : null)
 
 /** A silent site is asked again after this long, then after twice as long, and so on up to eight times (two minutes). */
 const FIRST_MS = 15_000

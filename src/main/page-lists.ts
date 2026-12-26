@@ -7,11 +7,16 @@ import { promises as fsp } from 'node:fs'
 import { join } from 'node:path'
 import type { SourceChapterPages } from '../shared/sources'
 
-/** Chapters remembered; the ones opened longest ago leave first. */
+/** Chapters remembered beside the held ones; the ones opened longest ago leave first. */
 const KEPT = 300
 const MOST_PAGES = 2000
 
 export interface KeptPages { at: number; value: SourceChapterPages }
+
+export const samePicture = (a: string, b: string): boolean => {
+  const tail = (url: string): string => { try { return new URL(url).pathname.split('/').slice(-2).join('/') } catch { return url } }
+  return a === b || tail(a) === tail(b)
+}
 
 type Size = { width: number; height: number } | null
 const readSize = (value: unknown): Size => {
@@ -30,7 +35,20 @@ function readList(text: string, chapterUrl: string): SourceChapterPages | null {
 
 export class PageLists {
   private written = 0
-  constructor(private readonly directory: string) {}
+  private readonly most: number
+  /** Files of chapters that somebody is about to read (keep-ahead.ts); null while it is not known yet which those are. */
+  private held: Set<string> | null
+
+  /** `holds`: somebody will say which chapters are held, and after a start none leaves before that. */
+  constructor(private readonly directory: string, { most = KEPT, holds = false }: { most?: number; holds?: boolean } = {}) {
+    this.most = most
+    this.held = holds ? null : new Set()
+  }
+
+  /** The lists of these chapters stay, however long ago they came. */
+  hold(chapterUrls: string[]): void {
+    this.held = new Set(chapterUrls.map((url) => this.fileFor(url)))
+  }
 
   async read(chapterUrl: string): Promise<KeptPages | null> {
     try {
@@ -62,11 +80,11 @@ export class PageLists {
   }
 
   private async trim(): Promise<void> {
-    const files = await Promise.all((await fsp.readdir(this.directory)).map(async (name) => {
-      const path = join(this.directory, name)
-      return { path, at: await fsp.stat(path).then((stat) => stat.mtimeMs, () => 0) }
-    }))
-    for (const { path } of files.sort((a, b) => b.at - a.at).slice(KEPT)) await fsp.rm(path, { force: true })
+    const { held } = this
+    if (!held) return
+    const paths = (await fsp.readdir(this.directory)).map((name) => join(this.directory, name)).filter((path) => !held.has(path))
+    const files = await Promise.all(paths.map(async (path) => ({ path, at: await fsp.stat(path).then((stat) => stat.mtimeMs, () => 0) })))
+    for (const { path } of files.sort((a, b) => b.at - a.at).slice(this.most)) await fsp.rm(path, { force: true })
   }
 
   private fileFor(chapterUrl: string): string {

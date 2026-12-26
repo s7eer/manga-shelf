@@ -11,6 +11,7 @@ import { promises as fsp } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { isSourceId, type SavedChapter, type SourceId } from '../shared/sources'
 import { isPageName, sortPageNames } from '../shared/scan-rules'
+import { drives } from './drives'
 import { isBlankFile } from './flushed'
 import { KeptFile } from './kept-file'
 import { pictureFileSize } from './pages'
@@ -141,6 +142,12 @@ export class SavedChapters {
 
   get(chapterUrl: string): SavedChapter | undefined {
     return this.entries.get(chapterUrl)
+  }
+
+  /** Is it on disk now, with all its pages? (A novel's chapter has no folder: its text says so itself, see novel/site-texts.ts.) */
+  async isHere(chapterUrl: string): Promise<boolean> {
+    const { folder, torn } = this.entries.get(chapterUrl) ?? {}
+    return !!folder && !torn && await drives.isThere(folder) && (await fsp.stat(folder).catch(() => null))?.isDirectory() === true
   }
 
   /** What is on disk now, of one work or of all. Folders that were deleted are left out, and chapters that lost pages, so that they can be downloaded again. */

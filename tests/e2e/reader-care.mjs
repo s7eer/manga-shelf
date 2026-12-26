@@ -556,14 +556,26 @@ async function visit(slug, chapter) {
   return opened
 }
 
-/** On every frame: the shape of each picture in the window against its own, and whether a box waits for its real height. */
+/**
+ * On every frame: the shape of each picture in the window against its own, and whether a box waits for its real height. What
+ * lies on the reading line while the strip rests and one still waits is noted: from outside that moment is easily missed.
+ */
 const watch = (page) => page.evaluate(() => {
   window.__bent = []
   window.__waited = 0
+  window.__before = null
+  let last = '', same = 0, wheel = 0
   const root = document.querySelector('.reader-viewport')
+  root.addEventListener('wheel', () => { wheel = performance.now(); window.__before = null }, { passive: true })
   const tick = () => {
     const view = root.getBoundingClientRect()
-    if (root.querySelector('.vpage-sheet[style*="height"]')) window.__waited++
+    if (root.querySelector('.vpage-sheet[style*="height"]')) {
+      window.__waited++
+      const line = window.__onLine(), now = JSON.stringify(line)
+      same = now === last ? same + 1 : 0
+      last = now
+      if (line && same > 2 && performance.now() - wheel > 120) window.__before = line
+    }
     for (const image of root.querySelectorAll('.vpage img.source-reader-image')) {
       if (!image.complete || !image.naturalWidth) continue
       const { top, bottom, width, height } = image.getBoundingClientRect()
@@ -581,14 +593,16 @@ const bent = async (page, label) => {
   ok(!frames.length, `${label} (${frames.length} frames${frames.length ? `: ${[...new Set(frames)].slice(0, 4).join('; ')}` : ''})`)
 }
 /** What lies on the reading line: the picture, and how far above its foot the line is, in the picture's own rows. */
-const onLine = (page) => page.evaluate(() => {
-  const root = document.querySelector('.reader-viewport')
-  const y = root.getBoundingClientRect().top + root.clientHeight * 0.35
-  for (const image of document.querySelectorAll('.vpage img.source-reader-image')) {
-    const box = image.closest('.vpage').getBoundingClientRect(), at = image.getBoundingClientRect()
-    if (box.top <= y && box.bottom > y && image.naturalWidth) return { page: `${image.closest('[data-chapter]').getAttribute('aria-label')}, page ${image.dataset.page}`, foot: (at.bottom - y) * image.naturalWidth / at.width }
+const findLine = (page) => page.evaluate(() => {
+  window.__onLine = () => {
+    const root = document.querySelector('.reader-viewport')
+    const y = root.getBoundingClientRect().top + root.clientHeight * 0.35
+    for (const image of document.querySelectorAll('.vpage img.source-reader-image')) {
+      const box = image.closest('.vpage').getBoundingClientRect(), at = image.getBoundingClientRect()
+      if (box.top <= y && box.bottom > y && image.naturalWidth) return { page: `${image.closest('[data-chapter]').getAttribute('aria-label')}, page ${image.dataset.page}`, foot: (at.bottom - y) * image.naturalWidth / at.width }
+    }
+    return null
   }
-  return null
 })
 const strip = async (slug, chapter) => {
   const { page } = await visit(slug, chapter)
@@ -598,6 +612,7 @@ const strip = async (slug, chapter) => {
   await page.mouse.move(750, 420)
   await wheel(page, 3)
   await settled(page, 600)
+  await findLine(page)
   await watch(page)
   return page
 }
@@ -613,18 +628,20 @@ part('up', async () => {
   await bent(page, 'pictures keep their shape while Up is held through pages that are still loading')
   ok(['Chapter 3', 'Chapter 4'].includes((await look(page)).title), `it went up into the chapters before (${(await look(page)).title})`)
   await running.close()
-  page = await strip('river-e', 5)
-  await wheel(page, -110, 40)
-  await shot(page, 'reader-care-up-wheel')
-  // The wheel's last movement ends by itself. A moment later what waited is laid anew, and what is read stays where it is.
-  let moving = null, same = 0
-  for (let i = 0; i < 60 && same < 3; i++) { await nap(12); const now = await onLine(page); same = now && moving?.page === now.page && moving.foot === now.foot ? same + 1 : 0; moving = now }
-  const waited = await page.evaluate(() => !!document.querySelector('.vpage-sheet[style*="height"]'))
-  await settled(page, 900)
-  const rests = await onLine(page)
+  // The wheel's last movement ends by itself. A moment later what waited is laid anew, and what is read stays where it is. On a
+  // busy PC nothing may wait any more by then: once more.
+  let before = null, rests = null
+  for (let turn = 0; turn < 4 && !before; turn++) {
+    if (turn) await running.close()
+    page = await strip('river-e', 5)
+    await wheel(page, -110, 40)
+    await shot(page, 'reader-care-up-wheel')
+    await settled(page, 900)
+    ;[before, rests] = await page.evaluate(() => [window.__before, window.__onLine()])
+  }
   ok(await page.evaluate(() => window.__waited) > 20, `pages above wait with their height while the wheel moves (${await page.evaluate(() => window.__waited)} frames)`)
   await bent(page, 'and show their pictures in their own shape')
-  ok(waited && moving && rests?.page === moving.page && Math.abs(moving.foot - rests.foot) < 3, `when they get it, what is read stays on its line (${moving?.page}, ${moving?.foot.toFixed(0)} and ${rests?.foot.toFixed(0)} rows above its foot)`)
+  ok(before && rests?.page === before.page && Math.abs(before.foot - rests.foot) < 3, `when they get it, what is read stays on its line (${before?.page}, ${before?.foot.toFixed(0)} and ${rests?.foot.toFixed(0)} rows above its foot)`)
   ok(await page.evaluate(() => !document.querySelector('.vpage-sheet[style*="height"]')), 'and none waits any more')
 })
 

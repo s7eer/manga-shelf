@@ -198,6 +198,7 @@ describe('what version 1.9.5 left behind after a power cut', () => {
     const pages = await saved.pages(`${WORK}/1`)
     expect(await saved.picture(pages![1])).toBeNull()
     expect((await saved.list(WORK)).map((entry) => entry.chapterUrl)).toEqual([`${WORK}/2`])
+    expect(await Promise.all([1, 2].map((n) => saved.isHere(`${WORK}/${n}`)))).toEqual([false, true])
     // What is left of it is still read without a connection, also after another start.
     const later = new SavedChapters(dir)
     expect(await later.pages(`${WORK}/1`)).toHaveLength(PAGES)

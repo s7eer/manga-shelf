@@ -28,9 +28,10 @@ import { flushFolder, isBlankFile, renamePatiently, writeFlushed } from './flush
 import { errorCode } from './fs-safe'
 import { KeptFile } from './kept-file'
 import { classifyError, LookupError } from './lookup'
+import { samePicture } from './page-lists'
 import { isWholePicture, PICTURE_ENDINGS, pictureKind } from './picture-kind'
 import { NOTE, notedPages, readNote, type ChapterNote, type SavedChapters } from './saved-chapters'
-import { SiteRests, type WaitsFor } from './site-rests'
+import { SiteRests, waitsFor } from './site-rests'
 import { safeFolderName } from './upscale-jobs'
 import { NoPicture } from './web-pictures'
 
@@ -121,12 +122,6 @@ const driveProblem = (error: unknown): string | null => {
 
 const codeOf = (error: unknown): LookupErrorCode | undefined => (error instanceof LookupError || error instanceof RefusedError ? error.code : undefined)
 
-/** Nobody answered, or the site asked for a pause: that says nothing about the chapter. */
-const waitsFor = (error: unknown): WaitsFor | null => {
-  const code = codeOf(error)
-  return code === 'offline' || code === 'timeout' || code === 'down' ? 'answer' : code === 'rate-limited' ? 'pause' : null
-}
-
 /** The site is closed to the app, its pictures do not come, or the drive takes nothing: the next chapter would fare no better. */
 const nextWouldFail = (error: unknown): boolean => driveProblem(error) !== null || ['offline', 'timeout', 'rate-limited', 'human-check', 'server', 'no-site', 'moved', 'down', 'refused'].includes(codeOf(error) ?? '')
 
@@ -203,11 +198,6 @@ export function downloadProblem(error: unknown): string {
     default: return 'This chapter could not be written to the drive. Try again.'
   }
   return error instanceof Error && /\s/.test(error.message) ? error.message : 'The download stopped. Try again.'
-}
-
-const samePicture = (a: string, b: string): boolean => {
-  const tail = (url: string): string => { try { return new URL(url).pathname.split('/').slice(-2).join('/') } catch { return url } }
-  return a === b || tail(a) === tail(b)
 }
 
 /** Accept anything and return only well-formed jobs; a running job resumes as queued. */
@@ -631,7 +621,7 @@ export class SourceDownloadManager {
 
   /** The site is silent or wants a pause, and this chapter waits for it. Then it is no failure. */
   private waits(job: StoredSourceDownloadJob, error: unknown): boolean {
-    const why = waitsFor(error)
+    const why = waitsFor(codeOf(error))
     if (!why || !this.rests.mayWait(job, why)) return false
     // A picture that does not come says nothing about its site yet. The page of the next chapter will.
     if (error instanceof RefusedError || why === 'pause') this.rests.begin(job.sourceId, why)

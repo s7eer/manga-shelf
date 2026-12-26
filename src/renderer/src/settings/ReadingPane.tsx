@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
+import { aheadWords, KEEP_AHEAD } from '../../../shared/keep-ahead'
 import type { LightChoice, LightMode } from '../../../shared/light-mode'
 import type { EnhanceCacheStats } from '../../../shared/types'
+import { useKeepAhead } from '../state/keep-ahead'
 import { hasBackend } from '../state/library'
 import { chooseLight, lightNow } from '../state/light'
 import { Item, SaveError, SwitchItem, useSaving } from './parts'
@@ -26,10 +28,16 @@ export function ReadingPane() {
   const [cache, setCache] = useState<EnhanceCacheStats | null>(null)
   const [pictures, setPictures] = useState<EnhanceCacheStats | null>(null)
   const [light, setLight] = useState<LightMode | null>(null)
+  const [keeps, setKeeps] = useState<boolean | null>(null)
+  const ahead = useKeepAhead()
   const { saving, error, save } = useSaving()
   useEffect(() => {
     if (!hasBackend()) return
-    void save(async () => { setSmooth((await window.mangaShelf.getSettings()).gpuAcceleration) })
+    void save(async () => {
+      const { gpuAcceleration, keepAhead } = await window.mangaShelf.getSettings()
+      setSmooth(gpuAcceleration)
+      setKeeps(keepAhead !== 0)
+    })
     void window.mangaShelf.getEnhanceCacheStats().then(setCache).catch(() => {})
     void window.mangaShelf.getSitePictureStats().then(setPictures).catch(() => {})
     void lightNow().then(setLight).catch(() => {})
@@ -62,6 +70,10 @@ export function ReadingPane() {
       }>
         {(!light || light.choice === 'auto') && <p className="micro" role="status" data-testid="light-now">{!light ? 'Looking at this PC…' : light.on ? 'On for this PC' : 'Off for this PC'}</p>}
       </Item>
+      <SwitchItem title="Next chapters from sites" text={`The next ${KEEP_AHEAD} are fetched while you read, and open without a connection.`} testId="keep-ahead"
+        checked={keeps === true} disabled={keeps === null || saving} onChange={(on) => save(async () => { setKeeps((await window.mangaShelf.setKeepAhead(on)).keepAhead !== 0) })}>
+        {keeps && ahead && <p className="set-path" role="status" data-testid="keep-ahead-state">{aheadWords(ahead, formatBytes)}</p>}
+      </SwitchItem>
       <Item title="Pictures from sites" testId="site-pictures" side={
         <button type="button" className="reader-control" data-testid="clear-site-pictures" disabled={saving || !pictures || pictures.count === 0}
           onClick={() => void save(async () => { setPictures(await window.mangaShelf.clearSitePictures()) })}>Clear</button>

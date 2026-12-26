@@ -11,6 +11,7 @@ import { showNotice } from '../components/Notices'
 import { useNav } from '../state/nav'
 import { useFollow, useSourceList } from '../state/sources'
 import { useNoteWork } from '../state/follow-checks'
+import { useKeepAhead } from '../state/keep-ahead'
 import { libraryChapter, useOpenWebChapter } from '../state/web-library'
 import { useMarking } from '../library/chapter-marks'
 import { markEntries } from '../library/mark-entries'
@@ -94,6 +95,10 @@ export function SourceMangaView({ sourceId, url }: { sourceId: SourceId; url: st
   const saved = useSavedChapters(url)
   const inFolder = useFolderChapters(work)
   const onDisk = useMemo(() => (inFolder.size ? new Set([...saved, ...inFolder]) : saved), [saved, inFolder])
+  const ahead = useKeepAhead()
+  const ready = useMemo(() => new Set(ahead?.ready), [ahead])
+  /** Chapters that open without their site: the saved ones, and the next ones that are here already. */
+  const here = useMemo(() => ascending.filter((chapter) => saved.has(chapter.url) || ready.has(chapter.url)).length, [ascending, saved, ready])
   const { download, downloadOne } = useQueueChapters(work)
   const next = series ? nextUp(series, library.progress[series.id], new Set(library.read[series.id])) : null
   /** Where reading goes on, once it has begun. */
@@ -204,8 +209,8 @@ export function SourceMangaView({ sourceId, url }: { sourceId: SourceId; url: st
           <p className="source-state-title">{SILENT[error!.code]?.title ?? 'The site did not answer'}</p>
           <p className="source-state-text">
             {error!.code !== 'offline' && error!.code !== 'timeout' && error!.code !== 'not-found' && `${error!.message} `}
-            {saved.size > 0
-              ? `${saved.size === 1 ? 'The saved chapter' : `The ${saved.size} saved chapters`} can be read now${SILENT[error!.code]?.others ?? ', the others when it answers again.'}`
+            {here > 0
+              ? `${here === 1 ? 'One chapter' : `${here} chapters`} can be read now${SILENT[error!.code]?.others ?? ', the others when it answers again.'}`
               : SILENT[error!.code]?.chapters ?? 'These are the chapters your library knows. They open when the site answers again.'}
           </p>
           {error!.code === 'no-site' || error!.code === 'moved'
@@ -213,7 +218,7 @@ export function SourceMangaView({ sourceId, url }: { sourceId: SourceId; url: st
             : <button type="button" className="reader-control" onClick={() => setAttempt((value) => value + 1)}>Try again</button>}
         </div>
       )}
-      <SourceMangaChapters ascending={ascending} read={read} current={resume?.chapter.file ?? null} saved={onDisk} onOpen={openChapter} onDownload={downloadOne} onMore={series && openMenu} />
+      <SourceMangaChapters ascending={ascending} read={read} current={resume?.chapter.file ?? null} saved={onDisk} ready={ready} onOpen={openChapter} onDownload={downloadOne} onMore={series && openMenu} />
       {series && menu && marked && <PopMenu label={marked.label} at={menu.at} items={markEntries(series, marked, new Set(library.read[series.id]), mark)} onClose={() => setMenu(null)} />}
     </div>
   )

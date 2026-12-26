@@ -2,7 +2,8 @@
  * The chapter list of a web-source work: a "Chapters" head with the count and an
  * Oldest/Newest toggle, then dense two-column rows like the library's volume
  * page, each with a download control that shows the chapter's queue state, or a
- * word that its site keeps it locked.
+ * word that its site keeps it locked. One of the next chapters that is here
+ * already, though nobody saved it, is called ready.
  */
 import { memo, useMemo, useState } from 'react'
 import type { SourceChapter, SourceDownloadJobState } from '../../../shared/sources'
@@ -21,17 +22,20 @@ interface ChaptersProps {
   read: ReadonlySet<string>
   current: string | null
   saved: ReadonlySet<string>
+  /** Of those that nobody saved: the ones that are here before their reader (shared/keep-ahead.ts). */
+  ready: ReadonlySet<string>
   onOpen(chapter: SourceChapter): void
   onDownload(chapter: SourceChapter): void
   /** A right click on a chapter: what else can be done with it, once the work is in the library. */
   onMore?(chapter: SourceChapter, at: MenuPlace): void
 }
 
-export function SourceMangaChapters({ ascending, read, current, saved, onOpen, onDownload, onMore }: ChaptersProps) {
+export function SourceMangaChapters({ ascending, read, current, saved, ready, onOpen, onDownload, onMore }: ChaptersProps) {
   const [order, setOrderState] = useState<ChapterOrder>(sessionOrder)
   const jobs = useChapterJobs()
   const chapters = useMemo(() => orderChapters(ascending, order), [ascending, order])
   const onDisk = useMemo(() => ascending.filter((chapter) => saved.has(chapter.url)).length, [ascending, saved])
+  const waiting = useMemo(() => ascending.filter((chapter) => ready.has(chapter.url) && !saved.has(chapter.url)).length, [ascending, ready, saved])
   const locked = useMemo(() => ascending.filter((chapter) => chapter.locked).length, [ascending])
   /** The story has more before this one: the site took it over there, or does not show its beginning. */
   const begins = useMemo(() => ascending.reduce((first, { number }) => (number === null ? first : Math.min(first, Math.floor(number))), Infinity), [ascending])
@@ -45,7 +49,7 @@ export function SourceMangaChapters({ ascending, read, current, saved, onOpen, o
       <div className="chapter-head source-chapter-head">
         <div className="source-chapter-heading">
           <h2 id="source-chapters-title">Chapters</h2>
-          <span className="micro">{plural(ascending.length, 'chapter')}{onDisk > 0 && <> &#183; {onDisk} saved</>}{locked > 0 && <> &#183; {locked} locked</>}{begins > 1 && begins < Infinity && <> &#183; starts at chapter {begins}</>}</span>
+          <span className="micro">{plural(ascending.length, 'chapter')}{onDisk > 0 && <> &#183; {onDisk} saved</>}{waiting > 0 && <> &#183; {waiting} ready</>}{locked > 0 && <> &#183; {locked} locked</>}{begins > 1 && begins < Infinity && <> &#183; starts at chapter {begins}</>}</span>
         </div>
         {ascending.length > 1 && (
           <div className="seg source-order" role="group" aria-label="Chapter order">
@@ -77,7 +81,7 @@ export function SourceMangaChapters({ ascending, read, current, saved, onOpen, o
                   isRead={read.has(chapter.url)}
                   isCurrent={current === chapter.url}
                   // A saved chapter whose folder was deleted since is not saved any more, whatever the list of downloads says.
-                  status={saved.has(chapter.url) && !busy ? 'done' : job?.status === 'done' && job.workUrl ? null : job?.status ?? null}
+                  status={saved.has(chapter.url) && !busy ? 'done' : (job?.status === 'done' && job.workUrl ? null : job?.status) ?? (ready.has(chapter.url) ? 'ready' : null)}
                   pagesDone={job?.pagesDone ?? 0}
                   pagesTotal={job?.pagesTotal ?? null}
                   error={job?.error ?? null}
@@ -93,11 +97,13 @@ export function SourceMangaChapters({ ascending, read, current, saved, onOpen, o
   )
 }
 
+type Status = SourceDownloadJobState['status'] | 'ready' | null
+
 interface RowProps {
   chapter: SourceChapter
   isRead: boolean
   isCurrent: boolean
-  status: SourceDownloadJobState['status'] | null
+  status: Status
   pagesDone: number
   pagesTotal: number | null
   error: string | null
@@ -138,14 +144,14 @@ const ChapterRow = memo(function ChapterRow({ chapter, isRead, isCurrent, status
 
 interface ControlProps {
   label: string
-  status: SourceDownloadJobState['status'] | null
+  status: Status
   pagesDone: number
   pagesTotal: number | null
   error: string | null
   onClick(): void
 }
 
-/** The per-chapter download button: idle, queued, downloading (pages), saved, or failed (retry). */
+/** The per-chapter download button: idle, queued, downloading (pages), saved, failed (retry), or here for now. */
 function DownloadControl({ label, status, pagesDone, pagesTotal, error, onClick }: ControlProps) {
   const busy = status === 'queued' || status === 'running'
   const percent = status === 'running' && pagesTotal ? Math.round((pagesDone / pagesTotal) * 100) : 0
@@ -163,6 +169,9 @@ function DownloadControl({ label, status, pagesDone, pagesTotal, error, onClick 
   } else if (status === 'error') {
     text = 'Retry'
     title = `The download failed${error ? `: ${error.replace(/\.$/, '')}` : ''}. Press to try again`
+  } else if (status === 'ready') {
+    text = 'Ready'
+    title = 'Opens without a connection. Press to save it for good'
   } else {
     text = ''
     title = 'Download this chapter'

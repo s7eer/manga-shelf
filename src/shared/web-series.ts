@@ -8,7 +8,7 @@ import type { Chapter, Progress, Series } from './types'
 /**
  * A work read straight from a site, kept in the library like any other series.
  * Its chapters are pages on the web: `chapter.file` is the chapter's URL and
- * `rootPath` is the work's URL. Nothing is stored on disk.
+ * `rootPath` is the work's URL.
  */
 export interface WebOrigin {
   sourceId: SourceId

@@ -34,6 +34,7 @@ import type { SiteCheck, SiteInfo, SiteStep, SiteStepState } from '../shared/sit
 import type { CalendarSnapshot } from '../shared/calendar/api'
 import type { Reminder } from '../shared/calendar/reminders'
 import type { CalendarWork } from '../shared/calendar/work'
+import type { AheadState } from '../shared/keep-ahead'
 import type { KnownSize, PictureSize, SavedChapter, SavedWork, SourceInfo, SourceListing, SourceMangaDetails, SourceChapterPages, SourceDownloadJobState } from '../shared/sources'
 
 const api: MangaShelfApi = {
@@ -297,6 +298,13 @@ const api: MangaShelfApi = {
   },
   getSitePictureStats: () => ipcRenderer.invoke('sources:picture-stats') as Promise<EnhanceCacheStats>,
   clearSitePictures: () => ipcRenderer.invoke('sources:clear-pictures') as Promise<EnhanceCacheStats>,
+  getKeepAhead: () => ipcRenderer.invoke('keep-ahead:state') as Promise<AheadState>,
+  setKeepAhead: (on) => ipcRenderer.invoke('keep-ahead:choose', on) as Promise<AppSettings>,
+  onKeepAhead: (listener) => {
+    const handler = (_event: unknown, state: AheadState) => listener(state)
+    ipcRenderer.on('keep-ahead:changed', handler)
+    return () => ipcRenderer.removeListener('keep-ahead:changed', handler)
+  },
   downloadSourceChapters: (requests) => ipcRenderer.invoke('source:download-chapters', requests) as Promise<number>,
   retrySourceDownloads: (ids) => ipcRenderer.invoke('source:download-retry', ids) as Promise<number>,
   savedWork: (workUrl) => ipcRenderer.invoke('source:saved-work', workUrl) as Promise<SavedWork | null>,

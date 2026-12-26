@@ -36,6 +36,8 @@ import { SiteNetwork } from './site-network'
 import { SourceDownloadManager } from './source-downloads'
 import { registerLightMode } from './light-mode'
 import { registerWebPictures } from './web-pictures-ipc'
+import type { KeepAhead } from './keep-ahead'
+import { registerKeepAhead } from './keep-ahead-ipc'
 import { RANK } from './web-pictures'
 import { SavedChapters } from './saved-chapters'
 import { SiteTexts } from './novel/site-texts'
@@ -153,6 +155,8 @@ let sourceDownloads: SourceDownloadManager
 /** Chapters downloaded from works on sites: which are on disk, and to which work they belong. */
 let savedChapters: SavedChapters
 let siteTexts: SiteTexts
+/** The next chapters of what is being read on sites are here before anybody asks for them. */
+let keepAhead: KeepAhead | undefined
 let calendar: CalendarService | undefined
 /** A downloaded chapter of a work on a site that was upscaled is read from its better pages. */
 const notedUpscales = new Set<string>()
@@ -971,6 +975,7 @@ function registerIpc({ updates, openRelease }: UpdateRuntime): void {
       const missingSeries = await missingSeriesFor(loaded.library)
       trackRoots(loaded.library)
       sourceService.noteWorks(loaded.library)
+      keepAhead?.follow(loaded.library)
       sourceDownloads.adopt(loaded.library.series.flatMap((series) => (series.web ? [{ url: series.web.url, chapters: series.chapters.map((chapter) => chapter.file) }] : [])))
       return {
         library: loaded.library,
@@ -992,6 +997,7 @@ function registerIpc({ updates, openRelease }: UpdateRuntime): void {
       const library = prepareLibraryForSave(raw)
       trackRoots(library)
       sourceService.noteWorks(library)
+      keepAhead?.follow(library)
       await store.save(library, { allowEmpty: allowEmpty === true })
       // A successful normal save supersedes a payload kept for a failed
       // quit-time Retry, so the next close must not show a stale dialog.
@@ -1741,9 +1747,18 @@ if (!hasInstanceLock) {
       siteTexts = new SiteTexts(join(userData, 'novel-texts'))
       sourceService = new SourceService({ connectors: createSourceConnectors({ ...siteOptions, lists: siteTexts }), saved: savedChapters, texts: siteTexts, fetchArt: siteNetwork.fetch })
       const tell = (channel: string) => (news: unknown): void => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, news) }
-      registerWebPictures(ipcMain, {
+      const sitePictures = registerWebPictures(ipcMain, {
         userData, service: sourceService, backoffMs: siteOptions.backoffMs,
-        tellSize: tell('sources:picture-size'), tellPages: tell('sources:pages-changed')
+        tellSize: tell('sources:picture-size'), tellPages: tell('sources:pages-changed'), cleared: () => keepAhead?.forget()
+      })
+      // The next chapters of what is being read. MANGA_SHELF_METERED stands in for Windows in development builds.
+      keepAhead = registerKeepAhead(ipcMain, {
+        ...sitePictures, service: sourceService, saved: savedChapters, texts: siteTexts,
+        settings: () => settings.get(), choose: (count) => settings.setKeepAhead(count), online: () => net.isOnline(), tell: tell('keep-ahead:changed'),
+        metered: () => (app.isPackaged || !process.env.MANGA_SHELF_METERED ? undefined : process.env.MANGA_SHELF_METERED === '1')
+      }, {
+        directory: userData, quietMs: envNumber('MANGA_SHELF_AHEAD_QUIET_MS', 5000), firstMs: envNumber('MANGA_SHELF_AHEAD_FIRST_MS', 20_000),
+        gapMs: Math.min(250, siteOptions.minIntervalMs), restMs: Math.max(250, siteOptions.backoffMs * 10)
       })
       siteManager = new SiteManager({
         file: join(userData, 'sites.json'),
@@ -1933,6 +1948,7 @@ if (!hasInstanceLock) {
     calendar?.quit()
     upscaleJobs?.quit()
     sourceDownloads?.quit()
+    keepAhead?.quit()
     upscaler?.cancelAll()
     rejectPendingPdfPages('The app is closing.')
   })

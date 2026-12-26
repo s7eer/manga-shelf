@@ -5,6 +5,7 @@
  * Shared types only, no network code. All requests happen in the main process;
  * the renderer sees these shapes through `window.mangaShelf` (SourceApi).
  */
+import type { AheadState } from './keep-ahead'
 import type { WorkKind } from './kinds'
 import type { LookupResult } from './online'
 import type { AppSettings, EnhanceCacheStats } from './types'
@@ -239,6 +240,11 @@ export interface SourceApi {
   /** Pictures of sites kept on this computer. */
   getSitePictureStats(): Promise<EnhanceCacheStats>
   clearSitePictures(): Promise<EnhanceCacheStats>
+  /** The next chapters of what is being read, as far as they are here already (see keep-ahead.ts). */
+  getKeepAhead(): Promise<AheadState>
+  /** Have them ready, or not. */
+  setKeepAhead(on: boolean): Promise<AppSettings>
+  onKeepAhead(listener: (state: AheadState) => void): () => void
   /** Queue chapters of one work in one go; answers how many were added. One that waits or runs already is not added twice. */
   downloadSourceChapters(requests: SourceDownloadRequest[]): Promise<number>
   /** Try failed downloads again; pages that arrived are kept. Answers how many wait now. */

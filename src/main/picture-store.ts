@@ -17,6 +17,8 @@ export interface PictureStoreOptions {
   capBytes?: number
   /** Free bytes on the drive; null when it cannot be told. */
   freeBytes?: () => Promise<number | null>
+  /** Somebody will say which pictures are held (`hold`): after a start none leaves before that. */
+  holds?: boolean
   now?: () => number
 }
 
@@ -30,6 +32,8 @@ const TOUCH_MS = 60 * 60_000
 const FILE = /^[a-f0-9]{40}$/
 /** What a stopped write leaves behind. */
 const PART = /^[a-f0-9]{40}\.\d+\.part$/
+/** Windows writes what is in a file some seconds after its name and size. A power cut in between leaves zeros, so the last ones are looked into after a start. */
+const LATE_MS = 30_000
 
 const fileOf = (name: string): string => createHash('sha1').update(name).digest('hex')
 
@@ -44,27 +48,34 @@ export class PictureStore {
   private room: number
   private written = 0
   private counted: Promise<void> | null = null
+  /** Files that leave last, the most important first; null while that is not known yet. */
+  private held: Set<string> | null
 
   constructor(options: PictureStoreOptions) {
     this.directory = options.directory
     this.cap = options.capBytes ?? DEFAULT_PICTURE_BYTES
     this.room = this.cap
     this.now = options.now ?? Date.now
+    this.held = options.holds ? null : new Set()
     this.freeBytes = options.freeBytes ?? (() => fsp.statfs(this.directory).then((drive) => drive.bavail * drive.bsize, () => null))
   }
 
-  /** The picture kept under this name, or null. A damaged file is taken away and counts as missing. */
+  /** The picture kept under this name, or null. */
   async read(name: string): Promise<StoredPicture | null> {
     const file = fileOf(name)
+    const picture = await this.load(file)
+    if (picture) this.touch(file)
+    return picture
+  }
+
+  /** A damaged file is taken away and counts as missing. */
+  private async load(file: string): Promise<StoredPicture | null> {
     const bytes = await fsp.readFile(join(this.directory, file)).catch(() => null)
     if (!bytes) return null
     const kind = pictureKind(bytes)
-    if (!kind || !isWholePicture(bytes, kind)) {
-      await this.remove(file)
-      return null
-    }
-    this.touch(file)
-    return { bytes, contentType: PICTURE_TYPES[kind] }
+    if (kind && isWholePicture(bytes, kind)) return { bytes, contentType: PICTURE_TYPES[kind] }
+    await this.remove(file)
+    return null
   }
 
   /** The first bytes of a kept picture, enough to know its size; null when it is not here. */
@@ -79,6 +90,21 @@ export class PictureStore {
     } finally {
       await file.close().catch(() => {})
     }
+  }
+
+  /** How many bytes each of these takes; null for one that is not here. */
+  async sizes(names: string[]): Promise<(number | null)[]> {
+    await this.count()
+    return names.map((name) => this.files.get(fileOf(name))?.size ?? null)
+  }
+
+  /** From now on these leave after all others, and the last of them first: pages of chapters that somebody is about to read (keep-ahead.ts). */
+  async hold(names: string[]): Promise<void> {
+    this.held = new Set(names.map(fileOf))
+    // Before the first picture is written nobody has counted, and nothing can be too much.
+    if (!this.counted) return
+    await this.counted
+    await this.trim()
   }
 
   /** Keep a whole picture. A drive that is full or locked only means that it is fetched again next time. */
@@ -126,9 +152,12 @@ export class PictureStore {
         if (stat?.isFile() && stat.size > 0) found.push({ file, size: stat.size, at: stat.mtimeMs })
         else if (stat?.isFile() || PART.test(file)) await fsp.rm(join(this.directory, file), { force: true }).catch(() => {})
       }
-      for (const { file, size, at } of found.sort((a, b) => a.at - b.at)) {
+      found.sort((a, b) => a.at - b.at)
+      const late = (found[found.length - 1]?.at ?? 0) - LATE_MS
+      for (const { file, size, at } of found) {
         this.files.set(file, { size, at })
         this.total += size
+        if (at >= late) await this.load(file)
       }
     })()
     return this.counted
@@ -142,9 +171,12 @@ export class PictureStore {
   }
 
   private async trim(): Promise<void> {
-    for (const file of [...this.files.keys()]) {
+    const { held } = this
+    if (!held || this.total <= this.room) return
+    const others = [...this.files.keys()].filter((file) => !held.has(file))
+    for (const file of [...others, ...[...held].reverse()]) {
       if (this.total <= this.room) return
-      await this.remove(file)
+      if (this.files.has(file)) await this.remove(file)
     }
   }
 

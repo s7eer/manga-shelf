@@ -1,5 +1,6 @@
 /** The line for pictures of sites: who comes first, what happens when a site is silent or stops half way, what is shared. */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { LookupError } from '../src/main/lookup'
 import type { StoredPicture } from '../src/main/picture-store'
 import { RANK, WebPictures, type WebPicturesOptions } from '../src/main/web-pictures'
 import { jpeg } from './picture-bytes'
@@ -601,6 +602,307 @@ describe('a picture that stops half way', () => {
     await site.asked[1].gives(jpeg(801, 1200, 50_000))
     expect(page.seen.failed).toBe(true)
     expect(kept.size).toBe(0)
+  })
+})
+
+describe('a picture that stops half way at a site whose mark for a file is no proper one', () => {
+  const picture = jpeg(800, 1200, 50_000)
+  const mark = { etag: 'unverified:5db9_d20261001', 'accept-ranges': 'bytes' }
+  /** It breaks off after 20,000 bytes and is asked for again. */
+  const broken = async (headers: Record<string, string>) => {
+    const page = watch(await make().response(at('1.jpg')))
+    await settle()
+    site.last('1.jpg').answer({ 'content-length': '50000', ...headers })
+    await settle()
+    site.last('1.jpg').send(picture.subarray(0, 20_000))
+    await settle()
+    site.last('1.jpg').breaks()
+    await pass(2000)
+    expect(site.asked).toHaveLength(2)
+    return page
+  }
+  it('goes on from there when the rest is of the same file', async () => {
+    const page = await broken(mark)
+    expect(site.asked[1].headers).toEqual({ Range: 'bytes=20000-' })
+    site.asked[1].answer({ 'content-range': 'bytes 20000-49999/50000', 'content-length': '30000', ...mark }, 206)
+    await settle()
+    site.asked[1].send(picture.subarray(20_000)).end()
+    await settle()
+    expect(Uint8Array.from(page.seen.bytes)).toEqual(picture)
+  })
+  it.each([
+    ['of another file', { 'content-range': 'bytes 20000-49999/50000', etag: 'unverified:other' }],
+    ['of a file of another length', { ...mark, 'content-range': 'bytes 20000-59999/60000' }],
+    ['of a file nobody knows', { 'content-range': 'bytes 20000-49999/50000' }]
+  ])('begins again when the rest is %s', async (_name, headers) => {
+    const page = await broken(mark)
+    site.asked[1].answer({ 'content-length': '30000', ...headers }, 206)
+    await pass(4000)
+    expect(site.asked[1].stopped).toBe(true)
+    expect(site.asked[2].headers).toEqual({})
+    await site.asked[2].gives(picture, mark)
+    expect(Uint8Array.from(page.seen.bytes)).toEqual(picture)
+  })
+  it('is read from the start when the site never said that it can send parts', async () => {
+    await broken({ etag: mark.etag })
+    expect(site.asked[1].headers).toEqual({})
+  })
+})
+
+describe('a picture that is kept ahead of its reader', () => {
+  const picture = jpeg(800, 1200, 400_000)
+  const never = new AbortController().signal
+  /** Asks for one, and says whether it came. */
+  const ahead = (pictures: WebPictures, path: string, signal = never) => {
+    const seen = { done: false, error: null as unknown }
+    void pictures.ahead(at(path), signal).then(() => { seen.done = true }, (error: unknown) => { seen.error = error })
+    return seen
+  }
+  /** On its way, with 100,000 bytes here. */
+  const arriving = async (path: string, headers: Record<string, string> = { etag: '"abc"' }): Promise<void> => {
+    await settle()
+    site.last(path).answer({ 'content-length': '400000', ...headers })
+    await settle()
+    site.last(path).send(picture.subarray(0, 100_000))
+    await settle()
+  }
+  const rest = async (path: string): Promise<void> => {
+    site.last(path).answer({ 'content-range': 'bytes 100000-399999/400000', 'content-length': '300000', etag: '"abc"' }, 206)
+    await settle()
+    site.last(path).send(picture.subarray(100_000)).end()
+    await settle()
+  }
+
+  it('is done once it is on the disk, and asks nobody when it is there', async () => {
+    let written = (): void => {}
+    const pictures = make({ store: { read: async (name) => kept.get(name) ?? null, head: async (name) => kept.get(name)?.bytes ?? null, write: (name, bytes) => new Promise((resolve) => { written = () => { kept.set(name, { bytes, contentType: 'image/jpeg' }); resolve() } }) } })
+    const seen = ahead(pictures, '1.jpg')
+    await settle()
+    await site.last('1.jpg').gives(picture)
+    expect(seen.done).toBe(false)
+    written()
+    await settle()
+    expect(seen.done).toBe(true)
+    const again = ahead(pictures, '1.jpg')
+    await settle()
+    expect(again.done).toBe(true)
+    expect(site.asked).toHaveLength(1)
+  })
+
+  it('waits for everything else, on every site', async () => {
+    const pictures = make()
+    watch(await pictures.response('https://b.test/cover.jpg'))
+    const file = pictures.bytes('https://c.test/file.jpg', RANK.download)
+    ahead(pictures, '1.jpg')
+    await pass(2000)
+    expect(site.asked).toHaveLength(2)
+    await site.last('cover.jpg').gives(jpeg(10, 10, 100))
+    expect(site.asked).toHaveLength(2)
+    await site.last('file.jpg').gives(jpeg(10, 10, 100))
+    await file
+    await pass(1000)
+    expect(site.paths[2]).toBe('1.jpg')
+  })
+
+  it('steps back at once for a page on screen, also at another site, and goes on from where it was', async () => {
+    const pictures = make()
+    const seen = ahead(pictures, '1.jpg')
+    await arriving('1.jpg')
+    pictures.want(['https://b.test/page.jpg'], [])
+    await settle()
+    expect(site.asked.map(({ stopped }) => stopped)).toEqual([true, false])
+    await pass(5000)
+    expect(site.asked.filter(({ url }) => url === at('1.jpg'))).toHaveLength(1)
+    await site.last('page.jpg').gives(jpeg(10, 10, 100))
+    await pass(1000)
+    expect(site.last('1.jpg').headers).toEqual({ Range: 'bytes=100000-', 'If-Range': '"abc"' })
+    await rest('1.jpg')
+    expect(seen).toEqual({ done: true, error: null })
+    expect(kept.get(at('1.jpg'))?.bytes).toEqual(picture)
+  })
+
+  it('is let in when nearly all of it is here', async () => {
+    const pictures = make()
+    const seen = ahead(pictures, '1.jpg')
+    await settle()
+    site.last('1.jpg').answer({ 'content-length': '400000' })
+    await settle()
+    site.last('1.jpg').send(picture.subarray(0, 300_000))
+    await settle()
+    pictures.want([at('2.jpg')], [])
+    await settle()
+    expect(site.last('1.jpg').stopped).toBe(false)
+    site.last('1.jpg').send(picture.subarray(300_000)).end()
+    await settle()
+    expect(seen.done).toBe(true)
+  })
+
+  it('steps back for a page of a site that somebody waits for, and goes on once it is there', async () => {
+    let waiting = false
+    const pictures = make({ busy: () => waiting })
+    const seen = ahead(pictures, '1.jpg')
+    await arriving('1.jpg')
+    waiting = true
+    pictures.makeWay()
+    expect(site.last('1.jpg').stopped).toBe(true)
+    await pass(3000)
+    expect(site.asked).toHaveLength(1)
+    waiting = false
+    await pass(500)
+    expect(site.asked).toHaveLength(2)
+    await rest('1.jpg')
+    expect(seen.done).toBe(true)
+  })
+
+  it('does not begin in the moment between two chapters of a download', async () => {
+    let waiting = false
+    const pictures = make({ busy: () => waiting })
+    const file = pictures.bytes(at('file.jpg'), RANK.download)
+    ahead(pictures, '1.jpg')
+    await settle()
+    await site.last('file.jpg').gives(jpeg(10, 10, 100))
+    await file
+    // The page of the next chapter is asked for a few milliseconds later.
+    await pass(20)
+    waiting = true
+    pictures.makeWay()
+    await pass(1000)
+    expect(site.paths).toEqual(['file.jpg'])
+    waiting = false
+    await pass(1000)
+    expect(site.paths).toEqual(['file.jpg', '1.jpg'])
+  })
+
+  it('has its full time again after it stood back for long', async () => {
+    // The clock of the test begins at nought, which would count as "not begun".
+    await pass(1000)
+    const pictures = make()
+    const seen = ahead(pictures, '1.jpg')
+    /** A thousand bytes every two seconds. */
+    const trickle = async (path: string, from: number, minutes: number): Promise<number> => {
+      const asked = site.last(path)
+      let sent = from
+      for (let turn = 0; turn < minutes * 30; turn++) { asked.send(picture.subarray(sent, sent += 1000)); await pass(2000) }
+      return sent
+    }
+    // Four minutes of its own, then three for a download: together more than one picture may take.
+    await settle()
+    site.last('1.jpg').answer({ 'content-length': '400000', etag: '"abc"' })
+    await settle()
+    const here = await trickle('1.jpg', 0, 4)
+    const file = pictures.bytes(at('file.jpg'), RANK.download)
+    await settle()
+    expect(site.last('1.jpg').stopped).toBe(true)
+    site.last('file.jpg').answer({ 'content-length': '400000' })
+    await settle()
+    site.last('file.jpg').send(picture.subarray(await trickle('file.jpg', 0, 3))).end()
+    await file
+    await pass(1000)
+    expect(site.last('1.jpg').headers.Range).toBe(`bytes=${here}-`)
+    expect(site.last('1.jpg').stopped).toBe(false)
+    site.last('1.jpg').answer({ 'content-range': `bytes ${here}-399999/400000`, etag: '"abc"' }, 206)
+    await settle()
+    site.last('1.jpg').send(picture.subarray(here)).end()
+    await settle()
+    expect(seen).toEqual({ done: true, error: null })
+  })
+
+  it('goes on as an ordinary page when its reader comes to it', async () => {
+    const pictures = make()
+    ahead(pictures, '1.jpg')
+    await arriving('1.jpg')
+    pictures.want([at('1.jpg')], [at('2.jpg')])
+    const page = watch(await pictures.response(at('1.jpg')))
+    await settle()
+    expect(site.asked.map(({ stopped }) => stopped)).toEqual([false])
+    expect(page.seen.size).toBe(100_000)
+  })
+
+  it('is one of the last again when its reader went somewhere else', async () => {
+    const pictures = make()
+    ahead(pictures, '1.jpg')
+    await arriving('1.jpg')
+    // Seen in the list, or in a window, and left.
+    pictures.want([at('1.jpg')], [])
+    const page = watch(await pictures.response(at('1.jpg')))
+    await settle()
+    pictures.want([at('9.jpg')], [])
+    await page.leave()
+    await settle()
+    await pass(500)
+    expect(site.asked.map(({ url, stopped }) => [url.slice(-5), stopped])).toEqual([['1.jpg', true], ['9.jpg', false]])
+    await site.last('9.jpg').gives(jpeg(10, 10, 100))
+    await pass(1000)
+    expect(site.last('1.jpg').headers.Range).toBe('bytes=100000-')
+  })
+
+  it.each([429, 503, 500])('is not asked for again and again when its site answers %s', async (status) => {
+    const pictures = make()
+    const seen = ahead(pictures, '1.jpg')
+    await settle()
+    site.last('1.jpg').answer({}, status)
+    await pass(30_000)
+    expect(site.asked).toHaveLength(1)
+    expect(seen.error).toBeInstanceOf(LookupError)
+  })
+
+  it('goes on by itself when the line breaks for a moment', async () => {
+    const pictures = make()
+    const seen = ahead(pictures, '1.jpg')
+    await arriving('1.jpg')
+    site.last('1.jpg').breaks()
+    await pass(2000)
+    expect(site.last('1.jpg').headers.Range).toBe('bytes=100000-')
+    await rest('1.jpg')
+    expect(seen).toEqual({ done: true, error: null })
+  })
+
+  it('is let go of when it is not wanted any more', async () => {
+    const pictures = make()
+    const control = new AbortController()
+    const seen = ahead(pictures, '1.jpg', control.signal)
+    await arriving('1.jpg')
+    control.abort()
+    await settle()
+    expect(site.last('1.jpg').stopped).toBe(true)
+    expect(seen.error).toMatchObject({ code: 'cancelled' })
+    // And when it had not even begun.
+    const late = ahead(pictures, '2.jpg', control.signal)
+    await settle()
+    expect(late.error).toMatchObject({ code: 'cancelled' })
+    expect(site.asked).toHaveLength(1)
+  })
+
+  it('stays for whoever else wants it when it is let go of', async () => {
+    const pictures = make()
+    const control = new AbortController()
+    ahead(pictures, '1.jpg', control.signal)
+    await arriving('1.jpg')
+    const whole = pictures.bytes(at('1.jpg'))
+    await settle()
+    control.abort()
+    await settle()
+    expect(site.last('1.jpg').stopped).toBe(false)
+    site.last('1.jpg').send(picture.subarray(100_000)).end()
+    expect((await whole).bytes).toEqual(picture)
+  })
+
+  it('does not press a silent site: it is asked a second time after ten seconds, not after three', async () => {
+    const pictures = make()
+    ahead(pictures, '1.jpg')
+    await pass(9500)
+    expect(site.asked).toHaveLength(1)
+    await pass(1000)
+    expect(site.asked).toHaveLength(2)
+  })
+
+  it('says what went wrong', async () => {
+    const pictures = make()
+    const gone = ahead(pictures, 'gone.jpg')
+    await settle()
+    site.last('gone.jpg').answer({}, 404)
+    await settle()
+    expect(gone.error).toMatchObject({ code: 'not-found' })
   })
 })
 

@@ -53,6 +53,25 @@ test('a choice for a downloaded work is remembered under its whole name, in any 
   }
 })
 
+test('how many chapters are kept ahead: the usual number until somebody chooses, and nothing odd is believed', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'manga-settings-'))
+  try {
+    const store = new SettingsStore(directory)
+    store.load()
+    expect(store.get()).not.toHaveProperty('keepAhead')
+    store.setKeepAhead(0)
+    expect(new SettingsStore(directory).load().keepAhead).toBe(0)
+    store.setKeepAhead(undefined)
+    expect(new SettingsStore(directory).load()).not.toHaveProperty('keepAhead')
+    for (const odd of [-1, 2.5, '3', 1000]) {
+      writeFileSync(store.file, JSON.stringify({ keepAhead: odd }))
+      expect(new SettingsStore(directory).load()).not.toHaveProperty('keepAhead')
+    }
+  } finally {
+    rmSync(directory, { recursive: true, force: true })
+  }
+})
+
 test('a damaged settings file falls back to its backup', () => {
   const directory = mkdtempSync(join(tmpdir(), 'manga-settings-'))
   try {
