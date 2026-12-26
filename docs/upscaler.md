@@ -14,7 +14,7 @@ The reader picks a screen in Settings (the one in use, Full HD, 2K or 4K), not a
 is already sharp enough is copied into the edition as it is. A chapter with nothing to upscale says so and makes
 no edition. The strong-lines model (`realesrgan-x4plus-anime`) only knows 4x.
 
-Trials on 2026-12-23 with a page 728 x 1087: from the original to 2x the difference is plain; from 2x to 4x it
+On a page of 728 x 1087, from the original to 2x the difference is plain; from 2x to 4x it
 cannot be seen with the page filling the screen, not even on 4K, while the file grows three times. So nothing
 above 4x is offered, and "Enhance while reading" stays at 2x.
 
@@ -51,9 +51,7 @@ onUpscaleJobs(listener), onUpscaleProgress(listener)    // both return a functio
 ```
 
 The window names a chapter, never a folder: where pages are read from and written to is worked out in the main
-process. (Until 1.9.3 there was also `startUpscale(job)` with an output folder of the caller's choice. Nothing in
-the window used it, and it could write pictures anywhere, so it is gone. `UpscalerEngine.start(job)` below is
-only called inside the main process.)
+process. `UpscalerEngine.start(job)` below is only called inside the main process.
 
 ## Job rules
 

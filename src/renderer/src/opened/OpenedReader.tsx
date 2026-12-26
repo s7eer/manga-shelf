@@ -31,8 +31,8 @@ export function OpenedReader({ children }: { children: ReactNode }) {
       learnKind: (seriesId, kind) => (seriesId === id ? changeSeries(null, (series) => { const workKind = betterKind(series.workKind, kind); return workKind === series.workKind ? series : { ...series, workKind } }) : learnKind(seriesId, kind)),
       setChapterMeta: (seriesId, key, variant, meta) => {
         if (seriesId !== id) { setChapterMeta(seriesId, key, variant, meta); return }
-        // Only counted: that is no reading, so nothing has to be remembered for it. Pairs that somebody shifted are.
-        change(id, meta.pairedFrom ? key : undefined, (now) => {
+        // Only counted: that is no reading, so nothing has to be remembered for it. Pairs that somebody shifted are, and turned pages.
+        change(id, meta.pairedFrom || meta.turned !== undefined ? key : undefined, (now) => {
           const chapters = now.series.chapters.map((chapter) => {
             if (chapter.key !== key) return chapter
             if (!variant) return withFacts(chapter, meta)

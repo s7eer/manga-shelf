@@ -1,6 +1,7 @@
 import { useEffect, useState, useSyncExternalStore, type RefObject } from 'react'
 import type { Chapter, Series } from '../../../shared/types'
 import type { Volume } from '../../../shared/volumes'
+import { readTurned, turnAt } from '../../../shared/turned-pages'
 import { documentPool, openDocument, type OpenedDocument } from './documents'
 import { unfinishedFile } from './pictures'
 import { chapterSourceUrl, fetchPageList, isImageSource, renderImagePage } from './sources'
@@ -84,9 +85,11 @@ function hash(text: string): string {
   return (h >>> 0).toString(36)
 }
 
-/** Cached file name for a chapter's page-1 render. */
+const turnOf = ({ turned, pageCount }: Chapter) => turnAt(readTurned(turned, pageCount), 1)
+
+/** Cached file name for a chapter's page-1 render. Turned, it is another picture. */
 export const thumbName = (seriesId: string, chapter: Chapter): string =>
-  `${seriesId}_${chapter.key.replace(/[^A-Za-z0-9.-]/g, '_')}_${hash(chapter.file)}.webp`
+  `${seriesId}_${chapter.key.replace(/[^A-Za-z0-9.-]/g, '_')}_${hash(chapter.file)}${turnOf(chapter) ? `_${turnOf(chapter)}` : ''}.webp`
 
 export const thumbUrl = (name: string): string => `manga://thumb/${name}${again.has(name) ? '?again' : ''}`
 
@@ -141,7 +144,7 @@ export function ensureThumbnail(series: Series, chapter: Chapter): Promise<strin
       // Archives and image folders: page 1 decoded straight to the thumbnail width. A packed archive is not unpacked for it.
       const { pages } = await fetchPageList(url, true)
       onPageCount?.(series.id, chapter.key, pages.length)
-      const canvas = await renderImagePage(url, 1, { width: THUMB_WIDTH }, { maxEdge: 4096, placeholderOnError: false, pages })
+      const canvas = await renderImagePage(url, 1, { width: THUMB_WIDTH }, { maxEdge: 4096, placeholderOnError: false, pages, turn: turnOf(chapter) })
       if (isSettled(name, canvas, () => { void ensureThumbnail(series, chapter) })) return save(canvas)
       canvas.width = 0
       return null
@@ -150,8 +153,9 @@ export function ensureThumbnail(series: Series, chapter: Chapter): Promise<strin
       onPageCount?.(series.id, chapter.key, doc.numPages)
       const page = await doc.getPage(1)
       try {
-        const base = page.getViewport({ scale: 1 })
-        const viewport = page.getViewport({ scale: THUMB_WIDTH / base.width })
+        const rotation = page.rotate + turnOf(chapter) * 90
+        const base = page.getViewport({ scale: 1, rotation })
+        const viewport = page.getViewport({ scale: THUMB_WIDTH / base.width, rotation })
         const canvas = document.createElement('canvas')
         canvas.width = Math.round(viewport.width)
         canvas.height = Math.round(viewport.height)

@@ -1,8 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { asTurn, type Turn } from '../../../shared/turned-pages'
 import { rowsOf } from '../pdf/dots'
 import { unfinishedFile, whenChanged } from '../pdf/pictures'
 import { AbortedRender, pageRenderer, type PagePiece } from '../pdf/renderer'
 import { RenderingCancelledException } from 'pdfjs-dist'
+import { usePageTurn } from '../state/page-turns'
 import { inDots } from './layout'
 
 interface Props {
@@ -23,6 +25,14 @@ interface Props {
 
 export const pixelWidth = (cssWidth: number): number => cssWidth * (window.devicePixelRatio || 1)
 
+/** A page that was turned a moment ago is turned as it lies there, until it is drawn anew (styles/turned.css). */
+function turnShown(host: HTMLElement, turn: Turn) {
+  const shown = host.firstChild
+  const by = shown instanceof HTMLCanvasElement ? asTurn(turn - Number(shown.dataset.drawnTurned ?? 0)) : 0
+  if (by) host.dataset.turn = String(by)
+  else delete host.dataset.turn
+}
+
 /** Put `next` in the host (or empty it) and free whatever was there if nothing else uses it. */
 function show(host: HTMLElement, next: HTMLCanvasElement | null) {
   const previous = host.firstChild
@@ -39,9 +49,10 @@ function show(host: HTMLElement, next: HTMLCanvasElement | null) {
 export function PageCanvas({ url, page, width, height, priority = 0, piece, retryToken = 0, onError, onMended }: Props) {
   const { index, of } = piece ?? { index: 0, of: 1 }
   const host = useRef<HTMLSpanElement>(null)
+  const turn = usePageTurn(url, page)
   /** In dots, so another screen with another scale is another size as well. */
   const { width: wide, height: high } = inDots({ width, height })
-  const [settled, setSettled] = useState({ wide, high })
+  const [settled, setSettled] = useState({ wide, high, turn })
   // Keep the callback out of the render effect's dependencies: a parent that
   // sets an error state must not queue the same failing render again forever.
   const told = useRef({ onError, onMended })
@@ -51,12 +62,13 @@ export function PageCanvas({ url, page, width, height, priority = 0, piece, retr
 
   // Debounce size changes (zooming, resizing) when something is already on screen.
   useEffect(() => {
-    if (wide === settled.wide && high === settled.high) return
+    if (wide === settled.wide && high === settled.high && turn === settled.turn) return
     const hasPlaceholder = !!host.current?.firstChild
-    if (!hasPlaceholder) { setSettled({ wide, high }); return }
-    const id = window.setTimeout(() => setSettled({ wide, high }), 140)
+    if (!hasPlaceholder || turn !== settled.turn) { setSettled({ wide, high, turn }); return }
+    const id = window.setTimeout(() => setSettled({ wide, high, turn }), 140)
     return () => window.clearTimeout(id)
-  }, [wide, high, settled])
+  }, [wide, high, turn, settled])
+  useLayoutEffect(() => { if (host.current) turnShown(host.current, turn) }, [turn])
 
   // Layout effect: a page that is already rendered (the reader renders the next spread before
   // turning) goes on screen before the first paint, so a new spread never shows an empty frame.
@@ -68,7 +80,7 @@ export function PageCanvas({ url, page, width, height, priority = 0, piece, retr
     const part = of > 1 ? { index, of } : undefined
     const ready = pageRenderer.peek(url, page, target, part)
     const placeholder = ready ?? pageRenderer.peekAny(url, page, part)
-    if (placeholder) show(element, placeholder)
+    if (placeholder) { show(element, placeholder); turnShown(element, settled.turn) }
     else if (element.firstChild && !(element.firstChild as HTMLCanvasElement).width) show(element, null)
     // One whose file could not be read is asked for once more: the renderer looks whether that has changed.
     if (ready && !unfinishedFile(ready)) return
@@ -79,6 +91,7 @@ export function PageCanvas({ url, page, width, height, priority = 0, piece, retr
         if (cancelled) return
         const before = element.firstChild
         show(element, canvas)
+        turnShown(element, settled.turn)
         const file = unfinishedFile(canvas)
         if (file) stopWatching = whenChanged(file, () => setLook((value) => value + 1))
         else if (before instanceof HTMLCanvasElement && unfinishedFile(before)) told.current.onMended?.()

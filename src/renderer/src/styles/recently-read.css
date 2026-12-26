@@ -1,4 +1,4 @@
-/* Feature additions loaded after app.css: the row of followed works. The base rules are in prototype.css. */
+/* The row of what was read last. It comes after app.css. */
 
 .recent { margin-block: var(--s5) 0; }
 .recent-title { margin-block: 0 var(--s2); }

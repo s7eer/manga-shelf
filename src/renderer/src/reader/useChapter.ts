@@ -3,12 +3,13 @@ import type { Chapter, Series } from '../../../shared/types'
 import { pairFacts, stillHolds } from '../../../shared/page-facts'
 import { isWide } from '../../../shared/spreads'
 import { canGrow, chapterSourceUrl, friendlyMessage, hasOtherPages, imagePages, invalidateSource, isImageSource, openSource } from '../pdf/sources'
-import { getPageSize } from '../pdf/renderer'
+import { getFileSize } from '../pdf/renderer'
 import type { ChapterMeta } from '../state/library'
 
 export interface ChapterInfo {
   url: string
   pageCount: number
+  /** As the file has them, whatever is turned (shared/turned-pages.ts). */
   wide: Set<number>
   /** False while page sizes after the first visible pages are still loading. */
   complete: boolean
@@ -126,14 +127,14 @@ export function useChapterInfo(
       const isTold = (): boolean => performance.now() - from > DOUBLE_PAGE_MS || [...wide].some((page) => page >= firstPage)
       let known = 0
       while (known < target || (known < pageCount && !isTold())) {
-        const size = await getPageSize(source.url, ++known)
+        const size = await getFileSize(source.url, ++known)
         if (cancelled) return
         if (isWide(size.width, size.height)) wide.add(known)
       }
       setInfo({ url: source.url, pageCount, wide: new Set(wide), complete: known >= pageCount, opened: true })
       try {
         for (let page = known + 1; page <= pageCount; page++) {
-          const size = await getPageSize(source.url, page)
+          const size = await getFileSize(source.url, page)
           if (cancelled) return
           if (isWide(size.width, size.height)) wide.add(page)
         }

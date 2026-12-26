@@ -98,7 +98,7 @@ export function placeDownloads(series: Pick<Series, 'title' | 'rootPath' | 'chap
     for (const variant of more) if (variant.absolutePath) known.add(pathKey(variant.absolutePath))
     const there = twinOf(item)
     if (there && gone.has(pathKey(variantSourcePath(series.rootPath, there.file, there.absolutePath)))) {
-      const { pageCount: _pages, widePages: _wide, sides: _sides, pairedFrom: _pairs, ...known } = there
+      const { pageCount: _pages, widePages: _wide, sides: _sides, pairedFrom: _pairs, turned: _turned, ...known } = there
       chapters.set(there.key, { ...known, file: item.name, kind: item.kind, absolutePath: item.path, variants: [...there.variants, ...more] })
       replaced++
       continue

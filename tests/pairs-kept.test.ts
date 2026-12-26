@@ -1,4 +1,4 @@
-/** What was seen of the margins of a chapter's pages, and where somebody shifted its pairs, belongs to the file: it goes along with it, and not to another one. */
+/** What was seen of the margins of a chapter's pages, and where somebody shifted its pairs or turned its pages, belongs to the file: it goes along with it, and not to another one. */
 import { describe, expect, it } from 'vitest'
 import { joinLibraries } from '../src/main/backup/join-library'
 import { normalizeLibrary, prepareLibraryForSave } from '../src/main/library-store'
@@ -10,7 +10,7 @@ import { emptyLibrary, type Chapter, type Library, type Series } from '../src/sh
 import { withUpscaledVariant } from '../src/shared/variants'
 import { mergeWebChapters } from '../src/shared/web-series'
 
-const PAIRS = { sides: '-RLRL-', pairedFrom: [1] }
+const PAIRS = { sides: '-RLRL-', pairedFrom: [1], turned: '000200' }
 const chapter = (number: number, extra: Partial<Chapter> = {}): Chapter => ({ key: String(number), number, label: `Chapter ${number}`, file: `Chapter ${number}.cbz`, kind: 'zip', variants: [], ...extra })
 const seen = (number: number, extra: Partial<Chapter> = {}): Chapter => chapter(number, { pageCount: 6, widePages: [], ...PAIRS, ...extra })
 const work = (id: string, chapters: Chapter[], extra: Partial<Series> = {}): Series => ({ id, title: 'Silver Road', rootPath: `D:\\Manga\\${id}`, volumeMap: null, spreadOffset: false, readingDirection: 'rtl', addedAt: 1, chapters, ...extra })
@@ -23,9 +23,10 @@ describe('how the pages of a chapter lie', () => {
     const [first, second] = normalizeLibrary(JSON.parse(JSON.stringify(prepareLibraryForSave(own)))).series[0].chapters
     expect(first).toMatchObject({ ...PAIRS, variants: [edition] })
     expect('sides' in second || 'pairedFrom' in second).toBe(false)
-    const damaged = normalizeLibrary(library([work('road', [chapter(1, { sides: 'RLX' as string, pairedFrom: ['1', 2] as unknown as number[] })])])).series[0].chapters[0]
+    const damaged = normalizeLibrary(library([work('road', [chapter(1, { sides: 'RLX' as string, pairedFrom: ['1', 2] as unknown as number[], turned: '0004' })])])).series[0].chapters[0]
     expect(damaged.sides).toBeUndefined()
     expect(damaged.pairedFrom ?? [2]).toEqual([2])
+    expect('turned' in damaged).toBe(false)
   })
 
   it('comes back with a backup, where the pages are the same', () => {
@@ -34,6 +35,7 @@ describe('how the pages of a chapter lie', () => {
     expect(join(chapter(1, { pageCount: 6, widePages: [] })).pairedFrom).toEqual([1])
     expect(join(chapter(1, { pageCount: 7, widePages: [] })).pairedFrom).toBeUndefined()
     expect(join(seen(1, { pairedFrom: [2] })).pairedFrom).toEqual([2])
+    expect([join(chapter(1, { pageCount: 6 })), join(chapter(1, { pageCount: 7 })), join(seen(1, { turned: '100000' }))].map(({ turned }) => turned)).toEqual(['000200', undefined, '100000'])
   })
 
   it('stays when a site lists its chapters anew, unless the chapter has another address', () => {
@@ -62,11 +64,11 @@ describe('how the pages of a chapter lie', () => {
   it('is remembered of a file that is only opened', () => {
     const opened = { ...recall(work('road', [seen(1)]), []), progress: { chapterKey: '1', page: 3, variant: null, updatedAt: 1 } }
     const place = readOpenedPlace(JSON.parse(JSON.stringify(noteOf(opened, '1', 5))))!
-    expect(place).toMatchObject({ pages: 6, pairedFrom: [1] })
-    expect(recall(work('road', [chapter(1)]), [place]).series.chapters[0]).toMatchObject({ pageCount: 6, pairedFrom: [1] })
+    expect(place).toMatchObject({ pages: 6, pairedFrom: [1], turned: '000200' })
+    expect(recall(work('road', [chapter(1)]), [place]).series.chapters[0]).toMatchObject({ pageCount: 6, pairedFrom: [1], turned: '000200' })
     // The place moves on into the next chapter: what is known of this one stays.
     const later = noteOf({ ...opened, progress: { chapterKey: '2', page: 1, variant: null, updatedAt: 2 }, files: new Map([[openedKey(place.path), place]]) }, '1', 6)
-    expect(later).toMatchObject({ pages: 6, pairedFrom: [1] })
+    expect(later).toMatchObject({ pages: 6, pairedFrom: [1], turned: '000200' })
     const given: GivenWork = { scan: { rootPath: 'D:\\Manga\\road', folderName: 'Silver Road', suggestedVolumeMap: null, chapters: [chapter(1), chapter(2)] }, given: [], around: 'own', places: [] }
     const work1 = toOpened({ ...given, scan: { ...given.scan, chapters: [seen(1)] } })
     expect(grown({ ...work1, series: { ...work1.series, chapters: [seen(1)] } }, given).series.chapters[0]).toMatchObject(PAIRS)

@@ -41,7 +41,7 @@ describe('what the app keeps', () => {
   it('of a work, a place in it and a folder is known to the rules that put two libraries together', () => {
     const known: Record<string, string> = {
       Series: 'id title rootPath volumeMap volumeMapSource volumesByNumber spreadOffset readingDirection chapters away editions folders aliases newChapters chaptersAt askedEarlier downloadSource addedAt preferredVariants customCovers awayCovers anilist web workKind view',
-      Chapter: 'key number label file kind absolutePath kept volume variants pageCount widePages sides pairedFrom', Variant: 'name file kind pageCount widePages sides pairedFrom absolutePath',
+      Chapter: 'key number label file kind absolutePath kept volume variants pageCount widePages sides pairedFrom turned', Variant: 'name file kind pageCount widePages sides pairedFrom turned absolutePath',
       Progress: 'chapterKey page share variant updatedAt glance other',
       AppSettings: 'autoImportFolder downloadFolders webDownloadFolder upscaleOutputFolder weeklyBackupFolder'
     }

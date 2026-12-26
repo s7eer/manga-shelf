@@ -374,7 +374,7 @@ const parts = {
     ok(!(await run.page.isVisible('#upscale-chapter')), 'an enlarged copy of a chapter, which is kept in the library, is not offered')
     await run.page.click('#reader-view')
     await run.page.mouse.click(600, 400, { button: 'right' })
-    ok((await run.page.locator('[data-testid=pop-menu] button').allTextContents()).join(', ') === 'Copy picture, Save picture…, Remove bookmark', 'nor is a page as a cover, for there is no shelf for it')
+    ok((await run.page.locator('[data-testid=pop-menu] button').allTextContents()).join(', ') === 'Copy picture, Save picture…, Rotate page, Remove bookmark', 'nor is a page as a cover, for there is no shelf for it')
     await run.page.keyboard.press('Escape')
     await run.page.evaluate(() => { document.querySelector('#spread canvas').dataset.same = 'yes' })
     await run.keep.click()

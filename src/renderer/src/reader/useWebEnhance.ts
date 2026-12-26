@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { ENHANCE_LOOKAHEAD_PAGES, canEnhance, needsEnhance } from '../../../shared/enhance'
+import { isAcross } from '../../../shared/turned-pages'
 import type { UpscalerStatus } from '../../../shared/types'
 import { showNotice } from '../components/Notices'
 import { friendlyMessage } from '../pdf/sources'
 import { hasBackend } from '../state/library'
+import { pageTurns } from '../state/page-turns'
 import { webImageSrc } from '../state/sources'
 import { enhanceStore, nextGeneration } from './enhance'
 import type { EnhanceChip } from './useEnhance'
@@ -44,14 +46,14 @@ const REQUEST_DELAY_MS = 120
 /** A working upscaler stays working for this app session: probe it once, not on every chapter. */
 let knownStatus: UpscalerStatus | null = null
 
-/** The visible pages whose images have loaded, with how wide they are shown in device pixels. */
-function measure(pages: number[], imageFor: (page: number) => HTMLImageElement | null) {
+/** The visible pages whose images have loaded, with how wide they are shown in device pixels. The picture of a page on its side is as wide as the page is high. */
+function measure(chapterUrl: string, pages: number[], imageFor: (page: number) => HTMLImageElement | null) {
   const shown: { page: number; natural: number; display: number; enlarged: boolean; possible: boolean }[] = []
   for (const page of pages) {
     const img = imageFor(page)
     if (!img || !img.complete || !img.naturalWidth) continue
     const natural = img.naturalWidth
-    const display = img.getBoundingClientRect().width * (window.devicePixelRatio || 1)
+    const { width, height } = img.getBoundingClientRect(), display = (isAcross(pageTurns.at(chapterUrl, page)) ? height : width) * (window.devicePixelRatio || 1)
     shown.push({ page, natural, display, enlarged: needsEnhance(natural, display), possible: canEnhance({ width: natural, height: img.naturalHeight }) })
   }
   return shown
@@ -137,7 +139,7 @@ export function useWebEnhance({ chapterUrl, images, pages: visiblePages, imageFo
   /** Ask for the pages that are shown larger than their own pixels right now. */
   const requestNow = useCallback((): void => {
     if (!ready || !images) return
-    const shown = measure(pages, lookup.current)
+    const shown = measure(chapterUrl, pages, lookup.current)
     if (!shown.length) return
     const wanted: number[] = []
     let anyNeeds = false
@@ -170,13 +172,13 @@ export function useWebEnhance({ chapterUrl, images, pages: visiblePages, imageFo
   /** Measure the pages on screen, learn their neighbours' sizes, then ask. */
   const judge = useCallback((): void => {
     if (!ready) return
-    const shown = measure(pages, lookup.current)
+    const shown = measure(chapterUrl, pages, lookup.current)
     if (!shown.length) return
     for (const item of shown) learnSize(item.page, item.natural)
     setMeasureTick((value) => value + 1)
     probeAhead(Math.max(...pages))
     window.setTimeout(requestNow, REQUEST_DELAY_MS)
-  }, [ready, pages, learnSize, probeAhead, requestNow])
+  }, [ready, chapterUrl, pages, learnSize, probeAhead, requestNow])
 
   // New pages or a new layout size: judge once the images have loaded and laid out.
   useEffect(() => {
@@ -223,7 +225,7 @@ export function useWebEnhance({ chapterUrl, images, pages: visiblePages, imageFo
 
   const chip = useMemo<EnhanceChip | null>(() => {
     if (!ready || !images || !pages.length) return null
-    const shown = measure(pages, lookup.current)
+    const shown = measure(chapterUrl, pages, lookup.current)
     // Still loading: "Full detail" would be a guess.
     if (shown.length < pages.length) return null
     const enlarged = shown.filter((item) => item.enlarged)

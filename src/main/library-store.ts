@@ -17,6 +17,7 @@ import { isWorkKind, readKnownKind } from '../shared/kinds'
 import { isVolumeMapSource, readVolumeMapSource } from '../shared/online'
 import { readWorkView } from '../shared/work-view'
 import { pairFacts } from '../shared/page-facts'
+import { readTurned } from '../shared/turned-pages'
 import { readSides } from '../shared/page-sides'
 import { emptyLibrary, type Bookmark, type Chapter, type ChapterKind, type Library, type LibraryRecoveryInfo, type Series, type Spot, type Variant } from '../shared/types'
 import { isSourceId, type FollowedWork } from '../shared/sources'
@@ -85,7 +86,7 @@ function normalizeVariant(raw: unknown, report?: NormalizationReport): Variant |
     ...kindField(raw.kind, raw.file),
     pageCount: num(raw.pageCount),
     widePages: numList(raw.widePages),
-    ...pairFacts({ sides: readSides(raw.sides), pairedFrom: numList(raw.pairedFrom) }),
+    ...pairFacts({ sides: readSides(raw.sides), pairedFrom: numList(raw.pairedFrom), turned: readTurned(raw.turned, num(raw.pageCount)) }),
     ...(typeof raw.absolutePath === 'string' && raw.absolutePath ? { absolutePath: raw.absolutePath } : {})
   })
 }
@@ -109,7 +110,7 @@ function normalizeChapter(raw: unknown, report?: NormalizationReport): Chapter |
       : [],
     pageCount: num(raw.pageCount),
     widePages: numList(raw.widePages),
-    ...pairFacts({ sides: readSides(raw.sides), pairedFrom: numList(raw.pairedFrom) })
+    ...pairFacts({ sides: readSides(raw.sides), pairedFrom: numList(raw.pairedFrom), turned: readTurned(raw.turned, num(raw.pageCount)) })
   })
 }
 

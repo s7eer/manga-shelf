@@ -1,0 +1,14 @@
+/* A page that is turned (state/page-turns.ts). The box has the shape of the turned page already; what lies in it is as its file has it, and is turned
+   round the middle of the box. On its side it is as wide as the box is high. */
+.page-turner:not([data-turn]) { display: contents; }
+.page-turner[data-turn] { position: absolute; inset: 0; display: block; }
+[data-turn] { container-type: size; }
+[data-turn="2"][data-turn] > * { rotate: 180deg; }
+[data-turn="1"][data-turn] > *, [data-turn="3"][data-turn] > * { inset: auto; top: 50%; left: 50%; width: 100cqh; height: 100cqw; translate: -50% -50%; }
+[data-turn="1"][data-turn] > * { rotate: 90deg; }
+[data-turn="3"][data-turn] > * { rotate: 270deg; }
+/* The box does not have its height yet: the picture keeps its shape. */
+.is-strip .vpage-sheet[data-hangs] .page-turner[data-turn] > .source-reader-image { object-fit: contain; }
+/* A picture that is turned does not end on whole dots of the screen while the strip moves: with a hair more, no line shows between two pieces. */
+.is-strip .page-turner[data-turn="1"][data-turn] > *, .is-strip .page-turner[data-turn="3"][data-turn] > * { width: calc(100cqh + 1px); height: calc(100cqw + 1px); }
+.is-strip .page-turner[data-turn="2"][data-turn] > * { inset: -.5px; width: calc(100% + 1px); height: calc(100% + 1px); }

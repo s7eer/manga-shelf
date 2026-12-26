@@ -4,3 +4,5 @@ export const imagePages = async () => []
 export const pageBitmap = async (url) => createImageBitmap(await (await fetch(url)).blob())
 export const pageRenderer = {}
 export const webImageSrc = (url) => url
+/** No page is turned. */
+export const pageTurns = { at: () => 0 }

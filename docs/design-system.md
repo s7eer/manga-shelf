@@ -122,7 +122,7 @@ What is far from the screen is not laid out (`content-visibility: auto` on the l
 page that was drawn anew calls `goBackTo` (`state/whole-page.ts`); a new long list with that rule needs its line for `:root[data-whole]`.
 
 ## Home, the front page of the day
-Chosen on 2026-12-24 out of three clickable designs. Two rules set everything on it:
+Two rules set everything on it:
 
 - **What can be read now stands large; what is still ahead is a line in the list.**
 - **A number to look through is a chapter that is open to its reader; a solid white one is not yet.**
@@ -147,7 +147,7 @@ storage; raise `EYES` in `home/key-art.ts` when pictures are looked at in anothe
 
 On works the weights were not fitted to (61 wide pictures and 39 covers, faces marked by eye) the guess lands on a face in 82 % of the wide ones and
 74 % of the covers; the busiest place, which 1.9.5 took, did in 44 % and 31 %. It misses monsters, backs of heads, masks, faces lit in one strong
-colour and crowds of tiny figures. A place set by eye always comes first: add one to `BY_EYE` where a picture of somebody's library is worth it.
+colour and crowds of tiny figures. A place set by eye (`BY_EYE`) always comes first.
 
 **Light in a number** (`home/number-light.ts`). One looks through it into the picture, so it is as dark as the picture is just there. The darkest half
 of a digit decides how much of the work's own colour is laid over it, and all of what lies under the number how much brighter it gets. A number over a

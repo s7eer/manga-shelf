@@ -1,5 +1,5 @@
 /* Web sources around the app: "Currently following" on the library home page,
-   and the chapter downloads indicator + panel. Builds on prototype.css tokens. */
+   and the chapter downloads indicator + panel. Builds on base.css tokens. */
 
 :root {
   /* Download states. */

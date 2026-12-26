@@ -1,7 +1,7 @@
-/* Shared pieces on top of the base stylesheet (prototype.css): dialogs, rows, reader, notices. */
+/* Shared pieces on top of the base stylesheet (base.css): dialogs, rows, reader, notices. */
 
 html { background: var(--bg-end); scrollbar-color: var(--dim) var(--clear); }
-/* The page paints itself (prototype.css). This is the place kept for the scroll bar, which the shade behind a dialog does not cover. */
+/* The page paints itself (base.css). This is the place kept for the scroll bar, which the shade behind a dialog does not cover. */
 html:has(dialog:modal) { background: var(--bg-behind); }
 /* Coming back to a place on a page (state/whole-page.ts). */
 :root[data-returning] { overflow-anchor: none; }

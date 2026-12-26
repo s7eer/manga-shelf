@@ -47,6 +47,16 @@ A chapter often begins on the left page of the book. Pairs that are counted from
   chapters of the volume that have no double page (`pdf/margin-scan.ts`). No page is opened for this before the first ones are on the screen. Where nothing is known, these are drawn first and then shown.
 - **From a site** the pages tell it that are drawn ahead for the turning leaf, and the first ones of the next chapter (`reader/chapter-ahead.ts`). The site is asked for nothing more than before.
 
+## Pages that were scanned the wrong way round (`shared/turned-pages.ts`)
+R turns the page under the mouse, or the open one, by a quarter to the right, Shift and R to the left, and so does "Rotate page" in the menu of a page. The notice about it has "Whole chapter" and "Undo"
+(`reader/usePageTurning.ts`). A turned page is the page from then on: a tall one on its side is wide and stands alone, and it is copied, saved, made small and translated as it is seen.
+- **Kept with the chapter** as `turned`, one digit for each page: how many quarters to the right. Nothing is kept while every page stands as it came. Its length says for how many pages it is, so it also goes along to
+  another site, and is gone when the chapter has another number of pages. `widePages` and `sides` stay as the file has them; `seenWide`, `seenSides` and `seenFacts` turn them where they are looked at.
+- **Whoever shows a page asks** `pageTurns` (`state/page-turns.ts`), by the address of the chapter. `getPageSize` and what `pageRenderer` draws are as the page is seen, `getFileSize` is as the file has it. A canvas is
+  turned while it is drawn (`pdf/draw-turned.ts`, a PDF by pdf.js), a picture that the browser shows itself by `styles/turned.css`. The enhanced copy is made from the page as the file has it.
+- **A translation is kept in the places of the file**, so it fits whoever has the same chapter, turned or not. `translate/turned-lines.ts` turns its lines when they are shown and back when they are kept.
+- `tests/turned-pages.test.ts`, and `tests/e2e/rotate.mjs` with pages that have another colour in each corner.
+
 ## Names (`shared/chapter-name.ts`)
 One reader for files, folders and lists: number, season, volume, part, special. `tests/fixtures/chapter-names.ts` holds more than 330 real names; add one there when a
 name is misread. `parseChapterEntries` makes chapters of a folder: a second "Chapter 5" or an "Extra" is a chapter under its own name, nothing is dropped.

@@ -1,4 +1,5 @@
 import type { Box, TranslateTile } from '../../../shared/translate'
+import { turnBox, type Turn } from '../../../shared/turned-pages'
 import { openPage, type PageReader } from './page-image'
 import { pieceRound } from './pages'
 
@@ -11,10 +12,11 @@ const LEAST = 700
 const FINEST = 3200
 const FINEST_STRIP = 1600
 
-export async function cutPiece(reader: PageReader, number: number, box: Box): Promise<{ place: Box; tile: TranslateTile }> {
-  const page = await openPage(reader, number, FINEST, FINEST_STRIP)
+/** `box` is the place in the file. The piece, and `place`, are of the page as it is seen, which was turned by `turn` then. */
+export async function cutPiece(reader: PageReader, number: number, box: Box): Promise<{ place: Box; turn: Turn; tile: TranslateTile }> {
+  const page = await openPage(reader, number, FINEST, FINEST_STRIP), { turn } = page
   try {
-    const wanted = pieceRound(box, page.width, page.height)
+    const wanted = pieceRound(turnBox(box, turn), page.width, page.height)
     const [l, t, r, b] = [Math.floor(wanted[0] * page.width), Math.floor(wanted[1] * page.height), Math.ceil(wanted[2] * page.width), Math.ceil(wanted[3] * page.height)]
     const band = page.part(t, b - t), longest = Math.max(r - l, b - t), scale = Math.min(LONGEST / longest, Math.max(1, LEAST / longest))
     const out = document.createElement('canvas')
@@ -27,7 +29,7 @@ export async function cutPiece(reader: PageReader, number: number, box: Box): Pr
     const { width, height } = out, blob = await new Promise<Blob | null>((resolve) => out.toBlob(resolve, 'image/jpeg', 0.92))
     out.width = 0
     if (!blob) throw new Error('This page could not be prepared.')
-    return { place: [l / page.width, t / page.height, r / page.width, b / page.height], tile: { width, height, jpeg: new Uint8Array(await blob.arrayBuffer()) } }
+    return { place: [l / page.width, t / page.height, r / page.width, b / page.height], turn, tile: { width, height, jpeg: new Uint8Array(await blob.arrayBuffer()) } }
   } finally {
     page.close()
   }

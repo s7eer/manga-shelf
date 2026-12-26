@@ -10,10 +10,13 @@ import { useNav } from '../state/nav'
 import { mending, type Bubble } from '../translate/mending'
 import type { PageReader } from '../translate/page-image'
 import { translationStore, type ChapterTitle } from '../translate/store'
+import { keptLine } from '../translate/turned-lines'
 import { WriteBubble } from '../translate/WriteBubble'
 import { bubbleAt } from './bubble-at'
+import { followMouse, mouse } from './mouse-place'
 import { compose, encode, wholePage, type Piece } from './page-picture'
 import { roundShare } from './strip-math'
+import type { PageTurning } from './usePageTurning'
 
 interface Options {
   viewport: RefObject<HTMLElement | null>
@@ -38,6 +41,7 @@ interface Options {
   coverOf(chapter: string | null): { seriesId: string; volume: number; called: string } | null
   isBookmarked(page: number, chapter: string | null, at?: MarkAt): boolean
   onBookmark?(page: number, chapter: string | null, at?: MarkAt): void
+  turning: PageTurning
 }
 
 /** Read downwards: how far down the page the mouse is, and how much of the page half a window is. */
@@ -51,10 +55,6 @@ const layerOf = (root: HTMLElement | null, page: number, chapter: string | null)
   const within = chapter === null ? root : root?.querySelector(`[data-chapter="${CSS.escape(chapter)}"]`)
   return within?.querySelector<HTMLElement>(`.page-translate[data-page="${page}"][data-state="ready"]`) ?? null
 }
-
-/** Where the mouse is: the menu key means the bubble under it. */
-const mouse = { x: -1, y: -1 }
-const follow = ({ clientX, clientY }: PointerEvent): void => { mouse.x = clientX; mouse.y = clientY }
 
 interface Meant { bubble: Bubble; chapter: string | null; x: number; y: number }
 
@@ -72,7 +72,7 @@ function meantAt(root: HTMLElement, x: number, y: number, { readerOf, titleOf }:
     const lines = (translationStore.chapter(reader.sourceUrl).doc?.pages[page] ?? []).filter(({ box }) => isSeen(box[1], box[3]))
       .map((line) => ({ line, words: patches.find((patch) => patch.line.box.join() === line.box.join())?.words }))
     const found = bubbleAt(lines, (x - at.left) / at.width, (y - at.top) / at.height, at.width, at.height, anyway)
-    if (found && (!best || found.away < best.away)) best = { bubble: { reader, page, line: found.line, title: titleOf(chapter) }, chapter, x, y, away: found.away }
+    if (found && (!best || found.away < best.away)) best = { bubble: { reader, page, line: keptLine(found.line), title: titleOf(chapter) }, chapter, x, y, away: found.away }
   }
   return best
 }
@@ -89,18 +89,18 @@ function inWindow(root: HTMLElement, readerOf: Options['readerOf'], enhanced: bo
   })
 }
 
-/** The menu of the page under the mouse: mend a bubble of its translation, copy it, save it, make it a cover, keep the place. */
+/** The menu of the page under the mouse: mend a bubble of its translation, copy it, save it, rotate it, make it a cover, keep the place. */
 export function usePageMenu(options: Options): { menu: ReactNode; onContextMenu(event: MouseEvent): void } {
-  const { viewport, strip, readerOf, enhanced, nameOf, coverOf, isBookmarked, onBookmark, onTranslateAgain } = options
+  const { viewport, strip, readerOf, enhanced, nameOf, coverOf, isBookmarked, onBookmark, onTranslateAgain, turning } = options
   const { setCustomCover } = useLibrary()
   const [open, setOpen] = useState<{ at: { x: number; y: number }; page: number; chapter: string | null; mark?: MarkAt; bubble: Bubble | null } | null>(null)
   const [writing, setWriting] = useState<{ bubble: Bubble; chapter: string | null; draft?: string } | null>(null)
   const { navigate } = useNav()
 
   useEffect(() => {
-    window.addEventListener('pointermove', follow, { passive: true })
+    const end = followMouse()
     mending.onSettings(() => navigate({ name: 'settings', section: 'translation' }))
-    return () => { window.removeEventListener('pointermove', follow); mending.mean(null) }
+    return () => { end(); mending.mean(null) }
   }, [navigate])
 
   const openMenu = (event: { target: EventTarget | null; button: number; clientX: number; clientY: number; preventDefault(): void }) => {
@@ -177,6 +177,8 @@ export function usePageMenu(options: Options): { menu: ReactNode; onContextMenu(
         setCustomCover(seriesId, volume, await window.mangaShelf.coverFromPicture(seriesId, volume, await encode(await compose(seen), 'image/jpeg')))
         return `This is the cover of ${inSentence(called)} now.`
       }) }] : []),
+      { testId: 'page-rotate', apart: true, label: 'Rotate page', run: () => turning.turn({ page, chapter }) },
+      ...(turning.isTurned({ page, chapter }) ? [{ testId: 'page-put-back', label: 'Put it back', run: () => turning.putBack({ page, chapter }) }] : []),
       ...(onBookmark ? [{ testId: 'page-bookmark', label: isBookmarked(page, chapter, mark) ? 'Remove bookmark' : 'Bookmark this page', run: () => onBookmark(page, chapter, mark) }] : [])
     ]
   }

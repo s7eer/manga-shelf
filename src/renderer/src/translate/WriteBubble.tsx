@@ -7,6 +7,7 @@ import { FACES, fontOf } from './fit'
 import { mending, type Bubble } from './mending'
 import { openBubble, type OpenBubble } from './open-bubble'
 import { translationStore } from './store'
+import { isLineAt } from './turned-lines'
 import { brokenLike, placesFor, type Place } from './write-place'
 
 interface Props {
@@ -67,7 +68,8 @@ export function WriteBubble({ bubble, frame, draft, onClose, onAgain }: Props) {
     let gone = false
     void (async () => {
       const lettering = await window.mangaShelf.getTranslatePrefs().catch(() => DEFAULT_TRANSLATE_PREFS)
-      const it = await openBubble(reader, page, line, translationStore.chapter(reader.sourceUrl).doc?.pages[page] ?? [line], lettering)
+      const lines = translationStore.chapter(reader.sourceUrl).doc?.pages[page] ?? [line]
+      const it = await openBubble(reader, page, lines.find((one) => isLineAt(one, line.box)) ?? line, lines, lettering)
       if (!gone) setOpened({ it, lettering })
     })().catch((error) => { if (!gone) { showNotice(friendlyMessage(error)); onClose() } })
     return () => { gone = true }

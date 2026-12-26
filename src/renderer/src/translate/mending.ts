@@ -1,5 +1,6 @@
 import { lineAt, linesForBubble, mendAt, triedFor, takeBack, LINES_BESIDE, type Mended } from '../../../shared/mends'
 import type { Box, TranslatedLine, TranslateFailure } from '../../../shared/translate'
+import { turnBox, turnBoxBack } from '../../../shared/turned-pages'
 import { showNotice } from '../components/Notices'
 import type { NoticeAction } from '../components/notice-action'
 import { friendlyMessage } from '../pdf/sources'
@@ -7,13 +8,14 @@ import { cutPiece } from './mend-piece'
 import type { PageReader } from './page-image'
 import { inPiece, outOfPiece } from './pages'
 import { translationStore, type ChapterTitle } from './store'
+import { keptLine } from './turned-lines'
 
 /**
  * Bubbles that are translated anew, one after the other, while the reader goes on. Like the translations themselves this lives outside the reader:
  * a bubble that waits is mended also when its page is no longer on the screen.
  */
 
-/** A bubble, as somebody pointed at it. */
+/** A bubble, as somebody pointed at it. Its line is the one that is kept (turned-lines.ts), however the page is turned. */
 export interface Bubble {
   reader: PageReader
   page: number
@@ -31,7 +33,7 @@ const ENDS_ALL: ReadonlySet<TranslateFailure> = new Set(['limit', 'signed-out', 
 const LETTERING_PATIENCE_MS = 4000
 
 const isSame = (one: Bubble, two: Bubble): boolean => one.reader.sourceUrl === two.reader.sourceUrl && one.page === two.page && one.line.box.join() === two.line.box.join()
-const linesOn = (sourceUrl: string, page: number): TranslatedLine[] => translationStore.chapter(sourceUrl).doc?.pages[page] ?? []
+const linesOn = (sourceUrl: string, page: number): TranslatedLine[] => (translationStore.chapter(sourceUrl).doc?.pages[page] ?? []).map(keptLine)
 const wordsOn = (sourceUrl: string, page: number): string[] => linesOn(sourceUrl, page).map(({ text }) => text)
 
 class Mending {
@@ -105,9 +107,9 @@ class Mending {
     const here = linesOn(sourceUrl, page), bad = here.findIndex(({ box }) => box.join() === line.box.join())
     // The one before it took its place, or the page was translated again.
     if (bad < 0) return
-    const { place, tile } = await cutPiece(reader, page, line.box)
+    const { place, turn, tile } = await cutPiece(reader, page, line.box)
     const reply = await window.mangaShelf.mendBubble({
-      sourceUrl, work: title.work, title: title.chapter ? `${title.work}, ${title.chapter}` : title.work, piece: tile, box: inPiece(line.box, place),
+      sourceUrl, work: title.work, title: title.chapter ? `${title.work}, ${title.chapter}` : title.work, piece: tile, box: inPiece(turnBox(line.box, turn), place),
       lines: here.map(({ text }) => text), bad, before: wordsOn(sourceUrl, page - 1).slice(-LINES_BESIDE), after: wordsOn(sourceUrl, page + 1).slice(0, LINES_BESIDE),
       tried: triedFor(translationStore.mendsOf(sourceUrl), page, line)
     })
@@ -115,7 +117,7 @@ class Mending {
       this.failed(ENDS_ALL.has(reply.reason) ? this.row.splice(0) : [this.row[0]], reply.reason, reply.message)
       return
     }
-    await this.take(bubble, (reply.tiles[0] ?? []).map(({ box, text }) => ({ text, box: outOfPiece(box, place) })), place)
+    await this.take(bubble, (reply.tiles[0] ?? []).map(({ box, text }) => ({ text, box: turnBoxBack(outOfPiece(box, place), turn) })), turnBoxBack(place, turn))
   }
 
   /** Puts an answer on the page. One that cannot be saved is not asked for again. */

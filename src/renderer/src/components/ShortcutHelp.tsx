@@ -48,6 +48,8 @@ function shortcutGroups(rtl: boolean, bookmarks: boolean, downwards: boolean, pa
         { keys: ['+', '−'], label: 'Zoom in / out' },
         { keys: ['0'], label: 'Reset zoom' },
         ...(pairs ? [{ keys: ['S'], label: 'Shift the pairs by one page' }] : []),
+        { keys: ['R'], label: 'Rotate the page to the right' },
+        { keys: ['Shift', 'R'], label: 'Rotate it to the left' },
         { keys: ['F'], label: 'Fullscreen on / off' },
         ...(bookmarks ? [{ keys: ['B'], label: 'Bookmark this page' }] : []),
         { keys: ['E'], label: 'Enhance on / off (AI sharpening)' },

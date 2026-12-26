@@ -1,4 +1,5 @@
 import { mendLine, shownWith, type Mend, type MendedBy, type Mended, type MendsOfChapter } from '../../../shared/mends'
+import type { Turn } from '../../../shared/turned-pages'
 import {
   PAGE_MAX, TILES_PER_REQUEST,
   type ChapterTranslation, type TranslatedLine, type TranslateFailure, type TranslateTile, type TranslationKey, type TranslatorId
@@ -6,9 +7,11 @@ import {
 import { DEFAULT_TRANSLATE_PREFS, type Lettering } from '../../../shared/translate-prefs'
 import { friendlyMessage } from '../pdf/sources'
 import { hasBackend } from '../state/library'
+import { pageTurns } from '../state/page-turns'
 import { makeOverlay, type Patch } from './overlay'
 import { openPage, pageTiles, type PageReader } from './page-image'
 import { TALL, contextFor, mostUnread, onPage, pageOrder, unreadWords, type Slice } from './pages'
+import { linesAsKept, linesAsSeen } from './turned-lines'
 
 /**
  * Translations in the reader: what is saved for each chapter, the one being
@@ -23,7 +26,7 @@ export interface ChapterTitle {
 }
 
 export interface ChapterState {
-  /** As it is shown: with the lines that were mended. */
+  /** As it is shown: with the lines that were mended, and their places on the page as it is seen (turned-lines.ts). */
   doc: ChapterTranslation | null
   /** Being translated now: pages finished so far. */
   working: boolean
@@ -35,8 +38,9 @@ export interface ChapterState {
 interface Piece {
   page: number
   slice: Slice
-  /** Height of the whole prepared page. */
+  /** Height of the whole prepared page, and how it was turned. */
   height: number
+  turn: Turn
   /** Its picture, until it is sent: a long chapter would fill the memory. */
   tile?: TranslateTile
   /** Once it is translated: its lines, with their places on the whole page. */
@@ -48,7 +52,7 @@ async function piecesOf(reader: PageReader, number: number, longest: number): Pr
   try {
     const page = await openPage(reader, number, longest)
     const tiles = await pageTiles(page).finally(() => page.close())
-    return tiles.map(({ slice, tile }) => ({ page: number, slice, height: page.height, tile }))
+    return tiles.map(({ slice, tile }) => ({ page: number, slice, height: page.height, turn: page.turn, tile }))
   } catch {
     return null
   }
@@ -67,7 +71,7 @@ async function keepSample(reader: PageReader, doc: ChapterTranslation): Promise<
         const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.88))
         canvas.width = 0
         if (!blob) continue
-        await window.mangaShelf.saveTranslationSample({ jpeg: new Uint8Array(await blob.arrayBuffer()), lines })
+        await window.mangaShelf.saveTranslationSample({ jpeg: new Uint8Array(await blob.arrayBuffer()), lines: linesAsSeen(lines, page.turn) })
         return
       } finally {
         page.close()
@@ -86,7 +90,7 @@ const keyOf = (sourceUrl: string, page: number): string => `${sourceUrl}#${page}
 
 class TranslationStore {
   private chapters = new Map<string, ChapterState>()
-  /** The translations as they came. These are what is saved, and what goes on being translated. */
+  /** The translations as they came, with their places on the page as its file has it. These are what is saved, and what goes on being translated. */
   private bases = new Map<string, ChapterTranslation>()
   private mends = new Map<string, MendsOfChapter>()
   /** Reading and changing mended lines, one after the other: two changes at once would each forget what the other one kept. */
@@ -179,7 +183,7 @@ class TranslationStore {
     })
   }
 
-  /** Puts new lines in the place of one that is shown. Answers with what the way back needs. */
+  /** Puts new lines in the place of one that is shown, all of them as they are kept. Answers with what the way back needs. */
   async mend(key: TranslationKey, page: number, old: TranslatedLine, fresh: readonly TranslatedLine[], by: MendedBy, work: string): Promise<Mended> {
     let mended: Mended | undefined
     await this.setMends(key, (mends) => (mended = mendLine(mends, this.bases.get(key.sourceUrl)?.pages[page] ?? [], page, old, fresh, by)).mends, work)
@@ -200,6 +204,16 @@ class TranslationStore {
       this.mendedPages.set(lines, { mends, lines: pages[page] })
     }
     return { ...base, pages }
+  }
+
+  private asSeen(sourceUrl: string, chapter: ChapterTranslation | null): ChapterTranslation | null {
+    if (!chapter || !pageTurns.of(sourceUrl)) return chapter
+    return { ...chapter, pages: Object.fromEntries(Object.entries(chapter.pages).map(([page, lines]) => [page, linesAsSeen(lines, pageTurns.at(sourceUrl, Number(page)))])) }
+  }
+  /** Pages were turned: their lines have other places, and are lettered anew for them. */
+  turned(sourceUrl: string, pages: readonly number[]): void {
+    for (const page of pages) this.overlays.delete(keyOf(sourceUrl, page))
+    if (this.chapters.has(sourceUrl)) this.update(sourceUrl, {})
   }
 
   /** The pictures to lay over a page, once they are ready (see prepare). */
@@ -292,8 +306,8 @@ class TranslationStore {
     const outcome: { failure: ChapterState['failure'] } = { failure: null }
     /** The pieces each page was sent in. */
     const open = new Map<number, Piece[]>()
-    const finish = (page: number, lines: TranslatedLine[]): void => {
-      const sorted = lines.sort((one, two) => one.box[1] - two.box[1])
+    const finish = (page: number, lines: TranslatedLine[], turn: Turn = 0): void => {
+      const sorted = linesAsKept(lines.sort((one, two) => one.box[1] - two.box[1]), turn)
       if (only && !sorted.length && doc.pages[page]?.length) {
         outcome.failure = { reason: 'failed', message: 'No words were found on this page this time. The old translation stays.' }
         return
@@ -304,7 +318,7 @@ class TranslationStore {
     const take = (piece: Piece, lines: TranslatedLine[]): void => {
       piece.lines = lines.map((line) => onPage(line, piece.slice, piece.height))
       const pieces = open.get(piece.page)!
-      if (pieces.every((one) => one.lines)) finish(piece.page, pieces.flatMap((one) => one.lines!))
+      if (pieces.every((one) => one.lines)) finish(piece.page, pieces.flatMap((one) => one.lines!), piece.turn)
     }
     const send = async (pieces: Piece[]): Promise<void> => {
       if (!pieces.length || this.stopping) return
@@ -455,7 +469,7 @@ class TranslationStore {
   private update(sourceUrl: string, change: Partial<ChapterState>): void {
     if (change.doc) this.bases.set(sourceUrl, change.doc)
     else if (change.doc === null) this.bases.delete(sourceUrl)
-    this.chapters.set(sourceUrl, { ...this.chapter(sourceUrl), ...change, doc: this.withMended(sourceUrl) })
+    this.chapters.set(sourceUrl, { ...this.chapter(sourceUrl), ...change, doc: this.asSeen(sourceUrl, this.withMended(sourceUrl)) })
     this.notify()
   }
 
@@ -465,3 +479,4 @@ class TranslationStore {
 }
 
 export const translationStore = new TranslationStore()
+pageTurns.hear((sourceUrl, pages) => translationStore.turned(sourceUrl, pages))

@@ -1,5 +1,5 @@
 /* The shared parts of the design system: docs/design-system.md says what each is for.
-   Plates (.button, .reader-control) are in prototype.css, choices and switches in settings.css. */
+   Plates (.button, .reader-control) are in base.css, choices and switches in settings.css. */
 
 /* ---- Switcher: one of a few short words ---- */
 .switcher { display: inline-flex; flex: none; padding: var(--s1); background: var(--surface); border-radius: var(--r-hold); }

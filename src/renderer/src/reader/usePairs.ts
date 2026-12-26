@@ -6,7 +6,10 @@ interface Options extends Omit<StepOptions, 'pairedFrom'> {
   chapter: string
   /** 0 while nothing is known of it. */
   pageCount: number
+  /** As the pages are seen: one that is turned by a quarter can be wide. */
   wide: ReadonlySet<number>
+  /** How they are turned. Whoever turns a page wants to see at once how they lie then. */
+  turned?: string
   /** The page that is open; behind the last one it is the card of the end. */
   page: number
   goTo(page: number): void
@@ -32,7 +35,7 @@ const NONE: readonly number[] = []
  * of a page), and nothing they look at moves for it: the pages on the screen stay together until they are turned, and those
  * behind them lie as in the book.
  */
-export function usePairs({ chapter, pageCount, wide, page, goTo, shown, kept, keep, mode, offset, rtl, sides, foldCut }: Options): Pairs {
+export function usePairs({ chapter, pageCount, wide, turned, page, goTo, shown, kept, keep, mode, offset, rtl, sides, foldCut }: Options): Pairs {
   /** What was shifted before the chapter had a place to keep it in. */
   const [early, setEarly] = useState<{ chapter: string; pairedFrom: number[] } | null>(null)
   const pairedFrom = kept ?? (early?.chapter === chapter ? early.pairedFrom : NONE)
@@ -42,7 +45,7 @@ export function usePairs({ chapter, pageCount, wide, page, goTo, shown, kept, ke
   const [, again] = useState(0)
   /** The steps that somebody moves through, and what a person chose for them: whoever chooses wants to see it at once. */
   const last = useRef<{ look: string; steps: readonly Step[] } | null>(null)
-  const look = [chapter, pageCount, mode, offset, rtl, pairedFrom.join()].join('|')
+  const look = [chapter, pageCount, mode, offset, rtl, pairedFrom.join(), turned].join('|')
   const before = shown && last.current?.look === look ? last.current.steps : NONE_STEPS
   const here = page <= pageCount ? before[stepIndexForPage(before, page)]?.pages ?? NONE : NONE
   const stays = mode === 'spread' && here.includes(page) && !isTogether(book, here) && !(here.length > 1 && here.some((entry) => wide.has(entry)))

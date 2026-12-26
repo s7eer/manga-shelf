@@ -29,7 +29,7 @@ export function usePageInside(series: Series): [url: string | null, reach: () =>
     const chapter = work.chapters.find(({ key }) => key === saved?.chapterKey) ?? work.chapters[0]
     if (chapter.kind === 'text') return
     const place: Progress = saved?.chapterKey === chapter.key ? saved : { chapterKey: chapter.key, page: 1, variant: preferredVariant(work, chapter.key), updatedAt: 0 }
-    const what = `${place.chapterKey} ${place.page} ${place.variant}`
+    const what = `${place.chapterKey} ${place.page} ${place.variant} ${chapter.turned ?? ''}`
     if (asked.current === what) return
     asked.current = what
     const show = (key: string, bytes: Uint8Array) => {

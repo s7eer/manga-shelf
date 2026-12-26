@@ -143,8 +143,9 @@ function withKnown(mine: Series, own: Chapter, known: Chapter | undefined, gone:
   return {
     ...own,
     ...(own.pageCount === undefined && known.pageCount !== undefined ? { pageCount: known.pageCount, ...(known.widePages ? { widePages: known.widePages } : {}), ...pairFacts(known) } : {}),
-    // Pairs that somebody shifted in the same pages.
+    // Pairs that somebody shifted in the same pages, and pages that somebody turned.
     ...(own.pageCount !== undefined && own.pageCount === known.pageCount && !own.pairedFrom && known.pairedFrom ? { pairedFrom: known.pairedFrom } : {}),
+    ...(own.pageCount !== undefined && own.pageCount === known.pageCount && !own.turned && known.turned ? { turned: known.turned } : {}),
     // Saved on the disk, so it can be read without its site.
     ...(mine.web && !own.absolutePath && isHere(known) ? { absolutePath: known.absolutePath, kind: known.kind } : {}),
     ...(variants.length > own.variants.length ? { variants } : {})

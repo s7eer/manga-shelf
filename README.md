@@ -16,6 +16,9 @@ A free reader for manga, manhwa, manhua and novels on Windows. Your files stand 
 
 ## Download
 
+This page and the code are ahead of the release you can download. What that one does not have yet stands under
+[Next version](CHANGELOG.md#next-version).
+
 Take one of these from the [newest release](https://github.com/s7eer/manga-shelf/releases/latest), under **Assets**:
 
 - `Manga-Shelf-Setup-….exe` installs the app, and it updates itself after that. Take this one if you are not sure.
@@ -29,6 +32,7 @@ Windows 11 blocks the app without that choice. This page is the only place where
 ## What it does
 
 - **The reader:** two pages as they lie in the book, one page or scrolling, with zoom, bookmarks and keys. A manhwa opens as one long strip by itself.
+  Pages that were scanned upside down or on their side can be rotated, one of them or the whole chapter.
 - **Your files:** folders of pictures, PDF, CBZ, CBR, CB7, CBT, ZIP, RAR, 7Z and TAR, and novels as EPUB or TXT. They are only read, never changed. A file
   also opens from the Explorer, with "Open with", and stays off the shelf until you keep it.
 - **A shelf** for every work, with volumes, covers and the place where you stopped. One backup file takes these to a new PC, and the app can save
@@ -106,6 +110,8 @@ The works in the pictures above are made up; `tests/e2e/made-up-works.mjs` draws
 
 ### التحميل
 
+هذه الصفحة والكود يسبقان الإصدار الذي تحمّله الآن. وما ليس فيه بعد تجده في أول صفحة [الجديد](CHANGELOG.md).
+
 خذ أحد هذين الملفين من [آخر إصدار](https://github.com/s7eer/manga-shelf/releases/latest)، تحت كلمة **Assets**:
 
 - الملف `Manga-Shelf-Setup-….exe` يثبّت التطبيق، وبعدها يحدّث التطبيق نفسه. إذا لم تكن متأكدًا فخذ هذا.
@@ -117,7 +123,7 @@ The works in the pictures above are made up; `tests/e2e/made-up-works.mjs` draws
 
 ### ماذا يفعل
 
-- **القارئ:** صفحتان كما هما في الكتاب، أو صفحة واحدة، أو تمرير، مع تكبير وعلامات واختصارات للوحة المفاتيح. والمانهوا تُفتح من نفسها شريطًا واحدًا طويلًا.
+- **القارئ:** صفحتان كما هما في الكتاب، أو صفحة واحدة، أو تمرير، مع تكبير وعلامات واختصارات للوحة المفاتيح. والمانهوا تُفتح من نفسها شريطًا واحدًا طويلًا. وتستطيع أن تدير صفحة مُسحت مقلوبة أو على جنبها، وحدها أو مع الفصل كله.
 - **ملفاتك:** مجلدات صور وPDF وCBZ وCBR وCB7 وCBT وZIP وRAR و7Z وTAR، والروايات EPUB وTXT. يقرؤها التطبيق فقط ولا يغيّرها. ويُفتح الملف أيضًا من مستكشف ويندوز بخيار "Open with"، ولا يدخل الرف إلا إذا أردت أن تحتفظ به.
 - **رف** لكل عمل، فيه المجلدات والأغلفة والمكان الذي توقفت عنده. وملف واحد للنسخ الاحتياطي ينقلها إلى جهاز جديد، ويستطيع التطبيق أن يحفظ واحدًا كل أسبوع.
 - **صفحات أوضح** بكرت الشاشة (Real-ESRGAN)، ووضع خفيف للأجهزة الضعيفة.

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import '../styles/features-b.css'
+import '../styles/page-slider.css'
 import { giveKeysBack } from './slider-keys'
 import { useSliderPeek, type Peek } from './useSliderPeek'
 

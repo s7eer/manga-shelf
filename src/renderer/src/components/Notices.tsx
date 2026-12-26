@@ -11,6 +11,8 @@ interface Notice {
   text: string
   actions: NoticeAction[]
   duration: number
+  /** Another notice about the same thing takes its place. */
+  about?: string
 }
 
 const NOTICE_MS = 6000
@@ -18,17 +20,25 @@ const NOTICE_MS = 6000
 export const ACTION_NOTICE_MS = 12_000
 let nextId = 1
 const listeners = new Set<(notice: Notice) => void>()
+const droppers = new Set<(about: string) => void>()
 
-export function showNotice(text: string, actions: NoticeAction[] = []): void {
+/** `about`: of several notices about one thing only the last one stands there. */
+export function showNotice(text: string, actions: NoticeAction[] = [], about?: string): void {
   const list = actions.filter((action) => action.label && typeof action.run === 'function')
   const notice: Notice = {
     id: nextId++,
     text,
     actions: list,
+    about,
     // Two or three sentences stay long enough to be read.
     duration: list.length ? ACTION_NOTICE_MS : Math.max(NOTICE_MS, text.length * 55)
   }
   for (const listener of listeners) listener(notice)
+}
+
+/** What it said is not so any more. */
+export function dropNotice(about: string): void {
+  for (const drop of droppers) drop(about)
 }
 
 export function Notices() {
@@ -48,11 +58,13 @@ export function Notices() {
     }
     const add = (notice: Notice) => {
       dismiss(notice.id)
-      setNotices((list) => [...list.slice(-3), notice])
+      setNotices((list) => [...list.filter(({ about }) => !about || about !== notice.about).slice(-3), notice])
       if (isInSight()) count(notice)
       else unseen.push(notice)
     }
+    const drop = (about: string) => setNotices((list) => list.filter((item) => item.about !== about))
     listeners.add(add)
+    droppers.add(drop)
     const off = onSight(() => {
       if (!isInSight()) return
       for (const notice of unseen) count(notice)
@@ -60,6 +72,7 @@ export function Notices() {
     })
     return () => {
       listeners.delete(add)
+      droppers.delete(drop)
       off()
       for (const timer of timers) window.clearTimeout(timer)
     }

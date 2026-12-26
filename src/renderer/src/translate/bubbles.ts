@@ -53,7 +53,7 @@ export function preparePage(page: Pixels, lines: TranslatedLine[], unit: number,
   for (const { cut, mask } of found) for (let at = 0; at < mask.length; at++) if (mask[at]) gone[(((at / cut.width) | 0) + cut.y) * page.width + at % cut.width + cut.x] = 1
   /** Letters with a rim can stand on plain paper as well: what is round them has one colour, and so has the place where they stood. */
   const fields = found.map((letters, index) => (letters.overDrawing ? fieldRound(page, letters, blocks.filter((_, other) => other !== index), unit) : null))
-  const titles = hasTitles ? titlesOf(found.map((letters, index) => ({ text: lines[index].text, letters, isField: !!fields[index], isMended: !!lines[index].mended })), unit) : []
+  const titles = hasTitles ? titlesOf(page, found.map((letters, index) => ({ text: lines[index].text, box: boxes[index], letters, field: fields[index], isMended: !!lines[index].mended })), unit) : []
   return found.map((letters, index) => {
     const { text } = lines[index], { colour, tall } = letters
     const rim = letters.overDrawing, stays = titles[index] || (!rim && !lines[index].mended && isOnlyMarks(text, letters, unit))

@@ -14,7 +14,7 @@ import { measureName, useLetters } from './name-measure'
 /** A picture that is nearly as its place fills it; any other stands whole in it. */
 const NEARLY = 0.05
 
-/** How far the page is from the edge of the window (styles/prototype.css, .shell). */
+/** How far the page is from the edge of the window (styles/base.css, .shell). */
 export const edgeOf = (window: number): number => Math.min(44, Math.max(20, window * 0.03))
 
 interface Props {

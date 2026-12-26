@@ -1,4 +1,6 @@
+import { isAcross, otherSide, turnSize, type Turn } from '../../../shared/turned-pages'
 import { isLight } from '../state/light'
+import { pageTurns } from '../state/page-turns'
 import { documentPool, setPageRendererIdleProbe } from './documents'
 import type { Dots, PagePiece } from './dots'
 import { saysOf, seenSides } from './page-sides'
@@ -39,7 +41,7 @@ export class AbortedRender extends Error {
   }
 }
 
-/** Page sizes per source URL (PDF points, 1 pt = 1 px for these scans; image pixels for image chapters). */
+/** Page sizes per source URL, as the file has them (PDF points, 1 pt = 1 px for these scans; image pixels for image chapters). */
 const sizeCache = new Map<string, Map<number, PageSize>>()
 
 /**
@@ -53,7 +55,8 @@ function sizesFor(url: string): Map<number, PageSize> {
   return sizes
 }
 
-export async function getPageSize(url: string, page: number): Promise<PageSize> {
+/** The size of a page as its file has it. */
+export async function getFileSize(url: string, page: number): Promise<PageSize> {
   const known = sizeCache.get(url)?.get(page)
   if (known) return known
   if (isImageSource(url)) {
@@ -78,7 +81,14 @@ export async function getPageSize(url: string, page: number): Promise<PageSize> 
   return size
 }
 
-export const peekPageSize = (url: string, page: number): PageSize | undefined => sizeCache.get(url)?.get(page)
+export const peekFileSize = (url: string, page: number): PageSize | undefined => sizeCache.get(url)?.get(page)
+
+/** The size of a page as it is seen: one that is turned by a quarter is as wide as its file is tall. */
+export const getPageSize = async (url: string, page: number): Promise<PageSize> => turnSize(await getFileSize(url, page), pageTurns.at(url, page))
+export const peekPageSize = (url: string, page: number): PageSize | undefined => {
+  const size = peekFileSize(url, page)
+  return size && turnSize(size, pageTurns.at(url, page))
+}
 
 /**
  * Renders pages to canvases at display size × devicePixelRatio and keeps an
@@ -95,8 +105,10 @@ class PageRenderer {
   private running = 0
   private generation = 0
 
+  /** A page that is turned is another picture. */
   private key(url: string, page: number, dots: Dots | null, piece?: PagePiece) {
-    return `${url}#${page}${piece ? `/${piece.index}of${piece.of}` : ''}@${dots ? `${dots.width}x${dots.height ?? ''}` : ''}`
+    const turn = pageTurns.at(url, page)
+    return `${url}#${page}${turn ? `~${turn}` : ''}${piece ? `/${piece.index}of${piece.of}` : ''}@${dots ? `${dots.width}x${dots.height ?? ''}` : ''}`
   }
 
   /**
@@ -128,7 +140,7 @@ class PageRenderer {
   }
 
   render(url: string, page: number, dots: Dots, options: { priority?: number; prefetch?: boolean; piece?: PagePiece } = {}): Promise<HTMLCanvasElement> {
-    const { piece } = options
+    const { piece } = options, turn = pageTurns.at(url, page)
     const key = this.key(url, page, dots, piece)
     const cached = this.peek(url, page, dots, piece)
     if (cached && unfinishedFile(cached)) return this.lookAgain(key, cached, () => this.render(url, page, dots, options))
@@ -148,7 +160,7 @@ class PageRenderer {
         priority: options.priority ?? 0,
         prefetch: options.prefetch ?? false,
         generation: this.generation,
-        run: () => this.draw(url, page, dots, piece),
+        run: () => this.draw(url, page, turn, dots, piece),
         resolve,
         reject
       })
@@ -166,10 +178,11 @@ class PageRenderer {
    * none of them here: the canvas is the caller's. A turn of the page drops what still waits (AbortedRender): ask again then.
    */
   small(url: string, page: number, width: number, maxEdge: number): Promise<HTMLCanvasElement> {
+    const turn = pageTurns.at(url, page)
     return new Promise((resolve, reject) => {
       this.queue.push({
         key: `${url}#${page}~small`, priority: 1000, prefetch: true, small: true, generation: this.generation,
-        run: () => this.draw(url, page, { width }, undefined, maxEdge), resolve, reject
+        run: () => this.draw(url, page, turn, { width }, undefined, maxEdge), resolve, reject
       })
       this.pump()
     })
@@ -286,20 +299,24 @@ class PageRenderer {
     this.releaseIfUnused(canvas)
   }
 
-  private async draw(url: string, pageNumber: number, dots: Dots, piece: PagePiece = { index: 0, of: 1 }, maxEdge = MAX_EDGE): Promise<HTMLCanvasElement> {
-    const canvas = await this.paint(url, pageNumber, dots, piece, maxEdge)
-    // A page that is there tells in passing on which side of the book it lay.
-    if (piece.of === 1 && !seenSides.of(url).has(pageNumber) && !unfinishedFile(canvas) && !canvas.dataset.unreadable) seenSides.note(url, pageNumber, saysOf(canvas))
+  private async draw(url: string, pageNumber: number, turn: Turn, dots: Dots, piece: PagePiece = { index: 0, of: 1 }, maxEdge = MAX_EDGE): Promise<HTMLCanvasElement> {
+    const canvas = await this.paint(url, pageNumber, turn, dots, piece, maxEdge)
+    if (turn) canvas.dataset.drawnTurned = String(turn)
+    // A page that is there tells in passing on which side of the book it lay, as its file has it.
+    if (!isAcross(turn) && piece.of === 1 && !seenSides.of(url).has(pageNumber) && !unfinishedFile(canvas) && !canvas.dataset.unreadable) {
+      const says = saysOf(canvas)
+      seenSides.note(url, pageNumber, says && turn ? otherSide(says) : says)
+    }
     return canvas
   }
 
-  private async paint(url: string, pageNumber: number, dots: Dots, piece: PagePiece, maxEdge: number): Promise<HTMLCanvasElement> {
-    if (isImageSource(url)) return renderImagePage(url, pageNumber, dots, { maxEdge, placeholderOnError: true, piece })
+  private async paint(url: string, pageNumber: number, turn: Turn, dots: Dots, piece: PagePiece, maxEdge: number): Promise<HTMLCanvasElement> {
+    if (isImageSource(url)) return renderImagePage(url, pageNumber, dots, { maxEdge, placeholderOnError: true, piece, turn })
     // Leased for the whole render, so a background recycle cannot destroy this document mid-paint.
     return documentPool.withDocument(url, async (doc) => {
       const page = await doc.getPage(pageNumber)
       try {
-        return await drawPdfPage(url, page, dots, piece, maxEdge)
+        return await drawPdfPage(url, page, dots, piece, maxEdge, turn)
       } finally {
         // Release decoded images held for this page.
         page.cleanup()

@@ -1,4 +1,5 @@
 import { isWide } from './spreads'
+import { readTurned } from './turned-pages'
 
 /** What was counted in the file of a chapter, or of one of its editions, and what was seen or chosen for just these pages. */
 export interface PageFacts {
@@ -9,6 +10,8 @@ export interface PageFacts {
   sides?: string
   /** Where somebody shifted the pairs by one: pages that come first in their pair (spreads.ts). */
   pairedFrom?: number[]
+  /** How somebody turned its pages, one digit for each of them (turned-pages.ts). `widePages` and `sides` stay as the file has them. */
+  turned?: string
 }
 
 /**
@@ -23,24 +26,25 @@ export function stillHolds({ pageCount, widePages }: PageFacts, count: number, s
 }
 
 /** How the pages lie, as far as anybody saw or chose it: only what there is, to go along with their number. */
-export const pairFacts = ({ sides, pairedFrom }: PageFacts): PageFacts => ({ ...(sides ? { sides } : {}), ...(pairedFrom?.length ? { pairedFrom } : {}) })
+export const pairFacts = ({ sides, pairedFrom, turned }: PageFacts): PageFacts =>
+  ({ ...(sides ? { sides } : {}), ...(pairedFrom?.length ? { pairedFrom } : {}), ...(turned ? { turned } : {}) })
 
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b)
 
 /**
  * A chapter or an edition with what was counted in its file now; the same object when all of it was known. When the
  * number of pages is another one, it is not known any more which of them are wide, nor how they lie. An empty
- * `pairedFrom` takes back what was shifted.
+ * `pairedFrom` takes back what was shifted, and an empty `turned` what was turned.
  */
-export function withFacts<T extends PageFacts>(file: T, { pageCount = file.pageCount, widePages, sides, pairedFrom }: PageFacts): T {
+export function withFacts<T extends PageFacts>(file: T, { pageCount = file.pageCount, widePages, sides, pairedFrom, turned }: PageFacts): T {
   const others = file.pageCount !== undefined && pageCount !== file.pageCount
-  const { widePages: oldWide, sides: oldSides, pairedFrom: oldPairs, ...rest } = file
-  const old: PageFacts = others ? {} : { ...(oldWide ? { widePages: oldWide } : {}), ...pairFacts({ sides: oldSides, pairedFrom: oldPairs }) }
+  const { widePages: oldWide, sides: oldSides, pairedFrom: oldPairs, turned: oldTurned, ...rest } = file
+  const old: PageFacts = others ? {} : { ...(oldWide ? { widePages: oldWide } : {}), ...pairFacts({ sides: oldSides, pairedFrom: oldPairs, turned: oldTurned }) }
   const wide = widePages ?? old.widePages
   const now: PageFacts = {
     ...(pageCount === undefined ? {} : { pageCount }), ...(wide ? { widePages: wide } : {}),
     // Letters for another number of pages are about another file.
-    ...pairFacts({ sides: sides?.length === pageCount ? sides : old.sides, pairedFrom: pairedFrom ?? old.pairedFrom })
+    ...pairFacts({ sides: sides?.length === pageCount ? sides : old.sides, pairedFrom: pairedFrom ?? old.pairedFrom, turned: readTurned(turned ?? old.turned, pageCount) })
   }
   if (!others && same(now, { ...(file.pageCount === undefined ? {} : { pageCount: file.pageCount }), ...old })) return file
   return { ...rest, ...now } as T

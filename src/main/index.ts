@@ -763,7 +763,7 @@ function createWindow(): void {
     void showFinalSaveFailure(win)
   })
 
-  // Never leave anybody with an invisible window if the first paint never happens.
+  // Nobody is left with an invisible window when the first paint never happens.
   const showWindow = () => { if (!win.isDestroyed() && !win.isVisible()) win.show() }
   const showTimer = setTimeout(showWindow, 10000)
   win.once('ready-to-show', () => { clearTimeout(showTimer); win.show() })

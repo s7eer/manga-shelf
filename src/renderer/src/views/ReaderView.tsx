@@ -4,6 +4,7 @@ import { wasSeen } from '../../../shared/page-sides'
 import type { ReaderMode, Spot } from '../../../shared/types'
 import { besideChapter } from '../../../shared/next-up'
 import { pairFacts } from '../../../shared/page-facts'
+import { seenFacts, seenSides, seenWide } from '../../../shared/turned-pages'
 import { stripFromShapes } from '../../../shared/work-view'
 import { variantLabel } from '../../../shared/scan-rules'
 import { bookmarkAt } from '../../../shared/bookmarks'
@@ -24,7 +25,7 @@ import { prefersReducedMotion } from '../state/motion'
 import { closeAllSources, forgetPageLists, friendlyMessage, isImageSource, openSource } from '../pdf/sources'
 import { onDocumentFailure } from '../pdf/documents'
 import { RenderingCancelledException } from 'pdfjs-dist'
-import { getPageSize, pageRenderer, peekPageSize } from '../pdf/renderer'
+import { getPageSize, pageRenderer, peekFileSize, peekPageSize } from '../pdf/renderer'
 import { queueMetadataScan } from '../pdf/metadataScanner'
 import { boxStyle, computeLayout, inDots, stageStyle, type Layout } from '../reader/layout'
 import { PageCanvas } from '../reader/PageCanvas'
@@ -40,6 +41,8 @@ import { useChapterPages } from '../reader/useChapterPages'
 import { useSwipe } from '../reader/useSwipe'
 import { useWheelTurn } from '../reader/useWheelTurn'
 import { usePageMenu } from '../reader/usePageMenu'
+import { useKeptTurns, usePageTurning } from '../reader/usePageTurning'
+import { pageTurns, useTurned } from '../state/page-turns'
 import { useSpreadWindow } from '../reader/useSpreadWindow'
 import { useWaitingTurn } from '../reader/useWaitingTurn'
 import { useStripPlace } from '../reader/useStripPlace'
@@ -89,6 +92,7 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
   const { startChapter, busyFor } = useUpscaling()
   const { back, stack } = useNav()
   const series = library.series.find((s) => s.id === route.seriesId)
+  useKeptTurns(series)
   const [chapterKey, setChapterKey] = useState(route.chapterKey)
   // No explicit edition in the route: use the edition last chosen for this chapter.
   const [variant, setVariant] = useState<string | null>(
@@ -238,10 +242,13 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
   const keepSides = useCallback((value: string) => saveMeta(chapterKey, variant, { sides: value }), [saveMeta, chapterKey, variant])
   const keepPairs = useCallback((pairedFrom: number[]) => saveMeta(chapterKey, variant, { pairedFrom }), [saveMeta, chapterKey, variant])
   const sides = useFileSides({ info, kept: facts?.sides, pairs: mode === 'spread', shown: isShown && !error, page: at, keep: keepSides })
-  const foldCut = useMemo(() => hasCutScans(series?.chapters ?? [], rtl), [series?.chapters, rtl])
+  const foldCut = useMemo(() => hasCutScans((series?.chapters ?? []).map(seenFacts), rtl), [series?.chapters, rtl])
+  const turned = useTurned(info?.url, info?.pageCount)
+  /** The wide pages as they are seen. What is kept of the chapter stays as its file has it. */
+  const wide = useMemo(() => (info ? seenWide(info.wide, turned, (page) => peekFileSize(info.url, page)) : NO_PAGES), [info, turned, sizeTick]) // eslint-disable-line react-hooks/exhaustive-deps
   const { steps, goBy, shift: shiftPairs } = usePairs({
-    chapter: `${info?.url}`, pageCount: info?.pageCount ?? 0, wide: info?.wide ?? NO_PAGES, page: Math.max(1, at), goTo: setPos, shown: isShown,
-    kept: facts && (facts.pairedFrom ?? NOT_SHIFTED), keep: keepPairs, mode: paged, offset, rtl, sides, foldCut
+    chapter: `${info?.url}`, pageCount: info?.pageCount ?? 0, wide, turned, page: Math.max(1, at), goTo: setPos, shown: isShown,
+    kept: facts && (facts.pairedFrom ?? NOT_SHIFTED), keep: keepPairs, mode: paged, offset, rtl, sides: seenSides(sides, turned), foldCut
   })
   const stepIndex = info && steps.length ? (pos > info.pageCount ? steps.length - 1 : stepIndexForPage(steps, pos === -1 ? info.pageCount : Math.max(1, pos))) : 0
   const step = steps[stepIndex]
@@ -274,17 +281,17 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
   }, [series, info, chapterKey, markPage, variant, downwards, toggleBookmark]) // eslint-disable-line react-hooks/exhaustive-deps
 
   /* ---------- pages on screen ---------- */
-  const sizeOf = useCallback((page: number) => (info ? peekPageSize(info.url, page) : undefined), [info, sizeTick]) // eslint-disable-line react-hooks/exhaustive-deps
+  const sizeOf = useCallback((page: number) => (info ? peekPageSize(info.url, page) : undefined), [info, turned, sizeTick]) // eslint-disable-line react-hooks/exhaustive-deps
   const layoutFor = useCallback(
     (s: Step): Layout => computeLayout({ step: s, sizeOf, available, fit, zoom, direction }),
     [sizeOf, available, fit, zoom, direction]
   )
   const layout = step ? layoutFor(step) : null
   /** Where the anime stops: over a page, on the card behind the last one, between two chapters, and in the list of them. */
-  const anime = useAnimeMarks({ series }), mark = anime.get(chapterKey), note = mark && saidOf(mark), flag = flagOnSpread(mark, layout, info?.pageCount ?? 0, info?.wide ?? NO_PAGES, available.height, rtl)
+  const anime = useAnimeMarks({ series }), mark = anime.get(chapterKey), note = mark && saidOf(mark), flag = flagOnSpread(mark, layout, info?.pageCount ?? 0, wide, available.height, rtl)
 
   // Nothing tells yet how the pages lie: the first two are drawn before they are shown, and tell it.
-  const asks = mode === 'spread' && !deciding && !!info && !isShown && !!step && !info.wide.size && !step.pages.every((page) => wasSeen(sides, page))
+  const asks = mode === 'spread' && !deciding && !!info && !isShown && !!step && !wide.size && !step.pages.every((page) => wasSeen(sides, page))
   useEffect(() => {
     if (!info || !step || deciding || downwards || isShown) return
     if (!asks) { if (info.opened) setShownUrl(info.url); return }
@@ -354,7 +361,7 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
           const { pageCount } = await openSource(url)
           const first = await Promise.all(Array.from({ length: Math.min(2, pageCount) }, (_, i) => getPageSize(url, i + 1)))
           if (cancelled) return
-          const known = chapterSource(series, nextChapter, edition)
+          const known = seenFacts(chapterSource(series, nextChapter, edition))
           const wide = known.pageCount === pageCount && known.widePages ? known.widePages : first.flatMap((size, i) => (isWide(size.width, size.height) ? [i + 1] : []))
           const [s] = buildSteps(pageCount, wide, { mode: paged, offset, rtl, foldCut, ...(known.pageCount === pageCount ? pairFacts(known) : {}) })
           for (const box of computeLayout({ step: s, sizeOf: (page) => first[page - 1], available, fit, zoom, direction }).boxes) {
@@ -506,10 +513,10 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
           return (box && pageRenderer.peek(info.url, page, inDots(box))) || pageRenderer.peekAny(info.url, page)
         }
         // The turn shows exactly what the pages show: the enhanced copy when there is one, and the translation.
-        const overlayFor = translatedFor(info.url)
+        const overlayFor = translatedFor(info.url), turnOf = (page: number) => pageTurns.at(info.url, page)
         setFlip(makeFlip(++flipId.current, side,
-          { layout, overlayFor, canvasFor: (page) => enhancedFor(info.url, page) ?? oldCanvas(page), end: endCard, note, flag: mark && flag && { left: flag.left, node: <PageFlag mark={mark} at={flag} /> } },
-          { layout: newLayout, overlayFor, canvasFor: (page) => enhancedFor(info.url, page) ?? rendered.get(page), end: endCard, note }))
+          { layout, overlayFor, turnOf, canvasFor: (page) => enhancedFor(info.url, page) ?? oldCanvas(page), end: endCard, note, flag: mark && flag && { left: flag.left, node: <PageFlag mark={mark} at={flag} /> } },
+          { layout: newLayout, overlayFor, turnOf, canvasFor: (page) => enhancedFor(info.url, page) ?? rendered.get(page), end: endCard, note }))
       }
       nextOpens()
       goBy(steps)
@@ -603,11 +610,29 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
     sizeOf, strip, through, height: available.height, open: chrome.panel === 'pages', setOpen: (open) => setPanel(open ? 'pages' : null), onChosen: hideChrome,
     onPage: goToPage, onThrough: (value) => { where.jump(); strip.current?.goThrough(value) }
   })
+  /** In a strip the page under the mouse may be of the chapter after the one that is open. */
+  const readerOf = (key: string | null) => {
+    const entry = key === null || key === chapterKey ? undefined : chapters.find((item) => item.key === key)
+    if (!series || !entry) return pageReader
+    const edition = editionOf(entry.key)
+    return { sourceUrl: chapterSource(series, entry, edition).url, pageCount: chapterPageCount(entry, edition) ?? 1 }
+  }
+  const turning = usePageTurning({
+    viewport: viewportRef, readerOf, pages: error || !info ? [] : downwards ? [bookmarkPage] : step?.pages ?? [], hasPlace: !!series,
+    nameOf: (key) => JSON.stringify([series?.id, key ?? chapterKey, key === null || key === chapterKey ? variant : editionOf(key)]),
+    keep: (name, pageCount, value) => {
+      if (!series) return null
+      const [work, key, edition] = JSON.parse(name) as [string, string, string | null]
+      setChapterMeta(work, key, edition, { pageCount, turned: value })
+      return work
+    },
+    follow: ({ page }) => { setFlip(null); if (!downwards) { begin(); setPos(page) } }
+  })
   useReaderKeys({
     rtl: onLeft, fullscreen,
     turn: (delta) => void turn(delta), busy, advance, scroll: downwards ? { hold: (delta) => strip.current?.hold(delta), release: () => strip.current?.release() } : spreadWindow,
     goChapter: (delta) => { const target = delta > 0 ? nextChapter : prevChapter; if (target && error && delta > 0) goOn(delta); else if (target) openChapter(target.key); else showNotice(delta > 0 ? 'This is the last chapter.' : 'This is the first chapter.') }, toggleChapters: () => toggleChapters(!chaptersOpen),
-    togglePages, shiftPairs: shiftHere, wayBack, goToPage, goToEnd, zoomBy, resetZoom, toggleFullscreen, setFullscreen,
+    togglePages, shiftPairs: shiftHere, rotate: turning.turnOpen, wayBack, goToPage, goToEnd, zoomBy, resetZoom, toggleFullscreen, setFullscreen,
     toggleEnhance: enhance.toggle, toggleTranslation: translation.press, toggleBookmark: toggleCurrentBookmark, openHelp,
     closeOpen: () => {
       if (chrome.panel) setPanel(null)
@@ -628,12 +653,7 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
 
   const { menu, onContextMenu } = usePageMenu({
     viewport: viewportRef, strip: asStrip, enhanced: enhance.on, page: bookmarkPage,
-    readerOf: (key) => {
-      const entry = key === null || key === chapterKey ? undefined : chapters.find((item) => item.key === key)
-      if (!series || !entry) return pageReader
-      const edition = editionOf(entry.key)
-      return { sourceUrl: chapterSource(series, entry, edition).url, pageCount: chapterPageCount(entry, edition) ?? 1 }
-    },
+    readerOf, turning,
     titleOf: (key) => ({ work: series?.title ?? '', chapter: chapters.find((item) => item.key === (key ?? chapterKey))?.label ?? '' }),
     onTranslateAgain: translation.working ? undefined : translation.againPage,
     nameOf: (key) => `${series?.title ?? ''}, ${chapters.find((item) => item.key === (key ?? chapterKey))?.label ?? ''}`,

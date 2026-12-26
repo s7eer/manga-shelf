@@ -32,7 +32,7 @@ await build({
   configFile: false, root: import.meta.dirname, publicDir: false, logLevel: 'warn', cacheDir: join(OUT, 'cache'),
   resolve: { alias: { app: join(APP, 'src/renderer/src') } },
   // The pages come as plain pictures here, not out of archives, documents or sites.
-  plugins: [{ name: 'plain-pictures', enforce: 'pre', resolveId: (id, from) => (/page-image\.ts$/.test(from ?? '') && /(pdf\/sources|pdf\/renderer|state\/sources)$/.test(id) ? stubs : null) }],
+  plugins: [{ name: 'plain-pictures', enforce: 'pre', resolveId: (id, from) => (/page-image\.ts$/.test(from ?? '') && /(pdf\/sources|pdf\/renderer|state\/sources|state\/page-turns)$/.test(id) ? stubs : null) }],
   build: { outDir: join(OUT, 'app'), emptyOutDir: true, target: 'esnext', minify: false, assetsInlineLimit: (file) => file.endsWith('.woff2'), lib: { entry: join(import.meta.dirname, 'page.mjs'), formats: ['es'], fileName: () => 'page.js', cssFileName: 'page' } }
 })
 writeFileSync(join(OUT, 'jobs.json'), JSON.stringify({ jobs, lettering: { font: option('font', 'playpen'), size: option('size', 'medium') } }))

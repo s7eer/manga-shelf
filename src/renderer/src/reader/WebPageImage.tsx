@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type MouseEvent } from 'react'
 import { letGoOf } from '../components/SitePicture'
 import { useNetworkReturn } from '../state/network'
+import { usePageTurn } from '../state/page-turns'
 import { webImageSrc } from '../state/sources'
 import { EnhancedLayer } from './EnhancedLayer'
 
@@ -35,6 +36,7 @@ function PagePicture({ chapterUrl, page, imageUrl, enhance, retryToken, missing,
   const [attempt, setAttempt] = useState(0)
   const [state, setState] = useState<'waiting' | 'here' | 'failed'>('waiting')
   const failed = state === 'failed'
+  const turn = usePageTurn(chapterUrl, page)
   const again = useRef(() => {})
   again.current = () => {
     if (!failed) return
@@ -62,7 +64,7 @@ function PagePicture({ chapterUrl, page, imageUrl, enhance, retryToken, missing,
         </span>
       )}
       {!failed && (
-        <img
+        <span className="page-turner" data-turn={turn || undefined}><img
           key={attempt}
           ref={(element) => {
             register(page, element)
@@ -79,7 +81,7 @@ function PagePicture({ chapterUrl, page, imageUrl, enhance, retryToken, missing,
           decoding="async"
           onLoad={(event) => { setState('here'); onLoad(page, event.currentTarget) }}
           onError={() => { setState('failed'); onError(page) }}
-        />
+        /></span>
       )}
       <EnhancedLayer sourceUrl={chapterUrl} page={page} enabled={enhance} />
     </>

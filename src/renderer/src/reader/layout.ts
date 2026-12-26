@@ -2,6 +2,8 @@ import type { FitMode, ReadingDirection } from '../../../shared/types'
 import { SIGN } from '../anime/anime-marks'
 import type { Step } from '../../../shared/spreads'
 import { STRIP_WIDTH, type PageView } from '../../../shared/work-view'
+import type { Turn } from '../../../shared/turned-pages'
+import { drawWhole } from '../pdf/draw-turned'
 import type { PageSize } from '../pdf/renderer'
 import { drawPatches, type Patch } from '../translate/overlay'
 
@@ -100,9 +102,13 @@ export function downwardBox(
 
 export type Side = 'left' | 'right'
 
+const isDrawn = (source: object): source is HTMLCanvasElement => 'getContext' in source
+
 /** What is printed on the pages of a spread, for a snapshot of it. */
 export interface Printed {
+  /** A canvas was drawn as the page is seen (pdf/renderer.ts). Any other picture is as its file has it. */
   canvasFor(page: number): HTMLCanvasElement | HTMLImageElement | ImageBitmap | undefined
+  turnOf?(page: number): Turn
   /** Pictures laid over the page (its translation). */
   overlayFor?(page: number): Patch[] | undefined
   /** The words on the end card, from top to bottom, and behind a small flag what is told under them. */
@@ -147,7 +153,7 @@ function drawEndCard(ctx: CanvasRenderingContext2D, x: number, y: number, width:
  * One side of the fold as a picture, for the page turn. `size` may be larger than the spread
  * (a turn between spreads of different sizes): what is outside the pages stays clear.
  */
-export function composeHalf(layout: Layout, side: Side, size: { width: number; height: number }, { canvasFor, overlayFor, end = [], note }: Printed): HTMLCanvasElement {
+export function composeHalf(layout: Layout, side: Side, size: { width: number; height: number }, { canvasFor, turnOf, overlayFor, end = [], note }: Printed): HTMLCanvasElement {
   const ratio = Math.min(window.devicePixelRatio || 1, 2, Math.sqrt(SNAPSHOT_PIXELS / (size.width * size.height)))
   const canvas = document.createElement('canvas')
   canvas.width = Math.max(1, Math.round(size.width * ratio))
@@ -167,7 +173,7 @@ export function composeHalf(layout: Layout, side: Side, size: { width: number; h
       ctx.fillStyle = box.kind === 'page' && !here ? waiting : paper
       ctx.fillRect(x, y, box.width, box.height)
       if (box.kind === 'page' && box.page) {
-        if (here && source.width) ctx.drawImage(source, x, y, box.width, box.height)
+        if (here && source.width) drawWhole(ctx, source, isDrawn(source) ? 0 : turnOf?.(box.page) ?? 0, [x, y, box.width, box.height])
         const patches = overlayFor?.(box.page)
         if (patches) drawPatches(ctx, patches, x, y, box.width, box.height)
       } else {

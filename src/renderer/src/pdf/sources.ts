@@ -1,6 +1,8 @@
+import { isAcross, turnSize, type Turn } from '../../../shared/turned-pages'
 import type { ChapterKind, ImagePage, PageList } from '../../../shared/types'
 import { documentPool } from './documents'
 import { isHalved, rowsOf, type Dots, type PagePiece } from './dots'
+import { drawTurned } from './draw-turned'
 import { pageCanvas } from './page-canvas'
 import { openPicture, readFile, setUnfinished } from './pictures'
 
@@ -200,12 +202,13 @@ export async function renderImagePage(
   url: string,
   page: number,
   dots: Dots,
-  options: { maxEdge: number; placeholderOnError: boolean; pages?: ImagePage[]; piece?: PagePiece }
+  options: { maxEdge: number; placeholderOnError: boolean; pages?: ImagePage[]; piece?: PagePiece; turn?: Turn }
 ): Promise<HTMLCanvasElement> {
   const pages = options.pages ?? (await imagePages(url))
   const info = pages[page - 1]
   if (!info) throw new Error(`Page ${page} does not exist`)
-  const { index, of } = options.piece ?? { index: 0, of: 1 }
+  const { index, of } = options.piece ?? { index: 0, of: 1 }, { turn = 0 } = options
+  /** As the file has it. */
   let size: PageSize | null = info.width && info.height ? { width: info.width, height: info.height } : measured.get(info.url) ?? null
   let read: Awaited<ReturnType<typeof readFile>> | null = null
   try {
@@ -219,20 +222,23 @@ export async function renderImagePage(
       size = { width: opened!.bitmap.width, height: opened!.bitmap.height }
       measured.set(info.url, size)
     }
-    const fits = dots.width / size.width
-    const scale = Math.min(1, fits, options.maxEdge / Math.max(size.width, size.height / of))
-    const width = Math.max(1, Math.round(size.width * scale))
-    const whole = (scale === fits && dots.height) || Math.max(1, Math.round(size.height * scale))
+    const seen = turnSize(size, turn)
+    const fits = dots.width / seen.width
+    const scale = Math.min(1, fits, options.maxEdge / Math.max(seen.width, seen.height / of))
+    const width = Math.max(1, Math.round(seen.width * scale))
+    const whole = (scale === fits && dots.height) || Math.max(1, Math.round(seen.height * scale))
     const [from, to] = rowsOf(whole, { index, of })
     const height = Math.max(1, to - from)
-    const larger = size.height / whole
+    const larger = seen.height / whole
     const times = isHalved(larger) ? 2 : 1
-    opened ??= await openPicture(file, { resizeWidth: width * times, resizeHeight: height * times, resizeQuality: larger > 4 ? 'high' : 'low' })
+    const [across, down] = isAcross(turn) ? [height, width] : [width, height]
+    opened ??= await openPicture(file, { resizeWidth: across * times, resizeHeight: down * times, resizeQuality: larger > 4 ? 'high' : 'low' })
     const { bitmap, whole: isWhole } = opened
     try {
       const { canvas, context } = pageCanvas(width, height)
-      context.imageSmoothingQuality = bitmap.width > width * 2 ? 'high' : 'low'
-      context.drawImage(bitmap, 0, bitmap.height * from / whole, bitmap.width, bitmap.height * height / whole, 0, 0, width, height)
+      const { width: wide, height: high } = turnSize(bitmap, turn)
+      context.imageSmoothingQuality = wide > width * 2 ? 'high' : 'low'
+      drawTurned(context, bitmap, turn, [0, high * from / whole, wide, high * height / whole], [0, 0, width, height])
       if (!isWhole) setUnfinished(canvas, read)
       return canvas
     } finally {
@@ -241,7 +247,7 @@ export async function renderImagePage(
   } catch (error) {
     if (!options.placeholderOnError) throw error
     console.warn('Image page could not be drawn', info.url, error)
-    const sheet = unreadablePage(size ?? FALLBACK_SIZE, dots.width, options.maxEdge, read ? LATER : TOO_LARGE)
+    const sheet = unreadablePage(turnSize(size ?? FALLBACK_SIZE, turn), dots.width, options.maxEdge, read ? LATER : TOO_LARGE)
     if (read) setUnfinished(sheet, read)
     return sheet
   }

@@ -12,7 +12,7 @@ export interface Track {
   rtl: boolean
 }
 
-/** Half of its round handle: the first value is that far from the edge (features-b.css). */
+/** Half of its round handle: the first value is that far from the edge (page-slider.css). */
 const EDGE = 6
 
 /** The value under a point, counted from the left edge: the one the slider goes to when it is pressed there. */

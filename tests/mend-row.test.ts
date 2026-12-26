@@ -4,7 +4,7 @@ import type { Mend, MendRequest, MendsOfChapter } from '../src/shared/mends'
 import type { Box, ChapterTranslation, TranslatedLine, TranslateReply } from '../src/shared/translate'
 
 const WHOLE: Box = [0, 0, 1, 1]
-vi.mock('../src/renderer/src/translate/mend-piece', () => ({ cutPiece: async () => ({ place: WHOLE, tile: { width: 1000, height: 1600, jpeg: new Uint8Array([1]) } }) }))
+vi.mock('../src/renderer/src/translate/mend-piece', () => ({ cutPiece: async () => ({ place: WHOLE, turn: 0, tile: { width: 1000, height: 1600, jpeg: new Uint8Array([1]) } }) }))
 vi.mock('../src/renderer/src/translate/overlay', () => ({ makeOverlay: async () => [] }))
 vi.mock('../src/renderer/src/translate/page-image', () => ({ openPage: async () => { throw new Error('no pages here') } }))
 const notices: { text: string; actions: { label: string; run(): void }[] }[] = []

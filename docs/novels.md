@@ -48,7 +48,7 @@ A novel is a series whose chapters have `kind: 'text'` (`src/shared/novel.ts`). 
   pressed the knife into mine"). It is what the story said last; the page of the names does not show it.
 - Words in italics go along between `<i>` and `</i>` (`withItalics`), because Arabic has none: a thought or a line of writing comes back in «», a
   stressed word in other words. A whole paragraph in italics keeps its look instead.
-- The instructions (`prompt.ts`) were tried on real chapters on 2026-12-24, always the same paragraphs, compared without knowing which was which. The rule
+- The instructions (`prompt.ts`) are the ones that did best on the same paragraphs of several chapters, compared blind. The rule
   to read each sentence like an Arab editor who does not know the original did most for the prose (preferred 13 times of 15), and costs nothing.
   "Without planning or weighing it" in the line about waiting took that away again (5 against 4); "give every sentence its care when you come to it"
   does not (12 against 1). Change a line there only with such a comparison.

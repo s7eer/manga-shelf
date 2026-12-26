@@ -1,9 +1,11 @@
 import { useEffect, useLayoutEffect, useMemo, useState } from 'react'
+import { turnAt, turnSize } from '../../../shared/turned-pages'
 import type { ImagePage, Series } from '../../../shared/types'
 import type { StripAnime } from '../anime/anime-marks'
-import { MAX_EDGE, getPageSize, peekPageSize, type PageSize } from '../pdf/renderer'
+import { MAX_EDGE, getFileSize, peekFileSize, type PageSize } from '../pdf/renderer'
 import { MAX_PIXELS, imagePages, isImageSource } from '../pdf/sources'
 import type { ChapterMeta } from '../state/library'
+import { usePageTurn, useTurned } from '../state/page-turns'
 import { TranslatedLayer } from '../translate/TranslatedLayer'
 import { translationStore } from '../translate/store'
 import type { StripSlot } from './ChapterStrip'
@@ -16,6 +18,7 @@ import { useChapterInfo } from './useChapter'
 
 interface PagesOf {
   url: string
+  /** As the file has them. */
   sizes: (PageSize | undefined)[]
   /** The pictures themselves; null for a PDF. */
   pictures: ImagePage[] | null
@@ -33,14 +36,14 @@ function usePages(url: string | undefined, count: number): PagesOf | null {
     void (async () => {
       const pictures = isImageSource(url) ? await imagePages(url) : null
       const tell = () => {
-        if (!gone) setPages({ url, pictures, sizes: Array.from({ length: count }, (_, index) => peekPageSize(url, index + 1)) })
+        if (!gone) setPages({ url, pictures, sizes: Array.from({ length: count }, (_, index) => peekFileSize(url, index + 1)) })
       }
-      await getPageSize(url, 1)
+      await getFileSize(url, 1)
       tell()
       let fresh = 0
       for (let page = 2; page <= count && !gone; page++) {
-        if (peekPageSize(url, page)) continue
-        await getPageSize(url, page)
+        if (peekFileSize(url, page)) continue
+        await getFileSize(url, page)
         if (++fresh % AT_ONCE === 0) tell()
       }
       if (fresh % AT_ONCE) tell()
@@ -60,11 +63,15 @@ function usePages(url: string | undefined, count: number): PagesOf | null {
 function FilePage({ url, page, picture, box, near, priority, retryToken, onError }: {
   url: string; page: number; picture: ImagePage | undefined; box: StripPage; near: StripSlot['near']; priority: number; retryToken: number; onError(error: unknown): void
 }) {
-  const shown = useFilePicture(picture?.url, retryToken)
+  const shown = useFilePicture(picture?.url, retryToken), turn = usePageTurn(url, page)
   // A picture that cannot be shown gets the sheet that says so.
   const asPicture = !!picture && !shown.drawn && (picture.width ?? 0) * (picture.height ?? 0) <= MAX_PIXELS
   if (asPicture) {
-    return <img key={`${retryToken} ${shown.address}`} className="source-reader-image" src={shown.address} alt="" draggable={false} decoding="async" onLoad={shown.onLoad} onError={shown.onError} />
+    return (
+      <span className="page-turner" data-turn={turn || undefined}>
+        <img key={`${retryToken} ${shown.address}`} className="source-reader-image" src={shown.address} alt="" draggable={false} decoding="async" onLoad={shown.onLoad} onError={shown.onError} />
+      </span>
+    )
   }
   const of = picture && shown.drawn !== 'pieces' ? 1 : Math.ceil(pixelWidth(box.height) / MAX_EDGE)
   return Array.from({ length: of }, (_, index) => {
@@ -96,8 +103,10 @@ export function FileChapter({ slot, series, variant, reading, enhance, retryToke
   const url = info?.opened ? info.url : undefined
   const count = info?.pageCount ?? 0
   const pages = usePages(url, count)
+  const turned = useTurned(url, count)
+  const sizes = useMemo(() => pages && (turned ? pages.sizes.map((size, index) => size && turnSize(size, turnAt(turned, index + 1))) : pages.sizes), [pages, turned])
   const { id, report, near } = slot
-  useLayoutEffect(() => { if (pages) report(id, pages.sizes) }, [pages, id, report])
+  useLayoutEffect(() => { if (sizes) report(id, sizes) }, [sizes, id, report])
   const reader = useMemo(() => (url ? { sourceUrl: url, pageCount: count } : null), [url, count])
   useEffect(() => { if (reader) void translationStore.open(reader, series.title) }, [reader, series.title])
   return (

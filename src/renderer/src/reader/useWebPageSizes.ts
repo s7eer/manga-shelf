@@ -106,7 +106,7 @@ let drawing: Promise<unknown> = Promise.resolve()
  * site's picture (four million dots and more) would unpack that picture there first. Made this way, it is unpacked beside it.
  * `see` gets it in any case; where no leaf turns, that is all it is drawn for, and it is small.
  */
-function drawAhead(load: Load, leaf: boolean, see: (picture: ImageBitmap) => void): void {
+function drawAhead(load: Load, leaf: boolean, onSide: boolean, see: (picture: ImageBitmap) => void): void {
   if (load.asked) return
   load.asked = true
   // Only a page that is here gets into the line: one that never comes must not hold up the others.
@@ -121,8 +121,8 @@ function drawAhead(load: Load, leaf: boolean, see: (picture: ImageBitmap) => voi
         return
       }
       const response = await fetch(webImageSrc(load.url))
-      const height = Math.min(image.naturalHeight, Math.round(window.innerHeight * Math.min(2, window.devicePixelRatio || 1)))
-      const drawn = await createImageBitmap(await response.blob(), { resizeHeight: height, resizeQuality: 'medium' })
+      const height = Math.min(onSide ? image.naturalWidth : image.naturalHeight, Math.round(window.innerHeight * Math.min(2, window.devicePixelRatio || 1)))
+      const drawn = await createImageBitmap(await response.blob(), { ...(onSide ? { resizeWidth: height } : { resizeHeight: height }), resizeQuality: 'medium' })
       see(drawn)
       if (load.gone) drawn.close()
       else load.drawn = drawn
@@ -146,9 +146,10 @@ function letGo(load: Load): void {
  * Page sizes of a web chapter, and the pictures around the page being read. The main process knows sizes from an earlier
  * visit, from what the site says about its pages, and from a picture's first bytes, so boxes have their shape before the
  * pictures are there. Pictures arrive in the order of `prefetch` and are kept on disk; only a few are held open here.
- * `turns`: the pages are turned here, so the next ones are drawn ahead for the leaf.
+ * `turns`: the pages are turned here, so the next ones are drawn ahead for the leaf. Everything here is about the pictures as the site has them;
+ * `isOnSide` tells which of them are seen on their side (state/page-turns.ts).
  */
-export function useWebPageSizes(images: string[] | null, turns = true): WebPageSizes {
+export function useWebPageSizes(images: string[] | null, turns = true, isOnSide?: (page: number) => boolean): WebPageSizes {
   const store = useMemo<Store>(() => {
     const fresh: Store = { sizes: new Map(), stated: new Map(), sides: new Map(sidesAhead(images)), isKnown: !!sizesAhead(images), loads: new Map(), waiting: new Set() }
     sizesAhead(images)?.forEach((size, index) => { if (size) (size.stated ? fresh.stated : fresh.sizes).set(index + 1, { width: size.width, height: size.height }) })
@@ -260,14 +261,14 @@ export function useWebPageSizes(images: string[] | null, turns = true): WebPageS
     held.forEach((page, index) => {
       const load = open(page)
       if (load && index < shown + UNPACKED_AHEAD) void unpack(load)
-      if (load && turns && index < shown + DRAWN_AHEAD) drawAhead(load, !prefersReducedMotion(), (picture) => {
+      if (load && turns && index < shown + DRAWN_AHEAD) drawAhead(load, !prefersReducedMotion(), !!isOnSide?.(page), (picture) => {
         const says = store.sides.has(page) ? null : saysOfBitmap(picture)
         if (!says) return
         store.sides.set(page, says)
         bump()
       })
     })
-  }, [store, images, open, turns, bump])
+  }, [store, images, open, turns, isOnSide, bump])
   const drawn = useCallback((page: number) => store.loads.get(page)?.drawn, [store])
 
   const sizeOf = useCallback((page: number) => store.sizes.get(page) ?? store.stated.get(page), [store])

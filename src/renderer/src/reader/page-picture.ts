@@ -1,5 +1,8 @@
+import { turnSize, type Turn } from '../../../shared/turned-pages'
+import { drawTurned } from '../pdf/draw-turned'
 import { imagePages, isImageSource, pageBitmap, pageBlob } from '../pdf/sources'
 import { MAX_EDGE, getPageSize, pageRenderer } from '../pdf/renderer'
+import { pageTurns } from '../state/page-turns'
 import { webImageSrc } from '../state/sources'
 import { drawPatches } from '../translate/overlay'
 import type { PageReader } from '../translate/page-image'
@@ -41,7 +44,9 @@ const lettered = ({ reader, page }: Pick<Piece, 'reader' | 'page'>): boolean =>
 
 /** A picture to draw from: a whole page, or one of several parts of the same height that a long PDF page is drawn in. */
 interface Opened {
-  image: CanvasImageSource
+  image: HTMLCanvasElement | ImageBitmap
+  /** What it still has to be turned by; `width` and `height` are those of the page as it is seen. */
+  turn: Turn
   width: number
   height: number
   index: number
@@ -60,7 +65,7 @@ async function openPdf(piece: Piece): Promise<Opened[]> {
   const opened: Opened[] = []
   for (let index = Math.floor(from * of); index < Math.min(of, Math.ceil(to * of)); index++) {
     const image = await pageRenderer.render(sourceUrl, page, { width }, { priority: 0, ...(of > 1 ? { piece: { index, of } } : {}) })
-    opened.push({ image, width: image.width, height: image.height, index, of, close: () => {}, piece: { ...piece, from: Math.max(from, index / of), to: Math.min(to, (index + 1) / of) } })
+    opened.push({ image, turn: 0, width: image.width, height: image.height, index, of, close: () => {}, piece: { ...piece, from: Math.max(from, index / of), to: Math.min(to, (index + 1) / of) } })
   }
   return opened
 }
@@ -73,8 +78,8 @@ export async function compose(pieces: Piece[]): Promise<HTMLCanvasElement> {
     for (const piece of pieces) {
       const address = await addressOf(piece)
       if (address) {
-        const bitmap = await pageBitmap(address)
-        opened.push({ image: bitmap, width: bitmap.width, height: bitmap.height, index: 0, of: 1, close: () => bitmap.close(), piece })
+        const bitmap = await pageBitmap(address), turn = pageTurns.at(piece.reader.sourceUrl, piece.page)
+        opened.push({ image: bitmap, turn, ...turnSize({ width: bitmap.width, height: bitmap.height }, turn), index: 0, of: 1, close: () => bitmap.close(), piece })
       } else opened.push(...await openPdf(piece))
     }
     const widest = Math.max(...opened.map(({ width }) => width))
@@ -94,11 +99,11 @@ export async function compose(pieces: Piece[]): Promise<HTMLCanvasElement> {
     ctx.fillRect(0, 0, canvas.width, canvas.height)
     ctx.imageSmoothingQuality = 'high'
     let y = 0
-    for (const { image, width, height, index, of, whole, shown, piece } of parts) {
+    for (const { image, turn, width, height, index, of, whole, shown, piece } of parts) {
       // Whole dots at both ends: a joint between two dots would let the white below shine through.
       const top = Math.round(y * scale)
       const foot = Math.round((y + shown) * scale)
-      ctx.drawImage(image, 0, height * (piece.from * of - index), width, height * of * (piece.to - piece.from), 0, top, canvas.width, foot - top)
+      drawTurned(ctx, image, turn, [0, height * (piece.from * of - index), width, height * of * (piece.to - piece.from)], [0, top, canvas.width, foot - top])
       const patches = translationStore.showing() ? translationStore.overlay(piece.reader.sourceUrl, piece.page) : undefined
       if (patches) {
         ctx.save()
@@ -123,9 +128,9 @@ export async function encode(canvas: HTMLCanvasElement, type: 'image/png' | 'ima
   return new Uint8Array(await blob.arrayBuffer())
 }
 
-/** A page to save: its own file, byte for byte, unless a translation or an enhanced copy lies over it. */
+/** A page to save: its own file, byte for byte, unless it is turned, or a translation or an enhanced copy lies over it. */
 export async function wholePage(piece: Piece): Promise<Uint8Array> {
-  const address = lettered(piece) ? null : await addressOf(piece)
+  const address = lettered(piece) || pageTurns.at(piece.reader.sourceUrl, piece.page) ? null : await addressOf(piece)
   if (address) return new Uint8Array(await (await pageBlob(address)).arrayBuffer())
   return encode(await compose([{ ...piece, from: 0, to: 1 }]), 'image/jpeg')
 }

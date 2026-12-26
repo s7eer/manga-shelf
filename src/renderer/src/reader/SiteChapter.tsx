@@ -1,8 +1,10 @@
 import { useEffect, useLayoutEffect, useMemo, type ReactNode } from 'react'
 import type { SourceId } from '../../../shared/sources'
+import { turnAt, turnSize } from '../../../shared/turned-pages'
 import type { StripAnime } from '../anime/anime-marks'
 import type { PageSize } from '../pdf/renderer'
 import { useSecondTry } from '../sites/missing'
+import { useTurned } from '../state/page-turns'
 import { TranslatedLayer } from '../translate/TranslatedLayer'
 import { translationStore } from '../translate/store'
 import type { StripSlot } from './ChapterStrip'
@@ -38,14 +40,18 @@ export function SiteChapter({ slot, sourceId, work, label, elsewhere, anime, rtl
   // The reader around it goes over to the one for novels.
   const error = isText ? null : trouble
   const { tick, sizeOf, certain, learn, prefetch } = useWebPageSizes(images, false)
+  const turned = useTurned(chapterUrl, images?.length)
   // tick: sizes arrive over time (sizeOf reads them live).
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  const sizes = useMemo(() => images && images.map((_, index) => sizeOf(index + 1)), [images, sizeOf, tick])
+  const [sizes, sure] = useMemo(() => {
+    const seen = (size: PageSize | undefined, index: number): PageSize | undefined => size && turnSize(size, turnAt(turned, index + 1))
+    return images ? [images.map((_, index) => seen(sizeOf(index + 1), index)), certain().map(seen)] : [null, []]
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [images, sizeOf, certain, turned, tick])
   useLayoutEffect(() => {
     if (!sizes) return
     report(chapterUrl, sizes)
-    onSizes(certain())
-  }, [sizes, chapterUrl, report, certain, onSizes])
+    onSizes(sure)
+  }, [sizes, sure, chapterUrl, report, onSizes])
   const reader = useMemo(() => images && { sourceUrl: chapterUrl, pageCount: images.length, webImages: images }, [images, chapterUrl])
   useEffect(() => { if (reader) void translationStore.open(reader, work) }, [reader, work])
 

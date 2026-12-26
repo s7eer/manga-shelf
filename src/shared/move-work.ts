@@ -14,6 +14,7 @@ import { seasonOf, unlocked, wordsOf } from './chapter-order'
 import { seenMarks, type NewChapter } from './new-chapters'
 import { withoutReadNews } from './news'
 import { nextUp, partRead, type NextUp } from './next-up'
+import { readTurned } from './turned-pages'
 import type { FollowedWork, SourceChapter, SourceMangaDetails } from './sources'
 import { nameKey } from './title-key'
 import type { Bookmark, Chapter, Library, Progress, Series } from './types'
@@ -211,7 +212,10 @@ export function planMove(library: Library, move: WorkMove, now = Date.now()): Mo
     if (ours?.absolutePath) return { ...withoutKept(ours), number: chapter.number, label: chapter.label, file: chapter.file }
     // The text of a novel leaves no file here that would say that it is saved.
     const isText = novel && !!ours && saved.has(ours.file)
-    return { ...chapter, key, ...(isText ? { kept: true as const } : {}), ...(pages[chapter.file] ? { pageCount: pages[chapter.file] } : {}) }
+    const count = pages[chapter.file] ?? chapter.pageCount
+    // As many pages as here, as far as anybody knows: turned pages say for how many they are (turned-pages.ts).
+    const turned = chapter.turned ?? readTurned(ours?.turned, count)
+    return { ...chapter, key, ...(isText ? { kept: true as const } : {}), ...(count ? { pageCount: count } : {}), ...(turned ? { turned } : {}) }
   })
   const here = new Set(listed.map((chapter) => chapter.key))
   const stepped = inStep(all, match)

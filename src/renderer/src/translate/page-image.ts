@@ -1,6 +1,9 @@
 import { TILE_MAX, type TranslateTile } from '../../../shared/translate'
+import { turnSize, type Turn } from '../../../shared/turned-pages'
+import { drawTurned } from '../pdf/draw-turned'
 import { imagePages, isImageSource, pageBitmap } from '../pdf/sources'
 import { pageRenderer } from '../pdf/renderer'
+import { pageTurns } from '../state/page-turns'
 import { webImageSrc } from '../state/sources'
 import { TALL, TALL_WIDTH, cutBelow, type Slice } from './pages'
 
@@ -21,6 +24,8 @@ const PDF_FINE = 2000
  * of pixels tall, so the page is only ever drawn a part at a time.
  */
 export interface OpenPage {
+  /** How it was turned when it was opened: everything here is about the page as it is seen (turned-lines.ts). */
+  turn: Turn
   /** The size translation works in. */
   width: number
   height: number
@@ -40,12 +45,16 @@ async function picture(reader: PageReader, page: number, pdfWidth: number): Prom
 
 /** `max` is the longest side of an ordinary page, `tallWidth` the width of a strip. */
 export async function openPage(reader: PageReader, page: number, max = TILE_MAX, tallWidth = TALL_WIDTH): Promise<OpenPage> {
+  const turn = pageTurns.at(reader.sourceUrl, page)
   const { image, close } = await picture(reader, page, max > TILE_MAX ? PDF_FINE : PDF_WIDTH)
-  const tall = image.height > image.width * TALL
-  const scale = Math.min(1, tall ? tallWidth / image.width : max / Math.max(image.width, image.height))
-  const width = Math.max(1, Math.round(image.width * scale))
-  const height = Math.max(1, Math.round(image.height * scale))
+  // A canvas was drawn as the page is seen.
+  const left = image instanceof HTMLCanvasElement ? 0 : turn, seen = turnSize({ width: image.width, height: image.height }, left)
+  const tall = seen.height > seen.width * TALL
+  const scale = Math.min(1, tall ? tallWidth / seen.width : max / Math.max(seen.width, seen.height))
+  const width = Math.max(1, Math.round(seen.width * scale))
+  const height = Math.max(1, Math.round(seen.height * scale))
   return {
+    turn,
     width,
     height,
     close,
@@ -58,7 +67,7 @@ export async function openPage(reader: PageReader, page: number, max = TILE_MAX,
       ctx.fillStyle = '#fff'
       ctx.fillRect(0, 0, width, partHeight)
       ctx.imageSmoothingQuality = 'high'
-      ctx.drawImage(image, 0, top / height * image.height, image.width, partHeight / height * image.height, 0, 0, width, partHeight)
+      drawTurned(ctx, image, left, [0, top / height * seen.height, seen.width, partHeight / height * seen.height], [0, 0, width, partHeight])
       return canvas
     }
   }

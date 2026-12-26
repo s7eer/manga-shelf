@@ -8,11 +8,14 @@
  */
 import { useEffect, useMemo, useSyncExternalStore } from 'react'
 import { imageSize } from '../../../shared/image-size'
+import { isAcross, turnSize, type Turn } from '../../../shared/turned-pages'
+import { drawWhole } from '../pdf/draw-turned'
 import { hasChanged, unfinishedFile, type FileAsRead } from '../pdf/pictures'
 import { AbortedRender, getPageSize, pageRenderer, type PageSize } from '../pdf/renderer'
 import { isImageSource } from '../pdf/sources'
 import { hasBackend } from '../state/library'
 import { isLight } from '../state/light'
+import { pageTurns } from '../state/page-turns'
 import { webImageSrc } from '../state/sources'
 import type { PageReader } from '../translate/page-image'
 
@@ -68,7 +71,22 @@ export class Minis {
   private version = 0
 
   /** `strip`: its pictures are pieces of one, and not pages. */
-  constructor(readonly reader: PageReader, readonly strip: boolean) {}
+  constructor(readonly reader: PageReader, readonly strip: boolean) {
+    this.over.signal.addEventListener('abort', pageTurns.hear((url, pages) => { if (url === reader.sourceUrl) this.turned(pages) }))
+  }
+
+  /** These pages were turned: their pictures are others now. */
+  private turned(pages: readonly number[]): void {
+    for (const page of pages) this.forget(page)
+    this.tell()
+    this.work()
+  }
+
+  private forget(page: number): void {
+    const old = this.made.get(page)
+    this.made.delete(page)
+    if (old) URL.revokeObjectURL(old.url)
+  }
 
   readonly peek = (page: number): Mini | undefined => this.made.get(page)
   readonly news = (): number => this.version
@@ -111,10 +129,8 @@ export class Minis {
   }
 
   private async lookAgain(page: number, file: FileAsRead): Promise<void> {
-    const old = this.made.get(page)
-    if (!old || !(await hasChanged(file)) || this.over.signal.aborted || !this.unfinished.delete(page)) return
-    this.made.delete(page)
-    URL.revokeObjectURL(old.url)
+    if (!this.made.has(page) || !(await hasChanged(file)) || this.over.signal.aborted || !this.unfinished.delete(page)) return
+    this.forget(page)
     this.tell()
     this.work()
   }
@@ -145,8 +161,10 @@ export class Minis {
       const page = this.next()
       if (page === undefined) return
       this.making.add(page)
-      void this.make(page).then((mini) => {
-        if (this.over.signal.aborted) { URL.revokeObjectURL(mini.url); return }
+      const turn = pageTurns.at(this.reader.sourceUrl, page)
+      void this.make(page, turn).then((mini) => {
+        // Turned meanwhile, it is made anew.
+        if (this.over.signal.aborted || turn !== pageTurns.at(this.reader.sourceUrl, page)) { URL.revokeObjectURL(mini.url); return }
         this.made.set(page, mini)
         this.tell()
       }, async (error: unknown) => {
@@ -166,9 +184,9 @@ export class Minis {
     return Math.max(1, Math.round(Math.min(width, wanted, LONGEST * width / height)))
   }
 
-  private async make(page: number): Promise<Mini> {
+  private async make(page: number, turn: Turn): Promise<Mini> {
     const { sourceUrl, webImages } = this.reader
-    if (webImages) return encoded(await this.fromSite(webImages[page - 1]))
+    if (webImages) return encoded(await this.fromSite(webImages[page - 1], turn))
     const drawn = this.strip ? undefined : pageRenderer.peekAny(sourceUrl, page)
     if (drawn?.width) {
       this.note(page, drawn)
@@ -186,22 +204,22 @@ export class Minis {
     if (file) this.unfinished.set(page, file)
   }
 
-  private async fromSite(address: string): Promise<HTMLCanvasElement> {
+  private async fromSite(address: string, turn: Turn): Promise<HTMLCanvasElement> {
     const response = await fetch(webImageSrc(address), { signal: this.over.signal })
     if (!response.ok) throw new Error('This page is not here.')
     const blob = await response.blob()
     const size = imageSize(new Uint8Array(await blob.slice(0, HEAD).arrayBuffer()))
     if (!size) throw new Error('Nobody knows how large this picture is.')
     mayOpen(size)
-    const width = this.widthOf(size)
-    const bitmap = await createImageBitmap(blob, { resizeWidth: width, resizeHeight: Math.max(1, Math.round(size.height * width / size.width)), resizeQuality: 'high' })
+    const seen = turnSize(size, turn), width = this.widthOf(seen), height = Math.max(1, Math.round(seen.height * width / seen.width))
+    const bitmap = await createImageBitmap(blob, { ...(isAcross(turn) ? { resizeWidth: height, resizeHeight: width } : { resizeWidth: width, resizeHeight: height }), resizeQuality: 'high' })
     const canvas = document.createElement('canvas')
-    canvas.width = bitmap.width
-    canvas.height = bitmap.height
+    canvas.width = width
+    canvas.height = height
     const context = canvas.getContext('2d', { alpha: false })!
     context.fillStyle = '#fff'
     context.fillRect(0, 0, canvas.width, canvas.height)
-    context.drawImage(bitmap, 0, 0)
+    drawWhole(context, bitmap, turn, [0, 0, width, height])
     bitmap.close()
     return canvas
   }
