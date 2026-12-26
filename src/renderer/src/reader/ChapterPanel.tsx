@@ -1,6 +1,7 @@
 import { memo, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { AnimeLine } from '../anime/AnimeFlag'
 import type { AnimeMarks } from '../anime/anime-marks'
+import { useFromTheStart } from '../anime/useAnimeMarks'
 import { keyName } from './key-name'
 import { PlaceLeft } from './WayBackButton'
 
@@ -48,6 +49,9 @@ const Row = memo(function Row({ chapter, here, left, onOpen }: { chapter: PanelC
 export function ChapterPanel({ chapters, current, previous, next, left, anime, onOpen, onClose }: Props) {
   const panel = useRef<HTMLDivElement>(null)
   const [wanted, setWanted] = useState('')
+  const early = useFromTheStart(anime?.size ? anime : null)
+  const changed = useRef(false)
+  const lines = changed.current ? anime : early
   const open = useRef(onOpen)
   open.current = onOpen
   const pick = useRef((id: string) => open.current(id)).current
@@ -87,13 +91,13 @@ export function ChapterPanel({ chapters, current, previous, next, left, anime, o
         </button>
       </div>
       {chapters.length > MANY && (
-        <div className="field"><input type="search" aria-label="Find a chapter" placeholder="Find a chapter" value={wanted} onChange={(event) => setWanted(event.target.value)} /></div>
+        <div className="field"><input type="search" aria-label="Find a chapter" placeholder="Find a chapter" value={wanted} onChange={(event) => { changed.current = !!anime?.size; setWanted(event.target.value) }} /></div>
       )}
       <ol>
         {shown.map((chapter, index) => [
           chapter.group && chapter.group !== shown[index - 1]?.group && <li key={`${chapter.group}-${chapter.id}`} className="panel-group">{chapter.group}</li>,
           <Row key={chapter.id} chapter={chapter} here={chapter.id === current} left={left?.id === chapter.id && left.id !== current ? left.words : null} onOpen={pick} />,
-          anime?.has(chapter.id) && <AnimeLine key={`anime ${chapter.id}`} mark={anime.get(chapter.id)!} />
+          lines?.has(chapter.id) && <AnimeLine key={`anime ${chapter.id}`} mark={lines.get(chapter.id)!} />
         ])}
       </ol>
       {!shown.length && <p>No chapter is called that.</p>}

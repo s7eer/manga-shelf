@@ -14,6 +14,7 @@ Manga Shelf is a Windows desktop reader for manga, manhwa, manhua and novels: El
 | `npm run test:e2e` | Builds the app and drives it with Playwright |
 | `npm run try-site -- <site>` | Reads one site the way the app does, and shows what is read wrong |
 | `npm run pictures` | Takes the pictures of the README anew, with made-up works |
+| `node tests/lettering/measure.mjs` | Counts the faults in the lettering of translated pages, on made-up ones or your own |
 | `npm run fetch-tools` | Downloads Real-ESRGAN into `vendor/`, needed before `npm run build` |
 | `npm run build` | Makes the installer and the portable app in `release/` |
 

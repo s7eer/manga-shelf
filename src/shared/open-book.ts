@@ -10,6 +10,18 @@ export interface OpenBookPages {
   next: Uint8Array | null
 }
 
+/** Raised when pages are lettered in another way: what was kept before is out of date then. */
+const LETTERED = 3
+
+/** The place of the page read last comes first, then whatever else the pictures depend on. */
+export const openBookKeyFor = (chapterKey: string, source: string, page: number, ...rest: unknown[]): string =>
+  JSON.stringify([LETTERED, chapterKey, source, page, ...rest]).slice(0, 4000)
+
+/** The page read last of a kept book is this one, however it was lettered. */
+export const isBookAt = (key: string, chapterKey: string, source: string, page: number): boolean =>
+  // More stands behind the page in its key: without the comma page 4 would be page 40 as well.
+  key.replace(/^\[\d+,/, '').startsWith(`${JSON.stringify([chapterKey, source, page]).slice(1, -1)},`)
+
 /** Largest picture kept for one page. */
 export const OPEN_BOOK_MAX_BYTES = 2 * 1024 * 1024
 

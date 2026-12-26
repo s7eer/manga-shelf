@@ -2,7 +2,7 @@
 // corrected there, and the pages that were translated before have it corrected as well, with nobody asked again. A story
 // that is read as manga and as novel has one book, whichever of its titles a name came with. The sites are those of
 // move-sites.mjs, and the translator is a stand-in. Pictures: .tmp/shots/names-*.png.
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { chooseSite, launchApp, openSiteWork, ROOT, shot, goHome } from './harness.mjs'
 import { kept, onOld, onSite, QUAY, SITES, startSites } from './move-sites.mjs'
@@ -10,6 +10,8 @@ import { kept, onOld, onSite, QUAY, SITES, startSites } from './move-sites.mjs'
 const ok = (value, label) => { console.log(`${value ? 'PASS' : 'FAIL'}  ${label}`); if (!value) process.exitCode = 1 }
 const USER_DATA = resolve(ROOT, '.tmp/names-book')
 const LOG = join(USER_DATA, 'asked.jsonl')
+/** What the stand-in says from now on. */
+const STORY = join(USER_DATA, 'story.json')
 const range = (from, to) => Array.from({ length: to - from + 1 }, (_, index) => from + index)
 const at = (chapterKey, page) => ({ chapterKey: String(chapterKey), page, variant: null, updatedAt: Date.now() - 3600_000 })
 rmSync(USER_DATA, { recursive: true, force: true })
@@ -28,7 +30,7 @@ writeFileSync(join(USER_DATA, 'library.json'), JSON.stringify({
 writeFileSync(join(USER_DATA, 'sites.json'), JSON.stringify(SITES))
 const env = {
   MANGA_SHELF_FAKE_SITE: sites.address, MANGA_SHELF_SOURCES_OFF: '1', MANGA_SHELF_SOURCES_MIN_INTERVAL_MS: '0', MANGA_SHELF_SOURCES_BACKOFF_MS: '0',
-  MANGA_SHELF_FAKE_CLAUDE: resolve(ROOT, 'tests/fixtures/fake-claude.mjs'), FAKE_CLAUDE_LOG: LOG, FAKE_CLAUDE_LINE: 'أين توكيو؟ قل لتوكيو', FAKE_CLAUDE_TOP: '0.35', ANTHROPIC_API_KEY: 'must-not-be-used'
+  MANGA_SHELF_FAKE_CLAUDE: resolve(ROOT, 'tests/fixtures/fake-claude.mjs'), FAKE_CLAUDE_LOG: LOG, FAKE_CLAUDE_LINE: 'أين توكيو؟ قل لتوكيو', FAKE_CLAUDE_STORY: STORY, FAKE_CLAUDE_TOP: '0.35', ANTHROPIC_API_KEY: 'must-not-be-used'
 }
 const asked = () => (existsSync(LOG) ? readFileSync(LOG, 'utf8').trim().split('\n').length : 0)
 const errors = []
@@ -64,6 +66,16 @@ const correct = async (name, arabic, work) => {
   for (let tries = 0; tries < 100 && !(await page.evaluate((title) => window.mangaShelf.getWorkNames(title), work)).some((entry) => entry.name === name && entry.arabic === arabic); tries++) await page.waitForTimeout(100)
   await page.waitForTimeout(200)
 }
+/** The lines of a chapter as the window had them when it was done: what somebody saw. */
+const keptOf = (line) => readdirSync(join(USER_DATA, 'translations')).filter((name) => /^[a-f0-9]{40}\.json$/.test(name))
+  .map((name) => JSON.parse(readFileSync(join(USER_DATA, 'translations', name), 'utf8'))).filter(({ pages }) => Object.values(pages).flat().some(({ text }) => text.includes(line))).length
+/** Turns to the next chapter and translates it. */
+const translateNext = async (chapter) => {
+  await page.keyboard.press('n')
+  await page.waitForFunction((wanted) => [...document.querySelectorAll('.source-reader-image')].some((image) => image.naturalWidth > 0 && decodeURIComponent(image.src).includes(`/${wanted}/1.png`)), chapter)
+  await page.click('#translate')
+  await page.waitForFunction(() => document.querySelector('#translate')?.getAttribute('aria-pressed') === 'true' && !document.querySelector('#translate-note'), null, { timeout: 60_000 })
+}
 const saidOn = (chapter, work) => page.evaluate(async ([sourceUrl, title]) => (await window.mangaShelf.loadTranslation({ sourceUrl, pageCount: 8 }, title))?.pages[1]?.[0]?.text ?? null, [road.urlOf(chapter), work])
 
 await open()
@@ -92,12 +104,16 @@ try {
   ok(second !== first && await saidOn(3, 'My Road') === 'أين طوكيو؟ قل لطوكيو', `the page that was translated before has it corrected: ${await saidOn(3, 'My Road')}`)
   ok(asked() === once, 'nobody was asked for that again')
   await shot(page, 'names-page')
-  await page.keyboard.press('n')
-  await page.waitForFunction(() => [...document.querySelectorAll('.source-reader-image')].some((image) => image.naturalWidth > 0 && decodeURIComponent(image.src).includes('/4/1.png')))
-  await page.click('#translate')
-  await page.waitForFunction(() => document.querySelector('#translate')?.getAttribute('aria-pressed') === 'true' && !document.querySelector('#translate-note'), null, { timeout: 60_000 })
+  await translateNext(4)
   const { last } = JSON.parse(readFileSync(LOG, 'utf8').trim().split('\n').at(-1))
   ok(/"Tokio":"طوكيو"/.test(last), 'the next chapter is asked for with the name as it was corrected')
+  // The stand-in writes it the old way all the same.
+  ok(keptOf('أين طوكيو؟ قل لطوكيو') === 1 && await lettering() === second, 'and shows it that way at once, although the answer wrote it the old way')
+  writeFileSync(STORY, JSON.stringify({ line: 'أين طوقيو مع كورا؟', names: [{ name: 'TOKIO', arabic: 'طوقيو', gender: 'm' }, { name: 'Cora', arabic: 'كورا', gender: 'f' }] }))
+  await translateNext(5)
+  ok(keptOf('أين طوكيو مع كورا؟') === 1 && keptOf('طوقيو') === 0, 'an answer that has a spelling of its own for a known name is corrected before it is shown')
+  await page.evaluate(() => window.mangaShelf.setWorkName('My Road', 'Cora', null))
+  rmSync(STORY)
 
   // Its novel has another title.
   await workPage('The Long Way')

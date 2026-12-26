@@ -72,7 +72,7 @@ Reading, "Where the anime stopped" are on.
 | MangaUpdates | One, or two for a new work. Up to eight when several entries have to be looked at | After 30 days; after a week while the anime goes on; after two weeks when nothing was found |
 | AniList | One, and one more for a name that the table does not know | The same |
 
-- The questions wait in the same line as those of the Calendar (`src/main/calendar/asker.ts`), and entries the Calendar has read are not asked for again.
+- The questions wait in the same line as those of the Calendar (`src/main/calendar/asker.ts`). When the Calendar knows the entry number, the app skips the search and reads the entry once if the text is missing or out of date.
 - AniList takes one question every two seconds. The one of the page itself goes first: the page takes its shape by it.
 - At most 120 works in a day. After three failures in a row nobody is asked for ten minutes.
 - An old answer is shown at once and the new one at the next visit, so nothing changes while somebody looks at it.

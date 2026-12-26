@@ -133,7 +133,8 @@ export function useNovelArabic({ flow, item, series, work, n, percent }: Options
     again: () => { void start(true) },
     // The text itself says what it is: an Arabic one has no such button.
     anyway: () => undefined,
-    recheck: () => { void start(wantsAgain.current) },
+    // All of it is there, and still something went wrong: no new one could be made, and the old one is back. A new one is meant here, too.
+    recheck: () => { void start(wantsAgain.current || complete) },
     // Only the choice changes; nothing is sent until the reader asks for it.
     choose: (id: TranslatorId) => {
       void window.mangaShelf.chooseTranslator(id).then(() => {

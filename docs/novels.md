@@ -38,7 +38,7 @@ A novel is a series whose chapters have `kind: 'text'` (`src/shared/novel.ts`). 
   "she" there, and Arabic has to know it before. A part has about 1,800 words and up to 160 paragraphs (`NOVEL_PART`), so most chapters of web novels
   go whole and have no seam at all. Tried with 150 paragraphs and 2,900 words in one answer: nothing was left out, and the end was as good as the start.
 - **Paragraphs are shown while they are being written.** Claude Code hands its answer over in pieces (`--include-partial-messages`): `claudePieces` finds
-  them, `novel/stream.ts` reads each paragraph once its object is closed, `novel:arrival` brings it to the page. So the paragraphs come before the names
+  them, `answer-stream.ts` reads each paragraph once its object is closed, `novel:arrival` brings it to the page. So the paragraphs come before the names
   in the answer (`NOVEL_SCHEMA`), and the instructions say that somebody is waiting: without that line Claude thought for 20 seconds before a chapter with
   a "system". The first paragraph is there 2 to 4 seconds after T, before it were 17 to 30. A part that is stopped, or cut off by a limit, keeps what
   arrived; a wrong answer takes it back before it is asked for again. ChatGPT only answers at the end: its first part has 600 words (`WRITES_ALONG`).
@@ -60,8 +60,7 @@ A novel is a series whose chapters have `kind: 'text'` (`src/shared/novel.ts`). 
   in another file than before (moved, renamed, a longer edition, an Undo of these), its translation goes along (`shared/moved-texts.ts`, `state/carry-arabic.ts`).
   hand stays, and chapters translated before are shown with it (`shared/respell.ts`). Short names are words as well: Hu is "هو", which is "he".
   `shared/name-places.ts` looks into the book itself: in a paragraph that does not say the name, such a word is left alone. The book holds 3,000 names; a
-  request only carries those its part is about (`namesIn` in `work-names.ts`), for a manga the first 150. A novel and its manga have one book, also under
-  two titles that share a name. Another title in Series settings takes the names along.
+  request only carries those its part is about (`namesIn` in `names-to-send.ts`). When an answer writes one of them otherwise, it is corrected at the end of the
 
 ## Reading aloud (`speaker.ts`, `useVoice.ts`, `useReadAloud.ts`)
 - The window's own `speechSynthesis`, sentence by sentence, in the language the paragraph is shown in. `speaker.ts` knows neither page nor browser and is tested alone.

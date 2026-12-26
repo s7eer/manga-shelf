@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { OpenBookStore } from '../src/main/open-book'
-import { OPEN_BOOK_MAX_BYTES, readOpenBook } from '../src/shared/open-book'
+import { OPEN_BOOK_MAX_BYTES, isBookAt, openBookKeyFor, readOpenBook } from '../src/shared/open-book'
 import { pageBelow, type Shape } from '../src/renderer/src/home/page-below'
 
 const pages = { key: 'chapter 3, page 10', latest: new Uint8Array([1, 2, 3]), earlier: new Uint8Array([4, 5]), next: new Uint8Array([6]) }
@@ -28,6 +28,13 @@ describe('the open book on Home', () => {
     for (let n = 0; n < 26; n++) await store.save(`work ${n}`, pages)
     expect(readdirSync(directory)).toHaveLength(24)
     expect(await store.load('work 25')).toEqual(pages)
+  })
+  it('is known by the page it shows, however that was lettered', () => {
+    const at = ['c4', 'https://a.test/4'] as const, key = openBookKeyFor(...at, 4, true, null, 'words')
+    expect(isBookAt(key, ...at, 4)).toBe(true)
+    // Kept by a version that lettered otherwise.
+    expect(isBookAt(key.replace(/^\[\d+/, '[1'), ...at, 4)).toBe(true)
+    expect([isBookAt(openBookKeyFor(...at, 40, true), ...at, 4), isBookAt(key, 'c5', at[1], 4), isBookAt(key, at[0], 'https://a.test/5', 4)]).toEqual([false, false, false])
   })
   it('refuses what is not a page, and survives a damaged file', async () => {
     const store = new OpenBookStore(directory)

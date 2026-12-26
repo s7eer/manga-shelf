@@ -9,9 +9,11 @@ import { TRANSLATOR_NAMES, cleanLine, isTranslator, readNames, type KnownName, t
 import { copyFlushed, writeFlushed } from '../flushed'
 import type { TextEngine } from '../translate-engine'
 import type { KnownPlaces } from '../translation-places'
-import { namesIn, readTeller, type Teller, type WorkNames } from '../work-names'
+import { namesIn } from '../names-to-send'
+import { readTeller, type Teller, type WorkNames } from '../work-names'
 import { fileOrEarlier } from '../earlier-file'
 import { cleanArabic } from './clean'
+import { inOneSpelling } from './one-spelling'
 import { novelText, type NovelQuestion } from './prompt'
 import { NovelStream } from './stream'
 
@@ -60,7 +62,8 @@ export class NovelTranslator {
       if (!choice.get()) choice.set(request.translator)
       const { title, paragraphs, before, after = '' } = request
       const known = namesIn([title, ...paragraphs].join('\n'), await names.of(request.work))
-      const question: NovelQuestion = { title, paragraphs, before, after, names: known, teller: await names.teller(request.work), notes: this.options.notes() }
+      // A name may have been corrected since the paragraphs before were translated.
+      const question: NovelQuestion = { title, paragraphs, before: before.map(await names.speller(request.work)), after, names: known, teller: await names.teller(request.work), notes: this.options.notes() }
       let stream = new NovelStream(paragraphs)
       const listen = onArrival && ((piece: string | null): void => {
         if (piece === null) { stream = new NovelStream(paragraphs); return }
@@ -77,8 +80,8 @@ export class NovelTranslator {
       if ('wrong' in answer) answer = await ask(answer.wrong)
       if ('wrong' in answer) return { ok: false, reason: 'failed', message: `${program} left out part of the text, twice. What is already translated is kept. Try again.` }
       if ('ok' in answer) return answer
-      await names.add(request.work, mark(request.chapter), answer.names, answer.teller).catch(() => {})
-      return { ok: true, paragraphs: answer.paragraphs, names: [...known, ...answer.names] }
+      const wrong = await names.add(request.work, mark(request.chapter), answer.names, { teller: answer.teller, text: answer.paragraphs.join('\n') }).catch(() => [])
+      return { ok: true, ...inOneSpelling({ paragraphs: answer.paragraphs, originals: paragraphs, told: known, said: answer.names, wrong }, await names.withWays(request.work)) }
     } catch (error) {
       return { ok: false, reason: 'failed', message: `${program} could not be started. ${error instanceof Error ? error.message : ''}`.trim() }
     } finally {

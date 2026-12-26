@@ -37,6 +37,7 @@ export interface TranslateJob {
   work: string
   chapter: string
   translator: TranslatorId
+  afresh?: boolean
 }
 
 const NOTHING: ChapterArabic = { lines: {}, edition: 0, done: 0, need: 0, working: false, resting: false, failure: null }
@@ -140,9 +141,7 @@ class NovelArabic {
   async again(job: TranslateJob): Promise<void> {
     const id = novelRefKey(job.ref)
     if (this.job?.id === id) { this.stop(); await this.over }
-    this.kept.delete(id)
-    this.count(id, numbered(job.laid), {})
-    await this.translate(job)
+    await this.translate({ ...job, afresh: true })
   }
 
   /** The translations of these chapters came out of a file, or were taken out: they are read from the disk again. */
@@ -157,14 +156,16 @@ class NovelArabic {
     if (this.chapter(id).failure) this.update(id, { failure: null })
   }
 
-  private async run({ ref, laid, work, chapter, translator }: TranslateJob): Promise<void> {
+  private async run({ ref, laid, work, chapter, translator, afresh }: TranslateJob): Promise<void> {
     const id = novelRefKey(ref)
     const job = (this.job = { id, stopped: false, wake: () => {} })
     const texts = numbered(laid)
     const written = sent(laid)
-    const lines: Record<number, string> = { ...this.chapter(id).lines }
-    const names: Record<string, string> = { ...this.kept.get(id)?.names }
+    const lines: Record<number, string> = afresh ? {} : { ...this.chapter(id).lines }
+    const names: Record<string, string> = afresh ? {} : { ...this.kept.get(id)?.names }
     let failure: ChapterArabic['failure'] = null
+    /** What was there before it is made again. It comes back when no new one could be made: at a limit nobody loses what they had. */
+    let old: NovelTranslation | null = null
     /** The part that is being translated, empty between two of them, and whether some of it is there that was not kept yet. */
     let part: number[] = []
     let arrived = false
@@ -191,8 +192,15 @@ class NovelArabic {
       arrived = arrival.paragraphs !== null
       drawing ||= window.setTimeout(draw, DRAW_MS)
     })
-    this.count(id, texts, lines, { working: true, resting: false, failure: null })
     try {
+      // Forget after the old job's last save, while no other job can start.
+      if (afresh) {
+        this.update(id, { working: true, failure: null })
+        old = this.kept.get(id) ?? await window.mangaShelf.loadNovelTranslation(id).catch(() => null)
+        await window.mangaShelf.forgetNovelTranslation(id, work)
+        this.kept.delete(id)
+      }
+      this.count(id, texts, lines, { working: true, resting: false, failure: null })
       for (let first = true; !job.stopped && !this.waiting; first = false) {
         const done = (n: number): boolean => lines[n] !== undefined
         const at = (): number => this.places.get(id) ?? 1
@@ -227,6 +235,11 @@ class NovelArabic {
     } finally {
       deaf()
       window.clearTimeout(drawing)
+      if (old && !Object.keys(lines).length) {
+        this.kept.set(id, old)
+        this.count(id, texts, match(old, texts))
+        await window.mangaShelf.saveNovelTranslation(id, old).catch(() => {})
+      }
       this.job = null
       this.update(id, { working: false, resting: false, failure })
       // A limit or a missing sign-in stops the chapter that was to follow as well.

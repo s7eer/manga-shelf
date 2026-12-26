@@ -284,7 +284,7 @@ describe('a power cut while a novel is translated', () => {
   it('leaves the names book of the work as it was, what was corrected by hand too', async () => {
     const names = new WorkNames(dir)
     for (const [name, arabic] of BY_HAND) await names.set('Silver Road', name, arabic)
-    await names.add('Silver Road', 'chapter-1', [{ name: 'Hide', arabic: 'هيدي', gender: 'm' }], { name: 'Kaneki', gender: 'm' })
+    await names.add('Silver Road', 'chapter-1', [{ name: 'Hide', arabic: 'هيدي', gender: 'm' }], { teller: { name: 'Kaneki', gender: 'm' } })
     power.cut()
     const after = new WorkNames(dir)
     expect((await after.of('Silver Road')).map(({ name, arabic }) => [name, arabic])).toEqual([['Touka', 'توكا'], ['Kaneki', 'كانيكي'], ['Hide', 'هيدي']])

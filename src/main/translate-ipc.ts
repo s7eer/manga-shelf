@@ -1,7 +1,7 @@
 import { ipcMain } from 'electron'
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
-import type { TranslatorId } from '../shared/translate'
+import { PAGES_ARRIVE_EARLY, type TranslatorId } from '../shared/translate'
 import type { TranslatePrefs } from '../shared/translate-prefs'
 import type { AiCommand } from './ai-program'
 import { ClaudeCode, findClaude } from './claude-code'
@@ -27,6 +27,8 @@ export interface TranslateIpcOptions {
   pagesHere(sourceId: string, chapterUrl: string): Promise<string[] | null>
   /** Development only: scripts that answer in place of the AI programs. With any, no real one is used. */
   fakes?: Partial<Record<TranslatorId, string>>
+  /** Development only: pages are shown while the rest is still being translated. */
+  early?: boolean
 }
 
 /**
@@ -58,7 +60,8 @@ export function registerTranslation(options: TranslateIpcOptions): { stop(): voi
     prefs: options.prefs,
     earlier: options.earlier,
     fileStamp: async (sourceUrl) => { const path = pathOf(sourceUrl); return path ? stampOf(path) : '' },
-    places: places.forComics(pathOf)
+    places: places.forComics(pathOf),
+    early: PAGES_ARRIVE_EARLY || options.early
   })
   ipcMain.handle('translate:state', () => translator.status())
   ipcMain.handle('translate:choose', (_event, id: unknown) => translator.choose(id))
@@ -67,7 +70,9 @@ export function registerTranslation(options: TranslateIpcOptions): { stop(): voi
   ipcMain.handle('translate:load', (_event, key: unknown, work: unknown) => translator.load(key, work))
   ipcMain.handle('translate:save', (_event, key: unknown, value: unknown) => translator.save(key, value))
   ipcMain.handle('translate:forget', (_event, key: unknown, work: unknown) => translator.forget(key, work))
-  ipcMain.handle('translate:pages', (_event, request: unknown) => translator.translate(request))
+  ipcMain.handle('translate:pages', ({ sender }, request: unknown) => translator.translate(request, (arrival) => {
+    if (!sender.isDestroyed()) sender.send('translate:arrival', arrival)
+  }))
   ipcMain.handle('translate:load-sample', () => translator.loadSample())
   ipcMain.handle('translate:save-sample', (_event, sample: unknown) => translator.saveSample(sample))
   ipcMain.on('translate:cancel', () => translator.cancel())

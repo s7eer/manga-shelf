@@ -33,7 +33,7 @@ import type { TextMenu } from '../shared/text-menu'
 import type { OpenBookPages } from '../shared/open-book'
 import type { NovelArrival, NovelText, NovelTranslateReply, NovelTranslation } from '../shared/novel'
 import type { TranslatePrefs } from '../shared/translate-prefs'
-import type { ChapterTranslation, KnownName, TranslateReply, TranslationSample, TranslatorStatus } from '../shared/translate'
+import type { ChapterTranslation, KnownName, PageArrival, TranslateReply, TranslationSample, TranslatorStatus } from '../shared/translate'
 import { translationFiles } from './translation-files'
 import type { SiteCheck, SiteInfo, SiteStep, SiteStepState } from '../shared/sites'
 import type { AnimeStop } from '../shared/anime-stop'
@@ -286,6 +286,11 @@ const api: MangaShelfApi = {
   saveTranslation: (key, translation) => ipcRenderer.invoke('translate:save', key, translation) as Promise<void>,
   forgetTranslation: (key, work) => ipcRenderer.invoke('translate:forget', key, work) as Promise<void>,
   translatePages: (request) => ipcRenderer.invoke('translate:pages', request) as Promise<TranslateReply>,
+  onPageArrival: (listener) => {
+    const handler = (_event: unknown, arrival: PageArrival) => listener(arrival)
+    ipcRenderer.on('translate:arrival', handler)
+    return () => ipcRenderer.removeListener('translate:arrival', handler)
+  },
   cancelTranslation: () => ipcRenderer.send('translate:cancel'),
   loadOpenBook: (seriesId) => ipcRenderer.invoke('open-book:load', seriesId) as Promise<OpenBookPages | null>,
   saveOpenBook: (seriesId, pages) => ipcRenderer.invoke('open-book:save', seriesId, pages) as Promise<void>,
@@ -302,6 +307,7 @@ const api: MangaShelfApi = {
   cancelNovelTranslation: () => ipcRenderer.send('novel:translate-cancel'),
   loadNovelTranslation: (key) => ipcRenderer.invoke('novel:translation-load', key) as Promise<NovelTranslation | null>,
   saveNovelTranslation: (key, translation) => ipcRenderer.invoke('novel:translation-save', key, translation) as Promise<void>,
+  forgetNovelTranslation: (key, work) => ipcRenderer.invoke('novel:translation-forget', key, work) as Promise<void>,
   carryNovelTranslations: (moved) => ipcRenderer.invoke('novel:translations-carry', moved) as Promise<void>,
   getWorkNames: (work) => ipcRenderer.invoke('novel:names', work) as Promise<KnownName[]>,
   setWorkName: (work, name, arabic) => ipcRenderer.invoke('novel:name-set', work, name, arabic) as Promise<KnownName[]>,

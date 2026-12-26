@@ -4,6 +4,7 @@
  */
 import { join } from 'node:path'
 import type { Aired, AnimeText } from '../../shared/anime-stop'
+import { readKnownWork, type CalendarWork } from '../../shared/calendar/work'
 import { isMissingError, readTextWithRetry, writeTextDurablySync } from '../fs-safe'
 
 /** One work. */
@@ -14,14 +15,14 @@ export interface StoredAnime {
   text: AnimeText | null
   at: number
   /** What AniList has of its anime, where the text alone does not tell enough, and when it was asked. */
-  aired?: Aired & { at: number }
+  aired?: Aired & { at: number; missing?: true }
 }
 export interface StoredAnimes {
   version: 1
   /** By AniList's number. */
   works: Record<string, StoredAnime>
-  /** Names of works that are linked to nothing, and AniList's number for each. Null = nobody can say for sure. */
-  names: Record<string, { number: number | null; at: number }>
+  /** A name alone is not proof. Keep what each page must agree with. */
+  names: Record<string, { work: CalendarWork | null; at: number }>
 }
 
 const empty = (): StoredAnimes => ({ version: 1, works: {}, names: {} })
@@ -36,7 +37,11 @@ const pick = <T>(raw: unknown, read: (value: Record<string, unknown>) => T | nul
 function readWork({ entry, text, at, aired }: Record<string, unknown>): StoredAnime | null {
   if (!isNumber(entry) || !isTime(at)) return null
   const said = isObject(text) && typeof text.start === 'string' && typeof text.end === 'string' ? { start: text.start, end: text.end } : null
-  const shown = isObject(aired) && isTime(aired.at) ? { at: aired.at, series: texts(aired.series), films: texts(aired.films), ...(aired.awaited === true ? { awaited: true as const } : {}) } : null
+  const shown = isObject(aired) && isTime(aired.at) ? {
+    at: aired.at, series: texts(aired.series), films: texts(aired.films),
+    ...(aired.awaited === true ? { awaited: true as const } : {}),
+    ...(aired.missing === true ? { missing: true as const } : {})
+  } : null
   return { entry, text: said, at, ...(shown ? { aired: shown } : {}) }
 }
 
@@ -60,7 +65,11 @@ export class AnimeStore {
     try {
       const raw: unknown = JSON.parse(readTextWithRetry(this.file))
       if (!isObject(raw) || raw.version !== 1) return empty()
-      return { version: 1, works: pick(raw.works, readWork), names: pick(raw.names, ({ number, at }) => (isNumber(number) && isTime(at) ? { number, at } : null)) }
+      const names = pick(raw.names, ({ work, at }) => {
+        const found = readKnownWork(work)
+        return isTime(at) && (found || work === null) ? { work: found, at } : null
+      })
+      return { version: 1, works: pick(raw.works, readWork), names }
     } catch (error) {
       if (!isMissingError(error)) console.error('What is known of anime could not be read; it is asked for again', error)
       return empty()

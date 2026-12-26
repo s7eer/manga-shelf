@@ -22,6 +22,13 @@ const gate = chapter([
 ], { Hu: 'هو', Lu: 'لو' })
 
 describe('a corrected name that is a word as well', () => {
+  it('keeps a short name that is a word too where the book does not say it', () => {
+    const salem = chapter([
+      ['', ''], ['Salem came back.', 'عاد سالم.'], ['The road is safe.', 'الطريق سالم.'], ['He felt safe.', 'شعر أنه سالم.']
+    ], { Salem: 'سالم' })
+    expect(correct(salem, { name: 'Salem', arabic: 'سليم', gender: 'm' }))
+      .toEqual(['', 'عاد سليم.', 'الطريق سالم.', 'شعر أنه سالم.'])
+  })
   it('is corrected where the book says the name, and "he" stays "he"', () => {
     expect(correct(gate, { name: 'Hu', arabic: 'هوو', gender: 'm' }, { name: 'Lu', arabic: 'لو', gender: 'm' })).toEqual([
       'الفصل 1: البوابة', 'وقف هوو أمام البوابة ولم يقل شيئًا.', 'قال لو: «هو الذي حدّثتك عنه».', 'لو فتح البوابة فلن يوقفه أحد، وهو يعلم ذلك.',
@@ -56,6 +63,10 @@ describe('any other corrected name', () => {
     expect(correct(rudeus, { name: 'Rudeus Greyrat', arabic: 'روديوس غريرات', gender: 'm' }).slice(1)).toEqual(['رفع روديوس غريرات رأسه. «معلمتي؟»', 'لم يقل روديوس غريرات شيئًا.', '«روديوس غريرات!»'])
     const wei = chapter([['', ''], ['Wei left. “In the morning,” he said.', 'خرج في، وقال: «في الصباح».']], { 'Hu Wei': 'في' })
     expect(correct(wei, { name: 'Hu Wei', arabic: 'هو وِي', gender: 'm' })[1]).toBe('خرج هو وِي، وقال: «في الصباح».')
+  })
+  it('is corrected everywhere, short as it is, when it is the name in Arabic letters', () => {
+    const iskel = chapter([['', ''], ['Iskel said nothing.', 'لم تقل إسكل شيئًا.'], ['She counted her arrows.', 'كانت إسكل تعدّ سهامها.'], ['She was fast.', 'كانت إسكل سريعة.']], { Iskel: 'إسكل' })
+    expect(correct(iskel, { name: 'Iskel', arabic: 'إيسكل', gender: 'f' }).slice(1)).toEqual(['لم تقل إيسكل شيئًا.', 'كانت إيسكل تعدّ سهامها.', 'كانت إيسكل سريعة.'])
   })
   it('that turns out to be a word stays one where the book does not say the name', () => {
     const rain = chapter([

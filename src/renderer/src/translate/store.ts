@@ -35,7 +35,10 @@ interface Piece {
   slice: Slice
   /** Height of the whole prepared page. */
   height: number
-  tile: TranslateTile
+  /** Its picture, until it is sent: a long chapter would fill the memory. */
+  tile?: TranslateTile
+  /** Once it is translated: its lines, with their places on the whole page. */
+  lines?: TranslatedLine[]
 }
 
 /** A page as it is sent, in one piece or in several; null when it cannot be read. */
@@ -84,6 +87,7 @@ class TranslationStore {
   private listeners = new Set<() => void>()
   private job: string | null = null
   private stopping = false
+  private requests = 0
   /** The title each chapter's names were read for, and whether one was corrected while a chapter is being translated. */
   private readFor = new Map<string, string>()
   private outdated = false
@@ -160,15 +164,16 @@ class TranslationStore {
     if (!lines?.length || this.overlays.get(key)?.lines === lines) return
     const entry = { lines, patches: null as Patch[] | null }
     this.overlays.set(key, entry)
-    void this.chosenLettering().then((lettering) => makeOverlay(reader, page, lines, lettering)).then((patches) => {
-      if (this.overlays.get(key) !== entry) return
+    const isWanted = (): boolean => this.overlays.get(key) === entry
+    void this.chosenLettering().then((lettering) => (isWanted() ? makeOverlay(reader, page, lines, lettering, isWanted) : [])).then((patches) => {
+      if (!isWanted()) return
       // Newest last; the oldest pictures no longer on screen are let go.
       this.overlays.delete(key)
       this.overlays.set(key, { lines, patches })
       this.trim()
       this.notify()
     }).catch(() => {
-      if (this.overlays.get(key) !== entry) return
+      if (!isWanted()) return
       this.overlays.delete(key)
       this.notify()
     })
@@ -197,27 +202,37 @@ class TranslationStore {
     this.update(sourceUrl, { doc, working: true, failure: null, unread: [] })
     // Set while requests are out, so it is kept on an object the compiler does not narrow.
     const outcome: { failure: ChapterState['failure'] } = { failure: null }
-    /** Tiles of a page still to come back, and its lines so far. */
-    const open = new Map<number, { left: number; lines: TranslatedLine[] }>()
+    /** The pieces each page was sent in. */
+    const open = new Map<number, Piece[]>()
     const finish = (page: number, lines: TranslatedLine[]): void => {
-      doc.pages = { ...doc.pages, [page]: lines.sort((one, two) => one.box[1] - two.box[1]) }
+      const sorted = lines.sort((one, two) => one.box[1] - two.box[1])
+      // One that is shown already is mostly the same when the answer is whole, and is not lettered again.
+      if (JSON.stringify(doc.pages[page]) !== JSON.stringify(sorted)) doc.pages = { ...doc.pages, [page]: sorted }
+    }
+    const take = (piece: Piece, lines: TranslatedLine[]): void => {
+      piece.lines = lines.map((line) => onPage(line, piece.slice, piece.height))
+      const pieces = open.get(piece.page)!
+      if (pieces.every((one) => one.lines)) finish(piece.page, pieces.flatMap((one) => one.lines!))
     }
     const send = async (pieces: Piece[]): Promise<void> => {
       if (!pieces.length || this.stopping) return
-      const reply = await window.mangaShelf.translatePages({
-        translator, sourceUrl, work, title: chapter ? `${work}, ${chapter}` : work,
-        tiles: pieces.map((piece) => piece.tile), context: contextFor(doc, pieces[0].page)
+      const id = ++this.requests, tiles = pieces.map((piece) => piece.tile!)
+      for (const piece of pieces) delete piece.tile
+      const deaf = window.mangaShelf.onPageArrival(({ request, tile, lines }) => {
+        if (request !== id || !pieces[tile]) return
+        take(pieces[tile], lines)
+        this.update(sourceUrl, { doc: { ...doc } })
       })
+      const reply = await window.mangaShelf.translatePages({
+        id, translator, sourceUrl, work, title: chapter ? `${work}, ${chapter}` : work,
+        tiles, context: contextFor(doc, pieces[0].page)
+      }).finally(deaf)
       if (!reply.ok) {
         if (reply.reason !== 'cancelled') outcome.failure ??= reply
         this.stopping = true
         return
       }
-      pieces.forEach((piece, index) => {
-        const page = open.get(piece.page)!
-        page.lines.push(...reply.tiles[index].map((line) => onPage(line, piece.slice, piece.height)))
-        if (--page.left === 0) finish(piece.page, page.lines)
-      })
+      pieces.forEach((piece, index) => take(piece, reply.tiles[index]))
       this.update(sourceUrl, { doc: { ...doc } })
       await window.mangaShelf.saveTranslation({ sourceUrl, pageCount }, doc)
     }
@@ -247,7 +262,7 @@ class TranslationStore {
         }
         inARow = 0
         if (!pieces.length) { finish(number, []); continue }
-        open.set(number, { left: pieces.length, lines: [] })
+        open.set(number, pieces)
         for (const piece of pieces) {
           batch.push(piece)
           if (batch.length < TILES_PER_REQUEST) continue
@@ -293,6 +308,20 @@ class TranslationStore {
     for (const key of [...this.overlays.keys()]) if (key.startsWith(`${sourceUrl}#`)) this.overlays.delete(key)
     this.chapters.delete(sourceUrl)
     this.notify()
+  }
+
+  /** Make the translation of a chapter anew. The old one comes back when no new one could be made: at a limit nobody loses what they had. */
+  async again(reader: PageReader, title: ChapterTitle, current: number, translator: TranslatorId): Promise<void> {
+    if (this.job) return
+    const { sourceUrl, pageCount } = reader
+    const { doc: old } = this.chapter(sourceUrl)
+    await this.forget(reader, title.work)
+    await this.translate(reader, title, current, translator)
+    const { doc, failure } = this.chapter(sourceUrl)
+    if (!old || this.job === sourceUrl || Object.values(doc?.pages ?? {}).some((lines) => lines.length)) return
+    await window.mangaShelf.saveTranslation({ sourceUrl, pageCount }, old)
+    this.put(sourceUrl, old)
+    this.update(sourceUrl, { failure })
   }
 
   clearFailure(sourceUrl: string): void {

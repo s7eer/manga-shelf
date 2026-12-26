@@ -572,8 +572,9 @@ const parts = {
     const wide = { ...moon, folders: [more], chapters: [...moon.chapters, { key: '4', number: 4, label: 'Chapter 4', file: 'Chapter 4.cbz', absolutePath: join(more, 'Chapter 4.cbz'), kind: 'zip', variants: [] }] }
     const both = await open(data([wide]), join(more, 'Chapter 5.cbz'))
     ok(await both.shows('Chapter 5 | Paper Moon · Volume 1', PINK) && await both.keep.count() === 0, `one that came unseen into another folder of its work opens there, too: ${await both.name()}`)
-    await nap(600)
-    ok(both.library().series[0].chapters.map(({ key }) => key).join() === '1,2,3,4,5', `and the work has the chapters of both: ${both.library().series[0].chapters.map(({ key }) => key).join()}`)
+    const keys = () => both.library().series[0].chapters.map(({ key }) => key).join()
+    for (let i = 0; i < 100 && keys() !== '1,2,3,4,5'; i++) await nap(100)
+    ok(keys() === '1,2,3,4,5', `and the work has the chapters of both: ${keys()}`)
     await both.app.close()
 
     // Read first, and then added by the dialog.

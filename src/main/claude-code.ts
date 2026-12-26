@@ -1,10 +1,11 @@
 import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { delimiter, join } from 'node:path'
-import type { TranslateReply, TranslatorState } from '../shared/translate'
+import { readPage, type TranslateReply, type TranslatorState } from '../shared/translate'
 import { AiProgram, jsonLines, type AiCommand, type AiRun } from './ai-program'
+import { AnswerStream } from './answer-stream'
 import { claudeArgs, claudeMessage, claudeText, claudeTextArgs, type Question, type TextQuestion } from './translate-prompt'
-import { replyFrom, type AnswerListener, type Engine, type Refusal, type TextEngine } from './translate-engine'
+import { replyFrom, type AnswerListener, type Engine, type Refusal, type TextEngine, type WrittenPage } from './translate-engine'
 
 /** Translating with the person's own Claude Code, used as it is. */
 
@@ -51,9 +52,15 @@ export class ClaudeCode implements Engine, TextEngine {
     }
   }
 
-  async ask(question: Question, timeoutMs: number, signal: AbortSignal): Promise<TranslateReply> {
+  async ask(question: Question, timeoutMs: number, signal: AbortSignal, onPage?: (page: WrittenPage) => void): Promise<TranslateReply> {
     if (!this.program.installed()) return NOT_INSTALLED
-    return readClaudeRun(await this.program.run(claudeArgs(question), claudeMessage(question), timeoutMs, signal), question)
+    if (!onPage) return readClaudeRun(await this.program.run(claudeArgs(question), claudeMessage(question), timeoutMs, signal), question)
+    let answer = new AnswerStream()
+    const listen = claudePieces((piece) => {
+      if (piece === null) { answer = new AnswerStream(); return }
+      for (const page of answer.read(piece).flatMap((entry) => readPage(entry, question.tiles) ?? [])) onPage(page)
+    })
+    return readClaudeRun(await this.program.run([...claudeArgs(question, true), '--include-partial-messages'], claudeMessage(question), timeoutMs, signal, listen), question)
   }
 
   async askText<T>(question: TextQuestion, read: (answer: unknown) => T | null, timeoutMs: number, signal: AbortSignal, listen?: AnswerListener): Promise<T | Refusal> {

@@ -1,4 +1,4 @@
-import type { OpenBookPages } from '../../../shared/open-book'
+import { openBookKeyFor, type OpenBookPages } from '../../../shared/open-book'
 import type { ChapterTranslation } from '../../../shared/translate'
 import type { TranslatePrefs } from '../../../shared/translate-prefs'
 import type { Chapter, Progress, Series } from '../../../shared/types'
@@ -179,8 +179,8 @@ export function openBookKey({ series, chapter, progress, facing, translation, pr
   const { page, variant } = progress
   const lines = translation && [page - 1, page, page + 1, page + 2].map((number) => (translation.pages[number] ?? []).map((line) => line.text).join('|'))
   const ends = page >= (chapterPageCount(chapter, variant) ?? Infinity)
-  return JSON.stringify([2, chapter.key, translationKeyOf(series, chapter, variant), page, facing,
-    ends ? chapterAfter(series, chapter)?.key ?? null : null, lines && textHash(JSON.stringify([prefs.font, prefs.size, ...lines]))]).slice(0, 4000)
+  return openBookKeyFor(chapter.key, translationKeyOf(series, chapter, variant), page, facing,
+    ends ? chapterAfter(series, chapter)?.key ?? null : null, lines && textHash(JSON.stringify([prefs.font, prefs.size, ...lines])))
 }
 
 /** The first page of the chapter after this one; null when this is the last. */

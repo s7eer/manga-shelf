@@ -50,8 +50,13 @@ export interface TranslationKey {
 export const TRANSLATORS = ['claude', 'chatgpt'] as const
 export type TranslatorId = (typeof TRANSLATORS)[number]
 export const TRANSLATOR_NAMES: Record<TranslatorId, string> = { claude: 'Claude', chatgpt: 'ChatGPT' }
-/** Hands over what it has written of a text so far, so nobody waits for the end of a part (novels). */
+/** Hands over what it has written so far, so nobody waits for the end of an answer. */
 export const WRITES_ALONG: Record<TranslatorId, boolean> = { claude: true, chatgpt: false }
+/**
+ * Each page is shown as soon as it is translated, while the rest of the answer is still being written. It asks in another
+ * way, and that has not been tried with the real program yet: until then an answer is read when it is whole.
+ */
+export const PAGES_ARRIVE_EARLY = false
 /** Longest side of an ordinary page as sent to each: ChatGPT reads smaller pages as well, for half the usage. */
 export const PAGE_MAX: Record<TranslatorId, number> = { claude: TILE_MAX, chatgpt: 1200 }
 
@@ -76,6 +81,8 @@ export interface TranslateTile {
 }
 
 export interface TranslateRequest {
+  /** Its number, for the pages that arrive before the answer is whole. */
+  id?: number
   translator: TranslatorId
   /** The chapter's own address, and its work: names are kept for the whole work. */
   sourceUrl: string
@@ -91,6 +98,14 @@ export interface TranslateRequest {
 export type TranslateReply =
   | { ok: true; tiles: TranslatedLine[][]; names: KnownName[] }
   | { ok: false; reason: TranslateFailure; message: string }
+
+/** A tile of a request that is translated while the others are still being written. */
+export interface PageArrival {
+  request: number
+  /** Its place in the request, and its lines as in a reply. */
+  tile: number
+  lines: TranslatedLine[]
+}
 
 export type TranslateFailure = 'not-installed' | 'signed-out' | 'limit' | 'cancelled' | 'failed'
 
@@ -129,22 +144,26 @@ export function toFractions(value: unknown, width: number, height: number): Box 
   return (box[2] - box[0]) * width >= 3 && (box[3] - box[1]) * height >= 3 ? box : null
 }
 
-/** Read the model's answer. Null when it is not an answer at all; single bad lines are dropped. */
-export function readAnswer(value: unknown, tiles: { width: number; height: number }[]): TranslatedLine[][] | null {
+/** One page of a model's answer: which tile it is, its lines, and the names that came with it. Null when it is none; single bad lines are dropped. */
+export function readPage(value: unknown, tiles: readonly { width: number; height: number }[]): { tile: number; lines: TranslatedLine[]; names: KnownName[] } | null {
+  const page = record(value)
+  const tile = typeof page?.page === 'number' ? page.page - 1 : -1
+  if (!tiles[tile] || !Array.isArray(page?.items)) return null
+  const lines = page.items.flatMap((raw): TranslatedLine[] => {
+    const item = record(raw)
+    const text = cleanLine(item?.arabic)
+    const box = toFractions(item?.box, tiles[tile].width, tiles[tile].height)
+    return text && box ? [{ box, text }] : []
+  })
+  return { tile, lines, names: readNames(page.names) }
+}
+
+/** Read the model's answer. Null when it is not an answer at all. */
+export function readAnswer(value: unknown, tiles: readonly { width: number; height: number }[]): TranslatedLine[][] | null {
   const pages = record(value)?.pages
   if (!Array.isArray(pages)) return null
   const out: TranslatedLine[][] = tiles.map(() => [])
-  for (const entry of pages) {
-    const page = record(entry)
-    const index = typeof page?.page === 'number' ? page.page - 1 : -1
-    if (!tiles[index] || !Array.isArray(page?.items)) continue
-    for (const raw of page.items) {
-      const item = record(raw)
-      const text = cleanLine(item?.arabic)
-      const box = toFractions(item?.box, tiles[index].width, tiles[index].height)
-      if (text && box) out[index].push({ box, text })
-    }
-  }
+  for (const page of pages.flatMap((entry) => readPage(entry, tiles) ?? [])) out[page.tile].push(...page.lines)
   return out
 }
 

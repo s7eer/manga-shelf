@@ -1,13 +1,21 @@
-import { readAnswer, readNames, type TranslateReply, type TranslatorState } from '../shared/translate'
+import { readAnswer, readNames, type KnownName, type TranslatedLine, type TranslateReply, type TranslatorState } from '../shared/translate'
 import type { Question, TextQuestion } from './translate-prompt'
 
 /** Why there is no translation, in words for the reader. */
 export type Refusal = Extract<TranslateReply, { ok: false }>
 
+/** A page that is translated while others are still being written: which tile of the question, its lines, and the names that are new on it. */
+export interface WrittenPage {
+  tile: number
+  lines: TranslatedLine[]
+  names: KnownName[]
+}
+
 /** One AI program that can translate pages. */
 export interface Engine {
   state(): Promise<TranslatorState>
-  ask(question: Question, timeoutMs: number, signal: AbortSignal): Promise<TranslateReply>
+  /** `onPage` is for programs that hand the answer over while they write it (Claude Code); the others never call it. */
+  ask(question: Question, timeoutMs: number, signal: AbortSignal, onPage?: (page: WrittenPage) => void): Promise<TranslateReply>
   stopAll(): void
 }
 
@@ -27,5 +35,9 @@ export function replyFrom(answer: unknown, tiles: { width: number; height: numbe
   let value = answer
   if (typeof value === 'string') try { value = JSON.parse(value) } catch { return null }
   const read = readAnswer(value, tiles)
-  return read && { ok: true, tiles: read, names: readNames((value as { names?: unknown }).names) }
+  if (!read) return null
+  // The names stand beside the pages, or with the page each of them is new on.
+  const { pages } = value as { pages: unknown }
+  const lists = [value, ...(Array.isArray(pages) ? pages : [])].flatMap((part) => (part as { names?: unknown } | null)?.names ?? [])
+  return { ok: true, tiles: read, names: readNames(lists) }
 }

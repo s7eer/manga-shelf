@@ -511,6 +511,8 @@ try {
   await page.waitForFunction(() => document.querySelector('.novel-chapter[data-chapter="3"] .novel-title')?.textContent.startsWith('الفصل 3') && !document.querySelector('#translate.is-working'), null, { timeout: 15_000 })
   ok(asked().length === count + 2 && asked().at(-1).again, 'an answer with a paragraph missing is asked for once more')
   await bars()
+  const hasZed = () => page.evaluate(async () => (await window.mangaShelf.getWorkNames('The Lighthouse')).some(({ name }) => name === 'Zed'))
+  ok(await hasZed(), 'the second answer brought a name only this chapter has')
   writeFileSync(SHORT, '2')
   count = asked().length
   await page.click('#reader-view')
@@ -525,7 +527,7 @@ try {
   rmSync(LIMIT)
   await page.click('#translate-note button:has-text("Try again")')
   await page.waitForFunction(() => document.querySelector('.novel-chapter[data-chapter="3"] .novel-title')?.textContent.startsWith('الفصل 3') && !document.querySelector('#translate.is-working'), null, { timeout: 15_000 })
-  ok(true, 'and trying again later goes on')
+  ok(!(await hasZed()), 'the new translation forgets the name only the old one brought')
   const signs = await page.evaluate(() => {
     const edge = (paragraph) => { const range = document.createRange(); range.selectNodeContents(paragraph); return Math.round(range.getBoundingClientRect().right) }
     const all = [...document.querySelectorAll('.novel-chapter[data-chapter="3"] .novel-chunk p')]

@@ -2,7 +2,7 @@ import type { IpcMain } from 'electron'
 import { isSourceId } from '../shared/sources'
 import { siteFailure, type LookupResult } from '../shared/online'
 import type { NovelArrival, NovelRef, NovelText, NovelTranslateReply, NovelTranslation } from '../shared/novel'
-import type { KnownName } from '../shared/translate'
+import { cleanLine, type KnownName } from '../shared/translate'
 import { classifyError } from './lookup'
 
 /**
@@ -18,6 +18,7 @@ export interface NovelParts {
   cancel(): void
   loadTranslation(key: string): Promise<NovelTranslation | null>
   saveTranslation(key: string, value: unknown): Promise<void>
+  forgetTranslation(key: string, work: string): Promise<void>
   carryTranslations(moved: [from: string, to: string, copy: boolean][]): Promise<void>
   /** The names book of a work: read it, and correct a name (null takes it out). */
   names(work: unknown): Promise<KnownName[]>
@@ -58,6 +59,10 @@ export function registerNovelIpc(ipcMain: IpcMain, parts: () => NovelParts): voi
   ipcMain.handle('novel:translation-load', (_event, key: unknown) => (isText(key) ? parts().loadTranslation(key) : null))
   ipcMain.handle('novel:translation-save', async (_event, key: unknown, value: unknown) => {
     if (isText(key)) await parts().saveTranslation(key, value)
+  })
+  ipcMain.handle('novel:translation-forget', async (_event, key: unknown, work: unknown) => {
+    if (!isText(key) || typeof work !== 'string') throw new Error('Not a chapter.')
+    await parts().forgetTranslation(key, cleanLine(work)?.slice(0, 200) ?? '')
   })
   ipcMain.handle('novel:translations-carry', async (_event, raw: unknown) => {
     const moved = (Array.isArray(raw) ? raw : []).flatMap((entry: unknown): [string, string, boolean][] => (Array.isArray(entry) && isText(entry[0]) && isText(entry[1]) ? [[entry[0], entry[1], entry[2] === true]] : []))

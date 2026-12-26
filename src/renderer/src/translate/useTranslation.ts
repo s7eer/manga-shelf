@@ -74,9 +74,8 @@ export function useTranslation(reader: PageReader | null, work: string, chapterN
     wantsAgain.current = afresh && !ready
     if (!ready) { setOpen('setup'); return }
     // What is there stays until a new one can be made: it may be a friend's.
-    if (afresh) await translationStore.forget(reader, work)
     translationStore.show(true)
-    await translationStore.translate(reader, { work, chapter: chapterName }, currentPage, now.chosen)
+    await translationStore[afresh ? 'again' : 'translate'](reader, { work, chapter: chapterName }, currentPage, now.chosen)
     setOpen((note) => (note === 'working' ? null : note))
   }, [reader, work, chapterName, currentPage])
 
@@ -102,7 +101,8 @@ export function useTranslation(reader: PageReader | null, work: string, chapterN
     stop: useCallback(() => { turn.current++; translationStore.stop(); setOpen(null) }, []),
     again: useCallback(() => { void start(true) }, [start]),
     anyway: useCallback(() => { wantAnyway(work); void start() }, [work, start]),
-    recheck: useCallback(() => { void start(wantsAgain.current) }, [start]),
+    // Every page is there, and still something went wrong: no new one could be made, and the old one is back. A new one is meant here, too.
+    recheck: useCallback(() => { void start(wantsAgain.current || (pageCount > 0 && donePages >= pageCount)) }, [start, donePages, pageCount]),
     // Only the choice changes; nothing is sent until the reader asks for it.
     choose: useCallback((id: TranslatorId) => {
       void window.mangaShelf.chooseTranslator(id).then(() => {

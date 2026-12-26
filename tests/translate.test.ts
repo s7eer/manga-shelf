@@ -6,13 +6,11 @@ import type { AiRun } from '../src/main/ai-program'
 import { claudeCandidates, claudeEnv, findClaude, readClaudeRun } from '../src/main/claude-code'
 import { codexCandidates, codexEnv, findCodex, readCodexRun } from '../src/main/codex'
 import { Translator, validateRequest } from '../src/main/translate'
-import type { Engine } from '../src/main/translate-engine'
-import { CHATGPT_MODEL, chatgptMessage, chatgptPrompt, claudeArgs, claudeMessage, claudePrompt, codexArgs, type Question } from '../src/main/translate-prompt'
+import { replyFrom, type Engine } from '../src/main/translate-engine'
+import { ANSWER_SCHEMA, CHATGPT_MODEL, chatgptMessage, chatgptPrompt, claudeArgs, claudeMessage, claudePrompt, codexArgs, type Question } from '../src/main/translate-prompt'
 import { WorkNames } from '../src/main/work-names'
 import { cleanLine, defaultTranslator, readAnswer, readNames, readTranslation, toFractions, type TranslateReply, type TranslatorId } from '../src/shared/translate'
-import { background, preparePage, type Pixels } from '../src/renderer/src/translate/bubbles'
-import { FACES, breakLines, fit, largestFor, pageUnit, wrap } from '../src/renderer/src/translate/fit'
-import { DEFAULT_TRANSLATE_PREFS, LETTERING_FONTS, NOTES_MAX, STYLES, readTranslatePrefs } from '../src/shared/translate-prefs'
+import { DEFAULT_TRANSLATE_PREFS, NOTES_MAX, STYLES, readTranslatePrefs } from '../src/shared/translate-prefs'
 import { contextFor, onPage, pageOrder, bands, cutBelow, unreadWords } from '../src/renderer/src/translate/pages'
 
 const tile = { width: 1000, height: 1600, jpeg: new Uint8Array([1, 2, 3]) }
@@ -21,6 +19,10 @@ const wording = { style: 'balanced' as const, notes: '' }
 const answer = { pages: [{ page: 1, items: [{ box: [100, 160, 300, 320], arabic: 'مرحبا' }] }] }
 
 describe('reading the answer', () => {
+  it('treats a malformed page list as no answer', () => {
+    expect(replyFrom({ pages: {} }, [tile])).toBeNull()
+    expect(replyFrom({ pages: 5 }, [tile])).toBeNull()
+  })
   it('turns pixel boxes into fractions and drops what is not usable', () => {
     expect(toFractions([100, 160, 300, 320], 1000, 1600)).toEqual([0.1, 0.1, 0.3, 0.2])
     expect(toFractions([300, 160, 100, 320], 1000, 1600)).toBeNull()
@@ -66,6 +68,16 @@ describe('Claude Code', () => {
     expect(message.message.content[0].text).toBe('Page 1 (1000 x 1600 pixels):')
     expect(message.message.content[2].text).toContain('سطر')
     expect(message.message.content[2].text).toContain('"Azuma":"أزوما"')
+  })
+  it('is told who is a woman and who is a man, and asked for it', () => {
+    const last = (names: Question['names']): string => JSON.parse(claudeMessage({ title: 'A', tiles: [tile], context: [], names, ...wording })).message.content[2].text
+    const names: Question['names'] = [{ name: 'Mira', arabic: 'ميرا', gender: 'f' }, { name: 'Tokio', arabic: 'توكيو', gender: 'm' }, { name: 'Karrowgate', arabic: 'كاروغيت' }]
+    expect(last(names)).toContain('{"Mira":"ميرا","Tokio":"توكيو","Karrowgate":"كاروغيت"}')
+    expect(last(names)).toContain('{"women":["Mira"],"men":["Tokio"]}')
+    expect(last(names.slice(2))).not.toContain('a woman')
+    expect(ANSWER_SCHEMA.properties.names.items.required).toContain('gender')
+    expect(replyFrom({ pages: [], names: [{ name: 'Mira', arabic: 'ميرا', gender: 'f' }, { name: 'Karrowgate', arabic: 'كاروغيت', gender: '-' }, { name: 'Iskel', arabic: 'إيسكل', gender: '?' }] }, [tile]))
+      .toEqual({ ok: true, tiles: [[]], names: [{ name: 'Mira', arabic: 'ميرا', gender: 'f' }, { name: 'Karrowgate', arabic: 'كاروغيت' }, { name: 'Iskel', arabic: 'إيسكل' }] })
   })
 })
 
@@ -121,20 +133,53 @@ describe('Codex', () => {
 describe('names of a work', () => {
   const folders: string[] = []
   afterEach(() => { for (const folder of folders.splice(0)) rmSync(folder, { recursive: true, force: true }) })
-  it('keeps the first spelling, shares it between sites, and forgets a chapter', async () => {
+  it('keeps the first spelling, shares it between sites, and forgets with a chapter what no other one has', async () => {
     const directory = mkdtempSync(join(tmpdir(), 'manga-names-'))
     folders.push(directory)
     const names = new WorkNames(directory)
+    const [tokio, palma, azuma] = [{ name: 'Tokio', arabic: 'توكيو' }, { name: 'Palma', arabic: 'بالما' }, { name: 'Azuma', arabic: 'أزوما' }]
     await Promise.all([
-      names.add('Choujin X', 'a', [{ name: 'Tokio', arabic: 'توكيو' }]),
-      names.add('Choujin X', 'b', [{ name: 'TOKIO', arabic: 'طوكيو' }, { name: 'Azuma', arabic: 'أزوما' }])
+      names.add('Choujin X', 'a', [tokio, palma], { text: '' }),
+      names.add('Choujin X', 'b', [{ name: 'TOKIO', arabic: 'طوكيو' }, azuma], { text: '' })
     ])
-    expect(await names.of('choujin-x')).toEqual([{ name: 'Tokio', arabic: 'توكيو' }, { name: 'Azuma', arabic: 'أزوما' }])
+    expect(await names.of('choujin-x')).toEqual([tokio, palma, azuma])
     expect(await names.of('Another')).toEqual([])
     await names.drop('Choujin X', 'a')
-    expect(await names.of('Choujin X')).toEqual([{ name: 'Azuma', arabic: 'أزوما' }])
+    expect(await names.of('Choujin X')).toEqual([tokio, azuma])
+    await names.drop('Choujin X', 'b')
+    expect(await names.of('Choujin X')).toEqual([])
+    // Of names from before the count nobody knows who else has them: they stay as long as there is another chapter.
+    await names.add('Choujin X', 'a', [tokio])
+    await names.drop('Choujin X', 'a')
+    expect(await names.of('Choujin X')).toEqual([])
+    await names.add('Choujin X', 'a', [tokio])
+    await names.add('Choujin X', 'b', [azuma])
+    await names.drop('Choujin X', 'a')
+    expect(await names.of('Choujin X')).toEqual([tokio, azuma])
     await names.add('', 'a', [{ name: 'x', arabic: 'س' }])
     expect(readdirSync(directory).filter((name) => name.endsWith('.json'))).toHaveLength(1)
+  })
+  it('keeps a name that a third chapter still has when two are made again', async () => {
+    const directory = mkdtempSync(join(tmpdir(), 'manga-names-'))
+    folders.push(directory)
+    const names = new WorkNames(directory)
+    const tokio = { name: 'Tokio', arabic: 'توكيو' }
+    for (const chapter of ['a', 'b', 'c']) await names.add('Choujin X', chapter, [tokio], { text: '' })
+    await names.drop('Choujin X', 'a')
+    await names.drop('Choujin X', 'c')
+    expect(await names.of('Choujin X')).toEqual([tokio])
+  })
+  it('reads a single further chapter and remembers three distinct ones', async () => {
+    const directory = mkdtempSync(join(tmpdir(), 'manga-names-'))
+    folders.push(directory)
+    const names = new WorkNames(directory)
+    const tokio = { name: 'Tokio', arabic: 'توكيو' }
+    await names.bringIn({ work: 'Road', names: [{ ...tokio, from: 'a', more: 'b', times: 2 }] })
+    for (const chapter of ['c', 'd', 'd']) await names.add('Road', chapter, [tokio], { text: '' })
+    for (const chapter of ['c', 'a', 'd']) await names.drop('Road', chapter)
+    expect(await names.of('Road')).toEqual([tokio])
+    await names.drop('Road', 'b')
+    expect(await names.of('Road')).toEqual([])
   })
   it('drops what is not a name', () => {
     expect(readNames([{ name: 'A', arabic: 'أ' }, { name: '', arabic: 'ب' }, 'x', { name: 'y'.repeat(61), arabic: 'ج' }])).toEqual([{ name: 'A', arabic: 'أ' }])
@@ -198,15 +243,17 @@ describe('Translator', () => {
     expect(readTranslatePrefs({ notes: 'x'.repeat(900) }).notes).toHaveLength(NOTES_MAX)
     expect(readTranslatePrefs('x')).toEqual(DEFAULT_TRANSLATE_PREFS)
   })
-  it('sends the names of earlier chapters along, and drops those of a chapter made again', async () => {
+  it('sends the names of earlier chapters along, and drops those that only a chapter made again had', async () => {
     const asked: Question[] = []
-    const { translator } = make({ chatgpt: { ask: async (question) => { asked.push(question); return { ok: true, tiles: [[]], names: [{ name: 'Tokio', arabic: 'توكيو' }] } } } })
+    const [tokio, palma] = [{ name: 'Tokio', arabic: 'توكيو' }, { name: 'Palma', arabic: 'بالما' }]
+    const { translator } = make({ chatgpt: { ask: async (question) => { asked.push(question); return { ok: true, tiles: [[]], names: asked.length === 1 ? [tokio, palma] : [tokio] } } } })
     await translator.translate(request)
     await translator.translate({ ...request, sourceUrl: 'https://site/2' })
-    expect(asked.map((question) => question.names)).toEqual([[], [{ name: 'Tokio', arabic: 'توكيو' }]])
+    expect(asked.map((question) => question.names)).toEqual([[], [tokio, palma]])
     await translator.forget({ sourceUrl: request.sourceUrl, pageCount: 2 }, 'Work')
     await translator.translate(request)
-    expect(asked[2].names).toEqual([])
+    // The second chapter has it as well, and would keep the old spelling.
+    expect(asked[2].names).toEqual([tokio])
   })
   it('refuses what is not a page', () => {
     expect(() => validateRequest({ ...request, tiles: [], context: [] })).toThrow()
@@ -234,80 +281,6 @@ describe('pages', () => {
     expect(parts.map((part) => part.lines.length)).toEqual([2, 1])
     expect(parts.every((part) => part.height < 1700)).toBe(true)
     expect(onPage({ box: [0.2, 0.5, 0.4, 1], text: 'x' }, { top: 1000, height: 1000 }, 4000).box).toEqual([0.2, 0.375, 0.4, 0.5])
-  })
-})
-
-describe('bubbles', () => {
-  /** A grey page with a white bubble (outlined) and dark "lettering" in it. */
-  const drawn = (paper: [number, number, number], ink: [number, number, number]): Pixels => {
-    const page = { data: new Uint8ClampedArray(200 * 200 * 4).fill(255), width: 200, height: 200 }
-    const box = (l: number, t: number, r: number, b: number, colour: [number, number, number]) => {
-      for (let y = t; y < b; y++) for (let x = l; x < r; x++) page.data.set(colour, (y * 200 + x) * 4)
-    }
-    box(0, 0, 200, 200, [120, 120, 120])
-    box(38, 38, 162, 162, ink)
-    box(41, 41, 159, 159, paper)
-    for (let x = 80; x < 120; x += 10) box(x, 90, x + 4, 108, ink)
-    return page
-  }
-  const at = (page: Pixels, x: number, y: number) => [...page.data.slice((y * 200 + x) * 4, (y * 200 + x) * 4 + 3)]
-
-  it.each([['white', [255, 255, 255], [0, 0, 0], false], ['black', [10, 10, 10], [250, 250, 250], true], ['coloured', [250, 220, 120], [30, 20, 60], false]] as const)('cleans a %s bubble and leaves its outline', (_name, paper, ink, light) => {
-    const page = drawn([...paper], [...ink])
-    let painted = 0
-    const [place] = preparePage(page, [{ box: [0.4, 0.45, 0.58, 0.54], text: 'مرحبا' }], () => { painted++ })
-    expect(at(page, 82, 95)).toEqual([...paper])
-    expect(at(page, 112, 95)).toEqual([...paper])
-    expect(at(page, 39, 100)).toEqual([...ink])
-    expect(painted).toBeGreaterThan(200)
-    expect(place).toMatchObject({ light, plate: false })
-    expect(place.rect[0]).toBeGreaterThan(41)
-    expect(place.rect[2]).toBeLessThan(159)
-    expect(place.rect[2] - place.rect[0]).toBeGreaterThan(50)
-  })
-  it('removes letters that touch the outline, inside their own box only', () => {
-    const page = drawn([255, 255, 255], [0, 0, 0])
-    for (let y = 98; y < 101; y++) for (let x = 41; x < 100; x++) page.data.set([0, 0, 0], (y * 200 + x) * 4)
-    preparePage(page, [{ box: [0.4, 0.45, 0.61, 0.54], text: 'هاه' }], () => {})
-    expect(at(page, 90, 99)).toEqual([255, 255, 255])
-    expect(at(page, 60, 99)).toEqual([0, 0, 0])
-  })
-  it('gives text over busy art a plate instead', () => {
-    const page = { data: new Uint8ClampedArray(100 * 100 * 4), width: 100, height: 100 }
-    for (let i = 0; i < 10000; i++) page.data.set([(i * 97) % 256, (i * 57) % 256, (i * 31) % 256, 255], i * 4)
-    expect(background(page, [10, 10, 90, 90]).share).toBeLessThan(0.5)
-    expect(preparePage(page, [{ box: [0.1, 0.1, 0.9, 0.9], text: 'x' }], () => {})[0].plate).toBe(true)
-  })
-  it('fits text by its size and wraps between words only', () => {
-    const measure = (size: number) => (part: string) => part.length * size * 0.5
-    expect(wrap('aa bb cc', 5, (part) => part.length)).toEqual(['aa bb', 'cc'])
-    expect(wrap('aaaaaaa', 5, (part) => part.length)).toBeNull()
-    expect(fit('aa', 500, 200, 27, 1.32, measure).size).toBe(27)
-    const small = fit('كلمة طويلة جدا هنا', 60, 60, 27, 1.32, measure)
-    expect(small.size).toBeLessThan(20)
-    expect(small.lines.length * small.size * 1.32).toBeLessThanOrEqual(60)
-  })
-  it('breaks lines so the text stays away from the sides of its room', () => {
-    const measure = (part: string) => part.length * 10
-    const text = 'aaaa bbbb cccc dddd'
-    expect(breakLines(text, 400, 40, 20, measure)).toHaveLength(1)
-    expect(breakLines(text, 200, 100, 20, measure)).toHaveLength(2)
-    expect(breakLines(text, 100, 200, 20, measure)).toHaveLength(4)
-    expect(breakLines(text, 30, 200, 20, measure)).toBeNull()
-    expect(breakLines(text, 100, 30, 20, measure)).toBeNull()
-  })
-  it('letters a small copy of a page as large, next to the page, as a big one', () => {
-    const lettering = { font: 'baloo' as const, size: 'medium' as const }
-    expect(largestFor(lettering, pageUnit(728, 1087)) / 1087).toBeCloseTo(largestFor(lettering, pageUnit(1115, 1600)) / 1600)
-    expect(pageUnit(760, 30_000)).toBeLessThan(1)
-    expect(largestFor({ ...lettering, size: 'large' }, 1)).toBeGreaterThan(largestFor(lettering, 1))
-    expect(Object.keys(FACES)).toEqual([...LETTERING_FONTS])
-  })
-  it('gives a word its room although its box reaches over the outline', () => {
-    const page = drawn([255, 255, 255], [0, 0, 0])
-    const [place] = preparePage(page, [{ box: [0.4, 0.45, 0.82, 0.54], text: 'موراياما' }], () => {})
-    expect(place.rect[2]).toBeLessThan(162)
-    expect(place.rect[3] - place.rect[1]).toBeGreaterThan(30)
   })
 })
 

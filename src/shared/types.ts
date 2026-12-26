@@ -2,7 +2,7 @@ import type { OpenBookPages } from './open-book'
 import type { OpenedApi } from './opened'
 import type { TranslatePrefs } from './translate-prefs'
 import type { ScreenHeight } from './upscale-size'
-import type { TranslationSample, ChapterTranslation, TranslateReply, TranslateRequest, TranslationKey, TranslatorId, TranslatorStatus } from './translate'
+import type { TranslationSample, ChapterTranslation, PageArrival, TranslateReply, TranslateRequest, TranslationKey, TranslatorId, TranslatorStatus } from './translate'
 import type { AniListMetadata, AniListMore, AniListProgressInput, AniListQuery, AniListSearchResult, AniListStatus, AniListSyncState } from './anilist'
 import type { ComicVineStatus, CoverDownloadProgress, CoverDownloadResult, LookupResult, OnlineSearch, VolumeMapSource } from './online'
 import type { SourceApi, FollowedWork } from './sources'
@@ -756,6 +756,8 @@ export interface MangaShelfApi extends SourceApi, SiteApi, CalendarApi, AnimeApi
   /** Also drops the names that chapter brought to its work. */
   forgetTranslation(key: TranslationKey, work: string): Promise<void>
   translatePages(request: TranslateRequest): Promise<TranslateReply>
+  /** Pages of a request that is out, before the rest of its answer is there. */
+  onPageArrival(listener: (arrival: PageArrival) => void): () => void
   cancelTranslation(): void
   /** The last pages read of a work, as Home shows them. */
   loadOpenBook(seriesId: string): Promise<OpenBookPages | null>
@@ -774,6 +776,7 @@ export interface MangaShelfApi extends SourceApi, SiteApi, CalendarApi, AnimeApi
   cancelNovelTranslation(): void
   loadNovelTranslation(key: string): Promise<NovelTranslation | null>
   saveNovelTranslation(key: string, translation: NovelTranslation): Promise<void>
+  forgetNovelTranslation(key: string, work: string): Promise<void>
   /** The same chapters lie in other files from now on (keys as above): what was translated goes along. `copy`: the first file is still read as well. */
   carryNovelTranslations(moved: [from: string, to: string, copy: boolean][]): Promise<void>
   /** The names book of a work (shared by its manga and its novel), and correcting a name in it; null takes it out. */

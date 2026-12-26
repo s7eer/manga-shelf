@@ -10,7 +10,8 @@ import { cleanArabic } from '../src/main/novel/clean'
 import { NovelTranslator, readNovelAnswer, readNovelRequest } from '../src/main/novel/translate'
 import type { TextEngine } from '../src/main/translate-engine'
 import { claudeText, claudeTextArgs, type TextQuestion } from '../src/main/translate-prompt'
-import { WorkNames, namesIn } from '../src/main/work-names'
+import { namesIn } from '../src/main/names-to-send'
+import { WorkNames } from '../src/main/work-names'
 import { NOVEL_PART, cleanParagraph, novelRefKey, readNovelTranslation, type NovelTranslation } from '../src/shared/novel'
 import type { TranslateReply, TranslatorId } from '../src/shared/translate'
 
@@ -212,6 +213,50 @@ describe('the translator', () => {
     expect(await names.teller('Mushoku')).toEqual({ name: 'Ren', gender: 'f' })
     expect(await names.teller('Nobody')).toBeNull()
   })
+  it('writes a name as the book of names has it, however the answer wrote it', async () => {
+    const lines = (...texts: string[]) => texts.map((text, index) => ({ n: index + 1, arabic: text }))
+    const { translator, names } = make([
+      { paragraphs: lines('قالت ايسكيل لا شيء.', 'هو لم يفعل، لكن هو فعل.', 'ذهبت مع قائدة الحرس.'), names: [{ name: 'Iskel', arabic: 'ايسكيل', gender: 'f' }, { name: 'Hu', arabic: 'هو', gender: 'm' }, { name: 'Captain', arabic: 'قائدة', gender: 'f' }, { name: 'Dorn', arabic: 'دورن', gender: 'm' }], teller: { name: '', gender: '-' } }
+    ])
+    await names.add('Mushoku', 'c0', [{ name: 'Iskel', arabic: 'إيسكل' }, { name: 'Hu', arabic: 'هوو', gender: 'm' }, { name: 'Captain', arabic: 'قائد', gender: 'm' }])
+    const reply = await translator.translate({ ...request, paragraphs: ['Iskel said nothing.', 'He did not, but Hu did.', 'I went with the captain of the guard, and Dorn.'] })
+    // The original says where "هو" is Hu. A captain can be a woman.
+    expect(reply).toMatchObject({ ok: true, paragraphs: ['قالت إيسكل لا شيء.', 'هو لم يفعل، لكن هوو فعل.', 'ذهبت مع قائدة الحرس.'] })
+    // The chapter notes how its names are written in it.
+    expect(reply.ok && new Map(reply.names.map(({ name, arabic }) => [name, arabic]))).toEqual(new Map([['Iskel', 'إيسكل'], ['Hu', 'هوو'], ['Captain', 'قائد'], ['Dorn', 'دورن']]))
+    expect(await translator.namesOf('Mushoku')).toContainEqual({ name: 'Iskel', arabic: 'إيسكل', gender: 'f' })
+  })
+  it('writes a name as the person corrected it while the part was on its way', async () => {
+    const { translator, names, asked } = make([{ paragraphs: arabic(3), names: [] }])
+    await names.add('Mushoku', 'c0', [{ name: 'Eris', arabic: 'ايريس' }])
+    Object.assign((translator as unknown as { options: { engines: Record<string, TextEngine> } }).options.engines, {
+      claude: { askText: async (sent, read) => { asked.push(sent); await names.set('Mushoku', 'Eris', 'إيريس'); return read({ paragraphs: [{ n: 1, arabic: 'ضحكت ايريس.' }], names: [] })! } } satisfies TextEngine
+    })
+    expect(await translator.translate({ ...request, paragraphs: ['Eris laughed.'], before: ['نظرت ايريس إليه.'] })).toEqual({ ok: true, paragraphs: ['ضحكت إيريس.'], names: [{ name: 'Eris', arabic: 'إيريس' }] })
+    // What stands before the next part is told the way it is by then. An answer that goes on with the old spelling is corrected all the same.
+    expect(await translator.translate({ ...request, paragraphs: ['Eris laughed.'], before: ['نظرت ايريس إليه.'] })).toMatchObject({ paragraphs: ['ضحكت إيريس.'], names: [{ name: 'Eris', arabic: 'إيريس' }] })
+    expect(asked[1].message).toContain('نظرت إيريس إليه.')
+  })
+  it('does not take the rain for somebody who was once called so', async () => {
+    const { translator, names, asked } = make([{
+      paragraphs: [{ n: 1, arabic: 'وقفت مطر تحت مطر غزير.' }, { n: 2, arabic: 'هطل مطر آخر.' }],
+      names: [{ name: 'Rain', arabic: 'مطر', gender: 'f' }]
+    }])
+    await names.add('Mushoku', 'c0', [{ name: 'Rain', arabic: 'مطر', gender: 'f' }])
+    await names.set('Mushoku', 'Rain', 'رين')
+    const reply = await translator.translate({ ...request, paragraphs: ['Rain stood in heavy rain.', 'More rain fell.'], before: ['مطر غزير.'] })
+    expect(reply).toMatchObject({ paragraphs: ['وقفت رين تحت مطر غزير.', 'هطل مطر آخر.'] })
+    expect(asked[0].message).toContain('مطر غزير.')
+  })
+  it('uses the original for an old spelling even when the answer does not list it', async () => {
+    const { translator, names } = make([{
+      paragraphs: [{ n: 1, arabic: 'عادت مطر.' }, { n: 2, arabic: 'وقفت رين تحت مطر غزير.' }], names: []
+    }])
+    await names.add('Mushoku', 'c0', [{ name: 'Rain', arabic: 'مطر', gender: 'f' }])
+    await names.set('Mushoku', 'Rain', 'رين')
+    const reply = await translator.translate({ ...request, paragraphs: ['Rain returned.', 'Rain stood in heavy rain.'] })
+    expect(reply).toMatchObject({ paragraphs: ['عادت رين.', 'وقفت رين تحت مطر غزير.'] })
+  })
   it('keeps the names of a long novel, and sends only those a part is about', async () => {
     const { translator, asked, names } = make([{ paragraphs: arabic(3), names: [] }])
     // Six new names a chapter, for a hundred chapters.
@@ -223,7 +268,7 @@ describe('the translator', () => {
     await translator.translate({ ...request, paragraphs: ['Person100x5 laughed.', 'So did Person99x3.', '“Who?”'] })
     expect(asked[0].message).toContain('{"Person99x3":"زيد","Person100x5":"شخص 100-5"}')
     // A manga does not say who is on its pages: what the person wrote goes along first, then the main characters.
-    const most = await names.of('Mushoku', 150)
+    const most = await names.forPages('Mushoku', [])
     expect(most).toHaveLength(150)
     expect(most.slice(0, 2).map(({ name }) => name)).toEqual(['Person99x3', 'Person1x0'])
   })
@@ -248,6 +293,10 @@ describe('the translator', () => {
     expect(found('坂本は笑った。')).toEqual(['坂本'])
     // "The" and "Sir" are in every second line.
     expect(found('The sir was late.')).toEqual([])
+    // Another site writes another apostrophe, another hyphen, or no accent. "An" does not stand in "and".
+    const others = ['D’Arval', 'Jean-Luc', 'Zoë', 'An', '李'].map((name) => ({ name, arabic: name }))
+    expect(namesIn("D'Arval, Jean‑Luc and ZOE ran.", others).map(({ name }) => name)).toEqual(['D’Arval', 'Jean-Luc', 'Zoë'])
+    expect(namesIn('“An,” said 李白.', others).map(({ name }) => name)).toEqual(['An', '李'])
     expect(namesIn('mira harun', list, 1).map(({ name }) => name)).toEqual(['Mira'])
   })
   it('keeps a chapter by its address, and only what is sound', async () => {

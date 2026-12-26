@@ -11,6 +11,7 @@ import { isNovel } from '../../../shared/kinds'
 import { languageName } from '../../../shared/languages'
 import { moveFacts, opensThere, planMove, sameThere, type MoveFacts, type MovePlan, type WorkMove } from '../../../shared/move-work'
 import { inSentence, nextUp, pageWords } from '../../../shared/next-up'
+import { isBookAt } from '../../../shared/open-book'
 import type { SourceInfo, SourceMangaDetails } from '../../../shared/sources'
 import type { Library, Progress } from '../../../shared/types'
 import { shortName } from '../sites/names'
@@ -51,8 +52,7 @@ export function MoveDialog({ target, onClose, ...rest }: Props) {
 /** The page read last as Home keeps it (home/open-book-pages.ts), when it is of this very place. */
 async function keptPage(seriesId: string, chapterKey: string, file: string, page: number): Promise<string | null> {
   const book = await window.mangaShelf.loadOpenBook(seriesId)
-  // More stands behind the page in its key: without the comma page 4 would be page 40 as well.
-  return book?.key.startsWith(`${JSON.stringify([2, chapterKey, file, page]).slice(0, -1)},`) ? URL.createObjectURL(new Blob([book.latest as Uint8Array<ArrayBuffer>], { type: 'image/jpeg' })) : null
+  return book && isBookAt(book.key, chapterKey, file, page) ? URL.createObjectURL(new Blob([book.latest as Uint8Array<ArrayBuffer>], { type: 'image/jpeg' })) : null
 }
 
 /** The language a work is read in on a site; nothing where nobody says it. */

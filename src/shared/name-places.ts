@@ -1,5 +1,6 @@
 import type { NovelTranslation } from './novel'
-import { isOrdinaryWord } from './ordinary-words'
+import { isInLetters } from './name-spelling'
+import { THE, bareWord, isAlsoWord, isMeant } from './ordinary-words'
 import { textHash } from './text-hash'
 import type { KnownName } from './translate'
 
@@ -13,14 +14,12 @@ import type { KnownName } from './translate'
  * Any other name is corrected wherever it stands. Arabic often says a name where the book only says "she".
  */
 
-/** So short a name can be another word, too, one that is not on this list ("مطر" for Rain). */
+/** So short a name can be another word, too, even one that is not on the list. One in Arabic letters ("رين") hardly ever is. */
 const SHORT = 4
 
 /** Set into a word that is to be left alone. It is no letter and stands in no text. */
 const SHIELD = '\ue000'
-const bare = (word: string): string => word.replace(/[\p{M}\u0640]/gu, '').replace(/[أإآٱ]/g, 'ا')
 const escaped = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-const THE = /^ال(?=\p{L}{2})/u
 
 /** Where a name stands in a text, as a part of the way through it. */
 type Places = { at: number; part: number }[]
@@ -38,7 +37,7 @@ function inBook(name: string): RegExp {
   return new RegExp(`(?<![\\p{L}\\p{N}])(?:${said})(?![\\p{L}\\p{N}])`, /^the\s/i.test(name) ? 'giu' : 'gu')
 }
 /** As Arabic writes it, with "and", "to" and "with" before it (as respell reads it). */
-const inArabic = (arabic: string): RegExp => new RegExp(`(?<![\\p{L}\\p{M}])[وف]?(?:[بلك]?(?<name>${escaped(arabic)})${THE.test(arabic) ? `|(?:${escaped(arabic.replace(THE, 'لل'))})` : ''})(?![\\p{L}\\p{M}])`, 'gu')
+const inArabic = (arabic: string): RegExp => new RegExp(`(?<![\\p{L}\\p{M}\\p{N}])[وف]?(?:[بلك]?(?<name>${escaped(arabic)})${THE.test(arabic) ? `|(?:${escaped(arabic.replace(THE, 'لل'))})` : ''})(?![\\p{L}\\p{M}\\p{N}])`, 'gu')
 
 /** Of the places in the Arabic those that are the name, when the book says it only so many times: each time the nearest one. */
 function nearest(said: Places, found: Places): Set<number> {
@@ -60,7 +59,7 @@ export function shielded(kept: NovelTranslation, book: readonly KnownName[], tex
     return kept.count === texts.length - 1 ? texts[Number(n)] : undefined
   }
   const paragraphs = { ...kept.paragraphs }
-  for (const { name, gender } of corrected) {
+  for (const { name, arabic, gender } of corrected) {
     const was = kept.names![name]
     const [says, writes] = [inBook(name), inArabic(was)]
     const lines = Object.entries(paragraphs).flatMap(([n, line]) => {
@@ -70,11 +69,14 @@ export function shielded(kept: NovelTranslation, book: readonly KnownName[], tex
     })
     const times = lines.reduce((sum, { said }) => sum + said.length, 0)
     const without = lines.reduce((sum, { said, found }) => sum + (said.length ? 0 : found.length), 0)
-    const isWord = isOrdinaryWord(was) || (bare(was).length <= SHORT && without > times) || (!gender && THE.test(was) && /^the\s/i.test(name))
+    const isWord = isAlsoWord(was) || (bareWord(was).length <= SHORT && without > times && !isInLetters(name, was)) || (!gender && THE.test(was) && /^the\s/i.test(name))
     if (!isWord) continue
+    // A name already written right can stand beside the ordinary word in the same sentence.
+    const right = isMeant(was) ? inArabic(arabic) : null
     for (const { n, line, found, said } of lines) {
-      if (said.length >= found.length) continue
-      const names = nearest(said, found)
+      const choices = right && said.length ? [...found, ...placesOf(line, right)] : found
+      if (said.length >= choices.length) continue
+      const names = nearest(said, choices)
       paragraphs[n] = found.filter(({ at }) => !names.has(at)).reduceRight((text, { at }) => `${text.slice(0, at + 1)}${SHIELD}${text.slice(at + 1)}`, line)
     }
   }

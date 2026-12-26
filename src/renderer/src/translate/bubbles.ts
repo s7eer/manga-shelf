@@ -1,177 +1,181 @@
 import type { TranslatedLine } from '../../../shared/translate'
+import { cropped, distances, grown, type Colour, type Pixels, type Rect } from './cutout'
+import { fillLike, smooth } from './fill'
+import type { Room } from './fit'
+import { findLetters, noLetters, type OldLetters } from './old-letters'
+import { glowOf, rimOf } from './over-drawing'
 
 /**
- * Making room for the translation: the original lettering inside each box is
- * painted over with its own background, letter by letter, so the bubble's
- * outline and the art around it stay. Pure pixel work on one page image.
+ * Making room for the translation: the old lettering is taken off the page, letter by letter, so the outline of the bubble and the drawing
+ * around it stay, and what is left is the room for the new one. Pure pixel work on one page image.
  */
-
-export interface Pixels {
-  data: Uint8ClampedArray
-  width: number
-  height: number
-}
-
-type Rect = [number, number, number, number]
-type Colour = [number, number, number]
 
 export interface Placement {
-  /** Where the text may go, in page pixels. */
-  rect: Rect
   text: string
-  /** Light lettering on a dark background. */
+  room: Room
+  /** How tall a capital of the old lettering is, 0 when unknown. */
+  tall: number
+  /** Light lettering on a dark ground, or with a dark rim. */
   light: boolean
-  /** Text drawn over art, with no even background: it gets a plate of its own. */
-  plate: boolean
+  /** Written over a drawing: the letters get a rim. */
+  rim: boolean
+  /** The part of the page that was painted over, everything else see-through. */
+  patch: { x: number; y: number; width: number; height: number; data: Uint8ClampedArray<ArrayBuffer> } | null
+  /** Only dots or an exclamation mark, and so was the old lettering: it stays as it is. */
+  stays: boolean
 }
 
-/** A pixel this far (in any channel) from the background is lettering. */
-const INK = 66
-/** A share of the box this even counts as a plain background. */
-const EVEN = 0.5
+/** Paper this uneven has a grain, or a drawing looks through it; `RUN`: its colour runs from one into another. As steps of its light. */
+const GRAIN = 9
+const RUN = 1.5
 
-/** The most common colour in a rectangle, and how much of it is about that colour. */
-export function background({ data, width }: Pixels, [l, t, r, b]: Rect): { colour: Colour; share: number } {
-  const bins = new Map<number, number[]>()
-  let total = 0
-  for (let y = t; y < b; y++) for (let x = l; x < r; x++) {
-    const at = (y * width + x) * 4
-    const key = ((data[at] + 16) >> 5) << 8 | ((data[at + 1] + 16) >> 5) << 4 | ((data[at + 2] + 16) >> 5)
-    const bin = bins.get(key) ?? [0, 0, 0, 0]
-    bin[0]++; bin[1] += data[at]; bin[2] += data[at + 1]; bin[3] += data[at + 2]
-    bins.set(key, bin)
-    total++
-  }
-  const top = [...bins.values()].sort((a, c) => c[0] - a[0])[0] ?? [1, 255, 255, 255]
-  const colour: Colour = [Math.round(top[1] / top[0]), Math.round(top[2] / top[0]), Math.round(top[3] / top[0])]
-  let near = 0
-  for (let y = t; y < b; y++) for (let x = l; x < r; x++) if (!isInk(data, (y * width + x) * 4, colour)) near++
-  return { colour, share: total ? near / total : 0 }
-}
+const lightness = ([r, g, b]: Colour): number => r * 0.3 + g * 0.59 + b * 0.11
 
-const isInk = (data: Uint8ClampedArray, at: number, [r, g, b]: Colour): boolean =>
-  Math.max(Math.abs(data[at] - r), Math.abs(data[at + 1] - g), Math.abs(data[at + 2] - b)) > INK
+/** Wider and taller than this share of the width of the page is only a text with a letter for every `PLACE` × `PLACE` pixels, a letter or a list. */
+const LARGE = 0.6
+const PLACE = 100
 
-/**
- * Paint over the lettering of one box, in place. Joined strokes that mostly lie
- * inside the box go; anything that reaches the edge of the wider window (the
- * outline of the bubble, the art) stays.
- */
-export function eraseLettering(page: Pixels, box: Rect, colour: Colour, onPixel: (at: number) => void): void {
-  const { data, width, height } = page
-  const [l, t, r, b] = box
-  const around = 16 + Math.round(0.3 * Math.min(r - l, b - t))
-  const x0 = Math.max(0, l - around), y0 = Math.max(0, t - around)
-  const w = Math.min(width, r + around) - x0, h = Math.min(height, b + around) - y0
-  const seen = new Uint8Array(w * h)
-  const stack: number[] = []
-  const paint = (x: number, y: number): void => {
-    const at = (y * width + x) * 4
-    data[at] = colour[0]; data[at + 1] = colour[1]; data[at + 2] = colour[2]
-    onPixel(y * width + x)
-  }
-  const ink = new Uint8Array(w * h)
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (isInk(data, ((y + y0) * width + x + x0) * 4, colour)) ink[y * w + x] = 1
+/** Such a box says nothing about where the letters are. Half the drawing would be taken for them. */
+const isNowhere = ([l, t, r, b]: Rect, text: string, page: Pixels, unit: number): boolean =>
+  Math.min(r - l, b - t) > page.width * LARGE && (r - l) * (b - t) > text.length * (PLACE * unit) ** 2
 
-  for (let start = 0; start < ink.length; start++) {
-    if (!ink[start] || seen[start]) continue
-    const stroke: number[] = []
-    let inside = 0
-    let reachesEdge = false
-    seen[start] = 1
-    stack.push(start)
-    while (stack.length) {
-      const at = stack.pop()!
-      const x = at % w, y = (at - x) / w
-      stroke.push(at)
-      if (x + x0 >= l && x + x0 < r && y + y0 >= t && y + y0 < b) inside++
-      if ((x === 0 && x0 > 0) || (y === 0 && y0 > 0) || (x === w - 1 && x0 + w < width) || (y === h - 1 && y0 + h < height)) reachesEdge = true
-      for (let ny = Math.max(0, y - 1); ny <= Math.min(h - 1, y + 1); ny++) for (let nx = Math.max(0, x - 1); nx <= Math.min(w - 1, x + 1); nx++) {
-        const next = ny * w + nx
-        if (ink[next] && !seen[next]) { seen[next] = 1; stack.push(next) }
-      }
-    }
-    if (reachesEdge || inside < stroke.length * 0.45) continue
-    // Two pixels wider than the stroke, to take its soft edge along.
-    for (const at of stroke) {
-      const x = at % w + x0, y = (at - at % w) / w + y0
-      for (let py = Math.max(0, y - 2); py <= Math.min(height - 1, y + 2); py++) for (let px = Math.max(0, x - 2); px <= Math.min(width - 1, x + 2); px++) paint(px, py)
-    }
-  }
-}
-
-/**
- * Letters that touch the bubble's outline are joined to it and were left alone.
- * What is still there inside the lettering's own box is painted over as it is.
- */
-export function eraseLeftovers({ data, width }: Pixels, [l, t, r, b]: Rect, colour: Colour, onPixel: (at: number) => void): void {
-  const left: number[] = []
-  for (let y = t; y < b; y++) for (let x = l; x < r; x++) if (isInk(data, (y * width + x) * 4, colour)) left.push(y * width + x)
-  if (left.length < (r - l) * (b - t) * 0.03) return
-  for (const at of left) for (const near of [at, at - 1, at + 1, at - width, at + width]) {
-    if (near < 0 || near * 4 >= data.length) continue
-    data[near * 4] = colour[0]; data[near * 4 + 1] = colour[1]; data[near * 4 + 2] = colour[2]
-    onPixel(near)
-  }
-}
-
-/** The largest even rectangle around a cleaned box, without running into its neighbours. */
-export function roomFor(page: Pixels, box: Rect, colour: Colour, others: Rect[]): Rect {
-  const { data, width, height } = page
-  const inkIn = (x0: number, y0: number, x1: number, y1: number): number => {
-    let bad = 0
-    for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) if (isInk(data, (y * width + x) * 4, colour)) bad++
-    return bad / ((x1 - x0) * (y1 - y0))
-  }
-  const even = (x0: number, y0: number, x1: number, y1: number): boolean => inkIn(x0, y0, x1, y1) <= 0.015
-  const free = (rect: Rect): boolean => others.every((o) => rect[2] <= o[0] - 6 || rect[0] >= o[2] + 6 || rect[3] <= o[1] - 6 || rect[1] >= o[3] + 6)
-  const [bl, bt, br, bb] = box
-  const w = br - bl, h = bb - bt
-  let [l, t, r, b] = box
-  // Shrink off anything left at the sides (a bubble's outline or spikes), but not by much: the lettering
-  // fitted here. The worst side goes first: an outline down one side also puts ink in every row.
-  for (;;) {
-    const sides = [
-      r - l > w * 0.8 ? inkIn(l, t, l + 1, b) : 0, r - l > w * 0.8 ? inkIn(r - 1, t, r, b) : 0,
-      b - t > h * 0.8 ? inkIn(l, t, r, t + 1) : 0, b - t > h * 0.8 ? inkIn(l, b - 1, r, b) : 0
-    ]
-    const worst = Math.max(...sides)
-    if (worst <= 0.015) break
-    const side = sides.indexOf(worst)
-    if (side === 0) l++
-    else if (side === 1) r--
-    else if (side === 2) t++
-    else b--
-  }
-  const go = [true, true, true, true]
-  while (go.some(Boolean)) {
-    if (go[0]) { go[0] = l > 2 && bl - l < w * 0.9 + 30 && even(l - 2, t, l, b) && free([l - 2, t, r, b]); if (go[0]) l -= 2 }
-    if (go[1]) { go[1] = r < width - 2 && r - br < w * 0.9 + 30 && even(r, t, r + 2, b) && free([l, t, r + 2, b]); if (go[1]) r += 2 }
-    if (go[2]) { go[2] = t > 2 && bt - t < h * 0.4 + 14 && even(l, t - 2, r, t) && free([l, t - 2, r, b]); if (go[2]) t -= 2 }
-    if (go[3]) { go[3] = b < height - 2 && b - bb < h * 0.4 + 14 && even(l, b, r, b + 2) && free([l, t, r, b + 2]); if (go[3]) b += 2 }
-  }
-  return [l + 3, t + 2, r - 3, b - 2]
-}
-
-/** Clean a page image in place and say where each line goes. `onPixel` reports every pixel painted over. */
-export function preparePage(page: Pixels, lines: TranslatedLine[], onPixel: (at: number, line: number) => void): Placement[] {
+/** Clean a page image in place and say where each line goes. */
+export function preparePage(page: Pixels, lines: TranslatedLine[], unit: number): Placement[] {
   const boxes = lines.map(({ box }): Rect => [
-    Math.max(0, Math.floor(box[0] * page.width) - 3), Math.max(0, Math.floor(box[1] * page.height) - 3),
-    Math.min(page.width, Math.ceil(box[2] * page.width) + 4), Math.min(page.height, Math.ceil(box[3] * page.height) + 4)
+    Math.max(0, Math.floor(box[0] * page.width) - 1), Math.max(0, Math.floor(box[1] * page.height) - 1),
+    Math.min(page.width, Math.ceil(box[2] * page.width) + 1), Math.min(page.height, Math.ceil(box[3] * page.height) + 1)
   ])
-  const grounds = boxes.map((box) => background(page, box))
-  boxes.forEach((box, index) => {
-    const { colour, share } = grounds[index]
-    if (share <= EVEN) return
-    const painted = (at: number): void => onPixel(at, index)
-    eraseLettering(page, box, colour, painted)
-    const inner: Rect = [box[0] + 3, box[1] + 3, box[2] - 4, box[3] - 4]
-    eraseLeftovers(page, inner, colour, painted)
+  const found = boxes.map((box, index) => (isNowhere(box, lines[index].text, page, unit) ? noLetters(page, box) : findLetters(page, box, boxes.filter((_, other) => other !== index), unit)))
+  const blocks = found.map(({ cut, block: [l, t, r, b] }): Rect => [l + cut.x, t + cut.y, r + cut.x, b + cut.y])
+  /** Every old letter of the page, so that none is taken for a piece of a drawing. */
+  const gone = new Uint8Array(page.width * page.height)
+  for (const { cut, mask } of found) for (let at = 0; at < mask.length; at++) if (mask[at]) gone[(((at / cut.width) | 0) + cut.y) * page.width + at % cut.width + cut.x] = 1
+  return found.map((letters, index) => {
+    const { text } = lines[index], { colour, tall } = letters
+    const rim = letters.overDrawing, stays = !rim && isOnlyMarks(text, letters, unit)
+    const patch = stays ? null : rim ? takeOffDrawing(page, letters, gone, unit) : takeOffPaper(page, letters, gone)
+    const room = roomFor(letters, blocks[index], blocks.filter((_, other) => other !== index), rim, unit)
+    return { text, room, tall, light: lightness(colour) < 120, rim, patch, stays }
   })
-  return boxes.map((box, index) => {
-    const { colour, share } = grounds[index]
-    if (share <= EVEN) return { rect: box, text: lines[index].text, light: false, plate: true }
-    const light = colour[0] * 0.3 + colour[1] * 0.59 + colour[2] * 0.11 < 120
-    return { rect: roomFor(page, box, colour, boxes.filter((_, other) => other !== index)), text: lines[index].text, light, plate: false }
-  })
+}
+
+/** Dots and exclamation marks are the same in every language. */
+function isOnlyMarks(text: string, { list, tall }: OldLetters, unit: number): boolean {
+  const marks = text.replace(/\s/g, '')
+  if (!/^[.…!]+$/.test(marks) || !list.length) return false
+  if (/!/.test(marks)) return list.length <= marks.length * 2 + 2 && list.filter(([, t, , b]) => b - t > tall * 0.7).length <= marks.length
+  return list.every(([l, t, r, b]) => Math.max(r - l, b - t) < Math.min(r - l, b - t) * 3.4 && Math.min(r - l, b - t) < 22 * unit)
+}
+
+/** The letters are painted over with the colour of their paper, with their soft edge, but never the edge of the outline. */
+function takeOffPaper(page: Pixels, letters: OldLetters, gone: Uint8Array): Placement['patch'] {
+  const { cut, colour, mask, stays, paper, beyond } = letters, { x, y, width, height, far } = cut, near = distances(mask, width, height), { data } = page
+  const touchesInk = (at: number, reach: number): boolean => {
+    const row = (at / width) | 0, column = at - row * width
+    for (let ny = Math.max(0, row - reach); ny <= Math.min(height - 1, row + reach); ny++) for (let nx = Math.max(0, column - reach); nx <= Math.min(width - 1, column + reach); nx++) if (stays[ny * width + nx]) return true
+    return false
+  }
+  // The paper right round the letters: a tint of the bubble is met, and a run of colour or grain shows.
+  const sum = [0, 0, 0]
+  let count = 0, light = 0, squares = 0, steps = 0, pairs = 0, last = -2
+  for (let at = 0; at < near.length; at++) if (near[at] >= 4 && near[at] <= 6 && paper[at] && !touchesInk(at, 3)) {
+    const from = ((((at / width) | 0) + y) * page.width + at % width + x) * 4
+    for (let part = 0; part < 3; part++) sum[part] += data[from + part]
+    light += data[from + 1]
+    squares += data[from + 1] ** 2
+    if (last === at - 1) { steps += Math.abs(data[from + 1] - data[from - 3]); pairs++ }
+    last = at
+    count++
+  }
+  const painted = new Uint8Array(near.length)
+  for (let at = 0; at < near.length; at++) {
+    if (near[at] > 4 || stays[at]) continue
+    if (near[at] === 0 || (near[at] <= 2 ? !touchesInk(at, 1) : far[at] > 10 && !touchesInk(at, 2))) painted[at] = 1
+  }
+  const uneven = count > 60 ? Math.sqrt(Math.max(0, squares / count - (light / count) ** 2)) : 0
+  if (uneven > GRAIN && fillFromAround(page, cut, painted, gone, distances(beyond, width, height))) return patchOf(page, cut, painted)
+  if (uneven > RUN && steps / pairs < uneven * 0.35) { runOn(page, letters, painted); return patchOf(page, cut, painted) }
+  return patchOf(page, cut, painted, count > 20 ? sum.map((part) => Math.round(part / count)) : colour)
+}
+
+/** The paper runs from one colour into another, and does so where the letters stood. */
+function runOn(page: Pixels, { cut: { x, y, width, height }, paper, block }: OldLetters, painted: Uint8Array): void {
+  const place = grown(block, 10, width, height), [l, t, r, b] = place, w = r - l, h = b - t, hole = cropped(painted, width, place), known = cropped(paper, width, place)
+  // Neither do the outline and the drawing say anything about the paper.
+  const unknown = hole.map((one, at) => (one || !known[at] ? 1 : 0)), layer = new Float32Array(w * h), on = (at: number): number => ((((at / w) | 0) + t + y) * page.width + at % w + l + x) * 4
+  for (let part = 0; part < 3; part++) {
+    for (let at = 0; at < layer.length; at++) layer[at] = page.data[on(at) + part]
+    const run = smooth(layer, unknown, w, h)
+    for (let at = 0; at < layer.length; at++) if (hole[at]) page.data[on(at) + part] = run[at]
+  }
+}
+
+/** The letters go with their rim, and the drawing goes on where they stood. */
+function takeOffDrawing(page: Pixels, letters: OldLetters, gone: Uint8Array, unit: number): Placement['patch'] {
+  const { cut, cut: { width, height }, mask, colour } = letters, far = distances(mask, width, height), rim = (letters.isBare ? glowOf(page, letters, far, unit) : rimOf(letters, far, unit)) + 2
+  const hole = new Uint8Array(far.length)
+  for (let at = 0; at < far.length; at++) if (far[at] <= rim) hole[at] = 1
+  return patchOf(page, cut, hole, fillFromAround(page, cut, hole, gone) ? undefined : colour)
+}
+
+/** Fills a hole of the page with what goes on around it. `ink` says how far each pixel is from ink that has nothing to do with it. */
+function fillFromAround(page: Pixels, { x, y, width, height }: OldLetters['cut'], hole: Uint8Array, gone: Uint8Array, ink?: Uint8Array): boolean {
+  const part: Pixels = { data: new Uint8ClampedArray(width * height * 4), width, height }, banned = new Uint8Array(hole.length)
+  for (let row = 0; row < height; row++) {
+    const from = (row + y) * page.width + x
+    part.data.set(page.data.subarray(from * 4, (from + width) * 4), row * width * 4)
+    banned.set(gone.subarray(from, from + width), row * width)
+  }
+  if (ink) for (let at = 0; at < banned.length; at++) if (ink[at] <= 2) banned[at] = 1
+  if (!fillLike(part, hole, banned)) return false
+  for (let at = 0; at < hole.length; at++) if (hole[at]) page.data.set(part.data.subarray(at * 4, at * 4 + 3), ((((at / width) | 0) + y) * page.width + at % width + x) * 4)
+  return true
+}
+
+/** The marked pixels of a cutout as a picture of their own. With a `colour` they are painted on the page first. */
+function patchOf(page: Pixels, { x, y, width, height }: OldLetters['cut'], marked: Uint8Array, colour?: number[]): Placement['patch'] {
+  let l = width, t = height, r = 0, b = 0
+  for (let at = 0; at < marked.length; at++) if (marked[at]) {
+    const row = (at / width) | 0, column = at - row * width
+    if (column < l) l = column
+    if (column >= r) r = column + 1
+    if (row < t) t = row
+    if (row >= b) b = row + 1
+  }
+  if (r <= l || b <= t) return null
+  const out = { x: x + l, y: y + t, width: r - l, height: b - t, data: new Uint8ClampedArray((r - l) * (b - t) * 4) }
+  for (let row = t; row < b; row++) for (let column = l; column < r; column++) {
+    if (!marked[row * width + column]) continue
+    const on = ((row + y) * page.width + column + x) * 4, to = ((row - t) * (r - l) + column - l) * 4
+    for (let part = 0; part < 3; part++) {
+      if (colour) page.data[on + part] = colour[part]
+      out.data[to + part] = page.data[on + part]
+    }
+    out.data[to + 3] = 255
+  }
+  return out
+}
+
+/** Between two lines on the same paper so many pixels stay free, or less where the old ones stood closer together. */
+const BETWEEN = 14
+
+/**
+ * Where the new lettering may stand: the paper of the bubble, or the place of the old lettering over a drawing. What is nearer to another line is
+ * that one's.
+ */
+function roomFor({ cut, paper, block }: OldLetters, own: Rect, others: Rect[], rim: boolean, unit: number): Room {
+  const { x, y, width, height } = cut, free = new Uint8Array(width * height)
+  const away = ([l, t, r, b]: Rect, px: number, py: number): number => Math.max(l - px, px - r, t - py, py - b, 0)
+  // The middle between two lines can lie in this cutout, and the other line beyond it.
+  const reach = Math.max(own[0] - x, own[1] - y, x + width - own[2], y + height - own[3])
+  const close = others.filter((other) => other[0] < x + width + reach && other[2] > x - reach && other[1] < y + height + reach && other[3] > y - reach)
+    .map((other) => ({ other, between: Math.min(BETWEEN * unit, 0.4 * Math.max(other[0] - own[2], own[0] - other[2], other[1] - own[3], own[1] - other[3], 0)) }))
+  const [bl, bt, br, bb] = block, across = Math.max(30 * unit, (br - bl) * 0.3), along = Math.max(8 * unit, (bb - bt) * 0.15)
+  for (let row = 0, at = 0; row < height; row++) for (let column = 0; column < width; column++, at++) {
+    if (rim ? column < bl - across || column > br + across || row < bt - along || row > bb + along : !paper[at]) continue
+    const px = column + x, py = row + y
+    if (close.length) { const mine = away(own, px, py); if (mine && close.some(({ other, between }) => away(other, px, py) < mine + between)) continue }
+    free[at] = 1
+  }
+  return { x, y, width, height, free, block }
 }

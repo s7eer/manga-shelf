@@ -59,14 +59,35 @@ export interface AnimeText { start: string; end: string }
 
 /** "Vol 21, Chap 181 Page 14"; for a webtoon "S2, Chap 110" is a season of the work, and "Chap 110" has no volume. */
 const VOLUME = String.raw`v(?:ol(?:ume)?s?)?\.?\s*\d{1,3}(?:\.\d)?(?:\s*-\s*\d{1,3})?`
-const SEASON_OF_WORK = String.raw`s(?:eason)?\.?\s*(?<season>\d{1,2})`
-const CHAPTER = String.raw`c(?:h(?:ap(?:ter)?s?)?)?\.?\s*(?<from>\d{1,4}(?:\.\d{1,2})?)(?!\d)(?:\s*-\s*(?<to>\d{1,4}(?:\.\d{1,2})?)(?!\d))?`
+const prefix = (group: string): string => String.raw`(?:${VOLUME}|s(?:eason)?\.?\s*(?<${group}>\d{1,2}))\s*[,;:]?\s*`
+const UNIT = String.raw`c(?:h(?:ap(?:ter)?s?)?)?\.?\s*`
+const NUMBER = String.raw`(?:\d{1,3},\d{3}|\d{1,4})(?:\.\d{1,2})?(?!\d)`
+const CHAPTER = String.raw`${UNIT}(?<from>${NUMBER})(?:\s*-\s*(?:(?:${prefix('laterSeason')})?${UNIT})?(?<to>${NUMBER}))?`
 const PAGE = String.raw`(?:\s*,?\s*p(?:ages?|g)?\.?\s*(?:\d{1,3}\s*-\s*)?(?<page>\d{1,3})\b)?`
-const PLACE = new RegExp(String.raw`^(?:(?:(?<volume>${VOLUME})|${SEASON_OF_WORK})\s*[,;:]?\s*)?${CHAPTER}${PAGE}`, 'i')
-/** Another place in the same part: somebody forgot the slash. A note says "Skips Chap 62.5" and names no volume. */
-const NEXT_PLACE = /(?<=[)\],;])\s*(?=vol(?:ume)?\.?\s*\d{1,3}\s*,?\s*chap)/i
+const PLACE = new RegExp(String.raw`^(?:${prefix('season')})?${CHAPTER}${PAGE}`, 'i')
 /** "S1: Vol 8, Chap 63": its name can stand before the place, too. */
 const LABEL = /^([^()[\]]{1,24}?)\s*[:=]\s*(?=v(?:ol|\d)|c(?:h|\d))/i
+
+/** A slash can be missing just after a place. Leave the commas in "Vol 8, Chap 63" and in notes alone. */
+function placesIn(part: string): string[] {
+  const places: string[] = []
+  let words = part.trim()
+  while (words) {
+    const label = LABEL.exec(words)?.[0] ?? '', place = PLACE.exec(words.slice(label.length))
+    if (!place) break
+    const after = label.length + place[0].length
+    const between = /^\s*(?:[([][^)\]]*[)\]]\s*[,;-]?|[,;])\s*/.exec(words.slice(after))
+    if (!between) break
+    const next = after + between[0].length
+    const following = PLACE.exec(words.slice(next))
+    // "Chap 82-100, 485" lists other chapters beside the end.
+    if (!following || /^,\s*\d/.test(words.slice(next + following[0].length))) break
+    places.push(words.slice(0, next).trim())
+    words = words.slice(next)
+  }
+  if (words) places.push(words)
+  return places
+}
 
 /** The parts between the slashes. One in brackets belongs to a name: "(DBZ/Kai)". */
 function partsOf(text: string): string[] {
@@ -81,7 +102,7 @@ function partsOf(text: string): string[] {
   }
   // A bracket that nobody closed has swallowed the slashes behind it.
   const whole = depth ? line.split(/\/(?=\s*(?:v|c|s\d|tb))/i) : parts
-  return whole.flatMap((part) => part.split(NEXT_PLACE)).map((part) => part.trim()).filter(Boolean)
+  return whole.flatMap(placesIn)
 }
 
 interface Season { of: string; season: number; part: number | null }
@@ -99,9 +120,10 @@ interface Part extends Omit<AnimeEnd, 'chapter'> {
   isOwn: boolean
 }
 
-const SEASON = /^(?:(\d{4})\s+)?s(?:eason)?\s*(\d{1,2})(?:\s*(?:p(?:art|t)?|c(?:our)?)\.?\s*(\d{1,2}))?$/i
-const AS_OF = /\bas of\s+(?:s\d{1,2}(?:p\d)?\s*,?\s*)?ep(?:isode)?s?\.?\s*(\d{1,4})/i
-const EPISODES = /[\s,;]*\bep(?:isode)?s?\.?\s*\d{1,4}(?:\s*-\s*\d{1,4})?/gi, LAST_EPISODE = /\bep(?:isode)?\.?\s*(\d{1,4})\s*$/i
+const SEASON = /^(?:(\d{4})\s+)?s(?:eason)?\s*(\d{1,2})(?:\s*,?\s*(?:p(?:art|t)?|c(?:our)?)\.?\s*(\d{1,2}))?$/i
+const EPISODE = String.raw`ep(?:isode)?s?\.?\s*(?:\d{1,4}\s*-\s*)?(\d{1,4})`
+const AS_OF = new RegExp(String.raw`\bas of\s+(?:(s(?:eason)?\s*\d{1,2}(?:p\d)?)\s*,?\s*)?${EPISODE}`, 'i')
+const EPISODES = new RegExp(String.raw`[\s,;]*\b${EPISODE}`, 'gi'), LAST_EPISODE = new RegExp(String.raw`\b${EPISODE}\s*$`, 'i')
 /** What a season does with the story is no name of it, and neither is that it is an anime. */
 const NO_NAME = /\b(?:skip|abridg|adapt|chang|differ|diverg|deviat|cover|includ|material|canon|original|after|before|until|only|mostly|half|chap|vol|page|unknown|tb[acd])|^(?:the )?(?:anime|tv|series|tv series)$/i
 /** A sentence that was cut in two, and a letter alone. "Root A" is a name. */
@@ -110,7 +132,7 @@ const LONGEST_NAME = 40
 
 /** "S1P2 + OVA" is season 1, part 2; "2003 EP 34" is the one of 2003, with its episode 34; "Reze Movie" is called so. */
 function nameOf(bracket: string): Pick<Part, 'name' | 'show' | 'episode'> {
-  const words = bracket.replace(AS_OF, (said) => /s\d{1,2}(?:p\d)?/i.exec(said)?.[0] ?? ' '), [, last] = LAST_EPISODE.exec(words) ?? [], episode = last ? { episode: Number(last) } : {}
+  const words = bracket.replace(AS_OF, '$1'), [, last] = LAST_EPISODE.exec(words) ?? [], episode = last ? { episode: Number(last) } : {}
   const pieces = words.replace(EPISODES, '').split('+').map((piece) => piece.replace(/^[\s,;]+|[\s,;]+$/g, '')).filter(Boolean)
   for (const piece of pieces) {
     const [, year, season, part] = SEASON.exec(piece) ?? []
@@ -147,12 +169,13 @@ function beforeGap(end: number, note: string): number | null {
 
 function readPart(text: string): Part {
   const [label = '', called = ''] = LABEL.exec(text) ?? [], words = text.slice(label.length)
-  const place = PLACE.exec(words), { volume, season, from = '', to: last = from, page } = place?.groups ?? {}, rest = words.slice(place?.[0].length ?? 0)
+  const place = PLACE.exec(words), { season: firstSeason, laterSeason: season = firstSeason, from = '', to: last = from, page } = place?.groups ?? {}, rest = words.slice(place?.[0].length ?? 0)
   const [, bracket = called] = /^[^([]{0,12}[([]([^)\]]*)/.exec(rest) ?? []
-  const isNote = place ? !volume && IS_TOLD_ELSEWHERE.test(rest) : IS_NOTE.test(words)
+  const isNote = place ? IS_TOLD_ELSEWHERE.test(rest) : IS_NOTE.test(words)
   // "Chap 0-9" is the ninth chapter before the first, and no way to say 9.
-  const to = Number(last), isPlace = !!place && !isNote && to > 0 && to >= Number(from) && (Number(from) > 0 || last === from)
-  const until = AS_OF.exec(words)?.[1], told = isPlace ? beforeGap(to, rest) : null, named = nameOf(bracket)
+  const first = Number(from.replace(',', '')), to = Number(last.replace(',', ''))
+  const isPlace = !!place && !isNote && to > 0 && to >= first && (first > 0 || last === from)
+  const until = AS_OF.exec(words)?.[2], told = isPlace ? beforeGap(to, rest) : null, named = nameOf(bracket)
   return {
     ...named, isNote, isOwn: OWN_STORY.test(words), isMidway: named.episode !== undefined && !LEAVES.test(words), chapter: isPlace ? told ?? to : null, ...(isPlace && !told && Number(page) > 0 ? { page: Number(page) } : {}),
     ...(until ? { until: `episode ${Number(until)}` } : {}), ...(season ? { season: Number(season) } : {})

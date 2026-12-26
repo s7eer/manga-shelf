@@ -1,5 +1,5 @@
 import type { KnownName } from '../../shared/translate'
-import type { TextQuestion } from '../translate-prompt'
+import { GENDER, toldNames, type TextQuestion } from '../translate-prompt'
 import type { Teller } from '../work-names'
 
 /** One part of a chapter, with what is known of its work already. */
@@ -23,8 +23,6 @@ export interface NovelQuestion {
 }
 
 const text = { type: 'string' } as const
-/** m and f for a person, ? while the story does not say, - for everything that is no person. */
-const gender = { type: 'string', enum: ['m', 'f', '?', '-'] } as const
 const shape = <T extends Record<string, unknown>>(properties: T) => ({ type: 'object', additionalProperties: false, required: Object.keys(properties), properties }) as const
 
 /**
@@ -33,8 +31,8 @@ const shape = <T extends Record<string, unknown>>(properties: T) => ({ type: 'ob
  */
 export const NOVEL_SCHEMA = shape({
   paragraphs: { type: 'array', items: shape({ n: { type: 'integer' }, arabic: text }) },
-  names: { type: 'array', items: shape({ name: text, arabic: text, gender }) },
-  teller: shape({ name: text, gender })
+  names: { type: 'array', items: shape({ name: text, arabic: text, gender: GENDER }) },
+  teller: shape({ name: text, gender: GENDER })
 })
 
 const wishes = (notes: string): string => (notes.trim()
@@ -56,10 +54,7 @@ export const novelPrompt = (notes: string): string => `You translate novels into
 
 /** The part to translate, as data: JSON, so no line of a book can pass for one of ours. */
 function novelMessage({ title, paragraphs, before, after, names, teller, again }: NovelQuestion): string {
-  const parts = [`The book and its chapter: ${JSON.stringify(title)}.`]
-  if (names.length) parts.push(`Names of this work and their Arabic, already used in it:\n${JSON.stringify(Object.fromEntries(names.map(({ name, arabic }) => [name, arabic])))}`)
-  const who = { women: names.filter((entry) => entry.gender === 'f').map(({ name }) => name), men: names.filter((entry) => entry.gender === 'm').map(({ name }) => name) }
-  if (who.women.length || who.men.length) parts.push(`Who of them is a woman and who is a man, as the story has it so far:\n${JSON.stringify(who)}`)
+  const parts = [`The book and its chapter: ${JSON.stringify(title)}.`, ...toldNames(names)]
   if (teller) parts.push(`Who said "I" in the telling before this. It may be somebody else by now:\n${JSON.stringify({ name: teller.name, is: teller.gender === 'f' ? 'a woman' : 'a man' })}`)
   if (before.length) parts.push(`The Arabic of the paragraphs just before these, for the tone, the names and who is speaking. It is done: do not send it back.\n${JSON.stringify(before)}`)
   parts.push(`Translate these ${paragraphs.length} paragraphs into Arabic:\n${JSON.stringify(paragraphs.map((line, index) => ({ n: index + 1, text: line })))}`)

@@ -96,6 +96,19 @@ beforeEach(() => {
 afterEach(() => rmSync(folder, { recursive: true, force: true }))
 
 describe('a work of the library', () => {
+  it('keeps an answer of no entry at AniList for two weeks', async () => {
+    const work = linked(105398)
+    work.entry!.id = 123
+    const stops = service()
+    for (let visit = 0; visit < 6; visit++) expect(chapters(await stops.of(work))).toEqual([45, 110])
+    expect(asked).toEqual(['find Solo Leveling', 'entry 900', 'about 123'])
+    asked = []; now += 13 * DAY
+    expect(chapters(await service().of(work))).toEqual([45, 110])
+    expect(asked).toEqual([])
+    now += 2 * DAY
+    await service().of(work)
+    await expect.poll(() => asked).toEqual(['about 123'])
+  })
   it('is found, read, and not asked about again', async () => {
     const first = await service().of(linked(101517))
     expect(first?.ends).toEqual([{ chapter: 63, name: 'Season 1' }, { chapter: 137, name: 'Season 2' }, { chapter: 181, page: 14, name: 'Season 3' }])
@@ -200,6 +213,22 @@ describe('what the calendar has read already', () => {
 })
 
 describe('a work on a site', () => {
+  it('checks a name against each page, even while the first answer is on its way', async () => {
+    const stops = service(), right = there('Solo Leveling'), other = there('Solo Leveling', { last: 1000 })
+    const [first, second] = await Promise.all([stops.of(right), stops.of(other)])
+    expect(chapters(first)).toEqual([45, 110])
+    expect(second).toBeNull()
+    expect(asked).toEqual(['about 105398', 'find Solo Leveling', 'entry 900'])
+  })
+  it('keeps the answer for the right page when another of that name contradicts it', async () => {
+    const stops = service(), right = there('Solo Leveling')
+    expect(chapters(await stops.of(right))).toEqual([45, 110])
+    asked = []
+    expect(await stops.of({ ...right, last: 1000 })).toBeNull()
+    expect(await service().of({ ...right, names: ['다른 이야기'] })).toBeNull()
+    expect(chapters(await service().of(right))).toEqual([45, 110])
+    expect(asked).toEqual([])
+  })
   it('is found by its name, and by another one it goes by', async () => {
     expect(chapters(await service().of(there('Solo Leveling')))).toEqual([45, 110])
     expect(asked).toEqual(['about 105398', 'find Solo Leveling', 'entry 900'])

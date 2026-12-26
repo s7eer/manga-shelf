@@ -7,6 +7,7 @@ import type { NovelArrival, NovelRef, NovelTranslateReply, NovelTranslateRequest
 /** A module of the page: its types belong to the other half of the project. */
 const PAGE = '../src/renderer/src/novel/arabic'
 interface OnPage {
+  again: OnPage['translate']
   translate(job: { ref: NovelRef; laid: ReturnType<typeof layOut>; work: string; chapter: string; translator: 'claude' }): Promise<void>
   chapter(id: string): { lines: Record<number, string>; edition: number; done: number; need: number; working: boolean; failure: unknown }
 }
@@ -58,6 +59,7 @@ describe('the page while a part is on its way', () => {
   let listeners: Set<(arrival: NovelArrival) => void>
   let answers: ((request: NovelTranslateRequest) => Promise<NovelTranslateReply>)[]
   let novelArabic: OnPage
+  const forget = vi.fn(async (_key: string, _work: string) => {})
   /** Happens while a translation is being written to the disk. */
   let slow = (): void => {}
   const tell = (arrival: Partial<NovelArrival>): void => { for (const listener of listeners) listener({ chapter: id, paragraphs: [], ...arrival }) }
@@ -65,6 +67,7 @@ describe('the page while a part is on its way', () => {
   const start = (): Promise<void> => novelArabic.translate({ ref, laid, work: 'Seamstress', chapter: 'Chapter 1', translator: 'claude' })
 
   beforeEach(async () => {
+    forget.mockClear()
     vi.useFakeTimers()
     vi.resetModules()
     requests = []; saved = []; listeners = new Set(); answers = []
@@ -74,6 +77,7 @@ describe('the page while a part is on its way', () => {
         onNovelArrival: (listener: (arrival: NovelArrival) => void) => { listeners.add(listener); return () => { listeners.delete(listener) } },
         translateNovel: (request: NovelTranslateRequest) => { requests.push(request); return answers.shift()!(request) },
         saveNovelTranslation: async (_id: string, kept: NovelTranslation) => { saved.push(kept); slow() },
+        forgetNovelTranslation: forget,
         cancelNovelTranslation: () => {}
       }
     })
@@ -81,6 +85,38 @@ describe('the page while a part is on its way', () => {
   })
   afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers() })
 
+  it('gives the old translation back when no new one could be made', async () => {
+    const again = (): Promise<void> => novelArabic.again({ ref, laid, work: 'Seamstress', chapter: 'Chapter 1', translator: 'claude' })
+    answers.push(async () => ({ ok: true, paragraphs: ['عنوان', 'أ', 'ب', 'ج'], names: [{ name: 'Iskel', arabic: 'إيسكل' }] }))
+    await start()
+    const [old, before] = [saved.at(-1), shown()]
+    answers.push(async () => ({ ok: false, reason: 'limit', message: 'Full.' }))
+    await again()
+    expect([shown(), saved.at(-1)]).toEqual([before, old])
+    expect(novelArabic.chapter(id)).toMatchObject({ working: false, failure: { reason: 'limit' } })
+    answers.push(async () => ({ ok: true, paragraphs: ['جديد', 'أ', 'ب', 'ج'], names: [] }))
+    await again()
+    expect(shown()[0]).toBe('جديد')
+  })
+  it('waits for the stopped part to be saved before forgetting it and starting over', async () => {
+    let end!: (reply: NovelTranslateReply) => void
+    let forgotten!: () => void
+    forget.mockImplementationOnce(() => new Promise<void>((resolve) => { forgotten = resolve }))
+    answers.push(() => new Promise((resolve) => { end = resolve }), async () => ({ ok: true, paragraphs: ['عنوان', 'أ', 'ب', 'ج'], names: [] }))
+    const first = start()
+    tell({ paragraphs: [[0, 'قديم']] })
+    const again = novelArabic.again({ ref, laid, work: 'Seamstress', chapter: 'Chapter 1', translator: 'claude' })
+    expect(forget).not.toHaveBeenCalled()
+    end({ ok: false, reason: 'cancelled', message: 'Translation stopped.' })
+    await first
+    expect(saved[0].paragraphs).toEqual({ 0: 'قديم' })
+    expect(forget).toHaveBeenCalledWith(id, 'Seamstress')
+    expect(requests).toHaveLength(1)
+    forgotten()
+    await again
+    expect(requests[1].paragraphs).toEqual(requests[0].paragraphs)
+    expect(shown()[0]).toBe('عنوان')
+  })
   it('shows each paragraph when it is written, and keeps the whole part at its end', async () => {
     let end!: (reply: NovelTranslateReply) => void
     answers.push(() => new Promise((resolve) => { end = resolve }))

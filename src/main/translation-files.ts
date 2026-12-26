@@ -53,10 +53,13 @@ const chaptersOf = <T>(raw: unknown, most: number): T[] => {
 /** The chapter as the names book notes it. */
 const noteOf = (key: KeptKey): string => (key.kind === 'text' ? mark(key.chapter) : chapterId(key.sourceUrl))
 
+const textOf = (translation: ChapterTranslation | NovelTranslation): string =>
+  ('paragraphs' in translation ? Object.values(translation.paragraphs) : Object.values(translation.pages).flat().map((line: TranslatedLine) => line.text)).join('\n')
+
 /** Is this name in the chapter? For a novel that is noted, on pages it is looked for in the lines. */
 function saysName(translation: ChapterTranslation | NovelTranslation): (name: KnownName) => boolean {
   if ('paragraphs' in translation) return ({ name }) => Object.hasOwn(translation.names ?? {}, name)
-  const said = Object.values(translation.pages).flat().map((line: TranslatedLine) => line.text).join('\n')
+  const said = textOf(translation)
   return ({ arabic }) => said.includes(arabic)
 }
 
@@ -121,7 +124,7 @@ export class TranslationFiles {
       const brought = names.filter(saysName(translation))
       if (!brought.length) continue
       names = names.filter((name) => !brought.includes(name))
-      await this.parts.names.add(work, noteOf(key), brought)
+      await this.parts.names.add(work, noteOf(key), brought, { text: textOf(translation) })
     }
     await this.parts.places.notePages(counted)
   }
@@ -142,7 +145,7 @@ export class TranslationFiles {
       const said = translation ? gone.filter(saysName(translation)) : []
       if (!said.length) continue
       gone = gone.filter((name) => !said.includes(name))
-      await this.parts.names.add(work, noteOf(key), said)
+      await this.parts.names.add(work, noteOf(key), said, { text: textOf(translation!) })
     }
   }
 

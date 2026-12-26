@@ -2,6 +2,7 @@
 // a chapter, the lettering over the pages (also after a page turn), switching to the original, the
 // saved translation after a restart, stopping, a reached limit keeping finished pages, and choosing
 // ChatGPT in the settings, with the names of the work sent along and no switch that was not asked for.
+// Then pages that are shown while the rest is still being written (MANGA_SHELF_EARLY_PAGES), beside the way without that.
 // The test library lives in .tmp and is only read.
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
@@ -202,6 +203,8 @@ try {
   await page.click('#translate-stop')
   await page.waitForFunction(() => !document.querySelector('#translate.is-working'))
   ok(await note(page) === null, 'Stop ends it quietly')
+  await lettered(page)
+  ok(true, 'and the translation from before is back')
 } finally {
   await app.close()
 }
@@ -260,7 +263,8 @@ try {
   await shot(page, 'translate-settings')
   await page.keyboard.press('Escape')
   await open(page, '2')
-  await page.click('#translate')
+  await lettered(page)
+  await pageView(page, '#translate-again')
   await page.waitForFunction(() => document.querySelector('#translate-note')?.dataset.note === 'working')
   await page.waitForFunction(() => !document.querySelector('#translate-note'), null, { timeout: 20_000 })
   await lettered(page)
@@ -276,6 +280,8 @@ try {
   await pageView(page, '#translate-again')
   await page.waitForFunction(() => document.querySelector('#translate-note')?.dataset.note === 'failed', null, { timeout: 20_000 })
   ok((await page.textContent('#translate-note')).includes('ChatGPT usage limit'), 'its limit is explained')
+  await lettered(page)
+  ok(true, 'and the translation from before stays on the pages')
   await page.waitForTimeout(1500)
   ok(asked().length === sent, 'and Claude is not used by itself')
   await shot(page, 'translate-limit')
@@ -284,7 +290,59 @@ try {
   ok(asked().length === sent, 'choosing Claude sends nothing yet')
   await page.click('#translate-recheck')
   await page.waitForFunction(() => !document.querySelector('#translate-note'), null, { timeout: 20_000 })
-  ok(asked().slice(sent).map((entry) => entry.images).join() === '24,6', 'then Claude translates it')
+  ok(asked().slice(sent).map((entry) => entry.images).join() === '24,6', 'then Claude translates it, although the one from before is there')
+} finally {
+  await app.close()
+}
+
+const PAGE_MS = 700
+/** Translates chapter 1 anew, and tells after how many milliseconds its first page was lettered and when it was done. */
+const timed = async (early, during = async () => {}) => {
+  ({ app, page } = await launchApp({ userData: USER_DATA, env: { ...env, FAKE_CLAUDE_PAGE_MS: String(PAGE_MS), ...(early ? { MANGA_SHELF_EARLY_PAGES: '1' } : {}) } }))
+  page.on('pageerror', (error) => errors.push(error.message))
+  try {
+    await page.waitForSelector('.series-card')
+    await open(page, '1')
+    await page.keyboard.press('Home')
+    await lettered(page)
+    await pageView(page, '#translate-again')
+    await page.waitForSelector('#translate.is-working')
+    const began = Date.now()
+    await page.waitForFunction(() => document.querySelector('.page-translate[data-page="1"]')?.dataset.state === 'ready', null, { timeout: 20_000 })
+    const first = Date.now() - began
+    await during()
+    await page.waitForFunction(() => !document.querySelector('#translate.is-working'), null, { timeout: 20_000 })
+    return { first, end: Date.now() - began, ...asked().at(-1) }
+  } finally {
+    await app.close()
+  }
+}
+/** The pages of chapter 1 that are kept. */
+const keptPages = () => readdirSync(join(USER_DATA, 'translations')).filter((name) => /^[a-f0-9]{40}\.json$/.test(name)).map((name) => JSON.parse(readFileSync(join(USER_DATA, 'translations', name), 'utf8'))).find(({ pageCount }) => pageCount === 6)?.pages ?? {}
+const whole = await timed(false)
+ok(!whole.isHeard && whole.asks.join() === 'pages,names' && whole.end - whole.first < 2 * PAGE_MS, `without it the answer is read when it is whole: first page after ${whole.first} ms, all after ${whole.end} ms`)
+let shownEarly = false
+const early = await timed(true, async () => {
+  await page.waitForTimeout(PAGE_MS / 2)
+  shownEarly = /[1-5] of 6 pages are ready/.test(await page.textContent('#translate-note'))
+  await shot(page, 'translate-early')
+})
+ok(early.isHeard && early.asks.join() === 'pages' && early.first < early.end - 3 * PAGE_MS, `with it the first page is there while the others are still being written: after ${early.first} ms, all after ${early.end} ms`)
+ok(shownEarly, 'the note counts the pages that are there')
+ok(Object.keys(keptPages()).length === 6, 'all of them are kept in the end')
+await timed(true, () => page.click('#translate-stop'))
+const there = Object.keys(keptPages()).length
+ok(there > 0 && there < 6, `stopped on the way, the pages that were there stay (${there} of 6)`)
+;({ app, page } = await launchApp({ userData: USER_DATA, env: { ...env, MANGA_SHELF_EARLY_PAGES: '1' } }))
+page.on('pageerror', (error) => errors.push(error.message))
+try {
+  await page.waitForSelector('.series-card')
+  await open(page, '1')
+  await page.keyboard.press('Home')
+  await page.keyboard.press('t')
+  await page.waitForSelector('#translate.is-working')
+  await page.waitForFunction(() => !document.querySelector('#translate.is-working'), null, { timeout: 20_000 })
+  ok(asked().at(-1).images === 6 - there && Object.keys(keptPages()).length === 6, 'and only the others are asked for when it goes on')
 } finally {
   await app.close()
 }

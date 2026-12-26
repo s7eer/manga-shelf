@@ -2081,6 +2081,7 @@ if (!hasInstanceLock) {
         cancel: () => translation.novels.cancel(),
         loadTranslation: (key) => translation.novels.load(key),
         saveTranslation: (key, value) => translation.novels.save(key, value),
+        forgetTranslation: (key, work) => translation.novels.forget(key, work),
         carryTranslations: (moved) => translation.novels.carry(moved),
         names: (work) => translation.novels.namesOf(work),
         setName: (work, name, arabic) => translation.novels.setName(work, name, arabic),
@@ -2098,7 +2099,8 @@ if (!hasInstanceLock) {
         choice: { get: () => settings.get().translator ?? null, set: (id) => { settings.setTranslator(id) } },
         earlier: siteManager.earlier,
         pagesHere: async (sourceId, chapterUrl) => await savedChapters.pages(chapterUrl) ?? sourceService.pagesHere(sourceId, chapterUrl),
-        fakes: !app.isPackaged && (fakeAi.claude || fakeAi.chatgpt) ? fakeAi : undefined
+        fakes: !app.isPackaged && (fakeAi.claude || fakeAi.chatgpt) ? fakeAi : undefined,
+        early: !app.isPackaged && process.env.MANGA_SHELF_EARLY_PAGES === '1'
       })
       stopTranslation = translation.stop
       registerMovedSaved(ipcMain, () => ({ saved: savedChapters, texts: siteTexts, pages: translation.pages, novels: translation.novels }))

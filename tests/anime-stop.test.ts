@@ -96,6 +96,15 @@ describe('what stands at MangaUpdates', () => {
 })
 
 describe('an anime that goes on', () => {
+  it('counts both parts of a season with or without a comma', () => {
+    const series = ['2020-01-01', '2021-01-01', '2022-01-01', '2023-01-01']
+    for (const name of ['Season 2, part 2', 'Season 2 Part 2']) {
+      const text = { start: '', end: `Vol 9, Chap 59 (${name})` }
+      expect(asksAniList(text)).toBe(true)
+      expect(goesOn(readAnime(text, { series: series.slice(0, 3), films: [] }, TODAY))).toBe(false)
+      expect(goesOn(readAnime(text, { series, films: [] }, TODAY))).toBe(true)
+    }
+  })
   it('is known by a season that begins where the last one ended, and by "TBA"', () => {
     expect(short(readReal('Black Clover'))).toBe('270 Season 1 | ...')
     // AniList does not know of its third season.
@@ -142,6 +151,26 @@ describe('an anime that goes on', () => {
 
 describe('how people write', () => {
   it.each<[string, string | null]>([
+    ['Vol 5, Chap 40 - Vol 7, Chap 60', '60'], ['Chap 40 - Chap 60', '60'],
+    ['S2, Ch 40 - S2, Ch 60 Page 5', 'S2/60:5'],
+    ['Vol 8, Chap 63 (S1) - Vol 16, Chap 137 (S2)', '63 Season 1 | 137 Season 2'],
+    ['Vol 8, Chap 63 (S1), Vol 16, Ch 137 (S2)', '63 Season 1 | 137 Season 2'],
+    ['v8 c63 [S1] v16 c137 [S2]', '63 Season 1 | 137 Season 2'],
+    ['S1, Chap 78 (S1), S2, Chap 110 (S2)', 'S1/78 Season 1 | S2/110 Season 2'],
+    ['Chap 63 (S1); Ch. 137 (S2)', '63 Season 1 | 137 Season 2'],
+    ['Chap 63 (S1) Skips Chap 62.5, Chap 61', '63 Season 1'],
+    ['Chap 63 (Skips Chap 62.5, Chap 61)', '63'],
+    ['Vol 72, Chap 699 (Shippuden) / Vol 73, Chap 700 adapted in Boruto EP 24', '699 Shippuden'],
+    ['Vol 72, Chap 699 (Shippuden) / Vol 73, Chap 700 skipped by the anime', '699 Shippuden'],
+    ['Chap 699 / Vol 73, Chap 700 was omitted', '699'],
+    ['Vol 113, Chap 1,150', '1150'], ['Chap 12,345-123,456', '123456'],
+    ['Chap 1,150 (As of EP 1180)', '1150 episode 1180'], ['Chap 12,34', '12'], ['Chap 12,3456', '12'], ['Chap 1234,567', '1234'],
+    ['Vol 5, Chap 40 (As of Season 3 Episode 5)', '40 Season 3 episode 5'],
+    ['Vol 5, Chap 40 (As of Season 3, Episode 5)', '40 Season 3 episode 5'],
+    ['Vol 5, Chap 40 (As of S3EP5)', '40 Season 3 episode 5'],
+    ['Vol 5, Chap 40 (S2 EP 6-7)', '40 Season 2, episode 7 | ...'],
+    ['Vol 5, Chap 40 (S2 Ep 6-7) Some differences', '40 Season 2, episode 7 | ...'],
+    ['Chap 40 (As of S2 EP 6-7)', '40 Season 2 episode 7'],
     ['vol. 8 ch. 63 pg 14 [S1]', '63:14 Season 1'], ['Volume 8, Chapter 63, Page 3-14 (Season 2 Part 2)', '63:14 Season 2, part 2'], ['Vol 8, Chap 62-63 (S1)', '63 Season 1'],
     ['v8 c63.5', '63.5'], ['Chap 45 (S1)', '45 Season 1'], ['S1: Vol 8, Chap 63 / S2: Vol 16, Chap 137', '63 Season 1 | 137 Season 2'],
     // A slash is missing, a line begins anew, a bracket was never closed.

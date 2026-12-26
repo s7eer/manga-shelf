@@ -1,5 +1,7 @@
 /** The flag where the anime of a work stops: what stands on it, and where it stands on the ruler, over a page, in a strip and in a list. */
-import { describe, expect, it } from 'vitest'
+import { createElement, useState, type ReactElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { describe, expect, it, vi } from 'vitest'
 import { afterAnime, animeInStrip, animeMarks, flagOnSpread, flagOver, flagsFor, HANGS, pageOfMark, pictureOf, plateWords, saidOf, STANDS, wordsOf, type AnimeMark } from '../src/renderer/src/anime/anime-marks'
 import { lineOf, readUpTo, standingOf } from '../src/renderer/src/site-work/chapter-line'
 import { allRows, rowsAround, rowsFound, type ListRow } from '../src/renderer/src/site-work/chapter-rows'
@@ -199,6 +201,28 @@ describe('chapters that are read downwards', () => {
 })
 
 /* ---------- a list ---------- */
+
+describe('the list of chapters in the reader', () => {
+  it('leaves the rows in place until the next visit when the answer comes late', async () => {
+    const chapters = ['1', '2'].map((id) => ({ id, label: id, read: false }))
+    const props = { chapters, current: '2', previous: '1', next: null, left: null, onOpen() {}, onClose() {} }
+    const anime = animeMarks(stopAt(1))
+    type Panel = (input: typeof props & { anime: typeof anime }) => ReactElement
+    const { ChapterPanel } = await vi.importActual<{ ChapterPanel: Panel }>('../src/renderer/src/reader/ChapterPanel')
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(0)
+    // Draw the same panel twice, before and after the answer.
+    function Waiting() {
+      const [ready, setReady] = useState(false)
+      const panel = ChapterPanel({ ...props, anime: ready ? anime : animeMarks(null) })
+      if (!ready) { clock.mockReturnValue(1000); setReady(true) }
+      return panel
+    }
+    try {
+      expect(renderToStaticMarkup(createElement(Waiting))).not.toContain('anime-line')
+      expect(renderToStaticMarkup(createElement(ChapterPanel, { ...props, anime }))).toContain('anime-line')
+    } finally { clock.mockRestore() }
+  })
+})
 
 describe('the list of chapters on the page of a site', () => {
   const own = range(1, 60).filter((n) => n !== 40).map((number): SourceChapter => ({ url: String(number), title: `${number} - The name of ${number}`, number, dateText: null }))

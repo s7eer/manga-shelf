@@ -32,6 +32,8 @@ export async function answerNovel(message, args) {
   const paragraphs = asked.slice(0, cut > 0 ? -1 : undefined).map(({ n, text }) => ({ n, arabic: inArabic(text) }))
   const whole = asked.map(({ text }) => text).join('\n')
   const met = [['Salem', 'سالم', 'm'], ['Layan', 'ليان', 'f']].filter(([name]) => whole.includes(name)).map(([name, arabic, gender]) => ({ name, arabic, gender }))
+  // Only a successful second answer brings this name.
+  if (!cut && /Your last answer/.test(message)) met.push({ name: 'Zed', arabic: 'زيد', gender: 'm' })
   const answer = { paragraphs, names: met, teller: { name: '', gender: '-' } }
   const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
   if (!args.includes('--include-partial-messages')) { await wait(Number(delay)); return answer }

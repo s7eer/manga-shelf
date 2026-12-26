@@ -1,4 +1,7 @@
+import { arabicWords, saysEnough, wordByWord, type WordOfName } from './name-spelling'
 import type { NovelTranslation } from './novel'
+import { THE } from './ordinary-words'
+import { nameKey } from './title-key'
 import type { KnownName } from './translate'
 
 /**
@@ -14,11 +17,39 @@ export interface Spelling {
   person?: boolean
 }
 
-/** "The" at the beginning of a name: الدفتر. */
-const THE = /^ال(?=\p{L}{2})/u
 const plain = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
-/** Corrects a text with all of them at once, the longest first, so that none is corrected into another one. */
+/** Does a text say this name? With "and", "to", "with" and "the" before it, as above. */
+export function says(text: string, arabic: string): boolean {
+  if (!text.includes(arabic.replace(THE, ''))) return false
+  return new RegExp(`(?<![\\p{L}\\p{M}\\p{N}])[وف]?(?:[بلك]?${plain(arabic)}${THE.test(arabic) ? `|${plain(arabic.replace(THE, 'لل'))}` : ''})(?![\\p{L}\\p{M}\\p{N}])`, 'u').test(text)
+}
+
+/** A name as it is written now, and how it stands in what was translated. */
+export interface Named extends KnownName {
+  ways: readonly string[]
+}
+
+/** A way of writing a name and what it is now: the whole, and every word of one in Arabic letters, for people are often called by one of their names only. */
+const parts = ({ name, arabic }: Named, way: string): WordOfName[] => [[name, way, arabic], ...wordByWord(name, way, arabic).filter(([, word]) => word !== way)]
+
+/** What to correct in it. What two names were written like is left alone, unless both are one by now: nobody can tell which is meant. */
+export function spellingsOf(names: readonly Named[]): Spelling[] {
+  const wrong = names.flatMap((entry) => entry.ways.filter((way) => way !== entry.arabic).flatMap((way) => parts(entry, way)
+    .flatMap(([name, from, to]) => (from !== to && (from === way || saysEnough(from)) ? [{ name, from, to, person: !!entry.gender }] : []))))
+  if (!wrong.length) return []
+  /** Who is written like this, in full or in part. */
+  const written = new Map<string, [entry: Named, way: string][]>(wrong.map(({ from }) => [from, []]))
+  for (const entry of names) for (const way of entry.ways) for (const part of [way, ...arabicWords(way)]) written.get(part)?.push([entry, way])
+  /** Another name, or a word of one, is written like this and should be something else. */
+  const isShared = ({ name, from, to }: typeof wrong[number]): boolean =>
+    written.get(from)!.some(([entry, way]) => parts(entry, way).some(([other, same, its]) => same === from && its !== to && nameKey(other) !== nameKey(name)))
+  const found = new Map<string, Spelling>()
+  for (const entry of wrong) if (!found.has(entry.from) && !isShared(entry)) found.set(entry.from, { from: entry.from, to: entry.to, ...(entry.person ? { person: true } : {}) })
+  return [...found.values()]
+}
+
+/** Corrects a text with all of them at once, the longest first, so that none is corrected into another one. What is written right stays. */
 export function speller(spellings: readonly Spelling[]): (text: string) => string {
   const now = new Map<string, string>()
   for (const { from, to, person } of spellings) {
@@ -28,8 +59,10 @@ export function speller(spellings: readonly Spelling[]): (text: string) => strin
     if (!person && THE.test(from)) now.set(from.replace(THE, 'لل'), THE.test(to) ? to.replace(THE, 'لل') : `ل${to}`)
   }
   if (!now.size) return (text) => text
+  // "رودي" is "رودي غراي" now: where that stands already, the first word of it is not corrected again.
+  for (const to of [...now.values()]) if (!now.has(to)) now.set(to, to)
   const names = [...now.keys()].sort((a, b) => b.length - a.length).map(plain).join('|')
-  const found = new RegExp(`(?<![\\p{L}\\p{M}])([وف]?[بلك]?)(${names})(?![\\p{L}\\p{M}])`, 'gu')
+  const found = new RegExp(`(?<![\\p{L}\\p{M}\\p{N}])([وف]?[بلك]?)(${names})(?![\\p{L}\\p{M}\\p{N}])`, 'gu')
   return (text) => text.replace(found, (_all, before: string, name: string) => before + now.get(name)!)
 }
 
@@ -44,7 +77,7 @@ export function respelled(kept: NovelTranslation, book: readonly KnownName[]): N
     // Two names of this chapter were written the same way, and now they are not: nobody can tell which of them is meant.
     && own.every(([other, same]) => same !== arabic || wanted(other) === wanted(name)))
   if (!wrong.length) return kept
-  const spell = speller(wrong.map(([name, from]) => ({ from, to: wanted(name), person: !!now.get(name)?.gender })))
+  const spell = speller(spellingsOf(own.map(([name, way]) => ({ name, arabic: wanted(name), gender: now.get(name)?.gender, ways: [way] }))))
   return {
     ...kept,
     paragraphs: Object.fromEntries(Object.entries(kept.paragraphs).map(([n, line]) => [n, spell(line)])),

@@ -2,14 +2,12 @@ import { createHash } from 'node:crypto'
 import { promises as fsp } from 'node:fs'
 import { basename, join } from 'node:path'
 import {
-  CONTEXT_LINES, NAMES_SENT, TILE_MAX, TILE_MAX_BYTES, TILES_PER_REQUEST, TRANSLATORS, TRANSLATOR_NAMES, cleanLine, defaultTranslator, isTranslator, readTranslation,
-  type ChapterTranslation, type TranslationSample, type TranslateReply, type TranslateRequest, type TranslationKey, type TranslatorId, type TranslatorState, type TranslatorStatus
+  CONTEXT_LINES, TILE_MAX, TILE_MAX_BYTES, TILES_PER_REQUEST, TRANSLATORS, TRANSLATOR_NAMES, WRITES_ALONG, cleanLine, defaultTranslator, isTranslator, readTranslation,
+  type ChapterTranslation, type KnownName, type PageArrival, type TranslatedLine, type TranslationSample, type TranslateReply, type TranslateRequest, type TranslationKey, type TranslatorId, type TranslatorState, type TranslatorStatus
 } from '../shared/translate'
-import { isOrdinaryWord } from '../shared/ordinary-words'
-import { speller } from '../shared/respell'
 import { readTranslatePrefs, type TranslatePrefs } from '../shared/translate-prefs'
 import { copyFlushed, writeFlushed } from './flushed'
-import type { Engine } from './translate-engine'
+import type { Engine, WrittenPage } from './translate-engine'
 import type { KnownPlaces } from './translation-places'
 import { WorkNames } from './work-names'
 import { fileOrEarlier } from './earlier-file'
@@ -33,6 +31,8 @@ export interface TranslatorOptions {
   earlier?: (sourceUrl: string) => string[]
   /** Knows chapters again whose file lies elsewhere now. */
   places?: KnownPlaces<TranslationKey>
+  /** Pass pages on while the rest is still being written (PAGES_ARRIVE_EARLY). */
+  early?: boolean
 }
 
 /** What the translation of a chapter is called on the disk. `stamp`: see fileStamp; empty for a site. */
@@ -76,9 +76,8 @@ export class Translator {
     const kept = await this.find(key)
     const title = kept && cleanLine(work)
     if (!title) return kept
-    // On a page nothing says whether "هو" is Hu or "he": such a name is only right in what is translated from then on.
-    const spell = speller((await this.names.spellings(title)).filter(({ from }) => !isOrdinaryWord(from)))
-    return { ...kept!, pages: Object.fromEntries(Object.entries(kept!.pages).map(([page, lines]) => [page, lines.map((line) => ({ ...line, text: spell(line.text) }))])) }
+    const spell = await this.names.speller(title)
+    return { ...kept!, pages: Object.fromEntries(Object.entries(kept!.pages).map(([page, lines]) => [page, respellLines(lines, spell)])) }
   }
 
   /** As it was saved: under this key, or under the place its file had before. */
@@ -145,7 +144,8 @@ export class Translator {
     for (const control of this.running) control.abort()
   }
 
-  async translate(raw: unknown): Promise<TranslateReply> {
+  /** `onArrival` hears of every page as soon as it is translated, where the program allows it. */
+  async translate(raw: unknown, onArrival?: (arrival: PageArrival) => void): Promise<TranslateReply> {
     const request = validateRequest(raw)
     if (this.running.size >= MAX_AT_ONCE) return { ok: false, reason: 'failed', message: 'Too much is being translated at once. Try again.' }
     const control = new AbortController()
@@ -153,11 +153,16 @@ export class Translator {
     try {
       // Once one has been used it stays the one: signing out never moves a reader to the other account.
       if (!this.options.choice.get()) this.options.choice.set(request.translator)
-      const names = await this.names.of(request.work, NAMES_SENT)
+      // A name may have been corrected since the lines before were translated.
+      const context = request.context.map(await this.names.speller(request.work))
+      const names = await this.names.forPages(request.work, context)
       const { style, notes } = this.prefs()
-      const reply = await this.options.engines[request.translator].ask({ ...request, names, style, notes }, RUN_TIMEOUT_MS, control.signal)
-      if (reply.ok) await this.names.add(request.work, chapterId(request.sourceUrl), reply.names).catch(() => {})
-      return reply
+      const arrivals = this.options.early && WRITES_ALONG[request.translator] && onArrival ? this.arrivals(request, onArrival) : null
+      const reply = await this.options.engines[request.translator].ask({ ...request, context, names, style, notes }, RUN_TIMEOUT_MS, control.signal, arrivals?.take)
+      await arrivals?.done()
+      if (!reply.ok) return reply
+      const text = reply.tiles.flat().map((line) => line.text).join('\n')
+      return { ...reply, tiles: await this.inOneSpelling(request, reply.tiles, reply.names, text) }
     } catch (error) {
       return { ok: false, reason: 'failed', message: `${TRANSLATOR_NAMES[request.translator]} could not be started. ${error instanceof Error ? error.message : ''}`.trim() }
     } finally {
@@ -165,11 +170,41 @@ export class Translator {
     }
   }
 
+  /** Passes pages on one after the other, each with its names put right. A name that came with an earlier page counts for the later ones. */
+  private arrivals(request: TranslateRequest, onArrival: (arrival: PageArrival) => void): { take(page: WrittenPage): void; done(): Promise<void> } {
+    const met: KnownName[] = []
+    let last: Promise<void> = Promise.resolve()
+    return {
+      take: ({ tile, lines, names }) => {
+        met.push(...names)
+        const known = [...met]
+        last = last.then(async () => {
+          const [right] = await this.inOneSpelling(request, [lines], known)
+          onArrival({ request: request.id ?? 0, tile, lines: right })
+        }).catch((error) => console.error('A translated page could not be shown early', error))
+      },
+      done: () => last
+    }
+  }
+
+  /**
+   * An answer with its names as the names book has them. It writes one its own way when nobody told it that name: a long work
+   * has more of them than go along, and several requests of a chapter can meet somebody new at the same time. `text`: all of
+   * it, once it is whole, to know who is in it.
+   */
+  private async inOneSpelling({ work, sourceUrl }: TranslateRequest, tiles: TranslatedLine[][], names: KnownName[], text?: string): Promise<TranslatedLine[][]> {
+    const wrong = await this.names.add(work, chapterId(sourceUrl), names, { text }).catch(() => [])
+    const spell = await this.names.speller(work, wrong)
+    return tiles.map((lines) => respellLines(lines, spell))
+  }
+
   private async fileFor(key: TranslationKey): Promise<string> {
     const stamp = await this.options.fileStamp?.(key.sourceUrl).catch(() => '') ?? ''
     return fileOrEarlier([key.sourceUrl, ...this.options.earlier?.(key.sourceUrl) ?? []].map((sourceUrl) => join(this.options.directory, comicFileName({ ...key, sourceUrl }, stamp))))
   }
 }
+
+const respellLines = (lines: readonly TranslatedLine[], spell: (text: string) => string): TranslatedLine[] => lines.map((line) => ({ ...line, text: spell(line.text) }))
 
 /** The chapter, as the names book notes it beside the names it brought. */
 export const chapterId = (sourceUrl: string): string => createHash('sha256').update(sourceUrl).digest('hex').slice(0, 16)
@@ -191,6 +226,7 @@ export function validateRequest(value: unknown): TranslateRequest {
   }
   if (!isTranslator(request!.translator)) throw new Error('Not a translator.')
   return {
+    ...(Number.isSafeInteger(request!.id) ? { id: request!.id } : {}),
     translator: request!.translator,
     sourceUrl: validateKey({ sourceUrl: request!.sourceUrl, pageCount: 1 }).sourceUrl,
     work: cleanLine(request!.work)?.slice(0, 200) ?? '',

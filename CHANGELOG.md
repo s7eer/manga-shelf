@@ -5,6 +5,9 @@ The newest version stands first. The installed app updates itself; the files of 
 
 ## Next version
 
+- **Translated pages keep their drawing.** Only the old letters go. Bubbles, panels and art stay as they were drawn, without white boxes, and the Arabic
+  follows the shape of each bubble. Chapters that are translated already look better, too, without a new translation. Names keep one spelling from chapter
+  to chapter. A finished translation is also a file: a friend with the same chapter opens it without a plan. Translated novels start after a few seconds.
 - **Sites is one page now.** It shows what is new on all of them, each work once, the best known first, or what is read most. You choose the kind, the
 - **One search says who has what:** which chapters each site has of a work, where some are missing, and where you can go on. A work moves to another
   site with your place, your bookmarks and your saved chapters.
@@ -14,9 +17,8 @@ The newest version stands first. The installed app updates itself; the files of 
 - **Reading without a connection:** the next three chapters from a site are ready while you read, and downloads go on by themselves.
 - **Two pages lie side by side as in the book.** The app sees it in the pages of each chapter. Where it is wrong, S shifts them by one, and the
   chapter keeps it. A press on the left goes on and one on the right goes back, however large the pages are.
-- **Files open from the Explorer,** and stay off the shelf until you keep them. A finished translation is a file, too, and a friend with the same
-  chapter opens it without a plan. Translated novels start after a few seconds.
-- **One backup file** takes your works, places, covers and settings to a new PC, by hand or every week.
+- **Files open from the Explorer,** and stay off the shelf until you keep them. **One backup file** takes your works, places, covers and settings to a new
+  PC, by hand or every week.
 
 ## 1.9.5 (24 December 2026)
 

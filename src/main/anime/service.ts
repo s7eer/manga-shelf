@@ -100,11 +100,13 @@ export class AnimeStops {
     // Without the word of AniList it may be wrong that an anime stops: that is worth the wait.
     if (!asked || (stop && !this.isHalf(known!))) return stop
     const fresh = await asked
+    // Two pages can share a question without both meaning the work it found.
+    if (fresh && !work.entry && !this.numberOf(work)) return null
     return fresh ? this.read(fresh) : stop
   }
 
   private read({ text, aired }: StoredAnime): AnimeStop | null {
-    return text && readAnime(text, aired, this.today())
+    return text && readAnime(text, aired?.missing ? undefined : aired, this.today())
   }
 
   /* ---------- what is known ---------- */
@@ -122,15 +124,22 @@ export class AnimeStops {
     return !!text && !aired && asksAniList(text)
   }
 
+  /** Undefined when a name needs looking up, null when it gives no match for this page. */
+  private numberOf(work: AnimeWork): number | null | undefined {
+    if (work.entry) return work.entry.id
+    const name = this.options.store.get().names[keyOf(work)]
+    if (!name || !isWithin(name.at, name.work ? NAME_KEEPS : NONE_KEEPS, this.now())) return undefined
+    return name.work && isMeant(work, name.work) ? name.work.id : null
+  }
+
   private look(work: AnimeWork): Look {
-    const now = this.now(), name = work.entry ? undefined : this.options.store.get().names[keyOf(work)]
-    const number = work.entry?.id ?? (name && isWithin(name.at, name.number === null ? NONE_KEEPS : NAME_KEEPS, now) ? name.number : undefined)
-    // Nobody can say which work that is.
+    const now = this.now(), number = this.numberOf(work)
     if (number === null) return { known: null, due: null }
     const known = number === undefined ? null : this.known(number)
     if (!known) return { number, known, due: 'all' }
     const { text, at, aired } = known, stop = this.read(known), keeps = !text || !stop ? NONE_KEEPS : isRunning(text, stop) ? RUNNING_KEEPS : KEEPS
-    return { number, known, due: !isWithin(at, keeps, now) ? 'all' : this.isHalf(known) || (aired && !isWithin(aired.at, keeps, now)) ? 'aired' : null }
+    const askAgain = aired && !isWithin(aired.at, aired.missing ? NONE_KEEPS : keeps, now)
+    return { number, known, due: !isWithin(at, keeps, now) ? 'all' : this.isHalf(known) || askAgain ? 'aired' : null }
   }
 
   /* ---------- asking ---------- */
@@ -144,7 +153,7 @@ export class AnimeStops {
 
   /** The page of a work and its reader may both want to know: it is asked once. */
   private ask(work: AnimeWork, look: Look): Promise<StoredAnime | null> {
-    const key = work.entry ? String(work.entry.id) : keyOf(work)
+    const key = work.entry ? `id:${work.entry.id}` : keyOf(work)
     let job = this.asking.get(key)
     if (!job) this.asking.set(key, (job = this.askNow(work, look).finally(() => this.asking.delete(key))))
     return job
@@ -158,10 +167,10 @@ export class AnimeStops {
       let id = number, said = known, aired: Aired | undefined
       if (due === 'all') {
         const found: Found | null = work.entry ? { work: workOf(work.entry) } : await this.find(work)
-        if (!work.entry) store.get().names[keyOf(work)] = { number: found?.work.id ?? null, at: this.now() }
+        if (!work.entry) store.get().names[keyOf(work)] = { work: found?.work ?? null, at: this.now() }
         id = found?.work.id
         aired = found?.aired
-        said = found && await this.readText(found.work)
+        said = found && (work.entry || isMeant(work, found.work)) ? await this.readText(found.work) : null
       }
       const whole = id && said ? await this.withAired(id, said, aired) : null
       if (id && whole) store.get().works[id] = whole
@@ -190,9 +199,9 @@ export class AnimeStops {
     const named = (await table()).find(work.title, names, work.kind === 'manga' ? undefined : work.kind ?? undefined)
     const number = named?.all.length === 1 ? named.work.aniList : null
     const one = number ? await aboutWork(aniList, number, this.today()) : null
-    if (one) return isMeant(work, one.work) ? one : null
+    if (one) return one
     const other = await workNamed(lookup, { ...work, names })
-    return other && isMeant(work, other) ? { work: other } : null
+    return other ? { work: other } : null
   }
 
   /** What its entry at MangaUpdates says. */
@@ -207,10 +216,11 @@ export class AnimeStops {
   /** The same with what AniList has, where that can say more. It can be silent: then the text counts as it stands, and it is asked again at the next visit. */
   private async withAired(number: number, said: StoredAnime, aired?: Aired): Promise<StoredAnime> {
     if (!said.text || !asksAniList(said.text)) return said
+    if (!aired && said.aired?.missing && isWithin(said.aired.at, NONE_KEEPS, this.now())) return said
     try {
       const shown = aired ?? (await aboutWork(this.options.aniList, number, this.today()))?.aired
       this.failed = 0
-      return shown ? { ...said, aired: { ...shown, at: this.now() } } : said
+      return { ...said, aired: { ...(shown ?? { series: [], films: [], missing: true as const }), at: this.now() } }
     } catch (error) {
       this.noteFailure(error)
       return said
